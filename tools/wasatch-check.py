@@ -46,11 +46,15 @@ def check(page):
     walk = page.evaluate("command")
     assert walk["point"] == [40.701214, -111.858794] and not walk["plane"]
     assert walk["display"][0] == 2 and walk["time"] == "15:30"
-    page.select_option("#scenes", "west")
+    page.click("#scenes")
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
     page.click("#fly")
     assert page.evaluate("command.plane && command.scene==='west' && command.time==='Original'")
     page.locator("#time").press("Home")
-    page.locator("#cloud").press("End")
+    page.click("#cloud")
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
     page.click("#go")
     assert page.evaluate("command.time==='06:00' && command.weather===4")
     page.mouse.move(960, 540)

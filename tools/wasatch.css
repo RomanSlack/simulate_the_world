@@ -1,6 +1,6 @@
 :root{color-scheme:dark;--glass:rgba(15,20,29,.49);--dim:rgba(228,238,255,.68)}
 *{box-sizing:border-box}
-body{margin:0;overflow:hidden;color:#fafbff;font:15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Lato,sans-serif;user-select:none}
+body{margin:0;overflow:hidden;color:#fafbff;font:15px/1.35 Lato,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none}
 canvas{border-radius:var(--corner);position:fixed;inset:0;width:100%;height:100%;touch-action:none;outline:none}
 button{font:inherit;color:inherit;border:none;cursor:pointer;background:transparent;padding:0;touch-action:manipulation}
 button:focus-visible,input:focus-visible{outline:2px solid #95cdff;outline-offset:4px}
@@ -24,7 +24,7 @@ nav button[aria-pressed=true],nav button:hover,.close:hover,#back:hover{backgrou
 nav button svg{color:#e3f2ffb8}
 .line{margin-top:25px;font-size:14px}.line output{margin-left:auto;font-variant-numeric:tabular-nums;color:#d2e5fa}
 input{cursor:pointer;margin:12px 0 0;display:block;width:100%;height:21px;appearance:none;background:transparent;--fill:50%}
-input::-webkit-slider-runnable-track{height:4px;border-radius:5px;background:linear-gradient(to right,#e6f4ff var(--fill),#ffffff30 var(--fill))}
+input::-webkit-slider-runnable-track{height:4px;border-radius:5px;background:linear-gradient(to right,transparent var(--fill),#0b14269e var(--fill)),linear-gradient(90deg,#ffac74,#ffedbf 28%,#e6f6ff 52%,#ffda9f 78%,#ffa772 92%,#a998dc)}
 input::-webkit-slider-thumb{appearance:none;background:white;border-radius:50%;width:16px;height:16px;margin-top:-6px;box-shadow:0 1px 8px #000b}
 input::-moz-range-track{background:#ffffff40;height:4px}input::-moz-range-progress{background:white;height:4px}
 #go{display:flex;align-items:center;justify-content:center;gap:12px;background:#f4f7fc;color:#0a1220;width:100%;height:46px;border-radius:23px;font-weight:600;margin-top:24px}
@@ -40,12 +40,12 @@ body.active aside{transform:none}
 #left,#right{left:14px;right:auto}
 #left{top:14px;bottom:auto;transform:translateY(-20px)}
 body.active #left{transform:none}
-#left .top{position:absolute;right:14px;top:14px}#left .top>span,#right>.top{display:none}
+#left .top{position:absolute;right:14px;top:14px}#left .top>span{display:none}#right>.top{font-size:0;gap:0;position:absolute;bottom:10px;right:14px}
 h1{margin:0 42px 3px 0;font-size:22px}
 nav{display:flex;margin-top:9px;padding-top:7px;justify-content:space-between}
 nav button{width:auto;font-size:14px;height:32px;padding:0 8px;gap:5px;margin:0}
 nav button:after{display:none}nav button svg{width:15px}
-#right{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px}
+#right{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
 .line{margin-top:0;font-size:13px;gap:5px}.line svg{width:16px}input{margin-top:6px}
 #go{grid-column:1/-1;height:40px;margin-top:0}
 }
@@ -60,22 +60,23 @@ header{position:fixed;inset:0 0 auto;height:48px}
 header:hover #chrome,#chrome:focus-within{opacity:1;pointer-events:auto}
 #chrome button{width:32px;height:27px;border-radius:20px;display:grid;place-items:center}
 #chrome svg{width:15px;height:15px}
-#chrome button:hover,.soft:hover,.actions button:hover,select:hover{background:#ffffff2a}
+#chrome button:hover,.soft:hover,.actions button:hover,.picker:hover{background:#ffffff2a}
 #chrome button:last-child:hover{background:#d34852}
-select,.soft,.actions button{font:inherit;color:inherit;background:#ffffff10;border:1px solid #ffffff16;border-radius:20px;cursor:pointer;padding:8px 12px}
-option{background:#181c25;color:white}
+.picker,.soft,.actions button{font:inherit;color:inherit;background:#ffffff10;border:1px solid #ffffff16;border-radius:20px;cursor:pointer;padding:8px 12px}
 #scenes{width:100%;margin-top:12px;font-size:14px}
 #enter,.actions{display:flex;align-items:center;gap:8px;margin-top:20px}
 #enter button,.actions button{flex:1;height:42px;border-radius:22px;font-weight:600}
 #enter #go{margin:0}
-#enter #options{flex:0 0 42px;display:grid;place-items:center;padding:0}
-#approach{display:block;margin:14px auto 0;font-size:14px;color:#c1d7ec}
+#approach{display:flex;align-items:center;gap:6px;margin:14px auto 0;font-size:14px;color:#c1d7ec}
 #approach:hover{color:white}
-dialog[open]{position:fixed;inset:0;transform:none;opacity:1;visibility:visible;pointer-events:auto;width:min(372px,94vw);max-height:94vh;color:white;background-color:#121821dd}
+dialog[open]{backdrop-filter:none;-webkit-backdrop-filter:none;position:fixed;inset:0;transform:none;opacity:1;visibility:visible;pointer-events:auto;width:min(372px,94vw);max-height:94vh;color:white;background-color:#121821dd}
 dialog::backdrop{background:#0008;backdrop-filter:blur(12px)}
 dialog h2{margin:0}
 dialog label{margin-top:14px;display:flex;justify-content:space-between;align-items:center}
-input[type=checkbox]{appearance:auto;width:19px;margin:0}
+input[type=checkbox]{height:24px;width:42px;border-radius:14px;margin:0;box-shadow:inset 0 0 0 1px #ffffff26;background:#ffffff13;transition:background .18s}
+input[type=checkbox]:before{content:"";display:block;width:18px;height:18px;border-radius:50%;margin:3px;background:#fff;box-shadow:0 1px 3px #0006;transition:transform .18s}
+input[type=checkbox]:checked{background:#9cd6ff}
+input[type=checkbox]:checked:before{background:#102034;transform:translateX(18px)}
 .actions{flex-wrap:wrap;margin-top:12px}
 .actions button{font-size:14px;min-width:28%}
 #note{color:#cfdded;overflow-wrap:anywhere}
@@ -91,3 +92,32 @@ input[type=checkbox]{appearance:auto;width:19px;margin:0}
 @media(max-height:540px) and (orientation:landscape){
  #left,#right{max-height:calc(100vh - 92px);overflow-y:auto;scrollbar-width:thin}
 }
+
+/* Selection and settings */
+button{transition:background-color .16s,color .16s,box-shadow .16s}
+button:active:not(:disabled){filter:brightness(.86)}
+#enter button{display:flex;align-items:center;justify-content:center;gap:7px;padding:0}
+#enter svg{width:18px;height:18px}
+#approach svg{width:16px;height:16px}
+.weather{margin-top:19px;font-size:14px}
+.weather label{display:block;margin-bottom:8px}
+#cloud{width:100%}
+.picker{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:36px;text-align:left;padding-inline:14px;box-shadow:inset 0 1px #ffffff14}
+.picker:after{content:"";width:6px;height:6px;margin:-3px 2px 0 0;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.75;transition:transform .18s}
+.picker[aria-expanded=true]{background:#d2ebff24;box-shadow:0 0 0 1px #c1e5ff85}
+.picker[aria-expanded=true]:after{transform:translateY(3px) rotate(225deg)}
+dialog .picker{width:164px;font-variant-numeric:tabular-nums}
+#menu{position:fixed;z-index:5;max-height:calc(100vh - 64px);overflow:auto;scrollbar-width:thin;padding:6px;border-radius:21px;border:1px solid #e3f2ff47;background:linear-gradient(130deg,#e8f7ff18,transparent 60%),#101721eb;backdrop-filter:blur(23px);-webkit-backdrop-filter:blur(23px);box-shadow:inset 0 1px 2px #fff3,0 14px 44px #0009;font-size:14px;color:#f9fbff;animation:unfold .15s ease-out}
+#menu>div{height:38px;padding:0 11px;display:flex;align-items:center;justify-content:space-between;border-radius:14px;cursor:pointer}
+#menu .highlight{background:#ffffff20}
+#menu [aria-selected=true]{color:#bbdfff}
+#menu [aria-selected=true]:after{content:"";width:5px;height:10px;margin-right:4px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
+@keyframes unfold{from{opacity:0;transform:scale(.96)}}
+@media(max-width:850px) and (orientation:portrait){
+ .weather{margin:0;font-size:13px}
+ .weather label{margin:0 0 2px 6px}
+ #cloud{min-height:30px;padding:4px 10px}
+ #right .line{margin-top:3px}
+ #right input[type=range]{margin-top:10px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}

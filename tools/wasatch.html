@@ -17,22 +17,17 @@
   <button><svg viewBox="0 0 24 24"><path d="m2 17 7-9 3 4 5-8 5 13M3 20h18M14 9l3 1 2-2"/></svg>Alps</button>
   <button><svg viewBox="0 0 24 24"><path d="M2 15c6 0 7-6 13-6l7 6M2 19c7 1 10-3 20 0M6 9a3 3 0 1 0 0-6 3 3 0 1 0 0 6"/></svg>Sahara</button>
  </nav>
- <select id="scenes" aria-label="More Wasatch views">
-  <option value="">Wasatch views</option>
-  <option value="valley">Valley sunset</option><option value="contact">Grass close-up</option>
-  <option value="backlight">Low backlight</option><option value="rain">Valley rain</option>
-  <option value="west">West overlook</option>
- </select>
+ <button class="picker" id="scenes" data-label="Wasatch views"></button>
 </aside>
 <aside id="right" aria-label="Conditions">
- <div class="top">Conditions<svg viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg></div>
+ <div class="top">Conditions<button class="close" id="options" aria-label="Launch settings" title="Launch settings"><svg viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg></button></div>
  <div><label class="line" for="time"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>Solar time<output id="hour"></output></label><input id="time" type="range" min="6" max="20" step=".25" value="15.5" aria-label="Solar time"></div>
- <div><label class="line" for="cloud"><svg viewBox="0 0 24 24"><path d="M6 18a4.5 4.5 0 1 1 1-9 6 6 0 0 1 11.5 2 3.5 3.5 0 1 1 0 7z"/></svg>Weather<output id="coverage"></output></label><input id="cloud" type="range" min="0" max="4" value="0"></div>
+ <div class="weather"><label for="cloud">Weather</label><button class="picker" id="cloud" data-label="Weather"></button></div>
  <div id="enter">
-  <button id="go">Walk</button><button class="soft" id="fly">Fly</button>
-  <button class="soft" id="options" aria-label="Launch settings" title="Launch settings"><svg viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg></button>
+  <button id="go"><svg viewBox="0 0 24 24"><circle cx="14" cy="4" r="2"/><path d="m6 14 2-5 5-2 3 5 4 1M13 7l-2 8 5 3 1 4m-6-7-2 4-4 3"/></svg>Walk</button><button class="soft" id="fly"><svg viewBox="0 0 24 24"><path d="m2 13 8-4 1-6q1-2 2 0l1 6 8 4v2l-8-2-1 5 3 2v1l-4-1-4 1v-1l3-2-1-5-8 2z"/></svg>Fly</button>
+
  </div>
- <button id="approach">Approach ↓</button>
+ <button id="approach"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg>Approach</button>
 </aside>
 <button id="back"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Orbit</button>
 </div>
@@ -46,10 +41,10 @@
 </header>
 <dialog id="settings" aria-label="Launch settings">
  <h2>Launch settings</h2>
- <label>Window<select id="size"><option>1280×720</option><option>1600×900</option><option selected>1920×1080</option></select></label>
- <label>Lens<select id="lens"><option>Natural · 51°</option><option>Wide · 68°</option><option>Tele · 32°</option></select></label>
- <label>Focus<select id="depth"><option>Auto depth</option><option>All sharp</option></select></label>
- <label>Capture<select id="fps"><option>30 fps</option><option>60 fps</option></select></label>
+ <label>Window<button class="picker" id="size" data-label="Window"></button></label>
+ <label>Lens<button class="picker" id="lens" data-label="Lens"></button></label>
+ <label>Focus<button class="picker" id="depth" data-label="Focus"></button></label>
+ <label>Capture<button class="picker" id="fps" data-label="Capture"></button></label>
  <label>Show HUD<input type="checkbox" id="hud"></label>
  <label>Record on launch<input type="checkbox" id="auto"></label>
  <button id="done" class="soft">Done</button>
@@ -62,14 +57,15 @@
    <button data-action="hud">HUD</button><button data-action="creative">Creative</button>
    <button data-action="guide">Guide</button><button data-action="cloudtop">Clouds</button>
   </div>
-  <label>Time<select id="moment"><option>Jump to…</option><option>Sunrise</option><option>Noon</option><option>Golden hour</option><option>Sunset</option><option>Civil twilight</option><option>Nautical twilight</option><option>Night</option></select></label>
-  <label>Weather<select id="weather"><option>Forecast</option><option>Clear</option><option>Broken</option><option>Snow</option><option>Rain</option></select></label>
+  <label>Time<button class="picker" id="moment" data-label="Time"></button></label>
+  <label>Weather<button class="picker" id="weather" data-label="Weather"></button></label>
  </section>
  <div class="actions">
   <button data-action="record" hidden>Record</button><button data-action="clips">Clips</button><button data-action="log">Log</button>
  </div>
  <div class="actions"><button id="stop">Cancel</button></div>
 </dialog>
+<div id="menu" role="listbox" hidden></div>
 <script>
 'use strict';
 const icon=@ICON@;
@@ -163,19 +159,137 @@ function hit(x,y){
  const c=Math.sqrt(1-d), t=lat*rad;
  return [wrap(lon+Math.atan2(a,c*Math.cos(t)-b*Math.sin(t))/rad),Math.asin(clamp(b*Math.cos(t)+c*Math.sin(t),-1,1))/rad];
 }
+// One listbox follows its trigger into the active dialog's top layer.
+const choices={
+ scenes:['Wasatch views','Valley sunset','Grass close-up','Low backlight','Valley rain','West overlook'],
+ size:['1280 × 720','1600 × 900','1920 × 1080'],
+ lens:['Natural · 51°','Wide · 68°','Tele · 32°'],
+ depth:['Auto depth','All sharp'],fps:['30 fps','60 fps'],
+ cloud:['Forecast','Clear','Broken clouds','Snow','Rain'],
+ moment:['Jump to…','Sunrise','Noon','Golden hour','Sunset','Civil twilight','Nautical twilight','Night']
+};
+choices.weather=choices.cloud;
+const sceneKeys=['','valley','contact','backlight','rain','west'];
+const menu=$('menu');
+let trigger=null,highlight=0;
+function select(id,i){
+ const button=$(id);
+ button.dataset.index=i;
+ button.textContent=choices[id][i];
+ button.setAttribute('aria-label',button.dataset.label+', '+button.textContent);
+}
+const selected=id=>Number($(id).dataset.index);
+function dismiss(){
+ if(!trigger)return;
+ trigger.setAttribute('aria-expanded','false');
+ trigger.removeAttribute('aria-activedescendant');
+ trigger=null;
+ menu.hidden=true;
+}
+function mark(i){
+ const row=menu.children[i];
+ if(!row)return;
+ menu.children[highlight]?.classList.remove('highlight');
+ highlight=i;
+ row.classList.add('highlight');
+ trigger.setAttribute('aria-activedescendant',row.id);
+ row.scrollIntoView({block:'nearest'});
+}
+function commit(i){
+ const id=trigger.id;
+ dismiss();
+ select(id,i);
+ $(id).dispatchEvent(new Event('change'));
+}
+function openMenu(button){
+ if(trigger===button){dismiss();return}
+ dismiss();
+ trigger=button;
+ button.focus({preventScroll:true});
+ button.setAttribute('aria-expanded','true');
+ const id=button.id;
+ menu.setAttribute('aria-label',button.dataset.label);
+ menu.replaceChildren();
+ choices[id].forEach((name,i)=>{
+   const row=document.createElement('div');
+   row.setAttribute('role','option');
+   row.setAttribute('aria-selected',String(i===selected(id)));
+   row.id='option-'+i;
+   row.textContent=name;
+   if(!i&&(id==='scenes'||id==='moment'))row.hidden=true;
+   row.onpointermove=()=>{if(i!==highlight)mark(i)};
+   row.onclick=()=>commit(i);
+   menu.append(row);
+ });
+ (button.closest('dialog')||document.body).append(menu);
+ menu.hidden=false;
+ const rect=button.getBoundingClientRect();
+ menu.style.width=Math.max(186,rect.width)+'px';
+ const above=rect.bottom+menu.offsetHeight+16>innerHeight && rect.top>innerHeight-rect.bottom;
+ const y=above?rect.top-menu.offsetHeight-6:rect.bottom+6;
+ menu.style.left=clamp(rect.right-menu.offsetWidth,10,innerWidth-menu.offsetWidth-10)+'px';
+ menu.style.top=clamp(y,50,innerHeight-menu.offsetHeight-10)+'px';
+ menu.style.transformOrigin=above?'bottom right':'top right';
+ mark(Math.max(selected(id),Number(menu.firstChild.hidden)));
+}
+function setupMenus(){
+ for(const id in choices){
+   const button=$(id);
+   button.setAttribute('role','combobox');
+   button.setAttribute('aria-controls','menu');
+   button.setAttribute('aria-expanded','false');
+   select(id,id==='size'?2:0);
+   button.onclick=()=>openMenu(button);
+   button.onkeydown=e=>{
+     const k=e.key;
+     if(k==='Tab'){dismiss();return}
+     if(k==='Escape'&&!trigger)return;
+     if(!['Escape','Enter',' ','Home','End','ArrowDown','ArrowUp'].includes(k)&&
+        (!/^[a-z0-9]$/i.test(k)||e.ctrlKey||e.altKey||e.metaKey))return;
+     e.preventDefault();e.stopPropagation();
+     if(k==='Escape'){dismiss();return}
+     if(!trigger){
+       openMenu(button);
+       if(['Enter',' ','ArrowDown','ArrowUp'].includes(k))return;
+     }
+     const first=Number(menu.firstChild.hidden),end=menu.childElementCount-1;
+     if(k==='Enter'||k===' ')commit(highlight);
+     else if(k==='Home'||k==='End')mark(k==='Home'?first:end);
+     else if(k.startsWith('Arrow'))mark(clamp(highlight+(k==='ArrowUp'?-1:1),first,end));
+     else for(let n=1;n<=end+1;n++){
+       const i=(highlight+n)%(end+1);
+       if(i>=first&&choices[id][i].toLowerCase().startsWith(k.toLowerCase())){mark(i);break}
+     }
+   };
+ }
+ menu.onmousedown=e=>e.preventDefault();
+ document.addEventListener('pointerdown',e=>{
+   if(!trigger||e.target===trigger||menu.contains(e.target))return;
+   dismiss();
+   if(e.target===canvas)e.stopPropagation();
+ },true);
+ document.addEventListener('focusin',e=>{if(trigger&&e.target!==trigger)dismiss()});
+ window.addEventListener('resize',dismiss);
+ window.addEventListener('blur',dismiss);
+ for(const d of document.querySelectorAll('dialog')){
+   d.addEventListener('close',dismiss);
+   d.addEventListener('scroll',dismiss);
+ }
+}
+
 function change(state){
  mode=state; document.body.className=state;dirty=true;
  if(!state){
    spin=0;aimLat=21;aimLon=lon;
-   $('time').value=15.5;$('cloud').value=0;update();
+   $('time').value=15.5;select('cloud',0);update();
  }
 }
 function choose(x,y,label,key=''){
- const previous=$('scenes').value||$('hour').value==='Original';
- $('scenes').value=key;
+ const previous=sceneKeys[selected('scenes')]||$('hour').value==='Original';
+ select('scenes',sceneKeys.indexOf(key));
  if(key||previous){
      $('time').value=key==='rain'?15.5:key==='west'?10.25:key?16.75:15.5;
-     $('cloud').value=0;update();
+     select('cloud',0);update();
      if(key)$('hour').value='Original';
  }
  spin=0;aimLon=x;aimLat=y;
@@ -185,10 +299,9 @@ function choose(x,y,label,key=''){
  change('active');
 }
 function update(){
- light=+$('time').value;clouds=[.56,0,.38,.76,.86][+$('cloud').value];
+ light=+$('time').value;clouds=[.56,0,.38,.76,.86][selected('cloud')];
  $('hour').value=String(Math.floor(light)).padStart(2,'0')+':'+String((light%1)*60).padStart(2,'0');
- $('coverage').value=$('weather').options[+$('cloud').value].text;
- for(const e of document.querySelectorAll('input'))e.style.setProperty('--fill',100*(e.value-e.min)/(e.max-e.min)+'%');
+ for(const e of document.querySelectorAll('input[type=range]'))e.style.setProperty('--fill',100*(e.value-e.min)/(e.max-e.min)+'%');
  dirty=true;
 }
 const preferences=['size','lens','depth','fps'];
@@ -198,11 +311,11 @@ function send(action,options={}){
 }
 for(const button of document.querySelectorAll('[data-action]'))button.onclick=()=>send(button.dataset.action);
 function start(plane){
- send('start',{point:[aimLat,aimLon],scene:$('scenes').value,plane,auto:$('auto').checked,hud:$('hud').checked,
-      display:preferences.map(k=>$(k).selectedIndex),weather:+$('cloud').value,time:$('hour').value});
+ send('start',{point:[aimLat,aimLon],scene:sceneKeys[selected('scenes')],plane,auto:$('auto').checked,hud:$('hud').checked,
+      display:preferences.map(selected),weather:selected('cloud'),time:$('hour').value});
 }
 function notify(data){
- if(data.display)preferences.forEach((k,i)=>$(k).selectedIndex=data.display[i]);
+ if(data.display)preferences.forEach((k,i)=>select(k,data.display[i]));
  if('maximized' in data)document.documentElement.classList.toggle('maximized',data.maximized);
  if(data.status){
    $('status').textContent=data.status;
@@ -222,32 +335,32 @@ function notify(data){
    action('creative').textContent=data.view==='creative'?'Gravity':'Creative';
    action('hud').textContent=data.hud?'Hide HUD':'Show HUD';
  }
- if(data.weather!==undefined)$('weather').selectedIndex=data.weather;
+ if(data.weather!==undefined)select('weather',data.weather);
  if(data.elapsed!==undefined)$('elapsed').textContent=data.elapsed;
 }
 function controls(){
  document.querySelectorAll('aside').forEach(el=>el.onpointermove=e=>el.style.setProperty('--x',100*(e.clientX-el.getBoundingClientRect().left)/el.offsetWidth+'%'));
  document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{const [n,x,y]=presets[i];choose(x,y,n)});
  $('time').oninput=update;
- $('cloud').oninput=()=>{
+ $('cloud').onchange=()=>{
    const hour=$('hour').value;update();$('hour').value=hour;
  };
- document.querySelector('.close').onclick=()=>change('');
+ document.querySelector('#left .close').onclick=()=>change('');
  $('back').onclick=()=>change('');
  $('approach').onclick=()=>{change('near');canvas.focus()};
  $('scenes').onchange=e=>{
-   const k=e.target.value;
+   const k=sceneKeys[selected('scenes')];
    if(!k){choose(lon,lat);return}
    const west=k==='west';
    choose(west?-111.7825:['contact','rain'].includes(k)?-111.842:-111.84182,
-          west?40.696:40.676,e.target.selectedOptions[0].text,k);
+          west?40.696:40.676,e.target.textContent,k);
  };
  $('options').onclick=()=>$('settings').showModal();
  $('done').onclick=()=>$('settings').close();
  $('go').onclick=()=>start(false);
  $('fly').onclick=()=>start(true);
- $('moment').onchange=e=>{if(e.target.selectedIndex)send('time '+(e.target.selectedIndex-1));e.target.selectedIndex=0};
- $('weather').onchange=e=>send('weather '+e.target.selectedIndex);
+ $('moment').onchange=()=>{send('time '+(selected('moment')-1));select('moment',0)};
+ $('weather').onchange=()=>send('weather '+selected('weather'));
  $('session').oncancel=e=>{if($('stop').dataset.running)e.preventDefault()};
  canvas.onpointerdown=e=>{
    if(manual||e.button!==0)return;
@@ -289,6 +402,7 @@ function controls(){
  });
  update();
 }
+setupMenus();
 async function main(){
  if(!gl)throw Error('Earth needs WebGL 2. Enable graphics acceleration and reopen the launcher.');
  const program=gl.createProgram();
