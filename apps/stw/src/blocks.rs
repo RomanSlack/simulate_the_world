@@ -34,6 +34,17 @@ fn shallow_support(depth: f64, rise: f64, diameter: f64) -> f64 {
     grounded * (1.0 - depth.max(0.0) / (0.12 + diameter * 0.42)).clamp(0.0, 1.0)
 }
 
+// Reach slope governs transport, but a local drop can be much
+// steeper. Use the segment endpoints for lodging and the waterline.
+fn channel_grade(segment: &stw_water_rivers::SegmentGpu) -> f64 {
+    let [x, y, u, v] = segment.a;
+    let run = (u - x).hypot(v - y);
+    if run <= 0.01 {
+        return segment.c[3] as f64;
+    }
+    ((segment.b[0] - segment.b[1]) / run).max(0.) as f64
+}
+
 fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 6]> {
     let mut rocks = Vec::new();
     let scales: &[(u8, u32, f64)] = if river.is_some() {
@@ -79,7 +90,8 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                         let slope = r.segments[ch.segment as usize].c[3] as f64;
                         let energy = (slope / 0.09).sqrt().min(1.0);
                         // A block can lodge on a step, but not on a free fall.
-                        let support = ((1.15 - slope) / 0.80).clamp(0.0, 1.0);
+                        let grade = channel_grade(&r.segments[ch.segment as usize]);
+                        let support = ((1.15 - grade.max(slope)) / 0.80).clamp(0.0, 1.0);
                         let exposure = 0.45 + 0.55 * (ch.across.abs() as f64).powi(2);
                         let size = (0.18 + 1.35 * energy) / diameter;
                         support * exposure * size.min(1.0) * (0.58 + 0.68 * joint)
@@ -137,7 +149,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 let water = if let (Some(ch), Some(r)) = (channel, river) {
                     let e = DVec3::new(-lon.sin(), lon.cos(), 0.0);
                     let down = e * ch.dir[0] as f64 + up.cross(e) * ch.dir[1] as f64;
-                    let slope = r.segments[ch.segment as usize].c[3].min(2.0) as f64;
+                    let slope = channel_grade(&r.segments[ch.segment as usize]).min(2.0);
                     axis(up + down * slope, (h - ch.surface_h).clamp(-0.1, 0.45))
                 } else if bank && river.is_none() {
                     axis(up, h - sink - BLANCHE.2)
@@ -393,6 +405,19 @@ impl Pass for BlockPass {
 mod tests {
     use super::indices;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn local_drop_controls_whether_a_stone_can_lodge() {
+        let mut s = stw_water_rivers::SegmentGpu::default();
+        s.c[3] = 0.06;
+        s.b[0] = 9.6;
+        s.a[2] = 7.4;
+        assert!(super::channel_grade(&s) > 1.15);
+        s.b[1] = 9.6;
+        assert_eq!(super::channel_grade(&s), 0.);
+        s.a[2] = 0.;
+        assert_eq!(super::channel_grade(&s), f64::from(s.c[3]));
+    }
 
     #[test]
     fn dry_shore_only() {

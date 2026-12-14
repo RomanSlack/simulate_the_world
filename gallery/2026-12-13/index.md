@@ -1378,3 +1378,19 @@
 - [falls-484-shot-00400.jpg](falls-484-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test early visible-ground priority in mixed morning light. Triple flow.
 - [falls-485-shot-00100.jpg](falls-485-shot-00100.jpg) Live apps/stw daylight, waterfall study. Early visible-ground priority in the evening gorge. Triple flow.
 - [falls-485-shot-00400.jpg](falls-485-shot-00400.jpg) Live apps/stw daylight, waterfall study. Early visible-ground priority in the evening gorge. Triple flow.
+- [falls-486-shot-00000.jpg](falls-486-shot-00000.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00100.jpg](falls-486-shot-00100.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00200.jpg](falls-486-shot-00200.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00300.jpg](falls-486-shot-00300.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00400.jpg](falls-486-shot-00400.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00500.jpg](falls-486-shot-00500.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-487-shot-00000.jpg](falls-487-shot-00000.jpg) Live apps/stw daylight, waterfall study. Check pool stone retention under the steep bed change. June flow.
+- [falls-487-shot-00100.jpg](falls-487-shot-00100.jpg) Live apps/stw daylight, waterfall study. Check pool stone retention under the steep bed change. June flow.
+- [falls-487-shot-00300.jpg](falls-487-shot-00300.jpg) Live apps/stw daylight, waterfall study. Check pool stone retention under the steep bed change. June flow.
+- [falls-487-shot-00400.jpg](falls-487-shot-00400.jpg) Live apps/stw daylight, waterfall study. Check pool stone retention under the steep bed change. June flow.
+- [falls-488-1024x768-shot-00000.jpg](falls-488-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-1280x720-shot-00000.jpg](falls-488-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-360x640-shot-00000.jpg](falls-488-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-390x844-shot-00000.jpg](falls-488-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-430x932-shot-00000.jpg](falls-488-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-768x1024-shot-00000.jpg](falls-488-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.

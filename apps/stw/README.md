@@ -619,3 +619,6 @@ With STW_GROUND_GRAIN=1 and --rock, generic steep faces retain actual grass blad
 
 ### 2026-12-13 | Nearby ridge shadow scheduling
 The horizon feed fills the camera column from coarse to fine before the surrounding ring, with the same upload and generation caps. The early mixed-light close view moved from 0.3314 to 0.0071 mean absolute sun visibility error. The wider view was unchanged at 0.3437. See water-motion-0013 for warmup, exposure lag and timing limitations.
+
+### 2026-12-13 | River block placement
+For STW_RIVER_BLOCKS, the segment grade limits loose stone support at a fall and determines the local wet line. The transport estimate still uses reach slope. At the upper landing the count of large dark blue silhouettes in the comparison crop fell from three to zero. See water-motion-0013.

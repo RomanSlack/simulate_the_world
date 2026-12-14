@@ -2,7 +2,7 @@
 id: valley-view-0027
 layer: valley-view
 title: Ground river rocks at a cliff and intermediate step
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13
