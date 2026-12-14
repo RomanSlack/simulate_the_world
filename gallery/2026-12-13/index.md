@@ -735,3 +735,16 @@
 - [storm-263.jpg](storm-263.jpg) Live apps/stw still. Diagnostic, TAA disabled, foliage only at 256 camera.
 - [storm-264.jpg](storm-264.jpg) Live apps/stw still. Diagnostic, TAA disabled, full tree calm at 256 camera.
 - [storm-265.jpg](storm-265.jpg) Live apps/stw still. Montane profile final replay with inactive profile fallback preserved.
+- [storm-266.jpg](storm-266.jpg) Live apps/stw still. Diagnostic, standing-dead filter disabled at camera 261.
+- [storm-267.jpg](storm-267.jpg) Live apps/stw still. Live branch distribution test, TAA off. 267 full, 268 foliage, 269 alternate view.
+- [storm-268.jpg](storm-268.jpg) Live apps/stw still. Live branch distribution test, TAA off. 267 full, 268 foliage, 269 alternate view.
+- [storm-269.jpg](storm-269.jpg) Live apps/stw still. Live branch distribution test, TAA off. 267 full, 268 foliage, 269 alternate view.
+- [storm-270.jpg](storm-270.jpg) Live apps/stw still. Stratified live length, original branch skeleton. TAA off. 270 full, 271 foliage, 272 alternate.
+- [storm-271.jpg](storm-271.jpg) Live apps/stw still. Stratified live length, original branch skeleton. TAA off. 270 full, 271 foliage, 272 alternate.
+- [storm-272.jpg](storm-272.jpg) Live apps/stw still. Stratified live length, original branch skeleton. TAA off. 270 full, 271 foliage, 272 alternate.
+- [storm-273.jpg](storm-273.jpg) Live apps/stw still. Primary limb weight 2.1, TAA off. 273 full, 274 foliage, 275 alternate.
+- [storm-274.jpg](storm-274.jpg) Live apps/stw still. Primary limb weight 2.1, TAA off. 273 full, 274 foliage, 275 alternate.
+- [storm-275.jpg](storm-275.jpg) Live apps/stw still. Primary limb weight 2.1, TAA off. 273 full, 274 foliage, 275 alternate.
+- [storm-276.jpg](storm-276.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
+- [storm-277.jpg](storm-277.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
+- [storm-278.jpg](storm-278.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
