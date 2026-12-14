@@ -452,6 +452,10 @@ float4 fs_fall(FallOut i) : SV_Target0
     // can dissolve several metres of water before a tall jet lands.
     float distanceLeft = (1. - f) * (i.up.w + .5 * G * T * T * f);
     float toe = min(.42, .12 * i.up.w);
+    // A dispersed packet has a finite arrival interval. Break the
+    // water into spray over its last few hundredths of a second.
+    float arrival = min(.52, .045 * speed) * dispersed * mixing;
+    toe += arrival * saturate(.65 + packet + .4 * thread.x);
     float alpha = i.flow.z * edge * smoothstep(0.0, 0.16 - .13 * smoothstep(2.,8.,i.up.w), f)
         * smoothstep(0., toe, distanceLeft - .3 * toe * lip.x);
     float breakup = dispersed * smoothstep(0.12, 0.85, f);
@@ -468,6 +472,11 @@ float4 fs_fall(FallOut i) : SV_Target0
     float haze = veil * edge * i.flow.z * saturate(.36 + .24 * packet + .12 * burst.x)
         * (1. - smoothstep(.86, 1., f));
     alpha = (alpha * (1. - .18 * mixing) * (1. - haze) + haze) * smoothstep(.01, .64, i.share);
+    // The front of a broken jet clears an inclined bank before
+    // its trailing spray. Lose coverage over the turbulent thickness.
+    float thickness = min(.42, core + .16 * tau * dispersed);
+    float shore = smoothstep(0., thickness * (1. + .45 * packet), gap);
+    alpha *= lerp(1., shore, mixing);
     material += .23 * (i.share - 1.);
     float3 base = (up * vx + i.dir.xyz * vz) / speed;
     float3 along = (i.dir.xyz * vx - up * vz) / speed;

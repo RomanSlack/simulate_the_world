@@ -1453,3 +1453,21 @@
 - [falls-508-430x932-shot-00400.jpg](falls-508-430x932-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
 - [falls-508-768x1024-shot-00400.jpg](falls-508-768x1024-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
 - falls-511-review.mp4 (local) Live apps/stw 720p50. Four views, 23.48 s. Triple June flow at the cliff and step, standard pool stress test, hypothetical wide flood.
+- [falls-512-shot-00200.jpg](falls-512-shot-00200.jpg) Live apps/stw daylight, waterfall study. Depth check on the right bank of the hypothetical flood.
+- [falls-513-shot-00000.jpg](falls-513-shot-00000.jpg) Live apps/stw daylight, waterfall study. Flood test of water coverage as a sheet intersects the sloping bank.
+- [falls-513-shot-00200.jpg](falls-513-shot-00200.jpg) Live apps/stw daylight, waterfall study. Flood test of water coverage as a sheet intersects the sloping bank.
+- [falls-513-shot-00400.jpg](falls-513-shot-00400.jpg) Live apps/stw daylight, waterfall study. Flood test of water coverage as a sheet intersects the sloping bank.
+- [falls-514-shot-00000.jpg](falls-514-shot-00000.jpg) Live apps/stw daylight, waterfall study. Triple flow shelf control with soft intersection.
+- [falls-514-shot-00200.jpg](falls-514-shot-00200.jpg) Live apps/stw daylight, waterfall study. Triple flow shelf control with soft intersection.
+- [falls-515-shot-00000.jpg](falls-515-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, packet breakup ahead of landing.
+- [falls-515-shot-00200.jpg](falls-515-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, packet breakup ahead of landing.
+- [falls-515-shot-00400.jpg](falls-515-shot-00400.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, packet breakup ahead of landing.
+- [falls-516-shot-00000.jpg](falls-516-shot-00000.jpg) Live apps/stw daylight, waterfall study. Triple flow shelf control, packet breakup ahead of landing.
+- [falls-516-shot-00200.jpg](falls-516-shot-00200.jpg) Live apps/stw daylight, waterfall study. Triple flow shelf control, packet breakup ahead of landing.
+- falls-517-05-landing-settled.mp4 (local) Live apps/stw 720p50, loading trimmed. Wasatch cascade at twice channel width and six times June flow. Hypothetical flood, spray arrival and depth test.
+- [falls-518-1024x768-shot-00200.jpg](falls-518-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-1280x720-shot-00200.jpg](falls-518-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-360x640-shot-00200.jpg](falls-518-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-390x844-shot-00200.jpg](falls-518-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-430x932-shot-00200.jpg](falls-518-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-768x1024-shot-00200.jpg](falls-518-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.

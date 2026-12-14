@@ -2,7 +2,7 @@
 id: water-rivers-0029
 layer: water-rivers
 title: Sidewall contact on a wide jet
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13
