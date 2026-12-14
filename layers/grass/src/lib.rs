@@ -322,10 +322,10 @@ pub struct Grass {
     module: wgpu::ShaderModule,
 }
 
-fn tex(gpu: &GpuContext, label: &str, n: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+fn tex(gpu: &GpuContext, label: &str, n: u32, rows: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width: n, height: rows, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -410,13 +410,13 @@ impl Grass {
             field: Arc::new(field),
             opts,
             frame_buf,
-            heights: tex(gpu, "grass.heights", GRID, wgpu::TextureFormat::R32Float),
-            eco_near: tex(gpu, "grass.eco_near", ECO, wgpu::TextureFormat::Rgba8Unorm),
-            eco_far: tex(gpu, "grass.eco_far", ECO, wgpu::TextureFormat::Rgba8Unorm),
-            wet: tex(gpu, "grass.wet", GRID, wgpu::TextureFormat::Rg8Unorm),
+            heights: tex(gpu, "grass.heights", GRID, GRID, wgpu::TextureFormat::R32Float),
+            eco_near: tex(gpu, "grass.eco_near", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
+            eco_far: tex(gpu, "grass.eco_far", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
+            wet: tex(gpu, "grass.wet", GRID, GRID, wgpu::TextureFormat::Rg8Unorm),
             rivers: None,
             lakes: None,
-            norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
+            norm: tex(gpu, "grass.norm", NORM, NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
             forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
@@ -651,24 +651,30 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
         let level = (32 - shift) as u8;
         let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
         let cj = (j0 >> shift) as i64 - (ECO / 2) as i64;
-        (0..ECO * ECO)
-            .into_par_iter()
-            .map(|n| {
+        // Stack two RGBA planes so both windows can interpolate a fifth
+        // independent profile without stealing precision from valley shares.
+        let mut planes = vec![[0u8; 4]; (2 * ECO * ECO) as usize];
+        let (low, high) = planes.split_at_mut((ECO * ECO) as usize);
+        low.par_iter_mut().zip(high.par_iter_mut()).enumerate()
+            .for_each(|(n, (lo, hi))| {
+                let n = n as u32;
                 let (x, y) = ((n % ECO) as i64, (n / ECO) as i64);
-                let Some(f) = field else { return [255, 0, 0, 0] };
+                let Some(f) = field else { lo[0] = 255; return };
                 let i = (((ci + x) << shift) + (1 << (shift - 1))) as u32;
                 let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
                 let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
-                let mut out = [0f32; 4];
+                let mut out = [0f32; NUM_PROFILES];
                 let w0 = c.w0_q8 as f32 / 255.0;
                 for (id, w) in [(c.ids[0], w0), (c.ids[1], 1.0 - w0)] {
                     if let Some(Some((p, s))) = cp.get(id as usize) {
                         out[*p] += w * *s as f32 / 255.0;
                     }
                 }
-                out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
-            })
-            .collect()
+                let bytes = out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
+                lo.copy_from_slice(&bytes[..4]);
+                hi[0] = bytes[4];
+            });
+        planes
     });
     let mut wet: Vec<_> = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0).into_iter().map(|w| [w, 0]).collect();
     if let Some(region) = lakes {
@@ -772,8 +778,8 @@ fn write_tex(gpu: &GpuContext, t: &wgpu::Texture, n: u32, bpp: u32, data: &[u8])
     gpu.queue.write_texture(
         t.as_image_copy(),
         data,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * bpp), rows_per_image: Some(n) },
-        wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * bpp), rows_per_image: Some(t.height()) },
+        t.size(),
     );
 }
 

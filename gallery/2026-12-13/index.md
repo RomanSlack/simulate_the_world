@@ -726,3 +726,12 @@
 - [storm-252.jpg](storm-252.jpg) Live apps/stw still. Standing forest wind inspection.
 - [storm-253.jpg](storm-253.jpg) Live apps/stw still. Standing forest wind inspection.
 - [storm-254.jpg](storm-254.jpg) Live apps/stw still. Standing field with ecology community logging, matching 249.
+- [storm-255.jpg](storm-255.jpg) Live apps/stw still. Lake Blanche montane sedge test. Compare 246 at the same pose and wind.
+- [storm-256.jpg](storm-256.jpg) Live apps/stw still. Lake Blanche montane sedge test. Compare 249 at the same pose and wind.
+- [storm-257.jpg](storm-257.jpg) Live apps/stw still. Lake Blanche montane sedge test. Compare 252 at the same pose and wind.
+- [storm-258.jpg](storm-258.jpg) Live apps/stw still. Lake Blanche montane sedge test. Compare 253 at the same pose and wind.
+- [storm-261.jpg](storm-261.jpg) Live apps/stw still. Diagnostic, TAA disabled, full tree at 256 camera.
+- [storm-262.jpg](storm-262.jpg) Live apps/stw still. Diagnostic, TAA disabled, wood only at 256 camera.
+- [storm-263.jpg](storm-263.jpg) Live apps/stw still. Diagnostic, TAA disabled, foliage only at 256 camera.
+- [storm-264.jpg](storm-264.jpg) Live apps/stw still. Diagnostic, TAA disabled, full tree calm at 256 camera.
+- [storm-265.jpg](storm-265.jpg) Live apps/stw still. Montane profile final replay with inactive profile fallback preserved.

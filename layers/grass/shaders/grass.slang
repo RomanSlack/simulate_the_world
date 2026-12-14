@@ -19,7 +19,7 @@
 import planet_shape;
 
 static const uint BUCKETS = 4u;
-static const uint NUM_PROFILES = 4u;
+static const uint NUM_PROFILES = 5u;
 static const uint MAX_SPECIES = 16u;
 static const float PI = 3.14159265;
 
@@ -89,7 +89,7 @@ struct Clump
 #include "../../ground-litter/shaders/stand_density.slang"
 #undef DUFF_FRAME
 [[vk::binding(1, 0)]] Texture2D<float> heights;   // h_ell - h_ref, grid texels
-[[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // profile shares (rgba = profiles 0..3), RGBA8Unorm
+[[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // stacked RGBA8 planes, profiles 0..3 above montane share
 [[vk::binding(3, 0)]] Texture2D<float4> eco_far;
 [[vk::binding(11, 0)]] Texture2D<float4> norm_tex; // terrain normals (east, north, up), RGBA8Snorm
 [[vk::binding(12, 0)]] Texture2D<float2> wet_tex;    // wetted channel on the height grid (grass-0003), RG8Unorm
@@ -182,7 +182,7 @@ static const float3 CANOPY_CAL = float3(1.10, 1.095, 0.945);
 // Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
 // steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
 // crown reflectance (linear Rec.709, sagebrush canopy spectra shape).
-static const float SHRUB_COVER[4] = { 0.15, 0.03, 0.10, 0.20 };
+static const float SHRUB_COVER[5] = { 0.15, 0.03, 0.10, 0.20, 0.03 };
 static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
 
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
@@ -331,15 +331,17 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         uint pr = (s.z >> 16u) & 0xffu; // 0..255 profile pick
         uint prof = 99u;
         uint acc = 0u;
-        for (uint q = 0u; q < NUM_PROFILES; q++)
+        for (uint q = 0u; q < 4u; q++)
         {
             acc += sh[q];
             if (prof == 99u && pr < acc)
                 prof = q;
         }
+        float mountain = eco_near.Load(int3(t + int2(0, esz), 0)).x;
+        if (prof == 99u && pr < acc + uint(round(mountain * 255.))) prof = 4u;
         // not grass here: no early `continue` (loops with continue hang the L40S, docs/STATUS.md)
         bool alive = prof != 99u;
-        Profile P = profiles[min(prof, NUM_PROFILES - 1u)];
+        Profile P = profiles[alive ? prof : 3u];
         uint2 absu = uint2(int2(fr.cell0.yz) * 64 + int2(dI, dJ));
         uint pd = patch8(absu, 0x7a11u);
         uint pc = patch8(absu, 0x3c5eu); // cured vs green patches
@@ -1389,6 +1391,7 @@ float4 canopy_main(FsIn i)
     float dh = length(rel_l.xy);
 
     // ecology shares: near window if inside, else far window (bilinear, continuous)
+    float montane = 0.;
     float4 sh = float4(0.0, 0.0, 0.0, 0.0);
     {
         // local metres -> finest units (the lattice axes are not east and north)
@@ -1397,14 +1400,19 @@ float4 canopy_main(FsIn i)
         float2 tf = (f - float2(fr.eco_far.zw)) / float(1 << fr.eco_far.y);
         float nsz = float(fr.eco.x);
         float fsz = float(fr.eco_far.x);
-        float4 sn = eco_near.SampleLevel(lin, tn / nsz, 0.0);
-        float4 sf = eco_far.SampleLevel(lin, tf / fsz, 0.0);
+        float2 uvn = tn / nsz * float2(1., .5);
+        float2 uvf = tf / fsz * float2(1., .5);
+        float4 sn = eco_near.SampleLevel(lin, uvn, 0.);
+        float4 sf = eco_far.SampleLevel(lin, uvf, 0.);
+        float mn = eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).x;
+        float mf = eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).x;
         bool in_near = all(tn > 1.0) && all(tn < nsz - 1.0);
         bool in_far = all(tf > 1.0) && all(tf < fsz - 1.0);
         float nb = in_near ? saturate(min(min(tn.x, tn.y), min(nsz - tn.x, nsz - tn.y)) / 16.0) : 0.0;
+        montane = in_far ? lerp(mf, mn, nb) : mn * nb;
         sh = in_far ? lerp(sf, sn, nb) : sn * nb;
     }
-    float grass_share = sh.x + sh.y + sh.z + sh.w;
+    float grass_share = sh.x + sh.y + sh.z + sh.w + montane;
     if (grass_share < 1.0 / 255.0)
         return float4(0.0, 0.0, 0.0, 0.0);
 
@@ -1521,43 +1529,46 @@ float4 canopy_main(FsIn i)
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
     for (uint q = 0u; q < NUM_PROFILES; q++)
     {
-        float wq = sh[q] / grass_share;
-        Profile P = profiles[q];
-        // Boolean model: residual clumps (1 - b) of density lambda, projected area of a
-        // cylinder (radius r, height h) at view zenith theta: pi r^2 + 2 r h tan per unit
-        // ground, times the fill factor; coverage of the ground pixel = 1 - exp(-lambda A).
-        float lam = grass_share * P.ground.w * (1.0 - b) * (1.0 + patch) * max(.08, 1.0 + .64 * tuft);
-        float size_scale = (1.0 - 0.69 * bank) * (1.0 + growth * (.72 / 128.));
-        float r = P.geom.x * size_scale, hh = P.geom.y * size_scale;
-        float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
-        float cq = 1.0 - exp(-lam * A);
-        float3 m = float3(0.0, 0.0, 0.0);
-        // Include the greener culms in the residual mean. Retain a
-        // pigment floor in wet profiles that were already green.
-        float3 rho = max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.);
-        rho = lerp(rho, max(rho - .65*P.cure.rgb, float3(.071,.111,.052)),delay);
-        float lean = P.geom.w;
-        // Weighted by each element's projected area toward the eye (|n.v| for flat leaves,
-        // the cylinder's silhouette width for round ones), so a leaf turning edge-on fades
-        // out continuously. v1-v9 flipped flat leaves to face the eye at equal weight: with
-        // 8 azimuths the front/back switch drew straight seams on the ground (100 m view).
-        float wsum = 0.0;
-        for (uint k = 0u; k < 16u; k++)
+        float wq = (q == 4u ? montane : sh[min(q,3u)]) / grass_share;
+        if (wq > 0.)
         {
-            float phi = (float(k) + 0.5) * (2.0 * PI / 16.0);
-            float3 dir = ea * cos(phi) + no * sin(phi);
-            float3 tg = gn * cos(lean) + dir * sin(lean);
-            float3 side = normalize(cross(up, dir));
-            float3 nn = normalize(cross(tg, side));
-            bool round = (k & 1u) == 1u && P.t24.y != 0u;
-            float tv = dot(tg, v);
-            float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
-            m += wk * leaf_shade(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round);
-            wsum += wk;
+            Profile P = profiles[q];
+            // Boolean model: residual clumps (1 - b) of density lambda, projected area of a
+            // cylinder (radius r, height h) at view zenith theta: pi r^2 + 2 r h tan per unit
+            // ground, times the fill factor; coverage of the ground pixel = 1 - exp(-lambda A).
+            float lam = grass_share * P.ground.w * (1.0 - b) * (1.0 + patch) * max(.08, 1.0 + .64 * tuft);
+            float size_scale = (1.0 - 0.69 * bank) * (1.0 + growth * (.72 / 128.));
+            float r = P.geom.x * size_scale, hh = P.geom.y * size_scale;
+            float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
+            float cq = 1.0 - exp(-lam * A);
+            float3 m = float3(0.0, 0.0, 0.0);
+            // Include the greener culms in the residual mean. Retain a
+            // pigment floor in wet profiles that were already green.
+            float3 rho = max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.);
+            rho = lerp(rho, max(rho - .65*P.cure.rgb, float3(.071,.111,.052)),delay);
+            float lean = P.geom.w;
+            // Weighted by each element's projected area toward the eye (|n.v| for flat leaves,
+            // the cylinder's silhouette width for round ones), so a leaf turning edge-on fades
+            // out continuously. v1-v9 flipped flat leaves to face the eye at equal weight: with
+            // 8 azimuths the front/back switch drew straight seams on the ground (100 m view).
+            float wsum = 0.0;
+            for (uint k = 0u; k < 16u; k++)
+            {
+                float phi = (float(k) + 0.5) * (2.0 * PI / 16.0);
+                float3 dir = ea * cos(phi) + no * sin(phi);
+                float3 tg = gn * cos(lean) + dir * sin(lean);
+                float3 side = normalize(cross(up, dir));
+                float3 nn = normalize(cross(tg, side));
+                bool round = (k & 1u) == 1u && P.t24.y != 0u;
+                float tv = dot(tg, v);
+                float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
+                m += wk * leaf_shade(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round);
+                wsum += wk;
+            }
+            canopy_lit += wq * cq * m / max(wsum, 1e-4);
+            cover += wq * cq;
+            ground += wq * P.ground.rgb;
         }
-        canopy_lit += wq * cq * m / max(wsum, 1e-4);
-        cover += wq * cq;
-        ground += wq * P.ground.rgb;
     }
     // interspace ground: soil, crust and litter, planet-fixed variation prefiltered by footprint
     float foot = d / fr.anchor_rel.w; // metres per pixel
@@ -1608,7 +1619,7 @@ float4 canopy_main(FsIn i)
     {
         float sc = 0.0;
         for (uint q2 = 0u; q2 < NUM_PROFILES; q2++)
-            sc += sh[q2] / grass_share * SHRUB_COVER[q2];
+            sc += (q2 == 4u ? montane : sh[min(q2,3u)]) / grass_share * SHRUB_COVER[q2];
         // Sparse twig crowns give way to the same steppe mix at distance.
         float far = smoothstep(fr.lod.y, 4.0 * fr.lod.y, dh);
         float near = .20 * (sh.x * SHRUB_COVER[0] + sh.w * SHRUB_COVER[3]) / grass_share;
@@ -1649,7 +1660,7 @@ float4 canopy_main(FsIn i)
         return float4(o, 1.0);
     }
     if (fr.debug.x > 0.5)
-        c = (sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
+        c = (montane * float3(.12,.5,.42) + sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
     // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own
     // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
     float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
