@@ -134,7 +134,8 @@ fn visible_sources(u: &mut [[f32; 4]], near: usize, vp: DMat4, wind: DVec3, up: 
         let canopy = u[HEADER + 2 * i + 1][3] > 0.5;
         let drop = if canopy { half * 2.8 } else { 0.0 };
         let center = p + dir * 2.13 + up * (0.30 - drop);
-        let height = 0.42 + drop + if canopy { 0.0 } else { 0.18 * (half + 4.26) };
+        let cross = if u[HEADER + 2 * i + 1][3] < 0. { 0.65 * half } else { 0. };
+        let height = 0.42 + cross + drop + if canopy { 0.0 } else { 0.18 * (half + 4.26) };
         if planes.iter().any(|plane| {
             let n = plane.truncate();
             let extent = (half + 2.13) * n.dot(dir).abs()
@@ -153,6 +154,8 @@ fn visible_sources(u: &mut [[f32; 4]], near: usize, vp: DMat4, wind: DVec3, up: 
 pub struct Sources<'a> {
     pub depth: f32,
     pub front: bool,
+    pub soil: bool,
+    pub wetness: f32,
     pub terrain: &'a stw_terrain::Terrain,
     pub lakes: Option<&'a stw_water_lakes::Region>,
     pub month: u32,
@@ -167,15 +170,31 @@ fn lift(speed: f32, wet: f32) -> f32 {
     ((speed - threshold + 1.) / 6.).clamp(0., 1.).powi(2) * (1. - wet)
 }
 
+// A visual availability gate for the field-soil recipe. No exposed
+// mineral supply is inferred from air temperature or missing snow alone.
+fn dry_supply(soil: bool, depth: f32, wetness: f32, rate: f32) -> f32 {
+    if !soil || depth > 0. { return 0.; }
+    (1. - 4. * wetness - 10. * rate).clamp(0., 1.).powi(2)
+}
+
+// Integrate the along-wind part of the airborne gust over a constant
+// background. Its bounded offset keeps flight phase continuous at wrap.
+fn gust_offset_s(time: f64) -> f32 {
+    let omega = std::f64::consts::TAU * 431. / 4096.;
+    let a = time.rem_euclid(4096.) * omega;
+    (-(0.31 * a.cos() + (0.115 / 3.) * (3. * a).cos()) / omega) as f32
+}
+
 impl Sources<'_> {
-    fn write(&self, u: &mut [[f32; 4]], cam: DVec3, up: DVec3, wind: DVec3, temp: f32) -> (usize, usize) {
+    fn write(&self, u: &mut [[f32; 4]], cam: DVec3, up: DVec3, wind: DVec3, temp: f32, dry: f32) -> (usize, usize) {
         use stw_planet_shape::{
             CellKey, cell_metrics, geodetic_from_normal, geodetic_to_ecef, key_center_normal,
             normal_to_key,
         };
-        let wet = self.pack[1].max(temp / 2.).clamp(0., 1.);
+        let wet = if dry > 0. { self.wetness } else { self.pack[1].max(temp / 2.).clamp(0., 1.) };
         let speed = wind.length() as f32;
-        let loose = (self.pack[0] / 0.025).clamp(0., 1.) * (-self.pack[2]).exp();
+        let loose = dry + (self.pack[0] / 0.025).clamp(0., 1.) * (-self.pack[2]).exp();
+        let across = up.cross(wind.normalize_or_zero());
         let mut count = 0;
         let mut near = 0;
         if loose > 0. && lift(speed * 1.4, wet) > 0. {
@@ -205,7 +224,13 @@ impl Sources<'_> {
                             } else {
                                 (r * 8. - 3.5).clamp(0., 1.)
                             };
-                        let amount = loose * edge * lift(speed * (1. + 0.8 * exposure), wet);
+                        let mut amount = loose * edge * lift(speed * (1. + 0.8 * exposure), wet);
+                        if dry > 0. {
+                            // Exclude ocean and bare, steep outcrops. The lake
+                            // check below is shared with wind-scoured snow.
+                            if h <= 0. { continue; }
+                            amount *= ((normal.dot(n) - 0.83) / 0.14).clamp(0., 1.) as f32;
+                        }
                         if amount <= 0.
                             || self.lakes.is_some_and(|l| {
                                 l.texel(a, b)
@@ -220,7 +245,14 @@ impl Sources<'_> {
                             ^ (u32::from(center.face) << 20)
                             ^ u32::from(level);
                         u[2 * count] = pos.as_vec3().extend(span).to_array();
-                        u[2 * count + 1] = [amount, (id & 0xffffff) as f32, exposure, 0.];
+                        // The negative range identifies dry soil and stores
+                        // the local crosswind grade without another buffer.
+                        let kind = if dry > 0. {
+                            -1. - (normal.dot(across) / normal.dot(n)).clamp(-0.65, 0.65) as f32
+                        } else {
+                            0.
+                        };
+                        u[2 * count + 1] = [amount, (id & 0xffffff) as f32, exposure, kind];
                         count += 1;
                     }
                 }
@@ -275,7 +307,7 @@ impl Snowfall {
     ) -> Result<Option<Self>, String> {
         let (standalone, habit) = match std::env::var("STW_SNOWFALL") {
             Ok(s) => parse(&s)?,
-            Err(_) if std::env::var_os("STW_SNOW_EVENT").is_some() => {
+            Err(_) if std::env::var_os("STW_SNOW_EVENT").is_some() || std::env::var_os("STW_WIND").is_some() => {
                 (Weather::default(), Habit::Auto)
             }
             Err(_) => return Ok(None),
@@ -347,7 +379,8 @@ impl Snowfall {
         let north = up.cross(east);
         let wind = east * w.wind_east_ms as f64 + north * w.wind_north_ms as f64;
         let mut u = [[0f32; 4]; WORDS];
-        let (plumes, near) = sources.write(&mut u[HEADER..], cam.pos, up, wind, w.temp_c);
+        let dry = dry_supply(sources.soil, sources.pack[0], sources.wetness, rate);
+        let (plumes, near) = sources.write(&mut u[HEADER..], cam.pos, up, wind, w.temp_c, dry);
         if rate <= 0. && plumes == 0 {
             self.count.set(0);
             return;
@@ -413,7 +446,8 @@ impl Snowfall {
         }
         let first = 1 + (COUNT as f32 * fraction).ceil() as u32;
         u[17][0] = first as f32;
-        u[17][1] = w.travel_m.unwrap_or((t * wind.length()) as f32);
+        u[17][1] = w.travel_m.unwrap_or((t * wind.length()) as f32)
+            + gust_offset_s(t) * wind.length() as f32;
         u[18] = sun.as_vec3().extend(sources.depth).to_array();
         u[19] = [direct[0], direct[1], direct[2], if sources.front { liquid } else { 0. }];
         u[17][2] = (plumes as u32 * PLUME_SAMPLES) as f32;
@@ -508,6 +542,26 @@ mod tests {
         }
         assert_eq!(visible_sources(&mut u, 4, vp, -DVec3::Z, DVec3::Y), 2);
         assert_eq!(&u[SOURCE_IDS][..2], &[1., 2.]);
+    }
+
+    #[test]
+    fn gust_travel_tracks_air_through_clock_wrap() {
+        for t in [0., 0.125, 7., 4095.999, 4096., 4096.001] {
+            let speed = 1. + (gust_offset_s(t + 0.001) - gust_offset_s(t - 0.001)) / 0.002;
+            let air = crate::wind::response([1., 0.], t, 0.);
+            assert!((speed - air[0]).abs() < 0.0001);
+        }
+    }
+
+    #[test]
+    fn dust_requires_exposed_dry_material() {
+        assert_eq!(dry_supply(false, 0., 0., 0.), 0.);
+        assert_eq!(dry_supply(true, 0.01, 0., 0.), 0.);
+        assert_eq!(dry_supply(true, 0., 0., 0.1), 0.);
+        assert_eq!(dry_supply(true, 0., 0., 0.05), 0.25);
+        assert_eq!(dry_supply(true, 0., 0.3, 0.), 0.);
+        assert_eq!(dry_supply(true, 0., 0.125, 0.), 0.25);
+        assert_eq!(dry_supply(true, 0., 0., 0.), 1.);
     }
 
     #[test]

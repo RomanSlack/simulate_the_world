@@ -1796,7 +1796,7 @@ impl Engine {
             let direct = std::array::from_fn(|i| k[i] * sw[i] * 0.32 * beam);
             let scatter = std::array::from_fn(|i| k[i] * light.sky[i] + direct[i]);
             let sources = crate::snowfall::Sources {
-                soil: self.field_soil,
+                soil: self.field_soil && snow_depth_m <= 0.,
                 wetness: rp.shower[0].max(damp),
                 depth,
                 front,

@@ -28,6 +28,7 @@ struct Falling
     float2 uv : TEXCOORD0;
     nointerpolation float4 profile : TEXCOORD1;
     nointerpolation float scatter : TEXCOORD2;
+    nointerpolation float2 dry : TEXCOORD3; // mineral tint and projected litter width
 };
 
 uint flake_key(uint n)
@@ -48,8 +49,9 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
     o.pos = float4(0,0,0,1);
     o.profile = 0.0;
     o.scatter = 0.;
+    o.dry = 0.;
     if(instance == 0u) {
-        o.pos.xy = o.uv;
+        if (sf.habit.w > 0.) o.pos.xy = o.uv;
         return o;
     }
 
@@ -72,14 +74,20 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         float time = sf.up.w;
         float phase = 6.2831853*flake_sample(id);
         bool canopy = data.w > .5;
+        bool dry = data.w < 0.;
+        if (dry) o.dry.x = .45 + .55 * flake_sample(id + 19u);
         float nearWeight = 1.-smoothstep(6.,21.,length(src.xyz));
         if (individual)
         {
             if (nearWeight <= 0. || speed < .001) return o;
             float3 forward = wind/speed;
+            // A sparse subset represents tumbling pieces of dry litter.
+            // Their path is slower and shorter than suspended fines.
+            bool litter = dry && (id & 127u) == 1u;
             bool suspended = canopy || (id & 3u) == 0u;
             float drag = (suspended ? .66 : .33) + .24*flake_sample(id+4u);
             float run = (suspended ? 3.2 : 1.15) * (.68+.65*flake_sample(id+6u));
+            if (litter) drag *= .58;
             float clock = sf.transport.y*(drag/run) + flake_sample(id+7u);
             // The cycle wraps at zero coverage. Vary release positions
             // and arc heights so a lane cannot retrace the same hop.
@@ -87,6 +95,7 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
             float3 start = src.xyz + span*(side*(flake_sample(birth+1u)-.5)
                           + forward*(flake_sample(birth+2u)-.5));
             float slope = canopy ? 0. : clamp(data.z,-.18,.18);
+            if (dry) start += sf.up.xyz * ((data.w + 1.) * dot(start-src.xyz,side));
             start += sf.up.xyz*(.004 + slope*dot(start-src.xyz,forward));
             float entrainment = 1.;
             if (!canopy && sf.bed[0].w > 0. && dot(start,start) < 36.)
@@ -101,6 +110,7 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
                 entrainment = (1.-.90*local.y)*(1.-.75*local.w)*clamp(1.-local.z*23.,.5,1.6);
             }
             float rise = suspended ? .09+.51*flake_sample(birth+5u) : .008+.128*pow(flake_sample(birth+5u),2.);
+            if (litter) rise = .035 + .34 * flake_sample(birth+5u);
             float fall = canopy ? span*2.8 : 0.;
             ParticleFlight grain = particle_flight(start,forward,side,sf.up.xyz,
                 frac(clock),speed,run,drag,rise,fall,slope,suspended ? .23 : .054,phase);
@@ -116,10 +126,19 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
             float pulse = smoothstep(-.32,.72,gust+.09*sin(phase));
             float4 c = mul(sf.vp,float4(grain.position,1.));
             if (c.w <= .04 || any(abs(c.xy) > 1.08*c.w)) return o;
-            float4 rate = mul(sf.vp,float4(grain.velocity,0.));
+            float a = time * (6.2831853 / 4096.) * 431.;
+            float shutterSpeed = 1. + .31*sin(a) + .115*sin(3.*a);
+            float4 rate = mul(sf.vp,float4(grain.velocity * shutterSpeed,0.));
             float4 trail = particle_extent(c, rate, sf.screen.xy, .0012);
             float radius = (.00014+.00056*flake_sample(birth+8u))*sf.screen.w/c.w;
-            float support = clamp(sqrt(1.65 + radius*radius),1.28,3.5);
+            if (litter)
+            {
+                // Project the rotating fragment, keeping its physical size
+                // independent of shutter velocity and distance.
+                o.dry.y = .12 + .48 * abs(cos(phase + 14. * frac(clock)));
+                radius = (.003 + .007 * flake_sample(birth+8u))*sf.screen.w/c.w;
+            }
+            float support = clamp(sqrt(1.65 + radius*radius),1.28,litter ? 15. : 3.5);
             float2 offset = trail.xy*o.uv.x*(support+trail.z) + float2(-trail.y,trail.x)*o.uv.y*support;
             o.pos = c;
             o.pos.xy += offset*(2.*c.w/sf.screen.xy);
@@ -129,6 +148,7 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
             o.scatter = .67*((1.-g*g)*rsqrt(den)/den-1.);
             float energy = min(1., (radius*radius + .095)/(support*(support+trail.w)));
             float opacity = entrainment*data.x*grain.weight*nearWeight*(.10+2.55*pulse*pulse);
+            if (dry) opacity *= litter ? 1.65 : (suspended ? .84 : .18);
             opacity *= smoothstep(.04,.24,c.w);
             o.profile = float4(-c.w,1.-exp(-energy*opacity*1.65),-1.-trail.z,support);
             return o;
@@ -156,6 +176,7 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         float height = grain ? .012 + .115*4.*hop*(1.-hop)
                              : (.025 + (.19+.26*upslope)*envelope)*mixHeight;
         float climb = canopy ? -.65*span*age*age : clamp(data.z,-.12,.5)*along;
+        if (dry) climb += (data.w + 1.) * dot(parcel-src.xyz,side);
         float3 p = parcel + sf.up.xyz * (height*(.46+.73*pulse) + climb)
                  + side*min(span,4.)*envelope*(.064*gust+.035*sin(phase+age*6.28));
         float4 c = mul(sf.vp,float4(p,1.));
@@ -175,6 +196,7 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         o.pos.xy += offset * (2.*sf.screen.w/sf.screen.xy);
         float optical = grain ? .70 : (span < 9. ? .34 : .10) * (1.+2.3*upslope);
         float depth = aggregate*viewFade*data.x*envelope*optical*(.13+1.65*pulse*pulse);
+        if (dry) depth *= grain ? .17 : .64;
         // Redistribute only the direct beam into a forward lobe.
         // Integrated HG mean is one. Preserve the diffuse sky fill.
         float mu = clamp(dot(normalize(p),sf.sun.xyz),-1.,1.);
@@ -300,12 +322,23 @@ float4 fs_snowfall(Falling i) : SV_Target0
     }
     if (i.profile.x < 0.)
     {
+        float3 tint = 1.;
+        if (i.dry.x > 0.)
+            tint = lerp(float3(.24,.14,.078),float3(.61,.47,.31),i.dry.x);
         if (i.profile.z < 0.)
         {
             float dz = max(.001,-i.profile.x/sf.screen.w);
             float visible = smoothstep(-dz,dz,dist+i.profile.x);
-            float alpha = visible*i.profile.y*particle_kernel(i.uv,-i.profile.z-1.,i.profile.w);
-            return float4(sf.light.rgb + i.scatter*sf.direct.rgb,alpha);
+            float2 q = i.uv;
+            if (i.dry.y > 0.)
+            {
+                float width = max(i.dry.y, .85 / i.profile.w);
+                q.y = (q.y + .16 * (q.x*q.x - .5)) / width;
+                tint *= (.38 + .46 * i.dry.y) * saturate(1. - .22 * abs(q.y));
+                visible *= i.dry.y / width;
+            }
+            float alpha = visible*i.profile.y*particle_kernel(q,-i.profile.z-1.,i.profile.w);
+            return float4(tint * (sf.light.rgb + i.scatter*sf.direct.rgb),alpha);
         }
         float edge = smoothstep(-.6, .6, (dist+i.profile.x)/i.profile.w);
         float eddy = sin(7.*i.uv.x+i.profile.z)*sin(5.*i.uv.y+sf.up.w);
@@ -316,7 +349,7 @@ float4 fs_snowfall(Falling i) : SV_Target0
         float2 q = float2(i.uv.x, v + .055*fine*eddy);
         float rim = saturate(1.-dot(q,q));
         float alpha = edge*i.profile.y*rim*rim*(1.+.43*eddy);
-        return float4((sf.light.rgb + i.scatter*sf.direct.rgb)*(.64+.08*eddy),alpha);
+        return float4(tint * (sf.light.rgb + i.scatter*sf.direct.rgb)*(.64+.08*eddy),alpha);
     }
     if(i.profile.x>=dist) discard;
     float contact = lerp(1.0, smoothstep(0.0,.085,dist-i.profile.x), sf.amplitude.w);
