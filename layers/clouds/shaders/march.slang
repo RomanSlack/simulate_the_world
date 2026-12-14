@@ -422,11 +422,24 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     // Keep the primary sample grid continuous through orbital descent.
     // Only the last interval grows from zero as another step comes in.
     float steps = clamp(len / max(max(ta, 1.0) * pa, 1.0), 4.0, nmax);
-    uint n = uint(ceil(steps));
+    CloudCol c = cl_column(dir * ta);
     float base = max(ta, 50.0);
+    // Rain shafts have kilometre-scale structure. Below the shelf,
+    // spread the clustered near samples over its clearance and retain
+    // the same log spacing in the distance. Keep the original grid while
+    // approaching the cloud base or leaving the precipitation region.
+    if (c.front > 0.0 && c.L[0].sigma_l > 0.0 && ta < 1100.0)
+    {
+        float clearance = c.L[1].z0 - cf.cam.x;
+        float rain = c.front * smoothstep(0.0, 1200.0, clearance);
+        float wider = max(ta, 50.0 + 1050.0 * rain);
+        float ratio = log(1.0 + len / wider) / max(log(1.0 + len / base), 1e-6);
+        steps = min(steps, max(4.0, nmax * ratio));
+        base = wider;
+    }
+    uint n = uint(ceil(steps));
     float k = log(1.0 + len / base);
     float ek = len / base;
-    CloudCol c = cl_column(dir * ta);
     LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
     float c_at = ta;
     // clouds-0011: cl_height along this ray from per-ray constants (no parameter loads per
