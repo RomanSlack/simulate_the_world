@@ -2,7 +2,7 @@
 id: water-rivers-0018
 layer: water-rivers
 title: Split a wide river at its brink and couple it to falling parcels
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

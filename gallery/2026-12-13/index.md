@@ -1005,3 +1005,57 @@
 - [falls-368-shot-00300.jpg](falls-368-shot-00300.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
 - [falls-368-shot-00400.jpg](falls-368-shot-00400.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
 - [falls-368-shot-00500.jpg](falls-368-shot-00500.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
+- [falls-369-shot-00000.jpg](falls-369-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00100.jpg](falls-369-shot-00100.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00200.jpg](falls-369-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00300.jpg](falls-369-shot-00300.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00400.jpg](falls-369-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00500.jpg](falls-369-shot-00500.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00600.jpg](falls-369-shot-00600.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00700.jpg](falls-369-shot-00700.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00800.jpg](falls-369-shot-00800.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00900.jpg](falls-369-shot-00900.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-01000.jpg](falls-369-shot-01000.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-01100.jpg](falls-369-shot-01100.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-370-shot-00100.jpg](falls-370-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cross-channel discharge at the brink, same light and camera as 368.
+- [falls-370-shot-00300.jpg](falls-370-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cross-channel discharge at the brink, same light and camera as 368.
+- [falls-370-shot-00400.jpg](falls-370-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cross-channel discharge at the brink, same light and camera as 368.
+- [falls-370-shot-00500.jpg](falls-370-shot-00500.jpg) Live apps/stw daylight, waterfall study. Cross-channel discharge at the brink, same light and camera as 368.
+- [falls-371-shot-00100.jpg](falls-371-shot-00100.jpg) Live apps/stw daylight, waterfall study. Project displaced sheet vertices alongside the detached spray. Same cascade as 370.
+- [falls-371-shot-00300.jpg](falls-371-shot-00300.jpg) Live apps/stw daylight, waterfall study. Project displaced sheet vertices alongside the detached spray. Same cascade as 370.
+- [falls-371-shot-00400.jpg](falls-371-shot-00400.jpg) Live apps/stw daylight, waterfall study. Project displaced sheet vertices alongside the detached spray. Same cascade as 370.
+- [falls-371-shot-00500.jpg](falls-371-shot-00500.jpg) Live apps/stw daylight, waterfall study. Project displaced sheet vertices alongside the detached spray. Same cascade as 370.
+- [falls-372-shot-00000.jpg](falls-372-shot-00000.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00100.jpg](falls-372-shot-00100.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00200.jpg](falls-372-shot-00200.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00300.jpg](falls-372-shot-00300.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00400.jpg](falls-372-shot-00400.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00500.jpg](falls-372-shot-00500.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-373-shot-00000.jpg](falls-373-shot-00000.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00100.jpg](falls-373-shot-00100.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00200.jpg](falls-373-shot-00200.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00300.jpg](falls-373-shot-00300.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00400.jpg](falls-373-shot-00400.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00500.jpg](falls-373-shot-00500.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-374-shot-00300.jpg](falls-374-shot-00300.jpg) Live apps/stw daylight, waterfall study. Short wide control reaches with surveyed flow distribution. Compare 369.
+- [falls-374-shot-00400.jpg](falls-374-shot-00400.jpg) Live apps/stw daylight, waterfall study. Short wide control reaches with surveyed flow distribution. Compare 369.
+- [falls-374-shot-00500.jpg](falls-374-shot-00500.jpg) Live apps/stw daylight, waterfall study. Short wide control reaches with surveyed flow distribution. Compare 369.
+- [falls-374-shot-00800.jpg](falls-374-shot-00800.jpg) Live apps/stw daylight, waterfall study. Short wide control reaches with surveyed flow distribution. Compare 369.
+- [falls-375-shot-00000.jpg](falls-375-shot-00000.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00100.jpg](falls-375-shot-00100.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00200.jpg](falls-375-shot-00200.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00300.jpg](falls-375-shot-00300.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00400.jpg](falls-375-shot-00400.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00500.jpg](falls-375-shot-00500.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-376-shot-00000.jpg](falls-376-shot-00000.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00100.jpg](falls-376-shot-00100.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00200.jpg](falls-376-shot-00200.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00300.jpg](falls-376-shot-00300.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00400.jpg](falls-376-shot-00400.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00500.jpg](falls-376-shot-00500.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-377-1024x768-shot-00100.jpg](falls-377-1024x768-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-1280x720-shot-00100.jpg](falls-377-1280x720-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-360x640-shot-00100.jpg](falls-377-360x640-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-390x844-shot-00100.jpg](falls-377-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-430x932-shot-00100.jpg](falls-377-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-768x1024-shot-00100.jpg](falls-377-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.

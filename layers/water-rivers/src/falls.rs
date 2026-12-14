@@ -11,7 +11,7 @@ pub const RANGE_M: f64 = 180.0;
 pub const FAR_VERTICES: u32 = (12 * 16 + 128) * 6; // sheet and splash
 pub const VERTICES: u32 = FAR_VERTICES + (192 + 48) * 6; // fragments and mist
 
-pub type Instance = [[f32; 4]; 8];
+pub type Instance = [[f32; 4]; 10];
 
 pub struct Fall {
     pub lip: DVec3,
@@ -23,7 +23,7 @@ impl Fall {
     /// Centres are relative to the lip to preserve centimetre precision.
     pub fn contacts(&mut self, stones: &[(DVec3, f32)]) {
         let data = &mut self.instance;
-        data[4..].fill([0.; 4]);
+        data[4..8].fill([0.; 4]);
         let axis = |a: [f32; 4]| glam::Vec4::from_array(a).truncate().as_dvec3();
         let down = axis(data[1]);
         let up = axis(data[2]);
@@ -90,6 +90,22 @@ fn propagate(segments: &[crate::SegmentGpu], sources: &mut [[f32; 4]]) {
             tail = 0.;
         }
     }
+}
+
+// Section velocity varies with depth to the 2/3 power, so each
+// equal-width strip carries depth to the 5/3 power. Limit sensitivity
+// to terrain error and preserve the supplied total discharge.
+fn shares(depth: f64, bed: [f64; 8]) -> [f32; 8] {
+    let center = (bed[3] + bed[4]) * 0.5;
+    let mut flow = [0.; 8];
+    for (k, h) in bed.iter().enumerate() {
+        let x = (k as f64 - 3.5) / 4.;
+        let section = 1. - 0.65 * x * x;
+        let relief = ((center - h) / depth.max(0.05)).clamp(-1., 1.);
+        flow[k] = (section + 0.65 * relief).max(0.).powf(5. / 3.);
+    }
+    let mean = flow.iter().sum::<f64>() / 8.;
+    flow.map(|q| (q / mean) as f32)
 }
 
 // Solve the first crossing of a horizontal launch with the sampled
@@ -175,6 +191,16 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
         let energy = q * normal_speed * normal_speed;
         sources[i][2] = s.d[0] + throw as f32;
         sources[i][3] = (strength * energy / (energy + 0.12)) as f32;
+        let lanes = if let Some(sample) = ground {
+            let side = up.cross(down);
+            shares(f64::from(s.b[3]), std::array::from_fn(|k| {
+                let offset = (k as f64 - 3.5) * f64::from(s.b[2]) / 4.;
+                let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(lip + side * offset);
+                sample(lat.to_degrees(), lon.to_degrees())
+            }))
+        } else {
+            [1.; 8]
+        };
         falls.push(Fall {
             lip,
             instance: [
@@ -183,6 +209,8 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
                 up.as_vec3().extend(height as f32).to_array(),
                 [time as f32, q as f32, strength as f32, (i & 65535) as f32],
                 [0.; 4], [0.; 4], [0.; 4], [0.; 4],
+                [lanes[0], lanes[1], lanes[2], lanes[3]],
+                [lanes[4], lanes[5], lanes[6], lanes[7]],
             ],
         });
     }
@@ -193,6 +221,17 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raised_brink_redirects_discharge_without_losing_it() {
+        let bed = [0., 0.4, 0., 0., 0., 0., 0., 0.];
+        for depth in [0.05, 0.25, 1.] {
+            let q = shares(depth, bed);
+            assert!(q[1] < q[6]);
+            assert!((q.iter().sum::<f32>() - 8.).abs() < 1e-5);
+        }
+        assert!(shares(1., bed)[1] > shares(0.05, bed)[1]);
+    }
 
     #[test]
     fn cliff_lands_on_the_first_ledge_or_pool() {
@@ -222,7 +261,7 @@ mod tests {
 
     #[test]
     fn rock_contacts_follow_the_toe_and_reset() {
-        let mut f = Fall { lip: DVec3::X * 6_378_137., instance: [[0.; 4]; 8] };
+        let mut f = Fall { lip: DVec3::X * 6_378_137., instance: [[0.; 4]; 10] };
         f.instance[0][3] = 1.;
         f.instance[1] = [0., 1., 0., 3.];
         f.instance[2] = [1., 0., 0., 5.];

@@ -608,7 +608,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     // Behind a detached jet only a thin film wets the rock. Restore
     // the turbulent receiving water toward the actual landing.
-    float headwall = smoothstep(1.1, 1.75, s.grade) * smoothstep(6., 12., source.z - s.chain_s);
+    float flightRun = source.z - river_segments[s.segment].d.x;
+    float headwall = smoothstep(1.1, 1.75, s.grade) * smoothstep(3., 7., flightRun)
+        * smoothstep(.4, 2.5, source.z - s.chain_s);
     aer *= 1. - .95 * headwall;
     s.coverage *= 1. - .78 * headwall;
     // The thin adhering flow reconnects the lower lip to the
