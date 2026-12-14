@@ -228,17 +228,21 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
                 float slab_w, float slab_tc, float face)
 {
     float3 sun = atmo_frame.sun.xyz;
-    uint nl = fp < 1000.0 ? uint(cf.light.x) : min(uint(cf.light.x), 2u);
+    uint nl = uint(cf.light.x);
     float tau = 0.0;
     float dist = 0.0;
     float ds = max(30.0, fp);
-    for (uint k = 0u; k < nl; k++)
+    // Retain the two coarse sun taps. Fade each additional octave
+    // before its stride exceeds 4 km instead of switching all extra
+    // taps on together at a 1 km footprint.
+    for (uint k = 0u; k < nl && (k < 2u || ds < 4000.0); k++)
     {
         float extinction = sample_sigma_t(c, p + sun * (dist + 0.5 * ds), max(fp, cf.light2.x * ds));
         // At a backlit boundary a long midpoint step can land completely
         // outside the cloud. Include the illuminated skin at the origin.
         if (k == 0u)
             extinction = lerp(extinction, sig, .25 * lc.forwardWeight);
+        if (k >= 2u) extinction *= 1.0 - smoothstep(2000.0, 4000.0, ds);
         tau += extinction * ds;
         dist += ds;
         ds *= 2.0;
