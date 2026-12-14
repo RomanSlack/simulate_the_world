@@ -34,9 +34,37 @@ fn cycle(world_t: f64) -> [f32; 4] {
     [load, 9.0 * wind, 3.0 * wind, thaw]
 }
 
+// Integral of the two smooth ramps in cycle(). One period contains
+// 1.5 s of rise, 3 s of full flow, and 2 s of fall at equivalent full speed.
+pub(crate) fn cycle_offset(epoch: f64, now: f64) -> [f64; 2] {
+    let distance = |time: f64| {
+        let t = time.rem_euclid(16.);
+        let ramp = |start: f64, width: f64| {
+            let u = ((t - start) / width).clamp(0., 1.);
+            width * u.powi(3) * (1. - 0.5 * u) + (t - start - width).max(0.)
+        };
+        6.5 * (time / 16.).floor() + ramp(6., 3.) - ramp(12., 4.)
+    };
+    let dt = distance(now) - distance(epoch);
+    [9. * dt, 3. * dt]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cycle_displacement_has_the_prescribed_velocity() {
+        assert_eq!(cycle_offset(0., 16.), [58.5, 19.5]);
+        assert_eq!(cycle_offset(16., 0.), [-58.5, -19.5]);
+        for i in -256..512 {
+            let t = f64::from(i) / 16.;
+            let delta = cycle_offset(t - 0.0005, t + 0.0005);
+            for (dx, v) in delta.into_iter().zip(&cycle(t)[1..3]) {
+                assert!((dx * 1000. - f64::from(*v)).abs() < 1e-5);
+            }
+        }
+    }
+
     #[test]
     fn cycle_replays_and_unloads() {
         assert_eq!(cycle(0.0), [0.0; 4]);

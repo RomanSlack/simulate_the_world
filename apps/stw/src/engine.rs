@@ -1559,13 +1559,13 @@ impl Engine {
         }
         // A front can blow ahead of the precipitation footprint. Match the
         // event's integrated transport even when the viewer crosses its edge.
-        let explicit_load = self.snow.is_some() && std::env::var_os("STW_PLANT_SNOW").is_some();
+        let load_spec = self.snow.as_ref().and_then(|_| std::env::var("STW_PLANT_SNOW").ok());
         let wind = self.wind_override.unwrap_or_else(|| {
             if let Some((q, _)) = event {
                 [q.plants[1], q.plants[2]]
             } else if let Some(s) = &self.snowfall {
                 [s.standalone.wind_east_ms, s.standalone.wind_north_ms]
-            } else if explicit_load {
+            } else if load_spec.is_some() {
                 [plant_snow[1], plant_snow[2]]
             } else {
                 [0.6, -0.8] // background breeze
@@ -1584,6 +1584,9 @@ impl Engine {
             let travel = q.travel_m - start.map_or(0., |a| a.travel_m);
             let delta = std::array::from_fn(|i| q.wind_offset_m[i] - start.map_or(0., |a| a.wind_offset_m[i]));
             (travel, delta, glam::Vec4::from_array(domain).truncate().as_dvec3().normalize())
+        } else if self.wind_override.is_none() && self.snowfall.is_none() && load_spec.as_deref() == Some("cycle") {
+            let delta = crate::plant_snow::cycle_offset(epoch, self.world_t);
+            (delta[0].hypot(delta[1]), delta, initial_up)
         } else {
             let delta = wind.map(|v| f64::from(v) * wind_time_s);
             (wind_time_s * f64::from(wind[0].hypot(wind[1])), delta, initial_up)
@@ -1826,7 +1829,7 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
-                    plant_snow: (event.is_some() || explicit_load).then_some(plant_snow),
+                    plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
                     wind_response: flow.as_vec3().to_array(),
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
