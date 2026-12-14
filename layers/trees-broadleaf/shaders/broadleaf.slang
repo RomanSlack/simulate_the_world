@@ -4,6 +4,8 @@
 // sky)), a = 1 + the direct share of the shade (the resolve applies light.sun_vis to it).
 // No `continue` or `break` in loops (they hung the L40S, docs/STATUS.md).
 
+#include "../../weather/shaders/crown.slang"
+
 struct Frame
 {
     float4x4 view_proj; // camera-relative ECEF -> clip (rotation + reversed-Z projection)
@@ -15,6 +17,7 @@ struct Frame
     float4 sky_w;       // rgb: terrain's sky weight K, w: snow-covered ground fraction
     float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
     float4 plant_snow;  // load, east/north wind in m/s, thaw
+    float4 crown_gust[2];
 };
 
 struct Arch
@@ -119,7 +122,9 @@ VOut tree_vs(VIn i)
     float2 air = float2(fr.enu_e.w, fr.enu_n.w);
     float height = max(0., patchVertex ? i.uv.x : local.z * i.ipos.w);
     float flex = patchVertex ? .0016 : .0012 + .0008 * (float(i.iseed & 255u) / 255.);
-    float2 bend = air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
+    float3 root = patchVertex ? w - height * fr.enu_u.xyz :
+        i.ipos.x * fr.enu_e.xyz + i.ipos.y * fr.enu_n.xyz + i.ipos.z * fr.enu_u.xyz;
+    float2 bend = crown_pressure(root, fr.crown_gust) * air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
     if (patchVertex)
         w += bend.x * fr.enu_e.xyz + bend.y * fr.enu_n.xyz;
     else

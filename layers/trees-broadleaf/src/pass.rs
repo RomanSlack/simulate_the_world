@@ -66,6 +66,7 @@ struct FrameU {
     sky_w: [f32; 4],
     misc: [f32; 4],
     plant_snow: [f32; 4],
+    crown_gust: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -111,6 +112,8 @@ pub struct TreeFrameInput {
     pub plant_snow: [f32; 4],
     /// Filtered wind response (east and north m/s, proposed ADR 0074).
     pub wind_response: [f32; 2],
+    /// Phase and gain of the travelling canopy gust (ADR 0076).
+    pub crown_gust: [[f32; 4]; 2],
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
 }
@@ -802,6 +805,7 @@ impl TreesBroadleaf {
             // mask (mean coverage), 4 discard every spray fragment at once).
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
             plant_snow: f.plant_snow,
+            crown_gust: f.crown_gust,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {

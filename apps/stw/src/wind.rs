@@ -36,6 +36,21 @@ use stw_planet_shape::{
     CellKey, geodetic_from_normal, geodetic_to_ecef, key_center_normal, normal_to_key,
 };
 
+/// Same wave fronts as the grass, filtered by the crown's response time.
+/// For phase k*(x-v*t), the lag adds atan(k*v*tau). Reduce in f64 so
+/// a change of camera origin cannot reset the gust.
+pub(crate) fn crown_gust(camera: DVec3, offset: DVec3, velocity: DVec3) -> [[f32; 4]; 2] {
+    let k = DVec3::new(0.31, 0.47, 0.63);
+    let phase = (camera - 0.65 * offset) * k;
+    let lag = velocity * k * (0.65 * 1.15);
+    let mut waves = [[0.; 4]; 2];
+    for i in 0..3 {
+        waves[0][i] = (phase[i] + lag[i].atan()).rem_euclid(TAU) as f32;
+        waves[1][i] = ([0.21, 0.17, 0.13][i] / lag[i].hypot(1.)) as f32;
+    }
+    waves
+}
+
 /// Rows 0 and 1 project relative ECEF metres onto the terrain grid.
 /// The remaining rows hold 8 by 8 speed fractions, four per vector.
 pub(crate) type Shelter = [[f32; 4]; 18];
@@ -151,6 +166,24 @@ pub(crate) fn local_speed(field: &Shelter, pos: Vec3) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crown_pressure_tracks_travel_across_camera_origins() {
+        let root = DVec3::new(-1_780_000., -4_520_000., 4_140_000.);
+        let velocity = DVec3::new(12., -5., 3.);
+        let pressure = |cam, pos: DVec3, travel: DVec3| {
+            let [phase, gain] = crown_gust(cam, travel, velocity);
+            let rel = (pos - cam).as_vec3();
+            1. + (0..3).map(|i| gain[i] * (phase[i] + rel[i] * [0.31, 0.47, 0.63][i]).sin()).sum::<f32>()
+        };
+        let travel = velocity * 7600.;
+        let a = pressure(root, root, travel);
+        let b = pressure(root + DVec3::splat(87.), root + velocity * 0.65, travel + velocity);
+        assert!((a - b).abs() < 1e-5);
+        let c = pressure(root, root + DVec3::splat(10.), travel);
+        assert!((a - c).abs() > 0.01);
+        assert!((0.49..=1.51).contains(&a));
+    }
 
     #[test]
     fn surface_wind_override() {

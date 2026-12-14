@@ -63,6 +63,7 @@ struct StandFrame {
     rock: [f32; 4],
     plant_snow: [f32; 4],
     crown_sway: [f32; 4],
+    crown_gust: [[f32; 4]; 2],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -89,6 +90,8 @@ pub struct StandFrameInput {
     pub plant_snow: Option<[f32; 4]>,
     /// Filtered wind response in ECEF m/s (ADR 0074).
     pub wind_response: [f32; 3],
+    /// Phase and gain of the travelling canopy gust (ADR 0076).
+    pub crown_gust: [[f32; 4]; 2],
 }
 
 struct Shared {
@@ -424,6 +427,7 @@ impl Stand {
         if self.debug[0] < 16. {
             let air = glam::Vec3::from_array(f.wind_response);
             let sway = air * (0.0016 / (1. + 0.035 * air.length()));
+            u.crown_gust = f.crown_gust;
             u.crown_sway = sway.extend(0.).to_array();
         }
         u.rock[3] = self.shared.snow as u32 as f32;

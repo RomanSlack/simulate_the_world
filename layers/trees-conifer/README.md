@@ -346,3 +346,7 @@ Explicit stand queries offset the projected crown centre for both view and sun r
 The 112 degree Lake Blanche view showed bare sticks against bright sky. Disabling TAA, wind and standing dead trees did not remove them. Stratify a fixed number of paired sprays along cumulative live shoot length, leaving the innermost 16% of primary limbs bare and weighting their live length by 2.1. These are visual estimates. The branch generator and target shoot area are unchanged. Ordered sampling walks the shoot list once.
 
 In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in the tree view and above 120 with wood hidden. The count fell from 14,144 (261/263) to 7,550 (273/274), including the stem. Projected dark foliage increased 9.1%. Remaining issues include exposed fine tips and very dark lower needles. This metric checks one silhouette, not authentic needle lighting.
+
+### 2026-12-13, crown gusts (weather-0010)
+
+[ADR 0076](../../docs/decisions/0076-crown-gusts.md) passes two additional four-float rows to the stand. The view and light queries use the same wind pressure at the ground sample. This approximates the actual stem location, so phase may differ near the mesh handover. Cell hashes and occupancy stay fixed.

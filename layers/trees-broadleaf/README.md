@@ -288,3 +288,7 @@ while shore p95 stayed near 156. The approach had 27 warm pixels and a
 ### 2026-12-13, shared surface wind (weather-0006, review)
 
 Mesh trees, including near conifers, share one height-dependent bend for camera and shadow draws. Height and slope displacement vanish at the root. Measured canopy meshes use height in uv.x and mean flexibility so overlapping tiles agree. The 1.15 s response time is provisional. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-13, crown gusts (weather-0010)
+
+[ADR 0076](../../docs/decisions/0076-crown-gusts.md) adds 32 bytes to the frame for advected pressure. Each stem, its foliage and shadow draw use the same base. The measured canopy estimates the root vertically below each vertex. [Lake Blanche comparison](../weather/README.md) covers still air, replay and wind.

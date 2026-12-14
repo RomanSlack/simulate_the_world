@@ -748,3 +748,7 @@
 - [storm-276.jpg](storm-276.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
 - [storm-277.jpg](storm-277.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
 - [storm-278.jpg](storm-278.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
+- [storm-279.jpg](storm-279.jpg) Live apps/stw still. Moving crown gusts. 279 wind, 280 calm, 281 alternate, 282 wind replay.
+- [storm-280.jpg](storm-280.jpg) Live apps/stw still. Moving crown gusts. 279 wind, 280 calm, 281 alternate, 282 wind replay.
+- [storm-281.jpg](storm-281.jpg) Live apps/stw still. Moving crown gusts. 279 wind, 280 calm, 281 alternate, 282 wind replay.
+- [storm-282.jpg](storm-282.jpg) Live apps/stw still. Moving crown gusts. 279 wind, 280 calm, 281 alternate, 282 wind replay.
