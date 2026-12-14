@@ -117,7 +117,7 @@ impl Default for CloudParams {
     fn default() -> Self {
         CloudParams {
             deck_fraction: 1.,
-            version: 4, // Mixed-phase bases and crowns with differential advection.
+            version: 5, // Keep high-layer tilt through the coarse coverage handoff.
             snapshot: String::new(),
             r_eff_liquid_um: [8.5, 11.8],
             r_eff_ice_um: 30.0,
@@ -306,12 +306,29 @@ pub fn density_at(
         let mixed = if l < 2 && p.fine_shapes { smoothstep(0.08, 0.32, c.ice_fraction) } else { 0.0 };
         let cold = mixed * crate::noise::octave_weight(500.0, footprint_m);
         let wcu = if l == 2 { w_fine } else { cumulus_weight(l, c.cover, col.land) * w_fine * (1.0 - mixed) };
+        let shift = if l == 2 && p.fine_shapes && footprint_m < 4000.0 {
+            let lower = &col.layers[1];
+            let shear = e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v);
+            let span = (c.top_m - c.base_m).min(2000.0);
+            let z = ((h - c.base_m) / span).clamp(0.0, 1.0) - 0.5;
+            let travel = shear * (3000.0 * z);
+            let drift = travel / (1.0 + 24.0 * z * z + travel.length_squared() / (3800.0 * 3800.0)).sqrt();
+            if wcu > 0.0 {
+                let oct = noise.billow_octave(l, 0);
+                let bend = noise.sample(oct.channel, oct.apply((pos - d).to_array()));
+                drift + 0.32 * wcu * bend * dir.cross(drift)
+            } else {
+                drift
+            }
+        } else {
+            DVec3::ZERO
+        };
         let mut strat = 0.0;
         let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
         if wcu < 1.0 && cold < 1.0 {
-            let cov = noise.coverage(l, x_cov.to_array(), c.cover_lod0 * prof, c.cover * prof, c.noise_offset, footprint_m);
+            let cov = noise.coverage(l, (x_cov - shift).to_array(), c.cover_lod0 * prof, c.cover * prof, c.noise_offset, footprint_m);
             if cov > 0.0 {
-                strat = sigma_l * cov * noise.erosion(l, (pos - d).to_array(), footprint_m);
+                strat = sigma_l * cov * noise.erosion(l, (pos - d - shift).to_array(), footprint_m);
             }
         }
         if cold > 0.0 {
@@ -333,19 +350,6 @@ pub fn density_at(
         }
         let mut cu = 0.0;
         if wcu > 0.0 {
-            let shift = if l == 2 {
-                let lower = &col.layers[1];
-                let shear = e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v);
-                let span = (c.top_m - c.base_m).min(2000.0);
-                let z = ((h - c.base_m) / span).clamp(0.0, 1.0) - 0.5;
-                let travel = shear * (3000.0 * z);
-                let drift = travel / (1.0 + 24.0 * z * z + travel.length_squared() / (3800.0 * 3800.0)).sqrt();
-                let oct = noise.billow_octave(l, 0);
-                let bend = noise.sample(oct.channel, oct.apply((pos - d).to_array()));
-                drift + 0.32 * bend * dir.cross(drift)
-            } else {
-                DVec3::ZERO
-            };
             let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, c.noise_offset);
             // Below the largest billow push (652 m = 0.222 in e; clouds_common.slang).
             if ex > -0.25 {
