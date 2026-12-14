@@ -272,3 +272,5 @@ Cloudy sky inputs follow [ADR 0055](../../docs/decisions/0055-water-sky.md).
 2026-12-13, water-rivers-0023. Resolved cliffs now carry the local landing tangent and normal speed in a 176 byte instance. Mist rolls along the pool while rocks redirect intercepted parcels. Medium range (65 to 180 m) keeps the 48 mist quads in place of 128 small splashes, 1926 to 1446 vertices per instance. See water-motion-0013 for limits and reference comparisons.
 
 2026-12-13, water-rivers-0024. Reuse the depth projection of the splash film to darken the cliff beneath resolved drops. Gravity streaks fade by screen footprint. At 14.59 EV a side patch dropped from 94.0 to 64.2 mean RGB. A dry control stayed 113.1. The film estimates present wetness only.
+
+2026-12-13, water-rivers-0025. Scale launch by lateral discharge, then stretch detached packets on the velocity axis and allow scatter to both sides. Same vertex count. Mean horizontal intensity difference in the fixed side profile rose from 2.50 to 3.23 per pixel. Evening views reveal an unresolved mismatch between the sunlit jet and the shaded channel.

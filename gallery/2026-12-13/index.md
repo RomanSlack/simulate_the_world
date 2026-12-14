@@ -1271,3 +1271,44 @@
 - [falls-440-390x844-shot-00000.jpg](falls-440-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
 - [falls-440-430x932-shot-00000.jpg](falls-440-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
 - [falls-440-768x1024-shot-00000.jpg](falls-440-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-444-shot-00000.jpg](falls-444-shot-00000.jpg) Live apps/stw daylight, waterfall study. Depth-dependent brink speeds from three matched cliff cameras.
+- [falls-444-shot-00100.jpg](falls-444-shot-00100.jpg) Live apps/stw daylight, waterfall study. Depth-dependent brink speeds from three matched cliff cameras.
+- [falls-444-shot-00200.jpg](falls-444-shot-00200.jpg) Live apps/stw daylight, waterfall study. Depth-dependent brink speeds from three matched cliff cameras.
+- [falls-445-shot-00100.jpg](falls-445-shot-00100.jpg) Live apps/stw daylight, waterfall study. Discharge-dependent throw on a two-tier surveyed reach.
+- [falls-445-shot-00300.jpg](falls-445-shot-00300.jpg) Live apps/stw daylight, waterfall study. Discharge-dependent throw on a two-tier surveyed reach.
+- [falls-445-shot-00400.jpg](falls-445-shot-00400.jpg) Live apps/stw daylight, waterfall study. Discharge-dependent throw on a two-tier surveyed reach.
+- [falls-445-shot-00500.jpg](falls-445-shot-00500.jpg) Live apps/stw daylight, waterfall study. Discharge-dependent throw on a two-tier surveyed reach.
+- [falls-446-shot-00000.jpg](falls-446-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool and rock contact after jet separation.
+- [falls-446-shot-00100.jpg](falls-446-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool and rock contact after jet separation.
+- [falls-446-shot-00300.jpg](falls-446-shot-00300.jpg) Live apps/stw daylight, waterfall study. Pool and rock contact after jet separation.
+- [falls-446-shot-00400.jpg](falls-446-shot-00400.jpg) Live apps/stw daylight, waterfall study. Pool and rock contact after jet separation.
+- [falls-451-shot-00000.jpg](falls-451-shot-00000.jpg) Live apps/stw daylight, waterfall study. Allow the falling core to thin across the expanding fan.
+- [falls-451-shot-00100.jpg](falls-451-shot-00100.jpg) Live apps/stw daylight, waterfall study. Allow the falling core to thin across the expanding fan.
+- [falls-451-shot-00200.jpg](falls-451-shot-00200.jpg) Live apps/stw daylight, waterfall study. Allow the falling core to thin across the expanding fan.
+- [falls-452-shot-00000.jpg](falls-452-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test velocity-aligned torn packets leaving both faces of the jet.
+- [falls-452-shot-00100.jpg](falls-452-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test velocity-aligned torn packets leaving both faces of the jet.
+- [falls-452-shot-00200.jpg](falls-452-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test velocity-aligned torn packets leaving both faces of the jet.
+- [falls-453-shot-00000.jpg](falls-453-shot-00000.jpg) Live apps/stw daylight, waterfall study. Release-time pulse test for the thickness of the falling sheet.
+- [falls-453-shot-00100.jpg](falls-453-shot-00100.jpg) Live apps/stw daylight, waterfall study. Release-time pulse test for the thickness of the falling sheet.
+- [falls-453-shot-00200.jpg](falls-453-shot-00200.jpg) Live apps/stw daylight, waterfall study. Release-time pulse test for the thickness of the falling sheet.
+- [falls-454-shot-00000.jpg](falls-454-shot-00000.jpg) Live apps/stw daylight, waterfall study. Evening at Mountain Dell. Stress geometry, experimental triple June flow, unchanged width.
+- [falls-454-shot-00100.jpg](falls-454-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening at Mountain Dell. Stress geometry, experimental triple June flow, unchanged width.
+- [falls-454-shot-00200.jpg](falls-454-shot-00200.jpg) Live apps/stw daylight, waterfall study. Evening at Mountain Dell. Stress geometry, experimental triple June flow, unchanged width.
+- [falls-454-shot-00300.jpg](falls-454-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening at Mountain Dell. Stress geometry, experimental triple June flow, unchanged width.
+- [falls-455-shot-00000.jpg](falls-455-shot-00000.jpg) Rejected camera, 3.17 m below terrain. Live apps/stw diagnostic. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-455-shot-00100.jpg](falls-455-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-455-shot-00300.jpg](falls-455-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-455-shot-00400.jpg](falls-455-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-455-shot-00500.jpg](falls-455-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-456-shot-00000.jpg](falls-456-shot-00000.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00100.jpg](falls-456-shot-00100.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00200.jpg](falls-456-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00300.jpg](falls-456-shot-00300.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00400.jpg](falls-456-shot-00400.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00500.jpg](falls-456-shot-00500.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-457-1024x768-shot-00000.jpg](falls-457-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-1280x720-shot-00000.jpg](falls-457-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-360x640-shot-00000.jpg](falls-457-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-390x844-shot-00000.jpg](falls-457-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-430x932-shot-00000.jpg](falls-457-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-768x1024-shot-00000.jpg](falls-457-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.

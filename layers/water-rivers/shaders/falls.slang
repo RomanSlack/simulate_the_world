@@ -50,7 +50,7 @@ float3 crest(FallVertex v, float share, float rib)
 // A parcel keeps its launch velocity until impact. Displace along
 // the landing slope and across it so the toe stays on the same plane.
 // Reconstruct the same parcel at spray birth, including the clock wrap.
-float3 fall_offset(FallVertex v, float3 side, float across, float release, out float rib)
+float3 fall_offset(FallVertex v, float3 side, float across, float share, float release, out float rib)
 {
     uint key = uint(v.flow.w);
     float y = across * v.lip.w;
@@ -60,7 +60,16 @@ float3 fall_offset(FallVertex v, float3 side, float across, float release, out f
     float run = min(0.16 * length(path), 0.85 * v.flow.x);
     float spread = min(0.36 * v.lip.w, 0.46 * v.flow.x);
     spread *= 1. + .9 * smoothstep(7., 20., v.up.w);
-    return v.receiver.xyz * (run * (rib + 0.55 * pulse))
+    // Local critical speed varies as q^(1/3). Only the critical
+    // component of the brink speed varies across the channel. Keep
+    // the shared upstream head, limit reach on unresolved slopes.
+    float brink = pow(G * v.flow.y, 1. / 3.) / .71;
+    float speed = v.dir.w / v.flow.x;
+    float fraction = saturate(brink * brink / (speed * speed));
+    float ratio = sqrt(lerp(1., pow(max(.001, share), 2. / 3.), fraction));
+    float shift = clamp((ratio - 1.) * v.dir.w, -1.6 * run, 1.6 * run);
+    shift *= smoothstep(3., 10., v.up.w);
+    return v.receiver.xyz * (shift + run * (rib + 0.55 * pulse))
         + side * (spread * (across + 0.8 * pulse));
 }
 
@@ -126,10 +135,12 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float across = (float(seed >> 16) / 32768. - 1.) * .92;
         float rib;
         o.share = brink_share(v, across);
-        float3 offset = fall_offset(v, side, across, pf.misc.y - f * T, rib);
+        float3 offset = fall_offset(v, side, across, o.share, pf.misc.y - f * T, rib);
         float2 r = float2(hash3(int2(cell, 2), key) & 65535u,
                           hash3(int2(cell, 3), key) & 65535u) / 32768. - 1.;
-        float3 scatter = side * r.x + v.dir.xyz * (.5 + .65 * r.y);
+        // A torn packet keeps the local stream velocity plus a small
+        // launch perturbation. Allow it to peel off either face.
+        float3 scatter = side * r.x + v.dir.xyz * lerp(.5 + .65 * r.y, 1.65 * r.y, tall);
         float3 lift = crest(v, o.share, rib);
         float3 travel = -lift + v.dir.xyz * v.dir.w - v.up.xyz * v.up.w + offset
             + side * (.14 * across * v.lip.w) + scatter * min(.7 * T, .6 * v.lip.w);
@@ -152,10 +163,14 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float3 axis = transverse / max(projected, .001);
         float2 st = float2(corner) * 2. - 1.;
         float radius = (.009 + .034 * r.y * r.y) * min(1., v.lip.w);
+        // The axial extent of a packet grows as its head accelerates
+        // away from the tail. Keep a dense core until atomisation.
         float haze = smoothstep(0., .11, dt);
+        float torn = tall * (1. - haze);
+        radius *= 1. + torn * (1.3 + abs(r.x));
         radius += min(.36 * v.lip.w, .31 * dt + .57 * sqrt(dt)) * haze;
         o.rel = center + st.x * axis * radius
-            + st.y * cross(axis, view) * (radius + min(.045 + dt, (.0025 + .05 * dt) * projected));
+            + st.y * cross(axis, view) * (radius + min(.045 + dt + .47 * torn, (.0025 + .05 * dt + .025 * torn) * projected));
         o.pos = mul(pf.view_proj, float4(o.rel, 1.));
         o.sheet = st;
         o.spray = .00001 + smoothstep(.08, .44, f) * (1. - smoothstep(.88, 1., f))
@@ -192,7 +207,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float rib;
         float across = 0.85 * r.x;
         o.share = brink_share(v, across);
-        float3 offset = fall_offset(v, side, across, pf.misc.y - dt - T, rib);
+        float3 offset = fall_offset(v, side, across, o.share, pf.misc.y - dt - T, rib);
         float3 path = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
         float3 origin = v.lip.xyz + path + offset + side * (across * v.lip.w * 1.05)
             + v.up.xyz * 0.045;
@@ -269,7 +284,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     float f = uv.y;
     float down = f * v.up.w - 0.5 * G * T * T * f * (1.0 - f);
     float rib;
-    float3 offset = fall_offset(v, side, across, pf.misc.y - f * T, rib);
+    float3 offset = fall_offset(v, side, across, o.share, pf.misc.y - f * T, rib);
     float fold = (4.0 * f * (1.0 - f)) * min(0.36, 0.15 * v.dir.w) * rib;
     float3 rel = v.lip.xyz + v.dir.xyz * (f * v.dir.w + fold) - v.up.xyz * down
         + side * (v.lip.w * across * (0.91 + 0.14 * f) + 0.34 * fold);
