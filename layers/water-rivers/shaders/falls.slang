@@ -385,7 +385,26 @@ float4 fs_fall(FallOut i) : SV_Target0
     // trajectory. Smooth the grazing transition over the fan.
     float3 face = normalize(i.dir.xyz * i.up.w + up * i.dir.w);
     float exposed = smoothstep(-.16, .23, dot(face, pf.sun.xyz));
-    float vis = pf.sun.w > .5 ? lerp(exposed, saturate(sun_vis.Load(int3(px, 0))), contact) : 1.;
+    float local = saturate(sun_vis.Load(int3(px, 0)));
+    // Reduce projection of tiny terrain shadows onto detached water.
+    // Mix a second footprint only on the sheet, never on contact foam.
+    float spread = smoothstep(.04, .65, gap) * smoothstep(2., 6., i.up.w);
+    if (i.spray == 0. && pf.sun.w > .5 && contact * spread > 0.)
+    {
+        uint w, h;
+        depth_tex.GetDimensions(w, h);
+        int r = clamp(int(.5 + .014 * h), 1, 16);
+        int2 offsets[4] = { int2(r,0), int2(-r,0), int2(0,r), int2(0,-r) };
+        float sum = local;
+        [unroll] for (int n = 0; n < 4; ++n)
+        {
+            int2 q = clamp(px + offsets[n], int2(0), int2(w,h) - 1);
+            float d = depth_tex.Load(int3(q, 0));
+            sum += d > 0. && d < i.pos.z ? saturate(sun_vis.Load(int3(q, 0))) : local;
+        }
+        local = lerp(local, sum * .2, spread);
+    }
+    float vis = pf.sun.w > .5 ? lerp(exposed, local, contact) : 1.;
     if (i.spray != 0.0)
     {
         float r2 = dot(i.sheet, i.sheet);

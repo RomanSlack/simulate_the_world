@@ -2,7 +2,7 @@
 id: water-rivers-0028
 layer: water-rivers
 title: Reduce hard projected background shadow islands on airborne jets
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

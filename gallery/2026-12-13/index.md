@@ -1428,3 +1428,28 @@
 - [falls-495-390x844-shot-00000.jpg](falls-495-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
 - [falls-495-430x932-shot-00000.jpg](falls-495-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
 - [falls-495-768x1024-shot-00000.jpg](falls-495-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-502-shot-00100.jpg](falls-502-shot-00100.jpg) Live apps/stw daylight, waterfall study. Clearance-weighted shadow test on the upper jet. Triple flow.
+- [falls-502-shot-00400.jpg](falls-502-shot-00400.jpg) Live apps/stw daylight, waterfall study. Clearance-weighted shadow test on the upper jet. Triple flow.
+- [falls-503-shot-00000.jpg](falls-503-shot-00000.jpg) Live apps/stw daylight, waterfall study. Sunlit shelf control with filtered shadows. Triple flow.
+- [falls-503-shot-00200.jpg](falls-503-shot-00200.jpg) Live apps/stw daylight, waterfall study. Sunlit shelf control with filtered shadows. Triple flow.
+- [falls-505-shot-00000.jpg](falls-505-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade. June flow control.
+- [falls-505-shot-00200.jpg](falls-505-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade. June flow control.
+- [falls-505-shot-00400.jpg](falls-505-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade. June flow control.
+- [falls-504-shot-00000.jpg](falls-504-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade stress experiment, twice the channel width and six times June discharge. Hypothetical flood.
+- [falls-504-shot-00200.jpg](falls-504-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade stress experiment, twice the channel width and six times June discharge. Hypothetical flood.
+- [falls-504-shot-00400.jpg](falls-504-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade stress experiment, twice the channel width and six times June discharge. Hypothetical flood.
+- [falls-509-shot-00100.jpg](falls-509-shot-00100.jpg) Live apps/stw daylight, waterfall study. Rebalanced filter on the upper jet. Triple flow.
+- [falls-509-shot-00400.jpg](falls-509-shot-00400.jpg) Live apps/stw daylight, waterfall study. Rebalanced filter on the upper jet. Triple flow.
+- [falls-510-shot-00000.jpg](falls-510-shot-00000.jpg) Live apps/stw daylight, waterfall study. Control at the shelf with rebalanced filter. Triple flow.
+- [falls-510-shot-00200.jpg](falls-510-shot-00200.jpg) Live apps/stw daylight, waterfall study. Control at the shelf with rebalanced filter. Triple flow.
+- falls-511-01-cliff-settled.mp4 (local) Live apps/stw 720p50, loading trimmed. Full two-tier Wasatch fall, side light, three times June discharge.
+- falls-511-02-ledge.mp4 (local) Live apps/stw 720p50. Spray rebounding from the intermediate shelf, three times June discharge.
+- falls-511-03-pool.mp4 (local) Live apps/stw 720p50. Plunge pool and rock splash. Standard June discharge, dam-area geometry stress test.
+- falls-511-04-flood-settled.mp4 (local) Live apps/stw 720p50, loading trimmed. Wasatch cascade at twice channel width and six times June flow. Hypothetical flood.
+- [falls-508-1024x768-shot-00400.jpg](falls-508-1024x768-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-1280x720-shot-00400.jpg](falls-508-1280x720-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-360x640-shot-00400.jpg](falls-508-360x640-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-390x844-shot-00400.jpg](falls-508-390x844-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-430x932-shot-00400.jpg](falls-508-430x932-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-768x1024-shot-00400.jpg](falls-508-768x1024-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- falls-511-review.mp4 (local) Live apps/stw 720p50. Four views, 23.48 s. Triple June flow at the cliff and step, standard pool stress test, hypothetical wide flood.
