@@ -1532,3 +1532,59 @@
 - falls-540-07-ascent-settled.mp4 (local) Live apps/stw 720p50, rising toward the brink. Hypothetical flood, loading trimmed. Flow at six times June discharge and double width. Reduced support for the surveyed pool plane on steep channels.
 - [falls-550-shot-00200.jpg](falls-550-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning control at sixfold discharge, free surface mesh disabled for diagnosis only.
 - [falls-550-shot-00400.jpg](falls-550-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning control at sixfold discharge, free surface mesh disabled for diagnosis only.
+- [falls-551-shot-00200.jpg](falls-551-shot-00200.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-551-shot-00400.jpg](falls-551-shot-00400.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-552-shot-00000.jpg](falls-552-shot-00000.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-552-shot-00100.jpg](falls-552-shot-00100.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-553-shot-00200.jpg](falls-553-shot-00200.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-553-shot-00400.jpg](falls-553-shot-00400.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-554-shot-00200.jpg](falls-554-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-554-shot-00400.jpg](falls-554-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-555-shot-00000.jpg](falls-555-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-555-shot-00100.jpg](falls-555-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-556-shot-00200.jpg](falls-556-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-556-shot-00400.jpg](falls-556-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-557-shot-00200.jpg](falls-557-shot-00200.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-557-shot-00400.jpg](falls-557-shot-00400.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-558-shot-00000.jpg](falls-558-shot-00000.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-558-shot-00100.jpg](falls-558-shot-00100.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-559-shot-00200.jpg](falls-559-shot-00200.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-559-shot-00400.jpg](falls-559-shot-00400.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-564-shot-00200.jpg](falls-564-shot-00200.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-564-shot-00400.jpg](falls-564-shot-00400.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-565-shot-00000.jpg](falls-565-shot-00000.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-565-shot-00100.jpg](falls-565-shot-00100.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-566-shot-00200.jpg](falls-566-shot-00200.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-566-shot-00400.jpg](falls-566-shot-00400.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-567-shot-00200.jpg](falls-567-shot-00200.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-567-shot-00400.jpg](falls-567-shot-00400.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-568-shot-00000.jpg](falls-568-shot-00000.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-568-shot-00100.jpg](falls-568-shot-00100.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-569-shot-00200.jpg](falls-569-shot-00200.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-569-shot-00400.jpg](falls-569-shot-00400.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-561-1024x768-shot-00200.jpg](falls-561-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-1280x720-shot-00200.jpg](falls-561-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-360x640-shot-00200.jpg](falls-561-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-390x844-shot-00200.jpg](falls-561-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-430x932-shot-00200.jpg](falls-561-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-768x1024-shot-00200.jpg](falls-561-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- falls-560-08-ascent-settled.mp4 (local) Live apps/stw 720p50, rising toward the brink. Hypothetical flood, loading trimmed. Rapid mixing and suspended bubbles, same flow and camera path as 540.
+- [falls-570-shot-00200.jpg](falls-570-shot-00200.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-570-shot-00400.jpg](falls-570-shot-00400.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-571-shot-00000.jpg](falls-571-shot-00000.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-571-shot-00100.jpg](falls-571-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-572-shot-00200.jpg](falls-572-shot-00200.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-572-shot-00400.jpg](falls-572-shot-00400.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- falls-573-09-ascent-settled.mp4 (local) Live apps/stw 720p50, rising toward the brink. Hypothetical flood, loading trimmed. Upwelling controls local aeration, same survey and camera path as 540 and 560.
+- [falls-574-shot-00000.jpg](falls-574-shot-00000.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-574-shot-00200.jpg](falls-574-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-575-shot-00000.jpg](falls-575-shot-00000.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-575-shot-00200.jpg](falls-575-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-576-shot-00200.jpg](falls-576-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-576-shot-00400.jpg](falls-576-shot-00400.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-577-1024x768-shot-00200.jpg](falls-577-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-1280x720-shot-00200.jpg](falls-577-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-360x640-shot-00200.jpg](falls-577-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-390x844-shot-00200.jpg](falls-577-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-430x932-shot-00200.jpg](falls-577-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-768x1024-shot-00200.jpg](falls-577-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.

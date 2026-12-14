@@ -2,7 +2,7 @@
 id: water-rivers-0032
 layer: water-rivers
 title: Resolve aerated water between bright foam patches in steep rapids
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

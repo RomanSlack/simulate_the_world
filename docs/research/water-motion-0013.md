@@ -192,3 +192,23 @@ A grade fade between 0.18 and 0.45 (541) left a narrow blue edge despite reducin
 In 540, 436 frames climbing above the lip, the largest change in mean gray between adjacent frames at 320 by 180 was 0.41 on an 8-bit scale. This checks global flashes only. From above the sheet, the blue and white patches are much too distinct. Compare the broken but continuous froth just upstream of the ledges in the Upper Provo photos above.
 
 Morning 550 with the free surface disabled scores 70.3 as well. Mean absolute difference from 546 in the stripe is 0.1 gray levels. This rules out the local mesh as the source of the remaining contrast there.
+
+### Fast water above the drop
+
+[Upper Provo, lateral view](https://www.roadtripryan.com/go/resources/content/utah/northern-utah/upper-provo-river-falls/user-submitted/ryancornia-1568731239323.jpg) shows the bed through the smooth approach, then a broken white tongue on the steeper flow. [Front view](https://www.americansouthwest.net/utah/photographs700/provo-river-falls.jpg) shows a bright, connected curtain with small variations down the main fall and abrupt shadows from the canopy. These are qualitative comparisons, with unmatched exposure, camera and flow.
+
+At pose 2 measure x in [402,548), abs(y - 156 - 0.54 (x - 427)) < 23. This wider strip includes bank and water. Measure mean channel intensity, fraction above 210 and p90 absolute change four rows above each pixel, all from the engine PPM. The related diagonal test used a different strip. Verify pool stability separately by comparing absolute channel differences for x in [300,960) below row 517 in both control poses.
+
+551 blends toward expected foam cover. Afternoon p90 drops from 65.7 to 48.3, but the brightest pixels shrink from 17.8% to 6.0%. 554 instead scatters light through suspended air with a weight based on depth times speed times grade, proportional to stream power per unit width. This retains 18.0% bright pixels and lowers p90 only to 57.7. The long blotches remain. These weights are heuristic.
+
+557 blends the expected albedo contribution too. It still blurs the surface. For 564 the 18 cm wave is a perturbation bounded by min(p,1-p), preserving the expected fraction p for symmetric noise. The second moment for shading is carried separately. 567 reduces the maximum blend to 47%. The coefficient multiplying the bubble layer drops to 0.68. From the original survey, speed times depth times positive grade exceeds the lower ramp value (0.055) along 0% of channel length in grade [0,.01), 0.16% in [.01,.05), 1.75% in [.05,.18), 12.45% in [.18,.45), 52.22% in [.45,3). This is a visual proxy, not a measured air concentration.
+
+To track a crest during the 1280 by 720 climb, linearly interpolate centers at frames 115,200,300,400,500,550. Centers in quarter pixels of the image dimensions are (130,55), (130,53), (131,51), (137,47), (141,44), (149,46). Multiply by four and truncate. Sample the surrounding 58 by 44 pixels from the original capture. Average over 436 frames. Grayscale below 95 falls from 30.2% (540) to 0.1% (560), above 210 from 23.9% to 10.9%. Average p90 four-row change falls from 76.8 to 31.7. Too little bed remains in the overhead view.
+
+### Storm runoff and grounded breaks
+
+[NPS Summer rainfall, Zion Canyon](https://npgallery.nps.gov/AssetDetail/4e87e5ab-61f0-4c8c-955f-80ae6c4d5b96), 853 by 480 stream. At 60 s a narrow free jet veers outward on contact with the first ledge. From 68.8 to 70.5 s the low broad drop has dark stationary gaps and a prominent central rock that splits the curtain. White tips and the splash keep changing within that pattern. At 79 s the turbid brown river overtops a rock and pours into a small white trough. This is a storm reference, distinct from the clear approach at Upper Provo. No source media are loaded by the engine.
+
+### Selective mixing
+
+570/573 ties the air layer and the 18 cm eddy contribution to local boil. The 436 frame crest crop gives 9.2% dark, 18.0% bright, mean 163.7 and p90 edge 56.5 averaged across frames. Mean absolute frame difference in the moving crop is 6.60 vs 7.48 in 540 and 3.84 in 560. This includes camera motion. In the wider static strip, afternoon p90 65.7 to 57.0, bright 17.8% to 15.7%. Morning p90 99.0 to 99.3, bright 19.7% to 18.9%. The two control pool regions changed by 0.09 and 0.67 intensity units. Remaining faults include a strong bright crest nearly across the channel and very long straight streaks on the airborne sheet.

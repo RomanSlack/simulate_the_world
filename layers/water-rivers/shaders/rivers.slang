@@ -153,7 +153,7 @@ float ww_albedo_weight(float mean_a)
 
 // x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
 // pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
-float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, out float2 froth)
+float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, float rapid, float smallPacket, out float2 froth)
 {
     froth = 0.0;
     if (s.bed == 5u)
@@ -254,7 +254,13 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
             a_soft = lerp(a_soft, a_body, w_body);
         }
         a_soft = lerp(a_soft, 1.0, saturate((p - WW_P_CAP) / (1.0 - WW_P_CAP)));
-        streak = lerp(streak, float2(a_soft, a_soft), k_C);
+        // In high-power rapids, mix in the resolved 18 cm eddies
+        // instead of stretching all structure by transit time.
+        float blend18 = .52 * rapid * w_body;
+        float packet = p + min(p, 1. - p) * clamp(4.4 * smallPacket, -1., 1.);
+        float cover = lerp(a_soft, packet, blend18);
+        float energy = lerp(a_soft * a_soft, packet * ww_albedo_weight(p), blend18);
+        streak = lerp(streak, float2(cover, energy / max(cover, 1e-5)), k_C);
     }
     return lerp(far, streak, keep);
 }
@@ -583,7 +589,12 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // at that projected footprint to avoid a blurred white slab.
     float3 local_up = normalize(normal);
     float face_foot = foot / max(0.025, abs(dot(local_up, rel / dist)));
-    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, froth);
+    // Stream power per width, divided by water specific weight.
+    float rapid = smoothstep(.055, .45, s.u_mean * s.d_mean * max(0., s.grade));
+    // The core of an upwelling carries bubbles. The gaps expose
+    // the bed through the smoother water between these cores.
+    rapid *= smoothstep(-.18, .24, boil);
+    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, rapid, smallPacket, froth);
     // A steep sheet separates from the surveyed slope. Keep a thinner
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
@@ -723,6 +734,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     float air = agitation * (1.0 - chute) * smoothstep(.14, 1.05, entrained + .26 * ww.x);
     air += (1. - air) * max(plume * .58, submerged);
+    // Fast, steep flow carries air beneath gaps in the surface foam
+    // even where no obstacle wake or plunging jet was resolved.
+    air += (1. - air) * .44 * rapid * smoothstep(.035, .26, depth) * (1. - headwall);
     float extinction = 3.4 * air * clamp(.88 + 1.7 * boil, .16, 1.75);
     // Mix scattering sources by optical depth, limiting the bubble layer
     // to the top of the flow. The bed and the gravel share the same loss.
