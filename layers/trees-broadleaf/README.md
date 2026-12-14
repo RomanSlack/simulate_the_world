@@ -58,6 +58,7 @@ LOD switches keep the crown's leaf area (cards x area constant), so a crown's me
 
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
+| Crown crop green minus red, 95th percentile | Millcreek May hold, 1080p | reduce excess green | 27.5 to 21.2 levels |
 | `trees_broadleaf/gpu_p99_ms` | Valley View stand and walk, 4070 SUPER | <= 2.0 | not measured |
 | `trees_broadleaf/judge_*` | judge set (bench/judges) on live stills vs riparian cottonwood photos (`$STW_DATA/refs/valley-view/trees/`) | to be set from the first run | not measured |
 | `trees_broadleaf/crown_gap_fraction` | archetype side silhouettes vs published crown porosity of deciduous trees in leaf | within 0.05 | not measured |
@@ -76,3 +77,4 @@ Public domain and CC photos of Wasatch Front riparian cottonwoods in summer, und
 ## Log
 
 - 2026-12-11: layer created (trees-broadleaf-0001). Species table, placement through ecology's field, procedural archetypes (5 species x 4 variants x 3 LODs), live pass behind `--trees`.
+- 2026-12-14, valley-view-0033, [proposed ADR 0044 and metrics](../../docs/decisions/0044-millcreek-distance.md). At distances where leaves no longer resolve, mix a provisional 22 to 46% woody share into the card response, weighted toward crown interiors. Keep each species’ own bark and leaf colors. The initial 12 to 32% trial gave 24.0. The open growth habit and missing long shadows remain visible at Mill Creek.
