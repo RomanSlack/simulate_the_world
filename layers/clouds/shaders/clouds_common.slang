@@ -85,7 +85,7 @@ struct ClLayer
     float z1;      // top
     float sigma_l; // extinction of a fully cloudy column at profile 1 (0: layer empty)
     float icef;    // ice fraction
-    float3 shear;  // relative to the layer below (ECEF m/s)
+    float3 shear;  // wind change across deck, or relative to middle for ice (ECEF m/s)
     float3 d;      // advection displacement (m, ECEF), wind x time since the snapshot
     float cu;      // clouds-0012: cumulus weight before the footprint fade (0: stratiform)
     float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m)
@@ -220,6 +220,16 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     return L;
 }
 
+// Estimate shear from the two layer centres. Never extrapolate beyond
+// the measured difference when the layers overlap or are out of order.
+void cl_deck_shear(inout ClLayer low, inout ClLayer mid)
+{
+    float dz = 0.5 * ((mid.z0 - low.z0) + (mid.z1 - low.z1));
+    float3 dv = low.z1 > low.z0 && mid.z1 > mid.z0 && dz > 0.0 ? mid.shear : float3(0.0);
+    low.shear = dv * saturate((low.z1 - low.z0) / max(dz, 1.0));
+    mid.shear = dv * saturate((mid.z1 - mid.z0) / max(dz, 1.0));
+}
+
 // clouds-0012: octave sample without its amplitude.
 float cl_octave_raw(uint b, float3 d)
 {
@@ -326,14 +336,17 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     }
     if (cold > 0.0)
     {
-        float3 adv = L.d + L.shear * (90.0 * (hn - 0.5));
+        // Keep the large-scale tilt finite. Advect the two detail fields
+        // at quarter and three-quarter height so each keeps its bandwidth.
+        float3 adv = L.d + L.shear * (l == 0u ? 0.0 : 90.0 * (hn - 0.5));
+        float3 slip = L.shear * (0.25 * cl_pf(15u));
         float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off);
-        float b = cl_erosion(l, o - adv, fp) - 1.0;
+        float b = cl_erosion(l, o - adv + slip, fp) - 1.0;
         float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
         // A local, wind-sheared cloud top inside the sounding's upper bound.
         // Compress the profile and compensate the shorter optical path.
         float coarse;
-        float billow = cl_billow(l, o - adv, fp, coarse);
+        float billow = cl_billow(l, o - adv - slip, fp, coarse);
         float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
         float depth = cl_smoothstep(0.08, 1.18, ex);
         float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);

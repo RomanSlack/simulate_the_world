@@ -75,6 +75,7 @@ CloudCol cl_column(float3 o)
         float v[10] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, wind[l].x, wind[l].y };
         c.L[l] = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt, l, c.land, wind_below);
     }
+    cl_deck_shear(c.L[0], c.L[1]);
     return c;
 }
 
