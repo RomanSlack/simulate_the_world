@@ -304,14 +304,14 @@ float cl_cumulus_sigma(float e, float billow_m, float billow_coarse, float hz, f
 }
 
 // density.rs sheet_sigma (high layer).
-float cl_sheet_sigma(float e, float billow_m, float h, float z0, float z1, float fp, float tau)
+float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float fp, float tau)
 {
-    float s = e / CL_CU_GRAD + 0.5 * billow_m;
-    if (s <= 0.0) return 0.0;
     float hh = 0.5 * min(z1 - z0, 2000.0);
-    float half_t = min(hh, 0.25 * s);
-    float m = half_t - abs(h - (z0 + hh));
-    return tau / 500.0 * cl_smoothstep(0.0, max(1.5 * fp, 100.0), m);
+    float half_t = min(0.84 * hh, 250.0 + 0.56 * hh * cl_smoothstep(0.0, 0.8, e));
+    float center = z0 + hh + clamp(lift_m, half_t - hh, hh - half_t);
+    float ramp = min(max(100.0, 1.5 * fp), half_t);
+    float mask = cl_smoothstep(-CL_NU, CL_NU, e);
+    return tau * mask * cl_smoothstep(0.0, ramp, half_t - abs(h - center)) / (2.0 * half_t - ramp);
 }
 
 // Extinction of layer l at height h, offset o from the anchor, column offset dcov_geom
@@ -333,6 +333,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float wcu = L.cu * cl_weight(1000.0, fp);
     // Keep the broad ice tilt while the coverage octaves resolve.
     // Only the small bend disappears with the detailed sheet.
+    float bend = 0.0;
     float3 shift = L.d;
     if (l == 2u && L.cu > 0.0 && fp < 4000.0)
     {
@@ -343,7 +344,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         if (wcu > 0.0)
         {
             uint oct = CL_OCT + (21u + l * 8u) * CL_OCT_WORDS;
-            float bend = cl_octave_raw(oct, o - L.d);
+            bend = cl_octave_raw(oct, o - L.d);
             shift += 0.32 * wcu * bend * cross(normalize(cl_pf3(0u) + o), drift);
         }
     }
@@ -380,14 +381,25 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     if (wcu > 0.0)
     {
         float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
-        // Gate below the largest billow push (0.8 x sum of amplitudes = 652 m = 0.222 in e):
-        // a gate the billows can cross cuts clouds along a coverage contour.
-        if (ex > -0.25)
+        if (l == 2u)
         {
+            cu = cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, L.tau);
+            if (cu > 0.0)
+            {
+                // Project the shear onto a common plane. The three filtered
+                // erosion taps replace eight isotropic billow octaves.
+                float center = L.z0 + 0.5 * min(L.z1 - L.z0, 2000.0);
+                float3 air = o - shift - normalize(cl_pf3(0u) + o) * (h - center);
+                float streak = cl_erosion(l, air, fp) - 1.0;
+                cu *= clamp(1.0 + 5.0 * streak, 0.03, 1.97);
+            }
+        }
+        else if (ex > -0.25)
+        {
+            // Below the largest billow push (652 m = 0.222 in e).
             float bc;
             float b = cl_billow(l, o - shift, fp, bc);
-            cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)
-                         : cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
+            cu = cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
         }
     }
     float vs = strat * (1.0 - wcu);

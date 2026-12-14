@@ -117,7 +117,7 @@ impl Default for CloudParams {
     fn default() -> Self {
         CloudParams {
             deck_fraction: 1.,
-            version: 5, // Keep high-layer tilt through the coarse coverage handoff.
+            version: 6, // Area-normalized ice sheets with shear-aligned streaks.
             snapshot: String::new(),
             r_eff_liquid_um: [8.5, 11.8],
             r_eff_ice_um: 30.0,
@@ -194,23 +194,21 @@ pub fn cumulus_sigma(e: f64, billow_m: f64, billow_coarse_m: f64, hz: f64, thick
     sig1 * ((hz - base).max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
 }
 
-/// Nominal geometric thickness of a high-layer sheet (m), over which its column optical depth
-/// is spread (clouds-0012).
+/// Nominal thickness (m) of the ice sheet at the margin.
 pub const SHEET_T_M: f64 = 500.0;
 
-/// High (ice) layer extinction at fine footprints (clouds-0012): a lens-shaped sheet around
-/// zc = z0 + half of min(thickness, 2 km), half thickness min(that half, s / 4), so a cloud
-/// 1 km inside its edge is 500 m thick. Replaces the 2D extrusion through the whole layer,
-/// which drew 8 to 20 km tall pillars where ERA5's high layer is thick.
-pub fn sheet_sigma(e: f64, billow_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64) -> f64 {
-    let s = e / CU_GRAD + 0.5 * billow_m;
-    if s <= 0.0 {
+/// A tapered ice lens inside the lowest 2 km of the high layer. Both
+/// smooth ramps together remove one ramp width from the path integral.
+pub fn sheet_sigma(e: f64, lift_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64) -> f64 {
+    let hh = 0.5 * (z1 - z0).min(2000.0);
+    if hh <= 0.0 {
         return 0.0;
     }
-    let hh = 0.5 * (z1 - z0).min(2000.0);
-    let half = hh.min(0.25 * s);
-    let m = half - (h - (z0 + hh)).abs();
-    tau / SHEET_T_M * smoothstep(0.0, (1.5 * fp).max(100.0), m)
+    let half = (0.84 * hh).min(0.5 * SHEET_T_M + 0.56 * hh * smoothstep(0.0, 0.8, e));
+    let center = z0 + hh + lift_m.clamp(half - hh, hh - half);
+    let ramp = (1.5 * fp).max(100.0).min(half);
+    let mask = smoothstep(-0.05, 0.05, e);
+    tau * mask * smoothstep(0.0, ramp, half - (h - center).abs()) / (2.0 * half - ramp)
 }
 
 /// Layer optical depth of a fully cloudy column.
@@ -306,6 +304,7 @@ pub fn density_at(
         let mixed = if l < 2 && p.fine_shapes { smoothstep(0.08, 0.32, c.ice_fraction) } else { 0.0 };
         let cold = mixed * crate::noise::octave_weight(500.0, footprint_m);
         let wcu = if l == 2 { w_fine } else { cumulus_weight(l, c.cover, col.land) * w_fine * (1.0 - mixed) };
+        let mut bend = 0.0;
         let shift = if l == 2 && p.fine_shapes && footprint_m < 4000.0 {
             let lower = &col.layers[1];
             let shear = e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v);
@@ -315,7 +314,7 @@ pub fn density_at(
             let drift = travel / (1.0 + 24.0 * z * z + travel.length_squared() / (3800.0 * 3800.0)).sqrt();
             if wcu > 0.0 {
                 let oct = noise.billow_octave(l, 0);
-                let bend = noise.sample(oct.channel, oct.apply((pos - d).to_array()));
+                bend = noise.sample(oct.channel, oct.apply((pos - d).to_array()));
                 drift + 0.32 * wcu * bend * dir.cross(drift)
             } else {
                 drift
@@ -351,14 +350,19 @@ pub fn density_at(
         let mut cu = 0.0;
         if wcu > 0.0 {
             let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, c.noise_offset);
-            // Below the largest billow push (652 m = 0.222 in e; clouds_common.slang).
-            if ex > -0.25 {
+            if l == 2 {
+                cu = sheet_sigma(ex, 400.0 * bend, h, c.base_m, c.top_m, footprint_m, tau);
+                if cu > 0.0 {
+                    // Shear advects successive heights across a common pattern.
+                    let center = c.base_m + 0.5 * (c.top_m - c.base_m).min(2000.0);
+                    let air = pos - d - shift - dir * (h - center);
+                    let streak = noise.erosion(l, air.to_array(), footprint_m) - 1.0;
+                    cu *= (1.0 + 5.0 * streak).clamp(0.03, 1.97);
+                }
+            } else if ex > -0.25 {
+                // Below the largest billow push (652 m = 0.222 in e).
                 let (b, bc) = noise.billow_split(l, (pos - d - shift).to_array(), footprint_m);
-                cu = if l == 2 {
-                    sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau)
-                } else {
-                    cumulus_sigma(ex, b, bc, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq)
-                };
+                cu = cumulus_sigma(ex, b, bc, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq);
             }
         }
         let v_s = strat * (1.0 - wcu);
