@@ -26,7 +26,7 @@ Cover and spacing: the curated reference set (`$STW_DATA/refs/valley-view/grass/
 
 Reflectance (linear sRGB albedo): cured grass 0.36, 0.28, 0.10 and live bluebunch leaves 0.075, 0.115, 0.055, hand band-averages of the shape of published dry and green grass spectra (USGS splib07, ECOSTRESS); not yet integrated from the library files (open).
 
-Composition shares from ecology's community map (ESD production shares via composition.csv). At the owner's standpoint the field is a mix of Gambel oak-mixed montane shrubland and montane sagebrush steppe; within 1 km, steppe dominates (grass-probe, 2026-12-11).
+Composition shares from ecology's community map (ESD production shares via composition.csv). The raw map mixed oak and steppe around the viewpoint. The [field v2 census](../../docs/research/natural-valley.md) assigns all 55 forward cells within 300 m to sagebrush steppe.
 
 ## Representation per scale band
 
@@ -73,7 +73,7 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 - Self-shading inside a tuft is a height-fraction stand-in, not derived.
 - Wind is a constant stand-in direction and amplitude (no `wind` layer yet).
 - Integrate cured and green grass albedo from USGS splib07 / ECOSTRESS files (current values are hand band-averages).
-- Shrubs (basin big sagebrush, rabbitbrush) and Gambel oak are missing: the owner's spot is part oak shrubland.
+- Check the overlap between distant shrub cover in the grass pass and the separate `--shrubs` pass. The corrected field places Gambel oak farther from the viewpoint.
 
 ## Log
 
@@ -91,3 +91,4 @@ Every attempt is in `experiments.jsonl`.
   - (a) The near-black specks with TAA off are lighting-gi's one-ray contact shadow (light.sun_vis 0 on 91% of them; documented as noisy per frame, for TAA to accumulate). They are not grass coverage and not NaN. --no-sun-vis cuts them from 2,793 to 582 px.
   - (b) STW_GRASS_AA=1's wide blades are the v12 count prefilter's 1.5 px floor (area-preserving thinning), not a doubled floor. Leaves narrower than 1.5 px draw at 1.5 px: 1.7x to 17x their species width at 5 to 20 m.
   - Next: WMIN_PX 0.75 trial with flicker.sh before v12 can be the default. Details in the task.
+- 2026-12-14, valley-view-0032. [Live spring comparison](../../docs/research/natural-valley.md#what-the-images-show) on v4n. Fixed-date native leaf trial raised the green pixel share from 21.3% to 40.6% in the lower 45% under May clouds. Similar tuft heights and smooth soil still stand out. Trial only, seed head seasonality unresolved. M2 unchanged.

@@ -70,7 +70,7 @@ Public domain and CC photos of Wasatch Front riparian cottonwoods in summer, und
 ## Open questions
 
 1. Riparian tree cover from ecology is 13.5% (Inter-Mountain Basins Montane Riparian, BpS class midpoints), which draws about 14 trees per ha: sparse next to real valley cottonwood galleries. Is the BpS midpoint the right cover for mature gallery forest along perennial creeks?
-2. Ecology puts the standpoint itself inside a Gambel oak patch (LANDFIRE BpS 1098 at 3300 S 1300 E), so oak stems 3 to 7 m tall stand 9 to 30 m from the eye. Data says so; the owner's mental picture of the view may not.
+2. The raw LANDFIRE map put the viewpoint in Gambel oak (1098). [Ecology v2](../../docs/research/natural-valley.md) places it in steppe. Check nearby trees against the corrected field and creek locations.
 3. Cast shadows on the ground: only `lighting.sun`'s screen-space contact term sees trees today; cascades need caster geometry in render-core's pools.
 
 ## Log

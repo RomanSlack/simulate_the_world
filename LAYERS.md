@@ -21,7 +21,7 @@ Scale bands (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)): **B0** orbital (
 
 Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **Dive** = required for the North Star.
 
-Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-coords, planet-shape, terrain (with measured land albedo), celestial, camera-optics and flight-camera within their slices on the RTX 4070 SUPER (HUD timings with the desktop in use; the exclusive reference gate run is still to do), so those are M2. atmosphere (0.70 ms median above 100 km vs 0.5), lighting-gi (horizon page builds up to 1 ms vs 0.1), clouds (`--clouds`, about 3 ms vs 1.5) and terrain-micro (`--micro`, 8 ms vs 1.5) run in the app but over budget, so they stay M1.
+Historical timing snapshot (2026-12-11, see [current status](docs/STATUS.md)): the live Dive app `apps/stw` runs render-core, core-coords, planet-shape, terrain (with measured land albedo), celestial, camera-optics and flight-camera within their slices on the RTX 4070 SUPER (HUD timings with the desktop in use; the exclusive reference gate run is still to do), so those are M2. atmosphere (0.70 ms median above 100 km vs 0.5), lighting-gi (horizon page builds up to 1 ms vs 0.1), clouds (`--clouds`, about 3 ms vs 1.5) and terrain-micro (`--micro`, 8 ms vs 1.5) run in the app but over budget, so they stay M1.
 
 ## Foundation
 
@@ -42,7 +42,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | [x] | `planet-shape` | Ellipsoid, geoid, cube-sphere tiling | B0-B1 | yes | M2 |
 | [x] | `terrain` | Elevation surface from DEM/lidar plus procedural refinement | B0-B4 | yes | M2 |
 | [x] | `terrain-micro` | Rocks, pebbles, talus, erosion detail below data resolution | B3-B5 | yes | M1 |
-| [ ] | `geology` | Rock types, strata, outcrops, color and texture of stone | B1-B5 | | M0 |
+| [x] | `geology` | Rock exposure and material, [layer spec](layers/geology/README.md) | B1-B5 | | M1 |
 | [ ] | `soil` | Soil types, color, moisture, crusts, grains | B2-B6 | yes | M0 |
 | [x] | `snow-ice` | Snowpack, snow line, seasonal cover | B0-B5 | | M1 |
 | [x] | `water-lakes` | Great Salt Lake, ponds, marsh: shoreline, color, waves | B0-B4 | yes | M2 |
@@ -66,8 +66,8 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
 | [x] | `ecology` | Where each plant community grows (elevation, aspect, soil, water) | B0-B4 | yes | M1 |
-| [ ] | `grass` | Bunchgrasses, alpine grass, sedges, individual blades | B2-B6 | yes | M2 |
-| [ ] | `shrubs` | Sagebrush, rabbitbrush, Gambel oak thickets | B2-B5 | yes | M2 |
+| [x] | `grass` | Bunchgrasses, alpine grass, sedges, individual blades | B2-B6 | yes | M2 |
+| [x] | `shrubs` | Sagebrush, rabbitbrush, Gambel oak thickets | B2-B5 | yes | M2 |
 | [x] | `trees-conifer` | Subalpine fir, Engelmann spruce, Douglas fir, limber pine, white fir; juniper later | B1-B6 | yes | M1 |
 | [x] | `trees-broadleaf` | Fremont and narrowleaf cottonwood, box elder, peachleaf willow, Gambel oak (aspen, bigtooth maple later) | B3-B5 | yes | M1 |
 | [ ] | `flowers` | Wildflowers and forbs, petals to pollen | B3-B6 | yes | M0 |
@@ -119,7 +119,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | [x] | `flight-camera` | Speed-adaptive flight from orbit to millimeters | all | yes | M2 |
 | [ ] | `xr` | VR via OpenXR | all | | M0 |
 | [ ] | `hardware-tiers` | Quality scaling for weaker and stronger hardware | all | | M0 |
-| [ ] | `time-slider` | Time of day, seasons, and later deep time (Lake Bonneville) | all | | M0 |
+| [ ] | `time-slider` | Live clock and seasonal controls in apps/stw (ADR 0039), layer spec pending | all | | M0 |
 
 ---
 
