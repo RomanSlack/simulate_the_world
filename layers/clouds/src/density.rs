@@ -319,9 +319,10 @@ pub fn density_at(
             let relief = (coarse + 0.55 * (billow - coarse)) / (c.top_m - c.base_m).max(1200.);
             let depth = smoothstep(0.08, 1.18, ex);
             let cap = (0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief).clamp(0.38, 1.);
-            let lift = (-0.6 * b).clamp(-0.19, 0.19);
-            let rim = smoothstep(0., 0.3 + lift, hn) * (1. - smoothstep(cap - 0.085, cap, hn));
-            let gain = 0.7 / (cap - 0.1925 - 0.5 * lift).max(0.38);
+            // Keep both ramps inside the cap. Each removes half its width from the integral.
+            let base = (0.16 * (1. - depth) - 0.55 * relief - 0.20 * b).clamp(0., (cap - 0.235).min(0.22));
+            let rim = smoothstep(base, base + 0.15, hn) * (1. - smoothstep(cap - 0.085, cap, hn));
+            let gain = 0.7 / (cap - base - 0.1175).max(0.30);
             strat += cold * (sigma_l * mask * rim * gain * (1.0 + 2.0 * b).max(0.05) - strat);
         }
         let mut cu = 0.0;
