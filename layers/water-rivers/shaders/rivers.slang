@@ -591,6 +591,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float4 source = river_plumes[s.segment];
     float plume = 0.;
     float roller = 0.;
+    float submerged = 0.;
     if (source.x + source.w > 0.)
     {
         float run = max(0., s.chain_s - river_segments[s.segment].d.x);
@@ -605,7 +606,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float frothiness = smoothstep(.04, .53, .10 + .64 * boil + .75 * smallPacket + .22 * froth.y);
         // Submerged bubbles survive between visible foam packets.
         // Carry that scattering down the shelf to the next free jet.
-        roller = plume * cascade * smoothstep(.04, .19, s.u_mean * s.d_mean);
+        float entrainment = plume * smoothstep(.04, .19, s.u_mean * s.d_mean);
+        roller = entrainment * cascade;
+        submerged = entrainment * (1. - cascade) * smoothstep(.08, .47, entrainment);
         plume *= saturate(.58 + .74 * smallPacket + .38 * boil);
         aer += (1. - aer) * plume * frothiness;
         slope += .26 * plume * (froth.x * fdir + froth.y * fcross);
@@ -638,6 +641,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
         aer = lerp(aer,coverage * (.12 + .88*holes),grains);
         slope += grains * aer * .23 * bubbles.yz;
     }
+    // At the foot of a jet, overlapping aerated layers still scatter
+    // beneath gaps in the surface bubbles. Let that layer thin downstream.
+    float cloud = submerged * saturate(.72 + 1.1 * boil + .82 * smallPacket);
+    aer += (1. - aer) * cloud;
     // A wet dark chute behind the jet should not show through as
     // dry vegetation. Thin, incompletely aerated areas retain the
     // underlying rock texture at reduced brightness.
@@ -715,7 +722,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         entrained += (.38 * lee + .14 * tail) * (1.0 - smoothstep(.85, 3.0, fp.major * pf.obstacles.w));
     }
     float air = agitation * (1.0 - chute) * smoothstep(.14, 1.05, entrained + .26 * ww.x);
-    air += (1. - air) * plume * .58;
+    air += (1. - air) * max(plume * .58, submerged);
     float extinction = 3.4 * air * clamp(.88 + 1.7 * boil, .16, 1.75);
     // Mix scattering sources by optical depth, limiting the bubble layer
     // to the top of the flow. The bed and the gravel share the same loss.

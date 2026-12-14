@@ -73,3 +73,15 @@ In 375 pose 100 the apparent second waterfall on the cliff is the receiving film
 At pose 100 of 380 compare mean RGB over columns [733,792), rows [149,235) of the 1280 x 720 image. The water on the ledge averaged 69.87 out of 255. Retaining scattering between foam packets in 381 gave 85.14. The rock reference [485,583) by [143,224) stayed at 47.07. Check the sharp edge on the second lip by averaging RGB across columns [694,759) for rows [220,267). Take the maximum absolute difference four rows apart. It was 50.43 in 380, 37.67 in 381, 37.84 in 382 (rejected), and 15.54 in 384 with a displaced crest and unchanged landing. Inspect the other angles too, the metric alone could favor a blur.
 
 Shallow control, 383 to 387, pose 500. In columns [614,730), rows [300,385), blue over 140 and RGB range under 25 covered 74.9% then 12.3% after allowing thinner strands to show more of the stone. The pool [419,616) by [507,620) went from 72.0% to 66.2%. Scaling in-flight mist separately in 387 had no measurable effect on either crop. Removed that adjustment. Some low-flow water still appears too milky.
+
+## Cliff receiver, 391 onward
+
+The [plunging jet experiment](https://www.sciencedirect.com/science/article/pii/S0894177712001598) describes initial cavity formation and continuing air entrainment. [Shi et al.](https://staff.civil.uq.edu.au/h.chanson/reprints/Shi_et_al_hiwe_2017.pdf) distinguish air in the falling jet from air entrained at impact. This motivates separate scattering terms. Neither reference calibrates the dimensions, frequencies or opacity used here. Treat these as approximations to test visually.
+
+Run 391 moves the local mesh origin to 40.7504862,-111.7215046. The 6.4 m channel is flat downstream of the drop. A linear opacity taper over the last 6% of time began about 2.5 m above a 21.7 m receiver for a horizontal launch. The shader now uses vertical distance left on the average arc, limiting the taper to 42 cm. In the 1280 x 720 pose 0, columns [501,744), rows [410,450), blue above 140 and RGB range below 20 increase from 18.5% to 62.1% (391 to 392). The next strip at [490,530) stays near 24%.
+
+Run 393 adds a depression and an outward moving wave in the opt-in mesh, using the spare state component for distance from the source. An isolated evaluation with source 0.97, decay length 2.63 m, depth at least 0.407 m, zero noise and maximum mesh weight gave -11.1 cm at impact, +0.3 to +10.4 cm at 58 cm and about ±1.2 cm at 4.5 m. Displacement from other waves is additional. One cycle takes 0.8 s, 2560 cycles per wrapped engine clock. This is a traveling profile with a stationary forcing term. It does not solve Navier-Stokes or conserve the volume of a closed basin.
+
+394 scattered too much light downstream. The mean RGB in the [650,690) strip changed from 91.44 in 393 to 106.31. The stricter threshold in 395 measured 91.25 but weakened the near strip too. Check native frame 396 against both.
+
+In 396 the [490,530) strip reached 55.6% bright neutral pixels versus 28.8% for 393. The [650,690) mean RGB was 91.12. Compare at the same camera and time of day. Other camera angles and light can change both measures.

@@ -2,7 +2,7 @@
 id: water-rivers-0020
 layer: water-rivers
 title: Impact depression and wave return at a cliff-scale plunging jet
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

@@ -22,6 +22,25 @@ struct Sheet {
     count: u32,
 }
 
+// Chainage of the upstream jet that feeds each receiving segment.
+// The bubble propagation pass already resets at a chain break.
+fn upstream_impacts(sources: &[[f32; 4]]) -> Vec<f32> {
+    let mut last = 0.;
+    sources
+        .iter()
+        .map(|&[incoming, _, landing, strength]| {
+            if incoming == 0. {
+                last = 0.;
+            }
+            let upstream = last;
+            if strength > 0. {
+                last = landing;
+            }
+            upstream
+        })
+        .collect()
+}
+
 pub fn register(
     gpu: &GpuContext,
     graph: &mut FrameGraph,
@@ -41,6 +60,7 @@ pub fn register(
     let up = east.cross(north);
     let centre = anchor + east * e0 + north * n0;
     let origin = centre + up * (1800. - stw_planet_shape::ecef_to_geodetic(centre).2);
+    let impacts = upstream_impacts(sources);
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let mut heights = Vec::new();
@@ -58,16 +78,23 @@ pub fn register(
             let pos = p + up * (dh / up.dot(p.normalize())) - origin;
             let rim = x.min(y).min(N - 1 - x).min(N - 1 - y) as f32 * DX as f32;
             let bank = (1. - c.across.abs()) * c.half_width_m;
-            // The mesh has two spare state channels. Evaluate landing
+            // Store energy and distance in the spare channels. Evaluate landing
             // energy once here, leaving only displacement to the vertex shader.
             let [incoming, rate, landing, strength] = sources[c.segment as usize];
             let seg = rivers.segments[c.segment as usize];
             let along = ((e - f64::from(seg.a[0])) * f64::from(c.dir[0])
                 + (n - f64::from(seg.a[1])) * f64::from(c.dir[1])) as f32;
-            let dx = seg.d[0] + along - landing;
+            let chain = seg.d[0] + along;
+            let dx = chain - landing;
             let trail = incoming * (-rate * along.max(0.)).exp();
             let core = strength * (-rate * dx.max(0.)).exp() * (1. + dx / 0.38).clamp(0., 1.);
             let energy = (trail + (1. - trail) * core) * (1. - c.across * c.across).max(0.);
+            // Select the stronger source on shelves between two drops.
+            let distance = if core > trail {
+                dx
+            } else {
+                chain - impacts[c.segment as usize]
+            };
             vertices.push([
                 [
                     pos.x as f32,
@@ -76,7 +103,7 @@ pub fn register(
                     (rim * 0.4).min(bank * 2.).min(1.),
                 ],
                 [e as f32, n as f32, c.dir[0], c.dir[1]],
-                [c.velocity_ms, c.depth_m, energy, 0.],
+                [c.velocity_ms, c.depth_m, energy, distance],
             ]);
             heights.push(c.surface_h);
             let i = y * N + x;
@@ -199,5 +226,22 @@ impl Pass for Sheet {
         r.set_vertex_buffer(0, self.vertices.slice(..));
         r.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         r.draw_indexed(0..self.count, 0, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_jet_replaces_old_and_dry_break_resets() {
+        let sources = [
+            [0., 1., 5., 0.9],
+            [0.5, 1., 0., 0.],
+            [0.1, 1., 8., 0.7],
+            [0.2, 1., 0., 0.],
+            [0., 1., 0., 0.],
+        ];
+        assert_eq!(upstream_impacts(&sources), [0., 5., 5., 8., 0.]);
     }
 }

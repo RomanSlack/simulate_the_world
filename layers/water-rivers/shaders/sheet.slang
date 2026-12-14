@@ -36,6 +36,20 @@ SheetOut vs_sheet(float4 pos : POSITION, float4 flow : TEXCOORD0, float4 state :
         float height = min(.17, .65 * state.y) * state.z;
         z += height * (1.4 * shape - .34 * fixedWave.x);
         breakingSlope = height * (1.4 * (1. + 1.14 * packet.x) * packet.yz / .6 - .32 * fixedWave.yz);
+        // A submerged trough under the jet and a broken wave train
+        // moving out of it. Widths exceed the 8 cm mesh spacing.
+        float x = state.w;
+        float trough = exp(-6. * x * x);
+        float rim = exp(-5. * (x - .58) * (x - .58));
+        float phase = TAU * (x / 1.15 - frac(1.25 * t)) + 1.4 * fixedWave.x;
+        float wave = sin(phase);
+        float u = saturate((x - .06) / .59);
+        float reach = u * u * (3. - 2. * u);
+        float grad = 6. * u * (1. - u) / .59;
+        float a = min(.13, .32 * state.y) * state.z;
+        z += a * (-trough + .66 * rim + .52 * reach * wave);
+        breakingSlope += a * (dir * (12. * x * trough - 6.6 * (x - .58) * rim + .52 * grad * wave)
+            + .52 * reach * cos(phase) * (dir * (TAU / 1.15) + 1.316 * fixedWave.yz));
     }
     rel += pf.up_c.xyz * (fade * z);
     SheetOut o;

@@ -305,7 +305,12 @@ float4 fs_fall(FallOut i) : SV_Target0
     float material = 0.55 + 1.05 * lip.x + 0.60 * burst.x + 0.75 * thread.x + 0.74 * beads.x;
     material += mixing * (.79 * packet - .89 * lip.x + .36 * burst.x);
     float edge = 1.0 - smoothstep(0.52, 1.0, abs(i.sheet.y) + 0.22 * burst.x);
-    float alpha = i.flow.z * edge * smoothstep(0.0, 0.16 - .13 * smoothstep(2.,8.,i.up.w), f) * (1.0 - smoothstep(0.94, 1.0, f + 0.018 * lip.x));
+    // Fade over the last splash depth. A fixed share of flight time
+    // can dissolve several metres of water before a tall jet lands.
+    float distanceLeft = (1. - f) * (i.up.w + .5 * G * T * T * f);
+    float toe = min(.42, .12 * i.up.w);
+    float alpha = i.flow.z * edge * smoothstep(0.0, 0.16 - .13 * smoothstep(2.,8.,i.up.w), f)
+        * smoothstep(0., toe, distanceLeft - .3 * toe * lip.x);
     float breakup = dispersed * smoothstep(0.12, 0.85, f);
     alpha *= smoothstep(-0.02, 0.7, material + 0.16 * impact
         + breakup * (0.54 * burst.x + 0.46 * thread.x - 0.13));
