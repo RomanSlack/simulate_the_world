@@ -224,6 +224,16 @@ float slab_source(float tc, float mu0, float face)
     return lerp(td, r, face) * max(mu0, 0.0) / CL_PI / max(1.0 - exp(-tc), 0.1);
 }
 
+// The column water path describes a full cloud. A partially resolved
+// margin has less surrounding material to scatter light back. Approximate
+// its chord by the square root of its occupied area. Use in-cloud extinction
+// after the independent-column split so distant coverage is counted once.
+float local_slab_path(float tc, float sigma, float full, float face)
+{
+    if (cf.thick.x < 0.5 || full <= 0.0) return tc;
+    return tc * lerp(1.0, sqrt(saturate(sigma / full)), smoothstep(0.5, 0.8, face));
+}
+
 float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
                 float slab_w, float slab_tc, float face)
 {
@@ -576,7 +586,11 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         if (do_light && wi <= 0.0)
         {
             float tcn = 0.0;
-            if (ws > 0.0) col_full_sigma(c, lh, tcn);
+            if (ws > 0.0)
+            {
+                float full = col_full_sigma(c, lh, tcn);
+                tcn = local_slab_path(tcn, lsig, full, face);
+            }
             float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
@@ -595,6 +609,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             float pp = sf > 0.0 ? clamp(lsig / sf, 0.02, 1.0) : 1.0;
             float pe = lerp(1.0, pp, wi);
             float si = lsig / pe;
+            tc = local_slab_path(tc, si, sf, face);
             if (!run)
             {
                 run = true;
