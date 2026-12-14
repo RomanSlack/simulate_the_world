@@ -218,3 +218,7 @@ The 1080p tuft walk on L40S measured 0.0273 ms p99 for the new pass in
 138. The whole scene measured 9.348 ms GPU p99 vs 9.277 before in 124.
 
 2026-12-13, proposed ADR 0065. `SnowField::path_for_instant` exposes the existing nearest dated field selection without raster I/O. The Wasatch clock now reuses 20130201T1500 across the sunset to sunrise jump. The redundant 2.98 s rebuild in flight 14 disappeared in flights 16 and 17.
+
+### 2026-12-13, shared surface wind (weather-0006, review)
+
+Storm snapshots integrate signed horizontal displacement separately from scalar travel and the mobile snow budget. The final wind continues advancing transport after precipitation ends. The settled pack remains unchanged. A one-second linear reversal from +4 to -4 m/s should give zero net displacement and 2 m of travel. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
