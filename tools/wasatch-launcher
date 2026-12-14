@@ -90,7 +90,15 @@ def player(options):
             "--size", "1920x1080", "--observer", "auto", "--window",
             ("1280x720", "1600x900", "1920x1080")[size], "--record-fps", ("30", "60")[fps]]
     if options["plane"]:
-        args.append("--plane")
+        if not options.get("creative"):
+            args.append("--plane")
+        if env["STW_WASATCH"] == "0":
+            env.update(STW_WORLD_FLIGHT="1", STW_STAND=f"{lat:.6f},{lon:.6f},156,-23",
+                       STW_FRONT_FOV=("56", "68", "32")[lens], STW_FOCUS="0")
+            python = DATA / "derived/flight/venv/bin/python"
+            if python.exists():
+                args = [str(python), str(TOOLS.parent / "layers/terrain/tools/flight.py"),
+                        str(lat), str(lon), *args]
     return args, env
 
 
@@ -267,6 +275,8 @@ class Launcher(Gtk.ApplicationWindow):
         self.can_record = bool(shutil.which("ffmpeg"))
         self.auto = options["auto"]
         self.weather = options["weather"]
+        self.creative = options["plane"] and options.get("creative", False)
+        self.detail = ""
         self.notify(elapsed="00:00")
         try:
             args, env = player(options)
@@ -322,10 +332,19 @@ class Launcher(Gtk.ApplicationWindow):
         elif line.startswith("stw: frame failed") or "panicked at" in line:
             self.error = line[:140]
         elif not self.live and not self.stopping:
+            if line.startswith("flight: "):
+                self.status(line[8:])
+                return
+            if line.startswith("coverage: "):
+                self.detail = line[10:]
+                return
             if line == "stw: first frame presented":
                 self.live = True
-                self.status("World running", "F9 starts a clip. Esc releases the mouse." if self.can_record
-                            else "FFmpeg missing. Recording disabled.")
+                self.status("World running", self.detail or (
+                    "F9 starts a clip. Esc releases the mouse." if self.can_record
+                    else "FFmpeg missing. Recording disabled."))
+                if self.creative:
+                    self.send("creative")
                 if self.weather in (1, 2, 3, 4):
                     self.send(f"weather {self.weather}")
                 if self.auto:
