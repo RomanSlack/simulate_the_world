@@ -39,6 +39,27 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(color[0, 0, 0], 0)
         self.assertTrue((color[:, 1:, :] == 3800).all())
 
+    def test_ridges_expose_rock_only_in_missing_pixels(self):
+        height = np.broadcast_to(4500+80*np.arange(24), (1, 24, 24)).astype(np.float32)
+        color = np.full((4, 20, 20), 5100, np.uint16)
+        color[:, 10, 10] = 0
+        flight.fill_alpine_gaps(color, height, 35)
+        self.assertLess(color[0, 10, 10], 2000)
+        self.assertEqual(color[0, 10, 9], 5100)
+        self.assertEqual(color[3, 10, 10], 0)
+
+    def test_canopy_uses_infrared_and_leaves_water_alone(self):
+        raw = np.full((4, 4, 4), 500, np.uint16)
+        raw[3, :, 1] = 3500
+        raw[:, :, 3] = 0
+        a = flight.color_data(raw)
+        self.assertGreater(a[1, 1, 1], a[1, 1, 0])
+        self.assertEqual(a[3, 1, 3], 0)
+        self.assertEqual(a[3, 1, 1], 1)
+
+    def test_elevation_source_uses_northwest_corner(self):
+        self.assertTrue(flight.source("relief", 37, -120).endswith("/n38w120/USGS_13_n38w120.tif"))
+
     def test_missing_30m_tile_tries_90m(self):
         missing = flight.rasterio.errors.RasterioIOError("HTTP response code: 404")
         with patch.object(flight.rasterio, "open", side_effect=[missing, "coarse"]) as read:

@@ -24,7 +24,7 @@ HEIGHT = Path(os.environ.get("STW_TERRAIN_PAGES", TERRAIN / "v4"))
 if not (HEIGHT / "L11.pages").exists():
     HEIGHT = TERRAIN / "v4n"
 RADIUS = 0.28  # degrees of latitude
-VERSION = "v7"
+VERSION = "v8"
 SAMPLES = {"height": 3600, "color": 3000, "detail": 12000, "far": 600, "relief": 10800}
 
 
@@ -199,7 +199,7 @@ def pyramid(data, top=18):
     return result
 
 
-def fill_alpine_gaps(data, dem):
+def fill_alpine_gaps(data, dem, latitude=0):
     """Estimate missing mountain reflectance from local pixels at comparable elevations."""
     height = ndimage.zoom(dem[0], 5/6, order=1)
     missing = ~data.any(0)
@@ -214,18 +214,34 @@ def fill_alpine_gaps(data, dem):
     bands = (height[valid]/200).astype(int)
     count = np.bincount(bands)
     bins = np.flatnonzero(count)
+    # Missing snow pixels on cliffs used to turn the whole face into ice.
+    # Use the incline and the local ridge shape to expose steep rock.
+    dy, dx = np.gradient(height, 37.1, 37.1*math.cos(math.radians(latitude)))
+    slope = np.hypot(dx[fill], dy[fill])
+    ridge = (height - ndimage.uniform_filter(height, size=9))[fill]
+    bare = np.clip((slope-.63)*1.25 + np.clip(ridge/110, -.2, .35), 0, 1)
+    bare[ndimage.minimum_filter(height, size=3)[fill] <= 0] = 0
     for channel in data[:3]:
         sums = np.bincount(bands, weights=channel[valid])
-        channel[fill] = np.interp(height[fill]/200-0.5, bins, sums[bins]/count[bins])
+        estimate = np.interp(height[fill]/200-0.5, bins, sums[bins]/count[bins])
+        channel[fill] = estimate - bare*np.maximum(estimate-1150, 0)
 
 
 def color_data(data):
     # WorldCover is surface reflectance. Preserve the linear response for relighting.
     raw = data.astype(np.float32) * 0.0001
+    # Restrict canopy colour recovery to leaves with a strong infrared return.
+    red, green, blue, nir = raw
+    ndvi = (nir-red) / np.maximum(nir+red, .001)
+    canopy = np.clip((ndvi-.34)*3, 0, 1) * np.clip((nir-.09)*8, 0, 1)
+    green += canopy * (.055*nir - .03*green)
+    blue *= 1-.18*canopy
+    red *= 1+.08*canopy
     # Bright snow in the composite already includes blue skylight. Reduce that
     # cast before the runtime lights the slopes a second time.
     snow = np.clip((raw[0]-0.25)*3, 0, 1)
-    raw[:3] += (raw[1:2]-raw[:3]) * (0.65*snow)
+    raw[:3] += (raw[1:2]-raw[:3]) * (0.85*snow)
+    raw[:3] /= 1+np.maximum(green-.45, 0)*.8
     rgb = raw[:3]
     # Recover some local contrast lost to the two bilinear filters. Bound halos
     # around bright snow and water, and leave the mean alone.
@@ -416,7 +432,7 @@ def prepare(lat, lon):
     with tempfile.TemporaryDirectory(dir=folder) as work:
         stage = Path(work)
         if "height" in mosaics and "color" in mosaics:
-            fill_alpine_gaps(mosaics["color"], mosaics["height"])
+            fill_alpine_gaps(mosaics["color"], mosaics["height"], center[0])
         for kind, data in sorted(mosaics.items(), reverse=True):
             report("Mapping surface color" if kind == "color" else "Building relief")
             build(stage/kind, kind, data, center, close, extra[kind], fine[kind])
