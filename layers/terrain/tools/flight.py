@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
-from rasterio.windows import Window
+from rasterio.windows import Window, from_bounds
 from scipy import ndimage
 
 from build_pages import STW, cell_latlon, latlon_to_cell, egm_sampler
@@ -24,8 +24,8 @@ HEIGHT = Path(os.environ.get("STW_TERRAIN_PAGES", TERRAIN / "v4"))
 if not (HEIGHT / "L11.pages").exists():
     HEIGHT = TERRAIN / "v4n"
 RADIUS = 0.28  # degrees of latitude
-VERSION = "v6"
-SAMPLES = {"height": 3600, "color": 3000, "detail": 12000, "far": 600}
+VERSION = "v7"
+SAMPLES = {"height": 3600, "color": 3000, "detail": 12000, "far": 600, "relief": 10800}
 
 
 def report(message):
@@ -35,6 +35,10 @@ def report(message):
 def source(kind, y, x):
     lat = f"{'N' if y >= 0 else 'S'}{abs(y):02}"
     lon = f"{'E' if x >= 0 else 'W'}{abs(x):03}"
+    if kind == "relief":
+        tile = f"n{y+1:02}w{abs(x):03}"
+        return ("https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/"
+                f"{tile}/USGS_13_{tile}.tif")
     if kind in ("height", "far"):
         spacing = 30 if kind == "height" else 90
         name = f"Copernicus_DSM_COG_{spacing//3}_{lat}_00_{lon}_00_DEM"
@@ -68,10 +72,15 @@ def fetch(kind, y, x, bounds, cache):
             left, right = round((west - x) * w), round((east - x) * w)
             top, bottom = round((y + 1 - north) * h), round((y + 1 - south) * h)
             win = Window(left, top, right - left, bottom - top)
+            if kind == "relief":
+                # 3DEP tiles overlap. Locate posts by the GeoTIFF transform.
+                win = from_bounds(west, south, east, north, ds.transform)
             # Keep samples per degree constant across tiles of differing width.
             n = SAMPLES[kind]
             rows, cols = round((north - south) * n), round((east - west) * n)
             data = ds.read(out_shape=(ds.count, rows, cols), window=win)
+            if kind == "relief":
+                data[~np.isfinite(data) | (data < -500)] = np.nan
     with tempfile.NamedTemporaryFile(dir=cache, delete=False) as f:
         np.save(f, data)
     os.replace(f.name, dest)
@@ -99,9 +108,11 @@ def download(center, close, source_dir, folder):
     jobs, mosaics = {}, {}
     with ThreadPoolExecutor(4) as pool:
         image = pool.submit(aerial_detail, close)
-        for kind in ("height", "detail", "color", "far"):
-            near = kind == "detail"
+        for kind in ("height", "detail", "color", "far", "relief"):
+            near = kind in ("detail", "relief")
             lat, lon = close if near else center
+            if kind == "relief" and not (24.4 < lat < 49 and -125 < lon < -66.9):
+                continue
             cache = folder if near else source_dir
             cache.mkdir(parents=True, exist_ok=True)
             dy, dx = extent(lat, 0.07 if near else RADIUS)
@@ -122,13 +133,14 @@ def download(center, close, source_dir, folder):
             except rasterio.errors.RasterioError as exc:
                 # Polar and ocean tiles can be absent. Treat a failed transfer
                 # differently so a timeout never bakes a false coastline.
-                if "404" not in str(exc):
+                if kind != "relief" and "404" not in str(exc):
                     raise
                 print(f"Missing {kind}: {exc}", file=sys.stderr)
                 continue
             scale = SAMPLES[kind]
             if kind not in mosaics:
-                mosaics[kind] = np.zeros((len(a), round(2*dy*scale), round(2*dx*scale)), a.dtype)
+                mosaics[kind] = np.full((len(a), round(2*dy*scale), round(2*dx*scale)),
+                                        np.nan if kind == "relief" else 0, a.dtype)
             target = mosaics[kind]
             row = round(top * scale)
             col = round(left * scale)
@@ -237,7 +249,11 @@ def sample(mips, base, center, span, level, face, pi, pj):
     n = 3000 if color else 3600
     offset = -0.5 if color else 0.
     coords = [((t+d)*n+offset+0.5)/scale-0.5 for t, d in ((v, dy), (u, dx))]
-    result = np.stack([ndimage.map_coordinates(b, coords, order=1, mode="nearest") for b in data])
+    if not color and level >= 18 and "cubic" in mips:
+        result = ndimage.map_coordinates(mips["cubic"], coords, order=3, mode="nearest",
+                                         prefilter=False)[None]
+    else:
+        result = np.stack([ndimage.map_coordinates(b, coords, order=1, mode="nearest") for b in data])
     if color and level > 18:
         # Fade the full-resolution scene into its regional overview, including
         # across page borders. This also keeps no-data pixels out of the blend.
@@ -263,6 +279,16 @@ def sample(mips, base, center, span, level, face, pi, pj):
     # WGS84 ellipsoidal metres, matching the global pages.
     if not color:
         result[0] += mips["geoid"](y, lon+u)
+        if level >= 18 and "relief" in mips:
+            lat0, lon0 = mips["close"]
+            hy, hx = extent(lat0, 0.07)
+            dv, du = lat0-y, x-lon0
+            weight = np.clip((1-np.maximum(abs(dv)/hy, abs(du)/hx))*4, 0, 1)
+            k = 10800 / 2**(20-level)
+            ij = ((dv+hy)*k-.5, (du+hx)*k-.5)
+            z = ndimage.map_coordinates(mips["relief"][level][0], ij, order=1, mode="nearest")
+            z += mips["navd88"](y, x)
+            result[0] += np.where(np.isfinite(z), (z-result[0])*weight, 0)
     mask = edge > 0.68
     if color:
         mask |= result[3] <= 0
@@ -327,6 +353,12 @@ def build(folder, kind, data, center, close, extra, image):
     mips = pyramid(data)
     if not color:
         y, x = center
+        mips["cubic"] = ndimage.spline_filter(data[0], order=3, mode="nearest", output=np.float32)
+        if image is not None:
+            mips["close"] = close
+            mips["relief"] = pyramid(image, 20)
+            mips["navd88"] = egm_sampler(close[0]-.2, close[0]+.2, close[1]-.3, close[1]+.3,
+                                          .025, "us_noaa_g2018u0.tif")
         if extra is not None:
             extra[extra == 0] = -8
             mips["far"] = pyramid(extra, 16)
@@ -337,13 +369,15 @@ def build(folder, kind, data, center, close, extra, image):
         a = mips[20]
         mips[19] = (a[:, ::2, ::2]+a[:, 1::2, ::2]+a[:, ::2, 1::2]+a[:, 1::2, 1::2])*0.25
     last = 20 if 20 in mips else 18
+    if not color:
+        last = 20 if "relief" in mips else 19
     if color and image and 20 in mips:
         credit, air_span, mips["aerial"] = image
         (folder/"credit.txt").write_text(credit)
         last = 22
     for level in range(initial+1, last+1):
         if level == 19:
-            report("Resolving streets and fields")
+            report("Resolving forests and snow" if color else "Tracing ridgelines")
         footprint = (*close, *extent(close[0], 0.07)) if level > 18 else (*center, *span)
         if color and level > 20:
             footprint = air_span
@@ -375,7 +409,7 @@ def prepare(lat, lon):
     if shutil.disk_usage(folder).free < 700_000_000:
         raise OSError("Low disk space for flight pages")
     mosaics = download(center, close, source_dir, CACHE/"windows"/folder.name)
-    image = mosaics.pop("aerial", None)
+    fine = {"color": mosaics.pop("aerial", None), "height": mosaics.pop("relief", None)}
     extra = {"color": mosaics.pop("detail", None), "height": mosaics.pop("far", None)}
     if not mosaics:
         return None
@@ -385,7 +419,7 @@ def prepare(lat, lon):
             fill_alpine_gaps(mosaics["color"], mosaics["height"])
         for kind, data in sorted(mosaics.items(), reverse=True):
             report("Mapping surface color" if kind == "color" else "Building relief")
-            build(stage/kind, kind, data, center, close, extra[kind], image)
+            build(stage/kind, kind, data, center, close, extra[kind], fine[kind])
         stage.rename(pack)
     return pack
 
