@@ -2,7 +2,7 @@
 id: terrain-0046
 layer: terrain
 title: On-demand flight terrain and reflectance outside the Wasatch
-status: claimed
+status: review
 owner: codex
 branch: terrain/0046-world-flight
 claimed_at: 2026-12-14

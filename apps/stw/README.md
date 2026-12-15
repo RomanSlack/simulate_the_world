@@ -693,3 +693,9 @@ and pixel counts use software WebGL with reduced motion. Validation included
 the installed shortcut, a 1080p Millcreek first frame and a clean stop. These
 measurements do not establish a change in player startup time or FPS.
 See the [launcher gallery](../../gallery/2026-12-14/orbit-polish/index.md).
+
+### Launching outside the Wasatch (terrain-0046, 2026-12-14)
+
+Click Earth or enter signed latitude, longitude. Choose **Fly** for Plane, or use its arrow to choose **Creative**. Both start about 2,250 m above the selected surface. **Alps** and **Saved views → San Francisco Bay** demonstrate aerial detail. **Sahara** and **Cape Town** exercise satellite coverage. M switches Creative on or off, X toggles Plane and I opens the guide. The Wasatch keeps its existing presets.
+
+A first visit downloads and builds a local patch before the player starts. Detail decreases as you leave it. The desktop session log reports coverage. See [World flight](../../docs/research/world-flight.md) for installation, data credits, cache behavior, comparisons and limits.

@@ -287,3 +287,17 @@ pixels on both strict and standard counts.
 
 ### 2026-12-13, rapid climb (ADR 0067 proposed)
 Cluster requests can name an older, coarser page after finer data arrives. On generation follow resident children to the vertex grid, stopping at the first gap. Flight 32 showed airborne tiles at 1.7 s. Synchronous loading in 33 did not fix it. The same view was clear in 34 and 35. Performance gate pending.
+
+### 2026-12-14, world flight (terrain-0046, proposed ADR 0080)
+
+The desktop Fly path outside Utah can now prepare regional page sets with
+`tools/flight.py` before starting the unchanged engine. At launch, height
+spacing goes from about 4.5 km to 35 m on L18 where GLO-30 is available.
+Colour goes from about 9 km to 10 m on A20 with an optional 2 m contrast
+inset on A22. Cells are nominal and latitude dependent. Roads and roofs
+are still part of a surface. Encoding individual building heights as
+terrain produced spires and was rejected.
+
+[Measurements and data credits](../../docs/research/world-flight.md).
+The Alps flight had a wall p99 of 11.002 ms on L40S at 1080p. The Dive
+gate remains open. No change to the default terrain, maturity or budget.
