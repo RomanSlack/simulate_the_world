@@ -180,9 +180,10 @@ function hit(x,y){
  return [wrap(lon+Math.atan2(a,c*Math.cos(t)-b*Math.sin(t))/rad),Math.asin(clamp(b*Math.cos(t)+c*Math.sin(t),-1,1))/rad];
 }
 // One listbox follows its trigger into the active dialog's top layer.
+const flights=@FLIGHTS@;
 const choices={
  flight:['Plane','Creative'],
- scenes:['Saved views','San Francisco Bay','Cape Town','Valley sunset','Grass close-up','Low backlight','Valley rain','West overlook'],
+ scenes:['Saved views',...Object.keys(flights),'Valley sunset','Grass close-up','Low backlight','Valley rain','West overlook'],
  size:['1280 × 720','1600 × 900','1920 × 1080'],
  lens:['Natural · 51°','Wide · 68°','Tele · 32°'],
  depth:['Auto depth','All sharp'],fps:['30 fps','60 fps'],
@@ -190,8 +191,7 @@ const choices={
  moment:['Jump to…','Sunrise','Noon','Golden hour','Sunset','Civil twilight','Nautical twilight','Night']
 };
 choices.weather=choices.cloud;
-const flights={'San Francisco Bay':[-122.419,37.822],'Cape Town':[18.399,-33.905]};
-const sceneKeys=['','','','valley','contact','backlight','rain','west'];
+const sceneKeys=['',...Object.keys(flights).map(()=>''),'valley','contact','backlight','rain','west'];
 const menu=$('menu');
 let trigger=null,highlight=0;
 function select(id,i){
