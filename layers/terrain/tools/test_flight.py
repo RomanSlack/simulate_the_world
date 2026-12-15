@@ -39,6 +39,12 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(color[0, 0, 0], 0)
         self.assertTrue((color[:, 1:, :] == 3800).all())
 
+    def test_missing_30m_tile_tries_90m(self):
+        missing = flight.rasterio.errors.RasterioIOError("HTTP response code: 404")
+        with patch.object(flight.rasterio, "open", side_effect=[missing, "coarse"]) as read:
+            self.assertEqual(flight.open_tile("height", 1, 180), "coarse")
+            self.assertEqual(read.call_args.args, (flight.source("far", 1, -180),))
+
     def test_interrupted_transfer_leaves_no_cached_pages(self):
         error = flight.rasterio.errors.RasterioIOError("timeout")
         with tempfile.TemporaryDirectory() as root, patch.object(flight, "CACHE", Path(root)), \

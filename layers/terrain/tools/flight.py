@@ -43,6 +43,17 @@ def source(kind, y, x):
             f"ESA_WorldCover_10m_2021_v200_{lat}{lon}_S2RGBNIR.tif")
 
 
+def open_tile(kind, y, x):
+    x = (x + 180) % 360 - 180
+    try:
+        return rasterio.open(source(kind, y, x))
+    except rasterio.errors.RasterioIOError as exc:
+        # Some countries are absent from the public 30 m product.
+        if kind != "height" or "404" not in str(exc):
+            raise
+        return rasterio.open(source("far", y, x))
+
+
 def fetch(kind, y, x, bounds, cache):
     """The DSM uses point posts at the north and west edges. Sentinel uses pixel areas."""
     name = f"{kind}-{y}-{x}.npy"
@@ -50,10 +61,9 @@ def fetch(kind, y, x, bounds, cache):
     if dest.exists():
         return np.load(dest)
     south, west, north, east = bounds
-    url = source(kind, y, (x + 180) % 360 - 180)
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_CONNECTTIMEOUT="5",
                       GDAL_HTTP_TIMEOUT="45", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif"):
-        with rasterio.open(url) as ds:
+        with open_tile(kind, y, x) as ds:
             w, h = ds.width, ds.height
             left, right = round((west - x) * w), round((east - x) * w)
             top, bottom = round((y + 1 - north) * h), round((y + 1 - south) * h)
