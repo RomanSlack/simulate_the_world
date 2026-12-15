@@ -39,6 +39,29 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(color[0, 0, 0], 0)
         self.assertTrue((color[:, 1:, :] == 3800).all())
 
+    def test_interrupted_transfer_leaves_no_cached_pages(self):
+        error = flight.rasterio.errors.RasterioIOError("timeout")
+        with tempfile.TemporaryDirectory() as root, patch.object(flight, "CACHE", Path(root)), \
+                patch.object(flight, "fetch", side_effect=error), patch.object(flight, "aerial_detail"):
+            with self.assertRaises(flight.rasterio.errors.RasterioIOError):
+                flight.prepare(46.58, 8.01)
+            self.assertEqual(list(Path(root).rglob("pages")), [])
+
+    def test_shared_edges_and_dateline(self):
+        class Base:
+            level = 11
+
+            def sample(self, face, x, y):
+                return np.zeros((1, len(x)))
+
+        mips = {18: np.full((1, 4, 4), 100., np.float32), "geoid": lambda y, x: x}
+        def tile(i):
+            return flight.sample(mips, Base(), (0, 180), (.28, .28), 18, 3,
+                                 np.array([i]), np.array([2048]))[0, 0]
+        left, right = tile(2047), tile(2048)
+        np.testing.assert_array_equal(left[:, -4:], right[:, :4])
+        self.assertLess(np.max(np.abs(right-280)), .1)
+
     def test_cache_hit_offline(self):
         with tempfile.TemporaryDirectory() as root, patch.object(flight, "CACHE", Path(root)):
             pack = Path(root)/flight.VERSION/"46.58_8.01"/"pages"

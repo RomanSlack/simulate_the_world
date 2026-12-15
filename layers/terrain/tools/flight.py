@@ -24,7 +24,7 @@ HEIGHT = Path(os.environ.get("STW_TERRAIN_PAGES", TERRAIN / "v4"))
 if not (HEIGHT / "L11.pages").exists():
     HEIGHT = TERRAIN / "v4n"
 RADIUS = 0.28  # degrees of latitude
-VERSION = "v5"
+VERSION = "v6"
 SAMPLES = {"height": 3600, "color": 3000, "detail": 12000, "far": 600}
 
 
@@ -76,9 +76,19 @@ def far_extent(lat):
     return 0.8, min(1.4, round(0.8 / math.cos(math.radians(lat)), 2))
 
 
+def aerial_detail(close):
+    try:
+        from aerial import ortho
+        return ortho(CACHE/"ortho", *close)
+    except (OSError, ValueError, ImportError) as exc:
+        print(f"Aerial imagery unavailable: {exc}", file=sys.stderr)
+        return None
+
+
 def download(center, close, source_dir, folder):
     jobs, mosaics = {}, {}
     with ThreadPoolExecutor(4) as pool:
+        image = pool.submit(aerial_detail, close)
         for kind in ("height", "detail", "color", "far"):
             near = kind == "detail"
             lat, lon = close if near else center
@@ -100,6 +110,10 @@ def download(center, close, source_dir, folder):
             try:
                 a = job.result()
             except rasterio.errors.RasterioError as exc:
+                # Polar and ocean tiles can be absent. Treat a failed transfer
+                # differently so a timeout never bakes a false coastline.
+                if "404" not in str(exc):
+                    raise
                 print(f"Missing {kind}: {exc}", file=sys.stderr)
                 continue
             scale = SAMPLES[kind]
@@ -110,6 +124,7 @@ def download(center, close, source_dir, folder):
             col = round(left * scale)
             target[:, row:row+a.shape[1], col:col+a.shape[2]] = a
             report(f"Satellite and elevation  {i+1}/{len(jobs)}")
+        mosaics["aerial"] = image.result()
     return mosaics
 
 
@@ -223,7 +238,7 @@ def sample(mips, base, center, span, level, face, pi, pj):
         coords = ((dv+hy)*12000/2**max(0, 20-level)-0.5, (du+hx)*12000/2**max(0, 20-level)-0.5)
         sharp = np.stack([ndimage.map_coordinates(b, coords, order=1, mode="nearest") for b in mips[min(level, 20)]])
         result += (sharp-result)*(a*sharp[3])
-    if level > 20 and color:
+    if level >= 20 and "aerial" in mips:
         result[:3] *= mips["aerial"](y, x, level)
     if "far" in mips:
         # Use the 90 m DSM overview for ridgelines beyond the detailed patch.
@@ -237,7 +252,7 @@ def sample(mips, base, center, span, level, face, pi, pj):
         edge = np.maximum(abs(v)/fy, abs(u)/fx)
     # WGS84 ellipsoidal metres, matching the global pages.
     if not color:
-        result[0] += mips["geoid"](y, x)
+        result[0] += mips["geoid"](y, lon+u)
     mask = edge > 0.68
     if color:
         mask |= result[3] <= 0
@@ -287,7 +302,7 @@ def write_pages(path, level, keys, mips, base, center, span):
         out.write(directory)
 
 
-def build(folder, kind, data, center, close, extra):
+def build(folder, kind, data, center, close, extra, image):
     span = extent(center[0], RADIUS)
     color = kind == "color"
     folder.mkdir()
@@ -312,18 +327,10 @@ def build(folder, kind, data, center, close, extra):
         a = mips[20]
         mips[19] = (a[:, ::2, ::2]+a[:, 1::2, ::2]+a[:, ::2, 1::2]+a[:, 1::2, 1::2])*0.25
     last = 20 if 20 in mips else 18
-    if color and 20 in mips:
-        from aerial import ortho
-        report("Checking aerial coverage")
-        try:
-            image = ortho(CACHE/"ortho", *close)
-        except (OSError, ValueError) as exc:
-            print(f"Aerial imagery unavailable: {exc}", file=sys.stderr)
-            image = None
-        if image:
-            credit, air_span, mips["aerial"] = image
-            (folder/"credit.txt").write_text(credit)
-            last = 22
+    if color and image and 20 in mips:
+        credit, air_span, mips["aerial"] = image
+        (folder/"credit.txt").write_text(credit)
+        last = 22
     for level in range(initial+1, last+1):
         if level == 19:
             report("Resolving streets and fields")
@@ -336,7 +343,10 @@ def build(folder, kind, data, center, close, extra):
         file = f"{prefix}{level}.pages"
         write_pages(folder/file, level, keys, mips, base, center, span)
         levels.append(dict(level=level, file=file, pages=len(keys)))
-    (folder/"index.json").write_text(json.dumps(dict(levels=levels, side=68, border=2, page_cells=64)))
+    index = dict(levels=levels, side=68, border=2, page_cells=64)
+    if color:
+        index.update(season="annual 2021, June backdrop", centre_doy=183)
+    (folder/"index.json").write_text(json.dumps(index))
 
 
 def prepare(lat, lon):
@@ -355,6 +365,7 @@ def prepare(lat, lon):
     if shutil.disk_usage(folder).free < 700_000_000:
         raise OSError("Low disk space for flight pages")
     mosaics = download(center, close, source_dir, CACHE/"windows"/folder.name)
+    image = mosaics.pop("aerial", None)
     extra = {"color": mosaics.pop("detail", None), "height": mosaics.pop("far", None)}
     if not mosaics:
         return None
@@ -364,7 +375,7 @@ def prepare(lat, lon):
             fill_alpine_gaps(mosaics["color"], mosaics["height"])
         for kind, data in sorted(mosaics.items(), reverse=True):
             report("Mapping surface color" if kind == "color" else "Building relief")
-            build(stage/kind, kind, data, center, close, extra[kind])
+            build(stage/kind, kind, data, center, close, extra[kind], image)
         stage.rename(pack)
     return pack
 
@@ -396,7 +407,8 @@ def launch(lat, lon, command):
     else:
         notice = "Local data unavailable. Flying over the global map."
     if pack and (pack/"color/credit.txt").exists():
-        notice = "Local terrain and aerial detail · " + (pack/"color/credit.txt").read_text()
+        ground = "Local terrain" if "height" in layers else "Global terrain"
+        notice = ground + " and aerial detail · " + (pack/"color/credit.txt").read_text()
     print("coverage: " + notice, flush=True)
     print(f"Flight preparation {time.monotonic()-start:.2f}s, {pack}", flush=True)
     if command:

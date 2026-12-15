@@ -56,15 +56,21 @@ def ortho(cache, lat, lon):
     lum = np.mean(srgb, axis=2, dtype=np.float32)/255
     if lum.std() < 0.01:
         return None
-    mean = ndimage.uniform_filter(lum, size=15)
-    ratio = np.clip(((lum+.09)/(mean+.09))**1.6, .18, 2.8)
+    # Separate field and ridge contrast from fine structure. Keep the broader
+    # band when the renderer morphs to the 10 m level.
+    local = ndimage.uniform_filter(lum, size=9)
+    mean = ndimage.uniform_filter(lum, size=55)
+    ratio = np.clip(((lum+.09)/(local+.09))**2 * ((local+.09)/(mean+.09))**1.15, .18, 2.8)
     ratio[(lum < .01) | (lum > .995)] = 1
-    coarse = ratio.reshape(SIZE//2, 2, SIZE//2, 2).mean(axis=(1, 3))
+    scales = {22: ratio}
+    for level in (21, 20):
+        n = len(scales[level+1])//2
+        scales[level] = scales[level+1].reshape(n, 2, n, 2).mean(axis=(1, 3))
 
     def detail(a, b, level):
         xx, yy = xy(a, b)
         u, v = (xx-x)/half, (y-yy)/half
-        grid = ratio if level == 22 else coarse
+        grid = scales[level]
         n = len(grid)/2
         r = ndimage.map_coordinates(grid, [(v+1)*n-.5, (u+1)*n-.5], order=1, mode="nearest")
         weight = np.clip((1-np.maximum(abs(u), abs(v)))*5, 0, 1)
