@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+import alpine
 import flight
 
 
@@ -57,6 +58,38 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(a[3, 1, 3], 0)
         self.assertEqual(a[3, 1, 1], 1)
 
+    def test_measured_snow_only_restores_missing_cells(self):
+        data = np.zeros((4, 1, 4), np.uint16)
+        data[:, :, 2] = 2700
+        green = np.array([[4700, 4700, 4700, 0]], dtype=np.uint16)
+        swir = np.array([[530, 5100, 530, 530]], dtype=np.uint16)
+        alpine.restore_snow(data, green, swir)
+        self.assertGreater(data[0, 0, 0], data[0, 0, 1])
+        self.assertTrue((data[:, 0, 2] == 2700).all())
+        self.assertTrue((data[:, 0, 3] == 0).all())
+        self.assertTrue((data[3, 0, :2] == 0).all())
+
+    def test_missing_relief_keeps_copernicus_data(self):
+        # A failed optional 3DEP inset must not discard measured terrain.
+        def fetch(kind, *args):
+            if kind == "relief":
+                raise flight.rasterio.errors.RasterioIOError("timeout")
+            return np.ones((1, 1, 1), np.float32)
+
+        with tempfile.TemporaryDirectory() as root, patch.object(flight, "fetch", side_effect=fetch) as read, \
+                patch.object(flight, "aerial_detail"), patch.object(flight, "report"), \
+                patch.object(flight, "SAMPLES", dict.fromkeys(flight.SAMPLES, 10)):
+            with patch.object(flight, "STW", Path(root)):
+                point = (37.5, -119.5)
+                flight.download(point, point, Path(root), Path(root))
+                self.assertFalse(any(c.args[0] == "relief" for c in read.call_args_list))
+                (Path(root)/"proj").mkdir()
+                (Path(root)/"proj/us_noaa_g2018u0.tif").touch()
+                layers = flight.download(point, point, Path(root), Path(root))
+                self.assertTrue(any(c.args[0] == "relief" for c in read.call_args_list))
+            self.assertIn("height", layers)
+            self.assertNotIn("relief", layers)
+
     def test_elevation_source_uses_northwest_corner(self):
         self.assertTrue(flight.source("relief", 37, -120).endswith("/n38w120/USGS_13_n38w120.tif"))
 
@@ -69,7 +102,8 @@ class FlightTests(unittest.TestCase):
     def test_interrupted_transfer_leaves_no_cached_pages(self):
         error = flight.rasterio.errors.RasterioIOError("timeout")
         with tempfile.TemporaryDirectory() as root, patch.object(flight, "CACHE", Path(root)), \
-                patch.object(flight, "fetch", side_effect=error), patch.object(flight, "aerial_detail"):
+                patch.object(flight, "fetch", side_effect=error), patch.object(flight, "aerial_detail"), \
+                patch.object(alpine, "snow_bands", return_value=None):
             with self.assertRaises(flight.rasterio.errors.RasterioIOError):
                 flight.prepare(46.58, 8.01)
             self.assertEqual(list(Path(root).rglob("pages")), [])

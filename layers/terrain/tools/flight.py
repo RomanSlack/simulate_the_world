@@ -24,8 +24,8 @@ HEIGHT = Path(os.environ.get("STW_TERRAIN_PAGES", TERRAIN / "v4"))
 if not (HEIGHT / "L11.pages").exists():
     HEIGHT = TERRAIN / "v4n"
 RADIUS = 0.28  # degrees of latitude
-VERSION = "v9"
-SAMPLES = {"height": 3600, "color": 3000, "detail": 12000, "far": 600, "relief": 10800}
+VERSION = "v10"
+SAMPLES = {"height": 3600, "color": 3000, "detail": 12000, "far": 1200, "relief": 10800}
 
 
 def report(message):
@@ -60,7 +60,7 @@ def open_tile(kind, y, x):
 
 def fetch(kind, y, x, bounds, cache):
     """The DSM uses point posts at the north and west edges. Sentinel uses pixel areas."""
-    name = f"{kind}-{y}-{x}.npy"
+    name = f"{kind}-{y}-{x}.npy" if kind != "far" else f"far90-{y}-{x}.npy"
     dest = cache / name
     if dest.exists():
         return np.load(dest)
@@ -114,8 +114,11 @@ def download(center, close, source_dir, folder):
         for kind in ("height", "detail", "color", "far", "relief"):
             near = kind in ("detail", "relief")
             lat, lon = close if near else center
-            if kind == "relief" and not (24.4 < lat < 49 and -125 < lon < -66.9):
-                continue
+            if kind == "relief":
+                if not (24.4 < lat < 49 and -125 < lon < -66.9):
+                    continue
+                if not (STW / "proj/us_noaa_g2018u0.tif").is_file():
+                    continue
             cache = folder if near else source_dir
             cache.mkdir(parents=True, exist_ok=True)
             dy, dx = extent(lat, 0.07 if near else RADIUS)
@@ -292,12 +295,12 @@ def sample(mips, base, center, span, level, face, pi, pj):
     if level >= 20 and "aerial" in mips:
         result[:3] *= mips["aerial"](y, x, level)
     if "far" in mips:
-        # Use the 90 m DSM overview for ridgelines beyond the detailed patch.
+        # Use the 90 m DSM for ridgelines beyond the detailed patch.
         fy, fx = far_extent(lat)
         a = np.clip((edge-0.7)/0.27, 0, 1)
-        far = mips["far"][min(16, level)]
-        factor = 2**max(0, 16-level)
-        coords = [((t+d)*600+0.5)/factor-0.5 for t, d in ((v, fy), (u, fx))]
+        far = mips["far"][min(17, level)]
+        factor = 2**max(0, 17-level)
+        coords = [((t+d)*SAMPLES["far"]+0.5)/factor-0.5 for t, d in ((v, fy), (u, fx))]
         distant = ndimage.map_coordinates(far[0], coords, order=1, mode="nearest")
         result[0] += (distant-result[0])*(a*a*(3-2*a))
         edge = np.maximum(abs(v)/fy, abs(u)/fx)
@@ -386,7 +389,7 @@ def build(folder, kind, data, center, close, extra, image):
                                           .025, "us_noaa_g2018u0.tif")
         if extra is not None:
             extra[extra == 0] = -8
-            mips["far"] = pyramid(extra, 16)
+            mips["far"] = pyramid(extra, 17)
         mips["geoid"] = egm_sampler(max(-90, y-1), min(90, y+1), x-1.6, x+1.6, 0.025)
     if color and extra is not None:
         mips["close"] = close
@@ -406,7 +409,7 @@ def build(folder, kind, data, center, close, extra, image):
         footprint = (*close, *extent(close[0], 0.07)) if level > 18 else (*center, *span)
         if color and level > 20:
             footprint = air_span
-        if "far" in mips and level <= 16:
+        if "far" in mips and level <= 17:
             footprint = (*center, *far_extent(center[0]))
         keys = list(coverage(*footprint, level))
         file = f"{prefix}{level}.pages"
