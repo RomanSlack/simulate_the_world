@@ -333,6 +333,17 @@ class Launcher(Gtk.ApplicationWindow):
             self.error = line[:140]
         elif not self.live and not self.stopping:
             if line.startswith("flight: "):
+                progress = re.search(r"(\d+)/(\d+)$", line)
+                if progress:
+                    self.step = 0.6 * int(progress[1]) / int(progress[2])
+                elif line.endswith("Using cached terrain"):
+                    self.step = 0.95
+                elif line.endswith("Building relief"):
+                    self.step = 0.7
+                elif line.endswith("Mapping surface color"):
+                    self.step = 0.8
+                elif line.endswith("Resolving streets and fields"):
+                    self.step = 0.9
                 self.status(line[8:])
                 return
             if line.startswith("coverage: "):

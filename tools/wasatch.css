@@ -16,7 +16,10 @@ h1,h2{font-size:clamp(23px,2vw,30px);line-height:1.12;margin:16px 0 7px;font-wei
 svg{width:20px;height:20px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.55;fill:none;flex-shrink:0}
 .close{width:29px;height:29px;border-radius:50%;display:grid;place-items:center;background:#ffffff12;box-shadow:inset 0 0 0 1px #ffffff10}
 .close svg{width:16px;height:16px}
-#coords{cursor:text;margin:0;padding:0;border:0;border-radius:3px;font:inherit;font-variant-numeric:tabular-nums;color:var(--dim);font-size:13px}
+.point{display:flex;align-items:center;gap:6px;cursor:text}
+.point svg{width:14px;height:14px;color:var(--dim);flex:none}
+.point:focus-within svg{color:white}
+#coords{cursor:text;min-width:0;margin:0;padding:0;border:0;border-radius:3px;font:inherit;font-variant-numeric:tabular-nums;color:var(--dim);font-size:13px}
 nav{margin-top:21px;border-top:1px solid #d8eaff2a;padding-top:11px}
 nav button{display:flex;width:calc(100% + 16px);margin:0 -8px;align-items:center;gap:10px;height:42px;text-align:left;border-radius:13px;padding:0 9px;font-size:15px}
 nav button[aria-pressed=true]:after{content:"";width:5px;height:9px;margin-right:3px;border:solid #d7efff;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
@@ -68,6 +71,9 @@ header:hover #chrome,#chrome:focus-within{opacity:1;pointer-events:auto}
 #enter,.actions{display:flex;align-items:center;gap:8px;margin-top:20px}
 #enter button,.actions button{flex:1;height:42px;border-radius:22px;font-weight:600}
 #enter #go{margin:0}
+.split{display:flex;flex:1.25}
+#enter #fly{border-radius:22px 0 0 22px;border-right:none;padding-left:5px}
+#enter #flight{flex:0 0 34px;border-radius:0 22px 22px 0;font-size:0;gap:0;box-shadow:none}
 #approach{display:flex;align-items:center;gap:6px;margin:14px auto 0;font-size:14px;color:#c1d7ec}
 #approach:hover{color:white}
 dialog[open]{outline:none;backdrop-filter:none;-webkit-backdrop-filter:none;position:fixed;inset:0;transform:none;opacity:1;visibility:visible;pointer-events:auto;width:min(372px,94vw);max-height:94vh;color:white;background-color:#121821dd}

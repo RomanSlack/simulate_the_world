@@ -11,20 +11,20 @@
 <div id="pin"></div>
 <aside id="left" aria-label="Location">
  <div class="top"><span>Location</span><button class="close" aria-label="Return to orbit"><svg viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></svg></button></div>
- <h1 id="name" aria-live="polite"></h1><input id="coords" aria-label="Latitude, longitude" title="Edit latitude, longitude" spellcheck="false" autocomplete="off">
+ <h1 id="name" aria-live="polite"></h1><label class="point"><input id="coords" aria-label="Latitude, longitude" title="Edit latitude, longitude" spellcheck="false" autocomplete="off"><svg viewBox="0 0 24 24"><path d="m4 16 12-12 4 4-12 12H4zM14 6l4 4"/></svg></label>
  <nav aria-label="Places">
   <button><svg viewBox="0 0 24 24"><path d="M2 19 9 6l4 7 3-4 6 10zM6 12l3 1 2-2"/></svg>Millcreek</button>
   <button><svg viewBox="0 0 24 24"><path d="m2 17 7-9 3 4 5-8 5 13M3 20h18M14 9l3 1 2-2"/></svg>Alps</button>
   <button><svg viewBox="0 0 24 24"><path d="M2 15c6 0 7-6 13-6l7 6M2 19c7 1 10-3 20 0M6 9a3 3 0 1 0 0-6 3 3 0 1 0 0 6"/></svg>Sahara</button>
  </nav>
- <button class="picker" id="scenes" data-label="Wasatch views"></button>
+ <button class="picker" id="scenes" data-label="Saved views"></button>
 </aside>
 <aside id="right" aria-label="Conditions">
  <div class="top">Conditions<button class="close" id="options" aria-label="Launch settings" title="Launch settings"><svg viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg></button></div>
  <div><label class="line" for="time"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>Solar time<output id="hour"></output></label><input id="time" type="range" min="6" max="20" step=".25" value="15.5" aria-label="Solar time"></div>
  <div class="weather"><label for="cloud">Weather</label><button class="picker" id="cloud" data-label="Weather"></button></div>
  <div id="enter">
-  <button id="go"><svg viewBox="0 0 24 24"><circle cx="14" cy="4" r="2"/><path d="m6 14 2-5 5-2 3 5 4 1M13 7l-2 8 5 3 1 4m-6-7-2 4-4 3"/></svg>Walk</button><button class="soft" id="fly"><svg viewBox="0 0 24 24"><path d="m2 13 8-4 1-6q1-2 2 0l1 6 8 4v2l-8-2-1 5 3 2v1l-4-1-4 1v-1l3-2-1-5-8 2z"/></svg>Fly</button>
+  <button id="go"><svg viewBox="0 0 24 24"><circle cx="14" cy="4" r="2"/><path d="m6 14 2-5 5-2 3 5 4 1M13 7l-2 8 5 3 1 4m-6-7-2 4-4 3"/></svg>Walk</button><div class="split"><button class="soft" id="fly"><svg viewBox="0 0 24 24"><path d="m2 13 8-4 1-6q1-2 2 0l1 6 8 4v2l-8-2-1 5 3 2v1l-4-1-4 1v-1l3-2-1-5-8 2z"/></svg><span>Fly</span></button><button class="picker" id="flight" data-label="Flight mode" title="Flight mode"></button></div>
 
  </div>
  <button id="approach"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg>Approach</button>
@@ -41,7 +41,6 @@
 </header>
 <dialog id="settings" aria-label="Launch settings">
  <h2>Launch settings</h2>
- <label>Flight<button class="picker" id="flight" data-label="Flight"></button></label>
  <label>Window<button class="picker" id="size" data-label="Window"></button></label>
  <label>Lens<button class="picker" id="lens" data-label="Lens"></button></label>
  <label>Focus<button class="picker" id="depth" data-label="Focus"></button></label>
@@ -183,7 +182,7 @@ function hit(x,y){
 // One listbox follows its trigger into the active dialog's top layer.
 const choices={
  flight:['Plane','Creative'],
- scenes:['Wasatch views','Valley sunset','Grass close-up','Low backlight','Valley rain','West overlook'],
+ scenes:['Saved views','San Francisco Bay','Cape Town','Valley sunset','Grass close-up','Low backlight','Valley rain','West overlook'],
  size:['1280 × 720','1600 × 900','1920 × 1080'],
  lens:['Natural · 51°','Wide · 68°','Tele · 32°'],
  depth:['Auto depth','All sharp'],fps:['30 fps','60 fps'],
@@ -191,13 +190,19 @@ const choices={
  moment:['Jump to…','Sunrise','Noon','Golden hour','Sunset','Civil twilight','Nautical twilight','Night']
 };
 choices.weather=choices.cloud;
-const sceneKeys=['','valley','contact','backlight','rain','west'];
+const flights={'San Francisco Bay':[-122.419,37.822],'Cape Town':[18.399,-33.905]};
+const sceneKeys=['','','','valley','contact','backlight','rain','west'];
 const menu=$('menu');
 let trigger=null,highlight=0;
 function select(id,i){
  const button=$(id);
  button.dataset.index=i;
  button.textContent=choices[id][i];
+ if(id==='flight'){
+   $('fly').querySelector('span').textContent=i?'Creative':'Fly';
+   $('fly').querySelector('svg').style.display=i?'none':'';
+   $('fly').title=i?'Start in Creative mode':'Start in Plane mode';
+ }
  button.setAttribute('aria-label',button.dataset.label+', '+button.textContent);
 }
 const selected=id=>Number($(id).dataset.index);
@@ -306,6 +311,7 @@ function change(state){
    $('time').value=15.5;select('cloud',0);update();
  }
 }
+const pointLabel=(x,y)=>Math.abs(y).toFixed(4)+'° '+(y>=0?'N':'S')+'   ·   '+Math.abs(x).toFixed(4)+'° '+(x>=0?'E':'W');
 function choose(x,y,label,key=''){
  const previous=sceneKeys[selected('scenes')]||$('hour').value==='Original';
  select('scenes',sceneKeys.indexOf(key));
@@ -317,7 +323,7 @@ function choose(x,y,label,key=''){
  spin=0;aimLon=x;aimLat=y;
  $('name').textContent=label||place(x,y);
  $('coords').setCustomValidity('');
- $('coords').value=Math.abs(y).toFixed(2)+'° '+(y>=0?'N':'S')+'   ·   '+Math.abs(x).toFixed(2)+'° '+(x>=0?'E':'W');
+ $('coords').value=pointLabel(x,y);
  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(presets[i][0]===label)));
  change('active');
 }
@@ -335,22 +341,22 @@ function send(action,options={}){
 for(const button of document.querySelectorAll('[data-action]'))button.onclick=()=>send(button.dataset.action);
 const coords=$('coords');
 coords.onfocus=()=>{
- coords.value=aimLat.toFixed(6)+', '+aimLon.toFixed(6);
+ if(coords.validity.valid)coords.value=aimLat.toFixed(6)+', '+aimLon.toFixed(6);
  coords.select();
 };
 coords.oninput=()=>coords.setCustomValidity('');
-coords.onchange=()=>{
+coords.onblur=()=>{
  const [y,x,...extra]=coords.value.split(',').map(v=>v.trim()?Number(v):NaN);
  if(extra.length||!(Math.abs(y)<=90&&Math.abs(x)<=180)){
    coords.setCustomValidity('Enter latitude, longitude in degrees, e.g. 35.68, 139.69');
-   coords.reportValidity();
    return;
  }
- choose(x,y);
+ if(Math.abs(y-aimLat)>.00000051||Math.abs(x-aimLon)>.00000051)choose(x,y);
+ else $('coords').value=pointLabel(aimLon,aimLat);
 };
 coords.onkeydown=e=>{
- if(e.key==='Escape'){e.stopPropagation();coords.value=aimLat+', '+aimLon}
- if(e.key==='Enter'||e.key==='Escape')coords.blur();
+ if(e.key==='Escape'){e.stopPropagation();coords.setCustomValidity('');coords.value=aimLat+', '+aimLon}
+ if(e.key==='Enter'||e.key==='Escape'){coords.blur();coords.reportValidity()}
 };
 function start(plane){
  if(!coords.reportValidity())return;
@@ -373,7 +379,7 @@ function loading(data){
  $('orbit').setAttribute('aria-valuemax',total+1);
  $('orbit').setAttribute('aria-valuenow',step);
  $('orbit').setAttribute('aria-valuetext',data.status);
- $('step').textContent=String(step).padStart(2,'0')+' / '+(total+1);
+ $('step').textContent=String(Math.floor(step)).padStart(2,'0')+' / '+(total+1);
  $('distance').style.strokeDashoffset=(1-part)*928.52;
  $('beacon').style.transform='rotate('+(-140+280*part)+'deg)';
 }
@@ -432,6 +438,8 @@ function controls(){
  $('back').onclick=()=>change('');
  $('approach').onclick=()=>{change('near');canvas.focus()};
  $('scenes').onchange=e=>{
+   const destination=flights[e.target.textContent];
+   if(destination){choose(...destination,e.target.textContent);return}
    const k=sceneKeys[selected('scenes')];
    if(!k){choose(lon,lat);return}
    const west=k==='west';

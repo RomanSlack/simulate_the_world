@@ -3,6 +3,8 @@ import json
 import math
 import os
 import struct
+import shutil
+from itertools import groupby
 import sys
 import tempfile
 import time
@@ -22,7 +24,7 @@ HEIGHT = Path(os.environ.get("STW_TERRAIN_PAGES", TERRAIN / "v4"))
 if not (HEIGHT / "L11.pages").exists():
     HEIGHT = TERRAIN / "v4n"
 RADIUS = 0.28  # degrees of latitude
-VERSION = "v3"
+VERSION = "v5"
 SAMPLES = {"height": 3600, "color": 3000, "detail": 12000, "far": 600}
 
 
@@ -121,8 +123,8 @@ def coverage(lat, lon, dy, dx, level):
         with np.errstate(invalid="ignore", divide="ignore"):
             i, j = latlon_to_cell(face, level, y[faces == face], x[faces == face])
         m = (1 << (level-6)) - 1
-        for pi in range(max(0, int(i.min()/64)), min(m, int(i.max()/64))+1):
-            for pj in range(max(0, int(j.min()/64)), min(m, int(j.max()/64))+1):
+        for pi in range(min(m, max(0, int(i.min()/64))), min(m, int(i.max()/64))+1):
+            for pj in range(min(m, max(0, int(j.min()/64))), min(m, int(j.max()/64))+1):
                 yield int(face), pi, pj
 
 
@@ -160,9 +162,33 @@ def pyramid(data, top=18):
     return result
 
 
+def fill_alpine_gaps(data, dem):
+    """Estimate missing mountain reflectance from local pixels at comparable elevations."""
+    height = ndimage.zoom(dem[0], 5/6, order=1)
+    missing = ~data.any(0)
+    fill = missing & (height > 0)
+    if not fill.any():
+        return
+    # Exclude empty ocean pixels. Use the mean in 200 m bands, interpolating
+    # empty bands between the closest available elevations in this scene.
+    valid = ~missing & (height > 0)
+    if not valid.any():
+        return
+    bands = (height[valid]/200).astype(int)
+    count = np.bincount(bands)
+    bins = np.flatnonzero(count)
+    for channel in data[:3]:
+        sums = np.bincount(bands, weights=channel[valid])
+        channel[fill] = np.interp(height[fill]/200-0.5, bins, sums[bins]/count[bins])
+
+
 def color_data(data):
     # WorldCover is surface reflectance. Preserve the linear response for relighting.
     raw = data.astype(np.float32) * 0.0001
+    # Bright snow in the composite already includes blue skylight. Reduce that
+    # cast before the runtime lights the slopes a second time.
+    snow = np.clip((raw[0]-0.25)*3, 0, 1)
+    raw[:3] += (raw[1:2]-raw[:3]) * (0.65*snow)
     rgb = raw[:3]
     # Recover some local contrast lost to the two bilinear filters. Bound halos
     # around bright snow and water, and leave the mean alone.
@@ -187,16 +213,18 @@ def sample(mips, base, center, span, level, face, pi, pj):
     offset = -0.5 if color else 0.
     coords = [((t+d)*n+offset+0.5)/scale-0.5 for t, d in ((v, dy), (u, dx))]
     result = np.stack([ndimage.map_coordinates(b, coords, order=1, mode="nearest") for b in data])
-    if level > 18:
+    if color and level > 18:
         # Fade the full-resolution scene into its regional overview, including
         # across page borders. This also keeps no-data pixels out of the blend.
         lat0, lon0 = mips["close"]
         hy, hx = extent(lat0, 0.07)
         dv, du = lat0-y, (x-lon0+180)%360-180
         a = np.clip((1-np.maximum(abs(dv)/hy, abs(du)/hx))*4, 0, 1)
-        coords = ((dv+hy)*12000/2**(20-level)-0.5, (du+hx)*12000/2**(20-level)-0.5)
-        sharp = np.stack([ndimage.map_coordinates(b, coords, order=1, mode="nearest") for b in mips[level]])
+        coords = ((dv+hy)*12000/2**max(0, 20-level)-0.5, (du+hx)*12000/2**max(0, 20-level)-0.5)
+        sharp = np.stack([ndimage.map_coordinates(b, coords, order=1, mode="nearest") for b in mips[min(level, 20)]])
         result += (sharp-result)*(a*sharp[3])
+    if level > 20 and color:
+        result[:3] *= mips["aerial"](y, x, level)
     if "far" in mips:
         # Use the 90 m DSM overview for ridgelines beyond the detailed patch.
         fy, fx = far_extent(lat)
@@ -227,24 +255,34 @@ def write_pages(path, level, keys, mips, base, center, span):
     color = len(mips[18]) == 4
     directory = bytearray(b"STWAPG01" if color else b"STWTPG01")
     directory += struct.pack("<III", level, len(keys), 68)
-    with path.open("wb") as out:
+    def blocks():
+        for face, group in groupby(keys, lambda key: key[0]):
+            columns = np.array(list(group), dtype="<u4")
+            for start in range(0, len(columns), 48):
+                yield face, columns[start:start+48]
+
+    def encode(block):
+        face, addresses = block
+        # Cast before subtracting the border on page zero.
+        _, pi, pj = addresses.astype(int).T
+        pages = sample(mips, base, center, span, level, face, pi, pj)
+        if color:
+            q = np.rint(np.clip(pages.transpose(1, 2, 3, 0), 0, 1)*65535)
+            return addresses.tobytes(), q.astype("<u2").tobytes()
+        entries, payload = bytearray(), bytearray()
+        for x, y, a in zip(pi, pj, pages[0]):
+            lo = a.min()
+            scale = max(a.max()-lo, 1e-3)/65534
+            inside = a[2:-2, 2:-2]
+            entries += struct.pack("<IIIffff", face, x, y, lo, scale, inside.min(), inside.max())
+            payload += np.rint((a-lo)/scale).astype("<u2").tobytes()
+        return entries, payload
+
+    with path.open("wb") as out, ThreadPoolExecutor(4) as pool:
         out.seek(20+len(keys)*(12 if color else 28))
-        for start in range(0, len(keys), 64):
-            chunk = keys[start:start+64]
-            faces, pi, pj = np.array(chunk).T
-            for face in np.unique(faces):
-                use = faces == face
-                pages = sample(mips, base, center, span, level, face, pi[use], pj[use])
-                if color:
-                    directory += np.stack([faces[use], pi[use], pj[use]], axis=1).astype("<u4").tobytes()
-                    out.write(np.rint(np.clip(pages.transpose(1, 2, 3, 0), 0, 1)*65535).astype("<u2").tobytes())
-                else:
-                    for x, y, a in zip(pi[use], pj[use], pages[0]):
-                        lo = a.min()
-                        scale = max(a.max()-lo, 1e-3)/65534
-                        inside = a[2:-2, 2:-2]
-                        directory += struct.pack("<IIIffff", face, x, y, lo, scale, inside.min(), inside.max())
-                        out.write(np.rint((a-lo)/scale).astype("<u2").tobytes())
+        for entries, payload in pool.map(encode, blocks()):
+            directory += entries
+            out.write(payload)
         out.seek(0)
         out.write(directory)
 
@@ -273,10 +311,25 @@ def build(folder, kind, data, center, close, extra):
         mips[20] = color_data(extra)
         a = mips[20]
         mips[19] = (a[:, ::2, ::2]+a[:, 1::2, ::2]+a[:, ::2, 1::2]+a[:, 1::2, 1::2])*0.25
-    for level in range(initial+1, 21 if 20 in mips else 19):
+    last = 20 if 20 in mips else 18
+    if color and 20 in mips:
+        from aerial import ortho
+        report("Checking aerial coverage")
+        try:
+            image = ortho(CACHE/"ortho", *close)
+        except (OSError, ValueError) as exc:
+            print(f"Aerial imagery unavailable: {exc}", file=sys.stderr)
+            image = None
+        if image:
+            credit, air_span, mips["aerial"] = image
+            (folder/"credit.txt").write_text(credit)
+            last = 22
+    for level in range(initial+1, last+1):
         if level == 19:
             report("Resolving streets and fields")
         footprint = (*close, *extent(close[0], 0.07)) if level > 18 else (*center, *span)
+        if color and level > 20:
+            footprint = air_span
         if "far" in mips and level <= 16:
             footprint = (*center, *far_extent(center[0]))
         keys = list(coverage(*footprint, level))
@@ -292,20 +345,24 @@ def prepare(lat, lon):
     center = round(lat, 1), round(lon, 1)
     close = round(lat, 2), round(lon, 2)
     folder = CACHE / VERSION / f"{close[0]:.2f}_{close[1]:.2f}"
-    source_dir = CACHE / "v1" / f"{center[0]:.2f}_{center[1]:.2f}" / "source"
+    source_dir = CACHE / "windows" / f"{center[0]:.2f}_{center[1]:.2f}"
     pack = folder / "pages"
     if pack.exists():
         report("Using cached terrain")
         return pack
     report("Locating satellite scenes")
     folder.mkdir(parents=True, exist_ok=True)
-    mosaics = download(center, close, source_dir, CACHE/"v2"/folder.name)
+    if shutil.disk_usage(folder).free < 700_000_000:
+        raise OSError("Low disk space for flight pages")
+    mosaics = download(center, close, source_dir, CACHE/"windows"/folder.name)
     extra = {"color": mosaics.pop("detail", None), "height": mosaics.pop("far", None)}
     if not mosaics:
         return None
     with tempfile.TemporaryDirectory(dir=folder) as work:
         stage = Path(work)
-        for kind, data in mosaics.items():
+        if "height" in mosaics and "color" in mosaics:
+            fill_alpine_gaps(mosaics["color"], mosaics["height"])
+        for kind, data in sorted(mosaics.items(), reverse=True):
             report("Mapping surface color" if kind == "color" else "Building relief")
             build(stage/kind, kind, data, center, close, extra[kind])
         stage.rename(pack)
@@ -338,6 +395,8 @@ def launch(lat, lon, command):
         notice = f"Local {layers[0]} only. Using global coverage for the other layer."
     else:
         notice = "Local data unavailable. Flying over the global map."
+    if pack and (pack/"color/credit.txt").exists():
+        notice = "Local terrain and aerial detail · " + (pack/"color/credit.txt").read_text()
     print("coverage: " + notice, flush=True)
     print(f"Flight preparation {time.monotonic()-start:.2f}s, {pack}", flush=True)
     if command:

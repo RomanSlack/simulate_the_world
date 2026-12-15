@@ -14,7 +14,7 @@ if [[ ${STW_FRONT_VIEW:-valley} == spring ]]; then
     if [[ ${STW_FRONT_HUD:-0} == 1 ]]; then hud=(); fi
     if [[ ${STW_WORLD_FLIGHT:-0} == 1 ]]; then
         unset STW_GROUND_GRAIN STW_TREE_SUN STW_MINERAL_BRDF STW_STONE_MATERIAL
-        export STW_CLOUDS_SETTINGS=far=72,sun=4
+        export STW_CLOUDS_SETTINGS=far=56,sun=3
         exec "${STW_BIN:-${CARGO_TARGET_DIR:-target}/release/stw}" \
             --stand "$STW_STAND" --eye "${STW_FLIGHT_EYE:-2250}" --fov "$STW_FRONT_FOV" \
             --date 2012-05-10 --at "${STW_AT:-15:30}" --clock-rate 1 \
