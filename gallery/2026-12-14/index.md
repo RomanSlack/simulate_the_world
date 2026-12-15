@@ -30,3 +30,20 @@
 - [flight-launch-detail6-session.jpg](world-flight/flight-launch-detail6-session.jpg) | Launcher QA with the real player, session. WebKitGTK on Xvfb, UI only.
 
 Local recordings in `gallery/live/` and the dated world-flight folder are `flight-alps-6.mp4` and `flight-bay-6.mp4`. Both are 210 frames at 1920 × 1080, 30 fps, from apps/stw on an L40S. Videos stay local.
+
+## [Natural ranges](natural-ranges/index.md)
+
+- [range-depth-west.jpg](natural-ranges/range-depth-west.jpg) | Natural ranges, depth. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021.  Full GLO-90 outer relief at 1080p, 2024 Sentinel snow detail where available.
+- [range-depth-summit.jpg](natural-ranges/range-depth-summit.jpg) | Natural ranges, depth. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021.  Full GLO-90 outer relief at 1080p, 2024 Sentinel snow detail where available.
+- [range-depth-alps.jpg](natural-ranges/range-depth-alps.jpg) | Natural ranges, depth. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021. © swisstopo. Full GLO-90 outer relief at 1080p, 2024 Sentinel snow detail where available.
+- [range-depth-sierra.jpg](natural-ranges/range-depth-sierra.jpg) | Natural ranges, depth. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021. USGS NAIP and 3DEP where available. Full GLO-90 outer relief at 1080p, 2024 Sentinel snow detail where available.
+- [range-depth-fuji.jpg](natural-ranges/range-depth-fuji.jpg) | Natural ranges, depth. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021.  Full GLO-90 outer relief at 1080p, 2024 Sentinel snow detail where available.
+- [range-ui-g2-views-390.jpg](natural-ranges/range-ui-g2-views-390.jpg) | Launcher g2, views at 390 px. Browser UI check with simulated player events.
+- [range-app-panorama-session.jpg](natural-ranges/range-app-panorama-session.jpg) | Launcher QA with the real player, session. WebKitGTK on Xvfb, UI only.
+
+Local 1080p recordings in the dated natural-ranges folder and `gallery/live/`
+
+- `range-live-alps.mp4` | Natural ranges, live. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021. © swisstopo. Plane, 9 s at 30 fps. Swiss Alps, 70°. Modified Sentinel-2 2024 snow data.
+- `range-live-khumbu.mp4` | Natural ranges, live. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021.  Plane, 9 s at 30 fps. Khumbu Himal, 80°. Modified Sentinel-2 2024 snow data.
+- `range-live-sierra.mp4` | Natural ranges, live. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021. USGS NAIP and 3DEP where available. Plane, 9 s at 30 fps. Yosemite Valley, 98°.
+- `range-live-west.mp4` | Natural ranges, live. Live apps/stw 1920 × 1080 on L40S. Copernicus GLO-30/90, ESA WorldCover 2021.  Plane, 9 s at 30 fps. Himalaya looking west, 289°. Modified Sentinel-2 2024 snow data.

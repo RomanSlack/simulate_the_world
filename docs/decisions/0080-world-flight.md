@@ -7,16 +7,16 @@
 ## Context
 
 The global height pyramid stops at L11 and the surface colour pyramid at A10.
-An aircraft at 2,250 m above the surface can resolve metres per pixel. In a
-city, a single A10 cell can cover most of the view. The owner wants to fly
-above present-day settlements outside the Wasatch. See the
+An aircraft at 2,250 m above the surface can resolve metres per pixel. One
+A10 cell can hide an entire valley. The owner wants real-scale ranges,
+forests and snow at cloud height outside the Wasatch. See the
 [flight experiments](../research/world-flight.md).
 
 ## Decision
 
 Use a separate contemporary Fly preset outside the existing Utah rectangle.
-Retain the current Walking and Wasatch paths. Allow measured present-day
-settlements in this preset only. ADR 0004's natural baseline stays separate.
+Retain the current Walking and Wasatch paths. Keep measured heights at scale.
+Contemporary imagery may include settlements. Omit building geometry. ADR 0004's natural baseline stays separate.
 
 Prepare one bounded area before startup. Store measured rasters and derived
 pages only under `$STW_DATA`. Supply the existing binary with the normal
@@ -44,7 +44,7 @@ independently of those dates.
 ## How we would know we were wrong
 
 Inspect border crossings for jumps or rectangular seams, track missing
-pages, run the 1080p gate and compare cloud motion and street edges at
+pages, run the 1080p gate and compare cloud motion and ridge silhouettes at
 fixed poses. If detailed coverage runs out during a typical flight, move
 to predictive in-flight loading with the previous level retained until
 the next is ready. No change to the canonical Dive without review.

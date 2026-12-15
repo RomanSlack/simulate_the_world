@@ -696,6 +696,6 @@ See the [launcher gallery](../../gallery/2026-12-14/orbit-polish/index.md).
 
 ### Launching outside the Wasatch (terrain-0046, 2026-12-14)
 
-Click Earth or enter signed latitude, longitude. Choose **Fly** for Plane, or use its arrow to choose **Creative**. Both start about 2,250 m above the selected surface. **Alps** and **Saved views → San Francisco Bay** demonstrate aerial detail. **Sahara** and **Cape Town** exercise satellite coverage. M switches Creative on or off, X toggles Plane and I opens the guide. The Wasatch keeps its existing presets.
+Click Earth or enter signed latitude, longitude. Choose **Fly** for Plane, or use its arrow to choose **Creative**. Both start about 2,250 m above ground by default. Try **Saved views → Himalaya west** for the range, **Khumbu Himal** for a close approach, **Yosemite Valley** for granite cliffs or **Mount Fuji** for a volcanic cone. The **Alps** shortcut looks east along the range. The mountain views use individual headings and start 1,450 to 3,250 m above ground. **Sahara** and **Cape Town** exercise satellite coverage. M switches Creative on or off, X toggles Plane and I opens the guide. The Wasatch keeps its existing presets.
 
 A first visit downloads and builds a local patch before the player starts. Detail decreases as you leave it. The desktop session log reports coverage. See [World flight](../../docs/research/world-flight.md) for installation, data credits, cache behavior, comparisons and limits.
