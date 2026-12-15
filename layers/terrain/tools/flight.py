@@ -24,7 +24,7 @@ HEIGHT = Path(os.environ.get("STW_TERRAIN_PAGES", TERRAIN / "v4"))
 if not (HEIGHT / "L11.pages").exists():
     HEIGHT = TERRAIN / "v4n"
 RADIUS = 0.28  # degrees of latitude
-VERSION = "v8"
+VERSION = "v9"
 SAMPLES = {"height": 3600, "color": 3000, "detail": 12000, "far": 600, "relief": 10800}
 
 
@@ -105,9 +105,12 @@ def aerial_detail(close):
 
 
 def download(center, close, source_dir, folder):
+    from alpine import snow_bands, restore_snow
+    folder.mkdir(parents=True, exist_ok=True)
     jobs, mosaics = {}, {}
     with ThreadPoolExecutor(4) as pool:
         image = pool.submit(aerial_detail, close)
+        snow = pool.submit(snow_bands, folder, close, extent(close[0], .07))
         for kind in ("height", "detail", "color", "far", "relief"):
             near = kind in ("detail", "relief")
             lat, lon = close if near else center
@@ -147,6 +150,12 @@ def download(center, close, source_dir, folder):
             target[:, row:row+a.shape[1], col:col+a.shape[2]] = a
             report(f"Satellite and elevation  {i+1}/{len(jobs)}")
         mosaics["aerial"] = image.result()
+        try:
+            bands = snow.result()
+            if bands and "detail" in mosaics:
+                restore_snow(mosaics["detail"], *bands)
+        except rasterio.errors.RasterioError as exc:
+            print(f"Snow detail unavailable: {exc}", file=sys.stderr)
     return mosaics
 
 
@@ -234,8 +243,8 @@ def color_data(data):
     red, green, blue, nir = raw
     ndvi = (nir-red) / np.maximum(nir+red, .001)
     canopy = np.clip((ndvi-.34)*3, 0, 1) * np.clip((nir-.09)*8, 0, 1)
-    green += canopy * (.055*nir - .03*green)
-    blue *= 1-.18*canopy
+    green += canopy * (.032*nir - .03*green)
+    blue *= 1-.12*canopy
     red *= 1+.08*canopy
     # Bright snow in the composite already includes blue skylight. Reduce that
     # cast before the runtime lights the slopes a second time.
