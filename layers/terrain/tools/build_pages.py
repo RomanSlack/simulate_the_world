@@ -172,11 +172,11 @@ class GridSampler:
         return ndimage.map_coordinates(self.v, [r, c], order=1, mode="nearest")
 
 
-def egm_sampler(lat_min, lat_max, lon_min, lon_max, step):
+def egm_sampler(lat_min, lat_max, lon_min, lon_max, step, grid="us_nga_egm08_25.tif"):
     lats = np.arange(lat_min, lat_max + step / 2, step)
     lons = np.arange(lon_min, lon_max + step / 2, step)
     lo, la = np.meshgrid(lons, lats)
-    n = geoid_n("us_nga_egm08_25.tif", lo.ravel(), la.ravel()).reshape(la.shape)
+    n = geoid_n(grid, lo.ravel(), la.ravel()).reshape(la.shape)
     return GridSampler(lat_min, lon_min, step, step, n)
 
 

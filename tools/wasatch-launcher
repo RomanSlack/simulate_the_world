@@ -40,6 +40,16 @@ STAGES = (
 
 MAP = DATA / "derived/launcher-preview"
 
+# Latitude, longitude, heading, pitch and eye height above the measured ground.
+FLIGHTS = {
+    "Khumbu Himal": (27.977, 86.853, 80, -11, 3250),
+    "Himalaya west": (27.978, 86.853, 289, -16, 3250),
+    "Yosemite Valley": (37.746, -119.656, 98, -15, 1450),
+    "Mount Fuji": (35.396, 138.716, 156, -18, 2250),
+    "San Francisco Bay": (37.822, -122.419, 156, -23, 2250),
+    "Cape Town": (-33.905, 18.399, 156, -23, 2250),
+}
+
 
 def markup(icon=False, *, inline=False):
     html = (TOOLS / "wasatch.html").read_text().replace("@CSS@", (TOOLS / "wasatch.css").read_text())
@@ -57,7 +67,8 @@ def markup(icon=False, *, inline=False):
         if inline:
             src = "data:image/jpeg;base64," + base64.b64encode((MAP / src).read_bytes()).decode()
         html = html.replace("@" + key + "@", src)
-    return html.replace("@ICON@", json.dumps(icon))
+    points = {name: [p[1], p[0]] for name, p in FLIGHTS.items()}
+    return html.replace("@ICON@", json.dumps(icon)).replace("@FLIGHTS@", json.dumps(points))
 
 
 def display_settings(values):
@@ -90,7 +101,23 @@ def player(options):
             "--size", "1920x1080", "--observer", "auto", "--window",
             ("1280x720", "1600x900", "1920x1080")[size], "--record-fps", ("30", "60")[fps]]
     if options["plane"]:
-        args.append("--plane")
+        if not options.get("creative"):
+            args.append("--plane")
+        if env["STW_WASATCH"] == "0":
+            heading, pitch, eye = next((p[2:] for p in FLIGHTS.values() if p[:2] == (lat, lon)),
+                                       (156, -23, 2250))
+            if (lat, lon) == (46.58, 8.01):
+                heading, pitch, eye = 70, -14, 1850
+            if (lat, lon) in (FLIGHTS["Khumbu Himal"][:2], FLIGHTS["Himalaya west"][:2]):
+                sky = "era5-2026-10-01T22"
+                if (DATA / "derived/clouds/snapshots" / f"{sky}.stwc").is_file():
+                    env.setdefault("STW_FLIGHT_SKY", sky)
+            env.update(STW_WORLD_FLIGHT="1", STW_STAND=f"{lat:.6f},{lon:.6f},{heading},{pitch}",
+                       STW_FRONT_FOV=("51", "68", "32")[lens], STW_FLIGHT_EYE=str(eye), STW_FOCUS="0")
+            python = DATA / "derived/flight/venv/bin/python"
+            if python.exists():
+                args = [str(python), str(TOOLS.parent / "layers/terrain/tools/flight.py"),
+                        str(lat), str(lon), *args]
     return args, env
 
 
@@ -267,6 +294,8 @@ class Launcher(Gtk.ApplicationWindow):
         self.can_record = bool(shutil.which("ffmpeg"))
         self.auto = options["auto"]
         self.weather = options["weather"]
+        self.creative = options["plane"] and options.get("creative", False)
+        self.detail = ""
         self.notify(elapsed="00:00")
         try:
             args, env = player(options)
@@ -322,10 +351,30 @@ class Launcher(Gtk.ApplicationWindow):
         elif line.startswith("stw: frame failed") or "panicked at" in line:
             self.error = line[:140]
         elif not self.live and not self.stopping:
+            if line.startswith("flight: "):
+                progress = re.search(r"(\d+)/(\d+)$", line)
+                if progress:
+                    self.step = 0.6 * int(progress[1]) / int(progress[2])
+                elif line.endswith("Using cached terrain"):
+                    self.step = 0.95
+                elif line.endswith("Building relief"):
+                    self.step = 0.7
+                elif line.endswith("Mapping surface color"):
+                    self.step = 0.8
+                elif line.endswith("Resolving forests and snow"):
+                    self.step = 0.9
+                self.status(line[8:])
+                return
+            if line.startswith("coverage: "):
+                self.detail = line[10:]
+                return
             if line == "stw: first frame presented":
                 self.live = True
-                self.status("World running", "F9 starts a clip. Esc releases the mouse." if self.can_record
-                            else "FFmpeg missing. Recording disabled.")
+                self.status("World running", self.detail or (
+                    "F9 starts a clip. Esc releases the mouse." if self.can_record
+                    else "FFmpeg missing. Recording disabled."))
+                if self.creative:
+                    self.send("creative")
                 if self.weather in (1, 2, 3, 4):
                     self.send(f"weather {self.weather}")
                 if self.auto:
