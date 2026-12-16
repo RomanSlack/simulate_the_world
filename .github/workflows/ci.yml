@@ -70,5 +70,10 @@ jobs:
       - name: Clippy (warnings are errors)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Tests without a GPU (see .config/nextest.toml for what is excluded and why)
+      - name: Install software Vulkan for headless parity tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+
+      - name: Tests without a physical GPU (see .config/nextest.toml for what is excluded and why)
         run: cargo nextest run --workspace --profile ci --no-fail-fast --locked
