@@ -4,9 +4,11 @@
 
 # Bench output (scorecards and renders live here locally)
 /out/
+/engine/out/
 
 # World data never goes in git (it lives in $STW_DATA, default /data/stw/)
 /data/
+/engine/data/
 *.tif
 *.tiff
 *.laz
@@ -23,15 +25,19 @@ __pycache__/
 .env
 
 # Held-out bench references must never be committed
+engine/bench/references/heldout/
 bench/references/heldout/
 
 # Local agent settings
 .claude/settings.local.json
 
 # Gallery videos stay local (images under 1 MB are committed)
+engine/gallery/**/*.mp4
 gallery/**/*.mp4
+engine/gallery/**/*.webm
 gallery/**/*.webm
 
 # Agent worktrees are local only
 .claude/worktrees/
+engine/gallery/live/
 gallery/live/
