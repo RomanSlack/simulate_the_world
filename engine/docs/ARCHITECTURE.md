@@ -227,19 +227,25 @@ Starter metrics:
 
 Anti-gaming: references and held-out views never enter the runtime or the repo; agents see held-out results only as pass or fail; the Pareto rule stops trading one metric for another; perf is never traded for quality; physics tests outrank perceptual scores. **Before agents climb a perceptual metric, run a small blind human study** to confirm it agrees with human judgment on landscape renders (no metric has been validated for that yet).
 
-## 10. Repository layout (target)
+## 10. Repository layout
 
 ```
-README.md  AGENTS.md  CLAUDE.md  LAYERS.md
-docs/
-  ARCHITECTURE.md  ROADMAP.md  HARDWARE.md
-  decisions/       ADRs
-  research/        research notes
-layers/<id>/       one crate per layer (engine core layers included)
-app/               the binary: window, flight camera, wiring
-bench/             headless harness, paths, scenes, scoring, budgets (protected)
-pipeline/          Python data pipeline (catalog, ingest, un-human, tile)
-tasks/<id>/        task files (see AGENTS.md)
+README.md  AGENTS.md  CLAUDE.md
+engine/
+  Cargo.toml  Cargo.lock  rust-toolchain.toml  LAYERS.md
+  docs/
+    ARCHITECTURE.md  ROADMAP.md  HARDWARE.md
+    decisions/       ADRs
+    research/        research notes
+  layers/<id>/       one crate per layer (engine core layers included)
+  apps/stw/          the binary: window, flight camera, wiring
+  bench/             headless harness, paths, scenes, scoring, budgets (protected)
+  pipeline/          Python data pipeline (catalog, ingest, un-human, tile)
+  tasks/<id>/        task files (see AGENTS.md)
+  gallery/           live captures and evaluation images
+  journal/           daily notes
+  spikes/            experiments
+  tools/             development scripts
 ```
 
 The `bench` and `data-pipeline` rows in LAYERS.md live in `bench/` and `pipeline/` rather than `layers/`, because they are tools rather than runtime layers.

@@ -1,12 +1,22 @@
 # Simulate the World
 
-**Build the closest thing to reality that has ever run on a computer. Layer by layer. In code. At 100 FPS.**
+**From orbit to a single blade of grass. One continuous flight, with a target of 100 FPS.**
 
-Simulate the World is an AI-built-first simulation engine. Not a game engine: there is no editor, no level designer, no asset store, no imported 3D models. Everything you see, hear, and touch is produced by code, by real scientific models, and by measured data about the actual Earth. Massive swarms of AI agents, and eventually a whole community of people running their own swarms, hill-climb every layer of reality until it is indistinguishable from the real thing.
+![Clear turquoise water and a rocky shore below Sundial Peak at Lake Blanche, Utah](engine/gallery/2026-12-15/01-blanche.jpg)
 
-We are starting with the most visual, most inspiring slice of reality there is: **the natural Earth.**
+<img src="engine/gallery/2026-12-15/02-reflection.jpg" width="49%" alt="Sundial Peak and broken clouds reflected in Lake Blanche"> <img src="engine/gallery/2026-12-15/03-ice.jpg" width="49%" alt="Sunlight between drifting ice plates below the snow-covered peak">
 
----
+**Lake Blanche, Utah** · Summer shallows, a break in the clouds, and winter ice. All three views come from the live engine.
+
+Simulate the World builds a natural Earth from measured terrain, scientific models and code. People set the goals and guide teams of AI agents that build and test each layer. Our first landscape is Utah’s Wasatch Range, where we can follow water, rock and vegetation from a mountain skyline down to the shoreline.
+
+[Explore the engine](engine/apps/stw/) · [Browse the gallery](engine/gallery/) · [See layer progress](engine/LAYERS.md) · [Contribute](AGENTS.md)
+
+## In motion
+
+<img src="engine/gallery/2026-12-15/04-storm.gif" width="49%" alt="A storm crosses Lake Blanche, leaving snow that melts as the sky clears"> <img src="engine/gallery/2026-12-15/05-alps.gif" width="49%" alt="Flight above cloud banks spilling between Alpine ridges">
+
+**Lake Blanche and the Alps** · Watch snow settle and melt around the lake, then follow the ridges above the clouds. Both loops are sped up from live `apps/stw` experiments. [Capture notes and data credits](engine/gallery/2026-12-15/index.md)
 
 ## The North Star: The Dive
 
@@ -24,7 +34,9 @@ That is the benchmark. Every architectural decision in this repo is judged by wh
 
 ## Why this is possible
 
-People will say this is impossible. They said that about real-time ray tracing, about streaming the whole planet into a browser, about generating photoreal images from a sentence. Here is why we believe it will work:
+![A westward view over snow-covered Himalayan ridges and deep valleys](engine/gallery/2026-12-15/06-himalaya.jpg)
+
+*Looking west across the Himalaya. From this altitude, the engine has to resolve entire mountain ranges within the same frame budget as the stones at Lake Blanche.*
 
 - **Reality is compressible.** A forest is not a billion hand-placed triangles; it is soil, climate, light, and a few hundred growth rules. Code that encodes the rules can generate unlimited detail on demand, at whatever scale the camera needs right now.
 - **You only ever see a screen's worth of pixels.** About two million of them. The whole art of this project is generating exactly the detail those two million pixels need, at exactly the right scale, in 10 milliseconds.
@@ -67,9 +79,15 @@ Reality is built in layers, and each layer is its own hill to climb. The full ch
 
 ## Status
 
-**Building the Dive.** `apps/stw` is a live, flyable engine: real terrain from 1 m lidar to the whole globe, measured land colour, atmosphere, sun, moon and stars, exposure and mountain shadows, from 10,000 km to the ground. Clouds and ground detail run behind flags while they climb into budget. Not yet in: vegetation, water surfaces, snow, and everything below the ground detail. The 10 ms gate has not had its first full reference run yet. The current snapshot is [docs/STATUS.md](engine/docs/STATUS.md).
+The [live engine](engine/apps/stw/) can fly from 10,000 km above Earth to terrain mapped with 1 m lidar. The gallery includes experimental builds with water, vegetation, clouds and snow. The full Dive still needs to meet the 10 ms frame budget on [reference hardware](engine/docs/HARDWARE.md).
 
-- Mission and principles: this file
+The Rust workspace, tools, data pipeline and project docs live in [`engine/`](engine/). Start there for all project commands.
+
+```sh
+cd engine
+cargo build --release -p stw-app
+```
+
 - How agents work here: [AGENTS.md](AGENTS.md)
 - Layer checklist: [LAYERS.md](engine/LAYERS.md)
 - Architecture: [docs/ARCHITECTURE.md](engine/docs/ARCHITECTURE.md)
