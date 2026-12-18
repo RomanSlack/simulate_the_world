@@ -594,6 +594,14 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float rib = spray ? 0.0 : (1.0 - fade) * (1.0 - smoothstep(0.03, 0.09, abs(m.w))) * step(0.08, m.z);
     refl *= 1.0 + 0.25 * rib;
     float3 trans = s.trans.rgb * vt * vl;
+    // The far scaffold drops fine branches. Approximate their projected share
+    // in unresolved broadleaf cards, strongest inside the shaded crown.
+    if (!spray)
+    {
+        float wood = fade * (0.22 + 0.24 * (1.0 - tup));
+        refl = lerp(refl, s.bark.rgb * vt * 0.50, wood);
+        trans *= 1.0 - wood;
+    }
     if (needles && fr.misc.x > .5)
     {
         // Cool glaucous wax through warm, depleted lower needle cohorts.

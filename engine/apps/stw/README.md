@@ -23,7 +23,7 @@ Options:
 | `--planet sphere\|wgs84` | planet the path is evaluated on (default `wgs84`, see "Golden path" below) |
 | `--frames A:B`, `--step N` | path frame range and frames advanced per rendered frame |
 | `--once` | stop at the end of the path instead of looping (timing runs) |
-| `--size WxH`, `--window WxH` | render size (default 1920x1080) and window size; present scales |
+| `--size WxH`, `--window WxH` | Render size (default 1920x1080) and output size. Headless movies honor both. Still shots and lighting dumps keep render dimensions. |
 | `--utc YYYY-MM-DDTHH:MM` | world instant, UTC: Sun, Moon, stars and the season's data follow it (ADR 0039) (default 2026-10-01T22:30, sun about 28 deg up) |
 | `--date YYYY-MM-DD --at MOMENT` | world instant by date and a moment solved at the standpoint (or the Dive target): `sunrise`, `noon` (default), `golden` (sun 6 deg, evening), `sunset`, `civil` (-6), `nautical` (-12), `night` (-18), `midnight`, or `HH:MM` local solar time |
 | `--clock-rate R` | world seconds per real second (default 0: paused; R key cycles 0, 1, 60, 600) |
@@ -54,6 +54,19 @@ Options:
 | `--sens DEG` | mouse look, degrees per raw mouse count (default 0.066, Source's 0.022 x 3) |
 
 Each flag may appear once. A repeated flag (for example a second `--utc` appended to a script's own) exits with code 2 and names the flag; before 2026-12-12 the first occurrence won silently.
+
+### 1080p with four samples per displayed pixel
+
+For a higher quality Valley View preview on a GPU with headroom, run the release build from the repository root.
+
+```sh
+STW_GRASS_PPR_SCALE=0.5 tools/gpu-lock --shared target/release/stw \
+    --size 3840x2160 --window 1920x1080 --stand 40.701214,-111.858794,156,2 \
+    --utc 2012-05-10T21:00 --grass --trees --shrubs --snow --materials analytic \
+    --clouds --clouds-snapshot era5-2012-05-10T21 --clouds-profile valley-view
+```
+
+At an exact 2:1 ratio on both axes, the presentation shader averages each 2 by 2 block in linear light before drawing the overlay. Resizing to a different ratio restores point sampling. The grass scale keeps the blade counts used at 1080p. This mode shades four times as many pixels as native 1080p. It has no reference-machine timing clearance. The [motion test](../../layers/grass/tools/shimmer.sh) uses the v4n terrain pages and a fixed path for comparisons.
 
 ## Smoothness (render-core-0011)
 

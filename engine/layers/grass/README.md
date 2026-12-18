@@ -94,7 +94,7 @@ Every attempt is in `experiments.jsonl`.
 
 ### Lake Blanche trial, 2026-12-12
 
-Proposed ADR 0044. RG8 carries water exclusion and a bank influence.
+Proposed ADR 0081. RG8 carries water exclusion and a bank influence.
 The latter fades over 4 m of bank elevation and scales up between lake
 levels of 1600 and 2400 m. These are June trial assumptions. Blades and
 the nearby canopy use the same reduction of height and dry leaf share.
@@ -241,3 +241,8 @@ The 1080p L40S standing walk in 259 and 260 measured 48.53 and 51.16 FPS. Grass 
 ### 2026-12-13, grass-0009
 
 The height window now carries exposed cliff exclusion in the first wet mask channel alongside water. Ramp between up cosines 0.79 and 0.57, using the height sample's own normal. The existing root filter sees the same mask as canopy opacity. The latter fades in camera-relative lattice distance before the edge of the snapped grid. Outside it, the existing ecology and coarse normals still drive background cover. This prevents the ground tint from extending up a steep cliff even where clumps are absent. In the waterfall crop 614 to 624 the count of pixels differing from the no-grass control by more than 32 fell from 7268 to 16. Lake Blanche 632 and 633 retain vegetation, but the earlier tree lighting differs, so this is only a qualitative check.
+- 2026-12-14: grass-0007. [Replay](tools/shimmer.sh) measures 18 frames at 0.16 and 0.94 s on the short [path](tools/shimmer.path.toml). Same camera logs, fixed f/8, 2 ms, ISO 100. All clips are 1080p50 output. Scores use lossless luma before gallery compression. The nine-second walk uses automatic exposure and is for viewing.
+  - Kept opaque grass. A one-pixel projected-width filter raised lower-band luma bias to +27.14 levels on the hold. Even a 0.15 px filter gave +9.85. Longer TAA history reduced raw frame differences while increasing walking error.
+  - The app previously picked one of four pixels at exactly 2:1. With a [linear-light average](../../apps/stw/README.md#1080p-with-four-samples-per-displayed-pixel), ground MAE fell from 13.33 to 11.61 on the hold and 14.29 to 11.92 on the turn. Moving bias changed from -4.89 to -4.12. Blade counts use the same 1080p footprint throughout.
+  - Moving ridge / sky band tflick fell from 7.33 / 1.97 to 6.29 / 1.63 versus point sampling. Native 1080p was better there at 4.99 / 1.31. The fixed bands (30-45% and 4-23% of frame height) do not isolate individual surfaces. Terrain detail selection can also change with internal resolution. Keep the default native and recheck against a high-resolution reference before changing it.
+- 2026-12-14, valley-view-0033, [proposed ADR 0081 and metrics](../../docs/decisions/0081-millcreek-distance.md). Increase grazing-angle shading variation beyond explicit blades, using the existing filtered placement field and its 17.6 m octave. Density alone gave CV 0.0555. Adding shrub shade changed mean brightness and barely helped. Emphasizing tuft groups kept the mean within 0.42 luma levels. Mean frame change rose from 0.642 to 0.714 in this small crop. The thin dark band still reads flat in places.

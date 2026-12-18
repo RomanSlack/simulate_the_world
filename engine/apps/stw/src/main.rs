@@ -1819,7 +1819,7 @@ impl ApplicationHandler for App {
 fn headless_live(args: Args) {
     let gpu = GpuContext::headless().expect("gpu");
     eprintln!("stw: offscreen live replay on {} ({:?}), {} Hz present emulated", gpu.adapter_info.name, gpu.adapter_info.backend, args.pace_hz);
-    let (w, h) = args.size;
+    let (w, h) = args.window.unwrap_or(args.size);
     let fmt = wgpu::TextureFormat::Rgba8Unorm;
     let target = glue::texture(&gpu, "app.offscreen", w, h, fmt, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
     let mut rec = args.record.as_ref().map(|p| record::Recorder::new(p, fmt, args.record_fps, args.record_width));
@@ -1889,7 +1889,8 @@ fn half_to_f32(h: u16) -> f32 {
 fn headless(args: Args) {
     let gpu = GpuContext::headless().expect("gpu");
     eprintln!("stw: headless on {} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
-    let (w, h) = args.size;
+    // Replay the window's presentation pass for movies. Shot dumps use render dimensions.
+    let (w, h) = if args.shots.is_empty() { args.window.unwrap_or(args.size) } else { args.size };
     let fmt = wgpu::TextureFormat::Rgba8Unorm;
     let target = glue::texture(&gpu, "app.offscreen", w, h, fmt, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
     let record = args.record.clone();
