@@ -1,6 +1,6 @@
 # Layer: Rivers and streams (`water-rivers`)
 
-**Maturity:** M2 (Prototype). Network product v2 baked (`$STW_DATA/derived/water-rivers/bake/v1`); the first live creeks draw in `apps/stw` behind `--rivers` (water-rivers-0004).
+**Maturity:** M2 (Prototype). Network product v2 baked (`$STW_DATA/derived/water-rivers/bake/v2`); the first live creeks draw in `apps/stw` behind `--rivers` (water-rivers-0004).
 **Bands:** B1-B4 (the Jordan as a glint line from about 20 km down to a canyon creek at a metre). Nothing at B0 beyond the riparian corridor `ecology` draws; B5 and below is `micro-water`.
 **Depends on:** `data-pipeline` (3DEP DEMs, NHDPlus HR, un-humaned terrain), `terrain` (heights at the centreline, `terrain.normal`, lidar level), `ocean` (shared `water_surface` module and `water.surface` pass, body table: ocean Decision 2), `water-lakes` (lake levels at river mouths), `lighting-gi` (`reflect_radiance`, proposed by water-lakes), `atmosphere`, `celestial`, `clouds` (sky and sun, as for `ocean`), `render-core` (visibility buffer, `vis.depth_solid` request), `core-coords` (`SimTime`), `procgen-core` (seeds, noise), `terrain-micro` (boulders and steps in the bed, later), `wind` (ripples on slow reaches, later)
 **Depended on by:** `terrain` (channel mask: no positive refinement under water, ADR 0033), `ecology` (distance to water and discharge for riparian communities, ADR 0033), `water-lakes` (river mouths and inflows, ADR 0033), `soil` (wet banks), `trees-broadleaf` (cottonwoods and willows along channels), `fauna-aquatic`, `sound-water` (discharge, stream power, whitewater per reach), `bench`
@@ -73,7 +73,7 @@ Product (build-time, `$STW_DATA/derived/water-rivers/<version>/`): `reaches.gpkg
 | `strahler`, `external`, `burned` | order (local), Jordan inflow flag, NHD-guided flag |
 | `q21_m3s`, `width_m`, `depth_m`, `velocity_ms`, `froude`, `stream_power_wm2`, `bed`, `wet_june` | late-June hydraulics and bed class |
 
-Engine product (`tools/bake_segments.py`, `$STW_DATA/derived/water-rivers/bake/v1/`, format `stw.water-rivers.segments/1`, 14.2 MB, byte-identical on rebuild): `rivers.json` (anchor, cell grid, reach table, mouths, checkpoints, provenance), `segments.f32` (48 B per segment: plane endpoints, ellipsoidal surface heights, half width, depth, velocity, Froude, reach, slope), `cell_start.u32` / `cell_items.u32` (64 m cells, each listing the segments within half width + 32 m). Lidar-snapped chains (v2) replace their reaches; every other reach wet on 21 June keeps its v1 line, smoothed over 30 m, with its surface from the 10 m DEM made monotone. Heights go through terrain's datum chain (NAVD88 + GEOID18, NAD83(2011) to ITRF2014 at 2020.0). Plane: every vertex is the ECEF point projected orthographically on the tangent plane at the anchor (40.65 N, 111.85 W); queries project the same way, so CPU and GPU agree by construction.
+Engine product (`tools/bake_segments.py`, `$STW_DATA/derived/water-rivers/bake/v2/`, format `stw.water-rivers.segments/2`, 17.8 MB; /1 in `bake/v1` for older branches): `rivers.json` (anchor, cell grid, reach table, mouths, checkpoints, provenance), `segments.f32` (64 B per segment: plane endpoints, ellipsoidal surface heights, half width, depth, velocity, Froude, reach, slope; /2 adds chainage at the first endpoint, continuous along each chain across joints and reaches, the bed code and the chain id), `cell_start.u32` / `cell_items.u32` (64 m cells, each listing the segments within half width + 32 m). Lidar-snapped chains (v2) replace their reaches; every other reach wet on 21 June keeps its v1 line, smoothed over 30 m, with its surface from the 10 m DEM made monotone. Heights go through terrain's datum chain (NAVD88 + GEOID18, NAD83(2011) to ITRF2014 at 2020.0). Plane: every vertex is the ECEF point projected orthographically on the tangent plane at the anchor (40.65 N, 111.85 W); queries project the same way, so CPU and GPU agree by construction.
 
 CPU (`stw-water-rivers`, `src/lib.rs`):
 
@@ -116,6 +116,8 @@ Guarantees: (1) the water surface never rises downstream along a reach chain; (2
 | `rivers.surface_monotone` (physics): water surface rises downstream | every reach chain, CPU | 0 violations | Within chains: **0 rising steps** (v2 lidar chains, 63,012 steps; baked product, 151,199 steps; 32 segments rise up to 1.7 cm in ellipsoidal height, which is the geoid slope under a level orthometric surface). Junctions: 62 of 2,011 left as breaks where holding continuity would lift a tributary more than 2 m (Bingham pit and other priority-flood fills; 2 in the owner-view canyons, 2.1 and 2.2 m) |
 | `rivers.coverage_consistency` (consistency contract): rendered water area of a reach from 10 km (line) vs 300 m (ribbon), same footprint | `bench/scenes/rivers/lod-pair-jordan`, `lod-pair-bcc` | <= 2% area, <= 0.5 8-bit levels luma step (ADR 0010) | not measured |
 | `rivers.standing_wave_lambda` (physics): dominant wavelength of the stationary surface pattern vs 2 pi v^2 / g, and no stationary pattern where v < 0.23 m/s | CPU field statistics | within 10% | not measured |
+| `rivers.temporal_coherence` (0012) | Fixed 1080p rapid, drop, glide clips, 50 Hz | Reduce peak D2 / median | 1.289/3.133/1.712 to 1.107/1.226/1.268. Mean D2 increased in whitewater. See [motion checks](../../docs/research/running-water-0012.md). |
+| `water.rivers` prototype p99 (0012) | L40S at 1080p, 248 measured frames per view, trial 18 | <= 0.15 ms | 0.2220/0.1116/0.1145 ms rapid/drop/glide. Rapid misses slice. Reference GPU untested. |
 | `pass.water` rivers share, GPU ms p99 | `bench/scenes/rivers/bcc-bank` (new), `valley-flyover` | <= 0.15 ms (+0.05 geometry) | **0.129 ms p99, 0.126 p50** (`water.rivers`, temporary own pass, full screen, L40S, 1080p, exclusive lock, SM clock >= 90% of peak in 81% of samples), bank of Big Cottonwood Creek, `tools/river_shots.sh` |
 | `rivers.coverage_cpu_gpu` (consistency): GPU `river_coverage` vs CPU `Rivers::coverage_plane`, 16,272 points across 2,256 segments | `rivers-probe` | <= 1e-3 | max 8.2e-5 at 8 m footprints, 3.9e-4 at 2 m, **1.3e-3 at 0.5 m** (9 of 4,068 points over 1e-3: f32 camera-relative positions 3 km out move an edge by about 0.2 mm, and coverage moves 2 per metre at 0.5 m); depth 1.9e-4 m, surface 3.8e-4 m |
 | `rivers.far_lines` (consistency): owner view, creek pixels in the coverage debug (continuity of sub-pixel creeks) | `tools/far_shots.sh` | continuous lines, no dashes | **1,069 px** with the elliptic footprint (0009), was 219 with the isotropic one; visually continuous except where terrain hides the channel |
@@ -138,9 +140,25 @@ Realism (from M3, after the human validation study): photo-matched views of Big 
 6. The Jordan reaches the lake-level flats as several flood-order paths that each carry the full flow; the bake keeps one mouth per (body, discharge) cluster within 1 km (21 dropped). The delta itself needs real distributaries (0007).
 5. Do rivers get ribbon clusters through `terrain`'s cluster machinery (a second height provider, as ocean Open question 2 asks) or their own simple ribbon meshes? Proposal: own ribbon meshes per page at M2 (a few thousand triangles), revisit if water-lakes gets the height-provider hook.
 
+## Moving water prototype (water-rivers-0012)
+
+The v2 bake stays unchanged. The renderer packs section travel time into
+spare bits of the bed code at upload. The cell lists gain an 8 row and
+8 column mask prefix per occupied cell. Consumers must build set 2 via
+`RiverBuffers::new`. The visual surface integrates foam travel over reach
+changes, scales rollers by depth, varies sediment optics by regime and
+adds refracted submerged gravel. `RiversGpu::new_with_stones` accepts the
+optional stone material mask. `set_obstacles` refreshes the wake map from
+the matching absolute ECEF centres and long radii. On near steep steps
+the same raster pass draws a second set of instanced ballistic sheets and
+spray. `STW_RIVERS_DEBUG=3` highlights the detached sheets.
+
+See [references, coefficients, camera paths and limits](../../docs/research/running-water-0012.md).
+The older calibration table below describes the baseline.
+
 ## Live pass (water-rivers-0004, temporary)
 
-`water.rivers` (`src/pass.rs`, `shaders/rivers.slang`) is a full-screen raster pass of its own, registered right after water-lakes' `water.surface` and before `atmosphere.composite` (timing group `water`), on only with `--rivers`. It reads `vis.depth` and the light sun-visibility image, reconstructs the ground point, asks `river_at` (set 2, `river_surface.slang`) for coverage and channel state, and blends premultiplied over `color.hdr`, so the terrain already drawn there is the bed seen through the water. It is temporary: when both passes are measured, water-lakes folds `river_at` into its fragment (agreed with water-lakes, river body row 31) and this pass goes.
+`water.rivers` (`src/pass.rs`, `shaders/rivers.slang`) is a full-screen raster pass of its own, registered before water-lakes' `water.surface` and `atmosphere.composite` (timing group `water`), on only with `--rivers`. It reads `vis.depth` and the light sun-visibility image, reconstructs the ground point, asks `river_at` (set 2, `river_surface.slang`) for coverage and channel state, and blends premultiplied over `color.hdr`, so the terrain already drawn there is the bed seen through the water. It is temporary: when both passes are measured, water-lakes folds `river_at` into its fragment (agreed with water-lakes, river body row 31) and this pass goes.
 
 What it draws: Cox-Munk glint and mean Fresnel sky reflection (shared `water_surface`), standing waves bed-locked at l0 = 2 pi D F^2 / (1 + F^2 / 3) (none below 0.23 m/s), two flow-map short-wave octaves, whitewater from the dissipation rate g S U, upwelling from the late-June creek optics, wet bed at 0.6 of its dry radiance (Twomey, Bohren and Mergenthaler 1986). A height test keeps water off grass, trees and anything standing more than 0.3 m + 1 footprint above the water surface.
 
@@ -171,4 +189,104 @@ Known gaps seen live: grass grows in the channel and hides the creek from the ba
 - 2026-12-12: first live creeks (claude-agent-rivers, water-rivers-0004). `water.rivers` temporary pass behind `--rivers` (see Live pass). On the L40S at the bank of Big Cottonwood Creek: 0.129 ms p99 (target 0.2). CPU vs GPU coverage within 4e-4 at 2 m footprints and coarser, 1.3e-3 max at 0.5 m (f32 positions). Shimmer on a 2 s pan: d2 on water +1% over the terrain alone. Found live: segment boxes left seams at every bend (closed with a capsule union); without a height test, water painted grass and trees in the channel (fixed); grass in the channel and the dashed far creeks need terrain and ecology (ADR 0033). Gallery 1400, 1401. M1 to M2.
 - 2026-12-12: far creeks (claude-agent-rivers, water-rivers-0009). terrain-0036 measured terrain against the water surface and showed the height-test tolerance (0.3 m + 1 footprint, about 0.25 of terrain's cell at 4 px per cell) already covers terrain's trough error (p95 0.06 to 0.19 of the cell); ADR 0033 point 1 was revised accordingly (lead decision). The dashes came from the footprint: at grazing views a pixel covers 1 / sin(elevation) more ground along the view, and an isotropic footprint point-samples thin creeks along it. `river_at_fp` now takes an elliptic footprint (major = minor / sin elevation along the view, `river_pixel_footprint`); each segment sees the box of the ellipse's extents along and across it, so the area identity holds exactly (test `elliptic_footprint_integrates_to_area`). Owner view: creek pixels 219 to 1,069, continuous lines (gallery 1420). CPU vs GPU for elliptic footprints max 8.2e-4 (0.5 x 8 m) and 1.8e-4 (2 x 40 m). Bank view `water.rivers` 0.143 ms p99 (L40S, was 0.129 to 0.152 across runs). Pan shimmer unchanged (d2 on water 2.558, 0004 2.558; the pan looks down at 40 degrees, where the footprint is nearly round). `STW_RIVERS_ANISO=0` restores the isotropic footprint for A/B.
 - 2026-12-12: measured creek surface (claude-agent-rivers, water-rivers-0010). The placeholders are replaced by sourced models (table under "Live pass", research note docs/research/creek-surface-optics.md). Bug found and fixed on the way: dividing km-sized plane coordinates by a scale that follows the local speed (whitewater cell, and since 0004 the standing-wave wavelength) puts neighbouring pixels thousands of noise cells apart, i.e. per-pixel speckle and shimmer. Wavelength is now per segment and the whitewater cell a fixed 0.5 m. Results (L40S): `water.rivers` 0.142 ms p99; 40 degree pan d2 on water 1.015 (0009: 2.558; terrain alone 2.70); grazing pan creek d2 2.372 (0009 2.232, isotropic 4.10). At the canyon mouth the product gives S 0.057 and eD 0.79 W/kg, so the Dufficy fit draws about 85% whitewater (gallery 1421); plausible for a step-pool reach at peak runoff, unverified for this one, needs a reference photo. Known gaps: seams at segment joints (the flow direction rotates the km lever arm; needs an along-channel coordinate in the product), whitewater advection pops every 8 s (single-phase), no riffle bands (same coordinate).
+- 2026-12-12: whitewater rework (claude-agent-rivers, water-rivers-0010, branch water-rivers/0010-whitewater-field). Product /2 (`bake/v2`): chainage, bed code, wave and step cycles per segment; standing-wave phase is now continuous across joints (error at most 0.008 cycles). Whitewater is a local aeration fraction shaped by step spacing (roller 4.7H, jump tail), drawn bimodal: three streak octaves thresholded at the fraction, which keeps the mean, and fading to the fraction itself at the far field. Calibrated with the numpy twin `tools/aeration_calib.py`: BCC canyon mouth 0.25 white, low-flow step-pool 0.14, far minus near at most 0.012. Domain check: the Dufficy 2024 fit is a reach average that includes partial aeration, sampled at Q 0.6 to 3.4 m3/s; BCC late June (gauge 10168500, 1931 to 1989 medians) is 4.2 to 6.3 m3/s, so this is an extrapolation. L40S: water.rivers p99 0.191 ms; 40 degree pan d2 water 0.788 (off 2.75); grazing creek d2 ell 2.297 (0009 2.232, off arm 1.577). Four attempts (smooth field, wobble, two octaves, three octaves) in experiments.jsonl. Open: foam patches are hard-edged flat white blobs, not soft streaks with internal texture like the reference (bcc_hurley_2008-07).
+- 2026-12-12: soft whitewater (claude-agent-rivers, water-rivers-0010).
+  - Soft translucent foam (exp transfer whose thresholds keep the mean), albedo 0.25 to 0.5 by cover, and a prefiltered albedo weight (near/far within 2%).
+  - Lace on the middle and fine octaves; where they are under 2 px it is replaced by its density, modulated by the coarse octave. Drawing it on the coarse octave reads as contour lines (runs 5 to 7).
+  - L40S: water.rivers 0.196 ms p99, grazing creek d2 2.287.
 
+- 2026-12-12, water-rivers-0012. Tested 10 release cases and 24,408
+  GPU probe points, unchanged probe aggregates including the inherited
+  0.001304 maximum error. Live gallery clips flow-24-drop, flow-20-rapid
+  and flow-21-tributary. Near-mask optimization improved the three p99
+  comparisons against the v2 baseline. The rapid remains over budget.
+  Quick bench determinism passed, clock check invalid. Retain as prototype.
+
+### Shared reflection test, 0017
+
+With STW_LAKES_SCENE and the lake raster loaded, low-agitation reaches
+wider than 3 m start to reflect visible banks, with full weight at 8 m.
+Four depth projections, a horizon fallback and edge fading keep this
+local. Geometry outside the screen is missing. The lake owns the HDR
+copy. See ADR 0049 and water-lakes/tools/river-bend.path.toml.
+
+On the 8 s Jordan path at 1080p with clouds, L40S, per-pass profiling
+and median P0 clocks of 2520 MHz, river GPU p99 rose from 0.1805 to
+0.1904 ms. The scene copy cost 0.0272 ms p99 in the enabled arm.
+Both exceed the 0.15 ms river target. Three wall intervals in each
+run exceeded 33.33 ms. These are local experiments only.
+
+### 2026-12-13, 0013 experimental local surface and sediment
+
+See [reference review](../../docs/research/water-motion-0013.md) and
+[ADR 0049](../../docs/decisions/0049-surface-runoff.md). Use
+`--rivers`, `STW_RIVER_BLOCKS=40.622750,-111.75493`,
+`STW_FREE_SURFACE=1` and the existing `tools/bcc-rapid.path.toml`.
+Set `--clock-rate 1` for motion. Debug 4 indicates visible mesh in red,
+hidden mesh in green and fallback in blue before tone mapping. This is
+one static 25.6 m patch with a margin, even when the camera travels.
+The fallback remains active outside the patch. The optional inlet
+takes the first moments of local runoff flux. The downstream mixing strip
+ends at 9 m and does not update the river network.
+
+| L40S, headless 1080p rainy approach | Baseline 130 | Candidate 134 |
+| --- | ---: | ---: |
+| Water group p99 ms | 0.254 | 0.281 |
+| Total GPU p99 ms | 11.233 | 10.542 |
+| Wall p99 ms | 26.010 | 21.000 |
+| Wall intervals over 33.333 ms | 4/798 | 3/861 |
+
+One exclusive run per arm, before the later forest integration. Candidate
+median P0 clock 2520 MHz, one of 123 samples above 20% utilization was
+below 90% clock. The timings are provisional. Both miss the 10 ms gate.
+The grouped water time does not isolate the 0.15 ms river slice. The
+quick run reproduced the three paths but failed its clock check.
+
+### 2026-12-13. Subsurface air trial 0014
+
+Under breaking surfaces, combine attenuation and scattering from bubbles
+with the existing water column and suspended fines. The static obstacle
+wake is sampled upstream along local velocity. This approximates a short
+residence time without particle history. Keep the separate surface foam
+and bed transmission. The initial overly broad trial raised the foreground
+bright fraction from 7.9% to 16.4%. Stronger wake selection reduced it to
+8.2%. [Reference review and limitations](../../docs/research/water-sky-0018.md).
+Cloudy sky inputs follow [ADR 0055](../../docs/decisions/0055-water-sky.md).
+
+2026-12-13, water-rivers-0015. Shared launch offsets for travelling sheet and rebounding spray, plus secondary airborne fragments. At pose 300 of the steep reach, x 530..759 and 55 rows from y 620, the 5th to 95th percentile x span of bright neutral pixels increased from 109 to 167 px. Blue above 155 and RGB range below 20. This includes rock, not a measurement of discharge. L40S cloudy 1080p 333/334 had variable clocks, 69.66/70.12 FPS, GPU p99 11.67/11.44 ms and worst frame 83/89 ms. Ten unit tests passed. The reference gate remains open.
+
+2026-12-13, water-rivers-0016. Under proposed ADR 0078 the renderer takes air_velocity in ECEF m/s. Impact mist follows that wind. Four stone proxies per fall divert splash. A static 16-byte record per segment carries impact position, decay, incoming and local bubble source. Plume displacement needs the opt-in local mesh. See docs/research/water-motion-0013.md for the cameras and diagnostic. Twelve river tests, 55 app tests and three deterministic paths passed. L40S quick timing invalid due to clock_never_warm and clock_not_ok. Open issues include mid-flight rock interception and a pale strip beside the pool.
+
+2026-12-13, water-rivers-0017. Proposed ADR 0079 adds optional terrain profiling at river construction. Large drops sample the centreline and bisect the first intersection with terrain or receiving water. A thin film spans steep portions of the ordinary bed where the local mesh can dip below terrain. Baseline and new fixed 1080p cliff camera, L40S 366/367, water p99 0.160/0.172 ms and frame GPU p99 10.79/10.83 ms. Exploratory, varying clocks. The 13 river and 55 app tests passed on the regular network. See docs/research/water-motion-0013.md for the rejected fivefold discharge experiment and the adverse upstream grade at the dam.
+
+2026-12-13, water-rivers-0018. Sample the bed across the lip and use the same discharge distribution for the sheet, fragments and splash. Project displaced geometry. Late airborne mist increases coverage between strands. The 21.7 m stress test shows 93 to 132 px lower fan span. The wall behind the free jet lost a spurious second curtain. See docs/research/water-motion-0013.md. Original pre-waterfall 325 binary vs this version, 1080p fixed cliff, L40S runs 378/379, 81.47 to 79.65 FPS, GPU p99 10.50 to 10.79 ms, water p99 0.156 to 0.174 ms. Exploratory only, clocks varied. The 14 river and 55 app tests passed.
+
+2026-12-13, water-rivers-0019. Carry impact aeration across the receiving shelf, vary crest height by estimated brink depth and reduce opacity of low-flow strands. The four-row edge step on the ledge went from 50.43 to 15.54 in the matched pose sequence. Standalone capture 388 measured 22.60. The low-flow control still has excessive pale spray. L40S 389/390 relative to pre-waterfall 325 averaged 80.03/79.82 FPS, water p99 0.161/0.178 ms and frame GPU p99 11.02/10.80 ms, variable clocks. All 14 river and 55 app tests passed.
+
+2026-12-13, water-rivers-0020. Local free mesh carries distance from the upstream landing. A moving wave and a depression at the toe deform the surface. Global optics use a limited bubble cloud below impact. The fall no longer dissolves metres above the target. See docs/research/water-motion-0013.md. 15 river and 55 app tests passed. L40S fixed pool runs 397/398 GPU p99 8.98/9.01 ms, water p99 0.249/0.330 ms. Clocks varied. Keep timing open.
+
+2026-12-13, water-rivers-0021. Wet rock around landed spray using a depth-reconstructed film with a grazing sky term. Affected bank mean RGB fell from 99.78 to 86.61, dry control 109.97 to 109.66. See docs/research/water-motion-0013.md. Rebuilt b7772724 vs new 1080p pool, L40S 403/404, water p99 0.340/0.349 ms and frame GPU p99 9.09/9.06 ms. Clocks varied. All 15 river and 55 app tests passed.
+
+2026-12-13, water-rivers-0022. Keep a distant curtain proportional to projected span. Distant spray ends at 180 m. At 260 m along channel, 0 to 140 visible rows on the cliff-distance path. Rebuilt b7772724 vs current L40S 410/411 averaged 109.40/108.57 FPS. GPU p99 7.52/7.47 ms, water p99 0.181/0.177 ms, variable clocks. The 16 river and 55 app tests passed.
+
+2026-12-13, water-rivers-0023. Resolved cliffs now carry the local landing tangent and normal speed in a 176 byte instance. Mist rolls along the pool while rocks redirect intercepted parcels. Medium range (65 to 180 m) keeps the 48 mist quads in place of 128 small splashes, 1926 to 1446 vertices per instance. See water-motion-0013 for limits and reference comparisons.
+
+2026-12-13, water-rivers-0024. Reuse the depth projection of the splash film to darken the cliff beneath resolved drops. Gravity streaks fade by screen footprint. At 14.59 EV a side patch dropped from 94.0 to 64.2 mean RGB. A dry control stayed 113.1. The film estimates present wetness only.
+
+2026-12-13, water-rivers-0025. Scale launch by lateral discharge, then stretch detached packets on the velocity axis and allow scatter to both sides. Same vertex count. Mean horizontal intensity difference in the fixed side profile rose from 2.50 to 3.23 per pixel. Evening views reveal an unresolved mismatch between the sunlit jet and the shaded channel.
+
+2026-12-13, water-rivers-0026. Extend the weight of light.sun_vis behind a jet over 1.5 times its drop, capped at 12 m. This is a terrain-proximity approximation. At long gaps the projected background cannot reliably predict the jet's illumination. Compare 468 to 469 after shadow warmup. The fixed-exposure vertical brightness jump at two angles fell from 51.5 and 38.9 to 6.9 and 5.4.
+
+2026-12-13, water-rivers-0027. Orient ejection with the receiving bed, stretch ballistic droplets along projected velocity and fade on re-entry. Normal impact power scales fine spray independently of drop height. In the high-flow Wasatch shelf view bright coverage in the 249 by 60 px contact band goes from 48.3% to 54.0%, while the separate standard-flow plunge pool goes from 90.8% to 91.2%. See docs/research/water-motion-0013.md for the camera and thresholds. Mixed light still inherits small shadows from the background cliff.
+
+2026-12-13, water-rivers-0028. For detached sheets on large drops, blend the centre shadow with four nearby samples behind the water. Keep contact, spray and short drops unfiltered. In a side-lit upper jet (499 vs 509, pose 4), 407 to 46 dark blue pixels and six to two groups of eight or more pixels. The main shaded region changed from mean 57.62 to 57.96. At six more resolutions the residual area spans 1.40 to 1.62%. This cannot reconstruct occluders outside the camera. See docs/research/water-motion-0013.md for the measurements and motion caveats.
+
+2026-12-13, water-rivers-0029. Let broken water lose coverage over its turbulent thickness where it intersects rock. Spread its final fade over a packet-dependent arrival interval. In the wide cascade test, across the same 236 frames before and after, median brightness drop across four vertical pixels decreased from 15.41 to 12.63 on the left and 12.57 to 10.98 on the right. The right-hand seam is still visible. See docs/research/water-motion-0013.md for the motion protocol and real Utah references.
+
+2026-12-13, water-rivers-0030. Four terrain contact fractions per tall jet (192 byte instance) advance spray birth at the high bank. Use the across-channel arrival slope to turn the splash back toward the stream. In 517 vs 533 the mean coverage of bright spray in the fixed bank strip rose from 47.48% to 49.34% over 236 frames while downstream coverage changed from 50.22% to 50.18%. This improves placement. Edge contrast still varies along the contact line. See docs/research/water-motion-0013.md.
+
+2026-12-13, water-rivers-0031. Fade mesh displacement where half a channel width loses one to two depths in altitude. The bed film and jet still draw. Afternoon diagonal contrast p90 fell from 94.7 to 69.3, morning rose from 68.0 to 70.3. Bright pool area changed by 0.1 percentage point. See the mesh isolation tests in docs/research/water-motion-0013.md.
+
+2026-12-13, water-rivers-0032. In steep rapids the existing 18 cm waves modulate foam cover. Upwellings scatter through suspended bubbles. On the same rising flight over the wide cliff, mean p90 four-pixel grayscale change at the crest fell from 76.8 to 56.5. Dark area fell from 30.2% to 9.2%. The first variant went too far, to 0.1%. The morning static view did not improve on this contrast measure. See docs/research/water-motion-0013.md for sample windows and video comparisons.
+
+2026-12-13, water-rivers-0033. At load, distribute discharge over eight sampled sill heights by solving for one critical head. In the front view 586 the visible gap over the central rise widened from 17 to 39 pixels near the top. The same region held the lowest mean intensity in 272 of 286 frames in 593. This is an approximation for free overfalls. See docs/research/water-motion-0013.md.

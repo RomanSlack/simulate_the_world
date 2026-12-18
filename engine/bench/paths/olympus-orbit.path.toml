@@ -1,0 +1,30 @@
+format = "stw.path/1"
+name = "olympus-orbit"
+planet = "wgs84"
+description = "Earth to the north summit of Mount Olympus in Utah, followed by one descending circuit."
+
+[[segment]]
+kind = "orbit"
+name = "descent"
+key = [
+  { t = 0.0, target = [40.656840, -111.770836, 2680.0], range_m = 11800000.0, heading_deg = 22.0, pitch_deg = -75.0, roll_deg = 0.0, fov_y_deg = 52.0 },
+  { t = 2.0, target = [40.656840, -111.770836, 2680.0], range_m = 10900000.0, heading_deg = 30.0, pitch_deg = -77.0, roll_deg = 0.0, fov_y_deg = 51.0 },
+  { t = 4.0, target = [40.656840, -111.770836, 2680.0], range_m = 8080000.0, heading_deg = 39.0, pitch_deg = -78.0, roll_deg = 0.0, fov_y_deg = 50.0 },
+  { t = 6.0, target = [40.656840, -111.770836, 2680.0], range_m = 4000000.0, heading_deg = 49.0, pitch_deg = -75.0, roll_deg = 0.0, fov_y_deg = 50.0 },
+  { t = 9.0, target = [40.656840, -111.770836, 2680.0], range_m = 1040000.0, heading_deg = 63.0, pitch_deg = -65.0, roll_deg = 0.0, fov_y_deg = 49.0 },
+  { t = 12.0, target = [40.656840, -111.770836, 2680.0], range_m = 220000.0, heading_deg = 75.0, pitch_deg = -60.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+  { t = 15.0, target = [40.656840, -111.770836, 2680.0], range_m = 45800.0, heading_deg = 84.0, pitch_deg = -55.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+  { t = 18.0, target = [40.656840, -111.770836, 2680.0], range_m = 9700.0, heading_deg = 90.0, pitch_deg = -43.0, roll_deg = 0.0, fov_y_deg = 47.0 },
+  { t = 21.0, target = [40.656840, -111.770836, 2680.0], range_m = 2700.0, heading_deg = 94.0, pitch_deg = -19.0, roll_deg = 0.0, fov_y_deg = 46.0 },
+  { t = 24.0, target = [40.656840, -111.770836, 2680.0], range_m = 1130.0, heading_deg = 104.0, pitch_deg = -10.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 27.0, target = [40.656840, -111.770836, 2680.0], range_m = 820.0, heading_deg = 132.0, pitch_deg = -9.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 31.0, target = [40.656840, -111.770836, 2680.0], range_m = 713.0, heading_deg = 180.0, pitch_deg = -20.0, roll_deg = 0.0, fov_y_deg = 44.0 },
+  { t = 35.0, target = [40.656840, -111.770836, 2680.0], range_m = 550.0, heading_deg = 228.0, pitch_deg = -36.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 39.0, target = [40.656840, -111.770836, 2680.0], range_m = 448.0, heading_deg = 276.0, pitch_deg = -51.0, roll_deg = 0.0, fov_y_deg = 39.0 },
+  { t = 43.0, target = [40.656840, -111.770836, 2680.0], range_m = 435.0, heading_deg = 324.0, pitch_deg = -33.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 47.0, target = [40.656840, -111.770836, 2680.0], range_m = 450.0, heading_deg = 372.0, pitch_deg = -15.0, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 51.0, target = [40.656840, -111.770836, 2680.0], range_m = 470.0, heading_deg = 420.0, pitch_deg = -10.0, roll_deg = 0.0, fov_y_deg = 46.0 },
+  { t = 55.0, target = [40.656840, -111.770836, 2680.0], range_m = 420.0, heading_deg = 468.0, pitch_deg = -11.0, roll_deg = 0.0, fov_y_deg = 46.0 },
+  { t = 57.0, target = [40.656840, -111.770836, 2680.0], range_m = 400.0, heading_deg = 483.0, pitch_deg = -15.0, roll_deg = 0.0, fov_y_deg = 46.0 },
+  { t = 58.0, target = [40.656840, -111.770836, 2680.0], range_m = 398.0, heading_deg = 485.0, pitch_deg = -15.0, roll_deg = 0.0, fov_y_deg = 46.0 },
+]

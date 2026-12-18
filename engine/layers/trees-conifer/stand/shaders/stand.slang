@@ -34,6 +34,8 @@ static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FO
 static const float LEAF_OFF_COVER = 0.2;
 static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
+#include "../../../weather/shaders/crown.slang"
+
 struct StandFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position
@@ -57,6 +59,9 @@ struct StandFrame
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
+    float4 plant_snow;
+    float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
+    float4 crown_gust[2];
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -726,6 +731,18 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         tau_c *= kc;
                         qct *= kc;
                     }
+                    // A per-channel subtraction can leave green below both red
+                    // and blue in a gap. Use the cell chromaticity where that
+                    // solve is unstable, retaining the solved ground luminance.
+                    // The common factor below still pins the reference RGB mean.
+                    if (!on_rock)
+                    {
+                        float3 y = float3(0.2126, 0.7152, 0.0722);
+                        float gy = dot(rg, y);
+                        float3 anchor = clamp(alb * (gy / max(dot(alb, y), 1e-6)), F.limits.x, F.limits.y);
+                        float deficit = 0.5 * (rg.r + rg.b) - rg.g;
+                        rg = lerp(rg, anchor, smoothstep(0.0, 0.25 * gy, deficit));
+                    }
                     // Past the bounds a common factor carries the mean (CPU twin: stand_radiance).
                     float3 kfix = alb * rt0 / max(rg * mden + occ_mean * qct, float3(1e-9, 1e-9, 1e-9));
                     rg *= kfix;
@@ -770,6 +787,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float4 sg = snow_ground.Load(int3(px, 0));
                         float r_s = saturate(sg.r);
                         float k_load = 0.5 * saturate(sg.a);
+                        if (F.plant_snow.x >= 0.0)
+                        {
+                            float scour = smoothstep(1.0, 10.0, length(F.plant_snow.yz));
+                            k_load = 0.5 * F.plant_snow.x * (1.0 - .57 * scour) * (1.0 - .67 * F.plant_snow.w);
+                        }
                         // Class 1 (crowns over rock, drawn through the resolve's rock composite): the
                         // resolve already puts snow_ice.surface on the rock, so the stand's ground
                         // keeps the rock (only the crowns take the load); else snow twice.
@@ -823,14 +845,17 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (wc > 0.0 && (occ > 0.0 || uint(F.dbg.x) >= 16u))
                     {
                         float cv = dot(v, n), cl = dot(l, n);
-                        float un = dot(up, n);
+                        // Project the same bent crown centre into both rays.
+                        // The search point moves, the hashed base cells stay put.
+                        float3 crownCenter = form.z * (up + F.crown_sway.xyz * crown_pressure(p, F.crown_gust) * (form.z / (3. + form.z)));
+                        float centerHeight = dot(crownCenter, n);
                         float lam = min(-log(1.0 - min(c_s, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
                         float pe = lam * F.crowns.x * F.crowns.x;
                         float tm = member_threshold(occ, c_s, form.x);
                         float3 av = normalize(v - n * cv + up * 1e-4);
                         float cva = max(cv, 0.05);
                         float rv = min(sqrt(lattice_m(-log(max(fr.gv, 1e-4)), pe) * cva / (PI * lam)), F.crowns.x * cva);
-                        float3 tvv = -form.z * (up - v * (un / cva));
+                        float3 tvv = v * (centerHeight / cva) - crownCenter;
                         float3 uu = p * 256.0 + F.cam_frac.xyz;
                         float3 ufl = floor(uu);
                         int3 P = F.cam_units.xyz + int3(ufl);
@@ -867,7 +892,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             {
                                 float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
                                 float3 al = normalize(l - n * cl + up * 1e-4);
-                                float3 tl = -form.z * (up - l * (un / cl));
+                                float3 tl = l * (centerHeight / cl) - crownCenter;
                                 CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0, p + tl, 0.0);
                                 lit = 1.0 - hl.hit;
                             }

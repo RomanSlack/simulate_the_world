@@ -74,6 +74,37 @@ pub struct SkyPass {
     reset_frame: u64,
 }
 
+type SkySample = (u64, [f32; 3], Vec<[f32; 4]>);
+
+// Undo sky_main's rotating quadrature before temporal filtering. Keep
+// transmission separate so the clear sky retains its angular resolution.
+fn directions(v: &[[f32; 4]], old: &mut Option<Box<[[f32; 4]; 256]>>, dt: f64) {
+    let a = if old.is_some() { 1.0 - (-dt / 0.55).exp() as f32 } else { 1.0 };
+    let grid = old.get_or_insert_with(|| Box::new([[0.; 4]; 256]));
+    let offset = v[PARTS][3] * 16. / std::f32::consts::TAU;
+    for (r, ring) in v.chunks_exact(16 * (PARTS + 1)).enumerate() {
+        let mut rays = [[0., 0., 0., 1.]; 16];
+        for (ray, parts) in rays.iter_mut().zip(ring.chunks_exact(PARTS + 1)) {
+            for p in &parts[..PARTS] {
+                for c in 0..3 {
+                    ray[c] += ray[3] * p[c];
+                }
+                ray[3] *= p[3];
+            }
+        }
+        for j in 0..16 {
+            let x = (j as f32 - offset).rem_euclid(16.);
+            let left = rays[x as usize % 16];
+            let right = rays[(x as usize + 1) % 16];
+            let dst = &mut grid[r * 16 + j];
+            for c in 0..4 {
+                let value = left[c] + (right[c] - left[c]) * x.fract();
+                dst[c] += (value - dst[c]) * a;
+            }
+        }
+    }
+}
+
 impl SkyPass {
     pub fn new(gpu: &GpuContext, state: SharedCloudState) -> SkyPass {
         let dev = &gpu.device;
@@ -111,7 +142,7 @@ impl SkyPass {
 
     /// Maps copies from earlier (submitted) frames; returns the newest ratio that arrived and
     /// the frame of its copy.
-    fn collect(&mut self, gpu: &GpuContext) -> Option<(u64, [f32; 3])> {
+    fn collect(&mut self, gpu: &GpuContext) -> Option<SkySample> {
         for (buf, st, f) in &self.ring {
             if st.load(Ordering::SeqCst) == COPIED && *f < self.frame {
                 st.store(MAPPING, Ordering::SeqCst);
@@ -120,16 +151,16 @@ impl SkyPass {
             }
         }
         let _ = gpu.device.poll(wgpu::PollType::Poll);
-        let mut newest: Option<(u64, [f32; 3])> = None;
+        let mut newest: Option<SkySample> = None;
         for (buf, st, f) in &self.ring {
             if st.load(Ordering::SeqCst) == READY {
                 let v: Vec<[f32; 4]> = bytemuck::cast_slice(&buf.slice(..).get_mapped_range().expect("mapped")).to_vec();
                 buf.unmap();
                 st.store(FREE, Ordering::SeqCst);
                 if let Some(r) = ratio(&v)
-                    && newest.is_none_or(|n| n.0 < *f)
+                    && newest.as_ref().is_none_or(|n| n.0 < *f)
                 {
-                    newest = Some((*f, r));
+                    newest = Some((*f, r, v));
                 }
             }
         }
@@ -186,10 +217,12 @@ impl Pass for SkyPass {
                 // history reset (path start, teleport): drop the ratio and what is in flight
                 self.reset_frame = self.frame;
                 st.sky_ratio = None;
+                st.sky_directions = None;
             }
             // dt since the last arrival: EVERY frames of this frame's dt
             let dt = st.frame.frame_dt_s * EVERY as f64;
-            if let Some((_, r)) = got.filter(|g| g.0 >= self.reset_frame) {
+            if let Some((_, r, v)) = got.filter(|g| g.0 >= self.reset_frame) {
+                directions(&v, &mut st.sky_directions, dt);
                 st.sky_ratio = Some(smooth(st.sky_ratio, r, dt));
             }
         }
@@ -230,6 +263,27 @@ impl Pass for SkyPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_and_rotating_sky() {
+        let stride = PARTS + 1;
+        let mut v = vec![[0., 0., 0., 1.]; DIRS as usize * stride];
+        v[PARTS][3] = 0.;
+        let mut grid = None;
+        directions(&v, &mut grid, 1.);
+        assert!(grid.as_ref().unwrap().iter().all(|p| *p == [0., 0., 0., 1.]));
+
+        // A half-bin rotation straddles north of east and south of east.
+        v[PARTS][3] = std::f32::consts::TAU / 32.;
+        v[15 * stride] = [2., 0., 0., 0.5];
+        v[15 * stride + 1] = [0., 4., 0., 0.5];
+        grid = None;
+        directions(&v, &mut grid, 1.);
+        let sky = grid.unwrap();
+        assert_eq!(sky[0], [1., 1., 0., 0.625]);
+        assert_eq!(sky[15], sky[0]);
+        assert_eq!(sky[16], [0., 0., 0., 1.]);
+    }
 
     #[test]
     fn ratio_of_sums() {

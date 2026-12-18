@@ -1,0 +1,18 @@
+format = "stw.path/1"
+name = "blanche-sundial"
+planet = "wgs84"
+description = "Lake Blanche at water level, lifting southeast into the view of Sundial Peak before opening onto the basin."
+
+[[segment]]
+kind = "fly"
+name = "sundial"
+key = [
+  { t = 0.0, position = [40.60610, -111.69310, 2686.27], heading_deg = 151.0, pitch_deg = 1.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 1.0, position = [40.60610, -111.69310, 2686.27], heading_deg = 151.0, pitch_deg = 1.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 4.0, position = [40.60604, -111.69309, 2687.12], heading_deg = 150.0, pitch_deg = 4.0, roll_deg = 0.0, fov_y_deg = 52.0 },
+  { t = 8.0, position = [40.60578, -111.69298, 2693.80], heading_deg = 149.0, pitch_deg = 10.5, roll_deg = 0.0, fov_y_deg = 37.0 },
+  { t = 12.0, position = [40.60534, -111.69272, 2706.20], heading_deg = 148.0, pitch_deg = 15.5, roll_deg = 0.0, fov_y_deg = 25.0 },
+  { t = 15.0, position = [40.60500, -111.69236, 2717.00], heading_deg = 148.0, pitch_deg = 15.5, roll_deg = 0.0, fov_y_deg = 25.0 },
+  { t = 19.0, position = [40.60479, -111.69194, 2724.00], heading_deg = 151.0, pitch_deg = 4.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 20.0, position = [40.60477, -111.69189, 2724.70], heading_deg = 151.0, pitch_deg = 4.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+]

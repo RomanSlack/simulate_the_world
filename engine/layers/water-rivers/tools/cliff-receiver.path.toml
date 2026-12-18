@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "cliff-receiver"
+planet = "wgs84"
+description = "Two-stage mountain river profile, fixed comparison camera"
+
+[[segment]]
+kind = "fly"
+name = "channel"
+key = [
+  { t = 0.000, position = [40.56497457, -111.71857787, 2149.27], heading_deg = 153.78, pitch_deg = -6.00, roll_deg = 0.0, fov_y_deg = 52.00 },
+  { t = 7.000, position = [40.56497457, -111.71857787, 2149.27], heading_deg = 153.78, pitch_deg = -6.00, roll_deg = 0.0, fov_y_deg = 52.00 },
+]

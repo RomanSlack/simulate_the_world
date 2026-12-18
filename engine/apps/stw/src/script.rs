@@ -23,6 +23,7 @@ use winit::keyboard::KeyCode;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Key(KeyCode, bool),
+    Wheel(i32),
     /// Mouse button: right (true) or left (false), pressed.
     Button(bool, bool),
     /// Look rate: yaw and pitch, degrees per second (right and up positive).
@@ -45,6 +46,11 @@ fn key(name: &str) -> Option<KeyCode> {
         "q" => KeyCode::KeyQ,
         "e" => KeyCode::KeyE,
         "c" => KeyCode::KeyC,
+        "m" => KeyCode::KeyM,
+        "i" => KeyCode::KeyI,
+        "z" => KeyCode::KeyZ,
+        "x" => KeyCode::KeyX,
+        "y" => KeyCode::KeyY,
         "f" => KeyCode::KeyF,
         "v" => KeyCode::KeyV,
         "space" => KeyCode::Space,
@@ -95,6 +101,7 @@ impl Script {
             };
             let num = |i: usize| w.get(i).and_then(|x| x.parse::<f64>().ok()).ok_or_else(err);
             let a = match w.get(1).copied() {
+                Some("wheel") => Action::Wheel(w.get(2).and_then(|n| n.parse().ok()).ok_or_else(err)?),
                 Some("key") => Action::Key(w.get(2).and_then(|k| key(k)).ok_or_else(err)?, down(w.get(3))?),
                 Some("button") => {
                     let right = match w.get(2).copied() {

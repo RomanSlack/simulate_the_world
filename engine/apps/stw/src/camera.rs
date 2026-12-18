@@ -53,11 +53,29 @@ pub struct Held {
 /// drawn eye heights above the ellipsoid).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Body {
+    pub plane: Option<Plane>,
+    pub creative: bool,
     pub vel: DVec3,
     pub grounded: bool,
+    crouch: f64,
+    step_phase: f64,
     feet_h: f64,
     eye_h: f64,
     init: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Plane {
+    pub speed: f64,
+    pub throttle: f64,
+    bank: f64,
+    gaze: (f64, f64),
+}
+
+impl Plane {
+    pub fn target_speed(self, boost: bool) -> f64 {
+        if boost { (self.throttle * 4.).min(600.) } else { self.throttle }
+    }
 }
 
 pub struct Controller {
@@ -91,6 +109,8 @@ pub struct Controller {
     pub body: Body,
     /// Flying speed setting (m/s; mouse wheel x 1.5 per notch).
     pub fly_speed: f64,
+    pub creative_speed: f64,
+    space_tap: Option<f64>,
     /// Flying speed grows with height above ground (at least half the height per second).
     pub fly_auto: bool,
     /// Mouse look: degrees per raw mouse count.
@@ -161,6 +181,7 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
         Some(eye) => {
             let (lat, lon, h0) = stw_planet_shape::ecef_to_geodetic(cam.position);
             if !body.init {
+                body.crouch = 0.0;
                 // start on the ground, or falling when more than half a metre above it
                 let g = ground_h(cam.position, surface);
                 let air = h0 - eye > g + 0.5;
@@ -174,7 +195,9 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
                 body.grounded = false;
             }
             let wish = (fwd * f + right * r).normalize_or_zero();
-            let speed = if h.run {
+            let speed = if h.down {
+                0.38
+            } else if h.run {
                 SPRINT_M_S
             } else if h.slow {
                 WALK_M_S
@@ -186,7 +209,10 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
             if body.grounded {
                 let s = vh.length();
                 if s > 0.0 {
-                    let drop = s.max(STOP_SPEED) * FRICTION * DT;
+                    // At crawl speed the normal stop impulse exceeds the
+                    // acceleration per tick. Scale it only under active input.
+                    let brake = if wish == DVec3::ZERO { STOP_SPEED } else { STOP_SPEED.min(speed) };
+                    let drop = s.max(brake) * FRICTION * DT;
                     vh *= (s - drop).max(0.0) / s;
                 }
                 vh = accelerate(vh, wish, speed, ACCEL);
@@ -215,7 +241,18 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
                     (body.feet_h, body.grounded, vz) = (g, true, 0.0);
                 }
             }
-            let target = body.feet_h + eye;
+            // Ease the observer down without moving the collision feet.
+            body.crouch = (body.crouch + if h.down { DT } else { -DT }).clamp(0.0, 1.0);
+            let t = body.crouch;
+            // Follow distance on foot, independent of render cadence. The
+            // existing eye spring filters the lift and settles it at rest.
+            let pace = if body.grounded { vh.length() } else { 0.0 };
+            let stride = 0.48 + 0.26 * pace;
+            body.step_phase = (body.step_phase + DT * pace / stride).fract();
+            let lift = (body.step_phase * std::f64::consts::TAU).sin()
+                * (0.019 * pace).min(0.042) * (1.0 - t)
+                * if wish == DVec3::ZERO { 0.25 } else { 1.0 };
+            let target = body.feet_h + eye + lift - (eye - 0.30).max(0.0) * t * t * (3.0 - 2.0 * t);
             body.eye_h = if body.grounded {
                 let k = 1.0 - (-DT / EYE_TAU_S).exp();
                 (body.eye_h + (target - body.eye_h) * k).clamp(target - 0.5, target + 0.5).max(g + 0.2)
@@ -224,6 +261,51 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
             };
             cam.position = stw_planet_shape::geodetic_to_ecef(lat, lon, body.eye_h);
             body.vel = vh + u * vz;
+        }
+        None if body.creative => {
+            // Use heading alone. Space and Shift control the vertical axis even
+            // when looking straight down. Release brakes faster at travel speeds.
+            let horizontal = (fwd * f + right * r).normalize_or_zero();
+            let vertical = axis(h.jump || h.up, h.run || h.down);
+            let speed = fly.0;
+            let old_vz = body.vel.dot(u);
+            let old_xy = body.vel - u * old_vz;
+            let brake = (3.0 / speed.max(old_xy.length())).clamp(0.015, 0.12);
+            let tau = if horizontal == DVec3::ZERO { brake } else { 0.10 };
+            let xy = old_xy.lerp(horizontal * speed, 1.0 - (-DT / tau).exp());
+            let vz = old_vz + (vertical * speed - old_vz) * (1.0 - (-DT / 0.045).exp());
+            // Parallel transport the velocity onto the next local tangent plane.
+            // Otherwise crossing the curved Earth at high speed gains altitude.
+            let (_, _, height) = stw_planet_shape::ecef_to_geodetic(cam.position);
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.position + xy * DT);
+            let p = stw_planet_shape::geodetic_to_ecef(lat, lon, height + vz * DT);
+            let up = cam.planet.enu_basis(p).z_axis;
+            let lift = surface.distance(p).map_or(0., |(d, _)| (EYE_M - d).max(0.));
+            cam.position = p + up * lift;
+            body.vel = xy - up * xy.dot(up) + up * if lift > 0. { vz.max(0.) } else { vz };
+        }
+        None if body.plane.is_some() => {
+            let plane = body.plane.as_mut().unwrap();
+            let bank = axis(h.right || h.turn_right, h.left || h.turn_left);
+            let climb = axis(h.forward || h.turn_up, h.back || h.turn_down);
+            let response = 1.0 - (-DT / 0.55).exp();
+            plane.throttle = (plane.throttle + axis(h.up, h.down) * 75.0 * DT).clamp(25.0, 360.0);
+            plane.speed += (plane.target_speed(h.run) - plane.speed) * (1.0 - (-DT / 0.65).exp());
+            plane.bank += (bank * 48f64.to_radians() - plane.bank) * response;
+            cam.pitch += (climb * 28f64.to_radians() - cam.pitch) * response;
+            // Coordinated turn, with positive bank to starboard.
+            cam.heading += GRAVITY * plane.bank.tan() / plane.speed * DT;
+            let dir = stw_flight_camera::state::orientation(&enu, cam.heading, cam.pitch, 0.0) * -DVec3::Z;
+            let velocity = dir * plane.speed;
+            // Begin lifting ahead of rising terrain. Keep the last guard for sharp ridges.
+            let lift = surface.distance(cam.position + velocity * 1.5)
+                .map_or(0.0, |(d, _)| ((65.0 - d) / 1.5).max(0.0));
+            let mut p = cam.position + (velocity + u * lift) * DT;
+            if let Some((d, _)) = surface.distance(p) {
+                p += u * (35.0 - d).max(0.0);
+            }
+            body.vel = (p - cam.position) / DT;
+            cam.position = p;
         }
         None => {
             body.init = false;
@@ -252,7 +334,7 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
             cam.position = p;
         }
     }
-    let still = FrameInput { move_dir: DVec3::ZERO, turn_deg_s: turn };
+    let still = FrameInput { move_dir: DVec3::ZERO, turn_deg_s: if body.plane.is_some() { [0.0; 2] } else { turn } };
     let mut st = cam.step(&still, surface);
     st.velocity = body.vel;
     st.v_over_d = body.vel.length() / st.d_eff_m.max(1e-9);
@@ -310,6 +392,8 @@ impl Controller {
             walk: None,
             body: Body::default(),
             fly_speed: 10.0,
+            creative_speed: 10.,
+            space_tap: None,
             fly_auto: false,
             sens: MOUSE_DEG_PER_COUNT,
         }
@@ -327,8 +411,102 @@ impl Controller {
         cs
     }
 
+    pub fn creative_target(&self) -> f64 {
+        self.creative_speed * if self.held.slow { 2. } else { 1. }
+    }
+
+    pub fn toggle_creative(&mut self) {
+        if self.mode == Mode::Playback {
+            self.toggle_mode();
+        }
+        let Some(cam) = &mut self.fly else { return };
+        if self.body.plane.is_some() && let Some(cs) = &self.last {
+            (cam.heading, cam.pitch) = heading_pitch(cs);
+        }
+        let active = !self.body.creative;
+        self.walk = (!active).then_some(EYE_M);
+        self.body = Body { creative: active, ..Body::default() };
+        self.space_tap = None;
+        self.held.jump = false;
+        self.scroll = 0;
+        self.acc = 0.;
+        self.steps = None;
+    }
+
+    pub fn space(&mut self, down: bool, time: f64) {
+        if down && !self.held.jump && (self.walk.is_some() || self.body.creative) {
+            if self.space_tap.replace(time).is_some_and(|last| time - last <= 0.30) {
+                self.toggle_creative();
+                self.held.jump = self.body.creative;
+                return;
+            }
+        }
+        self.held.jump = down;
+    }
+
+    pub fn clear_tap(&mut self) {
+        self.space_tap = None;
+    }
+
+    pub fn toggle_plane(&mut self, surface: &dyn SurfaceQuery) {
+        self.clear_tap();
+        if self.mode == Mode::Playback {
+            self.toggle_mode();
+        }
+        let Some(cam) = &mut self.fly else { return };
+        let launch = self.body.plane.is_none();
+        self.walk = None;
+        self.body = Body::default();
+        self.steps = None;
+        self.acc = 0.0;
+        self.mouse = (0., 0.);
+        self.scroll = 0;
+        cam.pitch = 0.0;
+        if launch {
+            let agl = surface.distance(cam.position).map_or(0., |x| x.0);
+            if agl < 100.0 {
+                cam.position += cam.planet.enu_basis(cam.position).z_axis * (1200.0 - agl);
+            }
+            self.body.plane = Some(Plane {
+                speed: 85., throttle: 85., bank: 0., gaze: (0., -10f64.to_radians()),
+            });
+        }
+    }
+
+    /// Start a level pass above the densest deck without changing heading.
+    pub fn over_clouds(&mut self, surface: &dyn SurfaceQuery, height: f64) {
+        if self.body.plane.is_none() {
+            self.toggle_plane(surface);
+        }
+        let (Some(cam), Some(plane)) = (&mut self.fly, &mut self.body.plane) else { return };
+        let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.position);
+        let safe = height.max(ground_h(cam.position, surface) + 600.);
+        cam.position = stw_planet_shape::geodetic_to_ecef(lat, lon, safe);
+        cam.pitch = 0.;
+        plane.bank = 0.;
+        plane.gaze = (0., -17f64.to_radians());
+        self.steps = None;
+        self.acc = 0.;
+        self.mouse = (0., 0.);
+    }
+
+    pub fn land(&mut self, surface: &dyn SurfaceQuery, eye: f64) {
+        self.clear_tap();
+        if self.body.plane.is_some() {
+            self.toggle_plane(surface);
+        }
+        if let Some(cam) = &mut self.fly {
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.position);
+            cam.position = stw_planet_shape::geodetic_to_ecef(lat, lon, ground_h(cam.position, surface) + eye);
+        }
+        self.body = Body::default();
+        self.steps = None;
+        self.walk = Some(eye);
+    }
+
     /// Switches to interactive flight from the current pose (or back to playback).
     pub fn toggle_mode(&mut self) {
+        self.clear_tap();
         match self.mode {
             Mode::Playback => {
                 if let Some(cs) = &self.last {
@@ -339,6 +517,7 @@ impl Controller {
                 }
             }
             Mode::Fly => {
+                self.body = Body::default();
                 self.mode = Mode::Playback;
                 self.path_t = self.path_frame as f64;
             }
@@ -385,13 +564,28 @@ impl Controller {
                 (cs, dt)
             }
             Mode::Fly => {
+                let sc = std::mem::take(&mut self.scroll);
+                let fly = if self.body.creative {
+                    self.creative_speed = (self.creative_speed * 1.6f64.powi(sc)).clamp(0.5, 100_000.);
+                    (self.creative_target(), false)
+                } else {
+                    if self.body.plane.is_none() && sc != 0 {
+                        self.fly_speed = (self.fly_speed * 1.5f64.powi(sc)).clamp(FLY_SPEED_RANGE.0, FLY_SPEED_RANGE.1);
+                    }
+                    (self.fly_speed, self.fly_auto)
+                };
                 let cam = self.fly.as_mut().expect("fly camera");
                 let (dx, dy) = std::mem::take(&mut self.mouse);
-                cam.heading = (cam.heading + (dx * self.sens).to_radians()).rem_euclid(std::f64::consts::TAU);
-                cam.pitch = (cam.pitch - (dy * self.sens).to_radians()).clamp(-89.0f64.to_radians(), 89.0f64.to_radians());
-                let sc = std::mem::take(&mut self.scroll);
-                if sc != 0 {
-                    self.fly_speed = (self.fly_speed * 1.5f64.powi(sc)).clamp(FLY_SPEED_RANGE.0, FLY_SPEED_RANGE.1);
+                if let Some(plane) = &mut self.body.plane {
+                    plane.gaze.0 = (plane.gaze.0 + (dx * self.sens).to_radians()).clamp(-2.8, 2.8);
+                    plane.gaze.1 = (plane.gaze.1 - (dy * self.sens).to_radians()).clamp(-1.5, 1.5);
+                    if self.held.jump {
+                        plane.gaze = (0., -10f64.to_radians());
+                    }
+                    plane.throttle = (plane.throttle + f64::from(sc) * 15.).clamp(25., 360.);
+                } else {
+                    cam.heading = (cam.heading + (dx * self.sens).to_radians()).rem_euclid(std::f64::consts::TAU);
+                    cam.pitch = (cam.pitch - (dy * self.sens).to_radians()).clamp(-89.0f64.to_radians(), 89.0f64.to_radians());
                 }
                 let h = self.held;
                 let axis = |a: bool, b: bool| (a as i32 - b as i32) as f64;
@@ -400,7 +594,6 @@ impl Controller {
                 // the last two steps by the time left over (Fiedler, "Fix your timestep").
                 let dt = wall_dt_s.min(0.25);
                 self.acc += dt;
-                let fly = (self.fly_speed, self.fly_auto);
                 let (mut prev, mut cur) = match self.steps.take() {
                     Some(p) => p,
                     None => {
@@ -419,7 +612,12 @@ impl Controller {
                 let mut cs = lerp_state(&prev, &cur, (self.acc / DT).min(1.0));
                 // Look straight from this frame's heading and pitch: mouse motion shows on
                 // the next frame, not up to a step later through the interpolation.
-                cs.orientation = stw_flight_camera::state::orientation(&cam.planet.enu_basis(cs.position), cam.heading, cam.pitch, 0.0);
+                cs.orientation = stw_flight_camera::state::orientation(
+                    &cam.planet.enu_basis(cs.position), cam.heading, cam.pitch, self.body.plane.map_or(0., |p| p.bank),
+                );
+                if let Some(p) = self.body.plane {
+                    cs.orientation *= glam::DQuat::from_rotation_y(-p.gaze.0) * glam::DQuat::from_rotation_x(p.gaze.1);
+                }
                 self.steps = Some((prev, cur));
                 (cs, dt)
             }
@@ -512,6 +710,144 @@ fov_y_deg = 60.0
         c.walk = Some(EYE_M);
         c.next(0.0, surface);
         (c, p)
+    }
+
+    #[test]
+    fn creative_taps_pitch_independence_and_speed_limits() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        let (mut c, _) = walker(&flat, 0.);
+        c.space(true, 0.);
+        c.space(true, 0.1);
+        assert!(!c.body.creative);
+        c.space(false, 0.11);
+        c.space(true, 0.5);
+        assert!(!c.body.creative);
+        c.space(false, 0.55);
+        c.space(true, 0.7);
+        assert!(c.body.creative);
+        for _ in 0..60 { c.next(1. / 60., &flat); }
+        c.space(false, 1.7);
+        c.fly.as_mut().unwrap().pitch = -85f64.to_radians();
+        c.held.forward = true;
+        c.scroll = 20;
+        for _ in 0..120 { c.next(1. / 60., &flat); }
+        let a = c.last.as_ref().unwrap().clone();
+        assert!((a.speed() - 100_000.).abs() < 0.1);
+        assert!((a.d_raw_m - EYE_M - 10.).abs() < 0.2);
+        c.held.slow = true;
+        assert_eq!(c.creative_target(), 200_000.);
+        c.held.forward = false;
+        for _ in 0..60 { c.next(1. / 60., &flat); }
+        assert!(c.last.as_ref().unwrap().speed() < 0.001);
+        c.scroll = -100;
+        c.next(0.1, &flat);
+        assert_eq!(c.creative_speed, 0.5);
+        assert_eq!(c.fly_speed, 10.);
+        c.held.run = true;
+        for _ in 0..60 { c.next(1. / 60., &flat); }
+        assert!(c.last.as_ref().unwrap().d_raw_m < a.d_raw_m - 0.8);
+        c.space(true, 6.);
+        c.space(false, 6.1);
+        c.space(true, 6.2);
+        assert!(!c.body.creative && c.walk.is_some() && !c.held.jump);
+    }
+
+    #[test]
+    fn cloud_jump_boost_and_recovery() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        let (mut c, _) = walker(&flat, 0.);
+        c.over_clouds(&flat, 6100.);
+        assert!((c.next(0., &flat).unwrap().0.d_raw_m - 4100.).abs() < 0.1);
+        c.held.run = true;
+        for _ in 0..120 { c.next(1. / 30., &flat); }
+        assert!((c.body.plane.unwrap().speed - 340.).abs() < 1.);
+        c.held.run = false;
+        for _ in 0..120 { c.next(1. / 30., &flat); }
+        assert!((c.body.plane.unwrap().speed - 85.).abs() < 1.);
+        c.scroll = 99;
+        c.next(0.1, &flat);
+        assert_eq!(c.body.plane.unwrap().target_speed(true), 600.);
+        c.over_clouds(&flat, 1200.);
+        assert!(c.next(0., &flat).unwrap().0.d_raw_m > 599.);
+    }
+
+    #[test]
+    fn cruise_banks_levels_guards_ground_and_lands() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for fps in [30, 100] {
+            let (mut c, _) = walker(&flat, 0.);
+            c.toggle_plane(&flat);
+            let dt = 1. / f64::from(fps);
+            assert!((c.next(dt, &flat).unwrap().0.d_raw_m - 1200.).abs() < 0.1);
+            c.held.right = true;
+            for _ in 0..fps * 2 { c.next(dt, &flat); }
+            assert!(c.fly.as_ref().unwrap().heading > 0.1);
+            c.held.right = false;
+            c.held.back = true;
+            for _ in 0..fps * 35 {
+                assert!(c.next(dt, &flat).unwrap().0.d_raw_m >= 34.99);
+            }
+            assert!(c.body.plane.unwrap().bank.abs() < 1e-5);
+            assert!(c.last.as_ref().unwrap().d_raw_m < 70.);
+            c.toggle_plane(&flat);
+            assert!(c.body.plane.is_none() && c.walk.is_none());
+            c.land(&flat, EYE_M);
+            assert!((c.next(dt, &flat).unwrap().0.d_raw_m - EYE_M).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn crouched_walk_reaches_target_speed() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for fps in [30, 100] {
+            let (mut c, _) = walker(&flat, 0.0);
+            c.held.down = true;
+            c.held.forward = true;
+            for _ in 0..fps {
+                c.next(1.0 / f64::from(fps), &flat);
+            }
+            let state = c.next(1.0 / f64::from(fps), &flat).unwrap().0;
+            assert!((state.speed() - 0.38).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn crouch_reaches_snow_and_stands_without_a_step() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for fps in [30, 100] {
+            let (mut c, start) = walker(&flat, 0.0);
+            let mut prev = start;
+            for down in [true, false] {
+                c.held.down = down;
+                for _ in 0..2 * fps {
+                    let p = c.next(1.0 / f64::from(fps), &flat).unwrap().0.position;
+                    assert!(p.distance(prev) < 2.5 / f64::from(fps));
+                    prev = p;
+                }
+                let expected = if down { 0.30 } else { EYE_M };
+                assert!((flat.distance(prev).unwrap().0 - expected).abs() < 0.001);
+            }
+        }
+    }
+
+    #[test]
+    fn walking_lift_tracks_steps_then_settles() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for fps in [30, 120] {
+            let (mut c, _) = walker(&flat, 0.);
+            c.held.forward = true;
+            c.held.slow = true;
+            let mut peak = 0_f64;
+            let dt = 1. / f64::from(fps);
+            for _ in 0..2*fps {
+                let state = c.next(dt, &flat).unwrap().0;
+                peak = peak.max((state.d_raw_m - EYE_M).abs());
+            }
+            assert!((0.012..0.031).contains(&peak), "{peak}");
+            c.held = Held::default();
+            for _ in 0..fps { c.next(dt, &flat); }
+            assert!((c.last.as_ref().unwrap().d_raw_m - EYE_M).abs() < 0.0001);
+        }
     }
 
     /// On foot: a jog in under 0.3 s, a sprint with Shift, a stop from a sprint within 0.5 s;

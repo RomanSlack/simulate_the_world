@@ -100,6 +100,7 @@ pub fn param_words(
         params[23 + c] = f(noise.channel_mean[c]);
     }
     params[27] = f(if p.fine_shapes { 1.0 } else { 0.0 });
+    params[28] = p.deck_fraction.to_bits();
     let x_cov_a = anchor / anchor.length() * R_COV;
     let mut at = PARAM_OCTAVES;
     for l in 0..N_LAYERS {

@@ -26,14 +26,29 @@ struct ResolveParams
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
-    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
+    float4 substrate;       // local camera ECEF, study strength
+    float4 micro;           // x: 2 coarse talus, 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
-    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
+    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug), z: cell-mean exposure, w: trial reflectance lift
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
+    float4 block_local;
+    float4x4 block_sun;
+    float4x4 tree_sun;
+    float4 sky_lobe[9];
+    float4 sky_rest;
+    float4 roots[16];
+    float4 woodland_offset;
+    uint4 woodland[256];
+    float4 duff; // xyz: ECEF camera residual from the whole metre, w: enable
+    float4 runoff;
+    float4 runoff_e;
+    float4 runoff_n;
+    float4 rain;
+    float4 shower; // wetness, active rain, local seconds, field soil
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -49,6 +64,9 @@ float3 sun_height_k(float3 p)
 }
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
+#define DUFF_FRAME rp
+#include "../../../layers/ground-litter/shaders/stand_density.slang"
+#undef DUFF_FRAME
 [[vk::binding(1, 0)]] Texture2D<float4> surface_ldr; // Rgba8UnormSrgb: loads as linear
 [[vk::binding(2, 0)]] Texture2D<float> vis_depth;    // reversed Z, 0 = nothing drawn
 [[vk::binding(7, 0)]] Texture2D<float> sun_vis;      // light.sun_vis (lighting-gi-0004)
@@ -85,17 +103,161 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
 
-// The normal terrain shaded `surface_ldr` with (terrain-0025), facing like `n_face` (the
-// depth-derivative normal, unit); `n_face` where terrain has none. Dividing terrain's
-// shade by a shade at the mesh face normal imprinted its level-32 triangles (2.3 mm,
-// about 100 px at 2 cm) as flat facets.
+// Use the terrain normal that shaded surface_ldr. The depth derivative can span
+// a foreground branch and the ground, flipping a valid normal as the camera jitters.
 float3 shading_normal(int2 px, float3 n_face)
 {
     float4 t = terrain_normal.Load(int3(px, 0));
     if (t.w < 0.5)
         return n_face;
-    float3 ns = normalize(t.xyz * 2.0 - 1.0);
-    return dot(ns, n_face) < 0.0 ? -ns : ns;
+    return normalize(t.xyz * 2.0 - 1.0);
+}
+
+[[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
+[[vk::binding(28, 0)]] SamplerState substrate_sampler;
+[[vk::binding(29, 0)]] Texture2D<float> tree_depth;
+
+[[vk::binding(33, 0)]] Texture2D<float4> stone_material;
+[[vk::binding(32, 0)]] Texture2D<float> block_depth;
+
+float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, bool contact, out float high_cover)
+{
+    high_cover = 0.0;
+    if (projection[3][3] == 0.0) return 1.0;
+    float3 q = mul(projection, float4(p, 1.0)).xyz;
+    float edge = max(abs(q.x), abs(q.y));
+    if (edge >= .998 || q.z <= 0.0 || q.z >= 1.0) return 1.0;
+    float2 uv = (q.xy * float2(.5, -.5) + .5) * 2048.0 - .5;
+    int2 base = int2(floor(uv));
+    float2 t = frac(uv);
+    float shadow = 0.0;
+    [unroll] for (int y = 0; y <= 1; ++y)
+    [unroll] for (int x = 0; x <= 1; ++x)
+    {
+        float z = map.Load(int3(base + int2(x,y), 0));
+        float blocked = (x == 0 ? 1.0 - t.x : t.x) * (y == 0 ? 1.0 - t.y : t.y)
+                * (contact ? smoothstep(.025, .13, (z - q.z) * 1024.0) : smoothstep(.00035, .0009, z - q.z));
+        shadow += blocked;
+        // Tree projection spans 1024 m along the sun ray. Separate the
+        // overhead canopy from contact at the receiver.
+        high_cover += blocked * smoothstep(1.5, 5.0, (z - q.z) * 1024.0);
+    }
+    float weight = 1.0 - smoothstep(.84, .998, edge);
+    high_cover *= weight;
+    return 1.0 - shadow * weight;
+}
+
+float4 slope_material(float3 pos, float footprint)
+{
+    float2 uv = float2(2000, 1000) + float2(dot(pos, float3(.93007655, -.36528892, .00662825)),
+                               -dot(pos, float3(.23332782, .60783973, .75802921)));
+    if (rp.substrate.w < 0.0)
+        uv = float2(2000, 1000) + float2(dot(pos, float3(.93030764,-.36451411,.00592450)),
+                                       -dot(pos, float3(.23212493,.60479070,.76074420)));
+    float edge = min(min(uv.x, uv.y), min(3000.0-uv.x, 2000.0-uv.y));
+    if (edge <= 0.0) return 0.0;
+    float4 weights = substrate_grid.SampleLevel(substrate_sampler, uv / float2(3000, 2000), log2(max(1.0, footprint)));
+    return smoothstep(0.0, 80.0, edge) * weights;
+}
+
+// Continuous, piecewise-planar height and exact gradient in one tetrahedron.
+float chip_corner(int3 cell)
+{
+    uint3 a = uint3(cell);
+    uint h = (a.x * 73856093u) ^ (a.y * 19349663u) ^ (a.z * 83492791u);
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return float(h >> 8) / 8388608.0 - 1.0;
+}
+
+float4 chip_plane(float3 x, int3 origin)
+{
+    int3 k = int3(floor(x)) + origin;
+    float3 f = frac(x);
+    float3 order = step(f.yzx, f);
+    float3 first = order * (1.0 - order.zxy);
+    float3 last = (1.0 - order) * order.zxy;
+    float a = chip_corner(k);
+    float b = chip_corner(k + int3(first));
+    float c = chip_corner(k + 1 - int3(last));
+    float d = chip_corner(k + 1);
+    float3 g = first * (b-a) + (1.0-first-last) * (c-b) + last * (d-c);
+    return float4(g, a + dot(g, f));
+}
+
+float4 chip_plane(float3 x)
+{
+    return chip_plane(x, int3(0));
+}
+
+// A second, fixed scale for persistent joints. The long axes run up the
+// wall and into it, with narrow gaps across the strike of the NW slabs.
+float bed_joints(float3 pos, float fp, float strength, inout float3 nm)
+{
+    float w = strength * (1.0 - smoothstep(.6, 2.8, fp));
+    if (w < .001) return 1.0;
+    float3 east = float3(.93007655, -.36528892, .00662825);
+    float3 north = float3(.23332782, .60783973, .75802921);
+    float3 up = cross(east, north);
+    float3 strike = .921 * east + .389 * north;
+    float3 along = .921 * north - .389 * east;
+    float3x3 basis = float3x3(strike / 4.7, along / 14.0, up / 19.0);
+    float4 fault = chip_plane(mul(basis, pos));
+    float3 g = mul(fault.xyz, basis);
+    g -= nm * dot(nm, g);
+    float width = .092 + fp * length(g);
+    float cut = 1.0 - smoothstep(.0, width, abs(fault.w));
+    float depth = w * (.092 / width);
+    nm = normalize(nm - g * (depth * clamp(fault.w / width, -1.0, 1.0) * cut * 5.0));
+    return 1.0 + w * (.047 + .125 * fault.w) - .64 * depth * cut;
+}
+
+float wall_fracture(float3 p, int3 cell, float fp, float amount, inout float3 n)
+{
+    // One fracture volume spans adjacent faces, even across mesh seams.
+    float4 joint = chip_plane(p * 2., cell * 2);
+    float4 plate = chip_plane(p * 6., cell * 6);
+    float keep = 1. - smoothstep(.025,.09,fp);
+    float gap = joint.w + .16 * keep * plate.w;
+    float width = .09 + 2. * fp;
+    float cut = (1. - smoothstep(0., width, abs(gap))) * (.09 / width);
+    float3 g = joint.xyz + .48 * keep * plate.xyz;
+    n = normalize(n - (g - n * dot(n,g)) * amount * (.22 + .83 * cut * clamp(gap / width, -1., 1.)));
+    return lerp(1., (1. + .34 * gap + .25 * keep * plate.w) * (1. - .75 * cut), amount);
+}
+
+// Keep a moving band of resolvable stone scales. Only weights vary with
+// distance. Each octave has a fixed position and orientation in world space.
+float3 broken_face(float3 pos, float fp, float w, float slab, inout float3 nm)
+{
+    if (w <= .001 || fp >= 6.0) return 1.0;
+    float lod = log2(max(.004, 1.32 * fp));
+    float3 slope = 0.0;
+    float value = 0.0;
+    float fissure = 0.0;
+    float support = 0.0;
+    float pits = 0.0;
+    [unroll] for (int i = 1; i < 4; ++i)
+    {
+        float level = floor(lod) + i;
+        float weight = smoothstep(0.0, 1.0, level-lod) * (1.0-smoothstep(2.0, 3.0, level-lod));
+        weight *= 1.0 - smoothstep(2.0, 4.0, level);
+        support += weight;
+        float3x3 basis = float3x3(.36,.48,-.80, -.80,.60,0, .48,.64,.60);
+        if ((int(level) & 1) != 0) basis = transpose(basis);
+        float4 q = chip_plane(mul(basis, pos) * exp2(-level) + 37.71 * level);
+        float seam = 1.0 - smoothstep(0.0, .18, abs(q.w));
+        slope += mul(q.xyz, basis) * (weight * (.55 + clamp(q.w * 15.0, -1.0, 1.0) * seam));
+        // Sparse weathering pits in the negative tail of the same volume.
+        // Resolve at most one additional cavity per point, even at LOD overlap.
+        pits = max(pits, weight * smoothstep(.31, .71, -q.w));
+        value += weight * q.w;
+        fissure += weight * (seam - .14);
+    }
+    float roughness = clamp(.76 + .10 * fissure, .5, .95);
+    nm = normalize(nm - (slope - dot(nm,slope)*nm) * (w * .50 * roughness));
+    float pit_gain = 1.0 + slab * (.085 * support - .97 * pits);
+    return pit_gain * max(.35, 1.0 + w * (.031 * support + value * float3(.24,.24,.26) - .44 * fissure));
 }
 
 // lighting-gi-0010: factor on terrain's sky term from light.sky_vis. The terrain shade
@@ -103,6 +265,92 @@ float3 shading_normal(int2 px, float3 n_face)
 // occluded part V0 - V sees terrain instead, of radiance albedo x (its sun + half the sky)
 // / pi, with the surrounding albedo taken as this pixel's (`rho`) and the occluders'
 // mean sun cosine from lighting.sun (sky_vis.w).
+// Dielectric GGX with correlated Smith masking. The bridge radiance
+// conversion already divides by pi. Replace the reflected fraction of
+// diffuse direct light before adding the directional lobe.
+float3 mineral_sun(float3 n, float3 eye, float rough, float3 diffuse)
+{
+    float nl = saturate(dot(n, rp.sun.xyz));
+    float nv = saturate(dot(n, eye));
+    if (nl * nv <= 0.0) return 0.0;
+    float3 h = normalize(eye + rp.sun.xyz);
+    float nh = saturate(dot(n, h));
+    float a2 = pow(clamp(rough, .35, 1.0), 4.0);
+    float q = 1.0 + (a2 - 1.0) * nh * nh;
+    float vis = .5 / max(.0001, nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2));
+    float F = .04 + .96 * pow(1.0 - saturate(dot(eye, h)), 5.0);
+    return nl * F * (a2 * vis / (q * q) - diffuse);
+}
+
+// The terrain bridge denominator must keep its original lighting. Only
+// replace incident sky in the final shading, after recovering reflectance.
+float3 slope_sky(float3 n, float3 up)
+{
+    float hemi = 0.6 + 0.4 * dot(n, up);
+    if (rp.sky_rest.w < .5) return rp.sky_w.rgb * hemi;
+    float3 E = .282095 * rp.sky_lobe[0].rgb
+        + .488603 * (n.y * rp.sky_lobe[1].rgb + n.z * rp.sky_lobe[2].rgb + n.x * rp.sky_lobe[3].rgb)
+        + 1.092548 * (n.x*n.y * rp.sky_lobe[4].rgb + n.y*n.z * rp.sky_lobe[5].rgb + n.x*n.z * rp.sky_lobe[7].rgb)
+        + .315392 * (3.0*n.z*n.z - 1.0) * rp.sky_lobe[6].rgb
+        + .546274 * (n.x*n.x - n.y*n.y) * rp.sky_lobe[8].rgb;
+    return max(E, 0.0) + rp.sky_rest.rgb * hemi;
+}
+
+#include "runoff.slang"
+
+// The first recoil on wet soil is shorter and steeper than a travelling
+// wave on pooled water. One potential impact per decimetre cell per half
+// second. Its envelope dies before the nearest cell boundary.
+float3 soil_strike(float2 q, int2 origin, float time, float footprint, float rain)
+{
+    float2 grid = q * 10.0;
+    int2 id = origin * 10 + int2(floor(grid));
+    float tick = time * 2.0 + .5 * chip_corner(int3(id,-1));
+    float age = frac(tick);
+    if (age >= .30) return 0.0;
+    int epoch = int(floor(tick)) & 8191;
+    float size = .5 + .5 * chip_corner(int3(id,epoch));
+    float strength = saturate(2.0 * rain - size);
+    float2 offset = float2(chip_corner(int3(id,epoch+8192)),chip_corner(int3(id,epoch+16384)));
+    float2 d = (frac(grid) - .5 - .29 * offset) * .1;
+    float r = length(d);
+    float fade = strength * smoothstep(.0,.038,age) * (1.0-smoothstep(.06,.30,age))
+               * (1.0-smoothstep(.014,.020,r)) * (1.0-smoothstep(.0015,.005,footprint));
+    float width = .0016 + .55 * footprint;
+    float x = (r - (.002 + .046 * age) * (.62 + .38 * size)) / width;
+    float rim = exp(-x*x) * fade * (.0016 / width);
+    return float3(d * (rim * x / max(r,.0004)),rim);
+}
+
+// A vertical cylinder blocks asin(radius / distance) / pi of the sky
+// above flat ground. Restrict the estimate to the neighbourhood of the
+// root, where the broad terrain visibility field cannot see the wood.
+float root_sky(float3 p, out float litter)
+{
+    litter = 0.0;
+    if (rp.roots[0].w <= 0.0 || dot(p,p) > 67.0*67.0) return 1.0;
+    float access = 1.0;
+    [loop] for (int i = 0; i < 16; ++i)
+    {
+        float4 root = rp.roots[i];
+
+        float3 q = root.xyz - p;
+        float d2 = dot(q,q);
+        if (rp.duff.w > .5 && d2 < 121.0)
+        {
+            float spread = min(11.0, 2.0 + 26.0 * root.w);
+            float weight = smoothstep(.0, .135, root.w) * (1.0 - smoothstep(.11, 1.0, d2 / (spread * spread)));
+            litter += (1.0 - litter) * weight;
+        }
+        if (d2 < 25.0*root.w*root.w)
+        {
+            float d = sqrt(d2) / root.w;
+            access *= 1.0 - asin(1.0 / max(d, 1.0)) * (1.0 - smoothstep(2.0,5.0,d)) / 3.141593;
+        }
+    }
+    return access;
+}
+
 float3 sky_term_factor(int2 px, float nu, float3 rho)
 {
     if (rp.micro.z < 0.5)
@@ -116,6 +364,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
     return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
 }
 
+#include "../../../layers/ground-litter/shaders/duff.slang"
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -127,26 +376,81 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
     float4 wp = mul(rp.inv_view_proj, float4(ndc, max(depth, 1e-30), 1.0));
     float3 p = wp.xyz / wp.w;
+    float footprint = max(length(ddx(p)), length(ddy(p)));
     float3 n = cross(ddx(p), ddy(p));
     float3 n_dd = n; // the depth-derivative normal (n is normalised in place below)
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
+    // Wood needs the original self-shadow bias. At a terrain receiver
+    // the tree is a separate surface, so we can keep short blockers.
+    float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
+    float high_cover, unused;
+    float incident = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
+    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
         // scales its direct share.
-        float4 tr = trees_surface.Load(int3(px, 0));
         if (tr.a >= 1.0)
         {
-            float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+            float v = rp.scale.w > 0.5 ? sunlight : 1.0;
             return float4(tr.rgb * (1.0 - (tr.a - 1.0) * (1.0 - v)) * rp.scale.rgb, 1.0);
         }
     }
+    // Approximate forward transmission below a crown with the same
+    // 4% umbra term as the leaf shader. Keep local occluders opaque.
+    if (rp.substrate.w < 0.0)
+        sunlight += incident * (.04 * high_cover);
+    float litter;
+    float root_access = root_sky(p, litter);
+    if (rp.woodland_offset.w > .0)
+        litter = stand_cover(p);
     // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    // A covered pixel belongs to the blade. Do not run its pigment
+    // through the rock unmix or relight it with a ground normal.
+    if (gb.r >= 1.0 && rp.scale.w < 1.5)
+    {
+        float vis = rp.scale.w > .5 ? sunlight : 1.0;
+        float3 blade = surface_ldr.Load(int3(px, 0)).rgb;
+        return float4(blade * lerp(root_access, vis, saturate(gb.g)) * rp.scale.rgb, 1.0);
+    }
+    // Stone has its own reflectance and oriented facets. Skip the remote
+    // terrain unmix and broad grass canopy on top of explicit stone.
+    if (rp.block_sun[3][3] != 0.0 && rp.scale.w < 1.5)
+    {
+        float4 stone = stone_material.Load(int3(px, 0));
+        if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))
+        {
+            float3 ns = normalize(terrain_normal.Load(int3(px, 0)).xyz * 2.0 - 1.0);
+            if (dot(ns,p) > 0.0) ns = -ns;
+            float3 up = normalize(rp.camera.xyz + p);
+            float3 direct = stone.rgb * saturate(dot(ns, rp.sun.xyz));
+            if (rp.sun.w > .5)
+                direct += mineral_sun(ns, normalize(-p), stone.w, stone.rgb);
+            float3 sky = slope_sky(ns, up) * root_access * sky_term_factor(px, dot(ns,up), stone.rgb);
+            float vis = rp.scale.w > .5 ? sunlight : 1.0;
+            float3 lit = direct * rp.sun_w.rgb * sun_height_k(p) * vis + stone.rgb * sky;
+            if (rp.runoff.w > 0.0)
+                lit = surface_runoff(lit, p, ns, footprint, 1.0, vis, 1.0, 0.0);
+            // A fractional blade must not switch the whole stone pixel
+            // to terrain shading. Preserve the material in the gaps.
+            if (gb.r > 0.0)
+            {
+                float share = saturate(gb.g / gb.r);
+                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(root_access, vis, share);
+                lit = lerp(lit, blades, gb.r);
+            }
+            return float4(lit * rp.scale.rgb, 1.0);
+        }
+    }
     float grass_cov = gb.a;
+    // Grass alpha includes the soil between clumps. At close range the
+    // blades have their own coverage in gb.r, so retain detail in the gaps.
+    if (rp.block_local.w > .5 && rp.snow.x < .5)
+        grass_cov *= smoothstep(6.0, 16.0, length(p));
     float3 c = surface_ldr.Load(int3(px, 0)).rgb;
     // geology-0001 (ADR 0025): terrain's 38 m albedo is a mix of bare rock (cell fraction f, at
     // the lithology's end member) and the rest; geology.rock says which pixels of the cell are
@@ -154,6 +458,18 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // pixel's albedo. The pixel is split, not lerped: c becomes the rest's shade (a_rest) and
     // c_rock the rock's (A_r); the stand covers only the rest, composited at the end as
     // e T_rock + (1 - e) lerp(T_rest, S, w) (ADR 0025 decision 4).
+    float talus = 0.0;
+    float4 cover = rp.substrate.w > 0.0 ? slope_material(p + rp.substrate.xyz, footprint) : float4(0.0);
+    // The mapped slabs already have large-scale bedding in the lidar.
+    // Reduce duplicate streaks from the regional material and loose rubble.
+    float slab = cover.y * rp.substrate.w * (1.0 - smoothstep(1.5, 4.0, footprint));
+    float bed_gain = 1.0;
+    float3 ground = c;
+    float outcrop = 0.0;
+    float loose = 0.0;
+    float bank_face = 0.;
+    float exposed_bed = 0.;
+    float4 bedding = 0.;
     float rock_m = 0.0;
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
@@ -169,24 +485,88 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
         float3 den = max(rp.sun_w.rgb * max(dot(nn, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nn, up)), 0.25 * flat);
         float3 rho = max(c / max(den, 1e-6), 1e-4);
+        if (rp.block_local.w > 0. && rp.substrate.w == 0.)
+        {
+            // Canopy alpha includes the ground between blades. Actual
+            // blades have separate coverage and receive their own light.
+            bank_face = (1. - smoothstep(.48, .84, dot(nn, up)))
+                * (1. - saturate(gb.r)) * (1. - smoothstep(.28, .84, footprint));
+            // Match the supporting wall to the outcrop slope range.
+            if (rp.block_local.w > 1.5)
+            {
+                exposed_bed = (1. - smoothstep(.66, .93, dot(nn, up))) * (1. - saturate(gb.r))
+                    * (1. - smoothstep(18., 32., length(p + rp.block_local.xyz)));
+                bank_face = max(bank_face, exposed_bed);
+            }
+            if (bank_face > .001)
+            {
+                int3 cell = int3(floor(rp.camera.xyz));
+                bedding = chip_plane((rp.duff.xyz + p + float3(cell & 3)) * .25, cell >> 2);
+                bank_face = saturate(bank_face * (1. + .47 * bedding.w));
+                grass_cov *= 1. - bank_face;
+            }
+        }
+        if (rp.substrate.w > 0.0)
+        {
+            // Blend toward the local quartzite end member in reflectance space.
+            // Keep high frequency variation in lighting, joints and weathering.
+            float3 y = float3(.2126, .7152, .0722);
+            bed_gain = clamp(.54 * dot(rp.rock_rgb[2].rgb, y) / dot(rho, y), .54, 2.0);
+        }
+        if (rp.substrate.w < 0.0)
+        {
+            // LiDAR weights are loose slope, rough outcrop, tree cover, confidence.
+            float4 site = slope_material(p + rp.substrate.xyz, footprint);
+            float ground_share = site.w * (1.0 - site.z) * smoothstep(35.0, 95.0, length(p));
+            float cliff = 1.0 - smoothstep(.52, .88, dot(nn, up));
+            float steep = max(cliff, max(rk.x, site.y));
+            outcrop = max(steep, site.x) * ground_share;
+            loose = site.x;
+            float pale = smoothstep(.12, .32, dot(rho, float3(.2126,.7152,.0722)));
+            bed_gain = lerp(1.0 - .38 * pale, .24, loose);
+        }
         RockMix mix = rock_unmix(rk, rho, rp.rock_rgb);
         if (mix.valid)
         {
-            rock_m = mix.e;
+            // With cell-mean exposure and no crowns, both components share
+            // the measured luminance. A binary stand class would show a 38 m seam.
+            bool mean_cover = rp.rock.z > 0.5 && rp.trees.z < 0.5;
+            rock_m = mix.e * (1.0 - saturate(gb.r));
+            // Loose fragments on shallow, rock-rich ground. Across the mixed
+            // cell use the measured ground mean under the grain albedo ratio.
+            if (rp.micro.x > 1.5 && mix.lith == 2u && (mean_cover || mix.stand_on_rock))
+            {
+                // Rock chromaticity at measured luminance.
+                float3 y = float3(0.2126, 0.7152, 0.0722);
+                ground = den * mix.a_rock * (dot(rho, y) / max(dot(mix.a_rock, y), 1e-5));
+                talus = smoothstep(0.25, 0.65, mix.f) * smoothstep(0.55, 0.82, dot(nn, up))
+                    * (1.0 - smoothstep(55.0, 150.0, length(p)));
+            }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
             float f = mix.f;
             uint lith = mix.lith;
-            c_rock = c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            // Diagnostic for residual slope darkening in the measured reflectance.
+            // Only lift the exposed fraction, retaining within-face variation.
+            if (rp.rock.w > 0.0 && mean_cover && lith == 2u && rp.micro.x > 1.5)
+            {
+                float3 y = float3(0.2126, 0.7152, 0.0722);
+                float lift = dot(rp.rock_rgb[2].rgb, y) / max(dot(rho, y), 1e-4);
+                float slope = dot(nn, up);
+                float steep = smoothstep(0.18, 0.6, slope) * (1.0 - smoothstep(0.65, 0.9, slope));
+                c_rock *= lerp(1.0, clamp(lift, 1.0, 2.0), rp.rock.w * steep);
+            }
             // the quartzite material (geology.rock_albedo, ratio of mean 1): beds, joints,
             // lichen, varnish and grain; its normal shades the rock part below
             float4 ra = rock_albedo.Load(int3(px, 0));
             if (ra.w > 0.5)
             {
-                c_rock *= ra.rgb;
+                c_rock *= lerp(ra.rgb, 1.0, .86 * slab);
                 rock_nm = float4(rock_normal.Load(int3(px, 0)).xyz, 1.0);
             }
-            c *= clamp(mix.a_rest / rho, 0.0, 4.0);
+            if (!mean_cover)
+                c *= lerp(clamp(mix.a_rest / rho, 0.0, 4.0), float3(1.0), saturate(gb.r));
             if (rp.rock.y > 1.5) // --rock-debug coverage: dithered cover (r) and fraction (g), counted offline
             {
                 uint hsh = (uint(px.x) * 73856093u) ^ (uint(px.y) * 19349663u);
@@ -198,10 +578,30 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (rp.rock.y > 0.5)
                 return float4(float3(rock_m, f, 0.2 * float(lith == 2u)) * 0.3 * rp.scale.rgb, 1.0);
         }
+        if (bank_face > .001)
+        {
+            // A coarse canopy colour can spill over the whole wall.
+            // Recover local mineral chroma at the shaded ground luminance.
+            float3 y = float3(.2126, .7152, .0722);
+            uint id = min(uint(round(rk.z * 255.)) & 15u, 8u);
+            float4 parent = rp.rock_rgb[id];
+            float3 tint = id > 0u && parent.w > .5 ? parent.rgb : float3(1.);
+            float3 lit = tint * den;
+            if (exposed_bed > .001)
+            {
+                float3 mineral = tint / max(dot(tint,y), .01);
+                float albedo = clamp(dot(rho,y), .085, .22);
+                float3 bed = mineral * albedo * den * (.61 + .21 * bedding.w);
+                c = lerp(c, bed, exposed_bed);
+                c_rock = lerp(c_rock, bed, exposed_bed);
+            }
+            c = lerp(c, lit * (dot(c, y) / max(dot(lit, y), 1e-6)), .69 * bank_face);
+        }
     }
     // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its
     // own micro-relief (shaded in snow_ice.cover), so materials' soil albedo ratio and normal
     // and the rock material never apply to it; only light.sun_vis and sky_vis do (f_snow).
+    float bare = 1.0;
     float3 snow_c = float3(0.0, 0.0, 0.0);
     float3 f_snow = float3(1.0, 1.0, 1.0);
     if (rp.snow.x > 0.5)
@@ -215,10 +615,45 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float s0 = saturate(snow_ground.Load(int3(px, 0)).r);
             sn = float4(sn.rgb * (s0 / sn.a), s0);
         }
+        // Intercepted snow leaves a thin skirt near trunks. Open this up
+        // during ablation, preserving measured cover beneath an event.
+        if (rp.snow.w > 0.0 && root_access < 1.0)
+        {
+            float shelter = smoothstep(.025, .38, 1.0 - root_access);
+            float depth = rp.snow.y * (1.0 - .72 * shelter);
+            float eventShare = rp.snow.w / max(.003, rp.snow.y);
+            sn *= 1.0 - shelter * eventShare * (1.0 - smoothstep(.003, .055, depth));
+        }
         float sa = sn.a * (1.0 - gb.r);
         c *= 1.0 - sa;
         c_rock *= 1.0 - sa;
+        bare = 1.0 - sa;
+        ground *= 1.0 - sa;
         snow_c = sn.rgb * (1.0 - gb.r);
+        // Short-range sky occlusion from visible stems. Reject samples
+        // suspended above the receiver and unrelated foreground objects.
+        if (rp.trees.y > .5 && sa > .01 && length(p) < 3.0)
+        {
+            float cover = 0.;
+            float3 localUp = normalize(rp.camera.xyz+p);
+            for (int j=0; j<8; ++j)
+            {
+                float a = float(j)*2.399963;
+                int2 q = px + int2(round(float2(cos(a),sin(a)) * (1.5 + float(j))));
+                q = clamp(q, int2(0), int2(size)-1);
+                float blade = grass_surface.Load(int3(q,0)).r;
+                if (blade > .0)
+                {
+                    float2 uv = (float2(q)+.5)/float2(size);
+                    float z = vis_depth.Load(int3(q,0));
+                    float4 hit = mul(rp.inv_view_proj,float4(uv*float2(2.,-2.)+float2(-1.,1.),z,1.));
+                    float3 delta = hit.xyz/max(hit.w,1e-6)-p;
+                    float r = length(delta);
+                    cover += blade * saturate(dot(delta,localUp)/max(r,1e-5)) * (1.-smoothstep(.003,.025,r));
+                }
+            }
+            snow_c *= 1. - .48 * saturate(cover * .35) * (1.-smoothstep(1.,3.,length(p)));
+        }
     }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
@@ -228,12 +663,18 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.scale.w > 2.5) // --sky-vis-debug: light.sky_vis visibility as a grey 0.3 albedo
         return float4(0.3 * sky_vis.Load(int3(px, 0)).z * rp.scale.rgb, 1.0);
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
-        return float4(0.3 * saturate(sun_vis.Load(int3(px, 0))) * rp.scale.rgb, 1.0);
+        return float4(0.3 * sunlight * rp.scale.rgb, 1.0);
     float4 mm = rp.micro.x > 0.5 ? micro_material.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, -1.0);
     float3 mat_n = float3(0.0, 0.0, 0.0);
     float3 mat_ratio;
     bool mat_on = materials_detail(px, mat_n, mat_ratio);
-    if (mm.w >= 0.0 || mat_on)
+    bool mineral = rp.sun.w > .5 && mat_on;
+    float rough = mineral ? mat_albedo.Load(int3(px, 0)).w : 1.0;
+    float3 spec = 0.0;
+    float field_offset = 0.0;
+    if (rp.shower.w > .5 && mm.w >= 0.0)
+        field_offset = micro_surface.Load(int3(px,0)).w;
+    if (mm.w >= 0.0 || mat_on || outcrop > .001 || bank_face > .001)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
         // the depth-derivative normal) times the ground's albedo ratio, shaded with the
@@ -253,24 +694,169 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : ns;
         float3 ratio = mm.w >= 0.0 ? mm.rgb : float3(1.0, 1.0, 1.0);
         float sunf = mm.w >= 0.0 ? mm.w : 1.0;
+        if (mm.w < 0.0)
+            talus = 0.0;
+        // The quartzite resolve shades a separate normal. Carry the resolved
+        // fragment tilt and direct-light visibility across that split too.
+        // The micro normal already includes the terrain slope, so transfer
+        // only its tangent departure. At the footprint cutoff nm tends to ns.
+        if (rp.micro.x > 1.5 && mm.w >= 0.0 && rock_nm.w > 0.5)
+        {
+            float3 nr = rock_nm.xyz;
+            float3 tilt = nm - ns * dot(nm, ns);
+            rock_nm.xyz = normalize(nr + 0.75 * (tilt - nr * dot(tilt, nr)));
+            c_rock *= lerp(ratio, 1.0, slab);
+        }
+        // The trial fragment recipe runs everywhere. Keep the substrate's
+        // own material relief outside exposed rock, including on the valley floor.
+        bool gaps = rp.block_local.w == 1.0 && rp.snow.x < .5;
+        if ((rp.micro.x > 1.5 || gaps) && rp.rock.x > 0.5 && mm.w >= 0.0)
+        {
+            float weight = smoothstep(0.04, 0.45, rock_m);
+            if (gaps && rp.micro.x < 1.5)
+            {
+                // Prefer fines on level soil and gravel on sloping ground.
+                // Only apply this to the exposed gaps between near blades.
+                float level = smoothstep(.90, .997, saturate(dot(ns, up)));
+                float gap = gb.a - grass_cov;
+                weight = 1.0 - gap * level * .72 * (1.0 - weight) * (1.0 - rp.shower.w);
+            }
+            float3 detail = mat_on ? mat_n - nm : float3(0.0, 0.0, 0.0);
+            float3 base = normalize(ns + detail - ns * dot(detail, ns));
+            nm = normalize(lerp(base, mat_on ? mat_n : nm, weight));
+            ratio = lerp(float3(1.0, 1.0, 1.0), ratio, weight);
+            sunf = lerp(1.0, sunf, weight);
+        }
+        else if (mat_on)
+            nm = mat_n;
         if (mat_on)
         {
-            nm = mat_n;
             ratio *= mat_ratio;
         }
-        float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
-        float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
-        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
+        float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
+        // The horizon pass integrates sky over the depth face. Divide
+        // by that face's open sky fraction at vertical terrain seams
+        // before applying the result to the snow's gentle shading normal.
+        float skyCos = dot(ns, up);
+        if (snow_c.g > 0. && skyCos > .85 && dot(n, up) < .65)
+            skyCos = dot(n, up);
+        float3 skf = root_access * sky_term_factor(px, skyCos, c / max(den, 1e-6));
+        // The valley has no local stone grid. Keep both grain bands anchored
+        // to integer ECEF metres and fade each before it becomes subpixel.
+        if (gaps && footprint < .009 && gb.r < 1.0)
+        {
+            int3 cell = int3(floor(rp.camera.xyz));
+            // Sample fines on the displaced ray hit instead of sliding under gravel.
+            float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
+            float w = (1.0 - smoothstep(.002,.009,footprint)) * (1.0 - saturate(gb.r));
+            float fine = 1.0 - smoothstep(.0006,.0025,footprint);
+            float4 clod = chip_plane(q * 46.,cell * 46);
+            float4 sand = chip_plane(q * 251.,cell * 251);
+            float height = clod.w + .42 * fine * sand.w;
+            float proud = smoothstep(.0003,.003,-field_offset * saturate(dot(ns,normalize(-p))));
+            w *= 1.0 - .8 * proud;
+            float pores = smoothstep(.26,.78,-height);
+            float flake = smoothstep(.27,.67,height);
+            float3 slope = clod.xyz + fine * .84 * sand.xyz;
+            nm = normalize(nm - (slope - nm * dot(slope,nm)) * (.28 * w));
+            ratio *= 1.0 + w * (.026 - .54 * pores + flake * float3(.28,.32,.36) + .25 * fine * sand.w);
+            rough = lerp(rough, .84 - .28 * flake - .12 * rp.shower.x, w);
+        }
+        if (rp.block_local.w > 1.5 && footprint < .04 && mat_on)
+        {
+            // Broken grains weather into the surrounding soil. Use the same
+            // fixed field as the nearby clasts, with finer, shallower cuts.
+            float w = (1.0 - smoothstep(.012, .04, footprint)) * (1.0 - saturate(grass_cov));
+            float3 q = p + rp.block_local.xyz;
+            float4 patch = chip_plane(q * 6.0);
+            float grit = w * smoothstep(-.57, .36, patch.w);
+            float3 chips = broken_face(q * 2.0, footprint * 2.0, .87 * grit, .85 * grit, nm);
+            ratio *= chips * (1.0 + w * patch.w * float3(.17, .23, .27));
+            rough = lerp(rough, clamp(.74 - .24 * (chips.g - 1.0), .47, .94), grit);
+        }
+        if (rp.substrate.w > 0.0)
+        {
+            // Transfer part of the older soft relief to the angular field.
+            float replace_weight = (.55 + .36 * cover.y) * cover.w * (1.0 - smoothstep(1.5, 4.0, footprint));
+            float3 east = float3(.93007655, -.36528892, .00662825);
+            float3 north = float3(.23332782, .60783973, .75802921);
+            float3 bed = normalize(-.30 * east + .71 * north + .64 * up);
+            float3 base = normalize(lerp(ns, bed, .75 * slab * smoothstep(.66, .93, dot(ns, bed))));
+            nm = normalize(lerp(nm, base, replace_weight));
+            ratio = lerp(ratio, 1.0, slab);
+            float3 before = nm;
+            float mask = cover.w * (.64 + .36 * smoothstep(.10, .62, rock_m));
+            float3 chips = broken_face(p + rp.substrate.xyz, footprint, mask * rp.substrate.w * (1.0 - .5 * slab), slab, nm);
+            chips *= bed_joints(p + rp.substrate.xyz, footprint, mask * rp.substrate.w, nm);
+            ratio *= chips;
+            if (rock_nm.w > .5)
+            {
+                rock_nm.xyz = normalize(lerp(rock_nm.xyz, base, replace_weight) + nm - before);
+                c_rock *= chips;
+            }
+        }
+        if (bank_face > .001)
+        {
+            // Resolve metre-scale fractures in 3D on steep faces where
+            // a horizontal colour sample can span many metres of wall.
+            int3 cell = int3(floor(rp.camera.xyz));
+            float3 q = rp.duff.xyz + p;
+            float4 block = chip_plane(q, cell);
+            float4 joint = chip_plane(q * 4., cell * 4);
+            float fine = 1. - smoothstep(.035, .13, footprint);
+            float gap = bedding.w + .08 * block.w;
+            float width = .035 + .3 * footprint;
+            float seam = (1. - smoothstep(0., width, abs(gap))) * (.035 / width);
+            float3 g = (bedding.xyz + .32 * block.xyz) * (.15 + .49 * seam * clamp(gap / width, -1., 1.))
+                + block.xyz * (.06 + .07 * bedding.w) + fine * .047 * joint.xyz;
+            nm = normalize(nm - bank_face * (g - nm * dot(nm, g)));
+            float value = .031 + .24 * bedding.w + .13 * block.w - .58 * seam + fine * .12 * joint.w;
+            ratio *= 1. + bank_face * value;
+            rough = lerp(rough, .72 + .17 * seam, bank_face);
+            if (exposed_bed > .001)
+            {
+                float joint_gain = wall_fracture(q, cell, footprint, exposed_bed, nm);
+                ratio *= joint_gain;
+                c_rock *= joint_gain;
+                if (rock_nm.w > .5) rock_nm.xyz = normalize(lerp(rock_nm.xyz, nm, exposed_bed));
+            }
+        }
+        if (outcrop > .001)
+        {
+            float3 q = p + rp.substrate.xyz;
+            float3 before = nm;
+            float3 chips = broken_face(q, footprint, outcrop * (1.0 + .26 * loose), outcrop * .86, nm);
+            float4 cut = chip_plane(q * .09);
+            float seam = 1.0 - smoothstep(.0, .12 + .09 * footprint, abs(cut.w));
+            float w = outcrop * (1.0 - loose) * (1.0 - smoothstep(2.0, 6.0, footprint));
+            float3 slope = cut.xyz * (w * .28 * clamp(cut.w * 10.0, -1.0, 1.0));
+            nm = normalize(nm - slope + dot(slope, nm) * nm);
+            chips *= 1.0 + w * (.08 + .18 * cut.w - .55 * seam);
+            chips *= lerp(float3(1.0), bed_gain * lerp(float3(1.04,.96,.90), float3(.92,.98,1.06), loose), outcrop);
+            ratio *= chips;
+            if (rock_nm.w > .5)
+            {
+                rock_nm.xyz = normalize(rock_nm.xyz + nm - before);
+                c_rock *= chips;
+            }
+        }
+        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + slope_sky(nm, up) * skf;
         f = ratio * num / max(den, 1e-6);
-        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up)) * skf) / max(den, 1e-6);
-        float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)) * skf;
+        if (mineral)
+            spec = mineral_sun(nm, normalize(-p), rough, c * ratio / max(den, 1e-6)) * rp.sun_w.rgb * sunf * v
+                 * bare * (1.0 - saturate(grass_cov)) * (1.0 - saturate(gb.r));
+        c = lerp(c, ground, talus);
+        rock_m *= 1.0 - talus;
+        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * skf) / max(den, 1e-6);
+        float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
         {
-            // the grass-covered part: light.sun_vis only, at the ground normal
-            float3 s = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0);
-            float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
-            float3 g = select(s + k > 1e-6, (s * v + k * skf) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
+            // The depth quad can span a needle and the meadow behind it.
+            // Use the stored ground normal on both sides of the light ratio.
+            float3 s = rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0);
+            float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up));
+            float3 g = (s * v + slope_sky(ns, up) * skf) / max(s + k, 1e-6);
             f = lerp(f, g, grass_cov);
         }
     }
@@ -285,27 +871,36 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float ndl = max(dot(n, rp.sun.xyz), 0.0);
         float3 s = rp.sun_w.rgb * ndl;
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
-        float3 v = saturate(sun_vis.Load(int3(px, 0))) * sun_height_k(p);
+        float3 v = sunlight * sun_height_k(p);
         float3 den = s + k;
-        float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
-        f = select(den > 1e-6, (s * v + k * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
+        float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
         f_snow = f;
     }
     if (gb.r > 0.0)
     {
-        float vb = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+        float vb = rp.scale.w > 0.5 ? sunlight : 1.0;
         float share = saturate(gb.g / gb.r);
-        f = lerp(f, float3(1.0, 1.0, 1.0) * (1.0 - share * (1.0 - vb)), saturate(gb.r));
+        f = lerp(f, float3(1.0, 1.0, 1.0) * lerp(root_access, vb, share), saturate(gb.r));
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
-    float3 outc = c * f + snow_out;
+    float3 outc = c * f + snow_out + spec;
+    float shrubCover = 0.;
     if (rp.trees.w > 0.5)
     {
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
-        // (the rock part below stays rock; snow on shrubs is ADR 0038's, later).
+        // In snow the shrub pass supplies exposed crowns only.
         float4 sb = shrubs_surface.Load(int3(px, 0));
-        if (sb.a > 0.0 && !on_rock1)
-            outc = lerp(outc, sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out, sb.a);
+        // The thicket estimate includes the soil between crowns. Transfer
+        // it to the local ground only where the grass layer has coverage.
+        // Match the explicit woody sprays disappearing over 15 to 36 m.
+        float local = smoothstep(.0, .25, gb.a) * (1. - smoothstep(15., 36., length(p)));
+        shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
+        if (shrubCover > 0.)
+        {
+            float3 shrub = sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out;
+            outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
+        }
     }
     if (rp.trees.z > 0.5)
     {
@@ -315,10 +910,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (st.a > 0.0 && !on_rock1)
             // ADR 0025: the stand reads geology.rock itself, so st.a is its share of the non-rock
             // part; the rock part (below) is e of the pixel however dense the stand.
-            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, st.a);
+            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, st.a * (1. - saturate(gb.r)));
     }
     if (rock_m > 0.0 || on_rock1) // geology-0001: the rock part of the pixel
     {
+        float3 rock_spec = spec;
         float3 f_rock = f;
         if (rock_nm.w > 0.5)
         {
@@ -332,10 +928,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 up = normalize(p + rp.camera.xyz);
             float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
             float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
-            float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
-            float3 skf = sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
+            float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
+            float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
             float3 nr = rock_nm.xyz;
-            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nr, up)) * skf) / max(den, 1e-6);
+            if (rp.micro.x > 1.5 && mm.w >= 0.0)
+                v *= mm.w;
+            if (mineral)
+                rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * bare;
+            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + slope_sky(nr, up) * skf) / max(den, 1e-6);
         }
         if (on_rock1)
         {
@@ -343,10 +943,108 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // filling the pixel (the stand solved them for the whole pixel's albedo):
             // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(c_rock * f_rock + snow_out, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a));
+            outc = lerp(c_rock * f_rock + snow_out + rock_spec, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
-            outc = rock_m * (c_rock * f_rock + snow_out) + (1.0 - rock_m) * outc;
+            outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
+    }
+    if (rp.substrate.w > 0.0)
+    {
+        float3 gain = float3(1.0);
+        gain *= lerp(float3(1.0), float3(.91, .88, .88), cover.x);
+        gain *= lerp(1.0, bed_gain, .78 * cover.y);
+        gain *= lerp(float3(1.0), float3(.30, .32, .33), cover.z);
+        gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w * (1.0 - saturate(cover.y + cover.z + rock_m)));
+        outc += max(outc - snow_out, 0.0) * (gain - 1.0) * rp.substrate.w;
+    }
+    if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
+    {
+        float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
+        if (dot(ns,p) > 0.0) ns = -ns;
+        float exposed = 1.0 - saturate(gb.r);
+        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        exposed *= 1.0 - shrubCover;
+        float3 floor_lit = forest_floor(px, p, ns, footprint, litter * exposed, root_access, sunlight, rock_m, outc, bare, snow_out);
+        outc = floor_lit;
+    }
+    // Rain collects in shallow, level hollows. Split ECEF into integer
+    // metres and a local residual so the centimetre field stays put.
+    if (rp.shower.x > 0.0 && rp.scale.w < 1.5 && bare > 0.0 && rp.runoff.w <= 0.0)
+    {
+        float3 up = normalize(rp.camera.xyz + p);
+        float3 ns = shading_normal(px, up);
+        float wet = rp.shower.x * bare * root_access;
+        float exposed = 1.0 - saturate(gb.r);
+        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        exposed *= 1.0 - shrubCover;
+        float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
+        int3 origin = int3(floor(rp.camera.xyz));
+        float basin = 0.0;
+        if (footprint < .6)
+            basin = chip_plane(q,origin).w * (1.0 - smoothstep(.18,.6,footprint));
+        float grit = 0.0;
+        if (footprint < .04)
+            grit = chip_plane(q * 13.,origin * 13).w * (1.0 - smoothstep(.008,.04,footprint));
+        float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit));
+        float3 substrate = max(outc - snow_out, 0.0);
+        // Soil saturation follows the bed. A moving blade must not
+        // inherit the moisture pattern of whichever patch is behind it.
+        outc -= substrate * saturation * (.48 - .13 * rock_m) * exposed;
+        // Keep grass clumps and proud grains above the reflective film.
+        float4 micro = mm.w >= 0.0 ? micro_surface.Load(int3(px,0)) : float4(ns,0.);
+        float relief = micro.w * saturate(dot(ns,normalize(-p)));
+        float pool = smoothstep(.18,.50,-basin - .28 * grit + .6 * (wet-1.0) + clamp(44.0 * relief,-.38,.22));
+        float film = (.24 + .76 * pool) * smoothstep(.97,.999,dot(ns,up)) * wet * exposed
+                   * (1.0 - .86 * grass_cov) * (1.0 - smoothstep(.035,.16,footprint));
+        if (film > .001)
+        {
+            float3 eye = normalize(-p);
+            float3 nf = normalize(lerp(micro.xyz, up, .1 + pool * .88));
+            float crown = 0.0;
+            if (footprint < .016 && rp.shower.y > 0.)
+            {
+                // Project along the dominant up axis. Keep enough precision
+                // for millimetre waves even at continental ECEF distances.
+                float3 a = abs(up);
+                float3 u = a.z > max(a.x,a.y) ? float3(1,0,0) : float3(0,0,1);
+                float3 v = a.x > a.y ? float3(0,1,0) : float3(1,0,0);
+                if (u.x > .5) v = float3(0,1,0);
+                float3 local = q + float3(origin & 1023);
+                float2 hit = 0.0;
+                if (pool > .01)
+                    hit = pool * rain_impacts(float2(dot(local,u),dot(local,v)),rp.shower.z,footprint,rp.shower.y);
+                if (footprint < .005)
+                {
+                    int2 base = int2(u.x > .5 ? origin.x : origin.z, v.x > .5 ? origin.x : origin.y);
+                    float3 splash = soil_strike(float2(dot(q,u),dot(q,v)),base,rp.shower.z,footprint,rp.shower.y);
+                    hit += splash.xy;
+                    crown = splash.z;
+                }
+                float3 slope = u * hit.x + v * hit.y;
+                nf = normalize(nf + slope - up * dot(up,slope));
+            }
+            float nv = saturate(dot(nf,eye));
+            float fresnel = .0204 + .9796 * pow(1.0-nv,5.0);
+            float3 reflected = slope_sky(nf,up) * root_access
+                             * (.32 + .68 * smoothstep(-.02,.38,dot(reflect(-eye,nf),up)));
+            outc += film * (fresnel + .42 * crown * (1.0 - fresnel)) * (reflected - max(outc - snow_out,0.0));
+        }
+    }
+    // Meltwater darkens recently uncovered soil. Preserve snow radiance.
+    if (rp.snow.z > 0.0)
+        outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * (1.0-saturate(gb.r)));
+    if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
+    {
+        float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
+        if (dot(ns,p) > 0.0) ns = -ns;
+        if (rock_nm.w > .5) ns = normalize(lerp(ns,rock_nm.xyz,saturate(rock_m)));
+        float exposed = bare * (1.0 - saturate(gb.r));
+        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        exposed *= 1.0 - shrubCover;
+        // terrain_micro reports the ray offset in metres, negative for
+        // protruding grains. Project onto the bed normal for film depth.
+        float relief = mm.w >= 0.0 ? -micro_surface.Load(int3(px,0)).w * saturate(dot(ns, normalize(-p))) : 0.0;
+        outc = surface_runoff(outc, p, ns, footprint, saturate(rock_m), sunlight, exposed, relief);
     }
     return float4(outc * rp.scale.rgb, 1.0);
 }
@@ -418,3 +1116,6 @@ float4 present_fs(VsOut i) : SV_Target0
         c = float3(to_linear(c.r), to_linear(c.g), to_linear(c.b));
     return float4(c, 1.0);
 }
+
+#include "blocks.slang"
+#include "snowfall.slang"

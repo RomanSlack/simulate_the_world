@@ -146,3 +146,657 @@
 - `2023-shrubs-look-vv009-foothills-100pct.jpg`: same, vv009 foothills at 100%. Texture peak photo 1-2 px, main 16-32, shrubs 4-8; shrubs' texture energy is 2x the (hazier) photo's.
 - `2024-shrubs-look-owner-foothills-100pct.jpg`: same, owner view foothills at 100%, main vs `--shrubs`. Patch edges soft at range, patches follow drainages more; thicket pixels L* 36.9, b* -8.5 (gallery 2021: 35.7, -12.7).
 - `2025-shrubs-look-vv014-lower-slopes-100pct.jpg`: same, vv014 lower slopes at 100%: photo, main, `--shrubs` (lidar heights incl. over 6 m, per-crown heights). Lower Delta E main 7.58, shrubs 7.92.
+
+### Mount Olympus, valley-view-0006
+
+Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/goals/olympus-four-views.md). All files below are in olympus/. The stills have 400 warm frames. No reference timings.
+- [2155-olympus-summer-valley.jpg](olympus/2155-olympus-summer-valley.jpg) valley.
+- [2156-olympus-summer-foothills.jpg](olympus/2156-olympus-summer-foothills.jpg) foothills.
+- [2157-olympus-summer-ridge500.jpg](olympus/2157-olympus-summer-ridge500.jpg) ridge500.
+- [2158-olympus-summer-ridge250.jpg](olympus/2158-olympus-summer-ridge250.jpg) ridge250.
+- [2159-olympus-summer-summit-south.jpg](olympus/2159-olympus-summer-summit-south.jpg) summit-south.
+- [2160-olympus-summer-summit-west.jpg](olympus/2160-olympus-summer-summit-west.jpg) summit-west.
+- 2161-olympus-terrain-flight.mp4 | Live engine L40S. 720p, 25 fps recording of the full round trip. Terrain diagnostic without near trees, grass or shrubs, no timing claim.
+- [2162-olympus-exposure-ridge250.jpg](olympus/2162-olympus-exposure-ridge250.jpg) Rock coverage diagnostic. ridge250.
+- [2163-olympus-exposure-summit-south.jpg](olympus/2163-olympus-exposure-summit-south.jpg) Rock coverage diagnostic. summit-south.
+- [2164-olympus-exposure-summit-west.jpg](olympus/2164-olympus-exposure-summit-west.jpg) Rock coverage diagnostic. summit-west.
+- [2165-olympus-flat-test-ridge250.jpg](olympus/2165-olympus-flat-test-ridge250.jpg) Quartzite material disabled for diagnosis. ridge250.
+- [2166-olympus-flat-test-summit-south.jpg](olympus/2166-olympus-flat-test-summit-south.jpg) Quartzite material disabled for diagnosis. summit-south.
+- [2167-olympus-flat-test-summit-west.jpg](olympus/2167-olympus-flat-test-summit-west.jpg) Quartzite material disabled for diagnosis. summit-west.
+- [olympus-relief-canyon.jpg](olympus/olympus-relief-canyon.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
+- [olympus-relief-shot-04700.jpg](olympus/olympus-relief-shot-04700.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
+- [olympus-relief-shot-06000.jpg](olympus/olympus-relief-shot-06000.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
+- [olympus-relief-shot-06500.jpg](olympus/olympus-relief-shot-06500.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
+- [olympus-03-review.mp4](olympus/olympus-03-review.mp4) Live engine L40S, 720p, 25 fps capture. Revised rock shading. First 1.2 s of stationary streaming warm-up omitted. Same terrain and distant forest profile as 2161.
+- [olympus-canopy-final.jpg](olympus/olympus-canopy-final.jpg) Live 250 m tests, control and selected canopy correction above, two other candidates below.
+- [olympus-chute09.jpg](olympus/olympus-chute09.jpg) Live engine. Rows show 19 and 26 seconds of the close pass. Left earlier automatic exposure, right revised material, coverage and fixed exposure.
+- [olympus-surface09.jpg](olympus/olympus-surface09.jpg) Live 09. Valley floor and foothills above. Ridge and summit below. Measured rock cover limits fragment shading. Forest hidden.
+- [olympus-fleck-04700.jpg](olympus/olympus-fleck-04700.jpg) Live 04700. Original lichen upper left, smaller speckles upper right. Below, mid-size patches and fine crust variants.
+- olympus-09-west.mp4 | Live NW to west pass, approximately fitted to two summit landmarks. The separate watermarked comparison is local evaluation only.
+- olympus-09-ribs.mp4 | Live synthetic inspection pass across the gully. Exposed fragments, fixed exposure, 720p25.
+- olympus-09-four-views.mp4 | Live summer valley, foothills, aerial ridge, summit and return with forest hidden. Local 720p25 playback. Diagnostic only. Terrain glitches near 29.40 and 96.90 s. Use 09-ribs and 09-west for review.
+- [olympus-solid1.jpg](olympus/olympus-solid1.jpg) Live mesh test 1, rejected. Original left, 3D geometry right. New blocks project beyond the ridge but are far too bright and scattered.
+- [olympus-solid2.jpg](olympus/olympus-solid2.jpg) Live mesh test 2. Original left, depth-writing blocks with measured albedo right. Top ridge, bottom chute.
+- [olympus-solid3.jpg](olympus/olympus-solid3.jpg) Live mesh test 3. Earlier shader left, closed tapered meshes right. Above, approach at frame 4700. Below, the ribs at frame 3000.
+- olympus-10-ledge.mp4 and olympus-10-control.mp4 | Local live geometry on and off, slow close pass, fixed exposure, forest hidden.
+- olympus-10-compare.mp4 | Local evaluation of identical flights. Baseline above, meshes below.
+- olympus-10-ribs.mp4 | Local live 36 s ridge traversal with solid blocks.
+- olympus-10-west.mp4 | Local live aerial reference path. The separate watermarked comparison is evaluation only.
+- olympus-11-sun.mp4 | Local evaluation only. Earlier light, CRF 23, compression differs from the control.
+- olympus-11-light.mp4 | Live L40S, 720p25, CRF 19. Masked intermediate luma error 29.49 to 28.78, fine error 2.76 to 2.95. Watermarked comparisons only in the private gallery.
+- olympus-11-lift.mp4 | L40S evaluation, first reflectance trial. Improves the middle of the pass but overbrightens the ridge.
+- olympus-11-incline.mp4 | Live L40S evaluation, 00:15 UTC and lift 0.65. Intermediate local detail error 3.827 to 3.565 compared with 10.
+- olympus-13-canopy.mp4 | Live apps/stw, L40S. Measured canopy surface with four sun horizons and explicit near trees. June 26 00:15 UTC. 720p25 replay with two second lead. No timing claim.
+- olympus-14-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Surface and tree positions from the same canopy lidar.
+- olympus-14-canopy.mp4 | Live apps/stw, L40S. Measured canopy. Two metre exterior grid, directional self-shadow, duplicate placements removed. Forest and trees on. 720p25 replay with two second lead. No timing claim.
+- olympus-17-clouds.mp4 | Live apps/stw, L40S. Three-dimensional canopy, June 25 21 UTC ERA5 clouds. Summer sun at 00:15 UTC, cloud lighting vbase=0.25,diffk=0.28. 720p25 replay with two second lead. No timing claim.
+- olympus-17-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Earlier handover, cloud shadows, measured canopy.
+- olympus-24-west.mp4 | Live apps/stw, L40S. Measured treetops over a statistical forest background, June cumulus, rock meshes. 720p25 replay with two second lead. No timing claim.
+- olympus-24-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Broader measured crowns, paired sprays, attenuated sun on trunks. Ground shadowing remains incomplete.
+- olympus-28-cloudbase.mp4 | Live apps/stw, L40S. Lifted cloud bases, projected sunlight, seven sun samples. 720p25 replay with two second lead. No timing claim.
+- olympus-44-west.mp4 | Live apps/stw, L40S. Olympus 1 m slope, roughness, exposed beds and channel soil. 720p25 replay with two second lead. No timing claim.
+- olympus-44-ribs.mp4 | Live Olympus close approach on L40S. Same material field as the matched flight, fixed exposure. Olympus 1 m slope, roughness, exposed beds and channel soil.
+- olympus-48-west.mp4 | Live apps/stw, L40S. Rebuilt the missing west canopy and added terrain-derived soil, slab and fracture weights. 720p25 replay with two second lead. No timing claim.
+- olympus-48-ribs.mp4 | Live Olympus close approach on L40S. Same material field as the matched flight, fixed exposure. Rebuilt the missing west canopy and added terrain-derived soil, slab and fracture weights.
+- olympus-50-west.mp4 | Live apps/stw, L40S. Preserve rock hue while correcting slab brightness, with softer soil color. 720p25 replay with two second lead. No timing claim.
+- olympus-50-ribs.mp4 | Live Olympus close approach on L40S. Same material field as the matched flight, fixed exposure. Preserve rock hue while correcting slab brightness, with softer soil color.
+- olympus-55-west.mp4 | Live apps/stw, L40S. Angular fractures spanning multiple scales on exposed surfaces. 720p25 replay with two second lead. No timing claim.
+- olympus-55-ribs.mp4 | Live Olympus close approach on L40S. Same material field as the matched flight, fixed exposure. Angular fractures spanning multiple scales on exposed surfaces.
+- olympus-55-wall-motion.mp4 | Live wall comparison crop at 1:1 pixels, 25 fps, 16 to 28 seconds. Left 50, right 55. Test for angular relief and stability in motion.
+
+## Lake Blanche, experimental renderer
+
+- blanche/blanche-01-high.jpg | Live apps/stw, high. First Lake Blanche baseline, 2012-06-25 22 UTC. Missing forest, wrong shore and reflection. Debug shows water coverage.
+- blanche/blanche-01-shore.jpg | Live apps/stw, shore. First Lake Blanche baseline, 2012-06-25 22 UTC. Missing forest, wrong shore and reflection. Debug shows water coverage.
+- blanche/blanche-01-mirror.jpg | Live apps/stw, mirror. Initial Lake Blanche baseline, June afternoon. Debug shows water coverage.
+- blanche/blanche-01-debug.jpg | Live apps/stw, debug. Initial Lake Blanche baseline, June afternoon. Debug shows water coverage.
+- blanche/blanche-reference-01.jpg | Private Lake Blanche evaluation photos. Sources in blanche-sources.md. Compare summer views 1, 2 and 7 through 9. Snow views are seasonal controls only.
+- blanche/blanche-02-sky.jpg | Live apps/stw, Lake Blanche, no grass to inspect water. Sky control, calm and shore with scene reflections, wind at 2.5 east and 1 north.
+- blanche/blanche-02-calm.jpg | Live apps/stw, Lake Blanche reflection diagnostic, grass off to expose water. Calm, wind (2.5 east, 1 north m/s), north shore.
+- blanche/blanche-02-wind.jpg | Live apps/stw, Lake Blanche reflection diagnostic, grass off to expose water. Calm, wind (2.5 east, 1 north m/s), north shore.
+- blanche/blanche-02-shore.jpg | Live apps/stw, Lake Blanche reflection diagnostic with grass disabled.
+- blanche/blanche-03-breeze-frame.jpg | Live frame at five seconds, native tree placement restored, breeze at 1x.
+- blanche/blanche-03-breeze.mp4 | Live Lake Blanche reflection test. breeze, 720p50 at 1x time, still camera. Grass off to inspect surface, canopy pending.
+- blanche/blanche-03-calm.mp4 | Live Lake Blanche reflection test. calm, 720p50 at 1x time, still camera. Grass off to inspect surface, canopy pending.
+- blanche/blanche-04-mirror.jpg | Live apps/stw, Lake Blanche pilot with grass and river/lake root mask, default conifers and 1.4 east, 0.6 north wind.
+- blanche/blanche-04-shore.jpg | Live apps/stw, Lake Blanche pilot with grass and river/lake root mask, default conifers and 1.4 east, 0.6 north wind.
+- blanche/blanche-reference-02.jpg | Private evaluation photos of shore rock, shrubs, water movement and tree line. Sources in blanche-sources.md.
+- blanche/blanche-05-shore.jpg | Live apps/stw, shore. Live Lake Blanche with lidar canopy. Shore camera inside a grove, grass dominance still unresolved.
+- blanche/blanche-05-mirror.jpg | Live apps/stw, mirror. Live Lake Blanche with lidar canopy. Shore camera inside a grove, grass dominance still unresolved.
+- blanche/blanche-05-bank.jpg | Live Lake Blanche, measured canopy, excessive dry grass.
+- blanche/blanche-06-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, low moving reflection and shore test at 1x simulation time.
+- blanche/blanche-07-close.jpg | Live view from open shoreline identified by lidar, grass enabled.
+- blanche/blanche-07-east.jpg | Live view from open shoreline identified by lidar, grass enabled.
+- blanche/blanche-07-mid.jpg | Live view from open shoreline identified by lidar, grass enabled.
+- blanche/blanche-07-west.jpg | Live view from open shoreline identified by lidar, grass enabled.
+- blanche/blanche-08-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, Previous ridge view fallback for downward tilt, experimental.
+- Correction for blanche-08-shore.mp4 | August 25 lighting. Use 06 and later June controls for matching sun.
+- blanche/blanche-09-close.jpg | Live June lake bank height and moisture response trial.
+- blanche/blanche-09-east.jpg | Live June lake bank height and moisture response trial.
+- blanche/blanche-09-mid.jpg | Live June lake bank height and moisture response trial.
+- blanche/blanche-09-west.jpg | Live June lake bank height and moisture response trial.
+- blanche/blanche-09 series | FAILED. Missing grass canopy texture binding, all frames black. Superseded by 11.
+- blanche/blanche-11-mid.jpg | Live apps/stw, June alpine bank height and moisture, corrected canopy binding.
+- blanche/blanche-11-west.jpg | Live apps/stw, June alpine bank height and moisture, corrected canopy binding.
+- blanche/blanche-11-close.jpg | Live apps/stw, June alpine bank height and moisture, corrected canopy binding.
+- blanche/blanche-11-east.jpg | Live apps/stw, June alpine bank height and moisture, corrected canopy binding.
+- blanche/blanche-12-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, June 25, HDR ridge history and broadened edge sampling, shoreline vegetation trial.
+- blanche/blanche-13-close.jpg | Live apps/stw, Measured 2 m tarn raster with 1867 wind fetch samples and 25 cm shore distance increments.
+- blanche/blanche-13-east.jpg | Live apps/stw, Measured 2 m tarn raster with 1867 wind fetch samples and 25 cm shore distance increments.
+- blanche/blanche-13-mid.jpg | Live apps/stw, Measured 2 m tarn raster with 1867 wind fetch samples and 25 cm shore distance increments.
+- blanche/blanche-13-west.jpg | Live apps/stw, Measured 2 m tarn raster with 1867 wind fetch samples and 25 cm shore distance increments.
+- blanche/blanche-14-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, Fine lake grid sampling and camera-relative coordinates, no changes to light yet.
+- blanche/blanche-15-base.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-raw.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-crowns.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-direct.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-sky.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-side.jpg | Live apps/stw, Fixed camera lighting diagnostics. Side is 01 UTC, super is 4K.
+- blanche/blanche-15-super.jpg | Live apps/stw, Fixed camera lighting diagnostics. Side is 01 UTC, super is 4K.
+- blanche/blanche-16-base.jpg | Live apps/stw, Live tree sun map, 512 m footprint. Compare 15 at identical settings.
+- blanche/blanche-16-direct.jpg | Live apps/stw, Live tree sun map, 512 m footprint. Compare 15 at identical settings.
+- blanche/blanche-16-side.jpg | Live apps/stw, Live tree sun map. Compare 15 at identical settings.
+- blanche/blanche-18-base.jpg | Live apps/stw, Tree shadow test suppressing the extra camera coverage compensation in the sun view.
+- blanche/blanche-18-direct.jpg | Live apps/stw, Tree shadow test suppressing extra camera coverage compensation in sun view.
+- blanche/blanche-18-side.jpg | Live apps/stw, Shadow variant with camera-only spray coverage boost.
+- blanche/blanche-18-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, Live tree geometry casting onto the bank, reflected in the lake. Shadow density under review.
+- blanche/blanche-19-base.jpg | Live apps/stw, Directional sky on slopes using the atmosphere SH9 radiance.
+- blanche/blanche-19-side.jpg | Live apps/stw, Directional sky on slopes using the atmosphere SH9 radiance.
+- blanche/blanche-20-base.jpg | Live apps/stw, Directional sky plus GGX direct response from material roughness.
+- blanche/blanche-20-side.jpg | Live apps/stw, Directional sky plus GGX direct response from material roughness.
+- blanche/blanche-21-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, June 25, combined tree shadow, directional sky and material roughness study. Opt-in live renderer.
+- blanche/blanche-23-olympus-control.jpg | Live apps/stw, Shared lighting test. Olympus control uses original shading. Shared uses tree shadows, slope sky and roughness. Wide adds the existing wide camera response.
+- blanche/blanche-23-olympus-shared.jpg | Live apps/stw, Shared lighting test. Olympus control uses original shading. Shared uses tree shadows, slope sky and roughness. Wide adds the existing wide camera response.
+- blanche/blanche-23-lake-wide.jpg | Live apps/stw, Shared shading plus existing wide camera response, compare Olympus shared and lake 20 base.
+- blanche/blanche-23-olympus-wide.jpg | Live apps/stw, Shared shading plus existing wide camera response, compare Olympus shared and lake 20 base.
+- blanche/blanche-24-lake-agx.jpg | Live apps/stw, Neutral AgX with experimental shared lighting. Compare 23 wide and 20 base.
+- blanche/blanche-24-olympus-agx.jpg | Live apps/stw, Neutral AgX with experimental shared lighting. Compare 23 wide and 20 base.
+- blanche/blanche-25-olympus-balanced.jpg | Live apps/stw, Balanced AgX trial with shared slope light, tree shadows and roughness.
+- blanche/blanche-25-lake-balanced.jpg | Live apps/stw, Balanced AgX trial with shared slope light, tree shadows and roughness.
+- blanche/blanche-26-lake.jpg | Live apps/stw, Control for terrain geometry at fixed light and balanced exposure.
+- blanche/blanche-26-ribs.jpg | Live apps/stw, Control for terrain geometry at fixed light and balanced exposure.
+- blanche/blanche-27-lake.jpg | Live apps/stw, Live mesh trial, thicker grouped fractures on Olympus and new clasts on the north bank.
+- blanche/blanche-27-ribs.jpg | Live apps/stw, Live mesh trial, thicker grouped fractures on Olympus and new clasts on the north bank.
+- blanche/blanche-27-lake.jpg | Rejected. Hydroflattened lake mistaken for shallow bed, stones across open water.
+- blanche/blanche-28-lake.jpg | Live apps/stw, Dry-root shoreline trial, mineral variation and moderated ridge projection.
+- blanche/blanche-28-ribs.jpg | Live apps/stw, Dry-root shoreline trial, mineral variation and moderated ridge projection.
+- blanche/blanche-29-lake.jpg | Live apps/stw, Direct sunlight occlusion from the closed stone meshes, same cameras as 28.
+- blanche/blanche-29-ribs.jpg | Live apps/stw, Direct sunlight occlusion from the closed stone meshes, same cameras as 28.
+- blanche/blanche-30-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, First moving north-bank cobble trial, shadow and stability check.
+- blanche/blanche-31-close.jpg | Live apps/stw, Same bank with isolated stone reflectance and normals, control uses the terrain resolve.
+- blanche/blanche-31-control.jpg | Live apps/stw, Same bank with isolated stone reflectance and normals, control uses the terrain resolve.
+- blanche/blanche-31-lake.jpg | Live apps/stw, Same bank with isolated stone reflectance and normals, control uses the terrain resolve.
+- blanche/blanche-32-diffuse.jpg | Live apps/stw, Fixed bank comparison of mineral variation, surface relief, and relief without GGX.
+- blanche/blanche-32-mineral.jpg | Live apps/stw, Fixed bank comparison of mineral variation, surface relief, and relief without GGX.
+- blanche/blanche-32-relief.jpg | Live apps/stw, Fixed bank comparison of mineral variation, surface relief, and relief without GGX.
+- blanche/blanche-33-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, mineral and surface slope test, angular edges still visible.
+- blanche/blanche-34-ribs.jpg | Live apps/stw, Rock study in both locations, sun and sky are diagnostic visibility, low is late sunlight.
+- blanche/blanche-34-lake.jpg | Live apps/stw, Rock study in both locations, sun and sky are diagnostic visibility, low is late sunlight.
+- blanche/blanche-34-sun.jpg | Live apps/stw, Rock study in both locations, sun and sky are diagnostic visibility, low is late sunlight.
+- blanche/blanche-34-sky.jpg | Live apps/stw, Rock response across sites. Diagnostic sun and sky visibility, low is late evening.
+- blanche/blanche-34-low.jpg | Live apps/stw, Rock study in both locations, sun and sky are diagnostic visibility, low is late sunlight.
+- blanche/blanche-36-raw.jpg | Live apps/stw, Crown geometry, raw disables TAA, revision includes TAA, low changes sun only.
+- blanche/blanche-36-revision.jpg | Live apps/stw, Crown geometry, raw disables TAA, revision includes TAA, low changes sun only.
+- blanche/blanche-36-low.jpg | Live apps/stw, Crown geometry, raw disables TAA, revision includes TAA, low changes sun only.
+- blanche/blanche-37-revision.jpg | Live apps/stw, Shared cliff fracture field on stones, at two sun angles and native 1080p.
+- blanche/blanche-37-low.jpg | Live apps/stw, Shared cliff fracture field on stones, at two sun angles and native 1080p.
+- blanche/blanche-37-near.jpg | Live apps/stw, Shared cliff fracture field on stones, at two sun angles and native 1080p.
+- blanche/blanche-38-revision.jpg | Live apps/stw, Milder mineral variation with bare ground control, granular soil and late sun.
+- blanche/blanche-38-soil.jpg | Live apps/stw, Milder mineral variation with bare ground control, granular soil and late sun.
+- blanche/blanche-38-low.jpg | Live apps/stw, Milder mineral variation with bare ground control, granular soil and late sun.
+- blanche/blanche-39-bounceoff.jpg | Live apps/stw, Isolate indirect illumination at 22 and 17 UTC. Compare bounceoff to 38 soil.
+- blanche/blanche-39-morning.jpg | Live apps/stw, Isolate indirect illumination at 22 and 17 UTC. Compare bounceoff to 38 soil.
+- blanche/blanche-39-morningoff.jpg | Live apps/stw, Isolate indirect illumination at 22 and 17 UTC. Compare bounceoff to 38 soil.
+- blanche/blanche-40-morning.jpg | Live apps/stw, Close ground keeps material under broad grass mask. Share is grass coverage diagnostic.
+- blanche/blanche-40-soil.jpg | Live apps/stw, Close ground keeps material under broad grass mask. Share is grass coverage diagnostic.
+- blanche/blanche-40-share.jpg | Live apps/stw, Close ground keeps material under broad grass mask. Share is grass coverage diagnostic.
+- blanche/blanche-41-clean.jpg | Live apps/stw, Clean tests no micro. Gaps tests existing ground relief only at two sun angles.
+- blanche/blanche-41-gaps.jpg | Live apps/stw, Clean tests no micro. Gaps tests existing ground relief only at two sun angles.
+- blanche/blanche-41-gaps17.jpg | Live apps/stw, Clean tests no micro. Gaps tests existing ground relief only at two sun angles.
+- blanche/blanche-42-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, Run 40 morning in motion at 17 UTC with grain between blades and rock shadows.
+- blanche/blanche-43-close.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.
+- blanche/blanche-43-crowns.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.
+- blanche/blanche-43-vista.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.
+- blanche/blanche-44-bare.jpg | Live apps/stw, Stand only, bare terrain and full midday scene to identify the distant silhouettes.
+- blanche/blanche-44-noon.jpg | Live apps/stw, Stand only, bare terrain and full midday scene to identify the distant silhouettes.
+- blanche/blanche-44-stand.jpg | Live apps/stw, Stand only, bare terrain and full midday scene to identify the distant silhouettes.
+- blanche/blanche-45-roof.jpg | Live apps/stw, Measured canopy shell vs individual stems. Rockmask shows geology coverage.
+- blanche/blanche-45-rockmask.jpg | Live apps/stw, Measured canopy shell vs individual stems. Rockmask shows geology coverage.
+- blanche/blanche-45-stems.jpg | Live apps/stw, Measured canopy shell vs individual stems. Rockmask shows geology coverage.
+- blanche/blanche-46-bank14.jpg | Live apps/stw, Fixed EV 14 and 14.32 on vista, fixed 14 on bank for exposure diagnosis.
+- blanche/blanche-46-ev14.jpg | Live apps/stw, Fixed EV 14 and 14.32 on vista, fixed 14 on bank for exposure diagnosis.
+- blanche/blanche-46-ev143.jpg | Live apps/stw, Fixed EV 14 and 14.32 on vista, fixed 14 on bank for exposure diagnosis.
+- blanche/blanche-47-close.jpg | Live apps/stw, Verify 40 morning at 1080p and isolate grass gap shading without custom rocks.
+- blanche/blanche-47-off.jpg | Live apps/stw, Verify 40 morning at 1080p and isolate grass gap shading without custom rocks.
+- blanche/blanche-47-on.jpg | Live apps/stw, Verify 40 morning at 1080p and isolate grass gap shading without custom rocks.
+- blanche/blanche-48-dense.jpg | Live apps/stw, Evaluation of 1 m canopy samples in live app with auto and fixed exposure.
+- blanche/blanche-48-dense14.jpg | Live apps/stw, Evaluation of 1 m canopy samples in live app with auto and fixed exposure.
+- blanche/blanche-49-valley-off.jpg | Live apps/stw, Grass gap shading off and on, South Salt Lake and Olympus without bounded study geometry.
+- blanche/blanche-49-ridge-off.jpg | Live apps/stw, Grass gap shading off and on, South Salt Lake and Olympus without bounded study geometry.
+- blanche/blanche-49-valley-on.jpg | Live apps/stw, Grass gap shading off and on, South Salt Lake and Olympus without bounded study geometry.
+- blanche/blanche-49-ridge-on.jpg | Live apps/stw, Grass gap shading off and on, South Salt Lake and Olympus without bounded study geometry.
+- blanche/blanche-51-talus.jpg | Live apps/stw, Exposure-weighted scree on valley and ridge. Nolith disables geology, nomicro disables gravel.
+- blanche/blanche-51-valley.jpg | Live apps/stw, Exposure-weighted scree on valley and ridge. Nolith disables geology, nomicro disables gravel.
+- blanche/blanche-51-nolith.jpg | Live apps/stw, Exposure-weighted scree on valley and ridge. Nolith disables geology, nomicro disables gravel.
+- blanche/blanche-51-nomicro.jpg | Live apps/stw, Exposure-weighted scree on valley and ridge. Nolith disables geology, nomicro disables gravel.
+- blanche/blanche-52-bank.jpg | Live apps/stw, Blend exposed scree with sheltered valley soil, compare the bank and morning preservation frame.
+- blanche/blanche-52-valley.jpg | Live apps/stw, Blend exposed scree with sheltered valley soil, compare the bank and morning preservation frame.
+- blanche/blanche-52-preserve.jpg | Live apps/stw, Blend exposed scree with sheltered valley soil, compare the bank and morning preservation frame.
+- blanche/blanche-53-near.jpg | Live apps/stw, Test mapped wall material in shadow, in direct sun and at wide scale.
+- blanche/blanche-53-ribs.jpg | Live apps/stw, Test mapped wall material in shadow, in direct sun and at wide scale.
+- blanche/blanche-53-sun.jpg | Live apps/stw, Test mapped wall material in shadow, in direct sun and at wide scale.
+- blanche/blanche-54-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Morning control in native 1080p with near surface normals, material and shadows.
+- blanche/blanche-55-bank.jpg | Live apps/stw, Terrain slope and geology controlling the soil and gravel blend, without custom meshes.
+- blanche/blanche-55-valley.jpg | Live apps/stw, Terrain slope and geology controlling the soil and gravel blend, without custom meshes.
+- blanche/blanche-55-edge.jpg | Live apps/stw, Terrain slope and geology controlling the soil and gravel blend, without custom meshes.
+- blanche/blanche-56-close.jpg | Live apps/stw, Asymmetric chipped silhouette test in morning light at 4, 7 and 9 seconds.
+- blanche/blanche-56-lip.jpg | Live apps/stw, Asymmetric chipped silhouette test in morning light at 4, 7 and 9 seconds.
+- blanche/blanche-56-approach.jpg | Live apps/stw, Asymmetric chipped silhouette test in morning light at 4, 7 and 9 seconds.
+- blanche/blanche-57-before.jpg | Live apps/stw, Reflection boundary at 8.75, 9 and 9.25 seconds with moving lake clock.
+- blanche/blanche-57-clock.jpg | Live apps/stw, Reflection boundary at 8.75, 9 and 9.25 seconds with moving lake clock.
+- blanche/blanche-57-after.jpg | Live apps/stw, Reflection boundary at 8.75, 9 and 9.25 seconds with moving lake clock.
+- blanche/blanche-58-origin.jpg | Live apps/stw, Same lake at 9 seconds after first seeing the mountain. Origin is frame zero.
+- blanche/blanche-58-prior.jpg | Live apps/stw, Same lake at 9 seconds after first seeing the mountain. Origin is frame zero.
+- blanche/blanche-59-cold.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
+- blanche/blanche-59-probe.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
+- blanche/blanche-59-close.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
+- blanche/blanche-60-base.jpg | Live apps/stw, Sundial morning fixed EV14, regional rock enabled, disabled and coverage diagnostic.
+- blanche/blanche-60-plain.jpg | Live apps/stw, Sundial morning fixed EV14, regional rock enabled, disabled and coverage diagnostic.
+- blanche/blanche-60-lith.jpg | Live apps/stw, Sundial morning fixed EV14, regional rock enabled, disabled and coverage diagnostic.
+- blanche/blanche-61-base.jpg | Live apps/stw, Sundial rock and scree relief using slope, exposed rock and measured brightness.
+- blanche/blanche-61-summit.jpg | Live apps/stw, Sundial rock and scree relief using slope, exposed rock and measured brightness.
+- blanche/blanche-61-wide.jpg | Live apps/stw, Sundial rock and scree relief using slope, exposed rock and measured brightness.
+- blanche/blanche-62-naked.jpg | Live apps/stw, Sundial diagnostic. Remove grass, remove all foliage, disable land albedo.
+- blanche/blanche-62-neutral.jpg | Live apps/stw, Sundial diagnostic. Remove grass, remove all foliage, disable land albedo.
+- blanche/blanche-62-nograss.jpg | Live apps/stw, Sundial diagnostic. Remove grass, remove all foliage, disable land albedo.
+- blanche/blanche-63-base.jpg | Live apps/stw, Sundial. Extend relief beyond material cutoff and test the rising camera path.
+- blanche/blanche-63-summit.jpg | Live apps/stw, Sundial. Extend relief beyond material cutoff and test the rising camera path.
+- blanche/blanche-63-wide.jpg | Live apps/stw, Sundial. Extend relief beyond material cutoff and test the rising camera path.
+- blanche/blanche-64-base.jpg | Live apps/stw, Sundial with added 2020 USGS LiDAR across the eastern treeline.
+- blanche/blanche-64-summit.jpg | Live apps/stw, Sundial with added 2020 USGS LiDAR across the eastern treeline.
+- blanche/blanche-65-base.jpg | Live apps/stw, Measured surface type from 1 m LiDAR across Sundial, lower slope and east ridge.
+- blanche/blanche-65-summit.jpg | Live apps/stw, Measured surface type from 1 m LiDAR across Sundial, lower slope and east ridge.
+- blanche/blanche-65-wide.jpg | Live apps/stw, Measured surface type from 1 m LiDAR across Sundial, lower slope and east ridge.
+- blanche/blanche-67-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, First Sundial rise above the lake with LiDAR slope and rock detail and 17 UTC light.
+- blanche/blanche-73-clear.jpg | Live apps/stw, Clear baseline for measured canopy comparison. Cloud variant timed out.
+- blanche/blanche-74-clear.jpg | Live apps/stw, Evaluation of porous foliage clusters at measured heights.
+- blanche/blanche-76-clear.jpg | Live apps/stw, Longer, wider crown clusters at the measured tree line.
+- blanche/blanche-76-crest.jpg | Live apps/stw, Longer, wider crown clusters at the measured tree line.
+- blanche/blanche-76-lake.jpg | Live apps/stw, Longer, wider crown clusters at the measured tree line.
+- blanche/blanche-74-crest.jpg | Live apps/stw, Short cluster comparison, measured tree line.
+- blanche/blanche-74-lake.jpg | Live apps/stw, Short cluster comparison, measured tree line.
+- blanche/blanche-77-base.jpg | Live apps/stw, Sundial Peak, reduced jointing on loose scree with fuller measured crowns.
+- blanche/blanche-77-summit.jpg | Live apps/stw, Sundial Peak, reduced jointing on loose scree with fuller measured crowns.
+- blanche/blanche-77-wide.jpg | Live apps/stw, Sundial Peak, reduced jointing on loose scree with fuller measured crowns.
+- blanche/blanche-79-base.jpg | Live apps/stw, Measured scree response independent of individual terrain facets.
+- blanche/blanche-79-summit.jpg | Live apps/stw, Measured scree response independent of individual terrain facets.
+- blanche/blanche-81-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Sundial with porous crowns and survey-weighted scree, clear morning.
+- blanche/blanche-82-crest.jpg | Live apps/stw, Two overlapping foliage whorls per sample, eight triangles instead of six.
+- blanche/blanche-82-summit.jpg | Live apps/stw, Two overlapping foliage whorls per sample, eight triangles instead of six.
+- blanche/blanche-86-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Sundial at 2.25 px with measured scree and crown clusters.
+- blanche/blanche-88-1900.jpg | Live apps/stw, Reproducible live preset, bank shadows and mid-distance pines before filtering.
+- blanche/blanche-88-800.jpg | Live apps/stw, Reproducible live preset, bank shadows and mid-distance pines before filtering.
+- blanche/blanche-89-1900.jpg | Live apps/stw, Quadratic filter for canopy shadows on the bank. Same two views as 88.
+- blanche/blanche-89-800.jpg | Live apps/stw, Quadratic filter for canopy shadows on the bank. Same two views as 88.
+- blanche/blanche-90-1900.jpg | Live apps/stw, High-canopy diffuse transmission trial, keeping trunk contacts dense.
+- blanche/blanche-90-800.jpg | Live apps/stw, High-canopy diffuse transmission trial, keeping trunk contacts dense.
+- blanche/blanche-91-1900.jpg | Live apps/stw, Forward transmission through high foliage using the original four shadow samples.
+- blanche/blanche-91-800.jpg | Live apps/stw, Forward transmission through high foliage using the original four shadow samples.
+- blanche/blanche-92-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Measured crown light paths, layered canopy shading and overhead transmission at Sundial.
+- blanche/blanche-94-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Crown approach from 465 to 23 m, needle color study with first view preloaded.
+- blanche/blanche-95-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Calibrated needle color, shaded crowns, ground transmission, settled opening exposure.
+- blanche/blanche-97-1700.jpg | Live apps/stw, Highlight-aware meter on approach. Control uses original exposure at frame 1700.
+- blanche/blanche-97-1200.jpg | Live apps/stw, Highlight-aware meter on approach. Control uses original exposure at frame 1700.
+- blanche/blanche-97-400.jpg | Live apps/stw, Highlight-aware meter on approach. Control uses original exposure at frame 1700.
+- blanche/blanche-97-control.jpg | Live apps/stw, Highlight-aware meter on approach. Control uses original exposure at frame 1700.
+- blanche/blanche-trees-01-1500.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-800.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-1900.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-400.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-02-800.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-02-1500.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-02-1900.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-03-800.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-03-1500.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-03-1900.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-04-800.jpg | Live apps/stw, Lake Blanche. Needle optical calibration using the two summer photo crops.
+- blanche/blanche-trees-04-1900.jpg | Live apps/stw, Lake Blanche. Needle optical calibration using the two summer photo crops.
+- blanche/blanche-trees-05-800.jpg | Live apps/stw, Lake Blanche. Distant bough gaps on the flanks of the measured canopy.
+- blanche/blanche-trees-05-1500.jpg | Live apps/stw, Lake Blanche. Distant bough gaps on the flanks of the measured canopy.
+- blanche/blanche-trees-06-800.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-06-1500.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-06-late.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-08-1680-v2.jpg | Live apps/stw, Lake Blanche. Close crown approach baseline with the same needle optical calibration.
+- blanche/blanche-trees-08-1450-v2.jpg | Live apps/stw, Lake Blanche. Close crown approach baseline with the same needle optical calibration.
+- blanche/blanche-trees-09-1680.jpg | Live apps/stw, Lake Blanche. Porous spray bands, varying twig normals, longer bark ridges.
+- blanche/blanche-trees-09-1450.jpg | Live apps/stw, Lake Blanche. Porous spray bands, varying twig normals, longer bark ridges.
+- blanche/blanche-trees-10-1680.jpg | Live apps/stw, Lake Blanche. Narrow needle groups with oriented tilt and perforated edges.
+- blanche/blanche-trees-10-1450.jpg | Live apps/stw, Lake Blanche. Narrow needle groups with oriented tilt and perforated edges.
+- blanche/blanche-trees-11-1680.jpg | Live apps/stw, Lake Blanche. Forked near sprays attaching two smaller, tilted shoots to each origin.
+- blanche/blanche-trees-11-1450.jpg | Live apps/stw, Lake Blanche. Forked near sprays attaching two smaller, tilted shoots to each origin.
+- blanche/blanche-trees-12-nospec.jpg | Live apps/stw, Lake Blanche. Diagnostics at 16.8 s. Isolate direct glints and fully blended light through the crown.
+- blanche/blanche-trees-12-smooth.jpg | Live apps/stw, Lake Blanche. Diagnostics at 16.8 s. Isolate direct glints and fully blended light through the crown.
+- blanche/blanche-trees-13-1680.jpg | Live apps/stw, Lake Blanche. Porous cylinder model inside forked sprays, attenuating light through the core.
+- blanche/blanche-trees-13-1450.jpg | Live apps/stw, Lake Blanche. Porous cylinder model inside forked sprays, attenuating light through the core.
+- blanche/blanche-trees-14-1680.jpg | Live apps/stw, Lake Blanche. Porous needle shading without added geometry.
+- blanche/blanche-trees-14-1450.jpg | Live apps/stw, Lake Blanche. Porous needle shading without added geometry.
+- blanche/blanche-98-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Crown handoff evaluation with broken branch silhouettes and highlight protection.
+- blanche/blanche-bark-01-1000.jpg | Live apps/stw, Baseline on the Lake Blanche bark path before shared procedural relief.
+- blanche/blanche-bark-01-200.jpg | Live apps/stw, Baseline on the Lake Blanche bark path before shared procedural relief.
+- blanche/blanche-bark-01-600.jpg | Live apps/stw, Baseline on the Lake Blanche bark path before shared procedural relief.
+- blanche/blanche-bark-02-600.jpg | Live apps/stw, Shared material trial, seeded bark plates, weathering and gradient normals.
+- blanche/blanche-bark-02-1000.jpg | Live apps/stw, Shared material trial, seeded bark plates, weathering and gradient normals.
+- blanche/blanche-bark-02-200.jpg | Live apps/stw, Shared material trial, seeded bark plates, weathering and gradient normals.
+- blanche/blanche-bark-03-1000.jpg | Live apps/stw, Wrapped bark flakes, seeded fissures and fine grain at the actual tree scale.
+- blanche/blanche-bark-03-600.jpg | Live apps/stw, Wrapped bark flakes, seeded fissures and fine grain at the actual tree scale.
+- blanche/blanche-bark-03-200.jpg | Live apps/stw, Wrapped bark flakes, seeded fissures and fine grain at the actual tree scale.
+- blanche/blanche-bark-04-1000.jpg | Live apps/stw, Longer bark plates, fine fibres and rough dielectric response in sun.
+- blanche/blanche-bark-04-600.jpg | Live apps/stw, Longer bark plates, fine fibres and rough dielectric response in sun.
+- blanche/blanche-bark-04-200.jpg | Live apps/stw, Longer bark plates, fine fibres and rough dielectric response in sun.
+- blanche/blanche-bark-06-400.jpg | Live apps/stw, Root contact baseline. Same tree viewed from its downhill side.
+- blanche/blanche-bark-06-600.jpg | Live apps/stw, Root contact baseline. Same tree viewed from its downhill side.
+- blanche/blanche-bark-07-400.jpg | Live apps/stw, Measured stems seated on runtime terrain, embedded base rings at every wood LOD.
+- blanche/blanche-bark-07-600.jpg | Live apps/stw, Measured stems seated on runtime terrain, embedded base rings at every wood LOD.
+- blanche/blanche-bark-08-400.jpg | Live apps/stw, Short ground blockers and sky occlusion around embedded root collars.
+- blanche/blanche-bark-08-300.jpg | Live apps/stw, Short ground blockers and sky occlusion around embedded root collars.
+- blanche/blanche-bark-09-cotton.jpg | Live apps/stw, Valley procedural trees with the shared bark and grounding change. Control disables tree shadows.
+- blanche/blanche-bark-09-elder.jpg | Live apps/stw, Valley procedural trees with the shared bark and grounding change. Control disables tree shadows.
+- blanche/blanche-bark-09-control.jpg | Live apps/stw, Valley procedural trees with the shared bark and grounding change. Control disables tree shadows.
+- blanche/blanche-bark-10-cotton.jpg | Live apps/stw, Crown attenuation without cubic light patches. Grass disabled in valley views to expose the soil contact.
+- blanche/blanche-bark-10-elder.jpg | Live apps/stw, Crown attenuation without cubic light patches. Grass disabled in valley views to expose the soil contact.
+- blanche/blanche-bark-10-400.jpg | Live apps/stw, Crown attenuation without cubic light patches. Grass disabled in valley views to expose the soil contact.
+- blanche/blanche-bark-11-cotton.jpg | Live apps/stw, Analytic sky occlusion around the closest trunk bases, bare valley ground and grassy slope.
+- blanche/blanche-bark-11-400.jpg | Live apps/stw, Analytic sky occlusion around the closest trunk bases, bare valley ground and grassy slope.
+- blanche/blanche-bark-11-elder.jpg | Live apps/stw, Analytic sky occlusion around the closest trunk bases, bare valley ground and grassy slope.
+- blanche/blanche-bark-12.mp4 | Live Lake Blanche, 1080p50, measured canopy, Moving toward the embedded roots. Shared bark, nearby sky occlusion and independent shadow geometry.
+- blanche/blanche-102-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Grounded trunks, unified bark and stable shadow mesh, 2.25 px.
+- blanche/blanche-bark-13-cotton.jpg | Live apps/stw, Flared basal geometry and less absorption near the ground with the same camera.
+- blanche/blanche-bark-13-elder.jpg | Live apps/stw, Flared basal geometry and less absorption near the ground with the same camera.
+- blanche/blanche-bark-13-300.jpg | Live apps/stw, Flared basal geometry and less absorption near the ground with the same camera.
+- blanche/blanche-bark-13-400.jpg | Live apps/stw, Flared basal geometry and less absorption near the ground with the same camera.
+- blanche/blanche-bark-14-400.jpg | Live apps/stw, Narrower root flare with a shoulder and gentler attenuation at the soil line.
+- blanche/blanche-bark-14-cotton.jpg | Live apps/stw, Narrower root flare with a shoulder and gentler attenuation at the soil line.
+- blanche/blanche-bark-14-1000.jpg | Live apps/stw, Narrower root flare with a shoulder and gentler attenuation at the soil line.
+- blanche-flicker-01-freeze.mp4 | Live engine evaluation at 1080p50. Before shadow stabilization. Freeze stops world clock, still holds the camera, move crosses the bank and near descends into the forest.
+- blanche-flicker-01-move.mp4 | Live engine evaluation at 1080p50. Before shadow stabilization. Freeze stops world clock, still holds the camera, move crosses the bank and near descends into the forest.
+- blanche-flicker-01-still.mp4 | Live engine evaluation at 1080p50. Before shadow stabilization. Freeze stops world clock, still holds the camera, move crosses the bank and near descends into the forest.
+- blanche-flicker-01-near.mp4 | Live engine evaluation at 1080p50. Before shadow stabilization. Freeze stops world clock, still holds the camera, move crosses the bank and near descends into the forest.
+- blanche-flicker-02-noaa.mp4 | Live engine evaluation at 1080p50. Stationary bank isolation. Noaa disables jitter and temporal resolve, nomicro disables survey detailing, notrees disables tree shadows and survey detailing.
+- blanche-flicker-02-nomicro.mp4 | Live engine evaluation at 1080p50. Stationary bank isolation. Noaa disables jitter and temporal resolve, nomicro disables survey detailing, notrees disables tree shadows and survey detailing.
+- blanche-flicker-02-notrees.mp4 | Live engine evaluation at 1080p50. Stationary bank isolation. Noaa disables jitter and temporal resolve, nomicro disables survey detailing, notrees disables tree shadows and survey detailing.
+- blanche-flicker-03-no_contact.mp4 | Live engine evaluation at 1080p50. Ablations on a fixed bank view. Toggle contact shadows, sun occlusion, materials and rock independently.
+- blanche-flicker-03-no_mat.mp4 | Live engine evaluation at 1080p50. Ablations on a fixed bank view. Toggle contact shadows, sun occlusion, materials and rock independently.
+- blanche-flicker-03-no_rock.mp4 | Live engine evaluation at 1080p50. Ablations on a fixed bank view. Toggle contact shadows, sun occlusion, materials and rock independently.
+- blanche-flicker-03-no_sun.mp4 | Live engine evaluation at 1080p50. Ablations on a fixed bank view. Toggle contact shadows, sun occlusion, materials and rock independently.
+- blanche-flicker-04-nograin.mp4 | Live engine evaluation at 1080p50. Bank controls. Remove terrain micro, shrubs and grass, or the near terrain march. Stable tests a wider TAA clip region.
+- blanche-flicker-04-nomarch.mp4 | Live engine evaluation at 1080p50. Bank controls. Remove terrain micro, shrubs and grass, or the near terrain march. Stable tests a wider TAA clip region.
+- blanche-flicker-04-noshrubs.mp4 | Live engine evaluation at 1080p50. Bank controls. Remove terrain micro, shrubs and grass, or the near terrain march. Stable tests a wider TAA clip region.
+- blanche-flicker-04-stable.mp4 | Live engine evaluation at 1080p50. Bank controls. Remove terrain micro, shrubs and grass, or the near terrain march. Stable tests a wider TAA clip region.
+- blanche-flicker-05-base.mp4 | Live engine evaluation at 1080p25. Shadow caster diagnostic during a fixed-eye zoom from 70 to 18 degrees, base vs fixed physical LOD.
+- blanche-flicker-05-fixed.mp4 | Live engine evaluation at 1080p25. Shadow caster diagnostic during a fixed-eye zoom from 70 to 18 degrees, base vs fixed physical LOD.
+- blanche-flicker-07-move.mp4 | Live engine evaluation at 1080p50. Fixed shadow caster detail. Move crosses the bank, near descends to treetops.
+- blanche-flicker-07-near.mp4 | Live engine evaluation at 1080p50. Fixed shadow caster detail. Move crosses the bank, near descends to treetops.
+- blanche-flicker-08-move.mp4 | Live engine evaluation at 1080p50. Hold the 1.75 sigma TAA clip region during bank crossing and forest approach.
+- blanche-flicker-08-near.mp4 | Live engine evaluation at 1080p50. Hold the 1.75 sigma TAA clip region during bank crossing and forest approach.
+- blanche-flicker-08-still.mp4 | Live engine evaluation at 1080p50. Hold the 1.75 sigma TAA clip region during bank crossing and forest approach.
+- blanche-flicker-09-gritty.mp4 | Live engine evaluation at 1080p50. Baseline at the final held forest frame and the moving bank edge to isolate ground shimmer.
+- blanche-flicker-09-soil.mp4 | Live engine evaluation at 1080p50. Baseline at the final held forest frame and the moving bank edge to isolate ground shimmer.
+- blanche-flicker-10-gritty.mp4 | Live engine evaluation at 1080p50. Use the exact terrain normal without orienting it to screen-space depth edges.
+- blanche-flicker-10-soil.mp4 | Live engine evaluation at 1080p50. Use the exact terrain normal without orienting it to screen-space depth edges.
+- blanche-flicker-10-still.mp4 | Live engine evaluation at 1080p50. Use the exact terrain normal without orienting it to screen-space depth edges.
+- blanche-flicker-11-gritty.mp4 | Live engine evaluation at 1080p50. Use the material pixel cone for procedural grain at foreground silhouettes.
+- blanche-flicker-11-soil.mp4 | Live engine evaluation at 1080p50. Use the material pixel cone for procedural grain at foreground silhouettes.
+- blanche-flicker-11-still.mp4 | Live engine evaluation at 1080p50. Use the material pixel cone for procedural grain at foreground silhouettes.
+- blanche-flicker-12-still.mp4 | Live engine evaluation at 1080p50. Control for terrain normal test 10 with matching LOD1 caster mesh.
+- blanche-flicker-13-move.mp4 | Live engine evaluation at 1080p50. Exact terrain shading normal and 1.75 sigma TAA clip on bank crossing and forest approach.
+- blanche-flicker-13-near.mp4 | Live engine evaluation at 1080p50. Exact terrain shading normal and 1.75 sigma TAA clip on bank crossing and forest approach.
+- blanche/blanche-bark-15.mp4 | Live Lake Blanche, 1080p50, measured canopy, Curved root flare over the bank, quieter ground normals and independent shadow geometry.
+- blanche/blanche-105-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Integrated trunk contacts, shared bark, stable caster geometry and terrain normals.
+- blanche/blanche-bark-16-cotton.jpg | Live apps/stw, Preserve the original trunk lean and taper through the root flare.
+- blanche/blanche-bark-16-elder.jpg | Live apps/stw, Preserve the original trunk lean and taper through the root flare.
+- blanche/blanche-bark-16-1000.jpg | Live apps/stw, Preserve the original trunk lean and taper through the root flare.
+- blanche/blanche-bark-16-400.jpg | Live apps/stw, Preserve the original trunk lean and taper through the root flare.
+- blanche/blanche-bark-18-elder.jpg | Live apps/stw, Extended the underground ring, included grass in the trunk skylight estimate.
+- blanche/blanche-bark-18-400.jpg | Live apps/stw, Extended the underground ring, included grass in the trunk skylight estimate.
+- blanche/blanche-bark-19-elder.jpg | Live apps/stw, Split trunk from a low angle to check the soil line.
+- blanche/blanche-bark-20-elder.jpg | Live apps/stw, Diagnostic only, red tint marks wood below tree origin.
+- blanche/blanche-bark-21-elder.jpg | Live apps/stw, Resolve individual contact positions in a multi-stem tree.
+- blanche/blanche-bark-21-400.jpg | Live apps/stw, Resolve individual contact positions in a multi-stem tree.
+- blanche/blanche-bark-21-upper.jpg | Live apps/stw, Resolve individual contact positions in a multi-stem tree.
+- blanche/blanche-bark-22-elder.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
+- blanche/blanche-bark-22-upper.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
+- blanche/blanche-bark-22-400.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
+- blanche/blanche-bark-22-cotton.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
+- blanche/blanche-bark-23.mp4 | Live Lake Blanche, 1080p50, measured canopy, Shared stem contacts and tapered wood entering the bank, reduced dampness after 22.
+- blanche/blanche-106-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Canopy approach from 360 m to the near stand, shared contact and shadow changes.
+- blanche/blanche-bark-24.mp4 | Live Lake Blanche, 1080p50, measured canopy, Testing reduced contact contrast in shade.
+- blanche/blanche-110-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, View-aware contact selection across the approach, 64 m reach.
+- blanche/blanche-bark-25.mp4 | Live Lake Blanche, 1080p50, measured canopy, Grass responds to each visible root footprint.
+- blanche/blanche-bark-26.mp4 | Live Lake Blanche, 1080p50, measured canopy, Diagnostic, still grass to separate wind motion from shimmer on the same 12 second approach.
+- blanche/blanche-bark-27.mp4 | Live Lake Blanche, 1080p50, measured canopy, Diagnostic, wind restored and analytic grass coverage enabled for comparison.
+- blanche/blanche-112-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Summer lake rim baseline, 3.9 m/s wind toward ENE.
+- blanche/blanche-113-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Same 3.9 m/s wind, sampling the surface instead of the submerged terrain.
+- blanche/blanche-114-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Fixed view, first wave heights sampled on the rocks. Wind 3.9 m/s.
+- blanche/blanche-115-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Bottom texture in shallow water. Same camera, wind and wave phase as 114.
+- blanche/blanche-119-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Ripples bend the underwater image of the bed. 3.9 m/s, same locked view.
+- blanche/blanche-116-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Still air. Compare 119 for the same view at 3.9 m/s.
+- blanche/blanche-117-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, 6.7 m/s wind at the same rocks as 116 and 119.
+- blanche/blanche-120-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, 6.7 m/s, same rocks. Fast unresolved waves go into the reflection roughness.
+- blanche/blanche-121-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Lake rim, 2.4 m/s summer wind with surface phase, moving waterline and refraction.
+- blanche/blanche-ice-01-control.jpg | Live apps/stw. Winter control with measured land snow and no lake ice. Lake surface state is a comparison setting.
+- blanche/blanche-ice-01-low.jpg | Live apps/stw. Winter control with measured land snow and no lake ice. Lake surface state is a comparison setting.
+- blanche/blanche-ice-02-pans.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-02-rim.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-02-clear.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-02-snow.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-02-low.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-03-clear.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-03-pans.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-03-rim.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-03-snow.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-03-low.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-05.mp4 | Live apps/stw. Lake Blanche, partial cover with loose drifting plates and open wind lanes, 720p50. Prescribed 11 cm ice and 2 mm snow, measured SNODAS land snow.
+- blanche/blanche-ice-04-clear.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-04-pans.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-04-deep.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-04-off.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-04-snow.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-07-clear.jpg | Live apps/stw. Winter freeboard test. Simulated visible ice wall from buoyancy and snow loading, with wave-resolved shore.
+- blanche/blanche-ice-07-low.jpg | Live apps/stw. Winter freeboard test. Simulated visible ice wall from buoyancy and snow loading, with wave-resolved shore.
+- blanche/blanche-ice-07-pans.jpg | Live apps/stw. Winter freeboard test. Simulated visible ice wall from buoyancy and snow loading, with wave-resolved shore.
+- blanche/blanche-ice-07-rim.jpg | Live apps/stw. Winter freeboard test. Simulated visible ice wall from buoyancy and snow loading, with wave-resolved shore.
+- blanche/blanche-ice-08-clear.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-08-low.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-08-pans.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-08-rim.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-08-rimoff.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-10.mp4 | Live apps/stw. Lake Blanche, 1080p50, buoyant 11 cm plates, patchy 2 mm snow and wind in the leads. Prescribed surface, 2013-02-01 19:40 UTC light.
+- blanche/blanche-ice-11.mp4 | Live apps/stw. Locked 1080p50, snow scouring test over clear ice under 7.55 m/s wind. Moving snow film only, prescribed 31 cm slab and 24 mm snow.
+- blanche/blanche-trees-snow-01-far.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-01-loaded.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-01-dust.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-01-thaw.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-01-wind.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-02.mp4 | Live apps/stw. Plant interception cycle. Bare through fresh load, scouring, thaw and release in 16 s over Blanche.
+- blanche/blanche-trees-snow-04.mp4 | Live apps/stw. 16 s accelerated interception. Coverage follows individual twigs, sunlight and wind.
+- blanche/blanche-trees-snow-00-control.jpg | Live apps/stw. Ground snow and dry tree control near Lake Blanche.
+- blanche/blanche-trees-snow-05-far.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-05-loaded.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-05-dust.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-05-thaw.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-05-wind.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-07-dry.jpg | Live apps/stw. Far stand isolation over the Blanche basin, with explicit mesh trees disabled.
+- blanche/blanche-trees-snow-07-loaded.jpg | Live apps/stw. Far stand isolation over the Blanche basin, with explicit mesh trees disabled.
+- blanche/blanche-ice-references-01.jpg | Evaluation photos only, Lake Blanche open margins and snow cover. Clockwise from top left: onX, KUER, Salt Lake Tribune, The Outbound. Sources in /data/stw/refs/blanche-winter/sources.txt.
+- blanche/blanche-plants-01-grass.jpg | Live apps/stw, Ground snow, existing winter grass and shrub treatment.
+- blanche/blanche-plants-01-shrub.jpg | Live apps/stw, Ground snow, existing winter grass and shrub treatment.
+- blanche/blanche-plants-02-grass.jpg | Live apps/stw, Loaded winter grass and shrubs, wind off.
+- blanche/blanche-plants-02-shrub.jpg | Live apps/stw, Loaded winter grass and shrubs, wind off.
+- blanche/blanche-plants-03-grass.jpg | Live apps/stw, Upper snow on stems, loaded, scoured and thawed states with the same ground snow.
+- blanche/blanche-plants-03-shrub.jpg | Live apps/stw, Upper snow on stems, loaded, scoured and thawed states with the same ground snow.
+- blanche/blanche-plants-03-thaw.jpg | Live apps/stw, Upper snow on stems, loaded, scoured and thawed states with the same ground snow.
+- blanche/blanche-plants-03-wind.jpg | Live apps/stw, Upper snow on stems, loaded, scoured and thawed states with the same ground snow.
+- blanche/blanche-123-shore.mp4 | Live winter valley grass, 720p50, Accelerated 16 s cycle of snow on seed heads, bending and wind release.
+- blanche/blanche-122-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Winter Lake Blanche with partial ice, drifting plates, and an accelerated 16 s plant snow cycle.
+- blanche/blanche-plants-04-root.jpg | Live apps/stw, Winter contact control at the boughs camera, 9 s.
+- blanche/blanche-plants-05-root.jpg | Live apps/stw, Winter root test with visibility weighted contact selection.
+- blanche/blanche-plants-06-root.jpg | Live apps/stw, Winter root contact using horizontal distance to the upright stem.
+- blanche/blanche-plants-07-day.jpg | Live apps/stw, Wider 05 far camera, snow held fixed. Cloud and gibbous moon exposure trials.
+- blanche/blanche-plants-07-night.jpg | Live apps/stw, Wider 05 far camera, snow held fixed. Cloud and gibbous moon exposure trials.
+- blanche/blanche-plants-08-day.jpg | Live apps/stw, Live 55 degree evaluation, Feb 1 survey with prescribed overcast daylight or Jan 27 lunar light. Cloud positions are illustrative.
+- blanche/blanche-plants-08-full.jpg | Live apps/stw, Live 55 degree evaluation, Feb 1 survey with prescribed overcast daylight or Jan 27 lunar light. Cloud positions are illustrative.
+- blanche/blanche-plants-08-eye.jpg | Live apps/stw, Live evaluation at 55 degrees. February survey, prescribed cloudy day or Jan 27 full moon, camera and eye.
+- blanche/blanche-plants-09-human.jpg | Live apps/stw, 55 degree view, fixed winter cover. Near full moon with thin cloud or softer daylight.
+- blanche/blanche-plants-09-night.jpg | Live apps/stw, 55 degree view, fixed winter cover. Near full moon with thin cloud or softer daylight.
+- blanche/blanche-plants-09-soft.jpg | Live apps/stw, Live 55 degree evaluation, Feb 1 snow survey. Jan 27 near full moon with 8 percent cloud layer or 80 percent cloudy daylight.
+- blanche/blanche-plants-10-clear.jpg | Live apps/stw, Live evaluation. January near-full moon on February survey, 55 degree lens and wider moonrise.
+- blanche/blanche-plants-10-rise.jpg | Live apps/stw, Live evaluation. January near-full moon on February survey, 55 degree lens and wider moonrise.
+- blanche/blanche-plants-10-tripod.jpg | Live apps/stw, Live evaluation. January near-full moon on February survey, 55 degree lens and wider moonrise.
+- blanche/blanche-plants-11-night.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-11-camera.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-11-moon.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-12-night.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-12-camera.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-12-moon.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-13-night.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-13-moon.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-13-weather.jpg | Live apps/stw, Matched cloud profile check against 11 plus ERA5 cloud field at moonrise, evaluation only.
+- blanche/blanche-plants-14-day.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
+- blanche/blanche-plants-14-night.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
+- blanche/blanche-plants-14-rise.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
+- blanche/blanche-moon-01-camera.jpg | Live apps/stw. Full Moon controls above the Wasatch, eye, camera on tripod and fixed exposure.
+- blanche/blanche-moon-01-eye.jpg | Live apps/stw. Full Moon controls above the Wasatch, eye, camera on tripod and fixed exposure.
+- blanche/blanche-moon-01-lunar.jpg | Live apps/stw. Full Moon controls above the Wasatch, eye, camera on tripod and fixed exposure.
+- blanche/blanche-lunar-02-camera.jpg | Live apps/stw. Full Moon, measured disc flux scattered by eye or camera optics. First trial.
+- blanche/blanche-lunar-02-eye.jpg | Live apps/stw. Full Moon, measured disc flux scattered by eye or camera optics. First trial.
+- blanche/blanche-lunar-02-lunar.jpg | Live apps/stw. Full Moon, measured disc flux scattered by eye or camera optics. First trial.
+- blanche/blanche-lunar-03-camera.jpg | Live apps/stw. Adapted eye and tripod at 320 warm frames, scene white balance. Ridge includes clouds.
+- blanche/blanche-lunar-03-eye.jpg | Live apps/stw. Adapted eye and tripod at 320 warm frames, scene white balance. Ridge includes clouds.
+- blanche/blanche-lunar-03-ridge.jpg | Live apps/stw. Adapted eye and tripod at 320 warm frames, scene white balance. Ridge includes clouds.
+- blanche/blanche-lunar-04-above.jpg | Live apps/stw. Gibbous Moon clearing the ridge, 2026-10-28. Check whether terrain masks the optical halo.
+- blanche/blanche-lunar-04-behind.jpg | Live apps/stw. Gibbous Moon clearing the ridge, 2026-10-28. Check whether terrain masks the optical halo.
+- blanche/blanche-lunar-04-rising.jpg | Live apps/stw. Gibbous Moon clearing the ridge, 2026-10-28. Check whether terrain masks the optical halo.
+- blanche/blanche-lunar-05-control.jpg | Live apps/stw. Behind the ridge. Control has no disc glare. Comparing terrain shadows and the limb breaking the horizon.
+- blanche/blanche-lunar-05-partial.jpg | Live apps/stw. Behind the ridge. Control has no disc glare. Comparing terrain shadows and the limb breaking the horizon.
+- blanche/blanche-lunar-05-shadows.jpg | Live apps/stw. Behind the ridge. Control has no disc glare. Comparing terrain shadows and the limb breaking the horizon.
+- blanche/blanche-lunar-06-above.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
+- blanche/blanche-lunar-06-behind.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
+- blanche/blanche-lunar-06-rising.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
+- flow/flow-01-0.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-1.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-10.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-11.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-12.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-13.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-14.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-15.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-2.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-3.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-4.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-5.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-6.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-7.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-8.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-9.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-02-1.mp4 | Live fixed baseline at 1080p50. 1 rapids, 5 alpine chute, 12 lowland. L40S shader p99 0.288 / 0.294 / 0.150 ms before correction.
+- flow/flow-02-12.mp4 | Live fixed baseline at 1080p50. 1 rapids, 5 alpine chute, 12 lowland. L40S shader p99 0.288 / 0.294 / 0.150 ms before correction.
+- flow/flow-02-5.mp4 | Live fixed baseline at 1080p50. 1 rapids, 5 alpine chute, 12 lowland. L40S shader p99 0.288 / 0.294 / 0.150 ms before correction.
+- flow/flow-03-1.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-03-12.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-03-2.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-03-5.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-03-8.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-05-1.jpg | Live. Baseline with explicit creek clasts (1), evaluating coverage, contact and whitewater before changes.
+- flow/flow-05-12.jpg | Live. Baseline with explicit creek clasts (1), evaluating coverage, contact and whitewater before changes.
+- flow/flow-05-5.jpg | Live. Baseline with explicit creek clasts (1), evaluating coverage, contact and whitewater before changes.
+- flow/flow-05-8.jpg | Live. Baseline with explicit creek clasts (1), evaluating coverage, contact and whitewater before changes.
+- flow/flow-06-1.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-06-12.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-06-2.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-06-5.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-06-8.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-07-1.jpg | Live. Explicit clasts induce a bow crest, lateral deflection, contact shade and turbulent wake.
+- flow/flow-08-5.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-08-6.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-08-7.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-08-8.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-08-9.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-09-0.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-1.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-2.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-3.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-4.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-5.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-6.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-7.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-8.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-10-brink.mp4 | Live 50 fps orbit at the Blanche outlet. Gravity sheets on, clast generator off to isolate terrain contact.
+- flow/flow-11-5.jpg | Live. Impact spray, streamers and attenuated clasts near the survey break.
+- flow/flow-11-7.jpg | Live. Impact spray, streamers and attenuated clasts near the survey break.
+- flow/flow-11-8.jpg | Live. Impact spray, streamers and attenuated clasts near the survey break.
+- flow/flow-11-9.jpg | Live. Impact spray, streamers and attenuated clasts near the survey break.
+- flow/flow-12-5.jpg | Live. Jet groups strike a wet rock face at staggered positions. Foam filtered using chute incidence.
+- flow/flow-12-7.jpg | Live. Jet groups strike a wet rock face at staggered positions. Foam filtered using chute incidence.
+- flow/flow-12-8.jpg | Live. Jet groups strike a wet rock face at staggered positions. Foam filtered using chute incidence.
+- flow/flow-12-9.jpg | Live. Jet groups strike a wet rock face at staggered positions. Foam filtered using chute incidence.
+- flow/flow-13-1.jpg | Live. Refracted cobbles in fast shallow water. Channel bed shaded by direct sun and sky through the water column.
+- flow/flow-13-2.jpg | Live. Refracted cobbles in fast shallow water. Channel bed shaded by direct sun and sky through the water column.
+- flow/flow-13-3.jpg | Live. Refracted cobbles in fast shallow water. Channel bed shaded by direct sun and sky through the water column.
+- flow/flow-13-4.jpg | Live. Refracted cobbles in fast shallow water. Channel bed shaded by direct sun and sky through the water column.
+- flow/flow-14-0.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-1.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-10.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-11.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-12.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-13.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-2.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-3.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-4.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-5.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-6.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-7.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-8.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-9.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-16-0.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-1.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-10.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-12.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-2.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-5.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-7.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-8.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-9.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-17-1.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-12.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-2.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-3.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-4.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-5.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-19-wide.mp4 | Live. Eight second arc past the Blanche outlet, simulated gravity sheets and impact spray, recorded at 50 fps.
+- flow/flow-20-rapid.mp4 | Live. Advancing upstream along Big Cottonwood Creek. Bow crests, clear pockets, refracted gravel and eddies around exposed stones. Recorded at 50 fps.
+- flow/flow-21-tributary.mp4 | Live. The shallow 1.7 m tributary carries much less foam than the main channel, and stones break the surface. Recorded at 50 fps.
+- flow/flow-24-drop.mp4 | Live. Clear 62 degree sweep at the Blanche brink, keeping the falling stream in view. Recorded at 50 fps.
+- flow/flow-23-1.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-23-12.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-23-5.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-26-1.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-26-12.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-26-5.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- runoff/runoff-01-bank.jpg | Live apps/stw. Prescribed spring rain test, three terrain types, first solver.
+- runoff/runoff-01-cliff.jpg | Live apps/stw. Prescribed spring rain test, three terrain types, first solver.
+- runoff/runoff-01-soil.jpg | Live apps/stw. Prescribed spring rain test, three terrain types, first solver.
+- runoff/runoff-02-bank.jpg | Live apps/stw. Dry control, same light and camera as 01.
+- runoff/runoff-02-cliff.jpg | Live apps/stw. Dry control, same light and camera as 01.
+- runoff/runoff-02-soil.jpg | Live apps/stw. Dry control, same light and camera as 01.
+- runoff/runoff-03-bank.mp4 | Live apps/stw. Initial 14 L/s spring releases for 8 s and drains onto shore. 720p50, diagnostic.
+- runoff/runoff-04-creek.jpg | Live apps/stw. First bank and channel clasts on v2 with object occlusion, three reaches.
+- runoff/runoff-04-fall.jpg | Live apps/stw. Channel clast trial, three reaches, first object occlusion.
+- runoff/runoff-04-river.jpg | Live apps/stw. Channel clast trial, three reaches, first object occlusion.
+- runoff/runoff-05-bank.mp4 | Live apps/stw. Runoff with rough flow, mobilized whitewater and remnant dampness, 14 L/s for 8 s.
+- runoff/runoff-06-creek.jpg | Live apps/stw. Water level dampening on river rocks, revised flow and aeration.
+- runoff/runoff-06-fall.jpg | Live apps/stw. Water level dampening on river rocks, revised flow and aeration.
+- runoff/runoff-06-river.jpg | Live apps/stw. Water level dampening on river rocks, revised flow and aeration.
+- runoff/runoff-07-delta.jpg | Live apps/stw. Regional river mouth control. Jordan and Great Salt Lake, no mixing response.
+- runoff/runoff-07-low.jpg | Live apps/stw. Regional river mouth control. Jordan and Great Salt Lake, no mixing response.
+- runoff/runoff-07-oblique.jpg | Live apps/stw. Regional river mouth control. Jordan and Great Salt Lake, no mixing response.
+- runoff/runoff-08-delta.jpg | Live apps/stw. Test of lake depth taking priority over submerged river segments.
+- runoff/runoff-08-low.jpg | Live apps/stw. Test of lake depth taking priority over submerged river segments.
+- runoff/runoff-08-oblique.jpg | Live apps/stw. Test of lake depth taking priority over submerged river segments.
+- runoff/runoff-09-creek.jpg | Live apps/stw. Channel stones queried at terrain height. Water now turns and builds up on the upstream face.
+- runoff/runoff-09-fall.jpg | Live apps/stw. Channel stones queried at terrain height. Water now turns and builds up on the upstream face.
+- runoff/runoff-09-river.jpg | Live apps/stw. Channel stones queried at terrain height. Water now turns and builds up on the upstream face.
+- runoff/runoff-10-dirt.jpg | Live apps/stw. Ground-level views of a shore source, dirt and rock runoff in a downpour. Controlled discharges.
+- runoff/runoff-10-face.jpg | Live apps/stw. Ground-level views of a shore source, dirt and rock runoff in a downpour. Controlled discharges.
+- runoff/runoff-10-shore.jpg | Live apps/stw. Ground-level views of a shore source, dirt and rock runoff in a downpour. Controlled discharges.
+- runoff/runoff-10-side.jpg | Live apps/stw. Ground-level views of a shore source, dirt and rock runoff in a downpour. Controlled discharges.
+- runoff/runoff-11-inlet.jpg | Live apps/stw. First survey of inland lake and river overlap, before sediment mixing.
+- runoff/runoff-12-north.jpg | Live apps/stw. Seasonal receiving areas. Survey before applying the optical mixing experiment.
+- runoff/runoff-12-pond.jpg | Live apps/stw. Seasonal receiving areas. Survey before applying the optical mixing experiment.
+- runoff/runoff-12-south.jpg | Live apps/stw. Seasonal receiving areas. Survey before applying the optical mixing experiment.
+- runoff/runoff-12-west.jpg | Live apps/stw. Seasonal receiving areas. Survey before applying the optical mixing experiment.
+- runoff/runoff-16-north.jpg | Live apps/stw. Optical mixing at submerged stretches. Bounded unrolled inlet test.
+- runoff/runoff-16-west.jpg | Live apps/stw. Optical mixing at submerged stretches. Bounded unrolled inlet test.
+- runoff/runoff-17-dirt.jpg | Live apps/stw. Thin films expose individual grains. Compare with 10 under the same rain and spring conditions.
+- runoff/runoff-17-face.jpg | Live apps/stw. Thin films expose individual grains. Compare with 10 under the same rain and spring conditions.
+- runoff/runoff-17-shore.jpg | Live apps/stw. Thin films expose individual grains. Compare with 10 under the same rain and spring conditions.
+- runoff/runoff-17-side.jpg | Live apps/stw. Thin films expose individual grains. Compare with 10 under the same rain and spring conditions.
+- runoff/runoff-18-after.jpg | Live apps/stw. Spring running with and without a local downpour. Rain strikes the water surface and thicker films.
+- runoff/runoff-18-before.jpg | Live apps/stw. Spring running with and without a local downpour. Rain strikes the water surface and thicker films.
+- runoff/runoff-18-wider.jpg | Live apps/stw. Spring running with and without a local downpour. Rain strikes the water surface and thicker films.
+- runoff/runoff-19-shower.mp4 | Live apps/stw. Lake Blanche. Rain impacts, an 18 L/s spring and a seven-second pulse, followed by surface drainage. Controlled weather forcing, no airborne rain.
+- runoff/runoff-20-creek.jpg | Live apps/stw. World-clock replay and post-optimization channel test with submerged cobbles, impact spray and stone wakes.
+- runoff/runoff-20-repeat.jpg | Live apps/stw. World-clock replay and post-optimization channel test with submerged cobbles, impact spray and stone wakes.
+- runoff/runoff-20-fall.jpg | Live apps/stw. World-clock replay and post-optimization channel test with submerged cobbles, impact spray and stone wakes.
+- runoff/runoff-20-river.jpg | Live apps/stw. World-clock replay and post-optimization channel test with submerged cobbles, impact spray and stone wakes.
+- runoff/runoff-21-bend.jpg | Live apps/stw. Jordan River. Test on a broad channel with fine sediment and slower flow, June morning.
+- runoff/runoff-21-ford.jpg | Live apps/stw. Jordan River. Test on a broad channel with fine sediment and slower flow, June morning.
+- runoff/runoff-21-glint.jpg | Live apps/stw. Jordan River. Test on a broad channel with fine sediment and slower flow, June morning.
+- runoff/runoff-21-valley.jpg | Live apps/stw. Jordan River. Test on a broad channel with fine sediment and slower flow, June morning.
+- runoff/runoff-22-bend.jpg | Live apps/stw. Broad river using the lake scene copy for on-screen bank reflections with depth rejection.
+- runoff/runoff-22-ford.jpg | Live apps/stw. Broad river using the lake scene copy for on-screen bank reflections with depth rejection.
+- runoff/runoff-22-glint.jpg | Live apps/stw. Broad river using the lake scene copy for on-screen bank reflections with depth rejection.
+- runoff/runoff-22-valley.jpg | Live apps/stw. Broad river using the lake scene copy for on-screen bank reflections with depth rejection.
+- runoff/runoff-23-bend.mp4 | Live apps/stw. Low approach along a 20 m Jordan River bend. Depth-tested bank reflection and cloudy sky enabled.
+- runoff/runoff-24-rock.mp4 | Live apps/stw. Five and a half seconds of imposed rain and local discharge. Watch the mobile film drain away from the wet ground.
+- runoff/runoff-25-dirt.mp4 | Live apps/stw. Five and a half seconds of imposed rain and local discharge. Watch the mobile film drain away from the wet ground.
+- runoff/runoff-26-shower.mp4 | Live apps/stw. Final four-cell rain impact shader with 1.72 m/s wind and an 18 L/s shoreline spring, then shutoff.

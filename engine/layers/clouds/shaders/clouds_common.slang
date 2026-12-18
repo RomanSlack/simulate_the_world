@@ -85,6 +85,7 @@ struct ClLayer
     float z1;      // top
     float sigma_l; // extinction of a fully cloudy column at profile 1 (0: layer empty)
     float icef;    // ice fraction
+    float3 shear;  // wind change across deck, or relative to middle for ice (ECEF m/s)
     float3 d;      // advection displacement (m, ECEF), wind x time since the snapshot
     float cu;      // clouds-0012: cumulus weight before the footprint fade (0: stratiform)
     float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m)
@@ -192,12 +193,14 @@ float cl_profile(float hn)
 // Layer state from its 10 interpolated fields (cover_lod0, cover, offset1, offset2, base,
 // top, water path, ice, wind_u, wind_v), the droplet radii, local east and north and the
 // time since the snapshot.
-ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, float3 nn, float dt, uint l, float land)
+ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, float3 nn, float dt, uint l, float land, inout float3 wind_below)
 {
     ClLayer L;
     L.tau = 0.0;
     // params word 27: CloudParams::fine_shapes (0 or 1)
-    L.cu = cl_pf(27u) * (l >= 2u ? 1.0 : cl_smoothstep(0.3, 0.6, land) * (1.0 - cl_smoothstep(0.6, 0.9, v[1])));
+    // The baked path also reads L.cu when estimating ice fraction.
+    float convective = cl_smoothstep(0.3, 0.6, land) * (1.0 - cl_smoothstep(0.6, 0.9, v[1]));
+    L.cu = cl_pf(27u) * (l >= 2u ? 1.0 : convective * (1.0 - cl_smoothstep(0.08, 0.32, v[7])));
     L.sig1 = 1.5 * CL_CU_LWC1 / (1000.0 * r_liq);
     L.c0 = v[0];
     L.cc = v[1];
@@ -205,7 +208,10 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     L.z0 = v[4];
     L.z1 = v[5];
     L.icef = v[7];
-    L.d = (e * v[8] + nn * v[9]) * dt;
+    float3 wind = e * v[8] + nn * v[9];
+    L.shear = l == 0u ? float3(0.0) : wind - wind_below;
+    wind_below = wind;
+    L.d = wind * dt;
     L.sigma_l = 0.0;
     if ((L.cc <= 0.0 && L.c0 <= 0.0) || L.z1 <= L.z0) return L;
     float w = v[6] * 1e-3;
@@ -214,6 +220,16 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     L.sigma_l = tau / ((L.z1 - L.z0) * CL_PROFILE_INTEGRAL);
     L.tau = tau;
     return L;
+}
+
+// Estimate shear from the two layer centres. Never extrapolate beyond
+// the measured difference when the layers overlap or are out of order.
+void cl_deck_shear(inout ClLayer low, inout ClLayer mid)
+{
+    float dz = 0.5 * ((mid.z0 - low.z0) + (mid.z1 - low.z1));
+    float3 dv = low.z1 > low.z0 && mid.z1 > mid.z0 && dz > 0.0 ? mid.shear : float3(0.0);
+    low.shear = dv * saturate((low.z1 - low.z0) / max(dz, 1.0));
+    mid.shear = dv * saturate((mid.z1 - mid.z0) / max(dz, 1.0));
 }
 
 // clouds-0012: octave sample without its amplitude.
@@ -277,23 +293,25 @@ float cl_cumulus_sigma(float e, float billow_m, float billow_coarse, float hz, f
     // Lift only inside the macro outline (density.rs): edge lifts pinched off spiky islands.
     if (bv > 0.0) bv *= cl_smoothstep(0.0, CL_CU_TOP_LIFT_IN, s0);
     float top = min(top0 + CL_CU_TOP_BILLOW * wv * max(bv, -0.4 * top0), thick);
-    // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
-    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + 0.06 * max(billow_m, 0.0);
+    // Use the same filtered billows as the side wall. Entrained air
+    // lifts the margin between lobes. Limit erosion in shallow columns.
+    float lift = cl_smoothstep(-510.0, 650.0, -billow_coarse - 2.6 * (billow_m - billow_coarse));
+    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + min(460.0, 0.42 * top0) * lift;
     float m = min(top - hz, hz - base);
     float edge = cl_smoothstep(0.0, max(1.5 * fp, 8.0), m);
     if (edge <= 0.0) return 0.0;
-    return sig1 * pow(max(hz, 20.0) / 1000.0, 2.0 / 3.0) * edge;
+    return sig1 * pow(max(hz - base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
 }
 
 // density.rs sheet_sigma (high layer).
-float cl_sheet_sigma(float e, float billow_m, float h, float z0, float z1, float fp, float tau)
+float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float fp, float tau)
 {
-    float s = e / CL_CU_GRAD + 0.5 * billow_m;
-    if (s <= 0.0) return 0.0;
     float hh = 0.5 * min(z1 - z0, 2000.0);
-    float half_t = min(hh, 0.25 * s);
-    float m = half_t - abs(h - (z0 + hh));
-    return tau / 500.0 * cl_smoothstep(0.0, max(1.5 * fp, 100.0), m);
+    float half_t = min(0.84 * hh, 250.0 + 0.56 * hh * cl_smoothstep(0.0, 0.8, e));
+    float center = z0 + hh + clamp(lift_m, half_t - hh, hh - half_t);
+    float ramp = min(max(100.0, 1.5 * fp), half_t);
+    float mask = cl_smoothstep(-CL_NU, CL_NU, e);
+    return tau * mask * cl_smoothstep(0.0, ramp, half_t - abs(h - center)) / (2.0 * half_t - ramp);
 }
 
 // Extinction of layer l at height h, offset o from the anchor, column offset dcov_geom
@@ -308,25 +326,80 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
+    // Mixed-phase decks retain the column water path and ice fraction.
+    // Blend out before coverage octaves alias, including on the sun ray.
+    // Losing billow detail must not turn mixed-phase decks into liquid cumulus.
+    float cold = l < 2u ? cl_pf(27u) * cl_weight(500.0, fp) * cl_smoothstep(0.08, 0.32, L.icef) : 0.0;
     float wcu = L.cu * cl_weight(1000.0, fp);
-    float strat = 0.0;
-    if (wcu < 1.0)
+    // Keep the broad ice tilt while the coverage octaves resolve.
+    // Only the small bend disappears with the detailed sheet.
+    float bend = 0.0;
+    float3 shift = L.d;
+    if (l == 2u && L.cu > 0.0 && fp < 4000.0)
     {
-        float cov = cl_coverage(l, dcov_geom - L.d, L.c0 * prof, L.cc * prof, L.off, fp);
-        if (cov > 0.0) strat = L.sigma_l * cov * cl_erosion(l, o - L.d, fp);
+        float z = saturate((h - L.z0) / min(L.z1 - L.z0, 2000.0)) - 0.5;
+        float3 travel = L.shear * (3000.0 * z);
+        float3 drift = travel * rsqrt(1.0 + 24.0 * z * z + dot(travel, travel) / (3800.0 * 3800.0));
+        shift += drift;
+        if (wcu > 0.0)
+        {
+            uint oct = CL_OCT + (21u + l * 8u) * CL_OCT_WORDS;
+            bend = cl_octave_raw(oct, o - L.d);
+            shift += 0.32 * wcu * bend * cross(normalize(cl_pf3(0u) + o), drift);
+        }
+    }
+    float strat = 0.0;
+    if (wcu < 1.0 && cold < 1.0)
+    {
+        float cov = cl_coverage(l, dcov_geom - shift, L.c0 * prof, L.cc * prof, L.off, fp);
+        if (cov > 0.0) strat = L.sigma_l * cov * cl_erosion(l, o - shift, fp);
+    }
+    if (cold > 0.0)
+    {
+        // Keep the large-scale tilt finite. Advect the two detail fields
+        // at quarter and three-quarter height so each keeps its bandwidth.
+        float3 adv = L.d + L.shear * (l == 0u ? 0.0 : 90.0 * (hn - 0.5));
+        float3 slip = L.shear * (0.25 * cl_pf(15u));
+        float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off);
+        float b = cl_erosion(l, o - adv + slip, fp) - 1.0;
+        float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
+        // A local, wind-sheared cloud top inside the sounding's upper bound.
+        // Compress the profile and compensate the shorter optical path.
+        float coarse;
+        float billow = cl_billow(l, o - adv - slip, fp, coarse);
+        float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
+        float depth = cl_smoothstep(0.08, 1.18, ex);
+        float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
+        // Thick cores condense lower. Filtered 3D billows leave ragged shreds
+        // below the main deck. Bound the base so the two ramps cannot overlap.
+        float base = clamp(0.16 * (1.0 - depth) - 0.55 * relief - 0.20 * b, 0.0, min(0.22, cap - 0.235));
+        float rim = cl_smoothstep(base, base + 0.15, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
+        float gain = CL_PROFILE_INTEGRAL / (cap - base - 0.1175);
+        strat = lerp(strat, L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b), cold);
     }
     float cu = 0.0;
     if (wcu > 0.0)
     {
-        float ex = cl_cover_excess(l, dcov_geom - L.d, L.cc, L.off);
-        // Gate below the largest billow push (0.8 x sum of amplitudes = 652 m = 0.222 in e):
-        // a gate the billows can cross cuts clouds along a coverage contour.
-        if (ex > -0.25)
+        float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
+        if (l == 2u)
         {
+            cu = cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, L.tau);
+            if (cu > 0.0)
+            {
+                // Project the shear onto a common plane. The three filtered
+                // erosion taps replace eight isotropic billow octaves.
+                float center = L.z0 + 0.5 * min(L.z1 - L.z0, 2000.0);
+                float3 air = o - shift - normalize(cl_pf3(0u) + o) * (h - center);
+                float streak = cl_erosion(l, air, fp) - 1.0;
+                cu *= clamp(1.0 + 5.0 * streak, 0.03, 1.97);
+            }
+        }
+        else if (ex > -0.25)
+        {
+            // Below the largest billow push (652 m = 0.222 in e).
             float bc;
-            float b = cl_billow(l, o - L.d, fp, bc);
-            cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)
-                         : cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
+            float b = cl_billow(l, o - shift, fp, bc);
+            cu = cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
         }
     }
     float vs = strat * (1.0 - wcu);

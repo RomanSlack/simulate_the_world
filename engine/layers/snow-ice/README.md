@@ -2,7 +2,7 @@
 
 **Maturity:** M1 (Specced), with a first measured cover in `apps/stw --snow` (path to M2; over its proposed budget, see Budgets)
 **Bands:** B0-B5
-**Depends on:** `core-coords` (world date, `SimTime`; ADR 0020 proposed), `procgen-core` (seeds, `gnoise3`, ADR 0009), `render-core` (`vis.depth`), `pipeline/snow` (measured fields), `ecology` (canopy gap fraction; placeholder table today), `terrain` (heights, slope; through `vis.depth` today), `materials` (surface detail and BRDF, ADR 0018, not yet)
+**Depends on:** `core-coords` (world date, `SimTime`; ADR 0020 proposed), `procgen-core` (seeds, `gnoise3`, ADR 0009), `render-core` (`vis.depth`), `pipeline/snow` (measured fields), `ecology` (canopy gap fraction; placeholder table today), `terrain` (heights, slope; through `vis.depth` and `terrain.normal`), `materials` (surface detail and BRDF, ADR 0018, not yet)
 **Depended on by:** `ecology` (land composite `s_vis`), `atmosphere` (regional ground albedo, ADR 0016), `terrain` / material resolve (snow over the land albedo), later `trees-conifer` (snow on branches), `water-lakes` (lake ice), `lighting-gi`
 
 ## Purpose
@@ -130,3 +130,95 @@ Proposed contract per planet-fixed cell (for `ecology`, `trees-conifer`, `materi
 - 2026-12-11: `snow-ice-0001` (claude-agent-snow1). M0 to M1. World date ADR 0020 (Proposed). `pipeline/snow` (SNODAS, MODIS, IMS fetchers, field builder with fit and scores). Crate `stw-snow-ice`: field, `snow_ice.cover` pass, CPU twins, tests (footprint mean 0.016, gnoise3 RMS 0.3046). `apps/stw --snow`. Fields for 2026-12-07T20:30 (fresh-snow scene) and 2012-06-25T21:00 (Valley View). Cover MAE 0.180 vs MODIS held out; 4070 SUPER 0.23 / 0.51 ms p50 / p99 at the ground (over the proposed 0.15). Gallery 910 to 913.
 - 2026-12-12 (snow-ice-0003): the conifer stand reads `snow_ice.ground` (ADR 0038 point 2): it solves and pins snow-free as before, then lerps every ground term to the snow albedo by the cover before canopy and loads crowns by 0.5 x the interception share. Deciduous stand communities and the explicit broadleaf trees are leaf-off from the world date (point 4; trees-broadleaf-0003). Grass under snow: leaves shorter than 2 depths lodge, 30% of culms stand, explicit stems fade 5 to 40 m (assumptions, to climb against references). Alpenglow range band dark_share 0.238 to 0.046, sun_shade 5.29 to 3.10 (photos 1.9 to 2.7), shade_blue 1.10 to 1.87 (photos 1.3 to 2.1). Summer frames unchanged within noise at --warm 400. Low-sun sun colour vs libRadtran: filed as atmosphere-0016 and 0017.
 - 2026-12-12 (snow-ice-0006): drift tails and mounds behind emergent grass tufts (ADR 0038 amendment 1). grass publishes `grass.emergent`; snow-ice bakes a 1024^2 x 0.08 m drift height map once per grass anchor. Tails are 12 H long (sourced range 0 to 35 H), capped at 3 m, 0.4 H deep, along the storm's two drift winds (KSLC, pipeline/snow/storm_wind.py). L40S timing (exclusive, clocks checked): per-pixel cost within noise (+0.008 ms p50 on snow_ice.cover); the bake is about 0.8 to 1.3 ms in the one frame after each re-anchor, which is a hitch for fast flight. Next if it shows in p99: bake in row slices over 4 frames.
+
+### 2026-12-13. Event accumulation and melt (snow-ice-0007, experimental)
+
+[ADR 0053](../../docs/decisions/0053-storm-cycle.md) proposes a shared event
+for the ground, vegetation and [airborne snow](../weather/README.md). Use
+--snow with STW_SNOW_EVENT=layers/snow-ice/tools/thaw.json at 2012-06-25T17:00
+for the accelerated example. See the [model, units and controls](../../docs/research/snow-storm-0007.md).
+Storm::at returns a Snapshot of two columns, canopy load, current and
+deposition wind, solid rate and temperature. The measured survey remains
+independent. No change to the reference budget or maturity.
+
+| Test | Result |
+|---|---:|
+| Water residual per step in thaw and refreeze fixture | below 1e-9 mm |
+| Peak test depth at hour 9 | 124 mm |
+| Shaded vs exposed depth at hour 36 | 9 vs 0 mm |
+| L40S 1080p forest trial 08, warm p99 cover off vs event | 0.258 vs 0.527 ms |
+| Same trial, warm p99 airborne pass | 0.049 ms |
+
+The opt-in path costs more at partial cover. The quick replay matched all
+three paths but missed the clock gate. Full Dive qualification is open.
+
+2026-12-13. Proposed ADR 0057 adds liquid rate, solar fraction and integrated
+particle travel to storm samples. The particle clock runs at playback speed
+while the pack follows the accelerated forcing. The gust path begins after
+snowfall has stopped. See layers/weather for presets and limitations.
+
+### 2026-12-13. Walking snow
+
+The drift grid carries a porous tuft footprint for contact and short
+directional occlusion. The analytic noise derivative already divides
+by octave size. Multiply by 256 lattice units per metre to convert
+to physical slope. Grove 88 uses gain 1.0, replacing the front's 2.1
+compensation. The slope change applies to all relief-enabled snow.
+Verify other events before promotion. Relief remains a shading effect.
+
+### 2026-12-13. Close snow response
+
+ADR 0060. In the 30 cm bare patch, grove 99 to 100, centre high-pass
+standard deviation increased from 0.722 to 2.106 gray levels while mean
+luma went from 118.90 to 119.28. Three filtered bands and a broad direct
+term. Grove 103 adds a 1.95 mm band near the observer. The smallest
+band cannot substitute for actual individual crystal geometry.
+
+### 2026-12-13, winter contact (proposed ADR 0061)
+
+The ground pass reads terrain.normal as well as vis.depth. Where the
+depth normal has up component below 0.65 but the terrain slope gives
+above 0.85, use terrain.normal for shedding and lighting. In the low
+backlight walk this reduced dark components larger than 3000 pixels from
+90 frames to 5 out of 420. This diagnostic includes blades and follows a
+slightly different track after the crouch speed correction. Compare
+grove-110 and 120. The vertical faces still affect sky visibility.
+
+### 2026-12-13. Wind bed and contact prototype, ADR 0062
+
+The live app passes grounded walking state, facing and storm history to
+`SnowIce::prepare_bed`. A 512 by 512 grid with 25 mm spacing resolves
+signed displacement, footprint compression, wind transfer and shelter.
+The mesh follows this field out to 4 m and fades back to the original
+surface by 6 m. Snow lighting uses a filtered slope across triangles,
+a footprint-filtered tread, pressure-dependent attenuation and a broad
+specular lobe. The grid precedes terrain. Grass placement can run before
+it because placement reads height data independently of the depth pass.
+
+The input storm integrates temperature, liquid content and wind over
+five-minute intervals. The bed is a bounded procedural approximation
+using the net transport direction, loose-snow exposure and a difference
+of upwind and local fields. It is not a mass-conserving solver. Particles
+read the surface at launch. Individual landing impacts do not update it.
+Footprints use distance along the path, alternating sides, varying roll
+and crust failure. Up to 4096 contacts are retained in memory. The newest
+64 within 18 m are available to the shader. Leaving the ground breaks the
+path. Time reversal clears history. No disk save or collision feedback.
+
+Evaluation references include [snow bedform photos](https://csdms.colorado.edu/w/images/Kochanski_CSDMS_POSTER_May2018.pdf),
+[wind-aligned erosion](https://www.hko.gov.hk/en/education/weather/meteorology-basics/00139-sastrugi.html),
+[snow optics](https://nsidc.org/learn/parts-cryosphere/snow/science-snow)
+and a [low-angle trail](https://www.svenskakyrkan.se/bilder/ikon/5001-Nationella-bilder/1227803.jpg?doprocessing=1&w=800).
+These informed appearance. Coefficients are estimates, not field fits.
+
+For contact regression use the valley preset with
+`layers/weather/front/tracks.txt` at 51 degrees. Compare 127 (faceted),
+128 (filtered), 131 (tread), 135 (pressure variation, capture drops).
+The 1080p tuft walk on L40S measured 0.0273 ms p99 for the new pass in
+138. The whole scene measured 9.348 ms GPU p99 vs 9.277 before in 124.
+
+2026-12-13, proposed ADR 0065. `SnowField::path_for_instant` exposes the existing nearest dated field selection without raster I/O. The Wasatch clock now reuses 20130201T1500 across the sunset to sunrise jump. The redundant 2.98 s rebuild in flight 14 disappeared in flights 16 and 17.
+
+### 2026-12-13, shared surface wind (weather-0006, review)
+
+Storm snapshots integrate signed horizontal displacement separately from scalar travel and the mobile snow budget. The final wind continues advancing transport after precipitation ends. The settled pack remains unchanged. A one-second linear reversal from +4 to -4 m/s should give zero net displacement and 2 m of travel. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).

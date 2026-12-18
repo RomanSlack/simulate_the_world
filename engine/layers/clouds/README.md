@@ -424,3 +424,159 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
   - **Rejected / diagnostic.** `thick=1` at orbit is darker, not brighter (Nubis density probability is tiny at coarse density). The square at 300 km over Colorado and the blurry eastern Uintas are terrain outside the Dive data region (present with clouds off), not clouds-0014; the scorecard spot moved to the Dive target.
   - **Still wrong.** No organisation between 28 and 8 km (uniform 8 km blobs where MODIS has ridge-aligned cumulus): ADR 0041. Soft blob edges at 60 and 10 km. The 60 vs 10 km cross-scale term is unreliable (49 cells, parallax of clouds at 6 km projected at 4 km). The scorecard's red channel still sees the engine's haze; MODIS true colour is Rayleigh-corrected.
 
+
+### 2026-12-12, clouds-0025, Olympus west evaluation
+
+Fine cumulus bases lift between lobes using the existing filtered 3D billow field. Keep lift below 42% of the dome and measure water growth above the local base. Trial 28 also projects incident solar flux by the cosine of the zenith angle near the base. The height blend is a hypothesis. Review still required outside this weather regime.
+
+June 25 21 UTC snapshot, June 26 00:15 UTC sun, Valley View profile, STW_CLOUDS_SETTINGS=thick=1,sun=7,vbase=0.38,diffk=0.18. Run tools/cloud_edges.py on the oblique reference directory and six-shot directories. On the 854 px sky bands the longest nearly horizontal edge averaged 272.5 px before, 155.5 px after and 160 px in the preview. This is sensitive to brightness and the window boundary. Top strip luma SD 43.8 to 29.5 vs 14.5 target. West flight intermediate mountain MAE 29.458 to 29.548, slightly worse. No promotion.
+
+### 2026-12-12, clouds-0026, fly through the independent-column transition
+
+On the Olympus orbit descent, cloud tops went dim as the footprint fell through 500 m. The march was turning off its multiple-scattering slab source at the same time it resolved fractional column coverage. Keep the top source until the cloud skin is resolved, fading over 16 to 256 m of footprint in log space. The angular gate leaves views looking up unchanged. Density and geographic placement are unchanged. Taper the outer 12 km of the direct shadow atlas into its clear border. Refresh the atlas in 80 ms of playback time during accelerated sunrise (4 slices at 50 fps, 8 at 100 fps).
+
+At 720p50 with the cinematic response, image p95 at 13.5 s rose from 126 to 188. The largest fraction changing by more than 25 grey levels after motion compensation at 18 to 22 s fell from 2.75% to 0.53%. Measured with OpenCV Farneback on 320 by 180 luma, cropping 8 pixels from each edge. This is a temporal diagnostic only. The dark blue cast under passing clouds is still visible in the final 1080p50 recording. All 25 cloud tests passed on L40S.
+
+### 2026-12-12, clouds-0026, orbit handover
+
+During the Olympus dawn flight, screen coverage resolved before the cloud-top light transport did. Keeping slab lighting as a function of physical footprint through that interval raised frame p95 luma at 13.5 s from 126 to 188. Tapering opacity over the outer 12 km of the shadow atlas avoids a visible square edge. The atlas now snaps around a 16 km local ECEF anchor so solar rotation moves its sampling lattice about a nearby point. The transition through an anchor boundary can still shift the sample phase.
+
+Evaluation uses the live Olympus path at 720p50 and a 320 by 180 luminance proxy with dense backward optical flow and an 8 px crop. At 18 to 22 s, comparing v19 with v22, the mean absolute residual difference between atlas publication frames and the other frames fell from 0.81 to 0.27 levels. From 22 to 23.5 s, the peak publication-frame fraction changing by more than 25 levels fell from 0.291 to 0.177 percent. These are self-consistency checks. Optical flow does not measure accuracy against a real cloud field.
+
+### 2026-12-13 clouds-0027, winter storm base
+
+For a controlled A/B, run `apps/stw` with `--clouds --clouds-profile valley-view --clouds-snapshot winter-overcast --clock-rate 1`, then substitute `winter-broken`. The two synthetic soundings supply cover, altitude, condensate path, ice fraction and winds. Their horizontally uniform meteorology bypasses the ERA5 calibration cache. The engine still generates local cloud structure, movement and optical effects from its seeded field. These are illustrative conditions, not hindcasts or local snow rates.
+
+* [WMO nimbostratus](https://cloudatlas.wmo.int/en/explanatory-remarks-nimbostratus.html) describes gaps within a diffuse, sun-obscuring deck and turbulent fragments beneath it. [A Utah winter mountain study](https://journals.ametsoc.org/view/journals/atsc/47/11/1520-0469_1990_047_1323_ioawms_2_0_co_2.xml) and [IPEX](https://ams.confex.com/ams/10Mountain/techprogram/paper_40673.htm) motivate varying ice and liquid proportions. [Alta storm images](https://www.fox13now.com/weather/alta-receives-over-2-feet-of-snow-passes-monthly-average) and [a second Alta scene](https://snowbrains.com/wp-content/uploads/2017/01/IMG_3069-min.jpg) show contrast falling away on upper slopes. These guided visual checks only.
+* A ray stopping at 1% transmission still showed the solar disc through deep cloud. The termination threshold now tightens continuously near the sun. In the fixed Sundial shot, peak 8-bit luma near the disc went from 255 to 189, then to 178 with the mixed-phase change. The sun remains visible through thin patches.
+* Low and mid layers on the fine path now shift from the liquid cumulus model toward sheared decks as ice fraction rises from 8% to 32%. The existing erosion field moves both margins, modulates extinction and breaks up coverage edges. The profile has nominal integral 0.7 before local modulation. It uses the column water path, without a claim of exact mass conservation after erosion. The added detail fades from 125 to 250 m footprint. No camera-relative placement or scene-specific coordinates in the model.
+* Fixed 1280x720 peak views in `gallery/2026-12-13/wintercloud/` use `--stand 40.606100,-111.692645,148,16 --eye 15 --fov 70 --utc 2013-02-01T17:40 --snow` with `STW_CLOUDS_SETTINGS=thick=1,sun=7,vbase=0.38,diffk=0.18`. Top 200 rows of overcast sky changed from luma SD 2.4 to 8.3. In broken cover the largest horizontal single-pixel step in those rows dropped from 10 to 6. The gap still looks soft, especially at distance. The accelerated clip holds the camera while weather advances at 15x. Across 300 frame pairs, mean absolute luma change per pair in the top 220 rows had median 0.32/255 and p99 0.70. Peak 1.59 coincided with the second video keyframe. First to last was 14.76.
+* L40S release tests passed, 27 tests. Across 1.6 million existing synthetic and ERA5 CPU/GPU probes, worst error was 0.600% of peak extinction. At 4900 m in the added 24 by 24 grid, 575 of 576 cloudy overcast samples and 429 of 430 cloudy broken samples changed by more than 0.00001 per metre over 20 s. Replaying time zero matched exactly. Both detail transition boundaries passed the continuity check.
+* Exclusive L40S, off desktop, 1920x1080, 9 s per fixed Sundial view, direct 128 steps and seven solar taps. At P0 2520 MHz the overcast and broken cases averaged 63.39 and 64.42 fps respectively, frame p99 19.00 and 19.00 ms, GPU p99 13.74 and 11.96 ms, clouds group p99 9.03 and 7.26 ms. This clears 30 fps on that scene but exceeds layer and total budgets. Cold GPU maxima of 150 and 168 ms include startup. A trial with the clipmap and 40 steps, four solar taps, blew out the overcast deck around the sun and changed gap placement. Rejected that configuration. These cost tests exclude concurrent new precipitation work.
+* The isolated `bench quick --layer clouds --clouds` retry, run `2026-12-13T16:17:00Z-nogit-quick-engine-252967`, repeated poses, leaves and draws on all three paths but failed clock validation. All 62 P0 samples were below 2500 MHz. The reference-machine gate remains open.
+* In a direct-density test with 48 far steps, four solar samples reproduced the washout even without the clipmap. Restoring seven solar samples at the same 48 steps brought the highlight back to 178. This matched the 128-step overcast sky to a mean absolute luma difference of 0.12/255 across the top 200 rows. At the minimum 30 m starting interval, doubling steps reach only 450 m with four samples versus 3810 m with seven. Keep the quality settings pending a broader motion test.
+
+2026-12-13, water-lakes-0018. Proposed [ADR 0055](../../docs/decisions/0055-water-sky.md).
+CloudState::sky_directions exposes 16 cosine rings by 16 east-to-north
+azimuths. Each entry holds cloud radiance RGB and transmittance from the
+existing sky readback. The grid clears with sky history. The lake can also
+read clouds.radiance after reconstruction for detailed visible directions.
+
+2026-12-13. ADR 0057 trial for synthetic storm playback. The GPU field
+uses parameter word 28 to scale both cover bands and water path. The app
+matches this in its lighting column and disables cached density for the
+moving deck. Default scale 1 retains the ordinary snapshot. See
+layers/weather/README.md for the local-shadow tradeoff.
+
+### 2026-12-13 Wasatch formation and accelerated shadows
+
+[Research and repro](../../docs/research/wasatch-upslope.md). The synthetic
+wasatch-upslope case requires the derived N40 W112 flow surface. Keep
+clip=0. Its GPU terrain conditioning is specific to this experiment.
+Grove-33 tests the general top lighting change separately on ERA5.
+
+The general shadow pass switches above 0.25 simulated seconds per frame to
+a 256-square march every frame and returns at 0.10 or below. The 1024-square
+published texture still covers 96 km. Interpolate transmittance after the
+march. Keep the normal sliced path at ordinary speed. The trade is softer
+shadow edges and a larger minimum scratch allocation (3 MiB instead of
+0.75 MiB at default slices). The previously completed map is still published
+one frame later. Compare clips with tools/upslope/shadow_steps.py.
+
+| Lower-frame measurement at 60x | Valley 37 to 40 | Crest 38 to 41 |
+| --- | --- | --- |
+| Change at old update frames divided by neighboring change | 3.350 to 0.801 | 1.535 to 0.901 |
+| Peak absolute mean luma change, 8-bit | 1.076 to 0.510 | 3.656 to 1.537 |
+
+This measures periodic stepping in the encoded video. It includes moving
+clouds. It is not a reference shadow accuracy test.
+
+### East approach study, 2026-12-13
+
+The [winter walk](../weather/README.md) uses the synthetic wasatch-east
+snapshot. Its regional curtain, shelf and ice shield move west at a
+prescribed front speed of 13 m/s with differential internal advection.
+The GPU density and terrain shadow use the same boundary. The sun
+estimate for the powder uses the layer midpoint projection and ignores
+small folds. Use clip=0. See [ADR 0058](../../docs/decisions/0058-winter-front.md).
+
+### 2026-12-13. Winter skyline
+
+A terrain-clipped ray used in the 3 by 3 history clamp admitted clear
+sky above a cloud-backed crest. Reject it for sky rays. If all four
+half-resolution taps hit terrain, search one extra ring for sky.
+At frame 30 of grove-53 and 55, the median local blue excess over the
+crest fell from 17 to 0 code values. The sample is 310 columns from
+x 790, at the original maximum B minus R in rows 255 through 364,
+relative to 14 pixels higher. This is one matched 1080p view.
+
+### 2026-12-13 | Backlit boundaries
+
+Trial sky-08 includes local density in the first light-path interval
+near forward scattering. This limits light leaking through a thin skin
+when the first midpoint is clear. The ambient estimate returns diffuse
+sky via ground albedo and exposes a larger fraction of the hemisphere
+on thin sun paths. See sky-11 for a 32 degree view through broken clouds.
+The steady rim frame changed only slightly, upper-band mean 55.74 to
+55.89. The larger change during twilight comes from overlapping sources.
+
+L40S 1080p, the 12 second 480x valley dusk replay, GPU lock and
+2520 MHz after warmup. Run 10 averaged 58.52 FPS with GPU p99
+13.78 ms. Run 12 with STW_CLOUDS_SETTINGS=far=72,interleave=4
+averaged 77.72 FPS with GPU p99 10.77 ms. Both exceeded 10 ms.
+Kept the regular profile. In a 960 by 460 sky crop the 95th percentile
+of mean absolute temporal second differences grew from 3.90 to 4.15
+in encoded luma units. This includes motion and encoder noise.
+
+### 2026-12-13, valley-view-0022
+
+CloudParams v3 changes the mixed-phase profile in the fine path. Wind-sheared coverage excess sets the broad cap. The filtered billow field perturbs it within the sounding, and the layer gain compensates for shortening the profile. A 210 m optical path estimates scattering probability for mixed-phase crests. This is a rendering approximation. The upper ice sheet is separate.
+
+The winter regression samples the middle layer alone in 576 columns with 60 heights each. The P90 to P10 height spread was 1296 m at the 0.001/m extinction threshold. Mean column optical depth was 93.7% of the sounding target. CPU/GPU comparison passed at 30,000 points per case. See ADR 0066 and the flight log in apps/stw. The first pass raised spatial standard deviation from 2.46 to 25.03 gray levels between flights 19 and 22, averaging frames 30 to 149 over x 60 to 259 and y 88 to 153 at 320x180. This measures visible structure only. Review flight 25 for the subsequent cap adjustment.
+
+### 2026-12-13, wind shear within a mixed-phase deck
+
+The earlier 90 s tilt displaced the middle deck with height but translated its entire shape rigidly. In density v4, use the low and middle wind difference divided by layer centre spacing. Scale by each layer depth, capped at the full difference where layers overlap. Empty or inverted intervals give no differential motion. Sample the erosion field at the inferred quarter-height velocity and the crown field at three-quarter height. The coverage field retains its central wind and finite tilt. Keeping a single velocity per detail field avoids stretching individual noise octaves indefinitely.
+
+This is a two-speed approximation. The fields both affect extinction and can overlap vertically. It does not solve storm dynamics. For the wasatch-east shelf, the prescribed eastward speeds in m/s are -13.5 at the base, -14 at the centre and -14.5 at the crown. Check stills 120 simulation seconds apart for 120 m of relative displacement. No extra noise fetches. See `tests/shear.rs` for the isolated stationary low deck test.
+
+### 2026-12-13, mixed-phase cloud bases and phase through distance (clouds-0030)
+
+[WMO on Nimbostratus](https://cloudatlas.wmo.int/en/explanatory-remarks-nimbostratus.html) describes turbulent fragments in moist air below the deck. As a visual approximation, lower the condensation level where filtered billows and coverage excess are high. Keep the ramps apart and divide by the full profile integral. Its minimum is 0.1175, half the sum of the ramp widths. A 0.30 floor lost water in thin portions. Keep the mixed-phase type independent of the detail fade. Otherwise the broken deck becomes liquid cumulus near a 250 m footprint.
+
+The winter regression checks 576 columns times 60 heights of the middle deck, before the regional front mask. The first and last 0.001/m crossings define the base and top at a 20 m footprint. Ratios are integrated extinction divided by the sounding target. Across the six footprints the largest absolute ice fraction error stayed below 0.000001. The earlier broken profile reached 0.620 error and 3.840 times the target at 250 m.
+
+| Sounding | Base P90-P10 m | Top P90-P10 m | 20 m | 125 m | 187.5 m | 250 m | 500 m | 4000 m |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| wasatch-east | 448 | 1296 | .993 | .989 | .989 | .991 | .989 | 1.000 |
+| winter-broken | 312 | 623 | 1.026 | 1.026 | 1.031 | 1.030 | 1.016 | 1.000 |
+
+Original east base spread was 199 m. Initial geometry alone changed little at range. In rows 315 through 431 of the 1600 by 900 live stills, mean absolute gray change was 0.454 of 255 for 143 to 145 and 0.447 for 144 to 146. Inspect a nearer transect before judging visual relief. These numbers precede the integral correction. The combined L40S parity run passed 30,000 points per case, with maximum absolute CPU/GPU extinction difference at most 0.301% of each case's peak. Reference Dive timing is pending.
+
+### 2026-12-13, regional east front
+
+The local sounding previously extended to a longitude discontinuity at the date line. [ADR 0070](../../docs/decisions/0070-regional-front.md) uses one distance weight per 0.25 degree node. Full local cover occupies 35 nodes. Another 387 taper to the background, leaving 1,037,818 nodes unchanged. These counts refer to the grid, not area. In the transition, blend mean water and ice mass before dividing by cover. The visible and shadow passes use the same function and weight in slice 7.w. CPU particle sunlight samples the same mask without local folds. The nominal radii of 80 and 280 km apply at nodes. Between them the hardware interpolates. The standalone wasatch-east sounding is clear outside its region. Use overlay_east_front on a calibrated background for global coverage.
+
+### 2026-12-13, clouds-0031, orbital descent and ice sheets
+
+The thick profile used two pixel footprints as its first cloud surface step. At orbital distances this could span several layers. The march now refines only when finer than its primary interval, stops refinement at that boundary and fades the additional sun samples by their stride. A fractional last step keeps earlier samples in place as the count changes. In a scalar 12 km shell test at 48 degree vertical FOV and 720p, changing the desired count from 7.99999 to 8.00001 shifted existing jitter-free midpoints by up to 1259.55 m before and 0.0284 m after, relative to shell entry. This tests sampling geometry only.
+
+Above the middle deck the 1 km detail octave no longer controls the large-scale shear. The ice sheet's former fixed 500 m denominator over-weighted deep cores and lost water at thin edges. Normalize by the support minus one ramp width and sample three filtered erosion bands on a common plane displaced by shear. The isolated 2 km layer in `tests/shear.rs` produced these mean vertical optical depths over a 144 by 144 grid.
+
+| Footprint and model | Calm | East shear | North shear |
+|---|---:|---:|---:|
+| 60 m, fixed path | 0.239 | 0.255 | 0.238 |
+| 60 m, integrated path | 0.537 | 0.556 | 0.533 |
+| 600 m, either | 0.528 | 0.533 | 0.521 |
+
+See the [storm and descent study](../../docs/research/wasatch-storm-descent.md). The L40S parity test passed 30,000 points per case. Still frames cannot establish absence of transient aliasing. Check oblique views through the ice and count transitions during descent. Reference desktop timing is pending.
+
+### 2026-12-13, clouds-0033, precipitation under the moving shelf
+
+The front's lowest layer samples the advecting middle shelf and its wind shear. The stronger cores continue below the weaker streamers. View and shadow marches evaluate the same fall path. The western edge must clip only the part of the column supplied by this storm. Weighting the edge by distance alone created a ring over otherwise clear ground, visible in [160](../../gallery/2026-12-13/orbit-160-shot-01030.jpg). Compare [170](../../gallery/2026-12-13/orbit-170-shot-01030.jpg). The test in winter.rs checks a clear background west of the front. The CPU solar estimate still omits the procedural folds and bends.
+
+See [the still comparisons and costs](../../docs/research/wasatch-storm-descent.md). The cloud shader uses an approximate fall velocity. The shaft shape does not predict surface rainfall.
+
+At high ice, the shortest light step now reuses the local extinction and blends to the midpoint from 30 to 60 m. Comparing runs 190 and 193 at 14 matched poses, the worst mean luma change was 0.151/255. The 9 to 12 km median cloud time went from 14.63 to 13.79 ms on L40S with variable clocks. Treat that as diagnostic. Compare [broken](../../gallery/2026-12-13/storm-198.jpg), [overcast](../../gallery/2026-12-13/storm-199.jpg) and [evening](../../gallery/2026-12-13/storm-200.jpg). Overcast still loses relief.
+
+2026-12-13, clouds-0035/36. The Wasatch shelf has wind-driven flanks. The proposed front_rain_edge observer query follows its leading folds at the cloud frame time. See ADR 0077 and docs/research/wasatch-storm-descent.md. L40S west walk 327 at 1080p measured clouds median 5.54 ms and p99 7.94 ms. Reference gate outstanding.

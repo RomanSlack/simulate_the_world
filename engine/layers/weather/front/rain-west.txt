@@ -1,0 +1,14 @@
+0.1 button left down
+0.3 key W down
+0.9 look 5 1
+1.6 look 12 1
+2.5 look 17 0
+5.3 look 12 -1
+6.3 look 5 -1
+7.0 look 0 0
+7.8 key W up
+8.1 look -4 0
+8.8 look -9 0
+10.8 look -4 0
+11.6 look 0 0
+13 quit

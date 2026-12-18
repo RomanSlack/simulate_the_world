@@ -77,6 +77,7 @@ pub const SPECIES: &[Species] = &[
     Species { code: "LECI4", name: "basin wildrye", green: [0.080, 0.120, 0.085], green_t: 0.10, cured: [0.327, 0.260, 0.093], cured_share: 0.20, head: [0.305, 0.250, 0.088], leaf_m: 0.75, culm_m: 1.60, width_m: 0.009, base_r_m: 0.18, lean: [0.15, 0.45], droop: 0.7, crown_r_m: 0.45, leaves: 66, culms: 30, involute: false },
     Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.270, 0.099], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false },
     Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.280, 0.104], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true },
+    Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.059, 0.109, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: 0.15, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -90,20 +91,23 @@ pub struct Profile {
     pub ground: [f32; 3],
 }
 
-pub const NUM_PROFILES: usize = 4;
+pub const NUM_PROFILES: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
     Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 16.0, ground: [0.22, 0.18, 0.125] },
     Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.14, 0.11, 0.065] },
     Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.25, 0.22, 0.15] },
     Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105] },
+    Profile { name: "montane riparian understory", slots: [("CAGE2", 0.55), ("PSSP6", 0.25), ("POSE", 0.20), ("POSE", 0.0)], density: 10.0, ground: [0.12, 0.092, 0.057] },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer
 /// does not draw (forest, barren, water) get none.
 pub fn community_profile(name: &str) -> Option<(usize, u8)> {
     let n = name.to_ascii_lowercase();
-    if n.contains("riparian") {
+    if n.starts_with("rocky mountain ") && n.contains("montane riparian") {
+        Some((4, 255))
+    } else if n.contains("riparian") {
         Some((1, 255))
     } else if n.contains("greasewood") || n.contains("salt desert") {
         Some((2, 255))
@@ -199,4 +203,16 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
             }
         })
         .collect()
+}
+
+#[test]
+fn riparian_mix_depends_on_community() {
+    for name in ["Rocky Mountain Montane Riparian Systems", "Rocky Mountain Subalpine/Upper Montane Riparian Systems"] {
+        let (i, _) = community_profile(name).unwrap();
+        let mix = profiles_gpu(0.02)[i];
+        assert!(mix.ids.iter().all(|&id| SPECIES[id as usize].culm_m < 0.8));
+        assert_eq!(SPECIES[mix.ids[0] as usize].code, "CAGE2");
+    }
+    assert_eq!(community_profile("Inter-Mountain Basins Montane Riparian Systems"), Some((1, 255)));
+    assert_eq!(community_profile("Greasewood"), Some((2, 255)));
 }

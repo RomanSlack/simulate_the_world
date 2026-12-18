@@ -82,18 +82,11 @@ const SUN_FADE_DEG: (f64, f64) = (-2.0, 0.5);
 /// balance's reference light; the sky dome itself does not draw it yet.
 const NIGHT_FLOOR: f64 = 0.002 / 683.0;
 
-/// Horizontal illuminance (lx) of the twilight sky by sun elevation (deg): this engine's own
-/// measurements at the owner pose (time-slider-0001, after the fade fix; -9.5 deg from the
-/// night audit), log-linear between them and extrapolated beyond. Only used to decide when
-/// the Moon outshines the twilight (`Engine::moonlight`).
-const TWILIGHT_LX: [(f64, f64); 5] = [(-9.5, 0.045), (-5.1, 14.0), (-3.6, 70.0), (-2.0, 271.0), (-0.4, 1300.0)];
-
-fn twilight_lx(el_deg: f64) -> f64 {
-    let t = &TWILIGHT_LX;
-    let k = (1..t.len()).find(|&k| el_deg < t[k].0).unwrap_or(t.len() - 1);
-    let (a, b) = (t[k - 1], t[k]);
-    let f = (el_deg - a.0) / (b.0 - a.0);
-    10f64.powf(a.1.log10() + f * (b.1.log10() - a.1.log10()))
+// Keep solar scattering while the Moon lights the ground. Fade only
+// the final residual sky, well past the end of nautical twilight.
+fn twilight_weight(elevation_deg: f64) -> f64 {
+    let f = ((elevation_deg + 15.) / 3.).clamp(0., 1.);
+    f * f * (3. - 2. * f)
 }
 
 /// `ground_irradiance` cache: up, light direction, irradiance, fade, top-of-atmosphere irradiance.
@@ -125,13 +118,72 @@ impl Lighting {
     pub fn new(e_ref: [f64; 3], fade: f64, e_sky: [f64; 3]) -> Self {
         let ratio: [f64; 3] = std::array::from_fn(|c| TERRAIN_SUN_TINT[c] * e_sky[c] / e_ref[c].max(1e-12));
         let m = ratio.iter().fold(0.0f64, |a, &b| a.max(b));
-        let a = (0.9 / (TERRAIN_ALBEDO_MAX * (fade + m))).min(1e4);
+        // With the Sun below the horizon the normalizing beam is still
+        // daylight strength. Allow the tiny diffuse term to use the byte range.
+        let a = 0.9 / (TERRAIN_ALBEDO_MAX * (fade + m).max(1e-12));
         Self {
             sun_intensity: (a * fade) as f32,
             sky: ratio.map(|r| (a * r) as f32),
             scale: std::array::from_fn(|c| e_ref[c] / (std::f64::consts::PI * a * TERRAIN_SUN_TINT[c])),
         }
     }
+}
+
+/// Single scattering between the camera and the ground, missing from the eye's
+/// sky SH. Approximate the outgoing beam with the same air mass as the incident
+/// beam. The two transmittances then multiply to the existing ground beam, and
+/// the slant factor cancels its horizontal projection. Half the Rayleigh lobe
+/// points down. Split aerosol into a forward fraction g and an isotropic rest.
+fn below_eye_sky(p: &AtmosphereParams, height_m: f64, ground_m: f64, direct: [f64; 3]) -> [f64; 3] {
+    use stw_atmosphere::params::{PROFILE_NODES, PROFILE_STEP_KM, column_nodes};
+    let columns = column_nodes(&p.density_nodes());
+    let at = |h: f64, i: usize| {
+        let x = (h * 1e-3 / PROFILE_STEP_KM).clamp(0.0, (PROFILE_NODES - 1) as f64);
+        let k = (x as usize).min(PROFILE_NODES - 2);
+        1e3 * (columns[k][i] as f64 + (x - k as f64) * (columns[k + 1][i] - columns[k][i]) as f64)
+    };
+    let metres = |i| (at(height_m, i) - at(ground_m, i)).max(0.0);
+    std::array::from_fn(|c| {
+        let ray = metres(0) * (p.rayleigh_scattering[c] * p.scattering_band[0][c]) as f64;
+        let mie = metres(1) * (p.mie_scattering[c] * p.scattering_band[1][c]) as f64;
+        0.5 * direct[c] * (ray + (1.0 + p.mie_g as f64) * mie)
+    })
+}
+
+/// The eye sky probe misses cloud layers between it and the ground. Use the
+/// measured in-cloud water path with the cloud march's two-stream slab source
+/// for those layers. Random overlap, with upper layers intercepting the beam
+/// before lower ones. Only diffuse transmission enters the sky term.
+fn below_eye_cloud(column: &stw_clouds::CloudColumn, params: &stw_clouds::CloudParams, eye: f64, ground: f64, mu: f64) -> f64 {
+    let mut beam = mu.max(0.0);
+    let mut diffuse = 0.0;
+    for l in column.layers.iter().rev() {
+        let overlap = eye.min(l.top_m) - ground.max(l.base_m);
+        if overlap <= 0.0 || l.cover <= 0.0 { continue; }
+        let cover = l.cover * overlap / (l.top_m - l.base_m);
+        let tau = stw_clouds::density::layer_tau(l, column.land, params);
+        let m = mu.max(0.02);
+        let tr = (-tau / m).exp();
+        let r = ((0.15 * tau + (2.0 / 3.0 - m) * (1.0 - tr)) / (4.0 / 3.0 + 0.15 * tau)).clamp(0.0, 1.0);
+        diffuse = diffuse * (1.0 - cover * r) + beam * cover * (1.0 - r - tr).max(0.0);
+        beam *= 1.0 - cover * (1.0 - tr);
+    }
+    diffuse
+}
+
+/// Project the current sunlight ray onto the published atlas via its cloud
+/// plane. At the representative cloud height this leaves the sample fixed.
+/// On the ground the shadow travels with the sun between atlas refreshes.
+fn project_cloud_map(m: stw_clouds::shadow::SunMapping, up: DVec3, sun: DVec3, anchor: DVec3) -> CloudMapping {
+    let old_sun = m.axis_u.cross(m.axis_v);
+    let mu = sun.dot(up);
+    let old_mu = old_sun.dot(up);
+    if mu.min(old_mu) < 0.05 {
+        return CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m };
+    }
+    let project = |axis: DVec3| axis - up * (sun.dot(axis) / mu);
+    let centre = m.centre + old_sun * ((anchor - m.centre).dot(up) / old_mu);
+    CloudMapping { centre, axis_u: project(m.axis_u), axis_v: project(m.axis_v), half_m: m.half_m }
 }
 
 #[derive(Clone, Debug)]
@@ -187,18 +239,18 @@ pub struct EngineDesc {
     /// The value is the world month (the coverage raster built nearest to it is loaded).
     pub lakes: Option<u32>,
     /// Rivers (water-rivers-0004, `--rivers`): the baked creeks and the Jordan from
-    /// `$STW_DATA/derived/water-rivers/bake/v1`, drawn by `water.rivers` after the lakes.
+    /// `$STW_DATA/derived/water-rivers/bake/v2`, drawn by `water.rivers` after the lakes.
     pub rivers: bool,
 }
 
 /// The river product and its pass (`water.rivers`, timing group `water`); `None` with a
 /// notice when the product is missing (`tools/bake_segments.py`).
-fn open_rivers(gpu: &GpuContext, graph: &mut FrameGraph) -> Option<stw_water_rivers::pass::RiversGpu> {
-    let dir = stw_water_rivers::default_dir();
-    match stw_water_rivers::Rivers::open(&dir).and_then(|r| stw_water_rivers::pass::RiversGpu::new(gpu, graph, r)) {
+fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data: Result<stw_water_rivers::Rivers, String>, stones: bool, scene: Option<stw_render_core::ResourceId>) -> Option<stw_water_rivers::pass::RiversGpu> {
+    let mask = stones.then_some(crate::blocks::STONE);
+    match data.and_then(|r| stw_water_rivers::pass::RiversGpu::new_with_profile(gpu, graph, r, mask, scene, Some(&|lat, lon| terrain.height_at(lat, lon, 22).0))) {
         Ok(r) => {
             graph.set_timing_group(stw_water_rivers::pass::PASS_NAME, "water");
-            eprintln!("stw: rivers from {} ({} segments)", dir.display(), r.rivers.segments.len());
+            eprintln!("stw: rivers from {} ({} segments)", stw_water_rivers::default_dir().display(), r.rivers.segments.len());
             Some(r)
         }
         Err(e) => {
@@ -218,7 +270,7 @@ fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<st
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
-    match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::new(gpu, graph, r)) {
+    match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::prepare(gpu, graph, r)) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
             graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
@@ -321,6 +373,7 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
+    protect_highlights: bool,
     /// Camera response curve (`--response`; atmosphere-0013).
     pub response: CameraResponse,
     /// cos^4 vignetting (`--no-vignetting`: phones correct lens shading in the JPEG).
@@ -359,6 +412,7 @@ impl Exposure {
             settings,
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
+            protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
             response: CameraResponse::StandIn,
             vignetting: true,
             lens_vignetting: None,
@@ -370,11 +424,26 @@ impl Exposure {
         }
     }
 
+    /// Lock the daylight exposure above the planet, where black space dominates
+    /// the histogram. Hand back to the continuously adapting meter on descent.
+    pub fn meter_orbit(&mut self, ev: f64, distance_m: f64) {
+        let u = ((distance_m - 1.0e6) / 2.0e6).clamp(0.0, 1.0);
+        self.fixed = (u > 0.0).then(|| {
+            let metered = self.program.settings_for(self.log_l.exp()).ev100();
+            let stops = metered + u * u * (3.0 - 2.0 * u) * (ev - metered);
+            CameraSettings { f_number: 8.0, shutter_s: 64.0 / stops.exp2(), iso: 100.0 }
+        });
+    }
+
     pub fn update(&mut self, hist: Option<&[u32]>, dt_s: f64) {
-        if let Some(m) = hist.and_then(meter) {
-            self.metered = m;
+        if let Some(h) = hist && let Some(m) = meter(h) {
+            self.metered = if self.protect_highlights {
+                // Keep sunlit ground within two stops of the meter as the
+                // field fills with shade. Discount small specular glints.
+                m.max(0.25 * metered_luminance(h, 0.88, 0.98).unwrap_or(m))
+            } else { m };
         }
-        let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
+        let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
         if self.eye_reset && hist.is_some() {
@@ -515,7 +584,77 @@ pub struct FrameInfo {
 /// A drawn terrain cluster by stable identity: (face, level, i, j).
 pub type DrawnKey = (u8, u8, u32, u32);
 
+// Evaluation mix for valley grassland. Keep the fine earth distribution
+// and replace the summit blocks with sparse, partially buried gravel.
+fn grassland_soil() -> GroundRecipe {
+    let mut recipe = GroundRecipe::talus_broads_fork();
+    recipe.name = "field_soil";
+    recipe.octaves.retain(|o| o.d <= 0.0625);
+    for (o, cover) in recipe.octaves.iter_mut().zip([0.014, 0.055, 0.10, 0.16]) {
+        o.cover = cover;
+        o.bury = [0.25, 0.64];
+    }
+    recipe.lichen = 0.;
+    recipe
+}
+
+const RAIN_MM_H: f32 = 6.0;
+
+// The low front layer is already falling water. The middle layer
+// supplies it. Fade the local drops inside that shelf during ascent.
+fn below_shelf(h: f64, base: f64, top: f64) -> f32 {
+    let t = ((h - base) / (top - base).clamp(1., 650.)).clamp(0., 1.) as f32;
+    1. - t * t * (3. - 2. * t)
+}
+pub const WEATHER: [&str; 5] = ["Forecast", "Clear", "Broken clouds", "Snow", "Rain"];
+
+#[derive(Clone, Copy, Default)]
+pub struct LiveWeather {
+    pub preset: usize,
+    // Forecast weight, deck override, snowfall and rain in mm/h.
+    mix: Option<[f32; 4]>,
+    wetness: f32,
+}
+
+impl LiveWeather {
+    // Optical wetness for live weather. Absorption is faster than drying.
+    fn wet_ground(&mut self, dt: f64, rain: f32) -> f32 {
+        let target = (rain / 2.5).clamp(0., 1.);
+        let tau = if target > self.wetness { 3. } else { 38. };
+        self.wetness += (target - self.wetness) * (1. - (-dt / tau).exp() as f32);
+        if self.wetness < 0.001 && target == 0. { self.wetness = 0.; }
+        self.wetness
+    }
+
+    fn advance(&mut self, dt: f64) -> [f32; 4] {
+        let forecast = [1., 0., 0., 0.];
+        let target = match self.preset {
+            1 => [0., 0., 0., 0.],
+            2 => [0., 0.52, 0., 0.],
+            3 => [0., 1., 0.55, 0.],
+            4 => [0., 1., 0., RAIN_MM_H],
+            _ => forecast,
+        };
+        if self.preset == 0 && self.mix.is_none() {
+            return forecast;
+        }
+        let mut mix = self.mix.unwrap_or(forecast);
+        let alpha = 1. - (-dt / 0.65).exp() as f32;
+        for (x, goal) in mix.iter_mut().zip(target) {
+            *x += (goal - *x) * alpha;
+            if (*x - goal).abs() < 0.001 { *x = goal; }
+        }
+        self.mix = (mix != forecast).then_some(mix);
+        mix
+    }
+}
+
 pub struct Engine {
+    pub weather: LiveWeather,
+    blocks: Option<crate::blocks::Blocks>,
+    ground_grain: bool,
+    forest_floor: bool,
+    floor: Option<crate::duff::Floor>,
     pub width: u32,
     pub height: u32,
     pub graph: FrameGraph,
@@ -532,6 +671,8 @@ pub struct Engine {
     lut: SharedLutState,
     optics: CameraOptics,
     pub exposure: Exposure,
+    runoff: Option<crate::runoff::Runoff>,
+    entrances: Vec<stw_water_lakes::pass::Inflow>,
     resolve_params: wgpu::Buffer,
     pub present_target: PresentTarget,
     pub overlay_on: Rc<Cell<bool>>,
@@ -557,21 +698,27 @@ pub struct Engine {
     /// clouds-0006 state when `--clouds`; seconds since the weather snapshot (advects
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
+    snowfall: Option<crate::snowfall::Snowfall>,
+    wind_override: Option<[f32; 2]>,
+    wind_heights: crate::wind::Heights,
+    wind_epoch: Option<(f64, DVec3)>,
+    cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
     pub clock_rate: f64,
-    /// The Moon as the light (time-slider-0005): when its light on the ground beats the
-    /// twilight sky, the atmosphere, sky light, clouds, water and direct light all take the
-    /// Moon's direction and irradiance instead of the Sun's (celestial's interim Moon
-    /// photometry, Allen 2000 phase law). `--no-moonlight` keeps the Sun.
+    /// Enable lunar direct light after sunset.
     pub moonlight: bool,
-    /// True while the Moon is the light (decided every 30 frames, with 2x hysteresis).
+    /// True when the Moon casts the direct shadows.
     pub moon_key: bool,
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
+    coarse_talus: bool,
+    field_soil: bool,
     /// snow-ice-0001 snow cover when `--snow`.
+    pub walk_contact: bool,
     snow: Option<SnowIce>,
+    storm: Option<stw_snow_ice::storm::Storm>,
     /// materials-0002 surface detail when `--materials`.
     pub materials: Option<stw_materials::Materials>,
     /// geology-0001 rock placement when `--rock`.
@@ -579,6 +726,8 @@ pub struct Engine {
     /// Debug: 1 the resolve shows the rock cover (`--rock-debug`), 2 dithered cover and
     /// fraction for counting (`--rock-coverage`).
     pub rock_debug: u32,
+    rock_lift: f32,
+    substrate: f32,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
@@ -588,9 +737,8 @@ pub struct Engine {
     grass_time_s: f64,
     /// water-lakes-0003 lakes in `water.surface` (default on when the raster exists).
     lakes: Option<stw_water_lakes::pass::Lakes>,
-    /// water-rivers-0004 rivers when `--rivers`, and their flow clock (s).
+    /// water-rivers-0004 rivers when `--rivers`, using the same clock as waves.
     rivers: Option<stw_water_rivers::pass::RiversGpu>,
-    rivers_time_s: f64,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
@@ -619,6 +767,7 @@ pub struct Engine {
     taa: Option<wgpu::Buffer>,
     taa_prev: Option<(glam::DMat4, DVec3)>,
     pub taa_reset: bool,
+    meter_after: Option<u64>,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
     /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
     taa_tune: [f32; 4],
@@ -676,6 +825,9 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
+        let river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
+        let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
+            river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         graph.add_pass(Box::new(TerrainBridge));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
@@ -771,9 +923,33 @@ impl Engine {
         }
         // Ground detail (terrain-micro-0003, layer README integration note): reads
         // `vis.depth`, writes `terrain_micro.surface` and `terrain_micro.material`, which
-        // the resolve applies. Talus everywhere until `soil` publishes recipes.
+        // the resolve applies. Use the selected study mix until soil maps supply recipes.
+        let coarse_talus = d.micro && std::env::var_os("STW_COARSE_TALUS").is_some();
+        let field_soil = d.micro && !coarse_talus && std::env::var("STW_FIELD_SOIL").as_deref() == Ok("1");
         let micro = if d.micro {
-            let m = TerrainMicro::new(gpu, &mut graph, w, h, GroundRecipe::talus_broads_fork(), None);
+            let mut recipe = if field_soil { grassland_soil() } else { GroundRecipe::talus_broads_fork() };
+            if coarse_talus {
+                recipe.lichen = 0.06;
+                recipe.rock_var = 0.26;
+                for (lith, p) in recipe.lith.iter_mut().zip([0.18, 0.06, 0.06, 0.70]) {
+                    lith.p = p;
+                }
+                // Evaluation only. Hypothesis from Olympus ascent 18, no measured sieve curve.
+                for (o, cover) in recipe.octaves.iter_mut().zip([0.30, 0.44, 0.38, 0.28]) {
+                    o.cover = cover;
+                    o.h_ratio = 0.42;
+                    o.angular = 0.94;
+                }
+                // Sparse partially buried slabs. Keep the smaller fragment octaves.
+                let mut slab = recipe.octaves[0];
+                slab.d = 2.0;
+                slab.cover = 0.18;
+                slab.h_ratio = 0.26;
+                slab.bury = [0.20, 0.55];
+                slab.elong = [0.42, 0.86];
+                recipe.octaves.insert(0, slab);
+            }
+            let m = TerrainMicro::new(gpu, &mut graph, w, h, recipe, None);
             graph.set_timing_group(stw_terrain_micro::PASS_NAME, "terrain_micro");
             Some(m)
         } else {
@@ -824,6 +1000,11 @@ impl Engine {
         }
         // Snow cover (snow-ice-0001): reads `vis.depth`, writes `snow_ice.surface`, which the
         // resolve mixes over terrain's shade. The field is the one built for the world date.
+        let storm = std::env::var_os("STW_SNOW_EVENT")
+            .map(|path| stw_snow_ice::storm::Storm::read(std::path::Path::new(&path))).transpose()?;
+        if storm.is_some() && d.snow.is_none() {
+            return Err("STW_SNOW_EVENT needs --snow and a dated snow field".into());
+        }
         let snow = match d.snow {
             Some(utc) => {
                 let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES)?;
@@ -846,6 +1027,7 @@ impl Engine {
             m
         });
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
+        let mut runoff_field = None;
         let geology = if d.rock {
             let dir = stw_geology::RockField::default_dir();
             match stw_geology::RockField::open(&dir) {
@@ -853,6 +1035,7 @@ impl Engine {
                     let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
                     graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology.material");
+                    if std::env::var_os("STW_RUNOFF").is_some() { runoff_field = Some(field); }
                     Some(g)
                 }
                 Err(e) => {
@@ -894,18 +1077,43 @@ impl Engine {
         } else {
             None
         };
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let runoff_map = crate::runoff::Runoff::texture(gpu);
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
-        // Lakes (water-lakes-0003, ocean-0005): `water.surface` blended over the resolve,
-        // before `atmosphere.composite`; registered here so it runs before the composite
-        // (both load `color.hdr`; ties keep registration order).
+        // ADR 0049. Both passes sample the same dry scene. The lake
+        // covers channels flooded by the seasonal water level.
         let lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
-        if lakes.is_none() {
+        let dry = lakes.as_ref().and_then(|l| l.dry_scene());
+        let rivers = river_data.and_then(|r| open_rivers(&terrain, gpu, &mut graph, r, blocks.is_some(), dry));
+        // Reconstruct cloud radiance before water for same-frame sky reflections.
+        // Composite the visible sky after atmospheric perspective as before.
+        let (clouds, cloud_columns, cloud_composite) = if d.clouds {
+            let snapshot = match &d.clouds_preloaded {
+                Some(s) => s.clone(),
+                None => Arc::new(load_cloud_snapshot(d.clouds_snapshot.as_deref())?),
+            };
+            let (state, composite) = add_clouds(&mut graph, gpu, w, h, &snapshot)?;
+            (Some(state), Some(snapshot), Some(composite))
+        } else { (None, None, None) };
+        if let Some(l) = &lakes {
+            l.register_surface(&mut graph, d.clouds.then_some(clouds_pass::RADIANCE));
+        } else {
             add_slot(&mut graph, "water.surface");
         }
-        // Rivers (water-rivers-0004): after the lakes, before the composite (registration order).
-        let rivers = if d.rivers { open_rivers(gpu, &mut graph) } else { None };
+        let entrances = match (&lakes, &rivers) {
+            (Some(l), Some(r)) if std::env::var("STW_INLETS").as_deref() == Ok("1") =>
+                crate::runoff::entrances(&terrain, &l.region, &r.rivers, d.lakes.unwrap_or(6)),
+            _ => Vec::new(),
+        };
+        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_ref(), lakes.as_ref().map(|l| l.region.as_ref()),
+            rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
+        if let (Some(r), Some(b)) = (&rivers, &blocks) {
+            r.set_obstacles(gpu, b.obstacles());
+        }
+        if let (Some(g), Some(l)) = (&grass, &lakes) {
+            g.set_lakes(l.region.clone());
+        }
         // grass-0003 (ADR 0033 point 2, draft for the grass owner): no grass roots in the
         // wetted channel, only with --rivers
         if let (Some(g), Some(r)) = (&grass, &rivers) {
@@ -947,10 +1155,12 @@ impl Engine {
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
         graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
-        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h, d.clouds_snapshot.as_deref(), d.clouds_preloaded.as_deref())?) } else { None };
-        if clouds.is_none() {
+        if let Some(composite) = cloud_composite {
+            graph.add_pass(composite);
+        } else {
             add_slot(&mut graph, "clouds.march");
         }
+        if let Some(l) = &lakes { l.register_environment(&mut graph); }
         let taa = if d.taa {
             let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
             let params = t.params.clone();
@@ -962,8 +1172,14 @@ impl Engine {
             None
         };
 
+        let snowfall = crate::snowfall::Snowfall::register(gpu, &mut graph, &module)?;
+
         // Camera optics: meter, observe, blur, finish -> color.display.
-        let optics = CameraOptics::new(gpu, &mut graph, w, h);
+        let optics = if std::env::var("STW_FOCUS").as_deref() == Ok("1") {
+            CameraOptics::with_depth(gpu, &mut graph, w, h)
+        } else {
+            CameraOptics::new(gpu, &mut graph, w, h)
+        };
         for p in [
             "camera_optics.meter_clear",
             "camera_optics.meter",
@@ -984,10 +1200,18 @@ impl Engine {
         let sel_params = SelectParams { target_px: d.target_px, ..Default::default() };
         let utc = (2026, 10, 1, 22, 30, 0.0);
         let celestial = sky_at(utc)?;
+        let start_rain = std::env::var("STW_START_RAIN").as_deref() == Ok("1");
+        // A wet start places the advancing shelf over the valley, while
+        // the forecast walk still begins ahead of the front.
+        let wet_front = start_rain && cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
         Ok(Self {
             width: w,
             height: h,
             graph,
+            blocks,
+            ground_grain: std::env::var("STW_GROUND_GRAIN").as_deref() == Ok("1"),
+            forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
+            floor: (std::env::var("STW_FLOOR_DENSITY").as_deref() == Ok("1")).then(|| crate::duff::Floor::new(hand_slot)),
             terrain,
             tg,
             sel_params,
@@ -998,6 +1222,8 @@ impl Engine {
             lut,
             optics,
             exposure: Exposure::new(3_000.0),
+            runoff,
+            entrances,
             resolve_params,
             present_target,
             overlay_on,
@@ -1013,23 +1239,41 @@ impl Engine {
             sky_vis_debug: false,
             sun_vis_debug: None,
             clouds,
-            cloud_time_s: 0.0,
+            snowfall,
+            wind_override: std::env::var("STW_WIND").ok().as_deref().map(crate::wind::parse).transpose()?,
+            wind_epoch: None,
+            wind_heights: Default::default(),
+            cloud_columns,
+            cloud_time_s: if wet_front { 900. } else { 0. },
             clock_rate: 0.0,
             moonlight: true,
             moon_key: false,
             cloud_last_pos: None,
             micro,
+            coarse_talus,
+            field_soil,
+            walk_contact: false,
             snow,
+            storm,
+            weather: if start_rain {
+                LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
+            } else { LiveWeather::default() },
             materials,
             geology,
             rock_debug: 0,
+            substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
+                std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
+            } else if std::env::var_os("STW_SUNDIAL").is_some() {
+                -1.0
+            } else { 0.0 },
+            rock_lift: std::env::var("STW_OLYMPUS_LIFT").ok()
+                .and_then(|s| s.parse::<f32>().ok()).filter(|x| (0.0..=1.0).contains(x)).unwrap_or(0.0),
             materials_lod: None,
             trees,
             grass,
             grass_time_s: 0.0,
             lakes,
             rivers,
-            rivers_time_s: 0.0,
             forest,
             shrubs,
             star_profile,
@@ -1048,6 +1292,7 @@ impl Engine {
             taa,
             taa_prev: None,
             taa_reset: true,
+            meter_after: None,
             ref_spp: 0,
             last_view: (DVec3::ZERO, glam::DMat4::IDENTITY, DVec3::ZERO),
             taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
@@ -1090,8 +1335,6 @@ impl Engine {
         } else {
             sun
         };
-        let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
-        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), toa, &self.frame_params);
         let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
         let fade = t * t * (3.0 - 2.0 * t);
         // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
@@ -1101,7 +1344,8 @@ impl Engine {
             let k: [f32; 3] = std::array::from_fn(|c| (tab[i][c] / tab[0][c].max(1e-12)).clamp(0.0, 16.0));
             [k[0], k[1], k[2], 0.0]
         });
-        let e = e.map(|x| x as f64);
+        // The first receiver is the same metre-above-ground sample.
+        let e = tab[0].map(f64::from);
         self.sun_cache = Some((up, sun, e, fade, toa, sun_h));
         (e, fade)
     }
@@ -1134,6 +1378,21 @@ impl Engine {
         Some(v)
     }
 
+    /// Height above the optically dominant deck, allowing thin cirrus overhead.
+    pub fn cruise_height(&self, pos: DVec3) -> f64 {
+        let Some(snapshot) = &self.cloud_columns else { return 6000. };
+        stw_clouds::cloud_column(pos, snapshot).layers.into_iter()
+            .filter(|l| l.cover > 0. && l.water_path_g_m2 > 0.)
+            .max_by(|a, b| (a.cover * a.water_path_g_m2).total_cmp(&(b.cover * b.water_path_g_m2)))
+            .map_or(6000., |l| l.top_m + 250.)
+    }
+
+    /// Reject delayed meter samples from before a time jump.
+    pub fn reset_light_history(&mut self) {
+        self.meter_after = Some(self.frame);
+        self.taa_reset = true;
+    }
+
     /// Renders one frame for camera `cs` into `target` (view, width, height).
     /// `dt_s` is the simulated time since the previous frame (exposure adaptation).
     pub fn render(&mut self, gpu: &GpuContext, cs: &CameraState, dt_s: f64, hud: &TextGrid, target: (wgpu::TextureView, u32, u32)) -> Result<FrameInfo, String> {
@@ -1158,20 +1417,14 @@ impl Engine {
         let (az, el) = stw_celestial::az_el(lat, lon, cam.pos, self.celestial.sun.pos_ecef);
         info.sun_az_deg = az.to_degrees();
         info.sun_el_deg = el.to_degrees();
-        // The light: the Sun, or the Moon once its light on the ground beats the twilight
-        // sky (both horizontal, lx). From here on `sun` is the light's direction.
+        // Below civil twilight the Moon can light the slopes while
+        // residual sunlight still dominates the diffuse sky.
         let moon = self.celestial.moon_dir_from(cam.pos);
-        if !self.moonlight || moon.dot(up) <= 0.0 || el.to_degrees() > -0.5 {
-            self.moon_key = false;
-        } else if frame.is_multiple_of(30) || !self.moon_key {
-            let e = moon_irradiance_interim(&self.celestial, cam.pos);
-            let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
-            let t = stw_atmosphere::sun_irradiance_at(pos.to_array(), moon.to_array(), e.map(|x| x as f32), &self.frame_params);
-            // direct on a level card plus about 15% sky (UNVERIFIED ratio)
-            let moon_lx = 683.0 * t[1] as f64 * moon.dot(up) * 1.15;
-            let tw = twilight_lx(el.to_degrees());
-            self.moon_key = if self.moon_key { moon_lx > 0.5 * tw } else { moon_lx > 2.0 * tw };
-        }
+        self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < -6. && h < 80_000.;
+        let weight = twilight_weight(el.to_degrees());
+        let twilight = (self.moon_key && weight > 0.).then(|| {
+            (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))
+        });
         let (sun, light_toa) = if self.moon_key {
             (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
         } else {
@@ -1181,8 +1434,18 @@ impl Engine {
         info.height_m = h;
         info.ground_m = h - cs.d_raw_m;
         let tq = Instant::now();
-        let hist = self.optics.poll_histogram(gpu).map(|(_, v)| v);
-        self.exposure.update(hist.as_deref(), dt_s);
+        let hist = self.optics.poll_histogram(gpu)
+            .filter(|(frame, _)| self.meter_after.is_none_or(|first| *frame >= first))
+            .map(|(_, v)| v);
+        // The atmosphere and pre-exposed HDR buffers need several frames to
+        // settle after a jump between daylight and starlight.
+        if let Some(first) = self.meter_after && hist.is_some() {
+            self.exposure.eye_reset = true;
+            if self.frame >= first + 8 {
+                self.meter_after = None;
+            }
+        }
+        self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;
         info.ev100 = self.exposure.settings.ev100();
@@ -1209,8 +1472,59 @@ impl Engine {
         let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
-        let sky_ratio = self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()).and_then(|c| c.lock().unwrap().sky_ratio).unwrap_or([1.0; 3]);
-        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + NIGHT_FLOOR);
+        let event = self.storm.as_ref().and_then(|storm| storm.at(self.world_t).map(|q| (q, storm.domain)));
+        let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
+        let mut column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
+        let timed_deck = self.storm.as_ref().is_some_and(|s| s.modulate_clouds);
+        let adjusting = self.weather.preset != 0 || self.weather.mix.is_some();
+        let [forecast, coverage, snow, rain] = self.weather.advance(dt_s);
+        let front = self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
+        let region = if front { stw_clouds::snapshot::front_weight(up) as f32 } else { 1. };
+        let cloud_time = self.cloud_time_s + dt_s * self.clock_rate.max(1.);
+        let rain_edge = if front && region > 0. && (rain > 0. || self.weather.wetness > 0.) {
+            column.as_ref().map_or(1., |col| stw_clouds::density::front_rain_edge(cam.pos, col, cloud_time, &cloud_noise()))
+        } else { 1. };
+        let (rain, snow) = (rain * region * rain_edge, snow * region);
+        if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
+            if timed_deck || adjusting {
+                let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
+                let deck = forecast * base + coverage;
+                let mut st = state.lock().unwrap();
+                // A static density cache cannot follow changing coverage.
+                st.settings.clip.enabled = false;
+                st.params.deck_fraction = deck;
+                let deck = 1. + (deck - 1.) * region;
+                for layer in &mut col.layers {
+                    layer.cover *= f64::from(deck);
+                    layer.cover_lod0 *= f64::from(deck);
+                    layer.water_path_g_m2 *= f64::from(deck);
+                }
+            }
+        }
+        let mut water_sky = None;
+        let (sky_ratio, td) = if let Some((clouds, col)) = self.clouds.as_ref().zip(column.as_ref()).filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()) {
+            let st = clouds.lock().unwrap();
+            if (self.lakes.is_some() || self.rivers.is_some()) && std::env::var_os("STW_CLEAR_WATER_SKY").is_none() {
+                water_sky = st.sky_directions.as_deref().copied();
+            }
+            (st.sky_ratio.unwrap_or([1.0; 3]), below_eye_cloud(col, &st.params, h, info.ground_m, sun.dot(up)))
+        } else { ([1.0; 3], 0.0) };
+        let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * fade));
+        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + e_ref[c] * fade * td + NIGHT_FLOOR);
+        // The sliced shadow atlas spans several forecast hours during
+        // accelerated forcing. Use the current column for the surface beam.
+        let fade = if timed_deck {
+            let transmission = self.clouds.as_ref().zip(column.as_ref()).map_or(1., |(state,col)| {
+                crate::snowfall::sun_beam(col, &state.lock().unwrap().params, info.ground_m, sun.dot(up))
+            });
+            fade * f64::from(transmission)
+        } else { fade };
+        // Match the rain column extinction in the airborne pass. Cap the
+        // slant path so a distant shower need not cover the whole valley.
+        let fade = if rain > 0. {
+            let path = (900. / sun.dot(up).max(0.15)).min(4000.);
+            fade * (-0.000086 * f64::from(rain).powf(0.84) * path).exp()
+        } else { fade };
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
@@ -1238,6 +1552,62 @@ impl Engine {
         // Terrain: feedback from earlier frames (pages, slots, generation jobs) and this
         // frame's camera records; selection runs on the GPU inside the graph.
         let tp = Instant::now();
+        let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
+        let base_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
+        let mut snow_depth_m = base_depth_m;
+        let mut plant_snow = crate::plant_snow::state(local_snow, self.world_t);
+        let mut damp = 0.;
+        if let Some((q, _)) = event {
+            snow_depth_m += storm_weight * (q.shade[0] + q.sunny[0]) * 0.5;
+            damp = storm_weight * (q.shade[3] + q.sunny[3]) * 0.5;
+            plant_snow[0] += storm_weight * q.plants[0] * (1. - plant_snow[0]);
+            plant_snow[3] += storm_weight * (q.plants[3] - plant_snow[3]);
+        }
+        // A front can blow ahead of the precipitation footprint. Match the
+        // event's integrated transport even when the viewer crosses its edge.
+        let load_spec = self.snow.as_ref().and_then(|_| std::env::var("STW_PLANT_SNOW").ok());
+        let wind = self.wind_override.unwrap_or_else(|| {
+            if let Some((q, _)) = event {
+                [q.plants[1], q.plants[2]]
+            } else if let Some(s) = &self.snowfall {
+                [s.standalone.wind_east_ms, s.standalone.wind_north_ms]
+            } else if load_spec.is_some() {
+                [plant_snow[1], plant_snow[2]]
+            } else {
+                [0.6, -0.8] // background breeze
+            }
+        });
+        plant_snow[1..3].copy_from_slice(&wind);
+        // The launcher selects its UTC after constructing the engine.
+        let (epoch, initial_up) = *self.wind_epoch.get_or_insert((self.world_t, up));
+        let wind_time_s = self.world_t - epoch;
+        // Project the signed integral in a fixed frame. Using the current
+        // camera basis would jump at every anchor change after a long walk.
+        let (travel_m, offset, wind_up) = if self.wind_override.is_none()
+            && let Some((q, domain)) = event
+        {
+            let start = self.storm.as_ref().and_then(|s| s.at(epoch));
+            let travel = q.travel_m - start.map_or(0., |a| a.travel_m);
+            let delta = std::array::from_fn(|i| q.wind_offset_m[i] - start.map_or(0., |a| a.wind_offset_m[i]));
+            (travel, delta, glam::Vec4::from_array(domain).truncate().as_dvec3().normalize())
+        } else if self.wind_override.is_none() && self.snowfall.is_none() && load_spec.as_deref() == Some("cycle") {
+            let delta = crate::plant_snow::cycle_offset(epoch, self.world_t);
+            (delta[0].hypot(delta[1]), delta, initial_up)
+        } else {
+            let delta = wind.map(|v| f64::from(v) * wind_time_s);
+            (wind_time_s * f64::from(wind[0].hypot(wind[1])), delta, initial_up)
+        };
+        let wind_east = DVec3::Z.cross(wind_up).try_normalize().unwrap_or(DVec3::Y);
+        let shelter = if cs.d_raw_m < 250. && (self.grass.is_some() || self.shrubs.is_some() || self.snowfall.is_some()) {
+            self.wind_heights.field(up, wind, |a, b| self.terrain.height_at(a, b, 21).0)
+        } else {
+            crate::wind::OPEN
+        };
+        let wind_offset = wind_east * offset[0] + wind_up.cross(wind_east) * offset[1];
+        if let Some(s) = &mut self.snow {
+            let facing = cs.orientation * -DVec3::Z;
+            self.tg.bed = s.prepare_bed(cam.pos, up, facing, self.walk_contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
+        }
         info.terrain = self.tg.prepare_gpu(gpu, &self.graph, &self.terrain, &cam, &look, self.budget, &self.sel_params);
         info.terrain_cpu_ms = tp.elapsed().as_secs_f64() * 1e3;
         self.stats.terrain_cpu_ms.push(info.terrain_cpu_ms);
@@ -1266,6 +1636,9 @@ impl Engine {
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
+        if let Some(blocks) = &self.blocks {
+            blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+        }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
             gpu,
@@ -1278,7 +1651,19 @@ impl Engine {
                 caster_count: 0,
                 horizon_pages: &descs,
                 // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for A/B).
-                cloud: self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|c| c.lock().unwrap().sun_map).map(|m| CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }),
+                cloud: self.clouds.as_ref().zip(column.as_ref()).filter(|_| !timed_deck && std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
+                    let st = clouds.lock().unwrap();
+                    let map = st.sun_map?;
+                    let mut depth = 0.0;
+                    let mut weight = 0.0;
+                    for l in &col.layers {
+                        let opacity = l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp());
+                        depth += opacity * 0.5 * (l.top_m + l.base_m);
+                        weight += opacity;
+                    }
+                    let plane = cam.pos + up * (depth / weight.max(1e-6) - h);
+                    Some(project_cloud_map(map, up, sun, plane))
+                }),
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
             },
@@ -1289,26 +1674,73 @@ impl Engine {
         let k = light.scale.map(|x| (x * pre) as f32);
         let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
-        let rp = glue::ResolveParams {
+        // Preserve the horizontal match to Lighting::new. Only the
+        // atmospheric SH component has a known directional distribution.
+        let directional = if std::env::var_os("STW_SLOPE_SKY").is_some() {
+            1.
+        } else {
+            // Fade in directional sky before twilight. Keep the horizontal
+            // irradiance unchanged as the local sky lobe takes over.
+            let x = ((3. - el.to_degrees()) / 6.).clamp(0., 1.);
+            x * x * (3. - 2. * x)
+        };
+        let mut sky_rest = [0.0; 4];
+        let mut sky_lobe = [[0.0; 4]; 9];
+        if directional > 0. && let Some(sh) = self.sky_sh {
+            for c in 0..3 {
+                let gain = light.sky[c] as f64 / e_sky[c].max(1e-12);
+                sky_rest[c] = (gain * (e_sky[c] - directional * e_sky_clear[c] * sky_ratio[c] as f64)) as f32;
+                for i in 0..9 {
+                    sky_lobe[i][c] = (gain * directional * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
+                }
+            }
+            sky_rest[3] = 1.0;
+        }
+        let mut rp = glue::ResolveParams {
+            roots: [[0.0; 4]; 16],
+            woodland: stw_grass::Woodland::default(),
+            duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
+            shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
+                self.field_soil as u32 as f32],
+            runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
+            sky_lobe,
+            sky_rest,
             scale: [k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
-            sun: v4(sun),
+            sun: sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array(),
             sun_w: [sw[0], sw[1], sw[2], 0.0],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
             camera: v4(cam.pos),
-            micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
-            snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
+            // UTM 12N anchors (442000,4495000) at Blanche and (435000,4501000) at Olympus.
+            substrate: (cam.pos - if self.substrate < 0.0 {
+                DVec3::new(-1792705.4163, -4508175.0420, 4130999.5820)
+            } else {
+                DVec3::new(-1797713.8678, -4501689.5935, 4135255.9664)
+            }).as_vec3().extend(self.substrate).to_array(),
+            micro: [(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
+            snow: [self.snow.is_some() as u32 as f32, snow_depth_m, damp, snow_depth_m - base_depth_m],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
-            rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, 0.0, 0.0],
+            rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(|g| g.flat) as u32 as f32, self.rock_lift],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
             sun_h_info: [glue::SUN_H_STEP_M as f32, ns.height_m as f32, self.sun_height as u32 as f32, cam.pos.length() as f32],
+            // Restore existing material in grass gaps anywhere. The additional
+            // mineral grain currently needs a bounded local coordinate frame.
+            block_local: if self.ground_grain {
+                self.blocks.as_ref().map_or([0.0, 0.0, 0.0, 1.0], |b| (cam.pos - b.origin).as_vec3().extend(2.0).to_array())
+            } else {
+                [0.0; 4]
+            },
+            block_sun: self.blocks.as_ref().map_or([[0.0; 4]; 4], |b| b.projection(cam.pos, sun).to_cols_array_2d()),
+            tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
-        gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
         let tt = Instant::now();
+        let tree_wind = crate::wind::response(wind, self.world_t, 1.15);
+        let velocity = wind_east * f64::from(wind[0]) + wind_up.cross(wind_east) * f64::from(wind[1]);
+        let crown_gust = crate::wind::crown_gust(cam.pos, wind_offset, velocity);
         if let Some(t) = &self.trees {
             t.set_frame(
                 gpu,
@@ -1320,14 +1752,86 @@ impl Engine {
                     sun_w: sw,
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
-                    snow_load: self.snow.as_ref().map_or(0.0, |s| {
-                        let q = s.field.sample(lat.to_degrees(), lon.to_degrees());
-                        if q.depth_m > 0.0 { q.age_days.map_or(0.0, |a| (1.0 - a / stw_snow_ice::INTERCEPT_DAYS).clamp(0.0, 1.0)) } else { 0.0 }
-                    }),
+                    plant_snow,
+                    wind_response: tree_wind,
+                    crown_gust,
+                    snow_depth_m,
                 },
             );
+            rp.roots = t.root_contacts();
+            if self.forest_floor && let Some(floor) = &mut self.floor {
+                rp.woodland = floor.update(cam.pos);
+            }
         }
+        if let Some(snowfall) = &mut self.snowfall {
+            let mut weather = match event {
+                Some((q, _)) => crate::snowfall::Weather {
+                    rate_mm_h: q.rate_mm_h * storm_weight,
+                    rain_mm_h: q.rain_mm_h * storm_weight,
+                    travel_m: None,
+                    temp_c: q.temp_c,
+                    wind_east_ms: q.plants[1],
+                    wind_north_ms: q.plants[2],
+                    time_s: self.world_t,
+                },
+                None => crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone },
+            };
+            weather.wind_east_ms = wind[0];
+            weather.wind_north_ms = wind[1];
+            weather.travel_m = Some(travel_m as f32);
+            if adjusting {
+                weather.rate_mm_h = forecast * weather.rate_mm_h + snow;
+                weather.rain_mm_h = forecast * weather.rain_mm_h + rain;
+                weather.temp_c += (5. - weather.temp_c) * rain / RAIN_MM_H + (-5. - weather.temp_c) * snow / 0.55;
+            }
+            if front && let Some(col) = &column {
+                let shelf = &col.layers[1];
+                let exposure = below_shelf(h, shelf.base_m, shelf.top_m);
+                weather.rain_mm_h *= exposure;
+                weather.rate_mm_h *= exposure;
+            }
+            // Airborne crystals see the cloudy sky plus only the beam
+            // surviving the layers above the camera, not the clear Sun.
+            let beam = if timed_deck { 1.0 } else { self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(clouds, col)| {
+                let st = clouds.lock().unwrap();
+                let incident = if front {
+                    stw_clouds::snapshot::front_sun_column(*col, up, h, sun, cloud_time)
+                } else {
+                    *col
+                };
+                crate::snowfall::sun_beam(&incident, &st.params, h, sun.dot(up))
+            }) };
+            // Approximate the depth of falling precipitation below the first
+            // active cloud. Within the cloud, keep a short local scattering path.
+            let depth = column.as_ref().and_then(|col| col.layers.iter()
+                .filter(|l| l.cover > 0.05 && l.top_m > h)
+                .map(|l| (l.base_m - h).max(150.) as f32)
+                .reduce(f32::min)).unwrap_or(900.);
+            let direct = std::array::from_fn(|i| k[i] * sw[i] * 0.32 * beam);
+            let scatter = std::array::from_fn(|i| k[i] * light.sky[i] + direct[i]);
+            let sources = crate::snowfall::Sources {
+                shelter: &shelter,
+                soil: self.field_soil && snow_depth_m <= 0.,
+                wetness: rp.shower[0].max(damp),
+                depth,
+                front,
+                terrain: &self.terrain,
+                lakes: self.lakes.as_ref().map(|l| l.region.as_ref()),
+                month: self.utc.1,
+                roots: &rp.roots,
+                pack: event.map_or([snow_depth_m, 0., 0., 0.], |(q, _)| {
+                    std::array::from_fn(|i| (q.sunny[i] + q.shade[i]) * 0.5 * storm_weight)
+                }),
+                canopy: plant_snow[0],
+                bed: self.tg.bed,
+            };
+            snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sun, direct, sources);
+        }
+        let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
+        gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(s) = &mut self.forest {
+            let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
+            let flow = east * f64::from(tree_wind[0]) + up.cross(east) * f64::from(tree_wind[1]);
             s.set_frame(
                 gpu,
                 &stw_trees_conifer_stand::StandFrameInput {
@@ -1340,6 +1844,9 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
+                    plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
+                    wind_response: flow.as_vec3().to_array(),
+                    crown_gust,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );
@@ -1348,6 +1855,9 @@ impl Engine {
             s.set_frame(
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
+                    plant_snow, snow_depth_m,
+                    wind_response: crate::wind::response(wind, self.world_t, 0.38),
+                    shelter,
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
                     px_angle: cam.fov_y / self.height as f64,
@@ -1374,8 +1884,11 @@ impl Engine {
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
-            let snow_depth_m = self.snow.as_ref().map_or(0.0, |s| s.field.sample(lat.to_degrees(), lon.to_degrees()).depth_m);
-            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m });
+            let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
+            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
+                wind_response: crate::wind::response(wind, self.world_t, 0.12),
+                wind_time_s, wind_offset, shelter,
+                snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
@@ -1383,6 +1896,7 @@ impl Engine {
             s.set_frame(
                 gpu,
                 &SnowFrameInput {
+                    event,
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
                     px_angle: cam.fov_y / self.height as f64,
@@ -1399,6 +1913,12 @@ impl Engine {
             l.set_frame(
                 gpu,
                 &stw_water_lakes::pass::LakeFrameInput {
+                    water_sky,
+                    sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
+                    inflow,
+                    entrances: &self.entrances,
+                    rain: rp.rain,
+                    rain_origin: rp.runoff,
                     camera_ecef: cam.pos,
                     view_proj: vp,
                     px_angle: cam.fov_y / self.height as f64,
@@ -1413,17 +1933,20 @@ impl Engine {
         }
 
         if let Some(r) = &self.rivers {
-            self.rivers_time_s += dt_s;
             r.set_frame(
                 gpu,
                 &stw_water_rivers::pass::RiverFrameInput {
+                    air_velocity: velocity,
+                    water_sky,
+                    sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
+                    inlet: self.runoff.as_ref().and_then(|r| r.stream_inlet(rp.runoff[3])),
                     camera_ecef: cam.pos,
                     view_proj: vp,
                     px_angle: cam.fov_y / self.height as f64,
                     sun_dir: sun,
                     sun_vis: self.sun_vis,
                     pre_exposure: pre,
-                    time_s: self.rivers_time_s,
+                    time_s: self.world_t,
                 },
             );
         }
@@ -1431,13 +1954,24 @@ impl Engine {
         info.cpu_parts[3] = tg.elapsed().as_secs_f64() * 1e3;
         // Atmosphere sky input.
         let ts = Instant::now();
-        let ground_albedo = self.ground_albedo(up, cs.d_raw_m);
+        let mut ground_albedo = self.ground_albedo(up, cs.d_raw_m);
+        if let (Some(albedo), Some((q, domain))) = (&mut ground_albedo, event) {
+            // The cache contains only measured background. Limit storm
+            // bounce to the fraction of the lighting disc it can occupy.
+            let radius = cs.d_raw_m.clamp(20_000., 3_000_000.) as f32;
+            let area = (6_371_000. / (domain[3] * radius)).min(1.).powi(2);
+            let cover = 1. - (-(q.shade[0] + q.sunny[0]) / 0.056).exp();
+            for (v, white) in albedo.iter_mut().zip(stw_snow_ice::ALBEDO_FRESH) {
+                *v += (white - *v) * (cover * storm_weight * area * 0.68);
+            }
+        }
         {
             let mut st = self.sky.lock().unwrap();
             st.frame.view_proj = view_proj_rte_f64(&cam);
             st.frame.up = ns.up;
             st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
+            st.frame.twilight = twilight;
             st.frame.solar_irradiance = light_toa.map(|x| x as f64);
             st.frame.pre_exposure = pre;
             if let Some(a) = ground_albedo {
@@ -1453,7 +1987,9 @@ impl Engine {
         // changes; the app's clock does not run during a dive).
         {
             let mut st = self.celestial_pass.lock().unwrap();
+            let exposure_s = if self.exposure.eye_active { 0.06 } else { self.exposure.settings.shutter_s };
             st.frame = CelestialFrame {
+                integration_s: Some(exposure_s.max(dt_s * self.clock_rate.abs())),
                 sky: Some(self.celestial),
                 camera_ecef: cam.pos,
                 view_proj: view_proj_rte_f64(&cam),
@@ -1469,8 +2005,8 @@ impl Engine {
         if let Some(c) = &self.clouds {
             // ADR 0039: with the world clock running faster than real time the clouds drift
             // at the clock's rate; paused or real time they keep drifting in real time.
-            self.cloud_time_s += dt_s * self.clock_rate.max(1.0);
-            let reset = self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
+            self.cloud_time_s = cloud_time;
+            let reset = self.taa_reset || self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
             self.cloud_last_pos = Some(cam.pos);
             let mut st = c.lock().unwrap();
             st.frame = CloudFrameInput {
@@ -1501,6 +2037,14 @@ impl Engine {
             up: (r * DVec3::Y).to_array(),
             fov_y_deg: cam.fov_y.to_degrees(),
         };
+        // The HDR meter sees the refracted disc through clouds, terrain and foliage.
+        self.optics.moon = (self.moon_key && kb.key.kind == stw_lighting_gi::sun::KeyBodyKind::Moon
+            && std::env::var_os("STW_NO_DISC_GLARE").is_none())
+            .then_some((kb.key.dir.to_array(), kb.key.angular_radius));
+        // Focus on the centre ray's intersection with the local ground
+        // plane. Looking across the horizon takes the lens to infinity.
+        let down = -(r * -DVec3::Z).dot(up);
+        self.optics.track_focus(cs.near_m, down.max(0.0) / cs.d_raw_m.max(0.2), dt_s);
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
         if let Some(buf) = &self.taa {
@@ -1522,8 +2066,9 @@ impl Engine {
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
             self.taa_prev = Some((vp_unjit, cam.pos));
-            self.taa_reset = false;
         }
+        // Clouds also consume this flag, even when temporal AA is off.
+        self.taa_reset = false;
         gpu.queue.write_buffer(self.graph.resources().buffer(glue::OVERLAY_TEXT), 0, bytemuck::cast_slice(&hud.cells));
         *self.present_target.borrow_mut() = Some(target);
         info.cpu_parts[5] = ts.elapsed().as_secs_f64() * 1e3;
@@ -1585,10 +2130,25 @@ pub fn cloud_noise() -> Arc<stw_clouds::CloudNoise> {
 /// `None` is the default snapshot.
 pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapshot, String> {
     use stw_clouds::{Snapshot, calibrate};
+    const BACKGROUND: &str = "era5-2012-06-25T18";
     let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-    let path = data.join(format!("derived/clouds/snapshots/{}.stwc", snapshot.unwrap_or("era5-2012-06-25T18")));
-    let mut snap = Snapshot::read_file(&path).map_err(|e| format!("clouds snapshot {}: {e:?}", path.display()))?;
     let cal = data.join("derived/clouds/calibration");
+    if snapshot == Some("wasatch-east") {
+        let path = data.join(format!("derived/clouds/snapshots/{BACKGROUND}.stwc"));
+        if let Ok(mut snap) = Snapshot::read_file(&path)
+            && calibrate::load_cached(&mut snap, &cloud_noise(), &cal, 4)
+        {
+            eprintln!("stw: wasatch-east over calibrated {BACKGROUND}");
+            stw_clouds::snapshot::overlay_east_front(&mut snap);
+            return Ok(snap);
+        }
+        eprintln!("stw: {BACKGROUND} or matching calibration unavailable, clear outside Wasatch");
+    }
+    if let Some(deck) = snapshot.and_then(stw_clouds::snapshot::winter_deck) {
+        return Ok(deck);
+    }
+    let path = data.join(format!("derived/clouds/snapshots/{}.stwc", snapshot.unwrap_or(BACKGROUND)));
+    let mut snap = Snapshot::read_file(&path).map_err(|e| format!("clouds snapshot {}: {e:?}", path.display()))?;
     let has_cache = std::fs::read_dir(&cal).is_ok_and(|mut d| d.next().is_some());
     if !has_cache {
         return Err(format!("clouds: no calibration cache in {} (run `clouds_bench calibrate` first)", cal.display()));
@@ -1600,20 +2160,12 @@ pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapsho
     Ok(snap)
 }
 
-fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot: Option<&str>, preloaded: Option<&stw_clouds::Snapshot>) -> Result<SharedCloudState, String> {
+fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snap: &stw_clouds::Snapshot) -> Result<(SharedCloudState, Box<dyn stw_render_core::Pass>), String> {
     use stw_clouds::{CloudParams, field::CloudField};
     let t0 = Instant::now();
-    let loaded;
-    let snap = match preloaded {
-        Some(s) => s,
-        None => {
-            loaded = load_cloud_snapshot(snapshot)?;
-            &loaded
-        }
-    };
     let noise = cloud_noise();
     let field = CloudField::new(gpu, snap, &noise);
-    eprintln!("stw: clouds {} loaded in {:.1} s{}", snap.id, t0.elapsed().as_secs_f64(), if preloaded.is_some() { " (read on a worker)" } else { "" });
+    eprintln!("stw: clouds {} uploaded in {:.1} s", snap.id, t0.elapsed().as_secs_f64());
     clouds_pass::import_clouds(graph, gpu, w, h);
     let state = clouds_pass::shared_state(field, noise, CloudParams::default());
     {
@@ -1621,11 +2173,16 @@ fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot
         st.frame.width = w;
         st.frame.height = h;
     }
-    for (p, name) in clouds_pass::cloud_passes(gpu, state.clone()).into_iter().zip(clouds_pass::PASSES) {
-        graph.add_pass(p);
+    let mut passes = clouds_pass::cloud_passes(gpu, state.clone());
+    let composite = passes.pop().unwrap();
+    debug_assert_eq!(composite.desc().name, clouds_pass::COMPOSITE_PASS);
+    for pass in passes {
+        graph.add_pass(pass);
+    }
+    for name in clouds_pass::PASSES {
         graph.set_timing_group(name, clouds_pass::TIMING_GROUP);
     }
-    Ok(state)
+    Ok((state, composite))
 }
 
 fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {
@@ -1645,6 +2202,13 @@ fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn twilight_fades_before_deep_night() {
+        assert_eq!(twilight_weight(-16.), 0.);
+        assert_eq!(twilight_weight(-13.5), 0.5);
+        assert_eq!(twilight_weight(-6.), 1.);
+    }
+
     /// terrain.slang `fs_main`'s lit colour (no haze), quantized to an sRGB byte as the
     /// Rgba8UnormSrgb target stores it, then the resolve's scale.
     fn shade(l: &Lighting, albedo: [f64; 3], ndl: f64, n_up: f64) -> [f64; 3] {
@@ -1661,13 +2225,70 @@ mod tests {
     }
 
     #[test]
+    fn reprojected_shadow_tracks_sun_through_cloud() {
+        let up = DVec3::Z;
+        let terrain = up * 6_371_000.0;
+        let cloud = terrain + up * 5000.0;
+        let old = DVec3::new(0.3, 0.1, 1.0).normalize();
+        let new = DVec3::new(0.32, 0.1, 1.0).normalize();
+        let m = stw_clouds::shadow::mapping(terrain, old);
+        let live = project_cloud_map(m, up, new, cloud);
+        let caster = terrain + new * (5000.0 / new.z);
+        for (a, b) in [(m.axis_u, live.axis_u), (m.axis_v, live.axis_v)] {
+            assert!(((terrain - live.centre).dot(b) - (caster - m.centre).dot(a)).abs() < 1e-6);
+            assert!(((cloud - live.centre).dot(b) - (cloud - m.centre).dot(a)).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn cloudy_sky_fill_only_uses_intervening_layers() {
+        let mut col = stw_clouds::CloudColumn::default();
+        let params = stw_clouds::CloudParams::default();
+        let fill = |c: &_, h, z, mu| below_eye_cloud(c, &params, h, z, mu);
+        assert_eq!(fill(&col, 12000.0, 0.0, 0.5), 0.0);
+        col.layers[0] = stw_clouds::snapshot::LayerColumn {
+            base_m: 2000.0,
+            top_m: 4000.0,
+            water_path_g_m2: 60.0,
+            cover: 0.6,
+            ..Default::default()
+        };
+        assert_eq!(fill(&col, 1500.0, 0.0, 0.5), 0.0);
+        assert_eq!(fill(&col, 12000.0, 4400.0, 0.5), 0.0);
+        assert_eq!(fill(&col, 12000.0, 0.0, -0.1), 0.0);
+        let full = fill(&col, 12000.0, 0.0, 0.5);
+        assert!(full > 0.0 && full < 0.5 * col.layers[0].cover);
+        assert_eq!(fill(&col, 3000.0, 0.0, 0.5), 0.5 * full);
+    }
+
+    #[test]
+    fn surface_sky_recovers_the_missing_air_column() {
+        let p = AtmosphereParams::natural_present_slc_clean_summer();
+        let sunlight = [152.0, 157.0, 130.0];
+        assert_eq!(below_eye_sky(&p, 0.0, 0.0, sunlight), [0.0; 3]);
+        assert_eq!(below_eye_sky(&p, 8000.0, 0.0, [0.0; 3]), [0.0; 3]);
+        assert_eq!(below_eye_sky(&p, 2500.0, 2500.0, sunlight), [0.0; 3]);
+        let low = below_eye_sky(&p, 1000.0, 0.0, sunlight);
+        let high = below_eye_sky(&p, 17000.0, 0.0, sunlight);
+        let orbit = below_eye_sky(&p, 1e6, 0.0, sunlight);
+        assert_eq!(orbit, below_eye_sky(&p, 1e7, 0.0, sunlight));
+        for i in 0..3 {
+            assert!(0.0 < low[i] && low[i] < high[i] && high[i] <= orbit[i]);
+        }
+        assert!(orbit[0] < orbit[1] && orbit[1] < orbit[2]);
+        assert!(below_eye_sky(&p.with_aod550(0.0), 1000.0, 0.0, sunlight)[1] < low[1]);
+    }
+
+    #[test]
     fn horizontal_ground_gets_sun_plus_sky_irradiance() {
         let albedo = [0.30, 0.27, 0.20];
-        // sun 28 deg up (the default UTC), sun 3 deg up, twilight (direct sun gone)
+        // Day, low Sun, twilight, moonless ground and moonlit ground.
         let cases = [
             ([1250.0, 1190.0, 1020.0], 1.0, [120.0, 160.0, 230.0], 28f64),
             ([600.0, 450.0, 260.0], 1.0, [40.0, 50.0, 70.0], 3.0),
             ([600.0, 450.0, 260.0], 0.0, [2.0, 3.0, 5.0], -4.0),
+            ([600.0, 450.0, 260.0], 0.0, [NIGHT_FLOOR; 3], -18.0),
+            ([0.00032, 0.00029, 0.00025], 1.0, [0.00004; 3], 20.0),
         ];
         for (e_ref, fade, e_sky, el) in cases {
             let l = Lighting::new(e_ref, fade, e_sky);
@@ -1705,11 +2326,80 @@ mod tests {
     }
 
     #[test]
+    fn highlight_protection_ignores_glints_but_keeps_the_sunlit_bank() {
+        let mut exposure = Exposure::new(100.0);
+        exposure.protect_highlights = true;
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(100.0)] = 990;
+        h[hist_bin(100_000.0)] = 10;
+        exposure.update(Some(&h), 0.02);
+        assert_eq!(exposure.metered, meter(&h).unwrap());
+        h[hist_bin(100.0)] -= 200;
+        h[hist_bin(4_000.0)] = 200;
+        exposure.update(Some(&h), 0.02);
+        assert!(exposure.metered > 2.0 * meter(&h).unwrap());
+    }
+
+    #[test]
     fn brightest_albedo_fits_the_byte() {
         let l = Lighting::new([600.0, 450.0, 260.0], 1.0, [400.0, 450.0, 500.0]);
         for (tint, sky) in TERRAIN_SUN_TINT.iter().zip(l.sky) {
             let lit = TERRAIN_ALBEDO_MAX * (l.sun_intensity as f64 * tint + sky as f64);
             assert!(lit <= 0.95, "{lit}");
         }
+    }
+}
+
+#[cfg(test)]
+mod live_weather_tests {
+    use super::*;
+
+    #[test]
+    fn field_recipe_keeps_fines_and_limits_stone_cover() {
+        let recipe = grassland_soil();
+        let summit = GroundRecipe::talus_broads_fork();
+        let fines = |r: &GroundRecipe| r.octaves.iter().filter(|o| o.kind != stw_terrain_micro::recipe::Kind::Rock)
+            .map(|o| (o.d, o.cover, o.bury)).collect::<Vec<_>>();
+        assert_eq!(fines(&recipe), fines(&summit));
+        assert!(recipe.octaves.iter().all(|o| o.d <= 0.0625));
+        let stone_area = 1. - recipe.octaves.iter().filter(|o| o.kind == stw_terrain_micro::recipe::Kind::Rock)
+            .map(|o| 1. - o.cover).product::<f64>();
+        assert!((0.25..0.32).contains(&stone_area));
+        assert!(recipe.matrix_rgb().iter().all(|x| (0.0..1.0).contains(x)));
+    }
+
+    #[test]
+    fn local_drops_end_inside_the_cloud() {
+        assert_eq!(below_shelf(1600., 2850., 5840.), 1.);
+        assert_eq!(below_shelf(3175., 2850., 5840.), 0.5);
+        assert_eq!(below_shelf(9000., 2850., 5840.), 0.);
+    }
+
+    #[test]
+    fn wetting_and_drying_are_frame_rate_independent() {
+        let run = |fps| {
+            let mut w = LiveWeather::default();
+            let dt = 1. / f64::from(fps);
+            for _ in 0..6*fps { w.wet_ground(dt, 2.5); }
+            assert!(w.wetness > 0.85 && w.wetness < 0.88);
+            for _ in 0..38*fps { w.wet_ground(dt, 0.); }
+            let damp = w.wetness;
+            assert!(damp > 0.30 && damp < 0.33);
+            assert_eq!(w.wet_ground(300., 0.), 0.);
+            damp
+        };
+        assert!((run(30) - run(120)).abs() < 0.0001);
+    }
+
+    #[test]
+    fn switch_mid_transition_then_restore_forecast() {
+        let mut w = LiveWeather { preset: 3, ..Default::default() };
+        let snow = w.advance(0.5)[2];
+        w.preset = 4;
+        let blend = w.advance(0.1);
+        assert!(blend[2] > 0. && blend[2] < snow && blend[3] > 0.);
+        w.preset = 0;
+        for _ in 0..240 { w.advance(1. / 30.); }
+        assert!(w.mix.is_none());
     }
 }

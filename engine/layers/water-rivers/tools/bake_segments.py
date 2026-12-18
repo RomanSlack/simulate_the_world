@@ -14,9 +14,15 @@ Geometry: every vertex is the ECEF point (lat, lon, water surface) projected ort
 the tangent plane at ANCHOR (east, north metres). The GPU does the same with the pixel's
 position, so CPU and GPU agree by construction; heights stay ellipsoidal.
 
-Output ($STW_DATA/derived/water-rivers/bake/v1/, format stw.water-rivers.segments/1):
+Output ($STW_DATA/derived/water-rivers/bake/v2/, format stw.water-rivers.segments/2):
   rivers.json     anchor, grid, reach table, mouths, checkpoints, provenance
-  segments.f32    N x 12 f32 LE: e0 n0 e1 n1 | h0 h1 half_width depth | velocity froude reach(u32 bits) slope
+  segments.f32    N x 16 f32 LE: e0 n0 e1 n1 | h0 h1 half_width depth | velocity froude reach(u32 bits) slope
+                  | chainage at e0 n0 (m along the chain from its upstream end) bed(u32 bits, BED_CODE)
+                    wave cycles at e0 n0 step cycles at e0 n0
+                  (/2, water-rivers-0010: coordinates that run on across segment joints and reaches,
+                  so surface patterns have no seams there; /1 had no d row. Wave cycles integrate
+                  ds / l0 with the stationary wavelength l0 = 2 pi D F^2 / (1 + F^2 / 3), Muraro et
+                  al. 2021; step cycles integrate ds / L with the step or riffle spacing step_spacing)
   cell_start.u32  rows*cols+1 offsets into cell_items (row-major, row 0 = south)
   cell_items.u32  segment indices per cell (segment bbox padded by half width + PAD_M)
 
@@ -32,8 +38,26 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_network as bn  # noqa: E402
 
-FORMAT = "stw.water-rivers.segments/1"
-OUT = os.path.join(bn.DATA, "derived/water-rivers/bake/v1")
+FORMAT = "stw.water-rivers.segments/2"
+CYCLE_WRAP = 4096.0            # cycles are stored modulo this (an integer shift keeps every phase; f32 keeps 5e-4 cycles)
+STEP_H_M = 0.5                  # step height, about D84 of the canyon cobble-boulder beds (UNVERIFIED)
+
+
+def wave_length(depth, froude):
+    """Stationary wavelength (m), Muraro et al. 2021 Eq. 6 with n = 1/3; >= 0.05 m."""
+    return max(2 * np.pi * depth * froude * froude / (1 + froude * froude / 3), 0.05)
+
+
+def step_spacing(bed, slope, width):
+    """Spacing (m) of whitewater sources along the channel. Step-pool and cascade: L = H / (k S)
+    with (H / L) / S = k = 1.6 (Abrahams et al. 1995; field means 1.36 to 1.82, Wilcox and Wohl
+    2006), clamped to 1 to 2 widths (Chin 2002: of the order of one to two widths). Other beds:
+    riffles every 6 widths (pool-riffle wavelength 5 to 7 widths, Chin 2002)."""
+    w = max(width, 0.5)
+    if bed in ("step-pool", "cascade"):
+        return float(np.clip(STEP_H_M / (1.6 * max(slope, 1e-4)), w, 2 * w))
+    return 6 * w
+OUT = os.path.join(bn.DATA, "derived/water-rivers/bake/v2")
 ANCHOR = (40.65, -111.85)       # deg, mid-region, h = 0
 CELL_M = 64.0
 PAD_M = 32.0                    # coverage footprints up to 2 x PAD_M are complete from one cell
@@ -193,8 +217,8 @@ def main():
             else:
                 junction_breaks.append(dict(chain=ci, x=float(q.x), y=float(q.y), lift_m=round(lift, 2)))
         c["z"] = z
-    lines = []   # (reach index, E, N, H) per reach polyline, deterministic order
-    for c in chains:
+    lines = []   # (reach index, E, N, H, chain) per reach polyline, deterministic order
+    for ci, c in enumerate(chains):
         k = c["k"]
         for ri in sorted(set(k.tolist()), key=lambda x: int(np.nonzero(k == x)[0][0])):
             idx = np.nonzero(k == ri)[0]
@@ -202,7 +226,7 @@ def main():
                 idx = np.r_[idx, idx[-1] + 1]
             if len(idx) < 2:
                 continue
-            lines.append((ri, c["P"][idx, 0], c["P"][idx, 1], c["z"][idx]))
+            lines.append((ri, c["P"][idx, 0], c["P"][idx, 1], c["z"][idx], ci))
     # datum and plane
     allE = np.concatenate([l[1] for l in lines]); allN = np.concatenate([l[2] for l in lines]); allH = np.concatenate([l[3] for l in lines])
     lat, lon, h = to_wgs84(allE, allN, allH)
@@ -211,7 +235,8 @@ def main():
     segs = []
     o = 0
     chk = []
-    for ri, E, N, H in lines:
+    chainage = {}  # chain -> (running length (m), wave cycles, step cycles) of its plane polyline
+    for ri, E, N, H, ci in lines:
         m = len(E)
         e, n, hh = pe[o:o + m], pn[o:o + m], h[o:o + m]
         if not chk or len(chk) < 8 and ri % 97 == 0:
@@ -221,14 +246,21 @@ def main():
         c = np.asarray(ls.coords)
         rr = reaches[ri]
         for a, b in zip(c[:-1], c[1:]):
-            if np.hypot(*(b[:2] - a[:2])) < 1e-3:
+            ln = float(np.hypot(*(b[:2] - a[:2])))
+            if ln < 1e-3:
                 continue
+            s0, w0, k0 = chainage.get(ci, (0.0, 0.0, 0.0))
+            lw = wave_length(rr["depth_m"], rr["froude"])
+            ls_ = step_spacing(rr["bed"], rr["slope"], rr["width_m"])
+            chainage[ci] = (s0 + ln, w0 + ln / lw, k0 + ln / ls_)
             segs.append((a[0], a[1], b[0], b[1], a[2], b[2], rr["width_m"] / 2, rr["depth_m"],
-                         rr["velocity_ms"], rr["froude"], ri, rr["slope"]))
+                         rr["velocity_ms"], rr["froude"], ri, rr["slope"], s0, BED_CODE.get(rr["bed"], 0),
+                         w0 % CYCLE_WRAP, k0 % CYCLE_WRAP))
     S = np.array(segs, dtype=np.float64)
-    rec = np.zeros((len(S), 12), "<f4")
-    rec[:, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11]] = S[:, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11]].astype(np.float32)
-    rec[:, 10] = S[:, 10].astype("<u4").view("<f4")
+    rec = np.zeros((len(S), 16), "<f4")
+    rec[:, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 15]] = S[:, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 15]].astype(np.float32)
+    for k in (10, 13):
+        rec[:, k] = S[:, k].astype("<u4").view("<f4")
     # cell grid
     hw = S[:, 6] + PAD_M
     x0 = np.floor((min(S[:, 0].min(), S[:, 2].min()) - 200) / CELL_M) * CELL_M
@@ -251,7 +283,7 @@ def main():
     mouths = []
     last_vertex = {}
     o = 0
-    for ri, E, N, H in lines:
+    for ri, E, N, H, _ in lines:
         last_vertex[ri] = o + len(E) - 1
         o += len(E)
     for ri, rr in enumerate(reaches):

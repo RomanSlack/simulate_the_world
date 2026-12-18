@@ -29,8 +29,10 @@ struct CelestialGpu
     float4 moon;            // xyz: unit direction to the Moon's centre; w: angular radius (rad)
     float4 moon_sun;        // xyz: unit direction from the Moon to the Sun
     float4 moon_k;          // rgb: Lommel-Seeliger radiance scale: L = k mu0 / (mu0 + mu)
-    float4 misc;            // x: pre_exposure; y: 1 / Milky Way storage scale; z: output clamp; w: unused
+    float4 misc;            // x: pre_exposure; y: 1 / Milky Way storage scale; z: output clamp; w: zenith airglow
     uint4 counts;           // x: star count
+    float4 phase;
+    float4 amplitude;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<CelestialGpu> cel;
@@ -253,6 +255,14 @@ SkyOut sky_vs(uint vid : SV_VulkanVertexID)
     return o;
 }
 
+// Length of the forward ray inside a sphere. Kilometres keep the
+// difference between the two shell crossings well conditioned.
+float chord(float radius, float impact2, float along)
+{
+    float halfChord = sqrt(max(0.,radius*radius-impact2));
+    return max(0., halfChord-along) - max(0., -halfChord-along);
+}
+
 [shader("fragment")]
 float4 milky_way_fs(SkyOut i) : SV_Target0
 {
@@ -267,7 +277,18 @@ float4 milky_way_fs(SkyOut i) : SV_Target0
     // map's 13.7 arcmin pixels and is ignored here.
     float3 icrs = cel.icrs_x.xyz * d.x + cel.icrs_y.xyz * d.y + cel.icrs_z.xyz * d.z;
     float3 l = milky_way.SampleLevel(linear_sampler, icrs, 0.0).rgb * cel.misc.y;
-    return float4(finish(l * t), 0.0);
+    // Finite 85-95 km emitting shell, the thin limit is the van Rhijn
+    // factor. Also handles observers within and above the emission.
+    float ground = atmo.radii.x;
+    float r = ground + max(0.,atmo_frame.cam.x);
+    float along = r*dot(d_app,atmo_frame.up.xyz);
+    float impact2 = r*r-along*along;
+    float path = chord(ground+95.,impact2,along)-chord(ground+85.,impact2,along);
+    float3 glow = cel.misc.w * (.1*path) * float3(.91,1.06,.68);
+    // Approximate in-scattering from the luminous upper hemisphere.
+    // Restrict this term to observers below the emitter.
+    float3 scatter = (.5*cel.misc.w)*(1.-t)*(1.-smoothstep(0.,85.,atmo_frame.cam.x));
+    return float4(finish((l + glow) * t + scatter), 0.0);
 }
 
 // ---- stars ----
@@ -324,7 +345,19 @@ StarOut star_vs(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     float2 corner = x0 + q * size;
     o.pos = float4(corner.x / cel.pix.z * 2.0 - 1.0, 1.0 - corner.y / cel.pix.w * 2.0, 0.0, 1.0);
     o.box = float4(x0, c);
-    o.rgb = s.rgb.rgb * tr / (omega * norm);
+    // Intensity only. The same scalar applies to all six vertices.
+    float gain = 1.;
+    if (cel.amplitude.x > .0001)
+    {
+        uint h = iid * 747796405u + 2891336453u;
+        h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+        h ^= h >> 22u;
+        float4 offset = float4(h & 255u, (h >> 8u) & 255u, (h >> 16u) & 255u, h >> 24u);
+        float wave = dot(sin(cel.phase + offset * (6.2831853 / 256.)), cel.amplitude);
+        float air = 1. - smoothstep(.04,.76,dot(a,cel.up.xyz));
+        gain += wave * (.016 + .103 * air * air);
+    }
+    o.rgb = s.rgb.rgb * tr * gain / (omega * norm);
     return o;
 }
 

@@ -1,0 +1,20 @@
+format = "stw.path/1"
+name = "olympus-west"
+planet = "wgs84"
+description = "Olympus west face inspection. Approximate aerial cameras, ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "west"
+key = [
+  { t = 0.0, position = [40.66615498, -111.79148651, 2418.28], heading_deg = 126.38372, pitch_deg = -4.90194, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 1.0, position = [40.66615498, -111.79148651, 2418.28], heading_deg = 126.38372, pitch_deg = -4.90194, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 2.0, position = [40.66615498, -111.79148651, 2418.28], heading_deg = 126.38372, pitch_deg = -4.90194, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 7.0, position = [40.66401117, -111.79008831, 2433.38], heading_deg = 120.71911, pitch_deg = -4.42789, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 11.0, position = [40.66225677, -111.78904092, 2444.88], heading_deg = 115.22745, pitch_deg = -3.92570, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 15.0, position = [40.66046738, -111.78805680, 2455.85], heading_deg = 109.44170, pitch_deg = -2.58686, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 20.0, position = [40.65818143, -111.78691563, 2468.84], heading_deg = 100.85425, pitch_deg = -1.17870, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 24.0, position = [40.65631330, -111.78607387, 2478.65], heading_deg = 94.38588, pitch_deg = -0.52829, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 25.0, position = [40.65631330, -111.78607387, 2478.65], heading_deg = 94.38588, pitch_deg = -0.52829, roll_deg = 0.0, fov_y_deg = 34.1130 },
+  { t = 26.0, position = [40.65631330, -111.78607387, 2478.65], heading_deg = 94.38588, pitch_deg = -0.52829, roll_deg = 0.0, fov_y_deg = 34.1130 },
+]

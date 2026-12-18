@@ -66,6 +66,14 @@ struct SnowFrame {
     wind: [f32; 4],
     wind2: [f32; 4],
     drift: [f32; 4],
+    domain: [f32;4],
+    shaded: [f32;4],
+    sunny: [f32;4],
+    plants: [f32;4],
+    bed: [[f32; 4]; 2],
+    weather: [f32; 4],
+    track_count: [f32;4],
+    steps: [[f32; 4]; 64],
 }
 
 /// Emergent-grid cells (dx, dy) whose tuft can reach a point: its mound (radius 1 m) and its
@@ -106,6 +114,7 @@ pub const MAX_OFFSETS: usize = 1024;
 /// Per-frame inputs (all from the app's existing per-frame state).
 #[derive(Clone, Copy, Debug)]
 pub struct SnowFrameInput {
+    pub event: Option<(crate::storm::Snapshot, [f32;4])>,
     pub camera_ecef: DVec3,
     /// Camera-relative clip to position (the resolve's matrix).
     pub inv_view_proj: Mat4,
@@ -130,6 +139,7 @@ struct Shared {
     /// grass.emergent is in the graph; else a 1-element stand-in buffer.
     grass: bool,
     emergent_stand_in: wgpu::Buffer,
+    relief: wgpu::ComputePipeline,
     bake: wgpu::ComputePipeline,
     drift_view: wgpu::TextureView,
     offsets: wgpu::Buffer,
@@ -145,6 +155,9 @@ pub struct SnowIce {
     shared: Rc<Shared>,
     pub field: SnowField,
     octaves: Octaves,
+    tracks: crate::tracks::Tracks,
+    bed: [[f32; 4]; 2],
+    weather: [f32; 4],
 }
 
 /// Area-mean mip chain of an image with `ch` u8 channels, wgpu sizes (max(1, w >> k));
@@ -261,6 +274,11 @@ impl SnowIce {
         });
         graph.import_texture(GROUND, ground);
         let emergent_stand_in = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("snow_ice.emergent_stand_in"), size: 16, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let relief = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("snow_ice.bed"),
+            layout: None, module: &module, entry_point: Some("bed_cs"),
+            compilation_options: Default::default(), cache: None,
+        });
         let bake = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("snow_ice.drift_bake"),
             layout: None,
@@ -291,6 +309,7 @@ impl SnowIce {
             sampler,
             grass,
             emergent_stand_in,
+            relief,
             bake,
             drift_view,
             offsets,
@@ -299,14 +318,48 @@ impl SnowIce {
             width,
             height,
         });
+        graph.add_pass(Box::new(BedPass { shared: shared.clone(), bind: None }));
         graph.add_pass(Box::new(SnowPass { shared: shared.clone(), bind: None }));
-        SnowIce { shared, field, octaves: Octaves::new() }
+        SnowIce { shared, field, octaves: Octaves::new(), tracks: Default::default(), bed: [[0.; 4]; 2], weather: [0.; 4] }
+    }
+
+    /// Snap the sampling grid to a regional tangent frame. The
+    /// fractional camera offset is computed before reducing to f32.
+    pub fn prepare_bed(&mut self, cam: DVec3, up: DVec3, facing: DVec3, contact: bool, altitude: f64, depth: f32, event: Option<crate::storm::Snapshot>) -> [[f32;4];2] {
+        let wet = event.map_or(0., |q| q.shade[1]);
+        let travel = event.map_or(0., |q| q.transport[2]);
+        let feet = (contact && depth > 0.008).then_some(cam - up * altitude);
+        self.tracks.advance(feet, up, facing, travel.into(), wet);
+        let anchor = (up * 256.).round().normalize();
+        let east = DVec3::Z.cross(anchor).try_normalize().unwrap_or(DVec3::Y);
+        let north = anchor.cross(east);
+        let row = |axis: DVec3| {
+            let offset = (cam.dot(axis) * 40.).rem_euclid(1.) / 512.;
+            (axis / 12.8).as_vec3().extend((0.5 + offset) as f32).to_array()
+        };
+        self.bed = if depth > 0.001 && altitude < 7. { [row(east), row(north)] } else { [[0.;4];2] };
+        self.weather = [depth, wet, travel, altitude as f32];
+        self.bed
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &SnowFrameInput) {
         let mut u = SnowFrame::zeroed();
+        if let Some((q, domain)) = f.event {
+            u.domain = domain;
+            u.track_count[1..].copy_from_slice(&q.transport);
+            u.shaded = q.shade;
+            u.sunny = q.sunny;
+            u.plants = [q.plants[0], q.loading_wind[0], q.loading_wind[1], q.plants[3]];
+        }
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
+        u.bed = self.bed;
+        u.weather = self.weather;
+        if self.bed[0][3] > 0. {
+            let axis = |r: [f32;4]| DVec3::new(r[0] as f64,r[1] as f64,r[2] as f64).normalize();
+            u.steps = self.tracks.nearby(c, axis(self.bed[0]), axis(self.bed[1]));
+            u.track_count[0] = u.steps.iter().take_while(|r| r[3] != 0.).count() as f32;
+        }
         u.camera = [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32];
         let units = c * 256.0;
         let fl = units.floor();
@@ -374,14 +427,67 @@ impl SnowIce {
     }
 }
 
-struct SnowPass {
+const BED: ResourceId = ResourceId::Shared("terrain.snow_bed");
+
+struct BedPass {
     shared: Rc<Shared>,
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
+impl Pass for BedPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "snow_ice.bed", kind: PassKind::Compute, reads: if self.shared.grass { &[GRASS_EMERGENT] } else { &[] }, writes: &[BED], max_dispatches: 2 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let r = ctx.resources;
+            let bb = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("snow_ice.drift_bake"),
+                layout: &sh.bake.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 7, resource: if sh.grass { r.binding(GRASS_EMERGENT) } else { sh.emergent_stand_in.as_entire_binding() } },
+                    wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
+                    wgpu::BindGroupEntry { binding: 10, resource: sh.offsets.as_entire_binding() },
+                ],
+            });
+            let bed = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("snow_ice.bed"),
+                layout: &sh.relief.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
+                    wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
+                    wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(BED)) },
+                ],
+            });
+            self.bind = Some((ctx.generation, bb, bed));
+        }
+        let mut c = ctx.compute();
+        let (_, bb, bed) = self.bind.as_ref().unwrap();
+        if sh.bake_now.replace(false) {
+            c.set_pipeline(&sh.bake);
+            c.set_bind_group(0, bb, &[]);
+            c.dispatch_workgroups(DRIFT_N.div_ceil(8), DRIFT_N.div_ceil(8), 1);
+        }
+        c.set_pipeline(&sh.relief);
+        c.set_bind_group(0, bed, &[]);
+        c.dispatch_workgroups(64,64,1);
+    }
+}
+
+struct SnowPass {
+    shared: Rc<Shared>,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+
 impl Pass for SnowPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.grass { &[VIS_DEPTH, GRASS_EMERGENT] } else { &[VIS_DEPTH] }, writes: &[SURFACE, GROUND], max_dispatches: 2 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL, BED], writes: &[SURFACE, GROUND], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -400,27 +506,14 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
+                    wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(r.view(BED)) },
+                    wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
                 ],
             });
-            let bb = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("snow_ice.drift_bake"),
-                layout: &sh.bake.get_bind_group_layout(0),
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 7, resource: if sh.grass { r.binding(GRASS_EMERGENT) } else { sh.emergent_stand_in.as_entire_binding() } },
-                    wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
-                    wgpu::BindGroupEntry { binding: 10, resource: sh.offsets.as_entire_binding() },
-                ],
-            });
-            self.bind = Some((ctx.generation, bg, bb));
+            self.bind = Some((ctx.generation, bg));
         }
         let mut c = ctx.compute();
-        if sh.bake_now.replace(false) {
-            c.set_pipeline(&sh.bake);
-            c.set_bind_group(0, &self.bind.as_ref().unwrap().2, &[]);
-            c.dispatch_workgroups(DRIFT_N.div_ceil(8), DRIFT_N.div_ceil(8), 1);
-        }
         c.set_pipeline(&sh.pipeline);
         c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
         c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);

@@ -8,14 +8,14 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--date YYYY-MM-DD [--at sunrise|noon|golden|sunset|civil|nautical|night|midnight|HH:MM]]
-//!     [--clock-rate R] [--scene NAME (apps/stw/scenes.toml)]
+//!     [--clock-rate R | --time-lapse END_UTC,SECONDS] [--orbit-ev EV100] [--scene NAME (apps/stw/scenes.toml)]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon|near|cloud] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes] [--rivers]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
-//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic]
+//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
@@ -23,10 +23,11 @@
 //! `--lens-vignetting K1,K2,K3`: a measured lens's falloff (lensfun `pa` model, r = 1 at the
 //! image half-diagonal) instead of cos^4, for photo-matched views with a known lens
 //! (camera-optics-0013). `--no-shadow-chroma` turns off the cameras' deep-shadow chroma
-//! reduction (on by default for every camera response). `--look agx|cinematic`: a display
+//! reduction (on by default for every camera response). `--look agx|cinematic|wide|balanced|field`: a display
 //! look for shots to post (camera-optics-0014): AgX tone mapping of the unclipped signal,
-//! `cinematic` adds a restrained grade; both add a +-1 LSB TPDF dither. Replaces the
-//! response curve; never used in photo scoring. Default `off`: the photo-matched camera.
+//! `cinematic` adds a grade and `wide` extends its highlight roll-off.
+//! `balanced` keeps a gentler shadow curve than `wide`. `field` keeps muted chroma in overcast light. All dither the
+//! output. Use the default `off` for the photo-matched camera and reference scoring.
 //! `--look-wb A`: fraction of the white-balance gains the look applies (log space; 0 = a
 //! camera on the daylight preset, keeps golden-hour warmth; 1 = full white balance).
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
@@ -70,6 +71,7 @@ use surface::TerrainSurface;
 struct Args {
     path: String,
     fly: bool,
+    plane: bool,
     once: bool,
     step: u64,
     frames: Option<(u64, u64)>,
@@ -90,6 +92,8 @@ struct Args {
     /// World seconds per real second (`--clock-rate`; default 1 in a window so water and
     /// clouds move, 0 headless so frames stay a pure function of the path; R cycles it live).
     clock_rate: f64,
+    time_lapse: Option<TimeLapse>,
+    orbit_ev: Option<f64>,
     hud: bool,
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
     shutter_max_s: Option<f64>,
@@ -219,6 +223,22 @@ fn default_clock_rate(headless: bool) -> f64 {
     if headless { 0.0 } else { 1.0 }
 }
 
+/// Headless playback. Drive dated lighting by path time while the chosen weather
+/// snapshot drifts at playback speed. Ease the solar motion to a stop on arrival.
+#[derive(Clone, Copy, Debug)]
+struct TimeLapse {
+    start: f64,
+    end: f64,
+    seconds: f64,
+}
+
+impl TimeLapse {
+    fn instant(self, frame: u64) -> f64 {
+        let u = (frame as f64 * 0.01 / self.seconds).min(1.0);
+        self.start + (self.end - self.start) * (u + u * u * (1.0 - u))
+    }
+}
+
 fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
     if let Some(f) = repeated_flag(&a) {
@@ -231,6 +251,7 @@ fn parse_args() -> Args {
     Args {
         path: val("--path").unwrap_or_else(|| "dive-orbit-to-valley-wgs84".into()),
         fly: has("--fly"),
+        plane: has("--plane"),
         once: has("--once") || headless,
         step: val("--step").map_or(1, |s| s.parse().unwrap()),
         frames: val("--frames").map(|s| {
@@ -253,6 +274,19 @@ fn parse_args() -> Args {
         }),
         at: val("--at"),
         clock_rate: val("--clock-rate").map_or(default_clock_rate(headless), |s| s.parse().expect("--clock-rate R")),
+        time_lapse: val("--time-lapse").map(|v| {
+            assert!(headless && !has("--clock-rate"), "--time-lapse needs --headless and controls the clock rate");
+            let (end, duration) = v.split_once(',').expect("--time-lapse END_UTC,SECONDS");
+            let start = clock::to_seconds(parse_utc(&val("--utc").expect("--time-lapse requires --utc")));
+            let end = clock::to_seconds(parse_utc(end));
+            let seconds: f64 = duration.parse().expect("--time-lapse duration in seconds");
+            assert!(end > start && seconds.is_finite() && seconds > 0.0);
+            TimeLapse { start, end, seconds }
+        }),
+        orbit_ev: val("--orbit-ev").map(|ev| {
+            assert!(!has("--exif"), "--orbit-ev needs auto exposure below orbit");
+            ev.parse().expect("--orbit-ev EV100")
+        }),
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
@@ -309,7 +343,7 @@ fn parse_args() -> Args {
         shots: val("--shots").map_or(Vec::new(), |s| s.split(',').map(|x| x.parse().unwrap()).collect()),
         shots_dir: val("--shots-dir").map_or_else(|| PathBuf::from("out/stw/shots"), PathBuf::from),
         warm: val("--warm").map_or(24, |s| s.parse().unwrap()),
-        stand: val("--stand").map(|s| {
+        stand: val("--stand").or_else(|| has("--plane").then(|| "40.676,-111.84182,105,-10".into())).map(|s| {
             let v: Vec<f64> = s.split(',').map(|x| x.trim().parse().expect("--stand LAT,LON,HEADING[,PITCH]")).collect();
             assert!(v.len() == 3 || v.len() == 4, "--stand LAT,LON,HEADING[,PITCH]");
             (v[0], v[1], v[2], v.get(3).copied().unwrap_or(-1.0))
@@ -409,6 +443,9 @@ struct Run {
     ctl: Controller,
     surface: TerrainSurface,
     hud: TextGrid,
+    flight_guide: bool,
+    creative_hint_until: f64,
+    wheel_remainder: f64,
     last_info: FrameInfo,
     last_cs: Option<CameraState>,
     stats_out: Option<std::io::BufWriter<std::fs::File>>,
@@ -445,7 +482,7 @@ struct Run {
 }
 
 /// One-line key help for the clock (ADR 0039), printed at startup and in the HUD.
-const KEY_HELP: &str = "TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
+const KEY_HELP: &str = "I GUIDE  M CREATIVE  Z ABOVE CLOUDS  X PLANE  Y WEATHER  TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
 
 /// Quiet time after the last date key before the season's data is reloaded (s).
 const SEASON_SETTLE_S: f64 = 0.8;
@@ -526,14 +563,18 @@ impl SeasonPreload {
 }
 
 /// Which built data a world instant selects (ADR 0039 decision 2): the albedo composite,
-/// the lake month, the snow field's half day and the cloud snapshot. Equal keys mean the
+/// the lake month, the selected snow field and the cloud snapshot. Equal keys mean the
 /// loaded data is already right; time of day alone never changes it (except the hourly
 /// cloud snapshots where they are built).
 fn season_key(args: &Args, w: clock::Utc) -> String {
     let doy = day_of_year(w.0, w.1, w.2);
     let albedo = stw_terrain::albedo::AlbedoStore::dir_for_day(doy).map_or("default".into(), |(_, n, _)| n.to_string());
     let lakes = if std::env::args().any(|a| a == "--no-lakes") { 0 } else { w.1 };
-    let snow = if args.snow { format!("{}-{:02}-{:02}/{}", w.0, w.1, w.2, w.3 / 12) } else { "off".into() };
+    let snow = if args.snow {
+        stw_snow_ice::SnowField::path_for_instant((w.0, w.1, w.2, w.3, w.4), engine::SNOW_FIELD_MAX_MINUTES)
+            .map(|(p, _)| p.file_name().unwrap_or_default().to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "missing".into())
+    } else { "off".into() };
     let clouds = if args.clouds { clouds_snapshot_for(args, w).unwrap_or_else(|| "default".into()) } else { "off".into() };
     format!("albedo {albedo}  lakes m{lakes:02}  snow {snow}  clouds {clouds}")
 }
@@ -660,7 +701,24 @@ impl Run {
             None | Some("off") => {}
             Some("agx") => engine.exposure.look = Some(stw_camera_optics::Look::AGX),
             Some("cinematic") => engine.exposure.look = Some(stw_camera_optics::Look::CINEMATIC),
-            Some(x) => panic!("--look off|agx|cinematic, not {x}"),
+            // Keep the same midtones and extend the shoulder on high-contrast flights.
+            Some("wide") => engine.exposure.look = Some(stw_camera_optics::Look { highlight: [1.5, 5.5, 0.72], ..stw_camera_optics::Look::CINEMATIC }),
+            // Preserve more of the AgX toe under dense foliage.
+            Some("balanced") => engine.exposure.look = Some(stw_camera_optics::Look {
+                exposure_stops: 0.55,
+                grade_power: 1.22,
+                grade_saturation: 1.32,
+                highlight: [1.5, 5.5, 0.72],
+                ..stw_camera_optics::Look::AGX
+            }),
+            Some("field") => engine.exposure.look = Some(stw_camera_optics::Look {
+                exposure_stops: 0.95,
+                grade_power: 1.12,
+                grade_saturation: 1.06,
+                highlight: [1.5, 5.5, 0.72],
+                ..stw_camera_optics::Look::AGX
+            }),
+            Some(x) => panic!("--look off|agx|cinematic|wide|balanced|field, not {x}"),
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--look-wb").nth(1) {
             // Fraction of the white-balance gains the look applies (0 = daylight preset).
@@ -711,20 +769,48 @@ impl Run {
         let world = world_start(&args);
         let clock = clock::WorldClock::new(world, args.clock_rate);
         let season = season_key(&args, world);
-        let (engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
+        let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
         let path = match args.stand {
-            Some(st) => stand_path(st, args.eye_m, args.fov_deg.unwrap_or(40.0), &surface),
+            Some(mut st) => {
+                let mut eye = args.eye_m;
+                if args.plane {
+                    eye = eye.max(1200.);
+                    st.3 = -10.;
+                }
+                stand_path(st, eye, args.fov_deg.unwrap_or(40.0), &surface)
+            }
             None => load_path(&args.path, &args.planet),
         };
         let (first, end) = args.frames.unwrap_or((0, path.frame_count()));
         let mut ctl = Controller::new(path, first, end, args.step, !args.once);
         ctl.realtime = args.live() && !args.frame_locked;
         ctl.sens = args.sens;
-        if args.fly || (args.stand.is_some() && args.live()) {
+        if args.plane || args.fly || (args.stand.is_some() && args.live()) {
             enter_stand(&mut ctl, args.stand.is_some().then_some(args.eye_m), args.fov_deg, &surface);
+            if args.plane { ctl.toggle_plane(&surface); }
             // Scripted check of interactive flight without injecting input on the desktop.
             ctl.held.forward = std::env::args().any(|a| a == "--fly-forward");
+        }
+        // Settle the first view before playback or a live walk. Both start
+        // at the first path pose, before input advances the camera. Keep the path,
+        // world and presentation clocks stationary during loading.
+        if (ctl.realtime || args.record.is_some()) && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
+            let start = Instant::now();
+            let (w, h) = args.size;
+            let target = glue::texture(gpu, "stw.preload", w, h, target_format, wgpu::TextureUsages::RENDER_ATTACHMENT);
+            let first = stw_flight_camera::evaluate_path_with(&ctl.path, first, &surface);
+            let empty = TextGrid::default();
+            for i in 0..32 {
+                let view = target.create_view(&Default::default());
+                engine.render(gpu, &first, 0.0, &empty, (view, w, h)).expect("initial scene preload");
+                // Once the first pages arrive, settle the meter without advancing scene time.
+                if i >= 10 {
+                    engine.exposure.update(None, 0.1);
+                }
+            }
+            gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("scene preload");
+            eprintln!("stw: first view preload {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
         }
         let script = args.input_script.as_ref().map(|p| {
             let text = std::fs::read_to_string(p).unwrap_or_else(|e| panic!("--input-script {}: {e}", p.display()));
@@ -747,6 +833,9 @@ impl Run {
             ctl,
             surface,
             hud: TextGrid::default(),
+            flight_guide: false,
+            creative_hint_until: 0.,
+            wheel_remainder: 0.,
             last_info: FrameInfo::default(),
             last_cs: None,
             stats_out,
@@ -784,14 +873,19 @@ impl Run {
         // standing in the new light, so the eye starts adapted to it.
         let jump = (self.clock.t - clock::to_seconds(self.engine.utc)).abs() > 600.0 + self.clock.rate * wall_dt;
         if jump {
-            self.engine.exposure.eye_reset = true;
+            self.engine.reset_light_history();
         }
         let u = self.clock.utc();
-        if (u.0, u.1, u.2, u.3, u.4) != (self.engine.utc.0, self.engine.utc.1, self.engine.utc.2, self.engine.utc.3, self.engine.utc.4) {
+        let last = self.engine.utc;
+        if u != last {
             if let Err(e) = self.engine.set_utc(u) {
                 eprintln!("stw: clock {u:?}: {e}");
             }
-            if season_key(&self.args, u) != self.season && self.season_pending.is_none() {
+            // The finest dataset time key is hourly. Avoid filesystem probes
+            // for every simulated minute when accelerating through a day.
+            if (u.0, u.1, u.2, u.3) != (last.0, last.1, last.2, last.3)
+                && self.season_pending.is_none() && season_key(&self.args, u) != self.season
+            {
                 self.season_pending = Some(Instant::now());
             }
         }
@@ -820,6 +914,7 @@ impl Run {
                 match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
                     Ok((mut engine, terrain)) => {
                         engine.set_utc(self.clock.utc()).ok();
+                        engine.weather = self.engine.weather;
                         self.engine = engine;
                         self.engine.overlay_on.set(overlay);
                         self.surface = TerrainSurface(terrain);
@@ -924,6 +1019,9 @@ impl Run {
         }
         let tc = Instant::now();
         // pop measurement: the repeated frame replays the last camera exactly, no exposure change
+        if self.ctl.body.creative && self.ctl.scroll != 0 {
+            self.creative_hint_until = self.t_last + 1.5;
+        }
         let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
         let Some((cs, sim_dt)) = next else { return false };
         self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
@@ -939,10 +1037,26 @@ impl Run {
         if !self.dt_zero {
             // the frame's simulated time: wall time live, the path's fixed step in playback, so
             // a headless run with a rate is still a pure function of the path (rule 3)
+            let previous = self.clock.t;
+            if let Some(lapse) = self.args.time_lapse {
+                self.clock.t = lapse.instant(cs.frame_index);
+            }
             self.tick_clock(gpu, sim_dt);
+            // Scripted time lapses set instants directly, bypassing clock.rate.
+            if self.args.time_lapse.is_some() && sim_dt > 0. {
+                self.engine.clock_rate = (self.clock.t - previous) / sim_dt;
+            }
+        }
+        if let Some(ev) = self.args.orbit_ev {
+            self.engine.exposure.meter_orbit(ev, cs.d_raw_m);
         }
         self.build_hud(&cs);
-        let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
+        self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
+        let hud = self.engine.overlay_on.get();
+        self.engine.overlay_on.set(hud || self.flight_guide || self.creative_hint());
+        let frame = self.engine.render(gpu, &cs, sim_dt, &self.hud, target);
+        self.engine.overlay_on.set(hud);
+        let info = match frame {
             Ok(i) => i,
             Err(e) => {
                 eprintln!("stw: frame failed: {e}");
@@ -1014,9 +1128,44 @@ impl Run {
         let _ = out.flush();
     }
 
+    fn creative_hint(&self) -> bool {
+        self.ctl.body.creative && self.t_last < self.creative_hint_until && !self.engine.overlay_on.get()
+    }
+
     fn build_hud(&mut self, cs: &CameraState) {
+        let hint = self.creative_hint();
         let h = &mut self.hud;
         h.clear();
+        if self.flight_guide || hint {
+            let line = |grid: &mut TextGrid, key: &str, action: &str| {
+                grid.spans(&[(Tone::Yellow, &format!(" {key:<13}")), (Tone::White, &format!("{action:<24}"))]);
+            };
+            if self.ctl.body.creative {
+                line(h, "CREATIVE", &format!("{}   I HELP", fmt_speed(self.ctl.creative_target())));
+                if self.flight_guide {
+                    for (key, action) in [
+                        ("WASD", "MOVE LEVEL"), ("SPACE", "RISE"), ("SHIFT", "DESCEND"),
+                        ("WHEEL OR +/-", "CHANGE SPEED"), ("CTRL", "DOUBLE SPEED"),
+                        ("M / 2X SPACE", "RESUME GRAVITY"), ("F", "LAND NOW"),
+                        ("X", "PLANE"), ("Z", "ABOVE CLOUDS"), ("I", "CLOSE GUIDE"),
+                    ] { line(h, key, action); }
+                }
+                return;
+            }
+            line(h, "FLIGHT", "I  CLOSE GUIDE");
+            line(h, "M", "CREATIVE FLIGHT");
+            if let Some(p) = self.ctl.body.plane {
+                line(h, &format!("{:.0} M/S", p.speed), &format!("SET {:.0}   {:.0} M AGL", p.target_speed(self.ctl.held.run), cs.d_raw_m));
+            }
+            for (key, action) in [
+                ("X", "PLANE / HOVER"), ("Z", "ABOVE CLOUDS"), ("F", "LAND / FREE CAMERA"),
+                ("W / S", "CLIMB / DIVE"), ("A / D", "BANK LEFT / RIGHT"),
+                ("E / Q", "FASTER / SLOWER"), ("WHEEL OR +/-", "ADJUST CRUISE SPEED"),
+                ("HOLD SHIFT", "BOOST UP TO 600 M/S"), ("CLICK + MOVE", "LOOK AROUND"),
+                ("SPACE", "CENTER VIEW"), ("Y", "WEATHER"), ("1 - 7", "TIME OF DAY"),
+            ] { line(h, key, action); }
+            return;
+        }
         let s = &self.engine.stats;
         let i = &self.last_info;
         let fps = 1e3 / s.frame_ms.mean();
@@ -1054,14 +1203,22 @@ impl Run {
             Mode::Fly => {
                 let esc = if self.esc_at.is_some_and(|t| t.elapsed().as_secs_f64() < 2.0) { "   ESC AGAIN TO QUIT" } else { "" };
                 let look = if self.captured { "MOUSE LOOK (ESC FREES)" } else { "CLICK TO LOOK" };
-                match self.ctl.walk {
-                    Some(_) => format!(
+                match (self.ctl.walk, self.ctl.body.plane) {
+                    (Some(_), _) => format!(
                         "WALK {:.1} M/S  WASD  SHIFT SPRINT {:.1}  CTRL WALK {:.1}  SPACE JUMP  F FLY  {look}{esc}",
                         self.ctl.body.vel.length(),
                         camera::SPRINT_M_S,
                         camera::WALK_M_S
                     ),
-                    None => format!(
+                    (None, Some(p)) => format!(
+                        "PLANE {:.0} M/S SET {:.0}  A/D BANK  W/S CLIMB/DIVE  E/Q SPEED  SHIFT BOOST  I HELP  X HOVER  F LAND",
+                        p.speed, p.target_speed(self.ctl.held.run)
+                    ),
+                    (None, None) if self.ctl.body.creative => format!(
+                        "CREATIVE {}  WASD MOVE  SPACE UP  SHIFT DOWN  CTRL X2  WHEEL SPEED  M GRAVITY  F LAND  I HELP",
+                        fmt_speed(self.ctl.creative_target())
+                    ),
+                    (None, None) => format!(
                         "FLY {} (SET {}{})  WASD  SPACE/E UP  C/Q DOWN  WHEEL SPEED  SHIFT X5  CTRL X0.2  B HEIGHT-SPEED  F WALK  {look}{esc}",
                         fmt_speed(self.ctl.body.vel.length()),
                         fmt_speed(self.ctl.fly_speed),
@@ -1103,7 +1260,7 @@ impl Run {
             ),
         );
         h.line(Tone::Grey, &format!("DATA {}{}", self.season.to_uppercase(), if self.season_pending.is_some() || self.season_job.is_some() { "  (LOADING NEW SEASON)" } else { "" }));
-        h.line(Tone::Grey, KEY_HELP);
+        h.line(Tone::Grey, &format!("WEATHER {}  {KEY_HELP}", engine::WEATHER[self.engine.weather.preset]));
         let yn = |b: bool| if b { "YES" } else { "NO" };
         h.line(
             Tone::White,
@@ -1245,6 +1402,10 @@ impl Run {
         for a in due {
             let go = match a {
                 script::Action::Key(k, d) => self.key(k, d),
+                script::Action::Wheel(n) => {
+                    self.ctl.scroll += n;
+                    true
+                }
                 script::Action::Button(r, d) => {
                     self.mouse_button(r, d);
                     true
@@ -1271,8 +1432,15 @@ impl Run {
             KeyCode::KeyE => h.up = down,
             KeyCode::KeyQ | KeyCode::KeyC => h.down = down,
             KeyCode::ShiftLeft | KeyCode::ShiftRight => h.run = down,
-            KeyCode::ControlLeft | KeyCode::ControlRight => h.slow = down,
-            KeyCode::Space if fly => h.jump = down,
+            KeyCode::ControlLeft | KeyCode::ControlRight => {
+                h.slow = down;
+                if self.ctl.body.creative { self.creative_hint_until = self.t_last + 1.5; }
+            }
+            KeyCode::Space if fly => {
+                let before = self.ctl.body.creative;
+                self.ctl.space(down, self.t_last);
+                if before != self.ctl.body.creative { self.creative_hint_until = self.t_last + 2.; }
+            }
             KeyCode::ArrowLeft => h.turn_left = down,
             KeyCode::ArrowRight => h.turn_right = down,
             KeyCode::ArrowUp => h.turn_up = down,
@@ -1292,11 +1460,36 @@ impl Run {
             }
             // A standpoint has no path to play back (Tab used to freeze the view there).
             KeyCode::Tab if self.args.stand.is_none() => self.ctl.toggle_mode(),
-            KeyCode::KeyV | KeyCode::KeyF => {
-                self.ctl.walk = match self.ctl.walk {
-                    Some(_) => None,
-                    // an aerial standpoint (scene eye over 10 m) lands at standing height
-                    None => Some(if self.args.eye_m <= 10.0 { self.args.eye_m } else { camera::EYE_M }),
+            KeyCode::KeyM => {
+                self.ctl.toggle_creative();
+                self.creative_hint_until = self.t_last + 2.;
+                self.engine.taa_reset = true;
+            }
+            KeyCode::KeyI => self.flight_guide = !self.flight_guide,
+            KeyCode::KeyZ => {
+                if let Some(cs) = &self.ctl.last {
+                    let height = self.engine.cruise_height(cs.position);
+                    self.ctl.over_clouds(&self.surface, height);
+                    self.engine.reset_light_history();
+                }
+            }
+            KeyCode::KeyX => {
+                self.ctl.toggle_plane(&self.surface);
+                self.engine.taa_reset = true;
+            }
+            KeyCode::KeyY => {
+                let w = &mut self.engine.weather;
+                w.preset = (w.preset + 1) % engine::WEATHER.len();
+                eprintln!("stw: weather {}", w.preset);
+            }
+            KeyCode::KeyV | KeyCode::KeyF if fly => {
+                self.ctl.clear_tap();
+                if self.ctl.walk.is_some() {
+                    self.ctl.walk = None;
+                } else {
+                    let eye = if self.args.eye_m <= 10.0 { self.args.eye_m } else { camera::EYE_M };
+                    self.ctl.land(&self.surface, eye);
+                    self.engine.taa_reset = true;
                 }
             }
             KeyCode::KeyB => self.ctl.fly_auto = !self.ctl.fly_auto,
@@ -1340,6 +1533,9 @@ struct Windowed {
     rec: Option<record::Recorder>,
     /// Cursor grabbed and hidden (follows `run.captured`).
     grabbed: bool,
+    commands: Option<std::sync::mpsc::Receiver<String>>,
+    clips: Option<PathBuf>,
+    clip_id: u32,
 }
 
 impl Windowed {
@@ -1358,12 +1554,42 @@ impl Windowed {
         self.window.set_cursor_visible(!self.grabbed);
     }
 
-    fn finish(&mut self) {
-        self.run.finish(&self.gpu);
-        if let Some(r) = self.rec.as_mut() {
-            r.finish(&self.gpu);
+    fn stop_recording(&mut self) {
+        if let Some(mut r) = self.rec.take() {
+            let saved = r.finish(&self.gpu);
+            if self.commands.is_some() {
+                self.window.set_title("Simulate the World");
+                eprintln!("stw: clip {}", if saved { "saved" } else { "failed" });
+            }
             eprintln!("stw: recording closed ({} captures dropped: ring busy)", r.dropped);
         }
+    }
+
+    fn toggle_clip(&mut self) {
+        if self.rec.is_some() {
+            self.stop_recording();
+            return;
+        }
+        let Some(dir) = &self.clips else {
+            eprintln!("stw: clip unavailable");
+            return;
+        };
+        self.clip_id += 1;
+        let path = dir.join(format!("clip-{:03}.mp4", self.clip_id));
+        let w = self.surface.config.width & !1;
+        self.rec = Some(record::Recorder::new(&path, self.surface.config.format, self.run.args.record_fps, w.max(2)));
+        self.window.set_title("REC   •   Simulate the World");
+        eprintln!("stw: clip started");
+    }
+
+    fn report_view(&self) {
+        let view = if self.run.ctl.body.creative { "creative" } else if self.run.ctl.body.plane.is_some() { "plane" } else if self.run.ctl.walk.is_some() { "walk" } else { "fly" };
+        eprintln!("stw: view {view} {}", self.run.engine.overlay_on.get());
+    }
+
+    fn finish(&mut self) {
+        self.stop_recording();
+        self.run.finish(&self.gpu);
     }
 }
 
@@ -1380,8 +1606,11 @@ impl ApplicationHandler for App {
         let args = self.args.take().unwrap();
         let (ww, wh) = args.window.unwrap_or(args.size);
         let scripted = args.input_script.is_some();
+        // The launcher stays responsive while the synchronous preload owns this thread.
+        let launching = std::env::var_os("STW_LAUNCHER").is_some();
         let attrs = Window::default_attributes()
-            .with_title("Simulate the World: Dive skeleton")
+            .with_visible(!launching)
+            .with_title(if launching { "Simulate the World" } else { "Simulate the World: Dive skeleton" })
             .with_inner_size(winit::dpi::PhysicalSize::new(ww, wh))
             // A scripted run must not take the keyboard from whoever is at the desktop.
             .with_active(!scripted);
@@ -1396,7 +1625,9 @@ impl ApplicationHandler for App {
         if modes.contains(&args.present) {
             surface.config.present_mode = args.present;
         }
-        if args.record.is_some() {
+        let clips = std::env::var_os("STW_CLIP_DIR").map(PathBuf::from)
+            .filter(|_| launching && caps.usages.contains(wgpu::TextureUsages::COPY_SRC));
+        if args.record.is_some() || clips.is_some() {
             assert!(caps.usages.contains(wgpu::TextureUsages::COPY_SRC), "--record: the swapchain cannot be copied");
             surface.config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
@@ -1412,10 +1643,24 @@ impl ApplicationHandler for App {
             record::Recorder::new(p, surface.config.format, args.record_fps, args.record_width)
         });
         let run = Run::new(&gpu, args, surface.config.format);
+        if launching {
+            window.set_visible(true);
+        }
         eprintln!("stw: keys: {}", KEY_HELP.to_lowercase());
         el.set_control_flow(ControlFlow::Poll);
         window.request_redraw();
-        self.state = Some(Windowed { window, gpu, surface, run, rec, grabbed: false });
+        let commands = launching.then(|| {
+            let (tx, rx) = std::sync::mpsc::sync_channel(16);
+            std::thread::spawn(move || {
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+            rx
+        });
+        self.state = Some(Windowed { window, gpu, surface, run, rec, grabbed: false, commands, clips, clip_id: 0 });
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
@@ -1437,16 +1682,32 @@ impl ApplicationHandler for App {
                 el.exit();
             }
             WindowEvent::Resized(sz) if sz.width > 0 && sz.height > 0 => {
+                if s.clips.is_some() && (sz.width, sz.height) != (s.surface.config.width, s.surface.config.height) {
+                    // The encoder's raw input dimensions are fixed for each clip.
+                    s.stop_recording();
+                }
                 s.surface.config.width = sz.width;
                 s.surface.config.height = sz.height;
                 s.surface.surface.configure(&s.gpu.device, &s.surface.config);
             }
             WindowEvent::KeyboardInput { event, .. } if !scripted => {
+                if event.repeat && matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyM | KeyCode::Space | KeyCode::KeyI | KeyCode::KeyZ | KeyCode::KeyX | KeyCode::KeyY | KeyCode::KeyF | KeyCode::KeyV)) {
+                    return;
+                }
+                if s.commands.is_some() && event.physical_key == PhysicalKey::Code(KeyCode::F9) {
+                    if event.state == ElementState::Pressed && !event.repeat {
+                        s.toggle_clip();
+                    }
+                    return;
+                }
                 if let PhysicalKey::Code(code) = event.physical_key
                     && !s.run.key(code, event.state == ElementState::Pressed)
                 {
                     s.finish();
                     el.exit();
+                }
+                if s.commands.is_some() && event.state == ElementState::Pressed {
+                    s.report_view();
                 }
                 s.sync_cursor();
             }
@@ -1458,16 +1719,50 @@ impl ApplicationHandler for App {
                 s.run.captured = false;
                 s.run.look = false;
                 s.run.ctl.held = camera::Held::default();
+                s.run.ctl.clear_tap();
+                s.run.wheel_remainder = 0.;
                 s.sync_cursor();
             }
             WindowEvent::MouseWheel { delta, .. } if !scripted => {
-                let steps = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
-                    MouseScrollDelta::PixelDelta(p) => (p.y / 40.0).round() as i32,
+                // Preserve fractional wheel events from high-resolution mice and trackpads.
+                s.run.wheel_remainder += match delta {
+                    MouseScrollDelta::LineDelta(_, y) => f64::from(y),
+                    MouseScrollDelta::PixelDelta(p) => p.y / 40.0,
                 };
+                let steps = s.run.wheel_remainder.trunc() as i32;
+                s.run.wheel_remainder -= f64::from(steps);
                 s.run.ctl.scroll += steps;
             }
             WindowEvent::RedrawRequested => {
+                while let Some(cmd) = s.commands.as_ref().and_then(|rx| rx.try_recv().ok()) {
+                    match cmd.as_str() {
+                        "quit" => {
+                            s.finish();
+                            el.exit();
+                            return;
+                        }
+                        "record" => s.toggle_clip(),
+                        "hud" => { s.run.key(KeyCode::KeyH, true); }
+                        "creative" => { s.run.key(KeyCode::KeyM, true); }
+                        "guide" => { s.run.key(KeyCode::KeyI, true); }
+                        "cloudtop" => { s.run.key(KeyCode::KeyZ, true); }
+                        "plane" => { s.run.key(KeyCode::KeyX, true); }
+                        cmd if cmd.starts_with("weather ") => {
+                            if let Ok(i) = cmd[8..].parse::<usize>() && i < engine::WEATHER.len() {
+                                s.run.engine.weather.preset = i;
+                            }
+                        }
+                        cmd if cmd.starts_with("time ") => {
+                            let keys = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7];
+                            if let Ok(i) = cmd[5..].parse::<usize>() && let Some(&key) = keys.get(i) {
+                                s.run.clock_key(key, false);
+                            }
+                        }
+                        "view" => { s.run.key(KeyCode::KeyF, true); }
+                        _ => continue,
+                    }
+                    s.report_view();
+                }
                 if !s.run.replay() {
                     s.finish();
                     el.exit();
@@ -1494,6 +1789,13 @@ impl ApplicationHandler for App {
                 let tp = Instant::now();
                 s.gpu.queue.present(frame);
                 s.run.present_ms = tp.elapsed().as_secs_f64() * 1e3;
+                if s.run.frames == 1 {
+                    eprintln!("stw: first frame presented");
+                    eprintln!("stw: weather {}", s.run.engine.weather.preset);
+                    if s.commands.is_some() {
+                        s.report_view();
+                    }
+                }
                 if go {
                     s.window.request_redraw();
                 } else {
@@ -1829,6 +2131,27 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{default_clock_rate, repeated_flag};
+
+    #[test]
+    fn time_lapse_stops_at_arrival() {
+        let lapse = super::TimeLapse { start: 0.0, end: 58500.0, seconds: 24.0 };
+        assert_eq!(lapse.instant(0), 0.0);
+        assert!((0..2400).all(|i| lapse.instant(i) < lapse.instant(i + 1)));
+        assert_eq!(lapse.instant(2400), 58500.0);
+        assert_eq!(lapse.instant(5400), 58500.0);
+    }
+
+    #[test]
+    fn orbit_exposure_releases_the_meter() {
+        let mut camera = super::engine::Exposure::new(3000.0);
+        camera.meter_orbit(14.8, 4.0e6);
+        assert!((camera.fixed.unwrap().ev100() - 14.8).abs() < 1e-8);
+        let normal = camera.program.settings_for(3000.0).ev100();
+        camera.meter_orbit(14.8, 2.0e6);
+        assert!((camera.fixed.unwrap().ev100() - (14.8 + normal) * 0.5).abs() < 1e-8);
+        camera.meter_orbit(14.8, 1.0e6);
+        assert!(camera.fixed.is_none());
+    }
 
     #[test]
     fn live_clock_runs_in_real_time() {

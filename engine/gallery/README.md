@@ -12,6 +12,8 @@ Visual log of the work, newest first. Every agent that produces something visual
 ## Days
 
 - [2026-12-15](2026-12-15/index.md) · Lake Blanche through the seasons, Alpine flight and Himalayan ridges
+- [2026-12-13](2026-12-13/grove/index.md) covers Wasatch cloud formation, shadows, blowing snow and Lake Blanche. See the [full day](2026-12-13/index.md).
+
 - [2026-12-11](2026-12-11/index.md): water references (Great Salt Lake colour, OSOAA ocean TOA)
 - [2026-12-10](2026-12-10/index.md): spike S0, orbit to 10 micrometres with no jitter
 

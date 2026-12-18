@@ -1,0 +1,19 @@
+format = "stw.path/1"
+name = "olympus-ledge"
+planet = "wgs84"
+description = "Slow parallax test across a west-facing outcrop, ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "ledge"
+key = [
+  { t = 0.0, position = [40.65661488, -111.77503371, 2600.00], heading_deg = 75.00000, pitch_deg = -11.00000, roll_deg = 0.0, fov_y_deg = 38.0000 },
+  { t = 1.0, position = [40.65661488, -111.77503371, 2600.00], heading_deg = 75.00000, pitch_deg = -11.00000, roll_deg = 0.0, fov_y_deg = 38.0000 },
+  { t = 2.0, position = [40.65661488, -111.77503371, 2600.00], heading_deg = 75.00000, pitch_deg = -11.00000, roll_deg = 0.0, fov_y_deg = 38.0000 },
+  { t = 5.0, position = [40.65637733, -111.77473531, 2599.45], heading_deg = 69.65233, pitch_deg = -9.70981, roll_deg = 0.0, fov_y_deg = 38.0000 },
+  { t = 8.0, position = [40.65614827, -111.77443113, 2594.49], heading_deg = 63.86270, pitch_deg = -8.24471, roll_deg = 0.0, fov_y_deg = 38.0000 },
+  { t = 11.0, position = [40.65592739, -111.77412967, 2588.13], heading_deg = 57.89172, pitch_deg = -6.65726, roll_deg = 0.0, fov_y_deg = 38.0000 },
+  { t = 14.0, position = [40.65571438, -111.77383943, 2583.40], heading_deg = 52.00000, pitch_deg = -5.00000, roll_deg = 0.0, fov_y_deg = 38.0000 },
+  { t = 15.0, position = [40.65571438, -111.77383943, 2583.40], heading_deg = 52.00000, pitch_deg = -5.00000, roll_deg = 0.0, fov_y_deg = 38.0000 },
+  { t = 16.0, position = [40.65571438, -111.77383943, 2583.40], heading_deg = 52.00000, pitch_deg = -5.00000, roll_deg = 0.0, fov_y_deg = 38.0000 },
+]

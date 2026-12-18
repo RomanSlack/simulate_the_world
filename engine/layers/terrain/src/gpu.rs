@@ -64,6 +64,8 @@ pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
 /// of a normal from depth: at level 32 (2.3 mm cells) the mesh faces are about 100 px
 /// across at 2 cm and differ from the shading normal by up to about 0.1 rad.
 pub const NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+/// Optional metre displacement, compaction, transport and shelter (ADR 0062).
+pub const SNOW_BED: ResourceId = ResourceId::Shared("terrain.snow_bed");
 pub const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 /// Albedo atlas (terrain-0011): every albedo page as a 68 x 68 tile, `Rgba8UnormSrgb`.
 pub const ALBEDO: ResourceId = ResourceId::Shared("terrain.albedo");
@@ -136,9 +138,9 @@ pub struct DrawUniforms {
     pub morph: [f32; 4],
     /// Selection camera minus projection camera, ECEF metres (metrics only).
     pub eye: [f32; 4],
-    /// terrain-0020: the selection camera's up (ECEF radial); stand-in tiles near the eye
-    /// are kept below the plane 0.5 m under the eye along it.
+    /// Selection camera up (ECEF radial) and stand-in clearance in metres.
     pub up: [f32; 4],
+    pub bed: [[f32;4];2],
 }
 
 /// Lighting and output settings of a view.
@@ -194,7 +196,7 @@ impl<K: Copy> Clock<K> {
         for _ in 0..2 * n {
             let s = self.hand;
             self.hand = (self.hand + 1) % n;
-            if self.pinned[s] || self.used[s] == frame {
+            if self.pinned[s] || (self.keys[s].is_some() && self.used[s] >= frame) {
                 continue;
             }
             if self.keys[s].is_none() || self.used[s] + 1 < frame {
@@ -236,6 +238,7 @@ pub struct TerrainGpu {
     pub skirt_scale: f32,
     /// Write normals instead of shaded colour (metrics only).
     pub show_normals: bool,
+    pub bed: [[f32;4];2],
     /// Page reads off the render thread (terrain-0021), GPU-driven path only.
     pub(crate) loader: Option<crate::loader::PageLoader>,
     /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.
@@ -324,6 +327,14 @@ impl TerrainGpu {
             })
         };
         let rt = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        graph.import_texture(SNOW_BED, d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(SNOW_BED.name()),
+            size: wgpu::Extent3d { width: 512, height: 512, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            view_formats: &[], texture_binding_view_dimension: None,
+        }));
         graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
         graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt));
         graph.import_texture(NORMAL, tex("terrain.normal", NORMAL_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC));
@@ -357,6 +368,7 @@ impl TerrainGpu {
             morph_target_px: 4.0,
             skirt_scale: 1.0,
             show_normals: false,
+            bed: [[0.;4];2],
             loader: None,
             prefetch: Default::default(),
         }
@@ -385,6 +397,13 @@ impl TerrainGpu {
         graph.import_texture(ALBEDO, tex);
     }
 
+    // GPU stamps trail the CPU frame. Dropping a still-visible ancestor page
+    // can flatten its entire subtree while the loader fetches it again.
+    fn allocate_page_slot(&mut self) -> Option<(usize, Option<PageKey>)> {
+        let lag = if self.gsel.is_some() { crate::gpu_select::page_feedback_lag(self.page_slots) } else { 0 };
+        self.pages.take(self.frame.saturating_sub(lag))
+    }
+
     pub(crate) fn upload_page(&mut self, gpu: &GpuContext, graph: &FrameGraph, store: &PageStore, key: PageKey, pin: bool) -> Option<u32> {
         let words = store.get(key)?.words();
         self.upload_words(gpu, graph, key, &words, pin)
@@ -392,7 +411,7 @@ impl TerrainGpu {
 
     /// Puts a page's GPU words (`PageRef::words`) into a page slot.
     pub(crate) fn upload_words(&mut self, gpu: &GpuContext, graph: &FrameGraph, key: PageKey, words: &[u32], pin: bool) -> Option<u32> {
-        let (s, old) = self.pages.take(self.frame)?;
+        let (s, old) = self.allocate_page_slot()?;
         if let Some(o) = old {
             self.page_map.remove(&o);
         }
@@ -407,7 +426,7 @@ impl TerrainGpu {
 
     /// Like `upload_words`, the words written later by `flush_uploads` (this frame).
     pub(crate) fn stage_words(&mut self, key: PageKey, words: Vec<u32>) -> Option<u32> {
-        let (s, old) = self.pages.take(self.frame)?;
+        let (s, old) = self.allocate_page_slot()?;
         if let Some(o) = old {
             self.page_map.remove(&o);
         }
@@ -578,7 +597,10 @@ impl TerrainGpu {
     /// relative to `cam_sel` (the camera the clusters were selected for).
     pub(crate) fn draw_uniforms(&self, cam_proj: &CameraState, cam_sel: &CameraState, look: &Look) -> DrawUniforms {
         let mut du = draw_uniforms(cam_proj, look);
-        du.haze = draw_uniforms(cam_sel, look).haze;
+        let selection = draw_uniforms(cam_sel, look);
+        du.haze = selection.haze;
+        du.bed = self.bed;
+        du.up = selection.up;
         if self.show_normals {
             du.tint[0] = 2.0;
         }
@@ -591,8 +613,6 @@ impl TerrainGpu {
         du.morph = [(cam_sel.px_per_rad() / self.morph_target_px) as f32, crate::morph::S0 as f32, crate::morph::S1 as f32, self.morph as u32 as f32];
         let e = cam_sel.pos - cam_proj.pos;
         du.eye = [e.x as f32, e.y as f32, e.z as f32, 0.0];
-        let u = cam_sel.pos.normalize();
-        du.up = [u.x as f32, u.y as f32, u.z as f32, 0.0];
         du
     }
 
@@ -756,6 +776,13 @@ pub fn quantize_href(h: f64) -> f64 {
     (h * 256.0).round() / 256.0
 }
 
+// Near is 5% of effective surface distance. Keep one shared ceiling
+// guard across LODs, but leave 70% of that distance for relief under
+// low cameras. Standing and higher views keep the 0.5 m guard.
+fn fallback_clearance(near: f64) -> f32 {
+    (6.0 * near).min(0.5) as f32
+}
+
 fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
     let vp: Mat4 = view_proj_rte(cam);
     let mut face = [[0.0f32; 4]; 18];
@@ -779,7 +806,8 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
         morph: [0.0; 4],
         eye: [0.0; 4],
-        up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, 0.0] },
+        bed: [[0.;4];2],
+        up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, fallback_clearance(cam.near)] },
     }
 }
 
@@ -998,7 +1026,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: "terrain.draw_forward",
             kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
-            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES] },
+            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED] },
             writes: &[],
             max_dispatches: 1,
         }
@@ -1021,6 +1049,7 @@ impl Pass for DrawPass {
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(r.view(ALBEDO)) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(NTILES)) },
+                    wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(r.view(SNOW_BED)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -1037,5 +1066,35 @@ impl Pass for DrawPass {
         } else {
             e.draw_indexed(0..576, 0, 0..n);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Clock, fallback_clearance};
+
+    #[test]
+    fn fallback_plane_does_not_sink_ground_under_a_low_eye() {
+        for height in [0.02, 0.30, 0.42, 1.70, 100.0] {
+            let clearance = fallback_clearance(stw_core_coords::near_plane(height));
+            assert!(clearance > 0.0 && f64::from(clearance) < height);
+            assert!((f64::from(clearance) - (height * 0.30).min(0.50)).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn page_clock_protects_every_stamp_in_flight() {
+        let mut pages = Clock::new(4);
+        let lag = crate::gpu_select::page_feedback_lag(16_384);
+        assert_eq!(lag, 12);
+        // Startup has no stamps yet. Empty slots still accept uploads.
+        assert_eq!(pages.take(0), Some((0, None)));
+        pages.keys = vec![Some(0), Some(1), Some(2), Some(3)];
+        pages.pinned[0] = true;
+        pages.used = vec![0, 99, 100 - lag, 30];
+        assert_eq!(pages.take(100 - lag), Some((3, Some(3))));
+        pages.keys[3] = Some(4);
+        pages.used[3] = 100;
+        assert_eq!(pages.take(100 - lag), None);
     }
 }

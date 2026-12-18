@@ -1,0 +1,11 @@
+format = "stw.path/1"
+name = "forest storm"
+planet = "wgs84"
+description = "Fixed view for accumulation and exposure checks"
+[[segment]]
+kind = "fly"
+name = "forest"
+key = [
+  { t = 0.0, position = [40.603650,-111.690800,2718.48], heading_deg = 176.0, pitch_deg = -7.0, roll_deg = 0.0, fov_y_deg = 62.0 },
+  { t = 15.0, position = [40.603650,-111.690800,2718.48], heading_deg = 176.0, pitch_deg = -7.0, roll_deg = 0.0, fov_y_deg = 62.0 },
+]

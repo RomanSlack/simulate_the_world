@@ -1,0 +1,20 @@
+format = "stw.path/1"
+name = "blanche-crowns"
+planet = "wgs84"
+description = "Descend across Lake Blanche toward a measured 32 m spruce-sized crown, crossing the 360 and 190 metre canopy transitions."
+
+[[segment]]
+kind = "fly"
+name = "crowns"
+key = [
+  { t = 0.0, position = [40.60700000, -111.69384865, 2794.92], heading_deg = 147.55, pitch_deg = -6.49, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 1.0, position = [40.60700000, -111.69384865, 2794.92], heading_deg = 147.55, pitch_deg = -6.49, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 4.0, position = [40.60620211, -111.69318294, 2785.68], heading_deg = 147.55, pitch_deg = -6.92, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 7.0, position = [40.60532824, -111.69245383, 2775.56], heading_deg = 147.55, pitch_deg = -7.80, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 9.0, position = [40.60491029, -111.69210512, 2770.72], heading_deg = 147.55, pitch_deg = -8.60, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 12.0, position = [40.60427199, -111.69157255, 2763.33], heading_deg = 147.55, pitch_deg = -11.38, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 14.0, position = [40.60392244, -111.69128091, 2759.28], heading_deg = 147.55, pitch_deg = -16.07, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 16.0, position = [40.60367927, -111.69107802, 2756.46], heading_deg = 147.55, pitch_deg = -27.32, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 17.0, position = [40.60364128, -111.69104632, 2756.02], heading_deg = 147.55, pitch_deg = -31.37, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 18.0, position = [40.60364128, -111.69104632, 2756.02], heading_deg = 147.55, pitch_deg = -31.37, roll_deg = 0.0, fov_y_deg = 43.0 },
+]

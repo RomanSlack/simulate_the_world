@@ -71,6 +71,8 @@ pub fn shell_heights(s: &Snapshot) -> (f64, f64) {
 }
 
 pub struct CloudField {
+    upslope: bool,
+    east_front: bool,
     pub noise: wgpu::Texture,
     pub noise_view: wgpu::TextureView,
     pub columns: wgpu::Texture,
@@ -120,7 +122,26 @@ impl CloudField {
             texture_binding_view_dimension: None,
         });
         let nn = NLAT * NLON;
-        let z = vec![0f32; nn];
+        // A regional experiment can use the spare alpha of slice 7 without
+        // adding a binding or changing the global meteorological grid.
+        let upslope = s.id == "wasatch-upslope";
+        let mut z = vec![0f32; nn];
+        if s.id == "wasatch-east" {
+            for (k, weight) in z.iter_mut().enumerate() {
+                *weight = crate::snapshot::front_node(k);
+            }
+        }
+        if upslope {
+            let root = std::env::var_os("STW_DATA").unwrap_or_else(|| "/data/stw".into());
+            let file = std::path::PathBuf::from(root).join("derived/clouds/upslope/n40w112.f32");
+            let bytes = std::fs::read(file).expect("prepare Wasatch DEM with clouds/tools/upslope/terrain.py");
+            assert_eq!(bytes.len(), 720 * 720 * 4);
+            for (row, dst) in bytes.chunks_exact(720 * 4).zip(z.chunks_exact_mut(NLON)) {
+                for (src, h) in row.chunks_exact(4).zip(dst) {
+                    *h = f32::from_le_bytes(src.try_into().unwrap());
+                }
+            }
+        }
         for slice in 0..COLUMN_SLICES as usize {
             let (a, b, c, d): (&[f32], &[f32], &[f32], &[f32]) = if slice < 2 * N_LAYERS {
                 let g = &s.layers[slice / 2];
@@ -187,6 +208,8 @@ impl CloudField {
         });
         let vram_bytes = (n as u64).pow(3) * 4 + (nn as u64) * 8 * COLUMN_SLICES as u64 + (tables_data.len() * 4 + PARAM_VEC4 * 16) as u64;
         CloudField {
+            upslope,
+            east_front: s.id == "wasatch-east",
             noise: noise_tex,
             noise_view,
             columns,
@@ -203,7 +226,15 @@ impl CloudField {
 
     /// Writes the per-frame parameter words: anchor (the camera) and time since the snapshot.
     pub fn write_params(&self, gpu: &GpuContext, anchor: DVec3, dt_s: f64, p: &CloudParams, noise: &CloudNoise) {
-        let w = param_words(anchor, dt_s, (0, 0, NLAT, NLON), p, noise);
+        let mut w = param_words(anchor, dt_s, (0, 0, NLAT, NLON), p, noise);
+        if self.upslope {
+            // West and north tile edges in degrees, inflow altitude in metres.
+            w[29..32].copy_from_slice(&[(-112.0_f32), 41.0, 1300.0].map(f32::to_bits));
+        }
+        if self.east_front {
+            w[29] = crate::snapshot::EAST_FRONT_LON.to_bits();
+            w[30] = (crate::snapshot::EAST_FRONT_LAT as f32).to_bits();
+        }
         gpu.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&w));
     }
 

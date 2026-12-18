@@ -23,6 +23,10 @@ pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const MAX_BODIES: usize = 32;
 /// Shore distance unit in the GPU coverage texture's second channel (m per step).
 pub const GPU_SHORE_UNIT_M: f32 = 50.0;
+
+fn shore_unit(r: &Region) -> f32 {
+    if r.shore_unit_m < crate::SHORE_UNIT_M { r.shore_unit_m as f32 } else { GPU_SHORE_UNIT_M }
+}
 /// Footprints (m) over which the per-pixel shoreline hands over to the coverage pyramid:
 /// terrain's data under the lakes is Copernicus at about 19 m (v4 level 19).
 pub const FINE_FOOTPRINT_M: [f32; 2] = [20.0, 80.0];
@@ -35,7 +39,10 @@ pub const GUST_AMPLITUDE: f32 = 0.6;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct LakeFrame {
+    sky_ratio: [f32; 4],
+    water_sky: [[f32; 4]; 256],
     inv_view_proj: [[f32; 4]; 4],
+    view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
     up_c: [f32; 4],
     anchor_rel: [f32; 4],
@@ -43,6 +50,7 @@ struct LakeFrame {
     anchor_n: [f32; 4],
     region: [f32; 4],
     region_size: [f32; 4],
+    local_grid: [f32; 4],
     grid: [f32; 4],
     grid_size: [f32; 4],
     wind: [f32; 4],
@@ -60,6 +68,13 @@ struct LakeFrame {
     /// c1 cross), (c2 up, c2 cross, 0, 0).
     wave_var0: [f32; 4],
     wave_var1: [f32; 4],
+    long_var: [f32; 4],
+    ridge_proj: [[f32; 4]; 4],
+    ridge: [f32; 4],
+    inlet: [[f32; 4]; 5],
+    inlet_flow: [[f32; 4]; 5],
+    rain: [f32; 4],
+    rain_origin: [f32; 4],
 }
 
 #[repr(C)]
@@ -71,11 +86,33 @@ struct LakeGpu {
     bed: [f32; 4],
     /// (east, north m/s: the 10 m wind vector, toward), surfactant 0..1, slope variance factor
     wind: [f32; 4],
+    ice: [f32; 4],
+}
+
+/// Local surface water entering a receiving body (ADR 0049).
+#[derive(Clone, Copy, Debug)]
+pub struct Inflow {
+    pub position: DVec3,
+    pub body: u8,
+    /// Cubic metres per second.
+    pub discharge: f32,
+    pub fines_g_l: f32,
+    /// Downstream east/north and channel width in metres. Zero for sheet runoff.
+    pub dir: [f32; 2],
+    pub width: f32,
 }
 
 /// Per-frame inputs.
 #[derive(Clone, Copy, Debug)]
-pub struct LakeFrameInput {
+pub struct LakeFrameInput<'a> {
+    pub water_sky: Option<[[f32; 4]; 256]>,
+    pub sky_ratio: [f32; 3],
+    pub entrances: &'a [Inflow],
+    pub inflow: Option<Inflow>,
+    /// Strength, seconds from onset, inverse tile width and padding.
+    pub rain: [f32; 4],
+    /// Camera minus event origin in ECEF metres and tile opacity.
+    pub rain_origin: [f32; 4],
     pub camera_ecef: DVec3,
     /// Camera-relative view-projection.
     pub view_proj: DMat4,
@@ -165,7 +202,21 @@ const VIS_RULE: [[f32; 4]; 66] = [
     [0.045641, 0.453265, 0.454917, 0.046177],
 ];
 
+#[derive(Clone, Copy)]
+struct Ridge {
+    camera: DVec3,
+    forward: DVec3,
+    sun: DVec3,
+    proj: DMat4,
+    exposure: f64,
+    time: f64,
+}
+
 struct Shared {
+    ridge: Option<wgpu::Texture>,
+    capture: std::cell::Cell<Option<Ridge>>,
+    last: std::cell::Cell<Option<Ridge>>,
+    scene: bool,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     atmo_layout: wgpu::BindGroupLayout,
@@ -184,7 +235,38 @@ struct Shared {
     vis_rule: wgpu::Buffer,
 }
 
+const SCENE: ResourceId = ResourceId::Transient("water_lakes.before_surface");
+
+struct LakeScene;
+impl Pass for LakeScene {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "water_lakes.scene", kind: PassKind::Copy, reads: &[COLOR_HDR], writes: &[COLOR_HDR, SCENE], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let res = ctx.resources;
+        let src = res.texture(COLOR_HDR);
+        ctx.encoder().copy_texture_to_texture(src.as_image_copy(), res.texture(SCENE).as_image_copy(), src.size());
+    }
+}
+
+// Save the distant environment only after the sky has been drawn. The
+// dry surface snapshot contains unlit background pixels at sky directions.
+struct RidgeCapture(Rc<Shared>);
+impl Pass for RidgeCapture {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "water_lakes.environment", kind: PassKind::Copy, reads: &[COLOR_HDR], writes: &[COLOR_HDR], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        if let (Some(view), Some(ridge)) = (self.0.capture.take(), &self.0.ridge) {
+            let src = ctx.resources.texture(COLOR_HDR);
+            ctx.encoder().copy_texture_to_texture(src.as_image_copy(), ridge.as_image_copy(), src.size());
+            self.0.last.set(Some(view));
+        }
+    }
+}
+
 pub struct LakesPass {
+    cloud: Option<ResourceId>,
     shared: Rc<Shared>,
     reads: &'static [ResourceId],
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
@@ -194,7 +276,7 @@ pub struct LakesPass {
 type BodyPoints = ((f64, f64), Vec<(f64, f64)>);
 /// The active body's field: key (body, month, tenth of an hour), field, per-cascade slope
 /// variance (along, across the wind).
-type ActiveField = ((u32, u32, i64), WaveField, [[f64; 2]; 3]);
+type ActiveField = ((u32, u32, i64), WaveField, [[f64; 2]; 5]);
 /// A field built on a worker thread: the active field plus its GPU mode table and the
 /// build time (ms).
 type BuiltField = (ActiveField, Vec<[u32; 4]>, f64);
@@ -206,7 +288,7 @@ type PendingField = ((u32, u32, i64), std::sync::mpsc::Receiver<BuiltField>);
 /// The handle the app keeps (per-frame inputs).
 pub struct Lakes {
     shared: Rc<Shared>,
-    pub region: Region,
+    pub region: Arc<Region>,
     cov_mips: u32,
     fetch_med: Vec<[f32; crate::FETCH_DIRS]>,
     /// (month, tenth of an hour) the body table was last written for.
@@ -415,20 +497,30 @@ fn bottom_albedo(set: &str) -> [f32; 3] {
     }
 }
 
+// water-build casts from the odd corner of each 2x2 cell. Body IDs extend
+// onto dry land for shoreline shading, so test the fetch sample itself.
+fn fetch_body(r: &Region, i: usize) -> u8 {
+    let x = 2 * (i % r.fetch_cols) + 1;
+    let y = 2 * (i / r.fetch_cols) + 1;
+    r.body[y * r.cols + x]
+}
+
 /// Median fetch (m) per body and fetch direction (wind blowing toward azimuth 22.5 deg x d),
 /// over the body's half-resolution fetch texels: the fetch the body's slope variance uses.
 fn fetch_medians(r: &Region) -> Vec<[f32; crate::FETCH_DIRS]> {
     let mut per: Vec<Vec<[u16; crate::FETCH_DIRS]>> = vec![Vec::new(); MAX_BODIES];
     for y in 0..r.fetch_rows {
         for x in 0..r.fetch_cols {
-            let id = r.body[(2 * y).min(r.rows - 1) * r.cols + (2 * x).min(r.cols - 1)] as usize;
+            let id = fetch_body(r, y * r.fetch_cols + x) as usize;
             if id == 0 || id >= MAX_BODIES {
                 continue;
             }
             let base = (y * r.fetch_cols + x) * crate::FETCH_DIRS;
             let mut f = [0u16; crate::FETCH_DIRS];
             f.copy_from_slice(&r.fetch[base..base + crate::FETCH_DIRS]);
-            per[id].push(f);
+            if f.iter().any(|&v| v != 0) {
+                per[id].push(f);
+            }
         }
     }
     per.into_iter()
@@ -546,14 +638,13 @@ fn smooth_water(f: &[f32], cols: usize, rows: usize, sigma: f64) -> Vec<f32> {
 
 /// Inputs of `fetch_ratio_map` for the body table's winds at a world hour.
 /// `STW_LAKES_FETCH_PX=0` turns the map off (ratio 1: the body's median fetch everywhere).
-fn fetch_winds(bodies: &[LakeBody], utc_hour: f64, fetch_med: &[[f32; crate::FETCH_DIRS]]) -> Vec<Option<(f64, f64)>> {
+fn fetch_winds(bodies: &[LakeBody], utc_hour: f64) -> Vec<Option<(f64, f64)>> {
     let mut w = vec![None; MAX_BODIES];
     if std::env::var("STW_LAKES_FETCH_PX").is_ok_and(|v| v == "0") {
         return w;
     }
     for b in bodies {
-        let bw = body_wind(b, utc_hour, &fetch_med[b.id as usize]);
-        let (e, n) = (bw[0] as f64, bw[1] as f64);
+        let [e, n] = wind_vector(b, utc_hour).map(|v| v as f32 as f64);
         if let Some(slot) = w.get_mut(b.id as usize) {
             *slot = Some((e.atan2(n), e.hypot(n)));
         }
@@ -561,10 +652,9 @@ fn fetch_winds(bodies: &[LakeBody], utc_hour: f64, fetch_med: &[[f32; crate::FET
     w
 }
 
-/// Wind per body for the world hour: the climatology (or STW_LAKES_WIND="E,N", m/s, for
-/// scoring), its fetch along the wind, and the fetch-limited slope variance factor.
-fn body_wind(b: &LakeBody, utc_hour: f64, fetch: &[f32; crate::FETCH_DIRS]) -> [f32; 4] {
-    let envf = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
+/// Climatology or STW_LAKES_WIND="E,N" (m/s). Only the body table and a new
+/// wave field need the two spectrum integrations in body_wind.
+fn wind_vector(b: &LakeBody, utc_hour: f64) -> [f64; 2] {
     let ov: Vec<f64> = std::env::var("STW_LAKES_WIND").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
     let (e, n) = if ov.len() == 2 {
         (ov[0], ov[1])
@@ -572,13 +662,35 @@ fn body_wind(b: &LakeBody, utc_hour: f64, fetch: &[f32; crate::FETCH_DIRS]) -> [
         let (sp, to) = crate::wind::june_wind(crate::wind::lake_key(b), utc_hour);
         (sp * to.sin(), sp * to.cos())
     };
+    [e, n]
+}
+
+fn body_wind([e, n]: [f64; 2], fetch: &[f32; crate::FETCH_DIRS]) -> [f32; 4] {
+    let envf = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
     let sp = e.hypot(n);
     let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
     let factor = crate::wind::fetch_factor(sp, fetch[d].max(1.0) as f64) * envf("STW_LAKES_MSS_SCALE").unwrap_or(1.0);
     [e as f32, n as f32, envf("STW_LAKES_SURFACTANT").unwrap_or(0.0) as f32, factor as f32]
 }
 
+// Manual freshwater comparison, independent of the land snow field.
+// Progress is a morphological control, not an observed freeze date.
+fn ice_state(raw: &str) -> Result<[f32; 4], String> {
+    let bad = "STW_LAKES_ICE expects progress (0..1), ice metres, snow metres".to_string();
+    let mut fields = raw.split(',').map(|v| v.trim().parse::<f32>().ok().filter(|x| x.is_finite()));
+    let (Some(Some(stage)), Some(Some(ice)), Some(Some(snow)), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return Err(bad);
+    };
+    if !(0.0..=1.0).contains(&stage) || ice < 0.0 || snow < 0.0 {
+        return Err(bad);
+    }
+    Ok([stage, ice, snow, 0.0])
+}
+
 fn body_rows(bodies: &[LakeBody], month: u32, utc_hour: f64, fetch: &[[f32; crate::FETCH_DIRS]]) -> Result<Vec<LakeGpu>, String> {
+    let ice = std::env::var("STW_LAKES_ICE").ok().map(|v| ice_state(&v)).transpose()?.unwrap_or_default();
     let mut rows = vec![LakeGpu::zeroed(); MAX_BODIES];
     for b in bodies {
         let (rrs, k) = crate::band_optics(&b.iop_set)?;
@@ -590,7 +702,8 @@ fn body_rows(bodies: &[LakeBody], month: u32, utc_hour: f64, fetch: &[[f32; crat
             rrs: [rrs[0], rrs[1], rrs[2], b.n_water],
             k: [k[0], k[1], k[2], b.max_depth_m],
             bed: [b.bed_slope, alb[0], alb[1], alb[2]],
-            wind: body_wind(b, utc_hour, &fetch[b.id as usize]),
+            wind: body_wind(wind_vector(b, utc_hour), &fetch[b.id as usize]),
+            ice: if matches!(b.kind, crate::WaterKind::FreshLake | crate::WaterKind::Pond) { ice } else { [0.0; 4] },
         };
     }
     Ok(rows)
@@ -600,6 +713,14 @@ impl Lakes {
     /// Uploads the region (body ids with dominant-body mips, coverage and shore distance
     /// with area-mean mips, the level grid, the body table) and adds the pass.
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, region: Region) -> Result<Self, String> {
+        let lakes = Self::prepare(gpu, graph, region)?;
+        lakes.register_surface(graph, None);
+        Ok(lakes)
+    }
+
+    /// Set up waves and the pre-water scene. An app sharing the dry
+    /// scene with channels registers them before register_surface.
+    pub fn prepare(gpu: &GpuContext, graph: &mut FrameGraph, region: Region) -> Result<Self, String> {
         let dev = &gpu.device;
         let vis = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let tex = |binding, sample_type| wgpu::BindGroupLayoutEntry {
@@ -622,6 +743,9 @@ impl Lakes {
                 tex(2, T::Float { filterable: false }),
                 tex(3, T::Uint),
                 tex(4, T::Float { filterable: true }),
+                tex(13, T::Float { filterable: true }),
+                tex(14, T::Float { filterable: true }),
+                tex(15, T::Float { filterable: true }),
                 wgpu::BindGroupLayoutEntry { binding: 5, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(6, T::Float { filterable: false }),
                 wgpu::BindGroupLayoutEntry {
@@ -693,11 +817,12 @@ impl Lakes {
             mapped_at_creation: false,
         });
         let fetch_med = fetch_medians(&region);
+        let initial = body_rows(&region.bodies, region.month, 18.0, &fetch_med)?;
         for b in &region.bodies {
-            let w = body_wind(b, 18.0, &fetch_med[b.id as usize]);
+            let w = initial[b.id as usize].wind;
             eprintln!("stw: lake {} wind at 18 UTC {:.1} m/s ({}), slope variance factor {:.3}", b.name, w[0].hypot(w[1]), crate::wind::lake_key(b), w[3]);
         }
-        gpu.queue.write_buffer(&bodies, 0, bytemuck::cast_slice(&body_rows(&region.bodies, region.month, 18.0, &fetch_med)?));
+        gpu.queue.write_buffer(&bodies, 0, bytemuck::cast_slice(&initial));
         let (w, h) = (region.cols, region.rows);
         let body_tex = upload(gpu, "water_lakes.body", wgpu::TextureFormat::R8Uint, 1, &body_mips(w, h, &region.body));
         let rg: Vec<u8> = region
@@ -705,8 +830,8 @@ impl Lakes {
             .iter()
             .zip(&region.shore)
             .flat_map(|(&c, &s)| {
-                let d = (-(s as f32) * crate::SHORE_UNIT_M as f32).max(0.0);
-                [c, (d / GPU_SHORE_UNIT_M).round().min(255.0) as u8]
+                let d = (-(s as f32) * region.shore_unit_m as f32).max(0.0);
+                [c, (d / shore_unit(&region)).round().min(255.0) as u8]
             })
             .collect();
         let cov_levels = mean_mips(w, h, 2, &rg);
@@ -741,8 +866,8 @@ impl Lakes {
         // Per-pixel fetch map: body id per half-resolution texel, the map for the hour-18
         // winds now (load time), rebuilt on a worker thread when the body table's wind changes.
         let (fc, fr) = (region.fetch_cols, region.fetch_rows);
-        let body_half: Arc<Vec<u8>> = Arc::new((0..fc * fr).map(|i| region.body[(2 * (i / fc)).min(region.rows - 1) * region.cols + (2 * (i % fc)).min(region.cols - 1)]).collect());
-        let fetch_levels = fetch_ratio_map(&region.fetch, &body_half, fc, fr, &fetch_winds(&region.bodies, 18.0, &fetch_med));
+        let body_half: Arc<Vec<u8>> = Arc::new((0..fc * fr).map(|i| fetch_body(&region, i)).collect());
+        let fetch_levels = fetch_ratio_map(&region.fetch, &body_half, fc, fr, &fetch_winds(&region.bodies, 18.0));
         let fetch_tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("water_lakes.fetch_ratio"),
             size: wgpu::Extent3d { width: fc as u32, height: fr as u32, depth_or_array_layers: 1 },
@@ -765,21 +890,97 @@ impl Lakes {
         });
         let vis_rule = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water_lakes.vis_rule"), size: std::mem::size_of_val(&VIS_RULE) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         gpu.queue.write_buffer(&vis_rule, 0, bytemuck::cast_slice(&VIS_RULE));
-        let shared = Rc::new(Shared { pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule });
+        let scene = std::env::var_os("STW_LAKES_SCENE").is_some();
+        let ridge = scene.then(|| {
+            let hdr = graph.resources().texture(COLOR_HDR);
+            dev.create_texture(&wgpu::TextureDescriptor {
+                label: Some("water_lakes.ridge"), size: hdr.size(), format: hdr.format(),
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, view_formats: &[], texture_binding_view_dimension: None,
+            })
+        });
+        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule });
+        if scene {
+            let hdr = graph.resources().texture(COLOR_HDR);
+            let desc = stw_render_core::TransientDesc::Texture {
+                size: hdr.size(), format: hdr.format(),
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            };
+            graph.declare_transient(SCENE, desc);
+            graph.add_pass(Box::new(LakeScene));
+        }
+        Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
+    }
+
+    /// Pre-water HDR color with the same projection and depth as the terrain.
+    pub fn dry_scene(&self) -> Option<ResourceId> {
+        self.shared.scene.then_some(SCENE)
+    }
+
+    /// Call after the atmosphere, celestial and cloud composite passes.
+    pub fn register_environment(&self, graph: &mut FrameGraph) {
+        if self.shared.scene { graph.add_pass(Box::new(RidgeCapture(self.shared.clone()))); }
+    }
+
+    pub fn register_surface(&self, graph: &mut FrameGraph, cloud: Option<ResourceId>) {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        reads.extend(self.dry_scene());
+        reads.extend(cloud);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
-        graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
-        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
+        graph.add_pass(Box::new(LakesPass { cloud, shared: self.shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).
-    pub fn set_frame(&self, gpu: &GpuContext, f: &LakeFrameInput) {
+    pub fn set_frame(&self, gpu: &GpuContext, f: &LakeFrameInput<'_>) {
         let r = &self.region;
         let mut u = LakeFrame::zeroed();
+        u.view_proj = f.view_proj.as_mat4().to_cols_array_2d();
         u.inv_view_proj = f.view_proj.inverse().as_mat4().to_cols_array_2d();
         let c = f.camera_ecef;
+        u.rain = f.rain;
+        u.rain_origin = f.rain_origin;
+        u.sky_ratio = [f.sky_ratio[0], f.sky_ratio[1], f.sky_ratio[2], f.water_sky.is_some() as u32 as f32];
+        if let Some(grid) = f.water_sky { u.water_sky = grid; }
+        // Keep four mapped channels and one transient event. Fade against
+        // the fifth distance so changing rank cannot pop a source in.
+        let mut near = [(100.0_f64, None); 5];
+        for &s in f.entrances {
+            let d = s.position.distance(c) / f64::from(s.width.max(2.0));
+            let i = near.partition_point(|v| v.0 <= d);
+            if i < 5 {
+                near[i..].rotate_right(1);
+                near[i] = (d, Some(s));
+            }
+        }
+        let mapped = near[..4].iter().filter_map(|&(d, s)| {
+            let mut s = s?;
+            s.discharge *= ((near[4].0 - d) / 15.0).clamp(0., 1.) as f32;
+            Some(s)
+        });
+        for (i, source) in f.inflow.into_iter().chain(mapped).enumerate() {
+            u.inlet[i] = (source.position - c).as_vec3().extend(source.body as f32).to_array();
+            let axis = if source.width == 0. { [source.fines_g_l, 0.] } else { source.dir };
+            u.inlet_flow[i] = [source.discharge, axis[0], axis[1], source.width];
+        }
         let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
         let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+        // A downward tilt can remove the entire reflected ridge from the live view.
+        // Keep the higher view for distant directions only, in its own exposure.
+        if self.shared.scene {
+            let forward = (f.view_proj.inverse() * glam::DVec4::new(0., 0., 1., 1.)).truncate().normalize();
+            let now = Ridge { camera: c, forward, sun: f.sun_dir, proj: f.view_proj, exposure: f.pre_exposure, time: f.time_s };
+            let prior = self.shared.last.get();
+            let old = prior.unwrap_or(now);
+            let age = (old.time - now.time).abs();
+            let travel = old.camera.distance(c);
+            let quality = (1.0 - age / 30.0).min(1.0 - travel / 40.0).min(1.0 - old.sun.distance(now.sun) / 0.02);
+            if prior.is_none() || quality <= 0.0 || old.forward.dot(forward) < 0.5 || forward.dot(up) >= old.forward.dot(up) - 0.001 {
+                self.shared.capture.set(Some(now));
+            }
+            u.ridge_proj = old.proj.as_mat4().to_cols_array_2d();
+            let confidence = if prior.is_some() { (quality * 2.0).clamp(0.0, 1.0) } else { 0.0 };
+            u.ridge = [old.exposure as f32, confidence as f32, 0., 0.];
+        }
         // Radius of curvature: prime vertical N at the camera's latitude (WGS84).
         let e2 = 0.006_694_379_990_14;
         let rn = 6_378_137.0 / (1.0 - e2 * lat.sin().powi(2)).sqrt();
@@ -796,7 +997,19 @@ impl Lakes {
         u.anchor_n = [an.x as f32, an.y as f32, an.z as f32, f.px_angle as f32];
         let texel_m = (r.step_deg * 111_195.0) as f32;
         u.region = [r.north as f32, r.west as f32, (1.0 / r.step_deg) as f32, texel_m];
-        u.region_size = [r.cols as f32, r.rows as f32, self.cov_mips as f32, GPU_SHORE_UNIT_M];
+        u.region_size = [r.cols as f32, r.rows as f32, self.cov_mips as f32, shore_unit(r)];
+        // Subtract the map origin in f64. At 2 m spacing absolute ECEF
+        // and degree rounding otherwise move the shore by a whole cell.
+        if r.shore_unit_m < crate::SHORE_UNIT_M {
+            let rm = rn * (1.0 - e2) / (1.0 - e2 * lat.sin().powi(2));
+            let scale = r.step_deg.to_radians().recip();
+            u.local_grid = [
+                ((lon.to_degrees() - r.west) / r.step_deg) as f32,
+                ((r.north - lat.to_degrees()) / r.step_deg) as f32,
+                (scale / ((rn + hc) * lat.cos())) as f32,
+                (scale / (rm + hc)) as f32,
+            ];
+        }
         if let Some(g) = r.bodies.iter().find_map(|b| b.grid.as_ref()) {
             u.grid = [g.north as f32, g.west as f32, (1.0 / g.step_deg) as f32, g.cols as f32];
             u.grid_size = [g.rows as f32, 0.0, 0.0, 0.0];
@@ -810,7 +1023,7 @@ impl Lakes {
         let debug: f32 = std::env::var("STW_LAKES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         let refv: Vec<f32> = std::env::var("STW_LAKES_REF").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
         let scale = refv.get(3).copied().unwrap_or(1.0);
-        u.fine = [FINE_FOOTPRINT_M[0], FINE_FOOTPRINT_M[1], debug, 0.0];
+        u.fine = [FINE_FOOTPRINT_M[0], FINE_FOOTPRINT_M[1], debug, self.shared.scene as u32 as f32];
         if refv.len() >= 3 {
             u.grid_size[1..4].copy_from_slice(&[refv[0] * scale, refv[1] * scale, refv[2] * scale]);
         }
@@ -832,7 +1045,7 @@ impl Lakes {
             self.rows_key.set(key);
             // The per-pixel fetch map for the new winds, off the render thread (about 1.8 M
             // texels); the previous map stays until it arrives.
-            let winds = fetch_winds(&r.bodies, f.utc_hour, &self.fetch_med);
+            let winds = fetch_winds(&r.bodies, f.utc_hour);
             let (fetch, body_half, fc, fr) = (r.fetch.clone(), self.body_half.clone(), r.fetch_cols, r.fetch_rows);
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
@@ -879,8 +1092,9 @@ impl Lakes {
         self.frames.set(frame + 1);
         let epoch = std::env::var("STW_LAKES_WAVES_REBUILD").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&n| n > 0).map_or(0, |n| frame / n);
         let key = (body.id as u32, f.month, (f.utc_hour.rem_euclid(24.0) * 10.0).floor() as i64 + 1000 * epoch as i64);
-        let wind = body_wind(body, f.utc_hour, &self.fetch_med[body.id as usize]);
-        let sp = (wind[0] as f64).hypot(wind[1] as f64);
+        let vector = wind_vector(body, f.utc_hour);
+        let [e, n] = vector.map(|v| v as f32 as f64);
+        let sp = e.hypot(n);
         if !on || dist > WAVES_RANGE_M || sp < 1.0 {
             wg.active.set(0);
             return;
@@ -896,13 +1110,13 @@ impl Lakes {
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let t0 = std::time::Instant::now();
-                let (e, n) = (wind[0] as f64, wind[1] as f64);
+                let wind = body_wind(vector, &fetch);
                 let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
                 let mut sp_fit = Spectrum::fit(WaveInput { u10: sp, wind_dir: n.atan2(e), fetch_m: fetch[d].max(10.0) as f64, depth_m: depth, body: bid });
                 let tot = stw_ocean::brdf::slope_variance_total([wind[0], wind[1]], wind[2]);
                 sp_fit.set_budget([tot[0] as f64 * wind[3] as f64, tot[1] as f64 * wind[3] as f64]);
                 let field = WaveField::new(sp_fit);
-                let var = [field.sampled_slope_var(0), field.sampled_slope_var(1), field.sampled_slope_var(2)];
+                let var = [field.sampled_slope_var(0), field.sampled_slope_var(1), field.sampled_slope_var(2), field.lowpass_slope_var(0, 20), field.lowpass_slope_var(0, 8)];
                 let modes = field.gpu_modes();
                 let ms = t0.elapsed().as_secs_f64() * 1e3;
                 eprintln!(
@@ -911,7 +1125,7 @@ impl Lakes {
                     field.cascades[0].l,
                     field.cascades[1].l,
                     field.cascades[2].l,
-                    var.iter().map(|v| v[0] + v[1]).sum::<f64>(),
+                    var[..3].iter().map(|v| v[0] + v[1]).sum::<f64>(),
                     (tot[0] + tot[1]) as f64 * wind[3] as f64
                 );
                 let _ = tx.send(((key, field, var), modes, ms));
@@ -947,6 +1161,7 @@ impl Lakes {
         let l = |c: usize| field.cascades[c].l as f32;
         u.wave_tile = [l(0), l(1), l(2), 0.0];
         u.wave_var0 = [var[0][0] as f32, var[0][1] as f32, var[1][0] as f32, var[1][1] as f32];
+        u.long_var = [var[3][0] as f32, var[3][1] as f32, var[4][0] as f32, var[4][1] as f32];
         u.wave_var1 = [var[2][0] as f32, var[2][1] as f32, 0.0, 0.0];
     }
 }
@@ -978,6 +1193,7 @@ impl Pass for LakesPass {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let tv = wgpu::BindingResource::TextureView;
             let depth = res.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let ridge = sh.ridge.as_ref().map(|t| t.create_view(&Default::default()));
             let own = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_NAME),
                 layout: &sh.layout,
@@ -994,6 +1210,9 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.repeat) },
                     wgpu::BindGroupEntry { binding: 10, resource: tv(&sh.fetch_view) },
                     wgpu::BindGroupEntry { binding: 11, resource: sh.terms.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 15, resource: tv(self.cloud.map_or(&sh.cov_tex, |id| res.view(id))) },
+                    wgpu::BindGroupEntry { binding: 14, resource: tv(ridge.as_ref().unwrap_or(&sh.cov_tex)) },
+                    wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
             });
@@ -1013,6 +1232,28 @@ impl Pass for LakesPass {
 mod tests {
     use super::*;
 
+    #[test]
+    fn freeze_controls_are_finite_and_nonnegative() {
+        assert_eq!(ice_state("0,0,0").unwrap(), [0.0; 4]);
+        assert_eq!(ice_state(".53,0.11,.002").unwrap(), [0.53_f32, 0.11, 0.002, 0.0]);
+        for bad in ["", "1,1", "0.1,-1,0", "1,1,-0.1", "1.1,0,0", "0,NaN,0", "1,1,0,0"] {
+            assert!(ice_state(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn one_wet_fetch_sample_survives_the_dry_shore_padding() {
+        let mut body = vec![3; 12];
+        body[0] = 0;
+        let mut fetch = vec![0; 3 * crate::FETCH_DIRS];
+        fetch[..crate::FETCH_DIRS].fill(18);
+        let r = Region {
+            north: 41.0, west: -112.0, step_deg: 1.0 / 1200.0, rows: 2, cols: 6, month: 6,
+            body, coverage: vec![], shore_unit_m: crate::SHORE_UNIT_M, shore: vec![], fetch: Arc::new(fetch), fetch_rows: 1, fetch_cols: 3, bodies: vec![],
+        };
+        assert_eq!(fetch_medians(&r)[3], [72.0; crate::FETCH_DIRS]);
+    }
+
     /// The per-pixel fetch map over the June region (skipped without `$STW_DATA`): per body
     /// the median ratio is about 1 (the body factor is the median fetch's) and the spread is
     /// printed. Run with `--nocapture` for the table.
@@ -1022,9 +1263,17 @@ mod tests {
         let Ok(r) = Region::open(&data.join("derived/water-lakes/v1/m06")) else { return };
         let med = fetch_medians(&r);
         let (fc, fr) = (r.fetch_cols, r.fetch_rows);
-        let body_half: Vec<u8> = (0..fc * fr).map(|i| r.body[(2 * (i / fc)).min(r.rows - 1) * r.cols + (2 * (i % fc)).min(r.cols - 1)]).collect();
+        let body_half: Vec<u8> = (0..fc * fr).map(|i| fetch_body(&r, i)).collect();
         for hour in [12.0, 18.0, 23.0] {
-            let map = fetch_ratio_map(&r.fetch, &body_half, fc, fr, &fetch_winds(&r.bodies, hour, &med));
+            let winds = fetch_winds(&r.bodies, hour);
+            let rows = body_rows(&r.bodies, r.month, hour, &med).unwrap();
+            for (i, w) in winds.iter().enumerate() {
+                if let Some(pair) = w {
+                    let [e, n, _, _] = rows[i].wind.map(f64::from);
+                    assert_eq!(*pair, (e.atan2(n), e.hypot(n)));
+                }
+            }
+            let map = fetch_ratio_map(&r.fetch, &body_half, fc, fr, &winds);
             if let Some(dir) = std::env::var_os("STW_DUMP_FETCH") {
                 std::fs::write(std::path::Path::new(&dir).join(format!("fetch_ratio_{hour}_{fc}x{fr}.u8")), &map[0].2).unwrap();
             }

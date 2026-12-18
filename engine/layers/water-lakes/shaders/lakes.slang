@@ -18,9 +18,14 @@ import water_surface;
 #define ATMOSPHERE_SET 1
 #include "atmosphere_frame.slang"
 
+#include "rain_impacts.slang"
+
 struct LakeFrame
 {
+    float4 sky_ratio;
+    float4 water_sky[256];
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
+    float4x4 view_proj;
     float4 cam;             // xyz: camera ECEF (f32); w: camera ellipsoidal height (m)
     float4 up_c;            // xyz: geodetic up at the camera; w: radius of curvature (m)
     float4 anchor_rel;      // xyz: camera minus the noise anchor (m, ECEF axes); w: time (s, mod 2048)
@@ -28,6 +33,7 @@ struct LakeFrame
     float4 anchor_n;        // xyz: anchor north; w: px angle (rad)
     float4 region;          // (north deg, west deg, texels per deg, texel N-S size m)
     float4 region_size;     // (cols, rows, coverage mips, shore unit m)
+    float4 local_grid;      // camera texel xy, east and north texels per metre
     float4 grid;            // level grid: (north deg, west deg, cells per deg, cols)
     float4 grid_size;       // (rows, debug 2 reference Rrs R, G, B)
     float4 wind;            // (0, 0, 0, gust amplitude): the wind is per body (LakeGpu.wind)
@@ -40,6 +46,13 @@ struct LakeFrame
     float4 wave_tile;       // xyz: cascade tile lengths (m)
     float4 wave_var0;       // slope variance (up, cross) of cascades 0 and 1
     float4 wave_var1;       // xy: of cascade 2; z: per-term dump width in px (0: off); w: dump frame tag
+    float4 long_var; // cumulative slope variance at radial cutoffs 20 and 8
+    float4x4 ridge_proj;
+    float4 ridge; // pre-exposure, confidence
+    float4 inlet[5]; // relative ECEF, body id
+    float4 inlet_flow[5]; // discharge m^3/s, downstream EN, width m
+    float4 rain;
+    float4 rain_origin;
 };
 
 struct LakeGpu
@@ -49,9 +62,12 @@ struct LakeGpu
     float4 k;      // rgb: band a + bb (1/m); w: max synthesized depth (m)
     float4 bed;    // x: synthesized bed slope; yzw: bottom albedo
     float4 wind;   // xy: 10 m wind (east, north, m/s, toward); z: surfactant; w: fetch-limited slope variance factor
+    float4 ice;    // stage, ice thickness m, snow depth m, unused
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<LakeFrame> lf;
+#define WATER_FRAME lf
+#include "water_sky.slang"
 [[vk::binding(1, 0)]] Texture2D<float> depth_tex;
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
 [[vk::binding(3, 0)]] Texture2D<uint> body_tex;
@@ -63,6 +79,74 @@ struct LakeGpu
 [[vk::binding(9, 0)]] SamplerState wave_lin;              // repeat
 [[vk::binding(11, 0)]] RWStructuredBuffer<float4> terms;  // STW_LAKES_TERMS: per pixel (glint, sky, upwelling, tag), (alpha, vis ratio, resolved var, v.z)
 [[vk::binding(10, 0)]] Texture2D<float> fetch_ratio;      // per-pixel fetch: slope variance factor over the body's, x 1/2 (half resolution)
+
+[[vk::binding(13, 0)]] Texture2D<float4> lake_scene;
+[[vk::binding(15, 0)]] Texture2D<float4> sky_cloud;
+[[vk::binding(14, 0)]] Texture2D<float4> lake_ridge;
+
+// Iterate the reflected ray against the dry scene. For distant relief the
+// projected direction is already close. Correct parallax using depth and
+// converge towards the far shore. Outside the view retain the sky integral.
+float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 size)
+{
+    float4 start = mul(lf.view_proj, float4(pos, 1.0));
+    float4 step = mul(lf.view_proj, float4(ray, 0.0));
+    if (step.w <= .01 || dot(ray, up) <= 0.0) return sky;
+    float4 prior = mul(lf.ridge_proj, float4(ray, 0.0));
+    float2 prev = prior.xy / max(prior.w, .001) * float2(.5, -.5) + .5;
+    float2 border = min(prev, 1.0 - prev);
+    float valid = smoothstep(.0, .12, border.y) * smoothstep(-.18, .0, border.x) * lf.ridge.y;
+    float3 fallback = sky;
+    if (valid > 0.0 && prior.w > .01)
+    {
+        float2 uv0 = saturate(prev);
+        float3 radiance = lake_ridge.SampleLevel(lin, uv0, 0).rgb;
+        // Beyond the captured azimuth estimate diffuse surroundings from
+        // nearby directions at this elevation. Broaden as support drops.
+        if (border.x < 0.0)
+        {
+            float span = min(-border.x, .15) * (prev.x < .5 ? 1.0 : -1.0);
+            [unroll] for (int k = 1; k <= 5; ++k)
+                radiance += lake_ridge.SampleLevel(lin, uv0 + float2(span * (k * .2), 0), 0).rgb;
+            radiance *= 1.0 / 6.0;
+        }
+        fallback = lerp(sky, radiance / max(lf.ridge.x, 1e-8), valid);
+    }
+    float t = 4000.0;
+    float2 uv = 0.0;
+    float error = 0.0;
+    [unroll] for (int j = 0; j < 3; ++j)
+    {
+        float4 clip = start + t * step;
+        uv = clip.xy / clip.w * float2(.5, -.5) + .5;
+        // Keep visible edge samples. Beyond the frame, let the nearest
+        // valid radiance taper to the atmosphere over a small guard band.
+        if (any(uv <= -.035) || any(uv >= 1.035)) return fallback;
+        float z = depth_tex.Load(int3(int2(clamp(uv * size, 0.0, size - 1.0)), 0));
+        if (z <= 0.0)
+        {
+            // Only use the current hemisphere image if the mirror direction
+            // actually sees sky. Fade to the directional field off screen.
+            float2 sky_uv = step.xy / step.w * float2(.5,-.5) + .5;
+            float2 edge = min(sky_uv, 1.0 - sky_uv);
+            float weight = smoothstep(.0, .05, min(edge.x, edge.y));
+            if (lf.sky_ratio.w == 0.0) return lerp(fallback, sky, weight);
+            if (weight == 0.0 || depth_tex.Load(int3(int2(sky_uv * size), 0)) > 0.0) return fallback;
+            float4 c = sky_cloud.SampleLevel(lin, sky_uv, 0);
+            float3 view = c.rgb / max(lf.anchor_e.w, 1e-8) + c.a * sky_radiance(ray);
+            return lerp(fallback, view, weight);
+        }
+        float4 hit = mul(lf.inv_view_proj, float4(clip.xy / clip.w, z, 1.0));
+        float t_next = dot(hit.xyz / hit.w - pos, ray);
+        if (t_next < 0.2) return sky;
+        error = abs(t_next - t) / t_next;
+        t = t_next;
+    }
+    float2 edge = min(uv, 1.0 - uv);
+    float weight = smoothstep(-.035, .0, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
+    float3 reflected = lake_scene.SampleLevel(lin, saturate(uv), 0).rgb / max(1e-8, lf.anchor_e.w);
+    return lerp(fallback, reflected, weight);
+}
 
 static const float DEG = 0.0174532925199433;
 
@@ -194,6 +278,8 @@ float vis_mean(float3 v, float3 s)
 // the lakes pass 100x slower (21.7 ms full screen on the L40S, step C review).
 [[vk::binding(12, 0)]] StructuredBuffer<float4> vis_rule;
 
+#include "lake_ice.slang"
+
 [shader("fragment")]
 float4 fs_lakes(VsOut i) : SV_Target0
 {
@@ -214,6 +300,12 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float lat = atan2(p.z, rxy * (1.0 - 0.00669437999014)) / DEG;
     float tx = (lon - lf.region.y) * lf.region.z;
     float ty = (lf.region.x - lat) * lf.region.z;
+    if (lf.local_grid.z > 0.0 && dot(rel, rel) < 4000000.0)
+    {
+        float3 e = normalize(float3(-lf.up_c.y, lf.up_c.x, 0.0));
+        tx = lf.local_grid.x + dot(rel, e) * lf.local_grid.z;
+        ty = lf.local_grid.y - dot(rel, cross(lf.up_c.xyz, e)) * lf.local_grid.w;
+    }
     if (tx < 0.0 || ty < 0.0 || tx >= lf.region_size.x || ty >= lf.region_size.y)
         discard;
     float dist = length(rel);
@@ -229,17 +321,32 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float level = (b.level.z > 0.5 ? level_from_grid(lat, lon) : b.level.x) + b.level.y;
 
     // Bed height: camera height plus the offset along the camera's up and the curvature
-    // drop (exact to about 1 cm at 5 km, 0.2 m at 20 km, where coverage takes over).
+    // rise (exact to about 1 cm at 5 km, 0.2 m at 20 km, where coverage takes over).
     float up_off = dot(rel, lf.up_c.xyz);
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
-    float bed_h = lf.cam.w + up_off - hor2 / (2.0 * lf.up_c.w);
+    float bed_h = lf.cam.w + up_off + hor2 / (2.0 * lf.up_c.w);
 
     // Water fraction: per-pixel shoreline near data resolution, coverage pyramid beyond.
-    float wet_px = smoothstep(-0.02 - 0.002 * foot, 0.02 + 0.002 * foot, level - bed_h);
+    float still_depth = level - bed_h;
+    float edge = min(.02, max(.002, .6 * fwidth(still_depth))) + .002 * foot;
+    float wet_px = smoothstep(-edge, edge, still_depth);
     float2 cs = cov_tex.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, lod);
     float a = lerp(wet_px, cs.x, t_fine);
-    if (a <= 0.002)
+    bool waves_here = lf.waves.x > 0.5 && uint(lf.waves.x) == id;
+    if (a <= 0.002 && !(waves_here && still_depth > -.5 && t_fine < 1.0))
         discard;
+
+    // Depth belongs to the lakebed. Intersect the view ray with the
+    // water before sampling wave phase, pixel footprint and reflections.
+    // Use the near root of h + up_off*t + curvature*t^2 = 0.
+    float3 water_rel = rel;
+    float eye = lf.cam.w - level;
+    if (eye > 0.0 && up_off < 0.0 && bed_h < level)
+    {
+        float disc = max(up_off * up_off - 2.0 * eye * hor2 / lf.up_c.w, 0.0);
+        water_rel *= saturate(2.0 * eye / (sqrt(disc) - up_off));
+        foot = length(water_rel) * lf.anchor_n.w;
+    }
 
     // Local frame at the pixel (geodetic up).
     float3 n = float3(cos(lat * DEG) * cos(lon * DEG), cos(lat * DEG) * sin(lon * DEG), sin(lat * DEG));
@@ -256,7 +363,24 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float4 bw = b.wind;
     float3 s2 = slope_variance_total(bw.xy, bw.z);
     s2.xy *= bw.w;
-    float3 q = lf.anchor_rel.xyz + rel;
+    float3 q = lf.anchor_rel.xyz + water_rel;
+    float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+    float3 e_sun = sun_radiance(rel) * vis;
+    float3 e_sky = sky_irradiance(n) * lf.sky_ratio.rgb;
+    float shore_m = cs.y * 255.0 * lf.region_size.w;
+    float depth = max(level - bed_h, min(shore_m * b.bed.x, b.k.w));
+    // Keep rigid ice at the still shoreline. Do not advance waves
+    // or integrate the open-water BRDF under an opaque sheet.
+    float4 frozen = 0.0;
+    if (b.ice.x > 0.0 && b.ice.y > 0.0 && lf.fine.z == 0.0 && lf.wave_var1.z == 0.0)
+    {
+        frozen = freeze_lake(b,q,water_rel,n,east,north,v,l,foot,shore_m,depth,e_sun,e_sky,float2(w,h));
+        if (frozen.a >= 1.0)
+        {
+            if (a <= .002) discard;
+            return float4(frozen.rgb * lf.anchor_e.w, a);
+        }
+    }
     float2 xy = float2(dot(q, lf.anchor_e.xyz), dot(q, lf.anchor_n.xyz)) - bw.xy * lf.anchor_rel.w;
     float g = 0.0;
     float lam = 240.0;
@@ -281,10 +405,24 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // sum w_c^2 var_c.
     float2 slope = float2(0.0, 0.0);
     float2 res = float2(0.0, 0.0);
-    if (lf.waves.x > 0.5 && uint(lf.waves.x) == id)
+    if (waves_here)
     {
-        float3 qw = lf.wave_rel.xyz + rel;
+        float3 qw = lf.wave_rel.xyz + water_rel;
         float2 pw = float2(dot(qw, lf.wave_e.xyz), dot(qw, lf.wave_n.xyz));
+        // Sample elevations at the receiving bed point for the moving
+        // contact. Normals use the free surface intersection instead.
+        if (abs(still_depth) < .5 && t_fine < 1.0)
+        {
+            float3 rb = lf.wave_rel.xyz + rel;
+            float2 bank = float2(dot(rb, lf.wave_e.xyz), dot(rb, lf.wave_n.xyz));
+            float2 keep = 1.0 - smoothstep(.25, .5, foot * 64.0 / lf.wave_tile.xy);
+            float h0 = wave_slopes.SampleLevel(wave_lin, float3(bank / lf.wave_tile.x, 3), 0).x;
+            float h1 = wave_slopes.SampleLevel(wave_lin, float3(bank / lf.wave_tile.y, 3), 0).y;
+            float eta = dot(keep, float2(h0, h1)) * sqrt(m);
+            eta *= 1.0 - smoothstep(.25, .5, abs(still_depth));
+            a = lerp(smoothstep(-edge, edge, still_depth + eta * (1.0 - frozen.a)), cs.x, t_fine);
+            if (a <= .002) discard;
+        }
         float var_up[3] = { lf.wave_var0.x, lf.wave_var0.z, lf.wave_var1.x };
         float var_cr[3] = { lf.wave_var0.y, lf.wave_var0.w, lf.wave_var1.y };
         // Two fades beyond the isotropic footprint (eye-height lod-pair, step C). Footprint:
@@ -304,6 +442,21 @@ float4 fs_lakes(VsOut i) : SV_Target0
             float shortest = (c == 2 ? 2.0 : 4.0) * tex_m;
             float a_c = sqrt(0.5 * (var_up[c] + var_cr[c])) * kv;
             float wc = (1.0 - smoothstep(0.25 * shortest, 0.5 * shortest, foot_w)) * (1.0 - smoothstep(1.5, 3.0, a_c));
+            // Nested low-pass fields share phases with cascade zero. Weight
+            // disjoint bands by squared amplitude for variance conservation.
+            if (c == 0 && wc < 1.0)
+            {
+                float scale = 1.0 - smoothstep(1.5, 3.0, a_c);
+                float2 cut = foot_w * float2(20.0, 8.0) / lf.wave_tile.x;
+                float2 keep = scale * (1.0 - smoothstep(.25, .5, cut));
+                float2 uv = pw / lf.wave_tile.x;
+                if (keep.x > wc)
+                    slope += (keep.x - wc) * wave_slopes.SampleLevel(wave_lin, float3(uv, 4), 0).xy;
+                if (keep.y > keep.x)
+                    slope += (keep.y - keep.x) * wave_slopes.SampleLevel(wave_lin, float3(uv, 5), 0).xy;
+                res += (keep.x * keep.x - wc * wc) * lf.long_var.xy
+                     + (keep.y * keep.y - keep.x * keep.x) * lf.long_var.zw;
+            }
             if (wc > 0.0)
             {
                 float2 sc = wave_slopes.SampleLevel(wave_lin, float3(pw / lf.wave_tile[c], float(c)), 0.0).xy;
@@ -320,10 +473,84 @@ float4 fs_lakes(VsOut i) : SV_Target0
     res *= m;
     s2.xy = max(s2.xy * m - res, float2(1e-3, 1e-3));
 
+    if (lf.rain.x > 0.0)
+    {
+        float3 local = lf.rain_origin.xyz + water_rel;
+        float2 offset = float2(dot(local,east), dot(local,north));
+        float edge = max(abs(offset.x),abs(offset.y)) * lf.rain.z;
+        float intensity = lf.rain.x * (1.0 - smoothstep(.38,.49,edge)) * (1.0 - frozen.a);
+        float fp = foot * rsqrt(max(v.z,.001));
+        slope += rain_impacts(offset,lf.rain.y,fp,intensity);
+        s2.xy += .0018 * intensity * intensity * smoothstep(.006,.016,fp);
+    }
+    // A local hydrograph can coexist with mapped entrances. Store a
+    // concentration, not a colour overlay, so direct sun, reflection,
+    // shadows and ice still respond through the normal lake path.
+    float plume = 0.0;
+    float3 suspended = 0.0;
+    [ForceUnroll]
+    for (uint j = 0; j < 5; j++)
+    {
+        float4 source = lf.inlet[j];
+        if (source.w != float(id)) continue;
+        float4 flow = lf.inlet_flow[j];
+        float3 delta = water_rel - source.xyz;
+        float2 offset = float2(dot(delta,east), dot(delta,north));
+        if (flow.w == 0.0)
+        {
+            float r = length(offset);
+            float drive = saturate(sqrt(flow.x * 40.0));
+            float band = drive * exp(-r / (0.5 + 2.0 * drive)) * (1.0 - frozen.a);
+            float phase = 23.0 * r - 6.2831853 * (4890.0 / 2048.0) * lf.anchor_rel.w;
+            float scatter = value_noise(offset * 3.6, 250u);
+            slope += offset / max(r, .06) * (.135 * band * cos(phase + 1.6 * scatter) * (1.0 - smoothstep(.05,.13,foot)));
+            s2.xy += .004 * band * band;
+            // A sheet source carries g/L in y. Spread the observed
+            // arrival flux locally, retaining the lake reflection.
+            if (flow.y > 0.0 && r < 8.0)
+            {
+                float shear = value_noise(offset * 1.7, 331u);
+                float mass = flow.x * 1000.0 * flow.y;
+                float extent = .22 + .22 * sqrt(mass);
+                float opacity = (1.0 - exp(-mass * .11)) * exp(-r * (1.35 + .42 * shear) / extent);
+                opacity *= 1.0 - smoothstep(5.0,8.0,r);
+                plume += opacity;
+                suspended += opacity * float3(.050,.032,.015);
+            }
+            continue;
+        }
+        float2 axis = flow.yz;
+        float2 side = float2(-axis.y, axis.x);
+        float2 p = float2(dot(offset,axis), dot(offset,side)) / flow.w;
+        if (p.x < -1.5 || p.x > 15.0 || abs(p.y) > 10.0) continue;
+        // Spreading, wind shear and dilution in channel widths. Shift two
+        // samples downstream and change seed only while each has zero weight.
+        float d = max(0.0,p.x);
+        p.y -= clamp(dot(bw.xy, side),-4.0,4.0) * .018 * d * sqrt(d);
+        float spread = .37 + .16 * d;
+        float speed = clamp(flow.x / (flow.w * max(.2,.08 * flow.w)),.15,3.0);
+        float time = lf.anchor_rel.w / 16.0;
+        float phase = frac(time);
+        float2 adv = float2(speed * 16.0 / flow.w,0.0);
+        float2 uv = p * float2(1.0,1.6);
+        float2 uv0 = uv - (phase - .5) * adv;
+        float2 uv1 = uv - (frac(phase + .5) - .5) * adv;
+        uint a0 = uint(time) & 127u, a1 = (uint(time + .5) & 127u) + 128u;
+        float w0 = smoothstep(0.0,1.0,1.0 - abs(phase*2.0-1.0));
+        float eddy = lerp(value_noise(uv1,a1),value_noise(uv0,a0),w0);
+        float detail = lerp(value_noise(uv1*4.0,a1),value_noise(uv0*4.0,a0),w0);
+        detail *= 1.0 - smoothstep(.03,.09,foot / flow.w);
+        float y = p.y/spread + .58 * eddy + .23 * detail;
+        float mix = exp(-.65*y*y - .17*d) * smoothstep(-1.5,-.1,p.x) * (1.0 - smoothstep(9.0,15.0,d));
+        mix *= saturate(flow.x / (.05 * flow.w)) * saturate(.90 + .26 * eddy + .14 * detail);
+        mix *= 1.0 - smoothstep(.25,.7,foot / flow.w);
+        float silt = smoothstep(4.0,19.0,flow.w);
+        suspended += mix * lerp(float3(.00637,.01245,.00475),float3(.0211,.0253,.0102),silt);
+        plume += mix;
+        slope += .046 * mix * (axis * detail + side * eddy);
+        s2.xy += .002 * mix;
+    }
     // Light.
-    float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-    float3 e_sun = sun_radiance(rel) * vis;
-    float3 e_sky = sky_irradiance(n);
     float n_w = b.rrs.w;
     float glint = glint_shifted(n_w, float3(res + s2.xy, s2.z), s2, slope, l, v) * max(l.z, 0.0);
     // Sky reflection over the unresolved slopes: quadrature of facet Fresnel x sky radiance
@@ -372,16 +599,46 @@ float4 fs_lakes(VsOut i) : SV_Target0
         l_sky = f > 0.0 ? l_sky / f : l_sky;
         f = min(f / max(e_r, 1e-6), 1.0);
     }
+    float3 facet = normalize(n - slope.x * east - slope.y * north);
+    l_sky = water_sky_light(reflect(-vw, facet), l_sky);
+    if (lf.fine.w > .5 && dist < 3000.0)
+    {
+        float3 ray = reflect(-vw, facet);
+        float3 reflected = lake_reflection(water_rel, ray, n, l_sky, float2(w, h));
+        l_sky = lerp(reflected, l_sky, smoothstep(1500.0, 3000.0, dist));
+    }
     // Upwelling: Rrs x downwelling irradiance (Rrs = Lw / Ed); in-water cosines by Snell.
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
     float cv_w = sqrt(max(1.0 - (1.0 - v.z * v.z) / (n_w * n_w), 0.0));
-    float shore_m = cs.y * 255.0 * lf.region_size.w;
-    float depth = max(level - bed_h, min(shore_m * b.bed.x, b.k.w));
     UpwellingSample us;
     us.rrs_deep = b.rrs.rgb;
     us.k = b.k.rgb;
-    float3 rrs = water_upwelling_rrs(us, max(depth, 0.01), b.bed.yzw, max(cs_w, 0.05), max(cv_w, 0.05));
     float3 e_d = e_sun * max(l.z, 0.0) + e_sky;
+    // In the shallows recover local sediment contrast from the dry
+    // radiance buffer. Keep the body average for synthetic deep beds.
+    float3 bottom = b.bed.yzw;
+    if (lf.fine.w > .5 && depth < 1.4)
+    {
+        // Differential refraction relative to the flat interface. The
+        // background already anchors the mean ray at the visible bed.
+        float3 bent = refract(-vw, facet, 1.0 / n_w);
+        float3 flat = refract(-vw, n, 1.0 / n_w);
+        float3 offset = bent / max(.3, -dot(bent, n)) - flat / max(.3, -dot(flat, n));
+        float4 target = mul(lf.view_proj, float4(rel + offset * max(0.0, still_depth), 1.0));
+        float2 hit = target.xy / max(target.w, .001) * float2(.5, -.5) + .5;
+        float2 margin = min(uv, 1.0 - uv);
+        hit = uv + clamp(hit - uv, -.9 * margin, .9 * margin);
+        float zhit = depth_tex.Load(int3(int2(hit * float2(w, h)), 0));
+        float4 back = mul(lf.inv_view_proj, float4(hit * float2(2,-2) + float2(-1,1), zhit, 1));
+        float below = -eye - dot(back.xyz, lf.up_c.xyz) / max(back.w, 1e-6);
+        float2 bed_uv = lerp(uv, hit, smoothstep(0.0, .03, below));
+        float3 dry = lake_scene.SampleLevel(lin, bed_uv, 0).rgb / max(lf.anchor_e.w, 1e-8);
+        float3 local = min(3.141593 * dry / max(e_d, 1e-5), .65);
+        bottom = lerp(local, bottom, .16 + .84 * smoothstep(.03, .96, depth));
+    }
+    float3 rrs = water_upwelling_rrs(us, max(depth, .01), bottom, max(cs_w, .05), max(cv_w, .05));
+    if (plume > 0.0)
+        rrs = lerp(rrs, suspended / plume, saturate(plume));
     // STW_LAKES_DEBUG=3 / 4 / 5: glint only / sky reflection only / upwelling only.
     float3 wt = lf.fine.z > 4.5 ? float3(0, 0, 1) : (lf.fine.z > 3.5 ? float3(0, 1, 0) : (lf.fine.z > 2.5 ? float3(1, 0, 0) : float3(1, 1, 1)));
     // One explicit normal per pixel samples facets by area, but the eye sees them by
@@ -392,6 +649,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // already carries the projected area (glint_shifted).
     float vr = res.x + res.y > 0.0 ? e_r / vis_mean(v, float3(res + s2.xy, s2.z)) : 1.0;
     float3 rad = wt.x * glint * e_sun + (wt.y * f * l_sky + wt.z * (1.0 - f) * rrs * e_d) * vr;
+    rad = frozen.rgb + (1.0 - frozen.a) * rad;
     if (lf.wave_var1.z > 0.5)
     {
         // Per-term dump (linear radiance, before exposure), read back by Lakes::set_frame.

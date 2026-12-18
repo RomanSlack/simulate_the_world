@@ -2,10 +2,10 @@
 id: geology-0012
 layer: geology
 title: Evenly spaced black bed stripes on near rock (quartzite bed steps at B3/B4)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: Codex
+branch: geology/0012-olympus-rock
+claimed_at: 2026-12-12
 depends: [geology-0001]
 metric: visual at B3/B4 (gallery 1400, 1402); flat-share and shimmer unchanged; owner view and vv014 unchanged
 ---

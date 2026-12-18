@@ -56,7 +56,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | [x] | `atmosphere` | Physically based scattering, aerial perspective, haze | all | yes | M1 |
 | [x] | `celestial` | Sun, moon, stars, ephemeris | all | yes | M2 |
 | [x] | `clouds` | Volumetric clouds from orbit to inside them | B0-B3 (seen as sky from all) | yes | M1 |
-| [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M0 |
+| [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M1 |
 | [x] | `lighting-gi` | Shadows, global illumination, sky light | all | yes | M1 |
 | [x] | `materials` | BRDF/BSDF library: rock, soil, leaf, bark, water, fur; procedural surface detail (no flat surfaces, ADR 0018) | B2-B6 | yes | M1 |
 | [x] | `camera-optics` | Observers (camera, eye, microscope): exposure, adaptation, glare, lens, depth of field, display mapping | all | yes | M2 |
@@ -71,7 +71,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | [x] | `trees-conifer` | Subalpine fir, Engelmann spruce, Douglas fir, limber pine, white fir; juniper later | B1-B6 | yes | M1 |
 | [x] | `trees-broadleaf` | Fremont and narrowleaf cottonwood, box elder, peachleaf willow, Gambel oak (aspen, bigtooth maple later) | B3-B5 | yes | M1 |
 | [ ] | `flowers` | Wildflowers and forbs, petals to pollen | B3-B6 | yes | M0 |
-| [ ] | `ground-litter` | Fallen leaves, needles, twigs, dead grass | B3-B5 | | M0 |
+| [ ] | `ground-litter` | Fallen leaves, needles, twigs, dead grass | B3-B5 | | M1 |
 | [ ] | `moss-lichen` | Lichen on rock, moss, biological soil crust | B4-B6 | | M0 |
 
 ## Animals

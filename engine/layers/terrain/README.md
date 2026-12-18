@@ -242,3 +242,73 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
   - vv001 and vv009 scores equal the terrain-0035 July arm.
   - The test covers the 182/183 and 233/234 boundaries.
   - vv009's dark horizontal lines are not in the albedo: v5-june and v5-july are continuous at the spot (L18 cell 4/7871/67467, page edge i 63). Identical reruns put the black wedge slivers at different places or drop them (2 lines, 0 lines, and 1 in the July run), so they are an engine crack that depends on LOD state. Gallery 2010.
+
+- 2026-12-12, terrain-0041. West aerial inspection in `bench/paths/olympus-west.path.toml`. Six-camera log band error for 4, 1.5 and 1 px targets with mean rock exposure and forest off was 0.261, 0.254 and 0.254. Leave defaults alone. Three isolated residual boosts changed measured relief by 0.26 to 0.47 m RMS without recovering the slab faces. Discarded. See `docs/goals/olympus-four-views.md` for the protocol.
+- 2026-12-12, terrain-0042. Nine competing plane fits per sample on scratch pages lost local detail (3.809 to 4.085). Incising existing concavities reached 3.777. Neither recovered slab structure. Preserve measured pages.
+
+### 2026-12-12, terrain-0043, page feedback during an orbit
+
+In the Olympus descent and circuit after 22 s, a two-frame collapse of visible rock left trees in front of the wrong slope. A counter probe found 14,552 draws falling to 3,753 with zero missing clusters and zero ancestor fallbacks. Requesting horizon siblings did not help. The elevation cache could discard an active page because its last-use stamp was older than one frame. Each of the 16,384 page slots is sampled once in four frames, followed by asynchronous readback. Keep slots through the sweep and eight-entry readback ring. Minimum adjacent-frame draw retention rose from 26.04% to 98.76% at 720p25. At 1080p100 it was 99.48%, with zero capped or near-missing nodes during the flight. These are L40S pilot results. Additional cache-pressure testing is pending.
+
+### 2026-12-13. Winter contact replay
+
+Grove 80 placed a skirt over the dark patch from 77. Start requesting
+one child level before the split on small resident tiles. In 81 the
+mean local fallback count after frame 15 fell from 31.83 in the diagnostic
+to 0.396. Mean generation rose from 148.75 to 165.70 and maximum resident
+count from 63,352 to 68,692. No overflow in that replay. Retest faster
+travel and tight page budgets before promotion.
+
+### 2026-12-13. Low camera fallback clearance, terrain-0045
+
+In the grove-123 drift walk, near_fallback was positive on 198 of 420
+frames. At 5.5 s and 8 s the eye was 0.330 and 0.421 m from terrain
+and 73 and 58 nearby stand-ins were drawn. A constant 0.5 m clearance
+would lower level ground on these clusters by 17 and 8 cm, exposing
+their neighbors' skirts. All stand-ins now share a clearance plane
+six near-plane distances below the selection camera, capped at 0.5 m.
+At 0.30 m this gives 9 cm of clearance. At 1.70 m the original plane
+is unchanged. This does not change selection, requests, heights stored
+in the mesh, or skirt depths. The regression test covers 2 cm to 100 m.
+Retest with the moving camera, since held frames settle and lose the
+transient stand-ins.
+
+### 2026-12-13. Low winter eye and local displacement
+
+ADR 0062 adds terrain.snow_bed, a 512 square RGBA16F texture addressed
+by two camera-relative mapping rows. The snow layer writes signed local
+height in metres before terrain drawing. Inactive views leave the rows
+zero. Terrain uses the red channel and fades the offset out from 4 to 6 m.
+The measured DEM and CPU collision surface remain unchanged. Coarse
+fallback tiles retain the 0.50 m safety cap. Detailed stand-ins only apply
+the near clearance within 2 m. Compare 123 at 5.5 s with 140. The sampled
+640 by 360 S1 crack check (144, every 60 frames) reported zero uncovered
+pixels on both strict and standard counts.
+
+### 2026-12-13, rapid climb (ADR 0067 proposed)
+Cluster requests can name an older, coarser page after finer data arrives. On generation follow resident children to the vertex grid, stopping at the first gap. Flight 32 showed airborne tiles at 1.7 s. Synchronous loading in 33 did not fix it. The same view was clear in 34 and 35. Performance gate pending.
+
+### 2026-12-14, world flight (terrain-0046, proposed ADR 0080)
+
+The desktop Fly path outside Utah can now prepare regional page sets with
+`tools/flight.py` before starting the unchanged engine. At launch, height
+spacing goes from about 4.5 km to 35 m on L18 where GLO-30 is available.
+Colour goes from about 9 km to 10 m on A20 with an optional 2 m contrast
+inset on A22. Cells are nominal and latitude dependent. Roads and roofs
+are still part of a surface. Encoding individual building heights as
+terrain produced spires and was rejected.
+
+[Measurements and data credits](../../docs/research/world-flight.md).
+The Alps flight had a wall p99 of 11.002 ms on L40S at 1080p. The Dive
+gate remains open. No change to the default terrain, maturity or budget.
+
+### 2026-12-14, mountain scale (terrain-0046, proposed ADR 0080)
+
+The v10 flight cache keeps GLO-30 at L19 near launch and full GLO-90 to
+L17 across the distant patch. Optional US 3DEP uses L20 with GEOID18.
+Distant Alps p95 error against 22,207 GLO-90 posts fell from 46.651 m to
+8.149 m. These numbers measure page resampling. Heights have no gain.
+Selected alpine views use separate Sentinel green and SWIR data in colour
+gaps. See [methods and caveats](../../docs/research/world-flight.md).
+L40S 1080p wall p99 was 9.987 ms at Khumbu and 11.002 ms in the Alps.
+The reference gate remains open.

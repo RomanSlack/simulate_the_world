@@ -26,6 +26,7 @@
 //! grid from `water-rivers`' `distance_to_water_m` (ADR 0033 point 2): no clump roots in
 //! the channel.
 
+mod contact;
 pub mod species;
 
 use std::cell::RefCell;
@@ -42,6 +43,7 @@ use stw_procgen_core::noise::LatticePoint;
 use stw_procgen_core::seed::LayerSeed;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 use stw_terrain::Terrain;
+use stw_water_lakes::Region;
 use stw_water_rivers::Rivers;
 
 pub use species::{NUM_PROFILES, PROFILES, SPECIES};
@@ -137,6 +139,27 @@ struct FrameGpu {
     /// Anchor-local east/north metres -> finest-unit offsets (dI, dJ): row-major 2x2.
     l2f: [f32; 4],
     snow: [f32; 4],
+    plant_snow: [f32; 4],
+    bed: [[f32; 4]; 2],
+    trail: [[f32; 4]; 32],
+    roots: [[f32; 4]; 16],
+    woodland: Woodland,
+    shelter: [[f32; 4]; 18],
+}
+
+/// A 16 m ECEF crown density lattice, camera position in lattice units
+/// and reciprocal spacing (zero to disable). Four x-neighbours per word.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Woodland {
+    pub offset: [f32; 4],
+    pub packed: [[u32; 4]; 256],
+}
+
+impl Default for Woodland {
+    fn default() -> Self {
+        Self { offset: [0.; 4], packed: [[0; 4]; 256] }
+    }
 }
 
 /// Per-frame inputs from the app.
@@ -148,11 +171,28 @@ pub struct GrassFrame<'a> {
     /// Terrain's forward-shade weights: direct `sun_intensity x tint` and sky `Look::sky`.
     pub sun_w: [f32; 3],
     pub sky_w: [f32; 3],
-    /// Seconds (wind); any continuous clock.
+    /// Seconds for walker contact recovery.
     pub time_s: f64,
     /// Snow depth at the camera (m; 0 without snow). Blade parts below it are not drawn
     /// (ADR 0038; the field is 1 km, the grass domain 50 m).
     pub snow_depth_m: f32,
+    /// Interception, wind east/north and thaw (ADR 0047).
+    pub plant_snow: [f32; 4],
+    /// Filtered wind response (east and north m/s, proposed ADR 0074).
+    pub wind_response: [f32; 2],
+    /// Elapsed simulation seconds, independent of the walker's trail.
+    pub wind_time_s: f64,
+    /// Signed wind displacement in a fixed ECEF frame, metres.
+    pub wind_offset: DVec3,
+    /// Grounded walker position in ECEF metres. None in flight.
+    pub foot: Option<DVec3>,
+    /// Relative ECEF to local snow UV, zero when inactive.
+    pub bed: [[f32; 4]; 2],
+    /// Nearby stem centres in camera-relative ECEF and radii in metres (ADR 0046).
+    pub roots: [[f32; 4]; 16],
+    pub woodland: Woodland,
+    /// ECEF grid projection and 8 by 8 speed fractions (ADR 0075).
+    pub shelter: [[f32; 4]; 18],
 }
 
 /// Tunables that are not data (README "LOD").
@@ -167,7 +207,7 @@ pub struct GrassOpts {
 
 impl Default for GrassOpts {
     fn default() -> Self {
-        Self { r0: 60.0, r1: 90.0, debug_profiles: false }
+        Self { r0: 22.0, r1: 54.0, debug_profiles: false }
     }
 }
 
@@ -186,18 +226,20 @@ struct Shared {
     heights: wgpu::Texture,
     eco_near: wgpu::Texture,
     eco_far: wgpu::Texture,
-    /// Wetted-channel mask on the height grid (R8Unorm, 1 = water); zero without rivers.
+    /// Wetted-channel mask on the height grid (RG8Unorm, water and mountain bank influence); zero without water.
     wet: wgpu::Texture,
     rivers: Option<Arc<Rivers>>,
+    lakes: Option<Arc<Region>>,
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
-    /// Measurement knobs: blades draw as in v11 unless STW_GRASS_AA=1 (footprint prefilter
-    /// and analytic coverage, v12 work in progress: not yet the default); STW_GRASS_PPR_SCALE scales the pixels per radian grass
+    /// STW_GRASS_AA=0 restores opaque v11 blades.
+    /// STW_GRASS_PPR_SCALE scales the pixels per radian grass
     /// sees (0.5 at 3840x2160 keeps 1920x1080 geometry for a supersampled reference).
     legacy_aa: bool,
+    forest_floor: bool,
     ppr_scale: f32,
     sampler: wgpu::Sampler,
     species: wgpu::Buffer,
@@ -209,6 +251,7 @@ struct Shared {
     /// Background builds (the anchor windows and the normal window are pure functions of
     /// their snapped position): (requested key, frame started, result).
     pending_anchor: Option<Pending<(u8, u64, u64), AnchorData>>,
+    trail: contact::Trail,
     /// This frame's `grass.emergent` placement (None until anchored); `snow` when written.
     emergent: Option<EmergentFrame>,
     snow: bool,
@@ -260,7 +303,7 @@ struct AnchorData {
     h_ref: f64,
     heights: Vec<f32>,
     eco: [Vec<[u8; 4]>; 2],
-    wet: Vec<u8>,
+    wet: Vec<[u8; 2]>,
 }
 
 /// What the CPU did this frame.
@@ -279,10 +322,10 @@ pub struct Grass {
     module: wgpu::ShaderModule,
 }
 
-fn tex(gpu: &GpuContext, label: &str, n: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+fn tex(gpu: &GpuContext, label: &str, n: u32, rows: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width: n, height: rows, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -367,15 +410,17 @@ impl Grass {
             field: Arc::new(field),
             opts,
             frame_buf,
-            heights: tex(gpu, "grass.heights", GRID, wgpu::TextureFormat::R32Float),
-            eco_near: tex(gpu, "grass.eco_near", ECO, wgpu::TextureFormat::Rgba8Unorm),
-            eco_far: tex(gpu, "grass.eco_far", ECO, wgpu::TextureFormat::Rgba8Unorm),
-            wet: tex(gpu, "grass.wet", GRID, wgpu::TextureFormat::R8Unorm),
+            heights: tex(gpu, "grass.heights", GRID, GRID, wgpu::TextureFormat::R32Float),
+            eco_near: tex(gpu, "grass.eco_near", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
+            eco_far: tex(gpu, "grass.eco_far", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
+            wet: tex(gpu, "grass.wet", GRID, GRID, wgpu::TextureFormat::Rg8Unorm),
             rivers: None,
-            norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
+            lakes: None,
+            norm: tex(gpu, "grass.norm", NORM, NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
-            legacy_aa: !std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "1"),
+            forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
+            legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
@@ -389,6 +434,7 @@ impl Grass {
             comm_profile,
             stats: GrassStats::default(),
             pending_anchor: None,
+            trail: Default::default(),
             emergent: None,
             snow: false,
             pending_norm: None,
@@ -417,6 +463,11 @@ impl Grass {
         self.shared.borrow_mut().deterministic = on;
     }
 
+    /// Share the active lake map for root exclusion on subsequent anchor builds.
+    pub fn set_lakes(&self, lakes: Arc<Region>) {
+        self.shared.borrow_mut().lakes = Some(lakes);
+    }
+
     /// Rivers (grass-0003, ADR 0033 point 2, behind the app's `--rivers`): clumps whose root
     /// is in a wetted channel are not placed. Takes effect at the next anchor build.
     pub fn set_rivers(&self, rivers: Option<Arc<Rivers>>) {
@@ -442,6 +493,7 @@ impl Grass {
         s.frame += 1;
         let t0 = std::time::Instant::now();
         let cam = f.cam;
+        let trail = s.trail.update(cam.pos, f.foot, f.time_s);
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.pos);
         let n = stw_planet_shape::normal_from_geodetic(lat, lon);
         let (k, _) = normal_to_key(n, 32);
@@ -453,7 +505,7 @@ impl Grass {
         let want_norm = (k.face, nci, ncj);
         if s.anchor.is_none() {
             // first frame: synchronous
-            let d = build_anchor(&s.terrain, &s.field, &s.comm_profile, &s.rivers, want);
+            let d = build_anchor(&s.terrain, &s.field, &s.comm_profile, &s.rivers, s.lakes.as_deref(), want);
             s.apply_anchor(gpu, d);
             let px = build_norm(&s.terrain, want_norm);
             s.apply_norm(gpu, want_norm, &px);
@@ -473,9 +525,10 @@ impl Grass {
         let cur = s.anchor.as_ref().map(|a| (a.face, a.i0, a.j0));
         if cur != Some(want) && s.pending_anchor.is_none() {
             let (tx, rx) = mpsc::channel();
+            let lakes = s.lakes.clone();
             let (t, fd, cp, rv) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone(), s.rivers.clone());
             s.worker.send(Box::new(move || {
-                let _ = tx.send(build_anchor(&t, &fd, &cp, &rv, want));
+                let _ = tx.send(build_anchor(&t, &fd, &cp, &rv, lakes.as_deref(), want));
             }));
             s.pending_anchor = Some((want, frame, rx));
         }
@@ -492,9 +545,13 @@ impl Grass {
         if s.stats.rebuild_ms > 5.0 && s.frame > 1 {
             eprintln!("grass: set_frame windows {:.1} ms at frame {} (anchor applied {})", s.stats.rebuild_ms, s.frame, s.stats.rebuilt);
         }
+        let s = &mut *s;
         let a = s.anchor.as_ref().unwrap();
         let origin = a.off.origin();
         let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)
+        // Reduce the advected ECEF wave phases before casting to shader precision.
+        let wave = (origin - f.wind_offset * 0.65) * DVec3::new(0.31, 0.47, 0.63);
+        let phase = |r: f64| r.rem_euclid(std::f64::consts::TAU) as f32;
         let cam_local = basis.transpose() * (cam.pos - origin);
         let vp = stw_core_coords::view_proj_rte_f64(cam);
         let col = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
@@ -526,7 +583,7 @@ impl Grass {
             basis_e: col(basis.x_axis),
             basis_n: col(basis.y_axis),
             basis_u: col(basis.z_axis),
-            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, f.time_s as f32],
+            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, phase(f.wind_time_s * 8.)],
             window: [cam_cell_i as i32, cam_cell_j as i32, half, 6],
             sun: col(f.sun),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0],
@@ -537,10 +594,9 @@ impl Grass {
             eco: [ECO as i32, ECO_NEAR_SHIFT as i32, eco_origin(ECO_NEAR_SHIFT, a.i0), eco_origin(ECO_NEAR_SHIFT, a.j0)],
             eco_far: [ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)],
             cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
-            // Wind: a steady afternoon up-valley breeze from the north-west (stand-in until a
-            // wind layer exists), gust amplitude 0.12 rad.
-            wind: [0.6, -0.8, 0.12, 0.0],
-            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, 0.0, 0.0],
+            // Fixed growth lean and the current filtered pressure response.
+            wind: [0.6, -0.8, f.wind_response[0], f.wind_response[1]],
+            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
                 // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
@@ -551,7 +607,13 @@ impl Grass {
                 let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
                 [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
             },
-            snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
+            snow: [f.snow_depth_m.max(0.0), phase(wave.x), phase(wave.y), phase(wave.z)],
+            plant_snow: f.plant_snow,
+            bed: f.bed,
+            trail,
+            roots: f.roots,
+            woodland: f.woodland,
+            shelter: f.shelter,
         };
         let r = origin - cam.pos;
         let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];
@@ -572,43 +634,79 @@ fn ready<T>(det: bool, frame: u64, started: u64, rx: &mpsc::Receiver<T>) -> Opti
 }
 
 /// The height grid and the two ecology windows of an anchor (pure; runs on a worker).
-fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize, u8)>], rivers: &Option<Arc<Rivers>>, (face, i0, j0): (u8, u64, u64)) -> AnchorData {
+fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize, u8)>], rivers: &Option<Arc<Rivers>>, lakes: Option<&Region>, (face, i0, j0): (u8, u64, u64)) -> AnchorData {
     // height grid: texel (x, y) at finest offset grid0 + (x, y) * GRID_UNITS
     let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
     let grid0 = -((GRID / 2 * GRID_UNITS) as i64);
-    let heights: Vec<f32> = (0..GRID * GRID)
+    let (heights, cliff): (Vec<f32>, Vec<u8>) = (0..GRID * GRID)
         .into_par_iter()
         .map(|n| {
             let (x, y) = ((n % GRID) as i64, (n / GRID) as i64);
             let i = (i0 as i64 + grid0 + x * GRID_UNITS as i64) as u64;
             let j = (j0 as i64 + grid0 + y * GRID_UNITS as i64) as u64;
-            (t.height_at_key(face, i, j, DVec2::ZERO, 26).0 - h_ref) as f32
+            let (height, normal) = t.height_at_key(face, i, j, DVec2::ZERO, 26);
+            let up = stw_planet_shape::finest_to_normal(face, i, j);
+            // Ramp from vegetated slopes to exposed cliffs. Retain
+            // continuous coverage between adjacent root-grid samples.
+            let bare = ((0.79 - normal.dot(up)) / 0.22).clamp(0., 1.);
+            ((height - h_ref) as f32, (bare * 255.).round() as u8)
         })
-        .collect();
+        .unzip();
     let eco = [ECO_NEAR_SHIFT, ECO_FAR_SHIFT].map(|shift| {
         let level = (32 - shift) as u8;
         let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
         let cj = (j0 >> shift) as i64 - (ECO / 2) as i64;
-        (0..ECO * ECO)
-            .into_par_iter()
-            .map(|n| {
+        // Stack two RGBA planes so both windows can interpolate a fifth
+        // independent profile without stealing precision from valley shares.
+        let mut planes = vec![[0u8; 4]; (2 * ECO * ECO) as usize];
+        let (low, high) = planes.split_at_mut((ECO * ECO) as usize);
+        low.par_iter_mut().zip(high.par_iter_mut()).enumerate()
+            .for_each(|(n, (lo, hi))| {
+                let n = n as u32;
                 let (x, y) = ((n % ECO) as i64, (n / ECO) as i64);
-                let Some(f) = field else { return [255, 0, 0, 0] };
+                let Some(f) = field else { lo[0] = 255; return };
                 let i = (((ci + x) << shift) + (1 << (shift - 1))) as u32;
                 let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
                 let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
-                let mut out = [0f32; 4];
+                let mut out = [0f32; NUM_PROFILES];
                 let w0 = c.w0_q8 as f32 / 255.0;
                 for (id, w) in [(c.ids[0], w0), (c.ids[1], 1.0 - w0)] {
                     if let Some(Some((p, s))) = cp.get(id as usize) {
                         out[*p] += w * *s as f32 / 255.0;
                     }
                 }
-                out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
-            })
-            .collect()
+                let bytes = out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
+                lo.copy_from_slice(&bytes[..4]);
+                hi[0] = bytes[4];
+            });
+        planes
     });
-    let wet = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0);
+    let mut wet: Vec<_> = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0)
+        .into_iter().zip(cliff).map(|(water, rock)| [water.max(rock), 0]).collect();
+    if let Some(region) = lakes {
+        // The body raster is padded. Test root height against the same water
+        // level as the renderer so dry banks in padded texels stay vegetated.
+        wet.par_iter_mut().enumerate().for_each(|(k, mask)| {
+            let i = (i0 as i64 + grid0 + (k as u32 % GRID * GRID_UNITS) as i64) as u64;
+            let j = (j0 as i64 + grid0 + (k as u32 / GRID * GRID_UNITS) as i64) as u64;
+            let n = stw_planet_shape::finest_to_normal(face, i, j);
+            let (lat, lon) = stw_planet_shape::geodetic_from_normal(n);
+            let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
+            if let Some((x, y)) = region.texel(lat, lon)
+                && let Some(body) = region.body(region.body[y * region.cols + x])
+            {
+                let level = body.surface_h(lat, lon, region.month);
+                let bank = h_ref + heights[k] as f64 - level;
+                if bank < 0.0 {
+                    mask[0] = 255;
+                }
+                // June pilot: shorter, less cured growth near a mountain water table.
+                // Fade with relief above the lake and toward the valley floor.
+                let moisture = (1.0 - bank.max(0.0) / 4.0).max(0.0);
+                mask[1] = (255.0 * moisture * ((level - 1600.0) / 800.0).clamp(0.0, 1.0)).round() as u8;
+            }
+        });
+    }
     AnchorData { face, i0, j0, h_ref, heights, eco, wet }
 }
 
@@ -663,7 +761,7 @@ impl Shared {
         write_tex(gpu, &self.heights, GRID, 4, bytemuck::cast_slice(&d.heights));
         write_tex(gpu, &self.eco_near, ECO, 4, bytemuck::cast_slice(&d.eco[0]));
         write_tex(gpu, &self.eco_far, ECO, 4, bytemuck::cast_slice(&d.eco[1]));
-        write_tex(gpu, &self.wet, GRID, 1, &d.wet);
+        write_tex(gpu, &self.wet, GRID, 2, bytemuck::cast_slice(&d.wet));
         let (face, i0, j0) = (d.face, d.i0, d.j0);
         let off = OffsetAnchor::enu(face, i0, j0, d.h_ref);
         let cell_area = {
@@ -686,8 +784,8 @@ fn write_tex(gpu: &GpuContext, t: &wgpu::Texture, n: u32, bpp: u32, data: &[u8])
     gpu.queue.write_texture(
         t.as_image_copy(),
         data,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * bpp), rows_per_image: Some(n) },
-        wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * bpp), rows_per_image: Some(t.height()) },
+        t.size(),
     );
 }
 
@@ -745,6 +843,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             11 => wgpu::BindingResource::TextureView(&views[4]),
             12 => wgpu::BindingResource::TextureView(&views[5]),
             13 => r.binding(EMERGENT),
+            14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -862,7 +961,7 @@ impl Pass for CanopyPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11]),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12]),
             });
             self.bind = Some((ctx.generation, bg));
         }
@@ -923,7 +1022,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: PASS_DRAW,
             kind: PassKind::Raster(RasterTargets { color: DRAW_TARGETS, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
-            reads: &[CLUMPS, ARGS],
+            reads: &[CLUMPS, ARGS, stw_terrain::gpu::SNOW_BED],
             writes: &[],
             max_dispatches: 4,
         }
@@ -938,7 +1037,7 @@ impl Pass for DrawPass {
             let bgs = self
                 .pipelines
                 .iter()
-                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 7, 9]) }))
+                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 1, 4, 7, 9, 14]) }))
                 .collect();
             self.bind = Some((ctx.generation, bgs));
         }

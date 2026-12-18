@@ -1,0 +1,18 @@
+format = "stw.path/1"
+name = "blanche-shore"
+planet = "wgs84"
+description = "Lake Blanche, low pass along the north bank facing Sundial Peak. WGS84 ellipsoid heights. Start at eye height over water, drift east, tilt down into the reflection, then turn back toward the shore."
+
+[[segment]]
+kind = "fly"
+name = "shore"
+key = [
+  { t = 0.0, position = [40.60610, -111.69310, 2686.27], heading_deg = 151.0, pitch_deg = 1.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 2.0, position = [40.60610, -111.69310, 2686.27], heading_deg = 151.0, pitch_deg = 1.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 5.0, position = [40.60608, -111.69306, 2686.18], heading_deg = 150.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 9.0, position = [40.60604, -111.69297, 2685.87], heading_deg = 148.0, pitch_deg = -10.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 13.0, position = [40.60601, -111.69290, 2685.79], heading_deg = 141.0, pitch_deg = -15.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 17.0, position = [40.60599, -111.69285, 2686.23], heading_deg = 127.0, pitch_deg = -3.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 21.0, position = [40.60598, -111.69282, 2687.05], heading_deg = 112.0, pitch_deg = 2.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+  { t = 22.0, position = [40.60598, -111.69282, 2687.05], heading_deg = 112.0, pitch_deg = 2.0, roll_deg = 0.0, fov_y_deg = 56.0 },
+]

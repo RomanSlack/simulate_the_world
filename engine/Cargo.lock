@@ -1991,6 +1991,7 @@ dependencies = [
  "stw-procgen-core",
  "stw-render-core",
  "stw-terrain",
+ "stw-water-lakes",
  "stw-water-rivers",
  "wgpu",
 ]

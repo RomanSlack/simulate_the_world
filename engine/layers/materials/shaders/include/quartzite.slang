@@ -13,8 +13,8 @@
 //             bedding-plane treads and joint-block risers (normals, qz_stairs)
 //   joints    two sets across the beds (2.0 m and 3.5 m), dark cracks along half their length,
 //             and every 14 to 16 m open fractures, 0.6 m dark lines along a third of theirs
-//   lichen    grey crust over half the surface in 0.25 to 4 m patches, 4 times as long down
-//             the vertical (it follows the seeps). geology's end member
+//   lichen    grey crust over half the surface in 0.25 to 4 m patches. Only the 4 m seep field stretches down
+//             the vertical. Geology's end member
 //             is half grey foliose lichen and half iron-stained quartz (build_rock.py
 //             LAB_CHROMA, USGS splib07b in Sentinel-2 bands), so the two ends are those
 //             spectra over their mean and the patches keep the mean exactly
@@ -306,14 +306,18 @@ QzOut quartzite_eval(QzIn i)
     float3 grad = float3(0.0, 0.0, 0.0);
     float sig2 = 0.0;
 
-    // ---- beds: warped phase (thickness varies 0.6 to 2.4 m along and across)
+    // Beds: keep the package phase, but let individual ledges pinch out along strike.
     float4 nw = qz_noise(i.q, 11u, QZ_SLOT_WARP);               // 8 m cells
     float warp = nw.x;
     float s = i.bed + 0.35 * QZ_BED * warp;
-    float u = s / QZ_BED;
+    // Use the same world-space field for the step and its parting. Its smooth
+    // derivative breaks the riser without introducing a seam at a joint boundary.
+    float ledge = qz_smooth(-0.35, 0.35, QZ_DMASK * 2048.0 * nw.y);
+    float u = s / QZ_BED + 0.65 * warp;
     float k = floor(u);
     float fu = u - k;
     float wb = (i.off & QZ_OFF_BEDS) != 0u ? 0.0 : qz_w(QZ_BED, fp);
+    wb *= 0.4 * ledge;
     float tone = (float(qz_hash(qz_wrap(int(k), 64), 0x5157u) >> 8u) / 8388607.5 - 1.0) * QZ_BED_TONE;
     float kp = floor(s / QZ_PKG);
     float tp = (float(qz_hash(qz_wrap(int(kp), 8), 0x9a3du) >> 8u) / 8388607.5 - 1.0) * QZ_PKG_TONE;
@@ -321,23 +325,29 @@ QzOut quartzite_eval(QzIn i)
     // and from 2 km on they drew diagonal stripes across whole faces where the photo shows
     // joints and chutes. The caller fades them out with distance until the dip is measured.
     float wpk = (i.off & QZ_OFF_PKG) != 0u ? 0.0 : qz_w(QZ_PKG, fp) * i.pkg_on;
+    // The measured face sets the dominant normal. Let the larger steps
+    // emerge only in broken patches, independently of the fine bed traces.
+    wpk *= 0.3 * qz_smooth(-0.35, 0.35, QZ_DMASK * 2048.0 * nw.z);
     float lum = (1.0 + wb * tone) * (1.0 + wpk * tp);
     // steps: 12 m packages (risers leaning back about 12 deg, blocks between the major
     // joints), the 1.5 m beds within them (blocks between the joints), each faded by footprint
     uint bpk = qz_hash(qz_wrap(int(floor(i.ja / QZ_MJA)), 8) * 7919 + qz_wrap(int(floor(i.jb / QZ_MJB)), 16), 0x6b1du) ^ qz_hash(qz_wrap(int(kp), 8), 0x11u);
     uint bbd = qz_hash(qz_wrap(int(floor(i.ja / QZ_JA)), 64) * 7919 + qz_wrap(int(floor(i.jb / QZ_JB)), 64), 0x2c7fu) ^ qz_hash(qz_wrap(int(k), 64), 0x23u);
-    float3 n_pkg = i.n_geo;
+    // Fracture relief between the ledges, continuous across joint blocks.
+    // This is the tangent gradient of the same 8 m warp, faded by footprint.
+    float3 slope = nw.yzw * (2048.0 * 0.23 * wpk);
+    float3 n_pkg = normalize(i.n_geo - (slope - dot(slope, i.n_geo) * i.n_geo));
     o.stair_comp = 1.0;
     if (wpk > 0.0)
     {
-        n_pkg = normalize(lerp(i.n_geo, qz_stairs(i.n_geo, i.up, i.n_bed, s / QZ_PKG, fp / QZ_PKG, bpk, 0.1), wpk));
+        n_pkg = normalize(lerp(n_pkg, qz_stairs(n_pkg, i.up, i.n_bed, s / QZ_PKG, fp / QZ_PKG, bpk, 0.1), wpk));
         o.stair_comp = lerp(1.0, qz_stair_comp(i.n_geo, i.n_bed, 0.1, i), wpk);
     }
     o.n_macro = n_pkg;
     if (wb > 0.0)
     {
         o.n_macro = normalize(lerp(n_pkg, qz_stairs(n_pkg, i.up, i.n_bed, u, fp / QZ_BED, bbd, 0.05), wb));
-        o.stair_comp *= lerp(1.0, qz_stair_comp(n_pkg, i.n_bed, 0.05, i), wb);
+        o.stair_comp *= lerp(1.0, min(1.0, qz_stair_comp(n_pkg, i.n_bed, 0.05, i)), wb);
     }
     // joint blocks: the face broken into blocks between the open cracks (8 m along A, 7 m along
     // B, 6 m along the bed normal), each a facet tilted up to QZ_BLK_TILT by its hash. This
@@ -362,7 +372,7 @@ QzOut quartzite_eval(QzIn i)
     }
     // parting lines at the bed boundaries
     float dpart = min(fu, 1.0 - fu) * QZ_BED;
-    float cpart = qz_line(dpart, QZ_PART_W, QZ_BED, fp);
+    float cpart = lerp(QZ_PART_W / QZ_BED, qz_line(dpart, QZ_PART_W, QZ_BED, fp), ledge);
     float r_part = (i.off & QZ_OFF_BEDS) != 0u ? 1.0 : 1.0 - QZ_PART_D * cpart;
     float e_part = (i.off & QZ_OFF_BEDS) != 0u ? 1.0 : 1.0 - QZ_PART_D * QZ_PART_W / QZ_BED;
 
@@ -433,18 +443,17 @@ QzOut quartzite_eval(QzIn i)
     // ---- lichen: half the surface, patches 0.25 to 4 m (octaves w 6, 8, 10)
     // (explicit octaves: as loops over w = 6 + 2k these two terms took 17 ms on the L40S)
     bool l_on = (i.off & QZ_OFF_LICHEN) == 0u;
-    float2 l6 = l_on ? qz_octave(i.q_drip, 6u, QZ_SLOT_LICHEN, fp) : float2(0.0, 0.0);
-    float2 l8 = l_on ? qz_octave(i.q_drip, 8u, QZ_SLOT_LICHEN + 1u, fp) : float2(0.0, 0.0);
+    float2 l6 = l_on ? qz_octave(i.q, 6u, QZ_SLOT_LICHEN, fp) : float2(0.0, 0.0);
+    float2 l8 = l_on ? qz_octave(i.q, 8u, QZ_SLOT_LICHEN + 1u, fp) : float2(0.0, 0.0);
     float2 l10 = l_on ? qz_octave(i.q_drip, 10u, QZ_SLOT_LICHEN + 2u, fp) : float2(0.0, 0.0);
-    float vl = 0.125 * l6.x + 0.5 * l8.x + 2.0 * l10.x; // weight cell / 2: more on the larger patches
-    float al = 0.125 * l6.y + 0.5 * l8.y + 2.0 * l10.y;
-    // Patch edges sharp where the patches are resolved (the transition a fixed share of the
-    // resolved spread); where only the 4 m octave is, it shifts the lichen share softly
-    // (0.5 +- about 0.3), so a far face is grey with streaks, not camouflage. Both are
-    // symmetric about 0.5, so the mean is kept.
-    float lf_sharp = al > 1e-4 ? saturate(0.5 + vl / (0.12 * al + 1e-4)) : 0.5;
+    float vl = 0.6 * l6.x + 0.3 * l8.x + 0.1 * l10.x;
+    float al = 0.6 * l6.y + 0.3 * l8.y + 0.1 * l10.y;
+    // Only resolve the crust edges once the 25 cm field contributes.
+    // Earlier, the 4 m seep field alone could saturate entire slabs.
+    // Both mixtures are symmetric about half coverage.
+    float lf_sharp = al > 1e-4 ? saturate(0.5 + vl / (0.82 * al + 1e-4)) : 0.5;
     float lf_soft = saturate(0.5 + 0.6 * l10.x);
-    float lf = lerp(lerp(0.5, lf_soft, saturate(l10.y)), lf_sharp, saturate(4.0 * l8.y * 0.5));
+    float lf = lerp(lerp(0.5, lf_soft, saturate(l10.y)), lf_sharp, l6.y);
     float3 r_lichen = lerp(QZ_BARE, QZ_LICHEN, lf);
 
     // ---- varnish streaks down the vertical: across noise at 0.5 to 8 m (w 7, 9, 11), fading

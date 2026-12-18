@@ -1,0 +1,440 @@
+#!/usr/bin/python3
+"""Desktop controls for the live Wasatch walk. Requires GTK 3, WebKitGTK 4.1 and PyGObject."""
+import base64
+import json
+import os
+import re
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import time
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
+
+TOOLS = Path(__file__).resolve().parent
+ROOT = Path(os.getenv("STW_ROOT", TOOLS.parent))
+APP = "world.simulate.Wasatch"
+ICON = APP + "-earth-v1"
+DATA = Path(os.getenv("STW_DATA", "/data/stw"))
+BIN = Path(os.getenv("STW_BIN", ROOT / "target/release/stw"))
+STATE = Path(GLib.get_user_state_dir()) / "stw"
+VIDEOS = Path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or Path.home() / "Videos") / "Simulate the World"
+# Milestones, not time estimates. Some terrain and weather packs skip steps.
+STAGES = (
+    ("stw: present modes", "Connecting to graphics"),
+    ("stw: terrain pages", "Reading terrain"),
+    ("stw: land albedo", "Building the landscape"),
+    ("stw: snow field", "Settling snow"),
+    ("stw: lakes from", "Filling lakes"),
+    ("stw: clouds ", "Preparing the atmosphere"),
+    ("stw: frame graph order", "Setting up the scene"),
+    ("stw: stand at", "Positioning the camera"),
+    ("stw: keys:", "Drawing the first frame"),
+)
+
+
+MAP = DATA / "derived/launcher-preview"
+
+# Latitude, longitude, heading, pitch and eye height above the measured ground.
+FLIGHTS = {
+    "Khumbu Himal": (27.977, 86.853, 80, -11, 3250),
+    "Himalaya west": (27.978, 86.853, 289, -16, 3250),
+    "Yosemite Valley": (37.746, -119.656, 98, -15, 1450),
+    "Mount Fuji": (35.396, 138.716, 156, -18, 2250),
+    "San Francisco Bay": (37.822, -122.419, 156, -23, 2250),
+    "Cape Town": (-33.905, 18.399, 156, -23, 2250),
+}
+
+
+def markup(icon=False, *, inline=False):
+    html = (TOOLS / "wasatch.html").read_text().replace("@CSS@", (TOOLS / "wasatch.css").read_text())
+    countries = []
+    if not icon:
+        for feature in json.loads((MAP / "countries.geojson").read_text())["features"]:
+            geometry = feature["geometry"]
+            polygons = geometry["coordinates"]
+            if geometry["type"] == "Polygon":
+                polygons = [polygons]
+            countries.append([feature["properties"]["NAME_EN"], polygons])
+    html = html.replace("@PLACES@", json.dumps(countries, separators=(",", ":")).replace("<", "\\u003c"))
+    for key in ("may", "clouds"):
+        src = key + ".jpg"
+        if inline:
+            src = "data:image/jpeg;base64," + base64.b64encode((MAP / src).read_bytes()).decode()
+        html = html.replace("@" + key + "@", src)
+    points = {name: [p[1], p[0]] for name, p in FLIGHTS.items()}
+    return html.replace("@ICON@", json.dumps(icon)).replace("@FLIGHTS@", json.dumps(points))
+
+
+def display_settings(values):
+    if (isinstance(values, list) and len(values) == 4
+            and all(type(v) is int and 0 <= v < n for v, n in zip(values, (3, 3, 2, 2)))):
+        return values
+    return [2, 0, 0, 0]
+
+
+def player(options):
+    lat, lon = options["point"]
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("Select a point on Earth.")
+    scene = options["scene"] or "spring"
+    if scene not in ("spring", "valley", "contact", "backlight", "rain", "west"):
+        raise ValueError("Unknown scene.")
+    hour = options["time"]
+    if hour != "Original" and not re.fullmatch(r"(?:0[6-9]|1[0-9]|20):(?:00|15|30|45)", hour):
+        raise ValueError("Invalid solar time.")
+    size, lens, depth, fps = display_settings(options["display"])
+    fov = ("51", "68", "32")[lens]
+    if options["plane"] and lens == 0:
+        fov = "68"
+    env = dict(os.environ, STW_LAUNCHER="1", STW_BIN=str(BIN), STW_RECORD_CRF="18",
+               STW_FRONT_VIEW=scene, STW_FRONT_FOV=fov, STW_FRONT_HUD=str(int(options["hud"])),
+               STW_FOCUS=str(1 - depth), STW_STAND=f"{lat:.6f},{lon:.6f},156,2",
+               STW_WASATCH=str(int(39 <= lat <= 42 and -113 <= lon <= -110)),
+               STW_AT="" if hour == "Original" else hour)
+    args = ["tools/gpu-lock", "--shared", str(TOOLS.parent / "layers/weather/front/play"),
+            "--size", "1920x1080", "--observer", "auto", "--window",
+            ("1280x720", "1600x900", "1920x1080")[size], "--record-fps", ("30", "60")[fps]]
+    if options["plane"]:
+        if not options.get("creative"):
+            args.append("--plane")
+        if env["STW_WASATCH"] == "0":
+            heading, pitch, eye = next((p[2:] for p in FLIGHTS.values() if p[:2] == (lat, lon)),
+                                       (156, -23, 2250))
+            if (lat, lon) == (46.58, 8.01):
+                heading, pitch, eye = 70, -14, 1850
+            if (lat, lon) in (FLIGHTS["Khumbu Himal"][:2], FLIGHTS["Himalaya west"][:2]):
+                sky = "era5-2026-10-01T22"
+                if (DATA / "derived/clouds/snapshots" / f"{sky}.stwc").is_file():
+                    env.setdefault("STW_FLIGHT_SKY", sky)
+            env.update(STW_WORLD_FLIGHT="1", STW_STAND=f"{lat:.6f},{lon:.6f},{heading},{pitch}",
+                       STW_FRONT_FOV=("51", "68", "32")[lens], STW_FLIGHT_EYE=str(eye), STW_FOCUS="0")
+            python = DATA / "derived/flight/venv/bin/python"
+            if python.exists():
+                args = [str(python), str(TOOLS.parent / "layers/terrain/tools/flight.py"),
+                        str(lat), str(lon), *args]
+    return args, env
+
+
+class Launcher(Gtk.ApplicationWindow):
+    full = False
+    proc = log = None
+    live = recording = stopping = False
+
+    def __init__(self, app):
+        super().__init__(application=app, title="Simulate the World")
+        self.set_default_size(1280, 760)
+        self.set_size_request(360, 540)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        theme = Gtk.IconTheme.get_default()
+        if theme.has_icon(ICON):
+            self.set_icon_list([theme.load_icon(ICON, size, Gtk.IconLookupFlags.FORCE_SIZE)
+                                for size in (32, 48, 64, 128, 256)])
+        self.set_decorated(False)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.connect("delete-event", self.close_requested)
+        self.connect("window-state-event", self.window_state)
+        self.connect("key-press-event", self.key)
+        context = WebKit2.WebContext.new_ephemeral()
+        context.register_uri_scheme("orbit", self.resource)
+        self.web = WebKit2.WebView.new_with_context(context)
+        self.web.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+        settings = self.web.get_settings()
+        settings.set_enable_webgl(True)
+        settings.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.ALWAYS)
+        manager = self.web.get_user_content_manager()
+        manager.connect("script-message-received::launch", self.message)
+        manager.register_script_message_handler("launch")
+        self.web.connect("context-menu", lambda *_: True)
+        self.web.connect("decide-policy", self.policy)
+        self.web.connect("button-press-event", self.drag)
+        self.web.connect("load-changed", self.loaded)
+        self.add(self.web)
+        self.show_all()
+        try:
+            self.html = markup().encode()
+            for file in ("may.jpg", "clouds.jpg"):
+                (MAP / file).stat()
+            self.web.load_uri("orbit://earth/")
+        except (OSError, ValueError) as error:
+            dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.ERROR,
+                                       buttons=Gtk.ButtonsType.CLOSE, text="Cannot load Earth")
+            dialog.format_secondary_text(str(error))
+            dialog.run()
+            dialog.destroy()
+            self.destroy()
+
+    def resource(self, request):
+        # Serve only the document and the two measured textures, without base64 copies.
+        path = request.get_path()
+        if path == "/":
+            content, mime = self.html, "text/html"
+        elif path in ("/may.jpg", "/clouds.jpg"):
+            content, mime = (MAP / path[1:]).read_bytes(), "image/jpeg"
+        else:
+            request.finish_error(GLib.Error("Unknown map resource"))
+            return
+        request.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(content)), len(content), mime)
+
+    def policy(self, web, decision, kind):
+        # Keep the native command bridge confined to the in-memory document.
+        if kind in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION, WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
+            if decision.get_navigation_action().get_request().get_uri() != "orbit://earth/":
+                decision.ignore()
+                return True
+        return False
+
+    def loaded(self, web, event):
+        if event == WebKit2.LoadEvent.FINISHED:
+            try:
+                self.notify(display=display_settings(json.loads((STATE / "orbit.json").read_text())))
+            except (OSError, ValueError):
+                pass
+
+    def notify(self, **data):
+        self.web.evaluate_javascript("window.notify?.(" + json.dumps(data) + ")", -1, None, None, None, None)
+
+    def window_state(self, _, event):
+        self.full = bool(event.new_window_state & Gdk.WindowState.FULLSCREEN)
+        self.notify(maximized=self.full or bool(event.new_window_state & Gdk.WindowState.MAXIMIZED))
+
+    def key(self, _, event):
+        if event.keyval == Gdk.KEY_F11:
+            self.unfullscreen() if self.full else self.fullscreen()
+            return True
+        return False
+
+    def toggle_size(self):
+        if self.full:
+            self.unfullscreen()
+        elif self.is_maximized():
+            self.unmaximize()
+        else:
+            self.maximize()
+
+    def drag(self, web, event):
+        if event.button != 1:
+            return False
+        w, h = self.get_size()
+        x, y = event.x, event.y
+        args = (1, int(event.x_root), int(event.y_root), event.time)
+        if not self.is_maximized() and not self.full:
+            edge = ("NORTH" if y < 6 else "SOUTH" if y > h - 6 else "")
+            side = ("WEST" if x < 6 else "EAST" if x > w - 6 else "")
+            if edge or side:
+                name = "_".join(filter(None, (edge, side)))
+                self.begin_resize_drag(getattr(Gdk.WindowEdge, name), *args)
+                return True
+        if y < 48 and x < w - 116:
+            if event.type == Gdk.EventType.DOUBLE_BUTTON_PRESS:
+                self.toggle_size()
+            elif not self.full:
+                self.begin_move_drag(*args)
+            return True
+        return False
+
+    def message(self, manager, result):
+        options = json.loads(result.get_js_value().to_string())
+        action = options["action"]
+        if action == "close":
+            self.close()
+        elif action == "minimize":
+            self.iconify()
+        elif action == "maximize":
+            self.toggle_size()
+        elif action == "start" and not self.proc:
+            self.start(options)
+        elif action == "stop" and self.proc:
+            self.stop()
+        elif action in ("clips", "log"):
+            path = VIDEOS if action == "clips" else self.path if self.log else STATE
+            if path.exists():
+                Gtk.show_uri_on_window(self, path.as_uri(), Gdk.CURRENT_TIME)
+        elif re.fullmatch(r"view|plane|hud|record|creative|guide|cloudtop|weather [0-4]|time [0-6]", action):
+            self.send(action)
+
+    def stop(self):
+        if self.stopping:
+            self.terminate(signal.SIGKILL)
+            return
+        self.stopping = True
+        self.stop_time = time.monotonic()
+        if self.live:
+            self.send("quit")
+        else:
+            self.terminate(signal.SIGTERM)
+        self.status("Saving clip" if self.recording else "Stopping")
+
+    def status(self, status, note="", force=False):
+        stop = ("Force quit" if force else "Stopping" if self.stopping else
+                "Stop world" if self.live else "Cancel" if self.proc else "")
+        self.notify(status=status, note=note, stop=stop, live=self.live and not self.stopping,
+                    step=self.step if stop == "Cancel" else None, total=len(STAGES),
+                    canRecord=self.can_record, recording=self.recording)
+
+    def send(self, command):
+        if self.proc and self.live:
+            try:
+                self.proc.stdin.write(command + "\n")
+                self.proc.stdin.flush()
+            except OSError:
+                self.error = "The engine connection closed. Check the session log."
+
+    def start(self, options):
+        self.step = 0
+        self.error = ""
+        self.can_record = bool(shutil.which("ffmpeg"))
+        self.auto = options["auto"]
+        self.weather = options["weather"]
+        self.creative = options["plane"] and options.get("creative", False)
+        self.detail = ""
+        self.notify(elapsed="00:00")
+        try:
+            args, env = player(options)
+            if not os.access(BIN, os.X_OK):
+                raise OSError(f"Player missing or not executable at {BIN}")
+            pages = Path(env.get("STW_TERRAIN_PAGES", DATA / "derived/terrain/v4"))
+            if not (pages / "L06.pages").is_file():
+                raise OSError(f"Terrain pages missing at {pages}")
+            if self.auto and not self.can_record:
+                raise OSError("Install FFmpeg or turn off recording at launch.")
+            STATE.mkdir(parents=True, exist_ok=True)
+            (STATE / "orbit.json").write_text(json.dumps(display_settings(options["display"])))
+            session = time.strftime("%Y-%m-%d_%H-%M-%S") + f"-{time.time_ns() % 1000000:06}"
+            self.path = STATE / (session + ".log")
+            if self.log:
+                self.log.close()
+            self.log = self.path.open("x+", encoding="utf8", errors="replace")
+            self.clips = VIDEOS / session
+            if self.can_record:
+                self.clips.mkdir(parents=True)
+                env["STW_CLIP_DIR"] = str(self.clips)
+            with self.path.open("a") as output:
+                self.proc = subprocess.Popen(args, cwd=ROOT, env=env, start_new_session=True,
+                                             stdin=subprocess.PIPE, text=True, stdout=output, stderr=output)
+        except (OSError, ValueError) as exc:
+            self.status("Cannot launch", str(exc))
+            return
+        self.started = time.monotonic()
+        self.elapsed = -1
+        self.status("Starting the player")
+        GLib.timeout_add(180, self.poll)
+
+    def terminate(self, sig):
+        try:
+            os.killpg(self.proc.pid, sig)
+        except ProcessLookupError:
+            pass
+
+    def event(self, line):
+        if line.startswith("stw: view "):
+            _, _, mode, hud = line.split()
+            self.notify(view=mode, hud=hud == "true")
+        elif line.startswith("stw: weather "):
+            self.notify(weather=int(line.split()[-1]))
+        elif line.startswith("stw: clip "):
+            self.recording = line == "stw: clip started"
+            if self.recording:
+                self.clip_begin = time.monotonic()
+            self.status("Recording" if self.recording else "World running",
+                        {"stw: clip saved": "Clip saved. Open clips to view it.",
+                         "stw: clip started": "F9 stops the clip. Resizing ends the recording."
+                         }.get(line, "Recording failed. Check the session log."))
+        elif line.startswith("stw: frame failed") or "panicked at" in line:
+            self.error = line[:140]
+        elif not self.live and not self.stopping:
+            if line.startswith("flight: "):
+                progress = re.search(r"(\d+)/(\d+)$", line)
+                if progress:
+                    self.step = 0.6 * int(progress[1]) / int(progress[2])
+                elif line.endswith("Using cached terrain"):
+                    self.step = 0.95
+                elif line.endswith("Building relief"):
+                    self.step = 0.7
+                elif line.endswith("Mapping surface color"):
+                    self.step = 0.8
+                elif line.endswith("Resolving forests and snow"):
+                    self.step = 0.9
+                self.status(line[8:])
+                return
+            if line.startswith("coverage: "):
+                self.detail = line[10:]
+                return
+            if line == "stw: first frame presented":
+                self.live = True
+                self.status("World running", self.detail or (
+                    "F9 starts a clip. Esc releases the mouse." if self.can_record
+                    else "FFmpeg missing. Recording disabled."))
+                if self.creative:
+                    self.send("creative")
+                if self.weather in (1, 2, 3, 4):
+                    self.send(f"weather {self.weather}")
+                if self.auto:
+                    self.send("record")
+            for index, (prefix, stage) in enumerate(STAGES, 1):
+                if index > self.step and line.startswith(prefix):
+                    self.step = index
+                    self.status(stage)
+                    break
+
+    def poll(self):
+        result = self.proc.poll()
+        for line in self.log:
+            self.event(line.strip())
+        now = time.monotonic()
+        elapsed = int(now - (self.clip_begin if self.recording else self.started))
+        if elapsed != self.elapsed:
+            self.elapsed = elapsed
+            self.notify(elapsed=f"{elapsed // 60:02}:{elapsed % 60:02}")
+        if result is not None:
+            self.proc.stdin.close()
+            if self.can_record:
+                try:
+                    self.clips.rmdir()
+                except OSError:
+                    pass
+            failed = not self.stopping and (result or not self.live or self.error)
+            self.proc = None
+            self.live = self.stopping = self.recording = False
+            if failed:
+                self.status("Session interrupted", self.error or f"Engine exited with code {result}. Check the log.")
+            else:
+                self.web.evaluate_javascript("document.getElementById('session').close()", -1, None, None, None, None)
+            return False
+        if self.stopping:
+            if self.live and now - self.stop_time > 10:
+                self.status("Still stopping", "Force quit may lose the current clip.", force=True)
+            elif not self.live and now - self.stop_time > 3:
+                self.terminate(signal.SIGKILL)
+        return True
+
+    def close_requested(self, *_):
+        if not self.proc:
+            return False
+        if self.live:
+            self.iconify()
+        elif not self.stopping:
+            self.stop()
+        return True
+
+
+def activate(app):
+    window = app.get_active_window() or Launcher(app)
+    window.present()
+
+
+if __name__ == "__main__":
+    GLib.set_prgname(APP)
+    Gdk.set_program_class(APP)
+    GLib.set_application_name("Simulate the World")
+    app = Gtk.Application(application_id=APP)
+    app.connect("activate", activate)
+    raise SystemExit(app.run())

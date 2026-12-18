@@ -1,0 +1,23 @@
+format = "stw.path/1"
+name = "olympus-ribs"
+planet = "wgs84"
+description = "Olympus close pass from northwest across the ribs and the summit gully. Synthetic inspection path, ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "ribs"
+key = [
+  { t = 0.0, position = [40.66233302, -111.78218754, 2577.00], heading_deg = 123.00000, pitch_deg = -9.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 1.0, position = [40.66233302, -111.78218754, 2577.00], heading_deg = 123.00000, pitch_deg = -9.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 2.0, position = [40.66233302, -111.78218754, 2577.00], heading_deg = 123.00000, pitch_deg = -9.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 6.0, position = [40.66115337, -111.77984629, 2609.00], heading_deg = 122.00000, pitch_deg = -13.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 10.0, position = [40.66000974, -111.77810808, 2632.00], heading_deg = 117.00000, pitch_deg = -18.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 14.0, position = [40.65881208, -111.77703205, 2643.00], heading_deg = 108.00000, pitch_deg = -23.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 18.0, position = [40.65765045, -111.77609791, 2641.00], heading_deg = 96.00000, pitch_deg = -20.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 22.0, position = [40.65661488, -111.77503371, 2627.00], heading_deg = 80.00000, pitch_deg = -16.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 26.0, position = [40.65571438, -111.77383943, 2636.00], heading_deg = 57.00000, pitch_deg = -10.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 30.0, position = [40.65489493, -111.77278705, 2674.00], heading_deg = 35.00000, pitch_deg = -5.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 34.0, position = [40.65426458, -111.77199480, 2724.00], heading_deg = 18.00000, pitch_deg = -6.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 35.0, position = [40.65426458, -111.77199480, 2724.00], heading_deg = 18.00000, pitch_deg = -6.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+  { t = 36.0, position = [40.65426458, -111.77199480, 2724.00], heading_deg = 18.00000, pitch_deg = -6.00000, roll_deg = 0.0, fov_y_deg = 46.0000 },
+]

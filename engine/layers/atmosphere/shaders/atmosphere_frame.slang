@@ -28,6 +28,10 @@ struct SkyFrame
     float4 north;           // xyz: cross(up, east)
     float4 sun;             // xyz: unit direction to the sun; w: cos sun zenith
     float4 solar;           // rgb: TOA solar irradiance (W m^-2) times lut_scale; w: lut_scale (= pre_exposure)
+    float4 twilightDir;
+    float4 twilightLight;
+    float4 twilightEast;
+    float4 twilightNorth;
     float4 albedo;          // rgb: regional mean ground albedo (ADR 0016)
     float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere
     uint4 size;             // xy: render size; z: sky-view ray samples; w: 1 = compute the SH9 sums
@@ -157,6 +161,14 @@ void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout floa
         float3 st_dm = exp(-ext_dm * dt);
         float3 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
         l += wgt * (ts * (m.sca_ray * ph_r + m.sca_mie * ph_m) + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
+        if (atmo_frame.twilightLight.w > 0.)
+        {
+            float nu2 = dot(dir,atmo_frame.twilightDir.xyz);
+            float mu2 = clamp((r*atmo_frame.twilightDir.w+t*nu2)/(atmo.radii.x+hs),-1.,1.);
+            float3 phase = m.sca_ray*rayleigh_phase(nu2) + m.sca_mie*mie_phase_from_lut(atmo_mie_phase_lut,atmo_sampler,nu2);
+            float3 ratio = atmo_frame.twilightLight.rgb/max(atmo_frame.solar.rgb,1e-15);
+            l += wgt * ratio * (sun_transmittance_dm_h(hs,mu2)*phase + multiscatter_h(hs,mu2)*(m.sca_ray+(1.-fwd)*m.sca_mie));
+        }
         thr *= exp(-m.extinction * dt);
         thr_dm *= st_dm;
     }
@@ -347,21 +359,29 @@ bool camera_above_atmosphere()
     return atmo_frame.cam.x >= atmo.radii.y - atmo.radii.x;
 }
 
+float3 sky_pair(float3 dir, float3 source, float3 east, float3 north, float base)
+{
+    float3 l = float3(dot(dir, east), dot(dir, north), dot(dir, atmo_frame.up.xyz));
+    float horiz = length(l.xy);
+    float cos_az = horiz > 1e-6 ? l.x / horiz : 1.0;
+    uint w, hh, layers;
+    atmo_sky_view_lut.GetDimensions(w, hh, layers);
+    float2 uv = sky_view_uv(atmo, atmo_frame.up.w, l.z, cos_az, float2(w, hh));
+    float3 a = atmo_sky_view_lut.SampleLevel(atmo_sampler, float3(uv, base), 0.0).rgb;
+    float3 b = atmo_sky_view_lut.SampleLevel(atmo_sampler, float3(uv, base + 1.), 0.0).rgb;
+    return a + mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, source)) * b;
+}
+
 // Radiance arriving from `dir` (unit, camera-relative world frame) times lut_scale.
 // Inside the atmosphere from the sky-view LUT; above it from a per-pixel march.
 float3 sky_radiance_scaled(float3 dir)
 {
     if (camera_above_atmosphere())
         return sky_march_scaled(dir);
-    float3 l = float3(dot(dir, atmo_frame.east.xyz), dot(dir, atmo_frame.north.xyz), dot(dir, atmo_frame.up.xyz));
-    float horiz = length(l.xy);
-    float cos_az = horiz > 1e-6 ? l.x / horiz : 1.0;
-    uint w, hh, layers;
-    atmo_sky_view_lut.GetDimensions(w, hh, layers);
-    float2 uv = sky_view_uv(atmo, atmo_frame.up.w, l.z, cos_az, float2(w, hh));
-    float3 a = atmo_sky_view_lut.SampleLevel(atmo_sampler, float3(uv, 0.0), 0.0).rgb;
-    float3 b = atmo_sky_view_lut.SampleLevel(atmo_sampler, float3(uv, 1.0), 0.0).rgb;
-    return a + mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, atmo_frame.sun.xyz)) * b;
+    float3 sky = sky_pair(dir,atmo_frame.sun.xyz,atmo_frame.east.xyz,atmo_frame.north.xyz,0.);
+    if (atmo_frame.twilightLight.w > 0.)
+        sky += sky_pair(dir,atmo_frame.twilightDir.xyz,atmo_frame.twilightEast.xyz,atmo_frame.twilightNorth.xyz,2.);
+    return sky;
 }
 
 // Radiance (W m^-2 sr^-1 per Rec.709 channel) arriving at the camera from `dir`: sky

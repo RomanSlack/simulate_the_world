@@ -10,6 +10,7 @@
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, TransientDesc};
 
 use crate::exposure::{CameraSettings, HIST_BINS, PRE_EXPOSURE_TARGET};
@@ -310,6 +311,8 @@ struct OpticsParams {
     lens: [f32; 4],
     look: [f32; 4],
     look_hl: [f32; 4],
+    moon: [f32; 4],
+    focus: [f32; 4],
 }
 
 fn v4(v: [f64; 3], w: f64) -> [f32; 4] {
@@ -404,20 +407,35 @@ struct Shared {
     /// Slot written by this frame's readback copy, mapped in `after_frame`.
     pending: Mutex<Option<usize>>,
     pipelines: [wgpu::ComputePipeline; 4],
+    depth: bool,
     width: u32,
     height: u32,
 }
 
 /// Owns the observer passes and the CPU side of metering.
 pub struct CameraOptics {
+    /// Apparent unit direction and angular radius (radians) of the Moon when
+    /// lighting the scene. Measure its visible flux in HDR after occlusion.
+    pub moon: Option<([f64; 3], f64)>,
     shared: Arc<Shared>,
     frame: u64,
+    focus_diopters: f64,
+    near_m: f64,
 }
 
 impl CameraOptics {
     /// Registers the passes. The caller imports `color.hdr`; this creates and imports
     /// `color.display` and the histogram buffer.
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32) -> Self {
+        Self::register(gpu, graph, width, height, false)
+    }
+
+    /// Camera with a finite aperture. Requires reversed-Z vis.depth.
+    pub fn with_depth(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32) -> Self {
+        Self::register(gpu, graph, width, height, true)
+    }
+
+    fn register(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, depth: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("camera_optics", OPTICS_SPV);
         let pipe = |entry: &str| {
@@ -430,7 +448,7 @@ impl CameraOptics {
                 cache: None,
             })
         };
-        let pipelines = [pipe("meter"), pipe("observe"), pipe("blur_h"), pipe("finish")];
+        let pipelines = [pipe("meter"), pipe(if depth { "observe_focus" } else { "observe" }), pipe("blur_h"), pipe("finish")];
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera_optics.params"),
             size: std::mem::size_of::<OpticsParams>() as u64,
@@ -442,7 +460,7 @@ impl CameraOptics {
             HIST,
             dev.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(HIST.name()),
-                size: hist_size,
+                size: hist_size + 3 * 4, // GPU-only visible lunar flux after the bins
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -480,18 +498,36 @@ impl CameraOptics {
         };
         graph.declare_transient(LINEAR, tex.clone());
         graph.declare_transient(BLUR_TMP, tex);
-        let shared = Arc::new(Shared { uniforms, readback, pending: Mutex::new(None), pipelines, width, height });
+        let shared = Arc::new(Shared { uniforms, readback, pending: Mutex::new(None), pipelines, width, height, depth });
         for stage in [Stage::MeterClear, Stage::Meter, Stage::MeterReadback, Stage::Observe, Stage::BlurH, Stage::Finish] {
             graph.add_pass(Box::new(OpticsPass { stage, shared: shared.clone(), bind: None }));
         }
-        Self { shared, frame: 0 }
+        Self { shared, frame: 0, moon: None, focus_diopters: 0.0, near_m: 0.0 }
+    }
+
+    /// Track a focus target in inverse metres, independent of render rate.
+    pub fn track_focus(&mut self, near_m: f64, target_diopters: f64, dt_s: f64) {
+        self.near_m = near_m;
+        let target = target_diopters.clamp(0.0, 4.0);
+        self.focus_diopters += (target - self.focus_diopters) * (1.0 - (-dt_s.max(0.0) / 0.16).exp());
     }
 
     /// Writes this frame's observer parameters. Call before `FrameGraph::run_frame`,
     /// with the same `pre_exposure` the scene passes multiplied into `color.hdr`.
     pub fn set_frame(&mut self, gpu: &GpuContext, obs: &Observer, view: &ViewParams, pre_exposure: f64, frame: u64) {
         self.frame = frame;
-        let p = params(obs, view, pre_exposure, self.shared.width, self.shared.height, frame);
+        let mut p = params(obs, view, pre_exposure, self.shared.width, self.shared.height, frame);
+        if self.shared.depth && self.near_m > 0.0 && let Observer::Camera(c) = obs {
+            // 36 mm wide sensor, cropped to the viewport. The per-axis
+            // standard deviation of a uniform defocus disc is diameter / 4.
+            let density = f64::from(self.shared.width) / 0.036;
+            let focal = f64::from(self.shared.height) / (2.0 * density * (view.fov_y_deg.to_radians() * 0.5).tan());
+            let sigma = density * focal * focal / (4.0 * c.settings.f_number * (1.0 - focal * self.focus_diopters).max(0.1));
+            p.focus = [self.near_m.recip() as f32, self.focus_diopters as f32, sigma as f32, 0.0];
+        }
+        if let Some((dir, radius)) = self.moon {
+            p.moon = v4(dir, radius);
+        }
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&p));
     }
 
@@ -553,9 +589,10 @@ impl Pass for OpticsPass {
             Stage::MeterClear => ("camera_optics.meter_clear", PassKind::Copy, &[], &[HIST]),
             Stage::Meter => ("camera_optics.meter", PassKind::Compute, &[COLOR_HDR, HIST], &[HIST]),
             Stage::MeterReadback => ("camera_optics.meter_readback", PassKind::Copy, &[HIST], &[]),
-            Stage::Observe => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR], &[LINEAR]),
+            Stage::Observe if self.shared.depth => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST, VIS_DEPTH], &[LINEAR]),
+            Stage::Observe => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST], &[LINEAR]),
             Stage::BlurH => ("camera_optics.blur_h", PassKind::Compute, &[LINEAR], &[BLUR_TMP]),
-            Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP], &[COLOR_DISPLAY]),
+            Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP, LINEAR], &[COLOR_DISPLAY]),
         };
         PassDesc { name, kind, reads, writes, max_dispatches: 1 }
     }
@@ -585,12 +622,17 @@ impl Pass for OpticsPass {
             let r = ctx.resources;
             let u = wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() };
             let tv = |binding, id| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(r.view(id)) };
-            let (pipe, entries) = match self.stage {
+            let (pipe, mut entries) = match self.stage {
                 Stage::Meter => (0, vec![u, tv(1, COLOR_HDR), wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) }]),
-                Stage::Observe => (1, vec![u, tv(1, COLOR_HDR), tv(3, LINEAR)]),
+                Stage::Observe => (1, vec![u, tv(1, COLOR_HDR), wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) }, tv(3, LINEAR)]),
                 Stage::BlurH => (2, vec![u, tv(4, LINEAR), tv(5, BLUR_TMP)]),
-                _ => (3, vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY)]),
+                _ => (3, vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY), tv(8, LINEAR)]),
             };
+            let depth;
+            if pipe == 1 && sh.depth {
+                depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+                entries.push(wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&depth) });
+            }
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("camera_optics"),
                 layout: &sh.pipelines[pipe].get_bind_group_layout(0),

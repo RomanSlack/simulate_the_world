@@ -1,0 +1,11 @@
+format = "stw.path/1"
+name = "Olympus summit gust"
+planet = "wgs84"
+description = "Fixed summit gust"
+[[segment]]
+kind = "fly"
+name = "ridge"
+key = [
+  { t = 0.0, position = [40.65684,-111.770836,2737.13], heading_deg = 206.0, pitch_deg = -23.0, roll_deg = 0.0, fov_y_deg = 62.0 },
+  { t = 15.0, position = [40.65684,-111.770836,2737.13], heading_deg = 206.0, pitch_deg = -23.0, roll_deg = 0.0, fov_y_deg = 62.0 },
+]

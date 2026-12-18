@@ -347,3 +347,14 @@ Code: `src/sun.rs` (key body, cascade planner, passes), `shaders/sun_cascade.sla
   - **Relief at range is not flattened by prefiltering:** terrain.normal n.l against the data footprint normal correlates 0.93 to 0.96 with 0.89 to 0.94 of its spread; footprint vs 16 fine samples differs by under 15% in spread.
   - **Shade fill:** sky/sun irradiance (green) 0.10 at 15:00, 0.10 at 19:45, 0.16 at 20:30, within the clear-sky range above.
   - **Change kept:** view-targeted pages at texel >= 2 footprints (was 8), up to 4 levels finer (was 3), 48 pages (was 40), 3 march levels per frame (was 4, keeps the job cost). Ratio 0.49 to 0.61 (20:30) and 0.40 to 0.51 (19:45). L40S exclusive: `lighting.horizon` p99 1.83 ms vs 1.92 (4 levels a frame would be 3.95), `lighting.sun` p50 0.35 vs 0.34 ms; pages converge at frame 393 vs 234. vv001, vv009, vv014 within noise; orbit 6/6. Gallery 1470 to 1473.
+
+### 2026-12-13. Streamed shadow continuity
+
+Grove 91 had 1,029 pixels changing by more than eight gray levels on
+one frame inside a fixed 52,500 pixel ridge patch. Turning off local
+marching reduced the peak to one. Fixing sample phase and splitting
+the two horizon endpoints alone gave 1,034. Height upload blending alone
+gave 372. Combining arrival blending and separate outgoing visibility
+gave five in 96, with local shadows enabled. See ADR 0059 and the
+ridge replay under layers/weather/front. This covers the first four
+seconds from a single observer. Reset and long flight tests remain.

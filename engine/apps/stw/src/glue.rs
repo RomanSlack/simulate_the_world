@@ -133,6 +133,7 @@ pub struct ResolveParams {
     /// xyz: camera position (ECEF, f32): a pixel's local up is its geocentric direction
     /// (within 0.2 deg of geodetic; it only enters a weight).
     pub camera: [f32; 4],
+    pub substrate: [f32; 4],
     /// x: 1 applies `terrain_micro.surface` and `terrain_micro.material` (`--micro`);
     /// y: 1 applies `materials.albedo` and `materials.normal` (`--materials`).
     pub micro: [f32; 4],
@@ -155,6 +156,19 @@ pub struct ResolveParams {
     /// Direct sun at heights 0, step, 2 step, ... above the ground over the sun at the
     /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).
     pub sun_h: [[f32; 4]; SUN_H_N],
+    pub block_local: [f32; 4],
+    pub block_sun: [[f32; 4]; 4],
+    pub tree_sun: [[f32; 4]; 4],
+    pub sky_lobe: [[f32; 4]; 9],
+    pub sky_rest: [f32; 4],
+    pub roots: [[f32; 4]; 16],
+    pub woodland: stw_grass::Woodland,
+    pub duff: [f32; 4],
+    pub runoff: [f32; 4],
+    pub runoff_e: [f32; 4],
+    pub runoff_n: [f32; 4],
+    pub rain: [f32; 4],
+    pub shower: [f32; 4],
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
@@ -180,6 +194,9 @@ pub const SUN_H_STEP_M: f64 = 250.0;
 /// depth-derivative normal), and ground detail applies only to the ground the canopy leaves
 /// uncovered.
 pub struct SurfaceResolve {
+    runoff: wgpu::TextureView,
+    substrate: wgpu::TextureView,
+    substrate_sampler: wgpu::Sampler,
     pipeline: wgpu::RenderPipeline,
     pub params: wgpu::Buffer,
     bind: Option<(u64, wgpu::BindGroup)>,
@@ -205,14 +222,46 @@ pub struct SurfaceResolve {
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
         let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
             texture(gpu, "app.surface_resolve.no_materials", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
+        use wgpu::util::DeviceExt;
+        let (width, height, levels, data) = if let Some(path) = std::env::var_os("STW_OLYMPUS_SUBSTRATE").or_else(|| std::env::var_os("STW_SUNDIAL")) {
+            let data = std::fs::read(path).expect("Study substrate grid");
+            assert_eq!(data.len(), (0..4).map(|i| 4 * (3000usize >> i) * (2000usize >> i)).sum::<usize>());
+            (3000, 2000, 4, data)
+        } else {
+            (1, 1, 1, vec![0; 4])
+        };
+        let substrate = gpu.device.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("Study substrate grid"),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: levels,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &data,
+        );
         Self {
+            runoff: runoff.unwrap_or(&substrate).create_view(&Default::default()),
+            substrate: substrate.create_view(&Default::default()),
+            substrate_sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            }),
             pipeline: fullscreen_pipeline(gpu, m, "app.surface_resolve", "resolve_fs", wgpu::TextureFormat::Rgba16Float),
             params: uniform(gpu, "app.surface_resolve.params", std::mem::size_of::<ResolveParams>() as u64),
             bind: None,
@@ -243,8 +292,12 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     if materials {
         v.extend([stw_materials::ALBEDO, stw_materials::NORMAL]);
     }
+    if crate::blocks::enabled() { v.extend([crate::blocks::SUN_DEPTH, crate::blocks::STONE]); }
     if trees {
         v.push(stw_trees_broadleaf::SURFACE);
+        if stw_trees_broadleaf::pass::tree_shadows() {
+            v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
+        }
     }
     if grass {
         v.push(stw_grass::GRASS_SURFACE);
@@ -335,6 +388,18 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
+                    wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },
+                    wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
+                    wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&crate::blocks::STONE) { r.view(crate::blocks::STONE) } else { tr }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 32, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&crate::blocks::SUN_DEPTH) { r.view(crate::blocks::SUN_DEPTH) } else { &dv }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

@@ -1,0 +1,16 @@
+# Crouch, leave the saltation layer, return, pan while moving.
+0.2 button left down
+0.3 key C down
+1 key W down
+2 look 4 1
+3 look 9 2
+4 look 5 0
+5 look 0 0
+5.2 key C up
+6.5 look -4 -2
+7.5 look -7 -1
+8.5 look -3 0
+9.5 look 0 0
+10 key C down
+11 key W up
+14 quit

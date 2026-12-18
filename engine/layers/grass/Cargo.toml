@@ -17,6 +17,7 @@ stw-planet-shape = { path = "../planet-shape" }
 stw-procgen-core = { path = "../procgen-core" }
 stw-terrain = { path = "../terrain" }
 stw-ecology = { path = "../ecology" }
+stw-water-lakes = { path = "../water-lakes" }
 stw-water-rivers = { path = "../water-rivers" }
 
 [lints]

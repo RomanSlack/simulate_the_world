@@ -1,0 +1,11 @@
+format = "stw.path/1"
+name = "Sundial weather window"
+planet = "wgs84"
+description = "Hover over Lake Blanche below the ragged cloud base."
+[[segment]]
+kind = "fly"
+name = "weather"
+key = [
+  { t = 0.0, position = [40.6075,-111.6935,2820.0], heading_deg = 148.0, pitch_deg = -6.0, roll_deg = 0.0, fov_y_deg = 63.0 },
+  { t = 21.0, position = [40.6075,-111.6935,2820.0], heading_deg = 148.0, pitch_deg = -6.0, roll_deg = 0.0, fov_y_deg = 63.0 },
+]

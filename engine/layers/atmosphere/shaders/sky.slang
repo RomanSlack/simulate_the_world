@@ -28,7 +28,7 @@
 
 // Rest (Rayleigh single scattering, multiple scattering, ground) and aerosol single
 // scattering without its phase, both per unit TOA irradiance, for sky-view texel `id`.
-void sky_view_texel(uint2 id, uint w, uint hh, out float3 rest, out float3 mie)
+void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float3 rest, out float3 mie)
 {
     float2 size = float2(w, hh);
     float h = atmo_frame.up.w;
@@ -39,7 +39,6 @@ void sky_view_texel(uint2 id, uint w, uint hh, out float3 rest, out float3 mie)
     // Local frame: z up, the sun in the x-z plane.
     float sin_vz = sqrt(max(0.0, 1.0 - cos_vz * cos_vz));
     float3 dir = float3(sin_vz * cos_az, sin_vz * sqrt(max(0.0, 1.0 - cos_az * cos_az)), cos_vz);
-    float mu_s0 = atmo_frame.sun.w;
     float3 sun = float3(sqrt(max(0.0, 1.0 - mu_s0 * mu_s0)), 0.0, mu_s0);
     float r_mu = r * cos_vz;
     float d_ground;
@@ -107,7 +106,7 @@ float sky_view_zenith(float zh, float beta, float v)
 // (solid angles sum to 4 pi). The aerosol phase is integrated over 4 x 4 sub-cells (it is
 // sharp near the sun; the LUT layers are smooth); the SH basis is taken at the cell centre.
 // Inputs per unit TOA irradiance; `scale` = TOA irradiance (physical units).
-void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scale, inout float3 sh[9])
+void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scale, float mu_s0, float3 east, float3 north, inout float3 sh[9])
 {
     float zh, beta;
     horizon_angles(atmo, atmo_frame.up.w, zh, beta);
@@ -115,7 +114,6 @@ void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scal
     float u1 = min((float(id.x) + 0.5) / float(w - 1), 1.0);
     float v0 = max((float(id.y) - 0.5) / float(hh - 1), 0.0);
     float v1 = min((float(id.y) + 0.5) / float(hh - 1), 1.0);
-    float mu_s0 = atmo_frame.sun.w;
     float sin_s = sqrt(max(0.0, 1.0 - mu_s0 * mu_s0));
     static const int S = 4;
     float az[S + 1];
@@ -145,8 +143,8 @@ void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scal
     float czc = 0.5 * (cz[0] + cz[S]);
     float azc = 0.5 * (az[0] + az[S]);
     float szc = sqrt(max(0.0, 1.0 - czc * czc));
-    float3 hor = atmo_frame.east.xyz * (szc * cos(azc)) + atmo_frame.up.xyz * czc;
-    float3 side = atmo_frame.north.xyz * (szc * sin(azc));
+    float3 hor = east * (szc * cos(azc)) + atmo_frame.up.xyz * czc;
+    float3 side = north * (szc * sin(azc));
     float b1[9];
     float b2[9];
     sh9_basis(hor + side, b1);
@@ -174,11 +172,21 @@ void sky_view_main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint 
     if (id.x < w && id.y < hh)
     {
         float3 rest, mie;
-        sky_view_texel(id.xy, w, hh, rest, mie);
+        sky_view_texel(id.xy, w, hh, atmo_frame.sun.w, rest, mie);
         sky_view_out.Store(uint3(id.xy, 0), float4(rest * atmo_frame.solar.rgb, 1.0));
         sky_view_out.Store(uint3(id.xy, 1), float4(mie * atmo_frame.solar.rgb, 1.0));
         if (want_sh)
-            sky_sh_cell(id.xy, w, hh, rest, mie, atmo_frame.solar.rgb / atmo_frame.solar.w, sh);
+            sky_sh_cell(id.xy, w, hh, rest, mie, atmo_frame.solar.rgb / atmo_frame.solar.w, atmo_frame.sun.w, atmo_frame.east.xyz, atmo_frame.north.xyz, sh);
+        if (atmo_frame.twilightLight.w > 0.)
+        {
+            float3 light = atmo_frame.twilightLight.rgb;
+            float mu = atmo_frame.twilightDir.w;
+            sky_view_texel(id.xy,w,hh,mu,rest,mie);
+            sky_view_out.Store(uint3(id.xy,2),float4(rest*light,1.));
+            sky_view_out.Store(uint3(id.xy,3),float4(mie*light,1.));
+            if (want_sh)
+                sky_sh_cell(id.xy,w,hh,rest,mie,light/atmo_frame.solar.w,mu,atmo_frame.twilightEast.xyz,atmo_frame.twilightNorth.xyz,sh);
+        }
     }
     if (!want_sh)
         return;
@@ -253,7 +261,31 @@ float4 composite_add_fs(VsOut i) : SV_Target0
     if (z <= 0.0)
         return float4(sky_radiance_scaled(dir), 0.0);
     float2 uv = i.pos.xy / float2(atmo_frame.size.xy);
-    return float4(aerial_inscatter_scaled(uv, dir, d_km), 0.0);
+    float3 light = aerial_inscatter_scaled(uv, dir, d_km);
+    float mu = dot(dir, atmo_frame.sun.xyz);
+    float2 source = float2(atmo_frame.east.w, atmo_frame.north.w);
+    if (mu > FORWARD_PEAK_COS && all(source > 0.0) && all(source < 1.0))
+    {
+        // The atmosphere march has no terrain. Estimate how much of the
+        // foreground column is in shadow along the ray toward the key.
+        // At screen fraction t toward infinity reversed depth is z*(1-t)
+        // for the endpoint, or z*(1-t)/f for sample distance fraction f.
+        float shadow = 0.0;
+        [unroll] for (int j = 1; j <= 4; j++)
+        {
+            float t = float(j) * .24;
+            int2 px = int2(lerp(uv, source, t) * float2(atmo_frame.size.xy));
+            float blocker = depth.Load(int3(px, 0));
+            shadow = max(shadow, saturate(1.0 - z * (1.0 - t) / max(blocker, 1e-15)));
+        }
+        // Preserve the diffuse pedestal of the Mie phase function. Fade
+        // the estimate out before its screen-space evidence disappears.
+        float3 peak = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, mu);
+        float3 base = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, FORWARD_PEAK_COS);
+        float2 edge = min(source, 1.0 - source);
+        light *= 1.0 - shadow * smoothstep(0.0, .04, min(edge.x,edge.y)) * saturate(1.0 - base / max(peak, .00001));
+    }
+    return float4(light, 0.0);
 }
 
 // ---- atmosphere.sky, third dispatch: the aerial-perspective froxels ----
