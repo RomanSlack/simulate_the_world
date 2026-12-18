@@ -50,7 +50,7 @@ use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
 use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::gpu_select::{GpuFrame, SelCounters};
-use stw_terrain::{SelectParams, Terrain};
+use stw_terrain::{AlbedoStore, SelectParams, Terrain};
 use stw_snow_ice::{SnowField, SnowFrameInput, SnowIce};
 use stw_trees_broadleaf::{TreeFrameInput, TreesBroadleaf};
 use stw_terrain_micro::{FrameOpts, GroundRecipe, TerrainMicro};
@@ -793,6 +793,35 @@ pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
     }
 }
 
+fn forest_calibration(store: Option<&AlbedoStore>) -> (Vec<stw_trees_conifer_stand::JuneCommunity>, f32) {
+    let idx = store.map(|a| &a.index);
+    let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
+    let june: Vec<stw_trees_conifer_stand::JuneCommunity> = idx
+        .and_then(|i| i["metrics"]["community_june_hls"].as_array())
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| {
+                    Some(stw_trees_conifer_stand::JuneCommunity {
+                        id: r["id"].as_u64()? as u16,
+                        ndvi_p50: r["ndvi_p10_p50_p90"][1].as_f64()? as f32,
+                        median_rgb: [r["median_rgb"][0].as_f64()? as f32, r["median_rgb"][1].as_f64()? as f32, r["median_rgb"][2].as_f64()? as f32],
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (june, centre_doy)
+}
+
+// Placement uses the same leaf-on reference across season reloads (ADR 0082).
+// Reuse the active pages when they already match the reference.
+fn placement_pages(active: Option<&AlbedoStore>, reference: Option<&std::path::Path>) -> Result<Option<AlbedoStore>, String> {
+    match reference {
+        Some(path) if active.is_none_or(|a| a.root != path) => AlbedoStore::open(path).map(Some),
+        _ => Ok(None),
+    }
+}
+
 impl Engine {
     /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). Keeps the
     /// current scattering band factors (atmosphere-0014). The LUTs rebuild on the next frame.
@@ -853,22 +882,7 @@ impl Engine {
         let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
         // Per-community June statistics (terrain-0017's albedo index) set the woody cover
         // (trees-conifer-0018); absent (fall set, no table) the ecology cover table does.
-        let idx = terrain.albedo.as_ref().map(|a| &a.index);
-        let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
-        let june: Vec<stw_trees_conifer_stand::JuneCommunity> = idx
-            .and_then(|i| i["metrics"]["community_june_hls"].as_array())
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(|r| {
-                        Some(stw_trees_conifer_stand::JuneCommunity {
-                            id: r["id"].as_u64()? as u16,
-                            ndvi_p50: r["ndvi_p10_p50_p90"][1].as_f64()? as f32,
-                            median_rgb: [r["median_rgb"][0].as_f64()? as f32, r["median_rgb"][1].as_f64()? as f32, r["median_rgb"][2].as_f64()? as f32],
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (june, centre_doy) = forest_calibration(terrain.albedo.as_ref());
         // Near conifers (trees-conifer-0020, ADR 0026): the stand's mixed-conifer and spruce-fir
         // crowns inside about 1 km, drawn by trees-broadleaf's instancing pass.
         // The near conifers' applied placement, from trees-broadleaf to the stand (ADR 0026).
@@ -879,15 +893,21 @@ impl Engine {
                 let (topo, edge) = stw_trees_conifer_stand::pass::topo_edge();
                 let th = terrain.clone();
                 let ta = terrain.clone();
+                let reference = AlbedoStore::dir_for_day(173).map(|(path, _, _)| path);
+                let pages = placement_pages(ta.albedo.as_ref(), reference.as_deref())?;
+                let (cover, cover_day) = forest_calibration(pages.as_ref().or(ta.albedo.as_ref()));
                 Some(Arc::new(stw_trees_conifer_stand::near::NearPlacement {
                     field: field.clone(),
-                    forms: stw_trees_conifer_stand::pass::forms_table(&near, &june, centre_doy, true),
+                    forms: stw_trees_conifer_stand::pass::forms_table(&near, &cover, cover_day, true),
                     octaves,
                     crown_seed,
                     topo,
                     edge,
                     height: Arc::new(move |lat, lon| th.height_at(lat, lon, 22).0),
-                    albedo: Arc::new(move |n| ta.albedo.as_ref().and_then(|a| a.at_normal(n, 32)).map(|x| x.0)),
+                    albedo: Arc::new(move |n| {
+                        let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
+                        (land > 0.0).then_some(rgb)
+                    }),
                 }))
             }
             _ => None,
@@ -2201,6 +2221,24 @@ fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_keeps_the_same_calibration_after_a_season_swap() {
+        let dir = std::env::temp_dir().join(format!("stw-placement-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let index = dir.join("index.json");
+        std::fs::write(&index, r#"{"levels":[],"centre_doy":173}"#).unwrap();
+        let summer = AlbedoStore::open(&dir).unwrap();
+        assert!(placement_pages(Some(&summer), Some(&dir)).unwrap().is_none());
+        let mut fall = AlbedoStore::open(&dir).unwrap();
+        fall.root = dir.join("fall");
+        fall.index = serde_json::json!({"levels":[]});
+        let pages = placement_pages(Some(&fall), Some(&dir)).unwrap();
+        assert_eq!(forest_calibration(pages.as_ref().or(Some(&fall))).1, 173.0);
+        assert_eq!(forest_calibration(Some(&fall)).1, 274.0);
+        std::fs::remove_file(index).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn twilight_fades_before_deep_night() {
