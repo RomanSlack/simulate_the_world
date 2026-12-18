@@ -26,7 +26,7 @@ Cover and spacing: the curated reference set (`$STW_DATA/refs/valley-view/grass/
 
 Reflectance (linear sRGB albedo): cured grass 0.36, 0.28, 0.10 and live bluebunch leaves 0.075, 0.115, 0.055, hand band-averages of the shape of published dry and green grass spectra (USGS splib07, ECOSTRESS); not yet integrated from the library files (open).
 
-Composition shares from ecology's community map (ESD production shares via composition.csv). At the owner's standpoint the field is a mix of Gambel oak-mixed montane shrubland and montane sagebrush steppe; within 1 km, steppe dominates (grass-probe, 2026-12-11).
+Composition shares from ecology's community map (ESD production shares via composition.csv). The raw map mixed oak and steppe around the viewpoint. The [field v2 census](../../docs/research/natural-valley.md) assigns all 55 forward cells within 300 m to sagebrush steppe.
 
 ## Representation per scale band
 
@@ -73,7 +73,7 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 - Self-shading inside a tuft is a height-fraction stand-in, not derived.
 - Wind uses the shared surface response in ADR 0074. The growth lean stays fixed.
 - Integrate cured and green grass albedo from USGS splib07 / ECOSTRESS files (current values are hand band-averages).
-- Shrubs (basin big sagebrush, rabbitbrush) and Gambel oak are missing: the owner's spot is part oak shrubland.
+- Check the overlap between distant shrub cover in the grass pass and the separate `--shrubs` pass. The corrected field places Gambel oak farther from the viewpoint.
 
 ## Log
 
@@ -246,3 +246,4 @@ The height window now carries exposed cliff exclusion in the first wet mask chan
   - The app previously picked one of four pixels at exactly 2:1. With a [linear-light average](../../apps/stw/README.md#1080p-with-four-samples-per-displayed-pixel), ground MAE fell from 13.33 to 11.61 on the hold and 14.29 to 11.92 on the turn. Moving bias changed from -4.89 to -4.12. Blade counts use the same 1080p footprint throughout.
   - Moving ridge / sky band tflick fell from 7.33 / 1.97 to 6.29 / 1.63 versus point sampling. Native 1080p was better there at 4.99 / 1.31. The fixed bands (30-45% and 4-23% of frame height) do not isolate individual surfaces. Terrain detail selection can also change with internal resolution. Keep the default native and recheck against a high-resolution reference before changing it.
 - 2026-12-14, valley-view-0033, [proposed ADR 0081 and metrics](../../docs/decisions/0081-millcreek-distance.md). Increase grazing-angle shading variation beyond explicit blades, using the existing filtered placement field and its 17.6 m octave. Density alone gave CV 0.0555. Adding shrub shade changed mean brightness and barely helped. Emphasizing tuft groups kept the mean within 0.42 luma levels. Mean frame change rose from 0.642 to 0.714 in this small crop. The thin dark band still reads flat in places.
+- 2026-12-14, valley-view-0032. [Live spring comparison](../../docs/research/natural-valley.md#what-the-images-show) on v4n. Fixed-date native leaf trial raised the green pixel share from 21.3% to 40.6% in the lower 45% under May clouds. Similar tuft heights and smooth soil still stand out. Trial only, seed head seasonality unresolved. M2 unchanged.
