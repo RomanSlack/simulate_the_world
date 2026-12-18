@@ -2,7 +2,7 @@
 id: tools-0002
 layer: tools
 title: Require simulation detail to follow observable scale
-status: claimed
+status: review
 owner: Codex
 branch: tools/0002-motion-detail
 claimed_at: 2026-12-18

@@ -168,6 +168,14 @@ The engine core (`core-coords`, `render-core`, `streaming`, `procgen-core`) is t
 
 **Static vs dynamic.** Prefer content that is a pure function of `(key, time)`: wind as procedural turbulence of position and time, grass sway as a function of wind and blade properties. This keeps determinism and streaming trivial. Genuinely stateful simulation (a herd moving across the valley, water flow) runs as a deterministic fixed-timestep sim, seeded and replayable, and publishes its state through a contract like any other layer.
 
+### Simulation level of detail
+
+Treat motion as part of scale consistency. For example, a tree silhouette may be represented by a bending centreline until branch movement spans pixels. At closer range rotate the stem sections with the local tangent, flex branches about their attachments and carry the bark with the wood. The roots stay fixed at every scale. Near a waterfall retain the incoming discharge and bed contacts while resolving recirculation, spray trajectories and transport of surface foam. Increasing texture resolution alone cannot fix the path of an object.
+
+1. Choose the simplest model that reproduces the visible motion. For a small displacement normal to the view, estimate pixels as focal length in pixels times displacement in metres divided by depth in metres. Include zoom and output size. Check cumulative drift over the shot, since subpixel errors can accumulate.
+2. Keep world state independent of the observer. Derive finer motion from the same parent state, time and stable keys. Blend residual motion over an overlap. For a stateful solver, preserve boundary flux, momentum and phase through refinement and restriction. Avoid double-counting during the overlap.
+3. Record fixed-camera clips up close and far away, then cross the transition in both directions with the same seed and timeline. Check anchor drift, contact gaps, velocity jumps, lighting and reflections. Compare against a real sequence or measured constraint at each scale. Report screen error and GPU p99 at both ends and during the transition. Record any unresolved approximation and where it becomes visible.
+
 ## 8. Real Earth data *(ADR 0003, Proposed)*
 
 The data pipeline turns measured Earth into engine tiles. It runs offline, never at runtime.
