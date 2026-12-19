@@ -36,7 +36,7 @@ def test_shared_coarse_page(tmp_path):
 def test_regional_levels(tmp_path, monkeypatch):
     src, out = tmp_path / "survey", tmp_path / "study"
     src.mkdir()
-    monkeypatch.setattr(valley, "WINDOWS", {"test": (938, 8478, 2)})
+    monkeypatch.setattr(valley, "WINDOWS", {"test": (938, 8478, 2), "other": (991, 8460, 2)})
     levels = []
     for level in (21, 22, 23):
         s = 2**(level - 21)
@@ -47,11 +47,13 @@ def test_regional_levels(tmp_path, monkeypatch):
                 base.pages[bp.FACE, 938*s+a, 8478*s+b] = 2500 + 4*(a*P+x)/s + 10*np.cos((b*P+y)/(5*s))
         levels.append(bp.write_level(src, base))
     (src / "index.json").write_text(json.dumps({"levels": levels}))
-    valley.build(src, out, 0.6, True)
+    valley.build(src, out, 0.64, True, "test")
     with pytest.raises(FileExistsError):
-        valley.build(src, out, 0.6, True)
+        valley.build(src, out, 0.64, True, "test")
     prev = None
-    for row in json.loads((out / "index.json").read_text())["levels"]:
+    manifest = json.loads((out / "index.json").read_text())
+    assert manifest["study"]["peaks"] == ["test"]
+    for row in manifest["levels"]:
         level = row["level"]
         s = 2**(level-21)
         args = (out / row["file"], level, 937*s, 8477*s, 2*s)

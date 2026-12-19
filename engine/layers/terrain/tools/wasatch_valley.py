@@ -43,9 +43,10 @@ def relief(h, i, j, strength, joints):
     return strength * fade * exposed * change
 
 
-def displacements(src, strength, joints):
+def displacements(src, strength, joints, peaks):
     result = []
-    for x, y, count in WINDOWS.values():
+    for name in peaks:
+        x, y, count = WINDOWS[name]
         pi, pj = x-count//2, y-count//2
         h = oj.mosaic(oj.read_patch(src / "L21.pages", 21, pi, pj, count))
         delta = relief(h, pi*P, pj*P, strength, joints)
@@ -53,12 +54,13 @@ def displacements(src, strength, joints):
     return result
 
 
-def build(src, out, strength, joints):
+def build(src, out, strength, joints, peak=None):
     index = json.loads((src / "index.json").read_text())
     if max(row["level"] for row in index["levels"]) != 23 or any(
             "overlay" in row for row in index["levels"]):
         raise ValueError("Expected original terrain pages through L23")
-    regions = displacements(src, strength, joints)
+    peaks = [peak] if peak else list(WINDOWS)
+    regions = displacements(src, strength, joints, peaks)
     out.mkdir(parents=True, exist_ok=False)
     for row in sorted(index["levels"], key=lambda r: -r["level"]):
         level = row["level"]
@@ -72,10 +74,11 @@ def build(src, out, strength, joints):
         elif level >= 17 or max(np.abs(d).max() for _, _, d in regions) > 0.001 * 2**(23-level):
             overlay(src, out, row, regions)
             regions = [(i//2, j//2, coarser(d, i, j, level)) for i, j, d in regions]
-        print(f"L{level} saved", flush=True)
+        if "overlay" in row:
+            print(f"L{level} saved", flush=True)
     index.pop("checkpoints", None)
     index["study"] = dict(name="terrain-0047-valley", measured_source=src.name,
-                          strength=strength, joints=joints)
+                          strength=strength, joints=joints, peaks=peaks)
     (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
 
 
@@ -85,5 +88,6 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--strength", type=float, default=0.6)
     parser.add_argument("--joints", action="store_true")
+    parser.add_argument("--peak", choices=WINDOWS, help="Limit the comparison to one massif")
     args = parser.parse_args()
-    build(args.source, args.out, args.strength, args.joints)
+    build(args.source, args.out, args.strength, args.joints, args.peak)
