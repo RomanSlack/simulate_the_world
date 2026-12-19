@@ -118,4 +118,111 @@ Use the [Olympus protocol](../goals/olympus-vv014.md) as the distant control.
 Check paired cold and warm flights in both directions, including two sun
 angles, before deciding whether to expand the patch. Measure p99 separately.
 
-No live engine result, perceptual score, GPU comparison or timing gate yet.
+## Regenerating the mountain
+
+The second study allows a different skyline. Keep the survey on disk and
+replace height pages for a single launch. The measured pyramid used by this
+build ends at L23. Reject a second overlay or previously refined input.
+
+1. On steep slopes, intersect two joint families and a dipping bed family
+   with the smoothed hill. Weaker intersections retreat faster. Subtract
+   the local 12-cell mean retreat so resistant ribs stand out. Ease the
+   exposed surface toward inclined ledges, with less terracing in broken rock.
+2. Relax oversteep edges six times. Move equal and opposite height increments
+   between neighbouring samples above a rise/run of 2. This is a short
+   thermal erosion model on a local grid. It conserves the sum of the sample
+   heights during transport. It does not simulate water flow, sediment
+   volumes on the ellipsoid or detached blocks.
+3. Fade changes at the boundary and propagate area-weighted deltas from
+   L23 into L22 through L17. Stop below L17 when the residual drops under
+   0.001 times the nominal spacing in metres. Borders get the same changes
+   as interiors before quantization. Grow L24 and L25 from the new L23.
+4. Each index row can name an optional `overlay` of complete replacement
+   pages. PageStore requires existing keys at the same level and swaps the
+   samples in a private mapping, including the quantization parameters and
+   bounds in memory. Both read paths see the same data. Tools reading the
+   base file directly need to resolve the overlay too. Checkpoints from
+   measured terrain are omitted. An alternate directory adds about 7 MiB.
+
+The slopes and spacing are study parameters. The basis, phase origin and
+rim are local to this window. Global generation still needs consistent
+plane coordinates, erosion halos and a shared surface for vegetation,
+exposure, contact and lighting. The stock launch remains unchanged.
+
+### Replay and compare
+
+Use the setup above. The CLI requires fresh output directories.
+
+```sh
+nice -n 19 "$py" "$tools/olympus_formations.py" "$root/v4" "$root/0047-fall"
+nice -n 19 "$py" "$tools/test_olympus_joints.py" "$root/0047-rock" "$root/0047-fall"
+```
+
+The score reads both sparse and base pages. Local v4 results for L25
+compared with the conservative joint study follow. Shadow values use the
+same CPU horizon test as above.
+
+| Measurement | Fine joints | Tilted beds | With rockfall |
+|---|---:|---:|---:|
+| L23 cells steeper than 75° | 2.535% | 2.232% | 1.069% |
+| Local shadow cover at 5° | 38.83% | 43.66% | 41.06% |
+| Local shadow cover at 20° | 27.93% | 29.52% | 28.37% |
+| Changed shadow samples at 5° | control | 9.52% | 8.54% |
+| Changed shadow samples at 20° | control | 4.91% | 4.56% |
+
+The transport pass reduced spikes but softened some ledges. After transport
+the largest L23 changes were -13.31 and +8.09 m. L25 RMS change was
+1.105 m. Largest decoded child-to-parent errors from L18 through L25, in
+mm, were 20.28, 16.56, 11.75, 8.01, 5.42, 3.90, 1.56 and 1.01.
+The L24/L25 maximum shared vertex and outer rim errors were each under
+1 mm for the data contribution. This does not bound the live shader error.
+
+### Live L40S study
+
+[Gallery and controls](../../gallery/2026-12-19/index.md). The pod had
+v4n available. Rebuild against that directory for both studies there.
+The final camera chooses a cleft with a large change. It is a selected
+example. At frame 900 the rockfall pose reads 10.745 m above ground,
+1,648 L25 tiles and no fallback after 400 held frames. Earlier cameras
+in the gallery used the paths recorded in the captions.
+
+```sh
+export STW_TERRAIN_PAGES=/tmp/0047-forms3 STW_ROCK_FLAT=1 STW_QZ_OFF=12
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" --headless \
+  --path layers/terrain/tools/olympus-wall.path.toml --size 1280x720 \
+  --target-px 1.5 --debug-levels --warm 400 --shots 0,300,600,800,900 \
+  --shots-dir out/olympus --no-hud --rock --materials analytic \
+  --near-shadows --sky-vis --taa on --utc 2012-06-26T01:40 \
+  --aod 0.05 --response dorf --wb d65 --no-vignetting --look agx --forest
+```
+
+Repeat at 00:55 UTC. These are matched late-day views. The material
+switches reduce distracting mask effects in both arms. The stock rock
+material still paints bands across several faces. The near view still
+reads as stretched smooth rock. No photo score or sunrise test yet.
+
+### Motion checks
+
+For the 19 and 20 clips hold the first camera for 2 s in a separate fly
+segment with a velocity break, shift the flight key times by 2 s, then
+run once with step 1, record at 100 fps and save frame stats. Trim the
+hold and retain every other frame for 50 fps playback. Count frames with
+a positive `near_fallback` from path frame 200 through 2000 inclusive.
+
+| Warm approach and retreat | Near fallback frames | Max near fallback | Frames capped |
+|---|---:|---:|---:|
+| Measured v4n, 1.5 px | 335 / 1801 | 179 | 0 |
+| Regenerated, 1.5 px | 319 / 1801 | 159 | 0 |
+| Regenerated, 2.25 px | 193 / 1801 | 95 | 0 |
+
+A fallback count does not measure visible holes. Black gaps appear around
+8.5 s at 1.5 px. The same sampled frame looks cleaner at 2.25 px. At
+0.65 px even the settled frames showed gaps and about 10k fallback tiles.
+Do not adopt a new default from this. Inspect edge stitching and which
+ancestors cover missing leaves under motion. The cold 25 Hz captures use
+step 4 and cannot isolate the effect of loading from path rate.
+
+Two exclusive L40S terrain quick runs passed pose and repeatability checks
+on all three paths. Both rejected timing with clock_never_warm and
+clock_not_ok and warned cpu_loaded. Desktop usage unknown. These generic
+paths do not measure frame cost on this wall. No reference gate yet.

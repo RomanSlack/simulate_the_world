@@ -253,3 +253,21 @@ parent error across both levels is 1.002 mm. The rim fit reduced maximum
 data-term mismatch from 599 mm to 0.655 mm. Local CPU shadow changes at
 5° cover 1.061% of L25 samples. Test the procedural term across the rim
 and compare live motion before promotion. No default or maturity change.
+
+### 2026-12-19, terrain-0047, Earth-inspired regeneration
+
+[Live comparisons](../../gallery/2026-12-19/index.md) and
+[replay](../../docs/research/olympus-joints.md#regenerating-the-mountain).
+Regenerate steep terrain on the west face with tilted beds, fracture
+retreat and local thermal erosion. PageStore accepts an optional per-level
+overlay of complete existing pages in a private mapping. The experiment
+uses L17 to L23 overlays and two finer levels. No default or maturity change.
+
+| Study metric | Joint control | With rockfall |
+|---|---:|---:|
+| Max L25 rim error, mm | 0.535 | 0.886 |
+| L25 local shadow at 5° | 38.83% | 41.06% |
+
+Nine Python and 16 Rust terrain tests passed. L40S live captures confirm
+L25 selection. Gaps in motion and streaks on cliffs remain. Both generic
+quick timings were invalid. The reference budget and realism are open.
