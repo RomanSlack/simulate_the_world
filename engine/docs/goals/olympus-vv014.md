@@ -1,5 +1,7 @@
 # Goal: Mount Olympus matches photo vv014
 
+See the [all-distance landscape goal](landscape-continuity.md) for the owner’s 2026-12-19 direction.
+
 **Owner goal (2026-12-11):** "if we can just hill climb to that state in the simulation we are golden in terms of how the trees should look and the rock and lighting." The target is the real photo `$STW_DATA/refs/valley-view/photos/vv014.jpg` (Wikimedia, "June 2008 - Mount Olympus Utah", Jeff McGrath, CC BY-SA 3.0; Nikon D80, 55 mm, f/5.6, 1/125 s, ISO 100, 2008-06-11 18:52 MDT, sun about 21 deg). This is a long climb (hours to days): it stays open until the side-by-side cannot be told apart. It is the mountain-scale half of the Valley View goal ([valley-view.md](valley-view.md)).
 
 ## What the photo shows that we do not (lead's gap list, gallery 1024)

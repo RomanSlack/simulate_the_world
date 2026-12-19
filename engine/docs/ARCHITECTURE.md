@@ -37,6 +37,8 @@ Known gaps and mitigations: wgpu exposes a single queue (no async compute), so g
 
 ## 3. Scale bands
 
+For landscape realism from the valley to individual joints and moss, follow the [all-distance goal](goals/landscape-continuity.md).
+
 Bands are keyed by **camera distance to the nearest surface**, not altitude. Adjacent bands overlap; in the overlap both representations exist and are cross-faded or geomorphed.
 
 | Band | Camera distance | Representation | Source | Handoff |

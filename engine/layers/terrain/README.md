@@ -242,3 +242,14 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
   - vv001 and vv009 scores equal the terrain-0035 July arm.
   - The test covers the 182/183 and 233/234 boundaries.
   - vv009's dark horizontal lines are not in the albedo: v5-june and v5-july are continuous at the spot (L18 cell 4/7871/67467, page edge i 63). Identical reruns put the black wedge slivers at different places or drop them (2 lines, 0 lines, and 1 in the July run), so they are an engine crack that depends on LOD state. Gallery 2010.
+
+### 2026-12-19, terrain-0047, opt-in Olympus joint study
+
+[Study, reproduction and metrics](../../docs/research/olympus-joints.md) ·
+[Landscape goal](../../docs/goals/landscape-continuity.md).
+The page tools add generated L24 and L25 to a separate v4-based directory.
+L25 changes 3.75 cm RMS against smooth subdivision. Worst area-weighted
+parent error across both levels is 1.002 mm. The rim fit reduced maximum
+data-term mismatch from 599 mm to 0.655 mm. Local CPU shadow changes at
+5° cover 1.061% of L25 samples. Test the procedural term across the rim
+and compare live motion before promotion. No default or maturity change.

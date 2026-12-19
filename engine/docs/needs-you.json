@@ -2,6 +2,12 @@
   "_comment": "Things only the owner can do. tools/needs-you.py renders this to $STW_DATA/inbox/index.html every minute. Agents and the lead add or close items here.",
   "items": [
     {
+      "id": "olympus-shadow-transfer",
+      "title": "Review ADR 0083 before a shared terrain and lighting implementation",
+      "why": "The Olympus CPU study found shadow differences that survived averaging to 8 m even with identical coarse heights. The page experiment needs no new interface.",
+      "do": "Review engine/docs/decisions/0083-joint-shadow-transfer.md before adopting the proposed cross-layer direction. The next live terrain comparisons can proceed independently."
+    },
+    {
       "id": "reboot-nvidia-driver",
       "title": "Reboot the desktop when convenient (NVIDIA driver updated underneath, GPU unusable for new programs)",
       "why": "An automatic update at 06:48 on 2026-12-12 upgraded the NVIDIA driver libraries from 580.178 to 580.196 but the running kernel module is still 580.178. Until a reboot, nvidia-smi fails with 'Driver/library version mismatch' and the engine falls back to the Intel iGPU and cannot run. Your desktop session keeps working. Agents use the cloud pod meanwhile.",

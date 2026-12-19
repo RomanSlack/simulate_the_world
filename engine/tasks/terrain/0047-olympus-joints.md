@@ -2,7 +2,7 @@
 id: terrain-0047
 layer: terrain
 title: Reconstruct joint weathering on Mount Olympus as opt-in height pages
-status: claimed
+status: review
 owner: codex
 branch: terrain/0047-olympus-joints
 claimed_at: 2026-12-19
