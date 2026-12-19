@@ -639,7 +639,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     r.fine_ok = r.cell_m / dd * sp.p.x * c_inc > FINE_SEL_PX;
     r.split = C < sp.q.x && want;
     r.preload = sp.ring.w > 0.0 && C < sp.q.x && dd < NEAR_M
-        && r.cell_m * sp.p.x * g_inc > 0.93 * sp.p.y * dd;
+        && r.cell_m * sp.p.x * g_inc > 0.90 * sp.p.y * dd;
     r.capped = want && C >= sp.q.x && C < sp.l6b.z;
     r.stat = 0u;
     r.visible = true;
