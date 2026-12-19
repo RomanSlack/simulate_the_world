@@ -1,0 +1,17 @@
+format = "stw.path/1"
+name = "olympus-close"
+planet = "wgs84"
+description = "Last metres into the regenerated cleft. Start at the turnaround of olympus-wall."
+
+[[segment]]
+kind = "fly"
+name = "parting"
+key = [
+  { t = 0.0, position = [40.658419, -111.773010, 2650.0], heading_deg = 54.0, pitch_deg = -21.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 2.0, position = [40.658445, -111.772962, 2647.5], heading_deg = 48.0, pitch_deg = -19.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 4.0, position = [40.658458, -111.772940, 2646.5], heading_deg = 40.0, pitch_deg = -17.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 6.0, position = [40.658461, -111.772934, 2646.15], heading_deg = 36.0, pitch_deg = -17.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 8.0, position = [40.658458, -111.772940, 2646.5], heading_deg = 40.0, pitch_deg = -17.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 10.0, position = [40.658445, -111.772962, 2647.5], heading_deg = 48.0, pitch_deg = -19.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 12.0, position = [40.658419, -111.773010, 2650.0], heading_deg = 54.0, pitch_deg = -21.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+]

@@ -105,25 +105,30 @@ QzOut weathered_quartzite(QzIn i)
     // Symmetric patch coverage preserves the measured 50/50 end member.
     float mineral_body = qz_octave(i.q, 8u, QZ_SLOT_LICHEN + 1u, i.fp).x;
     float crust = qz_octave(i.q, 6u, QZ_SLOT_LICHEN, i.fp).x;
-    float cover = smoothstep(-0.28, 0.28, mineral_body + 0.62 * crust);
+    float cover = 0.32 + 0.36 * smoothstep(-0.4, 0.4, 0.5 * mineral_body + crust);
     float3 mineral = lerp(QZ_BARE, QZ_LICHEN, cover);
     // Narrow partings left by granular loss. Use the derivative of the same
     // field for normal relief. The narrowest features fade before the grain.
     float tone = 1.0;
-    for (uint w = 3u; w <= 8u; w++)
+    // Two extra fine octaves from the same layer seed. No new buffer slots.
+    OctaveSeed3 root = qz_seed(QZ_SLOT_RELIEF);
+    for (uint w = 1u; w <= 8u; w++)
     {
         float cell = float(1u << w) / 256.0;
         float weight = qz_w(cell, i.fp);
         if (weight > 0.0)
         {
-            float4 r = qz_noise(i.q, w, QZ_SLOT_RELIEF + w - 3u);
+            OctaveSeed3 seed;
+            if (w < 3u) seed = noise3_octave_seed(uint4(root.s, root.off.x), w, QZ_S_RELIEF);
+            else seed = qz_seed(QZ_SLOT_RELIEF + w - 3u);
+            float4 r = gnoise3(i.q, w, seed);
             float2 shape = float2(r.x, 1.0);
             float sharp = qz_w(0.3 * cell, i.fp);
-            shape = lerp(shape, noise3_transform(T_BILLOW, r.x), sharp);
-            float slope = weight * 0.12;
+            shape = lerp(shape, noise3_transform(T_BILLOW, r.x), 0.55 * sharp);
+            float slope = weight * (w <= 4u ? 0.13 : 0.09);
             o.grad += slope * cell * 256.0 * shape.y * r.yzw;
             o.sigma2 += slope * slope;
-            tone += weight * (w >= 6u ? 0.27 : 0.16) * shape.x;
+            tone += weight * (w >= 6u ? 0.12 : 0.23) * shape.x;
         }
     }
     o.ratio = mineral * tone;
