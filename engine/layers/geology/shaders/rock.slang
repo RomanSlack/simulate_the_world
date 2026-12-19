@@ -93,21 +93,48 @@ OctaveSeed3 qz_seed(uint slot)
 
 #include "quartzite.slang"
 
-// A tapered groove with a narrow shadowed core. Each family fits a whole
-// number of times in the anchor's phase period, including its centre jitter.
-void rock_parting(float phase, float3 axis, float spacing, int period, uint salt,
-                  float strength, float fp, inout float tone, inout float3 grad)
+// A chipped edge between neighbouring cores in the rock volume. The gap in
+// squared distance divided by twice their separation is distance to the
+// bisector. Project its gradient into the actual cliff below.
+void rock_chips(QzIn i, float crust, float body, inout float tone, inout float3 grad)
 {
-    float u = phase / spacing;
-    uint key = qz_hash(qz_wrap(int(floor(u)), period), salt);
-    float centre = 0.25 + 0.5 * float(key & 65535u) / 65535.0;
-    float d = (frac(u) - centre) * spacing;
-    float width = 0.003 + 0.009 * float(key >> 16u) / 65535.0;
-    float w = strength * qz_w(spacing * 0.2, fp);
-    float core = qz_line(abs(d), width, spacing, fp);
-    tone *= 1.0 - 0.7 * w * (core - width / spacing);
-    float rim = 1.0 - smoothstep(0.0, width * 3.0, abs(d));
-    grad += axis * (sign(d) * 0.85 * rim * w * qz_w(4.0 * width, fp));
+    float weight = qz_w(0.125, i.fp);
+    if (weight == 0.0) return;
+    OctaveSeed3 seed = qz_seed(QZ_SLOT_WIGGLE);
+    uint3 c = asuint(i.q.p) + seed.off;
+    uint3 cell = c >> 6u;
+    float3 f = (float3(c & 63u) + i.q.sub) / 64.0;
+    float3 first = 0.0, second = 0.0;
+    float a = 10.0, b = 10.0;
+    float tint = 0.0;
+    for (int k = 0; k < 27; ++k)
+    {
+        int3 offset = int3(k % 3, k / 3 % 3, k / 9) - 1;
+        uint3 id = (cell + asuint(offset)) & 0x03ffffffu;
+        uint3 h = pcg3d(id ^ seed.s);
+        float3 d = f - float3(offset) - (0.15 + 0.7 * float3(h >> 8u) / 16777216.0);
+        float r = dot(d, d);
+        if (r < a)
+        {
+            b = a;
+            second = first;
+            a = r;
+            first = d;
+            tint = float(h.x & 255u) / 127.5 - 1.0;
+        }
+        else if (r < b)
+        {
+            b = r;
+            second = d;
+        }
+    }
+    float inv = rsqrt(dot(second - first, second - first));
+    float edge = 0.5 * (b - a) * inv;
+    float fracture = smoothstep(-0.25, 0.32, body + crust);
+    float bevel = 1.0 - smoothstep(0.0, 0.14, edge);
+    float resolved = qz_w(0.045, i.fp);
+    grad += (second - first) * inv * (0.95 * bevel * fracture * resolved);
+    tone *= 1.0 + weight * (0.14 * tint + 0.48 * resolved * fracture * (0.32 - bevel));
 }
 
 // Experimental near quartzite for the regenerated surface. The mesh supplies
@@ -148,14 +175,7 @@ QzOut weathered_quartzite(QzIn i)
             tone += weight * (w >= 6u ? 0.12 : 0.23) * shape.x;
         }
     }
-    // Discontinuous hairline partings below the half-metre scale. The
-    // 96 m bed phase and 128 m joint phase wrap by 256 and 320 steps.
-    float4 bend = qz_noise(i.q, 9u, QZ_SLOT_JMASK_A);
-    float warp = 0.25 * bend.x + 0.07 * crust;
-    float3 axis = i.n_bed + 0.25 * 256.0 * bend.yzw;
-    float gate = smoothstep(-0.38, 0.38, mineral_body + 0.3 * crust);
-    rock_parting(i.bed + warp, axis, 0.375, 256, 71u, 0.25 + 0.75*gate, i.fp, tone, o.grad);
-    rock_parting(i.ja - warp, i.n_ja - 0.25 * 256.0 * bend.yzw, 0.4, 320, 73u, 1.0 - gate, i.fp, tone, o.grad);
+    rock_chips(i, crust, mineral_body, tone, o.grad);
     float iron = clamp(mineral_body + crust * 0.5, -1.0, 1.0);
     o.ratio = mineral * tone * (1.0 + float3(0.12, -0.02, -0.24) * iron);
     return o;
