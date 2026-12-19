@@ -151,7 +151,7 @@ def settle_blocks(h):
     return h
 
 
-def overlay(src, out, row, i, j, delta):
+def add_region(src, row, i, j, delta, changed):
     """Apply the same cell delta to every stencil that reads it, including
     neighbouring page borders. Keep untouched pages in the base file.
     """
@@ -160,7 +160,6 @@ def overlay(src, out, row, i, j, delta):
     x0, y0 = (i - b) // P, (j - b) // P
     x1, y1 = (i + delta.shape[1] + b - 1) // P, (j + delta.shape[0] + b - 1) // P
     pages = oj.read_patch(src / row["file"], level, x0, y0, max(x1-x0, y1-y0)+1)
-    keys = []
     for y in range(y0, y1+1):
         for x in range(x0, x1+1):
             col, r = x*P - b - i, y*P - b - j
@@ -168,10 +167,20 @@ def overlay(src, out, row, i, j, delta):
             right, bottom = min(delta.shape[1], col+bp.SIDE), min(delta.shape[0], r+bp.SIDE)
             d = delta[top:bottom, left:right]
             if d.any():
-                pages[y-y0, x-x0, top-r:bottom-r, left-col:right-col] += d
-                keys.append((bp.FACE, x, y))
-    name = f"rock{level:02d}.pages"
-    bp.write_samples(out, name, level, keys, lambda k: pages[k[2]-y0, k[1]-x0])
+                page = changed.setdefault((bp.FACE, x, y), pages[y-y0, x-x0])
+                page[top-r:bottom-r, left-col:right-col] += d
+
+
+def overlay(src, out, row, regions):
+    # Distant patches can share a page once their displacements are reduced.
+    changed = {}
+    for i, j, delta in regions:
+        if delta.any():
+            add_region(src, row, i, j, delta, changed)
+    if not changed:
+        return
+    name = f"rock{row['level']:02d}.pages"
+    bp.write_samples(out, name, row["level"], list(changed), changed.__getitem__)
     row["overlay"] = name
 
 
@@ -203,7 +212,7 @@ def build(src, out):
         (out / row["file"]).symlink_to((src / row["file"]).resolve())
         if level < 17 and np.abs(delta).max() < 0.001 * 2**(23-level):
             continue
-        overlay(src, out, row, i, j, delta)
+        overlay(src, out, row, [(i, j, delta)])
         delta = coarser(delta, i, j, level)
         i, j = i // 2, j // 2
     for level, samples in [(24, l24), (25, l25), (26, fine)]:

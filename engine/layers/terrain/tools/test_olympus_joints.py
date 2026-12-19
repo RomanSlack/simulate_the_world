@@ -225,7 +225,7 @@ def test_overlay_crosses_borders(tmp_path):
         for x in range(2):
             lev.pages[bp.FACE, PI+x, PJ+y] = np.full((P, P), 2500.)
     row = bp.write_level(tmp_path, lev)
-    of.overlay(tmp_path, tmp_path, row, (PI+1)*P-1, (PJ+1)*P-1, np.full((2, 2), -2.))
+    of.overlay(tmp_path, tmp_path, row, [((PI+1)*P-1, (PJ+1)*P-1, np.full((2, 2), -2.))])
     original = oj.read_patch(tmp_path / row["file"], 23, PI, PJ, 2)
     patch = oj.read_patch(tmp_path / row["overlay"], 23, PI, PJ, 2)
     b = bp.BORDER
