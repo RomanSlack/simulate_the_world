@@ -93,6 +93,23 @@ OctaveSeed3 qz_seed(uint slot)
 
 #include "quartzite.slang"
 
+// A tapered groove with a narrow shadowed core. Each family fits a whole
+// number of times in the anchor's phase period, including its centre jitter.
+void rock_parting(float phase, float3 axis, float spacing, int period, uint salt,
+                  float strength, float fp, inout float tone, inout float3 grad)
+{
+    float u = phase / spacing;
+    uint key = qz_hash(qz_wrap(int(floor(u)), period), salt);
+    float centre = 0.25 + 0.5 * float(key & 65535u) / 65535.0;
+    float d = (frac(u) - centre) * spacing;
+    float width = 0.003 + 0.009 * float(key >> 16u) / 65535.0;
+    float w = strength * qz_w(spacing * 0.2, fp);
+    float core = qz_line(abs(d), width, spacing, fp);
+    tone *= 1.0 - 0.7 * w * (core - width / spacing);
+    float rim = 1.0 - smoothstep(0.0, width * 3.0, abs(d));
+    grad += axis * (sign(d) * 0.85 * rim * w * qz_w(4.0 * width, fp));
+}
+
 // Experimental near quartzite for the regenerated surface. The mesh supplies
 // the large ledges. Here every field is volumetric, including on steep walls.
 QzOut weathered_quartzite(QzIn i)
@@ -125,13 +142,22 @@ QzOut weathered_quartzite(QzIn i)
             float2 shape = float2(r.x, 1.0);
             float sharp = qz_w(0.3 * cell, i.fp);
             shape = lerp(shape, noise3_transform(T_BILLOW, r.x), 0.55 * sharp);
-            float slope = weight * (w <= 4u ? 0.13 : 0.09);
+            float slope = weight * (w <= 4u ? 0.095 : 0.06);
             o.grad += slope * cell * 256.0 * shape.y * r.yzw;
             o.sigma2 += slope * slope;
             tone += weight * (w >= 6u ? 0.12 : 0.23) * shape.x;
         }
     }
-    o.ratio = mineral * tone;
+    // Discontinuous hairline partings below the half-metre scale. The
+    // 96 m bed phase and 128 m joint phase wrap by 256 and 320 steps.
+    float4 bend = qz_noise(i.q, 9u, QZ_SLOT_JMASK_A);
+    float warp = 0.25 * bend.x + 0.07 * crust;
+    float3 axis = i.n_bed + 0.25 * 256.0 * bend.yzw;
+    float gate = smoothstep(-0.38, 0.38, mineral_body + 0.3 * crust);
+    rock_parting(i.bed + warp, axis, 0.375, 256, 71u, 0.25 + 0.75*gate, i.fp, tone, o.grad);
+    rock_parting(i.ja - warp, i.n_ja - 0.25 * 256.0 * bend.yzw, 0.4, 320, 73u, 1.0 - gate, i.fp, tone, o.grad);
+    float iron = clamp(mineral_body + crust * 0.5, -1.0, 1.0);
+    o.ratio = mineral * tone * (1.0 + float3(0.12, -0.02, -0.24) * iron);
     return o;
 }
 
