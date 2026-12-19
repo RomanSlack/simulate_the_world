@@ -34,8 +34,15 @@ def formations(h):
     # Resistant ribs emerge relative to the local average rate of retreat.
     retreat = weakness * (0.25 + 0.75*broken)
     relief = gaussian_filter(retreat, 12) - retreat
+    # Draw exposed, resistant rock toward the interior of tilted beds.
+    # Smooth the transition through the riser so a ledge has finite slope.
+    surface = 0.6*h + 0.4*mass + relief
+    phase = (0.36*east - 0.48*north + 0.8*(surface - 2500)) / 6
+    t = phase - np.floor(phase)
+    ledge = 7.5 * (oj.smooth((t - 0.28) / 0.44) - t)
+    surface += ledge * (0.8 - 0.5*broken) * (1 - clefts)
     rim = np.minimum(np.minimum(i, j), n - np.maximum(i, j))
-    return steep * oj.smooth((rim - 12) / 32) * (relief + 0.4*(mass - h))
+    return steep * oj.smooth((rim - 12) / 32) * (surface - h)
 
 
 def overlay(src, out, row, i, j, delta):
@@ -75,6 +82,9 @@ def build(src, out):
     h = oj.mosaic(oj.read_patch(src / "L23.pages", 23, PI-1, PJ-1, oj.COUNT+2))
     change = formations(h)
     index = json.loads((src / "index.json").read_text())
+    if max(row["level"] for row in index["levels"]) != 23 or any(
+            "overlay" in row for row in index["levels"]):
+        raise ValueError("Expected original terrain pages through L23")
     out.mkdir(parents=True, exist_ok=False)
     i, j = PI * P, PJ * P
     delta = change[P:-P, P:-P]

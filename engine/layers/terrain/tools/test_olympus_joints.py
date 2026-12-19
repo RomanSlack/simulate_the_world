@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+import olympus_formations as of
 import olympus_joints as oj
 from olympus_joints import P, PI, PJ, bp
 
@@ -130,6 +131,43 @@ def test_export_pair(tmp_path, monkeypatch):
         oj.build(source, study, False)
     with np.testing.assert_raises(ValueError):
         scores(study, study)
+
+
+def test_beds_and_stable_ground(monkeypatch):
+    monkeypatch.setattr(oj, "COUNT", 2)
+    j, i = np.mgrid[:4*P, :4*P]
+    np.testing.assert_array_equal(of.formations(2500 + 0.1*i - 0.2*j), 0)
+    h = 2500 + 1.7*i + 3*np.sin(j/3)
+    d = of.formations(h)
+    np.testing.assert_array_equal(d, of.formations(h))
+    assert np.max(np.abs(d)) > 1
+    np.testing.assert_array_equal(d[:P+12], 0)
+    np.testing.assert_array_equal(d[:, -P-12:], 0)
+
+
+def test_coarser_odd_origin():
+    a = np.ones((2, 3))
+    coarse = of.coarser(a, PI*P+1, PJ*P+1, 23)
+    np.testing.assert_allclose(coarse, [[0.25, 0.5], [0.25, 0.5]], atol=1e-6)
+
+
+def test_overlay_crosses_borders(tmp_path):
+    lev = bp.Level(23)
+    for y in range(2):
+        for x in range(2):
+            lev.pages[bp.FACE, PI+x, PJ+y] = np.full((P, P), 2500.)
+    row = bp.write_level(tmp_path, lev)
+    of.overlay(tmp_path, tmp_path, row, (PI+1)*P-1, (PJ+1)*P-1, np.full((2, 2), -2.))
+    original = oj.read_patch(tmp_path / row["file"], 23, PI, PJ, 2)
+    patch = oj.read_patch(tmp_path / row["overlay"], 23, PI, PJ, 2)
+    b = bp.BORDER
+    np.testing.assert_array_equal(original, 2500)
+    for y in range(2):
+        for x in range(2):
+            r, c = b + (1-y)*P, b + (1-x)*P
+            expected = original[y, x].copy()
+            expected[r-1:r+1, c-1:c+1] -= 2
+            np.testing.assert_allclose(patch[y, x], expected, atol=1e-5, rtol=0)
 
 
 if __name__ == "__main__":
