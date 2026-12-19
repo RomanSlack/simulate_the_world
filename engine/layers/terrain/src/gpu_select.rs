@@ -135,6 +135,14 @@ fn ring_m() -> f32 {
     static R: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *R.get_or_init(|| std::env::var("STW_TERRAIN_RING_M").ok().and_then(|v| v.parse().ok()).unwrap_or(RING_M))
 }
+
+// Measure requests ahead of near splits without changing the selected mesh.
+fn preload_splits() -> f32 {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let enabled = ENABLED.get_or_init(|| std::env::var("STW_TERRAIN_PRELOAD_SPLITS").is_ok_and(|v| v == "1"));
+    if *enabled { 1.0 } else { 0.0 }
+}
+
 const MAX_PAGE_LEVEL: u8 = 26;
 /// terrain-0026: normal tiles checked per steal attempt.
 const TILE_SCAN: usize = 256;
@@ -1247,7 +1255,7 @@ impl TerrainGpu {
             l6b: [l6[4], l6[5], params.max_level as u32, 0],
             caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
             ls: t.ls.state,
-            ring: { let (k, g) = crate::select::incidence(); [ring_m(), k as f32, g as f32, 0.0] },
+            ring: { let (k, g) = crate::select::incidence(); [ring_m(), k as f32, g as f32, preload_splits()] },
         };
         let r = graph.resources();
         let q = &gpu.queue;

@@ -92,7 +92,7 @@ struct SelParams
     uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w unused
     uint4 caps;           // (instance cap, request cap, page request cap, leaf cap)
     uint4 ls;             // terrain LayerSeed state (refinement noise, terrain-0019)
-    float4 ring;          // (RING_M, k, g_min, 0): terrain-0020 ring radius around the eye, metres; geology-0014 incidence split
+    float4 ring;          // (RING_M, k, g_min, preload splits): terrain-0020 ring radius around the eye, metres; geology-0014 incidence split
 };
 
 struct LevelU
@@ -305,6 +305,7 @@ struct ChildEval
     uint fs1, fs2; // terrain-0026: resident shading pages at levels V + 1, V + 2 (INVALID: none)
     uint nb_res;   // terrain-0026: shading levels resident (consecutive from V + 1)
     uint nb_want;  //   and known to exist
+    bool preload; // terrain-0047: near the split threshold
     bool fine_ok;  //   its cells may be over FINE_SEL_PX on screen (a normal tile helps)
     bool ring;   // outside the frustum but within RING_M of the camera (terrain-0020)
     float near_d; // distance from the camera to the bounding sphere (terrain-0020 counters)
@@ -443,6 +444,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     r.fs2 = INVALID;
     r.nb_res = 0u;
     r.nb_want = 0u;
+    r.preload = false;
     r.fine_ok = false;
     r.ring = false;
     r.near_d = 1e30;
@@ -636,6 +638,8 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     bool want = r.cell_m / dd * sp.p.x * g_inc > sp.p.y;
     r.fine_ok = r.cell_m / dd * sp.p.x * c_inc > FINE_SEL_PX;
     r.split = C < sp.q.x && want;
+    r.preload = sp.ring.w > 0.0 && C < sp.q.x && dd < NEAR_M
+        && r.cell_m * sp.p.x * g_inc > 0.82 * sp.p.y * dd;
     r.capped = want && C >= sp.q.x && C < sp.l6b.z;
     r.stat = 0u;
     r.visible = true;
@@ -750,6 +754,19 @@ bool visible_node(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev, b
     }
     if (ev.split)
         return true;
+    // Preload the four children while still drawing their parent. Each cluster
+    // fits in one V+1 page, already probed for the normal tile. Wait for that
+    // page if it exists, otherwise the children would be stale on arrival.
+    if (ev.preload && all_ok && !stale && !ev.preq && (ev.nb_want == 0u || ev.fs1 != INVALID))
+    {
+        uint next = ev.fs1 != INVALID ? C + 4u : ev.P;
+        if (ev.fs1 != INVALID) page_used[ev.fs1] = sp.q.y;
+        for (uint q = 0u; q < 4u; q++)
+        {
+            if (child[cslot * 4u + q] == INVALID)
+                request(face, C + 1u, i * 2u + (q & 1u), j * 2u + (q >> 1u), next, 0u, ev.cell_m * 0.5);
+        }
+    }
     // terrain-0026: a drawn cluster's normal tile wants the shading levels that exist: keep
     // their pages resident (and fetch the missing one) until the tile has them, then
     // regenerate the cluster in place to bake them
