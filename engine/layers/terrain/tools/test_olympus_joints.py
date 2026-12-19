@@ -76,13 +76,44 @@ def test_moving_shadow():
     assert not low[:6].any()
 
 
+def formation_parent_errors(root):
+    """Decode the actual overlays, including base pages with no replacement."""
+    errors = {}
+    for row in sorted(json.loads((root / "index.json").read_text())["levels"],
+                      key=lambda r: r["level"]):
+        level = row["level"]
+        if not 17 <= level <= 23:
+            continue
+        s = 2**(23-level)
+        i, j, n = PI*P//s, PJ*P//s, oj.COUNT*P//s
+        # Read the full square on which the overlay was built.
+        x, y = (i-bp.BORDER)//P, (j-bp.BORDER)//P
+        count = (max(i-x*P, j-y*P) + n + bp.BORDER + P-1)//P
+        pages = oj.read_patch(root / row["file"], level, x, y, count,
+                              overlay=root / row["overlay"])
+        a = oj.mosaic(pages)
+        left, top = i-x*P, j-y*P
+        cells = a[top:top+n, left:left+n]
+        if level > 17:
+            errors[level] = float(np.abs(of.coarser(cells, i, j, level) - parent).max())
+        parent = cells
+    return a, errors
+
+
 def scores(control, study):
-    for path, expected in ((control, True), (study, False)):
-        if json.loads((path / "index.json").read_text())["study"]["control"] != expected:
-            raise ValueError("Expected the smooth control first, then the joint study")
-    h = oj.mosaic(oj.read_patch(study / "L23.pages", 23, PI-1, PJ-1, oj.COUNT+2))
-    parent = h[P:-P, P:-P]
     report = {}
+    info = json.loads((study / "index.json").read_text())["study"]
+    if info["name"] == "terrain-0047-formations":
+        h, report["coarse_parent_max_m"] = formation_parent_errors(study)
+        expected = False
+    else:
+        if info["control"]:
+            raise ValueError("Expected a jointed study")
+        h = oj.mosaic(oj.read_patch(study / "L23.pages", 23, PI-1, PJ-1, oj.COUNT+2))
+        expected = True
+    if json.loads((control / "index.json").read_text())["study"]["control"] != expected:
+        raise ValueError("Expected smooth vs jointed, or jointed vs formations")
+    parent = h[P:-P, P:-P]
     for level in (24, 25):
         s = 2**(level - 23)
         base, _ = check_level(control, level, h)
@@ -99,8 +130,7 @@ def scores(control, study):
             row[f"shadow_{angle}deg"] = dict(control=float(a.mean()), study=float(b.mean()),
                                             changed=float((a != b).mean()))
             if s == 4:
-                # At ~8 m, how much joint shadow survives averaging even
-                # though the coarse height samples themselves are identical?
+                # Measure how much shadow difference survives averaging to ~8 m.
                 change = (b.astype(float) - a).reshape(len(a)//32, 32, -1, 32).mean((1, 3))
                 row[f"shadow_{angle}deg"]["mean_abs_8m"] = float(np.abs(change).mean())
         report[level] = row

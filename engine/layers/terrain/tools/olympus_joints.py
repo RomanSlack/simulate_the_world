@@ -21,20 +21,21 @@ ENTRY = np.dtype([("key", "<u4", 3), ("offset", "<f4"), ("scale", "<f4"),
                   ("lo", "<f4"), ("hi", "<f4")])
 
 
-def read_patch(path, level, pi, pj, count):
+def read_patch(path, level, pi, pj, count, overlay=None):
     """Read the requested square only. The full L23 file is about 5 GB."""
-    with path.open("rb") as f:
-        magic, lev, n, side = struct.unpack("<8sIII", f.read(20))
-    if (magic, lev, side) != (b"STWTPG01", level, bp.SIDE):
-        raise ValueError(f"Unexpected page header in {path}")
-    index = np.memmap(path, ENTRY, "r", offset=20, shape=(n,))
-    q = np.memmap(path, "<u2", "r", offset=20 + index.nbytes, shape=(n, side, side))
-    face, x, y = index["key"].T
-    ids, = np.where((face == bp.FACE) & (x >= pi) & (x < pi + count)
-                    & (y >= pj) & (y < pj + count))
-    pages = np.full((count, count, side, side), np.nan)
-    pages[y[ids] - pj, x[ids] - pi] = (index["offset"][ids, None, None]
-                                      + index["scale"][ids, None, None] * q[ids].astype(float))
+    pages = np.full((count, count, bp.SIDE, bp.SIDE), np.nan)
+    for path in ([path, overlay] if overlay else [path]):
+        with path.open("rb") as f:
+            magic, lev, n, side = struct.unpack("<8sIII", f.read(20))
+        if (magic, lev, side) != (b"STWTPG01", level, bp.SIDE):
+            raise ValueError(f"Unexpected page header in {path}")
+        index = np.memmap(path, ENTRY, "r", offset=20, shape=(n,))
+        q = np.memmap(path, "<u2", "r", offset=20 + index.nbytes, shape=(n, side, side))
+        face, x, y = index["key"].T
+        ids, = np.where((face == bp.FACE) & (x >= pi) & (x < pi + count)
+                        & (y >= pj) & (y < pj + count))
+        pages[y[ids] - pj, x[ids] - pi] = (index["offset"][ids, None, None]
+                                          + index["scale"][ids, None, None] * q[ids].astype(float))
     if not np.isfinite(pages).all():
         raise ValueError(f"Incomplete Olympus coverage in {path}")
     return pages
