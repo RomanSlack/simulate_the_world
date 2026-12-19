@@ -1,6 +1,16 @@
-# Mount Olympus, west face
+# Wasatch from the valley and Mount Olympus
 
-## Latest live flight, shelf placement
+## Valley View, offline comparison
+
+[Reference beside the archived engine image](54-olympus-valley-response.jpg) · [Millcreek ridge profiles](53-valley-ridge-check.png)
+
+Compare the long dark clefts on the right of the Olympus photo with
+the scattered marks on the archived face. The curves measure a proposed
+change in direct lighting. The candidate still needs a live capture.
+Moderate and stronger cuts in the profile chart use strengths 0.6 and
+1.2. The next Olympus comparison uses 0.64.
+
+## Earlier live flight, shelf placement
 
 [Descend from 10 m to 2 m and return](52-olympus-shelf.mp4) · [Before](51-shelf5-shot-00200.jpg) · [After](51-shelf6-shot-00200.jpg)
 
@@ -247,3 +257,5 @@ two sun angles. Compare only within matched cameras and material settings.
 - [51-shelf6-shot-00200.jpg](51-shelf6-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, same camera after L26 placement, 00:55 UTC.
 - [51-shelf6-shot-00400.jpg](51-shelf6-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, same camera after L26 placement, 00:55 UTC.
 - [52-olympus-shelf.mp4](52-olympus-shelf.mp4) | Local live apps/stw L40S, 10 to 2 m above the block shelf and back. 00:55 UTC, 50 fps capture.
+- [53-valley-ridge-check.png](53-valley-ridge-check.png) | Offline CPU diagnostic of separate ridge profiles from Millcreek at 1080p, relative to measured L21. No foreground occlusion. Not engine footage.
+- [54-olympus-valley-response.jpg](54-olympus-valley-response.jpg) | Offline comparison of the archived vv014 engine capture, [June 2008 Mount Olympus Utah](https://commons.wikimedia.org/wiki/File:June_2008_-_Mount_Olympus_Utah.jpg) by Jeff McGrath (cropped, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)) and an estimate of direct light at fixed terrain samples.

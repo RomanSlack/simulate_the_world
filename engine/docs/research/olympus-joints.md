@@ -381,3 +381,99 @@ into soft ground. Next test independent rigid fragments in terrain-micro
 using stable terrain support at the fragment centre. Check exposed
 undersides, motion and silhouette on the original wall and an unselected
 ledge before extending coverage.
+
+## Return to Millcreek
+
+The [owner view](../goals/valley-view.md) at 40.701214, -111.858794
+looks south at 156° with 2° pitch and 40° vertical field of view.
+The earlier close study is at 123.16° from that eye, 8.67 km away
+on the left edge. Its 400 m width subtends about 2.6°. Keep the camera
+fixed. Include Twin Peaks and Lone Peak when testing the wide frame.
+
+The valley experiment runs independently of the close study. Starting
+from measured L21 (roughly 4 m), separate ribs from surrounding slopes
+with Gaussian widths of 1.25, 6 and 18 cells. Limit height change in each
+band. The second trial adds two families of interrupted cuts, spaced
+80 and 115 m, that bend with the rock. Weight them toward local
+depressions. Taper on gentle ground, below the mountain and at the
+edge of each patch. Apply the displacement to the existing relief at
+L22 and L23 using conservative subdivision. Average toward the distant
+levels by cell area. Overlapping coarse pages accumulate all changes
+before quantization. The three windows are separate and do not cover
+the whole range. No camera-distance switch, new exposure map or default
+change. Combining the close and valley studies would require rebuilding
+the close levels on this new surface.
+
+### Screening results
+
+[Gallery 53 and 54](../../gallery/2026-12-19/index.md). The [existing
+mountain benchmark](../goals/valley-mountains-vv009.md) scores final
+images. The following is a cheaper candidate test. At the archived
+photo poses sample every fourth pixel of the stored depth and region
+masks. Keep complete 17 by 17 neighbourhoods in the interior of a patch.
+Measure the contrast of 5 versus 17 sample box means relative to mean
+linear luminance, approximating the 16 to 64 px band. Use as-shot photos.
+Compare the photo to the archived engine output for the target ratio.
+Separately compare positive normal dot sun on changed and unchanged
+terrain at the same approximate hit positions. The direct-light ratio
+omits atmospheric and material response, vegetation, cast shadows and
+changes in visibility. It is a guide to which variant to render first.
+Differences below a few percent are not meaningful evidence of a match.
+
+| Location | Samples | Photo / archive | Ribs 0.64 | Ribs and cuts 0.64 |
+|---|---:|---:|---:|---:|
+| Olympus, vv014 | 74,890 | 1.206 | 1.153 | 1.205 |
+| West Jordan, vv001 | 19,177 | 1.150 | 1.124 | 1.150 |
+| Draper, vv009 | 362 | 0.874 | 1.095 | 1.116 |
+
+Both Olympus views informed the choice of strength. They are not
+independent validation. The restricted Twin Peaks sample moves in the
+wrong direction. Leave that mountain and unscored Lone Peak alone in
+the first candidate. Check the entire frame before adopting any change.
+The archived Olympus image also has many dark tree specks where the
+photo has broad pale walls and continuous shaded gullies. Verify tree
+cover and actual shadow placement separately from contrast.
+
+The skyline diagnostic projects the L21 samples of each window separately
+to columns at 1920 by 1080 using the Millcreek camera. It includes a
+spherical curvature correction, excludes foreground occlusion and uses
+a local tangent plane for each window. With cuts at strength 0.6 the
+peak projected shifts at Olympus, Twin Peaks and Lone Peak were 2.28,
+0.76 and 0.61 px. At 1.2 they reached 3.85, 1.52 and 1.21 px. At 0.6
+small v4 page checks at the three centres (two L21 pages per side)
+gave a worst shared edge mismatch of 4.57 mm and a worst change in
+parent mismatch of 3.59 mm across L21 through L23.
+
+### Replay
+
+From engine with the pipeline environment and the archived pairs on disk,
+save each comparison separately. The reference data stays out of the engine.
+
+```sh
+for v in vv014 vv001 vv009; do
+  nice -n 19 /data/stw/.venv/bin/python -B layers/terrain/tools/wasatch_response.py "$v" >"out/$v-valley.jsonl"
+done
+```
+
+On the render host under tools/remote, generate into a fresh directory.
+Use the same base for both sides of each comparison. Omit the peak
+argument for all three windows, omit the joints flag for the ribs alone.
+
+```sh
+p=$STW_DATA/derived/terrain
+test -f "$p/valley-064/index.json" || /workspace/venv-pipe/bin/python -B \
+  layers/terrain/tools/wasatch_valley.py "$p/v4n" "$p/valley-064" \
+  --strength 0.64 --joints --peak olympus
+for arm in v4n valley-064; do
+  export STW_TERRAIN_PAGES="$p/$arm"
+  for utc in 2012-06-25T21:00 2012-06-26T01:45; do
+    dir="out/valley/$arm/$utc"
+    mkdir -p "$dir"
+    test -s "$dir/shot-00000.ppm" || tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" \
+      --headless --stand 40.701214,-111.858794,156,2 --fov 40 --eye 1.7 \
+      --size 1920x1080 --utc "$utc" --clouds --trees --grass --materials analytic \
+      --forest --rock --warm 400 --shots 0 --shots-dir "$dir" --no-hud
+  done
+  bench/mountains/render.sh vv014 "out/valley/$arm/vv014"
+done
+```

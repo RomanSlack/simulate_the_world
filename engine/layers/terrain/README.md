@@ -294,3 +294,14 @@ At bdbc94bb the count of L26 samples over 40 cm above all four samples
 four cells away fell from 28 to zero. The L26 parent mismatch stayed
 at 0.777 mm. Eleven Python tests passed. Cold loading still failed on
 18 of 401 frames in the shelf flight, all within the first 0.52 s.
+
+### 2026-12-19, terrain-0047 Valley View
+
+[Millcreek comparison](../../docs/research/olympus-joints.md#return-to-millcreek).
+The separate valley generator tests L21 ribs and cuts, preserving the
+finer measured relief and rebuilding coarse offsets. On Olympus at
+strength 0.64, the ratio of direct-light contrast to original direct
+light was 1.205 at vv014 and 1.150 at vv001. The corresponding ratios
+in the photos versus archived captures were 1.206 and 1.150. Both
+views informed the fit. No current render or timing claim. Fourteen
+Python tests passed. Defaults and maturity unchanged.
