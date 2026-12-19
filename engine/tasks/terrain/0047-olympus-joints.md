@@ -33,3 +33,8 @@ Try finer angular fractures, propagate them through the same pyramid and
 check parent and border error again. Test preloading the next split
 without changing the fallback safety clamp or default selection. Compare
 near fallback counts, missing tiles, overflow and matched live captures.
+
+For the paired visual trial only, include an opt-in close quartzite
+response inside geology's rock material pass (proposal 0084). Keep the
+published coverage, material outputs and default shader response intact.
+Verify the material on the same path and include geology unit tests.

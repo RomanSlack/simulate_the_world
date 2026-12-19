@@ -93,6 +93,43 @@ OctaveSeed3 qz_seed(uint slot)
 
 #include "quartzite.slang"
 
+// Experimental near quartzite for the regenerated surface. The mesh supplies
+// the large ledges. Here every field is volumetric, including on steep walls.
+QzOut weathered_quartzite(QzIn i)
+{
+    QzOut o;
+    o.n_macro = i.n_geo;
+    o.stair_comp = 1.0;
+    o.grad = 0.0;
+    o.sigma2 = 0.0;
+    // Symmetric patch coverage preserves the measured 50/50 end member.
+    float mineral_body = qz_octave(i.q, 8u, QZ_SLOT_LICHEN + 1u, i.fp).x;
+    float crust = qz_octave(i.q, 6u, QZ_SLOT_LICHEN, i.fp).x;
+    float cover = smoothstep(-0.28, 0.28, mineral_body + 0.62 * crust);
+    float3 mineral = lerp(QZ_BARE, QZ_LICHEN, cover);
+    // Narrow partings left by granular loss. Use the derivative of the same
+    // field for normal relief. The narrowest features fade before the grain.
+    float tone = 1.0;
+    for (uint w = 3u; w <= 8u; w++)
+    {
+        float cell = float(1u << w) / 256.0;
+        float weight = qz_w(cell, i.fp);
+        if (weight > 0.0)
+        {
+            float4 r = qz_noise(i.q, w, QZ_SLOT_RELIEF + w - 3u);
+            float2 shape = float2(r.x, 1.0);
+            float sharp = qz_w(0.3 * cell, i.fp);
+            shape = lerp(shape, noise3_transform(T_BILLOW, r.x), sharp);
+            float slope = weight * 0.12;
+            o.grad += slope * cell * 256.0 * shape.y * r.yzw;
+            o.sigma2 += slope * slope;
+            tone += weight * (w >= 6u ? 0.27 : 0.16) * shape.x;
+        }
+    }
+    o.ratio = mineral * tone;
+    return o;
+}
+
 // The quartzite material at camera-relative position p (normal n, footprint fp): writes
 // geology.rock_albedo and geology.rock_normal.
 void rock_material(uint2 px, float3 p, float3 n, float fp)
@@ -125,7 +162,22 @@ void rock_material(uint2 px, float3 p, float3 n, float fp)
     i.sky_l = F.sky_w.w;
     i.off = F.mat_on.y;
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
-    QzOut o = quartzite_eval(i);
+    float near_rock = F.mat_on.z != 0u ? 1.0 - smoothstep(0.10, 0.35, fp) : 0.0;
+    QzOut o;
+    if (near_rock < 1.0) o = quartzite_eval(i);
+    if (near_rock > 0.0)
+    {
+        QzOut close = weathered_quartzite(i);
+        if (near_rock >= 1.0) o = close;
+        else
+        {
+            o.n_macro = normalize(lerp(o.n_macro, close.n_macro, near_rock));
+            o.grad = lerp(o.grad, close.grad, near_rock);
+            o.sigma2 = lerp(o.sigma2, close.sigma2, near_rock);
+            o.stair_comp = lerp(o.stair_comp, close.stair_comp, near_rock);
+            o.ratio = lerp(o.ratio, close.ratio, near_rock);
+        }
+    }
     float3 nb = o.n_macro;                   // bed steps and joint blocks
     float3 g = o.grad - dot(o.grad, nb) * nb; // micro-relief gradient in that surface
     float3 nm = normalize(nb - g);
