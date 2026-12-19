@@ -38,3 +38,12 @@ For the paired visual trial only, include an opt-in close quartzite
 response inside geology's rock material pass (proposal 0084). Keep the
 published coverage, material outputs and default shader response intact.
 Verify the material on the same path and include geology unit tests.
+
+## Return to the valley
+
+Use the original Millcreek framing as the primary check. Test the same
+terrain pipeline on the visible Wasatch including Olympus, Twin Peaks
+and Lone Peak. Keep survey and previous close study independent controls.
+Score ridge and gully contrast against the existing mountain references.
+Verify agreement at page boundaries and across levels and preserve quiet
+ground. Keep new pages opt-in. Record which results are offline checks.
