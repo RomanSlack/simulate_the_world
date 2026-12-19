@@ -25,3 +25,11 @@ survey at any level. Keep v4 and the first experiment for comparison.
 Propagate the new forms to the distant surface, check encoded parent
 error and compare the same flight under changing light. Record the new
 priority in the project principles and landscape goal.
+
+## Close approach
+
+After the first flights, inspect streaks and gaps over the last 50 m.
+Try finer angular fractures, propagate them through the same pyramid and
+check parent and border error again. Test preloading the next split
+without changing the fallback safety clamp or default selection. Compare
+near fallback counts, missing tiles, overflow and matched live captures.

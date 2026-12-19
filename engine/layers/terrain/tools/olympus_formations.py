@@ -1,5 +1,5 @@
 """Earth-inspired Olympus study. Replace selected cells at L23, propagate the
-same mass to coarser pages, then grow the two close joint levels on top.
+same mass to coarser pages, then derive all three close levels from the fractured surface.
 """
 import argparse
 import json
@@ -67,6 +67,41 @@ def formations(h):
     return rockfall(h + exposed * (surface - h), exposed, basis) - h
 
 
+def split_stone(h):
+    """Cut the L26 surface first so even metre-wide cells inherit the ledges."""
+    basis = oj.axes()
+    dj, di = np.gradient(gaussian_filter(h, 1.25))
+    de, dn = [a * di + b * dj for a, b in np.linalg.inv(basis.T)]
+    exposed = oj.smooth((np.hypot(de, dn) - 0.45) / 0.75)
+    n = oj.COUNT * P
+    for _ in range(3):
+        h = oj.expand(h)
+        exposed = oj.expand(exposed)
+
+    # A strip bounds the working set. Coordinates and hashes use global indices.
+    i = (np.arange(len(h)) + 0.5) / 8 - P
+    for start in range(8*P, len(h)-8*P, 128):
+        sl = np.s_[start:start+128, 8*P:-8*P]
+        j = i[start:start+128, None]
+        east, north = [a * i[None, 8*P:-8*P] + b * j for a, b in basis]
+        x = i[None, 8*P:-8*P]
+        rim = np.minimum(np.minimum(x, j), n - np.maximum(x, j))
+        z = h[sl] - 2500
+        dip = 0.36*east - 0.48*north + 0.8*z
+        strike = 0.84*east + 0.54*north - 0.06*z
+        cross = -0.55*east + 0.77*north + 0.32*z
+        # Tilted bedding partings, two sets of intersecting joints, and
+        # smaller chips preferentially released at broken edges.
+        bed = oj.joint(dip, 3.8, 0.90, 6, angular=True)
+        seam = oj.joint(strike, 2.9, 0.66, 7, angular=True)
+        cut = oj.joint(cross, 1.7, 0.40, 8, angular=True)
+        chips = oj.joint(0.8*strike + 0.6*dip, 1.1, 0.26, 9, angular=True)
+        loss = 0.92*bed + 0.74*seam + 0.37*cut
+        loss += (0.25 + bed + seam) * (0.30*chips + 0.44*cut)
+        h[sl] -= np.clip(exposed[sl], 0, 1) * oj.smooth((rim - 10) / 18) * loss
+    return h
+
+
 def overlay(src, out, row, i, j, delta):
     """Apply the same cell delta to every stencil that reads it, including
     neighbouring page borders. Keep untouched pages in the base file.
@@ -102,14 +137,18 @@ def coarser(delta, i, j, level):
 
 def build(src, out):
     h = oj.mosaic(oj.read_patch(src / "L23.pages", 23, PI-1, PJ-1, oj.COUNT+2))
-    change = formations(h)
     index = json.loads((src / "index.json").read_text())
     if max(row["level"] for row in index["levels"]) != 23 or any(
             "overlay" in row for row in index["levels"]):
         raise ValueError("Expected original terrain pages through L23")
     out.mkdir(parents=True, exist_ok=False)
     i, j = PI * P, PJ * P
-    delta = change[P:-P, P:-P]
+    fine = split_stone(h + formations(h))
+    l25 = oj.reduce2(fine)
+    l24 = oj.reduce2(l25)
+    rebuilt = oj.reduce2(l24)
+    delta = (rebuilt - h)[P:-P, P:-P]
+    delta[np.abs(delta) < 1e-9] = 0
     for row in sorted(index["levels"], key=lambda r: -r["level"]):
         level = row["level"]
         (out / row["file"]).symlink_to((src / row["file"]).resolve())
@@ -118,13 +157,11 @@ def build(src, out):
         overlay(src, out, row, i, j, delta)
         delta = coarser(delta, i, j, level)
         i, j = i // 2, j // 2
-    h += change
-    _, fine = oj.reconstruct(h)
-    index["levels"].extend([oj.write_patch(out, 24, oj.reduce2(fine), h),
-                            oj.write_patch(out, 25, fine, h)])
+    for level, samples in [(24, l24), (25, l25), (26, fine)]:
+        index["levels"].append(oj.write_patch(out, level, samples, rebuilt))
     index.pop("checkpoints", None)
     index["study"] = {"name": "terrain-0047-formations", "measured_source": src.name,
-                      "generated_levels": [24, 25]}
+                      "generated_levels": [24, 25, 26]}
     (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
 
 

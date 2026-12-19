@@ -70,7 +70,7 @@ def axes():
     return np.array([np.sin(np.radians(az)), np.cos(np.radians(az))]) * dist
 
 
-def joint(distance, spacing, width, family):
+def joint(distance, spacing, width, family, *, angular=False):
     """A finite weathering zone around each irregularly spaced fracture plane."""
     band = np.floor(distance / spacing).astype(np.int64)
     key = band.astype(np.uint64) ^ np.uint64(SEED + family)
@@ -81,6 +81,8 @@ def joint(distance, spacing, width, family):
     # Width < spacing/4 keeps every cut and its derivative zero at band edges.
     r = (distance - band * spacing - center) / width
     strength = 0.35 + 0.65 * ((key >> 16) & 65535) / 65535
+    if angular:
+        return strength * np.maximum(1 - np.abs(r), 0)
     return strength * np.maximum(1 - r * r, 0) ** 2
 
 

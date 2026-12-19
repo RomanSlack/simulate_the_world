@@ -114,9 +114,13 @@ def scores(control, study):
     if json.loads((control / "index.json").read_text())["study"]["control"] != expected:
         raise ValueError("Expected smooth vs jointed, or jointed vs formations")
     parent = h[P:-P, P:-P]
-    for level in (24, 25):
+    for level in info["generated_levels"]:
         s = 2**(level - 23)
-        base, _ = check_level(control, level, h)
+        if level == 26:
+            # The joint control ends at L25. Predict one smooth child level.
+            base = oj.expand(base)
+        else:
+            base, _ = check_level(control, level, h)
         fine, row = check_level(study, level, h)
         # The production contract uses the spherical area of each cell.
         j, i = np.ogrid[:len(fine), :len(fine)]
@@ -185,6 +189,18 @@ def test_rockfall_conserves_height_and_respects_mask():
     assert result.min() >= 0
     np.testing.assert_allclose(result.sum(), h.sum())
     np.testing.assert_array_equal(result[:, :5], h[:, :5])
+
+
+def test_split_stone(monkeypatch):
+    monkeypatch.setattr(oj, "COUNT", 1)
+    j, i = np.mgrid[:3*P, :3*P]
+    h = 2500 + 1.4*i + 0.2*j
+    fine = of.split_stone(h)
+    coarse = oj.reduce2(oj.reduce2(oj.reduce2(fine)))
+    assert (h - coarse).max() > 0.3
+    np.testing.assert_allclose(coarse[:P+8], h[:P+8], atol=1e-9, rtol=0)
+    np.testing.assert_allclose(of.split_stone(h*0.1), oj.expand(oj.expand(oj.expand(h*0.1))))
+    np.testing.assert_array_equal(of.split_stone(h), fine)
 
 
 def test_coarser_odd_origin():
