@@ -566,27 +566,32 @@ def bordered(lev, key):
 
 def write_level(out, lev, keys=None):
     keys = sorted(lev.pages if keys is None else keys)
+    return write_samples(out, f"L{lev.level:02d}.pages", lev.level, keys, lambda key: bordered(lev, key))
+
+
+def write_samples(out, name, level, keys, samples):
+    """Encode complete, bordered pages from a pyramid or a local overlay."""
     hdr = bytearray(b"STWTPG01")
-    hdr += struct.pack("<III", lev.level, len(keys), SIDE)
+    hdr += struct.pack("<III", level, len(keys), SIDE)
     dir_bytes = bytearray()
     payload = bytearray()
     worst = 0.0
     for key in keys:
-        s = bordered(lev, key)
+        s = samples(key)
         lo, hi = float(s.min()), float(s.max())
         scale = max(hi - lo, 1e-3) / 65534.0
         q = np.clip(np.rint((s - lo) / scale), 0, 65534).astype("<u2")
         worst = max(worst, float(np.abs(lo + scale * q.astype(np.float64) - s).max()))
         f, pi, pj = key
         dir_bytes += struct.pack("<IIIffff", f, pi, pj, lo, scale,
-                                 float(lev.pages[key].min()), float(lev.pages[key].max()))
+                                 float(s[BORDER:-BORDER, BORDER:-BORDER].min()),
+                                 float(s[BORDER:-BORDER, BORDER:-BORDER].max()))
         payload += q.tobytes()
-    name = f"L{lev.level:02d}.pages"
     with open(out / name, "wb") as fh:
         fh.write(hdr)
         fh.write(dir_bytes)
         fh.write(payload)
-    return {"level": lev.level, "file": name, "pages": len(keys), "quant_err_max_m": worst,
+    return {"level": level, "file": name, "pages": len(keys), "quant_err_max_m": worst,
             "bytes": len(hdr) + len(dir_bytes) + len(payload)}
 
 

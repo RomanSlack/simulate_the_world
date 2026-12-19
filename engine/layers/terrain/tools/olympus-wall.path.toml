@@ -1,0 +1,17 @@
+format = "stw.path/1"
+name = "olympus-wall"
+planet = "wgs84"
+description = "West face study. Cross the rebuilt perimeter, approach the cleft, then retreat along the same camera path."
+
+[[segment]]
+kind = "fly"
+name = "west"
+key = [
+  { t = 0.0, position = [40.65590, -111.77970, 2765.0], heading_deg = 61.0, pitch_deg = -12.0, roll_deg = 0.0, fov_y_deg = 39.0 },
+  { t = 3.0, position = [40.65695, -111.77590, 2695.0], heading_deg = 48.0, pitch_deg = -15.0, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 6.0, position = [40.65786, -111.77406, 2664.0], heading_deg = 40.0, pitch_deg = -23.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+  { t = 9.0, position = [40.65833, -111.77355, 2636.0], heading_deg = 40.0, pitch_deg = -24.0, roll_deg = 0.0, fov_y_deg = 51.0 },
+  { t = 12.0, position = [40.65786, -111.77406, 2664.0], heading_deg = 40.0, pitch_deg = -23.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+  { t = 15.0, position = [40.65695, -111.77590, 2695.0], heading_deg = 48.0, pitch_deg = -15.0, roll_deg = 0.0, fov_y_deg = 43.0 },
+  { t = 18.0, position = [40.65590, -111.77970, 2765.0], heading_deg = 61.0, pitch_deg = -12.0, roll_deg = 0.0, fov_y_deg = 39.0 },
+]

@@ -17,3 +17,11 @@ terrain defaults and distant geometry. Test page borders, parent height error
 (less than 1% of cell width), repeatability, quiet ground and cast shadow
 response to changing sun. Measure on a real v4 patch. Separate offline checks
 from live motion, realism and reference timing gates.
+
+## Second pass, owner direction 2026-12-19
+
+Prioritize Earth-inspired regeneration. Allow relief to depart from the
+survey at any level. Keep v4 and the first experiment for comparison.
+Propagate the new forms to the distant surface, check encoded parent
+error and compare the same flight under changing light. Record the new
+priority in the project principles and landscape goal.

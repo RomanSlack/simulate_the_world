@@ -2,13 +2,19 @@
 
 Owner direction, 2026-12-19. Applies to every large environment. Start on
 Mount Olympus because the owner knows it from the Salt Lake Valley in many
-kinds of light. Keep the current valley view as a regression check.
+kinds of light. Keep the current valley view as a visual quality baseline.
 
-The goal is photorealism at **every distance**, including the transitions.
-Earth measurements give the landscape its identity. A plausible cousin of
-the real mountain is welcome. A perfect survey match is secondary to a
-convincing, internally consistent natural world. Record departures from the
-survey so we can still distinguish measurements from reconstruction.
+**Earth-inspired simulation is the priority.** Start from real landscapes
+and freely regenerate them for maximum photorealism. Ridges can move,
+slabs can split, and a new spire can change the skyline. Agreement with a
+survey is a diagnostic. Judge the result at every distance, in motion and
+under changing light. Preserve the survey as a separate control.
+
+Once a formation exists, every scale and every system must agree on it.
+A new ravine needs a consistent ridge silhouette, drainage, rock exposure,
+vegetation, shadows and ground contact. Derive distant representations from
+the regenerated mountain. Never switch back to a different landscape as
+the camera retreats.
 
 Track one pale slab, the broken rib next to it and the dark cleft between
 them. From the valley at low sun, the cleft interrupts the light. From the
@@ -29,7 +35,7 @@ roughness and shadow of that same face.
   raking across joints from different directions. Check the location and
   movement of cast shadows, the quiet interiors of slabs and the silhouettes
   of broken rock. Repeat under cloud. A permanently dark line fails.
-- Preserve coarse shape and average appearance on retreat. Measure geometry,
+- Preserve the generated shape and average appearance on retreat. Measure geometry,
   normal distributions, coverage, light and frame cost separately. Review
   matched photographs and moving footage with the owner. More high-frequency
   contrast alone does not establish realism.
