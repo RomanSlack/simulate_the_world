@@ -564,8 +564,8 @@ def bordered(lev, key):
     return full
 
 
-def write_level(out, lev):
-    keys = sorted(lev.pages)
+def write_level(out, lev, keys=None):
+    keys = sorted(lev.pages if keys is None else keys)
     hdr = bytearray(b"STWTPG01")
     hdr += struct.pack("<III", lev.level, len(keys), SIDE)
     dir_bytes = bytearray()
