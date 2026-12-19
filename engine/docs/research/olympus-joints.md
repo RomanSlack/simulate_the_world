@@ -536,3 +536,103 @@ for arm in v4n valley-064 valley-broad-090; do
   bench/mountains/render.sh vv014 "out/valley/$arm/vv014"
 done
 ```
+
+## Live valley comparisons on the RTX 4070 SUPER
+
+[Gallery, 55 onward](../../gallery/2026-12-19/index.md). Owner authorised
+the desktop. Used the v4 survey for every pair and a release build of
+apps/stw. Same June or July seasonal albedo within a pair. The cloud
+snapshot for the 21:00 UTC pair is the 2012-06-25T21 boundary layer
+snapshot. The next UTC day's early hours use the engine fallback
+2012-06-25T18. Same fallback within each pair. The photograph poses
+use the mountain benchmark settings, including their aerosol values,
+without clouds. These shared-lock shots establish no timing result.
+
+### Where to regenerate
+
+Unproject every other column and row of frame 58's depth with the
+inverse camera-relative matrix, add the ECEF eye, convert to geodetic
+coordinates and address the L21 pages. Of 27,591 hits above 1,800 m
+and below 4,000 m, the three original squares contained 29.98%.
+The Twin Peaks window alone contained 5.45%. Many visible ridges are
+west of the summit. The `--front` squares cover 66.85% (31.50% in
+the revised Twin Peaks square). These include the quiet ground and
+fade bands. The generator uses fixed Earth addresses regardless of
+where the viewer goes. No camera data enters generation.
+
+At the original Millcreek heading, 4.39% of those high-ground samples
+changed by at least 10 codes in any RGB channel in the 01:45 UTC
+1.30 cut frame against v4, up from 1.74% at strength 0.64. At 21:00 UTC
+the 1.30 result was 8.37%. This measures visibility of the edit only.
+It remains subtle at the original 40 degree vertical FOV.
+
+### What the camera sees
+
+Whole benchmark region, `bench/mountains/score.py`. The two middle
+columns are linear luminance band contrast. The last column measures
+correlation with the photo for the broad band. Both cameras informed
+the earlier offline screening. These are fitting results.
+
+| Camera and terrain | 4 to 16 px | 16 to 64 px | Broad correlation |
+|---|---:|---:|---:|
+| Olympus photo | 0.3406 | 0.2981 | |
+| Survey | 0.3112 | 0.2528 | 0.2076 |
+| Original window, filtered 0.90 | 0.3144 | 0.2656 | 0.2649 |
+| Original window, cuts 0.64 | 0.3159 | 0.2728 | 0.2668 |
+| West slopes, cuts 0.64 | 0.3159 | 0.2725 | 0.2662 |
+| West slopes, ribs alone 1.30 | 0.3189 | 0.2807 | 0.2721 |
+| West slopes, cuts 1.30 | 0.3204 | 0.2898 | 0.2717 |
+| Same at 2.25 px | 0.3187 | 0.2886 | 0.2698 |
+| West Jordan photo | 0.1139 | 0.1064 | |
+| Survey | 0.0725 | 0.0722 | 0.2356 |
+| West slopes, cuts 0.64 | 0.0745 | 0.0731 | 0.2232 |
+| West slopes, ribs alone 1.30 | 0.0756 | 0.0735 | 0.2035 |
+| West slopes, cuts 1.30 | 0.0765 | 0.0737 | 0.1998 |
+
+The full west face scores favour stronger, unfiltered cuts over the
+offline fit. In the archived vv014 region mask, the share of pixels
+with four-frame mean sun visibility below 0.5 grew from 2.98% to 5.37%.
+The fine correlation fell from 0.0263 to 0.0157 and both bands lost
+alignment at West Jordan. The strong cut also raises the exposure-matched
+median luminance ratio on Olympus from 1.12 to 1.14. Keep this as an
+opt-in comparison. Examine the placement of vegetation and the visibility
+of rock in haze before increasing displacement further.
+
+The 2.25 px target drew 72,620 clusters on Olympus versus 22,832
+at 4 px, with slightly worse broad contrast. On Millcreek the counts
+were 25,659 and 8,187. Keep the original 4 px target. The comparison
+uses static shots after 400 warm frames. Moving transitions and the
+10 ms gate remain untested in the valley study.
+
+For three new overlays, checked five two-page-wide L21 squares at
+the three centres, the contact at (949, 8476) and the outside boundary
+at (927, 8475). Across L21 through L23 the maximum decoded shared edge
+mismatch was 4.752 mm. Maximum disagreement between a parent offset
+and its four-child mean was 3.651 mm.
+
+### Reproduce the live comparison
+
+Use the replay loop above with the desktop survey `v4`. On the normal
+render host use the same source for both arms. From engine, under the
+usual low-priority job settings, the following commands generate the
+1.30 overlays. Use the environment's pipeline Python as `STW_PY` and
+an empty destination under `VALLEY_ROOT`. Reruns reuse each manifest.
+
+```sh
+for mode in ridge strong; do
+  opts=()
+  if [ "$mode" = strong ]; then opts=(--joints); fi
+  dst="$VALLEY_ROOT/olympus-0047-valley-$mode"
+  test -f "$dst/index.json" || "$STW_PY" -B layers/terrain/tools/wasatch_valley.py \
+    "$STW_DATA/derived/terrain/v4" "$dst" --front --strength 1.3 "${opts[@]}"
+done
+```
+
+Set `STW_TERRAIN_PAGES` to that destination. Use `--strength 0.64`
+with `--front --joints` for the milder comparison in a separate directory.
+For shots 75 and 76 only, use `--stand 40.701214,-111.858794,133,6.2
+--eye 1.7 --fov 15 --utc 2012-06-26T00:55` in the same Millcreek
+command. For photo comparisons use vv014 and vv001 in the existing
+mountain benchmark. Use `STW_DUMP_LIGHT=4` for the sun visibility and
+camera buffers. Full precision scores are computed on the PPMs before
+JPEG encoding.

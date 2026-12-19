@@ -1,15 +1,62 @@
 # Wasatch from the valley and Mount Olympus
 
+## Start here
+
+[Olympus upper face comparison](74-millcreek-west-face-comparison.jpg)
+
+| Live apps/stw view | Measured v4 | Regenerated west slopes |
+|---|---|---|
+| Original Millcreek, afternoon | [Before](71-millcreek-day-stock.jpg) | [After](72-millcreek-day-strong.jpg) |
+| Original Millcreek, evening | [Before](58-millcreek-late-stock.jpg) | [After](64-millcreek-late-strong.jpg) |
+| Millcreek, tighter lens | [Before](75-millcreek-lens-stock.jpg) | [After](76-millcreek-lens-strong.jpg) |
+| Olympus photo pose | [Before](59-millcreek-vv014-stock.jpg) | [After](63-millcreek-vv014-strong.jpg) |
+| West Jordan | [Before](67-millcreek-vv001-stock.jpg) | [After](68-millcreek-vv001-strong.jpg) |
+
+Look at the dark clefts below the upper-right ridge. The strong
+1.30 cuts bring the west face closer to the photo in broad contrast.
+The change is subtle in the wide view. Gully alignment is worse in
+West Jordan. The middle panel in the comparison strengthens only
+the existing ridges. Watch for remaining speckles on bare walls.
+The evening pairs use the same fallback clouds in both frames.
+
+## Millcreek live captures
+
+Desktop RTX 4070 SUPER, apps/stw, terrain-0047. Each pair uses the same camera and time.
+- [Olympus west face, photo pose vv014 · west slopes, cuts 0.64](78-millcreek-vv014-front.jpg)
+- [West Jordan, photo pose vv001 · west slopes, cuts 0.64](77-millcreek-vv001-front.jpg)
+- [Millcreek toward Olympus, 15 degree lens at 00:55 UTC · west slopes, cuts 1.30](76-millcreek-lens-strong.jpg)
+- [Millcreek toward Olympus, 15 degree lens at 00:55 UTC · v4 survey](75-millcreek-lens-stock.jpg)
+- [Millcreek daytime, 21:00 UTC · west slopes, ribs only 1.30](73-millcreek-day-ridge.jpg)
+- [Millcreek daytime, 21:00 UTC · west slopes, cuts 1.30](72-millcreek-day-strong.jpg)
+- [Millcreek daytime, 21:00 UTC · v4 survey](71-millcreek-day-stock.jpg)
+- [Olympus upper face comparison](74-millcreek-west-face-comparison.jpg) · Evaluation sheet of matching apps/stw crops, survey and two 1.30 versions.
+- [Olympus west face, photo pose vv014 · west slopes, ribs only 1.30](70-millcreek-vv014-ridge.jpg)
+- [West Jordan, photo pose vv001 · west slopes, ribs only 1.30](69-millcreek-vv001-ridge.jpg)
+- [West Jordan, photo pose vv001 · west slopes, cuts 1.30](68-millcreek-vv001-strong.jpg)
+- [West Jordan, photo pose vv001 · v4 survey](67-millcreek-vv001-stock.jpg)
+- [Millcreek evening, 01:45 UTC · west slopes, cuts 1.30 at 2.25 px](66-millcreek-late-strongfine.jpg)
+- [Olympus west face, photo pose vv014 · west slopes, cuts 1.30 at 2.25 px](65-millcreek-vv014-strongfine.jpg)
+- [Millcreek evening, 01:45 UTC · west slopes, cuts 1.30](64-millcreek-late-strong.jpg)
+- [Olympus west face, photo pose vv014 · west slopes, cuts 1.30](63-millcreek-vv014-strong.jpg)
+- [Millcreek evening, 01:45 UTC · west slopes, cuts 0.64](62-millcreek-late-front.jpg)
+- [Olympus west face, photo pose vv014 · Olympus cuts 0.64](61-millcreek-vv014-olympus.jpg)
+- [Olympus west face, photo pose vv014 · Olympus filtered cuts 0.90](60-millcreek-vv014-broad.jpg)
+- [Olympus west face, photo pose vv014 · v4 survey](59-millcreek-vv014-stock.jpg)
+- [Millcreek evening, 01:45 UTC · v4 survey](58-millcreek-late-stock.jpg)
+- [Millcreek sunset, 02:30 UTC · Olympus cuts 0.64](57-millcreek-sunset-olympus.jpg)
+- [Millcreek sunset, 02:30 UTC · Olympus filtered cuts 0.90](56-millcreek-sunset-broad.jpg)
+- [Millcreek sunset, 02:30 UTC · v4 survey](55-millcreek-sunset-stock.jpg)
+
 ## Valley View, offline comparison
 
 [Reference beside the archived engine image](54-olympus-valley-response.jpg) · [Millcreek ridge profiles](53-valley-ridge-check.png)
 
 Compare the long dark clefts on the right of the Olympus photo with
 the scattered marks on the archived face. The curves measure a proposed
-change in direct lighting. The candidate still needs a live capture.
+change in direct lighting. See shots 55 to 78 for the live tests.
 Moderate and stronger cuts in the profile chart use strengths 0.6 and
-1.2. The first Olympus fit at 0.64 overstates fine contrast. The next
-live comparison will include a version at 0.90 with the added cuts
+1.2. The first Olympus fit at 0.64 overstates fine contrast. Shots 56
+and 60 use a version at 0.90 with the added cuts
 softened over about 8 m. The measured fine relief stays in place.
 
 ## Earlier live flight, shelf placement

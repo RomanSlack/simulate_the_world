@@ -307,3 +307,15 @@ views informed the fit. Adding the finer band exposed excessive contrast
 on the west face. Filtering the added relief at 0.90 reduced the two-band
 fit error from 0.0830 to 0.0514. No current render or timing claim. Fifteen
 Python tests passed. Defaults and maturity unchanged.
+
+### 2026-12-19, terrain-0047 live valley test
+
+[Live frames](../../gallery/2026-12-19/index.md) and
+[scorecard](../../docs/research/olympus-joints.md#live-valley-comparisons-on-the-rtx-4070-super).
+The opt-in `--front` squares include 66.85% of sampled high terrain in
+the owner's Millcreek view (29.98% before). At 1.30 with cuts, Olympus
+16 to 64 px contrast went from 0.2528 to 0.2898 against 0.2981 in
+the photo. West Jordan correlation dropped from 0.2356 to 0.1998.
+No default change. Sixteen Python tests passed. Five sampled patches
+across three overlays had at most 4.752 mm shared edge and 3.651 mm
+parent delta error. No budget claim.
