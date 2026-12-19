@@ -56,7 +56,7 @@ def test_encoded_rim_and_page_edges(tmp_path, monkeypatch):
     j, i = np.mgrid[:3*P, :3*P]
     h = 2560 + 0.9 * i + np.sin(j * 1.7) * np.cos(i * 0.4)
     fine = oj.reconstruct(h)[1]
-    for level, a in ((24, oj.reduce2(fine)), (25, fine)):
+    for level, a in ((24, oj.reduce2(fine)), (25, fine), (26, oj.expand(fine))):
         oj.write_patch(tmp_path, level, a, h)
         _, errors = check_level(tmp_path, level, h)
         assert max(errors.values()) < 0.003
@@ -206,6 +206,11 @@ def test_split_stone(monkeypatch):
     np.testing.assert_allclose(coarse[:P+8], h[:P+8], atol=1e-9, rtol=0)
     np.testing.assert_allclose(of.split_stone(h*0.1), oj.expand(oj.expand(oj.expand(h*0.1))))
     np.testing.assert_array_equal(of.split_stone(h), fine)
+    # The reduced L23 surface, including the material removed by cuts,
+    # supplies the data trace against which we fit the L26 boundary.
+    oj.fit_rim(fine, coarse, 8)
+    np.testing.assert_array_equal(oj.reduce2(oj.reduce2(oj.reduce2(fine)))[P:-P, P:-P],
+                                  coarse[P:-P, P:-P])
 
 
 def test_coarser_odd_origin():

@@ -96,14 +96,16 @@ OctaveSeed3 qz_seed(uint slot)
 // A chipped edge between neighbouring cores in the rock volume. The gap in
 // squared distance divided by twice their separation is distance to the
 // bisector. Project its gradient into the actual cliff below.
-void rock_chips(QzIn i, float crust, float body, inout float tone, inout float3 grad)
+void rock_chips(QzIn i, float crust, float body, float3 warp, inout float tone, inout float3 grad)
 {
     float weight = qz_w(0.125, i.fp);
     if (weight == 0.0) return;
     OctaveSeed3 seed = qz_seed(QZ_SLOT_WIGGLE);
-    uint3 c = asuint(i.q.p) + seed.off;
+    // Carry the displacement into the integer cell before the search.
+    float3 shift = i.q.sub + 64.0 * warp;
+    uint3 c = asuint(i.q.p + int3(floor(shift))) + seed.off;
     uint3 cell = c >> 6u;
-    float3 f = (float3(c & 63u) + i.q.sub) / 64.0;
+    float3 f = (float3(c & 63u) + frac(shift)) / 64.0;
     float3 first = 0.0, second = 0.0;
     float a = 10.0, b = 10.0;
     float tint = 0.0;
@@ -130,11 +132,11 @@ void rock_chips(QzIn i, float crust, float body, inout float tone, inout float3 
     }
     float inv = rsqrt(dot(second - first, second - first));
     float edge = 0.5 * (b - a) * inv;
-    float fracture = smoothstep(-0.25, 0.32, body + crust);
+    float fracture = smoothstep(-0.15, 0.40, body + crust + 0.6 * warp.x);
     float bevel = 1.0 - smoothstep(0.0, 0.14, edge);
     float resolved = qz_w(0.045, i.fp);
-    grad += (second - first) * inv * (0.95 * bevel * fracture * resolved);
-    tone *= 1.0 + weight * (0.14 * tint + 0.48 * resolved * fracture * (0.32 - bevel));
+    grad += (second - first) * inv * (0.46 * bevel * fracture * resolved);
+    tone *= 1.0 + weight * (0.09 * tint + 0.36 * resolved * fracture * (0.335 - bevel));
 }
 
 // Experimental near quartzite for the regenerated surface. The mesh supplies
@@ -154,6 +156,7 @@ QzOut weathered_quartzite(QzIn i)
     // Narrow partings left by granular loss. Use the derivative of the same
     // field for normal relief. The narrowest features fade before the grain.
     float tone = 1.0;
+    float3 warp = float3(crust, -crust, 0.0) * 0.28;
     // Two extra fine octaves from the same layer seed. No new buffer slots.
     OctaveSeed3 root = qz_seed(QZ_SLOT_RELIEF);
     for (uint w = 1u; w <= 8u; w++)
@@ -166,6 +169,9 @@ QzOut weathered_quartzite(QzIn i)
             if (w < 3u) seed = noise3_octave_seed(uint4(root.s, root.off.x), w, QZ_S_RELIEF);
             else seed = qz_seed(QZ_SLOT_RELIEF + w - 3u);
             float4 r = gnoise3(i.q, w, seed);
+            // Fold bands at different orientations into the parting.
+            float3 dir = w % 3u == 0u ? float3(1, -1, 0) : (w % 3u == 1u ? float3(0, 1, 1) : float3(1, 0, -1));
+            warp += dir * r.x * weight * min(0.4, 1.3 * cell);
             float2 shape = float2(r.x, 1.0);
             float sharp = qz_w(0.3 * cell, i.fp);
             shape = lerp(shape, noise3_transform(T_BILLOW, r.x), 0.55 * sharp);
@@ -175,7 +181,7 @@ QzOut weathered_quartzite(QzIn i)
             tone += weight * (w >= 6u ? 0.12 : 0.23) * shape.x;
         }
     }
-    rock_chips(i, crust, mineral_body, tone, o.grad);
+    rock_chips(i, crust, mineral_body, warp, tone, o.grad);
     float iron = clamp(mineral_body + crust * 0.5, -1.0, 1.0);
     o.ratio = mineral * tone * (1.0 + float3(0.12, -0.02, -0.24) * iron);
     return o;
