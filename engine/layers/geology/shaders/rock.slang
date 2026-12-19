@@ -108,7 +108,7 @@ void rock_chips(QzIn i, float crust, float body, float3 warp, inout float tone, 
     float3 f = (float3(c & 63u) + frac(shift)) / 64.0;
     float3 first = 0.0, second = 0.0;
     float a = 10.0, b = 10.0;
-    float tint = 0.0;
+    float3 facet = 0.0;
     for (int k = 0; k < 27; ++k)
     {
         int3 offset = int3(k % 3, k / 3 % 3, k / 9) - 1;
@@ -122,7 +122,7 @@ void rock_chips(QzIn i, float crust, float body, float3 warp, inout float tone, 
             second = first;
             a = r;
             first = d;
-            tint = float(h.x & 255u) / 127.5 - 1.0;
+            facet = float3(h & 255u) / 127.5 - 1.0;
         }
         else if (r < b)
         {
@@ -132,11 +132,14 @@ void rock_chips(QzIn i, float crust, float body, float3 warp, inout float tone, 
     }
     float inv = rsqrt(dot(second - first, second - first));
     float edge = 0.5 * (b - a) * inv;
-    float fracture = smoothstep(-0.15, 0.40, body + crust + 0.6 * warp.x);
+    float fracture = smoothstep(-0.28, 0.36, body + crust + 0.6 * warp.x);
     float bevel = 1.0 - smoothstep(0.0, 0.14, edge);
     float resolved = qz_w(0.045, i.fp);
-    grad += (second - first) * inv * (0.46 * bevel * fracture * resolved);
-    tone *= 1.0 + weight * (0.09 * tint + 0.36 * resolved * fracture * (0.335 - bevel));
+    grad += (second - first) * inv * (0.78 * bevel * fracture * resolved);
+    // Keep a face almost planar between adjacent breaks. Fade the tilt
+    // with the edge so it cannot leave a line as the footprint grows.
+    grad += 0.28 * resolved * fracture * facet;
+    tone *= 1.0 + weight * (0.18 * facet.x + 0.66 * resolved * fracture * (0.335 - bevel));
 }
 
 // Experimental near quartzite for the regenerated surface. The mesh supplies
@@ -151,7 +154,7 @@ QzOut weathered_quartzite(QzIn i)
     // Symmetric patch coverage preserves the measured 50/50 end member.
     float mineral_body = qz_octave(i.q, 8u, QZ_SLOT_LICHEN + 1u, i.fp).x;
     float crust = qz_octave(i.q, 6u, QZ_SLOT_LICHEN, i.fp).x;
-    float cover = 0.32 + 0.36 * smoothstep(-0.4, 0.4, 0.5 * mineral_body + crust);
+    float cover = 0.27 + 0.46 * smoothstep(-0.28, 0.28, 0.5 * mineral_body + crust);
     float3 mineral = lerp(QZ_BARE, QZ_LICHEN, cover);
     // Narrow partings left by granular loss. Use the derivative of the same
     // field for normal relief. The narrowest features fade before the grain.
@@ -175,15 +178,15 @@ QzOut weathered_quartzite(QzIn i)
             float2 shape = float2(r.x, 1.0);
             float sharp = qz_w(0.3 * cell, i.fp);
             shape = lerp(shape, noise3_transform(T_BILLOW, r.x), 0.55 * sharp);
-            float slope = weight * (w <= 4u ? 0.095 : 0.06);
+            float slope = weight * (w <= 3u ? 0.095 : 0.027);
             o.grad += slope * cell * 256.0 * shape.y * r.yzw;
             o.sigma2 += slope * slope;
-            tone += weight * (w >= 6u ? 0.12 : 0.23) * shape.x;
+            tone += weight * (w >= 6u ? 0.11 : 0.31) * shape.x;
         }
     }
     rock_chips(i, crust, mineral_body, warp, tone, o.grad);
     float iron = clamp(mineral_body + crust * 0.5, -1.0, 1.0);
-    o.ratio = mineral * tone * (1.0 + float3(0.12, -0.02, -0.24) * iron);
+    o.ratio = mineral * tone * (1.0 + float3(0.23, -0.02, -0.37) * iron);
     return o;
 }
 
