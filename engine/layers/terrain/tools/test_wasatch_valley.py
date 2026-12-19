@@ -34,10 +34,11 @@ def test_shared_coarse_page(tmp_path):
     assert h[9, 8] == 2250
 
 
-def test_regional_levels(tmp_path, monkeypatch):
+@pytest.mark.parametrize("front", [False, True])
+def test_regional_levels(tmp_path, monkeypatch, front):
     src, out = tmp_path / "survey", tmp_path / "study"
     src.mkdir()
-    monkeypatch.setattr(valley, "WINDOWS", {"test": (938, 8478, 2), "other": (991, 8460, 2)})
+    monkeypatch.setattr(valley, "FRONT" if front else "WINDOWS", {"test": (938, 8478, 2), "other": (991, 8460, 2)})
     levels = []
     for level in (21, 22, 23):
         s = 2**(level - 21)
@@ -48,12 +49,13 @@ def test_regional_levels(tmp_path, monkeypatch):
                 base.pages[bp.FACE, 938*s+a, 8478*s+b] = 2500 + 4*(a*P+x)/s + 10*np.cos((b*P+y)/(5*s))
         levels.append(bp.write_level(src, base))
     (src / "index.json").write_text(json.dumps({"levels": levels}))
-    valley.build(src, out, 0.9, True, "test", broad=True)
+    valley.build(src, out, 0.9, True, "test", broad=True, front=front)
     with pytest.raises(FileExistsError):
-        valley.build(src, out, 0.9, True, "test", broad=True)
+        valley.build(src, out, 0.9, True, "test", broad=True, front=front)
     prev = None
     manifest = json.loads((out / "index.json").read_text())
     assert manifest["study"]["peaks"] == ["test"]
+    assert manifest["study"]["front"] is front
     for row in manifest["levels"]:
         level = row["level"]
         s = 2**(level-21)
