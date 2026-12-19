@@ -112,7 +112,11 @@ impl PageStore {
         let mut levels = BTreeMap::new();
         for l in index["levels"].as_array().ok_or("index.json: no levels")? {
             let file = root.join(l["file"].as_str().ok_or("level without file")?);
-            let lp = read_level(&file)?;
+            let mut lp = read_level(&file)?;
+            if let Some(overlay) = l.get("overlay") {
+                let patch = read_level(&root.join(overlay.as_str().ok_or("invalid terrain overlay")?))?;
+                replace_pages(&file, &mut lp, patch)?;
+            }
             levels.insert(lp.level, lp);
         }
         Ok(PageStore { root: root.to_path_buf(), levels, index })
@@ -212,9 +216,70 @@ fn read_level(path: &Path) -> Result<LevelPages, String> {
     Ok(LevelPages { level, dir, index, map: Arc::new(map), start })
 }
 
+/// Apply complete replacement pages once, before publishing the store. The CPU,
+/// GPU uploader and asynchronous page loader then read the same immutable bytes.
+#[allow(unsafe_code)]
+fn replace_pages(path: &Path, base: &mut LevelPages, patch: LevelPages) -> Result<(), String> {
+    if patch.level != base.level || patch.index.len() != patch.dir.len() {
+        return Err("wrong terrain overlay level or duplicate page".into());
+    }
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    // SAFETY: same immutable source as read_level. Writes are private to this mapping.
+    let mut map = unsafe { memmap2::MmapOptions::new().map_copy(&file) }.map_err(|e| e.to_string())?;
+    let size = (SIDE * SIDE * 2) as usize;
+    for (i, &d) in patch.dir.iter().enumerate() {
+        let key = (d.face, d.pi, d.pj);
+        let n = *base.index.get(&key).ok_or_else(|| format!("no base page for {key:?}"))? as usize;
+        base.dir[n] = d;
+        let dst = base.start + n * size;
+        let src = patch.start + i * size;
+        map[dst..dst + size].copy_from_slice(&patch.map[src..src + size]);
+    }
+    base.map = Arc::new(map.make_read_only().map_err(|e| e.to_string())?);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_changes_both_read_paths_without_writing_the_source() {
+        let root = std::env::temp_dir().join(format!("stw-olympus-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let write = |name: &str, level: u32, pages: &[u32], value: u16| {
+            let mut data = b"STWTPG01".to_vec();
+            for word in [level, pages.len() as u32, SIDE] {
+                data.extend(word.to_le_bytes());
+            }
+            for &i in pages {
+                for word in [4, i, 0, (value as f32).to_bits(), 1.0f32.to_bits(), 0, 0] {
+                    data.extend(word.to_le_bytes());
+                }
+            }
+            data.extend(value.to_le_bytes().repeat(pages.len() * (SIDE * SIDE) as usize));
+            std::fs::write(root.join(name), data).unwrap();
+        };
+        write("base", 23, &[1, 2], 10);
+        write("rock", 23, &[2], 30);
+        std::fs::write(root.join("index.json"), r#"{"levels":[{"file":"base","overlay":"rock"}]}"#).unwrap();
+        let store = PageStore::open(&root).unwrap();
+        for (pi, value) in [(1, 10u16), (2, 30)] {
+            let key = PageKey { level: 23, face: 4, pi, pj: 0 };
+            assert_eq!(store.get(key).unwrap().h_at(0, 0), 2.0 * f64::from(value));
+            let (map, range) = store.page_range(key).unwrap();
+            assert_eq!(&map[range][..2], &value.to_le_bytes());
+        }
+        drop(store);
+        let base = read_level(&root.join("base")).unwrap();
+        assert_eq!(base.dir[1].offset, 10.0);
+        assert_eq!(&base.map[base.start..], 10u16.to_le_bytes().repeat(2 * (SIDE * SIDE) as usize));
+        for (level, pages) in [(22, &[2][..]), (23, &[3]), (23, &[1, 1])] {
+            write("rock", level, pages, 30);
+            assert!(PageStore::open(&root).is_err());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     /// terrain-0021: mapped samples equal the file's little-endian u16 read the old way
     /// (first, middle and last page of every level).
