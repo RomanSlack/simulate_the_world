@@ -240,3 +240,19 @@ def test_overlay_crosses_borders(tmp_path):
 
 if __name__ == "__main__":
     print(json.dumps(scores(Path(sys.argv[1]), Path(sys.argv[2])), indent=2))
+
+
+def test_supported_blocks_and_narrow_peaks():
+    edge = 8 * (P + 12)
+    h = np.full((2*edge + 192,)*2, 2500.0)
+    np.testing.assert_array_equal(of.settle_blocks(h.copy()), h)
+    a = h[edge:-edge, edge:-edge]
+    a[:, 96:] += np.arange(96) * 0.45
+    a[45, 36] += 2
+    z = of.settle_blocks(h.copy())
+    np.testing.assert_array_equal(of.settle_blocks(h.copy()), z)
+    delta = z - h
+    assert delta[edge+45, edge+36] < -1.5
+    assert delta[edge+96:edge+160, edge+66:edge+92].max() > 0.15
+    np.testing.assert_array_equal(delta[:, edge+120:], 0)
+    np.testing.assert_array_equal(delta[:edge], 0)

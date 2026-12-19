@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import gaussian_filter, map_coordinates
+from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
 import olympus_joints as oj
 from olympus_joints import P, PI, PJ, bp
@@ -112,6 +112,45 @@ def split_stone(h):
     return h
 
 
+def settle_blocks(h):
+    """Break narrow pinnacles and seat angular fragments on supported benches."""
+    edge = 8 * (P + 12)
+    a = h[edge:-edge, edge:-edge]
+    # Opposed neighbours distinguish an isolated spike from a steep plane.
+    # Preserve wide ridges. The untouched margin keeps the page fit intact.
+    z = a[4:-4, 4:-4]
+    peak = np.minimum(np.minimum(z - a[:-8, 4:-4], z - a[8:, 4:-4]),
+                      np.minimum(z - a[4:-4, :-8], z - a[4:-4, 8:]))
+    z -= np.maximum(peak - 0.24, 0)
+    bed = gaussian_filter(a, 3)
+    dj, di = np.gradient(bed)
+    de, dn = [u * di + v * dj for u, v in np.linalg.inv(oj.axes().T / 8)]
+    slope = np.hypot(de, dn)
+    # The amount of material available follows nearby steep source rock.
+    source = maximum_filter(slope, size=65)
+    support = oj.smooth((source - 0.85) / 0.8) * oj.smooth((1.05 - slope) / 0.55)
+    # Integer addresses choose the candidates. Only their exposed height
+    # varies with local support. Combine overlapping fragments by union.
+    for step in (16, 8):
+        y, x = np.mgrid[step:len(a)-2*step:step, step:len(a)-2*step:step]
+        key = oj.rock_hash(((y + PJ*P*8 + 96) << 32) | (x + PI*P*8 + 96), 12 + step)
+        y += (key % step).astype(int)
+        x += ((key >> 8) % step).astype(int)
+        radius = step * (0.24 + 0.32 * ((key >> 16) & 255) / 255)
+        angle = ((key >> 24) & 255) * (np.pi / 256)
+        c, s = np.cos(angle) / radius, np.sin(angle) / radius
+        top = support[y, x] * radius * (0.06 + 0.04 * ((key >> 32) & 255) / 255)
+        for j in range(-step//2, step//2+1):
+            for i in range(-step//2, step//2+1):
+                u, v = i*c + j*s, j*c - i*s
+                face = np.maximum(np.abs(u), np.maximum(1.4*np.abs(v), 0.8*np.abs(u-v)))
+                shape = np.minimum(0.85 + 0.23*u - 0.15*v, 2.4*(1-face))
+                base = bed[y, x] + 0.4 * (i*di[y, x] + j*dj[y, x])
+                cell = a[y+j, x+i]
+                a[y+j, x+i] = np.maximum(cell, np.minimum(base + top*shape, cell + top*np.maximum(shape, 0)))
+    return h
+
+
 def overlay(src, out, row, i, j, delta):
     """Apply the same cell delta to every stencil that reads it, including
     neighbouring page borders. Keep untouched pages in the base file.
@@ -153,7 +192,7 @@ def build(src, out):
         raise ValueError("Expected original terrain pages through L23")
     out.mkdir(parents=True, exist_ok=False)
     i, j = PI * P, PJ * P
-    fine = split_stone(h + formations(h))
+    fine = settle_blocks(split_stone(h + formations(h)))
     l25 = oj.reduce2(fine)
     l24 = oj.reduce2(l25)
     rebuilt = oj.reduce2(l24)
