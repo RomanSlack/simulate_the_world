@@ -444,6 +444,37 @@ small v4 page checks at the three centres (two L21 pages per side)
 gave a worst shared edge mismatch of 4.57 mm and a worst change in
 parent mismatch of 3.59 mm across L21 through L23.
 
+### Check the finer band before choosing a strength
+
+The first cut at 0.64 matched the broader band on both Olympus views
+but made the west face too busy in the direct-light estimate. Add a
+second comparison using 3 and 9 sample box means (roughly 8 to 32 px).
+The output arrays list the finer band first. Weight both bands and both
+Olympus views equally.
+
+| View and band | Photo / archive | Cuts 0.64 | Filtered cuts 0.90 |
+|---|---:|---:|---:|
+| West face, fine | 1.015 | 1.180 | 1.093 |
+| West face, broad | 1.206 | 1.205 | 1.160 |
+| West Jordan, fine | 1.207 | 1.194 | 1.161 |
+| West Jordan, broad | 1.150 | 1.150 | 1.165 |
+| RMS error across four ratios | | 0.0830 | 0.0514 |
+
+The broad option filters only the added displacement with a Gaussian
+of sigma two L21 cells (about 8 m) after the slope and elevation mask.
+Restore quiet ground before fading out the boundary. Filtering before
+that mask yielded 0.0548 at 0.90. Neither ordering solves the fine
+overshoot. The west face loses some broad contrast and West Jordan
+loses some fine contrast. Render the original survey and both candidates
+before picking one. Both views were used for fitting.
+
+In the isolated Millcreek projection, the Olympus ridge moved 0.705 px
+RMS and 2.377 px peak with 0.64. With the filtered 0.90 it moved 0.898 px
+RMS and 2.596 px peak. Max absolute height change across the Olympus
+window dropped from 18.28 to 16.68 m. The small v4 centre checks across
+three mountains with filtering reached 5.08 mm at shared edges and
+4.05 mm in parent delta mismatch. These are offline checks only.
+
 ### Replay
 
 From engine with the pipeline environment and the archived pairs on disk,
@@ -464,7 +495,10 @@ p=$STW_DATA/derived/terrain
 test -f "$p/valley-064/index.json" || /workspace/venv-pipe/bin/python -B \
   layers/terrain/tools/wasatch_valley.py "$p/v4n" "$p/valley-064" \
   --strength 0.64 --joints --peak olympus
-for arm in v4n valley-064; do
+test -f "$p/valley-broad-090/index.json" || /workspace/venv-pipe/bin/python -B \
+  layers/terrain/tools/wasatch_valley.py "$p/v4n" "$p/valley-broad-090" \
+  --strength 0.9 --joints --broad --peak olympus
+for arm in v4n valley-064 valley-broad-090; do
   export STW_TERRAIN_PAGES="$p/$arm"
   for utc in 2012-06-25T21:00 2012-06-26T01:45; do
     dir="out/valley/$arm/$utc"

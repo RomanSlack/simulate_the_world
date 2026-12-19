@@ -8,7 +8,9 @@ Compare the long dark clefts on the right of the Olympus photo with
 the scattered marks on the archived face. The curves measure a proposed
 change in direct lighting. The candidate still needs a live capture.
 Moderate and stronger cuts in the profile chart use strengths 0.6 and
-1.2. The next Olympus comparison uses 0.64.
+1.2. The first Olympus fit at 0.64 overstates fine contrast. The next
+live comparison will include a version at 0.90 with the added cuts
+softened over about 8 m. The measured fine relief stays in place.
 
 ## Earlier live flight, shelf placement
 

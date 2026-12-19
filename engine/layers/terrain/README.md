@@ -303,5 +303,7 @@ finer measured relief and rebuilding coarse offsets. On Olympus at
 strength 0.64, the ratio of direct-light contrast to original direct
 light was 1.205 at vv014 and 1.150 at vv001. The corresponding ratios
 in the photos versus archived captures were 1.206 and 1.150. Both
-views informed the fit. No current render or timing claim. Fourteen
+views informed the fit. Adding the finer band exposed excessive contrast
+on the west face. Filtering the added relief at 0.90 reduced the two-band
+fit error from 0.0830 to 0.0514. No current render or timing claim. Fifteen
 Python tests passed. Defaults and maturity unchanged.
