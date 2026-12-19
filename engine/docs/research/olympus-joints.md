@@ -120,7 +120,7 @@ angles, before deciding whether to expand the patch. Measure p99 separately.
 
 ## Regenerating the mountain
 
-The second study allows a different skyline. Keep the survey on disk and
+The second study (18fe7ecd) allows a different skyline. Keep the survey on disk and
 replace height pages for a single launch. The measured pyramid used by this
 build ends at L23. Reject a second overlay or previously refined input.
 
@@ -226,3 +226,158 @@ Two exclusive L40S terrain quick runs passed pose and repeatability checks
 on all three paths. Both rejected timing with clock_never_warm and
 clock_not_ok and warned cpu_loaded. Desktop usage unknown. These generic
 paths do not measure frame cost on this wall. No reference gate yet.
+
+## Last metres, L26 and moving gaps
+
+The owner rejected the earlier close appearance. Trial 95c8afb3 cut
+angular joints at L26, roughly 13 cm horizontally. Continuous parallel
+cuts made a repeated grid at 116 m. Trial 49bc24da uses 3D variations in
+resistance to bend and interrupt the cuts. A joint can lower a whole L23
+cell. Regenerate L25 through L23 by successive restriction before
+propagating the displacement upward. L16 changed in this run. The
+original L23 tool and joint control remain available.
+
+On the v4n patch, maximum decoded L24, L25 and L26 parent errors were
+1.617, 1.003 and 0.777 mm. The worst shared and outer vertex errors over
+those levels were 0.982 and 0.966 mm. The largest parent mismatch from
+L17 to L23 was 21.49 mm. For L26 the comparison predicts a smooth child
+from the L25 joint control. The new surface differed by 1.136 m RMS,
+and 10.46% of the CPU shadow samples changed at 5°. L26 supplies heights
+to the terrain and normal tiles. At higher vertex levels the engine still
+adds procedural detail.
+
+### Loading
+
+The temporary surface used for missing nearby tiles is pushed below the
+eye (terrain-0020). At a cliff this may lower an actual wall. Leave that
+safety rule intact. Request children of visible leaves shortly before the
+projected size crosses the split threshold, using the level V+1 page
+already probed by terrain-0026 when present. The integration branch
+(f69836e6) tried early requests at walking distance below page resolution.
+This experiment also handles the transition between measured page levels.
+
+On the wall path with a 2 s hold, 100 steps/s, 1280x720 and 2.25 px,
+count path frames 200 through 2000. The band is the fraction of the split
+threshold at which requests start. Counts are from single L40S runs.
+
+| Preload band | Frames with near fallback | Peak near fallback | Frames with any fallback | Mean generated per frame | Frames with eviction |
+|---|---:|---:|---:|---:|---:|
+| Off | 197 | 324 | 901 | 55.54 | 0 |
+| 82% | 0 | 0 | 1768 | 69.00 | 18 |
+| 93% | 2 | 1 | 893 | 57.13 | 0 |
+| 90% | 0 | 0 | 893 | 58.12 | 0 |
+
+Keep 90% opt-in. No capped frames or overflows in these four trials.
+The additional generation and residency count against the budget. These
+counts do not measure holes elsewhere or prove perceptual continuity.
+
+### Appearance
+
+The long dark scratches were partly in the previous material. Vertical
+streaks also appeared with the rock material disabled. The optional slope
+filter reduces horizontal height noise below L26 by 1/(1+4 slope²) on
+both CPU and GPU. This reduces stretching along steep faces. The finer
+grain and chip response in geology uses the 3D planet-fixed lattice and
+the existing terrain normal. The measured map and coverage model do not
+yet follow the new geometry. [Proposed ADR 0084](../decisions/0084-olympus-weathered-rock.md).
+
+At the end of the close approach (frame 600, 01:40 UTC), convert the
+settled JPEG to 8-bit luma, blur with a Gaussian of sigma 1 pixel and
+divide the horizontal RMS gradient by the vertical RMS gradient. The
+original response on the new L26 geometry measured 2.88. Finer grain
+measured 1.99, adding the slope filter gave 1.69 and the broken edges
+gave 1.67. This is a directional diagnostic. A lower ratio can also be
+caused by horizontal lines. It is not a realism score.
+
+The 2.25 px recordings use 2012-06-26 00:55 UTC. In the close recording,
+18 frames initially used stale data for at least one nearby draw. All 18
+were in the first 1.54 s of motion. Missing near nodes stayed at zero.
+An early request for an absent child cannot refresh an already resident
+child built from an older page. A trial that also stamped and requested
+these children stalled at graph frame 24 on a cold start. Reverted.
+The last sample reported overflow 2 and 4,748 stale draws. The cause is
+unconfirmed. Both quick layer runs at ab329317 repeated all three paths
+but failed the L40S clock checks. CPU load was high. Desktop use unknown.
+
+### Replay current build
+
+The earlier formation table describes commit 18fe7ecd. For the current
+study use a fresh output and run the following from engine in the remote
+environment. The source on the L40S is v4n. Run the same command with
+the close path and frames 200,400,600. To reproduce the sunset comparison,
+switch only the UTC value to 2012-06-26T01:40.
+
+```sh
+p=$STW_DATA/derived/terrain
+py=/workspace/venv-pipe/bin/python
+tools=layers/terrain/tools
+nice -n 19 "$py" -B "$tools/olympus_formations.py" "$p/v4n" "$p/0047-rebuild"
+export STW_TERRAIN_PAGES="$p/0047-rebuild"
+export STW_TERRAIN_PRELOAD_SPLITS=1 STW_TERRAIN_SLOPE_FILTER=1
+export STW_QZ_WEATHERED=1 STW_ROCK_FLAT=1 STW_QZ_OFF=190
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" --headless \
+  --path "$tools/olympus-wall.path.toml" --size 1920x1080 --target-px 2.25 \
+  --debug-levels --warm 250 --shots 600,900 --shots-dir out/olympus-wall \
+  --no-hud --rock --materials analytic --near-shadows --sky-vis --taa on \
+  --utc 2012-06-26T00:55 --aod 0.05 --response dorf --wb d65 \
+  --no-vignetting --look agx --forest
+```
+
+The 720p settled stills use 1.5 px and 400 warm frames. Movies use 720p,
+a 2 s hold and the same cadence as clips 19 and 20 above. For numerical
+comparisons use the original joint-only output as the first argument to
+test_olympus_joints.py and the L26 study as the second. Build both on
+the same measured source. Do not mix the older v4 control with v4n.
+
+### Shelf placement
+
+Compare the terrain at 15508f10 and bdbc94bb. Both use the reduced
+mid-scale bump and tilted 25 cm mineral facets in geology. At 01:40 UTC
+the gradient ratio fell from 1.67 to 1.60 on the same close shot. A trial
+with patchy weathering alone scored 1.59 but made the cliff cloudy.
+Enabling the existing global micro talus recipe left the wall streaks
+and spread grains onto steep slopes. Leave that pass off for these trials.
+
+The new L26 data clips local points that rise above all four axial
+neighbours four cells away, allowing 24 cm of relief. It then generates
+two sets of tilted block caps on an 8 and 16 cell lattice. Integer hashes
+pick offsets, dimensions and rotation. A smoothed slope limits exposed
+height and the steepest nearby terrain within a 65 by 65 cell square
+provides a proxy for the supply of rock. This is a placement heuristic.
+It adds volume, has no transport or collision solver and cannot leave
+space underneath a block. The previous thermal pass conserves height
+separately. Both stages run before the coarser pages are reconstructed.
+
+| Decoded v4n patch | Before | With shelf blocks |
+|---|---:|---:|
+| Samples over 40 cm above all four neighbours four cells away | 28 | 0 |
+| Maximum excess in this check | 695 mm | 382 mm |
+| L26 parent error, max | 0.777 mm | 0.777 mm |
+| L26 rim error, max | 0.836 mm | 0.764 mm |
+| L26 CPU shadow samples changed from the joint control at 5° | 10.46% | 13.32% |
+
+1,070,763 of 9,437,184 cells rose over 10 cm. Maximum added height
+was 1.041 m. These are cells, not counts of boulders. The peak check
+misses narrow ridges, stretched shading and cliffs. Do not treat it as
+evidence that the spire appearance has gone away.
+
+[Gallery 51 and 52](../../gallery/2026-12-19/index.md) use
+`olympus-shelf.path.toml`. The camera is deliberately over the strongest
+24 by 24 cell mean uplift within 25 m of the close turnaround, sampled
+every eight cells. This is a stress case. The original wall path has
+much less change near its turnaround. The shelf stills use frames
+0,200,400, 1280 by 720, 1.5 px and 240 warm frames. Movie 52 uses 2.25 px,
+step 2 and 50 fps playback. It starts cold. Near fallback affected 18
+of 401 recorded frames, near missing 7, overflow 3 and capping 1.
+All were in the first 0.52 s. No evictions or guard violations.
+Films 45 are the previous geometry and material at ab329317.
+
+Current pod directories under `$STW_DATA/derived/terrain` are
+`olympus-0047-forms5` (before blocks) and `olympus-0047-forms6` (after).
+The replay command above builds forms6 with current sources. Rebuild
+the older overlay with 15508f10 in a separate output for comparison.
+The selected shelf has visible contact shadows but the blocks merge
+into soft ground. Next test independent rigid fragments in terrain-micro
+using stable terrain support at the fragment centre. Check exposed
+undersides, motion and silhouette on the original wall and an unselected
+ledge before extending coverage.

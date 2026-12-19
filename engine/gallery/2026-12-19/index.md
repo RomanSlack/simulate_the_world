@@ -1,8 +1,45 @@
 # Mount Olympus, west face
 
-## Watch the approach
+## Latest live flight, shelf placement
 
-[Latest flight](20-olympus-forms3.mp4) · [Regenerated at 1.5 px](19-olympus-forms3.mp4) · [Measured at 1.5 px](19-olympus-stock.mp4)
+[Descend from 10 m to 2 m and return](52-olympus-shelf.mp4) · [Before](51-shelf5-shot-00200.jpg) · [After](51-shelf6-shot-00200.jpg)
+
+Pause at 2 s for the ledge edges and 4 s for the closest pass. This
+shelf has a strong placement change. The first 0.52 s includes loading.
+The original [wall](50-blockswall-26T00-55-shot-00900.jpg) still has
+vertical lines and the [closest face](50-blocks-26T00-55-shot-00600.jpg)
+shows very little placement change. These blocks are part of the height
+field. They still merge into the slope.
+
+## Earlier live flights, before shelf placement
+
+[Approach from the ridge](45-olympus-wall.mp4) · [Last 11 metres](45-olympus-close.mp4)
+
+Both clips use the same 00:55 UTC sunlight and meet at the same camera.
+Pause the approach at 9 s, then start the close flight. At 6 s the close
+camera reaches 1.5 m above the ground. Videos are local in the two live
+galleries. The links below are stills from the engine.
+
+| Height above surface | 00:55 UTC | 01:40 UTC |
+|---|---|---|
+| 267 m | [Ridge](44-face-26T00-55-shot-00300.jpg) | [Ridge](44-face-26T01-40-shot-00300.jpg) |
+| 116 m | [Wall](44-face-26T00-55-shot-00600.jpg) | [Wall](44-face-26T01-40-shot-00600.jpg) |
+| 11 m | [Cleft](44-face-26T00-55-shot-00900.jpg) | [Cleft](44-face-26T01-40-shot-00900.jpg) |
+| 5.1 m | [Slab](43-break-26T00-55-shot-00200.jpg) | [Slab](43-break-26T01-40-shot-00200.jpg) |
+| 3.1 m | [Joint](43-break-26T00-55-shot-00400.jpg) | [Joint](43-break-26T01-40-shot-00400.jpg) |
+| 1.5 m | [Grain](43-break-26T00-55-shot-00600.jpg) | [Grain](43-break-26T01-40-shot-00600.jpg) |
+
+For the same L26 surface and late sun at 1.5 m compare the
+[prior response](30-detail-0-shot-00600.jpg),
+[first crust](31-detail-1-shot-00600.jpg),
+[terrain filter](34-steep-1-shot-00600.jpg),
+[straight chips](40-chip-26T01-40-shot-00600.jpg) and
+[broken edges](43-break-26T01-40-shot-00600.jpg).
+The chips are a shading experiment. They do not extend the physical mesh.
+
+## Previous rockfall trial
+
+[Earlier flight](20-olympus-forms3.mp4) · [Regenerated at 1.5 px](19-olympus-forms3.mp4) · [Measured at 1.5 px](19-olympus-stock.mp4)
 
 The local videos follow the same 18 second route. Compare the two 1.5 px
 flights at 6 s for the new ribs and 9 s for the cleft. The latest flight
@@ -82,3 +119,131 @@ two sun angles. Compare only within matched cameras and material settings.
 - [19-olympus-forms3.mp4](19-olympus-forms3.mp4) | Local live apps/stw capture on L40S, tilted beds with rockfall, 100 Hz path, 50 fps playback after a 2 s hold, 01:40 UTC.
 - [19-olympus-stock.mp4](19-olympus-stock.mp4) | Local live apps/stw capture on L40S, v4n control, 100 Hz path, 50 fps playback after a 2 s hold, 01:40 UTC.
 - [20-olympus-forms3.mp4](20-olympus-forms3.mp4) | Local live apps/stw capture, rockfall with a 2.25 px target. Near fallback dropped from 319 to 193 of 1,801 path frames.
+- [21-shader-190-shot-00600.jpg](21-shader-190-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, rockfall with only grain and lichen, 01:40 UTC.
+- [21-shader-190-shot-00900.jpg](21-shader-190-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, rockfall with only grain and lichen, 01:40 UTC.
+- [22-shader-62-shot-00600.jpg](22-shader-62-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, rockfall with grain, blocks and lichen, 01:40 UTC.
+- [22-shader-62-shot-00900.jpg](22-shader-62-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, rockfall with grain, blocks and lichen, 01:40 UTC.
+- [23-shader-12-shot-00600.jpg](23-shader-12-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, rockfall control, flat mask and bed terms off, 01:40 UTC.
+- [23-shader-12-shot-00900.jpg](23-shader-12-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, rockfall control, flat mask and bed terms off, 01:40 UTC.
+- [24-sharp-190-shot-00300.jpg](24-sharp-190-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, L26 angular joints, grain and lichen, 01:40 UTC.
+- [24-sharp-190-shot-00600.jpg](24-sharp-190-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, L26 angular joints, grain and lichen, 01:40 UTC.
+- [24-sharp-190-shot-00800.jpg](24-sharp-190-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, L26 angular joints, grain and lichen, 01:40 UTC.
+- [24-sharp-190-shot-00900.jpg](24-sharp-190-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, L26 angular joints, grain and lichen, 01:40 UTC.
+- [25-sharp-191-shot-00300.jpg](25-sharp-191-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, L26 angular joints, grain only, 01:40 UTC.
+- [25-sharp-191-shot-00600.jpg](25-sharp-191-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, L26 angular joints, grain only, 01:40 UTC.
+- [25-sharp-191-shot-00800.jpg](25-sharp-191-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, L26 angular joints, grain only, 01:40 UTC.
+- [25-sharp-191-shot-00900.jpg](25-sharp-191-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, L26 angular joints, grain only, 01:40 UTC.
+- [26-split-190-shot-00300.jpg](26-split-190-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, warped interrupted L26 fractures, grain and lichen, 01:40 UTC.
+- [26-split-190-shot-00600.jpg](26-split-190-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, warped interrupted L26 fractures, grain and lichen, 01:40 UTC.
+- [26-split-190-shot-00800.jpg](26-split-190-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, warped interrupted L26 fractures, grain and lichen, 01:40 UTC.
+- [26-split-190-shot-00900.jpg](26-split-190-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, warped interrupted L26 fractures, grain and lichen, 01:40 UTC.
+- [27-light-direct-shot-00900.jpg](27-light-direct-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, direct visibility diagnostic, L26 01:40 UTC.
+- [27-light-diffuse-shot-00900.jpg](27-light-diffuse-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, sky visibility diagnostic, L26 01:40 UTC.
+- [27-light-normals-shot-00900.jpg](27-light-normals-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, unshadowed terrain without rock, L26 01:40 UTC.
+- [27-light-flat-shot-00900.jpg](27-light-flat-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, rock without near shadows or sky visibility, L26 01:40 UTC.
+- [27-light-bare-shot-00900.jpg](27-light-bare-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, terrain lighting with no rock material, L26 01:40 UTC.
+- [27-light-short-shot-00900.jpg](27-light-short-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, fixed exposure f8 at 3 ms and ISO 100, L26 01:40 UTC.
+- [28-weather-01-40-shot-00300.jpg](28-weather-01-40-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, L26 plus volumetric mineral patches, 01:40 UTC.
+- [28-weather-01-40-shot-00600.jpg](28-weather-01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, L26 plus volumetric mineral patches, 01:40 UTC.
+- [28-weather-01-40-shot-00800.jpg](28-weather-01-40-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, L26 plus volumetric mineral patches, 01:40 UTC.
+- [28-weather-01-40-shot-00900.jpg](28-weather-01-40-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, L26 plus volumetric mineral patches, 01:40 UTC.
+- [29-weather-00-55-shot-00300.jpg](29-weather-00-55-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, L26 plus volumetric mineral patches, 00:55 UTC.
+- [29-weather-00-55-shot-00600.jpg](29-weather-00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, L26 plus volumetric mineral patches, 00:55 UTC.
+- [29-weather-00-55-shot-00800.jpg](29-weather-00-55-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, L26 plus volumetric mineral patches, 00:55 UTC.
+- [29-weather-00-55-shot-00900.jpg](29-weather-00-55-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, L26 plus volumetric mineral patches, 00:55 UTC.
+- [30-detail-0-shot-00200.jpg](30-detail-0-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, last metres on L26, prior material, 01:40 UTC.
+- [30-detail-0-shot-00400.jpg](30-detail-0-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, last metres on L26, prior material, 01:40 UTC.
+- [30-detail-0-shot-00600.jpg](30-detail-0-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, last metres on L26, prior material, 01:40 UTC.
+- [31-detail-1-shot-00200.jpg](31-detail-1-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, last metres on L26, first mineral response, 01:40 UTC.
+- [31-detail-1-shot-00400.jpg](31-detail-1-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, last metres on L26, first mineral response, 01:40 UTC.
+- [31-detail-1-shot-00600.jpg](31-detail-1-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, last metres on L26, first mineral response, 01:40 UTC.
+- [32-touch-direct-shot-00600.jpg](32-touch-direct-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, direct light visibility at 1.5 m.
+- [32-touch-flat-shot-00600.jpg](32-touch-flat-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, without near shadows or sky visibility at 1.5 m.
+- [32-touch-normals-shot-00600.jpg](32-touch-normals-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, unshadowed terrain without rock at 1.5 m.
+- [33-steep-0-shot-00200.jpg](33-steep-0-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, finer grain at wall with default terrain detail.
+- [33-steep-0-shot-00400.jpg](33-steep-0-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, finer grain at wall with default terrain detail.
+- [33-steep-0-shot-00600.jpg](33-steep-0-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, finer grain at wall with default terrain detail.
+- [34-steep-1-shot-00200.jpg](34-steep-1-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, finer grain with slope-filtered terrain detail.
+- [34-steep-1-shot-00400.jpg](34-steep-1-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, finer grain with slope-filtered terrain detail.
+- [34-steep-1-shot-00600.jpg](34-steep-1-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, finer grain with slope-filtered terrain detail.
+- [35-matte-01-40-shot-00300.jpg](35-matte-01-40-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, finer grain and slope filter, 01:40 UTC.
+- [35-matte-01-40-shot-00600.jpg](35-matte-01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, finer grain and slope filter, 01:40 UTC.
+- [35-matte-01-40-shot-00800.jpg](35-matte-01-40-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, finer grain and slope filter, 01:40 UTC.
+- [35-matte-01-40-shot-00900.jpg](35-matte-01-40-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, finer grain and slope filter, 01:40 UTC.
+- [36-groove-26T01-40-shot-00200.jpg](36-groove-26T01-40-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, grain and irregular partings, 01:40 UTC, close.
+- [36-groove-26T01-40-shot-00400.jpg](36-groove-26T01-40-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, grain and irregular partings, 01:40 UTC, close.
+- [36-groove-26T01-40-shot-00600.jpg](36-groove-26T01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, grain and irregular partings, 01:40 UTC, close.
+- [37-groove-25T23-00-shot-00200.jpg](37-groove-25T23-00-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, grain and irregular partings, 23:00 UTC, close.
+- [37-groove-25T23-00-shot-00400.jpg](37-groove-25T23-00-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, grain and irregular partings, 23:00 UTC, close.
+- [37-groove-25T23-00-shot-00600.jpg](37-groove-25T23-00-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, grain and irregular partings, 23:00 UTC, close.
+- [38-vein-26T01-40-shot-00300.jpg](38-vein-26T01-40-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, grain and partings, 01:40 UTC, approach.
+- [38-vein-26T01-40-shot-00600.jpg](38-vein-26T01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, grain and partings, 01:40 UTC, approach.
+- [38-vein-26T01-40-shot-00800.jpg](38-vein-26T01-40-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, grain and partings, 01:40 UTC, approach.
+- [38-vein-26T01-40-shot-00900.jpg](38-vein-26T01-40-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, grain and partings, 01:40 UTC, approach.
+- [39-vein-25T23-00-shot-00300.jpg](39-vein-25T23-00-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, grain and partings, 23:00 UTC, approach.
+- [39-vein-25T23-00-shot-00600.jpg](39-vein-25T23-00-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, grain and partings, 23:00 UTC, approach.
+- [39-vein-25T23-00-shot-00800.jpg](39-vein-25T23-00-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, grain and partings, 23:00 UTC, approach.
+- [39-vein-25T23-00-shot-00900.jpg](39-vein-25T23-00-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, grain and partings, 23:00 UTC, approach.
+- [40-chip-26T01-40-shot-00200.jpg](40-chip-26T01-40-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 01:40 UTC, last metres.
+- [40-chip-26T01-40-shot-00400.jpg](40-chip-26T01-40-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 01:40 UTC, last metres.
+- [40-chip-26T01-40-shot-00600.jpg](40-chip-26T01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 01:40 UTC, last metres.
+- [41-chip-25T23-00-shot-00200.jpg](41-chip-25T23-00-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 23:00 UTC, last metres.
+- [41-chip-25T23-00-shot-00400.jpg](41-chip-25T23-00-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 23:00 UTC, last metres.
+- [41-chip-25T23-00-shot-00600.jpg](41-chip-25T23-00-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 23:00 UTC, last metres.
+- [42-chipped-26T01-40-shot-00300.jpg](42-chipped-26T01-40-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 01:40 UTC, wall.
+- [42-chipped-26T01-40-shot-00600.jpg](42-chipped-26T01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 01:40 UTC, wall.
+- [42-chipped-26T01-40-shot-00800.jpg](42-chipped-26T01-40-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 01:40 UTC, wall.
+- [42-chipped-26T01-40-shot-00900.jpg](42-chipped-26T01-40-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, chipped quartzite trial at 01:40 UTC, wall.
+- [43-break-26T01-40-shot-00200.jpg](43-break-26T01-40-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 01:40 UTC, close.
+- [43-break-26T01-40-shot-00400.jpg](43-break-26T01-40-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 01:40 UTC, close.
+- [43-break-26T01-40-shot-00600.jpg](43-break-26T01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 01:40 UTC, close.
+- [43-break-26T00-55-shot-00200.jpg](43-break-26T00-55-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 00:55 UTC, close.
+- [43-break-26T00-55-shot-00400.jpg](43-break-26T00-55-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 00:55 UTC, close.
+- [43-break-26T00-55-shot-00600.jpg](43-break-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 00:55 UTC, close.
+- [44-face-26T01-40-shot-00300.jpg](44-face-26T01-40-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 01:40 UTC, approach.
+- [44-face-26T01-40-shot-00600.jpg](44-face-26T01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 01:40 UTC, approach.
+- [44-face-26T01-40-shot-00800.jpg](44-face-26T01-40-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 01:40 UTC, approach.
+- [44-face-26T01-40-shot-00900.jpg](44-face-26T01-40-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 01:40 UTC, approach.
+- [44-face-26T00-55-shot-00300.jpg](44-face-26T00-55-shot-00300.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 00:55 UTC, approach.
+- [44-face-26T00-55-shot-00600.jpg](44-face-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 00:55 UTC, approach.
+- [44-face-26T00-55-shot-00800.jpg](44-face-26T00-55-shot-00800.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 00:55 UTC, approach.
+- [44-face-26T00-55-shot-00900.jpg](44-face-26T00-55-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, irregular chip edges, 00:55 UTC, approach.
+- [45-olympus-close.mp4](45-olympus-close.mp4) | Local live apps/stw capture on L40S at 00:55 UTC. Approach from 11 m to 1.5 m on the regenerated face and retreat.
+- [45-olympus-wall.mp4](45-olympus-wall.mp4) | Local live apps/stw capture on L40S at 00:55 UTC. Approach the regenerated cliff from 443 m above ground to 11 m and retreat.
+- [46-fullclose-26T00-55-shot-00400.jpg](46-fullclose-26T00-55-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, 1920 x 1080, close at 00:55 UTC.
+- [46-fullclose-26T00-55-shot-00600.jpg](46-fullclose-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, 1920 x 1080, close at 00:55 UTC.
+- [46-fullwall-26T00-55-shot-00600.jpg](46-fullwall-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, 1920 x 1080, wall at 00:55 UTC.
+- [46-fullwall-26T00-55-shot-00900.jpg](46-fullwall-26T00-55-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, 1920 x 1080, wall at 00:55 UTC.
+- [47-wear-26T00-55-shot-00200.jpg](47-wear-26T00-55-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, patchy weathering at 00:55 UTC, close.
+- [47-wear-26T00-55-shot-00400.jpg](47-wear-26T00-55-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, patchy weathering at 00:55 UTC, close.
+- [47-wear-26T00-55-shot-00600.jpg](47-wear-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, patchy weathering at 00:55 UTC, close.
+- [47-wear-26T01-40-shot-00200.jpg](47-wear-26T01-40-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, patchy weathering at 01:40 UTC, close.
+- [47-wear-26T01-40-shot-00400.jpg](47-wear-26T01-40-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, patchy weathering at 01:40 UTC, close.
+- [47-wear-26T01-40-shot-00600.jpg](47-wear-26T01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, patchy weathering at 01:40 UTC, close.
+- [47-wearwall-26T00-55-shot-00600.jpg](47-wearwall-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, patchy weathering at 00:55 UTC, approach.
+- [47-wearwall-26T00-55-shot-00900.jpg](47-wearwall-26T00-55-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, patchy weathering at 00:55 UTC, approach.
+- [48-facet-26T00-55-shot-00200.jpg](48-facet-26T00-55-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, mineral facets at 00:55 UTC, close.
+- [48-facet-26T00-55-shot-00400.jpg](48-facet-26T00-55-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, mineral facets at 00:55 UTC, close.
+- [48-facet-26T00-55-shot-00600.jpg](48-facet-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, mineral facets at 00:55 UTC, close.
+- [48-facet-26T01-40-shot-00200.jpg](48-facet-26T01-40-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, mineral facets at 01:40 UTC, close.
+- [48-facet-26T01-40-shot-00400.jpg](48-facet-26T01-40-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, mineral facets at 01:40 UTC, close.
+- [48-facet-26T01-40-shot-00600.jpg](48-facet-26T01-40-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, mineral facets at 01:40 UTC, close.
+- [48-facetwall-26T00-55-shot-00600.jpg](48-facetwall-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, mineral facets at 00:55 UTC, approach.
+- [48-facetwall-26T00-55-shot-00900.jpg](48-facetwall-26T00-55-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, mineral facets at 00:55 UTC, approach.
+- [49-talus-26T00-55-shot-00200.jpg](49-talus-26T00-55-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, standard micro talus and facets at 00:55 UTC, close.
+- [49-talus-26T00-55-shot-00400.jpg](49-talus-26T00-55-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, standard micro talus and facets at 00:55 UTC, close.
+- [49-talus-26T00-55-shot-00600.jpg](49-talus-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, standard micro talus and facets at 00:55 UTC, close.
+- [49-taluswall-26T00-55-shot-00600.jpg](49-taluswall-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, standard micro talus and facets at 00:55 UTC, approach.
+- [49-taluswall-26T00-55-shot-00900.jpg](49-taluswall-26T00-55-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, standard micro talus and facets at 00:55 UTC, approach.
+- [50-blocks-26T00-55-shot-00200.jpg](50-blocks-26T00-55-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, L26 shelf blocks and peak limiter at 00:55 UTC, close.
+- [50-blocks-26T00-55-shot-00400.jpg](50-blocks-26T00-55-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, L26 shelf blocks and peak limiter at 00:55 UTC, close.
+- [50-blocks-26T00-55-shot-00600.jpg](50-blocks-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, L26 shelf blocks and peak limiter at 00:55 UTC, close.
+- [50-blockswall-26T00-55-shot-00600.jpg](50-blockswall-26T00-55-shot-00600.jpg) | Live apps/stw L40S, Olympus wall, L26 shelf blocks and peak limiter at 00:55 UTC, approach.
+- [50-blockswall-26T00-55-shot-00900.jpg](50-blockswall-26T00-55-shot-00900.jpg) | Live apps/stw L40S, Olympus wall, L26 shelf blocks and peak limiter at 00:55 UTC, approach.
+- [51-shelf5-shot-00000.jpg](51-shelf5-shot-00000.jpg) | Live apps/stw L40S, Olympus wall, selected ledge before placement, 00:55 UTC.
+- [51-shelf5-shot-00200.jpg](51-shelf5-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, selected ledge before placement, 00:55 UTC.
+- [51-shelf5-shot-00400.jpg](51-shelf5-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, selected ledge before placement, 00:55 UTC.
+- [51-shelf6-shot-00000.jpg](51-shelf6-shot-00000.jpg) | Live apps/stw L40S, Olympus wall, same camera after L26 placement, 00:55 UTC.
+- [51-shelf6-shot-00200.jpg](51-shelf6-shot-00200.jpg) | Live apps/stw L40S, Olympus wall, same camera after L26 placement, 00:55 UTC.
+- [51-shelf6-shot-00400.jpg](51-shelf6-shot-00400.jpg) | Live apps/stw L40S, Olympus wall, same camera after L26 placement, 00:55 UTC.
+- [52-olympus-shelf.mp4](52-olympus-shelf.mp4) | Local live apps/stw L40S, 10 to 2 m above the block shelf and back. 00:55 UTC, 50 fps capture.

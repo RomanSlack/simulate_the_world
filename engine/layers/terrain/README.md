@@ -271,3 +271,26 @@ uses L17 to L23 overlays and two finer levels. No default or maturity change.
 Nine Python and 16 Rust terrain tests passed. L40S live captures confirm
 L25 selection. Gaps in motion and streaks on cliffs remain. Both generic
 quick timings were invalid. The reference budget and realism are open.
+
+### 2026-12-19, terrain-0047 close approach
+
+[Last metres](../../docs/research/olympus-joints.md#last-metres-l26-and-moving-gaps).
+The optional Olympus study now cuts interrupted joints at L26 and rebuilds
+coarser levels. On the v4n patch the L26 decoded parent error peaked at
+0.777 mm. Ten Python tests passed. No change to default selection.
+
+| L40S wall flight, 1,801 moving frames at 01:40 UTC | Off | Preload near splits at 90% |
+|---|---:|---:|
+| Frames with nearby fallback | 197 | 0 |
+| Mean generated clusters per frame | 55.54 | 58.12 |
+| Frames with evictions | 0 | 0 |
+
+The 00:55 UTC [close flight](../../gallery/2026-12-19/index.md) still had
+18 of 1,201 frames with stale nearby draws. A speculative refresh stalled
+during startup and was removed. Quick timing was invalid on the L40S.
+
+[Block placement](../../docs/research/olympus-joints.md#shelf-placement).
+At bdbc94bb the count of L26 samples over 40 cm above all four samples
+four cells away fell from 28 to zero. The L26 parent mismatch stayed
+at 0.777 mm. Eleven Python tests passed. Cold loading still failed on
+18 of 401 frames in the shelf flight, all within the first 0.52 s.

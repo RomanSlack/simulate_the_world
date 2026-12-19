@@ -3,9 +3,9 @@
   "items": [
     {
       "id": "olympus-shadow-transfer",
-      "title": "Review ADR 0083 before a shared terrain and lighting implementation",
+      "title": "Review Olympus proposals 0083 and 0084 before adoption",
       "why": "The Olympus CPU study found shadow differences that survived averaging to 8 m even with identical coarse heights. The page experiment needs no new interface.",
-      "do": "Review engine/docs/decisions/0083-joint-shadow-transfer.md before adopting the proposed cross-layer direction. The next live terrain comparisons can proceed independently."
+      "do": "Review engine/docs/decisions/0083-joint-shadow-transfer.md before adopting the proposed cross-layer direction. Review engine/docs/decisions/0084-olympus-weathered-rock.md before promoting the experimental rock material. Live comparisons can proceed independently."
     },
     {
       "id": "reboot-nvidia-driver",

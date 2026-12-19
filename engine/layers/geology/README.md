@@ -117,3 +117,11 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
   - **Within-rock albedo** is about 1% log-Y std per octave on NAIP (forest1). The remaining vv001 texture gap (about 0.5 in every class) is rock/vegetation mixing at 3 to 12 m.
   - **The vv001 squares** are class-1 cells (per-cell rest class in `rock_unmix`), not the rock cover. The anchor removes most of the level step; faint cell outlines remain.
 
+### 2026-12-19, Olympus close weathering trial
+
+[Proposed ADR 0084](../../docs/decisions/0084-olympus-weathered-rock.md).
+With the new L26 pages the opt-in weathering, slope filter and chip tilt
+changed the horizontal to vertical gradient ratio at 1.5 m from 2.88 to
+1.60 at 01:40 UTC. This measures streak direction only. [Gallery 48](../../gallery/2026-12-19/index.md)
+still shows visible chip outlines. Six geology unit tests passed after
+the facet change. The extra 27-cell search needs a valid budget run.
