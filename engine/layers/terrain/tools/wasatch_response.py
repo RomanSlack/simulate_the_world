@@ -18,9 +18,10 @@ from wasatch_valley import P, WINDOWS, bp, oj, relief
 
 def contrast(field, mask):
     # The stored distances are one sample per 4 x 4 pixels. Approximate
-    # bench/mountains' 16 to 64 pixel band at that sampling rate.
-    band = uniform_filter(field, 5) - uniform_filter(field, 17)
-    return float(band[mask].std() / field[mask].mean())
+    # the 8 to 32 and 16 to 64 pixel bands at that sampling rate.
+    mean = field[mask].mean()
+    return np.array([(uniform_filter(field, a) - uniform_filter(field, b))[mask].std() / mean
+                     for a, b in ((3, 9), (5, 17))])
 
 
 def reference(file, mask):
@@ -63,11 +64,11 @@ def measure(view):
     h = oj.mosaic(oj.read_patch(bp.STW / "derived/terrain/v4/L21.pages", 21, i//P, j//P, count))
     base = direct_light(h)
     target = reference(root / "photo.jpg", keep) / reference(root / "beauty.png", keep)
-    for joints in (False, True):
-        delta = relief(h, i, j, 1, joints)
-        for strength in (0.3, 0.6, 0.62, 0.64, 0.66, 0.9, 1.2):
-            yield dict(view=view, samples=int(keep.sum()), target=target, joints=joints,
-                       strength=strength, light_ratio=direct_light(h + delta*strength)/base)
+    for joints, broad in ((False, False), (True, False), (True, True)):
+        delta = relief(h, i, j, 1, joints, broad)
+        for strength in (0.3, 0.6, 0.62, 0.64, 0.66, 0.8, 0.9, 1.0, 1.2):
+            yield dict(view=view, samples=int(keep.sum()), target=target.tolist(), joints=joints, broad=broad,
+                       strength=strength, light_ratio=(direct_light(h + delta*strength)/base).tolist())
 
 
 if __name__ == "__main__":

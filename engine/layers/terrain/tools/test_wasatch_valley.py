@@ -8,15 +8,16 @@ import wasatch_valley as valley
 from wasatch_valley import P, bp, oj, overlay
 
 
-def test_quiet_ground_and_fade():
+@pytest.mark.parametrize("broad", [False, True])
+def test_quiet_ground_and_fade(broad):
     y, x = np.mgrid[:192, :192]
     for h in (2500 + 0.15*x, 900 + 3.5*y):
-        np.testing.assert_array_equal(valley.relief(h, 0, 0, 1, True), 0)
+        np.testing.assert_array_equal(valley.relief(h, 0, 0, 1, True, broad), 0)
     h = 2300 + 3*x + 12*np.cos(y/5)
-    d = valley.relief(h, 0, 0, 0.6, True)
+    d = valley.relief(h, 0, 0, 0.6, True, broad)
     assert np.max(np.abs(d)) > 1
-    assert np.max(np.abs(d - valley.relief(h, 0, 0, 0.6, False))) > 1
-    np.testing.assert_array_equal(d, valley.relief(h, 0, 0, 0.6, True))
+    assert np.max(np.abs(d - valley.relief(h, 0, 0, 0.6, False, broad))) > 1
+    np.testing.assert_array_equal(d, valley.relief(h, 0, 0, 0.6, True, broad))
     for _ in range(2):
         d = oj.expand(d)
         np.testing.assert_array_equal(d[:4], 0)
@@ -47,9 +48,9 @@ def test_regional_levels(tmp_path, monkeypatch):
                 base.pages[bp.FACE, 938*s+a, 8478*s+b] = 2500 + 4*(a*P+x)/s + 10*np.cos((b*P+y)/(5*s))
         levels.append(bp.write_level(src, base))
     (src / "index.json").write_text(json.dumps({"levels": levels}))
-    valley.build(src, out, 0.64, True, "test")
+    valley.build(src, out, 0.9, True, "test", broad=True)
     with pytest.raises(FileExistsError):
-        valley.build(src, out, 0.64, True, "test")
+        valley.build(src, out, 0.9, True, "test", broad=True)
     prev = None
     manifest = json.loads((out / "index.json").read_text())
     assert manifest["study"]["peaks"] == ["test"]
