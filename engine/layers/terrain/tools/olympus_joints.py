@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
+from scipy.sparse import csr_matrix
+from scipy.sparse.linalg import spsolve
 
 import build_pages as bp
 
@@ -62,8 +64,8 @@ def axes():
     """Local east/north metres per i,j step, including cube-face skew."""
     i, j = (PI + COUNT / 2) * P, (PJ + COUNT / 2) * P
     lat, lon = bp.cell_latlon(bp.FACE, 23, [i, i + 1, i], [j, j, j + 1])
-    az, _, dist = bp.pyproj.Geod(ellps="WGS84").inv(lat[1:] * 0 + lon[0], lat[1:] * 0 + lat[0],
-                                                   lon[1:], lat[1:])
+    geod = bp.pyproj.Geod(ellps="WGS84")
+    az, _, dist = geod.inv(lon[[0, 0]], lat[[0, 0]], lon[1:], lat[1:])
     return np.array([np.sin(np.radians(az)), np.cos(np.radians(az))]) * dist
 
 
@@ -114,8 +116,51 @@ def reconstruct(h):
     return base, base + (expand(expand(reduce2(reduce2(loss)))) - loss)
 
 
-def write_patch(out, level, h):
+def weights(t):
+    return np.array([-t * (1 - t)**2, 2 - 5*t*t + 3*t**3, t + 4*t*t - 3*t**3, -t*t + t**3]).T / 2
+
+
+def perimeter(n):
+    u = np.arange(n)
+    x = np.concatenate([u, np.full(n, n), n - u, np.zeros(n, dtype=int)])
+    return np.roll(x, n), x
+
+
+def trace(h, scale):
+    """Catmull-Rom data height on the study rim at the given vertices per L23 cell."""
+    n = P * COUNT
+    y, x = perimeter(n * scale)
+
+    def stencil(v):
+        s = v / scale + P - 0.5
+        return np.floor(s).astype(int)[:, None] + np.arange(-1, 3), weights(s % 1)
+
+    j, wy = stencil(y)
+    i, wx = stencil(x)
+    return (h[j[:, :, None], i[:, None, :]] * wy[:, :, None] * wx[:, None, :]).sum((1, 2))
+
+
+def fit_rim(h, source, scale):
+    """Match the measured data trace using only ghost samples, including corners."""
+    n = P * COUNT * scale
+    y, x = perimeter(n)
+    d = np.arange(-2, 2)
+    i = x[:, None, None] + d
+    j = y[:, None, None] + d[:, None]
+    ghost = (i < 0) | (j < 0) | (i >= n) | (j >= n)
+    w = np.array([-1, 9, 9, -1]) / 16
+    stencil = np.broadcast_to(np.outer(w, w), ghost.shape)
+    idx = (j + P * scale) * len(h) + i + P * scale
+    ids, columns = np.unique(idx[ghost], return_inverse=True)
+    a = csr_matrix((stencil[ghost], (np.nonzero(ghost)[0], columns)))
+    delta = trace(source, scale) - (stencil * h.ravel()[idx]).sum((1, 2))
+    # Minimum squared change satisfying every rim vertex simultaneously.
+    h.flat[ids] += a.T @ spsolve(a @ a.T, delta)
+
+
+def write_patch(out, level, h, source):
     scale = 1 << (level - 23)
+    fit_rim(h, source, scale)
     start, count = scale * P, scale * COUNT
     lev = bp.Level(level)
     # Supply real neighbouring samples even on the four outside edges.
@@ -141,7 +186,7 @@ def build(src, out, control):
     for row in index["levels"]:
         (out / row["file"]).symlink_to((src / row["file"]).resolve())
     (out / "checkpoints.bin").symlink_to((src / "checkpoints.bin").resolve())
-    index["levels"].extend([write_patch(out, 24, reduce2(fine)), write_patch(out, 25, fine)])
+    index["levels"].extend([write_patch(out, 24, reduce2(fine), h), write_patch(out, 25, fine, h)])
     index["study"] = {"name": "terrain-0047", "control": control, "generated_levels": [24, 25]}
     (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
 
