@@ -475,6 +475,31 @@ window dropped from 18.28 to 16.68 m. The small v4 centre checks across
 three mountains with filtering reached 5.08 mm at shared edges and
 4.05 mm in parent delta mismatch. These are offline checks only.
 
+### Which light should expose the cuts?
+
+Use the lowest sun first. On the fixed vv014 terrain hits above,
+take every eighth point in raster order (9,362). From each L21
+surface, sample bilinear heights along the solar azimuth at 4 m
+intervals to 200 m. Count a local obstruction if any height exceeds
+the sun ray by more than 0.5 m. This includes self-shade. It excludes
+distant casters, vegetation, changes in which surfaces the camera sees
+and all engine filtering. It cannot tell us how the shaded area looks.
+
+| UTC | Sun elevation | Survey | Cuts 0.64 | Filtered 0.90 |
+|---|---:|---:|---:|---:|
+| 2012-06-25 21:00 | 64.37° | 0.33% | 0.56% | 0.54% |
+| Photo, 2008-06-12 00:52 | 21.23° | 3.02% | 4.95% | 5.07% |
+| 2012-06-26 01:45 | 12.26° | 3.49% | 5.69% | 5.70% |
+| 2012-06-26 02:30 | 4.46° | 3.89% | 6.17% | 6.21% |
+
+Starting at the fourth point with 2 m spacing and a 1 m threshold,
+the last row becomes 3.77%, 6.38%, 6.33%. The two changes are too
+close to rank by shadow area. Check actual gully shapes in the live
+image. In West Jordan, the ratio of horizontal to vertical gradient
+standard deviations after a 5 px Gaussian rose by only 3.5% for the
+filtered variant in the light estimate. The photo exceeds the archive
+by 25.1% on that measure. Matching contrast alone can hide this gap.
+
 ### Replay
 
 From engine with the pipeline environment and the archived pairs on disk,
@@ -500,7 +525,7 @@ test -f "$p/valley-broad-090/index.json" || /workspace/venv-pipe/bin/python -B \
   --strength 0.9 --joints --broad --peak olympus
 for arm in v4n valley-064 valley-broad-090; do
   export STW_TERRAIN_PAGES="$p/$arm"
-  for utc in 2012-06-25T21:00 2012-06-26T01:45; do
+  for utc in 2012-06-26T02:30 2012-06-26T01:45 2012-06-25T21:00; do
     dir="out/valley/$arm/$utc"
     mkdir -p "$dir"
     test -s "$dir/shot-00000.ppm" || tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" \
