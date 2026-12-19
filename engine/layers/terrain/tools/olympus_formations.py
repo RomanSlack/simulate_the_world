@@ -12,6 +12,27 @@ import olympus_joints as oj
 from olympus_joints import P, PI, PJ, bp
 
 
+def rockfall(h, exposed, basis):
+    """Relax oversteep ledges by moving debris to lower neighbours.
+
+    A short thermal erosion pass, with intact rock holding a steep face.
+    Each pair exchanges equal and opposite height on this local grid.
+    """
+    h = h.copy()
+    for _ in range(6):
+        delta = np.zeros_like(h)
+        for x, y in ((1, 0), (0, 1), (1, 1), (-1, 1)):
+            a = np.s_[0:len(h)-y, max(0, -x):len(h)-max(0, x)]
+            b = np.s_[y:, max(0, x):len(h)-max(0, -x)]
+            drop = h[a] - h[b]
+            limit = 2 * np.linalg.norm(basis @ [x, y])
+            flux = (drop - np.clip(drop, -limit, limit)) * np.minimum(exposed[a], exposed[b]) / 8
+            delta[a] -= flux
+            delta[b] += flux
+        h += delta
+    return h
+
+
 def formations(h):
     """Signed metres of change. The local basis and guard match the joint study."""
     n = oj.COUNT * P
@@ -42,7 +63,8 @@ def formations(h):
     ledge = 7.5 * (oj.smooth((t - 0.28) / 0.44) - t)
     surface += ledge * (0.8 - 0.5*broken) * (1 - clefts)
     rim = np.minimum(np.minimum(i, j), n - np.maximum(i, j))
-    return steep * oj.smooth((rim - 12) / 32) * (surface - h)
+    exposed = steep * oj.smooth((rim - 12) / 32)
+    return rockfall(h + exposed * (surface - h), exposed, basis) - h
 
 
 def overlay(src, out, row, i, j, delta):

@@ -145,6 +145,18 @@ def test_beds_and_stable_ground(monkeypatch):
     np.testing.assert_array_equal(d[:, -P-12:], 0)
 
 
+def test_rockfall_conserves_height_and_respects_mask():
+    h = np.zeros((11, 11))
+    h[5, 5] = 20
+    mask = np.ones_like(h)
+    mask[:, :5] = 0
+    result = of.rockfall(h, mask, np.eye(2))
+    assert 0 < result[5, 5] < 20 and result[5, 6] > 0
+    assert result.min() >= 0
+    np.testing.assert_allclose(result.sum(), h.sum())
+    np.testing.assert_array_equal(result[:, :5], h[:, :5])
+
+
 def test_coarser_odd_origin():
     a = np.ones((2, 3))
     coarse = of.coarser(a, PI*P+1, PJ*P+1, 23)
