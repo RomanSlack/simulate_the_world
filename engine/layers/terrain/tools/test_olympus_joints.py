@@ -79,24 +79,29 @@ def test_moving_shadow():
 def formation_parent_errors(root):
     """Decode the actual overlays, including base pages with no replacement."""
     errors = {}
-    for row in sorted(json.loads((root / "index.json").read_text())["levels"],
-                      key=lambda r: r["level"]):
-        level = row["level"]
-        if not 17 <= level <= 23:
+    rows = json.loads((root / "index.json").read_text())["levels"]
+    parent = None
+    for row in sorted(rows, key=lambda r: r["level"]):
+        if "overlay" not in row:
             continue
+        level = row["level"]
         s = 2**(23-level)
-        i, j, n = PI*P//s, PJ*P//s, oj.COUNT*P//s
-        # Read the full square on which the overlay was built.
+        # Include both children of each touched parent, even at odd origins.
+        i, j = (PI*P//s) & ~1, (PJ*P//s) & ~1
+        stop_i = 2 * (((PI+oj.COUNT)*P + 2*s-1) // (2*s))
+        stop_j = 2 * (((PJ+oj.COUNT)*P + 2*s-1) // (2*s))
         x, y = (i-bp.BORDER)//P, (j-bp.BORDER)//P
-        count = (max(i-x*P, j-y*P) + n + bp.BORDER + P-1)//P
+        count = (max(stop_i-x*P, stop_j-y*P) + bp.BORDER + P-1)//P
         pages = oj.read_patch(root / row["file"], level, x, y, count,
                               overlay=root / row["overlay"])
         a = oj.mosaic(pages)
-        left, top = i-x*P, j-y*P
-        cells = a[top:top+n, left:left+n]
-        if level > 17:
-            errors[level] = float(np.abs(of.coarser(cells, i, j, level) - parent).max())
-        parent = cells
+        cells = a[j-y*P:stop_j-y*P, i-x*P:stop_i-x*P]
+        if parent is not None:
+            px, py = i//2 - origin_i, j//2 - origin_j
+            expected = of.coarser(cells, i, j, level)
+            ph, pw = expected.shape
+            errors[level] = float(np.abs(expected - parent[py:py+ph, px:px+pw]).max())
+        parent, origin_i, origin_j = cells, i, j
     return a, errors
 
 

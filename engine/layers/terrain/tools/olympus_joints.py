@@ -70,13 +70,18 @@ def axes():
     return np.array([np.sin(np.radians(az)), np.cos(np.radians(az))]) * dist
 
 
-def joint(distance, spacing, width, family, *, angular=False):
-    """A finite weathering zone around each irregularly spaced fracture plane."""
-    band = np.floor(distance / spacing).astype(np.int64)
+def rock_hash(band, family):
     key = band.astype(np.uint64) ^ np.uint64(SEED + family)
     key = (key ^ (key >> 30)) * np.uint64(0xbf58476d1ce4e5b9)
     key = (key ^ (key >> 27)) * np.uint64(0x94d049bb133111eb)
     key ^= key >> 31
+    return key
+
+
+def joint(distance, spacing, width, family, *, angular=False):
+    """A finite weathering zone around each irregularly spaced fracture plane."""
+    band = np.floor(distance / spacing).astype(np.int64)
+    key = rock_hash(band, family)
     center = (0.25 + 0.5 * (key & 65535) / 65535) * spacing
     # Width < spacing/4 keeps every cut and its derivative zero at band edges.
     r = (distance - band * spacing - center) / width

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, map_coordinates
 
 import olympus_joints as oj
 from olympus_joints import P, PI, PJ, bp
@@ -78,6 +78,10 @@ def split_stone(h):
         h = oj.expand(h)
         exposed = oj.expand(exposed)
 
+    # Variations in resistance follow the rock through its full depth.
+    # The same lattice at three scales bends, interrupts and chips the joints.
+    keys = oj.rock_hash(np.arange(64**3), 10)
+    stone = ((keys & 65535) / 32767.5 - 1).reshape(64, 64, 64)
     # A strip bounds the working set. Coordinates and hashes use global indices.
     i = (np.arange(len(h)) + 0.5) / 8 - P
     for start in range(8*P, len(h)-8*P, 128):
@@ -90,14 +94,20 @@ def split_stone(h):
         dip = 0.36*east - 0.48*north + 0.8*z
         strike = 0.84*east + 0.54*north - 0.06*z
         cross = -0.55*east + 0.77*north + 0.32*z
-        # Tilted bedding partings, two sets of intersecting joints, and
-        # smaller chips preferentially released at broken edges.
-        bed = oj.joint(dip, 3.8, 0.90, 6, angular=True)
-        seam = oj.joint(strike, 2.9, 0.66, 7, angular=True)
-        cut = oj.joint(cross, 1.7, 0.40, 8, angular=True)
-        chips = oj.joint(0.8*strike + 0.6*dip, 1.1, 0.26, 9, angular=True)
-        loss = 0.92*bed + 0.74*seam + 0.37*cut
-        loss += (0.25 + bed + seam) * (0.30*chips + 0.44*cut)
+        def field(scale, phase):
+            coords = [(strike + phase) / scale, cross / scale, dip / scale]
+            return map_coordinates(stone, coords, order=1, mode="grid-wrap")
+
+        fold = field(6.5, 0)
+        split = field(2.3, 31)
+        flake = field(0.75, 17)
+        # Neighbouring patches favour different fracture families. A joint
+        # tapers out where the block on its other side is resistant.
+        bed = oj.joint(dip + 0.9*fold + 0.28*split, 3.8, 0.87, 6, angular=True)
+        seam = oj.joint(strike - fold + 0.26*flake, 2.9, 0.64, 7, angular=True)
+        cut = oj.joint(cross + 0.5*split, 1.7, 0.38, 8, angular=True)
+        loss = 0.86*bed*oj.smooth(0.5 + split) + 0.75*seam*oj.smooth(0.4 - fold)
+        loss += 0.45*cut*oj.smooth(0.4 - split) + 0.35*np.abs(split) + 0.20*np.abs(flake)
         h[sl] -= np.clip(exposed[sl], 0, 1) * oj.smooth((rim - 10) / 18) * loss
     return h
 
