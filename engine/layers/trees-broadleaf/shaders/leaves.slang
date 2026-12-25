@@ -19,7 +19,7 @@ struct Frame // broadleaf.slang Frame, then this file's fields
     float4 misc;
     float4 plant_snow;
     float4 wind_field[WIND_ROWS]; // layers/wind
-    float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound
+    float4 leaf;   // x leaves per squared pixel of tree height (sun map: 1 over the distance past which its leaves grow); y > 0: fixed caster element edge (m); z 1 = tree sun map bound
 };
 
 struct LeafArch
@@ -131,13 +131,17 @@ VOut leaf_vertex(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
     // same size.
     float full = float(a.range.y) * min(scale * scale, 1.0);
     float height = a.crown_c.w * scale;
-    float px = height / (max(length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)), 0.5) * fr.sun.w);
+    float away_m = length(ipos.xyz + float3(0.0, 0.0, 0.5 * height));
+    float px = height / (max(away_m, 0.5) * fr.sun.w);
     float want = fr.leaf.x * px * px;
     // Most of an aspen's height is bare stem: count leaves by the crown's own pixels (pass.rs).
     if (uint(a.crown_r.w) == SP_ASPEN)
         want *= min(5.0 * a.crown_r.x * a.crown_r.z / (a.crown_c.w * a.crown_c.w), 1.0);
     if (fr.leaf.y > 0.0)
-        want = full * s.refl.w * s.refl.w / (fr.leaf.y * fr.leaf.y);
+    {
+        float edge = fr.leaf.y * clamp(away_m * fr.leaf.x, 1.0, 1.8); // CASTER_GROW, pass.rs
+        want = full * s.refl.w * s.refl.w / (edge * edge);
+    }
     float k = clamp(want, min(24.0, full), full);
     float2 lod = leaf_lod(float(rank), k, full);
     float grow = lod.x, area = lod.y;

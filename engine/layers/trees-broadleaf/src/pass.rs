@@ -68,12 +68,22 @@ pub const ASPEN_STEM_PX: f64 = 30.0;
 const LEAVES_PER_PX2: f32 = 1.0;
 /// Edge of the leaves in the sun map (m), a little over its 25 cm texel.
 const CASTER_LEAF_M: f32 = 0.42;
+/// Past this distance (m) the leaves in the sun map grow with it, up to `CASTER_GROW` times: their
+/// shadows fall on ground seen in ever larger pixels. By distance alone, so a zoom keeps them.
+const CASTER_FAR_M: f32 = 90.0;
+const CASTER_GROW: f32 = 1.8;
+
+/// Edge of the leaves of a tree `d` metres away in the sun map (twin of `leaf_vertex`).
+fn caster_leaf(d: f32) -> f32 {
+    CASTER_LEAF_M * if *CUTS & 32 == 0 { 1.0 } else { (d / CASTER_FAR_M).clamp(1.0, CASTER_GROW) }
+}
 /// Leaf draws halve in length every `LEAF_STEPS` levels; the shader's count is continuous, and
 /// the leaves of a draw past a tree's count run through the vertex stage for nothing.
 const LEAF_STEPS: usize = 4;
 const LEAF_LEVELS: usize = 14 * LEAF_STEPS;
 /// `STW_TREE_CUTS`: bits of the cost cuts in use (1 leaf steps, 2 near to far, 4 position-only
-/// sun map, 8 far shadow cells, 16 far stems). All by default; 0 for before and after timings.
+/// sun map, 8 far shadow cells, 16 far stems, 32 larger far
+/// caster leaves). All by default; 0 for before and after timings.
 pub(crate) static CUTS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_CUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(!0));
 
 /// Leaves in a draw of this level, of `n`.
@@ -1020,7 +1030,7 @@ impl TreesBroadleaf {
                 }
                 if casts {
                     let blade = SPECIES[a.species as usize].blade_m;
-                    leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
+                    leafy[first + LEAF_LEVELS + level(full * (blade / caster_leaf(d as f32)).powi(2))].push(inst);
                 }
             }
             let lod = if !visible { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
@@ -1154,7 +1164,7 @@ impl TreesBroadleaf {
                             if (i.arch as usize) < own && (kind == Kind::Leaves || kind == Kind::NearLeaves) {
                                 let full = st.leaves[i.arch as usize].1 as f32 * i.pos[3].min(1.0).powi(2);
                                 let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / CASTER_LEAF_M).powi(2) } else { share * px * px };
+                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / caster_leaf(glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length())).powi(2) } else { share * px * px };
                                 need += want.clamp(24.0f32.min(full), full) as f64;
                             }
                         }
@@ -1207,6 +1217,7 @@ impl TreesBroadleaf {
             // compound across overlapping layers in light space.
             let mut caster = FrameU { view_proj, ..u };
             caster.misc[0] = -u.misc[0];
+            caster.leaf[0] = if *CUTS & 32 == 0 { 0.0 } else { 1.0 / CASTER_FAR_M };
             caster.leaf[1] = CASTER_LEAF_M;
             gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&caster));
         }
