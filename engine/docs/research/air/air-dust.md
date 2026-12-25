@@ -11,7 +11,6 @@ opened), **E** estimate. Scripts: `layers/atmosphere/tools/dust/`. Model: `src/d
 | Same, by published climatologies since 1930 | 4.3 per water year; 4.7 a year | P [1], [2] |
 | By month, January to December | 1 5 10 16 12 10 17 11 12 5 2 6 | M. [1] finds peaks in April and September |
 | Reports by hour | 60% between 14 and 20 h, most at 18 h | M, agrees with [1] |
-| Hours from first to last report of a day | median under 0.1, 90% under 2 | M |
 | Cause, 33 events 2001 to 2010 | 16 cold front or trough from the west, 11 convection, 6 other | P [1] |
 | Sources | Sevier and Tule dry lakes, Great Salt Lake Desert, Milford Flat burn | P [2] |
 
@@ -38,7 +37,6 @@ after 2 to 4 h and gone by 5 h.
 | Mixed-layer depth at 17 h on 103 dust days, 10 / 25 / 50 / 75 / 90% | 0.7 / 1.2 / 2.6 / 3.7 / 4.4 km | M, KSLC soundings, +1.5 K |
 | Aerosol optical depth, best single readings upwind at NEON ONAQ | 0.32 to 0.45 at Angstrom -0.01 to 0.17 | M, AERONET level 1.5, 4 days |
 | Aerosol optical depth of the median reported dust day | 1.2 = 0.47 x 2.6 | E, assumes well mixed |
-| PM10, storm of 8 July 2026, airport monitor | 665 ug/m3 | P, newspaper search excerpt only, not used |
 
 The two optical depths agree better than they look: AERONET drops cloudy skies, so it misses the front itself, and
 0.4 over 2.6 km is a visibility of 20 km, which the airport reports as "10 miles or more" with no dust.
@@ -60,17 +58,10 @@ In the engine (CPU, sun 45 deg, visibility 8 km), blue over red falls from about
 
 ## One aerosol for two
 
-The shared slot (ADR 0304, lane air-smoke) folds dust and clean air into one aerosol. Single scattering against dust
-and clean air kept apart at every height (visibility 2 to 60 km, sun 10 to 60 deg up; tests/dust_air.rs):
-
-| Eye above the valley floor | Largest error | Where |
-|---|---|---|
-| 2 m and 1,000 m | 5.3% | sun 10 deg up, 20 deg beside it |
-| 6,000 m, looking down | 2.8% | |
-| 6,000 m, looking up toward a low sun | **170 to 186%** | clean air above the dust borrows its forward peak |
-
-So the slot is good inside the dust and for the ground seen from above, and wrong for the sun's surroundings from an
-aircraft above it. The slot keeps the column; its 1 km nodes make the air at the ground 8% denser than asked.
+The shared slot (ADR 0304, lane air-smoke) folds dust and clean air into one aerosol. Single scattering against the two kept
+apart at every height (visibility 2 to 60 km, sun 10 to 60 deg up; tests/dust_air.rs) differs by at most 5.3% for an eye at 2 m
+or 1,000 m and 2.8% looking down from 6,000 m. **Looking from 6,000 m toward a low sun it is 170 to 186% too bright**, because
+the clean air above the dust borrows its forward peak. The slot's 1 km nodes make the air at the ground 8% too dense.
 
 **First picture (vv014, sun 21 deg up, 8 km visibility, RTX PRO 4500): not good yet.** Contrast and ridges fade without bands,
 but the haze looks grey-blue instead of tan, and light on the ground falls from 131 to 57 W/m2 in green (43%). A rough
@@ -78,22 +69,14 @@ two-stream estimate gives about 60% (E). A libRadtran run with this dust is the 
 
 ## Near: what lights up in low sun
 
-Estimates from size and optics. No measurement of fluff in air is behind them: two literature searches on fall speeds ended
-in an error of the search tool and were not repeated.
-
-| | Seed tuft | Grass pollen grain |
-|---|---|---|
-| Blocked area | 5e-6 m2 (8 mm across, a tenth covered) | 9.6e-10 m2 (35 um) |
-| Fall | 0.2 m/s | 0.037 m/s (Stokes' law) |
-| 5% contrast in one pixel, 25 deg from a low sun, shaded trees behind | 76 m | 1.0 m |
-| Same, sun behind the eye | 10 m | under 0.2 m (E) |
-
-**Grass pollen is not worth drawing:** one grain shows within 1 m and only before deep shade, and 200 grains
-per m3 take less than 0.001% of the light over 10 m.
-Fluff could show against the sun and before something dark. In the first pictures it did not: 6 pixels change by more
-than 16 levels in tall grass, 191 looking down from 8 m, and the eye does not find them. About 0.015 tufts per m3 beside a tree: 25 million
-seeds (E, order of magnitude) over 30 days of 12 h make 19 a second, through 600 m2 of air at 2 m/s. Season late May to
-mid July, full in mid June (E; plant guides that search results quote give June to July, none could be opened).
+Estimates (E) from size and optics. Two web searches for measured fall speeds were refused by a safety filter and not
+repeated. A seed tuft (8 mm, 5e-6 m2 blocked, falls 0.2 m/s) has 5% contrast in a pixel out to 76 m against a low sun and
+dark trees, 10 m with the sun behind the eye. A grass pollen grain (35 um, 0.037 m/s by Stokes' law) shows within 1.0 m, and
+200 grains per m3 take under 0.001% of the light over 10 m: **pollen is not drawn.**
+Fluff did not show in the first pictures: 6 pixels change by more than 16 levels in tall grass, 191 looking down from 8 m, and
+the eye does not find them. 0.015 tufts per m3 beside a tree: 25 million seeds (order of magnitude) over 30 days of 12 h make
+19 a second, through 600 m2 of air at 2 m/s. Season late May to mid July, full in mid June (plant guides quoted by search
+results say June to July, none could be opened).
 
 ## Sources
 
