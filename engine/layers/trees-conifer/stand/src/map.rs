@@ -454,6 +454,7 @@ mod tests {
             }),
             albedo: Arc::new(|_| None),
             rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
+            taken: None,
         };
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
             p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()
