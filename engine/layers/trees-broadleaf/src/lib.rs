@@ -11,6 +11,7 @@
 
 pub mod crown;
 pub mod far_shadow;
+pub mod groves;
 pub mod grow;
 pub mod pass;
 pub mod place;

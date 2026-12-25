@@ -1063,7 +1063,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // The mapped conifers (ADR 0090): a tree covers rock and ground alike (alpha -4); off
         // class 1 their shadows darken whatever stands there (alpha -1 - share).
         float4 st = stand_surface.Load(int3(px, 0));
-        if (st.a < -3.5)
+        if (st.a < -4.5) // aspen trunks over shaded ground (ADR 0189)
+            outc = lerp(outc, outc * (6.0 + st.a) + st.rgb, 1.0 - saturate(gb.r));
+        else if (st.a < -3.5)
             outc = lerp(outc, st.rgb, 1.0 - saturate(gb.r));
         else if (st.a < -1.0 && !on_rock1)
             outc *= 1.0 - saturate(-1.0 - st.a) * (1.0 - saturate(gb.r));

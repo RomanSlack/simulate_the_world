@@ -513,6 +513,55 @@ float pixel_cover(uint id, float3 alb)
     return F.unmix.z;
 }
 
+MapPoint map_along(MapPoint mp, float3 ve, float s)
+{
+    float2 e = ve.xy / max(length(ve.xy), 1e-4);
+    MapPoint at = mp;
+    at.cell += (mp.je * e.x + mp.jn * e.y) * s;
+    at.h += s * ve.z / max(length(ve.xy), 0.04);
+    return at;
+}
+
+float3 aspen_crown(SpireHit c, MapPoint mp, float3 ve, float3 le, float foot, bool sunlit, float vis, uint face, float3 sky_k, float3 fill)
+{
+    MapPoint at = map_along(mp, ve, c.s);
+    float lit = 1.0;
+    if (sunlit)
+        lit = 1.0 - spire_trace(at, 0.0, le, false, foot, c.w).hit;
+    AspenLeaf l = aspen_leaf(face, c, F.crowns_v.z);
+    // Leaves hang at every tilt: a mass is lit well past its terminator, and light comes through.
+    float nl = dot(c.n, le);
+    float front = saturate(0.55 * nl + 0.35), back = saturate(0.35 - 0.45 * nl);
+    // Deeper leaves and the crown's foot lie in the shade of the others.
+    float deep = lerp(0.35, 1.0, smoothstep(0.45, 1.0, c.inside)) * lerp(0.55, 1.0, smoothstep(0.45, 0.85, c.t));
+    // Trembling leaves flash one by one: grain where they resolve, their mean where not.
+    int3 v = int3(floor(float3(at.cell * 11.0, at.h * 2.5)));
+    float grain = unit24(pcg3d(uint3(uint(v.x), uint(v.y), uint(v.z))).x) - 0.5;
+    float flash = 1.0 + 0.7 * grain * (1.0 - smoothstep(0.35, 1.2, foot));
+    float open = sky_open(at, c.w);
+    return F.sun_w.rgb * vis * lit * deep * flash * (l.rho * front + l.tau * back)
+         + l.rho * sqrt(deep) * open * (sky_k * (0.45 + 0.30 * c.n.z) + fill * 0.4);
+}
+
+float3 aspen_trunk(SpireHit c, MapPoint mp, float3 ve, float3 le, float foot, bool sunlit, float vis, float3 sky_k, float3 fill)
+{
+    MapPoint at = map_along(mp, ve, c.stem_s);
+    float lit = 1.0;
+    if (sunlit)
+        lit = 1.0 - spire_trace(at, 0.0, le, false, foot, c.stem_w).hit;
+    // Mean of a lit cylinder for this view, or the side the pixel shows.
+    float2 e = normalize(ve.xy + float2(1e-5, 0.0)), q = float2(-e.y, e.x);
+    float side = -c.stem_b;
+    float2 n = e * sqrt(max(1.0 - side * side, 0.0)) + q * side;
+    float wide = 2.0 * ASPEN_TRUNK * float((c.stem_w.x >> 16u) & 255u) * 0.125;
+    float face_l = saturate(dot(n, le.xy));
+    float mean_l = max(length(le.xy), 1e-3) * 0.5 * (1.0 + dot(e, le.xy) / max(length(le.xy), 1e-3)) * 0.64;
+    float ndl = lerp(face_l, mean_l, smoothstep(0.3, 1.0, foot / max(wide, 0.05)));
+    float3 bark = float3(0.41, 0.385, 0.30); // aspen_bark's mean with scars (aspen.slang)
+    float open = sky_open(at, c.stem_w);
+    return bark * (F.sun_w.rgb * vis * lit * ndl + 0.5 * open * sky_k + 0.4 * fill);
+}
+
 [numthreads(8, 8, 1)]
 void stand_main(uint3 id : SV_DispatchThreadID)
 {
@@ -650,6 +699,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 // Communities another layer draws in full (forms row 7 y, shrubs-0002) keep no stand cover.
                 float map0 = mapped && (on_rock || forms[id0 * FORM_STRIDE + 7u].w > 0.5) ? 0.0 : 1.0;
                 float map1 = mapped && (on_rock || (id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 7u].w > 0.5)) ? 0.0 : 1.0;
+                // A mapped grove's crowns are traced below (ADR 0189).
+                bool grove_map = mapped && F.map_tau.w > 0.5;
+                map0 = grove_map && forms[id0 * FORM_STRIDE + 7u].w < -0.5 ? 0.0 : map0;
+                map1 = grove_map && id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 7u].w < -0.5 ? 0.0 : map1;
                 float m0 = map0 * w0 * cv0 * (1.0 - forms[id0 * FORM_STRIDE + 7u].y);
                 float m1 = map1 * (id1 < ECO_W_WATER ? (1.0 - w0) * cv1 * (1.0 - forms[id1 * FORM_STRIDE + 7u].y) : (1.0 - w0) * cv1);
                 // deciduous shares (leaf-off below, after the June solve)
@@ -1082,8 +1135,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
                 float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
                 bool sunlit = vis > 0.01 && le.z > 0.02;
+                if (F.map_tau.w > 0.5)
+                    g_leaf_keep = leaf_season(0x8080u, F.crowns_v.z, 0u).keep;
                 SpireHit c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
-                if (c.hit > 0.5)
+                if (c.hit > 0.5 && (c.w.y >> 29u) > 4u)
+                    outv = float4(aspen_crown(c, mp, ve, le, foot, sunlit, vis, key.x, sky_k, fill), -4.0);
+                else if (c.hit > 0.5)
                 {
                     float2 e = ve.xy / max(length(ve.xy), 1e-4);
                     MapPoint at = mp;
@@ -1142,6 +1199,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         outv.rgb *= 1.0 - dark;
                     else
                         outv = float4(0.0, 0.0, 0.0, -1.0 - clamp(dark, on_rock ? 0.001 : 0.0, 0.98));
+                }
+                if (c.stem > 0.01)
+                {
+                    // Pale trunks over what stands behind them.
+                    float3 t = aspen_trunk(c, mp, ve, le, foot, sunlit, vis, sky_k, fill);
+                    if (outv.a < -3.5 || outv.a > 0.0)
+                        outv.rgb = lerp(outv.rgb, t, c.stem);
+                    else
+                        outv = float4(t * c.stem, -5.0 - (1.0 - (1.0 - c.stem) * (2.0 + min(outv.a, -1.0))));
                 }
             }
         }

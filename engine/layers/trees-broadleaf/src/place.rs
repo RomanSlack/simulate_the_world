@@ -29,6 +29,7 @@ use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
 use crate::crown::{ASPEN_OPEN, VARIANTS};
+use crate::groves;
 use crate::species::{BIGTOOTH_MAPLE, BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
@@ -82,15 +83,15 @@ pub const ASPEN_H_M: (f32, f32) = (8.5, 16.5);
 
 /// Steepest ground (tangent) under mountain species: 40 degrees. An estimate; the far canopy
 /// ends at the same slope (aspen_far.slang).
-const MAX_TILT: f64 = 0.84;
+pub(crate) const MAX_TILT: f64 = 0.84;
 
 /// Aspens this near the grove's edge (m), or lower than this (m), carry open-grown crowns.
-const EDGE_M: f64 = 6.0;
-const YOUNG_M: f32 = 8.0;
+pub(crate) const EDGE_M: f64 = 6.0;
+pub(crate) const YOUNG_M: f32 = 8.0;
 
 /// Appearance word with its variant (the remainder by [`VARIANTS`]) moved to the open-grown
 /// crowns or to the others.
-fn aspen_variant(word: u32, open: bool) -> u32 {
+pub(crate) fn aspen_variant(word: u32, open: bool) -> u32 {
     let v = (word >> 8) % if open { ASPEN_OPEN } else { VARIANTS - ASPEN_OPEN };
     (word - word % VARIANTS).min(u32::MAX - 2 * VARIANTS) + if open { v } else { ASPEN_OPEN + v }
 }
@@ -332,6 +333,9 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
     let mut picked: Vec<Picked> = (0..blocks * blocks)
         .into_par_iter()
         .flat_map_iter(|b| {
+            if groves::on() {
+                return Vec::new();
+            }
             let (x0, y0) = (b % blocks * STAND_BLOCK, b / blocks * STAND_BLOCK);
             let (x1, y1) = ((x0 + STAND_BLOCK).min(side), (y0 + STAND_BLOCK).min(side));
             let holds = |x: usize, y: usize| {
@@ -382,9 +386,16 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                 look[3] = look[3] & !0xffff | traits & 0xffff;
                 look[0] = aspen_variant(look[0], open);
                 Some((key, i, j, QUAKING_ASPEN, Some((s.height_m, s.height_m)), look))
-            })
+            }).collect::<Vec<_>>()
         })
         .collect();
+    if groves::on() {
+        // Trees only where the canopy layer has not taken over (ADR 0189).
+        let r = ((radius_m.min(ANCHOR_REACH_M + groves::HAND_M[0]) / (2.0 * dx)).ceil() as i64 + 3) / block + 1;
+        let (bi, bj) = (c21.i as i64 / block, c21.j as i64 / block);
+        let ring: Vec<(u32, u32)> = (-r..=r).flat_map(|b| (-r..=r).map(move |a| (a, b))).filter(|(a, b)| bi + a >= 0 && bj + b >= 0 && (bi + a + 1) * block < n_cells && (bj + b + 1) * block < n_cells).map(|(a, b)| ((bi + a) as u32, (bj + b) as u32)).collect();
+        picked.par_extend(ring.into_par_iter().flat_map_iter(|(a, b)| groves::block(field, face, a, b, ground).into_iter().map(|s| (s.key, s.i, s.j, QUAKING_ASPEN, Some((s.height_m, s.height_m)), s.look))));
+    }
     picked.par_extend((1..side - 1)
         .into_par_iter()
         .flat_map_iter(|y| {
@@ -474,7 +485,8 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             let nrm = finest_to_normal(face as u8, ci as u64, cj as u64);
             let surf = WGS84.surface_from_normal(nrm);
             let away = (surf - p0).length();
-            if away > radius_m || species == QUAKING_ASPEN && clone_rank(look[3]) >= clone_keep(away - ANCHOR_REACH_M) {
+            let grove = groves::on() && species == QUAKING_ASPEN;
+            if away > radius_m || grove && away > ANCHOR_REACH_M + groves::HAND_M[0] || !grove && species == QUAKING_ASPEN && clone_rank(look[3]) >= clone_keep(away - ANCHOR_REACH_M) {
                 return None;
             }
             let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);

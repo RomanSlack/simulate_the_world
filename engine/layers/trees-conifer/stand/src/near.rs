@@ -677,6 +677,8 @@ pub struct NearPlacement {
     /// Ground (ECEF) whose canopy another layer draws, e.g. the foothill thickets of `shrubs`
     /// (ADR 0095): no tree there at any distance, except on rock.
     pub taken: Option<TakenFn>,
+    /// Aspen groves beyond the drawn stems (ADR 0189), from trees-broadleaf.
+    pub groves: std::sync::OnceLock<stw_trees_broadleaf::groves::GroveFn>,
 }
 
 impl NearPlacement {

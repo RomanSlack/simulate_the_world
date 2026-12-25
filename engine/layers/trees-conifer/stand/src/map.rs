@@ -371,13 +371,15 @@ pub struct GpuMap {
     pub count: usize,
     /// Anchor's height.
     pub h0: f64,
+    /// First cell of the window.
+    pub origin: [u32; 2],
 }
 
 /// Lowest base height a cell can store (m).
 pub const MIN_BASE_M: f32 = -500.0;
 
 /// Packs one tree: base height (0.1 m, 16 bits), height (0.125 m), radius (0.02 m); jitter
-/// (8 + 8 bits), handover hash (8), variant (2), tint (3), species (3; 4 is a snag).
+/// (8 + 8 bits), handover hash (8), variant (2), tint (3), species (3; 4 is a snag, 5 to 7 aspens: alive, dead, alive with a low crown).
 pub fn pack(t: &MapTree) -> [u32; 2] {
     let q = |v: f32, s: f32, m: u32| ((v / s).round().max(0.0) as u32).min(m);
     [
@@ -400,6 +402,20 @@ impl NearPlacement {
             let b = &mut tops[t.cj as usize / BLOCK * nb + t.ci as usize / BLOCK];
             *b = b.max(t.ground + t.height_m + 0.2);
         }
+        // Aspens fill the cells the conifers leave; a conifer in a grove stays where it reaches
+        // the canopy (ADR 0189).
+        let mut aspens = 0;
+        for t in self.groves.get().map(|g| g(k.face, o(k.i), o(k.j), MAP_N)).unwrap_or_default() {
+            let (ci, cj) = (t.ci - o(k.i), t.cj - o(k.j));
+            let w = &mut words[cj as usize * MAP_N + ci as usize];
+            if w[0] != 0 && (w[0] >> 16 & 255) as f32 * 0.125 > 0.7 * t.height_m {
+                continue;
+            }
+            *w = pack(&MapTree { ci, cj, jit: t.jit, height_m: t.height_m, radius_m: t.radius_m, species: 5 + t.kind, variant: (t.hash & 3) as u8, fade: t.fade, hash: t.hash >> 2, ground: t.ground });
+            let b = &mut tops[cj as usize / BLOCK * nb + ci as usize / BLOCK];
+            *b = b.max(t.ground + t.height_m + 0.2);
+            aspens += 1;
+        }
         for (b, top) in tops.iter().enumerate() {
             words[MAP_N * MAP_N + b] = [top.to_bits(), 0];
         }
@@ -419,7 +435,7 @@ impl NearPlacement {
         let (e1, e0, n1, n0) = (cell(D, 0.0), cell(-D, 0.0), cell(0.0, D), cell(0.0, -D));
         let en = (cell(D, D) - cell(D, -D) - cell(-D, D) + cell(-D, -D)) / (4.0 * D * D);
         let terms = [c, (e1 - e0) / (2.0 * D), (n1 - n0) / (2.0 * D), (e1 + e0 - 2.0 * c) / (2.0 * D * D), en, (n1 + n0 - 2.0 * c) / (2.0 * D * D)];
-        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), count: w.trees.len(), h0 }
+        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), count: w.trees.len() + aspens, h0, origin: [o(k.i), o(k.j)] }
     }
 }
 
@@ -465,6 +481,7 @@ mod tests {
             albedo: Arc::new(|_| None),
             rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
             taken: None,
+            groves: Default::default(),
         };
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
             p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()

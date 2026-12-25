@@ -1005,6 +1005,7 @@ impl Engine {
                     taken: d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten()
                         .map(|cover| Arc::new(move |p| cover.owns(p)) as stw_trees_conifer_stand::near::TakenFn),
                     rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
+                    groves: Default::default(),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
                         (land > 0.0).then_some(rgb)
@@ -1052,7 +1053,13 @@ impl Engine {
             let soil = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).ok()).flatten().map(|f| {
                 Arc::new(move |face, i, j| rock_at(&f, face, i, j).is_none_or(|r| !r.on_rock && r.f < 0.3 && r.margin.is_none_or(|m| m < 0.0))) as stw_trees_broadleaf::pass::SoilFn
             });
-            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), stw_trees_broadleaf::pass::Site { height: ground, soil }, extra);
+            let (field, site) = (Arc::new(field), stw_trees_broadleaf::pass::Site { height: ground, soil });
+            if let Some(p) = near_conifers.as_ref().filter(|_| stw_trees_broadleaf::groves::on()) {
+                // The groves past the drawn stems join the conifers' tree map (ADR 0189).
+                let (f, s) = (field.clone(), site.clone());
+                let _ = p.groves.set(Arc::new(move |face, i0, j0, n| stw_trees_broadleaf::groves::cells(&f, face, i0, j0, n, &s)));
+            }
+            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, field, site, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
             if let Some(l) = &level {
                 tb.set_lakes(l.clone());

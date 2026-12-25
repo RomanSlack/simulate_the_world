@@ -27,6 +27,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use crate::crown::{ASPEN_OPEN, Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
+use crate::groves;
 use crate::place::{CLONE_KEEP_MIN, Tree, clone_keep, clone_rank, place};
 use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
@@ -425,7 +426,7 @@ pub struct TreeStats {
 }
 
 /// Twin of `dead_stem` in shaders/aspen.slang: these stems get no leaves.
-fn dead_stem(seed: u32, scale: f32) -> bool {
+pub(crate) fn dead_stem(seed: u32, scale: f32) -> bool {
     let hash = |x: u32, y: u32| {
         let mut h = x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ 0xdead;
         h ^= h >> 16;
@@ -872,7 +873,9 @@ impl TreesBroadleaf {
         if let Some(far) = &mut st.far {
             if st.replaced {
                 let own = st.leaves.len();
-                let trees: Vec<Inst> = p.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, fade_u)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
+                let lib = &st.lib;
+                let lib_species = |arch: u32| lib[arch as usize].species;
+                let trees: Vec<Inst> = p.trees.iter().filter(|t| (t.4 as usize) < own && !(groves::on() && lib_species(t.4) == QUAKING_ASPEN)).map(|&(b, scale, rot, _, arch, fade_u)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
                 far.set_trees(gpu, &trees);
                 st.replaced = false;
             }
@@ -913,7 +916,17 @@ impl TreesBroadleaf {
             let mut rot = rot;
             let mut bole = true;
             let dead = a.species == QUAKING_ASPEN && dead_stem(seed, scale);
-            if a.species == QUAKING_ASPEN {
+            let mut drawn = true;
+            if a.species == QUAKING_ASPEN && groves::on() {
+                // Past the handover the stem is part of the grove's canopy (ADR 0189).
+                let t = ((rel.length() - groves::HAND_M[0]) / (groves::HAND_M[1] - groves::HAND_M[0])).clamp(0.0, 1.0);
+                drawn = ((seed >> 24) as f64 + 0.5) / 256.0 < t * t * (3.0 - 2.0 * t);
+                if !drawn && rel.length() > groves::HAND_M[0] + 40.0 {
+                    continue;
+                }
+                let broad = (2.407 * (h as f32).powf(-0.31)).clamp(0.9, 1.4);
+                rot = rot.map(|v| v * broad);
+            } else if a.species == QUAKING_ASPEN {
                 let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
                 if u >= keep {
                     continue;
@@ -945,7 +958,7 @@ impl TreesBroadleaf {
                 1.0
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
-            let visible = in_view(ecef, r);
+            let visible = drawn && in_view(ecef, r);
             let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
             if !visible && !casts {
                 continue;

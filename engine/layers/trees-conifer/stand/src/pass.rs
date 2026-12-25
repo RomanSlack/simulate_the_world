@@ -178,6 +178,7 @@ struct MapFrame {
     h0: f64,
     cell_i: [f32; 6],
     cell_j: [f32; 6],
+    origin: [u32; 2],
 }
 
 /// The map is rebuilt around the camera when it has moved this far from the map's middle (m),
@@ -484,7 +485,7 @@ impl Stand {
             if self.map.is_some() {
                 eprintln!("trees-conifer: tree map of {} trees swapped in at frame {}", m.count, self.frame);
             }
-            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
+            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j, origin: m.origin });
         }
     }
 
@@ -533,6 +534,13 @@ impl Stand {
             u.map_rho = [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEEDLE_LIT[2], 0.0];
             let tau = crown_transmittance(&crate::MIXED_CONIFER);
             u.map_tau = [tau[0] * NEEDLE_LIT[0], tau[1] * NEEDLE_LIT[1], tau[2] * NEEDLE_LIT[2], 0.0];
+            if self.placement.as_ref().is_some_and(|p| p.groves.get().is_some()) {
+                // Aspen groves in the map (ADR 0189): handover of the stems, first cell.
+                u.map_rho[3] = stw_trees_broadleaf::groves::HAND_M[1] as f32;
+                u.map_tau[3] = stw_trees_broadleaf::groves::HAND_M[0] as f32;
+                u.crown_seed[3] = m.origin[0];
+                u.hand[3] = m.origin[1] as f32;
+            }
         }
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;

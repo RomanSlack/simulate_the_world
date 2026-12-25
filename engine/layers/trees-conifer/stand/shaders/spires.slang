@@ -62,7 +62,15 @@ struct SpireHit
     float3 n;     // east, north, up
     float inside; // 0 at a tier's shaded underside, 1 at its lit edge
     uint2 w;
+    int2 c;       // the tree's window cell
+    float stem;   // share of the pixel covered by aspen trunks in front of the hit
+    float stem_s; // the first of them: distance along the ray, side of the ray, word
+    float stem_b;
+    uint2 stem_w;
 };
+
+#include "grove.slang"
+
 
 // From point m (raised by lift) along the unit direction d (east, north, up). view 1: the hit
 // nearest the ray's far end (the camera's side); 0: any hit (a shadow), leaving tree `self`.
@@ -75,6 +83,11 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
     r.n = float3(0.0, 0.0, 1.0);
     r.inside = 1.0;
     r.w = uint2(0u, 0u);
+    r.c = int2(0, 0);
+    r.stem = 0.0;
+    r.stem_s = 0.0;
+    r.stem_b = 0.0;
+    r.stem_w = uint2(0u, 0u);
     float dh = max(length(d.xy), 0.04);
     float2 e = length(d.xy) > 1e-4 ? d.xy / length(d.xy) : float2(1.0, 0.0);
     float g = d.z / dh;
@@ -131,6 +144,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     float2 o = float2(c) + (float2(float(w.y & 255u), float((w.y >> 8u) & 255u)) + 0.5) / 256.0 - m.cell;
                     float2 x = float2(m.jn.y * o.x - m.jn.x * o.y, -m.je.y * o.x + m.je.x * o.y) / det; // metres east, north
                     float a = dot(x, e), b = e.x * x.y - e.y * x.x;
+                    if ((w.y >> 29u) > 4u)
+                        aspen_hit(r, w, c, zb, H, R, a, b, e, g, h0, m, x, view, foot);
                     // crown R at its widest, a point at the top
                     uint form = (w.y >> 24u) & 3u;
                     uint kind = min(w.y >> 29u, 4u);
@@ -142,7 +157,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     float3 ol = OUTLINE[kind];
                     float kk = min(R * pow(zc, ol.x) * pow(down1, ol.y) * ol.z / max(Z, 0.05), TIP_SLOPE);
                     float ra = kk * Z;             // crown radius where the ray passes the axis
-                    if (Z > 0.0 && abs(b) < ra && Z < H * 1.6 + abs(g) * R)
+                    if ((w.y >> 29u) < 5u && Z > 0.0 && abs(b) < ra && Z < H * 1.6 + abs(g) * R)
                     {
                         bool drawn = true;
                         if (view && F.hand.z > 0.5)
@@ -195,6 +210,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                                 r.inside = lerp(0.6, lerp(0.6, frac(fall), 0.25 + 0.75 * deep), res);
                                 r.n.xy += res * side * float2(-r.n.y, r.n.x);
                                 r.w = w;
+                                r.c = c;
                             }
                         }
                     }
@@ -205,6 +221,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
             k += st;
         }
     }
+    if (r.hit > 0.5 && r.stem_s < r.s)
+        r.stem = 0.0;
     return r;
 }
 
