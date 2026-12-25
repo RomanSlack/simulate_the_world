@@ -198,7 +198,7 @@ mod tests {
     fn scenes_load_in_file_order() {
         let s = load_scenes().unwrap();
         assert_eq!(s[0].name, "blanche-golden");
-        assert_eq!(s.last().unwrap().name, "dive");
+        assert_eq!(s[7].name, "dive"); // F8; later scenes are for --scene
     }
 
     #[test]

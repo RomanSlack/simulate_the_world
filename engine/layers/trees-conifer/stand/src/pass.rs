@@ -35,6 +35,9 @@ pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
+/// Volume crowns (ADR 0091): direct gain (matches the statistical crown mean), share of the sky
+/// and fill light left at the crown foot.
+pub const CROWN_VOLUME: [f32; 4] = [0.6, 0.35, 0.0, 0.0];
 /// Fade-in distance of the stand for every community (m): no per-tree conifer level exists
 /// yet inside it; ADR 0010 Amendment 1 puts the tree-by-tree handoff at about 1 km.
 pub const NEAR_FADE_M: [f32; 2] = [600.0, 1000.0];
@@ -64,14 +67,14 @@ struct StandFrame {
     hand: [f32; 4],
     rock: [f32; 4],
     plant_snow: [f32; 4],
-    crown_sway: [f32; 4],
-    crown_gust: [[f32; 4]; 2],
+    crowns_v: [f32; 4],
     map_o: [f32; 4],
     map_axes: [[f32; 4]; 3],
     map_i: [f32; 8],
     map_j: [f32; 8],
     map_rho: [f32; 4],
     map_tau: [f32; 4],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -94,12 +97,12 @@ pub struct StandFrameInput {
     pub sky_bounce: bool,
     /// Deciduous communities are leaf-off (the world date; ADR 0038 point 4, ADR 0039).
     pub leaf_off: bool,
+    /// Day of year of the world date (aspen season, ADR 0113).
+    pub doy: f32,
     /// Explicit interception trial. None uses the spatial snow field.
     pub plant_snow: Option<[f32; 4]>,
-    /// Filtered wind response in ECEF m/s (ADR 0074).
-    pub wind_response: [f32; 3],
-    /// Phase and gain of the travelling canopy gust (ADR 0076).
-    pub crown_gust: [[f32; 4]; 2],
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
 }
 
 struct Shared {
@@ -209,8 +212,9 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
-/// the June mean holds the maple and oak among them).
-const NEEDLE_LIT: [f32; 3] = [0.51, 0.45, 0.20];
+/// the June mean holds the maple and oak among them). Blue sits between that fit, 0.55, and the 0.20
+/// that hid vv014's haze but turned near sunlit crowns lime.
+const NEEDLE_LIT: [f32; 3] = [0.47, 0.41, 0.27];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -324,6 +328,10 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         out[i + 3 + COVER_TABLE_N / 4][3] = (is_needle(&f) && !thicket && f.name != crate::PINYON_JUNIPER.name) as u32 as f32;
         // z: deciduous share (leaf-off in winter, the frame's refl.y)
         out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
+        // w: -1 aspen groves by clone (ADR 0113); above 0 is the tree map's conifers (ADR 0090)
+        if stw_ecology::clones::groves_on() && c.name.contains("Aspen Forest") {
+            out[i + 3 + COVER_TABLE_N / 4][3] = -1.0;
+        }
     }
     out
 }
@@ -433,7 +441,10 @@ impl Stand {
             chunk = m.words.len().div_ceil(MAP_UPLOAD_FRAMES);
         } else if let Some((since, rx)) = &self.building {
             let map = if !self.deterministic {
-                rx.try_recv().ok()
+                match rx.try_recv() {
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("tree map thread"),
+                    m => m.ok(),
+                }
             } else if self.frame >= since + MAP_AFTER_FRAMES {
                 Some(rx.recv().expect("tree map thread"))
             } else {
@@ -470,6 +481,9 @@ impl Stand {
         }
         if let Some((m, _)) = self.uploading.take_if(|(m, done)| *done == m.words.len()) {
             self.shared.front.set(back);
+            if self.map.is_some() {
+                eprintln!("trees-conifer: tree map of {} trees swapped in at frame {}", m.count, self.frame);
+            }
             self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
         }
     }
@@ -499,6 +513,10 @@ impl Stand {
         });
         let px = px.unwrap_or(CROWN_RESOLVE_PX);
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, px[0], px[1]];
+        // Volume crowns (ADR 0091); `STW_STAND_VOL=gain,foot` overrides.
+        let vol = std::env::var("STW_STAND_VOL").ok().map(|v| v.split(',').filter_map(|t| t.parse().ok()).collect::<Vec<f32>>()).unwrap_or_default();
+        u.crowns_v = std::array::from_fn(|i| vol.get(i).copied().unwrap_or(CROWN_VOLUME[i]));
+        u.crowns_v[2] = f.doy;
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
@@ -529,10 +547,7 @@ impl Stand {
         // Mean flexibility of the near tree mesh. Keep diagnostic searches
         // at rest so the handover comparisons use the original coordinates.
         if self.debug[0] < 16. {
-            let air = glam::Vec3::from_array(f.wind_response);
-            let sway = air * (0.0016 / (1. + 0.035 * air.length()));
-            u.crown_gust = f.crown_gust;
-            u.crown_sway = sway.extend(0.).to_array();
+            u.wind_field = f.wind_field;
         }
         u.rock[3] = self.shared.snow as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {

@@ -89,8 +89,9 @@ pub const OCT_EXPONENT: f32 = 0.5;
 /// Crown lattice cell (m, a power of two): crowns are jittered points of a planet-fixed 3D
 /// lattice, at most one per cell area on the terrain plane; crowns of 1.8 to 4 m radius.
 pub const CROWN_CELL_M: f32 = 4.0;
-/// Crown radius in pixels over which the explicit crown term fades in (below: statistics only;
-/// a crown under a pixel cannot be drawn without aliasing, ADR 0010).
+/// Crown radius in pixels over which the explicit crown term fades in (below: statistics only).
+/// 0.35 and 0.9 give slopes past about 8 km more forest grain, but the crowns sparkle against
+/// bright rock (vv001's gully, looker 2026-12-24): lower this only with a blend below a pixel.
 pub const CROWN_RESOLVE_PX: [f32; 2] = [0.7, 2.0];
 
 /// Radii of the explicit crown term (CPU twin of the shader's crown block): the stand's
