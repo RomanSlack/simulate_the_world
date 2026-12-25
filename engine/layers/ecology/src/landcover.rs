@@ -5,6 +5,8 @@
 //! The shares are estimates per community from its BpS description (README "Species and
 //! structure"; UNVERIFIED against plots until ecology-0007), not measured cover.
 
+use rayon::prelude::*;
+
 use crate::pages::PageSet;
 use crate::table::communities;
 use crate::{PAGE, field::unpack_state};
@@ -73,36 +75,53 @@ pub fn land_cover(state: &PageSet, water: &[Wet]) -> Option<LandCover> {
         return None;
     }
     let (w, h) = (size[0] as usize, size[1] as usize);
-    let mut v = vec![of(u32::MAX); w * h];
     let n = PAGE as usize;
-    for (k, page) in state.keys.iter().zip(state.data.chunks_exact(n * n)).filter(|(k, _)| k.0 == face) {
-        let (x0, y0) = ((k.1 - lo[0]) as usize * n, (k.2 - lo[1]) as usize * n);
-        for (c, &word) in page.iter().enumerate() {
-            let (id0, id1, w0) = unpack_state(word);
-            let t = w0 as f32 / 255.0;
-            let (a, b) = (of(id0), of(id1));
-            v[(y0 + c / n) * w + x0 + c % n] = std::array::from_fn(|q| a[q] * t + b[q] * (1.0 - t));
-        }
-    }
-    // Ground watered by a channel: wet meadow, fading to the community's own cover.
-    let mut wet = vec![0.0f32; w * h];
+    // One band per row of pages, each on its own: the channels are sorted into the bands they reach.
+    let mut channels: Vec<Vec<([f64; 2], f64)>> = vec![Vec::new(); h / n];
     for p in water {
         let c = [p.at[0] - origin[0] as f64, p.at[1] - origin[1] as f64];
         let r = (2.0 * p.reach).ceil();
-        for y in (c[1] - r).max(0.0) as usize..((c[1] + r + 1.0).max(0.0) as usize).min(h) {
-            for x in (c[0] - r).max(0.0) as usize..((c[0] + r + 1.0).max(0.0) as usize).min(w) {
-                let d2 = (x as f64 + 0.5 - c[0]).powi(2) + (y as f64 + 0.5 - c[1]).powi(2);
-                let s = (-d2 / (p.reach * p.reach)).exp() as f32;
-                wet[y * w + x] = wet[y * w + x].max(s);
-            }
+        let rows = (c[1] - r).max(0.0) as usize..((c[1] + r + 1.0).max(0.0) as usize).min(h);
+        if !rows.is_empty() {
+            channels[rows.start / n..=(rows.end - 1) / n].iter_mut().for_each(|b| b.push((c, p.reach)));
         }
     }
-    for (t, &s) in v.iter_mut().zip(&wet) {
-        t[0] += (0.80 * t[3] - t[0]).max(0.0) * s * s; // willow and rose along the bank
-        t[1] += (0.95 * t[3] - t[1]).max(0.0) * s;
-        t[2] *= 1.0 - 0.9 * s;
-    }
-    let rgba = v.iter().flat_map(|t| t.map(|x| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
+    let mut rgba = vec![0u8; w * h * 4];
+    rgba.par_chunks_mut(w * n * 4).zip(&channels).enumerate().for_each(|(band, (out, water))| {
+        let mut v = vec![[0.0f32; 4]; w * n];
+        for (k, page) in state.keys.iter().zip(state.data.chunks_exact(n * n)).filter(|(k, _)| k.0 == face && (k.2 - lo[1]) as usize == band) {
+            let x0 = (k.1 - lo[0]) as usize * n;
+            for (c, &word) in page.iter().enumerate() {
+                let (id0, id1, w0) = unpack_state(word);
+                let t = w0 as f32 / 255.0;
+                let (a, b) = (of(id0), of(id1));
+                v[c / n * w + x0 + c % n] = std::array::from_fn(|q| a[q] * t + b[q] * (1.0 - t));
+            }
+        }
+        // Ground watered by a channel: wet meadow, fading to the community's own cover. The nearest
+        // channel counts, by squared distance over its squared reach.
+        let mut near = vec![f64::INFINITY; w * n];
+        for &(c, reach) in water {
+            let r = (2.0 * reach).ceil();
+            let y0 = band * n;
+            for y in ((c[1] - r).max(0.0) as usize).max(y0)..((c[1] + r + 1.0) as usize).min(y0 + n) {
+                for x in (c[0] - r).max(0.0) as usize..((c[0] + r + 1.0).max(0.0) as usize).min(w) {
+                    let d2 = (x as f64 + 0.5 - c[0]).powi(2) + (y as f64 + 0.5 - c[1]).powi(2);
+                    let q = &mut near[(y - y0) * w + x];
+                    *q = q.min(d2 / (reach * reach));
+                }
+            }
+        }
+        for ((t, &q), px) in v.iter_mut().zip(&near).zip(out.chunks_exact_mut(4)) {
+            let s = (-q).exp() as f32;
+            t[0] += (0.80 * t[3] - t[0]).max(0.0) * s * s; // willow and rose along the bank
+            t[1] += (0.95 * t[3] - t[1]).max(0.0) * s;
+            t[2] *= 1.0 - 0.9 * s;
+            for (o, x) in px.iter_mut().zip(*t) {
+                *o = (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            }
+        }
+    });
     Some(LandCover { face, origin, size, rgba })
 }
 
@@ -126,6 +145,20 @@ mod tests {
         assert!(land_cover(&PageSet { level: 18, words: 1, keys: vec![], data: vec![] }, &[]).is_none());
     }
 
+
+    /// The bands are built apart: a channel on the line between two waters both alike.
+    #[test]
+    fn channel_waters_both_sides_of_a_page_edge() {
+        let id = communities().iter().find(|c| c.name.contains("Greasewood")).unwrap().id as u32;
+        let s = PageSet { level: 18, words: 1, keys: vec![(4, 3, 5), (4, 3, 6)], data: vec![pack_state(id, id, 255); (2 * PAGE * PAGE) as usize] };
+        let c = land_cover(&s, &[Wet { at: [3.0 * 64.0 + 32.0, 6.0 * 64.0], reach: 3.0 }]).unwrap();
+        assert_eq!(c.size, [64, 128]);
+        let row = |y: usize| &c.rgba[y * 256..][..256];
+        for d in 0..8 {
+            assert_eq!(row(63 - d), row(64 + d), "{d}");
+        }
+        assert_ne!(row(64), row(80));
+    }
     #[test]
     fn forest_water_and_no_data_carry_no_steppe() {
         assert_eq!(shares("Rocky Mountain Aspen Forest and Woodland"), [0.0; 4]);
