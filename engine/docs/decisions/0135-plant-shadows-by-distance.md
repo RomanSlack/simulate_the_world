@@ -19,7 +19,7 @@ shadow is counted twice:
 
 | Distance | Caster | Method |
 |---|---|---|
-| to about 45 m | trees, near shrubs | fine sun map: 56 m wide, 2.7 cm texels, leaves of at most 10 cm |
+| to about 45 m | trees, near shrubs | fine sun map: 56 m wide, 2.7 cm texels, leaves of at most 6 cm |
 | to 215 to 255 m | trees, near shrubs | the 25 cm sun map |
 | to 2.55 km | broadleaves | two rings of leaf optical depth (valley-trees, `far_shadow.rs`) |
 | from 180 to 250 m on | mapped conifers | traced in the stand (conifer-b, ADR 0091) |
@@ -29,7 +29,7 @@ Both depth maps are read by `plant_sun.slang`. A blocker d metres up the ray
 hides the sun's disc only within 0.00465 d of the ray, so each sample is
 weighed for the disc at its own blocker's distance. No separate blocker search
 and no average blocker height: a low twig and a high crown over the same point
-each get their own edge. The samples are fixed in map space and the map is
+each get their own edge. Every texel within reach counts, and the map is
 snapped to whole texels, so nothing crawls when the camera moves.
 
 Another layer casts by drawing into both maps with the two projections

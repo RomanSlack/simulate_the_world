@@ -38,7 +38,7 @@ const FAR_CASTER_LEAVES: f32 = 48.0;
 const MAX_CASTERS: usize = 1 << 14;
 /// Leaves of a crown in the trees' fine sun map (ADR 0135) at `FINE_M` (m) from the camera;
 /// beyond, as many as its size on screen needs.
-const FINE_LEAVES: [f32; 2] = [2400.0, 1200.0];
+const FINE_LEAVES: [f32; 2] = [2400.0, 2400.0];
 const FINE_M: f32 = 14.0;
 /// The trees' sun depth map (layers/trees-broadleaf `pass::SUN_DEPTH`).
 pub const TREES_SUN: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");

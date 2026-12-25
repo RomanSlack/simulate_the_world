@@ -21,24 +21,37 @@ float sun_map<let Fine : bool>(int2 t)
 // metres. high: the share hidden by blockers more than a few metres away. Every one of the
 // 2 Half x 2 Half texels around the receiver counts, by its distance from the exact point, so
 // the edge is smooth: the disc's radius ends at Half - 0.5 texels.
+float disc_weight(float r, float dist)
+{
+    return saturate(r + 0.5 - dist) / (3.14159 * (r * r + 0.0833));
+}
+
 float disc_hidden<let Fine : bool, let Half : int>(float3 q, float texel, float2 bias, out float high)
 {
     high = 0.0;
     float2 uv = (q.xy * float2(0.5, -0.5) + 0.5) * SUN_MAP_N - 0.5;
     int2 base = int2(floor(uv)) - (Half - 1);
-    float hidden = 0.0;
+    float hidden = 0.0, radius = 0.0;
     for (int y = 0; y < 2 * Half; y++)
         for (int x = 0; x < 2 * Half; x++)
         {
             int2 t = base + int2(x, y);
             float d = (sun_map<Fine>(t) - q.z) * SUN_MAP_DEPTH_M;
             float r = clamp(SUN_RADIUS / texel * d, 0.5, float(Half) - 0.5);
-            float w = saturate(r + 0.5 - length(float2(t) - uv)) / (3.14159 * (r * r + 0.0833)) * smoothstep(bias.x, bias.y, d);
+            float w = disc_weight(r, length(float2(t) - uv)) * smoothstep(bias.x, bias.y, d);
             hidden += w;
+            radius += w * r;
             high += w * smoothstep(1.5, 5.0, d);
         }
-    high = saturate(high);
-    return saturate(1.03 * hidden);
+    if (hidden <= 0.0)
+        return 0.0;
+    // A small disc's weights sum to more or less than one by where the point lies in its texel.
+    float sum = 0.0;
+    for (int y = 0; y < 2 * Half; y++)
+        for (int x = 0; x < 2 * Half; x++)
+            sum += disc_weight(radius / hidden, length(float2(base + int2(x, y)) - uv));
+    high = saturate(high / sum);
+    return saturate(hidden / sum);
 }
 
 // p: camera-relative ECEF. on_plant: the receiver is a leaf or wood, whose own shader holds the

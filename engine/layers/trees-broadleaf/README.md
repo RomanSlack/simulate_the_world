@@ -321,3 +321,11 @@ Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and
 - Lookup: `app.surface_resolve` 0.10 to 0.11 ms (L40S, shared, indicative). The redraw is submitted outside the frame graph and has not been timed.
 - No correction for shadow already in the satellite colour. Measured on v5-june at 30 m cells, green albedo under half tree cover is 7% (valley) and 8% (Olympus) below bare cells, crown colour included. If the colour held these trees' shadow at the overpass (sun 23 deg off the zenith) it would be about 45% lower.
 - Open: trunks cast none, so at low sun the crown's shadow starts away from the foot. Trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.
+
+### 2026-12-24: shade with the sun's real size (ADR 0135, swarm plant-shadows)
+
+- A second sun depth map (`trees_broadleaf.sun_near`, 56 m wide, 2.7 cm texels, leaves of at most 6 cm) and one reader for both maps (`plant_sun.slang`): each texel hides the sun's disc as seen from its own height. Leaf shapes near a twig, soft edges under a tall crown. `shrubs.near` casts into both.
+- Crowns now take the far rings' shadow of their neighbours too, from leaves 8 to 16 m up the vertical.
+- Blind review: new in all six comparisons (under a crown, tree foot, oak leaves, sagebrush, oak hillside twice). [Before and after](../../gallery/2026-12-25/plant-shadows-01-near.jpg).
+- Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
+- Open: the shade is too blue and too dark on soil (ambient light, lane gi). Conifer needles are cards in both maps.
