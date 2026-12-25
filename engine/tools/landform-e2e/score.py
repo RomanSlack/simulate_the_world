@@ -22,7 +22,7 @@ from scipy import ndimage
 D, START = Path(sys.argv[1]), sys.argv[2]
 META = json.load(open(D / "windows.json"))
 W, P, N = META["w18"], META["pad18"], (META["w18"] + 2 * META["pad18"]) * 32
-NAMES = ["coarse", "noise", "landforms", "forms only"]
+NAMES = ["coarse", "noise", "landforms", "both"]
 LAGS = [2, 4, 8, 16, 32]
 IN = slice(P * 32, (P + W) * 32)
 
@@ -145,7 +145,7 @@ def main():
     json.dump(rows, open(D / f"score{START}.json", "w"), indent=1)
 
     print(f"\nSTART {START}  factor off, 1.0 = like the lidar (slope and curvature, along and across the fall, 2 to 35 m)")
-    print(" w zone       E   N   elev slope wood built | coarse noise  forms only | bias noise forms | degrees off c/n/f | pits % lidar n f")
+    print(" w zone       E   N   elev slope wood built | coarse noise  forms  both | bias noise forms | degrees off c/n/f | pits % lidar n f")
     for r in rows:
         c, n, f, o = (r[x] for x in NAMES)
         print(f"{r['w']:2d} {r['zone']:9s} {r['e']} {r['n']} {r['elev']:6.0f} {r['slope']:4.1f}  {r['forest']:.2f} {r['built']:.2f} | {c['factor']:6.2f} {n['factor']:5.2f} {f['factor']:6.2f} {o['factor']:5.2f}{' *' if f['factor'] < n['factor'] else '  '}| {n['bias']:5.2f} {f['bias']:5.2f} | {c['deg']:4.1f} {n['deg']:4.1f} {f['deg']:4.1f} | {100 * r['lidar']['pit']:4.1f} {100 * n['pit']:4.1f} {100 * f['pit']:4.1f}")

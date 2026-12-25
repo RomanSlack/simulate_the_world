@@ -2,7 +2,7 @@
 //!   e2e DATA_DIR
 //! `blend` and `take_means_out` are copies of `landforms/mod.rs` (form-sum); run.sh says so when they differ.
 //! Writes, per window, level-23 heights: coarse alone | today's noise octaves | landforms with the noise
-//! where no landform is | landforms alone.
+//! where no landform is | landforms on top of all the noise.
 #![allow(dead_code)]
 mod site;
 mod fields;
@@ -69,6 +69,21 @@ pub fn blend(gens: &[&Generator], s: &Site, seed: [u32; 4]) -> (f32, f32) {
     }
     (h / sum.max(1.0) * s.face_fade(), sum.min(1.0))
 }
+/// Trials of another blend (E2E_BLEND), named by lead 6: A keeps the strength of reliefs that have nothing to do
+/// with each other (divides by the root of the sum of squares); B lets the strongest form lead (w^4, then A);
+/// D is A with the noise kept where even the strongest weight leaves room. C is today's rule on E2E_GENS.
+fn trial(mode: char, gens: &[&Generator], s: &Site, seed: [u32; 4]) -> (f32, f32) {
+    if mode == 'C' || mode == '0' { return blend(gens, s, seed); }
+    let (mut h, mut sum, mut two, mut top) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for g in gens {
+        let w0 = (g.weight)(s);
+        if w0 > 0.0 {
+            let w = if mode == 'B' { w0.powi(4) } else { w0 };
+            h += w * (g.raw)(s, seed); sum += w0; two += w * w; top = top.max(w0);
+        }
+    }
+    (h / two.sqrt().max(1.0) * s.face_fade(), if mode == 'D' { top.min(1.0) } else { sum.min(1.0) })
+}
 // COPY take_means_out (without rayon)
 fn take_means_out(h: &mut [f32], cells: usize) {
     const STEPS: usize = 8;
@@ -111,12 +126,13 @@ fn main() {
         h: std::fs::read(format!("{}/start{s}.f32", a[1])).unwrap().chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect() };
     let mut starts = ["A", "B"].map(|s| (s, read(s), Tiles::default()));
     let ls = LayerSeed::new(0x5354_575f_4e50_3031, 9, 1, 3); // height.rs: WORLD_SEED, LAYER_ID
-    let gens: Vec<Generator> = ALL.iter().map(|&(name, raw, weight)| Generator { name, raw, weight }).collect();
+    let gens: Vec<Generator> = ALL.iter().filter(|g| std::env::var("E2E_GENS").map_or(true, |v| v.split(',').any(|n| n == g.0))).map(|&(name, raw, weight)| Generator { name, raw, weight }).collect();
     let refs: Vec<&Generator> = gens.iter().collect();
     // window plus margin; the outermost RIM cells get no relief, the score does not read them
     let cells = v[4] as usize + 2 * v[5] as usize;
     // places per level-23 cell: form-sum takes 4 (2 x 2); 1 (the middle) is the quick mode
     let quick = std::env::var("E2E_QUICK").is_ok();
+    let mode = std::env::var("E2E_BLEND").map_or('0', |v| v.chars().next().unwrap());
     let (many, first, step) = if quick { (1u32, 256u32, 0u32) } else { (4, 128, 256) };
     let side = cells * SUB;
     let mut files = starts.each_ref().map(|s| std::fs::File::create(format!("{}/out{}{}.f32", a[1], s.0, if quick { "q" } else { "" })).unwrap());
@@ -140,7 +156,7 @@ fn main() {
                     let (kinds, n) = fields.grounds(i, j);
                     for &(ground, part) in &kinds[..n] {
                         let s = Site { ground, ..s };
-                        let (v, w) = blend(&refs, &s, ls.state);
+                        let (v, w) = trial(mode, &refs, &s, ls.state);
                         a += v * part / many as f32; b += w * part / many as f32;
                         if q == 0 && x % 8 == 0 && y / 2 % 4 == 0 { for (e, g) in each.iter_mut().zip(&gens) {
                             let w = (g.weight)(&s);
@@ -169,7 +185,7 @@ fn main() {
             let (z, n) = eval(g, &ls, finest, i0 + x as u32 * 512 + 256, j0 + y as u32 * 512 + 256);
             let c = y * side + x;
             let d = f64::from(h[c]);
-            for (o, v) in four.iter_mut().zip([z, z + n, z + n * f64::from(1.0 - share[c]) + d, z + d]) { o.push(v as f32); }
+            for (o, v) in four.iter_mut().zip([z, z + n, z + n * f64::from(1.0 - share[c]) + d, z + n + d]) { o.push(v as f32); }
         } }
         let bytes: Vec<u8> = four.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
         std::io::Write::write_all(out, &bytes).unwrap(); // kept window by window

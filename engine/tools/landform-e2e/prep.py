@@ -14,6 +14,7 @@ Both as heights on level 19 (17 m) over all the ground the drainage needs.
 """
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ import tifffile
 from scipy import ndimage
 
 SEED, PER_ZONE = 20261225, 4
+SPLIT = os.environ.get("E2E_SPLIT", "test")  # "fit": squares to choose on, never the headline
 W18, PAD18 = 16, 4  # window and margin, level-18 cells
 FACE, SEA = 4, -17.1  # SEA: fields.rs' geoid
 
@@ -120,7 +122,7 @@ def main():
     zones = {"front": [], "foothills": [], "high": []}
     for e in range(390, 450):
         for n in range(4470, 4530):
-            if (e + n) % 3:
+            if ((e + n) % 3 == 0) != (SPLIT == "test"):
                 continue
             h = hashlib.sha256(f"{SEED}:{e}:{n}".encode()).hexdigest()
             jit = [(int(h[k:k + 4], 16) / 65535 - .5) * 200 for k in (0, 4)]
