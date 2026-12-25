@@ -2084,6 +2084,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "rayon",
  "serde_json",
  "stw-ecology",
  "stw-planet-shape",

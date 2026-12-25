@@ -140,3 +140,13 @@ Resolved crowns inverse-shear the camera and sun rays above the ground plane wit
 ### 2026-12-13, terrain wind (weather-0009)
 
 ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camera and sunlight rays use the same local shear evaluated at the ground sample. Shadow alignment is approximate across a crown because each ground sample has a slightly different wind. See [ADR 0075](../../docs/decisions/0075-terrain-wind.md).
+
+### 2026-12-24, foothill thickets and near shrubs (swarm lane, ADR 0095 proposed)
+
+- **Lattice bug.** Crowns used the pixel's position twice (`sub + cs * 256` with `cs` already absolute), so they were half size and slid with the camera. Fixed; the view and sun rays now walk the lattice (8 and 4 stations of 27 cells).
+- **Who draws the brush.** Below 2,150 m (gone by 2,450 m) the 0.5 to 6 m canopy is shrub in every community and closes to 1 - (1 - s)^1.8, also outside the lidar box in oak and maple communities. The stand, the near conifers and trees-broadleaf's oak leave those places. Below 1,480 m a sagebrush community is always open steppe (16% cover).
+- **Colour.** Canopy hue goes through the shared band matrix (ADR 0117), then is fitted between two photographs. vv014 lower slopes: r/g 0.67 and 0.68 against 0.67 and 0.70 in the photo; b/g 0.61 against 0.45 to 0.47 (still too blue, partly air light); luminance 1.4 to 1.6x the photo. The terrain albedo is 24 to 39% too bright on closed thickets, so in the zone the canopy is no longer stretched to reach it, and gaps stay under 1.1x the albedo.
+- **Shade.** Darks (5th percentile over mean) at vv014 went from 0.18 to 0.28 (photo 0.33 to 0.35): scattered light inside the canopy, raggeder outlines, leaf relief to 3 px.
+- **Near.** `shrubs.near` draws the same crowns as stems and leaves within 110 to 160 m and into the trees' sun depth map within 45 to 60 m. Heights come from the cube-sphere's level-22 nodes, so two placements agree bit for bit where they overlap (`overlapping_rasters_agree`). Thicker stems and bare lower crowns after the scout-crowns measurements were tried and lost a blind review (experiments n11).
+- **Blind reviews against the base:** vv014, low flight, inside the oak (narrowly) and the sagebrush flat all picked the new version.
+- **Not yet:** vv009's far front still has patches (std over mean 0.28 against 0.10 in the photo; view-foothills tests the octave spectrum). The patch shift is read from the depth buffer on the GPU and from the height grid on the CPU, so a few oak crowns at patch edges exist in only one of them. Shaded slopes: the albedo floor of `shade` darkens them (audit-light).
