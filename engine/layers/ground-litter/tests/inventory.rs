@@ -128,5 +128,5 @@ fn nothing_runs_through_a_trunk_and_nothing_grows_where_nothing_stands() {
     println!("closest wood to trunk surface: {near:.3} m");
     assert!(near > 0.0);
     let (_, empty) = run(&[], 200, C);
-    assert!(empty.iter().all(|i| is(i, Shape::Stone)), "only stones without plants");
+    assert!(empty.is_empty());
 }

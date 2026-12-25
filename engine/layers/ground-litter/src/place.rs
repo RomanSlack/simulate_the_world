@@ -51,8 +51,8 @@ struct Class {
 }
 const LOG: Class = Class { shift: 11, slots: 4, reach_m: 130.0, salt: 0x6c6f67 };
 const STUMP: Class = Class { shift: 11, slots: 1, reach_m: 130.0, salt: 0x737470 };
-const BRANCH: Class = Class { shift: 9, slots: 4, reach_m: 28.0, salt: 0x627263 };
-const SEEDLING: Class = Class { shift: 9, slots: 2, reach_m: 45.0, salt: 0x736564 };
+const BRANCH: Class = Class { shift: 9, slots: 7, reach_m: 28.0, salt: 0x627263 };
+const SEEDLING: Class = Class { shift: 9, slots: 6, reach_m: 45.0, salt: 0x736564 };
 const CONE: Class = Class { shift: 8, slots: 2, reach_m: 14.0, salt: 0x636f6e };
 const STONE: Class = Class { shift: 9, slots: 1, reach_m: 30.0, salt: 0x73746e };
 const MOUND: Class = Class { shift: 10, slots: 2, reach_m: 60.0, salt: 0x6d6e64 };
@@ -297,7 +297,8 @@ impl Ctx<'_> {
         let (half, r) = (self.units(len) / 2, self.units(d) / 2);
         // Wind fells neighbours the same way: half of the wood follows its 71 m block.
         let block = pcg4d([(s.i >> 15) as u32, (s.j >> 15) as u32, 0x77696e, 0])[0];
-        for t in 0..3 {
+        // a trunk in the way turns it; long ones need several goes in a close stand
+        for t in 0..8 {
             let g = if t == 0 { g } else { s.more(20 + t) };
             let k = if lean && g[0] & 1 == 0 { block.wrapping_add((g[1] >> 8) % 9).wrapping_sub(4) } else { g[1] >> 8 } as usize % 64;
             let e = self.dirs[k].map(|v| v * half / 1024);
@@ -414,7 +415,8 @@ impl Ctx<'_> {
     }
 
     fn stone(&self, c: &Class, s: Slot) -> Vec<Item> {
-        if !s.there(STONES_M2, noise8(s.i, s.j, 13, 0x73746e)) {
+        // open ground has its own stones (soil lane)
+        if self.sc.field.closure(s.i, s.j) < 64 || !s.there(STONES_M2, noise8(s.i, s.j, 13, 0x73746e)) {
             return Vec::new();
         }
         let g = s.more(2);

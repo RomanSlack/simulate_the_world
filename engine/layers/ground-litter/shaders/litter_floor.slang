@@ -183,9 +183,13 @@ LitterOut litter_floor(LitterIn i)
     float base = saturate(1.0 - (1.0 - C) / max(open, 1e-3));
     LitterAcc s;
     // the mat below: patches, crumbs, all darker than what lies on top
-    float x = 0.5 + (n0.x - 0.5) * 0.75 * k0 + (n1.x - 0.5) * 0.65 * k1 + (n2.x - 0.5) * 0.40 * k2;
-    float soft = 0.5 * lerp(1.0, 0.16, k1);
-    float B = lerp(base, smoothstep(-soft, soft, saturate(0.5 + (x - 0.5) * 1.30) - 1.0 + base), k0);
+    float3 amp = float3(0.75 * k0, 0.65 * k1, 0.40 * k2);
+    float x = dot(amp, float3(n0.x, n1.x, n2.x) - 0.5);
+    // Its distribution, made even: a noise octave has a standard deviation of 0.2145 (computed),
+    // and the logistic curve stands in for the normal one. So a share `base` passes the mark.
+    float even = 1.0 / (1.0 + exp(-1.7 * x / max(0.2145 * length(amp), 0.01)));
+    float soft = min(0.08, min(base, 1.0 - base));
+    float B = lerp(base, smoothstep(-soft, max(soft, 1e-4), even - 1.0 + base), k0);
     float grain = 1.0 + 0.80 * (n2.x - 0.5) * k2 + 0.80 * (n3.x - 0.5) * k3 + 0.80 * (n1.x - 0.5) * k1 + 0.50 * (n0.x - 0.5) * k0;
     s.c = B;
     s.mc = base;
@@ -223,13 +227,13 @@ LitterOut litter_floor(LitterIn i)
             lf_lay(s, drawn, max(dark, drawn), nm, nm * 2.6, rho, i.needle_rgb, tilt, nk);
         }
 
-    float lk = lf_keep(1.1 * R, i.foot);
+    float lk = lf_keep((form == 4u ? 0.6 : 1.1) * R, i.foot);
     if (lm > 1e-4)
         [unroll] for (uint k = 0u; k < 5u; k++)
         {
-            uint2 w = i.u + uint2(23u, 41u) * k * (1u + k);
-            uint4 h = lf_pcg4d(uint4(w.x >> ls, w.y >> ls, 0x6c6561u + k, ls));
-            float2 q = float2(w & ((1u << ls) - 1u)) + i.sub - 0.5 * cell;
+            uint2 at = i.u + uint2(23u, 41u) * k * (1u + k);
+            uint4 h = lf_pcg4d(uint4(at.x >> ls, at.y >> ls, 0x6c6561u + k, ls));
+            float2 q = float2(at & ((1u << ls) - 1u)) + i.sub - 0.5 * cell;
             float r = R * (0.8 + 0.3 * lf_byte(h.x, 0u));
             q -= (float2(lf_byte(h.x, 1u), lf_byte(h.x, 2u)) - 0.5) * max(cell - 2.1 * r, 0.0);
             float a = lf_byte(h.x, 3u) * 6.2831853;
@@ -237,7 +241,9 @@ LitterOut litter_floor(LitterIn i)
             float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x))) / r;
             float p = step(lf_byte(h.y, 0u) * 0.998, lm / larea);
             float in_d = lf_leaf(form, e) * r;
-            float drawn = saturate(in_d / max(i.foot, 0.5) + 0.5) * p;
+            // all but the lobed star are bands across: filtered exactly, however thin
+            float w = in_d + abs(e.y) * r;
+            float drawn = (form == 3u ? saturate(in_d / max(i.foot, 0.5) + 0.5) : lf_band(e.y * r, max(w, 0.0), i.foot)) * p;
             float dark = saturate((in_d + 2.0) / max(i.foot, 3.0) + 0.5) * p * step(abs(e.x), 1.0);
             // midrib and side veins, blotches, a curled blade
             float vein = max(lf_band(e.y * r, 0.35, i.foot), 0.6 * lf_band((frac((e.x - abs(e.y) * 0.7) * 3.5) - 0.5) * r / 3.5, 0.22, i.foot));
