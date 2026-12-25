@@ -465,6 +465,8 @@ Fr reference_fractions(uint id, float c, float z0)
 // four-part model as the ground solve below. CPU twin: `rock_stand_cover` in src/lib.rs.
 float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
 {
+    if (forms[id * FORM_STRIDE].x <= 0.0)
+        return 0.0; // barren ground has no crowns: the solve would leave a trace of them, and NaN
     float3 rho = forms[id * FORM_STRIDE + 1u].rgb;
     float3 tau = forms[id * FORM_STRIDE + 2u].rgb;
     float z0 = abs(lat - F.refl.x);
