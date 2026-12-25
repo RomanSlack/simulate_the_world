@@ -119,3 +119,5 @@ Live engine stills, L40S, 1920x1080, vegetation off, `layers/clouds/tools/photo/
 - `deadwood-03-from-300m.jpg`: live engine, the same forest from 25 m up: near snags keep the thickness and grey of the far ones, logs show as thin lines.
 - `aspen-03-far-groves.jpg`: live engine, before and after. Aspen groves afar at the trees' true size: no flat plates, no white stilts, no trees on bare rock, gold that sits in the ridge's shade.
 - `aspen-04-grove-poses.jpg`: live engine, the grove from inside, from its edge and from 3 km, in June and late September.
+- `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
+- `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.

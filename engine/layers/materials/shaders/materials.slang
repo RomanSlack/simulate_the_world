@@ -75,6 +75,8 @@ struct Oct
 [[vk::binding(17, 0)]] Texture2DArray<float> ground;          // heights around the camera (m), wrapped 512 x 512
 [[vk::binding(18, 0)]] Texture2D<uint4> density;             // on the 8.8 m nodes: shrubs and tussocks per cell / 256, shrub size
 [[vk::binding(19, 0)]] Texture2D<float4> ground_color;       // terrain's own shade
+[[vk::binding(21, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
+[[vk::binding(22, 0)]] Texture2D<float4> grass_surface; // grass.surface: r the blades' share of the pixel
 [[vk::binding(20, 0)]] Texture2D<float4> surface_color;      // the same under the grass canopy
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
@@ -262,7 +264,9 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     if (px.x >= F.dims.x || px.y >= F.dims.y)
         return;
     float d = vis_depth.Load(int3(int2(px), 0));
-    if (d <= 0.0)
+    // The resolve shows a near tree, or a blade that fills the pixel, without reading this pass.
+    float blade = grass_surface.Load(int3(int2(px), 0)).r;
+    if (d <= 0.0 || blade >= 1.0 || (blade < 0.5 && trees_surface.Load(int3(int2(px), 0)).a >= 1.0))
     {
         out_albedo.Store(px, float4(1.0, 1.0, 1.0, 1.0));
         out_normal.Store(px, float4(0.0, 0.0, 0.0, 0.0));
@@ -371,9 +375,10 @@ void detail_main(uint3 id : SV_DispatchThreadID)
         float near = ground_known(du);
         float tilt = 1.0 - dot(near > 0.0 ? ground_normal(p, 4.0) : n, F.steppe_up.xyz);
         stand = start * cover_at(du, 0.0).w * lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.080, 0.120, tilt), near);
-        if (stand > 0.0 || near > 0.0)
+        float fp = length(pl) * F.cam_sub.w;
+        if (stand > 0.0 || (near > 0.0 && fp < PLANT_F))
         {
-            SteppeOut st = steppe(int2(px), p, n, length(pl) * F.cam_sub.w);
+            SteppeOut st = steppe(int2(px), p, n, fp);
             stand = max(stand, start * st.solid); // a plant in front of other ground is whole
             // the painted detail stays on the open soil only
             float3 bare = lerp(float3(1.0, 1.0, 1.0), ratio, 0.6 * (1.0 - st.plant));
