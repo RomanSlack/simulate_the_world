@@ -163,7 +163,7 @@ float3 stone_colour(float tone, float hue)
     float3 c = lerp(float3(0.215, 0.195, 0.178), float3(0.330, 0.268, 0.222), smoothstep(0.15, 0.6, hue));
     c = lerp(c, float3(0.285, 0.165, 0.112), smoothstep(0.72, 0.80, hue));
     c = lerp(c, float3(0.150, 0.132, 0.135), smoothstep(0.88, 0.93, hue));
-    return c * (0.62 + 0.72 * tone);
+    return c * (0.92 + 0.95 * tone);
 }
 
 // ------------------------------------------------------------------ geometry
@@ -312,7 +312,7 @@ GOut fs_stone(StoneOut i)
     float3 w3 = wave_f(q, 3, 21u + (seed & 7u), foot), w5 = wave_f(q, 5, 22u, foot), w7 = wave_f(q, 7, 23u, foot);
     float bed = wave_f(float2(zc * 1.0 + 0.10 * w3.x, 0.3), 5, seed & 1023u, foot).x;
     n = normalize(n - (0.0060 * w3.y + 0.0026 * w5.y + 0.0011 * w7.y) * s.x - (0.0060 * w3.z + 0.0026 * w5.z + 0.0011 * w7.z) * s.y);
-    float3 alb = 1.2 * stone_colour(h01(seed, 31u), h01(seed, 32u));
+    float3 alb = stone_colour(h01(seed, 31u), h01(seed, 32u));
     // Slabs are the bedrock of the basin: pale buff quartzite, some of it rusted.
     if (it.id.y >= 3u)
         alb = lerp(alb, lerp(float3(0.350, 0.285, 0.245), float3(0.310, 0.190, 0.130), smoothstep(0.6, 0.8, h01(seed, 32u))) * (0.8 + 0.4 * h01(seed, 31u)), 0.8);
@@ -459,7 +459,7 @@ float2 contact(float3 rel, float3 n, float2 px, float2 size)
             hid += gap > 0.0 && gap < 3.0 * s ? 1.0 : 0.0;
         }
     }
-    o.y = 1.0 - 0.75 * hid / 8.0;
+    o.y = 1.0 - 0.55 * hid / 8.0;
     return o;
 }
 
@@ -518,10 +518,10 @@ float4 fs_ground(FsOut i) : SV_Target0
         float2 g = 0.0;
         // Coarse gravel, fine gravel, silt between.
         float stony = saturate(f.stony * 1.15 + 0.45 * n1.x + 0.25 * broad);
-        float3 silt = lerp(float3(0.196, 0.158, 0.112), float3(0.140, 0.108, 0.074), silty) * (1.0 + 0.16 * n1.x + 0.14 * n2.x + 0.13 * n3.x + 0.12 * n4.x);
+        float3 silt = lerp(float3(0.245, 0.200, 0.148), float3(0.175, 0.138, 0.098), silty) * (1.0 + 0.16 * n1.x + 0.14 * n2.x + 0.13 * n3.x + 0.12 * n4.x);
         alb = silt;
         g = 0.020 * n2.yz + 0.006 * n3.yz + 0.0018 * n4.yz;
-        float3 mean_gravel = float3(0.205, 0.172, 0.146);
+        float3 mean_gravel = float3(0.270, 0.226, 0.190);
         float k2 = saturate(0.075 / max(foot, 1e-4) * 0.35 - 0.4), k3 = saturate(0.019 / max(foot, 1e-4) * 0.35 - 0.4);
         if (k3 > 0.0)
         {
@@ -597,7 +597,7 @@ float4 fs_ground(FsOut i) : SV_Target0
 
     // A thin moving film where the wash comes and goes: it mirrors the sky.
     float swash = 0.012 + 0.010 * sin(0.9 * sf.ei.w + 5.0 * n1.x + 3.0 * broad);
-    float film = damp * (0.30 + 0.70 * (1.0 - smoothstep(swash, swash + 0.018, h))) * (code < C_BLADE ? 1.0 : 0.0) * smoothstep(-0.004, 0.002, h);
+    float film = damp * (0.30 + 0.70 * (1.0 - smoothstep(swash, swash + 0.018, h))) * (code < C_BLADE ? 1.0 : 0.0) * smoothstep(-0.004, 0.002, h) * saturate(1.5 - foot / 0.012);
     if (film > 0.0)
     {
         float3 m = normalize(n + rough_film * 1.2 * sf.up.xyz);

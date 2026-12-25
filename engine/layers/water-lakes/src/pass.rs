@@ -257,7 +257,9 @@ const SCENE: ResourceId = ResourceId::Transient("water_lakes.before_surface");
 struct LakeScene;
 impl Pass for LakeScene {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: "water_lakes.scene", kind: PassKind::Copy, reads: &[COLOR_HDR], writes: &[COLOR_HDR, SCENE], max_dispatches: 1 }
+        // The sky is read only for the order: ground passes that light banks with it (wetland, shore)
+        // must have drawn before the copy, and the graph runs a pass as soon as its inputs are ready.
+        PassDesc { name: "water_lakes.scene", kind: PassKind::Copy, reads: &[COLOR_HDR, stw_atmosphere::sky_pass::SKY_VIEW_LUT], writes: &[COLOR_HDR, SCENE], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let res = ctx.resources;
