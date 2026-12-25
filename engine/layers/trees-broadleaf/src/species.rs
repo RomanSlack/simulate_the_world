@@ -157,7 +157,7 @@ pub const SPECIES: [Species; 10] = [
         leaf_len: 0.16,
         leaf_refl: [0.067, 0.101, 0.033],
         leaf_trans: [0.072, 0.098, 0.008],
-        leaf_under: [0.160, 0.195, 0.140],
+        leaf_under: [0.160, 0.195, 0.112], // blue over green of the measured aspen underside
         blade_m: 0.085,
         blade_w: 0.9,
         blade_at: 0.3,
@@ -190,7 +190,7 @@ pub const SPECIES: [Species; 10] = [
         leaf_len: 0.17,
         leaf_refl: [0.044, 0.062, 0.023],
         leaf_trans: [0.052, 0.065, 0.001],
-        leaf_under: [0.170, 0.200, 0.155],
+        leaf_under: [0.170, 0.200, 0.115], // as Fremont; paler below (field guides), value estimated
         blade_m: 0.095,
         blade_w: 0.3,
         blade_at: 0.35,
@@ -486,8 +486,9 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
         return Some(MAPLE);
     }
     // Canyon streams: water birch joins the narrowleaf cottonwood (Padgett et al. 1989).
+    // Fremont cottonwood stays in the valley: at 25 m it stood on the slopes as a pale giant.
     const CANYON: &[(u8, u32)] = &[(NARROWLEAF_COTTONWOOD, 380), (WATER_BIRCH, 340), (BOX_ELDER, 130), (CHOKECHERRY, 150)];
-    if groves && name.contains("Rocky Mountain Montane Riparian") {
+    if name.contains("Rocky Mountain Montane Riparian") {
         return Some(CANYON);
     }
     if name.contains("Riparian") && !name.contains("Subalpine") {

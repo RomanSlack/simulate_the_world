@@ -43,3 +43,4 @@
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
 - `valley-trees-08-individuals.jpg`: live engine, L40S, cottonwoods before and after each shape got its own history (veteran, leaning, young, suckering).
+- `valley-trees-09-slopes.jpg`: live engine, L40S, vv014 and olympus-air enlarged 3 times, before and after canyon species replaced valley cottonwoods on mountain streams.

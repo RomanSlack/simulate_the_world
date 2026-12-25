@@ -209,11 +209,11 @@ float h01(uint x)
 }
 
 // Light reflected by the sunlit ground below, onto a surface with normal n (shade units).
-// PLACEHOLDER ground albedo 0.25 (dry valley soil and grass) until terrain or materials
+// PLACEHOLDER ground albedo (dry valley soil and grass, as in leaves.slang) until terrain or materials
 // publish the albedo at the tree's base.
 float3 ground_bounce(float3 n)
 {
-    float3 rho = lerp(float3(.25), float3(.81,.84,.86), fr.sky_w.w);
+    float3 rho = lerp(float3(.20,.17,.11), float3(.81,.84,.86), fr.sky_w.w);
     return rho * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
 }
 
