@@ -636,6 +636,12 @@ float mask_cover(uint m, float2 pos, float l, float near)
     return lerp(c0, mask_box(m, pos, k + 1u), t);
 }
 
+// The margin at which outcrop_cover draws the share f on average, for cells without a mask.
+float share_margin(float f)
+{
+    return f > 0.0 ? 2.35 + 2.6 * log(max(f, 0.001) / max(1.0 - f, 0.001)) : -18.0; // fit: cover_share.py
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void rock_main(uint3 id : SV_DispatchThreadID)
@@ -702,7 +708,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {
-            float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
+            float v = share_margin(c.f);
             own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), far, saturate(l - 1.0));
         }
         else if (c.mask != NO_SLOT && l < 4.0)
