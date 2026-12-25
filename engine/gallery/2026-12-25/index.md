@@ -6,7 +6,9 @@
 - `shrubs-04-sagebrush-vv009.jpg`: sagebrush and rabbitbrush on the valley floor at vv009, before and after. Live engine, L40S. The band behind the near plants is still wrong.
 - `shrubs-05-snow.jpg`: fresh snow, before and after, as a check that winter did not change. Live engine, L40S.
 - `flowers-01-albion-meadow.jpg`: Albion Basin on 19 July without and with the new wildflower layer (flowers-0002), live engine
-- `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot and scarlet paintbrush on the foothill bench on 15 May, `--no-flowers` against the default
+- `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot on the foothill bench on 15 May, `--no-flowers` against the default
+- `flowers-04-cloud-shade.jpg`: red and orange forbs on the bench in cloud shade on 25 June, without and with flowers
+- `flowers-05-owner-shade.jpg`: the owner view in cloud shade without and with flowers: the far tint no longer reddens the horizon
 - `flowers-03-blade-zoom.jpg`: one grass blade from 60 cm to a stoma at 0.12 mm in one continuous zoom (micro-plant-0002), live engine; also `flowers-03-blade-zoom.mp4` (local only)
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
