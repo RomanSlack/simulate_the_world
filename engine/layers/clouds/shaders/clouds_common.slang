@@ -325,7 +325,9 @@ float cl_cumulus_reach(float s0, float hz, float thick)
     float g = 1.0 / sqrt(1.0 - x4);
     float need = hc * hc / CL_CU_S0 * g;
     float slope = 2.0 * hc / CL_CU_S0 * g * (1.0 + x4 / (1.0 - x4));
-    return (s0 - need) / sqrt(1.0 + slope * slope) - max(hz - 0.99 * cap, 0.0);
+    // Never nearer than the outline itself: near the cap the slope diverges, and the linear
+    // distance alone put clear air 700 m outside a cloud 42 m from its surface.
+    return min((s0 - need) / sqrt(1.0 + slope * slope) - max(hz - 0.99 * cap, 0.0), s0);
 }
 
 float cl_cumulus_sigma(float s0, float reach, float puff, float coarse, float hz, float fp, float sig1)
