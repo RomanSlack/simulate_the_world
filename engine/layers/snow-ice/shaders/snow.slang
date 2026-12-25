@@ -382,7 +382,8 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     // (before, a fully covered cell stayed white on cliffs): the expected cover is
     // f_ground (1 - SHED steep), and the noise threshold below distributes it.
     float steep = saturate((F.shape.z - dot(n, up)) / (F.shape.z - F.shape.w));
-    float f_eff = f_ground * (1.0 - F.shape.y * steep);
+    // Nothing lies on vertical faces and undersides (src/lib.rs OVERHANG_COS).
+    float f_eff = f_ground * (1.0 - F.shape.y * steep) * smoothstep(0.0, 0.17, dot(n, up));
     float s = f_eff;
     if (F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 1.0)
     {
