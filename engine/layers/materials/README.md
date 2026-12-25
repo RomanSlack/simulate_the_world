@@ -49,6 +49,7 @@ Ground on The Dive's final 1 km is talus, soil and outcrop of the Big Cottonwood
 - `vis.depth` (render-core): the surface drawn this frame; the pass rebuilds the camera-relative point and the depth-derivative normal from it.
 - `terrain.normal` (terrain, terrain-0025, ADR 0028 Proposed): the normal terrain shaded with, the base normal under the detail where terrain drew (the depth normal showed terrain's level-32 faces at 2 cm; the resolve divides by the shade at this normal).
 - `terrain_micro.surface` (optional): grain normal and displacement along the view ray; with it, detail is evaluated on the grain's surface. Contract request to `terrain-micro`: the hit grain's lithology id in a spare channel (materials-0005).
+- `landcover::LandCover` (ecology, ADR 0103 Proposed): shrub cover, moisture, salt and steppe share per 35 m cell for the standing steppe. Today `load_cover` opens ecology's page file and the river bake itself; tasks ecology-0011 and materials-0011 end that.
 - Per frame (CPU): camera (`core-coords`), camera lattice point (f64 to integer units), pixel angle, sun direction (for the shading-compensation term only).
 - Later: `vis.material_id` (render-core, ARCHITECTURE section 6), `geology` lithology and `soil` class per map cell, `moss-lichen` cover.
 
@@ -72,9 +73,27 @@ Guarantees:
 2. Outputs are continuous in the camera: no output depends on history, so the pop gate (ADR 0010, 1e-4) holds by construction for the analytic path and is measured for any cache.
 3. GPU within the tolerances of rule 5 of the CPU twin.
 
+### Shared shader and Rust module: `veg_aggregate` (ADR 0118, Proposed)
+
+`shaders/include/veg_aggregate.slang` and its CPU twin `stw_materials::veg_aggregate` answer what a pixel holding many plants returns. No bindings; every name starts with `veg_` or `Veg`. List the file in the including crate's `build.rs`.
+
+| Function | Gives |
+|---|---|
+| `veg_view(cover, form, v, l, n, up) -> VegView` | shares of the pixel (0 to 1): visible ground `gv`, its sunlit part `kg`, sunlit crown `crown_lit`; sky visibility of the visible ground `dg`; crown light terms `kc_dir`, `kc_tr` (per unit normal irradiance), `kc_sky`, `kc_fill`; `area`, the size of the light and dark pattern (m2) |
+| `veg_surface_cover(cover, cos_slope)` | cover per sloped surface from map-view cover |
+| `veg_unshadow`, `veg_terms`, `veg_pixel`, `veg_open_light` | reflectances without the satellite's noon shadow, then mean, lit and shaded colour |
+| `veg_keep`, `veg_octave`, `veg_lit_share`, `veg_skyline` | contrast left after filtering, noise that keeps the mean, sky hidden above a ridge |
+
+Inputs of `veg_view`: `cover` per unit of **sloped** surface (0 to 1), not map-view cover; `form` = crown radius, half height, height of the centre (m); unit vectors `v` to the camera, `l` to the sun, `n` ground normal, `up` vertical.
+
+Used by: `trees-conifer/stand` (`stand_fractions` in the shader, `fractions` in Rust) and `shrubs` (far canopy). Both call `veg_view` only; the other functions have no caller outside this crate yet. Shrubs passes map-view cover on slopes, which is wrong: task shrubs-0009.
+
+May not change alone: shader and Rust twin together (`tests/veg_aggregate.rs`, `gpu_matches_cpu`, worst difference below 4e-3), and the limits against ray traced crowns in the same file. A change to `veg_view` shifts the stand's reference table and the colour of far forest and thickets, so both users need a new look.
+
 ## Budgets
 
 - **GPU time:** ADR 0017's frame plan gives "terrain, soil and rock materials" **0.3 ms** of the 1.5 ms material resolve below 1 km. ADR 0018 proposes 0.8 ms (0.5 lookup plus 0.3 bake) for a page cache; that needs an ADR 0017 amendment naming where the 0.5 comes from. The spike (materials-0002) measures both the cache and per-pixel evaluation; the budget line is set from its numbers, 0.3 ms if it fits.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at e08097b9; (a) at 1e2b7bcb, (b) at 40c8a450), `materials.detail`: valley-trees 2.04 / 2.08 (a), vv009 1.71 / 1.73 (a), vv001 1.16 / 1.18, olympus-air 1.13 / 1.14, owner 0.55 / 0.56, Dive at 88 m 1.02 / 1.04, summit 0.42 / 0.42 (b). The RTX 4070 SUPER has not been timed on this build.
 - **VRAM:** two Rgba16Float screen targets, 33 MB at 1080p; a page cache would add 128 to 256 MB (ADR 0018).
 - **Disk:** none.
 
@@ -131,7 +150,7 @@ Recommendation on ADR 0018: **change it.** Neither variant passes as it stands.
 
 ## Log
 
-- 2026-12-25 (hold-prefilter): `tests/prefilter.rs` holds ADR 0010 on the CPU twin from 1 mm to 100 m a pixel: mean within 2%, contrast only falls, octaves under 2 footprints silent, no jump, grazing strips. It found that a half faded octave put (1 - w)^2 of its slope variance into the roughness; now 1 - w^2, in the shader and the twin.
+- 2026-12-25 (hold-prefilter): `tests/prefilter.rs` holds ADR 0010 on the CPU twin from 1 mm to 100 m a pixel: mean within 2%, contrast only falls, octaves under 2 footprints silent, no jump, grazing strips. The roughness test guards the 1 - w^2 share of a half faded octave (it was (1 - w)^2).
 - 2026-12-11: materials-0002 spike (claude-agent-materials1): crate `stw-materials`, `--materials analytic|pvt` in `apps/stw`, pop, hash and parity tooling. Results and the ADR 0018 recommendation are under "Spike result". Experiments in `experiments.jsonl`.
 
 - 2026-12-11: spec written (materials-0001, claude-agent-materials1). Follow-up tasks materials-0003 to 0007.
