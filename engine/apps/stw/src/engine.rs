@@ -1003,6 +1003,7 @@ impl Engine {
                         near_range_texels: crate::horizon::hzk(4, 4.4) as f32,
                         near_max_levels: crate::horizon::hzk(5, 4.0) as u32,
                         near_footprint: crate::horizon::hzk(9, 1.0) as f32,
+                        near_start_footprints: crate::horizon::hzk(11, 1.0) as f32,
                         ..Default::default()
                     },
                     ..Default::default()
