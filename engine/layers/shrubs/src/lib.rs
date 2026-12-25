@@ -77,10 +77,15 @@ pub struct Grain {
 
 impl Grain {
     pub const DEFAULT: Grain = Grain { concavity: TOPO_CONCAVITY, aspect: TOPO_ASPECT, oct_exponent: OCT_EXPONENT, edge: EDGE_HALF_WIDTH, cover_in: THICKET_COVER_IN };
+    /// Fitted together to 1 m images and lidar of Olympus and Red Butte (docs/research/cover-pattern.md):
+    /// thicket borders 4.7 m wide instead of 9.1, and brush no longer tied to every 12 m hollow. Only
+    /// as a set: less concavity alone doubles the error of the cover's spectrum. Not yet seen in a picture.
+    pub const MEASURED: Grain = Grain { concavity: 0.2, aspect: TOPO_ASPECT, oct_exponent: 0.2, edge: 0.15, cover_in: 0.97 };
 
-    /// The constants with the A/B overrides `STW_SHRUBS_CONC` and `STW_SHRUBS_ASPECT`.
+    /// The constants (`STW_SHRUBS_GRAIN=1`: [`Grain::MEASURED`]) with the A/B overrides
+    /// `STW_SHRUBS_CONC` and `STW_SHRUBS_ASPECT`.
     pub fn read(var: impl Fn(&str) -> Option<f32>) -> Grain {
-        let g = Grain::DEFAULT;
+        let g = if var("STW_SHRUBS_GRAIN") == Some(1.0) { Grain::MEASURED } else { Grain::DEFAULT };
         Grain { concavity: var("STW_SHRUBS_CONC").unwrap_or(g.concavity), aspect: var("STW_SHRUBS_ASPECT").unwrap_or(g.aspect), ..g }
     }
 }
@@ -457,11 +462,52 @@ mod tests {
         assert_eq!(Grain::read(|_| None), Grain::DEFAULT);
         let g = Grain::read(|k| (k == "STW_SHRUBS_CONC").then_some(0.3));
         assert_eq!(g, Grain { concavity: 0.3, ..Grain::DEFAULT });
+        assert_eq!(Grain::read(|k| (k == "STW_SHRUBS_GRAIN").then_some(1.0)), Grain::MEASURED);
         // Neither form reads the constants or the variables past `grain`.
         for src in [include_str!("near.rs"), include_str!("pass.rs")] {
             for name in ["TOPO_CONCAVITY", "TOPO_ASPECT", "OCT_EXPONENT", "EDGE_HALF_WIDTH", "THICKET_COVER_IN", "STW_SHRUBS_CONC", "STW_SHRUBS_ASPECT"] {
                 assert!(!src.contains(name), "{name} outside Grain");
             }
+        }
+    }
+
+    /// What the measured set does to the pattern itself, on the real octaves over flat ground (no
+    /// terrain shift): narrower thicket borders, the same canopy share. The border is the distance
+    /// over which the chance of a crown falls from 0.8 to 0.2, at the edge's own slope.
+    #[test]
+    fn measured_grain_sharpens_borders_and_keeps_the_cover() {
+        use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
+        let seeds = pass::seeds().0;
+        let run = |g: Grain, s: f32| {
+            let amp: Vec<f32> = seeds.iter().map(|o| 2f32.powf((o.0 as f32 - 8.0) * g.oct_exponent)).collect();
+            let norm = 1.0 / GNOISE3_RMS / amp.iter().map(|a| a * a).sum::<f32>().sqrt();
+            let occ = s / g.cover_in;
+            let zt = (1.0 - 2.0 * occ).atanh() / 0.851;
+            let (mut share, mut borders) = (0.0f64, Vec::new());
+            const N: u32 = 300; // 1.7 m steps, 510 m
+            for k in 0..N * N {
+                let p = LatticePoint3::from_metres([1.7 * (k % N) as f64, 1.7 * (k / N) as f64, 40.3]);
+                let (mut z, mut gx, mut gy) = (0.0, 0.0, 0.0);
+                for (o, a) in seeds.iter().zip(&amp) {
+                    let n = gnoise3(&p, o.0, &o.2);
+                    z += a * norm * n.v;
+                    gx += a * norm * n.d[0] * 256.0;
+                    gy += a * norm * n.d[1] * 256.0;
+                }
+                let pp = 0.5 * ((0.851 * (z - zt) / g.edge).tanh() + 1.0);
+                share += (pp * g.cover_in) as f64;
+                if (0.2..0.8).contains(&pp) {
+                    borders.push(2.0 * 0.6f32.atanh() / 0.851 * g.edge / gx.hypot(gy));
+                }
+            }
+            borders.sort_by(f32::total_cmp);
+            (share / (N * N) as f64, borders[borders.len() / 2])
+        };
+        for s in [0.35, 0.6, 0.8] {
+            let ((c0, b0), (c1, b1)) = (run(Grain::DEFAULT, s), run(Grain::MEASURED, s));
+            eprintln!("cover {s}: default {c0:.3}, border {b0:.2} m; measured set {c1:.3}, border {b1:.2} m");
+            assert!((c1 - s as f64).abs() < 0.03, "cover {s} became {c1}");
+            assert!(b1 < 0.7 * b0, "border {b0} to {b1} m");
         }
     }
 
