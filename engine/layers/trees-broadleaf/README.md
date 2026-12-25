@@ -312,3 +312,7 @@ Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and
 ### 2026-12-24, single-leaf crowns and groves (proposed [ADR 0094](../../docs/decisions/0094-single-leaf-crowns.md))
 
 `src/crown.rs` replaces the card generator for this layer's species, `shaders/leaves.slang` draws the leaves. Six review poses: `tools/tree_set.sh OUT ""` on the pod. Near trees read well only in sun, so all poses but `tele` run without clouds. Earlier poses under a cloud hid the sunlit response.
+
+### 2026-12-24, plant audit
+
+Bare crowns no longer shade their own bark, leaves reach the full count without a jump, clumped stems reach the ground on slopes. `tests/shading.rs` cuts functions out of the `.slang` files by name and runs them through the system's `c++` (it skips without one): a renamed shader function fails that test, not the shader.
