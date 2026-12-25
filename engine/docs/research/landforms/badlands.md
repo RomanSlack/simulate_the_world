@@ -38,6 +38,10 @@ Slopes stand at the threshold angle, so height is distance to the nearest channe
 
 Margins, set before the results: a third for density (scatter of Howard's points), half of the wall ground inside 36 to 46 degrees, mean slope 33 +- 4. Howard says virtually all slopes are inside, so half is a weak pass: walls that face up or down the fall are too flat or too steep. The first version had 49% at slope 0.60 and missed; a softer change of outlets, made to remove steps, brought it to 52%.
 
+Contract runner of bind-seams (240 places, real cell metrics, all faces): seams, zero mean, same bits, jumps and cube edges pass. It still objects to one thing: 0.001 more gradient moves the ground by up to 0.17 m at the worst of 400 places (limit 0.05), where a channel is about to change its outlet.
+
+Cost: 49 + 9 + 4 hashes, about 70 square roots for the net and one per channel and hollow nearby; 4 to 5 us per call on pod 8 (EPYC under load 190), twice what form-sum asked for.
+
 ## Not proven here
 - Octave relief: no published numbers found, so ours (0.30, 0.53, 0.85, 1.00, 0.45 m at 1, 2, 4, 8, 16 m blocks) are unchecked.
 - Junction angles, hollow share 0.6, main net against hollows: estimates that only their sum (density) checks.
