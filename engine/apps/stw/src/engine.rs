@@ -732,6 +732,8 @@ pub struct Engine {
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
     pub trees: Option<TreesBroadleaf>,
+    /// Twigs and needles of the near conifers (ADR 0106).
+    shoots: Option<stw_trees_conifer_stand::shoots::Shoots>,
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
     pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
@@ -793,6 +795,24 @@ pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
         cell: [0; 3],
         in_cell: DVec3::ZERO,
     }
+}
+
+/// The rock field at a point (finest cube units), for the conifers' tree map (ADR 0090).
+fn rock_at(f: &stw_geology::RockField, face: u32, i: u32, j: u32) -> Option<stw_trees_conifer_stand::map::RockAt> {
+    let level = (12..=18usize).rev().find(|&l| f.word(l, face, i >> (32 - l), j >> (32 - l)).is_some())?;
+    let sh = 32 - level;
+    let c = stw_geology::decode(f.word(level, face, i >> sh, j >> sh)?);
+    // 4-bit margin of the 2.4 m sub-cell, 2 degrees a step (geology MASK_WORDS)
+    let margin = c.mask.and_then(|m| {
+        let l = f.levels[level].as_ref()?;
+        let slot = l.slots[(((j >> sh) / 64 - l.pj0) * l.npi + ((i >> sh) / 64 - l.pi0)) as usize];
+        let base = f.mask_base[slot as usize];
+        let (x, y) = ((i >> (sh - 4)) & 15, (j >> (sh - 4)) & 15);
+        let k = y * 16 + x;
+        let word = f.masks.get(base as usize + m as usize * stw_geology::MASK_WORDS + (k >> 3) as usize).filter(|_| base != u32::MAX)?;
+        Some((((word >> ((k & 7) * 4)) & 15) as f32 - 7.5) * 2.0)
+    });
+    Some(stw_trees_conifer_stand::map::RockAt { f: c.f, on_rock: c.stand_on_rock, cover: f.cover(level, face, i >> sh, j >> sh), margin })
 }
 
 fn forest_calibration(store: Option<&AlbedoStore>) -> (Vec<stw_trees_conifer_stand::JuneCommunity>, f32) {
@@ -892,20 +912,20 @@ impl Engine {
         let near_conifers = match (&forest_field, d.trees) {
             (Some(field), true) => {
                 let (octaves, crown_seed) = stw_trees_conifer_stand::pass::seeds();
-                let (topo, edge) = stw_trees_conifer_stand::pass::topo_edge();
                 let th = terrain.clone();
                 let ta = terrain.clone();
                 let reference = AlbedoStore::dir_for_day(173).map(|(path, _, _)| path);
                 let pages = placement_pages(ta.albedo.as_ref(), reference.as_deref())?;
                 let (cover, cover_day) = forest_calibration(pages.as_ref().or(ta.albedo.as_ref()));
+                // The rock field's word at a tree (ADR 0090): the finest cell that has one.
+                let rock_field = if d.rock { stw_geology::RockField::open(&stw_geology::RockField::default_dir()).ok() } else { None };
                 Some(Arc::new(stw_trees_conifer_stand::near::NearPlacement {
                     field: field.clone(),
                     forms: stw_trees_conifer_stand::pass::forms_table(&near, &cover, cover_day, true),
                     octaves,
                     crown_seed,
-                    topo,
-                    edge,
-                    height: Arc::new(move |lat, lon| th.height_at(lat, lon, 22).0),
+                    height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
+                    rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
                         (land > 0.0).then_some(rgb)
@@ -916,6 +936,7 @@ impl Engine {
         };
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
+        let mut shoots = None;
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
@@ -936,6 +957,7 @@ impl Engine {
             if d.shrubs {
                 tb.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
             }
+            shoots = near_conifers.is_some().then(|| stw_trees_conifer_stand::shoots::Shoots::new(gpu, &mut graph));
             Some(tb)
         } else {
             None
@@ -1109,7 +1131,7 @@ impl Engine {
         let forest = if let Some(field) = forest_field {
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
             if near_conifers.is_some() {
-                s.handover = Some(hand_slot.clone());
+                s.placement = near_conifers.clone();
             }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             if shrubs.is_some() {
@@ -1312,6 +1334,7 @@ impl Engine {
                 .and_then(|s| s.parse::<f32>().ok()).filter(|x| (0.0..=1.0).contains(x)).unwrap_or(0.0),
             materials_lod: None,
             trees,
+            shoots,
             grass,
             grass_time_s: 0.0,
             lakes,
@@ -1785,22 +1808,23 @@ impl Engine {
         let velocity = wind_east * f64::from(wind[0]) + wind_up.cross(wind_east) * f64::from(wind[1]);
         let crown_gust = crate::wind::crown_gust(cam.pos, wind_offset, velocity);
         if let Some(t) = &self.trees {
-            t.set_frame(
-                gpu,
-                &TreeFrameInput {
-                    camera_ecef: cam.pos,
-                    view_proj: vp,
-                    px_angle: cam.fov_y / self.height as f64,
-                    sun_dir: sun,
-                    sun_w: sw,
-                    sky_w: light.sky,
-                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
-                    plant_snow,
-                    wind_response: tree_wind,
-                    crown_gust,
-                    snow_depth_m,
-                },
-            );
+            let frame = TreeFrameInput {
+                camera_ecef: cam.pos,
+                view_proj: vp,
+                px_angle: cam.fov_y / self.height as f64,
+                sun_dir: sun,
+                sun_w: sw,
+                sky_w: light.sky,
+                leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                plant_snow,
+                wind_response: tree_wind,
+                crown_gust,
+                snow_depth_m,
+            };
+            t.set_frame(gpu, &frame);
+            if let Some(s) = &self.shoots {
+                s.set_frame(gpu, &frame, t);
+            }
             rp.roots = t.root_contacts();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);

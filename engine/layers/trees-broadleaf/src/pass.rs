@@ -193,6 +193,22 @@ pub struct ExtTree {
     pub fade_u: f32,
 }
 
+/// An extra tree of the current frame, for the layer that draws its foliage itself.
+#[derive(Clone, Copy, Debug)]
+pub struct ExtInst {
+    /// Stem base relative to the camera (anchor ENU, m).
+    pub rel: [f32; 3],
+    pub scale: f32,
+    /// Cosine and sine of the yaw.
+    pub rot: [f32; 2],
+    pub seed: u32,
+    /// Index into [`ExtraTrees::archetypes`].
+    pub arch: u32,
+    pub visible: bool,
+    /// Inside the sun map.
+    pub casts: bool,
+}
+
 /// Extra placement: (lat deg, lon deg, radius m) to the trees within that radius.
 pub type ExtraPlaceFn = Arc<dyn Fn(f64, f64, f64) -> Vec<ExtTree> + Send + Sync>;
 
@@ -307,6 +323,8 @@ struct State {
     field: Arc<CommunityField>,
     ground: GroundFn,
     draws: Vec<Draw>,
+    /// The extra trees of this frame.
+    extra: Vec<ExtInst>,
     pub drawn: [usize; LODS],
     pub placed_count: usize,
     /// The placed set covers `RADIUS_M` (not only `FIRST_RADIUS_M`).
@@ -634,7 +652,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -680,6 +698,12 @@ impl TreesBroadleaf {
     pub fn stats(&self) -> TreeStats {
         let s = self.shared.state.borrow();
         TreeStats { placed: s.placed_count, drawn: s.drawn }
+    }
+
+    /// Calls `f` with the anchor's ENU axes and the extra trees of the frame just set.
+    pub fn with_extra<T>(&self, f: impl FnOnce(DMat3, &[ExtInst]) -> T) -> Option<T> {
+        let s = self.shared.state.borrow();
+        s.placed.as_ref().map(|p| f(p.enu, &s.extra))
     }
 
     /// Nearby ground contacts after set_frame, camera-relative ECEF
@@ -757,6 +781,7 @@ impl TreesBroadleaf {
             }
         }
         let Some(p) = &st.placed else { return };
+        st.extra.clear();
 
         // Frustum side planes from the camera-relative view-projection (Gribb-Hartmann).
         let m = f.view_proj;
@@ -806,6 +831,10 @@ impl TreesBroadleaf {
             let px = h / d / f.px_angle;
             if px < MIN_PX {
                 continue;
+            }
+            if arch >= st.ext_base {
+                let rel = [rel.x as f32, rel.y as f32, rel.z as f32];
+                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r) });
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
             if (arch as usize) < own && !f.leaf_off {
@@ -860,6 +889,10 @@ impl TreesBroadleaf {
                         }
                     }
                 }
+            }
+            // The extra trees' own layer draws them from [`TreesBroadleaf::with_extra`].
+            if arch as u32 >= st.ext_base {
+                continue;
             }
             all.extend_from_slice(list);
             let r = if lod < LODS { st.ranges[arch][lod] } else { [Range::default(); 2] };
