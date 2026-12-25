@@ -7,7 +7,6 @@ set -euo pipefail
 OUT=${1:?out dir}; shift
 cargo build --release -p stw-app 2>&1 | grep -E '^error|Finished' | head -5
 BIN=$CARGO_TARGET_DIR/release/stw
-export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-/data/stw/derived/terrain/v4}
 mkdir -p "$OUT"
 run() { # name, then stw args
   local name=$1; shift
