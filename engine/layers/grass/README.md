@@ -32,11 +32,10 @@ Composition shares from ecology's community map (ESD production shares via compo
 
 | Distance | Representation | Source | Handoff |
 |---|---|---|---|
-| 0-6 m | explicit clumps, 128 leaves/culms x 6 segments (quadratic Bezier ribbons, cylinder shading for culms and involute leaves) | ecology.clump lattice (level 26, 4 candidates per cell), species by integer hash | blade count thinned by hash with width compensation |
-| 6-20 m | 64 x 4 | same | same |
-| 20-60 m | 16 x 2 | same | same |
-| 60-90 m | 6 x 1 | same | explicit weight fades by integer hash 60-90 m, area-compensated by the canopy's (1-b) |
-| beyond 60 m (and between clumps everywhere), to 8.5 km | canopy pass over the terrain: interspace ground plus residual clumps as a Boolean gap fraction, C = 1 - exp(-lambda (1-b) A(theta) fill), A = pi r^2 + 2 r h tan(theta_v); clump shade = the blades' own shading function averaged over azimuth and lean | profile tables derived from the species table | alpha by ecology grass share (lookup warped by planet-fixed noise so community edges are organic), faded out 6.5-8.5 km; same mean reflectance as the blades (derived, not tuned: ADR 0010); lit with terrain's own smooth normals (height_at_key level 20 in a 512 x 35 m window) |
+| 0-54 m | explicit clumps in four buckets (128 x 6, 64 x 4, 16 x 2, 6 x 1 blades x segments): living, cured and weathered leaves, broken and kinked blades, seed heads by species, round forbs | ecology.clump lattice (level 26, 4 candidates per cell), species, age, tone and flowering by integer hash | full to 22 m, then thinned by integer hash to 54 m with width compensation; the canopy fills the residual |
+| 22-285 m | far tufts: one per level-24 cell, 6 wisps each (`place_far_cs`, species id 131), so the field keeps a broken silhouette | the same community and exclusion fields | fade in as explicit clumps thin out, out 180 to 285 m |
+| 0-26 m, on the ground | sun, sky and thatch shade round each tuft foot (`tuft_foot`, reads `grass.emergent`) | the placed clumps | fades 9 to 26 m to its own mean |
+| beyond 54 m (and between clumps everywhere), to 8.5 km | canopy pass over the terrain: interspace ground (`ground-litter/shaders/steppe_floor.slang`) plus residual clumps as a Boolean gap fraction, C = 1 - exp(-lambda (1-b) A(theta) fill), A = pi r^2 + 2 r h tan(theta_v); clump shade = the blades' own shading function averaged over azimuth and lean | profile tables derived from the species table | alpha by ecology grass share (lookup warped by planet-fixed noise so community edges are organic), faded out 6.5-8.5 km; same mean reflectance as the blades (derived, not tuned: ADR 0010); lit with terrain's own smooth normals (height_at_key level 20 in a 512 x 35 m window) |
 
 ## Inputs
 
@@ -47,6 +46,8 @@ Composition shares from ecology's community map (ESD production shares via compo
 ## Outputs (contract)
 
 Fills the `vegetation.envelope` slot for herbaceous cover when `--grass` is on: writes colour into `app.surface_ldr` (terrain's 8-bit forward-shade convention) and depth into `vis.depth`. Timing group `grass`.
+
+`grass.surface` (Rgba16Float), read by the resolve: r blade coverage of the pixel; g that coverage times the direct sun's share of the blade shade; b (1 - r) times the direct share of the canopy and ground shade; a canopy coverage. `grass.emergent` is cleared and written every frame, also without snow.
 
 ## Budgets
 

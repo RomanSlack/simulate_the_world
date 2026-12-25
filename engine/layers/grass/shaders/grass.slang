@@ -182,7 +182,7 @@ uint4 hash4(uint a, uint b, uint c, uint d)
 // 2026-12-24: with the new tussock colours the field drifted from linear r/g 1.30, b/g 0.45 at 10 to
 // 30 m to 1.08, 0.37 past 100 m; the 17 wide-native-field photos hold r/g 1.23, b/g 0.39 from the
 // feet to the far edge and get slightly brighter, so the canopy and the far tufts follow the blades.
-static const float3 CANOPY_CAL = float3(1.32, 1.18, 1.24);
+static const float3 CANOPY_CAL = float3(1.25, 1.16, 1.17);
 
 // Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
 // steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
@@ -789,9 +789,9 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float fp = dist / fr.anchor_rel.w;
     // leaf fans gather in one or two tussocks; stalks rise out of them
     float2 spot = (float2(hashf(h.x), hashf(h.y)) - .5) * (stalk ? .16 : .30);
-    float len = stalk ? S.shape.y * hs * (.60 + .55 * hashf(h.z)) : S.shape.x * hs * (.55 + .65 * hashf(h.z));
+    float len = stalk ? S.shape.y * hs * (.38 + .80 * hashf(h.z)) : S.shape.x * hs * (.55 + .65 * hashf(h.z));
     float az = 2.0 * PI * hashf(h.w);
-    float lean = stalk ? .16 : .42;
+    float lean = stalk ? .05 + .50 * hashf(k.z) : .42;
     float speed = length(fr.wind.zw);
     float3 wdir = (ea * fr.wind.z + no * fr.wind.w) / max(speed, .01);
     float3 wave = fr.snow.yzw + (c.pos.xyz - fr.anchor_rel.xyz) * float3(.31,.47,.63);
@@ -814,7 +814,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25), cured);
     if (stalk) rho = lerp(S.head.rgb * 1.12, S.green.rgb * 1.35, .79 * delay);
-    o.refl = rho * float3(1.12, 1.02, 1.20) * (.74 + .52 * hashf(k.y));
+    o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
     o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
     o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
     o.load = 0.0;
@@ -901,11 +901,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         head_type = S.count.w;
         len = S.shape.y * hs * (0.62 + 0.55 * r4);
         w = max(S.shape.z * 0.45, 0.0012) * (.8 + .4 * r6);
-        lean0 = 0.03 + 0.34 * r5 * r5;
+        lean0 = 0.04 + 0.62 * r5 * sqrt(r5);
         // Last year's stalks are grey and mostly snapped. This year's ripen from the top.
         bool old = r9 < .10 + .22 * age;
         kinked = r10 < (old ? .55 : .07);
-        refl = old ? float3(.215, .188, .142) : lerp(head, head * float3(1.10, .90, .74), tone * .8);
+        refl = old ? float3(.215, .188, .142) : lerp(head, head * float3(1.06, .95, .84), tone * .8);
         refl *= 0.75 + 0.5 * r6;
         trans = 0.25;
     }
@@ -930,7 +930,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         }
         else
         {
-            float3 straw = S.cured.rgb * lerp(float3(.86, .72, .62), float3(1.08, 1.10, 1.20), r11 * .75 + .25 * tone);
+            float3 straw = S.cured.rgb * lerp(float3(.88, .79, .72), float3(1.12, 1.14, 1.20), r11 * .75 + .25 * tone);
             float3 live = S.green.rgb * lerp(float3(.70, .86, .72), float3(1.36, 1.18, .95), r11 * .7 + .3 * hashf(ch.z));
             refl = cured ? straw : live;
             trans = cured ? 0.35 : S.green.w * 4.0;
@@ -1387,7 +1387,7 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
 float tuft_vis_sun(float hf) { return lerp(0.38, 1.0, smoothstep(0.0, 0.62, hf)); } // light's contact rays add the resolved part
-float tuft_vis_sky(float hf) { return lerp(0.32, 1.0, smoothstep(0.0, 0.78, hf)); }
+float tuft_vis_sky(float hf) { return lerp(0.44, 1.0, smoothstep(0.0, 0.78, hf)); }
 
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
@@ -1715,7 +1715,7 @@ float3 tuft_foot(float2 at, float3 sun_l)
             float2 d = root - at;
             float l = length(d);
             thatch = max(thatch, 1.0 - smoothstep(.2, 1.35, l / r));
-            sky *= 1.0 - .55 * exp(-l * l / (.30 * r * r)) * saturate(h * 8.0);
+            sky *= 1.0 - .45 * exp(-l * l / (.30 * r * r)) * saturate(h * 8.0);
             // The crown is a loose fan of blades, not a solid: a soft density about its middle,
             // seen along the sun ray at closest approach, broken into streaks by azimuth.
             float2 to_axis = d - low * clamp(dot(d, low) / max(dot(low, low), 1e-4), .12 * h, .8 * h);
@@ -1726,7 +1726,7 @@ float3 tuft_foot(float2 at, float3 sun_l)
             depth += exp(-q) * (.35 + 1.1 * streak) * saturate(h * 6.0);
         }
     }
-    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .30), thatch);
+    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
 float4 canopy_main(FsIn i, out float share)
