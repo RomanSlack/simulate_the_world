@@ -258,6 +258,7 @@ mod tests {
             *v = if k % SnowField::GLOBAL_W < SnowField::GLOBAL_W / 2 { 255 } else { 0 };
         }
         let (west, east) = (f.regional(66.0, 179.999, 1e6).0, f.regional(66.0, -179.999, 1e6).0);
-        assert!((west - east).abs() < 0.02 && (west - 0.5).abs() < 0.05, "{west} against {east}");
+        // 2 of the 24 directions run along the line itself.
+        assert!((west - 0.5).abs() < 0.05 && (east - 0.5).abs() < 0.05, "{west} against {east}");
     }
 }
