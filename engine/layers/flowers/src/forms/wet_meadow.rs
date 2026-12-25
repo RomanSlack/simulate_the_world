@@ -819,11 +819,12 @@ mod tests {
     }
 
     /// Ground hidden from above, by the centres of small squares inside the ribbons.
-    fn hidden(k: Kind, q: u32) -> [f32; 2] {
+    fn hidden(k: Kind, q: u32, g: &mut Vec<u8>) -> [f32; 2] {
         let cell = if matches!(k, Horsetail | Scouring) { 0.001f32 } else { 0.004 };
         let half = if matches!(k, Horsetail | Scouring) { 330i32 } else { 200 };
         let n = 2 * half;
-        let mut g = vec![0u8; (n * n) as usize];
+        g.resize((n * n) as usize, 0);
+        let mut hit = vec![];
         for p in parts(k, at(q, k), 1, true) {
             let v = if matches!(p.slot, PETAL | ACCENT | CENTRE) && k != Scouring { 2 } else { 1 };
             let edge = |i: u32| {
@@ -847,6 +848,9 @@ mod tests {
                             let s = [e(t[0], t[1], c), e(t[1], t[2], c), e(t[2], t[0], c)];
                             if s.iter().all(|&s| s >= 0.0) || s.iter().all(|&s| s <= 0.0) {
                                 let m = &mut g[((y + half) * n + x + half) as usize];
+                                if *m == 0 {
+                                    hit.push(((y + half) * n + x + half) as usize);
+                                }
                                 *m = (*m).max(v);
                             }
                         }
@@ -854,15 +858,18 @@ mod tests {
                 }
             }
         }
-        let c = |v: u8| g.iter().filter(|&&c| c == v).count() as f32 * cell * cell;
-        [c(1), c(2)]
+        let c = |v: u8| hit.iter().filter(|&&i| g[i] == v).count() as f32 * cell * cell;
+        let out = [c(1), c(2)];
+        hit.iter().for_each(|&i| g[i] = 0);
+        out
     }
 
     #[test]
     fn far_means_match_the_plants() {
         let mut off = vec![];
         for k in KINDS {
-            let v: Vec<[f32; 2]> = (0..1000).map(|q| hidden(k, q + 50_000)).collect();
+            let mut g = vec![];
+            let v: Vec<[f32; 2]> = (0..1000).map(|q| hidden(k, q + 50_000, &mut g)).collect();
             let m: [f32; 2] = std::array::from_fn(|i| v.iter().map(|x| x[i]).sum::<f32>() / v.len() as f32);
             let c = cover(k, 1000);
             println!("{k:?} hides [{:.5}, {:.5}], cover {c:.3}, colour {:?}", m[0], m[1], mean_reflectance(k, 1.0));
