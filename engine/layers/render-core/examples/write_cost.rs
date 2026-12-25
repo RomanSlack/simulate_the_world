@@ -8,7 +8,7 @@ fn main() {
     eprintln!("{}", gpu.adapter_info.name);
     let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 16 << 20, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
     let data = vec![7u8; 16 << 20];
-    let mut row = |name: String, f: &mut dyn FnMut()| {
+    let row = |name: String, f: &mut dyn FnMut()| {
         let mut ms: Vec<f64> = (0..60)
             .map(|_| {
                 let t = std::time::Instant::now();
