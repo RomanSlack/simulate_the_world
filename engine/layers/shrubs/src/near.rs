@@ -29,7 +29,7 @@ pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surfac
 const LEAVES: u32 = 6000;
 const LEVELS: usize = 8;
 /// Leaves drawn per squared pixel of crown height.
-const LEAVES_PER_PX2: f64 = 0.2;
+pub(crate) const LEAVES_PER_PX2: f64 = 0.2;
 const MAX_NEAR: usize = 1 << 15;
 /// Crowns this near the camera also cast into the trees' sun depth map, with this many leaves.
 const CASTER_M: [f32; 2] = [60.0, 45.0];

@@ -92,7 +92,7 @@ struct Shared {
     forms: wgpu::Buffer,
     cover: wgpu::Buffer,
     eco: Vec<wgpu::Buffer>,
-    rock: Option<[[f32; 4]; 9]>,
+    rock: bool,
     grass: bool,
     rock_stand_in: wgpu::TextureView,
     width: u32,
@@ -101,13 +101,7 @@ struct Shared {
 
 pub struct Shrubs {
     shared: Rc<Shared>,
-    octaves: Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>,
-    crown_seed: [u32; 3],
-    grid: [u32; 4],
-    grid_nj: u32,
-    /// `STW_SHRUBS_DEBUG`: 1 cell share s, 2 patch membership, 3 canopy share of the pixel,
-    /// 4 solved gap reflectance, 5 crown pixels (white) and shadowed gap (red).
-    debug: u32,
+    source: FrameSource,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -183,14 +177,37 @@ impl Shrubs {
             texture_binding_view_dimension: None,
         });
         let rock_stand_in = stand_in.create_view(&Default::default());
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, cover: cov, eco, rock: rock_ends, grass, rock_stand_in, width, height });
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, cover: cov, eco, rock: rock_ends.is_some(), grass, rock_stand_in, width, height });
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
-        let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug }
+        Shrubs { source: FrameSource::new(cover, rock_ends, debug), shared }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShrubFrameInput) {
+        let u = self.source.frame(f);
+        gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
+    }
+}
+
+/// What the uniforms need besides the frame's input (the CPU tests fill them from it too).
+struct FrameSource {
+    octaves: Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>,
+    crown_seed: [u32; 3],
+    grid: [u32; 4],
+    grid_nj: u32,
+    /// `STW_SHRUBS_DEBUG`: 1 cell share s, 2 patch membership, 3 canopy share of the pixel,
+    /// 4 solved gap reflectance, 5 crown pixels (white) and shadowed gap (red).
+    debug: u32,
+    rock: Option<[[f32; 4]; 9]>,
+}
+
+impl FrameSource {
+    fn new(cover: &ShrubCover, rock: Option<[[f32; 4]; 9]>, debug: u32) -> Self {
+        let (octaves, crown_seed) = seeds();
+        FrameSource { octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug, rock }
+    }
+
+    fn frame(&self, f: &ShrubFrameInput) -> ShrubFrame {
         let mut u = ShrubFrame::zeroed();
         u.plant_snow = f.plant_snow;
         u.shelter = f.shelter;
@@ -221,7 +238,7 @@ impl Shrubs {
         u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
         u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];
         u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, 0.0];
-        if let Some(e) = self.shared.rock {
+        if let Some(e) = self.rock {
             u.rock_ends = e;
             u.rock[0] = 1.0;
         }
@@ -229,7 +246,7 @@ impl Shrubs {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
         }
-        gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
+        u
     }
 }
 
@@ -247,7 +264,7 @@ const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGH
 
 impl Pass for ShrubsPass {
     fn desc(&self) -> PassDesc {
-        let reads = match (self.shared.rock.is_some(), self.shared.grass) {
+        let reads = match (self.shared.rock, self.shared.grass) {
             (true, true) => READS,
             (true, false) => &READS[..5],
             (false, true) => READS_GRASS,
@@ -273,7 +290,7 @@ impl Pass for ShrubsPass {
                     tv(5, r.view(SHRUBS_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
-                    tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(8, if sh.rock { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
                 ],
             });
@@ -292,3 +309,7 @@ impl Pass for ShrubsPass {
         c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
     }
 }
+
+#[cfg(test)]
+#[path = "look.rs"]
+mod look;
