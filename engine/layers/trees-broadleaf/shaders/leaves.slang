@@ -170,11 +170,20 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 q = along * (t - 0.4) + across * (side * half_w) + n * (abs(side) * half_w * fold - 0.10 * t * t);
     if (twig)
     {
-        // A bare shoot, 5 mm across. Fewer twigs are drawn wider, never longer, and a near
-        // one stays at least 0.7 pixels wide (up to 2 cm) so that it does not break up.
+        // A bare shoot, 6 mm across, turned to the camera: a flat ribbon would vanish edge on.
+        // Fewer twigs are drawn wider, never longer, and a near one stays at least 0.7 pixels
+        // wide (up to 2 cm) so that it does not break up.
+        if (fr.leaf.y == 0.0)
+        {
+            float3 view = yaw(yaw(lp * scale, irot) + ipos.xyz, float2(irot.x, -irot.y));
+            across = normalize(cross(along, view) + 1e-5 * across);
+            n = cross(along, across);
+            n *= dot(n, view) > 0.0 ? -1.0 : 1.0;
+        }
+        t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.65);
         len = asfloat(a.range.z);
         float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 0.010);
-        q = along * (t - 0.5) + across * (side * grow * max(min(0.0028 * area, 0.06), hair) / len);
+        q = along * (t - 0.5) + across * (side * grow * max(min(0.0032 * area, 0.06), hair) / len);
     }
     float3 nv = normalize(n - across * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
 
