@@ -88,3 +88,6 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `water-snow-b2-01-valley.jpg`: live engine, RTX 4090. The fresh-snow scene with snow as a thickness in metres (ADR 0176): a closed cover on the plain with grass standing out, instead of blobs (old) or mostly bare ground (rank field).
+- `water-snow-b2-02-peak.jpg`: live engine, RTX 4090. Lake Blanche the day after a storm: the wall sheds onto the fan below instead of wearing icing.
+- `water-snow-b2-03-spring-summer.jpg`: live engine, RTX 4090. May at Lake Blanche; and June patches on Olympus, off by default because they lie in the wrong places.

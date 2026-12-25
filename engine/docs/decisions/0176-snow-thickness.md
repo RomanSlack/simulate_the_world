@@ -32,3 +32,7 @@ One texture (38 MB) and one bake of a few seconds on a worker per 1/40 degree. S
 ## How we would know we were wrong
 
 Mean snow cover in a view from 1 km up departs from F by more than 0.05; or walls in photos of the same week carry more than the 5 to 30% this gives; or the blind critic prefers the lay field on both a peak and the valley floor.
+
+## State on 2026-12-25
+
+Known: blind critic, plain and peak, better than the old cover (clearly) and on the plain than snow-ice-0013 (clearly); on the peak better than snow-ice-0013 with the wall that is in the code (modestly), worse with level ledge stripes (reverted). Not known: cost alone on a quiet GPU, the view from 1 km up against F, motion, anchor jumps in flight. June patches (`STW_SNOW_SUMMER=1`) tie on vv014 and stay off.
