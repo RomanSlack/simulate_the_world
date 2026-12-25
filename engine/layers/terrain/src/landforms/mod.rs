@@ -72,6 +72,7 @@ pub struct Generator {
 /// | waiting: gullies | passed | none | rejected: combed streaks, gullies on open spurs, pinched ends; newer d1e862ccd better, still told apart |
 /// | waiting: ledges | passed | none | told apart; its lane: not ready as default, 1.6 times too strong on unseen ground |
 /// | waiting: slabs | fails at 4, 8 and 16 m | none | told apart: paving |
+/// | waiting: deltas | fails its window test | none | none |
 /// | waiting: deltas, karst, landslides | not reported | none | none |
 ///
 /// Pits at 30 to 40 degrees with ribs in: 0.5 % of the ground (limit 0.2 %), 4.0 per hectare, without ribs 0.3 (bind-drainage).
