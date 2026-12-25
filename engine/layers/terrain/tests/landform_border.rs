@@ -48,7 +48,7 @@ fn border(t: &Terrain) -> Vec<(Region, u8)> {
 fn bake(t: &Terrain, r: Region, gens: &[&Generator], name: &str) -> Terrain {
     let mid = |p: u32| (p * PAGE_CELLS + PAGE_CELLS / 2) << (32 - u32::from(BASE));
     let m = landforms::metric(r.face, mid(r.pi), mid(r.pj));
-    let levels = landforms::pages(t, r, &|i, j, f| f(&landforms::plain_site(t, r.face, m, i, j), 1.0), gens, t.ls.state).unwrap();
+    let levels = landforms::pages(t, r, &|i, j, f| f(&landforms::plain_site(t, r.face, m, i, j), 1.0), gens, t.ls.state, false).unwrap();
     let dir = std::env::temp_dir().join(format!("stw-border-{name}-{}-{}-{}", r.pi, r.pj, std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (l, p) in &levels { landforms::write_level(&dir.join(format!("L{l:02}.pages")), *l, p).unwrap(); }
