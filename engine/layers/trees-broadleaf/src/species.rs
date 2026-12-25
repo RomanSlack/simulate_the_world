@@ -119,12 +119,15 @@ pub const CHOKECHERRY: u8 = 9;
 /// Streamside species (proposed ADR 0129).
 pub const REDOSIER_DOGWOOD: u8 = 10;
 pub const THINLEAF_ALDER: u8 = 11;
-/// Herbs from here on: fronds and palmate leaves from the ground (crown.rs `grow_herb`).
-pub const LADY_FERN: u8 = 12;
-pub const THIMBLEBERRY: u8 = 13;
-pub const COW_PARSNIP: u8 = 14;
+/// Subalpine shores and wet meadows (`shore`, ADR 0107).
+pub const DRUMMOND_WILLOW: u8 = 12;
+/// Herbs from here on, nothing else may follow: fronds and palmate leaves from the ground (crown.rs
+/// `grow_herb`; `SP_FERN` in aspen.slang is the same number).
+pub const LADY_FERN: u8 = 13;
+pub const THIMBLEBERRY: u8 = 14;
+pub const COW_PARSNIP: u8 = 15;
 
-pub const SPECIES: [Species; 15] = [
+pub const SPECIES: [Species; 16] = [
     // Populus fremontii: 12 to 25 m (Silvics: 40 to 80 ft; mature trees on Wasatch creeks
     // 15 to 25 m), broad open flat-topped crown,
     // a short massive trunk forking low into a few spreading limbs; deltoid coarse-toothed
@@ -513,6 +516,39 @@ pub const SPECIES: [Species; 15] = [
         blade_at: 0.42,
         bark: [0.120, 0.105, 0.085],
         furrow: 0.1,
+    },
+    // Salix drummondiana, the common subalpine shore willow of the Wasatch (with S. boothii):
+    // many-stemmed rounded shrubs 1.5 to 4 m; elliptic 4 to 8 cm blades, dark green above,
+    // silvery below; twigs dark red-brown (Flora of North America 7; FEIS). Leaf optics:
+    // estimate, not measured.
+    Species {
+        name: "Drummond willow",
+        symbol: "SADR",
+        height_m: (1.4, 3.6),
+        crown_w_over_h: 1.05,
+        crown_base: 0.03,
+        crown_top_exp: 2.2,
+        fork: 0.2,
+        stems: (8, 14),
+        stem_spread: 0.35,
+        scaffolds: (2, 3),
+        scaffold_deg: 30.0,
+        child_deg: 34.0,
+        children: 4,
+        levels: 2,
+        droop: 0.0,
+        dbh_over_h: 0.022,
+        crown_lai: 3.4,
+        leaf: LeafShape::Leaflet,
+        leaf_len: 0.15,
+        leaf_refl: [0.050, 0.082, 0.032],
+        leaf_trans: [0.062, 0.104, 0.008],
+        leaf_under: [0.125, 0.155, 0.105],
+        blade_m: 0.062,
+        blade_w: 0.34,
+        blade_at: 0.48,
+        bark: [0.11, 0.07, 0.05],
+        furrow: 0.05,
     },
     // Athyrium filix-femina: shuttlecocks of 9 to 16 lacy arching fronds on wet shaded banks, 0.5 to
     // 1 m (FEIS, Snyder 1993). A blade is one pinnule. Optics: an estimate inside the range of the
