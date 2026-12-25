@@ -58,9 +58,9 @@ float4 crown_noise(float3 rel, int3 cu, float3 cs, uint w, float foot, out float
 }
 
 // rho: the measured colour (bands_to_rgb of the page). n: shading normal, up: ellipsoid up, sun: to the
-// sun, h: height (m), foot: metres per pixel along the ground's worse axis.
+// sun, foot: metres per pixel along the ground's worse axis.
 // dr: drainage window texel (log2 area / 16, relief 0.5 + m / 80, downhill east and north), dw: its weight.
-float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int3 cu, float3 cs, float3 n, float3 up, float3 sun, float h, float foot)
+float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int3 cu, float3 cs, float3 n, float3 up, float3 sun, float foot)
 {
     float nu = dot(n, up);
     float w = slope_weight(nu);
@@ -76,16 +76,18 @@ float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int
 
     float kp, kc, kr, kb, kt;
     float4 patch = fall_noise(rel, cu, cs, down, 16u, 1, 0.0, foot, kp);    // 256 m: stands of one cover
-    float4 chute = fall_noise(rel, cu, cs, down, 14u, 5, 44.0, foot, kc);   // 64 m wide avalanche chutes
-    float4 rill = fall_noise(rel, cu, cs, down, 12u, 3, 10.0, foot, kr);    // 16 m rills and brush stringers
+    float4 chute = fall_noise(rel, cu, cs, down, 14u, 3, 64.0, foot, kc);   // 64 m wide avalanche chutes
+    float4 rill = fall_noise(rel, cu, cs, down, 12u, 2, 14.0, foot, kr);    // 16 m rills and brush stringers
     float4 clump = crown_noise(rel, cu, cs, 11u, foot, kb);                 // brush crowns of 3 to 5 m
     float4 tuft = crown_noise(rel, cu, cs, 9u, foot, kt);                   // tussocks and forbs of about 1 m
 
     // Stone chutes: thin lines down the fall line, the zero set of 128 m noise averaged over 360 m.
+    float rib = dw * clamp((dr.y - 0.5) * 80.0 / 14.0, -1.0, 1.0);
     float kl = 0.0;
     float4 vein = float4(0.0, 0.0, 0.0, 0.0);
-    if (sn > 0.42)
-        vein = fall_noise(rel, cu, cs, down, 15u, 5, 90.0, foot, kl);
+    float stony = smoothstep(0.42, 0.60, sn) * smoothstep(-0.2, 0.9, patch.x + 0.5 * rib);
+    if (stony > 0.0)
+        vein = fall_noise(rel, cu, cs, down, 15u, 3, 128.0, foot, kl);
 
     // Moisture: measured greenness, less on south and west faces, more in the wet lines.
     float green = (band.g - band.r) / max(band.g + band.r, 1e-3);
@@ -95,7 +97,6 @@ float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int
     // Water: valleys gather it (area in cells of 19 m, 4 to 256 cells: swale to creek), ribs shed it.
     float area = dr.x * 16.0;
     float wet = dw * smoothstep(3.0, 7.5, area + 0.7 * rill.x);
-    float rib = dw * clamp((dr.y - 0.5) * 80.0 / 14.0, -1.0, 1.0);
     float moist = m0 + 0.16 * wet - 0.13 * rib + 0.10 * patch.x + 0.13 * line_ + 0.05 * tuft.x;
 
     // Threshold widths take the unresolved octaves' spread, so far pixels keep the mean cover.
@@ -118,8 +119,7 @@ float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int
     // where a pixel is wider than the chute it takes its share.
     float half_w = 0.045 + 0.035 * chute.x + 0.030 * clump.x;
     float soft = 0.03 + foot / 90.0;
-    float stone = kl * smoothstep(0.42, 0.60, sn) * smoothstep(-0.2, 0.9, patch.x + 0.5 * rib)
-                * saturate((half_w + soft - abs(vein.x)) / (2.0 * soft)) * min(1.0, 0.09 / soft);
+    float stone = kl * stony * saturate((half_w + soft - abs(vein.x)) / (2.0 * soft)) * min(1.0, 0.09 / soft);
     c = lerp(c, float3(0.200, 0.180, 0.152) * (1.0 + 0.30 * tuft.x), stone);
     brush *= 1.0 - stone;
     // Relief of the plants: clumps and tussocks have a lit and a shaded side.
