@@ -1,6 +1,6 @@
 //! CPU vs GPU parity of the grain function (S2 tolerance 0.37 mm for continuous values;
 //! grain identity equal away from height ties). Needs a GPU: run it under
-//! `tools/gpu-lock --shared`. Skips (passes with a note) when no adapter is found.
+//! `tools/gpu-lock --shared`. `STW_SKIP_GPU=1` skips it.
 
 use stw_render_core::{FrameGraph, GpuContext};
 use stw_terrain_micro::ground::{Consts, OctCam, Schedule, point_sample};
@@ -8,10 +8,7 @@ use stw_terrain_micro::{GroundRecipe, MicroFrame, TerrainMicro, Tables};
 
 #[test]
 fn gpu_matches_cpu_twin() {
-    let Ok(gpu) = GpuContext::headless() else {
-        eprintln!("no GPU adapter: skipped");
-        return;
-    };
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut graph = FrameGraph::new(&gpu, 4);
     let r = GroundRecipe::talus_broads_fork();
     let tables = Tables::build(&Consts::new(&r), 32);
