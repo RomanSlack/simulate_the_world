@@ -69,8 +69,8 @@ const MAX_UPLOADS: usize = 48;
 /// one frame took 45 ms on the L40S and hitched turns, and a ray to the 80 km limit about
 /// 0.4 ms; now a 24 x 15 grid to NEAR_RAY_MAX_M, a full plan in 360 / 4 = 90 frames,
 /// replacing the previous one when complete), and the march's parameters as `lighting.sun`
-/// uses them: 7 levels below the page level (terrain-a: with 4, ground 4 km away marched on
-/// 9 m cells and clefts cast no shadow), cell >= 1 footprint, range 4.4 page texels.
+/// uses them: 7 levels below the page level (vv014: with 4, 228 pages up to level 22 and only the
+/// largest clefts cast shadows; now 659 pages up to level 23), cell >= 1 footprint, range 4.4 page texels.
 const NEAR_GRID: (u32, u32) = (24, 15);
 const NEAR_RAYS_PER_FRAME: u32 = 4;
 /// Plan rays stop here: farther ground is covered by the horizon pages' own levels.

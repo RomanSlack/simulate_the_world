@@ -361,7 +361,7 @@ def blocks(h, rock, fr, lead, o):
         label[free] = lab
         pl = fit(h, rock, label, len(keys))
         last = lev == len(o.sizes) - 1
-        lay(h, surf, label, keys, col[free][first], pl, 1e9 if last else tol, o.keep, o.step * size**0.8, o.tilt, free, basis)
+        lay(h, surf, label, keys, col[free][first], pl, 1e9 if last else tol, o.keep, o.step * size**0.6, o.tilt, free, basis)
         print(f"blocks {size} m: {len(keys)}, still free {free.mean():.3f}", flush=True)
     return h + rock * (surf - h)
 
@@ -406,14 +406,14 @@ def options(p):
     p.add_argument("--incise", type=float, default=0.25)
     p.add_argument("--steps", type=int, default=3)
     p.add_argument("--lift", type=float, default=60)
-    p.add_argument("--sizes", type=float, nargs="+", default=[48, 22, 10, 5])
+    p.add_argument("--sizes", type=float, nargs="+", default=[48, 22, 10, 4.5])
     p.add_argument("--tol", type=float, nargs="+", default=[1.2, 0.8, 0.5, 9])
     p.add_argument("--shape", type=float, nargs=3, default=[1.0, 2.6, 1.7])
     p.add_argument("--keep", type=float, default=0.25)
-    p.add_argument("--step", type=float, default=0.22)
+    p.add_argument("--step", type=float, default=0.45)
     p.add_argument("--rock", type=float, default=0.8, help="broad slope where rock starts")
     p.add_argument("--cracks", type=json.loads, default=[[17, 2.6, 4], [7, 1.4, 1.6]])
-    p.add_argument("--tilt", type=float, default=0.12)
+    p.add_argument("--tilt", type=float, default=0.2)
 
 
 def build(src, out, o):
@@ -450,7 +450,7 @@ def preview(src, out, o):
                 pass
         raise ValueError("no ground")
     poses = hp.poses(ground)
-    names = {"olympus": ["vv014", "air"], "twin": ["vv009"], "lone": ["vv009"]}[o.window]
+    names = {"olympus": ["vv014", "close"], "twin": ["vv009"], "lone": ["vv009"]}[o.window]
     new = h + generate(h, i, j, o)
     d = new - h
     print(f"rms change {d.std():.2f} max {np.abs(d).max():.1f} m", flush=True)

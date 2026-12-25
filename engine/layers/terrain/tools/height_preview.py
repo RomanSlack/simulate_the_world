@@ -158,4 +158,6 @@ def poses(ground):
         out[k] = p
     out["air"] = dict(lat=40.6560, lon=-111.79, heading_true=95, pitch=-8, fov_v_deg=45, size=[1920, 1080],
                       utc="2012-06-26T00:30", z=ground(40.6560, -111.79) + 300)
+    out["close"] = dict(lat=40.6555, lon=-111.7810, heading_true=80, pitch=-2, fov_v_deg=45, size=[1600, 900],
+                        utc="2012-06-26T00:30", z=ground(40.6555, -111.7810) + 150)
     return out
