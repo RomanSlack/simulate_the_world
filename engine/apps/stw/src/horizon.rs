@@ -149,6 +149,10 @@ pub struct HorizonFeed {
     near_hits: Vec<(f64, PageId)>,
     /// A complete near plan exists (lighting-gi-0016: the first one is used while it grows).
     plan_done: bool,
+    /// Every wanted page has existed at least once: from then on pages come in halves.
+    filled: bool,
+    /// The rest of a sweep page begun last frame: (page, second half's job, slot, target).
+    half: Option<(PageId, HzJob, u32, bool)>,
 }
 
 pub type SharedHorizon = Rc<RefCell<HorizonFeed>>;
@@ -157,6 +161,13 @@ pub type SharedHorizon = Rc<RefCell<HorizonFeed>>;
 /// kernel (`STW_HZ_SWEEP=0`, A/B) keeps `LEVELS_PER_FRAME_DEFAULT` march levels a frame.
 fn sweep_on() -> bool {
     std::env::var("STW_HZ_SWEEP").map_or(true, |v| v != "0")
+}
+
+/// Whether a sweep page takes two frames, four sector pairs each, once the first set is there:
+/// a whole one is up to 0.44 ms in one frame (level 23, 4070 SUPER, lighting-gi-0009), a half
+/// about 0.24. The two halves write the same page. `STW_HZ_HALF=0` for A/B.
+fn halves_on() -> bool {
+    std::env::var("STW_HZ_HALF").map_or(true, |v| v != "0")
 }
 
 /// Sweep pages generated per frame at most (`STW_HZ_PAGES` overrides, up to
@@ -217,6 +228,8 @@ impl HorizonFeed {
             near_next: 0,
             near_hits: Vec::new(),
             plan_done: false,
+            filled: false,
+            half: None,
             targets: Vec::new(),
             target_hits: Vec::new(),
         }))
@@ -280,8 +293,17 @@ impl HorizonFeed {
                 .copied()
                 .collect();
             let exists = |p: PageId| store.get(PageKey { level: p.level, face: p.face, pi: p.pi, pj: p.pj }).is_some();
+            self.filled |= self.plan_done && order.is_empty();
+            let split = self.filled && halves_on();
+            let second = self.half.take();
+            let pages = if second.is_some() { 0 } else { pages_per_frame() };
+            if let Some((id, j, slot, target)) = second {
+                self.sweep_jobs.push(j);
+                self.pages.insert(id, (slot, frame, frame, target));
+                st.generated += 1;
+            }
             let mut budget = MAX_UPLOADS;
-            for id in order.into_iter().take(pages_per_frame()) {
+            for id in order.into_iter().take(pages) {
                 let f = page_frame(&src, id);
                 let need = needed_pages(id, f.cell_m, &self.kp, &exists);
                 let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
@@ -302,8 +324,14 @@ impl HorizonFeed {
                     break;
                 }
                 let Some(slot) = self.free_slot(frame) else { break };
-                self.sweep_jobs.push(job(&f, slot));
-                self.pages.insert(id, (slot, frame, frame, !wanted[..clip].contains(&id)));
+                let (j, target) = (job(&f, slot), !wanted[..clip].contains(&id));
+                if split {
+                    self.sweep_jobs.push(j.slice(0, 4));
+                    self.half = Some((id, j.slice(4, 4), slot, target));
+                    break; // the slot is not in `pages` yet: no second page beside it
+                }
+                self.sweep_jobs.push(j);
+                self.pages.insert(id, (slot, frame, frame, target));
                 st.generated += 1;
             }
         } else if let Some(g) = self.in_gen.as_mut() {
@@ -393,6 +421,7 @@ impl HorizonFeed {
                 self.hz.clear_pages();
                 // the page in progress lost its data: start it again (its slot is unused)
                 self.in_gen = None;
+                self.half = None;
             }
             let batch = &missing[..missing.len().min(budget)];
             if !batch.is_empty() {
