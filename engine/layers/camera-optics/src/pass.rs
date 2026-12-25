@@ -102,8 +102,8 @@ impl Look {
 /// AgX middle grey and log2 range (three.js `AgXToneMapping`: 2^-10 to 2^6.5 times 0.18).
 const AGX_MIN_EV: f32 = -12.47393;
 const AGX_MAX_EV: f32 = 4.026069;
-/// The highlight shoulder is for clouds and snow. Smallest over largest scene channel where it
-/// starts and where it is whole: turned leaves in the sun are under 0.17, a cloud in golden
+/// The highlight shoulder is for clouds and snow. Smallest scene channel over the larger of red
+/// and green (so blue sky keeps it), where it starts and where it is whole: turned leaves in the sun are under 0.17, a cloud in golden
 /// light (R/B 1.39) is at 0.72. Must match `optics.slang`.
 const LOOK_NEUTRAL: [f32; 2] = [0.15, 0.45];
 
@@ -146,7 +146,7 @@ pub fn agx_display(rgb: [f32; 3], look: &Look) -> [f32; 3] {
         let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    let neutral = rgb[0].min(rgb[1]).min(rgb[2]) / rgb[0].max(rgb[1]).max(rgb[2]).max(1e-10);
+    let neutral = rgb[0].min(rgb[1]).min(rgb[2]) / rgb[0].max(rgb[1]).max(1e-10);
     let yl = lum(y).max(1e-10);
     let yt = yl + (1.0 - yl) * strength * smooth(stops, start, end) * smooth(neutral, LOOK_NEUTRAL[0], LOOK_NEUTRAL[1]);
     let c = y.map(|v| v * yt / yl);

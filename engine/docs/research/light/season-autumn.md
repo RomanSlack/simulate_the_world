@@ -33,7 +33,8 @@ season-spring keeps 0.024, because the rest is city haze, which ADR 0021 leaves 
 | June 13:30 | 109,000 | 82,000 | 1.3 | 31 m |
 
 So noon in October shows the ribs with twice June's contrast. In the morning only sky light shapes the front, and there the app is
-too dark: at 10 degrees of sun a wall turned away from it gets 0.75 of the light that sky and plain give (hour-sum's table).
+too dark: at 10 degrees of sun a wall turned away from it gets 0.75 of the light that sky and plain give (hour-sum's table). In the
+vv014 picture at 13:15 the upper north-west wall of Olympus is still in its own shade; only the lower ribs are modelled.
 
 ## Leaves through the camera
 
@@ -55,11 +56,11 @@ Display bytes; the hue is the shift in CIELAB degrees from the scene's own colou
    yellow. Photographs do the same: from dark to bright leaves the median hue goes from 69 to 90 degrees on aspen
    (Alpine Loop, October 2005) and from 51 to 82 on maple (Zion, 2012; partly because the leaves differ), red is clipped on 7
    and 9% of the coloured pixels and blue at 2 or less on 20 and 8%. Nothing to fix.
-2. **The display looks bleached sunlit leaves. Fixed.** The highlight shoulder of `cinematic`, `wide`, `balanced` and
+2. **The display looks bleached sunlit leaves. Repair in work.** The highlight shoulder of `cinematic`, `wide`, `balanced` and
    `field` was made to bring grey clouds back to white and pushed every bright surface there. A yellow leaf facing the
-   08:30 sun kept 3% of its chroma. The shoulder is now scaled by how neutral the scene colour is (smallest over largest
-   channel, 0.15 to 0.45): the leaf keeps 72%, greys and golden clouds (R/B 1.39, ratio 0.72) are unchanged. Strongly
-   red sunset cloud (ratio under 0.45) gets less of the shoulder: not yet judged in a picture.
+   08:30 sun kept 3% of its chroma. The shoulder is now scaled by how neutral the scene colour is (smallest channel over the
+   larger of red and green, 0.15 to 0.45): the leaf keeps 72%, greys stay. In pictures the glow of a sunset also turns from
+   white to yellow (249 234 200 to 228 205 145). The first version also darkened blue sky; its repair is not tested yet.
 3. **`--response phone` clips blue to 0 on every turned leaf in sun** (its saturation of 1.48 acts after the curve).
    It is opt-in; hue moves by up to 19 degrees. Left to the camera lane.
 4. **Lit from behind, a leaf is brighter than the same leaf with the sun at 60 degrees** (aspen .77 against .54), so the
