@@ -92,7 +92,8 @@ impl PageStore {
     /// `$STW_DATA/derived/terrain/v4`: the 1 m lidar of the Valley View viewshed (29 tiles,
     /// terrain-0018), else `v2` (two lidar tiles, terrain-0004) on machines without v4, with
     /// a notice. Both carry page borders across cube-face edges (`tools/reborder_pages.py`).
-    /// `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B renders of page builds.
+    /// `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B renders of page builds such as
+    /// `rock1`, v4 with rebuilt cliffs (`tools/wasatch_rock.py`; off until ADR 0092 is accepted).
     pub fn default_dir() -> PathBuf {
         if let Some(d) = std::env::var_os("STW_TERRAIN_PAGES") {
             return PathBuf::from(d);
@@ -107,6 +108,8 @@ impl PageStore {
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {
+        // Machines can hold different page sets: say which mountain this is.
+        eprintln!("stw-terrain: height pages from {}", root.display());
         let text = std::fs::read_to_string(root.join("index.json")).map_err(|e| format!("{}: {e}", root.display()))?;
         let index: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let mut levels = BTreeMap::new();

@@ -388,3 +388,30 @@ the photo. West Jordan correlation dropped from 0.2356 to 0.1998.
 No default change. Sixteen Python tests passed. Five sampled patches
 across three overlays had at most 4.752 mm shared edge and 3.651 mm
 parent delta error. No budget claim.
+
+### 2026-12-24, terrain-0047 joint-block cliffs
+
+[ADR 0092](../../docs/decisions/0092-joint-block-cliffs.md). `tools/wasatch_rock.py`
+rebuilds the bedrock of Olympus, Twin Peaks and Lone Peak as stacks of joint blocks, down to
+L24 (0.5 m cells). Blind reviewers preferred it to the survey terrain at vv014 (narrowly),
+olympus-air (moderately) and Twin Peaks from the west (by a hair). At L21 to L23, shared edges
+agree within 12.1 mm and parents within 5.7 mm. A second build added ledges
+(`--ledges`) and limited cliffs to measured bare rock (`--rock-field`). It won by a hair at Twin
+Peaks (fewer cracks on soil) but lost narrowly at vv014 (shallower clefts), so both stay options. The page set had no measurable pass cost at
+olympus-air (L40S, shared runs, indicative).
+
+Pages are data, so they are not in git. Build them from the v4 survey pages, about 360 MB on
+top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` when it exists:
+
+    NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
+        $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
+
+Check with `sha256sum -c` against `tools/rock1.sha256` in the page directory. A build on another
+machine may differ, because joints pass through floating-point noise. `--preview --window face` writes grey CPU stills in about a minute, for exploring.
+
+The near sun march now plans up to 7 page levels and 40 steps, so at vv014 it reaches L23
+instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, shared runs,
+indicative). On survey terrain alone a blind reviewer called that change a tie.
+
+Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
+cracks still land on steep soil, and there is no talus at the foot of the walls.

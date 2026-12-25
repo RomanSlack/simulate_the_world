@@ -377,10 +377,8 @@ impl Rivers {
             }
         }
         // Marsh pools and cut-off loops count as water too (wetland-0001).
-        if let Some((still, _)) = self.natural.marsh.as_ref().and_then(|m| (m.0)(e, n)) {
-            if f64::from(still) <= max_m {
-                best = best.min(f64::from(still));
-            }
+        if let Some((still, _)) = self.natural.marsh.as_ref().and_then(|m| (m.0)(e, n)).filter(|v| f64::from(v.0) <= max_m) {
+            best = best.min(f64::from(still));
         }
         best as f32
     }
