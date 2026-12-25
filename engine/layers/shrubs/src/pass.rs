@@ -27,9 +27,9 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
+use crate::near::TREES_SURFACE;
 use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
-pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as the stand and snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;

@@ -1250,7 +1250,6 @@ impl Engine {
             let field = season_field.clone().ok_or("no community field");
             match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
                 (Ok(field), Ok(cover)) => {
-                    let hiders: Vec<_> = [trees.as_ref().map(|_| stw_shrubs::pass::TREES_SURFACE), grass.as_ref().map(|_| stw_shrubs::pass::GRASS_SURFACE)].into_iter().flatten().collect();
                     let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members), &hiders);
                     graph.set_timing_group(stw_shrubs::PASS_NAME, "shrubs");
                     Some(s)
