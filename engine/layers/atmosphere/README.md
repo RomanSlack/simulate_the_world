@@ -273,3 +273,8 @@ with both the observer timing and lighting changes.
 - Sky rays split where they leave Earth's shadow, with 4x steps towards the Sun in twilight. With 32 plain steps the sky jumped 1.7x within a degree at 17 deg above the sunset (sun -5.7). Now under 5% per degree against 3,000 steps.
 - `sunset_by_height`: the true sun through sunset at each height. Equal to `sun_by_height` from 0.5 deg up.
 - Still open: the model is brighter than the USNO curve all through twilight (1.5 times at -3 deg), and `scout-skylight` finds the overhead sky about 30% too red at -6 deg against its spectral reference.
+
+### 2026-12-25, finer scattering table in twilight (lane hour-2130)
+
+- The lower half of the multiple-scattering table covers suns from 0 to 20.5 deg down (`MS_MU_MIN`), not to 90. Same size and cost. Zenith against a table four times finer, before to after: +8% to +1% at -6 deg, +25% to +10% at -10, +38% to +19% at -12; at -9 it went from +3% to +6%.
+- Ground light over USNO Circular 171: 1.46 at -6 deg (was 1.52), 1.77 at -10 (was 1.98). Measurements differ by 2.5 times among themselves: `docs/research/light/hour-2130.md`.
