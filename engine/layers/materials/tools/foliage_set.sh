@@ -35,6 +35,8 @@ for n in $NAMES; do
     oak30) one $n --stand $O,110,-12 --eye 25 --fov 50 --utc 2012-06-26T00:30 "$@" & ;;
     oaknoon) one $n --stand $O,110,-12 --eye 25 --fov 50 --utc $DAY "$@" & ;;
     oakeye) one $n --stand $O,110,2 --utc 2012-06-26T00:30 "$@" & ;;
+    foothill) one $n --stand $O,110,-6 --eye 60 --fov 40 --utc 2012-07-06T21:00 "$@" & ;;
+    aspensep) STW_ASPEN=1 one $n --stand 40.626465,-111.641441,20,6 --fov 50 --utc 2012-09-27T20:00 "$@" & ;;
     sagenear) one $n --stand $P,156,-8 --fov 45 --utc $DAY "$@" & ;;
     blanche) one $n --clouds --scene blanche-golden "$@" & ;;
   esac
