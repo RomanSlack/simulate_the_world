@@ -294,12 +294,15 @@ float ww_soft_th(float p, int table)
     return lerp(WW_TH_BODY[i], WW_TH_BODY[i + 1], f);
 }
 
-// Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit), as
-// water-lakes uses.
+// Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit). The fit
+// is Schlick's grazing term: the 2% that water reflects straight down (R0) is added here.
+// Twin of the one in src/pass.rs tests.
 float mean_fresnel(float cos_v, float sigma2)
 {
+    const float R0 = 0.0204;
     float s = sqrt(sigma2);
-    return pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    float grazing = pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    return R0 + (1.0 - R0) * grazing;
 }
 
 // Turbulence slopes (plane axes) advected with velocity vel through a two-phase flow map:
@@ -426,7 +429,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float foot = dist * pf.misc.x;
     // At grazing views a pixel covers 1 / sin(elevation) more ground along the view than
     // across it; an isotropic footprint point-samples thin creeks along the view and they
-    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic.
+    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic, 2 also exact banks.
     RiverFootprint fp = river_pixel_footprint(rel, pf.misc.x, pf.up_c.xyz);
     if (pf.misc.w < 0.5)
         fp = river_footprint_iso(foot);
@@ -440,7 +443,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float up_off = dot(rel, pf.up_c.xyz);
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
     float h_px = pf.cam_h.x + up_off + hor2 / (2.0 * pf.up_c.w);
-    float tol = 0.3 + 1.0 * foot;
+    // The regenerated valley river has banks cut to its own level (layers/wetland): its water
+    // ends at them instead of climbing 0.6 m up the bank.
+    float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;
+    float tol = lerp(0.3, 0.03, exact) + lerp(1.0, 0.5, exact) * foot;
     // On steep reaches the horizontal survey uncertainty becomes
     // a vertical error proportional to grade. Follow the rock within
     // the channel core, while retaining the hard test for boulders.

@@ -11,6 +11,7 @@
 // Positions are anchor-local metres (ENU); camera-relative ECEF = anchor_rel + basis * local.
 
 #include "procgen.slang"
+#include "../../plant-motion/shaders/sway.slang"
 
 static const uint SLOTS = 5u;
 static const uint MAX_SPECIES = 16u;
@@ -36,7 +37,8 @@ struct Frame
     int4 window;       // bloom window: texels, shift, first dI, first dJ
     uint4 cell0;       // anchor finest i, j; plants; species
     float4 lod;        // plants whole inside x, none beyond y (m); drifts fade z to w (m)
-    float4 wind;       // xy filtered east/north wind (m/s), z flutter phase, w debug view
+    float4 wind;       // xyz unused, w debug view
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
 struct Species
@@ -135,6 +137,7 @@ struct VOut
     float3 rel : REL;
     float4 uva : UVA; // u, v, openness, height above the root
     nointerpolation uint3 id : ID; // species, slot | random << 8, plant hash
+    float2 motion : MOTION; // NDC, this frame to the last (vis.motion)
 };
 
 [shader("vertex")]
@@ -147,26 +150,41 @@ VOut plant_vs(VIn i, uint inst : SV_VulkanInstanceID)
     float3 n = i.nrm.xyz;
     n.xy = float2(cy * n.x - sy * n.y, sy * n.x + cy * n.y);
     // lean and wind: a cantilever, so the root stays put and the head moves most
-    float speed = length(F.wind.xy);
-    float2 wd = F.wind.xy / max(speed, 0.01);
-    float ph = dot(p.pos.xy, float2(0.37, 0.53));
-    float gust = speed / (7.0 + speed) * (0.7 + 0.3 * sin(F.wind.z * 0.35 - dot(p.pos.xy, wd) * 0.8))
-               + 0.10 * speed / (3.0 + speed) * sin(F.wind.z + ph * 9.0 + hashf(p.info.z) * 40.0);
-    float2 bend = p.pose.yz + wd * gust * 0.75;
+    // (layers/wind at the root, this frame and the last, with a springy tremble as the blades)
+    float3 root = F.anchor_rel.xyz + to_ecef(p.pos.xyz);
+    float rnd = hashf(p.info.z);
+    float2 lean[2];
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float2 air = wind_velocity(F.wind_field, root, f, 0.12);
+        float speed = length(air);
+        lean[f] = p.pose.yz + air * (0.6 / (7.0 + speed) + 0.075 / (3.0 + speed) * wind_beat(F.wind_field, f, 0.8 + 0.7 * rnd, 7.0 * rnd).x);
+    }
+    float2 bend = lean[0];
     float z = max(q.z, 0.0);
     float k = z * z / (0.45 * p.pos.w + z);
+    float3 last = q + float3(lean[1] * k, -0.5 * dot(lean[1], lean[1]) * k);
     q.xy += bend * k;
     q.z -= 0.5 * dot(bend, bend) * k;
     n = normalize(n - float3(0.0, 0.0, 1.0) * dot(n.xy, bend) * 0.8);
     float3 rel = F.anchor_rel.xyz + to_ecef(p.pos.xyz + q);
     VOut o;
     o.pos = mul(F.view_proj, float4(rel, 1.0));
+    o.motion = object_motion(F.view_proj, rel, F.anchor_rel.xyz + to_ecef(p.pos.xyz + last));
     o.n = to_ecef(n);
     o.rel = rel;
     o.uva = float4(i.uv, i.nrm.w, z);
     o.id = uint3(p.info.x, i.mat, p.info.z);
     return o;
 }
+
+// The plants also write vis.motion.
+struct PlantTargets
+{
+    float4 ldr : SV_Target0;
+    float4 surf : SV_Target1;
+    float2 motion : SV_Target2;
+};
 
 struct Targets
 {
@@ -301,7 +319,7 @@ static const float GRASS_LAI = 0.4;
 static const float GRASS_TOP = 0.45;
 
 [shader("fragment")]
-Targets plant_fs(VOut i)
+PlantTargets plant_fs(VOut i)
 {
     Species S = species[i.id.x];
     uint slot = i.id.y & 255u;
@@ -342,7 +360,8 @@ Targets plant_fs(VOut i)
     float3 sky = open * (R * (0.6 + 0.4 * nu) + Tc * (0.45 - 0.35 * nu));
     float3 ds = F.sun_w.rgb * direct;
     float3 all = ds + F.sky_w.rgb * sky;
-    Targets o;
+    PlantTargets o;
+    o.motion = i.motion;
     o.ldr = float4(all, 1.0);
     o.surf = float4(1.0, sun_part(direct, sky), 0.0, 1.0);
     return o;
