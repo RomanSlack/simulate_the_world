@@ -63,6 +63,14 @@ float4 alp_noise(int3 q, float3 sub, uint w, uint seed)
 // Weight of a feature of size `cell` metres under footprint fp.
 float alp_keep(float cell, float fp) { return 1.0 - smoothstep(0.22, 0.65, fp / cell); }
 
+// alp_noise times its weight; no hashes for an octave too fine to draw.
+float4 alp_octave(int3 q, float3 sub, uint w, uint seed, float keep)
+{
+    if (keep <= 0.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return alp_noise(q, sub, w, seed) * keep;
+}
+
 float alp_noise2(float2 x, uint seed)
 {
     int2 c = int2(floor(x));
@@ -71,6 +79,13 @@ float alp_noise2(float2 x, uint seed)
     float a = alp_unit(alp_hash(int3(c, 7), seed)), b = alp_unit(alp_hash(int3(c + int2(1, 0), 7), seed));
     float d = alp_unit(alp_hash(int3(c + int2(0, 1), 7), seed)), e = alp_unit(alp_hash(int3(c + 1, 7), seed));
     return lerp(lerp(a, b, u.x), lerp(d, e, u.x), u.y) * 2.0 - 1.0;
+}
+
+float alp_groove(float2 x, uint seed, float keep)
+{
+    if (keep <= 0.0)
+        return 0.0;
+    return alp_noise2(x, seed) * keep;
 }
 
 // One size class of talus: the nearest block of a jittered lattice of 2^w units.
@@ -185,13 +200,12 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     int3 q = A.q.xyz + int3(fl);
     float3 sub = qf - fl;
     // breakup shared by every edge: 32 m to 12 cm
-    float4 n13 = alp_noise(q, sub, 13u, 1u) * alp_keep(32.0, fp);
-    float4 n11 = alp_noise(q, sub, 11u, 2u) * alp_keep(8.0, fp);
-    float4 n9 = alp_noise(q, sub, 9u, 3u) * alp_keep(2.0, fp);
-    float4 n7 = alp_noise(q, sub, 7u, 4u) * alp_keep(0.5, fp);
-    float4 n5 = alp_noise(q, sub, 5u, 5u) * alp_keep(0.125, fp);
-    float4 n3 = alp_noise(q, sub, 3u, 6u) * alp_keep(0.031, fp);
-    float4 n1 = alp_noise(q, sub, 1u, 7u) * alp_keep(0.0078, fp);
+    float4 n13 = alp_octave(q, sub, 13u, 1u, alp_keep(32.0, fp));
+    float4 n11 = alp_octave(q, sub, 11u, 2u, alp_keep(8.0, fp));
+    float4 n9 = alp_octave(q, sub, 9u, 3u, alp_keep(2.0, fp));
+    float4 n7 = alp_octave(q, sub, 7u, 4u, alp_keep(0.5, fp));
+    float4 n5 = alp_octave(q, sub, 5u, 5u, alp_keep(0.125, fp));
+    float4 n3 = alp_octave(q, sub, 3u, 6u, alp_keep(0.031, fp));
     float brk = 0.24 * n13.w + 0.34 * n11.w + 0.40 * n9.w + 0.22 * n7.w + 0.08 * n5.w;
     float nu = dot(ns, up);
     float green = zone.w; // plant cover of the 30 m July albedo
@@ -304,9 +318,9 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             {
                 float4 ac = A.flow[(j + 2) & 3];
                 float along = A.flow[j].w + dot(A.flow[j].xyz, p), across = ac.w + dot(ac.xyz, p);
-                float g0 = alp_noise2(float2(across * 3.0, along * 0.12), 41u) * alp_keep(0.33, fp);
-                float g1 = alp_noise2(float2(across * 16.0, along * 0.5), 42u) * alp_keep(0.0625, fp);
-                float g2 = alp_noise2(float2(across * 70.0, along * 1.5), 43u) * alp_keep(0.0143, fp);
+                float g0 = alp_groove(float2(across * 3.0, along * 0.12), 41u, alp_keep(0.33, fp));
+                float g1 = alp_groove(float2(across * 16.0, along * 0.5), 42u, alp_keep(0.0625, fp));
+                float g2 = alp_groove(float2(across * 70.0, along * 1.5), 43u, alp_keep(0.0143, fp));
                 str += share * (0.5 * g0 + 0.35 * g1 + 0.3 * g2);
                 n_s += ac.xyz * (share * (0.10 * g0 + 0.10 * g1 + 0.09 * g2));
             }
