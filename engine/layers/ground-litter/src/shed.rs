@@ -89,8 +89,11 @@ pub const SHEDS: [Shed; 22] = [
     s("PRVI", Form::Round, 60., TURNING, BROAD, MAPLE, None, BARK_OAK),
 ];
 
+/// Row of a USDA PLANTS symbol. Varieties carry extra letters (PSMEG is Rocky Mountain
+/// Douglas-fir) and shed what the species sheds.
 pub fn shed_of(symbol: &str) -> Option<u8> {
-    SHEDS.iter().position(|s| s.symbol == symbol).map(|k| k as u8)
+    let row = |x: &str| SHEDS.iter().position(|s| s.symbol == x).map(|k| k as u8);
+    row(symbol).or_else(|| row(symbol.get(..4)?))
 }
 
 /// Colour of the top of the litter on a day of the year. Broadleaves drop from about day 270
@@ -122,6 +125,8 @@ mod tests {
                 assert!((a[0] - b[0]).abs() < 0.02, "{} {doy}", s.symbol);
             }
         }
+        assert_eq!(shed_of("PSMEG"), shed_of("PSME"));
+        assert_eq!(shed_of("SNAG"), None);
         let aspen = &SHEDS[shed_of("POTR5").unwrap() as usize];
         assert!(colour(aspen, 295)[0] > 0.45 && colour(aspen, 180) == aspen.old);
     }
