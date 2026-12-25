@@ -24,7 +24,7 @@ fn main() -> Result<(), String> {
         return Err("unset STW_LANDFORMS: the relief is laid on the measured pages".into());
     }
     let gens: Vec<&Generator> = match rest.first() {
-        Some(names) => names.split(',').map(|x| landforms::ALL.iter().find(|g| g.name == x).ok_or(format!("no landform {x}"))).collect::<Result<_, _>>()?,
+        Some(names) => names.split(',').map(|x| landforms::ALL.iter().chain(landforms::WAITING).find(|g| g.name == x).ok_or(format!("no landform {x}"))).collect::<Result<_, _>>()?,
         None => landforms::ALL.iter().collect(),
     };
     let t = Terrain::open_default()?;

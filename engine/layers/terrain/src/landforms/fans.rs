@@ -5,6 +5,7 @@
 //! are the channels: lines down the fan that fork, join and die out. What a channel cuts builds its
 //! levees, so it hardly moves the mean of its cell. A field of blunt-nosed streaks lays young rough
 //! lobes, rimmed by levees, beside older smooth ground.
+#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::type_complexity)]
 use super::site;
 use site::{hash, zero_mean, Ground, Relief, Site};
 
@@ -21,24 +22,26 @@ fn bell(t: f32) -> f32 { (-t * t).exp() }
 struct Streaks { v: f32, slope: f32, bend: f32, w: f32 }
 
 /// Four streaks per cell of `level`, `len` metres up the fall, `len * snout` down it and `wide` to
-/// either side (all smaller where cells are narrow). Each is a bar with a swale on both sides, as deep as the bar is high, so no streak
-/// lifts its surroundings: that work belongs to the coarser level. Waves across the fall are about
-/// 1.1 `wide` long. The corner of a streak may not lie farther off than a cell's width: then the
+/// either side (all smaller where cells are narrow). Each is a bar with a swale on both sides that
+/// hold as much as the bar, so no streak lifts its surroundings: that work belongs to the coarser
+/// level. Waves across the fall are about 1.1 `wide` long. The corner of a streak may not lie farther off than a cell's width: then the
 /// 3 x 3 cells hold all that reach here.
 fn streaks(s: &Site, seed: [u32; 4], stream: u32, level: u32, len: f32, wide: f32, snout: f32) -> Streaks {
     let (d, m) = (s.down(), s.metric);
     let k = (site::COARSE as f32 - level as f32).exp2();
     let fit = (s.width(level) / (32.0 * k)).min(1.0);
     let (len, wide) = (len * fit, wide * fit);
+    // Metres east and north to shares of `len` along the fall and of `wide` across it.
+    let turn = |e: [f32; 2]| [(e[0] * d[0] + e[1] * d[1]) * (1.0 / len), (e[1] * d[0] - e[0] * d[1]) * (1.0 / wide)];
+    let (di, dj, ahead) = (turn(m[0]).map(|v| v * k), turn(m[1]).map(|v| v * k), 1.0 / snout);
     let mut o = Streaks { v: 0.0, slope: 0.0, bend: 0.0, w: 0.0 };
     for (x, y) in s.around(level) {
-        let c = s.from_cell(level, x, y);
+        let c = turn(s.from_cell(level, x, y));
         for w in hash(seed, s.face, level, x, y, STREAM + stream) {
             let u = |n: u32| ((w >> n & 255) as f32 + 0.5) / 256.0 - 0.5;
-            let (p, q) = (u(0) * k, u(8) * k);
-            let e = [c[0] - p * m[0][0] - q * m[1][0], c[1] - p * m[0][1] - q * m[1][1]];
-            let (l, r) = ((e[0] * d[0] + e[1] * d[1]) / len, (e[1] * d[0] - e[0] * d[1]) / wide);
-            let l = if l > 0.0 { l / snout } else { l };
+            let (p, q) = (u(0), u(8));
+            let (l, r) = (c[0] - p * di[0] - q * dj[0], c[1] - p * di[1] - q * dj[1]);
+            let l = if l > 0.0 { l * ahead } else { l };
             let (a, q) = (1.0 - l * l, r * r);
             let t = 1.0 - q;
             if a > 0.0 && t > 0.0 {
@@ -124,8 +127,8 @@ mod tests {
     const OCTAVES: [f32; 6] = [0.0208, 0.0318, 0.0540, 0.0929, 0.1448, 0.2157];
     const SLOPES: [f32; 6] = [-1.75, -0.79, 0.61, 2.12, 3.72, 7.91];
 
-    /// `relief` at `n` x `n` places, `dx` m apart from the corner of a cell, with the mean of each cell worked out once
-    /// (exact on a plane, where all places of a cell share it).
+    /// `relief` at `n` x `n` places, `dx` m apart from the corner of a cell, with the mean of each cell
+    /// worked out once (exact on a plane, where all places of a cell share it).
     fn sheet(n: usize, dx: f64, site: impl Fn(usize, usize) -> Site) -> Vec<f32> {
         let side = (32.0 / dx) as usize;
         let k = |t: f32| 30.0 * t * t * (1.0 - t) * (1.0 - t);

@@ -10,6 +10,7 @@
 //!
 //! Numbers and sources: `docs/research/landforms/scree.md`.
 //! Test: `rustc --edition 2024 -O --test layers/terrain/src/landforms/scree.rs`.
+#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::type_complexity)]
 use super::site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
 
