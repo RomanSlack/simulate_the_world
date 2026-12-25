@@ -28,6 +28,7 @@ Species agent `sp-wet-meadow`, 2026-12-25. Code: `layers/flowers/src/forms/wet_m
 | Stem height, cm | 20 to 80 | 17 to 92 | 5 to 90 | (5) 10 to 50 (60) | 20 to 100 or more | measured [U] |
 | Other sources, cm | 20 to 60 [F]; 30 to 60 [C] | | | to 60 (100) [F] | 18 to 220 [F] | measured |
 | Mean height in the form, cm | 45 | 52 | 36 | 30 | 60 | estimate |
+| Mean leaf in the form, cm | 33 by 0.77 | 4.8 by 1.9 | 3.05 by 2.5 | | | estimate inside the ranges |
 | Leaves, cm | 6 to 75 long, 0.3 to 1.0 (1.2) wide; 10 to 40 by 0.5 to 1.0 [C] | (2) 3.5 to 7.5 (9) long | not found; form 1.5 to 5.0 | sheaths only | sheaths only | measured [U], MIGU estimate |
 | Leaf arrangement | flat fans from the root, folded lengthwise [C] | pairs without stalks | pairs, stalked below | none | none | measured [U] |
 | Leaf width over length | | 0.35 to 0.45 | 0.70 to 0.95 | | | estimate from photos |
@@ -69,7 +70,7 @@ Research grade iNaturalist records marked as flowering, position good to 300 m, 
 
 Read back at real heights, derived: iris 23 May at 1,500 m and 28 June at 2,600 m; Lewis monkeyflower 29 July at 2,700 m; seep monkeyflower 9 July at 2,000 m. [F] gives May to July for the iris, which agrees.
 
-Green season, **estimate**: iris leaves from 5 April, full 15 May, half brown 5 September, gone 10 October (days at 1,500 m: 95, 135, 248, 283); monkeyflowers 105, 145, 262, 288; field horsetail 112, 150, 258, 290 (stems last one year, measured [U]). Scouringrush is evergreen, measured [U].
+Green season, **estimate**: first and full leaf as days at 1,500 m (spring climbs), half brown and gone as days at 2,400 m (autumn comes down). Iris 95, 135, 248, 283; monkeyflowers 105, 145, 262, 288; field horsetail 112, 150, 258, 290 (its stems last one year, measured [U]). Scouringrush is evergreen, measured [U]. Fertile horsetail shoots stand from about 22 April to 12 May at 1,500 m, gone by 30 May.
 
 ## Colours (linear Rec.709)
 
@@ -87,6 +88,26 @@ No spectrum of any of the five was found. Greens are measured stand-ins from `me
 | MIGU corolla; spots | 0.720 / 0.470 / 0.012; 0.350 / 0.050 / 0.015 | estimate |
 | EQAR fertile shoot | 0.420 / 0.280 / 0.180 | estimate |
 | Withered | 0.227 / 0.157 / 0.096 | measured, broadleaf litter |
+
+## Wiring (for the collector; read against `swarm/col-herbs`, not built)
+
+1. `src/forms/mod.rs`: `pub mod wet_meadow;`. `spec.rs` stays as it is on `col-herbs`.
+2. `src/species.rs`: a new `Form::Ribbons`, then append `wet_meadow::{IRMI, MILE2, MIGU, EQAR, EQHY}` (append only, the salt of a plant is its index) and set `STAND_IN` to `Form::Ribbons`. **Do not wire the entries with the stand-in `Form::Fern`: a creek bank would grow bracken.** If slots are short: MILE2, IRMI, EQAR, MIGU, EQHY in that order.
+3. `src/mesh.rs`, `build_with`: one arm draws all five.
+   ```rust
+   Form::Ribbons => for p in wet_meadow::parts(kind, [variant as u32, 0, kind as u32], 0, true) {
+       let v = |a: [f32; 3]| Vec3::from(a);
+       if p.shape == Shape::Rod { b.tube([v(p.a), v(p.b), v(p.c)], p.half_w, p.half_w, p.slot, [0.4, 1.0]) }
+       else { b.grid(2, 6, p.slot, |_, t| 0.4 + 0.6 * t, |u, t| v(p.at(t)) + v(p.side) * (u * p.width(t))) }
+   }
+   ```
+   Coarser levels: 1 x 2 cells for a leaf, leave out the horsetail's branches above a few metres and widen the rest with `gain`, as the other forms do. A horsetail shoot is about 80 branches: keep it for the nearest metres.
+   `FLOWERING` drops the ACCENT slot, so the dark joints of scouringrush need an exception there.
+4. `src/place.rs`: these plants must not go through `habitat` and `drift`. Per cell of 5 cm: `plant_at([x, y], away_mm, above_mm, elev_m, seed)` with the wetland field, `away = min(Wet::sd, Wet::still)` and `above = ground - (river_h or still_h)`, each rounded to whole mm **once per 4 m texel or from integer heights**: a float read straight into the choice would break rule 3 between machines.
+   That makes `flowers` read `wetland`: a new contract, so an ADR (hard rule 6). Until then the `habitat` weights of the entries give a rough meadow placement for the iris only.
+5. Wet meadow in `wetland`: iris leaves stand among the sedge. Take the sedge down by the iris cover or the ground is filled twice.
+6. Season: `bloom_on`, `leaves_on`, `fertile_on`, `WITHERED`. Far view: `cover(kind, vigour)` and `mean_reflectance(kind, bloom)`.
+7. `ecology/data/species.csv` lacks IRMI and EQHY.
 
 ## Sources (all opened, except where noted)
 

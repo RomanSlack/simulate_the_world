@@ -76,7 +76,7 @@ pub const EQAR: Species = Species {
     form: STAND_IN,
     stem_m: 0.30,
     stems: 1,
-    leaves: 90,
+    leaves: 82,
     leaf_m: [0.066, 0.001],
     head_m: 0.0,
     parts: 0,
@@ -690,6 +690,9 @@ mod tests {
         }
         holds("EQAR thickness", &thick, [0.001, 0.005], 0.00275, 0.03);
         holds("EQAR joint spacing", &gap, [0.017, 0.060], 0.035, 0.06);
+        let per = branch.len() as f32 / N as f32;
+        println!("EQAR branches per shoot {per:.1}");
+        assert!((EQAR.leaves as f32 / per - 1.0).abs() < 0.03, "entry branches {per}");
         holds("EQAR branch", &branch, [0.03, 0.12], 0.066, 0.05);
         holds("EQHY thickness", &hy, [0.004, 0.010], 0.0060, 0.03);
         holds("EQHY joint spacing", &hy_gap, [0.03, 0.11], 0.060, 0.08);
