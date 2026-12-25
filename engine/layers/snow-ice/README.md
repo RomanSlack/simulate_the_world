@@ -222,3 +222,7 @@ The 1080p tuft walk on L40S measured 0.0273 ms p99 for the new pass in
 ### 2026-12-13, shared surface wind (weather-0006, review)
 
 Storm snapshots integrate signed horizontal displacement separately from scalar travel and the mobile snow budget. The final wind continues advancing transport after precipitation ends. The settled pack remains unchanged. A one-second linear reversal from +4 to -4 m/s should give zero net displacement and 2 m of travel. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-24, snow leaves the plants over days (swarm lane winter, ADR 0131 Proposed)
+
+`intercepted(age)` = exp(-age / 2.4 days), the white share for an intercepted mass that falls with 1.6 days (Roesch et al. 2001) and a share going as mass^(2/3) (Pomeroy et al. 1998). One function for the CPU, with twins in `snow.slang`. January 2013: loaded on the 13th, dark forest and bare sage on the 23rd.

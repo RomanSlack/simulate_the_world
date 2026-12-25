@@ -43,9 +43,10 @@ static const float COS_REF_SUN = 0.9397;       // albedo reference: June noon, s
 static const float REF_DIRECT = 0.85;          // direct share of the reference irradiance
 
 // Bare oak, maple and chokecherry thickets: the twigs (0.150, 0.125, 0.105; dead twigs measure
-// 0.157, 0.127, 0.098, optics lane) shade each other to about 0.6 of that (estimate), and a crown
+// 0.157, 0.127, 0.098, optics lane) shade each other to about 0.6 of that (estimate; light that met
+// several twigs is browner), and a crown
 // hides the ground by its twigs' optical depth, not completely.
-static const float3 BARE_CANOPY = float3(0.092, 0.077, 0.064);
+static const float3 BARE_CANOPY = float3(0.096, 0.076, 0.058);
 static const float BARE_TAU = 0.52;
 
 struct ShrubFrame
@@ -887,7 +888,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         share = lerp(share, hv.hit * exposed, wc);
                     }
                     float wout = present * smoothstep(0.005, 0.03, s);
-                    float twigs = leafless ? 1.0 - exp(-BARE_TAU * (1.0 + 0.9 * load * (1.0 - .5 * scour)) / max(cos_v, 0.22)) : 1.0;
+                    // thin at a thicket's edge, dense inside, as the crowns' height; the mean where
+                    // the pixel does not resolve that
+                    float thick = pa.zt > -9.0 ? lerp(lerp(0.35, 1.5, smoothstep(0.0, 1.6, pa.zn - pa.zt)), 1.0, saturate(pa.spread)) : 1.0;
+                    float twigs = leafless ? 1.0 - exp(-BARE_TAU * thick * (1.0 + 0.9 * load * (1.0 - .5 * scour)) / max(cos_v, 0.22)) : 1.0;
                     if (leafless)
                         L = lerp(L_gap, L, lerp(1.0, twigs, share));
                     if (F.rock.y > 0.0)

@@ -150,3 +150,11 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Near.** `shrubs.near` draws the same crowns as stems and leaves within 110 to 160 m and into the trees' sun depth map within 45 to 60 m. Heights come from the cube-sphere's level-22 nodes, so two placements agree bit for bit where they overlap (`overlapping_rasters_agree`). Thicker stems and bare lower crowns after the scout-crowns measurements were tried and lost a blind review (experiments n11).
 - **Blind reviews against the base:** vv014, low flight, inside the oak (narrowly) and the sagebrush flat all picked the new version.
 - **Not yet:** vv009's far front still has patches (std over mean 0.28 against 0.10 in the photo; view-foothills tests the octave spectrum). The patch shift is read from the depth buffer on the GPU and from the height grid on the CPU, so a few oak crowns at patch edges exist in only one of them. Shaded slopes: the albedo floor of `shade` darkens them (audit-light).
+
+### 2026-12-24, winter shrubs (swarm lane winter, ADR 0131 Proposed)
+
+Oak, maple and chokecherry stand bare near and far; `shrubs.near` is now drawn in snow; sage and rabbitbrush keep their leaves under snow pads. Far bare thickets hide the ground by their twigs' optical depth (`BARE_TAU` 0.52, thinner at the edge). `BARE_CANOPY` is an estimate from measured twigs, tuned by eye.
+
+Blind on clean stills: foothill new, clearly; Olympus two days after the storm old, modestly, then new, by a small margin, after the edge change and less snow on far conifers (`trees-conifer`).
+
+Open: brush patches at 8 km have soft smeared edges and no grain; near caps are flat shards and plants are equal domes.

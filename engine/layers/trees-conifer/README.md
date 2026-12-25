@@ -368,3 +368,9 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 Blue foliage: with exposure fixed, vv014's dark foliage leaves the surface at b/g 0.36 to 0.42 (green) and arrives at about 1.0, because path radiance (b/g 1.5 to 1.6) is half of its signal at 2 to 3 km. Needle albedo is not the cause of the blue. The camera's toe and saturation account for the photo's 0.48.
 
 Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest gully, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-24, snow on the mapped trees; stills lists and the tree map (swarm lane winter)
+
+Snow lies bough by bough on the mapped trees. Where boughs do not resolve, `SEEN_LOAD` 0.28 (tuned by eye) is the snow share for both the mapped trees and the statistics, which used 0.5 and looked frosted. Blind, Olympus: old, modestly, at 0.5; new, by a small margin, at 0.28.
+
+Trap: a list of stills (`--poses`, `--shots`) kept the first standpoint's tree map for 480 frames. `restart_map` drops the map and the frame count; without the frame count (0e49f41e) there is no map at all, since `update_map` builds in place on frame 1 only. Blind verdicts made from lists over 700 m apart before this are not valid for far conifers.
