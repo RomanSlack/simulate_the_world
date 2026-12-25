@@ -7,7 +7,7 @@ struct Frame
     float4 u;    // map plane axes in the anchor's ENU frame; w: minus the map centre (m)
     float4 v;
     float4 cam;  // camera in that frame; w: half extent of this ring (m)
-    float4 leaf; // leaves per tree, smallest splat radius (m), foliage share, -
+    float4 leaf; // leaves per tree, smallest splat radius (m), foliage share, trunk width over height
     float4 fade; // outer and inner distance of the own trees' hand-over to the stand (m)
 };
 
@@ -50,6 +50,16 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
     float mass = asfloat(a.range.w) * 4.18879 * r.x * r.y * r.z * ipos.w * ipos.w * fr.leaf.z;
     float sigma = max(0.5 * r.x * ipos.w * pow(fr.leaf.x, -1.0 / 3.0), fr.leaf.y);
     float tau = mass / (fr.leaf.x * 6.2831853 * sigma * sigma);
+
+    // The last three splats are the trunk, up into the crown.
+    if (rank >= uint(fr.leaf.x))
+    {
+        float top = max(a.crown_c.z - 0.5 * r.z, 0.3 * a.crown_c.w) * ipos.w;
+        w = ipos.xyz + float3(0.0, 0.0, top * (float(rank) - fr.leaf.x + 0.5) / 3.0);
+        sigma = max(top / 7.0, fr.leaf.y);
+        // Opaque wood (optical depth 3) as wide as the trunk.
+        tau = fr.leaf.w * a.crown_c.w * ipos.w * top / 3.0 * 3.0 / (6.2831853 * sigma * sigma);
+    }
 
     // The same one by one hand-over as the drawn trees.
     float f = asfloat(ifade);

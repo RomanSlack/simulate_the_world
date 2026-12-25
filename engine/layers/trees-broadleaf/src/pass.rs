@@ -580,7 +580,8 @@ impl TreesBroadleaf {
             .collect();
         let specs: Vec<SpecU> = SPECIES
             .iter()
-            .map(|s| SpeciesOptics { leaf_refl: s.leaf_refl, leaf_trans: s.leaf_trans, leaf: s.leaf, leaf_len: s.leaf_len, bark: s.bark, furrow: s.furrow })
+            // The card shader adds its own gloss: take the measured 0.02 (FOL_GLOSS) off here.
+            .map(|s| SpeciesOptics { leaf_refl: s.leaf_refl.map(|r| r - 0.02), leaf_trans: s.leaf_trans, leaf: s.leaf, leaf_len: s.leaf_len, bark: s.bark, furrow: s.furrow })
             .chain(ext_optics)
             .map(|s| SpecU {
                 refl: [s.leaf_refl[0], s.leaf_refl[1], s.leaf_refl[2], s.leaf as u32 as f32],

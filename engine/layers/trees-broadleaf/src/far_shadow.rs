@@ -20,6 +20,8 @@ const N: u32 = 2048;
 const HALF_M: [f64; 2] = [921.6, 2764.8];
 /// Leaves splatted per tree, by ring.
 const SPLATS: [u32; 2] = [48, 12];
+/// Trunk width over tree height, a middle value of the species.
+const TRUNK: f32 = 0.05;
 /// Redraw after the camera moved this far (m) or the sun turned this much (radians).
 const MOVE_M: f64 = 40.0;
 const TURN: f64 = 0.002;
@@ -152,7 +154,7 @@ impl FarShadow {
                 u: v4(axes[0], -centre[0]),
                 v: v4(axes[1], -centre[1]),
                 cam: v4(cam, HALF_M[ring]),
-                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), 0.0],
+                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), TRUNK],
                 fade: [fade_m[0] as f32, fade_m[1] as f32, 0.0, 0.0],
             };
             gpu.queue.write_buffer(&self.frames[ring], 0, bytemuck::bytes_of(&f));
@@ -173,7 +175,7 @@ impl FarShadow {
                 p.set_pipeline(&self.splat);
                 p.set_bind_group(0, &self.binds[ring], &[]);
                 p.set_vertex_buffer(0, inst.slice(..));
-                p.draw(0..6 * SPLATS[ring], 0..self.count);
+                p.draw(0..6 * (SPLATS[ring] + 3), 0..self.count);
             }
         }
         gpu.queue.submit([enc.finish()]);

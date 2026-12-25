@@ -10,7 +10,7 @@
 //!    species' leaf area. The list is in random order, so drawing the first k leaves at
 //!    sqrt(N / k) times the size keeps leaf area at any distance (Cook et al. 2007,
 //!    "Stochastic simplification of aggregate detail").
-//! 4. Each leaf stores the leaf optical depth to the crown surface along six axes.
+//! 4. Each leaf stores the optical depth of the foliage near it along six axes.
 
 use glam::{Vec2, Vec3};
 
@@ -21,6 +21,10 @@ use crate::species::{SPECIES, Species};
 const WOOD_MIN_R: [f32; LODS] = [0.0045, 0.02, 0.07];
 /// Leaf optical depth per step of the 8 bit values.
 pub const TAU_STEP: f32 = 1.0 / 28.0;
+
+/// Reach of the stored optical depth (m): the leaf's own spray and the ones beside it. The
+/// sun map, or the crown's mean density, holds what is farther away.
+const NEAR_M: f32 = 1.4;
 
 /// Size byte of a twig record: a bare shoot, drawn as a thin blade in bark colour.
 pub const TWIG: u32 = 255;
@@ -56,10 +60,10 @@ struct Node {
 
 /// How a species fills its crown.
 struct Habit {
-    lobes: (u32, u32),
-    /// Lobe radius over crown radius.
-    lobe_r: (f32, f32),
-    /// Vertical flattening of the lobes.
+    /// Leafy masses, and their radius over the crown radius.
+    masses: (u32, u32),
+    mass_r: (f32, f32),
+    /// Height of a mass over its width.
     flat: f32,
     /// Shoots hang (1) or stand (-1).
     hang: f32,
@@ -68,12 +72,12 @@ struct Habit {
 
 fn habit(sp: &Species) -> Habit {
     match sp.symbol {
-        "POFR2" => Habit { lobes: (8, 13), lobe_r: (0.27, 0.6), flat: 0.85, hang: 0.3, points: 5600 },
-        "POAN3" => Habit { lobes: (10, 16), lobe_r: (0.36, 0.66), flat: 1.0, hang: -0.1, points: 3800 },
-        "ACNE2" => Habit { lobes: (10, 16), lobe_r: (0.32, 0.58), flat: 0.7, hang: 0.4, points: 4200 },
-        "SAAM2" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.6), flat: 0.85, hang: 0.55, points: 3700 },
-        "SAEX" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.5), flat: 1.25, hang: -0.6, points: 1200 },
-        _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1900 },
+        "POFR2" => Habit { masses: (6, 10), mass_r: (0.34, 0.60), flat: 0.85, hang: 0.3, points: 5600 },
+        "POAN3" => Habit { masses: (6, 9), mass_r: (0.42, 0.68), flat: 1.15, hang: -0.1, points: 3800 },
+        "ACNE2" => Habit { masses: (6, 9), mass_r: (0.38, 0.62), flat: 0.75, hang: 0.4, points: 4200 },
+        "SAAM2" => Habit { masses: (5, 8), mass_r: (0.40, 0.66), flat: 0.9, hang: 0.55, points: 3700 },
+        "SAEX" => Habit { masses: (5, 8), mass_r: (0.36, 0.58), flat: 1.25, hang: -0.6, points: 1200 },
+        _ => Habit { masses: (6, 9), mass_r: (0.38, 0.60), flat: 0.8, hang: 0.0, points: 1900 },
     }
 }
 
@@ -106,24 +110,37 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
     let c = Vec3::new(off.x, off.y, base + rz);
 
-    // Lobes around the envelope: golden-angle azimuths, heights over the whole crown.
-    let n_lobes = hb.lobes.0 + rng.u32() % (hb.lobes.1 - hb.lobes.0 + 1);
+    // A few separate leafy masses of different heights, each a cluster of lobes: one or
+    // two leaders at the top, the rest around them. The gaps between them stay open.
     let mut lobes = Vec::new();
     let az0 = rng.range(0.0, tau);
     // Shade or an old break thins one side.
     let weak = rng.range(0.0, tau);
-    let loss = rng.range(0.1, 0.5);
-    for i in 0..n_lobes {
-        let u = ((i as f32 + rng.range(-0.8, 1.8)) / n_lobes as f32).clamp(0.0, 1.0);
-        let z = -0.8 + 1.72 * u;
+    let loss = rng.range(0.1, 0.55);
+    let masses = hb.masses.0 + rng.u32() % (hb.masses.1 - hb.masses.0 + 1);
+    let leaders = 1 + rng.u32() % 2;
+    // Smaller masses hang low around the outside, on the heavy limbs.
+    let skirt = masses / 2 + 1;
+    for i in 0..masses + skirt {
+        let az = az0 + i as f32 * 2.399_963 + rng.range(-0.4, 0.4);
+        let lead = i < leaders;
+        let low = i >= masses;
+        let z = if lead { rng.range(0.42, 0.72) } else if low { rng.range(-0.95, -0.55) } else { rng.range(-0.6, 0.42) };
         let e = if z > 0.0 { sp.crown_top_exp } else { 2.0 };
-        let side = (1.0 - z.abs().min(1.0).powf(e)).max(0.02).sqrt();
-        let az = az0 + i as f32 * 2.399_963 + rng.range(-0.5, 0.5);
-        let r = rxy * rng.range(hb.lobe_r.0, hb.lobe_r.1) * (0.75 + 0.35 * side);
-        let reach = (side * rxy - 0.7 * r).max(0.0) * rng.range(0.6, 1.25) * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
-        let rzz = (r * hb.flat).min(0.6 * rz);
-        let zc = (c.z + z * (rz - 0.6 * rzz)).max(rzz * 0.9 + 0.02 * h);
-        lobes.push(Lobe { c: Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz) });
+        let side = (1.0 - z.abs().powf(e)).max(0.05).sqrt();
+        let r = rxy * rng.range(hb.mass_r.0, hb.mass_r.1) * if lead { 1.1 } else if low { 0.62 } else { 1.0 };
+        let reach = (side * rxy - 0.8 * r).max(0.0) * if lead { rng.range(0.1, 0.6) } else { rng.range(0.75, 1.2) };
+        let reach = reach * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
+        let rz_m = (r * hb.flat).min(0.62 * rz);
+        let reach = if low { rxy * rng.range(0.3, 0.75) } else { reach };
+        let zc = (c.z + z * rz).clamp(base + 0.7 * rz_m, (h - 0.95 * rz_m).max(base + 0.7 * rz_m));
+        let mass = Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc);
+        for _ in 0..4 + rng.u32() % 4 {
+            let d = rng.unit();
+            let s = rng.range(0.42, 0.68);
+            let q = mass + d * Vec3::new(r, r, rz_m) * (1.0 - s) * 1.15;
+            lobes.push(Lobe { c: q, r: Vec3::new(r, r, rz_m) * s });
+        }
     }
     let lobe_vol: Vec<f32> = lobes.iter().map(|l| l.r.x * l.r.y).collect();
     let vol: f32 = lobe_vol.iter().sum();
@@ -439,7 +456,7 @@ pub fn unoct(x: u32, y: u32) -> Vec3 {
     n.normalize()
 }
 
-/// Leaf optical depth (G = 0.5) from each cell to outside the crown along the six axes.
+/// Leaf optical depth (G = 0.5) of the foliage near each cell along the six axes.
 struct Depth {
     lo: Vec3,
     cell: f32,
@@ -469,11 +486,15 @@ impl Depth {
                         id(v[0], v[1], v[2])
                     };
                     for (dir, slot) in [(true, 2 * axis), (false, 2 * axis + 1)] {
-                        let mut acc = 0.0;
+                        // Only leaves within NEAR_M count, fading with distance.
                         for s in 0..n[axis] {
-                            let k = at(if dir { n[axis] - 1 - s } else { s });
-                            tau[k][slot] = acc + 0.35 * dens[k];
-                            acc += dens[k];
+                            let at_step = |t: usize| at(if dir { n[axis] - 1 - t } else { t });
+                            let k = at_step(s);
+                            let mut acc = 0.35 * dens[k];
+                            for t in s.saturating_sub((NEAR_M / cell) as usize)..s {
+                                acc += dens[at_step(t)] * (1.0 - (s - t) as f32 * cell / (NEAR_M + cell));
+                            }
+                            tau[k][slot] = acc;
                         }
                     }
                 }

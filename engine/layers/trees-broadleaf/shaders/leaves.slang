@@ -26,7 +26,7 @@ struct LeafArch
     float4 box;     // xyz corner of the leaf box, w edge (archetype m)
     float4 crown_c; // xyz crown centre, w archetype height (m)
     float4 crown_r; // xyz crown radii, w species
-    uint4 range;    // x first leaf, y leaves, z twig length (m, float bits)
+    uint4 range;    // x first leaf, y leaves, z twig length (m), w extinction per m (float bits)
 };
 
 struct Spec
@@ -90,6 +90,16 @@ float2 leaf_lod(float rank, float k, float full)
     float band = min(0.2 * k, full - k);
     return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
 }
+
+// Path (m, archetype) from p along d to the edge of the crown ellipsoid.
+float crown_path(LeafArch a, float3 p, float3 d)
+{
+    float3 q = (p - a.crown_c.xyz) / a.crown_r.xyz;
+    float3 e = d / a.crown_r.xyz;
+    float A = dot(e, e), B = dot(q, e), C = dot(q, q) - 1.0;
+    return C >= 0.0 ? 0.0 : (sqrt(B * B - A * C) - B) / A;
+}
+
 #include "../../materials/shaders/include/foliage.slang"
 
 [shader("vertex")]
@@ -169,24 +179,28 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 sl = yaw(fr.sun.xyz, float2(irot.x, -irot.y));
     float3 toward = float3(sl.x >= 0.0 ? dp.x : dn.x, sl.y >= 0.0 ? dp.y : dn.y, sl.z >= 0.0 ? dp.z : dn.z);
     float depth = dot(toward, sl * sl);
-    // Within its range the tree sun map already holds the blockers more than half a metre
-    // away; the stored depth then adds only the neighbouring twigs.
+    // The rest of the crown: the tree sun map where it reaches, else the mean density.
     float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
     float mapped = fr.leaf.z * (1.0 - smoothstep(205.0, 250.0, away));
+    float ext = asfloat(a.range.w);
+    float far = ext * max(crown_path(a, lp, sl) - 1.0, 0.0);
     // Gaps the eye looks through let the sun in too (hot spot, foliage.slang).
     float3 se = yaw(-normalize(w), float2(irot.x, -irot.y));
     float3 to_eye = float3(se.x >= 0.0 ? dp.x : dn.x, se.y >= 0.0 ? dp.y : dn.y, se.z >= 0.0 ? dp.z : dn.z);
     float hot = fol_hot(0.7, 0.7, dot(se, sl), 0.15);
-    float clear = fol_sun_seen(depth * lerp(1.0, 0.15, mapped), dot(to_eye, se * se), hot);
+    float clear = fol_sun_seen(0.55 * depth + far * (1.0 - mapped), 0.55 * dot(to_eye, se * se), hot);
     // Sun flecks: twig-sized patches are lit or shaded, single leaves vary within them.
     float fleck = 0.65 * cell_hash(lp * scale * 3.1, iseed) + 0.35 * h01(id + 3u);
     float resolved = saturate(1.6 - sqrt(area) * 0.22);
     float lit = smoothstep(-0.16, 0.16, clear - (0.08 + 0.84 * fleck));
     float sun = lerp(clear, lit, 0.35 + 0.55 * resolved);
+    float3 outward = normalize((lp - a.crown_c.xyz) / a.crown_r.xyz + float3(0.0, 0.0, 0.3));
+    float deep = exp(-0.55 * ext * max(min(crown_path(a, lp, float3(0.0, 0.0, 1.0)), crown_path(a, lp, outward)) - 1.0, 0.0));
     float sky = 0.44 * exp(-0.8 * dp.z)
               + 0.12 * (exp(-0.8 * dp.x) + exp(-0.8 * dn.x) + exp(-0.8 * dp.y) + exp(-0.8 * dn.y))
               + 0.08 * exp(-0.8 * dn.z);
-    o.light = float4(sun, depth, -0.5 * log(max(sky, 1e-3)), resolved);
+    sky *= deep;
+    o.light = float4(sun, 0.55 * depth + far, -0.5 * log(max(sky, 1e-3)), resolved);
 
     // Colour of the tree, the bough and the leaf. Green over red stays between 1.2 and 1.6, as
     // measured over species and trees (docs/research/measured-optics.md); a few leaves are dead.
