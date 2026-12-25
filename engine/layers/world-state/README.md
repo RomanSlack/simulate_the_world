@@ -75,7 +75,7 @@ ADR 0007 point 4 promises that saved worlds never silently change. That is false
 Log order is not replay order. ADR 0007's own examples show why: `break-limb` at year 52 of an 80-year `grow` must happen *during* growth, and the tree must regrow differently afterwards. So:
 
 - `grow` and `erode` are **processes** over [t, t + years]; `break-limb`, `fell`, `remove`, `spawn` are **instantaneous** at t.
-- Replay of one target sorts its events by (`t`, topological rank in the `after` graph, `id`), then calls the simulation's `advance(state, to: t)` between events and `apply(state, event)` at each. State at world time T is the fold over events with t <= T, advanced to T, so `time-slider` can show any age of a grown tree.
+- Replay of one target sorts its events by (`t`, topological rank in the whole world's `after` graph, `id`), then calls the simulation's `advance(state, to: t)` between events and `apply(state, event)` at each. State at world time T is the fold over events with t <= T, advanced to T, so `time-slider` can show any age of a grown tree.
 - An event whose precondition fails at replay (limb 17 does not exist at year 52 in the merged history) is **orphaned**: skipped deterministically and listed by `stw world check`. Never a panic, never a guess.
 
 ### 5. Simulation versioning
@@ -87,7 +87,7 @@ Log order is not replay order. ADR 0007's own examples show why: `break-limb` at
 
 ### 6. State identity and caching
 
-- `state_id(target, T) = BLAKE3("stw.state/1" || key words || ids of the replayed events in replay order || T rounded to the simulation's step || live dependencies)`, where live dependencies are the `generator_version` of every layer in `reads`, `world_seed` and the data build id. Event ids already cover `sim` and `params`, so a version change gives a new id.
+- `state_id(target, T) = BLAKE3("stw.state/1" || key words || ids of the replayed events in replay order || T rounded down to the last step any started process took || live dependencies)`, where live dependencies are the `generator_version` of every layer in `reads`, `world_seed` and the data build id. Event ids already cover `sim` and `params`, so a version change gives a new id.
 - `state_hash` = BLAKE3 over the simulation's canonical integer state encoding. `state_id` addresses inputs; `state_hash` checks outputs. Determinism test: replay, compare `state_hash` with `expect.state`.
 - **Prefix checkpoints.** Each replayed prefix (after each event, and every 10 simulated years inside long processes) is cached under its own `state_id`. Appending an event replays only the new segment. Inserting an event earlier in world time (a break at year 52 recorded after the tree was grown to 80) replays from the nearest checkpoint at or before year 52: 28 to 38 of 80 years, roughly 70% of the cost because later years are the expensive ones (S5: cost per year rises to 13 ms at age 80).
 - Disk cache: `$STW_DATA/cache/world-state/<2 hex>/<state_id>.zst`, header `{state_id, state_hash, sim, encoding version}`. LRU, except **pinned** states (section 9).
