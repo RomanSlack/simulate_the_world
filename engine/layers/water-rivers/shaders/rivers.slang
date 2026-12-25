@@ -114,15 +114,15 @@ float3 gnoise(float2 x, uint s, int wrap_x = -1)
 #include "bedform.slang"
 
 // Foam on the water (water-rivers-0034): x cover, y weight w of the foam albedo 0.5 (0.5 + 0.5 w).
-// The expected share comes from the jump at the last toe (bedform.slang). The pattern is three
-// octaves (0.5, 0.125 and 0.031 s of travel by 45, 14 and 4.5 cm across) plus the 18 cm eddies,
-// cut by a soft threshold that keeps that share whatever the footprint has averaged away.
+// The expected share comes from the jump at the last toe (bedform.slang). The pattern is patches
+// of 0.5 s of travel by 45 cm, and eddies of 18, 6 and 2 cm that move with the water (in metres:
+// travel time stretches 2.6 times over a lip and reads as strands), cut by a soft threshold that keeps that share whatever the footprint has averaged away.
 // The x axis is travel time, an integer number of periods in the 2048 s clock.
 static const float GNOISE_SD = 0.216;
 
 float foam_weight(float mean_a) { return saturate(0.30 + 0.68 * sqrt(mean_a)); }
 
-float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, float churn, float eddy18, out float2 froth)
+float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, float churn, float eddy18, float2 grain, out float2 froth)
 {
     froth = 0.0;
     float edge = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
@@ -140,18 +140,13 @@ float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, f
     p += (1.0 - p) * churn;
     if (p < 0.002)
         return 0.0;
-    float3 k = saturate((float3(0.45, 0.14, 0.045) / max(foot, 1e-3) - 2.0) * 0.5);
+    float4 k = saturate((float4(0.45, 0.18, 0.061, 0.022) / max(foot, 1e-3) - 2.0) * 0.5);
     float2 sc = float2(s.transit_s - t, s.across_m) + drift;
     float3 c = k.x > 0.0 ? k.x * gnoise(sc / float2(0.5, 0.45), 61u, 4095) : 0.0;
-    sc += 0.02 * float2(-c.z, c.y);
-    float3 m = k.y > 0.0 ? k.y * gnoise(sc / float2(0.125, 0.14), 63u, 16383) : 0.0;
-    sc += 0.006 * float2(-m.z, m.y);
-    float3 g = k.z > 0.0 ? k.z * gnoise(sc / float2(0.03125, 0.045), 65u, 65535) : 0.0;
-    froth = 0.13 * c.yz + 0.20 * m.yz + 0.30 * g.yz;
-    float ke = saturate((0.18 / max(foot, 1e-3) - 2.0) * 0.5);
-    const float4 a = float4(0.50, 0.46, 0.60, 0.42); // squares sum to 1
-    float n = (dot(a.xyz, float3(c.x, m.x, g.x)) + a.w * eddy18) / GNOISE_SD;
-    float lost = dot(a * a, 1.0 - float4(k * k, ke * ke));
+    froth = 0.13 * c.yz;
+    const float4 a = float4(0.50, 0.55, 0.50, 0.44); // squares sum to 1
+    float n = dot(a, float4(c.x, eddy18, grain)) / GNOISE_SD;
+    float lost = dot(a * a, 1.0 - k * k);
     float cover = probit_cover(n, p, 0.3, lost);
     return float2(cover, lerp(cover, foam_weight(p), lost));
 }
@@ -175,9 +170,12 @@ float mean_fresnel(float cos_v, float sigma2)
 // Turbulence slopes (plane axes) advected with velocity vel through a two-phase flow map:
 // two copies of the noise displaced by vel x t_k, offset by half a period and cross-faded,
 // so the pattern moves with the water and never stretches. lam: wavelength (m).
+// Velocity now varies within a few metres (bedform.slang), which shears a pattern by its
+// gradient times the period, so small eddies live as short as they do in water: 1 s at 0.6 m,
+// 0.5 s at 0.18 m, 0.25 s below 0.1 m (powers of 2: the 2048 s clock stays seamless).
 float3 flow_wave(float2 p, float2 vel, float lam, float t, uint seed)
 {
-    const float PERIOD = 2.0; // s
+    float PERIOD = lam > 0.4 ? 1.0 : (lam > 0.1 ? 0.5 : 0.25); // s
     float3 s = 0.0;
     [ForceUnroll]
     for (uint k = 0; k < 2; k++)
@@ -442,7 +440,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         // Section means describe a wave train, not coherent parallel
         // crests spanning an entire wide, nearly flat channel.
         float env = saturate(0.48 + 1.6 * mod.x) * (0.28 + 0.72 * agitation);
-        env *= lerp(1.0, lerp(0.3, 1.5, rough) + 1.3 * bf.brk * exp(-0.5 * bf.x / bf.roller), seen);
+        env *= lerp(1.0, lerp(0.3, 1.1, rough) + 0.8 * bf.brk * exp(-0.5 * bf.x / bf.roller), seen);
         slope += keep * amp * env * cos(ph) * fdir;
         resolved += keep * 0.5 * amp * amp * env * env;
     }
@@ -451,6 +449,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float2 eddy = 0.0;
     float boil = 0.0;
     float smallPacket = 0.;
+    float2 smallWave = 0.;
     float lam_t = 0.6;
     [ForceUnroll]
     for (uint o = 0; o < 2; o++)
@@ -459,7 +458,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.7 : 0.3)) * saturate(speed / 0.5);
         // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
         float3 packet = keep > 0.0 ? keep * flow_wave(q, vel, lam_t, t, 11u + 2u * o) : 0.0;
-        if (o == 1u) smallPacket = packet.x;
+        if (o == 1u) { smallPacket = packet.x; smallWave = packet.yz; }
         float2 wave = packet.yz;
         boil += packet.x * (o == 0u ? 1.0 : 0.48);
         eddy += (o == 0u ? 0.073 : 0.019) * wave;
@@ -488,7 +487,13 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // The core of an upwelling carries bubbles. The gaps expose
     // the bed through the smoother water between these cores.
     rapid *= smoothstep(-.18, .24, boil);
-    float2 ww = river_foam(bf, s, t, min(fp.major, face_foot), drift, churn, smallPacket, froth);
+    float2 keep_grain = saturate((float2(0.061, 0.022) / max(face_foot, 1e-3) - 2.0) * 0.5);
+    float3 bubbles = keep_grain.x > 0.0 ? keep_grain.x * flow_wave(q, vel, 0.061, t, 341u) : 0.0;
+    float3 fizz = keep_grain.y > 0.0 ? keep_grain.y * flow_wave(q, vel, 0.022, t, 345u) : 0.0;
+    float2 ww = river_foam(bf, s, t, min(fp.major, face_foot), drift, churn, smallPacket, float2(bubbles.x, fizz.x), froth);
+    // Lumpy relief: 18 cm heaps, 6 cm and 2 cm bubble clusters.
+    float2 lumps = 0.42 * smallWave + 0.40 * bubbles.yz + 0.30 * fizz.yz;
+    froth += float2(dot(lumps, fdir), dot(lumps, fcross));
     // A steep sheet separates from the surveyed slope. Keep a thinner
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
@@ -537,15 +542,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // bubbles. In particular the falling sheet loses mesh coverage on
     // steep breaks, right where the roller is most active.
     float impactZone = saturate(2. * plume + smoothstep(.15, .65, s.grade));
-    float grains = 1.0 - smoothstep(.009,.028,face_foot);
+    float grains = max(hit, impactZone) * (1.0 - smoothstep(.009,.028,face_foot));
     if (grains > .001 && aer > .001)
     {
-        // Foam ends in clusters of bubbles, not in an edge: strongest at half cover, mean kept.
-        float fine = 1.0 - smoothstep(.004,.011,face_foot);
-        float dots = flow_wave(q,vel,.061,t,343u).x + (fine > 0.0 ? .8 * fine * flow_wave(q,vel,.022,t,345u).x : 0.0);
-        aer = lerp(aer, saturate(aer + 5.0 * aer * (1.0 - aer) * dots), grains);
-        grains *= max(hit, impactZone);
-        float3 bubbles = flow_wave(q,vel,.059,t,341u);
         float holes = smoothstep(-.35,.24,.65 * boil + bubbles.x + .17*froth.y);
         float coverage = saturate(aer + 2.3 * aer * (1.0-aer) * bubbles.x);
         aer = lerp(aer,coverage * (.12 + .88*holes),grains);
@@ -562,7 +561,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // Tilt the local plane toward the bed on chutes.
     slope -= fdir * clamp(s.grade, 0.0, 2.5);
     slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
-    float sv = max(sv_total - resolved, 1e-3) + 0.004 * agitation;
+    float sv = max(sv_total - resolved, 1e-3) + (0.004 + 0.012 * rough * seen) * agitation;
     float3 s2 = float3(0.5 * sv, 0.5 * sv, 0.0);
 
     // Normal from the resolved slopes (plane axes -> local east/north).
