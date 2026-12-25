@@ -271,6 +271,7 @@ fn root(st: &mut State, a: usize, b: u32, i: &JointIn, wet: f32) -> u32 {
 }
 
 /// Splits the block along axis `a` into up to four; `b` is the axis the joints lean along.
+#[allow(clippy::too_many_arguments)]
 fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, whole: bool, i: &JointIn, wet: f32) -> (u32, [f32; 2]) {
     let di = st.d[a];
     let s = (TABLE[l].s[a] * 4096.0) as u32;
