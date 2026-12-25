@@ -427,6 +427,14 @@ fn scene_flag(flags: &[String], flag: &str) -> Option<f64> {
     flags.iter().position(|x| x == flag).and_then(|i| flags.get(i + 1)).and_then(|v| v.parse().ok())
 }
 
+/// Why a headless run must stop: any GPU error means some texture, buffer or pass is missing.
+/// Out of memory is named first, because one failed allocation is followed by hundreds of
+/// validation errors about the resource it left behind.
+fn gpu_failure(errors: &[String]) -> Option<String> {
+    let first = errors.iter().find(|e| e.contains("Out of Memory")).or(errors.first())?;
+    Some(format!("{} GPU errors, first cause: {}", errors.len(), first.lines().next().unwrap_or_default()))
+}
+
 /// Everything a run needs besides the window.
 struct Run {
     args: Args,
@@ -468,6 +476,8 @@ struct Run {
     gpu_name: String,
     /// Pop measurement: the repeated frame keeps exposure still.
     dt_zero: bool,
+    /// Headless: why the run stopped early (a failed frame or a GPU error); exit code 1.
+    failed: Option<String>,
     pose_log: Option<std::io::BufWriter<std::fs::File>>,
     /// Mouse look active (button held).
     look: bool,
@@ -853,6 +863,7 @@ impl Run {
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
+            failed: None,
             pose_log: std::env::var("STW_POSE_LOG").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pose log"))),
             look: false,
             captured: false,
@@ -1006,6 +1017,9 @@ impl Run {
 
     /// One frame into `target`. Returns false when the run is over.
     fn frame(&mut self, gpu: &GpuContext, target: (wgpu::TextureView, u32, u32)) -> bool {
+        if self.failed.is_some() {
+            return false;
+        }
         let now = Instant::now();
         self.frame_start = now;
         let wall_dt = (now - self.last_frame).as_secs_f64();
@@ -1060,11 +1074,18 @@ impl Run {
             Ok(i) => i,
             Err(e) => {
                 eprintln!("stw: frame failed: {e}");
+                self.failed = Some(format!("frame failed: {e}"));
                 return false;
             }
         };
-        for e in gpu.take_errors() {
+        let errors = gpu.take_errors();
+        for e in &errors {
             eprintln!("stw: wgpu error: {e}");
+        }
+        if self.args.headless && let Some(why) = gpu_failure(&errors) {
+            // Resources are missing from here on: the image would be black or wrong.
+            self.failed = Some(why);
+            return false;
         }
         let timings = self.engine.drain_timings();
         self.all_terrain_cpu_ms.push(info.terrain_cpu_ms);
@@ -1816,7 +1837,7 @@ impl ApplicationHandler for App {
 /// and the window's present is emulated: Fifo with one frame in flight, so each frame
 /// starts after the previous one's GPU work has finished and at the next vblank of a
 /// `--pace` Hz display (default 60). `--record` writes a screen recording (`record.rs`).
-fn headless_live(args: Args) {
+fn headless_live(args: Args) -> Result<(), String> {
     let gpu = GpuContext::headless().expect("gpu");
     eprintln!("stw: offscreen live replay on {} ({:?}), {} Hz present emulated", gpu.adapter_info.name, gpu.adapter_info.backend, args.pace_hz);
     let (w, h) = args.window.unwrap_or(args.size);
@@ -1846,9 +1867,13 @@ fn headless_live(args: Args) {
     }
     run.finish(&gpu);
     if let Some(r) = rec.as_mut() {
-        r.finish(&gpu);
+        let saved = r.finish(&gpu);
         eprintln!("stw: recording closed ({} captures dropped: ring busy)", r.dropped);
+        if !saved {
+            return Err("recording not saved (ffmpeg)".into());
+        }
     }
+    run.failed.map_or(Ok(()), Err)
 }
 
 /// Renders the path offscreen (no window); with `--record`, pipes frames to ffmpeg.
@@ -1886,7 +1911,7 @@ fn half_to_f32(h: u16) -> f32 {
     if s == 1 { -v } else { v }
 }
 
-fn headless(args: Args) {
+fn headless(args: Args) -> Result<(), String> {
     let gpu = GpuContext::headless().expect("gpu");
     eprintln!("stw: headless on {} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
     // Replay the window's presentation pass for movies. Shot dumps use render dimensions.
@@ -1952,7 +1977,9 @@ fn headless(args: Args) {
             let mut sun_acc = vec![0f32; (w * h) as usize];
             for wi in 0..run.args.warm {
                 let view = target.create_view(&Default::default());
-                run.frame(&gpu, (view, w, h));
+                if !run.frame(&gpu, (view, w, h)) {
+                    return Err(run.failed.unwrap_or_else(|| format!("shot {f}: the run ended before it was rendered")));
+                }
                 if dump_k > 0 && wi + dump_k >= run.args.warm {
                     let res = run.engine.graph.resources();
                     let raw = dump_texture(&gpu, res.texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
@@ -2085,8 +2112,12 @@ fn headless(args: Args) {
     run.finish(&gpu);
     if let Some(mut ff) = ff {
         drop(ff.stdin.take());
-        let _ = ff.wait();
+        let status = ff.wait().map_err(|e| format!("ffmpeg: {e}"))?;
+        if !status.success() {
+            return Err(format!("ffmpeg: {status}"));
+        }
     }
+    run.failed.map_or(Ok(()), Err)
 }
 
 /// `--scene NAME` (ADR 0039): re-runs stw with the scene's flags from `apps/stw/scenes.toml`
@@ -2117,12 +2148,12 @@ fn apply_scene() {
 fn main() {
     apply_scene();
     let args = parse_args();
-    if args.headless && args.input_script.is_some() {
-        headless_live(args);
-        return;
-    }
     if args.headless {
-        headless(args);
+        let run = if args.input_script.is_some() { headless_live(args) } else { headless(args) };
+        if let Err(e) = run {
+            eprintln!("stw: FAILED: {e}");
+            std::process::exit(1);
+        }
         return;
     }
     let event_loop = EventLoop::new().expect("event loop");
@@ -2153,6 +2184,14 @@ mod tests {
         assert!((camera.fixed.unwrap().ev100() - (14.8 + normal) * 0.5).abs() < 1e-8);
         camera.meter_orbit(14.8, 1.0e6);
         assert!(camera.fixed.is_none());
+    }
+
+    #[test]
+    fn a_gpu_error_fails_a_headless_run() {
+        assert_eq!(super::gpu_failure(&[]), None);
+        let e = ["Validation Error\n\nCaused by: x".to_string(), "Out of Memory".to_string()];
+        assert_eq!(super::gpu_failure(&e).unwrap(), "2 GPU errors, first cause: Out of Memory");
+        assert_eq!(super::gpu_failure(&e[..1]).unwrap(), "1 GPU errors, first cause: Validation Error");
     }
 
     #[test]
