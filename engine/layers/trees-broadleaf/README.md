@@ -326,6 +326,6 @@ Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and
 
 - A second sun depth map (`trees_broadleaf.sun_near`, 56 m wide, 2.7 cm texels, leaves of at most 6 cm) and one reader for both maps (`plant_sun.slang`): each texel hides the sun's disc as seen from its own height. Leaf shapes near a twig, soft edges under a tall crown. `shrubs.near` casts into both.
 - Crowns now take the far rings' shadow of their neighbours too, from leaves 8 to 16 m up the vertical.
-- Blind review: new in all six comparisons (under a crown, tree foot, oak leaves, sagebrush, oak hillside twice). [Before and after](../../gallery/2026-12-25/plant-shadows-01-near.jpg).
+- Blind review: new in all seven comparisons (under a crown, tree foot twice, oak leaves, sagebrush, oak hillside twice). [Before and after](../../gallery/2026-12-25/plant-shadows-01-near.jpg).
 - Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
 - Open: the shade is too blue and too dark on soil (ambient light, lane gi). Conifer needles are cards in both maps.

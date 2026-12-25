@@ -734,7 +734,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         int s7 = int(clamp(7.0 / foot, 2.0, 32.0));
                         float3 r7 = 0.25 * (rel_at(px + int2(s7, 0), size) + rel_at(px - int2(s7, 0), size) + rel_at(px + int2(0, s7), size) + rel_at(px - int2(0, s7), size));
                         if (length(r7 - p) < 20.0)
-                            tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0);
+                            tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0) * (1.0 - smoothstep(2.0, 3.5, foot));
                     }
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
                     // the slope fade only where geology.rock has no data (outside its box)
@@ -1096,9 +1096,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Light sinks into the crown at its tips and thins toward the stem's foot.
                     float tall = smoothstep(3.0, 11.0, float((c.w.x >> 16u) & 255u) * 0.125);
                     float depth = lerp(0.45, 1.0, c.inside) * lerp(lerp(0.8, 0.45, tall), 1.0, smoothstep(0.05, 0.75, c.t));
-                    float3 sun = F.sun_w.rgb * vis * lit;
+                    // Shoots shade one another inside a bough, which the smooth cone does not show:
+                    // 0.82 brings its sunlit side to the photo's and to the instances' level.
+                    float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
-                              + rho * depth * (sky_k * (0.42 + 0.25 * nc.z) + fill * 0.35);
+                              + rho * sqrt(depth) * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
                     outv = float4(lc, -4.0);
                 }
                 else
