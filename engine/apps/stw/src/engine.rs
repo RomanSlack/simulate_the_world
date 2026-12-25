@@ -541,8 +541,8 @@ impl Ring {
             return f64::NAN;
         }
         let mut s = self.v.clone();
-        s.sort_by(|a, b| a.total_cmp(b));
-        s[((s.len() - 1) as f64 * p).round() as usize]
+        let k = ((s.len() - 1) as f64 * p).round() as usize;
+        *s.select_nth_unstable_by(k, f64::total_cmp).1
     }
     pub fn mean(&self) -> f64 {
         if self.v.is_empty() { f64::NAN } else { self.v.iter().sum::<f64>() / self.v.len() as f64 }
@@ -815,7 +815,9 @@ pub struct Engine {
     pub stats: Stats,
     /// `app.taa` parameters (None: no TAA), last frame's unjittered view-projection and
     /// camera position, and a pending history reset.
-    taa: Option<wgpu::Buffer>,
+    taa: Option<(wgpu::Buffer, stw_render_core::taau::TaauOutput)>,
+    /// The TAA need not copy its result back on frames without snowfall.
+    taa_direct: bool,
     pub taa_prev: Option<(glam::DMat4, DVec3, f64)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
@@ -1361,7 +1363,7 @@ impl Engine {
         if let Some(l) = &lakes { l.register_environment(&mut graph); }
         let taa = if d.taa {
             let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
-            let params = t.params.clone();
+            let params = (t.params.clone(), t.output.clone());
             graph.add_pass(Box::new(t));
             graph.set_timing_group(stw_render_core::taau::TAAU_PASS, "taa");
             Some(params)
@@ -1394,6 +1396,17 @@ impl Engine {
         let overlay_on = present.overlay.clone();
         graph.add_pass(Box::new(present));
         graph.compile(gpu)?;
+        // Camera optics can read the TAA's own result, which saves the copy back to color.hdr on
+        // every frame without snowfall (which draws over it). Any other later user, or
+        // STW_DUMP_LIGHT (reads color.hdr after the frame), keeps the copy.
+        let mut taa_direct = false;
+        if let Some((_, resolved)) = &taa {
+            let later = graph.users_after(gpu, stw_render_core::taau::TAAU_PASS, glue::COLOR_HDR)?;
+            taa_direct = std::env::var("STW_TAA_DIRECT").as_deref() != Ok("0")
+                && std::env::var_os("STW_DUMP_LIGHT").is_none()
+                && later.iter().all(|p| p.starts_with("camera_optics.") || *p == crate::snowfall::NAME);
+            optics.read_resolved(resolved.clone());
+        }
 
         let sel_params = SelectParams { target_px: d.target_px, ..Default::default() };
         let utc = (2026, 10, 1, 22, 30, 0.0);
@@ -1503,6 +1516,7 @@ impl Engine {
             frame: 0,
             stats: Stats::default(),
             taa,
+            taa_direct,
             taa_prev: None,
             taa_reset: true,
             meter_after: None,
@@ -2368,7 +2382,8 @@ impl Engine {
         self.optics.track_focus(cs.near_m, down.max(0.0) / cs.d_raw_m.max(0.2), dt_s);
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
-        if let Some(buf) = &self.taa {
+        if let Some((buf, resolved)) = &self.taa {
+            resolved.set_copy_back(!self.taa_direct || self.snowfall.as_ref().is_some_and(|s| s.draws()));
             let (vp_prev, delta, reset, pre_prev) = match self.taa_prev {
                 // teleports (more than 1 km in a frame) drop the history
                 Some((v, p, e)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0, e),
@@ -2396,7 +2411,9 @@ impl Engine {
         }
         // Clouds also consume this flag, even when temporal AA is off.
         self.taa_reset = false;
-        gpu.queue.write_buffer(self.graph.resources().buffer(glue::OVERLAY_TEXT), 0, bytemuck::cast_slice(&hud.cells));
+        if self.overlay_on.get() {
+            gpu.queue.write_buffer(self.graph.resources().buffer(glue::OVERLAY_TEXT), 0, bytemuck::cast_slice(&hud.cells));
+        }
         *self.present_target.borrow_mut() = Some(target);
         info.cpu_parts[5] = ts.elapsed().as_secs_f64() * 1e3;
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
