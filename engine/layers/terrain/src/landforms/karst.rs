@@ -135,9 +135,10 @@ fn sinkholes(s: &Site, seed: [u32; 4], half: f32) -> f32 {
         let (x, y) = ((d[0] * cs + d[1] * sn) / long, (d[1] * cs - d[0] * sn) * long);
         let r2 = (x * x + y * y) * 4.0 / (wide * wide);
         if r2 < 1.0 {
-            // depth over width 0.10 to 0.28: a bowl when shallow, a funnel when deep
+            // depth over width 0.10 to 0.28: a bowl when shallow, a funnel when deep; the deepest
+            // of the wide ones in the lidar is about 4 m
             let deep = 0.10 + 0.18 * unit(v[3]) * unit(v[3]);
-            h -= deep * wide * (1.0 - r2) * (1.0 - r2) * lacks(2.0 * wide, half);
+            h -= (deep * wide).min(4.5) * (1.0 - r2) * (1.0 - r2) * lacks(2.0 * wide, half);
         }
     }
     gentle * h
@@ -153,9 +154,10 @@ pub fn raw_at(s: &Site, seed: [u32; 4], cell: f32, half: f32) -> f32 {
     // too narrow for the samples: it would only be noise
     let amount: [f32; 4] = std::array::from_fn(|k| lacks(2.0 * SPACING[k], half) * smooth(1.2 * cell, 2.4 * cell, SPACING[k]));
     let w: [[f32; 3]; 4] = std::array::from_fn(|k| wander(s, seed, BENDS[k], STREAM + 72 + k as u32));
-    // bare rock comes in outcrops: noise over the quantile that leaves the share `rock` bare
+    // bare rock comes in outcrops: noise over the quantile that leaves the share `rock` bare.
+    // The first factor lets the last outcrops sink in instead of switching off at rock = 0
     let lumps = 0.50 * w[3][2] + 0.40 * w[2][2] + 0.25 * w[1][2] + 0.12 * w[0][2];
-    let bare = smooth(-0.32, 0.32, lumps - 0.15 * ((1.0 - rock).max(0.01) / rock.max(0.01)).ln());
+    let bare = smooth(0.0, 0.3, rock) * smooth(-0.32, 0.32, lumps - 0.15 * ((1.0 - rock).max(0.01) / rock.max(0.01)).ln());
     if bare <= 0.0 { return dh; }
     let (hi, hj) = s.cell(HOME);
     let uv = s.uv(HOME);
