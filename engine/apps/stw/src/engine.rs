@@ -295,9 +295,7 @@ fn open_region(month: u32) -> Result<Option<stw_water_lakes::Region>, String> {
     let root = stw_water_lakes::default_dir();
     let Some((m, _)) = crate::data::lake_month(&root, month) else { return Ok(None) };
     let dir = root.join(format!("m{m:02}"));
-    // Readers of `Region::month` (grass, flowers) take the level of the world month.
-    let r = crate::data::optional(stw_water_lakes::Region::open(&dir), &dir, "its lakes", LAKES_BUILD)?;
-    Ok(r.map(|r| stw_water_lakes::Region { month, ..r }))
+    crate::data::optional(stw_water_lakes::Region::open(&dir), &dir, "its lakes", LAKES_BUILD)
 }
 
 const LAKES_BUILD: &str = "cargo run --release -p stw-water-lakes --bin water-build -- --month M";

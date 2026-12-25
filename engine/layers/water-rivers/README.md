@@ -101,7 +101,7 @@ Guarantees: (1) the water surface never rises downstream along a reach chain; (2
 
 ### Who asks where water is, and by which rule
 
-Rivers, creeks and marsh pools: `Rivers::in_water(p, margin)`, which is `distance_to_water_m < margin` (margins in `roots`). Lakes: `Region::water_over(lat, lon, month, ground)`, with the level of the world month (the app sets `Region::month`). `tests/water.rs` in `wetland` counts plants in water, `src/contract.rs` here holds the distance to its promises.
+Rivers, creeks and marsh pools: `Rivers::in_water(p, margin)`, which is `distance_to_water_m < margin` (margins in `roots`). Lakes: `Region::water_over(lat, lon, month, ground)`, with the level of the world month; grass and flowers pass `Region::month`, which `audit-season` and `hold-clock` set to June, the high water (perennials do not follow the date). `tests/water.rs` in `wetland` counts plants in water, `src/contract.rs` here holds the distance to its promises.
 
 | User | Creeks, river, pools | Lakes |
 |---|---|---|

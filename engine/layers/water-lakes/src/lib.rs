@@ -148,7 +148,7 @@ pub struct Region {
     pub rows: usize,
     pub cols: usize,
     /// Month whose level applies (1..=12). [`Region::open`]: the month the coverage was built
-    /// for; the app sets the world month.
+    /// for.
     pub month: u32,
     /// Body id per texel (0: none), dilated one texel around every body texel so the
     /// per-pixel shoreline test has a domain.
