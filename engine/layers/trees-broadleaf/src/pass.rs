@@ -536,7 +536,7 @@ impl TreesBroadleaf {
         let mut leaves: Vec<Leaf> = Vec::new();
         let mut leaf_ranges = Vec::new();
         let mut leaf_archs = Vec::new();
-        for c in library() {
+        for c in crate::crown::take_library() {
             let a = &c.arch;
             let range = (leaves.len() as u32, c.leaves.len() as u32);
             leaf_archs.push(LeafArchU {

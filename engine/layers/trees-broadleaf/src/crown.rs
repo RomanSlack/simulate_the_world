@@ -577,6 +577,19 @@ impl Depth {
 /// Shapes per species.
 pub const VARIANTS: u32 = 5;
 
+static AHEAD: std::sync::Mutex<Option<std::thread::JoinHandle<Vec<Crown>>>> = std::sync::Mutex::new(None);
+
+/// Starts [`library`] on a thread; the next [`take_library`] waits for it.
+pub fn grow_ahead() {
+    *AHEAD.lock().unwrap() = Some(std::thread::spawn(library));
+}
+
+/// The library [`grow_ahead`] started, else a new one.
+pub fn take_library() -> Vec<Crown> {
+    let started = AHEAD.lock().unwrap().take();
+    started.map_or_else(library, |t| t.join().expect("crown growth"))
+}
+
 /// All crowns, species-major: index = species * VARIANTS + variant.
 pub fn library() -> Vec<Crown> {
     use rayon::prelude::*;
