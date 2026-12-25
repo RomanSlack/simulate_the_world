@@ -388,3 +388,27 @@ the photo. West Jordan correlation dropped from 0.2356 to 0.1998.
 No default change. Sixteen Python tests passed. Five sampled patches
 across three overlays had at most 4.752 mm shared edge and 3.651 mm
 parent delta error. No budget claim.
+
+### 2026-12-24, terrain-0038, measured land around the Dive (orbit lane)
+
+Cause of the smear and of the flat blue square over Colorado: missing data, not shading. Outside
+39 to 42 N, 113 to 110 W the heights stopped at level 11 (3 km) and the albedo at level 10 (6 km);
+where a page had neither coverage nor height above the geoid it drew the ocean stand-in.
+
+- **Heights v6** (`tools/wide_build.py heights`, then `reborder_pages.py --levels 6-16`): v4 with
+  Copernicus GLO-30 at levels 12 to 16. Level 16 (132 m) over 38.9 to 42.4 N, 114.1 to 109.3 W;
+  level 14 over 36 to 45.6 N, 118.6 to 104 W; level 13 over 32.4 to 48.6 N, 123.6 to 101 W. Levels
+  17 to 23 are v4's files.
+- **Albedo v6-fall, v6-june, v6-july**: MODIS 500 m to level 13; Sentinel-2 at 160 m for levels 14
+  to 16, with the overpass sun's shading removed. MODIS sets the colour at 6 km and up. Levels 17
+  and 18 are v1's, v5-june's and v5-july's files.
+- **No built world**: WorldCover's cropland and built-up cells take the colour of flat, dry, natural
+  ground around them. The first build printed Provo's blocks and the Bear River farms from 50 km.
+  Reservoirs are still in the measured albedo (open).
+- `tools/wide_fetch.py dem|cover|modis|s2` downloads the sources (about 1 GB, public).
+- Forcing each 500 m cell to MODIS was tried first and dropped: MODIS's gridding blurs over 1 to 2 km
+  and that blur replaced the detail.
+- The sea stand-in has open-water colour and a Cox-Munk sun glint with a planet-fixed wind field
+  (`sea_glint`). It is a stopgap until ocean-0009 puts the ocean in `water.surface`.
+- Open: rows of bright dots at 1,761 km where only level 11 exists (also in v4; not the lakes and not
+  `light.sun_vis`). Not timed; the albedo atlas grows from 3,583 to about 12,000 tiles.

@@ -279,6 +279,27 @@ def without_people(rgb, lat, lon, dem, cell_m):
     return np.where(ok[..., None], rgb * k + np.where(good[..., None], fill, 0) * (1 - k), np.nan), round(float((keep < 0.5).mean()), 4)
 
 
+def meet_kept(full, keep, f, i0, j0):
+    """Scales the level-16 cells near the kept pages (levels 17 and 18 of the base set) to their
+    broad colour, in place, fading out over about 5 km: no tone edge where the two sets meet."""
+    K, M = np.zeros(full.shape[:2] + (3,), np.float32), np.zeros(full.shape[:2], np.float32)
+    for g, i, j in keep[17]:
+        v = keep[16].get((g, i // 2, j // 2))
+        r, c = j * 32 - j0, i * 32 - i0
+        if g == f and v is not None and 0 <= r < M.shape[0] and 0 <= c < M.shape[1]:
+            q = v[(j % 2) * 32:(j % 2) * 32 + 32, (i % 2) * 32:(i % 2) * 32 + 32]
+            K[r:r + 32, c:c + 32], M[r:r + 32, c:c + 32] = q[..., :3], q[..., 3] > 0.99
+    if not M.any():
+        return
+    blur = lambda x: ndimage.gaussian_filter(x, 19.0, truncate=3)  # noqa: E731  (2.5 km)
+    m = blur(M)
+    w = np.clip(2.0 * m, 0, 1)
+    w = w * w * (3 - 2 * w)
+    for b in range(3):
+        ratio = np.clip(blur(K[..., b] * M) / np.maximum(blur(full[..., b] * M), 1e-6), 0.5, 2.0)
+        full[..., b] *= np.where(m > 1e-4, 1 + w * (ratio - 1), 1.0)
+
+
 def flatten_sun(rgb, lat, lon, dem, season):
     """Removes the overpass sun's shading: rho (cos sz + C) / (cos i + C), C = a / b of the
     regression rho = a + b cos i per band on slopes over 5 degrees."""
@@ -378,6 +399,7 @@ def albedo(a):
     for f in sorted({k[0] for k in k15}):
         i0, j0, full = measured(f, [(i // 2, j // 2) for g, i, j in k15 if g == f], 16, dem)
         nj, ni = full.shape[:2]
+        meet_kept(full, keep, f, i0 * 256, j0 * 256)
         half = full.reshape(nj // 2, 2, ni // 2, 2, 4).mean(axis=(1, 3))
         for g, i, j in k16:
             q, r = i * 64 - i0 * 256, j * 64 - j0 * 256
