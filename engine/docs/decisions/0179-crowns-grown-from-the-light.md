@@ -44,6 +44,11 @@ of ADR 0094. Leaf records, leaf light and far thinning stay as they are there.
 ## Consequences
 
 - More thin wood per tree, drawn only above 350 pixels of tree height.
+- The mesh library grows from 1.68 to 3.90 million triangles (62.9 to 152.4 MB). `STW_LIGHT_TREES=0` restores
+  the old crowns.
+- Crowns fill their nominal radius, so they look wider than before (31% and 21% on two trees measured in
+  pictures). Not yet checked against the canopy cover of ecology.
+- Not yet known: cost on the reference machine, and the sun map cost (timings too noisy).
 - Constants for bending, spray flatness and shade are judged from photographs, not measured.
 - The library is floating point on the CPU, like the crowns before it: equal on one machine, not
   proven equal across machines.

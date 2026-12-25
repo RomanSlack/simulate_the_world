@@ -375,4 +375,5 @@ Fremont and narrowleaf cottonwood, box elder and peachleaf willow (`src/light.rs
 - Review pairs on the pod: `tools/light_ab.sh OUT "side near15 backlit tele bare creek"` (a: ADR 0094, b: this).
 - Blind review against ADR 0094 crowns with the same bark and leaves: new in 6 of 6 poses (side, near15, backlit, tele with the first version; bare in December and creek with the second). Second version against the first: near15 new, backlit old (slight: straight dead twigs, denser middle).
 - Cost: mesh library 1.68 to 3.90 million triangles, 62.9 to 152.4 MB. Draw time +0.02 to +0.23 ms by pose (RTX PRO 4500, shared, fastest of 117 frames, indicative).
+- Crowns are wider than before: 31% and 21% on two trees measured in pictures. The nominal radius is the same, the old crowns did not fill it. Not yet checked against the canopy cover of ecology.
 - Open: bark turns from furrowed to smooth within a hand's width on big limbs, some limbs meet the trunk without a collar, neighbouring limbs can run side by side, leaves do not glow against a low sun.
