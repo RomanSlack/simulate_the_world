@@ -1,11 +1,13 @@
 //! Truth for `stw_materials::foliage`: a Monte Carlo path tracer over explicit leaves
 //! (two-sided Lambert discs) and needles (cylinders), one thread, std only, about 40 s.
 //!
-//!   foliage-truth [scale of the path counts, default 1] [csv file]
+//!   foliage-truth [scale of the path counts, default 1] [csv file, its folder must exist]
 //!
 //! Scenes: a closed canopy (periodic slab, leaf area index 9), one round crown, one needle
 //! shoot. Gloss is left out here: its two closed forms are checked by quadrature in
 //! `tests/foliage.rs`.
+
+#![allow(clippy::needless_range_loop)] // colour channels index several arrays at once
 
 use std::f32::consts::PI;
 use std::fmt::Write;

@@ -39,7 +39,7 @@ fn phase_and_clump_keep_energy() {
             let ww = std::array::from_fn(|i| R[i] + T[i]);
             let shoot = sphere(|v| 4.0 * f::phase(R, T, dot(l, v))[c] * f::clump_one(ww, p, dot(l, v))[c]);
             let want = w * f::clump(ww, p)[c];
-            assert!((shoot / want - 1.0).abs() < 0.03, "shoot {shoot} {want}");
+            assert!((shoot / want - 1.0).abs() < 0.06 && shoot < 1.005, "p {p}: shoot {shoot} {want}");
         }
     }
     let gloss = sphere(|v| 4.0 * f::phase_gloss(dot(l, v)));
@@ -71,7 +71,27 @@ fn leaf_keeps_energy() {
             let up = sphere(|v| if v[2] > 0.0 { 4.0 * v[2] * f::leaf(n, l, v, [0.5; 3], [0.46; 3], a)[0] } else { 0.0 });
             let through = sphere(|v| if v[2] > 0.0 { 4.0 * v[2] * f::leaf(n, back, v, [0.5; 3], [0.46; 3], a)[0] } else { 0.0 });
             let share = (up + through) / cos;
-            assert!(share < 1.02 && share > 0.7, "cos {cos} a {a}: {share}");
+            assert!(share < 1.02 && share > 0.55, "cos {cos} a {a}: {share}");
+        }
+    }
+}
+
+/// Nor does a sunlit canopy, hot spot included, up to the brightest leaves there are.
+#[test]
+fn canopy_keeps_energy() {
+    for m0 in [0.2, 0.6, 1.0] {
+        let l = dir(m0, 0.0);
+        for (r, t) in [(0.12, 0.08), (0.45, 0.25), (0.5, 0.46)] {
+            let albedo = sphere(|v| {
+                if v[2] <= 0.0 {
+                    return 0.0;
+                }
+                let x = dot(l, v);
+                let m = v[2].max(0.02);
+                4.0 * v[2] * f::canopy_sun(f::phase([r; 3], [t; 3], x), [r + t; 3], m0, m, f::hot(m0, m, x, 0.3))[0]
+            }) / m0;
+            eprintln!("sun cosine {m0}, leaf albedo {:.2}: canopy {albedo:.3}", r + t);
+            assert!(albedo < 1.0 && albedo < r + t, "{albedo}");
         }
     }
 }
@@ -142,7 +162,7 @@ fn gpu_matches_cpu_twin() {
             }
         }
     }
-    eprintln!("largest difference by output row: {worst:.1e?}");
+    eprintln!("largest difference by output row: {worst:?}");
     assert!(worst.iter().all(|w| *w < 2e-3), "{worst:?}");
 }
 

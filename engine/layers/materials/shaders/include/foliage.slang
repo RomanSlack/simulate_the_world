@@ -96,7 +96,7 @@ float3 fol_clump(float3 w, float p)
 float3 fol_clump_one(float3 w, float p, float x)
 {
     float d = sqrt(max(2.0 - 2.0 * x, 0.0));
-    return fol_clump(w, p) + p * (0.171 / (0.16 + d) - 0.07);
+    return fol_clump(w, p) + p * (0.171 / (0.16 + d) - 0.07 - 0.065 * w);
 }
 
 // Sunlight on a resolved needle that already met its own shoot, per unit normal irradiance

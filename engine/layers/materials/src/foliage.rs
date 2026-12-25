@@ -94,12 +94,13 @@ pub fn clump(w: C, p: f32) -> C {
 }
 
 /// First order of a clump toward the eye: the factor on the element's own [`phase`], the
-/// clump's hot spot included. At x = 1 nothing the eye sees lies in the clump's own shade;
-/// the mean over all directions is [`clump`].
+/// clump's hot spot included. At x = 1 nothing the eye sees lies in the clump's own shade.
+/// The mean over all directions is [`clump`] and up to 3% more (sunlight lands on the outer
+/// needles, which lose less), none of it left at w = 1.
 pub fn clump_one(w: C, p: f32, x: f32) -> C {
     let d = (2.0 - 2.0 * x).max(0.0).sqrt();
     let b = p * (0.171 / (0.16 + d) - 0.07);
-    clump(w, p).map(|k| k + b)
+    map2(clump(w, p), w, |k, w| k + b - 0.065 * p * w)
 }
 
 /// Sunlight on a resolved needle that has already met its own shoot, per unit normal sun
@@ -117,7 +118,7 @@ pub fn lean(a: C, b: C, erect: f32) -> C {
 /// Direction cosine as leaves see it: 0.5 mu / G(mu). `erect` = 1 - 2 x mean |n.up|, 0:
 /// leaves at random orientation (G 0.5); 1: upright blades (G = 2/pi sin).
 pub fn mu_leaf(mu: f32, erect: f32) -> f32 {
-    let g = 0.5 + erect * (0.63662 * (1.0 - mu * mu).max(0.0).sqrt() - 0.5);
+    let g = 0.5 + erect * (std::f32::consts::FRAC_2_PI * (1.0 - mu * mu).max(0.0).sqrt() - 0.5);
     0.5 * mu.max(0.02) / g.max(0.05)
 }
 
