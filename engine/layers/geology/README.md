@@ -147,3 +147,9 @@ Learned the hard way:
 - Shut joints need a dark groove. With only a step they read as pale raised seams.
 
 Before and after: `gallery/2026-12-25/scout-fracture-01-joint-network.jpg` (RTX 4090, one build before the last level switch). Seen by the author only, no blind review: at 300 m the clefts run straight and end on each other; at 20 m the rock is calmer than r19 and lacks its large dark breaks. Material p50 in shared runs, indicative only: vv014 0.25 to 0.31 ms, 300 m 0.42 to 0.49 ms. Still open: the 1 m cells read as scales at 300 m, and lane cliffs bends its blocks with another noise, so its edges and these clefts can part by metres.
+
+`ebe1f86b` on the RTX 4090: the twins agree on 65,536 points at 3 to 6 levels (none in another block, worst value 0.13 % off); with the network on, brightness is 0.993 to 1.006 of the measured albedo from 5 cm to 30 m a pixel. Reviewer 3, not blind: 300 m better but the slabs carry round scales, 20 m a loss, vv014 about equal. So it stays off by default; lane terrain-b carries it on.
+
+Cost of carrying the network while it is switched off: material p50 at 300 m 0.419 ms against 0.414 ms for r19, three alternating pairs, spread within 0.001 ms (RTX 4090, shared).
+
+Known limits, from two other lanes. Joints never die out inside a block: they always cross it, while in one mapped granite more than half of all joint ends are free (Ovaskainen et al. 2023, table 3, quoted by scout-rocktone). First try: multiply the step by the pinch as well as the width (cause-rockpattern, untested). The 64 m joints are fairly even (spacing CV 0.25; 0.57 to 1.12 for the levels below), which may read as a comb from the air. Four-block corners are 2 to 3 %, against 23 % in that granite.
