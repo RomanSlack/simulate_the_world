@@ -14,13 +14,17 @@ float3 rock_vertex(Block b, uint vid)
 {
     uint ring = vid / 8u;
     uint k = vid % 8u;
+    // Channel stones are worn: near even corners, a full crown. Walls keep their fractures.
+    bool worn = b.rho.w >= 0. && bf.up.w > 2.5;
     float cut = 0.06 + 0.80 * frac(b.p.w + float(k) * b.x.w);
+    if (worn) cut = lerp(cut, .42, .72);
     float a = 1.0 - cut;
     float2 q = float2(a, 1.0);
     if ((k & 1u) == 1u) q = float2(-a, 1.0);
     for (uint j = 0; j < k / 2u; j++) q = float2(-q.y, q.x);
     bool wall = b.rho.w < 0.;
     float2 tilt = float2(b.y.w, b.z.w) - 0.5;
+    if (worn) tilt *= .55;
     if (wall)
     {
         tilt *= .52;
@@ -39,7 +43,7 @@ float3 rock_vertex(Block b, uint vid)
     if (ring == 2u)
     {
         float chip = frac(b.x.w + float(k) * b.z.w);
-        q *= .32 + .37 * b.p.w + .19 * chip;
+        q *= worn ? .60 + .14 * b.p.w + .08 * chip : .32 + .37 * b.p.w + .19 * chip;
         h += .25 * (chip - .5);
     }
     if (ring == 3u)
@@ -117,6 +121,7 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
     if (!front) n = -n;
     float3 up = bf.up.xyz;
     bool wall = i.rho.w < 0.;
+    if (!wall && bf.up.w > 2.5) n = normalize(n + 1.1 * normalize(i.local)); // worn edges
     float seed = wall ? -1. - i.rho.w : i.rho.w;
     float3 p = wall ? i.local : i.local + seed * 17.0;
     float fp = max(length(ddx(p)), length(ddy(p)));

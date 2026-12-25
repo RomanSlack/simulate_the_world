@@ -855,7 +855,8 @@ impl Engine {
             graph.set_timing_group(p, "terrain");
         }
         let river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
-        let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
+        crate::blocks::set_creek(d.rivers);
+        let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         graph.add_pass(Box::new(TerrainBridge));
 
@@ -1129,8 +1130,9 @@ impl Engine {
         };
         let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_ref(), lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
-        if let (Some(r), Some(b)) = (&rivers, &blocks) {
-            r.set_obstacles(gpu, b.obstacles());
+        if let (Some(r), Some(b)) = (&rivers, &mut blocks) {
+            b.follow(terrain.clone(), r.rivers.clone());
+            r.set_obstacles(gpu, b.obstacles(), &r.rivers.wakes(b.obstacles()));
         }
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
@@ -1657,8 +1659,11 @@ impl Engine {
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
-        if let Some(blocks) = &self.blocks {
-            blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+        if let Some(blocks) = &mut self.blocks {
+            let wakes = blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+            if let (Some(w), Some(r)) = (wakes, &self.rivers) {
+                r.set_obstacles(gpu, blocks.obstacles(), &w);
+            }
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
