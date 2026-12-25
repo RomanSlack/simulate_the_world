@@ -152,8 +152,9 @@ float3 fol_fill_sun(float3 w, float tau, float ts)
     float3 a = 2.0 * g;
     float3 deep = exp(-a * tau);
     float3 d = 1.0 / m0 - a;
-    d = select(abs(d) < 0.02, float3(0.02, 0.02, 0.02), d);
-    return m0 / (1.0 + a * m0) * (0.5 * (1.0 - g) * deep + w * (deep - exp(-ts)) / d);
+    bool3 same = abs(d) < 0.02; // both rays fade alike: the limit, tau deep
+    float3 one = select(same, tau * deep, (deep - exp(-ts)) / select(same, float3(1.0, 1.0, 1.0), d));
+    return m0 / (1.0 + a * m0) * (0.5 * (1.0 - g) * deep + w * one);
 }
 
 // Sky light on both faces of a leaf at depth tau, every order included. nu: up component of
