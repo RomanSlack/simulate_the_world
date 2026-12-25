@@ -1949,6 +1949,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "pollster",
+ "rayon",
  "serde_json",
  "stw-planet-shape",
  "stw-procgen-core",
