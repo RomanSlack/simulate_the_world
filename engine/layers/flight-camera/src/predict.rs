@@ -77,12 +77,18 @@ impl LogRatePredictor {
     pub fn update(&mut self, s: &CameraState) {
         if let Some(prev) = &self.cur {
             let frames = s.frame_index.saturating_sub(prev.frame_index).max(1) as f64;
-            self.log_rate = ln(s.d_eff_m / prev.d_eff_m) / (frames * DT);
-            let mut q = s.orientation * prev.orientation.conjugate();
-            if q.w < 0.0 {
-                q = -q; // shortest arc
+            let moved = s.position.distance(prev.position);
+            if moved > prev.d_eff_m + 2.0 * prev.speed() * frames * DT {
+                // A jump, not flight: its rates would throw every prediction off.
+                *self = Self::new();
+            } else {
+                self.log_rate = ln(s.d_eff_m / prev.d_eff_m) / (frames * DT);
+                let mut q = s.orientation * prev.orientation.conjugate();
+                if q.w < 0.0 {
+                    q = -q; // shortest arc
+                }
+                self.spin = q;
             }
-            self.spin = q;
         }
         self.cur = Some(s.clone());
     }
@@ -183,6 +189,22 @@ mod tests {
         assert!((got.d_eff_m / want.d_eff_m - 1.0).abs() < 1e-12);
         assert!((got.velocity - want.velocity).length() < 1e-9);
         assert!(got.orientation.angle_between(want.orientation) < 1e-12);
+    }
+
+    /// A jump from orbit to a hover over the valley: what is asked for next is there, not
+    /// what the jump would lead to if it went on.
+    #[test]
+    fn a_jump_leaves_no_rates_behind() {
+        let far = state(1, DVec3::new(0.0, 0.0, 1e7), DVec3::ZERO, 1e7, DQuat::IDENTITY);
+        let turned = DQuat::from_rotation_y(1.0);
+        let here = state(2, DVec3::new(9e6, 0.0, 2.0), DVec3::X, 2.0, turned);
+        let mut pr = LogRatePredictor::new();
+        pr.update(&far);
+        pr.update(&here);
+        let p = pr.predict(20);
+        assert_eq!(p.d_eff_m, 2.0);
+        assert!((p.position - here.position).length() < 0.2001);
+        assert!(p.orientation.angle_between(turned) < 1e-7);
     }
 
     #[test]
