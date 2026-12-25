@@ -15,7 +15,7 @@ use stw_procgen_core::CellKey;
 use stw_terrain::Terrain;
 use stw_terrain::height::page_finest_m;
 use stw_terrain::morph::{face_x, morph_factor};
-use stw_terrain::pages::PageKey;
+use stw_terrain::pages::{BORDER, PAGE_CELLS, PageKey, PageRef};
 use stw_terrain::select::{Fate, View, eval_node};
 
 const TARGET_PX: f64 = 4.0;
@@ -33,22 +33,45 @@ const STANDS: [Stand; 6] = [
     ("olympus-air", 40.6560, -111.7900, 300.0, 95.0, -8.0, 45.0, 1080.0),
 ];
 
+const CATMULL_ROM: f64 = 1.0 / 16.0;
+const WEIGHTS: [f64; 3] = [CATMULL_ROM, 1.0 / 12.0, 1.0 / 8.0];
+
+/// Height at a cell corner of a page's own level from the 4 x 4 cells around it.
+fn corner(p: &PageRef, i: u64, j: u64, a: f64) -> f64 {
+    let sh = 32 - p.key.level as u32;
+    let x = (i >> sh) as i64 - (p.key.pi * PAGE_CELLS) as i64 + BORDER as i64;
+    let y = (j >> sh) as i64 - (p.key.pj * PAGE_CELLS) as i64 + BORDER as i64;
+    let w = [-a, 0.5 + a, 0.5 + a, -a];
+    (0..16).map(|k| w[k % 4] * w[k / 4] * p.h_at(x - 2 + (k % 4) as i64, y - 2 + (k / 4) as i64)).sum()
+}
+
 struct Drawn<'a> {
     t: &'a Terrain,
     view: View,
     fates: HashMap<CellKey, (bool, PageKey)>,
     verts: HashMap<(u8, u8, u64, u64), f64>,
+    /// Outer weight of the corner stencil (-a, 1/2 + a, 1/2 + a, -a) on data levels that have a
+    /// finer page: 1/16 is Catmull-Rom (what is drawn), 1/12 the point value of cell means,
+    /// 1/8 also lifts the triangles so that their mean is the ground's.
+    a: f64,
+    last: Option<(CellKey, PageKey)>,
 }
 
 impl<'a> Drawn<'a> {
-    fn new(t: &'a Terrain, eye: DVec3, ppr: f64) -> Self {
+    fn new(t: &'a Terrain, eye: DVec3, ppr: f64, a: f64) -> Self {
         // no culling: every node is asked as if in view
         let view = View { planes: [DVec4::new(0.0, 0.0, 0.0, 1.0); 4], ppr, eye, dh: 1e12 };
-        Drawn { t, view, fates: HashMap::new(), verts: HashMap::new() }
+        Drawn { t, view, fates: HashMap::new(), verts: HashMap::new(), a, last: None }
     }
 
     /// The leaf the selection draws at (face, i, j), and its data page.
     fn leaf(&mut self, face: u8, i: u64, j: u64) -> (CellKey, PageKey) {
+        if let Some((k, p)) = self.last {
+            let (f, i0, j0, size) = k.footprint();
+            if f == face && i.wrapping_sub(i0) < size && j.wrapping_sub(j0) < size {
+                return (k, p);
+            }
+        }
         for level in 3u8..=29 {
             let k = CellKey::new(face, level, (i >> (32 - level)) as u32, (j >> (32 - level)) as u32);
             let (t, view) = (self.t, &self.view);
@@ -57,6 +80,7 @@ impl<'a> Drawn<'a> {
                 (matches!(ev.fate, Fate::Visible { ratio } if ratio > 1.0), ev.page)
             });
             if !split || level == 29 {
+                self.last = Some((k, page));
                 return (k, page);
             }
         }
@@ -72,7 +96,14 @@ impl<'a> Drawn<'a> {
         let t = self.t;
         let step = 1u64 << (32 - v);
         let (_, i0, j0, size) = k.footprint();
-        let at = |page: PageKey, i: u64, j: u64, v: u8| t.eval(&t.store.get(page).unwrap(), page_finest_m(page), f, i, j, DVec2::ZERO, v, 0.0).h_rel;
+        let w = self.a;
+        let finer = |p: PageKey| t.page_for(f, i0 + size / 2, j0 + size / 2, p.level + 1).level > p.level;
+        let at = |page: PageKey, i: u64, j: u64, v: u8| {
+            if w != CATMULL_ROM && v == page.level && finer(page) {
+                return corner(&t.store.get(page).unwrap(), i, j, w);
+            }
+            t.eval(&t.store.get(page).unwrap(), page_finest_m(page), f, i, j, DVec2::ZERO, v, 0.0).h_rel
+        };
         let h = at(page, i, j, v);
         let parent = if v > page.level { page } else { t.page_for(f, i0 + size / 2, j0 + size / 2, v - 1) };
         let (a, b) = ((i - i0) / step, (j - j0) / step);
@@ -121,13 +152,13 @@ fn quant(v: &mut [f64], p: f64) -> f64 {
 struct Sample {
     r: f64,
     level: u8,
-    drawn: f64,
+    drawn: [f64; 3],
     n: DVec3,
 }
 
 /// One azimuth: skyline elevation (rad) and distance of the finest and the drawn surface, samples.
 struct Ray {
-    sky: [(f64, f64); 2],
+    sky: [(f64, f64); 4],
     samples: Vec<Sample>,
 }
 
@@ -143,8 +174,8 @@ fn rays(t: &Terrain, s: &Stand, count: usize, far: f64) -> Vec<Ray> {
         .map(|k| {
             let az = heading.to_radians() + half * (2.0 * (k as f64 + 0.5) / count as f64 - 1.0);
             let dir = b.x_axis * az.sin() + b.y_axis * az.cos();
-            let mut d = Drawn::new(t, eye, ppr);
-            let mut sky = [(f64::MIN, 0.0); 2];
+            let mut d = WEIGHTS.map(|a| Drawn::new(t, eye, ppr, a));
+            let mut sky = [(f64::MIN, 0.0); 4];
             let mut samples = Vec::new();
             let mut next = 60.0;
             let mut r = 60.0;
@@ -155,18 +186,18 @@ fn rays(t: &Terrain, s: &Stand, count: usize, far: f64) -> Vec<Ray> {
                     let v = WGS84.point_from_normal(n, h) - eye;
                     v.dot(n0).atan2(v.dot(dir))
                 };
-                let (h, level) = d.height(n);
-                for (sky, h) in sky.iter_mut().zip([fine(t, n, FINEST), h]) {
+                let hs = d.each_mut().map(|d| d.height(n));
+                for (sky, h) in sky.iter_mut().zip([fine(t, n, FINEST), hs[0].0, hs[1].0, hs[2].0]) {
                     let e = elev(h);
                     if e > sky.0 {
                         *sky = (e, r);
                     }
                 }
                 if r >= next && sky[1].1 == r {
-                    samples.push(Sample { r, level, drawn: h, n });
+                    samples.push(Sample { r, level: hs[0].1, drawn: hs.map(|h| h.0), n });
                     next = r * 1.03;
                 }
-                r += (r * 2e-4).clamp(0.5, 4.0);
+                r += (r * 4e-4).clamp(1.0, 5.0);
             }
             Ray { sky, samples }
         })
@@ -178,38 +209,44 @@ fn rays(t: &Terrain, s: &Stand, count: usize, far: f64) -> Vec<Ray> {
 fn table_skyline_and_gaps() {
     let t = Terrain::open_default().unwrap();
     println!("pages {}", t.store.root.display());
+    // (distance, px per rad, vertex level, reader height - drawn per reader level and stencil)
     let mut gaps: Vec<(f64, f64, u8, Vec<f64>)> = Vec::new();
+    const READERS: [u8; 3] = [20, 22, 24];
     for s in &STANDS {
         let ppr = s.7 * 0.5 / (s.6.to_radians() * 0.5).tan();
-        let rs = rays(&t, s, 300, 40_000.0);
-        let mut e: Vec<f64> = rs.iter().map(|r| (r.sky[1].0 - r.sky[0].0) * ppr).collect();
-        let mean = e.iter().sum::<f64>() / e.len() as f64;
-        let mut m: Vec<f64> = rs.iter().map(|r| (r.sky[1].0 - r.sky[0].0) * r.sky[0].1).collect();
+        let rs = rays(&t, s, 60, 40_000.0);
         let mut far: Vec<f64> = rs.iter().map(|r| r.sky[0].1).collect();
-        println!(
-            "skyline {:12} ppr {ppr:6.0} ridge at {:6.0} m | drawn - finest px: mean {mean:+.2} p05 {:+.2} p50 {:+.2} p95 {:+.2} | m: p05 {:+.2} p50 {:+.2}",
-            s.0, quant(&mut far, 0.5), quant(&mut e, 0.05), quant(&mut e, 0.5), quant(&mut e, 0.95), quant(&mut m, 0.05), quant(&mut m, 0.5)
-        );
+        let mut line = format!("skyline {:12} ppr {ppr:6.0} ridge at {:6.0} m | drawn - finest, px (mean, p05, p50, p95)", s.0, quant(&mut far, 0.5));
+        for (k, w) in ["1/16", "1/12", "1/8"].iter().enumerate() {
+            let mut e: Vec<f64> = rs.iter().map(|r| (r.sky[k + 1].0 - r.sky[0].0) * ppr).collect();
+            let mean = e.iter().sum::<f64>() / e.len() as f64;
+            line += &format!(" | a {w}: {mean:+.2} {:+.2} {:+.2} {:+.2}", quant(&mut e, 0.05), quant(&mut e, 0.5), quant(&mut e, 0.95));
+        }
+        println!("{line}");
         let g: Vec<_> = rs
             .par_iter()
             .flat_map_iter(|r| r.samples.iter())
-            .map(|p| (p.r, ppr, p.level, [18u8, 20, 21, 22, 23, 24, 26].iter().map(|&l| fine(&t, p.n, l) - p.drawn).collect::<Vec<f64>>()))
+            .map(|p| (p.r, ppr, p.level, READERS.iter().flat_map(|&l| { let h = fine(&t, p.n, l); p.drawn.map(|d| h - d) }).collect::<Vec<f64>>()))
             .collect();
         gaps.extend(g);
     }
-    println!("reader height - drawn mesh over visible points; per level: median, p95, max of |gap| in m (p95, max in px)");
+    println!("reader height - drawn mesh at visible points: mean m, p95 |m|, max |m|, p95 |px|");
     let bins = [60.0, 150.0, 400.0, 1000.0, 2500.0, 6000.0, 15000.0, 40000.0];
     for w in bins.windows(2) {
         let sel: Vec<_> = gaps.iter().filter(|g| g.0 >= w[0] && g.0 < w[1]).collect();
         let mut lv: Vec<f64> = sel.iter().map(|g| g.2 as f64).collect();
-        let mut line = format!("{:5.0}-{:5.0} m n={:5} V {:.0}..{:.0}", w[0], w[1], sel.len(), quant(&mut lv, 0.05), quant(&mut lv, 0.95));
-        for (c, l) in [18, 20, 21, 22, 23, 24, 26].iter().enumerate() {
-            let mut a: Vec<f64> = sel.iter().map(|g| g.3[c].abs()).collect();
-            let mut p: Vec<f64> = sel.iter().map(|g| g.3[c].abs() * g.1 / g.0).collect();
-            let up = sel.iter().map(|g| g.3[c]).sum::<f64>() / sel.len().max(1) as f64;
-            line += &format!(" | L{l} mean {up:+.2}: {:.2} {:.2} {:.1} ({:.1}, {:.0})", quant(&mut a, 0.5), quant(&mut a, 0.95), quant(&mut a, 1.0), quant(&mut p, 0.95), quant(&mut p, 1.0));
+        println!("{:5.0} to {:5.0} m, {} points, vertex levels {:.0} to {:.0}", w[0], w[1], sel.len(), quant(&mut lv, 0.05), quant(&mut lv, 0.95));
+        for (c, l) in READERS.iter().enumerate() {
+            let mut line = format!("    L{l}");
+            for (k, name) in ["1/16", "1/12", "1/8"].iter().enumerate() {
+                let q = 3 * c + k;
+                let mut a: Vec<f64> = sel.iter().map(|g| g.3[q].abs()).collect();
+                let mut p: Vec<f64> = sel.iter().map(|g| g.3[q].abs() * g.1 / g.0).collect();
+                let mean = sel.iter().map(|g| g.3[q]).sum::<f64>() / sel.len().max(1) as f64;
+                line += &format!(" | a {name}: {mean:+.3} {:.2} {:.1} {:.2}", quant(&mut a, 0.95), quant(&mut a, 1.0), quant(&mut p, 0.95));
+            }
+            println!("{line}");
         }
-        println!("{line}");
     }
 }
 
