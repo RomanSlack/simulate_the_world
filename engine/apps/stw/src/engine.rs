@@ -996,9 +996,11 @@ impl Engine {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
             let mut field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             // The mountains east of the valley crop (aspen groves, ADR 0113).
-            match stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
-                Ok(east) => field.merge(east),
-                Err(e) => eprintln!("--trees: no ecology east of the valley, so no aspen groves there: {e}"),
+            if stw_ecology::clones::groves_on() {
+                match stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
+                    Ok(east) => field.merge(east),
+                    Err(e) => eprintln!("--trees: no ecology east of the valley, so no aspen groves there: {e}"),
+                }
             }
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = {

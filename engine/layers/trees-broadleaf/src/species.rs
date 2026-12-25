@@ -459,17 +459,18 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
     const OAK: &[(u8, u32)] = &[(GAMBEL_OAK, 1000)];
     // Subalpine riparian (above about 2,500 m) is willow, alder and spruce: not drawn here.
     const ASPEN: &[(u8, u32)] = &[(QUAKING_ASPEN, 1000)];
-    if name.contains("Aspen Forest") {
+    let groves = stw_ecology::clones::groves_on();
+    if groves && name.contains("Aspen Forest") {
         return Some(ASPEN);
     }
     // Single maples over the thicket the shrub layer draws.
     const MAPLE: &[(u8, u32)] = &[(BIGTOOTH_MAPLE, 1000)];
-    if name.contains("Bigtooth Maple") {
+    if groves && name.contains("Bigtooth Maple") {
         return Some(MAPLE);
     }
     // Canyon streams: water birch joins the narrowleaf cottonwood (Padgett et al. 1989).
     const CANYON: &[(u8, u32)] = &[(NARROWLEAF_COTTONWOOD, 380), (WATER_BIRCH, 340), (BOX_ELDER, 130), (CHOKECHERRY, 150)];
-    if name.contains("Rocky Mountain Montane Riparian") {
+    if groves && name.contains("Rocky Mountain Montane Riparian") {
         return Some(CANYON);
     }
     if name.contains("Riparian") && !name.contains("Subalpine") {

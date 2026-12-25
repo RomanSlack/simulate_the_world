@@ -653,7 +653,7 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             ((height - h_ref) as f32, (bare * 255.).round() as u8)
         })
         .unzip();
-    let aspen: Vec<bool> = stw_ecology::communities().iter().map(|c| c.name.contains("Aspen Forest")).collect();
+    let aspen: Vec<bool> = stw_ecology::communities().iter().map(|c| stw_ecology::clones::groves_on() && c.name.contains("Aspen Forest")).collect();
     let aspen = |id: u16| aspen.get(id as usize).copied().unwrap_or(false);
     let eco = [ECO_NEAR_SHIFT, ECO_FAR_SHIFT].map(|shift| {
         let level = (32 - shift) as u8;

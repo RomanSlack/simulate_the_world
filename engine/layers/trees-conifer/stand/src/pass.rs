@@ -329,7 +329,7 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         // z: deciduous share (leaf-off in winter, the frame's refl.y)
         out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
         // w: -1 aspen groves by clone (ADR 0113); above 0 is the tree map's conifers (ADR 0090)
-        if c.name.contains("Aspen Forest") {
+        if stw_ecology::clones::groves_on() && c.name.contains("Aspen Forest") {
             out[i + 3 + COVER_TABLE_N / 4][3] = -1.0;
         }
     }

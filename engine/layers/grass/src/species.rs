@@ -122,7 +122,7 @@ pub const PROFILES: [Profile; NUM_PROFILES] = [
 /// does not draw (forest, barren, water) get none.
 pub fn community_profile(name: &str) -> Option<(usize, u8)> {
     let n = name.to_ascii_lowercase();
-    if n.starts_with("rocky mountain ") && (n.contains("montane riparian") || n.contains("aspen forest")) {
+    if n.starts_with("rocky mountain ") && (n.contains("montane riparian") || stw_ecology::clones::groves_on() && n.contains("aspen forest")) {
         Some((4, 255))
     } else if n.contains("riparian") {
         Some((1, 255))

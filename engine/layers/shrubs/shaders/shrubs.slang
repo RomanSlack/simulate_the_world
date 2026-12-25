@@ -27,6 +27,7 @@ static const uint MAX_OCT = 8u;
 static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
 static const float FLOOR_M = 1480.0;                 // src/lib.rs FLOOR_M
 static const float ZONE_CLOSE = 0.8;                 // src/lib.rs ZONE_CLOSE
+static const bool SAGE_ON = false;                   // src/lib.rs SAGE_ON
 static const float SAGE_COVER = 0.16;                // src/lib.rs SAGE_COVER
 static const float SAGE_OCC = 0.62;                  // src/lib.rs SAGE_OCC
 static const float SAGE_H_M = 0.85;                  // src/lib.rs SAGE_H_M
@@ -578,7 +579,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // Open sagebrush and rabbitbrush where the community holds it and the lidar box (a
             // city in 2013) has less: scattered single plants, the ground between them untouched.
             float sg = w0 * step(2.5, f0.z) + (1.0 - w0) * step(2.5, f1.z);
-            bool sagey = s < SAGE_COVER * sg || (sg > 0.5 && hh < FLOOR_M); // the floor's lidar canopy is street trees
+            bool on_floor = sg > 0.5 && hh < FLOOR_M; // its lidar canopy is street trees
+            bool sagey = SAGE_ON && (s < SAGE_COVER * sg || on_floor);
+            if (on_floor && !sagey)
+                s = 0.0;
             if (sagey)
             {
                 s = SAGE_COVER;
