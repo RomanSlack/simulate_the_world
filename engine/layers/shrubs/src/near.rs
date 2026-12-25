@@ -288,6 +288,12 @@ pub fn near_fade(sage: bool, d: f32) -> f32 {
     1.0 - smoothstep(f[1], f[0], d)
 }
 
+/// Leaves drawn of a crown `h` metres tall at distance `d` (m).
+pub(crate) fn leaves_drawn(h: f64, d: f64, px_angle: f64, full: f32) -> f32 {
+    let px = h / d.max(0.5) / px_angle;
+    ((px * px * LEAVES_PER_PX2) as f32).clamp(60.0, full)
+}
+
 /// Community word blended between the four nearest level-20 cell centres, as the shader's
 /// `state_filtered` close to the camera.
 fn state_filtered(field: &CommunityField, face: u32, i: u32, j: u32) -> u32 {
@@ -426,8 +432,7 @@ impl NearShrubs {
             if *u >= near_fade(s.tint[3] > 0.5, rel.length() as f32) || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
                 continue;
             }
-            let px = h / centre.length().max(0.5) / f.px_angle;
-            s.drawn = ((px * px * LEAVES_PER_PX2) as f32).clamp(60.0, s.full);
+            s.drawn = leaves_drawn(h, centre.length(), f.px_angle, s.full);
             s.pos_h = [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]];
             let level = ((LEAVES as f32 / s.drawn).log2().floor().max(0.0) as usize).min(LEVELS - 1);
             levels[level].push(s);
