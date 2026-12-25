@@ -366,7 +366,7 @@ pub fn flower(w: Which, addr: [u32; 3], seed: u32, stem_k: u32, i: u32) -> Flowe
         blade_m: mix(p.blade, y[0]),
         stamen_m: mix(p.stamen, y[1]),
         // one plant, one colour
-        blue: w == Colorado && h(addr, seed, 0x626c, 0)[0] % BLUE_IN == 0,
+        blue: w == Colorado && h(addr, seed, 0x626c, 0)[0].is_multiple_of(BLUE_IN),
     }
 }
 
@@ -574,7 +574,8 @@ mod tests {
     #[test]
     fn flowers_stay_in_the_measured_ranges() {
         // A Utah Flora 1987: petal or sepal, spur, blade (m), and which way the flower faces
-        let t: [([f32; 2], [f32; 2], [f32; 2], f32); 5] = [
+        type Row = ([f32; 2], [f32; 2], [f32; 2], f32);
+        let t: [Row; 5] = [
             ([0.012, 0.026], [0.0; 2], [0.0; 2], 1.0),
             ([0.012, 0.022], [0.0; 2], [0.0; 2], 1.0),
             ([0.020, 0.040], [0.030, 0.073], [0.012, 0.023], 1.0),
