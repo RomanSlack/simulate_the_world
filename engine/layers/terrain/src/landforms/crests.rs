@@ -10,7 +10,7 @@ use site::*;
 
 const STREAM: u32 = 11 * 256;
 /// How far from the line the coarse surface is bent, m: twice the measured flank slope over curvature.
-const WIDE: f32 = 29.0;
+const WIDE: f32 = 34.0;
 /// Bedding strike on the Wasatch front, azimuth 70.1 degrees (scout-fracture): blocks lie along it and,
 /// every other level, square to it. (east, north).
 const STRIKE: [f32; 2] = [0.940_3, 0.340_4];
@@ -26,12 +26,10 @@ pub struct Crest {
     pub t: f32,
 }
 
-/// `twist`: mixed second derivative along the fall and along (-down.y, down.x), 1/m.
-///
 /// The curvature of the coarse surface falls from k0 on the line to 0 at `WIDE`, so gradient over
 /// curvature is not the distance. With u = 1 - |t|: g = k0 WIDE (1 - u u) / 2 and k = k0 u, solved for u.
-pub fn crest(s: &Site, twist: f32) -> Crest {
-    let (d, [a, c]) = (s.down(), s.curv);
+pub fn crest(s: &Site) -> Crest {
+    let (d, [a, c], twist) = (s.down(), s.curv, s.twist);
     let k = ((a - c) * 0.5).hypot(twist) - (a + c) * 0.5;
     if k <= 1e-4 { return Crest { slope: 0.0, n: [1.0, 0.0], t: 1.0 }; }
     let phi = 0.5 * (2.0 * twist).atan2(a - c) + std::f32::consts::FRAC_PI_2;
@@ -51,7 +49,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 /// Blocks (sharp steps on rock) or lumps (soil): height and sideways shift, each about 1 rms in all.
 /// 4 levels of 9 cells: 36 hashes, 36 exponentials.
 fn blocks(s: &Site, seed: [u32; 4], hard: f32) -> (f32, [f32; 2]) {
-    let edge = 3.0 + 11.0 * hard;
+    let edge = 3.0 + 7.0 * hard;
     let (mut h, mut w) = (0.0, [0.0; 2]);
     for (o, level) in [19u32, 20, 21, 22].into_iter().enumerate() {
         let size = s.width(level);
@@ -82,7 +80,7 @@ fn blocks(s: &Site, seed: [u32; 4], hard: f32) -> (f32, [f32; 2]) {
     (h, w)
 }
 /// Per level 19 to 22: metres of height at a flank slope of 1, and metres of sideways shift.
-const HEIGHT: [f32; 4] = [1.8, 1.35, 0.8, 0.45];
+const HEIGHT: [f32; 4] = [1.8, 1.15, 0.6, 0.25];
 const SHIFT_M: [f32; 4] = [5.5, 2.5, 1.2, 0.6];
 
 /// Height added, m, before the mean of the level-18 cell is taken out.
@@ -105,16 +103,16 @@ pub fn raw_at(s: &Site, c: Crest, seed: [u32; 4]) -> f32 {
     slope * (lift - area / (WIDE * 16.0 / 15.0) * near) + h * slope.powf(1.2) * near
 }
 /// Radius of the crest's round top at a flank slope of 1, m.
-const ROUND: f32 = 1.1;
+const ROUND: f32 = 2.0;
 
-pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_at(s, crest(s, 0.0), seed) }
+pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_at(s, crest(s), seed) }
 
 /// How much this place is a crest.
-pub fn weight(s: &Site) -> f32 { weight_at(crest(s, 0.0)) }
+pub fn weight(s: &Site) -> f32 { weight_at(crest(s)) }
 pub fn weight_at(c: Crest) -> f32 { smooth(0.05, 0.2, c.slope) * (1.0 - smooth(0.7, 1.0, c.t.abs())) }
 
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
-    Relief { dh: zero_mean(s, |p| weight(p) * raw(p, seed)), ..Default::default() }
+    Relief { dh: zero_mean(s, |p| raw(p, seed)), ..Default::default() }
 }
 
 #[cfg(test)]
@@ -131,8 +129,8 @@ mod tests {
         let t = std::time::Instant::now();
         let out: Vec<u8> = f.chunks_exact(10).flat_map(|v| {
             let mut s = Site::flat(v[0].into(), v[1].into(), [v[2], v[3]], Ground::Quartzite);
-            (s.curv, s.elev, s.rock) = ([v[4], v[5]], v[7], v[8]);
-            let c = crest(&s, v[6]);
+            (s.curv, s.twist, s.elev, s.rock) = ([v[4], v[5]], v[6], v[7], v[8]);
+            let c = crest(&s);
             (weight_at(c) * raw_at(&s, c, [1, 2, 3, 4])).to_le_bytes()
         }).collect();
         println!("{:.0} ns per call", t.elapsed().as_nanos() as f64 / (f.len() / 10) as f64);

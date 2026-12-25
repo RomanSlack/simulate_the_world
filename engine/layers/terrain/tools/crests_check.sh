@@ -1,12 +1,12 @@
 #!/bin/sh
-# Build the generator and lay it on cached crest strips. crests_check.sh cache SECONDS | fit | test
+# Build the generator and lay it on cached crest strips. crests_check.sh cache SECONDS SEED SEED | fit | test
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 cd "$(dirname "$0")"
 P=/root/l6/venv/bin/python
 D=/root/l6/form-crests
 if [ "$1" = cache ]; then
-    $P crests_check.py cache $D/x44y450.npy 439994 4500006 21 "$2" &
-    $P crests_check.py cache $D/x43y451.npy 429994 4510006 22 "$2" &
+    $P crests_check.py cache $D/x44y450.npy 439994 4500006 ${3:-21} "$2" &
+    $P crests_check.py cache $D/x43y451.npy 429994 4510006 ${4:-22} "$2" &
     wait
     exit
 fi
