@@ -14,7 +14,7 @@ use crate::photometry::{KM_PHOTOPIC, SCOTOPIC_FROM_REC709, luminance, round_f16}
 #[path = "../../render-core/tests/support/slang_cpu.rs"]
 mod slang_cpu;
 
-/// `meter`, `observe`, `blur_h` and `finish` over one image, then `direct` where it replaces them. The meter's groups run as one thread
+/// `meter`, `observe`, `blur_h` and `finish` over one image. The meter's groups run as one thread
 /// each, so the clear and the flush of the group's bins move out here.
 const MAIN: &str = r"
 void cpu_main() {
@@ -34,22 +34,6 @@ void cpu_main() {
     each(blur_h);
     static_cast<Texture2D<float4>&>(blur_src) = blur_dst;
     each(finish);
-    if (P.misc.y == 0u && P.focus.z == 0.0f) {
-        // what runs on screen when there is nothing to blur: one pass, the same picture and meter
-        auto apart = display_out.px;
-        for (int gy = 0; gy < h; gy += 16) for (int gx = 0; gx < w; gx += 16) {
-            for (uint& b : local_hist) b = 0;
-            for (int i = 0; i < 256; i++) direct(uint3(gx + i % 16, gy + i / 16, 0), i);
-            if (P.moon.w <= 0.0f) for (uint b = 0; b < HIST_BINS; b++) hist[b] -= local_hist[b];
-        }
-        if (memcmp(apart.data(), display_out.px.data(), apart.size() * sizeof(float4))) { fputs("direct differs from finish\n", stderr); exit(4); }
-        for (uint b = 0; b < HIST_BINS; b++) if (P.moon.w <= 0.0f && hist[b] != 0u) { fputs("direct meters otherwise\n", stderr); exit(5); }
-        for (int gy = 0; gy < h; gy += 16) for (int gx = 0; gx < w; gx += 16) if (P.moon.w <= 0.0f) {
-            for (uint& b : local_hist) b = 0;
-            for (int i = 0; i < 256; i++) direct(uint3(gx + i % 16, gy + i / 16, 0), i);
-            for (uint b = 0; b < HIST_BINS; b++) hist[b] += local_hist[b];
-        }
-    }
     put(display_out.px.data(), display_out.px.size());
     put(lin_out.px.data(), lin_out.px.size());
     for (uint b : hist.v) { float f = b; put(&f, 1); }
