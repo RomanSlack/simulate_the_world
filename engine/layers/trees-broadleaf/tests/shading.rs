@@ -102,3 +102,13 @@ fn leaves_outside_the_ellipsoid_are_shaded_by_the_crown() {
     let near = |a: f32, b: f32| (a - b).abs() < 0.05;
     assert!(near(v[0], 4.0) && near(v[1], 8.0) && near(v[2], 8.0) && v[3] == 0.0 && v[4] == 0.0, "{v:?}");
 }
+
+/// Wood must not sag away from its leaves: leaves.slang draws leaves and twigs without a snow
+/// load, so the limbs of a broadleaf under snow keep their place too. Before the fix a limb 8 m
+/// out sank 0.9 m below its leaves in an autumn or May storm.
+#[test]
+fn snow_does_not_part_broadleaf_wood_from_its_leaves() {
+    let v = run(include_str!("../shaders/broadleaf.slang"), "snow_sag", "printf(\"%g\\n%g\\n\", snow_sag(0u, 8.f, 9.f, 1.f), snow_sag(4u, 3.f, 9.f, 1.f));");
+    assert!(v[0] == 0.0 && v[1] > 0.3, "{v:?}");
+    assert!(!include_str!("../shaders/leaves.slang").contains("snow_sag"));
+}

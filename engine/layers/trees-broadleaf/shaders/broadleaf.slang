@@ -81,6 +81,13 @@ float retention(float3 radial)
     return fr.plant_snow.x * (1.0 - wind) * (1.0 - melt);
 }
 
+// How far (archetype m) wood or a needle spray `r` out from the stem and `z` up sinks under the
+// snow it holds. Shape 4 only: leaves.slang draws broadleaf leaves and twigs without it.
+float snow_sag(uint shape, float r, float z, float held)
+{
+    return shape == 4u ? .12 * max(r - .23, 0.0) * smoothstep(.4, 1.8, z) * held : 0.0;
+}
+
 [shader("vertex")]
 VOut tree_vs(VIn i)
 {
@@ -119,8 +126,7 @@ VOut tree_vs(VIn i)
         // their joints together and apply the same bend to shadow casters.
         float r = length(local.xy);
         float3 radial = yaw(local, rot) / max(r, .01);
-        float overhang = max(r - .23, 0.0);
-        local.z -= .12 * overhang * smoothstep(.4, 1.8, local.z) * retention(float3(radial.xy, 0.0));
+        local.z -= snow_sag(uint(specs[uint(archs[i.iarch].crown_r.w)].refl.w), r, local.z, retention(float3(radial.xy, 0.0)));
     }
     float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
     // One motion for wood, sprays and shadow casters (layers/plant-motion). Canopy tiles store
