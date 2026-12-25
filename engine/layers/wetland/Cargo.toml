@@ -19,6 +19,13 @@ stw-water-rivers = { path = "../water-rivers" }
 
 [dev-dependencies]
 stw-terrain = { path = "../terrain" }
+# tests/water.rs: every placement against the one water test.
+stw-ecology = { path = "../ecology" }
+stw-water-lakes = { path = "../water-lakes" }
+stw-flowers = { path = "../flowers" }
+stw-shrubs = { path = "../shrubs" }
+stw-trees-broadleaf = { path = "../trees-broadleaf" }
+stw-trees-conifer-stand = { path = "../trees-conifer/stand" }
 
 [lints]
 workspace = true

@@ -271,9 +271,7 @@ impl Sources<'_> {
                         }
                         if amount <= 0.
                             || self.lakes.is_some_and(|l| {
-                                l.texel(a, b)
-                                    .and_then(|(x, y)| l.body(l.body[y * l.cols + x]))
-                                    .is_some_and(|body| h <= body.surface_h(a, b, self.month))
+                                l.water_over(a, b, self.month, h).is_some()
                             })
                         {
                             continue;

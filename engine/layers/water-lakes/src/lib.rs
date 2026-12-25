@@ -147,7 +147,8 @@ pub struct Region {
     pub step_deg: f64,
     pub rows: usize,
     pub cols: usize,
-    /// Month the coverage was built for (the level's seasonal anomaly).
+    /// Month whose level applies (1..=12). [`Region::open`]: the month the coverage was built
+    /// for; [`Region::open_month`]: the world month.
     pub month: u32,
     /// Body id per texel (0: none), dilated one texel around every body texel so the
     /// per-pixel shoreline test has a domain.
@@ -216,6 +217,28 @@ impl Region {
         })
     }
 
+    /// The raster under `root` built nearest to the world month, with the level of the world
+    /// month itself: three rasters serve twelve levels.
+    pub fn open_month(root: &Path, month: u32) -> Result<Self, String> {
+        let far = |m: u32| {
+            let d = (m as i32 - month as i32).rem_euclid(12);
+            d.min(12 - d)
+        };
+        let built = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).min_by_key(|&m| far(m));
+        let m = built.ok_or(format!("no lake raster under {} (water-build)", root.display()))?;
+        Ok(Region { month, ..Region::open(&root.join(format!("m{m:02}")))? })
+    }
+
+    /// The lake over ground at `ground_h` (ellipsoidal m) and the height of its surface, by the
+    /// rule the picture is drawn with; `None` on dry ground, such as a bank inside the padded
+    /// mask or the slope below a tarn's outlet ([`LakeBody::is_spill`]).
+    pub fn water_over(&self, lat: f64, lon: f64, month: u32, ground_h: f64) -> Option<(&LakeBody, f64)> {
+        let (x, y) = self.texel(lat, lon)?;
+        let b = self.body(self.body[y * self.cols + x])?;
+        let s = b.surface_h(lat, lon, month);
+        (ground_h < s && !b.is_spill(s - ground_h, month)).then_some((b, s))
+    }
+
     /// Texel (column, row) holding (lat, lon), if inside.
     pub fn texel(&self, lat: f64, lon: f64) -> Option<(usize, usize)> {
         let y = (self.north - lat) / self.step_deg;
@@ -280,11 +303,7 @@ impl Lakes {
         let r = &self.region;
         let (x, y) = r.texel(lat, lon)?;
         let k = y * r.cols + x;
-        let b = r.body(r.body[k])?;
-        let s = b.surface_h(lat, lon, month);
-        if bed_h >= s || b.is_spill(s - bed_h, month) {
-            return None;
-        }
+        let (b, s) = r.water_over(lat, lon, month, bed_h)?;
         let shore_m = (-(r.shore[k] as f64) * r.shore_unit_m).max(0.0);
         let synth = (shore_m as f32 * b.bed_slope).min(b.max_depth_m);
         Some(WaterSample { body: b.id, surface_h_ellipsoidal: s, depth_m: ((s - bed_h) as f32).max(synth), coverage: r.coverage[k] as f32 / 255.0 })

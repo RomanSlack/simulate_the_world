@@ -104,6 +104,13 @@ fn centre(c: u32) -> u64 {
     ((c as u64) << SH) + (1 << (SH - 1))
 }
 
+/// Foot (ECEF) of the tree of a cell.
+fn trunk_at(face: u8, cell: [u32; 2], jit: [u8; 2], ground: f32) -> DVec3 {
+    let f = |k: usize| ((cell[k] as u64) << SH) + (((jit[k] as u64) * 2 + 1) << (SH - 9));
+    let (la, lo) = geodetic_from_normal(finest_to_normal(face, f(0), f(1)));
+    geodetic_to_ecef(la, lo, ground as f64)
+}
+
 /// Runs `f(row)` for every row on a few threads and returns the rows in order.
 fn rows<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = std::env::var("RAYON_NUM_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(6usize).clamp(1, 16);
@@ -306,6 +313,11 @@ impl NearPlacement {
         // bushy while short, broad at the bands' edges, slim inside
         let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
         let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
+        // Up to 3 m from the cell's centre, so the trunk's own place is what counts.
+        let trunk = g.within(x, y, jit);
+        if self.keep_out.as_ref().is_some_and(|f| f(trunk_at(face, [ci, cj], jit, trunk))) {
+            return None;
+        }
         Some(MapTree {
             ci: c[0],
             cj: c[1],
@@ -316,7 +328,7 @@ impl NearPlacement {
             variant,
             fade: (h2[0] >> 8) as u8,
             hash: h[1] ^ h2[2],
-            ground: g.within(x, y, jit),
+            ground: trunk,
         })
     }
 
@@ -346,9 +358,7 @@ impl NearPlacement {
         w.trees
             .iter()
             .filter_map(|t| {
-                let f = |c: u32, j: u8| ((c as u64) << SH) + (((j as u64) * 2 + 1) << (SH - 9));
-                let (la1, lo1) = geodetic_from_normal(finest_to_normal(w.face, f(w.i0 + t.ci, t.jit[0]), f(w.j0 + t.cj, t.jit[1])));
-                let p = geodetic_to_ecef(la1, lo1, t.ground as f64);
+                let p = trunk_at(w.face, [w.i0 + t.ci, w.j0 + t.cj], t.jit, t.ground);
                 let d = p - geodetic_to_ecef(la, lo, t.ground as f64);
                 (d.length() <= radius_m).then_some((p, *t))
             })
@@ -465,6 +475,7 @@ mod tests {
             albedo: Arc::new(|_| None),
             rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
             taken: None,
+            keep_out: None,
         };
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
             p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()

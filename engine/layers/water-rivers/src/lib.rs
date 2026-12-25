@@ -13,6 +13,8 @@
 //! [`Rivers::coverage`], [`Rivers::mouths`]. The same segment and cell buffers bind on the GPU
 //! as set 2 of `water.surface` (ADR 0033 review notes); [`SegmentGpu`] is the buffer layout.
 
+#[cfg(test)]
+mod contract;
 mod falls;
 mod obstacles;
 pub mod planform;
@@ -128,6 +130,14 @@ pub fn default_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| "/data/stw".into());
     data.join("derived/water-rivers/bake/v2")
+}
+
+/// Bank (m) each kind of plant keeps from the water ([`Rivers::in_water`]).
+pub mod roots {
+    pub const CONIFER_M: f32 = 0.8;
+    pub const BROADLEAF_M: f32 = 1.5;
+    pub const SHRUB_M: f32 = 0.6;
+    pub const FLOWER_M: f32 = 0.0;
 }
 
 pub struct Rivers {
@@ -380,7 +390,13 @@ impl Rivers {
         if let Some((still, _)) = self.natural.marsh.as_ref().and_then(|m| (m.0)(e, n)).filter(|v| f64::from(v.0) <= max_m) {
             best = best.min(f64::from(still));
         }
-        best as f32
+        if best > max_m { f32::MAX } else { best as f32 }
+    }
+
+    /// Whether no plant may root at `p`: a creek, the river or a marsh pool, with `margin_m`
+    /// of bank. The one water test of every placement; the margins are in [`roots`].
+    pub fn in_water(&self, p: DVec3, margin_m: f32) -> bool {
+        self.distance_to_water_m(p, 4.0) < margin_m
     }
 
     /// Share of the ground at `p` that belongs to the wetland layer's reeds, sedge and bare

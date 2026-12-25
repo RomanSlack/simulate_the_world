@@ -730,7 +730,7 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             {
                 let level = body.surface_h(lat, lon, region.month);
                 let bank = h_ref + heights[k] as f64 - level;
-                if bank < 0.0 {
+                if region.water_over(lat, lon, region.month, level + bank).is_some() {
                     mask[0] = 255;
                 }
                 // June pilot: shorter, less cured growth near a mountain water table.
@@ -757,10 +757,7 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             let lake = lakes.is_some_and(|region| {
                 let (lat, lon) = stw_planet_shape::geodetic_from_normal(up);
                 let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
-                region
-                    .texel(lat, lon)
-                    .and_then(|(x, y)| region.body(region.body[y * region.cols + x]))
-                    .is_some_and(|body| height < body.surface_h(lat, lon, region.month) + 0.1)
+                region.water_over(lat, lon, region.month, height - 0.1).is_some()
             });
             [(height - h_ref) as f32, if river || lake { 1.0 } else { cliff }]
         })

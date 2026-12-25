@@ -54,6 +54,7 @@ use stw_terrain::{AlbedoStore, SelectParams, Terrain};
 use stw_snow_ice::{SnowField, SnowFrameInput, SnowIce};
 use stw_trees_broadleaf::{TreeFrameInput, TreesBroadleaf};
 use stw_terrain_micro::{FrameOpts, GroundRecipe, TerrainMicro};
+use stw_water_rivers::roots;
 
 use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, Sh9Readback, Sh9Ring, SurfaceResolve, TerrainBridge};
 use crate::horizon::{HorizonFeed, HorizonPass, HorizonStats, SharedHorizon};
@@ -287,17 +288,9 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
     }
 }
 
-/// Lake raster for the world month: `m{MM}` if built, else the nearest built month
-/// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
-/// nothing is built (`water-build`).
+/// Lakes at the level of the world month. `None` with a notice when nothing is built (`water-build`).
 fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
-    let root = stw_water_lakes::default_dir();
-    let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
-    let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
-        eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
-        return None;
-    };
-    stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
+    stw_water_lakes::Region::open_month(&stw_water_lakes::default_dir(), month).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
 }
 
 /// Lake level by place for the layers that only ask where the water stands.
@@ -942,7 +935,7 @@ impl Engine {
         // No plant roots in a creek, the river or a marsh pool (`margin` m around it).
         let in_water = river_data.as_ref().and_then(|r| r.as_ref().ok()).map(|r| {
             let r = r.clone();
-            Arc::new(move |p: DVec3, margin: f32| r.distance_to_water_m(p, 4.0) < margin)
+            Arc::new(move |p: DVec3, margin: f32| r.in_water(p, margin))
         });
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_deref().ok()))).transpose()?;
@@ -1007,13 +1000,9 @@ impl Engine {
                     crown_seed,
                     height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
                     // ADR 0095: no conifers inside the foothill thickets `shrubs` draws, near or far.
-                    taken: {
-                        let cover = d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten();
-                        let water = in_water.clone();
-                        (cover.is_some() || water.is_some()).then(|| {
-                            Arc::new(move |p| cover.as_ref().is_some_and(|c| c.owns(p)) || water.as_ref().is_some_and(|w| w(p, 0.8))) as stw_trees_conifer_stand::near::TakenFn
-                        })
-                    },
+                    taken: d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten()
+                        .map(|cover| Arc::new(move |p| cover.owns(p)) as stw_trees_conifer_stand::near::TakenFn),
+                    keep_out: in_water.clone().map(|w| Arc::new(move |p| w(p, roots::CONIFER_M)) as _),
                     rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
@@ -1043,7 +1032,7 @@ impl Engine {
                 Arc::new(move |lat, lon| {
                     let h = t.height_at(lat, lon, 22).0;
                     let p = stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
-                    if water.as_ref().is_some_and(|w| w(p, 1.5)) { f64::NAN } else { h }
+                    if water.as_ref().is_some_and(|w| w(p, roots::BROADLEAF_M)) { f64::NAN } else { h }
                 })
             };
             let extra = near_conifers.clone().map(|p| {
@@ -1073,7 +1062,7 @@ impl Engine {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
                 let mut place = stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground);
-                place.keep_out = in_water.clone().map(|w| Arc::new(move |p| w(p, 0.6)) as _);
+                place.keep_out = in_water.clone().map(|w| Arc::new(move |p| w(p, roots::SHRUB_M)) as _);
                 let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
@@ -1325,7 +1314,7 @@ impl Engine {
         if let (Some(f), Some(w)) = (&flowers, in_water) {
             f.set_keep_out(Arc::new(move |n, h| {
                 let (lat, lon) = stw_planet_shape::geodetic_from_normal(n);
-                w(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat, lon, h), 0.0)
+                w(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat, lon, h), roots::FLOWER_M)
             }));
         }
 

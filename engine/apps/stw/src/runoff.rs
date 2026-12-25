@@ -347,15 +347,9 @@ impl Runoff {
             } else {
                 Sink::Ground
             };
-            if let Some(r) = lakes
-                && let Some((x, y)) = r.texel(lat, lon)
-                && let Some(b) = r.body(r.body[y * r.cols + x])
-            {
-                let level = b.surface_h(lat, lon, month);
-                if z < level {
-                    kind = Sink::Lake(b.id);
-                    z = level;
-                }
+            if let Some((b, level)) = lakes.and_then(|r| r.water_over(lat, lon, month, z)) {
+                kind = Sink::Lake(b.id);
+                z = level;
             }
             if kind == Sink::Ground && rivers.is_some_and(|r| r.channel_at(p).is_some()) {
                 kind = Sink::Channel;
@@ -533,7 +527,8 @@ pub fn entrances(
         let mut wet = false;
         if let Some(body) = lake {
             let level = body.surface_h(la, lo, month);
-            wet = terrain.height_at(la, lo, 24).0 < level;
+            let depth = level - terrain.height_at(la, lo, 24).0;
+            wet = depth > 0.0 && !body.is_spill(depth, month);
             if wet
                 && let Some((end, false)) = previous
                 && end == [e, n]

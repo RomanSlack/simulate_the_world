@@ -161,10 +161,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, keep_out: Option
             if let Some(r) = lakes {
                 let (lat, lon) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, i, j));
                 let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
-                if let Some((x, y)) = r.texel(lat, lon)
-                    && let Some(b) = r.body(r.body[y * r.cols + x])
-                    && h < b.surface_h(lat, lon, r.month) + 0.05
-                {
+                if r.water_over(lat, lon, r.month, h - 0.05).is_some() {
                     return f64::NAN;
                 }
             }
