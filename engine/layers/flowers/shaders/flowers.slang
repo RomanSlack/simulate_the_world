@@ -409,7 +409,7 @@ static const float HERB_AREA = 0.30;
 // the grass disappear in it.
 static const float GRASS_SIDE = 0.35;
 static const float GRASS_TIP = 0.55;
-static const float FLOWER_TOP = 1.0;
+static const float OVER_FLOWERS = 0.3;
 // Leaves keep their own brightness up to x (m) and take the ground's from y on (drift_fs).
 static const float2 OWN_LEVEL = float2(58.0, 200.0);
 static const float NOISE_SD = 49.3; // of one bilinear octave of bytes
@@ -513,13 +513,13 @@ Targets drift_fs(FsIn i)
             cg += lam * g * S.rgbt[0].rgb;
         }
     }
-    // Flowers stand among leaves and grass (HERB_AREA of blades per m^2 of ground at flower
-    // height), so at a grazing view they share the ray instead of saturating; standing on top
-    // they win more than their area share (FLOWER_TOP).
-    float all_t = tf * FLOWER_TOP + tg + HERB_AREA;
-    float hit = 1.0 - exp(-all_t / sin_e);
-    float vf = hit * tf * FLOWER_TOP / all_t;
-    float vg = hit * tg / all_t;
+    // Flowers stand over the leaves and the grass (HERB_AREA of blades per m^2 of ground at flower
+    // height): only the top OVER_FLOWERS of those hides them. Sharing the ray equally lost 40% of
+    // the petals where the plants end (swarm/xc-flowers, tests/near_far.rs).
+    float low = tg + HERB_AREA;
+    float top = tf + OVER_FLOWERS * low;
+    float vf = (1.0 - exp(-top / sin_e)) * tf / max(top, 1e-7);
+    float vg = (1.0 - vf) * (1.0 - exp(-low / sin_e)) * tg / low;
     float cover = vf + vg;
     // Far ground is a satellite mean: its brightness already holds the leaves and their shade.
     // Painting a closed carpet over it in the leaves' own dark green drew a black patch on Olympus.
