@@ -45,8 +45,10 @@ Green of the whole picture (trees and ground), eye 40 degrees down, same grove s
 | Cottonwood mix 260 m | 0.100 | 0.059 | 0.090 | 0.044 | 0.075 | 0.048 |
 | step | **+85%** | **+69%** | **+10%** | **+10%** | **+13%** | **+9%** |
 
-Cause, shown at sun 45 behind the eye: with the map kept on at 260 m the step is -2% (aspen) and -2%
-(cottonwood). Thinning is not the cause. The limit is 5%.
+Cause: with the map kept on at 260 m the same four views at sun 20 and 45 give aspen 0.096, 0.049,
+0.091, 0.043 (-3% to 0% against 225 m) and cottonwood 0.053, 0.034, 0.081, 0.038 (-6% to -1%).
+Thinning and leaf merging are not the cause. The loss stays all the way out: at 2,000 m a map would
+take 20 to 25% off at sun 20 for aspens. The limit is 5%.
 
 ## Step 2: the colour of the far grove
 
@@ -67,6 +69,10 @@ alone have green over red 1.46, the map 1.47, the old far colour 1.08.
 Not decided here: which is the true colour. All airborne forest spectra in measured-optics.md are less
 green than the June table, for spruce as for aspen. The change is for agreement.
 
+**Cottonwood mix:** from above at sun 70 the drawn groves are 0.051 0.064 0.028 at 2,000 m. The June
+medians of the two mountain riparian communities (16 and 24) are 0.041 0.058 0.025 and 0.051 0.067
+0.032: no fault. Community 12 (0.116 0.102 0.065) is mostly grass and cannot be compared.
+
 ## Step 3: cloud shade
 
 Trees only, green, 2,000 m, clear value is the mean of front and back light at sun 45. The far form
@@ -74,12 +80,14 @@ keeps its ratio to the ground exactly (1.00) when a cloud comes.
 
 | | clear | cloud | cloud over clear |
 |---|---|---|---|
-| near leaves, merged branch | 0.073 | 0.060 | **0.82** |
-| near leaves, foliage-light | 0.074 | 0.095 | **1.29** |
+| aspen, merged branch | 0.073 | 0.060 | **0.82** |
+| aspen, foliage-light | 0.074 | 0.095 | **1.29** |
+| cottonwood mix, merged branch | 0.084 | 0.053 | **0.63** |
+| cottonwood mix, foliage-light | 0.078 | 0.087 | **1.12** |
 | far stand | | | 1.00 |
 
-So in cloud shade the near crowns now go 18% too dark against the far ones, and with foliage-light's
-leaves 29% too bright. Two directions of view only, and both depend on the assumed sky strength.
+So in cloud shade near crowns now go 18% (aspen) and 37% (cottonwood mix) too dark against the far
+ones, and with foliage-light's leaves 29% and 12% too bright. Two directions of view only, and both depend on the assumed sky strength.
 
 ## Smaller differences
 
