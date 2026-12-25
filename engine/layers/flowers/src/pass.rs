@@ -45,6 +45,8 @@ const WINDOW_SNAP: i64 = 32;
 const SNOWED_IN_M: f32 = 0.05;
 const TREES: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 const APPLY_AFTER_FRAMES: u64 = 2;
+/// A background build that fails this often for one place is not tried again there.
+const BUILD_TRIES: u32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -117,6 +119,8 @@ struct Shared {
     sampler: wgpu::Sampler,
     current: Option<Built>,
     pending: Option<(Key, u64, mpsc::Receiver<Built>)>,
+    /// A key whose background build failed, and how often in a row.
+    failed: Option<(Key, u32)>,
     frame: u64,
     deterministic: bool,
     /// Snow deeper than [`SNOWED_IN_M`] lies on the plants.
@@ -216,6 +220,7 @@ impl Flowers {
             sampler: d.create_sampler(&wgpu::SamplerDescriptor { label: Some("flowers.linear"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
             current: None,
             pending: None,
+            failed: None,
             frame: 0,
             deterministic: true,
             snowed_in: false,
@@ -263,14 +268,21 @@ impl Flowers {
             },
         });
         if let Some(b) = done {
-            s.pending = None;
+            let (key, ..) = s.pending.take().unwrap();
             match b {
-                Some(b) => s.apply(gpu, b),
-                None => eprintln!("stw: WARNING flowers: a background build failed, trying again"),
+                Some(b) => {
+                    s.failed = None;
+                    s.apply(gpu, b)
+                }
+                None => {
+                    let n = s.failed.filter(|f| f.0 == key).map_or(1, |f| f.1 + 1);
+                    s.failed = Some((key, n));
+                    eprintln!("stw: WARNING flowers: background build failed, try {n} of {BUILD_TRIES}");
+                }
             }
         }
         let cur = s.current.as_ref().unwrap();
-        if cur.key != want && s.pending.is_none() {
+        if cur.key != want && s.pending.is_none() && s.failed.is_none_or(|f| f.0 != want || f.1 < BUILD_TRIES) {
             let (tx, rx) = mpsc::channel();
             let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), cur.window.clone(), cur.key.3);
             std::thread::spawn(move || {
