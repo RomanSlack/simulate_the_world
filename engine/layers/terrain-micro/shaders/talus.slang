@@ -79,13 +79,14 @@ float4 vs_talus_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID
     return place(vid, iid, b, n, face);
 }
 
-// Mean reflectance of the weathered faces (the means of geology's rockface.slang palettes)
+// Reflectance where geology.rock leaves the block alone (no rock mapped under it): the measured end
+// members of the rock field (rock/v21q index.json), so a block keeps its colour across that border
 float3 rock_mean(uint lith)
 {
-    if (lith == 5u) return float3(0.36, 0.33, 0.29);  // granite
-    if (lith == 4u) return float3(0.15, 0.12, 0.10);  // argillite, shale
-    if (lith == 3u) return float3(0.30, 0.28, 0.25);  // limestone
-    return float3(0.35, 0.27, 0.19);                  // quartzite and the rest
+    if (lith == 5u) return float3(0.200, 0.183, 0.123);  // granite
+    if (lith == 4u) return float3(0.15, 0.12, 0.10);  // argillite, shale: no end member
+    if (lith == 3u) return float3(0.150, 0.132, 0.082);  // limestone
+    return float3(0.236, 0.208, 0.152);                  // quartzite and the rest
 }
 
 struct TalusPixel { float4 color : SV_Target0; float4 normal : SV_Target1; };
