@@ -59,7 +59,8 @@ pub struct TaauParams {
     pub delta: [f32; 4],
     /// x: blend weight of the current frame, y: 1 resets the history, zw: size.
     pub params: [f32; 4],
-    /// x: clip box half-width (sigma), y: screen speed (px/frame) reaching the w weight.
+    /// x: clip box half-width (sigma), y: screen speed (px/frame) reaching the w weight, z: 1 uses
+    /// [`MOTION`] (0 for A/B).
     pub tune: [f32; 4],
 }
 

@@ -37,7 +37,7 @@ struct TaaParams
     float4x4 vp_prev;     // last frame's unjittered view-projection
     float4 delta;         // xyz: camera position this frame minus last frame (m), w: weight at speed
     float4 params;        // x: blend weight of the current frame, y: 1 resets the history, zw: size
-    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight
+    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight, z: 1 uses vis.motion
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<TaaParams> tp;
@@ -138,7 +138,7 @@ float4 taa_fs(VsOut i) : SV_Target0
     if (pprev.w <= 1e-12 || pcur.w <= 1e-12)
         return cur;
     // motion of the depth sample between the two unjittered frames, applied to this pixel
-    float2 motion_ndc = pprev.xy / pprev.w - pcur.xy / pcur.w + taa_motion.Load(int3(dpx, 0));
+    float2 motion_ndc = pprev.xy / pprev.w - pcur.xy / pcur.w + tp.tune.z * taa_motion.Load(int3(dpx, 0));
     float2 pndc = ndc + motion_ndc;
     float2 uv = float2(pndc.x * 0.5 + 0.5, 0.5 - pndc.y * 0.5);
     if (any(uv < 0.0) || any(uv > 1.0))

@@ -54,7 +54,7 @@ struct ShrubFrame {
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
     shelter: [[f32; 4]; 18],
-    wind_field: [[f32; 4]; 9],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// Per-frame inputs (the app's per-frame state, as the stand's).
@@ -63,7 +63,7 @@ pub struct ShrubFrameInput {
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
-    pub wind_field: [[f32; 4]; 9],
+    pub wind_field: stw_wind::FieldRows,
     /// Local terrain speed grid (ADR 0075).
     pub shelter: [[f32; 4]; 18],
     pub snow_depth_m: f32,

@@ -66,7 +66,7 @@ struct FrameU {
     sky_w: [f32; 4],
     misc: [f32; 4],
     plant_snow: [f32; 4],
-    wind_field: [[f32; 4]; 9],
+    wind_field: stw_wind::FieldRows,
 }
 
 #[repr(C)]
@@ -111,7 +111,7 @@ pub struct TreeFrameInput {
     /// Intercepted load, east and north wind (m/s), thaw fraction.
     pub plant_snow: [f32; 4],
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
-    pub wind_field: [[f32; 4]; 9],
+    pub wind_field: stw_wind::FieldRows,
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
 }

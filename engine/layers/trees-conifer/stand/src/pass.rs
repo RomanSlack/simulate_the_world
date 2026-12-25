@@ -62,7 +62,7 @@ struct StandFrame {
     hand: [f32; 4],
     rock: [f32; 4],
     plant_snow: [f32; 4],
-    wind_field: [[f32; 4]; 9],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -88,7 +88,7 @@ pub struct StandFrameInput {
     /// Explicit interception trial. None uses the spatial snow field.
     pub plant_snow: Option<[f32; 4]>,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
-    pub wind_field: [[f32; 4]; 9],
+    pub wind_field: stw_wind::FieldRows,
 }
 
 struct Shared {

@@ -700,10 +700,11 @@ pub struct Engine {
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
     wind_override: Option<[f32; 2]>,
-    wind_heights: crate::wind::Heights,
+    wind_heights: stw_wind::Heights,
+    wind_ridges: stw_wind::Heights,
     wind_epoch: Option<(f64, DVec3)>,
     /// The plants' wind field of the last frame (motion vectors).
-    wind_before: Option<crate::wind::Instant>,
+    wind_before: Option<stw_wind::Instant>,
     cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
@@ -1262,10 +1263,11 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             snowfall,
-            wind_override: std::env::var("STW_WIND").ok().as_deref().map(crate::wind::parse).transpose()?,
+            wind_override: std::env::var("STW_WIND").ok().as_deref().map(stw_wind::parse).transpose()?,
             wind_epoch: None,
             wind_before: None,
             wind_heights: Default::default(),
+            wind_ridges: Default::default(),
             cloud_columns,
             cloud_time_s: if wet_front { 900. } else { 0. },
             clock_rate: 0.0,
@@ -1622,7 +1624,7 @@ impl Engine {
         let shelter = if cs.d_raw_m < 250. && (self.grass.is_some() || self.shrubs.is_some() || self.snowfall.is_some()) {
             self.wind_heights.field(up, wind, |a, b| self.terrain.height_at(a, b, 21).0)
         } else {
-            crate::wind::OPEN
+            stw_wind::OPEN
         };
         let wind_field = {
             // Displacement since the clock's zero, not since this run began: the same second
@@ -1632,8 +1634,9 @@ impl Engine {
                 _ if self.wind_override.is_none() && self.snowfall.is_none() && load_spec.as_deref() == Some("cycle") => crate::plant_snow::cycle_offset(0., self.world_t),
                 _ => wind.map(|v| f64::from(v) * self.world_t),
             };
-            let now = crate::wind::Instant { time_s: self.world_t, travel_m };
-            crate::wind::field_rows(cam.pos, up, wind, now, self.wind_before.replace(now).unwrap_or(now))
+            let now = stw_wind::Instant { time_s: self.world_t, travel_m };
+            let exposure = if cs.d_raw_m < 3_000. { self.wind_ridges.exposure(up, |a, b| self.terrain.height_at(a, b, 21).0) } else { stw_wind::OPEN };
+            stw_wind::field_rows(cam.pos, up, wind, &exposure, now, self.wind_before.replace(now).unwrap_or(now))
         };
         if let Some(s) = &mut self.snow {
             let facing = cs.orientation * -DVec3::Z;
@@ -2086,7 +2089,7 @@ impl Engine {
                 vp_prev: m(vp_prev),
                 delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
                 params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
-                tune: [self.taa_tune[2], self.taa_tune[3], 0.0, 0.0],
+                tune: [self.taa_tune[2], self.taa_tune[3], if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 0.0],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
             self.taa_prev = Some((vp_unjit, cam.pos));

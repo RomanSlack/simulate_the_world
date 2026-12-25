@@ -145,7 +145,7 @@ struct FrameGpu {
     roots: [[f32; 4]; 16],
     woodland: Woodland,
     shelter: [[f32; 4]; 18],
-    wind_field: [[f32; 4]; 9],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// A 16 m ECEF crown density lattice, camera position in lattice units
@@ -180,7 +180,7 @@ pub struct GrassFrame<'a> {
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
-    pub wind_field: [[f32; 4]; 9],
+    pub wind_field: stw_wind::FieldRows,
     /// Grounded walker position in ECEF metres. None in flight.
     pub foot: Option<DVec3>,
     /// Relative ECEF to local snow UV, zero when inactive.
