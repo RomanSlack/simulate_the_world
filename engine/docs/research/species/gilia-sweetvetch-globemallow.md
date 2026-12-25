@@ -39,6 +39,7 @@ Gilia: one thin wand with red trumpets hanging off one side, mostly bare ground 
 | Share of ground in patches | not found; 0.12 | estimate | |
 | Elevation, western mountains | 1,100 to 3,300 m | measured | [5] |
 | Wasatch flowering records, middle 95 % | 1,434 to 2,991 m, median 2,286 | measured | [1] |
+| Cover of the entry in a patch | 0.2 % | derived | form test |
 | White or pale pink plants | about 6 of 28 photos | derived, biased | photos |
 
 ## Utah sweetvetch
@@ -58,6 +59,7 @@ Gilia: one thin wand with red trumpets hanging off one side, mostly bare ground 
 | Flower length in [9] | about 6 mm | left out | disagrees with [10] and [12] |
 | Spread | about 30 cm | measured | [12] |
 | Plants per m^2, wild | not found; 0.8 in a patch, 0.15 of the ground | estimate | |
+| Width of one plant; cover of the entry in a patch | 34 cm; 2.4 % | derived | form test |
 | Elevation | 1,219 to 2,438 m | measured | [2], [11] |
 | Wasatch flowering records, middle 95 % | 1,377 to 2,246 m | measured | [1] |
 
@@ -76,6 +78,7 @@ Gilia: one thin wand with red trumpets hanging off one side, mostly bare ground 
 | Stems per plant | not found; 1 to 6 | estimate | |
 | Daughter plants on rhizomes | up to 1 m from the parent | measured | [13] |
 | Plants per m^2 | 1.5 and 2.6 | measured, North Dakota, disturbed | [14] |
+| Entry: plants per m^2 in a patch, share in patches, cover | 2.0, 0.35, 0.6 % | first in the measured range, share estimate, cover derived | form test |
 | Canopy cover, Utah | 0.4 % unburned, 0.5 to 0.9 % burned | measured | [13] |
 | Elevation, Utah | 920 to 2,750 m | measured | [13], [14] |
 | Wasatch flowering records, middle 95 % | 1,289 to 1,852 m | measured | [1] |
@@ -105,7 +108,7 @@ No measured petal spectrum was found. Ratios come from saturated petal pixels in
 
 ## Wiring
 
-1. `src/species.rs`: append `IPAG`, `HEBO`, `SPCO` to `SPECIES`. The bloom window holds 12 slots: check the free ones first. If only one is free, take `HEBO`; if none, `SPCO` can replace `SPMU2`.
+1. `src/species.rs`: append `IPAG`, `HEBO`, `SPCO` to `SPECIES`. Append only, a plant's salt is its index. The table holds 20 on `swarm/col-herbs` (12 on the swarm branch): count the free ones first. Order of worth: `HEBO`, `IPAG`, `SPCO`.
 2. `src/mesh.rs`, `raceme`: `IPAG` uses `Form::Penstemon` and `HEBO` uses `Form::Lupine` as the nearest existing builders. What is wrong with that: penstemon leaves are paired blades (gilia: use `gilia_leaf`), lupine leaves are hands (sweetvetch: use `sweetvetch_leaf`, a feather), and the lupine flower is fixed at 10.8 mm (sweetvetch 10 to 19). `SPCO` fits `Form::Mallow` as it is.
 3. `src/place.rs`: `scale = 0.50 + 0.92 * r` also scales the flowers. For these three use `0.91 + 0.20 * r` and let `herb(..).height_m` carry the size.
 4. Far tint: `cover` and `mean_reflectance` (full bloom, from above, no shadows).
