@@ -36,6 +36,7 @@ Two faults meet in the same bush.
 
 - Points 1, 2 and 4 (`STW_SAGE_B2=1`) won both blind pairs against ADR 0126 in the same places, rendered without `--materials`. With `--materials` on the crown lattice they have not been rendered yet.
 - Point 3 (`STW_SAGE_B2_PLACE=1` on top) lost its blind pair very clearly: the standing steppe has fewer and smaller bushes near the eye than the crown lattice (30,190 plants against 67,494). To accept it, `densities` has to give the crown lattice's cover and sizes first. Until then the two populations of Context 2 remain.
+- With the form on, `plants_are_dense_and_bounded` fails: the youngest sagebrush outgrows its crown (0.60 m of 0.32 with its stalks, radius 0.34 of 0.22).
 - Not measured: the step in brightness at the hand-over, the cost on the reference GPU, a flight.
 
 ## How we would know we were wrong
