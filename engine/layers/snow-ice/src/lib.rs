@@ -46,13 +46,6 @@ pub fn albedo(age_days: f32) -> [f32; 3] {
     std::array::from_fn(|c| ALBEDO_FRESH[c] + (ALBEDO_AGED[c] - ALBEDO_FRESH[c]) * f)
 }
 
-/// Share of the ground in view of a wall that the sun reaches, for a wall whose own shadow is `l`
-/// times its height long (0 for a wall in the sun): the mean over the wall's height of the view
-/// factor beyond the shadow, z / sqrt(L^2 + z^2). CPU twin of `snow_land_light` (app.slang).
-pub fn sunlit_ground_share(l: f32) -> f32 {
-    (l * l + 1.0).sqrt() - l
-}
-
 /// Half width of the cover threshold transition (in units of the cell's ground fraction).
 pub const THRESHOLD_HALF_WIDTH: f32 = 0.04;
 /// Shedding (snow-ice-0002): on slopes from `SLOPE_START_DEG` to `SLOPE_FULL_DEG` the expected
@@ -111,6 +104,11 @@ pub const DRIFT_FADE_M: [f32; 2] = [5.0, 40.0];
 /// `pipeline/snow` FRESH_MM (3 mm SWE), unloading linearly (ADR 0038; Hedstrom and Pomeroy
 /// 1998 measured unloading over days; 2 days is a first cut).
 pub const INTERCEPT_DAYS: f32 = 2.0;
+/// Share of the snow cover that counts in the light the land sends back up (ADR 0016): brush and
+/// forest stand above the snow and slopes lie in shade. Salt Lake City, SOLRAD, 75 clear cases with
+/// snow against 237 without: the land reflects 0.55 to 0.62, where the flat field gives 0.78
+/// (docs/research/light/season-winter.md). The city is in that measurement and not in this world.
+pub const LAND_SNOW_SHARE: f32 = 0.72;
 /// RMS of `gnoise3` values (measured by `tests/cover.rs::gnoise3_rms`).
 pub const GNOISE3_RMS: f32 = 0.3046;
 

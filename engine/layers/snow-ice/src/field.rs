@@ -148,8 +148,8 @@ impl SnowField {
         self.global[j * Self::GLOBAL_W + i] as f32 / 255.0
     }
 
-    /// Mean visible snow cover and mean snow albedo over a disc (ADR 0016 regional ground
-    /// albedo): 24 x 12 samples on rings out to `radius_m`, area weighted.
+    /// Mean snow cover that reflects like open snow, and mean snow albedo, over a disc (ADR 0016 regional
+    /// ground albedo): 24 x 12 samples on rings out to `radius_m`, area weighted.
     pub fn regional(&self, lat_deg: f64, lon_deg: f64, radius_m: f64) -> (f32, [f32; 3]) {
         let (mut cov, mut wsum, mut alb) = (0.0f64, 0.0f64, [0.0f64; 3]);
         let r_e = 6.371e6;
@@ -160,7 +160,9 @@ impl SnowField {
                 let lat = lat_deg + (r * a.cos() / r_e).to_degrees();
                 let lon = lon_deg + (r * a.sin() / (r_e * lat_deg.to_radians().cos().max(0.05))).to_degrees();
                 let s = self.sample(lat, lon);
-                let c = (s.f_ground * s.vis) as f64;
+                // Measured beside the Wasatch, so for the region only, not for ice sheets.
+                let share = if s.age_days.is_some() { crate::LAND_SNOW_SHARE } else { 1.0 };
+                let c = (s.f_ground * s.vis * share) as f64;
                 let al = crate::albedo(s.age_days.unwrap_or(12.0));
                 cov += c * r;
                 wsum += r;
@@ -178,6 +180,21 @@ impl SnowField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The land around the Salt Lake City radiometer reflects 0.55 to 0.62 under snow (measured).
+    #[test]
+    fn snowy_land_reflects_as_measured() {
+        let cell = [255, 230, 52, 10]; // ground white, a tenth hidden by plants, 17 cm, 2.5 days old
+        let f = SnowField {
+            key: String::new(), instant: (2013, 1, 15, 18, 0), box_deg: [38.0, 42.0, -114.0, -109.5], res_deg: 0.5, width: 9, height: 8,
+            region: vec![cell; 72], global: vec![255; SnowField::GLOBAL_W * SnowField::GLOBAL_H], meta: serde_json::Value::Null,
+        };
+        let (c, a) = f.regional(40.77, -111.95, 20_000.0);
+        let land = (1.0 - c) * 0.12 + c * a[1];
+        assert!((0.52..0.68).contains(&land), "{land}");
+        // An ice sheet outside the region keeps all of it.
+        assert!((f.regional(72.0, -40.0, 20_000.0).0 - 1.0).abs() < 1e-3);
+    }
 
     #[test]
     fn day_minutes_are_continuous() {
