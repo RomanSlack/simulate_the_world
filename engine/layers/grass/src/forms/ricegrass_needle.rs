@@ -12,11 +12,11 @@ use std::f32::consts::{PI, TAU};
 /// Rolled bunchgrass leaf: Idaho fescue, the closest measured one (measured-optics.md).
 const THREAD_GREEN: [f32; 3] = [0.085, 0.107, 0.046];
 
-pub const ACHY: Species = Species { code: "ACHY", name: "Indian ricegrass", green: THREAD_GREEN, green_t: 0.058, cured: [0.330, 0.240, 0.118], cured_share: 0.20, head: ACHY_RIPE, leaf_m: 0.26, culm_m: 0.47, width_m: 0.0007, base_r_m: 0.05, lean: [0.10, 0.60], droop: 0.6, crown_r_m: 0.20, leaves: 100, culms: 26, involute: true, head_type: 2 };
-pub const HECO26: Species = Species { code: "HECO26", name: "needle-and-thread", green: THREAD_GREEN, green_t: 0.058, cured: [0.330, 0.235, 0.112], cured_share: 0.10, head: [0.254, 0.253, 0.133], leaf_m: 0.28, culm_m: 0.60, width_m: 0.0010, base_r_m: 0.04, lean: [0.20, 0.95], droop: 0.5, crown_r_m: 0.18, leaves: 80, culms: 6, involute: true, head_type: 3 };
+pub const ACHY: Species = Species { code: "ACHY", name: "Indian ricegrass", green: THREAD_GREEN, green_t: 0.058, cured: [0.330, 0.240, 0.118], cured_share: 0.38, head: ACHY_RIPE, leaf_m: 0.26, culm_m: 0.47, width_m: 0.0007, base_r_m: 0.05, lean: [0.10, 0.60], droop: 0.6, crown_r_m: 0.20, leaves: 100, culms: 12, involute: true, head_type: 2 };
+pub const HECO26: Species = Species { code: "HECO26", name: "needle-and-thread", green: THREAD_GREEN, green_t: 0.058, cured: [0.330, 0.235, 0.112], cured_share: 0.45, head: HECO_RIPE, leaf_m: 0.28, culm_m: 0.60, width_m: 0.0010, base_r_m: 0.04, lean: [0.20, 0.95], droop: 0.5, crown_r_m: 0.18, leaves: 80, culms: 6, involute: true, head_type: 3 };
 
 /// Ripe heads: cream papery glumes (ricegrass), silver glumes and awns (needle-and-thread).
-/// Hue from photos, brightness an estimate. `HECO26.head` is the unripe head of 25 June.
+/// Hue from photos, brightness an estimate. On 25 June both are ripe at 1,400 m (Blaisdell 1958, table 1).
 pub const ACHY_RIPE: [f32; 3] = [0.41, 0.345, 0.235];
 pub const HECO_RIPE: [f32; 3] = [0.42, 0.375, 0.270];
 /// The stalk below the head is still green while the head is already cream (photos).
@@ -28,8 +28,8 @@ const WEATHERED_SHARE: f32 = 0.20;
 /// Days later per metre of climb: 4 days per 122 m (Hopkins, in Vitasse et al. 2018).
 const DAYS_PER_M: f32 = 4.0 / 122.0;
 
-pub const ACHY_EXTRA: Extra = Extra { head_len_m: 0.145, head_width_m: 0.110, nod_rad: 0.15, awn_m: 0.0, spikelets: 34, pheno: [85.0, 145.0, 176.0, 192.0, 225.0], leaf_range_m: [0.05, 0.30], culm_range_m: [0.25, 0.70], stands: &[("Semi-Desert Grassland", 2.5, 0.27), ("Semi-Desert Shrub-Steppe", 1.5, 0.17), ("Big Sagebrush", 1.0, 0.12)] };
-pub const HECO_EXTRA: Extra = Extra { head_len_m: 0.295, head_width_m: 0.235, nod_rad: 0.45, awn_m: 0.130, spikelets: 15, pheno: [80.0, 157.0, 190.0, 205.0, 240.0], leaf_range_m: [0.10, 0.30], culm_range_m: [0.30, 0.91], stands: &[("Semi-Desert Grassland", 2.0, 0.18), ("Big Sagebrush", 1.0, 0.10), ("Semi-Desert Shrub-Steppe", 1.0, 0.10)] };
+pub const ACHY_EXTRA: Extra = Extra { head_len_m: 0.145, head_width_m: 0.110, nod_rad: 0.15, awn_m: 0.0, spikelets: 34, pheno: [76.0, 146.0, 162.0, 179.0, 196.0], leaf_range_m: [0.05, 0.30], culm_range_m: [0.25, 0.70], stands: &[("Semi-Desert Grassland", 2.5, 0.27), ("Semi-Desert Shrub-Steppe", 1.5, 0.17), ("Big Sagebrush", 1.0, 0.12)] };
+pub const HECO_EXTRA: Extra = Extra { head_len_m: 0.295, head_width_m: 0.235, nod_rad: 0.45, awn_m: 0.130, spikelets: 15, pheno: [72.0, 147.0, 160.0, 177.0, 191.0], leaf_range_m: [0.10, 0.30], culm_range_m: [0.30, 0.91], stands: &[("Semi-Desert Grassland", 2.0, 0.18), ("Big Sagebrush", 1.0, 0.10), ("Semi-Desert Shrub-Steppe", 1.0, 0.10)] };
 
 fn lanes(addr: [u32; 3], seed: u32, lane: u32) -> [u32; 4] {
     let a = pcg4d([addr[0], addr[1], addr[2], seed]);
@@ -84,7 +84,7 @@ fn tuft(s: &Species, leaves: u32, culms: u32, size: f32) -> Tuft {
 /// Plant size 0.75 to 1.25, as the engine draws it.
 pub fn achy_tuft(addr: [u32; 3], seed: u32) -> Tuft {
     let h = lanes(addr, seed, 0xac41);
-    tuft(&ACHY, 60 + h[0] % 81, 8 + h[1] % 19 + h[2] % 19, 0.75 + 0.5 * unit(h[3]))
+    tuft(&ACHY, 60 + h[0] % 81, 2 + h[1] % 11 + h[2] % 11, 0.75 + 0.5 * unit(h[3]))
 }
 
 pub fn heco_tuft(addr: [u32; 3], seed: u32) -> Tuft {
@@ -306,11 +306,11 @@ pub fn heco_head(addr: [u32; 3], seed: u32, p: &Phase) -> Head {
 }
 
 /// Mean side area of one head (m^2) on 25 June, the far twin of the grown heads.
-pub const ACHY_HEAD_AREA: f32 = 8.81e-4;
-pub const HECO_HEAD_AREA: f32 = 1.64e-3;
+pub const ACHY_HEAD_AREA: f32 = 8.06e-4;
+pub const HECO_HEAD_AREA: f32 = 1.25e-3;
 /// Mean area of leaves and culms of one tuft seen from straight above (m^2).
-pub const ACHY_TOP_AREA: f32 = 0.0298;
-pub const HECO_TOP_AREA: f32 = 0.0186;
+pub const ACHY_TOP_AREA: f32 = 0.0153;
+pub const HECO_TOP_AREA: f32 = 0.0163;
 
 /// Areas of one tuft seen from the side and from above: (leaves, stalks, heads), m^2, for its
 /// mean blade: the engine's length 0.38 to 1.22, width 0.6 to 1.3, taper 1 - t^3.
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn needle_awns_match_the_sources() {
-        let p = phase(&HECO_EXTRA, JUNE25, 1400.0);
+        let p = phase(&HECO_EXTRA, 146.0, 1400.0);
         let ripe = Phase { out: 1.0, ripe: 1.0, shed: 0.0, cured: 0.3 };
         let awn = |h: &Head| -> Vec<(f32, f32)> {
             // (arc length, distance end to end) of each awn
@@ -459,13 +459,13 @@ mod tests {
     fn calendar() {
         let (a, h) = (phase(&ACHY_EXTRA, JUNE25, 1400.0), phase(&HECO_EXTRA, JUNE25, 1400.0));
         println!("25 June: {a:?} {h:?}");
-        assert!(a.out == 1.0 && a.ripe > 0.7 && h.out == 1.0 && h.ripe < 0.35);
+        assert!(a.out == 1.0 && a.ripe == 1.0 && h.out == 1.0 && h.ripe == 1.0);
         assert!((a.cured - ACHY.cured_share).abs() < 0.03 && (h.cured - HECO26.cured_share).abs() < 0.03);
-        // needle-and-thread at 1,400 m: silver and still awned in early July, bare glumes in August
-        let j = phase(&HECO_EXTRA, 191.0, 1400.0);
-        assert!(j.ripe > 0.8 && j.shed < 0.4 && phase(&HECO_EXTRA, 222.0, 1400.0).shed == 1.0);
+        // needle-and-thread at 1,400 m: silver and still awned in mid June, bare glumes in mid July
+        let j = phase(&HECO_EXTRA, 162.0, 1400.0);
+        assert!(j.ripe > 0.8 && j.shed < 0.4 && phase(&HECO_EXTRA, 192.0, 1400.0).shed == 1.0);
         // later upslope, by Hopkins' rule
-        let up = phase(&HECO_EXTRA, 191.0 + 13.1148, 1800.0);
+        let up = phase(&HECO_EXTRA, 162.0 + 13.1148, 1800.0);
         assert!((up.ripe - j.ripe).abs() < 1e-3);
         let c = heco_head_color(JUNE25, 1400.0);
         for k in 0..3 {

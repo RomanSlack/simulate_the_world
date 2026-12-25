@@ -20,7 +20,7 @@ pub const CAAQ: Species = Species { code: "CAAQ", name: "water sedge", green: WE
 pub const CAUT: Species = Species { code: "CAUT", name: "beaked sedge", green: YELLOW_GREEN, green_t: 0.06, cured: TAWNY, cured_share: -0.85, head: [0.136, 0.153, 0.054], leaf_m: 0.52, culm_m: 0.80, width_m: 0.0070, base_r_m: 0.13, lean: [0.08, 0.50], droop: 0.9, crown_r_m: 0.29, leaves: 96, culms: 2, involute: false, head_type: 1 };
 pub const CANE2: Species = Species { code: "CANE2", name: "Nebraska sedge", green: BLUE_GREEN, green_t: 0.06, cured: TAWNY, cured_share: -0.85, head: [0.088, 0.101, 0.064], leaf_m: 0.40, culm_m: 0.50, width_m: 0.0060, base_r_m: 0.11, lean: [0.12, 0.55], droop: 0.8, crown_r_m: 0.24, leaves: 80, culms: 2, involute: false, head_type: 1 };
 /// Replaces today's entry: shorter and fewer culms, the rest is inside the measured range.
-pub const CAGE2: Species = Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.088, 0.110, 0.040], green_t: 0.06, cured: [0.26, 0.19, 0.081], cured_share: -0.85, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.26, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.16, leaves: 48, culms: 5, involute: false, head_type: 1 };
+pub const CAGE2: Species = Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.088, 0.110, 0.040], green_t: 0.06, cured: [0.26, 0.19, 0.081], cured_share: -0.85, head: [0.107, 0.115, 0.044], leaf_m: 0.29, culm_m: 0.26, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.16, leaves: 48, culms: 5, involute: false, head_type: 1 };
 pub const DECE: Species = Species { code: "DECE", name: "tufted hairgrass", green: FESCUE, green_t: 0.06, cured: TAWNY, cured_share: -0.60, head: [0.230, 0.180, 0.115], leaf_m: 0.24, culm_m: 0.70, width_m: 0.0022, base_r_m: 0.07, lean: [0.20, 0.85], droop: 0.7, crown_r_m: 0.17, leaves: 128, culms: 14, involute: false, head_type: 2 };
 pub const ELTR7: Species = Species { code: "ELTR7", name: "slender wheatgrass", green: [0.095, 0.130, 0.053], green_t: 0.10, cured: TAWNY, cured_share: -0.30, head: [0.150, 0.165, 0.080], leaf_m: 0.23, culm_m: 0.60, width_m: 0.0050, base_r_m: 0.05, lean: [0.15, 0.60], droop: 0.8, crown_r_m: 0.13, leaves: 36, culms: 9, involute: false, head_type: 1 };
 
@@ -376,7 +376,7 @@ mod tests {
             for c in 0..3 {
                 let mean = SPIKE[k][c] * w + ALL[k].green[c] * (1.0 - w);
                 println!("{} head {c}: {mean:.3} (spikes {w:.2})", ALL[k].code);
-                assert!(k == 3 || (mean / ALL[k].head[c] - 1.0).abs() < 0.03, "{} {c}: {mean} {}", ALL[k].code, ALL[k].head[c]);
+                assert!((mean / ALL[k].head[c] - 1.0).abs() < 0.03, "{} {c}: {mean} {}", ALL[k].code, ALL[k].head[c]);
             }
         }
     }
