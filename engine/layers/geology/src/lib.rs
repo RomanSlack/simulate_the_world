@@ -13,6 +13,8 @@
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
 pub mod niche;
+#[cfg(test)]
+mod rock_grain;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 
 use std::path::{Path, PathBuf};

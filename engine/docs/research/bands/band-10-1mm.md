@@ -77,7 +77,7 @@ The hook compiles in the merged `rock.slang` (`rock_material_main` 384 to 391 KB
 
 ## Not done
 
-Cost on a GPU is not measured. By count: 24 cells, 48 `pcg3d` and 24 `exp` per pixel closer than about 0.9 m, against 48 cells for the six block levels. Cleavage flashes (single feldspar faces that light up) need a roughness per pixel in the resolve. No quartzite, limestone or argillite surface has been measured at this scale here.
+Cost on a GPU is not measured. By count, per pixel: 8 cells (16 `pcg3d`, 8 `exp`) from 1.8 to 0.9 m, 16 to 0.45 m, 24 closer; nothing beyond 1.8 m. The six block levels take 48. Cleavage flashes (single feldspar faces that light up) need a roughness per pixel in the resolve. No quartzite, limestone or argillite surface has been measured at this scale here.
 
 ## Sources
 
