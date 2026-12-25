@@ -14,7 +14,7 @@ fn product() -> Option<Rivers> {
 
 /// "The water surface never rises downstream along a reach chain": within a segment and across
 /// the joint to the next record. Heights are ellipsoidal, so a level pool may rise by the geoid's
-/// slope, 2 cm. The v2 bake has one joint that jumps 0.26 m (found by fu-water).
+/// slope, 2 cm.
 #[test]
 fn water_never_runs_uphill() {
     let Some(r) = product() else { return };
@@ -24,7 +24,7 @@ fn water_never_runs_uphill() {
     println!("{} segments, largest rise {rise} m; {} joints, rising: {up:?} m", r.segments.len(), joints.len());
     assert!(joints.len() > r.segments.len() * 9 / 10, "only {} joints found", joints.len());
     assert!(rise < 0.02, "a segment rises {rise} m");
-    assert!(up.len() <= 1, "water steps up at {} joints: {up:?} m", up.len());
+    assert!(up.is_empty(), "water steps up at {} joints: {up:?} m", up.len());
 }
 
 /// "The network is connected: every wet reach drains to a mouth." Downstream links stay inside
