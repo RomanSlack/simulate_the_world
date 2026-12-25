@@ -286,15 +286,6 @@ float patch_f(float2 f, float foot_units, uint salt)
 
 // ------------------------------------------------------------------ grass.place
 
-// Whether a ball (camera-relative centre, m) reaches into the picture. The side planes are
-// row 3 -+ row 0 or 1 of the view-projection; their length grows with the zoom.
-bool ball_in_view(float3 c, float radius)
-{
-    float4 cp = mul(fr.view_proj, float4(c, 1.0));
-    float2 len = sqrt(1.0 + float2(dot(fr.view_proj[0].xyz, fr.view_proj[0].xyz), dot(fr.view_proj[1].xyz, fr.view_proj[1].xyz)));
-    return cp.w > -radius && all(abs(cp.xy) < cp.w + radius * len);
-}
-
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void place_cs(uint3 tid : SV_DispatchThreadID)
@@ -482,7 +473,10 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             }
             float reach = sage ? .40 * hs : fallen ? length(span) + .4 : forest ? .74 * hs : (max(S.shape.x, S.shape.y) * hs + S.lean.w);
             float3 c = to_ecef(loc + float3(0.0, 0.0, 0.5 * reach) - fr.cam_local.xyz);
-            bool vis = ball_in_view(c, reach * 1.4); // blades end within 1.27 of it, laid flat or not; the rest for the gust
+            // frustum: sphere of radius `reach` against the clip planes
+            float4 cp = mul(fr.view_proj, float4(c, 1.0));
+            float rr = reach * 1.2;
+            bool vis = cp.w > -rr && cp.x > -cp.w - rr * 3.0 && cp.x < cp.w + rr * 3.0 && cp.y > -cp.w - rr * 3.0 && cp.y < cp.w + rr * 3.0;
             if (alive && vis)
             {
                 // LOD and footprint prefilter (ADR 0010, v12): no element narrower than
@@ -627,7 +621,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     uint pick = (h.z >> 16u) & 255u;
     uint q = pick < sh.x ? 0u : pick < sh.x + sh.y ? 1u : pick < sh.x + sh.y + sh.z ? 2u : pick < sh.x + sh.y + sh.z + sh.w ? 3u : 99u;
     if (q == 99u && pick < sh.x + sh.y + sh.z + sh.w + uint(round(eco_near.Load(int3(t + int2(0, fr.eco.x), 0)).x * 255.0))) q = 4u;
-    if (q == 99u) return;
+    if (q == 99u || (h.w >> 16u) > 200u * patch_density256(patch8(absu, 0x7a11u))) return;
     // bilinear ground (height above the anchor, exclusion)
     float2 g = float2(u) / float(FAR_UNITS) + float(FAR_N / 2);
     if (any(g < 0.0) || any(g > float(FAR_N) - 1.01)) return;
@@ -641,22 +635,16 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     // thin with distance as the rows compress; every survivor fades, none pops
     float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
     float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
-    if (fade < .02) return;
-    // wisp_vertex: a stalk is at most 1.18 culms long, a leaf fan 1.2 leaves, tilted up to 46 degrees
-    int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
-    float hs = 1.0 + float(growth) * (.72 / 128.);
-    Species S = species[profiles[q].ids[(h.z & 3u) == 3u ? 2u : 0u]];
-    float tall = max(1.18 * S.shape.y, 1.2 * S.shape.x) * hs;
-    if (!ball_in_view(pos + fr.basis_u.xyz * (.5 * tall), .76 * tall + .3)) return;
-    // the costliest test last: 16 hashes
-    if ((h.w >> 16u) > 200u * patch_density256(patch8(absu, 0x7a11u))) return;
+    float4 cp = mul(fr.view_proj, float4(pos, 1.0));
+    if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
     uint slot;
     InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
     if (slot >= CAPACITY) return;
+    int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
     uint pc = uint(clamp(int(patch8(absu, 0x3c5eu)) - 3 * growth / 4, 0, 255));
     Clump o;
     o.pos = float4(pos, fade);
-    o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint(hs));
+    o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint(1.0 + float(growth) * (.72 / 128.)));
     clumps[3u * CAPACITY + slot] = o;
 }
 
