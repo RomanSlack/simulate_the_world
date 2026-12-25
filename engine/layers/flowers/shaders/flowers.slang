@@ -508,7 +508,8 @@ Targets drift_fs(FsIn i)
     float vg = hit * tg / all_t;
     float cover = vf + vg;
     // the ground and low grass under a leafy stand get less light, near and far
-    float shade = reach * (1.0 - exp(-0.7 * lai));
+    // Capped: uncapped it left near black patches on far slopes (olympus-air, 2026-12-25).
+    float shade = reach * min(1.0 - exp(-0.7 * lai), 0.2);
     if (max(cover * far, shade) < 0.001)
         return o;
     cover = max(cover, 1e-6);

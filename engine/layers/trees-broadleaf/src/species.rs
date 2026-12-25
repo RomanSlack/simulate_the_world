@@ -128,7 +128,10 @@ pub const BIGTOOTH_MAPLE: u8 = 7;
 pub const WATER_BIRCH: u8 = 8;
 pub const CHOKECHERRY: u8 = 9;
 
-pub const SPECIES: [Species; 10] = [
+/// Appended last: subalpine shores and wet meadows (`shore`, ADR 0107).
+pub const DRUMMOND_WILLOW: u8 = SPECIES.len() as u8 - 1;
+
+pub const SPECIES: [Species; 11] = [
     // Populus fremontii: 12 to 25 m (Silvics: 40 to 80 ft; mature trees on Wasatch creeks
     // 15 to 25 m), broad open flat-topped crown,
     // a short massive trunk forking low into a few spreading limbs; deltoid coarse-toothed
@@ -459,6 +462,39 @@ pub const SPECIES: [Species; 10] = [
         blade_at: 0.52,
         bark: [0.12, 0.10, 0.085],
         furrow: 0.1,
+    },
+    // Salix drummondiana, the common subalpine shore willow of the Wasatch (with S. boothii):
+    // many-stemmed rounded shrubs 1.5 to 4 m; elliptic 4 to 8 cm blades, dark green above,
+    // silvery below; twigs dark red-brown (Flora of North America 7; FEIS). Leaf optics:
+    // estimate, not measured.
+    Species {
+        name: "Drummond willow",
+        symbol: "SADR",
+        height_m: (1.4, 3.6),
+        crown_w_over_h: 1.05,
+        crown_base: 0.03,
+        crown_top_exp: 2.2,
+        fork: 0.2,
+        stems: (8, 14),
+        stem_spread: 0.35,
+        scaffolds: (2, 3),
+        scaffold_deg: 30.0,
+        child_deg: 34.0,
+        children: 4,
+        levels: 2,
+        droop: 0.0,
+        dbh_over_h: 0.022,
+        crown_lai: 3.4,
+        leaf: LeafShape::Leaflet,
+        leaf_len: 0.15,
+        leaf_refl: [0.050, 0.082, 0.032],
+        leaf_trans: [0.062, 0.104, 0.008],
+        leaf_under: [0.125, 0.155, 0.105],
+        blade_m: 0.062,
+        blade_w: 0.34,
+        blade_at: 0.48,
+        bark: [0.11, 0.07, 0.05],
+        furrow: 0.05,
     },
 ];
 
