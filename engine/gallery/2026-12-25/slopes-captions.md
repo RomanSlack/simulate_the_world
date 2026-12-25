@@ -1,0 +1,2 @@
+- `slopes-01-cover.jpg`: live engine (L40S), Olympus from the air before and after the slope cover (ADR 0104, over terrain-b's rock).
+- `slopes-02-vv014-lower.jpg`: live engine (L40S) lower slopes at the vv014 pose before and after, with the photo.

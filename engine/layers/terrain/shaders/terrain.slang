@@ -450,9 +450,11 @@ struct DrawUniforms
     float4 bed[2];      // relative ECEF to local displacement UV
     int4 cam_units;     // projection camera ECEF, 2^-8 m units (floor); w: 1 slope_cover on (ADR 0104)
     float4 cam_sub;     // and its fraction
+    float4 drain;       // drainage window: origin (s, t) - 1/2, scale to uv, face (-1: none)
 };
 
 [[vk::binding(7, 0)]] Texture2D<float4> snow_bed;
+[[vk::binding(8, 0)]] Texture2D<float4> drainage; // drainage.rs: log2 area / 16, relief, downhill (east, north)
 [[vk::binding(0, 0)]] ConstantBuffer<DrawUniforms> du;
 [[vk::binding(1, 0)]] StructuredBuffer<SlotInfo> slots;
 [[vk::binding(2, 0)]] StructuredBuffer<float4> instances; // (anchor - camera in ECEF, slot as bits)
@@ -478,6 +480,7 @@ struct VsOut
     float4 auv : AUV;   // albedo atlas texel coordinates at level V + 2 (xy) and V + 1 (zw)
     float morph : MORPH; // CDLOD morph factor: blends the two albedo levels like the geometry
     nointerpolation float2 ahave : AHAVE; // which albedo levels are present
+    float2 duv : DUV;   // drainage window coordinates (outside 0..1: neutral)
     float2 lc : LCOORD;   // terrain-0026: position in the cluster, level-V cells (0..8)
     nointerpolation float3 t1 : TANA; // terrain-0026: the normal tile's frame (ECEF), tile
     nointerpolation float3 t2 : TANB; //   texel origin and levels baked (0: no tile)
@@ -593,6 +596,9 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     vo.morph = morph;
     vo.auv = float4(si.alb0.xy + float2(ab) * si.alb0.z, si.alb1.xy + float2(ab) * si.alb1.z);
     vo.ahave = float2(si.alb0.w, si.alb1.w);
+    vo.duv = float(face) == du.drain.w
+        ? (si.anchor.xy0.xy - du.drain.xy + float2(float(di), float(dj)) * 2.3283064365386963e-10) * du.drain.z
+        : float2(-9.0, -9.0);
     vo.rel = to_ecef(face, lb + lh * h) + inst.xyz;
     if (fallback && (si.lat.z < 22u || dot(vo.rel,vo.rel) < 4.))
     {
@@ -706,12 +712,16 @@ float4 fs_color(VsOut i, float3 n)
         float4 a = albedo_atlas.SampleLevel(albedo_sampler, i.auv.xy * inv, 0.0);
         if (i.ahave.y > 0.5)
             a = lerp(a, albedo_atlas.SampleLevel(albedo_sampler, i.auv.zw * inv, 0.0), saturate(i.morph));
-        float3 rho = band_rgb(a.rgb);
+        float3 rho = bands_to_rgb(a.rgb);
         if (du.cam_units.w != 0)
         {
             // grazing views: detail down to 0.4 of the long axis, the temporal pass resolves the rest
             float foot = max(min(fx, fy), 0.4 * max(fx, fy));
-            rho = slope_cover(rho, a.rgb, i.rel + du.eye.xyz, du.cam_units.xyz, du.cam_sub.xyz, n, up, normalize(du.sun.xyz), i.h_abs, foot);
+            // drainage window, faded to neutral over its last tenth
+            float2 e = 0.5 - abs(i.duv - 0.5);
+            float dw = smoothstep(0.0, 0.1, min(e.x, e.y));
+            float4 dr = drainage.SampleLevel(albedo_sampler, i.duv, 0.0);
+            rho = slope_cover(rho, a.rgb, float4(dr.xy, dr.zw * 2.0 - 1.0), dw, i.rel + du.eye.xyz, du.cam_units.xyz, du.cam_sub.xyz, n, up, normalize(du.sun.xyz), i.h_abs, foot);
         }
         albedo = lerp(albedo, rho, a.a);
     }

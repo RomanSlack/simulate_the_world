@@ -891,6 +891,7 @@ impl TerrainGpu {
         let t0 = Instant::now();
         self.frame += 1;
         let frame = self.frame;
+        self.update_drainage(gpu, graph, t, cam);
         let mut out = GpuFrame::default();
         self.jobs.clear();
         let mut gs = self.gsel.take().expect("TerrainGpu::new_gpu_driven");
