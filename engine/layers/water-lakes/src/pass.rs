@@ -10,6 +10,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3};
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
 
+use crate::mirror::{self, Anchor};
 use crate::wave_pass::{WAVES_RANGE_M, WaveGpu, WavesPass};
 use crate::waves::{Spectrum, WaveField, WaveInput, WaveTime};
 use crate::{LakeBody, Region};
@@ -75,6 +76,11 @@ struct LakeFrame {
     inlet_flow: [[f32; 4]; 5],
     rain: [f32; 4],
     rain_origin: [f32; 4],
+    /// Off-screen mirror (src/mirror.rs): camera minus its anchor (ECEF axes, m), 1 when built;
+    /// east and north at the anchor.
+    mirror_rel: [f32; 4],
+    mirror_e: [f32; 4],
+    mirror_n: [f32; 4],
 }
 
 #[repr(C)]
@@ -233,6 +239,10 @@ struct Shared {
     /// Per-term dump (`STW_LAKES_TERMS=WxH,DIR`): 2 x float4 per pixel, or 32 bytes when off.
     terms: wgpu::Buffer,
     vis_rule: wgpu::Buffer,
+    mirror: wgpu::Texture,
+    mirror_view: wgpu::TextureView,
+    shore: wgpu::Texture,
+    shore_view: wgpu::TextureView,
 }
 
 const SCENE: ResourceId = ResourceId::Transient("water_lakes.before_surface");
@@ -285,6 +295,9 @@ type FetchPending = ((u32, i64), std::sync::mpsc::Receiver<Vec<(usize, usize, Ve
 /// Key of a field being built and the channel its result arrives on.
 type PendingField = ((u32, u32, i64), std::sync::mpsc::Receiver<BuiltField>);
 
+/// Anchor and sun of a mirror being built and the channel its texels arrive on.
+type MirrorPending = ((Anchor, DVec3), std::sync::mpsc::Receiver<(Vec<u16>, Vec<f32>)>);
+
 /// The handle the app keeps (per-frame inputs).
 pub struct Lakes {
     shared: Rc<Shared>,
@@ -309,6 +322,11 @@ pub struct Lakes {
     fetch_pending: std::cell::RefCell<Option<FetchPending>>,
     /// Per-term radiance dump (debug, `STW_LAKES_TERMS`).
     terms_dump: std::cell::RefCell<Option<TermsDump>>,
+    /// Terrain behind the off-screen mirror (`set_terrain`), its anchor and sun, and the one
+    /// being built.
+    terrain: Option<Arc<stw_terrain::Terrain>>,
+    mirror: std::cell::Cell<Option<(Anchor, DVec3)>>,
+    mirror_pending: std::cell::RefCell<Option<MirrorPending>>,
 }
 
 /// Per-term radiance dump for the lod-pair diagnosis (`STW_LAKES_TERMS=WxH,DIR`, W x H the
@@ -660,6 +678,7 @@ fn wind_vector(b: &LakeBody, utc_hour: f64) -> [f64; 2] {
         (ov[0], ov[1])
     } else {
         let (sp, to) = crate::wind::june_wind(crate::wind::lake_key(b), utc_hour);
+        let sp = sp * crate::wind::shelter(crate::wind::lake_key(b));
         (sp * to.sin(), sp * to.cos())
     };
     [e, n]
@@ -669,7 +688,7 @@ fn body_wind([e, n]: [f64; 2], fetch: &[f32; crate::FETCH_DIRS]) -> [f32; 4] {
     let envf = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
     let sp = e.hypot(n);
     let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
-    let factor = crate::wind::fetch_factor(sp, fetch[d].max(1.0) as f64) * envf("STW_LAKES_MSS_SCALE").unwrap_or(1.0);
+    let factor = crate::wind::fetch_factor(sp, fetch[d].max(1.0) as f64) * crate::wind::calm(sp) * envf("STW_LAKES_MSS_SCALE").unwrap_or(1.0);
     [e as f32, n as f32, envf("STW_LAKES_SURFACTANT").unwrap_or(0.0) as f32, factor as f32]
 }
 
@@ -746,6 +765,12 @@ impl Lakes {
                 tex(13, T::Float { filterable: true }),
                 tex(14, T::Float { filterable: true }),
                 tex(15, T::Float { filterable: true }),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 16,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Texture { sample_type: T::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false },
+                    count: None,
+                },
                 wgpu::BindGroupLayoutEntry { binding: 5, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(6, T::Float { filterable: false }),
                 wgpu::BindGroupLayoutEntry {
@@ -762,6 +787,7 @@ impl Lakes {
                 },
                 wgpu::BindGroupLayoutEntry { binding: 9, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(10, T::Float { filterable: true }),
+                tex(17, T::Float { filterable: true }),
                 wgpu::BindGroupLayoutEntry {
                     binding: 12,
                     visibility: vis,
@@ -890,7 +916,32 @@ impl Lakes {
         });
         let vis_rule = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water_lakes.vis_rule"), size: std::mem::size_of_val(&VIS_RULE) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         gpu.queue.write_buffer(&vis_rule, 0, bytemuck::cast_slice(&VIS_RULE));
-        let scene = std::env::var_os("STW_LAKES_SCENE").is_some();
+        // Reflections of the scene (ADR 0099): on unless STW_LAKES_SCENE=0.
+        let scene = std::env::var("STW_LAKES_SCENE").map_or(true, |v| v != "0");
+        let mirror = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water_lakes.mirror"),
+            size: wgpu::Extent3d { width: mirror::COLS as u32, height: mirror::ROWS as u32, depth_or_array_layers: 2 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let shore = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water_lakes.shore"),
+            size: wgpu::Extent3d { width: mirror::SHORE_N as u32, height: mirror::SHORE_N as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let shore_view = shore.create_view(&Default::default());
+        let mirror_view = mirror.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let ridge = scene.then(|| {
             let hdr = graph.resources().texture(COLOR_HDR);
             dev.create_texture(&wgpu::TextureDescriptor {
@@ -899,7 +950,7 @@ impl Lakes {
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, view_formats: &[], texture_binding_view_dimension: None,
             })
         });
-        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule });
+        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule, mirror, mirror_view, shore, shore_view });
         if scene {
             let hdr = graph.resources().texture(COLOR_HDR);
             let desc = stw_render_core::TransientDesc::Texture {
@@ -909,7 +960,12 @@ impl Lakes {
             graph.declare_transient(SCENE, desc);
             graph.add_pass(Box::new(LakeScene));
         }
-        Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
+        Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg), terrain: None, mirror: Default::default(), mirror_pending: Default::default() })
+    }
+
+    /// The terrain lakes mirror where the screen does not show it (src/mirror.rs).
+    pub fn set_terrain(&mut self, t: Arc<stw_terrain::Terrain>) {
+        self.terrain = Some(t);
     }
 
     /// Pre-water HDR color with the same projection and depth as the terrain.
@@ -1030,6 +1086,7 @@ impl Lakes {
         let s = f.sun_dir;
         u.sun = [s.x as f32, s.y as f32, s.z as f32, f.sun_vis as u32 as f32];
         self.set_waves(gpu, f, lat, lon, &mut u);
+        self.set_mirror(gpu, f, &mut u);
         if let Some(t) = self.terms_dump.borrow_mut().as_mut() {
             u.wave_var1[2] = t.w as f32;
             u.wave_var1[3] = t.step(gpu, &self.shared.terms) as f32;
@@ -1064,6 +1121,82 @@ impl Lakes {
 }
 
 impl Lakes {
+    /// Water point whose surroundings the mirror holds: of the points 6 m to 6 km ahead of
+    /// the camera, snapped to planet-fixed grids (at most a quarter of the distance), the first in a
+    /// body with the bed under its level. A function of the pose alone.
+    fn mirror_anchor(&self, t: &stw_terrain::Terrain, f: &LakeFrameInput) -> Option<Anchor> {
+        let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+        let east = DVec3::new(-lon.sin(), lon.cos(), 0.0);
+        let north = up.cross(east);
+        let fwd = (f.view_proj.inverse() * glam::DVec4::new(0., 0., 1., 1.)).truncate();
+        let h = glam::DVec2::new(fwd.dot(east), fwd.dot(north)).normalize_or(glam::DVec2::Y);
+        let k = 6_371_000.0;
+        (0..32).find_map(|i| {
+            let d = 6.0 * 1.25f64.powi(i);
+            let cell = (d * 0.25).log2().floor().exp2() / k;
+            let (la, lo) = (((lat + h.y * d / k) / cell).round() * cell, ((lon + h.x * d / (k * lat.cos())) / cell).round() * cell);
+            let r = &self.region;
+            let (y, x) = ((r.north - la.to_degrees()) / r.step_deg, (lo.to_degrees() - r.west) / r.step_deg);
+            if !(y >= 0.0 && x >= 0.0 && y < r.rows as f64 && x < r.cols as f64) {
+                return None;
+            }
+            let id = r.body[y as usize * r.cols + x as usize];
+            let body = r.bodies.iter().find(|b| b.id == id)?;
+            let a = Anchor { lat: la, lon: lo, level: body.level_m + body.monthly_anomaly_m[(f.month.clamp(1, 12) - 1) as usize] };
+            let level = a.level;
+            (t.height_at(a.lat.to_degrees(), a.lon.to_degrees(), 19).0 < level - 0.02).then_some(a)
+        })
+    }
+
+    /// Rebuild the off-screen mirror on a worker when its water point or the sun moves; keep
+    /// drawing the old one (parallax-corrected) until the new one arrives.
+    fn set_mirror(&self, gpu: &GpuContext, f: &LakeFrameInput, u: &mut LakeFrame) {
+        let Some(t) = self.terrain.as_ref().filter(|_| self.shared.scene) else { return };
+        let mut pending = self.mirror_pending.borrow_mut();
+        if let Some((key, rx)) = pending.as_ref()
+            && let Ok((texels, shore)) = rx.try_recv()
+        {
+            let bpr = mirror::COLS as u32 * 8;
+            gpu.queue.write_texture(
+                self.shared.mirror.as_image_copy(),
+                bytemuck::cast_slice(&texels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(mirror::ROWS as u32) },
+                self.shared.mirror.size(),
+            );
+            let half: Vec<u16> = shore.iter().map(|&x| mirror::half(x)).collect();
+            gpu.queue.write_texture(
+                self.shared.shore.as_image_copy(),
+                bytemuck::cast_slice(&half),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(mirror::SHORE_N as u32 * 2), rows_per_image: Some(mirror::SHORE_N as u32) },
+                self.shared.shore.size(),
+            );
+            self.mirror.set(Some(*key));
+            *pending = None;
+        }
+        if pending.is_none()
+            && let Some(a) = self.mirror_anchor(t, f)
+            && self.mirror.get().is_none_or(|(b, s)| a != b || s.distance(f.sun_dir) > 0.02)
+        {
+            let (t, sun) = (t.clone(), f.sun_dir);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let up = stw_planet_shape::normal_from_geodetic(a.lat, a.lon);
+                let east = DVec3::new(-a.lon.sin(), a.lon.cos(), 0.0);
+                let _ = tx.send((mirror::build(&t, &a, [sun.dot(east), sun.dot(up.cross(east)), sun.dot(up)]), mirror::shore(&t, &a)));
+            });
+            *pending = Some(((a, sun), rx));
+        }
+        if let Some((a, _)) = self.mirror.get() {
+            let up = stw_planet_shape::normal_from_geodetic(a.lat, a.lon);
+            let e = DVec3::new(-a.lon.sin(), a.lon.cos(), 0.0);
+            let d = f.camera_ecef - stw_planet_shape::geodetic_to_ecef(a.lat, a.lon, a.level);
+            u.mirror_rel = d.as_vec3().extend(1.0).to_array();
+            u.mirror_e = e.as_vec3().extend((1.0 / (mirror::SHORE_N as f64 * mirror::SHORE_CELL_M)) as f32).to_array();
+            u.mirror_n = up.cross(e).as_vec3().extend(0.0).to_array();
+        }
+    }
+
     /// Explicit waves: picks the nearest body within `WAVES_RANGE_M` (none when
     /// `STW_LAKES_WAVES=0` or the wind is under 1 m/s), rebuilds its field when the body or
     /// the body table's wind changes, and writes the wave uniforms. The wave time is the
@@ -1095,7 +1228,7 @@ impl Lakes {
         let vector = wind_vector(body, f.utc_hour);
         let [e, n] = vector.map(|v| v as f32 as f64);
         let sp = e.hypot(n);
-        if !on || dist > WAVES_RANGE_M || sp < 1.0 {
+        if !on || dist > WAVES_RANGE_M || sp < 0.5 {
             wg.active.set(0);
             return;
         }
@@ -1213,6 +1346,8 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 15, resource: tv(self.cloud.map_or(&sh.cov_tex, |id| res.view(id))) },
                     wgpu::BindGroupEntry { binding: 14, resource: tv(ridge.as_ref().unwrap_or(&sh.cov_tex)) },
                     wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
+                    wgpu::BindGroupEntry { binding: 16, resource: tv(&sh.mirror_view) },
+                    wgpu::BindGroupEntry { binding: 17, resource: tv(&sh.shore_view) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
             });
