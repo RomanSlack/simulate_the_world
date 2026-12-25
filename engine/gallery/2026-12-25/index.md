@@ -38,3 +38,5 @@
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
 # 2026-12-25
 
+- `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
+- `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
