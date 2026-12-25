@@ -32,7 +32,8 @@ uint3 pcg3(uint3 v)
 }
 float3 u3(uint3 h) { return float3(h >> 8u) / 16777216.0; }
 
-float cover_at(float2 c)
+// d50: median stone, 0.13 m on small rubble to 0.35 m where blocks lie.
+float cover_at(float2 c, out float d50)
 {
     float2 u = c - 0.5, f = floor(u), t = u - f;
     int2 a = int2(f);
@@ -43,6 +44,7 @@ float cover_at(float2 c)
         float2 w = lerp(1.0 - t, t, float2(o));
         v += w.x * w.y * cover_map.Load(int3((a + o) & (MAP - 1), 0));
     }
+    d50 = lerp(0.13, 0.35, v.y / max(v.x + v.y, 1e-3));
     return 1.0 - (1.0 - v.x) * (1.0 - 0.8 * v.y);
 }
 
@@ -97,7 +99,8 @@ Rough scree(float4 pos)
         return o;
     // stones that still have a few pixels are drawn as geometry: only what is smaller is here
     float fp = length(p) * F.up.w / max(dot(n, -normalize(p)), 0.3);
-    float c = cover_at(float2(F.jac_i.w, F.jac_j.w) + off) * smoothstep(0.008, 0.03, fp) * (1.0 - smoothstep(0.8, 1.0, rim));
+    float d50;
+    float c = cover_at(float2(F.jac_i.w, F.jac_j.w) + off, d50) * smoothstep(0.008, 0.03, fp) * (1.0 - smoothstep(0.8, 1.0, rim));
     c *= smoothstep(0.62, 0.74, dot(n, F.up.xyz)); // loose rock does not hold on the walls beside it
     if (c <= 0.02)
         return o;
@@ -112,6 +115,7 @@ Rough scree(float4 pos)
         // two sizes that slide with distance; past 1 m they are heaps of stones, ever flatter
         float lw = base + float(k), x = lw - lod;
         float g = saturate(x) * saturate(2.0 - x) * saturate(0.25 * (13.0 - lw));
+        g *= saturate(3.6 * d50 / exp2(lw - 8.0)); // a cell of many stones shows only what they do not average out
         uint3 h;
         float edge;
         stone_at(q, u - fl, uint(clamp(lw, 1.0, 13.0)), h, edge);
