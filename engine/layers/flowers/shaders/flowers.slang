@@ -520,7 +520,8 @@ Targets drift_fs(FsIn i)
     float vg = hit * tg / all_t;
     float cover = vf + vg;
     // Far ground is a satellite mean: its brightness already holds the leaves and their shade.
-    // Painting a closed carpet over it in the leaves' own dark green drew a black patch on Olympus.
+    // Leaves in their own dark green darken it twice, and beside rock the resolve's unmixing
+    // (rock_unmix.slang) makes more of any darkening.
     float own = tn.w > 0.5 ? 1.0 - smoothstep(OWN_LEVEL.x, OWN_LEVEL.y, d) : 1.0;
     // near, the ground and low grass under a leafy stand get less light
     float shade = own * reach * (1.0 - exp(-0.7 * lai));
