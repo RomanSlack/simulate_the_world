@@ -10,6 +10,7 @@ description = "Surface detail and BRDFs: prefiltered procedural albedo, micro-re
 wgpu = { workspace = true, features = ["spirv"] }
 glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
+rayon.workspace = true
 pollster.workspace = true
 stw-render-core = { path = "../render-core" }
 stw-core-coords = { path = "../core-coords" }

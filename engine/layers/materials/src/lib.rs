@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat3, DVec3};
+use rayon::prelude::*;
 use stw_core_coords::{CameraState, view_proj_rte_f64};
 use stw_planet_shape::{ecef_to_geodetic, geodetic_to_ecef, normal_from_geodetic};
 use stw_procgen_core::LayerSeed;
@@ -298,25 +299,28 @@ fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
     use stw_ecology::{CommunityField, PageSet, landcover};
     let page = CommunityField::default_dir().join("S18.pages");
     let state = PageSet::read(&page).map_err(|e| eprintln!("stw: steppe without land cover: {}: {e}", page.display())).ok()?;
-    let mut wet = Vec::new();
-    match stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()) {
+    let wet: Vec<landcover::Wet> = match stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()) {
         Ok(r) => {
             let (o, e, n) = r.plane_frame();
             let face = state.keys.first()?.0 as u8;
-            for s in &r.segments {
+            let along = |s: &stw_water_rivers::SegmentGpu| {
                 let (a, b) = (glam::DVec2::new(s.a[0] as f64, s.a[1] as f64), glam::DVec2::new(s.a[2] as f64, s.a[3] as f64));
                 let k = ((b - a).length() / 25.0).ceil().max(1.0) as usize;
-                for q in 0..k {
+                // ground watered on each side: 35 m by a brook, about 300 m by the Jordan
+                let reach = ((35.0 + 18.0 * s.half_width() as f64) / 35.0).min(10.0);
+                (0..k).map(move |q| {
                     let x = a.lerp(b, (q as f64 + 0.5) / k as f64);
                     let c = lattice_ij(face, o + e * x.x + n * x.y) / 16384.0;
-                    // ground watered on each side: 35 m by a brook, about 300 m by the Jordan
-                    let reach = ((35.0 + 18.0 * s.half_width() as f64) / 35.0).min(10.0);
-                    wet.push(landcover::Wet { at: [c.x, c.y], reach });
-                }
-            }
+                    landcover::Wet { at: [c.x, c.y], reach }
+                })
+            };
+            r.segments.par_iter().flat_map_iter(along).collect()
         }
-        Err(e) => eprintln!("stw: steppe without rivers: {e}"),
-    }
+        Err(e) => {
+            eprintln!("stw: steppe without rivers: {e}");
+            Vec::new()
+        }
+    };
     let c = landcover::land_cover(&state, &wet)?;
     eprintln!("stw: steppe land cover {} x {} cells, {} channel points", c.size[0], c.size[1], wet.len());
     Some(c)
@@ -424,6 +428,19 @@ fn ground_texture(gpu: &GpuContext, label: &str, layers: u32, format: wgpu::Text
     })
 }
 
+/// The next mip of RGBA8 rows `w` wide (even sizes), rounded box filter.
+fn halved(px: &[u8], w: u32) -> Vec<u8> {
+    let row = w as usize * 4;
+    let mut half = Vec::with_capacity(px.len() / 4);
+    for two in px.chunks_exact(2 * row) {
+        let (a, b) = two.split_at(row);
+        for (a, b) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
+            half.extend((0..4).map(|k| ((a[k] as u32 + a[k + 4] as u32 + b[k] as u32 + b[k + 4] as u32 + 2) / 4) as u8));
+        }
+    }
+    half
+}
+
 /// Uploads the cover with its mips (box filter: shares are linear, so every mip keeps the mean).
 fn cover_texture(gpu: &GpuContext, c: Option<&stw_ecology::landcover::LandCover>) -> wgpu::TextureView {
     let one = [0u8; 4];
@@ -449,13 +466,7 @@ fn cover_texture(gpu: &GpuContext, c: Option<&stw_ecology::landcover::LandCover>
         );
         if m + 1 < mips {
             let (nw, nh) = (w / 2, h / 2); // page-aligned sizes: even for six levels
-            let at = |x: u32, y: u32, k: u32| px[((y * w + x) * 4 + k) as usize] as u32;
-            px = (0..nh * nw * 4)
-                .map(|i| {
-                    let (x, y, k) = ((i / 4 % nw) * 2, (i / 4 / nw) * 2, i % 4);
-                    ((at(x, y, k) + at(x + 1, y, k) + at(x, y + 1, k) + at(x + 1, y + 1, k) + 2) / 4) as u8
-                })
-                .collect();
+            px = halved(&px, w);
             (w, h) = (nw, nh);
         }
     }
@@ -1338,4 +1349,17 @@ mod tests {
             }
         }
     }
+
+
+    /// Every texel of the next mip is the rounded mean of its four.
+    #[test]
+    fn mips_keep_the_mean() {
+        let px: Vec<u8> = (0..8 * 4 * 4u32).map(|i| stw_procgen_core::pcg4d([i, 1, 2, 3])[0] as u8).collect();
+        let half = halved(&px, 8);
+        assert_eq!(half.len(), 4 * 2 * 4);
+        for (i, &m) in half.iter().enumerate() {
+            let (x, y, k) = (i / 4 % 4, i / 16, i % 4);
+            let at = |dx, dy| px[((2 * y + dy) * 8 + 2 * x + dx) * 4 + k] as u32;
+            assert_eq!(m as u32, (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4);
+        }
 }
