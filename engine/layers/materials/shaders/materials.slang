@@ -128,7 +128,7 @@ MatSample mat_eval(LatticePoint3 q, float f, float albedo_from, float albedo_to,
         uint dbg = uint(F.relief.w);
         float wr = (relief_on && (dbg & 1u) == 0u) ? wt * (1.0 - smooth01(F.relief.x, F.relief.y, r)) : 0.0;
         bool alb = (dbg & 2u) == 0u && wt > 0.0 && (albedo_from <= 0.0 || cell >= albedo_from) && (albedo_to <= 0.0 || cell < albedo_to);
-        omit2 += (1.0 - wt) * (1.0 - wt) * o.amp.w * o.amp.w;
+        omit2 += (1.0 - wt * wt) * o.amp.w * o.amp.w; // the normal keeps wt^2 of the slope variance
         if (alb)
         {
             float v = gnoise3(q, w, oseed(o.sa, o.oa)).x;
