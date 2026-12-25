@@ -764,7 +764,7 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
 // sacaton), 3 awned (needle-and-thread). Envelope width: spikes scale with the stalk.
 static const float HEAD_WIDTH[4] = { 0.0, 0.0075, 0.10, 0.055 };
 // Dead leaves of earlier years after bleaching (standing litter is grey-tan, low chroma).
-static const float3 WEATHERED = float3(0.235, 0.205, 0.158);
+static const float3 WEATHERED = float3(0.195, 0.155, 0.112);
 float tussock_cure(float tone) { return .85 * (smoothstep(.15, .85, tone) - .5); }
 float weathered_share(float age) { return .06 + .42 * age * age; } // mean 0.20
 // 0 rosette, 1 leafy herb, 2 low silver mat
@@ -2010,7 +2010,8 @@ float4 canopy_main(FsIn i, out float share)
         // density before projection. Only uncovered soil mixes by land share.
         opacity = hit + f0 * grass_share;
         c = ((f0 * grass_share * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col) / max(opacity,1e-5);
-        float3 direct = (f0 * grass_share * ground_sun + fg * canopy_sun / max(cover, 1e-4)) * sh_dark
+        // Shrub shadows (S) hide the sun only.
+        float3 direct = (f0 * grass_share * ground_sun + fg * canopy_sun / max(cover, 1e-4)) * (1.0 - S)
                       + fs * SHRUB_REFL * fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0);
         share = saturate(dot(direct, float3(0.2126, 0.7152, 0.0722)) / max(dot(c, float3(0.2126, 0.7152, 0.0722)) * opacity, 1e-6));
     }

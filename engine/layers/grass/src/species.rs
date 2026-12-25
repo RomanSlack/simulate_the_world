@@ -65,22 +65,22 @@ pub struct Species {
 
 const GREEN: [f32; 3] = [0.088, 0.135, 0.046];
 const GLAUCOUS: [f32; 3] = [0.100, 0.145, 0.066];
-// Cured grass, linear sRGB albedo. Dry grass spectra (USGS splib07, ECOSTRESS) rise steeply
-// from blue to red with low blue (about 0.1 at 450 nm); 0.36, 0.28, 0.10 is a hand
-// band-average of those published curves, NOT yet integrated from the library files (open
-// task). v6-v7 used 0.42, 0.35, 0.21 (b* 19): half the chroma of the reference fields.
-const STRAW: [f32; 3] = [0.36, 0.28, 0.13];
+// Cured grass, linear sRGB albedo: between the mean of 7 measured clean samples (0.303, 0.200,
+// 0.101; spread 0.23 to 0.39 red, docs/research/measured-optics.md, optics lane 2026-12-24) and
+// the redness of the wide-native-field photos. Weathered leaves: towards measured old thatch
+// (0.153, 0.115, 0.078), greyer because standing leaves bleach. v8 used 0.36, 0.28, 0.10.
+const STRAW: [f32; 3] = [0.33, 0.235, 0.112];
 
 /// Bleached leaves of earlier years held in the crown, and their mean share (the shader's
 /// `WEATHERED` and the mean of `weathered_share`).
-const WEATHERED: [f32; 3] = [0.235, 0.205, 0.158];
+const WEATHERED: [f32; 3] = [0.195, 0.155, 0.112];
 const WEATHERED_SHARE: f32 = 0.20;
 
 pub const SPECIES: &[Species] = &[
-    Species { code: "PSSP6", name: "bluebunch wheatgrass", green: GLAUCOUS, green_t: 0.09, cured: STRAW, cured_share: 0.52, head: [0.345, 0.262, 0.125], leaf_m: 0.40, culm_m: 0.75, width_m: 0.003, base_r_m: 0.07, lean: [0.25, 0.70], droop: 0.9, crown_r_m: 0.24, leaves: 110, culms: 14, involute: false, head_type: 1 },
-    Species { code: "POSE", name: "Sandberg bluegrass", green: GREEN, green_t: 0.08, cured: [0.385, 0.295, 0.145], cured_share: 0.85, head: [0.375, 0.285, 0.150], leaf_m: 0.10, culm_m: 0.32, width_m: 0.0012, base_r_m: 0.025, lean: [0.30, 0.90], droop: 0.8, crown_r_m: 0.06, leaves: 30, culms: 8, involute: true, head_type: 1 },
-    Species { code: "ACHY", name: "Indian ricegrass", green: GREEN, green_t: 0.08, cured: [0.365, 0.285, 0.135], cured_share: 0.62, head: [0.430, 0.355, 0.200], leaf_m: 0.28, culm_m: 0.45, width_m: 0.0015, base_r_m: 0.05, lean: [0.15, 0.50], droop: 0.6, crown_r_m: 0.15, leaves: 60, culms: 20, involute: true, head_type: 2 },
-    Species { code: "HECO26", name: "needle-and-thread", green: [0.090, 0.132, 0.055], green_t: 0.08, cured: STRAW, cured_share: 0.70, head: [0.400, 0.320, 0.170], leaf_m: 0.25, culm_m: 0.55, width_m: 0.0015, base_r_m: 0.04, lean: [0.20, 0.60], droop: 0.9, crown_r_m: 0.12, leaves: 40, culms: 12, involute: true, head_type: 3 },
+    Species { code: "PSSP6", name: "bluebunch wheatgrass", green: GLAUCOUS, green_t: 0.09, cured: STRAW, cured_share: 0.52, head: [0.335, 0.235, 0.115], leaf_m: 0.40, culm_m: 0.75, width_m: 0.003, base_r_m: 0.07, lean: [0.25, 0.70], droop: 0.9, crown_r_m: 0.24, leaves: 110, culms: 14, involute: false, head_type: 1 },
+    Species { code: "POSE", name: "Sandberg bluegrass", green: GREEN, green_t: 0.08, cured: [0.355, 0.255, 0.130], cured_share: 0.85, head: [0.350, 0.245, 0.130], leaf_m: 0.10, culm_m: 0.32, width_m: 0.0012, base_r_m: 0.025, lean: [0.30, 0.90], droop: 0.8, crown_r_m: 0.06, leaves: 30, culms: 8, involute: true, head_type: 1 },
+    Species { code: "ACHY", name: "Indian ricegrass", green: GREEN, green_t: 0.08, cured: [0.330, 0.240, 0.118], cured_share: 0.62, head: [0.390, 0.295, 0.165], leaf_m: 0.28, culm_m: 0.45, width_m: 0.0015, base_r_m: 0.05, lean: [0.15, 0.50], droop: 0.6, crown_r_m: 0.15, leaves: 60, culms: 20, involute: true, head_type: 2 },
+    Species { code: "HECO26", name: "needle-and-thread", green: [0.090, 0.132, 0.055], green_t: 0.08, cured: STRAW, cured_share: 0.70, head: [0.370, 0.275, 0.145], leaf_m: 0.25, culm_m: 0.55, width_m: 0.0015, base_r_m: 0.04, lean: [0.20, 0.60], droop: 0.9, crown_r_m: 0.12, leaves: 40, culms: 12, involute: true, head_type: 3 },
     Species { code: "LECI4", name: "basin wildrye", green: [0.080, 0.120, 0.085], green_t: 0.10, cured: [0.327, 0.260, 0.093], cured_share: 0.20, head: [0.305, 0.250, 0.088], leaf_m: 0.75, culm_m: 1.60, width_m: 0.009, base_r_m: 0.18, lean: [0.15, 0.45], droop: 0.7, crown_r_m: 0.45, leaves: 66, culms: 30, involute: false, head_type: 1 },
     Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.270, 0.099], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false, head_type: 1 },
     Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.280, 0.104], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true, head_type: 2 },
