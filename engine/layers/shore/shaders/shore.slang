@@ -233,7 +233,7 @@ StoneFrame stone_frame(Item it)
     float flatness = slab ? 0.30 + 0.25 * h01(seed, 14u) : 0.45 + 0.35 * h01(seed, 14u);
     s.axes = r * float3(1.15 + 0.45 * h01(seed, 15u), 0.72 + 0.35 * h01(seed, 16u), flatness);
     if (slab && it.id.z != 0u) s.axes.xy *= 1.45;
-    s.p = lerp(7.0, 15.0, h01(seed, 17u) * (slab ? 1.0 : 0.6));
+    s.p = lerp(12.0, 30.0, h01(seed, 17u));
     float3 c = it.pos.xyz + sf.item.xyz;
     float dist = length(c), far = asfloat(it.id.w);
     s.show = (1.0 - smoothstep(0.75, 1.0, dist / far)) * smoothstep(0.5, 1.1, dist / max(r, 0.2));
@@ -552,6 +552,8 @@ float4 fs_ground(FsOut i) : SV_Target0
         n = normalize(sf.up.xyz - grad);
         cover = max(bare, drift) * (1.0 - f.rock) * (1.0 - raised);
         cover *= f.kind > 1.5 ? smoothstep(-0.3, 0.1, f.sd) : 1.0;
+        // Far off, turf reaches the water between the stony stretches: no stripe along the lake.
+        cover *= lerp(1.0, smoothstep(0.35, 0.65, f.stony + 0.25 * n1.x), smoothstep(0.02, 0.08, foot));
         rough_film = 1.0 - 0.7 * f.stony;
     }
     else

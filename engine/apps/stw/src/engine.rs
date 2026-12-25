@@ -284,9 +284,13 @@ fn lake_level(month: u32) -> Option<crate::alpine::LakeLevelFn> {
 }
 
 /// Where the stony rim of mountain lakes lies for the loose blocks (valley lakes have marsh).
-fn shore_stones(terrain: Arc<Terrain>, level: crate::alpine::LakeLevelFn) -> stw_terrain_micro::talus::ShoreFn {
+/// `some`: only along a third of it, in stretches of about 20 m (the rest has the stones of `stw-shore`).
+fn shore_stones(terrain: Arc<Terrain>, level: crate::alpine::LakeLevelFn, some: bool) -> stw_terrain_micro::talus::ShoreFn {
     const QUARTZITE: u8 = 2;
     Arc::new(move |face, i, j| {
+        if some && stw_shore::field::hash((i >> 13) as u32, (j >> 13) as u32, face as u32) % 3 != 0 {
+            return None;
+        }
         let (la, lo) = stw_planet_shape::ellipsoid::geodetic_from_normal(stw_planet_shape::cube::finest_to_normal(face, i, j));
         let water = level(la.to_degrees(), lo.to_degrees()).filter(|w| *w > 2_000.0)?;
         Some((terrain.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0 - water, QUARTZITE))
@@ -988,7 +992,7 @@ impl Engine {
             Some(Ok(f)) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
                 let (t, f) = (terrain.clone(), f.clone());
                 Some(stw_terrain_micro::TalusGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
-                    Arc::new(move |face, i, j| f.share_at(face, i, j)), level.clone().filter(|_| shore_field.is_none()).map(|l| shore_stones(terrain.clone(), l)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
+                    Arc::new(move |face, i, j| f.share_at(face, i, j)), level.clone().map(|l| shore_stones(terrain.clone(), l, shore_field.is_some())), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
             }
             _ => None,
         };
