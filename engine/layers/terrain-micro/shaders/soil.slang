@@ -11,7 +11,7 @@
 static const int LEVELS = 8;       // texel 0.49 mm x 2^level
 static const int SIZE = 2048;      // texels a side of a level (32 x 32 tiles)
 static const int TILE = 64;
-static const float TOP = 0.090;    // m above and below the terrain surface the relief stays in
+static const float TOP = 0.160;    // m above and below the terrain surface the relief stays in
 static const float BOTTOM = -0.060;
 
 struct SoilFrame

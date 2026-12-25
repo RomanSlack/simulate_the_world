@@ -10,6 +10,8 @@ pub mod block_shape;
 pub mod ground;
 pub mod pass;
 pub mod recipe;
+#[cfg(test)]
+mod cobbles;
 pub mod soil;
 pub mod tables;
 pub mod talus;
