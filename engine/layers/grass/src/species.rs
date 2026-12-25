@@ -106,10 +106,10 @@ pub struct Profile {
 pub const NUM_PROFILES: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
-    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.36), ("POSE", 0.51), ("ACHY", 0.06), ("HECO26", 0.07)], density: 28.0, ground: [0.22, 0.18, 0.125], fill: 0.227 },
-    Profile { fill: 0.286, ..wildrye::MOIST },
-    Profile { fill: 0.252, ..wildrye::SALINE },
-    Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105], fill: 0.236 },
+    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.317), ("POSE", 0.566), ("ACHY", 0.053), ("HECO26", 0.064)], density: 31.8, ground: [0.22, 0.18, 0.125], fill: 0.211 },
+    Profile { fill: 0.283, ..wildrye::MOIST },
+    Profile { fill: 0.249, ..wildrye::SALINE },
+    Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105], fill: 0.207 },
     // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
     Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.45), ("BRMA4", 0.34), ("ELTR7", 0.21), ("POSE", 0.0)], density: 26.0, ground: [0.12, 0.092, 0.057], fill: 0.144 },
 ];
