@@ -42,10 +42,10 @@ Ground receives from 2 cm up the ray on. A crown receives from 0.4 to 0.9 m on,
 and from the far rings only leaves 8 to 16 m up the vertical, because its own
 leaves already shade it.
 
-`shrubs.surface` holds its own crowns' shadows and `light.sun_vis`, and took no
-shadow of taller plants. The resolve now takes its direct share times the sun
-that plants 5 to 7 m above the point (in height, so an oak does not shade itself
-twice at a low sun), and the far rings, leave.
+`shrubs.surface` holds its own crowns' shadows and `light.sun_vis` in one radiance,
+so the resolve cannot shade it by taller plants: scaling it darkens its sky light
+too (tried: ground under firs and oaks went black). Not yet: `shrubs.slang` should
+read the maps itself, for its direct light only.
 
 ## Who casts on what
 

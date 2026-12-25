@@ -442,8 +442,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float4x4 to_sun = rp.tree_sun;
     float up_sun = dot(rp.sun.xyz, normalize(rp.camera.xyz));
-    float far_sun = far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
-    float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover) * far_sun;
+    float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover)
+                   * far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -1009,10 +1009,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
         shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
         if (shrubCover > 0.)
         {
-            // shrubs.surface holds its own crowns' shadows and sun_vis: only taller plants shade it here.
-            float over_shrubs = tall_plant_sun(p, to_sun, up_sun) * far_sun;
-            float3 direct = rp.sun_w.rgb * (max(up_sun, 0.0) * own_sun);
-            sb.rgb *= (direct * over_shrubs + rp.sky_w.rgb) / max(direct + rp.sky_w.rgb, 1e-6);
             float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
             outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
         }
