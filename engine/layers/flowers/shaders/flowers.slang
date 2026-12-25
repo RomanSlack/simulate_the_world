@@ -197,7 +197,8 @@ void pigment(Species S, uint form, uint slot, float2 uv, float r0, float hp, ino
         R *= 0.84 + 0.36 * fine;
         R = lerp(R, R * 1.45 + 0.02, 0.7 * mid + 0.28 * side);
         R = lerp(R, float3(0.26, 0.20, 0.075), smoothstep(0.80, 1.05, v + 0.5 * (fine - 0.5)) * step(0.62, r0) * 0.8);
-        R *= lerp(float3(0.92, 0.94, 1.0), float3(1.16, 1.06, 0.92), hp);
+        // plants run from blue-green to yellow-green, leaves from old and dark to young
+        R *= lerp(float3(0.74, 0.86, 1.04), float3(1.36, 1.14, 0.84), hp) * (0.78 + 0.44 * r0);
         bump = 0.35 * side + 0.5 * mid;
         T *= 1.0 - 0.5 * mid;
         return;
@@ -310,7 +311,10 @@ Targets plant_fs(VOut i)
     // light through a petal keeps its colour and saturates: it passes the pigment twice
     float3 Tc = T * R * lerp(R / max(max(R.r, max(R.g, R.b)), 1e-3), float3(1.0, 1.0, 1.0), 0.35);
     if (slot == 0u) Tc = T * R * float3(0.95, 1.45, 0.5);
-    float in_sun = lerp(0.35, 1.0, smoothstep(0.25, 0.85, open));
+    // the stand's own leaves shade its lower part: Beer-Lambert over the leaf area above
+    float lai = S.drift.x * S.green.z * (1.0 - saturate(i.uva.w / S.flower.w)) + 0.25 * (1.0 - saturate(i.uva.w * 4.0));
+    float in_sun = lerp(0.35, 1.0, smoothstep(0.25, 0.85, open)) * exp(-0.55 * lai / max(dot(up, L), 0.25));
+    open *= exp(-0.65 * lai);
     float3 direct = (max(ndl, 0.0) * R + max(-ndl, 0.0) * Tc + 0.12 * Tc) * in_sun;
     float3 h = normalize(v + L);
     float nh = saturate(dot(n, h));
@@ -356,7 +360,7 @@ float fnoise(uint2 u, float2 sub, uint shift, uint salt)
 }
 
 static const float HERB_AREA = 0.30;
-static const float FLOWER_TOP = 1.6;
+static const float FLOWER_TOP = 1.0;
 static const float NOISE_SD = 49.3; // of one bilinear octave of bytes
 static const uint DRIFT_SHIFT[3] = { 15u, 13u, 11u };
 static const float DRIFT_AMP[3] = { 0.375, 0.375, 0.25 };

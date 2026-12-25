@@ -65,6 +65,6 @@ note = "arrowleaf balsamroot in flower on the foothill bench in mid May (flowers
 
 [blade-zoom]
 utc = "2012-06-25T21:00"
-stand = "40.5800,-111.61502,200,-8"
+stand = "40.579995,-111.61504,200,-8"
 flags = ["--fov", "40", "--blade-zoom", "0.6,0.00012,9.9", "--grass", "--trees", "--shrubs", "--forest", "--rock", "--clouds", "--materials", "analytic"]
 note = "one bluebunch blade from 60 cm to its stomata and cell walls at 0.12 mm in ten seconds (micro-plant-0002)"

@@ -143,7 +143,7 @@ impl Flowers {
                     ranges.push([m.idx.len() as u32, idx.len() as u32, vtx.len() as u32]);
                     if lod == LODS - 1 {
                         for (e, el) in [10f32, 35., 80.].iter().enumerate() {
-                            // mean plant scale squared: 1 (scale 0.74 to 1.24)
+                            // mean plant scale squared: 0.99 (scale 0.50 to 1.42)
                             let [f, g] = projected(&m, el.to_radians());
                             flower[e] += f / VARIANTS as f32;
                             green[e] += g / VARIANTS as f32;

@@ -217,7 +217,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                     return None;
                 }
                 let l = u2l * DVec2::new(fi as f64, fj as f64);
-                let scale = 0.74 + 0.5 * r(g[0]);
+                let scale = 0.50 + 0.92 * r(g[0]);
                 Some(Plant {
                     pos: [l.x as f32, l.y as f32, z - 0.012, scale],
                     pose: [r(g[1]) * std::f32::consts::TAU, (r(g[2]) - 0.5) * 0.35, (r(g[3]) - 0.5) * 0.35, 0.0],

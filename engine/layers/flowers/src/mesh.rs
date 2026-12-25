@@ -322,7 +322,7 @@ fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2]) -> Mes
     let s = &SPECIES[species];
     let mut b = B { m: Mesh::default(), r: Rng([species as u32, variant as u32, 0x666c_6f77], Cell::new(0)), lod, gain };
     match s.form {
-        Form::Composite => composite(&mut b, s),
+        Form::Composite => composite(&mut b, s, variant),
         Form::Lupine => raceme(&mut b, s),
         Form::Penstemon => raceme(&mut b, s),
         Form::Mallow => raceme(&mut b, s),
@@ -334,7 +334,7 @@ fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2]) -> Mes
     b.m
 }
 
-fn composite(b: &mut B, s: &Species) {
+fn composite(b: &mut B, s: &Species, variant: usize) {
     let basal = s.leaves <= 16;
     let keep = b.pick([1usize, 1, 1, 3]);
     let wide = b.pick([1.0, 1.0, 1.0, 1.7]);
@@ -372,7 +372,11 @@ fn composite(b: &mut B, s: &Species) {
         let p = b.stem(az, 0.18 + 0.35 * (k as f32 / s.stems as f32), h, if basal { 0.0032 } else { 0.0016 });
         // heads face up and lean toward the south-east morning sun
         let dir = (p[2] - p[1]).normalize_or(UP) + vec3(0.45, -0.35, 0.35) + vec3(b.r.range(-0.5, 0.5), b.r.range(-0.5, 0.5), 0.0);
-        b.head(p[2], dir, s.head_m * b.r.range(0.84, 1.1), s.parts, if basal { 0.25 } else { 0.32 });
+        let d = s.head_m * b.r.range(0.84, 1.1);
+        // leafy groundsel: one plant in three is in flower
+        if s.code != "SETR" || variant == 0 {
+            b.head(p[2], dir, d, s.parts, if basal { 0.25 } else { 0.32 });
+        }
         let n = if basal { 2 } else { (s.leaves / s.stems.min(6)) as usize };
         for i in 0..n {
             let v = 0.12 + 0.7 * i as f32 / n as f32;
@@ -724,7 +728,7 @@ mod tests {
                 if lod == 0 {
                     fine = [f, g];
                 }
-                assert!((f / fine[0] - 1.0).abs() < 0.25, "{} lod {lod}: flower area {f} vs {}", s.code, fine[0]);
+                assert!(fine[0] == 0.0 || (f / fine[0] - 1.0).abs() < 0.25, "{} lod {lod}: flower area {f} vs {}", s.code, fine[0]);
                 assert!((g / fine[1] - 1.0).abs() < 0.45, "{} lod {lod}: leaf area {g} vs {}", s.code, fine[1]);
                 println!("{} lod {lod}: {tris} tris, flower {:.1} cm2, green {:.1} cm2", s.code, f * 1e4, g * 1e4);
             }

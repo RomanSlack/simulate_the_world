@@ -132,7 +132,17 @@ float wall_y(int b, float ds)
     float swing = 0.7 + 1.0 * h01(h.w);
     float r2;
     along(ds, 64 + int(h.y & 31u), r2);
-    return float(b) * ROW + swing * sin(2.0 * PI * r / float(L)) + 1.2 * sin(2.0 * PI * r2 / float(64 + int(h.y & 31u)));
+    // the folds are uneven: their phase and depth wander along the wall
+    float r3;
+    int k3 = along(ds, 48, r3);
+    float t3 = r3 / 48.0;
+    t3 = t3 * t3 * (3.0 - 2.0 * t3);
+    uint4 a3 = cellhash(k3, b, 26u), b3 = cellhash(k3 + 1, b, 26u);
+    float wander = 4.5 * lerp(h01(a3.x), h01(b3.x), t3);
+    float deep = 0.35 + 1.1 * lerp(h01(a3.y), h01(b3.y), t3);
+    float slow = 1.5 * (lerp(h01(a3.z), h01(b3.z), t3) - 0.5);
+    return float(b) * ROW + swing * deep * sin(2.0 * PI * r / float(L) + wander) + slow
+         + 0.9 * sin(2.0 * PI * r2 / float(64 + int(h.y & 31u)));
 }
 
 // End wall k of row r: position relative to lattice point k.
@@ -296,7 +306,8 @@ float hairs(float3 q, float foot)
             float len = 170.0 + 210.0 * h01(h.w);
             float t = saturate((c.x * 0.80 + c.z * 0.60) / len);
             float3 axis = float3(0.80 * t + 0.16 * t * t, 0.25 * (h01(h.w * 31u) - 0.5) * t, 0.60 * t - 0.20 * t * t) * len;
-            float rad = max(lerp(12.5, 0.8, pow(t, 0.8)), 0.35 * foot);
+            // a swollen base cell set into the skin, then a long taper
+            float rad = max(lerp(9.5, 0.5, pow(t, 0.7)) + 9.0 * exp(-t * t * 260.0), 0.35 * foot);
             d = min(d, length(c - axis) - rad);
         }
     }
@@ -421,7 +432,7 @@ Targets blade_fs(FsIn i)
         float plast = lerp(0.45, 1.0 - smoothstep(0.18, 0.55, cc.x), kp) * (0.7 + 0.6 * cc.y);
         float3 deep = R * lerp(float3(1.28, 1.20, 1.32), float3(0.70, 0.86, 0.60), body * (0.45 + 0.75 * plast));
         float3 cell = deep * (0.86 + 0.28 * h01(e.id * 2654435769u));
-        cell = lerp(cell, R * float3(1.75, 1.60, 2.05), 0.75 * e.wall);       // walls scatter: pale lines
+        cell = lerp(cell, R * float3(1.75, 1.60, 2.05), (0.45 + 0.45 * h01(e.id * 1597334677u)) * e.wall); // walls scatter: pale lines
         cell = lerp(cell, R * float3(0.50, 0.95, 0.40) * (0.8 + 0.6 * plast), 0.75 * e.guard * (1.0 - e.wall)); // guard cells hold chloroplasts
         cell = lerp(cell, R * float3(1.55, 1.45, 1.75), 0.55 * e.silica * (1.0 - e.wall));
         cell = lerp(cell, float3(0.006, 0.012, 0.004), e.pore);
@@ -430,7 +441,7 @@ Targets blade_fs(FsIn i)
         gleam = lerp(1.0, 1.0 - e.pore, kc);
     }
     float T = 0.35;
-    if (on_hair) { R = float3(0.36, 0.38, 0.29); T = 0.9; rough = 0.22; }
+    if (on_hair) { R = float3(0.17, 0.20, 0.13); T = 1.0; rough = 0.16; gleam = 2.2; } // clear cellulose: mostly edge and gleam
 
     // ---- light
     float ndl = dot(nd, L);
