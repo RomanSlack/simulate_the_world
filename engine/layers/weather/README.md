@@ -304,6 +304,6 @@ At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,81
 
 - Cost of `weather.air`, RTX 4090, shared, indicative: storm 1.09 ms, fog alone 0.45, haze alone 0.44, nothing in the air 0.002. The target of 1 ms is not proven: no exclusive timing yet.
 
-Known faults: thin bright arcs in the cloud where a near shaft begins (`storm-ksl`), small rainbow-coloured flecks under the base (`storm-valley`), the cloud base is not darker above the rain.
+Known faults: thin bright arcs in the cloud where a near shaft begins (`storm-ksl`), small rainbow-coloured flecks under the base (`storm-valley`), the cloud base is not darker above the rain. In a snow storm (`storm-snow`) the sky is one flat grey, against rule 9 of AGENTS.md.
 
 Limits: fog does not dim the sun on the ground under it. Wetness is one value for the view, not a record of where a shaft passed. The deck amount is prescribed, not a forecast.

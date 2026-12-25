@@ -98,3 +98,4 @@
 - `weather-07-rain-curtain.jpg`: live engine, `--weather storm`, June 25 2012 23:15 UTC from 300 m over the valley, before and after. The ground light also has work of other lanes in it.
 - `weather-08-storm-over-range.jpg`: live engine, the same storm over the range from the owner pose, before and after. The grass also has work of other lanes in it.
 - `weather-09-storm-wet-dry.jpg`: live engine, storm with `wet=0` and with its own wetness. The ground is dark from cloud shade.
+- `weather-10-december-snowfall.jpg`: live engine, `--weather storm` in December. No before image. Known fault: the sky behind the snow is one flat grey.
