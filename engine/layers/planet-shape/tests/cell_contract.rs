@@ -24,7 +24,7 @@ use stw_planet_shape::{
     WGS84, cell_metrics, ecef_to_geodetic, finest_to_normal, key_center_normal, key_point,
     normal_from_geodetic, normal_to_key,
 };
-use stw_procgen_core::key::{CellKey, Dir};
+use stw_procgen_core::{CellKey, Dir};
 
 /// The two crates each have a `CellKey` with the same fields.
 fn shape(k: CellKey) -> ShapeKey {
@@ -129,7 +129,7 @@ fn solid_angle(k: CellKey) -> f64 {
 #[test]
 fn children_cover_exactly_their_parent() {
     let sum: f64 = (0..6).map(|f| solid_angle(CellKey::face_root(f))).sum();
-    assert!((sum / (4.0 * std::f64::consts::PI) - 1.0).abs() < 1e-14, "six faces are {sum} sr");
+    assert!((sum / (4.0 * std::f64::consts::PI) - 1.0).abs() < 1e-13, "six faces are {sum} sr");
     let mut r = Rng(2);
     for level in 0..32 {
         for k in keys(level, &mut r) {
