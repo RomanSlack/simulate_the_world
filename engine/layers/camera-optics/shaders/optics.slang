@@ -354,6 +354,8 @@ void expose_pixel(uint3 id, float sigma)
         float sigma = 0.04 / (0.04 + l);
         c = P.scale.y * lum + (sigma * P.scot.w * ls) * P.wb.xyz;
     }
+    // A NaN from the scene stays one dark pixel: the blur passes would spread it over their window.
+    c = any(isnan(c)) ? float3(0.0, 0.0, 0.0) : min(c, 65504.0);
     lin_out.Store(id.xy, float4(c, sigma));
 }
 

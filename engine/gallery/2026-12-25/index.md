@@ -43,3 +43,5 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `camera-04-photos.jpg`: 100% crops at vv001, vv009 and vv014: photo, old camera, new camera (`--photo-camera`), live engine, one build (05907c91). Blind reviews went to the old camera on all three.
+- `camera-05-shade.jpg`: 100% crops of cloud shade, ground, low sun and snow: old camera left, new right, live engine. The new one won valley-trees, owner-lowsun and snow, and lost owner-ground.
