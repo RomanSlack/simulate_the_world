@@ -141,7 +141,9 @@ float wall_y(int b, float ds)
     float wander = 4.5 * lerp(h01(a3.x), h01(b3.x), t3);
     float deep = 0.35 + 1.1 * lerp(h01(a3.y), h01(b3.y), t3);
     float slow = 1.5 * (lerp(h01(a3.z), h01(b3.z), t3) - 0.5);
-    return float(b) * ROW + swing * deep * sin(2.0 * PI * r / float(L) + wander) + slow
+    // rows are unequally wide
+    float shift = 0.30 * ROW * (h01(h.y * 2654435769u) - 0.5);
+    return float(b) * ROW + shift + swing * deep * sin(2.0 * PI * r / float(L) + wander) + slow
          + 0.9 * sin(2.0 * PI * r2 / float(64 + int(h.y & 31u)));
 }
 
@@ -338,6 +340,7 @@ struct Targets
 {
     float4 ldr : SV_Target0;
     float4 surf : SV_Target1;
+    float2 motion : SV_Target2; // vis.motion: the leaf stands still, the grass behind it does not
     float depth : SV_Depth;
 }
 
@@ -431,7 +434,7 @@ Targets blade_fs(FsIn i)
         float body = 1.0 - smoothstep(0.30, 0.72, cm.x);
         float plast = lerp(0.45, 1.0 - smoothstep(0.18, 0.55, cc.x), kp) * (0.7 + 0.6 * cc.y);
         float3 deep = R * lerp(float3(1.28, 1.20, 1.32), float3(0.70, 0.86, 0.60), body * (0.45 + 0.75 * plast));
-        float3 cell = deep * (0.86 + 0.28 * h01(e.id * 2654435769u));
+        float3 cell = deep * (0.76 + 0.48 * h01(e.id * 2654435769u));
         cell = lerp(cell, R * float3(1.75, 1.60, 2.05), (0.45 + 0.45 * h01(e.id * 1597334677u)) * e.wall); // walls scatter: pale lines
         cell = lerp(cell, R * float3(0.50, 0.95, 0.40) * (0.8 + 0.6 * plast), 0.75 * e.guard * (1.0 - e.wall)); // guard cells hold chloroplasts
         cell = lerp(cell, R * float3(1.55, 1.45, 1.75), 0.55 * e.silica * (1.0 - e.wall));
@@ -484,6 +487,7 @@ Targets blade_fs(FsIn i)
     // closer than a few cm the leaf's own march is the shadow; the frame's shadow maps and
     // screen-space rays are coarser than the leaf
     r.surf = float4(1.0, share * smoothstep(2.0e4, 1.2e5, t), 0.0, 1.0);
+    r.motion = float2(0.0, 0.0);
     float4 clip = mul(F.view_proj, float4(rd * (t * 1e-6), 1.0));
     r.depth = saturate(clip.z / max(clip.w, 1e-12));
     return r;

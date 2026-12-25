@@ -9,7 +9,7 @@ use stw_core_coords::CameraState;
 use stw_ecology::CommunityField;
 use stw_planet_shape::{cube::normal_to_key, offset::OffsetAnchor};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
-use stw_terrain::{Terrain, gpu::NORMAL};
+use stw_terrain::{Terrain, gpu::{COLOR, NORMAL}};
 use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
@@ -52,6 +52,8 @@ const HIGH_PX: [f32; 2] = [5.0, 3.0];
 const HIGH_SNAP: u64 = 32768;
 const TREES: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 const APPLY_AFTER_FRAMES: u64 = 2;
+/// A background build that fails this often for one place is not tried again there.
+const BUILD_TRIES: u32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -158,6 +160,8 @@ struct Shared {
     sampler: wgpu::Sampler,
     current: Option<Built>,
     pending: Option<(Key, u64, mpsc::Receiver<Built>)>,
+    /// A key whose background build failed, and how often in a row.
+    failed: Option<(Key, u32)>,
     frame: u64,
     deterministic: bool,
     /// Snow deeper than [`SNOWED_IN_M`] lies on the plants.
@@ -287,6 +291,7 @@ impl Flowers {
             sampler: d.create_sampler(&wgpu::SamplerDescriptor { label: Some("flowers.linear"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
             current: None,
             pending: None,
+            failed: None,
             frame: 0,
             deterministic: true,
             snowed_in: false,
@@ -342,14 +347,21 @@ impl Flowers {
             },
         });
         if let Some(b) = done {
-            s.pending = None;
+            let (key, ..) = s.pending.take().unwrap();
             match b {
-                Some(b) => s.apply(gpu, b),
-                None => eprintln!("stw: WARNING flowers: a background build failed, trying again"),
+                Some(b) => {
+                    s.failed = None;
+                    s.apply(gpu, b)
+                }
+                None => {
+                    let n = s.failed.filter(|f| f.0 == key).map_or(1, |f| f.1 + 1);
+                    s.failed = Some((key, n));
+                    eprintln!("stw: WARNING flowers: background build failed, try {n} of {BUILD_TRIES}");
+                }
             }
         }
         let cur = s.current.as_ref().unwrap();
-        if cur.key != want && s.pending.is_none() {
+        if cur.key != want && s.pending.is_none() && s.failed.is_none_or(|f| f.0 != want || f.1 < BUILD_TRIES) {
             let (tx, rx) = mpsc::channel();
             let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), (cur.window.clone(), cur.field.clone()), cur.key.3);
             std::thread::spawn(move || {
@@ -520,7 +532,7 @@ impl DriftPass {
 impl Pass for DriftPass {
     fn desc(&self) -> PassDesc {
         // vis.depth is only sampled; declared written to keep the order after grass.draw
-        PassDesc { name: PASS_DRIFT, kind: PassKind::Raster(RasterTargets { color: TARGETS, depth: None }), reads: if self.shared.borrow().trees { &[VIS_DEPTH, NORMAL, TREES] } else { &[VIS_DEPTH, NORMAL] }, writes: &[VIS_DEPTH], max_dispatches: 1 }
+        PassDesc { name: PASS_DRIFT, kind: PassKind::Raster(RasterTargets { color: TARGETS, depth: None }), reads: if self.shared.borrow().trees { &[VIS_DEPTH, NORMAL, COLOR, TREES] } else { &[VIS_DEPTH, NORMAL, COLOR] }, writes: &[VIS_DEPTH], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
@@ -545,6 +557,7 @@ impl Pass for DriftPass {
                     tv(8, r.view(NORMAL)),
                     tv(9, if s.trees { r.view(TREES) } else { &none }),
                     tv(12, &field),
+                    tv(13, r.view(COLOR)),
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -697,5 +710,44 @@ mod tests {
         assert_eq!(reach_at(plant_px(ppr, 140.0)), [R0_M, R1_M]);
         assert_eq!(reach_at(plant_px(ppr, 260.0)), [0.0, 0.01]);
         assert!((1..260).all(|h| reach_at(plant_px(ppr, h as f64 + 1.0))[1] <= reach_at(plant_px(ppr, h as f64))[1]));
+    }
+
+    /// Port of drift_fs for a closed stand of leaves past OWN_LEVEL: rule 4, the tint keeps the
+    /// brightness of the ground it covers. In their own colour the leaves drew a patch at half of it.
+    #[test]
+    fn far_leaves_keep_the_brightness_of_the_ground() {
+        let luma = Vec3::new(0.2126, 0.7152, 0.0722);
+        let (sun_w, sky_w) = (Vec3::new(1.0, 0.93, 0.82), Vec3::new(0.10, 0.13, 0.19));
+        let (mut worst, mut old) = (0f32, 1f32);
+        for s in SPECIES {
+            let cg = Vec3::from_slice(&s.rgbt[0][..3]);
+            for rho in [Vec3::new(0.16, 0.12, 0.08), Vec3::new(0.10, 0.11, 0.045), Vec3::splat(0.30)] {
+                for el in [20f32, 45., 65.] {
+                    let (gs, gk) = (el.to_radians().sin(), 1.0);
+                    let light = sun_w * gs + sky_w * gk;
+                    let ground = rho * light; // terrain.color
+                    let hue = cg * ((ground / light).dot(luma) / cg.dot(luma));
+                    worst = worst.max(((hue * light).dot(luma) / ground.dot(luma) - 1.0).abs());
+                    let own = cg * (sun_w * (0.14 + 0.34 * gs) + sky_w * 0.62);
+                    old = old.min(own.dot(luma) / ground.dot(luma));
+                }
+            }
+        }
+        assert!(worst < 0.1, "leaves change the brightness of far ground by {worst}");
+        assert!(old < 0.6, "the leaves' own colour was the fault this guards against: {old}");
+    }
+
+    /// Port of what the resolve makes of a drift over ground without grass (app.slang, the
+    /// `grass_cov` mix): in full shade only the sky's part of the light may stay.
+    #[test]
+    fn far_drifts_do_not_glow_in_shade_where_no_grass_grows() {
+        let share = 0.75f32; // direct share of a clear June noon, tint and ground alike
+        let canopy_b = share; // grass.slang canopy_main where no grass profile grows
+        for a in [0.05f32, 0.2, 0.5] {
+            let b = share * a + canopy_b * (1.0 - a); // the drift's blend into grass.surface
+            let tint = 1.0 - b; // light left on it with the sun gone, over sunlit
+            let pixel = (1.0 - share) * (1.0 - a) + tint * a;
+            assert!((pixel / (1.0 - share) - 1.0).abs() < 0.02, "cover {a}: {:.2} times the light it should have in shade", pixel / (1.0 - share));
+        }
     }
 }

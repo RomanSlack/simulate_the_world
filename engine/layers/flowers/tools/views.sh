@@ -11,7 +11,7 @@ pose() { case $1 in
   albion-down) echo "--stand $A,200,-38 --fov 40 --utc 2012-07-19T18:30";;
   albion-close) echo "--stand $A,200,-45 --eye 0.8 --fov 40 --utc 2012-07-19T18:30";;
   albion-air) echo "--stand $A,200,-20 --eye 60 --utc 2012-07-19T18:30";;
-  bench) echo "--stand $B,90,-4 --eye 2.5 --utc 2012-05-15T21:00";;
+  bench) echo "--stand 40.6985,-111.7925,120,-8 --eye 2.5 --utc 2012-05-15T21:00";;
   bench-close) echo "--stand $B,90,-35 --eye 1.2 --fov 40 --utc 2012-05-15T21:00";;
   owner-ground) echo "--stand $P,156,-35 --utc 2012-06-25T21:00";;
   owner) echo "--stand $P,156,2 --utc 2012-06-25T21:00";;

@@ -72,6 +72,7 @@ struct Plant
 [[vk::binding(10, 0)]] RWStructuredBuffer<float4> lean_out; // per plant: lean this frame, last frame
 [[vk::binding(11, 0)]] StructuredBuffer<float4> lean_in;
 [[vk::binding(12, 0)]] Texture2DArray<float4> field_tex; // drift noise of every species (place.rs Field)
+[[vk::binding(13, 0)]] Texture2D<float4> terrain_color; // terrain.color: the ground's measured albedo in terrain's own shade (10 to 12: swarm/fast-flowers)
 [[vk::binding(0, 1)]] StructuredBuffer<uint> list;
 
 #define WIND_GRID F.shelter
@@ -82,6 +83,9 @@ float hashf(uint s) { return float(s >> 8u) * (1.0 / 16777216.0); }
 float3 to_ecef(float3 l) { return F.basis_e.xyz * l.x + F.basis_n.xyz * l.y + F.basis_u.xyz * l.z; }
 float3 to_local(float3 v) { return float3(dot(v, F.basis_e.xyz), dot(v, F.basis_n.xyz), dot(v, F.basis_u.xyz)); }
 float explicit_weight(float d) { return 1.0 - smoothstep(F.lod.x, F.lod.y, d); }
+
+// A petal gives back at most 95% of the light it gets (reflected plus transmitted).
+float3 spare_light(float3 all) { return min(0.95 / max(all, 0.95), 1.0); }
 
 // grass.surface g: the sun's part of a shade as the app's resolve expects it (sun_share in
 // app.slang), for a grey surface under this sun and sky. A luminance share of the coloured shade
@@ -129,9 +133,10 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     float4 c = mul(F.view_proj, float4(rel, 1.0));
     float d = length(rel);
     float px = 0.5 * F.anchor_rel.w / max(d, 0.05); // height of a half-metre plant
-    // margin of one plant radius around the frustum
-    float mx = c.w * 1.02 + 1.6;
-    if (F.wind.z < 0.5 && (c.w < -0.6 || abs(c.x) > mx || abs(c.y) > mx + 1.0))
+    // a sphere around the plant against the frustum, in clip units at this field of view
+    float r = 1.2 * p.pos.w;
+    float2 mx = c.w * 1.02 + r * (1.0 + float2(length(F.view_proj[0].xyz), length(F.view_proj[1].xyz)));
+    if (F.wind.z < 0.5 && (c.w < -r || abs(c.x) > mx.x || abs(c.y) > mx.y))
         return;
     if (F.wind.z > 0.5)
     {
@@ -375,6 +380,9 @@ PlantTargets plant_fs(VOut i)
     // light through a petal keeps its colour and saturates: it passes the pigment twice
     float3 Tc = T * R * lerp(R / max(max(R.r, max(R.g, R.b)), 1e-3), float3(1.0, 1.0, 1.0), 0.35);
     if (slot == 0u) Tc = T * R * float3(1.25, 1.25, 0.12); // measured: red and green alike, almost no blue
+    float3 spare = spare_light(R + Tc);
+    R *= spare;
+    Tc *= spare;
     // the stand's own leaves shade its lower part: Beer-Lambert over the leaf area above
     float lai = S.drift.x * S.green.z * (1.0 - saturate(i.uva.w / S.flower.w)) 
               + GRASS_LAI * (1.0 - saturate(i.uva.w / GRASS_TOP));
@@ -430,6 +438,8 @@ static const float HERB_AREA = 0.30;
 static const float GRASS_SIDE = 0.35;
 static const float GRASS_TIP = 0.55;
 static const float FLOWER_TOP = 1.0;
+// Leaves keep their own brightness up to x (m) and take the ground's from y on (drift_fs).
+static const float2 OWN_LEVEL = float2(58.0, 200.0);
 static const float NOISE_SD = 49.3; // of one bilinear octave of bytes
 static const uint DRIFT_SHIFT[3] = { 15u, 13u, 11u };
 static const int FIELD = 256; // nodes per side of the drift field
@@ -562,6 +572,8 @@ Targets drift_fs(FsIn i)
                     a *= seen.x;
                     g *= seen.y;
                     float3 pet = S.rgbt[1].rgb;
+                    float3 through = S.rgbt[1].a * pet * lerp(pet / max(max(pet.r, max(pet.g, pet.b)), 1e-3), float3(1.0, 1.0, 1.0), 0.35);
+                    pet *= spare_light(pet + through); // as plant_fs
                     uint form = uint(S.drift.w);
                     if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);
                     if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.12);
@@ -582,20 +594,37 @@ Targets drift_fs(FsIn i)
     float vf = hit * tf * FLOWER_TOP / all_t;
     float vg = hit * tg / all_t;
     float cover = vf + vg;
-    // the ground and low grass under a leafy stand get less light, near and far
-    float shade = reach * (1.0 - exp(-0.7 * lai));
+    // Far ground is a satellite mean: its brightness already holds the leaves and their shade.
+    // Painting a closed carpet over it in the leaves' own dark green drew a black patch on Olympus.
+    float own = tn.w > 0.5 ? 1.0 - smoothstep(OWN_LEVEL.x, OWN_LEVEL.y, d) : 1.0;
+    // near, the ground and low grass under a leafy stand get less light
+    float shade = own * reach * (1.0 - exp(-0.7 * lai));
     if (max(cover * far, shade) < 0.001)
         return o;
     cover = max(cover, 1e-6);
     cf /= max(tf, 1e-7);
-    cg *= float3(1.16, 1.09, 1.02) / max(tg, 1e-7); // sunlit leaves on top: tools/handoff.sh
+    // from above one sees the sunlit top leaves, along the ground their shaded sides: tools/handoff.sh
+    cg *= float3(1.16, 1.09, 1.02) * lerp(0.90, 1.50, sin_e) / max(tg, 1e-7);
     // mean response of the near plants' shading over their facing directions
     float mu = max(dot(up, normalize(F.sun.xyz)), 0.0);
     float back = 0.5 - 0.5 * dot(v, normalize(F.sun.xyz)); // looking into the sun: transmitted
     float sunf = (0.30 + 0.38 * mu) * lerp(1.0, 0.72, back);
     float sung = (0.14 + 0.34 * mu) * lerp(1.0, 0.85, back);
-    float3 direct = (vf * cf * sunf + vg * cg * sung) / cover;
-    float3 sky = (vf * cf * 0.95 + vg * cg * 0.62) / cover;
+    // The leaves' two parts of light: their own near, far their hue at the brightness of the ground
+    // they cover, lit as terrain lights it (terrain_shade.slang).
+    float3 leaf_sun = cg * sung, leaf_sky = cg * 0.62;
+    if (own < 1.0)
+    {
+        const float3 luma = float3(0.2126, 0.7152, 0.0722);
+        float gs = max(dot(gn, normalize(F.sun.xyz)), 0.0), gk = 0.6 + 0.4 * dot(gn, up);
+        float3 light = F.sun_w.rgb * gs + F.sky_w.rgb * gk;
+        float level = dot(terrain_color.Load(int3(px, 0)).rgb / max(light, 1e-6), luma);
+        float3 hue = cg * (level / max(dot(cg, luma), 1e-6));
+        leaf_sun = lerp(hue * gs, leaf_sun, own);
+        leaf_sky = lerp(hue * gk, leaf_sky, own);
+    }
+    float3 direct = (vf * cf * sunf + vg * leaf_sun) / cover;
+    float3 sky = (vf * cf * 0.95 + vg * leaf_sky) / cover;
     float3 all = F.sun_w.rgb * direct + F.sky_w.rgb * sky;
     float share = sun_part(direct, sky);
     float a = cover * far * reach;
