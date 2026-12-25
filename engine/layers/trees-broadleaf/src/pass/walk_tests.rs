@@ -85,7 +85,8 @@ struct Old {
 
 const OLD_BUCKETS: usize = 2 * LODS + 1;
 
-fn reference(s: &Scene, trees: &[PlacedTree], f: &Lens) -> Old {
+/// `mark`: also note the stray trunks (not in timings).
+fn reference(s: &Scene, trees: &[PlacedTree], f: &Lens, mark: bool) -> Old {
     let (cam, enu, own) = (f.cam, f.enu, s.leaves.len());
     let n_arch = s.lib.len();
     let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * OLD_BUCKETS];
@@ -181,7 +182,7 @@ fn reference(s: &Scene, trees: &[PlacedTree], f: &Lens) -> Old {
                 }
             }
         }
-        if visible && !casts && !bole {
+        if mark && visible && !casts && !bole {
             stray.push(inst);
         }
         let lod = if !visible || !bole { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
@@ -275,7 +276,7 @@ fn sorted(list: impl Iterator<Item = [u32; 8]>) -> Vec<[u32; 8]> {
 fn same_draws(s: &Scene, trees: &[PlacedTree], b: &Blocks, lenses: &[Lens]) {
     let mut new = New::default();
     for (k, l) in lenses.iter().enumerate() {
-        let old = reference(s, trees, l);
+        let old = reference(s, trees, l, true);
         new.frame(s, b, l);
         let (o, n) = (old_drawn(s, &old), new.drawn(s, &old.stray));
         if o != n {
@@ -357,7 +358,7 @@ fn grove_walk() {
         for _ in 0..7 {
             for l in &lenses {
                 let t = Instant::now();
-                std::hint::black_box(reference(&s, &p.trees, l).all.len());
+                std::hint::black_box(reference(&s, &p.trees, l, false).all.len());
                 old_ms.push(t.elapsed().as_secs_f64() * 1e3);
             }
             for l in &lenses {
@@ -367,7 +368,7 @@ fn grove_walk() {
                 new_ms.push(t.elapsed().as_secs_f64() * 1e3);
             }
         }
-        let old = reference(&s, &p.trees, &lenses[0]);
+        let old = reference(&s, &p.trees, &lenses[0], true);
         new.frame(&s, &p.blocks, &lenses[0]);
         println!("{name}: {} trees in {} blocks ({:.0} ms to sort), first frame: {} instances and {} draws before {}, stray trunks {}", p.trees.len(), p.blocks.blocks.len(), made.as_secs_f64() * 1e3, new.all.len(), new.draws.len() + new.near_draws.len(), old.all.len(), old.stray.len());
         for (what, ms) in [("every tree", &old_ms), ("by blocks ", &new_ms)] {

@@ -5,6 +5,7 @@
 //! (`tests::reference`), only their order differs.
 
 use super::*;
+use crate::place::CLONE_THIN_M;
 
 /// Edge of a block of trees (m).
 const BLOCK_M: f64 = 64.0;
