@@ -67,8 +67,8 @@ Not opened: the M-298 and M-282 map sheets (PDF too large for the reader), Bell 
 | 250 to 500; 500 to 1,000; 2,000 to 4,000 m | 29; 38; 40 | 32; 36; 49 | M |
 | Fold axis | plunges 25 toward N 70 W | strike of the main foliation, north to northeast | M PP1476; MP00 |
 
-**One attitude for the whole range, as other formations have, would be wrong here:** the foliation turns by about 30 degrees within 150 m.
-The code draws panels of about 160 m, each with one of 32 measured (dip direction, dip) pairs.
+**One attitude for the whole range, as other formations have, would be wrong here:** the foliation turns by about 30 degrees within 250 m.
+The code draws panels of about 260 m, each with one of 32 measured (dip direction, dip) pairs. Panel borders are sharp, real ones are often folds (E).
 
 ## 4. Mapped bodies (length and width of the same-area ellipse)
 
@@ -122,3 +122,36 @@ None of the samples is from Utah.
 First look at 500 m: brown and gray-green brushy slopes with broken ribs, no long parallel ledges, pale knobs of pegmatite standing out. On the
 island darker green ridges and, on the west side, red blocky cliffs. At 5 m: dark and light layers from a hand to a man high, bent, with white
 stringers a finger wide.
+
+## Tests
+
+Eleven tests, plain `rustc` on stw-pod7 (1.92), up to 2,000 seeds, all pass:
+
+| What | Form | Table |
+|---|---|---|
+| Dip p10 to p90, Wasatch | 15 / 25 / 35 / 50 / 65 | 15 / 25 / 35 / 50 / 65 |
+| Dip p10 to p90, island | 40 / 48 / 65 / 80 / 85 | 38 / 50 / 67 / 80 / 87 |
+| Median turn within 250 m; within 4 km, Wasatch | 25; 40 | 29; 40 |
+| The same, island | 32; 52 | 29; 49 |
+| Sheared, pegmatite, amphibolite share, Wasatch | 0.107, 0.0104, 0.0036 | 0.106, 0.0102, 0.0037 |
+| The same, island | 0.281, 0.0418, 0.0136 | 0.279, 0.0414, 0.0136 |
+| Colour near against far | within 0.3 % | 3 % allowed |
+| Layer thickness by area p10 / median / p90 | 0.15 / 0.77 / 1.70 m | range 0.05 to 2 |
+
+Two first guesses failed and were changed: panels of 160 m turned too fast (36 degrees within 250 m), and the row's layer thickness did not
+match the form. Six wrong values put in on purpose were all caught. The angle targets are compared with random points; the map's
+readings are clustered where rock is exposed. Not built into the app, not rendered.
+
+## Wiring (for `col-rocks`)
+
+- `forms/farmington.rs`: replace the first two lines by `use crate::formation::*;`, add `pub mod farmington;` to `forms/mod.rs`.
+- `formation_table.rs`, class 7 beside `little-willow` (code 1): `WASATCH` 2, `ANTELOPE` 3, `RED_ROCKS` 4, `SHEARED` 5; `build_formation.py`
+  the same codes. UGS symbols: `Xfcgs Xfcq Xfcp Xfca` to 2, `Xfcmr` and `XWfg KXa` to 5, `XWfr` to 4, other `XWf*` and `Xfc*` of the island to 3.
+  Without a 1:24,000 polygon: 2 east of 112.0 W, 3 west of it.
+- Class colour: `class_colours` gives class 7 the Little Willow row. By cells the class is 94 % Wasatch gneiss, so its mean should be
+  `farmington::WASATCH.mean_rgb()`, about a fifth brighter, with Little Willow as the formation that differs.
+- Do not put a ledge pattern with one dip on these cells: use `foliation(p, place, seed)`, then `layer_at` and `in_stringer`.
+  `rock_at` is the reference for all of it together and too slow per pixel: put `big_bodies` in a storage buffer with a coarse grid.
+- **Where the 1:24,000 map gives the sheared rock (code 5), leave out `big_bodies` of `Rock::Sheared`**, otherwise it is counted twice.
+- Far view: `far_rgb(place)`; it holds clean rock without lichen and stain, `mean_rgb()` of the rows holds those but no bodies.
+- Antelope Island needs a measured rock share first (section 6.2).
