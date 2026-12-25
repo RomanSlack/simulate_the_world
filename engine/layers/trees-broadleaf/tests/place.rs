@@ -52,3 +52,44 @@ fn genet_share_matches_its_expectation() {
     let want = genet_share(dx * dy);
     assert!((got - want).abs() / want < 0.08, "measured {got:.4} vs expected {want:.4}");
 }
+
+/// A field with the same two communities, half and half, within `reach_m` of a point.
+fn even_field(n0: glam::DVec3, reach_m: f64, names: [&str; 2]) -> stw_ecology::CommunityField {
+    let id = |name: &str| stw_ecology::communities().iter().position(|c| c.name.contains(name)).expect(name) as u32;
+    let (c, _) = stw_planet_shape::cube::normal_to_key(n0, 21);
+    let r = (reach_m / 3.0) as u32;
+    let page = |v: u32| v / stw_ecology::PAGE;
+    let mut keys = Vec::new();
+    for pi in page(c.i - r)..=page(c.i + r) {
+        keys.extend((page(c.j - r)..=page(c.j + r)).map(|pj| (c.face as u32, pi, pj)));
+    }
+    let word = id(names[0]) | id(names[1]) << 10 | 128 << 20;
+    let data = vec![word; keys.len() * (stw_ecology::PAGE * stw_ecology::PAGE) as usize];
+    let mut f = stw_ecology::CommunityField::default();
+    f.state.insert(21, stw_ecology::PageSet { level: 21, words: 1, keys, data });
+    f
+}
+
+/// A tree is a function of its own address (hard rule 3). Thresholds and grove radii once came
+/// from the cell size under the camera, so some trees came and went with every new anchor cell.
+#[test]
+fn trees_do_not_depend_on_the_centre_of_the_placement() {
+    use stw_planet_shape::ellipsoid::{WGS84, normal_from_geodetic};
+    let at = |lat: f64| normal_from_geodetic(lat.to_radians(), (-111.86f64).to_radians());
+    let field = even_field(at(40.70), 4000.0, ["Inter-Mountain Basins Montane Riparian", "Gambel Oak"]);
+    let g = |_: f64, _: f64| 0.0;
+    let r = 1500.0;
+    let lats = [40.70, 40.711];
+    let centres = lats.map(|l| WGS84.surface_from_normal(at(l)));
+    let [a, b] = lats.map(|l| {
+        let mut t = place(&field, l, -111.86, r, &g);
+        t.retain(|t| centres.iter().all(|c| (t.base - *c).length() < r - 1.0));
+        t
+    });
+    let keys = |t: &[stw_trees_broadleaf::place::Tree]| t.iter().map(|t| (t.key.cell.i, t.key.cell.j, t.key.index, t.species, t.look)).collect::<std::collections::BTreeSet<_>>();
+    let (ka, kb) = (keys(&a), keys(&b));
+    let odd = ka.symmetric_difference(&kb).count();
+    eprintln!("{} trees in the overlap, {odd} in only one of the two placements", a.len());
+    assert!(a.len() > 5000);
+    assert_eq!(odd, 0);
+}

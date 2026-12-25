@@ -32,6 +32,10 @@ pub const TREE_LOG2: u32 = 2;
 /// Seed stream of the tree class (PLACEHOLDER, see module docs).
 pub const TREE_STREAM: u32 = 1;
 pub const PLACEMENT_VERSION: u32 = 1;
+/// Cell areas and lattice steps are taken from the cell at this level (2 km) a candidate lies
+/// in, never from the cell under the camera: a tree is a function of its own address.
+const ROOT_LEVEL: u8 = 12;
+const ROOT_SHIFT: u32 = 21 - ROOT_LEVEL as u32;
 pub const WORLD_SEED: u64 = 0;
 
 /// Clonal genets (Gambel oak mottes): the `ecology.clone` class of the ecology README
@@ -174,7 +178,7 @@ pub fn genet_share(tree_cell_area_m2: f64) -> f64 {
 }
 
 /// Genets near a finest-lattice point: is (i, j) inside one? Integer test on the lattice
-/// (`unit_m`: one lattice step in metres, fixed per placement run).
+/// (`unit_m`: one lattice step in metres, a function of the point).
 pub fn in_genet(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64) -> bool {
     in_disc(pls, face, i, j, unit_m, (GENET_LEVEL, GENET_STREAM, GENET_P, GENET_R_M))
 }
@@ -244,23 +248,33 @@ type Picked = (ObjectKey, u32, u32, u8, Option<(f32, f32)>, [u32; 4]);
 pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &dyn Ground) -> Vec<Tree> {
     let n0 = normal_from_geodetic(lat_deg.to_radians(), lon_deg.to_radians());
     let (c21, _) = normal_to_key(n0, 21);
-    let (dx, dy, _) = cell_metrics(CellKey::new(c21.face, 22, c21.i << 1, c21.j << 1));
-    let table = draws(dx * dy);
+    let (dx, _, _) = cell_metrics(CellKey::new(c21.face, 22, c21.i << 1, c21.j << 1));
     let eco = layer_id("ecology").unwrap();
     let spec = PlacementSpec { layer: eco, level: TREE_LEVEL, log2_count: TREE_LOG2, stream: TREE_STREAM };
     let pls = LayerSeed::placement(WORLD_SEED, eco, PLACEMENT_VERSION);
     let look_seed = LayerSeed::new(WORLD_SEED, crate::LAYER_ID, crate::GENERATOR_VERSION, 5);
     let face = c21.face as u32;
     let r21 = (radius_m / (2.0 * dx)).ceil() as i64 + 3;
-    // No community survives above this threshold: reject most candidates before the
-    // community lookup (the result is the same).
-    let t_max = table.iter().flatten().map(|d| d.t24 + d.open.map_or(0, |o| o.1[0])).max().unwrap_or(0);
-    // One finest-lattice step (level 32) in metres here.
-    let unit_m = dx / 1024.0;
     let p0 = WGS84.surface_from_normal(n0);
     let n_cells = 1i64 << 21;
     let side = (2 * r21 + 1) as usize;
     let (i0, j0) = (c21.i as i64 - r21, c21.j as i64 - r21);
+    // Thresholds and one finest-lattice step (level 32) in metres, per root cell of the window.
+    let root = |v: i64| v.clamp(0, n_cells - 1) as u32 >> ROOT_SHIFT;
+    let (ri, rj) = (root(i0), root(j0));
+    let across = root(i0 + side as i64) - ri + 1;
+    let roots: Vec<(Vec<Option<Draw>>, f64)> = (rj..=root(j0 + side as i64))
+        .flat_map(|j| (ri..ri + across).map(move |i| (i, j)))
+        .map(|(i, j)| {
+            let (dx, dy, _) = cell_metrics(CellKey::new(c21.face, ROOT_LEVEL, i, j));
+            let cells = (1u32 << (TREE_LEVEL - ROOT_LEVEL)) as f64;
+            (draws(dx * dy / (cells * cells)), dx / cells / 1024.0)
+        })
+        .collect();
+    let table = &roots[0].0; // which communities have trees is the same in all
+    // No community survives above this threshold: reject most candidates before the
+    // community lookup (the result is the same).
+    let t_max = roots.iter().flat_map(|r| r.0.iter().flatten()).map(|d| d.t24 + d.open.map_or(0, |o| o.1[0])).max().unwrap_or(0);
     let broadleaf = |w: u32| {
         let st = stw_ecology::CommunityState::from_word(w);
         st.ids.iter().any(|&id| id != NO_DATA && id != WATER && table.get(id as usize).is_some_and(|d| d.is_some()))
@@ -290,6 +304,8 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                     continue;
                 }
                 let (i, j) = ((i0 + x as i64) as u32, (j0 + y as i64) as u32);
+                let (table, unit_m) = &roots[(root(i0 + x as i64) - ri + (root(j0 + y as i64) - rj) * across) as usize];
+                let unit_m = *unit_m;
                 for (ci, cj) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let cell = stw_procgen_core::CellKey { face: face as u8, level: TREE_LEVEL, i: i << 1 | ci, j: j << 1 | cj };
                     for c in candidates(&pls, &spec, cell) {
