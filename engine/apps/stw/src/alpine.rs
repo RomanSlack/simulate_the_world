@@ -56,6 +56,9 @@ struct Ring {
 pub struct Alpine {
     terrain: Arc<Terrain>,
     lakes: Option<LakeLevelFn>,
+    /// Wait for the worker (headless): which field a frame shows must not depend on how fast it
+    /// was baked.
+    pub wait: bool,
     near: Ring,
     far: Ring,
     /// Day of year of the last frame.
@@ -89,6 +92,11 @@ fn far_field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     Arc::new(Field { anchor: a, data, n: FAR_N })
 }
 
+/// Whether the worker's result is taken this frame.
+fn due<T>(work: &Option<JoinHandle<T>>, wait: bool) -> bool {
+    work.as_ref().is_some_and(|w| wait || w.is_finished())
+}
+
 impl Alpine {
     /// The field and today's snow threshold for the plant layers.
     pub fn ground_fn(&self) -> stw_grass::AlpineFn {
@@ -99,7 +107,7 @@ impl Alpine {
     pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> Self {
         let near = Ring::new(gpu, "app.alpine_field", N, alpine::ANCHOR_DEG, field);
         let far = Ring::new(gpu, "app.alpine_far", FAR_N, FAR_ANCHOR_DEG, far_field);
-        Self { terrain, lakes, near, far, day: Default::default() }
+        Self { terrain, lakes, wait: false, near, far, day: Default::default() }
     }
 
     /// The near and the distant field.
@@ -111,7 +119,7 @@ impl Alpine {
         self.day.store(day, Ordering::Relaxed);
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam);
         let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
-        let on = [&mut self.near, &mut self.far].map(|r| r.update(gpu, &self.terrain, self.lakes.as_ref(), lat, lon));
+        let on = [&mut self.near, &mut self.far].map(|r| r.update(gpu, &self.terrain, self.lakes.as_ref(), self.wait, lat, lon));
         if on == [false; 2] {
             return Frame::default();
         }
@@ -173,12 +181,12 @@ impl Ring {
     }
 
     /// Follows the camera; whether the texture holds alpine ground.
-    fn update(&mut self, gpu: &GpuContext, terrain: &Arc<Terrain>, lakes: Option<&LakeLevelFn>, lat: f64, lon: f64) -> bool {
+    fn update(&mut self, gpu: &GpuContext, terrain: &Arc<Terrain>, lakes: Option<&LakeLevelFn>, wait: bool, lat: f64, lon: f64) -> bool {
         let want = ((lat / self.lattice_deg).round() as i32, (lon / self.lattice_deg).round() as i32);
         if self.held.is_none() {
             let b = (self.bake)(terrain, lakes, want);
             self.upload(gpu, b);
-        } else if self.work.as_ref().is_some_and(|w| w.is_finished()) {
+        } else if due(&self.work, wait) {
             if let Ok(b) = self.work.take().unwrap().join() {
                 self.upload(gpu, b);
             }
@@ -230,15 +238,16 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
     // a crown of the pass itself: its library lies before the extra archetypes
-    use stw_trees_broadleaf::{crown::VARIANTS as OWN_VARIANTS, species::{COYOTE_WILLOW, SPECIES}};
-    let willow = (COYOTE_WILLOW as u32 * OWN_VARIANTS).wrapping_sub(SPECIES.len() as u32 * OWN_VARIANTS);
+    use stw_trees_broadleaf::{crown::VARIANTS as OWN_VARIANTS, species::{DRUMMOND_WILLOW, SPECIES}};
+    let willow = (DRUMMOND_WILLOW as u32 * OWN_VARIANTS).wrapping_sub(SPECIES.len() as u32 * OWN_VARIANTS);
     let inner = x.place.clone();
     let held: Arc<std::sync::Mutex<Option<Arc<alpine::Field>>>> = Default::default();
     let (slot, t) = (held.clone(), terrain.clone());
     x.place = Arc::new(move |lat, lon, r| {
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
-        // the lake and ground within a root's depth of its level; farther below lies the slope under the outlet
+        // The lake and ground within a root's depth of its level. The lidar surface of a tarn is up to
+        // 0.7 m (June high stand) under it; 0.35 m deeper lies the slope under the outlet (`is_spill`).
         let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-1.05..0.7).contains(&(h - s)));
         all.retain(|t| {
             // the ground's height: a base is sunk by a share of the tree's height
@@ -276,4 +285,21 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         let m = f.mix(la, lo, p.to_array(), 1.0, 2.0);
         m.w * (m.slab + m.talus) > 0.5
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::due;
+
+    /// A still at the second pose of a list showed the first pose's field, or its own, by the
+    /// speed of the machine.
+    #[test]
+    fn a_waiting_run_takes_the_field_however_slow_the_bake() {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let work = Some(std::thread::spawn(move || rx.recv().is_ok()));
+        assert!(!due(&work, false) && due(&work, true));
+        tx.send(()).unwrap();
+        assert!(work.unwrap().join().unwrap());
+        assert!(!due::<bool>(&None, true));
+    }
 }

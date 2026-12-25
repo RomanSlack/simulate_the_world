@@ -149,6 +149,7 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             height(la, lo)
         })
         .collect();
+    let valley = blur(&blur(&h, n, cells(600.0)), n, cells(400.0));
     let (h12, h40, h120) = (blur(&h, n, cells(12.0)), blur(&blur(&h, n, cells(32.0)), n, cells(20.0)), blur(&blur(&h, n, cells(96.0)), n, cells(64.0)));
     let grad = |f: &[f32], x: usize, y: usize, r: usize| {
         let (x0, x1, y0, y1) = (x.saturating_sub(r), (x + r).min(n - 1), y.saturating_sub(r), (y + r).min(n - 1));
@@ -218,7 +219,11 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
                 - 0.7 * smooth(42.0, 54.0, deg(grad(&h12, x, y, cells(8.0).max(1))));
             let wet = (1.0 - smooth(5.0, 17.0, slope)) * smooth(0.8, -1.2, t40);
             let f = grad(&h120, x, y, cells(32.0));
-            let fl = f.0.hypot(f.1).max(1e-4);
+            // ice followed the valley, not the slope between two bars: on 234 floor points of the
+            // 1 m lidar at Lake Blanche the slope over 100 m is random (axis resultant 0.18), over
+            // 450 m it is one direction (0.70) and the grooves agree (lane rock-till)
+            let i = grad(&valley, x, y, cells(200.0));
+            let il = i.0.hypot(i.1).max(1e-6);
             // floors, and the scree that cliffs drop on them; other steep ground keeps its forest
             let open = (1.0 - smooth(24.0, 34.0, deg(f))).max((2.0 * above).min(1.0));
             let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * open * source(x, y);
@@ -227,7 +232,7 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             // (ground far below the level inside the padded mask is the slope under the outlet)
             let dry = water(la, lo).map_or(1.0, |w| if h[k] < w as f32 - 1.05 { 1.0 } else { smooth(0.0, 0.5, h[k] - w as f32) });
             let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]).max(scoured) * dry;
-            [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, sward[k]]
+            [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * i.0 / il, 0.5 - 0.5 * i.1 / il, sward[k]]
                 .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
         })
         .collect();

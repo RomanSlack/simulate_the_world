@@ -248,12 +248,12 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float3 n_t = -(0.10 * n9.xyz + 0.16 * n7.xyz + 0.12 * n5.xyz);
     // Low scrub (juniper, dwarf willow, currant) in clumps of a few metres.
     {
-        float keep = alp_keep(4.0, fp);
+        float keep = alp_keep(2.0, fp);
         if (keep > 0.0 && slab + talus < 0.995)
         {
             float tone;
             float4 c = alp_block(q, sub, 10u, 81u, ns, 0.10 + 0.30 * smoothstep(-0.2, 0.4, n13.w + 0.4 * n11.w), tone);
-            float in_ = smoothstep(0.02, 0.12, c.w + 0.10 * n7.w + 0.08 * n5.w) * keep;
+            float in_ = smoothstep(0.02, 0.12, c.w + 0.16 * n9.w - 0.05 + 0.10 * n7.w + 0.08 * n5.w) * keep;
             rho_t = lerp(rho_t, lerp(float3(0.046, 0.058, 0.025), float3(0.074, 0.088, 0.038), tone) * (1.0 + 0.4 * n5.w + 0.4 * n3.w), 0.85 * in_);
             n_t += in_ * 0.7 * (c.xyz - ns) - in_ * 0.35 * n7.xyz;
             worn *= 1.0 - in_;
