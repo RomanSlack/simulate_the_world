@@ -10,3 +10,4 @@
 - `wetland-09-marsh-low-sun.jpg`: live engine, marsh edge at 40.7746, -111.9312, June 26 01:45 UTC, with and without the wetland layer.
 - `wetland-10-salt-lake-shore.jpg`: live engine, Great Salt Lake margin from 60 m at 40.8202, -112.0513, with and without the wetland layer.
 - `wetland-11-cut-bank.jpg`: live engine, cut bank seen from a bar at 40.6392, -111.9225, with and without the wetland layer.
+- `wetland-12-jordan-bank.jpg`: live engine, standing on a bar of the Jordan at 40.7453, -111.9209, June 25 21 UTC. The before image comes from an earlier merge of the swarm branch.
