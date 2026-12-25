@@ -254,6 +254,10 @@ impl AtmosphereParams {
     /// same column (docs/research/air/air-distance.md). Only for presets with the Natural
     /// Present's `density_profile`.
     pub fn with_stirred_haze(self) -> Self {
+        // STW_HAZE_STIRRED=0: the OPAC layer (A/B for ADR 0301)
+        if std::env::var("STW_HAZE_STIRRED").is_ok_and(|v| v == "0") {
+            return self;
+        }
         let (profile, k) = &*STIRRED_HAZE;
         Self {
             mie_scattering: self.mie_scattering.map(|x| x * k),
