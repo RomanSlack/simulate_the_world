@@ -87,7 +87,6 @@ float4 vs_talus_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID
 
 struct TalusPixel { float4 color : SV_Target0; float4 normal : SV_Target1; };
 
-[shader("fragment")]
 // The same without the deposit (ADR 0112)
 float3 walk_mean(uint lith)
 {
@@ -97,6 +96,7 @@ float3 walk_mean(uint lith)
     return float3(0.35, 0.27, 0.19);                  // quartzite and the rest
 }
 
+[shader("fragment")]
 TalusPixel fs_talus(TalusOut i)
 {
     float3 n = normalize(i.n);
