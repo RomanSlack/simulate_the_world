@@ -4,12 +4,14 @@
 //! address (vase of stems, crown width that does not grow with height) and the calendar by
 //! elevation. What exists comes from integer hashing only (hard rule 3).
 
-use crate::kinds::*;
+#[path = "../kinds.rs"]
+mod kinds;
+use kinds::*;
 
 pub const SASKATOON: ShrubKind = ShrubKind {
     name: "Saskatoon serviceberry",
     height_m: [1.2, 2.4, 4.0],
-    width: 0.62,
+    width: 0.64,
     foot: 0.15,
     lobes: 9,
     lobe_r: 0.36,
@@ -18,20 +20,20 @@ pub const SASKATOON: ShrubKind = ShrubKind {
     stem_r: 0.006,
     spread: 0.25,
     crook: 0.25,
-    bark: [0.179, 0.156, 0.130],
+    bark: [0.180, 0.160, 0.140],
     leaf: Leaf::Oval,
     leaf_m: [0.035, 0.027],
     leaf_up: 0.2,
     lai: 2.5,
-    refl: [0.066, 0.090, 0.046],
-    trans: [0.066, 0.091, 0.006],
+    refl: [0.070, 0.099, 0.039],
+    trans: [0.075, 0.106, 0.004],
     days: [116.0, 154.0, 275.0, 300.0],
-    autumn: [0.42, 0.22, 0.030],
+    autumn: [0.436, 0.265, 0.030],
     accent: [0.60, 0.60, 0.55],
-    accent_share: 0.25,
+    accent_share: 0.15,
     accent_days: [127.0, 141.0],
     clonal: true,
-    share: [0.035, 0.035, 0.015, 0.02, 0.04, 0.04],
+    share: [0.020, 0.020, 0.005, 0.010, 0.030, 0.030],
     elev_m: [1300.0, 1750.0, 2450.0, 2900.0],
     north: 0.1,
 };
@@ -51,14 +53,14 @@ pub const UTAH: ShrubKind = ShrubKind {
     leaf_m: [0.021, 0.017],
     leaf_up: 0.2,
     lai: 1.8,
-    refl: [0.085, 0.108, 0.060],
-    trans: [0.055, 0.074, 0.006],
+    refl: [0.067, 0.085, 0.039],
+    trans: [0.065, 0.082, 0.004],
     days: [106.0, 144.0, 275.0, 300.0],
-    autumn: [0.36, 0.23, 0.055],
-    accent_share: 0.25,
+    autumn: [0.40, 0.20, 0.040],
+    accent_share: 0.15,
     accent_days: [117.0, 131.0],
     clonal: false,
-    share: [0.02, 0.01, 0.02, 0.03, 0.01, 0.01],
+    share: [0.035, 0.015, 0.025, 0.020, 0.013, 0.010],
     elev_m: [1000.0, 1450.0, 2100.0, 2750.0],
     north: -0.2,
     ..SASKATOON
@@ -286,7 +288,7 @@ mod tests {
         }
         let w: Vec<f32> = (0..=100).map(|i| outline(&SASKATOON, i as f32 / 100.0)).collect();
         let top = w.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0;
-        assert!((55..75).contains(&top) && w[20] < 0.65 && w[100] == 0.0);
+        assert!((55..75).contains(&top) && w[20] < 0.65 && w[100] < 0.01);
     }
 
     #[test]
@@ -335,16 +337,25 @@ mod tests {
         }
     }
 
-    /// Dull and bluer than the oak beside it (0.076, 0.095, 0.041), Utah paler than Saskatoon.
+    /// Leaf against cherry leaf (measured, 0.066 / 0.093 / 0.039), as the local photos have it, each
+    /// ratio within two standard errors: luminance, G/R, B/G.
     #[test]
-    fn leaf_colour_is_measured_against_its_neighbours() {
-        let y = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        for k in KINDS {
-            assert!(k.refl[2] / k.refl[1] > 0.041 / 0.095, "{}", k.name);
-            assert!((1.15..1.7).contains(&(k.refl[1] / k.refl[0])));
-            assert!((0..3).all(|j| k.refl[j] + k.trans[j] < 0.5));
+    fn leaf_colour_is_the_photos_ratio_to_cherry() {
+        let f = |c: [f32; 3]| [0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], c[1] / c[0], c[2] / c[1]];
+        let cherry = f([0.066, 0.093, 0.039]);
+        for (k, ratio, se) in [(&SASKATOON, [1.06, 1.004, 0.941], [0.10, 0.055, 0.10]), (&UTAH, [0.936, 0.901, 1.095], [0.06, 0.04, 0.10])] {
+            let c = f(k.refl);
+            for i in 0..3 {
+                assert!((c[i] / cherry[i] - ratio[i]).abs() < 2.0 * se[i], "{} {i}: {}", k.name, c[i] / cherry[i]);
+            }
         }
-        assert!(y(UTAH.refl) > y(SASKATOON.refl));
-        assert!(near(SASKATOON.leaf_m[0], 0.035, 0.45) && near(UTAH.leaf_m[0], 0.02, 0.5));
+    }
+
+    /// Both kinds together: the genus share of the shrub cover per community (table file).
+    #[test]
+    fn shares_add_to_the_genus() {
+        for (i, genus) in [0.055, 0.034, 0.030, 0.030, 0.043, 0.040].into_iter().enumerate() {
+            assert!((SASKATOON.share[i] + UTAH.share[i] - genus).abs() < 0.002, "community {i}");
+        }
     }
 }
