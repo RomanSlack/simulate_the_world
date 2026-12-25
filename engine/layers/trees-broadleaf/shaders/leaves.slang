@@ -210,11 +210,12 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 l = fr.sun.xyz;
     float resolved = i.light.w;
 
-    float3 refl = (top ? s.refl.rgb : s.under.rgb) * i.tint;
+    // Measured reflectance holds the gloss; every order of scattering comes from foliage.slang.
+    float3 refl = max((top ? s.refl.rgb : s.under.rgb) - FOL_GLOSS, 0.0) * i.tint;
     float3 trans = s.trans.rgb * i.tint;
     if (i.twig != 0u)
     {
-        refl = (s.bark.rgb + 0.04) * i.tint;
+        refl = (s.bark.rgb + 0.02) * i.tint;
         trans = 0.0;
     }
     // Veins: paler ribs, and they stay dark against the light.
@@ -222,10 +223,8 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     refl *= 1.0 + 0.3 * rib;
     trans *= 1.0 - 0.45 * rib;
 
-    // Measured reflectance holds the gloss; every order of scattering from foliage.slang.
-    refl = max(refl - FOL_GLOSS, 0.0);
     float nv = max(dot(n, v), 0.05);
-    float rough = (top ? 0.32 : 0.62) + 0.22 * (1.0 - resolved);
+    float rough = (top ? 0.24 : 0.62) + 0.22 * (1.0 - resolved);
     // Reflected sky: Karis 2014 fit of the rough environment term.
     float4 r4 = sqrt(rough) * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
     float a004 = min(r4.x * r4.x, exp2(-9.28 * nv)) * r4.x + r4.y;
