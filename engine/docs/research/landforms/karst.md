@@ -30,7 +30,10 @@ Rain widens joints into clefts (grikes) and leaves blocks (clints); ice plucked 
 - **Sinkholes** 8 to 38 m wide, at most 4.5 m deep, 23 per km2 of ground under 8 degrees, gone above 17, in clusters. They sit near corners of level-18 cells, moved by up to a quarter cell: there the zero-mean bump is zero. In mid-cell it would fill a large part of the pit again.
 - Wavelengths fade by band-30-10's `lacks`, so inside the lidar only the smallest bricks remain.
 - **Cost** per `raw` (counted, not timed): 4 to 8 hashes for sinkholes and one more in each, on slopes under 17 degrees; with bare rock 16 for the noise, 1 for the home and 16 for the bricks: about 40 in all. Square roots: the slope, and 4 in `lacks` that can be constants. Near the edge of a 512 m home cell the bricks cost twice, at its corner four times.
-Sinkholes wider than 38 m, such as Peter Sinks: they do not fit in a level-18 cell and belong to the pages. 10 m elevation data should hold them; 30 m data only in part.
+
+## Not in it
+
+- Sinkholes wider than 38 m, such as Peter Sinks: they do not fit in a level-18 cell and belong to the pages. 10 m elevation data should hold them; 30 m data only in part.
 - Vertical shafts. A height field cannot hold them.
 - **Runnels** (S [1]): about one per metre of width (0.77 to 1.15), 15 to 21 cm wide, 13 to 46 cm deep, on 8 to 31 degrees; none under 5. Too narrow for pages; for band-1-03 and materials.
 - **Stepped grey ledges**: form-ledges has them (limestone attitude 18 degrees toward 350, from Cascade Mountain).
