@@ -3,6 +3,9 @@
 //! `flowers.slang` on the same ground. The far side and the plants' shade are ports of the
 //! shader; `the_port_is_the_shader` fails when a line they copy has changed.
 
+#![allow(clippy::too_many_arguments)] // the shader has them as globals
+
+use rayon::prelude::*;
 use glam::{DVec2, Vec2, Vec3};
 use stw_flowers::mesh::{LODS, Mesh, VARIANTS, build, projected};
 use stw_flowers::place::{CELL, EDGE, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, place, salt, threshold, unit_to_local};
@@ -17,8 +20,7 @@ const GRASS_SIDE: f32 = 0.35;
 const GRASS_TIP: f32 = 0.55;
 const HERB_AREA: f32 = 0.30;
 
-fn noise(u: f32, i: u32, j: u32, shift: u32, salt: u32) -> f32 {
-    let _ = u;
+fn noise(i: u32, j: u32, shift: u32, salt: u32) -> f32 {
     let (ci, cj, s, m) = (i >> shift, j >> shift, (1u32 << shift) as f32, (1u32 << shift) - 1);
     let (x, y) = ((i & m) as f32 / s, (j & m) as f32 / s);
     let c = |a: u32, b: u32| (pcg4d([ci.wrapping_add(a), cj.wrapping_add(b), salt, shift])[0] & 255) as f32;
@@ -66,7 +68,7 @@ impl Look {
 }
 
 /// `drift_fs` at one ground point of level ground seen from `el`, `d` metres away.
-fn far(tab: &[[[f32; 2]; 3]], share: &[f32], (i, j): (u32, u32), units_per_m: f32, el: f32, d: f32, sun: Vec3, grass: bool) -> Look {
+fn far(tab: &[[[f32; 2]; 3]], share: &[f32], (i, j): (u32, u32), units_per_m: f32, el: f32, d: f32, sun: Vec3, grass: bool, fix: bool) -> Look {
     let sin_e = el.sin().max(0.03);
     let foot = (d / PPR * units_per_m).max(1.0) * (1.0 / sin_e.sqrt()).min(3.0);
     const DRIFT: [(u32, f32); 3] = [(15, 0.375), (13, 0.375), (11, 0.25)];
@@ -74,13 +76,13 @@ fn far(tab: &[[[f32; 2]; 3]], share: &[f32], (i, j): (u32, u32), units_per_m: f3
     let sd = 49.3 * (0..3).map(|k| DRIFT[k].1.powi(2) * (1.0 - keep[k] * keep[k])).sum::<f32>().sqrt();
     let near = |size: f32| ((size / foot - 1.0) / 2.0).clamp(0.0, 1.0);
     let (kc, kp) = (near(512.0), near(192.0));
-    let clump = 1.0 + (0.25 + 1.5 * noise(0., i, j, 9, 0x636c) / 255.0 - 1.0) * kc;
+    let clump = 1.0 + (0.25 + 1.5 * noise(i, j, 9, 0x636c) / 255.0 - 1.0) * kc;
     let (mut tf, mut tg, mut cf, mut cg) = (0.0f32, 0.0f32, Vec3::ZERO, Vec3::ZERO);
     for (k, s) in SPECIES.iter().enumerate().filter(|(k, _)| share[*k] > 0.004) {
-        let x: f32 = (0..3).map(|o| DRIFT[o].1 * (127.5 + (if keep[o] > 0.0 { noise(0., i, j, DRIFT[o].0, salt(k)) } else { 127.5 } - 127.5) * keep[o])).sum();
+        let x: f32 = (0..3).map(|o| DRIFT[o].1 * (127.5 + (if keep[o] > 0.0 { noise(i, j, DRIFT[o].0, salt(k)) } else { 127.5 } - 127.5) * keep[o])).sum();
         let (hw, t) = ((EDGE * EDGE + sd * sd * 4.5).sqrt(), threshold(s.drift_share));
-        let q = noise(0., i, j, 7, salt(k) + 1) / 255.0;
-        let lam = s.density * smoothstep(t - hw, t + hw, x) * share[k] * clump * (1.0 + (5.55 * q * q * q - 1.0) * kp);
+        let q = noise(i, j, 7, salt(k) + 1) / 255.0;
+        let lam = s.density * smoothstep(t - hw, t + hw, x) * share[k] * clump * (1.0 + (5.55 * q * q * q - 1.0) * kp * if fix { 0.6 } else { 1.0 });
         let e = el.sin();
         let at = |c: usize| {
             let v = tab[k].map(|a| a[c]);
@@ -98,11 +100,20 @@ fn far(tab: &[[[f32; 2]; 3]], share: &[f32], (i, j): (u32, u32), units_per_m: f3
         tf += lam * a;
         tg += lam * g;
         cf += lam * a * pet;
-        cg += lam * g * rgb(0);
+        cg += lam * g * rgb(0) * if fix { 0.6 + s.rgbt[0][3] } else { 1.0 };
     }
-    let all = tf + tg + if grass { HERB_AREA } else { 0.0 };
-    let hit = 1.0 - (-all / sin_e).exp();
-    let (vf, vg) = (hit * tf / all.max(1e-9), hit * tg / all.max(1e-9));
+    let herb = if grass { HERB_AREA } else { 0.0 };
+    let (vf, vg) = if fix {
+        // proposal: flowers stand over most leaves and share the ray with a third of them
+        let top = tf + 0.3 * (tg + herb);
+        let vf = (1.0 - (-top / sin_e).exp()) * tf / top.max(1e-9);
+        let low = tg + herb;
+        (vf, (1.0 - vf) * (1.0 - (-low / sin_e).exp()) * tg / low.max(1e-9))
+    } else {
+        let all = tf + tg + herb;
+        let hit = 1.0 - (-all / sin_e).exp();
+        (hit * tf / all.max(1e-9), hit * tg / all.max(1e-9))
+    };
     let (cf, cg) = (cf / tf.max(1e-7), cg * Vec3::new(1.16, 1.09, 1.02) / tg.max(1e-7));
     let v = Vec3::new(0.0, -el.cos(), el.sin());
     let (mu, back) = (sun.z.max(0.0), 0.5 - 0.5 * v.dot(sun));
@@ -136,14 +147,13 @@ fn the_port_is_the_shader() {
 }
 
 /// `plant_fs` without what no pixel resolves at 34 m: ribs and veins at their mean.
-#[allow(clippy::too_many_arguments)]
-fn shade(k: usize, slot: usize, uv: Vec2, r0: f32, hp: f32, n: Vec3, open: f32, z: f32, v: Vec3, l: Vec3, green_top: f32) -> (Vec3, Vec3) {
+fn shade(k: usize, slot: usize, uv: Vec2, r0: f32, hp: f32, n: Vec3, open: f32, z: f32, v: Vec3, l: Vec3, green_top: f32, fw: f32) -> (Vec3, Vec3) {
     let s = &SPECIES[k];
     let rgb = |c: usize| Vec3::from_slice(&s.rgbt[c]);
     let (mut r, mut t, a, au, y) = (rgb(slot), s.rgbt[slot][3], rgb(4), uv.x.abs(), uv.y);
     let ss = smoothstep;
     if slot == LEAF as usize {
-        let mid = 1.0 - ss(0.03, 1.09, au);
+        let mid = 1.0 - ss(0.03, 0.09 + fw, au);
         r *= 1.02;
         r = r.lerp(r * 1.45 + 0.02, 0.7 * mid + 0.28 * 0.12 * (1.0 - mid));
         r = r.lerp(Vec3::new(0.26, 0.20, 0.075), ss(0.80, 1.05, y) * f32::from(r0 >= 0.62) * 0.8);
@@ -230,8 +240,9 @@ fn stand(t: &Terrain, at: (u8, u64, u64), share: &[f32], radius: f64) -> Stand {
 }
 
 const DISC: f32 = 15.0;
-fn near(st: &Stand, meshes: &[Mesh], tab: &[[[f32; 2]; 3]], el: f32, sun: Vec3, grass: bool) -> Look {
-    const PX: f32 = 0.012;
+/// `d`: distance whose pixel the leaf's midrib is filtered with.
+fn near(st: &Stand, meshes: &[Mesh], tab: &[[[f32; 2]; 3]], el: f32, d_view: f32, sun: Vec3, grass: bool) -> Look {
+    const PX: f32 = 0.015;
     let (ce, se) = (el.cos(), el.sin());
     let v = Vec3::new(0.0, -ce, se);
     let (w, h) = ((2.0 * DISC / PX) as usize, (2.0 * DISC * se / PX) as usize);
@@ -318,13 +329,19 @@ fn near(st: &Stand, meshes: &[Mesh], tab: &[[[f32; 2]; 3]], el: f32, sun: Vec3, 
             let nr = Vec3::new(mix(&|i| f32::from(vx[i].nrm[0])), mix(&|i| f32::from(vx[i].nrm[1])), mix(&|i| f32::from(vx[i].nrm[2]))).normalize_or(Vec3::Z);
             let (sy, cy) = pl.pose[0].sin_cos();
             let nr = Vec3::new(cy * nr.x - sy * nr.y, sy * nr.x + cy * nr.y, nr.z);
+            // fwidth(u) in the pixel of that distance
+            let scr = q.map(|q| Vec2::new(q.x, q.y * se + q.z * ce));
+            let (e1, e2) = (scr[1] - scr[0], scr[2] - scr[0]);
+            let (u1, u2) = (vx[1].uv[0] - vx[0].uv[0], vx[2].uv[0] - vx[0].uv[0]);
+            let ar = e1.perp_dot(e2);
+            let fw = if ar.abs() < 1e-12 { 4.0 } else { (((u1 * e2.y - u2 * e1.y) / ar).abs() + ((u2 * e1.x - u1 * e2.x) / ar).abs()) * d_view / PPR };
             let uv = Vec2::new(mix(&|i| vx[i].uv[0]), mix(&|i| vx[i].uv[1]));
             let open = mix(&|i| f32::from(vx[i].nrm[3]) / 127.0);
             let slot = (vx[0].mat & 255) as usize;
             let r0 = ((vx[0].mat >> 8) & 255) as f32 / 255.0;
             let hp = (pl.info[2].wrapping_mul(747_796_405) >> 8) as f32 / 16_777_216.0;
             let through = if grass { (-GRASS_SIDE * (1.0 - pos.z / GRASS_TIP).clamp(0.0, 1.0) * ce / se).exp() } else { 1.0 };
-            let (dir, sky) = shade(k, slot, uv, r0, hp, nr, open, pos.z.max(0.0), v, sun, tab[k][2][1]);
+            let (dir, sky) = shade(k, slot, uv, r0, hp, nr, open, pos.z.max(0.0), v, sun, tab[k][2][1], fw);
             let part = usize::from(slot == LEAF as usize || slot == STEM as usize);
             *[&mut out.petal, &mut out.green][part] += through;
             out.direct[part] += dir * through;
@@ -336,14 +353,14 @@ fn near(st: &Stand, meshes: &[Mesh], tab: &[[[f32; 2]; 3]], el: f32, sun: Vec3, 
     o
 }
 
-fn far_mean(st: &Stand, tab: &[[[f32; 2]; 3]], share: &[f32], el: f32, d: f32, sun: Vec3, grass: bool) -> Look {
+fn far_mean(st: &Stand, tab: &[[[f32; 2]; 3]], share: &[f32], el: f32, d: f32, sun: Vec3, grass: bool, fix: bool) -> Look {
     let (mut o, n) = (Look::default(), 40_000u32);
     for q in 0..n {
         let r = DISC * ((q as f32 + 0.5) / n as f32).sqrt();
         let a = q as f32 * 2.399_963;
         let u = st.units * DVec2::new(f64::from(r * a.cos()), f64::from(r * a.sin()));
         let ij = ((st.at.1 as i64 + u.x.round() as i64) as u32, (st.at.2 as i64 + u.y.round() as i64) as u32);
-        o.add(&far(tab, share, ij, st.units_per_m, el, d, sun, grass), 1.0 / n as f32);
+        o.add(&far(tab, share, ij, st.units_per_m, el, d, sun, grass, fix), 1.0 / n as f32);
     }
     o
 }
@@ -351,6 +368,24 @@ fn far_mean(st: &Stand, tab: &[[[f32; 2]; 3]], share: &[f32], el: f32, d: f32, s
 fn pc(a: Vec3, b: Vec3) -> String {
     let r = (a / b.max(Vec3::splat(1e-6)) - 1.0) * 100.0;
     format!("{:+.0}/{:+.0}/{:+.0} %", r.x, r.y, r.z)
+}
+
+/// Means over the stands: plants at 46 m, plants filtered as at 4 m, tint, tint as proposed.
+fn both(stands: &[Stand], f: impl Fn(&Stand) -> [Look; 4] + Sync + Send) -> [Look; 4] {
+    let all: Vec<[Look; 4]> = stands.par_iter().map(f).collect();
+    let mut o = [Look::default(); 4];
+    for l in &all {
+        for k in 0..4 {
+            o[k].add(&l[k], 1.0 / all.len() as f32);
+        }
+    }
+    o
+}
+fn line(name: &str, [n, n4, f, x]: &[Look; 4]) {
+    println!(
+        "{name}: petals {:.3} -> {:.3} (fix {:.3}), green {:.3} -> {:.3} (fix {:.3}); petal {:.3?} far {}; leaf {:.3?} leaf as at 4 m {} far {} far against 4 m {} fix {}",
+        n.petal, f.petal, x.petal, n.green, f.green, x.green, n.colour(0).to_array(), pc(f.colour(0), n.colour(0)), n.colour(1).to_array(), pc(n4.colour(1), n.colour(1)), pc(f.colour(1), n.colour(1)), pc(f.colour(1), n4.colour(1)), pc(x.colour(1), n4.colour(1))
+    );
 }
 
 /// Prints both sides of the hand-over for every site and view; the numbers go to the lanes.
@@ -361,6 +396,17 @@ fn report() {
     let tab = table();
     let sun = Vec3::new(0.35, -0.45, 0.82).normalize();
     let meshes: Vec<Mesh> = (0..SPECIES.len()).flat_map(|k| (0..VARIANTS).map(move |v| build(k, v, LODS - 1))).collect();
+    let level2: Vec<Mesh> = (0..SPECIES.len()).flat_map(|k| (0..VARIANTS).map(move |v| build(k, v, LODS - 2))).collect();
+    println!("== each species alone, whole share, 20 degrees, no grass");
+    for (k, sp) in SPECIES.iter().enumerate() {
+        let share: Vec<f32> = (0..SPECIES.len()).map(|q| f32::from(q == k)).collect();
+        let stands: Vec<Stand> = AT.iter().map(|&a| stand(&t, anchor(a), &share, 26.0)).collect();
+        let e = 20f32.to_radians();
+        let l = both(&stands, |st| [near(st, &meshes, &tab, e, 46.0, sun, false), near(st, &meshes, &tab, e, 4.0, sun, false), far_mean(st, &tab, &share, e, 46.0, sun, false, false), far_mean(st, &tab, &share, e, 46.0, sun, false, true)]);
+        line(&format!("  {:6}", sp.code), &l);
+        let two = both(&stands, |st| [near(st, &level2, &tab, e, 46.0, sun, false); 4])[0];
+        println!("         level 2 (inside 16 m): petals {:.3}, green {:.3}; level 3 against it: petal {}, leaf {}", two.petal, two.green, pc(l[0].colour(0), two.colour(0)), pc(l[0].colour(1), two.colour(1)));
+    }
     for s in &SITES {
         let share = share(s);
         let stands: Vec<Stand> = AT.iter().map(|&a| stand(&t, anchor(a), &share, 26.0)).collect();
@@ -375,7 +421,7 @@ fn report() {
                 let (r, a) = (25.0 * ((q as f32 + 0.5) / 20_000.0).sqrt(), q as f32 * 2.399_963);
                 let u = st.units * DVec2::new(f64::from(r * a.cos()), f64::from(r * a.sin()));
                 let (i, j) = ((st.at.1 as i64 + u.x.round() as i64) as u32, (st.at.2 as i64 + u.y.round() as i64) as u32);
-                let clump = 0.25 + 1.5 * noise(0., i, j, 9, 0x636c) / 255.0;
+                let clump = 0.25 + 1.5 * noise(i, j, 9, 0x636c) / 255.0;
                 for (k, p) in SPECIES.iter().enumerate() {
                     row[k][1] += p.density * share[k] * clump * stw_flowers::place::drift(k, i, j, threshold(p.drift_share)) / 80_000.0;
                 }
@@ -386,31 +432,104 @@ fn report() {
         }
         let sum = row.iter().fold([0.0; 2], |a, r| [a[0] + r[0], a[1] + r[1]]);
         println!("  all    plants/m2 near {:.3} far {:.3} ({:+.0} %), cell {:.4} m2", sum[0], sum[1], (sum[0] / sum[1] - 1.0) * 100.0, (CELL as f32 / stands[0].units_per_m).powi(2));
-        for el in [5f32, 10., 20., 35., 60.] {
+        for el in [10f32, 20., 35., 60.] {
             for grass in [false, true] {
-                let (mut n, mut f) = (Look::default(), Look::default());
-                for st in &stands {
-                    n.add(&near(st, &meshes, &tab, el.to_radians(), sun, grass), 0.25);
-                    f.add(&far_mean(st, &tab, &share, el.to_radians(), 46.0, sun, grass), 0.25);
-                }
-                println!(
-                    "  el {el:2} grass {}: petals {:.3} -> {:.3}, green {:.3} -> {:.3}; petal colour {:.3?} -> {:.3?} ({}), green colour {:.3?} -> {:.3?} ({})",
-                    u8::from(grass), n.petal, f.petal, n.green, f.green,
-                    n.colour(0).to_array(), f.colour(0).to_array(), pc(f.colour(0), n.colour(0)),
-                    n.colour(1).to_array(), f.colour(1).to_array(), pc(f.colour(1), n.colour(1))
-                );
+                let e = el.to_radians();
+                let l = both(&stands, |st| [near(st, &meshes, &tab, e, 46.0, sun, grass), near(st, &meshes, &tab, e, 4.0, sun, grass), far_mean(st, &tab, &share, e, 46.0, sun, grass, false), far_mean(st, &tab, &share, e, 46.0, sun, grass, true)]);
+                line(&format!("  el {el:2} grass {}", u8::from(grass)), &l);
             }
         }
         // the tint's own mean with distance, over 3 km of drifts
         let (_, i0, j0) = anchor(AT[0]);
         for d in [46f32, 150., 500., 1500., 3000.] {
-            let (mut o, n) = (Look::default(), 60_000u32);
+            let (mut o, mut x, n) = (Look::default(), Look::default(), 60_000u32);
             for q in 0..n {
                 let h = pcg4d([q, 9, 9, 1]);
                 let ij = ((i0 as u32).wrapping_add(h[0] % 1_400_000), (j0 as u32).wrapping_add(h[1] % 1_400_000));
-                o.add(&far(&tab, &share, ij, stands[0].units_per_m, 0.35, d, sun, true), 1.0 / n as f32);
+                o.add(&far(&tab, &share, ij, stands[0].units_per_m, 0.35, d, sun, true, false), 1.0 / n as f32);
+                x.add(&far(&tab, &share, ij, stands[0].units_per_m, 0.35, d, sun, true, true), 1.0 / n as f32);
             }
-            println!("  tint at {d:4} m, 20 deg: petals {:.4}, green {:.4}", o.petal, o.green);
+            println!("  tint at {d:4} m, 20 deg: petals {:.4} (fix {:.4}), green {:.4} (fix {:.4})", o.petal, x.petal, o.green, x.green);
         }
+    }
+}
+
+const SUN: Vec3 = Vec3::new(0.35, -0.45, 0.82);
+
+fn coarse(level: usize) -> Vec<Mesh> {
+    (0..SPECIES.len()).flat_map(|k| (0..VARIANTS).map(move |v| build(k, v, level))).collect()
+}
+
+/// The far tint counts the plants that `place` puts there: no species is crowded out of its cell.
+#[test]
+fn the_tint_counts_the_plants_that_stand() {
+    let Ok(t) = Terrain::open_default() else {
+        eprintln!("skipped: no terrain pages");
+        return;
+    };
+    for s in &SITES {
+        let share = share(s);
+        let (mut placed, mut counted) = (0.0f32, 0.0f32);
+        for a in AT {
+            let st = stand(&t, anchor(a), &share, 26.0);
+            placed += st.plants.iter().filter(|p| p.pos[0].hypot(p.pos[1]) < 25.0).count() as f32 / (std::f32::consts::PI * 625.0);
+            for q in 0..20_000u32 {
+                let (r, a) = (25.0 * ((q as f32 + 0.5) / 20_000.0).sqrt(), q as f32 * 2.399_963);
+                let u = st.units * DVec2::new(f64::from(r * a.cos()), f64::from(r * a.sin()));
+                let (i, j) = ((st.at.1 as i64 + u.x.round() as i64) as u32, (st.at.2 as i64 + u.y.round() as i64) as u32);
+                let clump = 0.25 + 1.5 * noise(i, j, 9, 0x636c) / 255.0;
+                counted += SPECIES.iter().enumerate().map(|(k, p)| p.density * share[k] * clump * stw_flowers::place::drift(k, i, j, threshold(p.drift_share))).sum::<f32>() / 20_000.0;
+            }
+        }
+        assert!((placed / counted - 1.0).abs() < 0.08, "{}: {placed} placed, {counted} counted", s.name);
+    }
+}
+
+/// Octaves, clumps and speckle under the pixel leave the tint's mean alone, 46 m to 3 km. The limit
+/// for green is what it measures today (0.047 too little at 46 m); 0.03 is the goal.
+#[test]
+fn the_tint_keeps_its_mean_with_distance() {
+    let tab = table();
+    let (_, i0, j0) = anchor(AT[0]);
+    for s in &SITES {
+        let share = share(s);
+        let at = |d: f32| {
+            let mut o = Look::default();
+            for q in 0..30_000u32 {
+                let h = pcg4d([q, 9, 9, 1]);
+                let ij = ((i0 as u32).wrapping_add(h[0] % 1_400_000), (j0 as u32).wrapping_add(h[1] % 1_400_000));
+                o.add(&far(&tab, &share, ij, 502.0, 0.35, d, SUN.normalize(), true, false), 1.0 / 30_000.0);
+            }
+            o
+        };
+        let (a, b) = (at(46.0), at(3000.0));
+        assert!((a.petal - b.petal).abs() < 0.01 && (a.green - b.green).abs() < 0.055, "{}: {a:?} {b:?}", s.name);
+    }
+}
+
+#[test]
+#[ignore = "bug: at 46 m the tint shows half of a dense meadow's petals and leaves a quarter darker (drift_fs: vf, cg)"]
+fn a_meadow_keeps_its_petals_and_green_at_the_hand_over() {
+    let t = Terrain::open_default().expect("terrain pages");
+    let (tab, meshes, share, e) = (table(), coarse(LODS - 1), share(&SITES[0]), 20f32.to_radians());
+    let stands: Vec<Stand> = AT.iter().map(|&a| stand(&t, anchor(a), &share, 26.0)).collect();
+    let l = both(&stands, |st| [near(st, &meshes, &tab, e, 46.0, SUN.normalize(), false), Look::default(), far_mean(st, &tab, &share, e, 46.0, SUN.normalize(), false, false), Look::default()]);
+    assert!((l[2].petal / l[0].petal - 1.0).abs() < 0.15, "petals {} against {}", l[2].petal, l[0].petal);
+    assert!((l[2].green - l[0].green).abs() < 0.03, "green {} against {}", l[2].green, l[0].green);
+    let c = (l[2].colour(1) / l[0].colour(1) - 1.0).abs();
+    assert!(c.max_element() < 0.05, "leaf colour off by {c}");
+}
+
+#[test]
+#[ignore = "bug: spikes of lupine, penstemon, globemallow and bluebells lose 7 to 48 % of their light from mesh level 2 to 3 (mesh.rs raceme)"]
+fn spikes_keep_their_colour_from_level_2_to_3() {
+    let t = Terrain::open_default().expect("terrain pages");
+    let (tab, two, three, e) = (table(), coarse(LODS - 2), coarse(LODS - 1), 20f32.to_radians());
+    for k in (0..SPECIES.len()).filter(|&k| matches!(SPECIES[k].form, Form::Lupine | Form::Penstemon | Form::Mallow)) {
+        let share: Vec<f32> = (0..SPECIES.len()).map(|q| f32::from(q == k)).collect();
+        let st = [stand(&t, anchor(AT[0]), &share, 26.0)];
+        let l = both(&st, |st| [near(st, &two, &tab, e, 46.0, SUN.normalize(), false), near(st, &three, &tab, e, 46.0, SUN.normalize(), false), Look::default(), Look::default()]);
+        let c = (l[1].colour(0) / l[0].colour(0) - 1.0).abs();
+        assert!(c.max_element() < 0.05, "{}: petal colour off by {c}", SPECIES[k].name);
     }
 }

@@ -3,6 +3,7 @@
 //! are ports; `the_port_is_the_shader` fails when a line they copy has changed.
 
 use glam::{Vec2, Vec3};
+use rayon::prelude::*;
 use half::f16;
 use stw_wetland::field::{N, WetField};
 use stw_wetland::plants::{Plant, build};
@@ -54,12 +55,42 @@ fn field(marsh: f32, meadow: f32) -> WetField {
 struct Look {
     cover: f32,
     albedo: Vec3,
-    /// Mean and highest tenth of the height above the feet of what is seen.
-    height: f32,
+    /// Mean radiance under the high and the low sun of [`SUNS`].
+    lit: [Vec3; 2],
+    /// Highest tenth of the height above the feet of what is seen.
     top: f32,
 }
 
+/// Sun directions (x across, y away from the eye, z up): 55 and 15 degrees high, from the side.
+fn suns() -> [Vec3; 2] {
+    [55f32, 15.].map(|e| Vec3::new(e.to_radians().cos() * 0.9, -e.to_radians().cos() * 0.436, e.to_radians().sin()))
+}
+/// Sky irradiance over the sun's own (perpendicular) irradiance.
+const SKY: f32 = 0.14;
+
+/// `stand_sun` in a stand of one density.
+fn stand_sun(marsh: f32, meadow: f32, z: f32, l: Vec3) -> f32 {
+    let left = (2.0 - z).max(0.0);
+    let run = left * (Vec2::new(l.x, l.y).length() / l.z).min(9.0);
+    if run < 0.05 {
+        return 1.0;
+    }
+    let sum: f32 = (0..4).map(|k| (marsh + 0.25 * meadow * f32::from(z + left * (k as f32 + 0.5) / 4.0 <= 0.6)) * 0.25).sum();
+    (-1.05 * run * sum).exp()
+}
+
+/// `shade_plant` without its highlight.
+fn shade(alb: Vec3, n: Vec3, z: f32, v: Vec3, l: Vec3, marsh: f32, meadow: f32) -> Vec3 {
+    let n = if n.dot(v) < 0.0 { -n } else { n };
+    let (open, nl) = (stand_sun(marsh, meadow, z, l), n.dot(l));
+    let deep = (-1.25 * marsh.max(0.5 * meadow) * (2.0 - z).max(0.0)).exp();
+    let direct = open * (alb * nl.max(0.0) + alb * Vec3::new(0.30, 0.34, 0.06) * (-nl).max(0.0));
+    let sky = SKY * (0.16 + 0.84 * deep);
+    (direct + alb * (sky + alb * (l.z * (0.10 + 0.25 * deep)))) / std::f32::consts::PI
+}
+
 /// One blade of `blade` in wetland.slang without wind: quads as (centre, half-width vector) rows.
+#[allow(clippy::type_complexity)]
 fn blade(p: &Plant, base: Vec3, leaf: u32, blades: u32, seg: u32, dist: f32, eye: Vec3) -> Option<(Vec<(Vec3, Vec3)>, Vec<Vec3>)> {
     let (seed, kind, dead, h) = (p.id[0], p.id[1] & 15, p.id[1] >= 16, p.pos[3]);
     let full: f32 = if kind == 2 { 8.0 } else { 11.0 };
@@ -74,8 +105,8 @@ fn blade(p: &Plant, base: Vec3, leaf: u32, blades: u32, seg: u32, dist: f32, eye
     let bright = 0.80 + 0.40 * h01(seed, 1004);
     let straw = Vec3::new(0.265, 0.190, 0.100) * (0.75 + 0.5 * r3);
     let flat = |a: f32| Vec3::new(a.cos(), a.sin(), 0.0);
-    let (mut fold, mut fold_t, mut foot, mut start, mut round) = (0.0f32, 1.0f32, Vec3::ZERO, 0.0f32, false);
-    let (mut az, mut len, mut lean, mut droop, mut wide);
+    let (mut fold, mut fold_t, mut start, mut round) = (0.0f32, 1.0f32, 0.0f32, false);
+    let (mut az, mut len, mut lean, mut droop, mut wide, mut foot);
     let ts: Vec<f32> = (0..=seg).map(|s| s as f32 / seg as f32).collect();
     let mut alb: Vec<Vec3>;
     if kind == 0 {
@@ -174,24 +205,25 @@ fn blade(p: &Plant, base: Vec3, leaf: u32, blades: u32, seg: u32, dist: f32, eye
 }
 
 /// Side of the patch that is looked at (m).
-const SIDE: f32 = 12.0;
+const SIDE: f32 = 8.0;
 
 /// The stems `d` metres north of the eye, seen from `el` radians above the horizon.
-fn stems(f: &WetField, d: f32, el: f32) -> Look {
+fn stems(f: &WetField, (marsh, meadow): (f32, f32), spot: Vec2, d: f32, el: f32) -> Look {
     let feet = 100.0 + 0.2 - 0.03; // still water, less what build() sinks
-    let (e, n) = (512.0f64, 100.0f64);
     let run = d * el.cos();
+    let (e, n) = (f64::from(spot.x), f64::from(spot.y - run)); // the eye moves, the ground stays
     let eye = feet + f64::from(d * el.sin());
     let all = build(f, e, n, 100.0, eye);
-    const PX: f32 = 0.004;
+    const PX: f32 = 0.006;
     let (ce, se) = (el.cos(), el.sin());
     let v = Vec3::new(0.0, -ce, se);
     let (w, h) = ((SIDE / PX) as usize, (SIDE * se / PX).max(1.0) as usize);
-    let mut z = vec![(f32::MIN, Vec3::ZERO, 0.0f32); w * h];
+    let mut z = vec![(f32::MIN, Vec3::ZERO, 0.0f32, Vec3::Z); w * h];
+    let tile = |x: f64| (x / 256.0).floor() * 256.0;
     for (list, blades, seg) in [(&all.near, 11, 7), (&all.mid, 9, 3), (&all.far, 5, 2)] {
         for p in list {
             // patch coordinates: x across, y away from the eye, z up from the feet
-            let base = Vec3::new((f64::from(p.pos[0]) + 512.0 - e) as f32, (f64::from(p.pos[1]) - n) as f32 - run, 0.0);
+            let base = Vec3::new((f64::from(p.pos[0]) + tile(e) - e) as f32, (f64::from(p.pos[1]) + tile(n) - n) as f32 - run, 0.0);
             if base.x.abs() > 0.5 * SIDE + 3.0 || base.y > 0.5 * SIDE + 3.0 || base.y < -0.5 * SIDE - 3.0 - 3.5 * ce / se.max(0.1) {
                 continue;
             }
@@ -200,6 +232,10 @@ fn stems(f: &WetField, d: f32, el: f32) -> Look {
                 for k in 0..seg as usize {
                     let q = [rows[k].0 - rows[k].1, rows[k].0 + rows[k].1, rows[k + 1].0 + rows[k + 1].1, rows[k + 1].0 - rows[k + 1].1];
                     let s = q.map(|q| Vec3::new((q.x + 0.5 * SIDE) / PX, ((q.y + 0.5 * SIDE) * se + q.z * ce) / PX, q.dot(v)));
+                    let round = p.id[1] & 15 == 1 || (p.id[1] & 15 == 0 && leaf + 1 == blades) || (p.id[1] & 15 == 0 && leaf + 2 == blades && blades > 5);
+                    let across = rows[k].1.normalize_or(Vec3::X);
+                    let flat = across.cross(rows[k + 1].0 - rows[k].0).normalize_or(Vec3::Z);
+                    let us = [-1.0f32, 1.0, 1.0, -1.0];
                     for t in [[0, 1, 2], [0, 2, 3]] {
                         let (a, b, c) = (s[t[0]], s[t[1]], s[t[2]]);
                         let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
@@ -219,7 +255,9 @@ fn stems(f: &WetField, d: f32, el: f32) -> Look {
                                 let depth = w0 * a.z + w1 * b.z + w2 * c.z;
                                 if depth > z[y * w + x].0 {
                                     let up = w0 * q[t[0]].z + w1 * q[t[1]].z + w2 * q[t[2]].z;
-                                    z[y * w + x] = (depth, alb[k].lerp(alb[k + 1], 0.5), up);
+                                    let u = w0 * us[t[0]] + w1 * us[t[1]] + w2 * us[t[2]];
+                                    let nn = if round { flat * (1.0 - u * u).max(0.02).sqrt() + across * u } else { flat + 0.55 * u * across };
+                                    z[y * w + x] = (depth, alb[k].lerp(alb[k + 1], 0.5), up, nn.normalize());
                                 }
                             }
                         }
@@ -232,22 +270,25 @@ fn stems(f: &WetField, d: f32, el: f32) -> Look {
     let mut hs: Vec<f32> = seen.iter().map(|p| p.2).collect();
     hs.sort_by(f32::total_cmp);
     let c = seen.len().max(1) as f32;
-    Look { cover: seen.len() as f32 / z.len() as f32, albedo: seen.iter().map(|p| p.1).sum::<Vec3>() / c, height: hs.iter().sum::<f32>() / c, top: hs.get(hs.len() * 9 / 10).copied().unwrap_or(0.0) }
+    let lit = suns().map(|l| seen.iter().map(|p| shade(p.1, p.3, 2.4 * (p.2 / 2.4).clamp(0.0, 1.0), v, l, marsh, meadow)).sum::<Vec3>() / c);
+    Look { lit, cover: seen.len() as f32 / z.len() as f32, albedo: seen.iter().map(|p| p.1).sum::<Vec3>() / c, top: hs.get(hs.len() * 9 / 10).copied().unwrap_or(0.0) }
 }
 
 /// `canopy` in wetland.slang: cover and reflectance over 400 m of the same stand. It lies on the
 /// ground, so its height is 0.
-fn canopy(marsh: f32, meadow: f32, d: f32, el: f32) -> Look {
-    let (start, low, foot, mu) = (ss(45.0, 170.0, d), ss(18.0, 60.0, d), d * PIXEL, el.sin().max(0.05));
+fn canopy(marsh: f32, meadow: f32, d: f32, el: f32, fix: bool) -> Look {
+    let (start, low, foot, mu) = (if fix { ss(15.0, 60.0, d) } else { ss(45.0, 170.0, d) }, ss(18.0, 60.0, d), d * PIXEL, el.sin().max(0.05));
     let (mut cover, mut albedo, n) = (0.0f32, Vec3::ZERO, 30_000u32);
+    let mut lit = [Vec3::ZERO; 2];
     for k in 0..n {
         let q = Vec2::new(h01(k, 5), h01(k, 6)) * 400.0;
         let w = |o: i32, s: u32| wave(q, o, s, foot);
         let a = w(5, 81);
         let lump = 0.4 * w(4, 86) + 0.3 * a + 0.35 * w(7, 82) + 0.35 * w(8, 83) + 0.3 * w(10, 84);
         let m = (marsh * (1.0 + 0.5 * lump)).clamp(0.0, 1.0);
-        let cov_m = (1.0 - (-3.2 * m / (0.35 + 0.65 * mu)).exp()) * start;
-        let cov_s = 0.88 * (meadow * (1.0 + 0.6 * lump)).clamp(0.0, 1.0) * low;
+        let s = (meadow * (1.0 + 0.6 * lump)).clamp(0.0, 1.0);
+        let cov_m = if fix { 1.0 - (-2.0 * m / mu).exp() } else { 1.0 - (-3.2 * m / (0.35 + 0.65 * mu)).exp() } * start;
+        let cov_s = if fix { 1.0 - (-0.6 * s / mu).exp() } else { 0.88 * s } * low;
         let cov = cov_m.max(cov_s);
         let tall = cov_m / (cov_m + cov_s).max(1e-4);
         let old = (0.30 + 0.55 * a + 0.35 * w(3, 85)).clamp(0.0, 1.0);
@@ -255,8 +296,20 @@ fn canopy(marsh: f32, meadow: f32, d: f32, el: f32) -> Look {
         let alb = (Vec3::new(0.092, 0.098, 0.047) * (1.0 + 0.2 * a)).lerp(reed, tall) * 1.2 * (1.0 + 0.55 * lump);
         cover += cov / n as f32;
         albedo += alb * cov;
+        let g = |dq: Vec2| {
+            let w = |o: i32, s: u32| wave(q + dq, o, s, foot);
+            w(5, 81) + 0.7 * w(7, 82) + 0.35 * w(8, 83) + 0.10 * w(10, 84)
+        };
+        let k = 0.12 + 0.30 * tall;
+        let h = 0.01;
+        let nn = Vec3::new(-k * (g(Vec2::X * h) - g(-Vec2::X * h)) / (2.0 * h), -k * (g(Vec2::Y * h) - g(-Vec2::Y * h)) / (2.0 * h), 1.0).normalize();
+        for (o, l) in lit.iter_mut().zip(suns()) {
+            let open = 1.0 + (stand_sun(marsh, meadow, 1.2, l) - 1.0) * 0.6 * tall;
+            *o += cov * alb * (open * nn.dot(l).max(0.0) + SKY) / std::f32::consts::PI;
+        }
     }
-    Look { cover, albedo: albedo / (cover * n as f32).max(1e-6), height: 0.0, top: 0.0 }
+    let c = (cover * n as f32).max(1e-6);
+    Look { cover, lit: lit.map(|x| x / c), albedo: albedo / c, top: 0.0 }
 }
 
 #[test]
@@ -289,13 +342,78 @@ fn report() {
         let f = field(marsh, meadow);
         println!("== {name}");
         for el in [6f32, 20., 45.] {
-            for d in [8f32, 15., 30., 44., 60., 89., 95., 120., 170., 250., 400.] {
-                let (a, b) = (stems(&f, d, el.to_radians()), canopy(marsh, meadow, d, el.to_radians()));
+            for d in [8f32, 15., 30., 44., 60., 89., 120., 170., 400.] {
+                let e = el.to_radians();
+                let spots = [Vec2::new(520.0, 700.0), Vec2::new(300.0, 640.0), Vec2::new(700.0, 760.0)];
+                let mut a = Look::default();
+                let looks: Vec<Look> = spots.par_iter().map(|&q| stems(&f, (marsh, meadow), q, d, e)).collect();
+                for x in &looks {
+                    a.cover += x.cover / 3.0;
+                    a.albedo += x.albedo * x.cover / 3.0;
+                    a.top += x.top / 3.0;
+                    a.lit = [a.lit[0] + x.lit[0] * x.cover / 3.0, a.lit[1] + x.lit[1] * x.cover / 3.0];
+                }
+                let c = a.cover.max(1e-6);
+                a.albedo /= c;
+                a.lit = a.lit.map(|x| x / c);
+                let (b, x) = (canopy(marsh, meadow, d, e, false), canopy(marsh, meadow, d, e, true));
+                let sum = |b: &Look| 1.0 - (1.0 - a.cover) * (1.0 - b.cover);
                 println!(
-                    "  el {el:2} d {d:3}: stems cover {:.3} albedo {:.3?} height {:.2} top {:.2} | canopy cover {:.3} albedo {:.3?} | both {:.3}, gaps {:.3}",
-                    a.cover, a.albedo.to_array(), a.height, a.top, b.cover, b.albedo.to_array(), 1.0 - (1.0 - a.cover) * (1.0 - b.cover), (1.0 - a.cover) * (1.0 - b.cover)
+                    "  el {el:2} d {d:3}: stems {:.3} top {:.2} | canopy {:.3} | seen {:.3} (fix {:.3}) | albedo {:.3?} {:.3?} | lit high {:.4?} {:.4?} low {:.4?} {:.4?}",
+                    a.cover, a.top, b.cover, sum(&b), sum(&x), a.albedo.to_array(), b.albedo.to_array(), a.lit[0].to_array(), b.lit[0].to_array(), a.lit[1].to_array(), b.lit[1].to_array()
                 );
             }
         }
+    }
+}
+
+const REEDS: (f32, f32) = (1.0, 0.0);
+const SEDGE: (f32, f32) = (0.0, 1.0);
+
+/// Cover of stems and canopy together, `d` metres away.
+fn seen(f: &WetField, m: (f32, f32), d: f32, el: f32) -> f32 {
+    let (a, b) = (stems(f, m, Vec2::new(520.0, 700.0), d, el), canopy(m.0, m.1, d, el, false));
+    1.0 - (1.0 - a.cover) * (1.0 - b.cover)
+}
+
+/// A closed stand seen low hides its water beside the walker and from 170 m on.
+#[test]
+fn closed_reeds_hide_the_water_near_and_far() {
+    let f = field(REEDS.0, REEDS.1);
+    for el in [6f32, 20.] {
+        let near = seen(&f, REEDS, 8.0, el.to_radians());
+        for d in [170.0, 400.0] {
+            let far = seen(&f, REEDS, d, el.to_radians());
+            assert!((near - far).abs() < 0.03, "{el} degrees: {near} at 8 m, {far} at {d} m");
+        }
+    }
+}
+
+#[test]
+#[ignore = "bug: water shows through a closed stand between 30 and 120 m (stems thin out before the canopy comes in)"]
+fn closed_reeds_hide_the_water_in_between() {
+    let f = field(REEDS.0, REEDS.1);
+    for d in [44.0, 60.0, 89.0, 120.0] {
+        let (near, mid) = (seen(&f, REEDS, 8.0, 0.35), seen(&f, REEDS, d, 0.35));
+        assert!((near - mid).abs() < 0.03, "{near} at 8 m, {mid} at {d} m");
+    }
+}
+
+#[test]
+#[ignore = "bug: sedge covers 0.36 of the ground at 8 m and 0.84 at 60 m (SEDGES in plants.rs is too low)"]
+fn sedge_covers_the_same_ground_near_and_far() {
+    let f = field(SEDGE.0, SEDGE.1);
+    let (near, far) = (seen(&f, SEDGE, 8.0, 0.35), seen(&f, SEDGE, 60.0, 0.35));
+    assert!((near - far).abs() < 0.03, "{near} at 8 m, {far} at 60 m");
+}
+
+#[test]
+#[ignore = "bug: the far stand is 2 to 3 times as bright as its stems (canopy: alb * 1.2, lit as level ground)"]
+fn reeds_keep_their_brightness() {
+    let f = field(REEDS.0, REEDS.1);
+    let (a, b) = (stems(&f, REEDS, Vec2::new(520.0, 700.0), 60.0, 0.35), canopy(REEDS.0, REEDS.1, 170.0, 0.35, false));
+    for k in 0..2 {
+        let c = (b.lit[k] / a.lit[k] - 1.0).abs();
+        assert!(c.max_element() < 0.05, "off by {c}");
     }
 }
