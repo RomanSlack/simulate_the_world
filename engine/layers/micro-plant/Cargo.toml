@@ -1,0 +1,20 @@
+[package]
+name = "stw-micro-plant"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "micro-plant-0002: one grass blade from arm's length to its epidermal cells, ray-marched in nested micrometre frames with integer cell addresses"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-core-coords = { path = "../core-coords" }
+stw-planet-shape = { path = "../planet-shape" }
+stw-procgen-core = { path = "../procgen-core" }
+stw-terrain = { path = "../terrain" }
+
+[lints]
+workspace = true
