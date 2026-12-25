@@ -281,9 +281,11 @@ CliffPixel fs_cliff(CliffOut i)
     // a dark streak where water runs down a steep face
     float3 at = float3(r.mid) / 512.0 + i.loc;
     float3 e1 = normalize(cross(F.up.xyz, float3(0.0, 0.0, 1.0))), e2 = cross(F.up.xyz, e1);
-    int3 run = int3(float3(dot(at, e1), dot(at, e2), dot(at, F.up.xyz) * 0.06) * 512.0);
-    float streak = vgrad(run, 0.0, 7u, 0x75u).w + 0.6 * vgrad(run * 3, 0.0, 7u, 0x76u).w;
-    if (streak > 0.42 + 0.9 * max(dot(n, F.up.xyz) - 0.25, 0.0) && !fresh) past = 4u;
+    int3 run = int3(float3(dot(at, e1), dot(at, e2), dot(at, F.up.xyz) * 0.03) * 512.0);
+    float streak = vgrad(run, 0.0, 7u, 0x75u).w + 0.8 * vgrad(run * 4, 0.0, 7u, 0x76u).w;
+    // ragged at the hand's scale; the pixel cannot blend two kinds, so the edge is broken up
+    if (px < 0.05) streak += 0.45 * vgrad(r.mid, i.loc, 4u, 0x77u).w + 0.35 * vgrad(r.mid, i.loc, 2u, 0x78u).w;
+    if (streak > 0.62 + 0.9 * max(dot(n, F.up.xyz) - 0.25, 0.0) && !fresh) past = 4u;
     CliffPixel o;
     float code = 128.0 + floor(saturate(open) * 15.0 + 0.5) * 8.0 + float(past);
     o.color = float4(saturate(float3(0.30, 0.26, 0.21) * light), code / 255.0);

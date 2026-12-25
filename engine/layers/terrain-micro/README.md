@@ -54,6 +54,14 @@ On in the live app by default (`STW_TALUS=0` turns it off). Separate from the gr
 
 Review poses: `tools/boulder_views.sh`. Cover map: `cargo run -p stw-terrain-micro --bin talus-survey`.
 
+## Rock walls as geometry (`terrain_micro.cliff`, ADR 0127)
+
+Steep rock (about 45 degrees and more, by the rock field) is drawn as the blocks between its joints: `src/cliff.rs` walks the joint network of `geology` and keeps every block whose middle lies under the raised terrain, `src/cliff_pass.rs` streams tiles and draws, `shaders/cliff.slang` cuts each box into a rock. On by default with the loose rock; `STW_CLIFFS=0` turns it off for A/B, `STW_CLIFF_LOG=1` prints counts.
+
+- Review poses: `tools/cliff_views.sh OUT "W1 W2 W3 W4 near mid far"` (one engine start). More wall feet: `cliff-survey LAT LON HALF STEP`.
+- Tuning: `rise` (how far rock stands out), `JUMP` (how much neighbours differ, per level), `face` (how a mass weathers back), `solid` in the shader (broken edges, corners, spalls).
+- Not yet: plants and loose rock on the ledges, walking on blocks, block shadows past the loose rock's sun map, the lean of level 1 to 5 joints that `joints.slang` draws.
+
 ## Scale consistency (AGENTS.md rule 4)
 
 The tables in `src/tables.rs` are measured from the same grain function the GPU evaluates (CPU twin `src/ground.rs`: `point_sample`, `grain_normal`, `sun_visibility`, which repeats the GPU's shadow march step for step), on 4,096 shared sample points (common random numbers), one row per level (15 for the talus recipe). Built in about 0.3 s at startup.

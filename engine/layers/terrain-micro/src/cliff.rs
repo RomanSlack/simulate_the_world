@@ -397,7 +397,7 @@ impl Cliffs {
                     let off: [f64; 3] = std::array::from_fn(|a| 0.5 * (c.gap[a][0] - c.gap[a][1]).clamp(-0.5 * half[a], 0.5 * half[a]));
                     let m = mid + DVec3::from_array(off);
                     // the stone: mostly the big block's, sometimes its own (cliff.slang tone)
-                    let tone = 0.7 * u01(pcg3d([of, 0, 0x7a])[0]) + 0.3 * own[2];
+                    let tone = if own[2] < 0.8 { u01(pcg3d([of, 0, 0x7a])[0]) } else { 5.0 * (own[2] - 0.8) };
                     out.push(Rock {
                         mid: (m * 512.0).round().as_ivec3(),
                         half: (half - DVec3::from_array(g) * 0.5).as_vec3(),
