@@ -27,7 +27,11 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
 }
 
 /// Shrub cover, moisture, salt and steppe share at a lattice point, bilinear between cell centres.
+/// Nothing off the map, as in the shader.
 fn cover_at(c: &LandCover, i: u32, j: u32) -> [f32; 4] {
+    if [i, j].iter().zip(0..2).any(|(v, q)| !(c.origin[q]..c.origin[q] + c.size[q]).contains(&(v / 16384))) {
+        return [0.0; 4];
+    }
     let at = |v: u32, o: u32, n: u32| {
         let x = v as f64 / 16384.0 - o as f64 - 0.5;
         let k = |d: f64| (x.floor() + d).clamp(0.0, n as f64 - 1.0) as usize;
