@@ -103,20 +103,20 @@ pub struct Profile {
     pub density: f32,
     /// Interspace ground reflectance (soil, crust, litter).
     pub ground: [f32; 3],
-    /// Share of a clump's outline its blades cover, fitted so the canopy hides as much ground as
-    /// the explicit blades it replaces at 10 and 30 degrees (audit-continuity, 2026-12-24).
+    /// Share of a clump's outline its blades cover, so the canopy hides as much ground as the
+    /// explicit blades it replaces at 10 and 30 degrees: `silhouette::fill` (its test prints it).
     pub fill: f32,
 }
 
 pub const NUM_PROFILES: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
-    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.35), ("POSE", 0.45), ("ACHY", 0.12), ("HECO26", 0.08)], density: 28.0, ground: [0.22, 0.18, 0.125], fill: 0.22 },
-    wildrye::MOIST,
-    wildrye::SALINE,
-    Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105], fill: 0.20 },
+    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.35), ("POSE", 0.45), ("ACHY", 0.12), ("HECO26", 0.08)], density: 28.0, ground: [0.22, 0.18, 0.125], fill: 0.24 },
+    Profile { fill: 0.286, ..wildrye::MOIST },
+    Profile { fill: 0.252, ..wildrye::SALINE },
+    Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105], fill: 0.236 },
     // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
-    Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 26.0, ground: [0.12, 0.092, 0.057], fill: 0.16 },
+    Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 26.0, ground: [0.12, 0.092, 0.057], fill: 0.119 },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer
@@ -156,24 +156,39 @@ pub fn species_gpu() -> Vec<SpeciesGpu> {
         .collect()
 }
 
-/// Mean leaf reflectance a clump shows: leaves (green and cured) and culms by their counts.
+/// One-sided area a clump draws: leaves, stalks with their heads (m^2). Means of what
+/// `blade_vertex` and `stalk_cover` draw: lengths, tapers, side views of flat leaves, stalks not
+/// grown (15 %) and the open share of a panicle. Checked against silhouette.rs.
+fn drawn_area(s: &Species) -> [f32; 2] {
+    let leaf = s.leaves as f32 * s.leaf_m * 0.80 * s.width_m * 0.71 * if s.involute { 1.0 } else { 0.64 };
+    let stalk_w = (s.width_m * 0.45).clamp(0.0011, 0.0028);
+    let (head, head_w) = [(0.0, 0.0), (0.16, stalk_w * 1.2), (0.36, 0.0061), (0.28, 0.0013)][s.head_type.min(3) as usize];
+    [leaf, s.culms as f32 * s.culm_m * 0.76 * ((1.0 - head) * stalk_w * 0.95 + head * head_w)]
+}
+
+/// Ground a clump hides from above (m^2): its weight in the mean of a stand.
+pub(crate) fn clump_cover(s: &Species) -> f32 {
+    let crown = std::f32::consts::PI * s.crown_r_m * s.crown_r_m;
+    crown * (1.0 - (-drawn_area(s).iter().sum::<f32>() / crown).exp())
+}
+
 /// d(clump_reflectance) / d(cured_share).
 pub fn clump_cure_slope(s: &Species) -> [f32; 3] {
-    let nl = s.leaves as f32 * s.leaf_m * s.width_m;
-    let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
+    let [nl, nc] = drawn_area(s);
     if s.cured_share < 0.0 {
         return [0.0; 3];
     }
     std::array::from_fn(|c| (s.cured[c] - s.green[c]) * (1.0 - WEATHERED_SHARE) * nl / (nl + nc))
 }
 
+/// Mean reflectance a clump shows: leaves (green, cured, weathered) and stalks (this and last year's).
 pub fn clump_reflectance(s: &Species) -> [f32; 3] {
-    let nl = s.leaves as f32 * s.leaf_m * s.width_m;
-    let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
+    let [nl, nc] = drawn_area(s);
     std::array::from_fn(|c| {
         let share = s.cured_share.max(0.0);
         let leaf = (s.green[c] * (1.0 - share) + s.cured[c] * share) * (1.0 - WEATHERED_SHARE) + WEATHERED[c] * WEATHERED_SHARE;
-        (leaf * nl + s.head[c] * nc) / (nl + nc)
+        let stalk = s.head[c] * 0.79 + [0.215, 0.188, 0.142][c] * 0.21;
+        (leaf * nl + stalk * nc) / (nl + nc)
     })
 }
 
@@ -197,8 +212,8 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
                 ids[k] = i as u32;
                 let s = &SPECIES[i];
                 let wk = share / total;
-                // area-weighted means: a big clump covers more ground
-                let a = s.crown_r_m * s.crown_r_m;
+                // a clump that hides more ground weighs more
+                let a = clump_cover(s);
                 r += wk * s.crown_r_m;
                 h += wk * a * s.leaf_m * 0.8;
                 let live = s.green_t * LIVE_TRANS * (1.0 - s.cured_share) + 0.35 * s.cured_share;

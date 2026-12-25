@@ -500,6 +500,8 @@ Targets drift_fs(FsIn i)
             if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);
             if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.12);
             if (form == PENSTEMON || form == COLUMBINE) pet = 0.5 * (pet + S.rgbt[4].rgb);
+            // a paintbrush spike: green calyx tips and beaks between the coloured bracts
+            if (form == PAINTBRUSH) pet = lerp(float3(0.10, 0.13, 0.035), lerp(pet, S.rgbt[4].rgb, 0.275), 0.72);
             tf += lam * a;
             cf += lam * a * pet;
             tg += lam * g;
