@@ -41,7 +41,7 @@ use stw_planet_shape::cube::normal_to_key;
 use stw_planet_shape::offset::{AnchorGpu, OffsetAnchor};
 use stw_procgen_core::noise::LatticePoint;
 use stw_procgen_core::seed::LayerSeed;
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}};
 use stw_terrain::Terrain;
 use stw_water_lakes::Region;
 use stw_water_rivers::Rivers;
@@ -150,6 +150,7 @@ struct FrameGpu {
     roots: [[f32; 4]; 16],
     woodland: Woodland,
     shelter: [[f32; 4]; 18],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// A 16 m ECEF crown density lattice, camera position in lattice units
@@ -183,12 +184,8 @@ pub struct GrassFrame<'a> {
     pub snow_depth_m: f32,
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
-    /// Filtered wind response (east and north m/s, proposed ADR 0074).
-    pub wind_response: [f32; 2],
-    /// Elapsed simulation seconds, independent of the walker's trail.
-    pub wind_time_s: f64,
-    /// Signed wind displacement in a fixed ECEF frame, metres.
-    pub wind_offset: DVec3,
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
     /// Grounded walker position in ECEF metres. None in flight.
     pub foot: Option<DVec3>,
     /// Relative ECEF to local snow UV, zero when inactive.
@@ -557,9 +554,6 @@ impl Grass {
         let a = s.anchor.as_ref().unwrap();
         let origin = a.off.origin();
         let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)
-        // Reduce the advected ECEF wave phases before casting to shader precision.
-        let wave = (origin - f.wind_offset * 0.65) * DVec3::new(0.31, 0.47, 0.63);
-        let phase = |r: f64| r.rem_euclid(std::f64::consts::TAU) as f32;
         let cam_local = basis.transpose() * (cam.pos - origin);
         let vp = stw_core_coords::view_proj_rte_f64(cam);
         let col = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
@@ -591,7 +585,7 @@ impl Grass {
             basis_e: col(basis.x_axis),
             basis_n: col(basis.y_axis),
             basis_u: col(basis.z_axis),
-            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, phase(f.wind_time_s * 8.)],
+            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, 0.0],
             window: [cam_cell_i as i32, cam_cell_j as i32, half, 6],
             sun: col(f.sun),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0],
@@ -602,8 +596,7 @@ impl Grass {
             eco: [ECO as i32, ECO_NEAR_SHIFT as i32, eco_origin(ECO_NEAR_SHIFT, a.i0), eco_origin(ECO_NEAR_SHIFT, a.j0)],
             eco_far: [ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)],
             cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
-            // Fixed growth lean and the current filtered pressure response.
-            wind: [0.6, -0.8, f.wind_response[0], f.wind_response[1]],
+            wind: [0.6, -0.8, 0.0, 0.0], // fixed growth lean
             debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
@@ -615,13 +608,14 @@ impl Grass {
                 let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
                 [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
             },
-            snow: [f.snow_depth_m.max(0.0), phase(wave.x), phase(wave.y), phase(wave.z)],
+            snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
             plant_snow: f.plant_snow,
             bed: f.bed,
             trail,
             roots: f.roots,
             woodland: f.woodland,
             shelter: f.shelter,
+            wind_field: f.wind_field,
         };
         let r = origin - cam.pos;
         let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];
@@ -659,6 +653,8 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             ((height - h_ref) as f32, (bare * 255.).round() as u8)
         })
         .unzip();
+    let aspen: Vec<bool> = stw_ecology::communities().iter().map(|c| stw_ecology::clones::groves_on() && c.name.contains("Aspen Forest")).collect();
+    let aspen = |id: u16| aspen.get(id as usize).copied().unwrap_or(false);
     let eco = [ECO_NEAR_SHIFT, ECO_FAR_SHIFT].map(|shift| {
         let level = (32 - shift) as u8;
         let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
@@ -676,7 +672,19 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
                 let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
                 let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
                 let mut out = [0f32; NUM_PROFILES];
-                let w0 = c.w0_q8 as f32 / 255.0;
+                let mut w0 = c.w0_q8 as f32 / 255.0;
+                // Aspens end at a crisp edge (ADR 0113): the floor follows the trees, not the blend.
+                if shift == ECO_NEAR_SHIFT && aspen(c.ids[0]) != aspen(c.ids[1]) {
+                    let first = aspen(c.ids[0]);
+                    let share = if first { c.w0_q8 as u32 } else { 255 - c.w0_q8 as u32 };
+                    let q = 1u32 << (shift - 2);
+                    let inside = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                        .iter()
+                        .filter(|(a, b)| stw_ecology::clones::aspen_edge(face as u32, i - q + 2 * q * a, j - q + 2 * q * b, share))
+                        .count() as f32
+                        / 4.0;
+                    w0 = if first { inside } else { 1.0 - inside };
+                }
                 for (id, w) in [(c.ids[0], w0), (c.ids[1], 1.0 - w0)] {
                     if let Some(Some((p, s))) = cp.get(id as usize) {
                         out[*p] += w * *s as f32 / 255.0;
@@ -940,7 +948,7 @@ impl Pass for PlacePass {
 
 // The canopy runs first and clears grass.surface; the blades load it.
 const CANOPY_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: GRASS_SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }];
-const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: GRASS_SURFACE, clear: None }];
+const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: GRASS_SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 struct CanopyPass {
     shared: Rc<RefCell<Shared>>,
@@ -1046,6 +1054,7 @@ impl DrawPass {
                         targets: &[
                             Some(wgpu::ColorTargetState { format: stw_terrain::gpu::COLOR_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR }),
                             Some(wgpu::ColorTargetState { format: GRASS_SURFACE_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR }),
+                            Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
                         ],
                     }),
                     multiview_mask: None,
