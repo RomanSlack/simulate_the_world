@@ -150,6 +150,9 @@ static float3 S, K, SCALE; // terrain's shade units (engine.rs Lighting::new) an
 static float VIS;          // light.sun_vis
 static float4 SV;          // light.sky_vis
 static float3 HIGH;        // sun at the pixel's height over the sun at the ground
+static float3 N = float3(0.0, 0.0, 1.0); // a leaf's normal
+static float DIM = 1.0;    // light the tree passes shade with, over the open light
+static float3 DIM_SKY = 1.0;
 "#;
 
 /// Each surface: a function `float3 name(float rho)` in Slang, level and facing up, `rho` its
@@ -157,6 +160,11 @@ static float3 HIGH;        // sun at the pixel's height over the sun at the grou
 fn program() -> String {
     let app = "apps/stw/shaders/app.slang";
     let mut s = String::from(PRELUDE);
+    // the light the passes share, once lane one-light's file is there
+    let shared = "layers/lighting-gi/shaders/one_light.slang";
+    if Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(shared).is_file() {
+        s += &whole(shared, "\u{0}");
+    }
     let mut layer = |name: &str, body: String| s += &format!("\nnamespace {name}\n{{\n{}\n}}\n", on_cpu(&body));
 
     layer("resolve", whole(app, "// ---- app.present") + r#"
@@ -267,9 +275,9 @@ float bark_noise(float2 q) {{ return 0.5; }}
 {}{}{}
 float4 shade(float rho)
 {{
-    F.sun = float4(L, 0.0); F.sun_w = float4(S, 0.0); F.sky_w = float4(K, 0.0);
+    F.sun = float4(L, 0.0); F.sun_w = float4(S * DIM, 0.0); F.sky_w = float4(K * DIM_SKY, 0.0);
     VOut i = (VOut)0;
-    i.n = UP; i.wp = P; i.uv = float2(0.5, 0.5); i.refl = rho;
+    i.n = N; i.wp = P; i.uv = float2(0.5, 0.5); i.refl = rho;
     i.light = float4(1.0, 1.0, 0.0, 1.0);
     return near_fs(i).shade;
 }}
@@ -287,7 +295,7 @@ void light(float rho)
     surface_ldr.v = float4(terrain::shade(rho), 1.0); sky_vis.v = SV; sun_vis.v = VIS;
 }
 "#;
-    let ground = "    int2 px = 0;\n    float3 n = UP, up = UP, l = L;\n    float sky_n = 0.6 + 0.4 * dot(n, up);\n    float ndl = max(dot(n, l), 0.0);\n";
+    let ground = "    int2 px = 0;\n    float3 n = UP, up = UP, l = L;\n    float sky_n = 0.6 + 0.4 * dot(n, up);\n    float ndl = max(dot(n, l), 0.0);\n    float4 tn = float4(0.5 + 0.5 * UP, 1.0);\n    bool stored = true;\n";
     let f = "layers/shrubs/shaders/shrubs.slang";
     layer("shrub_far", format!(r#"{far}{}
 float3 shade(float rho)
@@ -319,11 +327,11 @@ static Frame fr;
 {}{}{}{}
 float4 shade(float rho)
 {{
-    fr.sun = float4(L, 0.0); fr.sun_w = float4(S, 0.0); fr.sky_w = float4(K, 0.0);
+    fr.sun = float4(L, 0.0); fr.sun_w = float4(S * DIM, 0.0); fr.sky_w = float4(K * DIM_SKY, 0.0);
     specs[0] = (Spec)0;
     specs[0].refl = rho; specs[0].under = rho;
     VOut i = (VOut)0;
-    i.n = UP; i.wp = P; i.blade = float2(0.5, 0.5); i.tint = 1.0;
+    i.n = N; i.wp = P; i.blade = float2(0.5, 0.5); i.tint = 1.0;
     i.light = float4(1.0, 1.0, 0.0, 1.0);
     return leaves_fs(i, true).shade;
 }}
@@ -338,11 +346,11 @@ static Frame fr;
 float4 shade(float rho)
 {{
     fr = (Frame)0;
-    fr.sun = float4(L, 0.0); fr.sun_w = float4(S, 0.0); fr.sky_w = float4(K, 0.0);
+    fr.sun = float4(L, 0.0); fr.sun_w = float4(S * DIM, 0.0); fr.sky_w = float4(K * DIM_SKY, 0.0);
     specs[0] = (Spec)0;
     specs[0].refl = rho; specs[0].under = rho;
     VOut i = (VOut)0;
-    i.n = UP; i.side = float3(1.0, 0.0, 0.0); i.wp = P; i.uv = float2(0.5, 1.0); i.tint = 1.0;
+    i.n = N; i.side = float3(1.0, 0.0, 0.0); i.wp = P; i.uv = float2(0.5, 1.0); i.tint = 1.0;
     i.kind = NEEDLE;
     i.light = float4(1.0, 1.0, 0.0, 1.0);
     return shoots_fs(i).surface;
@@ -468,6 +476,34 @@ float3 snow_(float rho)
     resolve::snow_surface.v = float4(snow::shade(rho), 1.0);
     return resolve::pixel();
 }
+// Leaves facing the eye every way in the state's shade: `own` false as the resolve dims the open
+// shade, true as the layer shades when its sun and sky are the dimmed ones (sky: what level
+// terrain of this albedo gets there).
+float3 leaves_in_shade(int kind, bool own, float rho)
+{
+    const float3 facing[5] = { UP, float3(1.0, 0.0, 0.0), float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.94, -0.34) };
+    float vis = VIS;
+    float4 sv = SV;
+    if (own)
+    {
+        DIM = VIS;
+        DIM_SKY = SV.z + (1.0 - SV.z) * 0.2 * (S * SV.w + 0.5 * K) / K;
+        VIS = 1.0;
+        SV = float4(1.0, 1.0, 1.0, 0.0);
+    }
+    float3 sum = 0.0;
+    for (int i = 0; i < 5; i++)
+    {
+        N = facing[i];
+        sum += kind == 0 ? shrub_leaf(rho) : kind == 1 ? broadleaf(rho) : conifer_near(rho);
+    }
+    N = UP;
+    DIM = 1.0;
+    DIM_SKY = 1.0;
+    VIS = vis;
+    SV = sv;
+    return sum;
+}
 float3 wetland_plant(float rho) { return wetland::shade(rho); }
 "#;
 
@@ -492,11 +528,18 @@ float3 wetland_plant(float rho) { return wetland::shade(rho); }
                 // the answer to 0.2 more reflectance: gloss, which comes on top, drops out
                 s += &format!("    {{ float3 r = {f}({RHO:?}) - {f}(0.0); printf(\"%g %g %g\\n\", r.x, r.y, r.z); }}\n");
             }
+            for k in 0..2 * LEAVES.len() {
+                let f = |rho: f32| format!("leaves_in_shade({}, {}, {rho:?})", k / 2, k % 2 == 1);
+                s += &format!("    {{ float3 r = {} - {}; printf(\"%g %g %g\\n\", r.x, r.y, r.z); }}\n", f(RHO), f(0.0));
+            }
         }
     }
     s += "    return 0;\n}\n";
     s
 }
+
+/// The surfaces that go through trees_broadleaf.surface, in the order of `leaves_in_shade`.
+const LEAVES: [&str; 3] = ["shrub near", "broadleaf", "conifer near"];
 
 /// Surface and its function in the program.
 const SURFACES: [(&str, &str); 15] = [
@@ -517,27 +560,38 @@ const SURFACES: [(&str, &str); 15] = [
     ("wetland plant", "wetland_plant"),
 ];
 
-type Table = BTreeMap<(usize, bool, &'static str), [f64; 3]>;
+type Key = (usize, bool, &'static str); // state, sun-by-height on, surface
 
-/// Radiance by state, sun-by-height on, surface.
+/// Radiance of each surface; `leaves`: the resolve's answer, then the layer's own in dimmed light.
+#[derive(Default)]
+struct Table {
+    level: BTreeMap<Key, [f64; 3]>,
+    leaves: BTreeMap<Key, [[f64; 3]; 2]>,
+}
+
 fn table() -> &'static Table {
-    static T: OnceLock<Table> = OnceLock::new();
-    T.get_or_init(|| {
+    static T: OnceLock<Option<Table>> = OnceLock::new();
+    let build = || {
         let out = slang(&program());
         let mut rows = out.lines().map(|l| {
             let v: Vec<f64> = l.split(' ').map(|x| x.parse().unwrap()).collect();
             [v[0], v[1], v[2]]
         });
-        let mut t = Table::new();
+        let mut t = Table::default();
         for state in 0..STATES.len() {
             for high in [false, true] {
                 for (name, _) in SURFACES {
-                    t.insert((state, high, name), rows.next().expect("a row per surface"));
+                    t.level.insert((state, high, name), rows.next().expect("a row per surface"));
+                }
+                for name in LEAVES {
+                    t.leaves.insert((state, high, name), [rows.next().unwrap(), rows.next().unwrap()]);
                 }
             }
         }
         t
-    })
+    };
+    // built once, also when it fails
+    T.get_or_init(|| std::panic::catch_unwind(build).ok()).as_ref().expect("the shaders did not build; the first message says why")
 }
 
 fn slang(src: &str) -> String {
@@ -545,20 +599,19 @@ fn slang(src: &str) -> String {
         let data = std::env::var_os("STW_DATA").map_or_else(|| PathBuf::from("/data/stw"), PathBuf::from);
         data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
     });
-    let base = std::env::temp_dir().join(format!("stw-light-units-{}", std::process::id()));
+    let base = option_env!("CARGO_TARGET_TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from).join("light-units");
     let (file, exe) = (base.with_extension("slang"), base.with_extension("out"));
     std::fs::write(&file, src).unwrap();
-    let built = Command::new(&slangc).arg(&file).args(["-target", "exe", "-o"]).arg(&exe).output().unwrap();
+    let built = Command::new(&slangc).arg(&file).args(["-O0", "-target", "exe", "-o"]).arg(&exe).output().unwrap();
     let log = String::from_utf8_lossy(&built.stderr);
     assert!(built.status.success() && exe.is_file(), "slangc on {}:\n{}", file.display(), log.lines().filter(|l| l.contains("error")).take(30).collect::<Vec<_>>().join("\n"));
     let out = Command::new(&exe).output().unwrap();
-    let _ = (std::fs::remove_file(&file), std::fs::remove_file(&exe));
     String::from_utf8(out.stdout).unwrap()
 }
 
 /// Radiance over the terrain's in the same light, rgb.
 fn ratio(state: usize, high: bool, name: &'static str) -> [f64; 3] {
-    let (a, b) = (table()[&(state, high, name)], table()[&(state, high, "terrain")]);
+    let (a, b) = (table().level[&(state, high, name)], table().level[&(state, high, "terrain")]);
     std::array::from_fn(|c| a[c] / b[c])
 }
 
@@ -590,9 +643,16 @@ fn mountain(name: &'static str) {
     same(name, "mountain's shadow", ratio(MOUNTAIN_30, false, name), ratio(SUN_30, false, name), 0.15);
 }
 
+/// The same for leaves that face the eye every way (a level one alone misses the light off the
+/// ground, which the resolve dims in every leaf as a mean), against their own pass in that light.
+fn leaves(name: &'static str, state: usize) {
+    let [resolve, own] = table().leaves[&(state, false, name)];
+    same(name, STATES[state].0, resolve, own, 0.15);
+}
+
 /// Up in thinner air the sun (30, 45 and 60% stronger here) lights every surface.
 fn height(name: &'static str) {
-    same(name, "sun by height", ratio(SUN_5, true, name), ratio(SUN_5, false, name), 0.05);
+    same(name, "sun by height", ratio(SUN_30, true, name), ratio(SUN_30, false, name), 0.05);
 }
 
 /// Terrain itself against the answer on paper: rho / pi x irradiance, the hidden part of the sky
@@ -604,7 +664,7 @@ fn terrain_gives_what_it_gets() {
             let (sun, sky, rho) = (sun[c] as f64, sky[c] as f64, RHO as f64);
             let bounce = rho * (sun * (wall * cloud) as f64 + 0.5 * sky);
             let e = sun * (el as f64).to_radians().sin() * (cloud * terrain) as f64 + sky * open as f64 + (1.0 - open as f64) * bounce;
-            let got = table()[&(i, false, "terrain")][c];
+            let got = table().level[&(i, false, "terrain")][c];
             let want = rho / std::f64::consts::PI * e;
             assert!((got / want - 1.0).abs() < 0.01, "{name}, channel {c}: {got} W/m2/sr, on paper {want}");
         }
@@ -612,8 +672,8 @@ fn terrain_gives_what_it_gets() {
 }
 
 macro_rules! contract {
-    ($($test:ident: $check:ident($name:literal) $(= $bug:literal)?;)*) => {
-        $(#[test] $(#[ignore = $bug])? fn $test() { $check($name) })*
+    ($($test:ident: $check:ident($($arg:expr),*) $(= $bug:literal)?;)*) => {
+        $(#[test] $(#[ignore = $bug])? fn $test() { $check($($arg),*) })*
     };
 }
 
@@ -641,10 +701,10 @@ contract! {
     cloud_grass_blade: cloud("grass blade");
     cloud_flower_near: cloud("flower near");
     cloud_flower_far: cloud("flower far");
-    cloud_shrub_near: cloud("shrub near") = "bug: the resolve scales a tree's three channels by one share, so its shade keeps the sun's warmth (night)";
+    cloud_shrub_near: leaves("shrub near", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share (night), as if its ambient light were sky-coloured";
     cloud_shrub_far: cloud("shrub far");
-    cloud_broadleaf: cloud("broadleaf") = "bug: the resolve scales a tree's three channels by one share, so its shade keeps the sun's warmth (night)";
-    cloud_conifer_near: cloud("conifer near") = "bug: the resolve scales a tree's three channels by one share, so its shade keeps the sun's warmth (night)";
+    cloud_broadleaf: leaves("broadleaf", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share (night), as if its ambient light were sky-coloured";
+    cloud_conifer_near: leaves("conifer near", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share (night), as if its ambient light were sky-coloured";
     cloud_conifer_far: cloud("conifer far");
     cloud_wetland: cloud("wetland plant");
 
@@ -656,10 +716,10 @@ contract! {
     mountain_grass_blade: mountain("grass blade") = "bug: the resolve gives blades the whole sky (one-light)";
     mountain_flower_near: mountain("flower near") = "bug: the resolve gives blades the whole sky (one-light)";
     mountain_flower_far: mountain("flower far");
-    mountain_shrub_near: mountain("shrub near") = "bug: the resolve gives trees the whole sky and one share for three channels (one-light, night)";
+    mountain_shrub_near: leaves("shrub near", MOUNTAIN_30) = "bug: the whole sky and one share for three channels, which happen to cancel (one-light, night)";
     mountain_shrub_far: mountain("shrub far");
-    mountain_broadleaf: mountain("broadleaf") = "bug: the resolve gives trees the whole sky and one share for three channels (one-light, night)";
-    mountain_conifer_near: mountain("conifer near") = "bug: the resolve gives trees the whole sky and one share for three channels (one-light, night)";
+    mountain_broadleaf: leaves("broadleaf", MOUNTAIN_30) = "bug: the whole sky and one share for three channels, which happen to cancel (one-light, night)";
+    mountain_conifer_near: leaves("conifer near", MOUNTAIN_30) = "bug: the whole sky and one share for three channels, which happen to cancel (one-light, night)";
     mountain_conifer_far: mountain("conifer far");
     mountain_wetland: mountain("wetland plant") = "bug: shade_plant never reads light.sky_vis (one-light, wetland)";
 
@@ -681,11 +741,19 @@ contract! {
 /// Prints the whole table.
 #[test]
 fn table_of_ratios() {
-    println!("| surface | {} | high, sun 5 |", STATES.map(|s| s.0).join(" | "));
+    println!("| surface | {} | sun 30, high |", STATES.map(|s| s.0).join(" | "));
     println!("|{}", "---|".repeat(STATES.len() + 2));
     for (name, _) in SURFACES {
         let f = |r: [f64; 3]| format!("{:.2} {:.2} {:.2}", r[0], r[1], r[2]);
         let cells: Vec<String> = (0..STATES.len()).map(|s| f(ratio(s, false, name))).collect();
-        println!("| {name} | {} | {} |", cells.join(" | "), f(ratio(SUN_5, true, name)));
+        println!("| {name} | {} | {} |", cells.join(" | "), f(ratio(SUN_30, true, name)));
+    }
+    println!("\n| leaves facing every way, over their own pass in that light | cloud 30 | mountain 30 |\n|---|---|---|");
+    for name in LEAVES {
+        let f = |s: usize| {
+            let [a, b] = table().leaves[&(s, false, name)];
+            format!("{:.2} {:.2} {:.2}", a[0] / b[0], a[1] / b[1], a[2] / b[2])
+        };
+        println!("| {name} | {} | {} |", f(CLOUD_30), f(MOUNTAIN_30));
     }
 }
