@@ -20,6 +20,7 @@
 #include "cloud_field.slang"
 #include "clipmap.slang"
 #include "clouds_frame.slang"
+#include "cloud_inner_light.slang"
 
 [[vk::binding(6, 0)]] ConstantBuffer<CloudFrame> cf;
 [[vk::binding(7, 0)]] Texture2D<float> cf_vis_depth;
@@ -289,10 +290,6 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     float no = cf.light.y;
     float3 wa = float3(1.0, cf.ms.x, cf.ms.x * cf.ms.x) * float3(no > 0.5 ? 1.0 : 0.0, no > 1.5 ? 1.0 : 0.0, no > 2.5 ? 1.0 : 0.0);
     float3 wb = float3(1.0, cf.ms.y, cf.ms.y * cf.ms.y);
-    // Deep inside the lower part of a thick cloud (ADR 0098): the ground it sees is in its own
-    // shadow, so its base gets about half the light from below.
-    float deep = (1.0 - icef) * (1.0 - exp(-0.05 * tau));
-    float base_dim = 1.0 - 0.5 * deep * (1.0 - smoothstep(0.1, 0.8, hn));
     float ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau));
     // clouds-0012 (cf.thick.x): diffusion term for optically thick cloud, replacing octaves
     // 1 and 2 (which lose the light diffused through the body beyond tau ~ 10). Two-stream
@@ -300,24 +297,17 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     // J ~ (F_up + F_down) / 2 pi ~ 1.6 E / 2 pi ~ 0.25 E (reflectance 0.8 below a normally lit
     // surface; Bohren 1987), decaying with the sun-path optical depth like the diffuse flux,
     // 1 / (1 + 3/4 (1 - g) tau) with g = 0.85.
-    // In-scatter probability (Schneider 2017, Nubis, SIGGRAPH Advances: "depth_probability =
-    // 0.05 + pow(lodded_density, remap(height, 0.3, 0.85, 0.5, 2.0))", "vertical_probability =
-    // pow(remap(height, 0.07, 0.14, 0.1, 1.0), 0.8)"): the diffused light is weaker near the
-    // cloud's boundary, most of all at its base and thin edges, which the slab estimate above
-    // ignores (Kallweit et al. 2017: it depends on the density around the point). Applied to the
-    // diffusion term only; height = hn in the layer, density = sigma / 0.08 /m.
+    // The share that scatters again near the point (cl_scatter_again) and Nubis' darker base
+    // (Schneider 2017, SIGGRAPH Advances: "vertical_probability = pow(remap(height, 0.07, 0.14,
+    // 0.1, 1.0), 0.8)") weigh it. Applied to the diffusion term only; height = hn in the layer.
     if (cf.thick.x > 0.5)
     {
         float hgt = clamp(hn, 0.0, 1.0);
-        float dprob = 0.05 + pow(saturate(sig / 0.08), lerp(0.5, 2.0, saturate((hgt - 0.3) / 0.55)));
+        float dprob = cl_scatter_again(sig);
         // The upslope parcel model has much lower peak extinction than
-        // the adiabatic cumulus profile. Use the probability of scattering
-        // within a 120 m parcel instead of normalizing by that profile.
+        // the adiabatic cumulus profile: a 120 m parcel.
         if (cl_pf(31u) != 0.0)
             dprob = 1.0 - exp(-120.0 * sig);
-        // A thin mixed-phase surface scatters well below the liquid peak.
-        float parcel = (1.0 - exp(-210.0 * sig)) * smoothstep(0.12, 0.45, icef);
-        dprob = max(dprob, parcel * smoothstep(0.35, 0.7, hgt));
         float vprob = pow(lerp(cf.thick.z, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
         // The lower deck receives the projected solar flux. At grazing
         // incidence the illuminated side of a tower still faces the sun.
@@ -331,7 +321,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         projected *= lerp(1.0, 0.68 * sqrt(saturate(2.0 / (1.0 + tau))), low_sun);
         float scatter = max(min(dprob, 1.0) * vprob, 0.55 * sunlit);
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 * projected / (1.0 + cf.thick.w * tau) * scatter * open * base_dim;
+           + 0.25 * projected / (1.0 + cf.thick.w * tau) * scatter * open;
     }
     if (slab_w > 0.0)
     {
@@ -367,12 +357,8 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         float lower = slab_reflectance(deck.tau, m, exp(-deck.tau / m));
         ms += smoothstep(0.5, 0.85, face) * cover * lower * returned * max(0.0, lc.mu0 / CL_PI - ms);
     }
-    float3 amb = base_dim * lerp(lc.e_dn + (0.5 - 0.35 * deep) * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
-    // The directly exposed edge sees more of the sky hemisphere than
-    // the interior. Limit this correction to optically thin sun paths.
-    float escapeSky = exp(-tau) * (1. - saturate(hn));
-    amb += lc.e_up * (.5 * escapeSky / (4. * CL_PI));
-    return lc.sun_e * ms + amb * open;
+    float3 amb = cl_inner_ambient(lc.e_up, lc.e_dn, hn);
+    return lc.sun_e * ms + amb;
 }
 
 // clouds-0021: weight of the independent-column compositing at footprint fp: 0 below a quarter

@@ -964,6 +964,8 @@ pub struct Engine {
     /// Last frame's camera (ECEF), relative-to-eye view-projection and key-light direction,
     /// for `STW_DUMP_LIGHT` buffer dumps (lighting-gi-0014).
     pub last_view: (DVec3, glam::DMat4, DVec3),
+    /// Last frame's light at the ground, W m^-2 per channel: sun normal to the beam, sky with clouds, clear sky, cloudy over clear ratio (STW_DUMP_LIGHT).
+    pub last_light: [[f64; 3]; 4],
 }
 
 pub use stw_render_core::taau::{halton_jitter, taa_jitter};
@@ -1694,6 +1696,7 @@ impl Engine {
             meter_after: None,
             ref_spp: 0,
             last_view: (DVec3::ZERO, glam::DMat4::IDENTITY, DVec3::ZERO),
+            last_light: [[0.0; 3]; 4],
             taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
                 let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
                 [v[0], v[1], v[2], v[3]]
@@ -2016,6 +2019,7 @@ impl Engine {
         // What is left of it at the ground under the camera (weather included).
         let ground_fade = if beam.fade > 0.0 { fade * ground_beam / beam.fade } else { 0.0 };
         info.e_sun_g = e_ref[1] * ground_fade;
+        self.last_light = [e_ref.map(|e| e * ground_fade), e_sky, e_sky_clear, sky_ratio.map(f64::from)];
         info.e_sky_g = e_sky[1];
         // Auto white balance (next frame's camera): gains that make the global horizontal
         // light (sun on a level card plus sky irradiance) neutral, green kept at 1.

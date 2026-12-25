@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const SLANG_VERSION: &str = "2026.23.1"; // pinned in ADR 0001
-const MODULES: &[&str] = &["bake", "march", "reconstruct", "composite", "field_probe", "clip_probe", "bench", "shadow"];
+const MODULES: &[&str] = &["bake", "march", "reconstruct", "composite", "field_probe", "clip_probe", "bench", "shadow", "inner_light_probe"];
 
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
