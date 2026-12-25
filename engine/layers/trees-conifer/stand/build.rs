@@ -17,6 +17,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../lighting-gi/shaders/include/light_shares.slang");
     println!("cargo:rerun-if-changed=../../materials/shaders/include/veg_aggregate.slang");
     println!("cargo:rerun-if-changed=../../ecology/shaders/ecology.slang");
+    println!("cargo:rerun-if-changed=../../ecology/shaders/autumn.slang");
     println!("cargo:rerun-if-changed=../../ecology/shaders/clones.slang");
     println!("cargo:rerun-if-changed=../../ecology/shaders/season.slang");
     println!("cargo:rerun-if-changed=../../procgen-core/shaders/procgen.slang");
