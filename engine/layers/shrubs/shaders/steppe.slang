@@ -47,6 +47,8 @@ static const float GRID = 20.0;      // src/grow.rs GRID
 static const float BOX = 1.15;       // src/grow.rs BOX
 // The sun map has 0.25 m texels and trees read it too: a 1 m plant must not shade its own top.
 static const float3 CASTER_SQUASH = float3(0.85, 0.85, 0.5);
+// Their fine sun map (ADR 0135) resolves a plant: drawn in its own shape, wood 0.6 texels or wider.
+static const float FINE_TEXEL_M = 56.0 / 2048.0;
 static const uint LITTER = 15u;      // src/grow.rs leaf::LITTER
 static const uint SHRED = 14u;       // src/grow.rs leaf::SHRED
 
@@ -254,7 +256,7 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
         o.trans *= 1.0 - 0.8 * is_dead;
     }
     o.more = float4(UNDER[kind], h.y, W, dev);
-    if (caster)
+    if (F.sky_w.w == 1.0)
         p *= CASTER_SQUASH;
     float3 lean, lean0, still = pos.xyz + to_world(q, p);
     lean_of(pos.xyz, p.z, lean, lean0);
@@ -390,7 +392,7 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
     bool end = corner >= 2u;
     float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
     float3 lp = end ? s.b : s.a;
-    float3 lean, lean0, still = pos.xyz + to_world(q, lp * q.scale * (caster ? CASTER_SQUASH : float3(1.0, 1.0, 1.0)));
+    float3 lean, lean0, still = pos.xyz + to_world(q, lp * q.scale * (F.sky_w.w == 1.0 ? CASTER_SQUASH : float3(1.0, 1.0, 1.0)));
     lean_of(pos.xyz, lp.z * q.scale.z, lean, lean0);
     float3 w = still + lean;
     o.motion = object_motion(F.view_proj, w, still + lean0);
@@ -398,7 +400,7 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
     float3 toeye = caster ? F.sun.xyz : -normalize(w);
     float3 across = cross(tg, toeye);
     across *= 1.0 / max(length(across), 0.05);
-    float px = caster ? 0.0 : length(w) * F.sun.w;
+    float px = F.sky_w.w == 2.0 ? FINE_TEXEL_M : (caster ? 0.0 : length(w) * F.sun.w);
     float r = (end ? s.rb : s.ra) * lerp(1.0, q.scale.x, 0.7);
     float wide = max(r, 0.30 * px);
     w += across * (sd * wide);

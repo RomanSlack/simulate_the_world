@@ -20,12 +20,13 @@ use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::grow::{GRID, KINDS, Kind, Leaf, Plant, Seg, VARIANTS, grow, leaf};
-use crate::near::{HeightFn, NearInput, Raster, TREES_SUN, TREES_SURFACE, ground_within, near_u, up_of};
+use crate::near::{HeightFn, NearInput, Raster, TREES_SUN, TREES_SUN_FINE, TREES_SURFACE, ground_within, near_u, up_of};
 use crate::*;
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/steppe.spv"));
 pub const STEPPE_PASS: &str = "shrubs.steppe";
 pub const SUN_PASS: &str = "shrubs.steppe_sun";
+pub const SUN_FINE_PASS: &str = "shrubs.steppe_sun_fine";
 
 /// Leaves drawn per squared pixel of plant height.
 const LEAVES_PER_PX2: f32 = 0.8;
@@ -37,6 +38,14 @@ const MAX_PLANTS: usize = 1 << 16;
 /// Plants within this distance cast into the trees' sun depth map (25 cm texels, 256 m).
 const CASTER_M: f32 = 200.0;
 const CASTER_LEAVES: [f32; 2] = [110.0, 26.0];
+/// Leaves of a plant in the trees' fine sun map (ADR 0135, 2.7 cm texels) up to `FINE_M` (m) from
+/// the camera; beyond, as many as its size on screen needs (near.rs has the same).
+const FINE_LEAVES: f32 = 2400.0;
+const FINE_M: f32 = 14.0;
+/// Half the side of that map (m; layers/trees-broadleaf `pass::NEAR_HALF_M`).
+const FINE_HALF_M: f64 = 28.0;
+/// Lists of a plant's parts: leaves whole and cut, wood; leaves and wood of the two sun maps.
+const LISTS: usize = 7;
 /// The placement re-runs when the camera has moved this far (m).
 const REPLACE_M: f64 = 32.0;
 const APPLY_AFTER_FRAMES: u64 = 8;
@@ -302,7 +311,8 @@ struct State {
     list: Vec<Spot>,
     /// (wood, cut shapes, vertices, instances)
     draws: Vec<(bool, bool, std::ops::Range<u32>, std::ops::Range<u32>)>,
-    casters: Vec<(bool, bool, std::ops::Range<u32>, std::ops::Range<u32>)>,
+    /// The same for the trees' sun map and their fine one.
+    casters: [Vec<(bool, bool, std::ops::Range<u32>, std::ops::Range<u32>)>; 2],
 }
 
 struct Pipes {
@@ -317,7 +327,8 @@ struct Shared {
     sun: Option<Pipes>,
     layout: wgpu::BindGroupLayout,
     frame: wgpu::Buffer,
-    sun_frame: wgpu::Buffer,
+    /// Of the trees' sun map and their fine one.
+    sun_frames: [wgpu::Buffer; 2],
     archs: wgpu::Buffer,
     leaves: wgpu::Buffer,
     segs: wgpu::Buffer,
@@ -447,7 +458,7 @@ impl SteppeShrubs {
             sun,
             layout,
             frame: buf("shrubs.steppe.frame", std::mem::size_of::<Frame>() as u64, uni),
-            sun_frame: buf("shrubs.steppe.sun_frame", std::mem::size_of::<Frame>() as u64, uni),
+            sun_frames: std::array::from_fn(|_| buf("shrubs.steppe.sun_frame", std::mem::size_of::<Frame>() as u64, uni)),
             archs: store("shrubs.steppe.archs", bytemuck::cast_slice(&archs)),
             leaves: store("shrubs.steppe.leaves", bytemuck::cast_slice(&leaves)),
             segs: store("shrubs.steppe.wood", bytemuck::cast_slice(&segs)),
@@ -455,12 +466,13 @@ impl SteppeShrubs {
             sampler,
             inst: buf("shrubs.steppe.instances", (2 * MAX_PLANTS * std::mem::size_of::<Inst>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
             lib,
-            state: RefCell::new(State { pinned: false, frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new() }),
+            state: RefCell::new(State { pinned: false, frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Default::default() }),
         });
         if sun_map {
-            graph.add_pass(Box::new(SteppePass { shared: shared.clone(), sun: true, bind: None }));
+            graph.add_pass(Box::new(SteppePass { shared: shared.clone(), map: Some(0), bind: None }));
+            graph.add_pass(Box::new(SteppePass { shared: shared.clone(), map: Some(1), bind: None }));
         }
-        graph.add_pass(Box::new(SteppePass { shared: shared.clone(), sun: false, bind: None }));
+        graph.add_pass(Box::new(SteppePass { shared: shared.clone(), map: None, bind: None }));
         Self { shared, place: Arc::new(place) }
     }
 
@@ -478,7 +490,7 @@ impl SteppeShrubs {
         let outer = SAGE_FADE_M[0] as f64;
         let (lat, lon, h) = ecef_to_geodetic(f.camera_ecef);
         st.draws.clear();
-        st.casters.clear();
+        st.casters = Default::default();
         let Some(day) = day else { return };
         if !st.pinned && h - (self.place.height)(lat.to_degrees(), lon.to_degrees()) > outer && !ground_within(&self.place.height, f.camera_ecef, outer) {
             return;
@@ -513,9 +525,9 @@ impl SteppeShrubs {
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|p| p / p.truncate().length());
         let na = sh.lib.len();
-        // instances per individual and level of leaves (whole, cut) and wood, camera and sun
+        // instances per individual and level of leaves (whole, cut) and wood, camera and sun maps
         let slot = |arch: usize, pass: usize, level: usize| (pass * na + arch) * LEVELS + level;
-        let mut lists: Vec<Vec<Inst>> = vec![Vec::new(); 5 * na * LEVELS];
+        let mut lists: Vec<Vec<Inst>> = vec![Vec::new(); LISTS * na * LEVELS];
         let first: Vec<usize> = KINDS.iter().map(|k| sh.lib.iter().position(|l| l.kind == *k).unwrap()).collect();
         let level = |n: f32, k: f32| ((n / (k + 1.0).min(n)).log2().floor().max(0.0) as usize).min(LEVELS - 1);
         let mut count = 0;
@@ -548,6 +560,14 @@ impl SteppeShrubs {
                     lists[slot(arch, 4, level(l.seg[1] as f32, j.rot[3]))].push(j);
                 }
                 count += 1;
+                let q = f.sun_fine * c.extend(1.0);
+                if f.sun_fine.w_axis.w != 0.0 && q.x.abs().max(q.y.abs()) < 1.0 + bound / FINE_HALF_M {
+                    let k = (FINE_LEAVES * (FINE_M / dist as f32).min(1.0).powi(2)).max(CASTER_LEAVES[0]).min(full);
+                    j.rot[2] = k;
+                    j.rot[3] = (l.radii.partition_point(|r| *r > 0.003) as f32).min(160.0);
+                    lists[slot(arch, 5, level(n, k))].push(j);
+                    lists[slot(arch, 6, level(l.seg[1] as f32, j.rot[3]))].push(j);
+                }
             }
             if s.u >= 1.0 - step(SAGE_FADE_M[1], SAGE_FADE_M[0], dist as f32) || planes.iter().any(|p| p.truncate().dot(c) + p.w < -bound) || count >= MAX_PLANTS {
                 continue;
@@ -569,13 +589,13 @@ impl SteppeShrubs {
             let list = &list[..list.len().min(2 * MAX_PLANTS - all.len())];
             let (pass, arch, lv) = (b / (na * LEVELS), b / LEVELS % na, b % LEVELS);
             let l = &sh.lib[arch];
-            let wood = pass == 2 || pass == 4;
+            let wood = matches!(pass, 2 | 4 | 6);
             let [start, n] = if wood { l.seg } else { l.leaf };
             let n = ((n >> lv) + 1).min(n);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
             all.extend_from_slice(list);
             let d = (wood, pass == 1, 6 * start..6 * (start + n), inst);
-            if pass >= 3 { st.casters.push(d) } else { st.draws.push(d) }
+            if pass >= 3 { st.casters[(pass - 3) / 2].push(d) } else { st.draws.push(d) }
         }
         if !all.is_empty() {
             gpu.queue.write_buffer(&sh.inst, 0, bytemuck::cast_slice(&all));
@@ -593,14 +613,18 @@ impl SteppeShrubs {
         if let Some(p) = f.sun_proj {
             let mut c = Frame { view_proj: p.as_mat4().to_cols_array_2d(), ..u };
             c.sky_w[3] = 1.0;
-            gpu.queue.write_buffer(&sh.sun_frame, 0, bytemuck::bytes_of(&c));
+            gpu.queue.write_buffer(&sh.sun_frames[0], 0, bytemuck::bytes_of(&c));
+            c.view_proj = f.sun_fine.as_mat4().to_cols_array_2d();
+            c.sky_w[3] = 2.0;
+            gpu.queue.write_buffer(&sh.sun_frames[1], 0, bytemuck::bytes_of(&c));
         }
     }
 }
 
 struct SteppePass {
     shared: Rc<Shared>,
-    sun: bool,
+    /// Draws the casters into the trees' sun map (0) or their fine one (1).
+    map: Option<usize>,
     bind: Option<wgpu::BindGroup>,
 }
 
@@ -609,9 +633,9 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None },
 impl Pass for SteppePass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: if self.sun { SUN_PASS } else { STEPPE_PASS },
-            kind: PassKind::Raster(if self.sun {
-                RasterTargets { color: &[], depth: Some(DepthTarget { id: TREES_SUN, clear: None }) }
+            name: [SUN_PASS, SUN_FINE_PASS, STEPPE_PASS][self.map.unwrap_or(2)],
+            kind: PassKind::Raster(if let Some(map) = self.map {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: [TREES_SUN, TREES_SUN_FINE][map], clear: None }) }
             } else {
                 RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
             }),
@@ -628,7 +652,7 @@ impl Pass for SteppePass {
                 label: Some(STEPPE_PASS),
                 layout: &sh.layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: (if self.sun { &sh.sun_frame } else { &sh.frame }).as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 0, resource: self.map.map_or(&sh.frame, |map| &sh.sun_frames[map]).as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: sh.archs.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: sh.leaves.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 3, resource: sh.segs.as_entire_binding() },
@@ -638,11 +662,11 @@ impl Pass for SteppePass {
             })
         });
         let st = sh.state.borrow();
-        let pipes = if self.sun { sh.sun.as_ref().unwrap() } else { &sh.cam };
+        let pipes = if self.map.is_some() { sh.sun.as_ref().unwrap() } else { &sh.cam };
         let mut e = ctx.raster();
         e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, sh.inst.slice(..));
-        for (wood, cut, verts, inst) in if self.sun { &st.casters } else { &st.draws } {
+        for (wood, cut, verts, inst) in self.map.map_or(&st.draws, |map| &st.casters[map]) {
             e.set_pipeline(if *wood { &pipes.wood } else if *cut { pipes.shape.as_ref().unwrap_or(&pipes.leaf) } else { &pipes.leaf });
             e.draw(verts.clone(), inst.clone());
         }

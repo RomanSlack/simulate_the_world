@@ -1093,6 +1093,7 @@ impl Engine {
                 let place = stw_shrubs::steppe::SteppePlacement::new(cover, field.clone(), ground);
                 let n = stw_shrubs::steppe::SteppeShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::steppe::SUN_PASS, "shrubs_steppe");
+                graph.set_timing_group(stw_shrubs::steppe::SUN_FINE_PASS, "shrubs_steppe");
                 graph.set_timing_group(stw_shrubs::steppe::STEPPE_PASS, "shrubs_steppe");
                 n
             }),
