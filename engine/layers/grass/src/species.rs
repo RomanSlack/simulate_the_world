@@ -63,8 +63,10 @@ pub struct Species {
     pub head_type: u32,
 }
 
-const GREEN: [f32; 3] = [0.088, 0.135, 0.046];
-const GLAUCOUS: [f32; 3] = [0.100, 0.145, 0.066];
+/// Light through a living blade, per unit of `green_t`; the blades and the canopy mean share it.
+const LIVE_TRANS: f32 = 4.0;
+const GREEN: [f32; 3] = [0.093, 0.128, 0.049];
+const GLAUCOUS: [f32; 3] = [0.098, 0.128, 0.057];
 // Cured grass, linear sRGB albedo: between the mean of 7 measured clean samples (0.303, 0.200,
 // 0.101; spread 0.23 to 0.39 red, docs/research/measured-optics.md, optics lane 2026-12-24) and
 // the redness of the wide-native-field photos. Weathered leaves: towards measured old thatch
@@ -81,10 +83,10 @@ pub const SPECIES: &[Species] = &[
     Species { code: "POSE", name: "Sandberg bluegrass", green: GREEN, green_t: 0.08, cured: [0.355, 0.255, 0.130], cured_share: 0.85, head: [0.350, 0.245, 0.130], leaf_m: 0.10, culm_m: 0.32, width_m: 0.0012, base_r_m: 0.025, lean: [0.30, 0.90], droop: 0.8, crown_r_m: 0.06, leaves: 30, culms: 8, involute: true, head_type: 1 },
     Species { code: "ACHY", name: "Indian ricegrass", green: GREEN, green_t: 0.08, cured: [0.330, 0.240, 0.118], cured_share: 0.62, head: [0.390, 0.295, 0.165], leaf_m: 0.28, culm_m: 0.45, width_m: 0.0015, base_r_m: 0.05, lean: [0.15, 0.50], droop: 0.6, crown_r_m: 0.15, leaves: 60, culms: 20, involute: true, head_type: 2 },
     Species { code: "HECO26", name: "needle-and-thread", green: [0.090, 0.132, 0.055], green_t: 0.08, cured: STRAW, cured_share: 0.70, head: [0.370, 0.275, 0.145], leaf_m: 0.25, culm_m: 0.55, width_m: 0.0015, base_r_m: 0.04, lean: [0.20, 0.60], droop: 0.9, crown_r_m: 0.12, leaves: 40, culms: 12, involute: true, head_type: 3 },
-    Species { code: "LECI4", name: "basin wildrye", green: [0.080, 0.120, 0.085], green_t: 0.10, cured: [0.327, 0.260, 0.093], cured_share: 0.20, head: [0.305, 0.250, 0.088], leaf_m: 0.75, culm_m: 1.60, width_m: 0.009, base_r_m: 0.18, lean: [0.15, 0.45], droop: 0.7, crown_r_m: 0.45, leaves: 66, culms: 30, involute: false, head_type: 1 },
-    Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.270, 0.099], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false, head_type: 1 },
-    Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.280, 0.104], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true, head_type: 2 },
-    Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.059, 0.109, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: 0.15, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false, head_type: 1 },
+    Species { code: "LECI4", name: "basin wildrye", green: [0.080, 0.120, 0.085], green_t: 0.10, cured: [0.327, 0.229, 0.107], cured_share: 0.20, head: [0.305, 0.220, 0.101], leaf_m: 0.75, culm_m: 1.60, width_m: 0.009, base_r_m: 0.18, lean: [0.15, 0.45], droop: 0.7, crown_r_m: 0.45, leaves: 66, culms: 30, involute: false, head_type: 1 },
+    Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.238, 0.114], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false, head_type: 1 },
+    Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.246, 0.120], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true, head_type: 2 },
+    Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.088, 0.110, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: 0.15, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false, head_type: 1 },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -135,7 +137,7 @@ pub fn species_gpu() -> Vec<SpeciesGpu> {
     SPECIES
         .iter()
         .map(|s| SpeciesGpu {
-            green: [s.green[0], s.green[1], s.green[2], s.green_t],
+            green: [s.green[0], s.green[1], s.green[2], s.green_t * LIVE_TRANS],
             cured: [s.cured[0], s.cured[1], s.cured[2], s.cured_share],
             head: [s.head[0], s.head[1], s.head[2], 0.0],
             shape: [s.leaf_m, s.culm_m, s.width_m, s.base_r_m],
@@ -186,7 +188,8 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
                 let a = s.crown_r_m * s.crown_r_m;
                 r += wk * s.crown_r_m;
                 h += wk * a * s.leaf_m * 0.8;
-                t += wk * s.green_t;
+                let live = s.green_t * LIVE_TRANS * (1.0 - s.cured_share) + 0.35 * s.cured_share;
+                t += wk * (live * (1.0 - WEATHERED_SHARE) + 0.22 * WEATHERED_SHARE);
                 lean += wk * 0.5 * (s.lean[0] + s.lean[1]) * (1.0 + 0.5 * s.droop);
                 round += wk * s.involute as u32 as f32;
                 let cr = clump_reflectance(s);
