@@ -535,7 +535,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 dy = diff_axis(p, rel_at(px + int2(0, k), size), rel_at(px - int2(0, k), size));
             float3 n = cross(dx, dy);
             float nl = length(n);
-            n = nl > 0.0 ? n / nl : -p / dist;
+            n = nl > 0.0 && nl < 1e18 ? n / nl : -p / dist; // inf: sky at both taps
             if (dot(n, p) > 0.0)
                 n = -n;
             // Geodetic vertical with one height correction (exact to centimetres at 3 km).
