@@ -13,6 +13,7 @@ use stw_ecology::{CommunityField, gpu::GpuField};
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
+use stw_trees_broadleaf::pass::OWN_FADE_M;
 
 use crate::map::{BLOCK, GpuMap, MAP_N};
 use crate::near::NearPlacement;
@@ -403,7 +404,7 @@ impl Stand {
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [OWN_FADE_M[1], OWN_FADE_M[0]].map(|m| m as f32), albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
     }
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
