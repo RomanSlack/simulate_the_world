@@ -475,7 +475,9 @@ float4 resolve_surface(VsOut i)
                 float2 share = leaf_shares(tr.a);
                 float around = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
                 float lost = dot(share, 1.0 - float2(v, around)) / max(share.x + share.y, 1e-3);
-                return float4(tr.rgb * (1.0 - lost * sun_share(min(share.x + share.y, 1.0))) * rp.scale.rgb, 1.0);
+                // Shade is bluer than sun. All of that turned leaves navy (foliage-light: 0.99% of a near view, half 0.65%), so take half.
+                float all = min(share.x + share.y, 1.0);
+                return float4(tr.rgb * (1.0 - lost * lerp(float3(all), sun_share(all), 0.5)) * rp.scale.rgb, 1.0);
             }
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
             // leaves.slang, albedo about 0.17 x 0.7): mean normal level, that part goes with the cloud.
