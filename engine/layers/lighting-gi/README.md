@@ -419,7 +419,8 @@ f64 horizons, 664 points), and 5.0% at 20:40. 32 sectors gave 12.7% and
 0.1%. The same generator makes it (`job_arc`), as a second page per horizon
 page. Step 0 is the sector itself, so a new arc cannot pop, and it lasts
 until the sun has moved 22.5 deg. The app makes arc pages only on frames
-without an ordinary page job: the dearest frame costs the same, the memory
+without an ordinary page job, so the dearest frame should cost the same (not
+timed; nor is the second page read in `lighting.sun`). The memory
 grows by 16 MB. Only the sun's far horizon uses them; sky light keeps the
 16 sectors. `STW_HZ_ARC=0` turns them off. GPU test: `tests/arc_gpu.rs`,
 worst error over an arc 0.048 deg against 3.1. The light at this hour
