@@ -725,6 +725,8 @@ pub struct Engine {
     pub geology: Option<stw_geology::Geology>,
     /// Loose rock as geometry (ADR 0112) with `--rock`; `STW_TALUS=0` for A/B.
     pub talus: Option<stw_terrain_micro::TalusGpu>,
+    /// Rock walls as blocks (ADR 0127), with the loose rock; `STW_CLIFFS=0` for A/B.
+    pub cliffs: Option<stw_terrain_micro::CliffGpu>,
     /// Debug: 1 the resolve shows the rock cover (`--rock-debug`), 2 dithered cover and
     /// fraction for counting (`--rock-coverage`).
     pub rock_debug: u32,
@@ -871,6 +873,17 @@ impl Engine {
         };
         for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
+        }
+        let cliffs = match &rock_field {
+            Some(Ok(f)) if talus.is_some() && std::env::var("STW_CLIFFS").as_deref() != Ok("0") => {
+                let (t, f) = (terrain.clone(), f.clone());
+                Some(stw_terrain_micro::CliffGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
+                    Arc::new(move |face, i, j| f.share_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
+            }
+            _ => None,
+        };
+        for p in [stw_terrain_micro::CLIFF_PASS, stw_terrain_micro::CLIFF_SUN_PASS] {
+            if cliffs.is_some() { graph.set_timing_group(p, "cliffs"); }
         }
         graph.add_pass(Box::new(TerrainBridge));
 
@@ -1296,6 +1309,7 @@ impl Engine {
             materials,
             geology,
             talus,
+            cliffs,
             rock_debug: 0,
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
@@ -1676,7 +1690,7 @@ impl Engine {
             blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
         }
         if let Some(t) = &self.talus {
-            t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
+            let input = stw_terrain_micro::TalusFrameInput {
                 camera: cam.pos,
                 view_proj: vp,
                 px_angle: near_view.px_angle,
@@ -1684,7 +1698,11 @@ impl Engine {
                 sun_dir: look.sun,
                 sun_intensity: look.sun_intensity,
                 sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
-            });
+            };
+            t.set_frame(gpu, &input);
+            if let Some(c) = &self.cliffs {
+                c.set_frame(gpu, &input, t.sun_projection(cam.pos, look.sun, input.height_m));
+            }
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(

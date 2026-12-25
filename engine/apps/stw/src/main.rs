@@ -399,13 +399,20 @@ fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &Terrai
     let ground = -surface.distance(p0).expect("terrain height").0;
     let h = ground + eye;
     eprintln!("stw: stand at {lat:.5}, {lon:.5}: ground {ground:.2} m ellipsoidal, eye {h:.2} m, heading {heading} deg, pitch {pitch} deg, fov_y {fov_deg} deg");
-    let key = |t: f64| {
-        format!("[[segment.key]]\nt = {t}\nposition = [{lat}, {lon}, {h}]\nheading_deg = {heading}\npitch_deg = {pitch}\nroll_deg = 0.0\nfov_y_deg = {fov_deg}\n\n")
-    };
+    // STW_STOPS="lat,lon,heading,pitch,eye,fov;..." (review scripts): more standpoints in the same
+    // run, the k-th at path frame 100 k, so one start renders a whole set (`--shots 0,100,200`)
+    let mut stops = vec![[lat, lon, h, heading, pitch, fov_deg]];
+    for s in std::env::var("STW_STOPS").iter().flat_map(|s| s.split(';')) {
+        let v: Vec<f64> = s.split(',').map(|x| x.parse().expect("STW_STOPS number")).collect();
+        let p = stw_planet_shape::geodetic_to_ecef(v[0].to_radians(), v[1].to_radians(), 0.0);
+        stops.push([v[0], v[1], v[4] - surface.distance(p).expect("terrain height").0, v[2], v[3], v[5]]);
+    }
+    let hold = if stops.len() > 1 { 0.01 } else { 10.0 };
+    let keys: String = stops.iter().enumerate().flat_map(|(k, s)| [(k as f64, s), (k as f64 + hold, s)]).map(|(t, s)| {
+        format!("[[segment.key]]\nt = {t}\nposition = [{}, {}, {}]\nheading_deg = {}\npitch_deg = {}\nroll_deg = 0.0\nfov_y_deg = {}\n\n", s[0], s[1], s[2], s[3], s[4], s[5])
+    }).collect();
     let text = format!(
-        "format = \"stw.path/1\"\nname = \"stand\"\nplanet = \"wgs84\"\ndescription = \"Valley View standpoint\"\n\n[[segment]]\nkind = \"fly\"\nname = \"stand\"\n\n{}{}",
-        key(0.0),
-        key(10.0)
+        "format = \"stw.path/1\"\nname = \"stand\"\nplanet = \"wgs84\"\ndescription = \"Valley View standpoint\"\n\n[[segment]]\nkind = \"fly\"\nname = \"stand\"\n\n{keys}"
     );
     let planet = stw_flight_camera::planet::by_name("wgs84").expect("wgs84");
     PathFile::parse_with_planet(&text, planet).expect("stand path")
@@ -655,6 +662,9 @@ impl Run {
         }
         if let Some(t) = &mut engine.talus {
             t.deterministic = !args.live();
+        }
+        if let Some(c) = &mut engine.cliffs {
+            c.deterministic = !args.live();
         }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {

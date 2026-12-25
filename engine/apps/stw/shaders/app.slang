@@ -954,6 +954,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
             float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
             float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
+            // blocks drawn as geometry carry the sky they see between their neighbours (ADR 0127)
+            float stone_a = terrain_normal.Load(int3(px, 0)).w;
+            if (stone_a > 0.5 && stone_a < 0.9)
+                skf *= surface_ldr.Load(int3(px, 0)).a;
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;
