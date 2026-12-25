@@ -7,7 +7,9 @@
 //! cracks, `tree` gives each its size, `outline` and `stem` its umbrella or round crown on a
 //! twisted trunk. Existence, counts and seats come from integers only (hard rule 3).
 
-use crate::kinds::*;
+#[path = "../kinds.rs"]
+mod kinds;
+use kinds::*;
 
 pub const CURL_LEAF: ShrubKind = ShrubKind {
     name: "curl-leaf mountain mahogany",
@@ -69,7 +71,7 @@ pub const ALDERLEAF: ShrubKind = ShrubKind {
     north: 0.0,
 };
 
-/// Side of a rock cell (m, along the ground); it holds one tree at most.
+/// Side of a rock cell (m, map view, as the lidar counts); it holds one tree at most.
 pub const CELL_M: f32 = 4.0;
 
 /// Cells in 1024 that hold a curl-leaf tree on open rock over 31 degrees, by the octant the
