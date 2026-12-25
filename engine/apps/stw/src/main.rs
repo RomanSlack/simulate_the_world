@@ -2120,8 +2120,31 @@ fn headless(args: Args) -> Result<(), String> {
     run.failed.map_or(Ok(()), Err)
 }
 
+/// The command line `given` plus the scene's flags it does not already set.
+fn with_scene_flags(mut given: Vec<String>, utc: &str, stand: Option<&str>, flags: &[String]) -> Vec<String> {
+    let mut scene: Vec<String> = Vec::new();
+    if !given.iter().any(|x| x == "--date") {
+        scene.extend(["--utc".to_string(), utc.to_string()]);
+    }
+    if let Some(st) = stand {
+        scene.extend(["--stand".to_string(), st.to_string()]);
+    }
+    scene.extend(flags.iter().cloned());
+    // each flag with its values (everything up to the next flag)
+    let mut keep = false;
+    for x in scene {
+        if x.starts_with("--") {
+            keep = !given.contains(&x);
+        }
+        if keep {
+            given.push(x);
+        }
+    }
+    given
+}
+
 /// `--scene NAME` (ADR 0039): re-runs stw with the scene's flags from `apps/stw/scenes.toml`
-/// appended. stw takes the first occurrence of a flag, so flags given on the command line win.
+/// appended, except those given on the command line, which win (a repeated flag is an error).
 fn apply_scene() {
     let a: Vec<String> = std::env::args().collect();
     let Some(i) = a.iter().position(|x| x == "--scene") else { return };
@@ -2131,14 +2154,8 @@ fn apply_scene() {
         let names: Vec<&str> = scenes.iter().map(|s| s.name.as_str()).collect();
         panic!("--scene {name}: not in {} (have: {})", clock::scenes_file().display(), names.join(", "));
     };
-    let mut rest: Vec<String> = a[1..].iter().enumerate().filter(|&(k, _)| k + 1 != i && k + 1 != i + 1).map(|(_, x)| x.clone()).collect();
-    if !rest.iter().any(|x| x == "--utc" || x == "--date") {
-        rest.extend(["--utc".to_string(), sc.utc.clone()]);
-    }
-    if let Some(st) = &sc.stand {
-        rest.extend(["--stand".to_string(), st.clone()]);
-    }
-    rest.extend(sc.flags.iter().cloned());
+    let given: Vec<String> = a[1..].iter().enumerate().filter(|&(k, _)| k + 1 != i && k + 1 != i + 1).map(|(_, x)| x.clone()).collect();
+    let rest = with_scene_flags(given, &sc.utc, sc.stand.as_deref(), &sc.flags);
     eprintln!("stw: scene {} ({}): {}", sc.name, sc.note, rest.join(" "));
     use std::os::unix::process::CommandExt;
     let err = std::process::Command::new(std::env::current_exe().expect("exe")).args(&rest).exec();
@@ -2184,6 +2201,17 @@ mod tests {
         assert!((camera.fixed.unwrap().ev100() - (14.8 + normal) * 0.5).abs() < 1e-8);
         camera.meter_orbit(14.8, 1.0e6);
         assert!(camera.fixed.is_none());
+    }
+
+    #[test]
+    fn command_line_flags_win_over_the_scenes() {
+        let scene = v(&["--eye", "500", "--fov", "40", "--snow"]);
+        let run = |a: &[&str]| super::with_scene_flags(v(a), "2026-10-01T00:40", Some("40.6,-111.7,148,-6"), &scene);
+        assert_eq!(run(&["--grass"]), v(&["--grass", "--utc", "2026-10-01T00:40", "--stand", "40.6,-111.7,148,-6", "--eye", "500", "--fov", "40", "--snow"]));
+        let r = run(&["--eye", "3", "--stand", "40,-111,90", "--snow"]);
+        assert_eq!(r, v(&["--eye", "3", "--stand", "40,-111,90", "--snow", "--utc", "2026-10-01T00:40", "--fov", "40"]));
+        assert_eq!(repeated_flag(&[v(&["stw"]), r].concat()), None);
+        assert!(!run(&["--date", "2026-06-21"]).contains(&"--utc".to_string()));
     }
 
     #[test]
