@@ -481,6 +481,7 @@ float4 resolve_surface(VsOut i)
         float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
         sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - smoothstep(.84, .998, max(m.x, m.y)));
     }
+    resolved_sun = sunlight;
     float litter;
     float root_access = root_sky(p, litter);
     resolved_root = root_access;
