@@ -182,10 +182,10 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     if ch.across.abs() < 0.7 {
                         let half = radius * thickness;
                         let over = h - ch.surface_h;
-                        sink = sink.max(over + 0.35 * half);
+                        sink = sink.max(over + 0.55 * half); // its widest part is under water
                         // One that needs a small lift to break the surface gets it. Deeper ones are
                         // left out: seen through the water they read as dry stones under glass.
-                        let lift = sink - (over + 0.55 * half);
+                        let lift = sink - (over + 0.75 * half);
                         if radius > 0.12 && lift > 0.0 {
                             if lift > 0.12 { continue; }
                             sink -= lift;
