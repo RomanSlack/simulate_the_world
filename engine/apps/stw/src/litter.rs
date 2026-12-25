@@ -8,6 +8,7 @@ use stw_core_coords::CameraState;
 use stw_ground_litter::{Litter, LitterFrame, Plant, shed_of};
 use stw_planet_shape::{cube::normal_to_key, ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{FrameGraph, GpuContext};
+use stw_shrubs::near::NearShrubs;
 use stw_terrain::Terrain;
 use stw_trees_broadleaf::TreesBroadleaf;
 
@@ -21,7 +22,7 @@ pub struct GroundLitter {
     plants: Arc<Vec<Plant>>,
     generation: u64,
     /// Gather cell, and how many trees stood there when it was read.
-    at: Option<(u8, u32, u32, usize)>,
+    at: Option<(u8, u32, u32, usize, [i64; 3])>,
 }
 
 impl GroundLitter {
@@ -35,13 +36,13 @@ impl GroundLitter {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn set_frame(&mut self, gpu: &GpuContext, trees: &TreesBroadleaf, cam: &CameraState, sun: DVec3, sun_w: [f32; 3], sky_w: [f32; 3], day_of_year: u32, snow_m: f32) {
+    pub fn set_frame(&mut self, gpu: &GpuContext, trees: &TreesBroadleaf, oaks: Option<&NearShrubs>, cam: &CameraState, sun: DVec3, sun_w: [f32; 3], sky_w: [f32; 3], day_of_year: u32, snow_m: f32) {
         let key = |p: DVec3| {
             let (lat, lon, _) = ecef_to_geodetic(p);
             normal_to_key(normal_from_geodetic(lat, lon), 32).0
         };
         let c = key(cam.pos);
-        let at = Some((c.face, c.i >> GATHER, c.j >> GATHER, trees.stats().placed));
+        let at = Some((c.face, c.i >> GATHER, c.j >> GATHER, trees.stats().placed, oaks.map_or([0; 3], |o| o.centre().to_array().map(|x| x as i64))));
         if self.at != at {
             self.at = at;
             self.generation += 1;
@@ -53,7 +54,12 @@ impl GroundLitter {
                 let units = |m: f32| (m * 458.0).round() as u32;
                 Some(Plant { i: k.i, j: k.j, crown_r: units(crown), stem_r: units(stem), shed: shed_of(symbol)? }).filter(|_| k.face == c.face)
             });
-            self.plants = Arc::new(near.collect());
+            // The brush sheds oak leaves (its lattice does not say which crown is a maple).
+            let brush = oaks.into_iter().flat_map(NearShrubs::oaks).filter_map(|(p, crown)| {
+                let k = key(p);
+                Some(Plant { i: k.i, j: k.j, crown_r: (crown * 458.0).round() as u32, stem_r: 20, shed: shed_of("QUGA")? }).filter(|_| k.face == c.face)
+            });
+            self.plants = Arc::new(near.chain(brush).collect());
         }
         self.litter.set_frame(gpu, &LitterFrame { cam, sun, sun_w, sky_w, day_of_year, leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year), snow_m, plants: &self.plants, plants_gen: self.generation });
     }

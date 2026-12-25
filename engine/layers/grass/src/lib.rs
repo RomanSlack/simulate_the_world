@@ -237,6 +237,7 @@ struct Shared {
     rivers: Option<Arc<Rivers>>,
     lakes: Option<Arc<Region>>,
     alpine: Option<AlpineFn>,
+    shade: Option<ShadeFn>,
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
@@ -303,6 +304,8 @@ const APPLY_AFTER_FRAMES: u64 = 2;
 
 /// Alpine ground (ecology, ADR 0107): the landform field for a window at (lat, lon) degrees and
 /// today's snow threshold. Called outside rayon (it may bake).
+/// Share of the ground under closed brush around a point (ECEF): little grass grows there.
+pub type ShadeFn = Arc<dyn Fn(glam::DVec3) -> f32 + Send + Sync>;
 pub type AlpineFn = Arc<dyn Fn(f64, f64) -> (Arc<stw_ecology::alpine::Field>, f32) + Send + Sync>;
 
 /// CPU products of an anchor move (built off the render thread).
@@ -431,6 +434,7 @@ impl Grass {
             rivers: None,
             lakes: None,
             alpine: None,
+            shade: None,
             norm: tex(gpu, "grass.norm", NORM, NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
@@ -483,6 +487,10 @@ impl Grass {
     }
 
     /// Alpine ground: no roots on slab, talus or snow, sedge and forb turf between.
+    pub fn set_shade(&self, shade: ShadeFn) {
+        self.shared.borrow_mut().shade = Some(shade);
+    }
+
     pub fn set_alpine(&self, alpine: AlpineFn) {
         self.shared.borrow_mut().alpine = Some(alpine);
     }
@@ -525,6 +533,9 @@ impl Grass {
         if s.anchor.is_none() {
             // first frame: synchronous
             let mut d = build_anchor(&s.terrain, &s.field, &s.comm_profile, &s.rivers, s.lakes.as_deref(), want);
+            if let Some(f) = &s.shade {
+                brush_shade(f, &mut d);
+            }
             if let Some(f) = &s.alpine {
                 alpine_cover(&s.terrain, f, &mut d);
             }
@@ -547,10 +558,13 @@ impl Grass {
         let cur = s.anchor.as_ref().map(|a| (a.face, a.i0, a.j0));
         if cur != Some(want) && s.pending_anchor.is_none() {
             let (tx, rx) = mpsc::channel();
-            let (lakes, alpine) = (s.lakes.clone(), s.alpine.clone());
+            let (lakes, alpine, shade) = (s.lakes.clone(), s.alpine.clone(), s.shade.clone());
             let (t, fd, cp, rv) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone(), s.rivers.clone());
             s.worker.send(Box::new(move || {
                 let mut d = build_anchor(&t, &fd, &cp, &rv, lakes.as_deref(), want);
+                if let Some(f) = &shade {
+                    brush_shade(f, &mut d);
+                }
                 if let Some(f) = &alpine {
                     alpine_cover(&t, f, &mut d);
                 }
@@ -769,6 +783,32 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
         })
         .collect();
     AnchorData { face, i0, j0, h_ref, heights, eco, wet, far }
+}
+
+/// Writes the share of the tufts that closed brush keeps out into the near ecology window (upper
+/// plane, g). Only cells the brush closes: in patchy ones the 17 m texels do not know the openings.
+fn brush_shade(shade: &ShadeFn, d: &mut AnchorData) {
+    let (face, i0, j0) = (d.face, d.i0 as i64, d.j0 as i64);
+    let (ci, cj) = ((i0 >> ECO_NEAR_SHIFT) - (ECO / 2) as i64, (j0 >> ECO_NEAR_SHIFT) - (ECO / 2) as i64);
+    let half = 1i64 << (ECO_NEAR_SHIFT - 1);
+    d.eco[0][(ECO * ECO) as usize..].par_iter_mut().enumerate().for_each(|(n, hi)| {
+        let (x, y) = ((n as u32 % ECO) as i64, (n as u32 / ECO) as i64);
+        // blades end long before 400 m
+        if (x - (ECO / 2) as i64).abs() > 24 || (y - (ECO / 2) as i64).abs() > 24 {
+            return;
+        }
+        let (i, j) = (((ci + x) << ECO_NEAR_SHIFT) + half, ((cj + y) << ECO_NEAR_SHIFT) + half);
+        let (lat, lon) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, i as u64, j as u64));
+        hi[1] = (BRUSH_THIN * brush_closed(shade(stw_planet_shape::geodetic_to_ecef(lat, lon, d.h_ref))) * 255.0).round() as u8;
+    });
+}
+
+/// Share of the bunchgrass missing under a closed canopy (estimate by eye: "a floor of brown
+/// leaves with little grass"), and how closed the brush is at a canopy share.
+const BRUSH_THIN: f32 = 0.88;
+fn brush_closed(canopy: f32) -> f32 {
+    let t = ((canopy - 0.60) / 0.30).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Puts the alpine ground into an anchor's windows: roots stay off stone and snow, and the

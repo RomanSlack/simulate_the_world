@@ -351,7 +351,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             if (prof == 99u && pr < acc)
                 prof = q;
         }
-        float mountain = eco_near.Load(int3(t + int2(0, esz), 0)).x;
+        float2 upper = eco_near.Load(int3(t + int2(0, esz), 0)).xy;
+        float mountain = upper.x;
         if (prof == 99u && pr < acc + uint(round(mountain * 255.))) prof = 4u;
         // not grass here: no early `continue` (loops with continue hang the L40S, docs/STATUS.md)
         bool alive = prof != 99u;
@@ -360,6 +361,9 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         uint pd = patch8(absu, 0x7a11u);
         uint pc = patch8(absu, 0x3c5eu); // cured vs green patches
         alive = alive && ((s.w >> 8u) < min((P.t24.x >> 8u) * patch_density256(pd), 0xffffffu));
+        // under closed oak brush few tufts stand (brush_shade in lib.rs)
+        bool shaded = ((s.y >> 8u) & 0xffu) < uint(round(upper.y * 255.0));
+        alive = alive && !shaded;
         // no roots in a wetted channel (grass-0003, ADR 0033 point 2)
         float2 water = grid_wet(float(dI), float(dJ));
         alive = alive && water.x < 0.5;
@@ -373,7 +377,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         // Shrub-steppe crowns in openings. Profile, root and patch are
         // selected on the same integer grid as their distant coverage.
         bool sage = false;
-        if (!alive && idx == 0u && (prof == 0u || prof == 3u) && water.x < .5 && length(dc) < 43.)
+        if (!alive && !shaded && idx == 0u && (prof == 0u || prof == 3u) && water.x < .5 && length(dc) < 43.)
         {
             uint ps = patch8(absu, 0x5b77u);
             uint chance = (ps * ps * (prof == 0u ? 72u : 80u)) >> 10u;

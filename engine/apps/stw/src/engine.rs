@@ -1078,7 +1078,11 @@ impl Engine {
         // in place of the vegetation.envelope placeholder.
         let grass = if d.grass {
             let field = stw_grass::load_field().map_err(|e| eprintln!("stw: ecology field for grass not loaded ({e}); steppe everywhere")).ok();
-            Some(stw_grass::Grass::new(gpu, &mut graph, w, h, terrain.clone(), field, stw_grass::GrassOpts::default()))
+            let g = stw_grass::Grass::new(gpu, &mut graph, w, h, terrain.clone(), field, stw_grass::GrassOpts::default());
+            if let Some(n) = near_shrubs.as_ref().filter(|_| oak_floor()) {
+                g.set_shade(n.canopy_fn());
+            }
+            Some(g)
         } else {
             None
         };
@@ -2047,7 +2051,7 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
             if let Some(l) = &mut self.litter {
-                l.set_frame(gpu, t, &cam, sun, sw, light.sky, day_of_year(self.utc.0, self.utc.1, self.utc.2), snow_depth_m);
+                l.set_frame(gpu, t, self.near_shrubs.as_ref().filter(|_| oak_floor()), &cam, sun, sw, light.sky, day_of_year(self.utc.0, self.utc.1, self.utc.2), snow_depth_m);
             }
         }
         if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
@@ -2447,6 +2451,11 @@ impl Engine {
         let (leaves, drawn, _) = self.tg.read_selection(gpu, &mut self.graph);
         (leaves, drawn.into_iter().map(|k| (k.face, k.level, k.i, k.j)).collect())
     }
+}
+
+/// Oak leaves on the floor of the brush and little grass under it (`STW_OAK_FLOOR=0`: off).
+fn oak_floor() -> bool {
+    std::env::var("STW_OAK_FLOOR").as_deref() != Ok("0")
 }
 
 /// clouds-0006 integration note: the ERA5 snapshot, the noise, the cached calibration

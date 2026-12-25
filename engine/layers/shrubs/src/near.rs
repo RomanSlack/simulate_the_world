@@ -181,6 +181,22 @@ impl NearPlacement {
         Self { cover, field, height, forms: forms_table() }
     }
 
+    /// Share of the ground under oak and maple canopy around a point (ECEF), 0 for sagebrush:
+    /// the mean of its lidar cell, without the patches inside it.
+    pub fn canopy_at(&self, p: DVec3) -> f32 {
+        let (lat, lon, h) = ecef_to_geodetic(p);
+        let (key, _) = normal_to_key(normal_from_geodetic(lat, lon), 32);
+        let wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
+        let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
+        if id0 >= W_WATER {
+            return 0.0;
+        }
+        let f0 = self.forms[id0 as usize * FORM_STRIDE];
+        let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
+        let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
+        Site::of([f0, f1], ((wd >> 20) & 255) as f32 / 255.0, cv, h as f32).map_or(0.0, |s| if s.sage { 0.0 } else { s.occ_mean * s.c_in })
+    }
+
     /// Crowns within `radius` of `centre` (ECEF): base (ECEF), up, height, radius, tint, kind,
     /// seed, fade hash, closure. Same lattice and hashes as `crowns_along`.
     pub fn place(&self, centre: DVec3, radius: f64) -> Vec<(DVec3, NearShrub, f32)> {
@@ -360,6 +376,22 @@ impl NearShrubs {
         }
         graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: false, bind: None }));
         Self { shared, place: Arc::new(place) }
+    }
+
+    /// Centre of the placed crowns, which names the set.
+    pub fn centre(&self) -> DVec3 {
+        self.shared.state.borrow().centre
+    }
+
+    /// Oak and maple crowns standing near the camera: base (ECEF) and crown radius (m).
+    pub fn oaks(&self) -> Vec<(DVec3, f32)> {
+        self.shared.state.borrow().list.iter().filter(|(_, s, _)| s.tint[3] < 0.5).map(|(p, s, _)| (*p, s.up_r[3])).collect()
+    }
+
+    /// [`NearPlacement::canopy_at`] for other layers.
+    pub fn canopy_fn(&self) -> Arc<dyn Fn(DVec3) -> f32 + Send + Sync> {
+        let p = self.place.clone();
+        Arc::new(move |x| p.canopy_at(x))
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &NearInput) {

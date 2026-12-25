@@ -997,6 +997,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 outc = c * f + snow_out + spec;
     float needles = litter_needles(p); // no brush where conifers bury the ground in needles
     float shrubCover = 0.;
+    float thicket = 0.; // ground under near brush
     float stand_keep = 1.; // ADR 0095: shrubs.surface.a over 1 is the share the shrubs own; the stand keeps the rest
     if (rp.trees.w > 0.5)
     {
@@ -1008,7 +1009,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // Match the explicit woody sprays disappearing over 15 to 36 m.
         stand_keep = 1. - saturate(sb.a - 1.);
         float local = smoothstep(.0, .25, gb.a) * (1. - smoothstep(15., 36., length(p)));
-        shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local) * (1. - needles);
+        // The brush within 45 m stands as leaves and stems and shades the sun map: its floor is the
+        // litter's (oak leaves), not the shrub layer's plain tone.
+        thicket = on_rock1 ? 0. : saturate(sb.a) * litter_leaves(p) * (1. - smoothstep(33., 45., length(p)));
+        shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local) * (1. - needles) * (1. - thicket);
         if (shrubCover > 0.)
         {
             float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
@@ -1094,7 +1098,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             open *= 1.0 - stand_keep * stand_hides(sa, false) * (sa > 0.0 ? 1.0 - needles : 1.0);
             if (sa < -1.0 && sa > -3.5) shade = 1.0 - saturate(-1.0 - sa);
         }
-        outc = litter_ground(px, p, ns, footprint, open, shade, root_access, sunlight, rock_m, outc, bare, snow_out);
+        outc = litter_ground(px, p, ns, footprint, open, shade, thicket, root_access, sunlight, rock_m, outc, bare, snow_out);
     }
     else if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
     {
