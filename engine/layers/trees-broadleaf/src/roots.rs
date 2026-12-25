@@ -155,7 +155,7 @@ fn lay(o: &mut Bare, y: f32, a: f32, b: f32, zc: f32, fp: f32, tag: (f32, [f32; 
     o.cover = 1.0 - (1.0 - o.cover) * (1.0 - cover);
 }
 
-fn root(t: &Trunk, k: u32, n: u32, r: f32, theta: f32, bared: f32, fp: f32, o: &mut Bare) {
+fn root(t: &Trunk, k: u32, n: u32, [r, theta]: [f32; 2], bared: f32, fp: f32, o: &mut Bare) {
     let m = main_root(t, k, n);
     let s = r - t.collar;
     let mut a = theta - m.theta;
@@ -207,7 +207,7 @@ pub fn at(t: &Trunk, p: [f32; 2], bared: f32, fp: f32) -> Bare {
     // a footprint wider than the gap between two roots sees their mean, not more of them
     let fp = fp.min(TAU * r / n as f32);
     let k = ((theta / TAU).rem_euclid(1.0) * n as f32) as u32 % n;
-    for d in [n - 1, 0, 1] { root(t, (k + d) % n, n, r, theta, bared, fp, &mut o); }
+    for d in [n - 1, 0, 1] { root(t, (k + d) % n, n, [r, theta], bared, fp, &mut o); }
     o
 }
 
@@ -245,7 +245,7 @@ mod tests {
                 let th = p[1].atan2(p[0]);
                 let mut all = Bare::default();
                 let k0 = ((th / TAU).rem_euclid(1.0) * n as f32) as u32 % n + n - 1; // same order, so rounding is the same
-                for k in k0..k0 + n { root(&t, k % n, n, p[0].hypot(p[1]), th, 0.5, 0.004, &mut all); }
+                for k in k0..k0 + n { root(&t, k % n, n, [p[0].hypot(p[1]), th], 0.5, 0.004, &mut all); }
                 let got = at(&t, p, 0.5, 0.004);
                 assert!((all.cover - got.cover).abs() < 1e-5 && (all.up - got.up).abs() < 1e-5, "tree {i} r {r}: {all:?} {got:?}");
             }
@@ -273,7 +273,7 @@ mod tests {
                         for q in -2000..2000 {
                             let y = q as f32 * 1e-4 + 5e-5;
                             let mut o = Bare::default();
-                            root(&t, k, n, r, m.theta + (w + y) / r, 2.0, 1e-5, &mut o);
+                            root(&t, k, n, [r, m.theta + (w + y) / r], 2.0, 1e-5, &mut o);
                             if o.cover > 0.5 && o.id == hash(&t, k, 0)[3] { hit += 1; }
                         }
                         let slope = { let (w, dw) = m.wander(s); dw - w / r };
