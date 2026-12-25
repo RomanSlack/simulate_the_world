@@ -246,7 +246,7 @@ float4 crown_season(uint crown, uint clone)
         return float4(0.0, 0.0, 0.0, 1.0);
     float days = g_days + (float(clone & 1023u) + 0.5 * float(crown & 1023u) - 767.0) / 1023.0 * 8.0;
     float hue = 0.75 * float((clone >> 10u) & 1023u) / 1023.0 + 0.25 * float((crown >> 10u) & 1023u) / 1023.0;
-    AutumnPlant a = autumn_plant(g_kind, days, hue);
+    AutumnPlant a = autumn_crown(g_kind, days, hue);
     return float4(a.rest, a.green);
 }
 

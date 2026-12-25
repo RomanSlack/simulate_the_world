@@ -164,6 +164,24 @@ void season_main(uint3 id : SV_DispatchThreadID)
             w[6] += leafy * lerp(0.20, 0.25, high);
             w[0] += off_map - leafy * lerp(0.88, 0.65, high);
         }
+        // Oak and maple share a mapping unit. Maple keeps to draws and shaded slopes, oak to spurs and
+        // sunny ones (USDA Fire Effects Information System); the strengths are estimates.
+        float mixed = w[2] + w[3];
+        if (mixed > 0.004)
+        {
+            float reach = clamp(60.0 / foot, 2.0, 60.0); // px
+            int s2 = int(reach);
+            float3 q0 = rel_at(px + int2(s2, 0), size), q1 = rel_at(px - int2(s2, 0), size);
+            float3 q2 = rel_at(px + int2(0, s2), size), q3 = rel_at(px - int2(0, s2), size);
+            float far2 = max(max(dot(q0 - p, q0 - p), dot(q1 - p, q1 - p)), max(dot(q2 - p, q2 - p), dot(q3 - p, q3 - p)));
+            float hollow = dot(n, 0.25 * (q0 + q1 + q2 + q3) - p) / max(sqrt(far2), 10.0); // over 0: in a draw
+            hollow = far2 < 200.0 * 200.0 ? hollow : 0.0;                                   // not across a silhouette
+            float damp = clamp(6.0 * hollow - 1.1 * ns, -0.75, 0.75);
+            float maple = w[2] / mixed;
+            maple = damp > 0.0 ? lerp(maple, 1.0, damp) : maple * (1.0 + damp);
+            w[2] = mixed * maple;
+            w[3] = mixed - w[2];
+        }
         // The table's shares leave the rest to evergreens only where some broadleaf is listed.
         float aspen = w[1] > 0.004 && F.sun.w > 0.0 ? w[0] * autumn_aspen_share(july, hh) : 0.0;
         w[1] += aspen;
@@ -181,7 +199,7 @@ void season_main(uint3 id : SV_DispatchThreadID)
             float keep = 0.0;
             float4 herb = float4(0.0, 0.0, 0.0, 1.0);
             // which group the pixel's own patch belongs to
-            float pick = unit(hp.x) * wood;
+            float pick = ((hp.y & 255u) < 160u ? unit(hc.z) : unit(hp.x)) * wood; // most of a clone is one kind
             uint own = AUT_NONE;
             float own_day = 0.0;
             float acc = 0.0;

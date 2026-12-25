@@ -1045,11 +1045,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 if (tv.kind_u < dec)
                                 {
                                     float u = (tv.tint - 0.85) / 0.3;
-                                    AutumnPlant a = autumn_plant(aut_kind, aut_days + (u - 0.5) * 12.0, frac(u * 7.0));
+                                    AutumnPlant a = autumn_crown(aut_kind, aut_days + (u - 0.5) * 12.0, frac(u * 7.0));
                                     own = autumn_over(aut_summer, a.rest, a.green) * min((1.0 - (1.0 - dec) * dark) / dec, 1.6);
-                                    // The satellite's canopy colour holds the soil, shade and conifers between
-                                    // the crowns; a crown by itself is purer (an estimate).
-                                    own *= lerp(float3(1.0, 1.0, 1.0), float3(1.20, 1.12, 0.55), a.turned * a.keep);
                                 }
                                 lp *= lerp(own / max(aut_mean, float3(1e-4, 1e-4, 1e-4)), float3(1.0, 1.0, 1.0), asp.grove);
                             }

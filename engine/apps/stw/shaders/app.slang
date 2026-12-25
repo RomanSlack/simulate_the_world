@@ -26,7 +26,7 @@ struct ResolveParams
     float4 scale;           // rgb: radiance per unit of terrain's shade x pre_exposure; w: sun_vis on
     float4x4 inv_view_proj; // camera-relative clip -> position
     float4 sun;             // xyz: unit direction to the sun terrain shades with
-    float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
+    float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint); w: day of year + the camera's elevation (m) / 10000
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
     float4 substrate;       // local camera ECEF, study strength
@@ -766,6 +766,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
         na = shading_normal(px, na);
         float3 up = normalize(p + rp.camera.xyz);
         alp = alpine_ground(rp.alpine, p, na, up, footprint);
+        if (season_ground.Load(int3(px, 0)).g > 0.0) // turf cures with the meadows below it (ADR 0130)
+        {
+            float elevation = frac(rp.sun_w.w) * 10000.0 + length(p + rp.camera.xyz) - length(rp.camera.xyz);
+            alp.albedo = lerp(autumn_floor(alp.albedo, floor(rp.sun_w.w), elevation), alp.albedo, alp.bare);
+        }
         rock_m *= 1.0 - alp.w;
         grass_cov *= 1.0 - alp.w;
         talus *= 1.0 - alp.w;
