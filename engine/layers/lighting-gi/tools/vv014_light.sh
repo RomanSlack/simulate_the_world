@@ -8,7 +8,7 @@
 set -euo pipefail
 OUT=${1:?out dir}; shift
 export CARGO_TARGET_DIR=${STW_SHM_TARGET:-/root/target-rock1}
-nice -n 19 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8 || true
+nice -n 19 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8 || [ "${PIPESTATUS[0]}" = 0 ]
 BIN=$CARGO_TARGET_DIR/release/stw
 POSE=${POSE:-40.6646,-111.8356,100,9.9}
 UTC=${UTC:-2008-06-12T00:52}

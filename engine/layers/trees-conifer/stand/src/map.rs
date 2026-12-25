@@ -37,7 +37,7 @@ pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
 /// Tree cover inside a fully stocked band.
-const BAND_COVER: f32 = 0.48;
+const BAND_COVER: f32 = 0.44;
 /// Edge of a tree cell (m), for spacing and stocking: 4.1 to 4.6 here.
 const CELL_M: f32 = 4.4;
 /// Tree cells per side of a root cell of ecology's stands.
@@ -536,5 +536,38 @@ mod tests {
         let r = pattern::height_correlation(&pts, 300.0 * CELL_M, 300.0 * CELL_M, &[7.0, 10.0, 100.0, 110.0]);
         println!("height correlation at 7 to 10 m {:.2}, at 100 to 110 m {:.2} (lidar 0.47 at 7 to 10 m, independent sizes 0.02)", r[0], r[2]);
         assert!(r[0] > 0.3 && r[0] > r[2] + 0.2);
+    }
+
+    #[test]
+    fn overlapping_windows_hold_the_same_trees() {
+        use stw_ecology::pages::PageSet;
+        const FACE: u8 = 2;
+        const O: u32 = 1_300_000; // a level-21 cell
+        // Community 0 without a form everywhere; the rock field carries the trees.
+        let page = |c: u32| c / 2 / 64;
+        let keys: Vec<_> = (page(O - 64)..=page(O + 700)).flat_map(|i| (page(O - 64)..=page(O + 700)).map(move |j| (FACE as u32, i, j))).collect();
+        let state = PageSet { level: 20, words: 1, data: vec![0; keys.len() * 64 * 64], keys };
+        let field = stw_ecology::CommunityField { state: [(20, state)].into(), cover: Default::default(), cover_table: Vec::new() };
+        let (octaves, crown_seed) = crate::pass::seeds();
+        let p = NearPlacement {
+            field: Arc::new(field),
+            forms: Vec::new(),
+            octaves,
+            crown_seed,
+            height_key: Arc::new(|_, i, j| {
+                let (x, y) = ((i >> SH) as f64 - O as f64, (j >> SH) as f64 - O as f64);
+                2_300.0 + 1.7 * x + 40.0 * (y / 23.0).sin() + 6.0 * (x / 5.0 + y / 9.0).sin()
+            }),
+            albedo: Arc::new(|_| None),
+            rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
+        };
+        let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
+            p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()
+        };
+        let mut big = words(O, O, 640);
+        let small = words(O + 301, O + 77, 200);
+        big.retain(|k, _| (O + 301..O + 501).contains(&k.0) && (O + 77..O + 277).contains(&k.1));
+        assert!(small.len() > 2_000, "{} trees", small.len());
+        assert_eq!(small, big);
     }
 }

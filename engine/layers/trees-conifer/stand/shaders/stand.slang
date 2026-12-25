@@ -954,9 +954,13 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Light sinks into the crown at its tips and thins toward the stem's foot.
                     float tall = smoothstep(3.0, 11.0, float((c.w.x >> 16u) & 255u) * 0.125);
                     float depth = lerp(0.45, 1.0, c.inside) * lerp(lerp(0.8, 0.45, tall), 1.0, smoothstep(0.05, 0.75, c.t));
-                    float3 sun = F.sun_w.rgb * vis * lit;
+                    // Shoots shade one another inside a bough, which the smooth cone does not show:
+                    // 0.82 brings its sunlit side to the photo's and to the instances' level.
+                    // Deep in a band the neighbours take the sky; the tips stand clear.
+                    float open = sky_open(at, c.w);
+                    float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
-                              + rho * depth * (sky_k * (0.42 + 0.25 * nc.z) + fill * 0.35);
+                              + rho * sqrt(depth) * open * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
                     outv = float4(lc, -4.0);
                 }
                 else
@@ -968,7 +972,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 sdir = F.sun_w.rgb * ndl * vis;
                     float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
                     // Close by, the instances' own shadow map draws their shadows.
-                    float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + ground_open(mp) * (1.0 - ds)));
+                    float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + sky_open(mp, uint2(0u, 0u)) * (1.0 - ds)));
                     if (outv.a > 0.0)
                         outv.rgb *= 1.0 - dark;
                     else

@@ -359,7 +359,10 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 - Cost at vv014, L40S, shared and indicative: 0.95 ms p50 against 0.73 ms (1.3 times). Pod contention moves single runs by several times, so compare uncontended repeats only.
 - Overlapping windows first disagreed on 36 to 42 of about 200,000 to 250,000 trees, because the ground gradient used axes taken at the window's middle. With planet-fixed tiles and integer height sums they disagree on none.
 - Compare stills at `--warm 200`: at 120 the terrain's shadow edges still stream in and swamp the difference.
-- Not yet: spires on the skyline, scrub under the trees on rock, broken tops, trees beyond the 5.5 km window.
+- Neighbours shade crowns deep in a band (`sky_open`, 9 map reads at the hit): bands merge into dark masses with lit tips. Blind: new at mid and draw, ties at vv014 and seam.
+- Rain wetted traced trees like soil. With `stand_hides` (audit-continuity) 6% of an all-traced frame is about 20% brighter in rain. **`stw` ignores flags it does not know**: `--shower` does nothing and still reports success; rain is `STW_START_RAIN=1`.
+- Tried and reverted: a juniper as fifth species (at one plant per 4.5 m cell too sparse to read as scrub), finer uneven boughs (stripes up close, invisible at vv014 where a crown is 5 to 8 px wide).
+- Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
 
 ### 2026-12-24, stands decide count and size (scout-succession, on top of ADR 0090)
 
@@ -367,5 +370,5 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 
 - First wiring, without the bands, was worse: single trees all over bare ribs and meadows. Reverted to banded cover.
 - 31% fewer trees: 666,552 in the vv014 map against 967,346 before; build 2.0 to 2.4 s against 1.4 to 1.7 s (shared pod 2, single runs).
-- Own look, not blind: vv014 nearer the photo (mixed small trees low down, clumps on the summit ledges), its central diagonal band thinner than the photo; air and mid even, forest looks thinner.
+- Own look at 60 warm frames, not blind, before the merge of cf511a1e: vv014 nearer the photo (mixed small trees low down, clumps on the summit ledges), its central diagonal band thinner than the photo; air and mid even, forest looks thinner.
 - Pass time not known: p50 ran from 1.7 to 39 ms on the crowded pod.

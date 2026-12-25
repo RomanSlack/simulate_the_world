@@ -8,6 +8,7 @@ static const int MAP_N = 2560;    // src/map.rs MAP_N, BLOCK
 static const int MAP_BLOCK = 4;
 static const float MAX_REACH_M = 130.0; // farthest a tree is looked for along a ray (m)
 static const float PROFILE[5] = { 0.72, 0.80, 1.0, 0.9, 1.0 }; // outline power by species: rounder firs, narrow subalpine spires
+static const float SNAG_TOP[4] = { 0.95, 0.74, 0.86, 0.6 }; // near.rs
 static const float CROWN_BASE[4] = { 0.26, 0.17, 0.11, 0.05 }; // near.rs crown_dims
 
 struct MapPoint
@@ -152,7 +153,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                         float tier = frac(down);
                         uint3 hs = pcg3d(uint3(w.y, uint(int(floor(down)) + 64), b > 0.0 ? 1u : 0u));
                         float len = float(hs.x >> 8u) / 16777216.0;
-                        float ragged = (0.55 + 0.45 * tier) * (0.60 + 0.62 * sqrt(len));
+                        float ragged = (0.50 + 0.50 * tier) * (0.45 + 0.80 * sqrt(len));
                         float rs = ra * lerp(0.84, ragged, res);
                         bool dead = (w.y >> 29u) == 4u;
                         if (dead)
@@ -168,7 +169,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                             float s = a + u;
                             float zh = h0 + s * g;
                             float t = (zh - zb) / H;
-                            if (s > 0.0 && t < 1.0 && t > (dead ? 0.0 : cb) && (r.hit < 0.5 || s > r.s))
+                            if (s > 0.0 && t < (dead ? SNAG_TOP[form] : 1.0) && t > (dead ? 0.0 : cb) && (r.hit < 0.5 || s > r.s))
                             {
                                 float2 rad = e * u - x + e * a; // from the axis to the hit
                                 float rl = max(length(rad), 1e-3);
@@ -201,8 +202,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
     return r;
 }
 
-// Sky the ground sees past the trees within about 7 m.
-float ground_open(MapPoint m)
+// Sky a point sees past the trees within about 7 m that stand higher than it, but for `self`.
+float sky_open(MapPoint m, uint2 self)
 {
     int2 c = int2(floor(m.cell));
     float det = m.je.x * m.jn.y - m.jn.x * m.je.y;
@@ -211,12 +212,13 @@ float ground_open(MapPoint m)
     {
         int2 cc = c + int2(q % 3 - 1, q / 3 - 1);
         uint2 w = tree_word(cc);
-        if (w.x != 0u)
+        if (w.x != 0u && !(w.x == self.x && w.y == self.y))
         {
             float2 o = float2(cc) + (float2(float(w.y & 255u), float((w.y >> 8u) & 255u)) + 0.5) / 256.0 - m.cell;
             float2 x = float2(m.jn.y * o.x - m.jn.x * o.y, -m.je.y * o.x + m.je.x * o.y) / det;
             float R = float(w.x >> 24u) * 0.02;
-            sum += R / (R + 0.6 * length(x)) * smoothstep(7.0, 3.0, length(x));
+            float rise = float(w.x & 65535u) * 0.1 - 500.0 + float((w.x >> 16u) & 255u) * 0.125 - m.h;
+            sum += R / (R + 0.6 * length(x)) * smoothstep(7.0, 3.0, length(x)) * smoothstep(0.0, 6.0, rise);
         }
     }
     return exp(-0.8 * sum);

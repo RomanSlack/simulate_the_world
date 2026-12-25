@@ -3,7 +3,7 @@
 # tools/remote; see run.sh). Usage: bench/mountains/render.sh VIEW OUT_DIR [extra stw flags...]
 set -euo pipefail
 V=$1; OUT=$(realpath -m $2); shift 2
-cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8 || true
+cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8 || [ "${PIPESTATUS[0]}" = 0 ]
 BIN=$CARGO_TARGET_DIR/release/stw
 ARGS=$(python3 - "$V" <<'PY'
 import json, sys
