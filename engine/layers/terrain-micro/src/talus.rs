@@ -184,6 +184,8 @@ struct Slot {
     i: u64,
     j: u64,
     seed: u32,
+    /// Part of a lake's rim, not fallen.
+    washed: bool,
     d: f64,
 }
 
@@ -369,7 +371,11 @@ impl Talus {
 
     /// Cover of small stones and of blocks, and lithology, at a finest-lattice point.
     pub fn cover(&self, face: u8, i: u64, j: u64) -> (f64, f64, u8) {
-        let (small, big, lith) = self.fallen(face, i, j);
+        self.rimmed(self.fallen(face, i, j), face, i, j)
+    }
+
+    /// `fallen` and the stony rim of a lake.
+    fn rimmed(&self, (small, big, lith): (f64, f64, u8), face: u8, i: u64, j: u64) -> (f64, f64, u8) {
         if let Some((above, l)) = self.shore.as_ref().and_then(|f| f(face, i, j)) {
             let (a, b) = shore_cover(face, i, j, above);
             if a > 0.0 {
@@ -418,7 +424,9 @@ impl Talus {
         let pick = |c: u32, k: u32| c as u64 * step + ((0.08 + 0.84 * unit(seed ^ k)) * step as f64) as u64;
         let (i, j) = (pick(ci, 0x22), pick(cj, 0x33));
         // waves and ice move no block over 2.3 m
-        let (small, big, lith) = if k < 7 { self.cover(face, i, j) } else { self.fallen(face, i, j) };
+        let fallen = self.fallen(face, i, j);
+        let (small, big, lith) = if k < 7 { self.rimmed(fallen, face, i, j) } else { fallen };
+        let washed = small + big > 2.0 * (fallen.0 + fallen.1);
         if small + big < 0.01 || lith < 2 {
             return None;
         }
@@ -433,7 +441,9 @@ impl Talus {
             1 => p * 1.2 * ramp(0.15, 0.5, small.max(big)),
             _ => p * ramp(0.35, 0.8, small.max(big)),
         };
-        (roll < p).then(|| Slot { i, j, seed, d: class_size(class) * 2f64.powf(unit(seed ^ 0x44).powf(1.35)) })
+        // ice pushes a shore's blocks flat; it does not stack them
+        let p = if washed && k >= 4 && storey(class).0 > 0 { 0.0 } else { p };
+        (roll < p).then(|| Slot { i, j, seed, washed, d: class_size(class) * 2f64.powf(unit(seed ^ 0x44).powf(1.35)) })
     }
 
     /// The blocks of a tile, settled.
@@ -585,7 +595,7 @@ impl Talus {
         // b axis d; form classes of Sneed and Folk (1958): compact blocks to slabs
         // ice rounded the granite of the valley floors; what fell from a cliff since is angular
         let round = lith == 5 && class < 7 && u(1) < if n.dot(up) > 0.9 { 0.7 } else { 0.12 };
-        let slab = if lith == 5 { 0.15 * u(2) } else { u(2) };
+        let slab = if lith == 5 { 0.15 * u(2) } else if s.washed { 0.5 + 0.5 * u(2) } else { u(2) };
         let b = 0.5 * s.d;
         let half = DVec3::new(b / (0.55 + 0.42 * u(3)), b, b * (0.90 - 0.52 * slab - 0.12 * u(4)));
         let kind = if round { ANGULAR + (u(5) * ROUNDED as f64) as usize } else { (u(5) * ANGULAR as f64) as usize };
@@ -632,8 +642,8 @@ impl Talus {
         let side = n.cross(fall);
         let a = if u(6) < 0.45 { 0.7 * (u(7) - 0.5) } else { TAU * u(7) };
         let x0 = fall * a.cos() + side * a.sin();
-        let free = if class >= 5 { 0.35 } else { 0.62 };
-        let tip = if !perched && u(8) < 0.13 { 0.7 + 0.6 * u(9) } else if perched && floor == 0 { 0.12 * u(9) } else { free * u(9) * u(9) };
+        let free = if s.washed { 0.2 } else if class >= 5 { 0.35 } else { 0.62 };
+        let tip = if !perched && !s.washed && u(8) < 0.13 { 0.7 + 0.6 * u(9) } else if perched && floor == 0 { 0.12 * u(9) } else { free * u(9) * u(9) };
         let mut turn = DQuat::from_axis_angle(x0 * (TAU * u(10)).cos() + n.cross(x0) * (TAU * u(10)).sin(), tip);
         let mut raise = 0.0;
         if let Some((oi, oj, od)) = lean.filter(|_| !perched) {
@@ -647,6 +657,8 @@ impl Talus {
         let axes = DMat3::from_cols(x, z.cross(x), z);
         let (lo, hi) = ext(&axes, half, n);
         let bury = if perched { 0.06 } else if class >= 6 { 0.20 + 0.26 * u(12) } else if class >= 5 { 0.08 + 0.30 * u(12) } else { 0.10 + 0.32 * u(12) };
+        // silt and turf close round the stones of a shore
+        let bury = if s.washed && !perched { bury + 0.20 } else { bury };
         let centre = base + n * (raise - lo - bury * (hi - lo));
         Some(Block { centre, axes, half, kind: kind as u16, lith, seed: s.seed, age: (0.25 + 0.75 * u(13)) as f32 })
     }

@@ -26,7 +26,7 @@ const REACH_M: f64 = 1_500.0;
 const BELT_M: f64 = 14.0;
 const ABOVE_M: f64 = 2.2;
 /// Survival per candidate at the water's edge inside a thicket (4 candidates in about 4.8 m^2).
-const DENSITY: f64 = 0.15;
+const DENSITY: f64 = 0.10;
 const HEIGHT_M: (f32, f32) = (1.1, 3.0);
 /// Valley lakes have marsh instead (wetland layer).
 const LOWEST_M: f64 = 2_000.0;

@@ -79,7 +79,7 @@ fn habit(sp: &Species) -> Habit {
         "ACNE2" => Habit { masses: (6, 9), mass_r: (0.38, 0.62), shell: false, flat: 0.75, hang: 0.4, points: 4200 },
         "SAAM2" => Habit { masses: (5, 8), mass_r: (0.40, 0.66), shell: false, flat: 0.9, hang: 0.55, points: 3700 },
         "SAEX" => Habit { masses: (5, 8), mass_r: (0.36, 0.58), shell: false, flat: 1.25, hang: -0.6, points: 1200 },
-        "SADR" => Habit { masses: (7, 11), mass_r: (0.28, 0.50), shell: false, flat: 1.0, hang: -0.55, points: 1700 },
+        "SADR" => Habit { masses: (6, 10), mass_r: (0.32, 0.54), shell: false, flat: 1.0, hang: -0.55, points: 1700 },
         "POTR5" => Habit { masses: (9, 14), mass_r: (0.42, 0.72), shell: true, flat: 0.8, hang: 0.15, points: 1500 },
         "ACGR3" => Habit { masses: (10, 16), mass_r: (0.34, 0.6), shell: true, flat: 0.75, hang: 0.1, points: 2600 },
         "BEOC2" => Habit { masses: (9, 14), mass_r: (0.3, 0.55), shell: true, flat: 1.0, hang: 0.5, points: 2400 },
