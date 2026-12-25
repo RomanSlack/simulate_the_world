@@ -16,7 +16,7 @@ metric: trees-broadleaf vertex and index memory (MB in the start-up log)
 
 ## Context
 
-Since ADR 0106 the conifers draw their own wood and needles (`stand/src/shoots.rs`). `ExtraTrees::archetypes` still carries full `Archetype` meshes. `TreesBroadleaf::new` puts them in its own vertex and index buffers, and `set_frame` skips them when it builds the draws. ADR 0310 gives the size: 18.7 MB.
+Since ADR 0106 the conifers draw their own wood and needles (`stand/src/shoots.rs`). `ExtraTrees::archetypes` still carries full `Archetype` meshes. `TreesBroadleaf::new` puts them in its own vertex and index buffers, and `set_frame` skips them when it builds the draws. Size: see ADR 0310.
 
 What trees-broadleaf still needs per archetype: `height_m`, `species`, `crown_r`, `bound_r`, and the stem feet that `flare_roots` reads from `bark[0]` for `root_contacts`.
 
