@@ -302,6 +302,7 @@ impl HorizonGpu {
             // (offset, scale, max over every sample incl. the border, birth frame): the bilinear
             // surface inside the page never exceeds it (lighting.sun's near-terrain skip).
             let qmax = p.q.iter().copied().max().unwrap_or(0) as f32;
+            self.staged.retain(|s| s.0 != slot); // staged in a frame that was not flushed
             self.staged.push((slot, words, [p.offset, p.scale, p.offset + p.scale * qmax, now as u32 as f32]));
         }
         Ok(new.len())

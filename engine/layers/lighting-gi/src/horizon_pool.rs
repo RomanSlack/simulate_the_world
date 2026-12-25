@@ -35,7 +35,9 @@ fn hash2(a: u32, b: u32) -> u32 {
 impl Pool {
     pub fn new(cap: u32) -> Self {
         let table = vec![[EMPTY, 0, 0, 0]; (2 * cap).next_power_of_two() as usize];
-        Self { slots: HashMap::new(), owner: Vec::new(), cap: cap as usize, table, dirty: Vec::new() }
+        // all of it goes out once: the shaders would read the zeros of a new buffer as entries
+        let dirty = (0..table.len() as u32).collect();
+        Self { slots: HashMap::new(), owner: Vec::new(), cap: cap as usize, table, dirty }
     }
 
     pub fn len(&self) -> usize {
@@ -190,9 +192,9 @@ mod tests {
     fn a_flight_stays_under_the_cap_and_nothing_wanted_waits_forever() {
         const CAP: u32 = 1024;
         let mut pool = Pool::new(CAP);
-        let mut gpu = pool.table().to_vec();
+        let mut gpu = vec![[0; 4]; pool.table().len()]; // a new buffer
         let mut seen = std::collections::HashSet::new();
-        let (mut waiting, mut longest, mut most) = (0, 0, 0);
+        let (mut waiting, mut longest, mut most, mut first) = (0, 0, 0, 0);
         for f in 1..=6_000u64 {
             let x = (f as f64 * 4.47 / 610.0) as u32 + if f > 5_000 { 100_000 } else { 1_000 };
             let wanted: Vec<PageId> = (0..800).map(|k| id(20, x + k / 20, 700 + k % 20)).collect();
@@ -207,7 +209,12 @@ mod tests {
                 let r = r.start as usize..r.end as usize;
                 gpu[r.clone()].copy_from_slice(&pool.table()[r]);
             }
-            most = most.max(got.len() * PAGE_BYTES + entries * 16);
+            let bytes = got.len() * PAGE_BYTES + entries * 16;
+            if f == 1 {
+                first = bytes; // with the whole table, once
+            } else {
+                most = most.max(bytes);
+            }
             seen.extend(got.iter().map(|g| g.0));
             waiting = if missing.len() > got.len() { waiting + 1 } else { 0 };
             longest = longest.max(waiting);
@@ -219,6 +226,7 @@ mod tests {
         }
         assert!(seen.len() > 2 * CAP as usize);
         assert!(most <= UPLOADS_PER_FRAME * PAGE_BYTES + 8 * 1024, "{most} bytes in one frame");
+        assert!(first <= UPLOADS_PER_FRAME * PAGE_BYTES + pool.table().len() * 16, "{first} bytes in the first frame");
         assert!(longest <= 800 / UPLOADS_PER_FRAME, "{longest} frames");
     }
 
