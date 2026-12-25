@@ -517,7 +517,10 @@ impl Controller {
                 if let Some(cs) = &self.last {
                     let (h, p) = heading_pitch(cs);
                     // k = 0.46 /s: one decade of distance per 5 s, the Dive's rate.
-                    self.fly = Some(InteractiveCamera::new(Arc::new(Wgs84), cs.position, h, p, 0.46));
+                    let mut cam = InteractiveCamera::new(Arc::new(Wgs84), cs.position, h, p, 0.46);
+                    cam.fov_y_rad = cs.fov_y_rad as f64;
+                    self.fly = Some(cam);
+                    self.walk = None;
                     self.mode = Mode::Fly;
                 }
             }

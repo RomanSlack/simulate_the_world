@@ -476,8 +476,8 @@ fn enter_stand(ctl: &mut Controller, walk_eye: Option<f64>, fov_deg: Option<f64>
     ctl.next(0.0, surface);
     ctl.toggle_mode();
     ctl.walk = walk_eye.filter(|&e| e <= 10.0);
-    if let (Some(f), Some(cam)) = (fov_deg, ctl.fly.as_mut()) {
-        cam.fov_y_rad = f.to_radians();
+    if let Some(cam) = ctl.fly.as_mut() && (fov_deg.is_some() || walk_eye.is_some()) {
+        cam.fov_y_rad = fov_deg.unwrap_or(60.0).to_radians(); // live standpoints start at 60
     }
 }
 
