@@ -21,6 +21,12 @@ const TEXEL_M: f64 = 200.0;
 const ANCHOR_DEG: f64 = 0.125;
 /// No terrain or cloud shades air seen from above this altitude (m).
 const TOP_M: f64 = 14_000.0;
+/// Below this altitude the ground is surveyed, so that a descent finds the map ready.
+const SURVEY_M: f64 = 2.0 * TOP_M;
+/// Frames after which a background survey is applied in deterministic mode.
+const APPLY_AFTER_FRAMES: u64 = 60;
+/// A camera that moves farther than this in one frame was placed, not flown (m).
+const JUMP_M: f64 = 10_000.0;
 
 /// Altitude (m above the ellipsoid) of the generated terrain at a latitude and longitude (deg).
 pub type GroundFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
@@ -86,12 +92,66 @@ struct Shared {
 
 type Survey = ((f64, f64), Vec<f32>);
 
+/// Decides when the ground under the camera is surveyed, and when a frame may wait for it.
+struct Ground {
+    height: GroundFn,
+    /// Centre of the last survey handed out (degrees).
+    at: Option<(f64, f64)>,
+    pending: Option<(u64, mpsc::Receiver<Survey>)>,
+    last: Option<DVec3>,
+    frame: u64,
+    deterministic: bool,
+}
+
+impl Ground {
+    /// The heights to upload this frame, if any. Waits only on the first frame of a run, when it
+    /// starts low enough to need them. Deterministic (headless) runs also wait after a jump and
+    /// apply a background survey a fixed number of frames after its start, so their pictures do
+    /// not depend on the machine.
+    fn poll(&mut self, camera: DVec3) -> Option<Vec<f32>> {
+        let (lat, lon, h) = ecef_to_geodetic(camera);
+        let last = self.last.replace(camera);
+        self.frame += 1;
+        if h >= SURVEY_M {
+            return None;
+        }
+        let snap = |x: f64| (x.to_degrees() / ANCHOR_DEG).round() * ANCHOR_DEG;
+        let want = (snap(lat), snap(lon));
+        let placed = last.is_none_or(|l| self.deterministic && l.distance(camera) > JUMP_M);
+        if placed && h < TOP_M && self.at != Some(want) {
+            self.pending = None;
+            self.at = Some(want);
+            return Some(survey(&self.height, want).1);
+        }
+        if self.at != Some(want) && self.pending.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let height = self.height.clone();
+            std::thread::spawn(move || tx.send(survey(&height, want)));
+            self.pending = Some((self.frame, rx));
+        }
+        let (since, rx) = self.pending.as_ref()?;
+        let done = if !self.deterministic {
+            rx.try_recv()
+        } else if self.frame >= since + APPLY_AFTER_FRAMES {
+            rx.recv().map_err(|_| mpsc::TryRecvError::Disconnected)
+        } else {
+            return None;
+        };
+        if let Err(mpsc::TryRecvError::Empty) = done {
+            return None;
+        }
+        // A survey that failed is asked for again.
+        self.pending = None;
+        let (at, heights) = done.ok()?;
+        self.at = Some(at);
+        Some(heights)
+    }
+}
+
 /// Handle kept by the app: feeds the two passes each frame.
 pub struct Shafts {
     s: Rc<RefCell<Shared>>,
-    height: GroundFn,
-    anchor: Option<(f64, f64)>,
-    pending: Option<mpsc::Receiver<Survey>>,
+    ground: Ground,
 }
 
 fn axes(lat: f64, lon: f64) -> (DVec3, DVec3, DVec3) {
@@ -231,39 +291,38 @@ impl Shafts {
         for p in [MARCH_PASS, COMPOSITE_PASS] {
             graph.set_timing_group(p, MARCH_PASS);
         }
-        Shafts { s, height, anchor: None, pending: None }
+        Shafts { s, ground: Ground { height, at: None, pending: None, last: None, frame: 0, deterministic: true } }
+    }
+
+    /// Off (windowed): a survey is applied as soon as it is ready and no frame but the first waits.
+    pub fn set_deterministic(&mut self, on: bool) {
+        self.ground.deterministic = on;
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShaftFrame) {
         let mut s = self.s.borrow_mut();
-        let (lat, lon, h) = ecef_to_geodetic(f.camera);
-        s.active = h < TOP_M && f.strength > 0.0;
+        s.active = false;
+        if f.strength <= 0.0 {
+            return;
+        }
+        if let Some(heights) = self.ground.poll(f.camera) {
+            let texels: Vec<[u16; 4]> = heights.iter().map(|&v| [half(v), 0, 0, 0]).collect();
+            upload(gpu, &s.ground, &texels);
+            s.built = None;
+        }
+        let h = ecef_to_geodetic(f.camera).2;
+        let Some(at) = self.ground.at else { return };
+        let (east, north, up) = axes(at.0, at.1);
+        let rel = f.camera - geodetic_to_ecef(at.0.to_radians(), at.1.to_radians(), 0.0);
+        // Not yet surveyed here (after a jump): the axes of a far map would be tilted.
+        s.active = h < TOP_M && rel.length() < 0.5 * N as f64 * TEXEL_M;
         if !s.active {
             return;
         }
-        let snap = |x: f64| (x.to_degrees() / ANCHOR_DEG).round() * ANCHOR_DEG;
-        let want = (snap(lat), snap(lon));
-        // The survey runs on a worker. Only the first view waits for it.
-        if self.anchor != Some(want) && self.pending.is_none() {
-            let (tx, rx) = mpsc::channel();
-            let height = self.height.clone();
-            std::thread::spawn(move || tx.send(survey(&height, want)));
-            self.pending = Some(rx);
-        }
-        if let Some((at, h)) = self.pending.as_ref().and_then(|rx| if self.anchor.is_none() { rx.recv().ok() } else { rx.try_recv().ok() }) {
-            self.pending = None;
-            let texels: Vec<[u16; 4]> = h.iter().map(|&v| [half(v), 0, 0, 0]).collect();
-            upload(gpu, &s.ground, &texels);
-            self.anchor = Some(at);
-            s.built = None;
-        }
-        let Some(at) = self.anchor else { return };
-        let (east, north, up) = axes(at.0, at.1);
-        let rel = f.camera - geodetic_to_ecef(at.0.to_radians(), at.1.to_radians(), 0.0);
         let v = |d: DVec3, w: f64| [d.x as f32, d.y as f32, d.z as f32, w as f32];
         // 0.02 degrees of sun is the width of a texel seen from 6 km.
-        s.rebuild = s.built.is_none_or(|b| b.dot(f.sun) < 0.02f64.to_radians().cos());
-        if s.rebuild {
+        if s.built.is_none_or(|b| b.dot(f.sun) < 0.02f64.to_radians().cos()) {
+            s.rebuild = true;
             s.built = Some(f.sun);
         }
         let map = |axis: DVec3, c: &CloudShade| v(axis / (2.0 * c.half_m), (f.camera - c.centre).dot(axis) / (2.0 * c.half_m) + 0.5);
@@ -443,5 +502,64 @@ mod tests {
         let (_, g) = survey(&h, (40.0, -112.0));
         assert!((g[N * N / 2 + N / 2] - 0.9).abs() < 0.2);
         assert!(g[(N - 1) * N] > 400.0 && g[N - 1] < -400.0);
+    }
+
+    /// Ground whose survey stands still until `open` is dropped, and the camera over it.
+    fn gated() -> (Ground, mpsc::Sender<()>) {
+        let (open, gate) = mpsc::channel::<()>();
+        let gate = std::sync::Mutex::new(gate);
+        let height: GroundFn = Arc::new(move |_, _| {
+            let _ = gate.lock().unwrap().recv();
+            1500.0
+        });
+        (Ground { height, at: None, pending: None, last: None, frame: 0, deterministic: false }, open)
+    }
+
+    fn over(lat: f64, h: f64) -> DVec3 {
+        geodetic_to_ecef(lat.to_radians(), (-112f64).to_radians(), h)
+    }
+
+    #[test]
+    fn a_descent_never_waits_for_the_ground() {
+        // A thread, so that a wait fails the test instead of hanging it.
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut g, open) = gated();
+            // From 400 km down through 14 km to 2 km while the survey cannot finish.
+            for k in 0..200 {
+                let t = k as f64 / 199.0;
+                assert!(g.poll(over(40.0, 400e3 * (5e-3f64).powf(t))).is_none());
+            }
+            assert!(g.at.is_none() && g.pending.is_some());
+            drop(open);
+            let got = (0..5000).find_map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                g.poll(over(40.0, 2e3))
+            });
+            tx.send((got.map(|h| h[0]), g.at)).unwrap();
+        });
+        let (h, at) = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("a frame of the descent waited");
+        assert_eq!((h, at), (Some(1500.0), Some((40.0, -112.0))));
+    }
+
+    #[test]
+    fn a_run_that_starts_low_has_its_ground_on_the_first_frame() {
+        let (mut g, open) = gated();
+        drop(open);
+        assert!(g.poll(over(40.0, 2e3)).is_some());
+        assert!(g.poll(over(40.0, 2e3)).is_none(), "the same ground is not surveyed twice");
+    }
+
+    #[test]
+    fn headless_runs_apply_the_ground_on_a_fixed_frame() {
+        let (mut g, open) = gated();
+        drop(open);
+        g.deterministic = true;
+        assert!(g.poll(over(40.0, 100e3)).is_none());
+        let n = (1..).find(|_| g.poll(over(40.0, 20e3)).is_some());
+        assert_eq!(n, Some(APPLY_AFTER_FRAMES as i32 + 1));
+        // Placed somewhere else: that very frame has its ground.
+        assert!(g.poll(over(41.0, 2e3)).is_some());
+        assert_eq!(g.at, Some((41.0, -112.0)));
     }
 }

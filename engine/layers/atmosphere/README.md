@@ -256,6 +256,14 @@ test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
 
+### 2026-12-24, goldenhour-01, shaded air does not glow (ADR 0132 proposed)
+
+`atmosphere.shafts` marches the direct scattering whose air is shaded by cloud (ADR 0037 map) or terrain (512 by 512 shadow-line map over 102 km) and subtracts it from the haze. It replaces the four-sample screen-space estimate in `atmosphere.composite`. Into a 6 degree sun the burnt-out area shrinks, cloud bodies next to the sun stay visible and gaps throw soft beams; the blind critic picked it over `STW_SHAFTS=0`. Not covered: trees and grass do not shade the air, and water reflections still see unshaded haze. GPU cost is not yet timed.
+
+### 2026-12-25, goldenhour-04, no black pixels beside the sun
+
+The first version subtracted a marched loss and went below zero in wide shade beside the sun. `atmosphere.shafts` now takes the shaded share of the haze the picture really holds, in front of the cloud and behind it, and applies the aerosol phase per pixel. Pixels under 4 of 255 with the sun in view: 1841 to 475 (telephoto), 40 to 2 (wide). `atmosphere.composite` gives sky pixels just under the model sphere's horizon the sky at that horizon: the black bar under the setting sun, seen from home over the lower lake basin, is gone (cause found by water-snow). Open: a blind critic (lane light, Lake Blanche) finds far ridges a little too dark in the shade. The engine's multiple scattering does not know light from sunlit cloud sides, which would fill that shade.
+
 ### 2026-12-24, scout-skylight, spectral reference and the multiple-scattering LUT
 
 - **Reference** `tools/reference/sky_mc.py`: backward Monte Carlo in spherical shells, 41 wavelengths, all orders, any sun elevation, sky rays and paths of finite length. Scalar, no refraction. Checked against libRadtran MYSTIC (sun 5 and 2 deg: 13 to 20 rays each within 1.5%), Kider et al. 2014 (224 directions, sun 41 to 68 deg: mean 0.95 with Bruneton's aerosol, 1.09 with a cleaner one) and Patat et al. 2006 (zenith, sun -6 deg, V: 1.05 to 1.12 with Paranal's altitude and an assumed AOD of 0.02; his scatter is 0.18 mag). 284 cases: `skylight_ref.py`, compared by `ray-bench` and `skylight_compare.py`.
