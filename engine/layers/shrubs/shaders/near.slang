@@ -236,14 +236,14 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         if (leafless && !kept)
         {
             // A bare crown: the same elements are shoots that leave the lobe's bough outward.
-            // Fewer are drawn than leaves (one shoot for about six), wider with distance.
+            // Fewer are drawn than leaves (two shoots for about five), wider with distance.
             float share = frac(h3.z * 17.0);
             float pxm = max(length(pos_h.xyz), 0.5) * F.sun.w;
             float want = caster ? 0.02 / TWIG_M : max(1.0, TWIG_MIN_PX * pxm / TWIG_M);
             want = clamp(want, 1.0, 40.0);
-            gone = gone || share > 0.24 * min(lod.y / want, 1.0);
+            gone = gone || share > 0.40 * min(lod.y / want, 1.0);
             float3 dir = normalize(0.75 * outw + 0.85 * rv + float3(0.0, 0.0, 0.45));
-            float L = lerp(0.14, 0.42, h2.y) * clamp(h / 2.5, 0.5, 1.3);
+            float L = lerp(0.08, 0.26, h2.y) * clamp(h / 2.5, 0.5, 1.3);
             float3 foot = seat - dir * (0.6 * L);
             float3 across2 = normalize(cross(dir, normalize(eye - foot)) + 1e-5);
             across2 *= across2.z < 0.0 ? -1.0 : 1.0;

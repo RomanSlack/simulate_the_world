@@ -353,6 +353,8 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
+- 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
 ### 2026-12-24, bare crowns (swarm lane winter, ADR 0131 Proposed)
 
 From 2 December to 19 April leafless trees draw shoots in place of leaves: three thin quads per leaf card, never thinner than 0.35 pixels, with snow on top by `plant_snow`; below about two pixels bark and snow are one blended tone. Blind: new, clearly (foothill) and moderately (valley floor).
