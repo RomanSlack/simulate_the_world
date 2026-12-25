@@ -31,6 +31,11 @@ pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
     ((yoe + era * 400 + i64::from(m <= 2)) as i32, m, d)
 }
 
+/// Day of year (1 to 366) of a civil date: the one day every seasonal input reads.
+pub fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
+    (days_from_civil(y, m, d) - days_from_civil(y, 1, 1)) as u32 + 1
+}
+
 /// Seconds since 1970-01-01T00:00 UTC (no leap seconds, like `Tt::from_utc`'s input).
 pub fn to_seconds(u: Utc) -> f64 {
     days_from_civil(u.0, u.1, u.2) as f64 * 86_400.0 + u.3 as f64 * 3600.0 + u.4 as f64 * 60.0 + u.5

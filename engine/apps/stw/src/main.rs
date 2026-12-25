@@ -47,6 +47,7 @@
 
 #![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
 
+use stw_app::clock::day_of_year;
 use stw_app::{camera, clock, engine, glue, horizon, overlay, record, script, surface};
 
 use std::io::Write;
@@ -189,13 +190,6 @@ fn parse_wh(s: &str) -> (u32, u32) {
 /// World date of `--snow` without `--utc`: 2026-12-07 20:30 UTC (13:30 MST, the Aqua
 /// overpass), one day after 6 to 7 cm fell on the valley floor (snow-ice-0001, ADR 0020).
 const SNOW_SCENE_UTC: (i32, u32, u32, u32, u32, f64) = (2026, 12, 7, 20, 30, 0.0);
-
-/// Day of year (1..=366) of a Gregorian date.
-fn day_of_year(y: i32, mo: u32, d: u32) -> u32 {
-    const CUM: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    CUM[(mo - 1) as usize] + d + u32::from(leap && mo > 2)
-}
 
 fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
     // YYYY-MM-DDTHH:MM[:SS]

@@ -55,6 +55,7 @@ use stw_snow_ice::{SnowField, SnowFrameInput, SnowIce};
 use stw_trees_broadleaf::{TreeFrameInput, TreesBroadleaf};
 use stw_terrain_micro::{FrameOpts, GroundRecipe, TerrainMicro};
 
+use crate::clock::day_of_year;
 use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, Sh9Readback, Sh9Ring, SurfaceResolve, TerrainBridge};
 use crate::horizon::{HorizonFeed, HorizonPass, HorizonStats, SharedHorizon};
 use crate::overlay::TextGrid;
@@ -2467,13 +2468,6 @@ fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {
     let (y, mo, d, h, mi, s) = utc;
     let t = Tt::from_utc(y, mo, d, h, mi, s);
     SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t)).map_err(|e| e.to_string())
-}
-
-/// Day of year (1 to 366) of a proleptic Gregorian date.
-fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
-    const CUM: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    CUM[(m.clamp(1, 12) - 1) as usize] + d + (leap && m > 2) as u32
 }
 
 #[cfg(test)]
