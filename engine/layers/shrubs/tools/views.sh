@@ -6,7 +6,6 @@ set -uo pipefail
 OUT=$1; shift
 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8
 BIN=$CARGO_TARGET_DIR/release/stw
-export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 VIEWS=${VIEWS:-"vv014 owner"}
 WARM=${WARM:-400}
 for arm in "$@"; do
