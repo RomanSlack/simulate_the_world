@@ -32,6 +32,6 @@ tools/gpu-lock --shared timeout 400 "$BIN" --headless --no-hud --stand "$p" --ey
 grep -m1 -A3 "wgpu error" "$OUT/raw/log.txt"
 for f in "$OUT"/raw/*-shot-00000.ppm; do
   n=$(basename "$f" -shot-00000.ppm)
-  python3 -c "from PIL import Image; Image.open('$f').save('$OUT/$n.jpg', quality=92)" && rm -f "$f" && echo "ok $n"
+  python3 -c "from PIL import Image; Image.open('$f').save('$OUT/$n.jpg', quality=92)" && echo "ok $n"
 done
 grep "cliffs:" "$OUT/raw/log.txt" | tail -8

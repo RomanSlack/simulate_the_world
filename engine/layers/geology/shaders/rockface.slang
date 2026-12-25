@@ -175,7 +175,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     // quiet slabs: between the great fissures most of the face is one clean surface
     float busy = l == 5u ? 1.0 : (l == 0u ? x.busy : lerp(l == 1u ? x.busy : 0.45 + 0.55 * x.busy, 1.0, x.close));
     L.step *= busy; L.open *= busy; L.tilt *= busy; L.face *= sqrt(busy); L.tone *= busy;
-    L.step *= x.calm; L.tilt *= x.calm; L.face *= x.calm;
+    L.step *= x.calm; L.tilt *= x.calm; L.face *= x.calm; L.open *= x.calm;
     // a great step is a worn shoulder, not a cliff: its shadow stays within a tenth of the block
     bool great = l == 0u || l == 5u;
     float reach = great ? 0.08 * S : 0.45 * S;
@@ -294,7 +294,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     x.n = n; x.st = st; x.vt = vt; x.sn = sn; x.vn = vn; x.fp = fp;
     x.busy = 0.26 + 0.74 * smoothstep(0.02, 0.38, n128.x + 0.35 * n32.x);
     x.close = w05;
-    x.calm = wall ? 0.4 : 1.0;
+    x.calm = wall ? 0.3 : 1.0;
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0;
