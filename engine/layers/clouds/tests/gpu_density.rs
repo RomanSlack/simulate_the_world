@@ -171,3 +171,50 @@ fn gpu_density_matches_cpu_reference() {
         }
     }
 }
+
+/// The shader's height above the ellipsoid (`cl_height`, and the per-ray form in march.slang,
+/// which expands the same quadric) against the f64 geodetic height, for every point a camera
+/// can see. A sphere fitted at the anchor was 13 km off near the disc edge from 10,000 km,
+/// so the marched layers no longer lay inside their ellipsoid shells.
+#[test]
+fn gpu_height_is_ellipsoidal() {
+    use stw_planet_shape::ellipsoid::WGS84;
+    let Some(g) = gpu() else { return };
+    let p = CloudParams::default();
+    let snap = Snapshot::synthetic();
+    let mut worst_by_cam = Vec::new();
+    for (cam_h, tol) in [(1.5e3, 0.1), (1e4, 0.1), (1e5, 0.5), (4e5, 1.0), (2e6, 2.0), (1e7, 10.0)] {
+        let (lat0, lon0) = (40.7f64.to_radians(), (-111.9f64).to_radians());
+        let anchor = ecef(40.7, -111.9, cam_h);
+        let inp = GpuInputs::new(anchor, 0.0, (180, 980, 17, 17), &p, &snap, noise());
+        // Horizon arc of a 10 km high cloud top.
+        let arc = (6.37e6f64 / (6.37e6 + cam_h)).acos() + (6.37e6f64 / 6.38e6).acos();
+        let (mut pts, mut want) = (Vec::new(), Vec::new());
+        for h in [0.0, 1000.0, 5000.0, 12_000.0] {
+            for fr in [0.0005, 0.02, 0.1, 0.3, 0.6, 0.95] {
+                for az in (0..360).step_by(15).map(|a| (a as f64).to_radians()) {
+                    let d = arc * fr;
+                    let lat = (lat0.sin() * d.cos() + lat0.cos() * d.sin() * az.cos()).asin();
+                    let lon = lon0 + (az.sin() * d.sin() * lat0.cos()).atan2(d.cos() - lat0.sin() * lat.sin());
+                    let o = (ecef(lat.to_degrees(), lon.to_degrees(), h) - anchor).as_vec3();
+                    pts.extend([o.x, o.y, o.z, -1.0].map(f32::to_bits));
+                    want.push(WGS84.ecef_to_geodetic(anchor + o.as_dvec3()).2);
+                }
+            }
+        }
+        let n = want.len();
+        let out = g.run(
+            SPV,
+            "density_main",
+            &[&inp.params, &inp.volume, bytemuck::cast_slice(&inp.tables), bytemuck::cast_slice(&inp.window), &pts],
+            2 * n,
+            (n as u32).div_ceil(64),
+        );
+        let worst = (0..n).map(|k| (f32::from_bits(out[2 * k]) as f64 - want[k]).abs()).fold(0.0, f64::max);
+        println!("camera {cam_h:.0} m: max height error {worst:.3} m over {n} points");
+        worst_by_cam.push((cam_h, worst, tol));
+    }
+    for (cam_h, worst, tol) in worst_by_cam {
+        assert!(worst < tol, "camera at {cam_h} m: height off by {worst} m (tolerance {tol})");
+    }
+}

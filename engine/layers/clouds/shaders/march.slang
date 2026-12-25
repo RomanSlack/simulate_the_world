@@ -454,16 +454,13 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
     float c_at = ta;
     // clouds-0011: cl_height along this ray from per-ray constants (no parameter loads per
-    // sample): the normal-section sphere radius depends on the direction only.
-    float3 up = cl_pf3(3u);
-    float de = dot(dir, cl_pf3(6u));
-    float dn_ = dot(dir, cl_pf3(9u));
-    float du = dot(dir, up);
-    float h_a = cl_pf(12u);
-    float mr = cl_pf(13u);
-    float nr = cl_pf(14u);
-    float hz2 = de * de + dn_ * dn_;
-    float r0 = (hz2 > 0.0 ? mr * nr * hz2 / (dn_ * dn_ * nr + de * de * mr) : mr) + h_a;
+    // sample): its Q and |M p|^2 are quadratics in t (in units of the equatorial radius).
+    float du = dot(dir, cl_pf3(3u));
+    float3 ha = cl_pf3(0u) / CL_WGS84_A;
+    float3 hma = ha * CL_WGS84_M;
+    float3 hmd = dir * CL_WGS84_M;
+    float3 hq = float3(cl_pf(12u), 2.0 * dot(ha, hmd), dot(dir, hmd));
+    float3 hm = float3(dot(hma, hma), 2.0 * dot(hma, hmd), dot(hmd, hmd));
     float prev_sig = 0.0;
     float t_prev = ta;
     float refine = 0.0;
@@ -532,8 +529,8 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0;
         if (do_sample)
         {
-            float qs = ts * (2.0 * r0 * du + ts);
-            hs = h_a + qs / (sqrt(r0 * r0 + qs) + r0);
+            float tq = ts / CL_WGS84_A;
+            hs = cl_quadric_h(hq.x + tq * (hq.y + tq * hq.z), hm.x + tq * (hm.y + tq * hm.z));
             sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
         }
         // 3. what it means, and the lit sample if any
