@@ -10,7 +10,7 @@ struct Frame
     float4 enu_n;
     float4 enu_u;
     float4 sun;    // unit, local ENU; w: snow on the ground (m)
-    float4 sun_w;  // rgb terrain's direct weight; w: 1 in the sun map
+    float4 sun_w;  // rgb terrain's direct weight; w: least radius drawn (m) in a sun map, 0 in the view
     float4 sky_w;  // rgb terrain's sky weight; w: snow-covered share of the ground
     float4 snow;   // x: snow held by plants
 };
@@ -75,7 +75,7 @@ VOut wood_vs(VIn i, uint inst : SV_VulkanInstanceID)
     // A branch thinner than a pixel is drawn a pixel wide, and as many fewer of them: the rank
     // decides which. Trunks are always there.
     float r = i.rad * R;
-    float least = F.sun_w.w > 0.5 ? 0.10 : 0.55 * F.anchor.w * length(c);
+    float least = F.sun_w.w > 0.0 ? F.sun_w.w : 0.55 * F.anchor.w * length(c);
     float share = saturate(i.foot * R * 0.8 / least);
     bool gone = i.dir.w > 0.0 && i.dir.w > share;
     if (i.mat != BROKEN && i.mat != SOIL && i.rad > 0.0)
