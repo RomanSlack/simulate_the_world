@@ -354,7 +354,7 @@ pub(crate) mod tests {
         let f = bowl();
         let (face, i, j) = centre();
         let mut n = 0;
-        for k in 0..4000u64 {
+        for k in 0..60_000u64 {
             let (a, b) = (i - 30_000 + (k * 7919) % 60_000, j - 30_000 + (k * 104_729) % 60_000);
             let Some(s) = f.at(face, a, b) else { continue };
             let h = (f.src.ground)(face, a, b) - LEVEL;
