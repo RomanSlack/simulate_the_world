@@ -584,6 +584,8 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let load = 0.12 + 0.3 * hb.hang.max(0.0);
     // (position, blade direction, normal, size; twig pieces: minus their class less one)
     let mut raw: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(count + 32);
+    // First record of each shoot with its leaves.
+    let mut starts = Vec::new();
     let shoot = |raw: &mut Vec<(Vec3, Vec3, Vec3, f32)>, a: Vec3, dir: Vec3, pieces: u32, load: f32, rng: &mut Rng| {
         let (mut p, mut d) = (a, dir);
         let mut joints = Vec::new();
@@ -644,6 +646,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             for _ in 0..if dead(nodes[i].p) { 0 } else { 5 } {
                 let dir = (nodes[i].d + rng.unit() * 0.8).normalize();
                 let a = nodes[i].p.lerp(nodes[nodes[i].parent].p, rng.f());
+                starts.push(raw.len());
                 shoot(&mut raw, a, dir, 2 + rng.u32() % 2, load, &mut rng);
             }
         }
@@ -654,6 +657,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             let a = nodes[i].p.lerp(nodes[nodes[i].parent].p, rng.f());
             let out = (a - c).normalize_or_zero();
             let dir = (nodes[i].d * 0.5 + out * 0.4 + rng.unit() * 0.75 + Vec3::Z * (0.3 - 0.45 * hb.hang)).normalize();
+            starts.push(raw.len());
             let joints = shoot(&mut raw, a, dir, 2 + rng.u32() % 3, load, &mut rng);
             bunches(&mut raw, &joints, out, &mut rng);
         }
@@ -663,6 +667,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         let az = rng.range(0.0, tau);
         let away = Vec3::new(az.cos(), az.sin(), 0.0);
         let a = away * (r_dbh * 1.4 + rng.range(0.05, 1.1)) - Vec3::Z * 0.08;
+        starts.push(raw.len());
         let joints = shoot(&mut raw, a, (Vec3::Z + away * rng.range(0.05, 0.4)).normalize(), 5 + rng.u32() % 6, 0.01, &mut rng);
         bunches(&mut raw, &joints[1..], away, &mut rng);
         // Side shoots, longest in the middle.
@@ -673,8 +678,15 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             bunches(&mut raw, &side, away, &mut rng);
         }
     }
-    // Random order: any prefix is a fair sample of the crown.
-    for i in (1..raw.len()).rev() {
+    // Random order: any prefix is a fair sample of the crown. A tree smaller than its mesh draws
+    // the first scale^2 of the list, so shoots stay whole with their leaves; only the first
+    // quarter, which distant trees thin, is mixed leaf by leaf.
+    let mut shoots: Vec<(usize, usize)> = starts.iter().enumerate().map(|(k, &s)| (s, starts.get(k + 1).copied().unwrap_or(raw.len()))).collect();
+    for i in (1..shoots.len()).rev() {
+        shoots.swap(i, rng.u32() as usize % (i + 1));
+    }
+    let mut raw: Vec<_> = shoots.iter().flat_map(|&(a, b)| raw[a..b].iter().copied()).collect();
+    for i in (1..raw.len() / 4).rev() {
         raw.swap(i, rng.u32() as usize % (i + 1));
     }
 

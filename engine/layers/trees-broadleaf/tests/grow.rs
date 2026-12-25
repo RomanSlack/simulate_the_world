@@ -30,6 +30,26 @@ fn a_prefix_of_the_leaves_samples_the_whole_crown() {
     assert!((part - all).abs() < 0.03, "{part:.3} vs {all:.3}");
 }
 
+/// A tree at 0.7 of its mesh draws the first half of the records. Its leaves keep their twigs.
+#[test]
+fn a_smaller_tree_keeps_its_twigs_with_their_leaves() {
+    let c = grow_crown(0, 0, 20.0);
+    let twig = |l: &[u32; 4]| l[2] >> 8 & 255 >= 252;
+    let at = |l: &[u32; 4]| c.origin + glam::Vec3::new((l[0] & 0xffff) as f32, (l[0] >> 16) as f32, (l[1] & 0xffff) as f32) * (c.extent / 65535.0);
+    // Share of leaves with no twig within 0.25 m.
+    let alone = |part: &[[u32; 4]]| {
+        let twigs: Vec<_> = part.iter().filter(|l| twig(l)).map(at).collect();
+        let leaves: Vec<_> = part.iter().filter(|l| !twig(l)).step_by(97).map(at).collect();
+        leaves.iter().filter(|p| twigs.iter().all(|t| t.distance(**p) > 0.25)).count() as f64 / leaves.len() as f64
+    };
+    let all: Vec<[u32; 4]> = c.leaves.iter().map(|l| l.0).collect();
+    let half = all.len() / 2;
+    let thinned: Vec<_> = all.iter().step_by(2).copied().collect();
+    let (whole, part, mixed) = (alone(&all), alone(&all[..half]), alone(&thinned));
+    eprintln!("leaves without a twig: all {whole:.3}, first half {part:.3}, every second record {mixed:.3}");
+    assert!(part - whole < 0.6 * (mixed - whole), "{part:.3} against {mixed:.3}");
+}
+
 /// An instance is placed at one ground point, but the stems of a clonal clump stand up to 1.5 m
 /// from it. On a 33 degree slope the ground under the downhill stem is that much lower.
 #[test]
