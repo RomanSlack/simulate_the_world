@@ -9,7 +9,7 @@ use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, re
 use stw_atmosphere::model::{Luts, Model, dot, sky_radiance};
 use stw_atmosphere::sky_pass::{COLOR_HDR, SharedSkyState, VIS_DEPTH, probe_sky, standalone_graph};
 use stw_render_core::{
-    ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, register_pass,
+    ColorTarget, DepthTarget, FrameGraph, Pass, PassContext, PassDesc, PassKind, RasterTargets, register_pass,
 };
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
