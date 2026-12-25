@@ -15,6 +15,18 @@ fn ctx() -> GpuContext {
     }
 }
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
+    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 #[test]
 fn niche_gpu_matches_twin() {
     // Olympus west face near the anchor: 40.6566 N, 111.7712 W, 2800 m
@@ -52,6 +64,9 @@ fn niche_gpu_matches_twin() {
         want.push(stw_geology::qz_niche(pg, DVec3::new(n.x as f32 as f64, n.y as f32 as f64, n.z as f32 as f64)));
     }
 
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let module = gpu.shader_module("niche_check", stw_geology::NICHE_CHECK_SPIRV);
     let pipe = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {

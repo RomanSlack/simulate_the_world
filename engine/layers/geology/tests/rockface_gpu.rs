@@ -13,6 +13,18 @@ fn ctx() -> GpuContext {
     }
 }
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
+    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 fn run(entry: &str, group: u32, pts: &[[f32; 4]]) -> Vec<[f32; 4]> {
     let gpu = ctx();
     let module = gpu.shader_module("rockface_check", stw_geology::ROCKFACE_CHECK_SPIRV);
@@ -65,6 +77,9 @@ fn points() -> Vec<[f32; 4]> {
 /// A quarter of the way to the edge along `dir` brings the edge nearer by about that much.
 #[test]
 fn edge_direction_points_at_the_edge() {
+    if skip_gpu() {
+        return;
+    }
     let res = run("rockface_check_main", 64, &points());
     let nearer = res.iter().filter(|r| r[1] < r[0]).count();
     eprintln!("edge nearer after a step along dir: {nearer} of {}", res.len());
