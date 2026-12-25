@@ -6,3 +6,5 @@
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `audit-terrain-01-rock-cover.jpg`: vv014 without (top) and with (bottom) the rock position and rock cover fixes (c7b9f055, e9959a4e) on terrain-b's rock, live engine, one pod: the pale lower ribs are brush and soil again. A trial build, before train T3.
+- `audit-terrain-02-holes.jpg`: crop of olympus-air, the accepted picture (left) and with d159f0b0 (right), live engine: lone 38 m cells of the other class no longer punch holes in the face.
