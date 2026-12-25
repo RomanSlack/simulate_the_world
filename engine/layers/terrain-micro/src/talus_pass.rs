@@ -92,6 +92,7 @@ struct State {
     bare: HashSet<TileKey>, // tiles known to hold no block: not listed again
     offsets: Vec<[f32; 4]>, // per page: its centre from the camera
     cpu_ms: (f64, f64, u32), // sum, longest, frames
+    built: u64,
 }
 
 struct Shared {
@@ -188,12 +189,24 @@ impl TalusGpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         }));
-        let state = State { tiles: BTreeMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), full: false, around: Vec::new(), bare: HashSet::new(), offsets: vec![[0.0; 4]; PAGES], cpu_ms: (0.0, 0.0, 0) };
+        let state = State { tiles: BTreeMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), full: false, around: Vec::new(), bare: HashSet::new(), offsets: vec![[0.0; 4]; PAGES], cpu_ms: (0.0, 0.0, 0), built: 0 };
         let shared = Rc::new(Shared { bind: bind(&pipe, &frame), sun_bind: bind(&sun_pipe, &sun_frame), pipe, sun_pipe, state: RefCell::new(state) });
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
         let (tx, rx) = mpsc::channel();
         TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
+    }
+
+    pub fn field(&self) -> &Talus {
+        &self.field
+    }
+
+    /// The tiles that hold pages now, and how many have been built or fetched so far (talus-bench).
+    pub fn resident(&self) -> Vec<TileKey> {
+        self.shared.state.borrow().tiles.iter().filter(|t| t.1.is_some()).map(|t| *t.0).collect()
+    }
+    pub fn tiles_built(&self) -> u64 {
+        self.shared.state.borrow().built
     }
 
     /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
@@ -383,6 +396,7 @@ impl TalusGpu {
         ready.extend(self.rx.try_iter().take(BUDGET));
         // the order of arrival decides page numbers only, but keep even that fixed
         ready.sort_by_key(|r| r.0);
+        st.built += ready.len() as u64;
         let places: HashMap<TileKey, usize> = if ready.is_empty() { HashMap::new() } else { wanted.iter().enumerate().map(|(k, w)| (w.1, k)).collect() };
         for (key, blocks) in &ready {
             if blocks.is_empty() {
