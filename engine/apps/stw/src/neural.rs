@@ -80,7 +80,7 @@ impl Recon {
             entries: &[
                 entry(200, buf(wgpu::BufferBindingType::Uniform)),
                 entry(201, tex(false)),
-                entry(202, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                entry(202, tex(false)),
                 entry(203, tex(true)),
                 entry(204, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 entry(205, tex(false)),

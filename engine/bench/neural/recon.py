@@ -63,7 +63,8 @@ def batch(items, t, size):
     st = lambda f: torch.from_numpy(np.stack([f(*i) for i in items])).to(DEV, non_blocking=True)
     img = lambda k, p: st(lambda s, y, x, o: crop(getattr(s, k)[t + o], y, x, h, w, p)).permute(0, 3, 1, 2)
     return {
-        "cur": img("cur", 2).clamp(0, 6e4), "depth": img("depth", 2), "motion": img("motion", 2),
+        "cur": img("cur", 2).nan_to_num(0).clamp(0, 6e4),  # the engine draws a rare NaN pixel; max(NaN, 0) = 0 in taau.slang
+        "depth": img("depth", 2), "motion": img("motion", 2),
         "mats": [st(lambda s, y, x, o, k=k: s.mats[t + o][k]) for k in range(6)],
         "org": torch.tensor([[x + s.x0, y + s.y0] for s, y, x, _ in items], device=DEV, dtype=torch.float64),
         "full": torch.tensor([[s.fw, s.fh] for s, *_ in items], device=DEV, dtype=torch.float64),
@@ -337,7 +338,13 @@ def load_net(ckpt):
     return net
 
 
-REFKEY = lambda s: torch.from_numpy(np.array(s.ref) * np.float32(s.ref_gain)).to(DEV).permute(2, 0, 1)[None]
+def true_frame(s):
+    """The reference in the last frame's exposure; the few NaN pixels take the TAA value."""
+    r = np.array(s.ref) * np.float32(s.ref_gain)
+    return np.where(np.isfinite(r), r, np.asarray(s.taa[-1], np.float32))
+
+
+REFKEY = lambda s: torch.from_numpy(true_frame(s)).to(DEV).permute(2, 0, 1)[None]
 
 
 @torch.no_grad()
@@ -362,6 +369,8 @@ def train(a):
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     seqs = load(a.data, False)
+    for s in seqs:
+        s.truth = true_frame(s)
     print(len(seqs), "training sequences", flush=True)
     net = Net(a.size).to(DEV)
     opt = torch.optim.Adam(net.parameters(), 2e-3)
@@ -409,7 +418,7 @@ def train(a):
                 m = g["ok"].float()
                 tl = tl + ((gam(o) - gam(catmull_rom(hist, g["hp"]) * g["gain"])).abs() * m).mean() / len(frames)
             hist = o
-        r = torch.from_numpy(np.stack([crop(s.ref, y, x, S, S) * np.float32(s.ref_gain) for s, y, x, _ in items])).to(DEV).permute(0, 3, 1, 2)
+        r = torch.from_numpy(np.stack([crop(s.truth, y, x, S, S) for s, y, x, _ in items])).to(DEV).permute(0, 3, 1, 2)
         l = loss_fn(hist, r) + a.temporal * tl
         opt.zero_grad()
         l.backward()

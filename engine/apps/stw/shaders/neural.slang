@@ -20,7 +20,7 @@ struct NeuralParams
 [[vk::binding(206, 0)]] StructuredBuffer<float4> nn_w;
 [[vk::binding(207, 0)]] RWStructuredBuffer<uint2> nn_act;
 [[vk::binding(208, 0)]] RWStructuredBuffer<float> nn_age;
-[[vk::binding(209, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> nn_out;
+[[vk::binding(209, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> nn_out;
 
 float nn_luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 float3 nn_squash(float3 c) { return c / (1.0 + nn_luma(c)); }
@@ -335,7 +335,7 @@ void nn_mix_cs(uint3 id : SV_DispatchThreadID)
     }
     t /= n;
     float3 c = t / max(1.0 - nn_luma(t), 1e-4);
-    nn_out[id.xy] = float4(c, p.alpha);
+    nn_out.Store(id.xy, float4(c, p.alpha));
     uint o = nnp.flip.x == 0u ? 0u : uint(size.x * size.y);
     nn_age[o + uint(px.y * size.x + px.x)] = clamp(1.0 / ((1.0 - wh) * (1.0 - wh) + wh * wh / p.age), 1.0, 32.0);
 }
