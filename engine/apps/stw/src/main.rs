@@ -1950,9 +1950,18 @@ fn headless(args: Args) {
             // vis.depth, light.sky_vis, color.hdr and camera, next to the shot.
             let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse().expect("STW_DUMP_LIGHT frames"));
             let mut sun_acc = vec![0f32; (w * h) as usize];
+            let dump_every: Option<u32> = std::env::var("STW_DUMP_EVERY").ok().map(|v| v.parse().expect("STW_DUMP_EVERY frames"));
             for wi in 0..run.args.warm {
                 let view = target.create_view(&Default::default());
                 run.frame(&gpu, (view, w, h));
+                // STW_DUMP_EVERY=N (lighting-gi-0016): light.sun_vis of every Nth warm frame
+                // (raw R16Float), to measure how fast shadows fill in.
+                if let Some(n) = dump_every
+                    && (wi + 1) % n == 0
+                {
+                    let raw = dump_texture(&gpu, run.engine.graph.resources().texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
+                    std::fs::write(run.args.shots_dir.join(format!("shot-{f:05}.sunvis.w{:04}.f16", wi + 1)), raw).unwrap();
+                }
                 if dump_k > 0 && wi + dump_k >= run.args.warm {
                     let res = run.engine.graph.resources();
                     let raw = dump_texture(&gpu, res.texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
