@@ -38,7 +38,7 @@ fn the_bank_and_the_slope_below_the_outlet_are_dry_in_every_month() {
         assert_eq!(wet(level), None);
         assert_eq!(wet(level + 0.5), None);
         assert_eq!(wet(2_690.0), None, "10 m below the outlet, month {month}");
-        assert_eq!(r.water_over(41.5, lo, month, 0.0), None, "off the raster");
+        assert!(r.water_over(41.5, lo, month, 0.0).is_none(), "off the raster");
         // The sample with depth and coverage is the same water.
         let lakes = Lakes { region: r };
         for h in [2_690.0, 2_699.5, 2_699.9, 2_700.2, 2_700.5, 2_701.0] {

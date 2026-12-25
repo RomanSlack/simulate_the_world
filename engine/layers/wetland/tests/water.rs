@@ -250,3 +250,21 @@ fn flowers_grow_below_an_outlet_and_not_in_the_tarn() {
     eprintln!("Lake Florence in August: {below} flowers on the slope below the outlet, {wet} in the water");
     assert!(below > 100 && wet == 0, "{below} below the outlet, {wet} in the water");
 }
+
+/// The steppe's damp ground is laid out along the bake (materials `load_cover`), the river
+/// drawn is the regenerated one: how far apart they are.
+#[test]
+fn the_steppe_waters_the_river_that_is_drawn() {
+    let Some(w) = world() else { return };
+    let baked = Rivers::open(&stw_water_rivers::default_dir()).unwrap();
+    let course = &w.rivers.natural.course;
+    // `load_cover`: ground watered up to 35 + 18 half widths, at most 350 m, on each side.
+    let (mut dry, mut worst) = (0, 0.0f32);
+    for p in course {
+        let d = baked.distance_to_water_plane(p.e, p.n, 3_000.0);
+        dry += usize::from(d > 200.0);
+        worst = worst.max(d);
+    }
+    eprintln!("river drawn over 200 m from the baked one at {dry} of {} points, {worst:.0} m at most", course.len());
+    assert!(dry * 100 < course.len(), "{dry} of {} points", course.len());
+}
