@@ -31,7 +31,7 @@ struct LitterOut
     float rough;
 };
 
-static const float3 LITTER_TWIG = float3(0.150, 0.116, 0.086); // between twigs_dead and wood_weathered_grey, measured
+static const float3 LITTER_TWIG = float3(0.108, 0.080, 0.056); // twigs_dead and wood_weathered_grey, measured, a third duff brown
 
 float lf_byte(uint h, uint k) { return float((h >> (8u * k)) & 255u) * (1.0 / 255.0); }
 
@@ -151,7 +151,7 @@ struct LitterAcc
 // Lays one element layer on top: drawn share a, dark share round it `occ` (which contains a).
 void lf_lay(inout LitterAcc s, float a, float occ, float m, float mo, float3 rho, float3 mean, float2 tilt, float keep)
 {
-    static const float SHADE = 0.55;
+    static const float SHADE = 0.70;
     a = lerp(m, a, keep);
     float gap = lerp(max(mo - m, 0.0), max(occ - a, 0.0), keep);
     s.v = s.v * (1.0 - a - SHADE * gap) + lerp(mean, rho, keep) * a;
@@ -257,7 +257,7 @@ LitterOut litter_floor(LitterIn i)
         a = lerp(m, drawn, keep);
         float gap = lerp(0.35 * m, max(dark - drawn, 0.0), keep);
         float age = lf_byte(h.y, 1u);
-        float3 rho = mat * (0.35 + 1.30 * age) * lerp(float3(1.12, 0.98, 0.84), float3(0.88, 1.02, 1.16), lf_byte(h.y, 2u));
+        float3 rho = mat * (0.22 + 1.56 * age) * lerp(float3(1.12, 0.98, 0.84), float3(0.88, 1.02, 1.16), lf_byte(h.y, 2u));
         s.v = s.v * (1.0 - a - 0.5 * gap) + lerp(mat, rho, keep) * B * a;
         s.mv = s.mv * (1.0 - m - 0.5 * 0.35 * m) + mat * base * m;
         s.tilt = lerp(s.tilt, (float2(lf_byte(h.z, 0u), lf_byte(h.z, 1u)) - 0.5) * 0.7, a * keep);
@@ -342,7 +342,7 @@ LitterOut litter_floor(LitterIn i)
         float2 d = float2(cos(a), sin(a));
         float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
         float t = e.x / (0.36 * tc);
-        e.y += (lf_byte(h.x, 1u) - 0.5) * 0.12 * tc * (t * t - 0.4) + (lf_byte(h.x, 2u) - 0.5) * 0.025 * tc * sin(5.0 * t);
+        e.y += (lf_byte(h.x, 1u) - 0.5) * 0.09 * tc * (abs(t - 0.6 * lf_byte(h.y, 2u) + 0.3) - 0.5);
         float wide = hw * (0.55 + 0.9 * lf_byte(h.x, 3u)) * (1.0 - 0.35 * t);
         float p = step(lf_byte(h.y, 0u) * 0.998, m / area) * step(abs(t), 1.0);
         float drawn = lf_band(e.y, wide, i.foot) * p;

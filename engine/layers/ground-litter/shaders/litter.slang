@@ -217,7 +217,7 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
         wood *= (0.70 + 0.6 * furrow) * (0.88 + 0.24 * fine) * (1.0 - 0.6 * crack);
         // rotten wood breaks into cubes
         // along cracks across the grain
-        float cube = decay > 0.6 ? saturate(1.0 - 11.0 * abs(noise3(o * float3(26.0, 7.0, 7.0), salt + 4u, foot * 26.0) - 0.5)) * saturate(1.3 - 26.0 * foot) : 0.0;
+        float cube = decay > 0.6 ? saturate(1.0 - 9.0 * abs(noise3(o * float3(17.0, 12.0, 12.0), salt + 4u, foot * 17.0) - 0.5)) * smoothstep(0.45, 0.65, noise3(o * 9.0, salt + 7u, foot * 9.0)) * saturate(1.3 - 26.0 * foot) : 0.0;
         wood *= 1.0 - 0.5 * cube;
         R = lerp(bark, wood, bare);
         bump = lerp(0.005 * furrow + 0.002 * fine, 0.002 * furrow - 0.004 * crack - 0.004 * cube, bare);
@@ -362,13 +362,13 @@ UOut under_vs(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID)
     uint c = vid % 6u;
     float2 q = float2((c == 1u || c == 2u || c == 4u) ? 1.0 : 0.0, (c == 2u || c == 4u || c == 5u) ? 1.0 : -1.0);
     float r = lerp(p.axis.w, p.rgb.w, q.x);
-    float reach = min(2.6 * r, r + 0.18);
+    float reach = min(3.2 * r, r + 0.18);
     float3 l = p.pos.xyz + p.axis.xyz * (p.pos.w * q.x + (2.0 * q.x - 1.0) * 0.5 * r) + y * (q.y * reach) - z * (0.55 * r);
     float3 rel = F.anchor.xyz + to_ecef(l);
     rel *= 1.0 - 0.02 / max(length(rel), 0.5); // clear of the ground's own relief
     UOut o;
     o.pos = mul(F.view_proj, float4(rel, 1.0));
-    o.q = float3(q, 0.60);
+    o.q = float3(q, 0.78);
     // what little light reaches it: dark litter in open shade
     o.rgb = F.sky_w.rgb * float3(0.070, 0.047, 0.029) * 0.45;
     return o;

@@ -42,3 +42,5 @@
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
+- `conifer-near-06-duff.jpg`: live engine, inside the stand at 40.6319, -111.7228, heading 180, June 26 00:45 UTC. Before: the shrub field's green print under the trees. After: scout-understory's litter (needle duff, twigs, logs, stump) on by default, over that field.
+- `conifer-near-07-bark.jpg`: live engine, same place, heading 300, crop: a Douglas fir at about 4 m, bark and limbs before and after.

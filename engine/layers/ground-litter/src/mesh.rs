@@ -193,9 +193,10 @@ fn log(m: &mut Mesh, g: &mut Rng, lod: usize, w: Wood) {
 fn branch(m: &mut Mesh, g: &mut Rng, lod: usize) {
     let (rings, sides) = [(8, 6), (4, 4), (2, 3)][lod];
     let ph: [f32; 4] = std::array::from_fn(|_| g.range(0.0, TAU));
-    // straight pieces between one or two kinks, where side twigs sat
-    let (k0, k1) = (0.2 + 0.05 * ph[2], 0.6 + 0.05 * ph[3]);
-    let mid = |t: f32| vec3(0.0, 3.2 * ph[0].sin() * (t - k0).max(0.0) + 4.0 * ph[1].sin() * (t - k1).max(0.0), 0.3 * (4.0 * t + ph[2]).sin());
+    // crooked: straight pieces between kinks, where side twigs sat
+    let ks = [0.12 + 0.03 * ph[0], 0.36 + 0.03 * ph[1], 0.62 + 0.03 * ph[2], 0.80 + 0.02 * ph[3]];
+    let turn: [f32; 4] = std::array::from_fn(|k| (11.0 * ph[k]).sin() * [9.0, 12.0, 14.0, 14.0][k]);
+    let mid = |t: f32| vec3(0.0, (0..4).map(|k| turn[k] * (t - ks[k]).max(0.0)).sum(), 0.3 * (4.0 * t + ph[2]).sin());
     let mut prev = None;
     for k in 0..=rings {
         let t = k as f32 / rings as f32;

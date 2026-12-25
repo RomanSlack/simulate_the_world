@@ -32,9 +32,9 @@ float3 litter_ground(int2 px, float3 p, float3 ns, float foot_m, float share, fl
     float c = o.cover * share * (1.0 - rock);
     if (c <= 0.0)
         return terrain;
-    // The crowns that shed the needles stand over them: they hide about half the sky, and what
+    // The crowns that shed the needles stand over them: they hide most of the sky, and what
     // shows between the needles is their humus, not the open ground's plants.
-    access *= sqrt(1.0 - 0.5 * needles);
+    access *= sqrt(1.0 - 0.62 * needles);
     float3 sky = slope_sky(o.n, up) * access * access * sky_term_factor(px, dot(ns, up), o.rho);
     float3 direct = saturate(dot(o.n, rp.sun.xyz)) * rp.sun_w.rgb * sun_height_k(p) * (rp.scale.w > 0.5 ? sunlight : 1.0);
     float3 humus = bare * shade * float3(0.055, 0.037, 0.023) * (sky + direct) + snow;
