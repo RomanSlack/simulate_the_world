@@ -597,6 +597,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
+            // Its pockets are ground, not canopy: the measured colour, until slopes' cover (ADR 0104)
+            // brings its own soil and brush here.
+            if (on_rock1)
+                mix.a_rest = rho;
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
@@ -997,14 +1001,24 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         if (on_rock1)
         {
-            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over rock
-            // filling the pixel (the stand solved them for the whole pixel's albedo):
-            // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
+            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over the ground,
+            // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
+            // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(c_rock * f_rock + snow_out + rock_spec, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
+    }
+    if (rp.trees.z > 0.5)
+    {
+        // The mapped conifers (ADR 0090): a tree covers rock and ground alike (alpha -4); off
+        // class 1 their shadows darken whatever stands there (alpha -1 - share).
+        float4 st = stand_surface.Load(int3(px, 0));
+        if (st.a < -3.5)
+            outc = lerp(outc, st.rgb, 1.0 - saturate(gb.r));
+        else if (st.a < -1.0 && !on_rock1)
+            outc *= 1.0 - saturate(-1.0 - st.a) * (1.0 - saturate(gb.r));
     }
     if (rp.substrate.w > 0.0)
     {
