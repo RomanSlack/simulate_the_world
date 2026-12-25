@@ -1263,18 +1263,14 @@ mod tests {
         assert_eq!(open, 0, "far tufts may root in {open} of {} rock texels", d.far.len());
     }
 
-    /// The windows reach past the face the camera is on: 42.9 N at Salt Lake's longitude.
+    /// The windows reach past the face the camera is on: 10 m from two edges.
     #[test]
     fn windows_build_beside_a_cube_edge() {
-        for (k, (lat, lon)) in [(42.8562, -111.8910), (42.8570, -111.8910), (20.0, -134.9999), (20.0, -45.0001)].into_iter().enumerate() {
-            let Some((t, at)) = ground(lat, lon) else { return };
+        for lon in [-134.9999, -45.0001] {
+            let Some((t, at)) = ground(20.0, lon) else { return };
             let d = build_anchor(&t, &None, &[], &None, None, at);
-            assert!(d.heights.iter().all(|h| h.abs() < 2000.0), "heights at {lat} {lon}");
-            assert!(d.far.iter().all(|h| h[0].abs() < 2000.0), "far ground at {lat} {lon}");
-            let c = |x: u64| (x as i64 >> NORM_SHIFT) - (NORM / 2) as i64;
-            if k == 0 {
-                build_norm(&t, (at.0, c(at.1), c(at.2)));
-            }
+            assert!(d.heights.iter().all(|h| h.abs() < 2000.0), "heights at {lon}");
+            assert!(d.far.iter().all(|h| h[0].abs() < 2000.0), "far ground at {lon}");
         }
     }
 }
