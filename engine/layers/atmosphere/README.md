@@ -265,7 +265,7 @@ On that branch `natural_present_slc_clean_summer()` (version 6) takes the phase 
 light was 0.49 of the measured value 2.4 deg from the sun and 1.30 at 24 deg; it is now within 1.11 everywhere, blue within 1.07.
 Two other photometers (Railroad Valley, Moab) agree beyond 8 deg; at Moab the narrow glow is now too strong. An eastern sky
 (Kider, Ithaca) fits OPAC slightly better. Numbers and sources: `docs/research/light/hour-1000.md`.
-`cargo run --release -p stw-atmosphere --bin hour-light -- 2026-07-15T16:00` prints the engine's light at any minute, CPU only.
+There too: `cargo run --release -p stw-atmosphere --bin hour-light -- 2026-07-15T16:00` prints the engine's light at any minute, CPU only.
 
 ### 2026-12-24, scout-skylight, spectral reference and the multiple-scattering LUT
 
