@@ -149,6 +149,7 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Decide a bush on the smooth ground, never on the pixel.** Normal and hollow taken at the pixel differ inside one bush and cut it into shards. They now come from taps 10 m around, with the height of that ground over the pixel.
 - Bushes grow in from 450 to 900 m. Nearer they lost blind (moss pads without height), beyond that they won: vv014 twice, from the air once, narrow to fair.
 - Not yet: real low shrubs on rock inside 900 m (between 160 and 450 m it is as bare as before), rows along ledges and joints (the rock has none to ask for), fewer single bushes on smooth faces, bright brush below the firs. Cost not measured (the pod was shared).
+- **On hold, not merged.** view-ridge-3 (53782f11d) plants bushes on the same rock through the conifer tree map; both together would plant the rock twice. That one goes first. Worth carrying over from here: the lidar share as the count, sizes from 0.3 m radius up, hollows from smooth ground.
 
 ### 2026-12-24, foothill thickets and near shrubs (swarm lane, ADR 0095 proposed)
 
