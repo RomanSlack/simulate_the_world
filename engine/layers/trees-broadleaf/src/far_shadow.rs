@@ -20,6 +20,8 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const N: u32 = 2048;
 /// Half extents (m): 0.9 m and 2.7 m texels. The reader has the same two numbers.
 const HALF_M: [f64; 2] = [921.6, 2764.8];
+/// The outer ring is read only past this distance from its centre (`far_tree_sun`, m).
+const OUTER_FROM_M: f64 = 700.0;
 /// Leaves splatted per tree, by ring.
 const SPLATS: [u32; 2] = [48, 12];
 /// Trunk width over tree height, a middle value of the species.
@@ -64,6 +66,12 @@ impl Cell {
     fn reaches(&self, axes: [DVec3; 2], centre: [f64; 2], half: f64) -> bool {
         let (mid, size) = (0.5 * (self.low + self.high), 0.5 * (self.high - self.low));
         (0..2).all(|k| (axes[k].dot(mid) - centre[k]).abs() <= half + axes[k].abs().dot(size))
+    }
+
+    /// Whether all of the cell's shadow lies inside that square.
+    fn inside(&self, axes: [DVec3; 2], centre: [f64; 2], half: f64) -> bool {
+        let (mid, size) = (0.5 * (self.low + self.high), 0.5 * (self.high - self.low));
+        (0..2).all(|k| (axes[k].dot(mid) - centre[k]).abs() + axes[k].abs().dot(size) <= half)
     }
 }
 
@@ -203,7 +211,7 @@ impl FarShadow {
                 p.set_pipeline(&self.splat);
                 p.set_bind_group(0, &self.binds[ring], &[]);
                 p.set_vertex_buffer(0, inst.slice(..));
-                for c in self.cells.iter().filter(|c| *crate::pass::CUTS & 8 == 0 || c.reaches(axes, centre, HALF_M[ring])) {
+                for c in self.cells.iter().filter(|c| *crate::pass::CUTS & 8 == 0 || c.reaches(axes, centre, HALF_M[ring]) && !(ring == 1 && c.inside(axes, centre, OUTER_FROM_M))) {
                     p.draw(0..6 * (SPLATS[ring] + 3), c.trees.clone());
                 }
             }
@@ -327,6 +335,12 @@ mod tests {
         let right = sun.cross(DVec3::Z).normalize();
         let axes = [right, sun.cross(right)];
         let centre = axes.map(|a| DVec3::new(300.0, -200.0, 1620.0).dot(a));
+        for c in cells.iter().filter(|c| c.inside(axes, centre, OUTER_FROM_M)) {
+            for t in &trees[c.trees.start as usize..c.trees.end as usize] {
+                let foot = DVec3::new(t.pos[0] as f64, t.pos[1] as f64, t.pos[2] as f64);
+                assert!((0..2).all(|k| (axes[k].dot(foot) - centre[k]).abs() < OUTER_FROM_M));
+            }
+        }
         let mut drawn = 0;
         for c in &cells {
             if c.reaches(axes, centre, HALF_M[0]) {
