@@ -1162,6 +1162,28 @@ mod tests {
 mod bc7_tests {
     use super::*;
 
+    /// The device takes the compressed atlas of the installed set without a validation error.
+    #[test]
+    fn the_device_takes_the_bc7_atlas() {
+        if std::env::var_os("STW_SKIP_GPU").is_some() {
+            return;
+        }
+        let Ok(a) = crate::AlbedoStore::open(&crate::AlbedoStore::default_dir()) else {
+            eprintln!("no albedo pages, skipped");
+            return;
+        };
+        let gpu = GpuContext::headless().expect("device");
+        if !gpu.features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
+            eprintln!("no BC7 on this device, skipped");
+            return;
+        }
+        let tex = albedo_bc7(&gpu, &a);
+        gpu.queue.submit([]);
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert_eq!(gpu.take_errors(), Vec::<String>::new());
+        assert_eq!(tex.width(), a.atlas_cols() * SIDE);
+    }
+
     /// Texel (x, y) of tile `col` lies at (col * 68 + x, y) of the compressed atlas row.
     #[test]
     fn bc7_row_keeps_every_texel_in_its_place() {
