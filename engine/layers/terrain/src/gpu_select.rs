@@ -54,7 +54,7 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_META, TerrainGpu, make_job, set_fine};
 use crate::height::{Terrain, page_finest_m};
 use crate::loader::{LoaderStats, PageLoader};
-use crate::pages::{MIN_PAGE_LEVEL, PageKey, PageStore};
+use crate::pages::{PageKey, PageStore};
 use crate::select::{ROOT_LEVEL, SelectParams, Selected, View, cluster_href, frustum_planes, refinement_pad, roots};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/select.spv"));
@@ -878,31 +878,6 @@ impl GpuSelect {
     }
 }
 
-/// The pages on the requests' chains that exist and are not resident, coarse levels first and
-/// in request order within a level, each once. `resident` is asked once per page (it stamps
-/// the page as used).
-fn missing_pages(preq: &[[u32; 4]], exists: impl Fn(PageKey) -> bool, mut resident: impl FnMut(PageKey) -> bool) -> Vec<PageKey> {
-    let mut seen = FxHashSet::default();
-    let mut out = Vec::new();
-    for r in preq {
-        let (face, v, p0) = ((r[0] & 255) as u8, ((r[0] >> 8) & 255) as u8, ((r[0] >> 16) & 255) as u8);
-        for level in p0 + 1..=v.min(MAX_PAGE_LEVEL) {
-            let key = PageStore::key_at(level, face, r[1] as u64, r[2] as u64);
-            if !seen.insert(key) {
-                continue;
-            }
-            if !exists(key) {
-                break;
-            }
-            if !resident(key) {
-                out.push(key);
-            }
-        }
-    }
-    out.sort_by_key(|k| k.level);
-    out
-}
-
 impl TerrainGpu {
     fn gsel(&mut self) -> &mut GpuSelect {
         self.gsel.as_mut().expect("TerrainGpu::new_gpu_driven")
@@ -932,38 +907,48 @@ impl TerrainGpu {
         loader.poll();
         self.prefetch.update(loader, &t.store, cam.pos);
 
-        // page requests: the whole missing chains down to min(V, finest), coarse levels first
-        // over all requests (terrain-0048). Request by request, the first ones took the
-        // frame's uploads down to their finest page while other ground kept a far coarser
-        // stand-in.
+        // page requests: upload the whole missing chain down to min(V, finest)
         let preq = std::mem::take(&mut self.gsel().pending_preq);
+        let mut seen = FxHashSet::default();
         let mut uploads = 0u32;
-        for key in missing_pages(&preq, |k| t.store.get(k).is_some(), |k| {
-            let slot = self.page_map.get(&k).copied();
-            if let Some(s) = slot {
-                self.pages.used[s as usize] = frame;
-            }
-            slot.is_some()
-        }) {
-            let room = budget.page_uploads.is_none_or(|b| uploads < b);
-            // terrain-0021: only pages the loader has read, and only under a resident
-            // parent; the rest is asked for and uploaded when it arrives (the GPU asks
-            // again every frame)
-            let parent = PageKey { level: key.level - 1, face: key.face, pi: key.pi / 2, pj: key.pj / 2 };
-            let usable = key.level <= MIN_PAGE_LEVEL || self.page_map.contains_key(&parent);
-            if sync_pages() {
-                // A/B only: read on the render thread, as terrain-0021a did
-                if room && usable && self.upload_page(gpu, graph, &t.store, key, false).is_some() {
-                    uploads += 1;
+        for r in preq {
+            let (face, v, p0) = ((r[0] & 255) as u8, ((r[0] >> 8) & 255) as u8, ((r[0] >> 16) & 255) as u8);
+            let (ic, jc) = (r[1] as u64, r[2] as u64);
+            for lvl in p0 + 1..=v.min(MAX_PAGE_LEVEL) {
+                let key = PageStore::key_at(lvl, face, ic, jc);
+                if !seen.insert(key) {
+                    continue;
                 }
-                continue;
-            }
-            let loader = self.loader.as_mut().expect("loader");
-            if !(room && usable) {
-                loader.want(&t.store, key);
-                continue;
-            }
-            if let Some(words) = loader.take(&t.store, key) {
+                if t.store.get(key).is_none() {
+                    break;
+                }
+                if let Some(&s) = self.page_map.get(&key) {
+                    self.pages.used[s as usize] = frame;
+                    continue;
+                }
+                if budget.page_uploads.is_some_and(|b| uploads >= b) {
+                    break;
+                }
+                // terrain-0021: only pages the loader has read; the rest of the chain is
+                // queued and uploaded when it arrives (the GPU asks again every frame)
+                if sync_pages() {
+                    // A/B only: read on the render thread, as terrain-0021a did
+                    if self.upload_page(gpu, graph, &t.store, key, false).is_none() {
+                        break;
+                    }
+                    uploads += 1;
+                    continue;
+                }
+                let loader = self.loader.as_mut().expect("loader");
+                let Some(words) = loader.take(&t.store, key) else {
+                    for l in lvl + 1..=v.min(MAX_PAGE_LEVEL) {
+                        let k = PageStore::key_at(l, face, ic, jc);
+                        if !self.page_map.contains_key(&k) && seen.insert(k) {
+                            loader.take(&t.store, k);
+                        }
+                    }
+                    break;
+                };
                 if self.stage_words(key, words).is_none() {
                     break;
                 }
@@ -1708,22 +1693,6 @@ mod tests {
                 assert_eq!(t.get(&gone), m.get(&gone).copied());
             }
         }
-    }
-
-    /// Two places far apart each miss pages 11 to 20. With uploads for half of them, both
-    /// reach level 15 (before terrain-0048 the first reached 20 and the second stayed at 10).
-    #[test]
-    fn a_short_upload_budget_refines_every_place_evenly() {
-        let at = |i: u32| [20 << 8 | 10 << 16, i, 5 << 20, 0];
-        let preq = [at(1 << 20), at(3 << 30), at(1 << 20)];
-        let all = missing_pages(&preq, |_| true, |_| false);
-        assert_eq!(all.len(), 20);
-        assert!(all.is_sorted_by_key(|k| k.level));
-        let deepest = |p: [u32; 4]| all[..10].iter().filter(|&&k| k == PageStore::key_at(k.level, 0, p[1] as u64, p[2] as u64)).map(|k| k.level).max();
-        assert_eq!([deepest(preq[0]), deepest(preq[1])], [Some(15), Some(15)]);
-        // a chain ends at the first page that does not exist; resident pages are left out
-        let some = missing_pages(&preq[..1], |k| k.level <= 14, |k| k.level == 12);
-        assert_eq!(some.iter().map(|k| k.level).collect::<Vec<_>>(), [11, 13, 14]);
     }
 
     /// The GPU page walk relies on nesting: every page has its parent page (level
