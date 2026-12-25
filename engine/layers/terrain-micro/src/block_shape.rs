@@ -384,9 +384,9 @@ mod tests {
     #[test]
     fn meshes_are_closed_solids() {
         for kind in 0..ARCHETYPES {
-            for lod in 0..4 {
+            for (lod, tris) in LOD_TRIS.into_iter().enumerate() {
                 let m = mesh(kind, lod);
-                assert_eq!(m.len(), 3 * LOD_TRIS[lod]);
+                assert_eq!(m.len(), 3 * tris);
                 let mut e: HashMap<([i32; 3], [i32; 3]), i32> = HashMap::new();
                 let mut vol = 0.0;
                 let key = |v: &Vertex| [0, 1, 2].map(|k| (v.p[k] * 4096.0).round() as i32);

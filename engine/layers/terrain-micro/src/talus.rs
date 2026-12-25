@@ -15,6 +15,7 @@
 //!    one goes, or leans on the other.
 
 use std::collections::HashMap;
+use std::f64::consts::TAU;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -579,11 +580,11 @@ impl Talus {
         // the flat side goes to the slope, the long axis often down it; small stones lie any way
         let fall = (n * n.dot(up) - up).normalize_or(n.any_orthonormal_vector());
         let side = n.cross(fall);
-        let a = if u(6) < 0.45 { 0.7 * (u(7) - 0.5) } else { std::f64::consts::TAU * u(7) };
+        let a = if u(6) < 0.45 { 0.7 * (u(7) - 0.5) } else { TAU * u(7) };
         let x0 = fall * a.cos() + side * a.sin();
         let free = if class >= 5 { 0.35 } else { 0.62 };
         let tip = if !perched && u(8) < 0.13 { 0.7 + 0.6 * u(9) } else if perched && floor == 0 { 0.12 * u(9) } else { free * u(9) * u(9) };
-        let mut turn = DQuat::from_axis_angle(x0 * (u(10) * 6.28).cos() + n.cross(x0) * (u(10) * 6.28).sin(), tip);
+        let mut turn = DQuat::from_axis_angle(x0 * (TAU * u(10)).cos() + n.cross(x0) * (TAU * u(10)).sin(), tip);
         let mut raise = 0.0;
         if let Some((oi, oj, od)) = lean.filter(|_| !perched) {
             // against a neighbour: up on its shoulder, tipped away from it

@@ -103,7 +103,7 @@ TalusPixel fs_talus(TalusOut i)
     // turned to the sky have grown over.
     float past = frac(i.tint.y * 7.31 + i.tint.x * 3.17);
     past = past * lerp(0.45, 1.0, i.tint.w) + 0.18 * i.tint.w * saturate(dot(n, F.up.xyz));
-    past *= 1.0 - 0.85 * smoothstep(0.80, 0.98, i.edge); // edges chip and stay pale
+    past *= 1.0 - 0.55 * smoothstep(0.88, 1.0, i.edge); // edges chip and stay pale
     TalusPixel o;
     o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past));
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
