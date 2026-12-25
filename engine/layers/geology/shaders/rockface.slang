@@ -135,7 +135,7 @@ RfPalette rf_palette(uint lith)
         p.stretch = uint3(1u, 1u, 0u);
         p.stain = 0.6;
     }
-    p.mean = 0.93 * (0.30 * p.pale + 0.47 * p.body + 0.23 * p.iron) + 0.07 * p.varnish;
+    p.mean = 0.895 * (0.30 * p.pale + 0.47 * p.body + 0.23 * p.iron) + 0.105 * p.varnish;
     return p;
 }
 
@@ -156,6 +156,7 @@ struct RfSum
 };
 struct RfLevel { float size, step, open, tilt, face, tone; }; // cell (m); height range (m); widest joint (m); facet tilt; turn to the joint plane; tone
 
+static const float RF_VARNISHED = 0.115; // share of blocks with a varnish sheet
 static const float RF_STAND = 0.0465; // half the variance of gnoise3
 static const float RF_FRESH = 0.035;  // share of the 1 m blocks whose face fell lately (a whole 4 m slab read as a flat patch)
 
@@ -173,6 +174,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     if (w <= 0.0)
     {
         st_.tone *= 0.93;
+        if (l == 1u || l == 2u) st_.varnish += (l == 1u ? 1.0 : 0.5) * RF_VARNISHED;
         if (l == 2u) st_.fresh += RF_FRESH;
         st_.shade *= 1.0 - mean_sh;
         return;
@@ -205,7 +207,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     st_.iron += w * (l == 5u ? 0.10 : (l < 2u ? 0.17 + 0.13 * x.close : (l == 2u ? 0.28 : 0.16))) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
     if (l == 1u || l == 2u)
     {
-        st_.varnish += w * 0.5 * smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7));
+        st_.varnish += (l == 1u ? 1.0 : 0.5) * lerp(RF_VARNISHED, smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7)), w);
         if (l == 2u) st_.fresh += lerp(RF_FRESH, step(1.0 - RF_FRESH, frac(u.x * 7.9 + u.y * 2.3)), w);
     }
     // the joint between this block and the next
@@ -309,9 +311,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float3 col = lerp(pal.pale, pal.body, smoothstep(-0.74, -0.08, iron));
     col = lerp(col, pal.iron, smoothstep(0.12, 0.62, iron));
     float patch = 0.62 * n2.x + 0.50 * n05.x + 0.30 * grain + 0.25 * n8.x;
-    // the patches average out with distance, the joints stay
-    float near_patch = 0.35 + 0.65 * w2;
-    varnish = near_patch * saturate(varnish * 1.6 * smoothstep(-0.22, 0.10, patch));
+    varnish = saturate(varnish * 1.6 * lerp(0.55, smoothstep(-0.22, 0.10, patch), w2));
     col = lerp(col, pal.varnish, 0.70 * varnish);
     // a block that fell lately left a pale scar: no varnish, no crust yet
     float fresh = saturate(s.fresh);
@@ -323,7 +323,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         float q = past + 0.34 * (0.22 * n2.x + 0.40 * n05.x + 0.62 * n01 + 0.20 * grain) + 0.10 * iron;
         float3 face = lerp(pal.pale, pal.body, smoothstep(0.02, 0.16, q));
         face = lerp(face, pal.iron, smoothstep(0.20, 0.34, q));
-        face = lerp(face, pal.varnish, 0.85 * smoothstep(0.50, 0.58, q) * (1.0 - 0.6 * smoothstep(0.70, 0.80, q)));
+        face = lerp(face, pal.varnish, 0.85 * smoothstep(0.44, 0.52, q) * (1.0 - 0.5 * smoothstep(0.74, 0.84, q)));
         col = lerp(col, face, 0.8);
         fresh = 1.0 - smoothstep(0.05, 0.35, q);
     }
@@ -345,10 +345,10 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     if (slab < 1.0) run += (1.0 - slab) * crust_run(i.q_drip, fp);
     // growth gathers in zones a few hundred metres wide (all that survives at 3 km), in stands,
     // along the runs and the joints, and leaves clean rock between
-    float stand = 1.2 * n128.x + 1.3 * n32.x + n8.x + 1.2 * n2.x + n05.x + 1.5 * run;
-    float spread = RF_STAND * (4.13 + 1.44 * w2 * w2 + w05 * w05 + 2.25 * crust_run_var(fp));
+    float stand = 0.8 * n128.x + 1.2 * n32.x + 1.5 * n8.x + 1.9 * n2.x + n05.x + 1.5 * run;
+    float spread = RF_STAND * (4.33 + 3.61 * w2 * w2 + w05 * w05 + 2.25 * crust_run_var(fp));
     if (stone) { stand *= 0.5; spread *= 0.25; } // it rolled here: the place shaped only its youngest growth
-    float lush = (stone ? 0.55 + 1.5 * past : 1.0) * exp(stand - spread) * (0.80 + 1.2 * edge_wet);
+    float lush = (stone ? 0.6 + 1.7 * past : 1.0) * exp(stand - spread) * (0.70 + 2.0 * edge_wet);
     // The crusts' colours are measured, the rock's hue is the end member's: turn the bare rock to
     // it first, or the ratio paints grey-green lichen mint.
     float3 y = float3(0.2126, 0.7152, 0.0722);

@@ -17,10 +17,10 @@ FULL="--trees --grass --shrubs --rock --forest --materials analytic"
 batch() { # name, poses, flags...
   local d=$OUT/raw/$1 list=$2 first=${2%%;*} p e f k v n; shift 2; mkdir -p "$d"
   IFS=: read -r _ p e f <<< "$first"
-  for k in 1 2 3; do
+  for k in 1 2 3 4 5; do
     timeout 280 "$BIN" --headless --no-hud --stand "$p" --eye "$e" --fov "$f" --poses "$list" --shots 0 --shots-dir "$d" \
       --warm "${WARM:-120}" $FULL "$@" > "$d/log.txt" 2>&1 && ! grep -q "wgpu error" "$d/log.txt" && break
-    echo "retry $d: $(tail -2 "$d/log.txt" | cut -c1-300)"; sleep 8
+    echo "retry $d: $(tail -2 "$d/log.txt" | cut -c1-300)"; sleep 15
   done
   for v in "$d"/*.ppm; do
     [ -e "$v" ] || { echo "FAIL $d"; return; }
@@ -29,7 +29,7 @@ batch() { # name, poses, flags...
   done
 }
 for g in $GROUPS_; do
-  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge ${PAR:-3} ]; do wait -n; done
   case $g in
     cliff) batch cliff "c200:40.6575,-111.7765,100,5:120:45;c20:40.6566,-111.7722,95,-10:20:50;c2:40.6563,-111.7722,60,-30:1.7:55;c2up:40.6563,-111.7722,60,8:1.7:55" --utc 2012-06-25T21:30 "$@" & ;;
     # one place a process: the exposure is set at the start

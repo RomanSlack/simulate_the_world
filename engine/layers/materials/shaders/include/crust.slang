@@ -74,7 +74,7 @@ CrustSite crust_site(uint host, float3 n, float3 up, float high, float damp, flo
     float wall = saturate(1.35 - 1.6 * top);
     float acid = host == 3u ? 0.0 : 1.0; // map lichen shuns lime, orange lichens like it
     CrustSite s;
-    s.dark = 0.13 + 0.13 * cool;
+    s.dark = 0.20 + 0.09 * cool;
     s.green = 0.04 + 0.12 * cool + 0.10 * top * top;
     s.yellow = acid * (0.001 + 0.055 * high * top);
     s.orange = (0.0001 + 0.004 * (1.0 - acid)) * (0.4 + 1.2 * top); // where birds sit and dust settles
@@ -101,13 +101,13 @@ struct CrustMix
 
 CrustMix crust_mix(CrustSite s, float lush)
 {
-    float green = 0.25 * s.green, moss = 0.15 * s.moss;
-    float sum = max(green + s.yellow + s.orange + moss, 1e-5);
+    float moss = 0.15 * s.moss;
+    float sum = max(s.yellow + s.orange + moss, 1e-5);
     CrustMix m;
-    m.cum.x = green / sum;
-    m.cum.y = m.cum.x + s.yellow / sum;
+    m.cum.x = -1.0; // foliose lichen lies in the sheets: as rosettes it read as stickers
+    m.cum.y = s.yellow / sum;
     m.cum.z = m.cum.y + s.orange / sum;
-    m.mean = (CRUST_GREEN * green + CRUST_MAP * s.yellow + CRUST_ORANGE * s.orange + CRUST_MOSS * moss) / sum;
+    m.mean = (CRUST_MAP * s.yellow + CRUST_ORANGE * s.orange + CRUST_MOSS * moss) / sum;
     m.c = min(0.55 * sum * lush, 0.62);
     return m;
 }
@@ -129,7 +129,7 @@ float crust_over(float g, float sr, float su, float c)
 float crust_sheet(float g, float sr, float su, float c)
 {
     c = saturate(c);
-    float d = 0.6 * min(c, 1.0 - c);
+    float d = 0.3 * min(c, 1.0 - c);
     return 0.5 * (crust_over(g, sr, su, c - d) + crust_over(g, sr, su, c + d));
 }
 
@@ -174,7 +174,8 @@ void crust_rosettes(inout float3 col, inout float3 tilt, LatticePoint3 q, float3
 {
     float res = crust_w(0.6 * float(1u << w) / 256.0, fp);
     float3 far = lerp(col, m.mean, CRUST_OPAQUE * m.c);
-    if (res <= 0.0 || m.c <= 0.0)
+    // under a cover of 0.4% the tint stands in: the two searches doubled the pass on boulders
+    if (res <= 0.0 || m.c < 0.004)
     {
         col = far;
         return;
@@ -237,11 +238,11 @@ float3 crust(float3 col, inout float3 tilt, CrustSite s, LatticePoint3 q, float3
     float4 c = crust_octave(q, 3u, fp, 0x85ebca6bu);
     float4 d = crust_octave(q, 1u, fp, 0xc2b2ae35u);
     float4 w = float4(crust_w(0.5, fp), crust_w(0.125, fp), crust_w(0.03125, fp), crust_w(0.0078125, fp));
-    // amplitudes 1, 0.9, 0.85, 0.65, and 0.3 for what is finer still
-    float4 v = float4(1.0, 0.81, 0.7225, 0.4225);
+    // amplitudes 1, 0.9, 0.75, 0.45, and 0.3 for what is finer still
+    float4 v = float4(1.0, 0.81, 0.5625, 0.2025);
     float sr = CRUST_STD * sqrt(dot(v, w * w));
     float su = CRUST_STD * sqrt(dot(v, 1.0 - w * w) + 0.09);
-    float4 g = float4(a.x, 0.9 * b.x, 0.85 * c.x, 0.65 * d.x);
+    float4 g = float4(a.x, 0.9 * b.x, 0.75 * c.x, 0.45 * d.x);
     float tint = 0.9 * a.x - b.x; // varies independently of the dark crust's own field
     float fine = 0.7 * c.x + 0.5 * d.x;
 
@@ -251,7 +252,7 @@ float3 crust(float3 col, inout float3 tilt, CrustSite s, LatticePoint3 q, float3
     float ru = CRUST_STD * sqrt(1.36 - w1 * w1 - 0.36 * w0 * w0 + 0.12);
     col = lerp(col, CRUST_RUN, 0.75 * crust_over(run + 0.3 * a.x, rr, ru, s.run));
 
-    float green = crust_sheet(dot(g, float4(-1.0, 1.0, -1.0, 1.0)), sr, su, 0.75 * s.green * lush);
+    float green = crust_sheet(dot(g, float4(-1.0, 1.0, -1.0, 1.0)), sr, su, s.green * lush);
     col = lerp(col, CRUST_GREEN * (1.0 + 0.55 * fine), CRUST_LACE * green);
     // thin at the margin, thick in the old middle, and from rust-black to grey
     float dark = crust_sheet(dot(g, 1.0), sr, su, s.dark * lush);
@@ -276,7 +277,7 @@ float3 crust(float3 col, inout float3 tilt, CrustSite s, LatticePoint3 q, float3
 float3 crust_mean(CrustSite s, float3 bare)
 {
     bare = lerp(bare, CRUST_RUN, 0.75 * s.run);
-    bare = lerp(bare, CRUST_GREEN, CRUST_LACE * 0.75 * s.green);
+    bare = lerp(bare, CRUST_GREEN, CRUST_LACE * s.green);
     bare = lerp(bare, CRUST_DARK, CRUST_OPAQUE * s.dark);
     bare = lerp(bare, CRUST_MOSS, CRUST_OPAQUE * 0.85 * s.moss);
     CrustMix m = crust_mix(s, 1.0);

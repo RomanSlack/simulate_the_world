@@ -61,7 +61,7 @@ pub fn site(host: u32, n: Vec3, up: Vec3, high: f32, damp: f32, age: f32) -> Sit
     let wall = saturate(1.35 - 1.6 * top);
     let acid = if host == 3 { 0.0 } else { 1.0 };
     let mut s = Site {
-        dark: 0.13 + 0.13 * cool,
+        dark: 0.20 + 0.09 * cool,
         green: 0.04 + 0.12 * cool + 0.10 * top * top,
         yellow: acid * (0.001 + 0.055 * high * top),
         orange: (0.0001 + 0.004 * (1.0 - acid)) * (0.4 + 1.2 * top),
@@ -86,11 +86,11 @@ struct Mix {
 }
 
 fn mix(s: &Site, lush: f32) -> Mix {
-    let (green, moss) = (0.25 * s.green, 0.15 * s.moss);
-    let sum = (green + s.yellow + s.orange + moss).max(1e-5);
-    let x = green / sum;
-    let y = x + s.yellow / sum;
-    Mix { c: (0.55 * sum * lush).min(0.62), cum: Vec3::new(x, y, y + s.orange / sum), mean: (GREEN * green + YELLOW * s.yellow + ORANGE * s.orange + MOSS * moss) / sum }
+    let moss = 0.15 * s.moss;
+    let sum = (s.yellow + s.orange + moss).max(1e-5);
+    let x = -1.0; // foliose lichen lies in the sheets
+    let y = s.yellow / sum;
+    Mix { c: (0.55 * sum * lush).min(0.62), cum: Vec3::new(x, y, y + s.orange / sum), mean: (YELLOW * s.yellow + ORANGE * s.orange + MOSS * moss) / sum }
 }
 
 /// Share of a pixel over the level that the share `c` reaches: `g` the resolved field, `sr` and
@@ -104,7 +104,7 @@ fn over(g: f32, sr: f32, su: f32, c: f32) -> f32 {
 /// The same as a sheet with a thin margin: half its cover lies under a second, smaller level.
 fn sheet(g: f32, sr: f32, su: f32, c: f32) -> f32 {
     let c = c.clamp(0.0, 1.0);
-    let d = 0.6 * c.min(1.0 - c);
+    let d = 0.3 * c.min(1.0 - c);
     0.5 * (over(g, sr, su, c - d) + over(g, sr, su, c + d))
 }
 
@@ -147,7 +147,7 @@ fn cell(q: &LatticePoint3, warp: Vec3, w: u32, salt: u32, t: f32) -> ([f32; 4], 
 fn rosettes(col: Vec3, tilt: &mut Vec3, q: &LatticePoint3, warp: Vec3, w: u32, m: &Mix, n: Vec3, fp: f32, fine: f32) -> Vec3 {
     let res = weight(0.6 * (1u32 << w) as f32 / 256.0, fp);
     let far = col.lerp(m.mean, OPAQUE * m.c);
-    if res <= 0.0 || m.c <= 0.0 {
+    if res <= 0.0 || m.c < 0.004 {
         return far;
     }
     let (th, dir) = cell(q, warp, w, w.wrapping_mul(0x9e37_79b9), threshold(m.c));
@@ -198,10 +198,10 @@ pub fn crust(col: Vec3, s: &Site, q: &LatticePoint3, n: Vec3, fp: f32, lush: f32
     let (c, cg) = octave(q, 3, fp, 0x85eb_ca6b);
     let (d, dg) = octave(q, 1, fp, 0xc2b2_ae35);
     let w = Vec4::new(weight(0.5, fp), weight(0.125, fp), weight(0.03125, fp), weight(0.007_812_5, fp));
-    let v = Vec4::new(1.0, 0.81, 0.7225, 0.4225);
+    let v = Vec4::new(1.0, 0.81, 0.5625, 0.2025);
     let sr = STD * v.dot(w * w).sqrt();
     let su = STD * (v.dot(1.0 - w * w) + 0.09).sqrt();
-    let g = Vec4::new(a, 0.9 * b, 0.85 * c, 0.65 * d);
+    let g = Vec4::new(a, 0.9 * b, 0.75 * c, 0.45 * d);
     let tint = 0.9 * a - b;
     let fine = 0.7 * c + 0.5 * d;
 
@@ -210,7 +210,7 @@ pub fn crust(col: Vec3, s: &Site, q: &LatticePoint3, n: Vec3, fp: f32, lush: f32
     let ru = STD * (1.36 - w1 * w1 - 0.36 * w0 * w0 + 0.12).sqrt();
     let mut col = col.lerp(RUN, 0.75 * over(run + 0.3 * a, rr, ru, s.run));
 
-    let green = sheet(g.dot(Vec4::new(-1.0, 1.0, -1.0, 1.0)), sr, su, 0.75 * s.green * lush);
+    let green = sheet(g.dot(Vec4::new(-1.0, 1.0, -1.0, 1.0)), sr, su, s.green * lush);
     col = col.lerp(GREEN * (1.0 + 0.55 * fine), LACE * green);
     let dark = sheet(g.element_sum(), sr, su, s.dark * lush);
     col = col.lerp(DARK * (1.0 + 0.55 * fine + 0.7 * tint * Vec3::new(1.3, 1.0, 0.7)), OPAQUE * dark);
@@ -229,7 +229,7 @@ pub fn crust(col: Vec3, s: &Site, q: &LatticePoint3, n: Vec3, fp: f32, lush: f32
 
 /// The mean of [`crust`] over a surface whose bare mean is `bare`: what coarser levels carry.
 pub fn mean(s: &Site, bare: Vec3) -> Vec3 {
-    let c = bare.lerp(RUN, 0.75 * s.run).lerp(GREEN, LACE * 0.75 * s.green).lerp(DARK, OPAQUE * s.dark).lerp(MOSS, OPAQUE * 0.85 * s.moss);
+    let c = bare.lerp(RUN, 0.75 * s.run).lerp(GREEN, LACE * s.green).lerp(DARK, OPAQUE * s.dark).lerp(MOSS, OPAQUE * 0.85 * s.moss);
     let m = mix(s, 1.0);
     c.lerp(m.mean, OPAQUE * m.c).lerp(m.mean, OPAQUE * m.c)
 }
