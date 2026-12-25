@@ -46,6 +46,8 @@
 - `night-04-dusk-to-night.jpg`: live engine, owner pose looking to the mountains, June 26 2012, sun 5.7, 9.5 and 15.3 deg below the horizon. Before (swarm base) the camera ran out of shutter and the night was black. ADR 0108, Proposed.
 - `night-05-last-light.jpg`: the same place from sun -0.4 to -0.9 deg: the valley floor loses the sun first, the crests keep it a few minutes longer.
 - `night-06-sunset-to-night-west.jpg`: one evening towards the sunset, sun +2 to -15 deg, one exposure program.
+- `camera-01-home-lowsun.jpg`: live engine, home view and low sun, before (current swarm picture) and after (viewing camera, camera-optics-0016, ADR 0116 Proposed). The two builds differ slightly in scene content.
+- `camera-02-cloud-shade.jpg`: live engine, valley trees in cloud shade, before and after the viewing camera. Shaded flat from median code 34 to 48; the groves stay dark (24 to between 31 and 35).
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
