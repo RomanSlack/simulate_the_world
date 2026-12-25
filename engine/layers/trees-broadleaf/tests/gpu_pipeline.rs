@@ -5,7 +5,8 @@ use stw_render_core::{FrameGraph, GpuContext};
 #[test]
 fn pass_builds_on_the_device() {
     if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
-        eprintln!("skipped: STW_SKIP_GPU=1");
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (pass_builds_on_the_device)\n");
         return;
     }
     let Ok(gpu) = GpuContext::headless() else {
@@ -23,6 +24,11 @@ fn pass_builds_on_the_device() {
 #[test]
 #[ignore = "timing, needs the ecology field and a GPU"]
 fn far_shadow_redraw_time() {
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (far_shadow_redraw_time)\n");
+        return;
+    }
     use stw_planet_shape::{ellipsoid::normal_from_geodetic, geodetic_to_ecef};
     let gpu = GpuContext::headless().expect("a GPU");
     let field = Arc::new(stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("valley")).expect("field"));
