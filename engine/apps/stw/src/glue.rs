@@ -185,6 +185,7 @@ pub struct ResolveParams {
     pub runoff_n: [f32; 4],
     pub rain: [f32; 4],
     pub shower: [f32; 4],
+    pub alpine: crate::alpine::Frame,
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
@@ -210,6 +211,7 @@ pub const SUN_H_STEP_M: f64 = 250.0;
 /// depth-derivative normal), and ground detail applies only to the ground the canopy leaves
 /// uncovered.
 pub struct SurfaceResolve {
+    alpine: wgpu::TextureView,
     runoff: wgpu::TextureView,
     substrate: wgpu::TextureView,
     substrate_sampler: wgpu::Sampler,
@@ -245,7 +247,7 @@ pub fn soil() -> bool {
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
         let stand_in = (!soil() || !micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
@@ -277,6 +279,7 @@ impl SurfaceResolve {
             &data,
         );
         Self {
+            alpine,
             runoff: runoff.unwrap_or(&substrate).create_view(&Default::default()),
             substrate: substrate.create_view(&Default::default()),
             no_far: substrate.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
@@ -421,6 +424,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
+                    wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.alpine) },
                     wgpu::BindGroupEntry { binding: 47, resource: wgpu::BindingResource::TextureView(so) },
                     wgpu::BindGroupEntry { binding: 48, resource: wgpu::BindingResource::TextureView(sm) },
                     wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },
