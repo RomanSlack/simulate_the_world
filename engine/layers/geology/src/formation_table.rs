@@ -28,28 +28,34 @@ pub static ROWS: &[(usize, usize, Row)] = &[
     (3, 2, (limestones::FORMATIONS[0], 2414.5)), // Deseret for all Mississippian limestones
 ];
 
-/// ESTIMATE until rock-mutual delivers: the map's words ("grayish-red to red-purple quartzite and
-/// argillite; the quartzite forms cliffs", UGS M-285DM) with library colours: weathered is pink to
-/// purple quartzite at its 10th percentile mixed 2 to 1 with its median, stained iron-red
-/// quartzite (`docs/research/measured-optics.md`). Everything but colour is copied from the Tintic.
+/// Colours and shares as rock-mutual has them in its worktree at 00:15 (not pushed yet), the rest
+/// copied from the Tintic. Replace by `mutual::FORMATION`.
 const MUTUAL_INTERIM: Formation = Formation {
     name: "Mutual Formation (interim)",
     bed_dip: Some((49.1, 341.9)),
-    fresh: [0.356, 0.280, 0.244],
-    weathered: [0.251, 0.199, 0.179],
+    fresh: [0.165, 0.104, 0.111],
+    weathered: [0.356, 0.280, 0.244],
     stained: [0.306, 0.133, 0.085],
-    share: Shares { fresh: 0.05, stained: 0.20, varnish: 0.10, lichen_dark: 0.12, lichen_green: 0.05 },
+    share: Shares { fresh: 0.04, stained: 0.08, varnish: 0.12, lichen_dark: 0.20, lichen_green: 0.06 },
     ..tintic::FORMATION
 };
 
 /// Colour of a formation over the mean of its class, so that the class keeps the mean the
-/// satellite measured: 1 where there is no row.
+/// satellite measured: 1 where there is no row. The rock itself is compared, under one coat of
+/// varnish and lichen, the class's mean: the coats are estimates by eleven hands, and their
+/// differences would say more than the rocks'.
 pub fn tint(class: usize, form: usize) -> [f32; 3] {
     let Some(r) = row(class, form) else { return [1.0; 3] };
-    let all = || ROWS.iter().filter(|x| x.0 == class).map(|x| &x.2);
-    let weight: f32 = all().map(|r| r.1).sum();
-    let own = r.0.mean_rgb();
-    std::array::from_fn(|k| own[k] * weight / all().map(|r| r.0.mean_rgb()[k] * r.1).sum::<f32>())
+    let mean = |v: &dyn Fn(&Formation) -> f32| {
+        let of = || ROWS.iter().filter(|x| x.0 == class).map(|x| &x.2);
+        of().map(|r| v(&r.0) * r.1).sum::<f32>() / of().map(|r| r.1).sum::<f32>()
+    };
+    let coat = |f: &Formation| f.share.varnish + f.share.lichen_dark + f.share.lichen_green;
+    let clean = 1.0 - mean(&coat);
+    std::array::from_fn(|k| {
+        let over = mean(&|f| f.mean_rgb()[k] - (1.0 - coat(f)) * f.bare_rgb()[k]);
+        (over + clean * r.0.bare_rgb()[k]) / (over + clean * mean(&|f| f.bare_rgb()[k]))
+    })
 }
 
 /// The Slang copy.
