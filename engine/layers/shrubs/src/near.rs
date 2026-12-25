@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, DVec4, Vec3};
 use stw_ecology::phenology::{Kind, community_kinds};
-use stw_ecology::{CommunityField, field::W_WATER};
+use stw_ecology::{CommunityField, field::{W_WATER, interp_state}};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
@@ -236,7 +236,7 @@ impl NearPlacement {
             let (lat, lon, hh) = ecef_to_geodetic(g);
             let up = normal_from_geodetic(lat, lon);
             let (key, _) = normal_to_key(up, 32);
-            let wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
+            let wd = state_filtered(&self.field, key.face as u32, key.i, key.j);
             let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
             if id0 >= W_WATER {
                 return None;
@@ -244,7 +244,7 @@ impl NearPlacement {
             let w0 = ((wd >> 20) & 255) as f32 / 255.0;
             let f0 = self.forms[id0 as usize * FORM_STRIDE];
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
-            let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
+            let cv = self.cover.at(key.face as u32, key.i, key.j);
             let site = Site::of([f0, f1], w0, cv, hh as f32)?;
             // terrain shift, from the raster (the shader: from vis.depth)
             let sp = CONCAVITY_SPACING_M as f64;
@@ -274,7 +274,7 @@ impl NearPlacement {
             if u24(hs[0]) >= pp * site.keep {
                 return None;
             }
-            let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
+            let cr = Crown::of(c, hs, h2, seed, &site, pp, if site.occ_mean < 0.999 { z - zt } else { f32::INFINITY });
             // which of the two turns here (ADR 0130), in the community's own shares
             let (k0, k1) = (community_kinds(id0 as u16), community_kinds(if id1 < W_WATER { id1 } else { id0 } as u16));
             let share = |k: Kind| k0[k as usize] * w0 + k1[k as usize] * (1.0 - w0);
@@ -309,6 +309,17 @@ pub fn near_u(h2: [u32; 3]) -> f32 {
 pub fn near_fade(sage: bool, d: f32) -> f32 {
     let f = if sage { SAGE_FADE_M } else { NEAR_FADE_M };
     1.0 - smoothstep(f[1], f[0], d)
+}
+
+/// Community word blended between the four nearest level-20 cell centres, as the shader's
+/// `state_filtered` close to the camera.
+fn state_filtered(field: &CommunityField, face: u32, i: u32, j: u32) -> u32 {
+    const S: u32 = 32 - 20;
+    let (ii, jj) = (i.saturating_sub(1 << (S - 1)), j.saturating_sub(1 << (S - 1)));
+    let (kx, ky) = (ii >> S, jj >> S);
+    let (fx, fy) = ((ii >> (S - 8)) & 255, (jj >> (S - 8)) & 255);
+    let c = |a: u32, b: u32| field.stored_state(20, face, kx + a, ky + b);
+    interp_state(&[c(0, 0), c(1, 0), c(0, 1), c(1, 1)], &[(256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy])
 }
 
 type Placed = Vec<(DVec3, NearShrub, f32)>;
