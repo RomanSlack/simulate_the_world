@@ -211,6 +211,7 @@ void air_main(uint3 id : SV_DispatchThreadID)
                 j = lerp(j, fill, 1.0 - exp(-roofed / max(af.sun.w, 0.1))) / (1.0 + 0.11 * roofed);
                 float3 apl, apt;
                 ap_froxel(uv, t * 0.001, apl, apt);
+                apl = max(apl - air_deficit_scaled(uv, ray, t * 0.001), 0.0); // shaded air (ADR 0305)
                 if (af.up.w > above.y && l.z < above.y)
                 {
                     float2 through = lerp(l.xy, float2(af.east.w, af.north.w), saturate((above.y + 400.0 - l.z) / max(af.up.w - l.z, 1.0)));
