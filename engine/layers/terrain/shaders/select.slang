@@ -1000,21 +1000,31 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
 // The traversal emits coarse, far tiles first: every pixel was shaded once per ridge behind it.
 // A counting sort by distance bucket puts near tiles first (order inside a bucket is free, as
 // the emission order always was).
+groupshared uint g_bucket[BUCKETS];
+
+// One thread per bucket loads and stores: 128 loads in a row on one thread took about 0.03 ms.
 [shader("compute")]
-[numthreads(1, 1, 1)]
-void cs_order()
+[numthreads(128, 1, 1)]
+void cs_order(uint b : SV_GroupIndex)
 {
-    uint at = 0u;
-    for (uint b = 0u; b < BUCKETS; b++)
+    g_bucket[b] = counters[C_BUCKET + b];
+    GroupMemoryBarrierWithGroupSync();
+    if (b == 0u)
     {
-        uint n = counters[C_BUCKET + b];
-        counters[C_BUCKET + b] = at;
-        at += n;
+        uint at = 0u;
+        for (uint k = 0u; k < BUCKETS; k++)
+        {
+            uint n = g_bucket[k];
+            g_bucket[k] = at;
+            at += n;
+        }
+        draw_args[1] = at;
+        draw_args[8] = (at + 63u) / 64u; // cs_scatter's workgroups
+        draw_args[9] = 1u;
+        draw_args[10] = 1u;
     }
-    draw_args[1] = at;
-    draw_args[8] = (at + 63u) / 64u; // cs_scatter's workgroups
-    draw_args[9] = 1u;
-    draw_args[10] = 1u;
+    GroupMemoryBarrierWithGroupSync();
+    counters[C_BUCKET + b] = g_bucket[b];
 }
 
 [shader("compute")]
