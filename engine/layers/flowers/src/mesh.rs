@@ -263,7 +263,7 @@ impl B {
             let th = turn + (k as f32 + self.r.range(-0.05, 0.05)) / n as f32 * TAU;
             let out = fr.n * th.cos() + fr.s() * th.sin();
             let t = out * open.cos() + fr.t * open.sin();
-            let b = Blade { len, hw: PI * d * 0.5 / n as f32 * 1.02, droop: self.r.range(0.25, 0.6), cup: 0.30, fold: 0.0, wave: 0.05, slot: PETAL, ao: [0.6, 1.0], ..Default::default() };
+            let b = Blade { len, hw: PI * d * 0.5 / n as f32 * 0.88, droop: self.r.range(0.25, 0.6), cup: 0.30, fold: 0.0, wave: 0.05, slot: PETAL, ao: [0.6, 1.0], ..Default::default() };
             let (nu, nv) = self.pick([(8, 9), (4, 4), (2, 2), (1, 1)]);
             self.blade(Frame::new(o + out * (d * 0.015), t, fr.t * open.cos() - out * open.sin()), b, nu, nv, |v| (0.16 + 0.95 * v.powf(0.75)).min(1.0) * (1.0 - ((v - 0.66) / 0.34).max(0.0).powi(3) * 0.93));
         }
@@ -330,6 +330,7 @@ fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2]) -> Mes
         Form::Sego => sego(&mut b, s),
         Form::Columbine => columbine(&mut b, s),
         Form::Geranium => geranium(&mut b, s),
+        Form::Umbel => umbel(&mut b, s),
     }
     b.m
 }
@@ -664,6 +665,62 @@ fn geranium(b: &mut B, s: &Species) {
             // buds, half open and full flowers, facing every way but down
             let age = b.r.f();
             b.cup(o, UP * b.r.range(0.25, 1.0) + polar(a, 0.0) * b.r.range(0.3, 1.1), 5, s.head_m * (0.55 + 0.6 * age), 0.75 - 0.5 * age, 10);
+        }
+    }
+}
+
+/// Cow parsnip: a stout stem, broad three-part leaves, a flat head of small white umbels.
+fn umbel(b: &mut B, s: &Species) {
+    // a shallow dome seen as flowers, not as a plate: its rim is ragged
+    fn dome(b: &mut B, o: Vec3, d: Vec3, r: f32, sides: usize) {
+        let r = r * b.gain[0];
+        let (x, ph) = (d.any_orthonormal_vector(), b.r.f() * TAU);
+        let y = d.cross(x);
+        b.grid(sides, 1, PETAL, |_, v| 1.0 - 0.3 * v, |u, v| {
+            let th = u * PI;
+            let e = r * v * (0.86 + 0.14 * (th * 5.0 + ph).sin());
+            o + (x * th.cos() - y * th.sin()) * e + d * (r * 0.35 * (1.0 - v * v))
+        });
+    }
+    let lobed = b.lod < 2;
+    for k in 0..s.stems as usize {
+        let az = k as f32 * 2.6 + b.r.f();
+        let h = s.stem_m * b.r.range(0.62, 1.1);
+        let p = b.stem(az, 0.06 + 0.16 * k as f32, h, 0.0065);
+        for i in 0..s.leaves as usize {
+            let v = 0.05 + 0.62 * i as f32 / s.leaves as f32;
+            let a = az + i as f32 * 2.399 + b.r.f() * 0.6;
+            let q = lerp3(p, v) + polar(a, 0.75) * (0.20 * (1.1 - v));
+            if b.lod < 3 {
+                b.tube([lerp3(p, v), lerp3(p, v + 0.02) + polar(a, 0.9) * 0.07, q], 0.0042, 0.0028, STEM, [0.4, 0.6]);
+            }
+            let (n, seg) = b.pick([(3, (8, 12)), (3, (4, 6)), (3, (1, 2)), (2, (1, 1))]);
+            b.palmate(q, (UP + polar(a, 0.0) * 0.55).normalize(), n, s.leaf_m[0] * (1.15 - 0.6 * v), s.leaf_m[1] * 0.5, 2.6, 0.08, seg, 0.6 + 0.3 * v, move |v| {
+                let teeth = if lobed { 0.74 + 0.26 * (v * 10.5).sin().abs() } else { 0.9 };
+                (0.18 + v * 2.2).min(1.0) * (1.0 - v.powi(3)).max(0.0) * teeth
+            });
+        }
+        let r = s.head_m * 0.5 * if k == 0 { 1.0 } else { 0.72 };
+        if b.lod == 3 {
+            dome(b, p[2] + UP * (r * 0.4), UP, r * 0.8, 5);
+            continue;
+        }
+        for i in 0..s.parts as usize {
+            let q = ((i as f32 + 0.5) / s.parts as f32).sqrt();
+            let out = polar(i as f32 * 2.399, 0.0) * (r * q);
+            let o = p[2] + out + UP * (r * (0.55 - 0.22 * q * q));
+            if b.lod < 2 {
+                b.tube([p[2], p[2] + out * 0.35 + UP * (r * 0.3), o], 0.0011, 0.0008, STEM, [0.7, 0.8]);
+            }
+            let up = (UP + out * (0.5 / r)).normalize();
+            if b.lod == 0 {
+                for j in 0..14 {
+                    let e = polar(j as f32 * 2.399, 0.0) * (r * 0.19 * ((j as f32 + 0.5) / 14.0).sqrt());
+                    dome(b, o + e, up, r * 0.050, 5);
+                }
+            } else {
+                dome(b, o, up, r * 0.18, 5);
+            }
         }
     }
 }

@@ -12,6 +12,7 @@ pub enum Form {
     Sego,
     Columbine,
     Geranium,
+    Umbel,
 }
 
 /// Material slots of a plant's vertices.
@@ -88,7 +89,7 @@ pub const DAYS_PER_100M: f32 = 3.3;
 
 const GREEN: [f32; 4] = [0.076, 0.130, 0.030, 0.75];
 const SILVER: [f32; 4] = [0.150, 0.186, 0.098, 0.40];
-const STEM_G: [f32; 4] = [0.080, 0.125, 0.050, 0.15];
+const STEM_G: [f32; 4] = [0.115, 0.165, 0.065, 0.20];
 const RAY: [f32; 4] = [0.720, 0.460, 0.012, 0.55];
 
 macro_rules! sp {
@@ -130,8 +131,11 @@ pub const SPECIES: &[Species] = &[
         rgbt [GREEN, [0.76, 0.50, 0.014, 0.55], [0.40, 0.22, 0.012, 0.1], STEM_G, STEM_G]),
     // the leafy bulk of a wet basin meadow; its few small heads come with the leaves here
     sp!("SETR", "arrowleaf groundsel", Composite, stem 0.75, 6, leaf 72, 0.105, 0.036, head 0.024, 8,
-        drift 4.0, 0.55, elev [1900., 2200., 3300., 3500.], hab [0.0, 0.05, 1.0, 0.8, 0.3, 0.0], bloom [125., 138., 215., 240.],
+        drift 4.0, 0.55, elev [1900., 2200., 3300., 3500.], hab [0.0, 0.05, 1.0, 0.35, 0.3, 0.0], bloom [125., 138., 215., 240.],
         rgbt [GREEN, [0.70, 0.44, 0.014, 0.55], [0.48, 0.30, 0.015, 0.1], STEM_G, STEM_G]),
+    sp!("HEMA80", "cow parsnip", Umbel, stem 1.15, 2, leaf 5, 0.24, 0.17, head 0.19, 17,
+        drift 0.6, 0.35, elev [1500., 1800., 2950., 3200.], hab [0.0, 0.10, 0.6, 1.0, 0.4, 0.0], bloom [146., 158., 196., 212.],
+        rgbt [GREEN, [0.68, 0.68, 0.60, 0.40], [0.50, 0.52, 0.34, 0.2], STEM_G, STEM_G]),
     sp!("SPMU2", "Munro's globemallow", Mallow, stem 0.45, 7, leaf 24, 0.030, 0.026, head 0.18, 15,
         drift 1.5, 0.20, elev [1270., 1280., 1900., 2200.], hab [0.9, 0.3, 0.0, 0.0, 0.0, 0.0], bloom [126., 142., 184., 214.],
         rgbt [[0.110, 0.140, 0.090, 0.3], [0.640, 0.150, 0.040, 0.45], [0.62, 0.40, 0.06, 0.2], [0.13, 0.14, 0.10, 0.1], [0.42, 0.06, 0.02, 0.4]]),
