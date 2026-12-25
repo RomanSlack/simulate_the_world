@@ -51,7 +51,7 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
     float arc = 6.2831853 * r;
     float soft = 0.004 + fp;
     // Chalky cream, greener where the cortex shows through; streaked down the stem.
-    float3 pale = lerp(float3(0.58, 0.55, 0.45), float3(0.44, 0.46, 0.31), saturate(0.35 + 0.45 * n1 + 0.4 * (age - 0.5)));
+    float3 pale = lerp(float3(0.48, 0.445, 0.36), float3(0.37, 0.375, 0.25), saturate(0.35 + 0.45 * n1 + 0.4 * (age - 0.5)));
     pale *= 1.0 + 0.10 * n2;
     float dark = 0.0, relief = 0.0;
     // Rain streaks and grey algae run down the stem.
@@ -66,9 +66,9 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
         uint h = asp_hash(uint2(uint((c.x + around) % around), uint(c.y + 4096)), seed);
         float2 p = (float2(c) + 0.1 + 0.8 * float2(asp01(h), asp01(h * 747796405u)));
         float v = asp01(h * 2891336453u);
-        float a = min(0.012 + 0.055 * v * v, 0.6 * r);   // half width: most are small
+        float a = min(0.016 + 0.050 * v * v, 0.6 * r);   // half width: most are small
         float2 d = float2((q.x - p.x) * arc / float(around), (q.y - p.y) * 0.55);
-        float on = asp01(h ^ 0x5bd1e995u) < 0.55 && r > 0.025 ? 1.0 : 0.0;
+        float on = asp01(h ^ 0x5bd1e995u) < 0.8 && r > 0.025 ? 1.0 : 0.0;
         float rag = (0.35 * n2 + 0.25 * n1) * a;
         float flat = 1.0 + 1.6 * asp01(h ^ 0x9e3779b9u);
         float lens = length(d * float2(1.0, flat)) - 0.7 * a + rag;
@@ -100,11 +100,13 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
     float crease = 1.0 - smoothstep(0.004, 0.014, fp);
     if (crease > 0.0)
     {
-        float band = uv.y / 0.045 + 0.35 * n1 + 0.10 * sin(6.2831853 * uv.x + asp01(asp_hash(uint2(7u, 3u), seed)) * 6.28);
+        float band = uv.y / 0.085 + 1.3 * n1 + 0.12 * sin(6.2831853 * uv.x + asp01(asp_hash(uint2(7u, 3u), seed)) * 6.28);
         float bf = frac(band) - 0.5;
-        float part = smoothstep(0.35, 0.7, asp01(asp_hash(uint2(uint(int(floor(band)) + 65536), 17u), seed)) + 0.35 * n2);
+        float line = asp01(asp_hash(uint2(uint(int(floor(band)) + 65536), 17u), seed));
+        // Each crease runs part of the way round.
+        float part = smoothstep(0.55, 0.95, line) * smoothstep(-0.1, 0.6, sin(6.2831853 * (uv.x + 7.0 * line)) + 0.5 * n2);
         pale *= 1.0 - 0.16 * crease * part * (1.0 - smoothstep(0.02, 0.09, abs(bf)));
-        relief += 0.0012 * crease * part * (1.0 - smoothstep(0.0, 0.16, abs(bf - 0.07)));
+        relief += 0.0004 * crease * part * (1.0 - smoothstep(0.0, 0.16, abs(bf - 0.07)));
     }
     // Old stems furrow black from the ground up.
     float top = (0.25 + 1.6 * age * age) * saturate(r / 0.10);

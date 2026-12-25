@@ -26,7 +26,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::grow::{Archetype, LODS, Vertex};
-use crate::place::{Tree, clone_keep, clone_rank, place};
+use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
 use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
@@ -788,7 +788,9 @@ impl TreesBroadleaf {
                 if u >= keep {
                     continue;
                 }
-                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / keep)).min(1.0).max(0.05);
+                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full width.
+                let near = (CLONE_THIN_M / rel.length().max(1.0)) as f32;
+                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
                 rot = rot.map(|v| v * wide);
             }
             let centre = rel + DVec3::Z * 0.5 * h;
