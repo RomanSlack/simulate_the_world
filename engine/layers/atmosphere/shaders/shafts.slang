@@ -74,6 +74,21 @@ void shade_main(uint3 id : SV_DispatchThreadID)
 
 // ---- the march ----
 
+// The render pixel a march texel traces: the two diagonal ones of its 2 x 2 block in turn.
+int2 march_px(uint2 id)
+{
+    return min(int2(id) * 2 + int2(int((id.x ^ id.y) & 1u), 0), int2(sf.size.xy) - 1);
+}
+
+// Texel of clouds.radiance and clouds.depth at a render pixel. They have the render size or,
+// before ADR 0098, the march size: ask the texture.
+int3 cloud_texel(int2 px)
+{
+    uint2 n;
+    cloud_rad.GetDimensions(n.x, n.y);
+    return int3(n.x < uint(sf.size.x) ? px / 2 : px, 0);
+}
+
 float ray_end(float2 px, out float3 dir)
 {
     float z = scene_depth.Load(int3(int2(px), 0));
@@ -113,7 +128,8 @@ void march_main(uint3 id : SV_DispatchThreadID)
 {
     if (any(id.xy >= uint2(sf.size.zw)))
         return;
-    float2 px = min(float2(id.xy) * 2.0 + 0.5 + float2((id.x ^ id.y) & 1u, 0.0), sf.size.xy - 0.5);
+    int2 at = march_px(id.xy);
+    float2 px = float2(at) + 0.5;
     float3 dir;
     float end = ray_end(px, dir);
     float rise = dot(dir, sf.up.xyz);
@@ -122,8 +138,8 @@ void march_main(uint3 id : SV_DispatchThreadID)
     float stop = end;
     if (rise > 1e-4)
         stop = min(stop, max(ceiling - sf.up.w, 0.0) / rise);
-    float cd = cloud_depth.Load(int3(id.xy, 0));
-    float ct = sf.grid.w > 0.0 ? cloud_rad.Load(int3(id.xy, 0)).a : 1.0; // no clouds: 1 x 1 stand-ins
+    float cd = cloud_depth.Load(cloud_texel(at));
+    float ct = sf.grid.w > 0.0 ? cloud_rad.Load(cloud_texel(at)).a : 1.0; // no clouds: 1 x 1 stand-ins
 
     float nu = dot(dir, atmo_frame.sun.xyz);
     float ph_r = rayleigh_phase(nu);
@@ -218,7 +234,7 @@ float4 shafts_fs(VsOut i) : SV_Target0
         float d = abs(v.a - here);
         float w = wx * wy * exp2(-10.0 * d);
         if (sf.grid.w > 0.0)
-            w *= exp2(-12.0 * abs(cloud_rad.Load(int3(q, 0)).a - cloud_here)); // clear sky loses far more than a cloud
+            w *= exp2(-12.0 * abs(cloud_rad.Load(cloud_texel(march_px(uint2(q)))).a - cloud_here)); // clear sky loses far more than a cloud
         sum += v.rgb * w;
         total += w;
         if (d < near_d)
