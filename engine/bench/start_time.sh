@@ -15,7 +15,7 @@ n=0
 for run in ${RUNS:-cold warm warm}; do
   n=$((n + 1))
   [ "$run" = warm ] || find "$__GL_SHADER_DISK_CACHE_PATH" -mindepth 1 -delete
-  tools/gpu-lock --shared timeout 100 "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --shots 0 --shots-dir "$OUT/$n" --warm "${WARM:-125}" \
+  tools/gpu-lock --shared timeout "${LIMIT:-200}" "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --shots 0 --shots-dir "$OUT/$n" --warm "${WARM:-125}" \
     "${pose[@]}" --clouds --trees --grass --shrubs --rock --forest --materials analytic "$@" > "$OUT/$n.log" 2>&1 || tail -3 "$OUT/$n.log"
   echo "== $run: $(grep -h 'stw: start' "$OUT/$n.log")"
 done
