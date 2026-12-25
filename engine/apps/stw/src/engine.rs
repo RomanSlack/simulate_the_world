@@ -1934,6 +1934,7 @@ impl Engine {
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
+                    grass_cured: stw_shrubs::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
                     wind_response: crate::wind::response(wind, self.world_t, 0.38),
                     shelter,
