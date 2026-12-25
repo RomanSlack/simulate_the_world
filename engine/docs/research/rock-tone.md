@@ -8,7 +8,7 @@
 5. **Four-block corners do occur in granite:** 23 % of joined corners in the one mapped granite I could read. A rule that forbids them has no support there. For quartzite I found no number.
 
 ## Method and limits
-- Script: `/home/roman/stw-swarm-scratch/scout-rocktone/measure.py` (146 lines), with `gaps.py`, `fade.py`, `same.py`. Logs: `r5/log.txt`, `r5/faces.jsonl` there, and `out5/` on stw-pod5.
+- Script: `/home/roman/stw-swarm-scratch/scout-rocktone/measure.py` (146 lines), with `gaps.py`, `fade.py`, `same.py`, `cliffs.py`. Logs: `r5/log.txt`, `r5/faces.jsonl` there, and `out5/` on stw-pod5.
 - Luminance is sRGB decoded. It still holds the camera's or our tone curve, so compare ratios by scale, not absolute levels. Plants (greenness > .06) and sky are masked. Dark shrubs pass as rock.
 - Contrast by scale: standard deviation of ln luminance in octave bands, named by the width of the feature in metres. Sky noise in the vv014 photo is .014 at 1 m and .009 at 2 m, far below the signal.
 - Metres: solved poses cast onto lidar or the 10 m terrain model. Distances across the view; on the slab, down-dip lengths are about 1.8x longer. Hand scales are marked (h).
@@ -59,6 +59,11 @@
 | far | photo Devils Castle lit / wall | 1: .181 / .118, 2: .177 / .125, 4: .180 / .139, 8: .175 / .136, 16: .163 / .107 |
 | far | photo Sundial | 2: .220, 4: .212, 8: .198, 16: .184, 32: .198 |
 | far | engine current/blanche, Twin Peaks | 8: .092, 16: .125, 32: .129, 64: .144 |
+
+The cliffs lane (`cliffs.py`, bands in **pixels** at 2 / 4 / 8 / 16, no solved scale), without and with its wall blocks:
+cliffs-01-gully-100m, box 900,220,1260,640: .180 .221 .248 .250 and .200 .245 .283 .272, second line set 60 deg and 0 deg.
+cliffs-01-from-500m, box 610,170,1010,640: .176 .207 .214 .195 and .191 .224 .225 .194.
+Photos in the same pixel bands: lower cliff .365 .305 .274 .261, headland .163 .192 .213 .215, Devils Castle lit .171 .179 .179 .171.
 
 ## Tone (luminance over the median: 5, 25, 50, 75, 95 %)
 | Face | All rock | Lit | Shade | Shade share | Colour spread R/G, B/G |
