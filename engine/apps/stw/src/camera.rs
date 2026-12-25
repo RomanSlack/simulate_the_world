@@ -646,6 +646,15 @@ impl Controller {
                 self.acc = self.acc.min(DT);
                 let t = (self.acc / DT).min(1.0);
                 let mut cs = lerp_state(&prev, &cur, t);
+                // Two steps above the ground can have a crest between them.
+                let apart = cur.position.distance(prev.position);
+                if self.walk.is_none() && prev.d_raw_m.min(cur.d_raw_m) < 2.0 * apart
+                    && let Some((d, _)) = surface.distance(cs.position)
+                {
+                    let lift = (FLY_MIN_D - d).max(0.0);
+                    cs.position += cam.planet.enu_basis(cs.position).z_axis * lift;
+                    cs.d_raw_m = d + lift;
+                }
                 // Look straight from this frame's heading and pitch: mouse motion shows on
                 // the next frame, not up to a step later through the interpolation. Only the
                 // part turned by the latest step (keys, plane) is interpolated like the position.
