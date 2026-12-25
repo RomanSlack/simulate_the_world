@@ -288,7 +288,7 @@ float4 split_dir(float slab, float3 n, float3 l, float3 v)
     return float4(r.x * low, r.y, r.z * low, r.w);
 }
 
-float height_slab(float h) { return h < 2.5 ? (h - 1.2) / 1.3 : 1.0 + (h - 2.5) / 2.5; }
+float height_slab(float h) { return min(h < 2.5 ? (h - 1.2) / 1.3 : 1.0 + (h - 2.5) / 2.5, 2.0); } // 3 and up are stands
 
 // Growth that gives the clones a share of the ground (measured; `clones::GROW`).
 float clone_grow(float share)

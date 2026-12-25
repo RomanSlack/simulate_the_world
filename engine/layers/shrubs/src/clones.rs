@@ -347,7 +347,7 @@ pub fn split_dir(table: &[[f32; 4]], slab: f32, n: Vec3, l: Vec3, v: Vec3) -> [f
 }
 
 pub fn height_slab(h: f32) -> f32 {
-    if h < 2.5 { (h - 1.2) / 1.3 } else { 1.0 + (h - 2.5) / 2.5 }
+    (if h < 2.5 { (h - 1.2) / 1.3 } else { 1.0 + (h - 2.5) / 2.5 }).min(2.0)
 }
 
 /// The four components of one pixel past the crowns: the domes traced, their crowns from the
@@ -524,6 +524,22 @@ mod tests {
         }
         println!("{off} of {m} points differ");
         assert!(off * 100 < m, "{off} of {m}");
+    }
+
+    /// A table that was not rebuilt (all zeros) would paint far brush black.
+    #[test]
+    fn every_lit_row_has_light() {
+        for (i, r) in split_table().iter().enumerate() {
+            assert!(r[0] + r[2] > 0.0 && r[1] + r[3] > 0.0 && r[3] <= 1.0, "row {i}: {r:?}");
+        }
+    }
+
+    /// slangc accepts what naga then rejects when the app loads the shader.
+    #[test]
+    fn naga_reads_the_shader() {
+        let opts = wgpu::naga::front::spv::Options { adjust_coordinate_space: false, strict_capabilities: true, block_ctx_dump_prefix: None };
+        let module = wgpu::naga::front::spv::parse_u8_slice(crate::pass::SPIRV, &opts).expect("naga parses shrubs.spv");
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).expect("valid module");
     }
 
     #[test]
