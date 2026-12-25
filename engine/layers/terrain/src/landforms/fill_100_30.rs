@@ -21,7 +21,7 @@ pub const LEVEL: u32 = 19;
 /// Hash stream of lane band-100-30 (32 x 256).
 pub const STREAM: u32 = 32 * 256;
 /// Cells at the rim of a window that are read but not written.
-pub const GUARD: usize = 128;
+pub const GUARD: usize = 136;
 const ROUNDS: usize = 8;
 const FLOW: usize = 11;
 
@@ -144,6 +144,34 @@ fn erode(w: &Window, h: &mut [f32]) {
     }
 }
 
+/// The satellite surface is rounded: 2 m too high at the foot of steep ground, 2 m too low on crests
+/// (fit windows; form-hillfoot found the feet). The cutting mends the crests by itself. In hollows,
+/// [`BEND`] times the curvature (over 1.5 cells) comes off, m2.
+const BEND: f32 = 200.0;
+
+/// What [`BEND`] adds at each cell, m.
+fn unbend(w: &Window, h: &[f32], t: &[f32]) -> Vec<f32> {
+    let n = w.n;
+    let k = [0.0, 1.0, 2.0, 3.0, 4.0f64].map(|d| (-d * d / 4.5).exp());
+    let sum = k[0] + 2.0 * (k[1] + k[2] + k[3] + k[4]);
+    let line = |get: &dyn Fn(isize) -> f64| (-4..=4isize).map(|d| k[d.unsigned_abs()] * get(d)).sum::<f64>() / sum;
+    let mut a = vec![0.0f64; n * n];
+    let mut b = vec![0.0f64; n * n];
+    for y in 0..n { for x in 4..n - 4 { a[y * n + x] = line(&|d| f64::from(h[y * n + x.wrapping_add_signed(d)])); } }
+    for y in 4..n - 4 { for x in 4..n - 4 { b[y * n + x] = line(&|d| a[y.wrapping_add_signed(d) * n + x]); } }
+    let [[e0, n0], [e1, n1]] = w.metric.map(|v| v.map(f64::from));
+    let det = (e0 * n1 - n0 * e1).powi(2);
+    let (ii, jj, ij) = ((e1 * e1 + n1 * n1) / det, (e0 * e0 + n0 * n0) / det, -(e0 * e1 + n0 * n1) / det);
+    let mut out = vec![0.0f32; n * n];
+    for y in 10..n - 10 { for x in 10..n - 10 {
+        let c = y * n + x;
+        let curv = ii * (b[c + 1] + b[c - 1] - 2.0 * b[c]) + jj * (b[c + n] + b[c - n] - 2.0 * b[c])
+            + ij * (b[c + n + 1] + b[c - n - 1] - b[c + n - 1] - b[c - n + 1]) / 2.0;
+        out[c] = -BEND * (curv as f32).max(0.0) * share(t[c]);
+    } }
+    out
+}
+
 /// Relief to add, m, at every cell of the window. Zero within [`GUARD`] cells of its rim. `keep`
 /// (1 where the heights are measured finely, 0 where this may write) must already fall off
 /// smoothly; the relief is multiplied by `1 - keep`.
@@ -152,12 +180,13 @@ pub fn fill(w: &Window, h: &[f32], keep: impl Fn(usize, usize) -> f32, seed: [u3
     let base = smooth(h, n);
     let mut t = vec![0.0f32; n * n];
     for y in 10..n - 10 { for x in 10..n - 10 { let g = grad(w, &base, x, y); t[y * n + x] = g[0].hypot(g[1]); } }
-    let mut cur = h.to_vec();
+    let bend = unbend(w, h, &t);
+    let mut cur: Vec<f32> = h.iter().zip(&bend).map(|(h, b)| h + b).collect();
     for y in 0..n { for x in 0..n {
         cur[y * n + x] += BUMPS * t[y * n + x] * (bumps(w, 17, x, y, seed) + 0.5 * bumps(w, 18, x, y, seed));
     } }
     erode(w, &mut cur);
-    for (c, h) in cur.iter_mut().zip(h) { *c -= h; }
+    for (c, (h, b)) in cur.iter_mut().zip(h.iter().zip(&bend)) { *c -= h + b; }
     // Ground that is even in the satellite's 40 to 200 m stays more even here too.
     let own: Vec<f32> = h.iter().zip(&base).map(|(a, b)| (a - b) * (a - b)).collect();
     let own = smooth(&own, n);
@@ -167,7 +196,7 @@ pub fn fill(w: &Window, h: &[f32], keep: impl Fn(usize, usize) -> f32, seed: [u3
     for y in GUARD..n - GUARD { for x in GUARD..n - GUARD {
         let c = y * n + x;
         let calm = (own[c].max(0.0).sqrt() / (OWN * t[c].max(0.05))).clamp(CALM.0, CALM.1);
-        out[c] = (cur[c] - low[c]) * calm * share(t[c]) * (1.0 - keep(x, y));
+        out[c] = (bend[c] + (cur[c] - low[c]) * calm * share(t[c])) * (1.0 - keep(x, y));
     } }
     out
 }
@@ -204,7 +233,7 @@ mod tests {
             assert_eq!(v.to_bits(), fb[(y - 21) * 400 + x - 37].to_bits(), "cell {x} {y}");
             seen += usize::from(v != 0.0);
         } }
-        assert!(seen > 8000, "{seen} cells written");
+        assert!(seen > 6000, "{seen} cells written");
     }
 
     #[test]

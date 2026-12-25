@@ -2,6 +2,7 @@
     python judge.py g19.npz libffi.so [--jpg OUT.jpg] [--set fit|test]"""
 import argparse, ctypes, time
 import numpy as np
+from scipy import ndimage
 from residual import mosaic, smooth, grad, split, bands, M
 
 ap = argparse.ArgumentParser()
@@ -13,7 +14,7 @@ F.argtypes = [ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32] + [ctypes.c_voi
 metric = np.array([M[0, 0], M[1, 0], M[0, 1], M[1, 1]], np.float32)
 
 
-Q = 128  # GUARD
+Q = 136  # GUARD
 
 
 # One 1280 cell (21 km) square with the most steep ground. Holes are far cliffs: nothing reaches
@@ -60,9 +61,23 @@ l_ = {k: np.log(np.maximum(hp(v)[sel], .02) / s_[sel]) for k, v in (("lidar", t_
 print("GLO own detail per rise over run, median %.2f m" % np.exp(np.median(l_["GLO"])))
 for k in ("GLO", "fill"):
     print(f"where it is rough: {k} against lidar r = {np.corrcoef(l_[k], l_['lidar'])[0, 1]:.2f}, spread {l_[k].std():.2f} (lidar {l_['lidar'].std():.2f})")
+# Slope feet and crests: is the surface too high or too low there?
+f_ = g_ + ADD
+off = np.median((t_ - g_)[np.isfinite(T) & (s_ < .05)])
+near = ndimage.maximum_filter(s_, 9) > .53
+gg = grad(smooth(g_, 3)); K = grad(gg[0])[0] + grad(gg[1])[1]
+in_ = np.zeros_like(sel); in_[Q:-Q, Q:-Q] = True
+for y in range(0, side, 64):
+    for x in range(0, side, 64):
+        in_[y:y + 64, x:x + 64] &= split(o, y, x, 64)[0] == a.set
+in_ &= fine & near
+for nm, w in (("feet", in_ & (s_ < .47) & (K > .0035)), ("crests", in_ & (K < -.0055))):
+    print(f"{nm}: {w.sum()} cells, lidar minus GLO-30 {(t_ - g_ - off)[w].mean():+.2f} m, minus filled {(t_ - f_ - off)[w].mean():+.2f} m")
+A_ = np.nan_to_num(ADD).reshape(80, 16, 80, 16).mean((1, 3))[in_.reshape(80, 16, 80, 16).any((1, 3))]
+print(f"level-15 means near steep ground move by {A_.mean():+.2f} m, RMS {(A_ ** 2).mean() ** .5:.2f} m; lidar minus GLO-30 on 13+ deg {(t_ - g_ - off)[sel].mean():+.2f} m, minus filled {(t_ - f_ - off)[sel].mean():+.2f} m")
 rows = {}
-for y in range(Q, T.shape[0] - 128 - Q, 128):
-    for x in range(Q, T.shape[1] - 128 - Q, 128):
+for y in range(Q, T.shape[0] - 128 - Q + 1, 128):
+    for x in range(Q, T.shape[1] - 128 - Q + 1, 128):
         if not (np.isfinite(G[y - Q:y + 128 + Q, x - Q:x + 128 + Q]).all()) or split(o, y, x)[0] != a.set:
             continue
         t, g = T[y:y + 128, x:x + 128], G[y:y + 128, x:x + 128]

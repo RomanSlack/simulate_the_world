@@ -8,7 +8,7 @@ from residual import grad, M
 P, F = Pages(sys.argv[1], 19), ctypes.CDLL(sys.argv[2]).fill_c
 F.argtypes = [ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32] + [ctypes.c_void_p] * 3 + [ctypes.c_uint32]
 metric = np.array([M[0, 0], M[1, 0], M[0, 1], M[1, 1]], np.float32)
-Q = 128
+Q = 136
 
 
 def at(grid, x, y):
