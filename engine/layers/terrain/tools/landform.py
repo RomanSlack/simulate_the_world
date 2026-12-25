@@ -28,10 +28,14 @@ RELAX = 6
 FEED, FALL = 40, 110  # debris steps with supply, and in all
 REPOSE = 0.70      # rise over run of loose quartzite rubble, 35 degrees
 
-# Unit normals (east, north, up) of the beds and two joint sets around Mount Olympus, as
-# read from the lidar by terrain-a (wasatch_rock.py). Beds first.
-SETS = np.array([[-0.53, 0.77, 0.37], [0.95, 0.31, 0.05], [0.21, -0.30, 0.93]])
-SETS /= np.linalg.norm(SETS, axis=1)[:, None]
+# Unit normals (east, north, up) around Mount Olympus. Beds dip 52.7 degrees toward 340.1, from
+# the lidar's planar facets and the UGS Sugar House map (scout-fracture). The joints are square
+# to them: one across the strike, and one that dips gently out of the face and makes ledges.
+_dip, _az = np.radians([52.7, 340.1])
+_bed = np.array([np.sin(_az) * np.sin(_dip), np.cos(_az) * np.sin(_dip), np.cos(_dip)])
+_cross = np.array([-np.cos(_az), np.sin(_az), 0.0])
+SETS = np.array([_bed, _cross, np.cross(_cross, _bed)])
+SETS[2] *= np.sign(SETS[2, 2])
 N8 = np.array([[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]])
 
 
@@ -158,17 +162,21 @@ def slope(h, jac):
 
 
 @nb.njit(parallel=True)
-def receivers(h, dist):
-    """Steepest lower neighbour (0..7), or -1 in a pit."""
+def receivers(h, dist, rho=0.0, i0=0, j0=0):
+    """Steepest lower neighbour (0..7) and its slope, or -1 in a pit. With rho, a hash per cell
+    and direction decides between near equals, so flow on even slopes is not drawn to the
+    eight grid directions (after Fairfield and Leymarie 1991, Rho8)."""
     n, m = h.shape
     to = np.full((n, m), -1, np.int8)
     fall = np.zeros((n, m))
     for y in nb.prange(1, n - 1):
         for x in range(1, m - 1):
+            key, best = mix(mix(i0 + x, 77), j0 + y), 0.0
             for d in range(8):
                 s = (h[y, x] - h[y + N8[d, 0], x + N8[d, 1]]) / dist[d]
-                if s > fall[y, x]:
-                    fall[y, x], to[y, x] = s, d
+                like = s * (1 - rho * (((key >> np.uint64(7 * d)) & np.uint64(127)) / 127.0))
+                if like > best:
+                    best, fall[y, x], to[y, x] = like, s, d
     return to, fall
 
 
@@ -270,7 +278,9 @@ def work(h, level, i, j, o, amount=1.0, loose=None):
     back, crack, wander, step = weakness(h, oj.smooth((lean - 0.9) / 0.6), i, j, 1 << level, o.bed * cell, 1000 + 16 * level,
                                          np.array(o.sets), o.tread)
     g = h + rock * share * (step - cell * face * (o.retreat * back + o.joint * crack))
-    to, fall = receivers(g + o.wander * cell * wander, dist)
+    # Soil has no planes. It is lumpy, more so where it is steep (research 05).
+    g += (1 - rock) * o.lumps * cell * np.minimum(lean, 1) ** 2 * wander
+    to, fall = receivers(g + o.wander * cell * rock * wander, dist, o.rho, i, j)
     # Stream power, E = K A^m S with m = 0.5. The implicit form keeps each cut above its outlet.
     power = o.incise * share * np.sqrt(upstream(to, STEPS)) * fall * (o.soil + (1 - o.soil) * rock) * (0.5 + crack)
     g -= cell * power / (1 + power)
@@ -342,9 +352,11 @@ class Options:
     joint = 0.45     # depth of open joints
     face = 2.0       # most that steepness may stretch a setback vertically
     tread = 0.3      # how flat ledges lie on steep faces: 0.3 fits the lidar, 0.8 is a bold cliff
-    incise = 0.015   # stream power
-    soil = 0.05      # its share on soil slopes
+    incise = 0.015   # stream power on rock
+    soil = 2.0       # its strength on soil, which gives way more easily than rock
     wander = 0.29    # height noise that bends flow lines off the grid directions
+    rho = 0.7        # how freely flow picks between near equal ways down
+    lumps = 0.35     # height of soil lumps on a 45 degree slope
     stand = 6.1      # rise over run the hardest bed can hold
     rough = 0.66     # local relief at which activity is half way
     calm = 0.16      # activity of a perfectly quiet face

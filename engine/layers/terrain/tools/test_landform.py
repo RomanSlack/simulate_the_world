@@ -76,7 +76,7 @@ def test_thread_count_does_not_matter():
 def test_quiet_ground_stays_and_the_mountain_stays_put():
     y, x = np.mgrid[:200, :200]
     soil = 1500 + 0.2 * x + 0.1 * y
-    assert np.abs(lf.work(soil, 23, 4 * I, 4 * J, O) - soil)[40:-40, 40:-40].max() < 0.03
+    assert np.abs(lf.work(soil, 23, 4 * I, 4 * J, O) - soil)[40:-40, 40:-40].max() < 0.05
     h = mountain(384, I, J, 21)  # at 5 m this hill is broken enough to work on
     d = (lf.work(h, 21, I, J, O) - h)[60:-60, 60:-60]
     assert d.std() > 0.2
