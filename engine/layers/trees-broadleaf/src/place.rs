@@ -103,13 +103,16 @@ const STAND_BLOCK: usize = 32;
 pub const MAPLE_COVER: f64 = 0.06;
 
 /// Distance (m) within which every aspen stem is drawn. Beyond it a grove shows the share
-/// [`clone_keep`] of its stems, each wider (pass.rs). The camera is at most
+/// [`clone_keep`] of its stems. The camera is at most
 /// [`ANCHOR_REACH_M`] from the centre of a placement.
 pub const CLONE_THIN_M: f64 = 230.0;
 pub const ANCHOR_REACH_M: f64 = 460.0;
 
+/// Least share of a grove's stems drawn: fewer stand as loose dots along a ridge line.
+pub const CLONE_KEEP_MIN: f64 = 0.35;
+
 pub fn clone_keep(distance_m: f64) -> f32 {
-    (CLONE_THIN_M / distance_m.max(CLONE_THIN_M)) as f32
+    (CLONE_THIN_M / distance_m.max(CLONE_THIN_M)).max(CLONE_KEEP_MIN) as f32
 }
 
 /// Rank of a stem in [0, 1) from its appearance seed: stems under the kept share are drawn.

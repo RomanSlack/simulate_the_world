@@ -206,6 +206,10 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // Light that already met one or more leaves reaches further in, and is greener.
     float soft = exp(-0.35 * depth) * (1.0 - 0.7 * sun);
     o.light = float4(sun, sky, soft, resolved);
+    // Afar a grove shows part of its stems (place.rs, clone_keep): the others still shade it,
+    // the crowns' feet most. A choice that brings the crowns to aspen_far.slang's canopy.
+    if (uint(a.crown_r.w) == SP_ASPEN)
+        o.light.xyz *= lerp(1.0, 0.35 + 0.4 * saturate(1.6 * lp.z / a.crown_c.w - 0.6), smoothstep(230.0, 700.0, length(ipos.xyz)));
 
     // Colour of the tree, the bough and the leaf. Hue moves between blue-green and
     // yellow-green; a few leaves are yellowing or dead.
