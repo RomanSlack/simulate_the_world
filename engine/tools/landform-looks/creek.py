@@ -24,9 +24,10 @@ def sheet(form, width, e, n, size=300):
     idx = look.index()
     r = next(r for r in idx if np.isfinite(look.crop(r, e, n, size / 2 + 4)).all())
     lid, dx = look.crop(r, e, n, size / 2 + 4), r[2]
-    p = look.place(idx, e, n, 2600, "quartzite")
+    p = look.block(e, n, "quartzite")
     g = np.arange(lid.shape[0]) * dx - lid.shape[0] * dx / 2 + dx / 2
     E, N = np.meshgrid(g, -g)
+    E, N = E + e - p.e, N + n - p.n
     co = p.coarse(E, N)
     # valley line: cheap where low against the surroundings and where much water comes together
     low = ndimage.gaussian_filter(lid, 1.0 / dx)

@@ -186,6 +186,19 @@ def place(idx, e, n, half, bed, files=None):
         os.replace(f"{c}.{os.getpid()}", c)
     with open(c, "rb") as f:
         p = pickle.load(f)
+    if not hasattr(p, "even"):  # 2 m samples do not fill a 17 m cell evenly: move each mean to the cell's middle
+        g = np.arange(-half, half, 2.0) + 1.0
+        ci, cj = p.cells(*np.meshgrid(g, -g), 8192.0)
+        a, b = np.floor(ci).astype(int) + p.k, np.floor(cj).astype(int) + p.k
+        ok = (a >= 0) & (b >= 0) & (a < 2 * p.k) & (b < 2 * p.k)
+        m = lambda v: (np.bincount(b[ok] * 2 * p.k + a[ok], v[ok], 4 * p.k**2) / np.maximum(np.bincount(b[ok] * 2 * p.k + a[ok], minlength=4 * p.k**2), 1)).reshape(2 * p.k, 2 * p.k)
+        gj, gi = np.gradient(p.h19)
+        p.h19 = p.h19 - gi * (m(ci - np.floor(ci)) - .5) - gj * (m(cj - np.floor(cj)) - .5)
+        p.h18 = (p.h19[::2, ::2] + p.h19[1::2, ::2] + p.h19[::2, 1::2] + p.h19[1::2, 1::2]) / 4
+        p.even = True
+        with open(f"{c}.{os.getpid()}", "wb") as f:
+            pickle.dump(p, f)
+        os.replace(f"{c}.{os.getpid()}", c)
     z = ndimage.convolve(ndimage.convolve(p.h19, np.array([[1, 2, 1]]) / 4), np.array([[1], [2], [1]]) / 4)
     M = p.M / 2
     K = lambda a: ndimage.correlate(z, np.array(a, float))
@@ -194,10 +207,21 @@ def place(idx, e, n, half, bed, files=None):
     det = M[0, 0] * M[1, 1] - M[0, 1] * M[1, 0]
     u, v = (M[1, 1] / det, -M[0, 1] / det), (-M[1, 0] / det, M[0, 0] / det)
     Q = lambda x, y: x[0] * y[0] * hii + (x[0] * y[1] + x[1] * y[0]) * hij + x[1] * y[1] * hjj
-    ge, gn = p.f[0], p.f[1]
+    gi, gj = K([[-1, 0, 1]] * 3) / 6, K([[-1] * 3, [0] * 3, [1] * 3]) / 6
+    ge, gn = u[0] * gi + u[1] * gj, v[0] * gi + v[1] * gj
+    ee, en, nn, s2 = Q(u, u), Q(u, v), Q(v, v), ge**2 + gn**2 + 4e-4
+    mean = .5 * (ee + nn) * 4e-4
+    p.f[:4] = [ge, gn, (ge**2 * ee + 2 * ge * gn * en + gn**2 * nn + mean) / s2, (gn**2 * ee - 2 * ge * gn * en + ge**2 * nn + mean) / s2]
     p.twist = ((ge**2 - gn**2) * Q(u, v) + ge * gn * (Q(v, v) - Q(u, u))) / (ge**2 + gn**2 + 4e-4)
     p.ground = np.where(p.soil == 99, KINDS.index(bed), p.soil)
     return p
+
+
+def block(e, n, bed):
+    """The block `windows` made that holds this place: 6.8 km wide where the 1 m lidar is, else 1 km."""
+    have = [tuple(map(float, os.path.basename(f).split("-")[:3])) for f in glob.glob(f"{W}/cache/*-f.pickle")]
+    x, y, h = max((b for b in have if max(abs(e - b[0]), abs(n - b[1])) < b[2] - 160), key=lambda b: (b[2] > 3000, -abs(e - b[0]) - abs(n - b[1])))
+    return place(None, x, y, h, bed, [])
 
 
 def smooth(a, b, x):
@@ -353,7 +377,7 @@ def build(form):
             body = body.replace("s.twist = f(p[12]);", "")
         body = body.replace("Ground::", "site::Ground::").replace("Site {", "site::Site {")
         open(f"{d}/gen.rs", "w").write(src + body)
-        r = subprocess.run(["nice", "-n", "15", "rustc", "--edition", "2024", "-O", "-A", "warnings", f"{d}/gen.rs", "-o", f"{d}/gen"], capture_output=True, text=True)
+        r = subprocess.run(["rustc", "--edition", "2024", "-O", "-A", "warnings", f"{d}/gen.rs", "-o", f"{d}/gen"], capture_output=True, text=True)
         if r.returncode:
             sys.exit(r.stderr[:3000])
     return name, f"{d}/gen"
@@ -363,40 +387,52 @@ def test_square(e, n):
     return (int(e // 1000) + int(n // 1000)) % 3 == 0
 
 
+def windows(idx, exe, bed, name):
+    """Weight at 6 x 6 places of every 300 m window that lies in one 1 km square: windows x 36, centres, spacing."""
+    c = f"{W}/cache/windows.npz"
+    if not os.path.exists(c):
+        wide, seen, pts, pos, dx = [r for r in idx if r[2] == 1.0], set(), [], [], []
+        for r in idx:
+            size = r[1][0] * r[2]
+            if size > 5000:
+                if (r[3] // 1000, r[4] // 1000) in seen: continue
+                seen.add((r[3] // 1000, r[4] // 1000))
+                blocks, half, files = [(r[3] + a, r[4] - b) for a in (2500, 7500) for b in (2500, 7500)], 3400, wide
+            else:
+                blocks, half, files = [(r[3] + size / 2, r[4] - size / 2)], size / 2 + 40, [r]
+            for e, n in blocks:
+                p = place(idx, e, n, half, "quartzite", files)
+                if p.hole.mean() > .6: continue
+                p.ground = p.soil
+                q = min(half - 80, 2500)
+                g = np.arange(-q, q, 50) + 25
+                E, N = np.meshgrid(g, -g)
+                v = p.points(E, N)
+                a, b = p.cells(E, N, 8192.0)
+                hole = p.hole[np.clip(b + p.k, 0, 2 * p.k - 1).astype(int), np.clip(a + p.k, 0, 2 * p.k - 1).astype(int)]
+                for y in range(g.size // 6):
+                    for x in range(g.size // 6):
+                        t = np.s_[y * 6:y * 6 + 6, x * 6:x * 6 + 6]
+                        cx, cy = e + E[t].mean(), n + N[t].mean()
+                        if not hole[t].any() and len({test_square(cx + i, cy + j) for i in (-150, 150) for j in (-150, 150)}) == 1:
+                            pts.append(v[t].reshape(36, -1)); pos.append((cx, cy)); dx.append(r[2])
+                head = np.concatenate([np.array([p.face], np.uint32), p.M.astype(np.float32).ravel().view(np.uint32)])
+        np.savez(c, pts=np.array(pts), pos=np.array(pos), dx=np.array(dx), head=head)
+    z = np.load(c)
+    p = z["pts"].copy()
+    p[..., 11][p[..., 11] == 99] = KINDS.index(bed)
+    f = f"{W}/tmp/find-{name}-{os.getpid()}"
+    open(f + ".in", "wb").write(z["head"].tobytes() + p.tobytes())
+    subprocess.run([exe, f + ".in", f + ".out", "weight"], check=True)
+    return np.fromfile(f + ".out", np.float32).reshape(-1, 36, 2)[..., 1], z["pos"], z["dx"]
+
+
 def find(form, bed, seed):
     """Per 300 m window: mean of the weight and share over 0.5. Ten of the best, drawn by a seed."""
     name, exe = build(form)
     idx = index()
-    rows = []
-    wide = [r for r in idx if r[2] == 1.0]
-    seen = set()
-    for r in idx:
-        size = r[1][0] * r[2]
-        if size > 5000:
-            key = (r[3] // 1000, r[4] // 1000)
-            if key in seen: continue
-            seen.add(key)
-            blocks = [(r[3] + a, r[4] - b) for a in (2500, 7500) for b in (2500, 7500)]
-            half, files = 3400, wide
-        else:
-            blocks, half, files = [(r[3] + size / 2, r[4] - size / 2)], size / 2 + 40, [r]
-        for (e, n) in blocks:
-            p = place(idx, e, n, half, bed, files)
-            if p.hole.mean() > .6: continue
-            q = min(half - 80, 2500)
-            g = np.arange(-q, q, 20) + 10
-            E, N = np.meshgrid(g, -g)
-            w = p.run(exe, E, N, "weight", f"find-{name}-{os.getpid()}")[..., 1]
-            a, b = p.cells(E, N, 8192.0)
-            w[p.hole[np.clip(b + p.k, 0, 2 * p.k - 1).astype(int), np.clip(a + p.k, 0, 2 * p.k - 1).astype(int)]] = np.nan
-            m = int(w.shape[0] // 15)
-            for y in range(m):
-                for x in range(m):
-                    c = w[y * 15:y * 15 + 15, x * 15:x * 15 + 15]
-                    if np.isnan(c).any(): continue
-                    cx, cy = e + E[0, x * 15 + 7], n + N[y * 15 + 7, 0]
-                    if test_square(cx - 150, cy - 150) == test_square(cx + 150, cy + 150) == test_square(cx - 150, cy + 150) == test_square(cx + 150, cy - 150):
-                        rows.append((float(c.mean()), float((c > .5).mean()), cx, cy, test_square(cx, cy), r[2]))
+    w, pos, dx = windows(idx, exe, bed, name)
+    rows = [(float(c.mean()), float((c > .5).mean()), x, y, test_square(x, y), d) for c, (x, y), d in zip(w, pos, dx)]
     rows.sort(reverse=True)
     print(name, "windows", len(rows), "mean weight over all", round(float(np.mean([r[0] for r in rows])), 3))
     rng = np.random.default_rng(seed)
@@ -435,7 +471,7 @@ def draw(form, name, e, n, dx, lid, co, dh, w, E, N, src):
     num = f"rms finer than 33 m: lidar {res(lid):.3f} generator {res(co + dh):.3f}; weight mean {w.mean():.2f}; |dh| max {abs(dh).max():.2f}; lidar {src}"
     with open(f"{W}/keys/{tag}.txt", "a") as f:
         f.write(f"{form} left to right: " + ", ".join(["lidar", "coarse", "generator"][c] for c in order) + "; " + num + "\n")
-    print("made", tag, "test" if test_square(e, n) else "fit", "slope %.2f" % np.hypot(gx, gy), "elev %.0f" % co.mean())
+    print("made", tag, "test" if test_square(e, n) else "fit", "slope %.2f" % np.hypot(gx, gy), "elev %.0f" % co.mean(), flush=True)
 
 
 def blind(form, bed, places, size=300):
@@ -450,9 +486,10 @@ def blind(form, bed, places, size=300):
         else:
             print("no full lidar at", e, n); continue
         dx = r[2]
-        p = place(idx, e, n, 2600 if any(q[2] == 1.0 and np.isfinite(crop(q, e, n, 60)).all() for q in idx) else 520, bed)
         g = np.arange(lid.shape[0]) * dx - lid.shape[0] * dx / 2 + dx / 2
         E, N = np.meshgrid(g, -g)
+        p = block(e, n, bed)
+        E, N = E + e - p.e, N + n - p.n  # metres from the middle of the block
         co = p.coarse(E, N)
         k = 2 if dx == 1.0 else 1  # a cell of the survey is a mean, so the generator's is too
         o = (np.arange(k) + .5) / k * dx - dx / 2
@@ -472,6 +509,13 @@ if __name__ == "__main__":
         find(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 1)
     elif sys.argv[1] == "auto":  # find, then blind sheets of the first place drawn from each split
         blind(sys.argv[2], sys.argv[3], find(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 1))
+    elif sys.argv[1] == "queue":  # FORM.rs:BED:SEED ..., one after the other
+        for q in sys.argv[2:]:
+            f, b, k = q.split(":")
+            try:
+                blind(f, b, find(f, b, int(k)))
+            except (Exception, SystemExit) as x:
+                print("FAILED", f, repr(x)[:1500], flush=True)
     else:
         v = list(map(float, sys.argv[4:]))
         blind(sys.argv[2], sys.argv[3], list(zip(v[::2], v[1::2])))
