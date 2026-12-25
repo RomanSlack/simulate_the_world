@@ -58,7 +58,7 @@ struct StandFrame
     float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
-    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on
+    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: 1 crowns shaped by their neighbours (ADR 0178)
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
     float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z day of year
@@ -1101,7 +1101,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 hue = kind == 0u ? float3(1.0, 1.0, 0.9) : (kind == 1u ? float3(1.02, 1.0, 1.25) : (kind == 2u ? float3(0.85, 0.92, 1.0) : float3(0.88, 0.95, 1.12)));
                     float3 rho = F.map_rho.rgb * hue * value;
                     float3 tau = F.map_tau.rgb * value;
-                    if (kind == 4u)
+                    if (F.hand.w > 0.5)
+                    {
+                        // Species by their measured needles (measured-optics.md: subalpine fir dark,
+                        // white fir pale and glaucous, spruce bluish); thin sick crowns yellow.
+                        hue = kind == 0u ? float3(1.02, 1.0, 0.86) : (kind == 1u ? float3(1.14, 1.12, 1.35) : (kind == 2u ? float3(0.84, 0.90, 0.92) : float3(0.88, 0.94, 1.22)));
+                        rho = F.map_rho.rgb * lerp(float3(1.45, 1.05, 0.7), hue, saturate(0.25 + 0.25 * c.dense)) * value;
+                    }
+                    if (kind == 4u || c.bare > 0.5)
                     {
                         rho = float3(0.14, 0.125, 0.11) * value;
                         tau = float3(0.0, 0.0, 0.0);

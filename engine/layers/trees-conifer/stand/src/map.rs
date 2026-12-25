@@ -21,6 +21,7 @@ use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal,
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
+use crate::crowns::{self, Crown, Site};
 use crate::near::{CONIFERS, NearPlacement, SNAG, crown_dims};
 use crate::pass::FORM_STRIDE;
 use crate::{COVER_TABLE_N, GNOISE3_RMS, pixel_cover};
@@ -76,6 +77,9 @@ pub struct MapTree {
     pub hash: u32,
     /// Ground height (m).
     pub ground: f32,
+    pub site: Site,
+    /// The crown its neighbours leave it (ADR 0178).
+    pub crown: Crown,
 }
 
 /// Trees of the cells `[i0, i0 + n) x [j0, j0 + n)` of a cube face.
@@ -175,6 +179,21 @@ impl NearPlacement {
     /// The trees of a window of cells. A pure function of the cells, the seeds and the data:
     /// any two windows agree where they overlap.
     pub fn trees(&self, face: u8, i0: u32, j0: u32, n: usize) -> Window {
+        if !shaped_crowns() {
+            return self.placed(face, i0, j0, n, false);
+        }
+        // A crown needs its neighbours: place a wider window, shape it, drop the margin.
+        let m = crowns::MARGIN;
+        let mut w = self.placed(face, i0 - m, j0 - m, n + 2 * m as usize, true);
+        w.trees.retain_mut(|t| {
+            let inside = (m..m + n as u32).contains(&t.ci) && (m..m + n as u32).contains(&t.cj);
+            (t.ci, t.cj) = (t.ci.wrapping_sub(m), t.cj.wrapping_sub(m));
+            inside
+        });
+        Window { i0, j0, n, ..w }
+    }
+
+    fn placed(&self, face: u8, i0: u32, j0: u32, n: usize, shape: bool) -> Window {
         let g = Ground::new(&self.height_key, face, i0, j0, n);
         // Cell axes in metres east and north, per planet-fixed tile of cells: the ground gradient
         // (rise per metre east, north) from height steps along them must not depend on the window.
@@ -193,10 +212,11 @@ impl NearPlacement {
         let (ti0, tj0) = (i0 >> TILE, j0 >> TILE);
         let nt = (n as u32 >> TILE) + 2;
         let tiles: Vec<[Vec2; 2]> = (0..nt * nt).map(|k| axes(ti0 + k % nt, tj0 + k / nt)).collect();
-        let trees = rows(n, |y| {
+        let axes_at = |x: u32, y: u32| tiles[(((j0 + y) >> TILE) - tj0) as usize * nt as usize + (((i0 + x) >> TILE) - ti0) as usize];
+        let mut trees = rows(n, |y| {
             let mut out = Vec::new();
             for x in 0..n {
-                let [ai, aj] = tiles[((((j0 + y as u32) >> TILE) - tj0) * nt + ((i0 + x as u32) >> TILE) - ti0) as usize];
+                let [ai, aj] = axes_at(x as u32, y as u32);
                 let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / ai.perp_dot(aj);
                 if let Some(t) = self.tree(&g, face, [i0, j0], [x as u32, y as u32], &grad) {
                     out.push(t);
@@ -205,6 +225,9 @@ impl NearPlacement {
             out
         })
         .concat();
+        if shape {
+            crowns::grow(&mut trees, n, axes_at);
+        }
         Window { face, i0, j0, n, trees }
     }
 
@@ -292,7 +315,10 @@ impl NearPlacement {
         // 2,400 m and outnumbers spruce over two to one; Douglas fir and white fir share the
         // slopes below, all in patches.
         let high = if needle { group > 0.5 } else { ground + 120.0 * noise[1] > 2_400.0 };
-        let second = if high { 0.28 } else { 0.5 } + 0.22 * noise[1] > unit(h[1]);
+        // Douglas fir keeps to the shaded slopes and white fir to the sunny ones; spruce to the
+        // moist draws and shade of the high forest (Silvics of North America).
+        let site2 = if !shaped_crowns() { 0.0 } else if high { 0.16 * shade + 0.12 * conc(24, 9.0) } else { -0.25 * shade };
+        let second = if high { 0.28 } else { 0.5 } + 0.22 * noise[1] + site2 > unit(h[1]);
         // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly. Of the
         // stems over 12.7 cm the same plots count 22% dead for subalpine fir, 38% for spruce, 14%
         // for Douglas fir and 20% for white fir; the young trees are nearly all alive.
@@ -317,6 +343,8 @@ impl NearPlacement {
             fade: (h2[0] >> 8) as u8,
             hash: h[1] ^ h2[2],
             ground: g.within(x, y, jit),
+            site: Site { grad: far.to_array(), rock: on_rock },
+            crown: Crown::default(),
         })
     }
 
@@ -356,9 +384,18 @@ impl NearPlacement {
     }
 }
 
+/// Crowns shaped by their neighbours (ADR 0178); `STW_CROWN_LIGHT=0` keeps one profile per species.
+pub fn shaped_crowns() -> bool {
+    std::env::var("STW_CROWN_LIGHT").as_deref() != Ok("0")
+}
+
+/// Words of a map: [`GpuMap::words`].
+pub const MAP_WORDS: usize = MAP_N * MAP_N + (MAP_N / BLOCK) * (MAP_N / BLOCK) + MAP_N * MAP_N / 2;
+
 /// The map as the stand shader reads it.
 pub struct GpuMap {
-    /// [`MAP_N`]^2 cells, then the ([`MAP_N`] / [`BLOCK`])^2 skip blocks.
+    /// [`MAP_N`]^2 cells, the ([`MAP_N`] / [`BLOCK`])^2 skip blocks, then the cells' crowns
+    /// ([`Crown::pack`]), two to an entry.
     pub words: Vec<[u32; 2]>,
     /// ECEF of the frame's origin, its east, north, up axes.
     pub anchor: DVec3,
@@ -393,10 +430,12 @@ impl NearPlacement {
         let o = |c: u32| c.saturating_sub(MAP_N as u32 / 2) & !(BLOCK as u32 - 1);
         let w = self.trees(k.face, o(k.i), o(k.j), MAP_N);
         let nb = MAP_N / BLOCK;
-        let mut words = vec![[0u32; 2]; MAP_N * MAP_N + nb * nb];
+        let mut words = vec![[0u32; 2]; MAP_WORDS];
         let mut tops = vec![f32::MIN; nb * nb];
         for t in &w.trees {
-            words[t.cj as usize * MAP_N + t.ci as usize] = pack(t);
+            let c = t.cj as usize * MAP_N + t.ci as usize;
+            words[c] = pack(t);
+            words[MAP_N * MAP_N + nb * nb + c / 2][c % 2] = t.crown.pack();
             let b = &mut tops[t.cj as usize / BLOCK * nb + t.ci as usize / BLOCK];
             *b = b.max(t.ground + t.height_m + 0.2);
         }
@@ -429,7 +468,7 @@ mod tests {
 
     #[test]
     fn packing_keeps_a_tree() {
-        let t = MapTree { ci: 1, cj: 2, jit: [7, 250], height_m: 17.3, radius_m: 1.46, species: 3, variant: 1, fade: 201, hash: 0xabcd_ef12, ground: 2_345.67 };
+        let t = MapTree { ci: 1, cj: 2, jit: [7, 250], height_m: 17.3, radius_m: 1.46, species: 3, variant: 1, fade: 201, hash: 0xabcd_ef12, ground: 2_345.67, site: Site::default(), crown: Crown::default() };
         let w = pack(&t);
         assert!(((w[0] & 0xffff) as f32 * 0.1 + MIN_BASE_M - t.ground).abs() < 0.06);
         assert!(((w[0] >> 16 & 255) as f32 * 0.125 - t.height_m).abs() < 0.07);
@@ -466,8 +505,8 @@ mod tests {
             rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
             taken: None,
         };
-        let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
-            p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()
+        let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 3]> {
+            p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), [pack(t)[0], pack(t)[1], t.crown.pack()])).collect()
         };
         let mut big = words(O, O, 640);
         let small = words(O + 301, O + 77, 200);
