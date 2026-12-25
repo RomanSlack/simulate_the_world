@@ -3,7 +3,7 @@ m() { n=$1; shift; mkdir -p mut_$n; cp site.rs mut_$n/; sed "$@" rockglaciers.rs
 m mean 's/let dh = zero_mean(s, |p| raw(p, seed));/let dh = raw(s, seed);/'
 m share 's/SHARE: f32 = 0.04/SHARE: f32 = 0.35/'
 m seed 's/^pub fn raw(s: \&Site, seed: \[u32; 4\]) -> f32 {/&\n    let seed = [seed[0]; 4];/'
-m ridge 's/RIDGE: f32 = 1.9/RIDGE: f32 = 2.9/'
+m ridge 's/RIDGE: f32 = 1.7/RIDGE: f32 = 2.7/'
 m steer 's/1.0 - (1.0 - convex) \* STEER \* c \* c/STEER * c * c/'
 m cliff 's/ \* ramp(60.0, 140.0, s.cliff_above)//'
 W=/root/wt/form-rockglaciers; mkdir -p dense

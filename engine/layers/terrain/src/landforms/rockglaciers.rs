@@ -20,13 +20,15 @@ const SHARE: f32 = 0.04;
 /// Crest to crest, m.
 const SPACING: f32 = 31.0;
 /// Ridge height above the mean, m.
-const RIDGE: f32 = 1.9;
+const RIDGE: f32 = 1.7;
 /// How much quieter a wave straight down the fall is than one across it, except on convex ground.
 const STEER: f32 = 0.65;
+/// How far rough and smooth patches differ.
+const PATCH: f32 = 0.8;
 /// Largest height of one lump, m, at levels 19 and 20 (cells of 16 and 8 m).
-const LUMP: [f32; 2] = [1.5, 0.45];
+const LUMP: [f32; 2] = [1.4, 0.42];
 /// Height of the block noise, m, at levels 21 to 23 (cells of 4, 2 and 1 m).
-const NOISE: [f32; 3] = [0.3, 0.12, 0.07];
+const NOISE: [f32; 3] = [0.28, 0.11, 0.065];
 
 fn ramp(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -71,11 +73,13 @@ pub fn weight(s: &Site) -> f32 {
 /// Height before the cell mean is taken out, m.
 pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     let [ridge, a, b, n0, n1, n2] = parts(s, seed);
-    let calm = 1.0 - 0.35 * ramp(0.3, 0.7, s.slope());
+    // Rough and smooth patches of some 60 m.
+    let patch = 1.0 + PATCH * noise(s, seed, 17);
+    let calm = (1.0 - 0.35 * ramp(0.3, 0.7, s.slope())) * patch * patch;
     (RIDGE * ridge + LUMP[0] * a + LUMP[1] * b + NOISE[0] * n0 + NOISE[1] * n1 + NOISE[2] * n2) * calm
 }
 
-/// Ridges, lumps and block noise, each of about unit height: 48 hashes, about 10 square roots, 1.6 us on a loaded pod.
+/// Ridges, lumps and block noise, each of about unit height: 48 hashes (`raw` adds 4), about 10 square roots, 1.6 us on a loaded pod.
 fn parts(s: &Site, seed: [u32; 4]) -> [f32; 6] {
     let m = &s.metric;
     // The fall direction, fading out on level ground, where it has no meaning.
@@ -225,8 +229,8 @@ mod tests {
     }
     const N: usize = 128;
     /// `f` on 1 m, rows run north, with the mean of every 32 m cell taken out once, as form-sum does.
-    fn level(w: &Window, f: impl Fn(&Site) -> f32) -> Vec<f32> {
-        let mut r: Vec<f32> = (0..N * N).map(|p| f(&site(w, 0, (p % N) as f32 + 0.5, (p / N) as f32 + 0.5))).collect();
+    fn level(w: &Window, k: u32, f: impl Fn(&Site) -> f32) -> Vec<f32> {
+        let mut r: Vec<f32> = (0..N * N).map(|p| f(&site(w, k, (p % N) as f32 + 0.5, (p / N) as f32 + 0.5))).collect();
         let k = |t: usize| { let t = (t as f32 + 0.5) / 32.0; 30.0 * t * t * (1.0 - t) * (1.0 - t) };
         for c in 0..16 {
             let at = |p: usize| (c / 4 * 32 + p / 32) * N + c % 4 * 32 + p % 32;
@@ -235,9 +239,9 @@ mod tests {
         }
         r
     }
-    fn made(w: &Window) -> (Vec<f32>, Vec<f32>) {
+    fn made(w: &Window, k: u32) -> (Vec<f32>, Vec<f32>) {
         let c = through(&w.cells);
-        ((0..N * N).map(|p| spline(&c, (p % N) as f32 + 0.5, (p / N) as f32 + 0.5)[0]).collect(), level(w, |s| raw(s, SEED)))
+        ((0..N * N).map(|p| spline(&c, (p % N) as f32 + 0.5, (p / N) as f32 + 0.5)[0]).collect(), level(w, k, |s| raw(s, SEED)))
     }
     /// Half the log2 of slope power along the fall over that across it. Positive: ridges cross the fall.
     fn across(w: &Window, r: &[f32]) -> f32 {
@@ -253,9 +257,10 @@ mod tests {
     /// Per window: ratio of octaves to the lidar, slope quantiles minus the lidar's, `across` minus the lidar's.
     fn against(set: &[Window]) -> ([f32; 5], [f32; 6], f32) {
         let (mut o, mut q, mut c) = ([0.0; 5], [0.0; 6], 0.0);
-        for w in set {
-            let k = set.len() as f32;
-            let (coarse, r) = made(w);
+        // Four draws of each window: one draw alone moves the steepest slopes by a degree or two.
+        for (w, draw) in set.iter().flat_map(|w| (0..4).map(move |d| (w, d))) {
+            let k = 4.0 * set.len() as f32;
+            let (coarse, r) = made(w, draw);
             let h: Vec<f32> = coarse.iter().zip(&r).map(|(a, b)| a + b).collect();
             let (so, sq, sa) = (stats::octaves(&r, N), stats::slopes(&h, N, 1.0), across(w, &r));
             println!("{:?} octaves {:.3?} lidar {:.3?} | slopes {:.1?} lidar {:.1?} | across {sa:.2} lidar {:.2}", w.at, &so[..5], w.octaves, sq, w.slopes, w.across);
@@ -285,7 +290,7 @@ mod tests {
         for n in 0..6 {
             let mut p = [0.0; 5];
             for w in FIT {
-                let r = level(w, |s| parts(s, SEED)[n] * (1.0 - 0.35 * ramp(0.3, 0.7, s.slope())));
+                let r = level(w, 0, |s| parts(s, SEED)[n] * (1.0 - 0.35 * ramp(0.3, 0.7, s.slope())));
                 for (a, b) in p.iter_mut().zip(stats::octaves(&r, N)) { *a += b * b / FIT.len() as f32; }
             }
             println!("part {n}: {:.4?}", p.map(f32::sqrt));
@@ -294,7 +299,7 @@ mod tests {
         let sum: f32 = (0..100_000).map(|k| raw(&s.moved(k * 64, k * 32), SEED)).sum();
         println!("raw: {:?} per call ({sum:.0})", t.elapsed() / 100_000);
         if let Ok(path) = std::env::var("RG_OUT") {
-            let all: Vec<u8> = FIT.iter().chain(TEST).flat_map(|w| made(w).1).flat_map(f32::to_le_bytes).collect();
+            let all: Vec<u8> = FIT.iter().chain(TEST).flat_map(|w| made(w, 0).1).flat_map(f32::to_le_bytes).collect();
             std::fs::write(path, all).unwrap();
         }
     }
