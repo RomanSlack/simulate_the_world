@@ -21,13 +21,14 @@
 #include "stand.slang"
 #include "../../../materials/shaders/include/veg_aggregate.slang"
 
-[[vk::binding(10, 0)]] [[vk::image_format("r32ui")]] WTexture2D<uint> crest_out;
-[[vk::binding(11, 0)]] Texture2D<uint> crest_rows;          // low and high half: the nearer and the farther crest (row | slot << 12), 0xffff none; below the image, the column's crests by slot
-[[vk::binding(12, 0)]] Texture2D<float4> tree_instances;    // trees_broadleaf.surface: a >= 1 a drawn tree
-[[vk::binding(13, 0)]] Texture2D<float4> cloud_radiance;    // clouds.radiance (half size), rgb light, a transmittance
-[[vk::binding(14, 0)]] Texture2D<float4> cloud_aux;         // clouds.march_aux: z distance the texel was marched to
-[[vk::binding(15, 0)]] Texture2D<float4> skyline;           // what skyline_main wrote
-[[vk::binding(16, 0)]] Texture2D<float4> crest_stands;      // what crest_stand wrote: 3 texels per column and slot
+// 30 and up: stand.slang owns the numbers below in this set.
+[[vk::binding(30, 0)]] [[vk::image_format("r32ui")]] WTexture2D<uint> crest_out;
+[[vk::binding(31, 0)]] Texture2D<uint> crest_rows;          // low and high half: the nearer and the farther crest (row | slot << 12), 0xffff none; below the image, the column's crests by slot
+[[vk::binding(32, 0)]] Texture2D<float4> tree_instances;    // trees_broadleaf.surface: a >= 1 a drawn tree
+[[vk::binding(33, 0)]] Texture2D<float4> cloud_radiance;    // clouds.radiance (half size), rgb light, a transmittance
+[[vk::binding(34, 0)]] Texture2D<float4> cloud_aux;         // clouds.march_aux: z distance the texel was marched to
+[[vk::binding(35, 0)]] Texture2D<float4> skyline;           // what skyline_main wrote
+[[vk::binding(36, 0)]] Texture2D<float4> crest_stands;      // what crest_stand wrote: 3 texels per column and slot
 
 static const int CREST_SLOTS = 8;      // crests per column (src/skyline.rs)
 
@@ -144,6 +145,7 @@ void crest_stand(uint3 id : SV_DispatchThreadID)
         int2 es = stand_px(e, pe, size);
         Rim rim;
         rim.on = true;
+        rim.trees = false;
         rim.off = float3(0.0, 0.0, 0.0);
         rim.v = -normalize(pe);
         rim.back = 0.0;
@@ -195,7 +197,9 @@ float4 crest_crowns(int2 px, uint2 size, float3 pe, float3 off, float3 dir, floa
         float2 rel = float2(c) + (float2(float(h.y & 65535u), float(h.y >> 16u)) + 0.5) / 65536.0 - m.cell;
         float2 x = float2(m.jn.y * rel.x - m.jn.x * rel.y, -m.je.y * rel.x + m.je.x * rel.y) / det; // metres east, north
         float a = dot(x, e), b = e.y * x.x - e.x * x.y; // along the ray, to the right of it
-        float sz = 0.6 + 0.6 * float(h.z >> 8u) / 16777216.0;
+        // Heights as on the slopes in front (0.45 to 1.25 of the form), small ones more often.
+        float hu = float(h.z >> 8u) / 16777216.0;
+        float sz = 0.45 + 0.65 * hu * hu;
         if (abs(b) < REACH_M + grow && abs(a) < reach && o.a < 0.99)
         {
             // The crest in the tree's own column.
@@ -219,12 +223,12 @@ float4 crest_crowns(int2 px, uint2 size, float3 pe, float3 off, float3 dir, floa
                 st = load_crest(cx, int(crest));
                 foot_p = rel_at(int2(cx, int(crest_rows.Load(int3(cx, int(size.y + crest), 0)) & 0xfffu)), size);
             }
-            // Trees per cell; where one per cell is too few, wider crowns keep the cover.
+            // Trees per cell, one at most. Crowns keep their size: edge-on the rows behind close the gaps.
             float need = -log(1.0 - st.cover) * area;
-            float r0 = max(st.form.x, sqrt(need / PI));
+            float r0 = max(st.form.x, 0.5);
             // A tree at the edge of the cover fades instead of being cut.
             float w = need > 0.0 ? saturate((st.weight * need / (PI * r0 * r0) * 1.04 - float(h.x >> 8u) / 16777216.0) / 0.08) : 0.0;
-            float R = min(r0 * (0.75 + 0.25 * sz / 0.9), REACH_M / 1.3);
+            float R = min(r0 * lerp(1.0, sz, 0.6), REACH_M / 1.3);
             float3 f = mul(enu, foot_p - pe);
             float dist = a - dot(f.xy, e); // the tree behind (+) or before the crest line
             w *= (1.0 - smoothstep(0.75 * BAND_M, BAND_M, abs(dist))) * (a < back ? 1.0 : 0.0);
@@ -255,9 +259,10 @@ float4 crest_crowns(int2 px, uint2 size, float3 pe, float3 off, float3 dir, floa
 }
 
 // Trees of the crest pixel (px.x, row) as pixel px sees them: hazed light times opacity, opacity.
-float4 crest_trees(int2 px, uint2 size, uint crest, float behind)
+// `col`: the crest's column, px.x or one a crown's width beside it.
+float4 crest_trees(int2 px, int col, uint2 size, uint crest, float behind)
 {
-    int2 e = int2(px.x, int(crest & 0xfffu));
+    int2 e = int2(col, int(crest & 0xfffu));
     float3 pe = rel_at(e, size);
     int2 es = stand_px(e, pe, size);
     float3 ps = rel_at(es, size);
@@ -269,6 +274,7 @@ float4 crest_trees(int2 px, uint2 size, uint crest, float behind)
     float t = dot(pe, dir);
     Rim rim;
     rim.on = true;
+    rim.trees = true;
     float3 off = dir * t - pe;
     rim.off = dir * t - ps;
     rim.v = -dir;
@@ -279,14 +285,14 @@ float4 crest_trees(int2 px, uint2 size, uint crest, float behind)
     int2 cell = int2(floor(map_point(ps).cell));
     if (F.map_o.w > 0.5 && t * F.camera.w < 6.0 && all(cell >= int2(0, 0)) && all(cell < int2(MAP_N, MAP_N)))
         c = stand_pixel(es, size, rim);
-    CrestStand st = load_crest(px.x, int(crest >> 12u));
+    CrestStand st = load_crest(col, int(crest >> 12u));
     if (st.cover * st.weight > 1e-3 && c.a < 0.99)
     {
         float foot = t * F.camera.w;
         float wc = F.map_o.w > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, st.form.x / foot) : 0.0;
         float4 b = float4(0.0, 0.0, 0.0, 0.0);
         if (wc > 0.0)
-            b = crest_crowns(px, size, pe, off, dir, t, foot, rim.back) * wc;
+            b = crest_crowns(px, size, pe, off, dir, t, foot, behind - t - 2.0) * wc;
         if (wc < 1.0)
         {
             // Crowns below a pixel: their mean opacity over the pixel's height.
@@ -307,12 +313,13 @@ float4 crest_trees(int2 px, uint2 size, uint crest, float behind)
         float km = t * 1e-3;
         float2 uv = (float2(px) + 0.5) / float2(size);
         c.rgb = c.rgb * F.rim.rgb * aerial_transmittance(dir, km) + aerial_inscatter_scaled(uv, dir, km) * c.a;
-        // Clouds between the eye and the crest, from the march that ended at it.
+        // Clouds between the eye and the crest, from marches that ended on the slope a few rows
+        // below it: at the edge itself clouds.reconstruct fills in light of the sky behind.
         uint2 cs;
         cloud_aux.GetDimensions(cs.x, cs.y);
         if (cs.x > 1u)
         {
-            int2 b = e / 2;
+            int2 b = e / 2 + int2(0, 3);
             float best = 0.1 * t;
             float4 cl = float4(0.0, 0.0, 0.0, 1.0);
             for (int k = 0; k < 6; k++)
@@ -340,6 +347,17 @@ void skyline_main(uint3 id : SV_DispatchThreadID)
         return;
     int2 px = int2(id.xy);
     uint rows = crest_rows.Load(int3(px, 0));
+    int col = px.x;
+    // Beside the end of a crest: the crowns of its last trees reach over.
+    for (int n = 0; n < 4; n++)
+    {
+        int c = clamp(px.x + (n < 2 ? 2 : 4) * ((n & 1) * 2 - 1), 0, int(size.x) - 1);
+        if (rows == 0xffffffffu)
+        {
+            rows = crest_rows.Load(int3(c, px.y, 0));
+            col = c;
+        }
+    }
     float4 o = float4(0.0, 0.0, 0.0, 0.0);
     if (rows != 0xffffffffu)
     {
@@ -349,8 +367,9 @@ void skyline_main(uint3 id : SV_DispatchThreadID)
         for (uint k = 0u; k < 2u; k++)
         {
             uint row = (rows >> (16u * k)) & 0xffffu;
-            if (row != 0xffffu && o.a < 0.99)
-                o += crest_trees(px, size, row, behind) * (1.0 - o.a);
+            bool clear = col == px.x || (row != 0xffffu && behind > length(rel_at(int2(col, int(row & 0xfffu)), size)) + 2.0);
+            if (row != 0xffffu && clear && o.a < 0.99)
+                o += crest_trees(px, col, size, row, behind) * (1.0 - o.a);
         }
     }
     out_stand.Store(id.xy, o);
@@ -386,7 +405,8 @@ FsOut skyline_fs(VsOut i)
     if (o.color.a > 0.5) // mostly tree: it moves with its crest
     {
         uint rows = crest_rows.Load(int3(px, 0));
-        row = int(((rows & 0xffffu) != 0xffffu ? rows : rows >> 16u) & 0xfffu);
+        if (rows != 0xffffffffu)
+            row = int(((rows & 0xffffu) != 0xffffu ? rows : rows >> 16u) & 0xfffu);
     }
     o.depth = vis_depth.Load(int3(px.x, row, 0));
     return o;

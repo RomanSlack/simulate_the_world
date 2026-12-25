@@ -114,6 +114,7 @@ float3 sky_factor(int2 px, float nu, float3 rho)
 struct Rim
 {
     bool on;
+    bool trees;  // the mapped trees only, not rim_stand
     float3 off;  // the ray at the crest's distance, from the crest point (m)
     float3 v;    // unit direction to the eye
     float back;  // clear way behind the crest along the ray (m)
@@ -695,7 +696,7 @@ float4 stand_pixel(int2 px, uint2 size, Rim rim)
                 // shrub thicket share of the pixel's stand (no explicit crowns there)
                 float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float thicket1 = !on_rock && id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
-                float cover = m0 + m1;
+                float cover = rim.trees ? 0.0 : m0 + m1;
                 if (cover > 1e-3)
                 {
                     // Cover-weighted form and crown colour of the two communities.
@@ -1228,6 +1229,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
         return;
     Rim rim;
     rim.on = false;
+    rim.trees = false;
     rim.off = float3(0.0, 0.0, 0.0);
     rim.v = float3(0.0, 0.0, 0.0);
     rim.back = 0.0;
