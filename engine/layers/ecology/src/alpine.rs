@@ -20,6 +20,13 @@ pub const ANCHOR_DEG: f64 = 1.0 / 40.0;
 /// Ellipsoidal height where the alpine ground starts and where it is complete, metres.
 /// Glaciated Wasatch basin floors lie at 2,600 to 3,050 m; Mount Olympus tops out at 2,751 m.
 pub const ZONE_M: (f32, f32) = (2_760.0, 2_920.0);
+/// The same ground lower down, where valley ice scoured it: basin floors above the first range
+/// that have ground above the second range within [`ICE_REACH_M`] (the last glacial snowline of
+/// the Wasatch lay near 2,700 to 2,900 m). Lake Blanche (2,686 m, under Sundial Peak) is one;
+/// nothing around Mount Olympus reaches the source height.
+const ICE_FLOOR_M: (f32, f32) = (2_560.0, 2_660.0);
+const ICE_SOURCE_M: (f32, f32) = (2_960.0, 3_060.0);
+const ICE_REACH_M: f64 = 1_500.0;
 
 const M_PER_DEG: f64 = 111_195.0;
 
@@ -54,6 +61,32 @@ fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
     let mut out = vec![0.0; n * n];
     out.par_chunks_mut(n).enumerate().for_each(|(y, o)| (0..n).for_each(|x| o[x] = cols[x * n + y]));
     out
+}
+
+/// Highest ground within [`ICE_REACH_M`] of each block of `b` by `b` cells, and the blocks per side.
+fn highest_near(h: &[f32], n: usize, b: usize) -> (Vec<f32>, usize) {
+    let m = n / b;
+    let top: Vec<f32> = (0..m * m)
+        .into_par_iter()
+        .map(|k| (0..b * b).map(|c| h[(k / m * b + c / b) * n + k % m * b + c % b]).fold(f32::MIN, f32::max))
+        .collect();
+    let r = (ICE_REACH_M / (STEP_M * b as f64)).ceil() as i32;
+    let near = (0..(m * m) as i32)
+        .into_par_iter()
+        .map(|k| {
+            let (x, y, m) = (k % m as i32, k / m as i32, m as i32);
+            let mut v = f32::MIN;
+            for j in (y - r).max(0)..=(y + r).min(m - 1) {
+                for i in (x - r).max(0)..=(x + r).min(m - 1) {
+                    if (i - x).pow(2) + (j - y).pow(2) <= r * r {
+                        v = v.max(top[(j * m + i) as usize]);
+                    }
+                }
+            }
+            v
+        })
+        .collect();
+    (near, m)
 }
 
 /// Two RGBA8 layers with [`MIPS`] mips each, layer-major:
@@ -97,6 +130,16 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), green: &(dyn Fn(f64, f64)
         })
         .collect();
     let sward = blur(&(0..n * n).map(|k| coarse[(k / n / 8) * (n / 8) + k % n / 8]).collect::<Vec<_>>(), n, 5);
+    const B: usize = 16;
+    let (near, m) = highest_near(&h, n, B);
+    let source = |x: usize, y: usize| {
+        let c = |v: usize| ((v as f32 + 0.5) / B as f32 - 0.5).clamp(0.0, (m - 1) as f32);
+        let (u, v) = (c(x), c(y));
+        let (i, j) = (u as usize, v as usize);
+        let (fu, fv) = (u - i as f32, v - j as f32);
+        let at = |i: usize, j: usize| smooth(ICE_SOURCE_M.0, ICE_SOURCE_M.1, near[j.min(m - 1) * m + i.min(m - 1)]);
+        (at(i, j) * (1.0 - fu) + at(i + 1, j) * fu) * (1.0 - fv) + (at(i, j + 1) * (1.0 - fu) + at(i + 1, j + 1) * fu) * fv
+    };
     let cells: Vec<[u8; 8]> = (0..n * n)
         .into_par_iter()
         .map(|k| {
@@ -120,7 +163,8 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), green: &(dyn Fn(f64, f64)
             let wet = (1.0 - smooth(5.0, 17.0, slope)) * smooth(0.8, -1.2, t40);
             let f = grad(&h120, x, y, 8);
             let fl = f.0.hypot(f.1).max(1e-4);
-            let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]);
+            let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * (1.0 - smooth(24.0, 34.0, deg(f))) * source(x, y);
+            let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]).max(scoured);
             [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, smooth(0.92, 1.35, sward[k])]
                 .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
         })
@@ -426,6 +470,23 @@ mod tests {
     #[test]
     fn low_ground_has_no_field() {
         assert!(bake(&|_, _| 1_300.0, &|_, _| 1.0, anchor(40.7, -111.86), 64).is_none());
+    }
+
+    #[test]
+    fn valley_ice_reaches_below_the_alpine_zone_only_under_high_ground() {
+        // A flat basin floor at 2,690 m with a peak 1 km north of the anchor.
+        let a = anchor(40.6, -111.7);
+        let (lat0, _) = anchor_deg(a);
+        let basin = |peak: f32| move |lat: f64, _: f64| if (lat - lat0) * M_PER_DEG > 1_000.0 { peak } else { 2_690.0 };
+        let zone = |peak: f32| {
+            let n = 640;
+            let b = bake(&basin(peak), &|_, _| 1.0, a, n)?;
+            let layer: usize = (0..MIPS).map(|m| 4 * (n >> m) * (n >> m)).sum();
+            Some(b[layer + (n / 2 * n + n / 2) * 4])
+        };
+        assert!(zone(3_130.0).unwrap() > 250);
+        assert!(zone(2_800.0).unwrap() < 5);
+        assert!(zone(2_751.0).is_none());
     }
 
     #[test]
