@@ -120,7 +120,8 @@ pub struct EventView<'a> {
     /// Events whose target is exactly this key (an object of an `objects` target included), replay order.
     pub own: Vec<&'a Event>,
     /// `cell`/`region` events on this cell's ancestors (or, for object and
-    /// part keys, on the placement cell and its ancestors), coarsest first.
+    /// part keys, on the placement cell and its ancestors), coarsest first, one cell's in
+    /// replay order.
     pub inherited: Vec<&'a Event>,
     /// Not wired yet (needs streaming's state pool); generators fall back to `own`.
     pub state: Option<StateRef>,
@@ -253,13 +254,19 @@ impl World {
         let logs: Vec<Log> = logs.into_iter().map(|(l, _)| l).collect();
         let mut merged = merge::merge(&logs, reg, manifest.cost_cap_cpu_ms);
         let events = std::mem::take(&mut merged.applied);
-        let index = AddressIndex::build(&events);
+        let rank = causal_ranks(events.iter().chain(merged.excluded.iter().map(|(e, _)| e)));
+        let replay_order = |n: u32| {
+            let e = &events[n as usize];
+            (e.t, rank[&e.id], e.id)
+        };
+        let mut index = AddressIndex::build(&events);
+        index.sort_events_by_key(replay_order);
         let mut groups: FxHashMap<Target, Vec<u32>> = FxHashMap::default();
         for (n, e) in events.iter().enumerate() {
             groups.entry(replay_key(&e.target)).or_default().push(n as u32);
         }
         for h in groups.values_mut() {
-            sort_replay_order(&events, h);
+            h.sort_by_key(|&n| replay_order(n));
         }
         let mut targets: Vec<Target> = groups.keys().cloned().collect();
         targets.sort();
@@ -309,12 +316,7 @@ impl World {
 
     /// The generator's view of `key` at world time `t`.
     pub fn view(&self, key: AnyKey, t: SimTime) -> EventView<'_> {
-        let pick = |hs: &[u32]| -> Vec<&Event> {
-            let mut v: Vec<&Event> = hs.iter().map(|&n| &self.events[n as usize]).filter(|e| e.t <= t).collect();
-            v.sort_by(|a, b| (a.t, a.id).cmp(&(b.t, b.id)));
-            v
-        };
-        let own = pick(self.index.own(&key));
+        let own = self.index.own(&key).iter().map(|&n| &self.events[n as usize]).filter(|e| e.t <= t).collect();
         let cell = match key {
             AnyKey::Cell(c) => c,
             AnyKey::Object(o) => o.cell,
@@ -338,35 +340,28 @@ impl World {
     }
 }
 
-/// Sort handles by (t, topological rank in the `after` graph, id). Only
-/// applied events count for the rank: a parent that lost a conflict or
-/// was excluded does not order its children.
-fn sort_replay_order(events: &[Event], h: &mut [u32]) {
-    let pos: FxHashMap<EventId, u32> = h.iter().map(|&n| (events[n as usize].id, n)).collect();
-    let mut rank: FxHashMap<u32, u32> = FxHashMap::default();
-    fn rank_of(n: u32, events: &[Event], pos: &FxHashMap<EventId, u32>, rank: &mut FxHashMap<u32, u32>, depth: usize) -> u32 {
-        if let Some(&r) = rank.get(&n) {
-            return r;
-        }
-        // Ids are content hashes, so the after graph cannot have a cycle; the depth cap is a guard.
-        let mut r = 0;
-        if depth < 100_000 {
-            for p in &events[n as usize].after {
-                if let Some(&pn) = pos.get(p) {
-                    r = r.max(rank_of(pn, events, pos, rank, depth + 1) + 1);
-                }
+/// Topological rank of every event in the world's `after` graph: 0 without known parents, else
+/// one more than the highest parent. Replay order is (t, rank, id), so at one instant a cause
+/// comes before its effect also when the link runs through another object or an excluded event.
+/// Iterative: a long linear history must not overflow the stack.
+fn causal_ranks<'a>(events: impl Iterator<Item = &'a Event>) -> FxHashMap<EventId, u32> {
+    let after: FxHashMap<EventId, &[EventId]> = events.map(|e| (e.id, e.after.as_slice())).collect();
+    let mut rank: FxHashMap<EventId, u32> = FxHashMap::default();
+    for &root in after.keys() {
+        let mut stack = vec![root];
+        while let Some(&id) = stack.last() {
+            let parents = after[&id].iter().filter(|p| after.contains_key(p));
+            // Ids are content hashes, so the graph has no cycle and every parent gets a rank.
+            let open: Vec<EventId> = parents.clone().filter(|p| !rank.contains_key(p)).copied().collect();
+            if open.is_empty() {
+                rank.insert(id, parents.map(|p| rank[p] + 1).max().unwrap_or(0));
+                stack.pop();
+            } else {
+                stack.extend(open);
             }
         }
-        rank.insert(n, r);
-        r
     }
-    for &n in h.iter() {
-        rank_of(n, events, &pos, &mut rank, 0);
-    }
-    h.sort_by(|&a, &b| {
-        let (ea, eb) = (&events[a as usize], &events[b as usize]);
-        (ea.t, rank[&a], ea.id).cmp(&(eb.t, rank[&b], eb.id))
-    });
+    rank
 }
 
 /// Bench entry point: rebuild `targets` at the world's present time on an

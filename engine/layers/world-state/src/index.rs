@@ -231,6 +231,13 @@ impl AddressIndex {
         ix
     }
 
+    /// Put the events of every key in the order of `key` (they start in the order of `events`).
+    pub fn sort_events_by_key<K: Ord>(&mut self, key: impl Fn(u32) -> K) {
+        for list in self.own.values_mut().chain(self.area_events.values_mut()) {
+            list.sort_by_key(|&n| key(n));
+        }
+    }
+
     pub fn len_points(&self) -> usize {
         self.points.len
     }
@@ -286,7 +293,7 @@ impl AddressIndex {
         self.own.get(key).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    /// Area events on `cell` or its ancestors, coarsest cell first.
+    /// Area events on `cell` or its ancestors, coarsest cell first, one cell's in list order.
     pub fn inherited(&self, cell: CellKey) -> Vec<u32> {
         let mut cells: Vec<CellKey> = self.region_ancestors(cell).collect();
         cells.reverse();
