@@ -33,3 +33,6 @@
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
+- `slopes-08-vv009.jpg`, `slopes-09-vv001.jpg`, `slopes-10-vv014.jpg`: live engine (RTX 4090) at full size: base, first slope cover (withdrawn, it shredded the far forest), now, and the photo (evaluation reference). The first version stands on an older base. The right slope of vv009 is browner than the base.
+- `slopes-11-air.jpg`: live engine, Olympus from the air at full size: base, first version, now with the cover off, now.
+- `slopes-12-near.jpg`: live engine, 120 m above the ground, base and now: grass and brush instead of flat tan ground between the rocks.
