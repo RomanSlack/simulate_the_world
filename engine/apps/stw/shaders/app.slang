@@ -869,6 +869,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 sun = s * (share / max(dot(s, yw), 1e-6));
             float3 sky = k * ((1.0 - share) / max(dot(k, yw), 1e-6));
             float3 g = (sun * v + sky * (slope_sky(ns, up) / max(k, 1e-6)) * skf) / max(sun + sky, 1e-6);
+            // Beyond the blades the standing steppe (materials) carries the canopy's plants.
+            float stand = mat_on ? saturate(mat_normal.Load(int3(px, 0)).w - 1.0) : 0.0;
+            if (stand > 0.0)
+            {
+                stand *= smoothstep(30.0, 60.0, length(p));
+                float3 lit = mat_ratio * (rp.sun_w.rgb * max(dot(mat_n, rp.sun.xyz), 0.0) * v + slope_sky(mat_n, up) * skf);
+                g = lerp(g, lit / max(s + k, 1e-6), stand);
+            }
             f = lerp(f, g, grass_cov);
         }
     }
