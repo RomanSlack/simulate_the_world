@@ -12,6 +12,8 @@
 // Prefiltering (ADR 0010): a level fades to its mean as its cells drop under 4 to 2 footprints,
 // and lines use the box coverage of the footprint.
 
+#include "rock_grain.slang"
+
 struct RfOut
 {
     float3 refl;   // reflectance over the lithology's mean
@@ -297,6 +299,13 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     iron = pal.stain * iron + 0.18 * grain;
     float3 col = lerp(pal.pale, pal.body, smoothstep(-0.74, -0.08, iron));
     col = lerp(col, pal.iron, smoothstep(0.12, 0.62, iron));
+    // crystals and grains under 1 cm, on the bare rock only: varnish and crust lie over them
+    if (fp < 0.00195 && (i.off & QZ_OFF_GRAIN) == 0u)
+    {
+        RockGrain rg = rock_grain(i.q, fp, lith);
+        col *= rg.tone;
+        tilt -= rg.grad - n * dot(rg.grad, n);
+    }
     float patch = 0.62 * n2.x + 0.50 * n05.x + 0.30 * grain + 0.25 * n8.x;
     // the patches average out with distance, the joints stay
     float near_patch = 0.35 + 0.65 * w2;
