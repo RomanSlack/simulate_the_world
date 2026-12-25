@@ -1749,7 +1749,7 @@ float3 tuft_foot(float2 at, float3 sun_l)
             depth += exp(-q) * (.35 + 1.1 * streak) * saturate(h * 6.0);
         }
     }
-    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
+    return float3(lerp(.24, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
 float4 canopy_main(FsIn i, out float share)
@@ -1942,7 +1942,7 @@ float4 canopy_main(FsIn i, out float share)
             // pigment floor in wet profiles that were already green.
             // Strong drifts belong to the bench. Far mountain slopes keep the calmer patches: at
             // full strength they turned rust red on Olympus (b10, 2026-12-24).
-            float calm = q == 0u ? 0.0 : q == 4u ? 1.0 : smoothstep(150.0, 600.0, d);
+            float calm = q == 0u ? smoothstep(300.0, 900.0, d) : q == 4u ? 1.0 : smoothstep(150.0, 600.0, d);
             float cb = cure_bias * lerp(1.0, .67, calm);
             float3 rho = max(P.canopy.rgb + P.cure.rgb * cb, 0.) * lerp(drift_tint(cb), float3(1.0), calm);
             rho = lerp(rho, max(rho - .65*P.cure.rgb, float3(.071,.111,.052)),delay);

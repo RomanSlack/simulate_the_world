@@ -202,7 +202,7 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     sf_stone(u, origin, 4u, 22u, .30, thatch, fu, sun, s, covered);
     sf_stone(u, origin, 3u, 23u, .34, thatch, fu, sun, s, covered);
     sf_stone(u, origin, 2u, 24u, .22, thatch, fu, sun, s, covered);
-    float heap = .34 + .80 * smoothstep(.0, .7, thatch); // most of it lies within a span of a tuft
+    float heap = .55 + .65 * smoothstep(.0, .7, thatch); // most of it lies within a span of a tuft
     // Litter: resolved straws near the eye, their mean cover beyond.
     float near = 1.0 - smoothstep(1.6, 4.5, fu);
     // Beyond single straws the mats keep their edges: 7 cm and 9 mm lumps gather or lose litter.
