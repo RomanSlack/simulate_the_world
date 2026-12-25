@@ -291,3 +291,50 @@ fn slant_views_vs_cpu() {
         assert!(el < 0.03, "L at {h} km, pitch {pitch}: {el}");
     }
 }
+
+/// In-scatter in front of geometry close to the sun (a ridge under a low sun): the aerosol
+/// phase falls to a third within 1.5 deg of the sun, narrower than a froxel column (2.8 x
+/// 1.9 deg here), so it must be applied per pixel, not interpolated between columns.
+/// Positions sweep one column's width; reference: the CPU march (2,048 steps, same LUTs).
+#[test]
+fn near_sun_inscatter_vs_cpu() {
+    let gpu = ctx();
+    let p = AtmosphereParams::natural_present_slc();
+    let (mut g, sky) = standalone_graph(&gpu, p, W, H);
+    let h = 200.0;
+    let sun_el = 4.0;
+    let m = Model::new(&p);
+    let (up, _, _) = frame();
+    let sun = dir(sun_el, 200.0);
+    let mut worst = (0.0f64, String::new());
+    for yaw in [0.0, 0.7, 1.4, 2.1] {
+        // `setup` with the camera turned to the sun: azimuth 200 deg + yaw.
+        let vp = DMat4::perspective_infinite_reverse_rh(60f64.to_radians(), W as f64 / H as f64, 0.1) * DMat4::look_to_rh(DVec3::ZERO, dir(2.0, 200.0 + yaw), up);
+        setup(&sky, h, 2.0, sun_el, 1.0);
+        sky.lock().unwrap().frame.view_proj = vp;
+        g.run_frame(&gpu).unwrap();
+        g.finish(&gpu);
+        let luts = cpu_luts(&gpu, &g);
+        let mut q = Vec::new();
+        let mut want = Vec::new();
+        for (de, da) in [(0.0, 0.0), (-1.0, 0.0), (-2.0, 0.0), (0.0, 1.0), (-1.0, 1.5), (0.0, 3.0), (-3.0, 3.0), (0.0, 8.0)] {
+            for d_km in [10.0, 40.0] {
+                let v = dir(sun_el + de, 200.0 + da);
+                q.push(ConsumerQuery::ApInscatter { uv: uv_of(vp, v), pos: f3(v * d_km * 1e3) });
+                let (l, _) = aerial_perspective(&m, &luts, (up * (m.bottom + h)).to_array(), v.to_array(), sun.to_array(), d_km * 1e3, 2048);
+                want.push((de, da, d_km, l));
+            }
+        }
+        for (got, (de, da, d_km, l)) in probe_consumer(&gpu, &g, &q).iter().zip(&want) {
+            let e = rel(*got, *l);
+            println!("{{\"yaw\": {yaw}, \"de\": {de}, \"da\": {da}, \"d_km\": {d_km}, \"L_rel_err\": [{:.3}, {:.3}, {:.3}]}}", e[0], e[1], e[2]);
+            if max_abs(e) > worst.0 {
+                worst = (max_abs(e), format!("yaw {yaw}, {de} deg above and {da} deg beside the sun, {d_km} km"));
+            }
+        }
+    }
+    let e = gpu.take_errors();
+    assert!(e.is_empty(), "{e:?}");
+    println!("{{\"near_sun_inscatter_max_rel\": {:.4}, \"at\": \"{}\"}}", worst.0, worst.1);
+    assert!(worst.0 < 0.05, "in-scatter near the sun: {} at {}", worst.0, worst.1);
+}
