@@ -194,20 +194,27 @@ fn axes(sun: DVec3) -> (DVec3, DVec3) {
 
 /// Where a map serves a camera best: its centre, half-width and strength (0: no shadows). A
 /// centre at the camera itself puts the ground below it `h cos(sun elevation)` off, outside
-/// the map from about 48 km up.
-fn placement(camera: DVec3) -> (DVec3, f64, f64) {
+/// the map from about 48 km up. `current`: the half-width in use, kept within 5% of a step so
+/// that hovering at one does not flip the map.
+fn placement(camera: DVec3, current: Option<f64>) -> (DVec3, f64, f64) {
     let (lat, lon, h) = WGS84.ecef_to_geodetic(camera);
     if h <= FOCUS_M {
         return (camera, HALF_M, 1.0);
     }
-    let widen = (h / WIDEN_M).log2().ceil().exp2().clamp(1.0, MAX_WIDEN);
+    let step = |h: f64| (h / WIDEN_M).log2().ceil().exp2().clamp(1.0, MAX_WIDEN);
+    let kept = current.map(|c| c / HALF_M).filter(|c| (step(h / 1.05)..=step(h * 1.05)).contains(c));
+    let widen = kept.unwrap_or_else(|| step(h));
     let x = ((h - FADE_OUT_M[0]) / (FADE_OUT_M[1] - FADE_OUT_M[0])).clamp(0.0, 1.0);
     (WGS84.geodetic_to_ecef(lat, lon, FOCUS_M), HALF_M * widen, 1.0 - x * x * (3.0 - 2.0 * x))
 }
 
 /// Mapping for a camera and sun: centre snapped to whole texels in sun space.
 pub fn mapping(camera: DVec3, sun: DVec3) -> SunMapping {
-    let (camera, half_m, _) = placement(camera);
+    let (focus, half_m, _) = placement(camera, None);
+    lattice(focus, half_m, sun)
+}
+
+fn lattice(camera: DVec3, half_m: f64, sun: DVec3) -> SunMapping {
     let (axis_u, axis_v) = axes(sun);
     let texel = 2.0 * half_m / SIZE as f64;
     // Rotate the texel lattice about a nearby fixed ECEF point. A changing sun
@@ -343,7 +350,10 @@ impl ShadowPass {
 
     fn needs_build(&self, camera: DVec3, sun: DVec3, time_s: f64) -> bool {
         let Some(p) = self.pending.as_ref().or(self.published.as_ref()) else { return true };
-        let (focus, half_m, strength) = placement(camera);
+        let (focus, half_m, strength) = placement(camera, Some(p.map.half_m));
+        if strength == 0.0 && p.strength == 0.0 {
+            return false; // blank map, too high for shadows
+        }
         let off = focus - p.map.centre;
         let moved = off.dot(p.map.axis_u).abs().max(off.dot(p.map.axis_v).abs()) > half_m / 8.0;
         moved || half_m != p.map.half_m || (strength - p.strength).abs() > 0.02 || p.sun.angle_between(sun) > SUN_EPS_RAD || time_s != p.time_s
@@ -394,7 +404,9 @@ impl Pass for ShadowPass {
             let low = sun.dot(stw_planet_shape::ellipsoid::normal_from_geodetic(la, lo)) < LOW_SUN_DEG.to_radians().sin();
             let rows = SIZE / if low { LOW_SUN_FACTOR * self.settings.slices } else { self.settings.slices };
             let rows = if fast { SIZE } else { rows };
-            self.build = Some(Build { map: mapping(f.camera_ecef, sun), strength: placement(f.camera_ecef).2, rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
+            let current = self.pending.as_ref().or(self.published.as_ref()).map(|p| p.map.half_m);
+            let (focus, half_m, strength) = placement(f.camera_ecef, current);
+            self.build = Some(Build { map: lattice(focus, half_m, sun), strength, rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
         }
         if self.build.is_none() {
             return;
@@ -508,11 +520,16 @@ mod mapping_tests {
                     let x = (ground - m.centre).dot(a).abs() / m.half_m;
                     assert!(x < 0.75, "h {h} el {el}: ground at {x} of the half-width");
                 }
-                assert_eq!(placement(at(h)).2, 1.0);
+                assert_eq!(placement(at(h), None).2, 1.0);
             }
         }
-        assert_eq!(placement(at(4_000.0)), (at(4_000.0), HALF_M, 1.0));
-        assert_eq!(placement(at(1e6)).2, 0.0);
+        assert_eq!(placement(at(4_000.0), None), (at(4_000.0), HALF_M, 1.0));
+        assert_eq!(placement(at(1e6), None).2, 0.0);
+        // Hovering at a step keeps the map in use; leaving it by more than 5% does not.
+        let half = |h, now| placement(at(h), Some(now)).1;
+        assert_eq!([half(23_900.0, HALF_M), half(24_100.0, HALF_M), half(25_500.0, HALF_M)], [HALF_M, HALF_M, 2.0 * HALF_M]);
+        assert_eq!([half(24_100.0, 2.0 * HALF_M), half(23_900.0, 2.0 * HALF_M), half(22_500.0, 2.0 * HALF_M)], [2.0 * HALF_M, 2.0 * HALF_M, HALF_M]);
+        assert_eq!(half(90_000.0, HALF_M), 4.0 * HALF_M);
     }
 
     #[test]
