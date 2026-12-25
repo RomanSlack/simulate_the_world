@@ -47,7 +47,7 @@ pub fn mean_obliquity(t: Tt) -> f64 {
         -0.000_183_1,
         0.002_003_40,
         -0.000_000_576,
-        -0.000_043_4,
+        -0.000_000_043_4,
     ];
     let mut e = 0.0;
     for k in c.iter().rev() {
@@ -171,5 +171,15 @@ mod tests {
     #[test]
     fn mean_obliquity_j2000() {
         assert!((mean_obliquity(Tt(0)) / ARCSEC - 84_381.406).abs() < 1e-9);
+    }
+
+    #[test]
+    fn mean_obliquity_matches_erfa_over_the_ephemeris_span() {
+        // ERFA obl06 (IAU 2006), arcsec, at J2000.0 + (year - 2000) x 365.25 days.
+        for (year, want) in [(1550.0, 84_591.985_037), (1800.0, 84_475.062_771), (2200.0, 84_287.747_746), (2650.0, 84_077.507_917)] {
+            let t = Tt::from_jd_tt(crate::time::JD_J2000 + (year - 2000.0) * 365.25);
+            let got = mean_obliquity(t) / ARCSEC;
+            assert!((got - want).abs() < 1e-3, "{year}: {got} vs {want}");
+        }
     }
 }
