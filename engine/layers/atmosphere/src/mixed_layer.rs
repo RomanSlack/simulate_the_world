@@ -197,7 +197,9 @@ mod tests {
         assert!(dawn(0.0) > 1.4 * dawn(0.75) && dawn(0.0) > 1.4 * afternoon(0.0));
         // The humid top of the stirred air is its densest part.
         assert!(afternoon(2.25) > 1.1 * afternoon(1.0));
-        assert!(afternoon(4.0) < 0.25 * afternoon(1.0));
+        // Above it the preset's own free air, less than half as hazy.
+        let free = base.density_profile.unwrap().eval(4.0, 1).exp();
+        assert!((afternoon(4.0) / free - 1.0).abs() < 0.05 && afternoon(4.0) < 0.5 * afternoon(1.0));
     }
 
     /// Haze at the ground against IMPROVE stations in the dry interior West on days with this

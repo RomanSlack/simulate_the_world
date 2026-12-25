@@ -803,11 +803,14 @@ fn multiscatter_quadrature_is_converged() {
 /// The limits are the accuracy measured on 2026-12-24 (day sky 1 to 7% bright, haze 3 to 5% dark,
 /// zenith at -6 deg 14% bright: orders above the first are isotropic here). Hillaire's closed
 /// form on 8 x 8 directions fails the haze at sun 60, 20 and 0 and both rows at -6 deg.
+/// The reference holds the OPAC layer, so the model gets that profile too, not the preset's haze
+/// stirred to 3 km (ADR 0301): this tests the light transport, `tests/distance.rs` the profile.
 /// Rows: sun elevation, view zenith angle, azimuth from the sun, path km (0 = sky), W m-2 sr-1.
 #[test]
 fn sky_and_haze_match_the_spectral_reference() {
     use crate::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS};
-    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let clean = AtmosphereParams::natural_present_slc_clean_summer();
+    let p = AtmosphereParams { scattering_band: clean.scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(crate::params::CLEAN_SUMMER_AOD550) };
     let t = build_transmittance_lut(&p, 512, 128, 200);
     let [w, h] = MULTISCATTER_SIZE;
     let (ms, ms_a) = build_multiscatter_lut(&p, &t, w as usize, h as usize, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
