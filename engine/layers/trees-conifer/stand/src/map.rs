@@ -240,8 +240,9 @@ impl NearPlacement {
         let shade = (-far.y).clamp(-1.0, 1.0);
         let steep = ((slope - 50.0) / 7.0).clamp(0.0, 3.0);
         // The cover this cell should carry.
-        let on_rock = rock.is_some_and(|r| r.on_rock);
-        let cover = if let Some(r) = rock.filter(|r| r.on_rock) {
+        // Below about 2,280 m scrub closes over the ribs (ADR 0120, geology's `rib_scrub`): the shrubs' ground.
+        let on_rock = rock.is_some_and(|r| r.on_rock) && ground > 2_280.0;
+        let cover = if let Some(r) = rock.filter(|_| on_rock) {
             r.cover.unwrap_or(0.55 * (1.0 - r.f))
         } else if needle {
             let june = if row(2)[3] > 0.5 {
@@ -466,7 +467,7 @@ mod tests {
             }),
             albedo: Arc::new(|_| None),
             rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
-            taken: None,
+            taken: Some(Arc::new(|_| true)), // the shrubs own all ground that is not rock
         };
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
             p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()
@@ -476,5 +477,8 @@ mod tests {
         big.retain(|k, _| (O + 301..O + 501).contains(&k.0) && (O + 77..O + 277).contains(&k.1));
         assert!(small.len() > 2_000, "{} trees", small.len());
         assert_eq!(small, big);
+        // The rock's own trees stop at the scrub line: below it the shrubs draw the same lidar cover.
+        let (below, above): (Vec<_>, Vec<_>) = p.trees(FACE, O, O, 100).trees.into_iter().partition(|t| t.ground < 2_280.0);
+        assert!(below.is_empty() && !above.is_empty(), "{} trees below the scrub line, {} above", below.len(), above.len());
     }
 }
