@@ -27,7 +27,7 @@ Sagebrush, rabbitbrush, bitterbrush, snowberry and serviceberry cover the valley
 
 ## Consequences
 
-- Memory: about 20 MB for leaves and wood, 0.2 MB for the density atlas.
+- Memory: 39.5 MB for leaves and wood (1.1 million leaves, 90,000 pieces of wood; logged at start), 0.2 MB for the density atlas.
 - 19 individuals repeat. Yaw, two scales and tint hide it at 16% cover; a stand of one species may show it.
 - Cost grows with the screen area of the shrubs, not with their number: about one leaf per two pixels.
 

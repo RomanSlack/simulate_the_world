@@ -62,6 +62,10 @@ static const float3 TRANS[16] = {
     float3(0.070, 0.096, 0.004), float3(0.080, 0.080, 0.010), float3(0.050, 0.030, 0.010), float3(0.180, 0.110, 0.000),
     float3(0.120, 0.100, 0.070), float3(0.160, 0.130, 0.020), float3(0.200, 0.110, 0.100), float3(0.060, 0.060, 0.050),
     float3(0.180, 0.180, 0.150), float3(0.010, 0.000, 0.000), float3(0.030, 0.022, 0.014), float3(0.010, 0.007, 0.004) };
+// Dead leaves held inside the crown (optics lane's estimate, 24 Dec). A clean leaf alone makes a crown
+// bluer and greener than the whole crowns measured in Rush Valley, Utah (0.094 0.078 0.049).
+static const float3 DEAD = float3(0.20, 0.14, 0.08);
+static const float DEAD_IN[5] = { 0.75, 0.35, 0.40, 0.15, 0.15 }; // share of the leaves no sky reaches, UNVERIFIED
 // The leaf's lower side over its upper side (bitterbrush and serviceberry are pale below).
 static const float UNDER[16] = { 1.05, 1.0, 1.7, 1.35, 1.4, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.8, 1.0 };
 // Colour a leaf turns to.
@@ -201,17 +205,25 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     float3 fk = floor(l.p * 24.0);
     float u = 0.55 * rnd3(uint(int(fk.x) * 73856093 ^ int(fk.y) * 19349663 ^ int(fk.z) * 83492791), id.x).x + 0.45 * h.y;
     float lit = smoothstep(-0.16, 0.16, clear - (0.07 + 0.86 * u));
-    float single = saturate(1.4 - 0.25 * s2);
-    o.light = float4(lerp(clear, lit, 0.25 + 0.6 * single), pow(sky, thick > 0.0 ? clamp(thick, 0.6, 1.8) : 1.0), zr, float(kind));
+    // one drawn leaf stands for s2: it keeps their mean and 1/sqrt(s2) of one leaf's deviation
+    float dev = 1.0 / sqrt(max(s2, 1.0));
+    o.light = float4(lerp(clear, lit, 0.85 * dev), pow(sky, thick > 0.0 ? clamp(thick, 0.6, 1.8) : 1.0), zr, float(kind));
 
     float turn = saturate((season.y * 1.3 - h.z) * 4.0);
     float age = h.y - 0.5;
-    float3 tone = tint.rgb * float3(1.0 + 0.30 * age, 1.0 + 0.16 * age, 1.0 - 0.10 * age) * (0.80 + 0.40 * h.z);
+    float3 tone = tint.rgb * lerp(1.0, float3(1.0 + 0.30 * age, 1.0 + 0.16 * age, 1.0 - 0.10 * age) * (0.80 + 0.40 * h.z), dev);
     o.refl = lerp(REFL[kind], TURNED[kind], turn) * tone;
     o.trans = lerp(TRANS[kind], TURNED[kind] * 0.4, turn) * tone;
-    if (kind < 5u && h.z < 0.025)
-        o.refl = float3(0.27, 0.19, 0.11) * tone; // a few dead leaves hang on
-    o.more = float4(UNDER[kind], h.y, W, single);
+    if (kind < 5u)
+    {
+        // the share falls from the shaded inside to the lit shoot tips
+        float inner = 1.0 - smoothstep(0.10, 0.75, sky);
+        float dead = 0.03 + DEAD_IN[kind] * inner;
+        float is_dead = lerp(dead, frac(h.y * 61.7 + h.x * 13.3) < dead ? 1.0 : 0.0, dev);
+        o.refl = lerp(o.refl, DEAD * tone, is_dead);
+        o.trans *= 1.0 - 0.8 * is_dead;
+    }
+    o.more = float4(UNDER[kind], h.y, W, dev);
     if (caster)
         p *= CASTER_SQUASH;
     float3 w = sway(pos.xyz + to_world(q, p), p.z);
@@ -223,15 +235,20 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     return o;
 }
 
-float3 light_leaf(VOut i, float3 n, float3 refl, float3 trans, float relief, out float direct_share)
+float3 light_leaf(VOut i, float3 n, float3 refl, float3 trans, float relief, float dev, out float direct_share)
 {
     float3 v = -normalize(i.wp);
     float3 l = F.sun.xyz;
     float nl = dot(n, l);
+    // mean cosine on the lit and on the far side of the leaves seen, for leaves facing every way
+    // equally (Lambert spheres; a: angle between sun and eye)
+    float ca = clamp(dot(l, v), -1.0, 1.0), a = acos(ca), sa = sqrt(1.0 - ca * ca);
+    float front = lerp(0.2122 * (sa + (3.14159 - a) * ca), saturate(nl), dev);
+    float back = lerp(0.2122 * (sa - a * ca), saturate(-nl), dev);
     float3 hv = normalize(l + v);
     float gloss = i.light.w < 0.5 ? 0.015 : (i.light.w < 4.5 ? 0.035 : 0.01);
     float spec = gloss * pow(saturate(dot(n, hv)), 14.0) * saturate(nl);
-    float3 direct = F.sun_w.rgb * i.light.x * relief * (refl * saturate(nl) + trans * saturate(-nl) + spec);
+    float3 direct = F.sun_w.rgb * i.light.x * relief * (refl * front + trans * back + spec * dev);
     // light that already met leaves and the pale ground reaches into the shade
     float3 rt = refl + trans;
     float open = i.light.y;
@@ -253,7 +270,7 @@ float4 shade(VOut i, float rib)
     n = below ? -n : n;
     float3 refl = i.refl * (below ? i.more.x : 1.0) * (1.0 + 0.25 * rib);
     float share;
-    float3 c = light_leaf(i, n, refl, i.trans * (1.0 - 0.4 * rib), 1.0, share);
+    float3 c = light_leaf(i, n, refl, i.trans * (1.0 - 0.4 * rib), 1.0, i.more.w, share);
     return float4(c, 1.0 + share);
 }
 
@@ -415,6 +432,6 @@ float4 wood_fs(VOut i) : SV_Target0
     }
     float3 n = normalize(n0 * sqrt(1.0 - x * x) + ac * (x + tilt));
     float share;
-    float3 c = light_leaf(i, n, refl, float3(0.0, 0.0, 0.0), relief, share);
+    float3 c = light_leaf(i, n, refl, float3(0.0, 0.0, 0.0), relief, 1.0, share);
     return float4(c, 1.0 + share);
 }

@@ -7,8 +7,8 @@ description = "Steppe shrub stills at the keys (frame = 100 t), layers/shrubs/to
 kind = "fly"
 name = "views"
 key = [
-  # s0: half a metre to two, valley floor (ground 1312.05 m)
-  { t = 0.0, position = [40.701214, -111.858794, 1313.15], heading_deg = 156, pitch_deg = -30, roll_deg = 0.0, fov_y_deg = 18 },
+  # s0: a sagebrush at 1.3 m, valley floor (ground 1312.05 m)
+  { t = 0.0, position = [40.701200, -111.858775, 1312.95], heading_deg = 134, pitch_deg = -20, roll_deg = 0.0, fov_y_deg = 40 },
   # s1: 2 to 10 m
   { t = 2.0, position = [40.701214, -111.858794, 1313.65], heading_deg = 156, pitch_deg = -22, roll_deg = 0.0, fov_y_deg = 45 },
   # s2: the plain
