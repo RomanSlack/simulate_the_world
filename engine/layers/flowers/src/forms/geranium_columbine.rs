@@ -366,7 +366,7 @@ pub fn flower(w: Which, addr: [u32; 3], seed: u32, stem_k: u32, i: u32) -> Flowe
         blade_m: mix(p.blade, y[0]),
         stamen_m: mix(p.stamen, y[1]),
         // one plant, one colour
-        blue: w == Colorado && h(addr, seed, 0x626c, 0)[0] % BLUE_IN == 0,
+        blue: w == Colorado && h(addr, seed, 0x626c, 0)[0].is_multiple_of(BLUE_IN),
     }
 }
 
@@ -423,6 +423,8 @@ mod tests {
     use super::*;
     use std::f32::consts::TAU;
     const N: u32 = 2000;
+    /// Marking squares is slow without optimisation; 1,000 plants settle the mean to 1%.
+    const PLANTS: u32 = 1000;
     fn at(q: u32) -> [u32; 3] {
         [q * 131 + 7, q * 57 + 1000, 2]
     }
@@ -503,8 +505,8 @@ mod tests {
     fn far_means_match_the_plants() {
         let mut off = vec![];
         for w in ALL {
-            let v: Vec<[f32; 2]> = (0..N).map(|q| hidden(w, at(q + 50_000))).collect();
-            let m: [f32; 2] = std::array::from_fn(|i| v.iter().map(|x| x[i]).sum::<f32>() / N as f32);
+            let v: Vec<[f32; 2]> = (0..PLANTS).map(|q| hidden(w, at(q + 50_000))).collect();
+            let m: [f32; 2] = std::array::from_fn(|i| v.iter().map(|x| x[i]).sum::<f32>() / PLANTS as f32);
             println!("{w:?} hides [{:.4}, {:.4}], cover at 1 per m2 {:.3}, mean {:?}", m[0], m[1], cover(w, 1.0), mean_reflectance(w));
             let have = HIDES_M2[w as usize];
             for i in 0..2 {
@@ -572,7 +574,8 @@ mod tests {
     #[test]
     fn flowers_stay_in_the_measured_ranges() {
         // A Utah Flora 1987: petal or sepal, spur, blade (m), and which way the flower faces
-        let t: [([f32; 2], [f32; 2], [f32; 2], f32); 5] = [
+        type Row = ([f32; 2], [f32; 2], [f32; 2], f32);
+        let t: [Row; 5] = [
             ([0.012, 0.026], [0.0; 2], [0.0; 2], 1.0),
             ([0.012, 0.022], [0.0; 2], [0.0; 2], 1.0),
             ([0.020, 0.040], [0.030, 0.073], [0.012, 0.023], 1.0),
