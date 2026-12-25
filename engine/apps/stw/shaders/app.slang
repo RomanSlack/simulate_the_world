@@ -1150,9 +1150,10 @@ float4 resolve_surface(VsOut i)
         float4 micro = mm.w >= 0.0 ? micro_surface.Load(int3(px,0)) : float4(ns,0.);
         float relief = micro.w * saturate(dot(ns,normalize(-p)));
         float pool = smoothstep(.18,.50,-basin - .28 * grit + .6 * (wet-1.0) + clamp(44.0 * relief,-.38,.22));
-        // Puddles shrink with the water, long before the ground pales.
-        float film = (.24 + .76 * pool) * smoothstep(.97,.999,dot(ns,up)) * wet * max(rp.shower.x, water.y) * exposed
+        float film = (.24 + .76 * pool) * smoothstep(.97,.999,dot(ns,up)) * wet * exposed
                    * (1.0 - .86 * grass_cov) * (1.0 - smoothstep(.035,.16,footprint));
+        // Puddles shrink with the water, long before the ground pales.
+        film *= max(rp.shower.x, water.y);
         if (film > .001)
         {
             float3 eye = normalize(-p);
