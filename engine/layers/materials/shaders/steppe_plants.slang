@@ -23,8 +23,8 @@ struct PlantFrame
     float4 steppe_sage;
     float4 steppe_sun_w;   // w: radians per pixel
     float4 steppe_sky_w;
-    uint4 first[4];        // first instance of each bucket
-    uint4 cap[4];
+    uint4 first[5];        // first instance of each bucket
+    uint4 cap[5];
 };
 
 struct Inst
@@ -53,9 +53,10 @@ float smooth01(float a, float b, float x)
 #include "include/steppe_place.slang"
 
 static const uint SHRUB_BUCKETS = 10u; // 16 to 8192 elements
-static const uint TUFT_BUCKETS = 6u;   // 8 to 256
+static const uint TUFT_BUCKETS = 10u;  // 8 to 4096
 static const float SHRUB_THIN = 0.30;  // footprint (m) from which fewer, larger plants stand for all
-static const float TUFT_THIN = 0.07;
+static const float TUFT_THIN = 0.06;
+static const float TUFT_THIN_M = 450.0; // and from this distance, for long lenses
 // The leaves of a bunchgrass reach about this share of the height ADR 0103 gives it (its culms);
 // at full height a drawn field hid the sagebrush the march always puts in front.
 static const float2 TUFT_LEAVES = float2(0.62, 0.85);
@@ -98,6 +99,8 @@ void cull_cs(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID)
     float drawn = (shrub ? shrubs_drawn(f, dist) * smooth01(F.steppe_sage.x, F.steppe_sage.y, dist) : tufts_drawn(f, dist))
         * smooth01(F.steppe_up.w, F.steppe_sun.w, dist);
     float thin = (shrub ? SHRUB_THIN : TUFT_THIN) / max(f, 1e-4);
+    if (!shrub)
+        thin = min(thin, TUFT_THIN_M / dist);
     float keep = drawn * min(1.0, thin * thin);
     float rank = half01(pcg3d(pl.r).x);
     if (rank >= keep)
@@ -114,7 +117,7 @@ void cull_cs(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID)
         return;
 
     float px = hm / max(f, 1e-5);
-    float n = shrub ? clamp(0.55 * px * px, 16.0, 8192.0) : clamp(0.14 * px * px, 8.0, 256.0);
+    float n = shrub ? clamp(0.55 * px * px, 16.0, 8192.0) : clamp(0.20 * px * px, 8.0, 4096.0);
     uint b = shrub ? uint(clamp(ceil(log2(n / 16.0)), 0.0, float(SHRUB_BUCKETS - 1u)))
                    : SHRUB_BUCKETS + uint(clamp(ceil(log2(n / 8.0)), 0.0, float(TUFT_BUCKETS - 1u)));
 
@@ -246,7 +249,7 @@ VOut plant_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] float4 foot_h, [
         float deep = c == 0u ? 0.55 : 1.0;
         lit *= deep;
         sky = (0.40 + 0.60 * inside) * lerp(0.35, 1.0, smooth01(0.0, 0.7, rise)) * deep;
-        refl *= 1.30 * (0.80 + 0.40 * h2.y);
+        refl *= 1.25 * (0.80 + 0.40 * h2.y);
         thru = 0.10;
     }
     else
@@ -266,14 +269,16 @@ VOut plant_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] float4 foot_h, [
         float rise = saturate(p.z / hm);
         lit = lerp(0.42, 1.0, rise) * (0.75 + 0.5 * h3.x);
         sky = lerp(0.40, 1.0, rise);
-        refl *= 0.98 * (0.82 + 0.36 * h3.y);
+        refl *= 0.93 * (0.82 + 0.36 * h3.y);
         thru = 0.30;
     }
     float nl = dot(nrm, sun);
     float3 direct = F.steppe_sun_w.rgb * refl * (lit * (max(nl, 0.0) + thru * max(-nl, 0.0)) + 0.03);
-    float3 shade = direct + F.steppe_sky_w.rgb * refl * (sky * (0.7 + 0.3 * nrm.z));
+    float3 amb = F.steppe_sky_w.rgb + F.steppe_sun_w.rgb * (BOUNCE * max(sun.z, 0.0));
+    float3 shade = direct + amb * refl * (sky * (0.7 + 0.3 * nrm.z));
     float3 yy = float3(0.25, 0.6, 0.15);
-    o.shade = float4(shade, 1.0 + saturate(dot(direct, yy) / max(dot(shade, yy), 1e-8)));
+    // a fifth less than the whole: a cloud that hides the sun lights the plants itself, as grass has it
+    o.shade = float4(shade, 1.0 + 0.8 * saturate(dot(direct, yy) / max(dot(shade, yy), 1e-8)));
     float3 w = foot_h.xyz + ex * p.x + ey * p.y + up * p.z;
     o.pos = grown <= 0.0 ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
     return o;

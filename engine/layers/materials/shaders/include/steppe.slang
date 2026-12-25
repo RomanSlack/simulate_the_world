@@ -335,8 +335,9 @@ SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, floa
     float phase = 0.6667 * (sqrt(1.0 - ca * ca) + (3.14159 - acos(ca)) * ca) / 3.14159;
     float g = max(-dot(v, n), 0.004);
     float2 lc = crown_light(g, sl, phase), lt = tuft_light(g, sl, phase);
-    float3 crown_c = sage * float3(0.96, 0.985, 0.93) * (ws * lc.x + wk * lc.y) / den;
-    float3 tuft_c = straw * float3(0.95, 0.97, 0.94) * (ws * lt.x + wk * lt.y) / den;
+    float3 amb = wk + ws * (BOUNCE * sl);
+    float3 crown_c = sage * float3(0.92, 0.945, 0.89) * (ws * lc.x + amb * lc.y) / den; // times the plants' mean tone
+    float3 tuft_c = straw * float3(0.90, 0.92, 0.89) * (ws * lt.x + amb * lt.y) / den;
 
     // who is seen: sagebrush stands higher, so a skimming view meets more of it
     float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
@@ -390,7 +391,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float fs = 1.0 - exp(-shr * (0.35 + 0.45 * cot) * 0.50);
     float ft = 1.0 - exp(-grs * (0.10 + 0.17 * cot) * 8.0);
     if (F.steppe_ij.w == 2u)
-        return under_plants(p, n0, n, f, known, shr, grs, soil, straw, sage);
+        return under_plants(p, n0, n, f, known, shr, grs, soil * lerp(0.88, 0.70, pan), straw, sage);
     float3 toward = normalize(-v - up * dot(-v, up) + up * 2.2);
 
     Lattice la = lattice_of(false), lb = lattice_of(true);

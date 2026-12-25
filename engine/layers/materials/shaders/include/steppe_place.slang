@@ -186,6 +186,9 @@ float tufts_drawn(float f, float dist)
 }
 
 static const float SOIL_SKY = 0.75;
+// Light off the sunlit ground reaching a plant, per unit of sun on level ground. The resolve takes this
+// much out of a tree's ambient light under a cloud (app.slang, trees_surface), so it has to be in it.
+static const float BOUNCE = 0.172;
 
 // Vertical optical depth of the drawn plants along a ray that falls at cotangent `cot`: sagebrush
 // and tussocks. This and the two functions below are fitted to bench/tools/steppe_mean.py, which

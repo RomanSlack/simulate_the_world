@@ -21,9 +21,9 @@ const INSTS: ResourceId = ResourceId::Shared("materials.plants_instances");
 pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 
 /// Elements of the largest plant of each bucket (sagebrush, then tussocks) and room for plants.
-const BUCKETS: [(u32, u32); 16] = [
+const BUCKETS: [(u32, u32); 20] = [
     (16, 300_000), (32, 90_000), (64, 50_000), (128, 24_000), (256, 12_000), (512, 6_000), (1024, 3_000), (2048, 1_500), (4096, 900), (8192, 600),
-    (8, 420_000), (16, 160_000), (32, 110_000), (64, 70_000), (128, 40_000), (256, 30_000),
+    (8, 420_000), (16, 160_000), (32, 110_000), (64, 70_000), (128, 40_000), (256, 24_000), (512, 12_000), (1024, 6_000), (2048, 3_000), (4096, 1_500),
 ];
 const INST_BYTES: u64 = 32;
 /// Cells per side of a tile (one workgroup).
@@ -47,8 +47,8 @@ struct PlantFrame {
     steppe_sage: [f32; 4],
     steppe_sun_w: [f32; 4],
     steppe_sky_w: [f32; 4],
-    first: [u32; 16],
-    cap: [u32; 16],
+    first: [u32; 20],
+    cap: [u32; 20],
 }
 
 struct Shared {
@@ -68,7 +68,7 @@ pub struct Plants {
     args: wgpu::Buffer,
 }
 
-fn first() -> [u32; 16] {
+fn first() -> [u32; 20] {
     let mut at = 0;
     BUCKETS.map(|b| {
         at += b.1;
@@ -241,7 +241,7 @@ impl Plants {
     }
 
     /// Plants drawn per bucket in the last frame. Blocking; for measurements only.
-    pub fn counts(&self, gpu: &GpuContext) -> [u32; 16] {
+    pub fn counts(&self, gpu: &GpuContext) -> [u32; 20] {
         use wgpu::BufferUsages as B;
         let read = buffer(gpu, "materials.plants_read", self.args.size(), B::MAP_READ | B::COPY_DST);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -316,7 +316,7 @@ impl Pass for DrawPass {
         e.set_pipeline(&sh.draw);
         e.set_bind_group(0, &*bind, &[]);
         // the largest plants first: they are nearest and hide the rest
-        for b in (0..10).rev().chain((10..16).rev()) {
+        for b in (0..10).rev().chain((10..20).rev()) {
             let at = first()[b] as u64 * INST_BYTES;
             e.set_vertex_buffer(0, insts.slice(at..at + BUCKETS[b].1 as u64 * INST_BYTES));
             e.draw_indirect(args, b as u64 * 16);
