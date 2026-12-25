@@ -203,7 +203,7 @@ mod tests {
     fn no_steps_across_bends_and_ends_and_same_bits() {
         let l = bent(20.0);
         for y in [-399.0, -310.0, -3.0, 0.0, 2.0, 31.99, 58.0, 61.0, 331.0, 399.0] {
-            let mut last = None;
+            let mut last: Option<f32> = None;
             for k in 0..7200 {
                 let s = Site::flat(f64::from(k) * 0.025 - 90.0, y, [0.3, 0.0], Ground::Till);
                 let h = raw_at(&s, &[&l], HALF, SEED);
@@ -213,7 +213,7 @@ mod tests {
             }
         }
         for x in [-30.0, -9.0, -2.0, 5.0, 20.0] {
-            let mut last = None;
+            let mut last: Option<f32> = None;
             for k in 0..34000 {
                 let h = raw_at(&Site::flat(x, f64::from(k) * 0.025 - 425.0, [0.3, 0.0], Ground::Till), &[&l], HALF, SEED);
                 if let Some(p) = last { assert!((h - p).abs() < 0.04f32, "{x} {k}: {p} {h}"); }
@@ -263,7 +263,15 @@ mod tests {
             near[y * n + x] = weight_at(&s, &refs);
             if near[y * n + x] > 0.0 {
                 full[y * n + x] += raw_at(&s, &refs, HALF, SEED);
-                zero[y * n + x] += relief_at(&s, &refs, HALF, SEED).dh;
+            }
+        } }
+        // `zero_mean` for a whole grid: each 32 m cell's mean taken once, over all its points.
+        for y in 0..n / 32 * 32 { for x in 0..n / 32 * 32 {
+            let (cx, cy) = (x / 32 * 32, y / 32 * 32);
+            if x == cx && y == cy {
+                let m: f32 = (0..1024).map(|k| (cy + k / 32) * n + cx + k % 32).map(|k| full[k] - c[k]).sum::<f32>() / 1024.0;
+                let k = |t: usize| { let t = (t as f32 + 0.5) / 32.0; 30.0 * t * t * (1.0 - t) * (1.0 - t) };
+                for b in 0..32 { for a in 0..32 { zero[(cy + b) * n + cx + a] = full[(cy + b) * n + cx + a] - m * k(a) * k(b); } }
             }
         } }
         let put = |n: &str, h: &[f32]| std::fs::write(format!("{dir}/{n}"), h.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();

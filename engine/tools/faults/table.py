@@ -18,22 +18,18 @@ from scan import DIRS, tile
 FACE, KT, BLUR, STEP, x = .70, 8.0, 10.6, 20.0, np.arange(-45, 46.0)
 G = lambda u, s: u * .5 * (1 + erf(u / s / 2 ** .5)) + s * np.exp(-u * u / 2 / s / s) / (2 * np.pi) ** .5
 s = (2 * KT + BLUR ** 2) ** .5
-FITS = []
-for H, foot in [(H, f) for H in np.arange(.5, 36, .5) for f in (-8, 0, 8)]:   # traces are drawn to about 8 m
-    l = max(H / FACE, 1)
-    r = -H * (G(x - foot + l, s) - G(x - foot, s)) / l
-    A = np.c_[np.ones(len(x)), x]
-    FITS.append((H, r, A, np.linalg.pinv(A)))
+A = np.c_[np.ones(len(x)), x]
+OUT = np.eye(len(x)) - A @ np.linalg.pinv(A)           # takes the far slope out
+HF = [(H, f) for H in np.arange(.5, 36, .5) for f in (-8, 0, 8)]   # traces are drawn to about 8 m
+RUN = lambda H: max(H / FACE, 1)
+FITS = np.array([-H * (G(x - f + RUN(H), s) - G(x - f, s)) / RUN(H) for H, f in HF]) @ OUT
 
 
 def offset(z):
-    e = []
-    for H, r, A, P in FITS:
-        q = z - r
-        e.append(np.sum((q - A @ (P @ q)) ** 2))
-    e0 = np.sum((z - FITS[0][2] @ (FITS[0][3] @ z)) ** 2)
+    z = OUT @ z
+    e = np.sum((z - FITS) ** 2, 1)
     k = int(np.argmin(e))
-    return FITS[k][0] if e[k] < .7 * e0 else 0.0
+    return HF[k][0] if e[k] < .7 * np.sum(z * z) else 0.0
 
 
 if __name__ == "__main__":
