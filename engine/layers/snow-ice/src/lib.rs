@@ -15,7 +15,7 @@ pub mod tracks;
 pub mod pass;
 
 pub use field::{FieldSample, SnowField, field_dir};
-pub use pass::{Emergent, GROUND, PASS_NAME, SURFACE, SnowFrameInput, SnowIce};
+pub use pass::{Emergent, FieldGpu, GROUND, PASS_NAME, SURFACE, SnowFrameInput, SnowIce};
 
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3, octave_seed3};

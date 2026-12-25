@@ -52,7 +52,9 @@ impl ContextDesc {
     }
 }
 
-/// The device every layer records into. Created once.
+/// The device every layer records into. Created once; a clone is the same device and queue, for
+/// another thread.
+#[derive(Clone)]
 pub struct GpuContext {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
