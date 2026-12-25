@@ -723,8 +723,6 @@ pub struct Engine {
     pub materials: Option<stw_materials::Materials>,
     /// geology-0001 rock placement when `--rock`.
     pub geology: Option<stw_geology::Geology>,
-    /// Boulders and loose stones near the camera (ADR 0093), `STW_TALUS=0` disables.
-    pub talus: Option<stw_geology::Talus>,
     /// Debug: 1 the resolve shows the rock cover (`--rock-debug`), 2 dithered cover and
     /// fraction for counting (`--rock-coverage`).
     pub rock_debug: u32,
@@ -859,17 +857,6 @@ impl Engine {
         let river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
-        // The rock field feeds both the stones drawn into terrain's targets and geology.rock.
-        let rock_dir = stw_geology::RockField::default_dir();
-        let rock_field = d.rock.then(|| stw_geology::RockField::open(&rock_dir).map(std::rc::Rc::new));
-        let talus = match &rock_field {
-            Some(Ok(f)) if std::env::var("STW_TALUS").as_deref() != Ok("0") => {
-                let t = stw_geology::Talus::new(gpu, &mut graph, f.clone(), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT);
-                graph.set_timing_group(stw_geology::TALUS_PASS, "geology.talus");
-                Some(t)
-            }
-            _ => None,
-        };
         graph.add_pass(Box::new(TerrainBridge));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
@@ -1061,8 +1048,9 @@ impl Engine {
         });
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
         let mut runoff_field = None;
-        let geology = if let Some(field) = rock_field {
-            match field {
+        let geology = if d.rock {
+            let dir = stw_geology::RockField::default_dir();
+            match stw_geology::RockField::open(&dir) {
                 Ok(field) => {
                     let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
@@ -1071,7 +1059,7 @@ impl Engine {
                     Some(g)
                 }
                 Err(e) => {
-                    eprintln!("stw: WARNING --rock disabled: rock field {}: {e} (layers/geology/tools/build_rock.py)", rock_dir.display());
+                    eprintln!("stw: WARNING --rock disabled: rock field {}: {e} (layers/geology/tools/build_rock.py)", dir.display());
                     None
                 }
             }
@@ -1138,7 +1126,7 @@ impl Engine {
                 crate::runoff::entrances(&terrain, &l.region, &r.rivers, d.lakes.unwrap_or(6)),
             _ => Vec::new(),
         };
-        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_deref(), lakes.as_ref().map(|l| l.region.as_ref()),
+        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_ref(), lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
         if let (Some(r), Some(b)) = (&rivers, &blocks) {
             r.set_obstacles(gpu, b.obstacles());
@@ -1292,7 +1280,6 @@ impl Engine {
             } else { LiveWeather::default() },
             materials,
             geology,
-            talus,
             rock_debug: 0,
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
@@ -1671,11 +1658,6 @@ impl Engine {
         let vp = view_proj_rte_f64(&cam);
         if let Some(blocks) = &self.blocks {
             blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
-        }
-        if let Some(t) = &self.talus {
-            let ground = |f, i, j| self.terrain.height_at_key(f, i, j, glam::DVec2::ZERO, 25);
-            let sky = [look.sky[0], look.sky[1], look.sky[2], look.ambient];
-            t.set_frame(gpu, cam.pos, vp, look.sun.as_vec3().extend(look.sun_intensity).to_array(), sky, &ground, 8);
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
