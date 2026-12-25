@@ -170,10 +170,11 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     float2 g0, g1, g2, g3, g4;
     float wide = sf_noise(u, origin, 9u, 11u, g0);      // 1.2 m
     float patch = sf_noise(u, origin, 7u, 12u, g1);     // 0.3 m
-    float lump = sf_noise(u, origin, 5u, 13u, g2);      // 7 cm
     float k5 = 1.0 - smoothstep(8.0, 20.0, fu), k2 = 1.0 - smoothstep(1.0, 2.6, fu), k0 = 1.0 - smoothstep(.25, .7, fu);
-    float crumb = 0.0, grain = 0.0;
-    g3 = g4 = float2(0.0);
+    float lump = 0.0, crumb = 0.0, grain = 0.0;
+    g2 = g3 = g4 = float2(0.0);
+    if (k5 > 0.0 || !cut(64u))
+        lump = sf_noise(u, origin, 5u, 13u, g2);        // 7 cm
     if (k2 > 0.0)
     {
         crumb = sf_noise(u, origin, 2u, 14u, g3);       // 9 mm

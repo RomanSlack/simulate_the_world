@@ -429,6 +429,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    if (rp.scale.w > 1.5) // TEMP counting: 2 pixels blades fill, 3 pixels a near tree fills
+        return float4((rp.scale.w > 2.5 ? (tr.a >= 1.0 && gb.r < .5) : gb.r >= .98) ? 0.3 : 0.0, 0.0, 0.0, 1.0).xxxw * float4(rp.scale.rgb, 1.0);
     // A pixel beside a blade shares its depth quad, so every normal and ray there is the blade's.
     bool by_blade = gb.r > 0.0;
     if (!by_blade && gb.a > 0.0)
