@@ -308,9 +308,6 @@ impl NearPlacement {
             out
         })
         .concat();
-        if shape {
-            crowns::grow(&mut trees, n, axes_at);
-        }
         Window { face, i0, j0, n, trees }
     }
 
