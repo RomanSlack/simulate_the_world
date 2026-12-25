@@ -80,6 +80,8 @@ pub struct EmergentFrame {
 }
 
 pub const PASS_PLACE: &str = "grass.place";
+/// trees-broadleaf's output: alpha at least 1 where a near tree or shrub is drawn.
+const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const PASS_CANOPY: &str = "grass.canopy";
 pub const PASS_DRAW: &str = "grass.draw";
 pub const TIMING_GROUP: &str = "grass";
@@ -240,6 +242,8 @@ struct Shared {
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
+    trees: bool,
+    no_trees: wgpu::Texture,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
     /// STW_GRASS_AA=0 restores opaque v11 blades.
@@ -352,9 +356,10 @@ impl Grass {
     /// Adds `grass.place`, `grass.canopy` and `grass.draw` to `graph`. Register after the
     /// pass that writes [`SURFACE`] and `vis.depth` (the app's terrain bridge) and before
     /// anything that reads them. `field`: ecology's community field (None: the steppe
-    /// profile everywhere). `width` x `height`: the frame size, for [`GRASS_SURFACE`].
+    /// profile everywhere). `width` x `height`: the frame size, for [`GRASS_SURFACE`]. `trees`:
+    /// `trees_broadleaf.surface` is in the graph and drawn before (its pixels get no canopy).
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, terrain: Arc<Terrain>, field: Option<CommunityField>, opts: GrassOpts) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, terrain: Arc<Terrain>, field: Option<CommunityField>, trees: bool, opts: GrassOpts) -> Self {
         use wgpu::util::DeviceExt;
         let d = &gpu.device;
         graph.import_texture(
@@ -423,6 +428,8 @@ impl Grass {
             opts,
             frame_buf,
             order: order::ClumpOrder::new(gpu, std::env::var("STW_GRASS_ORDER").ok().and_then(|v| v.parse().ok()).unwrap_or(1)),
+            trees,
+            no_trees: tex(gpu, "grass.no_trees", 1, 1, wgpu::TextureFormat::Rgba16Float), // zeros: no tree
             heights: tex(gpu, "grass.heights", GRID, GRID, wgpu::TextureFormat::R32Float),
             eco_near: tex(gpu, "grass.eco_near", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
             eco_far: tex(gpu, "grass.eco_far", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
@@ -925,7 +932,7 @@ impl PlacePass {
 }
 
 /// Bind group entries by binding number, for whatever an entry point's layout declares.
-fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 7], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
+fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 8], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
     let r = ctx.resources;
     let mut out = Vec::new();
     for &b in wanted {
@@ -946,6 +953,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
             16 => wgpu::BindingResource::TextureView(&views[6]),
             17 => s.order.order.as_entire_binding(),
+            18 => wgpu::BindingResource::TextureView(if s.trees { r.view(TREES_SURFACE) } else { &views[7] }),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -955,13 +963,13 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
 
 /// The views by binding. `depth`: whether the pass reads `vis.depth` (placement does not and must
 /// not touch it: the frame graph would see an undeclared read).
-fn views(s: &Shared, ctx: &PassContext, depth: bool) -> [wgpu::TextureView; 7] {
+fn views(s: &Shared, ctx: &PassContext, depth: bool) -> [wgpu::TextureView; 8] {
     let depth = if depth {
         ctx.resources.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
     } else {
         s.heights.create_view(&Default::default())
     };
-    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default()), s.wet.create_view(&Default::default()), s.far.create_view(&Default::default())]
+    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default()), s.wet.create_view(&Default::default()), s.far.create_view(&Default::default()), s.no_trees.create_view(&Default::default())]
 }
 
 impl Pass for PlacePass {
@@ -1059,7 +1067,7 @@ impl Pass for CanopyPass {
         PassDesc {
             name: PASS_CANOPY,
             kind: PassKind::Raster(RasterTargets { color: CANOPY_TARGETS, depth: None }),
-            reads: &[VIS_DEPTH, EMERGENT],
+            reads: if self.shared.borrow().trees { &[VIS_DEPTH, EMERGENT, TREES_SURFACE] } else { &[VIS_DEPTH, EMERGENT] },
             writes: &[VIS_DEPTH],
             max_dispatches: 1,
         }
@@ -1074,7 +1082,7 @@ impl Pass for CanopyPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12, 15]),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12, 15, 18]),
             });
             self.bind = Some((ctx.generation, bg));
         }
