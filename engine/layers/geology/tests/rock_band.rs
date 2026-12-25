@@ -6,7 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const N: usize = 160;
+const N: usize = 80;
+/// Samples per cell of N, each way: the grains (rock_grain.slang, 1 to 4 mm) are averaged, not
+/// picked at points 2.5 mm apart, where they counted as relief of 1 to 2 cm.
+const FINE: usize = 5;
 const OLD: u32 = 256; // RF_OFF_CM
 
 fn build() -> PathBuf {
@@ -30,13 +33,16 @@ fn build() -> PathBuf {
 }
 
 /// Slope inside the block faces at 1 to 2 cm (both directions; the median, so block edges do not
-/// count) and mean luminance, over three walls sampled every 2.5 mm.
+/// count) and mean luminance, over three walls sampled every 0.5 mm and averaged over 2.5 mm.
 fn look(exe: &Path, footprint: f32, bits: u32) -> (f64, f64) {
     let (mut slopes, mut lum) = (vec![], 0.0);
     for at in [["3.1", "-40"], ["120", "7"], ["-55", "210"]] {
-        let o = Command::new(exe).args([&footprint.to_string(), "0.0025", &N.to_string(), &bits.to_string()]).args(at).output().unwrap();
+        let o = Command::new(exe).args([&footprint.to_string(), "0.0005", &(N * FINE).to_string(), &bits.to_string()]).args(at).output().unwrap();
         let v: Vec<f64> = o.stdout.chunks_exact(4).map(|b| f64::from(f32::from_le_bytes(b.try_into().unwrap()))).collect();
-        assert_eq!(v.len(), 4 * N * N);
+        let m = N * FINE;
+        assert_eq!(v.len(), 4 * m * m);
+        let at = |x: usize, y: usize, c: usize| (0..FINE * FINE).map(|k| v[4 * ((y * FINE + k / FINE) * m + x * FINE + k % FINE) + c]).sum::<f64>();
+        let v: Vec<f64> = (0..4 * N * N).map(|k| at(k / 4 % N, k / 4 / N, k % 4) / (FINE * FINE) as f64).collect();
         lum += v.iter().skip(2).step_by(4).sum::<f64>() / (3 * N * N) as f64;
         for c in 0..2 {
             let mean = |x: usize, y: usize, b: usize| (0..b * b).map(|k| v[4 * ((y + k / b) * N + x + k % b) + c]).sum::<f64>() / (b * b) as f64;
