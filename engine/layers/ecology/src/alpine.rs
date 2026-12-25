@@ -52,7 +52,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 /// Box mean of radius `r` cells, edges clamped (summed rows, then columns).
 fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
     let line = |get: &dyn Fn(usize) -> f32| -> Vec<f32> {
-        let mut sum = (0..=2 * r).map(|k| get(k.saturating_sub(r)) as f64).sum::<f64>();
+        let mut sum = (0..=2 * r).map(|k| get(k.saturating_sub(r).min(n - 1)) as f64).sum::<f64>();
         (0..n)
             .map(|i| {
                 let v = sum / (2 * r + 1) as f64;
@@ -71,7 +71,7 @@ fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
         .map(|s| {
             let row = |y: usize| &rows[y * n + s * W..y * n + ((s + 1) * W).min(n)];
             let mut sum = [0.0f64; W];
-            (0..=2 * r).for_each(|k| sum.iter_mut().zip(row(k.saturating_sub(r))).for_each(|(a, v)| *a += *v as f64));
+            (0..=2 * r).for_each(|k| sum.iter_mut().zip(row(k.saturating_sub(r).min(n - 1))).for_each(|(a, v)| *a += *v as f64));
             let mut out = Vec::with_capacity(n * W);
             for y in 0..n {
                 let (add, sub) = (row((y + r + 1).min(n - 1)), row(y.saturating_sub(r)));
