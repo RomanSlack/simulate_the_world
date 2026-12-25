@@ -700,7 +700,7 @@ impl NearPlacement {
                         yaw: (t.hash & 0xff) as f32 / 256.0 * std::f32::consts::TAU,
                         seed: t.hash,
                         fade_u: (t.fade as f32 + 0.5) / 256.0,
-                        form: [if shaped { t.crown.pack() } else { 0 }, t.radius_m.to_bits()],
+                        form: if shaped { [t.crown.pack(), t.radius_m.to_bits()] } else { [0; 2] },
                     }
                 })
                 .collect()

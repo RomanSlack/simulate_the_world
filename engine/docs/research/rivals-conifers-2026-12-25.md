@@ -51,7 +51,7 @@ Not in b3, and not quite in what landed either.
   with h^0.49 to h^0.59. Near crowns are 0.83 to 1.28 times as wide as the map's same tree (all
   species and variants, measured in `archetypes_alone_miss_the_maps_width`).
 
-On this branch both forms read one envelope (`shaders/crown_form.slang`), and the near vertex stages
+On this branch, with STW_CROWN_NEIGHBOURS=1, both forms read one envelope (`shaders/crown_form.slang`), and the near vertex stages
 move the archetype's boughs onto it. The crown's word and radius travel in a new field of the
 extra-tree contract (`ExtTree::form`). conifer-near-b2 includes `shoots.slang`, so it needs one more
 vertex input (`[[vk::location(10)]] uint2 form`) and one call to `fit_shoot`.

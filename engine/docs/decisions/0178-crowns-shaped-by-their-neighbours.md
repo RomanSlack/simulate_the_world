@@ -20,7 +20,7 @@ The tree map (ADR 0090) gives every conifer one place, height, species and width
 8. Contract: `ExtTree::form` and `ExtInst::form` (trees-broadleaf, ADR 0026) carry two words from the placing layer to the layer that draws the foliage. Trees-broadleaf does not read them.
 9. The shape is worked out after placement, whichever placement ran, from the trees that are drawn.
 
-`STW_CROWN_NEIGHBOURS=1` turns it on while it is judged; the map's plain crown radius reaches the near trees always.
+`STW_CROWN_NEIGHBOURS=1` turns all of it on, near and far, while it is judged. Without it near trees keep their archetype's width.
 
 ## Consequences
 

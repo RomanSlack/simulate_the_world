@@ -408,3 +408,7 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-25, groups and shaped crowns in one tree map (swarm port-conifers)
+
+[ADR 0166](../../docs/decisions/0166-conifer-groups.md) and [ADR 0178](../../docs/decisions/0178-crowns-shaped-by-their-neighbours.md), both Proposed and off by default (`STW_GROUPS=1`, `STW_CROWN_NEIGHBOURS=1`). Order matters: place, then shape. Shaping gives every 8 x 8 cell block its placed crown area back, and near and far trees read one envelope (`stand/shaders/crown_form.slang`). Before, a near crown was 0.83 to 1.28 times as wide as the map's same tree. Open: groups without lidar spend a third of the asked cover (0.090 of 0.30), because nearly every cell already holds a tree. CPU tests only: no picture of the two together, no GPU time. [Table of the rival lanes](../../docs/research/rivals-conifers-2026-12-25.md).
