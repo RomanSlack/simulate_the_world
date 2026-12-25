@@ -1,6 +1,6 @@
 # ADR 0173: Mountain form from erosion that remembers the rock
 
-**Status:** Proposed
+**Status:** Proposed (lost its blind reviews to ADR 0092: recorded as an experiment, not recommended as default)
 **Date:** 2026-12-25
 **Affects:** terrain (height pages). Readers of terrain heights: lighting-gi, geology, plants, boulders
 
@@ -52,4 +52,5 @@ flip a flow direction, so index.json stores checksums of the pages and the code.
 
 - About 100 CPU seconds and 26 MB of pages for 1.8 by 1.8 km.
 - Opt-in through `STW_TERRAIN_PAGES`. No engine code changes and no default changes.
+- Best sets won vv014 modestly, none won from the air. Branching stays too low.
 - Results and limits: layers/terrain/README.md and experiments.jsonl.

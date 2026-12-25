@@ -41,3 +41,5 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `terrain-a-b2-01-vv014.jpg`: live engine, survey, joint blocks (g1), erosion with rock memory (e5, won modestly) and erosion plus blocks (e7, lost slightly).
+- `terrain-a-b2-02-olympus-air.jpg`: live engine, survey, joint blocks (g1) and erosion plus blocks (e7, lost slightly).

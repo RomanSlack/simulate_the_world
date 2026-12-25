@@ -412,3 +412,41 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
 cracks land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, rival to ADR 0092: erosion with rock memory (lost)
+
+[ADR 0173](../../docs/decisions/0173-erosion-with-rock-memory.md), `tools/erosion.py`. The survey heights
+are eroded through a solid field of beds and joints, with debris, on 1.8 by 1.8 km of Olympus.
+Blind reviews against `terrain-a` g1, all renders on one pod, one binary, warm 120:
+
+| Set | vv014 | olympus-air |
+|---|---|---|
+| e1: water leads | lost clearly | lost clearly |
+| e3: quiet slabs kept | won modestly | not judged |
+| e4: pleats smoothed along the contour | not judged | lost fairly clearly |
+| e5: e4 with straight open joints | won modestly | not judged |
+| e6: partings along the beds weakened | lost moderately | lost modestly |
+| e7: e6 with ADR 0092 blocks on top | lost slightly | lost slightly |
+
+No set won from the air, so g1 stays. Why it lost:
+
+- On a 60 degree face every flow line runs side by side to the foot. Water makes combs there, not
+  trees. Smoothing along the contour removes the comb and the branching with it (held-out Olympus:
+  junctions 0.035, lidar 0.049, cubic 0.032).
+- The 50 m hold gives back the mass that a deep couloir needs to cut, so all gullies have one order.
+- Beds dip along the fall line of the west face, so weak beds draw the same slanted ribs again.
+
+Worth taking: activity that follows the survey's own roughness (quiet slabs stay clean, the reason for
+both wins), and contour smoothing before any blocks are cut, since the pleats are in the survey.
+Next: choose two or three main couloirs per face from the survey's drainage, cut them first with a
+hold of 150 m or more, and only then add blocks.
+
+Rebuild e7, about 110 CPU seconds, 2 to 10 minutes on a busy pod, 4 threads, 26 MB beside v4:
+
+    NUMBA_NUM_THREADS=4 python -B layers/terrain/tools/erosion.py $STW_DATA/derived/terrain/v4 OUT \
+        --window 936 8475 6 --levels 1 --set '{"blocks": [[20, 0.25, 0.5], [8, 0.35, 0.9]]}'
+
+e6 is the same without `--set`. e5 came from settings that were not committed: only its pages are kept.
+The final code was not rebuilt and compared with the kept pages. `tools/erosion.py --heldout` runs the
+lidar check, `bench/terrain_ab.sh` renders page sets side by side. Not measured: frame cost, page edges
+in the engine, vv001, creeks and Twin Peaks (its pages are untouched survey in these sets).
