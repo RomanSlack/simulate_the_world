@@ -6,10 +6,12 @@
             are links to v4. Seafloor stays ETOPO (Copernicus holds the water surface). Raw pages:
             run reborder_pages.py on the output (levels 6 to 16) for face and coverage edges.
   albedo    an existing set (v1, v5-june) with level 11 everywhere there is land, 12 and 13 over the
-            wide box, 14 over the middle box (MODIS 500 m), 15 over S2_BOX and 16 near the Dive.
-            Levels 15 and 16 are Sentinel-2 detail, sun-angle corrected on the 120 m DEM
-            (C-correction, one constant per band), scaled by a smooth ratio so every level-14 mean
-            stays the MODIS value (rule 4). Where the base set's finer Wasatch
+            wide box (MODIS 500 m), 14 over the middle box, 15 over S2_NEAR and 16 near the Dive.
+            Levels 14 to 16 are Sentinel-2, sun-angle corrected on the DEM (C-correction, one
+            constant per band), times the ratio of MODIS to Sentinel-2 smoothed over CAL_CELLS:
+            MODIS sets the colour at 6 km and up, Sentinel-2 everything finer. (Forcing each 500 m
+            cell to MODIS, as the first build did, printed the gridded product's own 1 to 2 km
+            blur over the detail.) Coarser levels are means of these (rule 4). Where the base set's finer Wasatch
             community model lies underneath, its values stay.
 
 Usage (pod): wide_build.py heights --base V4DIR --out RAWDIR
@@ -31,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import albedo_fetch as af  # noqa: E402
 import build_albedo as ba  # noqa: E402
 import build_pages as bp  # noqa: E402
-from wide_fetch import DEM_NEAR, DEM_WIDE, MODIS_TILES, S2_BOX  # noqa: E402
+from wide_fetch import DEM_NEAR, DEM_WIDE, MODIS_TILES, S2_NEAR  # noqa: E402
 
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
 SRC = Path("/dev/shm/orbit/src")
@@ -40,6 +42,7 @@ FINE = (-112.96, 39.04, -110.04, 41.96)  # v4's Copernicus region, less its feat
 L13_BOX = (-123.6, 32.4, -101.0, 48.6)
 L14_BOX = (-118.6, 36.0, -104.0, 45.6)
 L16_BOX = (-114.1, 38.9, -109.3, 42.4)
+CAL_CELLS = 5.0  # Gaussian sigma in level-14 cells (2.6 km; 6 km full width at half maximum)
 SUN = {"fall": (43.0, 160.0), "june": (22.0, 142.0)}  # Sentinel-2 mean solar zenith, azimuth at 41 N
 
 
@@ -280,58 +283,69 @@ def albedo(a):
         return np.where(ok[..., None], p, gup(level, key))
 
     st = ba.Store()
-    # level 14 over the middle box and under every finer page
-    k15 = pages_in(15, S2_BOX)
+    k15 = pages_in(15, S2_NEAR)
     k14 = sorted(set(pages_in(14, L14_BOX)) | {(f, i // 2, j // 2) for f, i, j in k15} | set(keep[14]))
     m14 = {k: modis_src(14, k) for k in k14}
     print(f"level 14 MODIS: {len(k14)} pages, {time.time() - t0:.0f} s", flush=True)
-    # levels 15 and 16: Sentinel-2 detail per face on one array over whole level-14 pages
-    p16, p15 = {}, {}
-    k16 = set(pages_in(16, L16_BOX)) | {(f, i, j) for f, i, j in keep[16]}
-    for f in sorted({k[0] for k in k15}):
-        ks = [(i // 2, j // 2) for g, i, j in k15 if g == f]
+
+    def measured(f, ks, level, dem):
+        """Sentinel-2 at MODIS colour on the cells of `level` over the level-14 pages `ks` of
+        face f: ({(pi, pj) of the bounding rectangle}, array of rgb, alpha)."""
         i0, i1 = min(k[0] for k in ks), max(k[0] for k in ks) + 1
         j0, j1 = min(k[1] for k in ks), max(k[1] for k in ks) + 1
-        ni, nj = (i1 - i0) * 256, (j1 - j0) * 256
-        T = np.full((nj // 4, ni // 4, 4), np.nan)
-        for (g, i, j), v in m14.items():
-            if g == f and i0 <= i < i1 and j0 <= j < j1:
-                T[(j - j0) * 64:(j - j0 + 1) * 64, (i - i0) * 64:(i - i0 + 1) * 64] = v
+        d = 1 << (level - 14)
+        ni, nj = (i1 - i0) * 64 * d, (j1 - j0) * 64 * d
+        T = np.zeros((nj // d, ni // d, 4))
         for i in range(i0, i1):
             for j in range(j0, j1):
-                if (f, i, j) not in m14:
-                    T[(j - j0) * 64:(j - j0 + 1) * 64, (i - i0) * 64:(i - i0 + 1) * 64] = modis_src(14, (f, i, j))
-        s2, lat, lon = s2_grid(a.season, f, 16, i0 * 256, j0 * 256, ni, nj)
-        s2, rep[f"c_correction_face{f}"] = flatten_sun(s2, lat, lon, dem, a.season)
-        ii, jj = np.meshgrid(i0 * 256 + np.arange(ni), j0 * 256 + np.arange(nj))
-        up = lambda x: ba.bilinear_grid(x, 14, 16, ii, jj, i0 * 64, j0 * 64)  # noqa: E731
-        mean = lambda x: x.reshape(nj // 4, 4, ni // 4, 4, -1).mean(axis=(1, 3))  # noqa: E731
+                v = m14.get((f, i, j))
+                T[(j - j0) * 64:(j - j0 + 1) * 64, (i - i0) * 64:(i - i0 + 1) * 64] = modis_src(14, (f, i, j)) if v is None else v
+        s2, lat, lon = s2_grid(a.season, f, level, i0 * 64 * d, j0 * 64 * d, ni, nj)
+        s2, rep[f"c_correction_l{level}_face{f}"] = flatten_sun(s2, lat, lon, dem, a.season)
+        ii, jj = np.meshgrid(i0 * 64 * d + np.arange(ni), j0 * 64 * d + np.arange(nj))
+        up = lambda x: ba.bilinear_grid(x, 14, level, ii, jj, i0 * 64, j0 * 64)  # noqa: E731
+        ok = np.isfinite(s2[..., :1])
+        n14 = ok.reshape(nj // d, d, ni // d, d, 1).mean(axis=(1, 3))
+        s14 = np.where(ok, s2, 0).reshape(nj // d, d, ni // d, d, 3).mean(axis=(1, 3)) / np.maximum(n14, 1e-6)
+        both = ((n14[..., 0] > 0.9) & (T[..., 3] > 0.9)).astype(np.float64)
+        blur = lambda x: ndimage.gaussian_filter(x, CAL_CELLS)  # noqa: E731
+        num = np.stack([blur(T[..., b] * both) for b in range(3)], -1)
+        den = np.stack([blur(s14[..., b] * both) for b in range(3)], -1)
+        mean = (s14[both > 0].mean(0), T[..., :3][both > 0].mean(0))
+        eps = 1e-3  # where neither has data near, the region's mean ratio
+        ratio = np.clip((num + eps * mean[1]) / (den + eps * mean[0]), 0.4, 2.5)
         have = T[..., 3:] > 0.5
-        t = np.where(have, T[..., :3] / np.maximum(T[..., 3:], 1e-6), np.nan)
-        # where MODIS has no value (lakes) the Sentinel-2 mean is the target
-        s14 = mean(np.where(np.isfinite(s2), s2, 0)) / np.maximum(mean(np.isfinite(s2[..., :1]).astype(np.float64)), 1e-6)
-        t = np.where(np.isfinite(t), t, np.where(s14 > 0, s14, 0.06))
-        x = np.where(np.isfinite(s2), s2, up(t))
-        x = np.clip(x, 0.004, 1.0)
-        ratio = np.clip(t / np.maximum(mean(x), 1e-4), 0.4, 2.5)
-        for _ in range(4):
-            y = x * up(ratio)
-            ratio = np.clip(ratio * t / np.maximum(mean(y), 1e-5), 0.2, 5.0)
-        y = np.clip(x * up(ratio), 0.004, 1.0)
-        fix = t / np.maximum(mean(y), 1e-5)
-        rep[f"force_face{f}_p99"] = float(np.percentile(np.abs(fix - 1), 99))
-        y = np.clip(y * np.repeat(np.repeat(np.clip(fix, 0.7, 1.4), 4, 0), 4, 1), 0.004, 1.0)
-        full = np.concatenate([y, np.ones((nj, ni, 1))], -1).astype(np.float32)
+        t = np.where(have, T[..., :3] / np.maximum(T[..., 3:], 1e-6), 0.06)
+        y = np.where(ok, s2 * up(ratio), up(t))
+        rep[f"ratio_l{level}_face{f}"] = np.percentile(ratio.reshape(-1, 3), [5, 50, 95], axis=0).round(3).tolist()
+        print(f"level {level} face {f}: {ni} x {nj} cells, {time.time() - t0:.0f} s", flush=True)
+        return i0, j0, np.concatenate([np.clip(y, 0.004, 1.0), np.ones((nj, ni, 1))], -1).astype(np.float32)
+
+    # level 14 from Sentinel-2 at level 15 (its 160 m samples, averaged in pairs)
+    wide = Dem(DEM_WIDE, 450)
+    for f in sorted({k[0] for k in k14}):
+        ks = [k[1:] for k in k14 if k[0] == f]
+        i0, j0, y = measured(f, ks, 15, wide)
+        y = y.reshape(y.shape[0] // 2, 2, y.shape[1] // 2, 2, 4).mean(axis=(1, 3))
+        for i, j in ks:
+            m14[(f, i, j)] = y[(j - j0) * 64:(j - j0 + 1) * 64, (i - i0) * 64:(i - i0 + 1) * 64].astype(np.float64)
+    modis14 = m14
+    p16, p15 = {}, {}
+    k16 = set(pages_in(16, L16_BOX)) | {(f, i, j) for f, i, j in keep[16]}
+    m14 = {}  # calibrate on MODIS again, not on the pages just made
+    for f in sorted({k[0] for k in k15}):
+        i0, j0, full = measured(f, [(i // 2, j // 2) for g, i, j in k15 if g == f], 16, dem)
+        nj, ni = full.shape[:2]
         half = full.reshape(nj // 2, 2, ni // 2, 2, 4).mean(axis=(1, 3))
         for g, i, j in k16:
-            if g == f and i0 * 4 <= i < i1 * 4 and j0 * 4 <= j < j1 * 4:
-                q, r = i * 64 - i0 * 256, j * 64 - j0 * 256
+            q, r = i * 64 - i0 * 256, j * 64 - j0 * 256
+            if g == f and 0 <= q < ni and 0 <= r < nj:
                 p16[(f, i, j)] = full[r:r + 64, q:q + 64].astype(np.float64)
         for g, i, j in k15:
             if g == f:
                 q, r = i * 64 - i0 * 128, j * 64 - j0 * 128
                 p15[(f, i, j)] = half[r:r + 64, q:q + 64].astype(np.float64)
-        print(f"face {f}: {ni} x {nj} level-16 cells, {rep}, {time.time() - t0:.0f} s", flush=True)
+    m14 = modis14
     for L in (17, 18):
         st.lv[L] = keep[L]
     # the base set's 15 and 16 stay where its own finer model lies under them; its edge pages
@@ -379,7 +393,7 @@ def albedo(a):
     rep["pyramid"] = ba.pyramid_check(a.out, range(6, 17))
     print(rep, [(e["level"], e["pages"]) for e in files], flush=True)
     base["levels"] = files
-    base["wide"] = {"base": a.base.name, "source": "MODIS MCD43A4 500 m tiles h08 to h10, Sentinel-2 L2A 160 m (wide_fetch.py)", "report": rep}
+    base["wide"] = {"base": a.base.name, "source": "MODIS MCD43A4 500 m tiles h08 to h10, Sentinel-2 L2A 160 m below 6 km (wide_fetch.py)", "report": rep}
     (a.out / "index.json").write_text(json.dumps(base, indent=1))
     print(f"albedo done, {time.time() - t0:.0f} s", flush=True)
 

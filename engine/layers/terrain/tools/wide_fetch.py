@@ -10,7 +10,7 @@ skips what is there):
                        albedo_fetch.py (whose reader, snow test and median this reuses).
   s2_<season>/<tile>.npz  Sentinel-2 L2A (B04, B03, B02) at 160 m, the /16 overviews, box S2_BOX:
                        median of the clear dates (scene classification at the same overview).
-                       Only its detail below 500 m is used (wide_build.py forces the MODIS mean).
+                       Only its detail below about 6 km is used (wide_build.py keeps MODIS colour above).
   dem/<tile>.npy       Copernicus GLO-30 overviews: 240 m over DEM_WIDE, 120 m over DEM_NEAR.
 
 Sources: Microsoft Planetary Computer (MODIS: NASA LP DAAC, public domain; Sentinel-2: Copernicus,
@@ -33,7 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import albedo_fetch as af  # noqa: E402
 
 MODIS_TILES = [(h, v) for v in (4, 5) for h in (8, 9, 10)]
-S2_BOX = (-115.6, 38.0, -107.9, 43.1)  # lon0, lat0, lon1, lat1
+S2_BOX = (-118.9, 35.7, -103.7, 45.9)  # lon0, lat0, lon1, lat1: every level-14 page
+S2_NEAR = (-115.6, 38.0, -107.9, 43.1)  # levels 15 and 16
 DEM_WIDE = (-124, 32, -100, 49)
 DEM_NEAR = (-117, 37, -107, 44)
 DEM_URL = "https://copernicus-dem-30m.s3.amazonaws.com/{0}/{0}.tif"
