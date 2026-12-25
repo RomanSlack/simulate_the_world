@@ -1,6 +1,6 @@
 # ADR 0170: Long shadows from one height field of the ground and what stands on it
 
-**Status:** Proposed
+**Status:** Proposed. Built and measured on 2026-12-25, off by default (`STW_LONG=1`): see "Measured".
 **Date:** 2026-12-25
 **Affects:** lighting-gi, trees-broadleaf (one accessor), apps/stw
 
@@ -67,3 +67,33 @@ later (hard rule 3).
 The shadow on the range against `examples/shadow-ref` must rise from 0.5 toward 1 without shadow
 where the reference has none. A daytime view must not change. Reject if either fails, or if
 `lighting.sun` costs more than 1.5 times what it did.
+
+## Measured (2026-12-25, RTX 4090, shared; same binary with `STW_LONG=0` and `1`)
+
+| View (sun about 10 degrees, vv009 by day) | `lighting.sun` p50 ms, off to on | Pixels darker / lighter by over 8 of 255 | The same between two runs without the field |
+|---|---|---|---|
+| owner-lowsun | 0.50 to 0.61 | 0.79 / 0.60 % | 0.52 / 0.72 % |
+| floor-lowsun | 0.60 to 0.73 | 0.93 / 0.49 % | 0.49 / 0.27 % |
+| hills-lowsun | 0.86 to 1.14 | 0.15 / 0.10 % | 0.01 / 0.01 % |
+| trees-lowsun | 0.43 to 0.52 | 1.43 / 0.35 % | 0.26 / 0.26 % |
+| vv014-low | 0.74 to 0.90 | 0.34 / 0.30 % | 0.08 / 0.08 % |
+| vv009 | 0.79 to 0.89 | 0.01 / 0.00 % | 0.00 / 0.00 % |
+
+Pixel shares are after removing the median brightness shift, which reached 2 levels between two
+runs without the field and 4 levels with it.
+
+- **Crowns: a small gain.** Groves past the sun map shade each other (blind review: won by a small
+  margin, "at 100 % I would not notice it").
+- **Ground: a loss.** The field took the place of the horizon pages and made the gully shadows of
+  Olympus shorter (blind review: lost). The likely cause is the 16 m cell, which cuts a crest: a
+  knife edge of 73 degrees throws a shadow 14 % too short in the CPU test, a ridge of 30 degrees
+  1.6 to 2.6 %. Not proven against `examples/shadow-ref`.
+- **The missing half of the range's shadow was not found.** More reach added no ridge shadow in
+  these views, so the hypothesis of this ADR about ridges is not supported.
+- CPU: 2.2 to 2.5 s for the first field, 10 to 160 ms per moved or replanted window on a thread.
+
+Not checked: flight (the 16 m window is uploaded as 18 MB in one frame), 3 to 4 km over the ground,
+the default-off line and any build after it.
+
+Next: keep the horizon pages for the ground (`vh = min(vh, far.x)`, or crowns alone), compare with
+`shadow-ref`, and only then switch the crowns on.

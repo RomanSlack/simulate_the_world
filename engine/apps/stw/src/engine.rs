@@ -1154,8 +1154,8 @@ impl Engine {
                 }),
             },
         );
-        // Long shadows at low sun (ADR 0170; `STW_LONG=0` for A/B).
-        let long_shadows = std::env::var("STW_LONG").as_deref() != Ok("0");
+        // Long shadows at low sun (ADR 0170): off until its ground part stops shortening ridge shadows; `STW_LONG=1` switches it on.
+        let long_shadows = std::env::var("STW_LONG").as_deref() == Ok("1");
         if long_shadows {
             let t = terrain.clone();
             lighting.set_long_shadows(lighting_gi::long_shadow::LongShadows::new(gpu, Arc::new(move |lat, lon, cell: f64| {

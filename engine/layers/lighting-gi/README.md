@@ -375,3 +375,14 @@ gave 372. Combining arrival blending and separate outgoing visibility
 gave five in 96, with local shadows enabled. See ADR 0059 and the
 ridge replay under layers/weather/front. This covers the first four
 seconds from a single observer. Reset and long flight tests remain.
+
+### 2026-12-25. Long shadow field (swarm lane light-b2, ADR 0170, off by default)
+
+One march per pixel toward the sun over a height field of ground and broadleaf crowns
+(`src/long_shadow.rs`, `shaders/long_shadow.slang`), `STW_LONG=1`. The CPU march agrees with exact
+rays (tree row at 10 degrees: mean error 0.010, shadow end 68 m against 67; ridge of 30 degree
+flanks: 1.6 to 2.6 % short). In the engine at 10 degrees of sun it gained little: groves past the
+sun map shade each other (blind review: small win), but ridge shadows on Olympus got shorter
+because its 16 m cells replaced the horizon pages (blind review: loss). `lighting.sun` p50 rises by
+0.08 to 0.28 ms (RTX 4090, shared). It did not find the cast shadow that 0014 measured as missing.
+Numbers and next step: ADR 0170, "Measured".
