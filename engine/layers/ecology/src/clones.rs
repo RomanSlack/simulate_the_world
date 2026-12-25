@@ -40,7 +40,7 @@ fn noise(face: u32, x: u32, y: u32, shift: u32, stream: u32) -> i32 {
 pub fn clone_at(face: u32, i: u32, j: u32) -> Clone {
     // 16 lattice steps: about 3.4 cm; a clone cell is 2048 of them.
     let (px, py) = (i >> 4, j >> 4);
-    let warp = |s: u32| ((noise(face, px, py, 9, s) - 512) * 5 >> 3) + ((noise(face, px, py, 7, s + 1) - 512) >> 2);
+    let warp = |s: u32| (((noise(face, px, py, 9, s) - 512) * 5) >> 3) + ((noise(face, px, py, 7, s + 1) - 512) >> 2);
     let (x, y) = (px as i32 + warp(1), py as i32 + warp(3));
     let (ci, cj) = (x >> 11, y >> 11);
     let mut best = i32::MAX;

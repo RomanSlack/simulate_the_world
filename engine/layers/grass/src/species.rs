@@ -79,7 +79,7 @@ pub const SPECIES: &[Species] = &[
     Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.280, 0.104], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true },
     Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.059, 0.109, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: 0.15, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false },
     // Tall leafy grasses of the aspen understory (mountain brome, blue wildrye): green through July.
-    Species { code: "BRMA4", name: "mountain brome", green: [0.062, 0.118, 0.042], green_t: 0.11, cured: [0.30, 0.235, 0.095], cured_share: 0.06, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.80, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 7, involute: false },
+    Species { code: "BRMA4", name: "mountain brome", green: [0.062, 0.118, 0.042], green_t: 0.11, cured: [0.30, 0.235, 0.095], cured_share: 0.06, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.75, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 7, involute: false },
 ];
 
 #[derive(Clone, Copy, Debug)]
