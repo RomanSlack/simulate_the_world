@@ -290,6 +290,15 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
     let anchors = [anchor("Mesic Montane Mixed Conifer"), anchor("Bigtooth Maple")];
     for c in comms {
         if c.nonvegetated {
+            // Barren rock: no cover of its own, but the lidar measures single trees on such cells
+            // (rest class 1), and a row of zeros drew them black.
+            let f = form_of("").0;
+            let rho = anchors[0].map_or_else(|| crown_reflectance(&f), |(rgb, cov)| anchored_crowns(rgb, cov, &f, centre_doy));
+            let tau = crown_transmittance(&f);
+            let i = c.id as usize * FORM_STRIDE;
+            out[i] = [f.r, f.b, f.hc, 0.0];
+            out[i + 1] = [rho[0], rho[1], rho[2], 0.0];
+            out[i + 2] = [tau[0], tau[1], tau[2], 0.0];
             continue;
         }
         let (f, thicket) = form_of(&c.name);
@@ -336,7 +345,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         }
     }
     for c in 0..n {
-        let f = comms.iter().find(|q| q.id as usize == c && !q.nonvegetated).map(|q| form_of(&q.name).0);
+        // Barren rock has the form its row above has: with zeros here the solve drew black patches.
+        let f = comms.iter().find(|q| q.id as usize == c).map(|q| form_of(if q.nonvegetated { "" } else { &q.name }).0);
         out.extend(reference_rows(f.as_ref()));
     }
     out
