@@ -419,16 +419,16 @@ SteppeHit nearest_plant(Lattice la, Lattice lb, float3 a0, float3 d, float tmax,
             // one head for shadows and for crowns of about 8 pixels and less
             uint heads = shrub && fm > 0.0 && fm * length(q.foot - up * dot(q.foot, up)) < 0.09 + 0.06 * q.tone ? 4u : 1u;
             float3 e0 = normalize(l.ei), e1 = normalize(l.ej);
-            // ragged outline of twigs, or of upright leaves: once for the plant
-            float3 by = a + d * dot(q.foot + up * (0.5 * q.hm) - a, d);
-            float f = fm * length(by);
-            float edge = 0.70 + (shrub ? 0.81 : 0.59) * (f > 0.0 ? twig(shrub ? sprig(by, up) : upright(by, up), f) : 0.0);
             float4 at = float4(1e9, 1e9, 1e9, 1e9); // where the ray enters each head
             for (uint b = 0u; b < heads; b++)
             {
                 Head g = head_of(q, b, heads, a, d, up, e0, e1, shrub);
                 at[b] = g.m2 < 1.0 && g.tc > 0.0 ? g.th : 1e9;
             }
+            // ragged outline of twigs, or of upright leaves: once for the plant, and only if the ray touches a head
+            float3 by = a + d * dot(q.foot + up * (0.5 * q.hm) - a, d);
+            float f = fm * length(by);
+            float edge = 0.70 + (shrub ? 0.81 : 0.59) * (f > 0.0 && min(min(at.x, at.y), min(at.z, at.w)) < h.t ? twig(shrub ? sprig(by, up) : upright(by, up), f) : 0.0);
             // nearest head first: the first one with twigs there is the hit
             [loop]
             for (uint n = 0u; n < heads && !here && min(min(at.x, at.y), min(at.z, at.w)) < h.t; n++)
