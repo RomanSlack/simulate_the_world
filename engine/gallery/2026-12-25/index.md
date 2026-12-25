@@ -81,3 +81,4 @@
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `air-distance-01-oquirrh.jpg`: live engine, valley stand looking west to the Oquirrhs (29 km), before and after. The haze column is the same, its depth is now the measured one (ADR 0301): contrast of the crest to the sky .34 to .44, foreground unchanged.
+- `haze-b2-01-vv014-air.jpg`: vv014 lower slopes with three kinds of air: old profile, haze stirred to 3 km (ADR 0301), haze layer by hour and season (ADR 0184, a switch). Blind: the third beats the first by a little and ties with the second. Live engine, RTX PRO 4500 pod

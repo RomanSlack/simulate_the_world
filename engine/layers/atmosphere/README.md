@@ -256,6 +256,13 @@ test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
 
+### 2026-12-25, haze-b2: haze as a layer by hour and month (ADR 0184 proposed, off by default)
+
+`STW_HAZE_LAYER=1` gives the haze the depth and humidity of the stirred layer (`mixed_layer.rs`, MERRA-2 by month and solar hour, IMPROVE
+f(RH)) at the same column. Blind it ties with ADR 0301's static profile at vv014, low sun and dawn valley, so that one stays the default.
+The density table has 62.5 m nodes below 8 km now, for every preset. At vv014 the air gives 66% of the blue in front of oak brush at 2.1 km
+and 97% in the darkest conifer shade at 2.8 km (`bench/haze.sh split`, `STW_AIR_SPLIT=surface|air`): do not correct that in leaf colour.
+
 ### 2026-12-25, air-distance: haze by distance held to measurements (ADR 0301 proposed)
 
 The clean summer preset had the right haze column and 1.8 times too much haze at the valley floor (19.6 against 8.8 to 12.6 1/Mm at
