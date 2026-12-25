@@ -258,7 +258,7 @@ pub fn bed_at(z: i32, seed: u32) -> Option<Bed> {
             }
         }
         Mudstone => (split(layer, z, seed, 2_600, 1_500, 128), Rock::Mudstone),
-        Grit => (split(layer, z, seed, 1_050, 300, 128), Rock::Grit),
+        Grit => (split(layer, z, seed, 1_100, 260, 135), Rock::Grit),
         Limestone => (split(layer, z, seed, 600, 200, 128), Rock::Limestone),
         Dune => {
             let p = split(layer, z, seed, 18_000, 7_500, 128);
