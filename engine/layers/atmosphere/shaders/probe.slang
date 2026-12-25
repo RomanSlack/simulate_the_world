@@ -17,5 +17,5 @@ void probe_transmittance_main(uint3 id : SV_DispatchThreadID)
     if (id.x >= n)
         return;
     float2 q = queries[id.x];
-    results[id.x] = float4(transmittance_from_lut(transmittance_lut, atmo, q.x, q.y), 1.0);
+    results[id.x] = transmittance_from_lut(transmittance_lut, atmo, q.x, q.y);
 }

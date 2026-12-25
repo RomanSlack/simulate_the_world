@@ -15,7 +15,7 @@ pub const BUDGET_MS_RECOMPUTE: f64 = 0.05;
 
 pub const TRANSMITTANCE_LUT: ResourceId = ResourceId::Shared("atmosphere.transmittance_lut");
 pub const MULTISCATTER_LUT: ResourceId = ResourceId::Shared("atmosphere.multiscatter_lut");
-/// Aerosol phase function, `MIE_PHASE_TABLE_SIZE` x 1 `Rgba16Float`, rgb in 1/sr
+/// Aerosol phase function, `MIE_PHASE_TABLE_SIZE` x 1 `Rgba16Float`, one channel per band, 1/sr
 /// (atmosphere-0004). Uploaded from `AtmosphereParams` when they change; no dispatch.
 pub const MIE_PHASE_LUT: ResourceId = ResourceId::Shared("atmosphere.mie_phase_lut");
 /// 512 x 128 rather than the spec's first guess of 256 x 64: needed for the 0.5% max
@@ -26,7 +26,7 @@ pub const TRANSMITTANCE_SIZE: [u32; 2] = [512, 128];
 pub const MULTISCATTER_SIZE: [u32; 2] = [64, 32];
 /// Layer 0: psi at ground albedo 0; layer 1: d psi / d albedo (ADR 0016).
 pub const MULTISCATTER_LAYERS: u32 = 2;
-/// ln(optical depth) per channel; f16 cannot hold ln(tau) finely enough (3% error).
+/// ln of the Rayleigh, aerosol and ozone columns; f16 cannot hold them finely enough (3% error).
 pub const TRANSMITTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 pub const MULTISCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Simpson intervals along each ray (even). 200 is where the CPU sweep stops improving
@@ -204,7 +204,7 @@ impl Pass for LutPass {
         drop(st);
         ctx.gpu.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&gpu_params));
         let phase: Vec<u16> =
-            phase_values.iter().flat_map(|v| [v[0], v[1], v[2], 1.0]).map(f32_to_f16).collect();
+            phase_values.iter().flatten().copied().map(f32_to_f16).collect();
         ctx.gpu.queue.write_texture(
             ctx.resources.texture(MIE_PHASE_LUT).as_image_copy(),
             bytemuck::cast_slice(&phase),
@@ -309,7 +309,7 @@ pub fn f16_to_f32(h: u16) -> f32 {
 }
 
 /// Reads layer 0 of an `Rgba16Float` or `Rgba32Float` texture back to the CPU (blocks).
-/// Values are returned as stored (the transmittance LUT holds ln(optical depth)).
+/// Values are returned as stored (the transmittance LUT holds ln(columns)).
 pub fn read_lut(gpu: &GpuContext, texture: &wgpu::Texture) -> Lut2 {
     read_lut_layer(gpu, texture, 0)
 }

@@ -1,10 +1,28 @@
 //! `AtmosphereParams`: the whole clear-air model in a few numbers (spec, Outputs).
 
-/// Representative wavelengths of the three channels, nm. Hillaire 2020 and Bruneton 2017
-/// use 680/550/440; the direct-beam transmittance of the Rec.709 red and blue channels
-/// (CIE-weighted over the solar spectrum) matches monochromatic 630 and 445 nm, so the
-/// fitted parameter set uses those (atmosphere-0003, experiments.jsonl).
-pub const WAVELENGTHS_NM: [f64; 3] = [630.0, 550.0, 445.0];
+/// Wavelengths of the four bands every atmosphere table stores, nm (ADR 0144 Proposed). Three
+/// wavelengths with one fixed factor each made the sky 30% too red overhead at sun -6 deg; four
+/// and one matrix ([`BANDS_TO_RGB`]) keep every sky, horizon and haze colour of the spectral
+/// reference within 3.3% at sun elevations left out of the fit (tools/reference/band_matrix.py).
+pub const WAVELENGTHS_NM: [f32; 4] = [620.0, 560.0, 460.0, 440.0];
+
+/// Scattered light in the four bands (per unit top-of-atmosphere irradiance) to linear Rec.709
+/// per unit top-of-atmosphere irradiance of each channel: rows r, g, b. Least squares on the
+/// spectral reference's 284 rays, band_matrix.py --rust. The rows sum to 0.977, 1.008 and 1.005;
+/// a beam (sun, or a surface seen through air) divides by the sum, so no air changes nothing.
+pub const BANDS_TO_RGB: [[f32; 4]; 3] = [
+    [1.12510, 0.03875, -0.60120, 0.41444],
+    [-0.09180, 0.92068, 0.55599, -0.37688],
+    [0.00824, -0.09169, 0.55076, 0.53809],
+];
+
+/// Three monochromatic channels (the papers' constants): the fourth band repeats the third.
+pub const CHANNELS_TO_RGB: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+
+/// Three channel values as bands, for [`CHANNELS_TO_RGB`].
+pub fn channels(v: [f32; 3]) -> [f32; 4] {
+    [v[0], v[1], v[2], v[2]]
+}
 
 /// Ground albedo the sky uses when no surface layer supplies one (the reference scenes'
 /// Lambertian 0.3). Not part of [`AtmosphereParams`]: the albedo is per frame and the
@@ -18,23 +36,6 @@ pub const NATURAL_PRESENT_AOD550: f32 = 0.082;
 /// Column AOD at 550 nm of [`AtmosphereParams::natural_present_slc_clean_summer`].
 pub const CLEAN_SUMMER_AOD550: f32 = 0.050;
 
-/// Per-channel factors on the scattering coefficients, [Rayleigh, aerosol], that turn the
-/// three monochromatic channels into band averages for scattered light (atmosphere-0014,
-/// ADR 0022 Proposed). The channels' wavelengths (630/550/445 nm) match the CIE-weighted
-/// direct-beam transmittance; light that reaches the eye by scattering is weighted by the
-/// scattering coefficient as well, and the Rec.709 red colour-matching function is negative
-/// from 465 to 550 nm, so for Rayleigh scattering the red channel's band average is 0.88 of
-/// its 630 nm value. Extinction keeps the transmittance wavelengths. Derived from CIE 1931,
-/// the Kurucz solar spectrum, Bodhaine et al. (1999) and the preset aerosol's Angstrom
-/// exponent (1.25) by `tools/reference/scattering_band.py`; nothing fitted to a sky.
-/// Against libRadtran it removes the 5 to 11 deg violet hue offset of the sky (sun -4 to
-/// 64 deg).
-pub const SCATTERING_BAND_KURUCZ_REC709: [[f32; 3]; 2] = [[0.8837, 1.0222, 1.0146], [0.9749, 1.0126, 1.0082]];
-
-/// No band factors: scattering at the channel wavelengths (the papers, presets before
-/// version 5).
-pub const SCATTERING_BAND_NONE: [[f32; 3]; 2] = [[1.0; 3]; 2];
-
 /// Half angle of the aerosol forward peak that the delta-M truncation treats as unscattered
 /// for multiply scattered light (atmosphere-0009): within 10 deg the sky radiance a ray
 /// scatters into itself is close to its own radiance, so that scattering changes nothing.
@@ -43,22 +44,22 @@ pub const FORWARD_PEAK_DEG: f64 = 10.0;
 /// Number of entries of a [`MiePhaseTable`].
 pub const MIE_PHASE_TABLE_SIZE: usize = 256;
 
-/// Tabulated aerosol phase function per channel (1/sr). Entry i is at scattering angle
+/// Tabulated aerosol phase function per band (1/sr). Entry i is at scattering angle
 /// pi (i / (N - 1))^2, so a quarter of the entries lie inside 9 deg, where the
 /// diffraction peak of coarse particles is (atmosphere-0004).
 #[derive(Debug, PartialEq)]
 pub struct MiePhaseTable {
     pub source: &'static str,
-    pub values: [[f32; 3]; MIE_PHASE_TABLE_SIZE],
+    pub values: [[f32; 4]; MIE_PHASE_TABLE_SIZE],
 }
 
 impl MiePhaseTable {
     /// Linear interpolation in the table's own angle mapping (what the GPU sampler does).
-    pub fn eval(&self, cos_theta: f64) -> [f64; 3] {
+    pub fn eval(&self, cos_theta: f64) -> [f64; 4] {
         let x = (cos_theta.clamp(-1.0, 1.0).acos() / std::f64::consts::PI).sqrt() * (MIE_PHASE_TABLE_SIZE - 1) as f64;
         let i = (x.floor() as usize).min(MIE_PHASE_TABLE_SIZE - 2);
         let f = x - i as f64;
-        [0, 1, 2].map(|c| self.values[i][c] as f64 * (1.0 - f) + self.values[i + 1][c] as f64 * f)
+        [0, 1, 2, 3].map(|c| self.values[i][c] as f64 * (1.0 - f) + self.values[i + 1][c] as f64 * f)
     }
 }
 
@@ -114,27 +115,27 @@ pub struct AtmosphereParams {
     /// `density_profile`, the scattering is at the profile's density 1 (sea level) and the
     /// scale height is not used; the same holds for the aerosol (density 1 at the ground)
     /// and the ozone fields (density 1 at the peak; peak and half width not used).
-    pub rayleigh_scattering: [f32; 3],
+    pub rayleigh_scattering: [f32; 4],
     pub rayleigh_scale_height_m: f32,
     /// Aerosol scattering and extinction at the local ground (1/m), scale height (m),
     /// Henyey-Greenstein asymmetry g.
-    pub mie_scattering: [f32; 3],
-    pub mie_extinction: [f32; 3],
+    pub mie_scattering: [f32; 4],
+    pub mie_extinction: [f32; 4],
     pub mie_scale_height_m: f32,
     pub mie_g: f32,
     /// Tabulated aerosol phase function; `None` means Henyey-Greenstein with `mie_g`.
     pub mie_phase_table: Option<&'static MiePhaseTable>,
     /// Ozone absorption at the tent peak (1/m), peak altitude above sea level and half width (m).
-    pub ozone_absorption: [f32; 3],
+    pub ozone_absorption: [f32; 4],
     pub ozone_peak_m: f32,
     pub ozone_half_width_m: f32,
     /// Layered density profile (atmosphere-0006); `None` = the analytic profiles above
     /// (exponential Rayleigh and aerosol, ozone tent).
     pub density_profile: Option<&'static DensityProfile>,
-    /// Factors on the Rayleigh and aerosol scattering coefficients for scattered light only
-    /// (extinction unchanged): [`SCATTERING_BAND_KURUCZ_REC709`] or [`SCATTERING_BAND_NONE`]
-    /// (atmosphere-0014).
-    pub scattering_band: [[f32; 3]; 2],
+    /// Wavelength of each band (nm); the four coefficients above are at these.
+    pub wavelengths_nm: [f32; 4],
+    /// Bands to linear Rec.709: [`BANDS_TO_RGB`], or [`CHANNELS_TO_RGB`] for three channels.
+    pub to_rgb: [[f32; 4]; 3],
 }
 
 impl AtmosphereParams {
@@ -147,50 +148,52 @@ impl AtmosphereParams {
             bottom_radius_m: 6_360_000.0,
             ground_altitude_m: 0.0,
             top_altitude_m: 100_000.0,
-            rayleigh_scattering: [5.802e-6, 13.558e-6, 33.1e-6],
+            rayleigh_scattering: channels([5.802e-6, 13.558e-6, 33.1e-6]),
             rayleigh_scale_height_m: 8_000.0,
-            mie_scattering: [3.996e-6; 3],
-            mie_extinction: [4.44e-6; 3],
+            mie_scattering: [3.996e-6; 4],
+            mie_extinction: [4.44e-6; 4],
             mie_scale_height_m: 1_200.0,
             mie_g: 0.8,
             mie_phase_table: None,
-            ozone_absorption: [0.650e-6, 1.881e-6, 0.085e-6],
+            ozone_absorption: channels([0.650e-6, 1.881e-6, 0.085e-6]),
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
             density_profile: None,
-            scattering_band: SCATTERING_BAND_NONE,
+            wavelengths_nm: channels([680.0, 550.0, 440.0]),
+            to_rgb: CHANNELS_TO_RGB,
         }
     }
 
     /// Natural Present clear sky over the Salt Lake Valley floor (1,300 m): the libRadtran
     /// reference atmosphere of atmosphere-0002 (afglms gases, OPAC continental clean aerosol
     /// at AOD 0.082 above the local ground; reference ground albedo 0.3) as a layered
-    /// density profile (atmosphere-0006), with per-channel coefficients that keep
-    /// libRadtran's columns at 630/550/445 nm, both from
+    /// density profile (atmosphere-0006), with per-band coefficients that keep
+    /// libRadtran's columns at 620/560/460/440 nm, both from
     /// `layers/atmosphere/tools/reference/derive_profile.py`. Radius: libRadtran's 6,370 km
     /// plus the site altitude, so the reference comparison shares one geometry. The scale
     /// heights and the ozone tent are the earlier exponential fit (`derive_params.py`),
     /// used only by the analytic fallback (`density_profile: None`).
     pub fn natural_present_slc() -> Self {
         Self {
-            version: 3,
+            version: 6,
             bottom_radius_m: 6_371_300.0,
             ground_altitude_m: 1_300.0,
             top_altitude_m: 100_000.0,
-            rayleigh_scattering: [6.471003e-6, 11.248448e-6, 26.831383e-6],
+            rayleigh_scattering: [6.905627e-6, 10.451083e-6, 23.402284e-6, 28.113425e-6],
             rayleigh_scale_height_m: 8_268.5,
-            mie_scattering: [25.554634e-6, 30.507064e-6, 39.431335e-6],
-            mie_extinction: [27.118787e-6, 32.203952e-6, 41.339106e-6],
+            mie_scattering: [26.119740e-6, 29.852029e-6, 37.999524e-6, 39.967773e-6],
+            mie_extinction: [27.689783e-6, 31.525354e-6, 39.858993e-6, 41.894001e-6],
             mie_scale_height_m: 2_837.3,
-            mie_g: 0.685, // 550 nm column value; 0.676 at 630, 0.698 at 445
+            mie_g: 0.685, // 560 nm column value; 0.677 at 620, 0.698 at 440
             // The OPAC mixture's phase function itself (11x a single HG lobe at 0 deg, 2.3x
             // at 180 deg); its asymmetry is the g above (atmosphere-0004).
             mie_phase_table: Some(&crate::phase_table::OPAC_CONTINENTAL_CLEAN),
-            ozone_absorption: [1.803662e-6, 1.383611e-6, 0.252244e-6],
+            ozone_absorption: [1.753502e-6, 1.675244e-6, 0.273382e-6, 0.210554e-6],
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
             density_profile: Some(&crate::profile_table::AFGLMS_OPAC_CONTINENTAL_CLEAN),
-            scattering_band: SCATTERING_BAND_NONE,
+            wavelengths_nm: WAVELENGTHS_NM,
+            to_rgb: BANDS_TO_RGB,
         }
     }
 
@@ -200,14 +203,9 @@ impl AtmosphereParams {
     /// means, June and July 2015 to 2025, 597 days: lower quartile 0.049 (median 0.068;
     /// Angstrom 440-870 median 1.22, inside OPAC continental clean's 1.1 to 1.4). The
     /// lower quartile excludes the smoke and dust episodes of today's summers; it is a
-    /// measured clean-continental state, not a pre-industrial model value. Version 5
-    /// (atmosphere-0014): band-averaged scattering, [`SCATTERING_BAND_KURUCZ_REC709`].
+    /// measured clean-continental state, not a pre-industrial model value.
     pub fn natural_present_slc_clean_summer() -> Self {
-        Self {
-            version: 5,
-            scattering_band: SCATTERING_BAND_KURUCZ_REC709,
-            ..Self::natural_present_slc().with_aod550(CLEAN_SUMMER_AOD550)
-        }
+        Self::natural_present_slc().with_aod550(CLEAN_SUMMER_AOD550)
     }
 
     /// The same aerosol type with its column optical depth at 550 nm scaled to `aod550`
@@ -221,15 +219,15 @@ impl AtmosphereParams {
 
     /// The analytic predecessor of [`Self::natural_present_slc`] (version 2: exponential
     /// Rayleigh and aerosol, ozone tent, fitted by
-    /// `STW_ATMO_WL=630,550,445 layers/atmosphere/tools/reference/derive_params.py`). Kept
+    /// `STW_ATMO_WL=620,560,460,440 layers/atmosphere/tools/reference/derive_params.py`). Kept
     /// to measure what the layered profile changed.
     pub fn natural_present_slc_exponential() -> Self {
         Self {
             version: 2,
-            rayleigh_scattering: [6.8068e-6, 11.8322e-6, 28.2239e-6],
-            mie_scattering: [22.790e-6, 27.267e-6, 35.438e-6],
-            mie_extinction: [24.292e-6, 28.897e-6, 37.272e-6],
-            ozone_absorption: [2.50643e-6, 1.92271e-6, 0.35053e-6],
+            rayleigh_scattering: [7.2640e-6, 10.9935e-6, 24.6168e-6, 29.5725e-6],
+            mie_scattering: [23.265e-6, 26.633e-6, 34.061e-6, 35.852e-6],
+            mie_extinction: [24.768e-6, 28.238e-6, 35.843e-6, 37.699e-6],
+            ozone_absorption: [2.43672e-6, 2.32797e-6, 0.37990e-6, 0.29259e-6],
             density_profile: None,
             ..Self::natural_present_slc()
         }
@@ -243,7 +241,7 @@ impl AtmosphereParams {
 
     /// The aerosol phase table the GPU uses: the tabulated function, or Henyey-Greenstein
     /// with `mie_g` sampled at the table's angles.
-    pub fn mie_phase_values(&self) -> [[f32; 3]; MIE_PHASE_TABLE_SIZE] {
+    pub fn mie_phase_values(&self) -> [[f32; 4]; MIE_PHASE_TABLE_SIZE] {
         if let Some(t) = self.mie_phase_table {
             return t.values;
         }
@@ -251,17 +249,17 @@ impl AtmosphereParams {
         std::array::from_fn(|i| {
             let th = std::f64::consts::PI * (i as f64 / (MIE_PHASE_TABLE_SIZE - 1) as f64).powi(2);
             let k = 1.0 + g * g - 2.0 * g * th.cos();
-            [((1.0 - g * g) / (4.0 * std::f64::consts::PI * k * k.sqrt())) as f32; 3]
+            [((1.0 - g * g) / (4.0 * std::f64::consts::PI * k * k.sqrt())) as f32; 4]
         })
     }
 
     /// Fraction of aerosol scattering within [`FORWARD_PEAK_DEG`] of the forward direction,
-    /// per channel: the part of the phase function the delta-M truncation keeps in the beam
+    /// per band: the part of the phase function the delta-M truncation keeps in the beam
     /// (atmosphere-0009). 0.13 for the OPAC table.
-    pub fn mie_forward_fraction(&self) -> [f32; 3] {
+    pub fn mie_forward_fraction(&self) -> [f32; 4] {
         let th_max = FORWARD_PEAK_DEG.to_radians();
         let n = 2000;
-        let mut f = [0.0f64; 3];
+        let mut f = [0.0f64; 4];
         for i in 0..n {
             let th = th_max * (i as f64 + 0.5) / n as f64;
             let p = match self.mie_phase_table {
@@ -269,10 +267,10 @@ impl AtmosphereParams {
                 None => {
                     let g = self.mie_g as f64;
                     let k = 1.0 + g * g - 2.0 * g * th.cos();
-                    [(1.0 - g * g) / (4.0 * std::f64::consts::PI * k * k.sqrt()); 3]
+                    [(1.0 - g * g) / (4.0 * std::f64::consts::PI * k * k.sqrt()); 4]
                 }
             };
-            for c in 0..3 {
+            for c in 0..4 {
                 f[c] += 2.0 * std::f64::consts::PI * p[c] * th.sin() * th_max / n as f64;
             }
         }
@@ -349,8 +347,10 @@ impl AtmosphereParams {
             self.mie_scattering,
             self.mie_extinction,
             self.ozone_absorption,
-            self.scattering_band[0],
-            self.scattering_band[1],
+            self.wavelengths_nm,
+            self.to_rgb[0],
+            self.to_rgb[1],
+            self.to_rgb[2],
         ] {
             v.extend_from_slice(&a);
         }
@@ -362,11 +362,13 @@ impl AtmosphereParams {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct AtmosphereGpu {
+    /// Per band, 1/km at density 1: Rayleigh scattering, aerosol scattering and extinction,
+    /// ozone absorption.
     pub rayleigh: [f32; 4],
     pub mie_sca: [f32; 4],
     pub mie_ext: [f32; 4],
     pub ozone: [f32; 4],
-    /// xyz: aerosol forward-peak fraction (delta-M, atmosphere-0009); w: ozone tent half width (km).
+    /// Aerosol forward-peak fraction per band (delta-M, atmosphere-0009).
     pub misc: [f32; 4],
     pub radii: [f32; 4],
     pub steps: [u32; 4],
@@ -375,24 +377,19 @@ pub struct AtmosphereGpu {
     /// Vertical column from the ground to node k ([`column_nodes`]), for the aerial
     /// transmittance march.
     pub column: [[f32; 4]; PROFILE_NODES],
-    /// xyz: band factors on Rayleigh and aerosol scattering
-    /// ([`AtmosphereParams::scattering_band`]); w unused.
-    pub band_ray: [f32; 4],
-    pub band_mie: [f32; 4],
+    /// Rows r, g, b of the bands to linear Rec.709 matrix ([`AtmosphereParams::to_rgb`]).
+    pub to_rgb: [[f32; 4]; 3],
 }
 
 impl AtmosphereGpu {
     pub fn new(p: &AtmosphereParams, transmittance_steps: u32, multiscatter_steps: u32) -> Self {
-        let km = |a: [f32; 3], w: f32| [a[0] * 1e3, a[1] * 1e3, a[2] * 1e3, w];
+        let km = |a: [f32; 4]| a.map(|x| x * 1e3);
         Self {
-            rayleigh: km(p.rayleigh_scattering, p.rayleigh_scale_height_m * 1e-3),
-            mie_sca: km(p.mie_scattering, p.mie_scale_height_m * 1e-3),
-            mie_ext: km(p.mie_extinction, p.mie_g),
-            ozone: km(p.ozone_absorption, p.ozone_peak_m * 1e-3),
-            misc: {
-                let f = p.mie_forward_fraction();
-                [f[0], f[1], f[2], p.ozone_half_width_m * 1e-3]
-            },
+            rayleigh: km(p.rayleigh_scattering),
+            mie_sca: km(p.mie_scattering),
+            mie_ext: km(p.mie_extinction),
+            ozone: km(p.ozone_absorption),
+            misc: p.mie_forward_fraction(),
             radii: [
                 p.bottom_radius_m * 1e-3,
                 (p.top_radius_m() * 1e-3) as f32,
@@ -402,8 +399,7 @@ impl AtmosphereGpu {
             steps: [transmittance_steps, multiscatter_steps, 0, 0],
             profile: p.density_nodes(),
             column: column_nodes(&p.density_nodes()),
-            band_ray: { let b = p.scattering_band[0]; [b[0], b[1], b[2], 0.0] },
-            band_mie: { let b = p.scattering_band[1]; [b[0], b[1], b[2], 0.0] },
+            to_rgb: p.to_rgb,
         }
     }
 }

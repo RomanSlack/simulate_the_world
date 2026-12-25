@@ -64,7 +64,7 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
         qd.push((r, mu));
     }
     let got = probe_transmittance(&gpu, g.resources().texture(TRANSMITTANCE_LUT), &p, &q);
-    let mut errs = Vec::with_capacity(n * 3);
+    let mut errs = Vec::with_capacity(n * 4);
     let mut worst = (0.0, 0.0, 0.0, 0usize);
     // The same where the transmittance is at least 1e-3 (a channel below that is invisible
     // next to the others): relative error of T is the absolute error of tau, which grows
@@ -75,7 +75,7 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
         let (rf, muf) = (m.bottom + q[k][0] as f64 * 1e3, q[k][1] as f64);
         let _ = (r, mu);
         let t = m.transmittance_to_top(rf, muf, 10_000);
-        for c in 0..3 {
+        for c in 0..4 {
             let e = (got[k][c] as f64 - t[c]).abs() / t[c];
             errs.push(e);
             if t[c] >= 1e-3 && e > worst_visible.0 {
@@ -159,9 +159,9 @@ fn multiscatter_gpu_matches_cpu() {
     let (mut worst, mut at) = (0.0f64, [0; 4]);
     // Both layers, each relative to its blue peak: texels in the Earth's shadow are ~0.
     for (layer, (gpu_l, cpu_l)) in ms_gpu.iter().zip([&l0, &l1]).enumerate() {
-        let peak = cpu_l.data.iter().map(|v| v[2]).fold(0.0f32, f32::max) as f64;
+        let peak = cpu_l.data.iter().map(|v| v[3]).fold(0.0f32, f32::max) as f64;
         for (i, (a, b)) in gpu_l.data.iter().zip(&cpu_l.data).enumerate() {
-            for c in 0..3 {
+            for c in 0..4 {
                 let e = (a[c] as f64 - b[c] as f64).abs() / peak;
                 if e > worst {
                     (worst, at) = (e, [layer, i % w as usize, i / w as usize, c]);

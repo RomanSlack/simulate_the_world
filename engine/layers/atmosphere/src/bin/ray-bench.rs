@@ -6,14 +6,12 @@
 //! RAYS: [{"sun": deg, "zen": deg, "raz": deg, "eye_m": m above the ground, "aod": AOD 550 nm,
 //! "km": path length or null for the sky, "albedo": ground albedo}, ...]. OUT: the same rays with
 //! `rgb` (W m-2 sr-1, Kurucz solar), `trans` and `single`/`multi` where they apply. The preset is
-//! `natural_present_slc_clean_summer()` with its aerosol scaled to `aod`; `--no-band` drops the
-//! band factors on scattering; `--ms-dirs N` (N x N) and `--ms-steps N` set the quadrature of the
+//! `natural_present_slc_clean_summer()` with its aerosol scaled to `aod`; `--ms-dirs N` (N x N) and `--ms-steps N` set the quadrature of the
 //! multiple-scattering LUT (shipping: 16, 40).
 
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::MULTISCATTER_SIZE;
 use stw_atmosphere::model::{Lut2, Luts, Model, aerial_perspective, build_multiscatter_lut, build_transmittance_lut, sky_radiance};
-use stw_atmosphere::params::SCATTERING_BAND_NONE;
 
 const SOLAR_TOA: [f64; 3] = [214.1387481057201, 192.5951554185417, 183.70611872526035];
 
@@ -30,9 +28,6 @@ fn main() {
             let k = (aod / stw_atmosphere::params::CLEAN_SUMMER_AOD550 as f64) as f32;
             p.mie_scattering = p.mie_scattering.map(|x| x * k);
             p.mie_extinction = p.mie_extinction.map(|x| x * k);
-            if a.iter().any(|x| x == "--no-band") {
-                p.scattering_band = SCATTERING_BAND_NONE;
-            }
             let t = build_transmittance_lut(&p, 512, 128, 500);
             let [mw, mh] = MULTISCATTER_SIZE;
             let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw as usize, mh as usize, opt("--ms-dirs", 16), opt("--ms-steps", 40));

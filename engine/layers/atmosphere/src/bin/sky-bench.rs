@@ -39,7 +39,7 @@ use glam::{DMat4, DVec3};
 use rayon::prelude::*;
 use stw_atmosphere::lut_pass::{MULTISCATTER_SIZE, read_lut};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, sky_radiance};
-use stw_atmosphere::params::{MIE_PHASE_TABLE_SIZE, MiePhaseTable};
+use stw_atmosphere::params::{CHANNELS_TO_RGB, MIE_PHASE_TABLE_SIZE, MiePhaseTable, channels};
 use stw_atmosphere::sky_pass::{
     COLOR_HDR, COMPOSITE_PASS, CONSUMER_READS, SKY_PASS, SKY_VIEW_STEPS, SharedSkyState, VIS_DEPTH, consumer_bind_group, consumer_layout, probe_sky, spirv,
     standalone_graph,
@@ -666,12 +666,7 @@ fn cpu_dome(dir: &Path) {
     let sun_rgb = f64s(&refm["meta"]["solar_toa_rgb_w_m2"]);
     let vza = f64s(&refm["meta"]["vza_deg"]);
     let raz = f64s(&refm["meta"]["raz_deg"]);
-    // `--band`: band-averaged scattering (atmosphere-0014) on the same atmosphere.
-    let band = std::env::args().any(|a| a == "--band");
-    let p = AtmosphereParams {
-        scattering_band: if band { stw_atmosphere::params::SCATTERING_BAND_KURUCZ_REC709 } else { stw_atmosphere::params::SCATTERING_BAND_NONE },
-        ..AtmosphereParams::natural_present_slc()
-    };
+    let p = AtmosphereParams::natural_present_slc();
     let m = Model::new(&p);
     let t = build_transmittance_lut(&p, 512, 128, 500);
     let [mw, mh] = MULTISCATTER_SIZE;
@@ -694,17 +689,17 @@ fn cpu_dome(dir: &Path) {
                 let (zr, ar) = (z.to_radians(), a.to_radians());
                 let v = [zr.sin() * ar.cos(), zr.sin() * ar.sin(), zr.cos()];
                 let pt = sky_radiance_parts(&m, &luts, obs, v, sun, 128);
-                let l = pt.radiance(m.mie_phase(v[0] * sun[0] + v[2] * sun[2]));
+                let l = m.scattered_to_rgb(pt.bands(m.mie_phase(v[0] * sun[0] + v[2] * sun[2])));
                 r0.push([0, 1, 2].map(|c| l[c] * sun_rgb[c]));
-                r1.push([0, 1, 2].map(|c| pt.rest[c] * sun_rgb[c]));
-                r2.push([0, 1, 2].map(|c| pt.mie[c] * sun_rgb[c]));
+                r1.push(pt.rest); // per band, per unit solar irradiance
+                r2.push(pt.mie);
             }
             rgb.push(r0);
             rest.push(r1);
             mie.push(r2);
         }
         // Direct beam towards the sun, for compare.py's ground irradiance.
-        let t_lut = luts.sun_transmittance(&m, obs[2], sun[2]);
+        let t_lut = m.beam_to_rgb(luts.sun_transmittance(&m, obs[2], sun[2]));
         let t_cpu = stw_atmosphere::transmittance(obs, sun, &p);
         out.insert(format!("{e}"), serde_json::json!({"rgb": rgb, "parts": {"rest": rest, "mie_without_phase": mie},
             "direct_transmittance_lut": t_lut, "direct_transmittance_cpu": t_cpu}));
@@ -725,7 +720,7 @@ fn table_from(theta_deg: &[f64], p11: &[f64]) -> &'static MiePhaseTable {
         let k = theta_deg.partition_point(|&t| t <= th).clamp(1, theta_deg.len() - 1);
         let f = (th - theta_deg[k - 1]) / (theta_deg[k] - theta_deg[k - 1]);
         let lp = p11[k - 1].ln() * (1.0 - f) + p11[k].ln() * f;
-        [(lp.exp() / (4.0 * std::f64::consts::PI)) as f32; 3]
+        [(lp.exp() / (4.0 * std::f64::consts::PI)) as f32; 4]
     });
     Box::leak(Box::new(MiePhaseTable { source: "spectral experiment", values }))
 }
@@ -777,15 +772,15 @@ fn spectral(params: &Path, phase: &Path, out: &Path) {
     );
     // The analytic model (single exponentials, ozone tent): the experiment fits those per
     // wavelength (derive_params.py), not the layered profile.
-    let base = AtmosphereParams::natural_present_slc_exponential();
+    let base = AtmosphereParams { to_rgb: CHANNELS_TO_RGB, ..AtmosphereParams::natural_present_slc_exponential() };
     let chunks: Vec<Vec<usize>> = (0..wl.len()).step_by(3).map(|i| (0..3).map(|c| (i + c).min(wl.len() - 1)).collect()).collect();
     let results: Vec<(Vec<usize>, SkyGrid)> = chunks
         .par_iter()
         .map(|idx| {
-            let pick = |v: &[f64]| [v[idx[0]] as f32, v[idx[1]] as f32, v[idx[2]] as f32];
+            let pick = |v: &[f64]| channels([v[idx[0]] as f32, v[idx[1]] as f32, v[idx[2]] as f32]);
             let tabs: Vec<&MiePhaseTable> =
                 idx.iter().map(|&i| table_from(&theta, &f64s(&ph["p11_integral_mu_2"][format!("{}", wl[i])]))).collect();
-            let values = std::array::from_fn(|k| [tabs[0].values[k][0], tabs[1].values[k][0], tabs[2].values[k][0]]);
+            let values = std::array::from_fn(|k| channels([tabs[0].values[k][0], tabs[1].values[k][0], tabs[2].values[k][0]]));
             let table: &'static MiePhaseTable = Box::leak(Box::new(MiePhaseTable { source: "spectral experiment", values }));
             let p = AtmosphereParams {
                 rayleigh_scattering: pick(&ray),
@@ -813,17 +808,12 @@ fn spectral(params: &Path, phase: &Path, out: &Path) {
             }
         }
     }
-    // The engine's 3 wavelengths through the same CPU LUTs, with the 630/550/445 tables
-    // made the same way from the 0.5 deg phase file.
-    let tabs: Vec<&MiePhaseTable> =
-        ["630", "550", "445"].iter().map(|k| table_from(&theta, &f64s(&ph["p11_integral_mu_2"][*k]))).collect();
-    let values = std::array::from_fn(|k| [tabs[0].values[k][0], tabs[1].values[k][0], tabs[2].values[k][0]]);
-    let table: &'static MiePhaseTable = Box::leak(Box::new(MiePhaseTable { source: "rgb3", values }));
-    let rgb3 = sky_grid(&AtmosphereParams { mie_phase_table: Some(table), ..base }, &elevs, &vza, &raz);
+    // The engine's four bands and matrix through the same CPU LUTs.
+    let rgb4 = sky_grid(&AtmosphereParams::natural_present_slc_exponential(), &elevs, &vza, &raz);
     std::fs::write(out, serde_json::json!({
         "wavelengths_nm": wl, "elevations_deg": elevs, "vza_deg": vza, "raz_deg": raz,
         "units": "radiance per unit TOA spectral irradiance (1/sr)",
-        "spectral": spec, "rgb3_per_unit_irradiance": rgb3,
+        "spectral": spec, "rgb4_per_unit_irradiance": rgb4,
     }).to_string()).unwrap();
     println!("{}", serde_json::json!({"spectral": out.display().to_string(), "wavelengths": wl.len()}));
 }

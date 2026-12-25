@@ -162,7 +162,7 @@ fn round_f16(x: f32) -> f32 {
 }
 
 /// CPU-only: max/p99 relative error of the transmittance LUT for storage variants
-/// (transmittance vs optical depth, f32 vs f16, sizes), exact bilinear weights, over the
+/// (columns vs their logarithm, f32 vs f16, sizes), exact bilinear weights, over the
 /// same 1,000-pair sample as the GPU test plus a 100,000-pair sample.
 fn lutexp() {
     use stw_atmosphere::model::{Lut2, build_transmittance_lut};
@@ -187,19 +187,12 @@ fn lutexp() {
         let sizes: Vec<(usize, usize)> = std::env::var("LUT_SIZES").ok().map(|s| s.split(',').map(|wh| { let mut it = wh.split('x').map(|x| x.parse().unwrap()); (it.next().unwrap(), it.next().unwrap()) }).collect()).unwrap_or(vec![(256, 64), (512, 128)]);
         for (w, h) in sizes {
             let base = build_transmittance_lut(&p, w, h, std::env::var("LUT_STEPS").map(|s| s.parse().unwrap()).unwrap_or(2_000));
-            let stores: Vec<String> = std::env::var("LUT_STORES").map(|s| s.split(',').map(String::from).collect()).unwrap_or(["T_f32", "T_f16", "tau_f32", "tau_f16", "lntau_f32", "lntau_f16"].map(String::from).to_vec());
+            let stores: Vec<String> = std::env::var("LUT_STORES").map(|s| s.split(',').map(String::from).collect()).unwrap_or(["col_f32", "col_f16", "lncol_f32", "lncol_f16"].map(String::from).to_vec());
             for store in stores.iter().map(String::as_str) {
                 let data: Vec<[f32; 4]> = base.data.iter().map(|v| {
                     let mut o = *v;
                     for c in 0..3 {
-                        let tau = (v[c] as f64).exp();
-                        let x = if store.starts_with("tau") {
-                            tau as f32
-                        } else if store.starts_with("lntau") {
-                            tau.max(1e-12).ln() as f32
-                        } else {
-                            (-tau).exp() as f32
-                        };
+                        let x = if store.starts_with("ln") { v[c] } else { v[c].exp() };
                         o[c] = if store.ends_with("f16") { round_f16(x) } else { x };
                     }
                     o
@@ -210,17 +203,12 @@ fn lutexp() {
                 for &(r, mu, t) in &pairs {
                     let (u, v) = m.transmittance_uv(r, mu, w as f64, h as f64);
                     let s = lut.sample(u, v);
-                    for c in 0..3 {
-                        let g = if store.starts_with("tau") {
-                            (-s[c]).exp()
-                        } else if store.starts_with("lntau") {
-                            (-(s[c].exp())).exp()
-                        } else {
-                            s[c]
-                        };
-                        let e = (g - t[c]).abs() / t[c];
+                    let col = [0, 1, 2].map(|c| if store.starts_with("ln") { s[c].exp() * 1e3 } else { s[c] * 1e3 });
+                    let got = m.tau(col).map(|tau| (-tau).exp());
+                    for (g, t) in got.iter().zip(t) {
+                        let e = (g - t).abs() / t;
                         errs.push(e);
-                        if t[c] >= 1e-3 { errs_floor.push(e); }
+                        if t >= 1e-3 { errs_floor.push(e); }
                     }
                 }
                 let n = errs.len();
@@ -311,10 +299,10 @@ fn dump(dir: &Path, quick: bool) {
             for &a in &raz {
                 let v = view_dir(z, a);
                 let pt = sky_radiance_parts(&m, &luts, obs, v, sun, steps);
-                let l = pt.radiance(m.mie_phase(dot(v, sun)));
+                let l = m.scattered_to_rgb(pt.bands(m.mie_phase(dot(v, sun))));
                 row.push([l[0] * sun_rgb[0], l[1] * sun_rgb[1], l[2] * sun_rgb[2]]);
-                row_rest.push([0, 1, 2].map(|c| pt.rest[c] * sun_rgb[c]));
-                row_mie.push([0, 1, 2].map(|c| pt.mie[c] * sun_rgb[c]));
+                row_rest.push(pt.rest); // per band, per unit solar irradiance
+                row_mie.push(pt.mie);
             }
             grid.push(row);
             parts_rest.push(row_rest);
@@ -322,7 +310,7 @@ fn dump(dir: &Path, quick: bool) {
         }
         // Direct-beam transmittance from the observer towards the sun (LUT and exact).
         let mu_s = dot(obs, sun) / dot(obs, obs).sqrt();
-        let t_lut = luts.sun_transmittance(&m, dot(obs, obs).sqrt(), mu_s);
+        let t_lut = m.beam_to_rgb(luts.sun_transmittance(&m, dot(obs, obs).sqrt(), mu_s));
         let t_exact = stw_atmosphere::transmittance(obs, sun, &p);
         dome.insert(format!("{e}"), serde_json::json!({
             "rgb": grid, "direct_transmittance_lut": t_lut, "direct_transmittance_cpu": t_exact,

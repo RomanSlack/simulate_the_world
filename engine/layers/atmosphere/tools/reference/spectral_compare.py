@@ -6,13 +6,13 @@ Usage: spectral_compare.py <spectral_engine.json>
 Input from `sky-bench spectral`: the engine model (CPU path: CPU LUTs and the f64 ray
 march) run at 81 wavelengths, 380 to 780 nm every 5 nm, with parameters fitted per
 wavelength by derive_params.py and the OPAC phase function per wavelength from
-opac_phase.py, and the same model at the engine's 3 wavelengths (630/550/445). Spectral
+opac_phase.py, and the same model at the engine's four bands (620/560/460/440). Spectral
 radiance is converted to Rec.709 exactly as the reference is (Kurucz 5 nm solar spectrum,
 CIE 1931 2 deg, 5 nm rectangle rule, libradtran_ref.to_rgb). Then:
 
-- rgb_only: 3-wavelength engine vs spectral engine (what three channels cost by itself)
+- rgb_only: four-band engine vs spectral engine (what four bands cost by itself)
 - model_spectral: spectral engine vs libRadtran (what remains with no RGB error)
-- model_rgb3: 3-wavelength engine vs libRadtran (the shipping configuration, CPU path)
+- model_rgb4: four-band engine vs libRadtran (the shipping configuration, CPU path)
 
 This is the measurement Bruneton's spectral-vs-3-wavelength comparison was meant to give,
 done with the engine's own model rather than Bruneton 2017's code (same method: precompute
@@ -42,19 +42,19 @@ def main():
     sun_rgb = np.array(meta["solar_toa_rgb_w_m2"])
     assert np.allclose(d["wavelengths_nm"], R.WL)
     out = {"per_elevation": {}}
-    agg = {k: [] for k in ("rgb_only", "model_spectral", "model_rgb3")}
-    tw = {k: [] for k in ("rgb_only", "model_spectral", "model_rgb3")}
+    agg = {k: [] for k in ("rgb_only", "model_spectral", "model_rgb4")}
+    tw = {k: [] for k in ("rgb_only", "model_spectral", "model_rgb4")}
     for k, e in enumerate(d["elevations_deg"]):
         spec = np.array(d["spectral"][k]) * solar  # [vza][raz][wl] mW m-2 nm-1 sr-1
         _, rgb_spec = R.to_rgb(spec)
-        rgb3 = np.array(d["rgb3_per_unit_irradiance"][k]) * sun_rgb
+        rgb4 = np.array(d["rgb4_per_unit_irradiance"][k]) * sun_rgb
         entry = ref["dome"][f"{e:g}"]
         src = "disort" if (e >= 5 and "disort" in entry) else "mystic"
         r = np.array(entry[src]["rgb"], dtype=float)
         row = {"reference": src,
-               "rgb_only": stats(rgb3, rgb_spec, vza, raz, e),
+               "rgb_only": stats(rgb4, rgb_spec, vza, raz, e),
                "model_spectral": stats(rgb_spec, r, vza, raz, e),
-               "model_rgb3": stats(rgb3, r, vza, raz, e)}
+               "model_rgb4": stats(rgb4, r, vza, raz, e)}
         out["per_elevation"][f"{e:g}"] = row
         bucket = agg if e >= 5 else tw
         for key in bucket:

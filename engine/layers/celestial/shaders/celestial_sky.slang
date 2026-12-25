@@ -134,12 +134,12 @@ float3 transmittance_to_space(float3 dir)
             return float3(0.0, 0.0, 0.0);
         float t = -r * mu - sqrt(disc_top);
         float mu_e = clamp((r * mu + t) / top, -1.0, 1.0);
-        return transmittance_from_lut(atmo_transmittance_lut, atmo, top_h, mu_e);
+        return beam_to_rgb(atmo, transmittance_from_lut(atmo_transmittance_lut, atmo, top_h, mu_e));
     }
     float d;
     if (ground_hit_h(atmo, h, mu, d))
         return float3(0.0, 0.0, 0.0);
-    return transmittance_from_lut(atmo_transmittance_lut, atmo, h, mu);
+    return beam_to_rgb(atmo, transmittance_from_lut(atmo_transmittance_lut, atmo, h, mu));
 }
 
 float3 finish(float3 radiance)

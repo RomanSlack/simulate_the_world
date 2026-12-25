@@ -2,9 +2,8 @@
 // pixels into color.hdr), plus a probe kernel for the bench. Mirrors
 // src/model.rs::sky_radiance_parts.
 //
-// The sky-view LUT has two layers (Rgba16Float, 192 x 108 each), both already multiplied
-// by the top-of-atmosphere solar irradiance and by `lut_scale` (the frame's pre_exposure,
-// which keeps twilight values out of the f16 subnormal range):
+// The sky-view LUT has two layers (Rgba16Float, 192 x 108 each), one channel per band, per
+// unit top-of-atmosphere irradiance times light_scale (atmosphere_frame.slang):
 //   layer 0: Rayleigh single scattering (with its phase), multiple scattering, sunlit ground
 //   layer 1: aerosol single scattering without its phase function
 // The aerosol phase is applied per pixel from `atmosphere.mie_phase_lut`. Sunlight comes
@@ -28,7 +27,7 @@
 
 // Rest (Rayleigh single scattering, multiple scattering, ground) and aerosol single
 // scattering without its phase, both per unit TOA irradiance, for sky-view texel `id`.
-void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float3 rest, out float3 mie)
+void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float4 rest, out float4 mie)
 {
     float2 size = float2(w, hh);
     float h = atmo_frame.up.w;
@@ -47,11 +46,11 @@ void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float3 rest, out
     float nu = dot(dir, sun);
     float ph_r = rayleigh_phase(nu);
 
-    rest = float3(0.0, 0.0, 0.0);
-    mie = float3(0.0, 0.0, 0.0);
-    float3 thr = float3(1.0, 1.0, 1.0);
-    float3 thr_dm = float3(1.0, 1.0, 1.0);
-    float3 fwd = atmo.misc.xyz;
+    rest = float4(0.0);
+    mie = float4(0.0);
+    float4 thr = float4(1.0);
+    float4 thr_dm = float4(1.0);
+    float4 fwd = atmo.misc;
     uint n = atmo_frame.size.z;
     float t_prev = 0.0;
     for (uint s = 0; s < n; s++)
@@ -70,11 +69,11 @@ void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float3 rest, out
         // Delta-M with the TMS correction (atmosphere-0009): the aerosol forward fraction
         // leaves the extinction of the view ray and the sun path; single scattering keeps
         // the full phase. `thr` (true extinction) only carries the ground.
-        float3 ts = sun_transmittance_dm_h(hs, mu_s);
-        float3 ms = multiscatter_h(hs, mu_s);
-        float3 ext_dm = max(m.extinction - fwd * m.sca_mie, float3(1e-9, 1e-9, 1e-9));
-        float3 st_dm = exp(-ext_dm * dt);
-        float3 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
+        float4 ts = sun_transmittance_dm_h(hs, mu_s);
+        float4 ms = multiscatter_h(hs, mu_s);
+        float4 ext_dm = max(m.extinction - fwd * m.sca_mie, float4(1e-9));
+        float4 st_dm = exp(-ext_dm * dt);
+        float4 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
         rest += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
         mie += wgt * ts * m.sca_mie;
         thr *= exp(-m.extinction * dt);
@@ -84,7 +83,7 @@ void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float3 rest, out
     {
         float3 pg = float3(0.0, 0.0, r) + d_ground * dir;
         float mu_sg = dot(normalize(pg), sun);
-        rest += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * atmo_frame.albedo.rgb / PI;
+        rest += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * atmo_frame.albedoBands / PI;
     }
 }
 
@@ -106,7 +105,7 @@ float sky_view_zenith(float zh, float beta, float v)
 // (solid angles sum to 4 pi). The aerosol phase is integrated over 4 x 4 sub-cells (it is
 // sharp near the sun; the LUT layers are smooth); the SH basis is taken at the cell centre.
 // Inputs per unit TOA irradiance; `scale` = TOA irradiance (physical units).
-void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scale, float mu_s0, float3 east, float3 north, inout float3 sh[9])
+void sky_sh_cell(uint2 id, uint w, uint hh, float4 rest, float4 mie, float3 scale, float mu_s0, float3 east, float3 north, inout float3 sh[9])
 {
     float zh, beta;
     horizon_angles(atmo, atmo_frame.up.w, zh, beta);
@@ -126,7 +125,7 @@ void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scal
         cz[k] = cos(sky_view_zenith(zh, beta, lerp(v0, v1, float(k) / float(S))));
     }
     float omega = 0.0;
-    float3 ph = float3(0.0, 0.0, 0.0);
+    float4 ph = float4(0.0);
     for (int a = 0; a < S; a++)
     {
         float azm = 0.5 * (az[a] + az[a + 1]);
@@ -139,7 +138,7 @@ void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scal
             omega += d_omega;
         }
     }
-    float3 l_int = (rest * omega + mie * ph) * scale;
+    float3 l_int = scattered_to_rgb(atmo, rest * omega + mie * ph) * scale;
     float czc = 0.5 * (cz[0] + cz[S]);
     float azc = 0.5 * (az[0] + az[S]);
     float szc = sqrt(max(0.0, 1.0 - czc * czc));
@@ -171,10 +170,10 @@ void sky_view_main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint 
         sh[k] = float3(0.0, 0.0, 0.0);
     if (id.x < w && id.y < hh)
     {
-        float3 rest, mie;
+        float4 rest, mie;
         sky_view_texel(id.xy, w, hh, atmo_frame.sun.w, rest, mie);
-        sky_view_out.Store(uint3(id.xy, 0), float4(rest * atmo_frame.solar.rgb, 1.0));
-        sky_view_out.Store(uint3(id.xy, 1), float4(mie * atmo_frame.solar.rgb, 1.0));
+        sky_view_out.Store(uint3(id.xy, 0), rest * light_scale(atmo_frame.solar.rgb));
+        sky_view_out.Store(uint3(id.xy, 1), mie * light_scale(atmo_frame.solar.rgb));
         if (want_sh)
             sky_sh_cell(id.xy, w, hh, rest, mie, atmo_frame.solar.rgb / atmo_frame.solar.w, atmo_frame.sun.w, atmo_frame.east.xyz, atmo_frame.north.xyz, sh);
         if (atmo_frame.twilightLight.w > 0.)
@@ -182,8 +181,8 @@ void sky_view_main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint 
             float3 light = atmo_frame.twilightLight.rgb;
             float mu = atmo_frame.twilightDir.w;
             sky_view_texel(id.xy,w,hh,mu,rest,mie);
-            sky_view_out.Store(uint3(id.xy,2),float4(rest*light,1.));
-            sky_view_out.Store(uint3(id.xy,3),float4(mie*light,1.));
+            sky_view_out.Store(uint3(id.xy,2),rest*light_scale(light));
+            sky_view_out.Store(uint3(id.xy,3),mie*light_scale(light));
             if (want_sh)
                 sky_sh_cell(id.xy,w,hh,rest,mie,light/atmo_frame.solar.w,mu,atmo_frame.twilightEast.xyz,atmo_frame.twilightNorth.xyz,sh);
         }
@@ -280,8 +279,8 @@ float4 composite_add_fs(VsOut i) : SV_Target0
         }
         // Preserve the diffuse pedestal of the Mie phase function. Fade
         // the estimate out before its screen-space evidence disappears.
-        float3 peak = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, mu);
-        float3 base = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, FORWARD_PEAK_COS);
+        float peak = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, mu).g;
+        float base = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, FORWARD_PEAK_COS).g;
         float2 edge = min(source, 1.0 - source);
         light *= 1.0 - shadow * smoothstep(0.0, .04, min(edge.x,edge.y)) * saturate(1.0 - base / max(peak, .00001));
     }
@@ -301,10 +300,10 @@ void ap_volume_main(uint3 id : SV_DispatchThreadID)
     float2 uv = (float2(id.xy) + 0.5) / AP_SLICES;
     float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
     float3 dir = normalize(wp.xyz / wp.w);
-    float3 l = float3(0.0, 0.0, 0.0);
-    float3 mie = float3(0.0, 0.0, 0.0);
-    float3 thr = float3(1.0, 1.0, 1.0);
-    float3 thr_dm = float3(1.0, 1.0, 1.0);
+    float4 l = float4(0.0);
+    float4 mie = float4(0.0);
+    float4 thr = float4(1.0);
+    float4 thr_dm = float4(1.0);
     float t_prev = 0.0;
     for (uint k = 0; k < uint(AP_SLICES); k++)
     {
@@ -312,9 +311,9 @@ void ap_volume_main(uint3 id : SV_DispatchThreadID)
         float t = AP_RANGE_KM * f * f;
         ap_integrate_parts(dir, t_prev, t, 4, false, l, mie, thr, thr_dm);
         t_prev = t;
-        ap_inscatter_out.Store(uint3(id.xy, k), float4(l * atmo_frame.solar.rgb, 1.0));
-        ap_inscatter_out.Store(uint3(id.xy, k + uint(AP_SLICES)), float4(mie * atmo_frame.solar.rgb, 1.0));
-        ap_transmittance_out.Store(uint3(id.xy, k), float4(thr, 1.0));
+        ap_inscatter_out.Store(uint3(id.xy, k), l * light_scale(atmo_frame.solar.rgb));
+        ap_inscatter_out.Store(uint3(id.xy, k + uint(AP_SLICES)), mie * light_scale(atmo_frame.solar.rgb));
+        ap_transmittance_out.Store(uint3(id.xy, k), thr);
     }
 }
 

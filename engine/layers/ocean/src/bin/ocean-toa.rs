@@ -31,6 +31,7 @@
 use serde_json::{Value, json};
 use std::f64::consts::PI;
 use stw_atmosphere::AtmosphereParams;
+use stw_atmosphere::params::{CHANNELS_TO_RGB, channels};
 use stw_atmosphere::model::{
     Luts, Model, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance,
 };
@@ -45,10 +46,12 @@ fn params() -> AtmosphereParams {
     // derive_params.py at 680/550/440 (derived_params.json, 2026-12-10); scale heights
     // and ozone shape as natural_present_slc(); ground at sea level.
     AtmosphereParams {
-        rayleigh_scattering: [4.993206e-6, 11.832227e-6, 29.572475e-6],
-        mie_scattering: [20.472335e-6, 27.267077e-6, 35.92483e-6],
-        mie_extinction: [21.909596e-6, 28.897476e-6, 37.77586e-6],
-        ozone_absorption: [0.8466309e-6, 1.9227096e-6, 0.2925927e-6],
+        rayleigh_scattering: channels([4.993206e-6, 11.832227e-6, 29.572475e-6]),
+        mie_scattering: channels([20.472335e-6, 27.267077e-6, 35.92483e-6]),
+        mie_extinction: channels([21.909596e-6, 28.897476e-6, 37.77586e-6]),
+        ozone_absorption: channels([0.8466309e-6, 1.9227096e-6, 0.2925927e-6]),
+        wavelengths_nm: channels([680.0, 550.0, 440.0]),
+        to_rgb: CHANNELS_TO_RGB,
         // keep the single-exponential profile these coefficients were derived for (atmosphere-0006)
         density_profile: None,
         ..AtmosphereParams::natural_present_sea_level()
@@ -132,7 +135,7 @@ fn main() {
         for (is, &ts_deg) in sza.iter().enumerate() {
             let ts = ts_deg.to_radians();
             let sun = [ts.sin(), 0.0, ts.cos()];
-            let t_sun = luts.sun_transmittance(&m, m.bottom, ts.cos());
+            let t_sun = m.beam_to_rgb(luts.sun_transmittance(&m, m.bottom, ts.cos()));
             // Diffuse sky irradiance at the surface (per unit E0): Gauss-Legendre in mu x
             // uniform azimuth.
             let (xg, wg) = stw_ocean::reference::gauss_legendre(16);
@@ -159,7 +162,7 @@ fn main() {
                     let cam = add(surf, v, 2.0e6);
                     let view = [-v[0], -v[1], -v[2]];
                     let l_path = sky_radiance(&m, &luts, cam, view, sun, PATH_STEPS);
-                    let t_view = luts.transmittance(&m, m.bottom, dot(surf, v) / dot(surf, surf).sqrt());
+                    let t_view = m.beam_to_rgb(luts.transmittance(&m, m.bottom, dot(surf, v) / dot(surf, surf).sqrt()));
                     let mirror = [-v[0], -v[1], v[2]];
                     let l_sky = sky_radiance(&m, &luts, surf, mirror, sun, SKY_STEPS);
                     let fr = brdf::fresnel(tv.cos() as f32, N_WATER) as f64;

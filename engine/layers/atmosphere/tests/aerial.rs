@@ -103,7 +103,7 @@ fn horizontal_aerial_perspective_vs_cpu() {
         let pos = fwd * d_km * 1e3;
         let v = probe_consumer(&gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
         let r0 = m.bottom + h;
-        let t_cpu = m.optical_depth(r0, 0.0, d_km * 1e3, 10_000).map(|t| (-t).exp());
+        let t_cpu = m.beam_to_rgb(m.optical_depth(r0, 0.0, d_km * 1e3, 10_000).map(|t| (-t).exp()));
         let (l_cpu, t_march) = aerial_perspective(&m, &luts, (up * r0).to_array(), fwd.to_array(), sun.to_array(), d_km * 1e3, 2048);
         let et = rel(v[0], t_cpu);
         let el = rel(v[1], l_cpu);

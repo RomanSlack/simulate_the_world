@@ -38,7 +38,7 @@ import numpy as np
 
 import libradtran_ref as ref
 
-WAVELENGTHS = [630.0, 550.0, 445.0]
+WAVELENGTHS = [620.0, 560.0, 460.0, 440.0]
 TOP_KM = 100
 N = TOP_KM + 1
 LN_FLOOR = -30.0  # ln of "no aerosol" (above OPAC's 35 km top)

@@ -13,8 +13,7 @@
 //!
 //! `--aod`: aerosol optical depth at 550 nm; scales the preset's aerosol coefficients (the
 //! preset is 0.082, like the libRadtran reference scales the OPAC mass profile).
-//! `--preset clean`: `natural_present_slc_clean_summer()` (the Valley View profile, with its
-//! band-averaged scattering, atmosphere-0014) instead of `natural_present_slc()`; `--aod`
+//! `--preset clean`: `natural_present_slc_clean_summer()` (the Valley View profile) instead of `natural_present_slc()`; `--aod`
 //! then defaults to its 0.050.
 //! `--phase FILE`: aerosol phase function from JSON (`theta_deg`, `phase_per_sr` per channel
 //! 630/550/445, e.g. `tools/valley/onaq_phase.py`) instead of the preset's OPAC table.
@@ -43,13 +42,13 @@ const TARGETS: [(&str, f64, f64, f64); 6] = [
 ];
 
 /// Phase table (1/sr per channel) from a JSON with `theta_deg` and `phase_per_sr`
-/// ([630, 550, 445] nm), ln P interpolated onto the table's angles.
+/// (620, 560, 460, 440 nm), ln P interpolated onto the table's angles.
 fn phase_from_json(path: &str) -> &'static stw_atmosphere::MiePhaseTable {
     use stw_atmosphere::params::MIE_PHASE_TABLE_SIZE;
     let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let f = |v: &serde_json::Value| v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<f64>>();
     let mut th = f(&d["theta_deg"]);
-    let mut ps: Vec<Vec<f64>> = (0..3).map(|c| f(&d["phase_per_sr"][c])).collect();
+    let mut ps: Vec<Vec<f64>> = (0..4).map(|c| f(&d["phase_per_sr"][c])).collect();
     if th[0] > th[th.len() - 1] {
         th.reverse();
         ps.iter_mut().for_each(|p| p.reverse());
@@ -74,11 +73,7 @@ fn main() {
     let default_aod = if clean { stw_atmosphere::params::CLEAN_SUMMER_AOD550 as f64 } else { PRESET_AOD };
     let aod: f64 = arg(&a, "--aod").map_or(default_aod, |s| s.parse().unwrap());
     let albedo: f64 = arg(&a, "--albedo").map_or(0.10, |s| s.parse().unwrap());
-    let mut p = if clean {
-        AtmosphereParams { scattering_band: AtmosphereParams::natural_present_slc_clean_summer().scattering_band, ..AtmosphereParams::natural_present_slc() }
-    } else {
-        AtmosphereParams::natural_present_slc()
-    };
+    let mut p = AtmosphereParams::natural_present_slc();
     let k = (aod / PRESET_AOD) as f32;
     p.mie_scattering = p.mie_scattering.map(|x| x * k);
     p.mie_extinction = p.mie_extinction.map(|x| x * k);
@@ -109,7 +104,7 @@ fn main() {
     let rgb: Vec<Vec<[f64; 3]>> = vza.iter().map(|&z| raz.iter().map(|&r| sky(dir(z, r))).collect()).collect();
 
     // Irradiance on a horizontal surface.
-    let ts = luts.sun_transmittance(&m, obs[2], sun[2]);
+    let ts = m.beam_to_rgb(luts.sun_transmittance(&m, obs[2], sun[2]));
     let edir: [f64; 3] = [0, 1, 2].map(|c| SOLAR_TOA[c] * ts[c] * sun[2]);
     let (nz, na) = (90usize, 180usize);
     let mut edn = [0.0; 3];
@@ -177,7 +172,7 @@ fn main() {
 
     let res = serde_json::json!({
         "generator": "layers/atmosphere/src/bin/valley-bench.rs", "path": "CPU LUTs (512x128, MS 64x32x2) + f64 march 128 steps",
-        "params_version": p.version, "phase": arg(&a, "--phase"), "preset": if clean { "clean" } else { "slc" }, "scattering_band": p.scattering_band, "aod550": aod, "albedo": albedo, "sun_el_deg": sun_el, "solar_toa_rgb": SOLAR_TOA,
+        "params_version": p.version, "phase": arg(&a, "--phase"), "preset": if clean { "clean" } else { "slc" }, "aod550": aod, "albedo": albedo, "sun_el_deg": sun_el, "solar_toa_rgb": SOLAR_TOA,
         "vza_deg": vza, "raz_deg": raz, "rgb": rgb, "edir_rgb": edir, "edn_rgb": edn,
         "targets": targets, "horizontal": horiz,
     });

@@ -15,7 +15,7 @@ use glam::{DMat4, DVec3};
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
 use crate::lut_pass::{MIE_PHASE_LUT, MULTISCATTER_LUT, MULTISCATTER_STEPS, SharedLutState, TRANSMITTANCE_LUT, TRANSMITTANCE_STEPS, array_view, lut_sampler};
-use crate::params::{AtmosphereGpu, DEFAULT_GROUND_ALBEDO};
+use crate::params::{AtmosphereGpu, AtmosphereParams, DEFAULT_GROUND_ALBEDO};
 
 pub const SKY_PASS: &str = "atmosphere.sky";
 pub const COMPOSITE_PASS: &str = "atmosphere.composite";
@@ -25,7 +25,8 @@ pub const BUDGET_MS_COMPOSITE: f64 = 0.25;
 
 /// Two pairs of layers of `SKY_VIEW_SIZE`, `Rgba16Float`: layer 0 Rayleigh single scattering,
 /// multiple scattering and the ground; layer 1 aerosol single scattering without its
-/// phase function. Both times solar irradiance and `pre_exposure`.
+/// phase function. One channel per band, per unit solar irradiance times its mean over r, g, b
+/// and `pre_exposure`.
 pub const SKY_VIEW_LUT: ResourceId = ResourceId::Shared("atmosphere.sky_view_lut");
 pub const SKY_VIEW_SIZE: [u32; 2] = [192, 108];
 /// Samples along each sky-view ray (quadratic spacing). Hillaire 2020 uses about 30.
@@ -44,10 +45,10 @@ pub const ATMO_PARAMS: ResourceId = ResourceId::Shared("atmosphere.params");
 pub const ATMO_FRAME: ResourceId = ResourceId::Shared("atmosphere.frame");
 /// Aerial-perspective froxels (atmosphere-0005): `AP_SIZE`^3 `Rgba16Float` each, over the
 /// screen (x, y: screen uv, texel centres at (i + 0.5) / 32) and distance (slice k at
-/// `AP_RANGE_M` ((k + 1) / 32)^2). `atmosphere.ap_inscatter` rgb: in-scattered radiance x
-/// TOA irradiance x `pre_exposure` (a second block of `AP_SIZE` slices: the aerosol part
-/// without its phase); `atmosphere.ap_transmittance` rgb: transmittance from
-/// the camera (true extinction, per channel). The spec's single `atmosphere.ap_volume`
+/// `AP_RANGE_M` ((k + 1) / 32)^2). `atmosphere.ap_inscatter`, one channel per band: in-scattered radiance in the
+/// unit of the sky-view LUT (a second block of `AP_SIZE` slices: the aerosol part
+/// without its phase); `atmosphere.ap_transmittance`: transmittance from
+/// the camera (true extinction, per band). The spec's single `atmosphere.ap_volume`
 /// with a grey transmittance in alpha is split in two: at 20 km over the valley floor the
 /// channels' transmittances are 0.54, 0.43 and 0.27, so one grey value is up to 50% wrong.
 pub const AP_INSCATTER: ResourceId = ResourceId::Shared("atmosphere.ap_inscatter");
@@ -154,10 +155,16 @@ pub struct SkyFrameGpu {
     pub cam: [f32; 4],
     /// xy: render size; z: sky-view samples; w: 1 = accumulate SH9.
     pub size: [u32; 4],
+    /// `albedo` per band.
+    pub albedo_bands: [f32; 4],
+    /// The twilight source over `solar`, per band.
+    pub twilight_bands: [f32; 4],
 }
 
 impl SkyFrameGpu {
-    pub fn new(f: &SkyFrameInput, top_height_m: f64, st: &SkyState) -> Self {
+    pub fn new(f: &SkyFrameInput, params: &AtmosphereParams, st: &SkyState) -> Self {
+        let top_height_m = params.top_altitude_m as f64 - params.ground_altitude_m as f64;
+        let bands = |rgb: [f64; 3]| crate::model::rgb_to_bands(&params.to_rgb.map(|r| r.map(f64::from)), rgb).map(|x| x.max(0.0) as f32);
         let up = f.up.normalize();
         let sun = f.sun_dir.normalize();
         // Horizontal basis with x towards the sun's azimuth (any, if the sun is at the zenith).
@@ -194,6 +201,8 @@ impl SkyFrameGpu {
             albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
             cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, 0.0],
             size: [f.width, f.height, st.steps, st.sh9 as u32],
+            albedo_bands: bands(f.ground_albedo.map(f64::from)),
+            twilight_bands: f.twilight.map_or([0.0; 4], |(_, e)| bands(std::array::from_fn(|c| e[c] / f.solar_irradiance[c].max(1e-15)))),
         }
     }
 }
@@ -377,9 +386,8 @@ impl Pass for SkyViewPass {
     fn record(&mut self, ctx: &mut PassContext) {
         let st = self.state.lock().unwrap();
         let params = st.lut.lock().unwrap().params;
-        let top_h = params.top_altitude_m as f64 - params.ground_altitude_m as f64;
         let sh9 = st.sh9;
-        let frame = SkyFrameGpu::new(&st.frame, top_h, &st);
+        let frame = SkyFrameGpu::new(&st.frame, &params, &st);
         drop(st);
         let q = &ctx.gpu.queue;
         q.write_buffer(
@@ -540,8 +548,7 @@ pub fn probe_sky(gpu: &GpuContext, graph: &FrameGraph, state: &SharedSkyState, d
     });
     let st = state.lock().unwrap();
     let params = st.lut.lock().unwrap().params;
-    let top_h = params.top_altitude_m as f64 - params.ground_altitude_m as f64;
-    let frame = SkyFrameGpu::new(&st.frame, top_h, &st);
+    let frame = SkyFrameGpu::new(&st.frame, &params, &st);
     drop(st);
     let init = |contents: &[u8], usage| dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
     let atmo = init(bytemuck::bytes_of(&AtmosphereGpu::new(&params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS)), wgpu::BufferUsages::UNIFORM);

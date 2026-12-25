@@ -8,6 +8,8 @@
 // `stw_atmosphere::sky_pass::consumer_layout` / `consumer_bind_group` (explicit layout,
 // so a shader may use any subset of the functions).
 //
+// The functions return linear Rec.709; inside, light is four bands (ADR 0144). Do not sample the
+// atmosphere's textures yourself: they hold bands, not colour.
 // Units: radiance W m^-2 sr^-1 and irradiance W m^-2 per linear Rec.709 channel,
 // physical (not multiplied by pre_exposure; multiply when writing color.hdr).
 // Directions and positions are in the camera-relative world frame of
@@ -35,6 +37,8 @@ struct SkyFrame
     float4 albedo;          // rgb: regional mean ground albedo (ADR 0016)
     float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere
     uint4 size;             // xy: render size; z: sky-view ray samples; w: 1 = compute the SH9 sums
+    float4 albedoBands;     // `albedo` per band
+    float4 twilightBands;   // the twilight source over the key light, per band
 };
 
 [[vk::binding(0, ATMOSPHERE_SET)]] ConstantBuffer<AtmosphereGpu> atmo;
@@ -49,8 +53,8 @@ struct SkyFrame
 [[vk::binding(11, ATMOSPHERE_SET)]] StructuredBuffer<float4> atmo_sky_sh9;
 // `atmosphere.ap_inscatter` / `atmosphere.ap_transmittance` (atmosphere-0005): 32 x 32 x 32
 // froxels over the screen, slice k at distance AP_RANGE_KM ((k + 1) / 32)^2 from the
-// camera. rgb: in-scattered radiance x TOA irradiance x lut_scale / transmittance (true
-// extinction, per channel) from the camera to the slice. The in-scatter volume holds a second
+// camera. Per band: in-scattered radiance x light_scale(solar) / transmittance (true
+// extinction) from the camera to the slice. The in-scatter volume holds a second
 // block of 32 slices with the aerosol single scattering of the sun without its phase, like the
 // sky-view LUT's second layer: the forward peak is narrower than a froxel column, so
 // `ap_froxel` applies the phase per pixel.
@@ -60,34 +64,47 @@ struct SkyFrame
 static const float AP_RANGE_KM = 128.0;
 static const float AP_SLICES = 32.0;
 
+// Brightness of a light source (TOA irradiance x lut_scale): the tables hold light per unit TOA
+// irradiance times this, which keeps twilight out of the f16 subnormal range.
+float light_scale(float3 source)
+{
+    return dot(source, float3(1.0 / 3.0));
+}
+
+// Light from the tables (or from a march, times light_scale) to linear Rec.709 x lut_scale.
+float3 light_to_rgb(float4 l, float3 source)
+{
+    return scattered_to_rgb(atmo, l) * (source / max(light_scale(source), 1e-30));
+}
+
 // ---- Shared integrands (sky view, froxels, the march beyond them) ----
 
-float3 sun_transmittance_h(float h, float mu_s)
+float4 sun_transmittance_h(float h, float mu_s)
 {
     float d;
     if (ground_hit_h(atmo, h, mu_s, d))
-        return float3(0.0, 0.0, 0.0);
+        return float4(0.0);
     return transmittance_from_lut(atmo_transmittance_lut, atmo, h, mu_s);
 }
 
 // Delta-M version for sunlight that is scattered into the view (atmosphere-0009).
-float3 sun_transmittance_dm_h(float h, float mu_s)
+float4 sun_transmittance_dm_h(float h, float mu_s)
 {
     float d;
     if (ground_hit_h(atmo, h, mu_s, d))
-        return float3(0.0, 0.0, 0.0);
+        return float4(0.0);
     return transmittance_dm_from_lut(atmo_transmittance_lut, atmo, h, mu_s);
 }
 
 // Multiple-scattering factor for the frame's ground albedo: layer 0 + albedo x layer 1.
-float3 multiscatter_h(float h, float mu_s)
+float4 multiscatter_h(float h, float mu_s)
 {
     uint w, hh, layers;
     atmo_multiscatter_lut.GetDimensions(w, hh, layers);
     float2 uv = multiscatter_uv(atmo, atmo.radii.x + h, mu_s, float2(w, hh));
-    float3 a = atmo_multiscatter_lut.SampleLevel(atmo_sampler, float3(uv, 0.0), 0.0).rgb;
-    float3 b = atmo_multiscatter_lut.SampleLevel(atmo_sampler, float3(uv, 1.0), 0.0).rgb;
-    return a + atmo_frame.albedo.rgb * b;
+    float4 a = atmo_multiscatter_lut.SampleLevel(atmo_sampler, float3(uv, 0.0), 0.0);
+    float4 b = atmo_multiscatter_lut.SampleLevel(atmo_sampler, float3(uv, 1.0), 0.0);
+    return a + atmo_frame.albedoBands * b;
 }
 
 // Clips [t0, t1] (km along `dir` from the camera) to the atmosphere's top shell. False if
@@ -132,7 +149,7 @@ float ap_boundary(uint i, uint n, uint na, float t0, float t_low, float t1, bool
 // of the sky-view LUT (delta-M weights for the in-scatter, true extinction for `thr`).
 // Accumulates in-scatter per unit TOA irradiance onto `l`, except the sun's aerosol single
 // scattering, which goes to `mie` without its phase, and multiplies `thr`, `thr_dm`.
-void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inout float3 l, inout float3 mie, inout float3 thr, inout float3 thr_dm)
+void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inout float4 l, inout float4 mie, inout float4 thr, inout float4 thr_dm)
 {
     if (!clip_to_atmosphere(dir, t0, t1))
         return;
@@ -146,7 +163,7 @@ void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inou
     float mu_s0 = atmo_frame.sun.w;
     float nu = dot(dir, atmo_frame.sun.xyz);
     float ph_r = rayleigh_phase(nu);
-    float3 fwd = atmo.misc.xyz;
+    float4 fwd = atmo.misc;
     float ta = t0;
     for (uint s = 1; s <= n; s++)
     {
@@ -157,20 +174,19 @@ void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inou
         float hs = height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t));
         float mu_s = clamp((r * mu_s0 + t * nu) / (atmo.radii.x + hs), -1.0, 1.0);
         Medium m = sample_medium(atmo, hs);
-        float3 ts = sun_transmittance_dm_h(hs, mu_s);
-        float3 ms = multiscatter_h(hs, mu_s);
-        float3 ext_dm = max(m.extinction - fwd * m.sca_mie, float3(1e-9, 1e-9, 1e-9));
-        float3 st_dm = exp(-ext_dm * dt);
-        float3 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
+        float4 ts = sun_transmittance_dm_h(hs, mu_s);
+        float4 ms = multiscatter_h(hs, mu_s);
+        float4 ext_dm = max(m.extinction - fwd * m.sca_mie, float4(1e-9));
+        float4 st_dm = exp(-ext_dm * dt);
+        float4 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
         l += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
         mie += wgt * ts * m.sca_mie;
         if (atmo_frame.twilightLight.w > 0.)
         {
             float nu2 = dot(dir,atmo_frame.twilightDir.xyz);
             float mu2 = clamp((r*atmo_frame.twilightDir.w+t*nu2)/(atmo.radii.x+hs),-1.,1.);
-            float3 phase = m.sca_ray*rayleigh_phase(nu2) + m.sca_mie*mie_phase_from_lut(atmo_mie_phase_lut,atmo_sampler,nu2);
-            float3 ratio = atmo_frame.twilightLight.rgb/max(atmo_frame.solar.rgb,1e-15);
-            l += wgt * ratio * (sun_transmittance_dm_h(hs,mu2)*phase + multiscatter_h(hs,mu2)*(m.sca_ray+(1.-fwd)*m.sca_mie));
+            float4 phase = m.sca_ray*rayleigh_phase(nu2) + m.sca_mie*mie_phase_from_lut(atmo_mie_phase_lut,atmo_sampler,nu2);
+            l += wgt * atmo_frame.twilightBands * (sun_transmittance_dm_h(hs,mu2)*phase + multiscatter_h(hs,mu2)*(m.sca_ray+(1.-fwd)*m.sca_mie));
         }
         thr *= exp(-m.extinction * dt);
         thr_dm *= st_dm;
@@ -178,9 +194,9 @@ void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inou
 }
 
 // `ap_integrate_parts` with the aerosol phase applied.
-void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout float3 l, inout float3 thr, inout float3 thr_dm)
+void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout float4 l, inout float4 thr, inout float4 thr_dm)
 {
-    float3 mie = float3(0.0, 0.0, 0.0);
+    float4 mie = float4(0.0);
     ap_integrate_parts(dir, t0, t1, n, dense, l, mie, thr, thr_dm);
     l += mie * mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, atmo_frame.sun.xyz));
 }
@@ -201,10 +217,10 @@ float3 ap_piece_column(float dt, float h0, float h1, float3 c0, float3 c1)
 // every piece (ap_piece_column). End-point interpolation of the densities (the method up
 // to atmosphere-0005) put a 625 km grazing transmittance from 90 km 2.1% off with the
 // layered profile, whose 2 km aerosol mixing layer and ozone layer it cannot see.
-float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
+float4 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
 {
     if (!clip_to_atmosphere(dir, t0, t1))
-        return float3(1.0, 1.0, 1.0);
+        return float4(1.0);
     n = max(n, 2u);
     float h = atmo_frame.cam.x;
     float r_mu = (atmo.radii.x + h) * dot(dir, atmo_frame.up.xyz);
@@ -234,38 +250,40 @@ float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
         ha = hb;
         ca = cb;
     }
-    return exp(-(atmo.rayleigh.xyz * col.x + atmo.mie_ext.xyz * col.y + atmo.ozone.xyz * col.z));
+    return exp(-optical_depth(atmo, col));
 }
 
-// Froxel lookup at screen `uv` and distance d_km: in-scatter (x TOA x lut_scale) and
+// Froxel lookup at screen `uv` and distance d_km: in-scatter (x light_scale) and
 // transmittance from the camera, the froxel volume up to AP_RANGE_KM.
-void ap_froxel(float2 uv, float d_km, out float3 l, out float3 t)
+void ap_froxel(float2 uv, float d_km, out float4 l, out float4 t)
 {
     float s = AP_SLICES * sqrt(clamp(d_km / AP_RANGE_KM, 0.0, 1.0));
     float3 c = float3(uv, (max(s, 1.0) - 0.5) / AP_SLICES);
     float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
-    float3 ph_m = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(normalize(wp.xyz / wp.w), atmo_frame.sun.xyz));
+    float4 ph_m = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(normalize(wp.xyz / wp.w), atmo_frame.sun.xyz));
     // c.z stays half a texel inside each block, so the two never mix.
-    l = atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z), 0.0).rgb
-        + ph_m * atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z + 0.5), 0.0).rgb;
-    t = atmo_ap_transmittance.SampleLevel(atmo_sampler, c, 0.0).rgb;
+    l = atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z), 0.0)
+        + ph_m * atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z + 0.5), 0.0);
+    t = atmo_ap_transmittance.SampleLevel(atmo_sampler, c, 0.0);
     if (s < 1.0)
     {
         // Below the first slice (125 m): linear in distance (d / 125 m = s^2) towards no
         // atmosphere at the camera. Linear in s put 25x the in-scatter at 0.2 m.
         float f = s * s;
         l *= f;
-        t = lerp(float3(1.0, 1.0, 1.0), t, f);
+        t = lerp(float4(1.0), t, f);
     }
 }
 
 // Transmittance between the camera and the point at distance d_km along `dir`: a
 // per-pixel march (atmo_frame.cam.y segments). Not from the froxels: their 1.9 deg
 // columns are interpolated across the horizon, where one column runs underground, which
-// put a horizontal 20 km transmittance 2.9% high.
+// put a horizontal 20 km transmittance 2.9% high. As one factor per channel it is right for a grey
+// surface; for 49 measured surfaces at 30 km red over green is off by 1.3% rms, 5% at worst
+// (ADR 0144).
 float3 aerial_transmittance(float3 dir, float d_km)
 {
-    return ap_transmittance_march(dir, 0.0, d_km, uint(atmo_frame.cam.y));
+    return beam_to_rgb(atmo, ap_transmittance_march(dir, 0.0, d_km, uint(atmo_frame.cam.y)));
 }
 
 // Camera heights (km) between which the in-scatter moves from the froxels to a per-pixel
@@ -283,29 +301,29 @@ float3 aerial_inscatter_scaled(float2 uv, float3 dir, float d_km)
 {
     float w_march = smoothstep(AP_MARCH_FROM_KM, AP_MARCH_TO_KM, atmo_frame.cam.x);
     uint n = uint(atmo_frame.cam.y);
-    float3 l = float3(0.0, 0.0, 0.0);
+    float4 l = float4(0.0);
     if (w_march < 1.0)
     {
-        float3 t;
+        float4 t;
         ap_froxel(uv, d_km, l, t);
         if (d_km > AP_RANGE_KM)
         {
-            float3 lf = float3(0.0, 0.0, 0.0);
-            float3 thr = float3(1.0, 1.0, 1.0);
-            float3 thr_dm = float3(1.0, 1.0, 1.0);
+            float4 lf = float4(0.0);
+            float4 thr = float4(1.0);
+            float4 thr_dm = float4(1.0);
             ap_integrate(dir, AP_RANGE_KM, d_km, n, true, lf, thr, thr_dm);
-            l += t * lf * atmo_frame.solar.rgb;
+            l += t * lf * light_scale(atmo_frame.solar.rgb);
         }
     }
     if (w_march > 0.0)
     {
-        float3 lm = float3(0.0, 0.0, 0.0);
-        float3 thr = float3(1.0, 1.0, 1.0);
-        float3 thr_dm = float3(1.0, 1.0, 1.0);
+        float4 lm = float4(0.0);
+        float4 thr = float4(1.0);
+        float4 thr_dm = float4(1.0);
         ap_integrate(dir, 0.0, d_km, n, true, lm, thr, thr_dm);
-        l = lerp(l, lm * atmo_frame.solar.rgb, w_march);
+        l = lerp(l, lm * light_scale(atmo_frame.solar.rgb), w_march);
     }
-    return l;
+    return light_to_rgb(l, atmo_frame.solar.rgb);
 }
 
 // Aerial perspective for a surface (or cloud) at `pos_rel_camera` (metres) seen at screen
@@ -353,18 +371,18 @@ float3 sky_march_scaled(float3 dir)
     float mu = dot(dir, atmo_frame.up.xyz);
     float d_ground;
     bool ground = ground_hit_h(atmo, h, mu, d_ground);
-    float3 l = float3(0.0, 0.0, 0.0);
-    float3 thr = float3(1.0, 1.0, 1.0);
-    float3 thr_dm = float3(1.0, 1.0, 1.0);
+    float4 l = float4(0.0);
+    float4 thr = float4(1.0);
+    float4 thr_dm = float4(1.0);
     // ap_integrate clips [0, t1] to the shell and returns at once when the ray misses it.
     ap_integrate(dir, 0.0, ground ? d_ground : 1e9, uint(atmo_frame.cam.z), true, l, thr, thr_dm);
     if (ground)
     {
         float3 pg = atmo_frame.up.xyz * (atmo.radii.x + h) + d_ground * dir;
         float mu_sg = dot(normalize(pg), atmo_frame.sun.xyz);
-        l += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * atmo_frame.albedo.rgb / PI;
+        l += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * atmo_frame.albedoBands / PI;
     }
-    return l * atmo_frame.solar.rgb;
+    return scattered_to_rgb(atmo, l) * atmo_frame.solar.rgb;
 }
 
 // Whether the camera is above the modelled atmosphere, where the sky-view LUT (built at
@@ -374,7 +392,7 @@ bool camera_above_atmosphere()
     return atmo_frame.cam.x >= atmo.radii.y - atmo.radii.x;
 }
 
-float3 sky_pair(float3 dir, float3 source, float3 east, float3 north, float base)
+float3 sky_pair(float3 dir, float3 source, float3 east, float3 north, float3 light, float base)
 {
     float3 l = float3(dot(dir, east), dot(dir, north), dot(dir, atmo_frame.up.xyz));
     float horiz = length(l.xy);
@@ -382,9 +400,9 @@ float3 sky_pair(float3 dir, float3 source, float3 east, float3 north, float base
     uint w, hh, layers;
     atmo_sky_view_lut.GetDimensions(w, hh, layers);
     float2 uv = sky_view_uv(atmo, atmo_frame.up.w, l.z, cos_az, float2(w, hh));
-    float3 a = atmo_sky_view_lut.SampleLevel(atmo_sampler, float3(uv, base), 0.0).rgb;
-    float3 b = atmo_sky_view_lut.SampleLevel(atmo_sampler, float3(uv, base + 1.), 0.0).rgb;
-    return a + mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, source)) * b;
+    float4 a = atmo_sky_view_lut.SampleLevel(atmo_sampler, float3(uv, base), 0.0);
+    float4 b = atmo_sky_view_lut.SampleLevel(atmo_sampler, float3(uv, base + 1.), 0.0);
+    return light_to_rgb(a + mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, source)) * b, light);
 }
 
 // Radiance arriving from `dir` (unit, camera-relative world frame) times lut_scale.
@@ -393,9 +411,9 @@ float3 sky_radiance_scaled(float3 dir)
 {
     if (camera_above_atmosphere())
         return sky_march_scaled(dir);
-    float3 sky = sky_pair(dir,atmo_frame.sun.xyz,atmo_frame.east.xyz,atmo_frame.north.xyz,0.);
+    float3 sky = sky_pair(dir,atmo_frame.sun.xyz,atmo_frame.east.xyz,atmo_frame.north.xyz,atmo_frame.solar.rgb,0.);
     if (atmo_frame.twilightLight.w > 0.)
-        sky += sky_pair(dir,atmo_frame.twilightDir.xyz,atmo_frame.twilightEast.xyz,atmo_frame.twilightNorth.xyz,2.);
+        sky += sky_pair(dir,atmo_frame.twilightDir.xyz,atmo_frame.twilightEast.xyz,atmo_frame.twilightNorth.xyz,atmo_frame.twilightLight.rgb,2.);
     return sky;
 }
 
@@ -438,12 +456,12 @@ float3 sun_radiance(float3 pos_rel_camera)
             return float3(0.0, 0.0, 0.0);
         float t = -r * mu - sqrt(disc_top);
         float mu_e = clamp((r * mu + t) / top, -1.0, 1.0);
-        return solar * transmittance_from_lut(atmo_transmittance_lut, atmo, top_h, mu_e);
+        return gamut_floor(solar * beam_to_rgb(atmo, transmittance_from_lut(atmo_transmittance_lut, atmo, top_h, mu_e)));
     }
     float d;
     if (ground_hit_h(atmo, h, mu, d))
         return float3(0.0, 0.0, 0.0);
-    return solar * transmittance_from_lut(atmo_transmittance_lut, atmo, h, mu);
+    return gamut_floor(solar * beam_to_rgb(atmo, transmittance_from_lut(atmo_transmittance_lut, atmo, h, mu)));
 }
 
 // Diffuse irradiance (W m^-2 per channel) on a surface with unit normal `n` (any

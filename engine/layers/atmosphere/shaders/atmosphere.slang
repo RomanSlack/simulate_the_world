@@ -14,13 +14,16 @@ static const float FORWARD_PEAK_COS = 0.98480775301;
 // Nodes of the density table, 1 km apart (src/params.rs PROFILE_NODES).
 #define PROFILE_NODES 128
 
+// Light in here is one value per band: four wavelengths, 620, 560, 460 and 440 nm (ADR 0144).
+// It becomes linear Rec.709 only in scattered_to_rgb and beam_to_rgb below; a float4 is bands,
+// a float3 is colour.
 struct AtmosphereGpu
 {
-    float4 rayleigh;  // rgb: scattering at density 1 (1/km); w: analytic scale height (km, unused)
-    float4 mie_sca;   // rgb: scattering at density 1 (1/km); w: analytic scale height (km, unused)
-    float4 mie_ext;   // rgb: extinction at density 1 (1/km); w: Henyey-Greenstein g
-    float4 ozone;     // rgb: absorption at density 1 (1/km); w: analytic peak altitude (km, unused)
-    float4 misc;      // xyz: aerosol forward-peak fraction (delta-M, atmosphere-0009); w: analytic ozone half width (km, unused)
+    float4 rayleigh;  // scattering at density 1 (1/km)
+    float4 mie_sca;   // aerosol scattering at density 1 (1/km)
+    float4 mie_ext;   // aerosol extinction at density 1 (1/km)
+    float4 ozone;     // absorption at density 1 (1/km)
+    float4 misc;      // aerosol forward-peak fraction (delta-M, atmosphere-0009)
     float4 radii;     // x: bottom radius (km); y: top radius (km); z: ground altitude above sea level (km)
     uint4 steps;      // x: transmittance samples; y: multiscatter samples per ray
     // Density table: node k at k km above the local ground: x ln Rayleigh density (1 at
@@ -29,17 +32,40 @@ struct AtmosphereGpu
     // Vertical column (km x relative density) from the ground to node k, per component as
     // in `profile` (column_nodes in src/params.rs).
     float4 column[PROFILE_NODES];
-    // xyz: band factors on Rayleigh / aerosol scattering for scattered light only
-    // (AtmosphereParams::scattering_band, atmosphere-0014); extinction unchanged.
-    float4 band_ray;
-    float4 band_mie;
+    // Rows r, g, b of the bands to linear Rec.709 matrix (BANDS_TO_RGB in src/params.rs).
+    float4 to_rgb[3];
 };
+
+// Scattered light per unit top-of-atmosphere irradiance, bands to linear Rec.709 per unit
+// irradiance of each channel. A deep red beam is outside Rec.709: blue stops at 0.
+float3 scattered_to_rgb(AtmosphereGpu a, float4 l)
+{
+    return max(float3(dot(a.to_rgb[0], l), dot(a.to_rgb[1], l), dot(a.to_rgb[2], l)), 0.0);
+}
+
+// Transmittance of a beam, or of the air in front of a surface, bands to linear Rec.709: the
+// colour that white light leaves with, 1 for no air.
+float3 beam_to_rgb(AtmosphereGpu a, float4 t)
+{
+    float3 white = float3(dot(a.to_rgb[0], 1.0), dot(a.to_rgb[1], 1.0), dot(a.to_rgb[2], 1.0));
+    return max(float3(dot(a.to_rgb[0], t), dot(a.to_rgb[1], t), dot(a.to_rgb[2], t)) / white, 0.0);
+}
+
+// Keeps every channel of a grazing sun at 2% of its luminance or more (gamut_floor in
+// src/model.rs, which says why).
+float3 gamut_floor(float3 e)
+{
+    float y = dot(e, float3(0.2126, 0.7152, 0.0722));
+    float lo = min(e.r, min(e.g, e.b));
+    float f = 0.02 * y;
+    return lo >= f ? e : y + (y - f) / (y - lo) * (e - y);
+}
 
 struct Medium
 {
-    float3 sca_ray;
-    float3 sca_mie;
-    float3 extinction;
+    float4 sca_ray;
+    float4 sca_mie;
+    float4 extinction;
 };
 
 // Relative densities at height h (km) above the ground: x Rayleigh, y aerosol, z ozone.
@@ -70,19 +96,21 @@ float3 medium_column(AtmosphereGpu a, float h)
     return a.column[i].xyz + float3(exp(p0.xy) * g, oz);
 }
 
+// Optical depth per band of the columns `c` (km x relative density: Rayleigh, aerosol, ozone);
+// of densities, the extinction (1/km).
+float4 optical_depth(AtmosphereGpu a, float3 c)
+{
+    return a.rayleigh * c.x + a.mie_ext * c.y + a.ozone * c.z;
+}
+
 Medium sample_medium(AtmosphereGpu a, float h)
 {
     float3 d = medium_densities(a, h);
     Medium m;
-    m.sca_ray = a.rayleigh.xyz * d.x * a.band_ray.xyz;
-    m.sca_mie = a.mie_sca.xyz * d.y * a.band_mie.xyz;
-    m.extinction = a.rayleigh.xyz * d.x + a.mie_ext.xyz * d.y + a.ozone.xyz * d.z;
+    m.sca_ray = a.rayleigh * d.x;
+    m.sca_mie = a.mie_sca * d.y;
+    m.extinction = optical_depth(a, d);
     return m;
-}
-
-float3 extinction_at(AtmosphereGpu a, float h)
-{
-    return sample_medium(a, h).extinction;
 }
 
 // Distance along (r, mu) to the sphere of radius `R` (outer root), or -1 if missed.
@@ -161,12 +189,12 @@ void transmittance_ray(AtmosphereGpu a, float2 uv, float2 size, out float h, out
     r_mu = d == 0.0 ? r : (H * H - rho * rho - d * d) / (2.0 * d);
 }
 
-// The transmittance LUT stores ln(optical depth) per channel in Rgba32Float (linear
-// interpolation of ln(tau) is near exact for the exponential fall-off of grazing-ray
-// optical depth with tangent height; experiments.jsonl, atmosphere-0003). Rgba32Float is
-// not filterable without an extra device feature, so sampling is a manual bilinear fetch
-// with full-precision weights.
-float3 transmittance_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float height, float mu)
+// The transmittance LUT stores ln of the three columns to the top (km x relative density:
+// Rayleigh, aerosol, ozone) in Rgba32Float: no wavelength in it, so any number of bands reads
+// one table, and linear interpolation of the logarithm is near exact for the exponential
+// fall-off of grazing rays with tangent height (atmosphere-0003). Rgba32Float is not filterable
+// without an extra device feature, so sampling is a manual bilinear fetch.
+float3 columns_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float height, float mu)
 {
     uint w, h;
     lut.GetDimensions(w, h);
@@ -179,28 +207,21 @@ float3 transmittance_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float heig
     float3 a10 = lut.Load(int3(i1.x, i0.y, 0)).rgb;
     float3 a01 = lut.Load(int3(i0.x, i1.y, 0)).rgb;
     float3 a11 = lut.Load(int3(i1.x, i1.y, 0)).rgb;
-    float3 ln_tau = lerp(lerp(a00, a10, f.x), lerp(a01, a11, f.x), f.y);
-    return exp(-exp(ln_tau));
+    return exp(lerp(lerp(a00, a10, f.x), lerp(a01, a11, f.x), f.y));
 }
 
-// Delta-M transmittance (atmosphere-0009): the aerosol forward peak (fraction misc.xyz)
-// stays in the beam, exp(-(tau - f sigma_M D)), D = aerosol density integral (km) stored as
-// ln(D) in the LUT's alpha. For light that is scattered again; never for the direct sun.
-float3 transmittance_dm_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float height, float mu)
+float4 transmittance_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float height, float mu)
 {
-    uint w, h;
-    lut.GetDimensions(w, h);
-    float2 uv = transmittance_uv(a, height, mu, float2(w, h));
-    float2 xy = clamp(uv * float2(w, h) - 0.5, float2(0.0, 0.0), float2(w - 1, h - 1));
-    int2 i0 = int2(floor(xy));
-    int2 i1 = min(i0 + 1, int2(w - 1, h - 1));
-    float2 f = xy - float2(i0);
-    float4 a00 = lut.Load(int3(i0.x, i0.y, 0));
-    float4 a10 = lut.Load(int3(i1.x, i0.y, 0));
-    float4 a01 = lut.Load(int3(i0.x, i1.y, 0));
-    float4 a11 = lut.Load(int3(i1.x, i1.y, 0));
-    float4 v = lerp(lerp(a00, a10, f.x), lerp(a01, a11, f.x), f.y);
-    return exp(-max(exp(v.rgb) - a.misc.xyz * a.mie_sca.xyz * exp(v.a), float3(0.0, 0.0, 0.0)));
+    return exp(-optical_depth(a, columns_from_lut(lut, a, height, mu)));
+}
+
+// Delta-M transmittance (atmosphere-0009): the aerosol forward peak (fraction misc) stays in
+// the beam, exp(-(tau - f sigma_M D)), D = aerosol column. For light that is scattered again;
+// never for the direct sun.
+float4 transmittance_dm_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float height, float mu)
+{
+    float3 c = columns_from_lut(lut, a, height, mu);
+    return exp(-max(optical_depth(a, c) - a.misc * a.mie_sca * c.y, float4(0.0)));
 }
 
 // ---- Multiple-scattering LUT parameterisation (Hillaire 2020): (cos sun zenith, height) ----
@@ -237,15 +258,15 @@ float hg_phase(float g, float c)
     return (1.0 - g * g) / (4.0 * PI * k * sqrt(k));
 }
 
-// Aerosol phase table `atmosphere.mie_phase_lut` (N x 1, rgb in 1/sr): texel i holds the
+// Aerosol phase table `atmosphere.mie_phase_lut` (N x 1, one channel per band, 1/sr): texel i holds the
 // phase at scattering angle theta_i = pi (i / (N - 1))^2, which puts a quarter of the
 // texels inside 9 deg for the diffraction peak (src/params.rs, MiePhaseTable).
-float3 mie_phase_from_lut(Texture2D<float4> lut, SamplerState s, float cos_theta)
+float4 mie_phase_from_lut(Texture2D<float4> lut, SamplerState s, float cos_theta)
 {
     uint w, h;
     lut.GetDimensions(w, h);
     float x = sqrt(acos(clamp(cos_theta, -1.0, 1.0)) / PI);
-    return lut.SampleLevel(s, float2((x * float(w - 1) + 0.5) / float(w), 0.5), 0.0).rgb;
+    return lut.SampleLevel(s, float2((x * float(w - 1) + 0.5) / float(w), 0.5), 0.0);
 }
 
 // ---- Rays from a point at height h (km above the local ground), without cancellation ----

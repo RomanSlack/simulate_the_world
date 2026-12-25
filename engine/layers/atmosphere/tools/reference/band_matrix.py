@@ -5,9 +5,11 @@ Takes the spectra of the reference cases (skylight_ref.py), keeps only N wavelen
 N x 3 matrix to linear Rec.709. Each sun elevation is predicted by a matrix fitted WITHOUT it.
 Prints the worst group (sun x {high sky, horizon, haze path}) and the overall rms error of r/g
 and b/g. `python3 band_matrix.py` also prints the matrices (rows r, g, b) fitted on all cases, for
-spectral radiance per unit TOA solar irradiance in, W m-2 sr-1 out.
+spectral radiance per unit TOA solar irradiance in, W m-2 sr-1 out. `--rust` prints the shipping
+matrix as BANDS_TO_RGB of src/params.rs (per unit TOA irradiance of each channel).
 """
 import json
+import sys
 
 import numpy as np
 
@@ -44,3 +46,6 @@ if __name__ == "__main__":
             P[SUN == s] = Q[SUN == s][:, i(nm)] @ fit(i(nm), SUN != s).T
         print(*nm, "held-out sun: worst group %.3f, rms r/g %.3f, b/g %.3f" % errors(P))
         print(np.array2string(fit(i(nm), SUN < 99), precision=2, suppress_small=True))
+    if "--rust" in sys.argv:
+        m = fit(i((620, 560, 460, 440)), SUN < 99) / toa[:, None]
+        print("\n".join("    [%.5f, %.5f, %.5f, %.5f]," % tuple(r) for r in m), "// sums", m.sum(1).round(3))

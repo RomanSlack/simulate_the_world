@@ -36,7 +36,7 @@ from scipy.optimize import least_squares
 LRT = Path(os.environ.get("STW_LIBRADTRAN", "/data/stw/tools/libradtran/libRadtran-2.0.6"))
 WORK = Path(os.environ.get("STW_DATA", "/data/stw")) / "refs/atmosphere"
 SPECIES = ["inso", "waso", "soot", "suso"]
-WAVELENGTHS = [float(x) for x in os.environ.get("STW_ATMO_WL", "630,550,445").split(",")]
+WAVELENGTHS = [float(x) for x in os.environ.get("STW_ATMO_WL", "620,560,460,440").split(",")]
 SITE_KM = 1.3
 
 
@@ -177,7 +177,7 @@ def write_rust(path, mixtures):
              "//! 1998) Mie tables from libRadtran 2.0.6, species mixed by scattering over the site",
              "//! column at the afglms humidity, at the engine wavelengths "
              + "/".join(f"{w:g}" for w in WAVELENGTHS) + " nm.",
-             "//! Entry i is at scattering angle pi (i / 255)^2; rgb in 1/sr.",
+             "//! Entry i is at scattering angle pi (i / 255)^2; one column per band, 1/sr.",
              "",
              "use crate::params::MiePhaseTable;",
              "",
