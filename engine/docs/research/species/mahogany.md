@@ -22,7 +22,7 @@
 | Diameter from height | ln d(cm) = 1.661 + 0.931 ln h(m), sd 0.37 (D, fit) | | | FIA |
 | Stems 1, 2, 3, 4, 5 or more | 38, 21, 14, 9, 18%; mean 2.8 (M) | 6 (E; "several", none counted) | | FIA |
 | Lowest leaves over height | 0.32 at the median, 0.10 to 0.60 (M: 1 - uncompacted crown ratio) | 0.15 (E) | | FIA |
-| Crown width over height | **0.85** (D): 0.64 from cover and all trees, 1.01 from cover and stout trees (84 plots over 80% curl-leaf), 0.88 from lidar crowns of any species | 0.4 to 0.6 for a 3 m shrub [5] (M); **0.65** (E, smaller plants are wider) | | |
+| Crown width over height | **0.85** (D): 0.64 from cover and all trees, 1.01 from cover and stout trees (84 plots over 80% curl-leaf), 0.88 from lidar crowns of any species (free-standing, 5 m2 or more, steep south faces) | 0.4 to 0.6 for a 3 m shrub [5] (M); **0.65** (E, smaller plants are wider) | | |
 | Crown shape | broad, rounded [6] (M); 3 in 8 flat-bottomed umbrellas (E) | dense, erect, rarely tree-like [5] (M) | | |
 | Trunk bend, lean out of a crack | E | crookedness 0.25 (E) | | |
 | Bark | red-brown, thick, furrowed [1, 6]; reddish to greyish brown [7] (M); 0.150 / 0.125 / 0.105 (E, near fir and pine bark) | greyish brown, smooth [8] (M); 0.170 / 0.145 / 0.120 (E, near dead twigs) | | |
@@ -93,5 +93,5 @@ Refused or down tonight, so not used: FEIS, Flora of North America, the NRCS sit
    and in `shrubs.slang`, after `float thk = ...`:
    `float mah = (w0 * (f0.z > 1.5 && f0.z < 2.5 ? 1.0 : 0.0) + (1.0 - w0) * (f1.z > 1.5 && f1.z < 2.5 ? 1.0 : 0.0)) / max(wsum, 1e-3);`
    and in `occ_mean` the last `lerp` weight becomes `max(saturate(thicket / max(wsum, 1e-3) - mah), zone)`. Both together, or near and far part. `zone` still closes the stands below 2,150 m. Not built or rendered.
-3. **Evergreen in winter.** Under snow (`F.rock.y > 0.0`) `shrubs.slang` thins every crown to 0.28 to 0.59 "bare winter shoots". For a kind with `days == EVERGREEN`, `density` should stay near 1.
+3. **Evergreen in winter.** Under snow (`F.rock.y > 0.0`) `shrubs.slang` thins every crown to about 0.2 to 0.6 of its density, "bare winter shoots". For a kind with `days == EVERGREEN`, `density` should stay near 1.
 4. **Trees on open rock** (later): for each 4 m map cell on rock over 31 deg, `seat(cell, seed, ROCK_CHANCE[octant], crack)`, then `tree`, `outline`, `stem`. `crack` is an integer from the joint field. Do not add them where the lidar cover already draws crowns: they are part of that cover, so subtract `mean_cover(chance)` from it.
