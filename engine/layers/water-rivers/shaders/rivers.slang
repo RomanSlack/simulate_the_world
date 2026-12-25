@@ -326,8 +326,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     // The regenerated valley river has banks cut to its own level (layers/wetland): its water
     // ends at them instead of climbing 0.6 m up the bank.
-    float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;
-    float tol = lerp(0.3, 0.03, exact) + lerp(1.0, 0.5, exact) * foot;
+    float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, max(s.grade, 0.5 * s.slope)) : 0.0; // slope: not on a level pool of a steep creek
+    // Mid-channel the ground is the water give or take 0.3 m. Toward the banks it is land: with
+    // that slack there too the water climbed them like a halfpipe. Twin: seat.rs slack().
+    float slack = lerp(0.3, 0.05, smoothstep(0.25, 0.6, abs(s.across_m) / max(0.1, s.half_width)));
+    float tol = lerp(slack, 0.03, exact) + lerp(1.0, 0.5, exact) * foot;
     // On steep reaches the horizontal survey uncertainty becomes
     // a vertical error proportional to grade. Follow the rock within
     // the channel core, while retaining the hard test for boulders.
