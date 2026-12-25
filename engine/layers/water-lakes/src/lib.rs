@@ -11,6 +11,7 @@
 //! - [`pass`]: the `water.surface` pass (statistical Cox-Munk glint, sky reflection and
 //!   upwelling from `stw-ocean`'s shared water optics) for lake pixels.
 
+pub mod mirror;
 pub mod pass;
 pub mod wave_pass;
 pub mod waves;
@@ -366,6 +367,22 @@ pub mod wind {
             let sp = (get(h0).0.hypot(get(h0).1)) * (1.0 - f) + get(h0 + 1).0.hypot(get(h0 + 1).1) * f;
             (sp, e.atan2(n))
         })
+    }
+
+    /// Share of the cell's 10 m wind that reaches the water. A tarn a few hundred metres wide
+    /// lies wholly in the wake of its forest and moraines, which reaches about 50 canopy
+    /// heights (Markfort et al. 2010, Water Resour. Res. 46, W03530, wind sheltering of small
+    /// lakes); 0.45 inside it is an estimate. Open lakes keep the measured wind.
+    pub fn shelter(key: &str) -> f64 {
+        if key == "tarns" { 0.45 } else { 1.0 }
+    }
+
+    /// Ripples need a threshold wind (Kahma and Donelan 1988, J. Fluid Mech. 192: growth starts
+    /// near 1 to 2 m/s at 10 m). Cox-Munk's intercept (0.003 at zero wind) is ocean swell and
+    /// background, absent on a calm lake, which mirrors.
+    pub fn calm(u10: f64) -> f64 {
+        let t = ((u10 - 0.6) / 1.8).clamp(0.0, 1.0);
+        0.03 + 0.97 * t * t * (3.0 - 2.0 * t)
     }
 
     /// Inverse wave age from fetch (Kahma and Calkoen 1992 as used by Elfouhaily et al. 1997,

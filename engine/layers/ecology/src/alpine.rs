@@ -171,7 +171,9 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             let talus = band * (0.42 + 0.58 * above) + 0.30 * above * (1.0 - band);
             let north = (-g.1 / len) * smooth(8.0, 25.0, slope);
             let snow = 0.42 * (-t40 / 3.5).clamp(-0.6, 1.0) + 0.25 * (-t120 / 12.0).clamp(-0.6, 1.0)
-                + 0.18 * north + 0.18 * above + 0.12 * smooth(2_900.0, 3_300.0, h[k]);
+                + 0.18 * north + 0.18 * above + 0.12 * smooth(2_900.0, 3_300.0, h[k])
+                // the melt climbs: basin floors near 2,700 m are clear weeks before the cirques
+                - 0.28 * (1.0 - smooth(2_680.0, 2_980.0, h[k]));
             let wet = (1.0 - smooth(5.0, 17.0, slope)) * smooth(0.8, -1.2, t40);
             let f = grad(&h120, x, y, 8);
             let fl = f.0.hypot(f.1).max(1e-4);

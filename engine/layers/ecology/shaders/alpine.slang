@@ -123,24 +123,29 @@ float alp_blocks(AlpineFrame A, float3 p, float bend, float fp)
     return sum;
 }
 
+// A joint plane shows where it cuts the surface. Where the two are nearly parallel its trace is
+// a contour line of the ground and draws agate swirls, so it fades out below about 12 degrees.
+float alp_cut(float3 plane, float3 ns) { return smoothstep(0.16, 0.42, length(cross(plane, ns))); }
+
 // Broken bedrock: the two steep joint sets and the sheeting at four sizes each (x 8, x 2, x 1/2 of
 // the base spacing...), every block resting at its own angle with a dark parting beside it.
 // Adds to the normal offset g; returns the albedo factor.
-float alp_fracture(AlpineFrame A, float3 p, float fp, float bend, float fine_bend, float steep, inout float3 g)
+float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, float fine_bend, float steep, inout float3 g)
 {
     float tone = 0.0, dark = 0.0;
     [unroll] for (int k = 0; k < 3; ++k)
     {
         float m = length(A.plane[k].xyz);
+        float cut = alp_cut(A.plane[k].xyz / m, ns);
         float x0 = A.plane[k].w + dot(A.plane[k].xyz, p);
         [unroll] for (int e = 0; e < 4; ++e)
         {
             float z = e == 0 ? 0.125 : e == 1 ? 0.5 : e == 2 ? 2.0 : 6.0;
             float size = 1.0 / (m * z);
-            float keep = alp_keep(size, fp);
+            float keep = alp_keep(size, fp) * cut;
             if (keep > 0.0)
             {
-                float x = x0 * z + (e < 2 ? 0.45 * bend : 0.35 * bend + 0.30 * fine_bend);
+                float x = x0 * z + (e < 2 ? 0.06 * bend : 0.14 * bend + 0.08 * fine_bend);
                 float id = floor(x);
                 uint h = alp_hash(int3(alp_wrap(int(id), e == 0 ? 128 : e == 1 ? 512 : e == 2 ? 2048 : 6144), k * 7 + e, 0), 61u);
                 float t = x - id;
@@ -266,21 +271,22 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             float id = floor(x);
             uint h = alp_hash(int3(int(id) & 1023, k, k == 2 ? 0 : int(floor(0.5 * n13.w + 0.5))), 31u);
             float m = length(A.plane[k].xyz);
+            float cut = alp_cut(A.plane[k].xyz / m, ns);
             float d = (0.5 - abs(x - id - 0.5)) / m;      // metres to the nearest joint
             float side = x - id > 0.5 ? 1.0 : -1.0;
             float width = 0.018 + 0.05 * alp_unit(h);
             float c = (1.0 - smoothstep(0.0, width + 0.7 * fp, d)) * min(1.0, width / (0.7 * fp + 1e-4) + 0.0);
-            crack = max(crack, c);
+            crack = max(crack, c * cut);
             // rounded shoulders by the joint, and each plate rests at its own small tilt
-            float round = (1.0 - smoothstep(0.0, 0.32, d)) * alp_keep(0.45, fp);
+            float round = (1.0 - smoothstep(0.0, 0.32, d)) * alp_keep(0.45, fp) * cut;
             n_s += A.plane[k].xyz / m * (side * 0.55 * round);
-            n_s += alp_dir(h) * (0.07 * alp_keep(0.5 / m, fp));
-            plate += alp_unit(h) - 0.5;
+            n_s += alp_dir(h) * (0.07 * cut * alp_keep(0.5 / m, fp));
+            plate += (alp_unit(h) - 0.5) * cut;
         }
         rho_s *= 1.0 + 0.20 * plate;
         // Walls are not polished: broken, greyer, stained down the face.
         rho_s = lerp(rho_s, float3(0.205, 0.176, 0.152) * body * (1.0 + 0.25 * n11.w) + 0.35 * iron * float3(0.10, 0.03, 0.0), 0.8 * steep);
-        rho_s *= alp_fracture(A, p, fp, n11.w + 0.6 * n13.w, n9.w, steep, n_s);
+        rho_s *= alp_fracture(A, p, ns, fp, n11.w + 0.6 * n13.w, n9.w, steep, n_s);
         // striations and grooves along the old ice flow (two nearest of four directions)
         float2 fd = zone.yz * 2.0 - 1.0;
         float3 f3 = A.east.xyz * fd.x + A.north.xyz * fd.y;
