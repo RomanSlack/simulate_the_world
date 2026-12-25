@@ -22,13 +22,13 @@ pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surfac
 
 /// Elements of the largest plant of each bucket (sagebrush, then tussocks) and room for plants.
 const BUCKETS: [(u32, u32); 16] = [
-    (8, 260_000), (16, 90_000), (32, 50_000), (64, 30_000), (128, 16_000), (256, 8_000), (512, 4_000), (1024, 2_000), (2048, 1_000), (4096, 600),
-    (4, 420_000), (8, 160_000), (16, 110_000), (32, 70_000), (64, 40_000), (128, 30_000),
+    (16, 300_000), (32, 90_000), (64, 50_000), (128, 24_000), (256, 12_000), (512, 6_000), (1024, 3_000), (2048, 1_500), (4096, 900), (8192, 600),
+    (8, 420_000), (16, 160_000), (32, 110_000), (64, 70_000), (128, 40_000), (256, 30_000),
 ];
 const INST_BYTES: u64 = 32;
 /// Cells per side of a tile (one workgroup).
 const TILE: i64 = 16;
-const MAX_TILES: usize = 60_000;
+const MAX_TILES: usize = 65_535; // one dispatch
 /// Farthest plant (m) and the largest footprint (m) drawn, per kind (steppe_place.slang `*_drawn`).
 const REACH: [(f64, f64); 2] = [(1950.0, 0.80), (1100.0, 0.30)];
 
@@ -58,6 +58,9 @@ struct Shared {
     tiles: wgpu::Buffer,
     grids: [wgpu::TextureView; 3],
     n_tiles: Cell<u32>,
+    frames: Cell<u32>,
+    /// The full tile list was reported.
+    full: Cell<bool>,
 }
 
 pub struct Plants {
@@ -98,7 +101,7 @@ fn cells(f: &MatFrame, turned: bool, shift: u32) -> Cells {
 }
 
 /// Appends the tiles of one lattice that may hold a visible plant. `below`: the camera's height
-/// over the ground under it (m); the ground elsewhere is allowed to rise or fall by 15 percent of
+/// over the ground under it (m); the ground elsewhere is allowed to rise or fall by 35 percent of
 /// the distance.
 fn tiles_in_view(out: &mut Vec<[i32; 4]>, id: i32, c: &Cells, up: DVec3, below: f64, reach: f64, near: f64, planes: &[DVec4; 4]) {
     let cell = 0.5 * (c.ei.length() + c.ej.length());
@@ -110,7 +113,7 @@ fn tiles_in_view(out: &mut Vec<[i32; 4]>, id: i32, c: &Cells, up: DVec3, below: 
         let mid = c.ei * (x as f64 + half - c.frac.x) + c.ej * (y as f64 + half - c.frac.y) - up * below;
         let r = half * cell * std::f64::consts::SQRT_2 + 1.0;
         let d = mid.length();
-        if d - r > reach || d + r < near || planes.iter().any(|p| p.truncate().dot(mid) + p.w < -(r + 0.15 * d)) {
+        if d - r > reach || d + r < near || planes.iter().any(|p| p.truncate().dot(mid) + p.w < -(r + 0.35 * d)) {
             continue;
         }
         if n == TILE {
@@ -177,6 +180,8 @@ impl Plants {
             tiles: buffer(gpu, "materials.plants_tiles", MAX_TILES as u64 * 16, B::STORAGE | B::COPY_DST),
             grids,
             n_tiles: Cell::new(0),
+            frames: Cell::new(0),
+            full: Cell::new(false),
         });
         graph.add_pass(Box::new(CullPass { shared: shared.clone(), bind: None }));
         graph.add_pass(Box::new(DrawPass { shared: shared.clone(), bind: None }));
@@ -188,6 +193,11 @@ impl Plants {
     pub fn set_frame(&self, gpu: &GpuContext, f: &MatFrame, vp: DMat4, pix: f64, below: Option<f64>) {
         let row = |i: usize| DVec4::new(vp.x_axis[i], vp.y_axis[i], vp.z_axis[i], vp.w_axis[i]);
         let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|p| p / p.truncate().length());
+        let n = self.shared.frames.replace(self.shared.frames.get() + 1);
+        if n == 100 && std::env::var_os("STW_PLANTS_COUNT").is_some() {
+            eprintln!("stw: steppe plants (largest elements, drawn, room):{}", self.counts(gpu).iter().zip(BUCKETS).map(|(c, b)| format!(" {}:{c}/{}", b.0, b.1)).collect::<String>());
+        }
+        let t0 = std::time::Instant::now();
         let mut tiles = Vec::new();
         if let Some(below) = below {
             let up = DVec3::new(f.steppe_up[0] as f64, f.steppe_up[1] as f64, f.steppe_up[2] as f64);
@@ -196,6 +206,12 @@ impl Plants {
                 let near = if kind == 0 { f.steppe_up[3].max(f.steppe_sage[0]) } else { f.steppe_up[3] };
                 tiles_in_view(&mut tiles, id as i32, &cells(f, turned, shift), up, below, far.min(foot / pix), near as f64, &planes);
             }
+        }
+        if n == 100 && std::env::var_os("STW_PLANTS_COUNT").is_some() {
+            eprintln!("stw: steppe plants: {} of {MAX_TILES} tiles listed in {:.2} ms", tiles.len(), t0.elapsed().as_secs_f64() * 1e3);
+        }
+        if tiles.len() == MAX_TILES && !self.shared.full.replace(true) {
+            eprintln!("stw: WARNING steppe plants: tile list full, some ground stays bare");
         }
         self.shared.n_tiles.set(tiles.len() as u32);
         let args: Vec<[u32; 4]> = BUCKETS.iter().map(|b| [3 * b.0, 0, 0, 0]).collect();
@@ -340,7 +356,7 @@ mod tests {
                 }
             }
             assert!(seen > 2000, "{seen}");
-            assert!(t.len() * 256 < 12 * seen, "{} tiles for {seen} cells", t.len());
+            assert!(t.len() * 256 < 24 * seen, "{} tiles for {seen} cells", t.len());
         }
     }
 }

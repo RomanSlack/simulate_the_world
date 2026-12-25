@@ -52,10 +52,13 @@ float smooth01(float a, float b, float x)
 
 #include "include/steppe_place.slang"
 
-static const uint SHRUB_BUCKETS = 10u; // 8 to 4096 elements
-static const uint TUFT_BUCKETS = 6u;   // 4 to 128
+static const uint SHRUB_BUCKETS = 10u; // 16 to 8192 elements
+static const uint TUFT_BUCKETS = 6u;   // 8 to 256
 static const float SHRUB_THIN = 0.30;  // footprint (m) from which fewer, larger plants stand for all
 static const float TUFT_THIN = 0.07;
+// The leaves of a bunchgrass reach about this share of the height ADR 0103 gives it (its culms);
+// at full height a drawn field hid the sagebrush the march always puts in front.
+static const float2 TUFT_LEAVES = float2(0.62, 0.85);
 
 float3 page_albedo(float2 du)
 {
@@ -80,6 +83,11 @@ void cull_cs(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID)
     Plant pl = plant_of(l, tile.xy + int2(t.xy), turned, shrub, shift);
     if (!pl.grows)
         return;
+    if (!shrub)
+    {
+        pl.hm *= TUFT_LEAVES.x;
+        pl.rad *= TUFT_LEAVES.y;
+    }
     float3 up = F.steppe_up.xyz;
     float3 foot = l.ei * pl.off.x + l.ej * pl.off.y;
     foot += up * (ground_up(foot) - dot(foot, up));
@@ -106,9 +114,9 @@ void cull_cs(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID)
         return;
 
     float px = hm / max(f, 1e-5);
-    float n = shrub ? clamp(0.22 * px * px, 8.0, 4096.0) : clamp(0.07 * px * px, 4.0, 128.0);
-    uint b = shrub ? uint(clamp(ceil(log2(n / 8.0)), 0.0, float(SHRUB_BUCKETS - 1u)))
-                   : SHRUB_BUCKETS + uint(clamp(ceil(log2(n / 4.0)), 0.0, float(TUFT_BUCKETS - 1u)));
+    float n = shrub ? clamp(0.55 * px * px, 16.0, 8192.0) : clamp(0.14 * px * px, 8.0, 256.0);
+    uint b = shrub ? uint(clamp(ceil(log2(n / 16.0)), 0.0, float(SHRUB_BUCKETS - 1u)))
+                   : SHRUB_BUCKETS + uint(clamp(ceil(log2(n / 8.0)), 0.0, float(TUFT_BUCKETS - 1u)));
 
     float2 du = lattice_uv(foot);
     float green = smooth01(0.35, 0.95, float(node_at(tile.xy + int2(t.xy), turned, shift, pl.r).w) / 255.0);
@@ -194,7 +202,7 @@ VOut plant_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] float4 foot_h, [
         float an = tone * TAU + 1.0472 * float(e) + h1.x;
         float3 tip = float3(cos(an), sin(an), 0.0) * (rad * lerp(0.25, 0.85, h1.y)) + float3(0.0, 0.0, hm * lerp(0.45, 0.85, h1.z));
         float3 root = float3((h2.xy - 0.5) * 0.18 * rad, -0.03);
-        float3 across = normalize(cross(tip - root, eye - root)) * (0.013 * hm * (0.5 + h2.z));
+        float3 across = normalize(cross(tip - root, eye - root) + 1e-6) * (0.013 * hm * (0.5 + h2.z));
         p = c == 2u ? tip : root + across * (c == 0u ? 1.0 : -1.0);
         nrm = normalize(eye - root);
         refl = float3(0.115, 0.100, 0.082) * (0.7 + 0.6 * h3.x);
@@ -217,10 +225,11 @@ VOut plant_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] float4 foot_h, [
         float cover = lerp(1.5, 2.6, smooth01(8.0, 200.0, n)) * 3.14159 * rad * hm * 0.8;
         float fat = smooth01(300.0, 12.0, n); // few elements are clumps, many are sprays
         float size = min(sqrt(cover * area * 2.0 / lerp(1.0, 1.05, fat)) * grown, 0.9 * hm);
-        float len = size * lerp(1.65, 1.1, fat), wid = size * lerp(0.62, 0.95, fat);
+        float slim = smooth01(600.0, 4000.0, n);
+        float len = size * lerp(lerp(1.65, 2.30, slim), 1.1, fat), wid = size * lerp(lerp(0.62, 0.445, slim), 0.95, fat);
         float3 axis = normalize(u * float3(0.55, 0.55, 0.35) + float3(0.0, 0.0, 0.62) + (h3 - 0.5) * 0.95);
         float3 at = heart + u * float3(br, br, bv) * lerp(0.60, 1.0, sqrt(h2.x));
-        float3 across = normalize(cross(axis, normalize(eye - at) + (h2 - 0.5) * 0.9));
+        float3 across = normalize(cross(axis, normalize(eye - at) + (h2 - 0.5) * 0.9) + 1e-6);
         p = c == 0u ? at - axis * (0.75 * len)
                     : at + axis * ((c == 1u ? 0.25 : 0.25 - 0.45 * h2.z) * len) + across * (wid * (c == 1u ? 0.5 : -0.5));
         nrm = normalize(u / float3(1.0, 1.0, bv / br) + float3(0.0, 0.0, 0.40) + (h2.yzx - 0.5) * 0.9);
@@ -249,7 +258,7 @@ VOut plant_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] float4 foot_h, [
         float wid = min(1.7 * 1.15 * rad * hm * area * 2.0 / hb, 0.8 * rad) * grown;
         float3 root = outw * (0.30 * rad * h1.z) - float3(0.0, 0.0, 0.03);
         float3 tip = outw * (rad * lerp(0.25, 1.05, h2.x)) + float3(0.0, 0.0, hb);
-        float3 across = normalize(cross(tip - root, eye - root)) * (0.5 * wid);
+        float3 across = normalize(cross(tip - root, eye - root) + 1e-6) * (0.5 * wid);
         bool head = h2.y < 0.38; // broad at the top
         p = head ? (c == 0u ? root : tip + across * (c == 1u ? 1.0 : -1.0) - float3(0.0, 0.0, c == 2u ? 0.22 * hb * h2.z : 0.0))
                  : (c == 2u ? tip : root + across * (c == 0u ? 1.0 : -1.0));

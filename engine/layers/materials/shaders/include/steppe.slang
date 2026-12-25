@@ -300,7 +300,7 @@ float2 rise_at(float3 v, float far)
 // while they are drawn, and what is left of them as shares of lit and shaded crown, lit soil and
 // shadow for this sun and this view once they are not. The shares and lights are the drawn
 // plants' own, so the mean does not change where one takes over from the other.
-SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, float shr, float grs, float fs, float ft, float3 soil, float3 straw, float3 sage)
+SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, float shr, float grs, float3 soil, float3 straw, float3 sage)
 {
     float dist = length(p);
     float3 v = p / dist;
@@ -308,14 +308,15 @@ SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, floa
     float3 l = F.steppe_sun.xyz;
     float ds = known * shrubs_drawn(f, dist), dt = known * tufts_drawn(f, dist);
     float near_s = smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
-    fs *= near_s;
+    shr *= near_s;
     float3 ws = F.steppe_sun_w.rgb, wk = F.steppe_sky_w.rgb;
     float3 den = ws * max(dot(n, l), 0.05) + wk;
 
     // soil: the share the sun reaches between the plants
     float sl = max(dot(l, up), 0.05);
     float cots = min(sqrt(max(1.0 - sl * sl, 0.0)) / sl, 12.0);
-    float open_s = exp(-shr * near_s * (0.35 + 0.45 * cots) * 0.50), open_t = exp(-grs * (0.10 + 0.17 * cots) * 3.0);
+    float2 deep = plant_depth(shr, grs, cots);
+    float open_s = exp(-deep.x), open_t = exp(-deep.y);
     float fine = known * (1.0 - smooth01(0.03, 0.09, f));
     if (fine > 0.0 && ds > 0.0)
     {
@@ -332,10 +333,19 @@ SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, floa
     // crowns as Lambert spheres seen at the phase angle, in the drawn plants' light
     float ca = clamp(-dot(v, l), -1.0, 1.0);
     float phase = 0.6667 * (sqrt(1.0 - ca * ca) + (3.14159 - acos(ca)) * ca) / 3.14159;
-    float3 crown_c = sage * (ws * (CROWN_SUN * phase + CROWN_THROUGH) + wk * CROWN_SKY) / den;
-    float3 tuft_c = straw * (ws * (TUFT_SUN * (0.5 * phase + 0.6 * sl)) + wk * TUFT_SKY) / den;
+    float g = max(-dot(v, n), 0.004);
+    float2 lc = crown_light(g, sl, phase), lt = tuft_light(g, sl, phase);
+    float3 crown_c = sage * float3(0.96, 0.985, 0.93) * (ws * lc.x + wk * lc.y) / den;
+    float3 tuft_c = straw * float3(0.95, 0.97, 0.94) * (ws * lt.x + wk * lt.y) / den;
 
-    float gt = ft * (1.0 - dt), gs = fs * (1.0 - ds);
+    // who is seen: sagebrush stands higher, so a skimming view meets more of it
+    float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
+    float2 depth = plant_depth(shr, grs, cot);
+    float tall = depth.x * (1.0 + 0.9 * smooth01(14.0, 38.0, cot));
+    float cover = 1.0 - exp(-depth.x - depth.y), of_sage = tall / max(tall + depth.y, 1e-5);
+    float gs = cover * of_sage, gt = cover * (1.0 - of_sage) / max(1.0 - gs, 1e-3);
+    gs *= 1.0 - ds;
+    gt *= 1.0 - dt;
     SteppeOut o;
     o.ratio = lerp(lerp(ground_c, tuft_c, gt), crown_c, gs);
     o.n = normalize(lerp(n0, n, max(gt, gs)));
@@ -380,7 +390,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float fs = 1.0 - exp(-shr * (0.35 + 0.45 * cot) * 0.50);
     float ft = 1.0 - exp(-grs * (0.10 + 0.17 * cot) * 8.0);
     if (F.steppe_ij.w == 2u)
-        return under_plants(p, n0, n, f, known, shr, grs, fs, ft, soil, straw, sage);
+        return under_plants(p, n0, n, f, known, shr, grs, soil, straw, sage);
     float3 toward = normalize(-v - up * dot(-v, up) + up * 2.2);
 
     Lattice la = lattice_of(false), lb = lattice_of(true);

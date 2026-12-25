@@ -185,10 +185,24 @@ float tufts_drawn(float f, float dist)
     return (1.0 - smooth01(0.16, 0.30, f)) * (1.0 - smooth01(650.0, 1100.0, dist));
 }
 
-// Means of the drawn plants' light over a crown: sun, sun through leaves, sky.
-static const float CROWN_SUN = 0.85;
-static const float CROWN_THROUGH = 0.05;
-static const float CROWN_SKY = 0.70;
-static const float TUFT_SUN = 0.75;
-static const float TUFT_SKY = 0.75;
 static const float SOIL_SKY = 0.75;
+
+// Vertical optical depth of the drawn plants along a ray that falls at cotangent `cot`: sagebrush
+// and tussocks. This and the two functions below are fitted to bench/tools/steppe_mean.py, which
+// builds the drawn plants and looks at a field of them from 1.5 to 85 degrees above the ground.
+float2 plant_depth(float shr, float grs, float cot)
+{
+    return float2(shr * (0.08 + 0.185 * cot), grs * (0.20 + 0.24 * cot));
+}
+
+// Light a seen crown and a seen tussock send back over their reflectance: x per unit of sun, y per
+// unit of sky. `g`: sine of the view's height, `sl`: of the sun's, `phase`: Lambert sphere.
+float2 crown_light(float g, float sl, float phase)
+{
+    return float2(0.58 * phase + (0.12 + 0.48 * exp(-5.0 * g)) * sl + 0.10 * g, 0.66 + 0.08 * exp(-12.0 * g));
+}
+
+float2 tuft_light(float g, float sl, float phase)
+{
+    return float2(0.17 * phase * (1.0 - g) + 0.60 * sl + 0.03, 0.665 + 0.12 * exp(-10.0 * g));
+}
