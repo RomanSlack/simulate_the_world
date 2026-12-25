@@ -804,8 +804,8 @@ pub struct Engine {
     albedo_cache: Option<(DVec3, f64, [f32; 3])>,
     albedo_on: bool,
     sh9: Rc<Sh9Ring>,
-    /// Latest `atmosphere.sky_sh9` (rgb per coefficient), 1 to 3 frames old.
-    sky_sh: Option<[[f32; 3]; 9]>,
+    /// Latest `atmosphere.sky_sh9` (coefficients, level irradiance), 1 to 3 frames old.
+    sky_sh: Option<glue::SkyLight>,
     pub debug_levels: bool,
     pub budget: Budget,
     pub frame: u64,
@@ -1735,7 +1735,12 @@ impl Engine {
         }
         info.cpu_parts[0] = tq.elapsed().as_secs_f64() * 1e3;
         let (e_ref, fade) = self.ground_irradiance(up, sun, light_toa);
-        let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
+        // STW_SLOPE_SKY=0: the light on slopes before ADR 0300, for A/B.
+        let old_slopes = std::env::var("STW_SLOPE_SKY").as_deref() == Ok("0");
+        // The level irradiance itself: SH9 gives 1.2 to 1.4 times it in twilight (ADR 0300).
+        let e_sky_clear = self.sky_sh.map_or([0.0; 3], |(sh, level)| {
+            if old_slopes { stw_atmosphere::sh9::irradiance(&sh, up.to_array()) } else { level.map(f64::from) }
+        });
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
         let event = self.storm.as_ref().and_then(|storm| storm.at(self.world_t).map(|q| (q, storm.domain)));
@@ -1978,23 +1983,36 @@ impl Engine {
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
         // Preserve the horizontal match to Lighting::new. Only the
         // atmospheric SH component has a known directional distribution.
-        let directional = if std::env::var_os("STW_SLOPE_SKY").is_some() {
-            1.
-        } else {
-            // Fade in directional sky before twilight. Keep the horizontal
-            // irradiance unchanged as the local sky lobe takes over.
+        // 0.6 + 0.4 n.up has neither the bright side of the sky nor the sunlit ground below the
+        // horizon: 0.47 of the light on a face turned from a high sun (ADR 0300). Clouds hide the
+        // clear lobe by the share of the beam they stop.
+        let cloud_beam = self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(state, col)| {
+            f64::from(crate::snowfall::sun_beam(col, &state.lock().unwrap().params, info.ground_m, sun.dot(up)))
+        });
+        let directional = if old_slopes {
             let x = ((3. - el.to_degrees()) / 6.).clamp(0., 1.);
             x * x * (3. - 2. * x)
+        } else {
+            cloud_beam
         };
         let mut sky_rest = [0.0; 4];
         let mut sky_lobe = [[0.0; 4]; 9];
-        if directional > 0. && let Some(sh) = self.sky_sh {
+        if directional > 0. && let Some((sh, _)) = self.sky_sh {
+            let ground = self.ground_albedo(up, cs.d_raw_m).unwrap_or(stw_atmosphere::params::DEFAULT_GROUND_ALBEDO);
+            let sh_level = stw_atmosphere::sh9::irradiance(&sh, up.to_array());
+            sky_lobe[6][3] = cloud_beam as f32;
             for c in 0..3 {
                 let gain = light.sky[c] as f64 / e_sky[c].max(1e-12);
                 sky_rest[c] = (gain * (e_sky[c] - directional * e_sky_clear[c] * sky_ratio[c] as f64)) as f32;
+                // Level ground gets the level irradiance from the lobe.
+                let fit = e_sky_clear[c] / sh_level[c].max(1e-12);
                 for i in 0..9 {
-                    sky_lobe[i][c] = (gain * directional * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
+                    sky_lobe[i][c] = (gain * fit * directional * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
                 }
+                // Reflectance of the sunlit plain inside the lobe: as the lobe holds it, and as it is.
+                if old_slopes { continue; }
+                sky_lobe[c][3] = directional as f32 * sky_ratio[c] * ground[c];
+                sky_lobe[3 + c][3] = directional as f32 * ground[c];
             }
             sky_rest[3] = 1.0;
         }

@@ -21,5 +21,9 @@ stw-planet-shape = { path = "../planet-shape" }
 # Camera poses of the bench paths (sky-bench dive) only.
 stw-flight-camera = { path = "../flight-camera" }
 
+[dev-dependencies]
+# tests/hours.rs only: photometric units and the camera program.
+stw-camera-optics = { path = "../camera-optics" }
+
 [lints]
 workspace = true

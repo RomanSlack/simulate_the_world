@@ -5,7 +5,7 @@
 
 use glam::DVec3;
 use stw_atmosphere::AtmosphereParams;
-use stw_atmosphere::sky_pass::{ConsumerQuery, SharedSkyState, probe_consumer, read_sky_sh9, standalone_graph};
+use stw_atmosphere::sky_pass::{ConsumerQuery, SharedSkyState, probe_consumer, read_sky_level, read_sky_sh9, standalone_graph};
 use stw_render_core::{FrameGraph, GpuContext};
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
@@ -114,6 +114,8 @@ fn sky_sh9_matches_quadrature() {
         let q: Vec<ConsumerQuery> = normals.iter().map(|n| ConsumerQuery::SkyIrradiance(f3(*n))).collect();
         let e = probe_consumer(&gpu, &g, &q);
         let e_up_ref = luma(e_ref[0]);
+        let level = luma(read_sky_level(&gpu, &g).map(|v| v as f64)) / e_up_ref;
+        assert!((level - 1.0).abs() < 0.01, "sun {el}: level irradiance over the exact one {level}");
         let sh_ref32 = sh_ref.map(|c| c.map(|v| v as f32));
         let impl_err: Vec<f64> = e
             .iter()

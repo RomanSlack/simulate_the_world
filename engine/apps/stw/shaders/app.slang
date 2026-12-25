@@ -307,6 +307,9 @@ float3 mineral_sun(float3 n, float3 eye, float rough, float3 diffuse)
     return nl * F * (a2 * vis / (q * q) - diffuse);
 }
 
+// How much of the sun reaches the ground around the pixel (light.sky_vis.y), set by resolve_fs.
+static float ground_lit = 1.0;
+
 // The terrain bridge denominator must keep its original lighting. Only
 // replace incident sky in the final shading, after recovering reflectance.
 float3 slope_sky(float3 n, float3 up)
@@ -318,6 +321,15 @@ float3 slope_sky(float3 n, float3 up)
         + 1.092548 * (n.x*n.y * rp.sky_lobe[4].rgb + n.y*n.z * rp.sky_lobe[5].rgb + n.x*n.z * rp.sky_lobe[7].rgb)
         + .315392 * (3.0*n.z*n.z - 1.0) * rp.sky_lobe[6].rgb
         + .546274 * (n.x*n.x - n.y*n.y) * rp.sky_lobe[8].rgb;
+    // The lobe sees a sunlit plain below the horizon. Put back only what the face sees of it: all
+    // but the shadow the face itself throws on its foot (length s in face lengths, crossed strings
+    // over a long face), and that in the sun the clouds and mountains leave.
+    float ndl = dot(n, rp.sun.xyz), nu = dot(n, up), mu = max(dot(up, rp.sun.xyz), 0.0);
+    float s = max(-ndl, 0.0) / max(mu, 1e-3);
+    float seen = 0.5 * (sqrt(max(1.0 + s * s + 2.0 * s * nu, 0.0)) - s - nu) * lerp(rp.sky_lobe[6].w, ground_lit, smoothstep(0.0, 0.2, ndl));
+    float3 as_held = float3(rp.sky_lobe[0].w, rp.sky_lobe[1].w, rp.sky_lobe[2].w);
+    float3 plain = float3(rp.sky_lobe[3].w, rp.sky_lobe[4].w, rp.sky_lobe[5].w);
+    E += (plain * seen - as_held * (0.5 - 0.5 * nu)) * rp.sun_w.rgb * mu;
     return max(E, 0.0) + rp.sky_rest.rgb * hemi;
 }
 
@@ -425,6 +437,8 @@ static float resolved_sun = 1.0; // the pixel's sun visibility, for ambient_shar
 float4 resolve_surface(VsOut i)
 {
     int2 px = int2(i.pos.xy);
+    if (rp.scale.w > 0.5 && rp.scale.w < 1.5)
+        ground_lit = sky_vis.Load(int3(px, 0)).y;
     uint2 size;
     vis_depth.GetDimensions(size.x, size.y);
     float depth = vis_depth.Load(int3(px, 0));
