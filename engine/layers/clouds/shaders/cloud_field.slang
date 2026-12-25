@@ -39,6 +39,19 @@ float cl_sample(uint ch, float3 y)
 // Three cellular octaves at y (0 to 1 each).
 float3 cl_puff_tap(float3 y) { return cl_puffs.SampleLevel(cl_noise_sampler, y, 0.0).xyz; }
 
+// Stored cell distance at y (0 to 255, cells.rs).
+float cl_cell_value(float3 y) { return 255.0 * cl_puffs.SampleLevel(cl_noise_sampler, y, 0.0).w; }
+
+// Height (km) of the terrain below o over its surroundings (orography.rs).
+[[vk::binding(38, CLOUDS_SET)]] Texture2D<float> cl_orography;
+float cl_ridge(float3 o)
+{
+    float3 p = cl_pf3(0u) + o;
+    if (dot(p, float3(-0.277857164, -0.705381505, 0.652098404)) <= 0.0) return 0.0;
+    float2 m = float2(dot(p, float3(0.930417568, -0.366501227, 0.000000000)), dot(p, float3(0.238994865, 0.606723811, 0.758134336)) + 21138.907);
+    return cl_orography.SampleLevel(cl_column_sampler, clamp(m / 1024000.0 + 0.5, 0.0005, 0.9995), 0.0);
+}
+
 struct CloudCol
 {
     ClLayer L[3];
@@ -239,7 +252,6 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
 {
     icef = 0.0;
     hn = 0.0;
-    cl_openness = 1.0;
     float h = cl_height(o);
     // Most primary and sun probes cross just one layer. Keep a
     // single density call site, but skip empty leading and trailing layers.

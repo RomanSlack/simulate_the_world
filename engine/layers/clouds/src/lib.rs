@@ -13,12 +13,14 @@
 //! * [`clipmap`] (clouds-0010): the baked density clipmap and `clouds.bake`.
 
 pub mod calibrate;
+pub mod cells;
 pub mod clipmap;
 pub mod density;
 pub mod field;
 pub mod gpu;
 pub mod metrics;
 pub mod noise;
+pub mod orography;
 pub mod pass;
 pub mod shadow;
 pub mod sky;

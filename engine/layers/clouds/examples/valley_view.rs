@@ -285,10 +285,10 @@ fn mode_noisestats() {
 }
 
 /// Cumulus cloud mask of layer 0 seen from above (cloudy where the distance from the edge s at
-/// 400 m above the base is positive, footprint 25 m) on a 25 m grid of N x N points centred
+/// at the base is positive, footprint 25 m) on a 25 m grid of N x N points centred
 /// 30 km along bearing 156 deg; raw u8 to --out, for the size distribution (tools/valley/sizes.py).
 fn mode_sizes(a: &[String]) {
-    use stw_clouds::density::{CU_GRAD, R_COV};
+    use stw_clouds::density::R_COV;
     let (s, noise) = load(a);
     let out = arg(a, "--out").unwrap_or_else(|| "out/c12/sizes.u8".into());
     let nn: i64 = arg(a, "--n").and_then(|v| v.parse().ok()).unwrap_or(1600);
@@ -313,12 +313,8 @@ fn mode_sizes(a: &[String]) {
             fsum += c.cover;
             fcnt += 1.0;
             let dir = q / q.length();
-            let s0 = noise.coverage_excess(0, (dir * R_COV).to_array(), c.cover, c.noise_offset) / CU_GRAD;
-            if s0 <= -735.0 {
-                continue;
-            }
-            let bm = noise.billow(0, (dir * (q.length() + c.base_m + 400.0)).to_array(), step);
-            if s0 + bm.max(-(0.5 * s0.max(0.0) + 60.0)) > 0.0 {
+            let d = noise.cell_distances(0, (dir * R_COV).to_array(), c.cover, c.noise_offset[1], step);
+            if d[0].max(d[1]) > 0.0 {
                 buf[(iy * nn + ix) as usize] = 1;
             }
         }

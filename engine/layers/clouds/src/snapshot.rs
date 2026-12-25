@@ -86,6 +86,9 @@ pub struct LayerColumn {
 pub struct CloudColumn {
     pub layers: [LayerColumn; N_LAYERS],
     pub land: f64,
+    /// Terrain height over its surroundings (km), where the caller has it (`Orography::at`); the
+    /// snapshot itself leaves 0, no ridge forcing (ADR 0098).
+    pub ridge_km: f64,
 }
 
 #[derive(Debug)]

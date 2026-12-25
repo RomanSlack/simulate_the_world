@@ -34,13 +34,17 @@ pub const N_BILLOW_OCTAVES: usize = 24;
 pub const N_PUFF_OCTAVES: usize = 6;
 pub const PARAM_PUFF_MEAN: usize =
     PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES + N_BILLOW_OCTAVES + N_PUFF_OCTAVES) * OCTAVE_WORDS;
-pub const PARAM_WORDS: usize = PARAM_PUFF_MEAN + 3;
+/// The two cumulus cell fetches (cells.rs), octave layout.
+pub const PARAM_CELLS: usize = PARAM_PUFF_MEAN + 3;
+pub const PARAM_WORDS: usize = PARAM_CELLS + 2 * OCTAVE_WORDS;
 /// Whole uint4 of the uniform parameter block of the texture backend (`CL_PARAM_VEC4` in
 /// clouds_common.slang, clouds-0011).
 pub const PARAM_VEC4: usize = PARAM_WORDS.div_ceil(4);
 pub const NODE_FLOATS: usize = 31;
 pub const TABLE_CDF: usize = 8;
 pub const TABLE_INV: usize = TABLE_CDF + 5 * CDF_N;
+/// Cumulus cell thresholds (m) over cover 0 to 1.
+pub const TABLE_CELL: usize = TABLE_INV + CDF_N;
 
 pub struct GpuInputs {
     pub params: Vec<u32>,
@@ -132,12 +136,16 @@ pub fn param_words(
     for c in 0..3 {
         params[at + c] = f(noise.puff_mean[c]);
     }
+    for (k, o) in noise.cells.iter().enumerate() {
+        let at = PARAM_CELLS + k * OCTAVE_WORDS;
+        params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, x_cov_a));
+    }
     params
 }
 
 /// The `tables` buffer: CDF ranges, the 5 CDF tables and the inverse CDF of D_0.
 pub fn table_floats(noise: &CloudNoise) -> Vec<f32> {
-    let mut tables = vec![0f32; TABLE_INV + CDF_N];
+    let mut tables = vec![0f32; TABLE_CELL + crate::cells::THR_N];
     for s_ in 0..5 {
         tables[s_] = noise.cdf[s_].r as f32;
         for j in 0..CDF_N {
@@ -146,6 +154,9 @@ pub fn table_floats(noise: &CloudNoise) -> Vec<f32> {
     }
     for j in 0..CDF_N {
         tables[TABLE_INV + j] = noise.inv_cdf0[j] as f32;
+    }
+    for (t, v) in tables[TABLE_CELL..].iter_mut().zip(&noise.cell_thr) {
+        *t = *v as f32;
     }
     tables
 }

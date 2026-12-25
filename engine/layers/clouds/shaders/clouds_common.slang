@@ -18,7 +18,7 @@
 // reads 15 words per noise octave at addresses that are the same for the whole dispatch;
 // from a storage buffer each one was a per-thread memory load. CL_PARAM_VEC4 = PARAM_WORDS
 // rounded up to whole uint4 (gpu.rs PARAM_VEC4, checked by a test).
-static const uint CL_PARAM_VEC4 = 200u;
+static const uint CL_PARAM_VEC4 = 208u;
 struct ClParamBlock
 {
     uint4 v[CL_PARAM_VEC4];
@@ -54,25 +54,24 @@ static const float CL_EP2 = 0.00673949674228;
 // Wavelengths: cover 8000 m / 2^k (k < 4), erosion 800 m / 2^j (j < 3), billow 1600 m / 2^j
 // (j < 8), computed in the loops (noise.rs COVER_LAMBDA_M, EROSION_LAMBDA_M, CU_BILLOW_LAMBDA_M).
 // clouds-0012 cumulus shape (density.rs CU_*, noise.rs CU_BILLOW_*).
-static const float CL_CU_GRAD = 3.4e-4;
-static const float CL_CU_S0 = 1200.0;
-static const float CL_CU_ASPECT = 1.0;
-// clouds-0015 (density.rs CU_TOP_*): soft per-cloud cap plus vertical billows on the top.
-static const float CL_CU_TOP_MIN = 0.6;
-static const float CL_CU_TOP_MAX = 0.85;
-static const float CL_CU_TOP_GROW = 2000.0;
-static const float CL_CU_TOP_BILLOW = 0.6;
-static const float CL_CU_TOP_FINE = 0.3;
-static const float CL_CU_TOP_LIFT_IN = 150.0;
-static const float CL_CU_BASE_ROUND = 120.0;
+static const float CL_CU_TOP = 0.85;
+static const float CL_CU_LEAN = 0.04; // m per m of height and m/s of shear
+static const float CL_RIDGE_GAIN = 0.4;
 static const float CL_CU_LWC1 = 0.6e-3;
 static const float CL_CU_BILLOW_AMP = 0.2;
-// ADR 0098: puff displacement (m) of the octaves at 1600, 800, 400 / 200, 100, 50 / 25, 12.5 m
-// (about 0.2 to 0.4 of the wavelength, more for the small ones), and a bound on the push.
-static const float3 CL_PUFF_AMP0 = float3(320.0, 260.0, 150.0);
-static const float3 CL_PUFF_AMP1 = float3(80.0, 42.0, 22.0);
-static const float3 CL_PUFF_AMP2 = float3(12.0, 6.5, 0.0);
-static const float CL_PUFF_MAX = 600.0;
+// ADR 0098: puff displacement (m) of the octaves at 800, 400, 200 / 100, 50, 25 / 12.5, 6.25 m
+// (about 0.3 to 0.4 of the wavelength), and a bound on the push.
+static const float3 CL_PUFF_AMP0 = float3(320.0, 170.0, 80.0);
+static const float3 CL_PUFF_AMP1 = float3(36.0, 17.0, 8.0);
+static const float3 CL_PUFF_AMP2 = float3(4.0, 2.0, 0.0);
+static const float CL_PUFF_MAX = 430.0;
+// The cumulus population (cells.rs): dome per fetch, mesoscale contrast, stored distance.
+static const float2 CL_CELL_DOME = float2(1500.0, 450.0);
+static const float CL_MESO = 0.45;
+static const float CL_CELL_Q = 1300.0;
+static const float CL_CELL_BIAS = 0.1;
+static const uint CL_CELLS = 32u + 51u * 15u + 3u;
+static const uint CL_TABLE_CELL = CL_TABLE_INV + 1024u;
 static const float CL_CIRRUS_TAU = 0.7;
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
@@ -97,6 +96,7 @@ struct ClLayer
     float3 d;      // advection displacement (m, ECEF), wind x time since the snapshot
     float cu;      // clouds-0012: cumulus weight before the footprint fade (0: stratiform)
     float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m)
+    float ridge;   // ADR 0098: coverage excess per km of terrain height over its surroundings
     float tau;     // clouds-0012: column optical depth (high-layer sheets)
 };
 
@@ -209,6 +209,7 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     // The baked path also reads L.cu when estimating ice fraction.
     float convective = cl_smoothstep(0.3, 0.6, land) * (1.0 - cl_smoothstep(0.6, 0.9, v[1]));
     L.cu = cl_pf(27u) * (l >= 2u ? 1.0 : convective * (1.0 - cl_smoothstep(0.08, 0.32, v[7])));
+    L.ridge = l == 0u ? CL_RIDGE_GAIN * convective * (1.0 - cl_smoothstep(0.08, 0.32, v[7])) : 0.0;
     L.sig1 = 1.5 * CL_CU_LWC1 / (1000.0 * r_liq);
     L.c0 = v[0];
     L.cc = v[1];
@@ -282,68 +283,81 @@ float cl_billow(uint l, float3 d, float fp, out float coarse)
     return acc;
 }
 
-// How open the last evaluated cumulus sample is to its surroundings (ADR 0098): below 1 in the
-// creases between puffs, above on their crowns. Only the marcher's lighting reads it.
-static float cl_openness;
-
 // Puff displacement in metres (noise.rs puff, ADR 0098): round bulges with sharp creases, three
-// octaves per fetch. `coarse`: the part of the 1600 to 400 m octaves.
-float cl_puff(uint l, float3 d, float fp, out float coarse)
+// octaves per fetch. Eddies grow with height hz above the base: each octave fades in over its own
+// wavelength. `coarse`: the part of the 800 to 200 m octaves.
+float cl_puff(uint l, float3 d, float fp, float hz, out float coarse)
 {
     float3 mean = float3(cl_pf(CL_PUFF_MEAN), cl_pf(CL_PUFF_MEAN + 1u), cl_pf(CL_PUFF_MEAN + 2u));
     float acc = 0.0;
-    float open = 1.0;
     coarse = 0.0;
     [ForceUnroll]
     for (uint k = 0u; k < 3u; k++)
     {
-        float lam = k == 0u ? 1600.0 : (k == 1u ? 200.0 : 25.0);
+        float lam = k == 0u ? 800.0 : (k == 1u ? 100.0 : 12.5);
         float3 w = float3(cl_weight(lam, fp), cl_weight(0.5 * lam, fp), k == 2u ? 0.0 : cl_weight(0.25 * lam, fp));
         if (w.x > 0.0)
         {
+            float3 t = saturate(hz * float3(1.0, 2.0, 4.0) / (0.9 * lam) + 2.0 / 9.0);
+            w *= t * t * (3.0 - 2.0 * t);
             uint b = CL_OCT + (45u + 3u * l + k) * CL_OCT_WORDS;
             float3 y = cl_pf3(b + 10u) + float3(dot(cl_pf3(b), d), dot(cl_pf3(b + 3u), d), dot(cl_pf3(b + 6u), d)) * cl_pf(b + 9u);
-            float3 p = w * (cl_puff_tap(y) - mean);
-            acc += dot(p, k == 0u ? CL_PUFF_AMP0 : (k == 1u ? CL_PUFF_AMP1 : CL_PUFF_AMP2));
-            open += dot(p, k == 0u ? float3(0.35, 0.55, 0.55) : (k == 1u ? float3(0.4, 0.25, 0.15) : float3(0.1, 0.0, 0.0)));
+            acc += dot(w * (cl_puff_tap(y) - mean), k == 0u ? CL_PUFF_AMP0 : (k == 1u ? CL_PUFF_AMP1 : CL_PUFF_AMP2));
         }
         if (k == 0u) coarse = acc;
     }
-    cl_openness = clamp(open, 0.35, 1.3);
     return acc;
 }
 
-// density.rs cumulus_reach (ADR 0098): distance (m) along the surface normal inside the smooth
-// dome of a cloud whose edge is s0 away. The dome is sqrt(s0 S0), saturating at a cap that
-// grows with the cloud; its inverse gives the distance from the edge needed at height hz.
-float cl_cumulus_reach(float s0, float hz, float thick)
+// Distance (m) stored by cell fetch k at column offset dcov (cells.rs distances).
+float cl_cell_tap(uint k, float3 dcov)
 {
-    float cap = thick * (CL_CU_TOP_MIN + (CL_CU_TOP_MAX - CL_CU_TOP_MIN) * cl_smoothstep(0.0, CL_CU_TOP_GROW, s0));
-    float hc = min(max(hz, 0.0), 0.99 * cap);
-    float x = hc / cap;
-    float x4 = x * x * x * x;
-    float g = 1.0 / sqrt(1.0 - x4);
-    float need = hc * hc / CL_CU_S0 * g;
-    float slope = 2.0 * hc / CL_CU_S0 * g * (1.0 + x4 / (1.0 - x4));
-    // Never nearer than the outline itself: near the cap the slope diverges, and the linear
-    // distance alone put clear air 700 m outside a cloud 42 m from its surface.
-    return min((s0 - need) / sqrt(1.0 + slope * slope) - max(hz - 0.99 * cap, 0.0), s0);
+    uint b = CL_CELLS + k * CL_OCT_WORDS;
+    float3 y = cl_pf3(b + 10u) + float3(dot(cl_pf3(b), dcov), dot(cl_pf3(b + 3u), dcov), dot(cl_pf3(b + 6u), dcov)) * cl_pf(b + 9u);
+    return cl_pf(b + 13u) * (cl_cell_value(y) / CL_CELL_Q - CL_CELL_BIAS);
 }
 
-float cl_cumulus_sigma(float s0, float reach, float puff, float coarse, float hz, float fp, float sig1)
+// Threshold (m) of the cell distances at cover p (cells.rs threshold).
+float cl_cell_threshold(float p)
 {
-    // Condensation level: flat, lifted a little where the lobes part.
-    float fine = puff - coarse;
-    float base = clamp(60.0 - 0.3 * coarse - 0.9 * fine, 0.0, 320.0);
-    float s = min(reach + puff * (0.55 + 0.45 * cl_smoothstep(0.0, 400.0, hz)), hz - base);
+    float t = saturate(p) * 256.0;
+    uint i = min(uint(t), 255u);
+    float a = cl_tables[CL_TABLE_CELL + i];
+    float b = cl_tables[CL_TABLE_CELL + i + 1u];
+    return t < 1.0 ? b + (1.0 / max(t, 1e-3) - 1.0) * 80.0 : lerp(a, b, t - float(i));
+}
+
+// Distances (m) inside the edge of the nearest cumulus of each cell fetch (noise.rs
+// cell_distances): four fetches, as many as the coverage excess they replace.
+float2 cl_cells(uint l, float3 dcov, float fc, float off, float fp)
+{
+    if (fc <= 0.0) return float2(-1e9, -1e9);
+    uint b = CL_OCT + l * 4u * CL_OCT_WORDS;
+    float partial = cl_octave(b, dcov) + cl_octave(b + CL_OCT_WORDS, dcov);
+    float thr = cl_inv_cdf(1.0 - fc) + off;
+    float mean = 1.0 - cl_cdf(0u, thr);
+    float t = cl_cell_threshold(lerp(mean, 1.0 - cl_cdf(2u, thr - partial), CL_MESO));
+    // small clouds leave before they alias
+    return float2(cl_cell_tap(0u, dcov) - t, cl_cell_tap(1u, dcov) - t - 400.0 * (1.0 - cl_weight(560.0, fp)));
+}
+
+// cells.rs dome: distance (m) inside both fetches' domes (sqrt(distance from the edge x
+// CL_CELL_DOME) high) at height hz, never nearer than the outline or the cap `top`.
+float cl_dome(float2 s, float hz, float top)
+{
+    float2 slope = 2.0 * hz / CL_CELL_DOME;
+    float2 r = min((s - 0.5 * hz * slope) / sqrt(1.0 + slope * slope), s);
+    return min(max(r.x, r.y), top - hz);
+}
+
+// density.rs cumulus_sigma.
+float cl_cumulus_sigma(float reach, float puff, float coarse, float hz, float fp, float sig1)
+{
+    float base = clamp(35.0 - 0.25 * coarse - 0.2 * (puff - coarse), 0.0, 160.0);
+    float s = min(reach + puff, hz - base);
     if (s <= 0.0) return 0.0;
-    // Growing towers have a crisp skin; the thin rim of the base and the scraps beside a cloud
-    // are mixing with dry air and fade out over a hundred metres.
-    float dry = cl_smoothstep(250.0, -150.0, s0) + 0.5 * cl_smoothstep(500.0, 0.0, hz);
-    float edge = cl_smoothstep(0.0, max(1.5 * fp, 25.0 + 110.0 * dry), s) * (1.0 - 0.7 * cl_smoothstep(100.0, -250.0, s0));
-    // The even light under a base hides its creases.
-    cl_openness = lerp(1.0, cl_openness, 0.2 + 0.8 * cl_smoothstep(100.0, 800.0, hz));
-    return sig1 * pow(max(hz - 0.5 * base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
+    float edge = cl_smoothstep(0.0, max(1.5 * fp, 75.0 - 60.0 * cl_smoothstep(0.0, 300.0, hz)), s);
+    return sig1 * pow(max(hz - 0.5 * base, 15.0) / 1000.0, 2.0 / 3.0) * edge;
 }
 
 // density.rs sheet_sigma (high layer).
@@ -366,6 +380,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
 {
     icef_l = 0.0;
     if (L.sigma_l <= 0.0) return 0.0;
+    if (L.ridge > 0.0) L.off -= L.ridge * cl_ridge(o);
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
@@ -423,9 +438,11 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float cu = 0.0;
     if (wcu > 0.0)
     {
-        float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
+        // Towers lean downshear as they rise (ADR 0098).
+        if (l < 2u) shift += L.shear * (CL_CU_LEAN * (h - L.z0));
         if (l == 2u)
         {
+            float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
             // ADR 0098: broken high cloud is thin cirrus. Its path rises slowly from the margin
             // and stays translucent; near-overcast sheets keep the full water path.
             float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
@@ -443,16 +460,15 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * fibre * fibre, thin);
             }
         }
-        else if (ex > -0.25)
+        else
         {
-            // Below the largest puff push.
-            float s0 = ex / CL_CU_GRAD;
-            float reach = cl_cumulus_reach(s0, h - L.z0, L.z1 - L.z0);
+            float hz = h - L.z0;
+            float reach = cl_dome(cl_cells(l, dcov_geom - shift, L.cc, L.off.y, fp), hz, CL_CU_TOP * (L.z1 - L.z0));
             if (reach > -CL_PUFF_MAX)
             {
                 float bc;
-                float b = cl_puff(l, o - shift, fp, bc);
-                cu = cl_cumulus_sigma(s0, reach, b, bc, h - L.z0, fp, L.sig1);
+                float b = cl_puff(l, o - shift, fp, hz, bc);
+                cu = cl_cumulus_sigma(reach, b, bc, hz, fp, L.sig1);
             }
         }
     }

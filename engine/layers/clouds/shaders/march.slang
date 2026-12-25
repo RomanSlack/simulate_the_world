@@ -30,6 +30,15 @@
 // clouds.sky: per direction, the sky as it is (clouds included) and the clear sky
 [[vk::binding(28, 0)]] RWStructuredBuffer<float4> sky_out;
 
+// Multiple scattering in cumulus, fitted to a path-traced reference of this density field
+// (5,700 pixels, 4 views, sun at 64 and 18 deg):
+//   CU_MS_LOW HG(0.4) exp(-tau / 4) + (CU_MS_BASE + CU_MS_RISE z) / (1 + 0.03 tau),
+// tau the optical depth of the sun samples, z the height above the cloud base in km. Relative RMS
+// error 0.36 to 0.46 per view with bias 0.93 to 1.04.
+static const float CU_MS_LOW = 0.45;
+static const float CU_MS_BASE = 0.012;
+static const float CU_MS_RISE = 0.132;
+
 struct Seg
 {
     float3 L;
@@ -51,6 +60,7 @@ struct LightCol
     float3 ph_liq;
     float3 ph_ice;
     float mu0;     // clouds-0021: cosine of the sun zenith angle at the fetch point
+    float ph_low;  // low orders of scattering in cumulus: a broad forward lobe (CU_MS_*)
 };
 
 // Ice fraction and normalized height of the dominant layer at height h, from the column alone
@@ -94,7 +104,6 @@ bool col_clear(CloudCol c, float h)
 // the column says are clear air skip the clipmap (as cheap as the direct density there).
 float sample_sigma(CloudCol c, float3 p, float h, float fp, out float icef, out float hn)
 {
-    cl_openness = 1.0;
     icef = 0.0;
     hn = 0.0;
     if (col_clear(c, h)) return 0.0;
@@ -201,6 +210,7 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
     // The ground still returns diffuse sky under cloud and after sunset.
     lc.e_dn = atmo_frame.albedo.rgb * (lc.sun_e * max(mu, 0.0) + lc.e_up);
     lc.mu0 = mu;
+    lc.ph_low = CU_MS_LOW * hg(cos_s, 0.4);
     float d_um = lerp(cf.drop.y, cf.drop.x, c.land);
     float g1 = cf.ms.z;
     float g2 = g1 * g1;
@@ -241,7 +251,7 @@ float local_slab_path(float tc, float sigma, float full, float face)
 }
 
 float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
-                float slab_w, float slab_tc, float face, float open)
+                float slab_w, float slab_tc, float face)
 {
     float3 sun = atmo_frame.sun.xyz;
     uint nl = uint(cf.light.x);
@@ -317,9 +327,20 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         float vprob = pow(lerp(cf.thick.z, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
         // The lower deck receives the projected solar flux. At grazing
         // incidence the illuminated side of a tower still faces the sun.
-        float projected = lerp(saturate(lc.mu0), 1.0, smoothstep(.25, .8, hgt));
+        // ADR 0098: so does any flank with little cloud between it and the sun, at any height,
+        // and thin scraps there are lit through, not dark as the parcel density alone says.
+        float sunlit = exp(-0.25 * tau) * (1.0 - icef);
+        float projected = lerp(saturate(lc.mu0), 1.0, max(smoothstep(.25, .8, hgt), sunlit));
+        float scatter = max(min(dprob, 1.0) * vprob, 0.55 * sunlit);
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 * projected / (1.0 + cf.thick.w * tau) * min(dprob, 1.0) * vprob * open;
+           + 0.25 * projected / (1.0 + cf.thick.w * tau) * scatter;
+        // Liquid cumulus of the low or middle layer.
+        bool low = c.L[0].sigma_l > 0.0 && h > c.L[0].z0 && h < c.L[0].z1;
+        float cu = (low ? c.L[0].cu : (h > c.L[1].z0 && h < c.L[1].z1 ? c.L[1].cu : 0.0)) * (1.0 - icef) * cl_weight(1000.0, fp);
+        float rise = 1e-3 * (h - (low ? c.L[0].z0 : c.L[1].z0));
+        float ms_cu = lc.ph_liq.x * exp(-tau) + lc.ph_low * exp(-0.25 * tau)
+                    + (CU_MS_BASE + CU_MS_RISE * max(rise, 0.0)) / (1.0 + 0.03 * tau);
+        ms = lerp(ms, ms_cu, saturate(cu));
     }
     if (slab_w > 0.0)
     {
@@ -360,7 +381,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     // the interior. Limit this correction to optically thin sun paths.
     float escapeSky = exp(-tau) * (1. - saturate(hn));
     amb += lc.e_up * (.5 * escapeSky / (4. * CL_PI));
-    return lc.sun_e * ms + amb * open;
+    return lc.sun_e * ms + amb;
 }
 
 // clouds-0021: extinction at full cover of the layers spanning h (the in-cloud extinction of
@@ -478,7 +499,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     // cloudy fraction rp, depth sums rd and rw, start distance r_t0); h_sig: height of `sig`.
     bool run = false;
     float3 rL = float3(0.0, 0.0, 0.0);
-    float rT = 1.0, rp = 0.0, rd = 0.0, rw = 0.0, r_t0 = 0.0, h_sig = 0.0, op_sig = 1.0;
+    float rT = 1.0, rp = 0.0, rd = 0.0, rw = 0.0, r_t0 = 0.0, h_sig = 0.0;
     uint state = 0u;
     uint i = 0u;
     uint b = 0u;
@@ -530,18 +551,17 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             if (kk == 0u) ts = lerp(t, ts, refine);
         }
         // 2. the sample
-        float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0, op = 1.0;
+        float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0;
         if (do_sample)
         {
             float qs = ts * (2.0 * r0 * du + ts);
             hs = h_a + qs / (sqrt(r0 * r0 + qs) + r0);
             sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
-            op = cl_openness;
         }
         // 3. what it means, and the lit sample if any
         bool do_light = false;
         float3 lp = p;
-        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0, lh = 0.0, lop = op;
+        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0, lh = 0.0;
         bool step_done = false;
         if (state == 0u)
         {
@@ -557,7 +577,6 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 icef = im;
                 hn = nm;
                 h_sig = hs;
-                op_sig = op;
                 sig_next = sig;
                 // A surface sample can be tens of km wide from orbit. Refine
                 // only when it is actually finer than this primary interval.
@@ -621,7 +640,6 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             llen = t1 - tt;
             ldep = t;
             lh = h_sig;
-            lop = op_sig;
             sig_next = sig;
             step_done = true;
         }
@@ -645,7 +663,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 float full = col_full_sigma(c, lh, tcn);
                 tcn = local_slab_path(tcn, lsig, full, face);
             }
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face, lop);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -675,7 +693,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 r_t0 = ldep;
             }
             // face: the top when the ray goes down at the sample, the base when it goes up
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face, lop);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
             float tr = exp(-si * llen);
             float w = rT * (1.0 - tr);
             rL += li * w;
