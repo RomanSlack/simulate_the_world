@@ -32,6 +32,20 @@ Code read: shrubs 74892b65, shrubs-b2 65cfa398, shrubs-b3 9fb131c8, slopes 0cc05
 | shrubs-b2, 24 m clones, own hashes only | .92 / .94 / .93 / .86 | .15 |
 | **Clones 12 m under 32 and 64 m noise (this branch)** | **.88 / .95 / .96 / .69** | **.12** |
 
+The real shader and the real `place`, run on the CPU by hold-shrubs' contract tests (`tools/field_test.sh`, first version of the field, before its far share was corrected):
+
+| Test | Noise, now | This field |
+|---|---|---|
+| Far pattern against near, correlation at 2 / 8 / 16 m a pixel | .844 / .749 / .637 | **1.000 / .983 / .678** |
+| Spread of cover, far against near, at 8 m | .229 of .272 | .317 of .342 |
+| Spread at 16 m | .160 of .225 | .160 of .287 |
+| Mean chord, thicket and opening | 4.8 and 5.5 m | 18.9 and 22.0 m |
+| Drawn near cover where .258 / .422 / .669 is asked | .205 / .350 / .583 | .234 / .365 / .569 |
+| Far patches where .281 / .459 / .727 is expected, 5 m a pixel | .306 / .471 / .716 | .326 / .478 / .712 |
+| Same crowns far and near: worst error on a slope, on knolls | .056, .027 | .045, .048 |
+
+So at 16 m a pixel and beyond the field is no better than the noise: both have faded most of the pattern out. Knolls got worse (.027 to .048), the reason is not known.
+
 - shrubs-b2's rule agrees best with itself, but in this port it draws **0.08, 0.31, 0.56, 0.81** of the ground when asked for 0.30, 0.50, 0.70, 0.85. Its `GROW` table looks stale. b2 should run its own test `clones_hold_their_share`; I did not run it.
 - Clone size: a 12 m lattice cut by the ground gives pieces of about 100 m2. Measured clones are 110 m2 (Chalmers and Nadkarni 2015). A 24 m lattice gives about 395 m2.
 - Openings at 0.70 cover, size that half the open area lies above: this branch 613 m2, 90% point 3,301. Measured where cover is 55 to 85%: 593 (Olympus) and 919 (Red Butte), 90% points 7,905 and 9,049. Noise now 247 and 1,252, scout's grain 644 and 2,536. So the median fits and the largest openings are too small in every rule.

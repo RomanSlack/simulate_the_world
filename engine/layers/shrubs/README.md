@@ -150,3 +150,10 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Near.** `shrubs.near` draws the same crowns as stems and leaves within 110 to 160 m and into the trees' sun depth map within 45 to 60 m. Heights come from the cube-sphere's level-22 nodes, so two placements agree bit for bit where they overlap (`overlapping_rasters_agree`). Thicker stems and bare lower crowns after the scout-crowns measurements were tried and lost a blind review (experiments n11).
 - **Blind reviews against the base:** vv014, low flight, inside the oak (narrowly) and the sagebrush flat all picked the new version.
 - **Not yet:** vv009's far front still has patches (std over mean 0.21 against 0.10 in the photo; it was 0.27 before the far statistics came from `veg_view` and the openings from ADR 0122). Crowns at vv014's lower edge read as trees: about half the size would fit, which needs a finer lattice. Far conifers among the brush are not drawn. The patch shift is read from the depth buffer on the GPU and from the height grid on the CPU, so a few oak crowns at patch edges exist in only one of them. Shaded slopes: the albedo floor of `shade` darkens them (audit-light).
+
+### 2026-12-25, one field for where a thicket ends (port-brush, `STW_SHRUBS_FIELD=1`, off by default)
+
+- `shaders/thicket.slang` and its twin `src/thicket.rs`: the cell's cover, the terrain shift and two noise octaves (32 and 64 m) decide where brush grows; clone cells of a 12 m lattice (after shrubs-b2) decide where it ends. Near placement, crown walk, far mean and cast shadow read it. No new binding; the switch is `rock.w`.
+- In the CPU contract tests the far pattern now follows the near one: correlation 1.000 and 0.983 at 2 and 8 m a pixel (noise: 0.844 and 0.749). At 16 m it is 0.678 (0.637). Run `tools/field_test.sh`; pattern statistics of all candidates: `tools/thicket_field.cpp`.
+- Not rendered and cost not measured. A clone is still drawn when it is about one pixel wide, so look for shimmer in motion.
+- Comparison of all brush and slope lanes: [rivals-brush-2026-12-25.md](../../docs/research/rivals-brush-2026-12-25.md).
