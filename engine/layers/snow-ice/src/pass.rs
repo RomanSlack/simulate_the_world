@@ -110,6 +110,17 @@ pub fn drift_offsets(winds: &[(f32, f32)]) -> Vec<[i32; 2]> {
     v
 }
 pub const MAX_OFFSETS: usize = 1024;
+/// Most offsets one bake group looks up (GROUP_OFFSETS in ../shaders/snow.slang).
+pub const GROUP_OFFSETS: usize = 640;
+
+/// `offsets` for every texel of an 8 x 8 bake group, counted from the cell of its first texel.
+fn group_offsets(offsets: &[[i32; 2]]) -> Vec<[i32; 2]> {
+    let far = (7.0 * DRIFT_CELL_M / EMERGENT_CELL_M).ceil() as i32;
+    let mut v: Vec<_> = offsets.iter().flat_map(|o| (0..=far).flat_map(move |y| (0..=far).map(move |x| [o[0] + x, o[1] + y]))).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
 
 /// Per-frame inputs (all from the app's existing per-frame state).
 #[derive(Clone, Copy, Debug)]
@@ -468,7 +479,10 @@ impl SnowIce {
             if b.1 > 0.0 {
                 winds.push((be, bn));
             }
-            let offs = drift_offsets(&winds);
+            let mut offs = drift_offsets(&winds);
+            if self.shared.lean {
+                offs = group_offsets(&offs);
+            }
             u.drift = [DRIFT_N as f32, DRIFT_CELL_M, offs.len() as f32, 0.0];
             let mut baked = self.shared.baked.borrow_mut();
             if *baked != Some(e.key) {
@@ -618,6 +632,17 @@ mod tests {
         let (we, wn) = d(348.0);
         let c = [(-2.0 * we / EMERGENT_CELL_M).floor() as i32, (-2.0 * wn / EMERGENT_CELL_M).floor() as i32];
         assert!(o.contains(&c));
+        // One list serves a whole bake group: every texel finds its own cells in it.
+        let g = group_offsets(&o);
+        assert!(g.len() <= GROUP_OFFSETS, "{} group offsets", g.len());
+        let cell = |t: f32| ((t + 0.5) * DRIFT_CELL_M / EMERGENT_CELL_M).floor() as i32;
+        for start in 0..25 {
+            let start = start as f32 * 8.0;
+            for t in 0..8 {
+                let step = cell(start + t as f32) - cell(start);
+                assert!(o.iter().all(|c| g.contains(&[c[0] + step, c[1]]) && g.contains(&[c[0], c[1] + step])));
+            }
+        }
     }
 
     #[test]
