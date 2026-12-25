@@ -267,6 +267,122 @@ pub struct MatFrame {
     pub pvt: [i32; 4],
     pub lvl_page: [[i32; 4]; MAX_LEVELS],
     pub lvl_frac: [[f32; 4]; MAX_LEVELS],
+    pub steppe_ij: [u32; 4],
+    pub steppe_ri: [f32; 4],
+    pub steppe_rj: [f32; 4],
+    pub steppe_ei: [f32; 4],
+    pub steppe_ej: [f32; 4],
+    pub steppe_up: [f32; 4],
+    pub steppe_sun: [f32; 4],
+    pub steppe_vp: [[f32; 4]; 4],
+    pub steppe_cover: [f32; 4],
+}
+
+/// Finest-unit coordinates (I, J) of the ground under `x` on `face`.
+fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
+    use stw_planet_shape::cube::{face_xyz_to_uv, quadratic_uv_to_st};
+    let (lat, lon, _) = ecef_to_geodetic(x);
+    let uv = face_xyz_to_uv(face, normal_from_geodetic(lat, lon));
+    glam::DVec2::new(quadratic_uv_to_st(uv.x), quadratic_uv_to_st(uv.y)) * 4_294_967_296.0
+}
+
+/// Ecology's ground cover with the river network's wet ground, or `None` without the data (the
+/// steppe then uses one cover everywhere).
+fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
+    use stw_ecology::{CommunityField, PageSet, landcover};
+    let page = CommunityField::default_dir().join("S18.pages");
+    let state = PageSet::read(&page).map_err(|e| eprintln!("stw: steppe without land cover: {}: {e}", page.display())).ok()?;
+    let mut wet = Vec::new();
+    match stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()) {
+        Ok(r) => {
+            let (o, e, n) = r.plane_frame();
+            let face = state.keys[0].0 as u8;
+            for s in &r.segments {
+                let (a, b) = (glam::DVec2::new(s.a[0] as f64, s.a[1] as f64), glam::DVec2::new(s.a[2] as f64, s.a[3] as f64));
+                let k = ((b - a).length() / 25.0).ceil().max(1.0) as usize;
+                for q in 0..k {
+                    let x = a.lerp(b, (q as f64 + 0.5) / k as f64);
+                    let c = lattice_ij(face, o + e * x.x + n * x.y) / 16384.0;
+                    // ground watered on each side: 35 m by a brook, about 300 m by the Jordan
+                    let reach = ((35.0 + 18.0 * s.half_width() as f64) / 35.0).min(10.0);
+                    wet.push(landcover::Wet { at: [c.x, c.y], reach });
+                }
+            }
+        }
+        Err(e) => eprintln!("stw: steppe without rivers: {e}"),
+    }
+    let c = landcover::land_cover(&state, &wet);
+    eprintln!("stw: steppe land cover {} x {} cells, {} channel points", c.size[0], c.size[1], wet.len());
+    Some(c)
+}
+
+/// Uploads the cover with its mips (box filter: shares are linear, so every mip keeps the mean).
+fn cover_texture(gpu: &GpuContext, c: Option<&stw_ecology::landcover::LandCover>) -> wgpu::TextureView {
+    let one = [115u8, 64, 13, 0];
+    let (mut w, mut h, mut px) = c.map_or((1, 1, one.to_vec()), |c| (c.size[0], c.size[1], c.rgba.clone()));
+    let mips = if c.is_some() { 6 } else { 1 };
+    let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("materials.land_cover"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: mips,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for m in 0..mips {
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &t, mip_level: m, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &px,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        if m + 1 < mips {
+            let (nw, nh) = (w / 2, h / 2); // page-aligned sizes: even for six levels
+            let at = |x: u32, y: u32, k: u32| px[((y * w + x) * 4 + k) as usize] as u32;
+            px = (0..nh * nw * 4)
+                .map(|i| {
+                    let (x, y, k) = ((i / 4 % nw) * 2, (i / 4 / nw) * 2, i % 4);
+                    ((at(x, y, k) + at(x + 1, y, k) + at(x, y + 1, k) + at(x + 1, y + 1, k) + 2) / 4) as u8
+                })
+                .collect();
+            (w, h) = (nw, nh);
+        }
+    }
+    t.create_view(&Default::default())
+}
+
+/// The cube-face lattice (finest units, `core-coords` `CellKey` level 32) linearised at the
+/// camera: integer and fractional units under it, d(I, J) per metre and its inverse on the
+/// tangent plane. Second-order error d^2 / R (1.4 m at 3 km), under the pixel there.
+fn steppe_frame(f: &mut MatFrame, cam: DVec3, sun: DVec3, near: (f32, f32), cover: Option<&stw_ecology::landcover::LandCover>) {
+    let (lat, lon, _) = ecef_to_geodetic(cam);
+    let up = normal_from_geodetic(lat, lon);
+    let face = stw_planet_shape::cube::face_of(up);
+    let ij = |x: DVec3| lattice_ij(face, x);
+    let east = DVec3::new(-lon.sin(), lon.cos(), 0.0);
+    let north = up.cross(east);
+    let h = 50.0;
+    let de = (ij(cam + east * h) - ij(cam - east * h)) / (2.0 * h);
+    let dn = (ij(cam + north * h) - ij(cam - north * h)) / (2.0 * h);
+    let inv = glam::DMat2::from_cols(de, dn).inverse(); // units -> (east, north) metres
+    let c = ij(cam);
+    let v4 = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
+    let on = std::env::var("STW_STEPPE").map_or(1, |v| v.parse::<u32>().unwrap_or(1));
+    f.steppe_ij = [c.x.floor() as u32, c.y.floor() as u32, face as u32, on];
+    f.steppe_ri = v4(east * de.x + north * dn.x, c.x.fract());
+    f.steppe_rj = v4(east * de.y + north * dn.y, c.y.fract());
+    let (ei, ej) = (east * inv.x_axis.x + north * inv.x_axis.y, east * inv.y_axis.x + north * inv.y_axis.y);
+    f.steppe_ei = v4(ei, 0.5 * (ei.length() + ej.length()));
+    f.steppe_ej = v4(ej, 0.0);
+    f.steppe_up = v4(up, near.0 as f64);
+    f.steppe_sun = v4(sun, near.1 as f64);
+    if let Some(l) = cover.filter(|l| l.face == face as u32) {
+        let u = [c.x / 16384.0 - l.origin[0] as f64, c.y / 16384.0 - l.origin[1] as f64];
+        f.steppe_cover = [u[0] as f32, u[1] as f32, 1.0 / l.size[0] as f32, 1.0 / l.size[1] as f32];
+    }
 }
 
 /// Page-cache configuration.
@@ -495,6 +611,8 @@ impl PvtState {
 }
 
 struct Shared {
+    cover: wgpu::TextureView,
+    linear: wgpu::Sampler,
     detail: wgpu::ComputePipeline,
     bake: wgpu::ComputePipeline,
     frame: wgpu::Buffer,
@@ -521,6 +639,10 @@ pub struct Materials {
     pub mode: Mode,
     /// Bake nothing (cache frozen): the pop measurement's control.
     pub freeze: Cell<bool>,
+    /// Distances (m) where the standing steppe starts and is complete: past the blades when
+    /// `grass` draws the foreground.
+    pub steppe_near: Cell<(f32, f32)>,
+    cover: Option<stw_ecology::landcover::LandCover>,
 }
 
 fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -575,7 +697,16 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.import_texture(ATLAS, tex(gpu, "materials.atlas", cfg.atlas_px, cfg.atlas_px, T::STORAGE_BINDING | T::TEXTURE_BINDING | T::COPY_SRC));
         }
+        let cover = load_cover();
         let shared = Rc::new(Shared {
+            cover: cover_texture(gpu, cover.as_ref()),
+            linear: dev.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("materials.land_cover"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            }),
             detail: pipe("detail_main"),
             bake: pipe("bake_main"),
             frame: buffer(gpu, "materials.frame", std::mem::size_of::<MatFrame>() as u64, B::UNIFORM | B::COPY_DST),
@@ -600,13 +731,13 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
-        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false) }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), cover }
     }
 
     /// Writes this frame's inputs (and in PVT mode applies feedback and picks the pages
     /// to bake). `lod_camera`: the camera footprints are computed from (None: `cam`; the
     /// pop measurement passes the previous frame's camera). Call before `run_frame`.
-    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, lod_camera: Option<DVec3>) -> PvtStats {
+    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, sun: DVec3, lod_camera: Option<DVec3>) -> PvtStats {
         let vp = view_proj_rte_f64(cam);
         let (ip, sub) = split_metres(cam.pos.to_array());
         let lod = lod_camera.unwrap_or(cam.pos) - cam.pos;
@@ -620,6 +751,8 @@ impl Materials {
         let dbg = std::env::var("STW_MAT_DEBUG").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
         f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
+        steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_ref());
+        f.steppe_vp = vp.as_mat4().to_cols_array_2d();
         let mut st = PvtStats::default();
         if self.mode == Mode::Pvt {
             st = self.pvt_frame(gpu, cam.pos, &mut f);
@@ -869,6 +1002,8 @@ impl Pass for DetailPass {
                 bentry(8, &sh.feedback),
                 tv(9, atlas),
                 tv(14, r.view(TERRAIN_NORMAL)),
+                tv(15, &sh.cover),
+                wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&sh.linear) },
             ];
             // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);
