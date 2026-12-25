@@ -242,8 +242,8 @@ float3 stone(float rho)
 struct Fr {{ float4 sun; float4 sun_w; float4 sky_w; float4 basis_u; }};
 static Fr fr;
 static const float PI = 3.14159265;
-{}{}{}{}{}{}
-void light() {{ fr.sun = float4(L, 0.0); fr.sun_w = float4(S, 0.0); fr.sky_w = float4(K, 0.0); fr.basis_u = float4(UP, 0.0); }}
+{}{}{}{}{}{}{}{}{}
+void light() {{ tuft_near = 1.0; fr.sun = float4(L, 0.0); fr.sun_w = float4(S, 0.0); fr.sky_w = float4(K, 0.0); fr.basis_u = float4(UP, 0.0); }}
 float4 blade(float rho)
 {{
     light();
@@ -262,7 +262,8 @@ float4 canopy(float rho)
     float opacity = 1.0, share;
 {}    return float4(c, share);
 }}
-"#, block(f, "float cyl_lambert("), block(f, "float cuticle_spec("), block(f, "float3 leaf_shade("), block(f, "float3 leaf_shade2("),
+"#, whole("layers/lighting-gi/shaders/foliage_light.slang", "\u{0}"), line(f, "static float tuft_h ="), line(f, "static float tuft_near ="),
+        block(f, "float cyl_lambert("), block(f, "float cuticle_spec("), block(f, "float3 leaf_shade("), block(f, "float3 leaf_shade2("),
         line(f, "float tuft_vis_sun("), line(f, "float tuft_vis_sky("),
         lines(f, "float ls = dot(lit,", "float share ="), lines(f, "float3 ground_sun =", "float3 ground_lit ="), line(f, "share = saturate(dot(direct,")));
 
@@ -701,10 +702,10 @@ contract! {
     cloud_grass_blade: cloud("grass blade");
     cloud_flower_near: cloud("flower near");
     cloud_flower_far: cloud("flower far");
-    cloud_shrub_near: leaves("shrub near", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share (night), as if its ambient light were sky-coloured";
+    cloud_shrub_near: leaves("shrub near", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share, so its shade keeps the sun's warmth (night)";
     cloud_shrub_far: cloud("shrub far");
-    cloud_broadleaf: leaves("broadleaf", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share (night), as if its ambient light were sky-coloured";
-    cloud_conifer_near: leaves("conifer near", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share (night), as if its ambient light were sky-coloured";
+    cloud_broadleaf: leaves("broadleaf", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share, so its shade keeps the sun's warmth (night)";
+    cloud_conifer_near: leaves("conifer near", CLOUD_30) = "bug: the resolve splits a leaf's light by one luminance share, so its shade keeps the sun's warmth (night)";
     cloud_conifer_far: cloud("conifer far");
     cloud_wetland: cloud("wetland plant");
 
@@ -716,10 +717,10 @@ contract! {
     mountain_grass_blade: mountain("grass blade") = "bug: the resolve gives blades the whole sky (one-light)";
     mountain_flower_near: mountain("flower near") = "bug: the resolve gives blades the whole sky (one-light)";
     mountain_flower_far: mountain("flower far");
-    mountain_shrub_near: leaves("shrub near", MOUNTAIN_30) = "bug: the whole sky and one share for three channels, which happen to cancel (one-light, night)";
+    mountain_shrub_near: leaves("shrub near", MOUNTAIN_30) = "bug: the resolve gives leaves the whole sky and one share for three channels (one-light, night)";
     mountain_shrub_far: mountain("shrub far");
-    mountain_broadleaf: leaves("broadleaf", MOUNTAIN_30) = "bug: the whole sky and one share for three channels, which happen to cancel (one-light, night)";
-    mountain_conifer_near: leaves("conifer near", MOUNTAIN_30) = "bug: the whole sky and one share for three channels, which happen to cancel (one-light, night)";
+    mountain_broadleaf: leaves("broadleaf", MOUNTAIN_30) = "bug: the resolve gives leaves the whole sky and one share for three channels (one-light, night)";
+    mountain_conifer_near: leaves("conifer near", MOUNTAIN_30) = "bug: the resolve gives leaves the whole sky and one share for three channels (one-light, night)";
     mountain_conifer_far: mountain("conifer far");
     mountain_wetland: mountain("wetland plant") = "bug: shade_plant never reads light.sky_vis (one-light, wetland)";
 
