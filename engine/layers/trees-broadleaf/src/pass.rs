@@ -881,7 +881,14 @@ impl TreesBroadleaf {
         // Do not also submit their camera LOD to the visible pass.
         // The second half holds the trees whose shadow is traced: they draw nothing into the map.
         const BUCKETS: usize = 2 * (LODS + 1);
-        let reach = if st.rays.is_some() { sun_rays::reach_m() } else { 0.0 };
+        let mut reach = if st.rays.is_some() { sun_rays::reach_m() } else { 0.0 };
+        if st.rays.is_some() {
+            // Over the limit the nearest are traced. The others keep their place in the map.
+            let mut away: Vec<f64> = p.trees.iter().filter(|t| (t.4 as usize) < st.leaves.len()).map(|t| (DVec3::from_array(t.0) - cam).length()).filter(|d| *d < reach).collect();
+            if away.len() > sun_rays::MAX_TREES {
+                reach = *away.select_nth_unstable_by(sun_rays::MAX_TREES, f64::total_cmp).1;
+            }
+        }
         let mut near_trees: Vec<NearTree> = Vec::new();
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
         // This layer's leaves: camera draws and sun map draws, by leaf count.

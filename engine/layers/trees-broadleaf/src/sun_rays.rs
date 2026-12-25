@@ -27,6 +27,10 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 const MAX_INSTANCES: usize = 2048;
 /// Tangent of the sun's radius (0.533 degrees across).
 const SUN_RADIUS: f32 = 0.00465;
+/// Trees traced at once.
+pub(crate) const MAX_TREES: usize = MAX_INSTANCES / 2;
+/// Over the tallest crown (m): how far up a ray must look.
+const TALLEST_M: f64 = 40.0;
 const WOOD_MASK: u8 = 1;
 const LEAF_MASK: u8 = 2;
 
@@ -84,7 +88,6 @@ struct State {
     leaves: Vec<Option<Built>>,
     tlas: wgpu::Tlas,
     set: Option<Vec<NearTree>>,
-    warned: bool,
 }
 
 struct Shared {
@@ -201,11 +204,11 @@ impl SunRays {
             update_mode: wgpu::AccelerationStructureUpdateMode::Build,
         });
         let empty = || (0..woods.len()).map(|_| None).collect();
-        let state = RefCell::new(State { wood: empty(), leaves: empty(), tlas, set: None, warned: false });
+        let state = RefCell::new(State { wood: empty(), leaves: empty(), tlas, set: None });
         let shared = Rc::new(Shared { uniform, pipeline, state });
         graph.add_pass(Box::new(RayPass { shared: shared.clone(), bind: None }));
         eprintln!("trees-broadleaf: sun rays within {} m", reach_m());
-        SunRays { shared, woods, kites, rays: setting("STW_SUN_RAYS_N", 4.0) as u32, stats: std::env::var_os("STW_SUN_RAYS_STATS").is_some(), frame: 0 }
+        SunRays { shared, woods, kites, rays: setting("STW_SUN_RAYS_N", 4.0).max(1.0) as u32, stats: std::env::var_os("STW_SUN_RAYS_STATS").is_some(), frame: 0 }
     }
 
     /// Builds what the near trees `set` need and writes the frame's uniforms. `vbuf`, `ibuf`:
@@ -218,7 +221,7 @@ impl SunRays {
             tree_sun: f.tree_sun.as_mat4().to_cols_array_2d(),
             sun: [f.sun.x as f32, f.sun.y as f32, f.sun.z as f32, SUN_RADIUS],
             info: [self.rays, self.frame, 0, 0],
-            tune: [150.0, 0.02, 0.36, 0.92],
+            tune: [(TALLEST_M / f.sun.z.max(0.05)) as f32, 0.02, 0.36, 0.92],
         };
         gpu.queue.write_buffer(&self.shared.uniform, 0, bytemuck::bytes_of(&u));
         let mut guard = self.shared.state.borrow_mut();
@@ -235,11 +238,8 @@ impl SunRays {
         if smaller == 0 && st.set.as_ref() == Some(&set) {
             return;
         }
-        if 2 * set.len() > MAX_INSTANCES && !st.warned {
-            st.warned = true;
-            eprintln!("trees-broadleaf: WARNING {} near trees, only {} cast by rays", set.len(), MAX_INSTANCES / 2);
-        }
-        let near = &set[..set.len().min(MAX_INSTANCES / 2)];
+        debug_assert!(set.len() <= MAX_TREES);
+        let near = &set[..];
         self.build(gpu, st, near, vbuf, ibuf, leaf_idx);
         if self.stats {
             let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
@@ -318,11 +318,11 @@ impl SunRays {
             .collect();
         let mut enc = dev.create_command_encoder(&Default::default());
         enc.build_acceleration_structures(entries.iter(), [&st.tlas]);
+        let made = start.elapsed();
         if self.stats {
             // Time the build alone: earlier work first.
             let _ = dev.poll(wgpu::PollType::wait_indefinitely());
         }
-        let made = start.elapsed();
         let sent = Instant::now();
         gpu.queue.submit([enc.finish()]);
         if self.stats {

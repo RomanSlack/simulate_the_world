@@ -429,7 +429,7 @@ impl Pass for SurfaceResolve {
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
-                    wgpu::BindGroupEntry { binding: 41, resource: wgpu::BindingResource::TextureView(
+                    wgpu::BindGroupEntry { binding: 43, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::sun_rays::SUN_RAYS) { r.view(stw_trees_broadleaf::sun_rays::SUN_RAYS) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(

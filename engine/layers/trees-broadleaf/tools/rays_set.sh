@@ -1,11 +1,11 @@
 #!/bin/bash
 # Sun map against sun rays (ADR 0163), one binary (pod): tools/remote layers/trees-broadleaf/tools/rays_set.sh OUT "NAMES" [stw flags]
 # Writes OUT/NAME-map.jpg and OUT/NAME-rays.jpg with their logs. WARM=400 for final stills.
-# WAIT_BUILD=N waits up to N times 20 s for the app first. Raw images stay on the pod, in a new folder.
+# WAIT_BUILD=N waits up to N times 20 s for the app first. Raw images stay on the pod; the next run overwrites them.
 set -uo pipefail
 OUT=$(realpath -m "$1"); NAMES=$2; shift 2
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
-RAW=/root/raytrace-raw/$(date +%H%M%S); mkdir -p "$OUT" "$RAW"
+RAW=/root/raytrace-raw/now; mkdir -p "$OUT" "$RAW"
 n=0; until [ -x "$BIN" ] || [ $n -ge "${WAIT_BUILD:-0}" ]; do sleep 20; n=$((n+1)); done
 [ -x "$BIN" ] || { echo "no $BIN"; exit 1; }
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"
@@ -28,6 +28,9 @@ for n in $NAMES; do
     edge) pose="--stand 40.695330,-111.858450,8,-8 --utc $NOON" ;;
     valley-trees) pose="--stand $P,200,1 --fov 15 --utc $NOON --clouds" ;;
     owner) pose="--stand $P,156,2 --utc $NOON --clouds" ;;
+    lowsun) pose="--stand $P,120,4 --utc 2012-06-26T01:45 --clouds" ;;
+    underlow) pose="--stand 40.695330,-111.858450,300,-6 --utc 2012-06-26T01:45" ;;
+    cross) pose="--stand 40.696400,-111.858420,180,-3 --fov 30 --utc $NOON" ;; # trees from 100 m on: what jumps when one starts to be traced (STW_SUN_RAYS_M=250)
     *) echo "no pose $n"; exit 2 ;;
   esac
   for on in ${ARMS:-0 1}; do

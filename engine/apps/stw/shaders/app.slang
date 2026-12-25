@@ -121,7 +121,7 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
-[[vk::binding(41, 0)]] Texture2D<float> tree_rays; // trees_broadleaf.sun_rays (ADR 0163), read when rp.trees.x is 2
+[[vk::binding(43, 0)]] Texture2D<float> tree_rays; // trees_broadleaf.sun_rays (ADR 0163), read when rp.trees.x is 2
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
