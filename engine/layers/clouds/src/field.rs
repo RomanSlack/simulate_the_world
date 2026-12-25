@@ -75,6 +75,8 @@ pub struct CloudField {
     east_front: bool,
     pub noise: wgpu::Texture,
     pub noise_view: wgpu::TextureView,
+    /// ADR 0098: the cellular puff volume (binding 37).
+    pub puff_view: wgpu::TextureView,
     pub columns: wgpu::Texture,
     pub columns_view: wgpu::TextureView,
     pub tables: wgpu::Buffer,
@@ -93,8 +95,9 @@ impl CloudField {
     pub fn new(gpu: &GpuContext, s: &Snapshot, noise: &CloudNoise) -> CloudField {
         let dev = &gpu.device;
         let n = VOL_N as u32;
-        let noise_tex = dev.create_texture(&wgpu::TextureDescriptor {
-            label: Some("clouds.noise"),
+        let volume = |label: &str, texels: &[u8]| {
+            let t = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
             size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: n },
             mip_level_count: 1,
             sample_count: 1,
@@ -105,11 +108,15 @@ impl CloudField {
             texture_binding_view_dimension: None,
         });
         gpu.queue.write_texture(
-            noise_tex.as_image_copy(),
-            &noise.texels,
+            t.as_image_copy(),
+            texels,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(n) },
-            noise_tex.size(),
+            t.size(),
         );
+            t
+        };
+        let noise_tex = volume("clouds.noise", &noise.texels);
+        let puff_view = volume("clouds.puffs", &noise.puffs).create_view(&Default::default());
         let columns = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("clouds.columns"),
             size: wgpu::Extent3d { width: NLON as u32, height: NLAT as u32, depth_or_array_layers: COLUMN_SLICES },
@@ -206,12 +213,13 @@ impl CloudField {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let vram_bytes = (n as u64).pow(3) * 4 + (nn as u64) * 8 * COLUMN_SLICES as u64 + (tables_data.len() * 4 + PARAM_VEC4 * 16) as u64;
+        let vram_bytes = (n as u64).pow(3) * 8 + (nn as u64) * 8 * COLUMN_SLICES as u64 + (tables_data.len() * 4 + PARAM_VEC4 * 16) as u64;
         CloudField {
             upslope,
             east_front: s.id == "wasatch-east",
             noise: noise_tex,
             noise_view,
+            puff_view,
             columns,
             columns_view,
             tables,
@@ -266,6 +274,7 @@ impl CloudField {
             tex(3, wgpu::TextureViewDimension::D2Array),
             sampler(4),
             sampler(5),
+            tex(37, wgpu::TextureViewDimension::D3),
         ]
     }
 
@@ -278,6 +287,7 @@ impl CloudField {
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.columns_view) },
             wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.noise_sampler) },
             wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.column_sampler) },
+            wgpu::BindGroupEntry { binding: 37, resource: wgpu::BindingResource::TextureView(&self.puff_view) },
         ]
     }
 }
