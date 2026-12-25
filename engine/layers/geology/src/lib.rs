@@ -25,6 +25,8 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 /// The qz_niche test kernel (`shaders/niche_check.slang`, entry `niche_check_main`).
 pub const NICHE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/niche_check.spv"));
+/// Test kernel of the rock face blocks (`tests/rockface_gpu.rs`).
+pub const ROCKFACE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rockface_check.spv"));
 
 pub const ROCK_PASS: &str = "geology.rock";
 /// The quartzite material on rock pixels (writes `ROCK_ALBEDO`, `ROCK_NORMAL`).
@@ -138,6 +140,37 @@ pub fn decode(w: u32) -> CellValue {
     }
 }
 
+/// Gives a lone cell of rest class 0 the class of the rock stand around it (class 1 in at least 7 of
+/// its 8 neighbours). The class switches the shrub layer and the colour between the rocks, so one
+/// 38 m cell of the other class shows as a clean-edged hole in the face (olympus-air had two).
+/// Returns how many cells changed.
+fn close_holes(level: &Level, cells: &mut [u32]) -> usize {
+    const CLASS_1: u32 = 1 << 31;
+    let (w, h) = (level.npi as i64 * PAGE as i64, level.npj as i64 * PAGE as i64);
+    let at = |x: i64, y: i64| {
+        if x < 0 || y < 0 || x >= w || y >= h {
+            return None;
+        }
+        let (x, y) = (x as usize, y as usize);
+        let slot = level.slots[y / PAGE * level.npi as usize + x / PAGE];
+        (slot != u32::MAX).then(|| slot as usize * PAGE * PAGE + y % PAGE * PAGE + x % PAGE)
+    };
+    let mut lone = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let Some(k) = at(x, y).filter(|&k| cells[k] & CLASS_1 == 0) else { continue };
+            let around = (0..9).filter(|&q| q != 4 && at(x + q % 3 - 1, y + q / 3 - 1).is_some_and(|n| cells[n] & CLASS_1 != 0)).count();
+            if around >= 7 {
+                lone.push(k);
+            }
+        }
+    }
+    for &k in &lone {
+        cells[k] |= CLASS_1;
+    }
+    lone.len()
+}
+
 impl RockField {
     /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v21q` (geology-0006: v20 plus
     /// exact per-cell mask counts, masks over the Valley View box, 1 m cliff share off lidar pages).
@@ -209,6 +242,9 @@ impl RockField {
             let payload = &bytes[20 + 12 * n..];
             cells.extend(payload.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
             levels[level] = Some(Level { face, pi0, pj0, npi, npj, slots });
+        }
+        if let Some(finest) = levels.iter().flatten().last() {
+            close_holes(finest, &mut cells);
         }
         let mut mask_base = vec![u32::MAX; cells.len() / (PAGE * PAGE)];
         let mut masks = Vec::new();
@@ -672,6 +708,26 @@ impl Pass for MaterialPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A lone soil cell in the rock stand takes its class, also across a page border; a gully two
+    /// cells wide keeps its own, and nothing but the class bit changes.
+    #[test]
+    fn lone_cells_close() {
+        let level = Level { face: 4, pi0: 0, pj0: 0, npi: 2, npj: 1, slots: vec![0, 1] };
+        let at = |x: usize, y: usize| x / PAGE * PAGE * PAGE + y * PAGE + x % PAGE;
+        let mut cells = vec![1 << 31 | 0x0200_0050; 2 * PAGE * PAGE];
+        let soil = 0x0200_002eu32;
+        cells[at(20, 30)] = soil;
+        cells[at(PAGE, 9)] = soil;
+        for y in 40..50 {
+            cells[at(10, y)] = soil;
+            cells[at(11, y)] = soil;
+        }
+        assert_eq!(close_holes(&level, &mut cells), 2);
+        assert_eq!(cells[at(20, 30)], soil | 1 << 31);
+        assert_eq!(cells[at(PAGE, 9)], soil | 1 << 31);
+        assert!((40..50).all(|y| cells[at(10, y)] == soil && cells[at(11, y)] == soil));
+    }
 
     /// Lidar cover codes (ADR 0025 decision 7): byte k & 3 of word k >> 2, 0 not measured,
     /// cover (code - 1) / 254; pages without a cover page read as not measured.
