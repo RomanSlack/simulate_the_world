@@ -69,7 +69,8 @@ fn main() {
     let (eye, target, fov);
     match mode {
         "near" => {
-            let (h, r) = dims(kind);
+            let v = num(6, 1.0) as f32;
+            let (h, r) = if stw_shrubs::fan::on() && (kind as u32) < 2 { let h = 0.30 + 0.80 * v / (stw_shrubs::grow::variants(kind) - 1) as f32; (h, 0.70 * h) } else { dims(kind) };
             list.push(spot(0.0, 1.0 + r as f64, kind, h, r, seed(num(6, 1.0) as u32, 3)));
             (eye, target, fov) = (DVec3::new(0.0, 0.0, 0.9 * h as f64), DVec3::new(0.0, 1.0 + r as f64, 0.52 * h as f64), 40.0f64);
         }

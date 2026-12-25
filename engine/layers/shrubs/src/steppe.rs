@@ -139,9 +139,10 @@ fn size_of(kind: Kind, h: f32, r: f32) -> (f32, f32) {
     }
 }
 
+/// A 0.6 m bush is still 13 px at 160 m in photo vv009, and the marched one shows as a ball above that.
 /// Distances (m) over which the grown bushes hand over to the materials' standing steppe, plant
 /// by plant (ADR 0194): the app gives them to `Materials::sage_near`.
-pub const GROWN_M: [f32; 2] = [50.0, 80.0];
+pub const GROWN_M: [f32; 2] = [160.0, 220.0];
 /// Rabbitbrush among the bushes: 6 to 18% of the cover (ecology's AIM rows), 3% of the plants in
 /// Utah DWR's range trend plots. The far form shows no species, so few.
 const RABBIT_SHARE: f32 = 0.06;

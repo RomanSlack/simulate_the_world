@@ -2127,6 +2127,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "stw-ecology",
+ "stw-materials",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
