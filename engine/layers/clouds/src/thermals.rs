@@ -137,8 +137,8 @@ pub fn thermal_sigma(l: usize, p: &Point, fc: f64, off: [f64; 2], t: f64, fp: f6
     if s <= 0.0 {
         return 0.0;
     }
-    let lcl = 40.0 + 50.0 * m.clamp(-0.5, 1.0);
+    let lcl = 40.0 + 25.0 * m.clamp(-0.5, 1.0);
     let edge = smoothstep(0.0, (22.0 + 148.0 * old * old).max(1.5 * fp), s)
-        * smoothstep(lcl - 25.0, lcl + 45.0, z - 0.35 * (120.0 - s).max(0.0));
+        * smoothstep(lcl - 20.0, lcl + 30.0, z - 0.35 * (120.0 - s).max(0.0));
     1.5 * CU_LWC1_KG_M3 / (RHO_WATER * r_liq) * (z.max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
 }

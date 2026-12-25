@@ -77,6 +77,7 @@ static const float3 CL_PUFF_AMP1 = float3(80.0, 42.0, 22.0);
 static const float3 CL_PUFF_AMP2 = float3(12.0, 6.5, 0.0);
 static const float CL_PUFF_MAX = 460.0;
 static const float CL_CIRRUS_TAU = 0.35;
+static const float2 CL_CIRRUS_MEAN = float2(0.187, 0.504); // density.rs
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
 struct CloudSample
@@ -99,7 +100,7 @@ struct ClLayer
     float3 shear;  // wind change across deck, or relative to middle for ice (ECEF m/s)
     float3 d;      // advection displacement (m, ECEF), wind x time since the snapshot
     float cu;      // clouds-0012: cumulus weight before the footprint fade (0: stratiform)
-    float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m)
+    float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m); high layer: path of the near sheet
     float ridge;   // ADR 0098: coverage excess per km of terrain height over its surroundings
     float tau;     // clouds-0012: column optical depth (high-layer sheets)
 };
@@ -231,6 +232,14 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     float w = v[6] * 1e-3;
     float tau = 1.5 * w * ((1.0 - L.icef) / (1000.0 * r_liq) + L.icef / (917.0 * r_ice));
     if (tau <= 0.0) return L;
+    if (l == 2u && cl_pf(27u) > 0.0)
+    {
+        // ADR 0098: broken high cloud is thin cirrus, near-overcast sheets keep the full water path.
+        // Far away the same mean depth: margin and fibres leave this share of the path, by cover.
+        float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
+        L.sig1 = lerp(tau, CL_CIRRUS_TAU * (1.0 - exp(-tau / CL_CIRRUS_TAU)), thin);
+        tau = L.sig1 * lerp(1.0, CL_CIRRUS_MEAN.x + CL_CIRRUS_MEAN.y * sqrt(saturate(L.cc)), thin);
+    }
     L.sigma_l = tau / ((L.z1 - L.z0) * CL_PROFILE_INTEGRAL);
     L.tau = tau;
     return L;
@@ -258,27 +267,39 @@ float cl_octave_raw(uint b, float3 d)
 }
 
 // Resolved coverage excess (noise.rs coverage_excess): all four octaves minus the threshold.
-float cl_cover_excess(uint l, float3 dcov, float fc, float2 off)
+// ADR 0111: below `floor_` the caller sees no cloud whatever the exact value, so the finer
+// octaves are fetched only while they could still lift the sum above it (|decoded texel| is at
+// most CL_N_MAX). Same sum in the same order where the value matters.
+static const float CL_N_MAX = 1.208; // noise.rs N_MAX = 128 / 106, rounded up
+float cl_cover_excess(uint l, float3 dcov, float fc, float2 off, float floor_)
 {
     if (fc <= 0.0) return -1e9;
     if (fc >= 1.0) return 1e9;
     uint base = CL_OCT + l * 4u * CL_OCT_WORDS;
-    float partial = 0.0;
-    for (uint k = 0u; k < 4u; k++)
-        partial += cl_octave(base + k * CL_OCT_WORDS, dcov);
-    return partial - (cl_inv_cdf(1.0 - fc) + off.y);
+    float thr = cl_inv_cdf(1.0 - fc) + off.y;
+    float a2 = cl_pf(base + 2u * CL_OCT_WORDS + 13u) * CL_N_MAX;
+    float a3 = cl_pf(base + 3u * CL_OCT_WORDS + 13u) * CL_N_MAX;
+    float a1 = cl_pf(base + CL_OCT_WORDS + 13u) * CL_N_MAX;
+    float partial = cl_octave(base, dcov);
+    float need = thr + floor_ - 1e-3;
+    if (partial + a1 + a2 + a3 < need) return -1e9;
+    partial += cl_octave(base + CL_OCT_WORDS, dcov);
+    if (partial + a2 + a3 < need) return -1e9;
+    partial += cl_octave(base + 2u * CL_OCT_WORDS, dcov);
+    if (partial + a3 < need) return -1e9;
+    partial += cl_octave(base + 3u * CL_OCT_WORDS, dcov);
+    return partial - thr;
 }
 
 // Coverage excess of a cumulus layer (noise.rs cumulus_excess): the fine octaves shape clouds but
-// make none of their own. `body`: the excess of the 8 + 4 km octaves alone.
-float cl_cumulus_excess(uint l, float3 dcov, float fc, float2 off, out float body)
+// make none of their own. y: the excess of the 8 + 4 km octaves alone.
+float2 cl_cumulus_excess(uint l, float3 dcov, float fc, float2 off)
 {
-    body = fc <= 0.0 ? -1e9 : 1e9;
-    if (fc <= 0.0 || fc >= 1.0) return body;
     uint b = CL_OCT + l * 4u * CL_OCT_WORDS;
-    body = cl_octave(b, dcov) + cl_octave(b + CL_OCT_WORDS, dcov) - (cl_quantile(CL_TABLE_INV_CU, 1.0 - fc) + off.y);
+    float body = cl_octave(b, dcov) + cl_octave(b + CL_OCT_WORDS, dcov) - (cl_quantile(CL_TABLE_INV_CU, 1.0 - fc) + off.y);
     float fine = cl_octave(b + 2u * CL_OCT_WORDS, dcov) + cl_octave(b + 3u * CL_OCT_WORDS, dcov);
-    return body + (fine > 0.0 ? fine * cl_smoothstep(CL_CU_GATE.x, CL_CU_GATE.y, body) : fine);
+    float2 e = float2(body + (fine > 0.0 ? fine * cl_smoothstep(CL_CU_GATE.x, CL_CU_GATE.y, body) : fine), body);
+    return fc <= 0.0 ? float2(-1e9, -1e9) : (fc >= 1.0 ? float2(1e9, 1e9) : e);
 }
 
 // Billow displacement in metres (noise.rs billow).
@@ -461,9 +482,9 @@ float cl_thermal_sigma(uint l, float3 dcol, float3 d, float z, float fc, float2 
     // Creases cut the skin, never through a body: no loose crumbs.
     s += n > 0.0 ? n * cl_smoothstep(-60.0, 200.0, s) : max(n, -cl_pf(CL_TUNE + 7u) * max(s, 0.0) - 150.0);
     if (s <= 0.0) return 0.0;
-    float lcl = 40.0 + 50.0 * clamp(m, -0.5, 1.0);
+    float lcl = 40.0 + 25.0 * clamp(m, -0.5, 1.0);
     float edge = cl_smoothstep(0.0, max(lerp(22.0, 170.0, old * old), 1.5 * fp), s)
-               * cl_smoothstep(lcl - 25.0, lcl + 45.0, z - 0.35 * max(0.0, 120.0 - s));
+               * cl_smoothstep(lcl - 20.0, lcl + 30.0, z - 0.35 * max(0.0, 120.0 - s));
     cl_openness = 1.0;
     cl_rise = saturate(z / clamp((acc.z + 7.5e4) / (acc.x + 150.0), 350.0, 1000.0));
     return sig1 * pow(max(z, 20.0) / 1000.0, 2.0 / 3.0) * edge;
@@ -490,6 +511,16 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     icef_l = 0.0;
     if (L.sigma_l <= 0.0) return 0.0;
     if (L.ridge > 0.0) L.off -= L.ridge * cl_ridge(o);
+    if (l == 2u && L.cu > 0.0)
+    {
+        // The sheets up close are at most 2 km deep. Without the same bound the unresolved
+        // form fills the whole ice layer (often 4 to 8 km) and stands as walls on the
+        // horizon. Wider footprints keep a depth their march steps can find.
+        float deep = L.z1 - L.z0;
+        float d = min(deep, max(2000.0, 2.0 * fp));
+        L.z1 = L.z0 + d;
+        L.sigma_l *= deep / d;
+    }
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
@@ -527,22 +558,32 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         // at quarter and three-quarter height so each keeps its bandwidth.
         float3 adv = L.d + L.shear * (l == 0u ? 0.0 : 90.0 * (hn - 0.5));
         float3 slip = L.shear * (0.25 * cl_pf(15u));
-        float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off);
-        float b = cl_erosion(l, o - adv + slip, fp) - 1.0;
-        float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
-        // A local, wind-sheared cloud top inside the sounding's upper bound.
-        // Compress the profile and compensate the shorter optical path.
-        float coarse;
-        float billow = cl_billow(l, o - adv - slip, fp, coarse);
-        float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
-        float depth = cl_smoothstep(0.08, 1.18, ex);
-        float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
-        // Thick cores condense lower. Filtered 3D billows leave ragged shreds
-        // below the main deck. Bound the base so the two ramps cannot overlap.
-        float base = clamp(0.16 * (1.0 - depth) - 0.55 * relief - 0.20 * b, 0.0, min(0.22, cap - 0.235));
-        float rim = cl_smoothstep(base, base + 0.15, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
-        float gain = CL_PROFILE_INTEGRAL / (cap - base - 0.1175);
-        strat = lerp(strat, L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b), cold);
+        float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off, -0.75);
+        // Erosion moves the edge by at most 0.58: no cloud below -0.75 (ADR 0111).
+        if (ex <= -0.75) strat *= 1.0 - cold;
+        else
+        {
+            float b = cl_erosion(l, o - adv + slip, fp) - 1.0;
+            float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
+            float deck = 0.0;
+            if (mask > 0.0) // no cloud: skip the eight billow fetches (ADR 0111)
+            {
+                // A local, wind-sheared cloud top inside the sounding's upper bound.
+                // Compress the profile and compensate the shorter optical path.
+                float coarse;
+                float billow = cl_billow(l, o - adv - slip, fp, coarse);
+                float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
+                float depth = cl_smoothstep(0.08, 1.18, ex);
+                float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
+                // Thick cores condense lower. Filtered 3D billows leave ragged shreds
+                // below the main deck. Bound the base so the two ramps cannot overlap.
+                float base = clamp(0.16 * (1.0 - depth) - 0.55 * relief - 0.20 * b, 0.0, min(0.22, cap - 0.235));
+                float rim = cl_smoothstep(base, base + 0.15, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
+                float gain = CL_PROFILE_INTEGRAL / (cap - base - 0.1175);
+                deck = L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b);
+            }
+            strat = lerp(strat, deck, cold);
+        }
     }
     float cu = 0.0;
     if (wcu > 0.0)
@@ -551,12 +592,10 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         if (l < 2u) shift += L.shear * (CL_CU_LEAN * (h - L.z0));
         if (l == 2u)
         {
-            float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
-            // ADR 0098: broken high cloud is thin cirrus. Its path rises slowly from the margin
-            // and stays translucent; near-overcast sheets keep the full water path.
+            float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off, -0.12);
+            // ADR 0098: the path of thin cirrus rises slowly from the margin (cl_layer_from_fields).
             float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
-            float path = lerp(L.tau, CL_CIRRUS_TAU * (1.0 - exp(-L.tau / CL_CIRRUS_TAU)), thin);
-            cu = path * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
+            cu = L.sig1 * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
                * cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, 1.0, thin);
             if (cu > 0.0)
             {
@@ -566,7 +605,10 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 float3 air = o - shift - normalize(cl_pf3(0u) + o) * (h - center);
                 float streak = cl_erosion(l, air, fp) - 1.0;
                 float fibre = saturate(0.42 + 2.6 * streak);
-                cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * fibre * fibre, thin);
+                // The mean of the square loses what the filtered octaves held.
+                float3 w = float3(cl_weight(800.0, fp), cl_weight(400.0, fp), cl_weight(200.0, fp));
+                float lost = dot(1.0 - w * w, float3(0.0649, 0.02535, 0.00913));
+                cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * (fibre * fibre + lost), thin);
             }
         }
         else if (cl_pf(13u) > 0.0)
@@ -575,13 +617,13 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         }
         else
         {
-            float body;
-            float ex = cl_cumulus_excess(l, dcov_geom - shift, L.cc, L.off, body);
+            float2 e = cl_cumulus_excess(l, dcov_geom - shift, L.cc, L.off);
+            float ex = e.x;
             // Below the largest puff push.
             if (ex > -0.16)
             {
                 // Where the 8 + 4 km field barely makes a cloud, it stays low.
-                float dome = lerp(CL_CU_S0_SMALL, CL_CU_S0, cl_smoothstep(0.0, CL_CU_BODY, body));
+                float dome = lerp(CL_CU_S0_SMALL, CL_CU_S0, cl_smoothstep(0.0, CL_CU_BODY, e.y));
                 float s0 = ex / CL_CU_GRAD;
                 float reach = cl_cumulus_reach(s0, h - L.z0, L.z1 - L.z0, dome);
                 if (reach > -CL_PUFF_MAX)

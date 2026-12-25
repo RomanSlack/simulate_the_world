@@ -120,7 +120,7 @@ impl Terrain {
         Ok(Terrain {
             store: PageStore::open(&PageStore::default_dir())?,
             ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3),
-            albedo: AlbedoStore::open(&dir).ok(),
+            albedo: AlbedoStore::open(&dir).map_err(|e| eprintln!("stw-terrain: WARNING neutral grey ground, albedo pages not loaded: {e}")).ok(),
         })
     }
 

@@ -461,10 +461,13 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         steps = min(steps, max(4.0, nmax * ratio));
         base = wider;
     }
-    uint n = uint(ceil(steps));
+    uint n = uint(ceil(steps)) + 1u;
     float k = log(1.0 + len / base);
     float ek = len / base;
-    LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
+    // The column's lighting is evaluated at its first lit sample: most steps of most rays are
+    // clear air, and a distant ray refetches its column every step (ADR 0111).
+    LightCol lc = {};
+    bool lc_ok = false;
     float c_at = ta;
     // clouds-0011: cl_height along this ray from per-ray constants (no parameter loads per
     // sample): its Q and |M p|^2 are quadratics in t (in units of the equatorial radius).
@@ -504,11 +507,13 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float ts = 0.0;
         if (state == 0u)
         {
-            float t0 = tmap(float(i) / steps, ta, len, k, ek);
-            t1 = tmap(min(1.0, float(i + 1u) / steps), ta, len, k, ek);
+            // The jitter shifts the whole grid, boundaries included: the skin of a cloud ends at the
+            // next boundary, and fixed ones drew lines of equal distance on lit flanks.
+            float t0 = tmap(saturate((float(i) - 1.0 + j) / steps), ta, len, k, ek);
+            t1 = tmap(saturate((float(i) + j) / steps), ta, len, k, ek);
             if (t1 > t0)
             {
-                t = lerp(t0, t1, j);
+                t = 0.5 * (t0 + t1);
                 dt = t1 - t0;
                 p = dir * t;
                 s.steps += 1.0;
@@ -518,7 +523,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 if (abs(t - c_at) > max(max(cf.light.w, dt), cf.light2.w * t))
                 {
                     c = cl_column(p);
-                    lc = light_col(p, c, cos_s, e_sky_cam);
+                    lc_ok = false;
                     c_at = t;
                 }
                 fp = t * pa;
@@ -633,6 +638,11 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             lop = op_sig;
             sig_next = sig;
             step_done = true;
+        }
+        if (do_light && !lc_ok)
+        {
+            lc = light_col(dir * c_at, c, cos_s, e_sky_cam);
+            lc_ok = true;
         }
         float wi = do_light ? ica_weight(fp) : 0.0;
         // clouds-0021: slab multiple scattering at every footprint (Dive profile), or only on
