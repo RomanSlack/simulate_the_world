@@ -37,6 +37,8 @@
 - `weather-02-rain-shafts.jpg`: live engine, storm afternoon over the valley. Before is the same storm sky without local rain, one build earlier.
 - `weather-03-valley-fog.jpg`: live engine, October valley fog and haze at 15:00 UTC. No before image.
 - `weather-04-canyon-mist-final.jpg`: live engine, the kept mist, which settles to a level in the canyons.
+- `camera-01-home-lowsun.jpg`: live engine, home view and low sun, before (current swarm picture) and after (viewing camera, camera-optics-0016, ADR 0116 Proposed). The two builds differ slightly in scene content.
+- `camera-02-cloud-shade.jpg`: live engine, valley trees in cloud shade, before and after the viewing camera. Shaded flat from median code 34 to 48; the groves stay dark (24 to between 31 and 35).
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.

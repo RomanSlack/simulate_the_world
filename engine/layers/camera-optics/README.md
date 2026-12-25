@@ -352,3 +352,8 @@ The sky background also changed in 05. See proposed ADR 0063.
   - **Sun ring fixed:** the chroma PSF of 0015 added a colour difference that went negative beside the Sun's disc and drew a yellow ring. It now blurs colour ratios.
   - `ExposureProgram::compensation_ev` had the opposite sign to its doc: positive is now brighter.
   - **Belongs to the scene, not the camera:** mustard grass (rendered R/G 1.08 to 1.14 at noon against 1.40 to 1.50 measured for cured grass), emerald gullies, lifted blue darks on vv014 (DoRF's and the refit's toe both match the cameras).
+- 2026-12-24: camera-optics-0017 (swarm-camera, second shift), exposure constants from the raw files instead of from taste.
+  - **Measured** (`tools/exposure_follow.py`, 92 daylight raws with EXIF against their own JPEGs): the reading a camera develops at moves with the frame's average by **0.75** (Theil-Sen, bootstrap 90% 0.68 to 0.80; 0.76 for frames over EV100 13, 0.66 under it). Where the frame reads EV100 14.4, this engine's clear noon light, the JPEGs sit **+0.33 stop** over the median curve (44 sunlit scenes, 0.21 to 0.48; all 92: +0.38, 0.24 to 0.52).
+  - So +0.33 stays, now as a measurement. The follow shares 0.4 (bright frames) and 0.8 (dark frames) were wrong for bright frames: 0.4 is what overexposed hazy and pale views. One share, 0.75, both ways (`STEADY_FOLLOW`).
+  - Limit: the files do not say what light fell on the scene, so 0.75 contains following the light as well: an upper bound for following the view.
+  - `--wb-keep` default 0.5 dropped to 0: the pairs hold balanced raws and no true light colour, so it cannot be derived from them.
