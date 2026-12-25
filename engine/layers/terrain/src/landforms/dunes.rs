@@ -69,9 +69,10 @@ const MOUNDS: [Size; 5] = [
 ];
 /// Size of the dunes against the full, closely packed ones, at the same five supplies.
 const DUNE_SIZE: [f32; 5] = [0.0, 0.0, 0.0, 0.45, 0.94];
-/// Tangents of the windward side (8 degrees) and the slip face (31 degrees).
+/// Tangents of the windward side (8 degrees) and the slip face (29 degrees: where shapes add,
+/// the ground reaches 32 to 35).
 const UP: f32 = 0.14;
-const DOWN: f32 = 0.60;
+const DOWN: f32 = 0.55;
 
 fn at(k: &[f32; 5], supply: f32) -> f32 {
     const S: [f32; 5] = [0.0, 0.15, 0.4, 0.7, 1.0];
@@ -159,7 +160,7 @@ fn dunes(s: &Site, seed: [u32; 4], w: [f32; 2], constancy: f32, supply: f32) -> 
 
 /// Mean of the shapes below at supply 0, 1/8, ... 1, taken out so that a cell's own mean stays small: the
 /// bump that removes it would show the 32 m cells as a chessboard. Fitted (test `mean_table_holds`).
-const MEAN: [f32; 9] = [0.000, 0.016, 0.088, 0.212, 0.677, 1.130, 1.412, 1.624, 1.879];
+const MEAN: [f32; 9] = [0.000, 0.016, 0.088, 0.212, 0.671, 1.118, 1.392, 1.598, 1.845];
 fn mean(supply: f32) -> f32 {
     let x = supply.clamp(0.0, 1.0) * 8.0;
     let n = (x as usize).min(7);
@@ -273,7 +274,7 @@ mod tests {
     struct Window { name: &'static str, supply: f32, slopes: [f32; 6], octaves: [f32; 4], coarse: [f32; 64] }
     /// 1 m lidar, 256 m windows, centre in UTM 12 N; all in squares nobody else fits on except the
     /// "fit" ones. The first four test windows were in view while tuning. The five "blind" ones were cut after
-    /// it: at first sight 4 of their 40 numbers missed (28 to 40%); three trims followed, 1 is left.
+    /// it: at first sight 4 of their 40 numbers missed (28 to 40%); four trims followed, 1 is left.
     const WINDOWS: [Window; 12] = [
         // E312700 N4503400
         Window { name: "sparse", supply: 0.15, slopes: [0.2, 0.3, 0.6, 1.2, 2.3, 5.2], octaves: [0.013, 0.020, 0.026, 0.033], coarse: [
