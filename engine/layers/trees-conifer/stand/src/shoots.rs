@@ -324,9 +324,12 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         v.extend((0..10).map(|k| 6.0 * r_dbh * (k as f32 / 10.0).powf(1.6)));
         let (z0, n) = (6.0 * r_dbh, ((top_z - 6.0 * r_dbh) / 0.5).ceil().max(4.0) as usize);
         v.extend((0..=n).map(|k| z0 + (top_z - z0) * k as f32 / n as f32));
+        if snag {
+            v.insert(v.len() - 1, top_z - 0.12);
+        }
         v
     };
-    let mut bark = vec![Bark { pts: zs.iter().map(|&z| stem_at(z)).collect(), radii: zs.iter().map(|&z| stem_r(z)).collect() }];
+    let mut bark = vec![Bark { pts: zs.iter().map(|&z| stem_at(z)).collect(), radii: zs.iter().map(|&z| if snag && z >= top_z { 0.004 } else { stem_r(z) }).collect() }]; // the break is closed
     let mut segs: Vec<Seg> = Vec::new();
 
     // Dead boughs below the live crown: shaded out, thin, broken.
@@ -342,20 +345,20 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         z += sp.whorl_m * rng.range(0.10, 0.32);
     }
     // Live whorls, with single boughs between them.
-    let mut z = base;
+    let mut z = if snag { base } else { 0.55 * base };
     let mut az0 = rng.range(0.0, TAU);
     let small = (h / 12.0).clamp(0.45, 1.0);
     while z < top_z - 0.25 {
-        let t = (z - base) / (h - base);
+        let t = ((z - base) / (h - base)).max(0.0);
         let n = sp.per_whorl.0 + rng.u32() % (sp.per_whorl.1 - sp.per_whorl.0 + 1);
         az0 += 137.5f32.to_radians();
         let ang = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(0.8)).to_radians();
         let miss = sp.missing.0 + (sp.missing.1 - sp.missing.0) * t;
-        let gap = sp.whorl_m * small * rng.range(0.8, 1.2) * (1.0 - 0.35 * t);
+        let gap = 0.82 * sp.whorl_m * small * rng.range(0.8, 1.2) * (1.0 - 0.35 * t);
         // Vigour of the year: some whorls reach out, others stay short.
         let year = rng.range(0.84, 1.08);
-        for k in 0..n + 1 + (n > 5) as u32 {
-            if rng.f() < miss {
+        for k in 0..n + 3 {
+            if rng.f() < miss.max(1.0 - (z / base).powi(2)) {
                 continue;
             }
             let between = k >= n;
@@ -366,7 +369,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             }
             let a = ang + rng.range(-0.24, 0.22);
             let r_stem = stem_r(zb);
-            let len = (radius_at((zb - base) / (h - base)) * year * rng.range(0.78, 1.08) * if between { 0.6 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
+            let len = (radius_at(((zb - base) / (h - base)).max(0.0)) * year * rng.range(0.78, 1.08) * if between { 0.72 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
             let old = snag || (t < 0.35 && rng.f() < 0.22);
             bough(&mut segs, &mut bark, &hb, stem_at(zb) + Vec3::new(az.cos(), az.sin(), 0.0) * r_stem * 0.9, az, a, len, 1.0 - t, r0, old, &mut rng);
