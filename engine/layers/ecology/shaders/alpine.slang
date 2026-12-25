@@ -125,12 +125,12 @@ float alp_fracture(AlpineFrame A, float3 p, float fp, float bend, float fine_ben
                 float id = floor(x);
                 uint h = alp_hash(int3(int(id), k * 7 + e, 0), 61u);
                 float t = x - id;
-                float amp = keep * (e == 0 ? 0.55 : e == 1 ? 0.50 : e == 2 ? 0.34 : 0.22) * lerp(0.42, 1.0, steep);
+                float amp = keep * (e == 0 ? 0.55 : e == 1 ? 0.50 : e == 2 ? 0.34 : 0.22) * lerp(0.30, 1.0, steep);
                 g += A.plane[k].xyz / m * ((alp_unit(h) * 2.0 - 1.0) * amp) + alp_dir(alp_hash(int3(int(h & 0xffffu), 1, 2), 62u)) * (0.35 * amp);
                 tone += (alp_unit(h ^ 0x5bd1u) - 0.5) * 0.22 * keep;
                 float open = 0.05 + 0.10 * alp_unit(h * 31u);
                 float d = min(t, 1.0 - t), aa = 0.7 * fp / size;
-                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)));
+                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.45, 1.0, steep));
             }
         }
     }
@@ -164,7 +164,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float4 n5 = alp_noise(q, sub, 5u, 5u) * alp_keep(0.125, fp);
     float4 n3 = alp_noise(q, sub, 3u, 6u) * alp_keep(0.031, fp);
     float4 n1 = alp_noise(q, sub, 1u, 7u) * alp_keep(0.0078, fp);
-    float brk = 0.40 * n13.w + 0.30 * n11.w + 0.22 * n9.w + 0.12 * n7.w + 0.05 * n5.w;
+    float brk = 0.24 * n13.w + 0.34 * n11.w + 0.40 * n9.w + 0.22 * n7.w + 0.08 * n5.w;
     float nu = dot(ns, up);
     float green = zone.w; // 30 m July albedo leans the mix toward turf or stone
     float soft = 0.035 + 0.05 * smoothstep(0.5, 8.0, fp);
@@ -178,20 +178,41 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
 
     // --- turf: sedges and forbs over dark soil, wetter and greener in the hollows
     float lush = saturate(0.35 + 0.45 * green + 0.45 * land.w + 0.35 * n11.w + 0.25 * n9.w);
-    float3 leaf = lerp(float3(0.118, 0.106, 0.050), float3(0.058, 0.080, 0.028), lush);
-    leaf *= 1.0 + 0.30 * n7.w + 0.34 * n5.w + 0.34 * n3.w + 0.34 * n1.w;
+    float3 leaf = lerp(float3(0.128, 0.112, 0.052), float3(0.066, 0.092, 0.031), lush);
+    leaf *= 1.0 + 0.22 * n9.w + 0.26 * n7.w + 0.24 * n5.w + 0.20 * n3.w;
     float worn = smoothstep(0.30, 0.55, -brk + 0.25 * n5.w + 0.10 - 0.35 * lush);
     float3 soil = float3(0.125, 0.092, 0.064) * (1.0 + 0.35 * n5.w + 0.35 * n3.w);
-    float3 rho_t = lerp(leaf, soil, worn);
-    float3 n_t = -(0.10 * n9.xyz + 0.20 * n7.xyz + 0.30 * n5.xyz + 0.34 * n3.xyz + 0.34 * n1.xyz);
+    float3 rho_t = leaf;
+    float3 n_t = -(0.10 * n9.xyz + 0.16 * n7.xyz + 0.12 * n5.xyz);
+    // Plants as cushions of three sizes (1 m, 25 cm, 6 cm), each with its own colour and a
+    // dark gap round it; the gap's share of the mean is given back to the crowns.
+    if (slab + talus < 0.995)
+    {
+        [unroll] for (int k = 0; k < 3; ++k)
+        {
+            uint tw = 8u - 2u * uint(k);
+            float keep = alp_keep(float(1u << tw) / 256.0, fp);
+            if (keep > 0.0)
+            {
+                float tone;
+                float4 c = alp_block(q, sub, tw, 71u + uint(k), ns, 1.0, tone);
+                float gap = 1.0 - smoothstep(0.0, k == 0 ? 0.10 : 0.16, c.w);
+                float amp = k == 0 ? 0.55 : 0.80;
+                rho_t *= 1.0 + keep * amp * (0.70 * (tone - 0.5) + 0.22 - 0.95 * gap);
+                rho_t *= lerp(1.0, float3(1.22, 1.0, 0.86), keep * (k == 0 ? 0.6 : 0.35) * (frac(tone * 13.0) - 0.5));
+                n_t += (0.55 * keep) * (c.xyz - ns);
+            }
+        }
+    }
+    rho_t = lerp(max(rho_t, 0.006), soil, worn);
     // forbs in flower: patches of one kind, single heads near, their mean far
     float bloom = smoothstep(0.05, 0.45, n13.w + 0.5 * n11.w) * lush * (1.0 - worn);
     {
         uint kind = alp_hash(q >> 12, 21u) & 3u;
         float3 petal = kind == 0u ? float3(0.55, 0.36, 0.02) : kind == 1u ? float3(0.52, 0.50, 0.44) : kind == 2u ? float3(0.13, 0.11, 0.38) : float3(0.50, 0.09, 0.03);
-        uint h = alp_hash(q >> 4, 22u);
-        float head = alp_unit(h) < 0.16 ? alp_keep(0.0625, fp) : 0.0;
-        rho_t = lerp(rho_t, petal, bloom * lerp(0.07, head, alp_keep(0.0625, fp)));
+        uint h = alp_hash(q >> 3, 22u);
+        float head = alp_unit(h) < 0.10 ? alp_keep(0.031, fp) : 0.0;
+        rho_t = lerp(rho_t, petal, bloom * lerp(0.06, head, alp_keep(0.031, fp)));
     }
 
     // --- polished slab
@@ -201,7 +222,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     {
         float body = 1.0 + 0.10 * n13.w + 0.12 * n11.w + 0.10 * n9.w + 0.07 * n7.w + 0.08 * n5.w + 0.12 * n3.w;
         float iron = smoothstep(0.25, 0.75, n11.w - 0.4 * n13.w + 0.35 * n9.w);
-        rho_s = lerp(float3(0.350, 0.290, 0.250), float3(0.300, 0.176, 0.112), 0.65 * iron) * body;
+        rho_s = lerp(float3(0.400, 0.322, 0.278), float3(0.330, 0.200, 0.132), 0.55 * iron) * body;
         // joints: three plane sets, bent a little by the 8 m and 2 m noise
         float crack = 0.0, plate = 0.0;
         [unroll] for (int k = 0; k < 3; ++k)
@@ -247,7 +268,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         rho_s *= 1.0 + 0.16 * str;
         // dark crust lichen where water lingers; the polished crowns stay clean
         float lichen = (1.0 - 0.6 * steep) * smoothstep(0.16, 0.42, 0.45 * n9.w + 0.40 * n7.w + 0.30 * n5.w + 0.25 * n3.w - 0.14);
-        rho_s = lerp(rho_s, float3(0.118, 0.105, 0.078) * (1.0 + 0.4 * n3.w), 0.62 * lichen);
+        rho_s = lerp(rho_s, float3(0.128, 0.107, 0.072) * (1.0 + 0.4 * n3.w), lerp(0.34, 0.50, steep) * lichen);
         n_s -= 0.10 * n9.xyz + 0.07 * n7.xyz + 0.05 * n5.xyz + 0.05 * n3.xyz;
         // soil and sedge fill the joints on gentle ground, shadow fills them on steep faces
         rho_s = lerp(rho_s, lerp(rho_s * 0.18, leaf * 0.7, smoothstep(0.75, 0.92, nu)), 0.92 * crack);

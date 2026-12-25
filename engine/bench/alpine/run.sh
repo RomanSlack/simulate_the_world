@@ -8,7 +8,7 @@ NAME=$1; shift
 PY=${STW_PY:-/data/stw/.venv/bin/python}
 VIEWS=(); for a in "$@"; do [ "$a" = "--" ] && break; VIEWS+=("$a"); done
 [ -n "${SCOREONLY:-}" ] || tools/remote env CARGO_TARGET_DIR=${POD_TARGET:-/root/target/alpine} bench/alpine/batch.sh "$NAME" "$@"
-for v in "${VIEWS[@]}"; do
+for v in $(tr , " " <<< "${VIEWS[@]}"); do
   has=$($PY -c "import json,sys;print('photo' in json.load(open('bench/alpine/views.json'))[sys.argv[1]])" "$v")
   [ "$has" = True ] || continue
   [ -f "/data/stw/derived/bench/alpine/${v}_geom.npz" ] || nice -n 19 $PY bench/alpine/geom.py "$v"

@@ -175,7 +175,7 @@ impl Mix {
 /// Snow score that must be exceeded for snow to last to a day of the year: broad fields in mid
 /// June, hollows under cliffs in late July, nothing in September.
 pub fn snow_threshold(day: f64) -> f32 {
-    (0.68 + 0.38 * ((day - 166.0) / 75.0).clamp(-0.6, 1.5)) as f32
+    (0.72 + 0.46 * ((day - 166.0) / 75.0).clamp(-0.6, 1.5)) as f32
 }
 
 /// Value noise of `alp_noise` (shaders/alpine.slang) at an ECEF point in 2^-8 m units.
@@ -238,7 +238,7 @@ impl Field {
         }
         let q = ecef.map(|v| (v * 256.0).floor() as i32);
         let (n13, n11, n9, n7, n5) = (noise(q, 13, 1), noise(q, 11, 2), noise(q, 9, 3), noise(q, 7, 4), noise(q, 5, 5));
-        let brk = 0.40 * n13 + 0.30 * n11 + 0.22 * n9 + 0.12 * n7 + 0.05 * n5;
+        let brk = 0.24 * n13 + 0.34 * n11 + 0.40 * n9 + 0.22 * n7 + 0.08 * n5;
         let green = t[7];
         let soft = 0.035;
         let slab = smooth(-soft, soft, t[0] + 0.26 * brk - 0.56 - 0.12 * green + 0.22 * (1.0 - smooth(0.60, 0.78, nu)));
@@ -294,10 +294,13 @@ fn patch(i: i32, j: i32, n: i32, seed: u32) -> f32 {
     (c(0, 0) * (1.0 - u) + c(1, 0) * u) * (1.0 - v) + (c(0, 1) * (1.0 - u) + c(1, 1) * u) * v
 }
 
-/// Crown cover (0 to 1) of a 30 m July albedo: spruce and fir stands reflect 0.05 to 0.07 in red
-/// and green around Cecret Lake, meadow 0.085 or more in green, bare quartzite 0.12 or more.
-pub fn wood_share(rgb: [f32; 3]) -> f32 {
-    smooth(0.105, 0.058, 0.5 * (rgb[0] + rgb[1]))
+/// Crown cover (0 to 1) of a 30 m July albedo. Around Cecret Lake (HLS July composite, 2.2 km,
+/// medians): spruce and fir r .049 g .050 b .026; lush meadow .051 .064 .031 (as dark in red,
+/// greener); open woodland over quartzite .086 .083 .048; bare quartzite .164 .137 .091. Water is
+/// dark and blue.
+pub fn wood_share([r, g, b]: [f32; 3]) -> f32 {
+    let green = g / r.max(1e-3);
+    smooth(0.100, 0.050, g) * (1.0 - smooth(1.08, 1.28, green)) * (1.0 - smooth(0.62, 0.80, b / g.max(1e-3)))
 }
 
 /// Trees of the islands within `radius_m` of (lat, lon) degrees: a function of the lattice cell
@@ -454,6 +457,15 @@ mod tests {
         assert_eq!(x, y);
         let tall = |h0: f64| islands(&move |_, _| h0, &|_, _| 1.0, &dry, 40.57, -111.62, 10.0).len();
         assert_eq!(tall(3_400.0), 0);
+    }
+
+    #[test]
+    fn crown_cover_tells_forest_from_meadow_rock_and_water() {
+        assert!(wood_share([0.049, 0.050, 0.026]) > 0.9);
+        assert!(wood_share([0.051, 0.064, 0.031]) < 0.15);
+        assert!((0.1..0.5).contains(&wood_share([0.086, 0.083, 0.048])));
+        assert_eq!(wood_share([0.164, 0.137, 0.091]), 0.0);
+        assert_eq!(wood_share([0.040, 0.060, 0.055]), 0.0);
     }
 
     #[test]
