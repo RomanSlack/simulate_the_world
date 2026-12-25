@@ -1341,7 +1341,7 @@ impl Engine {
     /// horizon. Cached.
     fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> ([f64; 3], f64) {
         if let Some((u, s, e, f, t, _)) = self.sun_cache
-            && (u - up).length() < 1e-3
+            && (u - up).length() < 1e-4 // 640 m of flight; 1e-3 made a 1 deg sun pop every 6.4 km
             && (s - sun).length() < 1e-4
             && t == toa
         {
