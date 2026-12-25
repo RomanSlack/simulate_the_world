@@ -72,6 +72,15 @@ pub const SEASONS: [(&str, u32); 9] = [
     ("v2-june", 173),
 ];
 
+/// World days drawn from the 30 m July set with the plants' autumn on it (`season.surface`,
+/// proposed ADR 0130) instead of the 500 m fall composite, which stays for the levels past the
+/// season pass's reach ([`AlbedoStore::open_autumn`]).
+pub const AUTUMN: std::ops::RangeInclusive<u32> = 234..=335;
+/// The July set of autumn: the widest one present (v6-july: measured land outside the Wasatch).
+const AUTUMN_SETS: [(&str, &str); 2] = [("v6-july", "v6-july with autumn"), ("v5-july", "v5-july with autumn")];
+/// Coarsest level read from the July set in autumn (2.4 km cells).
+const AUTUMN_MIN_LEVEL: u8 = 12;
+
 /// Days between two days of the year, around the year end (365-day year).
 fn day_distance(a: u32, b: u32) -> u32 {
     let d = a.abs_diff(b) % 365;
@@ -120,6 +129,12 @@ impl AlbedoStore {
                 Err(e) => warn_once(format!("STW_ALBEDO_DIR ignored: {e}")),
             }
         }
+        if AUTUMN.contains(&doy) {
+            let whole = |set: &str| check_set(&Self::data_root().join(set), MAGIC, PAGE_BYTES).is_ok();
+            if let Some((set, name)) = AUTUMN_SETS.iter().find(|(set, _)| whole(set)) {
+                return Some((Self::data_root().join(set), name, 0));
+            }
+        }
         Self::pick(doy)
     }
 
@@ -141,6 +156,20 @@ impl AlbedoStore {
             levels.insert(lv.level, lv);
         }
         Ok(AlbedoStore { root: root.to_path_buf(), levels, pages: first, index })
+    }
+
+    /// The July set with the fall composite ([`Self::default_dir`]) in its coarse levels, for the days of [`AUTUMN`].
+    /// Both sets hold the same pages; a level whose pages differ keeps July.
+    pub fn open_autumn(root: &Path) -> Result<Self, String> {
+        let mut s = Self::open(root)?;
+        if let Ok(fall) = Self::open(&Self::default_dir()) {
+            for (level, lv) in fall.levels.into_iter().filter(|(l, _)| *l < AUTUMN_MIN_LEVEL) {
+                if let Some(own) = s.levels.get_mut(&level).filter(|own| own.keys == lv.keys) {
+                    own.data = lv.data;
+                }
+            }
+        }
+        Ok(s)
     }
 
     /// Atlas tiles per row (square atlas).

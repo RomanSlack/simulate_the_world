@@ -723,6 +723,9 @@ impl Run {
         if let Some(m) = &engine.materials {
             m.set_deterministic(!args.live());
         }
+        if let Some(d) = &engine.deadwood {
+            d.set_deterministic(!args.live()); // same rule as trees
+        }
         if let Some(t) = &mut engine.talus {
             t.deterministic = !args.live();
         }
@@ -1451,7 +1454,7 @@ impl Run {
         let mut tc = self.all_terrain_cpu_ms.clone();
         let mut g = serde_json::Map::new();
         for (n, v) in groups.iter_mut() {
-            g.insert(n.to_string(), serde_json::json!({"p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": pct(v, 1.0)}));
+            g.insert(n.to_string(), serde_json::json!({"min": pct(v, 0.0), "p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": pct(v, 1.0)}));
         }
         serde_json::json!({
             "frames": self.frames, "gpu_frames": self.all_gpu.len(), "wall_s": self.started.elapsed().as_secs_f64(),
