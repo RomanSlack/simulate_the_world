@@ -78,6 +78,8 @@ fn channels(s: &Site, seed: [u32; 4], live: f32, sway: f32) -> f32 {
     let there = smooth(4.0, 30.0, f.bend) * (1.0 - smooth(-1.2, 0.2, f.v));
     let t = WIDE * f.slope / f.bend.max(8.0) + sway;
     // Cut and narrow where the water runs now, shallow and wide where it left.
+    // In a hollow of the coarser surface (over 0.003 per m) the lidar has them twice as deep.
+    let live = (live + 0.6 * smooth(0.002, 0.005, s.curv[1])).min(1.0);
     let depth = there * (0.15 + 0.70 * live);
     let half = 4.6 - 1.6 * live;
     let (out, wide) = (half * 2.2, half * 1.4);
