@@ -1,5 +1,6 @@
 //! Gullies as a hashed tree (rival of `gullies.rs`, stream 45 x 256): one node per cell, and each node's
 //! channel runs to the neighbour node that lies down the fall, so channels join by construction.
+//! Lost against `gullies.rs` on 2026-12-25 and fails tools/landform-contract: kept for the record, do not wire it.
 //! Law, sources and numbers: docs/research/landforms/gullies_b2.md.
 #![allow(dead_code)]
 #[path = "site.rs"]
@@ -32,7 +33,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 fn strength(s: &Site) -> f32 {
     let steep = ((s.slope() - 0.3) / 0.45).clamp(0.0, 1.6);
     let run = (s.area / 32.0 / 200.0).max(0.1).powf(0.25).min(2.0);
-    let cut = (0.6 + 50.0 * s.curv[1].abs()).min(1.9);
+    let cut = (0.6 + 50.0 * s.curv[1].hypot(s.twist)).min(1.9);
     steep * run * cut
 }
 
@@ -70,7 +71,7 @@ fn tree(s: &Site, seed: [u32; 4], level: u32, g: [f32; 2]) -> (f32, [f32; 2]) {
         let n = at[q];
         // The fall at the node: the place's own, turned by its curvature on the way there.
         let (a, c) = (n[0] * d[0] + n[1] * d[1], n[1] * d[0] - n[0] * d[1]);
-        let (ga, gc) = (s.curv[0] * a, s.curv[1] * c);
+        let (ga, gc) = (s.curv[0] * a + s.twist * c, s.curv[1] * c + s.twist * a);
         let f = [-(g[0] + ga * d[0] - gc * d[1]), -(g[1] + ga * d[1] + gc * d[0])];
         // Down the fall in cell axes, in eighths of a turn. A hashed share of the nodes takes the next eighth,
         // so the mean direction is that of the fall (Rho8), and the choice fades over instead of flipping.
@@ -126,7 +127,7 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     let size = s.metric[0][0].hypot(s.metric[0][1]) * (18.0 - TOP as f32).exp2();
     // Gullies come in stands, first in hollows. The range is small on purpose: a channel that runs out of its
     // stand ends in the slope (on a plane 0.70 of the channels join without stands, 0.31 with a range of 1 to 19).
-    let stand = 0.5 + 1.0 * smooth(0.2, 0.8, slow(s, seed) + 6.0 * (s.curv[1].abs() - 0.008).min(0.03));
+    let stand = 0.5 + 1.0 * smooth(0.2, 0.8, slow(s, seed) + 6.0 * (s.curv[1].hypot(s.twist) - 0.008).min(0.03));
     for k in 0..LEVELS {
         let (v, dv) = tree(s, seed, TOP + k, g);
         let size = size * (-(k as f32)).exp2();
