@@ -67,8 +67,7 @@ fn run(gpu: &GpuContext, cases: &[[[f32; 4]; 4]]) -> Vec<[f32; 4]> {
     gpu.queue.submit([enc.finish()]);
     read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
     d.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let v = bytemuck::cast_slice(&read.slice(..).get_mapped_range().unwrap()).to_vec();
-    v
+    bytemuck::cast_slice(&read.slice(..).get_mapped_range().unwrap()).to_vec()
 }
 
 #[test]
