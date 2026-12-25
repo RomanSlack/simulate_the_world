@@ -11,6 +11,7 @@ pose() {
     owner-lowsun) echo "--stand $P,120,4 --utc 2012-06-26T01:45";;
     blanche) echo "--scene blanche-golden";;
     snow) echo "--scene fresh-snow";;
+    dive*) echo "--path dive-orbit-to-summit";;
     olympus-air) echo "--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30";;
     vv*) python3 -c "
 import json;v=json.load(open('bench/mountains/views.json'))['$1'];p=v['pose']

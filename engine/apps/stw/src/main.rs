@@ -1989,6 +1989,18 @@ fn half_to_f32(h: u16) -> f32 {
     if s == 1 { -v } else { v }
 }
 
+/// STW_GATE=FILE (ADR 0111): writes FILE.ready and waits, idle, for FILE.go, so a timing run holds
+/// the GPU lock only for the frames it measures.
+fn timing_gate(gpu: &GpuContext, run: &mut Run) {
+    let Ok(gate) = std::env::var("STW_GATE") else { return };
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    std::fs::write(format!("{gate}.ready"), "").expect("STW_GATE");
+    while !std::path::Path::new(&format!("{gate}.go")).exists() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    run.last_frame = Instant::now();
+}
+
 fn headless(args: Args) -> Result<(), String> {
     let gpu = GpuContext::headless().expect("gpu");
     eprintln!("stw: headless on {} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
@@ -2087,17 +2099,9 @@ fn headless(args: Args) -> Result<(), String> {
             let mut sun_acc = vec![0f32; (w * h) as usize];
             let dump_every: Option<u32> = std::env::var("STW_DUMP_EVERY").ok().map(|v| v.parse().expect("STW_DUMP_EVERY frames"));
             for wi in 0..run.args.warm {
-                // STW_GATE=FILE (ADR 0111): 400 frames before the end, write FILE.ready and wait,
-                // idle, for FILE.go, so loading and warm-up stay outside a timing run's GPU lock.
-                if let Ok(gate) = std::env::var("STW_GATE")
-                    && wi + 400 == run.args.warm
-                {
-                    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-                    std::fs::write(format!("{gate}.ready"), "").expect("STW_GATE");
-                    while !std::path::Path::new(&format!("{gate}.go")).exists() {
-                        std::thread::sleep(std::time::Duration::from_millis(20));
-                    }
-                    run.last_frame = Instant::now();
+                // Loading and warm-up stay outside a timing run's GPU lock.
+                if wi + 400 == run.args.warm {
+                    timing_gate(&gpu, &mut run);
                 }
                 let view = target.create_view(&Default::default());
                 if !run.frame(&gpu, (view, w, h)) {
@@ -2161,6 +2165,9 @@ fn headless(args: Args) -> Result<(), String> {
     let mut motion = std::env::var("STW_MOTION_DUMP").ok().map(|p| {
         ["luma", "depth", "jsonl"].map(|e| std::io::BufWriter::new(std::fs::File::create(format!("{p}.{e}")).expect("motion dump")))
     });
+    if run.args.shots.is_empty() {
+        timing_gate(&gpu, &mut run);
+    }
     while run.args.shots.is_empty() {
         let view = target.create_view(&Default::default());
         let prev_pos = run.last_cs.as_ref().map(|c| c.position);

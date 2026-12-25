@@ -14,7 +14,9 @@ export BIN=${BIN:-$CARGO_TARGET_DIR/release/stw} OUT WARM=${WARM:-700}
 rm -rf "${OUT:?}"/*; : > "$OUT/cmds"; : > "$OUT/pids"
 for r in $RUNS; do
   IFS='|' read -r label p e b <<< "$r"; mkdir -p "$OUT/$label"
-  echo "env STW_GATE=$OUT/$label/gate ${e//;/ } ${b:-$BIN} --headless --no-hud --size 1920x1080 --shots 0 --shots-dir $OUT/$label --warm $WARM --per-pass --stats $OUT/$label/stats.jsonl $(pose "$p") $FULL $* > $OUT/$label/log.txt 2>&1" >> "$OUT/cmds"
+  still="--shots 0 --shots-dir $OUT/$label --warm $WARM $FULL"
+  case $p in dive) still="--once --step 5";; dive-full) still="--once --step 5 $FULL";; esac # whole flight, 1,000 frames
+  echo "env STW_GATE=$OUT/$label/gate ${e//;/ } ${b:-$BIN} --headless --no-hud --size 1920x1080 $still --per-pass --stats $OUT/$label/stats.jsonl $(pose "$p") $* > $OUT/$label/log.txt 2>&1" >> "$OUT/cmds"
 done
 trap 'kill $(cat "$OUT/pids") 2>/dev/null' EXIT
 # Load: four at a time; a waiting run holds no lock and draws nothing.
@@ -38,7 +40,7 @@ tools/gpu-lock $L timeout "${CAP:-55}" bash -c '
   date +%s | tee $OUT/t0 > ${STAMP:-/dev/null}; '"$SMI"' > $OUT/smi.csv & S=$!
   i=0; mapfile -t P < $OUT/pids
   while read -r c; do g=${c#*STW_GATE=}; g=${g%% *}; touch $g.go
-    for k in $(seq 100); do kill -0 ${P[$i]} 2>/dev/null || break; sleep 0.1; done; i=$((i+1))
+    for k in $(seq 300); do kill -0 ${P[$i]} 2>/dev/null || break; sleep 0.1; done; i=$((i+1))
   done < $OUT/cmds; kill $S; date +%s > $OUT/t1' 2>/dev/null
 echo "held $(( $(cat "$OUT/t1") - $(cat "$OUT/t0") )) s"
 python3 bench/swarm_perf.py "$OUT"
