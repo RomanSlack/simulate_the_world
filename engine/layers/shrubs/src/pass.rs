@@ -220,7 +220,7 @@ impl Shrubs {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
         u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];
-        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, 0.0];
+        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, env("STW_SHRUBS_AB").unwrap_or(15.0)];
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;
             u.rock[0] = 1.0;

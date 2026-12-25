@@ -21,6 +21,8 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "stand.slang"
+#include "lobe.slang"
 #include "../../wind/shaders/wind.slang"
 
 static const uint MAX_OCT = 8u;
@@ -37,6 +39,11 @@ static const float2 SAGE_END_M = float2(120.0, 150.0);  // the steppe's sagebrus
 static const float OPEN_Y_MAX = 0.105;               // src/lib.rs OPEN_Y_MAX
 static const float OPEN_STRAW = 0.55;                // src/lib.rs OPEN_STRAW
 static const float3 SAGE_HUE = float3(0.112, 0.112, 0.080); // between whole crowns from above in summer (0.093, 0.078, 0.049, optics lane) and the leaves the near crowns show
+static const float CROWN_LEVEL = 1.10;   // mean direct light of the drawn, lobed crowns over crown_shade_mean's, seen from above at the albedo's sun (Monte Carlo, README log)
+static const uint STAND_LEVEL = 17u;     // src/lib.rs STAND_LEVEL
+static const int STAND_HEIGHT_Q8 = 90;   // src/lib.rs STAND_HEIGHT_Q8
+static const float SLOPE_BRUSH = 0.20;   // src/lib.rs SLOPE_BRUSH
+static const float SLOPE_OCC = 0.70;     // src/lib.rs SLOPE_OCC
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
 static const float E2 = 0.00669437999014;
@@ -317,6 +324,18 @@ float3 wind_shear(float3 x, float3 n)
     return (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
 }
 
+// Height factor of the same-age patch (about 70 m, scout-succession's `stand`) a crown stands in;
+// q camera-relative. Rust twin: `stand_height`.
+float stand_height(float3 q)
+{
+    float3 a = F.camera.xyz + q;
+    float rxy = length(a.xy);
+    float lat = atan2(a.z, (1.0 - E2) * rxy);
+    uint3 key = cube_key(float3(a.xy * (cos(lat) / rxy), sin(lat)));
+    int z = stand_normal_q8(stand_patch(F.crown_seed.x, key.x, key.y, key.z, STAND_LEVEL).y);
+    return float(stand_exp2_q8((z * STAND_HEIGHT_Q8) / 256)) / 256.0;
+}
+
 // First crown along the ray x + d t, t <= 0 (d points down into the ground plane through x).
 // (P, sub) is the lattice position of p0; the crowns stand on the plane through p0 with normal n.
 // Per crown: height class by hash against the cumulative class shares `cum` (xyz), shared by
@@ -343,6 +362,9 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     float span = min(hmax - lo, WALK_STEP * cell * float(K) / max(slope, 1e-3));
     float dh = span / float(K); // height per station
     float hb = h0 < 0.0 ? hmax - span : lo;
+    float3 e1 = normalize(cross(float3(0.0, 0.0, 1.0), n) + float3(1e-6, 0.0, 0.0)); // as near.slang's crown frame
+    float3 e2 = cross(n, e1);
+    uint ab = uint(F.limits.w);
     float best = 1e9;
     for (int st = 0; st < K; st++)
     {
@@ -390,27 +412,64 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                         // the thicket domes: tallest in the middle of a clone, low at its rim
                         if (pa.zt > -9.0)
                             hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
+                        if (!sage && (ab & 4u) != 0u)
+                            hk *= stand_height(base);
                         float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
                         if (sage)
                         {
                             hk = SAGE_H_M * (0.55 + 0.9 * float(hs.z >> 8u) * (1.0 / 16777216.0));
                             rk = hk * (0.55 + 0.25 * (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0));
                         }
-                        float b = 0.5 * hk;
-                        float s = rk / b;
+                        bool lobed = !sage && (ab & 1u) != 0u;
+                        // lobed crowns: the spheroid is the bound of the lobes
+                        float b = (lobed ? 0.75 : 0.5) * hk;
+                        float rs_ = lobed ? 1.25 * rk : rk;
+                        float s = rs_ / b;
                         // ray against the spheroid in the space where it is a sphere of radius rk
-                        float3 rel = x - (base + n * b);
+                        float3 rel = x - (base + n * (0.5 * hk));
                         float3 rs = rel + n * (dot(rel, n) * (s - 1.0));
                         float3 ds = ray + n * (dot(ray, n) * (s - 1.0));
                         float aa = dot(ds, ds);
                         float bq = dot(rs, ds);
-                        float cq = dot(rs, rs) - rk * rk;
+                        float cq = dot(rs, rs) - rs_ * rs_;
                         float disc = bq * bq - aa * cq;
                         float t = (-bq - sqrt(max(disc, 0.0))) / aa;
-                        if (disc > 0.0 && t < best && t < 0.05)
+                        bool met = disc > 0.0 && t < best && t < 0.05;
+                        if (met && lobed)
+                        {
+                            float3 h0 = float3(pcg3d(uint3(hs.y ^ h2.z, 77u, (hs.y ^ h2.z) ^ 0x5bd1e995u)) >> 8u) * (1.0 / 16777216.0); // near.slang's rnd3(seed, 77)
+                            float tl = min(best, 0.05);
+                            float3 pl = float3(0.0, 0.0, 0.0);
+                            float sl = 1.0;
+                            met = false;
+                            for (uint q = 0u; q < OAK_LOBES; q++)
+                            {
+                                float4 lb = crown_lobe(h0, q, OAK_LOBES, 0u);
+                                float ra = lb.w * rk;
+                                float sq = ra / (LOBE_FLAT * lb.w * hk);
+                                float3 re = x - (base + (e1 * lb.x + e2 * lb.y) * rk + n * (lb.z * hk));
+                                float3 rq = re + n * (dot(re, n) * (sq - 1.0));
+                                float3 dq = ray + n * (dot(ray, n) * (sq - 1.0));
+                                float qa = dot(dq, dq);
+                                float qb = dot(rq, dq);
+                                float qd = qb * qb - qa * (dot(rq, rq) - ra * ra);
+                                float tq = (-qb - sqrt(max(qd, 0.0))) / qa;
+                                if (qd > 0.0 && tq < tl)
+                                {
+                                    tl = tq;
+                                    pl = (rq + dq * tq) / ra;
+                                    sl = sq;
+                                    met = true;
+                                }
+                            }
+                            t = tl;
+                            rs = pl * rs_ - ds * t; // the hit's unit sphere point, as below
+                            s = sl;
+                        }
+                        if (met)
                         {
                             best = t;
-                            float3 ps = (rs + ds * t) / rk; // unit sphere point
+                            float3 ps = (rs + ds * t) / rs_; // unit sphere point
                             float pn = dot(ps, n);
                             h.hit = 1.0;
                             h.t = t;
@@ -599,6 +658,14 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // shadow-weighted height (crown area grows with height: E[h^2] / E[h])
             float4 qh = cv.w > 0.0 ? float4(max(cv.r - cov.v.w, 0.0), cov.v.w, cv.g * tall, cv.b * thk)
                                    : float4(1.0 - thicket, 0.0, thicket, 0.0);
+            float sg = w0 * step(2.5, f0.z) + (1.0 - w0) * step(2.5, f1.z);
+            // Sagebrush slopes above the valley floor: scattered low brush where the lidar has less
+            float add = (uint(F.limits.w) & 8u) != 0u && hh >= FLOOR_M ? max(SLOPE_BRUSH * sg - s, 0.0) : 0.0;
+            float scat = add / max(s + add, 1e-4);
+            qh *= (1.0 - scat) / max(qh.x + qh.y + qh.z + qh.w, 1e-4);
+            qh.x += scat;
+            s += add;
+            present = max(present, saturate(add * 50.0));
             qh /= max(qh.x + qh.y + qh.z + qh.w, 1e-4);
             float3 cum = float3(qh.x, qh.x + qh.y, qh.x + qh.y + qh.z);
             float hbar = dot(qh, H_CLASS);
@@ -608,7 +675,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             float3 hue_c = canopy_hue(A_c);
             // Open sagebrush and rabbitbrush where the community holds it and the lidar box (a
             // city in 2013) has less: scattered single plants, the ground between them untouched.
-            float sg = w0 * step(2.5, f0.z) + (1.0 - w0) * step(2.5, f1.z);
             bool on_floor = sg > 0.5 && hh < FLOOR_M; // its lidar canopy is street trees
             bool sagey = SAGE_ON && (s < SAGE_COVER * sg || on_floor);
             if (on_floor && !sagey)
@@ -658,6 +724,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // (c_in), other shrubland scattered (sqrt s, as the stand's clumps).
                     float c_th = F.clump.z;
                     float occ_mean = clamp(lerp(sqrt(s), s / c_th, max(saturate(thicket / max(wsum, 1e-3)), zone)), s, 1.0);
+                    occ_mean = max(lerp(occ_mean, SLOPE_OCC, scat), s);
                     if (sagey)
                         occ_mean = SAGE_OCC;
                     float c_in = min(s / occ_mean, 0.995);
@@ -764,6 +831,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // reference geometry (nadir view, June noon sun), where rule 4 pins the cell
                     // mean; F.grid2.z 0 drops it (canopy Lambertian at the terrain normal, A/B).
                     float2 m_ref = crown_shade_mean(n, n, l_ref, c_in); // of the drawn crowns below
+                    if ((uint(F.limits.w) & 2u) != 0u)
+                        m_ref.x *= CROWN_LEVEL;
                     VegView seen = veg_view(clamp(cs, 1e-3, 0.995), form, -v, l, n, up);
                     bool dir_on = F.grid2.z > 0u;
                     float cos_v = max(dot(-v, n), 0.05);

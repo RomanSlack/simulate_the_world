@@ -1,0 +1,22 @@
+format = "stw.path/1"
+name = "shrubs"
+planet = "wgs84"
+description = "Oak brush from 3 km to eye height: stills at the keys (frame = 100 t), layers/shrubs/tools/stills.sh. Ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "views"
+key = [
+  # vv014: the photo's camera (bench/mountains/views.json)
+  { t = 0.0, position = [40.68462700, -111.79797000, 1496.75], heading_deg = 145.63, pitch_deg = 14.64, roll_deg = 0.0, fov_y_deg = 16.2 },
+  # air: olympus-air of bench/swarm_set.sh
+  { t = 2.0, position = [40.65600000, -111.79000000, 2411.67], heading_deg = 95, pitch_deg = -8, roll_deg = 0.0, fov_y_deg = 45 },
+  # low: 120 m over the oak slope
+  { t = 4.0, position = [40.67000000, -111.79000000, 1800.26], heading_deg = 110, pitch_deg = -15, roll_deg = 0.0, fov_y_deg = 45 },
+  # oak30: 25 m over it, across the hand-over at 110 to 160 m
+  { t = 6.0, position = [40.67000000, -111.79000000, 1705.26], heading_deg = 110, pitch_deg = -12, roll_deg = 0.0, fov_y_deg = 50 },
+  # mid: 60 m over it
+  { t = 8.0, position = [40.67000000, -111.79000000, 1740.26], heading_deg = 110, pitch_deg = -6, roll_deg = 0.0, fov_y_deg = 50 },
+  # oakeye: inside the oak
+  { t = 10.0, position = [40.67000000, -111.79000000, 1681.96], heading_deg = 110, pitch_deg = 2, roll_deg = 0.0, fov_y_deg = 40 },
+]
