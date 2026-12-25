@@ -44,6 +44,8 @@ struct FrameU {
     wind: [f32; 4],
     sun_q: [f32; 4],
     lake: [f32; 4],
+    tree_sun: [[f32; 4]; 4],
+    tree_near: [[f32; 4]; 4],
 }
 
 /// Per-frame inputs.
@@ -61,6 +63,9 @@ pub struct WetlandFrame {
     pub wind: DVec3,
     /// Great Salt Lake level (ellipsoidal m) at the camera, and 1 km east and north of it.
     pub lake: Option<[f64; 3]>,
+    /// Camera-relative ECEF to the trees' two sun depth maps (ADR 0135), zero without trees.
+    pub tree_sun: [[f32; 4]; 4],
+    pub tree_near: [[f32; 4]; 4],
 }
 
 struct Placed {
@@ -154,7 +159,7 @@ impl Wetland {
         let mut geo = field_entries.to_vec();
         geo.push(buffer(7, false));
         let mut shade = field_entries.to_vec();
-        shade.extend([tex_entry(8, false, frag), tex_entry(9, false, frag), tex_entry(10, false, frag), tex_entry(11, false, frag)]);
+        shade.extend([tex_entry(8, false, frag), tex_entry(9, false, frag), tex_entry(10, false, frag), tex_entry(11, false, frag), tex_entry(12, false, frag), tex_entry(13, false, frag)]);
         let layout = |entries: &[wgpu::BindGroupLayoutEntry]| dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("wetland"), entries });
         let geo_layout = layout(&geo);
         let shade_layout = layout(&shade);
@@ -254,16 +259,18 @@ impl Wetland {
         Wetland { shared, field, plane, grid: [ATLAS_COLS as i32, rows as i32], placed: Default::default(), pending: Default::default() }
     }
 
-    fn add_shade(&self, graph: &mut FrameGraph, name: &'static str) {
+    fn add_shade(&self, graph: &mut FrameGraph, name: &'static str, tree_maps: Option<[ResourceId; 2]>) {
         let mut reads = vec![VIS_DEPTH, SUN_VIS, G_ALBEDO, G_NORMAL, G_DEPTH];
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
-        graph.add_pass(Box::new(ShadePass { shared: self.shared.clone(), name, reads: Box::leak(reads.into_boxed_slice()), bind: None }));
+        reads.extend(tree_maps.into_iter().flatten());
+        graph.add_pass(Box::new(ShadePass { shared: self.shared.clone(), name, tree_maps, reads: Box::leak(reads.into_boxed_slice()), bind: None }));
     }
-    pub fn add_ground(&self, graph: &mut FrameGraph) {
-        self.add_shade(graph, GROUND);
+    /// `tree_maps`: the trees' coarse and fine sun depth maps, if trees cast shadows.
+    pub fn add_ground(&self, graph: &mut FrameGraph, tree_maps: Option<[ResourceId; 2]>) {
+        self.add_shade(graph, GROUND, tree_maps);
     }
-    pub fn add_plants(&self, graph: &mut FrameGraph) {
-        self.add_shade(graph, PLANTS);
+    pub fn add_plants(&self, graph: &mut FrameGraph, tree_maps: Option<[ResourceId; 2]>) {
+        self.add_shade(graph, PLANTS, tree_maps);
     }
 
     /// Plants drawn this frame, near to far.
@@ -307,6 +314,8 @@ impl Wetland {
             wind: [f.wind.dot(east) as f32, f.wind.dot(north) as f32, (origin.0 - tile.0 * TILE_M) as f32, (origin.1 - tile.1 * TILE_M) as f32],
             sun_q: [(se / sl) as f32, (sn / sl) as f32, (sl / sin_el.max(0.02)) as f32, 0.0],
             lake: f.lake.map_or([0.0; 4], |l| [(l[0] - hc) as f32, ((l[1] - l[0]) / 1000.0) as f32, ((l[2] - l[0]) / 1000.0) as f32, 1.0]),
+            tree_sun: f.tree_sun,
+            tree_near: f.tree_near,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
     }
@@ -414,6 +423,7 @@ impl Pass for GeometryPass {
 struct ShadePass {
     shared: Rc<Shared>,
     name: &'static str,
+    tree_maps: Option<[ResourceId; 2]>,
     reads: &'static [ResourceId],
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
@@ -430,6 +440,10 @@ impl Pass for ShadePass {
             let mut entries = field_binds(sh, &depth);
             for (binding, id) in [(8, G_ALBEDO), (9, G_NORMAL), (10, G_DEPTH), (11, SUN_VIS)] {
                 entries.push(wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(res.view(id)) });
+            }
+            for (k, binding) in [12, 13].into_iter().enumerate() {
+                let view = self.tree_maps.map_or(&depth, |m| res.view(m[k]));
+                entries.push(wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) });
             }
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(self.name), layout: &sh.shade_layout, entries: &entries });
             let atmo = stw_atmosphere::sky_pass::consumer_bind_group(ctx.gpu, res, &sh.atmo_layout);

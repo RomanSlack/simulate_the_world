@@ -1080,6 +1080,9 @@ impl Engine {
                     field.merge(east);
                 }
             }
+            if let Some((wet, plane)) = &wet_field {
+                stw_wetland::riparian::plant(&mut field, wet, plane);
+            }
             let t = terrain.clone();
             let mut rock: Option<crate::alpine::RockFn> = None;
             let ground: stw_trees_broadleaf::pass::GroundFn = {
@@ -1323,8 +1326,9 @@ impl Engine {
         let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some(), season.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
+        let tree_maps = (trees.is_some() && stw_trees_broadleaf::pass::tree_shadows()).then_some([stw_trees_broadleaf::pass::SUN_DEPTH, stw_trees_broadleaf::pass::SUN_NEAR]);
         if let Some(x) = &wetland {
-            x.add_ground(&mut graph);
+            x.add_ground(&mut graph, tree_maps);
         }
         // ADR 0115: near-field sky visibility and bounce, on the shaded surface before water and air.
         let local = stw_lighting_gi::local::LocalLight::new(gpu, stw_terrain::gpu::NORMAL, w, h);
@@ -1352,7 +1356,7 @@ impl Engine {
             add_slot(&mut graph, "water.surface");
         }
         if let Some(x) = &wetland {
-            x.add_plants(&mut graph);
+            x.add_plants(&mut graph, tree_maps);
             for p in [stw_wetland::pass::GEOMETRY, stw_wetland::pass::GROUND, stw_wetland::pass::PLANTS] {
                 graph.set_timing_group(p, "wetland");
             }
@@ -2403,6 +2407,8 @@ impl Engine {
             x.set_frame(
                 gpu,
                 &stw_wetland::WetlandFrame {
+                    tree_sun: rp.tree_sun,
+                    tree_near: rp.tree_near,
                     camera_ecef: cam.pos,
                     view_proj: vp,
                     px_angle: cam.fov_y / self.height as f64,

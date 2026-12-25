@@ -378,7 +378,10 @@ impl Set {
         let (lat, lon, height) = ecef_to_geodetic(eye);
         let h = terrain.height_at(lat.to_degrees(), lon.to_degrees(), 20).0;
         let origin = geodetic_to_ecef(lat, lon, h);
-        let near = height - h < 150.0 && rivers.distance_to_water_m(origin, 90.0) < 90.0;
+        // The regenerated valley river runs in silt: no cobbles on its bed, bars or banks.
+        let (e, n) = rivers.plane_axes().project(origin);
+        let silt = rivers.natural.course.iter().any(|p| (p.e - e).hypot(p.n - n) < 120.0);
+        let near = height - h < 150.0 && !silt && rivers.distance_to_water_m(origin, 90.0) < 90.0;
         let mut data = if near { instances(terrain, origin, normal_from_geodetic(lat, lon), true, Some(rivers)) } else { Vec::new() };
         let size = |b: &[[f32; 4]; 6]| glam::Vec3::new(b[2][0], b[2][1], b[2][2]).length();
         if data.len() > CREEK_STONES {
