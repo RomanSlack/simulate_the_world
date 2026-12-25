@@ -179,7 +179,18 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 if let (false, Some(ch)) = (wall, channel) {
                     // The hydrographic surface can lie under the terrain sample. A stone in
                     // the main flow reaches below it. At the edges that ground is dry bank.
-                    if ch.across.abs() < 0.7 { sink = sink.max(h - ch.surface_h + 0.35 * radius * thickness); }
+                    if ch.across.abs() < 0.7 {
+                        let half = radius * thickness;
+                        let over = h - ch.surface_h;
+                        sink = sink.max(over + 0.35 * half);
+                        // One that needs a small lift to break the surface gets it. Deeper ones are
+                        // left out: seen through the water they read as dry stones under glass.
+                        let lift = sink - (over + 0.55 * half);
+                        if radius > 0.12 && lift > 0.0 {
+                            if lift > 0.12 { continue; }
+                            sink -= lift;
+                        }
+                    }
                 }
                 // Loose stones come to rest near level, not along a steep bank.
                 let outward = if wall { (n + up * (0.70 * shelf)).normalize() } else if river.is_some() { (n + 2.0 * up).normalize() } else { n };
@@ -518,12 +529,24 @@ impl Blocks {
             let (tx, rx) = std::sync::mpsc::channel();
             let (terrain, rivers) = (s.terrain.clone(), s.rivers.clone());
             let build = move || { let _ = tx.send(Set::creek(&terrain, &rivers, eye)); };
-            if first { build() } else { std::thread::spawn(build); }
+            if first {
+                let t = std::time::Instant::now();
+                build();
+                eprintln!("stw: first creek stones built in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+            } else {
+                std::thread::spawn(build);
+            }
             s.job = Some(rx);
             s.at = Some(eye);
         }
-        let set = s.job.as_ref()?.try_recv().ok()?;
-        s.job = None;
+        let set = match s.job.as_ref()?.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            r => { s.job = None; r }
+        };
+        let Ok(set) = set else {
+            eprintln!("stw: the creek stone worker died; trying again after the next step");
+            return None;
+        };
         gpu.queue.write_buffer(&self.rocks, 0, bytemuck::cast_slice(&set.data));
         self.origin = set.origin;
         self.extents = set.extents;
@@ -566,8 +589,11 @@ impl Blocks {
         data[8] = [f32::from_bits(INDEX_COUNT), f32::from_bits(count - large), 0., 0.];
         data[10] = [f32::from_bits(4 * INDEX_COUNT), f32::from_bits(large), f32::from_bits(INDEX_COUNT), 0.];
         // Leave the first instance at zero in data[9][0].
-        data[11][1..].copy_from_slice(&(self.origin - self.origin.floor()).as_vec3().to_array());
-        data[9][1..].copy_from_slice(&self.origin.floor().as_vec3().to_array());
+        // The rock pattern counts from a fixed 128 m grid, not from the origin: the origin moves
+        // with the camera, and the grain of every ledge would jump with it.
+        let grid = (self.origin / 128.0).floor() * 128.0;
+        data[11][1..].copy_from_slice(&(self.origin - grid).as_vec3().to_array());
+        data[9][1..].copy_from_slice(&grid.as_vec3().to_array());
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&data));
         data[..4].copy_from_slice(&self.projection(eye, look.sun).to_cols_array_2d());
         gpu.queue.write_buffer(&self.light_frame, 0, bytemuck::cast_slice(&data));
