@@ -939,7 +939,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 tau = F.map_tau.rgb * value;
                     if (kind == 4u)
                     {
-                        rho = float3(0.19, 0.175, 0.155) * value;
+                        rho = float3(0.14, 0.125, 0.11) * value;
                         tau = float3(0.0, 0.0, 0.0);
                     }
                     if (F.rock.w > 0.5 || F.plant_snow.x >= 0.0)
@@ -954,9 +954,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Light sinks into the crown at its tips and thins toward the stem's foot.
                     float tall = smoothstep(3.0, 11.0, float((c.w.x >> 16u) & 255u) * 0.125);
                     float depth = lerp(0.45, 1.0, c.inside) * lerp(lerp(0.8, 0.45, tall), 1.0, smoothstep(0.05, 0.75, c.t));
-                    float3 sun = F.sun_w.rgb * vis * lit;
+                    // Shoots shade one another inside a bough, which the smooth cone does not show:
+                    // 0.82 brings its sunlit side to the photo's and to the instances' level.
+                    float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
-                              + rho * depth * (sky_k * (0.42 + 0.25 * nc.z) + fill * 0.35);
+                              + rho * sqrt(depth) * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
                     outv = float4(lc, -4.0);
                 }
                 else

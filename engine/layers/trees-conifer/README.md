@@ -351,6 +351,15 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 
 [ADR 0076](../../docs/decisions/0076-crown-gusts.md) passes two additional four-float rows to the stand. The view and light queries use the same wind pressure at the ground sample. This approximates the actual stem location, so phase may differ near the mesh handover. Cell hashes and occupancy stay fixed.
 
+### 2026-12-24, one tree map for near and far conifers (swarm conifer-a)
+
+[ADR 0090](../../docs/decisions/0090-conifer-tree-map.md), Proposed. The stand pass guessed crowns per pixel on the pixel's own plane, so mountain conifers were round dots spread evenly. The CPU now decides every tree once on level-21 cells (`stand/src/map.rs`), and the near instances and a traced spire in the stand shader (`spires.slang`) read the same trees. Trees stand in hollows, on ledges and in soil pockets, thresholded by the lidar or June cover; slabs stay bare.
+
+- Blind critic against the vv014 photo: new over the old stand, then new over each kept step (`experiments.jsonl` m1 to m6). A smaller size mix that thinned the bands lost and was reverted.
+- Cost at vv014, L40S, shared and indicative: 0.95 ms p50 against 0.73 ms (1.3 times). Pod contention moves single runs by several times, so compare uncontended repeats only.
+- Overlapping windows first disagreed on 36 to 42 of about 200,000 to 250,000 trees, because the ground gradient used axes taken at the window's middle. With planet-fixed tiles and integer height sums they disagree on none.
+- Compare stills at `--warm 200`: at 120 the terrain's shadow edges still stream in and swamp the difference.
+- Not yet: spires on the skyline, scrub under the trees on rock, broken tops, trees beyond the 5.5 km window.
 ### 2026-12-24, single needles on twigs (ADR 0106, conifer-near)
 
 [ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. In a dense stand (40.6319, -111.7228) one view draws about 20,700 chunks of 128 shoots, 5.7 million quads, plus 2.9 million caster quads in the sun map. Pass times from shared runs only (L40S, other renders on the card): `trees_conifer.shoots_sun` p50 0.93 ms. They need an exclusive timing.

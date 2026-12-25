@@ -106,7 +106,9 @@ struct Shared {
     pipeline: wgpu::ComputePipeline,
     uniforms: wgpu::Buffer,
     forms: wgpu::Buffer,
-    trees: wgpu::Buffer,
+    /// The tree map drawn and the one being filled; `front` is the index drawn.
+    trees: [wgpu::Buffer; 2],
+    front: std::cell::Cell<usize>,
     eco: Vec<wgpu::Buffer>,
     /// `geology.rock` is read (`--rock`); else a 1 x 1 texture with w 0 stands in.
     rock: Option<[[f32; 4]; 9]>,
@@ -152,8 +154,13 @@ pub struct Stand {
     instances: bool,
     /// The tree map (ADR 0090): its source, the one drawn, and one being built.
     pub placement: Option<Arc<NearPlacement>>,
+    /// Take a new map after a fixed number of frames, waiting if it is late (replays repeat);
+    /// off in live flight, which takes it when it is ready and never waits.
+    pub deterministic: bool,
     map: Option<MapFrame>,
     building: Option<(u64, std::sync::mpsc::Receiver<GpuMap>)>,
+    /// A finished map on its way to the GPU, and the words already there.
+    uploading: Option<(GpuMap, usize)>,
     frame: u64,
     /// The forms table as uploaded ([`Stand::leave_to`] edits it).
     forms_cpu: Vec<[f32; 4]>,
@@ -171,9 +178,11 @@ struct MapFrame {
 }
 
 /// The map is rebuilt around the camera when it has moved this far from the map's middle (m),
-/// and drawn this many frames later (a fixed count, so a replay repeats).
+/// taken from its thread this many frames later (a fixed count, so a replay repeats) and
+/// uploaded over [`MAP_UPLOAD_FRAMES`] (53 MB in one frame would be a hitch).
 const MAP_SHIFT_M: f64 = 700.0;
-const MAP_AFTER_FRAMES: u64 = 60;
+const MAP_AFTER_FRAMES: u64 = 480;
+const MAP_UPLOAD_FRAMES: usize = 50;
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
     let b = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -201,7 +210,7 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
 /// the June mean holds the maple and oak among them).
-const NEEDLE_LIT: [f32; 3] = [0.52, 0.50, 0.32];
+const NEEDLE_LIT: [f32; 3] = [0.51, 0.45, 0.20];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -383,17 +392,17 @@ impl Stand {
         let rock_stand_in = stand_in.create_view(&Default::default());
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0), env("STW_STAND_DEBUG_THR").unwrap_or(0.0)];
-        let trees = dev.create_buffer(&wgpu::BufferDescriptor {
+        let trees = [0, 1].map(|_| dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("trees_conifer.stand.trees"),
             size: if instances { 8 * (MAP_N * MAP_N + (MAP_N / BLOCK).pow(2)) as u64 } else { 16 },
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, trees, eco, rock: rock_ends, rock_stand_in, snow, width, height });
+        }));
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, trees, front: std::cell::Cell::new(0), eco, rock: rock_ends, rock_stand_in, snow, width, height });
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, map: None, building: None, frame: 0, forms_cpu, needle_rho }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
     }
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
@@ -415,17 +424,34 @@ impl Stand {
         let Some(p) = self.placement.clone() else { return };
         self.frame += 1;
         let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera);
-        let mut ready = None;
-        if self.building.as_ref().is_some_and(|b| self.frame >= b.0 + MAP_AFTER_FRAMES) {
-            ready = self.building.take().map(|b| b.1.recv().expect("tree map thread"));
-        } else if self.building.is_none() {
-            let far = |m: &MapFrame| {
-                let d = m.enu.transpose() * (camera - m.anchor);
-                d.x.hypot(d.y) > MAP_SHIFT_M
+        let far = |m: &MapFrame| {
+            let d = m.enu.transpose() * (camera - m.anchor);
+            d.x.hypot(d.y) > MAP_SHIFT_M
+        };
+        let mut chunk = 0;
+        if let Some((m, _)) = &self.uploading {
+            chunk = m.words.len().div_ceil(MAP_UPLOAD_FRAMES);
+        } else if let Some((since, rx)) = &self.building {
+            let map = if !self.deterministic {
+                rx.try_recv().ok()
+            } else if self.frame >= since + MAP_AFTER_FRAMES {
+                Some(rx.recv().expect("tree map thread"))
+            } else {
+                None
             };
-            if self.map.is_none() {
-                ready = (h < 60_000.0).then(|| p.gpu_map(lat, lon));
-            } else if self.map.as_ref().is_some_and(far) && h < 60_000.0 {
+            if let Some(m) = map {
+                self.building = None;
+                self.uploading = Some((m, 0));
+            }
+        } else if h < 60_000.0 {
+            // In place only on the very first frame, where nothing is moving yet.
+            if self.frame == 1 {
+                let t = std::time::Instant::now();
+                let m = p.gpu_map(lat, lon);
+                eprintln!("trees-conifer: tree map of {} trees in {:.0} ms", m.count, t.elapsed().as_secs_f64() * 1e3);
+                chunk = m.words.len();
+                self.uploading = Some((m, 0));
+            } else if self.map.as_ref().is_none_or(far) {
                 let (tx, rx) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
                     let _ = tx.send(p.gpu_map(lat, lon));
@@ -433,8 +459,17 @@ impl Stand {
                 self.building = Some((self.frame, rx));
             }
         }
-        if let Some(m) = ready {
-            gpu.queue.write_buffer(&self.shared.trees, 0, bytemuck::cast_slice(&m.words));
+        if chunk == 0 {
+            return;
+        }
+        let back = 1 - self.shared.front.get();
+        if let Some((m, done)) = &mut self.uploading {
+            let end = (*done + chunk).min(m.words.len());
+            gpu.queue.write_buffer(&self.shared.trees[back], 8 * *done as u64, bytemuck::cast_slice(&m.words[*done..end]));
+            *done = end;
+        }
+        if let Some((m, _)) = self.uploading.take_if(|(m, done)| *done == m.words.len()) {
+            self.shared.front.set(back);
             self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
         }
     }
@@ -514,7 +549,7 @@ fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
 
 struct StandPass {
     shared: Rc<Shared>,
-    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+    bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
 const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
@@ -537,7 +572,7 @@ impl Pass for StandPass {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
             let depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
-            let bg0 = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let bg0 = [0, 1].map(|k| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_NAME),
                 layout: &sh.pipeline.get_bind_group_layout(0),
                 entries: &[
@@ -548,11 +583,11 @@ impl Pass for StandPass {
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
                     tv(5, r.view(FOREST_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
-                    wgpu::BindGroupEntry { binding: 7, resource: sh.trees.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
                 ],
-            });
+            }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
             // derived layout, so only the ones present are bound.
             let layout1 = sh.pipeline.get_bind_group_layout(1);
@@ -563,7 +598,7 @@ impl Pass for StandPass {
         let mut c = ctx.compute();
         c.set_pipeline(&sh.pipeline);
         let b = self.bind.as_ref().unwrap();
-        c.set_bind_group(0, &b.1, &[]);
+        c.set_bind_group(0, &b.1[sh.front.get()], &[]);
         c.set_bind_group(1, &b.2, &[]);
         c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
     }
