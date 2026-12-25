@@ -280,21 +280,22 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     float3 G0 = t0 - axis * (dot(t0, n) / an);
     float s_end = max(hmax - z0, 0.0) / dz;
     float3 ag = abs(g);
+    // The ray's dominant axis m, and of the other two t, the axis nearest the plane's normal, and o.
     int m = ag.x > ag.y ? (ag.x > ag.z ? 0 : 2) : (ag.y > ag.z ? 1 : 2);
     int m1 = (m + 1) % 3, m2 = (m + 2) % 3;
-    float gm = max(ag[m], 1e-4);
-    int dir = g[m] < 0.0 ? -1 : 1;
+    int mt = abs(n[m1]) > abs(n[m2]) ? m1 : m2;
+    int3 am = int3(m == 0, m == 1, m == 2), at = int3(mt == 0, mt == 1, mt == 2), ao = 1 - am - at;
+    float gd = dot(g, float3(am)), go = dot(g, float3(ao));
+    float gm = max(abs(gd), 1e-4);
+    int dir = gd < 0.0 ? -1 : 1;
     float3 u = sub + G0 * 256.0;
     float3 uf = floor(u);
     int3 PT = P + int3(uf);
     int3 c0 = PT >> sh;
     float3 f0 = (float3(PT - (c0 << sh)) + (u - uf)) / 256.0;
-    // Slabs of cells across the ray's dominant axis m: three columns beside its ground track, in
-    // each the three cells the terrain plane can cross (along mt, the axis nearest its normal).
-    // The view ray walks from the eye down, so a hit ends it one slab later.
-    int mt = abs(n[m1]) > abs(n[m2]) ? m1 : m2;
-    int mo = mt == m1 ? m2 : m1;
-    float nt = abs(n[mt]) > 1e-3 ? n[mt] : 1e-3;
+    // Slabs of cells across m: three columns beside the ray's ground track, in each the three cells
+    // the terrain plane can cross (along t). The view ray walks from the eye down, so a hit ends it
+    // one slab later. A slab first marks its cells within reach, then only those are looked at.
     int ns = min(int(ceil(s_end * gm / cell)) + 2, 12);
     // A ray stands for a pixel: crowns (and their shadows) grow by half of it and fade across it, so
     // one narrower than a pixel keeps its mean share instead of flickering in and out.
@@ -304,6 +305,10 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     lat = lat / max(length(lat), 1e-4);
     float lat_max = rmax + 0.5 * cell * (abs(lat.x) + abs(lat.y) + abs(lat.z));
     float hn_max = 0.5 * cell * (1.0 + abs(n.x) + abs(n.y) + abs(n.z));
+    // f0, n and lat along (m, o, t)
+    float3x3 perm = float3x3(float3(am), float3(ao), float3(at));
+    float3 fp = mul(perm, f0), np = mul(perm, n), lp = mul(perm, lat);
+    float nt = abs(np.z) > 1e-3 ? np.z : 1e-3;
     float best = 0.0;
     float dzv = dot(d, axis);
     float dzs = abs(dzv) < 1e-3 ? 1e-3 : dzv;
@@ -311,25 +316,45 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     float dh2 = max(dot(dh, dh), 1e-5);
     bool eye = foot > 0.0;
     foot = abs(foot);
-    int stop = ns * 9;
-    for (int i = 0; i < stop; i++)
+    int slab = -1, stop = ns;
+    int cm = 0, co = 0;  // the slab's cell along m, its first along o
+    uint cand = 0u;      // its cells within reach not yet looked at
+    bool done = ns <= 0;
+    for (int it = 0; it < 132 && !done; it++)
     {
-        int k = (eye ? ns - 1 - i / 9 : i / 9) - 1;
-        int ab = i % 9;
-        float along = (float(k) + 0.5) * cell - (dir > 0 ? f0[m] : cell - f0[m]);
-        float3 Gk = f0 + g * clamp(along / gm, 0.0, s_end);
-        int3 dc;
-        dc[m] = k * dir;
-        dc[mo] = int(floor(Gk[mo] / cell)) + ab % 3 - 1;
-        float3 mid = (float3(dc) + 0.5) * cell - f0;
-        dc[mt] = int(floor((f0[mt] - (n[m] * mid[m] + n[mo] * mid[mo]) / nt) / cell)) + ab / 3 - 1;
-        int3 cc = c0 + dc;
-        float3 cen = (float3(dc) + 0.5) * cell - f0;
-        bool reach_in = abs(dot(cen, n)) < hn_max && abs(dot(cen, lat)) < lat_max;
-        uint3 h = uint3(0xffffffffu, 0u, 0xffffffffu);
-        if (reach_in)
-            h = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
-        if (reach_in && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm)
+        if (cand == 0u)
+        {
+            slab++;
+            int k = (eye ? ns - 1 - slab : slab) - 1;
+            float along = (float(k) + 0.5) * cell - (dir > 0 ? fp.x : cell - fp.x);
+            cm = k * dir;
+            co = int(floor((fp.y + go * clamp(along / gm, 0.0, s_end)) / cell)) - 1;
+            float2 mid = (float2(cm, co) + 0.5) * cell - fp.xy;
+            [ForceUnroll]
+            for (int q = 0; q < 3; q++)
+            {
+                float mo = mid.y + float(q) * cell;
+                float w = np.x * mid.x + np.y * mo, v = lp.x * mid.x + lp.y * mo;
+                float mt0 = (floor((fp.z - w / nt) / cell) - 0.5) * cell - fp.z;
+                float3 tt = float3(mt0, mt0 + cell, mt0 + 2.0 * cell);
+                bool3 in3 = abs(w + np.z * tt) < hn_max && abs(v + lp.z * tt) < lat_max;
+                cand |= (in3.x ? 1u << uint(q) : 0u) | (in3.y ? 8u << uint(q) : 0u) | (in3.z ? 64u << uint(q) : 0u);
+            }
+        }
+        bool kept = cand != 0u;
+        uint3 h = uint3(0u, 0u, 0u);
+        int3 dc = int3(0, 0, 0);
+        if (kept)
+        {
+            uint bit = firstbitlow(cand);
+            cand &= cand - 1u;
+            int o = co + int(bit % 3u);
+            float2 mid = (float2(cm, o) + 0.5) * cell - fp.xy;
+            int t = int(floor((fp.z - (np.x * mid.x + np.y * mid.y) / nt) / cell)) + int(bit / 3u) - 1;
+            dc = am * cm + ao * o + at * t;
+            h = pcg3d(asuint(c0 + dc) ^ F.crown_seed.xyz);
+        }
+        if (kept && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm)
         {
             uint3 h2 = pcg3d(h ^ F.crown_seed.zxy);
             float3 q = (float3(dc) + float3(h2 >> 8u) * (1.0 / 16777216.0)) * cell - f0;
@@ -422,12 +447,13 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                     r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
                     r.tier = 1.0 + vis_t * (0.7 * float(th.y >> 8u) * (1.0 / 16777216.0) - 0.35);
                     if (eye && r.cov > 0.9)
-                        stop = min(stop, (i / 9 + 2) * 9);
+                        stop = min(stop, slab + 2);
                 }
                 if (!eye && r.len > 4.0)
-                    stop = i;
+                    done = true;
             }
         }
+        done = done || (cand == 0u && slab + 1 >= stop);
     }
     return r;
 }
