@@ -54,7 +54,7 @@ def samp(h, x, y):
             + (h[j + 1, i] * (1 - fx) + h[j + 1, i + 1] * fx) * fy)
 
 
-@nb.njit(parallel=True, fastmath=True)
+@nb.njit(cache=True, parallel=True, fastmath=True)
 def trace(h, inv, org, eye, right, up, fwd, W, H, f, s, step, zmax, albedo):
     out = np.zeros((H, W, 3), np.float32)
     n, m = h.shape
