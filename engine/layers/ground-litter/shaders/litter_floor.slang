@@ -1,6 +1,5 @@
 // stw-ground-litter: the forest floor as seen from any distance. Pure functions of (planet-fixed
 // lattice address, litter field, pixel footprint); any ground pass may include this file.
-// Needs `pcg4d` (procgen.slang or the app's own copy) before the include.
 //
 // Lattice units are the finest cube-sphere cells, about 2.2 mm.
 //
@@ -35,6 +34,22 @@ struct LitterOut
 static const float3 LITTER_TWIG = float3(0.157, 0.127, 0.098); // twigs_dead, measured
 
 float lf_byte(uint h, uint k) { return float((h >> (8u * k)) & 255u) * (1.0 / 255.0); }
+
+// procgen.slang's pcg4d, under a name of its own so that any shader can include this file.
+uint4 lf_pcg4d(uint4 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.w;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v.w += v.y * v.z;
+    v = v ^ (v >> 16u);
+    v.x += v.y * v.w;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v.w += v.y * v.z;
+    return v;
+}
 
 // Share of a pixel of width `foot` inside the band |y| < w; keeps the band's area exactly.
 float lf_band(float y, float w, float foot)
@@ -153,6 +168,8 @@ LitterOut litter_floor(LitterIn i)
     uint form = clamp(i.leaf_form, 1u, 4u);
     float larea = LEAF_AREA[form] * R * R * 0.915 / (cell * cell); // mean of (0.8 + 0.3 h)^2
     float lm = min(larea, 1.0 - pow(budget, (1.0 - share) / 5.0));
+    // with the shaded rim round it, 2 units wide (tools/leaf_area.py)
+    float rim = 1.0 + (form == 3u ? 4.8 : 4.0) * 2.08 / (R * LEAF_AREA[form]);
     // needles: layers of combs of parallel needles
     uint ns = i.needle_len > 12.0 ? 5u : 4u;
     float ncell = float(1u << ns);
@@ -169,7 +186,7 @@ LitterOut litter_floor(LitterIn i)
     float x = 0.5 + (n0.x - 0.5) * 0.75 * k0 + (n1.x - 0.5) * 0.65 * k1 + (n2.x - 0.5) * 0.40 * k2;
     float soft = 0.5 * lerp(1.0, 0.16, k1);
     float B = lerp(base, smoothstep(-soft, soft, saturate(0.5 + (x - 0.5) * 1.30) - 1.0 + base), k0);
-    float grain = 1.0 + 0.60 * (n2.x - 0.5) * k2 + 0.70 * (n3.x - 0.5) * k3 + 0.45 * (n1.x - 0.5) * k1;
+    float grain = 1.0 + 0.80 * (n2.x - 0.5) * k2 + 0.80 * (n3.x - 0.5) * k3 + 0.80 * (n1.x - 0.5) * k1 + 0.50 * (n0.x - 0.5) * k0;
     s.c = B;
     s.mc = base;
     s.v = mean.rgb * 0.62 * B * grain;
@@ -181,7 +198,7 @@ LitterOut litter_floor(LitterIn i)
         [unroll] for (uint k = 0u; k < 6u; k++)
         {
             uint2 w = i.u + uint2(5u, 11u) * k * (3u + k);
-            uint4 h = pcg4d(uint4(w.x >> ns, w.y >> ns, 0x6e6564u + k, ns));
+            uint4 h = lf_pcg4d(uint4(w.x >> ns, w.y >> ns, 0x6e6564u + k, ns));
             float2 q = float2(w & ((1u << ns) - 1u)) + i.sub - 0.5 * ncell;
             float a = lf_byte(h.x, 0u) * 6.2831853;
             float2 d = float2(cos(a), sin(a));
@@ -211,7 +228,7 @@ LitterOut litter_floor(LitterIn i)
         [unroll] for (uint k = 0u; k < 5u; k++)
         {
             uint2 w = i.u + uint2(23u, 41u) * k * (1u + k);
-            uint4 h = pcg4d(uint4(w.x >> ls, w.y >> ls, 0x6c6561u + k, ls));
+            uint4 h = lf_pcg4d(uint4(w.x >> ls, w.y >> ls, 0x6c6561u + k, ls));
             float2 q = float2(w & ((1u << ls) - 1u)) + i.sub - 0.5 * cell;
             float r = R * (0.8 + 0.3 * lf_byte(h.x, 0u));
             q -= (float2(lf_byte(h.x, 1u), lf_byte(h.x, 2u)) - 0.5) * max(cell - 2.1 * r, 0.0);
@@ -221,14 +238,18 @@ LitterOut litter_floor(LitterIn i)
             float p = step(lf_byte(h.y, 0u) * 0.998, lm / larea);
             float in_d = lf_leaf(form, e) * r;
             float drawn = saturate(in_d / max(i.foot, 0.5) + 0.5) * p;
-            float dark = saturate((in_d + 2.0) / max(i.foot, 3.0) + 0.5) * p;
+            float dark = saturate((in_d + 2.0) / max(i.foot, 3.0) + 0.5) * p * step(abs(e.x), 1.0);
             // midrib and side veins, blotches, a curled blade
             float vein = max(lf_band(e.y * r, 0.35, i.foot), 0.6 * lf_band((frac((e.x - abs(e.y) * 0.7) * 3.5) - 0.5) * r / 3.5, 0.22, i.foot));
             float curl = lf_byte(h.y, 1u) - 0.35;
-            float tone = (0.62 + 0.76 * lf_byte(h.y, 2u)) * (0.94 + 0.35 * vein) * (1.0 + 0.5 * (n2.x - 0.5) * k2);
-            float3 rho = i.leaf_rgb * tone * lerp(float3(1.12, 0.96, 0.80), float3(0.88, 1.04, 1.20), lf_byte(h.y, 3u));
+            // some have rotted dark and brown, some fell yesterday; the divisor is the mean of the product
+            float age = lf_byte(h.y, 2u);
+            static const float3 FADE = float3(0.10, 0.28, 0.20);
+            float blot = lf_noise(uint2(int2(e * 6.0 + 64.0)), frac(e * 6.0 + 64.0), 1u, h.y).x;
+            float tone = (0.30 + 1.40 * age) * (0.92 + 0.35 * vein) * (1.0 + 0.5 * (blot - 0.5) * saturate(1.5 - 6.0 * i.foot / r));
+            float3 rho = i.leaf_rgb * tone * lerp(1.0 - FADE, 1.0 + FADE, age) / (1.0 + 0.2333 * FADE);
             float2 tilt = float2(-d.y, d.x) * (e.y * curl * 1.1) + d * (e.x * curl * 0.6) + (float2(lf_byte(h.z, 0u), lf_byte(h.z, 1u)) - 0.5) * 0.45;
-            lf_lay(s, drawn, max(dark, drawn), lm, lm * (1.0 + 1.0 / R) * (1.0 + 1.0 / R), rho, i.leaf_rgb, tilt, lk);
+            lf_lay(s, drawn, max(dark, drawn), lm, lm * rim, rho, i.leaf_rgb, tilt, lk);
         }
 
     // twigs: two layers under 25 mm thick, two under 6 mm
@@ -242,13 +263,13 @@ LitterOut litter_floor(LitterIn i)
         float want = min(i.twigs, 0.25) * (thick ? 0.325 : 0.175);
         float m = min(area, want);
         uint2 w = i.u + uint2(77u, 29u) * (k + 1u);
-        uint4 h = pcg4d(uint4(w.x >> ts, w.y >> ts, 0x747767u + k, ts));
+        uint4 h = lf_pcg4d(uint4(w.x >> ts, w.y >> ts, 0x747767u + k, ts));
         float2 q = float2(w & ((1u << ts) - 1u)) + i.sub - 0.5 * tc;
         float a = lf_byte(h.x, 0u) * 6.2831853;
         float2 d = float2(cos(a), sin(a));
         float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
         float t = e.x / (0.36 * tc);
-        e.y += (lf_byte(h.x, 1u) - 0.5) * 0.25 * tc * (t * t - 0.4) + (lf_byte(h.x, 2u) - 0.5) * 0.10 * tc * sin(4.0 * t);
+        e.y += (lf_byte(h.x, 1u) - 0.5) * 0.12 * tc * (t * t - 0.4) + (lf_byte(h.x, 2u) - 0.5) * 0.025 * tc * sin(5.0 * t);
         float wide = hw * (0.55 + 0.9 * lf_byte(h.x, 3u)) * (1.0 - 0.35 * t);
         float p = step(lf_byte(h.y, 0u) * 0.998, m / area) * step(abs(t), 1.0);
         float drawn = lf_band(e.y, wide, i.foot) * p;

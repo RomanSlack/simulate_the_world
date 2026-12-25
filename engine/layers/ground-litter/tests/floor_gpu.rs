@@ -35,10 +35,10 @@ fn mean_colour_and_cover_do_not_depend_on_distance() {
         ("edge", [0.10, 0.08, 0.01], 1, 12.5, 22.0),
     ];
     let feet = [0.25f32, 1.0, 3.0, 8.0, 20.0, 60.0, 200.0, 5000.0];
-    // 512 samples a side over 2048 units (4.5 m), on a grid that never repeats inside a leaf cell
+    // 512 samples a side over 8192 units (18 m), on a grid that never repeats inside a leaf cell
     let cases: Vec<Case> = floors
         .iter()
-        .flat_map(|f| feet.map(|foot| Case { cover: [f.1[0], f.1[1], f.1[2], foot], needle: [0.144, 0.095, 0.058, f.3], leaf: [0.30, 0.20, 0.09, f.4], at: [1_234_560, 7_654_320, f.2, 4 * 256 + 37] }))
+        .flat_map(|f| feet.map(|foot| Case { cover: [f.1[0], f.1[1], f.1[2], foot], needle: [0.144, 0.095, 0.058, f.3], leaf: [0.30, 0.20, 0.09, f.4], at: [1_234_560, 7_654_320, f.2, 16 * 256 + 37] }))
         .collect();
     let input = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&cases), usage: wgpu::BufferUsages::STORAGE });
     let size = cases.len() as u64 * 20;
@@ -49,6 +49,7 @@ fn mean_colour_and_cover_do_not_depend_on_distance() {
         layout: &pipe.get_bind_group_layout(0),
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: input.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() }],
     });
+    let t = std::time::Instant::now();
     let mut e = d.create_command_encoder(&Default::default());
     {
         let mut p = e.begin_compute_pass(&Default::default());
@@ -60,7 +61,8 @@ fn mean_colour_and_cover_do_not_depend_on_distance() {
     gpu.queue.submit([e.finish()]);
     read.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
     d.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
-    let sums: Vec<u32> = bytemuck::cast_slice(&read.get_mapped_range(..)).to_vec();
+    println!("{:.1} s on {}", t.elapsed().as_secs_f32(), gpu.adapter_info.name);
+    let sums: Vec<u32> = bytemuck::cast_slice(&read.get_mapped_range(..).unwrap()).to_vec();
     let mut worst = 0f32;
     for (k, (name, ..)) in floors.iter().enumerate() {
         let row = |f: usize| -> [f32; 5] { std::array::from_fn(|c| sums[(k * feet.len() + f) * 5 + c] as f32 / 1024.0 / (512.0 * 512.0)) };

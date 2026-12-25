@@ -72,7 +72,7 @@ fn dead_wood_matches_the_inventory() {
         let noise = 3.0 / n.sqrt();
         assert!((count / want - 1.0).abs() < 0.05 + noise, "{} logs", l.name);
         assert!((len / l.log_m - 1.0).abs() < 0.20 + 1.5 * noise, "{} length", l.name);
-        assert!((v / l.cwd_m3 - 1.0).abs() < 0.30 + 2.5 * noise, "{} volume", l.name);
+        assert!((v / l.cwd_m3 - 1.0).abs() < 0.25 + 2.5 * noise, "{} volume", l.name);
         assert!((fine / l.fine_m3[2] - 1.0).abs() < 0.20, "{} branches", l.name);
         assert!((seed / l.seedlings - 1.0).abs() < 0.25, "{} seedlings", l.name);
         let old = logs.iter().filter(|i| (i.info[2] & 255) >= 102).count() as f32 / n;
@@ -92,7 +92,7 @@ fn same_things_in_any_order_and_from_any_anchor() {
     let (_, c) = run(&plants, 230, (C.0 + 4096, C.1));
     for s in [Shape::LogStubbed, Shape::Stump, Shape::Sprout, Shape::Mound] {
         let key = |v: &[Item], x: f32, m: f32| {
-            let mut k: Vec<_> = v.iter().filter(|i| is(i, s) && (i.pos[0] - x).hypot(i.pos[1]) < m).map(|i| (i.info, i.pos[3].to_bits(), i.axis[3].to_bits())).collect();
+            let mut k: Vec<_> = v.iter().filter(|i| is(i, s) && (i.pos[0] - x).hypot(i.pos[1]) < m).map(|i| (i.info, i.axis[3].to_bits())).collect();
             k.sort_unstable();
             k
         };

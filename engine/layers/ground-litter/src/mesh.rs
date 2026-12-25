@@ -380,18 +380,24 @@ fn sapling(m: &mut Mesh, g: &mut Rng, lod: usize) {
         }
     }
     m.band(0, 5, 4);
-    let whorls = [7, 5, 4][lod];
-    let per = [6, 5, 3][lod];
-    for k in 0..whorls {
-        let t = 0.10 + 0.82 * k as f32 / (whorls - 1) as f32;
-        let len = (1.0 - t).powf(0.75) * 0.98 + 0.10;
-        let turn = g.range(0.0, TAU);
-        for j in 0..per {
-            let a = turn + (j as f32 + g.range(-0.25, 0.25)) / per as f32 * TAU;
-            let l = len * g.range(0.75, 1.05);
-            let tip = vec3(t + 0.10 * (1.0 - t) * g.range(0.2, 1.2), a.cos() * l, a.sin() * l);
-            // fewer, wider sprays far away hide the same ground
-            blade(m, vec3(t, 0.0, 0.0), tip, (0.17 * (0.4 + 0.6 * len)) * [1.0, 1.25, 1.9][lod], 0.05, [3, 1, 1][lod], NEEDLES);
+    // branches climb the stem in loose whorls with single ones between, each a shoot with side
+    // shoots near the eye
+    let n = [34, 20, 11][lod];
+    for k in 0..n {
+        let t = 0.07 + 0.87 * ((k as f32 + g.range(-0.6, 0.6)) / n as f32).clamp(0.0, 1.0);
+        let len = ((1.0 - t).powf(0.8) * 0.95 + 0.07) * g.range(0.65, 1.1);
+        let a = k as f32 * 2.399_963 + g.range(-0.5, 0.5);
+        let out = vec3(0.0, a.cos(), a.sin());
+        let rise = 0.13 * len * g.range(0.1, 1.3);
+        let (from, tip) = (vec3(t, 0.0, 0.0), out * len + Vec3::X * (t + rise));
+        let w = 0.085 * (0.5 + 0.5 * len) * [1.0, 1.7, 3.0][lod];
+        blade(m, from, tip, w, 0.03, [3, 1, 1][lod], NEEDLES);
+        if lod == 0 && len > 0.3 {
+            let side = vec3(0.0, -out.z, out.y);
+            for (q, s) in [(0.35, 1.0), (0.45, -1.0), (0.65, 0.8), (0.72, -0.8)] {
+                let o = from + (tip - from) * q - Vec3::X * 0.03 * q * q;
+                blade(m, o, o + (out * 0.75 + side * s) * len * 0.36 * (1.25 - q) + Vec3::X * 0.02, w * 0.8, 0.02, 1, NEEDLES);
+            }
         }
     }
     blade(m, vec3(0.86, 0.0, 0.0), vec3(1.0, 0.03, 0.0), 0.10, 0.0, 1, NEEDLES);

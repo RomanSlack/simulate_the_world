@@ -19,3 +19,5 @@ forms = {
 for k, d in forms.items():
     m = d > 0
     print(k, "area", round(m.mean() * 3.2**2, 3), "reach", round(np.hypot(x, y)[m].max(), 3))
+    e = 0.05  # shaded rim, per unit of `lf_leaf` distance; the shader draws none past the tips
+    print("   rim", round(((d > -e) & ~m & (abs(x) < 1)).mean() * 3.2**2 / e, 2))

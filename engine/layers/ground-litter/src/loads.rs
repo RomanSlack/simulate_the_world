@@ -27,16 +27,17 @@ pub struct Load {
 pub const CLASS_CM: [(f32, f32); 5] = [(7.6, 12.7), (12.7, 22.9), (22.9, 38.1), (38.1, 53.3), (53.3, 76.0)];
 /// Log length by class, m, at probabilities 0, 0.25, 0.5, 0.75 and 1, one log one vote: the
 /// 637 logs measured end to end (2002 to 2006). The last value is set so the mean is the
-/// measured one (1.8, 2.8, 4.0, 5.7, 10.9 m).
+/// measured one (1.8, 2.8, 4.0, 5.7, 10.9 m) when the last quarter rises as a cube.
 pub const LENGTH_M: [[f32; 5]; 5] = [
-    [0.9, 0.9, 1.2, 2.1, 6.1],
-    [0.9, 1.2, 1.8, 3.4, 9.1],
-    [0.9, 1.5, 2.4, 4.0, 15.5],
-    [0.9, 1.8, 3.7, 6.7, 20.3],
-    [1.2, 4.0, 8.5, 18.3, 24.4],
+    [0.9, 0.9, 1.2, 2.1, 8.1],
+    [0.9, 1.2, 1.8, 3.4, 14.0],
+    [0.9, 1.5, 2.4, 4.0, 26.6],
+    [0.9, 1.8, 3.7, 6.7, 33.9],
+    [1.2, 4.0, 8.5, 18.3, 30.5],
 ];
-/// Small end over large end. FIA records the diameter where the transect crosses: in class 2 it
-/// averages 0.76 of the class middle, which a taper to one half gives.
+/// Small end over large end, but never thinner than 7.6 cm, where the inventory stops measuring.
+/// Of 0.50 to 0.70, one half fits the measured volumes best: 0.85 to 1.26 of them over the ten
+/// forest types, 1.05 on average.
 pub const SMALL_END: f32 = 0.5;
 
 pub const SPRUCE_FIR: usize = 0;

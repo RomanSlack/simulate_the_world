@@ -60,8 +60,10 @@ const MUSHROOM: Class = Class { shift: 10, slots: 1, reach_m: 14.0, salt: 0x6d73
 /// Largest reach: plants are needed this far out plus 25 m.
 pub const REACH_M: f64 = 130.0;
 
-/// Mean length of a 25 to 76 mm branch piece (m). Assumed.
+/// Branch pieces: mean length (m, assumed), thick end 30 mm x 2.4^u, thin end 0.55 of that. Their
+/// mean section (m2) turns the measured volume into a count.
 const BRANCH_M: f32 = 0.6;
+const BRANCH_M2: f32 = 0.785 * 0.0009 * 2.718 * 0.6175;
 /// Stumps per log over 22.9 cm. Assumed: most down trees snap at the root or uproot, and
 /// inventory plots do not count natural stumps.
 const STUMPS_PER_LOG: f32 = 0.35;
@@ -327,16 +329,16 @@ impl Ctx<'_> {
         let class = l.decay.iter().position(|&w| { u -= w; u < 0.0 }).unwrap_or(2);
         let decay = (class as f32 + r01(g[0] ^ 0x5bd1)) / 5.0;
         let shape = |d: f32| if d < 0.4 { Shape::LogSound } else if d < 0.7 { Shape::LogStubbed } else { Shape::LogSunken };
-        self.lying(c, &s, shape, log_size(l, g), SMALL_END, shed.bark, decay, true).into_iter().collect()
+        let size = log_size(l, g);
+        self.lying(c, &s, shape, size, SMALL_END.max(0.076 / size.0).min(1.0), shed.bark, decay, true).into_iter().collect()
     }
 
     fn branch(&self, c: &Class, s: Slot) -> Vec<Item> {
         let Some((shed, _)) = self.parent(&s) else { return Vec::new() };
-        if !s.there(LOADS[shed.load].fine_m(2) / BRANCH_M, self.drive(&s)) {
+        if !s.there(LOADS[shed.load].fine_m3[2] * 1e-4 / (BRANCH_M2 * BRANCH_M), self.drive(&s)) {
             return Vec::new();
         }
         let g = s.more(2);
-        // 25 to 76 mm where thickest, area-weighted middle 45 mm; length 0.3 to 0.9 m
         let d = 0.030 * (2.4f32).powf(r01(g[0]));
         self.lying(c, &s, |_| Shape::Branch, (d, BRANCH_M * (0.5 + r01(g[1]))), 0.55, shed.bark, 0.2 + 0.7 * r01(g[2]), false).into_iter().collect()
     }
@@ -432,6 +434,9 @@ impl Ctx<'_> {
         let g = s.more(2);
         let Some((p, n)) = self.normal(&s) else { return Vec::new() };
         let k = 0.75 + 0.5 * r01(g[0]);
+        if self.bins.hits([s.i, s.j], [s.i, s.j], self.units(0.25)) {
+            return Vec::new();
+        }
         // dry crumbs over moist: mountain soil, dry 0.089 / 0.059 / 0.036, paler with age
         let t = 1.0 + 0.5 * r01(g[1]);
         vec![self.item(c, Shape::Mound, p.as_vec3() - n * 0.01, 0.09 * k, n, [0.21 * k, 0.21 * k], [0.089 * t, 0.059 * t, 0.036 * t], g[2], r01(g[1]))]

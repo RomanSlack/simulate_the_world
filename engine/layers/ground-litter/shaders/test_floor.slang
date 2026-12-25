@@ -1,5 +1,4 @@
 // Test only: means of litter_floor() over a patch at a given pixel footprint.
-#include "procgen.slang"
 #include "litter_floor.slang"
 
 struct Case

@@ -189,8 +189,11 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
     float3 up = F.basis_u.xyz;
     float3 n = normalize(i.n);
     float3 view = normalize(-i.rel);
-    if (dot(n, view) < 0.0)
-        n = -n;
+    // Leaves have two sides. On round things a normal can only point away at the outline, where
+    // it is interpolated past it: bring it back to the edge.
+    float nv = dot(n, view);
+    if (nv < 0.0)
+        n = mat == NEEDLES || mat == LEAF || mat == PALE ? -n : normalize(n - view * nv);
     float3 R = p.rgb.rgb, T = float3(0.0, 0.0, 0.0);
     float bump = 0.0, deep = 0.0, gloss = 0.02;
     float open = 1.0;
@@ -220,8 +223,8 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
             float lies = saturate(dot(i.n, up)) * smoothstep(0.45, 0.95, decay);
             float duff = smoothstep(0.50, 0.62, noise3(o * 26.0, salt + 5u, foot * 26.0) + 0.45 * lies - 0.35);
             R = lerp(R, float3(0.120, 0.078, 0.047) * (0.6 + 0.8 * fine), duff * step(0.01, lies));
-            if (hp > 0.88)
-                R = lerp(R, float3(0.050, 0.066, 0.018) * (0.6 + 0.8 * furrow), smoothstep(0.55, 0.70, big + 0.25 * dot(i.n, up) * lies) * step(0.4, decay));
+            if (hp > 0.94)
+                R = lerp(R, float3(0.062, 0.066, 0.024) * (0.6 + 0.8 * furrow), smoothstep(0.55, 0.70, big + 0.25 * dot(i.n, up) * lies) * step(0.4, decay));
             // under side sees no sky
             open = 0.45 + 0.55 * saturate(0.75 + 0.75 * dot(i.n, up));
         }
