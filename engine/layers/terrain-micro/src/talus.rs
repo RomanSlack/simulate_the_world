@@ -115,6 +115,10 @@ fn unit(h: u32) -> f64 {
 fn key3(a: u32, b: u32, c: u32) -> u32 {
     hash(hash(a) ^ hash(b).rotate_left(13) ^ hash(c).rotate_left(7) ^ 0x51a7_e5e5)
 }
+fn knob(k: usize, or: f64) -> f64 {
+    static K: OnceLock<Vec<f64>> = OnceLock::new();
+    K.get_or_init(|| std::env::var("STW_FAN").map(|s| s.split(',').map(|x| x.parse().unwrap()).collect()).unwrap_or_default()).get(k).copied().unwrap_or(or)
+}
 fn ramp(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -275,7 +279,7 @@ impl Talus {
                             unit(r)
                         };
                         // tangent of the friction angle: 26 to 38 deg small, 20 to 32 deg blocks
-                        let mu = if big == 1 { 0.36 + 0.26 * u() } else { 0.49 + 0.28 * u() };
+                        let mu = if big == 1 { knob(1, 0.36) + knob(2, 0.26) * u() } else { 0.49 + 0.28 * u() };
                         let (mut px, mut py, mut e) = (x, y, 0.0f64);
                         let mut gone = false;
                         for _ in 0..220 {
@@ -288,7 +292,7 @@ impl Talus {
                             let q = fall.iter().position(|&f| f >= pick).unwrap_or(7);
                             let (a, b, l) = around[q];
                             // bounces cap the speed a stone can carry onto flatter ground
-                            e = (e + flat[k].0 - flat[((py + b) * w + px + a) as usize].0 - mu * l).min(if big == 1 { 7.0 } else { 3.0 });
+                            e = (e + flat[k].0 - flat[((py + b) * w + px + a) as usize].0 - mu * l).min(if big == 1 { knob(3, 7.0) } else { 3.0 });
                             if e < 0.0 {
                                 break;
                             }
@@ -296,6 +300,13 @@ impl Talus {
                             if (px - x).abs() >= REACH - 1 || (py - y).abs() >= REACH - 1 || px < 1 || py < 1 || px >= w - 1 || py >= w - 1 {
                                 gone = true;
                                 break;
+                            }
+                            let (ox, oy) = (px - N as i64 + 1, py - N as i64 + 1);
+                            let cos = flat[(py * w + px) as usize].1 as f64;
+                            if big == 0 && cos > 0.70 && knob(0, 0.0) > 0.0 && (0..M as i64).contains(&ox) && (0..M as i64).contains(&oy) {
+                                let k = oy as usize * M + ox as usize;
+                                dep[0][k] += (knob(0, 0.0) * give / WALKS as f64 * ramp(0.70, 0.78, cos)) as f32;
+                                from[k] = lith;
                             }
                         }
                         let (ox, oy) = (px - N as i64 + 1, py - N as i64 + 1);
@@ -328,8 +339,8 @@ impl Talus {
                     let bare = ramp(0.0, 0.45, f).max(if c.lith[k] == 1 { 0.45 } else { 0.0 });
                     // bare ground no steeper than loose rock lies: scree, or frost-shattered summits
                     let field = if c.lith[k] < 2 { 0.0 } else { 1.0 } * ramp(0.25, 0.75, f) * ramp(0.74, 0.82, cos);
-                    let small = (1.0 - (-3.2 * blur(&dep[0])).exp()) * (0.10 + 0.90 * bare);
-                    let big = (1.0 - (-2.4 * blur(&dep[1])).exp()) * (0.30 + 0.70 * bare);
+                    let small = (1.0 - (-3.2 * blur(&dep[0])).exp()) * (knob(4, 0.10) + (1.0 - knob(4, 0.10)) * bare);
+                    let big = (1.0 - (-2.4 * blur(&dep[1])).exp()) * (knob(5, 0.30) + (1.0 - knob(5, 0.30)) * bare);
                     let on = if lith >= 2 { 1.0 } else { 0.0 };
                     let small = (on * (small + 0.90 * field * (1.0 - small))) as f32;
                     let big = (on * big) as f32; // blocks only where a wall above can shed them
@@ -387,7 +398,8 @@ impl Talus {
         let drift = 0.6 * vnoise(face, i, j, 13, 0x77) + 0.4 * vnoise(face, i, j, 11, 0x78);
         let gather = 0.30 + 1.4 * ramp(0.25, 0.75, drift);
         let t = ramp(2.0, 7.0, k as f64);
-        let p = (APRON[k] * small * (1.0 - 0.75 * t) + TOE[k] * big * (0.25 + 0.75 * t)).min(most) * gather;
+        let coarse = if k >= 5 && knob(6, 0.0) > 0.0 { big } else { 1.0 };
+        let p = (APRON[k] * small * coarse * (1.0 - 0.75 * t) + TOE[k] * if k >= 6 { knob(7, 1.0) } else { 1.0 } * big * (0.25 + 0.75 * t)).min(most) * gather;
         // piles rise where the ground below them is covered
         let p = match storey(class).0 {
             0 => p,
@@ -661,6 +673,47 @@ mod tests {
         assert!(small.1 > 50.0 && big.1 > 50.0, "{small:?} {big:?}");
         assert!(big.0 > small.0 + 15.0, "mean runout small {small:?} big {big:?}");
         assert!(t.cover(1, at(-30.0), at(0.0)).0 < 0.05, "the cliff itself stays clean");
+    }
+
+    /// Stones roll over the upper part of a fan without stopping there, and still cover it: over
+    /// 90 % from wall foot to toe in the field (docs/research/talus-fans.md). Slopes by tenth of the
+    /// way as measured at the Sundial, 148 m long, under a 100 m wall, on ground mapped as soil.
+    #[test]
+    fn a_fan_is_covered_from_the_wall_down() {
+        const SLOPE: [f64; 10] = [35.0, 35.0, 35.0, 34.0, 31.0, 28.0, 26.0, 25.0, 22.0, 17.0];
+        let o = 1u64 << 31;
+        let foot: Vec<(f64, f64)> = SLOPE.iter().scan((0.0, 0.0), |p, s| {
+            let was = *p;
+            let (s, c) = s.to_radians().sin_cos();
+            *p = (p.0 + 14.8 * c, p.1 - 14.8 * s);
+            Some(was)
+        }).collect();
+        let (at_foot, end) = (foot.clone(), foot[9].0 + 14.0);
+        let height = move |i: u64| {
+            let x = (i as f64 - o as f64) * 0.00246;
+            if x < 0.0 {
+                return (-x * 1.73).min(100.0);
+            }
+            let k = foot.iter().rposition(|p| p.0 <= x).unwrap();
+            if x < end { foot[k].1 - (x - foot[k].0) * SLOPE[k].to_radians().tan() } else { foot[9].1 - 4.3 }
+        };
+        let ground: GroundFn = Arc::new(move |face, i, j, _| {
+            let p = |i: u64, j: u64| {
+                let (la, lo) = geodetic_from_normal(finest_to_normal(face, i, j));
+                geodetic_to_ecef(la, lo, height(i))
+            };
+            let n = (p(i + 512, j) - p(i - 512, j)).cross(p(i, j + 512) - p(i, j - 512)).normalize();
+            (height(i), if n.dot(finest_to_normal(face, i, j)) < 0.0 { -n } else { n })
+        });
+        let t = Talus::new(ground, Arc::new(move |_, i, _| if i < o { (1.0, 2) } else { (0.0, 0) }));
+        let cover: Vec<f64> = at_foot
+            .iter()
+            .zip(SLOPE)
+            .map(|(p, s)| (0..40).map(|v| t.cover(1, at(p.0 + 7.4 * s.to_radians().cos()), at(v as f64 * 5.0)).0).sum::<f64>() / 40.0)
+            .collect();
+        let most = cover.iter().copied().fold(0.0, f64::max);
+        eprintln!("stone cover by tenth {cover:.3?}");
+        assert!(most > 0.05 && cover.iter().all(|c| *c > 0.8 * most), "stones cover by tenth {cover:.2?}");
     }
 
     /// Blocks fall from something: a rocky crest with nothing above it holds frost-shattered
