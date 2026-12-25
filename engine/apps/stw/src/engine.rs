@@ -944,6 +944,10 @@ impl Engine {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
         }
         graph.add_pass(Box::new(TerrainBridge));
+        // The terrain's depth as blocks, so that plants behind a ridge are not drawn.
+        if d.grass {
+            stw_render_core::hiz::add_hiz(&mut graph, gpu, w, h);
+        }
         let wetland = wet_field.clone().map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();

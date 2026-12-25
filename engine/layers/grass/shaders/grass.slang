@@ -17,6 +17,7 @@
 
 #include "procgen.slang"
 #include "../../plant-motion/shaders/sway.slang"
+#include "../../render-core/shaders/hiz_test.slang"
 import planet_shape;
 
 static const uint BUCKETS = 4u;
@@ -48,7 +49,7 @@ struct Frame
     float4 debug; // xy: debug and legacy AA, z: forest floor study, w: anchor altitude
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
-    float4 snow;          // x: snow depth (m, ADR 0038); yzw unused
+    float4 snow;          // x: snow depth (m, ADR 0038); y: 1 if depth.hiz is built; zw unused
     float4 plant_snow;
     float4 bed[2];
     float4 trail[32];
@@ -110,6 +111,7 @@ struct Clump
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
 [[vk::binding(15, 0)]] StructuredBuffer<uint> tufts_ro; // grass.emergent, read by the ground between tufts
 [[vk::binding(16, 0)]] Texture2D<float2> far_ground; // 600 m window: height above the anchor, root exclusion
+[[vk::binding(17, 0)]] StructuredBuffer<uint> hiz; // render-core depth.hiz: this frame's terrain depth
 static const uint EMERGENT_N = 384u;
 static const float EMERGENT_CELL_M = 0.25;
 
@@ -477,6 +479,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             float4 cp = mul(fr.view_proj, float4(c, 1.0));
             float rr = reach * 1.2;
             bool vis = cp.w > -rr && cp.x > -cp.w - rr * 3.0 && cp.x < cp.w + rr * 3.0 && cp.y > -cp.w - rr * 3.0 && cp.y < cp.w + rr * 3.0;
+            // nothing the ground hides: its blades would all fail the depth test
+            vis = vis && !(alive && vis && fr.snow.y > 0.5 && hiz_hides(hiz, fr.view_proj, c, rr));
             if (alive && vis)
             {
                 // LOD and footprint prefilter (ADR 0010, v12): no element narrower than
@@ -637,14 +641,23 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
+    int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
+    float size = 1.0 + float(growth) * (.72 / 128.);
+    if (fr.snow.y > 0.5)
+    {
+        // bounds of wisp_vertex: its two species, longest fan or stalk, lean, foot and half width
+        uint4 ids = profiles[q].ids;
+        float2 a = species[ids.x].shape.xy, b = species[ids.z].shape.xy;
+        float len = 1.2 * size * max(max(a.x, a.y), max(b.x, b.y));
+        if (hiz_hides(hiz, fr.view_proj, pos + 0.5 * len * fr.basis_u.xyz, 0.85 * len + 0.35)) return;
+    }
     uint slot;
     InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
     if (slot >= CAPACITY) return;
-    int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
     uint pc = uint(clamp(int(patch8(absu, 0x3c5eu)) - 3 * growth / 4, 0, 255));
     Clump o;
     o.pos = float4(pos, fade);
-    o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint(1.0 + float(growth) * (.72 / 128.)));
+    o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint(size));
     clumps[3u * CAPACITY + slot] = o;
 }
 

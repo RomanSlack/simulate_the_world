@@ -626,7 +626,7 @@ impl Grass {
                 let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
                 [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
             },
-            snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
+            snow: [f.snow_depth_m.max(0.0), stw_render_core::hiz::enabled() as u32 as f32, 0.0, 0.0],
             plant_snow: f.plant_snow,
             bed: f.bed,
             trail,
@@ -942,6 +942,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             13 | 15 => r.binding(EMERGENT),
             14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
             16 => wgpu::BindingResource::TextureView(&views[6]),
+            17 => r.binding(stw_render_core::hiz::HIZ),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -956,7 +957,7 @@ fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 7] {
 
 impl Pass for PlacePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[], writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 5 }
+        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[stw_render_core::hiz::HIZ], writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 5 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
@@ -968,7 +969,7 @@ impl Pass for PlacePass {
             let mk = |p: &wgpu::ComputePipeline, wanted: &[u32]| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
             };
-            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13]), mk(&self.clamp, &[6]), mk(&self.clear, &[13]), mk(&self.place_far, &[0, 2, 5, 6, 16])];
+            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13, 17]), mk(&self.clamp, &[6]), mk(&self.clear, &[13]), mk(&self.place_far, &[0, 2, 5, 6, 7, 8, 16, 17])];
             self.bind = Some((ctx.generation, b));
         }
         let half = {
