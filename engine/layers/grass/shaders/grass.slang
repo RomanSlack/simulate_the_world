@@ -200,6 +200,8 @@ static const float3 SHRUB_REFL = float3(0.105, 0.092, 0.058);
 static const float WMIN_PX = 0.75;
 static const float WMIN_TIP_PX = 0.75;
 
+// Tufts whose whole height covers fewer pixels than this are not drawn.
+static const float TUFT_PX_MIN = 0.1;
 // Pixels per radian of a 40 degree lens at 2160 lines: blade budgets by distance hold up to here.
 static const float LENS_REF = 3000.0;
 
@@ -478,7 +480,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             float4 cp = mul(fr.view_proj, float4(c, 1.0));
             float rr = reach * 1.2;
             bool vis = cp.w > -rr && cp.x > -cp.w - rr * 3.0 && cp.x < cp.w + rr * 3.0 && cp.y > -cp.w - rr * 3.0 && cp.y < cp.w + rr * 3.0;
-            if (alive && vis)
+            // Seen from high above (the Dive) a whole tuft is far below a pixel.
+            if (alive && vis && reach * fr.anchor_rel.w > TUFT_PX_MIN * length(dl))
             {
                 // LOD and footprint prefilter (ADR 0010, v12): no element narrower than
                 // WMIN_PX. Thinned elements keep the clump's leaf area (Cook et al. 2007):
@@ -637,6 +640,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
     float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
+    if (fr.anchor_rel.w < TUFT_PX_MIN * length(pos)) return; // about 1 m tall
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
     uint slot;
     InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
