@@ -1,7 +1,7 @@
 // stw-flowers (flowers-0002): wildflowers near the eye as instanced generated geometry, beyond
 // as aggregated drifts from the same planet-fixed fields.
 //
-//   cull_cs    flowers.cull   frustum, distance fade by hash and level of detail per plant,
+//   cull_cs    flowers.cull   frustum, distance fade and gradual mesh change per plant (ADR 0193),
 //                             appended to one list per mesh
 //   plant_vs/fs flowers.draw  the plants, forward-shaded in terrain's convention into
 //                             app.surface_ldr, grass.surface and vis.depth (ADR 0101)
@@ -30,7 +30,7 @@ struct Frame
     float4 basis_e;
     float4 basis_n;
     float4 basis_u;
-    float4 sun;        // xyz unit sun (ECEF)
+    float4 sun;        // xyz unit sun (ECEF), w 1: plants change form gradually (ADR 0193)
     float4 sun_w;      // rgb terrain's direct weight S
     float4 sky_w;      // rgb terrain's sky weight K
     float4 l2f;        // anchor-local (east, north) metres -> finest units, row-major 2x2
@@ -73,6 +73,42 @@ float3 to_ecef(float3 l) { return F.basis_e.xyz * l.x + F.basis_n.xyz * l.y + F.
 float3 to_local(float3 v) { return float3(dot(v, F.basis_e.xyz), dot(v, F.basis_n.xyz), dot(v, F.basis_u.xyz)); }
 float explicit_weight(float d) { return 1.0 - smoothstep(F.lod.x, F.lod.y, d); }
 
+// ADR 0193: no plant changes in one frame. Each fades in over its own stretch of the hand-over
+// (from its hash), and between two meshes the organs of one leave while those of the other come,
+// each at its own hash: the summed cover stays, nothing depends on the screen or the frame.
+static const float FADE_BAND = 0.25;  // of the hand-over, one plant's fade
+static const float ORGAN_BAND = 0.35; // of a mesh change, one organ's fade
+static const float MESH_BAND = 0.32;  // octaves of size over which a plant changes its mesh
+static const float MESH_PX[3] = { 280.0, 95.0, 36.0 };
+
+// Opacity of the plant with hash u where the share w of all plants is drawn.
+float plant_opacity(float u, float w)
+{
+    return F.sun.w > 0.5 ? saturate((w * (1.0 + FADE_BAND) - u) / FADE_BAND) : u < w ? 1.0 : 0.0;
+}
+// Its mean over all u: what the plants cover of their full cover; the tint takes the rest
+// (twin: pass.rs plants_mean).
+float ramp_area(float x) { return x < FADE_BAND ? max(x, 0.0) * max(x, 0.0) / (2.0 * FADE_BAND) : x - 0.5 * FADE_BAND; }
+float plants_mean(float w)
+{
+    float t = w * (1.0 + FADE_BAND);
+    return F.sun.w > 0.5 ? ramp_area(t) - ramp_area(t - 1.0) : w;
+}
+// List entry: plant | mesh share << 18 | coarser of the two meshes << 24 | opacity << 25.
+uint pack_entry(uint plant, float share, bool coarser, float opacity)
+{
+    return plant | (uint(share * 63.0 + 0.5) << 18u) | (coarser ? 1u << 24u : 0u) | (uint(opacity * 127.0 + 0.5) << 25u);
+}
+float entry_opacity(uint e, uint slot, float r)
+{
+    float share = float((e >> 18u) & 63u) / 63.0;
+    float k = saturate((share * (1.0 + ORGAN_BAND) - r) / ORGAN_BAND);
+    if ((e & (1u << 24u)) != 0u)
+        k = 1.0 - k;
+    // both meshes keep their stems, so no flower floats
+    return (slot == 3u ? 1.0 : k) * float(e >> 25u) / 127.0;
+}
+
 // grass.surface g: the sun's part of a shade as the app's resolve expects it (sun_share in
 // app.slang), for a grey surface under this sun and sky. A luminance share of the coloured shade
 // left too much red in shadow. `direct` and `sky` are the shade's two parts before the light's
@@ -87,6 +123,20 @@ float sun_part(float3 direct, float3 sky)
 
 // ------------------------------------------------------------------ flowers.cull
 
+void add_plant(uint group, uint lod, uint entry)
+{
+    uint mesh = group * LODS + lod;
+    uint at;
+    InterlockedAdd(args[mesh * 5u + 1u], 1u, at);
+    if (at < CAP[lod])
+        visible[group * CAP_ALL + CAP_AT[lod] + at] = entry;
+    else
+    {
+        uint o;
+        InterlockedAdd(args[mesh * 5u + 1u], 0xffffffffu, o);
+    }
+}
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void cull_cs(uint3 id : SV_DispatchThreadID)
@@ -97,7 +147,8 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     float3 rel = F.anchor_rel.xyz + to_ecef(p.pos.xyz + float3(0.0, 0.0, 0.25));
     float3 loc = to_local(rel);
     float dh = length(loc.xy);
-    if (hashf(p.info.z) >= explicit_weight(dh))
+    float opacity = plant_opacity(hashf(p.info.z), explicit_weight(dh));
+    if (opacity < 1.0 / 128.0)
         return;
     float4 c = mul(F.view_proj, float4(rel, 1.0));
     float d = length(rel);
@@ -106,18 +157,24 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     float mx = c.w * 1.02 + 1.6;
     if (c.w < -0.6 || abs(c.x) > mx || abs(c.y) > mx + 1.0)
         return;
-    float j = 0.86 + 0.28 * hashf(p.info.z * 2654435769u);
-    uint lod = px * j > 280.0 ? 0u : px * j > 95.0 ? 1u : px * j > 36.0 ? 2u : 3u;
-    uint mesh = (p.info.x * VARIANTS + p.info.y) * LODS + lod;
-    uint at;
-    InterlockedAdd(args[mesh * 5u + 1u], 1u, at);
-    if (at < CAP[lod])
-        visible[(p.info.x * VARIANTS + p.info.y) * CAP_ALL + CAP_AT[lod] + at] = id.x;
-    else
+    px *= 0.86 + 0.28 * hashf(p.info.z * 2654435769u);
+    uint lod = px > MESH_PX[0] ? 0u : px > MESH_PX[1] ? 1u : px > MESH_PX[2] ? 2u : 3u;
+    // share of the finer mesh at the two nearest changes (0 or 1 away from them)
+    float up = lod > 0u ? saturate(log2(px / MESH_PX[lod - 1u]) / MESH_BAND + 0.5) : 0.0;
+    float down = lod < 3u ? saturate(log2(px / MESH_PX[lod]) / MESH_BAND + 0.5) : 1.0;
+    uint group = p.info.x * VARIANTS + p.info.y;
+    if (F.sun.w > 0.5 && up > 0.0)
     {
-        uint o;
-        InterlockedAdd(args[mesh * 5u + 1u], 0xffffffffu, o);
+        add_plant(group, lod - 1u, pack_entry(id.x, up, false, opacity));
+        add_plant(group, lod, pack_entry(id.x, up, true, opacity));
     }
+    else if (F.sun.w > 0.5 && down < 1.0)
+    {
+        add_plant(group, lod, pack_entry(id.x, down, false, opacity));
+        add_plant(group, lod + 1u, pack_entry(id.x, down, true, opacity));
+    }
+    else
+        add_plant(group, lod, pack_entry(id.x, 1.0, false, opacity));
 }
 
 // ------------------------------------------------------------------ flowers.draw
@@ -136,14 +193,15 @@ struct VOut
     float3 n : NORMAL;
     float3 rel : REL;
     float4 uva : UVA; // u, v, openness, height above the root
-    nointerpolation uint3 id : ID; // species, slot | random << 8, plant hash
+    nointerpolation uint4 id : ID; // species, slot | random << 8, plant hash, list entry
     float2 motion : MOTION; // NDC, this frame to the last (vis.motion)
 };
 
 [shader("vertex")]
 VOut plant_vs(VIn i, uint inst : SV_VulkanInstanceID)
 {
-    Plant p = plants[list[inst]];
+    uint entry = list[inst];
+    Plant p = plants[entry & 0x3ffffu];
     float cy = cos(p.pose.x), sy = sin(p.pose.x);
     float3 q = i.pos * p.pos.w;
     q.xy = float2(cy * q.x - sy * q.y, sy * q.x + cy * q.y);
@@ -174,7 +232,7 @@ VOut plant_vs(VIn i, uint inst : SV_VulkanInstanceID)
     o.n = to_ecef(n);
     o.rel = rel;
     o.uva = float4(i.uv, i.nrm.w, z);
-    o.id = uint3(p.info.x, i.mat, p.info.z);
+    o.id = uint4(p.info.x, i.mat, p.info.z, entry);
     return o;
 }
 
@@ -323,6 +381,9 @@ PlantTargets plant_fs(VOut i)
 {
     Species S = species[i.id.x];
     uint slot = i.id.y & 255u;
+    float opacity = entry_opacity(i.id.w, slot, float((i.id.y >> 8u) & 255u) / 255.0);
+    if (opacity < 1.0 / 255.0)
+        discard;
     float r0 = float((i.id.y >> 8u) & 255u) / 255.0;
     float hp = hashf(i.id.z * 747796405u);
     float3 R = S.rgbt[slot].rgb;
@@ -362,8 +423,8 @@ PlantTargets plant_fs(VOut i)
     float3 all = ds + F.sky_w.rgb * sky;
     PlantTargets o;
     o.motion = i.motion;
-    o.ldr = float4(all, 1.0);
-    o.surf = float4(1.0, sun_part(direct, sky), 0.0, 1.0);
+    o.ldr = float4(all, opacity);
+    o.surf = float4(1.0, sun_part(direct, sky), 0.0, opacity);
     return o;
 }
 
@@ -421,7 +482,7 @@ Targets drift_fs(FsIn i)
     float3 loc = to_local(p - F.anchor_rel.xyz);
     float3 rl = to_local(p);
     float d = length(p);
-    float far = (1.0 - explicit_weight(length(rl.xy))) * (1.0 - smoothstep(F.lod.z, F.lod.w, d));
+    float far = (1.0 - plants_mean(explicit_weight(length(rl.xy)))) * (1.0 - smoothstep(F.lod.z, F.lod.w, d));
     if (depth <= 0.0 || far <= 0.0 || trees_surface.Load(int3(px, 0)).a > 0.0)
         return o;
     float3 up = F.basis_u.xyz;

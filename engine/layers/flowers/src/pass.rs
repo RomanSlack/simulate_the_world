@@ -33,6 +33,7 @@ const R1_M: f32 = 58.0;
 /// Drifts fade out over this range (inside the 9 km bloom window).
 const FAR_M: [f32; 2] = [3200.0, 4200.0];
 const MAX_PLANTS: usize = 131_072;
+const _: () = assert!(MAX_PLANTS <= 1 << 18); // flowers.slang pack_entry
 /// List capacity per mesh and level (shader CAP, CAP_AT, CAP_ALL).
 const CAP: [u64; LODS] = [256, 2048, 8192, 32768];
 const CAP_AT: [u64; LODS] = [0, 256, 2304, 10496];
@@ -291,7 +292,8 @@ impl Flowers {
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
             anchor_rel: col(r, ppr),
             basis: [col(basis.x_axis, 0.0), col(basis.y_axis, 0.0), col(basis.z_axis, 0.0)],
-            sun: col(f.sun, 0.0),
+            // STW_FLOWERS_WHOLE=1: plants change form in one frame, as before ADR 0193
+            sun: col(f.sun, if std::env::var_os("STW_FLOWERS_WHOLE").is_some() { 0.0 } else { 1.0 }),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
             l2f: [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32],
@@ -538,5 +540,32 @@ impl Pass for DrawPass {
                 e.draw_indexed_indirect(&args, m as u64 * 20);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Twins of flowers.slang `plant_opacity` and `plants_mean` (ADR 0193).
+    const FADE_BAND: f64 = 0.25;
+    fn plant_opacity(u: f64, w: f64) -> f64 {
+        ((w * (1.0 + FADE_BAND) - u) / FADE_BAND).clamp(0.0, 1.0)
+    }
+    fn plants_mean(w: f64) -> f64 {
+        let area = |x: f64| if x < FADE_BAND { x.max(0.0).powi(2) / (2.0 * FADE_BAND) } else { x - 0.5 * FADE_BAND };
+        let t = w * (1.0 + FADE_BAND);
+        area(t) - area(t - 1.0)
+    }
+
+    /// The tint takes exactly what the fading plants leave, at every distance.
+    #[test]
+    fn plants_and_tint_cover_the_ground_once() {
+        assert!(include_str!("../shaders/flowers.slang").contains("FADE_BAND = 0.25;"));
+        for i in 0..=100 {
+            let w = i as f64 / 100.0;
+            let n = 20_000;
+            let mean = (0..n).map(|k| plant_opacity((k as f64 + 0.5) / n as f64, w)).sum::<f64>() / n as f64;
+            assert!((mean - plants_mean(w)).abs() < 1e-3, "{w}: {mean} {}", plants_mean(w));
+        }
+        assert_eq!((plants_mean(0.0), plants_mean(1.0)), (0.0, 1.0));
     }
 }
