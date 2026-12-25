@@ -260,7 +260,11 @@ impl NearPlacement {
             // Stragglers of the mixed-conifer belt in the oak, maple and aspen below and beside it.
             0.05 * smoothstep(1_650.0, 1_900.0, ground) * (1.0 - smoothstep(2_900.0, 3_200.0, ground))
         };
-        if cover < 0.01 {
+        // Low bushes and stunted trees rooted in the joints and hollows of bare rock, one here and
+        // one there: from the air they are the dark dots on every quartzite slab.
+        let crack = 0.6 * conc(2, 0.5) + 0.4 * pocket + 0.4 * ledge;
+        let bush = rock.is_some_and(|r| r.f > 0.25) && unit(h[2].rotate_left(11)) < 0.26 * smoothstep(-0.35, 0.55, crack) * (1.0 - steep / 3.0);
+        if cover < 0.01 && !bush {
             return None;
         }
         let (la, lo) = geodetic_from_normal(normal);
@@ -276,7 +280,8 @@ impl NearPlacement {
         // Young trees seed the band's fringe and fill its gaps.
         let fringe = suit > cut - 0.9 && steep < 0.5 && unit(h2[0].rotate_left(5)) < 0.45;
         let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
-        if !(banded || fringe || rooted && unit(h[2]) < 0.45) {
+        let tree = cover >= 0.01 && (banded || fringe || rooted && unit(h[2]) < 0.45);
+        if !(tree || bush) {
             return None;
         }
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
@@ -287,11 +292,12 @@ impl NearPlacement {
         let u = unit(h2[2]);
         let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
+        let height_m = if tree { height_m } else { 0.7 + 1.9 * u * u };
         // Species: spruce-fir high up, Douglas fir and white fir below, in patches.
         let high = if needle { group > 0.5 } else { ground > 2_700.0 };
         let second = 0.5 + 0.22 * noise[1] > unit(h[1]);
         // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly.
-        let dead = unit(h2[1].rotate_left(13)) < 0.015 + 0.2 * smoothstep(1.1, 1.9, noise[1]);
+        let dead = tree && unit(h2[1].rotate_left(13)) < 0.015 + 0.2 * smoothstep(1.1, 1.9, noise[1]);
         let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
         // bushy while short, broad at the bands' edges, slim inside
         let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
@@ -301,7 +307,8 @@ impl NearPlacement {
             cj: c[1],
             jit,
             height_m,
-            radius_m: crown_dims(if dead { &SNAG } else { &CONIFERS[species as usize] }, variant as u32, height_m).0,
+            // as wide as tall
+            radius_m: if tree { crown_dims(if dead { &SNAG } else { &CONIFERS[species as usize] }, variant as u32, height_m).0 } else { 0.5 * height_m },
             species,
             variant,
             fade: (h2[0] >> 8) as u8,
