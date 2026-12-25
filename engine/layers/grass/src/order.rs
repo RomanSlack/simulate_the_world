@@ -84,6 +84,55 @@ mod tests {
         }
     }
 
+    /// The order after one sort, and the instances drawn per bucket.
+    fn sort<const N: usize>(gpu: &GpuContext, lists: &[Vec<[f32; N]>; 4]) -> (Vec<u32>, Vec<u32>) {
+        let stride = N as u64 * 4;
+        let buf = |size, usage| gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let clumps = buf(BUCKETS * CAPACITY * stride, wgpu::BufferUsages::STORAGE);
+        let args = buf(BUCKETS * 36, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        for (b, c) in (0u64..).zip(lists) {
+            gpu.queue.write_buffer(&clumps, b * CAPACITY * stride, bytemuck::cast_slice(c.as_flattened()));
+            gpu.queue.write_buffer(&args, b * 16, bytemuck::cast_slice(&[6u32, c.len() as u32, 0, 0]));
+        }
+        let mut g = FrameGraph::new(gpu, 2);
+        let order = ClumpOrder::new(gpu, 1);
+        let out = order.order.clone();
+        g.add_pass(Box::new(Sort { order, clumps, args: args.clone() }));
+        g.run_frame(gpu).unwrap();
+        let read = |from: &wgpu::Buffer| -> Vec<u32> {
+            let to = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: from.size(), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            enc.copy_buffer_to_buffer(from, 0, &to, 0, from.size());
+            gpu.queue.submit([enc.finish()]);
+            to.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            bytemuck::cast_slice(&to.slice(..).get_mapped_range().expect("mapped")).to_vec()
+        };
+        let drawn = read(&args)[BUCKETS as usize * 4..].iter().skip(1).step_by(5).copied().collect();
+        (read(&out), drawn)
+    }
+
+    /// With more groups of blades than places the farthest go, never the blades at the camera.
+    #[test]
+    fn a_full_list_keeps_the_nearest() {
+        if std::env::var_os("STW_SKIP_GPU").is_some() {
+            return;
+        }
+        let gpu = GpuContext::headless().unwrap();
+        // clump k stands at 1 + k / 100 m and has 16 groups: 320,000 for 262,144 places
+        let c = (0..20_000).map(|k| [1.0 + 0.01 * k as f32, 0.0, 0.0, 5.0, f32::from_bits(128 << 8), 0.0, 0.0, 0.0]).collect();
+        let (all, drawn) = sort(&gpu, &[c, vec![], vec![], vec![]]);
+        assert_eq!(drawn, [CAPACITY as u32, 0, 0, 0]);
+        let mut groups = vec![0; 20_000];
+        for i in &all[..CAPACITY as usize] {
+            groups[(i & 0x3ffff) as usize] += 1;
+        }
+        // room for 16,384 clumps; clumps in the bin at the limit (0.35 %, 60 clumps) share it
+        assert!(groups[..16_300].iter().all(|&n| n == 16), "near clumps lost blades");
+        assert!(groups[16_470..].iter().all(|&n| n == 0), "far clumps took their places");
+        assert!(gpu.take_errors().is_empty());
+    }
+
     /// Every group of blades of every clump is drawn exactly once, and never one more than a bin (0.35%) farther after a nearer.
     #[test]
     fn clumps_are_drawn_far_to_near() {
@@ -92,9 +141,7 @@ mod tests {
         }
         let gpu = GpuContext::headless().unwrap();
         let counts = [700u32, 0, 5000, 60_001];
-        let buf = |size, usage| gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let clumps = buf(BUCKETS * CAPACITY * 32, wgpu::BufferUsages::STORAGE);
-        let args = buf(BUCKETS * 36, wgpu::BufferUsages::STORAGE);
+        let mut lists: [Vec<[f32; 8]>; 4] = Default::default();
         let mut dist = vec![Vec::new(); 4];
         let mut want = vec![Vec::new(); 4]; // every (clump, group of 8 blades)
         for b in 0..4u32 {
@@ -108,21 +155,9 @@ mod tests {
                     [0.6 * d, -0.8 * d, 0.0, 5.0, f32::from_bits(blades << 8), 0.0, 0.0, 0.0]
                 })
                 .collect();
-            gpu.queue.write_buffer(&clumps, u64::from(b) * CAPACITY * 32, bytemuck::cast_slice(&c));
-            gpu.queue.write_buffer(&args, u64::from(b) * 16, bytemuck::cast_slice(&[6u32, counts[b as usize], 0, 0]));
+            lists[b as usize] = c;
         }
-        let mut g = FrameGraph::new(&gpu, 2);
-        let order = ClumpOrder::new(&gpu, 1);
-        let out = order.order.clone();
-        g.add_pass(Box::new(Sort { order, clumps, args }));
-        g.run_frame(&gpu).unwrap();
-        let read = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: out.size(), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        enc.copy_buffer_to_buffer(&out, 0, &read, 0, out.size());
-        gpu.queue.submit([enc.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let all: Vec<u32> = bytemuck::cast_slice(&read.slice(..).get_mapped_range().expect("mapped")).to_vec();
+        let (all, _) = sort(&gpu, &lists);
         for b in 0..4 {
             let list = &all[b * CAPACITY as usize..][..want[b].len()];
             let mut seen = list.to_vec();

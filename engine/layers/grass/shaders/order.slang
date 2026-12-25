@@ -101,7 +101,12 @@ void order_scan_cs(uint3 gid : SV_GroupID, uint t : SV_GroupIndex)
         sum += bins[base + i];
     runs[t] = sum;
     GroupMemoryBarrierWithGroupSync();
-    sum = 0u;
+    // More groups than places: the first, farthest ones start below zero (they wrap, and
+    // order_place_cs skips them), so the blades at the camera keep theirs.
+    uint total = 0u;
+    for (i = 0u; i < 256u; i++)
+        total += runs[i];
+    sum = min(total, CAPACITY) - total;
     for (i = 0u; i < t; i++)
         sum += runs[i];
     for (i = 0u; i < RUN; i++)
@@ -111,7 +116,7 @@ void order_scan_cs(uint3 gid : SV_GroupID, uint t : SV_GroupIndex)
         sum += n;
     }
     if (t == 255u)
-        args[BUCKETS * 4u + gid.x * 5u + 1u] = min(sum, CAPACITY);
+        args[BUCKETS * 4u + gid.x * 5u + 1u] = sum;
 }
 
 [shader("compute")]
