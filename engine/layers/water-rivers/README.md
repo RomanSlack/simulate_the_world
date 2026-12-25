@@ -105,7 +105,8 @@ Rivers, creeks and marsh pools: `Rivers::in_water(p, margin)`, which is `distanc
 
 | User | Creeks, river, pools | Lakes |
 |---|---|---|
-| Tree map, near and far conifers | `in_water` 0.8 m, at the trunk, on rock too | community word only; alpine drops trees from 0.6 m under to 0.7 m over the level |
+| Tree map, near and far conifers | `in_water` 0.8 m, at the trunk, on rock too | community word only; alpine drops trees from 1.05 m under to 0.7 m over the level |
+| Tree islands and mountain willows (`apps/stw` alpine.rs) | `in_water` 0.8 m | from 1.05 m under to 0.7 m over the level |
 | Broadleaf trees | `in_water` 1.5 m, height is NaN | shore willows by level, 0.03 to 2.2 m above |
 | Near shrubs | `in_water` 0.6 m | community word only |
 | Far shrubs (`shrubs.surface`, beyond 110 to 160 m) | **none** | community word only |
