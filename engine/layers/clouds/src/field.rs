@@ -80,6 +80,9 @@ pub struct CloudField {
     pub puff_view: wgpu::TextureView,
     /// ADR 0098: terrain height over its surroundings (binding 38), 1 x 1 zero without the data.
     pub orography_view: wgpu::TextureView,
+    /// ADR 0183: simulated cloud water (binding 39), 1 voxel without the data.
+    pub library_view: wgpu::TextureView,
+    library: Option<[f32; 2]>,
     pub columns: wgpu::Texture,
     pub columns_view: wgpu::TextureView,
     pub tables: wgpu::Buffer,
@@ -141,6 +144,28 @@ impl CloudField {
             orography.size(),
         );
         let orography_view = orography.create_view(&Default::default());
+        let library = crate::library::Library::load();
+        let (wide, texels) = library.as_ref().map_or(([1, 1, 1], &[0u8][..]), |l| {
+            ([l.clouds * crate::library::SIDE, crate::library::AGES * crate::library::SIDE, crate::library::TALL], &l.texels[..])
+        });
+        let water = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("clouds.library"),
+            size: wgpu::Extent3d { width: wide[0], height: wide[1], depth_or_array_layers: wide[2] },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        gpu.queue.write_texture(
+            water.as_image_copy(),
+            texels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(wide[0]), rows_per_image: Some(wide[1]) },
+            water.size(),
+        );
+        let library_view = water.create_view(&Default::default());
         let columns = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("clouds.columns"),
             size: wgpu::Extent3d { width: NLON as u32, height: NLAT as u32, depth_or_array_layers: COLUMN_SLICES },
@@ -202,7 +227,10 @@ impl CloudField {
                 wgpu::Extent3d { width: NLON as u32, height: NLAT as u32, depth_or_array_layers: 1 },
             );
         }
-        let tables_data = table_floats(noise);
+        let mut tables_data = table_floats(noise);
+        if let Some(l) = &library {
+            tables_data.extend(&l.meta);
+        }
         let storage = |label: &str, size: u64| {
             dev.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -245,6 +273,8 @@ impl CloudField {
             noise_view,
             puff_view,
             orography_view,
+            library_view,
+            library: library.map(|l| [l.clouds as f32, l.voxel_m]),
             columns,
             columns_view,
             tables,
@@ -260,6 +290,9 @@ impl CloudField {
     /// Writes the per-frame parameter words: anchor (the camera) and time since the snapshot.
     pub fn write_params(&self, gpu: &GpuContext, anchor: DVec3, dt_s: f64, p: &CloudParams, noise: &CloudNoise) {
         let mut w = param_words(anchor, dt_s, (0, 0, NLAT, NLON), p, noise);
+        if let Some(l) = self.library {
+            w[13..15].copy_from_slice(&l.map(f32::to_bits));
+        }
         if self.upslope {
             // West and north tile edges in degrees, inflow altitude in metres.
             w[29..32].copy_from_slice(&[(-112.0_f32), 41.0, 1300.0].map(f32::to_bits));
@@ -301,6 +334,7 @@ impl CloudField {
             sampler(5),
             tex(37, wgpu::TextureViewDimension::D3),
             tex(38, wgpu::TextureViewDimension::D2),
+            tex(39, wgpu::TextureViewDimension::D3),
         ]
     }
 
@@ -315,6 +349,7 @@ impl CloudField {
             wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.column_sampler) },
             wgpu::BindGroupEntry { binding: 37, resource: wgpu::BindingResource::TextureView(&self.puff_view) },
             wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.orography_view) },
+            wgpu::BindGroupEntry { binding: 39, resource: wgpu::BindingResource::TextureView(&self.library_view) },
         ]
     }
 }

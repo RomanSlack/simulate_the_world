@@ -49,6 +49,118 @@ float cl_ridge(float3 o)
     return cl_orography.SampleLevel(cl_column_sampler, clamp(m / 1024000.0 + 0.5, 0.0005, 0.9995), 0.0);
 }
 
+// ADR 0183: simulated cumulus. R8 atlas, clouds along x, ages along y, 64 x 64 x 48 voxels each,
+// square root of cloud water. Behind cl_tables' last quantile table, 4 floats per cloud: radius,
+// height, water scale (g/m3 at 1), 0. Parameter 13: number of clouds, 14: voxel (m).
+[[vk::binding(39, CLOUDS_SET)]] Texture3D<float> cl_water;
+static const uint CL_TABLE_LIB = 8u + 7u * 1024u;
+static const float CL_LIB_N = 4096.0;     // cells along a cube face
+static const float CL_LIB_AGES = 8.0;
+static const float CL_LIB_LIFE = 960.0;   // s, 8 ages of 2 minutes
+static const float CL_LIB_SKIN = 0.13;    // edge of the visible cloud in sqrt water
+
+uint3 cl_pcg(uint3 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+float3 cl_unit(uint3 h) { return float3(h >> 8u) / 16777216.0; }
+
+// hz: height over the shared base. dcov: offset from the anchor on the coverage sphere, in the
+// moving air. air: the same point's own offset, for the fine puffs.
+float cl_library_sigma(ClLayer L, uint l, float hz, float3 dcov, float3 air, float fp)
+{
+    if (hz <= 0.0 || L.cc <= 0.0) return 0.0;
+    // Cube face and equal-angle cell of the air column.
+    float3 a = cl_pf3(0u);
+    float3 p = a * (CL_R_COV / length(a)) + dcov;
+    float3 m = abs(p);
+    uint face;
+    float2 g;
+    float3 au, av, an;
+    if (m.x >= m.y && m.x >= m.z) { face = p.x > 0.0 ? 0u : 1u; g = p.yz / m.x; au = float3(0, 1, 0); av = float3(0, 0, 1); an = float3(sign(p.x), 0, 0); }
+    else if (m.y >= m.z) { face = p.y > 0.0 ? 2u : 3u; g = p.xz / m.y; au = float3(1, 0, 0); av = float3(0, 0, 1); an = float3(0, sign(p.y), 0); }
+    else { face = p.z > 0.0 ? 4u : 5u; g = p.xy / m.z; au = float3(1, 0, 0); av = float3(0, 1, 0); an = float3(0, 0, sign(p.z)); }
+    static const float ANG = 1.57079632679 / CL_LIB_N;
+    float2 s = atan(g) / ANG + 0.5 * CL_LIB_N;
+    int2 c0 = int2(floor(s));
+    // Tangents (m per cell) of the cell axes, in 3D for the coverage lookup and in a flat frame.
+    float2 g1 = 1.0 + g * g;
+    float d2 = 1.0 + dot(g, g);
+    float inv = rsqrt(d2);
+    float3 u0 = (an + au * g.x + av * g.y) * inv;
+    float scale = CL_R_COV * ANG * inv;
+    float3 ta = (au - u0 * (g.x * inv)) * (scale * g1.x);
+    float3 tb = (av - u0 * (g.y * inv)) * (scale * g1.y);
+    float la = length(ta);
+    float3 ea = ta / la;
+    float3 eb = cross(u0, ea);
+    float2 fb = float2(dot(tb, ea), dot(tb, eb));
+    float thr = L.cc >= 1.0 ? -1e9 : cl_quantile(CL_TABLE_INV_CU, 1.0 - L.cc) + L.off.y;
+    uint oct = CL_OCT + l * 4u * CL_OCT_WORDS;
+    float thick = L.z1 - L.z0;
+    uint count = uint(cl_pf(13u));
+    float voxel = cl_pf(14u);
+    float water = 0.0;
+    float rise = 1000.0;
+    for (int k = 0; k < 9; k++)
+    {
+        int2 c = c0 + int2(k % 3 - 1, k / 3 - 1);
+        uint3 id = uint3(uint(c.x) + 8192u * uint(c.y), face + 8u * l, 183u);
+        float3 h0 = cl_unit(cl_pcg(id));
+        float2 cell = s - (float2(c) + h0.xy);
+        float2 x = float2(la * cell.x, 0.0) + fb * cell.y;
+        bool inside = all(c > 0) && all(c < int(CL_LIB_N) - 1);
+        if (inside && dot(x, x) < 1900.0 * 1900.0)
+        {
+            float t = cl_pf(15u) / CL_LIB_LIFE + h0.z;
+            float gen = floor(t);
+            float age = t - gen;
+            uint3 r1 = cl_pcg(uint3(id.x, id.y, 1000u + uint(int(gen))));
+            float3 h1 = cl_unit(r1);
+            float3 h2 = cl_unit(cl_pcg(r1));
+            uint n = min(uint(h1.x * float(count)), count - 1u);
+            float4 meta = float4(cl_tables[CL_TABLE_LIB + 4u * n], cl_tables[CL_TABLE_LIB + 4u * n + 1u], cl_tables[CL_TABLE_LIB + 4u * n + 2u], 0.0);
+            float size = 0.8 + 0.4 * h1.y;
+            float tall = size * min(1.0, 0.92 * thick / (meta.y * size));
+            if (dot(x, x) < meta.x * meta.x * size * size && hz < meta.y * tall)
+            {
+                // Is there convection at the cloud's own place?
+                float3 at = dcov - ta * cell.x - tb * cell.y;
+                float body = cl_octave(oct, at) + cl_octave(oct + CL_OCT_WORDS, at) - thr;
+                float live = min(1.6 * cl_smoothstep(-0.12, 0.2, body) - h2.x, 6.0 * min(age, 1.0 - age));
+                if (live > 0.0)
+                {
+                    float si, co;
+                    sincos(6.28318530718 * h1.z, si, co);
+                    float2 y = float2(co * x.x - si * x.y, si * x.x + co * x.y) / (size * voxel);
+                    if (h2.y < 0.5) y.x = -y.x;
+                    float z = hz / (tall * voxel);
+                    float f = age * (CL_LIB_AGES - 1.0);
+                    float f0 = min(floor(f), CL_LIB_AGES - 2.0);
+                    float3 uvw = float3((y.x + 32.0 + 64.0 * float(n)) / (64.0 * float(count)), (y.y + 32.0 + 64.0 * f0) / (64.0 * CL_LIB_AGES), clamp(z, 0.5, 47.5) / 48.0);
+                    float v = lerp(cl_water.SampleLevel(cl_column_sampler, uvw, 0.0), cl_water.SampleLevel(cl_column_sampler, uvw + float3(0.0, 1.0 / CL_LIB_AGES, 0.0), 0.0), f - f0);
+                    // A young, old or barely fed cloud is smaller, not paler.
+                    v = max(v - 0.5 * (1.0 - cl_smoothstep(0.0, 0.4, live)), 0.0);
+                    water += v * v * meta.z;
+                    rise = min(rise, 0.7 * meta.y * tall);
+                }
+            }
+        }
+    }
+    if (water <= 0.0) return 0.0;
+    float v = sqrt(water / 2.0);
+    // Below the solver's own detail: round puffs push the skin, only where there is a skin.
+    float skin = cl_smoothstep(0.0, 0.12, v) * (1.0 - cl_smoothstep(0.35, 0.75, v)) * cl_smoothstep(0.0, 250.0, hz);
+    if (skin > 0.0) v += skin * cl_puff_fine(l, air, fp) / 330.0;
+    if (v <= CL_LIB_SKIN) return 0.0;
+    cl_rise = saturate(hz / max(rise, 350.0));
+    return L.sig1 * (2.0 * v * v / 0.6) * cl_smoothstep(CL_LIB_SKIN, CL_LIB_SKIN + 0.10, v);
+}
+
 struct CloudCol
 {
     ClLayer L[3];

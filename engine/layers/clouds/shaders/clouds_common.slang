@@ -386,6 +386,26 @@ float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float f
     return tau * mask * cl_smoothstep(0.0, ramp, half_t - abs(h - center)) / (2.0 * half_t - ramp);
 }
 
+// Fine puffs only (200 to 12.5 m), in metres of push.
+float cl_puff_fine(uint l, float3 d, float fp)
+{
+    float3 mean = float3(cl_pf(CL_PUFF_MEAN), cl_pf(CL_PUFF_MEAN + 1u), cl_pf(CL_PUFF_MEAN + 2u));
+    float acc = 0.0;
+    [ForceUnroll]
+    for (uint k = 1u; k < 3u; k++)
+    {
+        float lam = k == 1u ? 200.0 : 25.0;
+        float3 w = float3(cl_weight(lam, fp), cl_weight(0.5 * lam, fp), k == 2u ? 0.0 : cl_weight(0.25 * lam, fp));
+        if (w.x > 0.0)
+        {
+            uint b = CL_OCT + (45u + 3u * l + k) * CL_OCT_WORDS;
+            float3 y = cl_pf3(b + 10u) + float3(dot(cl_pf3(b), d), dot(cl_pf3(b + 3u), d), dot(cl_pf3(b + 6u), d)) * cl_pf(b + 9u);
+            acc += dot(w * (cl_puff_tap(y) - mean), k == 1u ? CL_PUFF_AMP1 : CL_PUFF_AMP2);
+        }
+    }
+    return acc;
+}
+
 // Extinction of layer l at height h, offset o from the anchor, column offset dcov_geom
 // (early returns instead of `continue` in the caller's loop: with `continue`, the
 // Slang -> SPIR-V -> naga chain produced a loop that never advanced and hung the GPU;
@@ -474,6 +494,10 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 float fibre = saturate(0.42 + 2.6 * streak);
                 cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * fibre * fibre, thin);
             }
+        }
+        else if (cl_pf(13u) > 0.0)
+        {
+            cu = cl_library_sigma(L, l, h - L.z0, dcov_geom - shift, o - shift, fp);
         }
         else
         {

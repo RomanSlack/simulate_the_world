@@ -125,3 +125,6 @@ CloudSample cloud_density(float3 o, float fp)
     res.ice_fraction = sigma > 0.0 ? ice_acc / sigma : 0.0;
     return res;
 }
+
+// The simulated library (ADR 0183) needs a filtered volume: texture backend only.
+float cl_library_sigma(ClLayer L, uint l, float hz, float3 dcov, float3 air, float fp) { return 0.0; }

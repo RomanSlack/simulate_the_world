@@ -17,6 +17,7 @@ pub mod clipmap;
 pub mod density;
 pub mod field;
 pub mod gpu;
+pub mod library;
 pub mod metrics;
 pub mod noise;
 pub mod orography;
