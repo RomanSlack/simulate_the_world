@@ -175,15 +175,8 @@ fn below_eye_cloud(column: &stw_clouds::CloudColumn, params: &stw_clouds::CloudP
 /// plane. At the representative cloud height this leaves the sample fixed.
 /// On the ground the shadow travels with the sun between atlas refreshes.
 fn project_cloud_map(m: stw_clouds::shadow::SunMapping, up: DVec3, sun: DVec3, anchor: DVec3) -> CloudMapping {
-    let old_sun = m.axis_u.cross(m.axis_v);
-    let mu = sun.dot(up);
-    let old_mu = old_sun.dot(up);
-    if mu.min(old_mu) < 0.05 {
-        return CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m };
-    }
-    let project = |axis: DVec3| axis - up * (sun.dot(axis) / mu);
-    let centre = m.centre + old_sun * ((anchor - m.centre).dot(up) / old_mu);
-    CloudMapping { centre, axis_u: project(m.axis_u), axis_v: project(m.axis_v), half_m: m.half_m }
+    let m = m.turned(up, sun, anchor);
+    CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }
 }
 
 #[derive(Clone, Debug)]
@@ -1955,8 +1948,8 @@ impl Engine {
         // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for
         // A/B), and mean base and top of the clouds.
         let cloud_shade = self.clouds.as_ref().zip(column.as_ref()).filter(|_| !timed_deck && std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
-            let st = clouds.lock().unwrap();
-            let map = st.sun_map?;
+            let mut st = clouds.lock().unwrap();
+            let map = st.sun_map_at(cam.pos, col, cloud_time)?;
             let mut sums = [0.0; 3];
             for l in &col.layers {
                 let opacity = l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp());
