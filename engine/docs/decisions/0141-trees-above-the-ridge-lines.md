@@ -26,7 +26,7 @@ Four passes after the clouds and before the temporal filter (`stand/src/skyline.
    crest in its own column, so a tree is one shape. Where a crown is below a pixel, `veg_skyline`
    (ADR 0118) gives the mean opacity. Haze and the clouds in front are those of the crest's distance.
    The canopy there is uneven in height over about two pixels. Bare rock and ground above tree line
-   have no cover, so they stay bare.
+   have no cover, so they stay bare. The cover used is the lesser of the crest and the slope 12 rows below.
 4. `skyline_over`: blends over `color.hdr` by opacity, draws the trees' feet over the top three rows
    of their own ground (the clouds' rebuild leaves light of the sky there), and writes `trees_conifer.front_depth`
    (`vis.depth` with these trees in it), which the temporal filter now reprojects with.
@@ -52,8 +52,9 @@ Four passes after the clouds and before the temporal filter (`stand/src/skyline.
   temporal filter (depth of field, snowfall, sky visibility) still see what lies behind them.
 - The pass reads the stand shader, so a new binding of `stand.slang` must also go into the layout in
   `skyline.rs`. Bindings 30 to 36 of set 0 belong to `skyline.slang`.
-- Cost on a busy shared RTX PRO 4500: about half of the stand pass (vv014 p50 6.8 against 12.7 ms, vv009
-  10.2 against 20.9 ms). The card was full, so only the ratio means anything; an exclusive timing is due.
+- Cost, shared RTX PRO 4500, indicative, p50 against the stand pass: vv014 1.5 of 2.2 ms, ridge views 1.5 of
+  4.1 ms at a quieter moment; 0.24 to 0.67 of the stand over all runs. An exclusive timing on the
+  reference card is due before this is accepted.
 
 ## How we would know we were wrong
 
