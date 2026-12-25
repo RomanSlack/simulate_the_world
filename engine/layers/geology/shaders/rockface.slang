@@ -341,12 +341,13 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     qr.sub.y = (float(qj.p.y & 7) + qj.sub.y) * 0.125;
     qr.p.y = qj.p.y >> 3;
     float run = 0.0;
-    if (slab > 0.0) run += slab * crust_run(qr, fp);
-    if (slab < 1.0) run += (1.0 - slab) * crust_run(i.q_drip, fp);
+    if (stone) site.run = 0.0; // too short for water to gather
+    else if (slab > 0.0) run += slab * crust_run(qr, fp);
+    if (!stone && slab < 1.0) run += (1.0 - slab) * crust_run(i.q_drip, fp);
     // growth gathers in zones a few hundred metres wide (all that survives at 3 km), in stands,
     // along the runs and the joints, and leaves clean rock between
     float stand = 0.8 * n128.x + 1.2 * n32.x + 1.5 * n8.x + 1.9 * n2.x + n05.x + 1.5 * run;
-    float spread = RF_STAND * (4.33 + 3.61 * w2 * w2 + w05 * w05 + 2.25 * crust_run_var(fp));
+    float spread = RF_STAND * (4.33 + 3.61 * w2 * w2 + w05 * w05 + (stone ? 0.0 : 2.25 * crust_run_var(fp)));
     if (stone) { stand *= 0.5; spread *= 0.25; } // it rolled here: the place shaped only its youngest growth
     float lush = (stone ? 0.6 + 1.7 * past : 1.0) * exp(stand - spread) * (0.70 + 2.0 * edge_wet);
     // The crusts' colours are measured, the rock's hue is the end member's: turn the bare rock to
@@ -354,7 +355,9 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float3 y = float3(0.2126, 0.7152, 0.0722);
     float3 hue = pal.drawn / pal.mean * (dot(pal.mean, y) / dot(pal.drawn, y));
     col = crust(col * hue, tilt, site, i.q, n, fp, lush, run);
-    float3 mean = crust_mean(crust_site(lith, n, i.up, high, damp, 1.0 - RF_FRESH), pal.mean * hue);
+    CrustSite wide = crust_site(lith, n, i.up, high, damp, 1.0 - RF_FRESH);
+    if (stone) wide.run = 0.0;
+    float3 mean = crust_mean(wide, pal.mean * hue);
 
     RfOut o;
     o.refl = col * tone / (mean * 0.70);

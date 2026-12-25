@@ -15,6 +15,7 @@ OctaveSeed3 qz_seed(uint slot)
 }
 
 #include "quartzite.slang"
+#include "crust.slang"
 #include "rockface.slang"
 
 [shader("compute")]

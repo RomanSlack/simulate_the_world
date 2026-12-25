@@ -99,3 +99,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `moss-01-face-and-boulders.jpg`: before and after shared weathering (ADR 0146, Proposed): dark crust in stands, varnished faces and stains on a quartzite face at 20 m and on boulders. Blind reviews picked the new one at 20 m (clear) and on boulders (modest). Live engine, RTX PRO 4500.
+- `moss-02-far-views.jpg`: the same change at 200 m, vv014 and from the air: blind ties, the mean colour holds. Live engine, RTX PRO 4500.
