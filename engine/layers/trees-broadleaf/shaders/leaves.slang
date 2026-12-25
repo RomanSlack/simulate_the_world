@@ -27,7 +27,7 @@ struct LeafArch
     float4 box;     // xyz corner of the leaf box, w edge (archetype m)
     float4 crown_c; // xyz crown centre, w archetype height (m)
     float4 crown_r; // xyz crown radii, w species
-    uint4 range;    // x first leaf, y leaves, z twig length (m), w extinction per m (float bits)
+    uint4 range;    // x first leaf, y leaves, z length of a twig piece (m), w extinction per m (float bits)
     uint4 twigs;    // leafless crown: x first bare shoot, y shoots
 };
 
@@ -36,7 +36,7 @@ struct Spec
     float4 refl;  // upper side diffuse reflectance; w blade length (m)
     float4 under; // lower side; w blade width over length
     float4 trans; // transmittance; w widest point along the blade
-    float4 bark;
+    float4 bark;  // w stalk below the blade, over its length
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> fr;
@@ -50,7 +50,7 @@ struct VOut
     float3 n : NRM;                          // upper side normal (ENU)
     float3 wp : WP;                          // camera-relative ENU
     float2 blade : BLADE;                    // x across (-1 to 1), y along
-    nointerpolation float2 cut : CUT;        // outline of a near leaf: 0 kite to 1 blade with a stalk; widest point
+    nointerpolation float3 cut : CUT;        // outline of a near leaf: 0 kite to 1 blade with a stalk; widest point; foot of the stalk
     nointerpolation float4 light : LIGHT;    // sun transmission, sky access, scattered, resolved
     nointerpolation float3 tint : TINT;
     nointerpolation float4 fall_refl : FALL_REFL; // autumn reflectance; w: share turned
@@ -97,13 +97,12 @@ float cell_hash(float3 p, uint seed)
     return h01(uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u ^ seed);
 }
 
-// Leafless crowns: one bare shoot per record as three thin tapered quads turned to the eye (the
-// shoot and two side twigs), with the snow it holds on its upper side. CPU twin of the constants:
-// TWIG_* in ../src/pass.rs.
-static const float TWIG_M = 0.0045;
+// Leafless crowns: the twig pieces of the crown alone, each a thin ribbon turned to the eye, with
+// the snow it holds on its upper side. CPU twin of the constants: TWIG_* in ../src/pass.rs.
+static const float TWIG_M = 0.0045; // mean over the four thickness classes
 static const float TWIG_MIN_PX = 0.35;
 static const float TWIG_CASTER_M = 0.12;
-// Leaf optical depth to that of the bare shoots (projected area of 3 twigs over 11 leaves).
+// Leaf optical depth to that of the bare shoots (projected area of the twig pieces over that of the leaves).
 static const float BARE_DEPTH = 0.16;
 
 // Reflectance of last year's shoots: dead and bare twigs measure 0.157, 0.127, 0.098 (ECOSTRESS,
@@ -125,8 +124,7 @@ VOut bare_vs(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
     LeafArch a = archs[iarch];
     uint quad = vid >> 2u;
     uint corner = vid & 3u;
-    uint rank = quad / 3u;
-    uint part = quad % 3u;
+    uint rank = quad;
     uint4 rec = leaves[a.twigs.x + min(rank, a.twigs.y - 1u)];
     float scale = ipos.w;
     float2 rot = irot / max(length(irot), 1e-6);
@@ -149,20 +147,13 @@ VOut bare_vs(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
     float3 bi = cross(n, ta);
     float ang = float(rec.z & 255u) * (6.2831853 / 256.0);
     float3 dir = ta * cos(ang) + bi * sin(ang);
-    float len = asfloat(a.range.z) * (0.75 + 0.5 * h01(id + 21u));
-    // From the shoot's foot; side twigs leave it alternately at 30 to 60 degrees.
+    // Pieces join end to end into bent shoots: exact length, width by thickness class (leaves_vs).
+    float len = asfloat(a.range.z);
     float3 foot = lp - dir * (0.5 * len);
-    float wide = TWIG_M;
-    if (part > 0u)
-    {
-        float s = part == 1u ? 0.30 + 0.2 * h01(id + 23u) : 0.55 + 0.2 * h01(id + 25u);
-        foot += dir * (s * len);
-        float phi = 6.2831853 * h01(id + 27u) + (part == 1u ? 0.0 : 2.6);
-        float open = 0.55 + 0.5 * h01(id + 29u + part);
-        dir = normalize(dir * cos(open) + (n * cos(phi) + cross(n, dir) * sin(phi)) * sin(open));
-        len *= (part == 1u ? 0.62 : 0.42) * (0.7 + 0.6 * h01(id + 33u + part));
-        wide *= 0.8;
-    }
+    len *= scale;
+    float side = corner == 1u || corner == 2u ? 1.0 : -1.0;
+    float t = corner >= 2u ? 1.0 : 0.0;
+    float wide = 2.0 * (0.0036 - 0.00065 * (float(((rec.z >> 8u) & 255u) - 252u) + t));
     float3 axis = yaw(dir, rot);
     float3 base = yaw(foot * scale, rot) + ipos.xyz;
     float3 eye = caster ? fr.sun.xyz : -normalize(base + axis * (0.5 * len));
@@ -175,14 +166,12 @@ VOut bare_vs(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
     float speed0 = length(fr.plant_snow.yz);
     float held = fr.plant_snow.x * (1.0 - 0.7 * smoothstep(1.0, 9.0, speed0)) * (1.0 - 0.85 * fr.plant_snow.w);
     float level = saturate(1.0 - 1.15 * axis.z * axis.z);
-    float mine = saturate(1.4 * held - 0.8 * h01(id + 41u + part));
+    float mine = saturate(1.4 * held - 0.8 * h01(id + 41u));
     float bark_w = wide * area * grow;
     float snow_w = 1.3 * bark_w * mine * level * saturate(across.z * 1.6);
 
-    float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
-    float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.12);
     float half_w = 0.5 * (bark_w + snow_w);
-    float3 w = base + axis * (t * len) - float3(0.0, 0.0, 0.05 * len * t * t) + across * (side * half_w + 0.5 * snow_w * (t < 1.0 ? 1.0 : 0.0));
+    float3 w = base + axis * (t * len) + across * (side * half_w + 0.5 * snow_w);
 
     // Wind: the shoots ride on the crown's wood (layers/plant-motion), as the leaves do.
     float3 root = ipos.x * fr.enu_e.xyz + ipos.y * fr.enu_n.xyz + ipos.z * fr.enu_u.xyz;
@@ -196,7 +185,7 @@ VOut bare_vs(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
     float3 was = b.x * fr.enu_e.xyz + b.y * fr.enu_n.xyz + b.z * fr.enu_u.xyz;
     o.pos = float(rank) >= k || grow <= 0.0 ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));
     o.motion = object_motion(fr.view_proj, e, was);
-    o.cut = float2(0.0, 0.5);
+    o.cut = float3(0.0, 0.5, 0.0);
     o.fall_refl = float4(0.0);
     o.fall_trans = float3(0.0);
     o.wp = w;
@@ -274,7 +263,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float2 lod = leaf_lod(float(rank), k, full);
     float grow = lod.x, area = lod.y;
     float size = float((rec.z >> 8u) & 255u) / 128.0;
-    bool twig = ((rec.z >> 8u) & 255u) == 255u;
+    uint code = (rec.z >> 8u) & 255u;
+    bool twig = code >= 252u;
     float len = s.refl.w * size * sqrt(area) * grow * max(1.0, scale);
     bool gone = float(rank) >= k;
 
@@ -290,11 +280,11 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // (leaves_near_fs) on a wider kite that holds its rounded shoulders.
     float span = len / (max(length(yaw(lp * scale, irot) + ipos.xyz), 0.3) * fr.sun.w);
     float cut = twig || fr.leaf.y > 0.0 ? 0.0 : smoothstep(5.0, 12.0, span);
-    o.cut = float2(cut, s.trans.w);
+    o.cut = float3(cut, s.trans.w, -s.bark.w * cut);
 
     // Kite with a raised rim: corner 0 stalk, 1 right, 2 tip, 3 left.
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
-    float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : s.trans.w);
+    float t = corner == 0u ? o.cut.z : (corner == 2u ? 1.0 : s.trans.w);
     float half_w = 0.5 * s.under.w * lerp(1.0, CUT_W, cut);
     float fold = 0.25;
     // Wind (layers/plant-motion): the crown moves as its wood does, and each blade twists and
@@ -320,9 +310,10 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 q = qs[0];
     if (twig)
     {
-        // A bare shoot, 6 mm across, turned to the camera: a flat ribbon would vanish edge on.
-        // Fewer twigs are drawn wider, never longer, and a near one stays at least 0.7 pixels
-        // wide (up to 2 cm) so that it does not break up.
+        // A piece of a bare shoot, 7 mm across at the wood and 2 mm at the tip, turned to the
+        // camera: a flat ribbon would vanish edge on. Fewer twigs are drawn wider, never
+        // longer, and a near one stays at least 0.7 pixels wide, up to twice its width, so that it
+        // does not break up.
         if (fr.leaf.y == 0.0)
         {
             float3 view = yaw(yaw(lp * scale, irot) + ipos.xyz, float2(irot.x, -irot.y));
@@ -330,10 +321,12 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
             n = cross(along, across);
             n *= dot(n, view) > 0.0 ? -1.0 : 1.0;
         }
-        t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.65);
-        len = asfloat(a.range.z);
-        float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 0.010);
-        q = along * (t - 0.5) + across * (side * grow * max(min(0.0032 * area, 0.06), hair) / len);
+        side = corner == 1u || corner == 2u ? 1.0 : -1.0;
+        t = corner >= 2u ? 1.0 : 0.0;
+        len = asfloat(a.range.z) * scale;
+        float half_m = 0.0036 - 0.00065 * (float(code - 252u) + t);
+        float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 2.0 * half_m);
+        q = along * (t - 0.5) + across * (side * grow * max(min(half_m * area, 0.06), hair) / len);
         qs[1] = q;
     }
     float3 across_now = across * cos(twist.x) + n * sin(twist.x);
@@ -511,11 +504,11 @@ FsOut leaves_near_fs(VOut i, bool front : SV_IsFrontFace)
     // Half width of the kite at t, and of a blade with a rounded base, full shoulders and a
     // short tip above its stalk.
     float t = i.blade.y, x = abs(i.blade.x);
-    float kite = t < i.cut.y ? t / i.cut.y : (1.0 - t) / (1.0 - i.cut.y);
+    float kite = t < i.cut.y ? (t - i.cut.z) / (i.cut.y - i.cut.z) : (1.0 - t) / (1.0 - i.cut.y);
     float b = saturate((t - 0.15) / 0.85);
     float w = (i.cut.y - 0.15) / 0.85;
     float blade = b < w ? sqrt(saturate(b * (2.0 * w - b))) / w : 1.0 - pow((b - w) / (1.0 - w), 1.6);
-    float outline = max(blade, t < 0.2 ? 0.035 : 0.0) / CUT_W;
+    float outline = max(blade, t < 0.2 ? 0.03 : 0.0) / CUT_W;
     if (i.cut.x > 0.0 && x > lerp(kite + 0.02, outline, i.cut.x))
         discard;
     return leaves_fs(i, front);

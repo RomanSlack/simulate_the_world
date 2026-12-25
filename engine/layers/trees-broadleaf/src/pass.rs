@@ -65,9 +65,7 @@ const LEAVES_PER_PX2: f32 = 1.0;
 const CASTER_LEAF_M: f32 = 0.42;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
 const LEAF_LEVELS: usize = 14;
-/// Quads per bare shoot of a leafless crown: the shoot and two side twigs (leaves.slang).
-const TWIG_QUADS: u32 = 3;
-/// Thickness of a bare shoot (m), the least width it is drawn with (px) and in the sun map (m).
+/// Mean width of a leafless crown's twig pieces (m), the least width it is drawn with (px) and in the sun map (m).
 const TWIG_M: f32 = 0.0045;
 const TWIG_MIN_PX: f32 = 0.35;
 const TWIG_CASTER_M: f32 = 0.12;
@@ -551,7 +549,7 @@ impl TreesBroadleaf {
             let a = &c.arch;
             let range = (leaves.len() as u32, c.leaves.len() as u32);
             // The shoots alone, in the same random order, so a leafless crown pulls only them.
-            let bare = c.leaves.iter().filter(|l| (l.0[2] >> 8) & 255 == TWIG).copied();
+            let bare = c.leaves.iter().filter(|l| (l.0[2] >> 8) & 255 >= TWIG).copied();
             let first = range.0 + range.1;
             leaf_archs.push(LeafArchU {
                 origin: c.origin.extend(c.extent).to_array(),
@@ -653,10 +651,10 @@ impl TreesBroadleaf {
             .iter()
             .map(|s| {
                 let v = |c: [f32; 3], w| [c[0], c[1], c[2], w];
-                LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, 0.0) }
+                LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, s.leaf.petiole()) }
             })
             .collect();
-        let quads = leaf_ranges.iter().map(|r| r.1).chain(twig_counts.iter().map(|n| TWIG_QUADS * n)).max().unwrap_or(0);
+        let quads = leaf_ranges.iter().map(|r| r.1).chain(twig_counts.iter().copied()).max().unwrap_or(0);
         let leaf_idx: Vec<u32> = (0..quads).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k)).collect();
         let buf = |label: &str, data: &[u8], usage| dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: data, usage });
         let vbuf = buf("trees_broadleaf.vertices", bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
@@ -829,7 +827,6 @@ impl TreesBroadleaf {
                 trees.retain(|t| Some(t.species) != left);
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
-                let mut trees = trees;
                 if let Some(level) = lakes {
                     let t1 = std::time::Instant::now();
                     let w = crate::shore::willows(lat, lon, radius, &g, &level);
@@ -1040,7 +1037,7 @@ impl TreesBroadleaf {
             let (first, n) = st.leaves[arch];
             let range = if f.leaf_off {
                 let n = st.twigs[arch];
-                Range { first: 0, count: 6 * TWIG_QUADS * ((n >> level) + 1).min(n), base_vertex: 0 }
+                Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 0 }
             } else {
                 Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 }
             };

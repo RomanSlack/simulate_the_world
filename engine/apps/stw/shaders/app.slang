@@ -162,6 +162,16 @@ float stand_hides(float a, bool on_rock)
     return a > 0.0 ? saturate(a) : a < -3.5 ? 1.0 : on_rock ? saturate(-1.0 - a) : 0.0;
 }
 
+// Share of the grass canopy's pixel that is plants, as the blades it replaces covered it (their
+// drawn cover at 10, 30 and 90 degrees of view elevation, tools/handover-audit.py --only=grass).
+// Rain darkens the soil between them; without this the field went dark where the blades end.
+float canopy_plants(float3 p, float3 n)
+{
+    float d = length(p);
+    float mu = max(dot(n, -p / d), .05);
+    return smoothstep(22.0, 54.0, d) * (1.0 - exp(-(.36 + .24 * sqrt(max(1.0 - mu * mu, 0.0)) / mu)));
+}
+
 float4 slope_material(float3 pos, float footprint)
 {
     float2 uv = float2(2000, 1000) + float2(dot(pos, float3(.93007655, -.36528892, .00662825)),
@@ -383,7 +393,10 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 // faces is mostly snow too, brighter than the sky wherever the sun reaches it. Same split as
 // `sky_term_factor`, without its cap (red gains most, the sky holds least of it).
 static const float SNOW_COUNTRY = 0.55; // mean reflectance of the land around: snow 0.8, forest and cliffs in it (estimate)
-float3 snow_sky_factor(int2 px, float nu, float up_sun)
+// A slope turned from the sun looks at its own shadow first: the share of the ground it sees in
+// sun is sqrt(l^2 + 1) - l for a shadow l times the slope's height long (lane season-winter,
+// tested there as stw_snow_ice::sunlit_ground_share).
+float3 snow_sky_factor(int2 px, float nu, float3 n, float3 up)
 {
     if (rp.micro.z < 0.5 || rp.micro.w < 0.5)
         return sky_term_factor(px, nu, float3(0.8, 0.8, 0.8));
@@ -391,7 +404,10 @@ float3 snow_sky_factor(int2 px, float nu, float up_sun)
     float v0 = max(0.5 * (1.0 + nu), 0.05);
     float3 k = max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
     float3 walls = SNOW_COUNTRY * (rp.sun_w.rgb * sv.w + 0.5 * k) / k;
-    float3 field = SNOW_COUNTRY * (rp.sun_w.rgb * max(up_sun, 0.0) + k) / k;
+    float mu = max(dot(up, rp.sun.xyz), 0.0);
+    float3 nh = n - up * dot(n, up);
+    float l = max(0.0, -dot(nh, rp.sun.xyz)) / max(length(nh) * mu, 1e-3);
+    float3 field = SNOW_COUNTRY * (rp.sun_w.rgb * (mu * (sqrt(l * l + 1.0) - l)) + k) / k;
     return min((sv.z + max(v0 - sv.z, 0.0) * walls) / v0 + saturate(1.0 - v0) * field, 8.0);
 }
 
@@ -961,7 +977,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         c = lerp(c, ground, talus);
         rock_m *= 1.0 - talus;
         // beside a blade the depth normal is the blade's: no slope to read a sky share from
-        float3 sks = root_access * (by_blade ? float3(1.0) : snow_sky_factor(px, skyCos, dot(up, rp.sun.xyz)));
+        float3 sks = root_access * (by_blade ? float3(1.0) : snow_sky_factor(px, skyCos, ns, up));
         f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * sks) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
@@ -1002,7 +1018,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 den = s + k;
         float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
-        f_snow = select(den > 1e-6, (s * v + slope_sky(n, up) * root_access * (by_blade ? float3(1.0) : snow_sky_factor(px, dot(n, up), dot(up, rp.sun.xyz)))) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
+        f_snow = select(den > 1e-6, (s * v + slope_sky(n, up) * root_access * (by_blade ? float3(1.0) : snow_sky_factor(px, dot(n, up), n, up))) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
     }
     if (gb.r > 0.0)
     {
@@ -1114,7 +1130,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float wet = rp.shower.x * bare * root_access;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
-        exposed *= 1.0 - shrubCover;
+        exposed *= (1.0 - shrubCover) * (1.0 - grass_cov * canopy_plants(p, ns));
         float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
         int3 origin = int3(floor(rp.camera.xyz));
         float basin = 0.0;
@@ -1172,7 +1188,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.snow.z > 0.0)
     {
         float exposed = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
-        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        exposed *= 1.0 - grass_cov * canopy_plants(p, shading_normal(px, normalize(rp.camera.xyz + p)));
         outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * exposed);
     }
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
