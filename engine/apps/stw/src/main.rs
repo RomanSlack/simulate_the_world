@@ -15,7 +15,11 @@
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
-//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field]
+//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field|photo]
+//!     [--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
+//!     [--noise-nr B|off] [--lens-falloff K1|off]  (camera-optics-0015: the camera's photo signature, on by default;
+//!     `--clean-camera` turns it off for camera-neutral photo scoring, ADR 0035. `--look photo`:
+//!     a photographer's grade for shots to post, never scored)
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
@@ -722,7 +726,39 @@ impl Run {
                 highlight: [1.5, 5.5, 0.72],
                 ..stw_camera_optics::Look::AGX
             }),
-            Some(x) => panic!("--look off|agx|cinematic|wide|balanced|field, not {x}"),
+            Some("photo") => engine.exposure.look = Some(stw_camera_optics::Look::PHOTO),
+            Some(x) => panic!("--look off|agx|cinematic|wide|balanced|field|photo, not {x}"),
+        }
+        // camera-optics-0015: the camera's photo signature, on by default; each part has its own
+        // flag, `--clean-camera` turns all of them off (photo-matched scoring, ADR 0035).
+        if std::env::args().any(|a| a == "--clean-camera") {
+            engine.exposure.photo = stw_camera_optics::PhotoCamera::CLEAN;
+        }
+        let num = |flag: &str| -> Option<Vec<f64>> {
+            let a = std::env::args().skip_while(|a| a != flag).nth(1)?;
+            Some(if a == "off" { vec![0.0, 0.0] } else { a.split(',').map(|x| x.trim().parse().unwrap_or_else(|_| panic!("{flag} <number>|off"))).collect() })
+        };
+        if let Some(v) = num("--lens-psf") {
+            engine.exposure.photo.lens_sigma_px = v[0];
+        }
+        if let Some(v) = num("--chroma-psf") {
+            engine.exposure.photo.chroma_sigma_px = v[0];
+        }
+        if let Some(v) = num("--lateral-ca") {
+            assert!(v.len() == 2, "--lateral-ca R,B|off");
+            engine.exposure.photo.lateral_ca = [v[0], v[1]];
+        }
+        if let Some(v) = num("--glare") {
+            engine.exposure.photo.veiling_glare = v[0];
+        }
+        if let Some(v) = num("--sharpen") {
+            engine.exposure.photo.sharpen = v[0];
+        }
+        if let Some(v) = num("--noise-nr") {
+            engine.exposure.photo.noise_chroma = v[0];
+        }
+        if let Some(v) = num("--lens-falloff") {
+            engine.exposure.photo.lens_falloff = (v[0] != 0.0).then_some([v[0], 0.0, 0.0]);
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--look-wb").nth(1) {
             // Fraction of the white-balance gains the look applies (0 = daylight preset).
