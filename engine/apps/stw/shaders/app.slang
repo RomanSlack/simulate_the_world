@@ -75,7 +75,7 @@ float3 sun_height_k(float3 p)
 [[vk::binding(1, 0)]] Texture2D<float4> surface_ldr; // Rgba8UnormSrgb: loads as linear
 [[vk::binding(2, 0)]] Texture2D<float> vis_depth;    // reversed Z, 0 = nothing drawn
 [[vk::binding(7, 0)]] Texture2D<float> sun_vis;      // light.sun_vis (lighting-gi-0004)
-[[vk::binding(37, 0)]] Texture2D<float> far_crowns;  // light.far_crowns: the distant crowns' part of it (ADR 0170)
+[[vk::binding(45, 0)]] Texture2D<float> far_crowns;  // light.far_crowns: the distant crowns' part of it (ADR 0170)
 [[vk::binding(8, 0)]] Texture2D<float4> micro_surface;  // terrain_micro.surface: xyz normal (ECEF axes)
 [[vk::binding(9, 0)]] Texture2D<float4> micro_material; // terrain_micro.material: albedo ratio, sun factor (< 0: none)
 [[vk::binding(10, 0)]] Texture2D<float4> snow_surface;  // snow_ice.surface: cover x albedo x terrain weights, cover

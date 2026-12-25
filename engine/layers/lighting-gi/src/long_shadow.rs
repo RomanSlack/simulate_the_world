@@ -456,10 +456,17 @@ impl LongShadows {
         self.strength = (1.0 - (height - HEIGHT_M[0]) / (HEIGHT_M[1] - HEIGHT_M[0])).clamp(0.0, 1.0) as f32;
         self.ticks += 1;
         if let Some((_, rx)) = self.job.as_ref().filter(|j| self.ticks >= j.0 + APPLY_AFTER) {
-            let built = if self.deterministic { rx.recv().ok() } else { rx.try_recv().ok() };
-            if let Some(b) = built {
-                self.job = None;
-                self.show(gpu, b);
+            let built = if self.deterministic { rx.recv().map_err(|_| mpsc::TryRecvError::Disconnected) } else { rx.try_recv() };
+            match built {
+                Ok(b) => {
+                    self.job = None;
+                    self.show(gpu, b);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    eprintln!("lighting.long_shadow: a window's thread died, trying again");
+                    self.job = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
             }
         }
         if self.strength <= 0.0 || self.job.is_some() {
