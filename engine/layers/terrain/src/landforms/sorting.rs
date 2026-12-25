@@ -72,18 +72,26 @@ pub fn creek(area: f32, slope: f32) -> Stones {
 /// Till, unsorted: `old` 0 on the last glaciation's moraines, 1 on older ones.
 pub fn till(old: f32) -> Stones { Stones { d50: 0.18, sigma: 0.88, cover: 0.45 - 0.25 * old.clamp(0.0, 1.0) } }
 
-/// Ground where several landforms meet, by weight. Sizes mix as ratios, and the mix is wider than its
-/// parts. A form that says nothing (`d50` 0) does not count. `None` where nobody says anything.
-pub fn mix(parts: &[(f32, Stones)]) -> Option<Stones> {
+/// Ordinary soil on a slope, where no landform speaks: gravel and cobbles, more of them where it is steep.
+pub fn hillslope(slope: f32) -> Stones {
+    Stones { d50: 0.039, sigma: 1.53, cover: (0.023 + 0.162 * (100.0 * slope).max(1.0).ln()).min(0.70) }
+}
+
+/// Ground where landforms meet, by weight, with [`hillslope`] filling what they leave. Sizes mix as
+/// ratios, and the mix is wider than its parts. A form that says nothing (`d50` 0) does not count.
+/// The filling grows late (fourth power): talus still has its toe blocks where its relief fades out.
+pub fn mix(parts: &[(f32, Stones)], slope: f32) -> Stones {
+    let said = |p: &&(f32, Stones)| p.0 > 0.0 && p.1.d50 > 0.0;
+    let rest = (1.0 - parts.iter().filter(said).map(|p| p.0).sum::<f32>()).max(0.0).powi(4);
     let (mut w, mut m, mut v, mut c) = (0.0, 0.0, 0.0, 0.0);
-    for (k, s) in parts.iter().filter(|(k, s)| *k > 0.0 && s.d50 > 0.0) {
+    for (k, s) in parts.iter().filter(said).copied().chain([(rest, hillslope(slope))]) {
         let l = s.d50.ln();
         w += k;
         m += k * l;
         v += k * (s.sigma * s.sigma + l * l);
         c += k * s.cover;
     }
-    (w > 0.0).then(|| Stones { d50: (m / w).exp(), sigma: (v / w - (m / w) * (m / w)).max(0.0).sqrt(), cover: c / w })
+    Stones { d50: (m / w).exp(), sigma: (v / w - (m / w) * (m / w)).max(0.0).sqrt(), cover: c / w }
 }
 
 #[cfg(test)]
@@ -199,10 +207,27 @@ mod tests {
         let mut last = a.d50;
         for k in 0..=100 {
             let w = k as f32 / 100.0;
-            let d = mix(&[(1.0 - w, a), (w, b), (1.0, Stones { d50: 0.0, sigma: 0.0, cover: 0.0 })]).unwrap().d50;
+            let d = mix(&[(1.0 - w, a), (w, b), (1.0, Stones { d50: 0.0, sigma: 0.0, cover: 0.0 })], 0.2).d50;
             assert!(d <= last * 1.0001 && d > last * 0.98 && d >= b.d50 * 0.999);
             last = d;
         }
-        assert!(mix(&[]).is_none());
+        assert!((mix(&[], 0.2).d50 / hillslope(0.2).d50 - 1.0).abs() < 1e-5);
+        // The Sundial's last tenth, 17 degrees: the cone's relief weight is 0.47 there, its stones 0.37 m.
+        let toe = mix(&[(0.47, talus(Ground::Quartzite, foot_from_slope(0.306)))], 0.306);
+        assert!((toe.d50 / 0.37).ln().abs() < 1.5f32.ln(), "{toe:?}");
+        // One cone fading out downhill: never finer where it weighs more, no jump.
+        let at = |k: i32| mix(&[(k as f32 / 100.0, a)], 0.25).d50;
+        assert!((0..100).all(|k| at(k) < at(k + 1) * 1.0001 && at(k + 1) < 1.15 * at(k)));
+    }
+    /// Survey of stony colluvium (SSURGO, summed by band-30-10cm): 4.3 + 17.4 % finer than 75 mm,
+    /// 13.4 % to 250 mm, 3.3 % larger. Cover by slope: Simanton and Toy 1994, 40 % at 10 %, 62 % at 40 %.
+    #[test]
+    fn soil_on_slopes() {
+        let s = hillslope(0.10);
+        for (d, seen) in [(0.005, 0.888), (0.075, 0.435), (0.25, 0.086)] {
+            println!("colluvium over {d} m: {:.2} (survey {seen})", s.over(d) / s.cover);
+            assert!((s.over(d) / s.cover - seen).abs() < 0.12);
+        }
+        assert!((s.cover - 0.40).abs() < 0.02 && (hillslope(0.40).cover - 0.62).abs() < 0.02);
     }
 }
