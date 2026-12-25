@@ -34,13 +34,28 @@ Checked on the GPU (run, pod 5, RTX 3090, `clouds_bench shadow --fps`, clouds of
 | 64 deg, 60 frames/s | 1.2 s | 0.077 / 0.350 | 0.065 / 0.308 |
 | 13 deg, 24 frames/s | 13 s | 0.561 / 0.826 | 0.351 / 0.621 |
 
-What remains at low sun is the map's softness and clouds of other layers: over the valley at 21 UTC the cumulus moves at 10 m/s and the cirrus at 23 m/s, and one placement can follow only one of them. It follows the optical depth, so the cumulus.
+What remains at low sun is the softness of the map (measured before the finer footprint below) and clouds of other layers: over the valley at 21 UTC the cumulus moves at 10 m/s and the cirrus at 23 m/s, and one placement can follow only one of them. It follows the optical depth, so the cumulus.
 
 ## Width of the edges
 
 A cloud 1 km above the ground blurs its shadow by 9.3 m (the Sun's disc, 0.53 deg). Mol et al. 2023a read 40 to 60 m from their grid for cumulus based at 1,750 m, so most of the width is thin cloud at the rim, not the Sun. Mol et al. 2023b find about 50 m for the clear rim (both read).
 
-The width in the map is being measured (`shadow_truth`); first run, clouds of 21 UTC, Sun 45 deg: 90 m in the full march, 230 m in the map (median of 34 to 36 edges, 90% to 10%, run).
+Run on the CPU (`cargo run --release -p stw-clouds --example shadow_truth -- --snapshot FILE --el DEG --km 24`): four lines over the valley, clouds of 2012-06-25. "Truth" is a march of 10 m footprint averaged over the Sun's disc.
+
+| Map | 21 UTC, Sun 45 deg: median edge / mean light / mean error | 20 UTC, Sun 60 deg |
+|---|---|---|
+| Truth | 240 m / 0.763 / 0 | 170 m / 0.771 / 0 |
+| 94 m texel, 94 m footprint (before) | 290 m / 0.776 / 0.0165 | 220 m / 0.786 / 0.0185 |
+| **94 m texel, 47 m footprint (now)** | 300 m / 0.767 / 0.0066 | 170 m / 0.775 / 0.0072 |
+| 94 m texel, 23 m footprint | 300 m / 0.764 / 0.0046 | 170 m / 0.772 / 0.0059 |
+| 47 m texel, 47 m footprint | 230 m / 0.767 / 0.0057 | 160 m / 0.775 / 0.0054 |
+| 47 m texel, 23 m footprint | 230 m / 0.764 / 0.0035 | 170 m / 0.773 / 0.0036 |
+
+Only 16 to 22 edges per column, so the medians are rough: an earlier run over 48 km at 21 UTC gave 90 m for the truth and 230 m for the map of before. The mean error is the firmer number.
+
+- The footprint cost most of the accuracy, not the texel. Halving it took 60% off the error for 0.003 to 0.007 ms (`clouds.shadow` p50, RTX PRO 4500, shared).
+- A second, finer map is not worth its memory and time now: four times the texels would gain another 0.001 to 0.002.
+- The engine's clouds have wider rims than Mol et al. measured (40 to 60 m). That is a matter of the cloud shapes, not of the map.
 
 ## Who reads the shadow
 
