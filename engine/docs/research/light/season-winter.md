@@ -62,7 +62,7 @@ hits of 15 searches:
 
 Level snow under the engine's midday light (59,000 lx, reflectance 0.86) is 16,000 cd/m2, EV 17.0 for a
 reflected meter, so photographs hold it 1.7 to 2.1 stops over the meter's grey. `snow_metered`
-(camera-optics) keeps the reading 1.9 stops under the snow by day. Snow in Provo's shade reads red to blue
+(camera-optics) keeps the reading 1.7 stops under the snow by day. Snow in Provo's shade reads red to blue
 0.39 to 0.65 (bluest tenth). The Provo snow itself is slightly blue (b/g 1.10), the engine's is not (0.97).
 
 ## Sun and shade

@@ -75,8 +75,8 @@ impl ExposureProgram {
 
 /// How far sunlit snow sits above what the meter would make of it, in photographs: Provo,
 /// 2009-01-03 12:30 MST, sun 27 deg, two frames at EV100 14.93 and two at 15.26 (EXIF, no
-/// compensation), against snow of 17.0 under this light, so 1.7 to 2.1. The least of them leaves the snow at 0.7 of white, as
-/// in those frames.
+/// compensation), against snow of 17.0 under this light, so 1.7 to 2.1. The least of them leaves
+/// the snow at 0.7 of white, as in those frames.
 pub const SNOW_OVER_METER_EV: f64 = 1.7;
 /// Visible reflectance of the snow that rule is written for (three days old).
 const SNOW_REFLECTANCE: f64 = 0.86;
