@@ -299,7 +299,7 @@ pub fn sky_passes(gpu: &GpuContext, state: SharedSkyState) -> (SkyViewPass, Comp
     };
     let pipeline = compute(&module, "sky_view_main");
     let sh9_pipeline = compute(&gpu.shader_module("atmosphere.sky_sh9", spirv::SKY_SH9), "sky_sh9_main");
-    let ap_pipeline = compute(&module, "ap_volume_main");
+    let ap_pipeline = compute(&module, if std::env::var("STW_COST_OLD").unwrap_or_default().contains("froxel") { "ap_volume_old" } else { "ap_volume_main" });
     let sh_partials = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("atmosphere.sky.sh_partials"),
         size: SKY_VIEW_GROUPS as u64 * SKY_SH9_BYTES,
@@ -454,7 +454,7 @@ impl Pass for SkyViewPass {
         }
         c.set_pipeline(&self.ap_pipeline);
         c.set_bind_group(0, ba, &[]);
-        c.dispatch_workgroups(AP_SIZE, AP_SIZE, 1);
+        if std::env::var("STW_COST_OLD").unwrap_or_default().contains("froxel") { c.dispatch_workgroups(4, 4, 1) } else { c.dispatch_workgroups(AP_SIZE, AP_SIZE, 1) }
     }
 }
 

@@ -63,6 +63,8 @@ pub mod spirv {
     /// clouds_bench glue (resolve stand-in, non-finite counter); never used by the engine.
     pub const BENCH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bench.spv"));
     /// `clouds.shadow` (clouds-0016).
+    pub const SHADOW_OLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow_old.spv"));
+    pub const MARCH_OLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/march_old.spv"));
     pub const SHADOW: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow.spv"));
 }
 
@@ -908,9 +910,10 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         cache: None,
     });
     let composite = CompositePass { pipeline, layout: comp_layout, uniform, bind: None };
-    let shadow = crate::shadow::ShadowPass::new(gpu, state.clone());
-    let sky = crate::sky::SkyPass::new(gpu, state.clone());
-    vec![Box::new(BakePass { state }), Box::new(shadow), Box::new(march), Box::new(sky), Box::new(reconstruct), Box::new(composite)]
+    let old = std::env::var("STW_COST_OLD").unwrap_or_default();
+    let shadow: Box<dyn Pass> = if old.contains("shadow") { Box::new(crate::shadow_old::ShadowPass::new(gpu, state.clone())) } else { Box::new(crate::shadow::ShadowPass::new(gpu, state.clone())) };
+    let sky: Box<dyn Pass> = if old.contains("sky") { Box::new(crate::sky_old::SkyPass::new(gpu, state.clone())) } else { Box::new(crate::sky::SkyPass::new(gpu, state.clone())) };
+    vec![Box::new(BakePass { state }), shadow, Box::new(march), sky, Box::new(reconstruct), Box::new(composite)]
 }
 
 /// Names of the passes in `cloud_passes` order, for `FrameGraph::set_timing_group(name, TIMING_GROUP)`.

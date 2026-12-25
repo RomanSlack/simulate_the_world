@@ -21,7 +21,9 @@ pub mod metrics;
 pub mod noise;
 pub mod pass;
 pub mod shadow;
+mod shadow_old;
 pub mod sky;
+mod sky_old;
 pub mod snapshot;
 
 pub use density::{CloudParams, CloudSample, cloud_column, cloud_density};
