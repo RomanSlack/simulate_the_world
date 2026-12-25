@@ -153,7 +153,7 @@ Rules the implementation keeps (shader comments in `shaders/cull.slang`):
 
 ### Work counters (`counters`, off by default)
 
-`STW_COUNTERS=FILE.json` counts the work of every pass and writes one table over the last 64 frames when the graph finishes. It needs no quiet GPU: on a still camera the counts of two runs agree while shared timings do not. `python3 bench/counters.py A.json [B.json]` prints one table, or B against A.
+`STW_COUNTERS=FILE.json` counts the work of every pass and writes one table over the last 64 frames when the graph finishes. It needs no quiet GPU. Two runs of one still view gave equal vertex, triangle, compute, draw and dispatch counts; fragment counts of passes whose overdraw depends on draw order moved by up to 1.3% (`terrain.draw_forward`), so read smaller changes there as noise. `python3 bench/counters.py A.json [B.json]` prints one table, or B against A.
 
 - **Per pass** (p50, mean, max): vertex, fragment and compute shader invocations, triangles into and out of the clipper (Vulkan pipeline statistics), draws, dispatches, bytes uploaded, copied and cleared, attachment bytes (and the part that is loaded), target pixels, and the pass's own GPU ms (the switch turns `PerPass` timing on). **Per frame:** the sums, uploads made outside passes, and submits by layers.
 - **`null` means not known, never zero.** Without `PIPELINE_STATISTICS_QUERY` the five shader and clipper columns are `null` and the rest still counts.
