@@ -38,6 +38,7 @@ struct ResolveParams
     float4 block_local;
     float4x4 block_sun;
     float4x4 tree_sun;
+    float4x4 tree_far;
     float4 sky_lobe[9];
     float4 sky_rest;
     float4 roots[16];
@@ -116,6 +117,8 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(28, 0)]] SamplerState substrate_sampler;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
+[[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
+#include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
@@ -373,6 +376,35 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
+
+// grass.surface publishes the direct share of a shade as one luminance number. Shade is bluer than
+// sunlight, so recover the share per channel from the two sources' own colours.
+float3 sun_share(float g)
+{
+    const float3 luma = float3(0.2126, 0.7152, 0.0722);
+    float r = g / max(1.0 - g, 1e-3) * dot(rp.sky_w.rgb, luma) / max(dot(rp.sun_w.rgb, luma), 1e-6);
+    float3 a = rp.sun_w.rgb * r;
+    return a / max(a + rp.sky_w.rgb, 1e-6);
+}
+
+// Sun on a blade, and on the ground among blades near the eye. light.sun_vis traces one hard
+// ray from a surface a pixel or two wide, whose
+// depth normal is noise, so blades turned black at random. Tufts are porous: take the lit
+// fraction of the neighbourhood. Cloud and terrain shadows are smooth here and come through.
+float blade_sun(int2 px, float own, float dist)
+{
+    float sum = 0.0, best = own;
+    [unroll] for (int i = 0; i < 8; i++)
+    {
+        float a = 2.4 * i + .6;
+        float s = saturate(sun_vis.Load(int3(px + int2(round(float2(cos(a), sin(a)) * (1.6 + .5 * i))), 0)).x);
+        sum += s;
+        best = max(best, s);
+    }
+    // Far tufts are several pixels of one flat strip that shadows itself: only a shadow that
+    // covers the whole neighbourhood is real there.
+    return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist));
+}
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -393,7 +425,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // the tree is a separate surface, so we can keep short blockers.
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
-    float incident = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
+    float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    float own_sun = saturate(sun_vis.Load(int3(px, 0)));
+    float incident = (gb.r > 0.0 || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 0.5)
     {
@@ -418,6 +452,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // 4% umbra term as the leaf shader. Keep local occluders opaque.
     if (rp.substrate.w < 0.0)
         sunlight += incident * (.04 * high_cover);
+    // Past the sun map the ground takes the broadleaves' shadow from their coarser rings.
+    if (rp.tree_far[3][3] != 0.0)
+    {
+        float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
+        sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - smoothstep(.84, .998, max(m.x, m.y)));
+    }
     float litter;
     float root_access = root_sky(p, litter);
     if (rp.woodland_offset.w > .0)
@@ -425,14 +465,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.
-    float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
     // A covered pixel belongs to the blade. Do not run its pigment
     // through the rock unmix or relight it with a ground normal.
     if (gb.r >= 1.0 && rp.scale.w < 1.5)
     {
         float vis = rp.scale.w > .5 ? sunlight : 1.0;
         float3 blade = surface_ldr.Load(int3(px, 0)).rgb;
-        return float4(blade * lerp(root_access, vis, saturate(gb.g)) * rp.scale.rgb, 1.0);
+        return float4(blade * lerp(float3(root_access), float3(vis), sun_share(saturate(gb.g))) * rp.scale.rgb, 1.0);
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
@@ -457,7 +496,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (gb.r > 0.0)
             {
                 float share = saturate(gb.g / gb.r);
-                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(root_access, vis, share);
+                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(float3(root_access), float3(vis), sun_share(share));
                 lit = lerp(lit, blades, gb.r);
             }
             return float4(lit * rp.scale.rgb, 1.0);
@@ -561,6 +600,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
+            // Its pockets are ground, not canopy: the measured colour, until slopes' cover (ADR 0104)
+            // brings its own soil and brush here.
+            if (on_rock1)
+                mix.a_rest = rho;
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
@@ -871,15 +914,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
         {
             // The depth quad can span a needle and the meadow behind it.
             // Use the stored ground normal on both sides of the light ratio.
-            float3 s = rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0);
             float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up));
-            // The canopy knows how much of its shade is direct sun (grass.surface b); split
-            // its luminance that way and keep each light's own colour.
-            float3 yw = float3(.2126, .7152, .0722);
-            float share = saturate(gb.b / max(1.0 - gb.r, 1e-3));
-            float3 sun = s * (share / max(dot(s, yw), 1e-6));
-            float3 sky = k * ((1.0 - share) / max(dot(k, yw), 1e-6));
-            float3 g = (sun * v + sky * (slope_sky(ns, up) / max(k, 1e-6)) * skf) / max(sun + sky, 1e-6);
+            // grass.surface b is the direct share the canopy pass actually shaded with: its tuft
+            // shade must not darken the sky's part a second time.
+            float gs = saturate(gb.b / max(1.0 - gb.r, 1e-3));
+            // Under a blade's edge the depth is the blade's, so sky_vis there was traced from a
+            // normal without meaning and the ground beside every stem went black.
+            float3 gsky = gb.r > 0.0 ? float3(root_access) : skf;
+            float3 g = lerp(slope_sky(ns, up) * gsky / max(k, 1e-6), v, sun_share(gs));
             f = lerp(f, g, grass_cov);
         }
     }
@@ -904,7 +946,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float vb = rp.scale.w > 0.5 ? sunlight : 1.0;
         float share = saturate(gb.g / gb.r);
-        f = lerp(f, float3(1.0, 1.0, 1.0) * lerp(root_access, vb, share), saturate(gb.r));
+        f = lerp(f, lerp(float3(root_access), float3(vb), sun_share(share)), saturate(gb.r));
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out + spec;
@@ -962,11 +1004,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         if (on_rock1)
         {
-            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over rock
-            // filling the pixel (the stand solved them for the whole pixel's albedo):
-            // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
+            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over the ground,
+            // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
+            // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(c_rock * f_rock + snow_out + rock_spec, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;

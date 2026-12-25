@@ -435,7 +435,7 @@ impl Runoff {
                     (0, 0)
                 };
                 g.step(rain, spring, portion(self.loss));
-                if g.tick % (HZ * 5) == 0 {
+                if g.tick.is_multiple_of(HZ * 5) {
                     let b = &g.budget;
                     eprintln!(
                         "runoff: exported {:.3} g, lake concentration {:.3} g/L",
