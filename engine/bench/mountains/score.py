@@ -26,7 +26,8 @@ Scores (sRGB decoded to linear; Y = Rec. 709 luminance; L*, C* from CIELAB D65):
   contrast Y p95/p5 and std(Y)/mean(Y)
   chroma   mean C*ab, mean a*, b*
   relief   gully/rib contrast: std of the luminance band-pass (difference of box means at
-           4 and 16 px, and 16 and 64 px) over mean Y, plus the aligned structure correlation of
+           4 and 16 px, and 16 and 64 px, over region pixels only: sky in a box would score the
+           skyline as relief) over mean Y, plus the aligned structure correlation of
            the photo's and the render's band-pass on the region (do the same ribs light up?)
   haze     per distance bin (km, from the DEM ray-cast at the solved pose): mean Y, std(Y)/mean(Y),
            mean C*, both images
@@ -113,6 +114,18 @@ def region(view, photo_rgb):
     return M & ~wires, sky, wires
 
 
+def bandpass(Y, M, k0, k1):
+    """Box mean minus wider box mean on the region, both over region pixels only."""
+    m = M.astype(np.float64)
+    f = [np.divide(boxmean(Y * m, k), w, out=np.zeros_like(Y), where=M) for k in (k0, k1) for w in [boxmean(m, k)]]
+    return f[0] - f[1]
+
+
+def structure_corr(a, b):
+    """Correlation of two band-passes; 0 for a picture without any structure."""
+    return float(np.corrcoef(a, b)[0, 1]) if min(a.std(), b.std()) > 1e-9 else 0.0
+
+
 def stats(rgb, M, dist, bins):
     lin = srgb_to_lin(rgb.astype(np.float64))
     Y = lin @ np.array([0.2126, 0.7152, 0.0722])
@@ -125,7 +138,7 @@ def stats(rgb, M, dist, bins):
            "C_mean": C[M].mean(), "a_mean": a[M].mean(), "b_mean": b[M].mean()}
     bands = {}
     for k0, k1 in ((2, 8), (8, 32)):
-        bp = boxmean(Y, k0) - boxmean(Y, k1)
+        bp = bandpass(Y, M, k0, k1)
         bands[f"{2 * k0}-{2 * k1}px"] = bp
         out[f"relief_{2 * k0}_{2 * k1}px"] = bp[M].std() / y.mean()
     hz = []
@@ -188,7 +201,7 @@ def main():
     sp, bp = stats(ph, M, dist, bins)
     sr, br = stats(rd, M, dist, bins)
     ss = stats(shot, M, dist, bins)[0] if cast else sp
-    corr = {k: float(np.corrcoef(bp[k][M], br[k][M])[0, 1]) for k in bp}
+    corr = {k: structure_corr(bp[k][M], br[k][M]) for k in bp}
     # exposure: render / photo luminance on the photo's sky within 60 px above the region, where the
     # DEM sees no terrain either (geology-0008: vv009's whole frame is 0.75 of the photo's there)
     expo = None
