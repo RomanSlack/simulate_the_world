@@ -73,7 +73,7 @@ pub struct LitterFrame<'a> {
     pub day_of_year: u32,
     pub leaf_off: bool,
     pub snow_m: f32,
-    /// The plants standing within about 160 m on the camera's cube face, in any order, and a
+    /// The plants standing within about 380 m on the camera's cube face, in any order, and a
     /// number that changes when they do.
     pub plants: &'a Arc<Vec<Plant>>,
     pub plants_gen: u64,

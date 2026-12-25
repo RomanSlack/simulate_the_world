@@ -47,7 +47,8 @@ impl GroundLitter {
             self.generation += 1;
             let near = trees.near_plants(cam.pos, RADIUS_M).into_iter().filter_map(|(p, species, crown, stem)| {
                 let broad = &stw_trees_broadleaf::species::SPECIES;
-                let symbol = broad.get(species).map_or_else(|| stw_trees_conifer_stand::near::CONIFERS[species - broad.len()].symbol, |s| s.symbol);
+                // past the conifers comes the snag, which sheds nothing
+                let symbol = broad.get(species).map(|s| s.symbol).or_else(|| stw_trees_conifer_stand::near::CONIFERS.get(species - broad.len()).map(|s| s.symbol))?;
                 let k = key(p);
                 let units = |m: f32| (m * 458.0).round() as u32;
                 Some(Plant { i: k.i, j: k.j, crown_r: units(crown), stem_r: units(stem), shed: shed_of(symbol)? }).filter(|_| k.face == c.face)

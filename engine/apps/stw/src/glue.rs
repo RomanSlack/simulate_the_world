@@ -77,6 +77,7 @@ pub fn import_resources(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32
     // render-core's `vis::create_resources` makes `vis.depth` without COPY_DST; the bridge
     // copies terrain's depth into it, so the app imports its own (same name and format).
     graph.import_texture(VIS_DEPTH, texture(gpu, "vis.depth", w, h, wgpu::TextureFormat::Depth32Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST));
+    stw_render_core::taau::import_motion(graph, gpu, w, h);
     // COPY_DST: `render.taau` copies its resolved frame back into it.
     graph.import_texture(COLOR_HDR, texture(gpu, "color.hdr", w, h, wgpu::TextureFormat::Rgba16Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST));
     // RENDER_ATTACHMENT: grass (grass-0002) draws over it after the bridge.
@@ -99,7 +100,7 @@ impl Pass for TerrainBridge {
             name: "app.terrain_bridge",
             kind: PassKind::Copy,
             reads: &[stw_terrain::gpu::COLOR, stw_terrain::gpu::DEPTH],
-            writes: &[VIS_DEPTH, SURFACE_LDR],
+            writes: &[VIS_DEPTH, SURFACE_LDR, stw_render_core::taau::MOTION],
             max_dispatches: 0,
         }
     }
@@ -111,6 +112,20 @@ impl Pass for TerrainBridge {
         let enc = ctx.encoder();
         enc.copy_texture_to_texture(src_c.as_image_copy(), dst_c.as_image_copy(), size);
         enc.copy_texture_to_texture(src_d.as_image_copy(), dst_d.as_image_copy(), size);
+        // The terrain stands still; plants drawn after it write their own motion.
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("vis.motion clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: r.view(stw_render_core::taau::MOTION),
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
     }
 }
 
@@ -170,6 +185,7 @@ pub struct ResolveParams {
     pub runoff_n: [f32; 4],
     pub rain: [f32; 4],
     pub shower: [f32; 4],
+    pub alpine: crate::alpine::Frame,
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
@@ -195,8 +211,9 @@ pub const SUN_H_STEP_M: f64 = 250.0;
 /// depth-derivative normal), and ground detail applies only to the ground the canopy leaves
 /// uncovered.
 pub struct SurfaceResolve {
-    /// Litter field and its uniform (ground-litter; ADR proposed).
+    /// Litter field and its uniform (ground-litter, ADR 0147).
     litter: (wgpu::TextureView, wgpu::Buffer),
+    alpine: wgpu::TextureView,
     runoff: wgpu::TextureView,
     substrate: wgpu::TextureView,
     substrate_sampler: wgpu::Sampler,
@@ -227,7 +244,7 @@ pub struct SurfaceResolve {
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool, litter: Option<(wgpu::TextureView, wgpu::Buffer)>) -> Self {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool, litter: Option<(wgpu::TextureView, wgpu::Buffer)>) -> Self {
         let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
@@ -265,6 +282,7 @@ impl SurfaceResolve {
         });
         Self {
             litter,
+            alpine,
             runoff: runoff.unwrap_or(&substrate).create_view(&Default::default()),
             substrate: substrate.create_view(&Default::default()),
             no_far: substrate.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
@@ -323,6 +341,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     }
     if rock {
         v.extend([stw_geology::ROCK, stw_geology::ROCK_ALBEDO, stw_geology::ROCK_NORMAL]);
+        if !crate::blocks::enabled() && std::env::var("STW_TALUS").as_deref() != Ok("0") { v.push(stw_terrain_micro::TALUS_SUN); }
     }
     Box::leak(v.into_boxed_slice())
 }
@@ -401,20 +420,22 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
+                    wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.alpine) },
                     wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },
                     wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
                     wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&crate::blocks::STONE) { r.view(crate::blocks::STONE) } else { tr }
                     ) },
                     wgpu::BindGroupEntry { binding: 32, resource: wgpu::BindingResource::TextureView(
-                        if self.reads.contains(&crate::blocks::SUN_DEPTH) { r.view(crate::blocks::SUN_DEPTH) } else { &dv }
+                        if self.reads.contains(&crate::blocks::SUN_DEPTH) { r.view(crate::blocks::SUN_DEPTH) }
+                        else if self.reads.contains(&stw_terrain_micro::TALUS_SUN) { r.view(stw_terrain_micro::TALUS_SUN) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
-                    wgpu::BindGroupEntry { binding: 40, resource: self.litter.1.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 41, resource: wgpu::BindingResource::TextureView(&self.litter.0) },
+                    wgpu::BindGroupEntry { binding: 45, resource: self.litter.1.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 46, resource: wgpu::BindingResource::TextureView(&self.litter.0) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::far_shadow::FAR_SHADOW) { r.view(stw_trees_broadleaf::far_shadow::FAR_SHADOW) } else { &self.no_far }
                     ) },

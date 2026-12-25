@@ -46,6 +46,10 @@ stw-materials = { path = "../../layers/materials" }
 # Rock exposure (geology-0001), behind --rock.
 stw-geology = { path = "../../layers/geology" }
 stw-shrubs = { path = "../../layers/shrubs" }
+stw-flowers = { path = "../../layers/flowers" }
+stw-micro-plant = { path = "../../layers/micro-plant" }
+stw-wind = { path = "../../layers/wind" }
+stw-wetland = { path = "../../layers/wetland" }
 # Broadleaf trees placed by ecology (trees-broadleaf-0001), behind --trees.
 stw-trees-broadleaf = { path = "../../layers/trees-broadleaf" }
 stw-trees-conifer-stand = { path = "../../layers/trees-conifer/stand" }

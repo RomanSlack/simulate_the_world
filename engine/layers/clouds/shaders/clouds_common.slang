@@ -244,15 +244,28 @@ float cl_octave_raw(uint b, float3 d)
 }
 
 // Resolved coverage excess (noise.rs coverage_excess): all four octaves minus the threshold.
-float cl_cover_excess(uint l, float3 dcov, float fc, float2 off)
+// ADR 0111: below `floor_` the caller sees no cloud whatever the exact value, so the finer
+// octaves are fetched only while they could still lift the sum above it (|decoded texel| is at
+// most CL_N_MAX). Same sum in the same order where the value matters.
+static const float CL_N_MAX = 1.208; // noise.rs N_MAX = 128 / 106, rounded up
+float cl_cover_excess(uint l, float3 dcov, float fc, float2 off, float floor_)
 {
     if (fc <= 0.0) return -1e9;
     if (fc >= 1.0) return 1e9;
     uint base = CL_OCT + l * 4u * CL_OCT_WORDS;
-    float partial = 0.0;
-    for (uint k = 0u; k < 4u; k++)
-        partial += cl_octave(base + k * CL_OCT_WORDS, dcov);
-    return partial - (cl_inv_cdf(1.0 - fc) + off.y);
+    float thr = cl_inv_cdf(1.0 - fc) + off.y;
+    float a2 = cl_pf(base + 2u * CL_OCT_WORDS + 13u) * CL_N_MAX;
+    float a3 = cl_pf(base + 3u * CL_OCT_WORDS + 13u) * CL_N_MAX;
+    float a1 = cl_pf(base + CL_OCT_WORDS + 13u) * CL_N_MAX;
+    float partial = cl_octave(base, dcov);
+    float need = thr + floor_ - 1e-3;
+    if (partial + a1 + a2 + a3 < need) return -1e9;
+    partial += cl_octave(base + CL_OCT_WORDS, dcov);
+    if (partial + a2 + a3 < need) return -1e9;
+    partial += cl_octave(base + 2u * CL_OCT_WORDS, dcov);
+    if (partial + a3 < need) return -1e9;
+    partial += cl_octave(base + 3u * CL_OCT_WORDS, dcov);
+    return partial - thr;
 }
 
 // Billow displacement in metres (noise.rs billow).
@@ -323,6 +336,16 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
 {
     icef_l = 0.0;
     if (L.sigma_l <= 0.0) return 0.0;
+    if (l == 2u && L.cu > 0.0)
+    {
+        // The sheets up close are at most 2 km deep. Without the same bound the unresolved
+        // form fills the whole ice layer (often 4 to 8 km) and stands as walls on the
+        // horizon. Wider footprints keep a depth their march steps can find.
+        float deep = L.z1 - L.z0;
+        float d = min(deep, max(2000.0, 2.0 * fp));
+        L.z1 = L.z0 + d;
+        L.sigma_l *= deep / d;
+    }
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
@@ -360,27 +383,37 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         // at quarter and three-quarter height so each keeps its bandwidth.
         float3 adv = L.d + L.shear * (l == 0u ? 0.0 : 90.0 * (hn - 0.5));
         float3 slip = L.shear * (0.25 * cl_pf(15u));
-        float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off);
-        float b = cl_erosion(l, o - adv + slip, fp) - 1.0;
-        float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
-        // A local, wind-sheared cloud top inside the sounding's upper bound.
-        // Compress the profile and compensate the shorter optical path.
-        float coarse;
-        float billow = cl_billow(l, o - adv - slip, fp, coarse);
-        float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
-        float depth = cl_smoothstep(0.08, 1.18, ex);
-        float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
-        // Thick cores condense lower. Filtered 3D billows leave ragged shreds
-        // below the main deck. Bound the base so the two ramps cannot overlap.
-        float base = clamp(0.16 * (1.0 - depth) - 0.55 * relief - 0.20 * b, 0.0, min(0.22, cap - 0.235));
-        float rim = cl_smoothstep(base, base + 0.15, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
-        float gain = CL_PROFILE_INTEGRAL / (cap - base - 0.1175);
-        strat = lerp(strat, L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b), cold);
+        float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off, -0.75);
+        // Erosion moves the edge by at most 0.58: no cloud below -0.75 (ADR 0111).
+        if (ex <= -0.75) strat *= 1.0 - cold;
+        else
+        {
+            float b = cl_erosion(l, o - adv + slip, fp) - 1.0;
+            float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
+            float deck = 0.0;
+            if (mask > 0.0) // no cloud: skip the eight billow fetches (ADR 0111)
+            {
+                // A local, wind-sheared cloud top inside the sounding's upper bound.
+                // Compress the profile and compensate the shorter optical path.
+                float coarse;
+                float billow = cl_billow(l, o - adv - slip, fp, coarse);
+                float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
+                float depth = cl_smoothstep(0.08, 1.18, ex);
+                float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
+                // Thick cores condense lower. Filtered 3D billows leave ragged shreds
+                // below the main deck. Bound the base so the two ramps cannot overlap.
+                float base = clamp(0.16 * (1.0 - depth) - 0.55 * relief - 0.20 * b, 0.0, min(0.22, cap - 0.235));
+                float rim = cl_smoothstep(base, base + 0.15, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
+                float gain = CL_PROFILE_INTEGRAL / (cap - base - 0.1175);
+                deck = L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b);
+            }
+            strat = lerp(strat, deck, cold);
+        }
     }
     float cu = 0.0;
     if (wcu > 0.0)
     {
-        float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
+        float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off, l == 2u ? -0.12 : -0.25);
         if (l == 2u)
         {
             cu = cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, L.tau);
@@ -409,25 +442,28 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     return v;
 }
 
-// Height above the ellipsoid of the point at offset o from the anchor: normal-section
-// sphere of the anchor in the direction of o (gpu.rs precision scheme).
+// Height above the WGS84 ellipsoid of the point at offset o from the anchor a, from the
+// ellipsoid's own quadric (audit-sky). With M = diag(1/A^2, 1/A^2, 1/B^2), Q = p.M.p - 1 and
+// s = sqrt(1 + Q), p / s lies on the ellipsoid and h = (s - 1) s / |M p| to within a
+// millimetre below 20 km. Q is expanded about the anchor (its own Q comes from f64), so
+// nothing cancels near the camera. A sphere fitted at the anchor was off by 0.1 km at
+// 1,400 km of arc and by 13 km near the disc edge seen from 10,000 km.
+static const float CL_WGS84_A = 6378137.0;
+static const float3 CL_WGS84_M = float3(1.0, 1.0, 1.00673949674); // (1, 1, (A/B)^2)
+
+// h from Q and m2 = A^2 |M p|^2.
+float cl_quadric_h(float q, float m2)
+{
+    return CL_WGS84_A * q * sqrt((1.0 + q) / m2) / (1.0 + sqrt(1.0 + q));
+}
+
 float cl_height(float3 o)
 {
-    float3 up = cl_pf3(3u);
-    float3 ea = cl_pf3(6u);
-    float3 na = cl_pf3(9u);
-    float h_a = cl_pf(12u);
-    float mr = cl_pf(13u);
-    float nr = cl_pf(14u);
-    float oe = dot(o, ea);
-    float on = dot(o, na);
-    float ou = dot(o, up);
-    float hz2 = oe * oe + on * on;
-    float rho = hz2 > 0.0 ? mr * nr * hz2 / (on * on * nr + oe * oe * mr) : mr;
-    float r0 = rho + h_a;
-    float oo = dot(o, o);
-    float rr = sqrt(r0 * r0 + 2.0 * r0 * ou + oo);
-    return h_a + (2.0 * r0 * ou + oo) / (rr + r0);
+    float3 a = cl_pf3(0u) / CL_WGS84_A;
+    float3 d = o / CL_WGS84_A;
+    float3 md = d * CL_WGS84_M;
+    float3 mp = a * CL_WGS84_M + md;
+    return cl_quadric_h(cl_pf(12u) + 2.0 * dot(a, md) + dot(d, md), dot(mp, mp));
 }
 
 // Column-point offset from the anchor's: R_COV (p/|p| - a/|a|), cancellation free.

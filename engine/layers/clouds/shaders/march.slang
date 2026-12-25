@@ -451,19 +451,19 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     uint n = uint(ceil(steps));
     float k = log(1.0 + len / base);
     float ek = len / base;
-    LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
+    // The column's lighting is evaluated at its first lit sample: most steps of most rays are
+    // clear air, and a distant ray refetches its column every step (ADR 0111).
+    LightCol lc = {};
+    bool lc_ok = false;
     float c_at = ta;
     // clouds-0011: cl_height along this ray from per-ray constants (no parameter loads per
-    // sample): the normal-section sphere radius depends on the direction only.
-    float3 up = cl_pf3(3u);
-    float de = dot(dir, cl_pf3(6u));
-    float dn_ = dot(dir, cl_pf3(9u));
-    float du = dot(dir, up);
-    float h_a = cl_pf(12u);
-    float mr = cl_pf(13u);
-    float nr = cl_pf(14u);
-    float hz2 = de * de + dn_ * dn_;
-    float r0 = (hz2 > 0.0 ? mr * nr * hz2 / (dn_ * dn_ * nr + de * de * mr) : mr) + h_a;
+    // sample): its Q and |M p|^2 are quadratics in t (in units of the equatorial radius).
+    float du = dot(dir, cl_pf3(3u));
+    float3 ha = cl_pf3(0u) / CL_WGS84_A;
+    float3 hma = ha * CL_WGS84_M;
+    float3 hmd = dir * CL_WGS84_M;
+    float3 hq = float3(cl_pf(12u), 2.0 * dot(ha, hmd), dot(dir, hmd));
+    float3 hm = float3(dot(hma, hma), 2.0 * dot(hma, hmd), dot(hmd, hmd));
     float prev_sig = 0.0;
     float t_prev = ta;
     float refine = 0.0;
@@ -508,7 +508,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 if (abs(t - c_at) > max(max(cf.light.w, dt), cf.light2.w * t))
                 {
                     c = cl_column(p);
-                    lc = light_col(p, c, cos_s, e_sky_cam);
+                    lc_ok = false;
                     c_at = t;
                 }
                 fp = t * pa;
@@ -532,8 +532,8 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0;
         if (do_sample)
         {
-            float qs = ts * (2.0 * r0 * du + ts);
-            hs = h_a + qs / (sqrt(r0 * r0 + qs) + r0);
+            float tq = ts / CL_WGS84_A;
+            hs = cl_quadric_h(hq.x + tq * (hq.y + tq * hq.z), hm.x + tq * (hm.y + tq * hm.z));
             sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
         }
         // 3. what it means, and the lit sample if any
@@ -620,6 +620,11 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             lh = h_sig;
             sig_next = sig;
             step_done = true;
+        }
+        if (do_light && !lc_ok)
+        {
+            lc = light_col(dir * c_at, c, cos_s, e_sky_cam);
+            lc_ok = true;
         }
         float wi = do_light ? ica_weight(fp) : 0.0;
         // clouds-0021: slab multiple scattering at every footprint (Dive profile), or only on
@@ -807,7 +812,7 @@ RaySetup ray_setup(uint2 px)
     r.ta = ta;
     r.tb = min(tb, r.t_end);
     // Interleaved gradient noise, golden-ratio step per frame (deterministic).
-    r.j = frac(52.9829189 * frac(0.06711056 * float(px.x) + 0.00583715 * float(px.y)) + 0.61803399 * cf.cam.w);
+    r.j = frac(52.9829189 * frac(0.06711056 * float(px.x) + 0.00583715 * float(px.y)) + cf.cam.w);
     r.cos_s = dot(dir, atmo_frame.sun.xyz);
     r.e_sky_cam = cf.light.z < 1.0 ? sky_irradiance(atmo_frame.up.xyz) : float3(0.0, 0.0, 0.0);
     return r;
@@ -905,7 +910,7 @@ void sky_main(uint3 id: SV_DispatchThreadID)
     uint part = id.x % SKY_PARTS;
     if (i >= SKY_RINGS * SKY_RINGS) return;
     float u = (float(i / SKY_RINGS) + 0.5) / float(SKY_RINGS);
-    float phi = 6.2831853 * ((float(i % SKY_RINGS) + 0.5) / float(SKY_RINGS) + frac(0.61803399 * cf.cam.w));
+    float phi = 6.2831853 * ((float(i % SKY_RINGS) + 0.5) / float(SKY_RINGS) + cf.cam.w);
     float st = sqrt(u);
     float ct = sqrt(1.0 - u);
     float3 dir = normalize(atmo_frame.up.xyz * ct + (atmo_frame.east.xyz * cos(phi) + atmo_frame.north.xyz * sin(phi)) * st);
@@ -914,7 +919,7 @@ void sky_main(uint3 id: SV_DispatchThreadID)
     float ta = iv.x + len * float(part);
     float cos_s = dot(dir, atmo_frame.sun.xyz);
     float3 e_sky_cam = cf.light.z < 1.0 ? sky_irradiance(atmo_frame.up.xyz) : float3(0.0, 0.0, 0.0);
-    float j = frac(0.7548777 * float(id.x) + 0.61803399 * cf.cam.w);
+    float j = frac(0.7548777 * float(id.x) + cf.cam.w);
     Seg s = march_seg(dir, ta, len > 0.0 ? ta + len : ta - 1.0, max(ceil((cf.ctl.z + cf.ctl.w) / float(SKY_PARTS)), 4.0), j, cos_s, e_sky_cam);
     uint base = i * (SKY_PARTS + 1u);
     sky_out[base + part] = float4(s.L, s.T);

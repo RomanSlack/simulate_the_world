@@ -153,7 +153,7 @@ float ww_albedo_weight(float mean_a)
 
 // x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
 // pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
-float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, float rapid, float smallPacket, out float2 froth)
+float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, float rapid, float smallPacket, float stones, out float2 froth)
 {
     froth = 0.0;
     if (s.bed == 5u)
@@ -200,6 +200,8 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     // Aerated tails decay into sparse bubbles, leaving transparent gaps.
     float p_tail = saturate(I * WW_TAIL * exp(-x / tail_len) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
+    // Round placed stones the wakes carry the foam: keep less of the statistical bands.
+    p *= 1.0 - .7 * stones;
     p += (1.0 - p) * agitation;
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
     // soft foam over three octaves (0.5 x 0.45, 0.125 x 0.14 and 0.0625 x 0.045,
@@ -294,12 +296,15 @@ float ww_soft_th(float p, int table)
     return lerp(WW_TH_BODY[i], WW_TH_BODY[i + 1], f);
 }
 
-// Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit), as
-// water-lakes uses.
+// Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit). The fit
+// is Schlick's grazing term: the 2% that water reflects straight down (R0) is added here.
+// Twin of the one in src/pass.rs tests.
 float mean_fresnel(float cos_v, float sigma2)
 {
+    const float R0 = 0.0204;
     float s = sqrt(sigma2);
-    return pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    float grazing = pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    return R0 + (1.0 - R0) * grazing;
 }
 
 // Turbulence slopes (plane axes) advected with velocity vel through a two-phase flow map:
@@ -426,7 +431,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float foot = dist * pf.misc.x;
     // At grazing views a pixel covers 1 / sin(elevation) more ground along the view than
     // across it; an isotropic footprint point-samples thin creeks along the view and they
-    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic.
+    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic, 2 also exact banks.
     RiverFootprint fp = river_pixel_footprint(rel, pf.misc.x, pf.up_c.xyz);
     if (pf.misc.w < 0.5)
         fp = river_footprint_iso(foot);
@@ -440,7 +445,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float up_off = dot(rel, pf.up_c.xyz);
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
     float h_px = pf.cam_h.x + up_off + hor2 / (2.0 * pf.up_c.w);
-    float tol = 0.3 + 1.0 * foot;
+    // The regenerated valley river has banks cut to its own level (layers/wetland): its water
+    // ends at them instead of climbing 0.6 m up the bank.
+    float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;
+    float tol = lerp(0.3, 0.03, exact) + lerp(1.0, 0.5, exact) * foot;
     // On steep reaches the horizontal survey uncertainty becomes
     // a vertical error proportional to grade. Follow the rock within
     // the channel core, while retaining the hard test for boulders.
@@ -450,12 +458,15 @@ float4 fs_rivers(VsOut i) : SV_Target0
     bool stone = pf.cam_h.y > 0.5 && stone_material.Load(int3(px, 0)).a > 0.0;
     float2 q = river_plane(rel); // plane position (m), planet-fixed
     float4 wake = 0.0;
+    float stones = 0.0;
     float2 uj = (q - pf.obstacles.xy) * pf.obstacles.z;
     if (pf.obstacles.z > 0.0 && all(uj > 0.0) && all(uj < 1.0))
     {
         wake = wake_map.SampleLevel(atmo_sampler, uj, 0.0);
         wake.w = (wake.w * 255.0 - 128.0) / 127.0;
-        wake *= 1.0 - smoothstep(0.85, 3.0, fp.major * pf.obstacles.w);
+        float near = 1.0 - smoothstep(0.85, 3.0, fp.major * pf.obstacles.w);
+        wake *= near;
+        stones = near * smoothstep(.0, .08, min(min(uj.x, uj.y), min(1.0 - uj.x, 1.0 - uj.y)));
     }
     float clearance = s.surface_h - h_px;
     // Stagnation at the upstream face converts some velocity head to rise.
@@ -594,7 +605,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // The core of an upwelling carries bubbles. The gaps expose
     // the bed through the smoother water between these cores.
     rapid *= smoothstep(-.18, .24, boil);
-    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, rapid, smallPacket, froth);
+    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, rapid, smallPacket, stones, froth);
     // A steep sheet separates from the surveyed slope. Keep a thinner
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
@@ -665,6 +676,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // dry vegetation. Thin, incompletely aerated areas retain the
     // underlying rock texture at reduced brightness.
     s.coverage *= 1.0 - 0.09 * chute;
+    // A thin sheet over a stone is clear and dark. Foam lies in the water round it.
+    if (stone) aer *= smoothstep(.02, .22, clearance);
     // Tilt the local plane toward the bed on chutes.
     slope -= fdir * clamp(s.grade, 0.0, 2.5);
     slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
@@ -756,11 +769,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float2 foam_sl = froth.x * fdir + froth.y * fcross;
     float3 foam_n = normalize(m - foam_sl.x * river_frame.east.xyz - foam_sl.y * river_frame.north.xyz);
     float3 foam_light = e_sun * saturate(dot(lw, foam_n)) + e_sky * (0.6 + 0.4 * dot(n, foam_n));
-    // Dense whitewater albedo 0.5 (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
+    // Dense whitewater albedo 0.43, inside the measured range (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
     // little lower, UNVERIFIED); partial aeration is a lerp toward it, so water and bed show through.
     // Thin foam (soft edges, lace) is darker than a dense mat: thin foam about 0.18 (Dierssen
     // 2019), so the albedo rises from 0.25 at trace cover to 0.5 at full (linear: UNVERIFIED).
-    float3 foam_rad = float3(0.47, 0.5, 0.5) * (0.5 + 0.5 * ww.y) / 3.14159265 * foam_light;
+    float3 foam_rad = float3(0.40, 0.43, 0.43) * (0.5 + 0.5 * ww.y) / 3.14159265 * foam_light;
 
     float3 water = glint * e_sun + f * l_sky + (1.0 - f) * up_deep;
     // Bed radiance is already in color.hdr (dry terrain shading): attenuated by the surface

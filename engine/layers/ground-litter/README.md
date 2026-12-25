@@ -1,6 +1,6 @@
 # Ground litter
 
-**The crate `stw-ground-litter` (ADR 0131, proposed) is the current system.** The opt-in study of ADR 0052 (`STW_FOREST_FLOOR=1`) is kept below as history until 0131 is accepted.
+**The crate `stw-ground-litter` (ADR 0147, proposed) is the current system.** The opt-in study of ADR 0052 (`STW_FOREST_FLOOR=1`) is kept below as history until 0147 is accepted.
 
 ## One litter system (2026-12-24)
 
@@ -54,12 +54,13 @@ Run on a cloud pod (RTX 4090), 2026-12-24.
 |---|---|
 | `tests/inventory.rs`: wood, branches and seedlings per hectare against the plots, five forest types | passes; log count within 2%, log length within 4%, branch wood and seedlings within 2%; log volume 13 to 17% low in the two conifer types, 7 to 21% high in the three broadleaf types |
 | Same objects for any plant order and any anchor | passes |
-| `tests/floor_gpu.rs`: mean colour and cover from 0.25 to 5,000 units per pixel, limit 5% | FLOOR_RESULT |
+| `tests/floor_gpu.rs`: mean colour and cover from 0.25 to 5,000 units per pixel, limit 5% | passes; worst 4.4%, in a stand with 18% cover |
 | Live engine at Blanche, eye height, June, litter off and on | runs; logs, branches, saplings and needles lie on the slope under the trees |
+| Review views owner-ground, olympus-air, blanche-golden and fresh-snow, litter off and on | no visible change; mean difference under 1 of 255. They hold little or no litter |
 
 What the floor test found, in order: a mat brighter where there is mat (4 to 43%, the tone used the same noise as the mask), needle strands that lose half their area at 3 units per pixel (`tools/needle_area.py`), and twigs on bare ground missing from the far mean. All three are fixed.
 
-Not measured: GPU cost in an exclusive run, and the reference machine. Shared runs showed about 0.03 ms for `litter` (p50) and 0.1 ms more in the resolve at 1280x720, which is an indication only.
+Not measured: GPU cost in an exclusive run, and the reference machine. Shared runs at 1280x720 showed about 0.03 ms for `litter` (p50; p99 up to 5 ms) and 0.1 ms more in the resolve. Other jobs ran on the same GPU, so this is an indication only.
 
 ### Known limits
 

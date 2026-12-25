@@ -19,6 +19,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../layers/ground-litter/shaders/litter_field.slang");
     println!("cargo:rerun-if-changed=../../layers/water-lakes/shaders/rain_impacts.slang");
     println!("cargo:rerun-if-changed=../../layers/geology/shaders/rock_unmix.slang");
+    println!("cargo:rerun-if-changed=../../layers/ecology/shaders/alpine.slang");
     println!("cargo:rerun-if-changed=../../layers/trees-broadleaf/shaders/far_shadow_read.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
@@ -36,6 +37,8 @@ fn main() {
         .arg(&dir)
         .arg("-I")
         .arg(dir.join("../../../layers/geology/shaders"))
+        .arg("-I")
+        .arg(dir.join("../../../layers/ecology/shaders"))
         .arg("-I")
         .arg(dir.join("../../../layers/water-lakes/shaders"))
         .arg("-o")
