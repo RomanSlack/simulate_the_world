@@ -5,7 +5,10 @@
 /// Key of a half texel that carries nothing: sky, or farther than half floats reach.
 pub const KEY_NONE: f32 = 65504.0;
 pub const DEPTH_SHARPNESS: f32 = 60.0;
-pub const WEIGHT_FLOOR: f32 = 1e-4;
+/// Same group at another distance: receding ground has rows without any fitting sample.
+pub const FLOOR_SAME: f32 = 1e-2;
+/// Keeps a pixel without any sample of its group defined.
+pub const FLOOR_OTHER: f32 = 1e-4;
 
 /// Size of the half target of a `w` x `h` view.
 pub fn half_size(w: u32, h: u32) -> [u32; 2] {
@@ -32,8 +35,10 @@ pub fn weight(own: f32, key: f32) -> f32 {
     if key == KEY_NONE {
         return 0.0;
     }
-    let w = if own * key > 0.0 { (1.0 - (key / own - 1.0).abs() * DEPTH_SHARPNESS).clamp(0.0, 1.0) } else { 0.0 };
-    w + WEIGHT_FLOOR
+    if own * key <= 0.0 {
+        return FLOOR_OTHER;
+    }
+    (1.0 - (key / own - 1.0).abs() * DEPTH_SHARPNESS).clamp(0.0, 1.0) + FLOOR_SAME
 }
 
 /// First half texel of the `taps` x `taps` window around full-size pixel `px`.
@@ -128,6 +133,21 @@ mod tests {
             for (i, v) in out.iter().enumerate() {
                 let want = plant([i as u32 % SIZE[0], 0]) as u32 as f32;
                 assert!((v - want).abs() < 0.02, "pixel {i}: {v}, wanted {want}");
+            }
+        }
+    }
+
+    /// Ground seen from 1.7 m, 80 m away: 3% farther per pixel row, so every second row has no
+    /// sample at its own distance (found by rev-fast-core).
+    #[test]
+    fn receding_ground_does_not_mix_with_the_plants_on_it() {
+        let plant = |p: [u32; 2]| p[0] % 4 < 2;
+        let dist = |p: [u32; 2]| 1.7 / (0.02125 + 0.000646 * (p[1] as f32 - 9.0));
+        for f in 0..4 {
+            let out = round_trip(f, 4, |p| key(dist(p), plant(p)), |p| if plant(p) { 1.0 } else { 0.0 });
+            for (i, v) in out.iter().enumerate() {
+                let want = plant([i as u32 % SIZE[0], 0]) as u32 as f32;
+                assert!((v - want).abs() < 0.04, "pixel {i}: {v}, wanted {want}");
             }
         }
     }

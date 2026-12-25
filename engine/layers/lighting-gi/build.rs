@@ -22,6 +22,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../procgen-core/shaders/procgen.slang");
     println!("cargo:rerun-if-changed=../planet-shape/shaders/planet_shape.slang");
     println!("cargo:rerun-if-changed=../render-core/shaders/common.slang");
+    println!("cargo:rerun-if-changed=../render-core/shaders/halfres.slang");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");

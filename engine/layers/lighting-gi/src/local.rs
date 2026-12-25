@@ -54,9 +54,9 @@ struct Step {
 }
 
 impl LocalLight {
-    /// Gathers on one pixel of every 2 x 2 (ADR 0308) unless `STW_LOCAL_HALF=0`.
+    /// `STW_LOCAL_HALF=1` gathers on one pixel of every 2 x 2 (ADR 0308). Off: too coarse for grass at the feet, and it needs TAA.
     pub fn new(gpu: &GpuContext, normal: ResourceId, w: u32, h: u32) -> Self {
-        Self::with_half(gpu, normal, w, h, std::env::var("STW_LOCAL_HALF").map_or(true, |v| v != "0"))
+        Self::with_half(gpu, normal, w, h, std::env::var("STW_LOCAL_HALF").is_ok_and(|v| v == "1"))
     }
 
     pub fn with_half(gpu: &GpuContext, normal: ResourceId, w: u32, h: u32, half: bool) -> Self {
