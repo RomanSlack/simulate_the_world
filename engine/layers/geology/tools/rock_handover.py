@@ -9,7 +9,7 @@ Runs rock.slang, rockface.slang and rock_unmix.slang themselves on the CPU (slan
           ground points at every footprint: rock share, and the resolve's mean albedo (rock_unmix,
           plus one line of app.slang ported below) by slope
 
-Usage (on a pod): rock_handover.py light|cover [--quick] [--shaders DIR]   DIR: another geology/shaders
+Usage (on a pod): rock_handover.py light|cover [--quick] [--means] [--check] [--shaders DIR]   DIR: another geology/shaders
 Needs numpy, slangc ($SLANGC or $STW_DATA/tools/slang) and g++."""
 import argparse, ctypes as C, json, multiprocessing as mp, os, struct, subprocess, tempfile
 from pathlib import Path
@@ -43,7 +43,7 @@ void face_main(uint3 id : SV_DispatchThreadID)
     float3 v = mul(N, a.xyz) * 256.0;
     q.p = int3(floor(v));
     q.sub = frac(v);
-    RfOut r = rock_face(i, q, N, uint(b.w), false, 0.0);
+    RfOut r = rock_face(i, q, N, uint(b.w), false, 0.0 MORE);
     tout[2u * id.x] = float4(clamp(r.refl, 0.05, 4.0), r.sun);
     tout[2u * id.x + 1u] = float4(r.n, 0.0);
 }
@@ -104,7 +104,10 @@ LIB = None
 def build(shaders):
     global LIB
     t = tempfile.mkdtemp(prefix="rock_handover_")
-    Path(t, "k.slang").write_text(KERNEL)
+    # lanes add arguments to rock_face: a call with zeros for them
+    at = next(d for d in (Path(shaders), L / "geology/shaders") if (d / "rockface.slang").exists())
+    sig = (at / "rockface.slang").read_text().split("RfOut rock_face(")[1].split(")")[0]
+    Path(t, "k.slang").write_text(KERNEL.replace(" MORE", ", 0.0" * (sig.count(",") - 5)))
     Path(t, "main.cpp").write_text(MAIN)
     inc = [x for d in (Path(shaders), L / "geology/shaders", L / "materials/shaders/include", L / "procgen-core/shaders") for x in ("-I", str(d))]
     subprocess.run([SLANGC, "k.slang", "-target", "cpp", "-entry", "face_main", "-entry", "unmix_main", "-entry", "rock_main", "-stage", "compute",
@@ -194,6 +197,8 @@ def light_case(job):
         acc = [v.mean() for v in (refl, share, ns, ns * share, e, refl * e)]
         rows.append([fp, acc[0], acc[1], acc[2] / max(sun @ n, 1e-3), acc[3] / max(sun @ n, 1e-3), acc[4] / plane, acc[5] / plane])
         images[fp] = np.array(lit)
+    if not patches:
+        return dict(lith=lith, beta=float(np.degrees(np.arcsin(sun @ n))), rows=rows)
     # hand-over: the view averaged by 4 against the middle quarter of the view from 4 times further away
     hand, fps = [], list(images)
     for a, b in zip(fps, fps[1:]):
@@ -210,8 +215,9 @@ def light_case(job):
 
 
 def light(a):
+    bad = []
     offs = (0, 60, 90, 120)
-    jobs = [(f, l, el, o, 6 if a.quick else 24, 64 if a.quick else 128, 6000 if a.quick else 40000) for f in FACES for l in ((2,) if a.quick else (2, 5)) for el in SKY for o in offs
+    jobs = [(f, l, el, o, 0 if a.means else 6, 64, 6000 if a.quick else 20000) for f in FACES for l in ((2,) if a.quick else (2, 5)) for el in SKY for o in offs
             if (l == 2 or f == "slab")]
     with mp.get_context("fork").Pool(a.jobs) as pool:
         res = pool.map(light_case, jobs, chunksize=1)
@@ -227,7 +233,14 @@ def light(a):
                 s = [r for r in res if r["lith"] == lith and lo <= r["beta"] < hi]
                 if s and not (lo < 0 and k in (3, 4)):
                     v = np.mean([[row[k] for row in r["rows"]] for r in s], 0)
+                    if k == 6 and lo >= 8:
+                        step, total = np.abs(v[1:] / v[:-1] - 1).max(), np.abs(v / v[0] - 1).max()
+                        if step > 0.06 or total > 0.12:
+                            bad.append(f"lithology {lith}, sun {lo} to {hi}: {step:.0%} in one step, {total:.0%} over all")
                     print(f"  sun {lo:4d} to {hi:3d} deg over the face, {len(s):2d} cases       " + " ".join(f"{x:7.3f}" for x in v))
+    print("\n" + ("\n".join(["STEP " + b for b in bad]) or "light: no step above 6 %, no drift above 12 %"))
+    if a.means:
+        return bool(bad) and a.check
     print("\nhand-over, lithology 2: view averaged by 4 -> view from 4 times further. mean | contrast | correlation | dark share")
     for lo, hi in bins[1:]:
         s = [r for r in res if r["lith"] == 2 and lo <= r["beta"] < hi]
@@ -239,6 +252,7 @@ def light(a):
     for fp in fps:
         s = [r["scale"][fp] for r in res if r["lith"] == 2 and 16 <= r["beta"] < 50]
         print(f"  {fp:7.4f} m: " + " ".join(f"{x:.3f}" for x in np.mean(s, 0)))
+    return bool(bad) and a.check
 
 
 # ---------------------------------------------------------------- cover
@@ -415,15 +429,23 @@ def cover(a):
             print(f"{fp:8.2f}  {t[1] / t[0]:.3f} " + "  ".join(f"{r[1] / r[0]:.3f}"[:5] for r in v) + f" | {y(t):.3f}  " + " ".join(f"{y(r):.3f}" for r in v))
     if a.json:
         Path(a.json).write_text(json.dumps(s.tolist()))
+    t = s.sum(2)
+    share, y = t[..., 1] / t[..., 0], (t[..., 2:5] @ LUM) / (t[..., 5:8] @ LUM)
+    off, tint = np.abs(share - share[:, :1]).max(), np.abs(y / y[:, :1] - 1).max()
+    bad = off > 0.03 or tint > 0.05
+    print(f"\nmost off the 0.3 m footprint: rock share {off:.3f} (0.03), albedo {tint:.1%} (5 %) {'FAIL' if bad else 'ok'}")
+    return bad and a.check
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("what", choices=["light", "cover"])
     p.add_argument("--quick", action="store_true")
+    p.add_argument("--check", action="store_true", help="exit 1 on a step (sun 8 degrees or more over the face)")
+    p.add_argument("--means", action="store_true", help="light: only the means")
     p.add_argument("--shaders", default=str(L / "geology/shaders"))
     p.add_argument("--json")
     p.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "8")))
     a = p.parse_args()
     build(a.shaders)
-    {"light": light, "cover": cover}[a.what](a)
+    raise SystemExit(int({"light": light, "cover": cover}[a.what](a) or 0))
