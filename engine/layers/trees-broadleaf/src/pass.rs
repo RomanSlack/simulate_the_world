@@ -261,11 +261,9 @@ const GROUND_SPARE_M: f64 = 600.0;
 /// The least height of the eye above the ground (m) at which hidden trees are looked for.
 const SKYLINE_ABOVE_M: f64 = 20.0;
 
-/// Ground heights within `radius` of the anchor, in its ENU axes (`STW_SKYLINE=0`: none).
-fn ground_min(lat: f64, lon: f64, radius: f64, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Option<Arc<GroundMin>> {
-    if std::env::var("STW_SKYLINE").as_deref() == Ok("0") {
-        return None;
-    }
+/// Ground heights within `radius` of the anchor, in its ENU axes. Used with `STW_SKYLINE=1` only: in
+/// flight the table costs more CPU (0.5 ms per eye move) than it saves on the GPU (0.1 ms).
+fn ground_min(lat: f64, lon: f64, radius: f64, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Arc<GroundMin> {
     let anchor = stw_planet_shape::geodetic_to_ecef(lat, lon, 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(normal_from_geodetic(lat, lon));
     let half = ((radius + GROUND_SPARE_M) / GROUND_CELL_M).ceil() * GROUND_CELL_M;
@@ -279,7 +277,7 @@ fn ground_min(lat: f64, lon: f64, radius: f64, ground: &(dyn Fn(f64, f64) -> f64
             (stw_planet_shape::geodetic_to_ecef(la, lo, h) - anchor).dot(enu.z_axis) as f32
         })
         .collect();
-    Some(Arc::new(GroundMin::new(half, GROUND_CELL_M, &z)))
+    Arc::new(GroundMin::new(half, GROUND_CELL_M, &z))
 }
 
 /// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
@@ -895,8 +893,10 @@ impl TreesBroadleaf {
                     trees.extend(w);
                 }
                 let t2 = std::time::Instant::now();
-                let low = ground_min(lat.to_radians(), lon.to_radians(), radius, &g);
-                eprintln!("trees-broadleaf: ground that hides trees in {:.0} ms", t2.elapsed().as_secs_f64() * 1e3);
+                let low = std::env::var("STW_SKYLINE").is_ok_and(|v| v == "1").then(|| ground_min(lat.to_radians(), lon.to_radians(), radius, &g));
+                if low.is_some() {
+                    eprintln!("trees-broadleaf: ground that hides trees in {:.0} ms", t2.elapsed().as_secs_f64() * 1e3);
+                }
                 (lat.to_radians(), lon.to_radians(), trees, ext, low)
             };
             if first {
@@ -1370,7 +1370,7 @@ mod skyline_tests {
         let anchor = stw_planet_shape::geodetic_to_ecef(la, lo, 0.0);
         let enu = stw_planet_shape::ellipsoid::enu_basis(normal_from_geodetic(la, lo));
         let t0 = std::time::Instant::now();
-        let g = ground_min(la, lo, RADIUS_M, &ground).expect("STW_SKYLINE is on by default");
+        let g = ground_min(la, lo, RADIUS_M, &ground);
         let t1 = std::time::Instant::now();
         let eye = DVec3::Z * 1402.0;
         let mut sky = Skyline::new(g, eye, 0.002);
@@ -1388,7 +1388,7 @@ mod skyline_tests {
         assert!(!sky.hides(foot(0.0, -1300.0), 5.0, 15.0), "the other way");
         // What a moving camera pays each frame: a new table, asked about the trees of a 70 degree view.
         let feet: Vec<DVec3> = (0..3000).map(|i| f64::from(i) / 3000.0).map(|k| foot((35f64.to_radians() * (2.0 * (k * 977.0).fract() - 1.0)).sin() * (200.0 + 2800.0 * k), 200.0 + 2300.0 * k)).collect();
-        let g = ground_min(la, lo, RADIUS_M, &|la, lo| 1400.0 + 40.0 * (la * 9000.0).sin() * (lo * 7000.0).cos()).unwrap();
+        let g = ground_min(la, lo, RADIUS_M, &|la, lo| 1400.0 + 40.0 * (la * 9000.0).sin() * (lo * 7000.0).cos());
         let mut ms: Vec<f64> = (0..50)
             .map(|k| {
                 let t = std::time::Instant::now();
