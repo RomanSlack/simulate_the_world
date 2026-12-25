@@ -104,7 +104,8 @@ float sun_left(int3 P, float3 sub, float3 p0, float3 x, float3 l, float3 n, floa
     int3 PT = P + int3(uf);
     int3 c0 = PT >> sh;
     float3 f0 = (float3(PT - (c0 << sh)) + (u - uf)) / 256.0;
-    int ns = min(int(ceil(s_end * gm / cell)) + 3, SUN_SLABS);
+    int need = int(ceil(s_end * gm / cell)) + 3;
+    int ns = min(need, SUN_SLABS);
     float3 lat = cross(n, g);
     float ll = length(lat);
     lat = ll > 1e-3 ? lat / ll : float3(0.0, 0.0, 0.0);
@@ -138,7 +139,7 @@ float sun_left(int3 P, float3 sub, float3 p0, float3 x, float3 l, float3 n, floa
         {
             Crown c;
             if (crown_of(c0 + dc, G0 + float3(dc) * cell - f0, p0, n, r, cum, hbar, pa, at, sage, c))
-                left *= crown_passes(x, l, n, c.base, c.h, c.r, foot);
+                left *= need > SUN_SLABS ? lerp(1.0, crown_passes(x, l, n, c.base, c.h, c.r, foot), saturate(0.5 * float(ns - i / 16))) : crown_passes(x, l, n, c.base, c.h, c.r, foot);
         }
     }
     return left;

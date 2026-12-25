@@ -196,6 +196,8 @@ impl Shrubs {
         u.shelter = f.shelter;
         u.wind_field = f.wind_field;
         u.rock[1] = f.snow_depth_m;
+        // shadows walked crown by crown (ADR 0185): off unless `STW_PLANT_SUN` is 1 (2, 3: trials)
+        u.rock[2] = std::env::var("STW_PLANT_SUN").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
         u.camera = [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32];
@@ -216,8 +218,7 @@ impl Shrubs {
         });
         let px = px.unwrap_or(CROWN_RESOLVE_PX);
         u.crown = [CROWN_CELL_M, (CROWN_CELL_M * 256.0).log2().floor(), px[0], px[1]];
-        // w: shadows walked crown by crown (ADR 0185; `STW_PLANT_SUN=0` off, A/B)
-        u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], (std::env::var("STW_PLANT_SUN").as_deref() != Ok("0")) as u32];
+        u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
         u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];

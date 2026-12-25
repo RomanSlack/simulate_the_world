@@ -62,7 +62,7 @@ struct ShrubFrame
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
     float4 limits;          // gap ratio min, max; cured share of the grass; free
-    float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
+    float4 rock;            // x 1 reads geology.rock, y snow depth, z shadows walked crown by crown (ADR 0185), w unused
     float4 plant_snow;
     float4 rock_ends[9];
     uint4 oct[MAX_OCT];
@@ -718,7 +718,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float rc = sagey ? 0.5 : crown_radius_cells(c_in) * F.crown.x;
                     float3 form = float3(max(rc, 0.2), max(0.5 * hbar, 0.1), max(0.5 * hbar, 0.1));
                     VegView at_ref = veg_view(clamp(s, 1e-3, 0.995), form, n, l_ref, n, n);
-                    bool walk = F.crown_seed.w != 0u && !sagey; // ADR 0185
+                    bool walk = F.rock.z > 0.5 && !sagey; // ADR 0185: 1 the walk under the old leaf shading, 2 with the terms matched to the far mean, 3 darker (trial)
+                    bool matched = walk && F.rock.z > 1.5;
                     float opaque_ = walk ? crown_opacity() : 1.0;
                     float k_ref = REF_DIRECT * pow(max(at_ref.kg / at_ref.gv, 1e-6), opaque_) + (1.0 - REF_DIRECT) * at_ref.dg;
                     // The canopy keeps its measured hue; the cell sets its brightness only.
@@ -780,14 +781,14 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // reflectance, measured oak), over the same at the albedo's geometry.
                     float seen_dir = (seen.kc_dir + 0.35 * seen.kc_tr) / max(1.0 - seen.gv, 1e-4);
                     float ref_dir = (at_ref.kc_dir + 0.35 * at_ref.kc_tr) / max(1.0 - at_ref.gv, 1e-4);
-                    if (walk)
+                    if (matched)
                     {
                         seen_dir = crown_direct(seen, cs, -v, l, n);
                         ref_dir = crown_direct(at_ref, s, n, l_ref, n);
                     }
                     float3 can_dir = dir_on ? F.sun_w.rgb * vis * (seen_dir * COS_REF_SUN / max(ref_dir, 1e-3)) : direct;
                     float can_sky = dir_on ? (seen.kc_sky * (1.0 - at_ref.gv)) / max(at_ref.kc_sky * (1.0 - seen.gv), 1e-5) : 1.0;
-                    if (walk)
+                    if (matched)
                         can_sky = crown_sky(seen, cs) / max(crown_sky(at_ref, s), 1e-3);
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
                     float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
@@ -857,22 +858,28 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
-                            float3 nc = normalize(hv.nrm - (walk ? 0.30 : 0.55) * gt); // the crown's own round must read through its leaves
-                            float cav = clamp(1.0 + (walk ? 0.45 : 0.75) * lr.w, 0.4, 1.55);
+                            float3 nc = normalize(hv.nrm - (F.rock.z == 2.0 ? 0.30 : 0.55) * gt); // the crown's own round must read through its leaves
+                            float cav = clamp(1.0 + (F.rock.z == 2.0 ? 0.45 : 0.75) * lr.w, 0.4, 1.55);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
                             float ao = lerp(1.0, lerp(0.82, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
                             shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
                             Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y));
-                            if (walk)
+                            if (matched)
                             {
                                 // the same terms veg_view averages, at this one point
                                 float facing = dot(nc, l);
                                 float open = crown_open(clamp(hh / max(form.y, 0.1) - 1.0, -1.0, 1.0), c_in, form.x / form.y);
                                 shp.x = crown_point(lit, facing, open) * cav;
+                                if (F.rock.z == 3.0)
+                                    shp.x = (lit * lerp(0.12, 1.0, saturate(facing)) + 0.04 * (1.0 - lit) * open) * cav;
                                 shp.y = 0.5 * (1.0 + dot(nc, n)) * open * min(cav, 1.15);
-                                Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / ref_dir) + sky_k * sky_n * (shp.y / max(crown_sky(at_ref, s), 1e-3)));
+                                if (F.rock.z == 3.0)
+                                    shp.y *= 0.6;
+                                Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / max(ref_dir, 1e-3)) + sky_k * sky_n * (shp.y / max(crown_sky(at_ref, s), 1e-3)));
+                                if (F.rock.z == 5.0)
+                                    Le = 0.1 * lit * (F.sun_w.rgb + F.sky_w.rgb);
                             }
                             // light that already met leaves reaches the shaded ones: a thicket's darks are 0.3 of its mean
                             else
