@@ -35,7 +35,7 @@ use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
-use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
+use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, incident_luminance, metered_luminance, steady_metered};
 use stw_camera_optics::eye::EyeState;
 use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
@@ -44,7 +44,7 @@ use stw_celestial::{EarthOrientation, SkyState, Tt};
 use stw_core_coords::{CameraState as CoreCamera, view_proj_rte_f64};
 use stw_flight_camera::CameraState;
 use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
-use stw_lighting_gi::sun::{CloudMapping, SunDebugTerm, SunDesc, SunFrame, key_body};
+use stw_lighting_gi::sun::{CloudMapping, SunDebugTerm, SunDesc, SunFrame, KeyBodyKind, body_view};
 use stw_lighting_gi::{self as lighting_gi, LightingDesc, LightingMode};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
@@ -66,15 +66,9 @@ const TERRAIN_SUN_TINT: [f64; 3] = [1.0, 0.96, 0.90];
 /// Largest albedo terrain shades with, for 8-bit headroom: 1.0 since terrain-0011's
 /// measured albedo (snow and salt flats reach 0.6 to 0.9; the neutral stand-in was 0.30).
 const TERRAIN_ALBEDO_MAX: f64 = 1.0;
-/// Below this sun elevation the direct sun fades out (the sun's disc is not modelled;
-/// sky light from `atmosphere.sky_sh9` carries on through twilight). Geometric elevation at
-/// the camera's nadir, one value for the frame: on the valley floor the upper limb sets at
-/// about -0.83 deg (0.57 deg refraction plus the 0.27 deg radius), on peaks 2 km higher at
-/// about -2.3 deg, so the fade ends at -2 deg to keep the last alpenglow (time-slider-0001,
-/// gallery 1437; it was -6 to 2 deg, which left shadow-casting sun on the valley floor
-/// through civil twilight, 20 to 50x the measured twilight illuminance). A per-pixel fade by
-/// the shaded point's height is the real fix.
-const SUN_FADE_DEG: (f64, f64) = (-2.0, 0.5);
+/// Lowest sun elevation of the reference beam `e_ref` that the direct and sky weights are
+/// normalised by. Below it the beam sets height by height (`sunset_by_height`, ADR 0108).
+const SUN_LIFT_DEG: f64 = 0.5;
 
 /// Neutral night floor, W m^-2 per channel (green as lux / 683): starlight and airglow on a
 /// moonless clear night, 0.002 lx (Schlyter, "Radiometry and photometry in astronomy",
@@ -89,8 +83,25 @@ fn twilight_weight(elevation_deg: f64) -> f64 {
     f * f * (3. - 2. * f)
 }
 
-/// `ground_irradiance` cache: up, light direction, irradiance, fade, top-of-atmosphere irradiance.
-type SunCache = (DVec3, DVec3, [f64; 3], f64, [f32; 3], [[f32; 4]; glue::SUN_H_N]);
+/// The direct beam by height for one light direction (`Engine::ground_irradiance`).
+#[derive(Clone, Copy)]
+struct SunBeam {
+    up: DVec3,
+    dir: DVec3,
+    toa: [f32; 3],
+    /// `day` is of the lifted sun, by height.
+    lifted: bool,
+    day: [[f32; 3]; glue::SUN_H_N],
+    /// Irradiance normal to the beam at the ground, the sun lifted to `SUN_LIFT_DEG`.
+    e_ref: [f64; 3],
+    /// Frame weight of the direct light: the largest share of `e_ref` any height still gets.
+    fade: f64,
+    /// Share of `e_ref` left at the ground.
+    ground: f64,
+    /// Colour by height over `e_ref` (the resolve) and share of `fade` by height (`light.sun_vis`).
+    colour: [[f32; 4]; glue::SUN_H_N],
+    share: [[f32; 4]; 4],
+}
 
 /// How terrain's 8-bit forward shade is set up and turned back into radiance.
 ///
@@ -113,7 +124,7 @@ pub struct Lighting {
 
 impl Lighting {
     /// `e_ref`: sun irradiance normal to the beam at the ground, with the sun lifted to at
-    /// least `SUN_FADE_DEG.1` (never 0); `fade`: how much of it reaches the ground (0..1);
+    /// least `SUN_LIFT_DEG` (never 0); `fade`: how much of it reaches the ground (0..1);
     /// `e_sky`: sky irradiance on a horizontal surface. All per channel, W m^-2.
     pub fn new(e_ref: [f64; 3], fade: f64, e_sky: [f64; 3]) -> Self {
         let ratio: [f64; 3] = std::array::from_fn(|c| TERRAIN_SUN_TINT[c] * e_sky[c] / e_ref[c].max(1e-12));
@@ -346,12 +357,13 @@ const SPACE_METER_MIN_SHARE: f64 = 0.02;
 /// the pixels brighter than black space, so a sunlit Earth seen from orbit is exposed
 /// like an astronaut's photo instead of being blown out by the black around it
 /// (atmosphere-0006 made space exactly black). When almost nothing is that bright
-/// (night) the whole frame is metered, as before.
-pub fn meter(hist: &[u32]) -> Option<f64> {
+/// (night) the whole frame is metered, as before. Not without `space`: on the ground dusk
+/// passes through the cut and leaving the darker half out made the exposure jump.
+pub fn meter(hist: &[u32], space: bool) -> Option<f64> {
     let cut = hist_bin(SPACE_LUMINANCE);
     let total: u64 = hist.iter().map(|&c| c as u64).sum();
     let lit: u64 = hist[cut..].iter().map(|&c| c as u64).sum();
-    if total > 0 && lit as f64 >= SPACE_METER_MIN_SHARE * total as f64 && lit < total {
+    if space && total > 0 && lit as f64 >= SPACE_METER_MIN_SHARE * total as f64 && lit < total {
         let mut h = hist.to_vec();
         h[..cut].fill(0);
         return metered_luminance(&h, 0.05, 0.95);
@@ -364,6 +376,9 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
 /// holds sunlit cloud instead: sunny 16, EV100 14.6 (camera-optics README). A blind review
 /// found 15.3 about a stop too dark (terrain-0038).
 pub const ORBIT_EV100: f64 = 14.6;
+/// White balance of a camera's daylight setting: gains that neutralise a level card at clear noon
+/// (sun 64 deg up over the valley: this engine's own light, `stw: light` line).
+const WB_DAYLIGHT: [f64; 3] = [0.8917, 1.0, 1.0918];
 
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
@@ -377,6 +392,30 @@ pub enum ObserverMode {
     Auto,
     Camera,
     Eye,
+}
+
+/// Exposure compensation (EV) by metered luminance (cd/m^2): 0 in daylight, easing to -1.5
+/// over dusk. A meter that puts every scene at the same grey turns blue hour and moonlight into
+/// an overcast noon; cameras and photographers keep dark scenes dark. The amount is a choice
+/// (ADR 0108): the auto-key fit of Krawczyk et al. 2005 falls by 2 stops from 1000 to 1 cd/m^2.
+pub fn dusk_compensation(l: f64) -> f64 {
+    let t = ((2.0 - l.max(1e-9).log10()) / 3.0).clamp(0.0, 1.0);
+    -1.5 * t * t * (3.0 - 2.0 * t)
+}
+
+/// Metered luminance over the glow's when the glow sits at white (just under 2 stops over the meter's grey).
+const GLOW_KEY: f64 = 0.28;
+
+/// White-balance gains (green 1) for a horizontal light `g`. Cameras balance automatically only
+/// down to a limit on the blue side (Canon states 3000 to 7000 K for its ambience-priority AWB):
+/// past it the gains stay at those of 7000 K daylight (linear Rec.709 0.958, 1, 1.071), so the
+/// blue hour stays blue instead of being pulled to grey with yellow ground.
+pub fn awb_gains(g: [f64; 3]) -> [f64; 3] {
+    let full = [g[1] / g[0], 1.0, g[1] / g[2]];
+    let t = ((g[2] / g[1] - 1.071) / 0.25).clamp(0.0, 1.0);
+    let w = t * t * (3.0 - 2.0 * t);
+    let limit = [1.0 / 0.958, 1.0, 1.0 / 1.071];
+    std::array::from_fn(|c| full[c] * (limit[c] / full[c]).powf(w))
 }
 
 pub struct Exposure {
@@ -395,6 +434,13 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
+    /// Black space may be in view: by day at any height, at night only above 80 km.
+    pub space: bool,
+    /// Weight of exposing for the brightest part of the sky: 0 by day, 1 once the Sun has set.
+    pub glow: f64,
+    /// Sensor pixels averaged into one image pixel (a 24 megapixel camera): a photo shown at
+    /// this size has that much less noise.
+    pub binning: f64,
     protect_highlights: bool,
     /// Camera response curve (`--response`; atmosphere-0013).
     pub response: CameraResponse,
@@ -405,21 +451,36 @@ pub struct Exposure {
     pub lens_vignetting: Option<[f64; 3]>,
     /// Deep-shadow chroma reduction of camera JPEGs (camera-optics-0013; `--no-shadow-chroma`).
     pub shadow_chroma: bool,
-    /// Cinematic look (camera-optics-0014; `--look agx|cinematic`). Never for photo scoring.
+    /// Cinematic look (camera-optics-0014; `--look agx|cinematic|photo`). Never for photo scoring.
     pub look: Option<stw_camera_optics::Look>,
+    /// The real camera's photo signature (camera-optics-0015): lens PSF, lateral CA, veiling
+    /// glare, sharpening, demosaic-correlated noise. `--clean-camera` turns it off (scoring).
+    pub photo: stw_camera_optics::PhotoCamera,
     /// Auto white balance to the light on a horizontal grey card at the camera (sun plus
     /// sky; `--wb scene`, atmosphere-0014); off = D65 white (gains 1).
     pub awb: bool,
     /// Current white-balance gains (green 1), set by the engine from last frame's light.
     pub white_balance: [f64; 3],
+    /// Share of the light's departure from noon daylight that white balance leaves in the picture
+    /// (`--wb-keep`, 0 = neutral grey card, 1 = daylight setting).
+    pub wb_keep: f64,
     /// Fixed camera settings instead of auto exposure (`--exif N,T,ISO`: a reference
     /// photo's exposure, atmosphere-0014).
     pub fixed: Option<CameraSettings>,
+    /// Meter the light on the scene instead of the frame alone, so the exposure holds still
+    /// while looking around (`--meter light|frame`; scoring meters the frame).
+    pub light_meter: bool,
+    /// Last frame's incident-light reading (cd/m^2 equivalent) and its share, 0 at night and in space.
+    pub light: (f64, f64),
+    /// Stops over the meter at any light (`--ev-comp`); `dusk_compensation` comes on top.
+    pub ev_comp: f64,
 }
 
 impl Exposure {
     pub fn new(start_luminance: f64) -> Self {
-        let program = ExposureProgram::handheld();
+        // Handheld by day; as the light goes the shutter opens on to a 15 s tripod exposure, so
+        // one camera covers sunset to starlight without a switch (ADR 0108).
+        let program = ExposureProgram { shutter_max_s: 15.0, ..ExposureProgram::handheld() };
         let settings = program.settings_for(start_luminance);
         Self {
             // Auto becomes the default once the eye's twilight and night look are tuned and
@@ -434,15 +495,23 @@ impl Exposure {
             settings,
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
+            space: false,
+            glow: 0.0,
+            binning: 1.0,
             protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
             response: CameraResponse::StandIn,
             vignetting: true,
             lens_vignetting: None,
             shadow_chroma: true,
             look: None,
+            photo: stw_camera_optics::PhotoCamera::MEASURED,
             awb: false,
             white_balance: [1.0; 3],
+            wb_keep: 0.0,
             fixed: None,
+            light_meter: true,
+            light: (1.0, 0.0),
+            ev_comp: 0.0,
         }
     }
 
@@ -460,15 +529,23 @@ impl Exposure {
     }
 
     pub fn update(&mut self, hist: Option<&[u32]>, dt_s: f64) {
-        if let Some(h) = hist && let Some(m) = meter(h) {
+        if let Some(h) = hist && let Some(m) = meter(h, self.space) {
             self.metered = if self.protect_highlights {
                 // Keep sunlit ground within two stops of the meter as the
                 // field fills with shade. Discount small specular glints.
                 m.max(0.25 * metered_luminance(h, 0.88, 0.98).unwrap_or(m))
             } else { m };
+            // At sunset and later the glow is 100 times brighter than the ground. Expose for it, as
+            // a photographer does: its brightest tenth stays at white after `dusk_compensation`.
+            if self.glow > 0.0 && let Some(hi) = metered_luminance(h, 0.90, 0.99) {
+                self.metered = self.metered.max(self.glow * GLOW_KEY * hi * self.program.compensation_ev.exp2());
+            }
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
-        self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
+        // The light meter steps aside while the glow is metered: only one of the two sets a dusk frame.
+        let share = if self.light_meter { self.light.1 * (1.0 - self.glow.clamp(0.0, 1.0)) } else { 0.0 };
+        self.log_l += (steady_metered(self.light.0, self.metered.max(1e-9), share).ln() - self.log_l) * a;
+        self.program.compensation_ev = dusk_compensation(self.log_l.exp()) + self.ev_comp;
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
         if self.eye_reset && hist.is_some() {
             self.eye = EyeState::steady(self.metered);
@@ -493,14 +570,20 @@ impl Exposure {
         }
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
-            Observer::Camera(CameraObserver {
-                response: self.response,
-                vignetting: self.vignetting,
-                lens_vignetting: self.lens_vignetting,
-                shadow_chroma: self.shadow_chroma,
-                look: self.look,
-                white_balance,
-                ..CameraObserver::new(self.settings)
+            Observer::Camera({
+                let mut c = CameraObserver {
+                    response: self.response,
+                    vignetting: self.vignetting,
+                    lens_vignetting: self.lens_vignetting,
+                    shadow_chroma: self.shadow_chroma,
+                    look: self.look,
+                    white_balance,
+                    ..CameraObserver::new(self.settings)
+                }
+                .with_photo_signature(&self.photo);
+                c.full_well_iso100 *= self.binning;
+                c.read_noise_e *= self.binning.sqrt();
+                c
             });
     }
 
@@ -700,6 +783,7 @@ pub struct Engine {
     runoff: Option<crate::runoff::Runoff>,
     entrances: Vec<stw_water_lakes::pass::Inflow>,
     resolve_params: wgpu::Buffer,
+    local_params: wgpu::Buffer,
     pub present_target: PresentTarget,
     pub overlay_on: Rc<Cell<bool>>,
     celestial: SkyState,
@@ -725,6 +809,9 @@ pub struct Engine {
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
+    /// Fog, mist and rain shafts (stw-weather), and the `--weather` value.
+    local_air: Option<stw_weather::air::LocalAir>,
+    weather_spec: String,
     wind_override: Option<[f32; 2]>,
     wind_heights: stw_wind::Heights,
     wind_ridges: stw_wind::Heights,
@@ -793,7 +880,7 @@ pub struct Engine {
     /// The world clock's instant (s since 1970-01-01 UTC), set by the app every frame (ADR 0039);
     /// `utc` follows it only to the minute. Waves are a pure function of it (water-lakes-0005).
     pub world_t: f64,
-    sun_cache: Option<SunCache>,
+    sun_cache: Option<SunBeam>,
     /// atmosphere-0017: terrain and rock lit by the sun at their own height (STW_SUN_HEIGHT=0: off)
     sun_height: bool,
     /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
@@ -1265,6 +1352,10 @@ impl Engine {
         if let Some(x) = &wetland {
             x.add_ground(&mut graph);
         }
+        // ADR 0115: near-field sky visibility and bounce, on the shaded surface before water and air.
+        let local = stw_lighting_gi::local::LocalLight::new(gpu, stw_terrain::gpu::NORMAL, w, h);
+        let local_params = local.params.clone();
+        graph.add_pass(Box::new(local));
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
         let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
@@ -1359,6 +1450,7 @@ impl Engine {
             add_slot(&mut graph, "clouds.march");
         }
         if let Some(l) = &lakes { l.register_environment(&mut graph); }
+        let local_air = clouds.as_ref().map(|c| stw_weather::air::LocalAir::register(gpu, &mut graph, c.clone(), terrain.clone(), w, h));
         let taa = if d.taa {
             let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
             let params = t.params.clone();
@@ -1429,6 +1521,7 @@ impl Engine {
             runoff,
             entrances,
             resolve_params,
+            local_params,
             present_target,
             overlay_on,
             celestial,
@@ -1444,6 +1537,8 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             snowfall,
+            local_air,
+            weather_spec: std::env::args().skip_while(|a| a != "--weather").nth(1).unwrap_or_else(|| "auto".into()),
             wind_override: std::env::var("STW_WIND").ok().as_deref().map(stw_wind::parse).transpose()?,
             wind_epoch: None,
             wind_before: None,
@@ -1532,39 +1627,59 @@ impl Engine {
         Ok(())
     }
 
-    /// Sun irradiance normal to the beam at the ground under the camera (atmosphere CPU
-    /// transmittance times celestial's top-of-atmosphere irradiance) with the sun lifted
-    /// to at least `SUN_FADE_DEG.1`, and the fade (0..1) that takes it out below the
-    /// horizon. Cached.
-    fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> ([f64; 3], f64) {
-        if let Some((u, s, e, f, t, _)) = self.sun_cache
-            && (u - up).length() < 1e-4 // 640 m of flight; 1e-3 made a 1 deg sun pop every 6.4 km
-            && (s - sun).length() < 1e-4
-            && t == toa
+    /// The direct beam under the camera: atmosphere CPU transmittance times celestial's
+    /// top-of-atmosphere irradiance, by height, through sunset. Cached.
+    fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> SunBeam {
+        if let Some(b) = self.sun_cache
+            && (b.up - up).length() < 1e-4 // 640 m of flight; 1e-3 made a 1 deg sun pop every 6.4 km
+            && (b.dir - sun).length() < 1e-4
+            && b.toa == toa
         {
-            return (e, f);
+            return b;
         }
         let el = sun.dot(up).clamp(-1.0, 1.0).asin().to_degrees();
-        let min = SUN_FADE_DEG.1.to_radians();
-        let s = if el < SUN_FADE_DEG.1 {
+        let lifted = if el < SUN_LIFT_DEG {
+            let min = SUN_LIFT_DEG.to_radians();
             let hz = (sun - up * sun.dot(up)).try_normalize().unwrap_or_else(|| up.any_orthonormal_vector());
             hz * min.cos() + up * min.sin()
         } else {
             sun
         };
-        let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
-        let fade = t * t * (3.0 - 2.0 * t);
+        let y = |e: [f32; 3]| 0.2126 * f64::from(e[0]) + 0.7152 * f64::from(e[1]) + 0.0722 * f64::from(e[2]);
         // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
         // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
-        let tab = stw_atmosphere::sun_by_height(up.to_array(), s.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
-        let sun_h: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
-            let k: [f32; 3] = std::array::from_fn(|c| (tab[i][c] / tab[0][c].max(1e-12)).clamp(0.0, 16.0));
+        // The lifted table stays valid while the sun sinks (same elevation, any azimuth).
+        let kept = self.sun_cache.filter(|b| el < SUN_LIFT_DEG && b.lifted && b.toa == toa && (b.up - up).length() < 1e-4);
+        let day = kept.map_or_else(|| stw_atmosphere::sun_by_height(up.to_array(), lifted.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N), |b| b.day.to_vec());
+        let e_ref = day[0].map(f64::from);
+        let mut colour: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
+            let k: [f32; 3] = std::array::from_fn(|c| (day[i][c] / day[0][c].max(1e-12)).clamp(0.0, 16.0));
             [k[0], k[1], k[2], 0.0]
         });
-        // The first receiver is the same metre-above-ground sample.
-        let e = tab[0].map(f64::from);
-        self.sun_cache = Some((up, sun, e, fade, toa, sun_h));
-        (e, fade)
+        let mut share = [1.0f64; glue::SUN_H_N];
+        let mut fade = 1.0;
+        if el < SUN_LIFT_DEG {
+            // The disc leaves the valley floor first and the crests up to 1.5 degrees later.
+            let set = stw_atmosphere::sunset_by_height(up.to_array(), sun.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
+            for i in 0..glue::SUN_H_N {
+                share[i] = (y(set[i]) / y(day[i]).max(1e-12)).min(1.0);
+                if share[i] > 1e-4 {
+                    for c in 0..3 {
+                        colour[i][c] = (f64::from(set[i][c]) / (e_ref[c].max(1e-12) * share[i])).clamp(0.0, 16.0) as f32;
+                    }
+                }
+            }
+            // Highest ground that matters here: 2.5 km above the camera's (4 km above the sea).
+            fade = share[..=(2500.0 / glue::SUN_H_STEP_M) as usize].iter().fold(0.0f64, |a, &b| a.max(b));
+            if fade < 1e-4 {
+                fade = 0.0;
+            }
+        }
+        let ground = if fade > 0.0 { share[0] } else { 0.0 };
+        let table = std::array::from_fn(|j| std::array::from_fn(|i| if fade > 0.0 { (share[4 * j + i] / fade).min(1.0) as f32 } else { 1.0 }));
+        let b = SunBeam { up, dir: sun, toa, lifted: el < SUN_LIFT_DEG, day: std::array::from_fn(|i| day[i]), e_ref, fade, ground, colour, share: table };
+        self.sun_cache = Some(b);
+        b
     }
 
     /// Mean ground albedo under the camera for the atmosphere's multiple scattering (ADR
@@ -1696,6 +1811,10 @@ impl Engine {
                 self.meter_after = None;
             }
         }
+        self.exposure.binning = (24e6 / (f64::from(self.width) * f64::from(self.height))).max(1.0);
+        let set = ((1.5 - el.to_degrees()) / 2.0).clamp(0.0, 1.0);
+        self.exposure.glow = if h < 80_000.0 { set * set * (3.0 - 2.0 * set) } else { 0.0 };
+        self.exposure.space = el.to_degrees() > -3.0 || h > 80_000.0;
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;
@@ -1719,7 +1838,8 @@ impl Engine {
             info.lut_recomputes = l.recomputes;
         }
         info.cpu_parts[0] = tq.elapsed().as_secs_f64() * 1e3;
-        let (e_ref, fade) = self.ground_irradiance(up, sun, light_toa);
+        let beam = self.ground_irradiance(up, sun, light_toa);
+        let (e_ref, fade, ground_beam) = (beam.e_ref, beam.fade, beam.ground);
         let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
@@ -1727,15 +1847,28 @@ impl Engine {
         let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
         let mut column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
         let timed_deck = self.storm.as_ref().is_some_and(|s| s.modulate_clouds);
-        let adjusting = self.weather.preset != 0 || self.weather.mix.is_some();
+        let local = stw_weather::day::at(self.world_t, lat.to_degrees(), lon.to_degrees(), info.sun_el_deg, &self.weather_spec);
+        let adjusting = self.weather.preset != 0 || self.weather.mix.is_some() || local.deck.is_some();
         let [forecast, coverage, snow, rain] = self.weather.advance(dt_s);
+        let forecast = forecast * local.deck.unwrap_or(1.);
         let front = self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
         let region = if front { stw_clouds::snapshot::front_weight(up) as f32 } else { 1. };
-        let cloud_time = self.cloud_time_s + dt_s * self.clock_rate.max(1.);
+        // A prescribed storm has the same sky at every visit to an instant.
+        let cloud_time = if local.deck.is_some() {
+            stw_weather::day::storm_clock(self.world_t, lon.to_degrees())
+        } else {
+            self.cloud_time_s + dt_s * self.clock_rate.max(1.)
+        };
         let rain_edge = if front && region > 0. && (rain > 0. || self.weather.wetness > 0.) {
             column.as_ref().map_or(1., |col| stw_clouds::density::front_rain_edge(cam.pos, col, cloud_time, &cloud_noise()))
         } else { 1. };
-        let (rain, snow) = (rain * region * rain_edge, snow * region);
+        // Drops at the eye come from the same cloud as the shaft around it.
+        let shower = self.cloud_columns.as_ref().zip(self.clouds.as_ref()).filter(|_| local.deck.is_some() && local.rain > 0.).map_or(0., |(s, c)| {
+            stw_weather::air::rain_mm_h(cam.pos, cloud_time, &local, s, &c.lock().unwrap().params, &cloud_noise())
+        });
+        // Snow falls at a third of the water rate of the same cloud's rain.
+        let frozen = stw_weather::day::snow_share(self.world_t, lat.to_degrees(), h);
+        let (rain, snow) = ((rain * region * rain_edge).max(shower * (1. - frozen)), (snow * region).max(shower * frozen / 3.));
         if let (Some(state), Some(col)) = (&self.clouds, &mut column)
             && (timed_deck || adjusting)
         {
@@ -1760,8 +1893,8 @@ impl Engine {
             }
             (st.sky_ratio.unwrap_or([1.0; 3]), below_eye_cloud(col, &st.params, h, info.ground_m, sun.dot(up)))
         } else { ([1.0; 3], 0.0) };
-        let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * fade));
-        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + e_ref[c] * fade * td + NIGHT_FLOOR);
+        let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * ground_beam));
+        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + e_ref[c] * ground_beam * td + NIGHT_FLOOR);
         // The sliced shadow atlas spans several forecast hours during
         // accelerated forcing. Use the current column for the surface beam.
         let fade = if timed_deck {
@@ -1777,19 +1910,36 @@ impl Engine {
             fade * (-0.000086 * f64::from(rain).powf(0.84) * path).exp()
         } else { fade };
         let light = Lighting::new(e_ref, fade, e_sky);
-        info.e_sun_g = e_ref[1] * fade;
+        // What is left of it at the ground under the camera (weather included).
+        let ground_fade = if beam.fade > 0.0 { fade * ground_beam / beam.fade } else { 0.0 };
+        info.e_sun_g = e_ref[1] * ground_fade;
         info.e_sky_g = e_sky[1];
         // Auto white balance (next frame's camera): gains that make the global horizontal
         // light (sun on a level card plus sky irradiance) neutral, green kept at 1.
         // `e_sky` carries the neutral night floor, which keeps the gains from following the
         // last traces of twilight to red x2.4 and blue x0.25 at night (the orange-red Milky
         // Way, time-slider-0003).
-        let mu = sun.dot(up).max(0.0) * fade;
+        let mu = sun.dot(up).max(0.0) * ground_fade;
         let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
         if g.iter().all(|&x| x > 0.0) {
-            self.exposure.white_balance = [g[1] / g[0], 1.0, g[1] / g[2]];
+            let full = awb_gains(g);
+            // Auto white balance on a camera keeps part of the light's colour: the rest of the
+            // way from its daylight setting to neutral is not taken (`--wb-keep`).
+            let keep = self.exposure.wb_keep;
+            self.exposure.white_balance = std::array::from_fn(|c| WB_DAYLIGHT[c].powf(keep) * full[c].powf(1.0 - keep));
         }
         info.white_balance = self.exposure.white_balance;
+        // Incident-light reading for the next frame's exposure. The frame's own average takes
+        // over through twilight (the sky is then the subject) and from 20 to 80 km up.
+        let lux = stw_camera_optics::photometry::luminance;
+        let ramp = |x: f64, a: f64, b: f64| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+        let share = ramp(el.to_degrees(), -4.0, 2.0) * ramp(h, 80_000.0, 20_000.0);
+        // Under broken cloud the scene gets the beam on part of its area only: meter that mean,
+        // which does not jump when a cloud passes over the camera. A timed deck is in `ground_fade` already.
+        let lit = if timed_deck { 1.0 } else { self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(state, col)| {
+            f64::from(crate::snowfall::sun_beam(col, &state.lock().unwrap().params, h, sun.dot(up)))
+        }) };
+        self.exposure.light = (incident_luminance(lux(e_ref) * ground_fade * lit, lux(e_sky)).max(1e-6), share);
         let look = Look {
             sun,
             sun_intensity: light.sun_intensity,
@@ -1885,16 +2035,22 @@ impl Engine {
             self.lighting.set_height_pool(lighting_gi::sun::HeightPool { pages: pages.clone(), dir: dir.clone(), table: table.clone(), mask });
             self.near_pool_set = true;
         }
+        // The body that lights the frame also casts the shadows (the Moon only once it is the key).
+        let key = body_view(&self.celestial, cam.pos, if self.moon_key { KeyBodyKind::Moon } else { KeyBodyKind::Sun });
+        self.lighting.set_sunset(lighting_gi::sun::Sunset {
+            info: [glue::SUN_H_STEP_M as f32, ns.height_m as f32, cam.pos.length() as f32, (el < SUN_LIFT_DEG || self.moon_key) as u32 as f32],
+            centre: cam.pos.as_vec3().extend(0.0).to_array(),
+            share: beam.share,
+        });
         let near_view = crate::horizon::NearView {
             inv_view_proj: view_proj_rte_f64(&cam).inverse(),
             px_angle: cam.fov_y / self.height as f64,
-            sun: key_body(&self.celestial, cam.pos).key.dir,
+            sun: key.dir,
         };
         let th = Instant::now();
         let descs = self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m, self.near_terrain.then_some(&near_view));
         info.cpu_parts[1] = th.elapsed().as_secs_f64() * 1e3;
         info.horizon = self.horizon.borrow().stats;
-        let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
         if let Some(blocks) = &mut self.blocks {
             let wakes = blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
@@ -1913,14 +2069,14 @@ impl Engine {
                 sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
             });
         }
-        self.last_view = (cam.pos, vp, kb.key.dir);
+        self.last_view = (cam.pos, vp, key.dir);
         self.lighting.write_sun(
             gpu,
             &SunFrame {
                 camera: cam.pos,
                 view_proj: vp.as_mat4(),
-                sun_dir: kb.key.dir,
-                angular_radius: kb.key.angular_radius,
+                sun_dir: key.dir,
+                angular_radius: key.angular_radius,
                 height_above_ground: cs.d_raw_m.max(0.0),
                 caster_count: 0,
                 horizon_pages: &descs,
@@ -1974,7 +2130,7 @@ impl Engine {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
-            shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
+            shower: [(self.weather.wet_ground(dt_s, rain) * region * rain_edge).max(local.wet * (1. - frozen)), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
             alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2)) } else { Default::default() },
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
@@ -2012,7 +2168,7 @@ impl Engine {
             },
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             tree_far: [[0.0; 4]; 4],
-            sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
+            sun_h: beam.colour,
         };
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
@@ -2121,6 +2277,24 @@ impl Engine {
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
+        // STW_LOCAL_LIGHT for A/B: 0 off, else the strength of the bounce, reach (per m), plant and ground thickness (m), steps.
+        let mut lu = stw_lighting_gi::local::LocalUniform::new(self.width, self.height, frame as u32);
+        static KNOB: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+        let knob = KNOB.get_or_init(|| std::env::var("STW_LOCAL_LIGHT").map_or(Vec::new(), |v| v.split(',').map(|x| x.parse().expect("STW_LOCAL_LIGHT")).collect()));
+        let on = knob.first() != Some(&0.0) && rp.scale[3] < 1.5;
+        for (i, x) in knob.iter().enumerate() {
+            match i {
+                0 => lu.thick[3] = *x,
+                1 => lu.radius[0] = *x,
+                2 => lu.thick[1] = *x,
+                3 => lu.thick[0] = *x,
+                _ => lu.size[3] = *x as u32,
+            }
+        }
+        lu.inv_view_proj = rp.inv_view_proj;
+        lu.sky = [k[0] * light.sky[0], k[1] * light.sky[1], k[2] * light.sky[2], on as u32 as f32];
+        lu.camera = [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as f32];
+        gpu.queue.write_buffer(&self.local_params, 0, bytemuck::bytes_of(&lu));
         if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,
@@ -2177,7 +2351,10 @@ impl Engine {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
-            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
+            // Once the floor loses the Sun, drop the crests' beam here: the resolve takes it back
+            // out by one luminance share, which left leaves lit through red.
+            let sw = sw.map(|x| x * (ground_beam * 20.0).min(1.0) as f32);
+            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: sw, sky_w: light.sky, time_s: self.grass_time_s,
                 wind_field, shelter,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
@@ -2227,6 +2404,7 @@ impl Engine {
                     time_s: self.world_t,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                     wind_field,
+                    snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
                 },
             );
         }
@@ -2341,13 +2519,30 @@ impl Engine {
                 velocity_mps: cs.velocity,
                 frame_dt_s: dt_s,
                 reset,
-                sun_dir: kb.key.dir,
+                sun_dir: key.dir,
             };
             // time-slider-0001: per-frame clipmap state (last plan) for the cloud hand-off audit
             if let (Some(_), Some(cm)) = (std::env::var_os("STW_CLOUD_STATS"), &st.clipmap) {
                 let s = cm.planner.stats;
                 eprintln!("stw: cloudstats {} {} {} {} {}", cs.frame_index, s.valid_mask, s.enabled_mask, s.reanchored as u8, s.texels);
             }
+        }
+
+        if let Some(air) = &mut self.local_air {
+            let to = |e: [f64; 3], f: f64| e.map(|x| (x * f * pre) as f32);
+            let low = column.as_ref().map_or([0.; 2], |c| [c.layers[0].wind_u, c.layers[0].wind_v]);
+            air.set_frame(gpu, &stw_weather::air::Frame {
+                now: local,
+                camera: cam.pos,
+                view_proj: vp,
+                sun,
+                // The valley floor's share: after sunset `fade` is what the crests still get.
+                beam: to(e_ref, ground_fade),
+                sky: to(e_sky, 1.),
+                wind: low,
+                world_s: self.world_t,
+                cloud_tau: self.cloud_columns.as_ref().zip(self.clouds.as_ref()).map_or(0., |(s, c)| stw_weather::air::cloud_tau_near(cam.pos, s, &c.lock().unwrap().params)),
+            });
         }
 
         // Observer.
@@ -2359,9 +2554,8 @@ impl Engine {
             fov_y_deg: cam.fov_y.to_degrees(),
         };
         // The HDR meter sees the refracted disc through clouds, terrain and foliage.
-        self.optics.moon = (self.moon_key && kb.key.kind == stw_lighting_gi::sun::KeyBodyKind::Moon
-            && std::env::var_os("STW_NO_DISC_GLARE").is_none())
-            .then_some((kb.key.dir.to_array(), kb.key.angular_radius));
+        self.optics.moon = (self.moon_key && std::env::var_os("STW_NO_DISC_GLARE").is_none())
+            .then_some((key.dir.to_array(), key.angular_radius));
         // Focus on the centre ray's intersection with the local ground
         // plane. Looking across the horizon takes the lens to infinity.
         let down = -(r * -DVec3::Z).dot(up);
@@ -2656,18 +2850,66 @@ mod tests {
         let mut h = vec![0u32; HIST_BINS];
         h[hist_bin(0.0)] = 700; // space
         h[hist_bin(4_000.0)] = 300; // sunlit Earth
-        let m = meter(&h).unwrap();
+        let m = meter(&h, true).unwrap();
         assert!((m / 4_000.0).log2().abs() < 0.5, "{m}");
         // Night: almost nothing above the space cut, so the whole frame is metered.
         let mut n = vec![0u32; HIST_BINS];
         n[hist_bin(1e-3)] = 990;
         n[hist_bin(1.0)] = 10;
-        assert_eq!(meter(&n), metered_luminance(&n, 0.05, 0.95));
+        assert_eq!(meter(&n, false), metered_luminance(&n, 0.05, 0.95));
         // Daylight ground: unchanged.
         let mut d = vec![0u32; HIST_BINS];
         d[hist_bin(300.0)] = 500;
         d[hist_bin(3_000.0)] = 500;
-        assert_eq!(meter(&d), metered_luminance(&d, 0.05, 0.95));
+        assert_eq!(meter(&d, true), metered_luminance(&d, 0.05, 0.95));
+    }
+
+    #[test]
+    fn dusk_exposes_for_the_glow() {
+        let mut e = Exposure::new(1.0);
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(0.1)] = 700;
+        h[hist_bin(20.0)] = 300;
+        e.update(Some(&h), 1e3);
+        assert!(e.metered < 1.0, "{}", e.metered);
+        e.glow = 1.0;
+        for _ in 0..20 {
+            e.update(Some(&h), 1e3);
+        }
+        // The glow is about 2 stops over the grey the exposure is set for, compensation included.
+        let grey = e.metered * (-e.program.compensation_ev).exp2();
+        assert!((1.5..2.2).contains(&(20.0 / grey).log2()), "{grey}");
+    }
+
+    #[test]
+    fn camera_defaults_survive_the_dusk_exposure() {
+        // --ev-comp stays on top of dusk_compensation, in daylight and in deep twilight.
+        for l in [3_000.0, 0.5] {
+            let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+            h[hist_bin(l)] = 1000;
+            let ev = |ev_comp: f64| {
+                let mut e = Exposure::new(l);
+                e.observer_mode = ObserverMode::Camera;
+                e.program.shutter_max_s = 15.0;
+                e.ev_comp = ev_comp;
+                (0..400).for_each(|_| e.update(Some(&h), 0.1));
+                e.settings.ev100()
+            };
+            assert!((ev(0.0) - ev(0.33) - 0.33).abs() < 1e-6, "{l}");
+        }
+        // The light meter has no say while the glow is metered, and the sensor keeps its binning.
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(100.0)] = 1000;
+        let run = |glow: f64, light: f64| {
+            let mut e = Exposure::new(100.0);
+            (e.glow, e.light, e.binning) = (glow, (light, 1.0), 4.0);
+            (0..400).for_each(|_| e.update(Some(&h), 0.1));
+            let Observer::Camera(c) = &e.observer else { panic!("camera expected") };
+            assert_eq!((c.full_well_iso100, c.read_noise_e), (e.photo.full_well_iso100 * 4.0, e.photo.read_noise_e * 2.0));
+            e.log_l
+        };
+        assert_eq!(run(1.0, 100.0), run(1.0, 250.0));
+        assert!(run(0.0, 250.0) > run(0.0, 100.0));
     }
 
     #[test]
@@ -2678,11 +2920,11 @@ mod tests {
         h[hist_bin(100.0)] = 990;
         h[hist_bin(100_000.0)] = 10;
         exposure.update(Some(&h), 0.02);
-        assert_eq!(exposure.metered, meter(&h).unwrap());
+        assert_eq!(exposure.metered, meter(&h, true).unwrap());
         h[hist_bin(100.0)] -= 200;
         h[hist_bin(4_000.0)] = 200;
         exposure.update(Some(&h), 0.02);
-        assert!(exposure.metered > 2.0 * meter(&h).unwrap());
+        assert!(exposure.metered > 2.0 * meter(&h, true).unwrap());
     }
 
     #[test]

@@ -15,8 +15,14 @@
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
-//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field]
-//! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
+//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field|photo]
+//!     [--photo-camera|--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
+//!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame] [--wb-keep 0..1] [--ev-comp STOPS]  (camera-optics-0015: the camera's photo signature, on with `--photo-camera`;
+//!     `--clean-camera` is the camera for camera-neutral photo scoring, ADR 0035. `--look photo`:
+//!     a photographer's grade for shots to post, never scored)
+//! `--photo-camera` (ADR 0116; default if `VIEWING_CAMERA`) is the signature, `--response camera`,
+//! `--meter light` and `--ev-comp 0.33`; `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
+//! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to AOD 0.050 and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
 //! `--no-forest` turns them off). `--exif` alone also turns auto white balance on.
@@ -325,7 +331,8 @@ fn parse_args() -> Args {
         sky_bounce: !has("--no-sky-bounce"),
         sky_vis_debug: has("--sky-vis-debug"),
         clouds: has("--clouds"),
-        clouds_snapshot: val("--clouds-snapshot"),
+        // A prescribed storm brings its own sky unless one is named.
+        clouds_snapshot: val("--clouds-snapshot").or_else(|| val("--weather").filter(|w| w.starts_with("storm")).map(|_| "wasatch-shower".into())),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         debug_levels: has("--debug-levels"),
@@ -643,6 +650,10 @@ fn season_key(args: &Args, w: clock::Utc) -> String {
     format!("albedo {albedo}  lakes m{lakes:02}  snow {snow}  clouds {clouds}")
 }
 
+/// Whether pictures default to the viewing camera of ADR 0116 (`--photo-camera`) or to the scoring
+/// camera (`--clean-camera`).
+const VIEWING_CAMERA: bool = false;
+
 impl Run {
     /// Builds the engine for world instant `world` (startup, and again when the date moves
     /// into another season's data, ADR 0039 decision 3).
@@ -732,6 +743,11 @@ impl Run {
             f.set_deterministic(!args.live());
         }
         engine.set_utc(world).expect("utc");
+        // Scoring keeps the neutral camera below; every other view is developed as the median of 92
+        // real cameras develops its own raw files (camera-optics-0016).
+        // `VIEWING_CAMERA` false: that camera needs `--photo-camera` (ADR 0116 is Proposed).
+        let flag = |f: &str| std::env::args().any(|a| a == f);
+        let clean = flag("--clean-camera") || !(VIEWING_CAMERA || flag("--photo-camera"));
         if args.stand.is_some() {
             // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
             // response, lens shading corrected like a phone JPEG. Flags below override.
@@ -739,6 +755,14 @@ impl Run {
             engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
             engine.exposure.vignetting = false;
             engine.exposure.awb = true;
+        }
+        if !clean {
+            engine.exposure.response = stw_camera_optics::CameraResponse::CameraMedian;
+            // Where those cameras put sunlit scenes over their own meter (measured, ADR 0116).
+            engine.exposure.ev_comp = stw_camera_optics::exposure::SUNLIT_COMPENSATION_EV;
+        }
+        if let Some(a) = std::env::args().skip_while(|a| a != "--ev-comp").nth(1) {
+            engine.exposure.ev_comp = a.parse().expect("--ev-comp <stops, positive = brighter>");
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--exif").nth(1) {
             let v: Vec<f64> = a.split(',').map(|x| x.parse().expect("--exif N,T,ISO")).collect();
@@ -796,7 +820,49 @@ impl Run {
                 highlight: [1.5, 5.5, 0.72],
                 ..stw_camera_optics::Look::AGX
             }),
-            Some(x) => panic!("--look off|agx|cinematic|wide|balanced|field, not {x}"),
+            Some("photo") => engine.exposure.look = Some(stw_camera_optics::Look::PHOTO),
+            Some(x) => panic!("--look off|agx|cinematic|wide|balanced|field|photo, not {x}"),
+        }
+        // camera-optics-0015: the camera's photo signature, part of `--photo-camera`; each part has its own
+        // flag, `--clean-camera` turns all of them off (photo-matched scoring, ADR 0035).
+        if clean {
+            engine.exposure.photo = stw_camera_optics::PhotoCamera::CLEAN;
+            engine.exposure.light_meter = false;
+        }
+        if let Some(a) = std::env::args().skip_while(|a| a != "--wb-keep").nth(1) {
+            engine.exposure.wb_keep = a.parse().expect("--wb-keep <0..1>");
+        }
+        match std::env::args().skip_while(|a| a != "--meter").nth(1).as_deref() {
+            None => {}
+            Some("light") => engine.exposure.light_meter = true,
+            Some("frame") => engine.exposure.light_meter = false,
+            Some(x) => panic!("--meter light|frame, not {x}"),
+        }
+        let num = |flag: &str| -> Option<Vec<f64>> {
+            let a = std::env::args().skip_while(|a| a != flag).nth(1)?;
+            Some(if a == "off" { vec![0.0, 0.0] } else { a.split(',').map(|x| x.trim().parse().unwrap_or_else(|_| panic!("{flag} <number>|off"))).collect() })
+        };
+        if let Some(v) = num("--lens-psf") {
+            engine.exposure.photo.lens_sigma_px = v[0];
+        }
+        if let Some(v) = num("--chroma-psf") {
+            engine.exposure.photo.chroma_sigma_px = v[0];
+        }
+        if let Some(v) = num("--lateral-ca") {
+            assert!(v.len() == 2, "--lateral-ca R,B|off");
+            engine.exposure.photo.lateral_ca = [v[0], v[1]];
+        }
+        if let Some(v) = num("--glare") {
+            engine.exposure.photo.veiling_glare = v[0];
+        }
+        if let Some(v) = num("--sharpen") {
+            engine.exposure.photo.sharpen = v[0];
+        }
+        if let Some(v) = num("--noise-nr") {
+            engine.exposure.photo.noise_chroma = v[0];
+        }
+        if let Some(v) = num("--lens-falloff") {
+            engine.exposure.photo.lens_falloff = (v[0] != 0.0).then_some([v[0], 0.0, 0.0]);
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--look-wb").nth(1) {
             // Fraction of the white-balance gains the look applies (0 = daylight preset).
@@ -1346,7 +1412,8 @@ impl Run {
         let (lt, zone) = clock::mountain_time(self.clock.t);
         let (moon_el, moon_lit) = clock::sky(self.clock.t).map_or((0.0, 0.0), |k| {
             let p = cs.position;
-            let up = p.normalize();
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
+            let up = stw_planet_shape::normal_from_geodetic(lat, lon);
             (k.moon_dir_from(p).dot(up).clamp(-1.0, 1.0).asin().to_degrees(), k.moon_phase(p).1)
         });
         let rate = match self.clock.rate {
@@ -2158,6 +2225,8 @@ fn headless(args: Args) -> Result<(), String> {
             let i = &run.last_info;
             eprintln!("stw: shot {} -> {} (height {:.2} m, d {:.3} m, drawn {}, ancestor {}, capped {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.sel.drawn, i.sel.fallback, i.sel.capped, i.ev100);
             eprintln!("stw: light e_sun {:.2} e_sky {:.2} W m^-2 (green), sun_el {:.2} deg, pre_exposure {:.4e}, wb {:?}", i.e_sun_g, i.e_sky_g, i.sun_el_deg, i.pre_exposure, i.white_balance);
+            let x = &run.engine.exposure;
+            eprintln!("stw: meter frame {:.0} light {:.0} cd/m^2, light share {:.2}, used {:.0}", x.metered, x.light.0, x.light.1, x.observer.adapt_luminance());
             if run.args.debug_levels {
                 let pl: Vec<String> = (0..32).filter(|&l| i.sel.per_level[l] > 0).map(|l| format!("{l}:{}", i.sel.per_level[l])).collect();
                 eprintln!("stw: per_level {} cap {} missing {} stale {} overflow {}", pl.join(" "), i.sel.cap, i.sel.missing, i.sel.stale, i.sel.overflow);
