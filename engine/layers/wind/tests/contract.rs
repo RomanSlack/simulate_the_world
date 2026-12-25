@@ -37,9 +37,14 @@ fn host() -> &'static PathBuf {
             let r = c.output().unwrap_or_else(|e| panic!("{c:?}: {e}"));
             assert!(r.status.success(), "{c:?}\n{}", String::from_utf8_lossy(&r.stderr));
         };
-        let (cpp, exe) = (out.join("wind_probe.cpp"), out.join("wind_probe"));
+        // nextest runs every test in its own process: each builds its own copy and renames it
+        // into place, or one overwrites the program another has just started (ETXTBSY).
+        let pid = std::process::id();
+        let (cpp, own, exe) = (out.join(format!("wind_probe.{pid}.cpp")), out.join(format!("wind_probe.{pid}")), out.join("wind_probe"));
         run(Command::new(slangc).arg(src.join("probe.slang")).args(["-target", "cpp", "-entry", "probe", "-stage", "compute", "-o"]).arg(&cpp));
-        run(Command::new("c++").args(["-O2", "-w"]).arg(format!("-DPROBE=\"{}\"", cpp.display())).arg(src.join("host.cpp")).arg("-o").arg(&exe));
+        run(Command::new("c++").args(["-O2", "-w"]).arg(format!("-DPROBE=\"{}\"", cpp.display())).arg(src.join("host.cpp")).arg("-o").arg(&own));
+        std::fs::rename(&own, &exe).unwrap();
+        std::fs::remove_file(&cpp).unwrap();
         exe
     })
 }

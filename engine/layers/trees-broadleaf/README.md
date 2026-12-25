@@ -52,6 +52,7 @@ LOD switches keep the crown's leaf area (cards x area constant), so a crown's me
 
 - `SURFACE` and `SURFACE_FORMAT`: id and format of `trees_broadleaf.surface`, units as above. This layer creates the texture and clears it to 0. A client loads it together with `vis.depth` and `vis.motion`, tests depth with Greater (reversed Z) and writes all three.
 - `SUN_DEPTH` (`trees_broadleaf.sun_depth`, Depth32Float, 2048 square): depth of the tree casters along the sun, 512 m wide around the camera (25 cm texels), 1,024 m deep, reversed Z, cleared to 0 (empty). Clients load it and add their casters with the matrix of `TreesBroadleaf::sun_projection(camera, sun)` (camera-relative ECEF metres to clip). It holds only casters whose shadow can reach the view ([ADR 0111](../../docs/decisions/0111-exact-work-skipping.md)), so it must not be read at points outside the view.
+- `SUN_NEAR` (`trees_broadleaf.sun_near`, Depth32Float, 2048 square, [ADR 0135](../../docs/decisions/0135-plant-shadows-by-distance.md)): the same depth in a finer map, 56 m wide around the camera (2.7 cm texels, `NEAR_HALF_M` = 28), reversed Z, cleared to 0. It exists whenever `SUN_DEPTH` does. Casters are added here and by `trees-conifer`, `shrubs` (by copied string) and `deadwood`.
 - `tree_shadows()`: false with `STW_TREE_SUN=0`. `SUN_DEPTH` then does not exist, and a client must not add a pass that writes it.
 - `shrubs` names both textures by copied strings, which neither the compiler nor `tools/gates.py` ties to this list.
 

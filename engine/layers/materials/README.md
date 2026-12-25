@@ -86,6 +86,8 @@ Guarantees:
 
 Inputs of `veg_view`: `cover` per unit of **sloped** surface (0 to 1), not map-view cover; `form` = crown radius, half height, height of the centre (m); unit vectors `v` to the camera, `l` to the sun, `n` ground normal, `up` vertical.
 
+In Rust `form` is `veg_aggregate::VegForm { r, b, hc }`: crown radius, half height and height of the centre above the ground, in metres.
+
 Used by: `trees-conifer/stand` (`stand_fractions` in the shader, `fractions` in Rust) and `shrubs` (far canopy). Both call `veg_view` only; the other functions have no caller outside this crate yet. Shrubs passes map-view cover on slopes, which is wrong: task shrubs-0009.
 
 May not change alone: shader and Rust twin together (`tests/veg_aggregate.rs`, `gpu_matches_cpu`, worst difference below 4e-3), and the limits against ray traced crowns in the same file. A change to `veg_view` shifts the stand's reference table and the colour of far forest and thickets, so both users need a new look.

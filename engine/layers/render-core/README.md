@@ -117,6 +117,8 @@ Frame graph guarantees (implemented, `src/graph.rs`):
 | `cull.status` | storage buffer of `u32` per candidate | 1 outside frustum, 2 drawn main, 3 drawn post, 4 occluded, 5 list overflow (must stay 0). For statistics and the debug view |
 | `select.requests` | readback ring, at most 4,096 node keys per frame | missing nodes in priority order (largest screen-space error first) for `streaming` **(S1b)** |
 
+`taau::TaauOutput` is the frame `render.taau` has just resolved, for a pass that can read it in place: `views()` are the two history views, `newest()` the index of the latest (valid only for passes recorded after `render.taau`). `set_copy_back(false)` drops the copy into the colour target, which is on by default; a pass that draws over that target after the TAA needs the copy. Used by `camera-optics` (`read_resolved`).
+
 Rules for `vis.motion`. A pass that draws into `vis.depth` after the plants also writes the motion of the same fragment, 0 when it stands still: TAA takes the vector from the nearest depth of 3 x 3 pixels, so a pass that leaves it out keeps the motion of whatever it covered. Declare it as a colour target with `clear: None` and no blending. Known gaps: `wetland.geometry` sways without writing it ([wetland-0001](../../tasks/wetland/0001-motion-vectors.md)), `micro_plant.blade` draws over the grass without it ([micro-plant-0003](../../tasks/micro-plant/0003-write-motion.md)), shrub crowns are traced in compute and write neither (ADR 0100). Changing sign, unit or format needs plant-motion and those five layers in the same change.
 
 ### Cluster format (what generator layers write into `streaming`'s pools)
