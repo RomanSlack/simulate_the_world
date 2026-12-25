@@ -257,6 +257,21 @@ float4 crest_crowns(int2 px, uint2 size, float3 pe, float3 off, float3 dir, floa
     return o;
 }
 
+// Height of a far canopy over its mean top, uneven over about two pixels along the crest and fixed
+// to the planet: two sizes of cell, so nothing jumps when the distance changes.
+float canopy_top(float2 cell, float foot)
+{
+    float lv = log2(max(2.0 * foot / 4.5, 1.0));
+    float h[2];
+    for (int k = 0; k < 2; k++)
+    {
+        int sh = int(floor(lv)) + k;
+        int2 c = (int2(floor(cell)) + F.map_cell.xy) >> sh;
+        h[k] = float(pcg3d(uint3(asuint(c), uint(sh) + 91u)).x >> 8u) / 16777216.0;
+    }
+    return 0.25 + 0.8 * lerp(h[0], h[1], frac(lv));
+}
+
 // Trees of the crest pixel (px.x, row) as pixel px sees them: hazed light times opacity, opacity.
 // `col`: the crest's column, px.x or one a crown's width beside it.
 float4 crest_trees(int2 px, int col, uint2 size, uint crest, float behind)
@@ -285,22 +300,35 @@ float4 crest_trees(int2 px, int col, uint2 size, uint crest, float behind)
     if (F.map_o.w > 0.5 && t * F.camera.w < 6.0 && all(cell >= int2(0, 0)) && all(cell < int2(MAP_N, MAP_N)))
         c = stand_pixel(es, size, rim);
     CrestStand st = load_crest(col, int(crest >> 12u));
-    if (st.cover * st.weight > 1e-3 && c.a < 0.99)
+    // A bare column next to a wooded one: the crowns beside it still reach over.
+    float wide = st.form.x;
+    float near_cover = st.cover * st.weight;
+    for (int s = -1; s <= 1; s += 2)
+    {
+        CrestStand side = load_crest(clamp(col + 4 * s, 0, int(size.x) - 1), int(crest >> 12u));
+        if (side.cover * side.weight > 1e-3)
+        {
+            wide = max(wide, side.form.x);
+            near_cover = max(near_cover, side.cover * side.weight);
+        }
+    }
+    if (near_cover > 1e-3 && c.a < 0.99)
     {
         float foot = t * F.camera.w;
-        float wc = F.map_o.w > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, st.form.x / foot) : 0.0;
+        float wc = F.map_o.w > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, wide / foot) : 0.0;
         float4 b = float4(0.0, 0.0, 0.0, 0.0);
         if (wc > 0.0)
             b = crest_crowns(px, size, pe, off, dir, t, foot, behind - t - 2.0) * wc;
         if (wc < 1.0)
         {
             // Crowns below a pixel: their mean opacity over the pixel's height.
-            float z = dot(off, normalize(F.camera.xyz + pe)), top = st.form.z + st.form.y;
+            float z = dot(off, normalize(F.camera.xyz + pe));
+            float tall = canopy_top(map_point(pe).cell, foot), top = (st.form.z + st.form.y) * tall;
             float a = 0.0;
             for (int q = 0; q < 3; q++)
             {
                 float zq = z + foot * (float(q) / 3.0 - 0.8333);
-                a += zq < top ? veg_skyline(st.cover, st.form, max(zq, 0.0), BEND_M) / 3.0 : 0.0;
+                a += zq < top ? veg_skyline(st.cover, st.form, max(zq, 0.0) / tall, BEND_M) / 3.0 : 0.0;
             }
             b += float4(st.light, 1.0) * (a * st.weight * (1.0 - wc));
         }
@@ -400,6 +428,16 @@ FsOut skyline_fs(VsOut i)
     int2 px = int2(i.pos.xy);
     FsOut o;
     o.color = skyline.Load(int3(px, 0));
+    // The feet of the trees over the top three rows of their own ground: clouds.reconstruct lets
+    // light of the sky into them, which shows as a bright line under dark trees.
+    for (int k = 1; k <= 3; k++)
+    {
+        uint above = crest_rows.Load(int3(px.x, px.y - k, 0));
+        int r0 = int(above & 0xfffu), r1 = int((above >> 16u) & 0xfffu);
+        bool own = (r0 <= px.y && r0 >= px.y - 2 && r0 == px.y - k + 1) || (r1 <= px.y && r1 >= px.y - 2 && r1 == px.y - k + 1);
+        if (own && o.color.a == 0.0 && px.y >= k)
+            o.color = skyline.Load(int3(px.x, px.y - k, 0)) * (k == 3 ? 0.5 : 1.0);
+    }
     int row = px.y;
     if (o.color.a > 0.5) // mostly tree: it moves with its crest
     {

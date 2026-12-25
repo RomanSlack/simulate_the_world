@@ -408,3 +408,16 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-25, trees above the ridge lines (lane skyline)
+
+[ADR 0141](../../docs/decisions/0141-trees-above-the-ridge-lines.md) (Proposed). The far forest was shaded only on pixels that hit ground, so every distant forested ridge ended in a bare line. `stand/src/skyline.rs` and `stand/shaders/skyline.slang` find the crests of each screen column and draw what stands on them: the tree map's own conifers traced along the pixel's ray, and simple crowns for the communities the map does not hold.
+
+What did not work:
+- Volume crowns of the 4 m lattice traced past the crest: the ground plane of a crest pixel is nearly edge-on, and crowns became vertical stripes.
+- Reading the stand at each pixel's own column: one tree is then cut into columns. Every tree has to read the crest in its own column.
+- The stand's weight as opacity: pale see-through trees. It is the chance that a tree exists.
+- Cloud light read at the crest's own texel: `clouds.reconstruct` fills terrain texels at an edge from the sky beside them, so trees turned white in front of clouds. It is read six pixels lower.
+- Wider crowns to keep the cover from above: a hedge. Edge-on, the rows behind close the gaps.
+
+Open: broadleaf crowns on a crest are not the individuals drawn on the slope, passes other than the temporal filter still see the sky behind these trees (depth of field, snowfall), water does not mirror them, and cost has shared-pod timings only.
