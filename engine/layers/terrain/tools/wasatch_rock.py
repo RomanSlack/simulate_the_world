@@ -95,8 +95,9 @@ def cleft_field(h, fr, lead, sizes, width, fam):
                 key = mix(plane, fam + 20 + a)
                 q = 2.5 * sizes[a]
                 live = ramp(0.35 + 1.8 * noise3(e / q + 7 * a, nn / q, z / q + (key & np.uint64(255)), fam + 30))
-                w = width * (0.5 + u01(key, 16))
-                best = max(best, (1.0 if a == lead[y, x] else 0.4) * (0.25 + 0.75 * u01(key, 32)) * live * max(0.0, 1 - d / w))
+                force = 0.12 + 0.88 * u01(key, 32)**3  # a few great clefts, many faint ones
+                w = width * (0.4 + 1.2 * force)
+                best = max(best, (1.0 if a == lead[y, x] else 0.4) * force * live * max(0.0, 1 - d / w))
             out[y, x] = best
     return out
 
@@ -255,6 +256,19 @@ def carve(h, fr, lead, rock, o):
     return h + rock * (lift - loss), rock, weak, area
 
 
+@nb.njit(cache=True, parallel=True, fastmath=True)
+def zones(h, fr, size, fam):
+    """0..1: shattered rock alternates with sound rock over a few hundred metres."""
+    out = np.empty(h.shape, np.float32)
+    for y in nb.prange(h.shape[0]):
+        for x in range(h.shape[1]):
+            e, nn = fr[0, 0]*x + fr[0, 1]*y + fr[0, 2], fr[1, 0]*x + fr[1, 1]*y + fr[1, 2]
+            z = h[y, x]
+            v = noise3(e / size, nn / size, z / size, fam) + 0.5 * noise3(2.3 * e / size, 2.3 * nn / size, 2.3 * z / size, fam + 1)
+            out[y, x] = ramp(0.45 + 1.6 * v)
+    return out
+
+
 def leading(h, fr):
     """Which steep family runs down this face (0 or 1). Its planes make the clefts."""
     ge, gn = slopes(h, fr)
@@ -395,16 +409,21 @@ def generate(h, i, j, o):
     fr = hp.frame(24, 2 * i, 2 * j, len(h24))
     r24, c24 = big(rock), big(calm)
     Ji = np.linalg.inv(BLOCK)
+    sound = 1 - o.quiet * c24
+    broken = sound * (0.25 + 0.75 * zones(h24, fr, o.zone, 400))
     s = h24
     for k, (size, amp, part) in enumerate(o.blocks):
         b = gaussian_filter(s, 0.12 * size / 0.55)
         v = stack(b, r24, fr, BLOCK, Ji, size * np.array(o.shape), amp, 500 + 100 * k)
-        w = part * r24 * (1 - o.quiet * c24)
+        w = part * r24 * (sound if size > 30 else broken)
         s = s + w * (v - s)
         say(f"blocks {size} m")
     for k, (size, share) in enumerate(o.chips):
-        s = s + r24 * (chip(s, r24, fr, BLOCK, size * np.array(o.shape), share * (1 - 0.6 * o.quiet), 9 * size, 900 + 100 * k) - s)
+        s = s + r24 * broken * (chip(s, r24, fr, BLOCK, size * np.array(o.shape), share, 9 * size, 900 + 100 * k) - s)
         say(f"chips {size} m")
+    # The survey's own clefts are the great ones: the lidar smoothed them, so cut them deeper.
+    low = h - gaussian_filter(h, 14)
+    s = s + (o.deepen * r24 * oj.expand(np.minimum(low + 1.5, 0))).astype(np.float32)
     s22 = oj.reduce2(oj.reduce2(s)).astype(np.float64)
     fr22 = hp.frame(22, i // 2, j // 2, len(s22))
     g = carve(s22, fr22, lead[::2, ::2], oj.reduce2(rock), o)[0]
@@ -412,7 +431,7 @@ def generate(h, i, j, o):
     say("carve")
     l24 = np.repeat(np.repeat(lead, 2, 0), 2, 1)
     for k, (space, width, depth) in enumerate(o.cracks):
-        s -= (depth * r24 * cleft_field(h24, fr, l24, np.array([space, 1.7 * space]), width, 300 + 40 * k)).astype(np.float32)
+        s -= (depth * r24 * broken * cleft_field(h24, fr, l24, np.array([space, 1.7 * space]), width, 300 + 40 * k)).astype(np.float32)
     dist, _ = metric(fr)
     s = relax(s.astype(np.float64), np.full(s.shape, 6.0), r24, dist, N8, 3)
     say("cracks")
@@ -425,17 +444,19 @@ def generate(h, i, j, o):
 def options(p):
     p.add_argument("--window", nargs="+", default=["olympus", "twin", "lone"], choices=WINDOWS)
     p.add_argument("--cleft", type=float, default=46, help="mean cleft spacing, m")
-    p.add_argument("--cleft-width", type=float, default=7)
-    p.add_argument("--notch", type=float, default=16)
+    p.add_argument("--cleft-width", type=float, default=9)
+    p.add_argument("--notch", type=float, default=34)
     p.add_argument("--incise", type=float, default=0.25)
     p.add_argument("--steps", type=int, default=3)
     p.add_argument("--lift", type=float, default=60)
-    p.add_argument("--shape", type=float, nargs=3, default=[1.0, 0.8, 1.3], help="block edge ratios: along clefts, beds, ledges")
-    p.add_argument("--blocks", type=json.loads, default=[[24, 0.4, 0.45], [9, 0.45, 0.6]], help="size m, unevenness, share of the relief")
+    p.add_argument("--shape", type=float, nargs=3, default=[1.0, 0.8, 1.0], help="block edge ratios: along clefts, beds, ledges")
+    p.add_argument("--blocks", type=json.loads, default=[[48, 0.35, 0.35], [20, 0.4, 0.5], [8, 0.45, 0.6]], help="size m, unevenness, share of the relief")
     p.add_argument("--chips", type=json.loads, default=[[4.5, 0.35], [2, 0.35]], help="size m, share fallen")
-    p.add_argument("--calm", type=float, default=0.65, help="survey roughness, m, under which a face is a slab")
-    p.add_argument("--quiet", type=float, default=0.8)
-    p.add_argument("--cracks", type=json.loads, default=[[17, 2.6, 4]])
+    p.add_argument("--calm", type=float, default=0.8, help="survey roughness, m, under which a face is a slab")
+    p.add_argument("--quiet", type=float, default=0.85, help="how far slabs are left alone")
+    p.add_argument("--deepen", type=float, default=2.0, help="extra depth of the survey's clefts")
+    p.add_argument("--zone", type=float, default=220, help="size of shattered and sound zones, m")
+    p.add_argument("--cracks", type=json.loads, default=[[17, 2.6, 6]])
 
 
 def finest(h, changed, i, j):
