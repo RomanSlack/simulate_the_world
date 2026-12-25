@@ -145,6 +145,8 @@ Commit 2440a5fb on tip 217f5607; `STW_ROCK_CHEAP=0` gives the old work. `outcrop
 
 Pictures (`tools/cheap_pairs.sh`, five views, one of them snow) differ from the old work no more than old runs differ from each other. RTX 3090, shared and heavily loaded, p50, indicative only: `geology.rock` 0.26 to 0.22 (air), 0.30 to 0.23 (mid), 0.36 to 0.16 (near), 0.17 to 0.15 (vv014), 0.29 to 0.23 ms (snow). `geology.rock_material` shows no gain at air (0.452 to 0.453) and 0.35 to 0.34 at vv014, although 14 and 28 % of its pixels are skipped. Not done: exclusive timing, motion, crate tests, clippy.
 
+Merged with tip 9593b6c3 on `swarm/cost-rock-3`, not built or rendered there: both shaders compile to SPIR-V and `cheap_check.py` passes. `mat_on.w` now carries three things: bits 0 to 15 lithologies with a rock colour, bit 30 `STW_RIB_SCRUB=0`, bit 31 `STW_ROCK_CHEAP`. The raw pictures and timings are only on pod 5 in `/root/out/cost-rock-2`; `tools/cheap_job.sh OUT "air mid near vv014 snow"` makes them again.
+
 Counted and not worth a test: rock pixels without sun are 4 to 9 %, crowns over 98 % of a pixel 0.0 %, rock without a colour 0 to 2.2 % of rock pixels in these views (27 % of rock cells over the whole field). `rf_level` already leaves levels under the footprint.
 
 ### 2026-12-24, swarm lane view-olympus: scrub over the lower ribs
