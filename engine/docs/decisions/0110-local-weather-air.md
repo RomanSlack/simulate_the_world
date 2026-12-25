@@ -13,7 +13,7 @@ The cloud march draws decks and one regional front. The snowfall pass draws drop
 A `stw-weather` crate adds three passes after the cloud composite and before temporal AA.
 
 1. `weather.map` evaluates the published cloud field for a 256 by 256 grid of vertical columns over 102 km: optical depth, cloud base, rain leaving the base, and the altitude above which terrain no longer shades that column from the sun.
-2. `weather.air` marches 48 steps at half resolution through fog, haze, mist and rain. Fog and mist are placed by a 512 by 512 survey of the generated terrain (height, basin floor, hollow floor), so they settle where this mountain holds cold air. Each step uses the shared atmosphere froxels, the terrain shade line and the cloud above.
+2. `weather.air` marches 48 steps at half resolution through fog, haze, mist and rain, between the eye and the highest altitude that can hold any of them. Rain is sampled four times inside each step, because its threads are 30 to 200 m wide. Fog and mist are placed by a 512 by 512 survey of the generated terrain (height, basin floor, hollow floor), so they settle where this mountain holds cold air. Each step uses the shared atmosphere froxels, the terrain shade line and the cloud above.
 3. `weather.air_composite` lays the result over `color.hdr` with depth-matched upsampling.
 
 `day::at` gives the strengths as a pure function of the world clock, longitude and an integer day hash. A storm day also sets the cloud amount and ground wetness. No history is stored, so jumping the clock is safe. The storm's cloud clock runs from 03:00 to 03:00 local time and the sky is clear at the wrap. A longer clock was tried and stretched the clouds into streaks through wind shear.

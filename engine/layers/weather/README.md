@@ -293,7 +293,9 @@ At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,81
 
 - Inputs: world clock, sun, published cloud field, generated terrain. Nothing is stored between frames.
 - Outputs: passes `weather.map`, `weather.air`, `weather.air_composite`, all in the timing group `weather.air`.
-- `--weather auto` is the default: dawn valley fog on calm days, haze, and multi-day winter inversions. `off` disables it.
+- `--weather auto` is the default: dawn valley fog on calm days, haze, and multi-day winter inversions. `off` disables it. Haze builds up over eight days after a front. Three measured storm ends (12 January 2013, 1 February 2013, 6 December 2026) set that count where the snow fields need it, other fronts come from a hash.
+- None of the ten fixed review views gets fog, haze, mist or rain from the default, so `weather.air` is skipped there.
+- The march covers only the altitudes that can hold weather that moment, 48 steps between the eye and the top of the fog, haze, mist or rain.
 - `--weather storm` builds a deck from 11:30 local solar time, rains from about 14:10 to 17:30, clears by 19:10 and leaves mist in the canyons and drying ground. Above the freezing level it snows. Overrides follow a comma: `storm,mist=0`, `fog=1,haze=0.5`. Keys: fog, haze, mist, rain, tau, wet, deck.
 - Review views: `layers/weather/tools/set.sh OUT all`.
 
