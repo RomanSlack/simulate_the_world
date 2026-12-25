@@ -66,7 +66,7 @@ pub struct Net {
 
 impl Net {
     /// `height(i, j)` is the coarse surface in metres at a level-32 address: the same surface that
-    /// fills `Site::elev`. `metric` as in [`Site`], at the cell. About 1100 heights.
+    /// fills `Site::elev`. `metric` as in [`Site`], at the cell. About 1,600 heights.
     pub fn new(face: u8, ci: u32, cj: u32, metric: [[f32; 2]; 2], seed: [u32; 4], height: &impl Fn(u32, u32) -> f32) -> Net {
         const N: usize = 7; // cells: 5 x 5 with edges, one more ring to see their saddles
         const M: usize = N * 4 + 2;
@@ -125,14 +125,14 @@ impl Net {
                 let share = match (a.saddle, b.saddle, kind) { (true, true, _) => 60, (false, false, 2) => 30, (false, false, _) => 45, _ => 100 };
                 if word[0] % 100 >= share { return; }
                 // Which side is uphill along the way, and how strongly the ground anywhere leans the other way:
-                // height differences over 48 m at five places, cm. Left in (i, j) is left in metres only if the
+                // height differences over 48 m at seven places, cm. Left in (i, j) is left in metres only if the
                 // metric keeps its hand.
                 let (di, dj) = (b.i.wrapping_sub(a.i) as i32, b.j.wrapping_sub(a.j) as i32);
                 let r = f64::from(3u32 << 12) / f64::from(di).hypot(f64::from(dj)).max(1.0);
                 let (oi, oj) = ((-f64::from(dj) * r) as i32, (f64::from(di) * r) as i32);
                 let hand = if metric[0][0] * metric[1][1] - metric[0][1] * metric[1][0] > 0.0 { 1 } else { -1 };
-                let lean = [1, 2, 3, 4, 5].map(|q| {
-                    let (mi, mj) = (a.i.wrapping_add_signed(di / 6 * q), a.j.wrapping_add_signed(dj / 6 * q));
+                let lean = [1, 2, 4, 6, 8, 10, 11].map(|q| {
+                    let (mi, mj) = (a.i.wrapping_add_signed(di / 12 * q), a.j.wrapping_add_signed(dj / 12 * q));
                     hand * (cm(mi.wrapping_add_signed(oi), mj.wrapping_add_signed(oj)) - cm(mi.wrapping_add_signed(-oi), mj.wrapping_add_signed(-oj)))
                 });
                 let side = if lean.iter().sum::<i32>() >= 0 { 1 } else { -1 };
@@ -519,6 +519,25 @@ mod tests {
         assert!((area - 4.8).abs() < 0.4); // Soule and Knapp 1996
         assert!((10.6..13.6).contains(&near)); // Arizona 2025
         assert!((bare / mean - 1.0).abs() < 0.12);
+    }
+
+    #[test]
+    fn no_stray_pieces() {
+        // Every bare spot belongs to a trail that arrives: strands lie within 7 m of the walked line.
+        let t = net(1, 1);
+        let base = (C + 1) << 17;
+        let mut near = vec![false; 256 * 256];
+        for e in &t.edges { if let Ok(w) = walk(e, 1.0, &site) { for s in w {
+            let (x, y) = ((s.i.wrapping_sub(base) as i32) >> 9, (s.j.wrapping_sub(base) as i32) >> 9);
+            for b in -9..=9 { for a in -9..=9 { if a * a + b * b <= 81 && (0..256).contains(&(x + a)) && (0..256).contains(&(y + b)) { near[((y + b) * 256 + x + a) as usize] = true; } } }
+        } } }
+        let (mut all, mut stray) = (0, 0);
+        for k in 0..65536usize {
+            let s = site(base + ((k % 256) << 9) as u32 + 256, base + ((k / 256) << 9) as u32 + 256);
+            if trails(&s, &t, 1.0).bare > 0.1 { all += 1; stray += usize::from(!near[k]); }
+        }
+        println!("bare spots {all}, away from any trail {stray}");
+        assert!(all > 100 && stray * 100 <= all);
     }
 
     #[test]

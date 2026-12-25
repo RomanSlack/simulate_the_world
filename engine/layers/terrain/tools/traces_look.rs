@@ -56,12 +56,22 @@ fn main() {
     let q = |v: &[f32], q: f32| v[(v.len() as f32 * q) as usize];
     println!("trails {all}, lost {lost}, {:.0} m/ha; grade p50 {:.3} p90 {:.3}; ground p50 {:.3} p90 {:.3}",
         steps as f64 / ((w * w) as f64 * 256.0 * 256.0 / 1e4), q(&grade, 0.5), q(&grade, 0.9), q(&ground, 0.5), q(&ground, 0.9));
+    // Bare spots more than 9 m from every walked trail are stray pieces.
+    let mut near = vec![false; size * size];
+    for e in nets.iter().flat_map(|t| &t.edges) { if let Ok(v) = walk(e, 2.0, &site) { for s in v {
+        let (x, y) = xy(s.i, s.j);
+        let (x, y) = ((x + half) as i32, (y + half) as i32);
+        for b in -9..=9 { for a in -9..=9 { if a * a + b * b <= 81 && (0..size as i32).contains(&(x + a)) && (0..size as i32).contains(&(y + b)) { near[(y + b) as usize * size + (x + a) as usize] = true; } } }
+    } } }
+    let (mut spots, mut stray) = (0, 0);
     let mut out = vec![0f32; size * size * 2];
     for y in 0..size { for x in 0..size {
         let (i, j) = (at(x as f64 - half + 0.5), at(y as f64 - half + 0.5));
         let c = cover(&site(i, j), seed, &nets[((j >> 17) - lo) as usize * w + ((i >> 17) - lo) as usize], 1.0);
         out[y * size + x] = c.dh;
         out[size * size + y * size + x] = c.bare;
+        if c.bare > 0.1 { spots += 1; stray += usize::from(!near[y * size + x]); }
     } }
+    println!("bare spots {spots}, stray {stray}");
     std::fs::write(&a[4], out.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
 }
