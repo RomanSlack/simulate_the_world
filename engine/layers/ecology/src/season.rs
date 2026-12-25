@@ -7,6 +7,7 @@
 //!
 //! Both are neutral outside [`crate::phenology::AUTUMN`].
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
@@ -57,6 +58,8 @@ struct Shared {
     eco: Vec<wgpu::Buffer>,
     width: u32,
     height: u32,
+    /// Not autumn: both outputs are constant, so one dispatch fills them until autumn or a rebuild.
+    neutral: Cell<bool>,
 }
 
 pub struct Season(Rc<Shared>);
@@ -125,8 +128,8 @@ impl Season {
             });
             graph.import_texture(id, t);
         }
-        let shared = Rc::new(Shared { pipeline, uniforms, communities: storage(gpu, "season.surface.communities", bytemuck::cast_slice(&community_table())), eco, width, height });
-        graph.add_pass(Box::new(SeasonPass { shared: shared.clone(), bind: None }));
+        let shared = Rc::new(Shared { pipeline, uniforms, communities: storage(gpu, "season.surface.communities", bytemuck::cast_slice(&community_table())), eco, width, height, neutral: Cell::new(true) });
+        graph.add_pass(Box::new(SeasonPass { shared: shared.clone(), bind: None, filled: false }));
         Season(shared)
     }
 
@@ -143,12 +146,15 @@ impl Season {
             seed: [0x4155_5455, 0x4d4e_0130, 0x5745_4153, communities().len() as u32],
         };
         gpu.queue.write_buffer(&self.0.uniforms, 0, bytemuck::bytes_of(&u));
+        self.0.neutral.set(doy == 0.0);
     }
 }
 
 struct SeasonPass {
     shared: Rc<Shared>,
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+    /// The outputs hold the constants of a day outside autumn.
+    filled: bool,
 }
 
 impl Pass for SeasonPass {
@@ -177,7 +183,12 @@ impl Pass for SeasonPass {
             let entries: Vec<_> = sh.eco.iter().enumerate().map(|(b, e)| wgpu::BindGroupEntry { binding: b as u32, resource: e.as_entire_binding() }).collect();
             let bg1 = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("season.surface.eco"), layout: &sh.pipeline.get_bind_group_layout(1), entries: &entries });
             self.bind = Some((ctx.generation, bg0, bg1));
+            self.filled = false;
         }
+        if self.filled && sh.neutral.get() {
+            return;
+        }
+        self.filled = sh.neutral.get();
         let mut c = ctx.compute();
         c.set_pipeline(&sh.pipeline);
         let b = self.bind.as_ref().unwrap();
