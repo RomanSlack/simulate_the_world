@@ -38,7 +38,7 @@ fn sun(el: f64) -> DVec3 {
 /// Direct sun left at `p` after every cloud on its line to the sun.
 fn march(p: DVec3, sun: DVec3, s: &Snapshot) -> f64 {
     let (dt, fp, params) = (40.0, 2.0 * HALF_M / f64::from(SIZE) * FP_TEXELS, CloudParams::default());
-    let (mut tau, mut t) = (0.0, 0.5 * dt);
+    let (mut tau, mut t) = (0.0f64, 0.5 * dt);
     loop {
         let q = p + sun * t;
         let h = WGS84.ecef_to_geodetic(q).2;
