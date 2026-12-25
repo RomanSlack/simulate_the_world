@@ -3,14 +3,14 @@
 //! column that is the same everywhere, so that every difference comes from the form and not the weather.
 //! Tables: docs/research/agree-clouds-2026-12-25.md.
 //!
-//!   agree forms|shadow|slab|dist|step|sky [--threads N] [--n RAYS]
+//!   agree forms|fit|shadow|slab|dist|step|sky [--threads N] [--n RAYS]
 //!
 //! forms: optical depth and opaque share by footprint. shadow: the map against the beam through the
 //! near form. slab: reflected plus transmitted sunlight of a uniform slab, against DISORT. dist: one
 //! cloud field seen from 2, 20 and 200 km. step: the same with 1/8 of the step. sky: owner pose, the
 //! sky light under the clouds, to compare the twin with the engine.
 use glam::DVec3;
-use stw_clouds::density::{CloudParams, cloud_column, cumulus_weight, density_at, east_north, layer_tau, profile};
+use stw_clouds::density::{CloudParams, cloud_column, density_at, east_north, layer_tau, profile};
 use stw_clouds::snapshot::{CloudColumn, LayerColumn, Snapshot};
 use stw_clouds::{CloudNoise, NP_WORLD_SEED, layer_seed};
 use stw_planet_shape::WGS84;
@@ -49,15 +49,13 @@ struct Field<'a> {
     slab: Option<f64>,
 }
 
-/// Layer as the shader sees it: base, top, extinction at full cover, optical depth, ice, cumulus weight.
+/// Layer as the shader sees it: base, top, extinction at full cover, optical depth.
 #[derive(Clone, Copy, Default)]
 struct Lay {
     z0: f64,
     z1: f64,
     sl: f64,
     tau: f64,
-    ice: f64,
-    cu: f64,
     cover: f64,
 }
 
@@ -76,8 +74,7 @@ impl Field<'_> {
             }
             let tau = layer_tau(a, c.land, &self.p);
             let sl = self.slab.unwrap_or(tau / ((a.top_m - a.base_m) * 0.7));
-            let cu = if i == 2 { 1.0 } else { cumulus_weight(i, a.cover, c.land) * (1.0 - smooth(0.08, 0.32, a.ice_fraction)) };
-            Lay { z0: a.base_m, z1: a.top_m, sl, tau, ice: a.ice_fraction, cu, cover: a.cover }
+            Lay { z0: a.base_m, z1: a.top_m, sl, tau, cover: a.cover }
         });
         Col { c, l }
     }
@@ -156,7 +153,7 @@ fn light(f: &Field, k: &Cfg, s: &Sun, q: DVec3, c: &Col, cos: f64, fp: f64, icef
     let up = q.normalize();
     let mu0 = up.dot(s.dir);
     let fwd = smooth(0.82, 0.995, cos);
-    let (mut tau, mut dist, mut ds) = (0.0, 0.0, fp.max(30.0));
+    let (mut tau, mut dist, mut ds) = (0.0f64, 0.0f64, fp.max(30.0));
     let ice = if h > c.l[1].z1 && h > c.l[2].z0 && k.sun_n > 0 { 1.0 - smooth(30.0, 60.0, ds) } else { 0.0 };
     let mut j = 0;
     if ice >= 1.0 {
@@ -216,7 +213,7 @@ fn light(f: &Field, k: &Cfg, s: &Sun, q: DVec3, c: &Col, cos: f64, fp: f64, icef
 /// (radiance, transmittance) of the ray cam + t dir, t in [ta, tb] (march.slang `march_seg`).
 #[allow(clippy::too_many_arguments)]
 fn march(f: &Field, k: &Cfg, s: &Sun, cam: DVec3, dir: DVec3, ta: f64, tb: f64, j: f64) -> (f64, f64) {
-    let (mut l, mut tr) = (0.0, 1.0);
+    let (mut l, mut tr) = (0.0f64, 1.0f64);
     if tb <= ta {
         return (l, tr);
     }
@@ -258,7 +255,7 @@ fn march(f: &Field, k: &Cfg, s: &Sun, cam: DVec3, dir: DVec3, ta: f64, tb: f64, 
             if k.thick {
                 ws = w0.max(smooth(0.5, 0.9, face) * smooth(0.0, 4.0, (fp.max(16.0) / 16.0).log2()));
             }
-            let (mut sf, mut tc) = (0.0, 0.0);
+            let (mut sf, mut tc) = (0.0f64, 0.0f64);
             for y in &c.l {
                 if y.sl > 0.0 && h > y.z0 && h < y.z1 {
                     sf += y.sl;
@@ -286,7 +283,7 @@ fn march(f: &Field, k: &Cfg, s: &Sun, cam: DVec3, dir: DVec3, ta: f64, tb: f64, 
             }
         };
         let mut next = sig;
-        let mut tt = 0.0;
+        let mut tt = 0.0f64;
         if sig > 0.0 && (k.thick || (-dir.dot((cam + dir * t).normalize()) > 0.1 && fp < 500.0)) && prev <= 0.0 && sig * dt > 0.25 && dt > 6f64.max(2.0 * fp) {
             let (mut lo, mut hi) = (t_prev, t);
             for _ in 0..6 {
@@ -401,7 +398,7 @@ fn main() {
                         let m = 96;
                         let dz = (z1 - z0) / m as f64;
                         let w = smooth(250.0, 1000.0, fp);
-                        let (mut tau, mut ti, mut pm) = (0.0, 0.0, 0.0f64);
+                        let (mut tau, mut ti, mut pm) = (0.0f64, 0.0f64, 0.0f64);
                         let sf: f64 = c.l.iter().map(|l| l.sl).sum();
                         for k in 0..m {
                             let s = f.sample(pl.at(x, y, z0 + (k as f64 + 0.5) * dz), &c, fp).0;
@@ -416,6 +413,22 @@ fn main() {
                     });
                     let g = |k: usize| mean(&r.iter().map(|v| v[k]).collect::<Vec<_>>());
                     println!("| {name} | {fp:.0} | {:.3} | {:.3} | {:.3} | {:.3} |", g(0), g(1), g(2), g(3));
+                }
+            }
+        }
+        Some("fit") => {
+            // depth of the near cumulus for the coarse form: optical depth per cloudy area, by cover and layer depth
+            println!("| cover | layer depth m | cloudy columns | optical depth per cover | per unit of sig1 x km |");
+            for cover in [0.1, 0.2, 0.35, 0.5, 0.6] {
+                for thick in [800.0, 1500.0, 2500.0, 4000.0] {
+                    let f = field(layer(0, cover, 2700.0, 2700.0 + thick, 80.0, 0.0, 1.0));
+                    let r = par(n * n, threads, |i| {
+                        let (x, y) = xy(i);
+                        let c = f.column(pl.at(x, y, 2700.0));
+                        (0..64).map(|k| f.sample(pl.at(x, y, 2700.0 + (k as f64 + 0.5) / 64.0 * thick), &c, 30.0).0 * thick / 64.0).sum::<f64>()
+                    });
+                    let share = r.iter().filter(|t| **t > 0.3).count() as f64 / r.len() as f64;
+                    println!("| {cover} | {thick} | {share:.3} | {:.1} | {:.4} |", mean(&r) / cover, mean(&r) / cover / 105.88);
                 }
             }
         }
