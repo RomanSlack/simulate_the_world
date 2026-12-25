@@ -132,10 +132,10 @@ float4 cover_at(float2 du, float along)
     return float4(c.xyz / max(c.w, 1.0 / 255.0), c.w); // the map's shares are of the whole cell
 }
 
-// Salt keeps pans bare.
+// Salt keeps pans bare: about a third of a salt desert, bushes stand on the rest.
 float pan_share(float4 lc, float stand)
 {
-    return smoothstep(0.55, 0.85, lc.z - 0.35 * stand);
+    return smoothstep(0.70, 1.00, lc.z - 0.35 * stand);
 }
 
 float shrub_share(float4 lc, float stand)
@@ -467,12 +467,9 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     // older, greyer and greener patches of grass, 4 to 35 m
     float patch = octave(du, 14u, 0x3501u, along) + 0.8 * octave(du, 13u, 0x3502u, along) + 0.7 * octave(du, 12u, 0x3503u, along) + 0.6 * octave(du, 11u, 0x3504u, along);
     float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
-    float3 sage = lerp(float3(0.74, 0.83, 0.82), float3(0.69, 0.79, 0.72), green);
-    // Salt ground grows other bushes: pale grey shadscale, greener greasewood. Both hues are
-    // estimates (measured-optics.md has no spectrum of either).
-    float pale = smoothstep(0.62, 0.74, lc.z);
-    sage = lerp(sage, float3(0.70, 0.81, 0.70), smoothstep(0.30, 0.55, lc.z) * (1.0 - pale));
-    sage = lerp(sage, float3(0.98, 0.95, 0.90), pale);
+    float3 sage = lerp(float3(0.72, 0.84, 0.99), float3(0.68, 0.81, 0.90), green);
+    // salt ground grows pale grey shadscale (an estimate: measured-optics.md has no spectrum of it)
+    sage = lerp(sage, float3(0.98, 0.95, 1.05), smoothstep(0.62, 0.74, lc.z));
     // stands differ in age and vigour over 280 m to 2.2 km: what is left to see from kilometres away
     sage *= 1.0 + 0.16 * octave(du, 17u, 0x3601u, along) + 0.16 * octave(du, 18u, 0x3602u, along)
         + 0.14 * octave(du, 19u, 0x3603u, along) + 0.10 * octave(du, 20u, 0x3604u, along);
@@ -566,7 +563,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
             float4 q = leaf_noise(sprig(x, up), fm * length(x));
             float lit = smoothstep(-0.35, 0.75, dot(hs.nrm, l)); // the far side shades itself through its leaves
             float3 kind = lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), hs.tone);
-            r = sage * kind * lerp(0.60, 1.20, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.72, 1.12, lit) * max(1.0 + 0.62 * q.x, 0.25);
+            r = sage * kind * lerp(0.56, 1.28, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.66, 1.18, lit) * max(1.0 + 0.62 * q.x, 0.25);
             // the underside is lit by the ground, not black: no leaf faces below the horizon
             nn = normalize(hs.nrm - up * min(dot(hs.nrm, up), 0.0) + 0.45 * up + 0.26 * q.yzw);
             pl = 1.0;
