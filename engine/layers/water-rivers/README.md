@@ -313,3 +313,14 @@ keeps dark gaps (by eye, UNVERIFIED). Not done: shadows of trees and stones on t
 reads `light.sun_vis` only and glitters in full sun under a closed canopy.
 
 Motion tests need `--time-lapse`: a headless stand has a time step of 0, whatever `--clock-rate` says.
+
+### 2026-12-25. A river narrower than a pixel stays the same river (swarm xc-snow-water)
+
+`tests/far.rs` builds the shipped `rivers.slang` with slangc for the CPU and compares five reaches (1.2 to 20 m) at two view
+angles from 3 m to 6.4 km. No stones, falls or shade; sun 45 degrees; dry gravel; banks 1 in 4 is an assumption, and the wet strip
+depends on it. Before: a 1.2 m brook was drawn 0.83 to 0.88 of its surveyed width up to 50 m and 1.00 from 200 m, its foam share
+fell from 0.113 to 0.074, and the wet bank vanished from about 400 m. Now: width 0.87 to 0.90, foam 0.113 to 0.122, wet bank 0.10 to
+0.23 m per side. How: under a pixel the coverage loses the mean of the wandering bank line (`river_bank_mean`), depth and speed go to
+the reach's means, and the wet strip is added as a share of the pixel. Not rendered, GPU cost not measured.
+Open: seen 8 degrees above the water the far river is 6 to 16% dimmer in red than the near one, 10 to 22% in blue (near waves are
+not weighted by visible area); with agree-water.
