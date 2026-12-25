@@ -6,7 +6,7 @@ set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT/raw"
 [ -e $STW_DATA/derived/terrain/v4 ] || export STW_DATA=/root/vh-data
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}; P=40.701214,-111.858794
-FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
+FULL=${FULL:-"--clouds --trees --grass --shrubs --rock --forest --materials analytic"}
 NOON=2012-06-25T21:00; LOW=2012-06-26T01:45
 one() {
   local n=$1; shift; mkdir -p "$OUT/raw/$n"
