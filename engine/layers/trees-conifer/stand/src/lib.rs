@@ -722,10 +722,7 @@ pub fn stand_radiance(a: f32, rho_c: f32, tau_c: f32, c: f32, occ: f32, f: &Form
     let lin = rg * tg + rho * (tc + tau_c / rho_c.max(1e-6) * tt);
     let tt0 = terrain_term(lt, l, n, up);
     let lgap = rg * tt0;
-    // Rule 4 at this geometry too: the stand's clump-mean radiance equals the bare terrain's
-    // (albedo x Lambert, what the coarser level shows), so the stand adds texture, not a
-    // directional mean shift the terrain does not have (owner view, 10 km, grazing: the crowns
-    // alone made the range 25 to 38% darker). One factor on ground and crowns.
+    // One factor on ground and crowns, 1 while VIEW_MEAN_BOUNDS is 1 to 1.
     let kv = view_mean_factor(a * tt0, phi * lin + (1.0 - phi) * lgap);
     ((occ * lin + (1.0 - occ) * lgap) * kv, rg * kv, clamped)
 }
@@ -736,8 +733,10 @@ pub fn view_mean_factor(terrain: f32, stand: f32) -> f32 {
     (terrain / stand.max(1e-9)).clamp(VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1])
 }
 
-/// Bounds of [`view_mean_factor`].
-pub const VIEW_MEAN_BOUNDS: [f32; 2] = [0.25, 4.0];
+/// Bounds of [`view_mean_factor`]. 1 to 1 leaves the stand its own view and sun dependence.
+/// Pinned to Lambert it was brighter than ray traced crowns by 1.6 times at the owner's view of the
+/// range (sun beside the camera), where MODIS too reads 0.60 to 0.85 of Lambert (ADR 0036).
+pub const VIEW_MEAN_BOUNDS: [f32; 2] = [1.0, 1.0];
 
 /// Bounds of the solved ground reflectance under and between crowns (dark wet soil to bright
 /// limestone and dry grass). Bounded per channel, so where the albedo is brighter than dark
