@@ -2031,7 +2031,8 @@ impl Engine {
             let mut st = c.lock().unwrap();
             st.frame = CloudFrameInput {
                 camera_ecef: cam.pos,
-                view_proj: view_proj_rte_f64(&cam),
+                view_proj: vp_unjit,
+                raster_view_proj: Some(view_proj_rte_f64(&cam)),
                 fov_y_rad: cam.fov_y,
                 width: self.width,
                 height: self.height,

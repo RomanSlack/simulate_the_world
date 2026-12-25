@@ -71,6 +71,7 @@ static const float CL_CU_BILLOW_AMP = 0.2;
 // and a bound on the outward push.
 static const float CL_PUFF_AMP = 0.3;
 static const float CL_PUFF_MAX = 700.0;
+static const float CL_CIRRUS_TAU = 0.7;
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
 struct CloudSample
@@ -335,7 +336,7 @@ float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float f
     float half_t = min(0.84 * hh, 250.0 + 0.56 * hh * cl_smoothstep(0.0, 0.8, e));
     float center = z0 + hh + clamp(lift_m, half_t - hh, hh - half_t);
     float ramp = min(max(100.0, 1.5 * fp), half_t);
-    float mask = cl_smoothstep(-CL_NU, CL_NU, e);
+    float mask = cl_smoothstep(-0.1, 0.1, e);
     return tau * mask * cl_smoothstep(0.0, ramp, half_t - abs(h - center)) / (2.0 * half_t - ramp);
 }
 
@@ -364,7 +365,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     {
         float z = saturate((h - L.z0) / min(L.z1 - L.z0, 2000.0)) - 0.5;
         float3 travel = L.shear * (3000.0 * z);
-        float3 drift = travel * rsqrt(1.0 + 24.0 * z * z + dot(travel, travel) / (3800.0 * 3800.0));
+        float3 drift = travel * rsqrt(1.0 + 24.0 * z * z + dot(travel, travel) / (7000.0 * 7000.0));
         shift += drift;
         if (wcu > 0.0)
         {
@@ -408,7 +409,12 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
         if (l == 2u)
         {
-            cu = cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, L.tau);
+            // ADR 0098: broken high cloud is thin cirrus. Its path rises slowly from the margin
+            // and stays translucent; near-overcast sheets keep the full water path.
+            float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
+            float path = lerp(L.tau, CL_CIRRUS_TAU * (1.0 - exp(-L.tau / CL_CIRRUS_TAU)), thin);
+            cu = path * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
+               * cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, 1.0);
             if (cu > 0.0)
             {
                 // Project the shear onto a common plane. The three filtered
@@ -416,7 +422,8 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 float center = L.z0 + 0.5 * min(L.z1 - L.z0, 2000.0);
                 float3 air = o - shift - normalize(cl_pf3(0u) + o) * (h - center);
                 float streak = cl_erosion(l, air, fp) - 1.0;
-                cu *= clamp(1.0 + 5.0 * streak, 0.03, 1.97);
+                float fibre = saturate(0.42 + 2.6 * streak);
+                cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * fibre * fibre, thin);
             }
         }
         else if (ex > -0.25)

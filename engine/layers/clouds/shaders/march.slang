@@ -1,8 +1,8 @@
 // clouds.march (clouds-0006): half-resolution ray march of the cloud layer, spike S9's
 // scheme on the clouds-0005 density (texture backend). One thread per march pixel:
 //   * the ray is clipped to the cloud shell (ellipsoids at the snapshot's lowest base and
-//     highest top), the ground ellipsoid and vis.depth (nearest of the 2 x 2 render pixels;
-//     the composite upsamples depth-aware);
+//     highest top), the ground ellipsoid and vis.depth, for one render pixel of its
+//     2 x 2 block per frame (ADR 0098: clouds.reconstruct fills full resolution);
 //   * a near segment [0, D_near] (marched every frame, never reused) and a far segment
 //     (accumulated by clouds.reconstruct); steps about one pixel footprint long, geometric
 //     in distance, at least 4, at most cf.ctl.w (near) and cf.ctl.z (far);
@@ -786,20 +786,11 @@ float2 cloud_interval(float3 dir)
 RaySetup ray_setup(uint2 px)
 {
     RaySetup r;
-    uint2 msz = cf.size.xy;
-    r.uv = (float2(px) + 0.5) / float2(msz);
+    // ADR 0098: the ray of one render pixel of the 2 x 2 block, a different one each frame.
+    r.uv = (float2(min(px * 2u + cf_sub(cf), cf.size.zw - 1u)) + 0.5) / float2(cf.size.zw);
     float3 dir = cf_ray_dir(cf, r.uv);
     r.dir = dir;
-    // Ray limit: the nearest surface of the 2 x 2 render pixels (reversed Z: largest depth).
-    uint2 fs = cf.size.zw;
-    uint2 p0 = px * 2u;
-    float dmax = 0.0;
-    for (uint k = 0u; k < 4u; k++)
-    {
-        uint2 q = min(p0 + uint2(k & 1u, k >> 1u), fs - 1u);
-        dmax = max(dmax, cf_vis_depth.Load(int3(int2(q), 0)));
-    }
-    r.t_end = cf_depth_distance(cf, r.uv, dmax);
+    r.t_end = cf_depth_distance(cf, r.uv, cf_vis_depth.Load(int3(cf_raster_px(cf, r.uv), 0)));
 
     float2 iv = cloud_interval(dir);
     float ta = iv.x;

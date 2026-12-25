@@ -28,12 +28,50 @@ struct CloudFrame
     // top, reg[4k + 3] top up (as shell_*); region: xy tier radii (m), zw 1 where the tier has cloud.
     float4 reg[8];
     float4 region;
-    float4 thick;            // clouds-0012: x = 1 for thick-cloud lighting (diffusion term, surface search); z: base vprob; w: diffusion k
-    float4 orbit;            // clouds-0021: x = footprint (m) of full independent-column compositing (0 = off); y = 1: slab multiple scattering at every footprint (without thick)
+    float4 thick;            // clouds-0012: x = 1 for thick-cloud lighting (diffusion term, surface search); y: render pixel of each 2 x 2 block marched this frame, 0..3 (ADR 0098); z: base vprob; w: diffusion k
+    float4 orbit;            // clouds-0021: x = footprint (m) of full independent-column compositing (0 = off); y = 1: slab multiple scattering at every footprint (without thick); zw: screen uv of a raster pixel's ray in this (unjittered) camera minus its own uv (TAA jitter)
 };
 
 static const float CL_PI = 3.14159265358979;
 static const float CL_NONE = 1e30;
+
+// Catmull-Rom reconstruction of a texture at uv in 5 bilinear fetches (corner lobes dropped,
+// Jimenez 2016), so history that is resampled every frame keeps its edges.
+float4 cf_sharp(Texture2D<float4> t, SamplerState s, float2 uv, float2 size)
+{
+    float2 p = uv * size;
+    float2 c = floor(p - 0.5) + 0.5;
+    float2 f = p - c;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 a = (c - 1.0) / size;
+    float2 b = (c + w2 / w12) / size;
+    float2 d = (c + 2.0) / size;
+    float4 sum = t.SampleLevel(s, b, 0.0) * (w12.x * w12.y)
+               + t.SampleLevel(s, float2(b.x, a.y), 0.0) * (w12.x * w0.y)
+               + t.SampleLevel(s, float2(b.x, d.y), 0.0) * (w12.x * w3.y)
+               + t.SampleLevel(s, float2(a.x, b.y), 0.0) * (w0.x * w12.y)
+               + t.SampleLevel(s, float2(d.x, b.y), 0.0) * (w3.x * w12.y);
+    float w = w12.x * w12.y + w12.x * (w0.y + w3.y) + w12.y * (w0.x + w3.x);
+    return sum / w;
+}
+
+// Render pixel of every 2 x 2 block the march traces this frame: the full-resolution history
+// is filled in four frames (ADR 0098).
+uint2 cf_sub(CloudFrame f)
+{
+    uint k = uint(f.thick.y + 0.5) & 3u;
+    return uint2(k == 1u || k == 2u ? 1u : 0u, k == 1u || k == 3u ? 1u : 0u);
+}
+
+// Raster pixel whose (jittered) ray is nearest to the unjittered screen position uv.
+int2 cf_raster_px(CloudFrame f, float2 uv)
+{
+    return clamp(int2(floor((uv - f.orbit.zw) * float2(f.size.zw))), int2(0, 0), int2(f.size.zw) - 1);
+}
 
 // Pixel of each 2 x 2 block whose far segment is marched this frame (sparse update).
 uint2 cf_phase(CloudFrame f)
