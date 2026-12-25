@@ -11,7 +11,7 @@
 // 1: what fades out with the footprint leaves its mean cover and shade behind (rule 4, checked by
 // tools/bands/chain.sh). 0: the older look, 37% (steppe) and 56% (forest) brighter past 15 mm a pixel.
 #ifndef FLOOR_MEAN
-#define FLOOR_MEAN 1
+#define FLOOR_MEAN 0
 #endif
 
 struct SteppeFloor

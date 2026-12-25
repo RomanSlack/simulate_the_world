@@ -102,3 +102,80 @@ to two thirds of the one above, so the band sits on one line with both neighbour
 `materials` drops relief of cells wider than 32 pixels because the mesh is said to carry it. On level ground the mesh has about a tenth
 of that height (read, not run), so 3 to 10 cm relief vanishes within 1 to 2 m of the eye wherever the soil tile does not draw.
 Tried and dropped: a straw stand-in of 5 % for the soil tile's 30 %. Alone it helped, with band-30-10cm's stones the colour already holds.
+
+## 7. Constants tuned over the bright floor (for the FLOOR_MEAN session)
+
+Read, not run, except where it says so. Nothing was changed but the switch: `FLOOR_MEAN` is 0 by default since this commit.
+Lines are at the swarm tip 5d9e9faa3 unless a branch is named.
+
+**Where the floor is seen at all.** Only `canopy_main` (grass) draws it. That pass fades out from 6.5 to 8.5 km (grass.slang:2366), and swarm/slopes
+b6a8ee6eb also ends it at 70 to 200 m on ground steeper than about 8 to 14 degrees. So nothing matched to the slopes of vv001 (12.1 to 14.6 km) or
+vv009 (11.1 to 13.5 km, both from the stored distance maps) ever had this floor under it. Seen flat, the grass hides the floor as well: at 10 degrees
+about 0.8 of the ground, near 1 degree practically all (xc-grass). The bright floor exists since 84401c87d (12-24 21:07); older constants had a flat ground colour.
+
+| Where | Constant, value | Matched to | Bright floor under it? | If the floor gets 25 to 35 % darker | Sure |
+|---|---|---|---|---|---|
+| grass.slang:194 | `CANOPY_CAL` 1.10 1.02 1.03 | "with the new tussock colours the field drifted from linear r/g 1.30, b/g 0.45 at 10 to 30 m to 1.08, 0.37 past 100 m; the 17 wide-native-field photos hold r/g 1.23, b/g 0.39" (b13b45f63, 12-24 22:10; before 1.25 1.16 1.17) | yes, strongest at 10 to 30 m, hardly at 100 m from standing height | stay or a little down (0 to 5 %), hue again; judge from above, not from standing height | medium |
+| grass.slang:2217 | far canopy fill 0.5 from 150 to 600 m | "with the sparse fill the reddish terrain albedo showed through on Olympus (b7)" (b2a647d14, 22:38) | yes | down, towards the profile's own fill: this hid a ground that was too bright. First one to retest | medium |
+| grass.slang:2188 | canopy sun loss .60 to .84, back to 1 at 300 to 900 m | "a pale strip under a low sun"; "far slopes were balanced without it" (b2a647d14) | yes | up a little near; the return to 1 may no longer be needed. xc-grass wants about .65 at 45 degrees for another reason: settle that first | low |
+| grass.slang:184, :2224 | `PATCH_CURE` 1.8, and 0.67 of it past 150 to 900 m | "at full strength they turned rust red on Olympus (b10)" (b2a647d14) | yes | the cap may go up; the hue came from the leaves, so perhaps not at all | low |
+| grass.slang:830 | `drift_tint` .90 .78 .77 | cheatgrass, "measured G/R .68" | yes, but matched to a measurement | stay | high |
+| grass.slang:2298 | `foot_mean` .80 .86 .32 | nothing named (730460af1, 21:25) | yes | not by this: replace it with the measured means (note to grass) | high |
+| grass.slang:200, :199 | `SHRUB_REFL` .105 .092 .058; `SHRUB_COVER` | sagebrush spectra shape; LANDFIRE cover (b13b45f63; before .10 .11 .075) | yes for the colour, no for the cover | stay; look at sagebrush against the ground, it will stand out less | medium |
+| grass.slang:1511 | soil under the blades .20 .16 .11 in `foliage_gain` | the CPU path tracer (320f53dac, 21:37) | no: an assumed soil, not the drawn floor | down with the floor to stay consistent; the whole soil share is about 6 to 12 % of a blade's light, so 2 to 4 % | medium |
+| species.rs:75, :113 to 118 | `STRAW` .33 .235 .112; `ground` per profile; `fill` | 7 measured samples and the photos' redness; "placeholders"; blades against canopy | straw partly, ground no (older), fill no (cover only) | straw, fill stay. `ground` is the soil under the floor: it was a mean of soil, crust and litter, and the floor now darkens it a second time (times .52 to 1.05). Check that before anything above | medium |
+| steppe_floor.slang:185, :216 | soil factor .52 .47 .42 to 1.05 1.02 .98; mean straw .26 .208 .125 | by eye, photos at the feet | is the floor | stay: section 3 took the near end as right | medium |
+| duff.slang:55 | far tint .51 .86 .55 | the look of the drawn herbs at 10 to 19 m (c92861cef or before, 12-13) | no | stay; litter-union replaces this floor | high |
+| litter_app.slang:47 (litter-union) | humus .055 .037 .023, sky x (1 - .62 needles) | reasoned | no, does not use this floor | stay | high |
+| app.slang:1157 to 1160 | cover gains .91 .88 .88; .30 .32 .33; 1.09 .95 .98 | "score aerial color" (a52d4bb94, 12-12) | no, 12 days older; but they multiply everything drawn before them, the floor too | unknown; look at Olympus from the air | low |
+| app.slang:640, :649, :650 | plants by rock .150 .124 .076; brush .80 1.06 .37, cap .072 | vv014, ADR 0120 (f09280298, 12-24 23:59) | partly: vv014's slopes are 2.0 to 3.4 km away, so within the canopy's reach | cap perhaps up a little | low |
+| shrubs.slang:478 | oak hue .95 .96 .72 | "vv014's lower slopes (r/g 0.67 to 0.70, b/g 0.46)", ascent-05, crowns from the air (534b67ff9, eae7ae327) | the crowns themselves no, the gaps between them yes | stay | medium |
+| shrubs lib.rs:93, :94 | openings `OPEN_Y_MAX` .105, `OPEN_STRAW` .55 | vv009 contrast (17 km) and views from 300 m, "about 2.5 times the canopy" (d670b1046, 22:42, ADR 0122) | vv009 no, 300 m yes where grass lies over the opening | up a little if openings look dark at 300 m to 6 km | low |
+| shrubs near.slang:246 | leaves x .66 .62 .66 by 130 m | the crowns behind them, one view, July noon (ADR 0122) | no, leaf against leaf | stay | high |
+| steppe.slang:470 to 476 (valley-floor e85c77d34) | soil 1.22 1.20 1.22, straw 1.18 1.10 .96, sage .74 .84 .95, as ratios to the page | terrain's measured albedo; straw: measured grasses (1f1a46218, 509a85ab2) | no, ratios to the page | stay; but blades and floor hand over to it at 15 to 60 m, so expect a brighter ring there: a darker floor is then the wrong side to blame | medium |
+| slope_cover.slang:114 (slopes) | forb, straw, shrub, earth | the page keeps the mean; only ratios matter (4433ff892) | no | stay | high |
+| soil_gen.slang:326 (soil ecefb74d3) | 0.82 x the survey's dry colour | "a natural surface is darker" than crushed samples | no | stay. The tile replaces the floor near the eye, so floor and tile must agree where it ends: compare them, both now have CPU means | medium |
+| terrain albedo pages; materials rock tables | measured (MODIS, HLS, spectra); rock pinned at vv001 and vv009 | measured, or beyond 8.5 km | no | stay | high |
+
+Order for the session: `ground` per profile, then the 0.5 fill, then the canopy sun loss, then `CANOPY_CAL` last, since it corrects what the others leave.
+
+### The check
+
+**The check as asked (slopes of vv001 and vv009) cannot tell 0 from 1**: they are past 8.5 km. They are kept as controls, where both arms must agree
+within 1 %. The test is vv014: open grass slopes at 2.2 to 2.6 km. It works on the present tip; **once swarm/slopes merges it will show no difference
+either**, so run it before that merge or on a tree without it. Expected difference there: 5 to 10 % (estimate: floor 30 % darker, a quarter of the
+ground seen, oak profile). A smaller one is no proof for either value.
+
+Run it from `engine/` of a worktree that holds the tip with the two floor shaders and `tools/bands/floor_photo.py` of swarm/band-10-3cm:
+
+    F=layers/ground-litter/shaders/steppe_floor.slang
+    for m in 0 1; do
+      sed -i "s/^#define FLOOR_MEAN .*/#define FLOOR_MEAN $m/" $F
+      for v in vv014 vv001 vv009; do
+        tools/remote bench/mountains/render.sh $v out/mountains/floor$m/$v --grass --shrubs --look off --exif 8,0.005,100
+      done
+    done
+    sed -i "s/^#define FLOOR_MEAN .*/#define FLOOR_MEAN 0/" $F
+    for v in vv014 vv001 vv009; do
+      python3 tools/bands/floor_photo.py $v out/mountains/floor0/$v/shot-00000.ppm out/mountains/floor1/$v/shot-00000.ppm --sheet out/mountains/$v-masks.png
+    done
+
+The last loop needs numpy, PIL and the photos (`--photos DIR`); where Python is not allowed on the desktop, copy the three photos and six renders to a pod.
+`--exif` fixes the exposure, so the arms are comparable. The render commands were put together from the scripts, not run.
+Both pictures are decoded as sRGB, so a difference between the camera curves of photo and engine stays in the ratio; it is the same for both arms.
+Exposure and white balance: a gain per channel from sunlit rock in the same frame, and a second opinion from the sky. If the two disagree by more than
+the arms differ, the photo cannot decide. Read it so: `Y engine / photo` nearer 1, on all three slopes and by both matches, is the better floor.
+Before believing it, look at the grass share (debug view 2, grass.slang:2351); the slope boxes must be well over 0:
+`tools/remote env STW_GRASS_DEBUG=2 bench/mountains/render.sh vv014 out/mountains/share --grass --shrubs --look off --exif 8,0.005,100`
+
+| | Exists | Missing |
+|---|---|---|
+| Photos | vv001, vv009, vv014 in `$STW_DATA/refs/valley-view/photos` (not on pod 4) | an open slope within 200 m to 2 km with something neutral in it, and one of level steppe from above: the floor shows most there |
+| Poses, times, air | `bench/mountains/views.json` | |
+| Distances | `$STW_DATA/derived/bench/mountains/*_dist.npy` | |
+| Masks | whole mountain region (`score.py`), foothill band (`texture_scale.py`); boxes for open slope, rock and sky in `floor_photo.py`, drawn by hand on the photos | tree and shadow masks for the engine's own picture: its trees stand elsewhere, only pixels under half the median are dropped |
+| Neutral surfaces | concrete and ballast boxes in vv001 and vv009 | none in vv014, and the engine draws no concrete: hence rock |
+
+Weak points: the vv009 slope box is hazy brush with little open grass (no better place found in that photo); vv014's camera curve crushes shadows (views.json says so), its slopes were green on 11 June 2008, some shrubs stand in the boxes, and rock has
+been tuned on this same photo, so its colour is matched by design. The script ran on the photos against themselves (ratio 1.000); photo values there:
+vv014 slopes 1 and 2 Y .104, .131, r/g .71, .74, b/g .43, .38. Near ground (the 10 to 30 m that `CANOPY_CAL` was matched on) has its own tool: `layers/grass/tools/ground_lab.py`.
