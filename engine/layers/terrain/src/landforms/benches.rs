@@ -70,7 +70,7 @@ pub fn weight(s: &Site) -> f32 {
     let z = lake_height(s.elev, r);
     let slope = s.slope();
     inside * smooth(-3.0, 2.0, r) * smooth(1278.0, 1290.0, z) * (1.0 - smooth(1554.0, 1566.0, z))
-        * smooth(0.03, 0.08, slope) * (1.0 - smooth(0.55, 0.8, slope)) * (1.0 - smooth(0.5, 0.9, s.rock))
+        * smooth(0.03, 0.08, slope) * (1.0 - smooth(0.55, 0.8, slope)) * (1.0 - smooth(0.1, 0.4, s.rock))
         * smooth(0.3, 1.5, s.above_channel)
 }
 

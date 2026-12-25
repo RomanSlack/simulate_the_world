@@ -8,9 +8,9 @@ The wide Bonneville and Provo benches are in the survey (`rocks/bonneville.md`).
 
 ## Where a line lies
 - **Datum.** The lidar is NAVD88 (P, USGS DEM reports). Pages are WGS84 ellipsoidal. `Site::elev` must be NAVD88: ellipsoidal + 17.1 m at Olympus, + 17.9 m at the lake (from `rocks/bonneville.md`). Fed ellipsoidal heights, every line sits 17 m too high on the hill.
-- **Rebound.** Contours of Bills, Wambeam and Currey (Geodynamics of Lake Bonneville), served by the [Utah geological data service, "Bills Rebound"](https://services.arcgis.com/ZzrwjTRez6FJiOq4/arcgis/rest/services/Bills_Rebound/FeatureServer/0) (P): 0 to 60 m. A polynomial of degree 5 in the cube-face address fits them to 1.1 m rms, 3.3 m at worst (D). At Olympus it gives 30 m; 1552 + 30 = 1582 m is the median back edge that rock-bonneville measured in 108 lidar profiles.
+- **Rebound.** Contours of Bills, Wambeam and Currey (Geodynamics of Lake Bonneville), served on ArcGIS as ["Bills Rebound"](https://services.arcgis.com/ZzrwjTRez6FJiOq4/arcgis/rest/services/Bills_Rebound/FeatureServer/0) (P): 0 to 60 m. A polynomial of degree 5 in the cube-face address fits them to 1.1 m rms, 3.3 m at worst (D). At Olympus it gives 30 m; 1552 + 30 = 1582 m is the median back edge that rock-bonneville measured in 108 lidar profiles.
 - **Levels before rebound** and their share of it: Bonneville 1552 m, 1.0; Provo 1445 m, 0.8; Stansbury 1356 m, 0.4; Gilbert 1294 m, 0.1. The 1552 is P (rim at Red Rock Pass); the rest is E, set so that the levels fall inside the ranges mapped in the Sugar House quadrangle.
-- **Lines keep their height (M).** Profiles by height in windows 0.2 to 1 km apart agree best at the same height, r = 0.3 to 0.5, and disagree at 5 to 6 m. So a line is a number in lake height, the same all around the basin. That lines match between places over 3 km apart is **not shown**.
+- **Lines keep their height (M).** Profiles by height in windows 0.2 to 1 km apart agree best at the same height, r = 0.3 to 0.5, and disagree at 5 to 6 m. So a line is a number in lake height, the same all around the basin. Between squares 5 to 36 km apart it is **not shown**: after the rebound correction three of five pairs agree a little (r = 0.28 to 0.54, 1 to 1.5 m off), two do not, and chance alone gives 0.12 to 0.30 (sd over shifts).
 
 ## What the lidar shows (M, 0.5 m lidar, windows of 128 m)
 32 m block means, interpolated with cubics, are subtracted first. "Line relief" is the rms of the part that depends on height only, less the same sum along slanting lines.
@@ -58,3 +58,4 @@ Tombolos, spits and lagoons as shapes; tufa; the notch as a face; gullies that c
 | Taking the broad part off each line instead of the hump | quilt gone, kept |
 | Broad part 11 m, lines 9 to 15 m wide | cell mean 0.040 m, over my limit of 0.035; back to 9.5 and 8 to 12 |
 | One amplitude per ground kind | lines everywhere at half strength; replaced by patches |
+| Lines matched between squares by lake height | hint at best; levels for the faint lines stay invented (hash) |
