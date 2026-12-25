@@ -836,7 +836,7 @@ impl Run {
         // Settle the first view before playback or a live walk. Both start
         // at the first path pose, before input advances the camera. Keep the path,
         // world and presentation clocks stationary during loading.
-        if (ctl.realtime || args.record.is_some()) && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
+        if (ctl.realtime || args.record.is_some() || std::env::var_os("STW_MOTION_DUMP").is_some()) && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
             let start = Instant::now();
             let (w, h) = args.size;
             let target = glue::texture(gpu, "stw.preload", w, h, target_format, wgpu::TextureUsages::RENDER_ATTACHMENT);
@@ -2092,6 +2092,11 @@ fn headless(args: Args) -> Result<(), String> {
     let mut pixels_b = vec![0u8; (w * h * 4) as usize];
     let ref_spp: u64 = std::env::var("STW_REF_SPP").map_or(0, |v| v.parse().expect("STW_REF_SPP samples"));
     run.engine.ref_spp = ref_spp;
+    // STW_MOTION_DUMP=PREFIX (bench/motion): every frame's luma (u8), half-resolution
+    // `vis.depth` (f32) and unjittered camera, for motion-compensated pop and shimmer checks.
+    let mut motion = std::env::var("STW_MOTION_DUMP").ok().map(|p| {
+        ["luma", "depth", "jsonl"].map(|e| std::io::BufWriter::new(std::fs::File::create(format!("{p}.{e}")).expect("motion dump")))
+    });
     while run.args.shots.is_empty() {
         let view = target.create_view(&Default::default());
         let prev_pos = run.last_cs.as_ref().map(|c| c.position);
@@ -2159,6 +2164,25 @@ fn headless(args: Args) -> Result<(), String> {
                 }
             }
             ff.stdin.as_mut().unwrap().write_all(&pixels).expect("ffmpeg stdin");
+        }
+        if let Some([luma, depth, pose]) = motion.as_mut() {
+            read(&mut pixels);
+            let l: Vec<u8> = pixels.chunks(4).map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32 + 0.5) as u8).collect();
+            luma.write_all(&l).expect("motion dump");
+            let (rw, rh) = run.args.size;
+            let d = dump_texture(&gpu, run.engine.graph.resources().texture(stw_render_core::vis::VIS_DEPTH), 4, wgpu::TextureAspect::DepthOnly);
+            for y in (0..rh as usize).step_by(2) {
+                for x in (0..rw as usize).step_by(2) {
+                    let o = (y * rw as usize + x) * 4;
+                    depth.write_all(&d[o..o + 4]).expect("motion dump");
+                }
+            }
+            let (cam, vp, _) = run.engine.last_view;
+            let vp = run.engine.taa_prev.map_or(vp, |(v, _, _)| v);
+            let i = &run.last_info;
+            let j = serde_json::json!({"path_frame": pf, "size": [rw, rh], "cam": cam.to_array(), "vp_cols": vp.to_cols_array(), "d_m": run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m),
+                "fallback": i.sel.fallback, "near_fallback": i.sel.near_fallback, "missing": i.sel.missing, "near_missing": i.sel.near_missing, "stale": i.sel.stale, "generated": i.terrain.generated, "ev100": i.ev100});
+            writeln!(pose, "{j}").expect("motion dump");
         }
         if run.frames.is_multiple_of(200) {
             eprintln!("stw: frame {} path frame {}", run.frames, run.ctl.path_frame);

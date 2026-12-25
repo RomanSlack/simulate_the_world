@@ -582,3 +582,11 @@ At high ice, the shortest light step now reuses the local extinction and blends 
 
 2026-12-13, clouds-0035/36. The Wasatch shelf has wind-driven flanks. The proposed front_rain_edge observer query follows its leading folds at the cloud frame time. See ADR 0077 and docs/research/wasatch-storm-descent.md. L40S west walk 327 at 1080p measured clouds median 5.54 ms and p99 7.94 ms. Reference gate outstanding.
 - 2026-12-14, valley-view-0033, [proposed ADR 0081 and metrics](../../docs/decisions/0081-millcreek-distance.md). High sheets in the fine-shape profile now use full billow displacement plus signed erosion at 800, 400 and 200 m. Those transforms already run in the billow loop. Use twice the variation about one and clip negative density. Sky mean moved from 120.86 to 120.73. Retest against other days and viewing angles before accepting the change.
+
+### 2026-12-24, motion lane: cloud shadows dissolve between sun maps
+
+A finished sun map used to replace the published one in a single frame, so every 64 frames (256 at low sun) the shade in view jumped by one build of camera and wind travel. `clouds.shadow` now keeps the previous and the new map and publishes a blend whose weight goes from 0 to 1 over the length of the next build. The previous map is moved into the new placement first (`remap`: whole texels when only the camera moved, matched at the camera's height when the sun turned). `CloudState::sun_map` still changes at the publish frame and always describes the published texture. The first map, a teleport and accelerated weather publish at once, as before.
+
+Matched run, `bench/motion` `approach` (Olympus path frames 3000 to 3698, five publishes, RTX 4090, shared GPU): publishes where at least 12 tiles of 40 px step at once went from 3 (36, 21 and 17 tiles) to 0, pop spike tiles from 32 to 18, and shimmer and popping in every distance band were equal or slightly lower. The blind critic chose the new version ([before and after](../../gallery/2026-12-25/motion-01-cloud-shadow-dissolve.jpg)).
+
+Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve in this view (high sun, light wind); low sun, where a dissolve takes 256 frames, was not checked. GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
