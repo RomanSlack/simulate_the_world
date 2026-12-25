@@ -67,6 +67,18 @@ pub struct GroundMap {
 }
 
 impl GroundMap {
+    /// `$STW_GROUND_MAP`, else `$STW_DATA/derived/geology/ground/v1/utah.ground`. Says so when it is
+    /// missing: without it there is no till, no lake bed and no sand anywhere.
+    pub fn open() -> Option<GroundMap> {
+        let path = std::env::var("STW_GROUND_MAP").unwrap_or_else(|_| {
+            format!("{}/derived/geology/ground/v1/utah.ground", std::env::var("STW_DATA").unwrap_or_else(|_| "/data/stw".into()))
+        });
+        let map = std::fs::read(&path).ok().and_then(|b| GroundMap::read(&b));
+        if map.is_none() {
+            eprintln!("stw-terrain: no ground map at {path}: moraines, fans, dunes and playas will be missing");
+        }
+        map
+    }
     pub fn read(bytes: &[u8]) -> Option<GroundMap> {
         let body = bytes.strip_prefix(b"STWGRD01")?;
         let v: Vec<u32> = body.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
@@ -87,7 +99,7 @@ impl GroundMap {
 }
 
 const F: usize = 14;
-/// elev, grad e n, curv along across, log2 area, above channel, cliff above, rock, metric, twist.
+/// elev, grad e n, second derivatives ee en, log2 area, above channel, cliff above, rock, metric, nn.
 type Cell = ([f32; F], u8);
 
 /// The fields of n x n level-19 cells, and one cell around them.
@@ -141,11 +153,9 @@ fn metric(face: u8, ci: i64, cj: i64) -> [[f64; 2]; 2] {
     [along(normal(face, x + c, y), normal(face, x - c, y)), along(normal(face, x, y + c), normal(face, x, y - c))]
 }
 
-/// Gradient (east, north) and curvature along and across the fall, from a 3 x 3 grid of heights
-/// (rows along j) by Evans' least-squares quadratic. On level ground the fall has no direction:
-/// there both curvatures go to their mean, without a step. Third: the mixed derivative (twist),
-/// down the fall and along (-down.y, down.x).
-fn shape(z: [[f32; 3]; 3], m: [[f64; 2]; 2]) -> ([f32; 2], [f32; 2], f32) {
+/// Gradient (east, north) and second derivatives (east-east, east-north, north-north) from a 3 x 3
+/// grid of heights (rows along j) by Evans' least-squares quadratic.
+fn shape(z: [[f32; 3]; 3], m: [[f64; 2]; 2]) -> ([f32; 2], [f32; 3]) {
     let z = z.map(|r| r.map(|v| f64::from(v - z[1][1])));
     let col = |x: usize| z[0][x] + z[1][x] + z[2][x];
     let row = |y: usize| z[y][0] + z[y][1] + z[y][2];
@@ -159,27 +169,34 @@ fn shape(z: [[f32; 3]; 3], m: [[f64; 2]; 2]) -> ([f32; 2], [f32; 2], f32) {
     let (e, n) = ([d / det, -b / det], [-c / det, a / det]);
     let g = [e[0] * gi + e[1] * gj, n[0] * gi + n[1] * gj];
     let q = |u: [f64; 2], v: [f64; 2]| u[0] * v[0] * hii + (u[0] * v[1] + u[1] * v[0]) * hij + u[1] * v[1] * hjj;
-    let (ee, en, nn) = (q(e, e), q(e, n), q(n, n));
+    (g.map(|v| v as f32), [q(e, e) as f32, q(e, n) as f32, q(n, n) as f32])
+}
+
+/// Curvature along and across the fall, and the mixed derivative (twist) down the fall and along
+/// (-down.y, down.x). Turned after interpolating, else a plunging crest between two cells answers
+/// with the directions of its flanks (form-crests). On level ground the fall has no direction:
+/// there both curvatures go to their mean, without a step.
+fn turned(g: [f32; 2], [ee, en, nn]: [f32; 3]) -> ([f32; 2], f32) {
     let (s2, k) = (g[0] * g[0] + g[1] * g[1], 0.02 * 0.02);
     let mean = 0.5 * (ee + nn) * k;
     let along = (g[0] * g[0] * ee + 2.0 * g[0] * g[1] * en + g[1] * g[1] * nn + mean) / (s2 + k);
     let across = (g[1] * g[1] * ee - 2.0 * g[0] * g[1] * en + g[0] * g[0] * nn + mean) / (s2 + k);
     let twist = ((g[0] * g[0] - g[1] * g[1]) * en + g[0] * g[1] * (nn - ee)) / (s2 + k);
-    (g.map(|v| v as f32), [along as f32, across as f32], twist as f32)
+    ([along, across], twist)
 }
 
-/// Contributing area (cells) and height above the channel the water reaches (m), on an n x n
-/// grid. `len` is the cell's size along i and j, m.
-fn drain(h: &[f32], n: usize, len: [f32; 2]) -> (Vec<f32>, Vec<f32>) {
-    let diag = len[0].hypot(len[1]);
+/// The neighbours of a cell of an n x n grid and their distances, m.
+pub(super) fn around(c: usize, n: usize, len: [f32; 2]) -> impl Iterator<Item = (usize, f32)> {
+    let (x, y, m, diag) = ((c % n) as i64, (c / n) as i64, n as i64, len[0].hypot(len[1]));
     let nb = [(1i64, 0i64, len[0]), (-1, 0, len[0]), (0, 1, len[1]), (0, -1, len[1]), (1, 1, diag), (1, -1, diag), (-1, 1, diag), (-1, -1, diag)];
-    let around = |c: usize| {
-        let (x, y, m) = ((c % n) as i64, (c / n) as i64, n as i64);
-        nb.into_iter().filter_map(move |(dx, dy, l)| {
-            let (a, b) = (x + dx, y + dy);
-            (a >= 0 && b >= 0 && a < m && b < m).then_some(((b * m + a) as usize, l))
-        })
-    };
+    nb.into_iter().filter_map(move |(dx, dy, l)| {
+        let (a, b) = (x + dx, y + dy);
+        (a >= 0 && b >= 0 && a < m && b < m).then_some(((b * m + a) as usize, l))
+    })
+}
+
+/// Heights with every hollow filled to its lip, in 0.1 mm, and the cells from the lowest up.
+pub(super) fn flood(h: &[f32], n: usize) -> (Vec<i64>, Vec<usize>) {
     // Heights as integer 0.1 mm keep the heap's order exact.
     let q = |v: f32| (f64::from(v) * 1e4) as i64;
     let mut z = vec![i64::MAX; n * n];
@@ -194,17 +211,24 @@ fn drain(h: &[f32], n: usize, len: [f32; 2]) -> (Vec<f32>, Vec<f32>) {
     let mut order = Vec::with_capacity(n * n);
     while let Some(Reverse((zc, c))) = heap.pop() {
         order.push(c);
-        for (k, _) in around(c) {
+        for (k, _) in around(c, n, [1.0, 1.0]) {
             if z[k] == i64::MAX {
                 z[k] = q(h[k]).max(zc + 1);
                 heap.push(Reverse((z[k], k)));
             }
         }
     }
+    (z, order)
+}
+
+/// Contributing area (cells) and height above the channel the water reaches (m), on an n x n
+/// grid. `len` is the cell's size along i and j, m.
+fn drain(h: &[f32], n: usize, len: [f32; 2]) -> (Vec<f32>, Vec<f32>) {
+    let (z, order) = flood(h, n);
     // Shares of the water a cell passes to each lower neighbour.
     let shares = |c: usize| {
         let (mut w, mut k, mut sum) = ([(0usize, 0.0f32); 8], 0, 0.0);
-        for (a, l) in around(c) {
+        for (a, l) in around(c, n, len) {
             if z[a] < z[c] {
                 let s = (z[c] - z[a]) as f32 / l;
                 w[k] = (a, s * s.sqrt().sqrt()); // slope^1.25
@@ -370,7 +394,7 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
             let (wx, wy) = (x + (MARGIN - BAND) as usize, y + (MARGIN - BAND) as usize);
             let k = wy * WORK + wx;
             let m = metric(face, i0 + wx as i64, j0 + wy as i64);
-            let (g, c, twist) = form(wx, wy, m);
+            let (g, c) = form(wx, wy, m);
             let slope = g[0].hypot(g[1]);
             // Level-18 values at this level-19 cell's middle: 3/4 and 1/4 of the nearest two.
             let near = |v: usize| (v / 2, if v % 2 == 0 { v / 2 - 1 } else { v / 2 + 1 });
@@ -394,7 +418,7 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
             let kind = ground(mapped, rock, slope, river[k]);
             let m = m.map(|v| v.map(|x| 2.0 * x as f32));
             out.push((
-                [elev, g[0], g[1], c[0], c[1], a.log2(), above[k], cliff, rock, m[0][0], m[0][1], m[1][0], m[1][1], twist],
+                [elev, g[0], g[1], c[0], c[1], a.log2(), above[k], cliff, rock, m[0][0], m[0][1], m[1][0], m[1][1], c[2]],
                 KINDS.iter().position(|v| *v == kind).unwrap_or(5) as u8,
             ));
         }
@@ -495,9 +519,10 @@ impl Fields {
         }
         let (g, n) = self.grounds(i, j);
         let ground = g[..n].iter().fold(g[0], |a, b| if b.1 > a.1 { *b } else { a }).0;
+        let (curv, twist) = turned([f[1], f[2]], [f[3], f[4], f[13]]);
         Site {
             face: self.face, i, j, metric: [[f[9], f[10]], [f[11], f[12]]], elev: f[0], grad: [f[1], f[2]],
-            curv: [f[3], f[4]], area: f[5].exp2(), above_channel: f[6], cliff_above: f[7], ground, rock: f[8], twist: f[13],
+            curv, area: f[5].exp2(), above_channel: f[6], cliff_above: f[7], ground, rock: f[8], twist,
         }
     }
 
@@ -523,7 +548,7 @@ impl Fields {
 pub struct Pages<'a, R> {
     pub store: &'a crate::pages::PageStore,
     pub rock: R,
-    /// `$STW_DATA/derived/geology/ground/v1/utah.ground`.
+    /// [`GroundMap::open`].
     pub ground: Option<&'a GroundMap>,
 }
 
@@ -667,10 +692,17 @@ mod tests {
         }));
         let near = |a: f32, b: f32| assert!((a - b).abs() < 2e-4, "{a} {b}");
         // rises east at 0.5, a hollow across the fall (1/250 m), rounded along it (1/500 m)
-        let (g, c, t) = shape(grid(&|x, y| 0.5 * x + y * y / 500.0 - x * x / 1000.0 + x * y / 800.0), m);
+        let (g, h) = shape(grid(&|x, y| 0.5 * x + y * y / 500.0 - x * x / 1000.0 + x * y / 800.0), m);
+        let (c, t) = turned(g, h);
         near(g[0], 0.5); near(g[1], 0.0); near(c[0], -0.002); near(c[1], 0.004);
         // down is west, so across is south: d2z/dx dy keeps its sign
         near(t, 0.00125);
+        // halfway between two cells on the flanks of a crest that plunges north: across it, not along
+        let crest = |x0: f64| shape(grid(&|x, y| -0.01 * (x + x0) * (x + x0) - 0.2 * y), m);
+        let ((g, p), (h, q)) = (crest(-8.0), crest(8.0));
+        let mid = |a: f32, b: f32| 0.5 * (a + b);
+        let (c, _) = turned([mid(g[0], h[0]), mid(g[1], h[1])], std::array::from_fn(|k| mid(p[k], q[k])));
+        near(c[0], -0.01 * 0.0004 / 0.0404); near(c[1], -0.02 * 0.0402 / 0.0404);
         // the metric at 40.6 N 111.8 W: level-18 cells there are 30 to 40 m
         let t = metric(4, 91 << 9, 300 << 9);
         let area = (t[0][0] * t[1][1] - t[0][1] * t[1][0]).abs() * 4.0;
