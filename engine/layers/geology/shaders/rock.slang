@@ -55,7 +55,7 @@ struct RockFrame
     float4 sun;             // sun direction (ECEF)
     float4 sun_w;           // terrain's sun weight, w luminance
     float4 sky_w;           // terrain's sky weight, w luminance
-    int4 cam_j;             // camera - anchor in the joint frame (n_ja, n_jb, up0), 2^-8 m units (floor)
+    int4 cam_j;             // camera - anchor in the block frame (strike, down dip, bed normal), 2^-8 m units (floor)
     float4 cam_jsub;        // its fraction
 };
 
@@ -193,6 +193,14 @@ QzOut weathered_quartzite(QzIn i)
     return o;
 }
 
+// The blocks' axes: along strike, down the dip, across the beds. The great slabs of the face are
+// bedding planes and its clefts run down the dip.
+float3x3 block_frame()
+{
+    float3 strike = normalize(cross(F.up0.xyz, F.n_bed.xyz));
+    return float3x3(strike, cross(F.n_bed.xyz, strike), F.n_bed.xyz);
+}
+
 // The quartzite material at camera-relative position p (normal n, footprint fp): writes
 // geology.rock_albedo and geology.rock_normal.
 void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone)
@@ -228,7 +236,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
     if (F.mat_on.z == 2u)
     {
-        float3x3 N = float3x3(F.n_ja.xyz, F.n_jb.xyz, F.up0.xyz);
+        float3x3 N = block_frame();
         LatticePoint3 qj;
         float3 uj = F.cam_jsub.xyz + mul(N, p) * 256.0;
         float3 fj = floor(uj);
@@ -547,7 +555,7 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     v += 4.0 * value_noise(key, 20u) + NOISE_AMP * qz_w(1.2, fp) * edge_noise(key);
     if (abs(v) > 26.0)
         return v > 0.0 ? 1.0 : 0.0;
-    float3x3 N = float3x3(F.n_ja.xyz, F.n_jb.xyz, F.up0.xyz);
+    float3x3 N = block_frame();
     LatticePoint3 q;
     float3 u = F.cam_jsub.xyz + mul(N, p) * 256.0;
     float3 fl = floor(u);
@@ -557,12 +565,12 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     float soft = 9.0 * (1.0 - w2) + 4.0 * (1.0 - w05) + 1.0; // what the unresolved blocks blur
     if (w2 > 0.0)
     {
-        RfCell c = rf_cell(q, 0.0, uint3(9u), 0x51u, N, n);
+        RfCell c = rf_cell(q, 0.0, uint3(9u), 0x51u, 0.64, N, n);
         v += w2 * (16.0 * rf_u(c.h.x) - 8.0 - 5.0 * exp(-c.d * 5.0));
     }
     if (w05 > 0.0)
     {
-        RfCell c = rf_cell(q, 0.0, uint3(7u), 0x52u, N, n);
+        RfCell c = rf_cell(q, 0.0, uint3(7u), 0x52u, 0.64, N, n);
         v += w05 * (9.0 * rf_u(c.h.x) - 4.5 - 4.0 * exp(-c.d * 18.0));
     }
     float cover = smoothstep(-soft, soft, v);
@@ -572,7 +580,7 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     float stones = share * 0.7;
     if (w02 > 0.0 && share > 0.0)
     {
-        RfCell c = rf_cell(q, 0.0, uint3(6u), 0x53u, N, n);
+        RfCell c = rf_cell(q, 0.0, uint3(6u), 0x53u, 0.64, N, n);
         float s = step(rf_u(c.h.y), share) * saturate((c.d - 0.012) / max(fp, 0.004) + 0.5);
         stones = lerp(stones, s, w02);
     }

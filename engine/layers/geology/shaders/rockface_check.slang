@@ -34,9 +34,9 @@ void rockface_check_main(uint3 id : SV_DispatchThreadID)
     // the joint frame is the axes here; the surface is any plane, so take one per point
     float3x3 N = float3x3(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0));
     float3 n = normalize(float3(pcg3d(id.xxx) >> 8u) / 8388608.0 - 1.0);
-    RfCell c = rf_cell(q, 0.0, uint3(w), 7u, N, n);
+    RfCell c = rf_cell(q, 0.0, uint3(w), 7u, 0.64, N, n);
     float move = 0.25 * c.d;
-    RfCell t = rf_cell(q, c.dir * move * 256.0, uint3(w), 7u, N, n);
+    RfCell t = rf_cell(q, c.dir * move * 256.0, uint3(w), 7u, 0.64, N, n);
 
     res[id.x] = float4(c.d, t.d, 0.0, 0.0);
 }
