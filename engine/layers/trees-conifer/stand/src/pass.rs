@@ -31,9 +31,8 @@ pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 /// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
 /// albedo, b depth / 4 m, a interception share of the crowns.
+use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
-pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
-pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
@@ -120,7 +119,6 @@ struct Shared {
     rock_stand_in: wgpu::TextureView,
     /// `snow_ice.ground` is read (`--snow`); else the zero 1 x 1 stand-in (no snow).
     snow: bool,
-    reads: &'static [ResourceId],
     width: u32,
     height: u32,
 }
@@ -219,7 +217,8 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
 /// the June mean holds the maple and oak among them). Red over green is 0.85, set by eye and
 /// vv014: measured needles alone give 0.74, a crown also shows twigs, bark and dead needles.
-const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.12];
+/// Blue is conifer-a's 0.27: at 0.12 near sunlit crowns turned lime.
+const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.27];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -293,6 +292,15 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
     let anchors = [anchor("Mesic Montane Mixed Conifer"), anchor("Bigtooth Maple")];
     for c in comms {
         if c.nonvegetated {
+            // Barren rock: no cover of its own, but the lidar measures single trees on such cells
+            // (rest class 1), and a row of zeros drew them black.
+            let f = form_of("").0;
+            let rho = anchors[0].map_or_else(|| crown_reflectance(&f), |(rgb, cov)| anchored_crowns(rgb, cov, &f, centre_doy));
+            let tau = crown_transmittance(&f);
+            let i = c.id as usize * FORM_STRIDE;
+            out[i] = [f.r, f.b, f.hc, 0.0];
+            out[i + 1] = [rho[0], rho[1], rho[2], 0.0];
+            out[i + 2] = [tau[0], tau[1], tau[2], 0.0];
             continue;
         }
         let (f, thicket) = form_of(&c.name);
@@ -339,7 +347,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         }
     }
     for c in 0..n {
-        let f = comms.iter().find(|q| q.id as usize == c && !q.nonvegetated).map(|q| form_of(&q.name).0);
+        // Barren rock has the form its row above has: with zeros here the solve drew black patches.
+        let f = comms.iter().find(|q| q.id as usize == c).map(|q| form_of(if q.nonvegetated { "" } else { &q.name }).0);
         out.extend(reference_rows(f.as_ref()));
     }
     out
@@ -372,12 +381,10 @@ impl Stand {
     /// in the graph; the stand then unmixes its cover from the albedo without the rock.
     /// `snow`: `snow_ice.ground` is in the graph (ADR 0038); the stand then carries the snow
     /// on its ground and crowns.
-    /// `hiders`: which of [`TREES_SURFACE`] and [`GRASS_SURFACE`] are in the graph (the pixels
-    /// they cover are skipped).
     /// `instances`: near conifer instances draw the mixed-conifer and spruce-fir crowns inside
     /// [`HANDOVER_M`] (trees-conifer-0020); the stand keeps their ground there.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool, rock_ends: Option<[[f32; 4]; 9]>, snow: bool, hiders: &[ResourceId]) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool, rock_ends: Option<[[f32; 4]; 9]>, snow: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_conifer_stand", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -436,12 +443,7 @@ impl Stand {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
-        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-        reads.extend(rock_ends.map(|_| GEOLOGY_ROCK));
-        reads.extend(snow.then_some(SNOW_GROUND));
-        reads.extend(hiders);
-        let reads = &*reads.leak(); // once per engine
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, trees, front: std::cell::Cell::new(0), eco, rock: rock_ends, rock_stand_in, snow, reads, width, height });
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, trees, front: std::cell::Cell::new(0), eco, rock: rock_ends, rock_stand_in, snow, width, height });
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
@@ -460,6 +462,12 @@ impl Stand {
             }
         }
         gpu.queue.write_buffer(&self.shared.forms, 0, bytemuck::cast_slice(&self.forms_cpu));
+    }
+
+    /// Drops the tree map: the next frame builds one around the camera in place, as at startup.
+    pub fn restart_map(&mut self) {
+        (self.map, self.building, self.uploading) = (None, None, None);
+        self.frame = 0; // `update_map` builds in place on frame 1 only
     }
 
     /// Keeps a tree map around the camera: the first in place, later ones on a thread.
@@ -604,10 +612,19 @@ struct StandPass {
     bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, GEOLOGY_ROCK];
+const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, SNOW_GROUND];
+const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, GEOLOGY_ROCK, SNOW_GROUND];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: self.shared.reads, writes: &[FOREST_SURFACE], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: match (self.shared.rock.is_some(), self.shared.snow) {
+                (false, false) => READS,
+                (true, false) => READS_ROCK,
+                (false, true) => READS_SNOW,
+                (true, true) => READS_ROCK_SNOW,
+            }, writes: &[FOREST_SURFACE], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -628,9 +645,9 @@ impl Pass for StandPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(10, r.view(SEASON_CANOPY)),
+                    tv(11, r.view(SEASON_GROUND)),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
-                    tv(10, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
-                    tv(11, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }),
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

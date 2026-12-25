@@ -25,6 +25,13 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 /// The qz_niche test kernel (`shaders/niche_check.slang`, entry `niche_check_main`).
 pub const NICHE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/niche_check.spv"));
+/// Test kernel of the rock face blocks (`tests/rockface_gpu.rs`).
+pub const ROCKFACE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rockface_check.spv"));
+
+/// `STW_RIB_SCRUB=0`: no scrub over the lower ribs (ADR 0120), for before and after pictures.
+pub fn ribs_bare() -> bool {
+    std::env::var("STW_RIB_SCRUB").is_ok_and(|v| v == "0")
+}
 
 pub const ROCK_PASS: &str = "geology.rock";
 /// The quartzite material on rock pixels (writes `ROCK_ALBEDO`, `ROCK_NORMAL`).
@@ -138,6 +145,37 @@ pub fn decode(w: u32) -> CellValue {
     }
 }
 
+/// Gives a lone cell of rest class 0 the class of the rock stand around it (class 1 in at least 7 of
+/// its 8 neighbours). The class switches the shrub layer and the colour between the rocks, so one
+/// 38 m cell of the other class shows as a clean-edged hole in the face (olympus-air had two).
+/// Returns how many cells changed.
+fn close_holes(level: &Level, cells: &mut [u32]) -> usize {
+    const CLASS_1: u32 = 1 << 31;
+    let (w, h) = (level.npi as i64 * PAGE as i64, level.npj as i64 * PAGE as i64);
+    let at = |x: i64, y: i64| {
+        if x < 0 || y < 0 || x >= w || y >= h {
+            return None;
+        }
+        let (x, y) = (x as usize, y as usize);
+        let slot = level.slots[y / PAGE * level.npi as usize + x / PAGE];
+        (slot != u32::MAX).then(|| slot as usize * PAGE * PAGE + y % PAGE * PAGE + x % PAGE)
+    };
+    let mut lone = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let Some(k) = at(x, y).filter(|&k| cells[k] & CLASS_1 == 0) else { continue };
+            let around = (0..9).filter(|&q| q != 4 && at(x + q % 3 - 1, y + q / 3 - 1).is_some_and(|n| cells[n] & CLASS_1 != 0)).count();
+            if around >= 7 {
+                lone.push(k);
+            }
+        }
+    }
+    for &k in &lone {
+        cells[k] |= CLASS_1;
+    }
+    lone.len()
+}
+
 impl RockField {
     /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v21q` (geology-0006: v20 plus
     /// exact per-cell mask counts, masks over the Valley View box, 1 m cliff share off lidar pages).
@@ -150,8 +188,9 @@ impl RockField {
     }
 
     pub fn open(dir: &Path) -> Result<Self, String> {
-        let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json")).map_err(|e| format!("{}: {e}", dir.display()))?)
-            .map_err(|e| e.to_string())?;
+        let at = |file: &str, e: &dyn std::fmt::Display| format!("{}: {e}", dir.join(file).display());
+        let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json")).map_err(|e| at("index.json", &e))?)
+            .map_err(|e| at("index.json", &e))?;
         let names: Vec<&str> = idx["lithology"].as_array().ok_or("index.json: no lithology")?.iter().filter_map(|v| v.as_str()).collect();
         if names != LITHOLOGY {
             return Err(format!("index.json lithology {names:?} != {LITHOLOGY:?}"));
@@ -179,14 +218,14 @@ impl RockField {
         let mut slot_of = std::collections::HashMap::new();
         for l in idx["levels"].as_array().ok_or("index.json: no levels")? {
             let file = l["file"].as_str().ok_or("level without file")?;
-            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| at(file, &e))?;
             if bytes.len() < 20 || &bytes[..8] != b"STWRPG01" {
-                return Err(format!("{file}: bad header"));
+                return Err(at(file, &"cut short or not the expected format"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
             let (level, n, page) = (u(8) as usize, u(12) as usize, u(16) as usize);
             if page != PAGE || level > MAX_LEVEL || bytes.len() != 20 + 12 * n + n * PAGE * PAGE * 4 {
-                return Err(format!("{file}: bad size"));
+                return Err(at(file, &format!("cut short or damaged, {} bytes do not fit its header", bytes.len())));
             }
             let keys: Vec<[u32; 3]> = (0..n).map(|k| [u(20 + 12 * k), u(24 + 12 * k), u(28 + 12 * k)]).collect();
             if keys.is_empty() {
@@ -210,12 +249,15 @@ impl RockField {
             cells.extend(payload.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
             levels[level] = Some(Level { face, pi0, pj0, npi, npj, slots });
         }
+        if let Some(finest) = levels.iter().flatten().last() {
+            close_holes(finest, &mut cells);
+        }
         let mut mask_base = vec![u32::MAX; cells.len() / (PAGE * PAGE)];
         let mut masks = Vec::new();
         if let Some(file) = idx["masks"]["file"].as_str() {
-            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| at(file, &e))?;
             if bytes.len() < 24 || &bytes[..8] != b"STWRMK02" {
-                return Err(format!("{file}: bad header"));
+                return Err(at(file, &"cut short or not the expected format"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
             let (level, n, words) = (u(8) as usize, u(12) as usize, u(16) as usize);
@@ -223,11 +265,14 @@ impl RockField {
                 return Err(format!("{file}: {words} words per mask, expected {MASK_WORDS}"));
             }
             let mut off = 24 + 16 * n;
+            if off > bytes.len() {
+                return Err(at(file, &format!("cut short, {} bytes do not fit its header", bytes.len())));
+            }
             for k in 0..n {
                 let e = 24 + 16 * k;
                 let (face, pi, pj, count) = (u(e), u(e + 4), u(e + 8), u(e + 12) as usize);
                 if off + count * MASK_WORDS * 4 > bytes.len() {
-                    return Err(format!("{file}: bad size"));
+                    return Err(at(file, &format!("cut short or damaged, {} bytes do not fit its header", bytes.len())));
                 }
                 if let Some(&slot) = slot_of.get(&(level, face, pi, pj)) {
                     mask_base[slot as usize] = masks.len() as u32;
@@ -239,14 +284,14 @@ impl RockField {
         let mut cover_base = vec![u32::MAX; cells.len() / (PAGE * PAGE)];
         let mut cover = Vec::new();
         if let Some(file) = idx["cover"]["file"].as_str() {
-            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| at(file, &e))?;
             if bytes.len() < 12 || &bytes[..8] != b"STWRCV01" {
-                return Err(format!("{file}: bad header"));
+                return Err(at(file, &"cut short or not the expected format"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
             let n = u(8) as usize;
             if bytes.len() != 12 + 16 * n + n * PAGE * PAGE {
-                return Err(format!("{file}: bad size"));
+                return Err(at(file, &format!("cut short or damaged, {} bytes do not fit its header", bytes.len())));
             }
             for k in 0..n {
                 let e = 12 + 16 * k;
@@ -571,7 +616,7 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        f.mat_on = [self.material as u32, off, kind, 0];
+        f.mat_on = [self.material as u32, off, kind, ribs_bare() as u32];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
@@ -672,6 +717,56 @@ impl Pass for MaterialPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A lone soil cell in the rock stand takes its class, also across a page border; a gully two
+    /// cells wide keeps its own, and nothing but the class bit changes.
+    #[test]
+    fn lone_cells_close() {
+        let level = Level { face: 4, pi0: 0, pj0: 0, npi: 2, npj: 1, slots: vec![0, 1] };
+        let at = |x: usize, y: usize| x / PAGE * PAGE * PAGE + y * PAGE + x % PAGE;
+        let mut cells = vec![1 << 31 | 0x0200_0050; 2 * PAGE * PAGE];
+        let soil = 0x0200_002eu32;
+        cells[at(20, 30)] = soil;
+        cells[at(PAGE, 9)] = soil;
+        for y in 40..50 {
+            cells[at(10, y)] = soil;
+            cells[at(11, y)] = soil;
+        }
+        assert_eq!(close_holes(&level, &mut cells), 2);
+        assert_eq!(cells[at(20, 30)], soil | 1 << 31);
+        assert_eq!(cells[at(PAGE, 9)], soil | 1 << 31);
+        assert!((40..50).all(|y| cells[at(10, y)] == soil && cells[at(11, y)] == soil));
+    }
+
+    /// A copy that stopped early is an error with the path, for every file of the set.
+    #[test]
+    fn a_field_that_was_cut_short_does_not_open() {
+        let dir = std::env::temp_dir().join(format!("stw-rock-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let words = |magic: &[u8; 8], w: &[u32]| [&magic[..], bytemuck::cast_slice(w)].concat();
+        let index = serde_json::json!({"lithology": LITHOLOGY, "levels": [{"file": "R18.pages"}], "masks": {"file": "M18.masks"}, "cover": {"file": "C.cover"}});
+        let cells = [0u32; PAGE * PAGE];
+        let files = [
+            ("index.json", index.to_string().into_bytes()),
+            ("R18.pages", words(b"STWRPG01", &[&[18, 1, 64, 4, 5, 6], &cells[..]].concat())),
+            ("M18.masks", words(b"STWRMK02", &[&[18, 1, MASK_WORDS as u32, 0, 4, 5, 6, 1], &cells[..MASK_WORDS]].concat())),
+            ("C.cover", words(b"STWRCV01", &[&[1, 18, 4, 5, 6], &cells[..PAGE * PAGE / 4]].concat())),
+        ];
+        for (name, bytes) in &files {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
+        assert_eq!(RockField::open(&dir).err(), None);
+        for (name, bytes) in &files {
+            let path = dir.join(name);
+            for len in [0, 10, 30, bytes.len() - 1] {
+                std::fs::write(&path, &bytes[..len]).unwrap();
+                let e = RockField::open(&dir).err().unwrap_or_default();
+                assert!(e.contains(path.to_str().unwrap()), "{name} cut to {len}: {e}");
+            }
+            std::fs::write(&path, bytes).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// Lidar cover codes (ADR 0025 decision 7): byte k & 3 of word k >> 2, 0 not measured,
     /// cover (code - 1) / 254; pages without a cover page read as not measured.
