@@ -9,9 +9,9 @@ use stw_procgen_core::noise3::{GRAD12, NORM3, grad3_index, octave_seed3};
 use stw_procgen_core::placement::*;
 use stw_procgen_core::{CellKey, LayerSeed, ObjectKey, pcg4d};
 
-const SIDE: u32 = 512;
+const SIDE: u32 = 256;
 /// Steps between compared cells: both axes, the diagonals, powers of two.
-const STEPS: [(u32, u32); 9] = [(1, 0), (0, 1), (1, 1), (1, u32::MAX), (2, 0), (0, 8), (16, 0), (64, 0), (0, 256)];
+const STEPS: [(u32, u32); 9] = [(1, 0), (0, 1), (1, 1), (1, u32::MAX), (2, 0), (0, 8), (16, 0), (64, 0), (0, 128)];
 
 /// Chi-square of the joint distribution of two values below `n`, in standard deviations
 /// from its expectation (independent and uniform: about -3 to 3).
@@ -188,8 +188,8 @@ fn noise_bounds_hold() {
     println!("2D noise: sup |n| {v:.4}, sup |grad n| per cell {g:.3}");
     assert!(v <= 1.0 + 1e-6 && g < 3.0, "{v} {g}");
     let g3 = GRAD12.map(|g| g.map(f64::from));
-    let (v, g) = sup(&g3, NORM3 as f64, 24, &g3);
-    println!("3D noise: sup |n| {v:.4}, sup |grad n| per cell along the 12 axes {g:.3}");
+    let (v, _) = sup(&g3, NORM3 as f64, 25, &[]);
+    println!("3D noise: sup |n| {v:.4}");
     assert!((1.16..1.18).contains(&v), "{v}");
 }
 

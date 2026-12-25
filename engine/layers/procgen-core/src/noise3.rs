@@ -95,7 +95,7 @@ impl LatticePoint3 {
 }
 
 /// Integer finest units and the f64 remainder in [0, 1) of a point in metres. Beyond the i32
-/// range (a camera more than 2,000 km up) the units wrap mod 2^32, as the field does.
+/// range (a camera from 2,000 km up, along an axis) the units wrap mod 2^32, as the field does.
 pub fn split_metres(x: [f64; 3]) -> ([i32; 3], [f64; 3]) {
     let u = x.map(|m| m / UNIT3_M);
     let p = u.map(|c| c.floor());
