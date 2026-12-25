@@ -144,6 +144,117 @@ Use these numbers instead of guessing. Every value is a **measured spectrum** ta
 
 <!-- table:end -->
 
+## Satellite bands to colour: one matrix
+
+The albedo pages, the June crown medians and the rock end members hold satellite band reflectances (red 620 to 670, green 545 to 565, blue 459 to 479 nm; HLS is gain-fitted to those MODIS bands). They need this once, at the point where they are read: `bands_to_rgb` in [`src/bands.rs`](../../layers/materials/src/bands.rs) and [`shaders/include/bands.slang`](../../layers/materials/shaders/include/bands.slang), with the inverse.
+
+| | from red band | green band | blue band |
+|---|---|---|---|
+| R | 0.8376 | 0.3125 | -0.1501 |
+| G | 0.0600 | 0.7085 | 0.2315 |
+| B | -0.1376 | -0.0546 | 1.1922 |
+
+Each row sums to 1, so grey stays grey. Fitted by `tools/band_matrix.py`, every material class weighted equally. Median error over the class, R / G / B:
+
+| class | spectra | bands read as colour | after the matrix |
+|---|---|---|---|
+| green leaf | 568 | 18 / 19 / 9% | 3.1 / 2.4 / 3.3% |
+| dry plant, bark | 58 | 3 / 5 / 10% | 1.7 / 0.1 / 0.6% |
+| plant canopy, field | 56 | 8 / 9 / 10% | 1.7 / 0.4 / 1.6% |
+| rock, soil | 53 | 1 / 2 / 4% | 0.1 / 0.3 / 0.1% |
+| snow | 12 | 1 / 0 / 0% | 0.3 / 0.2 / 0.5% |
+| rangeland plots | 90 | 2 / 5 / 9% | 0.5 / 0.4 / 0.9% |
+| NEON open ground | 585 | 5 / 8 / 5% | 2.5 / 0.6 / 3.5% |
+| NEON tree canopy | 399 | 19 / 19 / 3% | 2.6 / 2.7 / 3.7% |
+
+This answers step 3 of ADR 0034: reading bands as colour fails its 3% rule for plants and passes only for snow. An earlier matrix fitted to NEON canopies alone (rows summing to 1.04, 0.98, 1.09) turned grey 0.30 into 0.312 / 0.295 / 0.327 and tinted snow violet; do not use it.
+
+## Local forest and brush from above, by greenness
+
+NEON airborne spectra of Red Butte Canyon above Salt Lake City (1 m pixels, 62,500 of them), through the same conversion. The greener the pixel, the less ground, twig and litter shows in it, so the last rows are the crowns themselves.
+
+| pixels | n | R / G / B | G/R 10, 50, 90% | same pixels in bands, G/R |
+|---|---|---|---|---|
+| NDVI 0.2 to 0.4, dry grass and soil | 274 | 0.157 / 0.121 / 0.078 | 0.73, 0.77, 0.88 | 0.87 |
+| 0.4 to 0.6 | 656 | 0.104 / 0.084 / 0.053 | 0.75, 0.81, 0.90 | 0.95 |
+| 0.6 to 0.7 | 934 | 0.076 / 0.066 / 0.040 | 0.82, 0.88, 0.95 | 1.09 |
+| 0.7 to 0.8 | 3444 | 0.058 / 0.055 / 0.032 | 0.90, 0.96, 1.03 | 1.31 |
+| 0.8 to 0.85 | 3371 | 0.048 / 0.050 / 0.026 | 0.99, 1.04, 1.11 | 1.54 |
+| 0.85 to 0.9 | 2534 | 0.040 / 0.044 / 0.022 | 1.07, 1.13, 1.21 | 1.79 |
+| 0.9 to 0.95 | 720 | 0.015 / 0.019 / 0.015 | 1.19, 1.29, 1.51 | 2.21 |
+
+So a crown seen from above has G/R about 1.1 to 1.3. A 30 m conifer cell reads 1.04 because it holds ground: giving that hue to the crowns turns them brown (tried on 2026-12-24 at vv014).
+
+## Audit of the engine's constants (2026-12-24)
+
+Factor is the engine's value over the measured one. Lab error is the shift of a and b (negative a: too green; negative b: too blue). Values are those at the start of the night of 2026-12-24 unless the note says otherwise. A leaf standing in for another species is marked by its table id, so treat 10 to 20% there as noise.
+
+| layer (lane) | constant | engine | measured (id) | factor R / G / B | G/R | Lab error a, b | state |
+|---|---|---|---|---|---|---|---|
+| trees-conifer (`conifer-b`) | needle reflectance `stand/src/lib.rs` `NEEDLE_R` | 0.0631/0.165/0.0437 | 0.069/0.091/0.036 (`needle_spruce`) | 0.91 / 1.82 / 1.23 | 2.62 vs 1.31 | -16, +8 | band space; switch, then fit `NEEDLE_CALIB` (0.92, 0.42, 0.52) and `NEEDLE_LIT` (0.54, 0.49, 0.22) again: most of both only undoes this error |
+| trees-conifer (`conifer-b`) | needle transmittance `NEEDLE_T` | 0.0109/0.0605/0.0007 | 0.022/0.031/0.001 (`needle_spruce:T`) | 0.50 / 1.93 / - | 5.55 vs 1.45 | -16, +7 | same |
+| trees-conifer (`conifer-b`) | aspen leaf `LEAF_R` | 0.0523/0.139/0.0419 | 0.050/0.074/0.033 (`leaf_aspen`) | 1.05 / 1.88 / 1.26 | 2.66 vs 1.48 | -13, +8 | same |
+| trees-conifer (`conifer-b`) | aspen leaf `LEAF_T` | 0.0284/0.12/0.0034 | 0.053/0.075/0.004 (`leaf_aspen:T`) | 0.53 / 1.59 / - | 4.21 vs 1.41 | -17, +5 | same |
+| trees-conifer (`conifer-near`) | fir bark `near.rs` | 0.15/0.11/0.08 | 0.129/0.102/0.074 (`bark_fir`) | 1.17 / 1.08 / 1.09 | 0.73 vs 0.79 | +2, +1 | fine |
+| trees-conifer (`conifer-near`) | spruce and pine bark `near.rs` | 0.21/0.2/0.19 | 0.117/0.090/0.069 (`bark_pine`) | 1.80 / 2.22 / 2.76 | 0.95 vs 0.77 | -2, -6 | too grey and about twice too bright; no spruce bark spectrum |
+| trees-broadleaf (`valley-trees`) | cottonwood leaf at the start of the night | 0.075/0.15/0.04 | 0.087/0.121/0.053 (`leaf_cottonwood_fremont`) | 0.86 / 1.24 / 0.75 | 2.00 vs 1.39 | -9, +9 | fixed on `swarm/valley-trees` |
+| trees-broadleaf (`valley-trees`) | cottonwood transmittance | 0.05/0.12/0.02 | 0.071/0.099/0.009 (`leaf_cottonwood_plains:T`) | 0.70 / 1.22 / 2.20 | 2.40 vs 1.38 | -9, -5 | fixed on `swarm/valley-trees` |
+| trees-broadleaf (`valley-trees`) | oak transmittance | 0.03/0.08/0.015 | 0.059/0.084/0.002 (`leaf_white_oak:T`) | 0.51 / 0.95 / - | 2.67 vs 1.42 | -6, -14 | fixed on `swarm/valley-trees` |
+| trees-broadleaf (`valley-trees`) | oak bark | 0.2/0.19/0.17 | 0.098/0.085/0.058 (`bark_oak`) | 2.03 / 2.24 / 2.95 | 0.95 vs 0.86 | +0, -6 | one lichened red oak sample: treat as a hint |
+| trees-broadleaf (`aspen`) | `ASPEN_JUNE` far crown | 0.046/0.082/0.03 | 0.039/0.042/0.022 (`canopy_aspen`) | 1.18 / 1.97 / 1.37 | 1.78 vs 1.06 | -11, +6 | band space: convert or use the measured canopy |
+| grass (`grass`) | straw at the start of the night `STRAW` | 0.36/0.28/0.1 | 0.295/0.201/0.100 (`cured_grass_clean`) | 1.22 / 1.39 / 1.00 | 0.78 vs 0.68 | -5, +9 | fixed on `swarm/grass` (0.33 / 0.235 / 0.112) |
+| grass (`grass`) | basin wildrye, saltgrass, sacaton: cured and heads | 0.327/0.26/0.093 | 0.295/0.201/0.100 (`cured_grass_clean`) | 1.11 / 1.29 / 0.93 | 0.80 vs 0.68 | -6, +8 | still open: mustard |
+| grass (`grass`) | Geyer's sedge green | 0.059/0.109/0.04 | 0.088/0.104/0.036 (`sedge_cottongrass`) | 0.67 / 1.05 / 1.11 | 1.85 vs 1.18 | -7, -3 | still open |
+| grass (`grass`) | green blade at the start of the night `GREEN` | 0.06/0.105/0.05 | 0.095/0.130/0.053 (`grass_bluegrass`) | 0.63 / 0.81 / 0.94 | 1.75 vs 1.37 | -2, -5 | fixed on `swarm/grass` |
+| shrubs (`shrubs`) | `THICKET_RGB` oak and maple brush from above | 0.025/0.05/0.024 | 0.045/0.041/0.017 (`canopy_oak_scrub`) | 0.55 / 1.23 / 1.39 | 2.00 vs 0.89 | -10, -4 | right brightness, red almost half: emerald brush |
+| shrubs (`shrubs`) | `MAHOGANY_RGB` | 0.029/0.054/0.026 | 0.045/0.041/0.017 (`canopy_oak_scrub`) | 0.64 / 1.33 / 1.50 | 1.86 vs 0.89 | -10, -3 | no mahogany spectrum: oak scrub stands in |
+| shrubs (`shrubs`) | `SAGE_RGB` sagebrush from above | 0.12/0.12/0.087 | 0.094/0.078/0.049 (`canopy_sagebrush_utah`) | 1.28 / 1.54 / 1.76 | 1.00 vs 0.83 | -3, -3 | the new `SAGE_HUE` is right |
+| grass (`grass`) | `SHRUB_REFL` shrubs in the far grass | 0.1/0.11/0.075 | 0.094/0.078/0.049 (`canopy_sagebrush_utah`) | 1.06 / 1.41 / 1.52 | 1.10 vs 0.83 | -5, -2 | open |
+| flowers (`flowers`) | `GREEN` leaf | 0.066/0.132/0.036 | 0.085/0.107/0.046 (`grass_fescue`) | 0.78 / 1.24 / 0.78 | 2.00 vs 1.25 | -11, +7 | too green; stem fine |
+| geology (`terrain-b`) | quartzite end member (`index.json`) | 0.237/0.209/0.153 | 0.241/0.198/0.138 (`see note`) | 0.99 / 1.06 / 1.10 | 0.88 vs 0.82 | -1, -2 | band space; to be converted on load with ADR 0104's terrain |
+| geology (`terrain-b`) | limestone end member | 0.15/0.137/0.0854 | 0.156/0.126/0.074 (`see note`) | 0.97 / 1.09 / 1.16 | 0.91 vs 0.81 | -2, -2 | same |
+| geology (`terrain-b`) | conifer canopy end member (rest class 1) | 0.0431/0.0649/0.026 | 0.052/0.055/0.021 (`see note`) | 0.82 / 1.19 / 1.21 | 1.51 vs 1.04 | -6, -1 | same |
+| materials (`optics`) | lichen over quartzite `QZ_LICHEN`, times the end member | 0.123/0.12/0.101 | 0.228/0.221/0.118 (`lichen_yellowgreen`) | 0.54 / 0.54 / 0.86 | 0.98 vs 0.97 | +4, -14 | old rock material only (`STW_QZ_WEATHERED=0` or 1): hue 1.6x too blue |
+| geology (`terrain-b`) | foliose lichen `rockface.slang` | 0.27/0.272/0.215 | 0.228/0.221/0.118 (`lichen_yellowgreen`) | 1.18 / 1.23 / 1.82 | 1.01 vs 0.97 | +2, -10 | blue: use the measured value |
+| terrain-micro (`boulders`) | lichen on stones | 0.3/0.33/0.1 | 0.228/0.221/0.118 (`lichen_yellowgreen`) | 1.31 / 1.50 / 0.85 | 1.10 vs 0.97 | -8, +16 | too bright and too green |
+| snow-ice (`water-snow`) | `ALBEDO_FRESH` | 0.94/0.955/0.96 | 0.953/0.974/0.978 (`snow_coarse`) | 0.99 / 0.98 / 0.98 | 1.02 vs 1.02 | +0, +0 | fine |
+| grass (`grass`) | valley ground under steppe | 0.22/0.18/0.125 | 0.236/0.186/0.134 (`soil_valley_dry`) | 0.93 / 0.97 / 0.93 | 0.82 vs 0.79 | -1, +1 | fine |
+
+For the three rock end members "measured" is the same satellite value through the matrix above.
+
+The pattern: almost every hand-set plant colour had G/R between 1.75 and 2.7 where leaves measure 1.2 to 1.6. That is what a leaf model or a satellite gives in narrow bands, copied into a colour channel.
+
+## Where the blue foliage at the photo poses comes from
+
+The question was vv001: "darkest foliage b* -13.6 against +0.4 in the photo".
+
+1. **The +0.4 is not foliage on the mountain.** The darkest 1% of the scored region of the vv001 photo is overhead wires, poles and the tops of near trees (b* +2.7 and +14.7 in the two largest tree patches), which the wire and tree masks miss. At 13 to 16 km the photo's own darkest quarter is b* -17.7 to -18.6 as shot, and the engine's is -16.1 to -16.3. At this pose the engine is not too blue. Do not climb on that number; mask those pixels first.
+2. **At vv014 (2 to 3.5 km) the excess is real, and it is an added offset, not the leaves.** The table takes the darkest 2% of pixels in each distance band as the light added in front of the slope, and swaps the engine's for the photo's:
+
+| distance | darkest quarter b*: photo | engine | engine with the photo's offset |
+|---|---|---|---|
+| 2.0 to 2.5 km | +8.1 | -3.0 | +6.3 |
+| 2.5 to 2.9 km | -0.1 | -9.6 | +2.4 |
+| 2.9 to 3.5 km | +3.0 | -7.3 | +2.4 |
+
+The engine's offset is 0.024 to 0.030 in luminance (photo 1.0) and strongly blue; the photo's is 0.006 to 0.015. camera-optics-0009 had already found the photo at or below the aerosol-free floor there, with the engine's in-scatter agreeing with libRadtran, so no leaf colour can close it. It belongs to the haze in front of a shaded slope and to the camera response (`light`, `camera`). Painting leaves yellower to hide it would make them wrong at every other distance.
+3. **What the leaves did contribute** is green, not blue: 18 to 19% from reading bands as colour, and the constants in the audit.
+
+4. **Checked with the ground painted black.** `STW_STAND_DEBUG=12` leaves only the light added by the air. Against the darkest quarter of the normal frame at the same pose:
+
+| pose, distance | air alone, share of blue | share of green | blue over green of what is left (the surface) |
+|---|---|---|---|
+| vv014, 2.0 to 2.5 km | 68% | 27% | 0.43 |
+| vv014, 2.5 to 2.9 km | 94% | 49% | 0.17 |
+| vv001, 13.3 to 14.6 km | 98% | 79% | 0.12 |
+| vv001, 14.6 to 16.3 km | 97% | 80% | 0.21 |
+
+The surfaces themselves are yellow-green in the engine at both poses; the blue is air. These shares decode the frames as plain sRGB, so they carry the camera curve's error, and "air alone" is the median of the blackest 6% of pixels in each band.
+
+## Gaps
+
+No measured spectrum found for Gambel oak (white oaks stand in), bigtooth maple (sugar and red maple), bluebunch wheatgrass (fescue, bluegrass), curl-leaf mahogany, aspen bark (birch is an upper bound), spruce bark, biological soil crust and salt crust; no transmittance for Fremont cottonwood, sagebrush and rabbitbrush. The Johns Hopkins soil spectra in ECOSTRESS were left out: many read about 0 from 400 to 430 nm, an offset error that makes soils too orange. Local soils use the Munsell colours in the official series descriptions instead. The open leaf sets that need a login (ANGERS, LOPEX) were not used.
+
 ## Method and checks
 
 `layers/materials/tools/spectra_to_rgb.py` integrates each spectrum with the engine's own observer, matrix and TSIS-1 sun (read from `layers/celestial/src`), channel c = integral(r_c q E) / integral(r_c E), the definition `stw_ocean::bio::band_effective` uses. Checks: a flat spectrum keeps its value; all 24 ColorChecker chips agree within 0.0016 with the independent `colour-science` library. Changing the light from sunlight to blue skylight (wavelength^-3) or a low sun (wavelength^2) moves a needle's channels by at most 0.004, so one set of numbers serves all lights.

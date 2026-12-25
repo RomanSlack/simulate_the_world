@@ -42,4 +42,18 @@ mod tests {
         let c = bands_to_rgb([0.063, 0.123, 0.058]);
         assert!(c.iter().zip([0.077, 0.105, 0.050]).all(|(a, b)| (a / b - 1.0).abs() < 0.10), "{c:?}");
     }
+
+    /// The Slang twin holds the same six rows.
+    #[test]
+    fn slang_twin_matches() {
+        let s = include_str!("../shaders/include/bands.slang");
+        let rows: Vec<[f32; 3]> = s
+            .split("float3(")
+            .filter_map(|t| {
+                let v: Vec<f32> = t.split(')').next()?.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                <[f32; 3]>::try_from(v).ok()
+            })
+            .collect();
+        assert_eq!(rows, [BANDS_TO_RGB, RGB_TO_BANDS].concat());
+    }
 }
