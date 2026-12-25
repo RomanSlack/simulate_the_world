@@ -1,9 +1,9 @@
 # Clouds and air: which part of which rival to keep
 
-port-clouds, 2026-12-25, version 2 (01:12). Read: `swarm/clouds` 94df50ff, `clouds-b2` 9e7b0471, `clouds-b3` 62760013, `scout-clouds` 8c00a52c, `scout-cloudstats`, `agree-clouds` 9effd046, `shade-truth` f5c635ff, `haze-b2`, `air-distance`, `scout-haze`. No picture was made for this page.
+port-clouds, 2026-12-25, version 2 (01:14). Read: `swarm/clouds` 94df50ff, `clouds-b2` 9e7b0471, `clouds-b3` 62760013, `scout-clouds` 8c00a52c, `scout-cloudstats`, `agree-clouds` 9effd046, `shade-truth` f5c635ff, `haze-b2`, `air-distance`, `scout-haze`. No picture was made for this page.
 
 **Answer.** The simulated clouds need not ship. What they teach fits in six numbers, and aircraft, satellite or photos back three of them:
-0. **The largest gap is the outline.** Slices of our clouds of 0.3 to 4 km2 have 1.2 to 1.3 times the outline of a circle, the solver's 2.8 to 3.6 times. Ours are also equally wet everywhere at one height, the solver's differ by a factor of two. No switch here cures that; it needs `clouds-b2`'s sum of plumes or a rougher edge field.
+0. **The largest gap is the outline.** Slices of our clouds of 0.3 to 4 km2 have 1.2 to 1.3 times the outline of a circle, the solver's 2.8 to 3.6 times. Ours are also equally wet everywhere at one height, the solver's differ by a factor of two. No switch here cures that; it needs a rougher edge field in `clouds`, or a sum of plumes like `clouds-b2`'s, whose outline nobody has measured (its build failed at the linker) and which loses to `clouds` as it stands.
 1. Water levels off with height: `0.6 g/m3 x tanh(z / 500 m)`, not `0.6 g/m3 per km` without end. Built: `STW_CLOUDS_WATER=1`.
 2. Undersides are flat: 75% within 80 m of the base. Ours may rise 420 m by its constant, but only 1% rises over 200 m, so this changes little: columns more than 100 m up go from 24% to none. Built: `STW_CLOUDS_BASE=1`.
 3. A tall cloud is a wide low body with a narrower column on it, not a dome. For `clouds-b2`.
@@ -24,7 +24,7 @@ Solver: `clouds-b3`'s `les.py`, my statistics of its first 38 frames (45 to 82 m
 | Nearest neighbour, clouds over 0.1 km2 | 1,360 m (800 to 1,650) | 1,730 m (1,300 to 2,460), 500 m and wider [2] | coverage octaves of 8 and 4 km | the measured one |
 | Outline over that of a circle, slices of .26 to 1 and 1 to 4 km2 | 2.8, 3.6 | not found | 1.24, 1.32 | the solver's; a check for any new shape |
 | Water at 420 m: median, 90%, 99%, g/m3 | .47, .63, .88 | "wet" and "dry" clouds, wide scatter [1] | .23, .25, .25: one value everywhere | cores wetter than the rest |
-| Optical depth of cloudy columns, median | 13 | not found | 28; 38 with both switches | see below |
+| Optical depth of cloudy columns, median | 13 | not found | 28; 38 with both switches | not measured |
 | Whole life by largest area: under .1, .1 to .3, .3 to 1, over 1 km2 | 1, 2, 2.5, 8 min; 7 of 12 large ones outlast the run, longest 36 | a third of all under 4 min, pulses about 15 min apart (25 m solver, trade wind) [5] | none: shapes only drift | plumes 10 to 20 min, groups longer |
 
 What this does to the light: extinction goes with water^(2/3), so the lowest 300 m become 1.5 times as dense, 1 km stays, 2 km loses 38%. That aims at two open faults of `clouds`: too little contrast between bases and tops, and tops that clip to white. Both are guesses until somebody renders it.
@@ -38,7 +38,7 @@ Our column is from `examples/cu_block.rs` on `fu-clouds` 86822bc9: one uniform w
 | Part | `clouds` | `clouds-b2` | `clouds-b3` | `scout-clouds` | Keep |
 |---|---|---|---|---|---|
 | Where clouds stand | 8 + 4 km octaves, threshold from the weather data, ridge term | same octaves as moisture of a group | 9 cells of a cube face; a 5 km gap at face edges (reviewer 3) | balls with a power law of radii | `clouds`; the only one tied to weather data and ridges |
-| Body | dome, 460 m puffs. Verdict: "better in body" | sum of plumes, then a threshold | real solver shapes, 12 clouds x 8 ages, 11 to 14 MB | domes per ball, crumbs at low sun | b2's sum: it alone can make body plus column |
+| Body | dome, 460 m puffs. Verdict: "better in body" | sum of plumes, then a threshold | real solver shapes, 12 clouds x 8 ages, 11 to 14 MB | domes per ball, crumbs at low sun | `clouds`' body tonight. b2's sum can make body plus column by its form, but lost 2 of 3 newer reviews (below) |
 | Underside | lifts up to 420 m | one smooth height field, tens of metres. Verdict: "one flat, evenly dark base" | from the solver | as `clouds` | b2's; in `clouds` the 80 m bound |
 | Water by height | rises without end | same line, same fault | from the solver | as `clouds` | the tanh law, in both |
 | Life | none | 18 to 43 min | 16 min | none | b2's clock with shorter lives |
@@ -47,9 +47,11 @@ Our column is from `examples/cu_block.rs` on `fu-clouds` 86822bc9: one uniform w
 
 Shared by all four: weather snapshot, `cl_layer_sigma` as the one entry, drift by the layer wind, lean with shear, full-resolution history.
 
-**Combined version:** group placement, ridges and cover table of `clouds`; plume sum, base field and clock of `clouds-b2`; the water law and the shorter lives from the solver; light from `shade-truth`. `clouds-b3` stays a reference tool: run it for other soundings, read the numbers, ship no file.
+**Combined version, an aim and not a build:** group placement, ridges, cover table and, until plumes win, the body of `clouds`; the flat shared base of `clouds-b2`; the water law and the shorter lives from the solver; light from `shade-truth`. `clouds-b3` stays a reference tool: run it for other soundings, read the numbers, ship no file.
 
 **Blind verdicts so far.** b2 against `clouds`, clouds-b2-981839974: b2, moderate; "best next step is the volume of B [`clouds`] on the bases of A [b2]". `clouds` 13 against the base: new at low sun and at the owner pose (981786865 went to the old one, narrowly). b3 has no verdict yet.
+
+**The newest b2 result weakens it.** `clouds-b2` ca699fcf (trial t3 in its log) against the newer puffs: old clearly at the owner pose ("flat stacks with grey ovals"), old very clearly looking up (dark ovals and net lines on the base), new by a small margin at low sun ("flat dark shared bases"). Its cover also comes out 28 to 29% too large at 0.3 and 0.6. What it wins with, twice, is the base, not the body.
 
 ## Limits of the solver run
 
