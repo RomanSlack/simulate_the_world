@@ -98,6 +98,24 @@ GPU (`shaders/river_surface.slang`, descriptor set 2 of `water.surface`, called 
 
 Guarantees: (1) the water surface never rises downstream along a reach chain; (2) every value is a pure function of (world build, reach id, `SimTime`), discrete choices from integer hashes of (reach id, segment index); (3) coverage aggregated over a footprint equals wetted area / footprint area within 1% (the line and the ribbon agree; tested per reach at a 16 m footprint); (4) the network is connected: every wet reach drains to a mouth (lake, grid edge or the Jordan); a tributary ends on its receiving channel's line and surface, except at junctions that would need a rise above 2 m (filled pits; 62 of 2,011, listed in `rivers.json`); (5) the flow animation is periodic in `SimTime` with the 2,048 s rebase, so the reverse Dive reproduces it.
 
+
+### Who asks where water is, and by which rule
+
+Rivers, creeks and marsh pools: `Rivers::in_water(p, margin)`, which is `distance_to_water_m < margin` (margins in `roots`). Lakes: `Region::water_over(lat, lon, month, ground)`, with the level of the world month (`Region::open_month`). `tests/water.rs` in `wetland` counts plants in water, `src/contract.rs` here holds the distance to its promises.
+
+| User | Creeks, river, pools | Lakes |
+|---|---|---|
+| Tree map, near and far conifers | `in_water` 0.8 m, at the trunk, on rock too | community word only; alpine drops trees from 0.6 m under to 0.7 m over the level |
+| Broadleaf trees | `in_water` 1.5 m, height is NaN | shore willows by level, 0.03 to 2.2 m above |
+| Near shrubs | `in_water` 0.6 m | community word only |
+| Far shrubs (`shrubs.surface`, beyond 110 to 160 m) | **none** | community word only |
+| Flowers near | `in_water` 0 m on a 0.55 m grid | `water_over`, 5 cm of bank |
+| Grass near, far tufts | `distance_to_water_m` < 0 or `marsh_cover` > 0.45; < 1 m on a 4.7 m grid, so creeks under about 3 m can slip through | `water_over`, 0 and 10 cm |
+| Steppe (`materials::load_cover`) | damp ground along the **baked** segments, not the regenerated Jordan | none |
+| Creek stones (`apps/stw` blocks) | `channel_at`; stones belong in creeks | own constant level for Lake Blanche |
+| Runoff | `channel_at`: channels only, pools are ground | `water_over` |
+| Blowing snow and dust | **none** | `water_over` |
+| Marsh plants | `WetField`: the emergent species, allowed in water | none |
 ## Budgets
 
 - **GPU time:** inside the shared `pass.water` (0.4 ms, ocean spec, a sub-line of Material resolve): rivers <= 0.15 ms p99 at the worst Dive point (B4 beside Big Cottonwood, water 30% of the screen; bottom-up estimate under 0.1 ms, research 10 section 4.2). Ribbon geometry inside Culling + visibility buffer: <= 0.05 ms. Segment-list generation for newly resident pages inside Generation: <= 0.02 ms. Total <= 0.22 ms, measured in water-rivers-0005. Most Dive frames have no river pixels.
