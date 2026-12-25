@@ -298,6 +298,24 @@ float shrub_owns(LatticePoint3 lp, float foot, float tall_share)
     return 1.0 - noise_cdf((z - phi_inv(1.0 - clamp(1.3 * tall_share, 0.02, 0.98))) / sd);
 }
 
+LatticePoint3 lattice_at(float3 prel);
+
+// The membership noise at a crown's own base. Every pixel and both forms must find the same crown
+// there: the pixel's value carried over by its gradient is wrong within a metre or two (the 2 to
+// 8 m octaves are as strong as the rest), which tore crowns apart.
+Patch patch_at(float3 q, float foot, float zt)
+{
+    Patch pa;
+    float keep2;
+    float4 z = patch_noise(lattice_at(q), foot, keep2);
+    float fw = 0.5 * length(z.yzw) * foot;
+    pa.zn = z.x;
+    pa.gzn = z.yzw;
+    pa.zt = zt;
+    pa.spread = sqrt(max(1.0 - keep2, 0.0) + fw * fw + F.clump.x * F.clump.x * keep2);
+    return pa;
+}
+
 LatticePoint3 lattice_at(float3 prel)
 {
     float3 u3 = prel * 256.0 + F.cam_frac.xyz;
@@ -355,16 +373,6 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
             int3 c = PT >> sh;
             float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0; // m, from the cell origin
             float3 off = cs - in_cell; // cell origin relative to the camera (m)
-            Patch pa = pa0; // membership around this station
-            // the pixel's own noise and gradient serve within 6 m, less than the smallest strong octave's half wave
-            bool away = pa.zt > -9.0 && dot(cs - p0, cs - p0) > 36.0;
-            if (away)
-            {
-                float keep2;
-                float4 zz = patch_noise(lattice_at(cs), foot, keep2);
-                pa.zn = zz.x;
-                pa.gzn = zz.yzw;
-            }
             for (int k = 0; k < 27; k++)
             {
                 int3 dd = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
@@ -378,36 +386,55 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                     float3 q = off + (float3(dd) + j) * cell; // lattice point, camera-relative
                     float hn = dot(q - p0, n);
                     float3 base = q - n * hn;
-                    float pp = patch_prob(pa, base - (away ? cs : p0));
                     // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
                     bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
-                    if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
+                    if (!leaves && abs(hn) < 0.5 * cell)
                     {
                         uint3 cl = pcg3d(asuint((cc + int3(h2 & 7u)) >> 3) ^ F.crown_seed.yzx);
                         float uh = float(((h2.y >> 3u) & 255u) < 170u ? cl.x >> 8u : hs.z >> 8u) * (1.0 / 16777216.0);
                         float hk = uh < cum.x ? H_CLASS.x : uh < cum.y ? H_CLASS.y : uh < cum.z ? H_CLASS.z : H_CLASS.w;
-                        hk *= (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0) * lerp(0.45, 1.0, smoothstep(0.3, 0.9, pp));
-                        // the thicket domes: tallest in the middle of a clone, low at its rim
-                        if (pa.zt > -9.0)
-                            hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
-                        float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
+                        hk *= 0.75 + 0.5 * float(hs.y & 1023u) / 1023.0;
                         if (sage)
-                        {
                             hk = SAGE_H_M * (0.55 + 0.9 * float(hs.z >> 8u) * (1.0 / 16777216.0));
-                            rk = hk * (0.55 + 0.25 * (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0));
-                        }
-                        float b = 0.5 * hk;
-                        float s = rk / b;
-                        // ray against the spheroid in the space where it is a sphere of radius rk
-                        float3 rel = x - (base + n * b);
-                        float3 rs = rel + n * (dot(rel, n) * (s - 1.0));
-                        float3 ds = ray + n * (dot(ray, n) * (s - 1.0));
+                        // The noise is read only for a crown the ray can meet: the largest it can be
+                        // (1.2 times the height, radius unbounded) holds every smaller one.
+                        float hm = sage ? hk : 1.2 * hk;
+                        float rm = sage ? 0.8625 * hk : r * sqrt(hm / max(hbar, 0.5));
+                        float sm = 2.0 * rm / hm;
+                        float3 rel = x - (base + n * (0.5 * hm));
+                        float3 rs = rel + n * (dot(rel, n) * (sm - 1.0));
+                        float3 ds = ray + n * (dot(ray, n) * (sm - 1.0));
                         float aa = dot(ds, ds);
                         float bq = dot(rs, ds);
-                        float cq = dot(rs, rs) - rk * rk;
-                        float disc = bq * bq - aa * cq;
-                        float t = (-bq - sqrt(max(disc, 0.0))) / aa;
-                        if (disc > 0.0 && t < best && t < 0.05)
+                        float disc = bq * bq - aa * (dot(rs, rs) - rm * rm);
+                        float t = 1e9;
+                        float s = 1.0;
+                        float rk = 1.0;
+                        if (disc > 0.0 && (-bq - sqrt(disc)) / aa < min(best, 0.05))
+                        {
+                            Patch pa = pa0;
+                            if (pa0.zt > -9.0)
+                                pa = patch_at(base, foot, pa0.zt);
+                            float pp = patch_prob(pa, float3(0.0, 0.0, 0.0));
+                            if (!sage)
+                            {
+                                hk *= lerp(0.45, 1.0, smoothstep(0.3, 0.9, pp));
+                                // the thicket domes: tallest in the middle of a clone, low at its rim
+                                hk *= pa0.zt > -9.0 ? lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn - pa.zt)) : 1.0;
+                            }
+                            rk = sage ? hk * (0.55 + 0.25 * (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0)) : min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
+                            s = 2.0 * rk / hk;
+                            // ray against the spheroid in the space where it is a sphere of radius rk
+                            rel = x - (base + n * (0.5 * hk));
+                            rs = rel + n * (dot(rel, n) * (s - 1.0));
+                            ds = ray + n * (dot(ray, n) * (s - 1.0));
+                            aa = dot(ds, ds);
+                            bq = dot(rs, ds);
+                            disc = bq * bq - aa * (dot(rs, rs) - rk * rk);
+                            if (disc > 0.0 && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
+                                t = (-bq - sqrt(disc)) / aa;
+                        }
+                        if (t < best && t < 0.05)
                         {
                             best = t;
                             float3 ps = (rs + ds * t) / rk; // unit sphere point
