@@ -490,7 +490,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))
         {
             float3 ns = normalize(terrain_normal.Load(int3(px, 0)).xyz * 2.0 - 1.0);
-            if (dot(ns,p) > 0.0) ns = -ns;
             float3 up = normalize(rp.camera.xyz + p);
             float3 direct = stone.rgb * saturate(dot(ns, rp.sun.xyz));
             if (rp.sun.w > .5)
@@ -613,7 +612,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // Where the stand hands over to real trees, the canopy end member is no ground:
             // the pockets between the rocks hold duff and dry grass.
             // Weighted by the bilinear rock share: the rest class is per 38 m cell and showed as squares.
-            mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
+            // On class 1 cells the pockets keep the measured colour, until slopes' cover (ADR 0104)
+            // brings its own soil and brush here.
+            mix.a_rest = on_rock1 ? rho
+                : lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
@@ -1084,7 +1086,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
-        if (dot(ns,p) > 0.0) ns = -ns;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
         exposed *= 1.0 - shrubCover;
@@ -1164,7 +1165,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
-        if (dot(ns,p) > 0.0) ns = -ns;
         if (rock_nm.w > .5) ns = normalize(lerp(ns,rock_nm.xyz,saturate(rock_m)));
         float exposed = bare * (1.0 - saturate(gb.r));
         if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
