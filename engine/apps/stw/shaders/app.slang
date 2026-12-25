@@ -147,6 +147,14 @@ float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, boo
     return 1.0 - shadow * weight;
 }
 
+// Share of a pixel the stand's plants hide, so litter, rain and runoff stay on the ground. Positive
+// alpha is that share; -4 is a mapped tree (ADR 0090); -1 - a is the crowns and their shade over
+// class 1 rock (ADR 0025), and off that rock only a tree's shadow.
+float stand_hides(float a, bool on_rock)
+{
+    return a > 0.0 ? saturate(a) : a < -3.5 ? 1.0 : on_rock ? saturate(-1.0 - a) : 0.0;
+}
+
 float4 slope_material(float3 pos, float footprint)
 {
     float2 uv = float2(2000, 1000) + float2(dot(pos, float3(.93007655, -.36528892, .00662825)),
@@ -987,7 +995,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
         if (dot(ns,p) > 0.0) ns = -ns;
         float exposed = 1.0 - saturate(gb.r);
-        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
         exposed *= 1.0 - shrubCover;
         float3 floor_lit = forest_floor(px, p, ns, footprint, litter * exposed, root_access, sunlight, rock_m, outc, bare, snow_out);
         outc = floor_lit;
@@ -1000,7 +1008,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 ns = shading_normal(px, up);
         float wet = rp.shower.x * bare * root_access;
         float exposed = 1.0 - saturate(gb.r);
-        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
         exposed *= 1.0 - shrubCover;
         float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
         int3 origin = int3(floor(rp.camera.xyz));
@@ -1064,7 +1072,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (dot(ns,p) > 0.0) ns = -ns;
         if (rock_nm.w > .5) ns = normalize(lerp(ns,rock_nm.xyz,saturate(rock_m)));
         float exposed = bare * (1.0 - saturate(gb.r));
-        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
         exposed *= 1.0 - shrubCover;
         // terrain_micro reports the ray offset in metres, negative for
         // protruding grains. Project onto the bed normal for film depth.
