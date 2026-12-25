@@ -58,15 +58,24 @@ void transmittance_main(uint3 id : SV_DispatchThreadID)
 // (half the sphere: the sky is symmetric about the sun's vertical plane), then the group
 // sums them. Same quadrature as model.rs `ms_direction` and `ms_step`.
 static const uint MS_DIRS = 16;
+// The first pass is Hillaire's: 1 / (1 - f_ms) closes the orders after the second as if every
+// point had the texel's own light. The passes after it read the previous psi along the ray
+// (`prev_ms`), and the ground reflects skylight too. Between passes the LUT has a third layer,
+// the sky's irradiance on a horizontal plane, and holds MS_SCRATCH_SCALE times the values, to
+// keep deep twilight above the half-float steps.
+static const float MS_SCRATCH_SCALE = 8192.0;
 
 [[vk::binding(1, 0)]] Texture2D<float4> transmittance_lut;
 [[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] WTexture2DArray<float4> multiscatter_out;
 [[vk::binding(4, 0)]] Texture2D<float4> mie_phase_lut;
 [[vk::binding(5, 0)]] SamplerState phase_sampler;
+[[vk::binding(6, 0)]] Texture2DArray<float4> prev_ms; // not read in the first pass
+[[vk::binding(7, 0)]] ConstantBuffer<uint4> ms_pass; // x: 1 in the first pass; y: 1 in the last
 
 groupshared float3 shared_l[64];
 groupshared float3 shared_g[64];
 groupshared float3 shared_f[64];
+groupshared float3 shared_e[64];
 
 // Delta-M sun transmittance (atmosphere-0009), zero when the ground blocks the sun.
 float3 sun_transmittance(float r, float mu_s)
@@ -100,6 +109,8 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     float3 L = float3(0.0, 0.0, 0.0);
     float3 G = float3(0.0, 0.0, 0.0);
     float3 f_ms = float3(0.0, 0.0, 0.0);
+    float3 E = float3(0.0, 0.0, 0.0);
+    bool seed = ms_pass.x != 0;
     for (uint q = 0; q < MS_DIRS * MS_DIRS / 64; q++)
     {
         uint k = tid.x * (MS_DIRS * MS_DIRS / 64) + q;
@@ -137,9 +148,16 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
             float3 step_t = exp(-ext * dt);
             float mu_sp = dot(p, sun) / rp;
             float3 S = sun_transmittance(rp, mu_sp) * (s1_ray * m.sca_ray + s1_mie * m.sca_mie) * iso;
-            float3 inv_ext = 1.0 / ext;
-            L += throughput * (S - S * step_t) * inv_ext;
-            f_ms += throughput * (sca - sca * step_t) * inv_ext;
+            float3 a = throughput * (1.0 - step_t) / ext;
+            if (!seed)
+            {
+                float2 puv = multiscatter_uv(atmo, rp, mu_sp, size);
+                S += sca * prev_ms.SampleLevel(phase_sampler, float3(puv, 0.0), 0.0).rgb / MS_SCRATCH_SCALE;
+                G += a * sca * prev_ms.SampleLevel(phase_sampler, float3(puv, 1.0), 0.0).rgb / MS_SCRATCH_SCALE;
+            }
+            L += a * S;
+            E += a * S * max(mu, 0.0);
+            f_ms += a * sca;
             throughput *= step_t;
         }
         if (d_ground >= 0.0)
@@ -148,12 +166,16 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
             float3 n_g = normalize(pg);
             float mu_sg = dot(n_g, sun);
             // Ground at unit albedo: layer 1 is the albedo derivative (ADR 0016).
-            G += throughput * sun_transmittance(atmo.radii.x, mu_sg) * saturate(mu_sg) / PI;
+            float3 e = sun_transmittance(atmo.radii.x, mu_sg) * saturate(mu_sg);
+            if (!seed)
+                e += prev_ms.SampleLevel(phase_sampler, float3(multiscatter_uv(atmo, atmo.radii.x, mu_sg, size), 2.0), 0.0).rgb / MS_SCRATCH_SCALE;
+            G += throughput * e / PI;
         }
     }
     shared_l[tid.x] = L;
     shared_g[tid.x] = G;
     shared_f[tid.x] = f_ms;
+    shared_e[tid.x] = E;
     GroupMemoryBarrierWithGroupSync();
     for (uint stride = 32; stride > 0; stride /= 2)
     {
@@ -162,6 +184,7 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
             shared_l[tid.x] += shared_l[tid.x + stride];
             shared_g[tid.x] += shared_g[tid.x + stride];
             shared_f[tid.x] += shared_f[tid.x + stride];
+            shared_e[tid.x] += shared_e[tid.x + stride];
         }
         GroupMemoryBarrierWithGroupSync();
     }
@@ -170,8 +193,14 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         // Mean over the sphere times 4 pi solid angle, times the isotropic phase 1/(4 pi):
         // the two cancel, leaving the plain mean.
         // f_ms has no ground term, so psi is exactly linear in the albedo.
-        float3 inv = 1.0 / (1.0 - shared_f[0] / float(MS_DIRS * MS_DIRS));
-        multiscatter_out.Store(uint3(gid.xy, 0), float4(shared_l[0] / float(MS_DIRS * MS_DIRS) * inv, 1.0));
-        multiscatter_out.Store(uint3(gid.xy, 1), float4(shared_g[0] / float(MS_DIRS * MS_DIRS) * inv, 1.0));
+        float nd = float(MS_DIRS * MS_DIRS);
+        float3 k = seed ? 1.0 / (nd - shared_f[0]) : float3(1.0, 1.0, 1.0) / nd;
+        bool scratch = ms_pass.y == 0;
+        if (scratch)
+            k *= MS_SCRATCH_SCALE;
+        multiscatter_out.Store(uint3(gid.xy, 0), float4(shared_l[0] * k, 1.0));
+        multiscatter_out.Store(uint3(gid.xy, 1), float4(shared_g[0] * k, 1.0));
+        if (scratch)
+            multiscatter_out.Store(uint3(gid.xy, 2), float4(shared_e[0] * (4.0 * PI / nd * MS_SCRATCH_SCALE), 1.0));
     }
 }

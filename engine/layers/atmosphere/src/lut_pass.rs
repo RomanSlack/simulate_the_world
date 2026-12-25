@@ -38,6 +38,9 @@ pub const MULTISCATTER_STEPS: u32 = 40;
 /// Directions per side of the multiple-scattering quadrature (`MS_DIRS` in lut.slang): 16 x 16
 /// over half the sphere, crowded at the horizon (skylight reference, 2026-12-24).
 pub const MULTISCATTER_DIRS: u32 = 16;
+/// Passes after Hillaire's closed form that follow the higher orders along the rays and let
+/// the ground reflect skylight. A third changes no reference ray by 0.2%.
+pub const MULTISCATTER_REFINES: u32 = 2;
 
 const WRITES: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT, MIE_PHASE_LUT];
 
@@ -131,13 +134,39 @@ pub struct LutPass {
     transmittance: wgpu::ComputePipeline,
     multiscatter: wgpu::ComputePipeline,
     sampler: wgpu::Sampler,
-    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+    /// (first, last) flags of each multiple-scattering pass.
+    pass_flags: [wgpu::Buffer; 1 + MULTISCATTER_REFINES as usize],
+    /// Outputs of all passes but the last, in turn: psi, d psi / d albedo and the sky's
+    /// irradiance, times 8192.
+    scratch: [wgpu::TextureView; 2],
+    bind: Option<(u64, wgpu::BindGroup, Vec<wgpu::BindGroup>)>,
     built: Option<(u64, u64)>, // (params hash, graph generation)
 }
 
 impl LutPass {
     pub fn new(gpu: &GpuContext, state: SharedLutState) -> Self {
         let module = gpu.shader_module("atmosphere.lut", spirv::LUT);
+        let pass_flags = std::array::from_fn(|i| {
+            wgpu::util::DeviceExt::create_buffer_init(&gpu.device, &wgpu::util::BufferInitDescriptor {
+                label: Some("atmosphere.lut.pass_flags"),
+                contents: bytemuck::cast_slice(&[(i == 0) as u32, (i == MULTISCATTER_REFINES as usize) as u32, 0, 0]),
+                usage: wgpu::BufferUsages::UNIFORM,
+            })
+        });
+        let scratch = std::array::from_fn(|_| {
+            let [width, height] = MULTISCATTER_SIZE;
+            array_view(&gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("atmosphere.lut.multiscatter_scratch"),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 3 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: MULTISCATTER_FORMAT,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }))
+        });
         Self {
             state,
             uniform: gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -150,6 +179,8 @@ impl LutPass {
             multiscatter: compute_pipeline(gpu, &module, "multiscatter_main"),
             sampler: lut_sampler(gpu),
             bind: None,
+            pass_flags,
+            scratch,
             built: None,
         }
     }
@@ -157,7 +188,7 @@ impl LutPass {
 
 impl Pass for LutPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[], writes: WRITES, max_dispatches: 2 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[], writes: WRITES, max_dispatches: 2 + MULTISCATTER_REFINES }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -194,25 +225,32 @@ impl Pass for LutPass {
                     },
                 ],
             });
-            let m = dev.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("atmosphere.lut.multiscatter"),
-                layout: &self.multiscatter.get_bind_group_layout(0),
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.uniform.as_entire_binding() },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(ctx.resources.view(TRANSMITTANCE_LUT)),
-                    },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&ms_view) },
-                    // The aerosol phase for the first scattering (atmosphere-0009), uploaded
-                    // above in this same recompute.
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::TextureView(ctx.resources.view(MIE_PHASE_LUT)),
-                    },
-                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                ],
-            });
+            let m = (0..self.pass_flags.len())
+                .map(|i| {
+                    let out = if i + 1 == self.pass_flags.len() { &ms_view } else { &self.scratch[i % 2] };
+                    dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("atmosphere.lut.multiscatter"),
+                        layout: &self.multiscatter.get_bind_group_layout(0),
+                        entries: &[
+                            wgpu::BindGroupEntry { binding: 0, resource: self.uniform.as_entire_binding() },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(ctx.resources.view(TRANSMITTANCE_LUT)),
+                            },
+                            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(out) },
+                            // The aerosol phase for the first scattering (atmosphere-0009), uploaded
+                            // above in this same recompute.
+                            wgpu::BindGroupEntry {
+                                binding: 4,
+                                resource: wgpu::BindingResource::TextureView(ctx.resources.view(MIE_PHASE_LUT)),
+                            },
+                            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&self.scratch[(i + 1) % 2]) },
+                            wgpu::BindGroupEntry { binding: 7, resource: self.pass_flags[i].as_entire_binding() },
+                        ],
+                    })
+                })
+                .collect();
             self.bind = Some((ctx.generation, t, m));
         }
         let (_, bt, bm) = self.bind.as_ref().unwrap();
@@ -221,8 +259,10 @@ impl Pass for LutPass {
         c.set_bind_group(0, bt, &[]);
         c.dispatch_workgroups(TRANSMITTANCE_SIZE[0].div_ceil(8), TRANSMITTANCE_SIZE[1].div_ceil(8), 1);
         c.set_pipeline(&self.multiscatter);
-        c.set_bind_group(0, bm, &[]);
-        c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
+        for b in bm {
+            c.set_bind_group(0, b, &[]);
+            c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
+        }
         self.built = Some(key);
     }
 }

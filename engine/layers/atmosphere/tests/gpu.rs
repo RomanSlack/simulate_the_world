@@ -138,7 +138,7 @@ fn pass_skips_when_params_unchanged() {
     // Skipped frames record no dispatch.
     let t = g.drain_timings();
     let dispatches: Vec<u32> = t.iter().map(|f| f.dispatches).collect();
-    assert_eq!(dispatches, vec![2, 0, 0, 0, 2, 0], "{dispatches:?}");
+    assert_eq!(dispatches, vec![4, 0, 0, 0, 4, 0], "{dispatches:?}");
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "{errs:?}");
 }
