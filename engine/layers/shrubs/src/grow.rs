@@ -497,11 +497,12 @@ pub fn grow(kind: Kind, variant: u32) -> Plant {
     let (h, r) = match kind {
         Kind::Sagebrush => {
             let f = Heads {
-                h: 0.90, r: 0.58, trunks: [2, 4], trunk_r: lerp(0.018, 0.034, old), heads: [10, 14], head_r: 0.40,
-                z_lo: lerp(0.10, 0.34, old), dome: lerp(0.70, 0.50, old), branchlets: 13, shoots: 8, shoot: [0.05, 0.115], wander: lerp(0.10, 0.17, old), skirt: lerp(0.55, 0.12, old),
-                dead: lerp(0.04, 0.24, old), shred: 90.0, lean: lerp(0.05, 0.22, old),
+                h: 0.90, r: 0.58, trunks: [2, 4], trunk_r: lerp(0.018, 0.034, old), heads: [14, 18], head_r: 0.37,
+                // closed domes down to the grass (photo vv009, 1360 to 1470, 690 to 790); old ones open up
+                z_lo: lerp(0.08, 0.20, old), dome: lerp(0.72, 0.60, old), branchlets: 13, shoots: 8, shoot: [0.05, 0.115], wander: lerp(0.10, 0.17, old), skirt: lerp(0.95, 0.45, old),
+                dead: lerp(0.02, 0.14, old), shred: 90.0, lean: lerp(0.05, 0.15, old),
             };
-            let fo = Foliage { kind: 0, len: [0.013, 0.027], wid: 0.26, out: 0.80, flat: 0.12, per_m: 480.0 };
+            let fo = Foliage { kind: 0, len: [0.011, 0.023], wid: 0.25, out: 0.70, flat: 0.12, per_m: 520.0 };
             heads(&mut g, &f, &fo, kind);
             (f.h, f.r)
         }
@@ -639,7 +640,7 @@ mod tests {
                 assert!(lai > 0.4 && lai < 5.0, "{k:?} {v}: LAI {lai}");
                 assert!(top < 1.6 * p.h && wide < 1.5 * p.r, "{k:?} {v}: outgrew its crown");
                 // memory only (32 B a leaf): what is drawn follows the pixels covered
-                assert!(p.leaves.len() < 120_000 && p.segs.len() < 16_000, "{k:?} {v}: {} {}", p.leaves.len(), p.segs.len());
+                assert!(p.leaves.len() < 220_000 && p.segs.len() < 30_000, "{k:?} {v}: {} {}", p.leaves.len(), p.segs.len());
             }
         }
     }

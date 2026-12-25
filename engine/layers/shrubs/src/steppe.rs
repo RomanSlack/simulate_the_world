@@ -28,7 +28,7 @@ pub const STEPPE_PASS: &str = "shrubs.steppe";
 pub const SUN_PASS: &str = "shrubs.steppe_sun";
 
 /// Leaves drawn per squared pixel of plant height.
-const LEAVES_PER_PX2: f32 = 0.55;
+const LEAVES_PER_PX2: f32 = 0.8;
 const MIN_LEAVES: f32 = 22.0;
 /// Plants with a leaf longer than this many pixels get cut leaf shapes.
 const SHAPE_PX: f32 = 3.0;

@@ -189,8 +189,8 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
         W *= 2.0 * FILL[kind];
     float3 across = cross(n, along);
     float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.52);
-    float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
-    float2 cn = cut ? float2((corner == 1u || corner == 2u) ? 1.0 : -1.0, corner >= 2u ? 1.0 : 0.0) : float2(side, t);
+    float edge = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
+    float2 cn = cut ? float2((corner == 1u || corner == 2u) ? 1.0 : -1.0, corner >= 2u ? 1.0 : 0.0) : float2(edge, t);
     float bow = kind == SHRED ? 0.22 : 0.12;
     p += along * (cn.y * L) + across * (cn.x * 0.5 * W) - n * (bow * L * cn.y * cn.y);
     float3 nn = normalize(n - across * (cn.x * 0.30) + along * (2.0 * bow * (cn.y - 0.5)));
@@ -207,7 +207,14 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     float lit = smoothstep(-0.16, 0.16, clear - (0.07 + 0.86 * u));
     // one drawn leaf stands for s2: it keeps their mean and 1/sqrt(s2) of one leaf's deviation
     float dev = 1.0 / sqrt(max(s2, 1.0));
-    o.light = float4(lerp(clear, lit, 0.85 * dev), pow(sky, thick > 0.0 ? clamp(thick, 0.6, 1.8) : 1.0), zr, float(kind));
+    // the leaves it stands for are spread over its patch of the crown, most of them outside:
+    // they take the light of a smooth dome, not of one point between two shoots
+    float3 dome = normalize(float3(l.p.xy / a.size.x, 1.6 * (zr - 0.40)));
+    float side = 0.5 + 0.5 * dot(dome, sun);
+    float smooth_sun = lerp(0.06, 0.80, side * side) * lerp(0.55, 1.0, zr);
+    float open = pow(sky, thick > 0.0 ? clamp(thick, 0.6, 1.8) : 1.0);
+    float far = 0.85 * (1.0 - dev);
+    o.light = float4(lerp(lerp(clear, lit, 0.85 * dev), smooth_sun, far), lerp(open, 0.30 + 0.45 * zr, far), zr, float(kind));
 
     float turn = saturate((season.y * 1.3 - h.z) * 4.0);
     float age = h.y - 0.5;
