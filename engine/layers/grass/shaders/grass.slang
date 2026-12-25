@@ -16,6 +16,7 @@
 // f32 position is formed.
 
 #include "procgen.slang"
+#include "../../plant-motion/shaders/sway.slang"
 import planet_shape;
 
 static const uint BUCKETS = 4u;
@@ -32,7 +33,7 @@ struct Frame
     float4 basis_e;       // anchor ENU basis columns in ECEF (w unused)
     float4 basis_n;
     float4 basis_u;
-    float4 cam_local;     // camera in the anchor basis (m); w: flutter phase (rad)
+    float4 cam_local;     // camera in the anchor basis (m); w unused
     int4 window;          // (camera cell i - anchor cell i, same j, half window in cells, cell units log2)
     float4 sun;           // xyz: unit sun (ECEF); w: 1 if blades get the sun
     float4 sun_w;         // rgb: terrain's direct weight S (sun_intensity x tint)
@@ -43,11 +44,11 @@ struct Frame
     int4 eco;             // near ecology window: (texels, finest units per texel log2, first dI, first dJ)
     int4 eco_far;         // far ecology window: same layout
     uint4 cell0;          // (face, anchor cell i at level 26, anchor cell j, layer id of the class)
-    float4 wind;          // xy: growth lean, zw: filtered east/north wind in m/s
+    float4 wind;          // xy: growth lean; zw unused
     float4 debug; // xy: debug and legacy AA, z: forest floor study, w: anchor altitude
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
-    float4 snow;          // x: snow depth (m, ADR 0038), yzw: gust phases at anchor
+    float4 snow;          // x: snow depth (m, ADR 0038); yzw unused
     float4 plant_snow;
     float4 bed[2];
     float4 trail[32];
@@ -55,6 +56,7 @@ struct Frame
     float4 woodland_offset;
     uint4 woodland[256];
     float4 shelter[18];
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
 struct Species
@@ -611,6 +613,7 @@ struct BladeOut
     float load : LOAD;
     float4 leaf : LEAF; // t, seed, normalized strip width, forest blade type
     float hab : HAB; // height above the clump's base (m), for burial in snow
+    float2 motion : MOTION; // NDC, this frame to the last (vis.motion)
 };
 
 // Quadratic Bezier.
@@ -630,6 +633,7 @@ float3 bez_d(float3 p0, float3 p1, float3 p2, float t)
 BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
 {
     BladeOut o;
+    o.motion = float2(0.0, 0.0);
     float3 up = fr.basis_u.xyz;
     float3 span = asfloat(c.info.yzw);
     float3 axis = normalize(span);
@@ -723,6 +727,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.t = float3(0.0, 0.0, 1.0);
     o.aa = 0.0;
     o.load = 0.0;
+    o.motion = float2(0.0, 0.0);
     o.hab = 0.0;
     o.leaf = float4(0.0);
     if (blade >= nl + nc)
@@ -852,11 +857,6 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         partial = saturate(c.pos.w - float(blade));
     }
     if (!forest) w *= partial * min(1.,hs);
-    // wind: planet-fixed travelling gusts (continuous in time), bending in the wind direction
-    // Keep the growing lean fixed. Only the exposed span follows the storm.
-    float speed = length(fr.wind.zw);
-    float3 wdir = (ea * fr.wind.z + no * fr.wind.w) / max(speed, .01);
-    speed *= float(asuint(c.pos.w) & 255u) / 255.;
     float3 localRoot = to_local(c.pos.xyz - fr.anchor_rel.xyz);
     float2 wp = localRoot.xy; // anchor-local position (planet-fixed)
     float2 units = float2(dot(fr.l2f.xy,wp), dot(fr.l2f.zw,wp));
@@ -870,14 +870,19 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         dz = (grid_height(foot.x, foot.y) - localRoot.z) * (1. - smoothstep(8.,12.,length(c.pos.xyz)));
         base += up * dz;
     }
-    // The gust is already filtered. Add travelling tuft-scale variation
-    // and blade flutter, both vanishing at calm.
-    float3 wave = fr.snow.yzw + (c.pos.xyz - fr.anchor_rel.xyz) * float3(.31,.47,.63);
-    float pressure = speed / (7. + speed) * (.69 + dot(sin(wave), float3(.15,.12,.09)));
-    float gust = pressure * (1. + .11*sin(fr.cam_local.w + r3*40.));
-    float bend = gust * (culm ? 1.3 : 0.8);
-    bend *= 1.0 - .7 * held;
-    if (forest) bend *= twig ? .0 : .43;
+    // wind: the shared field at the clump (layers/wind), this frame and the last. Keep the
+    // growing lean fixed; only the exposed span follows the gust, with a springy tremble.
+    float shelter = float(asuint(c.pos.w) & 255u) / 255.;
+    float2x3 gusts;
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float2 air = wind_velocity(fr.wind_field, c.pos.xyz, f, .12) * shelter;
+        float speed = length(air);
+        float beat = wind_beat(fr.wind_field, f, 1.6 + 1.5*r5, r3).x;
+        gusts[f] = (ea * air.x + no * air.y) * (.69 / (7. + speed) * (1. + .17*beat));
+    }
+    float give = (culm ? 1.3 : 0.8) * (1.0 - .7 * held);
+    if (forest) give *= twig ? .0 : .43;
     // control points: base, mid, tip (droop: tip leans 1 + droop times the base lean)
     float sl0 = sin(lean0), cl0 = cos(lean0);
     float lean1 = lean0 * (1.0 + S.lean.z) + 0.1;
@@ -906,16 +911,18 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float t = float(seg + cs.y) / float(segs);
     t = lerp(buried, 1., t);
     float span = t - buried;
-    float3 drift = wdir * bend * len;
+    float3 drift = gusts[0] * give * len;
     float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
+    float3 before = (gusts[1] - gusts[0]) * (give * len * span * (.3*(1.-buried) + .2*span));
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
     if (shrub)
     {
         // Attached leaves and twigs share one shear, independent of blade
         // seed. Wind cannot move the base or the part buried under snow.
         float exposed = dot(pc - c.pos.xyz, up) - fr.snow.x;
-        float3 sway = wdir * (.37 * pressure);
+        float3 sway = gusts[0] * .37;
         pc += sway * max(0., exposed);
+        before += (gusts[1] - gusts[0]) * (.37 * max(0., exposed));
         if (exposed > 0.) tg = normalize(tg + sway * dot(tg, up));
     }
     float sink = fr.snow.x;
@@ -964,6 +971,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         pc = lerp(pc,flat,press);
         tg = normalize(lerp(tg,tangent,press));
         held *= 1.-press;
+        before *= 1.-press;
     }
     pc -= up * sink;
     float3 side = normalize(cross(up, dir) + ea * 1e-4);
@@ -1024,6 +1032,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float wd = legacy ? wg : wg + fp;
     float3 p = pc + rasterSide * (0.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
+    o.motion = object_motion(fr.view_proj, p, p + before);
     o.n = normalize(cross(tg, side));
     o.rel = p;
     o.hab = dot(p - c.pos.xyz, up) + sink - relief.x - dz;
@@ -1149,6 +1158,14 @@ struct GrassTargets
     float4 surf : SV_Target1;
 }
 
+// Blades also write vis.motion.
+struct BladeTargets
+{
+    float4 ldr : SV_Target0;
+    float4 surf : SV_Target1;
+    float2 motion : SV_Target2;
+}
+
 // Continuous weathering on a leaf or a fallen bole. Attenuate each
 // octave before its lattice spacing drops below two pixels.
 float weather(float2 q)
@@ -1164,7 +1181,7 @@ float weather(float2 q)
 }
 
 [shader("fragment")]
-GrassTargets blade_fs(BladeOut i)
+BladeTargets blade_fs(BladeOut i)
 {
     // The terrain depth test clips the buried geometry. A second
     // horizontal cut here leaves detached stems on the downhill side.
@@ -1337,9 +1354,10 @@ GrassTargets blade_fs(BladeOut i)
     alpha *= margin;
     if (alpha < 1.0 / 255.0)
         discard;
-    GrassTargets o;
+    BladeTargets o;
     o.ldr = float4(lit, alpha);
     o.surf = float4(1.0, share, 0.0, alpha);
+    o.motion = i.motion;
     return o;
 }
 
@@ -1534,6 +1552,15 @@ float4 canopy_main(FsIn i)
     }
     float delay = green_delay(fr.debug.w + loc.z);
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + .54 * tuft, .22, 1.78);
+    // Gusts comb the meadow: bent blades turn their glossy sides up, so a paler wave runs
+    // downwind (honami). Mean kept; gone where a wave spans only a few pixels.
+    float calm = fr.wind_field[8].z;
+    if (calm > .01)
+    {
+        float wave = length(wind_velocity(fr.wind_field, p, 0u, .25)) / calm - 1.;
+        float span = d / fr.anchor_rel.w / max(.02, mu_v);
+        shade_sun *= 1. + .5 * clamp(wave, -.7, 1.2) * calm / (5. + calm) * (1. - smoothstep(6., 25., span));
+    }
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
