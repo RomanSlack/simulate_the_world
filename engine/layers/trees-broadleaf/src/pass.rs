@@ -787,7 +787,9 @@ impl TreesBroadleaf {
         }
         // Casters outside the frustum use the same fixed sun geometry.
         // Do not also submit their camera LOD to the visible pass.
-        const BUCKETS: usize = LODS + 1;
+        // Visible trees outside the sun map (nearly all of them from the air) go in their own
+        // buckets, so the sun pass does not transform and clip them (ADR 0111).
+        const BUCKETS: usize = 2 * LODS + 1;
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
         // This layer's leaves: camera draws and sun map draws, by leaf count.
         let own = st.leaves.len();
@@ -796,7 +798,12 @@ impl TreesBroadleaf {
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
         let in_shadow = |pos: DVec3, r: f64| {
             let uv = sun_clip * pos.extend(1.0);
-            self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+            // The map is read at visible points only (app.slang direct_visibility): a caster
+            // counts if its sphere, swept down the sun ray through the map's 1024 m of depth,
+            // can reach the frustum (ADR 0111).
+            self.shared.shadow.is_some()
+                && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+                && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
@@ -820,7 +827,8 @@ impl TreesBroadleaf {
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
             let visible = in_view(ecef, r);
-            if !visible && !in_shadow(ecef, r) {
+            let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
+            if !visible && !casts {
                 continue;
             }
             let d = centre.length().max(1e-3);
@@ -841,12 +849,12 @@ impl TreesBroadleaf {
                 if visible {
                     leafy[first + level(LEAVES_PER_PX2 * (px * px) as f32)].push(inst);
                 }
-                if in_shadow(ecef, r) {
+                if casts {
                     let blade = SPECIES[a.species as usize].blade_m;
                     leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
                 }
             }
-            let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
+            let lod = if !visible { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
             buckets[arch as usize * BUCKETS + lod].push(inst);
         }
         let mut roots = Vec::new();
@@ -861,7 +869,7 @@ impl TreesBroadleaf {
             }
             let (arch, lod) = (b / BUCKETS, b % BUCKETS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            if lod < LODS { st.drawn[lod] += list.len(); }
+            if lod < 2 * LODS { st.drawn[lod % LODS] += list.len(); }
             for i in list {
                 let [x, y, z, scale] = i.pos;
                 let base = DVec3::new(x as f64, y as f64, z as f64);
@@ -883,10 +891,10 @@ impl TreesBroadleaf {
                 }
             }
             all.extend_from_slice(list);
-            let r = if lod < LODS { st.ranges[arch][lod] } else { [Range::default(); 2] };
+            let r = if lod < 2 * LODS { st.ranges[arch][lod % LODS] } else { [Range::default(); 2] };
             // The sun map covers a fixed 25 cm per texel. A camera zoom must
             // not swap out all the branches and holes casting each shadow.
-            let caster = st.ranges[arch][if arch < own { 2 } else { 1 }];
+            let caster = if lod >= LODS { st.ranges[arch][if arch < own { 2 } else { 1 }] } else { [Range::default(); 2] };
             st.draws.push(Draw { kind: Kind::Bark, range: r[0], caster: caster[0], instances: inst.clone() });
             if arch >= own {
                 st.draws.push(Draw { kind: Kind::Cards, range: r[1], caster: caster[1], instances: inst });
@@ -918,7 +926,7 @@ impl TreesBroadleaf {
             let patch = &st.canopy[index];
             let pos = patch.center - f.camera_ecef;
             let visible = in_view(pos, patch.radius);
-            let casts = in_shadow(pos, patch.radius);
+            let casts = in_shadow(pos, patch.radius + 3.0);
             if pos.length() > 3200.0 + patch.radius || !(visible || casts) {
                 continue;
             }
