@@ -352,7 +352,7 @@ impl TerrainGpu {
         }));
         graph.import_texture(DRAINAGE, d.create_texture(&wgpu::TextureDescriptor {
             label: Some(DRAINAGE.name()),
-            size: wgpu::Extent3d { width: crate::drainage::N as u32, height: crate::drainage::N as u32, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: crate::drainage::N as u32, height: 2 * crate::drainage::N as u32, depth_or_array_layers: 1 },
             mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
@@ -629,8 +629,8 @@ impl TerrainGpu {
         gpu.queue.write_texture(
             graph.resources().texture(DRAINAGE).as_image_copy(),
             bytemuck::cast_slice(&px),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(n) },
-            wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(2 * n) },
+            wgpu::Extent3d { width: n, height: 2 * n, depth_or_array_layers: 1 },
         );
     }
 

@@ -729,7 +729,11 @@ float4 fs_color(VsOut i, float3 n, out float4 land, out float4 drain)
         {
             land = float4(sqrt(rho), a.a);
             float2 e = 0.5 - abs(i.duv - 0.5);
-            drain = lerp(drain, drainage.SampleLevel(albedo_sampler, i.duv, 0.0), smoothstep(0.0, 0.1, min(e.x, e.y)));
+            float in_window = smoothstep(0.0, 0.1, min(e.x, e.y));
+            float2 uv = i.duv * float2(1.0, 0.5); // the upper square; the hillside mask lies below it
+            drain = lerp(drain, drainage.SampleLevel(albedo_sampler, uv, 0.0), in_window);
+            // banks and ditches on the valley floor are steep too, but no mountain slope
+            land.a *= lerp(1.0, drainage.SampleLevel(albedo_sampler, uv + float2(0.0, 0.5), 0.0).r, in_window);
         }
         albedo = lerp(albedo, rho, a.a);
     }
