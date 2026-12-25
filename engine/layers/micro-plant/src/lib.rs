@@ -348,7 +348,7 @@ mod tests {
                 src[start..start + src[start..].find("\n}\n").unwrap() + 3].replace("out float r", "float& r")
             })
             .collect();
-        let head = "#include <cmath>\n#include <cstdio>\nusing namespace std;\nstruct float3 { float x, y, z; float3(float a, float b, float c) : x(a), y(b), z(c) {} };\n\
+        let head = "#include <cmath>\n#include <cstdio>\n#include <initializer_list>\nusing namespace std;\nstruct float3 { float x, y, z; float3(float a, float b, float c) : x(a), y(b), z(c) {} };\n\
             struct { struct { int x; } s0; struct { float x, y; } shape; } F;\n";
         let base = std::env::temp_dir().join(format!("stw-micro-{}-{}", names[0], std::process::id()));
         let cpp = base.with_extension("cpp");
