@@ -229,7 +229,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
                 float4 c = alp_block(q, sub, tw, 71u + uint(k), ns, 1.0, tone);
                 float gap = 1.0 - smoothstep(-0.10, 0.30, c.w + 0.16 * n5.w + 0.14 * n3.w);
                 float amp = k == 0 ? 0.40 : 0.75;
-                rho_t *= 1.0 + keep * amp * (0.80 * (tone - 0.5) + 0.20 - 0.85 * gap);
+                rho_t *= 1.0 + keep * amp * (0.80 * (tone - 0.5) + (k == 0 ? 0.31 : 0.28) - 0.85 * gap);
                 rho_t *= lerp(1.0, float3(1.22, 1.0, 0.86), keep * (k == 0 ? 0.6 : 0.35) * (frac(tone * 13.0) - 0.5));
                 n_t += (0.55 * keep) * (c.xyz - ns);
             }
