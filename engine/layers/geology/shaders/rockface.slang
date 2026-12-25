@@ -265,6 +265,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, boo
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = 1.0;
     s.iron = 0.40 * n128.x + 0.34 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
+    float relief = 0.20;
     if (net && !stone)
     {
         JnIn j;
@@ -275,10 +276,11 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, boo
         JnOut o = jn_eval(j);
         s.tilt = n * dot(o.grad, n) - o.grad;
         // 0.70: the mean this function divides by below
-        s.tone = 0.70 * (1.0 + 0.5 * o.tone) * (1.0 - 0.90 * o.gap) * (1.0 - o.ao);
+        s.tone = 0.70 * (1.0 + 0.8 * o.tone) * (1.0 - 0.90 * o.gap) * (1.0 - o.ao);
         s.shade = o.sun * (1.0 - o.gap);
-        s.iron += 0.6 * o.stain;
-        s.varnish = 0.5 * smoothstep(0.12, 0.22, -o.tone);
+        s.iron += 1.4 * o.stain;
+        relief = 0.06 + 0.14 * o.act; // a quiet slab is smooth
+        s.varnish = 0.5 * smoothstep(0.16, 0.26, -o.tone);
         s.edge_wet = saturate(2.5 * o.ao);
     }
     else
@@ -304,7 +306,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, boo
         if (lw >= 1.0 && lw <= 11.0)
         {
             float4 g = gnoise3(i.q, uint(lw), qz_seed(QZ_SLOT_RELIEF));
-            float3 gt = g.yzw * exp2(lw) * 0.20 * gw;
+            float3 gt = g.yzw * exp2(lw) * relief * gw;
             tilt -= gt - n * dot(gt, n);
             grain += gw * g.x;
         }

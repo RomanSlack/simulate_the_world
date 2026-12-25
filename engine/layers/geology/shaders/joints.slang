@@ -70,12 +70,16 @@ static const float JN_W_RATIO = 64.0;
 static const float JN_W_EPS = 0.035897;
 static const float JN_ACT_MEAN = 0.68;
 static const float JN_AO = 0.72;            // occlusion beside a joint per unit of its open share
+static const float JN_GROOVE = 0.004;       // weathered groove along a joint, open or shut, per metre of spacing
 
 float jn_smooth(float a, float b, float x)
 {
     float t = saturate((x - a) / (b - a));
     return t * t * (3.0 - 2.0 * t);
 }
+
+// A joint nearly parallel to the surface is a loose sheet, not a line: it fades from c, the cosine between them.
+float jn_cut(float c) { return jn_smooth(0.10, 0.40, sqrt(max(1.0 - c * c, 0.0))); }
 
 int jn_jitter(uint word) { return int(((word >> 24u) * 154u) >> 8u) - 76; }
 
@@ -95,6 +99,7 @@ struct JnNear
     uint word;
     float sp;
     float gap;          // mean open share of the block
+    float joints;       // joints in the block per spacing
     float rise;         // steps facing away from the sun, per metre
     float below;        // height offset under the joint, before the level's amplitude
     bool joint;
@@ -114,11 +119,13 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
     float gl = max(length(gt), 0.1);
     float sn = max(dot(i.sun, i.n), 0.05);
     float run = dot(gt, i.sun) / gl;
-    float cast = lv.jump * st.act * abs(run) / sn;
+    float cut = jn_cut(dot(i.N[a], i.n));
+    float cast = lv.jump * cut * st.act * abs(run) / sn;
+    float groove = JN_GROOVE * st.act * cut;
     if (r.joint)
     {
         cov = saturate((min(d + 0.5 * fp, 0.5 * w) - max(d - 0.5 * fp, -0.5 * w)) / fp);
-        float lam = 0.8 * w;
+        float lam = 0.8 * w + groove * r.sp;
         float le = lam + 0.5 * fp;
         occ = (1.0 - cov) * 0.45 * (lam / le) * exp(-max(d - 0.5 * w, 0.0) / le);
         float up = jn_jump(r.word) * (run < 0.0 ? -1.0 : 1.0);
@@ -126,7 +133,7 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
         sh = saturate((len - d / gl) / i.fp + 0.5) * saturate(len / i.fp);
     }
     st.clear *= 1.0 - lerp(lv.gap[a] * k, lerp(r.gap, cov, wa), st.w);
-    st.ao *= 1.0 - min(lerp(JN_AO * lv.gap[a] * k, lerp(JN_AO * r.gap, occ, wa), st.w), 1.0);
+    st.ao *= 1.0 - min(lerp(JN_AO * lv.gap[a] * k + 0.9 * groove * lv.rate[a] * lv.s[a], lerp(JN_AO * r.gap + 0.9 * groove * r.joints, occ, wa), st.w), 1.0);
     float far = min(0.25 * lv.rate[a] * cast * gl, 0.45);
     st.o.sun *= 1.0 - lerp(far, lerp(min(r.rise * cast * gl, 0.45), sh, wa), st.w);
     st.w *= wa;
@@ -136,7 +143,7 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
         // the step to the next block
         float rho = min(max(max(0.5 * w, 0.012 * r.sp), 0.75 * fp), 0.2 * r.sp);
         float q = saturate(0.5 * r.x / rho + 0.5);
-        float amp = lv.jump * st.act * st.w;
+        float amp = lv.jump * cut * st.act * st.w;
         float jump = jn_jump(r.word);
         float h = amp * (r.below + jump * q * q * (3.0 - 2.0 * q));
         float dh = amp * jump * 6.0 * q * (1.0 - q) / (2.0 * rho);
@@ -197,6 +204,7 @@ uint jn_root(inout JnState st, JnLevel lv, uint a, uint b, float amp, float amp2
     r.word = below ? w0 : w1;
     r.sp = size / 256.0;
     r.gap = lv.gap[a] * st.act * wet;
+    r.joints = 1.0;
     r.rise = 0.0;
     r.below = 0.0;
     r.joint = true;
@@ -216,7 +224,7 @@ uint jn_split(inout JnState st, JnLevel lv, uint a, uint b, uint3 h, uint rnd, f
     if (((rnd >> 16u) & 255u) < lv.keep + 28u * min(st.calm, 3u)) m = 1u;
     float d = float(di) * JN_UNIT;
     JnNear r;
-    r.x = 1000.0; r.word = 0u; r.sp = d; r.gap = 0.0; r.rise = 0.0; r.below = 0.0; r.joint = false;
+    r.x = 1000.0; r.word = 0u; r.sp = d; r.gap = 0.0; r.joints = 0.0; r.rise = 0.0; r.below = 0.0; r.joint = false;
     uint idx = 0u;
     float wn = 0.0;
     if (m > 1u)
@@ -239,6 +247,7 @@ uint jn_split(inout JnState st, JnLevel lv, uint a, uint b, uint3 h, uint rnd, f
         float3 w3 = float3(jn_opening(h.x, pinch), jn_opening(h.y, pinch), jn_opening(h.z, pinch)) * (lv.w[a] * st.act * wet);
         float3 j3 = float3(jn_jump(h.x), jn_jump(h.y), jn_jump(h.z));
         r.gap = dot(w3, on) / d;
+        r.joints = float(m - 1u) / float(m);
         float side = dot(st.g[a] - i.n * dot(st.g[a], i.n), i.sun) < 0.0 ? -1.0 : 1.0;
         r.rise = dot(max(j3 * side, 0.0), on) / d;
         float mean = dot(j3 * (1.0 - bk / d), on);
@@ -298,12 +307,13 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
     if (st.w <= 0.0)
     {
         float3 k = st.act * wet;
-        float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k;
+        float3 cut = float3(jn_cut(c.x), jn_cut(c.y), jn_cut(c.z));
+        float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k - 0.9 * JN_GROOVE * st.act * cut * lv.rate * lv.s;
         st.clear *= a.x * a.y * a.z;
         st.ao *= b.x * b.y * b.z;
         float3 cn = sqrt(max(1.0 - c * c, 0.01));
         float3 run = abs(mul(i.N, i.sun) - c * dot(i.n, i.sun)) / cn;
-        float3 far = 1.0 - min(0.25 * lv.rate * lv.jump * st.act * run * cn / max(dot(i.sun, i.n), 0.05), 0.45);
+        float3 far = 1.0 - min(0.25 * lv.rate * lv.jump * cut * st.act * run * cn / max(dot(i.sun, i.n), 0.05), 0.45);
         st.o.sun *= far.x * far.y * far.z;
         st.o.sigma2 += jn_facet_variance(lv);
         st.act = max(st.act * JN_ACT_MEAN, 0.12);
@@ -324,12 +334,12 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
 
 JnOut jn_eval(JnIn i)
 {
-    static const JnLevel L0 = { float3(64.0, 128.0, 32.0), float3(4.8, 2.4, 1.0), 0.0, 0.0, 0.0, 0.10, float3(0.004547, 0.001137, 0.001895), float3(0.0, 0.0, 0.0), 0u };
-    static const JnLevel L1 = { float3(20.0, 40.0, 8.0), float3(2.4, 1.2, 0.5), 0.60, 0.03, 0.10, 0.14, float3(0.003731, 0.000938, 0.001966), float3(0.02623, 0.01274, 0.06320), 56u };
-    static const JnLevel L2 = { float3(6.0, 9.0, 2.5), float3(0.50, 0.32, 0.14), 0.22, 0.05, 0.35, 0.16, float3(0.001889, 0.000748, 0.001259), float3(0.06372, 0.03797, 0.15029), 80u };
-    static const JnLevel L3 = { float3(1.6, 2.4, 0.7), float3(0.06, 0.045, 0.025), 0.05, 0.07, 0.45, 0.14, float3(0.000659, 0.000289, 0.000616), float3(0.18045, 0.10522, 0.40920), 76u };
-    static const JnLevel L4 = { float3(0.42, 0.6, 0.2), float3(0.014, 0.010, 0.006), 0.012, 0.09, 0.40, 0.12, float3(0.000389, 0.000167, 0.000366), float3(0.45968, 0.27374, 1.01365), 84u };
-    static const JnLevel L5 = { float3(0.11, 0.15, 0.06), float3(0.0035, 0.0025, 0.0015), 0.003, 0.10, 0.30, 0.10, float3(0.000236, 0.000099, 0.000207), float3(1.10455, 0.65207, 2.30002), 90u };
+    static const JnLevel L0 = { float3(64.0, 128.0, 32.0), float3(4.8, 2.4, 1.0), 0.0, 0.0, 0.0, 0.10, float3(0.004547, 0.001137, 0.001895), float3(0.015625, 0.0078125, 0.03125), 0u };
+    static const JnLevel L1 = { float3(20.0, 40.0, 8.0), float3(2.4, 1.2, 0.5), 0.45, 0.03, 0.10, 0.14, float3(0.003731, 0.000938, 0.001966), float3(0.02623, 0.01274, 0.06320), 56u };
+    static const JnLevel L2 = { float3(6.0, 9.0, 2.5), float3(0.50, 0.32, 0.14), 0.14, 0.05, 0.35, 0.20, float3(0.001889, 0.000748, 0.001259), float3(0.06372, 0.03797, 0.15029), 80u };
+    static const JnLevel L3 = { float3(1.6, 2.4, 0.7), float3(0.06, 0.045, 0.025), 0.04, 0.10, 0.45, 0.20, float3(0.000659, 0.000289, 0.000616), float3(0.18045, 0.10522, 0.40920), 76u };
+    static const JnLevel L4 = { float3(0.42, 0.6, 0.2), float3(0.014, 0.010, 0.006), 0.012, 0.14, 0.40, 0.18, float3(0.000389, 0.000167, 0.000366), float3(0.45968, 0.27374, 1.01365), 84u };
+    static const JnLevel L5 = { float3(0.11, 0.15, 0.06), float3(0.0035, 0.0025, 0.0015), 0.003, 0.16, 0.30, 0.14, float3(0.000236, 0.000099, 0.000207), float3(1.10455, 0.65207, 2.30002), 90u };
     JnState st;
     st.f = 0.0; st.d = 0u; st.g = i.N; st.key = i.seed; st.act = 1.0; st.w = 1.0; st.e = 1.0; st.calm = 0u;
     st.clear = 1.0; st.ao = 1.0; st.turned = 0.0;
@@ -340,7 +350,8 @@ JnOut jn_eval(JnIn i)
     float3 c = mul(i.N, i.n);
     float3 along = abs(mul(i.N, i.fall) - c * dot(i.n, i.fall)) / max(sqrt(max(1.0 - c * c, 0.0)), 0.001);
     float3 wet = float3(jn_smooth(0.3, 0.8, 1.0 - along.x), jn_smooth(0.3, 0.8, 1.0 - along.y), jn_smooth(0.3, 0.8, 1.0 - along.z));
-    float3 big = 0.25 + 0.75 * wet, mid = 0.6 + 0.4 * wet;
+    float3 cut = float3(jn_cut(c.x), jn_cut(c.y), jn_cut(c.z));
+    float3 big = cut * (0.25 + 0.75 * wet), mid = cut * (0.6 + 0.4 * wet);
     // oldest first: dip joints, strike joints between them, beds
     uint k = jn_root(st, L0, 0u, 14u, 2.2, 0.05, 0x2545f491u, i, big.x);
     st.key = pcg3d(uint3(k, st.key, 0x53u)).x;
