@@ -141,11 +141,18 @@ pub fn species_index(code: &str) -> usize {
     SPECIES.iter().position(|s| s.code == code).unwrap_or_else(|| panic!("unknown species {code}"))
 }
 
-/// `cured`: share of the leaves still green in late June that have cured since (0 to 1).
-pub fn species_gpu(cured: f32) -> Vec<SpeciesGpu> {
+/// Share of a species' late June green that has dried since, from the shares on dry and moist ground.
+fn dried(code: &str, cured: [f32; 2]) -> f32 {
+    cured[matches!(code, "LECI4" | "DISP" | "SPAI" | "CAGE2" | "BRMA4") as usize]
+}
+
+/// `cured`: share of the leaves still green in late June that have cured since (0 to 1), on dry
+/// ground and in meadows and moist bottoms.
+pub fn species_gpu(cured: [f32; 2]) -> Vec<SpeciesGpu> {
     SPECIES
         .iter()
-        .map(|s| SpeciesGpu {
+        .map(|s| (s, dried(s.code, cured)))
+        .map(|(s, cured)| SpeciesGpu {
             green: [s.green[0], s.green[1], s.green[2], s.green_t * LIVE_TRANS],
             cured: [s.cured[0], s.cured[1], s.cured[2], s.cured_share + (1.0 - s.cured_share) * cured],
             head: [s.head[0], s.head[1], s.head[2], cured],
@@ -178,7 +185,7 @@ pub fn clump_reflectance(s: &Species) -> [f32; 3] {
 }
 
 /// GPU profiles; `cell_area_m2` is the level-26 placement cell area near the camera.
-pub fn profiles_gpu(cell_area_m2: f64, cured: f32) -> Vec<ProfileGpu> {
+pub fn profiles_gpu(cell_area_m2: f64, cured: [f32; 2]) -> Vec<ProfileGpu> {
     PROFILES
         .iter()
         .map(|p| {
@@ -190,12 +197,15 @@ pub fn profiles_gpu(cell_area_m2: f64, cured: f32) -> Vec<ProfileGpu> {
             let mut refl = [0.0f32; 3];
             let mut cure = [0.0f32; 3];
             let mut wsum = 0.0f32;
+            let mut dried_mean = 0.0f32;
             for (k, (code, share)) in p.slots.iter().enumerate() {
                 acc += share / total;
                 cum[k] = ((acc * 65536.0).round() as u32).min(65536);
                 let i = species_index(code);
                 ids[k] = i as u32;
                 let s = &SPECIES[i];
+                let dry = dried(s.code, cured);
+                dried_mean += share / total * dry;
                 let wk = share / total;
                 // area-weighted means: a big clump covers more ground
                 let a = s.crown_r_m * s.crown_r_m;
@@ -208,7 +218,7 @@ pub fn profiles_gpu(cell_area_m2: f64, cured: f32) -> Vec<ProfileGpu> {
                 let cr = clump_reflectance(s);
                 let cs = clump_cure_slope(s);
                 for c in 0..3 {
-                    refl[c] += wk * a * (cr[c] + cs[c] * (1.0 - s.cured_share) * cured);
+                    refl[c] += wk * a * (cr[c] + cs[c] * (1.0 - s.cured_share) * dry);
                     cure[c] += wk * a * cs[c];
                 }
                 wsum += wk * a;
@@ -222,7 +232,7 @@ pub fn profiles_gpu(cell_area_m2: f64, cured: f32) -> Vec<ProfileGpu> {
                 ground: [p.ground[0], p.ground[1], p.ground[2], p.density],
                 canopy: [refl[0] / wsum, refl[1] / wsum, refl[2] / wsum, p.fill],
                 geom: [r, h / wsum, t, lean],
-                cure: [cure[0] / wsum, cure[1] / wsum, cure[2] / wsum, cured],
+                cure: [cure[0] / wsum, cure[1] / wsum, cure[2] / wsum, dried_mean],
             }
         })
         .collect()
@@ -232,7 +242,7 @@ pub fn profiles_gpu(cell_area_m2: f64, cured: f32) -> Vec<ProfileGpu> {
 fn riparian_mix_depends_on_community() {
     for name in ["Rocky Mountain Montane Riparian Systems", "Rocky Mountain Subalpine/Upper Montane Riparian Systems"] {
         let (i, _) = community_profile(name).unwrap();
-        let mix = profiles_gpu(0.02, 0.0)[i];
+        let mix = profiles_gpu(0.02, [0.0; 2])[i];
         assert!(mix.ids.iter().all(|&id| SPECIES[id as usize].culm_m < 0.8));
         assert_eq!(SPECIES[mix.ids[0] as usize].code, "CAGE2");
     }

@@ -44,7 +44,8 @@ void ff_leaves(float2 u, uint2 origin, uint shift, uint salt, float chance, floa
     s.open = lerp(s.open * (1.0 - .35 * keep), 1.0, cover);
 }
 
-SteppeFloor forest_floor(float2 u, uint2 origin, float fu)
+// `dried`: share of the late June green gone (proposed ADR 0130).
+SteppeFloor forest_floor(float2 u, uint2 origin, float fu, float dried)
 {
     SteppeFloor s;
     float2 g0, g1, g2;
@@ -55,7 +56,10 @@ SteppeFloor forest_floor(float2 u, uint2 origin, float fu)
     s.slope = .10 * g1 + k3 * .5 * g2;
     ff_leaves(u, origin, 4u, 71u, .75, fu, float3(.075, .054, .036), float3(.165, .120, .078), .35, s);
     float herbs = saturate(.62 + .75 * wide + .35 * patch);
-    ff_leaves(u, origin, 5u, 72u, .85 * herbs, fu, float3(.050, .082, .026), float3(.098, .142, .048), .9, s);
-    ff_leaves(u, origin, 4u, 73u, .80 * herbs, fu, float3(.058, .098, .030), float3(.105, .160, .054), .9, s);
+    float turn = smoothstep(.15, .75, dried);
+    float3 dry_lo = float3(.118, .070, .036), dry_hi = float3(.205, .142, .074); // bracken and forbs gone brown (estimates)
+    herbs *= 1.0 - .45 * turn;
+    ff_leaves(u, origin, 5u, 72u, .85 * herbs, fu, lerp(float3(.050, .082, .026), dry_lo, turn), lerp(float3(.098, .142, .048), dry_hi, turn), .9, s);
+    ff_leaves(u, origin, 4u, 73u, .80 * herbs, fu, lerp(float3(.058, .098, .030), dry_lo, turn), lerp(float3(.105, .160, .054), dry_hi, turn), .9, s);
     return s;
 }

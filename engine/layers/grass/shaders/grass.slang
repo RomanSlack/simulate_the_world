@@ -2119,7 +2119,7 @@ float4 canopy_main(FsIn i, out float share)
     if (montane > 0.0)
     {
         float wood = montane / grass_share;
-        SteppeFloor fl1 = forest_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05));
+        SteppeFloor fl1 = forest_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05), profiles[4].cure.w);
         fl0.rho = lerp(fl0.rho, fl1.rho, wood);
         fl0.slope = lerp(fl0.slope, fl1.slope, wood);
         fl0.open = lerp(fl0.open, fl1.open, wood);

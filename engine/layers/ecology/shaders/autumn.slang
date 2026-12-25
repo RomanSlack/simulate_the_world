@@ -50,7 +50,8 @@ static const float3 AUT_LEAF1[7] = {
     float3(0.45, 0.320, 0.030), float3(0.47, 0.385, 0.030), float3(0.295, 0.201, 0.100) };
 
 // Transmittance of a turned, still moist leaf (an estimate: no turned leaf was measured in transmission).
-float3 autumn_leaf_trans(float3 refl) { return refl * float3(0.72, 0.62, 0.45); }
+// A bright yellow leaf absorbs almost no red light: what it does not reflect goes through.
+float3 autumn_leaf_trans(float3 refl) { return refl * float3(lerp(0.72, 0.86, smoothstep(0.35, 0.50, refl.r)), 0.62, 0.45); }
 
 // World days with an autumn of their own (CPU twin: phenology.rs AUTUMN).
 static const float2 AUT_WINDOW = float2(234.0, 335.0);

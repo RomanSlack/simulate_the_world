@@ -127,11 +127,13 @@ pub fn mean(kind: Kind, days: f32) -> Plant {
     m
 }
 
-/// Share of the grass leaves still green on 25 June that have cured by day of year `doy`. Greenness
-/// of 113 perennial grass plots at 1,300 to 2,000 m (docs/research/grass-year.md): 63% of the
-/// year's curing is done on 25 June, all of it by mid August.
-pub fn grass_cured(doy: u32) -> f32 {
-    ((smoothstep(98.0, 230.0, doy as f32) - 0.635) / 0.365).clamp(0.0, 1.0)
+/// Share of the grass leaves still green on 25 June that have cured by day of year `doy`: dry
+/// ground, and meadows and moist bottoms. Dry: greenness of 113 perennial grass plots at 1,300 to
+/// 2,000 m (docs/research/grass-year.md), 63% of the year's curing done on 25 June, all of it by mid
+/// August. Moist: done by mid October, an estimate around the satellite's turn day of mountain herbs.
+pub fn grass_cured(doy: u32) -> [f32; 2] {
+    let d = doy as f32;
+    [((smoothstep(98.0, 230.0, d) - 0.635) / 0.365).clamp(0.0, 1.0), smoothstep(200.0, 288.0, d)]
 }
 
 /// Shares of the seven kinds in community `id` (`data/community_ids.csv`); kind 0 is the rest.

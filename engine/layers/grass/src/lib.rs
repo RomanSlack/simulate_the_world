@@ -196,7 +196,8 @@ pub struct GrassFrame<'a> {
     /// ECEF grid projection and 8 by 8 speed fractions (ADR 0075).
     pub shelter: [[f32; 4]; 18],
     /// Share of the leaves green in late June that have cured since (proposed ADR 0130).
-    pub cured: f32,
+    /// On dry ground, and in meadows and moist bottoms.
+    pub cured: [f32; 2],
 }
 
 /// Tunables that are not data (README "LOD").
@@ -241,7 +242,7 @@ struct Shared {
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
     /// `GrassFrame::cured` the species and profile buffers hold, and the profiles' cell area.
-    cured: f32,
+    cured: [f32; 2],
     cell_area: f64,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
@@ -383,7 +384,7 @@ impl Grass {
         });
         let species = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grass.species"),
-            contents: bytemuck::cast_slice(&species::species_gpu(0.0)),
+            contents: bytemuck::cast_slice(&species::species_gpu([0.0; 2])),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         let profiles = d.create_buffer(&wgpu::BufferDescriptor {
@@ -446,7 +447,7 @@ impl Grass {
                 ..Default::default()
             }),
             species,
-            cured: 0.0,
+            cured: [0.0; 2],
             cell_area: 0.0,
             profiles,
             anchor: None,
@@ -627,7 +628,7 @@ impl Grass {
             eco_far: [ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)],
             cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
             wind: [0.6, -0.8, 0.0, 0.0], // fixed growth lean
-            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32 - 1500.0 * s.cured],
+            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32 - 1500.0 * s.cured[1]],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
                 // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
