@@ -717,7 +717,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         tshift = ok ? clamp(F.topo.x * conc * F.topo.z / spm, -2.0, 2.0) - F.topo.y * ins : 0.0; // concavity as depth / spacing
                     }
                     if (gw > 0.0 && !sagey) // thickets where the soil holds them
-                        tshift += 1.6 * (2.0 * geology_ground_tone.Load(int3(px, 0)).a - 1.0);
+                        tshift += 0.7 * (2.0 * geology_ground_tone.Load(int3(px, 0)).a - 1.0);
                     float zt0 = phi_inv(1.0 - occ_mean);
                     Patch pa;
                     pa.zn = 0.0;

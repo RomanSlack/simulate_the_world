@@ -7,8 +7,8 @@
 //                        ratio: the measured albedo keeps the mean); a: 0.5 + 0.5 (brush share - its mean).
 
 // twin: src/soil.rs shares(), COLOUR
-static const float3 GROUND_GRAVEL = float3(0.190, 0.160, 0.122); // quartzite rubble and thin mineral soil
-static const float3 GROUND_GRASS = float3(0.112, 0.104, 0.048);  // bunchgrass in June, between green and cured
+static const float3 GROUND_GRAVEL = float3(0.150, 0.125, 0.092); // quartzite rubble and thin mineral soil
+static const float3 GROUND_GRASS = float3(0.090, 0.096, 0.042);  // bunchgrass in June, between green and cured
 static const float3 GROUND_SHRUB = float3(0.070, 0.068, 0.036);  // low sagebrush, snowberry, ninebark
 static const float3 GROUND_BRUSH = float3(0.036, 0.046, 0.019);  // oak and maple
 
@@ -28,9 +28,9 @@ float ground_sig(float x) { return 1.0 / (1.0 + exp(-x)); }
 float4 ground_shares(float4 t, float fray, float rock, float sharp)
 {
     float depth = 2.0 * t.x * t.x;
-    float x = log2(max(depth, 0.02) / 0.30) + 1.5 * fray - 2.0 * rock; // 0 at 30 cm of soil
+    float x = log2(max(depth, 0.06) / 0.30) + 1.5 * fray - 0.8 * rock; // 0 at 30 cm of soil; what is not rock holds some
     float moist = 1.1 * (t.y - 0.22) - 1.5 * (t.w - 0.62) + 0.22 * fray;
-    float gravel = ground_sig(sharp * (2.6 * (-2.1 - x) + 3.6 * (t.z - 0.45) - 2.0 * moist));
+    float gravel = ground_sig(sharp * (2.6 * (-3.0 - x) + 3.6 * (t.z - 0.45) - 2.0 * moist));
     float brush = ground_sig(sharp * (1.7 * (x - 0.6) + 7.0 * moist));
     float shrub = ground_sig(sharp * (1.9 * (x + 0.9) + 4.0 * moist));
     float3 s = float3(1.0 - gravel, brush, shrub);

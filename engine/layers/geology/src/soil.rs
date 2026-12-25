@@ -165,14 +165,14 @@ fn gather(source: &[f32], to: &[u32], keep: &[f32]) -> Vec<f32> {
 }
 
 /// Colours of gravel, bunchgrass, low shrub and brush (linear, ground_shares.slang).
-const COLOUR: [[f32; 3]; 4] = [[0.190, 0.160, 0.122], [0.112, 0.104, 0.048], [0.070, 0.068, 0.036], [0.036, 0.046, 0.019]];
+const COLOUR: [[f32; 3]; 4] = [[0.150, 0.125, 0.092], [0.090, 0.096, 0.042], [0.070, 0.068, 0.036], [0.036, 0.046, 0.019]];
 
 /// Twin of `ground_shares` for a texel t (0 to 1) without rock around.
 fn shares(t: [f32; 4], fray: f32, sharp: f32) -> [f32; 4] {
     let sig = |x: f32| 1.0 / (1.0 + (-x * sharp).exp());
-    let x = ((2.0 * t[0] * t[0]).max(0.02) / 0.30).log2() + 1.5 * fray;
+    let x = ((2.0 * t[0] * t[0]).max(0.06) / 0.30).log2() + 1.5 * fray;
     let moist = 1.1 * (t[1] - 0.22) - 1.5 * (t[3] - 0.62) + 0.22 * fray;
-    let gravel = sig(2.6 * (-2.1 - x) + 3.6 * (t[2] - 0.45) - 2.0 * moist);
+    let gravel = sig(2.6 * (-3.0 - x) + 3.6 * (t[2] - 0.45) - 2.0 * moist);
     let brush = sig(1.7 * (x - 0.6) + 7.0 * moist);
     let shrub = sig(1.9 * (x + 0.9) + 4.0 * moist);
     [gravel, (1.0 - gravel) * (1.0 - brush) * (1.0 - shrub), (1.0 - gravel) * (1.0 - brush) * shrub, (1.0 - gravel) * brush]
