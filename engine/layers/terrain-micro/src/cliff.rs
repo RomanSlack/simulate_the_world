@@ -161,8 +161,9 @@ struct Cell {
     face: (DVec3, DVec3, u32),
 }
 
-/// How far the joints of the levels below can still move a block of each level (m).
-const LOOSE: [DVec3; 3] = [DVec3::new(13.0, 24.0, 5.0), DVec3::new(3.6, 5.2, 1.6), DVec3::new(0.8, 1.2, 0.4)];
+/// How far the joints of the levels below can still move a block of each level, and how rough
+/// its place is (m).
+const LOOSE: [DVec3; 3] = [DVec3::new(18.0, 29.0, 10.0), DVec3::new(7.0, 9.0, 5.0), DVec3::new(2.0, 2.4, 1.6)];
 
 pub struct Cliffs {
     ground: GroundFn,
@@ -344,7 +345,11 @@ impl Cliffs {
     fn piece(&self, p: &Patch, c: &Cell, n: DVec3, k: DVec3, lo: DVec3, hi: DVec3, out: &mut Vec<Rock>) {
         let half = c.b.half() / n;
         let mid = c.b.mid() + (2.0 * k + 1.0 - n) * half;
-        let q = self.net.place(&c.b, mid, mid);
+        let near = self.net.rough(&c.b, &[mid])[0];
+        if near.cmplt(lo - 1.5).any() || near.cmpgt(hi + 1.5).any() || p.at(near).s.abs() > half.length() + 5.0 {
+            return;
+        }
+        let q = self.net.place(&c.b, mid, near);
         if q.cmplt(lo).any() || q.cmpgt(hi).any() {
             return;
         }
@@ -438,7 +443,7 @@ impl Cliffs {
         // the levels of the old numbering: 1 below the roots
         let l = c.b.level + 1;
         if l < 4 {
-            let (_, at) = self.placed(&c.b, c.b.mid(), half, [2; 3]);
+            let at = self.net.rough(&c.b, &std::array::from_fn::<_, 8, _>(|k| c.b.mid() + (DVec3::new((k & 1) as f64, (k >> 1 & 1) as f64, (k >> 2) as f64) * 2.0 - 1.0) * half));
             let (a, b) = at.iter().fold((DVec3::MAX, DVec3::MIN), |r, x| (r.0.min(*x), r.1.max(*x)));
             if (b + LOOSE[c.b.level]).cmplt(lo).any() || (a - LOOSE[c.b.level]).cmpgt(hi).any() {
                 return;
@@ -446,6 +451,11 @@ impl Cliffs {
         }
         if l == 3 {
             c.face = (DVec3::ZERO, DVec3::ZERO, c.b.h[0]);
+            // far inside the mountain, or in the air
+            let (s, r) = (p.at(self.net.rough(&c.b, &[c.b.mid()])[0]).s, half.length() + 5.0);
+            if s > r || s < -r {
+                return;
+            }
             // a greater mass follows the ground, piece by piece
             if half.max_element() < MASS {
                 let q = self.net.place(&c.b, c.b.mid(), c.b.mid());

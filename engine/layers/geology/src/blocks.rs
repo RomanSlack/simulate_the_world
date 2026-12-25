@@ -216,9 +216,20 @@ impl Network {
         p
     }
 
+    /// `place` for many points of a block at once, with the noises of its middle: off by up to
+    /// about 5 m at the ends of a 64 m block, 1 m for one of 6 m. For culling.
+    pub fn rough(&self, b: &Block, u: &[DVec3]) -> Vec<DVec3> {
+        let q = self.step(b, b.mid(), b.mid());
+        let n = self.noise(q).map(|n| n.0 as f64);
+        u.iter().map(|&u| Self::undo(b, u, n)).collect()
+    }
+
     /// One step of `place`: the answer with the noises of `p`.
     fn step(&self, b: &Block, u: DVec3, p: DVec3) -> DVec3 {
-        let [bend, wiggle, pinch] = self.noise(p).map(|n| n.0 as f64);
+        Self::undo(b, u, self.noise(p).map(|n| n.0 as f64))
+    }
+
+    fn undo(b: &Block, u: DVec3, [bend, wiggle, pinch]: [f64; 3]) -> DVec3 {
         let mut v = u;
         for l in b.leans[..b.n].iter().rev() {
             let y = 2.0 * (v[l.b] - l.lo[1]) / l.d[1] - 1.0;
