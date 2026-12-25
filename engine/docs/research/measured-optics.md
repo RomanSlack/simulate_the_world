@@ -255,6 +255,24 @@ The engine's offset is 0.024 to 0.030 in luminance (photo 1.0) and strongly blue
 
 The surfaces themselves are yellow-green in the engine at both poses; the blue is air. These shares decode the frames as plain sRGB, so they carry the camera curve's error, and "air alone" is the median of the blackest 6% of pixels in each band.
 
+## Where the mountain colours stand
+
+Lab of the darkest quarter, middle half and bright quarter of the scored mountain region, photo as shot. "Trial" is a local merge of slopes, conifer-a, conifer-b, shrubs and this work on 2026-12-24, not a released state; most of its gain in brightness and shape is the other lanes' work.
+
+| pose | image | dark | middle | bright |
+|---|---|---|---|---|
+| vv001 | photo | 47, -4, -16 | 52, -3, -13 | 60, 0, -4 |
+| | start of the night | 47, -2, -16 | 52, -1, -12 | 57, 0, -8 |
+| | trial | 47, -2, -15 | 53, -1, -11 | 60, +1, -6 |
+| vv014 | photo | 20, -6, +4 | 39, -8, +12 | 68, 0, +10 |
+| | start of the night | 27, -4, -7 | 44, -6, +3 | 63, -2, +6 |
+| | trial | 23, -4, -8 | 42, -6, +3 | 71, -1, +8 |
+| vv009 | photo | 52, -2, -27 | 57, -3, -27 | 64, -5, -22 |
+| | start of the night | 40, -3, -10 | 47, -2, -8 | 54, -1, -6 |
+| | trial | 44, -3, -10 | 52, -1, -7 | 60, 0, -5 |
+
+Lit rock and mid slopes are now within a few units at vv001 and vv014. What is left is the shaded foliage at vv014 (12 units too blue, light added in front of it, see above) and all of vv009, where the photo is far hazier and bluer than the render at every brightness (its camera cast is large too: green over red 1.36 on grey concrete).
+
 ## Gaps
 
 No measured spectrum found for Gambel oak (white oaks stand in), bigtooth maple (sugar and red maple), bluebunch wheatgrass (fescue, bluegrass), curl-leaf mahogany, aspen bark (birch is an upper bound), spruce bark, biological soil crust and salt crust; no transmittance for Fremont cottonwood, sagebrush and rabbitbrush. The Johns Hopkins soil spectra in ECOSTRESS were left out: many read about 0 from 400 to 430 nm, an offset error that makes soils too orange. Local soils use the Munsell colours in the official series descriptions instead. The open leaf sets that need a login (ANGERS, LOPEX) were not used.
