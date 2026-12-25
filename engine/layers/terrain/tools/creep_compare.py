@@ -13,10 +13,12 @@ import numpy as np
 from creep_measure import D, F, N, W, down, fields, up32
 from landform_stats import load, slopes
 
-SIZE, PAD = 256, 64
+TEST = "test" in sys.argv
+SIZE, PAD = 128 if TEST else 256, 64
 O = (1, 2, 4, 8, 16)
-# Test windows of the first lane (east, north of the middle); filled in when it names them.
-THEIRS = ()
+# Test windows of creep.rs (its WINDOWS, 128 m), east and north of the middle. More are drawn by seed.
+THEIRS = ((434416, 4498656), (433392, 4493920), (433264, 4493920), (433136, 4493920), (433392, 4493536), (433264, 4493536))
+DRAWN, SEEDS = 24, 6
 
 
 def crop(h, x, y):
@@ -98,7 +100,7 @@ def prepare(want):
     if want == "fit":
         at = pick(hs, "fit", 16, 43)
     else:
-        at = [(int(e - W - SIZE / 2) // 32 * 32, int(N - n - SIZE / 2) // 32 * 32) for e, n in THEIRS] + pick(hs, "test", 6, 20261225)
+        at = [(int(e - W - SIZE / 2) // 32 * 32, int(N - n - SIZE / 2) // 32 * 32) for e, n in THEIRS] + pick(hs, "test", DRAWN, 20261225)
     real, base, planes, falls = [], [], [], []
     k = slice(PAD, -PAD)
     for x, y in at:
@@ -114,10 +116,10 @@ def prepare(want):
     return [(W + x + SIZE // 2, N - y - SIZE // 2) for x, y in at], real, base, falls
 
 
-def lay(binary, names, count):
+def lay(binary, names, count, seed=7):
     """Heights each generator adds, one (window, y, x) stack per name."""
     out = binary + ".f32"
-    print(subprocess.run([binary, "fields.f32", str(SIZE), str(count), out], check=True, capture_output=True, text=True).stdout.strip())
+    print(subprocess.run([binary, "fields.f32", str(SIZE), str(count), out, str(seed)], check=True, capture_output=True, text=True).stdout.strip())
     return dict(zip(names, np.fromfile(out, "<f4").reshape(count, len(names), SIZE, SIZE).swapaxes(0, 1)))
 
 
@@ -147,14 +149,18 @@ def report(name, t, L, short=False):
 if __name__ == "__main__":
     names, want = sys.argv[2].split(","), sys.argv[3]
     at, real, base, falls = prepare(want)
-    made = lay(sys.argv[1], names, len(at))
     print("windows (east, north of the middle):", at)
     L = rows(real, base, falls)
-    report("lidar", L, L)
-    for name, m in made.items():
-        report(name, rows([(v, v) for v in m], base, falls), L)
+    runs = [lay(sys.argv[1], names, len(at), s) for s in range(SEEDS if TEST else 1)]
+    parts = [("its six windows", 0, 6), ("two drawn", 6, 8), ("all drawn", 6, len(at))] if TEST else [("fit", 0, len(at))]
+    for title, a, b in parts:
+        print(f"\n== {title}")
+        report("lidar", L[a:b], L[a:b], True)
+        for name in names:
+            t = [r for m in runs for r in rows([(v, v) for v in m[name][a:b]], base[a:b], falls[a:b])]
+            report(name, t, L[a:b] * len(runs), len(at) > 8 and b == len(at))
     if len(sys.argv) > 4:
         from PIL import Image
-        line = [np.hstack([shade(h)] + [shade(h + sum(r) / 2)] + [shade(h + m[i]) for m in made.values()])
-                for i, (h, r) in enumerate(zip(base, real))][:6]
+        line = [np.hstack([shade(h)] + [shade(h + sum(r) / 2)] + [shade(h + m[i]) for m in runs[0].values()])
+                for i, (h, r) in enumerate(zip(base, real))][:8]
         Image.fromarray(np.vstack(line)).save(sys.argv[4], quality=88)
