@@ -329,7 +329,9 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Blind review at 0.6 to 2 km, low sun: new, clearly. [Before and after](../../gallery/2026-12-25/valley-trees-02-far-shadows.jpg).
 - Lookup: `app.surface_resolve` 0.10 to 0.11 ms (L40S, shared, indicative). The redraw is submitted outside the frame graph: +0.26 ms in the valley (25,109 trees) and +0.65 ms at Olympus (91,898), wall time on the shared L40S (`far_shadow_redraw_time`).
 - No correction for shadow already in the satellite colour. Measured on v5-june at 30 m cells, green albedo under half tree cover is 7% (valley) and 8% (Olympus) below bare cells, crown colour included. If the colour held these trees' shadow at the overpass (sun 23 deg off the zenith) it would be about 45% lower.
-- Three more splats per tree stand for the trunk. Open: trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.
+- Three more splats per tree stand for the trunk, as wide as the species' stems side by side (`dbh_over_h` times the root of the stem count: aspen 0.015 of the height, oak 0.15; it was 0.05 for all).
+- Aspens: the placement thins groves far from its anchor, so the stems that stay shade as wide as those they stand for, and dead stems (21%) shade with their trunk alone.
+- Open: trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.
 
 ### 2026-12-24, crowns from separate masses
 
