@@ -25,6 +25,10 @@ impl Rng {
 
 #[test]
 fn cpu_gpu_brdf_agree() {
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") && std::env::var_os("STW_SOFTWARE").is_none() {
+        eprintln!("skipped: STW_SKIP_GPU=1");
+        return;
+    }
     let gpu = match OceanGpu::new() {
         Ok(g) => g,
         Err(e) => {
