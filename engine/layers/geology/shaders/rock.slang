@@ -448,12 +448,15 @@ Cell sample_level(uint level, uint face, uint2 ij)
     float ragged = 0.30 * value_noise(uint3(face, ij), level) + 0.14 * value_noise(uint3(face, ij), level + 2u);
     float best = 0.0;
     uint id = c.lith & 15u;
+    uint low = 15u;
+    [unroll] for (uint q = 0u; q < 4u; q++)
+        low = share[q] > 0.0 ? min(low, lith[q]) : low;
     [unroll] for (uint a = 0u; a < 4u; a++)
     {
         float v = 0.0;
         [unroll] for (uint e = 0u; e < 4u; e++)
             v += lith[e] == lith[a] ? share[e] : 0.0;
-        v += (lith[a] & 1u) != 0u ? ragged : 0.0; // tips the balance between two rocks
+        v += lith[a] == low ? ragged : -ragged; // tips the balance between any two rocks
         if (share[a] > 0.0 && v > best)
         {
             best = v;
