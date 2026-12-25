@@ -7,9 +7,12 @@ Gullies that branch, chutes that join, ledges on strong beds and fans at the fee
 that. A smooth correction holds everything longer than about 60 m to the survey.
 
 Runs from coarse to fine (2.4, 1.2, 0.6 m). Only + - * / sqrt and floor touch the heights, and
-they are rounded to 1/1024 m before every routing decision, so the discrete choices repeat.
+they are rounded to 1/1024 m before every routing decision, so the discrete choices repeat for
+the same window and machine. Two overlapping windows do NOT agree inside: the hold and the flow
+area read far. Make a page set in one window, or let the ramps blend fixed windows.
 """
 import argparse
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -51,6 +54,8 @@ class Options:
     crack = 5.0      # m that frost opens the weakest joints at the end
     even = 0.30      # smoothing along the contour per step, cells^2: walls hold together sideways
     rough = 0.12     # hashed start roughness, share of a cell
+
+    blocks = ()      # joint blocks on top: size m, unevenness, share, such as [[8, 0.35, 0.9]]
 
     def __init__(self, **k):
         for a, v in k.items():
@@ -297,7 +302,6 @@ def simulate(z, d, target, level, i, j, o, steps, say=lambda s: None):
     cell = np.sqrt(cell2)
     east, north = coordinates(i, j, 1 << level, len(z))
     live = o.quiet + (1 - o.quiet) * oj.smooth((broken(target, jac, cell) - o.calm[0]) / o.calm[1])
-    print("roughness deciles on rock", np.round(np.quantile(broken(target, jac, cell)[soilless(target, jac, cell) > 0.5], np.arange(0.1, 1, 0.2)), 2))
     rocky = soilless(target, jac, cell)
     live = (o.soil * (1 - rocky) + rocky * live).astype(np.float32)
     sigma = 0.1874 * o.hold / cell  # a Gaussian passes half at 5.34 sigma
@@ -390,7 +394,17 @@ def window(src, w, level=23):
 def change(src, w, o, levels, say=print):
     """Metres of change over the window at L23 up to L23+levels, zero at its rim."""
     h, i, j = window(src, w)
-    new, base, _ = grow(h, 23, i, j, o, levels, say)
+    if o.blocks:
+        # Erosion makes the large form down to 1.2 m, joint blocks (ADR 0092) break the faces.
+        import wasatch_rock as wr
+        p = argparse.ArgumentParser()
+        wr.options(p)
+        form, base, _ = grow(h, 23, i, j, o, 0, say)
+        q = p.parse_args(["--notch", "0", "--incise", "0", "--deepen", "0", "--blocks", json.dumps(o.blocks)])
+        d, form = wr.generate(form, i, j, q)
+        new, base = form + d, oj.expand(base)
+    else:
+        new, base, _ = grow(h, 23, i, j, o, levels, say)
     ramp = lf.fade(len(new), 16 << levels, 200 << levels)
     d = (new - base) * np.outer(ramp, ramp)
     d[np.abs(d) < 1e-3] = 0
@@ -459,3 +473,9 @@ if __name__ == "__main__":
         preview(a.source, a.out, a.window, Options(**a.set), a.levels, a.preview)
     else:
         lf.build(a.source, a.out, a.window, Options(**a.set), a.levels, change, "erosion")
+        # Tell two sets apart: checksums of what was made, and of the code that made it.
+        index = json.loads((a.out / "index.json").read_text())
+        sha = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()
+        index["study"]["code"] = {f: sha(Path(__file__).with_name(f)) for f in ("erosion.py", "landform.py", "wasatch_rock.py")}
+        index["study"]["sha256"] = {f.name: sha(f) for f in sorted(a.out.glob("*.pages")) if not f.is_symlink()}
+        (a.out / "index.json").write_text(json.dumps(index, indent=1) + "\n")

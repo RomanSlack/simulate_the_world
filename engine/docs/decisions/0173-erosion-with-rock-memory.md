@@ -33,10 +33,14 @@ Heights are rounded to 1/1024 m before each routing decision, and flow choices u
 
 ## Seams
 
-A window fades to the survey over 200 cells at its rim, so its border is fixed. Two windows that
-overlap by the ramp add up to one mountain, because the ramps sum to one (tested). The result
-depends on the window lattice, which must therefore be fixed on the planet. Drainage longer
-than a window comes from the survey.
+A window fades to the survey over 200 cells at its rim, so its border is fixed and meets the survey
+without a step. Two overlapping windows do not agree inside, because the hold and the flow area
+read far beyond any guard. Make a set in one window. For a whole range, use windows fixed on the
+planet that overlap by the ramp: the ramps sum to one (tested), so there is a blend and no step,
+but detail in the overlap is a mix of two answers. Not tried yet.
+
+The discrete choices repeat on one machine. Another machine may round the Gaussian differently and
+flip a flow direction, so index.json stores checksums of the pages and the code.
 
 ## Alternatives
 
