@@ -275,7 +275,9 @@ fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
-    stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
+    let r = stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()?;
+    // Grass and flowers ask the region for its month: the world's, as the lake pass draws it.
+    Some(stw_water_lakes::Region { month, ..r })
 }
 
 /// Lake level by place for the layers that only ask where the water stands.
@@ -2473,6 +2475,19 @@ fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Rasters are built for January, June and October. Before the fix grass and flowers took the
+    /// raster's month as the world's: in August they stood back from a shore 0.31 m too high.
+    #[test]
+    fn every_reader_of_the_lakes_gets_the_world_month() {
+        for month in 1..=12 {
+            let Some(r) = open_region(month) else {
+                eprintln!("skipped: no lake region");
+                return;
+            };
+            assert_eq!(r.month, month);
+        }
+    }
 
     #[test]
     fn placement_keeps_the_same_calibration_after_a_season_swap() {
