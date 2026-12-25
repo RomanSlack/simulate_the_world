@@ -272,3 +272,11 @@ with both the observer timing and lighting changes.
 `tests/hours.rs` prints the light of one clear day at sun -18 to 70 degrees (CPU, 9 s) and holds it to 12 summers of NOAA SOLRAD in Salt Lake City (lane hour-1300):
 `cargo test --release -p stw-atmosphere --test hours -- --nocapture`. Judge every change of sun, sky or haze there at all heights, never at one hour.
 `atmosphere.sky_sh9` has a tenth entry, the level irradiance of the same sky: SH9 alone is 1.15, 1.16 and 1.07 times it at sun -6, -9 and -12 degrees.
+
+### 2026-12-24, twilight against measurements (time-slider-0006, ADR 0108, swarm night)
+
+- Deep twilight was up to 4 times too dark. The cause was the direction sampling of the scattering table, found and fixed by `scout-skylight`. A gain fitted to the measured zenith (Patat et al. 2006) was built first and removed again: with the fix it is not needed. Illuminance on level ground is now 1.3 to 1.9 times the USNO curve from -5 to -12 deg. `examples/twilight_table` prints it.
+- `atmosphere.multiscatter_lut` holds the factor times `MULTISCATTER_SCALE` (8192). Read it with `multiscatter_h` or `read_multiscatter`. Unscaled, half-float steps made the sky violet at -11 deg.
+- Sky rays split where they leave Earth's shadow, with 4x steps towards the Sun in twilight. With 32 plain steps the sky jumped 1.7x within a degree at 17 deg above the sunset (sun -5.7). Now under 5% per degree against 3,000 steps.
+- `sunset_by_height`: the true sun through sunset at each height. Equal to `sun_by_height` from 0.5 deg up.
+- Still open: the model is brighter than the USNO curve all through twilight (1.5 times at -3 deg), and `scout-skylight` finds the overhead sky about 30% too red at -6 deg against its spectral reference.
