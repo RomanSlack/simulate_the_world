@@ -145,7 +145,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float2 lod = leaf_lod(float(rank), k, full);
     float grow = lod.x, area = lod.y;
     float size = float((rec.z >> 8u) & 255u) / 128.0;
-    bool twig = ((rec.z >> 8u) & 255u) == 255u;
+    bool twig = ((rec.z >> 8u) & 255u) >= 240u; // 240 to 255: length in sixteenths
+    float part = size * 8.0 - 14.9375;
     float len = s.refl.w * size * sqrt(area) * grow * max(1.0, scale);
     bool gone = float(rank) >= k;
 
@@ -202,9 +203,9 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
             n *= dot(n, view) > 0.0 ? -1.0 : 1.0;
         }
         t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.65);
-        len = asfloat(a.range.z);
+        len = asfloat(a.range.z) * part;
         float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 0.010);
-        q = along * (t - 0.5) + across * (side * grow * max(min(0.0032 * area, 0.06), hair) / len);
+        q = along * (t - 0.5) + across * (side * grow * max(min(0.0032 * area, 0.06), hair) * (0.4 + 0.6 * part) / len);
         qs[1] = q;
     }
     float3 across_now = across * cos(twist.x) + n * sin(twist.x);

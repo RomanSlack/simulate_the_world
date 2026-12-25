@@ -104,7 +104,7 @@ impl Rng {
     }
 }
 
-pub(crate) struct Branch {
+pub struct Branch {
     pub pts: Vec<Vec3>,
     pub radii: Vec<f32>,
 }

@@ -26,8 +26,19 @@ pub const TAU_STEP: f32 = 1.0 / 28.0;
 /// sun map, or the crown's mean density, holds what is farther away.
 const NEAR_M: f32 = 1.4;
 
-/// Size byte of a twig record: a bare shoot, drawn as a thin blade in bark colour.
+/// Size byte of a twig record of full length: a bare shoot, drawn as a thin blade in bark
+/// colour. The 15 bytes below are shorter twigs, in sixteenths.
 pub const TWIG: u32 = 255;
+
+fn size_byte(size: f32) -> u32 {
+    if size == 0.0 {
+        TWIG
+    } else if size < 0.0 {
+        TWIG - 16 + (-size * 16.0).round() as u32
+    } else {
+        ((size * 128.0) as u32).min(TWIG - 16)
+    }
+}
 
 /// One leaf: position (3 x u16 over the crown's box), blade normal (octahedral 2 x u8),
 /// blade direction angle about the normal (u8), size (u8, 1 = 128), optical depth along
@@ -457,6 +468,21 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             }
         }
     }
+    let wood: Vec<Vec3> = nodes.iter().map(|k| k.p).collect();
+    pack(species, variant, h, raw, bark, c, Vec3::new(rxy, rxy, rz), &wood, shoot_m, rng)
+}
+
+/// One foliage record before packing: centre, blade direction, normal, size (0: a twig of full
+/// length, -f: a twig of length f times the longest).
+pub type Raw = (Vec3, Vec3, Vec3, f32);
+
+/// Packs foliage and wood into a crown. `r`: crown radii, `wood`: points the bound must hold.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn pack(species: u8, variant: u32, h: f32, mut raw: Vec<Raw>, bark: [Mesh; LODS], c: Vec3, r: Vec3, wood: &[Vec3], shoot_m: f32, mut rng: Rng) -> Crown {
+    let sp = &SPECIES[species as usize];
+    let tau = std::f32::consts::TAU;
+    let one = sp.blade_m * sp.blade_m * sp.blade_w * 0.5;
+    let crown_area = std::f32::consts::PI * r.x * r.y;
     // Random order: any prefix is a fair sample of the crown.
     for i in (1..raw.len()).rev() {
         raw.swap(i, rng.u32() as usize % (i + 1));
@@ -479,17 +505,17 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             Leaf([
                 q.x as u32 | (q.y as u32) << 16,
                 q.z as u32 | ox << 16 | oy << 24,
-                (ang * 256.0) as u32 & 255 | (if size == 0.0 { TWIG } else { ((size * 128.0) as u32).min(254) }) << 8 | d[0] << 16 | d[1] << 24,
+                (ang * 256.0) as u32 & 255 | size_byte(size) << 8 | d[0] << 16 | d[1] << 24,
                 d[2] | d[3] << 8 | d[4] << 16 | d[5] << 24,
             ])
         })
         .collect();
 
-    let volume = 4.0 / 3.0 * std::f32::consts::PI * rxy * rxy * rz;
+    let volume = 4.0 / 3.0 * std::f32::consts::PI * r.x * r.y * r.z;
     let blades = raw.iter().filter(|l| l.3 > 0.0).count();
     let leaf_area = blades as f32 * one;
     let mid = Vec3::new(0.0, 0.0, 0.5 * h);
-    let bound_r = raw.iter().map(|l| l.0).chain(nodes.iter().map(|k| k.p)).map(|p| (p - mid).length()).fold(0.0f32, f32::max) + 0.3;
+    let bound_r = raw.iter().map(|l| l.0).chain(wood.iter().copied()).map(|p| (p - mid).length()).fold(0.0f32, f32::max) + 0.3;
     Crown {
         arch: Archetype {
             species,
@@ -498,7 +524,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             bark,
             leaves: Default::default(),
             crown_c: c,
-            crown_r: Vec3::new(rxy, rxy, rz),
+            crown_r: r,
             k_ext: 0.5 * 0.7 * leaf_area / volume,
             cards: blades,
             leaf_area_m2: leaf_area,
@@ -536,7 +562,7 @@ impl Depth {
         let mut dens = vec![0.0f32; n[0] * n[1] * n[2]];
         for l in raw {
             let q = (l.0 - lo) / cell;
-            dens[id(q.x as usize, q.y as usize, q.z as usize)] += 0.5 * one * l.3 * l.3 / (cell * cell);
+            dens[id(q.x as usize, q.y as usize, q.z as usize)] += 0.5 * one * l.3.max(0.0).powi(2) / (cell * cell);
         }
         let mut tau = vec![[0.0f32; 6]; dens.len()];
         for axis in 0..3 {
@@ -580,11 +606,15 @@ pub const VARIANTS: u32 = 5;
 /// All crowns, species-major: index = species * VARIANTS + variant.
 pub fn library() -> Vec<Crown> {
     use rayon::prelude::*;
+    // STW_LIGHT_TREES=1: cottonwoods, box elder and peachleaf willow grown from the light.
+    let lit = std::env::var("STW_LIGHT_TREES").as_deref() == Ok("1");
     (0..SPECIES.len() as u32 * VARIANTS)
         .into_par_iter()
         .map(|i| {
             let sp = &SPECIES[(i / VARIANTS) as usize];
-            grow_crown((i / VARIANTS) as u8, i % VARIANTS, 0.5 * (sp.height_m.0 + sp.height_m.1))
+            let (species, variant, h) = ((i / VARIANTS) as u8, i % VARIANTS, 0.5 * (sp.height_m.0 + sp.height_m.1));
+            let lit = if lit { crate::light::crown(species, variant, h) } else { None };
+            lit.unwrap_or_else(|| grow_crown(species, variant, h))
         })
         .collect()
 }
