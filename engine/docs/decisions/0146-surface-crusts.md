@@ -1,0 +1,34 @@
+# ADR 0146: What grows and runs on old surfaces is one shared module
+
+**Status:** Proposed
+**Date:** 2026-12-24
+**Affects:** materials, geology; offered to terrain-micro, trees-conifer, trees-broadleaf, ground-litter
+
+## Context
+
+Old rock in the Wasatch is not clean. Counted in photos of Mount Olympus quartzite (`layers/materials/tools/crust_cover.py`), grey-black crust covers 18 to 29% of old faces and 7% of a floor that water still scours; grey-green lichen covers 5% of a steep slab and 27 to 30% of two of the three crest blocks. Moss is about 1% of the forest floor (US forest inventory plots, lane scout-understory) and shows in the photos only beside running water. The engine drew these as noise mottling inside single materials, each layer with its own colours, some of them wrong (`docs/research/measured-optics.md`).
+
+## Decision
+
+1. One Slang module, `layers/materials/shaders/include/crust.slang`, with a CPU twin, `src/crust.rs`: dark crust, grey-green foliose lichen, map lichen, orange lichen, moss, black water streaks.
+2. **Causes set the shares** (`crust_site`): heat load from slope and aspect (McCune and Keon 2002, eq. 3), sky exposure, damp from terrain's drainage window (ADR 0104), altitude, rock type, and the age of the face. Varnish stays with geology's blocks, because it follows whole faces.
+3. **Growth is thalli, not noise:** spheres in three jittered volume lattices (0.25, 0.06 and 0.016 m cells), cut by the surface. They are round on any face and cannot stretch. Place, size, kind and the share at which a thallus appears come from its integer hash, and it grows with the share, so nothing pops.
+4. **Streaks** are noise 8 times longer down the wall, or down the dip on slabs.
+5. **The mean is divided out.** Satellites saw the crusts, so an owner divides by `crust_mean` of the wide face, not by the bare rock's mean. A lattice finer than two footprints is replaced by its mean.
+6. Geology's rock face is the first user. A few blocks per hundred carry a fresh pale scar without varnish or crust.
+
+## Alternatives considered
+
+| Option | Why not (or why later) |
+|---|---|
+| More noise octaves with thresholds | What the rock had: soft mottling, no edges, no kinds |
+| A growth simulation baked to pages | Needs the page bake of ADR 0018; the right step for map lichen mosaics close up |
+| Each layer draws its own lichen | Colours and causes already disagreed between two layers |
+
+## Consequences
+
+The heat load formula was fitted for 30 to 60 degrees north. Damp comes from 19 m cells, so a splash zone is as wide as a cell, and height above the water is only known through the relief term. Moss and the black streaks have no open spectrum; their colours are marked UNVERIFIED in the module.
+
+## How we would know we were wrong
+
+Cover counted on renders with the same tool leaves the photos' range, the mean over a face moves by more than 5% with distance (`tests/crust.rs`, `tests/rockface_gpu.rs`), or critics prefer the rock without it.

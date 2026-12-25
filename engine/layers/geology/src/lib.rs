@@ -37,6 +37,8 @@ pub const MATERIAL_PASS: &str = "geology.rock_material";
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// Sampled copy of terrain.color: alpha is what a loose stone's face has been through (ADR 0112).
 const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
+/// terrain's drainage window at the pixel (ADR 0104): where water gathers, for moss and streaks.
+const DRAIN_PX: ResourceId = ResourceId::Shared("terrain.drain_px");
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
 /// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
 /// w 1 where the field has data.
@@ -644,7 +646,7 @@ struct MaterialPass {
 
 impl Pass for MaterialPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL, SURFACE], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
+        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL, SURFACE, DRAIN_PX], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -664,6 +666,7 @@ impl Pass for MaterialPass {
                     b(11, &sh.qz_seeds),
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
+                    wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(r.view(DRAIN_PX)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

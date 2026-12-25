@@ -16,6 +16,7 @@ OctaveSeed3 qz_seed(uint slot)
 }
 
 #include "quartzite.slang"
+#include "crust.slang"
 #include "rockface.slang"
 
 [shader("compute")]
@@ -50,12 +51,14 @@ float3 wall_refl(float3 m, float fp) // luminance of the reflectance, sun share,
     i.q.p = int3(floor(u));
     i.q.sub = u - floor(u);
     i.fp = fp;
+    i.q_drip.p = i.q.p;
+    i.q_drip.sub = i.q.sub;
     i.p = -1000.0 * normalize(float3(0.2, -0.9, 0.3));
     i.n_geo = WALL;
     i.up = float3(0.0, 0.0, 1.0);
     i.sun = normalize(float3(0.6, -0.5, 0.62));
     float3x3 N = float3x3(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0));
-    RfOut r = rock_face(i, i.q, N, 2u, false, 0.0);
+    RfOut r = rock_face(i, i.q, N, 2u, false, 0.0, 0.0, 0.0);
     return float3(dot(r.refl, float3(0.2126, 0.7152, 0.0722)), r.sun, r.refl.g / r.refl.r);
 }
 

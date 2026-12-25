@@ -1,4 +1,4 @@
-// stw-geology: the fractured rock face (ADR 0093). Requires procgen.slang, qz_seed and quartzite.slang.
+// stw-geology: the fractured rock face (ADR 0093). Requires procgen.slang, qz_seed, quartzite.slang and materials' crust.slang.
 //
 // Bedrock is a hierarchy of blocks. Each level is a jittered cell volume (a Voronoi diagram in
 // the block frame: x along strike, y down the dip, z across the beds), slightly warped, with
@@ -85,27 +85,26 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
 
 struct RfPalette
 {
-    float3 pale, body, iron, varnish, crust;
-    float3 mean;    // of the mixture below
+    float3 pale, body, iron, varnish;
+    float3 mean;    // of the bare mixture below, without what grows on it
     uint3 stretch;  // log2 cell size added per axis: the block shape
     float joints;   // crack strength
     float stain;    // iron amplitude
 };
 
 // Reflectance (linear rgb) of the weathered faces. Quartzite: USGS splib07 quartz with 1 to 2%
-// goethite and hematite coatings for the pale and iron ends, desert varnish and dark
-// Xanthoparmelia/Lecidea crust for the dark ends; the others from the same library's granite,
+// goethite and hematite coatings for the pale and iron ends, desert varnish for the dark
+// end; the others from the same library's granite,
 // argillite and limestone rock spectra, rounded.
 RfPalette rf_palette(uint lith)
 {
     RfPalette p;
     // measured (docs/research/measured-optics.md): grey to buff quartzite near its 90th
-    // percentile, pink quartzite, between pink and iron red; varnish; dark Lecidea crust
+    // percentile, pink quartzite, between pink and iron red; varnish
     p.pale = float3(0.470, 0.350, 0.270); // the buff end: the grey one turned mint on a warm 30 m albedo
     p.body = float3(0.385, 0.275, 0.215);
     p.iron = float3(0.370, 0.200, 0.138);
     p.varnish = float3(0.084, 0.066, 0.053);
-    p.crust = float3(0.087, 0.080, 0.068);
     p.stretch = uint3(0u, 1u, 0u);
     p.joints = 1.0;
     p.stain = 1.0;
@@ -124,7 +123,6 @@ RfPalette rf_palette(uint lith)
         p.body = float3(0.150, 0.118, 0.098);
         p.iron = float3(0.165, 0.090, 0.070);
         p.varnish = float3(0.070, 0.055, 0.048);
-        p.crust = float3(0.085, 0.085, 0.075);
         p.stretch = uint3(1u, 1u, 0u);
     }
     else if (lith == 3u) // limestone: blue grey, bedded
@@ -135,7 +133,7 @@ RfPalette rf_palette(uint lith)
         p.stretch = uint3(1u, 1u, 0u);
         p.stain = 0.6;
     }
-    p.mean = 0.885 * (0.06 * p.pale + 0.68 * p.body + 0.26 * p.iron) + 0.067 * p.varnish + 0.048 * p.crust; // shares measured
+    p.mean = 0.93 * (0.06 * p.pale + 0.68 * p.body + 0.26 * p.iron) + 0.07 * p.varnish; // shares measured
     p.mean *= 0.93;                                                          // and the joints' darkening
     return p;
 }
@@ -153,13 +151,15 @@ struct RfView
 struct RfSum
 {
     float3 tilt, nf;
-    float tone, shade, iron, varnish, edge_wet, shatter;
+    float tone, shade, iron, varnish, edge_wet, shatter, fresh;
 };
 struct RfLevel { float size, step, open, tilt, face, tone; }; // cell (m); height range (m); widest joint (m); facet tilt; turn to the joint plane; tone
 
 // What the joints of a level leave of its brightness (measured per level: 0.981 to 0.995).
 static const float RF_JOINT_TONE = 0.986;
 static const float RF_VARNISHED = 0.115; // share of blocks with a varnish sheet
+static const float RF_STAND = 0.0465;    // half the variance of gnoise3
+static const float RF_FRESH = 0.035;     // share of blocks of a level whose face fell lately
 
 // One level of blocks. Unrolled by the caller: as a loop over constant tables this pass took
 // 6.5 ms close to a face on the L40S.
@@ -177,7 +177,11 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     if (w <= 0.0)
     {
         st_.tone *= RF_JOINT_TONE;
-        if (l == 1u || l == 2u) st_.varnish += 0.5 * RF_VARNISHED;
+        if (l == 1u || l == 2u)
+        {
+            st_.varnish += 0.5 * RF_VARNISHED;
+            st_.fresh += RF_FRESH;
+        }
         st_.shade *= 1.0 - mean_sh;
         return;
     }
@@ -207,7 +211,11 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     st_.nf = normalize(lerp(st_.nf, normalize(plane + 0.15 * n), w * L.face));
     st_.tone *= 1.0 + w * L.tone * (2.0 * frac(u.x * 7.31 + u.y) - 1.0);
     st_.iron += w * (l == 5u || l == 0u ? 0.05 : (l == 1u ? 0.17 + 0.18 * x.close : (l == 2u ? 0.28 : 0.16))) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
-    if (l == 1u || l == 2u) st_.varnish += 0.5 * lerp(RF_VARNISHED, smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7)), w);
+    if (l == 1u || l == 2u)
+    {
+        st_.varnish += 0.5 * lerp(RF_VARNISHED, smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7)), w);
+        st_.fresh += lerp(RF_FRESH, step(1.0 - RF_FRESH, frac(u.x * 7.9 + u.y * 2.3)), w);
+    }
     // the joint between this block and the next
     float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * st_.shatter;
     // the great joints open where they run down the fall line, and stay shut across it
@@ -255,8 +263,8 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 
 // stone: a loose or rooted block drawn as geometry, which has its own faces: no block larger
 // than itself is drawn on it. past: what the face has been through, 0 fresh break, then iron
-// stain, varnish, and lichen crust at 1.
-RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past)
+// stain, varnish, and lichen crust at 1. high, damp: see crust_site.
+RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past, float high, float damp)
 {
     RfPalette pal = rf_palette(lith);
     float fp = i.fp;
@@ -290,7 +298,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     x.close = w05;
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
-    s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0; // a loose stone broke along its open joints
+    s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.fresh = 0.0; s.shatter = stone ? 0.2 : 1.0; // a loose stone broke along its open joints
     s.iron = 0.06 + 0.30 * n128.x + 0.30 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
     { RfLevel L = { 32.0, 3.0, 5.0, 0.05, 0.22, 0.03 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
     { RfLevel L = { 16.0, 1.5, 1.6, 0.10, 0.38, 0.04 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
@@ -329,29 +337,31 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float3 col = lerp(pal.pale, pal.body, smoothstep(-0.74, -0.08, iron));
     col = lerp(col, pal.iron, smoothstep(0.04, 0.52, iron));
     float patch = 0.62 * n2.x + 0.50 * n05.x + 0.30 * grain + 0.25 * n8.x;
-    // the patches average out with distance, the joints stay
-    float near_patch = 0.35 + 0.65 * w2;
     varnish = saturate(varnish * 1.6 * lerp(0.55, smoothstep(-0.22, 0.10, patch), w2));
-    col = lerp(col, pal.varnish, 0.70 * varnish);
-    float w01 = qz_w(0.125, fp);
-    float n01 = w01 > 0.0 ? w01 * gnoise3(i.q, 5u, qz_seed(QZ_SLOT_LICHEN)).x : 0.0;
-    // crusts run in streaks down the dip: the same noise, four times longer that way
-    LatticePoint3 ql = qj;
-    ql.sub.y = (float(qj.p.y & 3) + qj.sub.y) * 0.25;
-    ql.p.y = qj.p.y >> 2;
-    float streak = w05 > 0.0 ? w05 * gnoise3(ql, 6u, qz_seed(QZ_SLOT_LICHEN + 1u)).x : 0.0;
-    float specks = 0.22 * n2.x + 0.25 * n05.x + 0.55 * streak + 0.30 * n01 + 0.20 * grain;
-    float soft = 0.03 + 0.10 * (1.0 - w01);
-    // some faces are clean and some grown over
-    float grown = 0.56 - 480.0 * n8.y - 0.55 * n32.x - 0.44 * edge_wet + (stone ? 0.35 - 0.80 * smoothstep(0.15, 0.9, past) : 0.0);
-    float crust = smoothstep(grown - soft, grown + soft, specks);
-    col = lerp(col, pal.crust, 0.80 * lerp(0.07, crust, near_patch * (0.4 + 0.6 * w05)));
-    // pale green-grey foliose lichen on what is left
-    float foliose = smoothstep(0.30, 0.36, -specks - 0.1 * n8.x) * w05;
-    col = lerp(col, float3(0.270, 0.272, 0.215), 0.22 * foliose);
+    // a block that fell lately left a pale scar: no varnish, no crust yet
+    float fresh = stone ? 1.0 - smoothstep(0.10, 0.55, past) : saturate(s.fresh);
+    col = lerp(col, lerp(pal.pale, pal.body, 0.35), 0.75 * fresh);
+    col = lerp(col, pal.varnish, 0.70 * varnish * (1.0 - fresh));
+
+    // What grows and runs on it (materials' crust.slang). The block's own face decides what can
+    // live there; the mean divides out the wide face's share, which the 30 m colour carries.
+    CrustSite site = crust_site(lith, normalize(nf), i.up, high, damp, 1.0 - fresh);
+    // growth gathers in stands down the slab and along the joints, and leaves clean rock between
+    float stand = 1.8 * n32.x + 2.0 * n8.x + 2.4 * n2.x + 1.4 * n05.x;
+    float lush = exp(stand - RF_STAND * (7.24 + 5.76 * w2 * w2 + 1.96 * w05 * w05)) * (0.80 + 1.2 * edge_wet);
+    // water runs down the walls, and down the dip on the slabs
+    float slab = smoothstep(0.35, 0.60, dot(n, i.up));
+    LatticePoint3 qr = qj;
+    qr.sub.y = (float(qj.p.y & 7) + qj.sub.y) * 0.125;
+    qr.p.y = qj.p.y >> 3;
+    float run = 0.0;
+    if (slab > 0.0) run += slab * crust_run(qr, fp);
+    if (slab < 1.0) run += (1.0 - slab) * crust_run(i.q_drip, fp);
+    col = crust(col, tilt, site, i.q, n, fp, lush, run);
+    float3 mean = crust_mean(crust_site(lith, n, i.up, high, damp, 1.0 - 2.0 * RF_FRESH), pal.mean);
 
     RfOut o;
-    o.refl = col * tone / pal.mean;
+    o.refl = col * tone / mean;
     o.n = normalize(nf + tilt);
     o.sun = shade;
     return o;

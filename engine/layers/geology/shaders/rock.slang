@@ -82,6 +82,7 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(13, 0)]] StructuredBuffer<uint> rock_cover_base; // per page slot: first word of its lidar cover page, or NO_SLOT
 [[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 1024 words per page: u8 code of cell k at byte k & 3 of word k >> 2; 0 not measured, else 1 + 254 tree cover
 [[vk::binding(15, 0)]] Texture2D<float4> surface_ldr;     // terrain.color's copy; alpha on a stone: its face's past (ADR 0112)
+[[vk::binding(16, 0)]] Texture2D<float4> drain_px;        // terrain.drain_px: log2 area / 16, relief 0.5 + m / 80 of the ground's 19 m cell
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
@@ -95,6 +96,7 @@ OctaveSeed3 qz_seed(uint slot)
 }
 
 #include "quartzite.slang"
+#include "crust.slang"
 #include "rockface.slang"
 
 // A chipped edge between neighbouring cores in the rock volume. The gap in
@@ -216,7 +218,8 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
     float3 pf = floor(pr);
     i.q_streak.p = F.anchor_q.xyz + int3(pf);
     i.q_streak.sub = pr - pf;
-    float3 pd = (rel - 0.75 * dot(rel, F.up0.xyz) * F.up0.xyz) * 256.0; // vertical / 4: drips
+    float run = F.mat_on.z == 2u ? 0.875 : 0.75;
+    float3 pd = (rel - run * dot(rel, F.up0.xyz) * F.up0.xyz) * 256.0; // vertical / 4: drips; / 8: water runs of the fractured face
     float3 df = floor(pd);
     i.q_drip.p = F.anchor_q.xyz + int3(df);
     i.q_drip.sub = pd - df;
@@ -243,7 +246,15 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0);
+        // Where water gathers (terrain's drainage window, ADR 0104): the bed and banks of a creek
+        // from about 0.1 km2, and hollows that drain a slope.
+        float4 dr = drain_px.Load(int3(int2(px), 0));
+        float hollow = 1.0 - smoothstep(0.45, 0.60, dr.y);
+        float damp = hollow * (0.30 * smoothstep(0.22, 0.42, dr.x) + 0.70 * smoothstep(0.46, 0.66, dr.x));
+        float3 x = F.cam_ecef.xyz + p;
+        float s = x.z / length(x);
+        float high = smoothstep(2600.0, 3200.0, length(x) - 6378137.0 * (1.0 - 0.00335281 * s * s));
+        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0, high, damp);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;
