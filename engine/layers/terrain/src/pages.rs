@@ -96,8 +96,10 @@ impl PageStore {
     /// renders of page builds such as `v6-rock1`, v6 with rebuilt cliffs (`tools/install_v6.sh`,
     /// `tools/wasatch_rock.py`; off until ADR 0092 is accepted).
     pub fn default_dir() -> PathBuf {
-        if let Some(d) = std::env::var_os("STW_TERRAIN_PAGES") {
-            return PathBuf::from(d);
+        if let Some(d) = std::env::var_os("STW_TERRAIN_PAGES").map(PathBuf::from) {
+            // Asked for by name: another set in its place would make both sides of an A/B the same.
+            check_set(&d, b"STWTPG01", 28 + 2 * (SIDE * SIDE) as u64).unwrap_or_else(|e| panic!("STW_TERRAIN_PAGES: {e}"));
+            return d;
         }
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
         // terrain-0038: v6 is v4 with measured heights for the land around the Dive (levels 12 to 16)

@@ -115,10 +115,9 @@ impl AlbedoStore {
     /// choice for A/B runs.
     pub fn dir_for_day(doy: u32) -> Option<(PathBuf, &'static str, u32)> {
         if let Some(p) = std::env::var_os("STW_ALBEDO_DIR").map(PathBuf::from) {
-            match check_set(&p, MAGIC, PAGE_BYTES) {
-                Ok(()) => return Some((p, "STW_ALBEDO_DIR", 0)),
-                Err(e) => warn_once(format!("STW_ALBEDO_DIR ignored: {e}")),
-            }
+            // Asked for by name: another set in its place would make both sides of an A/B the same.
+            check_set(&p, MAGIC, PAGE_BYTES).unwrap_or_else(|e| panic!("STW_ALBEDO_DIR: {e}"));
+            return Some((p, "STW_ALBEDO_DIR", 0));
         }
         Self::pick(doy)
     }
