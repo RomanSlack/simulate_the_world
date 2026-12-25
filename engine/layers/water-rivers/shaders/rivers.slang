@@ -51,7 +51,7 @@ struct RiverPassFrame
 [[vk::binding(4, 0)]] Texture2D<float4> wake_map;
 [[vk::binding(6, 0)]] Texture2D<float4> free_map;
 [[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
-[[vk::binding(10, 0)]] Texture2D<float> local_sun; // stones' and plants' shade
+[[vk::binding(10, 0)]] Texture2D<float> local_sun; // sun left by stones and plants
 [[vk::binding(8, 0)]] Texture2D<float> ground_depth; // terrain and stones, no plants
 
 [[vk::binding(7, 0)]] StructuredBuffer<float4> river_plumes;
@@ -164,6 +164,25 @@ float wet_bank(float rise, float2 q, float foot)
 {
     float top = 0.13 + 0.16 * gnoise(q * 1.7, 306u).x + 0.05 * gnoise(q * 7.3, 307u).x;
     return 0.42 * (1.0 - smoothstep(0.45, 1.0, rise / max(top, 0.03))) * (1.0 - smoothstep(0.1, 0.4, foot));
+}
+
+// Share of the sky the crowns leave open: the mean sun that reaches ground and stones within
+// 2 m, which is the gap fraction of the leaves along the sun's ray.
+float canopy_gap(int2 px, int2 size, float foot, float tilt)
+{
+    float reach = clamp(2.0 / max(foot, 1e-4), 4.0, 0.12 * float(size.y));
+    float sum = local_sun.Load(int3(px, 0)), n = 1.0;
+    [unroll] for (int i = 0; i < 16; i++)
+    {
+        float a = 2.399963 * float(i);
+        int2 q = px + int2(float2(cos(a), sin(a) * max(tilt, 0.15)) * reach * sqrt((float(i) + 0.5) / 16.0));
+        q = clamp(q, int2(0), size - 1);
+        float w = depth_tex.Load(int3(q, 0)) > ground_depth.Load(int3(q, 0)) ? 0.0 : 1.0;
+        sum += w * local_sun.Load(int3(q, 0));
+        n += w;
+    }
+    // Crowns close the view overhead first: light still comes in from the sides (by eye).
+    return lerp(0.4, 1.0, sum / n);
 }
 
 // Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit). The fit
@@ -619,15 +638,25 @@ float4 fs_rivers(VsOut i) : SV_Target0
 
     // Light.
     float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-    vis *= pf.cam_h.y > 0.5 ? local_sun.Load(int3(px, 0)) : 1.0;
+    float open = 1.0;
+    if (pf.cam_h.y > 0.5)
+    {
+        vis *= local_sun.Load(int3(px, 0));
+        open = canopy_gap(px, int2(w, h), foot, abs(dot(vw, n)));
+    }
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n) * pf.sky_ratio.rgb;
+    // Under crowns the water sees leaves from below instead of sky: they pass and
+    // scatter about 5, 6 and 3.5 percent of the light on them, trunks and litter included (by
+    // eye, UNVERIFIED).
+    float3 roof = float3(.05, .06, .035) / 3.14159265 * (sun_radiance(rel) * max(dot(lw, n), 0.0) + e_sky);
+    e_sky = lerp(3.14159265 * roof, e_sky, open);
     float n_w = pf.rrs.w;
     float glint = l.z > 0.0 ? water_brdf_glint(n_w, s2, l, v) * l.z : 0.0;
     float3 rw = reflect(-vw, m);
     rw = normalize(rw + n * max(0.02 - dot(rw, n), 0.0)); // keep the mirror ray above the horizon
     float f = mean_fresnel(v.z, sv);
-    float3 l_sky = water_sky_light(rw, sky_radiance(rw));
+    float3 l_sky = lerp(roof, water_sky_light(rw, sky_radiance(rw)), open);
     float reflectivity = smoothstep(1.5,4.0,s.half_width) * (1.0 - smoothstep(.2,.6,agitation));
     if (pf.cam_h.z > .5 && reflectivity > 0.0 && dot(rw,n) < .55)
     {
