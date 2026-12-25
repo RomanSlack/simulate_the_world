@@ -205,6 +205,17 @@ pub fn planes(kind: usize) -> Vec<Plane> {
     base(kind).faces.iter().map(|f| Plane { n: f.0, d: f.2[0].dot(f.0) }).collect()
 }
 
+/// The corners of the same solid.
+pub fn corners(kind: usize) -> Vec<Vec3> {
+    let mut v: Vec<Vec3> = Vec::new();
+    for p in base(kind).faces.iter().flat_map(|f| &f.2) {
+        if v.iter().all(|q| q.distance_squared(*p) > 1e-6) {
+            v.push(*p);
+        }
+    }
+    v
+}
+
 fn base(kind: usize) -> Solid {
     if kind < ANGULAR { joints(kind) } else { worn(kind - ANGULAR) }
 }

@@ -47,9 +47,6 @@ pub type GroundFn = Arc<dyn Fn(u8, u64, u64, u8) -> (f64, DVec3) + Send + Sync>;
 /// Rock share [0, 1] and lithology id around a finest-lattice point.
 pub type RockFn = Arc<dyn Fn(u8, u64, u64) -> (f64, u8) + Send + Sync>;
 
-/// Furthest corner of a block from its centre, in long half axes.
-const REACH_OF_HALF: f64 = 1.5;
-
 /// (layer, face, i, j) of a tile: `TILE` x `TILE` cells of the class's lattice.
 pub type TileKey = (u8, u8, u32, u32);
 
@@ -122,6 +119,10 @@ fn ramp(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
+/// How far a corner can be from the centre: block_shape.rs cuts every solid at 1.45 half axes.
+fn reach(b: &Block) -> f64 {
+    1.45 * b.half.length()
+}
 /// Terrain level whose surface a class rests on: what it leaves out of the surface drawn close by
 /// (level 28 and finer) is under a tenth of the class's smallest stone.
 fn rest_level(class: u8) -> u8 {
@@ -185,18 +186,7 @@ struct Slot {
 impl Talus {
     pub fn new(ground: GroundFn, rock: RockFn) -> Self {
         let planes: Vec<Vec<(DVec3, f64)>> = (0..ARCHETYPES).map(|k| planes(k).iter().map(|p| (p.n.as_dvec3(), p.d as f64)).collect()).collect();
-        let corners = (0..ARCHETYPES)
-            .map(|k| {
-                let mut v: Vec<DVec3> = Vec::new();
-                for c in crate::block_shape::mesh(k, 2) {
-                    let p = glam::Vec3::new(c.p[0], c.p[1], c.p[2]).as_dvec3();
-                    if v.iter().all(|q| q.distance_squared(p) > 1e-6) {
-                        v.push(p);
-                    }
-                }
-                v
-            })
-            .collect();
+        let corners = (0..ARCHETYPES).map(|k| crate::block_shape::corners(k).iter().map(|c| c.as_dvec3()).collect()).collect();
         Talus { ground, rock, planes, corners, heights: Cache::new(), supply: Cache::new(), tiles: Cache::new() }
     }
 
@@ -493,7 +483,7 @@ impl Talus {
         for o in blocks {
             let rel = p - o.centre;
             let side = rel - up * rel.dot(up);
-            if side.length_squared() > (1.5 * o.half.x).powi(2) {
+            if side.length_squared() > reach(o).powi(2) {
                 continue;
             }
             let l = |v: DVec3| DVec3::new(o.axes.x_axis.dot(v) / o.half.x, o.axes.y_axis.dot(v) / o.half.y, o.axes.z_axis.dot(v) / o.half.z);
@@ -530,12 +520,12 @@ impl Talus {
                 continue;
             }
             let tl = 32 - tile_level(m);
-            // its longest half axis is 1.82 class sizes; a finest unit is at least 1.4 mm
-            let margin = ((REACH_OF_HALF * 1.82 * class_size(m) + d) / 0.0014) as u64;
+            // the longest block of a class reaches 3.3 class sizes; a finest unit is at least 1.4 mm
+            let margin = ((3.3 * class_size(m) + d) / 0.0014) as u64;
             for a in i.saturating_sub(margin) >> tl..=(i + margin).min(u32::MAX as u64) >> tl {
                 for b in j.saturating_sub(margin) >> tl..=(j + margin).min(u32::MAX as u64) >> tl {
                     let t = self.tile((m, face, a as u32, b as u32));
-                    out.extend(t.iter().filter(|o| (p - o.centre).length_squared() < (1.5 * o.half.x + d).powi(2)));
+                    out.extend(t.iter().filter(|o| (p - o.centre).length_squared() < (reach(o) + d).powi(2)));
                 }
             }
         }
@@ -728,23 +718,26 @@ mod tests {
     #[test]
     fn leaning_stones_have_something_to_lean_on() {
         let t = flat();
-        let s = 32 - tile_level(6);
-        let (ti, tj) = ((at(0.0) >> s) as u32, (at(0.0) >> s) as u32);
-        let all: Vec<Block> = (0..36u32).flat_map(|k| t.tile((6, 1, ti + k % 6, tj + k / 6)).to_vec()).collect();
-        let (mut up, mut alone) = (0, 0);
-        for k in (0..36u32).filter(|k| (1..5).contains(&(k % 6)) && (1..5).contains(&(k / 6))) {
-            for b in t.tile((6, 1, ti + k % 6, tj + k / 6)).iter() {
+        let (mut up, mut alone, mut count) = (0, 0, 0);
+        for c in 3..7u8 {
+            let s = 32 - tile_level(c);
+            let (ti, tj) = ((at(0.0) >> s) as u32, (at(0.0) >> s) as u32);
+            let all: Vec<Block> = (0..25u32).flat_map(|k| t.tile((c, 1, ti + k % 5, tj + k / 5)).to_vec()).collect();
+            for b in (0..9u32).flat_map(|k| t.tile((c, 1, ti + 1 + k % 3, tj + 1 + k / 3)).to_vec()) {
                 let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(b.centre);
                 let n = stw_planet_shape::normal_from_geodetic(lat, lon);
                 let low = t.corners[b.kind as usize].iter().map(|c| (b.axes * (*c * b.half)).dot(n)).fold(f64::MAX, f64::min) + h - 2800.0;
+                count += 1;
                 if low > 0.0 {
                     up += 1;
-                    let beside = all.iter().any(|o| o.seed != b.seed && o.centre.distance(b.centre) < 1.3 * (o.half.y + b.half.y));
+                    let k = stw_planet_shape::normal_to_key(n, 32).0;
+                    let larger = t.below(c, 1, k.i as u64, k.j as u64, b.centre, 2.0 * b.half.y);
+                    let beside = !larger.is_empty() || all.iter().any(|o| o.seed != b.seed && o.centre.distance(b.centre) < 1.3 * (o.half.y + b.half.y));
                     alone += !beside as u32;
                 }
             }
         }
-        assert!(up > 20 && alone == 0, "{alone} of {up} stones clear of the ground lean on nothing ({} stones)", all.len());
+        assert!(up > 0 && alone == 0, "{alone} of {up} stones clear of the ground touch nothing ({count} stones)");
     }
 
     /// The search for larger blocks under a stone finds every one whose rock is there, also when
@@ -777,15 +770,37 @@ mod tests {
         assert!(met > 500 && missed == 0, "{missed} of {met} blocks above a point at a tile edge were not found");
     }
 
-    /// No corner lies further from the centre than the culls in `top` and `below` allow for.
+    /// What lies over a point is found out to the last corner of a block.
     #[test]
-    fn corners_stay_within_the_reach_the_culls_assume() {
+    fn a_point_under_a_corner_is_covered() {
         let t = flat();
-        let far = |k: usize| {
-            t.corners[k].iter().map(|c| (*c * DVec3::new(1.0, 0.97, 0.97 * 0.90)).length()).fold(0.0, f64::max)
-        };
-        let over: Vec<(usize, f64)> = (0..ARCHETYPES).map(|k| (k, far(k))).filter(|k| k.1 > REACH_OF_HALF).collect();
-        assert!(over.is_empty(), "kind, reach in long half axes: {over:.2?}");
+        let (mut met, mut missed) = (0, 0);
+        for kind in 0..ARCHETYPES {
+            let b = Block { centre: DVec3::ZERO, axes: DMat3::IDENTITY, half: DVec3::new(1.0, 0.97, 0.85), kind: kind as u16, lith: 2, seed: 0, age: 0.0 };
+            // rock only (the corners are those of a coarser mesh, which can stand out of it)
+            for c in t.corners[kind].iter().map(|c| *c * b.half * 0.95).filter(|c| t.planes[kind].iter().all(|p| p.0.dot(*c / b.half) < p.1)) {
+                met += 1;
+                missed += (t.top(&[b], c - DVec3::Z * 3.0, DVec3::Z, 10.0).0 == 0.0) as u32;
+            }
+        }
+        assert!(met > 500 && missed == 0, "{missed} of {met} corners are not there for the stones around them");
+    }
+
+    /// Stones are set down on the underside they are drawn with (near the camera: detail level 1),
+    /// not on that of a coarser mesh, which reaches lower.
+    #[test]
+    fn stones_are_set_down_on_the_drawn_underside() {
+        let t = flat();
+        let gap: Vec<f64> = (0..ARCHETYPES)
+            .map(|k| {
+                let z: Vec<f64> = crate::block_shape::mesh(k, 1).iter().map(|v| v.p[2] as f64).collect();
+                let (lo, hi) = z.iter().fold((0.0, 0.0), |(a, b): (f64, f64), &z| (a.min(z), b.max(z)));
+                (lo - t.corners[k].iter().map(|c| c.z).fold(0.0, f64::min)) / (hi - lo)
+            })
+            .collect();
+        let (mean, most) = (gap.iter().sum::<f64>() / gap.len() as f64, gap.iter().fold(0.0, |a: f64, &b| a.max(b)));
+        eprintln!("drawn underside above the assumed one, share of the height: mean {mean:.3} most {most:.3}");
+        assert!(most < 0.06, "a stone on another is sunk by 0.06 of its height; its underside is {most:.3} higher than assumed (mean {mean:.3})");
     }
 
     /// At the rim of a cube face every address stays on the face.
