@@ -510,7 +510,8 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 // Column refetch: every cf.light.w metres, at least every step, and
                 // (clouds-0010) at least a fraction cf.light2.w of the distance (the 28 km
                 // columns only feed lighting and the direct fallback there).
-                if (abs(t - c_at) > max(max(cf.light.w, dt), cf.light2.w * t))
+                // Not a test against dt itself: steps grow, so only every second one passed it.
+                if (abs(t - c_at) > max(dt > cf.light.w ? 0.0 : cf.light.w, cf.light2.w * t))
                 {
                     c = cl_column(p);
                     lc_ok = false;

@@ -38,3 +38,24 @@ fn thick_low_deck_is_opaque_from_every_height() {
         }
         assert!(opacity > 0.9, "from {km} km: opacity {opacity:.2}, {} steps", g.len() - 1);
     }
+}
+
+#[test]
+fn far_steps_read_their_own_weather_column() {
+    // 24 far steps over 200 km, column nodes 28 km apart. How far the column in use lies
+    // behind the sample.
+    quotes("abs(t - c_at) > max(dt > cf.light.w ? 0.0 : cf.light.w, cf.light2.w * t)");
+    let refetch = 2000.0;
+    let g = grid(5000.0, 195_000.0, 0.0, pixel(), 24.0);
+    let mut c_at = g[0];
+    let mut worst = 0.0f64;
+    for w in g.windows(2) {
+        let dt = w[1] - w[0];
+        let t = w[0] + 0.5 * dt;
+        if t - c_at > if dt > refetch { 0.0 } else { refetch } {
+            c_at = t;
+        }
+        worst = worst.max(t - c_at);
+    }
+    assert!(worst <= refetch, "a sample used the column {worst:.0} m in front of it");
+}
