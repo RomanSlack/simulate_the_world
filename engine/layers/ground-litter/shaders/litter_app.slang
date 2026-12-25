@@ -12,6 +12,8 @@
 // much of that is rock, `bare`: snow-free share, `snow`: the snow already added.
 float3 litter_ground(int2 px, float3 p, float3 ns, float foot_m, float share, float shade, float access, float sunlight, float rock, float3 terrain, float bare, float3 snow)
 {
+    if (share * (1.0 - rock) <= 0.0) // grass, trees or rock hide all of it
+        return terrain;
     float3 up = normalize(rp.camera.xyz + p);
     LitterAt o = litter_at(litter_view, litter_field, substrate_sampler, p, ns, up, foot_m);
     // herbs of the grass pass stand above fallen leaves; dense conifers have next to none
