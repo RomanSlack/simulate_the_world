@@ -3,8 +3,7 @@
 //! 5 to 15 m wide, 1.5 to 3.5 m tall, missing where bedrock enters the water).
 //!
 //! A function of the level-22 placement cell, the ground and the lake level, like
-//! [`crate::place::place`]. The shrubs are drawn with the coyote willow archetypes until a
-//! subalpine willow (Salix drummondiana, S. boothii) exists.
+//! [`crate::place::place`]. The shrubs are Drummond willow.
 
 use std::sync::Arc;
 
@@ -15,7 +14,7 @@ use stw_planet_shape::ellipsoid::{WGS84, geodetic_from_normal, normal_from_geode
 use stw_procgen_core::{LayerSeed, PlacementSpec, candidates, layer_id, rand01, survives_q};
 
 use crate::place::{PLACEMENT_VERSION, TREE_LEVEL, TREE_LOG2, TREE_STREAM, Tree, WORLD_SEED};
-use crate::species::COYOTE_WILLOW;
+use crate::species::DRUMMOND_WILLOW;
 
 /// Height of a lake's surface (ellipsoidal m) whose padded mask holds (lat, lon) degrees.
 pub type LakeLevelFn = Arc<dyn Fn(f64, f64) -> Option<f64> + Send + Sync>;
@@ -27,7 +26,7 @@ const REACH_M: f64 = 1_500.0;
 const BELT_M: f64 = 14.0;
 const ABOVE_M: f64 = 2.2;
 /// Survival per candidate at the water's edge inside a thicket (4 candidates in about 4.8 m^2).
-const DENSITY: f64 = 0.085;
+const DENSITY: f64 = 0.15;
 const HEIGHT_M: (f32, f32) = (1.3, 3.4);
 /// Valley lakes have marsh instead (wetland layer).
 const LOWEST_M: f64 = 2_000.0;
@@ -111,7 +110,7 @@ pub fn willows(lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &(dyn Fn(f64, 
                     // The middle of a thicket is oldest and tallest.
                     let tall = 0.55 + 0.45 * ((thick as f32 - 0.36) / 0.3).clamp(0.0, 1.0);
                     let height_m = (HEIGHT_M.0 + (HEIGHT_M.1 - HEIGHT_M.0) * u) * tall;
-                    out.push(Tree { key: k.key, base: surf + nrm * h, species: COYOTE_WILLOW, height_m, look });
+                    out.push(Tree { key: k.key, base: surf + nrm * h, species: DRUMMOND_WILLOW, height_m, look });
                 }
             }
             out

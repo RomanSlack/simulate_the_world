@@ -701,3 +701,17 @@ fn far_stand_draws_every_needle_community() {
     let left = without_far_canopy(&stand_forms(&near, &[], 173.0, true));
     assert!(left.is_empty(), "no canopy past the tree map: {left:?}");
 }
+
+/// Only that column of the communities' own rows changes: the table also holds the reference
+/// shares behind the forms.
+#[test]
+fn stand_forms_changes_nothing_else() {
+    let near = |n: &str| community_species(n).is_some();
+    let (map, far) = (forms_table(&near, &[], 173.0, true), stand_forms(&near, &[], 173.0, true));
+    assert_eq!(map.len(), far.len());
+    let own: std::collections::HashSet<usize> = communities().iter().map(|c| c.id as usize * stw_trees_conifer_stand::pass::FORM_STRIDE + 7).collect();
+    for (k, (a, b)) in map.iter().zip(&far).enumerate() {
+        let want = if own.contains(&k) { [a[0], 0.0, a[2], a[3]] } else { *a };
+        assert_eq!(want.map(f32::to_bits), b.map(f32::to_bits), "row {k}");
+    }
+}
