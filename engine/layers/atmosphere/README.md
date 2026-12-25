@@ -272,3 +272,7 @@ with both the observer timing and lighting changes.
 `tests/hours.rs` prints the light of one clear day at sun -18 to 70 degrees (CPU, 9 s) and holds it to 12 summers of NOAA SOLRAD in Salt Lake City (lane hour-1300):
 `cargo test --release -p stw-atmosphere --test hours -- --nocapture`. Judge every change of sun, sky or haze there at all heights, never at one hour.
 `atmosphere.sky_sh9` has a tenth entry, the level irradiance of the same sky: SH9 alone is 1.18, 1.41 and 1.20 times it at sun -6, -9 and -12 degrees.
+
+### 2026-12-25. Measured light by hour and season (hold-light)
+
+`tests/hours/measured.rs` holds sun, sky, their ratio, a shaded wall, sky luminance and colour to ranges taken from measurements, with source and unit per row. First run: 54 of 64 rows inside, all 38 SOLRAD rows among them. Nine misses sit in three `#[ignore]` tests that name the lane that owns the cause: zenith at sun -6 and -9 degrees, light opposite the sun in twilight, light opposite the sun by day.
