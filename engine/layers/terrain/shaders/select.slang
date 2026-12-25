@@ -264,25 +264,42 @@ void cs_reset(uint3 gid : SV_DispatchThreadID)
 
 // ---------------------------------------------------------------- page bounds
 
+// Every window below starts and ends on a multiple of 4 samples, so each sample is read
+// once, into the min/max of its 4 x 4 block, and the windows combine blocks.
+static const uint BLOCKS = 17u; // 68 / 4
+groupshared uint2 g_block[289];
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void cs_page_bounds(uint3 gid : SV_GroupID, uint li : SV_GroupIndex)
 {
     uint ps = bounds_list[gid.x];
+    for (uint b = li; b < BLOCKS * BLOCKS; b += 64u)
+    {
+        uint w0 = ps * PAGE_WORDS + (b / BLOCKS) * 4u * (SIDE / 2u) + (b % BLOCKS) * 2u;
+        uint2 r = uint2(0xffffu, 0u);
+        for (uint k = 0u; k < 8u; k++)
+        {
+            uint w = pages[w0 + (k >> 1u) * (SIDE / 2u) + (k & 1u)];
+            uint q0 = w & 0xffffu, q1 = w >> 16u;
+            r = uint2(min(r.x, min(q0, q1)), max(r.y, max(q0, q1)));
+        }
+        g_block[b] = r;
+    }
+    GroupMemoryBarrierWithGroupSync();
     for (uint e = li; e < BOUNDS_WORDS; e += 64u)
     {
-        int x0, y0, n;
-        if (e < 64u) { x0 = int(e % 8u) * 8; y0 = int(e / 8u) * 8; n = 12; }
-        else { uint f = e - 64u; x0 = int(f % 16u) * 4; y0 = int(f / 16u) * 4; n = 8; }
-        uint lo = 0xffffu, hi = 0u;
-        for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++)
-            {
-                uint q = page_q(ps, x0 + x, y0 + y);
-                lo = min(lo, q);
-                hi = max(hi, q);
-            }
-        page_bounds[ps * BOUNDS_WORDS + e] = lo | (hi << 16u);
+        // n = 8: 12 x 12 samples from 8 i, 3 x 3 blocks; n = 4: 8 x 8 from 4 i, 2 x 2 blocks
+        uint x0, y0, n;
+        if (e < 64u) { x0 = (e % 8u) * 2u; y0 = (e / 8u) * 2u; n = 3u; }
+        else { uint f = e - 64u; x0 = f % 16u; y0 = f / 16u; n = 2u; }
+        uint2 r = uint2(0xffffu, 0u);
+        for (uint k = 0u; k < n * n; k++)
+        {
+            uint2 q = g_block[(y0 + k / n) * BLOCKS + x0 + k % n];
+            r = uint2(min(r.x, q.x), max(r.y, q.y));
+        }
+        page_bounds[ps * BOUNDS_WORDS + e] = r.x | (r.y << 16u);
     }
 }
 
