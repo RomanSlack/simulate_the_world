@@ -279,6 +279,7 @@ void ap_volume_main(uint3 id : SV_DispatchThreadID)
     float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
     float3 dir = normalize(wp.xyz / wp.w);
     float3 l = float3(0.0, 0.0, 0.0);
+    float3 mie = float3(0.0, 0.0, 0.0);
     float3 thr = float3(1.0, 1.0, 1.0);
     float3 thr_dm = float3(1.0, 1.0, 1.0);
     float t_prev = 0.0;
@@ -286,9 +287,10 @@ void ap_volume_main(uint3 id : SV_DispatchThreadID)
     {
         float f = (float(k) + 1.0) / AP_SLICES;
         float t = AP_RANGE_KM * f * f;
-        ap_integrate(dir, t_prev, t, 4, false, l, thr, thr_dm);
+        ap_integrate_parts(dir, t_prev, t, 4, false, l, mie, thr, thr_dm);
         t_prev = t;
         ap_inscatter_out.Store(uint3(id.xy, k), float4(l * atmo_frame.solar.rgb, 1.0));
+        ap_inscatter_out.Store(uint3(id.xy, k + uint(AP_SLICES)), float4(mie * atmo_frame.solar.rgb, 1.0));
         ap_transmittance_out.Store(uint3(id.xy, k), float4(thr, 1.0));
     }
 }
