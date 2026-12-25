@@ -5,6 +5,7 @@
 // broadleaf.slang does. No `continue` or `break` in loops (they hung the L40S).
 
 #include "../../../plant-motion/shaders/sway.slang"
+#include "../../../lighting-gi/shaders/include/light_shares.slang"
 
 struct Frame
 {
@@ -329,8 +330,7 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     float3 toward2 = float3(l.x >= 0.0 ? dp.x : dn.x, l.y >= 0.0 ? dp.y : dn.y, l.z >= 0.0 ? dp.z : dn.z);
     float depth = dot(toward2, l * l);
     // The sun map holds the blockers more than half a metre away within its range.
-    float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
-    float mapped = fr.misc.y * (1.0 - smoothstep(205.0, 250.0, away));
+    float mapped = fr.misc.y * sun_map_share(sun_map_place(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
     float clear = exp(-depth * lerp(1.0, 0.30, mapped));
     // Flecks: whole twigs are lit or shaded.
     float fleck = 0.6 * cell_hash(lp * scale * 6.0, iseed) + 0.4 * h01(id + 3u);

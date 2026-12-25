@@ -14,6 +14,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../wind/shaders/wind.slang");
     println!("cargo:rerun-if-changed=../plant-motion/shaders/sway.slang");
+    println!("cargo:rerun-if-changed=../lighting-gi/shaders/include/light_shares.slang");
     println!("cargo:rerun-if-changed=../ecology/shaders/season.slang");
     println!("cargo:rerun-if-changed=../planet-shape/shaders/planet_shape.slang");
     println!("cargo:rerun-if-changed=../procgen-core/shaders/procgen.slang");

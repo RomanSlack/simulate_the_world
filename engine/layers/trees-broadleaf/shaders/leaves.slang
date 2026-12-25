@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface, as in broadleaf.slang.
 
 #include "../../plant-motion/shaders/sway.slang"
+#include "../../lighting-gi/shaders/include/light_shares.slang"
 #include "aspen.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
@@ -235,8 +236,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 toward = float3(sl.x >= 0.0 ? dp.x : dn.x, sl.y >= 0.0 ? dp.y : dn.y, sl.z >= 0.0 ? dp.z : dn.z);
     float depth = dot(toward, sl * sl);
     // The rest of the crown: the tree sun map where it reaches, else the mean density.
-    float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
-    float mapped = fr.leaf.z * (1.0 - smoothstep(205.0, 250.0, away));
+    float mapped = fr.leaf.z * sun_map_share(sun_map_place(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
     float ext = asfloat(a.range.w);
     float far = ext * max(crown_path(a, lp, sl) - 1.0, 0.0);
     float clear = exp(-0.55 * depth - far * (1.0 - mapped));

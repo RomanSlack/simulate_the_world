@@ -11,3 +11,4 @@ export __extern_cpp float around(float dome, float plain, float v, float v0, flo
 {
     return light_around(float3(dome), float3(plain), v, v0, float3(rim), float3(land), on).x;
 }
+export __extern_cpp float2 place(float3 p, float3 sun) { return sun_map_place(p, sun); }

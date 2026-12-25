@@ -63,3 +63,32 @@ fn every_direction_of_ambient_light_counts_once() {
     eprintln!("ADR 0300 and 0171 as they merge: up to {both:.2} of the light there is");
     assert!(both > 1.4);
 }
+
+/// A leaf drops its own crown path exactly as the sun map takes over: the same place, the same share.
+#[test]
+fn leaves_and_resolve_agree_where_the_sun_map_is() {
+    let map = include_str!("../../trees-broadleaf/src/pass.rs");
+    for line in [
+        "let right = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();",
+        "(v / 256.0).extend(",
+        "DMat4::from_cols(axis(right), axis(sun.cross(right)),",
+    ] {
+        assert!(map.contains(line), "sun_matrix changed, and sun_map_place did not: {line}");
+    }
+    let Some(rows) = lines("place") else { return };
+    assert_eq!(rows.len(), 128);
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (mut inside, mut corner) = (0, 0);
+    for r in &rows {
+        let (s, p) = ([r[0], r[1], r[2]], [r[3], r[4], r[5]]);
+        let c = cross(s, if s[2].abs() < 0.95 { [0.0, 0.0, 1.0] } else { [0.0, 1.0, 0.0] });
+        let right = c.map(|v| v / dot(c, c).sqrt());
+        let (x, y) = (dot(p, right) / 256.0, dot(p, cross(s, right)) / 256.0);
+        assert!((x - r[6]).abs() < 1e-4 && (y - r[7]).abs() < 1e-4, "{r:?}: {x} {y}");
+        inside += (r[8] == 1.0) as u32;
+        corner += (r[8] == 1.0 && x.hypot(y) * 256.0 > 250.0) as u32;
+    }
+    // In the corners the map holds the crown whole, and the old round fade at 205 to 250 m gave it twice.
+    assert!(inside > 10 && corner > 0, "{inside} {corner}");
+}

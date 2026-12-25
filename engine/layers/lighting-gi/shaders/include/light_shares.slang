@@ -16,6 +16,14 @@ float sun_map_share(float2 q)
     return 1.0 - smoothstep(0.84, 0.998, max(abs(q.x), abs(q.y)));
 }
 
+// Place of camera-relative p (ECEF) in that map, for shaders without its matrix; sun: ECEF. Twin of
+// sun_matrix in trees-broadleaf/src/pass.rs, but for its snap of half a texel (12 cm).
+float2 sun_map_place(float3 p, float3 sun)
+{
+    float3 right = normalize(cross(sun, abs(sun.z) < 0.95 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0)));
+    return float2(dot(p, right), dot(p, cross(sun, right))) / 256.0;
+}
+
 // Undoes a fade to 1: the map's own answer from 1 - share x hidden.
 float unfaded(float seen, float share)
 {
