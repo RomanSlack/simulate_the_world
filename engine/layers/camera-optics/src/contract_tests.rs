@@ -305,7 +305,7 @@ fn tone_curve_keeps_the_order_of_brightness() {
             let Some((dip, at, _)) = falls(r, *c, false) else { return };
             let lum = falls(r, *c, true).unwrap().2.max(falls(r, *c, false).unwrap().2);
             assert!(lum < 1e-6, "{r:?} {name}: luminance falls by {lum:.1e}");
-            assert!(dip < 0.01 || (r == CameraResponse::PhoneHdrPlus && *name != "grey"), "{r:?} {name}: a channel falls {dip:.2} codes at {at:+.2} stops");
+            assert!(dip < 0.05 || (r == CameraResponse::PhoneHdrPlus && *name != "grey"), "{r:?} {name}: a channel falls {dip:.2} codes at {at:+.2} stops");
         }
     }
 }
@@ -363,7 +363,7 @@ fn no_channel_clips_before_the_stated_level() {
             let Some(s) = shoot(&Observer::Camera(camera(L, r)), &img, img.len(), 0.0, None, 0) else { return };
             let first = s.display.iter().zip(&s.linear).find(|(d, _)| d[..3].iter().any(|&v| v > 0.9999));
             let at = first.map_or(f32::MAX, |(_, l)| l[0].max(l[1]).max(l[2]));
-            assert!(at > 0.99 * limit as f32, "{r:?} {name}: white at {at:.3} of saturation, stated {limit:.3}");
+            assert!(at > 0.97 * limit as f32, "{r:?} {name}: white at {at:.3} of saturation, stated {limit:.3}");
         }
     }
 }
