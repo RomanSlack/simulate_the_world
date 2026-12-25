@@ -21,7 +21,7 @@ fn ramp(a: f32, b: f32, x: f32) -> f32 {
 
 /// Turned lattices, one per level, so that no two levels line up and none follows the planet's grid:
 /// (a, b, c) with a^2 + b^2 = c^2, exact in whole numbers.
-const TURN: [(i32, i32, i32); 7] = [(24, 7, 25), (4, 3, 5), (12, 5, 13), (3, 4, 5), (15, 8, 17), (8, 15, 17), (5, 12, 13)];
+const TURN: [(i32, i32, i32); 8] = [(7, 24, 25), (24, 7, 25), (4, 3, 5), (12, 5, 13), (3, 4, 5), (15, 8, 17), (8, 15, 17), (5, 12, 13)];
 
 /// A place on the turned lattice of one level.
 struct Turned {
@@ -38,7 +38,7 @@ impl Turned {
     /// 32 bit integers only, so that a shader does the same: the address without its last 5 bits is
     /// turned exactly, the last 5 bits (7 cm) only move the place inside the cell.
     fn new(s: &Site, level: u32) -> Turned {
-        let (a, b, c) = TURN[(level - 17) as usize];
+        let (a, b, c) = TURN[(level - 16) as usize];
         let hi = |v: u32| (v >> 5) as i32 - (1 << 26);
         let lo = |v: u32| (v & 31) as f32 / 32.0;
         let (i, j) = (hi(s.i), hi(s.j));
@@ -47,7 +47,7 @@ impl Turned {
         let (fa, fb) = (a as f32, b as f32);
         let at = [(p.rem_euclid(n) as f32 + fa * lo(s.i) + fb * lo(s.j)) / n as f32,
                   (q.rem_euclid(n) as f32 + fa * lo(s.j) - fb * lo(s.i)) / n as f32];
-        let k = 2.0 / ((1u32 << (level - 17)) as f32 * c as f32);
+        let k = 4.0 / ((1u32 << (level - 16)) as f32 * c as f32);
         let m = |x: f32, y: f32| [k * (x * s.metric[0][0] + y * s.metric[1][0]), k * (x * s.metric[0][1] + y * s.metric[1][1])];
         let edge = [m(fa, fb), m(-fb, fa)];
         let area = (edge[0][0] * edge[1][1] - edge[0][1] * edge[1][0]).abs();
@@ -160,12 +160,12 @@ pub const HALF_WAVE: f32 = 80.0;
 fn wave(level: u32) -> f32 { 32.0 / (1u32 << (level - COARSE)) as f32 }
 
 /// Humps, m, and what lies on them: [height, share of bare rock, broken side].
-fn large(s: &Site, seed: [u32; 4], ice: [f32; 2]) -> [f32; 3] {
+fn large(s: &Site, seed: [u32; 4], ice: [f32; 2], scoured: f32) -> [f32; 3] {
     let floor = floor(s);
-    let mut h = -HUMP_MEAN;
+    let mut h = 0.0;
     let mut lee = 0.0f32;
     // No `s.rock` here: the map calls every cirque floor soil (0.00 to 0.02), the lidar shows rock.
-    let fill = HUMP * (-0.6 + 0.6 * patches(s, seed, 17));
+    let fill = HUMP * (-0.6 + 0.6 * patches(s, seed, 17) + 0.75 * (1.0 - scoured));
     if floor > 0.0 {
         let mut bend = 0.0;
         for level in 18..=19 {
@@ -179,6 +179,8 @@ fn large(s: &Site, seed: [u32; 4], ice: [f32; 2]) -> [f32; 3] {
     let bare = ramp(fill, fill + 0.2 * HUMP, h) * floor;
     // Till and turf fill the low ground between them and leave a clear edge.
     if h < fill { h = fill + 0.08 * (h - fill); }
+    // The filling lifts the mean by about this much; what is left goes out in `zero_mean`.
+    h -= 0.5 * (fill + (fill * fill + 0.8).sqrt());
     // Rock shows where the wall is steep; rubble and turf lie on the rest.
     let wall = ramp(-0.06, 0.06, s.slope() - 0.84 + 0.35 * (patches(s, seed, 19) - 0.5));
     // Gentle floors have half the relief (0.34 m against 0.67 m in the 8 m octave at 11 and 17
@@ -190,8 +192,6 @@ fn large(s: &Site, seed: [u32; 4], ice: [f32; 2]) -> [f32; 3] {
 const HUMP: f32 = 6.2;
 /// Height of the ribs, m. Fitted to the lidar.
 const RIB: f32 = 3.0;
-/// What the filled hollows add to the mean, m. Keeps the correction in `zero_mean` small.
-const HUMP_MEAN: f32 = 0.1;
 
 /// Joint blocks on bare rock, m; `gain` is what each finer level keeps.
 fn steps(s: &Site, seed: [u32; 4], ice: [f32; 2], bare: f32, lee: f32) -> f32 {
@@ -231,13 +231,18 @@ const FOOT_SHARE: f32 = 0.5;
 /// Relief before its mean is taken out, m. `ice` (east, north) points down-ice, length 0 to 1: the
 /// fall of the survey smoothed over 600 m. In the lidar the grain of the floors follows that within
 /// 11 degrees (median, test squares), and the fall of the 32 m surface only within 33.
-pub fn raw_along(s: &Site, seed: [u32; 4], ice: [f32; 2]) -> f32 {
-    let [h, bare, lee] = large(s, seed, ice);
+/// `scoured` is 1 on floors of bare rock and 0 where till and turf hide it.
+pub fn raw_along(s: &Site, seed: [u32; 4], ice: [f32; 2], scoured: f32) -> f32 {
+    let [h, bare, lee] = large(s, seed, ice, scoured);
     h + foot(s) + steps(s, seed, ice, bare, lee)
 }
 
 /// The same with the local fall in place of the ice, until `Site` knows better.
-pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_along(s, seed, local_ice(s)) }
+pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_along(s, seed, local_ice(s), scoured(s, seed)) }
+
+/// Bare or covered, in patches of about 130 m: nothing in `Site` tells them apart. Of eight random
+/// cirque floors in the lidar six are half as rough as the scoured ones or less.
+pub fn scoured(s: &Site, seed: [u32; 4]) -> f32 { ramp(0.25, 0.85, patches(s, seed, 16)) }
 
 fn local_ice(s: &Site) -> [f32; 2] { let n = s.slope() + 0.06; [-s.grad[0] / n, -s.grad[1] / n] }
 
@@ -382,7 +387,7 @@ mod tests {
     /// Slope quantiles and octaves of the coarse surface with this relief on it.
     fn made(p: &Place) -> ([f32; 6], Vec<f32>) {
         let coarse = smooth(&p.z);
-        let at = |x: f64, y: f64| raw_along(&p.site(x, y), SEED, p.ice);
+        let at = |x: f64, y: f64| raw_along(&p.site(x, y), SEED, p.ice, 1.0);
         let mut mean = [0.0f32; 64];
         for (c, m) in mean.iter_mut().enumerate() { for k in 0..64 {
             *m += at((c % 8 * 32) as f64 + 0.5 * f64::from(k) + 0.25, (c / 8 * 32) as f64 + 0.5 * f64::from(k * 27 & 63) + 0.25) / 64.0;
@@ -475,8 +480,8 @@ mod tests {
             for k in 0..20_000u32 {
                 let s = Site::flat(441_000.0 + f64::from(k % 141) * 3.7, 4_494_000.0 + f64::from(k / 141) * 3.7, [0.0, -0.2], Ground::Quartzite);
                 let d = 1 << 9;
-                let (n, e) = (f64::from(raw_along(&s.moved(0, d), SEED, ice) - raw_along(&s.moved(0, -d), SEED, ice)),
-                              f64::from(raw_along(&s.moved(d, 0), SEED, ice) - raw_along(&s.moved(-d, 0), SEED, ice)));
+                let (n, e) = (f64::from(raw_along(&s.moved(0, d), SEED, ice, 1.0) - raw_along(&s.moved(0, -d), SEED, ice, 1.0)),
+                              f64::from(raw_along(&s.moved(d, 0), SEED, ice, 1.0) - raw_along(&s.moved(-d, 0), SEED, ice, 1.0)));
                 c += n.powi(3); v += n * n; w += e * e;
             }
             (c / 20_000.0 / (v / 20_000.0).powf(1.5), (w / v).sqrt())
