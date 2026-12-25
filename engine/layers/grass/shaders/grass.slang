@@ -1391,6 +1391,12 @@ float cuticle_spec(float3 n, float3 v, float3 L)
     return PI * D * G * F / (4.0 * nv);
 }
 
+#include "../../lighting-gi/shaders/foliage_light.slang"
+// Where the pixel sits in its tuft, and how far lighting.sun's contact rays and lighting.local
+// resolve single blades there (1) instead of the stand's mean (0). Set by the entry points.
+static float tuft_h = 1.0;
+static float tuft_near = 0.0;
+
 // One leaf or culm element in terrain's forward-shade units: S (direct weight) times the
 // element's response plus K (sky weight) times its sky response. n: ribbon normal (either
 // side), t: axis, v: to the eye, R reflectance, T transmittance scale, round: cylinder.
@@ -1426,7 +1432,9 @@ float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun
         float nu = dot(n, up) * face;
         sky = R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu);
     }
-    return fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky;
+    // lighting.local brings the first bounce where it sees the neighbours: keep half here.
+    float3 gain = lerp(foliage_gain(R + Tc, float3(0.20, 0.16, 0.11), tuft_h), 1.0, 0.5 * tuft_near);
+    return (fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky) * gain;
 }
 
 // Same, also returning the direct-sun part (for grass.surface's direct share).
@@ -1439,8 +1447,8 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
-float tuft_vis_sun(float hf) { return lerp(0.38, 1.0, smoothstep(0.0, 0.62, hf)); } // light's contact rays add the resolved part
-float tuft_vis_sky(float hf) { return lerp(0.44, 1.0, smoothstep(0.0, 0.78, hf)); }
+float tuft_vis_sun(float hf) { return lerp(foliage_sun(hf, dot(fr.sun.xyz, fr.basis_u.xyz)), 1.0, tuft_near); }
+float tuft_vis_sky(float hf) { return lerp(foliage_sky(hf), 1.0, tuft_near); }
 
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
@@ -1562,6 +1570,8 @@ BladeTargets blade_fs(BladeOut i)
     // horizontal cut here leaves detached stems on the downhill side.
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
+    tuft_h = hf;
+    tuft_near = 1.0 - smoothstep(0.002, 0.012, length(i.rel) / fr.anchor_rel.w);
     float3 refl = i.refl;
     // Snow cap: the tuft holds snow just above the surface, thinning upward, and on the
     // upward faces of its leaves.
@@ -1922,6 +1932,7 @@ float4 canopy_main(FsIn i, out float share)
     // averaged over leaf azimuths and the profile's lean, at the heights a view at this
     // zenith sees (grazing views see the upper part of the tufts).
     float hv = lerp(0.45, 0.75, saturate(tan_v / 4.0));
+    tuft_h = hv;
     float3 ea = fr.basis_e.xyz, no = fr.basis_n.xyz;
 
     // Clump-scale patchiness of the residual canopy: the placement's own patch field (same
