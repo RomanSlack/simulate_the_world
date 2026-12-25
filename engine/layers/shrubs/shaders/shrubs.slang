@@ -338,7 +338,6 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     float hb = h0 < 0.0 ? hmax - span : lo;
     float3 e1 = normalize(cross(float3(0.0, 0.0, 1.0), n) + float3(1e-6, 0.0, 0.0)); // as near.slang's crown frame
     float3 e2 = cross(n, e1);
-    uint ab = uint(F.limits.w);
     float best = 1e9;
     for (int st = 0; st < K; st++)
     {
@@ -376,7 +375,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                     float3 base = q - n * hn;
                     float pp = patch_prob(pa, base - (away ? cs : p0));
                     // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
-                    bool leaves = F.grid2.w > 0u && (h0 < 0.0 || (ab & 8u) != 0u && h0 == 0.0 && dot(base, base) < 3600.0) && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
+                    bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
                     if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
                     {
                         uint3 cl = pcg3d(asuint((cc + int3(h2 & 7u)) >> 3) ^ F.crown_seed.yzx);
@@ -387,7 +386,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                         if (pa.zt > -9.0)
                             hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
                         float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
-                        if (!sage && (ab & 4u) != 0u)
+                        if (!sage)
                             hk *= stand_height(base); // height only: young and old brush close alike
                         if (sage)
                         {
@@ -806,7 +805,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     m_ref.x *= CROWN_LEVEL;
                     bool dir_on = F.grid2.z > 0u;
                     float cos_v = max(dot(-v, n), 0.05);
-                    float wc = (uint(F.limits.w) & 32u) != 0u ? 0.0 : smoothstep(F.crown.z, F.crown.w, rc / foot);
+                    float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
                     float hmax = 1.25 * (qh.w > 0.12 ? H_CLASS.w : qh.z + qh.w > 0.08 ? H_CLASS.z : qh.y > 0.05 ? H_CLASS.y : H_CLASS.x);
                     if (sagey)
                         hmax = 1.45 * SAGE_H_M;
