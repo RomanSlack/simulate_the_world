@@ -3,10 +3,10 @@
 //! `clip`: texels the clipmap bakes per frame and how many lie outside every cloud layer.
 //! `rays`: primary march steps of the Valley View profile, by what they find.
 use glam::{DVec3, EulerRot};
-use stw_clouds::bound::{RayBound, elevation_azimuth};
+use stw_clouds::bound::{Lag, RayBound, elevation_azimuth};
 use stw_clouds::clipmap::{CellRange, ClipPlanner, ClipSettings};
 use stw_clouds::density::{cloud_column, density_at};
-use stw_clouds::pass::REGION_M;
+use stw_clouds::pass::{CloudSettings, REGION_M};
 use stw_clouds::{CloudNoise, CloudParams, NP_WORLD_SEED, Snapshot, calibrate, layer_seed};
 use stw_planet_shape::ellipsoid::WGS84;
 
@@ -104,7 +104,7 @@ fn rays(noise: &CloudNoise) {
         let s = snaps.entry(q.snap).or_insert_with(|| load(q.snap, noise));
         let cells = CellRange::from_snapshot(s);
         let shell = stw_clouds::field::shell_heights(s);
-        let bound = RayBound::new(&cells, q.lat.to_radians(), q.lon.to_radians(), q.h, 1000.0);
+        let bound = RayBound::new(&cells, q.lat.to_radians(), q.lon.to_radians(), 1000.0, Lag::new(&CloudSettings { far_steps: 128, ..Default::default() }));
         let (mut b_before, mut b_after, mut b_cut) = (0u64, 0u64, 0u64);
         let par = CloudParams { fine_shapes: true, ..CloudParams::default() };
         let (la, lo) = (q.lat.to_radians(), q.lon.to_radians());
@@ -153,7 +153,7 @@ fn rays(noise: &CloudNoise) {
                 let map = |x: f64| ta + len * ((k * x).exp() - 1.0) / ek;
                 let j = ((ix * 37 + iy * 17) % 64) as f64 / 64.0;
                 let (sin_el, az) = elevation_azimuth(la, lo, d);
-                let rb = bound.range(sin_el, az).unwrap_or((f64::INFINITY, f64::INFINITY));
+                let rb = bound.range(q.h, sin_el, az).unwrap_or((f64::INFINITY, f64::INFINITY));
                 let mut kinds = Vec::new();
                 let mut trans = 1.0f64;
                 let mut c_at = ta;
