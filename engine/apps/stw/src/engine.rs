@@ -1148,6 +1148,9 @@ impl Engine {
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
         }
+        if let (Some(g), true) = (&grass, crate::alpine::enabled()) {
+            g.set_alpine(alpine.ground_fn());
+        }
         // grass-0003 (ADR 0033 point 2, draft for the grass owner): no grass roots in the
         // wetted channel, only with --rivers
         if let (Some(g), Some(r)) = (&grass, &rivers) {
@@ -1738,7 +1741,7 @@ impl Engine {
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
-            alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2) as f64) } else { Default::default() },
+            alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2)) } else { Default::default() },
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,

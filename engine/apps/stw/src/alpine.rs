@@ -3,10 +3,11 @@
 //! depend on timing); later anchors bake on a worker thread.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
 
 use glam::DVec3;
-use stw_ecology::alpine::{self, MIPS, N, STEP_M};
+use stw_ecology::alpine::{self, Field, Kind, MIPS, N, STEP_M};
 use stw_render_core::GpuContext;
 use stw_terrain::Terrain;
 
@@ -30,7 +31,7 @@ pub struct Frame {
     pub flow: [[f32; 4]; 4],
 }
 
-type Baked = ((i32, i32), Option<Vec<u8>>);
+type Baked = Arc<Field>;
 
 pub struct Alpine {
     terrain: Arc<Terrain>,
@@ -38,23 +39,29 @@ pub struct Alpine {
     /// Anchor in the texture, and whether it holds alpine ground.
     held: Option<((i32, i32), bool)>,
     work: Option<JoinHandle<Baked>>,
+    /// Day of year of the last frame.
+    day: Arc<AtomicU32>,
 }
 
-fn bake(t: &Terrain, a: (i32, i32)) -> Baked {
-    let t0 = std::time::Instant::now();
-    let b = alpine::bake(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, a, N);
-    eprintln!("stw: alpine field at {:?}: {} in {:.1} s", alpine::anchor_deg(a), if b.is_some() { "baked" } else { "below the zone" }, t0.elapsed().as_secs_f64());
-    (a, b)
+/// Linear July albedo at (lat, lon) degrees.
+fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
+    let n = stw_planet_shape::normal_from_geodetic(la.to_radians(), lo.to_radians());
+    t.albedo.as_ref().and_then(|s| s.at_normal(n, 32)).map(|(c, _)| c)
 }
 
-/// Share of the alpine ground's snow score that must be exceeded for snow to last to a day of
-/// the year: broad fields in mid June, hollows under cliffs in late July, nothing in September.
-fn snow_threshold(day: f64) -> f32 {
-    let t = ((day - 166.0) / 75.0).clamp(-0.6, 1.5);
-    (0.62 + 0.36 * t) as f32
+/// The shared landform field over this terrain and its July albedo.
+pub fn field(t: &Terrain, a: (i32, i32)) -> Baked {
+    let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
+    Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, a)
 }
 
 impl Alpine {
+    /// The field and today's snow threshold for the plant layers.
+    pub fn ground_fn(&self) -> stw_grass::AlpineFn {
+        let (t, day) = (self.terrain.clone(), self.day.clone());
+        Arc::new(move |lat, lon| (field(&t, alpine::anchor(lat, lon)), alpine::snow_threshold(day.load(Ordering::Relaxed) as f64)))
+    }
+
     pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>) -> Self {
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("app.alpine_field"),
@@ -67,15 +74,15 @@ impl Alpine {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        Self { terrain, texture, held: None, work: None }
+        Self { terrain, texture, held: None, work: None, day: Default::default() }
     }
 
     pub fn view(&self) -> wgpu::TextureView {
         self.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
     }
 
-    fn upload(&mut self, gpu: &GpuContext, (a, data): Baked) {
-        if let Some(d) = &data {
+    fn upload(&mut self, gpu: &GpuContext, f: Baked) {
+        if let Some(d) = &f.data {
             let mut at = 0;
             for layer in 0..2 {
                 for m in 0..MIPS {
@@ -91,14 +98,15 @@ impl Alpine {
                 }
             }
         }
-        self.held = Some((a, data.is_some()));
+        self.held = Some((f.anchor, f.data.is_some()));
     }
 
-    pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: f64) -> Frame {
+    pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: u32) -> Frame {
+        self.day.store(day, Ordering::Relaxed);
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam);
         let want = alpine::anchor(lat.to_degrees(), lon.to_degrees());
         if self.held.is_none() {
-            let b = bake(&self.terrain, want);
+            let b = field(&self.terrain, want);
             self.upload(gpu, b);
         } else if self.work.as_ref().is_some_and(|w| w.is_finished()) {
             if let Ok(b) = self.work.take().unwrap().join() {
@@ -106,7 +114,7 @@ impl Alpine {
             }
         } else if self.work.is_none() && self.held.is_some_and(|h| h.0 != want) {
             let t = self.terrain.clone();
-            self.work = Some(std::thread::spawn(move || bake(&t, want)));
+            self.work = Some(std::thread::spawn(move || field(&t, want)));
         }
         let Some((a, true)) = self.held else { return Frame::default() };
         let (la, lo) = alpine::anchor_deg(a);
@@ -136,7 +144,7 @@ impl Alpine {
         });
         Frame {
             q: [fl.x as i32, fl.y as i32, fl.z as i32, 1],
-            sub: v(units - fl, snow_threshold(day) as f64),
+            sub: v(units - fl, alpine::snow_threshold(day as f64) as f64),
             rel: v(cam - origin, 1.0 / (N as f64 * STEP_M)),
             east: v(east, 0.0),
             north: v(north, 0.0),
@@ -146,24 +154,43 @@ impl Alpine {
     }
 }
 
+/// Willow scrub is under 3 px high beyond this at 1080p and 45 degrees.
+const WILLOW_RADIUS_M: f64 = 420.0;
+
 /// Tree islands added to the near conifers (`ExtraTrees::place`): the same archetypes, always
 /// drawn, because the stand's far layer does not know them.
 pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<(stw_water_lakes::Lakes, u32)>) {
     use stw_trees_conifer_stand::near::{CONIFERS, VARIANTS};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
+    // a crown of the pass itself: its library lies before the extra archetypes
+    use stw_trees_broadleaf::{crown::VARIANTS as OWN_VARIANTS, species::{COYOTE_WILLOW, SPECIES}};
+    let willow = (COYOTE_WILLOW as u32 * OWN_VARIANTS).wrapping_sub(SPECIES.len() as u32 * OWN_VARIANTS);
     let inner = x.place.clone();
     x.place = Arc::new(move |lat, lon, r| {
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| l.water_at(la, lo, *m, h - 0.1).is_some());
+        let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, alpine::wood_share);
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| [0.0, 0.4].iter().any(|d| l.water_at(la, lo, *m, h - d).is_some()));
         all.retain(|t| {
             let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(t.base);
             !wet(la.to_degrees(), lo.to_degrees(), h)
         });
-        all.extend(alpine::islands(&height, &wet, lat, lon, r).into_iter().map(|t| stw_trees_broadleaf::pass::ExtTree {
+        let ground = field(&terrain, alpine::anchor(lat, lon));
+        let mix = |la: f64, lo: f64, h: f64, nu: f32| {
+            ground.mix(la, lo, stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), h).to_array(), nu, 2.0)
+        };
+        let mut trees = alpine::islands(&height, &wood, &wet, lat, lon, r);
+        if ground.data.is_some() {
+            trees.extend(alpine::willows(&height, &mix, &wet, lat, lon, r.min(WILLOW_RADIUS_M)));
+        }
+        all.extend(trees.into_iter().map(|t| stw_trees_broadleaf::pass::ExtTree {
             base: stw_planet_shape::geodetic_to_ecef(t.lat.to_radians(), t.lon.to_radians(), t.h - 0.05 * t.height_m as f64),
-            archetype: if t.spruce { spruce } else { fir } * VARIANTS + t.seed % VARIANTS,
+            archetype: match t.kind {
+                Kind::Spruce => spruce * VARIANTS + t.seed % VARIANTS,
+                Kind::Fir => fir * VARIANTS + t.seed % VARIANTS,
+                Kind::Willow => willow.wrapping_add(t.seed % OWN_VARIANTS),
+            },
             height_m: t.height_m,
             yaw: (t.seed >> 8 & 0xff) as f32 / 256.0 * std::f32::consts::TAU,
             seed: t.seed,

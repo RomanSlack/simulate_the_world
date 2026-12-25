@@ -18,7 +18,7 @@ VsOut fs_vs(uint vid : SV_VulkanVertexID)
 
 // ---- app.surface_resolve: material-resolve placeholder ----
 [[vk::binding(28, 0)]] SamplerState substrate_sampler;
-[[vk::binding(35, 0)]] Texture2DArray<float4> alpine_field; // stw_ecology::alpine (ADR 0107)
+[[vk::binding(38, 0)]] Texture2DArray<float4> alpine_field; // stw_ecology::alpine (ADR 0107)
 #include "alpine.slang"
 
 struct ResolveParams
@@ -677,8 +677,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (dot(na, p) > 0.0) na = -na;
         na = shading_normal(px, na);
         float3 up = normalize(p + rp.camera.xyz);
-        float3 den = max(rp.sun_w.rgb * max(dot(na, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(na, up)), 0.1 * rp.sky_w.rgb);
-        alp = alpine_ground(rp.alpine, p, na, up, surface_ldr.Load(int3(px, 0)).rgb / max(den, 1e-6), footprint);
+        alp = alpine_ground(rp.alpine, p, na, up, footprint);
         rock_m *= 1.0 - alp.w;
         grass_cov *= 1.0 - alp.w;
         talus *= 1.0 - alp.w;

@@ -5,6 +5,8 @@
 //! fixed lat/lon lattice point, so the field is a function of (anchor, terrain) alone and never
 //! of the camera. `shaders/alpine.slang` adds the planet-fixed detail below 4 m and shades it.
 
+use std::sync::{Arc, Mutex};
+
 use rayon::prelude::*;
 
 /// Grid cells per side.
@@ -89,10 +91,11 @@ fn highest_near(h: &[f32], n: usize, b: usize) -> (Vec<f32>, usize) {
 
 /// Two RGBA8 layers with [`MIPS`] mips each, layer-major:
 /// layer 0 = rock score, talus, snow persistence, wetness;
-/// layer 1 = zone weight, ice flow direction east and north (0.5 + 0.5 x), tree-island score.
+/// layer 1 = zone weight, ice flow direction east and north (0.5 + 0.5 x), plant cover.
 /// `None` where nothing within the grid reaches the alpine zone. `height(lat, lon)` in degrees
-/// returns ellipsoidal metres.
-pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) -> Option<Vec<u8>> {
+/// returns ellipsoidal metres; `plants(lat, lon)` the plant cover the 30 m July albedo
+/// shows ([`plant_share`]).
+pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) -> Option<Vec<u8>> {
     let (lat0, lon0) = anchor_deg(a);
     let at = |x: f64, y: f64| (lat0 + y / M_PER_DEG, lon0 + x / (M_PER_DEG * lat0.to_radians().cos()));
     let half = n as f64 / 2.0;
@@ -119,6 +122,25 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) 
     };
     let deg = |g: (f32, f32)| g.0.hypot(g.1).atan().to_degrees();
     let cliff: Vec<f32> = (0..n * n).into_par_iter().map(|k| smooth(37.0, 50.0, deg(grad(&h, k % n, k / n, 1)))).collect();
+    // 30 m data: one read per 32 m, then smoothed
+    let coarse: Vec<f32> = (0..(n / 8) * (n / 8))
+        .into_par_iter()
+        .map(|k| {
+            let (la, lo) = at(((k % (n / 8)) as f64 * 8.0 + 4.0 - half) * STEP_M, ((k / (n / 8)) as f64 * 8.0 + 4.0 - half) * STEP_M);
+            plants(la, lo)
+        })
+        .collect();
+    let sward = blur(&(0..n * n).map(|k| coarse[(k / n / 8) * (n / 8) + k % n / 8]).collect::<Vec<_>>(), n, 5);
+    // Bedrock breaks the surface at the grid's own scale; turf and scree lie smooth.
+    let bend: Vec<f32> = (0..n * n)
+        .into_par_iter()
+        .map(|k| {
+            let (x, y) = ((k % n).clamp(1, n - 2), (k / n).clamp(1, n - 2));
+            let c = y * n + x;
+            (h[c] - 0.25 * (h[c - 1] + h[c + 1] + h[c - n] + h[c + n])).abs()
+        })
+        .collect();
+    let rough = blur(&bend, n, 2);
     const B: usize = 16;
     let (near, m) = highest_near(&h, n, B);
     let source = |x: usize, y: usize| {
@@ -143,22 +165,21 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) 
                 let q = |c: usize, d: f32| (c as f32 + d / len * step).round().clamp(0.0, (n - 1) as f32) as usize;
                 above = above.max(cliff[q(y, g.1) * n + q(x, g.0)] * (1.0 - step / 60.0));
             }
-            let rock = 0.40 + 0.30 * t12.clamp(-1.0, 1.0) + 0.24 * (t40 / 2.5).clamp(-1.0, 1.0) + 0.55 * cliff[k];
             let band = smooth(17.0, 27.0, slope) * (1.0 - smooth(38.0, 46.0, slope));
+            let broken = smooth(0.06, 0.28, rough[k]);
+            let rock = 0.32 + 0.24 * t12.clamp(-1.0, 1.0) + 0.16 * (t40 / 2.5).clamp(-1.0, 1.0) + 0.24 * broken + 0.45 * cliff[k] - 0.24 * band * (1.0 - broken);
             let talus = band * (0.42 + 0.58 * above) + 0.30 * above * (1.0 - band);
             let north = (-g.1 / len) * smooth(8.0, 25.0, slope);
             let snow = 0.42 * (-t40 / 3.5).clamp(-0.6, 1.0) + 0.25 * (-t120 / 12.0).clamp(-0.6, 1.0)
-                + 0.18 * north + 0.18 * above + 0.12 * smooth(2_900.0, 3_300.0, h[k]);
+                + 0.18 * north + 0.18 * above + 0.12 * smooth(2_900.0, 3_300.0, h[k])
+                // the melt climbs: basin floors near 2,700 m are clear weeks before the cirques
+                - 0.28 * (1.0 - smooth(2_680.0, 2_980.0, h[k]));
             let wet = (1.0 - smooth(5.0, 17.0, slope)) * smooth(0.8, -1.2, t40);
-            // Wind and cold air decide where trees hold on: convex, rocky, sheltered from
-            // avalanche tracks, thinning out toward 3,300 m.
-            let islands = (0.45 + 0.35 * (t40 / 2.0).clamp(-1.0, 1.0) + 0.20 * (t120 / 8.0).clamp(-1.0, 1.0))
-                * (1.0 - smooth(3_080.0, 3_330.0, h[k]));
             let f = grad(&h120, x, y, 8);
             let fl = f.0.hypot(f.1).max(1e-4);
             let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * (1.0 - smooth(24.0, 34.0, deg(f))) * source(x, y);
             let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]).max(scoured);
-            [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, islands]
+            [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, sward[k]]
                 .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
         })
         .collect();
@@ -183,6 +204,114 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) 
     Some(out)
 }
 
+/// The baked landform field at one anchor, with the CPU twin of the shader's mix.
+pub struct Field {
+    pub anchor: (i32, i32),
+    /// [`bake`]'s texture; `None` below the zone.
+    pub data: Option<Vec<u8>>,
+    pub n: usize,
+}
+
+/// What the alpine ground is at a point (shares of 1; `w` is the zone's own weight).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Mix {
+    pub w: f32,
+    pub slab: f32,
+    pub talus: f32,
+    pub snow: f32,
+    /// 0 dry turf, 1 wet meadow.
+    pub lush: f32,
+}
+
+impl Mix {
+    /// Share of ground that carries no plants.
+    pub fn bare(&self) -> f32 {
+        self.w * (self.slab + self.talus + self.snow).min(1.0)
+    }
+}
+
+/// Snow score that must be exceeded for snow to lie on a day of the year: broad fields in June,
+/// hollows under cliffs in late July, nothing in September, building up again from October to
+/// New Year. Periodic, so no day jumps.
+pub fn snow_threshold(day: f64) -> f32 {
+    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 0.96), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    let d = (day - 1.0).rem_euclid(365.0) + 1.0;
+    let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
+    let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
+    (v0 + (v1 - v0) * (d - d0) / (d1 - d0)) as f32
+}
+
+/// Value noise of `alp_noise` (shaders/alpine.slang) at an ECEF point in 2^-8 m units.
+fn noise(q: [i32; 3], w: u32, seed: u32) -> f32 {
+    let f = q.map(|v| (v & ((1 << w) - 1)) as f32 / (1u32 << w) as f32);
+    let u = f.map(|f| f * f * f * (f * (f * 6.0 - 15.0) + 10.0));
+    let c = q.map(|v| v >> w);
+    let v = |k: i32| {
+        let a = [c[0] + (k & 1), c[1] + (k >> 1 & 1), c[2] + (k >> 2)].map(|x| x as u32);
+        let mut h = a[0].wrapping_mul(73_856_093) ^ a[1].wrapping_mul(19_349_663) ^ a[2].wrapping_mul(83_492_791) ^ seed.wrapping_mul(0x9e37_79b9);
+        h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
+        h = (h ^ (h >> 15)).wrapping_mul(0x846c_a68b);
+        unit(h ^ (h >> 16)) * 2.0 - 1.0
+    };
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let x = |k: i32| mix(v(k), v(k + 1), u[0]);
+    mix(mix(x(0), x(2), u[1]), mix(x(4), x(6), u[1]), u[2])
+}
+
+impl Field {
+    /// The field of an anchor, baked once per process and shared (the last four are kept).
+    pub fn shared(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32)) -> Arc<Field> {
+        static KEPT: Mutex<Vec<Arc<Field>>> = Mutex::new(Vec::new());
+        let mut kept = KEPT.lock().unwrap();
+        if let Some(f) = kept.iter().find(|f| f.anchor == a) {
+            return f.clone();
+        }
+        let f = Arc::new(Field { anchor: a, data: bake(height, plants, a, N), n: N });
+        if kept.len() == 4 {
+            kept.remove(0);
+        }
+        kept.push(f.clone());
+        f
+    }
+
+    /// Bilinear texel values of both layers at (lat, lon) degrees; `None` outside or below.
+    fn texel(&self, lat: f64, lon: f64) -> Option<[f32; 8]> {
+        let d = self.data.as_ref()?;
+        let (la, lo) = anchor_deg(self.anchor);
+        let n = self.n;
+        let g = |m: f64| m / STEP_M + n as f64 / 2.0 - 0.5;
+        let (x, y) = (g((lon - lo) * M_PER_DEG * la.to_radians().cos()), g((lat - la) * M_PER_DEG));
+        if x < 0.0 || y < 0.0 || x >= (n - 1) as f64 || y >= (n - 1) as f64 {
+            return None;
+        }
+        let (ix, iy, tx, ty) = (x as usize, y as usize, x.fract() as f32, y.fract() as f32);
+        let layer: usize = d.len() / 2;
+        Some(std::array::from_fn(|c| {
+            let v = |i: usize, j: usize| d[(c / 4) * layer + ((iy + j) * n + ix + i) * 4 + c % 4] as f32 / 255.0;
+            (v(0, 0) * (1.0 - tx) + v(1, 0) * tx) * (1.0 - ty) + (v(0, 1) * (1.0 - tx) + v(1, 1) * tx) * ty
+        }))
+    }
+
+    /// The mix at a ground point: `ecef` metres, `nu` the cosine of the slope. Same thresholds
+    /// as `alpine_ground` at a footprint under a decimetre.
+    pub fn mix(&self, lat: f64, lon: f64, ecef: [f64; 3], nu: f32, snow_at: f32) -> Mix {
+        let Some(t) = self.texel(lat, lon) else { return Mix::default() };
+        if t[4] < 0.004 {
+            return Mix::default();
+        }
+        let q = ecef.map(|v| (v * 256.0).floor() as i32);
+        let (n13, n11, n9, n7, n5) = (noise(q, 13, 1), noise(q, 11, 2), noise(q, 9, 3), noise(q, 7, 4), noise(q, 5, 5));
+        let brk = 0.24 * n13 + 0.34 * n11 + 0.40 * n9 + 0.22 * n7 + 0.08 * n5;
+        let green = t[7];
+        let soft = 0.035;
+        let slab = smooth(-soft, soft, t[0] + 0.26 * brk - 0.30 - 0.44 * green + 0.22 * (1.0 - smooth(0.60, 0.78, nu)));
+        let talus = smooth(-soft, soft, t[1] + 0.24 * brk - 0.28 - 0.40 * green) * (1.0 - slab);
+        let snow = smooth(-0.03, 0.03, t[2] + 0.045 * n13 + 0.035 * n11 + 0.018 * n9 - snow_at) * smooth(0.55, 0.72, nu);
+        let lush = (0.10 + 0.60 * green + 0.45 * t[3] + 0.35 * n11 + 0.25 * n9).clamp(0.0, 1.0);
+        Mix { w: t[4], slab, talus, snow, lush }
+    }
+}
+
 /// One tree of a tree island (treeline spruce and fir grow in clumps around an old centre by
 /// layering, taller inside, pruned to mats at the windward edge and toward the upper limit).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -192,8 +321,14 @@ pub struct IslandTree {
     pub h: f64,
     pub height_m: f32,
     pub seed: u32,
-    /// Engelmann spruce, else subalpine fir.
-    pub spruce: bool,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Fir,
+    Spruce,
+    Willow,
 }
 
 /// Island lattice, degrees (about 22 m by 21 m at 40.6 N): at most one island per cell.
@@ -222,9 +357,25 @@ fn patch(i: i32, j: i32, n: i32, seed: u32) -> f32 {
     (c(0, 0) * (1.0 - u) + c(1, 0) * u) * (1.0 - v) + (c(0, 1) * (1.0 - u) + c(1, 1) * u) * v
 }
 
+/// Plant cover (0 to 1) of a 30 m July albedo: red reflectance falls from 0.18 on bare quartzite
+/// to 0.06 under full meadow or forest (same data as [`wood_share`]).
+pub fn plant_share(rgb: [f32; 3]) -> f32 {
+    ((0.18 - rgb[0]) / 0.12).clamp(0.0, 1.0)
+}
+
+/// Crown cover (0 to 1) of a 30 m July albedo. Around Cecret Lake (HLS July composite, 2.2 km,
+/// medians): spruce and fir r .049 g .050 b .026; lush meadow .051 .064 .031 (as dark in red,
+/// greener); open woodland over quartzite .086 .083 .048; bare quartzite .164 .137 .091. Water is
+/// dark and blue.
+pub fn wood_share([r, g, b]: [f32; 3]) -> f32 {
+    let green = g / r.max(1e-3);
+    smooth(0.100, 0.050, g) * (1.0 - smooth(1.08, 1.28, green)) * (1.0 - smooth(0.62, 0.80, b / g.max(1e-3)))
+}
+
 /// Trees of the islands within `radius_m` of (lat, lon) degrees: a function of the lattice cell
-/// and the ground only. `height` as in [`bake`]; `wet(lat, lon, h)` is standing water.
-pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wet: &(dyn Fn(f64, f64, f64) -> bool + Sync), lat: f64, lon: f64, radius_m: f64) -> Vec<IslandTree> {
+/// and the ground only. `height` as in [`bake`]; `wood(lat, lon)` is the crown cover the July
+/// albedo shows ([`wood_share`]); `wet(lat, lon, h)` is standing water.
+pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wood: &(dyn Fn(f64, f64) -> f32 + Sync), wet: &(dyn Fn(f64, f64, f64) -> bool + Sync), lat: f64, lon: f64, radius_m: f64) -> Vec<IslandTree> {
     let coslat = lat.to_radians().cos();
     let (ri, rj) = ((radius_m / M_PER_DEG / ISLAND_LAT).ceil() as i32, (radius_m / (M_PER_DEG * coslat) / ISLAND_LON).ceil() as i32);
     let (i0, j0) = ((lat / ISLAND_LAT).floor() as i32, (lon / ISLAND_LON).floor() as i32);
@@ -235,11 +386,12 @@ pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wet: &(dyn Fn(f64, f64
             for j in j0 - rj..=j0 + rj {
                 let hs = hash(i, j, 101);
                 let (la, lo) = ((i as f64 + 0.15 + 0.7 * unit(hash(i, j, 102)) as f64) * ISLAND_LAT, (j as f64 + 0.15 + 0.7 * unit(hash(i, j, 103)) as f64) * ISLAND_LON);
-                let coslat = la.to_radians().cos(); // the tree's own latitude, not the window's
                 let (dy, dx) = ((la - lat) * M_PER_DEG, (lo - lon) * M_PER_DEG * coslat);
                 if dx * dx + dy * dy > radius_m * radius_m {
                     continue;
                 }
+                // from here on the island's own latitude, so nothing depends on the query point
+                let coslat = la.to_radians().cos();
                 let h0 = height(la, lo);
                 if !(ZONE_M.0 as f64..TREELINE_M.1 as f64).contains(&h0) {
                     continue;
@@ -256,11 +408,13 @@ pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wet: &(dyn Fn(f64, f64
                 let convex = ((h0 - mean(&far)) / 2.0).clamp(-1.0, 1.0) as f32;
                 let limit = smooth(TREELINE_M.0, TREELINE_M.1, h0 as f32);
                 // Knolls and ribs hold trees; hollows keep snow too long, chutes slide.
-                let odds = 0.30 + 0.30 * convex + 0.75 * (patch(i, j, 9, 104) - 0.5) + 0.35 * (patch(i, j, 3, 105) - 0.5) - 0.22 * limit;
-                if slope > 43.0 || unit(hs) > odds.clamp(0.0, 0.85) {
+                // The 30 m albedo says how much crown there is; the ground says where in it.
+                let cover = wood(la, lo);
+                let odds = 0.04 + 0.95 * cover + 0.22 * convex + 0.40 * (patch(i, j, 9, 104) - 0.5) + 0.35 * (patch(i, j, 3, 105) - 0.5) - 0.10 * limit;
+                if slope > 43.0 || unit(hs) > odds.clamp(0.0, 0.95) {
                     continue;
                 }
-                let n = 2 + (hash(i, j, 106) % 9) as i32;
+                let n = 2 + (hash(i, j, 106) % (4 + (7.0 * cover) as u32)) as i32;
                 let top = (15.0 * (1.0 - limit) + 1.1) * (0.62 + 0.5 * unit(hash(i, j, 107)));
                 let spread = 1.6 + 0.55 * (n as f64).sqrt() * (0.7 + top as f64 / 14.0);
                 for k in 0..n {
@@ -273,10 +427,57 @@ pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wet: &(dyn Fn(f64, f64
                     }
                     let seed = hash(i, j, 300 + k as u32);
                     let height_m = (top * (1.0 - 0.62 * r as f32) * (0.75 + 0.5 * unit(seed))).max(0.5);
-                    out.push(IslandTree { lat: tla, lon: tlo, h, height_m, seed, spruce: hash(i, j, 108) % 5 < 2 });
+                    out.push(IslandTree { lat: tla, lon: tlo, h, height_m, seed, kind: if hash(i, j, 108) % 5 < 2 { Kind::Spruce } else { Kind::Fir } });
                 }
             }
             out
+        })
+        .collect()
+}
+
+/// Willow lattice, degrees (about 4.4 m): at most one thicket stem group per cell.
+const WILLOW_LAT: f64 = 1.0 / 25_000.0;
+const WILLOW_LON: f64 = 1.0 / 19_000.0;
+
+/// Knee to head high willow on wet turf (trees-broadleaf `shore` owns the belt at the water), within `radius_m` of
+/// (lat, lon) degrees. `mix(lat, lon, h, slope cosine)` is [`Field::mix`] there.
+pub fn willows(
+    height: &(dyn Fn(f64, f64) -> f64 + Sync),
+    mix: &(dyn Fn(f64, f64, f64, f32) -> Mix + Sync),
+    wet: &(dyn Fn(f64, f64, f64) -> bool + Sync),
+    lat: f64,
+    lon: f64,
+    radius_m: f64,
+) -> Vec<IslandTree> {
+    let coslat = lat.to_radians().cos();
+    let (ri, rj) = ((radius_m / M_PER_DEG / WILLOW_LAT).ceil() as i32, (radius_m / (M_PER_DEG * coslat) / WILLOW_LON).ceil() as i32);
+    let (i0, j0) = ((lat / WILLOW_LAT).floor() as i32, (lon / WILLOW_LON).floor() as i32);
+    (i0 - ri..=i0 + ri)
+        .into_par_iter()
+        .flat_map_iter(|i| {
+            (j0 - rj..=j0 + rj).filter_map(move |j| {
+                // stands of tens of metres, broken every few: most cells stop here
+                let stand = 0.65 * patch(i, j, 11, 401) + 0.35 * patch(i, j, 3, 402);
+                if stand < 0.45 {
+                    return None;
+                }
+                let (la, lo) = ((i as f64 + unit(hash(i, j, 403)) as f64) * WILLOW_LAT, (j as f64 + unit(hash(i, j, 404)) as f64) * WILLOW_LON);
+                let (dy, dx) = ((la - lat) * M_PER_DEG, (lo - lon) * M_PER_DEG * coslat);
+                if dx * dx + dy * dy > radius_m * radius_m {
+                    return None;
+                }
+                let h = height(la, lo);
+                if !(ZONE_M.0 as f64..TREELINE_M.1 as f64).contains(&h) || wet(la, lo, h) {
+                    return None;
+                }
+                let own = la.to_radians().cos();
+                let (dn, de) = (6.0 / M_PER_DEG, 6.0 / (M_PER_DEG * own));
+                let slope = (height(la, lo + de) - height(la, lo - de)).hypot(height(la + dn, lo) - height(la - dn, lo)) / 12.0;
+                let m = mix(la, lo, h, (1.0 / (1.0 + slope * slope).sqrt()) as f32);
+                let odds = (1.0 - m.bare()) * 0.55 * smooth(0.62, 0.95, m.lush) * smooth(0.45, 0.62, stand);
+                let seed = hash(i, j, 405);
+                (unit(seed) < odds).then(|| IslandTree { lat: la, lon: lo, h, height_m: 0.6 + 1.5 * unit(hash(i, j, 406)) * stand, seed, kind: Kind::Willow })
+            })
         })
         .collect()
 }
@@ -287,7 +488,7 @@ mod tests {
 
     #[test]
     fn low_ground_has_no_field() {
-        assert!(bake(&|_, _| 1_300.0, anchor(40.7, -111.86), 64).is_none());
+        assert!(bake(&|_, _| 1_300.0, &|_, _| 1.0, anchor(40.7, -111.86), 64).is_none());
     }
 
     #[test]
@@ -298,7 +499,7 @@ mod tests {
         let basin = |peak: f32| move |lat: f64, _: f64| if (lat - lat0) * M_PER_DEG > 1_000.0 { peak } else { 2_690.0 };
         let zone = |peak: f32| {
             let n = 640;
-            let b = bake(&basin(peak), a, n)?;
+            let b = bake(&basin(peak), &|_, _| 1.0, a, n)?;
             let layer: usize = (0..MIPS).map(|m| 4 * (n >> m) * (n >> m)).sum();
             Some(b[layer + (n / 2 * n + n / 2) * 4])
         };
@@ -316,7 +517,7 @@ mod tests {
             (3_000.0 + if y < 0.0 { 0.0 } else if y < 80.0 { 0.577 * y } else { 46.2 + 1.73 * (y - 80.0).min(46.0) }) as f32
         };
         let n = 128;
-        let b = bake(&f, anchor(40.575, -111.625), n).unwrap();
+        let b = bake(&f, &|_, _| 1.0, anchor(40.575, -111.625), n).unwrap();
         let at = |y: f64, c: usize| b[(((y / STEP_M) as usize + n / 2) * n + n / 2) * 4 + c];
         assert!(at(102.0, 0) > 170, "wall rock {}", at(102.0, 0));
         assert!(at(48.0, 1) > 150, "apron talus {}", at(48.0, 1));
@@ -328,13 +529,41 @@ mod tests {
     fn islands_agree_where_windows_overlap_and_stop_at_the_treeline() {
         let f = |lat: f64, _: f64| 2_900.0 + (lat - 40.57) * M_PER_DEG * 0.4;
         let dry = |_: f64, _: f64, _: f64| false;
-        let a = islands(&f, &dry, 40.572, -111.62, 400.0);
-        let b = islands(&f, &dry, 40.573, -111.62, 400.0);
+        let a = islands(&f, &|_, _| 0.6, &dry, 40.572, -111.62, 400.0);
+        let b = islands(&f, &|_, _| 0.6, &dry, 40.573, -111.62, 400.0);
         assert!(a.len() > 200, "{}", a.len());
         let near = |t: &&IslandTree| (t.lat - 40.5725).abs() * M_PER_DEG < 150.0 && (t.lon + 111.62).abs() * M_PER_DEG < 150.0;
         let (x, y): (Vec<_>, Vec<_>) = (a.iter().filter(near).collect(), b.iter().filter(near).collect());
         assert_eq!(x, y);
-        let tall = |h0: f64| islands(&move |_, _| h0, &dry, 40.57, -111.62, 10.0).len();
+        let tall = |h0: f64| islands(&move |_, _| h0, &|_, _| 1.0, &dry, 40.57, -111.62, 10.0).len();
         assert_eq!(tall(3_400.0), 0);
+    }
+
+    #[test]
+    fn snow_season_has_no_jump() {
+        for d in 1..=365 {
+            let step = snow_threshold(d as f64 + 1.0) - snow_threshold(d as f64);
+            assert!(step.abs() < 0.02, "day {d}: {step}");
+        }
+        assert!(snow_threshold(330.0) < snow_threshold(241.0) && snow_threshold(166.0) < snow_threshold(202.0));
+    }
+
+    #[test]
+    fn crown_cover_tells_forest_from_meadow_rock_and_water() {
+        assert!(wood_share([0.049, 0.050, 0.026]) > 0.9);
+        assert!(wood_share([0.051, 0.064, 0.031]) < 0.15);
+        assert!((0.1..0.5).contains(&wood_share([0.086, 0.083, 0.048])));
+        assert_eq!(wood_share([0.164, 0.137, 0.091]), 0.0);
+        assert_eq!(wood_share([0.040, 0.060, 0.055]), 0.0);
+    }
+
+    #[test]
+    fn willows_stand_on_wet_turf_only() {
+        let flat = |_: f64, _: f64| 2_950.0;
+        let dry = |_: f64, _: f64, _: f64| false;
+        let grow = |slab: f32, lush: f32| willows(&flat, &move |_, _, _, _| Mix { w: 1.0, slab, lush, ..Default::default() }, &dry, 40.572, -111.62, 200.0).len();
+        assert!(grow(0.0, 1.0) > 300, "{}", grow(0.0, 1.0));
+        assert_eq!(grow(1.0, 1.0), 0);
+        assert_eq!(grow(0.0, 0.3), 0);
     }
 }
