@@ -245,12 +245,12 @@ fn wanted_cells(c: [i32; 2], held: &[Option<[i32; 2]>], mut can: impl FnMut([i32
     v
 }
 
-/// Whether every cell that tile `t` of level `l` reads (one texel past its edge) is held.
+/// Whether every cell that tile `t` of level `l` reads (a straw past its edge) is held.
 fn past_known(l: usize, t: [i32; 2], held: &[Option<[i32; 2]>]) -> bool {
     let side = i64::from(TILE) << l;
     let span = |a: usize| {
-        let lo = i64::from(t[a]) * side - 2 * i64::from(TEXEL_UNITS);
-        (lo.div_euclid(i64::from(CELL_UNITS)) as i32, (lo + side + 4 * i64::from(TEXEL_UNITS)).div_euclid(i64::from(CELL_UNITS)) as i32)
+        let lo = i64::from(t[a]) * side - 8 * i64::from(TEXEL_UNITS);
+        (lo.div_euclid(i64::from(CELL_UNITS)) as i32, (lo + side + 16 * i64::from(TEXEL_UNITS)).div_euclid(i64::from(CELL_UNITS)) as i32)
     };
     let (x, y) = (span(0), span(1));
     (y.0..=y.1).all(|j| (x.0..=x.1).all(|i| held[hist_slot([i, j])] == Some([i, j])))

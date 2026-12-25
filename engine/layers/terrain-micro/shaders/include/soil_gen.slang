@@ -198,18 +198,26 @@ float s_paw(float2 q)    // coyote: one pad, four toes, 6.5 cm long
 }
 
 // Straw, leaf bits and twigs: thin raised rods, one per cell and layer.
-// along: the way it was laid (ADR 0182), longer the surer; zero: any way.
-void s_straw(int2 p, uint k, uint salt, float share, float thick, float t, inout Ground g, float bed, float2 along)
+// laid: 0, or 1 over the litter here (ADR 0182). Then the straw lies the way the history left it, and
+// is there or not as a whole: both are read once, at the middle of its cell.
+void s_straw(int2 p, uint k, uint salt, float share, float thick, float t, inout Ground g, float bed, float laid)
 {
     float2 f;
     int2 c = s_cell(p + int2(int(salt * 977u & 1023u), int(salt * 577u & 1023u)), k, f);
     uint h = s_hash(c, salt);
-    if (s_u(h) < share)
+    float own = share;
+    float3 way = float3(0.0);          // xy: how it was laid, longer the surer; z: litter there
+    if (laid > 0.0 && s_u(h) < 3.0 * share)
+    {
+        way = gh_laid(((c << int2(int(k))) + (1 << (int(k) - 1))) - int2(int(salt * 977u & 1023u), int(salt * 577u & 1023u)));
+        own = share * way.z * laid;
+    }
+    if (s_u(h) < own)
     {
         uint g1 = s_mix(h ^ 0x165667B1u);
         float span = float(1u << k) * UNIT;
         float az = 3.1415927 * s_b(h, 0u);
-        if (dot(along, along) > s_b(h, 3u) * s_b(h, 3u)) az = atan2(along.y, along.x) + 1.1 * (s_b(h, 0u) - 0.5);
+        if (dot(way.xy, way.xy) > s_b(h, 3u) * s_b(h, 3u)) az = atan2(way.y, way.x) + 1.6 * (s_b(h, 0u) - 0.5);
         float2 a = float2(cos(az), sin(az));
         float len = 0.10 + 0.36 * s_b(h, 1u);
         float2 x = f - 0.5 - (0.48 - len) * (2.0 * float2(s_b(g1, 0u), s_b(g1, 1u)) - 1.0);
@@ -575,26 +583,26 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed, History w)
         float kp = 1.0 - smoothstep(0.0030, 0.0080, t);
         float kp2 = 1.0 - smoothstep(0.004, 0.010, t);
         float mean_cover = 0.30 * lit;
-        float2 way = w.along;
         g.rgb = lerp(g.rgb, float3(0.215, 0.165, 0.105), mean_cover * (1.0 - kp));
         if (kp2 > 0.0)
         {
             float b2 = h;
+            float laid = w.on ? 1.0 / max(w.litter, 0.15) : 0.0;
             // lengths from 1 to 11 cm
-            s_straw(p, 5u, seed ^ 0xC001u, kp * 0.40 * lit, 0.7, t, g, b2, w.along);
-            for (uint i = 0u; i < 2u; i++) s_straw(p, 6u, seed ^ (0xC101u + i * 0x11u), kp * 0.60 * lit, 0.8, t, g, b2, w.along);
-            for (uint i = 0u; i < 4u; i++) s_straw(p, 7u, seed ^ (0xC201u + i * 0x11u), kp * 0.75 * lit, 1.0, t, g, b2, w.along);
-            for (uint i = 0u; i < 4u; i++) s_straw(p, 8u, seed ^ (0xC401u + i * 0x11u), kp * 0.60 * lit, 1.2, t, g, b2, w.along);
+            s_straw(p, 5u, seed ^ 0xC001u, kp * 0.40 * lit, 0.7, t, g, b2, laid);
+            for (uint i = 0u; i < 2u; i++) s_straw(p, 6u, seed ^ (0xC101u + i * 0x11u), kp * 0.60 * lit, 0.8, t, g, b2, laid);
+            for (uint i = 0u; i < 4u; i++) s_straw(p, 7u, seed ^ (0xC201u + i * 0x11u), kp * 0.75 * lit, 1.0, t, g, b2, laid);
+            for (uint i = 0u; i < 4u; i++) s_straw(p, 8u, seed ^ (0xC401u + i * 0x11u), kp * 0.60 * lit, 1.2, t, g, b2, laid);
             if (w.on)
             {
                 // heaps are mats of many stems; long dead stems, seed husks
-                for (uint i = 0u; i < 7u; i++) s_straw(p, 7u - (i & 1u), seed ^ (0xC501u + i * 0x11u), kp * heap, 0.9, t, g, b2 + 0.0004 * float(i), way);
-                for (uint i = 0u; i < 3u; i++) s_straw(p, 8u, seed ^ (0xC601u + i * 0x11u), kp * heap, 1.1, t, g, b2 + 0.001 * float(i), way);
-                for (uint i = 0u; i < 2u; i++) s_straw(p, 9u, seed ^ (0xC701u + i * 0x11u), kp2 * 0.5 * lit, 1.45, t, g, b2 + 0.002, way);
-                for (uint i = 0u; i < 2u; i++) s_straw(p, 4u, seed ^ (0xC801u + i * 0x11u), kp * 0.45 * lit * hollow, 1.45, t, g, b2, float2(0.0));
+                for (uint i = 0u; i < 7u; i++) s_straw(p, 7u - (i & 1u), seed ^ (0xC501u + i * 0x11u), kp * heap, 0.9, t, g, b2 + 0.0004 * float(i), laid);
+                for (uint i = 0u; i < 3u; i++) s_straw(p, 8u, seed ^ (0xC601u + i * 0x11u), kp * heap, 1.1, t, g, b2 + 0.001 * float(i), laid);
+                for (uint i = 0u; i < 2u; i++) s_straw(p, 9u, seed ^ (0xC701u + i * 0x11u), kp2 * 0.5 * lit, 1.45, t, g, b2 + 0.002, laid);
+                for (uint i = 0u; i < 2u; i++) s_straw(p, 4u, seed ^ (0xC801u + i * 0x11u), kp * 0.45 * lit * hollow, 1.45, t, g, b2, 0.0);
             }
             // twigs, where the soil is dark enough to have grown shrubs
-            for (uint i = 0u; i < 2u; i++) s_straw(p, 8u, seed ^ (0xC301u + i * 0x11u), kp2 * 0.45 * lit * saturate(2.5 * om), 3.0, t, g, b2, w.along);
+            for (uint i = 0u; i < 2u; i++) s_straw(p, 8u, seed ^ (0xC301u + i * 0x11u), kp2 * 0.45 * lit * saturate(2.5 * om), 3.0, t, g, b2, laid);
         }
     }
 

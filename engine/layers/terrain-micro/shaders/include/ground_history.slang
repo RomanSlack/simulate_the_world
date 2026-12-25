@@ -91,10 +91,9 @@ struct History
     float stone, litter, water;
     float still;     // 0 everything moved here .. 1 nothing did
     float stands;    // 0..1 a stem base or a cobble
-    float2 along;    // which way straw lies, longer the surer
     bool on;         // false: no history, the generator's own patches
 };
-History gh_none() { History w; w.h = 0.0; w.stone = 1.0; w.litter = 1.0; w.water = 1.0; w.still = 0.5; w.stands = 0.0; w.along = float2(0.0); w.on = false; return w; }
+History gh_none() { History w; w.h = 0.0; w.stone = 1.0; w.litter = 1.0; w.water = 1.0; w.still = 0.5; w.stands = 0.0; w.on = false; return w; }
 
 // x: bed + 32768, stone / 32 << 16, litter / 32 << 24.  y: water / 32, movement / 128 << 8, stands << 16
 uint2 gh_pack(int4 s)

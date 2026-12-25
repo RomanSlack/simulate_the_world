@@ -145,17 +145,26 @@ void hist_store(uint3 id : SV_DispatchThreadID)
     hist_w.Store(uint2(at), gh_pack(state[(int(id.z) * GH_SIDE + t.y + GH_RIM) * GH_SIDE + t.x + GH_RIM]));
 }
 
+// How litter was laid at p: along the edge of its heap (longer the steeper), and how much (1 = mean).
+float litter_at(int2 c) { int side = HIST_CELLS * GH_CORE; return float(hist.Load(int3(((c % side) + side) % side, 0)).x >> 24) / 32.0; }
+float3 gh_laid(int2 p)
+{
+    int2 c = p >> int2(6);
+    float e = litter_at(c + int2(1, 0)), w = litter_at(c - int2(1, 0)), n = litter_at(c + int2(0, 1)), s = litter_at(c - int2(0, 1));
+    float2 g = 0.5 * float2(e - w, n - s);
+    float steep = length(g);
+    return float3(steep > 1e-4 ? float2(-g.y, g.x) / steep * saturate(2.5 * steep) : float2(0.0), 0.25 * (e + w + n + s));
+}
+
 // The history at p, through a quadratic B-spline: its means stay, its texels do not show.
 History hist_at(int2 p)
 {
     int2 c = p >> int2(6);
     float2 f = (float2(p & int2(63)) + 0.5) / 64.0;
     float2 w[3] = { 0.5 * (1.0 - f) * (1.0 - f), 0.75 - (f - 0.5) * (f - 0.5), 0.5 * f * f };
-    float2 d[3] = { f - 1.0, 1.0 - 2.0 * f, f };
     History h = gh_none();
     h.stone = 0.0; h.litter = 0.0; h.water = 0.0;
     float moved = 0.0;
-    float2 grad = float2(0.0);
     int side = HIST_CELLS * GH_CORE;
     for (int k = 0; k < 9; k++)
     {
@@ -170,11 +179,8 @@ History hist_at(int2 p)
         h.water += ww * float(v.y & 255u) / 40.0;
         moved += ww * float((v.y >> 8) & 255u) * 128.0;
         h.stands += ww * float((v.y >> 16) & 255u) / 255.0;
-        grad += l * float2(d[o.x].x * w[o.y].y, w[o.x].x * d[o.y].y);
     }
     h.still = saturate(1.15 - moved / 7000.0);
-    float steep = length(grad);
-    h.along = steep > 1e-4 ? float2(-grad.y, grad.x) / steep * saturate(2.5 * steep) : float2(0.0);
     h.on = true;
     return h;
 }
