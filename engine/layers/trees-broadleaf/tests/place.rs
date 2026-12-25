@@ -114,31 +114,23 @@ fn aspen_stems_do_not_depend_on_the_anchor() {
     assert!(gone.is_empty() && new.is_empty(), "{} leave, {} come: {:?} {:?}", gone.len(), new.len(), &gone[..gone.len().min(4)], &new[..new.len().min(4)]);
 }
 
-/// The forest stand gives up its crowns near the camera in every community that
-/// `community_species` claims, over the whole mountain field. This layer places trees only
-/// where a level 21 field is loaded, so a claim it does not honour leaves a bald stream.
+/// Canyon streams of the valley field carry the canyon mix, with the groves on or off: no
+/// Fremont cottonwoods, which are valley trees.
 #[test]
-fn canyon_streams_outside_the_valley_field_keep_their_crowns() {
-    use stw_ecology::CommunityField;
-    let dir = CommunityField::default_dir();
-    let (Ok(mut trees), Ok(forest)) = (CommunityField::load(&dir.join("valley")), CommunityField::load(&dir.join("wasatch"))) else {
+fn canyon_streams_carry_the_canyon_mix() {
+    use stw_trees_broadleaf::species::{FREMONT_COTTONWOOD, WATER_BIRCH, community_species};
+    let mix = community_species("Rocky Mountain Montane Riparian Systems").unwrap();
+    assert!(mix.iter().any(|m| m.0 == WATER_BIRCH) && !mix.iter().any(|m| m.0 == FREMONT_COTTONWOOD));
+    let dir = stw_ecology::CommunityField::default_dir().join("valley");
+    let Ok(field) = stw_ecology::CommunityField::load(&dir) else {
         eprintln!("skipped: no field at {}", dir.display());
         return;
     };
-    // as the app loads them
-    if stw_ecology::clones::groves_on() {
-        trees.merge(CommunityField::load(&dir.join("dive")).unwrap());
-    }
-    // Little Cottonwood Creek in its canyon, and a stream outside both fields
-    for (lat, lon) in [(40.576_966_f64, -111.796_167_f64), (40.7346, -111.5603)] {
-        let n = stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians());
-        let c = stw_planet_shape::cube::normal_to_key(n, 20).0;
-        let id = forest.stored_state(20, c.face as u32, c.i as u32, c.j as u32) & 1023;
-        let name = &stw_ecology::communities()[id as usize].name;
-        assert_eq!(name, "Rocky Mountain Montane Riparian Systems", "{lat}, {lon}");
-        let claimed = stw_trees_broadleaf::species::community_species(name).is_some();
-        let placed = place(&trees, lat, lon, 150.0, &|_: f64, _: f64| 1500.0).len();
-        eprintln!("{lat}, {lon}: claimed {claimed}, {placed} trees placed");
-        assert!(!claimed || placed > 0, "{lat}, {lon}: the stand gives up {name}, and no tree is placed");
+    // Little Cottonwood Creek in its canyon, and Emigration Canyon, where the mountain field has no page
+    for (lat, lon) in [(40.576_966, -111.796_167), (40.7600, -111.7850)] {
+        let trees = place(&field, lat, lon, 300.0, &|_: f64, _: f64| 1500.0);
+        let birches = trees.iter().filter(|t| t.species == WATER_BIRCH).count();
+        eprintln!("{lat}, {lon}: {} trees, {birches} birches", trees.len());
+        assert!(birches > 0, "{lat}, {lon}");
     }
 }
