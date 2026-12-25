@@ -9,7 +9,7 @@
 set -uo pipefail
 OUT=$(realpath -m "$1"); SET=$2; shift 2; mkdir -p "$OUT"
 export CARGO_TARGET_DIR=${NIGHT_TARGET:-/root/target/night-x} CARGO_BUILD_JOBS=4
-[ "${NOBUILD:-0}" = 1 ] || cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A12
+[ "${NOBUILD:-0}" = 1 ] || cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A12 || [ "${PIPESTATUS[0]}" = 0 ] || exit 1
 P=40.701214,-111.858794
 D=2012-06-26T
 EVE="02:45 02:55 03:03 03:08 03:14 03:20 03:27 03:34 03:42 03:50 04:00 04:10 04:25 04:45"
@@ -40,7 +40,7 @@ PY
 L=(); [ "$LAPSE" = - ] || L=(--time-lapse "$LAPSE")
 for try in 1 2 3 4; do  # the shared GPU runs out of memory now and then
   tools/gpu-lock --shared timeout 300 "${STW_BIN:-$CARGO_TARGET_DIR/release/stw}" --headless --no-hud --shots "$SHOTS" "${L[@]}" --utc "$UTC" --warm "${WARM:-120}" --size "$SIZE" \
-    --clouds --trees --grass --shrubs --rock --forest --materials analytic $F --shots-dir "$D0" "$@" > "$D0/log.txt" 2>&1 && break
+    ${CLOUDS---clouds} --trees --grass --shrubs --rock --forest --materials analytic $F --shots-dir "$D0" "$@" > "$D0/log.txt" 2>&1 && break
   tail -2 "$D0/log.txt" | cut -c1-200; sleep $((RANDOM % 10 + 5))
 done
 python3 - "$OUT" "$SET" $(echo $T | tr ' ' '\n' | sort) <<'PY'
