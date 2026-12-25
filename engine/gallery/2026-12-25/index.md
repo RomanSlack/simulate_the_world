@@ -80,3 +80,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `slopes-b2-01-air-domes.jpg`: live engine, RTX 4090, `--warm 120`. Olympus domes: old ground, soil table (ADR 0172), first lane's cover pass. The table frays the rock edge but leaves a flat yellow-green ring; blind reviews prefer the first lane.
+- `slopes-b2-02-vv014-slopes.jpg`: same three programs on vv014's lower slopes. Table better than the old ground (narrowly), behind the first lane (brown patches lower left).
