@@ -121,6 +121,7 @@ float3 gnoise(float2 x, uint s, int wrap_x = -1)
 // travel time stretches 2.6 times over a lip and reads as strands), cut by a soft threshold that keeps that share whatever the footprint has averaged away.
 // The x axis is travel time, an integer number of periods in the 2048 s clock.
 static const float GNOISE_SD = 0.216;
+static const float GNOISE_MSS = 0.78; // variance of the gradient, both axes
 
 float foam_weight(float mean_a) { return saturate(0.30 + 0.68 * sqrt(mean_a)); }
 
@@ -444,10 +445,14 @@ float4 fs_rivers(VsOut i) : SV_Target0
         s.coverage *= lerp(1.0, immersion, resolvedBank);
     }
 
-    // Slope budget: total from river_at (placeholder until fitted), resolved parts subtracted.
+    // Slope budget: total from river_at (placeholder until fitted), less what the waves below
+    // draw when all are resolved; `lost` is the drawn variance the footprint has averaged away.
+    // It moves into the BRDF, so glint and mirror keep their width at any distance (ADR 0010;
+    // twin: tools/agree_forms.py, test slope_variance_survives_the_footprint).
     float sv_total = (s.s_up + s.s_cross) * lerp(1.0, lerp(0.75, 1.6, rough), seen);
     float2 slope = 0.0; // resolved slopes in plane axes
     float resolved = 0.0;
+    float lost = 0.0;
     // 1. Standing waves, locked to the bed: l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al.
     // 2021, Eq. 6) with the segment's section means. Never scale the km-sized plane coordinate
     // by a length that varies in space: neighbouring pixels land thousands of periods apart
@@ -468,7 +473,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float env = saturate(0.48 + 1.6 * mod.x) * (0.28 + 0.72 * agitation);
         env *= lerp(1.0, lerp(0.3, 1.1, rough) + 0.8 * bf.brk * exp(-0.5 * bf.x / bf.roller), seen);
         slope += keep * amp * env * cos(ph) * fdir;
-        resolved += keep * 0.5 * amp * amp * env * env;
+        float drawn = 0.5 * amp * amp * env * env;
+        resolved += drawn;
+        lost += drawn * (1.0 - keep * keep);
     }
     // 2. Short waves and boils advected with the flow, three octaves (0.6, 0.18 and 0.054 m)
     // sharing the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.5 / 0.25 / 0.25; 2.2 cm bubbles below ruffle it further.
@@ -477,6 +484,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float boil = 0.0;
     float smallPacket = 0.;
     float2 smallWave = 0.;
+    float smallKeep = 0.;
     float3 fineWave = 0.;
     float fineKeep = 0.;
     float lam_t = 0.6;
@@ -487,7 +495,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.5 : 0.25)) * saturate(speed / 0.5);
         // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
         float3 packet = keep > 0.0 ? keep * flow_wave(surface_q, s.velocity, lam_t, t, 11u + 2u * o) : 0.0;
-        if (o == 1u) { smallPacket = packet.x; smallWave = packet.yz; }
+        if (o == 1u) { smallPacket = packet.x; smallWave = packet.yz; smallKeep = keep; }
         if (o == 2u) { fineWave = packet; fineKeep = keep; }
         float2 wave = packet.yz;
         if (o < 2u)
@@ -495,8 +503,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
             boil += packet.x * (o == 0u ? 1.0 : 0.48);
             eddy += (o == 0u ? 0.073 : 0.019) * wave;
         }
-        slope += amp * wave * (1.0 + 1.25 * agitation);
-        resolved += keep * 0.25 * amp * amp;
+        float lift = amp * (1.0 + 1.25 * agitation);
+        slope += lift * wave;
+        resolved += 0.25 * amp * amp;
+        lost += GNOISE_MSS * lift * lift * (1.0 - keep * keep);
         lam_t *= 0.3;
     }
     float2 drift = float2(dot(eddy, fcross), -dot(eddy, fdir));
@@ -527,7 +537,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float3 bubbles = grain_fade * fineWave.xyz;
     float ripple = saturate(speed / 0.5);
     slope += 0.05 * ripple * fizz.yz;
-    resolved += 0.0020 * ripple * ripple * fizz_keep * fizz_keep;
+    resolved += 0.0020 * ripple * ripple;
+    lost += 0.0020 * ripple * ripple * (1.0 - fizz_keep * fizz_keep);
     // Two causes of foam: the jump at the toe of a lip (bedform.slang), and the placed stones,
     // whose bows and wakes gather it and leave clearer tongues between (by eye, UNVERIFIED).
     float gate = lerp(1.0, .25 + 1.6 * saturate(wake.x + wake.z), stones);
@@ -603,8 +614,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     if (stone) aer *= smoothstep(.02, .22, clearance);
     // Tilt the local plane toward the bed on chutes.
     slope -= fdir * clamp(s.grade, 0.0, 2.5);
-    slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
-    float sv = max(sv_total - resolved, 1e-3) + (0.004 + 0.012 * rough * seen) * agitation;
+    float heap = 0.12 * agitation + 0.42 * aer;
+    slope += heap * (froth.x * fdir + froth.y * fcross);
+    float bubbleKeep = grain_fade * fineKeep;
+    lost += GNOISE_MSS * heap * heap * dot(float3(0.176, 0.16, 0.09), 1.0 - float3(smallKeep * smallKeep, bubbleKeep * bubbleKeep, fizz_keep * fizz_keep));
+    float sv = max(sv_total - resolved, 1e-3) + lost + (0.004 + 0.012 * rough * seen) * agitation;
     float3 s2 = float3(0.5 * sv, 0.5 * sv, 0.0);
 
     // Normal from the resolved slopes (plane axes -> local east/north).
@@ -712,7 +726,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float bed_w = lerp(bed_t, 0.0, aer) * ao;
     float coarse = s.bed == 1u || s.bed == 2u ? 1.0 : (s.bed == 3u ? 0.46 : 0.0);
     float show = coarse * (1.0 - chute) * smoothstep(0.02, 0.09, depth)
-        * (1.0 - smoothstep(0.42, 1.1, depth)) * (1.0 - smoothstep(0.014, 0.042, fp.major));
+        * (1.0 - smoothstep(0.42, 1.1, depth));
     if (!stone && show > 0.0 && bed_w > 0.004)
     {
         float3 ray = refract(-vw, m, 1.0 / n_w) - refract(-vw, n, 1.0 / n_w);
@@ -722,7 +736,13 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float2 uv_bed = bed / 0.137 + 0.235 * float2(-warp.y, warp.x);
         float3 sun_dir = float3(dot(lw, river_frame.east.xyz), dot(lw, river_frame.north.xyz), cl);
         // Diatoms and algae coat stones that stay under water golden brown.
-        float3 gravel = cobble_light(uv_bed, e_sun, e_sky, sun_dir, cl, fp.major / 0.137) * float3(1.08, 0.88, 0.50);
+        // Stones too small to see keep the light they return: the dry ground alone is a fifth
+        // brighter, and creeks jumped where the stones faded out.
+        float gone = smoothstep(0.014, 0.042, fp.major);
+        float3 gravel = float3(0.0716, 0.0602, 0.0411) * (0.86 * cl * e_sun + 0.78 * e_sky) / 3.14159265;
+        if (gone < 1.0)
+            gravel = lerp(cobble_light(uv_bed, e_sun, e_sky, sun_dir, cl, fp.major / 0.137), gravel, gone);
+        gravel *= float3(1.08, 0.88, 0.50);
         float blend = 0.7 * show;
         rad += blend * (1.0 - f) * (1.0 - aer) * ao * tr * gravel;
         bed_w *= 1.0 - blend;

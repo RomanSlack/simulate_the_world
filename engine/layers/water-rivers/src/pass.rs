@@ -903,6 +903,70 @@ mod tests {
         }
     }
 
+    fn hash3(x: i64, y: i64, s: u32) -> u32 {
+        let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ s.wrapping_add(0x9e37_79b9).wrapping_mul(0xcb1a_b31f);
+        h ^= h >> 16;
+        h = h.wrapping_mul(0x7feb_352d);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x846c_a68b);
+        h ^ (h >> 16)
+    }
+
+    /// Gradient of `gnoise` in shaders/rivers.slang.
+    fn gnoise_grad(x: f64, y: f64, s: u32) -> [f64; 2] {
+        let (ix, iy) = (x.floor(), y.floor());
+        let (fx, fy) = (x - ix, y - iy);
+        let q = |f: f64| f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        let dq = |f: f64| 30.0 * f * f * (f * (f - 2.0) + 1.0);
+        let (ux, uy) = (q(fx), q(fy));
+        let c: [[f64; 3]; 4] = std::array::from_fn(|k| {
+            let (ox, oy) = ((k & 1) as f64, (k >> 1) as f64);
+            let a = f64::from(hash3((ix + ox) as i64, (iy + oy) as i64, s) & 0xffff) / 65536.0 * std::f64::consts::TAU;
+            [a.cos(), a.sin(), a.cos() * (fx - ox) + a.sin() * (fy - oy)]
+        });
+        let mix = |i: usize| (c[0][i] * (1.0 - ux) + c[1][i] * ux) * (1.0 - uy) + (c[2][i] * (1.0 - ux) + c[3][i] * ux) * uy;
+        let e = c[0][2] - c[1][2] - c[2][2] + c[3][2];
+        [mix(0) + dq(fx) * (uy * e + c[1][2] - c[0][2]), mix(1) + dq(fy) * (ux * e + c[2][2] - c[0][2])]
+    }
+
+    /// Twin of the short-wave rows of fs_rivers: slopes drawn at footprint `foot` plus the
+    /// roughness left must have one variance at every distance. Booking the waves at a third of
+    /// what they draw and dropping the rest made distant rapids 4 times too smooth.
+    #[test]
+    fn slope_variance_survives_the_footprint() {
+        let shader = include_str!("../shaders/rivers.slang");
+        let at = shader.find("GNOISE_MSS = ").expect("GNOISE_MSS") + "GNOISE_MSS = ".len();
+        let mss: f64 = shader[at..].split(';').next().unwrap().parse().unwrap();
+        let (ripple, agitation) = (0.96f64, 0.6f64);
+        let total = |foot: f64| {
+            let (mut drawn, mut booked, mut lost) = (0.0, 0.0, 0.0);
+            let mut lam = 0.6;
+            for (o, share) in [0.5f64, 0.25, 0.25].into_iter().enumerate() {
+                let keep = ((lam / foot - 2.0) * 0.5).clamp(0.0, 1.0);
+                let amp = (0.008 * share).sqrt() * ripple;
+                let lift = amp * (1.0 + 1.25 * agitation);
+                let n = 20_000;
+                drawn += (0..n)
+                    .map(|i| {
+                        let (x, y) = (f64::from(i) * 0.754_877_666 % 900.0, f64::from(i) * 0.569_840_291 % 900.0);
+                        let g = gnoise_grad(x, y, 11 + 2 * o as u32);
+                        (keep * lift).powi(2) * (g[0] * g[0] + g[1] * g[1])
+                    })
+                    .sum::<f64>()
+                    / f64::from(n);
+                booked += 0.25 * amp * amp;
+                lost += mss * lift * lift * (1.0 - keep * keep);
+                lam *= 0.3;
+            }
+            drawn + (0.0098 - booked).max(1e-3) + lost
+        };
+        let near = total(0.001);
+        for foot in [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 5.0] {
+            let v = total(foot);
+            assert!((v / near - 1.0).abs() < 0.05, "footprint {foot} m: slope variance {v:.4}, near {near:.4}");
+        }
+    }
+
     #[test]
     fn transport_integrates_speed_and_preserves_bed_across_wrap() {
         let segment = |start: f32, length: f32, speed: f32| {
