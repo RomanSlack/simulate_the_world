@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Camera paths of the motion set (bench/motion/README.md).
-  make_paths.py probe OUT        writes OUT/probe.path.toml and OUT/shots.txt (one hover per ground point)
-  make_paths.py bake OUT/log.txt reads the ground heights from stw's shot log and writes the paths here
+  make_paths.py probe OUT [clip ...]        writes OUT/probe.path.toml and OUT/shots.txt (one hover per ground point)
+  make_paths.py bake OUT/log.txt [clip ...] reads the ground heights from stw's shot log and writes the paths here
 Ground heights are the engine's own (height minus distance), so the eye follows the terrain drawn."""
 import math, re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OWNER = (40.701214, -111.858794)
+OAK, WOODS = (40.6700, -111.7900), (40.603650, -111.690800)  # shrubs lane's oak slope, scout-understory's conifers
 
 
 def move(p, heading, d):
@@ -23,6 +24,8 @@ PTS = {
     "walk": [move(OWNER, 156, d) for d in range(0, 21)],
     "strafe": [move(OWNER, 290, d) for d in range(0, 17)],
     "ridge": [move(RIDGE0, RIDGE_H, d) for d in range(-50, 1301, 25)],
+    "brush": [move(OAK, 110, d) for d in range(0, 181, 5)],
+    "woods": [move(WOODS, 20, d) for d in range(0, 26)],
 }
 
 
@@ -34,10 +37,12 @@ def write(path, name, desc, keys):
 
 
 def main():
+    for k in [k for k in PTS if sys.argv[3:] and k not in sys.argv[3:]]:
+        del PTS[k]
     if sys.argv[1] == "probe":
         out = Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
-        pts = [p for v in PTS.values() for p in v]
-        write(out / "probe.path.toml", "probe", "ground heights", [(i * 1.0, p, 3600.0 if i >= 38 else 1330.0, 0, -60, 40) for i, p in enumerate(pts)])
+        pts = [(p, 1330.0 if k in ("walk", "strafe") else 3600.0) for k, v in PTS.items() for p in v]
+        write(out / "probe.path.toml", "probe", "ground heights", [(i * 1.0, p, h, 0, -60, 40) for i, (p, h) in enumerate(pts)])
         (out / "shots.txt").write_text(",".join(str(i * 100) for i in range(len(pts))))
         return
     g = {int(f) // 100: float(h) - float(d) for f, h, d in re.findall(r"stw: shot (\d+) -> \S+ \(height ([\d.]+) m, d ([\d.]+) m", Path(sys.argv[2]).read_text())}
@@ -45,6 +50,12 @@ def main():
     for k, v in PTS.items():
         G[k] = [g[i + j] for j in range(len(v))]; i += len(v)
     lerp = lambda k, x: G[k][int(x)] + (G[k][min(int(x) + 1, len(G[k]) - 1)] - G[k][int(x)]) * (x % 1)
+    if "brush" in G:  # 12 m/s, 45 m over the oak: crowns pass their hand-over distance (160 to 110 m) all the time
+        write(HERE / "brush.path.toml", "motion-brush", "Low flight over Gambel oak at 12 m/s, 45 m above the ground", [(k / 4, move(OAK, 110, 3.0 * k), lerp("brush", 0.6 * k) + 45.0, 110, -20.0, 45) for k in range(0, 57)])
+    if "woods" in G:  # a jog between conifers: needles change to shoot quads at 17 to 24 m
+        write(HERE / "woods.path.toml", "motion-woods", "Jog at 3.5 m/s among conifers, eye 1.7 m", [(k / 10, move(WOODS, 20, 0.35 * k), lerp("woods", 0.35 * k) + 1.7, 20, 2.0, 50) for k in range(0, 71)])
+    if "walk" not in G:
+        return
     # walk: stand 0.5 s, jog 3.5 m/s for 2.5 s, turn 180 deg in 0.75 s (240 deg/s) while jogging, look back, turn again
     keys = []; hd = lambda t: 156 + 180 * min(max((t - 3.0) / 0.75, 0), 1) + 180 * min(max((t - 5.0) / 0.75, 0), 1)
     dist = lambda t: 3.5 * min(max(t - 0.5, 0), 5.0)
