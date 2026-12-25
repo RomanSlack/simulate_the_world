@@ -43,3 +43,26 @@ fn bark_of_a_leafless_crown_is_not_shaded_by_leaves() {
         assert!(near(k[0]) && k[1] == 0.0 && k[2] == 0.0 && near(k[3]), "{k:?} for {}", a.k_ext);
     }
 }
+
+/// Leaf sizes change continuously up to the full count and the leaf area stays. Before the fix a
+/// fifth of the leaves jumped from an average third of their area to all of it at the last step.
+#[test]
+fn leaves_do_not_pop_at_the_full_count() {
+    let src = include_str!("../shaders/leaves.slang");
+    // Length factor of 1000 leaves at two counts one leaf in 2000 apart, over the whole range.
+    let v = run(src, "leaf_lod", "for (int i = 50; i <= 1999; i++) { float worst = 0, sum = 0; for (int r = 0; r < 1000; r++) {
+        float2 a = leaf_lod(r, i * .5f, 1000), b = leaf_lod(r, (i + 1) * .5f, 1000);
+        float la = r < i * .5f ? a.x * sqrtf(a.y) : 0, lb = r < (i + 1) * .5f ? b.x * sqrtf(b.y) : 0;
+        worst += (la - lb) * (la - lb); sum += lb * lb; }
+        printf(\"%g\\n%g\\n\", sqrtf(worst / 1000), sum / 1000); }");
+    let (mut jump, mut area) = (0f32, 0f32);
+    for (n, s) in v.chunks(2).enumerate() {
+        // Below 100 leaves one leaf is already a step of a percent.
+        if n > 150 {
+            jump = jump.max(s[0]);
+            area = area.max((s[1] - 1.0).abs());
+        }
+    }
+    eprintln!("largest change of leaf length (rms) {jump:.4}, of leaf area {area:.4}");
+    assert!(jump < 0.05 && area < 0.02, "rms length jump {jump}, area error {area}");
+}
