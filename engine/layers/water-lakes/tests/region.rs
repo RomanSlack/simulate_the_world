@@ -178,3 +178,46 @@ fn low_ground_behind_a_bank_joins_the_lake() {
     assert_eq!((r.body[7], r.body[8], r.body[9]), (1, 7, 0));
     const { assert!(JOIN_TEXELS < 23) };
 }
+
+/// Water of the salt lake that ends at a raster texel's border instead of at the ground, in
+/// metres of border: 90 m stairs in the picture. Before and after `join_basins`, over the
+/// terrain the engine draws. Skipped without the terrain pages.
+#[test]
+fn the_salt_lake_does_not_end_at_texel_borders() {
+    let (Some(mut r), Ok(t)) = (region(), stw_terrain::Terrain::open_default()) else {
+        eprintln!("skipped: no lake region or terrain");
+        return;
+    };
+    let height = |la: f64, lo: f64| t.height_at(la, lo, 19).0;
+    let cut_m = |r: &Region| -> f64 {
+        let gsl = r.body(1).unwrap();
+        let edge = |k: usize, south: bool| {
+            let (x, y) = ((k % r.cols) as f64, (k / r.cols) as f64);
+            let wet = (0..6).filter(|s| {
+                let f = (*s as f64 + 0.5) / 6.0;
+                let (a, b) = if south { (x + f, y + 1.0) } else { (x + 1.0, y + f) };
+                let (la, lo) = (r.north - b * r.step_deg, r.west + a * r.step_deg);
+                height(la, lo) < gsl.surface_h(la, lo, r.month)
+            });
+            wet.count() as f64 / 6.0 * r.step_deg * 111_195.0 * if south { 0.757 } else { 1.0 }
+        };
+        let mut sum = 0.0;
+        for k in 0..r.cols * (r.rows - 1) {
+            for (n, south) in [(k + 1, false), (k + r.cols, true)] {
+                if (south || k % r.cols + 1 < r.cols) && (r.body[k] == 1) != (r.body[n] == 1) && r.body[k].min(r.body[n]) == 0 {
+                    sum += edge(k, south);
+                }
+            }
+        }
+        sum
+    };
+    let area = |r: &Region| r.body.iter().zip(&r.coverage).filter(|(b, _)| **b == 1).map(|(_, &c)| c as f64 / 255.0).sum::<f64>() * (r.step_deg * 111.195).powi(2) * 0.757;
+    let (before, a0, t0) = (cut_m(&r), area(&r), std::time::Instant::now());
+    let n = r.join_basins(height);
+    let s = t0.elapsed().as_secs_f64();
+    let (after, a1) = (cut_m(&r), area(&r));
+    eprintln!("cut borders {before:.0} m, after {after:.0} m; {n} texels joined in {s:.2} s; lake {a0:.1} km2, after {a1:.1} km2");
+    assert!(before > 1_000.0, "the fault this test is for: {before:.0} m");
+    assert!(after < 0.1 * before, "{after:.0} m of {before:.0} m left");
+    assert!(a1 - a0 < 0.02 * a0, "joined {:.1} km2", a1 - a0);
+}
