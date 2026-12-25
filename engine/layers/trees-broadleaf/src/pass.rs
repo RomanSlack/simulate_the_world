@@ -22,7 +22,7 @@ use glam::{DMat3, DMat4, DVec3, DVec4};
 use stw_ecology::CommunityField;
 use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::grow::{Archetype, LODS, VARIANTS, Vertex, library};
 use crate::place::{Tree, place};
@@ -66,7 +66,7 @@ struct FrameU {
     sky_w: [f32; 4],
     misc: [f32; 4],
     plant_snow: [f32; 4],
-    crown_gust: [[f32; 4]; 2],
+    wind_field: [[f32; 4]; 9],
 }
 
 #[repr(C)]
@@ -110,10 +110,8 @@ pub struct TreeFrameInput {
     pub leaf_off: bool,
     /// Intercepted load, east and north wind (m/s), thaw fraction.
     pub plant_snow: [f32; 4],
-    /// Filtered wind response (east and north m/s, proposed ADR 0074).
-    pub wind_response: [f32; 2],
-    /// Phase and gain of the travelling canopy gust (ADR 0076).
-    pub crown_gust: [[f32; 4]; 2],
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: [[f32; 4]; 9],
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
 }
@@ -348,7 +346,10 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
             module,
             entry_point: Some(fs),
             compilation_options: Default::default(),
-            targets: if shadow { &[] } else { &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] },
+            targets: if shadow { &[] } else { &[
+                Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+            ] },
         }),
         multiview_mask: None,
         cache: None,
@@ -792,8 +793,8 @@ impl TreesBroadleaf {
         let sun = p.enu.transpose() * f.sun_dir;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            enu_e: v4(p.enu.x_axis, f.wind_response[0]),
-            enu_n: v4(p.enu.y_axis, f.wind_response[1]),
+            enu_e: v4(p.enu.x_axis, 0.),
+            enu_n: v4(p.enu.y_axis, 0.),
             enu_u: v4(p.enu.z_axis, 0.),
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
@@ -805,7 +806,7 @@ impl TreesBroadleaf {
             // mask (mean coverage), 4 discard every spray fragment at once).
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
             plant_snow: f.plant_snow,
-            crown_gust: f.crown_gust,
+            wind_field: f.wind_field,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {
@@ -825,7 +826,7 @@ struct TreePass {
     bind: Option<(wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }];
+const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }, ColorTarget { id: MOTION, clear: None }];
 
 impl Pass for TreePass {
     fn desc(&self) -> PassDesc {

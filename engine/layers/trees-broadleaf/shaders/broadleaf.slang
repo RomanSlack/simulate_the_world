@@ -4,12 +4,12 @@
 // sky)), a = 1 + the direct share of the shade (the resolve applies light.sun_vis to it).
 // No `continue` or `break` in loops (they hung the L40S, docs/STATUS.md).
 
-#include "../../weather/shaders/crown.slang"
+#include "../../plant-motion/shaders/sway.slang"
 
 struct Frame
 {
     float4x4 view_proj; // camera-relative ECEF -> clip (rotation + reversed-Z projection)
-    float4 enu_e;       // xyz anchor ENU axes in ECEF, e.w/n.w filtered wind (m/s)
+    float4 enu_e;       // xyz anchor ENU axes in ECEF
     float4 enu_n;
     float4 enu_u;
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
@@ -17,7 +17,7 @@ struct Frame
     float4 sky_w;       // rgb: terrain's sky weight K, w: snow-covered ground fraction
     float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
     float4 plant_snow;  // load, east/north wind in m/s, thaw
-    float4 crown_gust[2];
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
 struct Arch
@@ -61,6 +61,8 @@ struct VOut
     nointerpolation uint arch : ARCH;
     nointerpolation float scale : TREE_SCALE;
     nointerpolation float3 rot : ROT; // yaw and inverse horizontal stretch
+    float2 motion : MOTION;            // NDC, this frame to the last (vis.motion)
+    nointerpolation float gust : GUST; // wind at the tree (m/s), 0 for wood and needles
 };
 
 float3 yaw(float3 v, float2 r)
@@ -114,23 +116,56 @@ VOut tree_vs(VIn i)
         local.z -= .12 * overhang * smoothstep(.4, 1.8, local.z) * retention(float3(radial.xy, 0.0));
     }
     float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
-    // One bend field for wood, sprays and shadow casters. The squared
-    // height term pins both position and slope at each rooted base.
-    // Canopy tiles store measured height above ground in uv.x, and their
-    // positions are already ECEF. Use mean compliance at shared tile edges.
+    // One motion for wood, sprays and shadow casters (layers/plant-motion). Canopy tiles store
+    // measured height above ground in uv.x and are already ECEF; they move with a mean stem so
+    // that shared tile edges stay closed.
     bool patchVertex = i.iarch == 0xffffffffu;
-    float2 air = float2(fr.enu_e.w, fr.enu_n.w);
-    float height = max(0., patchVertex ? i.uv.x : local.z * i.ipos.w);
-    float flex = patchVertex ? .0016 : .0012 + .0008 * (float(i.iseed & 255u) / 255.);
-    float3 root = patchVertex ? w - height * fr.enu_u.xyz :
-        i.ipos.x * fr.enu_e.xyz + i.ipos.y * fr.enu_n.xyz + i.ipos.z * fr.enu_u.xyz;
-    float2 bend = crown_pressure(root, fr.crown_gust) * air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
+    float3 root, off;
+    float tall = 18.0;
+    float4 rnd = float4(0.5, 0.5, 0.0, 0.0);
+    bool conifer = true;
     if (patchVertex)
-        w += bend.x * fr.enu_e.xyz + bend.y * fr.enu_n.xyz;
+    {
+        float height = max(0., i.uv.x);
+        root = w - height * fr.enu_u.xyz;
+        off = float3(0.0, 0.0, height);
+    }
     else
-        w.xy += bend;
-    float3 e = patchVertex ? w : w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+    {
+        root = i.ipos.x * fr.enu_e.xyz + i.ipos.y * fr.enu_n.xyz + i.ipos.z * fr.enu_u.xyz;
+        off = w - i.ipos.xyz;
+        Arch a = archs[i.iarch];
+        tall = max((a.crown_c.z + a.crown_r.z) * i.ipos.w, 0.5);
+        conifer = uint(specs[uint(a.crown_r.w)].refl.w) == 4u;
+        rnd = float4(h01(i.iseed), h01(i.iseed + 1u), h01(i.iseed + 2u), h01(i.iseed + 3u));
+    }
+    float3 sway = tree_sway(fr.wind_field, 0u, root, off, tall, rnd, conifer);
+    float3 swayed = tree_sway(fr.wind_field, 1u, root, off, tall, rnd, conifer);
+    o.gust = 0.0;
+    if (!patchVertex && !conifer && i.meta > 0xffffu) // a leaf card (bark carries its radius here)
+    {
+        // The card rocks about its middle; its leaves tremble one by one in leaf_mask.
+        o.gust = length(wind_velocity(fr.wind_field, root, 0u, 0.3));
+        float3 rock = yaw(i.nrm, rot) * (0.05 * (i.uv.y - 0.5) * i.ipos.w);
+        sway += rock * leaf_flutter(fr.wind_field, 0u, o.gust, h01(i.meta));
+        swayed += rock * leaf_flutter(fr.wind_field, 1u, o.gust, h01(i.meta));
+    }
+    float3 e, was;
+    if (patchVertex)
+    {
+        e = w + sway.x * fr.enu_e.xyz + sway.y * fr.enu_n.xyz + sway.z * fr.enu_u.xyz;
+        was = w + swayed.x * fr.enu_e.xyz + swayed.y * fr.enu_n.xyz + swayed.z * fr.enu_u.xyz;
+        w = e;
+    }
+    else
+    {
+        float3 b = w + swayed;
+        w += sway;
+        e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+        was = b.x * fr.enu_e.xyz + b.y * fr.enu_n.xyz + b.z * fr.enu_u.xyz;
+    }
     o.pos = mul(fr.view_proj, float4(e, 1.0));
+    o.motion = object_motion(fr.view_proj, e, was);
     o.lp = i.pos;
     o.scale = i.ipos.w;
     o.n = yaw(i.nrm, rot);
@@ -215,7 +250,7 @@ float blade(uint shape, float x)
 
 // Leaf coverage of a card at uv: leaves on a jittered grid, each a blade around a
 // random axis. Returns (alpha, leaf id, along the blade, across the blade).
-float4 leaf_mask(float2 uv, uint card, uint shape, float len, float fw)
+float4 leaf_mask(float2 uv, uint card, uint shape, float len, float fw, float gust)
 {
     // Grid so that one leaf per cell covers about half the card.
     float lg = shape == 1u ? 1.9 : (shape == 4u ? 1.1 : 1.35);
@@ -235,13 +270,14 @@ float4 leaf_mask(float2 uv, uint card, uint shape, float len, float fw)
             {
                 uint hc = hash(card ^ hash(uint(c.x) + 97u * uint(c.y) + 7u));
                 float2 ctr = (c + 0.5 + (float2(h01(hc), h01(hc + 1u)) - 0.5) * 0.6) / g;
-                float ang = (h01(hc + 2u) - 0.5) * 2.4;
+                float tremble = gust > 0.0 ? leaf_flutter(fr.wind_field, 0u, gust, h01(hc + 5u)) : 0.0;
+                float ang = (h01(hc + 2u) - 0.5) * 2.4 + 0.22 * tremble;
                 float2 ax = float2(sin(ang), cos(ang));
                 float L = len * (0.8 + 0.4 * h01(hc + 3u));
                 float2 q = uv - ctr;
                 float x = dot(q, ax) / L + 0.5;
                 float y = (q.x * ax.y - q.y * ax.x) / L;
-                float w = blade(shape, x);
+                float w = blade(shape, x) * (1.0 + 0.35 * tremble); // twists on its stalk
                 float inside = (x >= 0.0 && x <= 1.0) ? 1.0 : 0.0;
                 // signed distance across the blade, in uv units
                 float sd = (abs(y) - w) * L;
@@ -379,15 +415,17 @@ float spray_cover(float wn)
 struct FsOut
 {
     float4 shade : SV_Target0;
+    float2 motion : SV_Target1;
 };
 
-FsOut pack(float3 direct, float3 sky)
+FsOut pack(float3 direct, float3 sky, float2 motion)
 {
     FsOut o;
     float3 t = direct + sky;
     float ld = dot(direct, float3(0.25, 0.6, 0.15));
     float lt = max(dot(t, float3(0.25, 0.6, 0.15)), 1e-8);
     o.shade = float4(t, 1.0 + saturate(ld / lt));
+    o.motion = motion;
     return o;
 }
 
@@ -467,7 +505,7 @@ FsOut canopy_fs(VOut i)
     }
     float sun_path = exp(-1.58 * (1.0 - access) / max(fr.sun.z, .25));
     return pack(rho * fr.sun_w.rgb * light * i.uv.y * sun_path,
-                rho * fr.sky_w.rgb * (0.16 + 0.84 * access));
+                rho * fr.sky_w.rgb * (0.16 + 0.84 * access), i.motion);
 }
 
 [shader("fragment")]
@@ -493,7 +531,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float4 m = float4(0.0, 0.0, 0.0, 0.0);
     float support = 0.0;
     if (!spray)
-        m = leaf_mask(i.uv, i.meta, shape, s.trans.w, fw);
+        m = leaf_mask(i.uv, i.meta, shape, s.trans.w, fw, i.gust * (1.0 - fade));
     else if (fade < 0.999 && (cost & 2u) == 0u)
         m = spray_mask(i.uv, i.meta, s.trans.w, fw, support);
     // Radius 0.314: area 0.31, the mask's measured mean coverage (grow.rs CARD_COVERAGE);
@@ -542,6 +580,8 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     uint leaf = hash(uint(m.y) ^ i.meta);
     float3 nc = normalize(front ? i.n : -i.n);       // card side facing the viewer
     float3 jit = float3(h01(leaf), h01(leaf + 5u), h01(leaf + 9u)) - 0.5;
+    if (i.gust > 0.0) // a trembling leaf flashes as it tilts through the sun's reflection
+        jit += float3(jit.y, -jit.x, 0.25) * leaf_flutter(fr.wind_field, 0u, i.gust, h01(uint(m.y) + 5u));
     // Average porous shoot transmission when the individual clusters disappear.
     float visibility = needles ? 0.44 : 1.0;
     if (fan > 0.0)
@@ -665,7 +705,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         direct = lerp(direct, snow_sun, cap);
         sky = lerp(sky, snow_sky, cap);
     }
-    return pack(direct, sky);
+    return pack(direct, sky, i.motion);
 }
 
 // A continuous field in each tree's own coordinates. No cylinder seam
@@ -810,5 +850,5 @@ FsOut bark_fs(VOut i)
     wet += (.32 - .14 * wet) * soil;
     direct *= 1.0 - wet;
     sky *= 1.0 - wet;
-    return pack(direct, sky);
+    return pack(direct, sky, i.motion);
 }
