@@ -360,7 +360,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         bool gap = fr.debug.z > .5 && (fr.woodland_offset.w > .0 || fr.roots[0].w > 0.0) && prof == 99u &&
                    water.x < .5 && length(dc) < 21.0 && idx == 0u;
         bool fallen = gap && (s.w & 1023u) == 127u;
-        bool forest = gap && (fallen || (s.x >> 24u) < min(191u, 5u * (max(pd,104u) - 104u)));
+        bool forest = gap && (fallen || (s.x >> 24u) < min(80u, 2u * (max(pd,104u) - 104u)));
         // Shrub-steppe crowns in openings. Profile, root and patch are
         // selected on the same integer grid as their distant coverage.
         bool sage = false;
@@ -430,7 +430,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             Species S = species[sp];
             float hs = (0.75 + 0.5 * hashf(a.z)) * (1.0 - 0.69 * water.y); // plant size
             if (sage) hs = .65 + hashf(a.z) * .70;
-            else if (forest) hs *= wood * (.42 + .79 * hashf(a.y));
+            else if (forest) hs *= wood * (.26 + .50 * hashf(a.y));
             else
             {
                 // Neighbouring tussocks share growing conditions over about
@@ -962,7 +962,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         w = (broad ? .047 : .0062) * (.64 + .71*r6) * hs;
         lean0 = .32 + .95*r5;
         float age = hashf(c.info.y);
-        refl = lerp(float3(.056,.102,.029),float3(.099,.163,.047),.7*age + .3*r2) * (.78+.48*r8);
+        refl = lerp(float3(.044,.070,.026),float3(.074,.108,.041),.7*age + .3*r2) * (.78+.48*r8);
         if (r7 < .046) refl = lerp(refl, float3(.13,.078,.032), .56 + .4*r8);
         trans = .39;
         tip_cure = 0.0;
