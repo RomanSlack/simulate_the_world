@@ -201,6 +201,9 @@ static const float WMIN_TIP_PX = 0.75;
 
 // Pixels per radian of a 40 degree lens at 2160 lines: blade budgets by distance hold up to here.
 static const float LENS_REF = 3000.0;
+// Strands a thinned element is cut into at most, and how far they spread in its own widths.
+static const uint FAN_MAX = 6;
+static const float FAN_SPREAD = 2.4;
 
 // Under snow (ADR 0038) the explicit stems fade out from SNOW_R0_M to SNOW_R1_M: the far
 // field is snow-ice's MODIS-fitted cover, whose mean already holds what pokes through, and
@@ -698,6 +701,7 @@ struct BladeOut
     float2 motion : MOTION; // NDC, this frame to the last (vis.motion)
     float shine : SHINE; // passing gust, factor on the direct sun
     float4 ext : EXT; // x: signed distance across the strip (m), y: half width (m), z: seed head type or forb kind, w: distance along (m)
+    nointerpolation float fan : FAN; // tuft elements this strip stands for, 1 = itself
 };
 
 // Quadratic Bezier.
@@ -779,6 +783,7 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
     o.leaf = float4(cap ? float2(cos(angle),sin(angle))*(1.0-t) : float2(angle,t), seed, cap ? 5.0 : 4.0);
     o.load = .0;
     o.ext = float4(0.0);
+    o.fan = 1.0;
     o.aa = r > .003 ? 2.0 : .0;
     return o;
 }
@@ -856,6 +861,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     // Wider than a pixel or two the wisp is no longer one mark: the fragment shader draws its
     // blades (wisp_cover). z: 8 leaf fan, 9 stalk bundle; w: how far it is resolved.
     float wide = smoothstep(1.5, 4.0, real / fp);
+    o.fan = 1.0;
     o.ext = float4(.5 * wd * sgn, .5 * real, stalk ? 9.0 : 8.0, wide);
     if (wide > 0.0) // the quad keeps its full width so the blades can spread toward the top
         o.pos = mul(fr.view_proj, float4(pc + across * (.5 * (max(real, 1.15 * fp) + fp) * sgn), 1.0));
@@ -900,6 +906,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.hab = 0.0;
     o.leaf = float4(0.0);
     o.ext = float4(0.0);
+    o.fan = 1.0;
     if (blade >= nl + nc)
         return o;
     bool culm = blade >= nl;
@@ -1315,6 +1322,21 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (!legacy && !forest)
         o.aa *= explicit_weight(length(to_local(c.pos.xyz).xy));
     float sgn = float(cs.x) * 2.0 - 1.0;
+    // A thinned element stands for several: cut its area into strands, down to a pixel or
+    // their true width (fan_cover), instead of showing one stick as wide as all of them.
+    o.fan = 1.0;
+    if (!legacy && !forest && fr.snow.x <= 0.0)
+    {
+        // No strand under a pixel: faint ones would still write depth and hide the tufts behind.
+        float many = min(culm ? widen : float(S.count.x) / max(c.pos.w, 1e-3), w / fp);
+        o.fan = clamp(many, 1.0, float(FAN_MAX));
+        float open = saturate(many - 1.0);
+        if (open > 0.0)
+        {
+            wg = max(wg, w * lerp(1.0, lerp(1.0, FAN_SPREAD, t), open) + (width - min(width, w)));
+            o.aa = explicit_weight(length(to_local(c.pos.xyz).xy));
+        }
+    }
     float wd = legacy ? wg : wg + fp;
     float3 p = pc + rasterSide * (0.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
@@ -1555,6 +1577,34 @@ float2 wisp_cover(BladeOut i, float f, float ft)
     return float2(1.0 - clear, tone / sum);
 }
 
+// The strands of a thinned element: (coverage, tone). Same total width as the element.
+float2 fan_cover(BladeOut i, float f)
+{
+    bool culm = i.leaf.z > .5;
+    float t = i.leaf.x, x = i.ext.x, w = i.ext.y;
+    float open = saturate(i.fan - 1.0);
+    float clear = 1.0, tone = 0.0, sum = 1e-4;
+    BladeOut one = i;
+    one.ext.y = w / i.fan;
+    [loop] for (uint j = 0u; j < FAN_MAX; ++j)
+    {
+        uint4 h = hash4(asuint(i.leaf.y), j, 0x51f1u, 0x2b7eu);
+        float on = saturate(i.fan - float(j));
+        float foot = (hashf(h.y) - .5) * open;
+        float tip = (hashf(h.z) * 2.0 - 1.0) * (FAN_SPREAD - 1.0) * open;
+        one.ext.x = x - w * (foot + (tip - foot) * t);
+        one.leaf.x = t / (1.0 - .32 * hashf(h.x) * open);
+        one.leaf.y = hashf(h.w);
+        float u = one.leaf.x;
+        float c = u > 1.0 ? 0.0 : culm ? stalk_cover(one, f) : strip_cover(one.ext.x, one.ext.y * max(1.0 - u*u*u, .08) * 1.15, f);
+        c *= on;
+        clear *= 1.0 - c;
+        tone += c * lerp(1.0, .74 + .52 * hashf(h.w), open);
+        sum += c;
+    }
+    return float2(1.0 - clear, tone / sum);
+}
+
 [shader("fragment")]
 BladeTargets blade_fs(BladeOut i)
 {
@@ -1583,6 +1633,12 @@ BladeTargets blade_fs(BladeOut i)
     {
         strands = wisp_cover(i, strand_px, strand_ft);
         refl *= lerp(1.0, strands.y, i.ext.w);
+    }
+    bool fan = i.fan > 1.0;
+    if (fan)
+    {
+        strands = fan_cover(i, strand_px);
+        refl *= strands.y;
     }
     if (i.leaf.w > 3.5)
     {
@@ -1689,9 +1745,9 @@ BladeTargets blade_fs(BladeOut i)
         bool round = i.misc.w > .5;
         float z = clamp(i.misc.z, -1., 1.);
         float width = fwidth(i.misc.z);
-        float resolved = wisp ? 0.0 : 1. - smoothstep(.28, 1.25, width);
+        float resolved = wisp || fan ? 0.0 : 1. - smoothstep(.28, 1.25, width);
         float3 base = refl;
-        if (i.leaf.w == 0. && !wisp)
+        if (i.leaf.w == 0. && !wisp && !fan)
         {
             // Blade-local coordinates move with bending straw. Narrow
             // longitudinal ribs and irregular nodes fade with resolution.
@@ -1749,7 +1805,9 @@ BladeTargets blade_fs(BladeOut i)
     float dpx = (1.0 - abs(z)) / max(fwidth(z), 1e-5);
     float alpha = i.aa > 1.5 ? 1.0 : saturate(dpx + 0.5) * saturate(i.aa);
     float across_px = max(fwidth(i.ext.x), 1e-6);
-    if (i.aa <= 1.5 && i.leaf.w == 0. && i.leaf.z > .5)
+    if (fan)
+        alpha = saturate(i.aa) * strands.x;
+    else if (i.aa <= 1.5 && i.leaf.w == 0. && i.leaf.z > .5)
         alpha = saturate(i.aa) * stalk_cover(i, across_px);
     else if (i.leaf.w > 2.25 && i.leaf.w < 3.5)
         alpha = saturate(i.aa) * (i.leaf.w > 2.75 ? strip_cover(i.ext.x, i.ext.y * (1. - .55*i.leaf.x), across_px) : 1.0);
@@ -1760,7 +1818,7 @@ BladeTargets blade_fs(BladeOut i)
         alpha = lerp(alpha, fade * strands.x, i.ext.w);
     }
     alpha *= margin;
-    if (alpha < (i.leaf.w == 0. && i.leaf.z > .5 ? .08 : 1.0 / 255.0))
+    if (alpha < (i.leaf.w == 0. && i.leaf.z > .5 || fan ? .08 : 1.0 / 255.0))
         discard;
     BladeTargets o;
     o.ldr = float4(lit, alpha);
