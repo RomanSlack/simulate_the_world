@@ -26,11 +26,13 @@ Each tree has 5 to 11 main roots, one per sector. Each wanders, thins, dives fro
 The species stand in for ours: Norway spruce for Engelmann spruce and the firs, Scots pine for lodgepole and limber pine, silver birch for aspen, cottonwood, maple and oak. I found no measured taper for the Wasatch species.
 
 ## What the tests said (run on pod 8)
-- Mean diameter read back from the field at 0.1, 1, 2 and 4 m, collar 29 cm: spruce 87, 36, 23, 14 mm; pine 76, 21, 8, 2.3 mm; broadleaf 63, 32, 22, 14 mm. Within 6% of the measured taper. Perry: rope-like roots of 10 to 25 mm after 1 to 4 m. Pine is thinner than that at 2 m and beyond.
-- Footprints of 1.6, 6.4 and 26 cm against the mean of 16 x 16 narrow ones: cover within 3%, height within 3%.
+- Mean diameter read back from the field at 0.1, 1, 2 and 4 m, collar 29 cm: spruce 87, 36, 23, 14 mm; pine 76, 21, 8, 2.3 mm; broadleaf 63, 32, 22, 14 mm. Within 6% of the measured taper over 60 trees a kind; the shipped test takes 4 trees and is within 8% (limit 12%). Perry: rope-like roots of 10 to 25 mm after 1 to 4 m. Pine is thinner than that at 2 m and beyond.
+- Footprints of 1.6, 6.4 and 26 cm against the mean of 16 x 16 narrow ones: cover within 4%, height within 6% (worst: pine at 26 cm; the first run with 8 times as many points had 3% for both).
 - Share of the ground that is root on unworn soil: spruce 52% at 5 cm from the collar, 8% at 0.5 m, 0.1% at 1 m. With 15 cm of soil gone: 63%, 23%, 8%, then 4% at 2 m and 1% at 4 m.
 - Each test failed on a planted fault: taper 0.6 as steep, cover to the power 0.8, soil loss with the wrong sign, wander four times too wide; counts, forks and the sector search failed on their own first.
+- The shader also compiles to SPIR-V with the crate's flags; it has not run on a GPU.
 - Shader against Rust on 200,000 points: height off by at most 0.023 mm, cover by 0.0002, 1 point with another bark id (a tie).
+- The seven tests take 1.6 s of CPU time optimised, more than 17 s in a debug build (never seen to finish: the pod was overloaded).
 - Cost on the CPU: 0.7 us per call (6.3 s for 9 million). At most 13 double pcg4d hashes. GPU cost not measured.
 
 ## Tried
