@@ -1198,6 +1198,9 @@ impl Engine {
         };
         // What the resolve shows without reading materials, the shrubs or the stand.
         let hiders: Vec<_> = [trees.as_ref().map(|_| stw_trees_broadleaf::pass::SURFACE), grass.as_ref().map(|_| stw_grass::GRASS_SURFACE)].into_iter().flatten().collect();
+        let cheap = std::env::var("STW_ROCK_CHEAP").as_deref() != Ok("0"); // 0: the old work, to compare
+        let stand = forest_field.as_ref().filter(|_| cheap).map(|_| stw_geology::STAND_SURFACE);
+        let hiders: Vec<_> = hiders.into_iter().chain(stand).collect();
         // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
@@ -1220,7 +1223,7 @@ impl Engine {
             let dir = stw_geology::RockField::default_dir();
             match field {
                 Ok(field) => {
-                    let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
+                    let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field, &hiders);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
                     graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology.material");
                     if std::env::var_os("STW_RUNOFF").is_some() { runoff_field = Some(field); }

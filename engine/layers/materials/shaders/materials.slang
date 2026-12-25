@@ -23,7 +23,7 @@ struct MatFrame
     int4 cam;               // xyz: camera lattice point (units of 2^-8 m), w: octave count
     float4 cam_sub;         // xyz: camera sub-unit offset [0, 1), w: pixel angle (rad)
     float4 lod;             // xyz: LOD camera minus camera (m), w: 1 = read terrain_micro
-    float4 relief;          // x, y: relief fade-out ratio (cell / footprint) start, end; z: base roughness; w: debug bits (1 no relief, 2 no albedo)
+    float4 relief;          // x, y: relief fade-out ratio (cell / footprint) start, end; z: base roughness; w: debug bits (1 no relief, 2 no albedo, 4 loop from the finest octave)
     uint4 dims;             // x, y: size; z: w of octave 0; w: mode
     // PVT (mode 1): plane of the cache region and the camera's place on it
     float4 east;            // xyz: plane east (ECEF), w: finest texel size t0 (m)
@@ -49,7 +49,7 @@ struct Oct
     float4 amp;  // x: albedo amplitude, y: warm amplitude, z: relief height per cell size, w: relief slope rms
     uint4 sa;    // albedo stream seed (xyz), w: octave w
     uint4 oa;    // albedo stream lattice offset (xyz)
-    uint4 sr;    // relief stream seed (xyz)
+    uint4 sr;    // relief stream seed (xyz), w: float bits of the slope variance of the octaves up to this one
     uint4 orl;   // relief stream lattice offset (xyz)
 };
 
@@ -77,6 +77,7 @@ struct Oct
 [[vk::binding(19, 0)]] Texture2D<float4> ground_color;       // terrain's own shade
 [[vk::binding(21, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
 [[vk::binding(22, 0)]] Texture2D<float4> grass_surface; // grass.surface: r the blades' share of the pixel
+[[vk::binding(23, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: a below -3.5 where a mapped conifer owns the pixel
 [[vk::binding(20, 0)]] Texture2D<float4> surface_color;      // the same under the grass canopy
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
@@ -117,30 +118,35 @@ MatSample mat_eval(LatticePoint3 q, float f, float albedo_from, float albedo_to,
     float sig2 = 0.0;
     float omit2 = 0.0;
     uint n = uint(F.cam.w);
-    uint w0 = F.dims.z;
-    for (uint k = 0u; k < n; k++)
+    uint dbg = uint(F.relief.w);
+    // Start at the first octave wider than 2 footprints (2^w > 512 f, exact from the float's
+    // exponent): the finer ones have weight 0 and only their slope variance counts.
+    int first = int(asuint(f * 512.0) >> 23u) - 126 - int(F.dims.z);
+    uint k0 = (dbg & 4u) != 0u ? 0u : uint(clamp(first, 0, int(n)));
+    if (k0 > 0u)
+        omit2 = asfloat(octs[k0 - 1u].sr.w);
+    for (uint k = k0; k < n; k++)
     {
-        Oct o = octs[k];
-        uint w = o.sa.w;
+        float4 amp = octs[k].amp;
+        uint w = F.dims.z + k;
         float cell = float(1u << w) * (1.0 / 256.0);
         float r = cell / f;
         float wt = smooth01(2.0, 4.0, r);
-        uint dbg = uint(F.relief.w);
         float wr = (relief_on && (dbg & 1u) == 0u) ? wt * (1.0 - smooth01(F.relief.x, F.relief.y, r)) : 0.0;
         bool alb = (dbg & 2u) == 0u && wt > 0.0 && (albedo_from <= 0.0 || cell >= albedo_from) && (albedo_to <= 0.0 || cell < albedo_to);
-        omit2 += (1.0 - wt * wt) * o.amp.w * o.amp.w; // the normal keeps wt^2 of the slope variance
+        omit2 += (1.0 - wt * wt) * amp.w * amp.w; // the normal keeps wt^2 of the slope variance
         if (alb)
         {
-            float v = gnoise3(q, w, oseed(o.sa, o.oa)).x;
-            lum += wt * o.amp.x * v;
-            warm += wt * o.amp.y * v;
+            float v = gnoise3(q, w, oseed(octs[k].sa, octs[k].oa)).x;
+            lum += wt * amp.x * v;
+            warm += wt * amp.y * v;
         }
         if (wr > 0.0)
         {
-            float4 g = gnoise3(q, w, oseed(o.sr, o.orl));
-            float hamp = o.amp.z * cell;   // height amplitude (m)
+            float4 g = gnoise3(q, w, oseed(octs[k].sr, octs[k].orl));
+            float hamp = amp.z * cell;   // height amplitude (m)
             s += (wr * hamp * 256.0) * g.yzw;   // d/d(unit) -> d/d(m)
-            sig2 += wr * wr * o.amp.w * o.amp.w;
+            sig2 += wr * wr * amp.w * amp.w;
         }
     }
     m.ratio = float3(1.0, 1.0, 1.0) * (1.0 + lum) + WARM * warm;
@@ -264,9 +270,11 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     if (px.x >= F.dims.x || px.y >= F.dims.y)
         return;
     float d = vis_depth.Load(int3(int2(px), 0));
-    // The resolve shows a near tree, or a blade that fills the pixel, without reading this pass.
+    // The resolve shows a near tree, a blade that fills the pixel, or a mapped conifer (ADR 0090)
+    // without reading this pass.
     float blade = grass_surface.Load(int3(int2(px), 0)).r;
-    if (d <= 0.0 || blade >= 1.0 || (blade < 0.5 && trees_surface.Load(int3(int2(px), 0)).a >= 1.0))
+    if (d <= 0.0 || blade >= 1.0 || (blade < 0.5 && trees_surface.Load(int3(int2(px), 0)).a >= 1.0)
+        || (blade <= 0.0 && stand_surface.Load(int3(int2(px), 0)).a < -3.5))
     {
         out_albedo.Store(px, float4(1.0, 1.0, 1.0, 1.0));
         out_normal.Store(px, float4(0.0, 0.0, 0.0, 0.0));
