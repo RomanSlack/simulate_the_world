@@ -90,7 +90,7 @@ pub(crate) fn grow_fan(g: &mut Grower, kind: Kind, variant: u32) -> (f32, f32) {
             let a = az0 + 0.7 + (i as f32 + g.g.r(-0.3, 0.3)) * TAU / low as f32;
             let out = Vec3::new(a.cos(), a.sin(), 0.0);
             let rt = r * lerp(0.40, 0.27, age) * g.g.r(0.75, 1.3);
-            let (rr, top) = (r * g.g.r(0.55, 0.92), h * g.g.r(0.20, 0.48));
+            let (rr, top) = (r * g.g.r(0.55, 0.92), h * g.g.r(0.16, 0.42));
             tuft(g, &mut tips, out * rr, top, (out * 0.9 + Vec3::Z).normalize(), rt, (per as f32 * 0.60) as u32, false);
         }
         habit = Habit {
