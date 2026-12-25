@@ -75,19 +75,24 @@ fn ratio(t: &Terrain, ground: &str) -> [f64; 4] {
     s.map(|v| (v / n).exp())
 }
 
-/// The margin, 25%, was set before the first run: the two surveys alone differ by 10 to 20% above 4 m.
+/// Waves of 2 and 3 m are this band's: within 25% of the lidar (margin set before the first run). Waves of 4 and 8 m
+/// belong to the pages, which are a later survey than the reference and rougher than it here (printed, not asserted): there
+/// the fill must stay out of the way. One survey on both sides: `tools/band_handover_fit.py`.
 #[test]
 fn roughness_stays_on_one_line_at_the_end_of_the_survey() {
     let Some(mut t) = open() else { return };
-    let mut off = [[0.0; 4]; 3];
-    let grounds = ["soil", "mixed", "rock"];
-    t.survey_fill = 0.0;
-    for (k, g) in grounds.iter().enumerate() { off[k] = ratio(&t, g); }
-    t.survey_fill = SURVEY_FILL;
-    for (k, g) in grounds.iter().enumerate() { println!("{g:>5} drawn / lidar at waves of 2, 3, 4, 8 m: {:.2?} without the fill, {:.2?} with it", off[k], ratio(&t, g)); }
-    let on = ratio(&t, "soil");
-    assert!(on.iter().all(|r| (0.8..=1.25).contains(r)), "soil: {on:.2?}");
-    assert!(on[0] > 1.05 * off[0][0] && on[1] > 1.05 * off[0][1], "the fill does nothing: {:.2?} to {on:.2?}", off[0]);
+    for ground in ["soil", "mixed", "rock"] {
+        t.survey_fill = 0.0;
+        let off = ratio(&t, ground);
+        t.survey_fill = SURVEY_FILL;
+        let on = ratio(&t, ground);
+        println!("{ground:>5} drawn / lidar at waves of 2, 3, 4, 8 m: {off:.2?} without the fill, {on:.2?} with it");
+        if ground == "soil" {
+            assert!(on[..2].iter().all(|r| (0.8..=1.25).contains(r)), "soil: {on:.2?}");
+            assert!(on[0] > 1.05 * off[0] && on[1] > 1.05 * off[1], "the fill does nothing: {off:.2?} to {on:.2?}");
+            assert!(on[2] < 1.1 * off[2] && on[3] < 1.03 * off[3], "the fill reaches into the survey's band: {off:.2?} to {on:.2?}");
+        }
+    }
 }
 
 /// Rule 4: a level 18 cell (about 38 m) keeps its mean height.
