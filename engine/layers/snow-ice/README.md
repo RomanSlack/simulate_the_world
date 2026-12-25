@@ -62,6 +62,8 @@ snow_ice.surface  Rgba16Float, render size
 
 The resolve mixes `c (1 - a) + rgb` over terrain's shade, then applies `light.sun_vis`. When terrain draws through `vis.buffer` and a real material resolve exists, the contract becomes per-pixel (cover, albedo, age) without lighting, and the resolve shades.
 
+`snow_ice.bed` also fills `terrain.snow_bed`, the snow relief within 6 m of the eye, for terrain, grass and the blowing snow. `SnowIce::prepare_bed` returns the two rows that map a point to it. Channels, units and rules are in terrain's README, "Outputs" (ADR 0062, Proposed); this layer is the only writer.
+
 CPU (`stw-snow-ice`):
 
 ```rust

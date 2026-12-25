@@ -72,11 +72,27 @@ fn terrain_height(p: LatticePoint, level: u32, h_ref: f32) -> (h_rel: f32, norma
 terrain.normal   Rgb10a2Unorm   per pixel of the forward pass (terrain-0025, ADR 0028 Proposed):
                                 xyz = 0.5 + 0.5 x the unit normal terrain.color was lit with (ECEF axes;
                                 terrain-0026: the data surface at levels V + 1 and V + 2 from the cluster's
-                                normal tile, footprint-blended with the interpolated vertex normal), w = 1;
-                                sky (0, 0, 0, 0)
+                                normal tile, footprint-blended with the interpolated vertex normal);
+                                w = 1 ground and `app.blocks`, 2/3 a loose stone (`terrain_micro.talus`); sky (0, 0, 0, 0)
 ```
 
 Read `terrain.normal`, not a normal from `vis.depth`, wherever terrain's shade is divided back to an albedo or detail is tilted off the ground. Terrain stops refining at level 32 (2.3 mm cells). At 2 cm, those mesh faces are about 100 px across and differ from the shading normal by up to about 0.1 rad.
+
+Frame textures for other layers. The resource name and format are the contract; `stw_terrain::gpu` holds them as constants, so that a Rust user need not repeat the string.
+
+| Constant (`stw_terrain::gpu`) | Resource, format | What it gives | Who uses it |
+|---|---|---|---|
+| `NORMAL`, `NORMAL_FORMAT` | `terrain.normal`, `Rgb10a2Unorm`, render size | Encoding above. Decode `2 xyz - 1` only where w > 0.5. It leaves out the snow bed's slope. `app.blocks` and the stones of `terrain-micro` draw over `terrain.color`, `terrain.normal` and `terrain.depth` together, so there it is the stone's normal. Test w > 0.5 for "drawn", never w == 1; geology takes 0.5 < w < 0.9 as "stone" and then reads the weathering of its face (0 fresh to 1 lichen) from the alpha of `terrain.color`, which is 1 elsewhere. | flowers (far bloom drifts: slope limit and foreshortening), terrain-micro, geology, materials, snow-ice, lighting-gi, apps/stw |
+| `SNOW_BED` | `terrain.snow_bed`, `Rgba16Float`, 512 x 512 | Snow relief around the eye, 12.8 m wide, 2.5 cm per texel (ADR 0062, Proposed). Channels and rules below. | written by snow-ice (`snow_ice.bed`); read by terrain's own draw, grass (blade draw: where a stem leaves the snow, how far a tread flattens it), snow-ice, apps/stw (blowing snow) |
+
+`terrain.snow_bed`, normative:
+- r: height of the snow surface over the flat snow plane, metres, signed, between -0.75 and +0.65 of the snow depth. g: compression by a footstep, 0 to 1. b: snow moved by wind, metres, positive where it gathers. a: 2 x (footstep slot, counted from 1; 0 is none) + shelter behind grass tufts, 0 to 1. Read a with `Load`, never filtered.
+- Lookup: uv = (dot(bed[0], (p, 1)), dot(bed[1], (p, 1))), p in metres from the camera, ECEF axes. The two rows come from `SnowIce::prepare_bed` each frame; the app hands the same rows to every reader (`TerrainGpu::bed`, `GrassFrame::bed`, the blowing snow).
+- `bed[0].w == 0` means off (snow under 1 mm, eye 7 m or more above the ground, no snow layer). The texture then keeps old contents, so a reader tests the row first.
+- Every reader fades by `1 - smoothstep(4, 6, distance from the eye in m)`. Another fade in one of them parts the grass from the snow it stands in.
+- `height_at` and the walker's collision do not contain it.
+
+Changing a format, channel, the window size, the fade or the normal's encoding needs terrain, snow-ice, grass, flowers and apps/stw in the same change.
 
 CPU (Rust crate `stw-terrain`):
 
@@ -461,3 +477,7 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, published frame textures (doc-core, docs only)
+
+`gpu::NORMAL` and `gpu::SNOW_BED` are now under Outputs, with encoding, users and what may not change (hard rule 6). The alpha of `terrain.normal` was given as always 1 on the ground; loose stones have carried 2/3 there since ADR 0112, and geology depends on it.
