@@ -79,6 +79,7 @@ struct Shared {
     blades: [wgpu::RenderPipeline; 3],
     ground: wgpu::RenderPipeline,
     plants: wgpu::RenderPipeline,
+    mark: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
     slots: wgpu::Buffer,
     bases: wgpu::Buffer,
@@ -175,6 +176,7 @@ impl Wetland {
                 }),
                 write_mask: wgpu::ColorWrites::ALL,
             })];
+            let alpha = [Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALPHA })];
             dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: Some(if geometry { &geo_pl } else { &shade_pl }),
@@ -188,7 +190,7 @@ impl Wetland {
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: if geometry { &gbuf } else { &over } }),
+                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: if geometry { &gbuf } else if fs == "fs_mark" { &alpha } else { &over } }),
                 multiview_mask: None,
                 cache: None,
             })
@@ -198,6 +200,7 @@ impl Wetland {
         let blades = ["vs_near", "vs_mid", "vs_far"].map(|v| make(v, "fs_blade", true, Greater));
         let ground = make("vs_full", "fs_ground", false, Always);
         let shade_plants = make("vs_full", "fs_plants", false, Always);
+        let mark = make("vs_full", "fs_mark", false, Always);
 
         // Field atlas.
         let tiles = field.base.len();
@@ -249,6 +252,7 @@ impl Wetland {
             blades,
             ground,
             plants: shade_plants,
+            mark,
         });
         graph.add_pass(Box::new(GeometryPass { shared: shared.clone(), terrain_depth, reads: Box::leak(Box::new([terrain_depth])), bind: None }));
         Wetland { shared, field, plane, grid: [ATLAS_COLS as i32, rows as i32], placed: Default::default(), pending: Default::default() }
@@ -444,5 +448,9 @@ impl Pass for ShadePass {
         r.set_bind_group(0, bg, &[]);
         r.set_bind_group(1, atmo, &[]);
         r.draw(0..3, 0..1);
+        if self.name == GROUND {
+            r.set_pipeline(&sh.mark);
+            r.draw(0..3, 0..1);
+        }
     }
 }

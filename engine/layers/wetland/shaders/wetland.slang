@@ -903,6 +903,19 @@ float4 fs_ground(FsOut i) : SV_Target0
     return float4(l * wf.cam.w * p.ga.a, p.ga.a);
 }
 
+// After fs_ground, alpha only: lighting.local reads 2 and over as a leaf (12 mm thick, light passes
+// behind it). Without the mark every cattail stood there as a wall 25 cm thick beside its mud and
+// water. fs_plants draws the plants themselves again after that pass, so their share is never used.
+[shader("fragment")]
+float4 fs_mark(FsOut i) : SV_Target0
+{
+    int3 px = int3(int2(i.pos.xy), 0);
+    float d = depth_in.Load(px);
+    if (d <= 0.0 || g_normal.Load(px).w < C_PLANT || abs(g_depth.Load(px) - d) > 1e-6 * d + 1e-12)
+        discard;
+    return float4(0.0, 0.0, 0.0, 2.0);
+}
+
 [shader("fragment")]
 float4 fs_plants(FsOut i) : SV_Target0
 {
