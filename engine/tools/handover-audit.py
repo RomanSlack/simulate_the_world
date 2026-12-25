@@ -194,12 +194,15 @@ def grass(ref):
     print("profile | view elev | cover blades / canopy | pigment ratio canopy/blades r g b | sun access blades / canopy")
     rng = np.random.default_rng(1)
     for p in pr:
+        fit = []
         for e in (10, 30, 90):
             b = [blade_patch(sp, p, e, lane, rng) for _ in range(2)]
             cov = np.mean([x[0] for x in b]); col = np.mean([x[1] for x in b], 0); vis = np.mean([x[2] for x in b])
             c = canopy(sp, p, e, rule, lane, cal)
             q = c[1] / col
+            fit.append(math.log(1 - cov) / math.log(max(1 - c[0], 1e-9)) * 0.5)
             print(f"{p[0][:24]:24} | {e:2} | {cov:.2f} / {c[0]:.2f} | {q[0]:.2f} {q[1]:.2f} {q[2]:.2f} | {vis:.2f} / {c[2]:.2f}")
+        print(f"{'':24} | fill that gives the blades' cover at 10, 30, 90 deg: " + " ".join(f"{x:.2f}" for x in fit) + " (now 0.50)")
 
 
 # ---------------------------------------------------------------- steppe shrubs in the grass layer
@@ -248,8 +251,8 @@ def broadleaf(ref):
     p = src(ref, "layers/trees-broadleaf/src/pass.rs")
     s = src(ref, "layers/trees-conifer/stand/src/pass.rs")
     R = nums(p, r"pub const RADIUS_M: f64 = ([\d_.]+)", 1)
-    fade = nums(s, r"near_drawn_fade: \[([\d_., ]+)\]")
     own = nums(p, r"OWN_FADE_M: \[f64; 2\] = \[(.*?)\]")
+    fade = own[::-1] if "[OWN_FADE_M[1]" in s else nums(s, r"near_drawn_fade: \[([\d_., ]+)\]")
     lvl = nums(p, r"ANCHOR_LEVEL: u8 = (\d+)", 1)
     # level-14 cell edges on the cube sphere at 40.7 N, 111.8 W (equal-angle within 2%)
     edge = 6_371_000 * math.pi / 2 / 2 ** lvl
