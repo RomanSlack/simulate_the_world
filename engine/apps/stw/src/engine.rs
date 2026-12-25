@@ -1817,7 +1817,11 @@ impl Engine {
             let path = (900. / sun.dot(up).max(0.15)).min(4000.);
             fade * (-0.000086 * f64::from(rain).powf(0.84) * path).exp()
         } else { fade };
-        let light = Lighting::new(e_ref, fade, e_sky);
+        // The shade is 8 bits a channel, and the low sun it is normalised by has almost no blue: blue
+        // sky light then took the range and left red 1 to 3 codes. Once the ground has lost the Sun,
+        // normalise by the sky; the colour by height below puts the crests' beam back.
+        let e_norm: [f64; 3] = std::array::from_fn(|c| if fade <= 0.0 { e_sky[c] } else if ground_beam <= 0.0 { e_ref[c].max(0.5 * e_sky[c]) } else { e_ref[c] });
+        let light = Lighting::new(e_norm, fade, e_sky);
         // What is left of it at the ground under the camera (weather included).
         let ground_fade = if beam.fade > 0.0 { fade * ground_beam / beam.fade } else { 0.0 };
         info.e_sun_g = e_ref[1] * ground_fade;
@@ -2058,7 +2062,7 @@ impl Engine {
             },
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             tree_far: [[0.0; 4]; 4],
-            sun_h: beam.colour,
+            sun_h: beam.colour.map(|k| std::array::from_fn(|c| if c < 3 { k[c] * (e_ref[c] / e_norm[c].max(1e-12)) as f32 } else { k[c] })),
         };
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
