@@ -4,7 +4,7 @@ Lane `mergecheck-sky`. Scope: atmosphere, clouds, weather, lighting-gi, celestia
 
 ## Result
 
-The swarm branch (tip 521029e00, with the sky trains S5 and S6) holds the approved text in this scope. Three faults wait in branches that have not landed:
+The swarm branch (first checked at 521029e00, then at each push up to 5d9e9faa3) holds the approved text in this scope. Three faults were found in round 1. The deleted hand-over files did reach the branch with foliage F8 and are back since 7069f21e1. The garbled test file in air-smoke and air-sum is still open. Round 2 is below.
 
 | Where | Finding | Repair |
 |---|---|---|
@@ -59,6 +59,14 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | bundle-cliffs | ac84e0964 | clean, `STW_CLIFFS` is new |
 | train-terrain-t10 | ce3f3c735 | clean in `apps/stw` |
 | air-smoke, air-sum | 3b96250ab, 5f4ebae2d | FAULT still there: garbled head of `atmosphere/tests/extra_aerosol.rs` |
+| bundle-sky-f with T9 and S7 | acd9501cc | clean; `sun_h` with `e_ref/e_norm`, `tree_near` and both read lists joined right |
+| swarm tip, foliage F9 | 4361d187b | clean |
+| swarm tip, fixes train | 5d9e9faa3 | clean; hand merge 536cd3b39 (`engine.rs`, season field) right |
+| sky train S8, first state | 1f18fea65 | clean, but behind the fixes train |
+| sky train S8, on the fixes train | dce250f47 | clean; `camera-optics` letter for letter as in mx-build, `wb_keep: 0.7` |
+| bundle-green-4, newer | 692efbbf5 | clean; joins the tip 5d9e9faa3 without a code conflict |
+| mx-build, newer | a6294b6e5 | clean; one bench commit |
+| air-sum, newer | 80f69dfe1 | FAULT still there; repair ready as `/data/stw/swarm/merge/changes/extra_aerosol.patch` |
 
 ### Joins tried
 
@@ -251,7 +259,7 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | e043e15a9 | 24 23:15 | Merge swarm/audit-core into the sky train (339f15d4) | clean |
 | 94a394cc1 | 24 23:15 | trial: merge swarm/valley-floor (standing steppe) | by hand, kept: app.slang |
 | 71c4ff6dd | 24 23:17 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/audit-sky | clean |
-| a7aa6195f | 24 23:17 | Merge origin/swarm/2026-12-25; aspens at true size afar, on soil below 40 degrees, under the m | by hand, in part: app.slang, engine.rs |
+| a7aa6195f | 24 23:17 | Merge origin/swarm/2026-12-25; aspens at true size afar, on soil below 40 degrees, under the m | by hand, kept: app.slang, engine.rs |
 | a94b7f27b | 24 23:18 | Merge swarm/grass (da00eb9c) into the foliage train | clean |
 | ade7cad80 | 24 23:18 | Merge swarm/conifer-a (f413031f) into the foliage train | clean |
 | 1e231f45d | 24 23:18 | Merge swarm/shrubs (5c936a4a) into the foliage train | clean |
@@ -654,3 +662,10 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | fdeae9998 | 25 01:00 | Merge swarm/branch into the sky train (origin/swarm/2026-12-25) | clean |
 | fe30c3c6b | 24 21:42 | Merge remote-tracking branch 'origin/swarm/boulders' into swarm/cliffs | clean |
 | ff1848f6d | 25 00:52 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/air-sum | clean |
+| 536cd3b39 | 25 00:56 | Merge origin/swarm/2026-12-25 (217f5607, foliage F9) into bundle-fixes | by hand, kept: Cargo.toml, engine.rs |
+| acd9501cc | 25 01:03 | Merge train-sky-s7 (fdeae9998) into bundle-sky-f | by hand, kept: engine.rs |
+| d5d66bd35 | 25 01:03 | Merge origin/swarm/2026-12-25 (7069f21e1, F8 and T9) into bundle-sky-f | by hand, kept: engine.rs, pass.rs |
+| e1b296fa1 | 25 01:08 | Merge swarm/branch into the sky train (origin/swarm/2026-12-25) | by hand, kept: optics.slang, pass.rs |
+| 5d9e9faa3 | 25 01:02 | Merge foliage train F9 (4361d187b) into the terrain train | clean |
+| 03078e602 | 25 01:01 | Merge swarm/mh-4-fixes-f9 (2b1dcf9b, bundle-fixes without agree-rock) into the terrain train | clean |
+| 1f18fea65 | 25 01:07 | Merge swarm/bundle into the sky train (acd9501cc) | clean |
