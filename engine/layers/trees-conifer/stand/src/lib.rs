@@ -781,6 +781,15 @@ pub fn stand_radiance(a: f32, rho_c: f32, tau_c: f32, c: f32, occ: f32, f: &Form
     ((occ * lin + (1.0 - occ) * lgap) * kv, rg * kv, clamped)
 }
 
+/// Shares of the direct sun and of the sky the mapped trees' shadow takes from the ground at
+/// `dist` m (alpha -3): `lit` the sun left by the traced trees, `open` the sky. Two numbers, since
+/// near the trees' sun map has already taken the sun: one factor on the shaded colour took it twice.
+pub fn mapped_shadow(dist: f32, lit: f32, open: f32) -> (f32, f32) {
+    let t = ((dist - 180.0) / 70.0).clamp(0.0, 1.0);
+    let far = t * t * (3.0 - 2.0 * t);
+    (far * (1.0 - lit), far * (1.0 - open))
+}
+
 /// Factor that brings the stand's clump-mean radiance `stand` to the bare terrain's `terrain`,
 /// bounded to [`VIEW_MEAN_BOUNDS`] (where the terrain is unlit and the stand not, or the reverse).
 pub fn view_mean_factor(terrain: f32, stand: f32) -> f32 {

@@ -154,11 +154,11 @@ float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, boo
 }
 
 // Share of a pixel the stand's plants hide, so litter, rain and runoff stay on the ground. Positive
-// alpha is that share; -4 is a mapped tree (ADR 0090); -1 - a is the crowns and their shade over
-// class 1 rock (ADR 0025), and off that rock only a tree's shadow.
+// alpha is that share; -4 is a mapped tree (ADR 0090), -3 only such trees' shadow; -1 - a is the
+// crowns and their shade over class 1 rock (ADR 0025).
 float stand_hides(float a, bool on_rock)
 {
-    return a > 0.0 ? saturate(a) : a < -3.5 ? 1.0 : on_rock ? saturate(-1.0 - a) : 0.0;
+    return a > 0.0 ? saturate(a) : a < -3.5 ? 1.0 : on_rock && a > -2.5 ? saturate(-1.0 - a) : 0.0;
 }
 
 float4 slope_material(float3 pos, float footprint)
@@ -365,17 +365,19 @@ float root_sky(float3 p, out float litter)
     return access;
 }
 
+static float stand_open = 1.0; // sky past the mapped conifers round the pixel
+
 float3 sky_term_factor(int2 px, float nu, float3 rho)
 {
     if (rp.micro.z < 0.5)
-        return float3(1.0, 1.0, 1.0);
+        return float3(stand_open);
     float4 sv = sky_vis.Load(int3(px, 0));
     float v = sv.z;
     float v0 = max(0.5 * (1.0 + nu), 0.05);
     float3 b = float3(0.0, 0.0, 0.0);
     if (rp.micro.w > 0.5)
         b = clamp(rho, 0.02, 0.8) * (rp.sun_w.rgb * sv.w + 0.5 * rp.sky_w.rgb) / max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
-    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
+    return stand_open * clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
@@ -466,6 +468,20 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
         sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - smoothstep(.84, .998, max(m.x, m.y)));
     }
+    // The mapped conifers' shadow (stand.slang, alpha -3) takes its share of the sun and of the sky.
+    // As one factor on the shaded colour it took the sun twice where a sun map had it already, and
+    // left shade the colour of sunlight.
+    float stand_sun = 1.0;
+    if (rp.trees.z > 0.5)
+    {
+        float4 st = stand_surface.Load(int3(px, 0));
+        if (st.a < -2.5 && st.a > -3.5)
+        {
+            stand_sun = 1.0 - st.r;
+            stand_open = 1.0 - st.g;
+        }
+    }
+    sunlight *= stand_sun;
     float litter;
     float root_access = root_sky(p, litter);
     if (rp.woodland_offset.w > .0)
@@ -1012,6 +1028,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
         if (shrubCover > 0.)
         {
+            float3 direct = rp.sun_w.rgb * (max(dot(normalize(rp.camera.xyz + p), rp.sun.xyz), 0.0) * own_sun);
+            sb.rgb *= (direct * stand_sun + rp.sky_w.rgb * stand_open) / max(direct + rp.sky_w.rgb, 1e-6);
             float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
             outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
         }
@@ -1057,7 +1075,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
             // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * mat_over * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * mat_over * stand_k, (st.a > -2.5 ? saturate(-1.0 - st.a) : 0.0) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
@@ -1065,11 +1083,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.trees.z > 0.5)
     {
         // The mapped conifers (ADR 0090): a tree covers rock and ground alike (alpha -4); off
-        // class 1 their shadows darken whatever stands there (alpha -1 - share).
+        // class 1 the crowns over rock darken whatever stands there (alpha -1 - share).
         float4 st = stand_surface.Load(int3(px, 0));
         if (st.a < -3.5)
             outc = lerp(outc, st.rgb, 1.0 - saturate(gb.r));
-        else if (st.a < -1.0 && !on_rock1)
+        else if (st.a < -1.0 && st.a > -2.5 && !on_rock1)
             outc *= 1.0 - saturate(-1.0 - st.a) * (1.0 - saturate(gb.r));
     }
     if (rp.substrate.w > 0.0)

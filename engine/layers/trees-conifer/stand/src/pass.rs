@@ -521,7 +521,7 @@ impl Stand {
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         let h = handover_m();
-        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, 0.0];
+        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, std::env::var("STW_STAND_SHADE").map_or(1.0, |v| v.parse().unwrap())];
         self.update_map(gpu, f.camera_ecef);
         if let Some(m) = &self.map {
             let q = m.enu.transpose() * (f.camera_ecef - m.anchor);

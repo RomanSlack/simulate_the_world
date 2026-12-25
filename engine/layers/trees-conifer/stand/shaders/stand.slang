@@ -1080,7 +1080,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float3 ve = mul(enu, v), le = mul(enu, l);
                 float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
                 float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
-                bool sunlit = vis > 0.01 && le.z > 0.02;
+                bool sunlit = vis > 0.01 && (F.hand.w > 0.5 || le.z > 0.02); // down to the last of the disc: low sun is when the trees shade most
                 SpireHit c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
                 if (c.hit > 0.5)
                 {
@@ -1132,15 +1132,27 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float lit = 1.0;
                     if (sunlit)
                         lit = 1.0 - spire_trace(mp, 0.2, le, false, foot, uint2(0u, 0u)).hit;
-                    float3 Yw = float3(0.2126, 0.7152, 0.0722);
-                    float3 sdir = F.sun_w.rgb * ndl * vis;
-                    float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
                     // Close by, the instances' own shadow map draws their shadows.
-                    float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + sky_open(mp, uint2(0u, 0u)) * (1.0 - ds)));
+                    float far = smoothstep(180.0, 250.0, dist);
+                    float open = sky_open(mp, uint2(0u, 0u));
                     if (outv.a > 0.0)
-                        outv.rgb *= 1.0 - dark;
+                    {
+                        float3 Yw = float3(0.2126, 0.7152, 0.0722);
+                        float3 sdir = F.sun_w.rgb * ndl * vis;
+                        float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
+                        outv.rgb *= 1.0 - far * (1.0 - (lit * ds + open * (1.0 - ds)));
+                    }
+                    else if (F.hand.w < 0.5)
+                    {
+                        float3 Yw = float3(0.2126, 0.7152, 0.0722);
+                        float3 sdir = F.sun_w.rgb * ndl * vis;
+                        float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
+                        outv = float4(0.0, 0.0, 0.0, -1.0 - clamp(far * (1.0 - (lit * ds + open * (1.0 - ds))), on_rock ? 0.001 : 0.0, 0.98));
+                    }
+                    else if (F.hand.w > 1.5)
+                        outv = float4(far * (1.0 - lit), 1.0 - open, 0.0, -3.0);
                     else
-                        outv = float4(0.0, 0.0, 0.0, -1.0 - clamp(dark, on_rock ? 0.001 : 0.0, 0.98));
+                        outv = float4(far * (1.0 - lit), far * (1.0 - open), 0.0, -3.0); // taken from the sun, from the sky
                 }
             }
         }

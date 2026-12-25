@@ -490,3 +490,30 @@ fn aspen_flag_is_apart_from_the_conifer_flag() {
     assert_eq!(groves > 0, stw_ecology::clones::groves_on());
     assert!(include_str!("../shaders/stand.slang").contains("max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0)"));
 }
+
+/// A conifer's shadow on open ground keeps the sky's light at every distance: through the trees'
+/// sun map (256 m across the sun, longer along it), the traced trees, and where both are on. As one
+/// factor on the shaded colour it fell to a sixth of either between 250 and 300 m.
+#[test]
+fn conifer_shade_keeps_the_sky_across_the_handover() {
+    let step = |a: f32, b: f32, x: f32| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let open = 0.6;
+    for (elevation, sky) in [(20.0f32, 0.31f32), (45.0, 0.18), (65.0, 0.15)] {
+        for along in [1.0, elevation.to_radians().sin()] {
+            for d in (100..700).step_by(5).map(|d| d as f32) {
+                // app.slang direct_visibility, and the instances that cast into the map
+                let map = (1.0 - step(0.84, 0.998, d * along / 256.0)) * (1.0 - step(300.0, 420.0, d));
+                let (sun, dome) = mapped_shadow(d, 0.0, open);
+                let shade = (1.0 - sky) * (1.0 - map) * (1.0 - sun) + sky * (1.0 - dome);
+                assert!(shade > 0.95 * sky * open, "sun {elevation}, {d} m: {shade}");
+                assert!(shade < 1.3 * sky, "sun {elevation}, {d} m: {shade}");
+            }
+        }
+    }
+    let shader = include_str!("../shaders/stand.slang");
+    assert!(shader.contains("float far = smoothstep(180.0, 250.0, dist);"));
+    assert!(shader.contains("outv = float4(far * (1.0 - lit), far * (1.0 - open), 0.0, -3.0);"));
+}
