@@ -261,7 +261,12 @@ impl Drainage {
                 r => r.ok(),
             }
         } else {
-            rx.recv().ok()
+            let t = std::time::Instant::now();
+            let px = rx.recv().ok();
+            if self.window.is_none() {
+                eprintln!("stw-terrain: waited {:.0} ms for the first drainage window", t.elapsed().as_secs_f64() * 1e3);
+            }
+            px
         };
         // Without texels the old window stays: it is still right for its own ground.
         *(if px.is_some() { &mut self.window } else { &mut self.failed }) = Some(*want);
@@ -291,6 +296,53 @@ mod tests {
         assert_eq!(at(|x| 0.03 * x), 0.0); // an alluvial fan
         assert!(at(|x| 0.30 * x) > 0.99); // a mountain slope
         assert!(at(|x| -0.5 * x.abs()) > 0.9); // and its crest
+    }
+
+    /// Flight swaps one window for the next in a single frame. Where both are shown at full weight they
+    /// must agree, although each one cuts the streams that enter through its own edge.
+    #[test]
+    fn a_swap_keeps_the_ground_between_the_windows() {
+        let Ok(store) = PageStore::open(&PageStore::default_dir()) else {
+            eprintln!("no pages, skipped");
+            return;
+        };
+        let step = |a: f32, b: f32, x: f32| {
+            let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        for (name, lat, lon) in [("Olympus", 40.656f64, -111.79f64), ("Big Cottonwood", 40.63, -111.66), ("Alta", 40.59, -111.60)] {
+            let p = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 1500.0);
+            let a = Window::around(p, None);
+            let ta = build(&store, a);
+            for (di, dj) in [(SNAP, 0), (0, SNAP), (-SNAP, 0), (0, -SNAP)] {
+                let tb = build(&store, Window { i0: a.i0 + di, j0: a.j0 + dj, ..a });
+                let edge = N as i64 / 10; // the shader fades to neutral here
+                let (mut wet, mut rest, mut n) = ([0u32; 3], 0i32, 0u32);
+                for y in 0..N as i64 {
+                    for x in 0..N as i64 {
+                        let (u, v) = (x - di, y - dj);
+                        if [x, y, u, v].iter().any(|c| !(edge..N as i64 - edge).contains(c)) {
+                            continue;
+                        }
+                        let (i, j) = ((y * N as i64 + x) as usize, (v * N as i64 + u) as usize);
+                        // slope_cover.slang's `wet` without its noise
+                        let w = [ta[i][0], tb[j][0]].map(|r| step(3.0, 7.5, r as f32 / 255.0 * 16.0));
+                        let d = (w[0] - w[1]).abs();
+                        for (k, t) in [0.02, 0.1, 0.5].iter().enumerate() {
+                            wet[k] += (d > *t) as u32;
+                        }
+                        for c in 1..4 {
+                            rest = rest.max((ta[i][c] as i32 - tb[j][c] as i32).abs());
+                        }
+                        rest = rest.max((ta[i + N * N][0] as i32 - tb[j + N * N][0] as i32).abs());
+                        n += 1;
+                    }
+                }
+                let pc = wet.map(|c| 100.0 * c as f32 / n as f32);
+                eprintln!("{name} ({di}, {dj}): wetness differs by over 0.02 / 0.1 / 0.5 on {:.3} / {:.3} / {:.3} % of {n} cells, other channels by at most {rest} of 255", pc[0], pc[1], pc[2]);
+                assert!(pc[1] < 0.5 && rest <= 2, "{name}: the ground jumps at a swap");
+            }
+        }
     }
 
     #[test]
