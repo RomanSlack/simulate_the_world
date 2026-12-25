@@ -150,3 +150,11 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Near.** `shrubs.near` draws the same crowns as stems and leaves within 110 to 160 m and into the trees' sun depth map within 45 to 60 m. Heights come from the cube-sphere's level-22 nodes, so two placements agree bit for bit where they overlap (`overlapping_rasters_agree`). Thicker stems and bare lower crowns after the scout-crowns measurements were tried and lost a blind review (experiments n11).
 - **Blind reviews against the base:** vv014, low flight, inside the oak (narrowly) and the sagebrush flat all picked the new version.
 - **Not yet:** vv009's far front still has patches (std over mean 0.21 against 0.10 in the photo; it was 0.27 before the far statistics came from `veg_view` and the openings from ADR 0122). Crowns at vv014's lower edge read as trees: about half the size would fit, which needs a finer lattice. Far conifers among the brush are not drawn. The patch shift is read from the depth buffer on the GPU and from the height grid on the CPU, so a few oak crowns at patch edges exist in only one of them. Shaded slopes: the albedo floor of `shade` darkens them (audit-light).
+
+### 2026-12-25, cost of the near and far shrubs (swarm lane perf-plants)
+
+RTX 4090 on a pod, shared with other jobs, 5th percentile of 68 frames, so indicative only. Not the reference machine.
+
+- `shrubs.near` inside the oak 2.95 to 1.72 ms: indexed leaves, and leaves that are not drawn or lie outside the picture end before their colour is worked out. The wind is read once per vertex, at the crown's root, for both frames.
+- `shrubs.surface` over the sagebrush flat 1.50 to 1.03 ms, above the oak 3.75 to 3.37 ms, from exact skips: pixels a near tree covers, the thicket shadow noise where every crown is drawn, and sun walks where no sun arrives.
+- Three ideas for the crown walk brought nothing (patch noise per tile, a bound on the share per station, one hash instead of two), so neither the patch noise nor the hashing is what the walk costs. Details in `experiments.jsonl`.
