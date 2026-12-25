@@ -120,7 +120,7 @@ GPU resources:
 |---|---|---|---|
 | `light.key` | uniform | key body (Sun or Moon), camera-relative direction, angular radius, secondary body direction and irradiance | `lighting.sun` |
 | `light.sun_vis` | `R16Float` | visibility of the key body's disc from the pixel's surface point: min(contact, cascade, horizon) x cloud transmittance. Two-sided (no n.l) | `lighting.sun` |
-| `light.sky_vis` | `Rgba8Unorm` | xy: bent normal (octahedral), z: cosine-weighted sky visibility, w: specular occlusion cone (cos of half angle) | `lighting.sky` |
+| `light.sky_vis` | `Rgba8Unorm` | x: sky a level receiver sees over the terrain (no normal enters it: for plants, foam and water; 1 without a horizon page), y: sun reaching the ground around the pixel (cloud and terrain shadow), z: cosine-weighted sky visibility for the pixel's normal, w: mean sun cosine of the terrain that hides the sky, times cloud, for bounce. Read it through `shaders/one_light.slang` (ADR 0145) | `lighting.sun` |
 | `light.resolved_scale` | `R16Float` | metres: occluders larger than this are shadowed by this layer; smaller ones belong to the material's statistical term (Decision 4) | `lighting.sun` |
 | `light.env` | cube 6 x 64^2 `Rgba16Float`, 7 mips | GGX-prefiltered sky and cloud radiance at the camera | `lighting.env` |
 | `light.reflection` | `Rgba16Float`, water pixels only | radiance reflected by water: screen-space reflection of the opaque frame, falling back to the horizon panorama, then `light.env` | `lighting.reflect` |
