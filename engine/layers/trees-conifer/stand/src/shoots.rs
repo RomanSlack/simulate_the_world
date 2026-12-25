@@ -21,7 +21,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
-use crate::near::{CONIFERS, ConiferSpecies, SNAG, VARIANTS, crown_dims};
+use crate::near::{CONIFERS, ConiferSpecies, SNAG, VARIANTS, crown_dims, outline};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
 pub const PASS_NAME: &str = "trees_conifer.shoots";
@@ -310,7 +310,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let hb = habit(species as usize);
     let mut rng = Rng::new([crate::LAYER_ID as u32, 0x5348_4f54 ^ species as u32, variant ^ (h * 16.0) as u32, 2]);
     let (r_max, base) = crown_dims(sp, variant, h);
-    let radius_at = |t: f32| r_max * (1.0 - t).max(0.0).powf(sp.profile);
+    let radius_at = |t: f32| r_max * outline(sp, t);
     // Stem: a slight lean and sweep.
     let (lean, lean_az, sweep) = (rng.range(0.0, 0.04), rng.range(0.0, TAU), rng.range(-0.02, 0.02));
     let r_dbh = 0.5 * sp.dbh_over_h * h;
