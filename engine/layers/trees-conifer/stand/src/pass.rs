@@ -433,7 +433,10 @@ impl Stand {
             chunk = m.words.len().div_ceil(MAP_UPLOAD_FRAMES);
         } else if let Some((since, rx)) = &self.building {
             let map = if !self.deterministic {
-                rx.try_recv().ok()
+                match rx.try_recv() {
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("tree map thread"),
+                    m => m.ok(),
+                }
             } else if self.frame >= since + MAP_AFTER_FRAMES {
                 Some(rx.recv().expect("tree map thread"))
             } else {
