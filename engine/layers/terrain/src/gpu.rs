@@ -141,6 +141,9 @@ pub struct DrawUniforms {
     /// Selection camera up (ECEF radial) and stand-in clearance in metres.
     pub up: [f32; 4],
     pub bed: [[f32;4];2],
+    /// Projection camera ECEF in 2^-8 m units (floor), w: 1 = slope cover on; and its fraction (ADR 0104).
+    pub cam_units: [i32; 4],
+    pub cam_sub: [f32; 4],
 }
 
 /// Lighting and output settings of a view.
@@ -797,6 +800,10 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
     let gn = if geoid::global_grid().is_some() { geoid::geoid_n(lat, lon) } else { 0.0 };
     let (_, _, h_cam) = stw_planet_shape::ecef_to_geodetic(cam.pos);
     let s = look.sun.normalize().as_vec3();
+    let cu = (cam.pos * 256.0).floor();
+    let cs = cam.pos * 256.0 - cu;
+    // STW_SLOPE_COVER=0: the measured colour alone (A/B)
+    let slope_cover = !std::env::var("STW_SLOPE_COVER").is_ok_and(|v| v == "0");
     DrawUniforms {
         view_proj: vp.to_cols_array_2d(),
         face,
@@ -807,6 +814,8 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         morph: [0.0; 4],
         eye: [0.0; 4],
         bed: [[0.;4];2],
+        cam_units: [cu.x as i32, cu.y as i32, cu.z as i32, slope_cover as i32],
+        cam_sub: [cs.x as f32, cs.y as f32, cs.z as f32, 0.0],
         up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, fallback_clearance(cam.near)] },
     }
 }
