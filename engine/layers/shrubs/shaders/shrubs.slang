@@ -34,6 +34,8 @@ static const float SAGE_H_M = 0.85;                  // src/lib.rs SAGE_H_M
 static const float2 NEAR_FADE_M = float2(160.0, 110.0); // src/lib.rs NEAR_FADE_M
 static const float2 SAGE_FADE_M = float2(90.0, 60.0);   // src/lib.rs SAGE_FADE_M
 static const float2 SAGE_END_M = float2(120.0, 150.0);  // the steppe's sagebrush fades in over the same span
+static const float OPEN_Y_MAX = 0.105;               // src/lib.rs OPEN_Y_MAX
+static const float OPEN_STRAW = 0.55;                // src/lib.rs OPEN_STRAW
 static const float3 SAGE_HUE = float3(0.112, 0.112, 0.080); // between whole crowns from above in summer (0.093, 0.078, 0.049, optics lane) and the leaves the near crowns show
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
@@ -59,7 +61,7 @@ struct ShrubFrame
     uint4 crown_seed;
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
-    float4 limits;          // gap ratio min, max; canopy ratio min, max
+    float4 limits;          // gap ratio min, max; cured share of the grass; free
     float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
     float4 plant_snow;
     float4 rock_ends[9];
@@ -77,6 +79,7 @@ struct ShrubFrame
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_shrubs;
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
+[[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
 
 #define WIND_GRID F.shelter
@@ -269,6 +272,30 @@ float4 patch_noise(LatticePoint3 lp, float foot, out float keep2)
     keep2 = var_kept / max(var_all, 1e-12);
     float norm = F.clump.y / sqrt(max(var_all, 1e-12));
     return float4(z, gz * 256.0) * norm;
+}
+
+// Share of the ground whose woody canopy is this layer's in the foothill zone (the resolve
+// keeps the conifer stand off it): conifer groves are the high tail of 32 to 128 m noise, as
+// large as the lidar's over-6 m share of the woody canopy. CPU twin: `shrub_owns` in src/lib.rs.
+float shrub_owns(LatticePoint3 lp, float foot, float tall_share)
+{
+    float z = 0.0, kept = 0.0;
+    for (uint o = 0u; o < 3u; o++)
+    {
+        uint w = 13u + o;
+        float mk = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
+        if (mk > 0.0)
+        {
+            OctaveSeed3 os;
+            os.s = F.oct[1].xyz + (o + 1u) * 0x9e3779b9u;
+            os.off = F.off[1].xyz;
+            z += mk * gnoise3(lp, w, os).x;
+            kept += mk * mk;
+        }
+    }
+    z *= F.clump.y * 0.57735;
+    float sd = sqrt(max(1.0 - kept / 3.0, 0.0) + 0.01);
+    return 1.0 - noise_cdf((z - phi_inv(1.0 - clamp(1.3 * tall_share, 0.02, 0.98))) / sd);
 }
 
 LatticePoint3 lattice_at(float3 prel)
@@ -512,7 +539,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
     int2 px = int2(id.xy);
     float depth = vis_depth.Load(int3(px, 0));
     float4 outv = float4(0.0, 0.0, 0.0, 0.0);
-    if (depth > 0.0 && F.topo.w < 0.5)
+    // The resolve mixes this pass in by (1 - r), and not at all where the grass canopy (a) holds the
+    // ground within 15 m: nothing to find there.
+    float4 gb = grass_surface.Load(int3(px, 0));
+    if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0)
     {
         float3 p = rel_at(px, size);
         float dist = length(p);
@@ -608,8 +638,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
                 float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
                 float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
-                bool skip = false;
-                if (F.rock.x > 0.5)
+                // Where the steppe's weight in the resolve is exactly 0: past its end on flat ground, and
+                // under the grass canopy.
+                bool skip = sagey && F.grid2.y == 0u && ((F.rock.y <= 0.0 && dist >= SAGE_END_M.y && dot(n, up) >= 0.990) || (gb.a >= 0.25 && dist <= 15.0));
+                if (!skip && F.rock.x > 0.5)
                 {
                     RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
                     if (rm.valid)
@@ -633,6 +665,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Terrain shift (noise standard deviations): concavity at the spacing, and
                     // the aspect within the cell (pixel normal against the ring's plane).
                     float tshift = 0.0;
+                    if (!sagey) // steppe does not use it
                     {
                         float spm = max(F.topo.z, 4.0 * foot); // ring radius (m): 12 m near, 4 px far
                         int sp = int(clamp(spm / foot, 2.0, 48.0));
@@ -686,7 +719,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     }
                     float occ = patch_prob(pa, float3(0.0, 0.0, 0.0));
                     float thp = saturate(thicket / max(wsum, 1e-3));
-                    float own = sagey ? 0.0 : max(thp, zone); // the stand paints a grove here as a flat lawn; near conifers stand in the brush (`shrub_owns` in src/lib.rs)
+                    float own = sagey ? 0.0 : max(thp, zone * shrub_owns(lp, foot, cv.b / max(cv.r + cv.g + cv.b, 0.02))); // the stand draws its groves tree by tree
                     float cs = occ * c_in; // canopy share of the pixel (statistics)
 
                     // Rule 4: gap ground from terrain's albedo at the reference geometry.
@@ -714,6 +747,17 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     }
                     float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
                     a_can = sagey ? hue_c : hue_c * clamp(y_can / dot(A_c, lumw), 0.7, lerp(1.6, 1.1, zone)); // the albedo reads closed thickets 24 to 39% too bright (NEON, README log)
+                    if (!sagey)
+                    {
+                        // Openings on oak slopes are grass and litter: at most about 2.5 times the
+                        // canopy (the solve and the 30 m albedo reach white and lime), and straw in
+                        // summer (ADR 0122). Soft ceiling, so the ground's own pattern stays.
+                        float yg = max(dot(a_gap, lumw), 1e-4);
+                        float q = yg / OPEN_Y_MAX;
+                        float yn = yg * pow(1.0 + q * q * q * q, -0.25);
+                        float3 straw = float3(0.099, 0.075, 0.043);
+                        a_gap = lerp(a_gap * (yn / yg), straw * (yn / dot(straw, lumw)), OPEN_STRAW * F.limits.z);
+                    }
 
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's
@@ -756,9 +800,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         // height past the crowns: mounds with a lit and a shaded side
                         float4 mr = mound_relief(lp, foot);
                         float3 gm = mr.xyz - n * dot(mr.xyz, n);
-                        float3 nm = normalize(n - 0.28 * gm);
+                        float3 nm = normalize(n - 0.42 * gm);
                         float side = clamp((dot(nm, l) + 0.12) / (max(dot(n, l), 0.0) + 0.12), 0.2, 2.2);
-                        float3 clone = 1.0 + mr.w * float3(0.45, 0.25, 0.05);
+                        float3 clone = max(1.0 + mr.w * float3(0.58, 0.33, 0.07), 0.3);
                         L_can = a_can * clone * (can_dir * side + sky_k * sky_n * can_sky * (1.0 + 0.5 * mr.w));
                     }
                     float3 L_gap = a_gap * (direct * gsun + sky_k * sky_n * seen.dg);
@@ -811,14 +855,14 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             if (ndl > 0.04)
                             {
                                 Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
-                                lit = hs.hit > 0.5 ? exp(-1.0 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
+                                lit = hs.hit > 0.5 ? exp(-0.65 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
                             float3 nc = normalize(hv.nrm - 0.55 * gt);
                             float cav = clamp(1.0 + 0.75 * lr.w, 0.4, 1.55);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
-                            float ao = lerp(1.0, lerp(0.62, 1.0, up_h), c_in) * min(cav, 1.15);
+                            float ao = lerp(1.0, lerp(0.82, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
                             shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
