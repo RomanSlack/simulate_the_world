@@ -183,10 +183,10 @@ fn trusted_module(device: &wgpu::Device, desc: wgpu::ShaderModuleDescriptor) -> 
 /// Release builds drop wgpu's checks of indirect arguments. The check is GPU work: one extra
 /// dispatch and three extra barriers before every indirect dispatch (terrain.select chains about
 /// ten, grass sorts with two), and one extra compute pass before every render pass with an
-/// indirect draw. It guards two rules, which our own shaders keep by construction: workgroup
-/// counts within `maxComputeWorkGroupCount` (VUID-VkDispatchIndirectCommand-x-00417 and the
-/// two after it) and index ranges inside the bound index buffer. New writers of indirect
-/// arguments must clamp them; debug builds keep the check, `WGPU_VALIDATION_INDIRECT_CALL=1`
+/// indirect draw. It guards three rules, which every writer of ours keeps: workgroup counts
+/// within `maxComputeWorkGroupCount`, index (and instance-step vertex) ranges inside the bound
+/// buffers, and a first instance of zero unless INDIRECT_FIRST_INSTANCE is enabled. New writers
+/// of indirect arguments must keep them too; debug builds check, `WGPU_VALIDATION_INDIRECT_CALL=1`
 /// brings it back in release. `WGPU_VALIDATION=1 WGPU_DEBUG=1` turn on the Vulkan validation
 /// layers (with synchronization validation) and object names.
 fn instance_flags() -> wgpu::InstanceFlags {
