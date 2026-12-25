@@ -365,6 +365,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
+#include "../../../layers/ground-litter/shaders/litter_app.slang"
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -972,7 +973,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
         gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w * (1.0 - saturate(cover.y + cover.z + rock_m)));
         outc += max(outc - snow_out, 0.0) * (gain - 1.0) * rp.substrate.w;
     }
-    if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
+    // One litter system (ground-litter README): over the forest floor below when it is on.
+    if (litter_view.anchor.w > .5 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
+    {
+        float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
+        if (dot(ns,p) > 0.0) ns = -ns;
+        float open = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
+        if (rp.trees.z > .5) open *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        outc = litter_ground(px, p, ns, footprint, open, root_access, sunlight, rock_m, outc, bare, snow_out);
+    }
+    else if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
         if (dot(ns,p) > 0.0) ns = -ns;

@@ -52,6 +52,7 @@ stw-trees-conifer-stand = { path = "../../layers/trees-conifer/stand" }
 stw-ecology = { path = "../../layers/ecology" }
 # Valley-floor grass (grass-0002), behind --grass.
 stw-grass = { path = "../../layers/grass" }
+stw-ground-litter = { path = "../../layers/ground-litter" }
 
 [lints]
 workspace = true
