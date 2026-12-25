@@ -2,13 +2,16 @@
 # Fixed review set for the swarm: the same live-engine views before and after every merge.
 # Runs on the pod: STW_REMOTE_WT=/root/wt tools/remote bench/swarm_set.sh OUT_DIR [extra stw flags...]
 # Three renders at a time, shared GPU lock, no timing claims. Writes OUT_DIR/<name>.jpg.
+# A failed view is retried once (out of VRAM when many lanes render), leaves no old image
+# behind, and makes the script exit 1.
 set -uo pipefail
 OUT=$(realpath -m "$1"); shift; mkdir -p "$OUT"
 BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 one() { # name, flags...
-  local n=$1; shift; mkdir -p "$OUT/raw/$n"
-  tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-400}" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
+  local n=$1; shift; mkdir -p "$OUT/raw/$n"; rm -f "$OUT/$n.jpg"
+  local run=(tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-400}" "$@")
+  "${run[@]}" > "$OUT/raw/$n/log.txt" 2>&1 || { sleep "${RETRY_S:-15}"; "${run[@]}" > "$OUT/raw/$n/log.txt" 2>&1; } \
     || { echo "FAIL $n: $(tail -2 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=90)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
 }
@@ -32,3 +35,7 @@ par; one olympus-air --stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 20
 par; one blanche --scene blanche-golden $FULL "$@" &
 par; one snow --scene fresh-snow $FULL "$@" &
 wait
+for n in vv001 vv009 vv014 owner owner-ground owner-lowsun valley-trees olympus-air blanche snow; do
+  [ -f "$OUT/$n.jpg" ] || { echo "missing: $n"; bad=1; }
+done
+exit "${bad:-0}"
