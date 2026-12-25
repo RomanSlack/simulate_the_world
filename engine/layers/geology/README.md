@@ -137,3 +137,7 @@ the facet change. The extra 27-cell search needs a valid budget run.
 ### 2026-12-24, no 38 m squares (view-ridge lane)
 
 Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
+
+### 2026-12-25, swarm lane agree-rock: far rock against near rock
+
+[Table and method](../../docs/research/agree-rock-2026-12-25.md), run on the shader itself. Close rock was drawn at 1.31 to 1.37 times its measured albedo and far rock at 1.03 to 1.09; now 0.98 to 1.05 at every distance. Facets smaller than a pixel now take their share of the sun, and a block level fades at 2.6 to 0.8 pixels a block instead of 4 to 2. Quartzite light from 5 m to 17 km stays within 5 % of the near form in 59 of 60 cases (one 0.92). The rock share still matches the masks (0.107 to 0.121 for 0.116). `tests/agree.rs` fails on the old shader (31 of 60). Open: limestone and shale are 5 to 10 % darker far than near, the highlight ignores the lost tilt, and shale, volcanic and metamorphic rock have no end member, so they are never drawn as rock.
