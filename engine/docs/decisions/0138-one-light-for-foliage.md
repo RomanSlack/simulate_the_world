@@ -17,13 +17,16 @@ tops that see only sky.
 1. `layers/materials/shaders/include/foliage.slang` is the only source of light between leaves. A
    layer passes its leaf's reflectance, transmittance and optical depths. `foliage_gain`
    (lighting-gi) is not used where this is.
-2. Leaf reflectance is the measured value, gloss included
-   ([measured-optics.md](../research/measured-optics.md), optics lane). The shader takes `FOL_GLOSS`
-   off before any tint. Leaves are not brightened to match airborne forest spectra.
+2. Leaf reflectance is measured ([measured-optics.md](../research/measured-optics.md)) and is used without
+   its gloss, which the shader adds as a highlight. `FOL_GLOSS` comes off once: in the table for the
+   broadleaf upper side and autumn colours, in the shader for undersides. Leaves are not brightened to
+   match airborne forest spectra.
 3. A plant states two shares of its shade in the alpha of `trees_broadleaf.surface`: straight sunlight
    and bounced sunlight (`fol_shares`, 5 bits each in [4, 8)). The resolve scales the first by the
    pixel's sun visibility and the second by the cloud and terrain shadow around it
-   (`light.sky_vis.y`). Writers that still use 1 + share keep the old estimate.
+   (`light.sky_vis.y`). The shares are luminance; per colour, half of the sun and sky hue difference is
+   used, by eye: all of it turned shaded leaves navy. Writers that still use 1 + share keep the old
+   estimate.
 4. A far form that is pinned to the terrain albedo (stand, far shrubs) keeps its level; only its shape
    may use the model.
 
