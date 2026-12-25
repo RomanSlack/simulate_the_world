@@ -11,15 +11,15 @@ use rayon::prelude::*;
 use std::f32::consts::PI;
 use stw_procgen_core::seed::pcg4d;
 
-type V = glam::Vec3;
-const TILE: f32 = 2.4;
+pub type V = glam::Vec3;
+pub const TILE: f32 = 2.4;
 
-struct Rng([u32; 4]);
+pub struct Rng([u32; 4]);
 impl Rng {
-    fn new(a: u32, b: u32) -> Self {
+    pub fn new(a: u32, b: u32) -> Self {
         Self([a, b, 0x6361, 0])
     }
-    fn f(&mut self) -> f32 {
+    pub fn f(&mut self) -> f32 {
         self.0[3] = self.0[3].wrapping_add(1);
         (pcg4d(self.0)[0] >> 8) as f32 / 16_777_216.0
     }
@@ -41,10 +41,12 @@ struct Node {
     right: u32,
 }
 
-struct Scene {
+pub struct Scene {
     tris: Vec<Tri>,
     nodes: Vec<Node>,
-    height: f32,
+    pub height: f32,
+    /// Root x, y, crown radius and height (0.8 of the leaf length) of each tuft of the tile.
+    pub tufts: Vec<[f32; 4]>,
 }
 
 fn build(tris: &mut [Tri], base: u32, nodes: &mut Vec<Node>) -> u32 {
@@ -73,12 +75,14 @@ fn build(tris: &mut [Tri], base: u32, nodes: &mut Vec<Node>) -> u32 {
 
 impl Scene {
     /// Tufts as in stw-grass's drained-flat profile: `density` per m^2, `leaves` blades each.
-    fn grass(density: f32, leaves: u32, len: f32, width: f32, base_r: f32, seed: u32) -> Self {
+    pub fn grass(density: f32, leaves: u32, len: f32, width: f32, base_r: f32, seed: u32) -> Self {
         let mut r = Rng::new(seed, 7);
         let mut tris = Vec::new();
+        let mut tufts = Vec::new();
         for _ in 0..(density * TILE * TILE) as u32 {
             let c = V::new(r.f() * TILE, r.f() * TILE, 0.0);
             let size = 0.7 + 0.6 * r.f();
+            let mut reach = 0.0;
             for _ in 0..leaves {
                 let (phi, rad) = (2.0 * PI * r.f(), base_r * r.f().sqrt());
                 let out = V::new(phi.cos(), phi.sin(), 0.0);
@@ -98,7 +102,9 @@ impl Scene {
                     p = q;
                     lean += droop / n as f32 * 1.5;
                 }
+                reach += (p - c).truncate().length() / leaves as f32;
             }
+            tufts.push([c.x, c.y, reach, 0.8 * len * size]);
         }
         // Periodic: copies of the tile around it.
         let own = tris.clone();
@@ -113,7 +119,27 @@ impl Scene {
         let mut nodes = Vec::new();
         build(&mut tris, 0, &mut nodes);
         let height = nodes[0].hi.z;
-        Self { tris, nodes, height }
+        Self { tris, nodes, height, tufts }
+    }
+
+    /// Nearest hit in the endless periodic stand, soil included (`false`: soil).
+    pub fn hit_endless(&self, o: V, d: V) -> Option<(f32, V, bool)> {
+        let ground = if d.z < 0.0 { -o.z / d.z } else { f32::MAX };
+        let mut t = if o.z > self.height { if d.z >= 0.0 { return None } else { (self.height - o.z) / d.z } } else { 0.0 };
+        // The copies reach one tile past the middle one, so each stage is good for one tile.
+        let step = TILE / d.x.abs().max(d.y.abs()).max(1e-3);
+        while t < ground && (o + d * t).z <= self.height + 1e-3 {
+            if let Some((l, n)) = self.hit(wrap(o + d * t), d)
+                && l <= step
+            {
+                return if t + l < ground { Some((t + l, n, true)) } else { Some((ground, V::Z, false)) };
+            }
+            t += step;
+            if t > 400.0 {
+                break;
+            }
+        }
+        (ground < f32::MAX).then_some((ground, V::Z, false))
     }
 
     /// Nearest hit: distance and unit normal (either side).

@@ -396,10 +396,11 @@ float blade_sun(int2 px, float own, float dist)
     }
     // Far tufts are several pixels of one flat strip that shadows itself: only a shadow that
     // covers the whole neighbourhood is real there.
-    return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist));
+    return lerp(lerp(sum / 8.0, own, .5), best, smoothstep(12.0, 40.0, dist));
 }
 
-static float resolved_sun = 1.0; // the pixel's sun visibility, for ambient_share
+static float resolved_sun = 1.0;  // the pixel's sun visibility, for ambient_share
+static float resolved_root = 1.0; // and its sky beside trunks
 
 float4 resolve_surface(VsOut i)
 {
@@ -456,6 +457,7 @@ float4 resolve_surface(VsOut i)
     }
     float litter;
     float root_access = root_sky(p, litter);
+    resolved_root = root_access;
     if (rp.woodland_offset.w > .0)
         litter = stand_cover(p);
     // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
@@ -1132,7 +1134,7 @@ float4 resolve_surface(VsOut i)
 }
 
 // ADR 0115: the ambient share of the pixel's luminance for lighting.local, + 2 where blades,
-// leaves or wood cover it.
+// leaves or wood wrote its depth.
 float ambient_share(int2 px, float3 p)
 {
     float v = rp.scale.w > 0.5 ? resolved_sun : 1.0;
@@ -1155,9 +1157,13 @@ float ambient_share(int2 px, float3 p)
         lit = s / max(s + k, 1e-6);
         lit = lerp(lit, saturate(gb.b / max(1.0 - gb.r, 1e-3)), gb.a);
         lit = lerp(lit, saturate(gb.g / max(gb.r, 1e-3)), gb.r);
-        plant = gb.r > 0.5 ? 1.0 : 0.0;
+        // A blade writes depth wherever it touches a pixel. Taken for ground, its edge stood
+        // there as a wall 25 cm thick and hid 40% of the sky from the soil beside it.
+        plant = gb.r > 0.0 ? 1.0 : 0.0;
         // Far tufts carry the stand's mean; only clump-scale shade is left to add.
         amount = lerp(1.0, 0.3, gb.r * smoothstep(12.0, 60.0, length(p)));
+        // root_sky already holds what a trunk takes from the soil at its foot.
+        amount *= smoothstep(0.6, 0.85, resolved_root);
     }
     return 2.0 * plant + amount * (1.0 - lit) / max(1.0 - lit + lit * v, 1e-4);
 }

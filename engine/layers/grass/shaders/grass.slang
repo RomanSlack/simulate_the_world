@@ -1362,8 +1362,12 @@ float cuticle_spec(float3 n, float3 v, float3 L)
 }
 
 #include "../../lighting-gi/shaders/foliage_light.slang"
-// Where the pixel sits in its tuft, and how far lighting.sun's contact rays and lighting.local
-// resolve single blades there (1) instead of the stand's mean (0). Set by the entry points.
+// Share of a tuft's sun shadow that lighting.sun's contact rays draw blade by blade, by metres
+// per pixel. Traced (lighting-gi/tests/local_gpu.rs): all of it up to 4.3 mm, 0.5 at 7.5, 0.3 at
+// 13, 0.15 at 27. The stand's mean holds the rest. lighting.local sees only the front blades and
+// finds a tenth of the sky a stand hides, so the sky keeps its mean at every distance.
+float contact_share(float footprint) { return saturate(0.0043 / max(footprint, 1e-6)); }
+// Where the pixel sits in its tuft, and its contact_share. Set by the entry points.
 static float tuft_h = 1.0;
 static float tuft_near = 0.0;
 
@@ -1402,8 +1406,7 @@ float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun
         float nu = dot(n, up) * face;
         sky = R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu);
     }
-    // lighting.local brings the first bounce where it sees the neighbours: keep half here.
-    float3 gain = lerp(foliage_gain(R + Tc, float3(0.20, 0.16, 0.11), tuft_h), 1.0, 0.5 * tuft_near);
+    float3 gain = foliage_gain(R + Tc, float3(0.20, 0.16, 0.11), tuft_h);
     return (fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky) * gain;
 }
 
@@ -1418,7 +1421,7 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
 float tuft_vis_sun(float hf) { return lerp(foliage_sun(hf, dot(fr.sun.xyz, fr.basis_u.xyz)), 1.0, tuft_near); }
-float tuft_vis_sky(float hf) { return lerp(foliage_sky(hf), 1.0, tuft_near); }
+float tuft_vis_sky(float hf) { return foliage_sky(hf); }
 
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
@@ -1504,7 +1507,7 @@ GrassTargets blade_fs(BladeOut i)
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
     tuft_h = hf;
-    tuft_near = 1.0 - smoothstep(0.002, 0.012, length(i.rel) / fr.anchor_rel.w);
+    tuft_near = contact_share(length(i.rel) / fr.anchor_rel.w);
     float3 refl = i.refl;
     // Snow cap: the tuft holds snow just above the surface, thinning upward, and on the
     // upward faces of its leaves.
@@ -1732,7 +1735,7 @@ float vnoise(float2 x, uint2 origin)
 float3 tuft_foot(float2 at, float3 sun_l)
 {
     float2 g = at / EMERGENT_CELL_M + float(EMERGENT_N / 2u);
-    if (any(g < 3.0) || any(g > float(EMERGENT_N) - 3.0)) return float3(.80, .86, .32);
+    if (any(g < 3.0) || any(g > float(EMERGENT_N) - 3.0)) return float3(.80, .76, .32);
     int2 c0 = int2(floor(g));
     float2 low = sun_l.xy / max(sun_l.z, .35); // long shadows end inside the searched cells
     float depth = 0.0, sky = 1.0, thatch = 0.0;
@@ -1748,7 +1751,9 @@ float3 tuft_foot(float2 at, float3 sun_l)
             float2 d = root - at;
             float l = length(d);
             thatch = max(thatch, 1.0 - smoothstep(.2, 1.35, l / r));
-            sky *= 1.0 - .45 * exp(-l * l / (.30 * r * r)) * saturate(h * 8.0);
+            // Fitted to traced stands of 8, 16 and 28 tufts per m2 (mean sky 0.82, 0.69, 0.43;
+            // rms 0.08): lighting-gi/tests/local_gpu.rs, tuft_foot_sky.
+            sky *= 1.0 - .20 * exp(-l * l / (1.2 * r * r)) * saturate(h * 8.0);
             // The crown is a loose fan of blades, not a solid: a soft density about its middle,
             // seen along the sun ray at closest approach, broken into streaks by azimuth.
             float2 to_axis = d - low * clamp(dot(d, low) / max(dot(low, low), 1e-4), .12 * h, .8 * h);
@@ -1760,7 +1765,7 @@ float3 tuft_foot(float2 at, float3 sun_l)
             depth += exp(-q) * (.35 + 1.1 * streak) * saturate(h * 6.0);
         }
     }
-    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
+    return float3(lerp(.12, 1.0, exp(-.9 * depth)), sky, thatch);
 }
 
 float4 canopy_main(FsIn i, out float share)
@@ -1999,11 +2004,12 @@ float4 canopy_main(FsIn i, out float share)
         nv += amp * keep * vnoise(x, origin >> shift);
         amp *= 0.8;
     }
-    const float3 foot_mean = float3(.80, .86, .32);
+    const float3 foot_mean = float3(.80, .76, .32);
     float3 foot_light = foot_mean;
     float3 sun_l = to_local(L);
     if (d < 40.0 && fr.snow.x <= 0.0)
         foot_light = lerp(tuft_foot(loc.xy, sun_l), foot_mean, smoothstep(9.0, 26.0, d));
+    foot_light.x = lerp(foot_light.x, 1.0, contact_share(foot));
     float per_m = length(fr.l2f.xy);
     float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
     // Average across and along the footprint: thin things vanish at grazing views first.

@@ -73,7 +73,7 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
         tilt += (u*bend.x + v*bend.y) * k;
     }
     float3 n = normalize(ns + tilt - ns * dot(tilt,ns));
-    float3 sky = slope_sky(n,up) * access * access * sky_term_factor(px, dot(ns,up), rho);
+    float3 sky = slope_sky(n,up) * access * sky_term_factor(px, dot(ns,up), rho);
     float3 direct = rho * saturate(dot(n,rp.sun.xyz));
     if (rp.sun.w > .5)
         direct += mineral_sun(n,normalize(-p),rough,rho);
@@ -93,7 +93,9 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
             float blade = grass_surface.Load(int3(tap,0)).r;
             occ += blade * smoothstep(-.015,.01,dz) * (1.0 - smoothstep(.23,.43,dz));
         }
-        lit *= 1.0 - .087 * occ * (1.0 - smoothstep(.009,.032,fp));
+        // Sky only: lighting.sun's contact rays already draw the blades' shadows.
+        float keep = 1.0 - .087 * occ * (1.0 - smoothstep(.009,.032,fp));
+        lit -= rho * sky * (1.0 - keep);
     }
     return lerp(terrain, bare * lit + snow, weight);
 }

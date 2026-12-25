@@ -12,7 +12,7 @@
 //   `color.hdr`: ambient part x (visibility + bounce / sky radiance), direct part x 1.
 //
 // `color.hdr`.a (app.surface_resolve): ambient share of the pixel's luminance, + 2 where a
-// leaf or a stem covers the pixel (lit from both sides, no useful surface normal).
+// leaf or a stem wrote the depth (lit from both sides, no useful surface normal).
 
 struct LocalUniform
 {
