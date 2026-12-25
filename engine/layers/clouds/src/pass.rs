@@ -324,6 +324,9 @@ pub struct CloudState {
     pub field: CloudField,
     pub(crate) uniform: Option<wgpu::Buffer>,
     prev: Option<Prev>,
+    /// The clock runs fast (`shadow::accelerated`). The clipmap refreshes a few rows a frame, so
+    /// its rows would hold clouds from different times: the march takes the direct density.
+    fast: bool,
     /// The clipmap's planner, bake pipeline and uniform (created by `cloud_passes`).
     pub clipmap: Option<Clipmap>,
     /// This frame's uniform (written by `clouds.bake`, the first pass of the frame).
@@ -427,6 +430,7 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         field,
         uniform: None,
         prev: None,
+        fast: false,
         clipmap: None,
         gpu_frame: None,
         frames: 0,
@@ -472,6 +476,7 @@ impl CloudState {
                 c.planner.reset();
             }
         }
+        self.fast = self.prev.as_ref().is_some_and(|p| crate::shadow::accelerated(f.seconds_since_snapshot - p.seconds, self.fast));
         let cam = f.camera_ecef;
         let (lat, lon, h) = WGS84.ecef_to_geodetic(cam);
         let (mw, mh) = march_size(f.width, f.height);
@@ -608,7 +613,8 @@ impl Pass for BakePass {
         }
         st.gpu_frame = Some(g);
         let (_, _, h) = WGS84.ecef_to_geodetic(f.camera_ecef);
-        let clip_settings = st.settings.clip;
+        let mut clip_settings = st.settings.clip;
+        clip_settings.enabled &= !st.fast;
         let field_gen = st.field_gen;
         let CloudState { clipmap, field, .. } = st;
         if let Some(c) = clipmap.as_mut() {
