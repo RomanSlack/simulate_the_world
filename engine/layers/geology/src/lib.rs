@@ -12,6 +12,7 @@
 //!   planet-fixed edge noise; then box means of the margin signs; the cell fraction past one
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
+pub mod blocks;
 pub mod joints;
 pub mod niche;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
@@ -424,6 +425,13 @@ fn attitude() -> [glam::DVec3; 5] {
     let (dip, dip_az) = BED_DIP;
     let n_bed = (up * dip.to_radians().cos() + horiz(dip_az) * dip.to_radians().sin()).normalize();
     [geodetic_ecef(lat, lon, h), up, n_bed, horiz(JOINT_A_NORMAL_AZ), horiz(JOINT_A_NORMAL_AZ + 90.0)]
+}
+
+/// The joint network's frame: anchor (ECEF) and unit normals of the dip joints, strike joints and beds.
+pub(crate) fn block_frame() -> (glam::DVec3, [glam::DVec3; 3]) {
+    let [anchor, up, n_bed, ..] = attitude();
+    let strike = up.cross(n_bed).normalize();
+    (anchor, [strike, n_bed.cross(strike), n_bed])
 }
 
 /// Face and finest-unit (i, j) of the geodetic normal at ECEF `x`, in f64 (rock.slang's

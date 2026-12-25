@@ -25,6 +25,9 @@ const ACT_MIN: f32 = 0.6 * QUIET;
 /// Steps are highest across the joints that run down the slab.
 const STEP: [f32; 3] = [1.0, 0.55, 0.8];
 pub const LEVELS: usize = 6;
+/// Chance (of 256) that a set leaves a block of the level above whole; 28 more for every quiet
+/// slab around it, so broken rock gathers in zones.
+const KEEP: [u32; LEVELS] = [0, 56, 80, 76, 84, 90];
 
 /// One level: nominal joint spacing per set (m), widest opening per set (m), height jump
 /// between neighbour blocks (m), random facet tilt, turn of the facet to the nearest joint
@@ -123,6 +126,11 @@ pub struct JointOut {
     /// Hash of the block at each level, the same wherever it is seen from; 0 where the block is
     /// too small for the footprint.
     pub id: [u32; LEVELS],
+    /// Distance to the nearest joint this level cut (m).
+    pub near: [f32; LEVELS],
+    /// The block at each level: its size, and the point from its middle along the three sets (m).
+    pub size: [Vec3; LEVELS],
+    pub at: [Vec3; LEVELS],
 }
 
 struct State {
@@ -149,13 +157,13 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 }
 
 /// Offset of a joint from its even spacing, in 1/256 of the spacing: at most 0.3.
-fn jitter(word: u32) -> i32 {
+pub(crate) fn jitter(word: u32) -> i32 {
     (((word >> 24) * 154) >> 8) as i32 - 76
 }
 
 /// Opening (share of the widest) of a joint: truncated power law, exponent 0.8. The joint
 /// pinches where the noise is low; wide ones stay open longer.
-fn opening(word: u32, pinch: f32) -> f32 {
+pub fn opening(word: u32, pinch: f32) -> f32 {
     let u = ((word >> 12) & 0xfff) as f32 / 4096.0;
     let x = 1.0 - u * (1.0 - W_EPS);
     let p = smooth(-0.35, 0.35, pinch + 0.5 * (u - 0.5));
@@ -166,6 +174,27 @@ fn opening(word: u32, pinch: f32) -> f32 {
 /// cosine between them.
 fn cut(c: f32) -> f32 {
     smooth(0.10, 0.40, (1.0 - c * c).max(0.0).sqrt())
+}
+
+/// Into how many blocks set `a` cuts one that is `di` (2^-12 m) long.
+pub(crate) fn parts(l: usize, a: usize, di: u32, rnd: u32, calm: u32) -> u32 {
+    let s = (TABLE[l].s[a] * 4096.0) as u32;
+    if (rnd >> 16) & 255 < KEEP[l] + 28 * calm.min(3) { 1 } else { ((di + (((rnd & 255) * (s >> 4)) >> 4)) / s).clamp(1, 4) }
+}
+
+/// Place (2^-12 m) of joint `k` of a block `di` long cut in `m`.
+pub(crate) fn joint_at(di: u32, m: u32, k: u32, word: u32) -> u32 {
+    (di * (256 * k as i32 + jitter(word)) as u32) / (256 * m)
+}
+
+/// How far the joints of a block lean over its width, in spacings: up to about 15 deg.
+pub(crate) fn lean(rnd: u32) -> f32 {
+    (((rnd >> 8) & 255) as f32 / 255.0 - 0.5) * 0.6
+}
+
+/// Two blocks in five are quiet slabs.
+pub(crate) fn quiet(h: [u32; 3]) -> bool {
+    (h[2] >> 24) < 102
 }
 
 /// Signed height jump across a joint, in [-1, 1).
@@ -204,6 +233,9 @@ fn width(l: usize, a: usize, word: u32, i: &JointIn, act: f32, wet: f32) -> f32 
 fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     let lv = &TABLE[l];
     let g = st.g[a];
+    if r.joint {
+        st.o.near[l] = st.o.near[l].min(r.x.abs() / g.length().max(0.1));
+    }
     let gt = g - i.n * g.dot(i.n);
     let along = (gt / gt.length().max(0.1)).dot(i.skew);
     let seen = i.fp * (1.0 + along * along).sqrt();
@@ -306,10 +338,9 @@ fn root(st: &mut State, a: usize, b: u32, i: &JointIn, wet: f32) -> u32 {
 
 /// Splits the block along axis `a` into up to four; `b` is the axis the joints lean along.
 #[allow(clippy::too_many_arguments)]
-fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, whole: bool, i: &JointIn, wet: f32) -> (u32, [f32; 2]) {
+fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, i: &JointIn, wet: f32) -> (u32, [f32; 2]) {
     let di = st.d[a];
-    let s = (TABLE[l].s[a] * 4096.0) as u32;
-    let m = if whole { 1 } else { ((di + (((rnd & 255) * (s >> 4)) >> 4)) / s).clamp(1, 4) };
+    let m = parts(l, a, di, rnd, st.calm);
     let d = di as f32 * UNIT;
     if m == 1 {
         draw(st, l, a, Near { x: 1e3, word: 0, sp: d, mean: Some(0.0), joints: 0.0, rise: 0.0, below: 0.0, joint: false }, wet, i);
@@ -317,7 +348,7 @@ fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, wh
     }
     let sp = d / m as f32;
     // the joints of this block lean and curve their own way, up to about 15 deg
-    let lean = (((rnd >> 8) & 255) as f32 / 255.0 - 0.5) * 0.6 * sp;
+    let lean = lean(rnd) * sp;
     let db = st.d[b] as f32 * UNIT;
     let y = 2.0 * st.f[b] / db - 1.0;
     let t = st.f[a] / d;
@@ -327,7 +358,7 @@ fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, wh
     let off = lean * y + s8 * i.pinch.0 + s2 * i.wiggle.0;
     let f = st.f[a] + off * bow;
     st.g[a] = st.g[a] * (1.0 + off * 4.0 * (1.0 - 2.0 * t) / d) + st.g[b] * (lean * bow * 2.0 / db) + (i.pinch.1 * s8 + i.wiggle.1 * s2) * bow;
-    let at = |k: u32| (di * (256 * k as i32 + jitter(h[k as usize - 1])) as u32) / (256 * m);
+    let at = |k: u32| joint_at(di, m, k, h[k as usize - 1]);
     let mut idx = 0;
     let (mut gap, mut mean, mut rise) = (0.0, 0.0, 0.0);
     let side = if (st.g[a] - i.n * st.g[a].dot(i.n)).dot(i.sun) < 0.0 { -1.0 } else { 1.0 };
@@ -364,6 +395,8 @@ fn block(st: &mut State, l: usize, h: [u32; 3], i: &JointIn) {
     let lv = &TABLE[l];
     let u = |w: u32, s: u32| ((w >> s) & 255) as f32 / 127.5 - 1.0;
     st.o.id[l] = h[0];
+    st.o.size[l] = Vec3::from_array(st.d.map(|d| d as f32 * UNIT));
+    st.o.at[l] = Vec3::from_array(st.f) - 0.5 * st.o.size[l];
     st.key = h[0];
     st.o.tone += st.w * lv.tone * st.act * u(h[1], 0);
     st.o.stain += st.w * lv.tone * st.act * u(h[1], 8);
@@ -395,7 +428,7 @@ fn block(st: &mut State, l: usize, h: [u32; 3], i: &JointIn) {
         st.o.grad += g0 * (st.e * st.w);
     }
     st.o.sigma2 += (1.0 - st.w) * facet_variance(lv);
-    let quiet = (h[2] >> 24) < 102;
+    let quiet = quiet(h);
     st.calm += quiet as u32;
     st.act = (st.act * (ACT_MEAN + (if quiet { QUIET } else { 1.0 } - ACT_MEAN) * st.w)).max(ACT_MIN);
 }
@@ -416,7 +449,7 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 4])) -> JointOut {
         w: 1.0,
         e: 1.0,
         calm: 0,
-        o: JointOut { sun: 1.0, ..Default::default() },
+        o: JointOut { sun: 1.0, near: [1e3; LEVELS], ..Default::default() },
         clear: 1.0,
         ao: 1.0,
         turned: 0.0,
@@ -455,19 +488,15 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 4])) -> JointOut {
         }
         let salt = (l as u32) << 8;
         let rnd = pcg3d([h[0], h[1], salt]);
-        // chance (of 256) that a set leaves this block whole: higher in quiet slabs, so broken
-        // rock gathers in zones
-        let keep = [0, 56, 80, 76, 84, 90][l] + 28 * st.calm.min(3);
-        let whole = |r: u32| (r >> 16) & 255 < keep;
         let k = st.act;
-        let mut split = |st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, whole: bool, i: &JointIn, wet: f32| {
-            let (n, [gap, rate]) = split(st, l, a, b, h, rnd, whole, i, wet);
+        let mut split = |st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, i: &JointIn, wet: f32| {
+            let (n, [gap, rate]) = split(st, l, a, b, h, rnd, i, wet);
             seen(l, a, [gap, k * wet, rate * k, k]);
             n
         };
-        let a = split(&mut st, l, 0, 1, pcg3d([h[0], salt, 1]), rnd[0], whole(rnd[0]), i, wet[0]);
-        let b = split(&mut st, l, 1, 0, pcg3d([h[0], salt | a, 2]), rnd[1] ^ (a * 0x55), whole(rnd[1]), i, wet[1]);
-        let c = split(&mut st, l, 2, 1, pcg3d([h[0], salt | a | b << 2, 3]), rnd[2] ^ ((a | b << 2) * 0x35), whole(rnd[2]), i, wet[2]);
+        let a = split(&mut st, l, 0, 1, pcg3d([h[0], salt, 1]), rnd[0], i, wet[0]);
+        let b = split(&mut st, l, 1, 0, pcg3d([h[0], salt | a, 2]), rnd[1] ^ (a * 0x55), i, wet[1]);
+        let c = split(&mut st, l, 2, 1, pcg3d([h[0], salt | a | b << 2, 3]), rnd[2] ^ ((a | b << 2) * 0x35), i, wet[2]);
         h = pcg3d([h[0], salt | a | b << 2 | c << 4, 4]);
         block(&mut st, l, h, i);
     }
