@@ -768,7 +768,12 @@ impl TreesBroadleaf {
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
         let in_shadow = |pos: DVec3, r: f64| {
             let uv = sun_clip * pos.extend(1.0);
-            self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+            // The map is read at visible points only (app.slang direct_visibility): a caster
+            // counts if its sphere, swept down the sun ray through the map's 1024 m of depth,
+            // can reach the frustum (ADR 0111).
+            self.shared.shadow.is_some()
+                && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+                && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
@@ -792,7 +797,7 @@ impl TreesBroadleaf {
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
             let visible = in_view(ecef, r);
-            let casts = in_shadow(ecef, r + 2.0); // 2 m: wind sway
+            let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
             if !visible && !casts {
                 continue;
             }
@@ -891,7 +896,7 @@ impl TreesBroadleaf {
             let patch = &st.canopy[index];
             let pos = patch.center - f.camera_ecef;
             let visible = in_view(pos, patch.radius);
-            let casts = in_shadow(pos, patch.radius);
+            let casts = in_shadow(pos, patch.radius + 3.0);
             if pos.length() > 3200.0 + patch.radius || !(visible || casts) {
                 continue;
             }
