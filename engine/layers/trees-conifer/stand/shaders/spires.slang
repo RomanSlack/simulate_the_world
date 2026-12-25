@@ -8,10 +8,10 @@ static const int MAP_N = 2560;    // src/map.rs MAP_N, BLOCK
 static const int MAP_BLOCK = 4;
 static const float MAX_REACH_M = 130.0; // farthest a tree is looked for along a ray (m)
 // near.rs `outline`: exponents of z and 1 - z, and 1 / the curve's maximum, by kind (near.rs `kind`; 4 snag)
-static const float3 OUTLINE[8] = { float3(0.2405, 0.558, 1.6300), float3(0.137, 0.745, 1.4635), float3(0.137, 0.745, 1.4635), float3(0.137, 0.745, 1.4635), float3(0.0, 0.7, 1.0), float3(0.35, 0.5, 1.7787), float3(0.35, 0.6, 1.8686), float3(0.3, 0.42, 1.6307) };
-static const float TIP_SLOPE[8] = { 0.4, 0.4, 0.4, 0.4, 0.4, 1.0, 0.8, 1.6 }; // near.rs
+static const float3 OUTLINE[8] = { float3(0.2405, 0.558, 1.6300), float3(0.205, 0.766, 1.6495), float3(0.137, 0.745, 1.4635), float3(0.16, 0.66, 1.4989), float3(0.0, 0.7, 1.0), float3(0.09, 0.52, 1.2908), float3(0.20, 0.66, 1.5943), float3(0.18, 0.35, 1.4044) };
+static const float TIP_SLOPE[8] = { 0.4, 0.4, 0.4, 0.4, 0.4, 1.8, 1.2, 3.0 }; // near.rs
 // near.rs ConiferSpecies::base, by species and variant
-static const float4 CROWN_BASE[8] = { float4(0.42, 0.20, 0.08, 0.03), float4(0.30, 0.10, 0.04, 0.02), float4(0.30, 0.15, 0.06, 0.02), float4(0.26, 0.10, 0.04, 0.02), float4(0.26, 0.17, 0.11, 0.05), float4(0.35, 0.22, 0.12, 0.05), float4(0.10, 0.06, 0.03, 0.02), float4(0.08, 0.05, 0.03, 0.02) };
+static const float4 CROWN_BASE[8] = { float4(0.42, 0.20, 0.08, 0.03), float4(0.30, 0.10, 0.04, 0.02), float4(0.30, 0.15, 0.06, 0.02), float4(0.26, 0.10, 0.04, 0.02), float4(0.26, 0.17, 0.11, 0.05), float4(0.45, 0.15, 0.05, 0.03), float4(0.22, 0.05, 0.01, 0.01), float4(0.20, 0.05, 0.01, 0.01) };
 static const float SNAG_TOP[4] = { 0.95, 0.74, 0.86, 0.6 }; // near.rs
 
 struct MapPoint

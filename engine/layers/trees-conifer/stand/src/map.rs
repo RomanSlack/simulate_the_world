@@ -172,20 +172,43 @@ impl Ground {
 }
 
 /// Which dry-ground conifer stands here instead of a fir or spruce, if any (proposed ADR 0250).
-/// `south` and `ridge` from -1 to 1 (facing south, standing proud); `roll` 0 to 999 from a hash.
-fn dry_kind(ground: f32, south: f32, ridge: f32, on_rock: bool, roll: u32) -> Option<u8> {
-    // PLACEHOLDER shares until the species tables land.
-    let limber = 10.0 + 450.0 * smoothstep(0.15, 0.9, ridge) * smoothstep(-0.3, 0.5, south) * if on_rock { 1.0 } else { 0.4 };
-    let limber = limber * smoothstep(2_050.0, 2_350.0, ground);
-    let low = 1.0 - smoothstep(1_900.0, 2_300.0, ground);
-    let juniper = 750.0 * low * smoothstep(-0.45, 0.25, south);
-    let utah = 0.4 * juniper * (1.0 - smoothstep(1_650.0, 1_850.0, ground));
+/// Slope in degrees, `south` and `ridge` from -1 to 1 (facing south, standing proud); `roll` 0 to
+/// 999 from a hash. Shares of the conifers (per mille) by FIA plots, from the `grows` functions of
+/// ../src/forms/limber_pine.rs and junipers.rs.
+fn dry_kind(ground: f32, slope: f32, south: f32, ridge: f32, on_rock: bool, roll: u32) -> Option<u8> {
+    let table = |t: &[(f32, f32)], x: f32| {
+        let k = t.partition_point(|p| p.0 <= x);
+        if k == 0 || k == t.len() {
+            t[k.saturating_sub(1)].1
+        } else {
+            t[k - 1].1 + (t[k].1 - t[k - 1].1) * (x - t[k - 1].0) / (t[k].0 - t[k - 1].0)
+        }
+    };
+    let (south, ridge) = (south.clamp(-1.0, 1.0), ridge.clamp(-1.0, 1.0));
+    let odds = 0.0105
+        * table(&[(1_800.0, 0.0), (2_200.0, 0.25), (2_500.0, 0.7), (2_800.0, 1.2), (3_100.0, 1.6), (3_300.0, 1.3), (3_550.0, 0.0)], ground)
+        * table(&[(5.0, 0.2), (20.0, 1.0), (30.0, 1.6)], slope)
+        * table(&[(-1.0, 0.62), (0.0, 1.0), (1.0, 1.62)], south)
+        * table(&[(-1.0, 0.11), (-0.5, 0.33), (0.0, 1.0), (0.5, 3.1), (1.0, 9.3)], ridge)
+        * if on_rock { 4.0 } else { 1.0 };
+    let limber = 1_000.0 * odds / (1.0 + odds);
+    // Junipers stay off the rock faces, where they read as yellow dots (conifer-a, 2026-12-24).
+    let (utah, rocky) = if on_rock {
+        (0.0, 0.0)
+    } else {
+        let steep = table(&[(25.0, 1.0), (35.0, 0.4)], slope);
+        let sun = if ground > 2_000.0 { 1.0 + 0.6 * south } else { 1.0 };
+        (
+            steep * table(&[(1_450.0, 950.0), (1_600.0, 900.0), (1_725.0, 850.0), (1_875.0, 640.0), (2_025.0, 520.0), (2_175.0, 230.0), (2_325.0, 30.0), (2_475.0, 5.0), (2_600.0, 0.0)], ground - 110.0 * south),
+            sun * table(&[(1_600.0, 5.0), (1_725.0, 10.0), (1_875.0, 50.0), (2_025.0, 70.0), (2_175.0, 100.0), (2_325.0, 85.0), (2_475.0, 30.0), (2_625.0, 8.0), (2_775.0, 1.0), (2_850.0, 0.0)], ground),
+        )
+    };
     let r = roll as f32;
     if r < limber {
         Some(LIMBER_PINE)
     } else if r < limber + utah {
         Some(UTAH_JUNIPER)
-    } else if r < limber + juniper {
+    } else if r < limber + utah + rocky {
         Some(ROCKY_JUNIPER)
     } else {
         None
@@ -319,7 +342,7 @@ impl NearPlacement {
         // for Douglas fir and 20% for white fir; the young trees are nearly all alive.
         let (single, patch) = if high { (0.12, 0.40) } else { (0.08, 0.28) };
         let dead = unit(h2[1].rotate_left(13)) < (single + patch * smoothstep(0.3, 1.6, noise[1])) * smoothstep(3.0, 9.0, height_m);
-        let dry = dry_kind(ground, -shade, -conc(24, 9.0), on_rock, (pcg3d([h[2], h2[1], 0x4452_5943])[0] >> 8) % 1000);
+        let dry = dry_kind(ground, slope, -shade, -conc(24, 9.0), on_rock, (pcg3d([h[2], h2[1], 0x4452_5943])[0] >> 8) % 1000);
         let species = if dead { SNAG_KIND } else { dry.unwrap_or(2 * high as u8 + second as u8) };
         let height_m = match species {
             LIMBER_PINE => (0.7 * height_m).max(1.5),

@@ -31,7 +31,8 @@ pub const PASS_NAME: &str = "trees_conifer.shoots";
 fn heights(species: u8) -> [&'static [f32]; 2] {
     match species {
         LIMBER_PINE => [&[5.0, 9.0, 14.0], &[1.5, 3.0]],
-        s if s >= ROCKY_JUNIPER => [&[2.5, 4.0, 6.5], &[1.2, 2.0]],
+        ROCKY_JUNIPER => [&[3.0, 6.0, 9.0], &[1.2, 2.0]],
+        UTAH_JUNIPER => [&[2.5, 4.0, 6.5], &[1.2, 2.0]],
         _ => [&[6.0, 10.0, 17.0], &[2.6, 5.0]],
     }
 }
@@ -109,21 +110,49 @@ struct Habit {
     sag: f32,
     lift: f32,
     spacing: f32,
-    hang: f32,
+    /// At the crown's top and at its base.
+    hang: [f32; 2],
     live_m: f32,
+    /// Needles stay only on this much of every twig's end (m).
+    tuft: f32,
+    /// Single boughs between two whorls.
+    between: u32,
+    /// How the bough's angle goes from the base (0) to the top (1) of the crown: exponent.
+    rise: f32,
 }
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: 0.35, live_m: 2.0 },
-        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: 0.0, live_m: 1.9 },
-        2 => Habit { sag: 0.60, lift: 0.40, spacing: 0.043, hang: 0.05, live_m: 1.7 },
-        3 => Habit { sag: 0.55, lift: 0.95, spacing: 0.043, hang: 0.60, live_m: 1.8 },
-        5 => Habit { sag: 0.35, lift: 0.90, spacing: 0.095, hang: 0.0, live_m: 0.9 },
-        6 => Habit { sag: 0.10, lift: 0.35, spacing: 0.050, hang: 0.25, live_m: 0.8 },
-        7 => Habit { sag: 0.10, lift: 0.35, spacing: 0.048, hang: 0.0, live_m: 0.6 },
-        _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: 0.2, live_m: 0.0 },
+        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: [0.35, 0.35], live_m: 2.0, between: 3, rise: 0.8, tuft: 9.0 },
+        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: [0.0, 0.0], live_m: 1.9, between: 0, rise: 0.8, tuft: 9.0 },
+        2 => Habit { sag: 0.25, lift: 0.40, spacing: 0.043, hang: [0.05, 0.05], live_m: 1.7, between: 3, rise: 0.8, tuft: 9.0 },
+        3 => Habit { sag: 0.55, lift: 1.25, spacing: 0.043, hang: [0.30, 0.90], live_m: 1.8, between: 3, rise: 1.6, tuft: 9.0 },
+        5 => Habit { sag: 0.30, lift: 1.00, spacing: 0.10, hang: [0.0, 0.0], live_m: 9.0, between: 0, rise: 0.8, tuft: 0.144 },
+        6 => Habit { sag: 0.35, lift: 0.10, spacing: 0.035, hang: [0.45, 0.45], live_m: 0.9, between: 0, rise: 0.8, tuft: 9.0 },
+        7 => Habit { sag: 0.10, lift: 0.35, spacing: 0.030, hang: [0.0, 0.0], live_m: 0.45, between: 0, rise: 0.8, tuft: 9.0 },
+        _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: [0.2, 0.2], live_m: 0.0, between: 3, rise: 0.8, tuft: 9.0 },
     }
+}
+
+/// Cones: least and greatest length and radius (m), lowest height over the tree's, and whether
+/// they stand on the bough (firs) or hang. Sources: docs/research/species/.
+struct Cones {
+    len: [f32; 2],
+    r: f32,
+    above: f32,
+    up: bool,
+}
+
+/// None for the snag and the junipers (their berries are under a pixel from 5 m).
+fn cones(species: u8) -> Option<Cones> {
+    Some(match species {
+        1 => Cones { len: [0.08, 0.12], r: 0.019, above: 0.72, up: true },
+        2 => Cones { len: [0.0625, 0.094], r: 0.0163, above: 0.80, up: true },
+        3 => Cones { len: [0.030, 0.064], r: 0.012, above: 0.82, up: false },
+        LIMBER_PINE => Cones { len: [0.09, 0.13], r: 0.022, above: 0.72, up: false },
+        s if s >= SNAG_KIND => return None,
+        _ => Cones { len: [0.05, 0.075], r: 0.012, above: 0.72, up: false },
+    })
 }
 
 struct Axis {
@@ -282,14 +311,14 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         }
         let l = (0.62 * (len - x)).min(reach) * rng.range(0.6, 1.12) * if inner || dead { 0.7 } else { 1.0 };
         let l = l.max(0.045);
-        let hang = if rng.f() < hb.hang { rng.range(0.5, 1.4) } else { rng.range(-0.15, 0.2) };
+        let hang = if rng.f() < hb.hang[0] + (hb.hang[1] - hb.hang[0]) * low { rng.range(0.5, 1.4) } else { rng.range(-0.15, 0.2) };
         let ang = rng.range(0.80, 1.08);
         let across = horizontal(d) * side;
         let dir = (d * ang.cos() + across * ang.sin() - Vec3::Z * hang * 0.6).normalize();
         let bend = d * 1.1 - Vec3::Z * (hang.max(0.0) * 2.2) + Vec3::Z * 0.25;
         let tw = twig(q, dir, l, bend, rng);
         let bare = dead || (inner && rng.f() < 0.35);
-        let kind = |_: f32| if bare { Kind::Dead } else { Kind::Live };
+        let kind = |x: f32| if bare { Kind::Dead } else if l - x < hb.tuft { Kind::Live } else { Kind::Bare };
         let r2 = 0.0011 + 0.0045 * l;
         cut(segs, &tw, 0.0, [r2, 0.0009], Vec3::Z, kind, 0.058);
         // Second order.
@@ -307,20 +336,11 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
             let ax = d2.cross(up).normalize_or_zero() * s2;
             let a2 = rng.range(0.75, 1.0);
             let t2 = twig(q2, (d2 * a2.cos() + ax * a2.sin()).normalize(), l2, d2 * 1.5, rng);
-            cut(segs, &t2, 0.0, [0.0011, 0.0008], up, kind, 0.058);
+            cut(segs, &t2, 0.0, [0.0011, 0.0008], up, |x| kind(x + l - l2), 0.058);
         }
     }
 }
 
-/// Cone length (m, least and most) and whether cones stand on the bough; none for the junipers.
-fn cones(species: u8) -> Option<([f32; 2], bool)> {
-    match species {
-        WHITE_FIR | SUBALPINE_FIR => Some(([0.0625, 0.094], true)),
-        LIMBER_PINE => Some(([0.08, 0.13], false)),
-        s if s >= SNAG_KIND => None,
-        _ => Some(([0.05, 0.075], false)),
-    }
-}
 
 /// Grows a many-stemmed conifer (the junipers): stems that lean out from one foot and share one
 /// round crown, boughs from near the ground that end on the crown's outline.
@@ -438,12 +458,12 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         let t = ((z - base) / (h - base)).max(0.0);
         let n = sp.per_whorl.0 + rng.u32() % (sp.per_whorl.1 - sp.per_whorl.0 + 1);
         az0 += 137.5f32.to_radians();
-        let ang = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(0.8)).to_radians();
+        let ang = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(hb.rise)).to_radians();
         let miss = sp.missing.0 + (sp.missing.1 - sp.missing.0) * t;
         let gap = 0.82 * sp.whorl_m * small * rng.range(0.8, 1.2) * (1.0 - 0.35 * t);
         // Vigour of the year: some whorls reach out, others stay short.
         let year = rng.range(0.84, 1.08);
-        for k in 0..n + 3 {
+        for k in 0..n + hb.between {
             if rng.f() < miss.max(1.0 - (z / base).powi(2)) {
                 continue;
             }
@@ -469,13 +489,13 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     }
 
     // Cones in the upper crown: fir cones stand on the boughs, the others hang.
-    if let Some((cone, up)) = cones(species).filter(|_| h > 9.0 || species == LIMBER_PINE && h > 4.0) {
-        let live: Vec<usize> = (0..segs.len()).filter(|&k| segs[k].kind == Kind::Live && segs[k].p.z > h * 0.72 && segs[k].r > 0.0016).collect();
+    if let Some(cones) = cones(species).filter(|_| h > 9.0 || species == LIMBER_PINE && h > 4.0) {
+        let live: Vec<usize> = (0..segs.len()).filter(|&k| segs[k].kind == Kind::Live && segs[k].p.z > h * cones.above && segs[k].r > 0.0016).collect();
         let n = (live.len() / 60).min(70);
         for _ in 0..n {
             let s = segs[live[rng.u32() as usize % live.len()]];
-            let dir = if up { Vec3::Z } else { (Vec3::NEG_Z + rng.unit() * 0.3).normalize() };
-            segs.push(Seg { p: s.p + s.dir * s.len * 0.5, dir, up: s.dir, len: rng.range(cone[0], cone[1]), r: 0.012, kind: Kind::Cone });
+            let dir = if cones.up { Vec3::Z } else { (Vec3::NEG_Z + rng.unit() * 0.3).normalize() };
+            segs.push(Seg { p: s.p + s.dir * s.len * 0.5, dir, up: s.dir, len: rng.range(cones.len[0], cones.len[1]), r: cones.r, kind: Kind::Cone });
         }
     }
 
@@ -759,14 +779,14 @@ fn specs() -> Vec<SpecU> {
     };
     vec![
         s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
-        s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
-        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
-        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
+        s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.052, 0.0025, 850.0, 1.10, 0.80, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
+        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.017, 0.025, 0.000], 0.018, 0.0014, 2020.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
+        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.022, 0.031, 0.001], 0.024, 0.0013, 2160.0, 0.80, 0.40, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
         s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.170, 0.150, 0.130], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
-        // Limber pine and the junipers: PLACEHOLDER until their tables land.
-        s([0.060, 0.082, 0.040], [0.064, 0.088, 0.056], [0.010, 0.024, 0.006], 0.050, 0.0011, 2600.0, 0.55, 0.0, [0.160, 0.150, 0.135], [0.22, 0.20, 0.16], [0.22, 0.17, 0.10], 1.0),
-        s([0.056, 0.076, 0.042], [0.056, 0.076, 0.042], [0.006, 0.014, 0.003], 0.013, 0.0019, 3000.0, 0.50, 0.0, [0.160, 0.120, 0.095], [0.14, 0.11, 0.07], [0.09, 0.10, 0.14], 1.0),
-        s([0.068, 0.088, 0.036], [0.068, 0.088, 0.036], [0.006, 0.014, 0.003], 0.013, 0.0021, 3000.0, 0.50, 0.0, [0.190, 0.165, 0.140], [0.16, 0.13, 0.08], [0.12, 0.10, 0.09], 1.0),
+        // Limber pine and the junipers (scale leaves as short round sprays): docs/research/species/.
+        s([0.082, 0.107, 0.042], [0.095, 0.120, 0.065], [0.032, 0.042, 0.010], 0.040, 0.00125, 6250.0, 0.70, 0.10, [0.120, 0.110, 0.090], [0.240, 0.220, 0.190], [0.250, 0.160, 0.080], 1.0),
+        s([0.087, 0.099, 0.060], [0.087, 0.099, 0.060], [0.010, 0.015, 0.000], 0.018, 0.0011, 300.0, 0.70, 0.30, [0.150, 0.110, 0.085], [0.130, 0.080, 0.055], [0.140, 0.170, 0.250], 1.0),
+        s([0.116, 0.114, 0.049], [0.116, 0.114, 0.049], [0.010, 0.015, 0.000], 0.020, 0.0018, 250.0, 0.70, 0.00, [0.200, 0.170, 0.140], [0.130, 0.090, 0.060], [0.200, 0.210, 0.240], 1.0),
     ]
 }
 
