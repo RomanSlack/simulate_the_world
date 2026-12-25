@@ -1416,6 +1416,7 @@ impl Engine {
         lut_pass::import_luts(&mut graph, gpu);
         sky_pass::import_sky(&mut graph, gpu);
         let lut = lut_pass::shared_state(params);
+        lut.lock().unwrap().spread = std::env::var("STW_LUT_SPREAD").as_deref() != Ok("0");
         graph.add_pass(Box::new(LutPass::new(gpu, lut.clone())));
         let sky = sky_pass::shared_sky_state(lut.clone());
         let (sv, comp) = sky_pass::sky_passes(gpu, sky.clone());

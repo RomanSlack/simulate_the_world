@@ -187,3 +187,37 @@ fn multiscatter_gpu_matches_cpu() {
     println!("{{\"multiscatter_gpu_vs_cpu_max_rel_to_peak\": {worst}, \"at_layer_x_y_channel\": {at:?}}}");
     assert!(worst < 0.005, "MS LUT GPU vs CPU {worst}");
 }
+
+/// New air with `LutState::spread`: the old table stands for two frames, then the finished one
+/// is the table a build in one frame makes, bit for bit. Air that changes meanwhile follows.
+#[test]
+fn spread_rebuild_ends_on_the_same_table() {
+    let gpu = ctx();
+    let air = |aod| AtmosphereParams::natural_present_slc().with_aod550(aod);
+    let table = |g: &FrameGraph| [0, 1].map(|l| read_multiscatter(&gpu, g.resources().texture(MULTISCATTER_LUT), l).data);
+    let at_once = |aod| {
+        let (mut g, _) = graph_with_luts(&gpu, air(aod));
+        g.run_frame(&gpu).unwrap();
+        g.finish(&gpu);
+        table(&g)
+    };
+    let (mut g, st) = graph_with_luts(&gpu, air(0.05));
+    st.lock().unwrap().spread = true;
+    let mut frame = |aod| {
+        st.lock().unwrap().params = air(aod);
+        g.run_frame(&gpu).unwrap();
+        g.finish(&gpu);
+        table(&g)
+    };
+    let old = at_once(0.05);
+    assert!(frame(0.05) == old, "the first build is whole");
+    assert!(frame(0.2) == old && frame(0.3) == old, "the old table serves");
+    assert!(frame(0.3) == at_once(0.2), "then the new one");
+    frame(0.3);
+    frame(0.3);
+    assert!(frame(0.3) == at_once(0.3), "and the air that came meanwhile");
+    let count = st.lock().unwrap().recomputes;
+    frame(0.3);
+    assert_eq!(st.lock().unwrap().recomputes, count, "then nothing runs");
+    assert!(gpu.take_errors().is_empty());
+}

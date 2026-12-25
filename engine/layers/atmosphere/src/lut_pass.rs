@@ -69,14 +69,18 @@ pub struct LutState {
     pub params: AtmosphereParams,
     /// Recompute on the next frame even if nothing changed (benches).
     pub force: bool,
-    /// Number of frames on which the LUTs were recomputed.
+    /// Rebuild the multiple-scattering LUT one pass per frame, so that new air does not put
+    /// 63 million samples into one frame. The old table serves until the last pass; the finished
+    /// table is the same. Off: all in one frame, as the first build always is.
+    pub spread: bool,
+    /// Number of frames that changed a LUT.
     pub recomputes: u64,
 }
 
 pub type SharedLutState = Arc<Mutex<LutState>>;
 
 pub fn shared_state(params: AtmosphereParams) -> SharedLutState {
-    Arc::new(Mutex::new(LutState { params, force: false, recomputes: 0 }))
+    Arc::new(Mutex::new(LutState { params, force: false, spread: false, recomputes: 0 }))
 }
 
 /// Creates the LUT textures (transmittance, multiple scattering, aerosol phase) and
@@ -156,6 +160,8 @@ pub struct LutPass {
     bind: Option<(u64, wgpu::BindGroup, Vec<wgpu::BindGroup>)>,
     built: Option<(u64, u64)>, // (params hash, graph generation)
     multiscatter_built: Option<(u64, u64)>,
+    /// Next multiple-scattering pass of a rebuild spread over frames.
+    next_pass: Option<usize>,
 }
 
 impl LutPass {
@@ -202,6 +208,7 @@ impl LutPass {
             scratch,
             built: None,
             multiscatter_built: None,
+            next_pass: None,
         }
     }
 }
@@ -213,6 +220,24 @@ impl Pass for LutPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let mut st = self.state.lock().unwrap();
+        let started = self.multiscatter_built.is_some_and(|b| b.1 == ctx.generation);
+        if let Some(i) = self.next_pass.take()
+            && started
+            && !st.force
+        {
+            // Newer air waits until this table is done.
+            if i + 1 < self.pass_flags.len() {
+                self.next_pass = Some(i + 1);
+            } else {
+                st.recomputes += 1;
+            }
+            drop(st);
+            let mut c = ctx.compute();
+            c.set_pipeline(&self.multiscatter);
+            c.set_bind_group(0, &self.bind.as_ref().unwrap().2[i], &[]);
+            c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
+            return;
+        }
         let key = (st.params.hash(), ctx.generation);
         if self.built == Some(key) && !st.force {
             return;
@@ -220,6 +245,7 @@ impl Pass for LutPass {
         let ms_params = multiscatter_params(&st.params);
         let ms_key = (ms_params.hash(), ctx.generation);
         let ms_stale = self.multiscatter_built != Some(ms_key) || st.force;
+        let spread = st.spread && started && !st.force;
         st.force = false;
         st.recomputes += 1;
         let gpu_params = AtmosphereGpu::new(&st.params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS);
@@ -285,10 +311,11 @@ impl Pass for LutPass {
         c.dispatch_workgroups(TRANSMITTANCE_SIZE[0].div_ceil(8), TRANSMITTANCE_SIZE[1].div_ceil(8), 1);
         if ms_stale {
             c.set_pipeline(&self.multiscatter);
-            for b in bm {
+            for b in &bm[..if spread { 1 } else { bm.len() }] {
                 c.set_bind_group(0, b, &[]);
                 c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
             }
+            self.next_pass = spread.then_some(1);
         }
         self.built = Some(key);
         self.multiscatter_built = Some(ms_key);
