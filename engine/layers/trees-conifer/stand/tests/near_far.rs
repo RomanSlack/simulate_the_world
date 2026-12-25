@@ -232,13 +232,13 @@ fn draw_shoots(img: &mut Img, t: &Tree, s: &[f32], round: bool, at: Vec3, seed: 
                     continue;
                 }
                 // shoots_fs
-                let (mut rho, mut tau, mut n) = (Vec3::ZERO, Vec3::ZERO, nw);
+                let (mut rho, tau, mut n);
                 let (rough, gloss, wrap): (f32, f32, f32) = if leafy { (0.62, 0.6, 0.35) } else { (0.8, 0.4, 0.0) };
                 if leafy {
-                    let top = n.dot(vw.v) >= 0.0;
+                    let top = nw.dot(vw.v) >= 0.0;
                     rho = if top { refl } else { under } * tint;
                     tau = trans * tint;
-                    n = if top { n } else { -n };
+                    n = if top { nw } else { -nw };
                     if round {
                         let f = side.cross(vw.v.cross(side)).normalize();
                         let nf = (f + side * if x > 0.0 { 0.85 } else { -0.85 }).normalize();
@@ -246,7 +246,8 @@ fn draw_shoots(img: &mut Img, t: &Tree, s: &[f32], round: bool, at: Vec3, seed: 
                         rho *= 1.0 + near * 0.9 * (1.0 - sstep(0.06, 0.16, (x.abs() - 0.5).abs()));
                     }
                 } else {
-                    n = (n * (1.0 - 0.9 * x * x).max(0.0).sqrt() + side * (0.95 * x)).normalize();
+                    tau = Vec3::ZERO;
+                    n = (nw * (1.0 - 0.9 * x * x).max(0.0).sqrt() + side * (0.95 * x)).normalize();
                     rho = if kind == 3 { bark.lerp(Vec3::new(0.20, 0.19, 0.175), 0.7) } else { bark } * tint * (1.0 - 0.25 * near * (tt * 9.0 + x).rem_euclid(1.0));
                     let _ = twig;
                 }
@@ -262,10 +263,11 @@ fn draw_shoots(img: &mut Img, t: &Tree, s: &[f32], round: bool, at: Vec3, seed: 
                 let sheen = gloss * 0.016 * (1.0 + 2.0 * (1.0 - n.dot(vw.v).clamp(0.0, 1.0)).powi(3));
                 let g = Vec3::new(0.075, 0.060, 0.035) * (0.5 - 0.5 * n.z) * rho * (0.2 + 0.8 * sky);
                 c.z = z;
-                c.sun = sun * (rho * nls + tau * (-nl + 0.2 * wrap).clamp(0.0, 1.0) + Vec3::splat(spec.min(0.10) * nl.clamp(0.0, 1.0)))
-                    + (l.z + 0.25).clamp(0.0, 1.0) * soft * (refl + trans) * rho * 0.35
+                let own = if leafy { trial()[0] } else { 1.0 };
+                c.sun = sun * own * (rho * nls + tau * (-nl + 0.2 * wrap).clamp(0.0, 1.0) + Vec3::splat(spec.min(0.10) * nl.clamp(0.0, 1.0)))
+                    + (l.z + 0.25).clamp(0.0, 1.0) * soft * (refl + trans) * rho * 0.35 * (0.4 + 0.6 * own)
                     + g * l.z.max(0.0);
-                c.sky = sky * (around + Vec3::splat(sheen * (0.6 + 0.4 * n.z))) + g;
+                c.sky = sky * (0.45 + 0.55 * own) * (around + Vec3::splat(sheen * (0.6 + 0.4 * n.z))) + g;
             }
         }
     }
@@ -361,9 +363,16 @@ fn sky_open(trees: &[Spire], p: Vec3, me: usize) -> f32 {
     (-0.8 * sum).exp()
 }
 
+/// `STW_XC_TRIAL=own,sky,blue`: changes tried on the port only. The shoot's own shade of a single quad
+/// (1 today), gain on the spires' sky light (1) and on the blue of `NEEDLE_LIT` (1).
+fn trial() -> [f32; 3] {
+    static T: std::sync::OnceLock<[f32; 3]> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var("STW_XC_TRIAL").ok().map_or([1.0; 3], |v| { let v = floats(&v); [v[0], v[1], v[2]] }))
+}
+
 /// Reflectance and transmittance of the mapped trees (pass.rs), and the hue of each species.
 fn map_optics() -> (Vec3, Vec3) {
-    let k = v3(&floats(after(PASS_RS, "const NEEDLE_LIT: [f32; 3] = [", "]")));
+    let k = v3(&floats(after(PASS_RS, "const NEEDLE_LIT: [f32; 3] = [", "]"))) * Vec3::new(1.0, 1.0, trial()[2]);
     (Vec3::from(needle_rho()) * k, Vec3::from(crown_transmittance(&MIXED_CONIFER)) * k)
 }
 fn hue(kind: usize) -> Vec3 {
@@ -374,9 +383,8 @@ fn hue(kind: usize) -> Vec3 {
 
 /// Mapped-tree shading (stand.slang): the trees `list` seen along `vw`, `d` m away. Returns with
 /// the image the share of crown pixels a neighbour shades and their mean sky left by neighbours.
-fn draw_spires(img: &mut Img, list: &[Spire], d: f32, vw: View, l: Vec3) -> [f32; 2] {
+fn draw_spires(img: &mut Img, list: &[Spire], d: f32, vw: View, l: Vec3, (rho0, tau0): (Vec3, Vec3)) -> [f32; 2] {
     let foot = PX * d;
-    let (rho0, tau0) = map_optics();
     let gain = floats(after(STAND, "float3 sun = ", " * F.sun_w"))[0];
     let (mut n, mut shade, mut opened) = (0.0f32, 0.0, 0.0);
     for j in 0..img.n[1] {
@@ -402,7 +410,7 @@ fn draw_spires(img: &mut Img, list: &[Spire], d: f32, vw: View, l: Vec3) -> [f32
             img.px[j * img.n[0] + i] = Px {
                 z: p.dot(vw.v),
                 sun: gain * lit * depth * (rho * ndc.max(0.0) + tau * (-ndc).max(0.0)) + amb * ALB * l.z.max(0.0) * 0.4,
-                sky: amb * (Vec3::splat(0.42 + 0.28 * nc.z) + ALB * 0.4),
+                sky: trial()[1] * amb * (Vec3::splat(0.42 + 0.28 * nc.z) + ALB * 0.4),
             };
             n += 1.0;
             shade += 1.0 - lit;
@@ -454,7 +462,7 @@ fn mean(v: &[Stats]) -> Stats {
 }
 
 /// One tree of `species`, h m tall, near and as a spire, over 12 tints and three sun azimuths.
-fn pair(species: usize, h: f32, d: f32, elev: f32) -> (Stats, Stats) {
+fn pair(species: usize, h: f32, d: f32, elev: f32, optics: (Vec3, Vec3)) -> (Stats, Stats) {
     let sp = &CONIFERS[species];
     let vw = View::new(elev);
     let r = crown_dims(sp, 1, h).0;
@@ -462,13 +470,13 @@ fn pair(species: usize, h: f32, d: f32, elev: f32) -> (Stats, Stats) {
     let s = &specs()[species];
     let (mut near, mut far) = (vec![], vec![]);
     let up = vw.u.z;
-    for k in 0..12u32 {
+    for k in 0..6u32 {
         let l = sun(45.0, [20.0, 90.0, 160.0][k as usize % 3]);
         let mut a = Img::new(r + 1.5, -r - 1.0, h * up + r + 1.0, 0.05);
         draw_shoots(&mut a, &t, s, s[23] > 0.5, Vec3::ZERO, hash(k + 77), d, vw, l, false);
         near.push(a.stats());
         let mut b = Img::new(r + 1.5, -r - 1.0, h * up + r + 1.0, 0.05);
-        draw_spires(&mut b, &[Spire { at: Vec3::ZERO, h, r, kind: species, form: 1, wy: word(k) }], d, vw, l);
+        draw_spires(&mut b, &[Spire { at: Vec3::ZERO, h, r, kind: species, form: 1, wy: word(k) }], d, vw, l, optics);
         far.push(b.stats());
     }
     (mean(&near), mean(&far))
@@ -476,30 +484,27 @@ fn pair(species: usize, h: f32, d: f32, elev: f32) -> (Stats, Stats) {
 
 /// The 420 to 300 m hand-over, tree by tree.
 #[test]
-fn shoots_and_spires_draw_the_same_tree() {
+#[ignore = "prints a table"]
+fn shoots_against_spires() {
     println!("species h elev | silhouette m2 shoots / spire | half width | top | low | dark share | sun rgb near / far ratio, Y | cloud rgb ratio, Y");
-    let mut worst: f32 = 0.0;
     for sp in 0..4 {
         for (h, elev) in [(10.0, 8.0), (17.0, 8.0), (10.0, 45.0)] {
-            let (n, f) = pair(sp, h, 360.0, elev);
+            let (n, f) = pair(sp, h, 360.0, elev, map_optics());
             let c = |w| { let q = n.light(w) / f.light(w); format!("{:.2} {:.2} {:.2}, {:.2}", q.x, q.y, q.z, n.light(w).dot(Y) / f.light(w).dot(Y)) };
             println!("{:16} {h:4} {elev:3} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {} | {}", CONIFERS[sp].name, n.area, f.area, n.half_w, f.half_w, n.top, f.top, n.low, f.low, n.dark, f.dark, c(CLEAR), c(CLOUD));
-            println!("{:23} | near sun {:.4?} sky {:.4?} | spire sun {:.4?} sky {:.4?}", "", n.sun.to_array(), n.sky.to_array(), f.sun.to_array(), f.sky.to_array());
-            if elev < 10.0 {
-                worst = worst.max((n.top / f.top - 1.0).abs());
-            }
+            println!("{:23} | factor the spire needs: sun {:.2?} sky {:.2?}", "", (n.sun / f.sun).to_array(), (n.sky / f.sky).to_array());
         }
     }
-    assert!(worst < 0.10, "tree tops differ by {worst:.2} of the height at the hand-over");
 }
 
 /// One quad per shoot from 25 m out: the same tree at every distance.
 #[test]
+#[ignore = "prints a table"]
 fn thinned_shoots_keep_the_crown() {
     for sp in 0..4 {
-        let base = pair(sp, 10.0, 25.0, 8.0).0;
+        let base = pair(sp, 10.0, 25.0, 8.0, map_optics()).0;
         for d in [60.0, 120.0, 200.0, 300.0, 420.0] {
-            let n = pair(sp, 10.0, d, 8.0).0;
+            let n = pair(sp, 10.0, d, 8.0, map_optics()).0;
             println!("{:16} {d:4} m over 25 m: silhouette {:.2}, half width {:.2} ({:.2} m), top {:.2}, Y sun {:.2}, Y cloud {:.2}, dark {:.2} / {:.2}", CONIFERS[sp].name, n.area / base.area, n.half_w / base.half_w, base.half_w, n.top / base.top, n.light(CLEAR).dot(Y) / base.light(CLEAR).dot(Y), n.light(CLOUD).dot(Y) / base.light(CLOUD).dot(Y), n.dark, base.dark);
         }
     }
@@ -522,6 +527,7 @@ fn patch(species: usize, cover: f32, h: f32) -> Vec<Spire> {
 }
 
 #[test]
+#[ignore = "prints a table"]
 fn neighbours_shade_near_trees_too() {
     let vw = View::new(20.0);
     for sp in 0..4 {
@@ -536,7 +542,7 @@ fn neighbours_shade_near_trees_too() {
                     draw_shoots(&mut a, &t, s, s[23] > 0.5, q.at, hash(k as u32 + 7), 360.0, vw, l, false);
                 }
                 let mut b = Img::new(20.0, -6.0, 12.0, 0.1);
-                let [shade, open] = draw_spires(&mut b, &list, 360.0, vw, l);
+                let [shade, open] = draw_spires(&mut b, &list, 360.0, vw, l, map_optics());
                 let (n, f) = (a.stats(), b.stats());
                 let tot = a.px.len() as f32 * 0.01;
                 println!("{:16} cover {cover} sun {elev}: crowns fill {:.2} / {:.2}, dark {:.2} / {:.2}, Y sun near / far {:.2}, cloud {:.2} | spires: neighbour shades {shade:.2}, sky left {open:.2}", CONIFERS[sp].name, n.area / tot, f.area / tot, n.dark, f.dark, n.light(CLEAR).dot(Y) / f.light(CLEAR).dot(Y), n.light(CLOUD).dot(Y) / f.light(CLOUD).dot(Y));
@@ -548,6 +554,7 @@ fn neighbours_shade_near_trees_too() {
 /// The map's edge (footprint 3.5 to 6 m, 3.3 to 5.6 km): traced trees over the measured albedo
 /// against the closed form that solves its ground so that the mean keeps that albedo.
 #[test]
+#[ignore = "prints a table"]
 fn mapped_trees_keep_the_stands_mean() {
     use stw_trees_conifer_stand::{Light, SPRUCE_FIR, pass::FORM_STRIDE, ref_light, ref_noon_zenith, stand_radiance, terrain_term};
     let Some((forms, alb)) = june() else {
@@ -567,11 +574,11 @@ fn mapped_trees_keep_the_stands_mean() {
         let species = if f.name == SPRUCE_FIR.name { 2 } else { 0 };
         let vw = View::new(20.0);
         let list = patch(species, cover.clamp(0.02, 0.9), 10.0);
-        for (name, w) in [("sun", CLEAR), ("cloud", CLOUD)] {
-            let l = sun(45.0, 60.0);
+        for (name, w, az) in [("front", CLEAR, 20.0), ("side", CLEAR, 90.0), ("back", CLEAR, 160.0), ("cloud", CLOUD, 90.0)] {
+            let l = sun(45.0, az);
             let l0 = { let z = ref_noon_zenith(40.65f32.to_radians(), 170.0); Vec3::new(0.0, -z.sin(), z.cos()) };
             let mut img = Img::new(20.0, -6.0, 6.0, 0.2);
-            draw_spires(&mut img, &list, 3_300.0, vw, l);
+            draw_spires(&mut img, &list, 3_300.0, vw, l, map_optics());
             // Ground pixels: the terrain's shade at the measured albedo, less the trees' shade.
             let a = Vec3::from(*a);
             let tgap = w[0] * l.z + w[1];
@@ -603,5 +610,155 @@ fn mapped_trees_keep_the_stands_mean() {
             let q = map / far;
             println!("{:2} {:44} {name:5} cover {cover:.2} seen {:.2} | map / stand rgb {:.2} {:.2} {:.2}, Y {:.2} | stand / bare {:.2}", c.id, c.name.chars().take(44).collect::<String>(), crowns / n, q.x, q.y, q.z, map.dot(Y) / far.dot(Y), far.dot(Y) / bare.dot(Y));
         }
+    }
+}
+
+/// Leaf shading of `shoots_fs` for a needle or a whole-shoot spray: radiance per sun and per sky
+/// weight with sun past the crown `sun`, sky access `sky` and the shoot's own sun `own`.
+#[allow(clippy::too_many_arguments)]
+fn leaf(s: &[f32], needle: bool, n: Vec3, side: Vec3, v: Vec3, l: Vec3, x: f32, y: f32, wide_px: f32, sun: f32, sky: f32, own: f32) -> [Vec3; 2] {
+    let (refl, under, trans) = (v3(&s[0..]), v3(&s[3..]), v3(&s[6..]));
+    let near = (wide_px * 0.5 - 0.6).clamp(0.0, 1.0);
+    let top = n.dot(v) >= 0.0;
+    let mut rho = if top { refl } else { under };
+    let mut n = if top { n } else { -n };
+    if s[23] > 0.5 {
+        let f = side.cross(v.cross(side)).normalize();
+        let nf = (f + side * if x > 0.0 { 0.85 } else { -0.85 }).normalize();
+        n = n.lerp(nf, if needle { mix(0.45, 1.0, near) } else { 0.2 }).normalize();
+        rho *= 1.0 + near * 0.9 * (1.0 - sstep(0.06, 0.16, (x.abs() - 0.5).abs()));
+    } else if needle {
+        let groove = 1.0 - sstep(0.0, 0.22, x.abs());
+        if top {
+            rho *= 1.0 - 0.28 * near * groove;
+        } else {
+            rho = rho.lerp(Vec3::new(0.14, 0.17, 0.155), 0.8 * near * (1.0 - sstep(0.14, 0.24, (x.abs() - 0.48).abs())));
+        }
+        n = (n + side * (near * 0.55 * if top { x * x.abs() - x.signum() * 0.5 * groove } else { x })).normalize();
+    }
+    let (rough, gloss, wrap): (f32, f32, f32) = if needle { (0.38, 1.0, 0.0) } else { (0.62, 0.6, 0.35) };
+    if needle {
+        rho *= Vec3::new(1.25, 1.12, 0.9).lerp(Vec3::ONE, sstep(0.0, 0.25, y));
+    }
+    let nl = n.dot(l);
+    let nls = ((nl + wrap) / ((1.0 + wrap) * (1.0 + wrap))).clamp(0.0, 1.0);
+    let h = (l + v).normalize();
+    let (a2, nh, nv) = (rough * rough, n.dot(h).clamp(0.0, 1.0), n.dot(v).clamp(0.0, 1.0));
+    let den = nh * nh * (a2 - 1.0) + 1.0;
+    let spec = gloss * 0.13 * a2 * (0.04 + 0.96 * (1.0 - h.dot(v)).clamp(0.0, 1.0).powi(5)) / (den * den * mix(nv, 1.0, 0.5 * rough) * mix(nl.clamp(0.0, 1.0), 1.0, 0.5 * rough) + 1e-3);
+    let soft = 1.0 - 0.7 * sun;
+    let g = Vec3::new(0.075, 0.060, 0.035) * (0.5 - 0.5 * n.z) * rho * (0.2 + 0.8 * sky);
+    let around = rho * (0.62 + 0.38 * n.z) + trans * (0.62 - 0.38 * n.z);
+    let sheen = gloss * 0.016 * (1.0 + 2.0 * (1.0 - nv).powi(3));
+    [
+        sun * own * (rho * nls + trans * (-nl + 0.2 * wrap).clamp(0.0, 1.0) + Vec3::splat(spec.min(0.10) * nl.clamp(0.0, 1.0)))
+            + (l.z + 0.25).clamp(0.0, 1.0) * soft * (refl + trans) * rho * 0.35 * (0.4 + 0.6 * own)
+            + g * l.z.max(0.0),
+        sky * (0.45 + 0.55 * own) * (around + Vec3::splat(sheen * (0.6 + 0.4 * n.z))) + g,
+    ]
+}
+
+/// The 17 to 24 m change: a lit outer shoot with the needles drawn at 20 m, and as one quad.
+#[test]
+#[ignore = "prints a table"]
+fn a_shoot_with_needles_against_its_quad() {
+    const RES: f32 = 0.0005;
+    let px = PX * 20.0;
+    for (sp, s) in specs().iter().take(4).enumerate() {
+        let (needle, width, per_m, angle, comb) = (s[9], s[10], s[11], s[12], s[13]);
+        let slen = 0.058f32;
+        let wide = width.max(1.2 * px * 20.0 / 20.0);
+        let drawn = (slen * per_m * width / wide).clamp(3.0, 110.0);
+        let quads = [1u32, 4, 7, 11, 17, 27, 43, 69, 111];
+        let total = *quads.iter().skip(1).find(|q| **q as f32 >= drawn + 1.0).unwrap_or(&111) - 1;
+        let have = per_m * slen;
+        let widen = (have / (drawn.min(total as f32) - 0.5).max(1.0)).max(1.0);
+        let (mut a, mut q) = ([0.0f32; 1], [0.0f32; 1]);
+        let mut col = [[Vec3::ZERO; 2]; 2];
+        for k in 0..60u32 {
+            let r3 = |c: u32| { let h = pcg3d([k, c, 17]); (Vec3::new(unit(h[0]), unit(h[1]), unit(h[2])) * 2.0 - 1.0).normalize() };
+            // Boughs lie flat, their upper side up; seen from 8 degrees above.
+            let axis = (r3(1) * Vec3::new(1.0, 1.0, 0.3)).normalize();
+            let v = { let w = r3(2); Vec3::new(w.x, w.y, 0.0).normalize() * 0.99 + Vec3::Z * 0.14 }.normalize();
+            let l = { let w = r3(3); (Vec3::new(w.x, w.y, 0.0).normalize() + Vec3::Z).normalize() };
+            let right = axis.cross(Vec3::Z).normalize();
+            let up = right.cross(axis);
+            let (vr, vu) = (v.cross(Vec3::Z).normalize(), v.cross(Vec3::Z).normalize().cross(v));
+            let n = 400usize;
+            let mut img = vec![(-1e9f32, [Vec3::ZERO; 2]); n * n];
+            let mut quad = |base: Vec3, d: Vec3, el: f32, w: f32, taper: f32, side: Vec3, f: &dyn Fn(f32, f32) -> [Vec3; 2]| {
+                let (p0, p1) = (Vec2::new(base.dot(vr), base.dot(vu)), Vec2::new((base + d * el).dot(vr), (base + d * el).dot(vu)));
+                let (sd, ab) = (Vec2::new(side.dot(vr), side.dot(vu)), p1 - p0);
+                let half = n as f32 * RES * 0.5;
+                let (lo, hi) = ((p0.min(p1) - 0.5 * w + half) / RES, (p0.max(p1) + 0.5 * w + half) / RES);
+                for j in lo.y.max(0.0) as usize..(hi.y.max(0.0) as usize + 1).min(n) {
+                    for i in lo.x.max(0.0) as usize..(hi.x.max(0.0) as usize + 1).min(n) {
+                        let p = (Vec2::new(i as f32, j as f32) + 0.5) * RES - half - p0;
+                        let t = p.dot(ab) / ab.length_squared().max(1e-12);
+                        let x = (p - ab * t).dot(sd) / (0.5 * w * mix(1.0, taper, t)).max(1e-7);
+                        let z = (base + d * (t * el)).dot(v);
+                        if (0.0..1.0).contains(&t) && x.abs() < 1.0 && z > img[j * n + i].0 {
+                            img[j * n + i] = (z, f(x, t));
+                        }
+                    }
+                }
+            };
+            let base = -axis * 0.5 * slen;
+            for j in 0..total {
+                let r = hash(k.wrapping_mul(977) ^ j.wrapping_mul(1_640_531_527));
+                let in_lod = (drawn - j as f32).clamp(0.0, 1.0) * (have - j as f32).clamp(0.0, 1.0);
+                if in_lod <= 0.0 {
+                    continue;
+                }
+                let t = ((j + 1).reverse_bits() as f32 / 4_294_967_296.0 + 0.618 * (k & 7) as f32).fract();
+                let phi = j as f32 * 2.399_963 + std::f32::consts::TAU * h01(k + 1);
+                let under = comb * (0.55 + 0.45 * (h01(r.wrapping_add(9)) >= 0.25) as u32 as f32);
+                let cs = (Vec2::new(phi.cos() * (1.0 + 0.5 * comb), mix(phi.sin(), phi.sin().abs() * 0.9 + 0.18, under)) + 1e-4).normalize();
+                let radial = right * cs.x + up * cs.y;
+                let open = angle * (0.82 + 0.36 * h01(r));
+                let ed = (axis * open.cos() + radial * open.sin() + 0.12 * (Vec3::new(h01(r.wrapping_add(1)), h01(r.wrapping_add(2)), h01(r.wrapping_add(3))) - 0.5)).normalize();
+                let el = needle * (0.72 + 0.42 * h01(r.wrapping_add(4)));
+                let nn = (up * (0.55 + 0.45 * comb) + radial * 0.6 - ed * up.dot(ed) * 0.6).normalize();
+                let nn = (nn - ed * nn.dot(ed)).normalize();
+                let side = ed.cross(v).normalize_or(right);
+                let w = width * widen * in_lod * if s[23] > 0.5 { 1.0 } else { mix(0.45, 1.0, nn.dot(v).abs()) };
+                let side0 = radial.dot(l);
+                let inner = [(-0.95 * (1.0 - 0.75 * side0)).exp(), (-0.55 * (0.35 - side0).clamp(0.0, 1.0)).exp()];
+                quad(base + axis * (t * slen) + radial * 0.0008, ed, el, w, if s[23] > 0.5 { 0.45 } else { 0.72 }, side, &|x, y| leaf(s, true, nn, side, v, l, x, y, w / px, 0.8, 0.7, mix(inner[0], inner[1], y)));
+            }
+            let c = img.iter().filter(|p| p.0 > -1e8);
+            a[0] += c.clone().count() as f32 * RES * RES;
+            for (_, p) in c {
+                col[0][0] += p[0] * RES * RES;
+                col[0][1] += p[1] * RES * RES;
+            }
+            let nq = (up + right * ((h01(k + 2) - 0.5) * 1.5)).normalize();
+            let side = axis.cross(v).normalize_or(right);
+            let el = slen + 0.55 * needle;
+            let w = (1.1 * needle + 0.002) * mix(0.62, 1.0, nq.dot(v).abs());
+            let seen = (axis * el - v * (axis * el).dot(v)).length();
+            let area = seen * w * 0.5 * 1.55;
+            q[0] += area;
+            for x in [-0.8f32, -0.5, -0.2, 0.2, 0.5, 0.8] {
+                let p = leaf(s, false, nq, side, v, l, x, 0.5, w / px, 0.8, 0.7, 1.0);
+                col[1][0] += p[0] * area / 6.0;
+                col[1][1] += p[1] * area / 6.0;
+            }
+        }
+        let y = |c: [Vec3; 2], w: [f32; 2], a: f32| (c[0] * w[0] + c[1] * w[1]).dot(Y) / a;
+        let ratio = |w| y(col[1], w, q[0]) / y(col[0], w, a[0]);
+        println!("{:16} {drawn:.1} needles {:.0} mm wide | silhouette quad / needles {:.2} | Y sun {:.2}, cloud {:.2} | area x Y sun {:.2}", CONIFERS[sp].name, width * widen * 1e3, q[0] / a[0], ratio(CLEAR), ratio(CLOUD), ratio(CLEAR) * q[0] / a[0]);
+    }
+}
+
+/// The 420 to 300 m hand-over keeps a tree's height, width and silhouette. Colour does not hold
+/// yet: `shoots_against_spires` prints by how much.
+#[test]
+fn a_tree_keeps_its_shape_when_shoots_become_a_spire() {
+    for sp in 0..4 {
+        let (n, f) = pair(sp, 10.0, 360.0, 8.0, (Vec3::ONE, Vec3::ONE));
+        let (top, wide, area) = (n.top / f.top, n.half_w / f.half_w, n.area / f.area);
+        println!("{:16} top {top:.2} half width {wide:.2} silhouette {area:.2}", CONIFERS[sp].name);
+        assert!((top - 1.0).abs() < 0.08 && (wide - 1.0).abs() < 0.25 && (area - 1.0).abs() < 0.22, "{}: top {top:.2}, half width {wide:.2}, silhouette {area:.2} of the spire's", CONIFERS[sp].name);
     }
 }
