@@ -137,3 +137,7 @@ the facet change. The extra 27-cell search needs a valid budget run.
 ### 2026-12-24, no 38 m squares (view-ridge lane)
 
 Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
+
+### 2026-12-25, swarm lane terrain-b-b2: rock as walked joint blocks (off by default)
+
+[Proposed ADR 0165](../../docs/decisions/0165-rock-as-planar-joint-blocks.md), `shaders/rockblocks.slang`, CPU twin `src/blocks.rs`, switch `STW_ROCK_BLOCKS=1`. The view ray walks a lattice of oblique blocks and takes the plane it enters through as the face; a second walk to the sun gives the shadow. Round 2 won blind at vv014, from the air and at 300 m, and lost clearly at 20 m. `geology.material` p50 on a shared RTX PRO 4500: 0.30 to 0.58 ms at vv014, 0.83 to 1.24 ms at 20 m. The tone spread of the vv014 slab hardly moved (photo 55.1, old 41.0, blocks 39.2). Round 3 answers the faults the reviewers named; the ADR says what of it was run. Pictures: `bench/rock_blocks_go.sh`.

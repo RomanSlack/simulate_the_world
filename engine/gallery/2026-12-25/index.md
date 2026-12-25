@@ -88,3 +88,6 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `terrain-b-b2-01-vv014.jpg`: photo, rock of ADR 0093, rock as walked joint blocks (ADR 0165, round 2, off by default). Harder grain, but level black slots on the left face that the photo does not have. Live engine, RTX PRO 4500.
+- `terrain-b-b2-02-air.jpg`: the same from the air. The combed folds are gone; the blocks on gentle ground look like ruins. Live engine, RTX PRO 4500.
+- `terrain-b-b2-04-near-loss.jpg`: the same at 20 m, a loss: striped step sides, lichen cut along block edges. Live engine, RTX PRO 4500.
