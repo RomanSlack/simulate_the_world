@@ -49,11 +49,19 @@ struct Habit {
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { between: 9, shade: 0.110, sag: 0.55, lift: 0.75, spacing: 0.055, rough: 0.55, hang: 0.45, hung: 0.45, reach: 0.38 },
-        1 => Habit { between: 5, shade: 0.075, sag: 0.35, lift: 0.45, spacing: 0.060, rough: 0.22, hang: 0.15, hung: 0.2, reach: 0.34 },
-        2 => Habit { between: 6, shade: 0.070, sag: 0.45, lift: 0.45, spacing: 0.046, rough: 0.28, hang: 0.25, hung: 0.3, reach: 0.27 },
-        _ => Habit { between: 7, shade: 0.070, sag: 0.60, lift: 1.00, spacing: 0.048, rough: 0.35, hang: 0.95, hung: 0.65, reach: 0.30 },
+        0 => Habit { between: 13, shade: 0.040, sag: 0.55, lift: 0.75, spacing: 0.055, rough: 0.55, hang: 0.45, hung: 0.45, reach: 0.38 },
+        1 => Habit { between: 9, shade: 0.028, sag: 0.35, lift: 0.45, spacing: 0.060, rough: 0.22, hang: 0.15, hung: 0.2, reach: 0.34 },
+        2 => Habit { between: 9, shade: 0.026, sag: 0.45, lift: 0.45, spacing: 0.046, rough: 0.28, hang: 0.25, hung: 0.3, reach: 0.27 },
+        _ => Habit { between: 11, shade: 0.026, sag: 0.60, lift: 1.00, spacing: 0.048, rough: 0.35, hang: 0.95, hung: 0.65, reach: 0.30 },
     }
+}
+
+/// Numbers from an environment variable (comma separated), for tuning renders.
+pub(crate) fn knobs<const N: usize>(name: &str, mut v: [f32; N]) -> [f32; N] {
+    if let Ok(s) = std::env::var(name) {
+        v.iter_mut().zip(s.split(',')).for_each(|(v, s)| *v = s.parse().unwrap_or(*v));
+    }
+    v
 }
 
 const VOX: f32 = 0.25;
@@ -159,7 +167,14 @@ fn half_width(hb: &Habit, x: f32, len: f32) -> f32 {
 /// Grows live conifer `species` (index into [`CONIFERS`]), `variant`, `h` m tall.
 pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let sp: &ConiferSpecies = &CONIFERS[species as usize];
-    let hb = habit(species as usize);
+    let mut hb = habit(species as usize);
+    let tune = knobs("STW_GROW", [1.0; 6]);
+    hb.shade *= tune[0];
+    hb.between = (hb.between as f32 * tune[1]) as u32;
+    hb.reach *= tune[2];
+    hb.spacing *= tune[3];
+    hb.sag *= tune[4];
+    hb.rough *= tune[5];
     let mut rng = Rng::new([crate::LAYER_ID as u32, 0x4752_4f57 ^ species as u32, variant ^ (h * 16.0) as u32, 1]);
     let (r_max, base) = crown_dims(sp, variant, h);
     let envelope = |z: f32| crown_radius(sp, r_max, h - base, ((z - base) / (h - base)).max(0.0));

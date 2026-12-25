@@ -174,7 +174,7 @@ FsOut sprays_fs(SOut i)
         // Needles merge in powers of two so that one is about 1.4 pixels wide.
         float want = max(1.4 * px / nw, 1.0);
         float merge = exp2(ceil(log2(want) - h01(i.id + 41u)));
-        float streaks = 1.0 - smoothstep(4.0, 9.0, want);
+        float streaks = 1.0 - smoothstep(4.0, 9.0, want / fr.misc.w);
         float3 radial = 0.0;
         float reach = 0.0, across = 0.0;
         uint needle = 0u;
@@ -228,13 +228,18 @@ FsOut sprays_fs(SOut i)
         }
         else
         {
-            // Needle density along the ray, thinner toward both ends.
-            float ends = saturate((y + 0.5 * len * co) / (0.7 * len)) * saturate((drawn + len * lerp(0.95, 0.5, abs(x)) - y) / (0.4 * len));
+            // Needle density along the ray. Tufts of needles, slanted like the needles and at least
+            // two pixels thick, end at different lengths, so the rim stays ragged at any distance.
+            float tuft = max(2.2 * px, 0.0035);
+            float slant = y - r * (co * sn / so) * 0.8;
+            uint row = uint(int(floor(slant / tuft + h01(i.id + 51u))) + 512) * 2u + (x > 0.0 ? 1u : 0u);
+            float rim = fr.enu_n.w * lerp(fr.enu_u.w, 1.0, h01(i.id * 31u + row * 7919u));
+            float ends = saturate((slant + 0.4 * len) / (0.4 * len)) * saturate((drawn + 0.25 * len - slant) / (0.3 * len));
             float chord = sqrt(saturate(1.0 - x * x));
-            float cover = 1.0 - exp(-3.2 * chord * ends);
+            float cover = (1.0 - exp(-fr.enu_e.w * chord)) * ends;
             float cell = exp2(ceil(log2(px * 1.2)));
             uint hn = hash(i.id * 31u + uint(int(floor(x * half_w / cell)) + 512) * 7919u + uint(int(floor(y / cell)) + 512) * 104729u);
-            hit = h01(hn) < cover;
+            hit = h01(hn) < cover && abs(x) < rim;
             radial = side * x + front * chord;
             reach = 0.45 + 0.45 * abs(x);
             needle = hn;

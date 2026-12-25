@@ -940,17 +940,18 @@ impl Shoots {
         }
         let v4 = |v: DVec3, w: f32| [v.x as f32, v.y as f32, v.z as f32, w];
         let sun = enu.transpose() * f.sun_dir;
+        let k = crate::grown::knobs("STW_SPRAY", [2.2, 0.90, 0.35, 1.0]);
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            enu_e: v4(enu.x_axis, 0.0),
-            enu_n: v4(enu.y_axis, 0.0),
-            enu_u: v4(enu.z_axis, 0.0),
+            enu_e: v4(enu.x_axis, k[0]),
+            enu_n: v4(enu.y_axis, k[1]),
+            enu_u: v4(enu.z_axis, k[2]),
             sun: v4(sun, f.px_angle as f32),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()],
             plant_snow: f.plant_snow,
             wind_field: f.wind_field,
-            misc: [0.0, self.shared.sun_pipe.is_some() as u32 as f32, std::env::var("STW_NEEDLES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), 0.0],
+            misc: [0.0, self.shared.sun_pipe.is_some() as u32 as f32, std::env::var("STW_NEEDLES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), k[3]],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         let clip: DMat4 = trees.sun_projection(f.camera_ecef, f.sun_dir);
@@ -1032,8 +1033,8 @@ impl Shoots {
             }
         };
         if t.visible {
-            // A shoot covers 2 pixels or more, or fewer are drawn and each grows.
-            let share = AREA / (px * d * px * d) / 2.0;
+            // A shoot covers 2.6 pixels or more, or fewer are drawn and each grows.
+            let share = AREA / (px * d * px * d) / 2.6;
             if share < 1.0 {
                 far(&mut lists[0][QUADS.len()], full * share);
             } else {
