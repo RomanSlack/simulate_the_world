@@ -83,3 +83,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `soil-06-cobbles.jpg`: live engine, near-ground soil before and after stone sizes from the soil survey (band-30-10cm's patch): mountain slope and bench from 1.7 m at 15:00, bench from 0.5 m in the evening. RTX PRO 4500.

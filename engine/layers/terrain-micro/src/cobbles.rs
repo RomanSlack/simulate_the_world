@@ -7,7 +7,7 @@
 //! Tests only; the numbers are explained in docs/research/bands/band-30-10cm.md.
 //!
 //! `cargo test -p stw-terrain-micro --lib cobbles`
-#![allow(dead_code)]
+#![allow(dead_code, clippy::precedence, clippy::too_many_arguments)] // written like the shader it copies
 
 /// Finest unit, m (`soil_gen.slang` UNIT).
 pub const UNIT: f32 = 1.0 / 2048.0;

@@ -1096,6 +1096,7 @@ float4 resolve_surface(VsOut i)
     {
         float exposed = (1.0 - shrubCover) * (1.0 - saturate(rock_m)) * (1.0 - saturate(litter));
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        exposed *= 1.0 - mat_stand; // plants that materials draws where the grass does not
         // gb.a is the grass's share of the land, its ground included: past 24 m a meadow is all grass's
         exposed *= 1.0 - saturate(gb.a) * smoothstep(5.0, 24.0, length(p));
         outc = soil_ground(px, p, outc, saturate(gb.r), exposed, root_access, sunlight, bare, snow_out);
