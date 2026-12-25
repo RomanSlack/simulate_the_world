@@ -382,3 +382,14 @@ Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest g
 - Shared-pod timing of the same binary at owner: 0.19 ms p50 with the GPU idle, 6.0 to 6.7 ms beside another job. Repeat before believing a jump.
 - Tried and reverted: a juniper as fifth species (at one plant per 4.5 m cell too sparse to read as scrub), finer uneven boughs (stripes up close, invisible at vv014 where a crown is 5 to 8 px wide).
 - Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
+
+### 2026-12-25, cost of the near conifers (lane cost-shoots), unproven
+
+**Nothing here has been rendered or timed.** The crate's tests passed with the test switch applied; the app never linked. Compare pictures and time before merging.
+
+- Counted on the CPU with `examples/shoot_count.rs` (crown alone, wood and neighbours left out): of the shoots drawn as one triangle only 25 to 42% show a pixel on a 17 m tree, 32 to 54% on a 10 m one. An optical depth of 3 or more marks 20 to 31% of the shoots of a 17 m tree, but 9 to 24% of those do show, so the stored depths cannot be used to drop them without a loss.
+- Changed: the wind at a tree's foot comes from a table written once a frame (`trees_conifer.gusts`), single-triangle shoots and the sun map have their own vertex programs, trees and needles are drawn near to far, a tree's last chunk is drawn in steps of 16 shoots, needle counts have 23 steps for 9, shoots outside the picture end early, trees past 45 m cast with the plain stem.
+- Vertex programs, static SPIR-V instructions (not times): sun map sprays 2,665 to 602, view sprays 2,665 to 1,217, needles 2,665 to 1,708, wood 1,285 to 469, wood in the sun map 1,285 to 247.
+- The sun map still redraws every caster every frame. A cache was not built: trees sway, and the redraw should be timed with the shorter programs first.
+- Next: a compute pass that tests each shoot against this frame's depth (terrain, wood, near needles) and hands the vertex stage only those that can show.
+- To test: branch `swarm/cost-shoots-ab` has the old programs beside the new ones (`STW_SHOOTS_FAST=0`, or `STW_SHOOTS_PART_OFF=order,steps,wood`), and `tools/shoots_ab.sh` renders, compares and lists pass times. That script has not run yet.
