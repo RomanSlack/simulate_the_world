@@ -11,6 +11,9 @@
 //!    its broadleaf species mix;
 //! 3. the species from the community's integer cumulative weights.
 //!
+//! Aspen stems instead come from ecology's stands (`stw_ecology::stand`): counts and heights by
+//! same-age patches, fitted to inventory plots, cut at the clone's outline.
+//!
 //! PLACEHOLDERS until ecology-0006 publishes the class constants and `t24` pages: the
 //! class's placement seed (ecology layer id, stream [`TREE_STREAM`], version 1), the
 //! Poisson inversion without the jittered-grid correction table, and `t24` computed in
@@ -19,6 +22,7 @@
 
 use glam::DVec3;
 use rayon::prelude::*;
+use stw_ecology::stand::{self, Site};
 use stw_ecology::{CommunityField, NO_DATA, WATER, clones, communities};
 use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
@@ -74,6 +78,9 @@ const ASPEN_UNDER: &[(u8, u32, (f32, f32))] = &[(QUAKING_ASPEN, 640, (1.0, 4.0))
 /// the range of mean stem height over clones (m). Stems of a clone are about even aged.
 pub const ASPEN_COVER: f64 = 0.78;
 pub const ASPEN_H_M: (f32, f32) = (8.5, 16.5);
+
+/// Site cells (level 21) per side of a block of stands worked out at once.
+const STAND_BLOCK: usize = 32;
 
 /// Single maples over the thicket that `shrubs` draws in the same community (ADR 0031): a
 /// small choice, not a measurement, so the two layers do not both fill the ravine.
@@ -281,7 +288,62 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
         let (x0, x1, y0, y1) = (x.saturating_sub(1), (x + 1).min(side - 1), y.saturating_sub(1), (y + 1).min(side - 1));
         (y0..=y1).any(|yy| (x0..=x1).any(|xx| flags[yy * side + xx]))
     };
-    let picked: Vec<Picked> = (1..side - 1)
+    // The community pair of a point: is it aspen's side of the crisp edge, and which clone?
+    let aspen = |id: u16| matches!(table.get(id as usize), Some(Some(d)) if d.aspen);
+    let grove_at = |i: u32, j: u32| {
+        let st = field.community_at(stw_procgen_core::noise::LatticePoint { face: face as u8, i, j, sub: [0.0; 2] }, 32);
+        if !st.has_data() {
+            return None;
+        }
+        let share = aspen(st.ids[0]) as u32 * st.w0_q8 as u32 + aspen(st.ids[1]) as u32 * (255 - st.w0_q8 as u32);
+        if share == 0 || !clones::aspen_edge(face, i, j, share) {
+            return None;
+        }
+        let k = clones::clone_at(face, i, j);
+        k.grove.then_some(k.traits)
+    };
+    let stand_seed = pls.seed4(&[eco as u32, 0, 0, 0, 0], TREE_STREAM + 17)[0];
+    let blocks = side.div_ceil(STAND_BLOCK);
+    let mut picked: Vec<Picked> = (0..blocks * blocks)
+        .into_par_iter()
+        .flat_map_iter(|b| {
+            let (x0, y0) = (b % blocks * STAND_BLOCK, b / blocks * STAND_BLOCK);
+            let (x1, y1) = ((x0 + STAND_BLOCK).min(side), (y0 + STAND_BLOCK).min(side));
+            let holds = |x: usize, y: usize| {
+                let (i, j) = (i0 + x as i64, j0 + y as i64);
+                i >= 0 && j >= 0 && i < n_cells && j < n_cells && {
+                    let st = stw_ecology::CommunityState::from_word(field.stored_state(21, face, i as u32, j as u32));
+                    aspen(st.ids[0]) || aspen(st.ids[1])
+                }
+            };
+            // A stem blends the leaves next to it, so a block looks one leaf past its border.
+            let any = (y0.saturating_sub(1)..(y1 + 1).min(side)).any(|y| (x0.saturating_sub(1)..(x1 + 1).min(side)).any(|x| flags[y * side + x] && holds(x, y)));
+            let inside = i0 + x0 as i64 >= 0 && j0 + y0 as i64 >= 0 && i0 + x1 as i64 <= n_cells && j0 + y1 as i64 <= n_cells;
+            let stems = if any && inside {
+                let site = |si: u32, sj: u32| match grove_at((si << 11) + 1024, (sj << 11) + 1024) {
+                    Some(traits) => {
+                        let height_m = ASPEN_H_M.0 + (ASPEN_H_M.1 - ASPEN_H_M.0) * (traits >> 16 & 255) as f32 / 255.0;
+                        Site { stems_q8: stand::stems_for_cover(ASPEN_COVER as f32, height_m, (4.0 * dx * dy) as f32), prefer_q8: 0, height_m }
+                    }
+                    None => Site::default(),
+                };
+                let corner = [(i0 + x0 as i64) as u32 * 2, (j0 + y0 as i64) as u32 * 2];
+                stand::stems(&stand::ASPEN, stand_seed, face, corner, [2 * (x1 - x0), 2 * (y1 - y0)], dx as f32, &site)
+            } else {
+                Vec::new()
+            };
+            stems.into_iter().filter_map(|s| {
+                let (i, j) = (s.ci << 10 | (s.jit[0] as u32) << 2, s.cj << 10 | (s.jit[1] as u32) << 2);
+                let traits = grove_at(i, j)?;
+                // Index 4: the candidates of this cell are 0 to 3.
+                let key = ObjectKey { cell: stw_procgen_core::CellKey { face: face as u8, level: TREE_LEVEL, i: s.ci, j: s.cj }, layer: eco, index: 4 };
+                let mut look = look_seed.seed4(&key.words(), 0);
+                look[3] = look[3] & !0xffff | traits & 0xffff;
+                Some((key, i, j, QUAKING_ASPEN, Some((s.height_m, s.height_m)), look))
+            })
+        })
+        .collect();
+    picked.par_extend((1..side - 1)
         .into_par_iter()
         .flat_map_iter(|y| {
             let mut row = Vec::new();
@@ -303,7 +365,6 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                         let extra = pls.seed4(&c.key.words(), TREE_STREAM + 16);
                         let mut id = if extra[0] % 255 < st.w0_q8 as u32 { st.ids[0] } else { st.ids[1] };
                         // Aspen clones end at a crisp edge, not in a mixed ecotone.
-                        let aspen = |id: u16| matches!(table.get(id as usize), Some(Some(d)) if d.aspen);
                         let share = aspen(st.ids[0]) as u32 * st.w0_q8 as u32 + aspen(st.ids[1]) as u32 * (255 - st.w0_q8 as u32);
                         let mut clone = None;
                         if share > 0 {
@@ -311,6 +372,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             if edge != aspen(id) {
                                 id = if aspen(st.ids[0]) == edge { st.ids[0] } else { st.ids[1] };
                             }
+                            // The appearance seed carries the clone's phenology and hue.
                             if edge {
                                 let k = clones::clone_at(face, c.i, c.j);
                                 if !k.grove {
@@ -348,29 +410,21 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             row.push((c.key, c.i, c.j, list[k].0, Some(list[k].2), look));
                             continue;
                         }
+                        if d.aspen {
+                            continue; // drawn by the stands above
+                        }
                         if d.clonal && !in_genet(&pls, face as u8, c.i, c.j, unit_m) {
                             continue;
                         }
                         let total = d.cum.last().unwrap().1;
                         let r = extra[1] % total;
                         let species = d.cum.iter().find(|&&(_, acc)| r < acc).unwrap().0;
-                        let mut look = look_seed.seed4(&c.key.words(), 0);
-                        let mut span = None;
-                        if let Some(traits) = clone {
-                            // The appearance seed carries the clone's phenology and hue.
-                            look[3] = look[3] & !0xffff | traits & 0xffff;
-                            let age = (traits >> 16 & 255) as f32 / 255.0;
-                            let h = ASPEN_H_M.0 + (ASPEN_H_M.1 - ASPEN_H_M.0) * age;
-                            // Suppressed stems persist under the canopy.
-                            span = Some(if look[0] >> 27 < 1 { (0.45 * h, 0.75 * h) } else { (0.86 * h, 1.08 * h) });
-                        }
-                        row.push((c.key, c.i, c.j, species, span, look));
+                        row.push((c.key, c.i, c.j, species, None, look_seed.seed4(&c.key.words(), 0)));
                     }
                 }
             }
             row
-        })
-        .collect();
+        }));
     picked
         .into_par_iter()
         .filter_map(|(key, ci, cj, species, young, look)| {

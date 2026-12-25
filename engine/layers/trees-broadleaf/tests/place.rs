@@ -52,3 +52,33 @@ fn genet_share_matches_its_expectation() {
     let want = genet_share(dx * dy);
     assert!((got - want).abs() / want < 0.08, "measured {got:.4} vs expected {want:.4}");
 }
+
+/// Aspen stems gather: counts of an inventory plot's four subplots vary more than chance (1.0).
+/// Utah plots give 3.28 (360 plots, ecology README "Stands"). Plots here also cross glades and
+/// grove edges, which raises the value, so this is a lower bound only.
+#[test]
+fn aspen_stems_gather_like_the_inventory() {
+    use stw_ecology::stand::pattern::{Pt, plot_dispersion};
+    let dir = stw_ecology::CommunityField::default_dir().join("dive");
+    let Ok(field) = stw_ecology::CommunityField::load(&dir) else {
+        eprintln!("skipped: no field at {}", dir.display());
+        return;
+    };
+    // Butler Fork groves; every stem is kept within 460 + 230 m.
+    let (lat, lon) = (40.632404, -111.642418);
+    let trees = place(&field, lat, lon, 650.0, &|_: f64, _: f64| 2500.0);
+    let n = stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians());
+    let east = glam::DVec3::new(-n.y, n.x, 0.0).normalize();
+    let north = n.cross(east);
+    let mid = stw_planet_shape::ellipsoid::WGS84.surface_from_normal(n);
+    let pts: Vec<Pt> = trees
+        .iter()
+        .filter(|t| t.species == stw_trees_broadleaf::species::QUAKING_ASPEN && t.height_m >= 7.0)
+        .map(|t| ((t.base - mid).dot(east) + 650.0, (t.base - mid).dot(north) + 650.0, t.height_m))
+        .map(|(x, y, h)| Pt { x: x as f32, y: y as f32, h })
+        .collect();
+    let d = plot_dispersion(&pts, 1300.0, 1300.0);
+    let mean_h = pts.iter().map(|p| p.h as f64).sum::<f64>() / pts.len() as f64;
+    eprintln!("{} stems over 7 m, mean height {mean_h:.1} m, dispersion {d:.2}", pts.len());
+    assert!(d > 2.5, "dispersion {d:.2}");
+}
