@@ -129,9 +129,12 @@ impl Lighting {
     }
 }
 
+/// Direct sun per entry of `SKY_BY_SUN` ([`far_beams`]).
+type FarBeams = [[f64; 3]; stw_atmosphere::SKY_BY_SUN.len()];
+
 /// Direct sun on ground whose sun stands at entry i of `SKY_BY_SUN`, faded out at the horizon as
 /// [`SUN_FADE_DEG`] fades the camera's own.
-fn far_beams(toa: [f32; 3], p: &AtmosphereParams) -> [[f64; 3]; stw_atmosphere::SKY_BY_SUN.len()] {
+fn far_beams(toa: [f32; 3], p: &AtmosphereParams) -> FarBeams {
     std::array::from_fn(|i| {
         let mu = stw_atmosphere::sky_by_sun_mu(i);
         let t = ((mu.asin().to_degrees() - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
@@ -851,7 +854,7 @@ pub struct Engine {
     pub world_t: f64,
     sun_cache: Option<SunCache>,
     /// [`far_beams`] for a top-of-atmosphere irradiance and ground radius.
-    far_beams: Option<(([f32; 3], f32), [[f64; 3]; stw_atmosphere::SKY_BY_SUN.len()])>,
+    far_beams: Option<(([f32; 3], f32), FarBeams)>,
     /// atmosphere-0017: terrain and rock lit by the sun at their own height (STW_SUN_HEIGHT=0: off)
     sun_height: bool,
     /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
