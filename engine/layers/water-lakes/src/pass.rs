@@ -249,18 +249,27 @@ struct Shared {
     skyline: wgpu::Texture,
     skyline_view: wgpu::TextureView,
     lean: bool,
+    /// A lake's bounding sphere meets this frame's frustum.
+    in_view: std::cell::Cell<bool>,
+    /// Another pass reads the scene copy.
+    lent: std::cell::Cell<bool>,
     shore: wgpu::Texture,
     shore_view: wgpu::TextureView,
 }
 
 const SCENE: ResourceId = ResourceId::Transient("water_lakes.before_surface");
 
-struct LakeScene;
+/// Copies `color.hdr` for the passes that look through or into water. Left out when no lake is
+/// in the frustum and no other pass borrowed the copy (`Lakes::dry_scene`).
+struct LakeScene(Rc<Shared>);
 impl Pass for LakeScene {
     fn desc(&self) -> PassDesc {
         PassDesc { name: "water_lakes.scene", kind: PassKind::Copy, reads: &[COLOR_HDR], writes: &[COLOR_HDR, SCENE], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
+        if !self.0.in_view.get() && !self.0.lent.get() {
+            return;
+        }
         let res = ctx.resources;
         let src = res.texture(COLOR_HDR);
         ctx.encoder().copy_texture_to_texture(src.as_image_copy(), res.texture(SCENE).as_image_copy(), src.size());
@@ -317,6 +326,8 @@ pub struct Lakes {
     /// Per body: wave anchor (lat, lon, rad) and up to 4,096 texel centres (lat, lon, rad)
     /// for the nearest-body search.
     body_pts: Vec<BodyPoints>,
+    /// Sphere round each body, for the frustum test.
+    bounds: Vec<(DVec3, f64)>,
     /// The active body's field and its key (body, month, tenth of an hour).
     field: std::cell::RefCell<Option<ActiveField>>,
     /// Field being built on a worker thread (key, result channel). The render thread keeps
@@ -974,7 +985,7 @@ impl Lakes {
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, view_formats: &[], texture_binding_view_dimension: None,
             })
         });
-        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule, mirror, mirror_view, skyline, skyline_view, lean, shore, shore_view });
+        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule, mirror, mirror_view, skyline, skyline_view, lean, in_view: std::cell::Cell::new(true), lent: Default::default(), shore, shore_view });
         if scene {
             let hdr = graph.resources().texture(COLOR_HDR);
             let desc = stw_render_core::TransientDesc::Texture {
@@ -982,9 +993,10 @@ impl Lakes {
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             };
             graph.declare_transient(SCENE, desc);
-            graph.add_pass(Box::new(LakeScene));
+            graph.add_pass(Box::new(LakeScene(shared.clone())));
         }
-        Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg), terrain: None, mirror: Default::default(), mirror_pending: Default::default(), mirror_started: Default::default() })
+        let bounds = region.bodies.iter().filter_map(|b| body_bounds(&region, b)).collect();
+        Ok(Lakes { shared, bounds, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg), terrain: None, mirror: Default::default(), mirror_pending: Default::default(), mirror_started: Default::default() })
     }
 
     /// The terrain lakes mirror where the screen does not show it (src/mirror.rs).
@@ -992,8 +1004,10 @@ impl Lakes {
         self.terrain = Some(t);
     }
 
-    /// Pre-water HDR color with the same projection and depth as the terrain.
+    /// Pre-water HDR color with the same projection and depth as the terrain. Asking for it
+    /// keeps the copy in every frame, lakes in view or not.
     pub fn dry_scene(&self) -> Option<ResourceId> {
+        self.shared.lent.set(true);
         self.shared.scene.then_some(SCENE)
     }
 
@@ -1004,7 +1018,9 @@ impl Lakes {
 
     pub fn register_surface(&self, graph: &mut FrameGraph, cloud: Option<ResourceId>) {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
-        reads.extend(self.dry_scene());
+        if self.shared.scene {
+            reads.push(SCENE);
+        }
         reads.extend(cloud);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { cloud, shared: self.shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
@@ -1017,6 +1033,7 @@ impl Lakes {
         u.view_proj = f.view_proj.as_mat4().to_cols_array_2d();
         u.inv_view_proj = f.view_proj.inverse().as_mat4().to_cols_array_2d();
         let c = f.camera_ecef;
+        self.shared.in_view.set(self.bounds.iter().any(|&b| sphere_in_view(&f.view_proj, c, b)));
         u.rain = f.rain;
         u.rain_origin = f.rain_origin;
         u.wind_field = f.wind_field;
@@ -1333,6 +1350,30 @@ impl Lakes {
     }
 }
 
+/// Sphere (ECEF centre, radius m) round every texel of a body at its level. The ends of each
+/// row are enough: the farthest texel is one of them.
+fn body_bounds(r: &Region, b: &LakeBody) -> Option<(DVec3, f64)> {
+    let at = |x: usize, y: usize| stw_planet_shape::geodetic_to_ecef((r.north - (y as f64 + 0.5) * r.step_deg).to_radians(), (r.west + (x as f64 + 0.5) * r.step_deg).to_radians(), b.level_m);
+    let ends: Vec<DVec3> = r
+        .body
+        .chunks_exact(r.cols)
+        .enumerate()
+        .filter_map(|(y, row)| Some([at(row.iter().position(|&i| i == b.id)?, y), at(row.iter().rposition(|&i| i == b.id)?, y)]))
+        .flatten()
+        .collect();
+    let c = ends.iter().sum::<DVec3>() / ends.len() as f64;
+    (!ends.is_empty()).then(|| (c, ends.iter().map(|p| p.distance(c)).fold(0.0, f64::max)))
+}
+
+/// Can a pixel show the body in this sphere? Padded by 300 m for the bed's depth, the level's
+/// seasons and the texels' own size, and by 1% of the distance for the coarse far mips.
+fn sphere_in_view(view_proj: &DMat4, camera: DVec3, (centre, radius): (DVec3, f64)) -> bool {
+    let d = centre - camera;
+    let reach = radius + 300.0 + 0.01 * d.length();
+    let r = |i| view_proj.row(i);
+    [r(3) + r(0), r(3) - r(0), r(3) + r(1), r(3) - r(1)].iter().all(|p| p.dot(d.extend(1.0)) >= -reach * p.truncate().length())
+}
+
 /// Per body (in `region.bodies` order): the wave anchor (centroid of its texels) and up to
 /// 4,096 texel centres, all (lat, lon) in radians.
 fn body_points(r: &Region) -> Vec<BodyPoints> {
@@ -1356,6 +1397,9 @@ impl Pass for LakesPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
+        if !sh.in_view.get() {
+            return;
+        }
         let res = ctx.resources;
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let tv = wgpu::BindingResource::TextureView;
@@ -1498,6 +1542,43 @@ mod tests {
     }
 
     /// f32 twin of the latitude in `fs_lakes`: within a metre from the salt lake to the tarns.
+    /// No water texel may project into the frame of a view that leaves the lakes out. Turns the
+    /// camera through 24 headings and 3 pitches at the swarm's places, and prints how many views
+    /// hold no lake (skipped without `$STW_DATA`).
+    #[test]
+    fn a_view_without_lakes_has_no_water_texel() {
+        let Ok(r) = Region::open(&crate::default_dir().join("m06")) else { return };
+        let bounds: Vec<_> = r.bodies.iter().filter_map(|b| body_bounds(&r, b)).collect();
+        let points = body_points(&r);
+        for (name, lat, lon, h) in [("owner", 40.701_214, -111.858_794, 1330.0), ("olympus-air", 40.6560, -111.7900, 2600.0), ("blanche-golden", 40.6560, -111.7710, 3250.0), ("shore", 40.60610, -111.69310, 2688.0)] {
+            let (la, lo) = (f64::to_radians(lat), f64::to_radians(lon));
+            let c = stw_planet_shape::geodetic_to_ecef(la, lo, h);
+            let up = stw_planet_shape::normal_from_geodetic(la, lo);
+            let east = DVec3::new(-lo.sin(), lo.cos(), 0.0);
+            let north = up.cross(east);
+            let (mut open, mut all) = (0, 0);
+            for heading in (0..360).step_by(15) {
+                for pitch in [-20.0f64, 0.0, 20.0] {
+                    let ((sh, ch), (sp, cp)) = (f64::from(heading).to_radians().sin_cos(), pitch.to_radians().sin_cos());
+                    let fwd = (east * sh + north * ch) * cp + up * sp;
+                    let vp = DMat4::perspective_infinite_reverse_rh(45f64.to_radians(), 16.0 / 9.0, 0.1) * DMat4::look_to_rh(DVec3::ZERO, fwd, up);
+                    all += 1;
+                    if bounds.iter().any(|&b| sphere_in_view(&vp, c, b)) {
+                        continue;
+                    }
+                    open += 1;
+                    for (b, (_, pts)) in r.bodies.iter().zip(&points) {
+                        for &(pa, po) in pts {
+                            let q = vp * (stw_planet_shape::geodetic_to_ecef(pa, po, b.level_m) - c).extend(1.0);
+                            assert!(!(q.w > 0.0 && q.x.abs() < q.w && q.y.abs() < q.w), "{name} {heading} {pitch}: {} is on screen", b.name);
+                        }
+                    }
+                }
+            }
+            println!("{name}: {open} of {all} views hold no lake");
+        }
+    }
+
     #[test]
     fn shader_latitude_holds_at_height() {
         for (lat, h) in [(41.0f64, 1262.0), (40.2, 1350.0), (40.606, 2720.0), (5.0, 4000.0), (70.0, 2000.0)] {

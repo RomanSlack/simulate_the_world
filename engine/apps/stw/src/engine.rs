@@ -1277,7 +1277,8 @@ impl Engine {
         // covers channels flooded by the seasonal water level.
         let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
         if let Some(l) = &mut lakes { l.set_terrain(terrain.clone()); }
-        let dry = lakes.as_ref().and_then(|l| l.dry_scene());
+        // Only rivers borrow the copy: asking keeps it in every frame.
+        let dry = river_data.as_ref().and(lakes.as_ref()).and_then(|l| l.dry_scene());
         let rivers = river_data.and_then(|r| open_rivers(&terrain, gpu, &mut graph, r, blocks.is_some(), dry));
         // Reconstruct cloud radiance before water for same-frame sky reflections.
         // Composite the visible sky after atmospheric perspective as before.
