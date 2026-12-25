@@ -2,7 +2,7 @@
 //! the same offsets and with the same scalar types on both sides. Two swapped `vec4` fields have
 //! the same offsets, so the names are compared too.
 //!
-//! Covers the whole engine without registration. Every `.slang` file with an entry point is
+//! Covers the whole engine without registration. Every `.slang` file with an entry point or a binding is
 //! reflected by `slangc -reflection-json` (no code generation, the layout flags of the build
 //! scripts), and each constant or structured buffer of a struct type is compared with the
 //! `#[repr(C)]` struct of the same name (or name + `Gpu`, `U`, ...) found in the Rust sources.
@@ -84,6 +84,7 @@ const RENAMED: &[(&str, &str, &[&str])] = &[
     ("GenJob", "fine", &["fine0", "fine1"]),
     ("SlotInfo", "alb", &["alb0", "alb1"]),
     ("SunUniform", "sunset.info", &["sunset"]),
+    ("StandFrame", "map_axes", &["map_e", "map_n", "map_u"]),
 ];
 
 /// (shader file, bindings) that share one slot on purpose: different entry points of one module.
@@ -302,7 +303,7 @@ struct Module {
     json: Result<Value, String>,
 }
 
-/// Reflects every shader that has an entry point.
+/// Reflects every shader that has an entry point or a binding.
 fn modules() -> &'static [Module] {
     static ALL: OnceLock<Vec<Module>> = OnceLock::new();
     ALL.get_or_init(|| {
@@ -318,9 +319,10 @@ fn modules() -> &'static [Module] {
         let included: BTreeSet<&str> = text
             .iter()
             .flat_map(|t| t.lines().filter_map(|l| l.trim().strip_prefix("#include")))
-            .map(|l| l.trim().trim_matches('"').rsplit('/').next().unwrap())
+            .filter_map(|l| l.split('"').nth(1)?.rsplit('/').next())
             .collect();
-        let entry = |(s, t): &(&String, &String)| t.contains("[shader(") && !included.contains(s.rsplit('/').next().unwrap());
+        let has = |t: &str| ["[shader(", "[numthreads(", "vk::binding("].iter().any(|m| t.contains(m));
+        let entry = |(s, t): &(&String, &String)| has(t) && !included.contains(s.rsplit('/').next().unwrap());
         let shaders: Vec<&String> = shaders.iter().zip(&text).filter(entry).map(|(s, _)| s).collect();
         // Cargo's own scratch folder: the next run overwrites the files, nothing is deleted.
         let tmp = std::env::var_os("STW_LAYOUT_TMP").map_or_else(|| Path::new(env!("CARGO_TARGET_TMPDIR")).join("gpu-layout"), PathBuf::from);
