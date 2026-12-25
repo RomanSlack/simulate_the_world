@@ -29,7 +29,7 @@ use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
 use crate::crown::{ASPEN_OPEN, VARIANTS};
-use crate::species::{BIGTOOTH_MAPLE, BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
+use crate::species::{BIGTOOTH_MAPLE, BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, NARROWLEAF_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
 pub const TREE_LEVEL: u8 = 22;
@@ -69,6 +69,11 @@ const UNDER_P: (f64, f64) = (0.032, 0.006);
 /// Understorey mix (per mille) and height range (m).
 const UNDER: &[(u8, u32, (f32, f32))] =
     &[(COYOTE_WILLOW, 520, (1.5, 4.0)), (BOX_ELDER, 220, (1.5, 6.0)), (PEACHLEAF_WILLOW, 140, (1.5, 5.0)), (FREMONT_COTTONWOOD, 120, (2.0, 8.0))];
+
+/// Narrowleaf cottonwoods on canyon streams (m). 2013 lidar: 8.5 to 11.3 m at three stems in the
+/// gullies of vv014; canopy median 9 to 10 m and p90 13 to 14 m on Red Butte Creek
+/// (riparian-belts.md, swarm/scout-riparian).
+const CANYON_COTTONWOOD_M: (f32, f32) = (8.0, 14.0);
 
 /// Under aspens: root suckers of the clone and chokecherry (FIA understory: aspen 16%,
 /// chokecherry 5% of understory cover), per candidate and by mix.
@@ -462,7 +467,8 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                         let total = d.cum.last().unwrap().1;
                         let r = extra[1] % total;
                         let species = d.cum.iter().find(|&&(_, acc)| r < acc).unwrap().0;
-                        row.push((c.key, c.i, c.j, species, None, look_seed.seed4(&c.key.words(), 0)));
+                        let canyon = d.cum[0].0 == NARROWLEAF_COTTONWOOD && species == NARROWLEAF_COTTONWOOD;
+                        row.push((c.key, c.i, c.j, species, canyon.then_some(CANYON_COTTONWOOD_M), look_seed.seed4(&c.key.words(), 0)));
                     }
                 }
             }
