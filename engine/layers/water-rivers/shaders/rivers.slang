@@ -124,7 +124,7 @@ static const float GNOISE_SD = 0.216;
 
 float foam_weight(float mean_a) { return saturate(0.30 + 0.68 * sqrt(mean_a)); }
 
-float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, float churn, float gate, float eddy18, float2 grain, float2 grain_keep, out float2 froth)
+float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, float churn, float gate, float eddy18, float3 grain, float3 grain_keep, out float2 froth)
 {
     froth = 0.0;
     float edge = 1.0 - 0.9 * smoothstep(0.45, 0.95, abs(s.across_m) / max(s.half_width, 0.1));
@@ -150,11 +150,11 @@ float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, f
     float3 c = k.x > 0.0 ? k.x * gnoise(sc / float2(0.5, 0.22), 61u, 4095) : 0.0;
     float strand = k.y > 0.0 ? k.y * gnoise((sc + 0.02 * float2(-c.z, c.y)) / float2(0.0625, 0.05), 62u, 32767).x : 0.0;
     froth = 0.13 * c.yz;
-    const float3 a = float3(0.55, 0.50, 0.25); // with b: squares sum to 1
-    const float2 b2 = float2(0.45, 0.42);
+    const float3 a = float3(0.55, 0.45, 0.22); // with b: squares sum to 1
+    const float3 b2 = float3(0.42, 0.37, 0.37);
     float n = (dot(a, float3(c.x, strand, eddy18)) + dot(b2, grain)) / GNOISE_SD;
     float lost = dot(a * a, 1.0 - k * k) + dot(b2 * b2, 1.0 - grain_keep * grain_keep);
-    float cover = probit_cover(n, p, 0.2, lost);
+    float cover = probit_cover(n, p, 0.12, lost);
     return float2(cover, lerp(cover, foam_weight(p), lost));
 }
 
@@ -185,23 +185,17 @@ float canopy_gap(int2 px, int2 size, float foot, float tilt)
     return lerp(0.4, 1.0, sum / n);
 }
 
-// Creek stones beside a water pixel. x: stone within 5 to 14 cm (the water breaks there), y: stone
-// up to 18 cm behind it, which it mirrors at a low view. `ruffle` breaks the image up (m).
-float2 stone_contact(int2 px, int2 size, float foot, float tilt, float2 ruffle)
+// Share of a ring of 5 to 14 cm round a water pixel that is creek stone: the water breaks there.
+float stone_ring(int2 px, int2 size, float foot, float tilt)
 {
-    float2 c = 0.0;
+    float c = 0.0;
     [unroll] for (int i = 0; i < 8; i++)
     {
         float a = 0.785398 * float(i) + 0.3;
         float2 o = float2(cos(a), sin(a) * max(tilt, 0.15)) * ((i & 1) != 0 ? 0.14 : 0.05) / max(foot, 1e-4);
-        c.x += stone_material.Load(int3(clamp(px + int2(round(o)), int2(0), size - 1), 0)).a > 0.0 ? 0.25 : 0.0;
+        c += stone_material.Load(int3(clamp(px + int2(round(o)), int2(0), size - 1), 0)).a > 0.0 ? 0.25 : 0.0;
     }
-    [unroll] for (int j = 0; j < 4; j++)
-    {
-        float2 o = float2(ruffle.x, -max(0.02 + 0.045 * float(j) + ruffle.y, 0.01)) / max(foot, 1e-4);
-        c.y += stone_material.Load(int3(clamp(px + int2(round(o)), int2(0), size - 1), 0)).a > 0.0 ? 0.25 : 0.0;
-    }
-    return saturate(c * float2(1.0, 1.4 * (1.0 - tilt)));
+    return saturate(c);
 }
 
 // Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit). The fit
@@ -313,6 +307,33 @@ float3 bank_light(float3 surface, float3 ray, float3 up, float3 sky, float2 size
         * (1.0-smoothstep(.05,.35,error)) * smoothstep(.03,.28,height);
     float3 bank = bank_scene.Load(int3(int2(uv * size),0)).rgb / max(1e-8,pf.cam.w);
     return lerp(sky,bank,confidence);
+}
+
+// What rough water mirrors: the ray meets the first thing it passes behind on the screen (stones,
+// trunks, bushes, banks). Six coarse steps: the ripples scatter the rays more than the steps miss.
+// Past the picture's edge its last pixels stand in, except for rays that point up into the sky.
+float3 scene_light(float3 surface, float3 ray, float up, float3 sky, float2 size)
+{
+    float4 start = mul(pf.view_proj, float4(surface, 1.0));
+    float4 step = mul(pf.view_proj, float4(ray, 0.0));
+    float3 light = sky;
+    bool found = false;
+    float t = 0.12;
+    [unroll] for (int k = 0; k < 6; k++)
+    {
+        float4 clip = start + step * t;
+        t *= 3.0;
+        float2 ndc = clip.xy / max(clip.w, 1e-3);
+        float2 inside = clamp(ndc, -0.995, 0.995);
+        int2 q = int2((inside * float2(.5, -.5) + .5) * size);
+        if (!found && clip.w > 0.05 && depth_tex.Load(int3(q, 0)) > clip.z / clip.w)
+        {
+            float out_by = saturate(4.0 * max(abs(ndc.x - inside.x), abs(ndc.y - inside.y)));
+            light = lerp(bank_scene.Load(int3(q, 0)).rgb / max(1e-8, pf.cam.w), sky, out_by * smoothstep(0.35, 0.8, up));
+            found = true;
+        }
+    }
+    return light;
 }
 
 #include "sheet.slang"
@@ -549,10 +570,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float breaker = smoothstep(0.09,0.36,-dot(geom.yz,fdir)) * hit;
     float churn = agitation * saturate(0.75*wake.x + 0.60*wake.z*wake.z + 0.49*breaker);
     churn *= saturate(0.74 + 1.4 * boil);
-    float2 contact = 0.0;
+    float contact = 0.0;
     if (pf.cam_h.y > 0.5 && !stone && foot < 0.05)
-        contact = stone_contact(px, int2(w, h), foot, abs(incidence), 0.02 * float2(smallPacket, boil)) * (1.0 - smoothstep(0.02, 0.05, foot));
-    churn = saturate(churn + contact.x * smoothstep(0.1, 0.7, speed) * saturate(0.6 + 1.6 * boil));
+        contact = stone_ring(px, int2(w, h), foot, abs(incidence)) * (1.0 - smoothstep(0.02, 0.05, foot));
+    churn = saturate(churn + contact * smoothstep(0.1, 0.7, speed) * saturate(0.6 + 1.6 * boil));
     drift.y -= wake.w * (0.16 + 0.25 * wake.z);
     drift.x += wake.x * 0.12;
     slope = slope * (1.0 - 0.37 * hit) + hit * geom.yz;
@@ -573,15 +594,17 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float fizz_keep = saturate((0.022 / max(face_foot, 1e-3) - 2.0) * 0.5);
     float3 fizz = fizz_keep > 0.0 ? fizz_keep * flow_wave(surface_q, s.velocity, 0.022, t, 345u) : 0.0;
     float3 bubbles = grain_fade * fineWave.xyz;
+    float spray_keep = saturate((0.008 / max(face_foot, 1e-3) - 2.0) * 0.5);
+    float3 spray = spray_keep > 0.0 ? spray_keep * flow_wave(surface_q, s.velocity, 0.008, t, 346u) : 0.0;
     float ripple = saturate(speed / 0.5);
     slope += 0.05 * ripple * fizz.yz;
     resolved += 0.0020 * ripple * ripple * fizz_keep * fizz_keep;
     // Two causes of foam: the jump at the toe of a lip (bedform.slang), and the placed stones,
     // whose bows and wakes gather it and leave clearer tongues between (by eye, UNVERIFIED).
     float gate = lerp(1.0, .25 + 1.6 * saturate(wake.x + wake.z), stones);
-    float2 ww = river_foam(bf, s, t, min(fp.major, face_foot), drift, churn, gate, smallPacket, float2(bubbles.x, fizz.x), float2(grain_fade * fineKeep, fizz_keep), froth);
+    float2 ww = river_foam(bf, s, t, min(fp.major, face_foot), drift, churn, gate, smallPacket, float3(bubbles.x, fizz.x, spray.x), float3(grain_fade * fineKeep, fizz_keep, spray_keep), froth);
     // Lumpy relief: 18 cm heaps, 5 cm and 2 cm bubble clusters.
-    float2 lumps = 0.42 * smallWave + 0.40 * bubbles.yz + 0.30 * fizz.yz;
+    float2 lumps = 0.42 * smallWave + 0.40 * bubbles.yz + 0.30 * fizz.yz + 0.25 * spray.yz;
     froth += float2(dot(lumps, fdir), dot(lumps, fcross));
     // A steep sheet separates from the surveyed slope. Keep a thinner
     // dark film over rock underneath the airborne strands.
@@ -686,8 +709,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     rw = normalize(rw + n * max(0.02 - dot(rw, n), 0.0)); // keep the mirror ray above the horizon
     float f = mean_fresnel(v.z, sv);
     float3 l_sky = lerp(roof, water_sky_light(rw, sky_radiance(rw)), open);
-    // The mirror image of a stone: its shaded side, about 0.15 in albedo.
-    l_sky = lerp(l_sky, 0.15 / 3.14159265 * (0.3 * e_sun + e_sky), 0.85 * contact.y);
+    if (pf.cam_h.z > .5)
+        l_sky = scene_light(rel + vw * min(ds, dist * .9), rw, dot(rw, n), l_sky, float2(w, h));
     float reflectivity = smoothstep(1.5,4.0,s.half_width) * (1.0 - smoothstep(.2,.6,agitation));
     if (pf.cam_h.z > .5 && reflectivity > 0.0 && dot(rw,n) < .55)
     {
@@ -734,11 +757,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float tail = wake_map.SampleLevel(atmo_sampler, origin - upflow, 0).z;
         entrained += (.38 * lee + .14 * tail) * (1.0 - smoothstep(.85, 3.0, fp.major * pf.obstacles.w));
     }
-    float air = agitation * (1.0 - chute) * smoothstep(.14, 1.05, entrained + .26 * ww.x);
+    float air = 0.5 * agitation * (1.0 - chute) * smoothstep(.14, 1.05, entrained + .26 * ww.x);
     air += (1. - air) * max(plume * .58, submerged);
     // Fast, steep flow carries air beneath gaps in the surface foam
     // even where no obstacle wake or plunging jet was resolved.
-    air += (1. - air) * .44 * rapid * smoothstep(.035, .26, depth) * (1. - headwall);
+    air += (1. - air) * .18 * rapid * smoothstep(.035, .26, depth) * (1. - headwall);
     float extinction = 3.4 * air * clamp(.88 + 1.7 * boil, .16, 1.75);
     // Mix scattering sources by optical depth, limiting the bubble layer
     // to the top of the flow. The bed and the gravel share the same loss.
