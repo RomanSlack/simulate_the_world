@@ -567,7 +567,7 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     }
     float cover = smoothstep(-soft, soft, v);
     // loose stones, 0.1 to 0.25 m
-    float share = 0.42 * smoothstep(-20.0, -1.0, v);
+    float share = 0.42 * smoothstep(-20.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
     float w02 = qz_w(0.25, fp);
     float stones = share * 0.7;
     if (w02 > 0.0 && share > 0.0)

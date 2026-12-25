@@ -37,21 +37,29 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float3x3 N, flo
 {
     float3 s = q.sub + warp;
     uint3 c = asuint(q.p + int3(floor(s)));
-    uint3 cell = c >> w;
     float3 size = float3(1u << w.x, 1u << w.y, 1u << w.z);
+    // the eight cells whose centres surround the point
+    c -= uint3(1u) << (w - 1u);
+    uint3 cell = c >> w;
     float3 f = (float3(c & ((uint3(1u) << w) - 1u)) + frac(s)) / size;
     uint3 mask = uint3(0xffffffffu) >> w;
     float a = 100.0, b = 100.0;
     float3 fa = 0.0, fb = 0.0;
     uint3 ha = 0u, hb = 0u;
-    [loop] for (int k = 0; k < 27; ++k)
+    uint3 key = uint3(0x2545f491u, 0x9e3779b9u, 0x6c8e9cf5u) + salt;
+    [unroll] for (uint k = 0u; k < 8u; ++k)
     {
-        int3 o = int3(k % 3, k / 3 % 3, k / 9) - 1;
-        uint3 h = pcg3d(((cell + asuint(o)) & mask) ^ (uint3(0x2545f491u, 0x9e3779b9u, 0x6c8e9cf5u) + salt));
-        float3 r = f - float3(o) - (0.12 + 0.76 * float3(h >> 8u) / 16777216.0);
+        uint3 o = uint3(k & 1u, (k >> 1u) & 1u, k >> 2u);
+        uint3 h = pcg3d(((cell + o) & mask) ^ key);
+        float3 r = f - float3(o) - (0.64 * float3(h >> 8u) / 16777216.0 - 0.32);
         float d = dot(r, r);
-        if (d < a) { b = a; fb = fa; hb = ha; a = d; fa = r; ha = h; }
-        else if (d < b) { b = d; fb = r; hb = h; }
+        bool first = d < a, second = d < b;
+        fb = first ? fa : (second ? r : fb);
+        hb = first ? ha : (second ? h : hb);
+        b = first ? a : (second ? d : b);
+        fa = first ? r : fa;
+        ha = first ? h : ha;
+        a = first ? d : a;
     }
     // e = (b - a) / 2 is 0 on the bisector and grows into this block; its gradient is
     // (fa - fb) / size in the joint frame
@@ -126,6 +134,84 @@ RfPalette rf_palette(uint lith)
     return p;
 }
 
+// What one level needs of the pixel, and what the levels add up to.
+struct RfView
+{
+    float3 n, st, vt;            // surface normal; sun and eye along the surface
+    float sn, vn, fp;            // sun and eye against the normal; footprint (m)
+    float3 warp8, warp2, warp05; // 8, 2 and 0.5 m displacement noises
+    float n2, n05;
+};
+struct RfSum
+{
+    float3 tilt, nf;
+    float tone, shade, iron, varnish, edge_wet, shatter;
+};
+struct RfLevel { float size, step, open, tilt, face, tone; }; // cell (m); height range (m); widest joint (m); facet tilt; turn to the joint plane; tone
+
+// One level of blocks. Unrolled by the caller: as a loop over constant tables this pass took
+// 6.5 ms close to a face on the L40S.
+void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, RfView x, inout RfSum st_)
+{
+    float S = L.size, fp = x.fp;
+    float3 n = x.n;
+    float w = qz_w(S, fp);
+    if (w <= 0.0)
+    {
+        st_.tone *= 0.93;
+        return;
+    }
+    uint b = 12u - 2u * l;
+    uint3 cw = uint3(b) + (l < 3u ? pal.stretch : uint3(0u));
+    if (l == 0u) cw.z += 1u;
+    // breaks run straight and turn at corners: the warp only bends them slightly
+    float3 warp = l == 0u ? x.warp8 * 520.0 + x.warp2 * 70.0
+        : (l == 1u ? x.warp8 * 260.0 + x.warp2 * 60.0
+        : (l == 2u ? x.warp2 * 45.0 + x.warp05 * 8.0 : x.warp05 * (l == 3u ? 8.0 : 2.0)));
+    RfCell c = rf_cell(qj, warp, cw, l * 0x3c6ef372u, N, n);
+    float3 u = float3(rf_u(c.h.x), rf_u(c.h.y), rf_u(c.pair));
+    // facet: the block's own face
+    float3 t = float3(u.x - 0.5, u.y - 0.5, frac(u.x * 13.7 + u.y * 5.3) - 0.5) * (2.0 * L.tilt);
+    t -= n * dot(t, n);
+    st_.tilt += w * t;
+    // the face it broke along: one of the three joint planes, the better it lies in the
+    // slope the likelier, so neighbouring blocks share lit and shaded directions
+    float3 fit = abs(mul(N, n)) + 0.25;
+    float3 lot = fit * (0.35 + float3(frac(u.x * 5.7 + u.y), frac(u.y * 6.1 + u.x), frac(u.x * 2.9 + u.y * 8.3)));
+    float3 plane = lot.x > lot.y && lot.x > lot.z ? N[0] : (lot.y > lot.z ? N[1] : normalize(N[2] + 0.35 * N[0]));
+    plane = dot(plane, n) < 0.0 ? -plane : plane;
+    st_.nf = normalize(lerp(st_.nf, plane, w * L.face));
+    st_.tone *= 1.0 + w * L.tone * (2.0 * frac(u.x * 7.31 + u.y) - 1.0);
+    st_.iron += w * (l < 3u ? 0.30 : 0.16) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
+    if (l == 1u || l == 2u) st_.varnish += w * 0.5 * smoothstep(0.72, 0.80, frac(u.x * 3.3 + u.y * 4.7));
+    // the joint between this block and the next
+    float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * st_.shatter;
+    // it pinches and swells along its length
+    open *= saturate(0.62 + (l < 2u ? 1.5 * x.n2 + 1.1 * x.n05 : 2.2 * x.n05));
+    float wc = L.open * open;
+    float cov = saturate((0.5 * (wc + fp) - c.d) / fp) * min(1.0, wc / fp);
+    float ao = open * exp(-c.d / (0.05 * S + 0.5 * fp)) * 0.30;
+    st_.edge_wet = max(st_.edge_wet, w * open * exp(-c.d / (0.12 * S)));
+    st_.tone *= lerp(0.93, (1.0 - 0.86 * cov) * (1.0 - ao) , w);
+    // the step to the next block: its shadow on this one, and the rounded or riser edge
+    float dh = c.dh * L.step;
+    float run = dot(c.dir, x.st);
+    float len = dh > 0.0 && run > 0.0 ? min(dh * run / max(x.sn, 0.05), 0.45 * S) : 0.0;
+    float sh = saturate((len - c.d) / fp + 0.5) * saturate(len / fp);
+    float mean_sh = min(0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S);
+    st_.shade *= 1.0 - lerp(mean_sh, sh, w);
+    if (dh > 0.0)
+    {
+        // the riser up to the next block, as wide as this view shows it
+        float wide = min(dh * (0.18 + max(-dot(c.dir, x.vt), 0.0) / x.vn), 0.35 * S);
+        float riser = saturate((wide - c.d) / fp + 0.5) * saturate(wide / fp);
+        st_.tilt -= w * riser * 1.6 * c.dir;
+    }
+    else
+        st_.tilt += w * (1.0 - smoothstep(0.0, 0.035 * S + fp, c.d)) * 0.5 * saturate(-c.dh * 2.5) * c.dir;
+    if (l == 1u || l == 2u) st_.shatter *= lerp(1.0, 0.25 + 1.1 * smoothstep(0.35, 0.8, frac(u.x * 11.3 + u.y * 2.7)), w);
+}
+
 RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
 {
     RfPalette pal = rf_palette(lith);
@@ -146,80 +232,20 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
     float3 eye = -normalize(i.p);
     float3 vt = eye - dot(eye, n) * n;
     float vn = max(dot(eye, n), 0.2);
-    float shatter = 1.0;  // how broken the parent block is: slabs stay whole beside rubble
-    float3 nf = n;        // the facet, turned towards a joint plane level by level
 
-    static const float SIZE[5] = { 16.0, 4.0, 1.0, 0.25, 0.0625 };
-    static const float STEP[5] = { 2.2, 0.62, 0.15, 0.030, 0.006 };   // height range out of the face (m)
-    static const float OPEN[5] = { 0.75, 0.24, 0.045, 0.008, 0.002 };  // widest joint opening (m)
-    static const float TILT[5] = { 0.10, 0.16, 0.20, 0.22, 0.20 };
-    static const float FACE[5] = { 0.38, 0.42, 0.34, 0.24, 0.12 };    // turn towards the joint plane
-    static const float TONE[5] = { 0.12, 0.16, 0.16, 0.14, 0.12 };
-
-    float3 tilt = 0.0;
-    float tone = 1.0;
-    float shade = 1.0;
-    float iron = 0.65 * n32.x + 0.50 * n8.x;
-    float varnish = 0.0;
-    float edge_wet = 0.0; // closeness to an open joint: crusts grow there
-    [loop] for (uint l = 0u; l < 5u; ++l)
-    {
-        float S = SIZE[l];
-        float w = qz_w(S, fp);
-        if (w > 0.0)
-        {
-            uint b = 12u - 2u * l;
-            uint3 cw = uint3(b) + (l < 3u ? pal.stretch : uint3(0u));
-            if (l == 0u) cw.z += 1u;
-            // breaks run straight and turn at corners: the warp only bends them slightly
-            float3 warp = l == 0u ? warp8 * 520.0 + warp2 * 70.0
-                : (l == 1u ? warp8 * 260.0 + warp2 * 60.0
-                : (l == 2u ? warp2 * 45.0 + warp05 * 8.0 : warp05 * (l == 3u ? 8.0 : 2.0)));
-            RfCell c = rf_cell(qj, warp, cw, l * 0x3c6ef372u, N, n);
-            float3 u = float3(rf_u(c.h.x), rf_u(c.h.y), rf_u(c.pair));
-            // facet: the block's own face
-            float3 t = float3(u.x - 0.5, u.y - 0.5, frac(u.x * 13.7 + u.y * 5.3) - 0.5) * (2.0 * TILT[l]);
-            t -= n * dot(t, n);
-            tilt += w * t;
-            // the face it broke along: one of the three joint planes, the better it lies in the
-            // slope the likelier, so neighbouring blocks share lit and shaded directions
-            float3 fit = abs(mul(N, n)) + 0.25;
-            float3 lot = fit * (0.35 + float3(frac(u.x * 5.7 + u.y), frac(u.y * 6.1 + u.x), frac(u.x * 2.9 + u.y * 8.3)));
-            float3 plane = lot.x > lot.y && lot.x > lot.z ? N[0] : (lot.y > lot.z ? N[1] : normalize(N[2] + 0.35 * N[0]));
-            plane = dot(plane, n) < 0.0 ? -plane : plane;
-            nf = normalize(lerp(nf, plane, w * FACE[l]));
-            tone *= 1.0 + w * TONE[l] * (2.0 * frac(u.x * 7.31 + u.y) - 1.0);
-            iron += w * (l < 3u ? 0.30 : 0.16) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
-            if (l == 1u || l == 2u) varnish += w * 0.5 * smoothstep(0.72, 0.80, frac(u.x * 3.3 + u.y * 4.7));
-            // the joint between this block and the next
-            float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * shatter;
-            // it pinches and swells along its length
-            open *= saturate(0.62 + (l < 2u ? 1.5 * n2.x + 1.1 * n05.x : 2.2 * n05.x));
-            float wc = OPEN[l] * open;
-            float cov = saturate((0.5 * (wc + fp) - c.d) / fp) * min(1.0, wc / fp);
-            float ao = open * exp(-c.d / (0.05 * S + 0.5 * fp)) * 0.30;
-            edge_wet = max(edge_wet, w * open * exp(-c.d / (0.12 * S)));
-            tone *= lerp(0.93, (1.0 - 0.86 * cov) * (1.0 - ao) , w);
-            // the step to the next block: its shadow on this one, and the rounded or riser edge
-            float dh = c.dh * STEP[l];
-            float run = dot(c.dir, st);
-            float len = dh > 0.0 && run > 0.0 ? min(dh * run / max(sn, 0.05), 0.45 * S) : 0.0;
-            float sh = saturate((len - c.d) / fp + 0.5) * saturate(len / fp);
-            float mean_sh = min(0.30, 0.16 * STEP[l] * length(st) / max(sn, 0.05) / S);
-            shade *= 1.0 - lerp(mean_sh, sh, w);
-            if (dh > 0.0)
-            {
-                // the riser up to the next block, as wide as this view shows it
-                float wide = min(dh * (0.18 + max(-dot(c.dir, vt), 0.0) / vn), 0.35 * S);
-                float riser = saturate((wide - c.d) / fp + 0.5) * saturate(wide / fp);
-                tilt -= w * riser * 1.6 * c.dir;
-            }
-            else
-                tilt += w * (1.0 - smoothstep(0.0, 0.035 * S + fp, c.d)) * 0.5 * saturate(-c.dh * 2.5) * c.dir;
-            if (l == 1u || l == 2u) shatter *= lerp(1.0, 0.25 + 1.1 * smoothstep(0.35, 0.8, frac(u.x * 11.3 + u.y * 2.7)), w);
-        }
-        else tone *= 0.93;
-    }
+    RfView x;
+    x.n = n; x.st = st; x.vt = vt; x.sn = sn; x.vn = vn; x.fp = fp;
+    x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
+    RfSum s;
+    s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = 1.0;
+    s.iron = 0.65 * n32.x + 0.50 * n8.x;
+    { RfLevel L = { 16.0, 2.2, 1.15, 0.10, 0.38, 0.12 }; rf_level(0u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; rf_level(1u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.34, 0.16 }; rf_level(2u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 0.0625, 0.006, 0.002, 0.20, 0.12, 0.12 }; rf_level(4u, L, qj, N, pal, x, s); }
+    float3 tilt = s.tilt, nf = s.nf;
+    float tone = s.tone, shade = s.shade, iron = s.iron, varnish = s.varnish, edge_wet = s.edge_wet;
     // granular relief in the band just above the pixel: two octaves that slide with distance
     float lod = log2(max(fp, 0.0008) * 256.0 * 3.0);
     float fl = floor(lod);
@@ -244,11 +270,13 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
     float3 col = lerp(pal.pale, pal.body, smoothstep(-0.62, 0.02, iron));
     col = lerp(col, pal.iron, smoothstep(0.12, 0.62, iron));
     float patch = 0.62 * n2.x + 0.50 * n05.x + 0.30 * grain + 0.25 * n8.x;
-    varnish = saturate(varnish * 1.6 * smoothstep(-0.22, 0.10, patch));
+    // the patches average out with distance, the joints stay
+    float near_patch = 0.35 + 0.65 * w2;
+    varnish = near_patch * saturate(varnish * 1.6 * smoothstep(-0.22, 0.10, patch));
     col = lerp(col, pal.varnish, 0.86 * varnish);
     float soft = 0.05 + 0.10 * (1.0 - w05);
     float crust = smoothstep(0.23 - soft, 0.23 + soft, patch * 0.9 + 0.20 * edge_wet);
-    col = lerp(col, pal.crust, 0.80 * crust);
+    col = lerp(col, pal.crust, 0.80 * lerp(0.12, crust, near_patch * (0.4 + 0.6 * w05)));
     // pale green-grey foliose lichen on what is left
     float foliose = smoothstep(0.24, 0.34, -patch - 0.1 * n8.x) * w05;
     col = lerp(col, float3(0.270, 0.272, 0.215), 0.45 * foliose);
