@@ -2,7 +2,7 @@
 //! `cargo run --release -p stw-trees-conifer-stand --example grown_sheet OUT.ppm [px per m]`
 
 use glam::{Vec3, vec3};
-use stw_trees_conifer_stand::shoots::{Shoot, Tree, grow};
+use stw_trees_conifer_stand::shoots::{Tree, grow};
 use stw_trees_conifer_stand::{grown, near::CONIFERS};
 
 const W: usize = 420;
@@ -39,12 +39,11 @@ fn draw(t: &Tree, needle: f32, img: &mut [[f32; 3]], h: usize, px: f32) {
             }
         }
     }
-    let (list, unit): (&[Shoot], f32) = if t.sprays.is_empty() { (&t.shoots, 0.0006) } else { (&t.sprays, grown::SPRAY_LEN_UNIT) };
     let mut rnd = 1u32;
-    for s in list {
+    for s in &t.shoots {
         let p = t.corner + t.edge / 65_535.0 * vec3((s.a & 65_535) as f32, (s.a >> 16) as f32, (s.b & 65_535) as f32);
         let d = unoct([(s.b >> 16) & 255, s.b >> 24]);
-        let len = ((s.c >> 8) & 255) as f32 * unit;
+        let len = ((s.c >> 8) & 255) as f32 * 0.0006;
         let kind = (s.c >> 16) & 15;
         let leafy = kind <= 1;
         let r = if leafy { needle * 0.8 } else { 0.0006 * 1.3f32.powi(((s.c >> 20) & 15) as i32) };
@@ -90,7 +89,7 @@ fn main() {
         for new in [false, true] {
             let t0 = std::time::Instant::now();
             let t = if new { grown::grow(s, v, m) } else { grow(s, v, m) };
-            eprintln!("{} v{v} {m} m {}: {} shoots, {} sprays, {:.0} m2 leaf, {} wood triangles, {:.0} ms", CONIFERS[s as usize].name, if new { "grown" } else { "drawn" }, t.shoots.len(), t.sprays.len(), t.arch.leaf_area_m2, t.arch.bark[0].triangles(), t0.elapsed().as_secs_f64() * 1e3);
+            eprintln!("{} v{v} {m} m {}: {} shoots, {:.0} m2 leaf, {} wood triangles, {:.0} ms", CONIFERS[s as usize].name, if new { "grown" } else { "drawn" }, t.shoots.len(), t.arch.leaf_area_m2, t.arch.bark[0].triangles(), t0.elapsed().as_secs_f64() * 1e3);
             let mut one = vec![[0.62f32, 0.72, 0.85]; W * h];
             draw(&t, CONIFERS[s as usize].needle_m, &mut one, h, px);
             let x0 = (2 * k + new as usize) * W;

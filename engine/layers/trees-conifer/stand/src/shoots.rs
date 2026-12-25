@@ -24,8 +24,6 @@ use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SUN_NEAR, SURFACE, SURFACE_F
 use crate::near::{CONIFERS, ConiferSpecies, SNAG, SNAG_TOP, VARIANTS, crown_dims, crown_radius};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
-/// Shoots as volumes of needles (ADR 0174).
-pub const SPRAYS_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sprays.spv"));
 pub const PASS_NAME: &str = "trees_conifer.shoots";
 
 /// Reference heights (m) of a tree's archetypes: variants 0 to 2, then the bushy variant 3.
@@ -88,17 +86,12 @@ pub struct Chunk {
     pub radius: f32,
     pub first: u32,
     pub count: u32,
-    /// First and number of its records in [`Tree::sprays`].
-    pub spray: [u32; 2],
 }
 
 pub struct Tree {
     pub arch: Archetype,
     /// Shoots in chunk order (a chunk is part of one bough).
     pub shoots: Vec<Shoot>,
-    /// The same twigs in pieces of up to 14 cm, drawn as volumes of needles (ADR 0174); empty for
-    /// trees of [`grow`].
-    pub sprays: Vec<Shoot>,
     pub chunks: Vec<Chunk>,
     pub corner: Vec3,
     pub edge: f32,
@@ -511,11 +504,11 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
         let centre = part.iter().map(|s| s.p).sum::<Vec3>() / part.len() as f32;
         let radius = part.iter().map(|s| (s.p - centre).length()).fold(0.0, f32::max) + 0.10;
         for s in part {
-            shoots.push(record(s, lo, edge, &depth, rng.u32() >> 24, 0.0006));
+            shoots.push(record(s, lo, edge, &depth, rng.u32() >> 24));
         }
         // Random order inside a chunk: a prefix is a fair sample.
         shuffle(&mut shoots[first as usize..], rng);
-        chunks.push(Chunk { centre, radius, first, count: part.len() as u32, spray: [0; 2] });
+        chunks.push(Chunk { centre, radius, first, count: part.len() as u32 });
     }
     let bark = bark_mesh(&wood, rng.range(0.0, TAU));
     let half = 0.5 * (h - base);
@@ -535,11 +528,11 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
         crown_area_m2: std::f32::consts::PI * r_max * r_max,
         bound_r: segs.iter().map(|s| (s.p - centre).length()).fold(0.5 * h, f32::max) + 0.2,
     };
-    Tree { arch, shoots, sprays: Vec::new(), chunks, corner: lo, edge }
+    Tree { arch, shoots, chunks, corner: lo, edge }
 }
 
-/// Packs one twig segment; `unit`: metres per step of its length.
-pub(crate) fn record(s: &Seg, lo: Vec3, edge: f32, depth: &Depths, id: u32, unit: f32) -> Shoot {
+/// Packs one twig segment.
+pub(crate) fn record(s: &Seg, lo: Vec3, edge: f32, depth: &Depths, id: u32) -> Shoot {
     let q = ((s.p - lo) / edge * 65_535.0).round().to_array().map(|v| v.clamp(0.0, 65_535.0) as u32);
     let o = oct(s.dir);
     // Roll of the shoot's upper side about its (packed) axis.
@@ -548,7 +541,7 @@ pub(crate) fn record(s: &Seg, lo: Vec3, edge: f32, depth: &Depths, id: u32, unit
     let v0 = ax.cross(u0);
     let up = s.up - ax * ax.dot(s.up);
     let roll = ((up.dot(v0).atan2(up.dot(u0)) / TAU).rem_euclid(1.0) * 256.0) as u32 & 255;
-    let len = (s.len / unit).round().clamp(1.0, 255.0) as u32;
+    let len = (s.len / 0.0006).round().clamp(1.0, 255.0) as u32;
     let rad = ((s.r / 0.0006).max(1.0).ln() / 1.3f32.ln()).round().clamp(0.0, 15.0) as u32;
     let d = depth.at(s.p + s.dir * 0.5 * s.len).map(|v| ((v * 8.0) as u32).min(31));
     Shoot {
@@ -584,12 +577,6 @@ pub(crate) fn shuffle(v: &mut [Shoot], rng: &mut Rng) {
     }
 }
 
-/// ADR 0174: boughs that grew for light, drawn as volumes of needles; `STW_GROWN=0` brings back
-/// those of [`grow`].
-pub fn grown() -> bool {
-    std::env::var("STW_GROWN").map_or(true, |v| v != "0")
-}
-
 /// Every archetype, species-major, [`PER_SPECIES`] each. Grown once per process.
 pub fn library() -> &'static [Tree] {
     static LIB: std::sync::OnceLock<Vec<Tree>> = std::sync::OnceLock::new();
@@ -610,7 +597,7 @@ pub fn library() -> &'static [Tree] {
                         loop {
                             let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             let Some(&(s, v, h)) = jobs.get(k) else { return out };
-                            out.push((k, if grown() && (s as usize) < CONIFERS.len() { crate::grown::grow(s, v, h) } else { grow(s, v, h) }));
+                            out.push((k, if (s as usize) < CONIFERS.len() { crate::grown::grow(s, v, h) } else { grow(s, v, h) }));
                         }
                     })
                 })
@@ -712,8 +699,6 @@ struct WoodDraw {
 }
 
 struct Draw {
-    /// From the sprays' buffer, with their shaders.
-    spray: bool,
     quads: u32,
     shoots: u32,
     inst: std::ops::Range<u32>,
@@ -731,8 +716,6 @@ struct Shared {
     archs: wgpu::Buffer,
     specs: wgpu::Buffer,
     shoots: wgpu::Buffer,
-    /// Pipeline and records of [`Tree::sprays`], when trees have them.
-    sprays: Option<Sprays>,
     index: wgpu::Buffer,
     inst: wgpu::Buffer,
     /// Of the view, the sun map and the fine sun map.
@@ -744,27 +727,17 @@ struct Shared {
     wood: RefCell<[Vec<WoodDraw>; VIEWS]>,
 }
 
-struct Sprays {
-    pipe: wgpu::RenderPipeline,
-    sun_pipe: Option<wgpu::RenderPipeline>,
-    records: wgpu::Buffer,
-}
-
 /// The near conifers' twig and needle passes, after trees-broadleaf's own.
 pub struct Shoots {
     shared: Rc<Shared>,
     /// First shoot of each archetype in chunk order, and in random order.
     first: Vec<[u32; 2]>,
-    /// The same for [`Tree::sprays`].
-    first_spray: Vec<[u32; 2]>,
-    /// Needle volumes from 4 m to here (m); 0: none.
-    spray_end: f32,
     /// Index range and base vertex of each archetype's wood, per level of detail.
     wood: Vec<[(std::ops::Range<u32>, i32); LODS]>,
     quality: f32,
 }
 
-fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool, (vs, fs): (&str, &str)) -> wgpu::RenderPipeline {
+fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool) -> wgpu::RenderPipeline {
     let mesh = wgpu::vertex_attr_array![6 => Float32x3, 7 => Float32x3, 8 => Float32x2, 9 => Uint32];
     let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint32, 3 => Uint32, 4 => Uint32x4, 5 => Float32x4];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -772,7 +745,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool
         layout: None,
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some(vs),
+            entry_point: Some(if wood { "wood_vs" } else { "shoots_vs" }),
             compilation_options: Default::default(),
             buffers: &[
                 Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<InstU>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs }),
@@ -790,7 +763,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool
         multisample: Default::default(),
         fragment: (!sun).then_some(wgpu::FragmentState {
             module,
-            entry_point: Some(fs),
+            entry_point: Some(if wood { "wood_fs" } else { "shoots_fs" }),
             compilation_options: Default::default(),
             targets: &[SURFACE_FORMAT, MOTION_FORMAT].map(|format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })),
         }),
@@ -812,15 +785,6 @@ impl Shoots {
             all.extend_from_slice(&t.shoots);
             shuffle(&mut all[b..], &mut Rng::new([crate::LAYER_ID as u32, 0x4641_5253, k as u32, 0]));
             first.push([a, b as u32]);
-        }
-        let (mut sprays, mut first_spray) = (Vec::<Shoot>::new(), Vec::new());
-        for (k, t) in lib.iter().enumerate() {
-            let a = sprays.len();
-            sprays.extend_from_slice(&t.sprays);
-            let b = sprays.len();
-            sprays.extend_from_slice(&t.sprays);
-            shuffle(&mut sprays[b..], &mut Rng::new([crate::LAYER_ID as u32, 0x4641_5254, k as u32, 0]));
-            first_spray.push([a as u32, b as u32]);
         }
         let (mut verts, mut idx, mut wood) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new());
         for t in lib {
@@ -848,21 +812,11 @@ impl Shoots {
         let quads = CHUNK as u32 * QUADS[QUADS.len() - 1];
         let index: Vec<u32> = (0..quads).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k)).collect();
         let sun = stw_trees_broadleaf::pass::tree_shadows();
-        let (needles, bark, volumes) = (("shoots_vs", "shoots_fs"), ("wood_vs", "wood_fs"), ("sprays_vs", "sprays_fs"));
-        let spray_set = (!sprays.is_empty()).then(|| {
-            let module = gpu.shader_module("trees_conifer.sprays", SPRAYS_SPIRV);
-            Sprays {
-                pipe: pipeline(gpu, &module, false, false, volumes),
-                sun_pipe: sun.then(|| pipeline(gpu, &module, true, false, volumes)),
-                records: buf("trees_conifer.sprays", bytemuck::cast_slice(&sprays), wgpu::BufferUsages::STORAGE),
-            }
-        });
         let shared = Rc::new(Shared {
-            pipe: pipeline(gpu, &module, false, false, needles),
-            sun_pipe: sun.then(|| pipeline(gpu, &module, true, false, needles)),
-            wood_pipe: pipeline(gpu, &module, false, true, bark),
-            wood_sun_pipe: sun.then(|| pipeline(gpu, &module, true, true, bark)),
-            sprays: spray_set,
+            pipe: pipeline(gpu, &module, false, false),
+            sun_pipe: sun.then(|| pipeline(gpu, &module, true, false)),
+            wood_pipe: pipeline(gpu, &module, false, true),
+            wood_sun_pipe: sun.then(|| pipeline(gpu, &module, true, true)),
             wood_vertices: buf("trees_conifer.wood.vertices", bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX),
             wood_index: buf("trees_conifer.wood.index", bytemuck::cast_slice(&idx), wgpu::BufferUsages::INDEX),
             wood: Default::default(),
@@ -881,8 +835,7 @@ impl Shoots {
         }
         graph.add_pass(Box::new(ShootPass { view: 0, shared: shared.clone(), bind: None }));
         let quality = std::env::var("STW_NEEDLES").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-        let spray_end = std::env::var("STW_SPRAY_END").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-        Shoots { shared, first, first_spray, spray_end, wood, quality }
+        Shoots { shared, first, wood, quality }
     }
 
     /// Picks chunks and needle counts for the conifers trees-broadleaf lists for this frame
@@ -892,7 +845,7 @@ impl Shoots {
         let specs = specs();
         let m = f.view_proj;
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
-        let mut lists: [Vec<Vec<InstU>>; VIEWS] = std::array::from_fn(|_| vec![Vec::new(); QUADS.len() + 1]); // the last: sprays
+        let mut lists: [Vec<Vec<InstU>>; VIEWS] = std::array::from_fn(|_| vec![Vec::new(); QUADS.len()]);
         let px = f.px_angle as f32 / self.quality;
         let mut wood: [Vec<Vec<InstU>>; VIEWS] = std::array::from_fn(|_| vec![Vec::new(); LODS * lib.len()]);
         let enu = trees.with_extra(|enu, list| {
@@ -928,7 +881,7 @@ impl Shoots {
             for (k, list) in l.iter().enumerate() {
                 let n = list.len().min(MAX_INST - all.len());
                 if n > 0 {
-                    d.push(Draw { spray: k == QUADS.len(), quads: *QUADS.get(k).unwrap_or(&1), shoots: CHUNK as u32, inst: all.len() as u32..(all.len() + n) as u32 });
+                    d.push(Draw { quads: QUADS[k], shoots: CHUNK as u32, inst: all.len() as u32..(all.len() + n) as u32 });
                     all.extend_from_slice(&list[..n]);
                 }
             }
@@ -1005,11 +958,6 @@ impl Shoots {
                     }
                     // Needle width 1.2 pixels or its own.
                     let dc = (p.length() - 0.7 * r).max(0.25);
-                    if dc > 4.0 && dc < self.spray_end && ch.spray[1] > 0 {
-                        let all = a.sprays.len() as f32;
-                        lists[0][QUADS.len()].push(InstU { chunk: [self.first_spray[t.arch as usize][0] + ch.spray[0], ch.spray[1], 1, 0], lod: [0.0, all, all, 0.0], ..inst });
-                        continue;
-                    }
                     let wide = sp.under[3].max(1.2 * px * dc);
                     let n = (per_shoot * sp.under[3] / wide).clamp(3.0, (QUADS[QUADS.len() - 1] - 1) as f32);
                     let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0).unwrap_or(QUADS.len() - 1).max(1);
@@ -1039,7 +987,7 @@ struct ShootPass {
     /// Index into `Shared::draws`.
     view: usize,
     shared: Rc<Shared>,
-    bind: Option<([wgpu::BindGroup; 2], Option<wgpu::BindGroup>)>,
+    bind: Option<[wgpu::BindGroup; 2]>,
 }
 
 const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
@@ -1067,14 +1015,13 @@ impl Pass for ShootPass {
         } else {
             (&sh.pipe, &sh.wood_pipe, &sh.frame)
         };
-        let (bind, spray_bind) = self.bind.get_or_insert_with(|| {
+        let bind = self.bind.get_or_insert_with(|| {
             let mk = |pipe: &wgpu::RenderPipeline, buffers: &[&wgpu::Buffer]| {
                 let e: Vec<_> = buffers.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
             };
             let all: [&wgpu::Buffer; 4] = [frame, &sh.archs, &sh.specs, &sh.shoots];
-            let sprays = sh.sprays.as_ref().map(|s| mk(if sun { s.sun_pipe.as_ref().unwrap() } else { &s.pipe }, &[frame, &sh.archs, &sh.specs, &s.records]));
-            ([mk(wood, if sun { &all[..2] } else { &all[..3] }), mk(pipe, &all)], sprays)
+            [mk(wood, if sun { &all[..2] } else { &all[..3] }), mk(pipe, &all)]
         });
         let mut e = ctx.raster();
         e.set_vertex_buffer(0, sh.inst.slice(..));
@@ -1089,10 +1036,6 @@ impl Pass for ShootPass {
         e.set_bind_group(0, &bind[1], &[]);
         e.set_index_buffer(sh.index.slice(..), wgpu::IndexFormat::Uint32);
         for d in &sh.draws.borrow()[self.view] {
-            if let (true, Some(s), Some(b)) = (d.spray, &sh.sprays, spray_bind.as_ref()) {
-                e.set_pipeline(if sun { s.sun_pipe.as_ref().unwrap() } else { &s.pipe });
-                e.set_bind_group(0, b, &[]);
-            }
             e.draw_indexed(0..6 * d.quads * d.shoots, 0, d.inst.clone());
         }
     }

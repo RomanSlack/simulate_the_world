@@ -41,10 +41,10 @@
 //! community field through ecology's published Slang module and writes one shared texture,
 //! `trees_conifer.stand`, which the app's material resolve mixes over terrain's shade.
 
+pub mod grown;
 pub mod map;
 pub mod near;
 pub mod pass;
-pub mod grown;
 pub mod shoots;
 
 pub use pass::{FOREST_SURFACE, PASS_NAME, Stand, StandFrameInput};

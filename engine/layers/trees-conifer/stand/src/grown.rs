@@ -10,9 +10,8 @@
 //! inside holds dead twigs, and the skirt survives where light reaches it.
 //!
 //! The live stretches then get flat, arched sprays: laterals as old as the wood they stand on,
-//! and their own side shoots. The result is a list of **shoots** up to 14 cm long (`Tree::sprays`,
-//! drawn as volumes of needles by `shaders/sprays.slang`) and the same shoots cut to 6 cm for the
-//! single needles of ADR 0106 within a few metres.
+//! and their own side shoots. The result is packed like the trees of ADR 0106 and drawn by its
+//! shaders.
 
 use std::f32::consts::TAU;
 
@@ -22,9 +21,8 @@ use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng};
 use crate::near::{CONIFERS, ConiferSpecies, crown_dims, crown_radius};
 use crate::shoots::{Axis, Bark, CHUNK, Chunk, Depths, Kind, Seg, Shoot, TUBE_RADIUS, Tree, bark_mesh, horizontal, record, shuffle, silhouette};
 
-/// Longest shoot of `Tree::sprays` (m), and the unit of its packed length.
+/// Longest straight piece of a twig (m).
 const PIECE: f32 = 0.13;
-pub const SPRAY_LEN_UNIT: f32 = 0.0012;
 
 /// How a species grows. Judged against photographs unless a source is named.
 struct Habit {
@@ -434,23 +432,20 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
         hi = hi.max(s.p).max(s.p + s.dir * s.len);
     }
     let edge = (hi - lo).max_element() + 1e-3;
-    let (mut shoots, mut sprays, mut chunks) = (Vec::<Shoot>::new(), Vec::<Shoot>::new(), Vec::<Chunk>::new());
+    let (mut shoots, mut chunks) = (Vec::<Shoot>::new(), Vec::<Chunk>::new());
     let mut k = 0;
     while k < segs.len() {
-        // A chunk is full when either list is.
-        let (first, first_spray, k0) = (shoots.len(), sprays.len(), k);
-        while k < segs.len() && sprays.len() - first_spray < CHUNK {
+        let (first, k0) = (shoots.len(), k);
+        while k < segs.len() {
             let s = &segs[k];
             let m = if s.kind == Kind::Cone { 1 } else { (s.len / 0.065).ceil().max(1.0) as usize };
             if shoots.len() - first + m > CHUNK {
                 break;
             }
-            let id = rng.u32() >> 24;
-            sprays.push(record(s, lo, edge, &depth, id, SPRAY_LEN_UNIT));
             for j in 0..m {
                 let kind = if s.kind == Kind::Tip && j + 1 < m { Kind::Live } else { s.kind };
                 let part = Seg { p: s.p + s.dir * (s.len * j as f32 / m as f32), len: s.len / m as f32, kind, ..*s };
-                shoots.push(record(&part, lo, edge, &depth, rng.u32() >> 24, 0.0006));
+                shoots.push(record(&part, lo, edge, &depth, rng.u32() >> 24));
             }
             k += 1;
         }
@@ -458,8 +453,7 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
         let centre = part.iter().map(|s| s.p).sum::<Vec3>() / part.len() as f32;
         let radius = part.iter().map(|s| (s.p - centre).length()).fold(0.0, f32::max) + 0.17;
         shuffle(&mut shoots[first..], rng);
-        shuffle(&mut sprays[first_spray..], rng);
-        chunks.push(Chunk { centre, radius, first: first as u32, count: (shoots.len() - first) as u32, spray: [first_spray as u32, (sprays.len() - first_spray) as u32] });
+        chunks.push(Chunk { centre, radius, first: first as u32, count: (shoots.len() - first) as u32 });
     }
     let bark: [Mesh; LODS] = bark_mesh(&wood, rng.range(0.0, TAU));
     let half = 0.5 * (h - base);
@@ -479,7 +473,7 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
         crown_area_m2: std::f32::consts::PI * r_max * r_max,
         bound_r: segs.iter().map(|s| (s.p - centre).length()).fold(0.5 * h, f32::max) + 0.2,
     };
-    Tree { arch, shoots, sprays, chunks, corner: lo, edge }
+    Tree { arch, shoots, chunks, corner: lo, edge }
 }
 
 #[cfg(test)]
@@ -491,12 +485,10 @@ mod tests {
         for s in 0..CONIFERS.len() as u8 {
             for (v, h) in [(0, 17.0), (1, 10.0), (3, 2.6)] {
                 let (a, b) = (grow(s, v, h), grow(s, v, h));
-                assert_eq!(a.sprays, b.sprays);
                 assert_eq!(a.shoots, b.shoots);
-                assert_eq!(a.chunks.iter().map(|c| c.spray[1] as usize).sum::<usize>(), a.sprays.len());
-                assert!(a.chunks.iter().all(|c| c.count as usize <= CHUNK && c.spray[1] as usize <= CHUNK));
+                assert!(a.chunks.iter().all(|c| c.count as usize <= CHUNK));
                 let (r, _) = crown_dims(&CONIFERS[s as usize], v, h);
-                let mut reach: Vec<f32> = a.sprays.iter().map(|s| (Vec3::new((s.a & 65_535) as f32, (s.a >> 16) as f32, 0.0) / 65_535.0 * a.edge + a.corner).truncate().length()).collect();
+                let mut reach: Vec<f32> = a.shoots.iter().map(|s| (Vec3::new((s.a & 65_535) as f32, (s.a >> 16) as f32, 0.0) / 65_535.0 * a.edge + a.corner).truncate().length()).collect();
                 reach.sort_by(f32::total_cmp);
                 let outer = reach[reach.len() * 99 / 100];
                 assert!(outer > 0.65 * r && outer < 1.35 * r, "{s} v{v} {h} m: {outer} vs {r}");
@@ -509,7 +501,7 @@ mod tests {
     fn dead_twigs_are_inside() {
         let t = grow(0, 2, 17.0);
         let mut mean = [(0.0f32, 0u32); 2];
-        for s in &t.sprays {
+        for s in &t.shoots {
             let p = Vec3::new((s.a & 65_535) as f32, (s.a >> 16) as f32, (s.b & 65_535) as f32) / 65_535.0 * t.edge + t.corner;
             let kind = (s.c >> 16) & 15;
             if kind <= Kind::Dead as u32 && p.z > 0.3 * t.arch.height_m {
