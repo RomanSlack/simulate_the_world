@@ -49,6 +49,7 @@ pub mod shoots;
 pub use pass::{FOREST_SURFACE, PASS_NAME, Stand, StandFrameInput};
 
 use glam::Vec3;
+use stw_materials::veg_aggregate::{VegForm, veg_view};
 
 /// ADR 0015 layer id of trees-conifer.
 pub const LAYER_ID: u16 = 27;
@@ -90,9 +91,11 @@ pub const OCT_EXPONENT: f32 = 0.5;
 /// lattice, at most one per cell area on the terrain plane; crowns of 1.8 to 4 m radius.
 pub const CROWN_CELL_M: f32 = 4.0;
 /// Crown radius in pixels over which the explicit crown term fades in (below: statistics only).
-/// 0.35 and 0.9 give slopes past about 8 km more forest grain, but the crowns sparkle against
-/// bright rock (vv001's gully, looker 2026-12-24): lower this only with a blend below a pixel.
-pub const CROWN_RESOLVE_PX: [f32; 2] = [0.7, 2.0];
+/// Crowns are 3 to 5 times taller than their radius, so at 0.5 px a tree still spans two or more
+/// pixels of height (ADR 0091; 0.7 and 2.0 left bare smooth slopes past about 8 km).
+/// Below 0.7 only because crowns count by pixel coverage (`tree_trace` in stand.slang): without it
+/// they sparkle against bright rock (vv001's gully).
+pub const CROWN_RESOLVE_PX: [f32; 2] = [0.5, 1.2];
 
 /// Radii of the explicit crown term (CPU twin of the shader's crown block): the stand's
 /// fractions drawn as crowns. Crowns are kept with probability `pe` per lattice cell, the areal
@@ -219,18 +222,19 @@ pub struct Form {
     pub leaf_t: [f32; 3],
 }
 
-// Leaf optics: PROSPECT-D (Feret et al. 2017, Remote Sens. Environ. 193: 204-215; `prosail`
-// 2.0.5), averaged over terrain's albedo bands; script `tools/leaf_optics.py`. Modelled, not
-// measured for these species (no open Douglas fir, white fir, Gambel oak or bigtooth maple
-// spectra with transmittance found; ECOSTRESS holds reflectance only).
-// Needles: N 2.3, chlorophyll 45 ug/cm2, carotenoids 11, water 0.035 cm, dry matter 0.025 g/cm2
-// (conifer needle ranges: Malenovsky et al. 2006, Norway spruce; LMA 200-300 g/m2).
-const NEEDLE_R: [f32; 3] = [0.0631, 0.1652, 0.0437];
-const NEEDLE_T: [f32; 3] = [0.0109, 0.0605, 0.0007];
-// Broadleaves: N 1.6, chlorophyll 40, carotenoids 9, water 0.012, dry matter 0.006 (LOPEX93 and
-// ANGERS medians for deciduous leaves, Feret et al. 2017).
-const LEAF_R: [f32; 3] = [0.0523, 0.1391, 0.0419];
-const LEAF_T: [f32; 3] = [0.0284, 0.1197, 0.0034];
+// Leaf optics: measured leaves and needles (CABO 2018-19, docs/research/measured-optics.md: fir and
+// spruce, pine, aspen, white oaks), linear Rec.709, brought into the band space of the solves here
+// with the inverse of optics' `bands_to_rgb` (ADR 0117). Rec.709 R / T: needle 0.068 0.089 0.033 / 0.021 0.029 0.001,
+// pine 0.084 0.106 0.042 / 0.032 0.041 0.009, aspen 0.050 0.074 0.033 / 0.053 0.076 0.004,
+// oak 0.068 0.097 0.040 / 0.059 0.084 0.002.
+const NEEDLE_R: [f32; 3] = [0.0465, 0.1094, 0.0376];
+const NEEDLE_T: [f32; 3] = [0.0106, 0.0389, 0.0034];
+const PINE_R: [f32; 3] = [0.0609, 0.1287, 0.0482];
+const PINE_T: [f32; 3] = [0.021, 0.0521, 0.0124];
+const ASPEN_R: [f32; 3] = [0.0325, 0.0901, 0.0356];
+const ASPEN_T: [f32; 3] = [0.0275, 0.1013, 0.0112];
+const LEAF_R: [f32; 3] = [0.0448, 0.1187, 0.0442];
+const LEAF_T: [f32; 3] = [0.0303, 0.1126, 0.0103];
 
 /// Spruce-fir: AF and ES, 14 to 30 m, crown 50 to 70% of height, crown diameter 4 m stand-grown
 /// (trees-conifer README, Silvics, Bechtold 2004).
@@ -238,11 +242,11 @@ pub const SPRUCE_FIR: Form = Form { name: "spruce-fir", r: 2.0, b: 6.0, hc: 10.0
 /// Douglas fir and white fir: 20 to 37 m, crown width / height 0.29 to 0.31 at DBH 30 cm (Bechtold 2004 with FVS).
 pub const MIXED_CONIFER: Form = Form { name: "mixed conifer", r: 2.8, b: 7.0, hc: 13.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
 /// Limber, ponderosa, lodgepole pine.
-pub const PINE: Form = Form { name: "pine", r: 2.5, b: 4.0, hc: 11.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
+pub const PINE: Form = Form { name: "pine", r: 2.5, b: 4.0, hc: 11.0, leaf_r: PINE_R, leaf_t: PINE_T };
 /// Aspen with conifers (seral mix): between the two.
-pub const ASPEN_CONIFER: Form = Form { name: "aspen-conifer", r: 2.3, b: 5.0, hc: 10.0, leaf_r: [0.05, 0.10, 0.04], leaf_t: [0.03, 0.075, 0.015] };
+pub const ASPEN_CONIFER: Form = Form { name: "aspen-conifer", r: 2.3, b: 5.0, hc: 10.0, leaf_r: [0.0395, 0.0997, 0.0366], leaf_t: [0.019, 0.0701, 0.0073] };
 /// Quaking aspen: 12 to 15 m, narrow rounded crowns.
-pub const ASPEN: Form = Form { name: "aspen", r: 2.2, b: 4.0, hc: 9.0, leaf_r: LEAF_R, leaf_t: LEAF_T };
+pub const ASPEN: Form = Form { name: "aspen", r: 2.2, b: 4.0, hc: 9.0, leaf_r: ASPEN_R, leaf_t: ASPEN_T };
 /// Bigtooth maple ravine woodland: 5 to 10 m, clonal.
 pub const MAPLE: Form = Form { name: "maple", r: 2.5, b: 2.5, hc: 4.5, leaf_r: LEAF_R, leaf_t: LEAF_T };
 /// Gambel oak mottes, 2 to 5 m (trees-broadleaf README).
@@ -596,7 +600,7 @@ pub const CLOSED_COVER: f32 = 0.85;
 
 /// Whether a form is needle-leaf (its crowns anchor on conifer, [`anchored_crowns`]).
 pub fn is_needle(f: &Form) -> bool {
-    f.leaf_r == NEEDLE_R
+    f.leaf_r == NEEDLE_R || f.leaf_r == PINE_R
 }
 
 /// Whether a gap reflectance lies in [`GAP_RANGE`].
@@ -604,11 +608,10 @@ pub fn gap_plausible(rg: [f32; 3]) -> bool {
     (0..3).all(|c| rg[c] >= GAP_RANGE[0][c] && rg[c] <= GAP_RANGE[1][c])
 }
 
-/// Clump occupancy for a mean cover `c`: sqrt(c), at least c / [`MAX_CLUMP_COVER`]. Sparse
-/// woodland is more clumped than closed forest (first cut, UNVERIFIED: the dark-stand fraction
-/// of the photos measures it).
+/// Clump occupancy for a mean cover `c`: c^0.8, at least c / [`MAX_CLUMP_COVER`]: trees stand in
+/// dense clumps with open ground between (0.5 until 2026-12-24: two blind verdicts on far slopes).
 pub fn clump_occupancy(c: f32) -> f32 {
-    c.sqrt().max(c / MAX_CLUMP_COVER).min(1.0)
+    c.powf(0.8).max(c / MAX_CLUMP_COVER).min(1.0)
 }
 
 /// The four-part fractions of one stand (no clumping) for unit vectors `v` (surface to
@@ -646,59 +649,8 @@ pub fn surface_cover(c: f32, cos_slope: f32) -> f32 {
 
 /// `cover`: per unit of the surface `n` ([`surface_cover`] of the map-view cover).
 pub fn fractions(cover: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3) -> Fractions {
-    if cover <= 0.0 {
-        return Fractions { gv: 1.0, kg: if l.dot(n) > 0.0 { 1.0 } else { 0.0 }, kc_dir: 0.0, kc_sky: 0.0, dg: 1.0, kc_fill: 0.0, kc_tr: 0.0 };
-    }
-    // Scale the vertical by s = r / b: spheroids become spheres of radius r. Directions
-    // transform with S, normals with S^-1.
-    let s = f.r / f.b;
-    let sc = |d: Vec3, k: f32| (d + up * (d.dot(up) * (k - 1.0))).normalize();
-    let v2 = sc(v, s);
-    let l2 = sc(l, s);
-    let n2 = sc(n, 1.0 / s);
-    let ndz = n.dot(up).max(0.2);
-    let la = -(1.0 - cover.min(0.999)).ln() * n2.dot(up).max(0.05) / ndz; // lambda' A
-    let cv = v2.dot(n2).max(0.05);
-    let cl = l2.dot(n2);
-    let gv = (-la / cv).exp();
-    let (kg, sec_l, o) = if cl > 0.0 {
-        let cl = cl.max(0.05);
-        let (sv, sl) = (1.0 / cv, 1.0 / cl);
-        let (tv, tl) = ((sv * sv - 1.0).max(0.0).sqrt(), (sl * sl - 1.0).max(0.0).sqrt());
-        let sin_prod = ((1.0 - cv * cv) * (1.0 - cl * cl)).max(1e-12).sqrt();
-        let cphi = ((v2.dot(l2) - cv * cl) / sin_prod).clamp(-1.0, 1.0);
-        let sphi = (1.0 - cphi * cphi).max(0.0).sqrt();
-        let d2 = (tv * tv + tl * tl - 2.0 * tv * tl * cphi).max(0.0);
-        let h_r = f.hc / f.b * n2.dot(up).max(0.05);
-        let ct = (h_r * (d2 + (tv * tl * sphi).powi(2)).sqrt() / (sv + sl)).clamp(-1.0, 1.0);
-        let t = ct.acos();
-        let o = (t - t.sin() * ct) * (sv + sl) / std::f32::consts::PI;
-        ((-la * (sv + sl - o)).exp(), sl, o)
-    } else {
-        (0.0, 20.0, 0.0)
-    };
-    let xi = v.dot(l).clamp(-1.0, 1.0).acos();
-    let phase = (xi.sin() + (std::f32::consts::PI - xi) * xi.cos()) / std::f32::consts::PI;
-    let mutual = mutual_lit(la, 1.0 / cv, sec_l, o);
-    let kc_dir = (1.0 - gv) * mutual * (2.0 / 3.0) * phase;
-    let kc_sky = (1.0 - gv) * CROWN_SKY * (-0.5 * la).exp();
-    let kc_fill = (1.0 - gv) * (1.0 - CROWN_SKY * (-0.5 * la).exp());
-    let dg = (-1.6 * la).exp();
-    let xt = std::f32::consts::PI - xi;
-    let phase_tr = (xt.sin() + (std::f32::consts::PI - xt) * xt.cos()) / std::f32::consts::PI;
-    let kc_tr = if cl > 0.0 { (1.0 - gv) * mutual * (2.0 / 3.0) * phase_tr } else { 0.0 };
-    Fractions { gv, kg: kg.min(gv), kc_dir, kc_sky, dg, kc_fill, kc_tr }
-}
-
-/// Chance that a visible crown point is sunlit through the other crowns: crown surface at
-/// relative depth t below the canopy top (0 to 1) is seen with probability exp(-lambda A sv t)
-/// and lit with exp(-lambda A (sv + sl - O) t) jointly (the same overlap O as the ground, so the
-/// crowns show the hotspot); the mean over the visible depth profile is the ratio of the two
-/// integrals (the layered-canopy argument of Kuusk 1985 and Li and Strahler 1992).
-pub fn mutual_lit(la: f32, sv: f32, sl: f32, o: f32) -> f32 {
-    let e = |x: f32| if x < 1e-4 { 1.0 - 0.5 * x } else { (1.0 - (-x).exp()) / x };
-    let joint = la * (sv + sl - o).max(sv);
-    (e(joint) / e(la * sv)).min(1.0)
+    let w = veg_view(cover, VegForm { r: f.r, b: f.b, hc: f.hc }, v, l, n, up);
+    Fractions { gv: w.gv, kg: w.kg, kc_dir: w.kc_dir, kc_sky: w.kc_sky, dg: w.dg, kc_fill: w.kc_fill, kc_tr: w.kc_tr }
 }
 
 /// Lighting of one channel in terrain's units: direct weight `s` (per unit normal irradiance),
@@ -773,10 +725,7 @@ pub fn stand_radiance(a: f32, rho_c: f32, tau_c: f32, c: f32, occ: f32, f: &Form
     let lin = rg * tg + rho * (tc + tau_c / rho_c.max(1e-6) * tt);
     let tt0 = terrain_term(lt, l, n, up);
     let lgap = rg * tt0;
-    // Rule 4 at this geometry too: the stand's clump-mean radiance equals the bare terrain's
-    // (albedo x Lambert, what the coarser level shows), so the stand adds texture, not a
-    // directional mean shift the terrain does not have (owner view, 10 km, grazing: the crowns
-    // alone made the range 25 to 38% darker). One factor on ground and crowns.
+    // One factor on ground and crowns, 1 while VIEW_MEAN_BOUNDS is 1 to 1.
     let kv = view_mean_factor(a * tt0, phi * lin + (1.0 - phi) * lgap);
     ((occ * lin + (1.0 - occ) * lgap) * kv, rg * kv, clamped)
 }
@@ -787,8 +736,10 @@ pub fn view_mean_factor(terrain: f32, stand: f32) -> f32 {
     (terrain / stand.max(1e-9)).clamp(VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1])
 }
 
-/// Bounds of [`view_mean_factor`].
-pub const VIEW_MEAN_BOUNDS: [f32; 2] = [0.25, 4.0];
+/// Bounds of [`view_mean_factor`]. 1 to 1 leaves the stand its own view and sun dependence.
+/// Pinned to Lambert it was brighter than ray traced crowns by 1.6 times at the owner's view of the
+/// range (sun beside the camera), where MODIS too reads 0.60 to 0.85 of Lambert (ADR 0036).
+pub const VIEW_MEAN_BOUNDS: [f32; 2] = [1.0, 1.0];
 
 /// Bounds of the solved ground reflectance under and between crowns (dark wet soil to bright
 /// limestone and dry grass). Bounded per channel, so where the albedo is brighter than dark

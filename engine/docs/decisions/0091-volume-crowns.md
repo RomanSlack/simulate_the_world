@@ -12,8 +12,9 @@ Past the tree map (ADR 0090, about 5 km) and for every broadleaf crown, the stan
 
 - A crown is a volume standing on the local terrain plane: a cone from its live base to its top for conifers, the form's spheroid for broadleaf crowns, on the same planet-fixed 4 m lattice. Heights and widths vary together from 0.45 to 1.25 of the form.
 - Each pixel walks its view ray through the lattice from the eye down, then a sun ray from one extinction length inside the crown it met (or from the ground). Light falls off with the path through foliage at 0.8 per metre, so lit tips, dark undersides, black gaps and shadows on the ground come from one rule.
-- Crowns are drawn while their radius is over 0.35 to 0.9 pixels (was 0.7 to 2.0): trees are several times taller than that.
-- On rock, trees gather in hollows at 30 m and in cracks at 7 m, around the same lidar cover. They were spread evenly.
+- A ray stands for a pixel: a crown and its shadow grow by half a pixel and count by the share of the pixel they cover. Without that, crowns under a pixel flicker in motion (measured in `experiments.jsonl`).
+- Crowns are drawn while their radius is over 0.5 to 1.2 pixels (was 0.7 to 2.0): trees are several times taller than that.
+- On rock, trees gather in hollows at 30 m and in cracks at 7 m, around the same lidar cover. They were spread evenly. Everywhere, forest gathers in 120 m draws, in clumps of occupancy c^0.8.
 
 ## Alternatives considered
 
