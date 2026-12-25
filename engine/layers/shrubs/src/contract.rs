@@ -408,18 +408,23 @@ fn thickets_hold_their_share_of_the_ground() {
             }
         }
         let cover = hit.iter().filter(|h| **h).count() as f64 / hit.len() as f64;
+        // the patches of this very window: 84 m hold too few clones for the cell's mean
+        let shot = Shot { debug: 2, ..Shot::above(&hill, 20_000.0, 0.7 * r, 84) };
+        let here = mean(&shot, &shot.take(&hill).unwrap(), 0.0, |v| undebug(&hill, v[0]));
+        let s = here * site.c_in as f64;
+        let within = |v: DVec3| v.dot(east).abs() < 0.7 * r && v.dot(north).abs() < 0.7 * r;
+        let per_m2 = list.iter().filter(|b| within(b.0 - c)).count() as f64 / (1.4 * r).powi(2) / here;
         let k = list.len() as f64;
         let q = [cv[0] - cv[3], cv[3], cv[1], 0.0];
         let t: f32 = q.iter().sum();
         let (hbar, hs) = crown_heights(q.map(|x| x / t));
         let mut hh: Vec<f32> = list.iter().map(|c| c.1.pos_h[3]).collect();
         hh.sort_by(f32::total_cmp);
-        eprintln!("   near crowns: {k} cover {cover:.3} of {s:.3}; height mean {:.2} (class mean {hbar:.2}), by area {:.2} (shadow height {hs:.2}), range {:.2} {:.2} {:.2}, per m2 of thicket {:.3}", h1 / k, h2 / h1, hh[0], hh[hh.len() / 2], hh[hh.len() - 1], k / (std::f64::consts::PI * (r + 6.0).powi(2)) / site.occ_mean as f64);
+        eprintln!("   near crowns: {k} cover {cover:.3} of {s:.3}; height mean {:.2} (class mean {hbar:.2}), by area {:.2} (shadow height {hs:.2}), range {:.2} {:.2} {:.2}, per m2 of thicket {:.3}", h1 / k, h2 / h1, hh[0], hh[hh.len() / 2], hh[hh.len() - 1], per_m2);
         // crowns shrink at a patch's rim, so they cover up to a quarter less than the cell's share
-        assert!((0.7..1.05).contains(&(cover / s as f64)), "crowns cover {cover:.3} of the ground, the cell {s:.3}");
+        assert!((0.7..1.05).contains(&(cover / s)), "crowns cover {cover:.3} of the ground, the cell {s:.3}");
         assert!((h2 / h1 / hs as f64 - 1.0).abs() < 0.2, "shadows use {hs:.2} m, the drawn canopy is {:.2} m", h2 / h1);
         assert!(hh[0] > 0.25 && hh[hh.len() - 1] < 13.5);
-        let per_m2 = k / (std::f64::consts::PI * (r + 6.0).powi(2)) / site.occ_mean as f64;
         assert!((0.2..0.31).contains(&per_m2), "{per_m2} crowns on a square metre of thicket");
     }
 }
@@ -427,9 +432,10 @@ fn thickets_hold_their_share_of_the_ground() {
 /// Patches lie at the same places at every distance, and are as wide as measured clones and thickets.
 #[test]
 fn patches_stay_in_place_and_keep_their_size() {
-    // ADR 0122 point 4: 2 to 64 m, equally strong
+    // ADR 0122 point 4: 2 to 64 m, strength growing as wavelength to the 0.2
     let octaves = seeds().0;
-    assert_eq!(octaves.iter().map(|o| (o.0, o.1)).collect::<Vec<_>>(), (9..=14).map(|w| (w, 1.0)).collect::<Vec<_>>());
+    assert_eq!(octaves.iter().map(|o| o.0).collect::<Vec<_>>(), (9..=14).collect::<Vec<_>>());
+    assert!(octaves.iter().all(|o| (o.1 - 2f32.powf(0.2 * (o.0 as f32 - 8.0))).abs() < 1e-4));
     let hill = Hill::new(1700.0, [0.0; 2], 0.0, ShrubForm::None, |_, _| Some(COVERS[1]));
     let fine = Shot { debug: 2, ..Shot::above(&hill, 20_000.0, 128.0, 512) };
     let Some(img) = fine.take(&hill) else { return };
@@ -610,7 +616,7 @@ fn leaves(hill: &Hill, shot: &Shot, crowns: &Placed) -> Option<Vec<[f32; 4]>> {
 
 /// The mean colour of an oak slope is the same drawn as leaves and as crowns, where the forms meet.
 #[test]
-#[ignore = "bug: seen from above at 105 m a closed thicket of leaves is 1.9 to 2.0 times as bright as its far crowns (shrubs lane)"]
+#[ignore = "bug: seen from above at 105 m a closed thicket of leaves is 1.6 to 1.9 times as bright as its far crowns, after the factor of ADR 0122 point 5 (shrubs lane)"]
 fn oak_slope_keeps_its_colour_in_the_handover() {
     for (name, cv) in [("half open", COVERS[2]), ("closed", COVERS[3])] {
         let hill = Hill::new(1700.0, [0.0; 2], 0.0, ShrubForm::Thicket, |_, _| Some(cv));
