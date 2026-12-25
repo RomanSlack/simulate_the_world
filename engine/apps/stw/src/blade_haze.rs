@@ -23,7 +23,7 @@ impl BladeHaze {
     /// Register after `atmosphere.composite`.
     pub fn new(gpu: &GpuContext, trees: bool) -> Self {
         let dev = &gpu.device;
-        let own: Vec<_> = (0..4)
+        let own: Vec<_> = (0..3)
             .map(|binding| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -65,7 +65,7 @@ impl BladeHaze {
             })
         });
         let mut reads = CONSUMER_READS.to_vec();
-        reads.extend([VIS_DEPTH, stw_terrain::gpu::DEPTH, stw_grass::GRASS_SURFACE]);
+        reads.extend([VIS_DEPTH, stw_grass::GRASS_SURFACE]);
         if trees {
             reads.push(stw_trees_broadleaf::SURFACE);
         }
@@ -81,9 +81,9 @@ impl Pass for BladeHaze {
     fn record(&mut self, ctx: &mut PassContext) {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
-            let (dv, dt) = (depth_view(r.texture(VIS_DEPTH)), depth_view(r.texture(stw_terrain::gpu::DEPTH)));
+            let dv = depth_view(r.texture(VIS_DEPTH));
             let trees = self.no_trees.as_ref().unwrap_or_else(|| r.view(stw_trees_broadleaf::SURFACE));
-            let entries: Vec<_> = [&dv, &dt, r.view(stw_grass::GRASS_SURFACE), trees]
+            let entries: Vec<_> = [&dv, r.view(stw_grass::GRASS_SURFACE), trees]
                 .into_iter()
                 .zip(0..)
                 .map(|(v, binding)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) })

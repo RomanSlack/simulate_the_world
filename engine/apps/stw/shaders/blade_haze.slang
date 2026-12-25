@@ -2,16 +2,16 @@
 //
 // A pixel a blade only partly covers carries the blade's depth, so atmosphere.composite gives
 // all of it the haze of the few metres to the blade. A stem in front of a mountain 14 km away
-// then had an unhazed, nearly black fringe. Here the uncovered share gets the haze of the
-// terrain behind it, or the sky.
+// then had an unhazed, nearly black fringe. Here the uncovered share gets the haze of what the
+// nearest open pixel beside the blade shows, or the sky.
 
 #define ATMOSPHERE_SET 0
 #include "atmosphere_frame.slang"
 
 [[vk::binding(0, 1)]] Texture2D<float> vis_depth;       // reversed Z
-[[vk::binding(1, 1)]] Texture2D<float> terrain_depth;   // the ground without anything on it
-[[vk::binding(2, 1)]] Texture2D<float4> grass_surface;  // r: blade coverage
-[[vk::binding(3, 1)]] Texture2D<float4> trees_surface;  // a >= 1: a tree is drawn here
+[[vk::binding(1, 1)]] Texture2D<float4> grass_surface;  // r: blade coverage
+[[vk::binding(2, 1)]] Texture2D<float4> trees_surface;  // a >= 1: a tree is drawn here
+#include "behind_blade.slang"
 
 struct VsOut
 {
@@ -39,7 +39,10 @@ float gap(float2 pos, out float3 dir, out float blade_km, out float ground_km)
     float z = vis_depth.Load(px);
     if (cover <= 0.0 || cover >= .996 || z <= 0.0 || trees_surface.Load(px).a >= 1.0)
         return 0.0;
-    float zg = terrain_depth.Load(px);
+    int3 open = behind_blade(px.xy, int2(atmo_frame.size.xy), z);
+    if (open.z == 0)
+        return 0.0;
+    float zg = vis_depth.Load(px + int3(open.xy, 0));
     float2 ndc = float2(pos.x / float(atmo_frame.size.x) * 2.0 - 1.0, 1.0 - pos.y / float(atmo_frame.size.y) * 2.0);
     float4 wp = mul(atmo_frame.inv_view_proj, float4(ndc, z, 1.0));
     float3 p = wp.xyz / wp.w;

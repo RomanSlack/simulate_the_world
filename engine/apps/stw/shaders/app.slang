@@ -410,6 +410,42 @@ float blade_sun(int2 px, float own, float dist)
     // covers the whole neighbourhood is real there.
     return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist));
 }
+#include "behind_blade.slang"
+// Sun on a blade with the far ground or sky around it: blade_sun, but only over neighbours that
+// stand where the blade does. The plain behind may be in sun while the grass lies in cloud shade.
+float blade_sun_near(int2 px, float own, float depth)
+{
+    float best = own;
+    [unroll] for (int i = 0; i < 8; i++)
+    {
+        float a = 2.4 * i + .6;
+        int2 q = px + int2(round(float2(cos(a), sin(a)) * (1.6 + .5 * i)));
+        if (vis_depth.Load(int3(q, 0)) > .5 * depth)
+            best = max(best, saturate(sun_vis.Load(int3(q, 0)).x));
+    }
+    return best;
+}
+// What a pixel without grass shows, near enough for the gaps beside a blade: terrain's shade or
+// the tree or stand on it, materials' ratio, and its own sun and cloud shadow.
+float3 far_surface(int2 q)
+{
+    float v = rp.scale.w > .5 ? saturate(sun_vis.Load(int3(q, 0))) : 1.0;
+    float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(q, 0)) : float4(0.0);
+    if (tr.a >= 1.0)
+        return tr.rgb * lerp(1.0, v, tr.a - 1.0);
+    float4 t = terrain_normal.Load(int3(q, 0));
+    float3 up = normalize(rp.camera.xyz);
+    float3 n = t.w < .5 ? up : normalize(t.xyz * 2.0 - 1.0);
+    float3 s = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0);
+    float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
+    float3 c = surface_ldr.Load(int3(q, 0)).rgb * (s * v + k) / max(s + k, 1e-6);
+    if (rp.micro.y > .5 && mat_normal.Load(int3(q, 0)).w >= .5)
+        c *= mat_albedo.Load(int3(q, 0)).rgb;
+    float4 sb = rp.trees.w > .5 ? shrubs_surface.Load(int3(q, 0)) : float4(0.0);
+    c = lerp(c, sb.rgb, saturate(sb.a));
+    float4 st = rp.trees.z > .5 ? stand_surface.Load(int3(q, 0)) : float4(0.0);
+    return lerp(c, st.rgb, saturate(st.a < -.5 ? -1.0 - st.a : st.a));
+}
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -485,12 +521,18 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     // A blade in front of ground far behind it: position, footprint and normals here are the
     // blade's and mean nothing for that ground, which turned stems black wherever a mountain
-    // stood behind them. The gaps keep terrain's own shade.
+    // stood behind them. The gaps show what the nearest open pixel beside the blade shows.
     if (gb.r > 0.0 && rp.scale.w < 1.5 && depth * length(p) > max(4.0 * length(p), 300.0) * terrain_depth.Load(int3(px, 0)))
     {
-        float vis = rp.scale.w > .5 ? sunlight : 1.0;
+        float vis = rp.scale.w > .5 ? min(sunlight, blade_sun_near(px, own_sun, depth)) : 1.0;
         float3 blade = lerp(float3(root_access), float3(vis), sun_share(saturate(gb.g / gb.r)));
-        return float4(surface_ldr.Load(int3(px, 0)).rgb * lerp(float3(1.0), blade, gb.r) * rp.scale.rgb, 1.0);
+        float3 mixed = surface_ldr.Load(int3(px, 0)).rgb; // gb.r of blade over 1 - gb.r of terrain
+        int3 open = behind_blade(px, int2(size), depth);
+        float gap = 1.0 - saturate(gb.r);
+        float3 lit = mixed * blade;
+        if (open.z == 1)
+            lit = max(mixed - gap * surface_ldr.Load(int3(px + open.xy, 0)).rgb, 0.0) * blade + gap * far_surface(px + open.xy);
+        return float4(lit * rp.scale.rgb, 1.0);
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
