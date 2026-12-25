@@ -149,6 +149,8 @@ const EYE_TAU_S: f64 = 0.06;
 /// above ground (m), speed range (m/s).
 const FLY_TAU_S: f64 = 0.12;
 const FLY_MIN_D: f64 = 0.5;
+/// Steepest look up or down (radians).
+const MAX_PITCH: f64 = 89.0 * std::f64::consts::PI / 180.0;
 pub const FLY_SPEED_RANGE: (f64, f64) = (1.0, 3_000.0);
 
 /// Quake's PM_Accelerate: add speed along `wish` up to `wish_speed`.
@@ -339,6 +341,7 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
     }
     let still = FrameInput { move_dir: DVec3::ZERO, turn_deg_s: if body.plane.is_some() { [0.0; 2] } else { turn } };
     let mut st = cam.step(&still, surface);
+    cam.pitch = cam.pitch.clamp(-MAX_PITCH, MAX_PITCH);
     st.velocity = body.vel;
     st.v_over_d = body.vel.length() / st.d_eff_m.max(1e-9);
     st
@@ -596,7 +599,7 @@ impl Controller {
                     plane.throttle = (plane.throttle + f64::from(sc) * 15.).clamp(25., 360.);
                 } else {
                     cam.heading = (cam.heading + (dx * self.sens).to_radians()).rem_euclid(std::f64::consts::TAU);
-                    cam.pitch = (cam.pitch - (dy * self.sens).to_radians()).clamp(-89.0f64.to_radians(), 89.0f64.to_radians());
+                    cam.pitch = (cam.pitch - (dy * self.sens).to_radians()).clamp(-MAX_PITCH, MAX_PITCH);
                 }
                 let h = self.held;
                 let axis = |a: bool, b: bool| (a as i32 - b as i32) as f64;
