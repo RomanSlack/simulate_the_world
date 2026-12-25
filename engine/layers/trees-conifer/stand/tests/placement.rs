@@ -1,7 +1,7 @@
 //! Contract: at each spot one layer owns the large plant (`docs/research/plant-ownership.md` has
 //! the rules as a table). These tests wire conifers, broadleaf trees, shrubs, lake willows, marsh
 //! and loose blocks as `apps/stw/src/engine.rs` does and look at what stands there, in a made-up
-//! landscape that needs no data and, where the data is present, at five real places.
+//! landscape that needs no data and, where the data is present, at six real places.
 //!
 //! `STW_PLACEMENT_REPORT=1` prints the numbers of every place.
 
@@ -201,10 +201,10 @@ fn report(w: &World, st: &Stand) -> Report {
         if p.kind == Kind::Conifer && w.shrubs.cover.owns(p.base) && !w.rock(p.base).is_some_and(|r| r.on_rock) {
             r.conifers_on_shrubs += 1;
         }
-        if let Some(m) = &w.marsh {
-            if m(p.base) > 0.5 {
-                *r.in_marsh.entry(p.kind).or_default() += 1;
-            }
+        if let Some(m) = &w.marsh
+            && m(p.base) > 0.5
+        {
+            *r.in_marsh.entry(p.kind).or_default() += 1;
         }
     }
     r.oaks_left = st.oaks.len();
@@ -263,7 +263,7 @@ fn blocks(t: &Talus, st: &Stand, r: &mut Report) {
     let g = grid(&st.plants, 4.0);
     for layer in (0..stw_terrain_micro::talus::LAYERS as u8).filter(|&l| size_class(l) >= 5 && size_class(l) < CLASSES as u8) {
         let sh = 32 - tile_level(layer);
-        let tiles = |c: u32| ((c as u64) << 14 >> sh) as u32..=((((c + SIDE) as u64) << 14) - 1 >> sh) as u32;
+        let tiles = |c: u32| ((c as u64) << 14 >> sh) as u32..=(((((c + SIDE) as u64) << 14) - 1) >> sh) as u32;
         for tj in tiles(st.c0[1]) {
             for ti in tiles(st.c0[0]) {
                 for b in t.tile((layer, st.face as u8, ti, tj)).iter() {
