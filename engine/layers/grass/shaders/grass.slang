@@ -174,6 +174,9 @@ float hashf(uint s)
 {
     return float(s >> 8u) * (1.0 / 16777216.0);
 }
+// A seed that crosses the blade by interpolation: on a 1/65535 step, so the last bits it loses there
+// never change the integer the fragment shader rounds it to (rule 3).
+float seed16(float r) { return floor(r * 65535.0) / 65535.0; }
 
 uint4 hash4(uint a, uint b, uint c, uint d)
 {
@@ -877,7 +880,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
     o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
     o.load = 0.0;
-    o.leaf = float4(t, hashf(k.w), 0.0, 0.0);
+    o.leaf = float4(t, seed16(hashf(k.w)), 0.0, 0.0);
     // Wider than a pixel or two the wisp is no longer one mark: the fragment shader draws its
     // blades (wisp_cover). z: 8 leaf fan, 9 stalk bundle; w: how far it is resolved.
     float wide = smoothstep(1.5, 4.0, real / fp);
@@ -1328,7 +1331,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (sage) width = twig ? w : w * smoothstep(0.,.02,t+.01);
     else if (broad) width = w * (twig ? 1.0 - .77*t : .08 + 1.16*sin(PI*t)*(.48+.96*t));
     if (forest) o.leaf = float4(t, r4, width / max(.00001,w), twig ? 3.0 : sage ? 2.5 : broad ? 2.0 : 1.0);
-    else o.leaf = float4(t, r4, culm ? 1.0 : 0.0, 0.0);
+    else o.leaf = float4(t, seed16(r4), culm ? 1.0 : 0.0, 0.0);
     o.ext = float4(0.0, .5 * w / headScale, sage ? (twig ? 3.0 : float(forb)) : float(head_type) + .4 * dense, t * len);
     float cap = 0.0;
     if (held > 0.0)
@@ -1631,7 +1634,7 @@ float2 wisp_cover(BladeOut i, float f, float ft)
     float clear = 1.0, tone = 0.0, sum = 1e-4;
     [loop] for (uint j = 0u; j < 12u; ++j)
     {
-        uint4 h = hash4(asuint(i.leaf.y), j, 0x77a1u, 0x3c5eu);
+        uint4 h = hash4(uint(i.leaf.y * 65535.0 + .5), j, 0x77a1u, 0x3c5eu); // rounded, as in stalk_cover
         float top = stalk ? .55 + .45 * hashf(h.x) : .30 + .70 * hashf(h.x);
         float foot = (hashf(h.y) * 2.0 - 1.0) * .45;
         float tip = (hashf(h.z) * 2.0 - 1.0) * .95;
