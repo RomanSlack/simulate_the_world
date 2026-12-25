@@ -219,6 +219,32 @@ struct Level {
     refresh_acc: f64,
     /// Slice height the content was baked with (0: not chosen yet).
     dz: f64,
+    /// Trimmed refresh: the cloudy groups [first, end) now, those that may still hold cloud, and
+    /// the rows left until every column was written since the cloudy groups last changed.
+    cloudy: (i64, i64),
+    kept: (i64, i64),
+    kept_rows: i64,
+}
+
+impl Level {
+    /// First group and count to refresh in the box from `og`: the cloudy ones, and for one full
+    /// cycle after a change also those that were, so that no slice keeps old cloud.
+    fn refresh_groups(&mut self, og: i64, (g0, ng): (i64, i64)) -> (i64, i64) {
+        let now = (g0, g0 + ng);
+        if now != self.cloudy {
+            self.cloudy = now;
+            self.kept_rows = N;
+        } else if self.kept_rows <= 0 {
+            self.kept = now;
+        }
+        self.kept = match self.kept {
+            k if k.0 >= k.1 => now,
+            k if now.0 >= now.1 => k,
+            k => (k.0.min(now.0), k.1.max(now.1)),
+        };
+        let first = self.kept.0.clamp(og, og + GROUPS);
+        (first, self.kept.1.clamp(first, og + GROUPS) - first)
+    }
 }
 
 /// A box of texel columns to bake, in world units of one level (columns and groups).
@@ -474,6 +500,9 @@ impl ClipPlanner {
                 lv.origin = Some(target);
                 lv.refresh_row = 0;
                 lv.refresh_acc = 0.0;
+                // chunks of earlier frames may hold cloud of an earlier range
+                lv.kept = (target[2], target[2] + GROUPS);
+                lv.kept_rows = N;
             } else {
                 lv.pending = Some((target, done + rows));
             }
@@ -483,8 +512,9 @@ impl ClipPlanner {
         for l in 0..nlev {
             let lv = &mut self.levels[l];
             let Some(o) = lv.origin else { continue };
+            let (g0, ng) = if s.trim_refresh { lv.refresh_groups(o[2], cloudy_groups(o[2], &geos[l])) } else { (o[2], GROUPS) };
             if jobs.len() + 2 > MAX_JOBS {
-                break;
+                continue;
             }
             let period = s.refresh_frames.max(1) as f64 * (1u64 << l) as f64;
             lv.refresh_acc += N as f64 / period;
@@ -495,14 +525,15 @@ impl ClipPlanner {
                 continue;
             }
             lv.refresh_acc -= rows as f64;
-            let r0 = lv.refresh_row;
+            // trimmed: the row is a storage column (x mod N), so that a scroll skips none
+            let r0 = if s.trim_refresh { (lv.refresh_row - o[0]).rem_euclid(N) } else { lv.refresh_row };
             let first = rows.min(N - r0);
-            let (g0, ng) = if s.trim_refresh { cloudy_groups(o[2], &geos[l]) } else { (o[2], GROUPS) };
+            lv.kept_rows -= rows;
             push(&mut jobs, &mut budget, Job { level: l, x0: o[0] + r0, nx: first, y0: o[1], ny: N, g0, ng });
             if rows > first {
                 push(&mut jobs, &mut budget, Job { level: l, x0: o[0], nx: rows - first, y0: o[1], ny: N, g0, ng });
             }
-            lv.refresh_row = (r0 + rows) % N;
+            lv.refresh_row = (lv.refresh_row + rows) % N;
         }
         jobs.truncate(MAX_JOBS);
 
@@ -809,6 +840,44 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn trimmed_refresh_leaves_no_old_cloud() {
+        // level 0, 25 m slices: the cloud range shrinks inside the same box while the camera
+        // stands or flies either way; one refresh cycle (8 frames) later the slices above hold none
+        let s = ClipSettings { trim_refresh: true, levels: 1, refresh_frames: 8, max_texels_per_frame: 1 << 25, ..Default::default() };
+        let (wide, narrow) = (CellRange::uniform(1500.0, 2150.0), CellRange::uniform(1500.0, 1700.0));
+        let up = cam_at(1800.0).normalize();
+        let east = Frame::at(up).e;
+        for step in [0.0, 30.0, 70.0, -30.0] {
+            let mut p = ClipPlanner::new();
+            let mut held = vec![[false; GROUPS as usize]; N as usize];
+            let mut refreshed = 0;
+            for frame in 0..60 {
+                let cam = cam_at(1800.0) + east * (step * f64::from(frame));
+                let cells = if frame < 30 { &wide } else { &narrow };
+                let (jobs, u) = p.plan(&s, cam, 1800.0, 0.002, (1500.0, 2150.0), cells);
+                let (dz, zr) = (f64::from(u.levels[0].bake[2]), u.levels[0].zr);
+                assert_eq!(dz, 25.0, "the range change must not rebake the level");
+                let cloudy = |g: i64| (4 * g + 4) as f64 * dz >= f64::from(zr[0]) - dz && (4 * g) as f64 * dz <= f64::from(zr[1]) + dz;
+                for j in jobs.iter().filter(|j| j.ny == N) {
+                    for x in j.x0..j.x0 + j.nx {
+                        for g in j.g0..j.g0 + j.ng {
+                            held[x.rem_euclid(N) as usize][g.rem_euclid(GROUPS) as usize] = cloudy(g);
+                        }
+                    }
+                }
+                let og = p.levels[0].origin.unwrap()[2];
+                let old = held.iter().map(|h| (og..og + GROUPS).filter(|&g| h[g.rem_euclid(GROUPS) as usize] && !cloudy(g)).count()).sum::<usize>();
+                if frame == 30 {
+                    assert!(old > 0, "the test must start from old cloud");
+                }
+                assert!(frame < 40 || old == 0, "step {step} m, frame {frame}: {old} groups hold old cloud");
+                refreshed = jobs.iter().map(|j| j.ng).min().unwrap();
+            }
+            assert!(refreshed < GROUPS, "the refresh is trimmed again after the cycle");
         }
     }
 
