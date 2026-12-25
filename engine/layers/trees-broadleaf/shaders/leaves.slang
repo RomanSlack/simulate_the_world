@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface, as in broadleaf.slang.
 
 #include "../../plant-motion/shaders/sway.slang"
+#include "aspen.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
 {
@@ -66,6 +67,14 @@ uint hash(uint x)
 }
 float h01(uint x) { return float(hash(x) >> 8) * (1.0 / 16777216.0); }
 float3 yaw(float3 v, float2 r) { return float3(v.x * r.x - v.y * r.y, v.x * r.y + v.y * r.x, v.z); }
+
+// The unit sun direction in the crown's own frame. The length of `r` is the width of a thinned
+// aspen stem (pass.rs), which must not count as a longer way through the leaves.
+float3 sun_in_crown(float3 sun, float2 r)
+{
+    float w = max(length(r), 1e-6);
+    return yaw(sun, float2(r.x / w, -r.y / w));
+}
 
 float3 unoct(uint x, uint y)
 {
@@ -169,7 +178,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // Optical depth toward the sun and the sky from the six stored axes.
     float3 dp = float3(float((rec.z >> 16u) & 255u), float(rec.w & 255u), float((rec.w >> 16u) & 255u)) / 28.0;
     float3 dn = float3(float(rec.z >> 24u), float((rec.w >> 8u) & 255u), float(rec.w >> 24u)) / 28.0;
-    float3 sl = yaw(fr.sun.xyz, float2(irot.x, -irot.y));
+    float3 sl = sun_in_crown(fr.sun.xyz, irot);
     float3 toward = float3(sl.x >= 0.0 ? dp.x : dn.x, sl.y >= 0.0 ? dp.y : dn.y, sl.z >= 0.0 ? dp.z : dn.z);
     float depth = dot(toward, sl * sl);
     // Within its range the tree sun map already holds the blockers more than half a metre
@@ -195,9 +204,15 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float hb = cell_hash(lp * 0.45, iseed + 5u) - 0.5;
     float hl = h01(id + 7u) - 0.5;
     float warm = (ht - 0.5) * 0.42 + hb * 0.25 + hl * 0.32 * resolved;
+    // One genotype per grove: aspen stems share their hue.
+    warm *= o.species < SP_ASPEN ? 1.0 : 0.45;
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
-    if (h01(id + 11u) < 0.018 * resolved)
+    if (o.species < SP_ASPEN && h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
+    float4 season = season_leaf(o.species, iseed, h01(id + 29u), s.refl.rgb, fr.leaf.w);
+    tint *= season.rgb;
+    if (season.w == 0.0 && !twig)
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
 }

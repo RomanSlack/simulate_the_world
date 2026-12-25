@@ -526,20 +526,21 @@ impl Exposure {
         }
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
-            Observer::Camera(
-                CameraObserver {
+            Observer::Camera(CameraObserver {
+                // night-01: the photo signature's noise is per sensor pixel, the image's is averaged
+                full_well_iso100: self.photo.full_well_iso100 * self.binning,
+                read_noise_e: self.photo.read_noise_e * self.binning.sqrt(),
+                ..CameraObserver {
                     response: self.response,
                     vignetting: self.vignetting,
                     lens_vignetting: self.lens_vignetting,
                     shadow_chroma: self.shadow_chroma,
                     look: self.look,
                     white_balance,
-                    full_well_iso100: 30_000.0 * self.binning,
-                    read_noise_e: 3.0 * self.binning.sqrt(),
                     ..CameraObserver::new(self.settings)
                 }
-                .with_photo_signature(&self.photo),
-            );
+                .with_photo_signature(&self.photo)
+            });
     }
 
     pub fn pre_exposure(&self) -> f64 {
@@ -1027,7 +1028,11 @@ impl Engine {
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
-            let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            let mut field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            // The mountains east of the valley crop (aspen groves, ADR 0113).
+            if let Ok(east) = stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
+                field.merge(east);
+            }
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
             let extra = near_conifers.clone().map(|p| {
@@ -1987,6 +1992,7 @@ impl Engine {
                     sun_w: sw,
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                     plant_snow,
                     wind_field,
                     snow_depth_m,
@@ -2109,6 +2115,7 @@ impl Engine {
                     plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
                     wind_field,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                 },
             );
         }

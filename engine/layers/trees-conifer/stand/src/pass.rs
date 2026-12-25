@@ -97,6 +97,8 @@ pub struct StandFrameInput {
     pub sky_bounce: bool,
     /// Deciduous communities are leaf-off (the world date; ADR 0038 point 4, ADR 0039).
     pub leaf_off: bool,
+    /// Day of year of the world date (aspen season, ADR 0113).
+    pub doy: f32,
     /// Explicit interception trial. None uses the spatial snow field.
     pub plant_snow: Option<[f32; 4]>,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
@@ -322,6 +324,10 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         out[i + 3 + COVER_TABLE_N / 4][3] = (is_needle(&f) && !thicket && f.name != crate::PINYON_JUNIPER.name) as u32 as f32;
         // z: deciduous share (leaf-off in winter, the frame's refl.y)
         out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
+        // w: -1 aspen groves by clone (ADR 0113); above 0 is the tree map's conifers (ADR 0090)
+        if c.name.contains("Aspen Forest") {
+            out[i + 3 + COVER_TABLE_N / 4][3] = -1.0;
+        }
     }
     out
 }
@@ -489,6 +495,7 @@ impl Stand {
         // Volume crowns (ADR 0091); `STW_STAND_VOL=gain,foot` overrides.
         let vol = std::env::var("STW_STAND_VOL").ok().map(|v| v.split(',').filter_map(|t| t.parse().ok()).collect::<Vec<f32>>()).unwrap_or_default();
         u.crowns_v = std::array::from_fn(|i| vol.get(i).copied().unwrap_or(CROWN_VOLUME[i]));
+        u.crowns_v[2] = f.doy;
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];

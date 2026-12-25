@@ -17,6 +17,7 @@
 //!   read the area-weighted pyramid; levels 21 and finer blend the community cover table.
 
 pub mod alpine;
+pub mod clones;
 pub mod field;
 pub mod gpu;
 pub mod landcover;
