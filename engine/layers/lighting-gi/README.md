@@ -307,12 +307,12 @@ The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 b
 
 | Part of the shade | Drawn by | Why |
 |---|---|---|
-| Sun on blades and soil, near | contact rays, share `contact_share` = 1 up to 4.3 mm per pixel, 0.5 at 7.5, 0.3 at 13, 0.15 at 27 | the rest stays with the mean, `foliage_sun` and `tuft_foot` |
+| Sun on blades and soil, near | contact rays, share `contact_share` = 1 up to 4.3 mm per pixel, 0.5 at 7.5, 0.3 at 13, 0.15 at 27 | on blades the rest stays with the mean `foliage_sun`; on the soil `tuft_foot` keeps its sun shade in full, because the rays miss blades hidden behind a full tuft's front ones |
 | Sky on blades | `foliage_sky(h)` at every distance | the pass sees only the front blades and finds about a tenth of what the stand hides |
 | Sky on the soil among tufts | `tuft_foot`: product over tufts of 1 - 0.20 exp(-l^2 / 1.2 r^2) | fitted, rms 0.08; mean sky 0.80, 0.65, 0.48 against 0.82, 0.69, 0.43 traced. Before: 0.89, 0.79, 0.67 |
 | Sky at a trunk's foot | `root_sky` alone, the pass fades out there | both together were 10 to 17 % too dark |
 
-**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. `STW_LOCAL_LIGHT=0` turns part 1 off for A/B.
+**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. Part 1 is off by default: with the stand's shade counted once it moves grass, a gully and a cliff foot by 0 to 5 % (display linear) for about 0.5 ms, and the blind critic saw no difference in two pairs. `STW_LOCAL_LIGHT=1` turns it on.
 
 **Cost.** Indicative only: p50 over 150 frames at 1920x1080 on an RTX 4090 shared with other jobs, not the reference machine and not an exclusive run.
 
