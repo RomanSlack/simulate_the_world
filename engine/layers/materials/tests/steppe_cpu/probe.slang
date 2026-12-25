@@ -18,17 +18,17 @@ void steppe_probe(uint3 id : SV_DispatchThreadID)
     if (id.y == 0u)
     {
         bool shrub = (i & 1u) == 1u;
-        SteppeHit h = march(lattice_of(false), a.xyz, d.xyz, a.w, up, false, shrub, d.w, shrub ? 10u : 8u, 24u);
+        SteppeHit h = nearest_plant(lattice_of(false), lattice_of(true), a.xyz, d.xyz, a.w, up, shrub, d.w, shrub ? uint2(10u, 12u) : uint2(8u, 10u), uint2(24u, 0u), 1u);
         pout[i] = float4(h.hit, h.t, h.hit > 0.5 ? leaf_noise(h.leaf, 0.01).x : 0.0, 0.0);
     }
     else if (id.y == 1u)
     {
-        SteppeOut o = steppe(int2(0, 0), a.xyz, up, length(a.xyz) * a.w);
+        SteppeOut o = steppe(int2(0, 0), a.xyz, up, length(a.xyz) * a.w, true, float4(0.0));
         pout[i] = float4(o.ratio, o.ratio.y * (max(dot(o.n, l), 0.0) + 0.2 * (0.6 + 0.4 * dot(o.n, up))));
     }
     else if (id.y == 3u)
     {
-        SteppeHit h = march(lattice_of(false), a.xyz, d.xyz, a.w, up, false, true, d.w, 10u, 24u);
+        SteppeHit h = nearest_plant(lattice_of(false), lattice_of(true), a.xyz, d.xyz, a.w, up, true, d.w, uint2(10u, 12u), uint2(24u, 0u), 1u);
         pout[i] = float4(h.hit, h.t, h.hit > 0.5 ? leaf_noise(h.leaf, max(d.w * length(a.xyz + d.xyz * h.t), 0.001)).x : 0.0, h.rise);
     }
     else
