@@ -77,7 +77,12 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
     r.f = f;
     r.e = saturate(rk.x * f / rk.y);
     r.a_rock = ar.rgb;
-    r.a_rest = clamp((rho_p - f * seen) / (1.0 - f), 0.5 * rho_p, 1.5 * rho_p);
+    // ADR 0104: the residual is taken in luminance and keeps the pixel's own hue. Solved per channel,
+    // each one clamped on its own, a small mismatch of the rock's end member turned into neon green,
+    // orange and purple ground around every outcrop.
+    float3 Yl = float3(0.2126, 0.7152, 0.0722);
+    float y_rho = dot(rho_p, Yl);
+    r.a_rest = rho_p * clamp((y_rho - f * dot(seen, Yl)) / ((1.0 - f) * y_rho), 0.6, 1.2);
     r.stand_on_rock = (code & 128u) != 0u && ends[0].w > 0.5;
     if (r.stand_on_rock)
     {
@@ -90,8 +95,11 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
         float3 Yw = float3(0.2126, 0.7152, 0.0722);
         float m = dot(r.f * ar.rgb + (1.0 - r.f) * r.a_rest, Yw);
         float s = clamp(dot(rho_p, Yw) / max(m, 1e-4), 0.25, 4.0);
-        r.a_rock = ar.rgb * s;
-        r.a_rest = r.a_rest * s;
+        // ADR 0093: the rock keeps most of its own reflectance. The 30 m albedo under it carries
+        // the shadows and trees of its overpass, and where terrain's shade and terrain.normal
+        // disagree on a wall, rho ran up to 4x and drew blue-white streaks.
+        r.a_rock = ar.rgb * clamp(sqrt(s), 0.8, 1.25);
+        r.a_rest = r.a_rest * clamp(s, 0.25, 2.0);
     }
     r.albedo = r.e * r.a_rock + (1.0 - r.e) * r.a_rest;
     r.gap = r.stand_on_rock ? r.a_rock : r.a_rest;
