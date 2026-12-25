@@ -153,11 +153,12 @@ pub fn species_gpu() -> Vec<SpeciesGpu> {
 }
 
 /// Mean leaf reflectance a clump shows: leaves (green and cured) and culms by their counts.
-/// d(clump_reflectance) / d(cured_share).
+/// d(clump_reflectance) / d(cure bias): species that hardly cure in June hardly swing.
 pub fn clump_cure_slope(s: &Species) -> [f32; 3] {
     let nl = s.leaves as f32 * s.leaf_m * s.width_m;
     let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
-    std::array::from_fn(|c| (s.cured[c] - s.green[c]) * (1.0 - WEATHERED_SHARE) * nl / (nl + nc))
+    let swing = (s.cured_share / 0.4).min(1.0); // cure_swing in grass.slang
+    std::array::from_fn(|c| swing * (s.cured[c] - s.green[c]) * (1.0 - WEATHERED_SHARE) * nl / (nl + nc))
 }
 
 pub fn clump_reflectance(s: &Species) -> [f32; 3] {

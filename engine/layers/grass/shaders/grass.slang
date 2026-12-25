@@ -774,6 +774,10 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
 static const float HEAD_WIDTH[4] = { 0.0, 0.0075, 0.10, 0.055 };
 // Dead leaves of earlier years after bleaching (standing litter is grey-tan, low chroma).
 static const float3 WEATHERED = float3(0.195, 0.155, 0.112);
+// Patches and tussocks cure early or late only as far as their species cures at all in June:
+// brome and sedge on a wet bank stay green where bunchgrass beside them is straw. Species.cure
+// in species.rs carries the same factor for the far mean.
+float cure_swing(float share) { return min(1.0, share / 0.4); }
 float tussock_cure(float tone) { return .85 * (smoothstep(.15, .85, tone) - .5); }
 float weathered_share(float age) { return .06 + .42 * age * age; } // mean 0.20
 // 0 rosette, 1 leafy herb, 2 low silver mat
@@ -820,7 +824,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2;
     float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz, up));
     float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
-    float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
+    float cured = saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * cure_swing(S.cured.w) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25), cured);
     if (stalk) rho = lerp(S.head.rgb * 1.12, S.green.rgb * 1.35, .79 * delay);
     o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
@@ -925,7 +929,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         lean0 = lerp(S.lean.x, S.lean.y, r5);
         float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2; // cured vs green patches
         // Whole tussocks differ: some fully alive, some cured, some mixed (mean shift about 0).
-        bool cured = r7 < saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55*delay);
+        bool cured = r7 < saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * cure_swing(S.cured.w) - .55*delay);
         // Dead leaves of earlier years stay in the crown, bleached grey, and lie outward as a
         // skirt of thatch over the bare ground (reference photos c25124556, c67168535).
         bool dead = r9 < weathered_share(age);
@@ -943,7 +947,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
             float3 live = S.green.rgb * lerp(float3(.76, .86, .66), float3(1.36, 1.18, .90), r11 * .7 + .3 * hashf(ch.z));
             refl = cured ? straw : live;
             trans = cured ? 0.35 : S.green.w; // canopy: the mean in Profile.geom.z
-            tip_cure = cured ? 0.0 : (0.15 + 0.75 * r8)*(1.-.74*delay); // green leaves with cured tips
+            tip_cure = cured ? 0.0 : (0.15 + 0.75 * r8)*(1.-.74*delay) * cure_swing(S.cured.w); // green leaves with cured tips
         }
         refl *= 0.72 + 0.56 * r8;
     }
