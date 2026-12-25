@@ -114,7 +114,7 @@ struct Habit {
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: [0.35, 0.35], live_m: 2.0, between: 3, rise: 0.8 },
+        0 => Habit { sag: 0.45, lift: 0.55, spacing: 0.052, hang: [0.35, 0.35], live_m: 2.0, between: 3, rise: 0.8 },
         1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: [0.0, 0.0], live_m: 1.9, between: 0, rise: 0.8 },
         2 => Habit { sag: 0.25, lift: 0.40, spacing: 0.043, hang: [0.05, 0.05], live_m: 1.7, between: 3, rise: 0.8 },
         3 => Habit { sag: 0.55, lift: 1.25, spacing: 0.043, hang: [0.30, 0.90], live_m: 1.8, between: 3, rise: 1.6 },
@@ -136,7 +136,7 @@ fn cones(species: u8) -> Cones {
         1 => Cones { len: [0.08, 0.12], r: 0.019, above: 0.72, up: true },
         2 => Cones { len: [0.0625, 0.094], r: 0.0163, above: 0.80, up: true },
         3 => Cones { len: [0.030, 0.064], r: 0.012, above: 0.82, up: false },
-        _ => Cones { len: [0.05, 0.075], r: 0.012, above: 0.72, up: false },
+        _ => Cones { len: [0.04, 0.07], r: 0.012, above: 0.72, up: false },
     }
 }
 
@@ -382,7 +382,8 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         // Vigour of the year: some whorls reach out, others stay short.
         let year = rng.range(0.84, 1.08);
         for k in 0..n + hb.between {
-            if rng.f() < miss.max(1.0 - (z / base).powi(2)) {
+            let below = 1.0 - (z / base).powi(2);
+            if rng.f() < if species == 0 { below } else { miss.max(below) } {
                 continue;
             }
             let between = k >= n;
@@ -391,7 +392,13 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             if zb > top_z - 0.12 {
                 continue;
             }
-            let a = ang + rng.range(-0.24, 0.22);
+            // Douglas fir loses its boughs in patches, about 0.9 m high and a fifth of the way round
+            // (docs/research/species/douglas-fir.md).
+            let patch = [variant ^ (h * 16.0) as u32, (zb.max(0.0) / 0.9) as u32, (az.rem_euclid(TAU) * 5.0 / TAU) as u32, 0x484f_4c45];
+            if species == 0 && Rng::new(patch).f() < miss {
+                continue;
+            }
+            let a = ang + if species == 0 { rng.range(-0.39, 0.39) } else { rng.range(-0.24, 0.22) };
             let r_stem = stem_r(zb);
             let len = (radius_at(((zb - base) / (h - base)).max(0.0)) * year * rng.range(0.78, 1.08) * if between { 0.72 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
