@@ -102,8 +102,8 @@ impl AlbedoStore {
         let best = (0..SEASONS.len()).min_by_key(near)?;
         let got = (0..SEASONS.len()).filter(|&i| problems[i].is_none()).min_by_key(near);
         if let Some(p) = &problems[best] {
-            let instead = got.map_or("no whole set, land is neutral grey".into(), |i| format!("the older {}", Self::data_root().join(SEASONS[i].0).display()));
-            warn_once(format!("land albedo {p}; using {instead}"));
+            let instead = got.map_or("no whole older set either".into(), |i| format!("using the older {}", Self::data_root().join(SEASONS[i].0).display()));
+            warn_once(format!("land albedo {p}; {instead}"));
         }
         got.map(|i| (Self::data_root().join(SEASONS[i].0), SEASONS[i].0, near(&i)))
     }

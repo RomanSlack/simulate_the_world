@@ -114,6 +114,9 @@ impl PageStore {
                 Err(e) => _ = problem.get_or_insert(e),
             }
         }
+        if let Some(p) = problem {
+            warn_once(format!("terrain pages {p}; no whole older set either"));
+        }
         data.join("derived/terrain/v2")
     }
 
