@@ -320,15 +320,17 @@ pub fn season(day: f32) -> [[f32; 4]; 16] {
     s
 }
 
+/// (wood, cut shapes, indices, first vertex, instances)
+type Draw = (bool, bool, std::ops::Range<u32>, i32, std::ops::Range<u32>);
+
 struct State {
     pinned: bool,
     frame: u64,
     pending: Option<(u64, DVec3, std::sync::mpsc::Receiver<Vec<Spot>>)>,
     centre: DVec3,
     list: Vec<Spot>,
-    /// (wood, cut shapes, indices, first vertex, instances)
-    draws: Vec<(bool, bool, std::ops::Range<u32>, i32, std::ops::Range<u32>)>,
-    casters: Vec<(bool, bool, std::ops::Range<u32>, i32, std::ops::Range<u32>)>,
+    draws: Vec<Draw>,
+    casters: Vec<Draw>,
 }
 
 struct Pipes {
