@@ -77,6 +77,8 @@ Pair 1 (swarm 1e2b7bcb) agrees: shrubs 1,287 to 44 ms, wetland 2,031 to 2 ms, su
 
 What is left, as the main thread's own processor time per frame (pair 2, now): 16.6 ms in total, of which `graph.run_frame` 6.8 (3.5 of it `submit`), `terrain.prepare_gpu` 2.9, `trees.set_frame` 1.6, `horizon.update` 0.6. `materials.set_frame` still waits, 13 ms p50 in 60 frames, with almost no processor time: its live lag window (17). In pair 1, at a higher load, terrain was 12.5 to 18.7 ms and grass 11 to 16 ms per frame; pair 2 does not repeat that for grass (under 0.1 ms), and I did not find out why.
 
+**Stills.** Old and new broadleaf code at `valley-trees`, `--warm 120`: mean difference 0.036 to 0.041 of 255, two runs of one binary 0.029 to 0.041. `owner`: 0.714 against 0.713. But 2 of 7 `valley-trees` runs came out about 3% darker everywhere, one with each binary: a fault that was there before, sent to camera and audit-bench.
+
 ## Tried and taken out
 
 **Holding staging memory.** wgpu gives a staging block back when it is empty, so frames that write a lot can pay for a new block. Isolated test, 48 MiB a frame in 1 MiB writes, p90 of all writes in a frame, without and with 192 MB held: 38.1 and 3.0 ms, 60.5 and 52.4, 33.5 and 4.3, 78.9 and 13.7, 6.4 and 6.2. At 8 MiB a frame there is nothing to gain. It works in isolation in 3 of 5 runs, but I have no measurement of how much the app writes per frame and saw no effect in the app, so it is not in the branch (commit 6f6b4965, reverted). It becomes worth it if the app writes more than about 20 MiB a frame. One write alone is cheap: 1 MiB costs 0.06 to 0.09 ms (`layers/render-core/examples/write_cost.rs`).
