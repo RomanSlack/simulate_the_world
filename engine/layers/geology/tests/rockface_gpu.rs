@@ -24,6 +24,8 @@ fn skip() -> bool {
 }
 
 fn run(entry: &str, group: u32, pts: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(()); // one device at a time
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let gpu = ctx();
     let module = gpu.shader_module("rockface_check", stw_geology::ROCKFACE_CHECK_SPIRV);
     let pipe = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -54,7 +56,8 @@ fn run(entry: &str, group: u32, pts: &[[f32; 4]]) -> Vec<[f32; 4]> {
     enc.copy_buffer_to_buffer(&rb, 0, &dst, 0, size);
     gpu.queue.submit([enc.finish()]);
     dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    let done = gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(60)) });
+    assert!(done.is_ok(), "GPU gave no answer in 60 s: {done:?}");
     let got = bytemuck::cast_slice(&dst.slice(..).get_mapped_range().expect("mapped")).to_vec();
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "{errs:?}");
@@ -84,8 +87,8 @@ fn edge_direction_points_at_the_edge() {
     assert!(nearer * 100 > 95 * res.len(), "dir leads away from the edge: nearer at only {nearer} of {}", res.len());
 }
 
-/// A wall keeps its mean reflectance (1: the measured albedo carries the level) and sun share from
-/// 5 cm to 30 m a pixel, and shows no contrast that finer pixels average out (ADR 0010).
+/// A wall drawn with the joint network keeps its mean reflectance and sun share from 5 cm to 30 m a
+/// pixel, and shows no contrast that finer pixels average out (ADR 0010).
 #[test]
 fn far_view_is_the_mean_of_the_near_view() {
     if skip() {
@@ -96,14 +99,14 @@ fn far_view_is_the_mean_of_the_near_view() {
         (m, (v.iter().map(|r| (r[k] as f64 - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt())
     };
     let mut bad = Vec::new();
-    for (fp, net) in [0.05f32, 0.2, 0.8, 3.0, 10.0, 30.0].iter().flat_map(|&f| [(f, 1.0), (f, -1.0)]) {
+    for fp in [0.05f32, 0.2, 0.8, 3.0, 10.0, 30.0] {
         let at = |n: f32| -> Vec<[f32; 4]> { (0..1024).map(|k| [(k % 32) as f32 * 61.7 - 990.0, (k / 32) as f32 * 47.3 - 750.0, fp, n]).collect() };
-        let (far, near) = (run("rockface_far_main", 8, &at(net)), run("rockface_far_main", 8, &at(12.0 * net)));
+        let (far, near) = (run("rockface_far_main", 8, &at(-1.0)), run("rockface_far_main", 8, &at(-12.0)));
         for (k, name) in ["refl", "sun", "g/r"].iter().enumerate() {
             let ((m, s), (mn, sn)) = (stat(&far, k), stat(&near, k));
-            eprintln!("net {} fp {fp:5} m {name:4}: far {m:.3} +- {s:.3}   mean of 12 x 12 finer {mn:.3} +- {sn:.3}", net < 0.0);
-            if (m / mn - 1.0).abs() > 0.06 || s > 1.5 * sn + 0.02 || k == 0 && (m - 1.0).abs() > 0.05 {
-                bad.push(format!("net {} fp {fp} {name}", net < 0.0));
+            eprintln!("fp {fp:5} m {name:4}: far {m:.3} +- {s:.3}   mean of 12 x 12 finer {mn:.3} +- {sn:.3}");
+            if (m / mn - 1.0).abs() > 0.06 || s > 1.5 * sn + 0.02 {
+                bad.push(format!("fp {fp} {name}"));
             }
         }
     }

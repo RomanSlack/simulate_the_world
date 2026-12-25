@@ -145,3 +145,7 @@ Learned the hard way:
 - A joint lying along the surface has zero width. The slope of its wall was 0/0, and the face got black patches. The twin test passed, because every comparison with NaN is false. It now counts NaN as a miss.
 - The whole network down to 0.1 m reads as smooth hide at 20 m. Planar joints carry the large shapes; the cells carry the surface.
 - Shut joints need a dark groove. With only a step they read as pale raised seams.
+
+### 2026-12-24, no 38 m squares (view-ridge lane)
+
+Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
