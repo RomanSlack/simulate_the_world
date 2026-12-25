@@ -764,10 +764,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
         alp = alpine_ground(rp.alpine, p, na, up, footprint);
         if (on_stone(px))
         {
-            // Loose stones lie on it, in the colour of its rock (slab and iron skin in alpine.slang,
-            // less what the stone's own detail adds): the satellite's end member holds grass there.
+            // Loose stones lie on it, in the colour of its own talus (col in alpine.slang; a stone's
+            // detail has mean 1, rf_stone_mean): the satellite's end member holds grass there.
             if (stone_rho.x > 0.0)
-                c_rock *= lerp(1.0, float3(0.310, 0.245, 0.205) / stone_rho, alp.w);
+                c_rock *= lerp(1.0, float3(0.268, 0.212, 0.180) / stone_rho, alp.w);
             alp.w = 0.0;
             alp.bare = 0.0;
         }
