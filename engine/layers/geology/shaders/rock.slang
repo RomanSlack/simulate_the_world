@@ -353,6 +353,32 @@ uint rock_word(uint level, uint face, int ci, int cj)
     return rock_cells[s * 4096u + (uint(cj) & 63u) * 64u + (uint(ci) & 63u)];
 }
 
+uint hash3(uint a, uint b, uint c)
+{
+    uint h = a * 0x8da6b343u ^ b * 0xd8163841u ^ c * 0xcb1ab31fu;
+    h ^= h >> 15u;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12u;
+    h *= 0x297a2d39u;
+    h ^= h >> 15u;
+    return h;
+}
+
+// Planet-fixed value noise in [-1, 1] on the lattice of `level` (23: 1.2 m, half a sub-cell).
+float value_noise(uint3 key, uint level)
+{
+    uint sh = 32u - level;
+    uint2 g = key.yz >> sh;
+    float2 t = float2((key.yz >> (sh - 8u)) & 255u) / 256.0;
+    t = t * t * (3.0 - 2.0 * t);
+    uint fl = key.x | (level << 3u);
+    float v00 = float(hash3(fl, g.x, g.y) >> 8u);
+    float v10 = float(hash3(fl, g.x + 1u, g.y) >> 8u);
+    float v01 = float(hash3(fl, g.x, g.y + 1u) >> 8u);
+    float v11 = float(hash3(fl, g.x + 1u, g.y + 1u) >> 8u);
+    return lerp(lerp(v00, v10, t.x), lerp(v01, v11, t.x), t.y) / 8388607.5 - 1.0;
+}
+
 struct Cell
 {
     bool ok;
@@ -362,7 +388,9 @@ struct Cell
 };
 
 // Bilinear f between the four cell centres around finest (i, j) at `level` (missing cells
-// drop out of the weights); lithology and mask of the cell holding the point.
+// drop out of the weights); mask of the cell holding the point. Lithology and rest class are the
+// vote of the same four cells, with planet-fixed noise of about 38 m and 10 m: both are per cell
+// and switch the ground's whole colour, so the containing cell's printed 38 m squares.
 Cell sample_level(uint level, uint face, uint2 ij)
 {
     Cell c;
@@ -387,18 +415,42 @@ Cell sample_level(uint level, uint face, uint2 ij)
     float2 t = fr + float2(fr.x < 0.5 ? 0.5 : -0.5, fr.y < 0.5 ? 0.5 : -0.5);
     float acc = 0.0;
     float wsum = 0.0;
+    float on_rock = 0.0;
+    uint lith[4];
+    float share[4];
     [unroll] for (uint k = 0u; k < 4u; k++)
     {
         int2 q = b + int2(int(k & 1u), int(k >> 1u));
         float w = ((k & 1u) != 0u ? t.x : 1.0 - t.x) * ((k >> 1u) != 0u ? t.y : 1.0 - t.y);
         uint wd = rock_word(level, face, q.x, q.y);
+        lith[k] = 0u;
+        share[k] = 0.0;
         if (wd != NO_SLOT && w > 0.0)
         {
             acc += w * float(wd & 255u) / 255.0;
             wsum += w;
+            lith[k] = (wd >> 24u) & 15u;
+            share[k] = w;
+            on_rock += (wd >> 31u) != 0u ? w : 0.0;
         }
     }
     c.f = acc / max(wsum, 1e-6);
+    float ragged = 0.30 * value_noise(uint3(face, ij), level) + 0.14 * value_noise(uint3(face, ij), level + 2u);
+    float best = 0.0;
+    uint id = c.lith & 15u;
+    [unroll] for (uint a = 0u; a < 4u; a++)
+    {
+        float v = 0.0;
+        [unroll] for (uint e = 0u; e < 4u; e++)
+            v += lith[e] == lith[a] ? share[e] : 0.0;
+        v += (lith[a] & 1u) != 0u ? ragged : 0.0; // tips the balance between two rocks
+        if (share[a] > 0.0 && v > best)
+        {
+            best = v;
+            id = lith[a];
+        }
+    }
+    c.lith = id | (c.lith & 0x70u) | (on_rock + ragged * wsum > 0.5 * wsum ? 128u : 0u);
     return c;
 }
 
@@ -473,32 +525,6 @@ float mask_box(uint m, float2 pos, uint k)
         n += countbits(rock_masks[m + y * 2u] & sm[0]) + countbits(rock_masks[m + y * 2u + 1u] & sm[1]);
     }
     return float(n) / float(size * size);
-}
-
-uint hash3(uint a, uint b, uint c)
-{
-    uint h = a * 0x8da6b343u ^ b * 0xd8163841u ^ c * 0xcb1ab31fu;
-    h ^= h >> 15u;
-    h *= 0x2c1b3c6du;
-    h ^= h >> 12u;
-    h *= 0x297a2d39u;
-    h ^= h >> 15u;
-    return h;
-}
-
-// Planet-fixed value noise in [-1, 1] on the lattice of `level` (23: 1.2 m, half a sub-cell).
-float value_noise(uint3 key, uint level)
-{
-    uint sh = 32u - level;
-    uint2 g = key.yz >> sh;
-    float2 t = float2((key.yz >> (sh - 8u)) & 255u) / 256.0;
-    t = t * t * (3.0 - 2.0 * t);
-    uint fl = key.x | (level << 3u);
-    float v00 = float(hash3(fl, g.x, g.y) >> 8u);
-    float v10 = float(hash3(fl, g.x + 1u, g.y) >> 8u);
-    float v01 = float(hash3(fl, g.x, g.y + 1u) >> 8u);
-    float v11 = float(hash3(fl, g.x + 1u, g.y + 1u) >> 8u);
-    return lerp(lerp(v00, v10, t.x), lerp(v01, v11, t.x), t.y) / 8388607.5 - 1.0;
 }
 
 // Edge noise: two octaves, 1.2 m and 0.6 m.
