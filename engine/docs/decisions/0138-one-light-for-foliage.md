@@ -34,7 +34,8 @@ tops that see only sky.
 
 - Near and far agree where both use the model or the same shader.
 - Shares are quantised to 1/31: at most 1.6% of a leaf's brightness when a shadow falls on it.
-- Any reader of that alpha must handle values of 4 and more (`fol_shares_of`).
+- Any reader of that alpha must handle values of 4 and more (`fol_shares_of`). Today: the resolve and
+  `ambient_share` (ADR 0115) in app.slang. A reader that takes `a - 1` compiles and is wrong.
 
 ## Alternatives
 
