@@ -1847,11 +1847,13 @@ impl Engine {
         let tp = Instant::now();
         let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
         let base_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
-        let mut snow_depth_m = base_depth_m;
+        let storm_m = event.map_or(0., |(q, _)| storm_weight * (q.shade[0] + q.sunny[0]) * 0.5);
+        let snow_depth_m = base_depth_m + storm_m;
+        // Trees are lit by the share the ground shows, not by one worked out again from the depth.
+        let snow_share = stw_snow_ice::ground_share(local_snow.as_ref().map_or(0.0, |s| s.f_ground), storm_m);
         let mut plant_snow = crate::plant_snow::state(local_snow, self.world_t);
         let mut damp = 0.;
         if let Some((q, _)) = event {
-            snow_depth_m += storm_weight * (q.shade[0] + q.sunny[0]) * 0.5;
             damp = storm_weight * (q.shade[3] + q.sunny[3]) * 0.5;
             plant_snow[0] += storm_weight * q.plants[0] * (1. - plant_snow[0]);
             plant_snow[3] += storm_weight * (q.plants[3] - plant_snow[3]);
@@ -2187,7 +2189,7 @@ impl Engine {
             s.set_frame(
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
-                    plant_snow, snow_depth_m,
+                    plant_snow, snow_share,
                     grass_cured: stw_shrubs::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
                     wind_field,
@@ -2269,7 +2271,7 @@ impl Engine {
                     time_s: self.world_t,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                     wind_field,
-                    snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
+                    snow: stw_snow_ice::ground_share(self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0), storm_m),
                 },
             );
         }
@@ -2324,7 +2326,7 @@ impl Engine {
             // bounce to the fraction of the lighting disc it can occupy.
             let radius = cs.d_raw_m.clamp(20_000., 3_000_000.) as f32;
             let area = (6_371_000. / (domain[3] * radius)).min(1.).powi(2);
-            let cover = 1. - (-(q.shade[0] + q.sunny[0]) / 0.056).exp();
+            let cover = stw_snow_ice::ground_share(0., (q.shade[0] + q.sunny[0]) * 0.5);
             for (v, white) in albedo.iter_mut().zip(stw_snow_ice::ALBEDO_FRESH) {
                 *v += (white - *v) * (cover * storm_weight * area * 0.68);
             }

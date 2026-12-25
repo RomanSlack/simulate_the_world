@@ -42,7 +42,7 @@ fn far_shadow_redraw_time() {
                 leaf_off: false,
                 plant_snow: [0.0; 4],
                 wind_field: [[0.0; 4]; stw_wind::ROWS],
-                snow_depth_m: 0.0,
+                snow_share: 0.0,
                 doy: 177.0,
             });
             gpu.queue.submit([]);

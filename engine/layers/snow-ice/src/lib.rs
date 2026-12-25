@@ -46,6 +46,16 @@ pub fn albedo(age_days: f32) -> [f32; 3] {
     std::array::from_fn(|c| ALBEDO_FRESH[c] + (ALBEDO_AGED[c] - ALBEDO_FRESH[c]) * f)
 }
 
+/// New snow (m) that whitens 63% of bare ground.
+pub const STORM_COVER_M: f32 = 0.028;
+
+/// Share of the ground under snow: the measured share of the 1 km cell, and `storm_m` of new snow
+/// on what was bare. What the ground draws on average (CPU twin of `share` in snow.slang), for
+/// every layer that lights or mirrors the snow instead of drawing it.
+pub fn ground_share(f_ground: f32, storm_m: f32) -> f32 {
+    1.0 - (1.0 - f_ground) * (-storm_m / STORM_COVER_M).exp()
+}
+
 /// Half width of the cover threshold transition (in units of the cell's ground fraction).
 pub const THRESHOLD_HALF_WIDTH: f32 = 0.04;
 /// Shedding (snow-ice-0002): on slopes from `SLOPE_START_DEG` to `SLOPE_FULL_DEG` the expected

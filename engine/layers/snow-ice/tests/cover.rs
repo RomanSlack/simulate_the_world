@@ -91,3 +91,21 @@ fn overhangs_hold_no_snow() {
     let c80 = 80f32.to_radians().cos();
     assert!((cover_fine(1.0, 0.0, 0.0, c80) - (1.0 - SHED)).abs() < 1e-3);
 }
+
+/// Trees and lakes read the ground's own share: nothing is added without a storm, a storm only
+/// whitens what was bare, and the shader's storm uses the same depth scale.
+#[test]
+fn the_share_others_read_is_the_grounds() {
+    use stw_snow_ice::{STORM_COVER_M, ground_share};
+    for f in [0.0f32, 0.37, 0.8, 1.0] {
+        assert!((ground_share(f, 0.0) - f).abs() < 1e-6);
+        let mut last = f;
+        for mm in 1..200 {
+            let s = ground_share(f, mm as f32 * 1e-3);
+            assert!(s >= last && s <= 1.0);
+            last = s;
+        }
+        assert!(last > 0.99);
+    }
+    assert!(include_str!("../shaders/snow.slang").contains(&format!("exp(-h / {STORM_COVER_M})")));
+}
