@@ -176,14 +176,14 @@ fn texture_keeps_the_mean_and_the_contrast() {
 #[test]
 fn skyline_matches_crowns_on_a_ridge() {
     let mut rng = crowns::Rng(99);
-    let bend = 400.0f64;
+    let bend = 80.0f64;
     for (f, cover) in [(SPRUCE, 0.3f32), (OAK, 0.6)] {
         let (r, b, hc) = (f.r as f64, f.b as f64, f.hc as f64);
         let lam = -(1.0 - cover as f64).ln() / (std::f64::consts::PI * r * r);
         let reach = (2.0 * bend * (hc + b)).sqrt() + 1.0;
         let width = 3000.0;
         let list: Vec<(f64, f64)> = (0..(lam * width * 2.0 * reach) as usize).map(|_| (rng.f() * width, (rng.f() * 2.0 - 1.0) * reach)).collect();
-        for z in [0.0f64, 0.3, 0.6, 0.85] {
+        for z in [0.3f64, 0.75, 0.85, 0.92, 0.97] {
             let h = z * (hc + b);
             let rays = 1500;
             let hit = (0..rays).filter(|i| {
@@ -197,6 +197,98 @@ fn skyline_matches_crowns_on_a_ridge() {
             eprintln!("skyline cover {cover} height {h:.1} m: {got:.3} for {hit:.3}");
             assert!((got - hit).abs() < 0.07, "{got} for {hit}");
         }
-        assert_eq!(veg_skyline(cover, f, f.hc + f.b + 0.1, 400.0), 0.0);
+        assert_eq!(veg_skyline(cover, f, f.hc + f.b + 0.1, bend as f32), 0.0);
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Case {
+    form: [f32; 4],
+    v: [f32; 4],
+    l: [f32; 4],
+    n: [f32; 4],
+}
+
+/// Needs a GPU: run under `tools/gpu-lock --shared`. `STW_SKIP_GPU=1` skips it.
+#[test]
+fn gpu_matches_cpu() {
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
+        eprintln!("STW_SKIP_GPU=1: GPU parity test skipped");
+        return;
+    }
+    let mut rng = crowns::Rng(5);
+    let mut u = |a: f32, b: f32| a + (b - a) * rng.f() as f32;
+    let mut cases = Vec::new();
+    while cases.len() < 4096 {
+        let n = dir(u(0.0, 45.0), u(0.0, 360.0));
+        let (v, l) = (dir(u(0.0, 120.0), u(0.0, 360.0)), dir(u(0.0, 85.0), u(0.0, 360.0)));
+        let f = [OAK, SPRUCE, TUFT][cases.len() % 3];
+        if v.dot(n) > 0.03 {
+            cases.push(Case { form: [f.r, f.b, f.hc, u(0.0, 0.95)], v: v.extend(u(0.0, 0.95)).into(), l: l.extend(u(-2.0, 2.0)).into(), n: n.extend(u(0.0, f.hc + f.b)).into() });
+        }
+    }
+    let gpu = stw_render_core::GpuContext::headless().expect("gpu");
+    let got = probe(&gpu, &cases);
+    let mut worst = 0.0f32;
+    for (c, g) in cases.iter().zip(got.chunks(4)) {
+        let f = VegForm { r: c.form[0], b: c.form[1], hc: c.form[2] };
+        let xyz = |a: [f32; 4]| Vec3::new(a[0], a[1], a[2]);
+        let (v, l, n) = (xyz(c.v), xyz(c.l), xyz(c.n));
+        let w = veg_view(c.form[3], f, v, l, n, UP);
+        let cs = 0.954f32;
+        let at_ref = veg_view(c.form[3], f, UP, Vec3::new((1.0 - cs * cs).sqrt(), 0.0, cs), UP, UP);
+        let alb = Vec3::new(0.050, 0.046, 0.025);
+        let m = veg_unshadow(alb, forest(), &at_ref, cs, 0.8, 0.01, 0.6);
+        let lt = VegLight { sun: Vec3::new(1.0, 0.96, 0.90), sky: Vec3::new(0.10, 0.15, 0.24) };
+        let p = veg_pixel(&w, &veg_terms(&w, lt, l, n, UP, alb), &m);
+        let want = [
+            [w.gv, w.kg, w.dg, w.crown_lit],
+            [w.kc_dir, w.kc_tr, w.kc_sky, w.area / (f.r * f.r)],
+            [p.mean.x, p.mean.y, p.mean.z, p.share],
+            [p.shade.y, veg_lit_share(p.share, c.v[3], c.l[3]), veg_skyline(c.form[3], f, c.n[3], 80.0), 0.0],
+        ];
+        let have = [g[0], [g[1][0], g[1][1], g[1][2], g[1][3] / (f.r * f.r)], g[2], [g[3][1], g[3][2], g[3][3], 0.0]];
+        for (a, b) in want.iter().flatten().zip(have.iter().flatten()) {
+            assert!(b.is_finite(), "{:?}", g);
+            worst = worst.max((a - b).abs());
+        }
+    }
+    eprintln!("GPU against CPU over 4096 stands: worst difference {worst:e}");
+    assert!(worst < 4e-3, "{worst}");
+}
+
+fn probe(gpu: &stw_render_core::GpuContext, cases: &[Case]) -> Vec<[f32; 4]> {
+    use wgpu::BufferUsages as B;
+    let dev = &gpu.device;
+    let module = gpu.shader_module("veg_probe", stw_materials::VEG_PROBE_SPIRV);
+    let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("veg_probe"),
+        layout: None,
+        module: &module,
+        entry_point: Some("veg_probe_main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let size = (cases.len() * 64) as u64;
+    let buf = |usage| dev.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
+    let (input, out, read) = (buf(B::STORAGE | B::COPY_DST), buf(B::STORAGE | B::COPY_SRC), buf(B::MAP_READ | B::COPY_DST));
+    gpu.queue.write_buffer(&input, 0, bytemuck::cast_slice(cases));
+    let bind = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: input.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() }],
+    });
+    let mut enc = dev.create_command_encoder(&Default::default());
+    {
+        let mut p = enc.begin_compute_pass(&Default::default());
+        p.set_pipeline(&pipeline);
+        p.set_bind_group(0, &bind, &[]);
+        p.dispatch_workgroups((cases.len() as u32).div_ceil(64), 1, 1);
+    }
+    enc.copy_buffer_to_buffer(&out, 0, &read, 0, size);
+    gpu.queue.submit([enc.finish()]);
+    read.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+    let _ = dev.poll(wgpu::PollType::wait_indefinitely());
+    bytemuck::cast_slice(&read.slice(..).get_mapped_range().expect("mapped")).to_vec()
 }
