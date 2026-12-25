@@ -791,7 +791,11 @@ bool visible_node(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev, b
         if (ev.fs2 != INVALID) page_used[ev.fs2] = sp.q.y;
         if (ev.fpreq)
             page_request(ev.preq_rec);
-        if (cslot != INVALID && !stale && baked < ev.nb_res)
+        // card-parity: asked every frame until the tile is there. Clusters that miss or are
+        // stale come first: a request for a tile alone leaves the second half of the list free.
+        uint asked;
+        InterlockedAdd(counters[C_REQ], 0u, asked);
+        if (cslot != INVALID && !stale && baked < ev.nb_res && asked < sp.caps.y / 2u)
             request(face, C, i, j, ev.P, 1u, ev.cell_m, ev.nb_res);
     }
     uint k;

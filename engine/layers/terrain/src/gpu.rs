@@ -50,8 +50,9 @@ pub const FINE_PX: f32 = 1.0;
 /// target, not a storage texture: rg8unorm storage needs an adapter-specific feature.
 pub const NTILES: ResourceId = ResourceId::Shared("terrain.ntiles");
 pub const NTILE_SIDE: u32 = 33;
-/// 16,384 tiles: a 4,224 px square, 35.7 MB.
-pub const NTILE_COLS: u32 = 128;
+/// 50,176 tiles: a 7,392 px square, 109 MB. 16,384 (35.7 MB) were short by about 20,700 at
+/// vv014, where 43,395 clusters are drawn (card-parity, 2026-12-25).
+pub const NTILE_COLS: u32 = 224;
 pub const NO_TILE: u32 = u32::MAX;
 pub const NTILE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
 pub const DRAW_UNIFORMS: ResourceId = ResourceId::Shared("terrain.draw_uniforms");

@@ -74,8 +74,8 @@ struct SlotInfo
 // component is the rest of the unit length (a heightfield's normal stays in the upper
 // half-space), so bilinear filtering works.
 static const uint TILE_SIDE = 33u;
-static const uint TILE_COLS = 128u;
-static const float TILE_ATLAS = 4224.0; // TILE_SIDE x TILE_COLS
+static const uint TILE_COLS = 224u;
+static const float TILE_ATLAS = 7392.0; // TILE_SIDE x TILE_COLS
 static const uint NO_TILE = 0xffffffffu;
 
 struct GenParams

@@ -1151,12 +1151,14 @@ impl TerrainGpu {
                     let nb_req = ((r[0] >> 25) & 3) as u8;
                     let cell_m = f32::from_bits(r[3]) as f64;
                     let gs = self.gsel.as_mut().unwrap();
+                    let mut fresh = false;
                     let slot = match gs.resident.get(&key) {
                         Some(s) if gs.slot_page[s as usize] >= p_req && gs.slot_nb[s as usize] >= nb_req => continue,
                         Some(s) => s,
                         None => match gs.alloc(key, frame) {
                             Some(s) => {
                                 allocs += 1;
+                                fresh = true;
                                 s
                             }
                             None => break 'req,
@@ -1189,22 +1191,26 @@ impl TerrainGpu {
                         nb += 1;
                     }
                     let gs = self.gsel.as_mut().unwrap();
+                    let tile_only = gs.slot_page[slot as usize] == pk.level && !fresh;
                     gs.slot_page[slot as usize] = pk.level;
                     // a tile for drawn clusters only (selection asks with nb_req > 0) or one that has
-                    // one; without a tile to be had the levels are recorded anyway (vertex normals
-                    // then) so selection does not ask again
+                    // one; without a tile to be had it records none, so a drawn cluster asks until it has
+                    // one (card-parity: before, arrival order decided for good which clusters had tiles)
                     let mut tile = gs.slot_tile[slot as usize];
                     let mut from = None;
                     if nb > 0 && tile == NO_TILE && nb_req > 0 {
                         (tile, from) = gs.take_tile(slot).unwrap_or((NO_TILE, None));
                         out.tiles_short += (tile == NO_TILE) as u32;
+                        if tile == NO_TILE && tile_only {
+                            continue; // nothing to generate until a tile is free
+                        }
                     } else if nb == 0 && tile != NO_TILE {
                         gs.tile_free.push(tile);
                         gs.tile_owner[tile as usize] = INVALID;
                         tile = NO_TILE;
                     }
                     gs.slot_tile[slot as usize] = tile;
-                    if tile == NO_TILE && nb_req == 0 {
+                    if tile == NO_TILE {
                         nb = 0;
                     }
                     gs.slot_nb[slot as usize] = nb;
