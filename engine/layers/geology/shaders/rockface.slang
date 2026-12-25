@@ -302,7 +302,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         rf_level(2u, L, qj, N, pal, x, t);
         // the network has blocks of 1.6 m: these ragged ones join it close up, where its steps fade
         float k = net && !stone ? w05 : 1.0;
-        if (net && !stone) { t.tone /= 0.93; t.varnish -= 0.5 * 0.115; } // their means are in the constants above
+        if (net && !stone) { t.tone /= 0.986; t.varnish -= 0.5 * 0.115; } // their measured means are in the constants above
         s.tilt = lerp(s.tilt, t.tilt, k); s.nf = lerp(s.nf, t.nf, k); s.tone = lerp(s.tone, t.tone, k); s.shade = lerp(s.shade, t.shade, k);
         s.iron = lerp(s.iron, t.iron, k); s.varnish = lerp(s.varnish, t.varnish, k); s.edge_wet = lerp(s.edge_wet, t.edge_wet, k); s.shatter = lerp(s.shatter, t.shatter, k);
     }

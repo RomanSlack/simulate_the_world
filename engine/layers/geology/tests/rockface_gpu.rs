@@ -88,7 +88,8 @@ fn edge_direction_points_at_the_edge() {
 }
 
 /// A wall drawn with the joint network keeps its mean reflectance and sun share from 5 cm to 30 m a
-/// pixel, and shows no contrast that finer pixels average out (ADR 0010).
+/// pixel. From 0.8 m on it shows no contrast that finer pixels average out (ADR 0010); nearer it does,
+/// on purpose: a step drawn by shading alone fades close up (`jn_far`).
 #[test]
 fn far_view_is_the_mean_of_the_near_view() {
     if skip() {
@@ -105,7 +106,7 @@ fn far_view_is_the_mean_of_the_near_view() {
         for (k, name) in ["refl", "sun", "g/r"].iter().enumerate() {
             let ((m, s), (mn, sn)) = (stat(&far, k), stat(&near, k));
             eprintln!("fp {fp:5} m {name:4}: far {m:.3} +- {s:.3}   mean of 12 x 12 finer {mn:.3} +- {sn:.3}");
-            if (m / mn - 1.0).abs() > 0.08 || s > 1.5 * sn + 0.02 {
+            if (m / mn - 1.0).abs() > 0.08 || fp > 0.5 && s > 1.5 * sn + 0.02 {
                 bad.push(format!("fp {fp} {name}"));
             }
         }
