@@ -483,3 +483,7 @@ cracks still land on steep soil, and there is no talus at the foot of the walls.
 ### 2026-12-25, published frame textures (doc-core, docs only)
 
 `gpu::NORMAL` and `gpu::SNOW_BED` are now under Outputs, with encoding, users and what may not change (hard rule 6). The alpha of `terrain.normal` was given as always 1 on the ground; loose stones have carried 2/3 there since ADR 0112, and geology depends on it.
+
+### 2026-12-25, albedo atlas in BC7 (block-orbit, off by default)
+
+`STW_ALBEDO_BC7=1` stores the atlas in BC7 blocks (`src/bc7.rs`): 57.0 instead of 227.9 MB with the v6 sets, 16.6 instead of 66.6 with v5, by calculation. The same shader reads it. Error on land: 1.1 steps of 255 in the mean on level 11 (99 %: 9), 0.4 on level 16 (99 %: 2); coasts of the coarse levels are worse. Costs 5.9 CPU seconds at start for v6. No render has compared the two. Numbers, tiles used by height, glint table and the v6 file list: `docs/research/block-orbit-2026-12-25.md`.

@@ -66,6 +66,9 @@ difference): `gallery/2026-12-25/block-orbit-01-atlas-bc7-data.jpg`.
 Encoding takes 5.9 CPU seconds for v6 and 1.4 for v5 (one core, pod 3), spread over the thread pool
 at start and at each season change. If that hurts, the blocks belong in the page files.
 
+The upload runs without a validation error on an L40S with the v5 page set (test
+`the_device_takes_the_bc7_atlas`).
+
 **Off by default**, because no render has shown the pictures to be equal. Wanted: one pair from one
 binary at 1,000 km over a coast and one at 7,500 km.
 
