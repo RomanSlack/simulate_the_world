@@ -21,7 +21,7 @@ use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal,
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
-use crate::near::{CONIFERS, NearPlacement, SNAG, crown_dims};
+use crate::near::{CONIFERS, NearPlacement, SNAG, crown_dims, shader_h01};
 use crate::pass::FORM_STRIDE;
 use crate::{COVER_TABLE_N, GNOISE3_RMS, pixel_cover};
 
@@ -379,12 +379,13 @@ pub struct GpuMap {
 pub const MIN_BASE_M: f32 = -500.0;
 
 /// Packs one tree: base height (0.1 m, 16 bits), height (0.125 m), radius (0.02 m); jitter
-/// (8 + 8 bits), handover hash (8), variant (2), tint (3), species (3; 4 is a snag).
+/// (8 + 8 bits), handover hash (8), variant (2), tint (3, from the near tree's: shoots.slang `vt`),
+/// species (3; 4 is a snag).
 pub fn pack(t: &MapTree) -> [u32; 2] {
     let q = |v: f32, s: f32, m: u32| ((v / s).round().max(0.0) as u32).min(m);
     [
         q(t.ground - MIN_BASE_M, 0.1, 65_535) | q(t.height_m, 0.125, 255).max(1) << 16 | q(t.radius_m, 0.02, 255).max(1) << 24,
-        t.jit[0] as u32 | (t.jit[1] as u32) << 8 | (t.fade as u32) << 16 | (t.variant as u32 | (t.hash & 7) << 2) << 24 | (t.species as u32) << 29,
+        t.jit[0] as u32 | (t.jit[1] as u32) << 8 | (t.fade as u32) << 16 | (t.variant as u32 | ((shader_h01(t.hash ^ 0x9a21) * 8.0) as u32) << 2) << 24 | (t.species as u32) << 29,
     ]
 }
 
@@ -437,6 +438,23 @@ mod tests {
         assert!(((w[0] >> 16 & 255) as f32 * 0.125 - t.height_m).abs() < 0.07);
         assert!(((w[0] >> 24) as f32 * 0.02 - t.radius_m).abs() < 0.011);
         assert_eq!((w[1] & 255, w[1] >> 8 & 255, w[1] >> 16 & 255, w[1] >> 29), (7, 250, 201, 3));
+    }
+
+    /// A tree is as bright as a spire as it is close by (rule 4): shoots.slang's `vt` against the
+    /// tint of the spires. They came from different bits of the hash.
+    #[test]
+    fn a_tree_keeps_its_tone() {
+        let t = MapTree { ci: 1, cj: 2, jit: [7, 250], height_m: 17.3, radius_m: 1.46, species: 3, variant: 1, fade: 201, hash: 0, ground: 2_345.67 };
+        let mut mean = 0.0;
+        for k in 0..4_000u32 {
+            let hash = pcg3d([k, 1, 2])[0];
+            let near = shader_h01(hash ^ 0x9a21);
+            let far = (pack(&MapTree { hash, ..t })[1] >> 26 & 7) as f32;
+            assert!((near * 8.0 - far - 0.5).abs() <= 0.501, "tree {hash:x}: {near} near, {far} of 8 far");
+            mean += (0.72 + 0.08 * far) / 4_000.0;
+        }
+        assert!((mean - 1.0).abs() < 0.02, "{mean}");
+        assert!(include_str!("../shaders/shoots.slang").contains("vt = h01(iseed ^ 0x9a21u)"));
     }
 
     #[test]

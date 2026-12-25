@@ -269,7 +269,7 @@ fn shader_hash(mut x: u32) -> u32 {
     x
 }
 
-fn shader_h01(x: u32) -> f32 {
+pub(crate) fn shader_h01(x: u32) -> f32 {
     (shader_hash(x) >> 8) as f32 / 16_777_216.0
 }
 
