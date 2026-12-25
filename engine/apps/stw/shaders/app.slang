@@ -28,7 +28,7 @@ struct ResolveParams
     float4 sun;             // xyz: unit direction to the sun terrain shades with
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
     float4 sky_w;           // rgb: terrain's sky weight K
-    float4 camera;          // xyz: camera ECEF (f32)
+    float4 camera;          // xyz: camera ECEF (f32); w: 1 keeps the ribs bare (STW_RIB_SCRUB=0)
     float4 substrate;       // local camera ECEF, study strength
     float4 micro;           // x: 2 coarse talus, 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
@@ -295,6 +295,16 @@ float3 mineral_sun(float3 n, float3 eye, float rough, float3 diffuse)
     float vis = .5 / max(.0001, nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2));
     float F = .04 + .96 * pow(1.0 - saturate(dot(eye, h)), 5.0);
     return nl * F * (a2 * vis / (q * q) - diffuse);
+}
+
+// How far scrub closes over the rock at camera-relative p (ADR 0120): the height line of
+// geology.rock's rib_scrub without its ragged edge.
+float scrub_line(float3 p)
+{
+    float3 x = rp.camera.xyz + p;
+    float3 up = normalize(float3(x.xy, x.z * 1.00673950)); // geodetic
+    float h = length(x.xy) * length(up.xy) + x.z * up.z - 6378137.0 * sqrt(1.0 - 0.00669437999 * up.z * up.z);
+    return rp.camera.w > 0.5 ? 0.0 : 1.0 - smoothstep(2170.0, 2380.0, h);
 }
 
 // The terrain bridge denominator must keep its original lighting. Only
@@ -614,9 +624,25 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // the pockets between the rocks hold duff and dry grass.
             // Weighted by the bilinear rock share: the rest class is per 38 m cell and showed as squares.
             mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
+            // Below the scrub line (ADR 0120) it is brush, not duff: the texel's paleness and tan are the
+            // rock's, so greener with the rock share, and as dark as brush where a bush is a few pixels.
+            float low = scrub_line(p);
+            float weathered = 1.0;
+            if (low > 0.0)
+            {
+                float3 yw = float3(.2126, .7152, .0722);
+                float near_rock = smoothstep(.02, .20, rk.y);
+                float3 brush = lerp(rho, float3(.80, 1.06, .37) * dot(rho, yw), .60 * near_rock);
+                float cap = min(1.0, .072 / max(dot(brush, yw), 1e-4));
+                brush *= lerp(1.0, cap, near_rock * lerp(.5, 1.0, smoothstep(.25, .55, footprint)));
+                mix.a_rest = lerp(mix.a_rest, brush, low);
+                // Class 0 rock is the unpinned p95 end member, 1.23x the photo (rock_unmix.slang).
+                weathered = mix.stand_on_rock ? 1.0 : lerp(1.0, .81, low);
+            }
             float f = mix.f;
             uint lith = mix.lith;
-            c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            // den * a_rock, not c * min(a_rock / rho, 8): over dark plants the cap cut blue first, lime rock.
+            c_rock = mean_cover ? ground : den * mix.a_rock * weathered;
             // Diagnostic for residual slope darkening in the measured reflectance.
             // Only lift the exposed fraction, retaining within-face variation.
             if (rp.rock.w > 0.0 && mean_cover && lith == 2u && rp.micro.x > 1.5)
