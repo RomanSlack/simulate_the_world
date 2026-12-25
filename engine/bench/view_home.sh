@@ -13,7 +13,7 @@ one() {
   tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $FULL "$@" > "$OUT/raw/$n/log.txt" 2>&1
   grep -q "wgpu error" "$OUT/raw/$n/log.txt" && { echo "FAIL (wgpu) $n"; return; }
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" 2>/dev/null \
-    && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n" || echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"
+    && echo "ok $n" || echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"
 }
 par() { while [ "$(jobs -rp | wc -l)" -ge ${JOBS:-1} ]; do wait -n; done; }
 for v in $VIEWS; do case $v in
