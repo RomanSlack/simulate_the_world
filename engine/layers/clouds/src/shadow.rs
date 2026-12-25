@@ -70,7 +70,8 @@ const PARTS: u32 = 4;
 const FAST_SCALE: u32 = 4;
 const FAST_ROWS: u32 = SIZE / (FAST_SCALE * FAST_SCALE);
 
-fn accelerated(dt: f64, was_fast: bool) -> bool {
+/// Whether the cloud clock moves fast (`dt` seconds since the last frame), with hysteresis.
+pub(crate) fn accelerated(dt: f64, was_fast: bool) -> bool {
     dt.abs() > if was_fast { 0.1 } else { 0.25 }
 }
 
@@ -496,6 +497,8 @@ mod mapping_tests {
         assert_eq!(super::FAST_ROWS * super::SIZE, (super::SIZE / super::FAST_SCALE).pow(2));
         assert!(!super::accelerated(1.0 / 30.0, false));
         assert!(super::accelerated(2.4, false));
+        // 60x at 100 fps: also switches off the density clipmap (pass.rs).
+        assert!(super::accelerated(0.6, false));
         assert!(super::accelerated(0.2, true));
         assert!(!super::accelerated(0.2, false));
         assert!(!super::accelerated(0.04, true));
