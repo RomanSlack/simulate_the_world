@@ -107,3 +107,8 @@
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
 - `view-ridge-07-rock-bushes.jpg`: Olympus from the air, before and after: small dark olive bushes in the joints and hollows of the bare quartzite. Still too round and too few against the photo. Live engine, RTX 4090.
 - `grass-16-far-rim.jpg`: live engine, owner-lowsun and owner. Far tufts lit as if each saw the whole sun, against far tufts with the same stand shade as the canopy under them: the pale rim at the end of the field is gone.
+- `flowers-04-cloud-shade.jpg`: red and orange forbs on the bench in cloud shade on 25 June, without and with flowers
+- `flowers-05-owner-shade.jpg`: the owner view in cloud shade without and with flowers: the far tint no longer reddens the horizon
+- `herbs-01-albion-before-after.jpg`: live engine, Albion Basin 19 July, before (tip of 00:30) and with measured forbs: more geranium, lupine in whorls, paintbrush; `--warm 120`, RTX 4090 pod, lane col-herbs at 5a3f4fc4.
+- `herbs-02-lowsun-before-after.jpg`: live engine, owner-lowsun pose, same two builds: shorter tufts with silver heads, more bare soil near by.
+- `herbs-03-steppe-ground.jpg`: live engine, owner pose looking down 35 degrees, 25 June: bluebunch, Sandberg bluegrass, ricegrass and needle-and-thread at measured size and density.
