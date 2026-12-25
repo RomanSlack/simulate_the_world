@@ -113,7 +113,7 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
     // Old stems furrow black from the ground up.
     float top = (0.55 + 1.7 * age * age) * saturate(r / 0.10);
     float foot = saturate((top - z) / max(0.6 * top, 0.05) + 0.7 * n1 + 0.25 * n2);
-    foot *= smoothstep(1.25 * top, 0.7 * top, z);
+    foot *= 1.0 - smoothstep(0.7 * top, 1.25 * top, z);
     relief += foot * (0.004 * n1 + 0.003 * n2);
     dark = max(dark, 0.9 * foot);
     float3 black = float3(0.045, 0.040, 0.034) * (1.0 + 0.5 * n2);

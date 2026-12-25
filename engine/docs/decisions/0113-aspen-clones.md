@@ -23,7 +23,7 @@ Every distance has to show the same groves.
    Leaves turn and fall one by one. Neighbouring clones differ by up to 18 days.
 3. **Near** (inside 3 km): instanced stems on the single-leaf crowns of ADR 0094, one straight
    leader, white bark drawn by `shaders/aspen.slang`. A stem's appearance seed carries its
-   clone's low 16 trait bits. Beyond 350 m a grove shows the share 350/d of its stems, each
+   clone's low 16 trait bits. Beyond 230 m a grove shows the share 230/d of its stems, each
    wider by the inverse root, so cover holds while the count stays bounded.
 4. **Far**: the stand shader evaluates the same clones per pixel, sets the June canopy albedo
    inside groves and applies the season. From 240 to 700 m it also closes the canopy behind the

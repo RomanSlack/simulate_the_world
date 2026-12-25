@@ -82,7 +82,7 @@ pub const MAPLE_COVER: f64 = 0.06;
 /// Distance (m) within which every aspen stem is drawn. Beyond it a grove shows the share
 /// [`clone_keep`] of its stems, each wider (pass.rs). The camera is at most
 /// [`ANCHOR_REACH_M`] from the centre of a placement.
-pub const CLONE_THIN_M: f64 = 350.0;
+pub const CLONE_THIN_M: f64 = 230.0;
 pub const ANCHOR_REACH_M: f64 = 460.0;
 
 pub fn clone_keep(distance_m: f64) -> f32 {

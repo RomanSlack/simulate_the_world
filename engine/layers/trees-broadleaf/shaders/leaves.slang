@@ -113,6 +113,9 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float height = a.crown_c.w * scale;
     float px = height / (max(length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)), 0.5) * fr.sun.w);
     float want = fr.leaf.x * px * px;
+    // Most of an aspen's height is bare stem: count leaves by the crown's own pixels (pass.rs).
+    if (uint(a.crown_r.w) == SP_ASPEN)
+        want *= min(5.0 * a.crown_r.x * a.crown_r.z / (a.crown_c.w * a.crown_c.w), 1.0);
     if (fr.leaf.y > 0.0)
         want = full * s.refl.w * s.refl.w / (fr.leaf.y * fr.leaf.y);
     float k = clamp(want, min(24.0, full), full);

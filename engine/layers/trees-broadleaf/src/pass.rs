@@ -823,7 +823,9 @@ impl TreesBroadleaf {
                 };
                 let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
-                    leafy[first + level(LEAVES_PER_PX2 * (px * px) as f32)].push(inst);
+                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
+                    let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
+                    leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
                 }
                 if in_shadow(ecef, r) {
                     let blade = SPECIES[a.species as usize].blade_m;
