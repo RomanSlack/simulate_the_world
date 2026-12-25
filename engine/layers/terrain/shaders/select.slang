@@ -644,7 +644,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     // Below page resolution all four children use this same source page.
     r.anticipate = V >= MAX_PAGE_LEVEL && C < sp.q.x && dd < 16.0
         && r.cell_m * sp.p.x * g_inc > .91 * sp.p.y * dd;
-    r.preload = sp.ring.w > 0.0 && C < sp.q.x && (sp.ring.w > 1.5 || dd < NEAR_M)
+    r.preload = sp.ring.w > 0.0 && C < sp.q.x && dd < NEAR_M
         && r.cell_m * sp.p.x * g_inc > 0.90 * sp.p.y * dd;
     r.capped = want && C >= sp.q.x && C < sp.l6b.z;
     r.stat = 0u;
