@@ -41,14 +41,15 @@ bool sphere_exit(float3 b, float z, out float t)
     return true;
 }
 
-// Optical depth of layer l along b + t s, steps `part`, `part + PARTS`, ... of the march (the
+// Optical depth of layer l along b + t s, share `part` of PARTS of the march's steps (the
 // march of one texel is split over 3 x PARTS fragments: one fragment's chain of dependent
 // fetches is what limits the pass). The layer's height range comes from the range grid
 // (layer_range, fs_ranges). Only layer l's
-// extinction is integrated, so layers whose ranges overlap are not counted twice. The column
-// is refetched every REFETCH_M of path.
-static const float REFETCH_M = 2000.0;
-static const uint PARTS = 4u;
+// extinction is integrated, so layers whose ranges overlap are not counted twice. A share is
+// a run of at most 4 steps and reads the column at its middle.
+static const uint PART_COLS = 4u;
+static const uint PART_ROWS = 4u;
+static const uint PARTS = PART_COLS * PART_ROWS;
 // Probe heights per layer: at 7 deg sun 6 probes over 0.5 to 9 km are about 12 km of path
 // apart, under half the 28 km column grid.
 static const uint PROBES = 6u;
@@ -116,19 +117,15 @@ float layer_tau(float3 b, float3 s, uint2 px, uint l, uint part)
     if (t1 <= t0) return 0.0;
     uint steps = clamp(uint(ceil((t1 - t0) / sf.zr.w)), 4u, uint(sf.s.w));
     float dt = (t1 - t0) / float(steps);
-    uint every = max(1u, uint(REFETCH_M / dt));
+    uint k0 = part * steps / PARTS;
+    uint k1 = (part + 1u) * steps / PARTS;
+    if (k1 <= k0) return 0.0;
     float fp = sf.o0.w;
     float tau = 0.0;
-    uint fetched = part / every;
-    CloudCol col = cl_column(b + s * (t0 + (float(part) + 0.5) * dt));
-    for (uint k = part; k < steps; k += PARTS)
+    CloudCol col = cl_column(b + s * (t0 + 0.5 * float(k0 + k1) * dt));
+    for (uint k = k0; k < k1; k++)
     {
         float3 o = b + s * (t0 + (float(k) + 0.5) * dt);
-        if (k / every != fetched)
-        {
-            col = cl_column(o);
-            fetched = k / every;
-        }
         float icl;
         if (cl_pf(31u) != 0.0)
             tau += cl_upslope(col.L[0], o, cl_height(o), fp, icl) * dt;
@@ -152,16 +149,17 @@ VsOut vs_full(uint vid: SV_VulkanVertexID)
     return o;
 }
 
-// Pass 1: target (SIZE x PARTS) by (3 x rows of the slice); fragment x = texel x PARTS + part,
-// y = (row - first row) x 3 + layer. Writes that share of the optical depth.
+// Pass 1: target (SIZE x PART_COLS) by (3 x PART_ROWS x rows of the slice); fragment
+// x = texel x PART_COLS + part % PART_COLS, y = ((row - first row) x 3 + layer) x PART_ROWS
+// + part / PART_COLS. Writes that share of the optical depth.
 [shader("fragment")]
 float fs_partial(VsOut i) : SV_Target
 {
     uint2 q = uint2(i.pos.xy);
-    uint linear = (q.y / 3u) * (sf.rows.z * sf.rows.w) + q.x / PARTS;
+    uint linear = (q.y / (3u * PART_ROWS)) * (sf.rows.z * sf.rows.w) + q.x / PART_COLS;
     uint2 px = uint2(linear % sf.rows.z, sf.rows.x + linear / sf.rows.z);
     float3 b = sf.o0.xyz + float(px.x) * sf.du.xyz + float(px.y) * sf.dv.xyz;
-    return layer_tau(b, sf.s.xyz, px, q.y % 3u, q.x % PARTS);
+    return layer_tau(b, sf.s.xyz, px, (q.y / PART_ROWS) % 3u, (q.y % PART_ROWS) * PART_COLS + q.x % PART_COLS);
 }
 
 // Pass 0 (once per build): the layer ranges of every RANGE_CELL x RANGE_CELL cell, at the
@@ -184,10 +182,10 @@ float transmission(uint2 px)
 {
     uint width = sf.rows.z * sf.rows.w;
     uint linear = (px.y - sf.rows.x) * sf.rows.z + px.x;
-    uint2 origin = uint2((linear % width) * PARTS, (linear / width) * 3u);
+    uint2 origin = uint2((linear % width) * PART_COLS, (linear / width) * 3u * PART_ROWS);
     float tau = 0.0;
     for (uint k = 0u; k < 3u * PARTS; k++)
-        tau += partial_tau.Load(int3(origin + uint2(k % PARTS, k / PARTS), 0));
+        tau += partial_tau.Load(int3(origin + uint2(k % PART_COLS, k / PART_COLS), 0));
     return exp(-tau);
 }
 

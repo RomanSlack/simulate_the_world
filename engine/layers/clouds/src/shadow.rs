@@ -7,7 +7,8 @@
 //! for j) axis_v` parallel to the sun direction, so it is the cloud transmittance of direct sun
 //! for every receiver below cloud base on that line. Border texels are 1 (no cloud outside).
 //!
-//! A build marches the map into a private back texture over `SLICES` frames (rows in order);
+//! A build marches the map into a private back texture over `SLICES` frames (rows in order), or
+//! `CALM_FACTOR` times as many while the next map would hardly differ ([`calm`]);
 //! the frame after a build completes copies it to the published texture before
 //! `lighting.sun`, and [`SunMapping`] (read by the app for `SunFrame::cloud`) changes on the
 //! same frame. The published texture then dissolves from the previous map to the new one over
@@ -16,9 +17,9 @@
 //! published centre, the sun by more than `SUN_EPS_RAD`, or cloud time advanced. The first
 //! map (and the first after a teleport) is published `SLICES` + 1 frames after the start.
 //!
-//! Each frame's rows are marched in shares (3 layers x 4 interleaved shares of each march,
-//! one fragment each, into an `R32Float` scratch), then summed into the back texture: the
-//! pass time is set by the longest chain of dependent fetches in one fragment, not by the
+//! Each frame's rows are marched in shares (3 layers x 16 runs of at most 4 steps of each
+//! march, one fragment each, into a scratch), then summed into the back texture: the
+//! pass time is set by the longest chain of dependent fetches in one fragment more than by the
 //! number of texels (32 rows took 0.22 ms with one fragment per texel, 16 rows 0.17).
 
 use glam::DVec3;
@@ -47,6 +48,12 @@ const FADE_OUT_M: [f64; 2] = [200_000.0, 400_000.0];
 pub const SLICES: u32 = 64;
 pub const LOW_SUN_DEG: f64 = 20.0;
 pub const LOW_SUN_FACTOR: u32 = 4;
+/// Builds are this many times longer while the clouds and the camera hardly move ([`calm`]).
+const CALM_FACTOR: u32 = 4;
+/// Longest calm build in cloud time (s): 10 m/s of wind move the shadows by half a texel.
+const CALM_BUILD_S: f64 = 5.0;
+/// Frames in which the dissolve goes once over the published map (a strip of it per frame).
+const FADE_STRIPS: u32 = 4;
 /// Most march steps per cloud layer, and the longest step (m): a 3 km cumulus layer is
 /// about 20 steps at 64 deg sun and the cap (about 10 km of path) below 15 deg.
 pub const STEPS: u32 = 64;
@@ -55,7 +62,7 @@ pub const MAX_STEP_M: f64 = 150.0;
 pub const FP_TEXELS: f64 = 1.0;
 const SUN_EPS_RAD: f64 = 0.1 * std::f64::consts::PI / 180.0;
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
-const PARTIAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+const PARTIAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 const RANGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// Cell of the layer-range grid, texels (shadow.slang `RANGE_CELL`).
 const RANGE_CELL: u32 = 8;
@@ -63,10 +70,11 @@ const RANGE_CELL: u32 = 8;
 /// with the sun high, 16 at low sun.
 const CATCH_UP: u32 = 16;
 const UNIFORM_STRIDE: u64 = 256;
-/// Fragments per texel in the first pass: 3 layers (rows) x `PARTS` interleaved shares of
-/// each march (columns; shadow.slang `PARTS`). One fragment's chain of dependent fetches sets
-/// the pass time.
-const PARTS: u32 = 4;
+/// Fragments per texel in the first pass: 3 layers x 16 shares of each march, `PART_COLS`
+/// across and `PART_ROWS` down per layer (shadow.slang, same names). One fragment's chain of
+/// dependent fetches sets the pass time.
+const PART_COLS: u32 = 4;
+const PART_ROWS: u32 = 4;
 // During accelerated weather pack four quarter-width rows across the
 // scratch target. The public map and its sun-space extent stay unchanged.
 const FAST_SCALE: u32 = 4;
@@ -74,6 +82,14 @@ const FAST_ROWS: u32 = SIZE / (FAST_SCALE * FAST_SCALE);
 
 fn accelerated(dt: f64, was_fast: bool) -> bool {
     dt.abs() > if was_fast { 0.1 } else { 0.25 }
+}
+
+/// Whether a build of `frames` frames from here may take its time: the cloud clock advances by
+/// `dt` (s) and the camera by `travel_m` per frame, over a map `half_m` in half-width. The map in
+/// use is up to two builds old, in which the camera may cross 1/16 of the half-width.
+fn calm(frames: u32, dt: f64, travel_m: f64, half_m: f64) -> bool {
+    let n = f64::from(frames);
+    n * dt.abs() <= CALM_BUILD_S && 2.0 * n * travel_m <= half_m / 16.0
 }
 
 /// Placement of the published map (ADR 0037): u along `axis_u`, v along `axis_v`, square of
@@ -127,7 +143,7 @@ fn remap(prev: &SunMapping, next: &SunMapping, pivot: DVec3) -> [[f64; 3]; 2] {
     })
 }
 
-/// Build settings (defaults: the consts above; `STW_SHADOW=dt=M,fp=X,slices=N,steps=N`
+/// Build settings (defaults: the consts above; `STW_SHADOW=dt=M,fp=X,slices=N,steps=N,calm=N,strips=N`
 /// overrides them for experiments, fp as a multiple of the texel).
 #[derive(Clone, Copy, Debug)]
 pub struct ShadowSettings {
@@ -135,11 +151,13 @@ pub struct ShadowSettings {
     pub fp_texels: f64,
     pub slices: u32,
     pub steps: u32,
+    pub calm: u32,
+    pub strips: u32,
 }
 
 impl Default for ShadowSettings {
     fn default() -> Self {
-        let mut s = ShadowSettings { max_step_m: MAX_STEP_M, fp_texels: FP_TEXELS, slices: SLICES, steps: STEPS };
+        let mut s = ShadowSettings { max_step_m: MAX_STEP_M, fp_texels: FP_TEXELS, slices: SLICES, steps: STEPS, calm: CALM_FACTOR, strips: FADE_STRIPS };
         if let Ok(spec) = std::env::var("STW_SHADOW") {
             for kv in spec.split(',').filter(|x| !x.trim().is_empty()) {
                 let (k, v) = kv.split_once('=').unwrap_or_else(|| panic!("STW_SHADOW: {kv:?} is not key=value"));
@@ -149,6 +167,8 @@ impl Default for ShadowSettings {
                     "fp" => s.fp_texels = f,
                     "slices" => s.slices = f as u32,
                     "steps" => s.steps = f as u32,
+                    "calm" => s.calm = f as u32,
+                    "strips" => s.strips = f as u32,
                     x => panic!("STW_SHADOW: unknown key {x:?}"),
                 }
             }
@@ -171,7 +191,7 @@ pub struct ShadowPass {
     uniform: wgpu::Buffer,
     back: wgpu::Texture,
     back_view: wgpu::TextureView,
-    /// Optical-depth shares of one slice: SIZE x PARTS by 3 x SIZE / slices, `R32Float`.
+    /// Optical-depth shares of one slice: SIZE x PART_COLS by 3 x PART_ROWS x rows.
     partial_view: wgpu::TextureView,
     resolve_bind: wgpu::BindGroup,
     bind: Option<wgpu::BindGroup>,
@@ -187,6 +207,7 @@ pub struct ShadowPass {
     /// The maps the published texture dissolves between.
     fade_maps: [wgpu::Texture; 2],
     last_time: f64,
+    last_camera: DVec3,
     fast: bool,
     /// `CloudState::field_gen` the bind groups were made for.
     field_gen: u64,
@@ -320,7 +341,7 @@ impl ShadowPass {
         let back_view = back.create_view(&Default::default());
         let partial = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("clouds.shadow_partial"),
-            size: wgpu::Extent3d { width: SIZE * PARTS, height: 3 * (SIZE / settings.slices).max(FAST_ROWS), depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: SIZE * PART_COLS, height: 3 * PART_ROWS * (SIZE / settings.slices).max(FAST_ROWS), depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -406,6 +427,7 @@ impl ShadowPass {
             field_gen: 0,
             published: None,
             last_time: 0.0,
+            last_camera: DVec3::ZERO,
             fast: false,
         }
     }
@@ -464,7 +486,11 @@ impl Pass for ShadowPass {
         if let (Some(fade), Some(p)) = (self.fade.as_mut(), self.published.as_ref()) {
             fade.frame += 1;
             let [pu, pv] = remap(&fade.prev, &p.map, placement(f.camera_ecef, None).0);
-            let w = f64::from(fade.frame) / f64::from(fade.frames);
+            // The whole map on its first frame (its placement is new), then a strip per frame.
+            // The last round of strips is the new map alone.
+            let strips = self.settings.strips.clamp(1, fade.frames);
+            let w = f64::from((fade.frame + strips - 1).min(fade.frames)) / f64::from(fade.frames);
+            let (y0, rows) = if fade.frame == 1 { (0, SIZE) } else { (fade.frame % strips * (SIZE / strips), SIZE / strips) };
             let u: [[f32; 4]; 2] = [[pu[0], pu[1], pu[2], w].map(|x| x as f32), [pv[0], pv[1], pv[2], 0.0].map(|x| x as f32)];
             ctx.gpu.queue.write_buffer(&self.fade_uniform, 0, bytemuck::bytes_of(&u));
             let view = ctx.resources.texture(SUN_TRANSMITTANCE).create_view(&Default::default());
@@ -483,6 +509,7 @@ impl Pass for ShadowPass {
             });
             pass.set_pipeline(&self.fade_pipeline);
             pass.set_bind_group(0, &self.fade_bind, &[]);
+            pass.set_scissor_rect(0, y0, SIZE, rows);
             pass.draw(0..3, 0..1);
             drop(pass);
             if fade.frame >= fade.frames {
@@ -490,7 +517,10 @@ impl Pass for ShadowPass {
             }
         }
         // Never mix weather times from different rows in a fast replay.
-        let fast = accelerated(f.seconds_since_snapshot - self.last_time, self.fast);
+        let dt = f.seconds_since_snapshot - self.last_time;
+        let travel = (f.camera_ecef - self.last_camera).length();
+        self.last_camera = f.camera_ecef;
+        let fast = accelerated(dt, self.fast);
         self.last_time = f.seconds_since_snapshot;
         if fast != self.fast {
             self.build = None;
@@ -503,10 +533,17 @@ impl Pass for ShadowPass {
         if self.build.is_none() && self.needs_build(f.camera_ecef, sun, f.seconds_since_snapshot) {
             let (la, lo, _) = WGS84.ecef_to_geodetic(f.camera_ecef);
             let low = sun.dot(stw_planet_shape::ellipsoid::normal_from_geodetic(la, lo)) < LOW_SUN_DEG.to_radians().sin();
-            let rows = SIZE / if low { LOW_SUN_FACTOR * self.settings.slices } else { self.settings.slices };
-            let rows = if fast { SIZE } else { rows };
             let current = self.pending.as_ref().or(self.published.as_ref()).map(|p| p.map.half_m);
             let (focus, half_m, strength) = placement(f.camera_ecef, current);
+            let slow = self.settings.calm * self.settings.slices;
+            let frames = if low {
+                LOW_SUN_FACTOR * self.settings.slices
+            } else if current.is_some() && calm(slow, dt, travel, half_m) {
+                slow
+            } else {
+                self.settings.slices
+            };
+            let rows = if fast { SIZE } else { SIZE / frames };
             self.build = Some(Build { map: lattice(focus, half_m, sun), strength, rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
         }
         if self.build.is_none() {
@@ -558,7 +595,7 @@ impl Pass for ShadowPass {
                 passes.push((&self.ranges_view, &self.ranges_pipeline, self.bind.as_ref().unwrap(), (0, 0, 2 * rn, rn)));
             }
             let scratch_rows = if fast { FAST_ROWS } else { rows };
-            passes.push((&self.partial_view, &self.partial_pipeline, self.partial_bind.as_ref().unwrap(), (0, 0, SIZE * PARTS, 3 * scratch_rows)));
+            passes.push((&self.partial_view, &self.partial_pipeline, self.partial_bind.as_ref().unwrap(), (0, 0, SIZE * PART_COLS, 3 * PART_ROWS * scratch_rows)));
             passes.push((&self.back_view, &self.resolve_pipeline, &self.resolve_bind, (0, row0, SIZE, rows)));
             for (view, pipeline, bind, scissor) in passes {
                 let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -603,6 +640,15 @@ mod mapping_tests {
     }
 
     use super::*;
+
+    /// Views at 100 FPS build slowly; time lapses, 30 FPS exports and fast flight do not.
+    #[test]
+    fn calm_builds() {
+        let n = CALM_FACTOR * SLICES;
+        assert!(calm(n, 0.01, 0.0, HALF_M) && calm(n, 0.01, 2.5, HALF_M));
+        assert!(!calm(n, 1.0 / 30.0, 0.0, HALF_M) && !calm(n, 0.1, 0.0, HALF_M));
+        assert!(!calm(n, 0.01, 10.0, HALF_M) && calm(n, 0.01, 10.0, 2.0 * HALF_M));
+    }
 
     /// Ground below and around a high camera keeps full-strength shadows (inside the 12.5%
     /// edge fade), whatever the sun; ground views keep the map centred on the camera.
