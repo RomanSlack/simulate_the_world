@@ -290,10 +290,11 @@ impl NearPlacement {
                 // One kind leads a group.
                 let pick = if unit(h2[2]) < 0.8 { g[2] } else { h[1] };
                 let (species, height_m) = species(&cell.site, pick, h2, height);
-                // Skirts to the ground around the outside, slimmer trees within.
+                // Skirts to the ground around the outside, slimmer trees within; closed forest is made of
+                // broad crowns that touch (one tree a cell has to close it).
                 let variant = if height_m < 4.0 + 3.0 * unit(h[1].rotate_left(9)) {
                     3
-                } else if h[1] >> 3 & 3 < if lone || (1..4).contains(&k) { 3 } else { 1 } {
+                } else if h[1] >> 3 & 3 < if lone || (1..4).contains(&k) && cover < 0.4 { 3 } else { 1 } {
                     1
                 } else {
                     2
