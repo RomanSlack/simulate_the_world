@@ -17,7 +17,7 @@ pub const BASA3: Species = Species {
     density: 2.4,
     drift_share: 0.42,
     elev: [1340., 1420., 2500., 3020.],
-    habitat: [0.8, 0.9, 0.5, 0.2, 0.0, 0.0],
+    habitat: [0.8, 0.9, 0.5, 0.02, 0.0, 0.0],
     bloom: [88., 104., 134., 148.],
     rgbt: [BASA3_LEAF, [0.720, 0.460, 0.012, 0.55], [0.50, 0.27, 0.012, 0.1], [0.135, 0.165, 0.095, 0.15], [0.150, 0.180, 0.110, 0.2]],
 };
@@ -36,7 +36,7 @@ pub const LUAR3: Species = Species {
     density: 5.0,
     drift_share: 0.50,
     elev: [1400., 1600., 3100., 3350.],
-    habitat: [0.5, 0.36, 1.0, 0.65, 0.18, 0.2],
+    habitat: [0.5, 0.36, 1.0, 0.12, 0.18, 0.2],
     bloom: [132., 150., 174., 200.],
     rgbt: [LUAR3_LEAF, [0.160, 0.148, 0.355, 0.45], [0.22, 0.17, 0.38, 0.4], [0.140, 0.120, 0.075, 0.20], [0.64, 0.62, 0.66, 0.4]],
 };
@@ -51,7 +51,7 @@ pub const BASA3_EXTRA: Extra = Extra {
     leaf_range_m: [0.05, 0.45],
     crown_r_m: 0.37,
     open_per_stem: 1,
-    stands: &[("Sagebrush", 0.81, 0.12), ("Gambel Oak", 0.91, 0.13), ("Meadow", 0.50, 0.08), ("Aspen", 0.20, 0.03)],
+    stands: &[("Sagebrush", 0.81, 0.12), ("Gambel Oak", 0.91, 0.13), ("Meadow", 0.50, 0.08), ("Aspen", 0.02, 0.003)],
 };
 
 pub const LUAR3_EXTRA: Extra = Extra {
@@ -60,7 +60,7 @@ pub const LUAR3_EXTRA: Extra = Extra {
     leaf_range_m: [0.02, 0.07],
     crown_r_m: 0.26,
     open_per_stem: 28,
-    stands: &[("Sagebrush", 1.25, 0.09), ("Gambel Oak", 0.90, 0.07), ("Meadow", 2.50, 0.18), ("Aspen", 1.63, 0.12)],
+    stands: &[("Sagebrush", 1.25, 0.09), ("Gambel Oak", 0.90, 0.07), ("Meadow", 2.50, 0.18), ("Aspen", 0.30, 0.023)],
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

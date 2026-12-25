@@ -49,12 +49,13 @@ struct Species
     float4 green;    // same for leaves and stems, salt
     float4 bloom;    // days of year at 1,500 m: first flower, peak from, peak to, last
     float4 leafy;    // the same for the leaves
+    float4 dry;      // withered leaf reflectance, half the days it takes to turn
 };
 
 struct Plant
 {
     float4 pos;   // xyz root (anchor-local), scale
-    float4 pose;  // yaw, lean east, lean north, 0
+    float4 pose;  // yaw, lean east, lean north, withered share of the leaves
     uint4 info;   // species, variant, hash, 0
 };
 
@@ -138,7 +139,7 @@ struct VOut
     float3 n : NORMAL;
     float3 rel : REL;
     float4 uva : UVA; // u, v, openness, height above the root
-    nointerpolation uint3 id : ID; // species, slot | random << 8, plant hash
+    nointerpolation uint4 id : ID; // species, slot | random << 8, plant hash, withered share (float bits)
     float2 motion : MOTION; // NDC, this frame to the last (vis.motion)
 };
 
@@ -176,7 +177,7 @@ VOut plant_vs(VIn i, uint inst : SV_VulkanInstanceID)
     o.n = to_ecef(n);
     o.rel = rel;
     o.uva = float4(i.uv, i.nrm.w, z);
-    o.id = uint3(p.info.x, i.mat, p.info.z);
+    o.id = uint4(p.info.x, i.mat, p.info.z, asuint(p.pose.w));
     return o;
 }
 
@@ -328,6 +329,7 @@ PlantTargets plant_fs(VOut i)
     float r0 = float((i.id.y >> 8u) & 255u) / 255.0;
     float hp = hashf(i.id.z * 747796405u);
     float3 R = S.rgbt[slot].rgb;
+    if (slot == 0u) R = lerp(R, S.dry.rgb, asfloat(i.id.w));
     float T = S.rgbt[slot].w;
     float bump = 0.0;
     pigment(S, uint(S.drift.w), slot, i.uva.xy, r0, hp, R, T, bump);
@@ -505,7 +507,7 @@ Targets drift_fs(FsIn i)
             tf += lam * a;
             cf += lam * a * pet;
             tg += lam * g;
-            cg += lam * g * S.rgbt[0].rgb;
+            cg += lam * g * lerp(S.rgbt[0].rgb, S.dry.rgb, smoothstep(S.leafy.z - S.dry.w, S.leafy.z + S.dry.w, day));
         }
     }
     // Flowers stand among leaves and grass (HERB_AREA of blades per m^2 of ground at flower

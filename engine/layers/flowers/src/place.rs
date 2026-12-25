@@ -11,7 +11,7 @@ use stw_terrain::Terrain;
 use stw_water_lakes::Region;
 
 use crate::mesh::FLOWERING;
-use crate::species::{Form, NUM_HABITATS, SPECIES, elevation, flowering, habitat, leafy};
+use crate::species::{Form, NUM_HABITATS, SPECIES, elevation, flowering, habitat, leafy, withered};
 
 /// Bloom window: texels per side and finest-unit shift (35 m texels, about 9 km across).
 pub const WINDOW: u32 = 256;
@@ -243,7 +243,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                 let scale = if SPECIES[k].form == Form::Fern { 0.92 + 0.16 * r(g[0]) } else { 0.71 + 0.55 * r(g[0]) };
                 Some(Plant {
                     pos: [l.x as f32, l.y as f32, (z - h_ref) as f32 - 0.012, scale],
-                    pose: [r(g[1]) * std::f32::consts::TAU, (r(g[2]) - 0.5) * 0.35, (r(g[3]) - 0.5) * 0.35, 0.0],
+                    pose: [r(g[1]) * std::f32::consts::TAU, (r(g[2]) - 0.5) * 0.35, (r(g[3]) - 0.5) * 0.35, withered(&SPECIES[k], win.doy, z as f32)],
                     info: [k as u32, if r(h[0] ^ g[1]) < flowering(&SPECIES[k], win.doy, z as f32) { h[3] % FLOWERING as u32 } else { FLOWERING as u32 }, g[0] ^ g[3], 0],
                 })
             })

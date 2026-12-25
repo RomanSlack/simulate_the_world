@@ -15,7 +15,7 @@ use wgpu::util::DeviceExt;
 
 use crate::mesh::{FLOWERING, LODS, VARIANTS, Vertex, build, projected};
 use crate::place::{EDGE, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
-use crate::species::{SLOTS, SPECIES, leafy_days};
+use crate::species::{SLOTS, SPECIES, dry_leaf, leafy_days};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flowers.spv"));
 pub const PASS_CULL: &str = "flowers.cull";
@@ -73,6 +73,7 @@ struct SpeciesGpu {
     green: [f32; 4],
     bloom: [f32; 4],
     leafy: [f32; 4],
+    dry: [f32; 4],
 }
 
 /// Per-frame inputs from the app.
@@ -173,7 +174,7 @@ impl Flowers {
             }
             flower[3] = s.stem_m;
             green[3] = salt(k) as f32;
-            table.push(SpeciesGpu { rgbt: s.rgbt, drift: [s.density, threshold(s.drift_share), EDGE, s.form as u32 as f32], flower, green, bloom: s.bloom, leafy: leafy_days(s) });
+            table.push(SpeciesGpu { rgbt: s.rgbt, drift: [s.density, threshold(s.drift_share), EDGE, s.form as u32 as f32], flower, green, bloom: s.bloom, leafy: leafy_days(s), dry: dry_leaf(s) });
         }
         let init = |label: &str, contents: &[u8], usage| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
         let empty = |label: &str, size: u64, usage| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });

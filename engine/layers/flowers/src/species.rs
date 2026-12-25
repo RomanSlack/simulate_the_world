@@ -189,6 +189,26 @@ pub fn leafy(s: &Species, doy: f32, elev_m: f32) -> f32 {
     smoothstep(l[0], l[1], d) * (1.0 - smoothstep(l[2], l[3], d))
 }
 
+/// Leaf reflectance after withering, and half the days a stand takes to turn, centred on
+/// `leafy_days[2]`. Species without a measured colour keep their green.
+pub fn dry_leaf(s: &Species) -> [f32; 4] {
+    let ([r, g, b], half) = match s.code {
+        "BASA3" => (balsamroot_lupine::DRY_LEAF, 11.0),
+        "LUAR3" => (balsamroot_lupine::DRY_LEAF, 25.0),
+        "GEVI2" | "GERI" => (geranium_columbine::RED_LEAF, 22.0),
+        "AQCO" | "AQFL" => (geranium_columbine::DRY_LEAF, 22.0),
+        "PTAQ" => (ferns::DEAD, 22.0),
+        _ => ([s.rgbt[0][0], s.rgbt[0][1], s.rgbt[0][2]], 22.0),
+    };
+    [r, g, b, half]
+}
+
+/// Withered share of the standing leaves on day `doy` at elevation `elev_m`.
+pub fn withered(s: &Species, doy: f32, elev_m: f32) -> f32 {
+    let (d, c, h) = (doy - (elev_m - REF_ELEV_M) / 100.0 * DAYS_PER_100M, leafy_days(s)[2], dry_leaf(s)[3]);
+    smoothstep(c - h, c + h, d)
+}
+
 /// Share of the standing plants that are in flower.
 pub fn flowering(s: &Species, doy: f32, elev_m: f32) -> f32 {
     (bloom(s, doy, elev_m) / leafy(s, doy, elev_m).max(1e-3)).min(1.0)
