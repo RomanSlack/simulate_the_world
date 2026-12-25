@@ -1,6 +1,26 @@
 # Independent check of the landform generators (check-forms)
 
-Written before the first generator was run. Code: `layers/terrain/tools/check_forms.{sh,rs,py}`.
+**Read this first: half of the rule below is not valid.** Real lidar relief from other windows of the same landform, laid on the same
+coarse surface in the generator's place, does not pass this judge either. So "does not beat noise" and "fails" say little about a form.
+Do not quote the results table without this one. (Ran 2026-12-25 on pod 8, lower score is better, 8 test windows, 8 real windows per form.)
+
+| form | score: real relief | noise | generator (1 seed) | real relief beats noise | real windows inside all four margins |
+|---|---|---|---|---|---|
+| moraines | 0.87 | 0.80 | 0.72 | 2 of 8 | 4 of 8 |
+| ribs | 1.19 | 1.25 | 1.37 | 5 of 8 | 4 of 8 |
+| fans | 1.48 | 1.43 | 1.62 | 1 of 8 | 1 of 8 |
+| taluscones | 1.07 | 0.90 | 1.22 | 0 of 8 | 2 of 8 |
+| chutes | 0.90 | 0.99 | 1.53 | 6 of 8 | 1 of 8 |
+| debrisflows | 0.91 | 0.81 | 1.38 | 2 of 8 | 4 of 8 |
+| cirques 54cd89513 | 0.99 | 0.96 | 1.67 | 2 of 8 | 0 of 8 |
+
+- Score of a form against the score of real relief is the fair reading. It was added after the results were seen.
+- Why noise does well: it has the median roughness of eight windows, always a middling guess. A real window is itself and may be far off.
+- The control is a little unfair to real relief: it is turned by quarter turns only, up to 45 degrees off the fall.
+- Windows are where the form's own weight(s) puts it, so a miss can belong to the weight and not to the generator. Not separated here.
+- Each last column entry is one real window used for all eight places, so natural spread alone leaves the margins about half the time or more.
+
+The method and margins below were written before the first generator was run. Code: `layers/terrain/tools/check_forms.{sh,rs,py}`.
 
 ## Method
 - **Places.** The lane's own `weight(s)` says where its landform belongs, so that is where it is judged. `Site` comes from
@@ -25,3 +45,32 @@ Score of a window = mean of the four errors, each over its margin and cut at 4 (
 octave counts as 3). **Beats noise** = lower median score and lower score in at least 6 of 8 windows (75 %).
 Reasons: 2.5 degrees is a visible change of shading; factor 1.41 is the spread inside one landform; 1.23 is half way from no
 direction to the gully lanes' anisotropy (estimate).
+
+## Results (01:13, one seed)
+Every form beats the coarse surface alone (1.8 to 2.4). None met both halves of the rule; see the top for why the noise half is void.
+
+| form | commit | wins against noise | slope error, degrees (2.5) | octaves, abs log2 (0.5) | along/across, abs log2 (0.3) | tails (0.5) | generator against lidar, medians |
+|---|---|---|---|---|---|---|---|
+| moraines | b27c5ad8b | 5 of 8 | 0.35 | 0.16 | 0.21 | 0.06 | inside all margins |
+| ribs | 33ecc6a99 | 5 of 8 | 1.58 | 0.24 | 0.28 | 0.25 | inside all margins; relief 10 to 21 % low |
+| fans | a3e77ced6 | 3 of 8 | 0.45 | **0.73** | **1.26** | 0.18 | relief 0.56 to 0.64; along/across 0.29 0.40 0.62, lidar 0.94 0.94 1.12 |
+| taluscones | 7d9652fc4 | 1 of 8 | 0.62 | **0.85** | **0.54** | **0.53** | relief 0.53 to 0.59; along/across 0.78 0.62 0.60, lidar 1.12 0.95 0.83 |
+| chutes | 0fe8ef44d | 1 of 8 | 1.04 | **0.95** | **0.72** | 0.15 | relief 0.48 to 0.58; along/across 0.41 0.41 0.53, lidar 0.86 0.74 0.63 |
+| debrisflows | ebed86b3d | 4 of 8 | 1.81 | 0.40 | **0.40** | 0.15 | relief 1.4 at 1 to 4 m, 0.93 at 8 m; along/across 0.60 0.58 0.61, lidar 0.86 0.77 0.74 |
+| cirques | 54cd89513 | 1 of 8 | **2.67** | **0.89** | **0.46** | 0.30 | relief 1.8 to 2.1. Superseded by 4e711adad, which halves uncovered floors after the lane found the same fault |
+
+Not scored: gullies, ledges, slabs, benches, scree, creep, rivers and all others. Not scored is not passed.
+
+## Noise per landform (for form-sum)
+RMS relief in m of blocks of 1, 2, 4, 8 m (wavelengths 2 to 32 m). Lidar: median of the 8 test windows. Noise: as measured on the test windows,
+its strength is the median of the 8 fit windows. By landform, not by kind of ground: that split was not made.
+
+| form | noise | lidar, test |
+|---|---|---|
+| moraines | 0.087 0.152 0.252 0.324 | 0.090 0.153 0.242 0.368 |
+| ribs | 0.503 0.850 1.421 1.836 | 0.453 0.794 1.319 1.785 |
+| fans | 0.066 0.118 0.210 0.276 | 0.048 0.081 0.127 0.180 |
+| taluscones | 0.080 0.145 0.258 0.339 | 0.135 0.232 0.378 0.563 |
+| chutes | 0.095 0.169 0.292 0.376 | 0.118 0.204 0.330 0.446 |
+| debrisflows | 0.088 0.159 0.282 0.377 | 0.082 0.145 0.223 0.345 |
+| cirques | 0.103 0.182 0.315 0.409 | 0.093 0.161 0.265 0.378 |

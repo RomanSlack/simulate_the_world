@@ -240,6 +240,32 @@ def shade(z):
     return (v.clip(0, 1) * 255).astype(np.uint8)[::-1]
 
 
+def control(form):
+    """Is the judge fair? Real lidar relief from the fit windows, turned to the nearest quarter to run with the fall, in the generator's place."""
+    meta = json.load(open(R / "meta.json"))
+    fit, test, _ = drawn(form)
+    away = lambda c: np.arctan2(-(c[-1] - c[0]).mean(), -(c[:, -1] - c[:, 0]).mean())
+    src = [(z - c, away(c), k > .5) for z, c, k in ((*ground(w, meta), k) for w, k in fit)]
+    amp = np.median([octaves(r, k) for r, _, k in src], 0)
+    sc, last, whole = [], dict(lidar=[], real=[]), []
+    for i, (w, wt, _) in enumerate(test):
+        z, c = ground(w, meta)
+        k = wt > .5
+        lid = numbers(z, c, k)
+        e = lambda r: score(errors(numbers(c + r, c, k), lid))
+        turned = [np.rot90(r, -int(np.round((away(c) - a) / (np.pi / 2)))) for r, a, _ in src]
+        sc.append((np.median([e(r) for r in turned]), np.median([e(noise(amp, np.random.default_rng([s, i]))) for s in range(1, 9)])))
+        last["lidar"].append(lid[2])
+        whole.append((lid, *[numbers(c + r, c, k) for r in turned]))
+        last["real"].append(np.median([numbers(c + r, c, k)[2] for r in turned], 0))
+    sc = np.array(sc)
+    print("control", form, "real/noise", np.median(sc, 0).round(2).tolist(), "won", int((sc[:, 0] < sc[:, 1]).sum()), "of", len(sc),
+          "along/across lidar", np.median(last["lidar"], 0).round(2).tolist(), "real moved here", np.median(last["real"], 0).round(2).tolist())
+    med = lambda v: [np.median([q[j] for q in v], 0) for j in range(4)]
+    each = np.array([errors(med([q[s + 1] for q in whole]), med([q[0] for q in whole])) for s in range(len(src))])
+    print("   one real window everywhere: errors", np.median(each, 0).round(2).tolist(), "inside all margins", int((each <= MARGIN).all(1).sum()), "of", len(each), flush=True)
+
+
 def judge(form):
     meta = json.load(open(R / "meta.json"))
     fit, test, info = drawn(form)
@@ -294,4 +320,4 @@ def judge(form):
 
 
 if __name__ == "__main__":
-    dict(prep=prep, fields=fields, pool=pool, judge=lambda: [judge(f) for f in sys.argv[2:]])[sys.argv[1]]()
+    dict(prep=prep, fields=fields, pool=pool, control=lambda: [control(f) for f in sys.argv[2:]], judge=lambda: [judge(f) for f in sys.argv[2:]])[sys.argv[1]]()
