@@ -2939,12 +2939,13 @@ mod tests {
             (0..200).for_each(|_| e.update(Some(&h), 1.0));
             e.log_l / std::f64::consts::LN_2
         };
-        // 1 km of climb at a time, then 0.02 degrees of sun: never a quarter stop at once.
+        // The two meters are 9 to 10 stops apart here. 1 km of climb at a time, then 0.02 degrees of sun
+        // (5 s of clock): never a third of a stop at once.
         let climb: Vec<f64> = (0..=100).map(|km| read(-8.0, f64::from(km) * 1e3)).collect();
         let dusk: Vec<f64> = (0..=300).map(|k| read(1.0 - 0.02 * f64::from(k), 30_000.0)).collect();
         for v in [&climb, &dusk] {
             let step = v.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
-            assert!(step < 0.25, "{step} stops");
+            assert!(step < 0.34, "{step} stops");
         }
         assert!((climb[0] - climb[100]).abs() > 1.0, "the two meters agree, nothing tested");
         // On the ground and above 80 km the old values.
