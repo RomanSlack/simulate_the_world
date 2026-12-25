@@ -610,16 +610,7 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 3 the joint network (joints.rs), 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        // TUNE: STW_ROCK_X="KIND:a,b,c,d;..." one per still of STW_ROCK_EVERY frames
-        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let calls = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let every = std::env::var("STW_ROCK_EVERY").map_or(1_000_000, |v| v.parse::<u32>().unwrap());
-        let list = std::env::var("STW_ROCK_X").unwrap_or(format!("{kind}:0.14,0.2,1,1"));
-        let list: Vec<&str> = list.split(';').collect();
-        let (kind, tune) = list[(calls / every) as usize % list.len()].split_once(':').unwrap();
-        let kind = kind.parse::<u32>().unwrap();
-        let tune = tune.split(',').enumerate().fold(0u32, |a, (k, v)| a | ((v.parse::<f32>().unwrap() * 50.0).round().min(255.0) as u32) << (8 * k));
-        f.mat_on = [self.material as u32, off, kind, tune];
+        f.mat_on = [self.material as u32, off, kind, 0];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;

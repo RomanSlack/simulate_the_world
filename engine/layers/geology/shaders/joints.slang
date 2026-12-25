@@ -17,10 +17,6 @@ struct JnIn
     float3 sun;         // unit direction to the sun
     float fp;           // footprint (m), its short axis
     float3 skew;        // along the surface, away from the eye: a footprint reaches sqrt(1 + dot(d, skew)^2) times further along d
-    float4 x;           // TUNE
-    float3 step;        // TUNE
-    float big;          // TUNE
-    float3 gr;          // TUNE
     float4 bend;        // 32 m gradient noise: value, gradient per METRE (gnoise3 gives it per unit: x 256)
     float4 wiggle;      // 2 m gradient noise, likewise, faded by footprint
     float4 pinch;       // 8 m gradient noise, likewise: joints wander, and the great ones pinch and swell
@@ -84,7 +80,7 @@ static const float JN_ACT_MEAN = 0.6 + 0.4 * JN_QUIET;
 static const float JN_ACT_MIN = 0.6 * JN_QUIET;
 static const float3 JN_STEP = float3(1.0, 0.55, 0.8); // steps are highest across the joints that run down the slab
 static const float JN_AO = 0.72;            // occlusion beside a joint per unit of its open share
-static const float JN_GROOVE = 0.004;       // weathered groove along a joint, open or shut, per metre of spacing
+static const float3 JN_GROOVE = float3(0.020, 0.009, 0.009); // weathered groove along a joint, open or shut, per metre of spacing
 
 float jn_smooth(float a, float b, float x)
 {
@@ -108,8 +104,8 @@ float jn_opening(uint word, float pinch)
 float jn_jump(uint word) { return float(word & 0xfffu) / 2048.0 - 1.0; }
 
 // A step drawn by shading alone has no parallax: where its block is hundreds of pixels wide it would
-// read as black paint, and the cliffs' geometry takes over. A fifth of it stays.
-float jn_far(float fp, float sp) { return 0.2 + 0.8 * jn_smooth(0.004, 0.025, fp / sp); }
+// read as black paint, and the cliffs' geometry takes over. A tenth of it stays.
+float jn_far(float fp, float sp) { return 0.1 + 0.9 * jn_smooth(0.004, 0.025, fp / sp); }
 
 struct JnNear
 {
@@ -136,11 +132,11 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
     float cov = 0.0, occ = 0.0, sh = 0.0;
     // shadow of the step on its lower side: height times run over sun height, along the surface
     float gl = max(length(gt), 0.1);
-    float sn = max(dot(i.sun, i.n), 0.05);
+    float sn = max(dot(i.sun, i.n), 0.2); // no longer shadows under a grazing sun: they read as black bands
     float run = dot(gt, i.sun) / gl;
     float cut = jn_cut(dot(i.N[a], i.n));
-    float cast = lv.jump * jn_far(i.fp, lv.s[a]) * i.step[a] * cut * st.act * abs(run) / sn;
-    float groove = JN_GROOVE * i.gr[a] * st.act * cut;
+    float cast = lv.jump * jn_far(i.fp, lv.s[a]) * JN_STEP[a] * cut * st.act * abs(run) / sn;
+    float groove = JN_GROOVE[a] * st.act * cut;
     if (r.joint)
     {
         cov = saturate((min(d + 0.5 * fp, 0.5 * w) - max(d - 0.5 * fp, -0.5 * w)) / fp);
@@ -162,7 +158,7 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
         // the step to the next block
         float rho = min(max(max(0.5 * w, 0.012 * r.sp), 0.75 * fp), 0.2 * r.sp);
         float q = saturate(0.5 * r.x / rho + 0.5);
-        float amp = lv.jump * jn_far(i.fp, lv.s[a]) * i.step[a] * cut * st.act * st.w;
+        float amp = lv.jump * jn_far(i.fp, lv.s[a]) * JN_STEP[a] * cut * st.act * st.w;
         float jump = jn_jump(r.word);
         float h = amp * (r.below + jump * q * q * (3.0 - 2.0 * q));
         float dh = amp * jump * 6.0 * q * (1.0 - q) / (2.0 * rho);
@@ -330,13 +326,13 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
     {
         float3 k = st.act * wet;
         float3 cut = float3(jn_cut(c.x), jn_cut(c.y), jn_cut(c.z));
-        float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k - 0.9 * JN_GROOVE * i.gr * st.act * cut * lv.rate * lv.s;
+        float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k - 0.9 * JN_GROOVE * st.act * cut * lv.rate * lv.s;
         st.clear *= a.x * a.y * a.z;
         st.ao *= b.x * b.y * b.z;
         float3 cn = sqrt(max(1.0 - c * c, 0.01));
         float3 run = abs(mul(i.N, i.sun) - c * dot(i.n, i.sun)) / cn;
         float3 near = float3(jn_far(i.fp, lv.s.x), jn_far(i.fp, lv.s.y), jn_far(i.fp, lv.s.z));
-        float3 far = 1.0 - min(0.25 * lv.rate * lv.jump * near * i.step * cut * st.act * run * cn / max(dot(i.sun, i.n), 0.05), 0.45);
+        float3 far = 1.0 - min(0.25 * lv.rate * lv.jump * near * JN_STEP * cut * st.act * run * cn / max(dot(i.sun, i.n), 0.2), 0.45);
         st.o.sun *= far.x * far.y * far.z;
         st.o.sigma2 += jn_facet_variance(lv);
         st.act = max(st.act * JN_ACT_MEAN, JN_ACT_MIN);
@@ -357,13 +353,12 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
 
 JnOut jn_eval(JnIn i)
 {
-    static const JnLevel L0_ = { float3(64.0, 128.0, 32.0), float3(4.0, 2.0, 0.8), 1.2, 0.0, 0.0, 0.10, float3(0.003789, 0.000948, 0.001579), float3(0.015625, 0.0078125, 0.03125), 0u, float2(0.0, 0.0) };
-    static const JnLevel L1_ = { float3(20.0, 40.0, 8.0), float3(2.4, 1.2, 0.5), 1.5, 0.05, 0.25, 0.14, float3(0.003731, 0.000938, 0.001966), float3(0.02623, 0.01274, 0.06320), 56u, float2(0.05, 0.0) };
-    static const JnLevel L2_ = { float3(6.0, 9.0, 2.5), float3(0.50, 0.32, 0.14), 0.14, 0.05, 0.35, 0.20, float3(0.001889, 0.000748, 0.001259), float3(0.06372, 0.03797, 0.15029), 80u, float2(0.07, 0.02) };
-    static const JnLevel L3_ = { float3(1.6, 2.4, 0.7), float3(0.06, 0.045, 0.025), 0.04, 0.10, 0.45, 0.20, float3(0.000659, 0.000289, 0.000616), float3(0.18045, 0.10522, 0.40920), 76u, float2(0.0, 0.05) };
+    static const JnLevel L0 = { float3(64.0, 128.0, 32.0), float3(4.0, 2.0, 0.8), 1.2, 0.0, 0.0, 0.10, float3(0.003789, 0.000948, 0.001579), float3(0.015625, 0.0078125, 0.03125), 0u, float2(0.0, 0.0) };
+    static const JnLevel L1 = { float3(20.0, 40.0, 8.0), float3(2.4, 1.2, 0.5), 1.5, 0.05, 0.25, 0.14, float3(0.003731, 0.000938, 0.001966), float3(0.02623, 0.01274, 0.06320), 56u, float2(0.05, 0.0) };
+    static const JnLevel L2 = { float3(6.0, 9.0, 2.5), float3(0.90, 0.576, 0.252), 3.0, 0.20, 0.35, 0.20, float3(0.003400, 0.001346, 0.002266), float3(0.06372, 0.03797, 0.15029), 80u, float2(0.07, 0.02) };
+    static const JnLevel L3 = { float3(1.6, 2.4, 0.7), float3(0.108, 0.081, 0.045), 0.6, 0.20, 0.45, 0.20, float3(0.001186, 0.000520, 0.001109), float3(0.18045, 0.10522, 0.40920), 76u, float2(0.0, 0.05) };
     static const JnLevel L4 = { float3(0.42, 0.6, 0.2), float3(0.014, 0.010, 0.006), 0.012, 0.14, 0.40, 0.18, float3(0.000389, 0.000167, 0.000366), float3(0.45968, 0.27374, 1.01365), 84u, float2(0.0, 0.0) };
     static const JnLevel L5 = { float3(0.11, 0.15, 0.06), float3(0.0035, 0.0025, 0.0015), 0.003, 0.16, 0.30, 0.14, float3(0.000236, 0.000099, 0.000207), float3(1.10455, 0.65207, 2.30002), 90u, float2(0.0, 0.0) };
-    JnLevel L0 = L0_; L0.jump *= i.big; JnLevel L1 = L1_; L1.jump *= i.big; JnLevel L2 = L2_; L2.jump = i.x.x; L2.w *= 1.8; L2.gap *= 1.8; L2.tilt *= i.x.w; JnLevel L3 = L3_; L3.jump = i.x.z; L3.w *= 1.8; L3.gap *= 1.8; L3.tilt *= 0.5 * i.x.w;
     JnState st;
     st.f = 0.0; st.d = 0u; st.g = i.N; st.key = i.seed; st.act = 1.0; st.w = 1.0; st.e = 1.0; st.calm = 0u;
     st.clear = 1.0; st.ao = 1.0; st.turned = 0.0;
@@ -386,12 +381,9 @@ JnOut jn_eval(JnIn i)
     jn_block(st, L0, 0u, h, c, i);
     jn_level(st, L1, 1u, h, c, i, big);
     jn_level(st, L2, 2u, h, c, i, mid);
-    if (i.levels > 3u)
-    {
-        jn_level(st, L3, 3u, h, c, i, mid);
-        jn_level(st, L4, 4u, h, c, i, mid);
-        jn_level(st, L5, 5u, h, c, i, mid);
-    }
+    if (i.levels > 3u) jn_level(st, L3, 3u, h, c, i, mid);
+    if (i.levels > 4u) jn_level(st, L4, 4u, h, c, i, mid);
+    if (i.levels > 5u) jn_level(st, L5, 5u, h, c, i, mid);
     st.o.gap = 1.0 - st.clear;
     st.o.ao = 1.0 - st.ao;
     st.o.act = st.act;

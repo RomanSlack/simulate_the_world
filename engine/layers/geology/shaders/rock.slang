@@ -235,8 +235,6 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
     i.sun_l = F.sun_w.w;
     i.sky_l = F.sky_w.w;
     i.off = F.mat_on.y;
-    i.tune = float4((uint4(F.mat_on.w) >> uint4(0u, 8u, 16u, 24u)) & 255u) / 50.0;
-    i.kind = F.mat_on.z;
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
     if (F.mat_on.z >= 2u)
     {

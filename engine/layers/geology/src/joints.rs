@@ -44,8 +44,8 @@ pub struct Level {
 pub const TABLE: [Level; LEVELS] = [
     Level { s: [64.0, 128.0, 32.0], w: [4.0, 2.0, 0.8], jump: 1.2, tilt: 0.0, snap: 0.0, tone: 0.10, stray: [0.0, 0.0] },
     Level { s: [20.0, 40.0, 8.0], w: [2.4, 1.2, 0.5], jump: 1.5, tilt: 0.05, snap: 0.25, tone: 0.14, stray: [0.05, 0.0] },
-    Level { s: [6.0, 9.0, 2.5], w: [0.90, 0.576, 0.252], jump: 2.2, tilt: 0.20, snap: 0.35, tone: 0.20, stray: [0.07, 0.02] },
-    Level { s: [1.6, 2.4, 0.7], w: [0.108, 0.081, 0.045], jump: 0.5, tilt: 0.20, snap: 0.45, tone: 0.20, stray: [0.0, 0.05] },
+    Level { s: [6.0, 9.0, 2.5], w: [0.90, 0.576, 0.252], jump: 3.0, tilt: 0.20, snap: 0.35, tone: 0.20, stray: [0.07, 0.02] },
+    Level { s: [1.6, 2.4, 0.7], w: [0.108, 0.081, 0.045], jump: 0.6, tilt: 0.20, snap: 0.45, tone: 0.20, stray: [0.0, 0.05] },
     Level { s: [0.42, 0.6, 0.2], w: [0.014, 0.010, 0.006], jump: 0.012, tilt: 0.14, snap: 0.40, tone: 0.18, stray: [0.0, 0.0] },
     Level { s: [0.11, 0.15, 0.06], w: [0.0035, 0.0025, 0.0015], jump: 0.003, tilt: 0.16, snap: 0.30, tone: 0.14, stray: [0.0, 0.0] },
 ];
@@ -53,10 +53,10 @@ pub const TABLE: [Level; LEVELS] = [
 /// Area share of open joints per level and set, at
 /// activity 1 and full weathering: measured by the test `far_means_are_measured`.
 pub const GAP_MEAN: [[f32; 3]; LEVELS] = [
-    [0.007578, 0.001895, 0.003158],
-    [0.006218, 0.001563, 0.003146],
-    [0.001889, 0.000748, 0.001259],
-    [0.000659, 0.000289, 0.000616],
+    [0.003789, 0.000948, 0.001579],
+    [0.003731, 0.000938, 0.001966],
+    [0.003400, 0.001346, 0.002266],
+    [0.001186, 0.000520, 0.001109],
     [0.000389, 0.000167, 0.000366],
     [0.000236, 0.000099, 0.000207],
 ];
@@ -72,7 +72,7 @@ pub const RATE: [[f32; 3]; LEVELS] = [
 /// Occlusion beside a joint, per unit of its open share (the integral of `draw`'s falloff).
 const AO_PER_GAP: f32 = 0.72;
 /// Weathered groove along a joint, open or shut, per metre of spacing.
-const GROOVE: f32 = 0.004;
+const GROOVE: [f32; 3] = [0.020, 0.009, 0.009];
 
 /// What the caller knows of the point.
 #[derive(Clone, Copy, Debug)]
@@ -174,9 +174,9 @@ fn jump(word: u32) -> f32 {
 }
 
 /// A step drawn by shading alone has no parallax: where its block is hundreds of pixels wide it
-/// would read as black paint, and the cliffs' geometry takes over. A fifth of it stays.
+/// would read as black paint, and the cliffs' geometry takes over. A tenth of it stays.
 fn far(fp: f32, sp: f32) -> f32 {
-    0.2 + 0.8 * smooth(0.004, 0.025, fp / sp)
+    0.1 + 0.9 * smooth(0.004, 0.025, fp / sp)
 }
 
 /// What the split along one axis found: the distance x to the nearest joint (signed, along
@@ -215,12 +215,12 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     let (mut cov, mut occ, mut sh) = (0.0, 0.0, 0.0);
     // shadow of the step on its lower side: height times run over sun height, along the surface
     let gl = gt.length().max(0.1);
-    let sn = i.sun.dot(i.n).max(0.05);
+    let sn = i.sun.dot(i.n).max(0.2);
     let run = gt.dot(i.sun) / gl;
     let cut = cut(i.frame[a].dot(i.n));
     let step = lv.jump * far(i.fp, lv.s[a]) * STEP[a];
     let cast = step * cut * st.act * run.abs() / sn;
-    let groove = GROOVE * st.act * cut;
+    let groove = GROOVE[a] * st.act * cut;
     let w = if r.joint { width(l, a, r.word, i, st.act, wet) } else { 0.0 };
     let d = r.x.abs();
     if r.joint {
@@ -445,9 +445,9 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 4])) -> JointOut {
             for (a, wet) in wet.iter().enumerate() {
                 st.clear *= 1.0 - GAP_MEAN[l][a] * st.act * wet;
                 let c = i.frame[a].dot(i.n);
-                st.ao *= 1.0 - AO_PER_GAP * GAP_MEAN[l][a] * st.act * wet - 0.9 * GROOVE * st.act * cut(c) * RATE[l][a] * TABLE[l].s[a];
+                st.ao *= 1.0 - AO_PER_GAP * GAP_MEAN[l][a] * st.act * wet - 0.9 * GROOVE[a] * st.act * cut(c) * RATE[l][a] * TABLE[l].s[a];
                 let run = (i.frame[a].dot(i.sun) - c * i.n.dot(i.sun)).abs();
-                st.o.sun *= 1.0 - (0.25 * RATE[l][a] * TABLE[l].jump * far(i.fp, TABLE[l].s[a]) * STEP[a] * cut(c) * st.act * run / i.sun.dot(i.n).max(0.05)).min(0.45);
+                st.o.sun *= 1.0 - (0.25 * RATE[l][a] * TABLE[l].jump * far(i.fp, TABLE[l].s[a]) * STEP[a] * cut(c) * st.act * run / i.sun.dot(i.n).max(0.2)).min(0.45);
             }
             st.o.sigma2 += facet_variance(&TABLE[l]);
             st.act = (st.act * ACT_MEAN).max(ACT_MIN);
