@@ -137,3 +137,13 @@ the facet change. The extra 27-cell search needs a valid budget run.
 ### 2026-12-24, no 38 m squares (view-ridge lane)
 
 Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
+
+### 2026-12-25, soil depth decides the ground (swarm lane slopes-b2, lost to the first lane)
+
+[ADR 0172](../../docs/decisions/0172-soil-decides-the-ground.md), Proposed, not recommended for merging as it stands. `soil.rs` computes steady soil depth, wetness, rubble and sun load per 9.5 m cell from the height pages (0.7 to 1.5 s per window on pod 3), `ground_shares.slang` turns them into shares of gravel, grass, shrub and brush.
+
+- **Cause of the tan collars:** shrubs skip cells of rest class 1, and the resolve painted their soil one constant. On a 3.7 km square of Olympus' west face 34% of the ground is class 1, and 39% of that is not rock.
+- **Depth alone does not place rock:** rank correlation with the lidar rock mask is -0.55 for depth and 0.68 for slope. Creep without wash and root strength gives only -0.28.
+- **Blind reviews:** 2 of 2 against the old ground of the same program, 0 of 4 against the cover pass of ADR 0104. A colour share without tufts, bushes and shadows reads as a painted ring, however well its edge is placed.
+- **What helped most:** letting the noise move the rock edge itself (`soil_margin`), not only the colours beside it.
+- `STW_SOIL_SHARES=0` gives the old ground. No GPU timing was taken.
