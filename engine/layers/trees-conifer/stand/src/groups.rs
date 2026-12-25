@@ -23,6 +23,8 @@ const BLOCK_BITS: u32 = 3;
 const SIDE: u32 = 1 << BLOCK_BITS;
 /// Cells a group may reach beyond its block.
 const REACH: u32 = 2;
+/// Cover (1/256, summed over a block) below which only some blocks hold trees: 0.11.
+const THIN: i64 = 1_800;
 /// Share of the crowns' own area a group covers (crowns overlap).
 const PACK: f32 = 0.6;
 
@@ -146,7 +148,10 @@ impl NearPlacement {
                     if let Some((c, t)) = field.and_then(|f| f.at(face, origin[0] + x as u32, origin[1] + y as u32)) {
                         // Canopy lower than about 4 m is mostly mahogany, oak and maple; steps of
                         // a cliff read as canopy too.
-                        site.cover = c * smoothstep(2.5, 4.5, t) * (1.0 - 0.5 * smoothstep(0.5, 1.5, site.steep));
+                        // On a slope the canopy of a crown stands higher over the ground below it than the
+                        // tree is tall.
+                        let t = t - 1.5 * site.rise.min(1.7);
+                        site.cover = c * smoothstep(2.0, 4.0, t) * (1.0 - 0.3 * smoothstep(0.5, 1.5, site.steep));
                         top = t.max(0.25);
                     }
                     Some(Cell { cover: (site.cover * 256.0) as i64, suit: (site.suit.clamp(-8.0, 8.0) * 256.0) as i32, site, top })
@@ -194,20 +199,32 @@ impl NearPlacement {
         let cover = asked as f32 / (256 * SIDE * SIDE) as f32;
         let s = self.crown_seed.map(|v| v ^ 0x6a09_e667);
         let hash = |a: u32, b: u32, k: u32| pcg3d([a ^ s[0], b ^ s[1], (face as u32 | k << 3) ^ s[2]]);
+        // Thin cover gathers in some blocks and leaves the others bare.
+        let cover = if asked < THIN {
+            if (hash(bi, bj, 2)[0] >> 16) as i64 * THIN >= asked << 16 {
+                return;
+            }
+            left = left * THIN / asked;
+            THIN as f32 / (256 * SIDE * SIDE) as f32
+        } else {
+            cover
+        };
         // The sites in line.
         let mut sites: Vec<(i32, u32, u32, [u32; 3])> = (0..16u32)
             .filter_map(|k| {
                 let (ci, cj) = (bi + 2 * (k % 4), bj + 2 * (k / 4));
                 let h = hash(ci, cj, 0);
                 let (a, b) = (ci + (h[0] & 1), cj + (h[0] >> 1 & 1));
-                let (mut n, mut suit, mut canopy) = (0, 0, 0);
+                let (mut n, mut suit, mut hold, mut canopy) = (0, 0, 0, 0);
                 for c in RINGS[0].iter().filter_map(|&(x, y)| cells.at(a + x as u32, b + y as u32)) {
                     n += 1;
                     suit += c.suit;
+                    // On bare rock roots need a crack or a ledge.
+                    hold += if c.site.on_rock { (c.site.hold.clamp(-2.0, 2.0) * 200.0) as i32 } else { 0 };
                     canopy += if c.top > 0.0 { (c.cover as i32 * (256 + (c.top * 12.0) as i32)) >> 8 } else { 0 };
                 }
                 // Real canopy outweighs the ground's guess by far.
-                (n > 0).then(|| ((suit + 6 * canopy) / 4 - (4 - n) * 256 + ((normal_q8(h[1]) * 100) >> 8), a, b, h))
+                (n > 0).then(|| ((suit + hold + 6 * canopy) / 4 - (4 - n) * 256 + ((normal_q8(h[1]) * 100) >> 8), a, b, h))
             })
             .collect();
         sites.sort_by_key(|v| (-v.0, v.1, v.2));
@@ -219,7 +236,7 @@ impl NearPlacement {
             let g = pcg3d([h[2], h[0] ^ s[1], h[1] ^ s[0]]);
             let ring = |r: usize, turn: u32| (0..RINGS[r].len()).map(move |k| RINGS[r][(k + turn as usize) % RINGS[r].len()]);
             let abs = |(x, y): (i32, i32)| (a.wrapping_add_signed(x), b.wrapping_add_signed(y));
-            let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| v.site.steep <= 1.5 && !used.contains(&c)).copied();
+            let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| v.site.steep <= if v.site.hold > 0.2 { 2.4 } else { 1.2 } && !used.contains(&c)).copied();
             // The first tree of the four: the lidar's tallest, else by hash.
             let mut core: Vec<(i32, i32)> = ring(0, g[0] >> 30).filter(|&c| free(abs(c), &used).is_some()).collect();
             core.sort_by_key(|&c| -(free(abs(c), &used).map_or(0.0, |v| v.top) * 4.0) as i32);
@@ -228,13 +245,14 @@ impl NearPlacement {
             let site = lead.site;
             let real = lead.top > 3.0;
             let tallest = if real {
-                lead.top * (0.94 + 0.12 * unit(g[1]))
+                lead.top * (0.82 + 0.18 * unit(g[1]))
             } else {
                 (6.0 + 12.0 * cover) * if site.on_rock { 0.85 } else { 1.0 } * (0.35 * site.noise[1] + 0.38 * normal(g[1])).exp2() * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, site.ground))
             }
             .clamp(2.5, MAX_TREE_M - 1.0);
             let size = ((2.0 + 9.0 * cover) * (0.6 * normal(g[2])).exp2()).round().clamp(1.0, 16.0) as usize;
             let size = if real { size.max(4) } else if tallest < 6.0 { size.min(5) } else { size };
+            let lone = if real { core.iter().filter(|&&c| free(abs(c), &used).is_some_and(|v| v.top > 3.0)).count() < 2 } else { size < 3 };
             // Crowns a little into each other: the pull towards the corner, in cells.
             let r0 = crown_dims(&CONIFERS[0], 1, tallest).0;
             let pull = (1.1 * r0 / cell_m).clamp(0.3, 0.85);
@@ -250,7 +268,7 @@ impl NearPlacement {
                 let h = hash(ci, cj, 1);
                 let h2 = pcg3d([h[0] ^ s[2], h[1] ^ s[0], h[2] ^ s[1]]);
                 let u = unit(h[0]);
-                let over = if cell.top > 3.0 { cell.top.min(tallest * 1.1) } else { tallest };
+                let over = if cell.top > 3.0 { cell.top.min(tallest) } else { tallest };
                 let height = match k {
                     0 => tallest,
                     _ if cell.top > 3.0 => over * (0.7 + 0.32 * u),
@@ -265,7 +283,7 @@ impl NearPlacement {
                 // Skirts to the ground around the outside, slimmer trees within.
                 let variant: u8 = if stands_m < 4.0 + 3.0 * unit(h[1].rotate_left(9)) {
                     3
-                } else if (1..4).contains(&k) && h[1] >> 3 & 3 < 2 {
+                } else if h[1] >> 3 & 3 < if lone || (1..4).contains(&k) { 3 } else { 1 } {
                     1
                 } else {
                     2
