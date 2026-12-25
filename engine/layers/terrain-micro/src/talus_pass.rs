@@ -318,7 +318,7 @@ impl TalusGpu {
         for (part, lo, hi) in done {
             let slot = st.free.pop().unwrap();
             let centre = 0.5 * (lo + hi);
-            let radius = part.iter().map(|b| b.centre.distance(centre) + 1.2 * b.half.length()).fold(0.0, f64::max);
+            let radius = part.iter().map(|b| b.centre.distance(centre) + 1.45 * b.half.length()).fold(0.0, f64::max);
             let data: Vec<GpuBlock> = part
                 .iter()
                 .map(|b| GpuBlock {
