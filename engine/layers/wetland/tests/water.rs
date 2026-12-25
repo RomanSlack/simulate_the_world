@@ -195,7 +195,7 @@ fn river_and_marsh_agree_with_the_segments() {
 #[test]
 fn a_river_ends_where_its_lake_begins() {
     let Some(w) = world() else { return };
-    let Ok(lakes) = Region::open_month(&stw_water_lakes::default_dir(), 6) else {
+    let Ok(lakes) = Region::open(&stw_water_lakes::default_dir().join("m06")) else {
         eprintln!("skipped: no lakes");
         return;
     };
@@ -224,7 +224,7 @@ fn a_river_ends_where_its_lake_begins() {
 fn flowers_grow_below_an_outlet_and_not_in_the_tarn() {
     use stw_flowers::place::{WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, place};
     let Some(w) = world() else { return };
-    let Ok(lakes) = Region::open_month(&stw_water_lakes::default_dir(), 8) else {
+    let Ok(lakes) = Region::open(&stw_water_lakes::default_dir().join("m06")).map(|r| Region { month: 8, ..r }) else {
         eprintln!("skipped: no lakes");
         return;
     };

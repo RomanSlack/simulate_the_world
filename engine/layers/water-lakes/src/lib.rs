@@ -148,7 +148,7 @@ pub struct Region {
     pub rows: usize,
     pub cols: usize,
     /// Month whose level applies (1..=12). [`Region::open`]: the month the coverage was built
-    /// for; [`Region::open_month`]: the world month.
+    /// for; the app sets the world month.
     pub month: u32,
     /// Body id per texel (0: none), dilated one texel around every body texel so the
     /// per-pixel shoreline test has a domain.
@@ -177,15 +177,16 @@ pub fn default_dir() -> PathBuf {
 fn read_bytes(dir: &Path, name: &str, len: usize) -> Result<Vec<u8>, String> {
     let v = std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))?;
     if v.len() != len {
-        return Err(format!("{name}: {} bytes, expected {len}", v.len()));
+        return Err(format!("{}: cut short or damaged, {} bytes, expected {len}", dir.join(name).display(), v.len()));
     }
     Ok(v)
 }
 
 impl Region {
     pub fn open(dir: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(dir.join("region.json")).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let path = dir.join("region.json");
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         if j["format"].as_str() != Some(FORMAT) {
             return Err(format!("region.json: format {:?}, expected {FORMAT}", j["format"]));
         }
@@ -215,18 +216,6 @@ impl Region {
             fetch_cols: fcols,
             bodies,
         })
-    }
-
-    /// The raster under `root` built nearest to the world month, with the level of the world
-    /// month itself: three rasters serve twelve levels.
-    pub fn open_month(root: &Path, month: u32) -> Result<Self, String> {
-        let far = |m: u32| {
-            let d = (m as i32 - month as i32).rem_euclid(12);
-            d.min(12 - d)
-        };
-        let built = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).min_by_key(|&m| far(m));
-        let m = built.ok_or(format!("no lake raster under {} (water-build)", root.display()))?;
-        Ok(Region { month, ..Region::open(&root.join(format!("m{m:02}")))? })
     }
 
     /// The lake over ground at `ground_h` (ellipsoidal m) and the height of its surface, by the
@@ -260,8 +249,9 @@ pub fn body_from_json(b: &serde_json::Value, dir: &Path) -> Result<LakeBody, Str
     let anomaly: Vec<f64> = b["monthly_anomaly_m"].as_array().ok_or("body: no monthly_anomaly_m")?.iter().filter_map(|x| x.as_f64()).collect();
     let grid = match b["level_grid"].as_str() {
         Some(file) => {
-            let t = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
-            Some(LevelGrid::from_json(&serde_json::from_str(&t).map_err(|e| e.to_string())?)?)
+            let t = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{}: {e}", dir.join(file).display()))?;
+            let named = |e: String| format!("{}: {e}", dir.join(file).display());
+            Some(LevelGrid::from_json(&serde_json::from_str(&t).map_err(|e| named(e.to_string()))?).map_err(named)?)
         }
         None => None,
     };

@@ -1,7 +1,7 @@
 //! One rule for where a lake is and how high it stands, whoever asks and in every month
-//! (test-water). Users go through `Region::open_month` and `Region::water_over`.
+//! (test-water). Users go through `Region::water_over`.
 
-use stw_water_lakes::{LakeBody, Lakes, Region, WaterKind, default_dir};
+use stw_water_lakes::{LakeBody, Lakes, Region, WaterKind};
 
 /// One tarn at 2,700 m whose mask covers all 4 x 4 texels, over `month`'s level.
 fn tarn(month: u32) -> Region {
@@ -44,26 +44,6 @@ fn the_bank_and_the_slope_below_the_outlet_are_dry_in_every_month() {
         for h in [2_690.0, 2_699.5, 2_699.9, 2_700.2, 2_700.5, 2_701.0] {
             let (a, b) = (lakes.region.water_over(la, lo, month, h).map(|w| w.1), lakes.water_at(la, lo, month, h).map(|w| w.surface_h_ellipsoidal));
             assert_eq!(a, b, "{h} m, month {month}");
-        }
-    }
-}
-
-/// Three rasters are built. A month without its own must not take its neighbour's level: grass
-/// and flowers read `Region::month`, the picture the world month.
-#[test]
-fn every_month_has_its_own_level() {
-    let root = default_dir();
-    if !root.join("m06/region.json").exists() {
-        eprintln!("skipped: no lake region at {}", root.display());
-        return;
-    }
-    for month in [1, 4, 5, 6, 8, 12] {
-        let r = Region::open_month(&root, month).unwrap();
-        assert_eq!(r.month, month);
-        for b in &r.bodies {
-            let (la, lo) = (40.6, -111.7);
-            let year: f64 = b.surface_h(la, lo, r.month) - b.monthly_anomaly_m[month as usize - 1];
-            assert!((year - b.grid.as_ref().map_or(b.level_m, |g| g.at(la, lo))).abs() < 1e-9, "{} in month {month}", b.name);
         }
     }
 }

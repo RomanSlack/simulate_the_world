@@ -56,7 +56,12 @@ fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
 /// The shared landform field over this terrain and its July albedo.
 pub fn field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
-    Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a)
+    let t0 = std::time::Instant::now();
+    let f = Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a);
+    if t0.elapsed().as_secs_f64() > 0.05 {
+        eprintln!("alpine: field at anchor {a:?} ({}) in {:.0} ms", if f.data.is_some() { "in the zone" } else { "none" }, t0.elapsed().as_secs_f64() * 1e3);
+    }
+    f
 }
 
 impl Alpine {
@@ -159,27 +164,38 @@ impl Alpine {
 /// Willow scrub is under 3 px high beyond this at 1080p and 45 degrees.
 const WILLOW_RADIUS_M: f64 = 420.0;
 
+/// Whether (lat, lon) degrees is slab or talus.
+pub type RockFn = Arc<dyn Fn(f64, f64) -> bool + Send + Sync>;
+
 /// Tree islands added to the near conifers (`ExtraTrees::place`): the same archetypes, always
 /// drawn, because the stand's far layer does not know them.
-pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) {
-    use stw_trees_conifer_stand::near::{CONIFERS, VARIANTS};
+/// Returns the test for rock underfoot that the shore willows use: it reads the field of the
+/// placement in progress, never bakes one, so it may be called from rayon workers.
+pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> RockFn {
+    use stw_trees_conifer_stand::{near::{CONIFERS, VARIANTS}, shoots::archetype_of};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
     // a crown of the pass itself: its library lies before the extra archetypes
-    use stw_trees_broadleaf::{crown::VARIANTS as OWN_VARIANTS, species::{COYOTE_WILLOW, SPECIES}};
-    let willow = (COYOTE_WILLOW as u32 * OWN_VARIANTS).wrapping_sub(SPECIES.len() as u32 * OWN_VARIANTS);
+    use stw_trees_broadleaf::{crown::VARIANTS as OWN_VARIANTS, species::{DRUMMOND_WILLOW, SPECIES}};
+    let willow = (DRUMMOND_WILLOW as u32 * OWN_VARIANTS).wrapping_sub(SPECIES.len() as u32 * OWN_VARIANTS);
     let inner = x.place.clone();
+    let held: Arc<std::sync::Mutex<Option<Arc<alpine::Field>>>> = Default::default();
+    let (slot, t) = (held.clone(), terrain.clone());
     x.place = Arc::new(move |lat, lon, r| {
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
-        let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, alpine::wood_share);
-        // the lake and ground within a root's depth of its level; farther below lies the slope under the outlet
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-0.6..0.7).contains(&(h - s)));
+        // The lake and ground within a root's depth of its level. The lidar surface of a tarn is up to
+        // 0.7 m (June high stand) under it; 0.35 m deeper lies the slope under the outlet (`is_spill`).
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-1.05..0.7).contains(&(h - s)));
         all.retain(|t| {
-            let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(t.base);
-            !wet(la.to_degrees(), lo.to_degrees(), h)
+            // the ground's height: a base is sunk by a share of the tree's, which reads as a spill
+            let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(t.base);
+            let (la, lo) = (la.to_degrees(), lo.to_degrees());
+            !wet(la, lo, height(la, lo))
         });
         let ground = field(&terrain, lakes.as_ref(), alpine::anchor(lat, lon));
+        *held.lock().unwrap() = Some(ground.clone());
+        let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, |c| alpine::wood_share(c, ground.stone(la, lo)));
         let mix = |la: f64, lo: f64, h: f64, nu: f32| {
             ground.mix(la, lo, stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), h).to_array(), nu, 2.0)
         };
@@ -187,11 +203,13 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         if ground.data.is_some() {
             trees.extend(alpine::willows(&height, &mix, &wet, lat, lon, r.min(WILLOW_RADIUS_M)));
         }
+        // short trees are bushy to the ground (variant 3), as in the tree map
+        let form = |t: &alpine::IslandTree| if t.height_m < 4.0 { VARIANTS - 1 } else { t.seed % (VARIANTS - 1) };
         all.extend(trees.into_iter().map(|t| stw_trees_broadleaf::pass::ExtTree {
             base: stw_planet_shape::geodetic_to_ecef(t.lat.to_radians(), t.lon.to_radians(), t.h - 0.05 * t.height_m as f64),
             archetype: match t.kind {
-                Kind::Spruce => spruce * VARIANTS + t.seed % VARIANTS,
-                Kind::Fir => fir * VARIANTS + t.seed % VARIANTS,
+                Kind::Spruce => archetype_of(spruce, form(&t), t.height_m),
+                Kind::Fir => archetype_of(fir, form(&t), t.height_m),
                 Kind::Willow => willow.wrapping_add(t.seed % OWN_VARIANTS),
             },
             height_m: t.height_m,
@@ -201,4 +219,10 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         }));
         all
     });
+    Arc::new(move |la, lo| {
+        let Some(f) = slot.lock().unwrap().clone().filter(|f| f.data.is_some()) else { return false };
+        let p = stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), t.height_at(la, lo, LEVEL).0);
+        let m = f.mix(la, lo, p.to_array(), 1.0, 2.0);
+        m.w * (m.slab + m.talus) > 0.5
+    })
 }
