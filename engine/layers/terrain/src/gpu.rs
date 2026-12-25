@@ -253,7 +253,7 @@ pub struct TerrainGpu {
     pub show_normals: bool,
     pub bed: [[f32;4];2],
     /// Drainage window of the slope cover (ADR 0104).
-    pub(crate) drainage: crate::drainage::Drainage,
+    pub drainage: crate::drainage::Drainage,
     /// Page reads off the render thread (terrain-0021), GPU-driven path only.
     pub(crate) loader: Option<crate::loader::PageLoader>,
     /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.

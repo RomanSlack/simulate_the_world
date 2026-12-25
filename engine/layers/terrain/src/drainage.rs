@@ -12,7 +12,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::path::Path;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use glam::DVec3;
 use stw_planet_shape::cube::normal_to_key;
@@ -218,8 +218,13 @@ pub fn build(p: &PageStore, w: Window) -> Vec<[u8; 4]> {
 /// in a fixed number of frames later, so a replay shows the same frames.
 #[derive(Default)]
 pub struct Drainage {
+    /// The window on show. None until its texels are there, also when there are no pages to read:
+    /// the shader is neutral without one.
     pub window: Option<Window>,
+    /// In live flight a late rebuild never holds up a frame (as `Trees::set_deterministic(false)`).
+    pub live: bool,
     pending: Option<(Window, u64, Receiver<Texels>)>,
+    failed: Option<Window>,
 }
 
 type Texels = Vec<[u8; 4]>;
@@ -230,26 +235,38 @@ const SWAP_FRAMES: u64 = 90;
 impl Drainage {
     /// New texels to upload this frame, if any. The first window is waited for.
     pub fn update(&mut self, root: &Path, pos: DVec3, frame: u64) -> Option<Texels> {
+        let root = root.to_path_buf();
+        self.step(pos, frame, move |w| Ok(build(&PageStore::open(&root)?, w)))
+    }
+
+    fn step(&mut self, pos: DVec3, frame: u64, make: impl FnOnce(Window) -> Result<Texels, String> + Send + 'static) -> Option<Texels> {
         if self.pending.is_none() {
             let want = Window::around(pos, self.window);
-            if self.window != Some(want) {
+            if self.window != Some(want) && self.failed != Some(want) {
                 let (tx, rx) = std::sync::mpsc::channel();
-                let root = root.to_path_buf();
-                std::thread::spawn(move || {
-                    if let Ok(p) = PageStore::open(&root) {
-                        let _ = tx.send(build(&p, want));
-                    }
+                std::thread::spawn(move || match make(want) {
+                    Ok(px) => drop(tx.send(px)),
+                    Err(e) => eprintln!("stw-terrain: no drainage window: {e}"),
                 });
                 self.pending = Some((want, frame, rx));
             }
         }
-        let due = self.pending.as_ref().is_some_and(|(_, start, _)| self.window.is_none() || frame >= start + SWAP_FRAMES);
-        if !due {
+        let (want, start, rx) = self.pending.as_ref()?;
+        if self.window.is_some() && frame < start + SWAP_FRAMES {
             return None;
         }
-        let (w, _, rx) = self.pending.take().expect("due");
-        self.window = Some(w);
-        rx.recv().ok()
+        let px = if self.live && self.window.is_some() {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => return None,
+                r => r.ok(),
+            }
+        } else {
+            rx.recv().ok()
+        };
+        // Without texels the old window stays: it is still right for its own ground.
+        *(if px.is_some() { &mut self.window } else { &mut self.failed }) = Some(*want);
+        self.pending = None;
+        px
     }
 }
 
@@ -287,6 +304,56 @@ mod tests {
         let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(40.656f64.to_radians(), (-111.79f64).to_radians()), 32);
         for (c, o) in [(k.i, w.i0), (k.j, w.j0)] {
             assert!((N as i64 / 4..3 * N as i64 / 4 + 1).contains(&((c as i64 >> SHIFT) - o)), "{c} {o}");
+        }
+    }
+
+    fn eye(lat: f64) -> DVec3 {
+        stw_planet_shape::geodetic_to_ecef(lat.to_radians(), (-111.79f64).to_radians(), 1500.0)
+    }
+
+    #[test]
+    fn without_pages_there_is_no_window() {
+        let mut d = Drainage::default();
+        for frame in 0..3 {
+            assert!(d.update(Path::new("/nonexistent"), eye(40.656), frame).is_none());
+            assert_eq!(d.window, None);
+            assert!(d.pending.is_none());
+        }
+        // a later failure keeps the window that is there
+        assert!(d.step(eye(40.656 + 0.5), 3, |_| Ok(vec![])).is_some());
+        let w = d.window;
+        assert!(w.is_some());
+        for frame in 4..4 + 2 * SWAP_FRAMES {
+            assert!(d.step(eye(40.656), frame, |_| Err("gone".into())).is_none());
+        }
+        assert_eq!(d.window, w);
+    }
+
+    #[test]
+    fn a_late_window_holds_up_replays_but_no_live_frame() {
+        for live in [false, true] {
+            let mut d = Drainage { live, ..Default::default() };
+            assert!(d.step(eye(40.0), 0, |_| Ok(vec![[1; 4]])).is_some());
+            let old = d.window;
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            assert!(d.step(eye(40.5), 1, move |_| wait.recv().map(|_| vec![[2; 4]]).map_err(|e| e.to_string())).is_none());
+            if live {
+                // the worker is still busy when the window is due
+                assert!(d.step(eye(40.5), 1 + SWAP_FRAMES, |_| unreachable!()).is_none());
+                assert_eq!(d.window, old);
+            }
+            go.send(()).unwrap();
+            let mut frame = 1 + SWAP_FRAMES;
+            let px = loop {
+                match d.step(eye(40.5), frame, |_| unreachable!()) {
+                    Some(px) => break px,
+                    None => assert!(live, "a replay swaps on the frame it is due"),
+                }
+                frame += 1;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            };
+            assert_eq!(px, [[2; 4]]);
+            assert_ne!(d.window, old);
         }
     }
 }

@@ -711,6 +711,7 @@ impl Run {
             rivers: std::env::args().any(|a| a == "--rivers"),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).map_err(|e| format!("engine: {e}"))?;
+        engine.tg.drainage.live = args.live();
         if let Some(t) = &engine.trees {
             // Windowed: never wait for a background placement (headless keeps the
             // deterministic fixed-frame apply).
