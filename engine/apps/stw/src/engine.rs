@@ -1669,7 +1669,10 @@ impl Engine {
         // Below civil twilight the Moon can light the slopes while
         // residual sunlight still dominates the diffuse sky.
         let moon = self.celestial.moon_dir_from(cam.pos);
-        self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < -6. && h < 80_000.;
+        // From orbit the horizon lies `dip` round the globe: the Moon is the key light once no
+        // sunlit or twilit air is in view.
+        let dip = (6.371e6 / (6.371e6 + h.max(0.))).acos().to_degrees();
+        self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < if h < 80_000. { -6. } else { -12. - dip };
         let weight = twilight_weight(el.to_degrees());
         let twilight = (self.moon_key && weight > 0.).then(|| {
             (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))

@@ -263,6 +263,18 @@ float chord(float radius, float impact2, float along)
     return max(0., halfChord-along) - max(0., -halfChord-along);
 }
 
+// Airglow of a clear night, per unit zenith brightness: the thin limit is the van Rhijn factor.
+// Two emitting layers whose zenith colours sum to (.91, 1.06, .68): hydroxyl and sodium at 83 to
+// 91 km (orange), and the 557.7 nm oxygen line with the molecular oxygen bands at 92 to 100 km
+// (green to blue). From orbit they part into the amber band with a green rim above the limb.
+float3 airglow(float impact2, float along)
+{
+    float g = atmo.radii.x;
+    float low = chord(g+91.,impact2,along) - chord(g+83.,impact2,along);
+    float high = chord(g+100.,impact2,along) - chord(g+92.,impact2,along);
+    return low / 8. * float3(.77,.60,.22) + high / 8. * float3(.14,.46,.46);
+}
+
 [shader("fragment")]
 float4 milky_way_fs(SkyOut i) : SV_Target0
 {
@@ -277,14 +289,10 @@ float4 milky_way_fs(SkyOut i) : SV_Target0
     // map's 13.7 arcmin pixels and is ignored here.
     float3 icrs = cel.icrs_x.xyz * d.x + cel.icrs_y.xyz * d.y + cel.icrs_z.xyz * d.z;
     float3 l = milky_way.SampleLevel(linear_sampler, icrs, 0.0).rgb * cel.misc.y;
-    // Finite 85-95 km emitting shell, the thin limit is the van Rhijn
-    // factor. Also handles observers within and above the emission.
-    float ground = atmo.radii.x;
-    float r = ground + max(0.,atmo_frame.cam.x);
+    // Also handles observers within and above the emission.
+    float r = atmo.radii.x + max(0.,atmo_frame.cam.x);
     float along = r*dot(d_app,atmo_frame.up.xyz);
-    float impact2 = r*r-along*along;
-    float path = chord(ground+95.,impact2,along)-chord(ground+85.,impact2,along);
-    float3 glow = cel.misc.w * (.1*path) * float3(.91,1.06,.68);
+    float3 glow = cel.misc.w * airglow(r*r-along*along,along);
     // Approximate in-scattering from the luminous upper hemisphere.
     // Restrict this term to observers below the emitter.
     float3 scatter = (.5*cel.misc.w)*(1.-t)*(1.-smoothstep(0.,85.,atmo_frame.cam.x));
