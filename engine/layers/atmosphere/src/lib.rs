@@ -14,6 +14,7 @@
 //!
 //! Spec and contract: `layers/atmosphere/README.md`.
 
+pub mod air_shadow;
 pub mod dust;
 #[rustfmt::skip]
 pub mod dust_table;

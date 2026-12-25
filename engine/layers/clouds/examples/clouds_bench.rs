@@ -16,6 +16,7 @@
 //!     converged reference (whole ray, N jittered samples, no reprojection). PPM pairs; FLIP
 //!     in tools/bench_images.py.
 //! clouds_bench parity [--n N]            texture backend (field_probe) vs CPU density
+//! clouds_bench parity --full [--n N]     in-cloud extinction the march divides by, fine shapes
 //! clouds_bench parity --baked [--n N] [--h M] [--lat D --lon D]
 //!     clouds-0010: the density the march sees (baked clipmap, else direct) vs the CPU density
 //!     at the same footprint, at points along view rays from a camera M m above Twin Peaks
@@ -955,11 +956,28 @@ fn mode_temporal(args: &Args) {
     println!("temporal: {} picks, {} reference samples each, nonfinite pixels {nf_total}; run tools/bench_images.py flip {}", picks.len(), n_ref, dir.display());
 }
 
+/// CPU twin of `col_full_sigma`: optical depth over depth of every layer that spans the point,
+/// with the ice layer's depth bound.
+fn full_sigma(x: DVec3, fp: f64, p: &CloudParams, s: &Snapshot) -> f64 {
+    let (lat, lon, h) = ecef_to_geodetic(x);
+    let col = s.column(lat.to_degrees(), lon.to_degrees());
+    (0..3)
+        .map(|l| {
+            let c = &col.layers[l];
+            let deep = c.top_m - c.base_m;
+            let d = if l == 2 { deep.min((2.0 * fp).max(2000.0)) } else { deep };
+            let inside = deep > 0.0 && h > c.base_m && h < c.base_m + d;
+            if inside { stw_clouds::density::layer_tau(c, col.land, p) / (d * stw_clouds::density::PROFILE_INTEGRAL) } else { 0.0 }
+        })
+        .sum()
+}
+
 fn mode_parity(args: &Args) {
     let (s, noise) = load_clouds(args);
     let gpu = GpuContext::headless().expect("gpu");
     let field = CloudField::new(&gpu, &s, &noise);
-    let p = CloudParams::default();
+    let full = args.flag("--full");
+    let p = CloudParams { fine_shapes: full, ..CloudParams::default() };
     let dt_s = 1234.5;
     let anchor = geodetic_to_ecef(TWIN_PEAKS.0.to_radians(), TWIN_PEAKS.1.to_radians(), 3000.0);
     field.write_params(&gpu, anchor, dt_s, &p, &noise);
@@ -984,8 +1002,15 @@ fn mode_parity(args: &Args) {
             2 => 3000.0 * rnd(),
             _ => 20_000.0 * rnd(),
         } as f32;
-        pts.extend([o.x, o.y, o.z, fp]);
-        cpu.push(cloud_density(anchor + o.as_dvec3(), dt_s, fp as f64, &p, &s, &noise));
+        let x = anchor + o.as_dvec3();
+        if full {
+            let fp = fp.max(1.0);
+            pts.extend([o.x, o.y, o.z, -fp]);
+            cpu.push(full_sigma(x, f64::from(fp), &p, &s));
+        } else {
+            pts.extend([o.x, o.y, o.z, fp]);
+            cpu.push(f64::from(cloud_density(x, dt_s, fp as f64, &p, &s, &noise).sigma_t_per_m));
+        }
     }
     let dev = &gpu.device;
     let module = gpu.shader_module("field_probe", pass::spirv::FIELD_PROBE);
@@ -1026,14 +1051,14 @@ fn mode_parity(args: &Args) {
         out.extend_from_slice(bytemuck::cast_slice::<u8, f32>(&rb.slice(..).get_mapped_range().expect("mapped")));
         rb.unmap();
     }
-    let max_sigma = cpu.iter().map(|c| c.sigma_t_per_m as f64).fold(0.0, f64::max);
+    let max_sigma = cpu.iter().copied().fold(0.0, f64::max);
     let mut band_max = [0f64; 4];
     let mut band_sum = [0f64; 4];
     let mut band_n = [0usize; 4];
     let mut n_over = 0;
     for (k, c) in cpu.iter().enumerate() {
-        let err = (out[2 * k] as f64 - c.sigma_t_per_m as f64).abs();
-        let fp = pts[4 * k + 3];
+        let err = (out[2 * k] as f64 - c).abs();
+        let fp = pts[4 * k + 3].abs();
         let b = if fp < 100.0 { 0 } else if fp < 300.0 { 1 } else if fp < 3000.0 { 2 } else { 3 };
         band_max[b] = band_max[b].max(err);
         band_sum[b] += err;
@@ -1042,7 +1067,7 @@ fn mode_parity(args: &Args) {
             n_over += 1;
         }
     }
-    let cloudy = cpu.iter().filter(|c| c.sigma_t_per_m > 0.0).count();
+    let cloudy = cpu.iter().filter(|c| **c > 0.0).count();
     let rep = serde_json::json!({
         "gpu": gpu.adapter_info.name, "points": n, "cloudy": cloudy, "max_sigma_per_m": max_sigma,
         "max_err_pct_of_max_by_fp": (band_max.map(|e| 100.0 * e / max_sigma.max(1e-30))),
@@ -1253,7 +1278,17 @@ fn mode_shadow(args: &Args) {
     let pos = geodetic_to_ecef(lat0, lon0, g + 1.7);
     let (e, nn, up) = enu(pos);
     let hd = 156f64.to_radians();
-    let shots = static_shots(look_cam(pos, (nn * hd.cos() + e * hd.sin()).normalize(), 40.0, 1.7), 1.7, stw_clouds::shadow::LOW_SUN_FACTOR as usize * stw_clouds::shadow::ShadowSettings::default().slices as usize + 2);
+    // `--alt M`: the camera M metres above that ground (audit-sky); the checks stay on the ground.
+    let eye = 1.7 + args.num("--alt", 0.0);
+    let cam = geodetic_to_ecef(lat0, lon0, g + eye);
+    let mut shots = static_shots(look_cam(cam, (nn * hd.cos() + e * hd.sin()).normalize(), 40.0, eye), eye, stw_clouds::shadow::LOW_SUN_FACTOR as usize * stw_clouds::shadow::ShadowSettings::default().slices as usize + 2);
+    // `--fps F`: let the clouds drift at F frames per second for `--frames` frames; the map that is
+    // published then is some builds old and is read where the wind has carried it.
+    if let Some(fps) = args.val("--fps").map(|x| x.parse::<f64>().unwrap()) {
+        let first = shots[0];
+        shots = (0..args.num("--frames", 1100)).map(|i| Shot { t_s: i as f64 / fps, ..first }).collect();
+    }
+    let now = shots.last().unwrap().t_s;
     for (k, sh) in shots.iter().enumerate() {
         su.bench.frame(&su.gpu, sh, k == 0).expect("frame");
         su.bench.graph.finish(&su.gpu);
@@ -1262,7 +1297,9 @@ fn mode_shadow(args: &Args) {
         eprintln!("wgpu error: {e}");
     }
     let sun = su.bench.celestial.sun_dir_from(pos);
-    let map = su.bench.clouds.lock().unwrap().sun_map.expect("no published map");
+    let marched = su.bench.clouds.lock().unwrap().sun_map.expect("no published map");
+    let col = stw_clouds::cloud_column(pos, &su.snapshot);
+    let map = su.bench.clouds.lock().unwrap().sun_map_at(pos, &col, now).unwrap();
     let (_, _, bytes) = su.bench.read_texture(&su.gpu, SUN_TRANSMITTANCE, 2);
     let row = (SIZE * 2).div_ceil(256) * 256;
     let texel = |i: i64, j: i64| -> f64 {
@@ -1281,7 +1318,7 @@ fn mode_shadow(args: &Args) {
         std::fs::write(out_dir("shadow").join(format!("map-{hour}.pgm")), out).unwrap();
     }
     // sun_vis.slang: uv = 0.5 + dot(p - centre, axis) / (2 half), bilinear, clamp to edge.
-    let lookup = |p: DVec3| -> f64 {
+    let lookup = |map: &stw_clouds::shadow::SunMapping, p: DVec3| -> f64 {
         let u = 0.5 + (p - map.centre).dot(map.axis_u) / (2.0 * map.half_m);
         let v = 0.5 + (p - map.centre).dot(map.axis_v) / (2.0 * map.half_m);
         let (x, y) = (u * SIZE as f64 - 0.5, v * SIZE as f64 - 0.5);
@@ -1292,7 +1329,7 @@ fn mode_shadow(args: &Args) {
     };
     let (z0, z1) = su.bench.clouds.lock().unwrap().field.shell_m;
     let params = su.bench.clouds.lock().unwrap().params.clone();
-    let fp = 2.0 * stw_clouds::shadow::HALF_M / SIZE as f64 * stw_clouds::shadow::ShadowSettings::default().fp_texels;
+    let fp = 2.0 * map.half_m / SIZE as f64 * stw_clouds::shadow::ShadowSettings::default().fp_texels;
     let elev = sun.dot(up).asin();
     // CPU: from the ground point along the sun, 20 m steps over the shell.
     let cpu_t = |p: DVec3| -> f64 {
@@ -1306,7 +1343,7 @@ fn mode_shadow(args: &Args) {
                 break;
             }
             if h >= z0 {
-                tau += cloud_density(q, 0.0, fp, &params, &su.snapshot, &su.noise).sigma_t_per_m as f64 * dt;
+                tau += cloud_density(q, now, fp, &params, &su.snapshot, &su.noise).sigma_t_per_m as f64 * dt;
             }
             t += dt;
         }
@@ -1319,7 +1356,7 @@ fn mode_shadow(args: &Args) {
         rng ^= rng << 17;
         (rng >> 11) as f64 / (1u64 << 53) as f64
     };
-    let mut err = Vec::new();
+    let (mut err, mut err_still) = (Vec::new(), Vec::new());
     let mut agree = 0;
     let mut shadowed = 0;
     let mut rows = Vec::new();
@@ -1328,8 +1365,9 @@ fn mode_shadow(args: &Args) {
         let q = pos + e * dx + nn * dy;
         let (la, lo, _) = ecef_to_geodetic(q);
         let p = geodetic_to_ecef(la, lo, ground_height(&terrain, q));
-        let (c, gv) = (cpu_t(p), lookup(p));
+        let (c, gv) = (cpu_t(p), lookup(&map, p));
         err.push((gv - c).abs());
+        err_still.push((lookup(&marched, p) - c).abs());
         agree += usize::from((c < 0.5) == (gv < 0.5));
         shadowed += usize::from(c < 0.5);
         rows.push(serde_json::json!({"dx": dx, "dy": dy, "cpu": c, "gpu": gv}));
@@ -1364,7 +1402,7 @@ fn mode_shadow(args: &Args) {
                 if h > z1 {
                     break;
                 }
-                let sg = cloud_density(q, 0.0, fp, &params, &su.snapshot, &su.noise).sigma_t_per_m;
+                let sg = cloud_density(q, now, fp, &params, &su.snapshot, &su.noise).sigma_t_per_m;
                 if sg > 0.0 {
                     hs.push((h.round(), (t / 1000.0 * 10.0).round() / 10.0, sg));
                 }
@@ -1382,7 +1420,7 @@ fn mode_shadow(args: &Args) {
     let over = err.iter().filter(|x| **x > 0.02).count();
     let rep = serde_json::json!({
         "utc_hour": hour, "sun_elev_deg": elev.to_degrees(), "points": n, "cpu_shadowed": shadowed,
-        "abs_err": stats(&err), "frac_over_0.02": over as f64 / n as f64,
+        "abs_err": stats(&err), "map_age_s": now - marched.time_s, "abs_err_map_left_where_marched": stats(&err_still), "frac_over_0.02": over as f64 / n as f64,
         "texel_centre_abs_err": stats(&err_c), "texel_centre_frac_over_0.02": over_c as f64 / n as f64,
         "texel_centre_whole_line_abs_err": stats(&err_full), "texel_centre_whole_line_frac_over_0.02": err_full.iter().filter(|x| **x > 0.02).count() as f64 / n as f64, "binary_agree": agree as f64 / n as f64,
         "shell_m": [z0, z1], "points_detail": rows,

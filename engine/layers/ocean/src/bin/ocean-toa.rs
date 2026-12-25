@@ -115,7 +115,7 @@ fn main() {
     let p = params();
     let trans = build_transmittance_lut(&p, 512, 128, 2_000);
     let [mw, mh] = stw_atmosphere::lut_pass::MULTISCATTER_SIZE;
-    let (ms, ms_albedo) = build_multiscatter_lut(&p, &trans, mw as usize, mh as usize, 8, 20);
+    let (ms, ms_albedo) = build_multiscatter_lut(&p, &trans, mw as usize, mh as usize, stw_atmosphere::lut_pass::MULTISCATTER_DIRS as usize, stw_atmosphere::lut_pass::MULTISCATTER_STEPS as usize);
     let luts = Luts { transmittance: trans, multiscatter: ms, multiscatter_albedo: ms_albedo };
     let mut variants = serde_json::Map::new();
     for (vname, albedo, matched) in [
