@@ -29,10 +29,10 @@ const PAGE: usize = 128;
 const PAGES: usize = 8192;
 const PICKS: usize = 400_000;
 /// Blades of a plant and how far plants are drawn (m): cliff.slang.
-const BLADES: u32 = 40;
+const BLADES: u32 = 64;
 const PLANTS_M: f32 = 45.0;
 /// Quads per face edge (cliff.slang `LOD_N`).
-const LOD_N: [u32; 6] = [48, 20, 10, 4, 2, 1];
+const LOD_N: [u32; 6] = [40, 16, 7, 3, 2, 1];
 /// Smallest size on screen (px) for each grid.
 const LOD_PX: [f32; 5] = [500.0, 170.0, 64.0, 26.0, 9.0];
 /// A 2 m block is this many pixels where the blocks have sunk into the terrain.

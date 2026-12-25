@@ -33,12 +33,11 @@ pub const RISE_MAX: f64 = 2.6;
 /// (face, i, j) at [`TILE_LEVEL`].
 pub type CliffKey = (u8, u32, u32);
 
-/// Nominal spacing (m) per level and joint set, and widest opening (m): joints.rs `TABLE`, but the
-/// last level is coarser: it only breaks up the shattered masses.
-const SPACING: [[f64; 3]; 5] = [[64.0, 128.0, 32.0], [20.0, 40.0, 8.0], [6.0, 9.0, 2.5], [1.6, 2.4, 0.7], [0.8, 1.1, 0.33]];
-const WIDTH: [[f64; 3]; 5] = [[1.2, 0.8, 0.4], [0.60, 0.40, 0.20], [0.22, 0.16, 0.08], [0.06, 0.05, 0.03], [0.014, 0.010, 0.008]];
+/// Nominal spacing (m) per level and joint set, and widest opening (m): joints.rs `TABLE`.
+const SPACING: [[f64; 3]; 4] = [[64.0, 128.0, 32.0], [20.0, 40.0, 8.0], [6.0, 9.0, 2.5], [1.6, 2.4, 0.7]];
+const WIDTH: [[f64; 3]; 4] = [[1.2, 0.8, 0.4], [0.60, 0.40, 0.20], [0.22, 0.16, 0.08], [0.06, 0.05, 0.03]];
 /// How far a block of each level may stand proud of, or behind, its neighbours (m).
-const JUMP: [f64; 5] = [0.0, 1.5, 1.2, 0.35, 0.16];
+const JUMP: [f64; 4] = [0.0, 1.5, 1.2, 0.35];
 
 /// Anchor of the joint frame and bed attitude (dip, dip azimuth): geology's anchor and the
 /// measured beds of the Mount Olympus quartzite (scout-fracture: 1 m lidar facets 52.7 toward
@@ -373,8 +372,8 @@ impl Cliffs {
             if here.s - ext > RISE_MAX + slack || here.s + ext < -0.1 - slack {
                 return;
             }
-            // a block of 6 to 9 m that does not reach into the ground would hang in the air
-            if l == 3 && here.s - ext > -0.3 {
+            // a block of 6 to 9 m that is not well rooted in the ground would hang in the air
+            if l == 3 && here.s > 0.5 * ext + 0.2 {
                 return;
             }
             let rise = Self::rise(here.wall, c.jump);
@@ -383,16 +382,15 @@ impl Cliffs {
             }
             // half of the calm blocks' share again stays in one piece (joints.rs: 40% are calm)
             let calm = (c.h[2] >> 24) < 128;
-            let whole = l == 3 && calm && half.max_element() < 2.7 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
-            let shattered = l == 4 && c.face.2 >> 24 < 10;
-            if l == 5 || (l == 4 && !shattered) || whole {
+            let whole = l == 3 && calm && half.max_element() < 2.2 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
+            if l == 4 || whole {
                 let inside = here.at.x >= 0.0 && here.at.y >= 0.0 && here.at.x < N as f64 && here.at.y < N as f64;
                 let own = pcg3d([c.h[0], c.h[1], 0x79]).map(u01);
                 // most blocks end at the face they share, some a little behind it, and a few keep
                 // the corner between their joints
                 let (on, w, of) = c.face;
                 let mut at = (on - q).dot(w).min(rise - here.s + 0.7) - if own[0] < 0.30 { 0.45 * own[1] } else { 0.03 * own[1] };
-                if l >= 4 && own[0] > 0.86 && here.s + 0.2 * ext < rise {
+                if l == 4 && own[0] > 0.86 && here.s + 0.2 * ext < rise {
                     at = 1e3;
                 }
                 // what is left of it, along the face's normal
@@ -426,7 +424,7 @@ impl Cliffs {
     fn split(&self, c: Cell, l: usize, f: &mut impl FnMut(Cell)) {
         let salt = (l as u32) << 8;
         let rnd = pcg3d([c.h[0], c.h[1], salt]);
-        let whole = l < 4 && (c.h[2] >> 16) & 255 < 70;
+        let whole = (c.h[2] >> 16) & 255 < 70;
         // the joints of one axis: positions from lo (2^-12 m) and openings
         let cuts = |a: usize, rnd: u32, h: [u32; 3]| {
             let di = (c.hi[a] - c.lo[a]) as u64;

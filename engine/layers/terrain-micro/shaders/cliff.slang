@@ -32,7 +32,7 @@ struct Rock
 [[vk::binding(2, 0)]] StructuredBuffer<uint> pick;
 
 static const uint LODS = 6u; // cliff_pass.rs LOD_N
-static const uint LOD_N[LODS] = { 48u, 20u, 10u, 4u, 2u, 1u };
+static const uint LOD_N[LODS] = { 40u, 16u, 7u, 3u, 2u, 1u };
 
 uint3 pcg3d(uint3 v)
 {
@@ -217,7 +217,7 @@ Point surface(uint vid, uint iid)
 
     float3 mid = float3(r.mid - F.cam.xyz) / 512.0 - F.cam_sub.xyz;
     float dist = length(mid);
-    bool plain = n == 1u;
+    bool plain = n <= 2u;
     Solid s = solid(r, dist, plain);
     float3 q;
     q[a] = ((face & 1u) == 0u ? 1.0 : -1.0) * s.h[a];
@@ -286,7 +286,9 @@ CliffPixel fs_cliff(CliffOut i)
 {
     Rock r = rocks[i.rock];
     float dist = length(i.view), px = dist * F.cam_sub.w;
-    Solid s = solid(r, length(float3(r.mid - F.cam.xyz) / 512.0 - F.cam_sub.xyz), false);
+    // too small on screen for its broken edges (cliff_pass.rs LOD_PX)
+    bool plain = 2.0 * max(r.half.x, max(r.half.y, r.half.z)) < 26.0 * px;
+    Solid s = solid(r, length(float3(r.mid - F.cam.xyz) / 512.0 - F.cam_sub.xyz), plain);
     uint which;
     float rim;
     float3 w = face_normal(s, i.loc, max(s.edge, 0.7 * px), which, rim);
@@ -331,7 +333,7 @@ CliffPixel fs_cliff(CliffOut i)
 
 // ---- plants rooted in the cracks: grass tufts and flowering cushions at the upper edge of a block ----
 
-static const uint BLADES = 40u; // cliff_pass.rs
+static const uint BLADES = 64u; // cliff_pass.rs
 static const float PLANT_GONE = 45.0; // m
 
 struct PlantOut
@@ -359,12 +361,12 @@ PlantOut vs_plant(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     p += rise * hit(s, p, rise) + 0.02 * r.n;
     p += bend(r.mid, p);
     bool cushion = u01(kind.x) < 0.45;
-    float size = (0.6 + 0.8 * u01(kind.z)) * (1.0 - smoothstep(0.75 * PLANT_GONE, PLANT_GONE, dist));
+    float size = (1.2 + 1.6 * u01(kind.z)) * (1.0 - smoothstep(0.75 * PLANT_GONE, PLANT_GONE, dist));
     float spread = (cushion ? 0.16 : 0.07) * size, turn = 6.2831853 * u01(a.x);
     float3 side = cross(up, along), dir = cos(turn) * along + sin(turn) * side;
     float ring = sqrt(u01(a.y));
     float3 root = mid + p - 0.03 * up + dir * ring * spread * 0.5 + 0.3 * r.n * spread + along * (u01(a.z) - 0.5) * 3.0 * spread;
-    bool flower = cushion && blade % 5u == 0u;
+    bool flower = cushion && (kind.y & 1u) == 0u && blade % 7u == 0u;
     float tall = (cushion ? 0.05 + 0.05 * u01(b.x) + (flower ? 0.05 : 0.0) : 0.12 + 0.24 * u01(b.x)) * size;
     float lean = (cushion ? 0.9 : 0.35) * ring + 0.35 * u01(b.y);
     uint row = corner / 2u;

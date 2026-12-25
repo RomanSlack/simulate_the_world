@@ -212,7 +212,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float3 plane = side.x * N[0] + side.y * N[1] + side.z * N[2];
     st_.nf = normalize(lerp(st_.nf, normalize(plane + 0.15 * n), w * L.face));
     st_.tone *= 1.0 + w * L.tone * (2.0 * frac(u.x * 7.31 + u.y) - 1.0);
-    st_.iron += w * (l == 5u || l == 0u ? 0.05 : (l == 1u ? 0.17 + 0.18 * x.close : (l == 2u ? 0.28 : 0.16))) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
+    st_.iron += w * sqrt(x.calm) * (l == 5u || l == 0u ? 0.05 : (l == 1u ? 0.17 + 0.18 * x.close : (l == 2u ? 0.28 : 0.16))) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
     if (l == 1u || l == 2u) st_.varnish += 0.5 * lerp(RF_VARNISHED, smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7)), w);
     // the joint between this block and the next
     float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * st_.shatter;
@@ -298,6 +298,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0;
+    if (wall) s.shatter = 0.12;
     s.iron = 0.08 + 0.46 * n128.x + 0.38 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
     { RfLevel L = { 32.0, 3.0, 3.0, 0.05, 0.22, 0.03 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
     { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.04 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
@@ -344,15 +345,26 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float n01 = w01 > 0.0 ? w01 * gnoise3(i.q, 5u, qz_seed(QZ_SLOT_LICHEN)).x : 0.0;
     // crusts run in streaks down the dip: the same noise, four times longer that way
     LatticePoint3 ql = qj;
-    ql.sub.y = (float(qj.p.y & 3) + qj.sub.y) * 0.25;
-    ql.p.y = qj.p.y >> 2;
+    if (!wall) // a wall's blocks have faces along the dip too, where it would smear
+    {
+        ql.sub.y = (float(qj.p.y & 3) + qj.sub.y) * 0.25;
+        ql.p.y = qj.p.y >> 2;
+    }
     float streak = w05 > 0.0 ? w05 * gnoise3(ql, 6u, qz_seed(QZ_SLOT_LICHEN + 1u)).x : 0.0;
     float specks = 0.22 * n2.x + 0.25 * n05.x + 0.55 * streak + 0.30 * n01 + 0.20 * grain;
     float soft = 0.03 + 0.10 * (1.0 - w01);
     // some faces are clean and some grown over
     float grown = 0.56 - 480.0 * n8.y - 0.55 * n32.x - 0.44 * edge_wet + (stone ? 0.35 - 0.80 * smoothstep(0.15, 0.9, past) : 0.0);
     float crust = smoothstep(grown - soft, grown + soft, specks);
-    col = lerp(col, pal.crust, 0.80 * lerp(0.07, crust, near_patch * (0.4 + 0.6 * w05)));
+    col = lerp(col, pal.crust, (wall ? 0.45 : 0.80) * lerp(0.07, crust, near_patch * (0.4 + 0.6 * w05)));
+    if (wall)
+    {
+        // black lichen as small specks, dense where the crust is, thin elsewhere
+        float w003 = qz_w(0.03, fp);
+        float dots = w003 > 0.0 ? gnoise3(i.q, 3u, qz_seed(QZ_SLOT_LICHEN + 2u)).x : 0.0;
+        float spot = lerp(0.12, smoothstep(0.16, 0.30, dots + 0.45 * specks - 0.12), w003);
+        col = lerp(col, pal.crust * 0.55, 0.75 * spot * saturate(0.35 + 0.9 * specks + 0.4 * past));
+    }
     // pale green-grey foliose lichen on what is left
     float foliose = smoothstep(0.30, 0.36, -specks - 0.1 * n8.x) * w05;
     col = lerp(col, float3(0.270, 0.272, 0.215), 0.22 * foliose);
