@@ -40,7 +40,7 @@ Not files on disk: community, species, ocean and light tables are compiled in. `
 - `ecology/field/v2/valley/index.json` is a copy of the full field's index: its `bytes` and `sha256` do not match the cropped files. Use it only for the list of files. `wasatch/` has no index, so the app asks for the levels it needs (`load_to(dir, 20)`).
 - Nothing checks content: a file with the right length and wrong bytes still loads. The hashes in `rivers.json` and the ecology indexes would allow a separate check tool.
 - An override variable (`STW_WATER_RIVERS`, `STW_GEOLOGY_ROCK`, `STW_SHRUBS_COVER`, `STW_WATER_LAKES`, `STW_FOREST_FIELD`) that points nowhere counts as missing: a warning, not an error.
-- Pod 3 had no geoid file on 2026-12-24 at 23:58 (`ls` on the pod). Orbit and coast pictures made there before it is copied have wrong seas (from the code; pictures not compared).
+- Pods 3 to 6 had no geoid file on 2026-12-25 at 00:25 (`ls` on each). Orbit and coast pictures made there before it is copied have wrong seas (from the code; pictures not compared).
 
 ## Adding an input
 
