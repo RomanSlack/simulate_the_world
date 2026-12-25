@@ -83,10 +83,10 @@ float4 vs_talus_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID
 // members of the rock field (rock/v21q index.json), so a block keeps its colour across that border
 float3 rock_mean(uint lith)
 {
-    if (lith == 5u) return float3(0.200, 0.183, 0.123);  // granite
+    if (lith == 5u) return float3(0.192, 0.175, 0.118);  // granite
     if (lith == 4u) return float3(0.15, 0.12, 0.10);  // argillite, shale: no end member
-    if (lith == 3u) return float3(0.150, 0.132, 0.082);  // limestone
-    return float3(0.236, 0.208, 0.152);                  // quartzite and the rest
+    if (lith == 3u) return float3(0.151, 0.137, 0.085);  // limestone
+    return float3(0.237, 0.209, 0.153);                  // quartzite and the rest
 }
 
 struct TalusPixel { float4 color : SV_Target0; float4 normal : SV_Target1; };

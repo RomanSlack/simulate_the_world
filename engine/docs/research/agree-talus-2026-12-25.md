@@ -52,8 +52,13 @@ written by hand in `talus.slang`. That grey over the cliff's colour, in luminanc
 
 | | quartzite | granite | limestone |
 |---|---|---|---|
-| before | 1.35 | 1.82 | 2.14 |
-| after | 1.00 | 0.99 | 1.00 |
+| before | 1.34 | 1.90 | 2.09 |
+| first fix, 7d765e03 | 0.99 | 1.04 | 0.98 |
+| after | 1.00 | 1.00 | 1.00 |
+
+The first fix used end members that are not the ones in `geology/rock/v21q/index.json` (granite 0.200 instead of 0.1915; I cannot say
+where they came from). `tests/agree.rs` failed on it and the constants were corrected. Rows 2 and 3 are the ratio of the constants, computed
+by hand; the test has not been run again, builds were closed by then.
 
 Still open: such a block has no face pattern, and any block takes the rock type of the ground under it, not of its cliff.
 
@@ -82,7 +87,33 @@ is right for real stones, but it ends at the same rim. Not repaired, handed to b
 
 ### 5. Cover and light when a size class of blocks is dropped
 
-Being computed; needs the compiled generator.
+Six settled patches of real blocks on a 30 degree slope, seen from straight above, supply 0.9 of small rock. Light is the mean luminance over
+that of the bare slope with the same albedo, sun behind the viewer; dark share is the part of the picture with less than 0.3 of
+the bare slope's light. Direct sun with shadows, sky without occlusion, no light from stone to stone, so the truth is somewhat brighter in the gaps.
+
+| Smallest class drawn (middle axis from) | when the next smaller one is gone, pixel on the ground | cover | light, sun 20 | 45 | 65 | dark share, sun 45 |
+|---|---|---|---|---|---|---|
+| 0, all | | 0.93 | 0.53 | 0.62 | 0.71 | 0.29 |
+| 2 (7 cm) | 3 cm | 0.87 | 0.55 | 0.63 | 0.72 | 0.28 |
+| 3 (14 cm) | 6 cm | 0.80 | 0.57 | 0.66 | 0.74 | 0.26 |
+| 4 (29 cm) | 12 cm | 0.59 | 0.65 | 0.73 | 0.80 | 0.21 |
+| 5 (58 cm) | 23 cm | 0.26 | 0.83 | 0.88 | 0.91 | 0.10 |
+| 6 (1.2 m) | 89 cm | 0.03 | 0.99 | 0.99 | 0.99 | 0.01 |
+| painted scree alone, cover 0.9, 10 to 30 cm | | | 0.88 to 0.90 | 0.85 to 0.88 | 0.84 to 0.88 | 0.03 to 0.08 |
+
+(The scree's dark share is for the sun at 45 degrees; it has tilted faces but no shadows.) Supplies of (0.5 small, 0.3 big) and (0.2, 0.7) start
+at the same light, 0.65 at 45 degrees, and lose it later. Seen from across a valley the light with all blocks is 0.76, 0.63 and 0.54 at sun 20, 45 and 65.
+
+**Cover agrees:** the painted scree is complete at 3 cm a pixel, before the blocks lose more than an eighth of their cover.
+**Light does not, and this is the worst step of the page:** between 3 and 89 cm a pixel (45 m to 1.3 km, looking straight on) the same talus
+gets about 25 % brighter at sun 65, 45 % at 45 and 65 % at 20 (from row 2 to the painted scree at 1 m, section 4), and loses its dark gaps. Not repaired, because either end can be the wrong one:
+- the far colour is a satellite albedo, which already has the shadows of the stones in it. Then the near blocks are too dark in
+  the mean, and their albedo should be the end member over the light in this table;
+- or the end member already is the colour of a stone, and the far ground should darken with cover and sun. Pictures with chalk white
+  near blocks speak against making them brighter.
+
+`rock_unmix` compares the two and is the place to decide. The smallest consistent step is in `scree.slang`: a tone that follows this table with cover
+and sun height, which joins blocks and scree but leaves the scree's own rim (section 4) with the larger step. It needs a judged picture.
 
 ### 6. Colours of the generators at one place
 

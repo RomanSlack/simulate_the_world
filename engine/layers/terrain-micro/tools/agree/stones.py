@@ -19,7 +19,7 @@ PX = 0.000675                         # pixel angle (rad): 45 deg over 1080 line
 SUNS = [(e, az) for e in (20, 45, 65) for az in (150, 330)]
 SKY = {20: .15, 45: .11, 65: .10}     # clear sky on flat ground over the beam's normal irradiance
 SKY_RGB = np.array([.62, .95, 1.55])  # and its colour over the beam's: assumed, not from the engine
-END = {2: (.2358, .2075, .1519), 3: (.1503, .1323, .0818), 5: (.1998, .1832, .1233)}  # rock/v21q index.json
+END = {2: (.2374, .2088, .1529), 3: (.1505, .1365, .0854), 5: (.1915, .1754, .1182)}  # end_members of geology/rock/v21q/index.json
 
 
 def lib(name, entry):
