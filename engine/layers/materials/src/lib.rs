@@ -942,7 +942,7 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
-        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover: cover.map(Arc::new), ground: RefCell::new(None), deterministic: Cell::new(true) }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((1.5, 3.5)), sage_near: Cell::new((0.0, 1.0)), cover: cover.map(Arc::new), ground: RefCell::new(None), deterministic: Cell::new(true) }
     }
 
     /// Gives the steppe terrain's heights, so plants stand on the ground every pixel agrees on.
