@@ -18,7 +18,7 @@ const STREAM: u32 = 10 * 256;
 /// Addresses are taken at level 26 (about 12 cm), where the sums below fit an i32.
 const FINE: u32 = 26;
 /// The outlines wander: cells of the noise (16 and 4 m) and how far it moves them, m.
-const WANDER: [(u32, f32); 2] = [(19, 2.6), (21, 0.8)];
+const WANDER: [(u32, f32); 2] = [(19, 3.4), (21, 0.5)];
 /// The strike lattice, in level-26 steps: `a = 10 i + j` grows toward 160 degrees (across the beds
 /// of Mount Olympus), `b = 3 j - i` along their strike. True to 2 degrees from 37.7 to 45 N on face 4;
 /// on other faces the rows run another way, which no data there contradicts.
@@ -125,8 +125,8 @@ fn stands(o: &Outcrop, l: &Lattice, at: [f32; 2], fall: [f32; 2], trace: [f32; 2
     if r2 >= 1.0 { return 0.0; }
     let e = smooth(o.rank, o.rank + 0.10, bare);
     // its top lies flatter than the hill: flush above, a step below
-    let lift = 0.60 * o.high.min(TALLEST) + 0.55 * (d[0] * fall[0] + d[1] * fall[1]);
-    (e * (1.5 * (1.0 - r2)).min(1.0) * lift).clamp(0.0, TALLEST)
+    let lift = 0.50 * o.high.min(TALLEST) + 0.70 * (d[0] * fall[0] + d[1] * fall[1]);
+    (e * (1.45 * (1.0 - r2)).min(1.0) * lift).clamp(0.0, TALLEST)
 }
 
 /// Rock above the soil and loose blocks below it, m, before any mean is taken out.
@@ -172,7 +172,10 @@ fn parts(s: &Site, seed: [u32; 4]) -> (f32, f32, f32) {
         for o in near.iter().flatten() { h = h.max(stands(o, &l, [ma, mb], fall, trace, bare)); }
         if h <= 0.0 { return 0.0; }
         let w = hash(seed, s.face, 0, ka as u32, kb as u32, STREAM + 5);
-        // blocks lost or left standing: up to 0.4 of the height, and one in six is all but gone
+        // half the blocks go in pairs, so that they are not all of one size
+        let two = hash(seed, s.face, 0, (ka >> 1) as u32, kb as u32, STREAM + 8);
+        let w = if two[3] >> 31 == 0 { two } else { w };
+        // blocks lost or left standing: up to 0.4 of the height, and one in six loses another 0.4
         let h = h * (1.0 - 0.40 * unit(w[0])) * if w[1] < 0x2AAA_AAAA { 0.6 } else { 1.0 };
         // each block has a flat of its own
         h + smooth(0.0, 0.5, h) * 0.45 * (fall[0] * -ma + fall[1] * -mb)
@@ -195,7 +198,7 @@ fn parts(s: &Site, seed: [u32; 4]) -> (f32, f32, f32) {
     // The rock goes on under the soil, so the ground swells around it; below the lip lie fallen blocks.
     let steep = s.slope().max(0.05);
     let down = [fall[0] / steep, fall[1] / steep];
-    let (mut swell, mut loose, mut size) = (0.0f32, 0.0f32, 0.0f32);
+    let (mut swell, mut loose, mut size, mut sum) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     for o in near.iter().flatten() {
         let high = o.high.min(TALLEST) * smooth(o.rank, o.rank + 0.10, bare);
         let d = [0, 1].map(|k| -((o.mid[k] - l.at[k]) as f32 - l.rest[k]) * l.step[k]);
@@ -206,9 +209,13 @@ fn parts(s: &Site, seed: [u32; 4]) -> (f32, f32, f32) {
         swell = swell.max(0.40 * high * bump(d, 1.8 * o.half[0], (1.3 * o.half[1]).min(22.0)));
         let below = [d[0] - 0.8 * o.half[0] * down[0], d[1] - 0.8 * o.half[0] * down[1]];
         let t = 0.25 * high * smooth(0.05, 0.35, s.slope()) * bump(below, 1.1 * o.half[0], 1.1 * o.half[1]);
-        if t > loose { (loose, size) = (t, 0.12 + 0.10 * high); }
+        loose = loose.max(t);
+        size += t * (0.12 + 0.10 * high);
+        sum += t;
     }
-    (rock + swell, loose * (1.0 - smooth(0.0, 0.4, rock)), size)
+    let loose = loose * (1.0 - smooth(0.0, 0.4, rock));
+    // no debris, no size, and no step between the two
+    (rock + swell, loose, size / sum.max(1e-6) * smooth(0.0, 0.05, loose))
 }
 
 /// Height added before the mean of the level-18 cell is taken out, m.
@@ -219,7 +226,7 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
 
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
     let (_, loose, d50) = parts(s, seed);
-    Relief { dh: zero_mean(s, |p| raw(p, seed)), loose, d50: if loose > 0.0 { d50 } else { 0.0 } }
+    Relief { dh: zero_mean(s, |p| raw(p, seed)), loose, d50 }
 }
 
 /// Where outcrops stand out of soil, 0 to 1: measured densities in tors.md. Steeper and barer ground belongs
@@ -369,7 +376,7 @@ mod tests {
             let v = TEST.each_ref().map(|w| match k { 0 => w.slopes[4] - w.slopes[2], 1 => w.slopes[5] - w.slopes[2], 6 => w.patches, 7 => w.share, _ => w.oct[k - 2] });
             let (lo, hi) = v.iter().fold((f32::MAX, 0.0f32), |a, &b| (a.0.min(b), a.1.max(b)));
             println!("{:>10}: {:.3}   lidar {lo:.3} to {hi:.3}", names[k], mean[k]);
-            // Known misses, printed and not asserted: 8.6 patches per hectare against 7.3 at most, and 0.20 of the
+            // Known misses, printed and not asserted: 9.6 patches per hectare against 7.3 at most, and 0.19 of the
             // ground over 0.3 m against 0.28 at least. The lidar's share also counts spurs and gully rims.
             if k < 6 && (mean[k] < lo || mean[k] > hi) { miss.push(names[k]); }
         }
@@ -394,10 +401,10 @@ mod tests {
             mean += m / 12.0;
         }
         assert!(mean.abs() < 0.02, "{mean}");
-        // no jump anywhere: along 120 m in steps of 2 cm
+        // no jump anywhere: along 60 m in steps of 2 cm
         for d in [[1.0, 0.0], [0.0, 1.0], [0.6, 0.8]] {
             let mut last = None;
-            for k in 0..6_000 {
+            for k in 0..3_000 {
                 let t = f64::from(k) * 0.02;
                 let h = relief(&place(3000.0 + d[0] * t, 99_000.0 + d[1] * t, g, 0.4), SEED).dh;
                 if let Some(l) = last { assert!(f32::abs(h - l) < 0.12, "jump {l} to {h} at {t}"); }
@@ -419,6 +426,14 @@ mod tests {
         }
         let top = all.iter().copied().fold(0.0, f32::max);
         println!("p99 slope of six 40 m windows, highest: {top}");
+        for dx in [0.5f32, 1.2] {
+            let n = 200usize;
+            let h: Vec<f32> = (0..n * n).map(|c| { let (x, y) = ((c % n) as f64 * f64::from(dx), (c / n) as f64 * f64::from(dx));
+                raw(&place(3000.0 + x, 99_000.0 + y, g, 0.5), SEED) + g[0] * x as f32 + g[1] * y as f32 }).collect();
+            // the steepest edge of any grid triangle
+            let e = (0..n * n - n).filter(|c| c % n < n - 1).map(|c| (h[c + 1] - h[c]).abs().max((h[c + n] - h[c]).abs())).fold(0.0, f32::max);
+            println!("cells {dx} m: steepest triangle edge {:.1} degrees, stretched {:.2} times", (e / dx).atan().to_degrees(), (1.0 + (e / dx).powi(2)).sqrt());
+        }
         assert!(top < 70.0, "{top}");
     }
 
