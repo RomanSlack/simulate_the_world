@@ -2583,6 +2583,36 @@ mod tests {
         }
     }
 
+    /// The whole chain of ADR 0037: a cloud written to texel (i, j) by clouds.shadow is what
+    /// lighting's lookup finds for each receiver on its shadow line, valley or summit, also after
+    /// the sun has moved on from the map's by a rebuild step (0.1 degrees).
+    #[test]
+    fn cloud_shadow_lands_on_its_texel_through_clouds_app_and_lighting() {
+        let up = DVec3::new(-0.28, -0.70, 0.65).normalize();
+        let east = DVec3::Z.cross(up).normalize();
+        let north = up.cross(east);
+        let camera = up * 6_370_000.0;
+        let height = 4000.0;
+        let sun_at = |el: f64| up * el.to_radians().sin() + (east * 0.6 - north * 0.8) * el.to_radians().cos();
+        for (el, moved) in [(4.0, 0.0), (4.0, 0.1), (12.0, 0.1), (35.0, 0.1), (70.0, 0.1)] {
+            let (old, new) = (sun_at(el), sun_at(el + moved));
+            let m = stw_clouds::shadow::mapping(camera, old);
+            let rows = project_cloud_map(m, up, new, camera + up * height).rows(camera);
+            for (x, y) in [(0.0, 0.0), (22_000.0, -9_000.0), (-12_000.0, 28_000.0)] {
+                let cloud = camera + east * x + north * y + up * height;
+                let size = f64::from(stw_clouds::shadow::SIZE);
+                let texel = [m.axis_u, m.axis_v].map(|a| ((cloud - m.centre).dot(a) / (2.0 * m.half_m) + 0.5) * size);
+                for h in [0.0, 1500.0, 3500.0] {
+                    let p = (cloud - new * ((height - h) / new.dot(up)) - camera).as_vec3();
+                    let got = rows.map(|r| f64::from(glam::Vec3::new(r[0], r[1], r[2]).dot(p) + r[3]) * size);
+                    for k in 0..2 {
+                        assert!((got[k] - texel[k]).abs() < 0.1, "sun {el} + {moved}, cloud ({x}, {y}), receiver {h} m: {got:?} for {texel:?}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn cloudy_sky_fill_only_uses_intervening_layers() {
         let mut col = stw_clouds::CloudColumn::default();
