@@ -76,6 +76,7 @@ static const float3 CL_PUFF_AMP1 = float3(80.0, 42.0, 22.0);
 static const float3 CL_PUFF_AMP2 = float3(12.0, 6.5, 0.0);
 static const float CL_PUFF_MAX = 460.0;
 static const float CL_CIRRUS_TAU = 0.35;
+static const float2 CL_CIRRUS_MEAN = float2(0.187, 0.504); // density.rs
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
 struct CloudSample
@@ -98,7 +99,7 @@ struct ClLayer
     float3 shear;  // wind change across deck, or relative to middle for ice (ECEF m/s)
     float3 d;      // advection displacement (m, ECEF), wind x time since the snapshot
     float cu;      // clouds-0012: cumulus weight before the footprint fade (0: stratiform)
-    float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m)
+    float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m); high layer: path of the near sheet
     float ridge;   // ADR 0098: coverage excess per km of terrain height over its surroundings
     float tau;     // clouds-0012: column optical depth (high-layer sheets)
 };
@@ -230,6 +231,14 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     float w = v[6] * 1e-3;
     float tau = 1.5 * w * ((1.0 - L.icef) / (1000.0 * r_liq) + L.icef / (917.0 * r_ice));
     if (tau <= 0.0) return L;
+    if (l == 2u && cl_pf(27u) > 0.0)
+    {
+        // ADR 0098: broken high cloud is thin cirrus, near-overcast sheets keep the full water path.
+        // Far away the same mean depth: margin and fibres leave this share of the path, by cover.
+        float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
+        L.sig1 = lerp(tau, CL_CIRRUS_TAU * (1.0 - exp(-tau / CL_CIRRUS_TAU)), thin);
+        tau = L.sig1 * lerp(1.0, CL_CIRRUS_MEAN.x + CL_CIRRUS_MEAN.y * sqrt(saturate(L.cc)), thin);
+    }
     L.sigma_l = tau / ((L.z1 - L.z0) * CL_PROFILE_INTEGRAL);
     L.tau = tau;
     return L;
@@ -457,11 +466,9 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         if (l == 2u)
         {
             float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
-            // ADR 0098: broken high cloud is thin cirrus. Its path rises slowly from the margin
-            // and stays translucent; near-overcast sheets keep the full water path.
+            // ADR 0098: the path of thin cirrus rises slowly from the margin (cl_layer_from_fields).
             float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
-            float path = lerp(L.tau, CL_CIRRUS_TAU * (1.0 - exp(-L.tau / CL_CIRRUS_TAU)), thin);
-            cu = path * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
+            cu = L.sig1 * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
                * cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, 1.0, thin);
             if (cu > 0.0)
             {
@@ -471,7 +478,10 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 float3 air = o - shift - normalize(cl_pf3(0u) + o) * (h - center);
                 float streak = cl_erosion(l, air, fp) - 1.0;
                 float fibre = saturate(0.42 + 2.6 * streak);
-                cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * fibre * fibre, thin);
+                // The mean of the square loses what the filtered octaves held.
+                float3 w = float3(cl_weight(800.0, fp), cl_weight(400.0, fp), cl_weight(200.0, fp));
+                float lost = dot(1.0 - w * w, float3(0.0649, 0.02535, 0.00913));
+                cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * (fibre * fibre + lost), thin);
             }
         }
         else
