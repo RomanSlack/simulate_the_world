@@ -20,8 +20,9 @@ const STREAM: u32 = 2 * 256;
 const HOME: u32 = 14;
 /// Two homes blend over this share of a cell on each side of their edge.
 const SEAM: f32 = 0.03;
-/// Mean thickness of the slabs, m.
-const SLABS: [f32; 5] = [22.0, 9.0, 3.7, 1.5, 0.6];
+/// Mean thickness of the slabs, m. Wider ones have a mean of their own in a level-18 cell, and taking it
+/// out left a dot in the middle of every cell.
+const SLABS: [f32; 5] = [12.0, 5.5, 2.6, 1.2, 0.55];
 /// Cells the broken patches of a set are drawn on, about four slabs wide. The largest set is everywhere.
 const PATCH: [u32; 5] = [0, 18, 19, 20, 21];
 /// Length of a block over its thickness.
@@ -95,10 +96,10 @@ fn blocks(s: &Site, seed: [u32; 4], q: f32, c: f32, cut: [f32; 2], home: u32) ->
     let mut out = 0.0;
     for (k, &thick) in SLABS.iter().enumerate() {
         let st = STREAM + k as u32 * 8;
-        // Slabs that cut the ground at a low angle are wide on it: the survey has those.
-        let live = smooth(56.0, 28.0, thick / cut[0].max(1e-3)) * smooth(0.1, 0.5, cut[0]) * lacks(2.0 * thick, HALF_WAVE);
+        // Where neither set cuts the ground steeply the blocks are wide on it: the survey has those.
+        let live = smooth(56.0, 28.0, thick / cut[0].max(cut[1] / LONG).max(1e-3)) * lacks(2.0 * thick, HALF_WAVE);
         // Rock is broken in patches with clean faces between them. Even relief looks like pleated cloth.
-        let broken = if k == 0 { 1.0 } else { smooth(-0.1, 0.45, wander(s, seed, PATCH[k], st + 4)[0]) };
+        let broken = if k == 0 { 1.0 } else { smooth(-0.35, 0.45, wander(s, seed, PATCH[k], st + 4)[0]) };
         let live = live * broken;
         if live <= 0.0 { continue; }
         let x = q / thick;
@@ -117,8 +118,8 @@ fn blocks(s: &Site, seed: [u32; 4], q: f32, c: f32, cut: [f32; 2], home: u32) ->
                 if w2 <= 0.0 { continue; }
                 let r = hash(seed, s.face, 2, b as u32, own, st + 3).map(|z| 2.0 * unit(z) - 1.0);
                 let t = if m == n { (x - lo) / (hi - lo) } else if dn < 0 { 1.0 } else { 0.0 };
-                // squared: most blocks stand in line, a few stand well out
-                h += w * w2 * (REACH * r[0] * r[0].abs() + LEAN * (r[1] * (t - 0.5) + r[2] * (v - 0.5)));
+                // more than evenly spread: most blocks stand in line, a few stand well out
+                h += w * w2 * (REACH * r[0] * (0.4 + 0.6 * r[0].abs()) + LEAN * (r[1] * (t - 0.5) + r[2] * (v - 0.5)));
             }
         }
         out += live * thick * h;
@@ -130,7 +131,7 @@ fn blocks(s: &Site, seed: [u32; 4], q: f32, c: f32, cut: [f32; 2], home: u32) ->
 /// `s.elev` and `s.grad` must be those of the coarse surface at this very place.
 pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     let (sets, shows) = planes(s.ground);
-    let amount = shows * s.rock.clamp(0.0, 1.0) * smooth(0.45, 0.9, s.slope());
+    let amount = shows * smooth(0.05, 0.45, s.rock) * smooth(0.45, 0.9, s.slope()) * smooth(20.0, 10.0, s.slope());
     if amount <= 0.0 { return 0.0; }
     let n = sets.map(normal);
     let up = (1.0 + s.grad[0] * s.grad[0] + s.grad[1] * s.grad[1]).sqrt();
@@ -166,6 +167,7 @@ pub fn weight(s: &Site) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::site::stats;
     use super::*;
     const SEED: [u32; 4] = [11, 22, 33, 44];
 
@@ -205,5 +207,71 @@ mod tests {
         assert_eq!(weight(&Site { grad: [0.3, 0.0], ..s }), 0.0);
         assert_eq!(weight(&Site { ground: Ground::Till, ..s }), 0.0);
         assert!(weight(&Site { grad: [0.9, 0.55], rock: 0.6, ..s }) > 0.95);
+    }
+
+    /// Means of 32 m blocks (dm above sea level) of 1 m lidar, 12 x 12 from the north-west, around a
+    /// 256 m window. Split as in tools/landform_stats.py: both are test windows, no constant was set on them.
+    const OLYMPUS_434890_4501462: [u16; 144] = [22659, 22658, 22580, 22656, 22873, 22880, 22916, 22848, 22933, 22774, 22806, 22743, 22977, 22928, 22905, 22962, 23126, 23267, 23398, 23306, 23191, 23088, 22996, 22738,
+        23277, 23217, 23191, 23396, 23580, 23798, 23835, 23657, 23603, 23312, 23018, 22905, 23575, 23519, 23687, 23959, 24132, 24317, 24084, 23997, 23667, 23323, 23248, 23122,
+        23861, 24018, 24235, 24464, 24669, 24567, 24368, 23998, 23628, 23635, 23405, 23372, 24302, 24555, 24718, 24930, 25035, 24700, 24306, 23955, 24039, 23799, 23580, 23643,
+        24636, 25052, 25243, 25419, 25187, 24599, 24264, 24393, 24239, 23892, 23842, 23879, 24785, 25266, 25644, 25585, 24989, 24609, 24695, 24625, 24336, 24091, 24168, 24136,
+        25219, 25402, 25701, 25331, 24959, 25044, 24964, 24704, 24447, 24378, 24509, 24594, 25683, 25801, 25671, 25320, 25451, 25319, 25048, 24838, 24660, 24776, 24908, 24599,
+        26134, 25927, 25677, 25766, 25688, 25446, 25215, 25058, 25109, 25239, 24783, 24390, 26307, 26032, 26031, 26011, 25779, 25553, 25478, 25417, 25358, 25040, 24630, 24367,];
+    const OLYMPUS_435466_4500310: [u16; 144] = [24119, 24119, 23976, 24135, 24203, 24034, 23981, 24107, 24146, 24183, 24273, 24358, 23842, 23780, 23701, 23810, 23824, 23771, 23759, 23837, 23906, 23990, 24075, 24215,
+        23460, 23430, 23480, 23523, 23489, 23510, 23586, 23700, 23856, 24041, 24181, 24209, 23227, 23180, 23212, 23231, 23343, 23515, 23679, 23885, 24246, 24465, 24537, 24439,
+        23032, 23004, 23127, 23406, 23657, 23891, 24125, 24090, 24383, 24745, 24794, 24754, 22844, 22890, 23146, 23500, 23808, 24048, 24282, 24381, 24479, 24772, 24927, 25027,
+        22679, 22817, 23052, 23306, 23539, 23787, 24025, 24271, 24533, 24781, 24936, 24973, 22762, 22979, 23246, 23595, 23896, 24192, 24404, 24592, 24638, 24540, 24654, 24822,
+        23014, 23171, 23439, 23796, 24095, 24174, 24176, 24219, 24201, 24183, 24279, 24609, 23236, 23279, 23566, 23706, 23677, 23679, 23624, 23677, 23816, 23952, 24096, 24331,
+        22878, 23111, 23309, 23236, 23235, 23314, 23480, 23689, 23861, 24031, 24246, 24292, 22599, 22760, 22917, 23000, 23160, 23442, 23834, 24095, 24146, 24319, 24549, 24492,];
+
+    /// Coarse height and uphill gradient (east, north), `x` metres east and `y` south of the window's corner.
+    fn coarse(c: &[u16; 144], x: f32, y: f32) -> (f32, [f32; 2]) {
+        let w = |t: f32| {
+            let t = t / 32.0 + 1.5;
+            let (i, u) = (t.floor(), t.fract());
+            let (u2, u3) = (u * u, u * u * u);
+            (i as usize - 1, [(-u + 2.0 * u2 - u3) / 2.0, 1.0 + (3.0 * u3 - 5.0 * u2) / 2.0, (u + 4.0 * u2 - 3.0 * u3) / 2.0, (u3 - u2) / 2.0],
+             [(-1.0 + 4.0 * u - 3.0 * u2) / 64.0, (9.0 * u2 - 10.0 * u) / 64.0, (1.0 + 8.0 * u - 9.0 * u2) / 64.0, (3.0 * u2 - 2.0 * u) / 64.0])
+        };
+        let ((i, a, da), (j, b, db)) = (w(x), w(y));
+        let (mut h, mut g) = (0.0, [0.0; 2]);
+        for q in 0..4 { for p in 0..4 {
+            let v = f32::from(c[(j + q) * 12 + i + p]) / 10.0;
+            h += v * a[p] * b[q];
+            g[0] += v * da[p] * b[q];
+            g[1] -= v * a[p] * db[q];
+        } }
+        (h, g)
+    }
+
+    /// The generator laid on a window: relief alone and with the coarse surface, 1 m grid.
+    pub fn laid(c: &[u16; 144], seed: [u32; 4]) -> (Vec<f32>, Vec<f32>) {
+        let at = |k: usize| {
+            let (x, y) = ((k % 256) as f32 + 0.5, (k / 256) as f32 + 0.5);
+            let (h, g) = coarse(c, x, y);
+            let s = Site::flat(x.into(), f64::from(256.0 - y), g, Ground::Quartzite);
+            // rock where the coarse ground is steep, as in the field geology builds
+            (Site { elev: h, rock: smooth(0.6, 1.1, s.slope()), ..s }, h)
+        };
+        let raws: Vec<f32> = (0..65536).map(|k| { let s = at(k).0; raw(&s, seed) * weight(&s) }).collect();
+        // the mean of every cell, taken out with the bump of site::zero_mean
+        let mut mean = [0.0f32; 64];
+        for (k, r) in raws.iter().enumerate() { mean[k / 256 / 32 * 8 + k % 256 / 32] += r / 1024.0; }
+        let b = |t: usize| { let t = (t % 32) as f32 / 32.0 + 1.0 / 64.0; 30.0 * t * t * (1.0 - t) * (1.0 - t) };
+        let dh: Vec<f32> = raws.iter().enumerate().map(|(k, r)| r - mean[k / 256 / 32 * 8 + k % 256 / 32] * b(k % 256) * b(k / 256)).collect();
+        let sum = dh.iter().enumerate().map(|(k, d)| d + at(k).1).collect();
+        (dh, sum)
+    }
+
+    /// Relief of 2 to 4, 4 to 8, 8 to 16 and 16 to 32 m waves (m) and slope quantiles 0.5 and 0.9 (degrees),
+    /// mean of three seeds.
+    pub fn numbers(c: &[u16; 144]) -> [f32; 6] {
+        let mut out = [0.0; 6];
+        for n in 0..3 {
+            let (dh, sum) = laid(c, [11 + n, 22, 33, 44]);
+            let (o, s) = (stats::octaves(&dh, 256), stats::slopes(&sum, 256, 1.0));
+            for (a, b) in out.iter_mut().zip([o[0], o[1], o[2], o[3], s[2], s[4]]) { *a += b / 3.0; }
+        }
+        out
     }
 }
