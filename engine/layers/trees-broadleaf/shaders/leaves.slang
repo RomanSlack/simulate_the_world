@@ -2,7 +2,7 @@
 // leaf is two folded triangles pulled from a 16 byte record. No alpha test, so the depth
 // test rejects hidden leaves early. The number of leaves follows the tree's height in
 // pixels and their size grows to keep the crown's leaf area.
-// Output: trees_broadleaf.surface, as in broadleaf.slang.
+// Output: trees_broadleaf.surface: rgb as in broadleaf.slang, a = fol_shares.
 
 #include "../../weather/shaders/crown.slang"
 
@@ -48,7 +48,7 @@ struct VOut
     float3 n : NRM;                          // upper side normal (ENU)
     float3 wp : WP;                          // camera-relative ENU
     float2 blade : BLADE;                    // x across (-1 to 1), y along
-    nointerpolation float4 light : LIGHT;    // sun transmission, sky access, scattered, resolved
+    nointerpolation float4 light : LIGHT;    // sun reaching the leaf, sun depth, sky depth, resolved
     nointerpolation float3 tint : TINT;
     nointerpolation uint species : SPECIES;
     nointerpolation uint twig : TWIG;
@@ -90,6 +90,7 @@ float2 leaf_lod(float rank, float k, float full)
     float band = min(0.2 * k, full - k);
     return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
 }
+#include "../../materials/shaders/include/foliage.slang"
 
 [shader("vertex")]
 VOut leaves_vs(uint vid : SV_VulkanVertexID,
@@ -172,7 +173,11 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // away; the stored depth then adds only the neighbouring twigs.
     float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
     float mapped = fr.leaf.z * (1.0 - smoothstep(205.0, 250.0, away));
-    float clear = exp(-depth * lerp(1.0, 0.15, mapped));
+    // Gaps the eye looks through let the sun in too (hot spot, foliage.slang).
+    float3 se = yaw(-normalize(w), float2(irot.x, -irot.y));
+    float3 to_eye = float3(se.x >= 0.0 ? dp.x : dn.x, se.y >= 0.0 ? dp.y : dn.y, se.z >= 0.0 ? dp.z : dn.z);
+    float hot = fol_hot(0.7, 0.7, dot(se, sl), 0.15);
+    float clear = fol_sun_seen(depth * lerp(1.0, 0.15, mapped), dot(to_eye, se * se), hot);
     // Sun flecks: twig-sized patches are lit or shaded, single leaves vary within them.
     float fleck = 0.65 * cell_hash(lp * scale * 3.1, iseed) + 0.35 * h01(id + 3u);
     float resolved = saturate(1.6 - sqrt(area) * 0.22);
@@ -181,28 +186,22 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float sky = 0.44 * exp(-0.8 * dp.z)
               + 0.12 * (exp(-0.8 * dp.x) + exp(-0.8 * dn.x) + exp(-0.8 * dp.y) + exp(-0.8 * dn.y))
               + 0.08 * exp(-0.8 * dn.z);
-    // Light that already met one or more leaves reaches further in, and is greener.
-    float soft = exp(-0.35 * depth) * (1.0 - 0.7 * sun);
-    o.light = float4(sun, sky, soft, resolved);
+    o.light = float4(sun, depth, -0.5 * log(max(sky, 1e-3)), resolved);
 
-    // Colour of the tree, the bough and the leaf. Hue moves between blue-green and
-    // yellow-green; a few leaves are yellowing or dead.
+    // Colour of the tree, the bough and the leaf. Green over red stays between 1.2 and 1.6, as
+    // measured over species and trees (docs/research/measured-optics.md); a few leaves are dead.
     float ht = h01(iseed ^ 0x51f3u), vt = h01(iseed ^ 0x9a21u);
     float hb = cell_hash(lp * 0.45, iseed + 5u) - 0.5;
     float hl = h01(id + 7u) - 0.5;
-    float warm = (ht - 0.5) * 0.42 + hb * 0.25 + hl * 0.32 * resolved;
+    float warm = (ht - 0.5) * 0.16 + hb * 0.09 + hl * 0.12 * resolved;
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
-    if (h01(id + 11u) < 0.018 * resolved)
+    if (h01(id + 11u) < 0.006 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
 }
 
-float3 ground_bounce(float3 n)
-{
-    float3 rho = lerp(float3(.20, .17, .11), float3(.81, .84, .86), fr.sky_w.w);
-    return rho * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
-}
+float3 ground_albedo() { return lerp(float3(.20, .17, .11), float3(.81, .84, .86), fr.sky_w.w); }
 
 [shader("fragment")]
 float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
@@ -218,11 +217,12 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 l = fr.sun.xyz;
     float resolved = i.light.w;
 
-    float3 refl = (top ? s.refl.rgb : s.under.rgb) * i.tint;
+    // Measured reflectance holds the gloss; every order of scattering comes from foliage.slang.
+    float3 refl = max((top ? s.refl.rgb : s.under.rgb) - FOL_GLOSS, 0.0) * i.tint;
     float3 trans = s.trans.rgb * i.tint;
     if (i.twig != 0u)
     {
-        refl = (s.bark.rgb + 0.04) * i.tint;
+        refl = (s.bark.rgb + 0.02) * i.tint;
         trans = 0.0;
     }
     // Veins: paler ribs, and they stay dark against the light.
@@ -230,30 +230,18 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     refl *= 1.0 + 0.3 * rib;
     trans *= 1.0 - 0.45 * rib;
 
-    float nl = dot(n, l);
     float nv = max(dot(n, v), 0.05);
-    float3 h = normalize(l + v);
-    float nh = saturate(dot(n, h));
-    float rough = (top ? 0.32 : 0.62) + 0.22 * (1.0 - resolved);
-    float a2 = rough * rough;
-    float den = nh * nh * (a2 - 1.0) + 1.0;
-    float F = 0.05 + 0.95 * pow(1.0 - saturate(dot(h, v)), 5.0);
-    float kg = 0.5 * rough;
-    float nls = saturate(nl);
-    float spec = 0.25 * a2 * F / (den * den * (nls * (1.0 - kg) + kg) * (nv * (1.0 - kg) + kg)) * nls;
+    float rough = (top ? 0.38 : 0.62) + 0.22 * (1.0 - resolved);
     // Reflected sky: Karis 2014 fit of the rough environment term.
     float4 r4 = sqrt(rough) * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
     float a004 = min(r4.x * r4.x, exp2(-9.28 * nv)) * r4.x + r4.y;
     float sheen = 0.04 * (-1.04 * a004 + r4.z) + 1.04 * a004 + r4.w;
 
-    float3 direct = fr.sun_w.rgb * i.light.x * (refl * nls + trans * saturate(-nl) + min(spec, 1.5));
-    float3 around = refl * (0.62 + 0.38 * n.z) + trans * (0.62 - 0.38 * n.z);
-    float3 sky = fr.sky_w.rgb * i.light.y * (around + 1.35 * sheen * (0.6 + 0.4 * n.z));
-    float3 r = s.refl.rgb + s.trans.rgb;
-    float3 inner = fr.sun_w.rgb * saturate(fr.sun.z + 0.25) * i.light.z * r * r * 0.5;
-    sky += ground_bounce(n) * refl * (0.25 + 0.75 * i.light.y) * 0.7;
-    direct += inner;
-    float3 sum = direct + sky;
-    float3 y = float3(0.25, 0.6, 0.15);
-    return float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+    float ts = i.light.y, tau = i.light.z, open = exp(-2.0 * tau);
+    float3 w = refl + trans;
+    float3 direct = fr.sun_w.rgb * i.light.x * min(fol_leaf(n, l, v, refl, trans, rough), 1.5);
+    float3 below = ground_albedo() * refl * ((0.5 - 0.5 * n.z) * (0.25 + 0.75 * open) * 0.7);
+    float3 bounced = fr.sun_w.rgb * (w * fol_fill_sun(w, tau, ts) + below * max(l.z, 0.0));
+    float3 sky = fr.sky_w.rgb * (fol_sky(refl, trans, n.z, tau, 0.0) + open * sheen * (0.6 + 0.4 * n.z) + below);
+    return float4(direct + bounced + sky, fol_shares(direct, bounced, sky));
 }

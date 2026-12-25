@@ -397,6 +397,7 @@ float blade_sun(int2 px, float own, float dist)
     // covers the whole neighbourhood is real there.
     return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist));
 }
+#include "../../../layers/materials/shaders/include/foliage.slang"
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -431,6 +432,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (tr.a >= 1.0 && !blade_over)
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
+            if (tr.a >= 4.0) // leaves state their bounced sunlight (foliage.slang)
+            {
+                float2 share = fol_shares_of(tr.a);
+                float around = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
+                float lost = dot(share, 1.0 - float2(v, around)) / max(share.x + share.y, 1e-3);
+                return float4(tr.rgb * (1.0 - lost * sun_share(share.x + share.y)) * rp.scale.rgb, 1.0);
+            }
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
             // broadleaf.slang, albedo 0.25): mean normal level, that part goes with the cloud.
             float3 up = normalize(p + rp.camera.xyz);

@@ -206,3 +206,17 @@ pub fn crown_mu(ml: f32, deep: f32) -> f32 {
     0.5 * (ml + (ml * ml + 4.0 * s * s).sqrt())
 }
 pub const CROWN_SOFT: f32 = 0.85;
+
+/// Alpha of a plant's shade: the luminance shares of straight (`s`) and bounced (`b`) sunlight as
+/// two 5 bit numbers in [4, 8), exact in a half float (`fol_shares` takes the colours).
+pub fn shares(s: f32, b: f32) -> f32 {
+    let q = |x: f32| (31.0 * x.clamp(0.0, 1.0) + 0.5).floor();
+    4.0 + (32.0 * q(s) + q(b)) / 256.0
+}
+
+/// The two shares of an alpha of 4 or more.
+pub fn shares_of(a: f32) -> [f32; 2] {
+    let q = ((a - 4.0) * 256.0 + 0.5).floor();
+    let s = (q / 32.0).floor();
+    [s / 31.0, (q - 32.0 * s) / 31.0]
+}
