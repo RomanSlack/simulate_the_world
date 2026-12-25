@@ -144,7 +144,13 @@ void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float 
     float2 f;
     uint2 c = sf_cell(u, origin + uint2(off), shift, f);
     uint4 h = hash4(c.x, c.y, salt, 0x85ebu);
+#if FLOOR_MEAN
+    // The fade is centred on the share, so that as many lie there as it says; before, a share under
+    // 1/7 left only part-buried ones (3.5 share^2 of the ground's cells).
+    float bare = saturate((share - hashf(h.x)) / (2.0 * clamp(share, .001, .07)) + .5) * near;
+#else
     float bare = saturate((share - hashf(h.x)) * 7.0) * near;
+#endif
     if (bare <= 0.0) return;
     uint4 g = hash4(h.y, h.z, salt, 0x165bu);
     float az = .6 + comb * (hashf(h.y) - .5); // long stalks lie flattened one way
@@ -214,7 +220,7 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     }
 #if FLOOR_MEAN
     // Facets too small to draw still turn away from the light: 1 - half their slope variance.
-    s.open *= 1.0 - .5 * (.020 * (1.0 - k0) + .050 * (1.0 - k2) + .020 * (1.0 - k5));
+    s.open *= 1.0 - .5 * (.020 * (1.0 - k0) + .035 * (1.0 - k2) + .035 * (1.0 - k5));
 #endif
     float covered = 0.0;
     sf_stone(u, origin, 5u, 21u, .16, thatch, fu, sun, s, covered);
@@ -229,7 +235,7 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     float drift = smoothstep(-.75, .45, k5 * lump + .6 * patch + .8 * thatch); // straw gathers in hollows and lees
 #if FLOOR_MEAN
     // Area of the straws drawn below: count x mean length x mean width / cell, times their share.
-    float all = saturate(litter * heap - .07), some = saturate(1.1 * litter * drift * heap - .07);
+    float all = saturate(litter * heap), some = saturate(1.1 * litter * drift * heap);
     float short_ = (.155 * some + .022 * all) * (1.0 - near);
     float long_ = .0138 * all * smoothstep(3.5, 8.0, fu);
     float mean_cover = 1.0 - exp(-short_ - long_);
