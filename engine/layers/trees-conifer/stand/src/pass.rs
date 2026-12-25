@@ -214,7 +214,8 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
 /// the June mean holds the maple and oak among them). Red over green is 0.85, set by eye and
 /// vv014: measured needles alone give 0.74, a crown also shows twigs, bark and dead needles.
-const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.12];
+/// Blue is conifer-a's 0.27: at 0.12 near sunlit crowns turned lime.
+const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.27];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -463,6 +464,12 @@ impl Stand {
             }
         }
         gpu.queue.write_buffer(&self.shared.forms, 0, bytemuck::cast_slice(&self.forms_cpu));
+    }
+
+    /// Drops the tree map: the next frame builds one around the camera in place, as at startup.
+    pub fn restart_map(&mut self) {
+        (self.map, self.building, self.uploading) = (None, None, None);
+        self.frame = 0; // `update_map` builds in place on frame 1 only
     }
 
     /// Keeps a tree map around the camera: the first in place, later ones on a thread.

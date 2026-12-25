@@ -21,7 +21,7 @@ use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal,
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
-use crate::near::{CONIFERS, NearPlacement, SNAG, crown_dims};
+use crate::near::{CONIFERS, NearPlacement, SNAG, SNAG_TOP, crown_dims};
 use crate::pass::FORM_STRIDE;
 use crate::{COVER_TABLE_N, GNOISE3_RMS, pixel_cover};
 
@@ -317,10 +317,12 @@ impl NearPlacement {
         // A quarter of the dead firs have lost their top (10 / 50 / 90% of the height left: 0.15,
         // 0.4, 0.8).
         let broken = dead && unit(h2[0].rotate_left(17)) < 0.24;
-        let height_m = if broken { (height_m * (0.12 + 0.75 * unit(h2[1].rotate_left(21)).powf(1.4))).max(1.8) } else { height_m };
+        let stands_m = if broken { height_m * (0.12 + 0.75 * unit(h2[1].rotate_left(21)).powf(1.4)) } else { height_m };
         // bushy while short, broad at the bands' edges, on rock and in closed stands, else slim
         let broad = vigour < 0.6 || on_rock || unit(h[1].rotate_left(20)) < closed;
-        let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + broad as u32 } as u8;
+        let variant = if stands_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + broad as u32 } as u8;
+        // The renderers cut a snag at SNAG_TOP of the height given here.
+        let height_m = if broken { (stands_m / SNAG_TOP[variant as usize]).max(1.8) } else { height_m };
         let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
         Some(MapTree {
             ci: c[0],
