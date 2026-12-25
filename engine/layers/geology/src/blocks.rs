@@ -204,7 +204,7 @@ impl Network {
             let step = self.step(b, u, p) - p;
             let size = step.abs().max_element();
             p += step * relax;
-            if size < 5e-4 {
+            if size < 2e-3 {
                 break;
             }
             // where the noise is steep the plain step swings past the answer

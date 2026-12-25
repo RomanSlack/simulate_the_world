@@ -1103,7 +1103,7 @@ impl Engine {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
         }
         let cliffs = match &rock_field {
-            Some(Ok(f)) if talus.is_some() && std::env::var("STW_CLIFFS").as_deref() != Ok("0") => {
+            Some(f) if talus.is_some() && std::env::var("STW_CLIFFS").as_deref() != Ok("0") => {
                 let (t, f) = (terrain.clone(), f.clone());
                 Some(stw_terrain_micro::CliffGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
                     Arc::new(move |face, i, j| f.share_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
