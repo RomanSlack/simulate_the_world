@@ -280,6 +280,14 @@ impl RenderPass<'_> {
         pass(|p| p.v[DRAWS] += 1);
         self.pass.draw(vertices, instances);
     }
+    pub fn draw_indexed(&mut self, indices: std::ops::Range<u32>, base_vertex: i32, instances: std::ops::Range<u32>) {
+        pass(|p| p.v[DRAWS] += 1);
+        self.pass.draw_indexed(indices, base_vertex, instances);
+    }
+    pub fn draw_indexed_indirect(&mut self, buf: &wgpu::Buffer, offset: u64) {
+        pass(|p| p.v[DRAWS] += 1);
+        self.pass.draw_indexed_indirect(buf, offset);
+    }
     pub fn draw_indirect(&mut self, buf: &wgpu::Buffer, offset: u64) {
         pass(|p| p.v[DRAWS] += 1);
         self.pass.draw_indirect(buf, offset);
@@ -314,6 +322,10 @@ impl DerefMut for ComputePass<'_> {
 }
 
 impl ComputePass<'_> {
+    pub fn dispatch_workgroups_indirect(&mut self, buf: &wgpu::Buffer, offset: u64) {
+        pass(|p| p.v[DISPATCHES] += 1);
+        self.pass.dispatch_workgroups_indirect(buf, offset);
+    }
     pub fn dispatch_workgroups(&mut self, x: u32, y: u32, z: u32) {
         pass(|p| p.v[DISPATCHES] += 1);
         self.pass.dispatch_workgroups(x, y, z);
@@ -462,6 +474,7 @@ impl Counters {
                 let unknown = |k: usize| k < STATS && (!have || of.iter().any(|p| p.no_query));
                 let mut row = serde_json::Map::new();
                 row.insert("pass".into(), json!(n));
+                row.insert("frames".into(), json!(of.len()));
                 let ms: Vec<f64> = self.done.iter().filter_map(|f| self.ms.get(&f.index)?.iter().find(|m| m.0 == n).map(|m| m.1)).collect();
                 row.insert("gpu_ms_p50".into(), if ms.is_empty() { Value::Null } else { json!(p50(ms)) });
                 row.insert("raw_encoder".into(), json!(of.iter().any(|p| p.raw_encoder)));

@@ -144,6 +144,7 @@ fn counts_match_work_counted_by_hand() {
     is(&t["frame"], "upload_bytes", 64);
     is(&t["frame"], "other_submits", 0);
     assert_eq!(nested["raw_encoder"], false);
+    assert_eq!(nested["frames"], 5);
     if t["pipeline_statistics"] == false {
         eprintln!("SKIP the shader counts: {} has no pipeline statistics", t["gpu"]);
         assert!(full["fragment_invocations"].is_null());
