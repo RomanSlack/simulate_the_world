@@ -1,5 +1,5 @@
 // shrubs.near (src/near.rs, ADR 0095): crowns of the shrub lattice near the camera as stems and
-// single leaves, from the vertex index alone. Six vertices per element: the first elements are
+// single leaves, from the vertex index alone. Four vertices per element: the first elements are
 // stems from the root to the foliage lobes, the rest leaves on the lobes' shells, in hash order,
 // so drawing the first k of them at sqrt(full / k) times the size keeps the leaf area.
 // Output: trees_broadleaf.surface units, rgb shade, a = 1 + direct share.
@@ -65,6 +65,14 @@ float2 leaf_lod(float rank, float k, float full)
     return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
 }
 
+// Camera-relative position of a point of the crown frame: seated on the slope, bent by the wind.
+float3 placed(float3 p, float4 pos_h, float3 ex, float3 ey, float3 up, float2 slope, float3 lean)
+{
+    p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / pos_h.w));
+    float hz = max(p.z, 0.0);
+    return pos_h.xyz + ex * p.x + ey * p.y + up * p.z + lean * (hz * hz);
+}
+
 [shader("vertex")]
 VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
@@ -72,10 +80,9 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed,
              [[vk::location(7)]] float2 slope)
 {
-    VOut o;
-    uint rank = vid / 6u;
-    uint c = vid % 6u;
-    uint corner = c < 3u ? c : (c == 3u ? 0u : c - 2u); // 0 1 2, 0 2 3
+    VOut o = (VOut)0;
+    uint rank = vid >> 2u;
+    uint corner = vid & 3u;
     uint kind = uint(tint.w + 0.5);
     float h = pos_h.w, r = up_r.w;
     float3 up = up_r.xyz;
@@ -86,6 +93,20 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     uint stems = segs * lobes;
     // A far crown casts with its leaves alone (src/near.rs FAR_CASTER_LEAVES).
     uint e = F.sky_w.w == 1.0 && drawn < 60.0 ? rank + stems : rank;
+    // Instances share a draw with crowns that need up to 1.4 times as many leaves (src/near.rs).
+    if (e >= stems && float(rank) >= drawn)
+    {
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
+        return o;
+    }
+    // The crown bends as one, as in shrubs.slang: the wind is read at its root. Metres per squared metre of height.
+    float4 felt = wind_pair(F.wind_field, pos_h.xyz, 0.4);
+    float3 lean[2];
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float2 air = f == 0u ? felt.xy : felt.zw;
+        lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 / (1.0 + 0.05 * length(air)));
+    }
     float3 h1 = rnd3(seed + e, 11u), h2 = rnd3(seed + e, 12u), h3 = rnd3(seed + e, 13u);
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float3 sun = float3(dot(F.sun.xyz, ex), dot(F.sun.xyz, ey), dot(F.sun.xyz, up)); // crown frame
@@ -184,6 +205,14 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
                 len = lerp(len, 0.045, saturate(bloom.x + 0.6 * bloom.y));
             }
         }
+        // A leaf wholly outside the picture ends here. Every corner tests the same point, so all agree.
+        float4 at = mul(F.view_proj, float4(placed(p, pos_h, ex, ey, up, slope, lean[0]), 1.0));
+        float rim = 2.0 * max(len, wid) * scale * (1.0 + length(slope)), rw = length(F.view_proj[3].xyz);
+        if (gone || (!caster && (abs(at.x) > at.w + rim * (length(F.view_proj[0].xyz) + rw) || abs(at.y) > at.w + rim * (length(F.view_proj[1].xyz) + rw))))
+        {
+            o.pos = float4(2.0, 2.0, 0.5, 1.0);
+            return o;
+        }
         along = normalize(along - n * dot(along, n));
         float3 across = cross(n, along);
         float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.5);
@@ -250,18 +279,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     }
     if (F.sky_w.w == 1.0 && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
-    p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
-    float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
-    float hz = max(p.z, 0.0);
-    // The crown bends as one, as in shrubs.slang: the wind is read at its root.
-    float3 lean[2];
-    [unroll] for (uint f = 0u; f < 2u; f++)
-    {
-        float2 air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
-        lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * hz * hz / (1.0 + 0.05 * length(air)));
-    }
-    float3 before = w + lean[1];
-    w += lean[0];
+    float3 w = placed(p, pos_h, ex, ey, up, slope, lean[0]);
+    float3 before = placed(p, pos_h, ex, ey, up, slope, lean[1]);
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
     o.motion = object_motion(F.view_proj, w, before);
     o.wp = w;

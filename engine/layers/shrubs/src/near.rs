@@ -26,9 +26,9 @@ pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/near.spv"));
 pub const NEAR_PASS: &str = "shrubs.near";
 /// The trees' published surface (layers/trees-broadleaf README, "Outputs").
 pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
-/// Leaf quads of a full crown; a level halves them.
+/// Leaf quads of a full crown; two levels halve them.
 const LEAVES: u32 = 6000;
-const LEVELS: usize = 8;
+const LEVELS: usize = 16;
 /// Leaves drawn per squared pixel of crown height.
 const LEAVES_PER_PX2: f64 = 0.2;
 const MAX_NEAR: usize = 1 << 15;
@@ -123,7 +123,12 @@ fn phi_inv(p: f32) -> f32 {
 
 /// Draw level holding a crown of this many leaves.
 fn level_of(leaves: f32) -> usize {
-    ((LEAVES as f32 / leaves).log2().floor().max(0.0) as usize).min(LEVELS - 1)
+    ((2.0 * (LEAVES as f32 / leaves).log2()).floor().max(0.0) as usize).min(LEVELS - 1)
+}
+
+/// Elements drawn for a level: at least as many as any of its crowns needs.
+fn level_leaves(level: usize) -> u32 {
+    ((LEAVES as f32 * 0.5f32.powf(0.5 * level as f32)) as u32 + 2).min(LEAVES)
 }
 
 /// Whether the ground may come within `reach` (m) of the camera although the ground straight
@@ -337,6 +342,8 @@ struct Shared {
     /// Uniforms for the trees' sun map and their fine sun map.
     sun_frames: [wgpu::Buffer; 2],
     inst: wgpu::Buffer,
+    /// Two triangles over the four corners of each element.
+    quads: wgpu::Buffer,
     state: RefCell<NearState>,
 }
 
@@ -385,8 +392,10 @@ impl NearShrubs {
         let frame = buf("shrubs.near.frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let sun_frames = [0, 1].map(|_| buf("shrubs.near.sun_frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST));
         let inst = buf("shrubs.near.instances", ((MAX_NEAR + 2 * MAX_CASTERS) * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
+        let quads = buf("shrubs.near.quads", 24 * LEAVES as u64, wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST);
+        gpu.queue.write_buffer(&quads, 0, bytemuck::cast_slice(&(0..LEAVES).flat_map(|e| [0, 1, 2, 0, 2, 3].map(|c| 4 * e + c)).collect::<Vec<u32>>()));
         let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Default::default() });
-        let shared = Rc::new(Shared { pipe: mk(false), sun_pipe: sun_map.then(|| mk(true)), frame, sun_frames, inst, state });
+        let shared = Rc::new(Shared { pipe: mk(false), sun_pipe: sun_map.then(|| mk(true)), frame, sun_frames, inst, quads, state });
         if sun_map {
             graph.add_pass(Box::new(NearPass { shared: shared.clone(), map: Some(0), bind: None }));
             graph.add_pass(Box::new(NearPass { shared: shared.clone(), map: Some(1), bind: None }));
@@ -465,17 +474,19 @@ impl NearShrubs {
             levels[level_of(s.drawn)].push(s);
         }
         let mut all: Vec<NearShrub> = Vec::new();
-        for (l, list) in levels.iter().enumerate() {
+        for (l, list) in levels.iter_mut().enumerate() {
+            // near crowns first, so the depth test rejects what they hide
+            list.sort_unstable_by_key(|s| (s.pos_h[0] * s.pos_h[0] + s.pos_h[1] * s.pos_h[1] + s.pos_h[2] * s.pos_h[2]).to_bits());
             let list = &list[..list.len().min(MAX_NEAR - all.len())];
             if !list.is_empty() {
                 let n = all.len() as u32;
                 all.extend_from_slice(list);
-                st.draws.push((6 * ((LEAVES >> l) + 1), n..all.len() as u32));
+                st.draws.push((6 * level_leaves(l), n..all.len() as u32));
             }
         }
         let [oak, sage] = CASTER_LEAVES;
         let coarse = [oak, sage, FAR_CASTER_LEAVES].map(|n| n as u32).into_iter().zip(&casters);
-        let fine = fine.iter().enumerate().map(|(l, list)| ((LEAVES >> l) + 1, list));
+        let fine = fine.iter().enumerate().map(|(l, list)| (level_leaves(l), list));
         for (map, lists) in [coarse.collect::<Vec<_>>(), fine.collect()].into_iter().enumerate() {
             let mut left = MAX_CASTERS;
             for (leaves, list) in lists {
@@ -550,8 +561,9 @@ impl Pass for NearPass {
         e.set_pipeline(pipe);
         e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, sh.inst.slice(..));
+        e.set_index_buffer(sh.quads.slice(..), wgpu::IndexFormat::Uint32);
         for (n, inst) in self.map.map_or(&st.draws, |map| &st.casters[map]) {
-            e.draw(0..*n, inst.clone());
+            e.draw_indexed(0..*n, 0, inst.clone());
         }
     }
 }

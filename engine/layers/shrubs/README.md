@@ -170,3 +170,10 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - `STW_STEPPE_SHRUBS=0` turns these plants off; the standing steppe then draws all sagebrush.
 - Fine sun map (ADR 0135): `shrubs.steppe_sun_fine` draws the plants near the camera into `trees_broadleaf.sun_near`, 2,400 leaves within 7 m and fewer beyond, with their true height (the 25 cm map needs a flattened caster). About 0.2 to 0.4 ms more in the fastest frames (RTX 4090, shared pod).
 - 2026-12-25, swarm one-light (ADR 0145). The ground's albedo comes from `terrain.normal` (binding 12) instead of a depth-derivative normal: pale dots on sunny slopes are gone.
+### 2026-12-25, cost of the near and far shrubs (swarm lane perf-plants)
+
+RTX 4090 on a pod, shared with other jobs, 5th percentile of 68 frames, so indicative only. Not the reference machine.
+
+- `shrubs.near` inside the oak 4.12 to 2.22 ms (with the two-frame wind; 2.95 to 1.72 before it): indexed leaves, and leaves that are not drawn or lie outside the picture end before their colour is worked out. The wind is read once per vertex, at the crown's root, for both frames.
+- `shrubs.surface` inside the oak 2.22 to 1.29 ms, above it 3.64 to 3.40, at olympus-air 2.03 to 1.88, at vv014 1.74 to 1.67, from exact skips: pixels a near tree covers, the thicket shadow noise where every crown is drawn, and sun walks where no sun arrives.
+- Three ideas for the crown walk brought nothing (patch noise per tile, a bound on the share per station, one hash instead of two), so neither the patch noise nor the hashing is what the walk costs. Details in `experiments.jsonl`.
