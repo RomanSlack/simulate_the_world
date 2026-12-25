@@ -50,7 +50,7 @@ struct Draw {
 impl Motes {
     pub fn register(gpu: &GpuContext, graph: &mut FrameGraph, module: &wgpu::ShaderModule) -> Result<Option<Self>, String> {
         let Ok(spec) = std::env::var("STW_MOTES") else { return Ok(None) };
-        let per_m3: f64 = spec.parse().ok().filter(|v| (0. ..=0.015625).contains(v)).ok_or("STW_MOTES=<tufts per m3, 0 to 0.0156>")?;
+        let per_m3: f64 = spec.parse::<f64>().ok().filter(|v| (0. ..=0.015625).contains(v)).ok_or("STW_MOTES=<tufts per m3, 0 to 0.0156>")?;
         let params = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(NAME),
             size: size_of::<Uniform>() as u64,

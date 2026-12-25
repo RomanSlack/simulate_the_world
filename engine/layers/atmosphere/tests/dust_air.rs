@@ -54,7 +54,7 @@ fn once(p: &AtmosphereParams, height_m: f64, view: [f64; 3], sun: [f64; 3], reac
             above[j][1][c] = above[j + 1][1][c] + b[c] * 50.;
         }
     }
-    let steps = 300;
+    let steps = 150;
     let ds = reach_m / steps as f64;
     for i in 0..steps {
         let s = (i as f64 + 0.5) * ds;
@@ -105,8 +105,8 @@ fn worst(visibility: f32, height_m: f64, elevations: &[f64]) -> f64 {
 fn folding_dust_into_the_clean_air_is_a_small_error_inside_the_dust() {
     for visibility in [2., 6.4, 25., 60.] {
         // Valley floor and foothills.
-        assert!(worst(visibility, 2., &[0., 3., 10., 30., 60.]) < 0.10);
-        assert!(worst(visibility, 1_000., &[-10., 0., 10., 30., 60.]) < 0.20);
+        assert!(worst(visibility, 2., &[0., 3., 10., 30., 60.]) < 0.07);
+        assert!(worst(visibility, 1_000., &[-10., 0., 10., 30., 60.]) < 0.07);
     }
     // The known limit: above the dust the clean air borrows its forward peak, and the sky
     // around the sun is too bright. One phase function for all heights cannot do better.

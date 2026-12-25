@@ -55,25 +55,37 @@ The two optical depths agree better than they look: AERONET drops cloudy skies, 
 
 Phase and exponent come from the five dustiest days, with the median of 343 clean days taken out of the column.
 
-In the engine (CPU, sun 45 deg, visibility 8 km), blue over red falls from 2.94 to 1.09 near the zenith and from 1.78 to
-0.89 at 3 deg above the horizon: a white sky over a tan rim. There is no photo or spectrum of a Utah storm behind that check.
+In the engine (CPU, sun 45 deg, visibility 8 km), blue over red falls from about 2.9 to 1.1 near the zenith and from 1.8 to
+0.9 at 3 deg above the horizon: a white sky over a tan rim. There is no photo or spectrum of a Utah storm behind that check.
 
 ## One aerosol for two
 
-The shared slot (ADR 0304, lane air-smoke) folds dust and clean air into one aerosol. FOLD_TABLE
+The shared slot (ADR 0304, lane air-smoke) folds dust and clean air into one aerosol. Single scattering against dust
+and clean air kept apart at every height (visibility 2 to 60 km, sun 10 to 60 deg up; tests/dust_air.rs):
+
+| Eye above the valley floor | Largest error | Where |
+|---|---|---|
+| 2 m and 1,000 m | 5.3% | sun 10 deg up, 20 deg beside it |
+| 6,000 m, looking down | 2.8% | |
+| 6,000 m, looking up toward a low sun | **170 to 186%** | clean air above the dust borrows its forward peak |
+
+So the slot is good inside the dust and for the ground seen from above, and wrong for the sun's surroundings from an
+aircraft above it. The slot keeps the column; its 1 km nodes make the air at the ground 8% denser than asked.
 
 ## Near: what lights up in low sun
 
-Estimates from size and optics, no measurement of fluff in air was found.
+Estimates from size and optics. No measurement of fluff in air is behind them: two literature searches on fall speeds ended
+in an error of the search tool and were not repeated.
 
 | | Seed tuft | Grass pollen grain |
 |---|---|---|
 | Blocked area | 5e-6 m2 (8 mm across, a tenth covered) | 9.6e-10 m2 (35 um) |
 | Fall | 0.2 m/s | 0.037 m/s (Stokes' law) |
-| 5% contrast in one pixel, 25 deg from a low sun, shaded trees behind | REACH_FLUFF | REACH_POLLEN |
-| Same, sun behind the eye | REACH_FRONT | |
+| 5% contrast in one pixel, 25 deg from a low sun, shaded trees behind | 76 m | 1.0 m |
+| Same, sun behind the eye | 10 m | under 0.2 m (E) |
 
-**Grass pollen is not worth drawing:** NOPOLLEN
+**Grass pollen is not worth drawing:** one grain shows within 1 m and only before deep shade, and 200 grains
+per m3 take less than 0.001% of the light over 10 m.
 Fluff is worth it, and only against the sun and before something dark. About 0.015 tufts per m3 beside a tree: 25 million
 seeds (E, order of magnitude) over 30 days of 12 h make 19 a second, through 600 m2 of air at 2 m/s. Season late May to
 mid July, full in mid June (E; plant guides that search results quote give June to July, none could be opened).

@@ -110,7 +110,7 @@ pub fn mote(first: IVec3, corner: DVec3, i: IVec3, limit: u32, time_s: f64) -> O
 /// Slow swinging about the mean drift, within 0.3 m; whole turns in the 4,096 s clock.
 fn wander(k: u32, time_s: f64) -> DVec3 {
     let t = TAU * time_s.rem_euclid(4096.) / 4096.;
-    let turn = |n: u32| 500. + f64::from(hash(k.wrapping_add(n)) >> 23);
+    let turn = |n: u32| 200. + f64::from(hash(k.wrapping_add(n)) >> 24);
     let phase = |n: u32| TAU * unit(k, n);
     0.3 * DVec3::new((turn(4) * t + phase(7)).sin(), (turn(5) * t + phase(8)).sin(), (turn(6) * t + phase(9)).sin())
 }
@@ -183,8 +183,8 @@ mod tests {
         let (a, b, c) = (all(EYE, time), all(EYE + DVec3::new(9.3, -5.1, 2.2), time), all(EYE, time + 0.1));
         for p in a.iter().filter(|p| p.length() < 15.) {
             assert!(nearest(&b, *p) < 1e-4, "moved with the eye");
-            // 0.4 m of wind and at most 0.05 m of swinging in a tenth of a second.
-            assert!(nearest(&c, *p + east * 0.4 - up * 0.02) < 0.06, "did not drift with the air");
+            // 0.4 m of wind and at most 0.04 m of swinging in a tenth of a second.
+            assert!(nearest(&c, *p + east * 0.4 - up * 0.02) < 0.045, "did not drift with the air");
         }
         // The drawn range lies inside the lattice wherever the eye is in its cell.
         assert!(f64::from(SIDE / 2 - 1) * CELL_M >= REACH_M);
