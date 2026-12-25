@@ -14,8 +14,8 @@ Above about 2,800 m the Wasatch basins are glacier-polished slab, talus, sedge a
 2. **The zone fades in from 2,760 to 2,920 m** (ellipsoidal). Mount Olympus (2,751 m) stays outside. Ground from 2,560 to 2,660 m upwards also belongs to the zone where terrain above 2,960 to 3,060 m stands within 1.5 km: valley ice scoured those floors (Lake Blanche, view-lake).
 3. **The shader adds planet-fixed detail** below 4 m (`shaders/alpine.slang`): three joint sets, striations along the ice flow, lichen, three block sizes of talus, turf, sun-cupped snow. Outcrops end on joint blocks, with rubble along their foot. Reflectances are the measured medians in `docs/research/measured-optics.md`.
 4. **Crown cover comes from the same albedo, read with the rock score.** A 30 m pixel is a mix of crowns (green 0.055) and what lies between them: turf (0.084) or slab (0.135). Woodland over slab and plain meadow share one colour, so the lidar rock score decides which it is. Tree islands and shore shrubs keep out of water and off slab.
-5. **`Field::mix` is the CPU twin of the edges.** Grass keeps its roots off slab, talus and snow with it, and takes its sedge profile on the turf. Tree islands use the same field.
-6. **Lasting snow follows a threshold that rises with the day of the year** (`snow_threshold`), periodic over the year. It is separate from snow-ice, which owns fallen snow and storms.
+5. **`Field::mix` is the CPU twin of the edges.** Grass keeps its roots off slab, talus and snow with it, and takes its sedge profile on the turf. Tree islands use the same field. Wildflowers use it too: no roots on slab, scree or snow.
+6. **Lasting snow follows a threshold that rises with the day of the year** (`snow_threshold`), periodic over the year. It is separate from snow-ice, which owns fallen snow and storms. The summer knots give the snow area of the median year 2016 to 2026 in Sentinel-2 (8.6 km2 above 2,900 m on 15 June, 0.04 on 15 July); the snow-rich years 2019 and 2023 have their own, set by eye on photos.
 
 ## Alternatives considered
 
