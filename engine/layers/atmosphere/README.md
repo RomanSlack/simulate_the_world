@@ -255,3 +255,13 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-25, hour-1000, the aerosol phase function of our own air (proposed, not merged)
+
+`natural_present_slc_clean_summer()` (version 6) takes the phase function measured at NEON_ONAQ on clean summer days
+(`src/phase_onaq.rs`, made by `tools/valley/onaq_phase.py --rust`) instead of OPAC's; `set_aod550` keeps it. OPAC stays in
+`natural_present_slc()`, the libRadtran comparison. Reason: raw AERONET rings around the sun (`tests/measured_ring.rs`): red sky
+light was 0.49 of the measured value 2.4 deg from the sun and 1.30 at 24 deg; it is now within 1.11 everywhere, blue within 1.07.
+Two other photometers (Railroad Valley, Moab) agree beyond 8 deg; at Moab the narrow glow is now too strong. An eastern sky
+(Kider, Ithaca) fits OPAC slightly better. Numbers and sources: `docs/research/light/hour-1000.md`.
+`cargo run --release -p stw-atmosphere --bin hour-light -- 2026-07-15T16:00` prints the engine's light at any minute, CPU only.

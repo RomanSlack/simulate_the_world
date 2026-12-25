@@ -80,14 +80,14 @@ fn main() {
                 let d = dir(e, j as f64 + 0.5);
                 let l = sky(d);
                 let b = stw_atmosphere::sh9::basis(d);
-                for c in 0..3 {
+                for (c, &lc) in l.iter().enumerate() {
                     for (n, nv) in normals.iter().enumerate() {
-                        let x = l[c] * dot(d, *nv).max(0.0) * dw;
+                        let x = lc * dot(d, *nv).max(0.0) * dw;
                         o.1[n][c] += x;
                         o.0[n][c] += if e > 0.0 { x } else { 0.0 };
                     }
-                    for k in 0..9 {
-                        o.2[k][c] += l[c] * b[k] * dw;
+                    for (k, bk) in b.iter().enumerate() {
+                        o.2[k][c] += lc * bk * dw;
                     }
                 }
             }
