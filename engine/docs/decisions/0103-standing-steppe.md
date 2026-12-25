@@ -18,7 +18,9 @@ From a standing eye the valley floor 100 m to 15 km away read as motion blur. Th
 6. A plant the ray hits is drawn whole, whatever part of the cell is steppe, so densities are shares of the whole cell.
 7. A ray that skims a nearer rise is marched there first (16 samples of the grid find it), so crowns on the rise are drawn against the ground behind it.
 8. A ray that runs out of steps goes on, up to eight times, before the canopy's mean stands in: on a flat, the mean showed as hard-edged olive strips.
-9. Sagebrush stands in patches of one size (18 to 70 m). This is a design, no map was found. About a third of a salt desert is bare pan, shadscale stands on the rest.
+9. A hill the 8.8 m nodes miss stands above the plants marched there. It keeps its painted detail until the grid is finer.
+10. Near the eye the plants come in one by one (hash against distance), so none is half transparent.
+11. Sagebrush stands in patches of one size (18 to 70 m). This is a design, no map was found. About a third of a salt desert is bare pan, shadscale stands on the rest.
 8. It is shading only: no depth and no geometry.
 
 ## Alternatives considered

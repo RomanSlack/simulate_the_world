@@ -518,7 +518,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
     float3 sage = lerp(float3(0.74, 0.84, 0.95), float3(0.70, 0.81, 0.87), green);
     // salt ground grows pale grey shadscale (an estimate: measured-optics.md has no spectrum of it)
-    sage = lerp(sage, float3(0.98, 0.95, 1.05), smoothstep(0.62, 0.74, lc.z));
+    sage = lerp(sage, float3(0.84, 0.86, 0.92), smoothstep(0.62, 0.74, lc.z));
     // stands differ in age and vigour over 280 m to 2.2 km: what is left to see from kilometres away
     sage *= 1.0 + 0.16 * octave(du, 17u, 0x3601u, along) + 0.16 * octave(du, 18u, 0x3602u, along)
         + 0.14 * octave(du, 19u, 0x3603u, along) + 0.10 * octave(du, 20u, 0x3604u, along);
@@ -624,8 +624,10 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
             float3 kind = lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), hs.tone);
             r = sage * kind * lerp(0.48, 1.26, smoothstep(0.0, 0.85, hs.rise)) * lerp(0.64, 1.18, lit)
                 * max(1.0 + (0.58 + (q.x < 0.0 ? 0.6 * (1.0 - hs.rise) * (1.0 - lit) : 0.0)) * q.x, 0.15); // hollows low on the shaded side
+            // leaves seen against the sky are not turned away from the sun: else a blue rim
+            float rim = 1.0 - smoothstep(0.1, 0.5, -dot(hs.nrm, v));
             // the underside is lit by the ground, not black: no leaf faces below the horizon
-            nn = normalize(hs.nrm - up * min(dot(hs.nrm, up), 0.0) + 0.45 * up + 0.26 * q.yzw);
+            nn = normalize(hs.nrm - up * min(dot(hs.nrm, up), 0.0) + (0.45 + 0.6 * rim) * up + 0.26 * q.yzw);
             pl = 1.0;
         }
         else if (hs.t < 0.0)
