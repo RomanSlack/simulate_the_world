@@ -1,6 +1,6 @@
 # The edge between water and land: mountain lakes, creeks, Great Salt Lake
 
-scout-lakeshore, 2026-12-25. Scenes and patterns only. Creek-side plants are in `riparian.md` (scout-riparian).
+scout-lakeshore, 2026-12-25. Scenes and patterns only. Creek-side plants are in `riparian-belts.md` (scout-riparian).
 
 **What the engine should change, strongest first**
 1. **Wet creek stones turn golden brown, not grey.** At the foot of sunlit granite, blue falls 5 to 18 times more than red (3 stones in one graded photo; an algae film is my guess at the cause). `rivers.slang:166` and `blocks.slang` darken all colours alike. Tint the foot, keep the upper edge sharp.
@@ -94,11 +94,12 @@ Landsat Collection 2 surface reflectance, 30 m, 2001 and 2021; levels from USGS 
 | `water-lakes/src/bin/water-build.rs:52` | tarn level +.7 m June, +.6 July, +.3 Aug, +.1 Sept, marked UNVERIFIED | size confirmed: .6 to .7 m over a summer; dry and wet years differ as much as months |
 | `trees-broadleaf/src/shore.rs:26-30` (swarm/view-lake) | willow belt 14 m, up to 2.2 m above water, 1.1 to 3.0 m tall | agrees |
 | `rivers.slang:783` | foam albedo .20 to .43 | agrees with thin .18 to average .4 |
-| `water-build.rs:430` | Great Salt Lake bed slope .05% | agrees |
+| `water-build.rs:545` | Great Salt Lake bed slope .05% | agrees |
+| `water-build.rs:561` | tarn bed slope .15 | Catherine .12 at the edge (.6 m over 5.0 m) agrees; Cecret is steeper, about .7 |
 
 ## Not found, not proven
 - No measured wet to dry ratio for granite or quartzite; no measured splash or run-up on a small alpine lake.
-- **Not measured: stones per metre of shore and how deep they sit.** The photos have no scale I trust.
+- **Not measured: stones per metre of shore and how deep they sit.** The photos have no scale I trust. By eye only: at low flow in Little Cottonwood (`canyon/c-50364604913`, left bank, 0,400,400,660) stone touches stone along the whole bank, with no bare soil at the water.
 - Wake length in photos, foam against Froude number in Wasatch creeks: not measured.
 - Plant cover shares by height at the tarns: my greenness threshold failed on the raw air photos, so I left them out.
 - Suspected, not checked: the engine colours the playa from today's satellite image, so the north arm's salt rim may show where its undivided lake should have none.
