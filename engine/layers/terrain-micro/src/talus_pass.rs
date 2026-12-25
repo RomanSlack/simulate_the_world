@@ -7,7 +7,8 @@
 //! runs wait for the tiles they asked for, so a frame does not depend on timing.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 
@@ -37,6 +38,10 @@ fn px_gone(layer: u8) -> f64 {
 const FAR_M: f64 = 3500.0;
 /// New tiles requested per frame.
 const BUDGET: usize = 96;
+/// Pages of new blocks sent per live frame at most: 0.75 MB. A tile has up to 32 pages, so 96 tiles
+/// could send 9.4 MB. The other tiles wait, the ones that cover least of the screen longest; the
+/// whole pool passes in 80 frames.
+const SEND_PAGES: usize = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -84,7 +89,9 @@ struct Draw {
 
 struct State {
     tiles: BTreeMap<TileKey, Option<Tile>>, // None: asked for
-    free: Vec<u32>,
+    /// Tiles that have arrived and wait for their turn to be sent.
+    waiting: BTreeMap<TileKey, Arc<Vec<Block>>>,
+    free: BinaryHeap<Reverse<u32>>, // lowest first: neighbours are sent in one write, and `offsets` stays short
     frame: u64,
     draws: Vec<Draw>,
     sun_draws: Vec<Draw>,
@@ -132,6 +139,29 @@ pub struct TalusGpu {
 
 fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
     gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+}
+
+/// Pages a tile of `n` blocks takes: halved until each part fits, as `TalusGpu::insert` does.
+fn page_count(n: usize) -> usize {
+    if n <= PAGE { n.min(1) } else { page_count(n / 2) + page_count(n - n / 2) }
+}
+
+/// Takes the waiting tiles sent this frame, most important first, up to `cap` pages: (place in
+/// `wanted`, tile, blocks).
+fn next_tiles(waiting: &mut BTreeMap<TileKey, Arc<Vec<Block>>>, wanted: &[(f64, TileKey)], cap: usize) -> Vec<(usize, TileKey, Arc<Vec<Block>>)> {
+    let (mut out, mut pages) = (Vec::new(), 0);
+    for (k, w) in wanted.iter().enumerate() {
+        if waiting.is_empty() {
+            break;
+        }
+        let Some(b) = waiting.get(&w.1) else { continue };
+        pages += page_count(b.len());
+        if pages > cap {
+            break;
+        }
+        out.push((k, w.1, waiting.remove(&w.1).unwrap()));
+    }
+    out
 }
 
 impl TalusGpu {
@@ -192,7 +222,7 @@ impl TalusGpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         }));
-        let state = State { tiles: BTreeMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), full: false, around: Vec::new(), bare: HashSet::new(), offsets: vec![[0.0; 4]; PAGES], cpu_ms: (0.0, 0.0, 0) };
+        let state = State { tiles: BTreeMap::new(), waiting: BTreeMap::new(), free: (0..PAGES as u32).map(Reverse).collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), full: false, around: Vec::new(), bare: HashSet::new(), offsets: vec![[0.0; 4]; PAGES], cpu_ms: (0.0, 0.0, 0) };
         let shared = Rc::new(Shared { bind: bind(&pipe, &frame), sun_bind: bind(&sun_pipe, &sun_frame), pipe, sun_pipe, state: RefCell::new(state) });
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
@@ -301,7 +331,7 @@ impl TalusGpu {
 
     /// `worse`: tiles in view that matter less than this one, the least first; they give way when
     /// the pool is full.
-    fn insert<'a>(&self, gpu: &GpuContext, st: &mut State, key: TileKey, blocks: &[Block], worse: impl Iterator<Item = &'a TileKey>) {
+    fn insert<'a>(st: &mut State, new: &mut BTreeMap<u32, Vec<GpuBlock>>, key: TileKey, blocks: &[Block], worse: impl Iterator<Item = &'a TileKey>) {
         let mut tile = Tile { pages: Vec::new(), last: st.frame };
         // Tiles list their blocks row by row: halve along the longer side until a page holds them
         let (mut parts, mut done) = (vec![blocks.to_vec()], Vec::new());
@@ -325,7 +355,7 @@ impl TalusGpu {
                 break;
             }
             if let Some(Some(t)) = st.tiles.get(w) {
-                st.free.extend(t.pages.iter().map(|p| p.slot));
+                st.free.extend(t.pages.iter().map(|p| Reverse(p.slot)));
                 st.tiles.remove(w);
             }
         }
@@ -339,10 +369,10 @@ impl TalusGpu {
             return;
         }
         for (part, lo, hi) in done {
-            let slot = st.free.pop().unwrap();
+            let Reverse(slot) = st.free.pop().unwrap();
             let centre = 0.5 * (lo + hi);
             let radius = part.iter().map(|b| b.centre.distance(centre) + 1.45 * b.half.length()).fold(0.0, f64::max);
-            let data: Vec<GpuBlock> = part
+            let data = part
                 .iter()
                 .map(|b| GpuBlock {
                     p: (b.centre - centre).as_vec3().to_array(),
@@ -352,10 +382,31 @@ impl TalusGpu {
                     kind: b.kind as u32 | (b.lith as u32) << 8 | ((b.age * 255.0) as u32) << 16 | (crate::block_shape::hash(b.seed ^ 0xa5) & 255) << 24,
                 })
                 .collect();
-            gpu.queue.write_buffer(&self.blocks, slot as u64 * (PAGE * std::mem::size_of::<GpuBlock>()) as u64, bytemuck::cast_slice(&data));
+            new.insert(slot, data);
             tile.pages.push(Page { slot, count: part.len() as u32, centre, radius });
         }
         st.tiles.insert(key, Some(tile));
+    }
+
+    /// Writes new pages, those in neighbouring slots at once: each write is a staging buffer.
+    fn send(&self, gpu: &GpuContext, new: &BTreeMap<u32, Vec<GpuBlock>>) {
+        let bytes = (PAGE * std::mem::size_of::<GpuBlock>()) as u64;
+        let mut run: Vec<GpuBlock> = Vec::new();
+        let mut first = 0;
+        for (&slot, page) in new {
+            if !run.is_empty() && slot != first + (run.len().div_ceil(PAGE)) as u32 {
+                gpu.queue.write_buffer(&self.blocks, first as u64 * bytes, bytemuck::cast_slice(&run));
+                run.clear();
+            }
+            if run.is_empty() {
+                first = slot;
+            }
+            run.resize(run.len().next_multiple_of(PAGE), GpuBlock::zeroed());
+            run.extend_from_slice(page);
+        }
+        if !run.is_empty() {
+            gpu.queue.write_buffer(&self.blocks, first as u64 * bytes, bytemuck::cast_slice(&run));
+        }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &TalusFrameInput) {
@@ -387,20 +438,35 @@ impl TalusGpu {
         for _ in 0..if self.deterministic { asked } else { 0 } {
             ready.extend(self.rx.recv());
         }
-        ready.extend(self.rx.try_iter().take(BUDGET));
-        // the order of arrival decides page numbers only, but keep even that fixed
-        ready.sort_by_key(|r| r.0);
-        let places: HashMap<TileKey, usize> = if ready.is_empty() { HashMap::new() } else { wanted.iter().enumerate().map(|(k, w)| (w.1, k)).collect() };
+        ready.extend(self.rx.try_iter());
         for (key, blocks) in &ready {
             if blocks.is_empty() {
                 st.tiles.remove(key);
                 st.bare.insert(*key);
-                continue;
-            }
-            if let Some(&k) = places.get(key) {
-                self.insert(gpu, st, *key, blocks, wanted[k + 1..].iter().rev().map(|w| &w.1));
             } else {
-                st.tiles.remove(key);
+                st.waiting.insert(*key, blocks.clone());
+            }
+        }
+        if !st.waiting.is_empty() {
+            let all = self.deterministic || std::env::var("STW_UPLOAD_PACE").as_deref() == Ok("0");
+            let mut turn = next_tiles(&mut st.waiting, &wanted, if all { usize::MAX } else { SEND_PAGES });
+            if self.deterministic {
+                // the order of arrival decides page numbers only, but keep even that fixed
+                turn.sort_unstable_by_key(|t| t.1);
+            }
+            let mut new = BTreeMap::new();
+            for (k, key, blocks) in &turn {
+                Self::insert(st, &mut new, *key, blocks, wanted[k + 1..].iter().rev().map(|w| &w.1));
+            }
+            self.send(gpu, &new);
+            if !st.waiting.is_empty() {
+                // out of view by now: asked for again when it comes back
+                let places: HashSet<TileKey> = wanted.iter().map(|w| w.1).collect();
+                let tiles = &mut st.tiles;
+                st.waiting.retain(|k, _| places.contains(k) || {
+                    tiles.remove(k);
+                    false
+                });
             }
         }
         if ready.iter().any(|r| r.1.is_empty()) {
@@ -421,7 +487,7 @@ impl TalusGpu {
         }
         st.tiles.retain(|_, t| match t {
             Some(t) if now > t.last + patience => {
-                free.extend(t.pages.iter().map(|p| p.slot));
+                free.extend(t.pages.iter().map(|p| Reverse(p.slot)));
                 false
             }
             _ => true,
@@ -517,3 +583,53 @@ impl Pass for TalusPass {
 }
 
 const _: () = assert!(std::mem::size_of::<GpuBlock>() == 48 && std::mem::size_of::<Vec3>() == 12);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MOST: usize = (crate::talus::TILE * crate::talus::TILE) as usize;
+
+    fn tile(n: usize) -> Arc<Vec<Block>> {
+        Arc::new(vec![Block { centre: DVec3::ZERO, axes: glam::DMat3::IDENTITY, half: DVec3::ONE, seed: 0, kind: 0, lith: 0, age: 0.0 }; n])
+    }
+
+    #[test]
+    fn the_fullest_tile_fits_in_a_frame() {
+        assert_eq!([0, 1, 64, 65, 129, 1024].map(page_count), [0, 1, 1, 2, 3, 16]);
+        assert!((0..=MOST).all(|n| page_count(n) <= SEND_PAGES / 8 && page_count(n) * PAGE >= n));
+    }
+
+    /// The worst flight: 96 of the fullest tiles arrive every frame for a second, each new one more
+    /// important than all before it. No frame sends more than the cap, the most important always
+    /// goes first, and once the arrivals stop the oldest tile is there within the pool's 80 frames.
+    #[test]
+    fn no_frame_exceeds_the_cap_and_no_tile_waits_forever() {
+        let full = (0..=MOST).max_by_key(|&n| page_count(n)).unwrap();
+        let mut waiting = BTreeMap::new();
+        let mut wanted: Vec<(f64, TileKey)> = Vec::new();
+        let (mut sent, mut quiet) = (HashSet::new(), 0);
+        for frame in 0..100_000u32 {
+            // only what the pool can hold is ever in view
+            if (wanted.len() + BUDGET) * page_count(full) <= PAGES {
+                for k in 0..BUDGET as u32 {
+                    let key = (3u8, 1u8, frame, k);
+                    waiting.insert(key, tile(full));
+                    wanted.insert(0, (-(frame as f64), key));
+                }
+            } else {
+                quiet += 1;
+            }
+            let best = wanted.iter().find(|w| waiting.contains_key(&w.1)).map(|w| w.1);
+            let turn = next_tiles(&mut waiting, &wanted, SEND_PAGES);
+            assert!(turn.iter().map(|t| page_count(t.2.len())).sum::<usize>() <= SEND_PAGES);
+            assert_eq!(turn.first().map(|t| t.1), best);
+            sent.extend(turn.iter().map(|t| t.1));
+            if waiting.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(sent.len(), wanted.len());
+        assert!(quiet <= PAGES / SEND_PAGES, "{quiet} frames");
+    }
+}
