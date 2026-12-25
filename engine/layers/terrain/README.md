@@ -461,3 +461,5 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+- 2026-12-25 (fast-terrain-gen): a resting camera selects once. `terrain.select` and its readback ran every frame even when nothing moved (p50 0.15 and 0.11 ms in flight, RTX PRO 4500, shared runs, indicative). Now, after an unbroken run of equal selections with no edit, job, page or bound, `prepare_gpu` returns early and the last instance list is drawn again; the resting frustum is opened by 4 px so that one selection covers every TAA jitter. `STW_TERRAIN_STILL=0` turns it off. Readbacks trail the frames, so never ask whether the newest readback belongs to the newest selection: with a frame in flight it never does. `terrain.page_bounds` reads each sample once. In the stress flight 7 % of the generated clusters are made a second time, all of them for their normal tile, none from a finer page.
