@@ -16,6 +16,8 @@ pub const SEDGE_FULL_M: f64 = 8.0;
 pub const KEEP_EXP: f64 = 1.5;
 const SHOOT_RANGE_M: f64 = 420.0;
 const SEDGE_RANGE_M: f64 = 90.0;
+/// Instance buffer size.
+pub const MAX_PLANTS: usize = 400_000;
 /// Rebuild after this much horizontal camera travel (m).
 pub const STEP_M: f64 = 4.0;
 /// Distances where the blade mesh gets simpler.
@@ -105,5 +107,59 @@ pub fn build(field: &WetField, e: f64, n: f64, h0: f64, eye: f64) -> Plants {
         all.mid.extend(b);
         all.far.extend(c);
     }
+    let d2 = |p: &Plant| (origin[0] + f64::from(p.pos[0]) - e).powi(2) + (origin[1] + f64::from(p.pos[1]) - n).powi(2);
+    if all.near.len() + all.mid.len() + all.far.len() > MAX_PLANTS {
+        all.far.par_sort_unstable_by(|a, b| d2(a).total_cmp(&d2(b)));
+    }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::field::N;
+    use half::f16;
+
+    /// One tile of level ground at 100.5 m: a straight river along x = 0 and marsh for x > 128.
+    fn tile() -> WetField {
+        let (mut a, mut b) = (vec![], vec![]);
+        for _ in 0..N {
+            for x in 0..N {
+                let e = (x as f32 - 0.5) * 4.0;
+                a.push([e - 8.0, 0.0, 0.0, if e > 128.0 { -2.0 } else { 100.0 }].map(f16::from_f32));
+                b.push([0.2, 0.5, if e > 128.0 { 1.0 } else { 0.0 }, 0.0].map(f16::from_f32));
+            }
+        }
+        WetField { i0: 0, j0: 0, cols: 1, rows: 1, slots: vec![1], base: vec![100.0], a, b, peak: vec![1.0] }
+    }
+
+    fn keys(p: &Plants) -> std::collections::BTreeMap<(u32, u32), [u32; 3]> {
+        [&p.near, &p.mid, &p.far].into_iter().flatten().map(|q| ((q.pos[0].to_bits(), q.pos[1].to_bits()), [q.id[0], q.id[1], q.pos[3].to_bits()])).collect()
+    }
+
+    #[test]
+    fn plants_stay_the_same_as_the_camera_moves() {
+        let f = tile();
+        let (a, b) = (keys(&build(&f, 190.0, 128.0, 100.0, 102.0)), keys(&build(&f, 60.0, 128.0, 100.0, 102.0)));
+        assert!(a.len() > b.len() && b.len() > 500, "{} {}", a.len(), b.len());
+        let shared = b.iter().filter(|(k, v)| a.get(k) == Some(v)).count();
+        assert!(shared as f64 > 0.4 * b.len() as f64);
+        assert!(b.iter().all(|(k, v)| a.get(k).is_none_or(|w| w == v)));
+    }
+
+    #[test]
+    fn plants_stand_in_the_marsh_on_water_or_bed() {
+        let p = build(&tile(), 190.0, 128.0, 100.0, 102.0);
+        for q in [&p.near, &p.mid, &p.far].into_iter().flatten() {
+            assert!(q.pos[0] > 124.0 && (0.1..0.6).contains(&q.pos[2]) && (0.8..3.2).contains(&q.pos[3]), "{q:?}");
+        }
+    }
+
+    #[test]
+    fn banks_fall_from_the_plain_to_the_bed() {
+        let f = tile();
+        let at = |e| f.at(e, 100.0).unwrap().bed();
+        assert!((at(60.0) - 100.5).abs() < 1e-3);
+        assert!(at(12.0) < at(20.0) && at(4.0) < 100.0 && at(-0.0) < at(6.0));
+    }
 }

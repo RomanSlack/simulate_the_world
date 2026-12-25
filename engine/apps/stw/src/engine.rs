@@ -869,13 +869,10 @@ impl Engine {
                 r.naturalize(&ground);
                 let f = stw_wetland::field::WetField::build(r, &ground);
                 eprintln!("stw: wetland {} river points, {} loops, {} tiles ({:.0} ms)", r.natural.course.len(), r.natural.oxbows.len(), f.base.len(), t0.elapsed().as_secs_f64() * 1e3);
-                if let Ok(p) = std::env::var("STW_WETDUMP") { // TEMP
-                    let mut o = String::new();
-                    for c in r.natural.course.iter().step_by(4) { let g = plane.geodetic(c.e, c.n); o += &format!("c {:.6} {:.6} {:.2} {:.1} {:.2} {:.0} {:.0}\n", g.0, g.1, c.h, c.half_width, c.bend, c.e, c.n); }
-                    for x in &r.natural.oxbows { let m = x.pts[x.pts.len() / 2]; let g = plane.geodetic(m.0, m.1); o += &format!("o {:.6} {:.6} {:.2} {:.2}\n", g.0, g.1, x.h, x.fill); }
-                    let _ = std::fs::write(p, o);
-                }
-                Some((Arc::new(f), plane))
+                let f = Arc::new(f);
+                let map = f.clone();
+                r.natural.marsh = Some(stw_water_rivers::planform::MarshMap(Arc::new(move |e, n| map.at(e, n).map(|w| (w.still, w.cover())))));
+                Some((f, plane))
             }
             _ => None,
         };

@@ -376,17 +376,18 @@ impl Rivers {
                 }
             }
         }
-        // Still water in cut-off loops counts as water too (wetland-0001).
-        for o in &self.natural.oxbows {
-            let (ce, cn, _) = o.pts[o.pts.len() / 2];
-            if (ce - e).abs().max((cn - n).abs()) > 300.0 + max_m {
-                continue;
-            }
-            for &(x, y, w) in &o.pts {
-                best = best.min((x - e).hypot(y - n) - w);
-            }
+        // Marsh pools and cut-off loops count as water too (wetland-0001).
+        if let Some((still, _)) = self.natural.marsh.as_ref().and_then(|m| (m.0)(e, n)) {
+            best = best.min(f64::from(still));
         }
-        if best > max_m { f32::MAX } else { best as f32 }
+        best as f32
+    }
+
+    /// Share of the ground at `p` that belongs to the wetland layer's reeds, sedge and bare
+    /// mud (0 to 1): other ground plants keep out of it.
+    pub fn marsh_cover(&self, p: DVec3) -> f32 {
+        let (e, n) = self.plane(p);
+        self.natural.marsh.as_ref().and_then(|m| (m.0)(e, n)).map_or(0.0, |v| v.1)
     }
 
     /// Water fraction of a square box footprint of side `footprint_m` centred at (e, n): the

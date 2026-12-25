@@ -42,6 +42,19 @@ pub struct Oxbow {
 pub struct Planform {
     pub course: Vec<CoursePoint>,
     pub oxbows: Vec<Oxbow>,
+    /// Marsh around the course, attached by the app from `stw-wetland`.
+    pub marsh: Option<MarshMap>,
+}
+
+/// At a plane point: distance to still water (m, negative inside) and the share of ground
+/// taken by reeds, sedge and bare margins (0 to 1). `None` outside the mapped corridor.
+#[derive(Clone)]
+pub struct MarshMap(pub std::sync::Arc<dyn Fn(f64, f64) -> Option<(f32, f32)> + Send + Sync>);
+
+impl std::fmt::Debug for MarshMap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MarshMap")
+    }
 }
 
 pub fn hash01(a: i64, b: i64, s: u32) -> f64 {
@@ -73,8 +86,14 @@ fn baked_course(r: &Rivers) -> Vec<[f64; 3]> {
         groups.last_mut().unwrap().push([s.a[2] as f64, s.a[3] as f64, s.b[1] as f64]);
     }
     let mut out = Vec::new();
-    // Start at the highest reach and continue with the nearest unused start.
-    let Some(k) = (0..groups.len()).max_by(|&a, &b| groups[a][0][2].total_cmp(&groups[b][0][2])) else { return out };
+    // The head is the reach that no other reach leads to (one join of the bake climbs 2.9 m,
+    // so the highest start is not it); then the nearest unused start follows.
+    let lead = |k: usize| {
+        let s = groups[k][0];
+        let gap = |g: &Vec<[f64; 3]>| g.last().map_or(f64::MAX, |e| (s[0] - e[0]).hypot(s[1] - e[1]));
+        groups.iter().enumerate().filter(|&(j, _)| j != k).map(|(_, g)| gap(g)).fold(f64::MAX, f64::min)
+    };
+    let Some(k) = (0..groups.len()).max_by(|&a, &b| lead(a).total_cmp(&lead(b))) else { return out };
     out.extend(groups.swap_remove(k));
     while !groups.is_empty() {
         let end = *out.last().unwrap();
@@ -214,7 +233,7 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         p.h = h;
     }
     let oxbows = cutoffs(&course);
-    Planform { course, oxbows }
+    Planform { course, oxbows, marsh: None }
 }
 
 /// Cut-off loops: omega-shaped arcs beside the course, in every state of filling.
@@ -319,6 +338,7 @@ impl Rivers {
                 };
                 let (h0, h1) = (s.b[1] as f64, q.h.min(s.b[1] as f64));
                 let mut chain = s.d[0] as f64 + f64::from((s.a[2] - s.a[0]).hypot(s.a[3] - s.a[1]));
+                let mut turns = 0.0;
                 for i in 0..n {
                     let (t0, t1) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
                     let (p0, p1) = (at(t0), at(t1));
@@ -327,7 +347,14 @@ impl Rivers {
                     c.b[0] = (h0 + (h1 - h0) * t0) as f32;
                     c.b[1] = (h0 + (h1 - h0) * t1) as f32;
                     c.d[0] = chain as f32;
-                    chain += (p1.0 - p0.0).hypot(p1.1 - p0.1);
+                    let step = (p1.0 - p0.0).hypot(p1.1 - p0.1);
+                    // Stationary waves and steps run on along the link (as bake_segments.py).
+                    let f2 = f64::from(s.c[1] * s.c[1]);
+                    let wave = (std::f64::consts::TAU * f64::from(s.b[3]) * f2 / (1.0 + f2 / 3.0)).max(0.05);
+                    c.d[2] = (f64::from(s.d[2]) + turns / wave).rem_euclid(4096.0) as f32;
+                    c.d[3] = (f64::from(s.d[3]) + turns / (12.0 * f64::from(s.b[2]))).rem_euclid(4096.0) as f32;
+                    turns += step;
+                    chain += step;
                     links.push(c);
                 }
             }

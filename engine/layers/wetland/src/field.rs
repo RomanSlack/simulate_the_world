@@ -35,10 +35,17 @@ pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
 }
 
 impl Wet {
+    /// Share of the ground this layer covers with its own plants or keeps bare.
+    pub fn cover(&self) -> f32 {
+        let cut = smooth(-0.14, 0.03, self.bend);
+        let bare = if self.sd > 0.0 { 1.0 - smooth(0.3, 0.8, self.sd / (15.0 + (1.3 - 15.0) * cut)) } else { 0.0 };
+        self.marsh.max(self.meadow).max(bare)
+    }
+
     /// Ground after the river, its banks and the basins are cut into the plain, without the
     /// fine lumps the shader adds. Twin of `carve` in shaders/wetland.slang.
     pub fn bed(&self) -> f32 {
-        let cut = smooth(-0.10, 0.16, self.bend);
+        let cut = smooth(-0.14, 0.03, self.bend);
         let run = 15.0 + (1.3 - 15.0) * cut;
         let rise = self.ground - self.river_h;
         let river = if self.sd > 0.0 {
@@ -88,6 +95,9 @@ pub struct WetField {
 }
 
 pub fn noise(x: f64, y: f64, s: u32) -> f64 {
+    // Each seed has its own lattice direction, so octaves do not share the grid's axes.
+    let (sin, cos) = (f64::from(s) * 2.4).sin_cos();
+    let (x, y) = (x * cos - y * sin, x * sin + y * cos);
     let (i, j) = (x.floor(), y.floor());
     let (f, g) = (x - i, y - j);
     let q = |t: f64| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
@@ -172,13 +182,32 @@ impl WetField {
                 let near_h = course.iter().step_by(8).min_by(|a, b| (a.e - mid[0]).hypot(a.n - mid[1]).total_cmp(&(b.e - mid[0]).hypot(b.n - mid[1]))).unwrap().h;
                 const G: usize = 11;
                 let g: Vec<f64> = (0..G * G).map(|k| ground(e0 + ((k % G) as f64 - 1.0) * GROUND_M, n0 + ((k / G) as f64 - 1.0) * GROUND_M)).collect();
-                let ground_at = |e: f64, n: f64| {
+                let grid = |g: &[f64], e: f64, n: f64| {
                     let (x, y) = ((e - e0) / GROUND_M + 1.0, (n - n0) / GROUND_M + 1.0);
                     let (i, j) = ((x.floor() as usize).min(G - 2), (y.floor() as usize).min(G - 2));
                     let (f, h) = (x - i as f64, y - j as f64);
                     let at = |i: usize, j: usize| g[j * G + i];
                     (at(i, j) * (1.0 - f) + at(i + 1, j) * f) * (1.0 - h) + (at(i, j + 1) * (1.0 - f) + at(i + 1, j + 1) * f) * h
                 };
+                // Share of basins left toward the edge of the mapped corridor.
+                let reach = 380.0 + 420.0 * step(17_000.0, 23_000.0, mid[1]);
+                let edge: Vec<f64> = (0..G * G)
+                    .map(|k| {
+                        let (e, n) = (e0 + ((k % G) as f64 - 1.0) * GROUND_M, n0 + ((k / G) as f64 - 1.0) * GROUND_M);
+                        let d = course.iter().step_by(8).map(|c| (c.e - e).hypot(c.n - n)).fold(f64::MAX, f64::min);
+                        step(0.55 * reach, reach - 40.0, d)
+                    })
+                    .collect();
+                // Basins need level ground: none on dykes, terrace risers and bluffs.
+                let level: Vec<f64> = (0..G * G)
+                    .map(|k| {
+                        let (i, j) = (k % G, k / G);
+                        let around = (j.saturating_sub(1)..=(j + 1).min(G - 1)).flat_map(|j| (i.saturating_sub(1)..=(i + 1).min(G - 1)).map(move |i| j * G + i));
+                        let (lo, hi) = around.fold((f64::MAX, f64::MIN), |m, k| (m.0.min(g[k]), m.1.max(g[k])));
+                        step(0.5, 1.4, hi - lo)
+                    })
+                    .collect();
+                let edge: Vec<f64> = edge.iter().zip(&level).map(|(a, b)| a.max(*b)).collect();
                 let base = near_h.floor();
                 let mut a = Vec::with_capacity(N * N);
                 let mut b = Vec::with_capacity(N * N);
@@ -187,7 +216,7 @@ impl WetField {
                     for x in 0..N {
                         let e = e0 + (x as f64 - 0.5) * TEXEL_M;
                         let n = n0 + (y as f64 - 0.5) * TEXEL_M;
-                        let w = evaluate(e, n, &segs, &oxbows, near_h, ground_at(e, n));
+                        let w = evaluate(e, n, &segs, &oxbows, near_h, grid(&g, e, n), grid(&edge, e, n));
                         peak = peak.max(w.marsh).max(w.meadow);
                         let f = f16::from_f32;
                         let rel = |h: f32| f((f64::from(h) - base) as f32);
@@ -237,7 +266,7 @@ impl WetField {
     }
 }
 
-fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform::Oxbow], near_h: f64, ground: f64) -> Wet {
+fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform::Oxbow], near_h: f64, ground: f64, edge: f64) -> Wet {
     let (mut sd, mut river_h, mut bend) = (300.0f64, near_h, 0.0f64);
     for s in segs {
         let d = [s.q[0] - s.p[0], s.q[1] - s.p[1]];
@@ -271,7 +300,7 @@ fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform:
     // Backswamp basins: rare up the valley, half of the ground by the lake.
     let north = step(9_000.0, 24_000.0, n);
     let cover = fbm(150.0, 961) + 0.14 * (noise(e / 31.0, n / 31.0, 963) - 0.5);
-    let basin = ((0.76 - 0.25 * north) - cover) * 95.0 + 16.0 * step(30.0, 0.0, sd);
+    let basin = ((0.76 - 0.25 * north) + 0.5 * edge - cover) * 95.0 + 16.0 * step(30.0, 0.0, sd);
     if basin < still {
         // Join the two waters where a loop crosses a basin.
         let t = step(-6.0, 6.0, still - basin);
@@ -287,8 +316,8 @@ fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform:
     // has silted up is covered all over, with a few pools left.
     let width = 3.5 + 11.0 * gap + 60.0 * step(0.45, 0.8, fill);
     let fringe = step(2.2, -0.6, still) * step(-width - 3.0, -width + 2.0, still);
-    let pools = 1.0 - step(0.60, 0.68, noise(e / 21.0, n / 21.0, 975)) * step(0.0, -7.0, still);
-    let mut marsh = fringe * pools * step(0.22, 0.42, patch);
+    let pools = 1.0 - step(0.54, 0.72, (0.6 * noise(e / 21.0, n / 21.0, 975) + 0.4 * noise(e / 9.0, n / 9.0, 976))) * step(0.0, -7.0, still);
+    let mut marsh = fringe * step(-0.5, 2.0, sd) * pools * step(0.22, 0.42, patch);
     // Quiet water on the inside of bends carries a narrow broken fringe.
     let slack = step(0.03, 0.12, -bend) * step(0.50, 0.62, noise(e / 38.0, n / 38.0, 977));
     marsh = marsh.max(slack * step(-3.4, -1.6, sd) * step(1.6, 0.4, sd) * step(0.25, 0.5, patch));

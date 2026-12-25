@@ -12,7 +12,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_water_rivers::planform::Plane;
 
 use crate::field::{N, TILE_M, WetField};
-use crate::plants::{self, Plant, Plants};
+use crate::plants::{self, MAX_PLANTS, Plant, Plants};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/wetland.spv"));
 pub const GEOMETRY: &str = "wetland.geometry";
@@ -26,7 +26,6 @@ const G_DEPTH: ResourceId = ResourceId::Shared("wetland.depth");
 const ATLAS_COLS: usize = 32;
 /// Vertices per plant: blades x segments x 6 of vs_near, vs_mid and vs_far.
 const VERTS: [u32; 3] = [11 * 7 * 6, 9 * 3 * 6, 5 * 2 * 6];
-const MAX_PLANTS: usize = 400_000;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -160,8 +159,7 @@ impl Wetland {
         let pl = |sets: &[Option<&wgpu::BindGroupLayout>]| dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("wetland"), bind_group_layouts: sets, ..Default::default() });
         let geo_pl = pl(&[Some(&geo_layout)]);
         let shade_pl = pl(&[Some(&shade_layout), Some(&atmo_layout)]);
-        let spv = std::env::var("STW_WETSPV").ok().map(|p| std::fs::read(p).unwrap()); // TEMP
-        let module = gpu.shader_module("wetland", spv.as_deref().unwrap_or(SPIRV));
+        let module = gpu.shader_module("wetland", SPIRV);
         let make = |vs: &str, fs: &str, geometry: bool, compare: wgpu::CompareFunction| {
             let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
             let gbuf = [plain(wgpu::TextureFormat::Rgba16Float), plain(wgpu::TextureFormat::Rgba16Float), plain(wgpu::TextureFormat::R32Float)];
@@ -340,6 +338,11 @@ impl Wetland {
             }
             *range = (first as u32, count as u32);
             first += count;
+        }
+        let all = p.near.len() + p.mid.len() + p.far.len();
+        if all > MAX_PLANTS {
+            // Near plants go first, so only the far end of the marsh thins out.
+            eprintln!("stw: WARNING wetland: {all} plants, {MAX_PLANTS} fit; the farthest are not drawn");
         }
         self.shared.ranges.set(ranges);
         *self.placed.borrow_mut() = Some(at);

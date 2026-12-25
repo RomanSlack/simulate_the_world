@@ -99,7 +99,12 @@ uint hash2(int2 p, uint s)
 }
 float h01(uint a, uint b) { return float(hash2(int2(int(a), int(b)), 77u) >> 8) / 16777216.0; }
 
-// Zero-mean value noise and gradient (per metre) with wavelength 256 / 2^k metres.
+// Zero-mean gradient noise in about -1..1 and its gradient (per metre), wavelength 256 / 2^k m.
+float2 dir2(int2 c, uint s)
+{
+    float a = float(hash2(c, s) >> 8) * (6.2831853 / 16777216.0);
+    return float2(cos(a), sin(a));
+}
 float3 wave(float2 q, int k, uint s)
 {
     float f = float(1 << k) / 256.0;
@@ -109,13 +114,12 @@ float3 wave(float2 q, int k, uint s)
     int2 c = int2(i) + wf.tile.xy * (1 << k);
     float2 u = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
     float2 du = 30.0 * t * t * (t * (t - 2.0) + 1.0);
-    float a = float(hash2(c, s) >> 8) / 8388608.0 - 1.0;
-    float b = float(hash2(c + int2(1, 0), s) >> 8) / 8388608.0 - 1.0;
-    float d = float(hash2(c + int2(0, 1), s) >> 8) / 8388608.0 - 1.0;
-    float e = float(hash2(c + int2(1, 1), s) >> 8) / 8388608.0 - 1.0;
+    float2 ga = dir2(c, s), gb = dir2(c + int2(1, 0), s), gc = dir2(c + int2(0, 1), s), gd = dir2(c + int2(1, 1), s);
+    float a = dot(ga, t), b = dot(gb, t - float2(1.0, 0.0)), d = dot(gc, t - float2(0.0, 1.0)), e = dot(gd, t - 1.0);
     float m = a - b - d + e;
-    return float3(a + (b - a) * u.x + (d - a) * u.y + m * u.x * u.y,
-        f * du * (float2(b - a, d - a) + m * u.yx));
+    float v = a + (b - a) * u.x + (d - a) * u.y + m * u.x * u.y;
+    float2 g = ga + (gb - ga) * u.x + (gc - ga) * u.y + (ga - gb - gc + gd) * u.x * u.y + du * (float2(b - a, d - a) + m * u.yx);
+    return 1.7 * float3(v, f * g);
 }
 // The same, faded out below two pixels per wavelength (ADR 0010).
 float3 wave_f(float2 q, int k, uint s, float foot)
@@ -126,7 +130,7 @@ float3 wave_f(float2 q, int k, uint s, float foot)
 
 // ------------------------------------------------------------------ carved ground
 
-float cut_side(Wet w) { return smoothstep(-0.10, 0.16, w.bend); }
+float cut_side(Wet w) { return smoothstep(-0.14, 0.03, w.bend); }
 
 // Twin of Wet::bed in src/field.rs with lumps along the banks. `ground`: plain height here.
 float carve(Wet w, float2 q, float ground, float foot)
@@ -151,7 +155,7 @@ float carve(Wet w, float2 q, float ground, float foot)
     float still = w.still > 0.0 ? lerp(w.still_h, ground, smoothstep(0.0, 5.0, w.still))
                                 : w.still_h - min(-w.still * 0.09, 0.8);
     float z = min(river, still);
-    float near = smoothstep(ground, ground - 0.2, z);
+    float near = 1.0 - smoothstep(ground - 0.2, ground, z);
     z += near * (0.035 * wave_f(q, 9, 31u, foot).x + 0.014 * wave_f(q, 11, 32u, foot).x);
     return min(ground, z);
 }
@@ -183,7 +187,7 @@ struct GOut
     float depth : SV_Depth;
 };
 
-static const float3 SILT_DRY = float3(0.270, 0.218, 0.160);
+static const float3 SILT_DRY = float3(0.176, 0.139, 0.098);
 static const float3 MUD_WET = float3(0.078, 0.057, 0.037);
 static const float3 LITTER = float3(0.150, 0.112, 0.070);
 
@@ -211,7 +215,11 @@ GOut fs_cut(FsOut i)
     float z = carve(w, q.xy, w.ground + off, foot);
     bool wet_here = w.still < 0.0 && w.sd > 0.5;
     if (hard == 0.0 || (z > q.z - 0.015 && w.still > 6.0 && w.sd > 22.0))
-        discard;
+    {
+        // Untouched terrain: only marked, so the distant stand is laid on it and not on trees.
+        o.depth = o.depth_copy = d;
+        return o;
+    }
     // Follow the ray below the plain to the cut ground or the still water in it.
     float3 dir = p / dist;
     float down = -dot(dir, wf.up.xyz);
@@ -256,8 +264,13 @@ GOut fs_cut(FsOut i)
     bool water = s.still < 0.0 && s.sd > 0.5 && s.still_h > z;
     float river_wet = s.river - z;
     float above = min(s.sd < 25.0 ? z - s.river : 9.0, s.still < 25.0 ? z - s.still_h : 9.0);
-    if (foot >= 0.35 && !water)
-        at.z = q.z;
+    if (foot >= 0.35)
+    {
+        // Too far to march: the bed just below the water, in this pixel's ray.
+        float level = s.sd < 0.0 ? min(q.z, s.river - 0.35) : water ? min(q.z, s.still_h) : q.z;
+        at = q + dq * min((q.z - level) / max(down, 0.03), 6.0 * foot + 30.0);
+        at.z = level;
+    }
     Wet sx = s, sy = s;
     field_at(at.xy + float2(e, 0.0), sx);
     field_at(at.xy + float2(0.0, e), sy);
@@ -277,12 +290,12 @@ GOut fs_cut(FsOut i)
     {
         float below = g - at.z;
         float bed = wave_f(float2(at.z * 5.1 + 0.6 * n1.x + wf.cam_q.z * 0.0, s.sd * 0.2), 8, 47u, foot).x;
-        float3 face = lerp(float3(0.205, 0.160, 0.112), float3(0.150, 0.124, 0.094), 0.5 + 0.5 * bed);
+        float3 face = lerp(float3(0.150, 0.116, 0.080), float3(0.106, 0.086, 0.064), 0.5 + 0.5 * bed);
         face = lerp(float3(0.070, 0.050, 0.032), face, smoothstep(0.08, 0.42, below + 0.10 * n2.x));
         alb = lerp(alb, face * tone * lerp(0.62, 1.0, dry), steep);
     }
     // Drift lines of straw and a thin salt bloom where the margin dries out.
-    float drift = smoothstep(0.35, 0.75, n1.x + 0.5 * n3.x) * smoothstep(0.10, 0.25, above) * smoothstep(0.75, 0.35, above);
+    float drift = smoothstep(0.35, 0.75, n1.x + 0.5 * n3.x) * smoothstep(0.10, 0.25, above) * (1.0 - smoothstep(0.35, 0.75, above));
     alb = lerp(alb, LITTER * 1.35, 0.55 * drift);
     float salt = smoothstep(0.15, 0.75, broad + 0.6 * n1.x) * smoothstep(0.20, 0.45, above) * (1.0 - steep) * smoothstep(0.0, 6.0, s.still);
     alb = lerp(alb, float3(0.43, 0.39, 0.33), 0.35 * salt);
@@ -296,8 +309,10 @@ GOut fs_cut(FsOut i)
     // The terrain keeps its own colour outside the banks and margins.
     float run = lerp(15.0, 1.3, cut_side(s));
     float ragged = 1.0 + 0.22 * n1.x + 0.12 * n2.x;
-    float w_river = 1.0 - smoothstep(0.72, 1.12, s.sd / run * ragged);
-    float w_still = 1.0 - smoothstep(2.0, 5.5, s.still * ragged);
+    // Grass comes down the bar in tongues.
+    float tongue = 0.5 + 0.5 * wave_f(at.xy, 5, 48u, foot).x;
+    float w_river = 1.0 - smoothstep(lerp(0.25 + 0.4 * tongue, 0.8, cut_side(s)), lerp(0.55 + 0.6 * tongue, 1.2, cut_side(s)), s.sd / run * ragged);
+    float w_still = 1.0 - smoothstep(0.6, 3.6, s.still * ragged);
     float weight = max(max(w_river, w_still), 0.85 * smoothstep(0.1, 0.6, cover));
     if (water)
     {
@@ -305,18 +320,16 @@ GOut fs_cut(FsOut i)
         o.normal = float4(wf.axis.xyz, C_WATER + 0.99 * saturate((s.still_h - z) / 0.8));
         o.albedo.rgb = alb;
         o.albedo.a = 1.0;
-        at.z = foot < 0.35 ? s.still_h : q.z;
+        at.z = foot < 0.35 ? s.still_h : at.z;
     }
     else
     {
-        if (weight <= 0.004)
-            discard;
-        o.albedo = float4(alb, weight);
+        o.albedo = float4(alb, weight > 0.004 ? weight : 0.0);
         o.normal = float4(n, C_GROUND + 0.99 * (1.0 - dry));
     }
-    float3 pos = foot < 0.35 ? from_plane(at) : p;
-    float4 clip = mul(wf.view_proj, float4(pos, 1.0));
-    o.depth = foot < 0.35 ? saturate(clip.z / clip.w) : d;
+    bool moved = at.z < q.z - 0.002;
+    float4 clip = mul(wf.view_proj, float4(moved ? from_plane(at) : p, 1.0));
+    o.depth = moved ? saturate(clip.z / clip.w) : d;
     o.depth_copy = o.depth;
     return o;
 }
@@ -350,6 +363,8 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     float full = kind == 2u ? 8.0 : 11.0;
     float keep = min(1.0, pow(full / max(dist, 0.01), 1.5));
     float show = 1.0 - smoothstep(0.80, 1.0, asfloat(pl.id.z) / keep);
+    // A walker parts the reeds right in front.
+    show *= smoothstep(0.45, 0.95, length(pl.pos.xy - wf.cam_q.xy));
     if (show <= 0.0)
         return o; // zero position: degenerate
     float r0 = h01(seed, 1u + leaf * 8u), r1 = h01(seed, 2u + leaf * 8u), r2 = h01(seed, 3u + leaf * 8u), r3 = h01(seed, 4u + leaf * 8u);
@@ -372,15 +387,15 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
         float order = float(leaf);
         az = a0 + 3.14159 * float(leaf & 1u) + 0.7 * (r0 - 0.5);
         len = H * (1.02 - 0.055 * order + 0.10 * (r1 - 0.5));
-        lean = 0.025 + 0.030 * order * (0.5 + r2);
-        droop = 0.05 + 0.30 * r3 * r3 + 0.02 * order;
+        lean = 0.015 + 0.020 * order * (0.4 + r2);
+        droop = 0.06 + 0.45 * r3 * r3 + 0.03 * order;
         wide = lerp(0.0055, 0.0095, h01(seed, 1005u));
         foot_xy = 0.014 * order * float2(cos(az), sin(az));
-        alb = float3(0.086, 0.117, 0.055) * (0.82 + 0.36 * r2);
+        alb = float3(0.071, 0.113, 0.046) * (0.82 + 0.36 * r2);
         // Older outer leaves yellow from the tip.
-        float old = saturate(0.10 * order - 0.25 + 0.7 * (r1 - 0.4));
+        float old = saturate(0.07 * order - 0.38 + 0.8 * (r1 - 0.4));
         alb = lerp(alb, float3(0.20, 0.165, 0.075), old * smoothstep(0.35, 1.0, t));
-        alb = lerp(alb, alb * float3(1.15, 1.1, 1.0), smoothstep(0.25, 0.0, t));
+        alb = lerp(alb, alb * float3(1.15, 1.1, 1.0), 1.0 - smoothstep(0.0, 0.25, t));
         if (r0 > 0.80 && leaf > 1u) { fold = 1.3 + 1.2 * r1; fold_t = 0.50 + 0.35 * r2; }
         if (dead)
         {
@@ -422,7 +437,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
         round = 1.0;
         alb = float3(0.062, 0.088, 0.042) * (0.8 + 0.5 * r1);
         alb = lerp(alb, float3(0.140, 0.085, 0.045), smoothstep(0.93, 0.97, t));
-        wide *= 1.0 + 1.6 * smoothstep(0.92, 0.97, t);
+        wide *= 1.0 + 1.2 * smoothstep(0.90, 0.96, t);
         if (dead) { alb = straw * 0.9; lean += 0.4 * r3 * r3; }
         else if (r3 > 0.86) alb = straw;
     }
@@ -445,8 +460,8 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     float3 E = wf.east.xyz, N = wf.north.xyz, U = wf.up.xyz;
     float3 out_dir = cos(az) * E + sin(az) * N;
     float3 lean_all = 0.10 * tilt * tilt * (cos(tilt_az) * E + sin(tilt_az) * N);
-    float gust = sin(1.7 * wf.north.w + 0.35 * (pl.pos.x * 0.7 + pl.pos.y) + 6.28 * tilt);
-    float2 blow = wf.wind.xy * (0.010 + 0.006 * gust);
+    float gust = sin(1.7 * wf.north.w + 0.024543693 * (10.0 * pl.pos.x + 14.0 * pl.pos.y) + 6.28 * tilt);
+    float2 blow = wf.wind.xy / max(length(wf.wind.xy), 1.0) * min(length(wf.wind.xy), 8.0) * (0.0045 + 0.0035 * gust);
     float3 sway = blow.x * E + blow.y * N;
     float3 pos = base + foot_xy.x * E + foot_xy.y * N;
     float t0 = start;
@@ -478,7 +493,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     float3 eye = normalize(-pos);
     if (round > 0.0)
         side = normalize(cross(tang, eye));
-    float taper = round > 0.0 ? lerp(1.0, 0.55, kind == 1u ? min(t, 0.9) : 0.0) : sqrt(saturate(1.02 - t * t * (kind == 2u ? 1.0 : t * t)));
+    float taper = round > 0.0 ? (kind == 1u ? 1.0 - 0.45 * min(t, 0.9) : 1.0) * saturate((1.0 - t) * 14.0) : saturate(kind == 2u ? 1.03 - t * t : 1.03 - t * t * t * t * t);
     if (start > 0.0)
         taper = sqrt(saturate(1.0 - pow(abs(2.0 * t - 1.0), 6.0)));
     float hw = wide * taper * show * min(1.0 / keep, 30.0);
@@ -588,7 +603,7 @@ float3 shade_ground(float3 rel, float3 q, float3 alb, float3 n, float wet, float
         float3 r = reflect(-v, m);
         r = normalize(r + wf.up.xyz * max(0.03 - dot(r, wf.up.xyz), 0.0));
         float3 hv = normalize(v + wf.sun.xyz);
-        l += film * exp(-2.0 * dens) * (f * 0.6 * sky_radiance(r) + e_sun * 0.02 * 14.0 * pow(saturate(dot(m, hv)), 90.0));
+        l += film * exp(-2.0 * dens) * (f * 0.6 * sky_radiance(r) + e_sun * 0.02 * 3.9 * pow(saturate(dot(m, hv)), 90.0));
     }
     return l;
 }
@@ -659,19 +674,19 @@ float3 shade_water(float3 rel, float3 q, float3 bed, float part, float vis, floa
     // Peat-stained marsh water over dark mud, green with algae.
     float3 k = float3(1.0, 1.2, 2.6);
     float3 tr = exp(-k * depth * (1.0 + 1.0 / max(sqrt(1.0 - (1.0 - c * c) / 1.777), 0.3)));
-    float3 body = float3(0.0062, 0.0072, 0.0028) * (1.0 - tr) + 0.52 * bed * 0.6 / 3.14159265 * tr;
+    float3 body = float3(0.0150, 0.0158, 0.0065) * (1.0 - tr) + 0.52 * bed * 0.6 / 3.14159265 * tr;
     float3 l = f * sky + (1.0 - f) * body * e;
     // Floating duckweed and algae collect along sheltered edges.
     float n1 = wave_f(q.xy, 5, 65u, foot).x, n2 = wave_f(q.xy, 8, 66u, foot).x, n3 = wave_f(q.xy, 11, 67u, foot).x, n4 = wave_f(q.xy, 14, 68u, foot).x;
-    float mat = 0.9 * n1 + 0.55 * n2 + 0.35 * n3 + 0.22 * n4 - 0.42 + 0.35 * s.marsh - 0.25 * smoothstep(-4.0, -14.0, s.still);
-    float cover = smoothstep(0.0, 0.14, mat) * 0.92;
-    float3 weed = float3(0.090, 0.112, 0.030) * (1.0 + 0.3 * n3 + 0.45 * n4);
+    float mat = 0.9 * n1 + 0.55 * n2 + 0.35 * n3 + 0.22 * n4 - 0.42 + 0.35 * s.marsh - 0.25 * (1.0 - smoothstep(-14.0, -4.0, s.still));
+    float cover = smoothstep(0.0, 0.30, mat) * 0.85;
+    float3 weed = float3(0.074, 0.088, 0.030) * (1.0 + 0.3 * n3 + 0.45 * n4);
     l = lerp(l, weed / 3.14159265 * e, cover);
     return l;
 }
 
 // The stand where single plants are no longer drawn: mean cover, lumps and their shading.
-float4 canopy(float3 rel, float3 q, float vis)
+float4 canopy(float3 rel, float3 q, float vis, bool ground)
 {
     float dist = length(rel);
     float start = smoothstep(45.0, 170.0, dist);
@@ -679,14 +694,14 @@ float4 canopy(float3 rel, float3 q, float vis)
     if (low <= 0.0)
         return 0.0;
     Wet s;
-    if (!field_at(q.xy, s) || q.z - s.ground > 1.6 || s.ground - q.z > 4.0)
+    if (!field_at(q.xy, s) || s.ground - q.z > 4.0 || (q.z - s.ground > 0.7 && !ground))
         return 0.0;
     float foot = dist * wf.east.w;
     float3 v = normalize(-rel);
     float mu = max(dot(v, wf.up.xyz), 0.05);
     float3 a = wave_f(q.xy, 5, 81u, foot), b = wave_f(q.xy, 7, 82u, foot), c = wave_f(q.xy, 8, 83u, foot);
     float3 d = wave_f(q.xy, 10, 84u, foot);
-    float lump = 0.5 * a.x + 0.4 * b.x + 0.35 * c.x + 0.3 * d.x;
+    float lump = 0.4 * wave_f(q.xy, 4, 86u, foot).x + 0.3 * a.x + 0.35 * b.x + 0.35 * c.x + 0.3 * d.x;
     float marsh = saturate(s.marsh * (1.0 + 0.5 * lump));
     float cov_m = (1.0 - exp(-3.2 * marsh / (0.35 + 0.65 * mu))) * start;
     float cov_s = 0.88 * saturate(s.meadow * (1.0 + 0.6 * lump)) * low;
@@ -696,9 +711,9 @@ float4 canopy(float3 rel, float3 q, float vis)
     float tall = cov_m / max(cov_m + cov_s, 1e-4);
     // Last year's straw stands in patches between this year's green.
     float old = saturate(0.30 + 0.55 * a.x + 0.35 * wave_f(q.xy, 3, 85u, foot).x);
-    float3 alb = lerp(float3(0.066, 0.080, 0.036), float3(0.128, 0.102, 0.058), old);
+    float3 alb = lerp(float3(0.072, 0.089, 0.039), float3(0.132, 0.106, 0.060), old);
     alb = lerp(float3(0.092, 0.098, 0.047) * (1.0 + 0.2 * a.x), alb, tall);
-    alb *= 1.0 + 0.55 * lump;
+    alb *= 1.2 * (1.0 + 0.55 * lump);
     float2 g = lerp(0.12, 0.42, tall) * (a.yz + 0.7 * b.yz + 0.35 * c.yz + 0.10 * d.yz);
     float3 n = normalize(wf.up.xyz - g.x * wf.east.xyz - g.y * wf.north.xyz);
     float open = lerp(1.0, stand_sun(q.xy, 1.2), 0.6 * tall) * vis;
@@ -706,7 +721,7 @@ float4 canopy(float3 rel, float3 q, float vis)
     return float4(alb / 3.14159265 * e, cov);
 }
 
-struct Pixel { float3 rel; float3 q; float4 ga; float4 gn; float vis; bool own; float2 size; };
+struct Pixel { float3 rel; float3 q; float4 ga; float4 gn; float vis; bool own; bool same; float2 size; };
 
 Pixel load_pixel(float2 at)
 {
@@ -727,7 +742,8 @@ Pixel load_pixel(float2 at)
         discard;
     o.ga = g_albedo.Load(px);
     o.gn = g_normal.Load(px);
-    o.own = o.gn.w > 0.5 && abs(g_depth.Load(px) - d) <= 1e-6 * d + 1e-12;
+    o.same = abs(g_depth.Load(px) - d) <= 1e-6 * d + 1e-12;
+    o.own = o.gn.w > 0.5 && o.same;
     o.vis = wf.sun.w > 0.5 ? saturate(sun_vis.Load(px)) : 1.0;
     return o;
 }
@@ -756,7 +772,7 @@ float4 fs_plants(FsOut i) : SV_Target0
     Pixel p = load_pixel(i.pos.xy);
     if (p.own && p.gn.w >= C_PLANT)
         return float4(shade_plant(p.rel, p.q, p.ga.rgb, p.gn.xyz, (p.gn.w - C_PLANT) / 0.99, p.vis) * wf.cam.w, 1.0);
-    float4 c = canopy(p.rel, p.q, p.vis);
+    float4 c = canopy(p.rel, p.q, p.vis, p.same);
     if (c.a <= 0.0)
         discard;
     return float4(c.rgb * wf.cam.w * c.a, c.a);
