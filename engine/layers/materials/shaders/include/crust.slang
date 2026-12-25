@@ -37,7 +37,7 @@ static const uint CRUST_WOOD = 17u;
 static const float3 CRUST_DARK = float3(0.090, 0.081, 0.067);
 static const float3 CRUST_GREEN = float3(0.235, 0.222, 0.150);
 static const float3 CRUST_MAP = float3(0.250, 0.245, 0.090);
-static const float3 CRUST_ORANGE = float3(0.265, 0.076, 0.004);
+static const float3 CRUST_ORANGE = float3(0.230, 0.128, 0.067); // measured 0.265 0.076 -0.006, half of it rock between small lobes
 static const float3 CRUST_MOSS = float3(0.062, 0.066, 0.022);
 static const float3 CRUST_RUN = float3(0.070, 0.061, 0.050);
 
@@ -77,7 +77,7 @@ CrustSite crust_site(uint host, float3 n, float3 up, float high, float damp, flo
     s.dark = 0.13 + 0.13 * cool;
     s.green = 0.04 + 0.12 * cool + 0.10 * top * top;
     s.yellow = acid * (0.001 + 0.055 * high * top);
-    s.orange = (0.0008 + 0.007 * (1.0 - acid)) * (0.4 + 1.2 * top); // where birds sit and dust settles
+    s.orange = (0.0001 + 0.004 * (1.0 - acid)) * (0.4 + 1.2 * top); // where birds sit and dust settles
     s.moss = 0.003 + 0.012 * cool * cool + damp * damp * (0.12 + 0.30 * cool);
     s.run = wall * (0.05 + 0.05 * cool + 0.12 * damp);
     if (host == 4u) { s.dark *= 0.6; s.green *= 0.6; }                    // argillite flakes off first
@@ -123,6 +123,14 @@ float crust_over(float g, float sr, float su, float c)
     c = clamp(c, 1e-4, 0.999);
     float at = sqrt(sr * sr + su * su) * log(c / (1.0 - c)) / 1.702;
     return 1.0 / (1.0 + exp(-1.702 * (g + at) / su));
+}
+
+// The same as a sheet with a thin margin: half its cover lies under a second, smaller level.
+float crust_sheet(float g, float sr, float su, float c)
+{
+    c = saturate(c);
+    float d = 0.6 * min(c, 1.0 - c);
+    return 0.5 * (crust_over(g, sr, su, c - d) + crust_over(g, sr, su, c + d));
 }
 
 // The thallus over a point: x how far inside its edge (m, below 0 outside), y its radius (m),
@@ -202,6 +210,13 @@ float crust_run(LatticePoint3 qs, float fp)
     return r;
 }
 
+// Variance of crust_run over that of gnoise3.
+float crust_run_var(float fp)
+{
+    float w0 = crust_w(0.5, fp), w1 = crust_w(2.0, fp);
+    return w1 * w1 + 0.36 * w0 * w0;
+}
+
 float4 crust_octave(LatticePoint3 q, uint w, float fp, uint salt)
 {
     float res = crust_w(float(1u << w) / 256.0, fp);
@@ -222,11 +237,12 @@ float3 crust(float3 col, inout float3 tilt, CrustSite s, LatticePoint3 q, float3
     float4 c = crust_octave(q, 3u, fp, 0x85ebca6bu);
     float4 d = crust_octave(q, 1u, fp, 0xc2b2ae35u);
     float4 w = float4(crust_w(0.5, fp), crust_w(0.125, fp), crust_w(0.03125, fp), crust_w(0.0078125, fp));
-    // amplitudes 1, 0.9, 0.7, 0.45, and 0.3 for what is finer still
-    float4 v = float4(1.0, 0.81, 0.49, 0.2025);
+    // amplitudes 1, 0.9, 0.85, 0.65, and 0.3 for what is finer still
+    float4 v = float4(1.0, 0.81, 0.7225, 0.4225);
     float sr = CRUST_STD * sqrt(dot(v, w * w));
     float su = CRUST_STD * sqrt(dot(v, 1.0 - w * w) + 0.09);
-    float4 g = float4(a.x, 0.9 * b.x, 0.7 * c.x, 0.45 * d.x);
+    float4 g = float4(a.x, 0.9 * b.x, 0.85 * c.x, 0.65 * d.x);
+    float tint = 0.9 * a.x - b.x; // varies independently of the dark crust's own field
     float fine = 0.7 * c.x + 0.5 * d.x;
 
     // dark water, soft at the edge, under the lichen
@@ -235,10 +251,11 @@ float3 crust(float3 col, inout float3 tilt, CrustSite s, LatticePoint3 q, float3
     float ru = CRUST_STD * sqrt(1.36 - w1 * w1 - 0.36 * w0 * w0 + 0.12);
     col = lerp(col, CRUST_RUN, 0.75 * crust_over(run + 0.3 * a.x, rr, ru, s.run));
 
-    float green = crust_over(dot(g, float4(-1.0, 1.0, -1.0, 1.0)), sr, su, 0.75 * s.green * lush);
+    float green = crust_sheet(dot(g, float4(-1.0, 1.0, -1.0, 1.0)), sr, su, 0.75 * s.green * lush);
     col = lerp(col, CRUST_GREEN * (1.0 + 0.55 * fine), CRUST_LACE * green);
-    float dark = crust_over(dot(g, 1.0), sr, su, s.dark * lush);
-    col = lerp(col, CRUST_DARK * (1.0 + 0.55 * fine), CRUST_OPAQUE * dark);
+    // thin at the margin, thick in the old middle, and from rust-black to grey
+    float dark = crust_sheet(dot(g, 1.0), sr, su, s.dark * lush);
+    col = lerp(col, CRUST_DARK * (1.0 + 0.55 * fine + 0.7 * tint * float3(1.3, 1.0, 0.7)), CRUST_OPAQUE * dark);
     float moss = crust_over(dot(g, float4(1.0, -1.0, -1.0, 1.0)), sr, su, 0.85 * s.moss * lush);
     col = lerp(col, CRUST_MOSS * (1.0 + 0.9 * fine), CRUST_OPAQUE * moss);
     float3 relief = b.yzw * 32.0 * 0.30 + c.yzw * 8.0 * 0.35;

@@ -157,7 +157,7 @@ struct RfSum
 struct RfLevel { float size, step, open, tilt, face, tone; }; // cell (m); height range (m); widest joint (m); facet tilt; turn to the joint plane; tone
 
 static const float RF_STAND = 0.0465; // half the variance of gnoise3
-static const float RF_FRESH = 0.035;  // share of blocks of a level whose face fell lately
+static const float RF_FRESH = 0.035;  // share of the 1 m blocks whose face fell lately (a whole 4 m slab read as a flat patch)
 
 // One level of blocks. Unrolled by the caller: as a loop over constant tables this pass took
 // 6.5 ms close to a face on the L40S.
@@ -173,7 +173,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     if (w <= 0.0)
     {
         st_.tone *= 0.93;
-        if (l == 1u || l == 2u) st_.fresh += RF_FRESH;
+        if (l == 2u) st_.fresh += RF_FRESH;
         st_.shade *= 1.0 - mean_sh;
         return;
     }
@@ -206,7 +206,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     if (l == 1u || l == 2u)
     {
         st_.varnish += w * 0.5 * smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7));
-        st_.fresh += lerp(RF_FRESH, step(1.0 - RF_FRESH, frac(u.x * 7.9 + u.y * 2.3)), w);
+        if (l == 2u) st_.fresh += lerp(RF_FRESH, step(1.0 - RF_FRESH, frac(u.x * 7.9 + u.y * 2.3)), w);
     }
     // the joint between this block and the next
     float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * st_.shatter;
@@ -333,11 +333,8 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     // What grows and runs on it (materials' crust.slang, ADR 0146). The block's own face decides what
     // can live there; the mean divides out the wide face's share, which the 30 m colour carries.
     CrustSite site = crust_site(lith, normalize(nf), i.up, high, damp, 1.0 - fresh);
-    // growth gathers in stands down the slab and along the joints, and leaves clean rock between
-    float stand = 1.3 * n32.x + 1.4 * n8.x + 1.6 * n2.x + 1.0 * n05.x;
-    float spread = RF_STAND * (3.65 + 2.56 * w2 * w2 + w05 * w05);
-    if (stone) { stand *= 0.5; spread *= 0.25; } // it rolled here: the place shaped only its youngest growth
-    float lush = (stone ? 0.55 + 1.5 * past : 1.0) * exp(stand - spread) * (0.80 + 1.2 * edge_wet);
+    // the oldest faces of a loose stone are grey-green all over, the others barely (cover near the site's own)
+    if (stone) site.green = min(site.green * lerp(0.4, 3.5, smoothstep(0.62, 0.85, past)), 0.6);
     // water runs down the walls, and down the dip on the slabs
     float slab = smoothstep(0.35, 0.60, dot(n, i.up));
     LatticePoint3 qr = qj;
@@ -346,12 +343,18 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float run = 0.0;
     if (slab > 0.0) run += slab * crust_run(qr, fp);
     if (slab < 1.0) run += (1.0 - slab) * crust_run(i.q_drip, fp);
+    // growth gathers in zones a few hundred metres wide (all that survives at 3 km), in stands,
+    // along the runs and the joints, and leaves clean rock between
+    float stand = 1.2 * n128.x + 1.3 * n32.x + n8.x + 1.2 * n2.x + n05.x + 1.5 * run;
+    float spread = RF_STAND * (4.13 + 1.44 * w2 * w2 + w05 * w05 + 2.25 * crust_run_var(fp));
+    if (stone) { stand *= 0.5; spread *= 0.25; } // it rolled here: the place shaped only its youngest growth
+    float lush = (stone ? 0.55 + 1.5 * past : 1.0) * exp(stand - spread) * (0.80 + 1.2 * edge_wet);
     // The crusts' colours are measured, the rock's hue is the end member's: turn the bare rock to
     // it first, or the ratio paints grey-green lichen mint.
     float3 y = float3(0.2126, 0.7152, 0.0722);
     float3 hue = pal.drawn / pal.mean * (dot(pal.mean, y) / dot(pal.drawn, y));
     col = crust(col * hue, tilt, site, i.q, n, fp, lush, run);
-    float3 mean = crust_mean(crust_site(lith, n, i.up, high, damp, 1.0 - 2.0 * RF_FRESH), pal.mean * hue);
+    float3 mean = crust_mean(crust_site(lith, n, i.up, high, damp, 1.0 - RF_FRESH), pal.mean * hue);
 
     RfOut o;
     o.refl = col * tone / (mean * 0.70);

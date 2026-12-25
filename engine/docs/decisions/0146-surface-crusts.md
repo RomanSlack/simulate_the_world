@@ -11,7 +11,7 @@ Old rock in the Wasatch is not clean. Counted in photos of Mount Olympus quartzi
 ## Decision
 
 1. One Slang module, `layers/materials/shaders/include/crust.slang`, with a CPU twin, `src/crust.rs`: dark crust, grey-green foliose lichen, map lichen, orange lichen, moss, black water streaks.
-2. **Causes set the shares** (`crust_site`): heat load from slope and aspect (McCune and Keon 2002, eq. 3), sky exposure, damp from terrain's drainage window (ADR 0104), altitude, rock type, and the age of the face. Varnish stays with geology's blocks, because it follows whole faces.
+2. **Causes set the shares** (`crust_site`): heat load from slope and aspect (McCune and Keon 2002, eq. 3), sky exposure, damp (see Consequences), altitude, rock type, and the age of the face. Varnish stays with geology's blocks, because it follows whole faces.
 3. **Growth is a level set, not soft noise.** Sheets of crust, foliose lichen and moss are level sets of one rough volume field (0.5 m to 8 mm octaves), each guild with its own signs. The level is the quantile of the guild's share, and the part of the field a pixel hides widens the edge, so the cover of a wide pixel is the share itself. Round rosettes (map lichen, orange lichen, moss cushions) are warped spheres in two jittered lattices (0.125 and 0.03 m), cut by the surface; place, size, kind and the share at which one appears come from its integer hash, and it grows with the share, so nothing pops. A volume field cannot stretch on a wall. The first version used spheres for everything and read as polka dots.
 4. **Streaks** are noise 8 times longer down the wall, or down the dip on slabs.
 5. **The mean is divided out.** Satellites saw the crusts, so an owner divides by `crust_mean` of the wide face, not by the bare rock's mean.
@@ -27,8 +27,8 @@ Old rock in the Wasatch is not clean. Counted in photos of Mount Olympus quartzi
 
 ## Consequences
 
-The heat load formula was fitted for 30 to 60 degrees north. Damp comes from 19 m cells, so a splash zone is as wide as a cell, and height above the water is only known through the relief term. Moss and the black streaks have no open spectrum; their colours are marked UNVERIFIED in the module.
+The heat load formula was fitted for 30 to 60 degrees north. Damp is an argument that geology passes as 0 for now: its source, terrain's drainage window `terrain.drain_px` (ADR 0104), is not merged yet. Until then moss follows shade and joints only, and creek banks get no more than any other shaded rock. With it, damp comes from 19 m cells, so a splash zone will be as wide as a cell. Moss and the black streaks have no open spectrum; their colours are marked UNVERIFIED in the module.
 
 ## How we would know we were wrong
 
-Cover counted on renders with the same tool leaves the photos' range, the mean over a face moves by more than 5% with distance (`tests/crust.rs`, `tests/rockface_gpu.rs`), or critics prefer the rock without it.
+Cover counted on renders with the same tool leaves the photos' range, the mean over a face moves by more than 5% with distance (`tests/crust.rs` in materials; geology's own far and near test comes with terrain-b's next face), or critics prefer the rock without it.

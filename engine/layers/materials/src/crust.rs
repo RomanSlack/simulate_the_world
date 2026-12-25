@@ -10,7 +10,7 @@ pub const WOOD: u32 = 17;
 pub const DARK: Vec3 = Vec3::new(0.090, 0.081, 0.067);
 pub const GREEN: Vec3 = Vec3::new(0.235, 0.222, 0.150);
 pub const YELLOW: Vec3 = Vec3::new(0.250, 0.245, 0.090);
-pub const ORANGE: Vec3 = Vec3::new(0.265, 0.076, 0.004);
+pub const ORANGE: Vec3 = Vec3::new(0.230, 0.128, 0.067);
 pub const MOSS: Vec3 = Vec3::new(0.062, 0.066, 0.022);
 pub const RUN: Vec3 = Vec3::new(0.070, 0.061, 0.050);
 const OPAQUE: f32 = 0.92;
@@ -64,7 +64,7 @@ pub fn site(host: u32, n: Vec3, up: Vec3, high: f32, damp: f32, age: f32) -> Sit
         dark: 0.13 + 0.13 * cool,
         green: 0.04 + 0.12 * cool + 0.10 * top * top,
         yellow: acid * (0.001 + 0.055 * high * top),
-        orange: (0.0008 + 0.007 * (1.0 - acid)) * (0.4 + 1.2 * top),
+        orange: (0.0001 + 0.004 * (1.0 - acid)) * (0.4 + 1.2 * top),
         moss: 0.003 + 0.012 * cool * cool + damp * damp * (0.12 + 0.30 * cool),
         run: wall * (0.05 + 0.05 * cool + 0.12 * damp),
     };
@@ -99,6 +99,13 @@ fn over(g: f32, sr: f32, su: f32, c: f32) -> f32 {
     let c = c.clamp(1e-4, 0.999);
     let at = (sr * sr + su * su).sqrt() * (c / (1.0 - c)).ln() / 1.702;
     1.0 / (1.0 + (-1.702 * (g + at) / su).exp())
+}
+
+/// The same as a sheet with a thin margin: half its cover lies under a second, smaller level.
+fn sheet(g: f32, sr: f32, su: f32, c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    let d = 0.6 * c.min(1.0 - c);
+    0.5 * (over(g, sr, su, c - d) + over(g, sr, su, c + d))
 }
 
 /// Threshold at which a lattice covers the share `c`.
@@ -191,10 +198,11 @@ pub fn crust(col: Vec3, s: &Site, q: &LatticePoint3, n: Vec3, fp: f32, lush: f32
     let (c, cg) = octave(q, 3, fp, 0x85eb_ca6b);
     let (d, dg) = octave(q, 1, fp, 0xc2b2_ae35);
     let w = Vec4::new(weight(0.5, fp), weight(0.125, fp), weight(0.03125, fp), weight(0.007_812_5, fp));
-    let v = Vec4::new(1.0, 0.81, 0.49, 0.2025);
+    let v = Vec4::new(1.0, 0.81, 0.7225, 0.4225);
     let sr = STD * v.dot(w * w).sqrt();
     let su = STD * (v.dot(1.0 - w * w) + 0.09).sqrt();
-    let g = Vec4::new(a, 0.9 * b, 0.7 * c, 0.45 * d);
+    let g = Vec4::new(a, 0.9 * b, 0.85 * c, 0.65 * d);
+    let tint = 0.9 * a - b;
     let fine = 0.7 * c + 0.5 * d;
 
     let (w1, w0) = (weight(2.0, fp), weight(0.5, fp));
@@ -202,10 +210,10 @@ pub fn crust(col: Vec3, s: &Site, q: &LatticePoint3, n: Vec3, fp: f32, lush: f32
     let ru = STD * (1.36 - w1 * w1 - 0.36 * w0 * w0 + 0.12).sqrt();
     let mut col = col.lerp(RUN, 0.75 * over(run + 0.3 * a, rr, ru, s.run));
 
-    let green = over(g.dot(Vec4::new(-1.0, 1.0, -1.0, 1.0)), sr, su, 0.75 * s.green * lush);
+    let green = sheet(g.dot(Vec4::new(-1.0, 1.0, -1.0, 1.0)), sr, su, 0.75 * s.green * lush);
     col = col.lerp(GREEN * (1.0 + 0.55 * fine), LACE * green);
-    let dark = over(g.element_sum(), sr, su, s.dark * lush);
-    col = col.lerp(DARK * (1.0 + 0.55 * fine), OPAQUE * dark);
+    let dark = sheet(g.element_sum(), sr, su, s.dark * lush);
+    col = col.lerp(DARK * (1.0 + 0.55 * fine + 0.7 * tint * Vec3::new(1.3, 1.0, 0.7)), OPAQUE * dark);
     let moss = over(g.dot(Vec4::new(1.0, -1.0, -1.0, 1.0)), sr, su, 0.85 * s.moss * lush);
     col = col.lerp(MOSS * (1.0 + 0.9 * fine), OPAQUE * moss);
     let relief = bg * 32.0 * 0.30 + cg * 8.0 * 0.35;
