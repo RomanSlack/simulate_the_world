@@ -104,7 +104,7 @@ float4 multiscatter_h(float h, float mu_s)
     float2 uv = multiscatter_uv(atmo, atmo.radii.x + h, mu_s, float2(w, hh));
     float4 a = atmo_multiscatter_lut.SampleLevel(atmo_sampler, float3(uv, 0.0), 0.0);
     float4 b = atmo_multiscatter_lut.SampleLevel(atmo_sampler, float3(uv, 1.0), 0.0);
-    return a + atmo_frame.albedoBands * b;
+    return (a + atmo_frame.albedoBands * b) / MULTISCATTER_SCALE;
 }
 
 // Clips [t0, t1] (km along `dir` from the camera) to the atmosphere's top shell. False if

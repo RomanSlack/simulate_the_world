@@ -1,9 +1,8 @@
 # ADR 0144: Sky, sun and haze in four bands, one matrix to colour
 
-- Status: Proposed
-- Date: 2026-12-24
-- Layers: atmosphere, and everything that reads its light (celestial, clouds, water, terrain, apps/stw)
-- Supersedes: the band factors on scattering (atmosphere-0014)
+**Status:** Proposed (replaces the band factors of ADR 0022 when accepted)
+**Date:** 2026-12-25
+**Affects:** atmosphere, and everything that reads its light (celestial, clouds, water, weather, terrain, apps/stw)
 
 ## Context
 
@@ -20,6 +19,19 @@ The atmosphere computed light at 630, 550 and 445 nm and called the result red, 
 5. The published functions (`sky_radiance`, `sun_radiance`, `aerial_transmittance` and the rest) still return linear RGB. No consumer sees bands.
 6. Surfaces and clouds keep RGB albedo. Light becomes RGB first, then meets the albedo.
 7. Aerosol scatters already scattered light by `diffuse_aerosol`: 1 - a P2(view elevation), not evenly. The sky is brightest near the horizon and aerosol scatters forward, so level rays gain and steep ones lose. The size a is computed from the light's second Legendre moment in the engine's own table and that of the aerosol phase function, not fitted to the reference: 0.15 at sun 61 degrees, 0.45 at 5. The fade from sun 0 to -6 is a choice made after a test: the formula alone asks for more there, light then comes from one side, and a larger a made the -6 degree horizon worse.
+
+## Alternatives considered
+
+| Option | Why not (or why later) |
+|---|---|
+| Three better wavelengths and a 3 x 3 matrix | worst held-out group 0.143 at best (610, 550, 450 nm), against 0.033 |
+| A matrix whose rows sum to 1 for scattered light too | worst held-out group 0.165 |
+| Fixed band factors per scatterer (ADR 0022) | right by day overhead, up to 30% off at the horizon and in twilight |
+| Surfaces and clouds in bands as well | removes the albedo error below, but touches every material; later |
+
+## Consequences
+
+Whoever samples an atmosphere texture directly must convert it. Weather's air pass did, and is converted here. Adding a band later means another texture, since the fourth channel is now used.
 
 ## Numbers
 
@@ -68,4 +80,16 @@ Yellow aspen leaves are the worst case almost everywhere. This error is not new:
 
 ## Cost
 
-No new textures. The parameter block and the frame block each grow by a few `vec4`. Pass timings are not measured yet.
+- Memory: no new textures, the fourth channel was already allocated. The parameter block grows by one `vec4` and the frame block by two.
+- Every frame, sky and composite together: 0.113 ms before, 0.122 ms after (medians of three alternating runs, 1080p, all sky, RTX 4090, shared GPU, indicative).
+- One table rebuild: 1.2 ms before, 2.3 ms after (best runs, same conditions; other runs were up to 7.5 and 4.2 ms because the GPU was shared). It happens at the start and when the camera's planet radius changes by a whole kilometre, every 100 to 200 km of north-south flight (back-sky's a10d46c0 rounds it to 8 km and so removes most of these). That is one frame 1.1 ms longer than before, against a 0.05 ms budget for the recompute that was already exceeded.
+
+## In the engine
+
+Before and after on one pod: the ten review views change by 0 to 5 codes on average; part of that is automatic exposure, which also moves between two identical runs (`owner`). Visible changes: no violet over the ocean from orbit, neutral instead of greenish clouds at sunset, an orange glow at sun -4. The numbers above say the sky moved towards the reference; clouds were not compared with one.
+
+At sun -7, on the branch before `swarm/mh-5-night`, the sky read teal. The light was right (hue under that frame's white balance: reference 203 to 205, engine 203 to 204), but the automatic white balance cut blue to 0.67; the old sky was 30% too red, which hid it. With night merged the same view is blue over an orange horizon.
+
+## How we would know we were wrong
+
+A measured sky spectrum of this site whose r/g or b/g the engine misses by more than 10% at sun 5 or higher, or a daytime photo of the valley that the three-band sky matches better.

@@ -64,7 +64,7 @@ impl ExposureProgram {
     /// Settings for a metered average luminance (cd/m^2), reflected-meter rule
     /// N^2 / t = L S / K: shutter first, then ISO, then underexpose.
     pub fn settings_for(&self, metered_luminance: f64) -> CameraSettings {
-        let l = metered_luminance.max(1e-12) * 2f64.powf(self.compensation_ev);
+        let l = metered_luminance.max(1e-12) * 2f64.powf(-self.compensation_ev);
         let n2 = self.f_number * self.f_number;
         // At ISO_min: t = N^2 K / (L S).
         let t = (n2 * METER_K / (l * self.iso_min)).clamp(self.shutter_min_s, self.shutter_max_s);

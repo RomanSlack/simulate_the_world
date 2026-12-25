@@ -325,7 +325,8 @@ fn parse_args() -> Args {
         sky_bounce: !has("--no-sky-bounce"),
         sky_vis_debug: has("--sky-vis-debug"),
         clouds: has("--clouds"),
-        clouds_snapshot: val("--clouds-snapshot"),
+        // A prescribed storm brings its own sky unless one is named.
+        clouds_snapshot: val("--clouds-snapshot").or_else(|| val("--weather").filter(|w| w.starts_with("storm")).map(|_| "wasatch-shower".into())),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         debug_levels: has("--debug-levels"),
@@ -1346,7 +1347,8 @@ impl Run {
         let (lt, zone) = clock::mountain_time(self.clock.t);
         let (moon_el, moon_lit) = clock::sky(self.clock.t).map_or((0.0, 0.0), |k| {
             let p = cs.position;
-            let up = p.normalize();
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
+            let up = stw_planet_shape::normal_from_geodetic(lat, lon);
             (k.moon_dir_from(p).dot(up).clamp(-1.0, 1.0).asin().to_degrees(), k.moon_phase(p).1)
         });
         let rate = match self.clock.rate {

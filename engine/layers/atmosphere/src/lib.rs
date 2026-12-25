@@ -25,5 +25,5 @@ pub mod sun_band_table;
 pub mod sh9;
 pub mod sky_pass;
 
-pub use model::{sun_band_transmittance, sun_by_height, sun_irradiance_at, transmittance};
+pub use model::{sun_band_transmittance, sun_by_height, sunset_by_height, sun_irradiance_at, transmittance};
 pub use params::{AtmosphereGpu, AtmosphereParams, DensityProfile, MiePhaseTable, WAVELENGTHS_NM};

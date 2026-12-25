@@ -315,3 +315,7 @@ axes. This is a display heuristic, not a measured retinal PSF. Camera
 mode keeps its existing sensor and blur. The upper 430 rows of the
 1280 by 720 moonless JPEG peaked at 92 in 03, 149 in 04 and 129 in 05.
 The sky background also changed in 05. See proposed ADR 0063.
+
+### 2026-12-24, sign of the exposure compensation (time-slider-0006, swarm night)
+
+`ExposureProgram::compensation_ev` did the reverse of its doc. Positive is now brighter. Spikes s15 and s16 pass it, so their sense flips.

@@ -4,7 +4,7 @@
 
 use glam::{DMat4, DVec3, DVec4};
 use stw_atmosphere::AtmosphereParams;
-use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_lut_layer};
+use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_multiscatter};
 use stw_atmosphere::model::{Luts, Model, aerial_perspective};
 use stw_atmosphere::sky_pass::{AP_PIXEL_STEPS, COLOR_HDR, ConsumerQuery, SharedSkyState, VIS_DEPTH, probe_consumer, standalone_graph};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, register_pass};
@@ -59,8 +59,8 @@ fn setup(sky: &SharedSkyState, height_m: f64, pitch: f64, sun_el: f64, pre: f64)
 fn cpu_luts(gpu: &GpuContext, g: &FrameGraph) -> Luts {
     Luts {
         transmittance: read_lut(gpu, g.resources().texture(TRANSMITTANCE_LUT)),
-        multiscatter: read_lut(gpu, g.resources().texture(MULTISCATTER_LUT)),
-        multiscatter_albedo: read_lut_layer(gpu, g.resources().texture(MULTISCATTER_LUT), 1),
+        multiscatter: read_multiscatter(gpu, g.resources().texture(MULTISCATTER_LUT), 0),
+        multiscatter_albedo: read_multiscatter(gpu, g.resources().texture(MULTISCATTER_LUT), 1),
     }
 }
 
