@@ -1942,9 +1942,27 @@ fn headless(args: Args) {
         // exposure settle), then write the presented image as PPM.
         std::fs::create_dir_all(&run.args.shots_dir).expect("shots dir");
         run.ctl.looping = true;
-        for f in run.args.shots.clone() {
+        // STW_VIEWS=FILE: many stills from one start (loading costs far more than a view). One
+        // line per still: NAME LAT,LON,HEADING,PITCH EYE_M FOV_DEG [KNOB=VALUE ...]. It is written
+        // to NAME.ppm at --size and --utc; the knobs go to the file STW_KNOBS names, for layers
+        // that read it while a constant is being tuned.
+        let views: Vec<Vec<String>> = std::env::var("STW_VIEWS").map_or(Vec::new(), |p| {
+            let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("STW_VIEWS {p}: {e}"));
+            text.lines().map(|l| l.split_whitespace().map(String::from).collect()).filter(|v: &Vec<String>| v.len() >= 4).collect()
+        });
+        let shots = if views.is_empty() { run.args.shots.clone() } else { (0..views.len() as u64).collect() };
+        for f in shots {
             run.ctl.path_frame = f;
             run.ctl.paused = true;
+            if let Some(v) = views.get(f as usize) {
+                let p: Vec<f64> = v[1].split(',').map(|x| x.parse().expect("STW_VIEWS pose")).collect();
+                let path = stand_path((p[0], p[1], p[2], p[3]), v[2].parse().expect("STW_VIEWS eye"), v[3].parse().expect("STW_VIEWS fov"), &run.surface);
+                run.ctl = Controller::new(path, 0, 1, 1, true);
+                run.ctl.paused = true;
+                if let Ok(k) = std::env::var("STW_KNOBS") {
+                    std::fs::write(k, v[4..].join("\n")).expect("STW_KNOBS file");
+                }
+            }
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
             // vis.depth, light.sky_vis, color.hdr and camera, next to the shot.
@@ -1979,7 +1997,7 @@ fn headless(args: Args) {
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
             }
             read(&mut pixels);
-            let p = run.args.shots_dir.join(format!("shot-{f:05}.ppm"));
+            let p = run.args.shots_dir.join(views.get(f as usize).map_or_else(|| format!("shot-{f:05}.ppm"), |v| format!("{}.ppm", v[0])));
             let mut out = std::io::BufWriter::new(std::fs::File::create(&p).expect("ppm"));
             write!(out, "P6\n{w} {h}\n255\n").unwrap();
             for px in pixels.chunks(4) {
