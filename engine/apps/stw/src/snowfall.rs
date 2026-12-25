@@ -531,6 +531,9 @@ impl Pass for Draw {
             max_dispatches: 1,
         }
     }
+    fn idle(&self) -> bool {
+        self.count.get() == 0
+    }
     fn record(&mut self, ctx: &mut PassContext) {
         let n = self.count.get();
         if n == 0 {

@@ -484,6 +484,11 @@ impl Pass for NearPass {
         }
     }
 
+    fn idle(&self) -> bool {
+        let st = self.shared.state.borrow();
+        if self.sun { st.casters.is_empty() } else { st.draws.is_empty() }
+    }
+
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
         let (pipe, frame) = if self.sun { (sh.sun_pipe.as_ref().unwrap(), &sh.sun_frame) } else { (&sh.pipe, &sh.frame) };

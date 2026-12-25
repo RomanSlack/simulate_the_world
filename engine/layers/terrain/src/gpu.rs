@@ -906,6 +906,9 @@ impl Pass for BakePass {
             max_dispatches: 1,
         }
     }
+    fn idle(&self) -> bool {
+        self.counts.get().0 == 0
+    }
     fn record(&mut self, ctx: &mut PassContext) {
         let n = self.counts.get().0;
         if n == 0 {

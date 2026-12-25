@@ -44,6 +44,38 @@ fn three_pass_graph(gpu: &GpuContext, iterations: u32) -> FrameGraph {
     g
 }
 
+/// An idle pass is left out of the frame, unless it clears a target.
+#[test]
+fn idle_passes_are_left_out() {
+    use stw_render_core::{DepthTarget, Pass, PassContext, PassDesc, PassKind, RasterTargets};
+    use std::{cell::Cell, rc::Rc};
+    struct Idle(&'static str, Option<f32>, Rc<Cell<u32>>);
+    impl Pass for Idle {
+        fn desc(&self) -> PassDesc {
+            let depth = Some(DepthTarget { id: vis::VIS_DEPTH, clear: self.1 });
+            PassDesc { name: self.0, kind: PassKind::Raster(RasterTargets { color: &[], depth }), reads: &[], writes: &[], max_dispatches: 0 }
+        }
+        fn record(&mut self, _: &mut PassContext) {
+            self.2.set(self.2.get() + 1);
+        }
+        fn idle(&self) -> bool {
+            true
+        }
+    }
+    let gpu = GpuContext::headless().unwrap();
+    let mut g = FrameGraph::new(&gpu, 8);
+    vis::create_resources(&mut g, &gpu, 64, 64);
+    let (clears, loads) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    g.add_pass(Box::new(Idle("test.clears", Some(0.0), clears.clone())));
+    g.add_pass(Box::new(Idle("test.loads", None, loads.clone())));
+    g.run_frame(&gpu).unwrap();
+    assert_eq!((clears.get(), loads.get()), (1, 0));
+    g.skip_idle = false;
+    g.run_frame(&gpu).unwrap();
+    assert_eq!((clears.get(), loads.get()), (2, 1));
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
+}
+
 /// A pass that looks up a resource it does not declare is reported: the graph cannot order it.
 #[test]
 fn undeclared_resources_are_reported() {

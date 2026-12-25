@@ -464,6 +464,11 @@ impl Pass for TalusPass {
         }
     }
 
+    fn idle(&self) -> bool {
+        let st = self.shared.state.borrow();
+        if self.sun { st.sun_draws.is_empty() } else { st.draws.is_empty() }
+    }
+
     fn record(&mut self, ctx: &mut PassContext) {
         let s = &self.shared;
         let st = s.state.borrow();

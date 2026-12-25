@@ -981,6 +981,10 @@ impl Pass for ShootPass {
         }
     }
 
+    fn idle(&self) -> bool {
+        self.shared.wood.borrow()[self.sun as usize].is_empty() && self.shared.draws.borrow()[self.sun as usize].is_empty()
+    }
+
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
         let (pipe, wood, frame) = if self.sun {

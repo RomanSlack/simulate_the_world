@@ -96,6 +96,12 @@ pub trait Pass {
     fn desc(&self) -> PassDesc;
     /// Encode this frame's work into the pass the graph opened.
     fn record(&mut self, ctx: &mut PassContext);
+    /// True when `record` would encode nothing this frame. The graph then leaves the pass out:
+    /// no barriers, no attachment load and store, no timestamps. A raster pass that clears a
+    /// target is opened all the same, because the clear is work a later pass relies on.
+    fn idle(&self) -> bool {
+        false
+    }
 }
 
 /// Registers a pass. Order of registration only breaks ties (see module docs).
@@ -353,6 +359,8 @@ pub struct FrameGraph {
     /// Groups (default) or every pass; see [`TimingMode`].
     pub timing: TimingMode,
     groups: HashMap<&'static str, &'static str>,
+    /// Leave out passes that are [`Pass::idle`] (`STW_SKIP_IDLE=0` opens them all).
+    pub skip_idle: bool,
     /// Frame pacing: before recording frame N, wait until frame N - this has finished on
     /// the GPU (what a swapchain does). Never waits on the previous frame unless set to 1.
     /// Default 3; at most `TIMER_SLOTS - 1` keeps every frame timed.
@@ -381,6 +389,7 @@ impl FrameGraph {
             pass_timestamps: true,
             timing: TimingMode::Groups,
             groups: HashMap::new(),
+            skip_idle: std::env::var("STW_SKIP_IDLE").as_deref() != Ok("0"),
             max_frames_in_flight,
         }
     }
@@ -579,12 +588,13 @@ impl FrameGraph {
         let mut report = FrameReport { frame_index: self.frame_index, ..Default::default() };
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("stw.frame") });
         self.timer.begin_frame(&mut encoder);
-        let Self { entries, order, res, timer, generation, pass_timestamps, guard, timing, groups, .. } = self;
+        let Self { entries, order, res, timer, generation, pass_timestamps, guard, timing, groups, skip_idle, .. } = self;
         // Timed spans: label of each pass's span, and whether it opens or closes one.
         let label = |i: usize| match timing {
             TimingMode::PerPass => entries[i].desc.name,
             TimingMode::Groups => groups.get(entries[i].desc.name).copied().unwrap_or(entries[i].desc.name),
         };
+        let order: Vec<usize> = order.iter().copied().filter(|&i| !(*skip_idle && entries[i].pass.idle() && !clears(&entries[i].desc))).collect();
         let labels: Vec<&'static str> = order.iter().map(|&i| label(i)).collect();
         let mut span: Option<(u32, u32)> = None;
         for (pos, &i) in order.iter().enumerate() {
@@ -757,6 +767,11 @@ fn declares(d: &PassDesc, id: ResourceId) -> bool {
         || matches!(d.kind, PassKind::Raster(t) if t.color.iter().any(|c| c.id == id) || t.depth.is_some_and(|d| d.id == id))
 }
 
+/// True if the pass clears one of its attachments.
+fn clears(d: &PassDesc) -> bool {
+    matches!(d.kind, PassKind::Raster(t) if t.color.iter().any(|c| c.clear.is_some()) || t.depth.is_some_and(|z| z.clear.is_some()))
+}
+
 /// (reads, writes) of a pass including raster attachments.
 fn access(d: &PassDesc) -> (Vec<ResourceId>, Vec<ResourceId>) {
     let mut r = d.reads.to_vec();
@@ -904,6 +919,17 @@ mod tests {
         // Loading the target makes the raster pass read-write: after the clear, before the read.
         let d = [p("post", &[X], &[]), raster, p("clear", &[], &[X])];
         assert_eq!(names(&d), ["clear", "draw", "post"]);
+    }
+
+    #[test]
+    fn only_a_clear_keeps_an_idle_pass() {
+        static LOAD: [ColorTarget; 1] = [ColorTarget { id: X, clear: None }];
+        static CLEAR: [ColorTarget; 1] = [ColorTarget { id: X, clear: Some(wgpu::Color::BLACK) }];
+        let raster = |color, depth| PassDesc { kind: PassKind::Raster(RasterTargets { color, depth }), ..p("draw", &[], &[]) };
+        assert!(!clears(&raster(&LOAD, Some(DepthTarget { id: Y, clear: None }))));
+        assert!(clears(&raster(&LOAD, Some(DepthTarget { id: Y, clear: Some(0.0) }))));
+        assert!(clears(&raster(&CLEAR, None)));
+        assert!(!clears(&p("compute", &[], &[X])));
     }
 
     #[test]
