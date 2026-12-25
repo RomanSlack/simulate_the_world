@@ -736,7 +736,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         int s7 = int(clamp(7.0 / foot, 2.0, 32.0));
                         float3 r7 = 0.25 * (rel_at(px + int2(s7, 0), size) + rel_at(px - int2(s7, 0), size) + rel_at(px + int2(0, s7), size) + rel_at(px - int2(0, s7), size));
                         if (length(r7 - p) < 20.0)
-                            tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0);
+                            tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0) * (1.0 - smoothstep(2.0, 3.5, foot));
                     }
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
                     // the slope fade only where geology.rock has no data (outside its box)
@@ -1083,7 +1083,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 tau = F.map_tau.rgb * value;
                     if (kind == 4u)
                     {
-                        rho = float3(0.19, 0.175, 0.155) * value;
+                        rho = float3(0.14, 0.125, 0.11) * value;
                         tau = float3(0.0, 0.0, 0.0);
                     }
                     if (F.rock.w > 0.5 || F.plant_snow.x >= 0.0)

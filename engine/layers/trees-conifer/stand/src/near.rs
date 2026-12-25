@@ -193,7 +193,7 @@ pub const SNAG: ConiferSpecies = ConiferSpecies {
     upturn: 0.1,
     missing: (0.55, 0.35),
     stubs: 0.9,
-    bark: [0.24, 0.22, 0.20],
+    bark: [0.17, 0.15, 0.13],
     ..CONIFERS[SUBALPINE_FIR as usize]
 };
 
