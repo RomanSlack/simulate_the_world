@@ -375,3 +375,7 @@ gave 372. Combining arrival blending and separate outgoing visibility
 gave five in 96, with local shadows enabled. See ADR 0059 and the
 ridge replay under layers/weather/front. This covers the first four
 seconds from a single observer. Reset and long flight tests remain.
+
+### 2026-12-24, sunset by height (time-slider-0006, ADR 0108, swarm night)
+
+`light.sun_vis`, `light.sky_vis.y` and `.w` carry the visible share of the setting sun at the pixel's height (`Lighting::set_sunset`, 16 heights). It is 1 while the sun is above 0.5 deg. `body_view` gives the shadow maps the body that lights the frame: between sun -0.83 and -6 deg they used the Moon while the Sun was the light.

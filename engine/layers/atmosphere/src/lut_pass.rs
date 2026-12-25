@@ -29,12 +29,18 @@ pub const MULTISCATTER_LAYERS: u32 = 2;
 /// ln(optical depth) per channel; f16 cannot hold ln(tau) finely enough (3% error).
 pub const TRANSMITTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 pub const MULTISCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The stored values are this many times the factor (`MULTISCATTER_SCALE` in atmosphere.slang).
+/// Unscaled, a sun 11 deg down left 2 to 4 steps of a half float (6e-8) and a violet sky.
+pub const MULTISCATTER_SCALE: f32 = 8192.0;
 /// Simpson intervals along each ray (even). 200 is where the CPU sweep stops improving
 /// (experiments.jsonl); 500 trapezoid steps cost 2.5x as much for the same error. Used
 /// for paths of at least the ground horizon length; shorter paths scale down (min 32).
 pub const TRANSMITTANCE_STEPS: u32 = 200;
 /// Midpoint samples per multiple-scattering ray (Hillaire 2020 uses 20).
-pub const MULTISCATTER_STEPS: u32 = 20;
+pub const MULTISCATTER_STEPS: u32 = 40;
+/// Directions per side of the multiple-scattering quadrature (`MS_DIRS` in lut.slang): 16 x 16
+/// over half the sphere, crowded at the horizon (skylight reference, 2026-12-24).
+pub const MULTISCATTER_DIRS: u32 = 16;
 
 const WRITES: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT, MIE_PHASE_LUT];
 
@@ -314,6 +320,15 @@ pub fn read_lut_layer(gpu: &GpuContext, texture: &wgpu::Texture, layer: u32) -> 
         }
     }
     Lut2 { width: w as usize, height: h as usize, data }
+}
+
+/// One layer of `atmosphere.multiscatter_lut` as the factor itself (blocks).
+pub fn read_multiscatter(gpu: &GpuContext, texture: &wgpu::Texture, layer: u32) -> Lut2 {
+    let mut lut = read_lut_layer(gpu, texture, layer);
+    for t in &mut lut.data {
+        *t = [t[0] / MULTISCATTER_SCALE, t[1] / MULTISCATTER_SCALE, t[2] / MULTISCATTER_SCALE, t[3]];
+    }
+    lut
 }
 
 /// Samples the transmittance LUT on the GPU with the shared shader function at

@@ -25,6 +25,9 @@
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
 - `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
+- `night-04-dusk-to-night.jpg`: live engine, owner pose looking to the mountains, June 26 2012, sun 5.7, 9.5 and 15.3 deg below the horizon. Before (swarm base) the camera ran out of shutter and the night was black. ADR 0108, Proposed.
+- `night-05-last-light.jpg`: the same place from sun -0.4 to -0.9 deg: the valley floor loses the sun first, the crests keep it a few minutes longer.
+- `night-06-sunset-to-night-west.jpg`: one evening towards the sunset, sun +2 to -15 deg, one exposure program.
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
