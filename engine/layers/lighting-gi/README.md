@@ -412,3 +412,21 @@ seconds from a single observer. Reset and long flight tests remain.
 ### 2026-12-24. Local light (swarm lane gi, ADR 0115)
 
 See "Local light". Same-pod before and after (RTX 4090, base f1fabe8b, lane f468bd66), blind critic: `mid` new clearly, `owner` new modestly, `low` tie. The first version blackened broad leaves (0.13 to 0.31 of their former light). The contact ray was suspected first and was innocent; the plant branch of `lighting.local` let a leaf hide its own sky. Attempts in `experiments.jsonl`.
+
+### 2026-12-25. Cost of `lighting.sun` and `lighting.local` (swarm lane cost-lighting)
+
+**State: compiled by slangc, NOT run on a GPU. No timing, no count and no equality check exists.** The pods' build slots never came free. Each change is meant to give the same picture; what follows is read from the code.
+
+| Commit | Where the work was thrown away | Change |
+|---|---|---|
+| a70c5b26 | near march (up to 160 rounds, 40 steps) also where the far horizon hides the whole disc; it ran on after the disc was hidden; an arc tangent per height read; the contact ray (up to 48 depth reads) also where horizon or cloud leave nothing | skip, stop, take the tangent only of terrain above the best angle, contact ray last; clip position linear along the ray |
+| bd56e433 | the sun's sector read 8 (fading: 16) horizon words that the sky term reads again; 5 transcendental functions per sky sector x 16 | one read; the tangent plane's sine and cosine from its slope, 1 to 3 per sector |
+| 263e31ae | every pixel walked the page list (up to 128 descriptors of 96 bytes, finest first) until one covered it | `page_bins` (src/sun.rs): 128-bit masks by half-octave of distance and octant, conservative; test `page_bins_miss_no_page` |
+| 07388d61 | `lighting.local`: 2 arc tangents + 6 sines and cosines per sample, colour read before the distance test, 32 reads of the 4 x 4 mean where everything is faded out (beyond about 2 km) | arc from the sample's direction (checked on the CPU against the old formula: 4e-16 over 200,000 random cases), read after the test, early return |
+| 596e5acf | one whole horizon page in one frame (0.12 to 0.44 ms, lighting-gi-0009) | two halves of four sector pairs once every wanted page has existed once; start-up and jumps keep whole pages; `STW_HZ_HALF=0` for A/B |
+
+The first row had a fault, found by reading: while a page fades, the coarser page takes the same near march, so it may be skipped only if neither page lets sun through. Fixed in the commit "keep the near march where only the fading page's own horizon hides the disc".
+
+**To prove it** (pod, crate only, no app): sources and `bench/cost_spv.sh` first, then `cargo test --release -p stw-lighting-gi --no-run`, then `bench/cost_ab.sh OUT`. `examples/light-ab.rs` draws four views on real terrain with the app's own page feed and stand-in blades; `bench/cost_lighting.py` prints counts per pixel, the largest and mean difference next to two runs of the same shader, and p50. In the app: `bench/cost_lighting.sh`. `STW_LIGHT_SPV=DIR` loads `sun_vis.spv` and `local_light.spv` from a folder, so one binary compares versions.
+
+**Looked at and left alone.** Pixels of ground turned away from the sun still march: the pass has no material, and leaves and micro normals there do take sun. A half-rate gather is fast-halfres's; the 4 x 4 rank tile has the checkerboard as its top bit, so its ranks must be remade first. `light.resolved_scale` has no reader outside tests (note from fast-graph).

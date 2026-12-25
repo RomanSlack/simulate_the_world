@@ -1,11 +1,15 @@
 #!/bin/bash
-# On the pod: compile the shader versions bench/cost_lighting.sh compares (sources in out/src, results in out/spv).
-# `new` and `cntnew` carry the base's sky_vis.y, so that only this lane's changes differ.
+# On the pod: compile the shader versions that cost_ab.sh and cost_lighting.sh compare, into out/spv.
+# First, in the worktree on the desktop (the pod has no git), the shaders before this lane:
+#   mkdir -p out/src; for n in sun_vis local_light; do git show ac75291ba:engine/layers/lighting-gi/shaders/$n.slang > out/src/base_$n.slang; done
+# `new` carries the base's sky_vis.y (the swarm branch changed that line in between), so only this lane's changes differ.
 L=layers; S=$L/lighting-gi/shaders; O=out/spv; SL=$(ls -t /workspace/stw/tools/slang/*/bin/slangc | head -1)
 one() { nice $SL "$1" -target spirv -O2 -matrix-layout-column-major -fvk-use-entrypoint-name -I $S -I $L/procgen-core/shaders -I $L/planet-shape/shaders -I $L/render-core/shaders -o "$2" || echo "FAILED $1"; }
+mkdir -p $O/{base,new,cntbase,cntnew}
 sed 's/o.sky_vis.y = vcloud \* vh;/o.sky_vis.y = vcloud;/' $S/sun_vis.slang > out/src/new_sun_vis.slang
-python3 out/src/mkcnt.py out/src/new_sun_vis.slang out/src/cnt_new.slang
-mkdir -p $O/{base,new,cntbase,cntnew,half}
-one out/src/new_sun_vis.slang $O/new/sun_vis.spv; one $S/local_light.slang $O/new/local_light.spv
-one out/src/cnt_new.slang $O/cntnew/sun_vis.spv; cp $O/new/local_light.spv $O/cntnew/
-ls -l --time-style=full-iso $O/{new,cntnew,base,cntbase} | awk '{print $5,$7,$9}'
+for v in base new; do
+  python3 bench/cost_count.py out/src/${v}_sun_vis.slang out/src/cnt_$v.slang
+  one out/src/${v}_sun_vis.slang $O/$v/sun_vis.spv; one out/src/cnt_$v.slang $O/cnt$v/sun_vis.spv
+done
+one out/src/base_local_light.slang $O/base/local_light.spv; one $S/local_light.slang $O/new/local_light.spv
+for v in base new; do cp $O/$v/local_light.spv $O/cnt$v/; done
