@@ -144,7 +144,10 @@ fn gpu_pass_vs_cpu() {
         ..Default::default()
     };
     let cloud = AirShade { cloud: Some((map, [20_000.0, 21_000.0])), ..Default::default() };
-    for (name, air, ceiling) in [("none", AirShade::default(), -1.0), ("terrain to 500 m", shade, 500.0), ("cloud over all", cloud, 20_000.0)] {
+    // A closed deck: all light of the haze is the deck's.
+    const DECK: f64 = 0.05;
+    let deck = AirShade { deck: [DECK, DECK, DECK, 1.0], ..cloud.clone() };
+    for (name, air, ceiling) in [("none", AirShade::default(), -1.0), ("terrain to 500 m", shade, 500.0), ("cloud over all", cloud, 20_000.0), ("closed deck", deck, 20_000.0)] {
         {
             let mut st = sky.lock().unwrap();
             st.air = air;
@@ -174,7 +177,13 @@ fn gpu_pass_vs_cpu() {
             let z = |t: f64| t * fwd.z + (t * fwd.x.hypot(fwd.y)).powi(2) / (2.0 * m.bottom);
             let d = *deficit(&q, ph, 1, |t| if z(t) < ceiling { 0.0 } else { 1.0 }).last().unwrap();
             let clear = [0, 1, 2].map(|c| q.iter().map(|p| p.ray[c] + ph[c] * p.mie[c] + p.ms[c]).sum::<f64>());
-            let err = (lum(got) - (lum(clear) - lum(d))) / lum(clear);
+            let want = if name == "closed deck" {
+                let ph_r = stw_atmosphere::model::rayleigh_phase(fwd.dot(sun));
+                lum([0, 1, 2].map(|c| q.iter().map(|p| DECK * (p.mie[c] + p.ray[c] / ph_r)).sum::<f64>()))
+            } else {
+                lum(clear) - lum(d)
+            };
+            let err = (lum(got) - want) / lum(clear);
             println!("{{\"case\": \"{name}\", \"d_km\": {d_km}, \"shaded_share\": {:.4}, \"err_of_haze\": {err:.4}}}", lum(d) / lum(clear));
             assert!(err.abs() < 0.03, "{name} at {d_km} km: {err}");
         }
