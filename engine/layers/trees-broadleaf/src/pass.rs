@@ -262,7 +262,7 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
         let scale = t.height_m / lib[arch as usize].height_m;
         let a = stw_procgen_core::rand01(t.look[2]) * std::f32::consts::TAU;
-        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, stw_procgen_core::rand01(t.look[2]))
+        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, -1.0)
     });
     let extra = ext.iter().map(|t| {
         let p = et * (t.base - anchor);
