@@ -59,7 +59,7 @@ struct SunUniform
     uint4 flags;     // x: cascades, y: normals from vis.buffer, z: cloud map, w: debug term
     float4 bias;     // x: normal offset texels, y: depth bias texels, z: max kernel texels, w: blocker search distance m
     float4 contact;  // x: min thickness m, y: thickness per metre of march, z: start offset px, w: depth eps px
-    float4 contact2; // x: thickness in pixel footprints, y: rays over the disc (HistoryFree)
+    float4 contact2; // x: thickness in pixel footprints, y: rays over the disc (HistoryFree), z: pixels per step
     CascadeEval casc[2];
     float4 cloud_u;  // cloud map coordinates: u = dot(p, xyz) + w
     float4 cloud_v;
@@ -138,9 +138,8 @@ float contact_ray(float3 start, float3 l, float rc, uint steps, float jitter)
     float dt = rc / float(steps);
     float hit = 0.0;
     bool alive = true;
-    for (uint i = 0u; i < steps; i++)
+    for (uint i = 0u; i < steps && alive && hit == 0.0; i++)
     {
-        if (alive && hit == 0.0)
         {
             float t = dt * (float(i) + jitter);
             float3 q = start + l * t;
@@ -178,7 +177,8 @@ float contact_vis(float3 p, float3 n, float footprint, float jitter, float jitte
 {
     float3 l = su.sun.xyz;
     float rc = min(su.view.y, su.view.z * footprint);
-    uint steps = su.counts.z;
+    // One step every `contact2.z` pixels, up to `counts.z`: a blade is a few pixels wide.
+    uint steps = min(su.counts.z, uint(ceil(rc / (footprint * su.contact2.z))));
     if (rc <= 0.0 || steps == 0u)
         return 1.0;
     float3 start = p + n * (su.contact.z * footprint);
