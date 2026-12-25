@@ -3,7 +3,7 @@
 //! `STW_WRITE_FORMATION=1 cargo test -p stw-geology formation_table`.
 
 use crate::formation::{Formation, Shares};
-use crate::forms::{big_cottonwood, limestones, tintic};
+use crate::forms::{big_cottonwood, limestones, ophir, tintic};
 
 pub const CLASSES: usize = 9;
 pub const FORMS: usize = 8;
@@ -26,6 +26,7 @@ pub static ROWS: &[(usize, usize, Row)] = &[
     (2, 4, (big_cottonwood::FORMATION_ARGILLITE, 3085.3)),
     (3, 1, (limestones::FORMATIONS[2], 291.5)), // Maxfield
     (3, 2, (limestones::FORMATIONS[0], 2414.5)), // Deseret for all Mississippian limestones
+    (4, 1, (ophir::FORMATION, 25.9)), // without effect until class 4 has a rock colour of its own
 ];
 
 /// Colours and shares as rock-mutual has them in its worktree at 00:15 (not pushed yet), the rest

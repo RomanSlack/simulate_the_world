@@ -9,8 +9,7 @@
 //! What exists, its size class, habit and colour index come from integer hashes only; positions
 //! and sizes inside a class are floats (hard rule 3). Uses `std` only.
 
-#[path = "../formation.rs"] mod formation;
-use formation::*;
+use crate::formation::*;
 
 /// Members from the base up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
