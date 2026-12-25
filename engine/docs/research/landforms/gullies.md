@@ -47,7 +47,7 @@ idea of clayjohn's 2018 erosion shader, which Johansen explains as
 New here: depth from the bend of the hill (table above), stamps that bend with the hill's second derivatives, profile near a triangle.
 Fall-off where the hill turns within one gully keeps ribs from damming hollows. No floats decide anything.
 
-Cost: 36 hashes (72 pcg4d rounds), 36 sin/cos and up to 45 square roots per call; about 2 us or less on a busy pod core (indicative).
+Cost: 36 hashes (72 pcg4d rounds), 36 sin/cos and up to 45 square roots per call; 1.9 to 3.0 us on a busy pod core (ran three times), so at or over form-sum's 2 us; quiet ground returns at once.
 
 ## Result
 
@@ -59,14 +59,19 @@ Cost: 36 hashes (72 pcg4d rounds), 36 sin/cos and up to 45 square roots per call
 | valleys over 0.25 m deep per 100 m | 2.7 | 2.0 |
 | ground that ponds, % / deepest pit, mean of windows, m | 0.056 / 0.13 | 0.079 / 0.18 |
 
-On the middle 160 m of the 31 test windows (one more lies on an edge between the two rules and is counted here too) with a median
-slope under 40 degrees, gully slope is 0.088 in the lidar and 0.083 here, and the two go together window by window with r = 0.80. With the 12 steeper ones r = 0.41: there
-relief follows joints and ledges. (Measured just before the stamps' jitter went from 0.25 to 0.175 cells.)
+On the middle 160 m of each window, window by window: r = 0.40 over all 42 (mean 0.071 in the lidar, 0.094 here), r = 0.56 over the 36
+with a median slope under 40 degrees (0.065 and 0.080). In five of those 36 the lidar has more relief along the fall than across it (steps,
+roads or slides, a guess), which gullies cannot give; without them r = 0.82 (0.088 and 0.081). That last number leaves windows out by
+their answer, so do not quote it alone. On the six steeper windows relief follows joints and ledges.
 
 **Misses.** On the six test windows picked for their gullies ours reach 0.185 against 0.324. Half of the relief is not gully
 and is missing on purpose (creep, ribs, ledges, scree). The 16 m octave is at 37%. Ravines still pinch at both ends instead of
 widening down the fall, and the look is still a little combed; beds have no steps. Headcuts are not modelled.
 Never uphill holds only nearly: see ponds. Not compared side by side with scout-landform's step, nor with the 0.5 m lidar.
+
+form-gullies-b2 judged an earlier commit (d1e862ccd) against its hashed tree on 26 test windows and prefers these waves. From its note, not run
+here: channels that join 0.59 lidar, 0.47 waves, 0.57 tree; junction angle 22, 33 and 23 degrees; spacing 39, 31 and 22 m. So too few of ours
+join, and at too wide an angle.
 
 ## Tried
 
