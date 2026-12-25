@@ -104,7 +104,7 @@ fn course(hours: f32) -> f32 {
     before * after
 }
 
-/// The dust of a front at one instant.
+/// The dust of a front at one instant, for a weather state that has one.
 pub fn at(f: &Front) -> Dust {
     let supply = (1. - 4. * f.wetness).clamp(0., 1.).powi(2);
     let chance = chance(f.south_wind_m_s, f.month);
@@ -125,6 +125,39 @@ pub fn at(f: &Front) -> Dust {
     if extinction_km <= 0. { Dust::NONE } else { Dust { extinction_km, top_m: TOP_M } }
 }
 
+/// Dust over the eye for what the app knows: clock, place, height above the ground and wind
+/// (blowing towards east and north, m/s). `spec` is the `STW_DUST` value: a visibility in km
+/// forces the dust of that visibility, `off` forbids it, anything else or nothing leaves it to
+/// the wind. A steady wind has no front, so this is the haze ahead of one (two hours before);
+/// a weather lane that knows its front calls [`at`]. Linear between local noons, so midnight
+/// makes no step.
+pub fn here(spec: Option<&str>, unix_s: f64, [lat_deg, lon_deg, height_m]: [f64; 3], wind: [f32; 2], wetness: f32, snow_depth_m: f32) -> Option<ExtraAerosol> {
+    let reach = place(lat_deg, lon_deg, height_m);
+    let dust = match spec {
+        Some("off") => Dust::NONE,
+        Some(km) if km.parse::<f32>().is_ok_and(|v| v > 0.) => Dust::from_visibility(km.parse().unwrap_or(10.)),
+        _ => {
+            let x = unix_s / 86_400. - 19.47 / 24.; // noon at 112 W
+            let day = |d: f64| {
+                let month = (d.rem_euclid(365.2425) / 30.44) as u32 % 12 + 1;
+                at(&Front { id: d as i64 as u32, month, south_wind_m_s: wind[1], hours: -2., wetness, snow_depth_m }).extinction_km
+            };
+            let f = (x - x.floor()) as f32;
+            Dust { extinction_km: day(x.floor()) * (1. - f) + day(x.floor() + 1.) * f, top_m: TOP_M }
+        }
+    };
+    Dust { extinction_km: dust.extinction_km * reach, ..dust }.aerosol()
+}
+
+/// Dust belongs to the eastern Great Basin and to views from the air, not from orbit: full
+/// within 250 km of the lake and below 20 km, gone at 600 km and 200 km (as `smoke::at`).
+fn place(lat_deg: f64, lon_deg: f64, height_m: f64) -> f32 {
+    let north = (lat_deg - 40.2) * 111.2;
+    let east = (lon_deg + 112.5 + 180.).rem_euclid(360.) - 180.;
+    let km = north.hypot(east * 111.2 * lat_deg.to_radians().cos());
+    (1. - smooth(250., 600., km as f32)) * (1. - smooth(2e4, 2e5, height_m as f32))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +171,28 @@ mod tests {
     fn reported(f: &Front) -> bool {
         let d = at(f);
         d.extinction_km > 0. && d.visibility_km() <= 10.001
+    }
+
+    #[test]
+    fn the_app_sees_dust_only_in_a_strong_south_wind() {
+        let (t, lat, lon) = (1.776e9, 40.7, -111.86); // April 2026
+        let auto = |day: i32, wind, height| here(None, t + f64::from(day) * 8_640., [lat, lon, height], wind, 0., 0.);
+        for i in 0..5_000 {
+            assert!(auto(i, [3.2, -2.6], 2.).is_none()); // the engine's own breeze
+            assert!(auto(i, [18., 0.], 2.).is_none());
+        }
+        let days = (0..5_000).filter(|&i| auto(i, [2., 16.], 2.).is_some()).count();
+        assert!((1_000..4_500).contains(&days), "{days}");
+        for i in 1..5_000 {
+            let e = |i: i32| auto(i, [2., 16.], 2.).map_or(0., |a| a.aod550);
+            assert!((e(i) - e(i - 1)).abs() < 0.35, "step in a tenth of a day");
+        }
+        let forced = here(Some("8"), t, [lat, lon, 2.], [0., 0.], 1., 1.).unwrap();
+        assert!((forced.aod550 - 0.975).abs() < 0.004);
+        assert!(here(Some("off"), t, [lat, lon, 2.], [0., 20.], 0., 0.).is_none());
+        // Not from orbit, not over the sea.
+        assert!(here(Some("8"), t, [lat, lon, 4e5], [0., 0.], 0., 0.).is_none());
+        assert!(here(Some("8"), t, [40., -125., 2.], [0., 0.], 0., 0.).is_none());
     }
 
     #[test]
