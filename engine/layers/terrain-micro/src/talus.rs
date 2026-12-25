@@ -526,6 +526,10 @@ impl Talus {
         let (floor, class) = storey(layer);
         let level = (30 - class).clamp(22, 25);
         let (p, mut n, up) = self.point(face, s.i, s.j, level);
+        // small stones lean with the mean slope but lie on the ground as it is drawn beside them,
+        // whose finest waves are as high as they are
+        let drawn = if class < 4 { 28 } else { level };
+        let p = if class < 4 { self.point(face, s.i, s.j, drawn).0 } else { p };
         let hold = if class >= 5 { 0.74 } else { 0.68 };
         if n.dot(up) < hold - 0.05 {
             return None;
@@ -572,7 +576,7 @@ impl Talus {
             let q: Vec<DVec3> = [(1, 0), (0, 1), (-1, 0), (0, -1)]
                 .iter()
                 .map(|&(a, b)| {
-                    let g = self.point(face, (s.i as i64 + a * r) as u64, (s.j as i64 + b * r) as u64, level).0;
+                    let g = self.point(face, (s.i as i64 + a * r) as u64, (s.j as i64 + b * r) as u64, drawn).0;
                     let t = self.top(&under, g, up, clear).0;
                     perched |= t > 0.25 * half.z;
                     g + up * t - base
@@ -599,7 +603,7 @@ impl Talus {
         let mut raise = 0.0;
         if let Some((oi, oj, od)) = lean.filter(|_| !perched) {
             // against a neighbour: up on its shoulder, tipped away from it
-            let q = self.point(face, oi, oj, level).0 - p;
+            let q = self.point(face, oi, oj, drawn).0 - p;
             let to = (q - n * q.dot(n)).normalize_or(x0);
             turn = DQuat::from_axis_angle(to.cross(n).normalize_or(x0), -(0.35 + 0.35 * u(11)));
             raise = 0.16 * od;
@@ -677,6 +681,32 @@ mod tests {
         let side = 8.0 * TILE as f64 * 1.7 * class_size(8);
         let great = count(8);
         assert!(small > 0.5 && big < 0.02 && great <= 2, "small {small:.2} big {big:.2}, blocks over 4.6 m on {side:.0} m square: {great}");
+    }
+
+    /// The ground drawn beside a stone of 2 to 7 cm has waves (12 mm here) that coarser levels
+    /// leave out: none may lie wholly under it or hang over it.
+    #[test]
+    fn small_stones_lie_on_the_drawn_ground() {
+        let ground: GroundFn = Arc::new(|face, i, j, level| {
+            let w = if level > 25 { 0.012 * (i as f64 * 0.09).sin() * (j as f64 * 0.07).sin() } else { 0.0 };
+            (2800.0 + w, finest_to_normal(face, i, j))
+        });
+        let t = Talus::new(ground, Arc::new(|_, _, _| (1.0, 2)));
+        let (mut stones, mut under, mut over) = (0, 0, 0);
+        for k in 0..2000u32 {
+            let class = (k % 2) as u8;
+            let slot = Slot { i: at(k as f64 * 0.37), j: at(k as f64 * 0.11), d: 1.4 * class_size(class), seed: key3(k, 7, 9) };
+            let Some(b) = t.settle(class, 1, &slot, None) else { continue };
+            let (g, _, up) = t.point(1, slot.i, slot.j, 28);
+            let h = (b.centre - g).dot(up);
+            let v = DVec3::new(b.axes.x_axis.dot(up) * b.half.x, b.axes.y_axis.dot(up) * b.half.y, b.axes.z_axis.dot(up) * b.half.z);
+            let reach = t.corners[b.kind as usize].iter().map(|c| c.dot(v));
+            let (lo, hi) = reach.fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t), b.max(t)));
+            stones += 1;
+            under += (h + hi < 0.0) as u32;
+            over += (h + lo > 0.0) as u32;
+        }
+        assert!(stones > 1000 && under == 0 && over * 50 < stones, "{stones} stones, {under} under, {over} over the ground");
     }
 
     #[test]
