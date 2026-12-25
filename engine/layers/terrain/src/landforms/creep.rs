@@ -46,9 +46,9 @@ fn swales(s: &Site, seed: [u32; 4], level: u32, k: u32, long: f32, wave: f32) ->
         let [a, b] = two(w[2]);
         let [c, e] = two(w[3]);
         // On level ground there is no fall: every patch has its own direction. On a slope it follows
-        // the fall within 40 degrees.
+        // the fall within 50 degrees.
         let g = ramp(0.03, 0.2, s.slope());
-        let ((sv, cv), (st, ct)) = (((c - 0.5) * 1.4).sin_cos(), (c * TAU).sin_cos());
+        let ((sv, cv), (st, ct)) = (((c - 0.5) * 1.8).sin_cos(), (c * TAU).sin_cos());
         let dir = [(dn[0] * cv - dn[1] * sv) * g + ct * (1.0 - g), (dn[1] * cv + dn[0] * sv) * g + st * (1.0 - g)];
         let n = dir[0].hypot(dir[1]).max(1e-3);
         let (y, x) = ((d[0] * dir[0] + d[1] * dir[1]) / n, (d[0] * dir[1] - d[1] * dir[0]) / n);
@@ -71,13 +71,13 @@ fn pits(s: &Site, seed: [u32; 4], level: u32, k: u32) -> f32 {
         let g = ramp(0.03, 0.2, s.slope());
         let dir = [dn[0] * g * v.cos() - dn[1] * g * v.sin() + (1.0 - g) * (t * TAU).cos(),
                    dn[1] * g * v.cos() + dn[0] * g * v.sin() + (1.0 - g) * (t * TAU).sin()];
-        let wide = 0.5 + 0.5 * age;
+        let wide = 0.65 + 0.35 * age;
         let rr = r * wide;
         let q = 1.0 - (d[0] * d[0] + d[1] * d[1]) / (rr * rr);
         if q <= 0.0 { return 0.0; }
         let y = (d[0] * dir[0] + d[1] * dir[1]) / rr;
-        // Creep: amplitude of a couplet falls with the fourth power of its width.
-        q * q * (2.6 * y) * (0.4 + e) / (wide * wide) * if a < 0.7 { 0.5 } else { 1.0 }
+        // Creep: amplitude of a couplet falls as it widens.
+        q * q * (2.6 * y) * (0.4 + e) * (0.7 + 0.6 * a) / (wide * wide)
     })
 }
 
@@ -141,41 +141,42 @@ fn lacks(wave: f32, half: f32) -> f32 {
     1.0 / (1.0 + r * r * r * r).sqrt()
 }
 
-/// The parts at unit strength: swales of level 18 and 19, pit and mound, lumps, terracettes, slumps.
-fn parts(s: &Site, seed: [u32; 4]) -> [f32; 6] {
-    [swales(s, seed, 18, 0, 0.5, 2.6), swales(s, seed, 19, 1, 1.0, 0.8), pits(s, seed, 21, 3),
+/// The parts at unit strength: swales of level 18 and 19, old wide pits and mounds, younger ones, lumps,
+/// terracettes, slumps.
+fn parts(s: &Site, seed: [u32; 4]) -> [f32; 7] {
+    [swales(s, seed, 18, 0, 0.5, 1.1), swales(s, seed, 19, 1, 0.5, 1.1), pits(s, seed, 20, 2), pits(s, seed, 21, 3),
      lumps(s, seed, 22, 4), terracettes(s, seed, 6), slumps(s, seed, 7)]
 }
 
 /// Wavelength of each part, crest to crest, m.
-const WAVE: [f32; 6] = [45.0, 12.0, 5.0, 2.5, 1.5, 25.0];
+const WAVE: [f32; 7] = [30.0, 16.0, 10.0, 5.0, 2.5, 1.5, 25.0];
 /// Strength at 28 degrees, m. The first two are fitted to the fit squares, the rest are held under the
 /// relief that both surveys share at 1 and 2 m.
-const UNIT: [f32; 6] = [1.82, 0.197, 0.035, 0.012, 0.04, 0.5];
+const UNIT: [f32; 7] = [0.8, 0.14, 0.09, 0.04, 0.03, 0.04, 0.5];
 
 /// Strength of each part here, m, from slope, aspect and curvature.
-fn strengths(s: &Site, seed: [u32; 4]) -> [f32; 6] {
+fn strengths(s: &Site, seed: [u32; 4]) -> [f32; 7] {
     let t = s.slope();
     // Steeper than 29 degrees creep turns into sliding and the ground gets rough again.
     let steep = 0.5 * ramp(0.55, 0.85, t);
-    let fine = 0.5 + 0.5 * ramp(0.0, 0.14, t) + steep;
-    let broad = 0.3 + 0.7 * (t / 0.38).min(1.0) + steep;
+    let fine = 0.6 + 0.4 * ramp(0.0, 0.14, t) + steep;
+    let broad = 0.55 + 0.45 * (t / 0.38).min(1.0) + steep;
     let north = s.down()[1] * ramp(0.03, 0.2, t);
     let bent = 0.87 + 32.0 * s.curv[1].abs().min(0.02);
     // Rough and quiet patches: all sizes together, as in the lidar (correlation 0.7 to 0.9).
-    let patch = (0.4 * patchy(s, seed, 8) - 0.16 * 0.6).exp();
+    let patch = (0.3 * patchy(s, seed, 8) - 0.09 * 0.6).exp();
     let k = (1.0 + 0.12 * north) * bent * patch;
     let grazed = match s.ground { Ground::Colluvium | Ground::Till | Ground::Shale | Ground::Limestone => 1.0, _ => 0.0 };
     let bands = grazed * ramp(0.42, 0.51, t) * (1.0 - ramp(0.78, 0.88, t)) * ramp(0.7, 1.4, patchy(s, seed, 9));
     let slides = ramp(0.42, 0.55, t) * (1.0 - ramp(0.85, 1.0, t));
-    let a = [broad * k, fine * k, fine * k, fine * k, bands, slides];
+    let a = [broad * k, fine * k, fine * k, fine * k, fine * k, bands, slides];
     std::array::from_fn(|c| a[c] * UNIT[c])
 }
 
 /// Height before the cell's mean is taken out, with `half` = half-power wavelength of the finest page.
 pub fn raw_over(s: &Site, seed: [u32; 4], half: f32) -> f32 {
     let (p, a) = (parts(s, seed), strengths(s, seed));
-    (0..6).map(|c| p[c] * a[c] * lacks(WAVE[c], half)).sum()
+    (0..7).map(|c| p[c] * a[c] * lacks(WAVE[c], half)).sum()
 }
 
 /// The same over the 75 m radar pages (level 19) outside the lidar.
@@ -264,8 +265,8 @@ mod tests {
     #[test]
     #[ignore]
     fn unit_parts() {
-        for c in 0..6 {
-            let e = made(28.0, |s| if c == 0 || c == 5 { zero_mean(s, |p| parts(p, SEED)[c]) } else { parts(s, SEED)[c] });
+        for c in 0..7 {
+            let e = made(28.0, |s| if c == 0 || c == 6 { zero_mean(s, |p| parts(p, SEED)[c]) } else { parts(s, SEED)[c] });
             println!("part {c} {:?}", e.map(|v| (v * 1e4).round() / 1e4));
         }
     }
