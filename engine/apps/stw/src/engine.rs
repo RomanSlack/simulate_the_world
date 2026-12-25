@@ -2151,6 +2151,9 @@ impl Engine {
         let k = light.scale.map(|x| (x * pre) as f32);
         let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
+        // Once the floor loses the Sun, drop the crests' beam for the plants that hand over one lit
+        // colour: the resolve takes it back out by one luminance share, which left leaves lit through red.
+        let plant_sw = sw.map(|x| x * (ground_beam * 20.0).min(1.0) as f32);
         // Preserve the horizontal match to Lighting::new. Only the
         // atmospheric SH component has a known directional distribution.
         let directional = if std::env::var_os("STW_SLOPE_SKY").is_some() {
@@ -2252,7 +2255,7 @@ impl Engine {
                 view_proj: vp,
                 px_angle: cam.fov_y / self.height as f64,
                 sun_dir: sun,
-                sun_w: sw,
+                sun_w: plant_sw,
                 sky_w: light.sky,
                 sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
                 wind_field,
@@ -2396,9 +2399,6 @@ impl Engine {
         }
         info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
         let tg = Instant::now();
-        // Once the floor loses the Sun, drop the crests' beam for the plants that hand over one lit
-        // colour: the resolve takes it back out by one luminance share, which left leaves lit through red.
-        let plant_sw = sw.map(|x| x * (ground_beam * 20.0).min(1.0) as f32);
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
