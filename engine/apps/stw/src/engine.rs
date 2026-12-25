@@ -1509,7 +1509,7 @@ impl Engine {
         let weight = twilight_weight(el.to_degrees());
         let dusk_gain = stw_celestial::sun::twilight_gain(el.to_degrees());
         let twilight = (self.moon_key && weight > 0.).then(|| {
-            (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight * dusk_gain))
+            (sun, std::array::from_fn(|c| f64::from(self.celestial.sun_irradiance_toa[c]) * weight * dusk_gain[c]))
         });
         let (sun, light_toa) = if self.moon_key {
             (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
@@ -2069,7 +2069,7 @@ impl Engine {
             st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
             st.frame.twilight = twilight;
-            st.frame.solar_irradiance = light_toa.map(|x| x as f64 * if self.moon_key { 1.0 } else { dusk_gain });
+            st.frame.solar_irradiance = std::array::from_fn(|c| f64::from(light_toa[c]) * if self.moon_key { 1.0 } else { dusk_gain[c] });
             st.frame.pre_exposure = pre;
             if let Some(a) = ground_albedo {
                 st.frame.ground_albedo = a;

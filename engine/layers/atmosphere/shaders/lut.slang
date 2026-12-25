@@ -156,7 +156,7 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         // the two cancel, leaving the plain mean.
         // f_ms has no ground term, so psi is exactly linear in the albedo.
         float3 inv = 1.0 / (1.0 - shared_f[0] / 64.0);
-        multiscatter_out.Store(uint3(gid.xy, 0), float4(shared_l[0] / 64.0 * inv, 1.0));
-        multiscatter_out.Store(uint3(gid.xy, 1), float4(shared_g[0] / 64.0 * inv, 1.0));
+        multiscatter_out.Store(uint3(gid.xy, 0), float4(shared_l[0] / 64.0 * inv * MULTISCATTER_SCALE, 1.0));
+        multiscatter_out.Store(uint3(gid.xy, 1), float4(shared_g[0] / 64.0 * inv * MULTISCATTER_SCALE, 1.0));
     }
 }

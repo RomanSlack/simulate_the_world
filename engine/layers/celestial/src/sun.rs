@@ -58,24 +58,31 @@ pub fn sun_apparent_from_geometric(x: DVec3, v: DVec3) -> DVec3 {
     x - v * (x.length() / C_M_S)
 }
 
-/// Factor on the Sun's light for the scattered sky below -6 deg (time-slider-0006, ADR 0108).
-/// The real-time sky closes multiple scattering with a local isotropic series, which is right to
-/// 5% at the zenith down to -6 deg and then falls behind once the direct beam only reaches thin
-/// air: 2.3x too dark at -8 deg, 4x at -12. The knots are the zenith V brightness measured at
-/// Paranal (Patat et al. 2006, A&A 455, 385, eq. 1 and table 1, less a dark sky of 2.2e-4 cd/m^2)
-/// over the model's (`stw-atmosphere` example `twilight_table`). With it the horizontal
-/// illuminance is within 1.4x of the USNO curve (Janiczek and DeYoung 1987) down to -12 deg.
-/// Past -14 deg (no measurement above the night sky) the factor stops growing.
-pub fn twilight_gain(elevation_deg: f64) -> f64 {
-    const KNOTS: [(f64, f64); 8] = [(-14.0, 6.4), (-12.0, 4.0), (-11.0, 3.35), (-10.0, 2.9), (-9.0, 2.6), (-8.0, 2.1), (-7.0, 1.35), (-6.0, 1.0)];
-    if elevation_deg >= -6.0 {
-        return 1.0;
-    }
-    let i = KNOTS.iter().rposition(|k| k.0 <= elevation_deg);
-    let Some(i) = i else { return KNOTS[0].1 };
-    let (a, b) = (KNOTS[i], KNOTS[(i + 1).min(KNOTS.len() - 1)]);
-    let t = if b.0 > a.0 { (elevation_deg - a.0) / (b.0 - a.0) } else { 0.0 };
-    (a.1.ln() * (1.0 - t) + b.1.ln() * t).exp()
+/// Per channel factor on the Sun's light for the scattered sky in twilight (time-slider-0006,
+/// ADR 0108). The real-time sky closes multiple scattering with a local isotropic series, which
+/// falls behind once the direct beam only reaches thin air: at -8 deg the zenith is 2 times too
+/// dark and its blue 1.7 times too strong. The colour of the knots is the zenith in U B V R I
+/// measured at Paranal (Patat et al. 2006, A&A 455, 385, table 1), over the Sun, less the night
+/// sky, over the model's (`stw-atmosphere` example `twilight_table`). Their brightness lies
+/// between that zenith and the horizontal illuminance of the USNO curve (Janiczek and DeYoung
+/// 1987), which disagree by up to 1.6x. Past -14 deg (night sky level) the factor stops growing.
+pub fn twilight_gain(elevation_deg: f64) -> [f64; 3] {
+    const KNOTS: [(f64, [f64; 3]); 9] = [
+        (-14.0, [7.2, 6.45, 5.5]),
+        (-12.0, [6.0, 4.2, 2.5]),
+        (-10.0, [4.95, 3.05, 1.7]),
+        (-9.0, [4.45, 2.75, 1.5]),
+        (-8.0, [3.4, 2.2, 1.28]),
+        (-7.0, [1.75, 1.4, 1.03]),
+        (-6.0, [1.24, 1.0, 0.79]),
+        (-5.0, [1.22, 1.0, 0.78]),
+        (-3.0, [1.0, 1.0, 1.0]),
+    ];
+    let Some(i) = KNOTS.iter().rposition(|k| k.0 <= elevation_deg) else { return KNOTS[0].1 };
+    let Some(b) = KNOTS.get(i + 1) else { return [1.0; 3] };
+    let a = KNOTS[i];
+    let t = (elevation_deg - a.0) / (b.0 - a.0);
+    std::array::from_fn(|c| (a.1[c].ln() * (1.0 - t) + b.1[c].ln() * t).exp())
 }
 
 #[cfg(test)]
@@ -108,13 +115,15 @@ mod tests {
     }
 
     #[test]
-    fn twilight_gain_is_continuous_and_grows_downwards() {
-        assert_eq!(twilight_gain(10.0), 1.0);
-        assert_eq!(twilight_gain(-30.0), 6.4);
-        let mut last = 1.0;
-        for i in 0..=1000 {
-            let g = twilight_gain(-6.0 - 0.01 * i as f64);
-            assert!(g >= last && g / last < 1.02, "{i}: {last} -> {g}");
+    fn twilight_gain_is_continuous() {
+        assert_eq!(twilight_gain(10.0), [1.0; 3]);
+        assert_eq!(twilight_gain(-30.0), [7.2, 6.45, 5.5]);
+        let mut last = [1.0; 3];
+        for i in 0..=1200 {
+            let g = twilight_gain(-3.0 - 0.01 * f64::from(i));
+            for c in 0..3 {
+                assert!((g[c] / last[c] - 1.0).abs() < 0.01, "{i}: {last:?} -> {g:?}");
+            }
             last = g;
         }
     }
