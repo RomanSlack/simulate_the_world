@@ -61,3 +61,5 @@
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
 - `orbit-02-uintas.jpg`: the Uinta Mountains from 1,000, 300 and 60 km, before and after. The eastern half had 3 km heights and 6 km colour. Live engine, RTX 4090, clouds off.
 - `orbit-03-disc-and-land.jpg`: the clear Earth from 9,988 km (daylight exposure, open-water colour, sun glint) and Utah from 574 km, before and after. Live engine, RTX 4090, clouds off.
+- `air-wet-01-ground.jpg`: live engine, dry day beside half an hour after 15 mm of rain (`--weather auto,rained=13`), RTX PRO 4500. Bare soil keeps 0.38 to 0.52 of its red and 0.29 to 0.42 of its blue. The camera opens by 0.7 stops, so the grass, which has no wet state yet, looks brighter.
+- `air-wet-02-olympus.jpg`: the same at Olympus at 17:00 (`rained=16.5`). Rock facing the sun is dry again, rock in shade is still dark.
