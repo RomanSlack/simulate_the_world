@@ -125,7 +125,7 @@ fn hex(s: &Site) -> String { format!("face {} i {:#x} j {:#x} {:?} elev {} grad 
 fn out(g: Gen, s: &Site) -> [f32; 4] {
     let (r, w) = ((g.0)(s, SEED), (g.1)(s));
     let h = g.2.map_or(r.dh, |raw| raw(s, SEED) * s.face_fade());
-    [w * h, w, w * r.loose, if w > 0.05 { r.d50 } else { 0.0 }]
+    [w * h, w, w * r.loose, (w * 20.0).min(1.0) * r.d50]
 }
 fn bits(g: Gen, s: &Site) -> [u32; 4] { let r = (g.0)(s, SEED); [r.dh, r.loose, r.d50, (g.1)(s)].map(f32::to_bits) }
 

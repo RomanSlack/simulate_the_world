@@ -162,6 +162,7 @@ fn finished_pages_keep_the_mean_of_every_data_cell() {
     let all = border(&t);
     let g = Generator { name: "lumps", raw: lumps, weight: |_| 0.7 };
     let mut worst = [[0.0f64; 3]; 5];
+    let (mut squares, mut cells) = ([[0.0f64; 4]; 5], 0.0);
     let mut most = 0.0f64;
     for (r, _) in all.iter().step_by((all.len() / 8).max(1)) {
         let [a, b] = [bake(&t, *r, &[], "plain"), bake(&t, *r, &[&g], "lumps")];
@@ -181,12 +182,26 @@ fn finished_pages_keep_the_mean_of_every_data_cell() {
                 w[0] = w[0].max((pb - pa).abs()); // what the landforms add
                 w[1] = w[1].max((pb - mean(&t, BASE, x, y)).abs()); // against the data
                 w[2] = w[2].max((pa - mean(&t, BASE, x, y)).abs()); // of which interpolation and noise, today's too
+                // the bare interpolation of the level-19 page over the cell, 8 x 8 places
+                let bare = (0..64u64).map(|q| {
+                    let at = |p: u32, c: u32, q: u64| (u64::from(p * 32 + c) << 14) + q * 2048 + 1024;
+                    let (i, j) = (at(r.pi, x, q % 8), at(r.pj, y, q / 8));
+                    eval(&t, r.face, (i, j), (i, j), BASE).0
+                }).sum::<f64>() / 64.0;
+                let d = mean(&t, BASE, x, y);
+                let s = &mut squares[usize::from(level - BASE)];
+                for (s, e) in s.iter_mut().zip([pb - pa, pb - d, pa - d, bare - d]) { *s += e * e; }
+                if level == BASE { cells += 1.0; }
             }
         }
         most = most.max(b.store.landforms[&FINEST].dir.iter().map(|d| f64::from(d.scale)).fold(0.0, f64::max));
     }
     for (k, w) in worst.iter().enumerate() {
         println!("level {}: landforms move the mean of a 30 m cell by at most {:.4} m; against the data {:.3} m, without landforms {:.3} m", k + 19, w[0], w[1], w[2]);
+    }
+    for (k, s) in squares.iter().enumerate() {
+        let s = s.map(|s| (s / cells).sqrt());
+        println!("level {} rms over {cells} cells: landforms {:.4} m, against the data {:.4}, without landforms {:.4}, bare interpolation {:.4}", k + 19, s[0], s[1], s[2], s[3]);
     }
     println!("largest quantisation step at level 23: {most:.4} m");
     assert!(worst.iter().all(|w| w[0] < 0.03), "landforms move the mean");
