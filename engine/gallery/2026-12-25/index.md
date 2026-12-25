@@ -30,3 +30,4 @@
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
