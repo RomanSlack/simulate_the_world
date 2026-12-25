@@ -1,0 +1,8 @@
+# Walks forward while the month changes: Shift+Period loads another season's data (stall check).
+# stw --headless --input-script apps/stw/scripts/season-step.txt --stats s.jsonl ...
+0.0  key W down
+12.0 key Shift down
+12.1 key Period down
+12.2 key Period up
+12.3 key Shift up
+45.0 quit

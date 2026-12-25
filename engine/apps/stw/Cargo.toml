@@ -22,6 +22,7 @@ glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
 pollster.workspace = true
 serde_json.workspace = true
+rayon.workspace = true
 stw-render-core = { path = "../../layers/render-core" }
 stw-core-coords = { path = "../../layers/core-coords" }
 stw-planet-shape = { path = "../../layers/planet-shape" }
