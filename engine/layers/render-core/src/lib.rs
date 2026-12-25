@@ -20,6 +20,7 @@ mod graph;
 mod timer;
 
 pub mod counters;
+pub mod memory;
 pub mod cull;
 pub mod hiz;
 pub mod ladder;
