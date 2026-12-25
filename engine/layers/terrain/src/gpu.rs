@@ -793,9 +793,8 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
             face[f as usize * 3 + c] = [col.x, col.y, col.z, 0.0];
         }
     }
-    let (lat, lon) = geodetic_from_normal(cam.pos.normalize());
+    let (lat, lon, h_cam) = stw_planet_shape::ecef_to_geodetic(cam.pos);
     let gn = if geoid::global_grid().is_some() { geoid::geoid_n(lat, lon) } else { 0.0 };
-    let (_, _, h_cam) = stw_planet_shape::ecef_to_geodetic(cam.pos);
     let s = look.sun.normalize().as_vec3();
     DrawUniforms {
         view_proj: vp.to_cols_array_2d(),

@@ -56,6 +56,7 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 ## Budgets
 
 - GPU: 1.0 ms proposed (Valley View profile, ADR 0019). Not known for the present density (118,000 plants placed at Albion in July). Shared runs at 1080p on an RTX PRO 4500 gave p50 3.6 to 20.6 ms with grass moving as much in the same frames, so they say nothing. Thinner scenes in quieter minutes: 0.84 ms with 93,000 plants, 0.28 ms on the bench, 0.11 ms at the owner view. At the earlier 82,000 plants Albion read 0.36 ms (L40S). Needs the exclusive lock and the reference machine.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450): olympus-air 0.25 / 0.26, vv014 0.14 / 0.14, valley-trees 0.06 / 0.06, Dive at 88 m 0.10 / 0.10. The July meadow was not in this run. The RTX 4070 SUPER has not been timed on this build.
 - VRAM: meshes and the bloom window (256 x 256 x 3 RGBA8, 0.8 MB). Total not measured.
 - Disk: none.
 
