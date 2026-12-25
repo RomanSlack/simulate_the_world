@@ -399,11 +399,15 @@ fn evaluate(e: f64, n: f64, segs: &[&Seg], discs: &[&Disc], near_h: f64, ground:
             (still, still_h, fill) = (v, o.h, o.fill);
         }
     }
+    // A loop ends where the ground climbs out of the flood plain.
+    still += 12.0 * (ground - still_h - 1.4).max(0.0);
     still_h = still_h.min(ground - 0.25);
     // Backswamp basins: rare up the valley, half of the ground by the lake.
     let north = step(9_000.0, 24_000.0, n);
     let cover = fbm(150.0, 961) + 0.14 * (noise(e / 31.0, n / 31.0, 963) - 0.5);
-    let basin = ((0.71 - 0.20 * north) + 0.5 * edge - cover) * 95.0 + 16.0 * step(30.0, 0.0, sd);
+    // Only on the flood plain: a basin on a bluff would be a sloping pool.
+    let dry = 60.0 * step(1.9, 3.0, ground - river_h);
+    let basin = ((0.71 - 0.20 * north) + 0.5 * edge - cover) * 95.0 + 16.0 * step(30.0, 0.0, sd) + dry;
     if basin < still {
         // Join the two waters where a loop crosses a basin.
         let t = step(-6.0, 6.0, still - basin);

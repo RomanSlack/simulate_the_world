@@ -489,7 +489,7 @@ GOut fs_cut(FsOut i)
     {
         // Edge of the root mat: matted dead roots and stems, blades hanging over the rim.
         float strands = wave_f(at.xy, 12, 61u, foot).x + 0.6 * wave_f(at.xy, 14, 62u, foot).x;
-        o.albedo = float4(lerp(float3(0.085, 0.064, 0.040), float3(0.155, 0.128, 0.064), smoothstep(-0.4, 0.8, strands)) * (1.0 + 0.3 * n4.x), under ? 1.0 : 0.0);
+        o.albedo = float4(lerp(float3(0.078, 0.058, 0.037), float3(0.122, 0.098, 0.058), smoothstep(-0.8, 1.2, strands + 0.8 * n1.x)) * (1.0 + 0.3 * n4.x + 0.25 * n2.x), under ? 1.0 : 0.0);
         float2 face = float2(sx.sd - s.sd, sy.sd - s.sd);
         face = -face / max(length(face), 1e-4) + 0.35 * float2(n3.x, n4.x);
         o.normal = float4(normalize(0.4 * wf.axis.xyz + face.x * wf.east.xyz + face.y * wf.north.xyz), C_GROUND);
@@ -670,7 +670,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     float along = start + range * t;
     float3 side = normalize(cross(out_dir, U));
     // Strap leaves twist slowly on their way up.
-    float tw = kind == 0u ? (SEG >= 7u ? 4.45 * (0.76 + 0.48 * r2) * len * t : (r2 - 0.5) * 2.6 * t) : 0.0;
+    float tw = kind == 0u ? (SEG >= 7u ? 2.2 * (0.76 + 0.48 * r2) * len * t : (r2 - 0.5) * 2.6 * t) : 0.0;
     float3 face_dir = normalize(cross(side, tang));
     side = normalize(cos(tw) * side + sin(tw) * face_dir);
     float3 eye = normalize(-pos);
@@ -765,8 +765,8 @@ float3 shade_plant(float3 rel, float3 q, float3 alb, float3 n, float part, float
     direct += e_sun * open * spec;
     // Light scattered down between the blades keeps their colour.
     float deep = exp(-1.25 * dens * max(STAND_M - z, 0.0));
-    float3 sky = sky_irradiance(normalize(n + 0.6 * wf.up.xyz)) * lerp(0.16, 1.0, deep);
-    float3 inter = e_sun * vis * saturate(wf.axis.w) * alb * (0.10 + 0.25 * deep);
+    float3 sky = sky_irradiance(normalize(n + 0.6 * wf.up.xyz)) * lerp(0.30, 1.0, deep);
+    float3 inter = e_sun * vis * saturate(wf.axis.w) * alb * (0.16 + 0.19 * deep);
     return direct + alb * (sky + inter) / 3.14159265;
 }
 
