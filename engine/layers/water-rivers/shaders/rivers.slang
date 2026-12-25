@@ -178,7 +178,7 @@ float mean_fresnel(float cos_v, float sigma2)
 // 0.5 s at 0.18 m, 0.25 s below 0.1 m (powers of 2: the 2048 s clock stays seamless).
 float3 flow_wave(float2 p, float2 vel, float lam, float t, uint seed)
 {
-    float PERIOD = lam > 0.4 ? 1.0 : (lam > 0.1 ? 0.5 : 0.25); // s
+    const float PERIOD = 2.0; // s
     float3 s = 0.0;
     [ForceUnroll]
     for (uint k = 0; k < 2; k++)
@@ -391,6 +391,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float ds = (1.0-hit) * min(max(clearance, 0.0), s.d_mean) / max(0.2, incidence);
     float2 delta = -float2(dot(rel, river_frame.east.xyz), dot(rel, river_frame.north.xyz))
         * (min(ds, 0.48) / dist) * smoothstep(0.03, 0.2, incidence);
+    // Waves are carried at the reach's speed. The local speed of lips and pools varies 2.6 times
+    // within metres and would shear them into swirls like a fingerprint.
     float2 surface_q = q + delta; // where the ray enters the water: waves and bubbles live here
     float along = dot(delta, fdir);
     s.transit_s += along / max(0.05, s.u_mean);
@@ -472,7 +474,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float keep = saturate((lam_t / max(foot, 1e-3) - 2.0) * 0.5);
         float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.5 : 0.25)) * saturate(speed / 0.5);
         // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
-        float3 packet = keep > 0.0 ? keep * flow_wave(surface_q, vel, lam_t, t, 11u + 2u * o) : 0.0;
+        float3 packet = keep > 0.0 ? keep * flow_wave(surface_q, s.velocity, lam_t, t, 11u + 2u * o) : 0.0;
         if (o == 1u) { smallPacket = packet.x; smallWave = packet.yz; }
         if (o == 2u) { fineWave = packet; fineKeep = keep; }
         float2 wave = packet.yz;
@@ -509,7 +511,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // Fine grain: the 5 cm waves above and 2 cm bubbles, which also ruffle clear water.
     float grain_fade = saturate((0.054 / max(face_foot, 1e-3) - 2.0) * 0.5);
     float fizz_keep = saturate((0.022 / max(face_foot, 1e-3) - 2.0) * 0.5);
-    float3 fizz = fizz_keep > 0.0 ? fizz_keep * flow_wave(surface_q, vel, 0.022, t, 345u) : 0.0;
+    float3 fizz = fizz_keep > 0.0 ? fizz_keep * flow_wave(surface_q, s.velocity, 0.022, t, 345u) : 0.0;
     float3 bubbles = grain_fade * fineWave.xyz;
     float ripple = saturate(speed / 0.5);
     slope += 0.05 * ripple * fizz.yz;
