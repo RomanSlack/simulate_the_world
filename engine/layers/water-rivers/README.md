@@ -73,7 +73,7 @@ Product (build-time, `$STW_DATA/derived/water-rivers/<version>/`): `reaches.gpkg
 | `strahler`, `external`, `burned` | order (local), Jordan inflow flag, NHD-guided flag |
 | `q21_m3s`, `width_m`, `depth_m`, `velocity_ms`, `froude`, `stream_power_wm2`, `bed`, `wet_june` | late-June hydraulics and bed class |
 
-Engine product (`tools/bake_segments.py`, `$STW_DATA/derived/water-rivers/bake/v2/`, format `stw.water-rivers.segments/2`, 17.8 MB; /1 in `bake/v1` for older branches): `rivers.json` (anchor, cell grid, reach table, mouths, checkpoints, provenance), `segments.f32` (64 B per segment: plane endpoints, ellipsoidal surface heights, half width, depth, velocity, Froude, reach, slope; /2 adds chainage at the first endpoint, continuous along each chain across joints and reaches, the bed code and the chain id), `cell_start.u32` / `cell_items.u32` (64 m cells, each listing the segments within half width + 32 m). Lidar-snapped chains (v2) replace their reaches; every other reach wet on 21 June keeps its v1 line, smoothed over 30 m, with its surface from the 10 m DEM made monotone. Heights go through terrain's datum chain (NAVD88 + GEOID18, NAD83(2011) to ITRF2014 at 2020.0). Plane: every vertex is the ECEF point projected orthographically on the tangent plane at the anchor (40.65 N, 111.85 W); queries project the same way, so CPU and GPU agree by construction.
+Engine product (`tools/bake_segments.py`, `$STW_DATA/derived/water-rivers/bake/v2/`, format `stw.water-rivers.segments/2`, 17.8 MB; /1 in `bake/v1` for older branches): `rivers.json` (anchor, cell grid, reach table, mouths, checkpoints, provenance), `segments.f32` (64 B per segment: plane endpoints, ellipsoidal surface heights, half width, depth, velocity, Froude, reach, slope; /2 adds chainage at the first endpoint, continuous along each chain across joints and reaches, the bed code and the wave and step cycles there), `cell_start.u32` / `cell_items.u32` (64 m cells, each listing the segments within half width + 32 m). Lidar-snapped chains (v2) replace their reaches; every other reach wet on 21 June keeps its v1 line, smoothed over 30 m, with its surface from the 10 m DEM made monotone. Heights go through terrain's datum chain (NAVD88 + GEOID18, NAD83(2011) to ITRF2014 at 2020.0). Plane: every vertex is the ECEF point projected orthographically on the tangent plane at the anchor (40.65 N, 111.85 W); queries project the same way, so CPU and GPU agree by construction.
 
 CPU (`stw-water-rivers`, `src/lib.rs`):
 
@@ -89,8 +89,12 @@ impl Rivers {
     pub fn distance_to_water_m(&self, p: DVec3, max_m: f64) -> f32;       // signed, negative in water
     pub fn coverage(&self, p: DVec3, footprint_m: f64) -> f32;            // footprints up to 45 m
     pub fn mouths(&self) -> &[Mouth];   // Mouth { reach, lat_deg, lon_deg, surface_h, q_m3s, body }
+    pub fn naturalize(&mut self, ground);  // planform.rs: the regenerated valley river
+    pub fn seat(&mut self, ground);        // seat.rs: creek levels on the ground
 }
 ```
+
+Also published, for `wetland`: `planform` (`Planform`, `CoursePoint`, `Oxbow`, `MarshMap`, `Plane` between plane and geodetic coordinates, and `hash01`, which should move to `procgen-core` seeds with the next change that redraws the marsh anyway).
 
 Depth across the channel is parabolic with the reach's mean depth (1.5 x mean at the centreline); velocity follows u ~ d^(2/3) scaled to hold the section discharge. The world date is fixed (21 June) until discharge v2 (0006) adds `SimTime`.
 
@@ -313,3 +317,24 @@ keeps dark gaps (by eye, UNVERIFIED). Not done: shadows of trees and stones on t
 reads `light.sun_vis` only and glitters in full sun under a closed canopy.
 
 Motion tests need `--time-lapse`: a headless stand has a time step of 0, whatever `--clock-rate` says.
+
+### 2026-12-25. Creek water no longer climbs its banks (swarm fu-water)
+
+The shader takes ground up to `slack` above the water level as wet, because the baked level misses
+the ground: by more than 0.1 m in 42 to 74 % of the lidar sections and 84 to 89 % of the others. At
+0.3 m out to the bank the water ran up both sides. `slack` now falls from 0.3 m at 0.25 half widths
+to 0.05 m at 0.6. Numpy port over 19,532 sections of the bake on the terrain pages, height the
+water climbs above its level (median, p90) and share of sections with under a fifth of the width wet:
+
+| creeks, half width | before | slack line | also `Rivers::seat` |
+|---|---|---|---|
+| lidar 1.5 to 3 m | 0.22, 0.43 m, 9.5 % | 0.07, 0.27 m, 10.0 % | 0.11, 0.31 m, 10.8 % |
+| lidar over 3 m | 0.37, 0.44 m, 2.3 % | 0.07, 0.23 m, 2.4 % | 0.12, 0.27 m, 2.6 % |
+| 10 m network 1.5 to 3 m | 0.00, 0.41 m, 27.8 % | 0.00, 0.29 m, 29.5 % | 0.06, 0.33 m, 18.5 % |
+| 10 m network over 3 m | 0.00, 0.42 m, 24.5 % | 0.00, 0.27 m, 26.2 % | 0.07, 0.36 m, 17.4 % |
+
+`Rivers::seat` moves the levels onto the ground at load (`STW_CREEK_SEAT=1`, off). It dries fewer
+sections of the 10 m network, but does nothing for the lidar creeks and turns 147 more segments into
+falls. Narrowing the width to the wet part as well left 0.47 to 0.58 of the hydraulic width: dropped.
+The dry sections need better centrelines (water-rivers-0003), not another level.
+Not rendered: the picture of the slack line is still to be looked at.

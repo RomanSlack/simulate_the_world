@@ -249,12 +249,31 @@ pub struct EngineDesc {
 
 type WetGround = (Arc<stw_wetland::field::WetField>, stw_water_rivers::planform::Plane);
 
+/// `STW_CREEK_SEAT=1` moves the creek levels onto the ground at load. Off: it halves the dry
+/// sections of the 10 m network, does nothing for the lidar creeks and makes 147 new falls.
+fn seat_creeks(r: &mut stw_water_rivers::Rivers, terrain: &Terrain) {
+    if std::env::var("STW_CREEK_SEAT").as_deref() != Ok("1") {
+        return;
+    }
+    let t0 = Instant::now();
+    let plane = r.plane_axes();
+    r.seat(&|e, n, h| {
+        let (lat, lon) = plane.geodetic_at(e, n, h);
+        terrain.height_at(lat, lon, 24).0
+    });
+    eprintln!("stw: creeks seated on the ground ({:.0} ms)", t0.elapsed().as_secs_f64() * 1e3);
+}
+
 /// The river product. wetland-0001: the valley river takes a natural course before anything
 /// reads it, and the marsh is laid out around it (`STW_WETLAND=0` keeps the baked course).
 fn load_rivers(terrain: &Terrain) -> (Result<stw_water_rivers::Rivers, String>, Option<WetGround>) {
     let mut r = match stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()) {
         Ok(r) if std::env::var("STW_WETLAND").as_deref() != Ok("0") => r,
-        r => return (r, None),
+        Ok(mut r) => {
+            seat_creeks(&mut r, terrain);
+            return (Ok(r), None);
+        }
+        Err(e) => return (Err(e), None),
     };
     let t0 = Instant::now();
     let plane = r.plane_axes();
@@ -263,6 +282,7 @@ fn load_rivers(terrain: &Terrain) -> (Result<stw_water_rivers::Rivers, String>, 
         terrain.height_at(lat, lon, 20).0
     };
     r.naturalize(&ground);
+    seat_creeks(&mut r, terrain);
     let f = Arc::new(stw_wetland::field::WetField::build(&r, &ground));
     eprintln!("stw: wetland {} river points, {} loops, {} tiles ({:.0} ms)", r.natural.course.len(), r.natural.oxbows.len(), f.base.len(), t0.elapsed().as_secs_f64() * 1e3);
     let map = f.clone();

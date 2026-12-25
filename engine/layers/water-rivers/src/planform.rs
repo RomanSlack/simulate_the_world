@@ -17,7 +17,7 @@ const STEP: f64 = 6.0;
 /// Smallest distance between two arms, centre to centre.
 const NECK_M: f64 = 48.0;
 /// Segments at least this half-width belong to the valley river in the bake.
-const JORDAN_HW: f32 = 8.5;
+pub(crate) const JORDAN_HW: f32 = 8.5;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CoursePoint {
@@ -325,13 +325,19 @@ impl Plane {
         (d.dot(self.east), d.dot(self.north))
     }
 
-    /// Latitude and longitude (degrees) of the ground under a plane point.
+    /// Latitude and longitude (degrees) of the ground under a plane point on the valley floor,
+    /// near 1,280 m.
     pub fn geodetic(&self, e: f64, n: f64) -> (f64, f64) {
+        self.geodetic_at(e, n, 1280.0)
+    }
+
+    /// As [`Plane::geodetic`] for ground near ellipsoidal height `h`: the plane is an
+    /// orthographic projection, 30 km out a kilometre of height moves a point by 5 m.
+    pub fn geodetic_at(&self, e: f64, n: f64, h: f64) -> (f64, f64) {
         let mut p = self.anchor + self.east * e + self.north * n;
         for _ in 0..2 {
             let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
-            // The valley floor lies near 1,280 m.
-            let (qe, qn) = self.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat, lon, 1280.0));
+            let (qe, qn) = self.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat, lon, h));
             p += self.east * (e - qe) + self.north * (n - qn);
         }
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);

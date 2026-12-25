@@ -17,5 +17,8 @@ stw-planet-shape = { path = "../planet-shape" }
 stw-render-core = { path = "../render-core" }
 stw-atmosphere = { path = "../atmosphere" }
 
+[dev-dependencies]
+stw-terrain = { path = "../terrain" }
+
 [lints]
 workspace = true

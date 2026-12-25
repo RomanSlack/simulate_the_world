@@ -18,6 +18,7 @@ mod falls;
 mod obstacles;
 pub use obstacles::Wakes;
 pub mod planform;
+pub mod seat;
 mod surface;
 pub mod pass;
 
