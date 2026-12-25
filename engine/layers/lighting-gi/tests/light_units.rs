@@ -318,7 +318,7 @@ float3 shade(float rho_)
 {}{}    return lc;
 }}
 "#, block(f, "float3 sky_factor("), lines(f, "float3 den = ", "float3 alb =").replace("up_flat", "(F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb)"),
-        line(f, "float3 sky_k ="), line(f, "float vis = "), line(f, "float3 fill = "), line(f, "float3 sun = 0.82"), lines(f, "float3 lc = ", ";")));
+        line(f, "float3 sky_k ="), line(f, "float vis = "), line(f, "float3 fill = "), line(f, "float3 sun = 0.82"), lines(f, "float3 lc = sun * depth", ";")));
 
     let f = "layers/trees-broadleaf/shaders/leaves.slang";
     layer("leaf", format!(r#"
