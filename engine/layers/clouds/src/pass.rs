@@ -427,7 +427,10 @@ impl CloudState {
     /// the camera has carried its clouds on since it was marched. Call once a frame, before the
     /// passes run; `col`: the cloud column over the camera.
     pub fn sun_map_at(&mut self, camera: DVec3, col: &crate::snapshot::CloudColumn, time_s: f64) -> Option<crate::shadow::SunMapping> {
-        let deck = crate::shadow::Deck::over(camera, col, &self.params);
+        let mut deck = crate::shadow::Deck::over(camera, col, &self.params);
+        if std::env::var_os("STW_NO_SHADOW_DRIFT").is_some() {
+            deck.wind = DVec3::ZERO; // for A/B: shadows stay where they were marched
+        }
         self.deck = Some(deck);
         Some(self.sun_map?.drifted(deck.wind, time_s))
     }

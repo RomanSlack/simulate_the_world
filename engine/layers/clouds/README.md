@@ -592,3 +592,11 @@ Matched run, `bench/motion` `approach` (Olympus path frames 3000 to 3698, five p
 Low sun (same flight at 2012-06-26T01:45, one publish, merged base): the publish frame stepped 26.3 luma levels in its worst 120 px block, 10 times the frames around it, with 88 tiles stepping at once. With the dissolve it steps 2.6 levels, like its neighbours ([before and after](../../gallery/2026-12-25/motion-02-cloud-shadow-low-sun.jpg)).
 
 Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve at high sun, or 35% through one at low sun (the clip ends there; the middle of a low-sun dissolve was not seen). GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
+
+Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve in this view (high sun, light wind); low sun, where a dissolve takes 256 frames, was not checked. GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
+
+### Cloud shadows travel with the wind (air-cloudshadow, 2026-12-25, ADR 0306)
+
+With the dissolve, the shown sun map is always two builds old (128 frames, 512 with the Sun under 20 degrees), so shadows trailed their clouds. Its placement now moves with the wind of the clouds above the camera (`CloudState::sun_map_at`, `Deck`), and the dissolve matches both maps at the clouds' height and time. No GPU work was added. `STW_NO_SHADOW_DRIFT=1` leaves the map where it was marched.
+
+`clouds_bench shadow --fps F [--frames N]` lets the clouds drift and compares the published map with the CPU march at 1,500 ground points (RTX 3090, clouds of 21 UTC): error p95 0.351 instead of 0.561 with the Sun at 13 degrees and 24 frames/s, 0.065 instead of 0.077 at 64 degrees and 60 frames/s. What this does not fix: one placement follows one wind, so cirrus over cumulus still drifts wrongly between builds. Measurements and the width of the edges: [air-cloudshadow.md](../../docs/research/air/air-cloudshadow.md).
