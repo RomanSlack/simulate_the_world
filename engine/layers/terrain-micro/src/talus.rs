@@ -124,9 +124,9 @@ fn reach(b: &Block) -> f64 {
     1.45 * b.half.length()
 }
 /// Terrain level whose surface a class rests on: what it leaves out of the surface drawn close by
-/// (level 28 and finer) is under a tenth of the class's smallest stone.
+/// (level 28 and finer) is small against the stone. The finest measured pages are level 24.
 fn rest_level(class: u8) -> u8 {
-    if class < 3 { 28 - class } else { (30 - class).clamp(22, 25) }
+    if class < 3 { 28 - class } else { (30 - class).clamp(24, 25) }
 }
 /// The address `by` finest units from `i`, held on its cube face.
 fn beside(i: u64, by: i64) -> u64 {
@@ -823,21 +823,27 @@ mod tests {
             eprintln!("no terrain pages: skipped");
             return;
         };
-        // talus under Twin Peaks, Broads Fork
-        let k = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(40.6050f64.to_radians(), (-111.7215f64).to_radians()), 32).0;
-        let off: Vec<(u8, f64)> = (0..CLASSES as u8)
-            .map(|c| {
-                let sum: f64 = (0..2000u64)
-                    .map(|n| {
-                        let (i, j) = (k.i as u64 + 977 * (n % 50), k.j as u64 + 1231 * (n / 50));
-                        let h = |l: u8| t.height_at_key(k.face, i, j, glam::DVec2::ZERO, l).0;
-                        (h(rest_level(c)) - h(29)).powi(2)
-                    })
-                    .sum();
-                (c, (sum / 2000.0).sqrt() / class_size(c))
-            })
-            .collect();
-        eprintln!("rest level error {off:.3?}");
-        assert!(off.iter().all(|o| o.1 < 0.12), "class, rms height error over its smallest b axis: {off:.3?}");
+        // height error over the smallest b axis: talus under Twin Peaks, then the Olympus summit
+        // with its level-24 pages, where the ground holds blocks
+        for (lat, lon) in [(40.6050f64, -111.7215f64), (40.6576, -111.773)] {
+            let k = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat.to_radians(), lon.to_radians()), 32).0;
+            let off: Vec<(u8, f64, f64)> = (0..CLASSES as u8)
+                .map(|c| {
+                    let mut e: Vec<f64> = (0..10_000u64)
+                        .filter_map(|n| {
+                            let (i, j) = (k.i as u64 + 977 * (n % 100), k.j as u64 + 1231 * (n / 100));
+                            let h = |l: u8| t.height_at_key(k.face, i, j, glam::DVec2::ZERO, l);
+                            let (h0, n0) = h(rest_level(c));
+                            (n0.dot(finest_to_normal(k.face, i, j)) > 0.74).then(|| (h0 - h(29).0).abs() / class_size(c))
+                        })
+                        .collect();
+                    e.sort_by(f64::total_cmp);
+                    (c, e[e.len() / 2], e[e.len() * 99 / 100])
+                })
+                .collect();
+            eprintln!("rest level, {lat}: class, median, p99 {off:.3?}");
+            // blocks are sunk by 0.06 to 0.20 of their height at least
+            assert!(off.iter().all(|o| o.2 < 0.20), "{lat}: class, median and p99 height error over its smallest b axis: {off:.3?}");
+        }
     }
 }
