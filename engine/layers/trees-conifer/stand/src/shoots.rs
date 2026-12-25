@@ -21,7 +21,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
-use crate::near::{CONIFERS, ConiferSpecies, SNAG, VARIANTS, crown_dims};
+use crate::near::{CONIFERS, ConiferSpecies, SNAG, SNAG_TOP, VARIANTS, crown_dims};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
 pub const PASS_NAME: &str = "trees_conifer.shoots";
@@ -316,12 +316,14 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let r_dbh = 0.5 * sp.dbh_over_h * h;
     let stem_at = |z: f32| Vec3::new(lean_az.cos(), lean_az.sin(), 0.0) * (lean * z + sweep * z * z / h) + Vec3::Z * z;
     let stem_r = |z: f32| r_dbh * (1.12 * (1.0 - z / h)).max(0.012).powf(0.9) + r_dbh * 0.38 * (-z.max(-0.3) / (1.8 * r_dbh)).exp();
+    // A snag's top has snapped off, at the same share of its height as in the far spires.
+    let top_z = if snag { SNAG_TOP[(variant % VARIANTS) as usize] * h } else { h };
     let zs: Vec<f32> = {
         // Dense rings in the flare, then every half metre.
         let mut v: Vec<f32> = vec![-0.9, -0.55, -0.3, -0.14];
         v.extend((0..10).map(|k| 6.0 * r_dbh * (k as f32 / 10.0).powf(1.6)));
-        let (z0, n) = (6.0 * r_dbh, ((h - 6.0 * r_dbh) / 0.5).ceil().max(4.0) as usize);
-        v.extend((0..=n).map(|k| z0 + (h - z0) * k as f32 / n as f32));
+        let (z0, n) = (6.0 * r_dbh, ((top_z - 6.0 * r_dbh) / 0.5).ceil().max(4.0) as usize);
+        v.extend((0..=n).map(|k| z0 + (top_z - z0) * k as f32 / n as f32));
         v
     };
     let mut bark = vec![Bark { pts: zs.iter().map(|&z| stem_at(z)).collect(), radii: zs.iter().map(|&z| stem_r(z)).collect() }];
@@ -343,7 +345,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let mut z = base;
     let mut az0 = rng.range(0.0, TAU);
     let small = (h / 12.0).clamp(0.45, 1.0);
-    while z < h - 0.25 {
+    while z < top_z - 0.25 {
         let t = (z - base) / (h - base);
         let n = sp.per_whorl.0 + rng.u32() % (sp.per_whorl.1 - sp.per_whorl.0 + 1);
         az0 += 137.5f32.to_radians();
@@ -359,7 +361,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             let between = k >= n;
             let az = if between { rng.range(0.0, TAU) } else { az0 + k as f32 * TAU / n as f32 + rng.range(-0.3, 0.3) };
             let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + gap * rng.range(-0.16, 0.16) };
-            if zb > h - 0.12 {
+            if zb > top_z - 0.12 {
                 continue;
             }
             let a = ang + rng.range(-0.24, 0.22);
@@ -372,8 +374,10 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         z += gap;
     }
     // Leader.
-    let top = Axis { pts: vec![stem_at(h - 0.45), stem_at(h - 0.2), stem_at(h)], len: 0.45 };
-    cut(&mut segs, &top, 0.0, [0.006, 0.002], Vec3::X, |_| if snag { Kind::Dead } else { Kind::Live }, 0.06);
+    if !snag {
+        let top = Axis { pts: vec![stem_at(h - 0.45), stem_at(h - 0.2), stem_at(h)], len: 0.45 };
+        cut(&mut segs, &top, 0.0, [0.006, 0.002], Vec3::X, |_| Kind::Live, 0.06);
+    }
 
     // Cones in the upper crown: fir cones stand on the boughs, the others hang.
     if !snag && h > 9.0 {
