@@ -553,7 +553,7 @@ float mask_margin(uint m, uint face, int2 ci, float2 pos)
 // joints between them, and loose stones lie on the soil below, thinning out with the margin.
 float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
 {
-    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * edge_noise(key);
+    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * qz_w(1.2, fp) * edge_noise(key);
     if (abs(v) > 26.0)
         return v > 0.0 ? 1.0 : 0.0;
     float3x3 N = block_frame();
@@ -576,7 +576,7 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     }
     float cover = smoothstep(-soft, soft, v);
     // loose stones, 0.1 to 0.25 m
-    float share = 0.42 * smoothstep(-20.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
+    float share = 0.42 * smoothstep(-20.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * qz_w(2.4, fp) * value_noise(key, 22u));
     float w02 = qz_w(0.25, fp);
     float stones = share * 0.7;
     if (w02 > 0.0 && share > 0.0)
@@ -659,9 +659,10 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // so a cell never shows as a square; masked cells continue it through their borders.
         float own = c.f;
         // Soil does not hold on a wall: what the drawn surface shows as steeper than about
-        // 45 deg is bedrock, whatever the 2.4 m mask says of its map cell.
+        // 55 deg is bedrock, whatever the 2.4 m mask says of its map cell. (From 37 deg, as it
+        // first was, it stripped the oak brush off the slopes below the cliffs.)
         float3 nu = n / max(length(n), 1e-6);
-        float wall = smoothstep(0.80, 0.56, dot(nu, up));
+        float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
         float far = max(c.f, wall);
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
@@ -669,7 +670,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
             float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
             own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), far, saturate(l - 1.0));
         }
-        else if (c.mask != NO_SLOT && l < 4.0)
+        else if (c.mask != NO_SLOT && l < 5.0)
         {
             uint sh = 32u - LEVEL_FINE;
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
@@ -722,10 +723,7 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
     float3 n;
     if (tn.w > 0.5)
-    {
-        n = normalize(tn.xyz * 2.0 - 1.0);
-        n = dot(n, p) > 0.0 ? -n : n; // facing the camera
-    }
+        n = normalize(tn.xyz * 2.0 - 1.0); // may face slightly away on a ridge: never negate it (the resolve does not)
     else
         n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);

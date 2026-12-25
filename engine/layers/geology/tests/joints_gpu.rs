@@ -4,7 +4,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, Vec3};
-use stw_geology::joints::{JointIn, joint_frame, joints};
+use stw_geology::joints::{JointIn, LEVELS, joint_frame, joints};
 use stw_procgen_core::noise::pcg3d;
 use stw_render_core::GpuContext;
 use wgpu::util::DeviceExt;
