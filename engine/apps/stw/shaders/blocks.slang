@@ -14,13 +14,17 @@ float3 rock_vertex(Block b, uint vid)
 {
     uint ring = vid / 8u;
     uint k = vid % 8u;
+    // Channel stones are worn: near even corners, a full crown. Walls keep their fractures.
+    bool worn = b.rho.w >= 0. && bf.up.w > 2.5;
     float cut = 0.06 + 0.80 * frac(b.p.w + float(k) * b.x.w);
+    if (worn) cut = lerp(cut, .42, .72);
     float a = 1.0 - cut;
     float2 q = float2(a, 1.0);
     if ((k & 1u) == 1u) q = float2(-a, 1.0);
     for (uint j = 0; j < k / 2u; j++) q = float2(-q.y, q.x);
     bool wall = b.rho.w < 0.;
     float2 tilt = float2(b.y.w, b.z.w) - 0.5;
+    if (worn) tilt *= .55;
     if (wall)
     {
         tilt *= .52;
@@ -39,7 +43,7 @@ float3 rock_vertex(Block b, uint vid)
     if (ring == 2u)
     {
         float chip = frac(b.x.w + float(k) * b.z.w);
-        q *= .32 + .37 * b.p.w + .19 * chip;
+        q *= worn ? .60 + .14 * b.p.w + .08 * chip : .32 + .37 * b.p.w + .19 * chip;
         h += .25 * (chip - .5);
     }
     if (ring == 3u)
@@ -117,6 +121,7 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
     if (!front) n = -n;
     float3 up = bf.up.xyz;
     bool wall = i.rho.w < 0.;
+    if (!wall && bf.up.w > 2.5) n = normalize(n + 2.2 * normalize(i.local)); // worn edges
     float seed = wall ? -1. - i.rho.w : i.rho.w;
     float3 p = wall ? i.local : i.local + seed * 17.0;
     float fp = max(length(ddx(p)), length(ddy(p)));
@@ -136,7 +141,9 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
         float seam = (1.0 - smoothstep(.0, width, abs(bed.w + .08 * grain))) * (.045 / width) * (1.0 - smoothstep(.05, .13, fp));
         float iron = smoothstep(.24, .56, stain + .32 * grain + .14 * bed.w);
         float3 chips = broken_face(p, fp, .84, .52, n);
-        rho *= lerp(float3(.99, 1.04, 1.09), float3(1.16, .93, .79), iron)
+        // River-worn faces are smoother and stained by the water; walls keep the full break.
+        if (!wall) { chips = lerp(float3(1.0), chips, .45); seam *= .4; rho *= float3(1.05, 1.0, .90); }
+        rho *= lerp(wall ? float3(1.0, 1.02, 1.02) : float3(1.0, 1.01, 1.0), float3(1.16, .93, .79), iron)
              * chips * (1.0 - .68 * seam + .12 * bed.w);
         roughness = clamp(.62 + .16 * iron - .22 * (chips.g - 1.0) + .12 * smoothstep(.001, .022, fp), .41, .93);
     }
@@ -154,15 +161,15 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
         float damp = 1. - smoothstep(.18 - fp, 2.25 + fp, edge);
         float film = 1. - smoothstep(-.15 - fp, .72 + fp, edge);
         rho *= 1. - .34 * damp - .10 * film;
-        roughness = lerp(roughness, .31 + .07 * grain, film);
+        roughness = lerp(roughness, .46 + .07 * grain, film);
     }
     else if (i.height < .35)
     {
         float level = i.height + .038 * stain + .018 * grain;
-        float damp = 1.0 - smoothstep(.04 - fp,.23 + fp,level);
+        float damp = 1.0 - smoothstep(.06 - fp,.20 + fp,level);
         float film = 1.0 - smoothstep(.005 - fp,.085 + fp,level);
-        rho *= 1.0 - .40 * damp;
-        roughness = lerp(roughness,.27 + .05 * grain,film);
+        rho *= 1.0 - .52 * damp;
+        roughness = lerp(roughness,.36 + .05 * grain,film);
     }
     float3 light = bf.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, bf.sun.xyz), 0.0)
         + bf.sky.rgb * (0.6 + 0.4 * dot(n, up));
