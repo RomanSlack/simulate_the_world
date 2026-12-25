@@ -9,7 +9,9 @@
 //! A build marches the map into a private back texture over `SLICES` frames (rows in order);
 //! the frame after a build completes copies it to the published texture before
 //! `lighting.sun`, and [`SunMapping`] (read by the app for `SunFrame::cloud`) changes on the
-//! same frame. A new build starts when the camera moved by more than `HALF_M / 8` from the
+//! same frame. The published texture then dissolves from the previous map to the new one over
+//! the frames the next build takes ([`Fade`]), so cloud shadows glide instead of jumping at
+//! every publish. A new build starts when the camera moved by more than `HALF_M / 8` from the
 //! published centre, the sun by more than `SUN_EPS_RAD`, or cloud time advanced. The first
 //! map (and the first after a teleport) is published `SLICES` + 1 frames after the start.
 //!
@@ -95,6 +97,25 @@ struct Build {
     next_row: u32,
 }
 
+/// A dissolve in progress from the previous published map to the current one.
+struct Fade {
+    prev: SunMapping,
+    frame: u32,
+    frames: u32,
+}
+
+/// Rows of the affine map from (u, v, 1) on `next` to u and v on `prev`, for the line parallel
+/// to the sun through each texel, matched at the height of `pivot` (the camera).
+fn remap(prev: &SunMapping, next: &SunMapping, pivot: DVec3) -> [[f64; 3]; 2] {
+    let s = next.axis_u.cross(next.axis_v);
+    let origin = next.centre + s * (pivot - next.centre).dot(s) - (next.axis_u + next.axis_v) * next.half_m;
+    let k = 0.5 / prev.half_m;
+    [prev.axis_u, prev.axis_v].map(|a| {
+        let step = |b: DVec3| b.dot(a) * 2.0 * next.half_m * k;
+        [step(next.axis_u), step(next.axis_v), (origin - prev.centre).dot(a) * k + 0.5]
+    })
+}
+
 /// Build settings (defaults: the consts above; `STW_SHADOW=dt=M,fp=X,slices=N,steps=N`
 /// overrides them for experiments, fp as a multiple of the texel).
 #[derive(Clone, Copy, Debug)]
@@ -148,6 +169,12 @@ pub struct ShadowPass {
     /// The completed build waiting to be copied to the published texture (next frame).
     pending: Option<Build>,
     published: Option<Build>,
+    fade: Option<Fade>,
+    fade_pipeline: wgpu::RenderPipeline,
+    fade_uniform: wgpu::Buffer,
+    fade_bind: wgpu::BindGroup,
+    /// The maps the published texture dissolves between.
+    fade_maps: [wgpu::Texture; 2],
     last_time: f64,
     fast: bool,
     /// `CloudState::field_gen` the bind groups were made for.
@@ -170,7 +197,7 @@ fn map_texture(gpu: &GpuContext, label: &str, usage: wgpu::TextureUsages) -> wgp
 
 /// The published texture (import it into the graph as [`SUN_TRANSMITTANCE`]).
 pub fn create_texture(gpu: &GpuContext) -> wgpu::Texture {
-    map_texture(gpu, "clouds.sun_transmittance", wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC)
+    map_texture(gpu, "clouds.sun_transmittance", wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::RENDER_ATTACHMENT)
 }
 
 /// Sun-space axes for a sun direction: u horizontal-ish (perpendicular to the sun and the
@@ -291,8 +318,43 @@ impl ShadowPass {
                 wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(&partial_view) },
             ],
         });
+        let map_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: vis,
+            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+            count: None,
+        };
+        let fade_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("clouds.shadow_fade"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry { binding: 37, visibility: vis, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(32) }, count: None },
+                map_entry(38),
+                map_entry(39),
+                wgpu::BindGroupLayoutEntry { binding: 40, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+            ],
+        });
+        let fade_pipeline = pipeline("clouds.shadow_fade", &fade_layout, "fs_fade", FORMAT);
+        let fade_uniform = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("clouds.shadow_fade"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let fade_maps = ["prev", "next"].map(|n| map_texture(gpu, &format!("clouds.sun_transmittance_{n}"), wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST));
+        let fade_views = fade_maps.each_ref().map(|t| t.create_view(&Default::default()));
+        let fade_sampler = dev.create_sampler(&wgpu::SamplerDescriptor { label: Some("clouds.shadow_fade"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        let fade_bind = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("clouds.shadow_fade"),
+            layout: &fade_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 37, resource: fade_uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&fade_views[0]) },
+                wgpu::BindGroupEntry { binding: 39, resource: wgpu::BindingResource::TextureView(&fade_views[1]) },
+                wgpu::BindGroupEntry { binding: 40, resource: wgpu::BindingResource::Sampler(&fade_sampler) },
+            ],
+        });
         ShadowPass {
             settings,
+            fade: None,
+            fade_pipeline,
+            fade_uniform,
+            fade_bind,
+            fade_maps,
             state,
             ranges_pipeline,
             partial_pipeline,
@@ -340,6 +402,7 @@ impl Pass for ShadowPass {
             self.build = None;
             self.pending = None;
             self.published = None;
+            self.fade = None;
             if st.field_gen != self.field_gen {
                 self.field_gen = st.field_gen;
                 self.bind = None;
@@ -349,8 +412,46 @@ impl Pass for ShadowPass {
         // that frame's record, so lighting reads both from this frame on).
         if let Some(b) = self.pending.take() {
             let front = ctx.resources.texture(SUN_TRANSMITTANCE).clone();
-            ctx.encoder().copy_texture_to_texture(self.back.as_image_copy(), front.as_image_copy(), wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 });
+            let size = wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 };
+            // Dissolve over the build's own length: the next publish comes later than that.
+            let frames = SIZE / b.rows;
+            self.fade = self.published.as_ref().filter(|_| frames > 1).map(|p| Fade { prev: p.map, frame: 0, frames });
+            let enc = ctx.encoder();
+            if self.fade.is_some() {
+                enc.copy_texture_to_texture(front.as_image_copy(), self.fade_maps[0].as_image_copy(), size);
+                enc.copy_texture_to_texture(self.back.as_image_copy(), self.fade_maps[1].as_image_copy(), size);
+            } else {
+                enc.copy_texture_to_texture(self.back.as_image_copy(), front.as_image_copy(), size);
+            }
             self.published = Some(b);
+        }
+        if let (Some(fade), Some(p)) = (self.fade.as_mut(), self.published.as_ref()) {
+            fade.frame += 1;
+            let [pu, pv] = remap(&fade.prev, &p.map, f.camera_ecef);
+            let w = f64::from(fade.frame) / f64::from(fade.frames);
+            let u: [[f32; 4]; 2] = [[pu[0], pu[1], pu[2], w].map(|x| x as f32), [pv[0], pv[1], pv[2], 0.0].map(|x| x as f32)];
+            ctx.gpu.queue.write_buffer(&self.fade_uniform, 0, bytemuck::bytes_of(&u));
+            let view = ctx.resources.texture(SUN_TRANSMITTANCE).create_view(&Default::default());
+            let mut pass = ctx.encoder().begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("clouds.shadow_fade"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.fade_pipeline);
+            pass.set_bind_group(0, &self.fade_bind, &[]);
+            pass.draw(0..3, 0..1);
+            drop(pass);
+            if fade.frame >= fade.frames {
+                self.fade = None;
+            }
         }
         // Never mix weather times from different rows in a fast replay.
         let fast = accelerated(f.seconds_since_snapshot - self.last_time, self.fast);
@@ -464,6 +565,29 @@ mod mapping_tests {
     }
 
     use super::*;
+
+    /// The dissolve moves the old map by whole texels when only the camera moved, and by
+    /// little at the camera when the sun turned (the centres sit in planes through Earth's
+    /// centre, so a naive remap is off by kilometres).
+    #[test]
+    fn fade_remap_keeps_ground_points() {
+        let cam = DVec3::new(-1_800_000.0, -4_470_000.0, 4_140_000.0);
+        let sun = DVec3::new(-0.5, -0.6, 0.62).normalize();
+        let (a, b) = (mapping(cam, sun), mapping(cam + DVec3::new(900.0, -700.0, 300.0), sun));
+        let [u, v] = remap(&a, &b, cam);
+        for (row, unit) in [(u, [1.0, 0.0]), (v, [0.0, 1.0])] {
+            assert!((row[0] - unit[0]).abs() < 1e-12 && (row[1] - unit[1]).abs() < 1e-12);
+            let shift = row[2] * f64::from(SIZE);
+            assert!((shift - shift.round()).abs() < 1e-5, "{shift}");
+        }
+        let c = mapping(cam, (sun + DVec3::new(0.0, 0.0, 0.002)).normalize());
+        let [u, v] = remap(&a, &c, cam);
+        let at = |m: &SunMapping, k: DVec3| [m.axis_u, m.axis_v].map(|x| (cam - m.centre).dot(x) / (2.0 * m.half_m) + 0.5 + k.dot(x) / (2.0 * m.half_m));
+        let (q, want) = (at(&c, DVec3::ZERO), at(&a, DVec3::ZERO));
+        for (row, w) in [(u, want[0]), (v, want[1])] {
+            assert!((row[0] * q[0] + row[1] * q[1] + row[2] - w).abs() * f64::from(SIZE) < 1e-3);
+        }
+    }
 
     #[test]
     fn changing_sun_preserves_local_anchor_phase() {

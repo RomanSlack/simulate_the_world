@@ -213,3 +213,27 @@ float fs_resolve(VsOut i) : SV_Target
     float w = smoothstep(0.0, 0.125 * float(n), float(min(d.x, d.y)));
     return lerp(1.0, tr, w);
 }
+
+// Published map (every frame of a fade): the previous map, moved into the new map's
+// placement, dissolved into the new one. A build takes SLICES frames, so publishing it in one
+// step moved every cloud shadow in jumps of over a second of wind and camera travel.
+struct FadeFrame
+{
+    float4 pu; // previous map's u = pu.x u + pu.y v + pu.z; w: weight of the new map
+    float4 pv; // previous map's v, the same way
+};
+[[vk::binding(37, 0)]] ConstantBuffer<FadeFrame> ff;
+[[vk::binding(38, 0)]] Texture2D<float> fade_prev;
+[[vk::binding(39, 0)]] Texture2D<float> fade_next;
+[[vk::binding(40, 0)]] SamplerState fade_sampler;
+
+[shader("fragment")]
+float fs_fade(VsOut i) : SV_Target
+{
+    float next = fade_next.Load(int3(int2(i.pos.xy), 0));
+    uint w, h;
+    fade_next.GetDimensions(w, h);
+    float3 q = float3(i.pos.xy / float2(float(w), float(h)), 1.0);
+    float prev = fade_prev.SampleLevel(fade_sampler, float2(dot(ff.pu.xyz, q), dot(ff.pv.xyz, q)), 0.0);
+    return lerp(prev, next, ff.pu.w);
+}
