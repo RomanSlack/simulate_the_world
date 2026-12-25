@@ -102,6 +102,8 @@ float2 mirror_uv(float3 d)
 // clears the skyline. Three steps move the direction from the anchor to this water point.
 // `mirror_gain` matches the stored surfaces to the drawn ones (cloud shadow, forest).
 static float3 mirror_gain = float3(1.0);
+// Share of snow on the drawn land: the stored albedo is bare ground.
+static float mirror_snow = 0.0;
 
 float3 mirror_shade(float2 uv, float3 e_sun, float3 e_sky, out float cover, out float inv)
 {
@@ -112,7 +114,7 @@ float3 mirror_shade(float2 uv, float3 e_sun, float3 e_sky, out float cover, out 
     float2 nh = g.xy / max(g.w, .004);
     float3 n = float3(nh, sqrt(saturate(1.0 - dot(nh, nh))));
     float3 l = float3(dot(lf.sun.xyz, lf.mirror_e.xyz), dot(lf.sun.xyz, lf.mirror_n.xyz), dot(lf.sun.xyz, cross(lf.mirror_e.xyz, lf.mirror_n.xyz)));
-    return a.rgb / max(g.w, .004) / 3.14159265 * (e_sun * (max(dot(n, l), 0.0) * g.z / max(g.w, .004)) + e_sky * (.5 + .5 * n.z));
+    return lerp(a.rgb / max(g.w, .004), float3(.8), mirror_snow) / 3.14159265 * (e_sun * (max(dot(n, l), 0.0) * g.z / max(g.w, .004)) + e_sky * (.5 + .5 * n.z));
 }
 
 float3 mirror_land(float3 pos, float3 ray, float3 sky, float3 e_sun, float3 e_sky)
@@ -215,20 +217,20 @@ static const float DEG = 0.0174532925199433;
 struct VsOut
 {
     float4 pos : SV_Position;
-    nointerpolation float3 gain : GAIN;
+    nointerpolation float4 gain : GAIN;
 };
 
 // Ratio of drawn to mirrored radiance over the land on screen that the mirror also holds.
-float3 fit_mirror_gain()
+float4 fit_mirror_gain()
 {
-    if (lf.mirror_rel.w == 0.0 || lf.fine.w < .5) return float3(1.0);
+    if (lf.mirror_rel.w == 0.0 || lf.fine.w < .5) return float4(1.0, 1.0, 1.0, 0.0);
     uint w, h;
     depth_tex.GetDimensions(w, h);
     float3 me = lf.mirror_e.xyz, mn = lf.mirror_n.xyz, mu = cross(me, mn);
     float3 up = lf.up_c.xyz;
     float3 e_sun = sun_radiance(float3(0.0)), e_sky = sky_irradiance(up) * lf.sky_ratio.rgb;
     // A weak prior: forest and small shadows hold about 0.7 of the open surface's light.
-    float3 seen = .07 * e_sky, held = .1 * e_sky;
+    float3 seen = .07 * e_sky, held = .1 * e_sky, white = held;
     [ForceUnroll] for (int y = 0; y < 8; ++y)
         [ForceUnroll] for (int x = 0; x < 12; ++x)
         {
@@ -244,8 +246,13 @@ float3 fit_mirror_gain()
             float3 v = lake_scene.SampleLevel(lin, uv, 0).rgb / max(lf.anchor_e.w, 1e-8);
             seen += same ? v : float3(0.0);
             held += same ? m : float3(0.0);
+            mirror_snow = 1.0;
+            m = mirror_shade(mirror_uv(d), e_sun, e_sky, cover, inv);
+            mirror_snow = 0.0;
+            white += same ? m : float3(0.0);
         }
-    return clamp(seen / max(held, 1e-6), .15, 1.6);
+    float snow = saturate((seen.b - 1.6 * held.b) / max(white.b - 1.6 * held.b, 1e-6));
+    return float4(clamp(seen / max(lerp(held, white, snow), 1e-6), .15, 1.6), snow);
 }
 
 [shader("vertex")]
@@ -378,7 +385,8 @@ float vis_mean(float3 v, float3 s)
 float4 fs_lakes(VsOut i) : SV_Target0
 {
     int2 px = int2(i.pos.xy);
-    mirror_gain = i.gain;
+    mirror_gain = i.gain.rgb;
+    mirror_snow = i.gain.a;
     float d = depth_tex.Load(int3(px, 0));
     if (d <= 0.0)
         discard; // sky (reversed Z)
@@ -788,12 +796,14 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float2 bed_uv = lerp(uv, hit, smoothstep(0.0, .03, below));
         float3 dry = lake_scene.SampleLevel(lin, bed_uv, 0).rgb / max(lf.anchor_e.w, 1e-8);
         float3 local = min(3.141593 * dry / max(e_d, 1e-5), .65);
-        // Wet stone darkens; below the splash zone a golden brown film of algae coats it.
-        local *= lerp(float3(1.0), float3(1.0, .76, .40), smoothstep(.0, .06, depth));
+        // Below the splash zone a golden brown film of algae coats the stones.
         // Still water drops silt between the stones, deeper with depth, and weed roots in it.
         float2 en = xy_fixed_bed;
         float coarse = value_noise(en / 2.3, 81u), mid = value_noise(en / .71, 82u);
         float grain = value_noise(en / .13, 83u) * (1.0 - smoothstep(.03, .06, foot));
+        // No snow lies on the bed: where the drawn land is white, show bare stone.
+        local = lerp(local, float3(.17, .16, .14) * (1.0 + .35 * mid + .45 * grain), mirror_snow);
+        local *= lerp(float3(1.0), float3(1.0, .80, .48), smoothstep(.0, .06, depth));
         float silt = smoothstep(-.25, .3, coarse + .55 * mid + .25 * grain) * smoothstep(.04, .4, depth);
         local = lerp(local, local * float3(.72, .62, .50) * (1.0 + .3 * grain + .2 * mid), .8 * silt);
         float weed = smoothstep(.45, .8, .6 * value_noise(en / 1.3, 84u) + .5 * mid + .6 * grain) * smoothstep(.1, .3, depth) * (1.0 - smoothstep(1.4, 2.4, depth));

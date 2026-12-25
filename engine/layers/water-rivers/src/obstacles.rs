@@ -22,7 +22,17 @@ fn wake(x: f32, y: f32) -> [f32; 4] {
     [bow, shade, lee, turn]
 }
 
-pub fn map(rivers: &Rivers, stones: &[(DVec3, f32)]) -> (Vec<[u8; 4]>, [f32; 4]) {
+/// Flow map texels (`SIDE`^2, or none) and its place in the river plane.
+pub type Wakes = (Vec<[u8; 4]>, [f32; 4]);
+
+impl Rivers {
+    /// How the flow turns, piles up and breaks round these stones (centre, radius in m).
+    pub fn wakes(&self, stones: &[(DVec3, f32)]) -> Wakes {
+        map(self, stones)
+    }
+}
+
+pub fn map(rivers: &Rivers, stones: &[(DVec3, f32)]) -> Wakes {
     let mut lo = Vec2::splat(f32::INFINITY);
     let mut hi = -lo;
     let mut sources = Vec::new();

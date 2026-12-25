@@ -1,13 +1,14 @@
 //! Bounded ridge and shoreline studies. Closed joint blocks inserted before the terrain depth copy.
 use glam::{DMat4, DVec3, DVec4, Mat4};
-use stw_planet_shape::{finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
+use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets};
 use stw_terrain::{
     Terrain,
     gpu::{COLOR, COLOR_FORMAT, DEPTH, Look, NORMAL, NORMAL_FORMAT},
 };
 use wgpu::util::DeviceExt;
-use stw_water_rivers::Rivers;
+use std::sync::Arc;
+use stw_water_rivers::{Rivers, Wakes};
 
 // Site coordinates select a finite working set. Individual stones are
 // addressed by the planet lattice, independently of the camera.
@@ -48,7 +49,7 @@ fn channel_grade(segment: &stw_water_rivers::SegmentGpu) -> f64 {
 // Exposed bedrock can continue through a cliff where loose stones
 // cannot lodge. Fade it toward flat ground and away from the channel.
 fn outcrop_exposure(up_dot: f64, bank_m: f64) -> f64 {
-    ((0.96 - up_dot) / 0.18).clamp(0., 1.) * ((10. - bank_m) / 4.).clamp(0., 1.)
+    ((0.90 - up_dot) / 0.15).clamp(0., 1.) * ((10. - bank_m) / 4.).clamp(0., 1.)
 }
 
 fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 6]> {
@@ -84,7 +85,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 let channel = if let Some(r) = river {
                     let pt = p + origin;
                     if wall {
-                        if n.dot(up) >= 0.96 { continue; }
+                        if n.dot(up) >= 0.90 { continue; }
                         bank_m = r.distance_to_water_m(pt, 10.) as f64;
                         face = outcrop_exposure(n.dot(up), bank_m);
                         if face <= 0. { continue; }
@@ -123,7 +124,8 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                         let energy = (slope / 0.09).sqrt().min(1.0);
                         // A block can lodge on a step, but not on a free fall.
                         let grade = channel_grade(&r.segments[ch.segment as usize]);
-                        let support = ((1.15 - grade.max(slope)) / 0.80).clamp(0.0, 1.0);
+                        // Nor does the line through a lake carry any: it has no fall.
+                        let support = ((1.15 - grade.max(slope)) / 0.80).clamp(0.0, 1.0) * (grade / 0.004 - 0.5).clamp(0.0, 1.0);
                         let exposure = 0.45 + 0.55 * (ch.across.abs() as f64).powi(2);
                         let size = (0.18 + 1.35 * energy) / diameter;
                         support * exposure * size.min(1.0) * (0.58 + 0.68 * joint)
@@ -132,7 +134,20 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                         (1.0 - d / 1.25).max(0.0) * (0.55 / diameter).min(1.0)
                     };
                     let ledge = ((n.dot(up) - 0.45) / 0.40).clamp(0.0, 1.0);
-                    (apron * ledge, std::f64::consts::PI * u(4), 0.43 + 0.47 * u(9))
+                    // The current carries the small ones off: few stay in the main flow,
+                    // about a third on the wet margin.
+                    let keep = match (level, channel) {
+                        (25.., Some(ch)) => 0.30 * f64::from(ch.across.abs()).powi(2),
+                        (24, Some(_)) => 0.30,
+                        (_, Some(_)) => 0.8,
+                        (..=24, None) => 0.6,
+                        _ => 0.35,
+                    };
+                    if u(18) > keep { continue; }
+                    // Bedded: a third of its height is in the ground.
+                    let thickness = 0.43 + 0.47 * u(9);
+                    sink = 0.35 * diameter * 0.6 * apron * ledge * thickness;
+                    (apron * ledge, std::f64::consts::PI * u(4), thickness)
                 } else if bank {
                     // Hydroflattened lidar is the surface of open water. Use the
                     // source scale before micro-relief to select dry roots.
@@ -161,8 +176,14 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 };
                 let radius = diameter * (0.42 + 0.39 * u(3)) * weight * ((1.0 - rim) * 5.0).min(1.0);
                 if radius <= 0.0 { continue; }
-                let strike = if bank && !wall { DVec3::Z.cross(n) } else { up.cross(n) }.normalize_or_zero();
-                let outward = if wall { (n + up * (0.70 * shelf)).normalize() } else { n };
+                if let (false, Some(ch)) = (wall, channel) {
+                    // The hydrographic surface can lie under the terrain sample. A stone in
+                    // the main flow reaches below it. At the edges that ground is dry bank.
+                    if ch.across.abs() < 0.7 { sink = sink.max(h - ch.surface_h + 0.35 * radius * thickness); }
+                }
+                // Loose stones come to rest near level, not along a steep bank.
+                let outward = if wall { (n + up * (0.70 * shelf)).normalize() } else if river.is_some() { (n + 2.0 * up).normalize() } else { n };
+                let strike = if bank && !wall { DVec3::Z.cross(outward) } else { up.cross(n) }.normalize_or_zero();
                 let dip = outward.cross(strike);
                 let (s, c) = angle.sin_cos();
                 let axis = |v: DVec3, w: f64| v.as_vec3().extend(w as f32).to_array();
@@ -171,6 +192,11 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     .as_ref()
                     .and_then(|a| a.at_normal(up, 20))
                     .map_or([0.14, 0.12, 0.1], |a| a.0);
+                if river.is_some() {
+                    // The colour here is the bank's grass and soil. Stones are the reach's
+                    // quartzite and granite (about 0.25, unfitted), a little stained by it.
+                    rgb = std::array::from_fn(|c| 0.25 * rgb[c] + 0.75 * [0.27, 0.25, 0.225][c]);
+                }
                 if bank {
                     // Vary grain brightness and oxidation across adjacent clasts.
                     let iron = (u(12) - 0.5) as f32 * if river.is_some() { 0.58 } else { 0.42 };
@@ -198,7 +224,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     let e = DVec3::new(-lon.sin(), lon.cos(), 0.0);
                     let down = e * ch.dir[0] as f64 + up.cross(e) * ch.dir[1] as f64;
                     let slope = channel_grade(&r.segments[ch.segment as usize]).min(2.0);
-                    axis(up + down * slope, (h - ch.surface_h).clamp(-0.1, 0.45))
+                    axis(up + down * slope, (h - sink - ch.surface_h).clamp(-2.0, 0.45))
                 } else if bank && river.is_none() {
                     axis(up, h - sink - BLANCHE.2)
                 } else { [0.0, 0.0, 0.0, 1.0] };
@@ -253,7 +279,19 @@ pub const STONE: stw_render_core::ResourceId = stw_render_core::ResourceId::Shar
 const STONE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const SUN_DEPTH: stw_render_core::ResourceId = stw_render_core::ResourceId::Shared("app.joint_depth");
 
+// Creek stones follow the camera wherever rivers are drawn (STW_CREEK_STONES=0 turns them off).
+static CREEK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_creek(rivers: bool) {
+    let on = rivers && std::env::var("STW_CREEK_STONES").as_deref() != Ok("0");
+    CREEK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn enabled() -> bool {
+    CREEK.load(std::sync::atomic::Ordering::Relaxed) || study()
+}
+
+fn study() -> bool {
     std::env::var_os("STW_RIVER_BLOCKS").is_some() || std::env::var_os("STW_OLYMPUS_BLOCKS").is_some() || std::env::var_os("STW_BANK_BLOCKS").is_some()
 }
 
@@ -267,6 +305,77 @@ pub struct Blocks {
     extents: Vec<f32>,
     split_count: u32,
     obstacles: Vec<(DVec3, f32)>,
+    rocks: wgpu::Buffer,
+    stream: Option<Stream>,
+}
+
+/// Instances the creek buffer holds. The set is sorted by size, so the smallest drop out.
+const CREEK_STONES: usize = 24_576;
+/// The working set moves with the camera in steps of this many metres.
+const CREEK_STEP_M: f64 = 4.0;
+const WAKE_REACH_M: f64 = 30.0;
+
+struct Stream {
+    terrain: Arc<Terrain>,
+    rivers: Arc<Rivers>,
+    at: Option<DVec3>,
+    job: Option<std::sync::mpsc::Receiver<Set>>,
+}
+
+/// One working set, largest stone first.
+struct Set {
+    origin: DVec3,
+    data: Vec<[[f32; 4]; 6]>,
+    extents: Vec<f32>,
+    split_count: u32,
+    obstacles: Vec<(DVec3, f32)>,
+    radius: f64,
+    wakes: Option<Wakes>,
+}
+
+impl Set {
+    fn new(origin: DVec3, mut data: Vec<[[f32; 4]; 6]>, river: Option<&Rivers>) -> Self {
+        // Compact the draw list only. The persistent candidates keep their original seeds.
+        let length = |a: [f32; 4]| glam::Vec3::new(a[0], a[1], a[2]).length();
+        data.retain(|b| length(b[2]) > 0.0);
+        data.sort_by(|a, b| length(b[2]).total_cmp(&length(a[2])));
+        let split_count = if river.is_some() {
+            data.partition_point(|b| length(b[2]) > 0.42) as u32
+        } else { 0 };
+        let extents = data.iter().map(|b| length(b[2])).collect();
+        // The nominal long semi-axis is also the LOD sorting key.
+        // Keep only stones large enough to deflect visible surface flow. With every 8 cm
+        // pebble in it the wakes merged and the whole creek went white.
+        let obstacles: Vec<_> = if river.is_some() {
+            data.iter().take_while(|b| length(b[2]) >= 0.20).map(|b| {
+                let c = DVec3::new(b[0][0] as f64, b[0][1] as f64, b[0][2] as f64);
+                (origin + c, length(b[2]))
+            }).collect()
+        } else { Vec::new() };
+        let radius = data.iter().map(|b| length(b[0])).fold(0.0, f32::max) as f64;
+        // The map has 1024 texels a side. Over the nearest 30 m that is 7 cm, enough for a
+        // foam collar; over the whole set it was 19 cm, about one texel per boulder.
+        let wakes = river.map(|r| {
+            let near: Vec<_> = obstacles.iter().copied().filter(|o| o.0.distance(origin) < WAKE_REACH_M).collect();
+            r.wakes(&near)
+        });
+        Self { origin, data, extents, split_count, obstacles, radius, wakes }
+    }
+
+    /// Channel stones round the ground below `eye`; empty away from creeks.
+    fn creek(terrain: &Terrain, rivers: &Rivers, eye: DVec3) -> Self {
+        let (lat, lon, height) = ecef_to_geodetic(eye);
+        let h = terrain.height_at(lat.to_degrees(), lon.to_degrees(), 20).0;
+        let origin = geodetic_to_ecef(lat, lon, h);
+        let near = height - h < 150.0 && rivers.distance_to_water_m(origin, 90.0) < 90.0;
+        let mut data = if near { instances(terrain, origin, normal_from_geodetic(lat, lon), true, Some(rivers)) } else { Vec::new() };
+        let size = |b: &[[f32; 4]; 6]| glam::Vec3::new(b[2][0], b[2][1], b[2][2]).length();
+        if data.len() > CREEK_STONES {
+            data.sort_by(|a, b| size(b).total_cmp(&size(a)));
+            data.truncate(CREEK_STONES);
+        }
+        Self::new(origin, data, Some(rivers))
+    }
 }
 
 struct BlockPass {
@@ -282,6 +391,7 @@ impl Blocks {
         let d = &gpu.device;
         let location = std::env::var("STW_RIVER_BLOCKS").ok();
         let bank = location.is_some() || std::env::var_os("STW_BANK_BLOCKS").is_some();
+        let creek = !study();
         let mut river = None;
         let (lat, lon, h) = if let Some(coords) = location {
             let usage = "STW_RIVER_BLOCKS needs latitude,longitude and --rivers";
@@ -291,28 +401,12 @@ impl Blocks {
             if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) { return Err(usage.into()); }
             river = Some(rivers.ok_or(usage)?);
             (lat, lon, terrain.height_at(lat, lon, 23).0)
-        } else if bank { BLANCHE } else { OLYMPUS };
+        } else if bank || creek { BLANCHE } else { OLYMPUS };
         let center = normal_from_geodetic(lat.to_radians(), lon.to_radians());
         let origin = geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
-        let mut data = instances(terrain, origin, center, bank, river);
-        // Compact the draw list only. The persistent candidates keep their original seeds.
-        let length = |a: [f32; 4]| glam::Vec3::new(a[0], a[1], a[2]).length();
-        data.retain(|b| length(b[2]) > 0.0);
-        data.sort_by(|a, b| length(b[2]).total_cmp(&length(a[2])));
-        let split_count = if river.is_some() {
-            data.partition_point(|b| length(b[2]) > 0.42) as u32
-        } else { 0 };
-        let extents = data.iter().map(|b| length(b[2])).collect();
-        // The nominal long semi-axis is also the LOD sorting key.
-        // Keep only stones large enough to deflect visible surface flow.
-        let obstacles = if river.is_some() {
-            data.iter().take_while(|b| length(b[2]) >= 0.08).map(|b| {
-                let c = DVec3::new(b[0][0] as f64, b[0][1] as f64, b[0][2] as f64);
-                (origin + c, length(b[2]))
-            }).collect()
-        } else { Vec::new() };
-        let radius = data.iter().map(|b| length(b[0])).fold(0.0, f32::max) as f64;
-        eprintln!("Study nondegenerate blocks {}", data.len());
+        let data = if creek { Vec::new() } else { instances(terrain, origin, center, bank, river) };
+        let Set { mut data, extents, split_count, obstacles, radius, .. } = Set::new(origin, data, river);
+        if !creek { eprintln!("Study nondegenerate blocks {}", data.len()); }
         let buffer = |label, contents: &[u8], usage| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -320,8 +414,9 @@ impl Blocks {
                 usage,
             })
         };
+        if creek { data.resize(CREEK_STONES, [[0.0; 4]; 6]); }
         if data.is_empty() { data.push([[0.0; 4]; 6]); }
-        let rocks = buffer("joint blocks", bytemuck::cast_slice(&data), wgpu::BufferUsages::STORAGE);
+        let rocks = buffer("joint blocks", bytemuck::cast_slice(&data), wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         let frame_buffer = || buffer(
             "joint frame",
             &[0; 192],
@@ -403,8 +498,39 @@ impl Blocks {
         let material = std::env::var("STW_STONE_MATERIAL")
             .ok()
             .and_then(|s| s.parse::<u8>().ok())
-            .unwrap_or(if river.is_some() { 3 } else { 0 }) as f32;
-        Ok(Self { origin, frame, radius, extents, split_count, obstacles, light_frame, material, span: if bank { 56.0 } else { 500.0 } })
+            .unwrap_or(if river.is_some() || creek { 3 } else { 0 }) as f32;
+        Ok(Self { origin, frame, radius, extents, split_count, obstacles, light_frame, material, rocks, stream: None, span: if bank || creek { 56.0 } else { 500.0 } })
+    }
+
+    /// Let the channel stones follow the camera (no study flag set).
+    pub fn follow(&mut self, terrain: Arc<Terrain>, rivers: Arc<Rivers>) {
+        if !study() {
+            self.stream = Some(Stream { terrain, rivers, at: None, job: None });
+        }
+    }
+
+    /// Move the working set with the camera. The first one is built in place, so a still has
+    /// its stones; later ones come from a worker. Returns the new set's flow map.
+    fn advance(&mut self, gpu: &GpuContext, eye: DVec3) -> Option<Wakes> {
+        let s = self.stream.as_mut()?;
+        let first = s.at.is_none();
+        if s.job.is_none() && s.at.is_none_or(|p| p.distance(eye) > CREEK_STEP_M) {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (terrain, rivers) = (s.terrain.clone(), s.rivers.clone());
+            let build = move || { let _ = tx.send(Set::creek(&terrain, &rivers, eye)); };
+            if first { build() } else { std::thread::spawn(build); }
+            s.job = Some(rx);
+            s.at = Some(eye);
+        }
+        let set = s.job.as_ref()?.try_recv().ok()?;
+        s.job = None;
+        gpu.queue.write_buffer(&self.rocks, 0, bytemuck::cast_slice(&set.data));
+        self.origin = set.origin;
+        self.extents = set.extents;
+        self.split_count = set.split_count;
+        self.radius = set.radius;
+        self.obstacles = set.obstacles;
+        set.wakes
     }
 
     pub fn obstacles(&self) -> &[(DVec3, f32)] {
@@ -421,7 +547,9 @@ impl Blocks {
             row(sun / (2.0 * self.span)) + DVec4::W * 0.5, DVec4::W).transpose().as_mat4()
     }
 
-    pub fn update(&self, gpu: &GpuContext, vp: Mat4, eye: DVec3, look: &Look, px_angle: f64) {
+    /// Returns the flow map of a new set of channel stones, for the river pass.
+    pub fn update(&mut self, gpu: &GpuContext, vp: Mat4, eye: DVec3, look: &Look, px_angle: f64) -> Option<Wakes> {
+        let wakes = self.advance(gpu, eye);
         // Bound the footprint by the nearest candidate centre. At the cutoff
         // the shader has already reduced the stone to zero area.
         let cutoff = ((self.origin.distance(eye) - self.radius).max(0.0) * px_angle * 0.1) as f32;
@@ -443,6 +571,7 @@ impl Blocks {
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&data));
         data[..4].copy_from_slice(&self.projection(eye, look.sun).to_cols_array_2d());
         gpu.queue.write_buffer(&self.light_frame, 0, bytemuck::cast_slice(&data));
+        wakes
     }
 }
 

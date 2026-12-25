@@ -855,7 +855,8 @@ impl Engine {
             graph.set_timing_group(p, "terrain");
         }
         let river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
-        let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
+        crate::blocks::set_creek(d.rivers);
+        let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         graph.add_pass(Box::new(TerrainBridge));
 
@@ -1129,8 +1130,9 @@ impl Engine {
         };
         let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_ref(), lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
-        if let (Some(r), Some(b)) = (&rivers, &blocks) {
-            r.set_obstacles(gpu, b.obstacles());
+        if let (Some(r), Some(b)) = (&rivers, &mut blocks) {
+            b.follow(terrain.clone(), r.rivers.clone());
+            r.set_obstacles(gpu, b.obstacles(), &r.rivers.wakes(b.obstacles()));
         }
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
@@ -1657,8 +1659,11 @@ impl Engine {
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
-        if let Some(blocks) = &self.blocks {
-            blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+        if let Some(blocks) = &mut self.blocks {
+            let wakes = blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+            if let (Some(w), Some(r)) = (wakes, &self.rivers) {
+                r.set_obstacles(gpu, blocks.obstacles(), &w);
+            }
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
@@ -1753,6 +1758,7 @@ impl Engine {
             },
             block_sun: self.blocks.as_ref().map_or([[0.0; 4]; 4], |b| b.projection(cam.pos, sun).to_cols_array_2d()),
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
+            tree_far: [[0.0; 4]; 4],
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
         if let Some(m) = &self.micro {
@@ -1780,6 +1786,7 @@ impl Engine {
                 },
             );
             rp.roots = t.root_contacts();
+            rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
             }

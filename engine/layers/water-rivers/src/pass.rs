@@ -533,20 +533,21 @@ impl RiversGpu {
 
     /// Refresh when the channel stone working set changes. Inputs are
     /// absolute ECEF centres and long-axis radii in metres.
-    pub fn set_obstacles(&self, gpu: &GpuContext, stones: &[(DVec3, f32)]) {
+    /// `wakes` is `Rivers::wakes` of the same stones (slow: build it on a worker).
+    pub fn set_obstacles(&self, gpu: &GpuContext, stones: &[(DVec3, f32)], wakes: &crate::Wakes) {
         if self.shared.stones.is_none() {
             return;
         }
         for fall in self.shared.falls.borrow_mut().iter_mut() {
             fall.contacts(stones);
         }
-        let (map, transform) = crate::obstacles::map(&self.rivers, stones);
-        self.shared.wake_transform.set(transform);
+        let (map, transform) = wakes;
+        self.shared.wake_transform.set(*transform);
         if !map.is_empty() {
             let wake = &self.shared.wake;
             gpu.queue.write_texture(
                 wake.as_image_copy(),
-                bytemuck::cast_slice(&map),
+                bytemuck::cast_slice(map),
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(wake.width() * 4),

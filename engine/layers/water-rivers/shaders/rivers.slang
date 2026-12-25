@@ -153,7 +153,7 @@ float ww_albedo_weight(float mean_a)
 
 // x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
 // pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
-float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, float rapid, float smallPacket, out float2 froth)
+float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, float rapid, float smallPacket, float gate, out float2 froth)
 {
     froth = 0.0;
     if (s.bed == 5u)
@@ -200,6 +200,8 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     // Aerated tails decay into sparse bubbles, leaving transparent gaps.
     float p_tail = saturate(I * WW_TAIL * exp(-x / tail_len) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
+    // Where stones are placed the foam gathers at them (see the caller).
+    p = saturate(p * gate);
     p += (1.0 - p) * agitation;
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
     // soft foam over three octaves (0.5 x 0.45, 0.125 x 0.14 and 0.0625 x 0.045,
@@ -453,12 +455,15 @@ float4 fs_rivers(VsOut i) : SV_Target0
     bool stone = pf.cam_h.y > 0.5 && stone_material.Load(int3(px, 0)).a > 0.0;
     float2 q = river_plane(rel); // plane position (m), planet-fixed
     float4 wake = 0.0;
+    float stones = 0.0;
     float2 uj = (q - pf.obstacles.xy) * pf.obstacles.z;
     if (pf.obstacles.z > 0.0 && all(uj > 0.0) && all(uj < 1.0))
     {
         wake = wake_map.SampleLevel(atmo_sampler, uj, 0.0);
         wake.w = (wake.w * 255.0 - 128.0) / 127.0;
-        wake *= 1.0 - smoothstep(0.85, 3.0, fp.major * pf.obstacles.w);
+        float near = 1.0 - smoothstep(0.85, 3.0, fp.major * pf.obstacles.w);
+        wake *= near;
+        stones = near * smoothstep(.0, .08, min(min(uj.x, uj.y), min(1.0 - uj.x, 1.0 - uj.y)));
     }
     float clearance = s.surface_h - h_px;
     // Stagnation at the upstream face converts some velocity head to rise.
@@ -580,7 +585,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // Steep downstream faces and converging wakes break locally.
     // Retain darker, unbroken tongues between rollers.
     float breaker = smoothstep(0.09,0.36,-dot(geom.yz,fdir)) * hit;
-    float churn = agitation * saturate(0.37*wake.x + 0.16*wake.z + 0.49*breaker);
+    float churn = agitation * saturate(0.75*wake.x + 0.60*wake.z*wake.z + 0.49*breaker);
     churn *= saturate(0.74 + 1.4 * boil);
     drift.y -= wake.w * (0.16 + 0.25 * wake.z);
     drift.x += wake.x * 0.12;
@@ -597,7 +602,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // The core of an upwelling carries bubbles. The gaps expose
     // the bed through the smoother water between these cores.
     rapid *= smoothstep(-.18, .24, boil);
-    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, rapid, smallPacket, froth);
+    // Placed stones are the cause of the broken water here, so its foam moves to their
+    // bows and wakes and leaves clear tongues between. The share left open and the gain at
+    // a wake are set by eye to keep about the same cover as the far mean (UNVERIFIED).
+    float gate = lerp(1.0, .06 + 1.9 * saturate(wake.x + wake.z), stones);
+    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, rapid, smallPacket, gate, froth);
     // A steep sheet separates from the surveyed slope. Keep a thinner
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
@@ -668,6 +677,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // dry vegetation. Thin, incompletely aerated areas retain the
     // underlying rock texture at reduced brightness.
     s.coverage *= 1.0 - 0.09 * chute;
+    // A thin sheet over a stone is clear and dark. Foam lies in the water round it.
+    if (stone) aer *= smoothstep(.02, .22, clearance);
     // Tilt the local plane toward the bed on chutes.
     slope -= fdir * clamp(s.grade, 0.0, 2.5);
     slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
@@ -759,11 +770,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float2 foam_sl = froth.x * fdir + froth.y * fcross;
     float3 foam_n = normalize(m - foam_sl.x * river_frame.east.xyz - foam_sl.y * river_frame.north.xyz);
     float3 foam_light = e_sun * saturate(dot(lw, foam_n)) + e_sky * (0.6 + 0.4 * dot(n, foam_n));
-    // Dense whitewater albedo 0.5 (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
+    // Dense whitewater albedo 0.43, inside the measured range (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
     // little lower, UNVERIFIED); partial aeration is a lerp toward it, so water and bed show through.
     // Thin foam (soft edges, lace) is darker than a dense mat: thin foam about 0.18 (Dierssen
     // 2019), so the albedo rises from 0.25 at trace cover to 0.5 at full (linear: UNVERIFIED).
-    float3 foam_rad = float3(0.47, 0.5, 0.5) * (0.5 + 0.5 * ww.y) / 3.14159265 * foam_light;
+    float3 foam_rad = float3(0.40, 0.43, 0.43) * (0.5 + 0.5 * ww.y) / 3.14159265 * foam_light;
 
     float3 water = glint * e_sun + f * l_sky + (1.0 - f) * up_deep;
     // Bed radiance is already in color.hdr (dry terrain shading): attenuated by the surface
