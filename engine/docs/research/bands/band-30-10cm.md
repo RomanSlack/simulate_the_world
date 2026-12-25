@@ -136,3 +136,32 @@ Blocks of 0.6 to 1.2 m take 2.4 times their share and push out cobbles. scout-ta
 - Simanton and Toy's slope law is not in: `stony` is one number per soil unit. Next step: scale `stony` by (2.3 + 16.2 ln slope %) over its value at the unit's mean slope.
 - First roughness check used the block-mean octaves of `landforms/site.rs`, and left out terrain's own noise. Block means leak: the tilt of a 2 m wave
   counts in every shorter octave. It showed +2.5 dB without any stones where the FFT shows -2.9. All roughness numbers above are from the FFT.
+
+## 7. Same two faults in talus, scree and deposit
+
+CPU copies on random points, nothing rendered: `band-30-10cm-talus/scree.py` (scree.slang 25 to 151), `band-30-10cm-talus/deposit.py`
+(loose.slang, deposit.slang 76 to 126; its last part is the placement check). Lines: merged `521029e0`, boulders `acc665b5`, boulders-b2 `8229bb33`.
+Light = sun 1 + sky 0.18, 33 degree slope, 0.00097 rad per pixel, against the same ground left smooth.
+
+| # | Where | Trigger | Error | Smallest fix |
+|---|---|---|---|---|
+| 1 | `talus.rs:527` in all three, b2 also `:601`: ground read at level 25 at most | stones of 18 to 72 mm on slopes near 33 degrees, within 15 to 30 m | terrain draws to level 29; the left-out waves of 4 to 30 cm are 9 mm rms. 18 to 36 mm: 16 % wholly under, 36 % floating; 36 to 72 mm: 4 and 24 % | height only from level 28 for classes 0 to 3 (0 % under, 1.4 % floating) |
+| 2 | `talus.slang:49`, merged: solids vanish, nothing takes over | full small cover, 15 m to 240 m | light 0.68 to 0.92 to 0.98 as classes go | boulders' scree halves it: 0.67 to 0.87 |
+| 3 | boulders `scree.slang:125`: tilted faces lose light | sunlit cover 0.9, fades out at 1.7 to 2.1 km | 12 to 14 % darker than the ground beyond | tone x (1 + 0.23 tilt smoothstep(0.25, 0.6, n.s)): 0.99 to 1.01; widens the step to the solids (row 2) |
+| 4 | boulders `scree.slang:150`: gain cut at 2 | grazing sun, n.s below about 0.4 | 6 to 16 % of pixels cut, mean light 4 to 24 points lower | tilt x (0.4 + 0.6 smoothstep(0, 0.4, n.s)): the loss falls to 0 to 5 points |
+| 5 | boulders `scree.slang:114` (bind-sorting is right) | past 120 m on 0.13 m stones, past 400 m on 0.35 m | cells of 2 to 4 m at 500 m; tone contrast 1.5 x too high at 120 m, 5.4 x at 500 m, 7.6 x at 1 km (2.0 x and 2.8 x for 0.35 m) | `g *= saturate(3.6 * d50 / exp2(lw - 8.0))` |
+| 6 | b2 `loose.slang:38`: own shade of unseen stones | 40 m to 320 m, high sun | light 0.63 to 0.86 (sun 40), 0.64 to 0.98 (sun 60 on the slope); fine at 30 degrees from behind | `0.24 + 0.18 / (1 + 1.6 rise)`: 0.60 to 0.75 at three suns, 20 to 640 m |
+| 7 | b2 `deposit.slang:99, 124`: tone per 1.2 m cell | pixel over 1.2 m, past about 750 m | 11.5 % noise per pixel, not filtered (from the code, not run) | fade tone to 1 between 0.6 and 2.4 m per pixel where no stone is seen |
+| 8 | `talus_pass.rs` `FAR_M` 3500: solids cut at full size | 2160 lines, or a 20 degree lens at 1080 | blocks of 4.6 to 9.2 m vanish at 3 to 8 px; at 1080 and 55 degrees 1.5 to 3 px | shrink over the last 15 % of `FAR_M` in `place()` |
+
+Clean: relative burial (no size sinks more than another), the pixel limits in Rust and Slang, the mean tone of scree (1.000), b2's mean greys, the
+3 bit block tone, rare classes of the deposit (seen). A stone's mean reflectance over its rock's:
+0.99 on boulders, 1.08 merged before the 0.70 against 0.82 for joints, which boulders already fixed.
+
+Small, not a row: 13 to 20 % of the deposit stones under 14 cm (3 to 13 % above) have no solid to become, because `build()` drops one of two that
+touch and the shader does not. They vanish at 6 to 9 px.
+
+Rows 3 and 4 were tested together, row 5 from the weights; none in the engine.
+
+Not known: what the ground's measured colour is against the stone's rock colour at a given fan, so rows 2 and 3 are steps in light only. The solids in row 2 use the
+deposit's stone outline, not the 80 meshes. Row 5's d50 is mine: 0.13 m small, 0.35 m blocks (scout-talusfans).
