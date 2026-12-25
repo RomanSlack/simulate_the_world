@@ -145,13 +145,15 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
     if win.at(i0 as i64, j0 as i64).iter().all(|&w| w == 0.0) && win.texels.iter().all(|t| *t == [0; 4]) {
         return (off, Vec::new());
     }
-    let grid0 = -(GRID as i64 / 2) * GRID_UNITS;
+    // the height grid lies on multiples of its own step, whatever the anchor
+    let grid0 = |x: u64| (x as i64).div_euclid(GRID_UNITS) * GRID_UNITS - GRID as i64 / 2 * GRID_UNITS;
+    let (gi, gj) = (grid0(i0), grid0(j0));
     // heights; NaN where no forb roots (open water)
-    let heights: Vec<f32> = (0..GRID * GRID)
+    let heights: Vec<f64> = (0..GRID * GRID)
         .into_par_iter()
         .map(|n| {
-            let i = (i0 as i64 + grid0 + (n % GRID) as i64 * GRID_UNITS) as u64;
-            let j = (j0 as i64 + grid0 + (n / GRID) as i64 * GRID_UNITS) as u64;
+            let i = (gi + (n % GRID) as i64 * GRID_UNITS) as u64;
+            let j = (gj + (n / GRID) as i64 * GRID_UNITS) as u64;
             let h = t.height_at_key(face, i, j, DVec2::ZERO, 26).0;
             if let Some(r) = lakes {
                 let (lat, lon) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, i, j));
@@ -160,14 +162,13 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                     && let Some(b) = r.body(r.body[y * r.cols + x])
                     && h < b.surface_h(lat, lon, r.month) + 0.05
                 {
-                    return f32::NAN;
+                    return f64::NAN;
                 }
             }
-            (h - h_ref) as f32
+            h
         })
         .collect();
     let thresh: Vec<f32> = SPECIES.iter().map(|s| threshold(s.drift_share)).collect();
-    let cell_m2 = (u2l.determinant().abs() * (CELL * CELL) as f64) as f32;
     let unit_m = u2l.determinant().abs().sqrt();
     let half = (radius_m / (unit_m * CELL as f64)).ceil() as i64;
     let (bi, bj) = (i0 as i64 / CELL, j0 as i64 / CELL);
@@ -175,13 +176,17 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
         .into_par_iter()
         .flat_map_iter(|y| {
             let (heights, thresh) = (&heights, &thresh);
-            let mut dens = [0f32; 4 * WINDOW_LAYERS];
+            let mut block = ([0f32; 4 * WINDOW_LAYERS], 0f32);
             (-half..=half).filter_map(move |x| {
                 let (ci, cj) = (bi + x, bj + y);
                 let (ui, uj) = (ci * CELL + CELL / 2, cj * CELL + CELL / 2);
-                if (x + half) % 8 == 0 || dens.iter().all(|d| d.is_nan()) {
-                    dens = win.at(ui, uj);
+                // bloom and cell area of the 8 x 8 cells around: by their address, never the anchor's
+                if x == -half || ci.rem_euclid(8) == 0 {
+                    let mid = |c: i64| (c.div_euclid(8) * 8 + 4) * CELL;
+                    let at = OffsetAnchor::enu(face, mid(ci) as u64, mid(cj) as u64, 0.0);
+                    block = (win.at(mid(ci), mid(cj)), (unit_to_local(&at).determinant().abs() * (CELL * CELL) as f64) as f32);
                 }
+                let (dens, cell_m2) = &block;
                 let h = pcg4d([ci as u32, cj as u32, 0x706c, face as u32]);
                 let pick = (h[0] >> 8) as f32 / 16_777_216.0;
                 // clumps within a drift: seedlings stand near their parents
@@ -202,15 +207,15 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                 let g = pcg4d([h[1], h[2], k as u32, 0x7365]);
                 let r = |v: u32| (v >> 8) as f32 / 16_777_216.0;
                 let (fi, fj) = (ci * CELL + (h[1] % CELL as u32) as i64 - i0 as i64, cj * CELL + (h[2] % CELL as u32) as i64 - j0 as i64);
-                let (sx, sy) = ((fi - grid0) as f32 / GRID_UNITS as f32, (fj - grid0) as f32 / GRID_UNITS as f32);
-                if sx < 0.0 || sy < 0.0 || sx >= GRID as f32 - 1.0 || sy >= GRID as f32 - 1.0 {
+                let (sx, sy) = ((fi + i0 as i64 - gi) as f64 / GRID_UNITS as f64, (fj + j0 as i64 - gj) as f64 / GRID_UNITS as f64);
+                if sx < 0.0 || sy < 0.0 || sx >= GRID as f64 - 1.0 || sy >= GRID as f64 - 1.0 {
                     return None;
                 }
                 let (xi, yi) = (sx as usize, sy as usize);
-                let (fx, fy) = (sx - xi as f32, sy - yi as f32);
+                let (fx, fy) = (sx - xi as f64, sy - yi as f64);
                 let hh = |a: usize, b: usize| heights[(yi + b) * GRID + xi + a];
                 let z = (hh(0, 0) * (1.0 - fx) + hh(1, 0) * fx) * (1.0 - fy) + (hh(0, 1) * (1.0 - fx) + hh(1, 1) * fx) * fy;
-                let step = GRID_UNITS as f32 * unit_m as f32;
+                let step = GRID_UNITS as f64 * (*cell_m2 as f64).sqrt() / CELL as f64;
                 let slope = ((hh(1, 0) - hh(0, 0)).powi(2) + (hh(0, 1) - hh(0, 0)).powi(2)).sqrt() / step;
                 // no roots in water (NaN) or on rock faces steeper than about 42 degrees
                 if !(z.is_finite() && slope < 0.9) {
@@ -219,7 +224,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                 let l = u2l * DVec2::new(fi as f64, fj as f64);
                 let scale = 0.50 + 0.92 * r(g[0]);
                 Some(Plant {
-                    pos: [l.x as f32, l.y as f32, z - 0.012, scale],
+                    pos: [l.x as f32, l.y as f32, (z - h_ref) as f32 - 0.012, scale],
                     pose: [r(g[1]) * std::f32::consts::TAU, (r(g[2]) - 0.5) * 0.35, (r(g[3]) - 0.5) * 0.35, 0.0],
                     info: [k as u32, h[3] % VARIANTS as u32, g[0] ^ g[3], 0],
                 })
@@ -232,6 +237,40 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Rule 3: which plant stands where does not depend on the anchor it was built from.
+    #[test]
+    fn plants_do_not_depend_on_the_anchor() {
+        let Ok(t) = Terrain::open_default() else {
+            eprintln!("skipped: no terrain pages");
+            return;
+        };
+        let n = stw_planet_shape::normal_from_geodetic(40.58f64.to_radians(), (-111.615f64).to_radians());
+        let (k, _) = stw_planet_shape::cube::normal_to_key(n, 32);
+        let c = |x: u32| (x as i64 >> WINDOW_SHIFT) - WINDOW as i64 / 2;
+        let texels = (0..WINDOW * WINDOW * WINDOW_LAYERS as u32).map(|q| pcg4d([q, 5, 6, 7]).map(|h| h as u8)).collect();
+        let win = Window { face: k.face, ci: c(k.i), cj: c(k.j), texels };
+        let set = |di: u64, dj: u64| {
+            let (i0, j0) = (k.i as u64 + di * CELL as u64, k.j as u64 + dj * CELL as u64);
+            let (off, plants) = place(&t, &win, None, (k.face, i0, j0), 30.0);
+            let inv = unit_to_local(&off).inverse();
+            let mut v: Vec<_> = plants
+                .iter()
+                .filter_map(|p| {
+                    let u = inv * DVec2::new(p.pos[0] as f64, p.pos[1] as f64);
+                    let a = (u.x.round() as i64 + (di * CELL as u64) as i64, u.y.round() as i64 + (dj * CELL as u64) as i64);
+                    (a.0.abs() < 9000 && a.1.abs() < 9000).then_some((a, p.info, p.pos[3].to_bits()))
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        let a = set(0, 0);
+        assert!(a.len() > 1000, "only {} plants", a.len());
+        for (di, dj) in [(3, 0), (0, 5), (11, 7)] {
+            assert!(a == set(di, dj), "anchor {di}, {dj} cells away changes the plants");
+        }
+    }
 
     #[test]
     fn drift_share_matches_the_table() {

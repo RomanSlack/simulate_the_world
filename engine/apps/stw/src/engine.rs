@@ -952,7 +952,7 @@ impl Engine {
         let flowers = if d.flowers && grass.is_some() {
             forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new))
                 .map_err(|e| eprintln!("stw: WARNING flowers disabled: ecology field {}: {e}", forest_dir.display())).ok()
-                .map(|field| stw_flowers::Flowers::new(gpu, &mut graph, terrain.clone(), field))
+                .map(|field| stw_flowers::Flowers::new(gpu, &mut graph, terrain.clone(), field, trees.is_some()))
         } else {
             None
         };
@@ -1939,7 +1939,7 @@ impl Engine {
         }
         if let Some(f) = &self.flowers {
             f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
-                day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind: crate::wind::response(wind, self.world_t, 0.12), wind_time_s });
+                day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind: crate::wind::response(wind, self.world_t, 0.12), wind_time_s, snow_depth_m });
         }
         if let Some(m) = &self.micro_plant {
             m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });

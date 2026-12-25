@@ -13,7 +13,7 @@ Grass writes near blades into `app.surface_ldr` and `grass.surface`, and the app
 `app.surface_ldr`, `grass.surface` and `vis.depth` are the **near-vegetation surface**. Any layer that draws small plants may write them after `grass.draw`, under these rules:
 
 1. `app.surface_ldr.rgb`: forward shade `R * (S * n.l + K)` with the sun weight S and sky weight K the app passes to grass, alpha blended by pixel coverage.
-2. `grass.surface.r`: coverage. `grass.surface.g`: coverage times the direct sun's share of the shade. Both alpha blended. `grass.surface.a` (canopy cover of the ground) belongs to grass: others do not write it.
+2. `grass.surface.r`: coverage. `grass.surface.g`: coverage times the direct sun's share of the shade. Both alpha blended. The share is the one a grey surface would have under the same geometry: the resolve recovers red, green and blue from it (`sun_share`). `grass.surface.a` (canopy cover of the ground) belongs to grass: plants do not write it. A far tint, which covers ground and draws no plant, joins the canopy instead: r stays 0, b gets its direct share and a its coverage, all alpha blended.
 3. Opaque plants write `vis.depth` with a Greater test. A layer that tints the distant canopy writes colour only.
 4. A layer whose own ray march already contains the sun shadow writes a direct share of 0, so the frame's coarser shadows are not applied twice (micro-plant below 2 cm).
 

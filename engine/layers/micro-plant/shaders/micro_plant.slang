@@ -476,7 +476,11 @@ Targets blade_fs(FsIn i)
     if (!(dot(all, float3(1.0)) < 1e4)) { all = F.sky_w.rgb * R; ds = float3(0.0); }
     Targets r;
     r.ldr = float4(all, 1.0);
-    float share = dot(ds, float3(0.2126, 0.7152, 0.0722)) / max(dot(all, float3(0.2126, 0.7152, 0.0722)), 1e-6);
+    // the sun's part for a grey surface, as the app's resolve expects it (sun_share in app.slang)
+    float3 w = direct + sky;
+    float a = dot(direct, w) * dot(F.sun_w.rgb, float3(0.2126, 0.7152, 0.0722));
+    float share = a / max(a + dot(sky, w) * dot(F.sky_w.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-9);
+    if (!(share <= 1.0)) share = 0.0;
     // closer than a few cm the leaf's own march is the shadow; the frame's shadow maps and
     // screen-space rays are coarser than the leaf
     r.surf = float4(1.0, share * smoothstep(2.0e4, 1.2e5, t), 0.0, 1.0);

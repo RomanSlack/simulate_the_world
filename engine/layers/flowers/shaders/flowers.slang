@@ -63,12 +63,25 @@ struct Plant
 [[vk::binding(6, 0)]] Texture2DArray<float4> bloom_tex;
 [[vk::binding(7, 0)]] SamplerState lin;
 [[vk::binding(8, 0)]] Texture2D<float4> terrain_normal;
+[[vk::binding(9, 0)]] Texture2D<float4> trees_surface; // a > 0 where a broadleaf tree was drawn
 [[vk::binding(0, 1)]] StructuredBuffer<uint> list;
 
 float hashf(uint s) { return float(s >> 8u) * (1.0 / 16777216.0); }
 float3 to_ecef(float3 l) { return F.basis_e.xyz * l.x + F.basis_n.xyz * l.y + F.basis_u.xyz * l.z; }
 float3 to_local(float3 v) { return float3(dot(v, F.basis_e.xyz), dot(v, F.basis_n.xyz), dot(v, F.basis_u.xyz)); }
 float explicit_weight(float d) { return 1.0 - smoothstep(F.lod.x, F.lod.y, d); }
+
+// grass.surface g: the sun's part of a shade as the app's resolve expects it (sun_share in
+// app.slang), for a grey surface under this sun and sky. A luminance share of the coloured shade
+// left too much red in shadow. `direct` and `sky` are the shade's two parts before the light's
+// colour, weighted by the pigment.
+float sun_part(float3 direct, float3 sky)
+{
+    const float3 luma = float3(0.2126, 0.7152, 0.0722);
+    float3 w = direct + sky;
+    float a = dot(direct, w) * dot(F.sun_w.rgb, luma);
+    return a / max(a + dot(sky, w) * dot(F.sky_w.rgb, luma), 1e-9);
+}
 
 // ------------------------------------------------------------------ flowers.cull
 
@@ -198,7 +211,7 @@ void pigment(Species S, uint form, uint slot, float2 uv, float r0, float hp, ino
         R = lerp(R, R * 1.45 + 0.02, 0.7 * mid + 0.28 * side);
         R = lerp(R, float3(0.26, 0.20, 0.075), smoothstep(0.80, 1.05, v + 0.5 * (fine - 0.5)) * step(0.62, r0) * 0.8);
         // plants run from blue-green to yellow-green, leaves from old and dark to young
-        R *= lerp(float3(0.74, 0.86, 1.04), float3(1.36, 1.14, 0.84), hp) * (0.78 + 0.44 * r0);
+        R *= lerp(float3(0.78, 0.88, 1.04), float3(1.24, 1.12, 0.86), hp) * (0.78 + 0.44 * r0);
         bump = 0.35 * side + 0.5 * mid;
         T *= 1.0 - 0.5 * mid;
         return;
@@ -283,6 +296,10 @@ void pigment(Species S, uint form, uint slot, float2 uv, float r0, float hp, ino
         R *= 0.88 + 0.24 * fine;
 }
 
+// The bunchgrass the forbs stand in: leaf area above the soil, and its height (m).
+static const float GRASS_LAI = 0.4;
+static const float GRASS_TOP = 0.45;
+
 [shader("fragment")]
 Targets plant_fs(VOut i)
 {
@@ -310,15 +327,16 @@ Targets plant_fs(VOut i)
     float open = i.uva.z;
     // light through a petal keeps its colour and saturates: it passes the pigment twice
     float3 Tc = T * R * lerp(R / max(max(R.r, max(R.g, R.b)), 1e-3), float3(1.0, 1.0, 1.0), 0.35);
-    if (slot == 0u) Tc = T * R * float3(0.95, 1.45, 0.5);
+    if (slot == 0u) Tc = T * R * float3(1.25, 1.25, 0.12); // measured: red and green alike, almost no blue
     // the stand's own leaves shade its lower part: Beer-Lambert over the leaf area above
-    float lai = S.drift.x * S.green.z * (1.0 - saturate(i.uva.w / S.flower.w)) + 0.25 * (1.0 - saturate(i.uva.w * 4.0));
+    float lai = S.drift.x * S.green.z * (1.0 - saturate(i.uva.w / S.flower.w)) 
+              + GRASS_LAI * (1.0 - saturate(i.uva.w / GRASS_TOP));
     float in_sun = lerp(0.35, 1.0, smoothstep(0.25, 0.85, open)) * exp(-0.80 * lai / max(dot(up, L), 0.25));
     open *= exp(-1.0 * lai);
     float3 direct = (max(ndl, 0.0) * R + max(-ndl, 0.0) * Tc + 0.12 * Tc) * in_sun;
     float3 h = normalize(v + L);
     float nh = saturate(dot(n, h));
-    float gloss = slot == 0u ? 0.055 : 0.030;
+    float gloss = 0.028;
     direct += gloss * pow(nh, 18.0) * step(0.0, ndl) * in_sun;
     float nu = dot(n, up);
     float3 sky = open * (R * (0.6 + 0.4 * nu) + Tc * (0.45 - 0.35 * nu));
@@ -326,8 +344,7 @@ Targets plant_fs(VOut i)
     float3 all = ds + F.sky_w.rgb * sky;
     Targets o;
     o.ldr = float4(all, 1.0);
-    float share = dot(ds, float3(0.2126, 0.7152, 0.0722)) / max(dot(all, float3(0.2126, 0.7152, 0.0722)), 1e-6);
-    o.surf = float4(1.0, share, 0.0, 1.0);
+    o.surf = float4(1.0, sun_part(direct, sky), 0.0, 1.0);
     return o;
 }
 
@@ -360,6 +377,10 @@ float fnoise(uint2 u, float2 sub, uint shift, uint salt)
 }
 
 static const float HERB_AREA = 0.30;
+// Side area of the grass per m^2 of ground, and its top (m): at a grazing view forbs shorter than
+// the grass disappear in it.
+static const float GRASS_SIDE = 0.35;
+static const float GRASS_TIP = 0.55;
 static const float FLOWER_TOP = 1.0;
 static const float NOISE_SD = 49.3; // of one bilinear octave of bytes
 static const uint DRIFT_SHIFT[3] = { 15u, 13u, 11u };
@@ -382,7 +403,7 @@ Targets drift_fs(FsIn i)
     float3 rl = to_local(p);
     float d = length(p);
     float far = (1.0 - explicit_weight(length(rl.xy))) * (1.0 - smoothstep(F.lod.z, F.lod.w, d));
-    if (depth <= 0.0 || far <= 0.0)
+    if (depth <= 0.0 || far <= 0.0 || trees_surface.Load(int3(px, 0)).a > 0.0)
         return o;
     float3 up = F.basis_u.xyz;
     float4 tn = terrain_normal.Load(int3(px, 0));
@@ -442,6 +463,10 @@ Targets drift_fs(FsIn i)
             }
             float a = el < 0.574 ? lerp(S.flower.x, S.flower.y, saturate((el - 0.174) / 0.4)) : lerp(S.flower.y, S.flower.z, saturate((el - 0.574) / 0.411));
             float g = el < 0.574 ? lerp(S.green.x, S.green.y, saturate((el - 0.174) / 0.4)) : lerp(S.green.y, S.green.z, saturate((el - 0.574) / 0.411));
+            float2 below = saturate(1.0 - S.flower.w * float2(1.0, 0.6) / GRASS_TIP); // flowers, leaves
+            float2 seen = exp(-GRASS_SIDE * below * sqrt(max(1.0 - sin_e * sin_e, 0.0)) / sin_e);
+            a *= seen.x;
+            g *= seen.y;
             float3 pet = S.rgbt[1].rgb;
             uint form = uint(S.drift.w);
             if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);
@@ -468,13 +493,16 @@ Targets drift_fs(FsIn i)
     // mean response of the near plants' shading over their facing directions
     float mu = max(dot(up, normalize(F.sun.xyz)), 0.0);
     float back = 0.5 - 0.5 * dot(v, normalize(F.sun.xyz)); // looking into the sun: transmitted
-    float3 sunf = F.sun_w.rgb * (0.30 + 0.38 * mu) * lerp(1.0, 0.72, back);
-    float3 sung = F.sun_w.rgb * (0.14 + 0.34 * mu) * lerp(1.0, 0.85, back);
-    float3 ds = (vf * cf * sunf + vg * cg * sung) / cover;
-    float3 all = ds + F.sky_w.rgb * (vf * cf * 0.95 + vg * cg * 0.62) / cover;
-    float share = dot(ds, float3(0.2126, 0.7152, 0.0722)) / max(dot(all, float3(0.2126, 0.7152, 0.0722)), 1e-6);
+    float sunf = (0.30 + 0.38 * mu) * lerp(1.0, 0.72, back);
+    float sung = (0.14 + 0.34 * mu) * lerp(1.0, 0.85, back);
+    float3 direct = (vf * cf * sunf + vg * cg * sung) / cover;
+    float3 sky = (vf * cf * 0.95 + vg * cg * 0.62) / cover;
+    float3 all = F.sun_w.rgb * direct + F.sky_w.rgb * sky;
+    float share = sun_part(direct, sky);
     float a = cover * far;
     o.ldr = float4(all, a);
-    o.surf = float4(1.0, share, 0.0, a);
+    // ground cover, not blades: it joins the grass canopy (b its direct share, a its coverage).
+    // As blade coverage the resolve lit crests with the sun on the mountain behind them.
+    o.surf = float4(0.0, 0.0, share, a);
     return o;
 }

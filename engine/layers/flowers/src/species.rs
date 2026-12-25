@@ -87,8 +87,9 @@ pub const REF_ELEV_M: f32 = 1500.0;
 /// Hopkins' bioclimatic law: about 4 days per 400 ft (Hopkins 1918, USDA Misc. Pub. 280).
 pub const DAYS_PER_100M: f32 = 3.3;
 
-const GREEN: [f32; 4] = [0.076, 0.130, 0.030, 0.75];
-const SILVER: [f32; 4] = [0.150, 0.186, 0.098, 0.40];
+// single-leaf reflectance within the measured range (docs/research/measured-optics.md, lane optics)
+const GREEN: [f32; 4] = [0.085, 0.118, 0.044, 0.75];
+const SILVER: [f32; 4] = [0.160, 0.180, 0.118, 0.40];
 const STEM_G: [f32; 4] = [0.115, 0.165, 0.065, 0.20];
 const RAY: [f32; 4] = [0.720, 0.460, 0.012, 0.55];
 
