@@ -121,14 +121,17 @@ def cut(out, *places):
         g2 = np.maximum(gx * gx + gy * gy, 1e-6)
         along = (gx * gx * xx + 2 * gx * gy * yx + gy * gy * yy) / g2
         name = f"{out}/{f}_{int(float(e))}_{int(float(n))}"
-        np.stack([c, gx, gy, along, xx + yy - along]).astype(np.float32).tofile(name + ".f32")
+        s2 = np.sqrt(g2)
+        fx, fy = -gx / s2, -gy / s2
+        twist = -fx * fy * xx + (fx * fx - fy * fy) * yx + fx * fy * yy
+        np.stack([c, gx, gy, along, xx + yy - along, twist]).astype(np.float32).tofile(name + ".f32")
         w.astype(np.float32).tofile(name + ".lidar")
 
 
 def compare(out):
     rows = []
     for f in sorted(glob.glob(out + "/*.dh.f32")):
-        c = np.fromfile(f.replace(".dh", ""), np.float32).reshape(5, 256, 256)[0]
+        c = np.fromfile(f.replace(".dh", ""), np.float32).reshape(6, 256, 256)[0]
         w = np.fromfile(f.replace(".dh.f32", ".lidar"), np.float32).reshape(256, 256)
         g = c + np.fromfile(f, np.float32).reshape(256, 256)
         e, n = map(int, os.path.basename(f).split(".")[0].split("_")[-2:])
