@@ -64,7 +64,8 @@ struct Row {
     horizon: [Rgb; 3],
     wall_eng: Rgb,
     wall_phys: Rgb,
-    /// Luminance over truth per slope: the app's day formula, SH9, SH9 scaled to the level integral.
+    /// Luminance over truth per slope: the app's old day formula, plain SH9, and SH9 as
+    /// the app takes it now: scaled to the level integral, less the face's own shadow on the plain.
     slopes: Vec<[f64; 3]>,
     ev_level: f64,
     ev_frame: f64,
@@ -178,9 +179,15 @@ impl Day {
 
         let fit = luminance(sky) / luminance(sky_sh);
         let slopes = open.iter().zip(normals).map(|(o, n)| {
-            let truth = luminance(add(*o, level, 0.5 * (1.0 - n[2]) * self.albedo)) + 0.5 * (1.0 + n[2]) * luminance([NIGHT_FLOOR; 3]);
+            // A face turned from the sun looks at its own shadow first: crossed strings over a long
+            // face, shadow s face lengths wide (app.slang `slope_sky`).
+            let ndl: f64 = (0..3).map(|k| n[k] * sun_dir[k]).sum();
+            let s = (-ndl).max(0.0) / mu.max(1e-3);
+            let seen = 0.5 * ((1.0 + s * s + 2.0 * s * n[2]).sqrt() - s - n[2]);
+            let own_shadow = self.albedo * mu * luminance(sun) * (0.5 * (1.0 - n[2]) - seen);
+            let truth = luminance(add(*o, level, 0.5 * (1.0 - n[2]) * self.albedo)) - own_shadow + 0.5 * (1.0 + n[2]) * luminance([NIGHT_FLOOR; 3]);
             let lobe = luminance(sh9::irradiance(&sh, n)) + (0.6 + 0.4 * n[2]) * luminance([NIGHT_FLOOR; 3]);
-            [luminance(sky_sh) * (0.6 + 0.4 * n[2]) / truth, lobe / truth, lobe * fit / truth]
+            [luminance(sky_sh) * (0.6 + 0.4 * n[2]) / truth, lobe / truth, (lobe * fit - own_shadow) / truth]
         }).collect();
 
         // EV100 of a meter held at a level 18% card, and of the app's camera program for a
@@ -248,7 +255,7 @@ fn print(day: &Day, rows: &[Row]) {
             r.el, sig(luminance(z)), kelvin(z), z[0] / z[1], z[2] / z[1], sig(luminance(a)), kelvin(a),
             sig(luminance(b)), kelvin(b), b[0] / b[1], b[2] / b[1], sig(luminance(c)), kelvin(c));
     }
-    println!("\nLIGHT WITHOUT THE BEAM ON OPEN SLOPES, luminance over truth: 0.6 + 0.4 n.up | SH9 | SH9 scaled to the level integral");
+    println!("\nLIGHT WITHOUT THE BEAM ON OPEN SLOPES, luminance over truth: 0.6 + 0.4 n.up | SH9 | as the app now (ADR 0300)");
     print!("{:>6}", "sun");
     for (t, a) in SLOPES {
         print!(" {:>14}", format!("{t}deg az{a}"));
@@ -284,7 +291,7 @@ fn light_of_the_day() {
         assert!((b / (beam * AU_15_JULY) - 1.0).abs() < 0.08, "sun {el}: beam {b:.1} klx, measured {beam} at 1 AU");
         assert!(s > 0.93 * clean * AU_15_JULY && s < median * AU_15_JULY, "sun {el}: level sky {s:.2} klx, measured {clean} (cleanest quarter) to {median} (median) at 1 AU");
     }
-    // Slopes: SH9 scaled to the level integral, which is what the app lights them with (ADR 0300).
+    // Slopes as the app lights them now (ADR 0300).
     for r in rows.iter().filter(|r| r.el >= -6.0) {
         for (s, at) in r.slopes.iter().zip(SLOPES) {
             assert!((s[2] - 1.0).abs() < 0.2, "sun {}: slope {} deg facing {} deg from the sun gets {:.2} of its light", r.el, at.0, at.1, s[2]);

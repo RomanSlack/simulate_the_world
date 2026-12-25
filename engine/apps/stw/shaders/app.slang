@@ -311,12 +311,15 @@ float3 slope_sky(float3 n, float3 up)
         + 1.092548 * (n.x*n.y * rp.sky_lobe[4].rgb + n.y*n.z * rp.sky_lobe[5].rgb + n.x*n.z * rp.sky_lobe[7].rgb)
         + .315392 * (3.0*n.z*n.z - 1.0) * rp.sky_lobe[6].rgb
         + .546274 * (n.x*n.x - n.y*n.y) * rp.sky_lobe[8].rgb;
-    // The lobe sees a sunlit plain below the horizon. Take out what shadow lies on it: the shadow
-    // around the pixel, or on a face that hides its own sun the mean of the clouds.
-    float lit = lerp(rp.sky_lobe[6].w, ground_lit, smoothstep(0.0, 0.2, dot(n, rp.sun.xyz)));
+    // The lobe sees a sunlit plain below the horizon. Put back only what the face sees of it: all
+    // but the shadow the face itself throws on its foot (length s in face lengths, crossed strings
+    // over a long face), and that in the sun the clouds and mountains leave.
+    float ndl = dot(n, rp.sun.xyz), nu = dot(n, up), mu = max(dot(up, rp.sun.xyz), 0.0);
+    float s = max(-ndl, 0.0) / max(mu, 1e-3);
+    float seen = 0.5 * (sqrt(max(1.0 + s * s + 2.0 * s * nu, 0.0)) - s - nu) * lerp(rp.sky_lobe[6].w, ground_lit, smoothstep(0.0, 0.2, ndl));
     float3 as_held = float3(rp.sky_lobe[0].w, rp.sky_lobe[1].w, rp.sky_lobe[2].w);
     float3 plain = float3(rp.sky_lobe[3].w, rp.sky_lobe[4].w, rp.sky_lobe[5].w);
-    E -= (as_held - plain * lit) * rp.sun_w.rgb * (max(dot(up, rp.sun.xyz), 0.0) * 0.5 * (1.0 - dot(n, up)));
+    E += (plain * seen - as_held * (0.5 - 0.5 * nu)) * rp.sun_w.rgb * mu;
     return max(E, 0.0) + rp.sky_rest.rgb * hemi;
 }
 
