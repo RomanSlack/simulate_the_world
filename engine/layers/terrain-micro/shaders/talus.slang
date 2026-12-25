@@ -88,6 +88,15 @@ float4 vs_talus_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID
 struct TalusPixel { float4 color : SV_Target0; float4 normal : SV_Target1; };
 
 [shader("fragment")]
+// The same without the deposit (ADR 0112)
+float3 walk_mean(uint lith)
+{
+    if (lith == 5u) return float3(0.36, 0.33, 0.29);  // granite
+    if (lith == 4u) return float3(0.15, 0.12, 0.10);  // argillite, shale
+    if (lith == 3u) return float3(0.30, 0.28, 0.25);  // limestone
+    return float3(0.35, 0.27, 0.19);                  // quartzite and the rest
+}
+
 TalusPixel fs_talus(TalusOut i)
 {
     float3 n = normalize(i.n);
@@ -110,7 +119,7 @@ TalusPixel fs_talus(TalusOut i)
     // the crevices between blocks see little sky and less sun
     float dark = F.opt.x > 0.5 ? 0.62 * smoothstep(0.25, -0.65, i.low) + 0.25 * smoothstep(0.1, -0.5, dot(n, F.up.xyz)) : 0.0;
     TalusPixel o;
-    o.color = float4(saturate(rock_mean(i.lith) * tone * light), F.opt.x > 0.5 ? pack(past, dark, i.lith) : saturate(past));
+    o.color = float4(saturate((F.opt.x > 0.5 ? rock_mean(i.lith) : walk_mean(i.lith)) * tone * light), F.opt.x > 0.5 ? pack(past, dark, i.lith) : saturate(past));
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
     return o;
 }
