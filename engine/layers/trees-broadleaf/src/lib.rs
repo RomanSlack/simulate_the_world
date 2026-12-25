@@ -14,6 +14,7 @@ pub mod far_shadow;
 pub mod grow;
 pub mod pass;
 pub mod place;
+pub mod shore;
 pub mod species;
 
 pub use pass::{ExtTree, ExtraPlaceFn, ExtraTrees, PASS_NAME, SURFACE, SpeciesOptics, TreeFrameInput, TreesBroadleaf};

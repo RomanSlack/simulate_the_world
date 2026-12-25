@@ -208,8 +208,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
     return r;
 }
 
-// Sky the ground sees past the trees within about 7 m.
-float ground_open(MapPoint m)
+// Sky a point sees past the trees within about 7 m that stand higher than it, but for `self`.
+float sky_open(MapPoint m, uint2 self)
 {
     int2 c = int2(floor(m.cell));
     float det = m.je.x * m.jn.y - m.jn.x * m.je.y;
@@ -218,12 +218,13 @@ float ground_open(MapPoint m)
     {
         int2 cc = c + int2(q % 3 - 1, q / 3 - 1);
         uint2 w = tree_word(cc);
-        if (w.x != 0u)
+        if (w.x != 0u && !(w.x == self.x && w.y == self.y))
         {
             float2 o = float2(cc) + (float2(float(w.y & 255u), float((w.y >> 8u) & 255u)) + 0.5) / 256.0 - m.cell;
             float2 x = float2(m.jn.y * o.x - m.jn.x * o.y, -m.je.y * o.x + m.je.x * o.y) / det;
             float R = float(w.x >> 24u) * 0.02;
-            sum += R / (R + 0.6 * length(x)) * smoothstep(7.0, 3.0, length(x));
+            float rise = float(w.x & 65535u) * 0.1 - 500.0 + float((w.x >> 16u) & 255u) * 0.125 - m.h;
+            sum += R / (R + 0.6 * length(x)) * smoothstep(7.0, 3.0, length(x)) * smoothstep(0.0, 6.0, rise);
         }
     }
     return exp(-0.8 * sum);

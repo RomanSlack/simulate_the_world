@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, Vec3};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
@@ -614,7 +614,7 @@ struct FrameU {
     sun_w: [f32; 4],
     sky_w: [f32; 4],
     plant_snow: [f32; 4],
-    crown_gust: [[f32; 4]; 2],
+    wind_field: stw_wind::FieldRows,
     /// x: 1 in the sun map; y: 1 the sun map exists; z: debug.
     misc: [f32; 4],
 }
@@ -678,7 +678,7 @@ fn specs() -> Vec<SpecU> {
         s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
         s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
         s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
-        s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.235, 0.22, 0.20], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
+        s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.170, 0.150, 0.130], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
     ]
 }
 
@@ -750,7 +750,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool
             module,
             entry_point: Some(if wood { "wood_fs" } else { "shoots_fs" }),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &[SURFACE_FORMAT, MOTION_FORMAT].map(|format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })),
         }),
         multiview_mask: None,
         cache: None,
@@ -889,14 +889,14 @@ impl Shoots {
         let sun = enu.transpose() * f.sun_dir;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            enu_e: v4(enu.x_axis, f.wind_response[0]),
-            enu_n: v4(enu.y_axis, f.wind_response[1]),
+            enu_e: v4(enu.x_axis, 0.0),
+            enu_n: v4(enu.y_axis, 0.0),
             enu_u: v4(enu.z_axis, 0.0),
             sun: v4(sun, f.px_angle as f32),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()],
             plant_snow: f.plant_snow,
-            crown_gust: f.crown_gust,
+            wind_field: f.wind_field,
             misc: [0.0, self.shared.sun_pipe.is_some() as u32 as f32, std::env::var("STW_NEEDLES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), 0.0],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
@@ -936,22 +936,22 @@ impl Shoots {
                     if planes.iter().any(|(n, _)| n.dot(p) < -r) {
                         continue;
                     }
-                    // Needle width one pixel or its own.
+                    // Needle width 1.2 pixels or its own.
                     let dc = (p.length() - 0.7 * r).max(0.25);
-                    let wide = sp.under[3].max(0.95 * px * dc);
+                    let wide = sp.under[3].max(1.2 * px * dc);
                     let n = (per_shoot * sp.under[3] / wide).clamp(3.0, (QUADS[QUADS.len() - 1] - 1) as f32);
                     let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0).unwrap_or(QUADS.len() - 1).max(1);
                     lists[0][b].push(InstU { chunk: [first[0] + ch.first, ch.count, QUADS[b], 0], lod: [n, full, full, 0.0], ..inst });
                 }
             } else {
-                // A quad covers about 1.5 pixels.
+                // A quad covers about 2.5 pixels.
                 let shoot_px = (0.058 * 0.030) / (px * d * px * d);
-                far(&mut lists[0][0], full * (shoot_px / 1.4).min(1.0), 0.0);
+                far(&mut lists[0][0], full * (shoot_px / 2.5).min(1.0), 0.0);
             }
         }
         if t.casts {
             // Quads of a sun map texel (25 cm) or more.
-            let edge = if d < 45.0 { 0.22 } else { 0.45 };
+            let edge = if d < 45.0 { 0.30 } else { 0.60 };
             let want = full * (0.058 * 0.030) / (edge * edge * 0.5);
             far(&mut lists[1][0], want, edge);
         }
@@ -964,7 +964,7 @@ struct ShootPass {
     bind: Option<[wgpu::BindGroup; 2]>,
 }
 
-const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }];
+const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 impl Pass for ShootPass {
     fn desc(&self) -> PassDesc {
@@ -994,7 +994,7 @@ impl Pass for ShootPass {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
             };
             let all: [&wgpu::Buffer; 4] = [frame, &sh.archs, &sh.specs, &sh.shoots];
-            [mk(wood, if self.sun { &all[..1] } else { &all[..3] }), mk(pipe, &all)]
+            [mk(wood, if self.sun { &all[..2] } else { &all[..3] }), mk(pipe, &all)]
         });
         let mut e = ctx.raster();
         e.set_vertex_buffer(0, sh.inst.slice(..));
@@ -1055,6 +1055,15 @@ mod tests {
                     assert_eq!((a.species as u32, a.variant), (s, v));
                 }
             }
+        }
+        for t in lib {
+            // The flare once grew without bound below ground on thin stems.
+            // The stem is the first tube; the next one starts at uv.y = 0 again.
+            let v = &t.arch.bark[0].vertices;
+            let ring = v.iter().take_while(|v| v.uv[1] == 0.0).count();
+            let end = v[ring..].iter().position(|v| v.uv[1] == 0.0).map_or(v.len(), |k| ring + k);
+            let foot = v[..end].iter().filter(|v| v.pos[2] < 0.0).map(|v| v.pos[0].hypot(v.pos[1])).fold(0.0, f32::max);
+            assert!(foot < 0.06 * t.arch.height_m, "{} m tree: foot {foot} m", t.arch.height_m);
         }
         assert_eq!(lib.len(), (CONIFERS.len() + 1) * PER_SPECIES as usize);
     }
