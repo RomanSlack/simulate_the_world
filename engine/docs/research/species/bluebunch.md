@@ -47,6 +47,8 @@ Agent sp-bluebunch, 2026-12-25. Form: `layers/grass/src/forms/bluebunch.rs`. Kin
 | Share of the foot outline that is living | 0.40, 0.32, 0.26, 0.22 | | | D [2] |
 
 Method for [2]: mapped polygons of one species closer than 2 cm edge to edge count as one tuft (areas taken as circles); foot radius is the circle round all its pieces. 542 quadrat years, 26 quadrats. The site (Dubois, Idaho) is drier and higher than the Wasatch foothills, so our tufts may be larger.
+Second count, read by sp-cheatgrass and not opened by me (figures of Bates and Davies 2019, [doi](https://doi.org/10.1016/j.rama.2018.07.015), 18 intact sagebrush sites in SE Oregon): POSE 29 plants per m2 and 6.3 % cover, bluebunch 5.5 per m2, all large bunchgrasses 8.0. So 12.6 POSE per m2 in the wiring below is the careful end.
+
 POSE sits slightly closer to bluebunch than chance: 28 % of it within 3 cm of a bluebunch edge, against 19 % of random points.
 
 ## Cover, height above sea, aspect
