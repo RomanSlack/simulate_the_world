@@ -89,6 +89,8 @@ struct SunBeam {
     up: DVec3,
     dir: DVec3,
     toa: [f32; 3],
+    /// The air it was made for.
+    air: AtmosphereParams,
     /// `day` is of the lifted sun, by height.
     lifted: bool,
     day: [[f32; 3]; glue::SUN_H_N],
@@ -1623,7 +1625,6 @@ impl Engine {
         self.celestial = sky_at(utc)?;
         self.utc = utc;
         self.world_t = crate::clock::to_seconds(utc);
-        self.sun_cache = None;
         Ok(())
     }
 
@@ -1632,8 +1633,11 @@ impl Engine {
     fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> SunBeam {
         if let Some(b) = self.sun_cache
             && (b.up - up).length() < 1e-4 // 640 m of flight; 1e-3 made a 1 deg sun pop every 6.4 km
-            && (b.dir - sun).length() < 1e-4
+            // 1.4 s of a real-time clock: under 0.12% in any channel above 10 degrees. Below that
+            // the setting disc changes by 1%, so every frame of a running clock gets its own sun.
+            && (b.dir - sun).length() < if sun.dot(up) > 0.17 { 1e-4 } else { 1e-6 }
             && b.toa == toa
+            && b.air == self.frame_params
         {
             return b;
         }
@@ -1649,7 +1653,7 @@ impl Engine {
         // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
         // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
         // The lifted table stays valid while the sun sinks (same elevation, any azimuth).
-        let kept = self.sun_cache.filter(|b| el < SUN_LIFT_DEG && b.lifted && b.toa == toa && (b.up - up).length() < 1e-4);
+        let kept = self.sun_cache.filter(|b| el < SUN_LIFT_DEG && b.lifted && b.toa == toa && b.air == self.frame_params && (b.up - up).length() < 1e-4);
         let day = kept.map_or_else(|| stw_atmosphere::sun_by_height(up.to_array(), lifted.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N), |b| b.day.to_vec());
         let e_ref = day[0].map(f64::from);
         let mut colour: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
@@ -1677,7 +1681,7 @@ impl Engine {
         }
         let ground = if fade > 0.0 { share[0] } else { 0.0 };
         let table = std::array::from_fn(|j| std::array::from_fn(|i| if fade > 0.0 { (share[4 * j + i] / fade).min(1.0) as f32 } else { 1.0 }));
-        let b = SunBeam { up, dir: sun, toa, lifted: el < SUN_LIFT_DEG, day: std::array::from_fn(|i| day[i]), e_ref, fade, ground, colour, share: table };
+        let b = SunBeam { up, dir: sun, toa, air: self.frame_params, lifted: el < SUN_LIFT_DEG, day: std::array::from_fn(|i| day[i]), e_ref, fade, ground, colour, share: table };
         self.sun_cache = Some(b);
         b
     }
