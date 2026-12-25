@@ -63,7 +63,7 @@ struct StandFrame
     float4 plant_snow;
     float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
     float4 crown_gust[2];
-    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z edge softness (pixels)
+    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot
     // The tree map (ADR 0090, spires.slang)
     float4 map_o;  // xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up
     float4 map_e;  // east axis; w: the anchor's height
@@ -164,6 +164,9 @@ struct Fr
     float kc_tr;  // crowns, sun transmitted to the far side (per unit normal irradiance)
 };
 
+// CPU twin: `clump_occupancy` in src/lib.rs.
+float clump_occupancy(float c) { return min(max(pow(max(c, 1e-6), 0.8), c / F.shape.y), 1.0); }
+
 // CPU twin: `surface_cover` in src/lib.rs. Cover per unit of sloped surface from the map-view
 // cover c (Boolean model: the crown count per horizontal area is kept, cos_slope = n.up,
 // floored like the fractions' ndz).
@@ -253,6 +256,7 @@ struct TreeHit
     float tint;
     float tier;   // limb tier brightness, mean 1
     float len;    // path inside every crown (m)
+    float cov;    // share of the pixel the crowns cover
 };
 
 float hash01(uint3 h) { return float(pcg3d(h).x >> 8u) * (1.0 / 16777216.0); }
@@ -260,7 +264,7 @@ float hash01(uint3 h) { return float(pcg3d(h).x >> 8u) * (1.0 / 16777216.0); }
 TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axis, float4 form, float dec, float pe, float tm, float foot)
 {
     TreeHit r;
-    r.hit = 0.0; r.s = 0.0; r.inside = 0.0; r.zrel = 0.0; r.tint = 1.0; r.tier = 1.0; r.len = 0.0;
+    r.hit = 0.0; r.s = 0.0; r.inside = 0.0; r.zrel = 0.0; r.tint = 1.0; r.tier = 1.0; r.len = 0.0; r.cov = 0.0;
     float cell = F.crowns.x;
     int sh = int(F.crowns.y);
     float an = max(dot(axis, n), 0.2);
@@ -287,7 +291,10 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     int mo = mt == m1 ? m2 : m1;
     float nt = abs(n[mt]) > 1e-3 ? n[mt] : 1e-3;
     int ns = min(int(ceil(s_end * gm / cell)) + 2, 12);
-    float rmax = form.x * CONE_R * 1.25 * 1.17;
+    // A ray stands for a pixel: crowns (and their shadows) grow by half of it and fade across it, so
+    // one narrower than a pixel keeps its mean share instead of flickering in and out.
+    float grow = min(0.5 * abs(foot), 0.6 * form.x);
+    float rmax = form.x * CONE_R * 1.25 * 1.17 + grow;
     float3 lat = cross(n, g);
     lat = lat / max(length(lat), 1e-4);
     float lat_max = rmax + 0.5 * cell * (abs(lat.x) + abs(lat.y) + abs(lat.z));
@@ -346,6 +353,12 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                 float vis_t = saturate(2.0 * tier_m / foot - 0.5);
                 float reach = 1.0 + vis_t * (0.45 * float(th.x >> 8u) * (1.0 / 16777216.0) - 0.28);
                 float R = form.x * sz * reach * (cone ? CONE_R : 1.0);
+                float hc2 = max(0.5 * (H - hb), 0.1);
+                float zn = (zc - hb) / hc2 - 1.0; // -1 base, 1 top
+                float Rt = R * (cone ? 0.5 - 0.5 * zn : sqrt(max(1.0 - zn * zn, 0.0)));
+                float cov = saturate(0.5 + 0.5 * (Rt - length(Oh + dh * sc)) / max(grow, 1e-3));
+                R += grow;
+                H += grow;
                 float sa, sb;
                 bool ok;
                 if (cone)
@@ -391,8 +404,10 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                 }
                 sa = max(sa, 0.0);
                 float in_m = ok ? max(sb - sa, 0.0) : 0.0;
-                r.len += in_m;
-                if (in_m > 0.25 && sb > best)
+                r.len += in_m * cov;
+                if (in_m > 0.0)
+                    r.cov = 1.0 - (1.0 - r.cov) * (1.0 - cov);
+                if (in_m > 0.25 && sb > best && (cov > 0.5 || r.hit < 0.5))
                 {
                     best = sb;
                     r.hit = 1.0;
@@ -401,7 +416,7 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                     r.zrel = saturate((oz + dzv * sb) / H);
                     r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
                     r.tier = 1.0 + vis_t * (0.7 * float(th.y >> 8u) * (1.0 / 16777216.0) - 0.35);
-                    if (eye)
+                    if (eye && r.cov > 0.9)
                         stop = min(stop, (i / 9 + 2) * 9);
                 }
                 if (!eye && r.len > 4.0)
@@ -433,7 +448,7 @@ float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
     for (int it = 0; it < 10; it++)
     {
         float c = 0.5 * (lo + hi);
-        float occ = F.rock.y < 0.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // on rock no clumps (ADR 0025 amendment)
+        float occ = F.rock.y < 0.5 ? 1.0 : clump_occupancy(c); // on rock no clumps (ADR 0025 amendment)
         Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
         float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
         float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
@@ -622,7 +637,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Clumps (step 3).
                     // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the
                     // trees root in the hollows and draws, not evenly over the slabs.
-                    float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    float occ_mean = clump_occupancy(cover);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -694,6 +709,24 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 r7 = 0.25 * (rel_at(px + int2(s7, 0), size) + rel_at(px - int2(s7, 0), size) + rel_at(px + int2(0, s7), size) + rel_at(px - int2(0, s7), size));
                         if (length(r7 - p) < 20.0)
                             tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0) * (1.0 - smoothstep(2.0, 3.5, foot));
+                    }
+                    if (foot > 1.0)
+                    {
+                        // Draws: forest fills the gullies and leaves the ribs between them bare. Ring of 8
+                        // taps at 120 m against the pixel; 8 m of depth is one noise standard deviation.
+                        int sd = int(clamp(120.0 / foot, 2.0, 120.0));
+                        float3 rd = float3(0.0, 0.0, 0.0);
+                        float rr = 0.0, okd = smoothstep(1.0, 1.5, foot);
+                        for (int kd = 0; kd < 8; kd++)
+                        {
+                            float ad = float(kd) * 0.7853982;
+                            float3 qd = rel_at(px + int2(round(float(sd) * float2(cos(ad), sin(ad)))), size);
+                            float dd = length(qd) / dist;
+                            okd *= smoothstep(0.88, 0.92, dd) * (1.0 - smoothstep(1.10, 1.14, dd));
+                            rd += 0.125 * qd;
+                            rr += 0.125 * dot(qd - p, qd - p);
+                        }
+                        tshift += okd * clamp(dot(up, rd - p) * (14400.0 / max(rr, 1.0)) / 8.0, -3.75, 3.75);
                     }
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
                     // the slope fade only where geology.rock has no data (outside its box)
@@ -922,7 +955,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float side_a = Rb * 2.0 * form.y * lerp(1.0, 0.5 * PI, dec_c);
                         float rv = sqrt(sqrt(side_a * side_a * (1.0 - cu * cu) + PI * PI * Rb * Rb * Rb * Rb * cu * cu) / PI);
                         TreeHit tv;
-                        tv.hit = 0.0; tv.s = 0.0; tv.inside = 0.0; tv.zrel = 0.0; tv.tint = 1.0; tv.tier = 1.0; tv.len = 0.0;
+                        tv.hit = 0.0; tv.s = 0.0; tv.inside = 0.0; tv.zrel = 0.0; tv.tint = 1.0; tv.tier = 1.0; tv.len = 0.0; tv.cov = 0.0;
                         float lit = cl > 0.02 ? 1.0 : 0.0; // sun left after the crowns on its way
                         if (pe * tm > 1e-3)
                         {
@@ -933,9 +966,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 lit = exp(-CROWN_EXT * tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tm, -foot).len);
                             }
                         }
-                        // A pixel wider than the way in from the crown's edge sees the ground beside
-                        // it too: the edge is a chord c = 2 sqrt(2 R e) deep at e metres in.
-                        float edge = tv.hit * saturate(tv.inside * tv.inside / (8.0 * Rb) / (F.crowns_v.z * foot));
+                        float edge = tv.hit * tv.cov;
                         crown_px = tv.hit;
                         // The stand's ground keeps the shadows of the whole statistical canopy. Beside a
                         // crown (not traced) half of it is taken as shaded.

@@ -37,7 +37,7 @@ pub const MAX_OCT: usize = 8;
 pub const NORMAL_SPAN_PX: f32 = 2.0;
 /// Volume crowns (ADR 0091): direct gain (matches the statistical crown mean), share of the sky
 /// and fill light left at the crown foot.
-pub const CROWN_VOLUME: [f32; 4] = [0.6, 0.35, 1.0, 0.0];
+pub const CROWN_VOLUME: [f32; 4] = [0.6, 0.35, 0.0, 0.0];
 /// Fade-in distance of the stand for every community (m): no per-tree conifer level exists
 /// yet inside it; ADR 0010 Amendment 1 puts the tree-by-tree handoff at about 1 km.
 pub const NEAR_FADE_M: [f32; 2] = [600.0, 1000.0];
@@ -213,8 +213,9 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
-/// the June mean holds the maple and oak among them).
-const NEEDLE_LIT: [f32; 3] = [0.51, 0.45, 0.20];
+/// the June mean holds the maple and oak among them). Raised with the measured needles, which are
+/// darker than the modelled ones: the product is 0.93 of the earlier one, its blue 0.7.
+const NEEDLE_LIT: [f32; 3] = [0.62, 0.65, 0.15];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
