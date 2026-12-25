@@ -97,7 +97,7 @@ Share of the bedrock in the basin, percent (D: USGS state geologic map 1:500,000
 | Canyon | km2 | Quartzite, sandstone | Carbonate | Shale, argillite | Granitic | Metamorphic |
 |---|---|---|---|---|---|---|
 | Farmington to Centerville (40.90 to 40.94) | 2 to 8 | 0 | 0 | 0 | 0 | 100 |
-| City Creek front, Red Butte (40.777) | 6.5 | 26 | 54 | 20 | 0 | 0 |
+| Dry Creek (40.777) | 6.5 | 26 | 54 | 20 | 0 | 0 |
 | Emigration (40.750) | 47 | 24 | 49 | 27 | 0 | 0 |
 | Mill Creek (40.689) | 56 | 24 | 36 | 40 | 0 | 0 |
 | Neffs (40.676) | 9.0 | 57 | 43 | 0 | 0 | 0 |
@@ -116,7 +116,28 @@ The state map puts Cambrian and Precambrian quartzite with its argillite in one 
 
 ## Wiring
 
-Follows with the code.
+Everything is in `forms/alluvial_fan.rs`, `std` only. Nothing is wired and nothing was rendered in the engine.
+
+1. `layers/geology/src/lib.rs`: `pub mod forms { pub mod alluvial_fan; }`, joined with the other rock forms.
+2. One `Fan` per canyon mouth: `seed` from the integer address of the head, `basin_ha`, `rocks` (constants per canyon), `radius_m` and `arc_deg` from `scout-talusfans` if it has them, else `radius_m(km2)` and 120. The list of 55 mouths is not in the repo; the table of canyons above has the large ones.
+3. Material: `fan.at(down, across, lidar)` in metres from the head. In the soil lane's `SoilParams`: `dry` = `fines[0]`, `tex.z` = `stone_cover`, `tex.w` = `roundness`, `lith.w` = `litter`. Stone colour: `ROCKS` weighted by `rocks`.
+4. **On lidar terrain pass `Some(height above the 20 m sigma mean)`** and add no relief. Then old channels come from the ground itself and only the fresh flows are generated. `mean` does not cover this case.
+5. Without lidar pass `None` and add `relief_m`.
+6. Far view: `fan.mean(r).bare` (dry, wet). Equal to the near mean within 3 % (tested without lidar).
+7. Boulders: for `ring` in -1 (fresh flows) and 0 up, `lane` in 0..`fan.lanes(ring)`: `track`, `levee_boulders`, `levee_boulder`; and `field_boulder(cell)` on 16 m cells. The caller drops those outside the arc. They want the block meshes of `terrain-micro/talus.rs`, rounded by `roundness`, sunk by `buried`.
+
+What the form gives against the lidar (60 fans of 3 km2, same transect method, old channels only):
+
+| | Lidar | Form |
+|---|---|---|
+| Ridge height / width, upper fan (m) | 0.29 to 0.63 / 10 to 19 | 0.55 / 11.5 |
+| Channel depth / width (m) | 0.32 to 0.64 / 7 to 12.5 | 0.55 / 10.5 |
+| Ridge spacing (m) | 33 to 38 | 34.5 |
+| Standard deviation, upper / gentle ground (m) | 0.32 to 0.56 / 0.17 | 0.33 / 0.12 |
+| Ridge height, gentle ground (m) | 0.28 | 0.31 |
+| Boulders over 0.3 m proud, per hectare | 0.1 to 2.9 | 1.9 |
+
+The form was tuned to these numbers, so the match shows that it can carry them, not that it predicts other fans.
 
 ## Sources
 
