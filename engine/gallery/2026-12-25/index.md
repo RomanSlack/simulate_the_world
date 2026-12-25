@@ -23,8 +23,8 @@
 - `valley-floor-03-vv001.jpg`: the same for vv001. Crowns nearer than about 40 m are still round.
 - `valley-floor-04-ownertele.jpg`: owner's place at 12 degrees field of view; only the strip between the grass and the trees changes.
 - `valley-floor-05-olympus-air.jpg`: check that mountain ground is untouched (0.3 % of pixels differ).
-- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `view-ridge-01-no-squares.jpg`: rock no longer ends on the borders of 38 m cells (noisy vote of four cells, soil and brush in the pockets). Live engine, RTX 4090.
+- `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
@@ -39,12 +39,7 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
-- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
-- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
-- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
-- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
 - `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
 - `conifer-b-02-sub-pixel-crowns.jpg`: live engine, L40S. Owner telephoto (top) and vv001 (bottom): crowns under a pixel count by the share they cover, gather in 120 m draws and use measured needles. Left top is the same shading with crowns from 0.7 px. The black marks on the far ridge are a fault of the merged swarm branch, there without the forest too.
