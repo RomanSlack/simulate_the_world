@@ -394,7 +394,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(r.view(SURFACE_LDR)) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dv) },
-                    wgpu::BindGroupEntry { binding: 36, resource: wgpu::BindingResource::TextureView(&dt) },
+                    wgpu::BindGroupEntry { binding: 37, resource: wgpu::BindingResource::TextureView(&dt) },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
                     wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(ms) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(mm) },
