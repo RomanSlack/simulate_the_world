@@ -140,7 +140,9 @@ fn dispatch_guard_reports_in_report_mode() {
 #[test]
 #[should_panic(expected = "over its max_dispatches")]
 fn dispatch_guard_panics_in_panic_mode() {
-    let Some(gpu) = GpuContext::for_test() else { return };
+    let Some(gpu) = GpuContext::for_test() else {
+        panic!("skipped, so without the real text: over its max_dispatches"); // should_panic fails on a return
+    };
     let mut g = FrameGraph::new(&gpu, 8);
     g.guard = GuardMode::Panic; // the debug default
     BusyPass::import_buffer(&mut g, &gpu, A, 256);
