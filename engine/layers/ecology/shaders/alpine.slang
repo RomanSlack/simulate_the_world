@@ -132,35 +132,42 @@ float alp_cut(float3 plane, float3 ns) { return smoothstep(0.16, 0.42, length(cr
 // Adds to the normal offset g; returns the albedo factor.
 float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, float fine_bend, float steep, inout float3 g)
 {
-    // each joint opens and closes along its length: drawn end to end, the sets make tartan
     float2 along = float2(bend, 1.6 * fine_bend + 0.5 * bend);
     float tone = 0.0, dark = 0.0;
-    [unroll] for (int k = 0; k < 3; ++k)
+    [unroll] for (int e = 0; e < 4; ++e)
     {
-        float m = length(A.plane[k].xyz);
-        float cut = alp_cut(A.plane[k].xyz / m, ns);
-        float x0 = A.plane[k].w + dot(A.plane[k].xyz, p);
-        [unroll] for (int e = 0; e < 4; ++e)
+        float z = e == 0 ? 0.125 : e == 1 ? 0.5 : e == 2 ? 2.0 : 6.0;
+        int turn = e == 0 ? 128 : e == 1 ? 512 : e == 2 ? 2048 : 6144;
+        int3 id = 0;
+        float most = 0.0, shift = 0.0;
+        [unroll] for (int k = 0; k < 3; ++k)
         {
-            float z = e == 0 ? 0.125 : e == 1 ? 0.5 : e == 2 ? 2.0 : 6.0;
+            float m = length(A.plane[k].xyz);
             float size = 1.0 / (m * z);
+            float cut = alp_cut(A.plane[k].xyz / m, ns);
             float keep = alp_keep(size, fp) * cut;
-            if (keep > 0.0)
+            // The other sets stop at the joints of the first and go on beside: masonry, not tartan.
+            float x = (A.plane[k].w + dot(A.plane[k].xyz, p)) * z + shift + (e < 2 ? 0.06 * bend : 0.14 * bend + 0.08 * fine_bend);
+            int i = alp_wrap(int(floor(x)), turn);
+            uint h = alp_hash(int3(i, k * 7 + e, 0), 61u);
+            float t = x - floor(x);
+            if (cut > 0.5)
             {
-                float x = x0 * z + (e < 2 ? 0.06 * bend : 0.14 * bend + 0.08 * fine_bend);
-                float id = floor(x);
-                uint h = alp_hash(int3(alp_wrap(int(id), e == 0 ? 128 : e == 1 ? 512 : e == 2 ? 2048 : 6144), k * 7 + e, 0), 61u);
-                float t = x - id;
-                float amp = keep * (e == 0 ? 0.55 : e == 1 ? 0.50 : e == 2 ? 0.34 : 0.22) * lerp(k == 2 ? 0.55 : 0.36, 1.0, steep);
-                g += A.plane[k].xyz / m * ((alp_unit(h) * 2.0 - 1.0) * amp) + alp_dir(alp_hash(int3(int(h & 0xffffu), 1, 2), 62u)) * (0.35 * amp);
-                tone += (alp_unit(h ^ 0x5bd1u) - 0.5) * 0.22 * keep;
-                float open = 0.05 + 0.10 * alp_unit(h * 31u);
-                float turn = 6.2832 * alp_unit(h * 131u);
-                float runs = smoothstep(-0.15, 0.35, dot(along, float2(cos(turn), sin(turn))));
-                float d = min(t, 1.0 - t), aa = 0.7 * fp / size;
-                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.70, 1.0, steep) * runs);
+                id[k] = i + 1;
+                if (k == 0) shift = alp_unit(h * 211u);
             }
+            most = max(most, keep);
+            float open = 0.05 + 0.10 * alp_unit(h * 31u);
+            float at = 6.2832 * alp_unit(h * 131u);
+            // each joint opens and closes along its length
+            float runs = smoothstep(-0.15, 0.35, dot(along, float2(cos(at), sin(at))));
+            float d = min(t, 1.0 - t), aa = 0.7 * fp / size;
+            dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.70, 1.0, steep) * runs);
         }
+        // every block between the joints rests at its own angle and has its own shade
+        uint b = alp_hash(id, 62u + uint(e));
+        g += alp_dir(b) * (most * (e == 0 ? 0.42 : e == 1 ? 0.40 : e == 2 ? 0.28 : 0.18) * lerp(0.45, 1.0, steep));
+        tone += (alp_unit(b * 0x5bd1u) - 0.5) * 0.34 * most;
     }
     return max(0.25, 1.0 + tone) * (1.0 - 0.72 * dark);
 }
@@ -237,12 +244,12 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     }
     // Low scrub (juniper, dwarf willow, currant) in clumps of a few metres.
     {
-        float keep = alp_keep(4.0, fp);
+        float keep = alp_keep(2.0, fp);
         if (keep > 0.0 && slab + talus < 0.995)
         {
             float tone;
             float4 c = alp_block(q, sub, 10u, 81u, ns, 0.10 + 0.30 * smoothstep(-0.2, 0.4, n13.w + 0.4 * n11.w), tone);
-            float in_ = smoothstep(0.02, 0.12, c.w + 0.10 * n7.w + 0.08 * n5.w) * keep;
+            float in_ = smoothstep(0.02, 0.12, c.w + 0.16 * n9.w - 0.05 + 0.10 * n7.w + 0.08 * n5.w) * keep;
             rho_t = lerp(rho_t, lerp(float3(0.030, 0.040, 0.018), float3(0.052, 0.066, 0.028), tone) * (1.0 + 0.4 * n5.w + 0.4 * n3.w), 0.85 * in_);
             n_t += in_ * 0.7 * (c.xyz - ns) - in_ * 0.35 * n7.xyz;
             worn *= 1.0 - in_;
@@ -269,10 +276,11 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         float iron = smoothstep(0.0, 0.45, n11.w - 0.4 * n13.w + 0.35 * n9.w);
         rho_s = lerp(float3(0.390, 0.312, 0.268), float3(0.335, 0.182, 0.112), 0.75 * iron) * body;
         // joints: three plane sets, bent a little by the 8 m and 2 m noise
-        float crack = 0.0, plate = 0.0;
+        float crack = 0.0, shift = 0.0;
+        int3 plate = 0;
         [unroll] for (int k = 0; k < 3; ++k)
         {
-            float x = A.plane[k].w + dot(A.plane[k].xyz, p) + (k == 2 ? 0.10 : 0.22) * n11.w + 0.05 * n9.w + 0.02 * n7.w;
+            float x = A.plane[k].w + dot(A.plane[k].xyz, p) + (k == 2 ? 0.10 : 0.22) * n11.w + 0.05 * n9.w + 0.02 * n7.w + shift;
             float id = floor(x);
             uint h = alp_hash(int3(int(id) & 1023, k, k == 2 ? 0 : int(floor(0.5 * n13.w + 0.5))), 31u);
             float m = length(A.plane[k].xyz);
@@ -285,10 +293,15 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             // rounded shoulders by the joint, and each plate rests at its own small tilt
             float round = (1.0 - smoothstep(0.0, 0.32, d)) * alp_keep(0.45, fp) * cut;
             n_s += A.plane[k].xyz / m * (side * 0.55 * round);
-            n_s += alp_dir(h) * (0.07 * cut * alp_keep(0.5 / m, fp));
-            plate += (alp_unit(h) - 0.5) * cut;
+            if (cut > 0.5)
+            {
+                plate[k] = (int(id) & 1023) + 1;
+                if (k == 0) shift = alp_unit(h * 211u);
+            }
         }
-        rho_s *= 1.0 + 0.20 * plate;
+        uint tile = alp_hash(plate, 32u);
+        n_s += alp_dir(tile) * (0.10 * alp_keep(1.5, fp));
+        rho_s *= 1.0 + 0.30 * (alp_unit(tile * 0x5bd1u) - 0.5) * alp_keep(3.0, fp);
         // Walls are not polished: broken, greyer, stained down the face.
         rho_s = lerp(rho_s, float3(0.205, 0.176, 0.152) * body * (1.0 + 0.25 * n11.w) + 0.35 * iron * float3(0.10, 0.03, 0.0), 0.8 * steep);
         rho_s *= alp_fracture(A, p, ns, fp, n11.w + 0.6 * n13.w, n9.w, steep, n_s);
