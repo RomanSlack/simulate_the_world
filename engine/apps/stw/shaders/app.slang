@@ -467,7 +467,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
-    if (rp.block_sun[3][3] != 0.0 && rp.scale.w < 1.5)
+    // (sky_w.w: the blocks are terrain-micro's talus, shaded by the rock material below)
+    if (rp.block_sun[3][3] != 0.0 && rp.sky_w.w < 0.5 && rp.scale.w < 1.5)
     {
         float4 stone = stone_material.Load(int3(px, 0));
         if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))

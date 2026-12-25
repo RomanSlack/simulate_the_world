@@ -32,6 +32,8 @@ pub const MATERIAL_PASS: &str = "geology.rock_material";
 /// terrain's shading normal (ADR 0028), the base under the quartzite normal (published by
 /// stw-terrain as `gpu::NORMAL`; named here so geology does not depend on the terrain crate)
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+/// Sampled copy of terrain.color: alpha is what a loose stone's face has been through (ADR 0112).
+const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
 /// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
 /// w 1 where the field has data.
@@ -291,6 +293,20 @@ impl RockField {
         let k = (cj as usize % PAGE) * PAGE + ci as usize % PAGE;
         let code = (self.cover[b as usize + k / 4] >> (8 * (k % 4))) & 255;
         (code > 0).then(|| (code - 1) as f32 / 254.0)
+    }
+
+    /// Rock share (bilinear between level-18 cell centres, bedrock only) and lithology of the cell
+    /// at finest-lattice point (i, j): what loose rock is made of and how much of it shows.
+    pub fn share_at(&self, face: u8, i: u64, j: u64) -> (f64, u8) {
+        let cell = |ci: i64, cj: i64| {
+            let c = if ci < 0 || cj < 0 { None } else { self.word(18, face as u32, ci as u32, cj as u32) };
+            c.map(decode).filter(|c| c.lith >= 2).map_or((0.0, 0), |c| (c.f as f64, c.lith))
+        };
+        let (x, y) = (i as f64 / 16384.0 - 0.5, j as f64 / 16384.0 - 0.5);
+        let (tx, ty) = (x - x.floor(), y - y.floor());
+        let (a, b) = (x.floor() as i64, y.floor() as i64);
+        let f = (cell(a, b).0 * (1.0 - tx) + cell(a + 1, b).0 * tx) * (1.0 - ty) + (cell(a, b + 1).0 * (1.0 - tx) + cell(a + 1, b + 1).0 * tx) * ty;
+        (f, cell((i >> 14) as i64, (j >> 14) as i64).1)
     }
 
     /// GPU tables: per level 0..=32 (face, pi0, pj0, npi, npj, slot_base) and the slots.
@@ -622,7 +638,7 @@ struct MaterialPass {
 
 impl Pass for MaterialPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
+        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL, SURFACE], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -641,6 +657,7 @@ impl Pass for MaterialPass {
                     wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
                     b(11, &sh.qz_seeds),
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
