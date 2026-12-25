@@ -1463,7 +1463,17 @@ impl Run {
         self.engine.finish(gpu);
         let t = self.engine.drain_timings();
         self.all_gpu.extend(t);
-        let s = self.summary();
+        let mut s = self.summary();
+        if let Some(m) = stw_render_core::memory::MemoryReport::new(&gpu.device) {
+            s["gpu_mem_mb"] = serde_json::json!({"allocated": m.allocated >> 20, "reserved": m.reserved >> 20});
+            // STW_GPU_MEM=N: the table by layer and the N largest allocations
+            if let Some(n) = std::env::var("STW_GPU_MEM").ok().and_then(|v| v.parse().ok()) {
+                eprintln!("stw: {}", m.table(n));
+            }
+            if m.over_budget() {
+                eprintln!("stw: WARNING GPU memory over budget: {} MB reserved", m.reserved >> 20);
+            }
+        }
         eprintln!("stw: summary {}", serde_json::to_string_pretty(&s).unwrap());
         if let Some(p) = &self.args.stats {
             let _ = std::fs::write(p.with_extension("summary.json"), serde_json::to_string_pretty(&s).unwrap());
@@ -1989,6 +1999,7 @@ fn half_to_f32(h: u16) -> f32 {
 
 fn headless(args: Args) -> Result<(), String> {
     let gpu = GpuContext::headless().expect("gpu");
+    stw_render_core::memory::watch_peak(&gpu.device);
     eprintln!("stw: headless on {} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
     // Replay the window's presentation pass for movies. Shot dumps use render dimensions.
     let (w, h) = if args.shots.is_empty() { args.window.unwrap_or(args.size) } else { args.size };
