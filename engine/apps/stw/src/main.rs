@@ -757,6 +757,7 @@ impl Run {
         }
         if let Some(m) = &engine.materials {
             m.set_deterministic(!args.live());
+        }
         if let Some(d) = &engine.deadwood {
             d.set_deterministic(!args.live()); // same rule as trees
         }
