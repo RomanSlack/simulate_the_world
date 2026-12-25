@@ -6,3 +6,6 @@
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `night-04-dusk-to-night.jpg`: live engine, owner pose looking to the mountains, June 26 2012, sun 5.7, 9.5 and 15.3 deg below the horizon. Before (swarm base) the camera ran out of shutter and the night was black. ADR 0108, Proposed.
+- `night-05-last-light.jpg`: the same place from sun -0.4 to -0.9 deg: the valley floor loses the sun first, the crests keep it a few minutes longer.
+- `night-06-sunset-to-night-west.jpg`: one evening towards the sunset, sun +2 to -15 deg, one exposure program.
