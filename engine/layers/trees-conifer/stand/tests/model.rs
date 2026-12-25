@@ -491,3 +491,22 @@ fn aspen_flag_is_apart_from_the_conifer_flag() {
     assert_eq!(groves > 0, stw_ecology::clones::groves_on());
     assert!(include_str!("../shaders/stand.slang").contains("max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0)"));
 }
+
+/// A community with crowns also has their reference shares, barren rock included (lidar measures
+/// single trees there). A form without shares made the cover solve draw black patches on far ridges.
+#[test]
+fn forms_and_reference_shares_go_together() {
+    use stw_trees_conifer_stand::pass::{FORM_STRIDE, forms_table};
+    let t = forms_table(&|_| false, &[], 173.0, true);
+    let comms = stw_ecology::table::communities();
+    let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap();
+    let (forms, refs) = t.split_at(n * FORM_STRIDE);
+    let per_id = refs.len() / n;
+    assert!(comms.iter().any(|c| c.nonvegetated));
+    for c in comms {
+        let id = c.id as usize;
+        assert!(forms[id * FORM_STRIDE][0] > 0.0 && forms[id * FORM_STRIDE + 1][1] > 0.0, "{}: no crown or black", c.name);
+        assert!(refs[id * per_id..(id + 1) * per_id].chunks(2).all(|r| r[0].iter().sum::<f32>() > 0.0), "{}: no reference shares", c.name);
+        assert!(!c.nonvegetated || forms[id * FORM_STRIDE][3] == 0.0, "{}: cover of its own", c.name);
+    }
+}
