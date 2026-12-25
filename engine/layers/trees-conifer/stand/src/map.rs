@@ -173,6 +173,8 @@ pub(crate) struct Site {
     pub group: f32,
     pub suit: f32,
     pub steep: f32,
+    /// Rise over run of the ground at the cell.
+    pub rise: f32,
     /// Cracks, ledges and pockets.
     pub hold: f32,
     pub noise: [f32; 2],
@@ -329,7 +331,7 @@ impl NearPlacement {
         let noise = self.noise(here);
         let suit = (0.8 * conc(7, 2.5) + 0.7 * conc(24, 9.0) + 0.35 * conc(2, 0.5) + 0.45 * ledge + 0.45 * pocket + 0.4 * shade + 0.75 * noise[0]) / 1.35 - steep;
         let hold = 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5);
-        Some(Site { cover, on_rock, needle, group, suit, steep, hold, noise, ground })
+        Some(Site { cover, on_rock, needle, group, suit, steep, rise: near.length(), hold, noise, ground })
     }
 
     fn tree(&self, g: &Ground, axes: &Axes, face: u8, origin: [u32; 2], c: [u32; 2]) -> Option<MapTree> {
