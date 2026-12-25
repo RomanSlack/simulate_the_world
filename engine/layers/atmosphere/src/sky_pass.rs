@@ -60,6 +60,22 @@ pub const AP_PIXEL_STEPS: u32 = 12;
 /// Segments of the per-pixel sky march when the camera is above the modelled atmosphere
 /// (atmosphere-0006: `sky_march_scaled` replaces the sky-view LUT there).
 pub const ORBIT_SKY_STEPS: u32 = 32;
+/// Tables are kept while nothing they depend on moved by a visible amount (`STW_SKY_HOLD=0`:
+/// rebuilt every frame). Sun, moon and up: radians per axis; the real sun takes 0.27 s to move
+/// this far. Largest change of any sky direction and channel (tests/hold.rs): 0.11% by day, 0.34%
+/// at sun -5 deg, against 0.9% for one 8-bit level near white.
+const HOLD_ANGLE: f64 = 2e-5;
+/// Camera height (m); the thinnest layer (aerosol) falls by e in about 1 km.
+const HOLD_HEIGHT_M: f64 = 1.0;
+/// Source irradiance (relative) and ground albedo (absolute).
+const HOLD_LIGHT: f64 = 1e-3;
+/// Froxels: turn of the view, in pixels at the screen's centre. More than TAA's sub-pixel turn
+/// (up to 1 px in x and y), which would otherwise rebuild them every frame of a still camera.
+/// A froxel column is 60 x 34 px at 1080p.
+const HOLD_VIEW_PX: f64 = 1.5;
+/// Longest segment (km) of the per-pixel transmittance march (`STW_AP_SEGMENT_KM`; 0: always
+/// `ap_pixel_steps` segments).
+pub const AP_SEGMENT_KM: f32 = 8.0;
 /// Workgroups of the sky-view dispatch, each writing 9 SH9 partial sums.
 const SKY_VIEW_GROUPS: u32 = SKY_VIEW_SIZE[0].div_ceil(8) * SKY_VIEW_SIZE[1].div_ceil(8);
 
@@ -129,12 +145,59 @@ pub struct SkyState {
     pub ap_pixel_steps: u32,
     /// Segments of the sky march above the atmosphere (see `ORBIT_SKY_STEPS`).
     pub orbit_sky_steps: u32,
+    /// Keep the sky-view LUT, SH9 and froxels while their inputs stand still (see `HOLD_ANGLE`).
+    pub hold: bool,
+    pub ap_segment_km: f32,
+    /// This frame's `pre_exposure` over the one in the sky-view LUT and in the froxels.
+    gain: [f32; 2],
+    /// How often the sky-view LUT with SH9, and the froxels, were built.
+    pub sky_builds: u64,
+    pub ap_builds: u64,
 }
 
 pub type SharedSkyState = Arc<Mutex<SkyState>>;
 
 pub fn shared_sky_state(lut: SharedLutState) -> SharedSkyState {
-    Arc::new(Mutex::new(SkyState { lut, frame: SkyFrameInput::default(), steps: SKY_VIEW_STEPS, sh9: true, ap_pixel_steps: AP_PIXEL_STEPS, orbit_sky_steps: ORBIT_SKY_STEPS }))
+    Arc::new(Mutex::new(SkyState {
+        lut,
+        frame: SkyFrameInput::default(),
+        steps: SKY_VIEW_STEPS,
+        sh9: true,
+        ap_pixel_steps: AP_PIXEL_STEPS,
+        orbit_sky_steps: ORBIT_SKY_STEPS,
+        hold: std::env::var("STW_SKY_HOLD").as_deref() != Ok("0"),
+        ap_segment_km: std::env::var("STW_AP_SEGMENT_KM").ok().and_then(|v| v.parse().ok()).unwrap_or(AP_SEGMENT_KM),
+        gain: [1.0; 2],
+        sky_builds: 0,
+        ap_builds: 0,
+    }))
+}
+
+/// Whether a sky table built for `a` still serves `b`, exposure apart (that is a factor).
+fn same_sky(a: &SkyFrameInput, b: &SkyFrameInput) -> bool {
+    let near = |x: DVec3, y: DVec3| (x - y).abs().max_element() <= HOLD_ANGLE;
+    let light = |x: [f64; 3], y: [f64; 3]| (0..3).all(|c| (x[c] - y[c]).abs() <= HOLD_LIGHT * x[c].abs());
+    near(a.up, b.up)
+        && near(a.sun_dir, b.sun_dir)
+        && (a.height_m - b.height_m).abs() <= HOLD_HEIGHT_M
+        && light(a.solar_irradiance, b.solar_irradiance)
+        && (0..3).all(|c| f64::from((a.ground_albedo[c] - b.ground_albedo[c]).abs()) <= HOLD_LIGHT)
+        && match (a.twilight, b.twilight) {
+            (None, None) => true,
+            (Some((da, ea)), Some((db, eb))) => near(da, db) && light(ea, eb),
+            _ => false,
+        }
+        && (0.5..=2.0).contains(&(b.pre_exposure / a.pre_exposure))
+}
+
+/// Whether the view rays at the screen's corners turned by no more than `HOLD_VIEW_PX`.
+fn same_view(a: &SkyFrameInput, b: &SkyFrameInput) -> bool {
+    let (ia, ib) = (a.view_proj.inverse(), b.view_proj.inverse());
+    let ray = |m: &DMat4, x: f64, y: f64| m.project_point3(DVec3::new(x, y, 1.0)).normalize();
+    let px = (ray(&ib, 0.0, 2.0 / b.height as f64) - ray(&ib, 0.0, 0.0)).length();
+    [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
+        .iter()
+        .all(|&(x, y)| (ray(&ia, x, y) - ray(&ib, x, y)).length() <= HOLD_VIEW_PX * px)
 }
 
 /// GPU layout of `SkyFrame` in shaders/atmosphere_frame.slang.
@@ -150,7 +213,8 @@ pub struct SkyFrameGpu {
     pub twilight: [[f32; 4]; 4],
     pub albedo: [f32; 4],
     /// x: camera height above the local ground (km), not clamped; y: segments of the
-    /// per-pixel aerial-perspective march; z: segments of the sky march above the atmosphere.
+    /// per-pixel aerial-perspective march; z: segments of the sky march above the atmosphere;
+    /// w: `pre_exposure` over the sky-view LUT's (`albedo` w: over the froxels').
     pub cam: [f32; 4],
     /// xy: render size; z: sky-view samples; w: 1 = accumulate SH9.
     pub size: [u32; 4],
@@ -180,6 +244,11 @@ impl SkyFrameGpu {
         } else {
             (-1.0, -1.0)
         };
+        let mut twilight = f.twilight.map_or([[0.; 4]; 4], |(dir, e)| {
+            let horizontal = (dir - up * up.dot(dir)).try_normalize().unwrap_or(east);
+            [v4(dir, dir.dot(up)), v4(DVec3::from_array(e) * s, 1.), v4(horizontal, 0.), v4(up.cross(horizontal), 0.)]
+        });
+        twilight[2][3] = st.ap_segment_km;
         Self {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             up: v4(up, h_km),
@@ -187,12 +256,9 @@ impl SkyFrameGpu {
             north: v4(north, v),
             sun: v4(sun, sun.dot(up)),
             solar: [(f.solar_irradiance[0] * s) as f32, (f.solar_irradiance[1] * s) as f32, (f.solar_irradiance[2] * s) as f32, s as f32],
-            twilight: f.twilight.map_or([[0.; 4]; 4], |(dir, e)| {
-                let horizontal = (dir - up * up.dot(dir)).try_normalize().unwrap_or(east);
-                [v4(dir, dir.dot(up)), v4(DVec3::from_array(e) * s, 1.), v4(horizontal, 0.), v4(up.cross(horizontal), 0.)]
-            }),
-            albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
-            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, 0.0],
+            twilight,
+            albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], st.gain[1]],
+            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, st.gain[0]],
             size: [f.width, f.height, st.steps, st.sh9 as u32],
         }
     }
@@ -240,6 +306,10 @@ pub struct SkyViewPass {
     sh_partials: wgpu::Buffer,
     sampler: wgpu::Sampler,
     bind: Option<(u64, [wgpu::BindGroup; 3])>,
+    /// (LUT rebuilds, graph generation, sky-view samples, SH9 on) of the last build.
+    built: Option<(u64, u64, u32, bool)>,
+    /// The frames the sky-view LUT and the froxels were built for.
+    held: [SkyFrameInput; 2],
 }
 
 /// Pass `atmosphere.composite`: two full-screen triangles over `color.hdr`. The first
@@ -364,7 +434,7 @@ pub fn sky_passes(gpu: &GpuContext, state: SharedSkyState) -> (SkyViewPass, Comp
         wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
     );
     (
-        SkyViewPass { state, pipeline, sh9_pipeline, ap_pipeline, sh_partials, sampler: lut_sampler(gpu), bind: None },
+        SkyViewPass { state, pipeline, sh9_pipeline, ap_pipeline, sh_partials, sampler: lut_sampler(gpu), bind: None, built: None, held: [SkyFrameInput::default(); 2] },
         CompositePass { mul, add, layout, bind: None },
     )
 }
@@ -375,18 +445,35 @@ impl Pass for SkyViewPass {
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
-        let st = self.state.lock().unwrap();
-        let params = st.lut.lock().unwrap().params;
+        let mut st = self.state.lock().unwrap();
+        // `atmosphere.lut` ran before this pass: its count changes with the parameters.
+        let (params, recomputes) = { let l = st.lut.lock().unwrap(); (l.params, l.recomputes) };
         let top_h = params.top_altitude_m as f64 - params.ground_altitude_m as f64;
         let sh9 = st.sh9;
+        let key = Some((recomputes, ctx.generation, st.steps, sh9));
+        let kept = st.hold && self.built == key;
+        let keep_sky = kept && same_sky(&self.held[0], &st.frame);
+        let keep_ap = kept && same_sky(&self.held[1], &st.frame) && same_view(&self.held[1], &st.frame);
+        self.built = key;
+        if !keep_sky {
+            self.held[0] = st.frame;
+            st.sky_builds += 1;
+        }
+        if !keep_ap {
+            self.held[1] = st.frame;
+            st.ap_builds += 1;
+        }
+        st.gain = self.held.map(|h| (st.frame.pre_exposure / h.pre_exposure) as f32);
         let frame = SkyFrameGpu::new(&st.frame, top_h, &st);
         drop(st);
         let q = &ctx.gpu.queue;
-        q.write_buffer(
-            ctx.resources.buffer(ATMO_PARAMS),
-            0,
-            bytemuck::bytes_of(&AtmosphereGpu::new(&params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS)),
-        );
+        if !kept {
+            q.write_buffer(
+                ctx.resources.buffer(ATMO_PARAMS),
+                0,
+                bytemuck::bytes_of(&AtmosphereGpu::new(&params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS)),
+            );
+        }
         q.write_buffer(ctx.resources.buffer(ATMO_FRAME), 0, bytemuck::bytes_of(&frame));
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let res = ctx.resources;
@@ -443,18 +530,25 @@ impl Pass for SkyViewPass {
             self.bind = Some((ctx.generation, [bg, bs, ba]));
         }
         let [bg, bs, ba] = &self.bind.as_ref().unwrap().1;
-        let mut c = ctx.compute();
-        c.set_pipeline(&self.pipeline);
-        c.set_bind_group(0, bg, &[]);
-        c.dispatch_workgroups(SKY_VIEW_SIZE[0].div_ceil(8), SKY_VIEW_SIZE[1].div_ceil(8), 1);
-        if sh9 {
-            c.set_pipeline(&self.sh9_pipeline);
-            c.set_bind_group(0, bs, &[]);
-            c.dispatch_workgroups(1, 1, 1);
+        if keep_sky && keep_ap {
+            return;
         }
-        c.set_pipeline(&self.ap_pipeline);
-        c.set_bind_group(0, ba, &[]);
-        c.dispatch_workgroups(AP_SIZE.div_ceil(8), AP_SIZE.div_ceil(8), 1);
+        let mut c = ctx.compute();
+        if !keep_sky {
+            c.set_pipeline(&self.pipeline);
+            c.set_bind_group(0, bg, &[]);
+            c.dispatch_workgroups(SKY_VIEW_SIZE[0].div_ceil(8), SKY_VIEW_SIZE[1].div_ceil(8), 1);
+            if sh9 {
+                c.set_pipeline(&self.sh9_pipeline);
+                c.set_bind_group(0, bs, &[]);
+                c.dispatch_workgroups(1, 1, 1);
+            }
+        }
+        if !keep_ap {
+            c.set_pipeline(&self.ap_pipeline);
+            c.set_bind_group(0, ba, &[]);
+            c.dispatch_workgroups(AP_SIZE.div_ceil(8), AP_SIZE.div_ceil(8), 1);
+        }
     }
 }
 

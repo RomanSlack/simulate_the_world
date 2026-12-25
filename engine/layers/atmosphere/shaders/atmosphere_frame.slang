@@ -30,10 +30,10 @@ struct SkyFrame
     float4 solar;           // rgb: TOA solar irradiance (W m^-2) times lut_scale; w: lut_scale (= pre_exposure)
     float4 twilightDir;
     float4 twilightLight;
-    float4 twilightEast;
+    float4 twilightEast;    // w: longest segment (km) of the per-pixel transmittance march, 0 = always cam.y segments
     float4 twilightNorth;
-    float4 albedo;          // rgb: regional mean ground albedo (ADR 0016)
-    float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere
+    float4 albedo;          // rgb: regional mean ground albedo (ADR 0016); w: lut_scale over the one the froxels were built with
+    float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere; w: lut_scale over the one the sky-view LUT was built with
     uint4 size;             // xy: render size; z: sky-view ray samples; w: 1 = compute the SH9 sums
 };
 
@@ -201,15 +201,16 @@ float3 ap_piece_column(float dt, float h0, float h1, float3 c0, float3 c1)
 // every piece (ap_piece_column). End-point interpolation of the densities (the method up
 // to atmosphere-0005) put a 625 km grazing transmittance from 90 km 2.1% off with the
 // layered profile, whose 2 km aerosol mixing layer and ozone layer it cannot see.
-float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
+// `cubic` false: uniform segments.
+float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n, bool cubic = true)
 {
     if (!clip_to_atmosphere(dir, t0, t1))
         return float3(1.0, 1.0, 1.0);
-    n = max(n, 2u);
+    n = max(n, 1u);
     float h = atmo_frame.cam.x;
     float r_mu = (atmo.radii.x + h) * dot(dir, atmo_frame.up.xyz);
     float t_low = clamp(-r_mu, t0, t1);
-    bool dense_here = t_low <= t0 || t_low >= t1;
+    bool dense_here = cubic && (t_low <= t0 || t_low >= t1);
     uint na = t_low >= t1 ? n : 0;
     float ta = t0;
     float ha = height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t0));
@@ -237,35 +238,50 @@ float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
     return exp(-(atmo.rayleigh.xyz * col.x + atmo.mie_ext.xyz * col.y + atmo.ozone.xyz * col.z));
 }
 
-// Froxel lookup at screen `uv` and distance d_km: in-scatter (x TOA x lut_scale) and
-// transmittance from the camera, the froxel volume up to AP_RANGE_KM.
-void ap_froxel(float2 uv, float d_km, out float3 l, out float3 t)
+// Froxel coordinate of screen `uv` at distance d_km, and the weight of the air before the first
+// slice (125 m): linear in distance (d / 125 m = s^2) towards no atmosphere at the camera.
+// Linear in s put 25x the in-scatter at 0.2 m.
+float3 ap_froxel_coord(float2 uv, float d_km, out float f)
 {
     float s = AP_SLICES * sqrt(clamp(d_km / AP_RANGE_KM, 0.0, 1.0));
-    float3 c = float3(uv, (max(s, 1.0) - 0.5) / AP_SLICES);
-    float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
-    float3 ph_m = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(normalize(wp.xyz / wp.w), atmo_frame.sun.xyz));
+    f = min(s * s, 1.0);
+    return float3(uv, (max(s, 1.0) - 0.5) / AP_SLICES);
+}
+
+// Froxel lookup at screen `uv`, whose view ray is `dir`, and distance d_km: in-scatter (x TOA x
+// lut_scale), up to AP_RANGE_KM.
+float3 ap_froxel_inscatter(float2 uv, float3 dir, float d_km)
+{
+    float f;
+    float3 c = ap_froxel_coord(uv, d_km, f);
+    float3 ph_m = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, atmo_frame.sun.xyz));
     // c.z stays half a texel inside each block, so the two never mix.
-    l = atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z), 0.0).rgb
+    float3 l = atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z), 0.0).rgb
         + ph_m * atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z + 0.5), 0.0).rgb;
-    t = atmo_ap_transmittance.SampleLevel(atmo_sampler, c, 0.0).rgb;
-    if (s < 1.0)
-    {
-        // Below the first slice (125 m): linear in distance (d / 125 m = s^2) towards no
-        // atmosphere at the camera. Linear in s put 25x the in-scatter at 0.2 m.
-        float f = s * s;
-        l *= f;
-        t = lerp(float3(1.0, 1.0, 1.0), t, f);
-    }
+    return l * (f * atmo_frame.albedo.w);
+}
+
+// The same with the froxels' transmittance from the camera.
+void ap_froxel(float2 uv, float d_km, out float3 l, out float3 t)
+{
+    float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
+    l = ap_froxel_inscatter(uv, normalize(wp.xyz / wp.w), d_km);
+    float f;
+    float3 c = ap_froxel_coord(uv, d_km, f);
+    t = lerp(float3(1.0, 1.0, 1.0), atmo_ap_transmittance.SampleLevel(atmo_sampler, c, 0.0).rgb, f);
 }
 
 // Transmittance between the camera and the point at distance d_km along `dir`: a
-// per-pixel march (atmo_frame.cam.y segments). Not from the froxels: their 1.9 deg
+// per-pixel march (atmo_frame.cam.y segments; nearer than twilightEast.w km times that, uniform
+// ones of at most twilightEast.w km: over 8 km height is linear to within d^2 / 8R = 1.3 m, and
+// the largest error to 130 km is below that of 12 cubic ones, 0.66% against 1.5%). Not from the froxels: their 1.9 deg
 // columns are interpolated across the horizon, where one column runs underground, which
 // put a horizontal 20 km transmittance 2.9% high.
 float3 aerial_transmittance(float3 dir, float d_km)
 {
-    return ap_transmittance_march(dir, 0.0, d_km, uint(atmo_frame.cam.y));
+    float km = atmo_frame.twilightEast.w;
+    bool cubic = d_km > km * atmo_frame.cam.y;
+    return ap_transmittance_march(dir, 0.0, d_km, uint(cubic ? atmo_frame.cam.y : ceil(d_km / km)), cubic);
 }
 
 // Camera heights (km) between which the in-scatter moves from the froxels to a per-pixel
@@ -286,10 +302,11 @@ float3 aerial_inscatter_scaled(float2 uv, float3 dir, float d_km)
     float3 l = float3(0.0, 0.0, 0.0);
     if (w_march < 1.0)
     {
-        float3 t;
-        ap_froxel(uv, d_km, l, t);
+        l = ap_froxel_inscatter(uv, dir, d_km);
         if (d_km > AP_RANGE_KM)
         {
+            float f;
+            float3 t = atmo_ap_transmittance.SampleLevel(atmo_sampler, ap_froxel_coord(uv, d_km, f), 0.0).rgb;
             float3 lf = float3(0.0, 0.0, 0.0);
             float3 thr = float3(1.0, 1.0, 1.0);
             float3 thr_dm = float3(1.0, 1.0, 1.0);
@@ -396,7 +413,7 @@ float3 sky_radiance_scaled(float3 dir)
     float3 sky = sky_pair(dir,atmo_frame.sun.xyz,atmo_frame.east.xyz,atmo_frame.north.xyz,0.);
     if (atmo_frame.twilightLight.w > 0.)
         sky += sky_pair(dir,atmo_frame.twilightDir.xyz,atmo_frame.twilightEast.xyz,atmo_frame.twilightNorth.xyz,2.);
-    return sky;
+    return sky * atmo_frame.cam.w;
 }
 
 // Radiance (W m^-2 sr^-1 per Rec.709 channel) arriving at the camera from `dir`: sky

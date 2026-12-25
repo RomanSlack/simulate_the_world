@@ -322,6 +322,7 @@ fn timing(frames: usize) {
     let (w, h) = (1920, 1080);
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, w, h);
+    sky.lock().unwrap().hold = false;
     const BUSY: ResourceId = ResourceId::Shared("bench.busy");
     BusyPass::import_buffer(&mut g, &gpu, BUSY, 1 << 20);
     // About 1 to 2 ms of ALU work per frame keeps the GPU in P0 between the timed passes.
@@ -541,6 +542,7 @@ fn dive(path: &Path, quick: bool, render_dir: Option<PathBuf>) {
     let (w, h) = if rendering { (960, 540) } else { (1920, 1080) };
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, w, h);
+    sky.lock().unwrap().hold = false; // the cost of a build, not of a kept table
     register_pass(&mut g, Box::new(BenchGround::new(&gpu, sky.clone())));
     let n_poses = if quick || rendering { 8 } else { 24 };
     let (name, poses) = dive_poses(path, n_poses, p.ground_altitude_m as f64, w as f64 / h as f64);
