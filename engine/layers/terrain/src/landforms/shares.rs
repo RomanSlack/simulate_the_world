@@ -9,12 +9,15 @@
 //! Needs only `std`: `rustc --edition 2024 -O --test shares.rs`.
 
 /// What the ground is made into, first come first served. Creep takes what is left.
-const SHEET: [&str; 15] = [
-    "playa", "dunes", "ledges", "slabs", "tors", "taluscones", "scree", "landslides", "moraines",
-    "benches", "fans", "rivers", "cirques", "nivation", "creep",
+/// Measured with 21 lanes; springs, flatirons, badlands, karst, rockglaciers, deltas, pediments,
+/// troughs, faults and falls are placed by reasoning only.
+const SHEET: [&str; 24] = [
+    "playa", "dunes", "springs", "ledges", "slabs", "flatirons", "badlands", "karst", "tors", "rockglaciers",
+    "taluscones", "scree", "debrisflows", "landslides", "moraines", "deltas", "benches", "pediments", "fans",
+    "rivers", "troughs", "cirques", "nivation", "creep",
 ];
 /// What is cut into it or stands out of it.
-const CUT: [&str; 5] = ["crests", "chutes", "washes", "ribs", "gullies"];
+const CUT: [&str; 7] = ["faults", "falls", "crests", "chutes", "washes", "ribs", "gullies"];
 /// Loose ground that water sinks into: no gullies there.
 const DRY: [&str; 2] = ["taluscones", "scree"];
 

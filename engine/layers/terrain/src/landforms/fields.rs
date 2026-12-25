@@ -379,10 +379,14 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
                 [(a, b, 0.5625f32), (a1, b, 0.1875), (a, b1, 0.1875), (a1, b1, 0.0625)]
             };
             let cliff: f32 = four(x + 2 * pad, y + 2 * pad).iter().map(|&(a, b, w)| cl[b * nc + a] * w).sum();
-            // Without a map: rock from slope alone, of no known kind (estimate).
-            let guess = 0.6 * smooth(0.7, 1.2, slope);
+            // Outside the rock field: from slope and unit, fitted to that field in three windows
+            // (docs/research/landforms/fields.md).
+            let guess = |u: Option<Ground>| match u {
+                Some(Ground::Quartzite | Ground::Granite | Ground::Limestone | Ground::Shale) | None => 0.65 * smooth(0.5, 1.1, slope),
+                _ => 0.15 * smooth(0.6, 1.0, slope),
+            };
             let four_r = four(x + 2, y + 2);
-            let rock: f32 = four_r.iter().map(|&(a, b, w)| rk[b * nr + a].map_or(guess, |r| r.0) * w).sum();
+            let rock: f32 = four_r.iter().map(|&(a, b, w)| { let k = b * nr + a; rk[k].map_or_else(|| guess(unit[k]), |r| r.0) * w }).sum();
             let q = four_r[0].1 * nr + four_r[0].0;
             // no map at all: limestone and sandstone make most of these ranges (estimate)
             let mapped = unit[q].or(rk[q].map(|r| bedrock(r.1))).unwrap_or(if slope > 0.35 { Ground::Limestone } else { Ground::Alluvium });
