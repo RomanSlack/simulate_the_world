@@ -656,6 +656,29 @@ mod mapping_tests {
         }
     }
 
+    /// Crossing a height step the two maps differ in width. The same ground keeps its shadow; ground
+    /// the smaller old map did not hold reads its outermost texel, which the edge fade makes clear sky.
+    #[test]
+    fn fade_remap_between_two_map_widths() {
+        let cam = DVec3::new(-1_800_000.0, -4_470_000.0, 4_140_000.0);
+        let sun = DVec3::new(-0.5, -0.6, 0.62).normalize();
+        let (small, wide) = (lattice(cam, HALF_M, sun), lattice(cam, 2.0 * HALF_M, sun));
+        let uv = |m: &SunMapping, p: DVec3| [m.axis_u, m.axis_v].map(|x| (p - m.centre).dot(x) / (2.0 * m.half_m) + 0.5);
+        for (prev, next) in [(&small, &wide), (&wide, &small)] {
+            let rows = remap(prev, next, cam);
+            for (a, b) in [(0.0, 0.0), (0.4, -0.7), (-0.9, 0.9)] {
+                let p = cam + (next.axis_u * a + next.axis_v * b) * next.half_m;
+                let (q, want) = (uv(next, p), uv(prev, p));
+                for (row, w) in rows.iter().zip(want) {
+                    assert!((row[0] * q[0] + row[1] * q[1] + row[2] - w).abs() * f64::from(SIZE) < 1e-3);
+                }
+            }
+        }
+        let src = include_str!("../shaders/shadow.slang");
+        assert!(src.contains("float w = smoothstep(0.0, 0.125 * float(n), float(min(d.x, d.y)));"));
+        assert!(src.contains("return lerp(1.0, tr, w * sf.zr.z);"));
+    }
+
     #[test]
     fn changing_sun_preserves_local_anchor_phase() {
         let pivot = DVec3::new(0.0, 0.0, 388.0 * 16384.0);
