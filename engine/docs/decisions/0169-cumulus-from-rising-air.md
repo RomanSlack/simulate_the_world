@@ -37,7 +37,7 @@ View march, sun march, cloud shadows and sky light all read the same function.
 - The calibration offsets were fitted to the four-octave field. The plume field uses them for its group threshold, which is an approximation.
 - **State on 2026-12-25: off by default.** In blind reviews against ADR 0098 it lost at the owner pose and looking up, and won at low sun by a small margin. The faults are the outline of each plume showing as a dark oval on the base, and strong plumes standing alone as closed towers.
 - Cover is right at 0.05 and 0.12 (0.048 and 0.133) and too high at 0.3 and 0.6 (0.388 and 0.769), which breaks the first limit below.
-- March cost, flicker over 30 frames and the mean cover from orbit are not measured.
+- Cost: about 1.3 times the puffs at the owner pose in one pair on a shared RTX 3090 (8.4 against 6.4 ms), an indication only. Flicker over 30 frames and the mean cover from orbit are not measured.
 - The trials are in the layer's `experiments.jsonl`, t0 to t5.
 
 ## How we would know we were wrong
