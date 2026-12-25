@@ -1015,6 +1015,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float stem_up = 0.0;
     float3 stem_out = float3(0.0);
     bool broad = forest && (shrub || nl == 14u);
+    float partial_keep = 1.0;
     if (forest)
     {
         base = c.pos.xyz - up * .028;
@@ -1037,12 +1038,15 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
             float3 axis = ea * cos(az) + no * sin(az);
             float spread = sqrt(hashf(h0.z));
             float dried = hashf(ch.w);
+            // Broad leaves die back before winter.
+            float lush = 1.0 - smoothstep(.0, .02, fr.snow.x);
             if (forb == 0u)
             {
                 // Balsamroot type: a rosette of large soft leaves on long petioles, half dry by
                 // late June. Leaves 12 to 26 cm (USDA Plant Guide BASA3: blades to 30 cm).
                 twig = false;
-                if (blade >= 9u + (ch.x & 7u)) return o;
+                if (blade >= 9u + (ch.x & 7u) || lush <= 0.0) return o;
+                partial_keep = lush;
                 len = (.12 + .14*r4) * hs;
                 w = len * (.24 + .10*r6);
                 lean0 = .25 + .75*r5;
@@ -1056,6 +1060,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
                 // Branched stems: 1 a leafy herb (penstemon, phlox, buckwheat stature),
                 // 2 a low silver mat of fringed sage or a sagebrush seedling.
                 bool mat = forb == 2u;
+                if (!mat && !twig) partial_keep = lush; // only its dry stems stand through winter
                 float tall = (mat ? .05 + .09*hashf(h0.y) : .13 + .20*hashf(h0.y)) * hs;
                 stem_up = tall;
                 stem_out = (mat ? .13 : .11) * spread * hs * axis;
@@ -1334,6 +1339,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
     float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
     o.aa = legacy ? 2.0 : (culm || sage) ? 1.0 : width / wg;
+    if (!legacy) o.aa *= partial_keep * smoothstep(.12, .45, length(pc)); // nothing hangs in front of the lens
     if (sage)
     {
         float d = length(to_local(c.pos.xyz).xy);
