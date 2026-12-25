@@ -204,7 +204,6 @@ mod tests {
     use super::*;
     #[cfg(feature = "in_crate")]
     use super::super::site::stats;
-    use super::site::stats;
 
     /// Mean of the ledges over the level-18 cell of `s`, on the true coarse surface.
     fn cell_mean(s: &Site, at: impl Fn(&Site) -> Site) -> f32 {

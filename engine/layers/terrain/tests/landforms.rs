@@ -88,24 +88,31 @@ fn relief_keeps_the_mean_and_pages_join() {
     let Some(t) = open() else { return };
     let r = steep(&t);
     let g = Generator { name: "lumps", raw: lumps, weight: |_| 0.7 };
-    let (a, b) = (bake(&t, r, &[], "zero"), bake(&t, r, &[&g], "lumps"));
+    // `b` against `flat` is the relief alone: both take the same share of the plain noise away. `a` is today.
+    let still = Generator { name: "flat", raw: |_, _| 0.0, weight: g.weight };
+    let (a, flat, b) = (bake(&t, r, &[], "zero"), bake(&t, r, &[&still], "flat"), bake(&t, r, &[&g], "lumps"));
     let key = |level: u8, x: u32, y: u32| PageKey { level, face: r.face, pi: (r.pi << (level - BASE)) + x, pj: (r.pj << (level - BASE)) + y };
     let (p, q) = (a.get(key(FINEST, 8, 8)).unwrap(), b.get(key(FINEST, 8, 8)).unwrap());
     let moved = (0..4096).map(|c| (q.h_at(2 + c % 64, 2 + c / 64) - p.h_at(2 + c % 64, 2 + c / 64)).abs()).fold(0.0, f64::max);
     eprintln!("relief up to {moved:.2} m");
     assert!(moved > 0.3, "the relief does not arrive");
     // Every level-18 cell, on the finished pages of every level: the relief does not move its mean.
+    // Taking noise away does (`noise`): the plain octaves are not free of a mean, and today's surface has them.
     // The second number is the distance to the measured level-18 height, today and with relief.
     for level in BASE..=FINEST {
-        let (mut worst, mut off) = (0.0f64, [0.0f64; 2]);
+        let (mut worst, mut off, mut inside, mut noise) = (0.0f64, [0.0f64; 2], 0.0f64, 0.0f64);
+        let mut place = (0, 0);
         for c in 0..32 * 32 {
             let (x, y) = (c % 32, c / 32);
-            let m = [&a, &b].map(|s| cell_mean(s, r, level, x, y));
+            let m = [&a, &b, &flat].map(|s| cell_mean(s, r, level, x, y));
             let data = cell_mean(&t.store, r, 18, x, y);
-            worst = worst.max((m[1] - m[0]).abs());
+            let d = (m[1] - m[2]).abs();
+            noise = noise.max((m[2] - m[0]).abs());
+            if d > worst { (worst, place) = (d, (x, y)); }
+            if (4..28).contains(&x) && (4..28).contains(&y) { inside = inside.max(d); }
             off = [0, 1].map(|k| off[k].max((m[k] - data).abs()));
         }
-        eprintln!("level {level}: mean moved by {worst:.4} m at most; off the data {:.3} m today, {:.3} m with relief", off[0], off[1]);
+        eprintln!("level {level}: mean moved by {worst:.4} m at most, in cell {place:?} of 32; {inside:.4} m inside the rim; noise taken away moves it by {noise:.4} m; off the data {:.3} m today, {:.3} m with relief", off[0], off[1]);
         assert!(worst < 0.03, "level {level}: mean moved by {worst} m");
         assert!(off[1] < off[0] + 0.03);
     }
