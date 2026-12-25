@@ -23,6 +23,7 @@
 
 pub mod near;
 pub mod pass;
+pub mod thicket;
 
 pub use pass::{PASS_NAME, SHRUBS_SURFACE, ShrubFrameInput, Shrubs};
 

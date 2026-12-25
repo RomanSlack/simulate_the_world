@@ -98,10 +98,10 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
-fn noise_cdf(z: f32) -> f32 {
+pub(crate) fn noise_cdf(z: f32) -> f32 {
     0.5 * ((0.851 * z).tanh() + 1.0)
 }
-fn phi_inv(p: f32) -> f32 {
+pub(crate) fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
 }
 
@@ -249,13 +249,18 @@ impl NearPlacement {
             let tshift = if site.sage { 0.0 } else { tshift };
             let base = q - (q - g).dot(n) * n;
             let lp = LatticePoint3::from_metres(base.to_array());
-            let z: f32 = oct.iter().map(|(w, a, sd)| a * gnoise3(&lp, *w, sd).v).sum::<f32>() / GNOISE3_RMS / var_all.sqrt();
             let zt = if site.occ_mean < 0.999 { phi_inv(1.0 - site.occ_mean) - tshift } else { -10.0 };
-            let pp = noise_cdf((z - zt) / EDGE_HALF_WIDTH);
+            let (depth, edge) = if thicket::on() && zt > -9.0 {
+                (thicket::field(&lp, &oct, seed, 0.0, zt), 1.0)
+            } else {
+                let z: f32 = oct.iter().map(|(w, a, sd)| a * gnoise3(&lp, *w, sd).v).sum::<f32>() / GNOISE3_RMS / var_all.sqrt();
+                (z - zt, EDGE_HALF_WIDTH)
+            };
+            let pp = noise_cdf(depth / edge);
             if u24(hs[0]) >= pp * site.keep {
                 return None;
             }
-            let cr = Crown::of(c, hs, h2, seed, &site, pp, if site.occ_mean < 0.999 { z - zt } else { f32::INFINITY });
+            let cr = Crown::of(c, hs, h2, seed, &site, pp, if site.occ_mean < 0.999 { depth } else { f32::INFINITY });
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
             Some((

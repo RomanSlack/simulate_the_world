@@ -62,7 +62,7 @@ struct ShrubFrame
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
     float4 limits;          // gap ratio min, max; cured share of the grass; free
-    float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
+    float4 rock;            // x 1 reads geology.rock, y snow depth, z unused, w 1 thickets from thicket.slang
     float4 plant_snow;
     float4 rock_ends[9];
     uint4 oct[MAX_OCT];
@@ -274,6 +274,8 @@ float4 patch_noise(LatticePoint3 lp, float foot, out float keep2)
     return float4(z, gz * 256.0) * norm;
 }
 
+#include "thicket.slang"
+
 // Share of the ground whose woody canopy is this layer's in the foothill zone (the resolve
 // keeps the conifer stand off it): conifer groves are the high tail of 32 to 128 m noise, as
 // large as the lidar's over-6 m share of the woody canopy. CPU twin: `shrub_owns` in src/lib.rs.
@@ -306,6 +308,15 @@ LatticePoint3 lattice_at(float3 prel);
 Patch patch_at(float3 q, float foot, float zt)
 {
     Patch pa;
+    if (F.rock.w > 0.5)
+    {
+        float4 t = thicket_field(lattice_at(q), foot, zt);
+        pa.zn = t.x + zt;
+        pa.gzn = t.yzw;
+        pa.zt = zt;
+        pa.spread = 1.0;
+        return pa;
+    }
     float keep2;
     float4 z = patch_noise(lattice_at(q), foot, keep2);
     float fw = 0.5 * length(z.yzw) * foot;
@@ -737,12 +748,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     lp.sub = u3 - ui;
                     if (occ_mean < 0.999)
                     {
-                        float keep2;
-                        float4 zz = patch_noise(lp, foot, keep2);
-                        pa.zn = zz.x;
-                        pa.gzn = zz.yzw;
-                        float fw = 0.5 * length(pa.gzn) * foot;
-                        pa.spread = sqrt(max(1.0 - keep2, 0.0) + fw * fw + F.clump.x * F.clump.x * keep2);
+                        pa = patch_at(p, foot, pa.zt);
                     }
                     float occ = patch_prob(pa, float3(0.0, 0.0, 0.0));
                     float thp = saturate(thicket / max(wsum, 1e-3));
@@ -805,11 +811,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         float L_sh = min(hshadow * sqrt(max(1.0 - cos_s * cos_s, 0.0)) / max(cos_s, 0.1), 60.0);
                         if (L_sh > 0.5 * foot)
                         {
-                            float keep2s;
-                            float4 z2 = patch_noise(lattice_at(p + sdir * L_sh), foot, keep2s);
-                            float fw2 = 0.5 * length(z2.yzw) * foot;
-                            float sp2 = sqrt(max(1.0 - keep2s, 0.0) + fw2 * fw2 + F.clump.x * F.clump.x * keep2s);
-                            float occ2 = noise_cdf((z2.x - pa.zt) / sp2);
+                            float occ2 = patch_prob(patch_at(p + sdir * L_sh, foot, pa.zt), float3(0.0, 0.0, 0.0));
                             gsun = min(gsun, 1.0 - occ2 * c_in);
                         }
                     }

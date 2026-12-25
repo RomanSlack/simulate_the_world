@@ -213,6 +213,7 @@ impl FrameSource {
         u.shelter = f.shelter;
         u.wind_field = f.wind_field;
         u.rock[1] = f.snow_depth_m;
+        u.rock[3] = crate::thicket::on() as u32 as f32;
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
         u.camera = [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32];
