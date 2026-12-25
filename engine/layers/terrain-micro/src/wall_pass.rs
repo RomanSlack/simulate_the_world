@@ -6,7 +6,7 @@
 //! uploaded once. Per frame the CPU only culls tiles.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::{Arc, mpsc};
@@ -33,6 +33,8 @@ const RANGE: [f64; (FINE - COARSE + 1) as usize] = [3000.0, 1100.0, 380.0, 95.0]
 const PX_ANGLE: f64 = 0.000_767;
 /// Meshes asked for per frame when flying live.
 const BUDGET: usize = 48;
+/// Places looked at per frame when flying live.
+const PLACES: usize = 400;
 const MOVED_M: f64 = 4.0;
 
 #[repr(C)]
@@ -62,6 +64,8 @@ struct State {
     frame: u64,
     draw: Range<u32>,
     sun_draw: Range<u32>,
+    /// Longest `set_frame` so far (ms), for `STW_WALL_LOG`.
+    worst_ms: f64,
 }
 
 struct Shared {
@@ -83,6 +87,57 @@ pub struct WallGpu {
     tx: mpsc::Sender<(WallKey, WallMesh)>,
     rx: mpsc::Receiver<(WallKey, WallMesh)>,
     pub deterministic: bool,
+}
+
+fn children(k: WallKey) -> [WallKey; 4] {
+    [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| (k.0 + 1, k.1, 2 * k.2 + a, 2 * k.3 + b))
+}
+
+/// Whether all of `keys` are known or can still be looked at in this frame. The last ones may not
+/// fit any more: then nothing else is taken either.
+fn may_look(known: &HashMap<WallKey, (DVec3, bool)>, keys: &[WallKey], left: &mut usize) -> bool {
+    let new = keys.iter().filter(|k| !known.contains_key(k)).count();
+    if new > *left {
+        *left = 0;
+        return false;
+    }
+    if new > 0 && *left != usize::MAX {
+        *left -= new;
+    }
+    true
+}
+
+/// What to draw while meshes are still being made. A tile that is not ready is stood in for by the
+/// nearest ready tile it is part of, which then covers its whole area alone; failing that by those of
+/// its own parts that are ready. So a wall never vanishes on approach, and nothing is drawn twice.
+fn cover(wanted: &[(f64, WallKey)], ready: impl Fn(&WallKey) -> bool) -> Vec<WallKey> {
+    let above = |k: &WallKey| {
+        let k = *k;
+        (1..=k.0 - COARSE).map(move |d| (k.0 - d, k.1, k.2 >> d, k.3 >> d))
+    };
+    let mut stand: HashSet<WallKey> = HashSet::new();
+    for (_, k) in wanted {
+        if !ready(k) {
+            stand.extend(above(k).find(|a| ready(a)));
+        }
+    }
+    let covered = |k: &WallKey| above(k).any(|a| stand.contains(&a));
+    let mut out: Vec<WallKey> = Vec::new();
+    for (_, k) in wanted {
+        if covered(k) {
+            continue;
+        }
+        if ready(k) {
+            out.push(*k);
+        } else if k.0 < FINE {
+            out.extend(children(*k).into_iter().filter(|c| ready(c)));
+        }
+    }
+    let mut big: Vec<WallKey> = stand.iter().filter(|k| !covered(k)).copied().collect();
+    big.sort();
+    out.extend(big);
+    out.truncate(SLOTS);
+    out
 }
 
 impl WallGpu {
@@ -136,7 +191,7 @@ impl WallGpu {
                 entries: &[frame, &verts, &tiles].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect::<Vec<_>>(),
             })
         };
-        let state = State { tiles: HashMap::new(), places: HashMap::new(), wanted: Vec::new(), listed: None, free: (0..SLOTS as u32).rev().collect(), frame: 0, draw: 0..0, sun_draw: 0..0 };
+        let state = State { tiles: HashMap::new(), places: HashMap::new(), wanted: Vec::new(), listed: None, free: (0..SLOTS as u32).rev().collect(), frame: 0, draw: 0..0, sun_draw: 0..0, worst_ms: 0.0 };
         let shared = Rc::new(Shared { bind: bind(&pipe, &frame), sun_bind: bind(&sun_pipe, &sun_frame), pipe, sun_pipe, index, state: RefCell::new(state) });
         graph.add_pass(Box::new(WallPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(WallPass { shared: shared.clone(), sun: true }));
@@ -156,17 +211,24 @@ impl WallGpu {
         let far = RANGE[0] * zoom;
         let (ri, rj) = ((far / ds).ceil() as i64, (far / dt).ceil() as i64);
         let max = 1i64 << COARSE;
-        let mut level: Vec<WallKey> = Vec::new();
+        let mut around: Vec<(f64, WallKey)> = Vec::new();
         for a in -ri..=ri {
             for b in -rj..=rj {
                 let (i, j) = (c.i as i64 + a, c.j as i64 + b);
                 if i >= 0 && j >= 0 && i < max && j < max && (a as f64 * ds).hypot(b as f64 * dt) <= far {
-                    level.push((COARSE, c.face, i as u32, j as u32));
+                    around.push(((a as f64 * ds).hypot(b as f64 * dt), (COARSE, c.face, i as u32, j as u32)));
                 }
             }
         }
         if st.places.len() > 200_000 {
             st.places.clear();
+        }
+        // live, only so many new places per frame, nearest first; the rest follow in the next frames
+        around.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut left = if self.deterministic { usize::MAX } else { PLACES };
+        let mut level: Vec<WallKey> = Vec::new();
+        for (_, k) in &around {
+            level.extend(may_look(&st.places, &[*k], &mut left).then_some(*k));
         }
         let mut out = Vec::new();
         for l in COARSE..=FINE {
@@ -230,6 +292,12 @@ impl WallGpu {
             ready.extend(self.rx.recv());
         }
         ready.extend(self.rx.try_iter().take(BUDGET));
+        // what stands in for tiles that are not there yet stays too
+        for k in cover(&st.wanted, |k| matches!(st.tiles.get(k), Some(Some(_)))) {
+            if let Some(Some(t)) = st.tiles.get_mut(&k) {
+                t.last = now;
+            }
+        }
         // room for them: what has not been wanted for longest goes first
         if st.free.len() < ready.len() {
             let mut old: Vec<(u64, WallKey)> = st.tiles.iter().filter_map(|(k, t)| t.as_ref().filter(|t| t.last < now).map(|t| (t.last, *k))).collect();
@@ -257,7 +325,7 @@ impl WallGpu {
             .collect();
         let sun_scale = 1.0 / sun_clip.transpose().x_axis.truncate().length(); // metres per clip unit
         let (mut seen, mut shades): (Vec<[f32; 4]>, Vec<[f32; 4]>) = Default::default();
-        for (_, k) in &st.wanted {
+        for k in &cover(&st.wanted, |k| matches!(st.tiles.get(k), Some(Some(_)))) {
             let Some(Some(t)) = st.tiles.get(k) else { continue };
             let c = t.origin - f.camera;
             let v = c.as_vec3().extend(t.slot as f32).to_array();
@@ -284,8 +352,10 @@ impl WallGpu {
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&u));
         u.vp = sun_clip.as_mat4().to_cols_array_2d();
         gpu.queue.write_buffer(&self.sun_frame, 0, bytemuck::bytes_of(&u));
+        let ms = start.elapsed().as_secs_f64() * 1e3;
+        st.worst_ms = st.worst_ms.max(ms);
         if log && st.frame.is_power_of_two() {
-            eprintln!("walls: frame {} wanted {} asked {asked} drawn {} ({:.2} M tris) sun {} free {} cpu {:.2} ms", st.frame, st.wanted.len(), st.draw.len(), tris as f64 / 1e6, st.sun_draw.len(), st.free.len(), start.elapsed().as_secs_f64() * 1e3);
+            eprintln!("walls: frame {} wanted {} asked {asked} drawn {} ({:.2} M tris) sun {} free {} cpu {ms:.2} ms, most so far {:.2}", st.frame, st.wanted.len(), st.draw.len(), tris as f64 / 1e6, st.sun_draw.len(), st.free.len(), st.worst_ms);
         }
     }
 }
@@ -328,5 +398,38 @@ impl Pass for WallPass {
         r.set_bind_group(0, if self.sun { &s.sun_bind } else { &s.bind }, &[]);
         r.set_index_buffer(s.index.slice(..), wgpu::IndexFormat::Uint32);
         r.draw_indexed(0..TILE_IDX, 0, inst.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wall_never_vanishes_while_its_parts_are_made() {
+        let k: WallKey = (COARSE, 4, 100, 200);
+        let parts = children(k);
+        let wanted: Vec<_> = parts.iter().map(|c| (10.0, *c)).collect();
+        // on approach: the whole tile alone until the last part is there, then only the parts
+        for n in 0..4 {
+            assert_eq!(cover(&wanted, |x| *x == k || parts[..n].contains(x)), vec![k], "{n} parts ready");
+        }
+        assert_eq!(cover(&wanted, |x| *x == k || parts.contains(x)), parts.to_vec());
+        // two levels at once: a finer tile that is missing falls back on the coarsest
+        let fine: Vec<_> = children(parts[0]).iter().map(|c| (5.0, *c)).chain(wanted[1..].iter().copied()).collect();
+        assert_eq!(cover(&fine, |x| *x == k), vec![k]);
+        // on retreat: the parts stay until the whole tile is there
+        assert_eq!(cover(&[(500.0, k)], |x| parts.contains(x)), parts.to_vec());
+    }
+
+    #[test]
+    fn looks_at_so_many_places_and_no_more() {
+        let mut known = HashMap::new();
+        let k: WallKey = (COARSE, 4, 1, 1);
+        let mut left = 5;
+        assert!(may_look(&known, &children(k), &mut left) && left == 1);
+        assert!(!may_look(&known, &children(k), &mut left) && left == 0);
+        known.extend(children(k).map(|c| (c, (DVec3::ZERO, true))));
+        assert!(may_look(&known, &children(k), &mut left), "known places cost nothing");
     }
 }

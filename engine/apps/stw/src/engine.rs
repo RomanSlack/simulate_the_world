@@ -754,7 +754,7 @@ pub struct Engine {
     pub geology: Option<stw_geology::Geology>,
     /// Loose rock as geometry (ADR 0112) with `--rock`; `STW_TALUS=0` for A/B.
     pub talus: Option<stw_terrain_micro::TalusGpu>,
-    /// Great walls as their own surface (ADR 0190), with the loose rock; `STW_WALLS=0` for A/B.
+    /// Great walls as their own surface (ADR 0190), with the loose rock; off unless `STW_WALLS=1`.
     pub walls: Option<stw_terrain_micro::WallGpu>,
     /// Debug: 1 the resolve shows the rock cover (`--rock-debug`), 2 dithered cover and
     /// fraction for counting (`--rock-coverage`).
@@ -957,7 +957,7 @@ impl Engine {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
         }
         let walls = match &rock_field {
-            Some(Ok(f)) if talus.is_some() && std::env::var("STW_WALLS").as_deref() != Ok("0") => {
+            Some(Ok(f)) if talus.is_some() && std::env::var("STW_WALLS").as_deref() == Ok("1") => {
                 let (t, f) = (terrain.clone(), f.clone());
                 Some(stw_terrain_micro::WallGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
                     Arc::new(move |face, i, j| f.share_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))

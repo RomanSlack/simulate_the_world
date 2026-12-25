@@ -70,7 +70,9 @@ WallOut vs_wall(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     r.view = p;
     r.n = unpack_oct(v.normal);
     // the sun against the wall's own horizon (wall.rs horizons, tangents)
-    float3 ts = normalize(cross(float3(0.0, 0.0, 1.0), o)), tu = cross(o, ts);
+    float3 ts = cross(float3(0.0, 0.0, 1.0), o);
+    ts = dot(ts, ts) > 1e-8 ? normalize(ts) : float3(1.0, 0.0, 0.0);
+    float3 tu = cross(o, ts);
     float high = dot(F.sun.xyz, o);
     float turn = atan2(dot(F.sun.xyz, tu), dot(F.sun.xyz, ts)) * (4.0 / 3.14159265) + 8.0;
     uint k = uint(floor(turn));
