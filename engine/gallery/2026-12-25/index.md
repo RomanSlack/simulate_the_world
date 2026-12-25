@@ -102,3 +102,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `valley-trees-08-individuals.jpg`: live engine, L40S, cottonwoods before and after each shape got its own history (veteran, leaning, young, suckering).
+- `valley-trees-09-slopes.jpg`: live engine, L40S, vv014 and olympus-air enlarged 3 times, before and after canyon species replaced valley cottonwoods on mountain streams.
