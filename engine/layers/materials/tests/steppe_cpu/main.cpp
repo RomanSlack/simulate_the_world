@@ -37,14 +37,14 @@ struct Shader {
         g.F_0 = (decltype(g.F_0))&f; g.octs_0.data = (decltype(g.octs_0.data))octs.data(); g.octs_0.count = 16;
         g.ground_0.texture = &ground; g.density_0.texture = &density; g.land_cover_0.texture = &cover; g.terrain_normal_0.texture = &normal;
         f.dims[0] = 1920; f.dims[1] = 1080; f.dims[2] = 1; f.cover = F4(500, 500, 0.001f, 0.001f); f.sage = F4(0, 1, 0, 0);
-        double e = M_PI / 4, a = 1.75; f.sun = F4(cos(e) * cos(a), cos(e) * sin(a), sin(e), 60);
+        double e = M_PI / 4, a = 1.75; f.sun = F4(cos(e) * cos(a), cos(e) * sin(a), sin(e), 1);
     }
     void camera(double x, double h) { // metres east of a fixed point, above the ground
         double c[3] = {-1828830.25 + x, -4604470.5, 4126500.75 + h}, I = 122885000 + x / UNIT, J = 1105929000;
         for (int k = 0; k < 3; k++) { double u = c[k] * 256; f.cam[k] = (int)floor(u); f.cam_sub[k] = float(u - floor(u)); }
         f.ij[0] = (uint32_t)floor(I); f.ij[1] = (uint32_t)J; f.ij[2] = 4; f.ij[3] = 1;
         f.ri = F4(1 / UNIT, 0, 0, I - floor(I)); f.rj = F4(0, 1 / UNIT, 0, 0);
-        f.ei = F4(UNIT, 0, 0, UNIT); f.ej = F4(0, UNIT, 0, h); f.up = F4(0, 0, 1, 30);
+        f.ei = F4(UNIT, 0, 0, UNIT); f.ej = F4(0, UNIT, 0, h); f.up = F4(0, 0, 1, 0);
     }
     void run(int kind) {
         uint32_t n = in.size() / 2; out.assign(n, F4(0, 0, 0, 0));
@@ -116,5 +116,12 @@ int main() {
     s.run(4); int met = 0, wrong = 0; for (auto& o : s.out) if (o.z > 0.5) { met++; wrong += o.x < 0.5 || fabs(o.y - o.w) > 0.05; }
     expect("grazing rays that meet a bush", double(met) / s.out.size(), 0.3, 1);
     expect("of those, share that shows another one than the nearest", double(wrong) / met, -1, 0.0005);
+
+    // 7. Where the blades hand over (30 to 60 m), no bush nearer than that shows its top over the ground behind it.
+    s.camera(0, 1.7); s.f.up.w = 30; s.f.sun.w = 60; s.in.clear();
+    for (int i = 0; i < 20000; i++) { double az = M_PI * u(r), d = 45 + 15 * u(r), g = 1.7 / hypot(d, 1.7), c = sqrt(1 - g * g); s.in.push_back(F4(0, 0, 0, d)); s.in.push_back(F4(c * cos(az), c * sin(az), -g, PIX)); }
+    s.run(4); int seen = 0, close = 0; for (auto& o : s.out) if (o.x > 0.5) { seen++; close += o.y < 29; }
+    expect("rays to ground 30 to 60 m away that meet a bush", double(seen) / s.out.size(), 0.02, 1);
+    expect("of those, share that meets it nearer than 29 m", double(close) / seen, -1, 1e-6);
     return bad != 0;
 }
