@@ -385,9 +385,10 @@ impl Spectrum {
         2.0 * std::f64::consts::PI * G / (self.wp * self.wp)
     }
 
-    /// Tile lengths of the three cascades (m).
+    /// Tile lengths of the three cascades (m), in steps of the square root of 2: the length places
+    /// every crest, so following the wind exactly moved all waves at every step of the wind table.
     pub fn tile_lengths(&self) -> [f64; 3] {
-        let l0 = L0_PEAKS * self.peak_wavelength();
+        let l0 = (((L0_PEAKS * self.peak_wavelength()).log2() * 2.0).round() / 2.0).exp2();
         [l0, l0 / RATIOS[0], l0 / (RATIOS[0] * RATIOS[1])]
     }
 }
@@ -811,5 +812,23 @@ mod tests {
         let t = WaveTime::from_ticks(836_000_000_123_456);
         let (a, b) = (f.eta(0, t), g.eta(0, t));
         assert_eq!(a, b);
+    }
+
+    /// The tile length places every crest. When it followed the wind exactly, all waves jumped
+    /// each time the wind table advanced (every 6 minutes of world time).
+    #[test]
+    fn crests_stay_put_while_the_wind_changes() {
+        for (key, fetch) in [("gsl", 20_000.0), ("utah", 8_000.0), ("tarns", 200.0)] {
+            let tiles: Vec<f64> = (0..240)
+                .filter_map(|i| {
+                    let (u, _) = crate::wind::june_wind(key, i as f64 / 10.0);
+                    let u = u * crate::wind::shelter(key);
+                    (u >= 0.5).then(|| Spectrum::fit(deep(u, fetch)).tile_lengths()[0])
+                })
+                .collect();
+            let jumps = tiles.windows(2).filter(|w| (w[1] / w[0] - 1.0).abs() > 1e-9).count();
+            eprintln!("{key}: tile changes {jumps} times in {} wind steps, {:.1} to {:.1} m", tiles.len(), tiles.iter().copied().fold(f64::MAX, f64::min), tiles.iter().copied().fold(0.0, f64::max));
+            assert!(jumps <= 12, "{key}: the waves jump {jumps} times a day");
+        }
     }
 }
