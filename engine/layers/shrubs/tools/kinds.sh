@@ -22,6 +22,10 @@ for v in $VIEWS; do
     air) a=(--stand "$O,110,-15" --eye 120 --fov 45 --utc 2012-06-26T00:30 $FULL) ;;
     autumn) a=(--stand "$O,110,-12" --eye 25 --fov 50 --utc 2012-10-03T21:00 $FULL) ;;
     olympus-air) a=(--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 $FULL) ;;
+    owner) a=(--stand 40.701214,-111.858794,156,2 --utc 2012-06-25T21:00 $FULL) ;;
+    owner-lowsun) a=(--stand 40.701214,-111.858794,120,4 --utc 2012-06-26T01:45 $FULL) ;;
+    snow) a=(--scene fresh-snow $FULL) ;;
+    blanche) a=(--scene blanche-golden $FULL) ;;
     vv*) a=($(python3 -c "
 import json;v=json.load(open('bench/mountains/views.json'))['$v'];p=v['pose'];W,H=v['size']
 print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg'],W,H,v['utc'])+(' --aod %s'%v['aod550'] if 'aod550' in v else ''))") --trees --forest --rock --shrubs --materials analytic) ;;
