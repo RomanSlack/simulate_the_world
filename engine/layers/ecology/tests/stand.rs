@@ -93,7 +93,7 @@ fn miss(got: &[f64], want: &[f64]) -> f64 {
 #[test]
 fn stands_match_the_measured_pattern_and_sprinkled_trees_do_not() {
     let b = blocks();
-    let new = points(&stems(&CONIFER, SEED, FACE, [2 * I0, 2 * J0], 2 * N, CELL_M / 2.0, &|i, j| site_at(&b, i, j)));
+    let new = points(&stems(&CONIFER, SEED, FACE, [2 * I0, 2 * J0], [2 * N; 2], CELL_M / 2.0, &|i, j| site_at(&b, i, j)));
     let old = sprinkled(&b);
     let (a, o) = (measure(&new), measure(&old));
     let names = ["pairs, all", "pairs, tall", "pairs, small", "tall to small", "height likeness"];
@@ -148,10 +148,10 @@ fn self_thinning_young_patches_stand_closer() {
 fn windows_and_counts_agree_exactly() {
     let b = blocks();
     let site = |i: u32, j: u32| site_at(&b, i, j);
-    let all = stems(&CONIFER, SEED, FACE, [2 * I0, 2 * J0], 2 * N, 2.2, &site);
+    let all = stems(&CONIFER, SEED, FACE, [2 * I0, 2 * J0], [2 * N; 2], 2.2, &site);
     // a window across root corners, at an odd offset
     let (i0, j0, n) = (2 * I0 + 87, 2 * J0 + 143, 101u32);
-    let part = stems(&CONIFER, SEED, FACE, [i0, j0], n as usize, 2.2, &site);
+    let part = stems(&CONIFER, SEED, FACE, [i0, j0], [n as usize; 2], 2.2, &site);
     let same: Vec<Stem> = all.iter().copied().filter(|s| (i0..i0 + n).contains(&s.ci) && (j0..j0 + n).contains(&s.cj)).collect();
     assert!(part.len() > 500);
     assert_eq!(part, same);
@@ -199,7 +199,7 @@ fn aspen_stems_gather_and_are_one_height_in_a_plot() {
     // 360 Utah aspen plots since 2000: subplot variance over mean 3.3, spread of height within a
     // plot 0.22 of its mean, 483 stems of 12.7 cm and more per hectare in the median plot.
     let site = |_: u32, _: u32| Site { stems_q8: stems_for_cover(0.62, 14.0, CELL_M * CELL_M), prefer_q8: 0, height_m: 14.0 };
-    let p = points(&stems(&ASPEN, SEED, FACE, [2 * I0, 2 * J0], 2 * N, CELL_M / 2.0, &site));
+    let p = points(&stems(&ASPEN, SEED, FACE, [2 * I0, 2 * J0], [2 * N; 2], CELL_M / 2.0, &site));
     let p: Vec<Pt> = p.into_iter().filter(|q| q.h >= 7.0).collect();
     let g = Grid::new(&p, SIDE_M, SIDE_M, 10.0);
     let (mut spread, mut plots) = (0.0, 0);
@@ -221,7 +221,7 @@ fn aspen_stems_gather_and_are_one_height_in_a_plot() {
 fn placement_is_pinned() {
     // A change here moves every tree in the world: raise the caller's placement version with it.
     let site = |_: u32, _: u32| Site { stems_q8: 200, prefer_q8: 0, height_m: 14.0 };
-    let v = stems(&CONIFER, SEED, FACE, [32_000, 64_000], 64, 2.2, &site);
+    let v = stems(&CONIFER, SEED, FACE, [32_000, 64_000], [64; 2], 2.2, &site);
     let h = v.iter().fold([0u32; 4], |a, s| pcg4d([a[0] ^ s.ci, a[1] ^ s.cj, a[2] ^ s.hash, a[3]]));
     assert_eq!((v.len(), h[0]), PINNED);
 }

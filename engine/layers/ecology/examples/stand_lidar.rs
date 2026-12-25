@@ -103,7 +103,7 @@ fn after(t: &Tile) -> Vec<Pt> {
         Site { stems_q8: stems_for_cover(cover, height_m, CELL * CELL), prefer_q8: 0, height_m }
     };
     let at = |c: u32, o: u32, j: u8| ((c - 2 * o) as f32 + (j as f32 + 0.5) / 256.0) * CELL / 2.0;
-    let v = stems(&CONIFER, 1234, 4, [2 * I0, 2 * J0], 2 * N, CELL / 2.0, &site);
+    let v = stems(&CONIFER, 1234, 4, [2 * I0, 2 * J0], [2 * N; 2], CELL / 2.0, &site);
     v.iter().map(|s| Pt { x: at(s.ci, I0, s.jit[0]), y: at(s.cj, J0, s.jit[1]), h: s.height_m }).collect()
 }
 
