@@ -6,6 +6,7 @@
 
 #include "../../weather/shaders/crown.slang"
 #include "aspen.slang"
+#include "leaf_outline.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
 {
@@ -147,6 +148,13 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : s.trans.w);
     float half_w = 0.5 * s.under.w;
+    if (fr.leaf.y <= 0.0 && !twig)
+    {
+        // Near the eye a larger kite holds the outline that leaves_near_fs cuts.
+        float widen = lerp(1.0, OUTLINE_GROW, outline_share(length(ipos.xyz + yaw(lp * scale, irot))));
+        side *= widen;
+        t = s.trans.w + (t - s.trans.w) * widen;
+    }
     float fold = 0.25;
     float3 q = along * (t - 0.4) + across * (side * half_w) + n * (abs(side) * half_w * fold - 0.10 * t * t);
     if (twig)
@@ -284,4 +292,19 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 sum = direct + sky;
     float3 y = float3(0.25, 0.6, 0.15);
     return float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+}
+
+// Trees within reach of outline_share: the same leaf, its outline cut and its side veins drawn.
+[shader("fragment")]
+float4 leaves_near_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
+{
+    if (i.twig == 0u)
+    {
+        Spec s = specs[i.species];
+        float cut = outline_share(length(i.wp));
+        if (cut > 0.0 && leaf_margin(i.species, i.blade, 0.5 * s.under.w, s.trans.w) < -0.6 * (1.0 - cut))
+            discard;
+        i.tint *= lerp(1.0, leaf_veins(i.species, i.blade, 0.5 * s.under.w), cut);
+    }
+    return leaves_fs(i, front);
 }

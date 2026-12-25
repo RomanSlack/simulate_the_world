@@ -28,6 +28,7 @@ use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
+use crate::crown::{ASPEN_OPEN, VARIANTS};
 use crate::species::{BIGTOOTH_MAPLE, BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
@@ -78,6 +79,17 @@ const ASPEN_UNDER: &[(u8, u32, (f32, f32))] = &[(QUAKING_ASPEN, 640, (1.0, 4.0))
 /// the range of mean stem height over clones (m). Stems of a clone are about even aged.
 pub const ASPEN_COVER: f64 = 0.78;
 pub const ASPEN_H_M: (f32, f32) = (8.5, 16.5);
+
+/// Aspens this near the grove's edge (m), or lower than this (m), carry open-grown crowns.
+const EDGE_M: f64 = 6.0;
+const YOUNG_M: f32 = 8.0;
+
+/// Appearance word with its variant (the remainder by [`VARIANTS`]) moved to the open-grown
+/// crowns or to the others.
+fn aspen_variant(word: u32, open: bool) -> u32 {
+    let v = (word >> 8) % if open { ASPEN_OPEN } else { VARIANTS - ASPEN_OPEN };
+    (word - word % VARIANTS).min(u32::MAX - 2 * VARIANTS) + if open { v } else { ASPEN_OPEN + v }
+}
 
 /// Site cells (level 21) per side of a block of stands worked out at once.
 const STAND_BLOCK: usize = 32;
@@ -335,10 +347,14 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             stems.into_iter().filter_map(|s| {
                 let (i, j) = (s.ci << 10 | (s.jit[0] as u32) << 2, s.cj << 10 | (s.jit[1] as u32) << 2);
                 let traits = grove_at(i, j)?;
+                let reach = (EDGE_M / unit_m) as u32;
+                let open = s.height_m < YOUNG_M
+                    || [(reach, 0), (0, reach)].iter().any(|&(a, b)| grove_at(i.saturating_add(a), j.saturating_add(b)).is_none() || grove_at(i.saturating_sub(a), j.saturating_sub(b)).is_none());
                 // Index 4: the candidates of this cell are 0 to 3.
                 let key = ObjectKey { cell: stw_procgen_core::CellKey { face: face as u8, level: TREE_LEVEL, i: s.ci, j: s.cj }, layer: eco, index: 4 };
                 let mut look = look_seed.seed4(&key.words(), 0);
                 look[3] = look[3] & !0xffff | traits & 0xffff;
+                look[0] = aspen_variant(look[0], open);
                 Some((key, i, j, QUAKING_ASPEN, Some((s.height_m, s.height_m)), look))
             })
         })
@@ -406,6 +422,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             let mut look = look_seed.seed4(&c.key.words(), 0);
                             if let Some(traits) = clone {
                                 look[3] = look[3] & !0xffff | traits & 0xffff;
+                                look[0] = aspen_variant(look[0], true);
                             }
                             row.push((c.key, c.i, c.j, list[k].0, Some(list[k].2), look));
                             continue;

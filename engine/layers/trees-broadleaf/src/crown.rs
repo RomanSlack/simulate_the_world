@@ -104,7 +104,12 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let hb = habit(sp);
     let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
     let tau = std::f32::consts::TAU;
-    let base = sp.crown_base * h * rng.range(0.75, 1.35);
+    let mut base = sp.crown_base * h * rng.range(0.75, 1.35);
+    if species == QUAKING_ASPEN {
+        // Stems at a grove's edge and young ones keep their low branches; inside, the crown is
+        // the upper third (measured crown ratio 20, 35 and 60% at the 10th, 50th and 90th).
+        base = if variant < ASPEN_OPEN { 0.62 * base } else { base.clamp(0.54 * h, 0.70 * h) };
+    }
     let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
     let rz = 0.5 * (h - base);
     let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
@@ -501,6 +506,8 @@ impl Depth {
 
 /// Shapes per species.
 pub const VARIANTS: u32 = 5;
+/// The first aspen variants are open-grown, with deep crowns (chosen in place.rs).
+pub const ASPEN_OPEN: u32 = 2;
 
 /// All crowns, species-major: index = species * VARIANTS + variant.
 pub fn library() -> Vec<Crown> {
