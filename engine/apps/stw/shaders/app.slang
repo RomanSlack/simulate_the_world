@@ -39,6 +39,7 @@ struct ResolveParams
     float4x4 block_sun;
     float4x4 tree_sun;
     float4x4 tree_far;
+    float4x4 tree_near;
     float4 sky_lobe[9];
     float4 sky_rest;
     float4 roots[16];
@@ -117,8 +118,10 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(28, 0)]] SamplerState substrate_sampler;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
+[[vk::binding(36, 0)]] Texture2D<float> tree_near; // the trees' fine sun map (ADR 0135)
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
+#include "../../../layers/trees-broadleaf/shaders/plant_sun.slang"
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
@@ -407,7 +410,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
     float incident = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
-    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    float sunlight = incident * plant_sun(p, tr.a >= 1.0, high_cover) * far_plant_sun(p, tr.a >= 1.0);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -431,12 +434,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // 4% umbra term as the leaf shader. Keep local occluders opaque.
     if (rp.substrate.w < 0.0)
         sunlight += incident * (.04 * high_cover);
-    // Past the sun map the ground takes the broadleaves' shadow from their coarser rings.
-    if (rp.tree_far[3][3] != 0.0)
-    {
-        float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
-        sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - smoothstep(.84, .998, max(m.x, m.y)));
-    }
     float litter;
     float root_access = root_sky(p, litter);
     if (rp.woodland_offset.w > .0)

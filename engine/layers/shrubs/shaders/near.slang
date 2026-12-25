@@ -11,7 +11,7 @@ struct Frame
     float4x4 view_proj; // camera-relative ECEF -> clip
     float4 sun;         // direction (ECEF); w radians per pixel
     float4 sun_w;
-    float4 sky_w;       // w 1: drawing the trees' sun depth map
+    float4 sky_w;       // w 1: drawing the trees' sun depth map, 2: their fine one
     float4 wind;        // filtered wind (ECEF m/s)
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
@@ -206,7 +206,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         if (h2.z < 0.02)
             o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
     }
-    if (caster && kind != 0u)
+    if (F.sky_w.w == 1.0 && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
     p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;

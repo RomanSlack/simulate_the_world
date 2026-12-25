@@ -65,6 +65,10 @@ pub const MIN_PX: f64 = 1.0;
 const LEAVES_PER_PX2: f32 = 1.0;
 /// Edge of the leaves in the sun map (m), a little over its 25 cm texel.
 const CASTER_LEAF_M: f32 = 0.42;
+/// Half extent (m) of the fine sun map around the camera (ADR 0135): 2.7 cm texels.
+pub const NEAR_HALF_M: f64 = 28.0;
+/// Edge of the leaves in the fine sun map (m).
+const NEAR_CASTER_LEAF_M: f32 = 0.10;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
 const LEAF_LEVELS: usize = 14;
 /// 32 bytes each. A tree takes two (wood, leaves), three when it casts a shadow.
@@ -316,6 +320,8 @@ struct State {
     field: Arc<CommunityField>,
     ground: GroundFn,
     draws: Vec<Draw>,
+    /// Casters of the fine sun map (their `caster` ranges).
+    near_draws: Vec<Draw>,
     pub drawn: [usize; LODS],
     pub placed_count: usize,
     /// The placed set covers `RADIUS_M` (not only `FIRST_RADIUS_M`).
@@ -323,6 +329,8 @@ struct State {
 }
 
 pub const SUN_DEPTH: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
+/// Fine sun map around the camera, for sunflecks and the shadows of single leaves (ADR 0135).
+pub const SUN_NEAR: ResourceId = ResourceId::Shared("trees_broadleaf.sun_near");
 const SHADOW_N: u32 = 2048;
 
 /// Use the same switch for shadow production and the app's depth binding.
@@ -332,17 +340,20 @@ pub fn tree_shadows() -> bool {
 
 struct Shadow {
     frame: wgpu::Buffer,
+    near_frame: wgpu::Buffer,
     leaves: wgpu::RenderPipeline,
     bark: wgpu::RenderPipeline,
     leaf: wgpu::RenderPipeline,
 }
 
-// Orthographic reversed Z. Snap the light-space origin to whole texels.
-fn sun_matrix(camera: DVec3, sun: DVec3) -> DMat4 {
+// Orthographic reversed Z, 1024 m deep, `half` metres each way from `centre` (relative to the
+// camera). Snap the light-space origin to whole texels.
+fn sun_matrix(camera: DVec3, centre: DVec3, sun: DVec3, half: f64) -> DMat4 {
     let right = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();
+    let texel = 2.0 * half / SHADOW_N as f64;
     let axis = |v: DVec3| {
-        let q = camera.dot(v) * 4.0;
-        (v / 256.0).extend((q - q.round()) * 2.0 / SHADOW_N as f64)
+        let c = ((camera + centre).dot(v) / texel).round() * texel;
+        (v / half).extend((camera.dot(v) - c) / half)
     };
     DMat4::from_cols(axis(right), axis(sun.cross(right)), (sun / 1024.0).extend(0.5), DVec4::W).transpose()
 }
@@ -645,21 +656,25 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { near_draws: Vec::new(), left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
-            graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
-                label: Some(SUN_DEPTH.name()),
+            for id in [SUN_DEPTH, SUN_NEAR] {
+            graph.import_texture(id, dev.create_texture(&wgpu::TextureDescriptor {
+                label: Some(id.name()),
                 size: wgpu::Extent3d { width: SHADOW_N, height: SHADOW_N, depth_or_array_layers: 1 },
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Depth32Float,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[], texture_binding_view_dimension: None,
             }));
+            }
+            let uniforms = || dev.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("trees_broadleaf.sun_frame"), size: frame.size(),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+            });
             Shadow {
-                frame: dev.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("trees_broadleaf.sun_frame"), size: frame.size(),
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
-                }),
+                frame: uniforms(),
+                near_frame: uniforms(),
                 leaves: pipeline(gpu, &leaves_module, "leaves_fs", None, true),
                 bark: pipeline(gpu, &module, "bark_fs", None, true),
                 leaf: pipeline(gpu, &module, "leaf_fs", None, true),
@@ -667,9 +682,10 @@ impl TreesBroadleaf {
         });
         let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, leaves, leaf_archs, leaf_specs, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, state });
         if shared.shadow.is_some() {
-            graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: true, bind: None }));
+            graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::Sun, bind: None }));
+            graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::SunNear, bind: None }));
         }
-        graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: false, bind: None }));
+        graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::Camera, bind: None }));
         TreesBroadleaf { shared }
     }
 
@@ -685,7 +701,15 @@ impl TreesBroadleaf {
     }
 
     pub fn sun_projection(&self, camera: DVec3, sun: DVec3) -> DMat4 {
-        self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, sun))
+        self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, DVec3::ZERO, sun, 256.0))
+    }
+
+    /// The fine sun map's projection (ADR 0135): most of the map lies ahead of the camera.
+    pub fn near_projection(&self, camera: DVec3, view_proj: &DMat4, sun: DVec3) -> DMat4 {
+        let ahead = view_proj.row(3).truncate().normalize_or_zero();
+        let up = camera.normalize();
+        let level = ahead - up * ahead.dot(up);
+        self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, level * (0.6 * NEAR_HALF_M), sun, NEAR_HALF_M))
     }
 
     /// Reads `FAR_SHADOW` (`shaders/far_shadow_read.slang`): camera-relative ECEF to its map
@@ -800,15 +824,22 @@ impl TreesBroadleaf {
         // Do not also submit their camera LOD to the visible pass.
         const BUCKETS: usize = LODS + 1;
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
-        // This layer's leaves: camera draws and sun map draws, by leaf count.
+        // This layer's leaves: camera, sun map and fine sun map draws, by leaf count.
+        const LEAF_USES: usize = 3;
         let own = st.leaves.len();
-        let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); 2 * own * LEAF_LEVELS];
+        let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); LEAF_USES * own * LEAF_LEVELS];
         let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
         let in_shadow = |pos: DVec3, r: f64| {
             let uv = sun_clip * pos.extend(1.0);
             self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
         };
+        let near_clip = self.near_projection(f.camera_ecef, &f.view_proj, f.sun_dir);
+        let in_near = |pos: DVec3, r: f64| {
+            let uv = near_clip * pos.extend(1.0);
+            self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / NEAR_HALF_M && uv.z.abs() < 1.0
+        };
+        let mut near: Vec<Vec<Inst>> = vec![Vec::new(); n_arch];
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
@@ -841,6 +872,10 @@ impl TreesBroadleaf {
                 continue;
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
+            let near_caster = in_near(ecef, r);
+            if near_caster {
+                near[arch as usize].push(inst);
+            }
             if (arch as usize) < own && !f.leaf_off {
                 let n = st.leaves[arch as usize].1 as f32;
                 let full = n * scale.min(1.0).powi(2);
@@ -849,13 +884,16 @@ impl TreesBroadleaf {
                     let k = (1.02 * want).max(25.0).min(full + 1.0);
                     ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
                 };
-                let first = 2 * arch as usize * LEAF_LEVELS;
+                let first = LEAF_USES * arch as usize * LEAF_LEVELS;
                 if visible {
                     leafy[first + level(LEAVES_PER_PX2 * (px * px) as f32)].push(inst);
                 }
                 if in_shadow(ecef, r) {
                     let blade = SPECIES[a.species as usize].blade_m;
                     leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
+                    if near_caster {
+                        leafy[first + 2 * LEAF_LEVELS + level(full * (blade / NEAR_CASTER_LEAF_M).powi(2))].push(inst);
+                    }
                 }
             }
             let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
@@ -904,19 +942,36 @@ impl TreesBroadleaf {
                 st.draws.push(Draw { kind: Kind::Cards, range: r[1], caster: caster[1], instances: inst });
             }
         }
+        // Fine sun map: the finest wood and sprays, whatever the camera shows.
+        st.near_draws.clear();
+        for (arch, list) in near.iter().enumerate() {
+            if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
+                dropped += list.len();
+                continue;
+            }
+            let inst = all.len() as u32..(all.len() + list.len()) as u32;
+            all.extend_from_slice(list);
+            let [bark, cards] = st.ranges[arch][0];
+            let none = Range::default();
+            st.near_draws.push(Draw { kind: Kind::Bark, range: none, caster: bark, instances: inst.clone() });
+            if arch >= own {
+                st.near_draws.push(Draw { kind: Kind::Cards, range: none, caster: cards, instances: inst });
+            }
+        }
         for (b, list) in leafy.iter().enumerate() {
             if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
                 dropped += list.len();
                 continue;
             }
-            let (arch, casts, level) = (b / (2 * LEAF_LEVELS), b / LEAF_LEVELS % 2 == 1, b % LEAF_LEVELS);
+            let (arch, used, level) = (b / (LEAF_USES * LEAF_LEVELS), b / LEAF_LEVELS % LEAF_USES, b % LEAF_LEVELS);
             let (first, n) = st.leaves[arch];
             let range = Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 };
             let none = Range::default();
-            let (range, caster) = if casts { (none, range) } else { (range, none) };
+            let (range, caster) = if used > 0 { (none, range) } else { (range, none) };
             let instances = all.len() as u32..(all.len() + list.len()) as u32;
             all.extend_from_slice(list);
-            st.draws.push(Draw { kind: Kind::Leaves, range, caster, instances });
+            let to = if used == 2 { &mut st.near_draws } else { &mut st.draws };
+            to.push(Draw { kind: Kind::Leaves, range, caster, instances });
         }
         roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
         // Fade against the first omitted stem so selection changes do not pop.
@@ -947,6 +1002,7 @@ impl TreesBroadleaf {
             st.draws.push(Draw { kind: Kind::Cards, range, caster, instances: start..start+1 });
         }
         st.draws.sort_by_key(|d| d.kind);
+        st.near_draws.sort_by_key(|d| d.kind);
         if all.len() > 2 * st.peak {
             st.peak = all.len();
             eprintln!("trees-broadleaf: {} instances, {} draws", all.len(), st.draws.len());
@@ -988,12 +1044,22 @@ impl TreesBroadleaf {
             caster.misc[0] = -u.misc[0];
             caster.leaf[1] = CASTER_LEAF_M;
             gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&caster));
+            caster.view_proj = near_clip.as_mat4().to_cols_array_2d();
+            caster.leaf[1] = NEAR_CASTER_LEAF_M;
+            gpu.queue.write_buffer(&shadow.near_frame, 0, bytemuck::bytes_of(&caster));
         }
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Camera,
+    Sun,
+    SunNear,
+}
+
 struct TreePass {
-    shadow: bool,
+    view: View,
     shared: Rc<Shared>,
     bind: Option<[wgpu::BindGroup; 3]>,
 }
@@ -1003,11 +1069,15 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: Some(wgpu::Co
 impl Pass for TreePass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: if self.shadow { "trees_broadleaf.sun" } else { PASS_NAME },
-            kind: PassKind::Raster(if self.shadow {
-                RasterTargets { color: &[], depth: Some(DepthTarget { id: SUN_DEPTH, clear: Some(0.0) }) }
-            } else {
-                RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
+            name: match self.view {
+                View::Camera => PASS_NAME,
+                View::Sun => "trees_broadleaf.sun",
+                View::SunNear => "trees_broadleaf.sun_near",
+            },
+            kind: PassKind::Raster(match self.view {
+                View::Camera => RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) },
+                View::Sun => RasterTargets { color: &[], depth: Some(DepthTarget { id: SUN_DEPTH, clear: Some(0.0) }) },
+                View::SunNear => RasterTargets { color: &[], depth: Some(DepthTarget { id: SUN_NEAR, clear: Some(0.0) }) },
             }),
             reads: &[],
             writes: &[],
@@ -1017,9 +1087,9 @@ impl Pass for TreePass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        let (bark, leaves, cards, frame) = if self.shadow {
+        let (bark, leaves, cards, frame) = if self.view != View::Camera {
             let sun = sh.shadow.as_ref().unwrap();
-            (&sun.bark, &sun.leaves, &sun.leaf, &sun.frame)
+            (&sun.bark, &sun.leaves, &sun.leaf, if self.view == View::Sun { &sun.frame } else { &sun.near_frame })
         } else {
             (&sh.bark_pipe, &sh.leaves_pipe, &sh.leaf_pipe, &sh.frame)
         };
@@ -1036,8 +1106,8 @@ impl Pass for TreePass {
         e.set_vertex_buffer(0, sh.vbuf.slice(..));
         e.set_vertex_buffer(1, sh.inst.slice(..));
         let mut cur = None;
-        for d in &st.draws {
-            let r = if self.shadow { d.caster } else { d.range };
+        for d in if self.view == View::SunNear { &st.near_draws } else { &st.draws } {
+            let r = if self.view == View::Camera { d.range } else { d.caster };
             if r.count == 0 {
                 continue;
             }
