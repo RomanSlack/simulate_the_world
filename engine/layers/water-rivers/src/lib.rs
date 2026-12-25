@@ -119,6 +119,16 @@ pub struct ChannelSample {
     pub dir: [f32; 2],
 }
 
+/// The nearest channel of a point on land or in water ([`Rivers::near_channel_plane`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NearChannel {
+    pub segment: u32,
+    /// Distance to the water's edge, negative in the water.
+    pub distance_m: f64,
+    /// Water surface there, ellipsoidal metres.
+    pub surface_h: f64,
+}
+
 pub fn default_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("STW_WATER_RIVERS") {
         return PathBuf::from(d);
@@ -373,6 +383,28 @@ impl Rivers {
             }
         }
         if best > max_m { f32::MAX } else { best as f32 }
+    }
+
+    /// The channel whose bank is nearest to (e, n), up to `pad_m` from its water edge (one grid
+    /// cell lists every segment that close). For streamside plants and wet banks.
+    pub fn near_channel_plane(&self, e: f64, n: f64) -> Option<NearChannel> {
+        let (c, r) = self.cell(e, n)?;
+        let mut best: Option<NearChannel> = None;
+        for &i in self.items(c, r) {
+            let s = &self.segments[i as usize];
+            let g = SegGeom::new(s);
+            let (along, across, t) = g.local(e, n);
+            let ac = along.clamp(0.0, g.len);
+            let d = ((along - ac).powi(2) + across * across).sqrt() - s.b[2] as f64;
+            if d <= self.pad_m && best.is_none_or(|b| d < b.distance_m) {
+                best = Some(NearChannel {
+                    segment: i,
+                    distance_m: d,
+                    surface_h: s.b[0] as f64 + (s.b[1] as f64 - s.b[0] as f64) * t,
+                });
+            }
+        }
+        best
     }
 
     /// Water fraction of a square box footprint of side `footprint_m` centred at (e, n): the

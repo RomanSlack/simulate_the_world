@@ -13,7 +13,7 @@ fn main() {
     }
     key_of(lat, lon);
     let t0 = std::time::Instant::now();
-    let trees = place(&field, lat, lon, r, &|_: f64, _: f64| 0.0);
+    let trees = place(&field, None, lat, lon, r, &|_: f64, _: f64| 0.0);
     println!("{} trees within {r} m in {:.0} ms", trees.len(), t0.elapsed().as_secs_f64() * 1e3);
     let p0 = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians()));

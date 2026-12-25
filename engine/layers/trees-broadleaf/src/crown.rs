@@ -15,7 +15,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::grow::{Archetype, Branch, LODS, Mesh, Rng, tube};
-use crate::species::{SPECIES, Species};
+use crate::species::{COW_PARSNIP, LADY_FERN, SPECIES, Species};
 
 /// Thinnest drawn wood per LOD (m).
 const WOOD_MIN_R: [f32; LODS] = [0.0045, 0.02, 0.07];
@@ -76,6 +76,8 @@ fn habit(sp: &Species) -> Habit {
         "POTR5" => Habit { lobes: (9, 14), lobe_r: (0.42, 0.72), flat: 0.8, hang: 0.15, points: 1500 },
         "ACGR3" => Habit { lobes: (10, 16), lobe_r: (0.34, 0.6), flat: 0.75, hang: 0.1, points: 2600 },
         "BEOC2" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.55), flat: 1.0, hang: 0.5, points: 2400 },
+        "COSE16" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.55), flat: 0.85, hang: 0.25, points: 1300 },
+        "ALINT" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.58), flat: 0.85, hang: 0.15, points: 2300 },
         "PRVI" => Habit { lobes: (8, 13), lobe_r: (0.34, 0.58), flat: 0.9, hang: 0.0, points: 1300 },
         _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1900 },
     }
@@ -377,6 +379,19 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             }
         }
     }
+    let mid = Vec3::new(0.0, 0.0, 0.5 * h);
+    let wood_r = nodes.iter().map(|k| (k.p - mid).length()).fold(0.0f32, f32::max);
+    pack(species, variant, h, (c, Vec3::new(rxy, rxy, rz)), shoot_len, bark, wood_r, raw, &mut rng)
+}
+
+/// Packs leaves (position, blade direction, normal, size; size 0 is a twig) into a crown of
+/// centre and radii `(c, r)`.
+#[allow(clippy::too_many_arguments)]
+fn pack(species: u8, variant: u32, h: f32, (c, crown_r): (Vec3, Vec3), shoot_len: f32, bark: [Mesh; LODS], wood_r: f32, mut raw: Vec<(Vec3, Vec3, Vec3, f32)>, rng: &mut Rng) -> Crown {
+    let sp = &SPECIES[species as usize];
+    let tau = std::f32::consts::TAU;
+    let crown_area = std::f32::consts::PI * crown_r.x * crown_r.x;
+    let one = sp.blade_m * sp.blade_m * sp.blade_w * 0.5;
     // Random order: any prefix is a fair sample of the crown.
     for i in (1..raw.len()).rev() {
         raw.swap(i, rng.u32() as usize % (i + 1));
@@ -405,11 +420,11 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         })
         .collect();
 
-    let volume = 4.0 / 3.0 * std::f32::consts::PI * rxy * rxy * rz;
+    let volume = 4.0 / 3.0 * std::f32::consts::PI * crown_r.x * crown_r.y * crown_r.z;
     let blades = raw.iter().filter(|l| l.3 > 0.0).count();
     let leaf_area = blades as f32 * one;
     let mid = Vec3::new(0.0, 0.0, 0.5 * h);
-    let bound_r = raw.iter().map(|l| l.0).chain(nodes.iter().map(|k| k.p)).map(|p| (p - mid).length()).fold(0.0f32, f32::max) + 0.3;
+    let bound_r = raw.iter().map(|l| (l.0 - mid).length()).fold(wood_r, f32::max) + 0.3;
     Crown {
         arch: Archetype {
             species,
@@ -418,7 +433,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             bark,
             leaves: Default::default(),
             crown_c: c,
-            crown_r: Vec3::new(rxy, rxy, rz),
+            crown_r: crown_r,
             k_ext: 0.5 * 0.7 * leaf_area / volume,
             cards: blades,
             leaf_area_m2: leaf_area,
@@ -430,6 +445,116 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         extent,
         shoot_m: shoot_len,
     }
+}
+
+/// Herbs: fronds or stalked palmate leaves rising from the ground. Stalks are twig records,
+/// so a plant is only leaves (no wood mesh). The leaf area gives the species' LAI.
+fn grow_herb(species: u8, variant: u32, h: f32) -> Crown {
+    let sp = &SPECIES[species as usize];
+    let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
+    let tau = std::f32::consts::TAU;
+    let r = sp.crown_radius(h) * rng.range(0.9, 1.1);
+    let one = sp.blade_m * sp.blade_m * sp.blade_w * 0.5;
+    let area = sp.crown_lai * std::f32::consts::PI * r * r;
+    let stems = sp.stems.0 + rng.u32() % (sp.stems.1 - sp.stems.0 + 1);
+    let mut raw: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::new();
+    let az0 = rng.range(0.0, tau);
+    let twig = 0.07 * h.max(0.5);
+    let stalk = |raw: &mut Vec<(Vec3, Vec3, Vec3, f32)>, a: Vec3, b: Vec3| {
+        let n = ((b - a).length() / twig).ceil().max(1.0);
+        for k in 0..n as u32 {
+            let d = (b - a).normalize_or(Vec3::Z);
+            raw.push((a.lerp(b, (k as f32 + 0.5) / n), d, frame(d).0, 0.0));
+        }
+    };
+    if species == LADY_FERN {
+        // Pinnae left and right along an arching rachis, pinnules left and right along those.
+        let mut blades = Vec::new();
+        for s in 0..stems {
+            let az = az0 + (s as f32 + rng.range(-0.3, 0.3)) * tau / stems as f32;
+            let out = Vec3::new(az.cos(), az.sin(), 0.0);
+            let side = Vec3::new(-az.sin(), az.cos(), 0.0);
+            let len = 1.3 * h * rng.range(0.75, 1.1);
+            let (rise, bend) = (rng.range(1.05, 1.35), rng.range(1.3, 1.9));
+            let mut p = out * 0.03;
+            let pairs = 24;
+            for k in 0..pairs {
+                let t = (k as f32 + 0.5) / pairs as f32;
+                let ang = rise - bend * t * t;
+                let d = out * ang.cos() + Vec3::Z * ang.sin();
+                let up = d.cross(side) * -1.0;
+                let q = p + d * (len / pairs as f32);
+                stalk(&mut raw, p, q);
+                // A bare stalk, widest a third of the way up, a fine tip.
+                let w = ((t - 0.14) / 0.24).clamp(0.0, 1.0) * ((1.02 - t) / 0.6).clamp(0.0, 1.0);
+                let pinna = 0.2 * len * w;
+                for sgn in [-1.0f32, 1.0] {
+                    let along = (side * sgn + d * 0.25 - Vec3::Z * rng.range(0.02, 0.22)).normalize();
+                    let nrm = (up - along * up.dot(along)).normalize_or(Vec3::Z);
+                    let cross = nrm.cross(along);
+                    let m = (pinna / 0.011) as u32;
+                    for j in 0..m {
+                        let u = (j as f32 + 0.5) / m as f32;
+                        let size = 1.15 * (1.0 - 0.75 * u) * (pinna / (0.2 * len)).sqrt();
+                        for g in [-1.0f32, 1.0] {
+                            let dir = (cross * g + along * 0.45).normalize();
+                            blades.push((p + along * (u * pinna) + dir * (0.4 * sp.blade_m * size), dir, (nrm + rng.unit() * 0.25).normalize(), size));
+                        }
+                    }
+                }
+                p = q;
+            }
+        }
+        // Hold the leaf area: scale the pinnules, within what a record can store.
+        let got: f32 = blades.iter().map(|b| one * b.3 * b.3).sum();
+        let k = (area / got).sqrt();
+        raw.extend(blades.into_iter().map(|(p, d, n, s)| (p, d, (n - d * n.dot(d)).normalize_or(Vec3::Z), (s * k).clamp(0.15, 1.95))));
+    } else {
+        // Palmate leaves, held level at the end of their stalks. Cow parsnip: three such leaflets.
+        let parsnip = species == COW_PARSNIP;
+        let lobes = 5;
+        let leaflets = if parsnip { 3 } else { 1 };
+        let leaves = (area / (one * (lobes * leaflets) as f32)).round().max(stems as f32) as u32;
+        let foot: Vec<(Vec3, Vec3)> = (0..stems)
+            .map(|s| {
+                let az = az0 + (s as f32 + rng.range(-0.4, 0.4)) * 2.4;
+                let out = Vec3::new(az.cos(), az.sin(), 0.0);
+                let base = out * (r * if parsnip { 0.12 } else { 0.7 * rng.f().sqrt() });
+                (base, base + out * (0.22 * h * rng.f()) + Vec3::Z * (h * rng.range(0.62, 0.95)))
+            })
+            .collect();
+        for (a, b) in &foot {
+            stalk(&mut raw, *a, *b);
+        }
+        for l in 0..leaves {
+            let (a, b) = foot[(l % stems) as usize];
+            let t = if parsnip { rng.range(0.05, 1.0) } else { rng.range(0.5, 1.02) };
+            let az = l as f32 * 2.4 + rng.range(0.0, 1.5);
+            let out = Vec3::new(az.cos(), az.sin(), 0.0);
+            let from = a.lerp(b, t);
+            let reach = if parsnip { r * rng.range(0.35, 0.8) } else { h * rng.range(0.08, 0.2) };
+            let hub = from + out * reach + Vec3::Z * (reach * rng.range(0.1, 0.7));
+            stalk(&mut raw, from, hub);
+            let nrm = (Vec3::Z + out * rng.range(0.0, 0.5) + rng.unit() * 0.25).normalize();
+            let fwd = (out - nrm * out.dot(nrm)).normalize();
+            let size = rng.range(0.75, 1.2);
+            for q in 0..leaflets {
+                let turn = |v: Vec3, a: f32| v * a.cos() + nrm.cross(v) * a.sin();
+                let f = if parsnip { turn(fwd, [0.0, 1.25, -1.25][q as usize]) } else { fwd };
+                let c = if parsnip { hub + f * (0.75 * sp.blade_m) } else { hub };
+                for k in 0..lobes {
+                    let a = (k as f32 - 2.0) * 0.98;
+                    let d = turn(f, a);
+                    let s = size * [0.72, 0.95, 1.12, 0.95, 0.72][k as usize];
+                    raw.push((c + d * (0.4 * sp.blade_m * s), d, (nrm + d * 0.18).normalize(), s));
+                }
+            }
+        }
+        for v in raw.iter_mut().filter(|v| v.3 > 0.0) {
+            v.2 = (v.2 - v.1 * v.2.dot(v.1)).normalize_or(Vec3::Z);
+        }
+    }
+    pack(species, variant, h, (Vec3::Z * (0.5 * h), Vec3::new(r, r, 0.5 * h)), twig * 1.1, Default::default(), 0.0, raw, &mut rng)
 }
 
 pub fn unoct(x: u32, y: u32) -> Vec3 {
@@ -500,7 +625,9 @@ pub fn library() -> Vec<Crown> {
         .into_par_iter()
         .map(|i| {
             let sp = &SPECIES[(i / VARIANTS) as usize];
-            grow_crown((i / VARIANTS) as u8, i % VARIANTS, 0.5 * (sp.height_m.0 + sp.height_m.1))
+            let h = 0.5 * (sp.height_m.0 + sp.height_m.1);
+            let (species, variant) = ((i / VARIANTS) as u8, i % VARIANTS);
+            if species >= LADY_FERN { grow_herb(species, variant, h) } else { grow_crown(species, variant, h) }
         })
         .collect()
 }

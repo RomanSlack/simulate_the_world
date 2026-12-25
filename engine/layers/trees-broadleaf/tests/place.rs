@@ -22,8 +22,8 @@ fn valley_placement_is_deterministic() {
     };
     let g = |_: f64, _: f64| 1300.0;
     // 1.5 km: from field v2 (ecology-0009) the standpoint has no oak; Mill Creek riparian is 0.6 to 1 km south.
-    let a = place(&field, 40.701214, -111.858794, 1500.0, &g);
-    let b = place(&field, 40.701214, -111.858794, 1500.0, &g);
+    let a = place(&field, None, 40.701214, -111.858794, 1500.0, &g);
+    let b = place(&field, None, 40.701214, -111.858794, 1500.0, &g);
     assert!(!a.is_empty());
     assert_eq!(a, b);
 }

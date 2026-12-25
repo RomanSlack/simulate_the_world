@@ -24,6 +24,7 @@ use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
+use crate::streamside::Streamside;
 use crate::species::{BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
@@ -89,6 +90,9 @@ pub fn clone_keep(distance_m: f64) -> f32 {
 pub fn clone_rank(seed: u32) -> f32 {
     (seed >> 16) as f32 / 65536.0
 }
+
+/// Ground lower than this above a canyon creek belongs to its streamside belt.
+const BANK_M: f64 = 4.0;
 
 /// One placed tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -179,7 +183,7 @@ pub fn in_grove(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64) -> bool 
     in_disc(pls, face, i, j, unit_m, (GROVE_LEVEL, GROVE_STREAM, GROVE_P, GROVE_R_M))
 }
 
-fn in_disc(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64, (level, stream, p, r_m): (u8, u32, f64, (f64, f64))) -> bool {
+pub(crate) fn in_disc(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64, (level, stream, p, r_m): (u8, u32, f64, (f64, f64))) -> bool {
     let eco = layer_id("ecology").unwrap();
     let spec = PlacementSpec { layer: eco, level, log2_count: 0, stream };
     let t24 = (p * (1u64 << 24) as f64) as u32;
@@ -236,7 +240,8 @@ type Picked = (ObjectKey, u32, u32, u8, Option<(f32, f32)>, [u32; 4]);
 
 /// Trees within `radius_m` of (lat, lon), in key order. Stays on the centre's cube face
 /// (the Valley View is far from a face edge; cross-face enumeration is open).
-pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &dyn Ground) -> Vec<Tree> {
+/// Along canyon creeks the belt of [`Streamside`] stands instead of the communities.
+pub fn place(field: &CommunityField, creeks: Option<&Streamside>, lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &dyn Ground) -> Vec<Tree> {
     let n0 = normal_from_geodetic(lat_deg.to_radians(), lon_deg.to_radians());
     let (c21, _) = normal_to_key(n0, 21);
     let (dx, dy, _) = cell_metrics(CellKey::new(c21.face, 22, c21.i << 1, c21.j << 1));
@@ -377,6 +382,9 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             }
             let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);
             let h = ground.height(lat.to_degrees(), lon.to_degrees());
+            if creeks.and_then(|c| c.at(surf + nrm * h)).is_some_and(|(d, water)| d < 1.5 || h - water < BANK_M) {
+                return None;
+            }
             let sp = &SPECIES[species as usize];
             let u = stw_procgen_core::rand01(look[1]);
             // One riparian tree in four is a younger cohort.

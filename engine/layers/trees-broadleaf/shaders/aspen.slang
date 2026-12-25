@@ -1,7 +1,7 @@
 // Quaking aspen (proposed ADR 0113): season of the leaves and white bark with black scars.
 #include "../../ecology/shaders/season.slang"
 
-static const uint SP_ASPEN = 6u, SP_MAPLE = 7u, SP_BIRCH = 8u, SP_CHERRY = 9u;
+static const uint SP_ASPEN = 6u, SP_MAPLE = 7u, SP_BIRCH = 8u, SP_CHERRY = 9u, SP_DOGWOOD = 10u;
 
 // Colour multiplier of one leaf (its species' summer optics in `refl`), 0 in w once it has
 // fallen or not yet opened. `seed` low bits 0..16: the clone's traits.
@@ -9,7 +9,7 @@ float4 season_leaf(uint species, uint seed, float u, float3 refl, float doy)
 {
     if (species < SP_ASPEN || doy <= 0.0)
         return float4(1.0, 1.0, 1.0, 1.0);
-    Season s = leaf_season(seed, doy, species - SP_ASPEN);
+    Season s = leaf_season(seed, doy, species == SP_DOGWOOD ? 1u : min(species - SP_ASPEN, 2u));
     // Leaves turn one by one, so a crown is mottled for a week.
     float t = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
     float3 m = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);

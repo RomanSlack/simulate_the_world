@@ -26,8 +26,9 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::grow::{Archetype, LODS, Vertex};
+use crate::streamside::{HERB_FAR_M, Streamside};
 use crate::place::{Tree, clone_keep, clone_rank, place};
-use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
+use crate::species::{LADY_FERN, LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
 pub const LEAVES_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/leaves.spv"));
@@ -305,6 +306,7 @@ struct State {
     /// windowed app turns it off and applies them whenever they are ready.
     deterministic: bool,
     field: Arc<CommunityField>,
+    creeks: Option<Streamside>,
     ground: GroundFn,
     draws: Vec<Draw>,
     pub drawn: [usize; LODS],
@@ -634,7 +636,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, creeks: None, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -666,6 +668,12 @@ impl TreesBroadleaf {
     /// blocks). On (default): at a fixed frame after they start, for reproducible runs.
     pub fn set_deterministic(&self, on: bool) {
         self.shared.state.borrow_mut().deterministic = on;
+    }
+
+    /// The channels canyon creeks run in: their banks get the streamside belt (ADR 0129). Set
+    /// before the first frame.
+    pub fn set_creeks(&self, rivers: Option<Arc<stw_water_rivers::Rivers>>) {
+        self.shared.state.borrow_mut().creeks = rivers.map(|rivers| Streamside { rivers });
     }
 
     pub fn sun_projection(&self, camera: DVec3, sun: DVec3) -> DMat4 {
@@ -715,6 +723,7 @@ impl TreesBroadleaf {
             let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
             let field = st.field.clone();
             let ground = st.ground.clone();
+            let creeks = st.creeks.clone();
             let first = st.placed.is_none();
             let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
             // A measured replay supplies its own stems. Do not also place
@@ -724,9 +733,16 @@ impl TreesBroadleaf {
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
-                let trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
-                let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
-                eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
+                let mut trees = if measured { Vec::new() } else { place(&field, creeks.as_ref(), lat, lon, radius, &g) };
+                let belt = trees.len();
+                if let Some(c) = creeks.as_ref().filter(|_| !measured) {
+                    trees.extend(c.place(lat, lon, radius, &g));
+                }
+                let belt = trees.len() - belt;
+                let mut ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
+                // No conifer roots in the water.
+                ext.retain(|t| creeks.as_ref().and_then(|c| c.at(t.base)).is_none_or(|(d, _)| d > 1.0));
+                eprintln!("trees-broadleaf: placed {} trees ({belt} streamside) and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
                 (lat.to_radians(), lon.to_radians(), trees, ext)
             };
             if first {
@@ -790,6 +806,12 @@ impl TreesBroadleaf {
                 }
                 let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / keep)).min(1.0).max(0.05);
                 rot = rot.map(|v| v * wide);
+            }
+            if a.species >= LADY_FERN && (arch as usize) < own {
+                let t = ((HERB_FAR_M.1 - rel.length()) / (HERB_FAR_M.1 - HERB_FAR_M.0)).clamp(0.0, 1.0) as f32;
+                if clone_rank(seed) >= t {
+                    continue;
+                }
             }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
