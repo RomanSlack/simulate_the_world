@@ -90,6 +90,8 @@ struct StandFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint2> tree_map; // the tree cells and skip blocks (src/map.rs GpuMap)
 
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
+[[vk::binding(10, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
+[[vk::binding(11, 0)]] Texture2D<float4> grass_surface; // grass.surface: r the blades' share of the pixel
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
 
 #include "spires.slang"
@@ -531,7 +533,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
     int2 px = int2(id.xy);
     float depth = vis_depth.Load(int3(px, 0));
     float4 outv = float4(0.0, 0.0, 0.0, 0.0);
-    if (depth > 0.0)
+    // The resolve shows a near tree, or a blade that covers the pixel, without reading this pass
+    // (app.slang resolve_fs).
+    float blade = grass_surface.Load(int3(px, 0)).r;
+    bool hidden = blade >= 1.0 || (blade < 0.5 && trees_surface.Load(int3(px, 0)).a >= 1.0);
+    if (depth > 0.0 && !hidden)
     {
         float3 p = rel_at(px, size);
         float dist = length(p);
@@ -581,6 +587,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             // the cell's without its rock fraction; the resolve composites rock and the rest.
             bool rock_field = false;
             bool on_rock = false; // rest class 1: crowns over rock ground (gap_rock)
+            bool rock_only = false; // rock covers the whole pixel, off class 1
             float3 gap_rock = float3(0.0, 0.0, 0.0);
             bool rock_cover_measured = false; // class 1: lidar tree cover (ADR 0025 decision 7)
             float rock_cover = 0.0;
@@ -592,6 +599,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     alb = rm.a_rest;
                     rock_field = true;
                     on_rock = rm.stand_on_rock;
+                    rock_only = !on_rock && rm.e >= 1.0 && blade <= 0.0;
                     gap_rock = rm.gap;
                     rock_cover_measured = rm.cover_measured;
                     rock_cover = rm.cover;
@@ -607,18 +615,26 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
             // weights, as the resolve divides terrain's shade by them).
             float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
-            if (id0 < ECO_W_WATER)
+            // The mapped trees (ADR 0090): the spire the view ray meets first covers the pixel, so
+            // the stand's statistics below are needed only where there is none.
+            float3x3 enu = float3x3(F.map_e.xyz, F.map_n.xyz, F.map_u.xyz);
+            float3 ve = mul(enu, -p / dist);
+            SpireHit c;
+            c.hit = 0.0;
+            if (mapped)
+                c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
+            // Aspen groves by clone (ADR 0113): the June albedo of a grove or its glade. A tree below reads the tint too.
+            AspenFar asp;
+            asp.grove = 0.0;
+            asp.season = float3(1.0, 1.0, 1.0);
+            float asp_share = id0 >= ECO_W_WATER ? 0.0 : max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0) * w0 + (id1 < ECO_W_WATER ? max(-forms[id1 * FORM_STRIDE + 7u].w, 0.0) * (1.0 - w0) : 0.0);
+            if (asp_share > 0.0 && !on_rock)
             {
-                // Aspen groves by clone (ADR 0113): the June albedo of a grove or its glade.
-                AspenFar asp;
-                asp.grove = 0.0;
-                asp.season = float3(1.0, 1.0, 1.0);
-                float asp_share = max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0) * w0 + (id1 < ECO_W_WATER ? max(-forms[id1 * FORM_STRIDE + 7u].w, 0.0) * (1.0 - w0) : 0.0);
-                if (asp_share > 0.0 && !on_rock)
-                {
-                    asp = aspen_far(key, asp_share, foot, F.crowns_v.z);
-                    alb = lerp(alb, ASPEN_JUNE, 0.8 * asp.grove);
-                }
+                asp = aspen_far(key, asp_share, foot, F.crowns_v.z);
+                alb = lerp(alb, ASPEN_JUNE, 0.8 * asp.grove);
+            }
+            if (id0 < ECO_W_WATER && c.hit < 0.5)
+            {
                 float4 f0 = forms[id0 * FORM_STRIDE];
                 float4 f1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE] : float4(f0.xyz, 0.0);
                 float4 c0 = forms[id0 * FORM_STRIDE + 1u];
@@ -629,10 +645,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float cv1 = id1 < ECO_W_WATER ? (fmod(forms[id1 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
                 bool own_shape = true; // the community's crowns, which the reference table holds
                 // On rock: the cover whose crowns and rock gaps average to the canopy member.
-                if (on_rock)
+                if (on_rock && !mapped) // mapped: the trees are the map's, no stand cover (map0, map1)
                 {
-                    cv0 = rock_stand_cover(id0, alb, gap_rock, up, lat);
-                    cv1 = id1 < ECO_W_WATER ? rock_stand_cover(id1, alb, gap_rock, up, lat) : 0.0;
+                    bool solve = !rock_cover_measured || F.rock.y >= 0.5; // else overwritten just below
+                    cv0 = solve ? rock_stand_cover(id0, alb, gap_rock, up, lat) : 0.0;
+                    cv1 = solve && id1 < ECO_W_WATER ? rock_stand_cover(id1, alb, gap_rock, up, lat) : 0.0;
                     // ADR 0025 decision 7: where lidar measured the cell's tree cover (map view,
                     // trees over 3 m), that is the cover; the solve above only where it did not.
                     // The crowns' colour then carries the cell's albedo (kc below, the mean pin).
@@ -669,18 +686,21 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float thicket1 = !on_rock && id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float cover = m0 + m1;
+                // Weight in the resolve. Where it is 0, or rock fills the pixel (off class 1), the
+                // resolve shows none of the radiance below: only the alpha is written.
+                float t1 = m1 / max(cover, 1e-3);
+                float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), lerp(c0.w, c1.w, t1));
+                // The canopy closes behind the drawn aspen stems, which thin with distance.
+                w = max(w, asp.grove * smoothstep(240.0, 700.0, dist));
                 if (cover > 1e-3)
+                    outv.a = w;
+                if (cover > 1e-3 && ((w > 0.0 && !rock_only) || uint(F.dbg.x) != 0u))
                 {
                     // Cover-weighted form and crown colour of the two communities.
-                    float t1 = m1 / cover;
                     float4 form = float4(lerp(f0.xyz, f1.xyz, t1), 0.0);
                     float3 rho_c = lerp(c0.rgb, c1.rgb, t1);
                     float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
-                    float near_flag = lerp(c0.w, c1.w, t1);
-                    float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
-                    // The canopy closes behind the drawn aspen stems, which thin with distance.
-                    w = max(w, asp.grove * smoothstep(240.0, 700.0, dist));
 
                     // Clumps (step 3).
                     // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the
@@ -702,6 +722,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // so steepness alone does not thicken the stands (owner view, trees-conifer-0017).
                     float ins = tan(clamp(lat, -1.4, 1.4)) * dot(n, south);
                     float conc = 0.0;
+                    bool shifts = occ_mean < 0.999 || uint(F.dbg.x) == 5u; // a closed cover ignores tshift
+                    if (shifts)
                     {
                         // Ring of 8 taps at the 30 m spacing against a centre averaged over 4
                         // taps at an eighth of it: single-pixel relief (materials, terrain_micro)
@@ -749,7 +771,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         }
                     }
                     float tshift = -F.topo.x * ins + conc;
-                    if (on_rock && foot < 3.5)
+                    if (shifts && on_rock && foot < 3.5)
                     {
                         // Cracks and ledge feet: on the rock faces the 2013 lidar's crowns stand 3.6 times
                         // denser in the 7 m hollows than on the ribs (README, 0029).
@@ -758,7 +780,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         if (length(r7 - p) < 20.0)
                             tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0) * (1.0 - smoothstep(2.0, 3.5, foot));
                     }
-                    if (foot > 1.0)
+                    if (shifts && foot > 1.0)
                     {
                         // Draws: forest fills the gullies and leaves the ribs between them bare. Ring of 8
                         // taps at 120 m against the pixel; 8 m of depth is one noise standard deviation.
@@ -1026,7 +1048,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         if (pe * tm > 1e-3)
                         {
                             tv = tree_trace(P, sub, float3(0.0, 0.0, 0.0), v, n, axis, form, dec_c, pe, tm, foot);
-                            if (cl > 0.02)
+                            if (cl > 0.02 && vis > 0.0)
                             {
                                 float3 o_s = v * (tv.hit * (tv.s - min(1.0 / CROWN_EXT, 0.5 * tv.inside)));
                                 lit = exp(-CROWN_EXT * tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tm, -foot).len);
@@ -1109,15 +1131,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             }
             if (mapped)
             {
-                // The mapped trees (ADR 0090): the spire the view ray meets first, lit where the
-                // sun ray from it is clear, else the ground under the trees' shadows.
-                float3 v = -p / dist;
-                float3x3 enu = float3x3(F.map_e.xyz, F.map_n.xyz, F.map_u.xyz);
-                float3 ve = mul(enu, v), le = mul(enu, l);
+                // The spire, lit where the sun ray from it is clear, else the ground under the
+                // trees' shadows.
+                float3 le = mul(enu, l);
                 float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
                 float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
                 bool sunlit = vis > 0.01 && le.z > 0.02;
-                SpireHit c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
                 if (c.hit > 0.5)
                 {
                     float2 e = ve.xy / max(length(ve.xy), 1e-4);
@@ -1165,14 +1184,18 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 }
                 else
                 {
-                    float lit = 1.0;
-                    if (sunlit)
-                        lit = 1.0 - spire_trace(mp, 0.2, le, false, foot, uint2(0u, 0u)).hit;
                     float3 Yw = float3(0.2126, 0.7152, 0.0722);
                     float3 sdir = F.sun_w.rgb * ndl * vis;
                     float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
                     // Close by, the instances' own shadow map draws their shadows.
-                    float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + sky_open(mp, uint2(0u, 0u)) * (1.0 - ds)));
+                    float dark = smoothstep(180.0, 250.0, dist);
+                    if (dark > 0.0)
+                    {
+                        float lit = 1.0;
+                        if (sunlit && ds > 0.0)
+                            lit = 1.0 - spire_trace(mp, 0.2, le, false, foot, uint2(0u, 0u)).hit;
+                        dark *= 1.0 - (lit * ds + sky_open(mp, uint2(0u, 0u)) * (1.0 - ds));
+                    }
                     if (outv.a > 0.0)
                         outv.rgb *= 1.0 - dark;
                     else
