@@ -226,3 +226,7 @@ cleared. Fine bark and leaf patches soften at phone widths, where faceted
 edges and the broad green leaf shapes remain evident. The live 11 walk
 recorded at 960 by 540 without dropped captures. Bright open ground and
 the similarity of adjacent tufts still stand out in direct sun.
+
+## Steppe floor, 2026-12-24
+
+`shaders/steppe_floor.slang` draws the bare ground between bunchgrass tussocks and is included by the grass canopy pass: sealed silt loam, dark biological crust, partial shrinkage cracks, angular chips and straw, on integer lattices of 2.3 mm units. Each stone reads how stony the ground is at its own cell, so it exists whole or not at all. Straw fades by coverage, never by its existence test. Past a 4.5 unit footprint the straw becomes its mean colour. Cover fractions are estimates by eye from the reference photos, not plot data.

@@ -19,6 +19,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../layers/ground-litter/shaders/litter_field.slang");
     println!("cargo:rerun-if-changed=../../layers/water-lakes/shaders/rain_impacts.slang");
     println!("cargo:rerun-if-changed=../../layers/geology/shaders/rock_unmix.slang");
+    println!("cargo:rerun-if-changed=../../layers/trees-broadleaf/shaders/far_shadow_read.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
     let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {

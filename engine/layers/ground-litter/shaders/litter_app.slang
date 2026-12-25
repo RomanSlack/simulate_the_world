@@ -4,8 +4,8 @@
 
 #include "litter_field.slang"
 
-[[vk::binding(36, 0)]] ConstantBuffer<LitterView> litter_view;
-[[vk::binding(37, 0)]] Texture2DArray<float4> litter_field;
+[[vk::binding(40, 0)]] ConstantBuffer<LitterView> litter_view;
+[[vk::binding(41, 0)]] Texture2DArray<float4> litter_field;
 
 // `terrain`: the lit ground so far, `share`: how much of the pixel is open ground, `rock`: how
 // much of that is rock, `bare`: snow-free share, `snow`: the snow already added.

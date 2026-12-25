@@ -14,7 +14,7 @@ Ground under trees is bare terrain, or, with `STW_FOREST_FLOOR=1`, one brown for
 2. **An integer field.** Litter cover per 1.1 m cell is an integer sum over the plants (plateau under the crown, exponential tail), 573 m across. It is the same in any plant order and any window, so yes or no decisions may be taken from it.
 3. **Objects with a parent.** Logs in five decay classes, stumps, branches, cones, seedlings, mushrooms and burrow mounds are one hash per slot of a planet-fixed cell. Each takes species and rates from a plant within 23 m. Rates are the inventory's, scaled by how closed the stand is (litter cover over the 72% the crews found on average, at most 1.39).
 4. **A floor whose mean is known.** `litter_floor.slang` lays needles, leaves by species and twigs in random layers and carries the expectation of every layer next to its value. The result is scaled to the measured mean, so near and far agree.
-5. **Contracts.** Objects write `app.surface_ldr`, `grass.surface` and `vis.depth` as ADR 0101. The field texture and its uniform are bound to the resolve (bindings 36, 37). Any other ground pass may include `litter_field.slang`.
+5. **Contracts.** Objects write `app.surface_ldr`, `grass.surface` and `vis.depth` as ADR 0101. The field texture and its uniform are bound to the resolve (bindings 40, 41). Any other ground pass may include `litter_field.slang`.
 
 ## Alternatives considered
 
