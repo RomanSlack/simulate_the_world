@@ -261,11 +261,11 @@ with both the observer timing and lighting changes.
     All of it every frame, also with a still clock and camera. `atmosphere.lut` never follows the clock, only the parameters
     and the planet radius (whole km). No plant pass fetches haze: `atmosphere.composite` applies it once per pixel, then
     `clouds.reconstruct` per cloud pixel. `lighting.env` is a stub without work.
-  - **Tables kept** (`STW_SKY_HOLD=0` for the old way): rebuilt when sun, moon or up turned 2e-5 rad, the camera rose 1 m,
+  - **Tables kept** (`STW_SKY_HOLD=0` for the old way): rebuilt when sun, moon or up turned 2e-5 rad (5e-6 with one below the horizon), the camera rose 1 m,
     light or albedo changed by 1e-3; the froxels also when the view turned 1.5 px. Exposure is a factor in `SkyFrame`.
-    Builds in 120 frames at 60 fps (run, tests/hold.rs): still 1, real clock at noon 5, at sun -5 deg 8, climb at 10 m/s 18,
+    Builds in 120 frames at 60 fps (run, tests/hold.rs): still 1, real clock at noon 5, at sun -5 deg 24, climb at 10 m/s 18,
     turning camera sky 1 and froxels 120, clock at 600x 120. Against tables built every frame: sky within 0.12% by day and
-    0.34% in twilight, in-scatter within 0.09% and 0.62% (largest channel, any direction tested).
+    0.17% in twilight, in-scatter within 0.09% and 0.34% (largest channel, any direction tested).
   - **Transmittance march by distance** (`STW_AP_SEGMENT_KM=0`): uniform segments of at most 8 km up to 96 km, 12 cubic ones
     beyond, instead of always 12. At 5 km 2 column evaluations instead of 13, at 20 km 4. Largest error to 130 km from eye
     height to 10 km up: 0.66%, was 1.5% to 1.7% (CPU twin, random rays to terrain heights).

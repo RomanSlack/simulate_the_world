@@ -59,7 +59,7 @@ fn kept_tables_give_the_same_light() {
     for (name, el, sun, climb, turn, max_sky, max_ap) in [
         ("still clock, still camera", 20.0, 0.0, 0.0, 0.0, 1, 1),
         ("running clock, noon", 60.0, clock, 0.0, 0.0, 9, 9),
-        ("running clock, twilight", -5.0, clock, 0.0, 0.0, 9, 9),
+        ("running clock, twilight", -5.0, clock, 0.0, 0.0, 33, 33),
         ("still clock, turning camera", 20.0, 0.0, 0.0, 20.0, 1, FRAMES as u64),
         ("climb at 10 m/s", 5.0, clock, 10.0, 0.0, 30, 30),
         ("clock at 600x", 2.0, 600.0 * clock, 0.0, 0.0, FRAMES as u64, FRAMES as u64),
@@ -113,7 +113,7 @@ fn kept_tables_give_the_same_light() {
     for (name, worst, sky_ok, ap_ok) in report {
         assert!(sky_ok && ap_ok, "{name}: too many builds");
         // One 8-bit level near white is 0.9% of luminance.
-        assert!(worst[0] < 0.004 && worst[1] < 0.01, "{name}: {worst:?}");
+        assert!(worst[0] < 0.002 && worst[1] < 0.01, "{name}: {worst:?}");
     }
 }
 

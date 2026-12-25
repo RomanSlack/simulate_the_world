@@ -62,8 +62,8 @@ pub const AP_PIXEL_STEPS: u32 = 12;
 pub const ORBIT_SKY_STEPS: u32 = 32;
 /// Tables are kept while nothing they depend on moved by a visible amount (`STW_SKY_HOLD=0`:
 /// rebuilt every frame). Sun, moon and up: radians per axis; the real sun takes 0.27 s to move
-/// this far. Largest change of any sky direction and channel (tests/hold.rs): 0.11% by day, 0.34%
-/// at sun -5 deg, against 0.9% for one 8-bit level near white.
+/// this far. A quarter of it with a source below the horizon, where the light changes faster.
+/// Steps are measured in tests/hold.rs; one 8-bit level near white is 0.9%.
 const HOLD_ANGLE: f64 = 2e-5;
 /// Camera height (m); the thinnest layer (aerosol) falls by e in about 1 km.
 const HOLD_HEIGHT_M: f64 = 1.0;
@@ -92,6 +92,7 @@ pub mod spirv {
 
 /// What the sky needs to know about the frame. Directions are in the camera-relative
 /// world frame of `view_proj` (rotation only, no translation).
+/// A new field that changes the light also belongs in `same_sky`, else kept tables miss it.
 #[derive(Clone, Copy, Debug)]
 pub struct SkyFrameInput {
     /// Camera-relative view-projection (reversed-Z infinite), as in `frame.uniforms`.
@@ -175,7 +176,9 @@ pub fn shared_sky_state(lut: SharedLutState) -> SharedSkyState {
 
 /// Whether a sky table built for `a` still serves `b`, exposure apart (that is a factor).
 fn same_sky(a: &SkyFrameInput, b: &SkyFrameInput) -> bool {
-    let near = |x: DVec3, y: DVec3| (x - y).abs().max_element() <= HOLD_ANGLE;
+    let low = b.sun_dir.dot(b.up) < 0.0 || b.twilight.is_some_and(|(d, _)| d.dot(b.up) < 0.0);
+    let angle = if low { 0.25 * HOLD_ANGLE } else { HOLD_ANGLE };
+    let near = |x: DVec3, y: DVec3| (x - y).abs().max_element() <= angle;
     let light = |x: [f64; 3], y: [f64; 3]| (0..3).all(|c| (x[c] - y[c]).abs() <= HOLD_LIGHT * x[c].abs());
     near(a.up, b.up)
         && near(a.sun_dir, b.sun_dir)
