@@ -61,3 +61,4 @@
 - `weather-02-rain-shafts.jpg`: live engine, storm afternoon over the valley. Before is the same storm sky without local rain, one build earlier.
 - `weather-03-valley-fog.jpg`: live engine, October valley fog and haze at 15:00 UTC. No before image.
 - `weather-04-canyon-mist-final.jpg`: live engine, the kept mist, which settles to a level in the canyons.
+- `place-storm-02-rain-soil.jpg`: live engine, home view, idealized thunderstorm on 24 May, RTX 4090. Top: rain before and after weather's 47e8e2172. Bottom: soaked soil before and after 64763af93; the right pictures hold both commits. Still wrong: grass looks dry and straw-coloured, range too blue.
