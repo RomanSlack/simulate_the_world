@@ -168,3 +168,5 @@ forest-17-walk.jpg at x372..381 y627..637, 1920x1080. Pixels below
 mean RGB 65 dropped from 108/110 to 0/110 in the dark rectangle. The
 wood-only 16 and 17 micro diagnostic dropped from 99 to 18 with a small
 rock visible next to the stem. Test steep unoccluded slopes for bias.
+
+- 2026-12-25: swarm lane fu-rock (not compiled, not merged): the full page pool gives tiles up only if that makes room. Open: talus fans mapped as soil get few stones (see experiments.jsonl, branch swarm/fu-rock-fan).
