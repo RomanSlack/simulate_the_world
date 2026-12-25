@@ -130,7 +130,8 @@ impl FarShadow {
     }
 
     /// The trees changed. `trees` stand relative to their anchor; `seed` holds the bits of the
-    /// hand-over rank (below 0: never fades).
+    /// hand-over rank (below 0: never fades); the length of `rot` is the width of the crown, 0
+    /// for one without leaves.
     pub(crate) fn set_trees(&mut self, gpu: &GpuContext, trees: &[Inst]) {
         self.count = trees.len() as u32;
         self.feet = fit(trees);

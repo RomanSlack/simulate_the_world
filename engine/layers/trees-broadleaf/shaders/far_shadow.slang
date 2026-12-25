@@ -49,8 +49,9 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
 
     // Leaf optical depth times area of the whole tree, shared by its splats.
     float3 r = a.crown_r.xyz;
-    float mass = asfloat(a.range.w) * 4.18879 * r.x * r.y * r.z * ipos.w * ipos.w * fr.leaf.z;
-    float sigma = max(0.5 * r.x * ipos.w * pow(fr.leaf.x, -1.0 / 3.0), fr.leaf.y);
+    // The yaw is as long as the crown is wide (0: no leaves), see pass.rs, shadow_width.
+    float mass = asfloat(a.range.w) * 4.18879 * r.x * r.y * r.z * ipos.w * ipos.w * dot(irot, irot) * fr.leaf.z;
+    float sigma = max(0.5 * r.x * ipos.w * length(irot) * pow(fr.leaf.x, -1.0 / 3.0), fr.leaf.y);
     float tau = mass / (fr.leaf.x * 6.2831853 * sigma * sigma);
 
     // The last three splats are the trunk, up into the crown.
