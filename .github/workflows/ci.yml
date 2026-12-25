@@ -26,6 +26,8 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
   # procgen-core, ecology and clouds GPU parity tests skip themselves with this set.
   STW_SKIP_GPU: "1"
+  # The runner has no card but installs llvmpipe below: device tests that ask GpuContext::for_test() run on it.
+  STW_SOFTWARE: "1"
 
 jobs:
   check:
