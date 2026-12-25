@@ -21,13 +21,15 @@ came out several times bluer than in photographs, because it was lit by the sky 
 2. **Shedding is per piece.** Every shoot, bough and pad compares the load with its own integer hash,
    so a tree goes from white to patchy to bare. Nothing fades evenly.
 3. **One leafless date.** `trees_broadleaf::pass::leaf_off` also bares Gambel oak, maple and
-   chokecherry, near (shoots of 3 mm, about 3% dead leaves kept) and far (grey-brown canopy that hides
+   chokecherry, near (shoots of 3 mm, about 2% dead leaves kept) and far (grey-brown canopy that hides
    the ground by the optical depth of its twigs). Sagebrush keeps its leaves and holds pads of snow.
    Rabbitbrush turns straw-coloured.
 4. **Snow on conifers sits on the upper, outer face of each bough** of the mapped trees, and the
-   undersides stay dark. Beyond the distance where boughs resolve, the mean is drawn.
+   undersides stay dark. Beyond the distance where boughs resolve, `SEEN_LOAD` 0.28 (tuned by eye) of
+   the load shows, the same for the mapped trees and the stand's statistics.
 5. **Shaded snow sees the snowy land around it** (`snow_sky_factor` in the resolve): the part of its
    sky that terrain hides, and the ground below a slope's horizon, reflect sun and sky at 0.55.
+   Beside a grass blade, where the depth normal is the blade's, the plain sky share stays.
 
 ## Alternatives considered
 
