@@ -28,9 +28,9 @@ In hazier air the gain disappears in the scatter (all cases together: 1.07 to 1.
   `sky.slang`, the aerial perspective and the clouds' light from below all use it.
 - *Run* (the same sum over the field, Python): 0.86 at the stand, 0.85 at olympus-air, against 0.12
   without snow. At the SOLRAD station it gives 0.78, the measurement asks for 0.55 to 0.62.
-- So the sky is right in kind and about 6% too bright in broadband diffuse, up to 13% in blue
-  (libRadtran, 0.85 against 0.6). The city darkens the measurement and our world has none, so how
-  much of the gap is ours is not known. Not changed.
+- Fix: `LAND_SNOW_SHARE` 0.72 on the regional snow cover inside the Utah box (0.65 at the stand). Without it
+  the sky was about 6% too bright in broadband diffuse, up to 13% in blue (libRadtran, 0.85 against 0.6).
+  The city darkens the measurement and our world has none: how much of the gap is ours is not known.
 
 | Diffuse / direct on level ground, green | Engine (run) | libRadtran at 0.87 (run) |
 |---|---|---|
@@ -41,7 +41,32 @@ In hazier air the gain disappears in the scatter (all cases together: 1.07 to 1.
 
 - *Read*: trunks, leaves, needles near the camera take it (`ground_bounce`, 0.81 to 0.86 as soon as
   snow lies). Rock walls and bare ground did not: `sky_term_factor` knows only land above the horizon.
-- *Calculated*, shaded wall over an open snowfield at 28 deg: 1.93 times the sky's light on level
-  ground, the engine gave 0.6.
-- Fix: `snow_land_light` in `app.slang`, land reflectance 0.55, with the wall's own shadow on the snow
-  (share in the sun `sqrt(l^2 + 1) - l`, checked against a sum over directions).
+- *Calculated*, open cliff turned from the sun at 28 deg: 1.17 times the sky's light on level ground
+  (half the sky, and snow of 0.65 of which the cliff's own shadow leaves a quarter in the sun). The
+  engine gave 0.6. `swarm/hour-sum` (ADR 0300) fixes this for all seasons and reads the same regional
+  reflectance; the first version here was withdrawn in its favour.
+- Here only: in snow, land above a cliff's horizon reflects 0.55 instead of the cliff's own colour
+  (`sky_term_factor`).
+
+## Exposure (measured)
+
+EXIF of 21 photographs from Wikimedia Commons with sunlit snow in frame, picked by eye from 75 daylight
+hits of 15 searches:
+
+| | EV100 | Sunlit snow, linear (1 = white) |
+|---|---|---|
+| 21 photographs, p10 / median / p90 | 14.6 / 15.3 / 15.6 | 0.30 / 0.57 / 0.86 |
+| Closest: Provo, snowfield and Wasatch front, 2009-01-03 12:30, sun 27 deg, four frames, no compensation | 14.9 to 15.3 | 0.71 to 0.75 |
+| Engine before, stand, 12:30 | 16.4 | 0.35 to 0.39 |
+| Engine before, olympus-air, 12:30 | 15.4 | 0.71 |
+
+Level snow under the engine's midday light (59,000 lx, reflectance 0.86) is 16,000 cd/m2, EV 17.0 for a
+reflected meter, so photographs hold it 1.7 to 2.1 stops over the meter's grey. `snow_metered`
+(camera-optics) keeps the reading 1.9 stops under the snow by day. Snow in Provo's shade reads red to blue
+0.39 to 0.65 (bluest tenth). The Provo snow itself is slightly blue (b/g 1.10), the engine's is not (0.97).
+
+## Sun and shade
+
+Sun height 10.4 deg at 09:00 (azimuth 130), 28.3 at 12:30 (178), 8.0 at 16:30 (233); highest 28.3. So a
+north slope steeper than 28 deg gets no sun all day, before any cast shadow. *Read*, not run here: lane
+light's comparison of the shadow maps with a ray cast (lighting-gi-0016).

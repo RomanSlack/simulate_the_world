@@ -383,7 +383,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
     float4 sv = sky_vis.Load(int3(px, 0));
     float v = sv.z;
     float land = snow_country(px); // a dark cliff faces white slopes, not more of itself
-    rho = lerp(rho, SNOW_COUNTRY, land);
+    rho = lerp(rho, float3(SNOW_COUNTRY), land);
     float v0 = max(0.5 * (1.0 + nu), 0.05);
     float3 b = float3(0.0, 0.0, 0.0);
     if (rp.micro.w > 0.5)
