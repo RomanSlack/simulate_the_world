@@ -149,7 +149,7 @@ pub fn class_size(layer: u8) -> f64 {
 /// Lattice occupancy per class where the ground is fully covered by a small-stone apron, and by
 /// toe blocks. The apron follows the measured Weibull b axis (d50 0.20 m, k 1.3: README), the
 /// toe the flat area share per octave of rockfall volumes (N(>V) about V^-0.6).
-const APRON: [f64; CLASSES] = [0.90, 0.92, 0.95, 0.95, 0.74, 0.38, 0.13, 0.03, 0.005];
+const APRON: [f64; CLASSES] = [0.90, 0.92, 0.95, 0.95, 0.74, 0.38, 0.13, 0.0, 0.0];
 const TOE: [f64; CLASSES] = [0.60, 0.64, 0.70, 0.78, 0.85, 0.80, 0.58, 0.32, 0.12];
 
 #[derive(Clone, Copy)]
@@ -323,7 +323,7 @@ impl Talus {
                     let big = (1.0 - (-2.4 * blur(&dep[1])).exp()) * (0.30 + 0.70 * bare);
                     let on = if lith >= 2 { 1.0 } else { 0.0 };
                     let small = (on * (small + 0.62 * field * (1.0 - small))) as f32;
-                    let big = (on * (big + 0.30 * field * (1.0 - big))) as f32;
+                    let big = (on * big) as f32; // blocks only where a wall above can shed them
                     s.peak = s.peak.max(small).max(big);
                     s.small.push(small);
                     s.big.push(big);
@@ -635,6 +635,22 @@ mod tests {
         assert!(small.1 > 50.0 && big.1 > 50.0, "{small:?} {big:?}");
         assert!(big.0 > small.0 + 15.0, "mean runout small {small:?} big {big:?}");
         assert!(t.cover(1, at(-30.0), at(0.0)).0 < 0.05, "the cliff itself stays clean");
+    }
+
+    /// Blocks fall from something: a rocky crest with nothing above it holds frost-shattered
+    /// stones, not blocks metres across standing against the sky.
+    #[test]
+    fn no_great_blocks_on_a_crest() {
+        let ground: GroundFn = Arc::new(|face, i, j, _| (2800.0, finest_to_normal(face, i, j)));
+        let t = Talus::new(ground, Arc::new(|_, _, _| (1.0, 2)));
+        let (small, big, _) = t.cover(1, at(0.0), at(0.0));
+        let count = |c: u8| {
+            let s = 32 - tile_level(c);
+            (0..64u32).map(|k| t.tile((c, 1, (at(0.0) >> s) as u32 + k % 8, (at(0.0) >> s) as u32 + k / 8)).len()).sum::<usize>()
+        };
+        let side = 8.0 * TILE as f64 * 1.7 * class_size(8);
+        let great = count(8);
+        assert!(small > 0.5 && big < 0.02 && great <= 2, "small {small:.2} big {big:.2}, blocks over 4.6 m on {side:.0} m square: {great}");
     }
 
     #[test]
