@@ -252,7 +252,8 @@ mod tests {
     fn rough_as_the_lidar() {
         for w in &WINDOWS { let (o, q) = numbers(w);
             println!("{} E{} N{}\n  octaves {:.2?}\n   lidar  {:.2?}\n  slopes {:.0?}\n   lidar {:.0?}", if w.test { "test" } else { "fit" }, w.e, w.n, o, w.oct, q, w.slopes);
-            if !w.test { continue; }
+        }
+        for w in WINDOWS.iter().filter(|w| w.test) { let (o, q) = numbers(w);
             for k in 0..4 { assert!((o[k] / w.oct[k] - 1.0).abs() < 0.30, "E{} octave {k}: {} against {}", w.e, o[k], w.oct[k]); }
             assert!((q[2] - w.slopes[2]).abs() < 6.0 && (q[4] - w.slopes[4]).abs() < 8.0, "E{}: slopes", w.e);
         }
@@ -309,14 +310,14 @@ mod tests {
         let mut most = 0.0f32;
         for c in 0..12 {
             let (x0, y0) = (f64::from(c) * 32.0, f64::from(c % 5) * 32.0);
-            let mut m = 0.0;
+            let (mut m, mut r) = (0.0, 0.0);
             for k in 0..1024 {
                 let s = at(x0 + f64::from(k % 32) + 0.5, y0 + f64::from(k / 32) + 0.5, Ground::Limestone);
                 let d = relief(&s, seed).dh;
                 assert_eq!(d.to_bits(), relief(&s, seed).dh.to_bits());
-                m += d / 1024.0; most = most.max(d.abs());
+                m += d / 1024.0; r += d * d / 1024.0; most = most.max(d.abs());
             }
-            assert!(m.abs() < 0.05, "cell {c}: mean {m}");
+            assert!(m.abs() < 0.1 * r.sqrt().max(0.05), "cell {c}: mean {m}, rms {}", r.sqrt()); // as landform-contract
             for y in 0..8 { let y = y0 + f64::from(y) * 4.0;
                 let step = relief(&at(x0 - 0.002, y, Ground::Limestone), seed).dh - relief(&at(x0 + 0.002, y, Ground::Limestone), seed).dh;
                 assert!(step.abs() < 0.03, "edge {c}: {step}"); }
@@ -327,7 +328,7 @@ mod tests {
     }
     #[test]
     fn print_pits() {
-        for (deg, rock, m) in [(9.0, 0.35, 14), (14.0, 0.6, 14)] {
+        for (deg, rock, m) in [(5.0, 0.0, 32), (9.0, 0.35, 12), (14.0, 0.6, 12)] {
             let mut p: Vec<(f32, f32)> = (0..2).flat_map(|k| pits(&lay(&hill(deg, rock), m, [k, 7, 11, 13]).1, m * 32)).collect();
             let q = |p: &mut Vec<(f32, f32)>, f: fn(&(f32, f32)) -> f32| { p.sort_by(|a, b| f(a).total_cmp(&f(b))); [0.1, 0.5, 0.9].map(|t| p.get((p.len() as f32 * t) as usize).map_or(0.0, f)) };
             println!("{deg} deg, rock {rock}: {:.0} per km2, width {:.0?}, depth/width {:.2?}", p.len() as f32 / (2.0 * (m as f32 * 0.032).powi(2)), q(&mut p, |v| v.0), q(&mut p, |v| v.1));
