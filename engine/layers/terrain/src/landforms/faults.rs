@@ -278,7 +278,7 @@ mod tests {
         put("zero.f32", &zero); put("full.f32", &full); put("near.f32", &near);
         for (name, h) in [("lidar", &t), ("coarse", &c), ("zero mean", &zero), ("full", &full)] {
             let d: Vec<f32> = h.iter().zip(&c).map(|(a, b)| a - b).collect();
-            println!("{name:10} slopes {:.1?} octaves over coarse {:.3?}", stats::slopes(h, n, 1.0), &stats::octaves(&d, n)[..6]);
+            println!("{name:10} slopes {:.1?} octaves over coarse {:.3?}", stats::slopes(h, n, 1.0), stats::octaves(&d, n));
         }
     }
 }

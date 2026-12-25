@@ -45,7 +45,7 @@ if __name__ == "__main__":
     a, k = int(M / dx), int(S / dx)
     h[a:a + k, a:a + k].astype(np.float32).tofile(sys.argv[6] + "/truth.f32")
     b[a:a + k, a:a + k].astype(np.float32).tofile(sys.argv[6] + "/coarse.f32")
-    lines = []
+    lines, filled = [], np.nan_to_num(b, nan=-1e6)
     for f in json.load(open(sys.argv[1]))["features"]:
         A = f["attributes"]
         if A["FaultAge"] != "<15,000":
@@ -65,7 +65,7 @@ if __name__ == "__main__":
             o = []
             for v, d in zip(q, side):
                 w = v + d * x[:, None]
-                z = map_coordinates(np.nan_to_num(b, nan=-1e6), [(w[:, 1] + M) / dx - .5, (w[:, 0] + M) / dx - .5], order=1, cval=-1e6)
+                z = map_coordinates(filled, [(w[:, 1] + M) / dx - .5, (w[:, 0] + M) / dx - .5], order=1, cval=-1e6)
                 o.append(offset(z) if z.min() > 0 else (0.0, 0))
             o, foot = np.array(o, float).T
             foot = np.array([np.median(foot[max(0, i - 3):i + 4]) for i in range(len(o))])
