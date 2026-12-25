@@ -57,6 +57,8 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
 - `motion-02-cloud-shadow-low-sun.jpg`: live engine, the same flight at low sun (June 26 01:45 UTC), six consecutive frames before and after. Before, a whole ridge lights up between frames 3 and 4.
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
@@ -80,3 +82,11 @@
 
 - `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
 - `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
+- `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
+- `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
+- `grass-11-seedheads.jpg`: live engine, eye 0.9 m, pitch -50, 45 degree lens. Seed heads before and after spikelets, awns and nodding by species.
+- `grass-12-vv009.jpg`: live engine, vv009 photo pose with clouds and `--grass`, before and after the new heads and the thinning of stalks in front of a long lens.
+- `wind-05-lake-gusts.jpg`: live engine, Great Salt Lake from 60 m, before and after the lake reads the shared gusts. Blind critic: new, small margin.
+- `deadwood-01-gap.jpg`: live engine, spruce-fir slope at 40.5988, -111.5786, without and with dead wood (fallen trunks, branches, snags; ADR 0142).
+- `deadwood-02-forest-edge.jpg`: live engine, forest edge at 40.5985, -111.5790, without and with dead wood: thrown tree with its root plate, a broken silver log.
+- `deadwood-03-from-300m.jpg`: live engine, the same forest from 25 m up: near snags keep the thickness and grey of the far ones, logs show as thin lines.
