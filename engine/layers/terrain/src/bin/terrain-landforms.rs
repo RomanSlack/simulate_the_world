@@ -1,6 +1,6 @@
 //! Writes the generated height pages (levels 19 to 23) of a square of ground outside the lidar (ADR 0350).
 //!
-//!   terrain-landforms LAT LON N OUT_DIR [name,name] [--hide-survey]    N level-19 pages (about 1.1 km) per side
+//!   terrain-landforms LAT LON N OUT_DIR [name,name or none] [--hide-survey]    N level-19 pages (about 1.1 km) per side
 //!
 //! `STW_LANDFORMS=OUT_DIR` then shows them in every program that opens the terrain.
 
@@ -24,6 +24,7 @@ fn main() -> Result<(), String> {
         return Err("unset STW_LANDFORMS: the relief is laid on the measured pages".into());
     }
     let gens: Vec<&Generator> = match rest.first() {
+        Some(names) if names == "none" => vec![],
         Some(names) => names.split(',').map(|x| landforms::ALL.iter().chain(landforms::WAITING).find(|g| g.name == x).ok_or(format!("no landform {x}"))).collect::<Result<_, _>>()?,
         None => landforms::ALL.iter().collect(),
     };
