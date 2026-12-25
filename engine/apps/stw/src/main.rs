@@ -1951,6 +1951,18 @@ fn headless(args: Args) {
             let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse().expect("STW_DUMP_LIGHT frames"));
             let mut sun_acc = vec![0f32; (w * h) as usize];
             for wi in 0..run.args.warm {
+                // STW_GATE=FILE (ADR 0111): 400 frames before the end, write FILE.ready and wait,
+                // idle, for FILE.go, so loading and warm-up stay outside a timing run's GPU lock.
+                if let Ok(gate) = std::env::var("STW_GATE")
+                    && wi + 400 == run.args.warm
+                {
+                    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+                    std::fs::write(format!("{gate}.ready"), "").expect("STW_GATE");
+                    while !std::path::Path::new(&format!("{gate}.go")).exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    run.last_frame = Instant::now();
+                }
                 let view = target.create_view(&Default::default());
                 run.frame(&gpu, (view, w, h));
                 if dump_k > 0 && wi + dump_k >= run.args.warm {
