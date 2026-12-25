@@ -15,7 +15,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::grow::{Archetype, Branch, LODS, Mesh, Rng, tube};
-use crate::species::{SPECIES, Species};
+use crate::species::{QUAKING_ASPEN, SPECIES, Species};
 
 /// Thinnest drawn wood per LOD (m).
 const WOOD_MIN_R: [f32; LODS] = [0.0045, 0.02, 0.07];
@@ -189,7 +189,12 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let hb = habit(sp);
     let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
     let tau = std::f32::consts::TAU;
-    let base = sp.crown_base * h * rng.range(0.75, 1.35);
+    let mut base = sp.crown_base * h * rng.range(0.75, 1.35);
+    if species == QUAKING_ASPEN {
+        // Stems at a grove's edge and young ones keep their low branches; inside, the crown is
+        // the upper third (measured crown ratio 20, 35 and 60% at the 10th, 50th and 90th).
+        base = if variant < ASPEN_OPEN { 0.62 * base } else { base.clamp(0.54 * h, 0.70 * h) };
+    }
     let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
     let rz = 0.5 * (h - base);
     let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
@@ -435,7 +440,10 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         for b in &chains {
             let keep = b.radii.iter().take_while(|&&r| r >= WOOD_MIN_R[l]).count();
             if keep > 1 {
-                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec() }, WOOD_MIN_R[l], l);
+                // The far level (trees under 70 px, and the sun map) needs one ring in four.
+                let ring = |k: &usize| l < 2 || k.is_multiple_of(4) || *k == keep - 1;
+                let far = Branch { pts: (0..keep).filter(ring).map(|k| b.pts[k]).collect(), radii: (0..keep).filter(ring).map(|k| b.radii[k]).collect() };
+                tube(m, &far, WOOD_MIN_R[l], l);
             }
         }
     }
@@ -640,6 +648,8 @@ impl Depth {
 
 /// Shapes per species.
 pub const VARIANTS: u32 = 5;
+/// Aspen variants below this one are open grown: deep crowns.
+pub const ASPEN_OPEN: u32 = 2;
 
 /// All crowns, species-major: index = species * VARIANTS + variant.
 pub fn library() -> Vec<Crown> {

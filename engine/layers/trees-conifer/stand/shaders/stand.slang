@@ -617,6 +617,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 if (asp_share > 0.0 && !on_rock)
                 {
                     asp = aspen_far(key, asp_share, foot, F.crowns_v.z);
+                    asp.grove *= smoothstep(0.74, 0.79, dot(n, up)); // to 40 degrees, as place.rs
                     alb = lerp(alb, ASPEN_JUNE, 0.8 * asp.grove);
                 }
                 float4 f0 = forms[id0 * FORM_STRIDE];

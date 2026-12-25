@@ -200,7 +200,8 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
                 let a = s.crown_r_m * s.crown_r_m;
                 r += wk * s.crown_r_m;
                 h += wk * a * s.leaf_m * 0.8;
-                let live = s.green_t * LIVE_TRANS * (1.0 - s.cured_share) + 0.35 * s.cured_share;
+                let cured = s.cured_share.max(0.0);
+                let live = s.green_t * LIVE_TRANS * (1.0 - cured) + 0.35 * cured;
                 t += wk * (live * (1.0 - WEATHERED_SHARE) + 0.22 * WEATHERED_SHARE);
                 lean += wk * 0.5 * (s.lean[0] + s.lean[1]) * (1.0 + 0.5 * s.droop);
                 round += wk * s.involute as u32 as f32;

@@ -1049,7 +1049,11 @@ impl Engine {
                 }
                 x
             });
-            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
+            // Aspens and maples root in soil: the rock field's word, as for the conifers above.
+            let soil = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).ok()).flatten().map(|f| {
+                Arc::new(move |face, i, j| rock_at(&f, face, i, j).is_none_or(|r| !r.on_rock && r.f < 0.3 && r.margin.is_none_or(|m| m < 0.0))) as stw_trees_broadleaf::pass::SoilFn
+            });
+            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), stw_trees_broadleaf::pass::Site { height: ground, soil }, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
             if let Some(l) = level.clone() {
                 // no shrub roots on polished slab or boulders

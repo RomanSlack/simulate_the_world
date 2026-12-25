@@ -24,9 +24,9 @@ LeafSeason season_leaf(uint species, uint seed, float u, float doy)
     o.on = true;
     if (species < SP_ASPEN || doy <= 0.0)
         return o;
-    // Stems of one clone turn within a week or so of each other (spread: an estimate).
+    // Stems of one clone turn within days of each other (spread: an estimate).
     float stem = float((seed >> 16u) * 40503u & 0xffffu) / 65535.0 - 0.5;
-    Season s = leaf_season(seed, doy + 12.0 * stem, species - SP_ASPEN);
+    Season s = leaf_season(seed, doy + 6.0 * stem, species - SP_ASPEN);
     // Leaves turn one by one, so a crown is mottled for a week.
     o.turned = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
     o.fresh = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);
@@ -53,9 +53,10 @@ bool dead_stem(uint seed, float scale)
 float asp01(uint x) { return float(x & 0xffffffu) * (1.0 / 16777216.0); }
 
 // uv: x around the stem in [0, 1), y metres along it; r stem radius (m); z height (m);
-// fp pixel footprint (m); n1, n2 noises in [-1, 1] (about 20 cm and 2 cm).
+// fp pixel footprint (m); n1, n2 noises in [-1, 1] (about 20 cm and 2 cm); furrow: one
+// drawn out along the stem (2.5 by 18 cm).
 // Returns albedo and relief (m, outward).
-float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uint seed)
+float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, float furrow, uint seed)
 {
     float age = asp01(asp_hash(uint2(3u, 7u), seed));
     float arc = 6.2831853 * r;
@@ -120,11 +121,11 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
     }
     // Old stems furrow black from the ground up.
     float top = (0.55 + 1.7 * age * age) * saturate(r / 0.10);
-    float foot = saturate((top - z) / max(0.6 * top, 0.05) + 0.7 * n1 + 0.25 * n2);
+    float foot = saturate((top - z) / max(0.6 * top, 0.05) + 0.7 * n1 + 0.7 * furrow);
     foot *= 1.0 - smoothstep(0.7 * top, 1.25 * top, z);
-    relief += foot * (0.004 * n1 + 0.003 * n2);
+    relief += foot * (0.009 * furrow + 0.0015 * n2);
     dark = max(dark, 0.9 * foot);
-    float3 black = float3(0.045, 0.040, 0.034) * (1.0 + 0.5 * n2);
+    float3 black = lerp(float3(0.045, 0.040, 0.034), float3(0.135, 0.120, 0.098), foot * smoothstep(-0.05, 0.6, furrow)) * (1.0 + 0.3 * n2);
     float3 alb = lerp(pale, black, saturate(dark));
     // Twigs and thin limbs keep grey-olive bark.
     alb = lerp(float3(0.20, 0.185, 0.13), alb, smoothstep(0.008, 0.03, r));

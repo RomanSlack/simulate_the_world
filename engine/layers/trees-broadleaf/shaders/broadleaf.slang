@@ -790,12 +790,15 @@ FsOut bark_fs(VOut i)
     float relief = depth * (.0017 * plate.y - .004 * split + .00125 * grain);
     bool white = s.bark.w < 0.0;
     float4 aspen = float4(0.0, 0.0, 0.0, 0.0);
+    float fine2 = 0.0;
     if (white)
     {
         float r = max(float(i.meta) * 0.001 * i.scale, 0.002);
         float n1 = wood_noise(p * float3(5.0, 5.0, 2.2), i.seed + 5u);
         float n2 = fp < 0.03 ? wood_noise(p * float3(55.0, 55.0, 30.0), i.seed + 9u) : 0.0;
-        aspen = aspen_bark(uv, r, p.z, fp, n1, n2, i.seed);
+        fine2 = n2;
+        float furrow = fp < 0.03 && p.z < 3.0 ? wood_noise(p * float3(40.0, 40.0, 5.5) + 0.6 * n1, i.seed + 13u) : 0.0;
+        aspen = aspen_bark(uv, r, p.z, fp, n1, n2, furrow, i.seed);
         relief = aspen.w;
         split = 0.0;
         grain = n2;
@@ -811,9 +814,18 @@ FsOut bark_fs(VOut i)
     if (white)
     {
         alb = aspen.rgb * wood;
-        // Dead stems weather grey and lose their bark in plates.
+        alb *= 1.0 + 0.14 * grain;
+        // Dead stems weather grey and lose their bark in plates; the wood below is silvery
+        // and checked along the grain, with a dark lip where the bark ends.
         if (dead_stem(i.seed, i.scale))
-            alb = lerp(alb * float3(0.66, 0.66, 0.65), float3(0.15, 0.135, 0.115), smoothstep(0.05, 0.22, wood_noise(p * float3(3.0, 3.0, 0.9), i.seed + 21u)));
+        {
+            float edge = wood_noise(p * float3(3.0, 3.0, 0.9), i.seed + 21u) + 0.35 * wood_noise(p * float3(17.0, 17.0, 6.0), i.seed + 23u) + 0.12 * fine2 - 0.12;
+            float check = wood_noise(p * float3(70.0, 70.0, 2.5), i.seed + 25u) * (1.0 - smoothstep(0.004, 0.012, fp));
+            float3 silver = float3(0.225, 0.215, 0.190) * (1.0 + 0.45 * check + 0.12 * grain) * (0.8 + 0.4 * h01(i.seed + 7u));
+            float w = 0.03 + 2.0 * fp;
+            alb = lerp(alb * float3(0.70, 0.70, 0.68), silver, smoothstep(-w, w, edge));
+            alb *= 1.0 - 0.6 * saturate(0.02 / w) * (1.0 - smoothstep(0.0, 0.06 + w, abs(edge)));
+        }
     }
     bool bare = snag(i.seed);
     if (bare)

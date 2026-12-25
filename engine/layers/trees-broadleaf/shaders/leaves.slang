@@ -254,6 +254,14 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // Light that already met one or more leaves reaches further in, and is greener.
     float soft = exp(-0.35 * (depth + far)) * (1.0 - 0.7 * sun);
     o.light = float4(sun, sky, soft, resolved);
+    // Afar a grove shows part of its stems (place.rs, clone_keep): the others still shade it,
+    // the crowns' feet most. A choice that brings the crowns to aspen_far.slang's canopy.
+    if (uint(a.crown_r.w) == SP_ASPEN)
+    {
+        float afar = smoothstep(230.0, 700.0, length(ipos.xyz));
+        o.light.x = lerp(sun, 0.6 * clear + 0.4 * sun, afar); // a merged leaf holds lit and shaded ones
+        o.light.xyz *= lerp(1.0, 0.35 + 0.4 * saturate(1.6 * lp.z / a.crown_c.w - 0.6), afar);
+    }
 
     // Colour of the tree, the bough and the leaf. Hue moves between blue-green and
     // yellow-green; a few leaves are yellowing or dead.
@@ -268,8 +276,12 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
         tint *= float3(2.3, 1.25, 0.8);
     LeafSeason season = season_leaf(o.species, iseed, h01(id + 29u), fr.leaf.w);
     tint *= lerp(season.fresh, float3(1.0, 1.0, 1.0), season.turned);
-    o.fall_refl = float4(season.refl, season.turned);
-    o.fall_trans = season.trans;
+    // Afar a leaf stands for a piece of canopy, whose gold the satellite sees at 0.09 red, about
+    // half of what these crowns give with the pigment of one leaf (aspen_far.slang). At 0.45 they
+    // match it in shade but lose their yellow in the sun: between the two, by eye.
+    float canopy = o.species < SP_ASPEN ? 1.0 : lerp(1.0, 0.62, smoothstep(230.0, 900.0, length(ipos.xyz)));
+    o.fall_refl = float4(season.refl * canopy, season.turned);
+    o.fall_trans = season.trans * canopy;
     if (!season.on && !twig)
         o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
@@ -336,7 +348,18 @@ FsOut leaves_fs(VOut i, bool front : SV_IsFrontFace)
     float a004 = min(r4.x * r4.x, exp2(-9.28 * nv)) * r4.x + r4.y;
     float sheen = 0.04 * (-1.04 * a004 + r4.z) + 1.04 * a004 + r4.w;
 
-    float3 direct = fr.sun_w.rgb * i.light.x * (refl * nls + trans * saturate(-nl) + min(spec, 1.5));
+    float back = saturate(-nl);
+    if (i.species >= SP_ASPEN || i.species == 1u)
+    {
+        // Mountain species afar: a drawn leaf stands for dozens, of every tilt, that hide the
+        // sky from each other. One tilt and an open sky made pale specks and grey crowns.
+        float many = 1.0 - resolved;
+        nls = lerp(nls, 0.30, 0.75 * many);
+        back = lerp(back, 0.20, 0.75 * many);
+        spec *= 1.0 - 0.8 * many;
+        sheen *= 1.0 - 0.7 * many;
+    }
+    float3 direct = fr.sun_w.rgb * i.light.x * (refl * nls + trans * back + min(spec, 1.5));
     float3 around = refl * (0.62 + 0.38 * n.z) + trans * (0.62 - 0.38 * n.z);
     float3 sky = fr.sky_w.rgb * i.light.y * (around + 1.35 * sheen * (0.6 + 0.4 * n.z));
     float3 r = lerp(s.refl.rgb + s.trans.rgb, i.fall_refl.rgb + i.fall_trans, turned);
