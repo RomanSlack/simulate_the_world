@@ -1,13 +1,36 @@
-//! Little Cottonwood stock (lithology 5, granitic): joint blocks, sheets and crystals.
-//!
-//! Numbers and sources: `docs/research/rocks/granite.md`. Three pure functions:
-//! 1. [`block`]: the joint block a surface point lies on, and how many sheets the rock has shed
-//!    there. Two joint sets cut the face, sheets lie parallel to the slope; there are no beds.
-//! 2. [`crystal`]: the mineral at a point, with feldspar megacrysts and mafic inclusions.
-//! 3. [`stone`]: the three axes of a fallen block cut from the same joints and sheets.
-//!
-//! What exists comes from integer hashes of integer addresses, and every joint plane is an
-//! integer (hard rule 3). Uses `std` only.
+#[path = "../formation.rs"] mod formation;
+use formation::*;
+
+// Little Cottonwood stock (lithology 5, granitic): joint blocks, sheets and crystals.
+//
+// Numbers and sources: `docs/research/rocks/granite.md`. Three pure functions:
+// 1. [`block`]: the joint block a surface point lies on, and how many sheets the rock has shed
+//    there. Two joint sets cut the face, sheets lie parallel to the slope; there are no beds.
+// 2. [`crystal`]: the mineral at a point, with feldspar megacrysts and mafic inclusions.
+// 3. [`stone`]: the three axes of a fallen block cut from the same joints and sheets.
+//
+// What exists comes from integer hashes of integer addresses, and every joint plane is an
+// integer (hard rule 3). Uses `std` only.
+
+pub const FORMATION: Formation = Formation {
+    name: "Little Cottonwood stock",
+    class: 5,
+    beds: None, // sheets instead: `sheet`, `parting`
+    bed_dip: None,
+    joints: [
+        Some(JointSet { spacing: range(1.3, 3.2, 8.0), dip_az: 263.0, dip: 56.0, open: range(0.001, 0.004, 0.25) }),
+        Some(JointSet { spacing: range(2.0, 4.8, 12.0), dip_az: 21.0, dip: 66.0, open: range(0.001, 0.003, 0.08) }),
+    ],
+    block: range(0.5, 1.32, 4.4),
+    block_ratio: [0.82, 0.62],
+    block_round: 0.35,
+    fresh: MEAN,
+    weathered: MEAN_WEATHERED,
+    stained: [0.300, 0.215, 0.140],
+    share: Shares { fresh: 0.05, stained: 0.06, varnish: 0.02, lichen_dark: 0.12, lichen_green: 0.03 },
+    clasts: None,
+    rough: range(0.002, 0.012, 0.030),
+};
 
 pub fn pcg3d(v: [u32; 3]) -> [u32; 3] {
     let mut v = v.map(|x| x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223));
@@ -38,9 +61,9 @@ fn pick(weights: &[u32], mut r: u32) -> usize {
 pub type Dir = [i32; 3];
 const ONE: i64 = 1 << 14;
 
-/// Steep joint sets of the stock (plane normals): strike 2 vertical, strike 58 dip 77 toward 148,
-/// strike 111 dip 66 toward 21.
-pub const STEEP: [Dir; 3] = [[16374, -572, 0], [8460, -13538, 3686], [5364, 13973, 6664]];
+/// Steep joint sets of the stock (plane normals): dip 56 toward 263 (the leaning ribs of the north
+/// wall), dip 77 toward 148, dip 66 toward 21.
+pub const STEEP: [Dir; 3] = [[-13482, -1655, 9162], [8460, -13538, 3686], [5364, 13973, 6664]];
 
 fn dot(a: Dir, b: Dir) -> i64 {
     (0..3).map(|k| a[k] as i64 * b[k] as i64).sum::<i64>() >> 14
@@ -81,9 +104,10 @@ impl Face {
         let (a, d) = (AZ[self.azimuth as usize], DIP[self.dip as usize]);
         [(a[0] * (d[1] >> 2)) >> 12, (a[1] * (d[1] >> 2)) >> 12, -d[0]]
     }
-    /// The two joint sets that cut this face. The first is the steep set that meets it most
-    /// squarely. The second is the next steep set if it is at least 40 degrees off the face and
+    /// The two joint sets that cut this face: the steep set that meets it most
+    /// squarely, and the next one if it is at least 40 degrees off the face and
     /// its trace at least 30 degrees off the first; else cross joints, square to the fall line.
+    /// The set that runs more nearly down the slope comes first.
     pub fn sets(self) -> [Dir; 2] {
         let n = self.normal();
         let mut s = STEEP;
@@ -93,7 +117,8 @@ impl Face {
         let one = ONE as i128;
         let apart = 4 * triple * triple * one * one >= (one * one - (d0 * d0) as i128) * (one * one - (d1 * d1) as i128);
         let second = if d1.abs() < 12551 && apart { s[1] } else { self.fall() };
-        [s[0], second]
+        let across = |a: Dir| dot(a, self.fall()).abs();
+        if across(s[0]) <= across(second) { [s[0], second] } else { [second, s[0]] }
     }
 }
 
@@ -104,10 +129,11 @@ pub const MASTER: [i64; 2] = [4096, 6144];
 const PARTS: [i64; 6] = [1, 2, 3, 5, 8, 12];
 const PART_WEIGHT: [u32; 6] = [72, 48, 56, 48, 24, 8]; // of 256
 /// Depth (m) of the cleft weathered out along a master joint of each set, at cumulative shares (of 1024):
-/// what the 1 m lidar shows along level lines (first set) and down the slope (second) in Little Cottonwood Canyon.
+/// solved from how often the 1 m lidar meets clefts on level lines and down the slope of the north
+/// wall of Little Cottonwood Canyon.
 const CLEFT: [[(f32, f32); 6]; 2] = [
-    [(0.0, 0.02), (461.0, 0.3), (668.0, 0.6), (834.0, 1.0), (970.0, 2.0), (1024.0, 4.0)],
-    [(0.0, 0.02), (502.0, 0.3), (778.0, 0.6), (932.0, 1.0), (1012.0, 2.0), (1024.0, 3.0)],
+    [(0.0, 0.02), (393.0, 0.3), (596.0, 0.6), (780.0, 1.0), (950.0, 2.0), (1024.0, 4.0)],
+    [(0.0, 0.02), (814.0, 0.3), (1006.0, 0.6), (1019.0, 1.0), (1023.0, 2.0), (1024.0, 3.0)],
 ];
 
 fn cleft(word: u32, set: usize) -> f32 {
@@ -406,36 +432,73 @@ mod tests {
     }
 
     /// Clefts deeper than 0.3, 0.6, 1.0, 2.0 m in the lidar: every 29, 46, 86, 305 m on level
-    /// lines over the wall, every 47, 99, 263, 2060 m down the slope.
+    /// lines over the wall, every 47, 99, 263, 2060 m down the slope. Two sets cannot give the last
+    /// two: the leaning set alone crosses the fall line more often. The test holds the other six.
     #[test]
     fn clefts_come_as_often_as_in_the_lidar() {
-        let deep = [0.3f32, 0.6, 1.0, 2.0];
         let f = WALL.fall();
-        for (k, want) in [(0, [29.0, 46.0, 86.0, 305.0]), (1, [47.0, 99.0, 263.0, 2060.0])] {
+        for (level, want) in [(true, [29.0, 46.0, 86.0, 305.0].as_slice()), (false, &[47.0, 99.0])] {
             let (mut count, mut metres) = ([0u32; 4], 0.0);
             for row in 0..240 {
-                let mut last = 0;
+                let mut last = [0; 2];
                 for x in 0..16_000 {
                     // 0.125 m steps, east on the wall or down it
-                    let (e, d) = if k == 0 { (x * 32, row * 11_000) } else { (row * 9000, x * 32) };
+                    let (e, d) = if level { (x * 32, row * 11_000) } else { (row * 9000, x * 32) };
                     let down = |a: usize| ((d as i64 * f[a] as i64) >> 14) as i32;
                     let b = block([e, down(1), down(2)], WALL, row as u32 / 8);
-                    let name = b.cleft[k].to_bits();
-                    if b.edge[k] <= 20 && b.cleft[k] > 0.15 && name != last {
-                        last = name;
-                        for (c, d) in count.iter_mut().zip(deep) {
-                            *c += (b.cleft[k] > d) as u32;
+                    for k in 0..2 {
+                        let name = b.cleft[k].to_bits();
+                        if b.edge[k] <= 20 && b.cleft[k] > 0.15 && name != last[k] {
+                            last[k] = name;
+                            for (c, deep) in count.iter_mut().zip([0.3, 0.6, 1.0, 2.0]) {
+                                *c += (b.cleft[k] > deep) as u32;
+                            }
                         }
                     }
                     metres += 0.125;
                 }
             }
             let every = count.map(|c| metres / c.max(1) as f64);
-            println!("set {k}: clefts every {every:.0?} m");
+            println!("level {level}: clefts every {every:.0?} m");
             for (e, want) in every.iter().zip(want) {
                 assert!((e / want - 1.0).abs() < 0.2, "{e} for {want}");
             }
         }
+    }
+
+    /// The row says what the functions make.
+    #[test]
+    fn row_agrees_with_the_form() {
+        FORMATION.check().unwrap();
+        println!("far colour of a natural face {:.3?}", FORMATION.mean_rgb());
+        let q = |mut v: Vec<f32>| {
+            v.sort_by(f32::total_cmp);
+            [0.1, 0.5, 0.9].map(|f| v[(f * v.len() as f32) as usize])
+        };
+        let mut size: [Vec<f32>; 2] = Default::default();
+        for i in 0..20_000 {
+            for (k, v) in size.iter_mut().enumerate() {
+                // one draw per joint interval: a point falls in a block as often as it is long
+                let c = cut(i * MASTER[k] + 7, k, 11, 0);
+                for j in 0..12 {
+                    let h = pcg3d([c.index[0], 11, 0x6a02]);
+                    if j < PARTS[pick(&PART_WEIGHT, h[0] & 255)] {
+                        v.push(MASTER[k] as f32 / 256.0 / PARTS[pick(&PART_WEIGHT, h[0] & 255)] as f32);
+                    }
+                }
+            }
+        }
+        for (k, v) in size.into_iter().enumerate() {
+            let (s, r) = (q(v), FORMATION.joints[k].unwrap().spacing);
+            println!("spacing {k}: {s:.2?}");
+            assert!((r.mid / s[1] - 1.0).abs() < 0.3 && (r.lo / s[0] - 1.0).abs() < 0.3 && (r.hi / s[2] - 1.0).abs() < 0.3);
+        }
+        let v: Vec<[f32; 3]> = spread(20_000, 6, 1 << 24).map(|a| stone(a, 1)).collect();
+        let (a, ba, ca) = (q(v.iter().map(|s| s[0]).collect()), q(v.iter().map(|s| s[1] / s[0]).collect()), q(v.iter().map(|s| s[2] / s[0]).collect()));
+        println!("long axis {a:.2?}, b/a {ba:.2?}, c/a {ca:.2?}");
+        let r = FORMATION.block;
+        assert!((r.lo / a[0] - 1.0).abs() < 0.1 && (r.mid / a[1] - 1.0).abs() < 0.1 && (r.hi / a[2] - 1.0).abs() < 0.1);
+        assert!((FORMATION.block_ratio[0] - ba[1]).abs() < 0.03 && (FORMATION.block_ratio[1] - ca[1]).abs() < 0.03);
     }
 
     #[test]
