@@ -12,12 +12,12 @@ Two kinds of number, kept apart: **code** (size worked out from the source, on 4
   1,928 MB allocated, 2,334 MB driver peak. All ten review views are under the 7 GB target, before any cut.
 - The 10.1 GB in BLOCKS-MAIN.md was the whole card, with up to four lanes on it; its own text calls it an
   upper bound. `nvidia-smi` per process on pod 3 agrees: 145 to 2,766 MB per stw process.
-- Why five views at once ran out of 32 GB is NOT shown: five times 2.8 GB is 14 GB. Other lanes on the
-  card are the likely rest, but nobody recorded them.
+- Why five views at once ran out of 32 GB is not proven: five times 2.8 GB is 14 GB. Other lanes on the
+  card are the likely rest; the same failure was seen once on pod 2 (last section of "Cuts").
 - Nearly everything is a fixed size: owner, olympus-air, owner-lowsun and blanche all allocate 2,096 MB.
   Only resolution, snow and clouds move the sum.
 - **A season change in the window holds two engines at once** (`apps/stw/src/main.rs`, "peak memory is
-  two engines"). Estimate, not measured: about 4.2 GB allocated at 1080p. This is the case to watch on
+  two engines"). Estimate, not measured: 4.2 GB allocated at 1080p, up to 4.9 GB with the start-up peak. This is the case to watch on
   the 12 GB card, not a single view.
 
 ## Measured: the state before the cuts
@@ -144,8 +144,30 @@ no switch, its old size is known).
 3. **One conifer tree map instead of two**: 53.1 MB. The second exists only while a new map is being
    uploaded (50 frames), then the old one is dropped.
 
-The effect of these cuts is **not measured** at the time of writing (see the lane's hand-over). From the sizes: about
-73 MB at 1080p for cuts 2 and 3; cut 1 can save at most the difference of reserved and allocated, 238 to 504 MB.
+### Effect, measured on vv009 only
+
+Pod 2 (RTX PRO 4500 Blackwell, shared, card nearly full), one binary, `STW_VRAM_CUTS=0` against default:
+
+| run | allocated, end | reserved, end | reserved, highest printed or seen | driver peak |
+|---|---|---|---|---|
+| old | 1,844 | 2,128 | 2,752 | 1,982 |
+| old, second run | 1,844 | 2,128 | 2,784 | 2,014 |
+| new | 1,817 | 1,996 | 2,568 | 1,989 |
+
+- **The driver shows no saving** (1,989 against 1,982 and 2,014). In the allocator's own count cuts 1 and 2 give 27 MB
+  allocated and 132 MB reserved. A possible reason, not checked: reserved also counts upload blocks in system memory.
+- Cut 3 is in both runs (it has no switch): the table shows one tree map of 53.1 MB where pod 7's older binary has two.
+  Its effect on the driver's count was not measured, nor was the moment when a second map is uploaded.
+- Picture: old against new differs by mean 0.195 and at most 14 levels; two old runs differ by mean 0.185 and at most 30.
+  So no difference beyond noise, in this one view. The other nine were not compared.
+- Frame time with small allocator blocks was not measured.
+
+**Start-up needs more than the settled frame.** The watcher saw 2,752 to 2,784 MB reserved while vv009 loaded, against
+2,128 at the end, so the end-of-run numbers in the first table understate the peak. Still far below 7 GB. For the season
+change this gives a rough upper estimate of 2,128 + 2,784 = 4.9 GB reserved, not measured.
+
+**Why the pods run out:** a third run failed with Out of Memory while it held only 1,468 MB itself; right after it the
+card showed 31,961 of 32,623 MB in use. The other processes filled it, not this one.
 
 ## How to measure
 
