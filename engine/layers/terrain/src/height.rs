@@ -209,6 +209,15 @@ impl Terrain {
         let s = self.eval(&page, page_finest_m(key), face, i, j, sub, level, 0.0);
         (s.h_rel, Self::normal(face, i, j, level, s.h_rel, &s))
     }
+
+    /// The height of [`Terrain::height_at`] alone: its normal costs more than the height, and a
+    /// grid of millions of heights does not need it.
+    pub fn height_only(&self, lat: f64, lon: f64, level: u8) -> f64 {
+        let (k, frac) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), 32);
+        let (i, j) = (k.i as u64, k.j as u64);
+        let key = self.page_for(k.face, i, j, level);
+        self.eval(&self.store.get(key).unwrap(), page_finest_m(key), k.face, i, j, frac, level, 0.0).h_rel
+    }
 }
 
 #[cfg(test)]
