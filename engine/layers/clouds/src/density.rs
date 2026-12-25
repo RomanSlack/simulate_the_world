@@ -105,6 +105,8 @@ pub struct CloudParams {
     /// question 12a; fine/coarse ratio 2.4 in `band_limiting_preserves_mean_extinction`), so
     /// only the Valley View profile, which never sees the coarse representation, enables them.
     pub fine_shapes: bool,
+    /// ADR 0169: cumulus from entraining plumes (thermals.rs) instead of the displaced dome (ADR 0098).
+    pub thermals: bool,
 }
 
 impl Default for CloudParams {
@@ -120,6 +122,7 @@ impl Default for CloudParams {
             ms_octave_count: 3,
             noise_periods_m: [128_000.0, 16_000.0, 12_800.0, 3_200.0],
             fine_shapes: false,
+            thermals: std::env::var("STW_CLOUDS_THERMALS").as_deref() == Ok("1"),
         }
     }
 }
@@ -130,7 +133,7 @@ pub struct CloudSample {
     pub ice_fraction: f32,
 }
 
-fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -407,6 +410,9 @@ pub fn density_at(
                     let sheet = (1.0 + 5.0 * streak).clamp(0.03, 1.97);
                     cu *= sheet + (3.4 * fibre * fibre - sheet) * thin;
                 }
+            } else if p.thermals {
+                let at = crate::thermals::Point { column: (x_cov - shift).to_array(), air: (pos - d - shift).to_array(), z: h - c.base_m };
+                cu = crate::thermals::thermal_sigma(l, &at, c.cover, noise_offset, dt_s, footprint_m, r_liq, noise);
             } else {
                 let (ex, body) = noise.cumulus_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
                 // Below the largest puff push (0.156 in e).

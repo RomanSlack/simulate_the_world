@@ -114,7 +114,7 @@ fn cumulus_edge(coarse: f64, fine: f64) -> f64 {
 }
 
 /// A quantile table at u (0 to 1), linear between entries.
-fn interp(table: &[f64], u: f64) -> f64 {
+pub(crate) fn interp(table: &[f64], u: f64) -> f64 {
     let t = u.clamp(0.0, 1.0) * (CDF_N - 1) as f64;
     let i = (t.floor() as usize).min(CDF_N - 2);
     table[i] + (table[i + 1] - table[i]) * (t - i as f64)
@@ -167,6 +167,8 @@ pub struct CloudNoise {
     /// Quantiles of the threshold at which a column is on the edge of a cumulus (`cumulus_excess`),
     /// so the gated field covers the same area as the full one.
     pub inv_cdf_cu: Vec<f64>,
+    /// Quantiles of the 8 + 4 km octaves alone: the area of cumulus groups (thermals.rs).
+    pub inv_cdf_group: Vec<f64>,
 }
 
 /// Max |decoded texel| bound used for table ranges: 128 / Q_SCALE (q - mean is within +-128).
@@ -314,6 +316,7 @@ impl CloudNoise {
             cdf: Vec::new(),
             inv_cdf0: Vec::new(),
             inv_cdf_cu: Vec::new(),
+            inv_cdf_group: Vec::new(),
         };
         me.build_tables(ls);
         me
@@ -397,6 +400,7 @@ impl CloudNoise {
         let m = CDF_SAMPLES;
         let mut d: Vec<Vec<f64>> = (0..5).map(|_| Vec::with_capacity(m)).collect();
         let mut cu = Vec::with_capacity(m);
+        let mut group = Vec::with_capacity(m);
         let base = ls.seed4_cell([TAG_CDF, 0, 0], 0);
         for i in 0..m as u32 {
             let mut nk = [0f64; 4];
@@ -407,6 +411,7 @@ impl CloudNoise {
             }
             let h = pcg4d([i, 99, base[2], base[3]]);
             let nu = NU_HALF_WIDTH * (2.0 * unit_from_u32(h[3]) - 1.0);
+            group.push(nk[0] + nk[1]);
             cu.push(nu + cumulus_edge(nk[0] + nk[1], nk[2] + nk[3]));
             let mut acc = nu;
             for s in (0..5).rev() {
@@ -432,6 +437,7 @@ impl CloudNoise {
             })
             .collect();
         cu.sort_by(|a, b| a.total_cmp(b));
+        group.sort_by(|a, b| a.total_cmp(b));
         let r0 = self.cdf[0].r;
         let quantiles = |v0: &[f64]| (0..CDF_N)
             .map(|j| {
@@ -449,6 +455,7 @@ impl CloudNoise {
             .collect();
         self.inv_cdf0 = quantiles(&d[0]);
         self.inv_cdf_cu = quantiles(&cu);
+        self.inv_cdf_group = quantiles(&group);
     }
 
     /// Density of D_0 at x (central difference of its CDF table), for calibration steps.

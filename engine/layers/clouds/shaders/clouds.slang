@@ -45,6 +45,12 @@ float cl_sample(uint ch, float3 y)
     return (cl_volume_tap(0u, ch, y) - cl_pf(23u + ch)) / CL_Q_SCALE;
 }
 
+// All four channels at once.
+float4 cl_sample4(float3 y)
+{
+    return float4(cl_sample(0u, y), cl_sample(1u, y), cl_sample(2u, y), cl_sample(3u, y));
+}
+
 // The parity kernel has no ridge map (orography.rs).
 float cl_ridge(float3 o) { return 0.0; }
 

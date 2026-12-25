@@ -18,7 +18,7 @@
 // reads 15 words per noise octave at addresses that are the same for the whole dispatch;
 // from a storage buffer each one was a per-thread memory load. CL_PARAM_VEC4 = PARAM_WORDS
 // rounded up to whole uint4 (gpu.rs PARAM_VEC4, checked by a test).
-static const uint CL_PARAM_VEC4 = 200u;
+static const uint CL_PARAM_VEC4 = 203u;
 struct ClParamBlock
 {
     uint4 v[CL_PARAM_VEC4];
@@ -36,6 +36,7 @@ static const uint CL_CDF_N = 1024u;
 static const uint CL_TABLE_CDF = 8u;
 static const uint CL_TABLE_INV = 8u + 5u * 1024u;
 static const uint CL_TABLE_INV_CU = 8u + 6u * 1024u;
+static const uint CL_TABLE_INV_GROUP = 8u + 7u * 1024u;
 static const uint CL_OCT = 32u;
 static const uint CL_OCT_WORDS = 15u;
 static const uint CL_NODE = 31u;
@@ -375,6 +376,97 @@ float cl_cumulus_sigma(float s0, float reach, float dome, float puff, float coar
     return sig1 * pow(max(hz - 0.5 * base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
 }
 
+// ADR 0169: cumulus as rising air. Constants as in thermals.rs.
+static const uint CL_THERMAL = CL_PUFF_MEAN + 3u; // per size: cell of the anchor (int3), place in it (float3)
+static const float4 CL_TH_BIG = float4(1900.0, 330.0, 1.1844, 11.0);   // cell m, smallest radius m, log2(largest / smallest), seed
+static const float4 CL_TH_SMALL = float4(820.0, 120.0, 1.4285, 12.0);
+static const float CL_TH_GROUP = 2.4;
+
+uint4 cl_pcg4d(uint4 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+    v ^= v >> 16u;
+    v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+    return v;
+}
+
+// Adds the entraining plumes of one size near the column at dcol, at height z over the base.
+// acc: strength (m), strength of ageing plumes (m), strength x top height (m^2).
+void cl_plumes(uint k, float4 size, uint l, float3 dcol, float z, float moist, inout float3 acc)
+{
+    uint b = CL_OCT + k * CL_OCT_WORDS;
+    uint a = CL_THERMAL + 6u * k;
+    float3 y = cl_pf3(a + 3u) + float3(dot(cl_pf3(b), dcol), dot(cl_pf3(b + 3u), dcol), dot(cl_pf3(b + 6u), dcol)) / size.x;
+    float3 lo = floor(y - 0.5);
+    int3 cell = int3(int(cl_word(a)), int(cl_word(a + 1u)), int(cl_word(a + 2u))) + int3(lo);
+    [ForceUnroll]
+    for (uint i = 0u; i < 8u; i++)
+    {
+        int3 q = int3(int(i & 1u), int((i >> 1u) & 1u), int(i >> 2u));
+        uint4 h = cl_pcg4d(uint4(uint3(cell + q), uint(size.w) + 16u * l));
+        float4 u = float4(h & 0xffffu) / 65536.0;
+        float4 v = float4(h >> 16u) / 65536.0;
+        float age = frac(cl_pf(15u) / lerp(1100.0, 2600.0, u.w) + v.w);
+        float r = size.y * exp2(size.z * v.x * sqrt(v.x)) * cl_smoothstep(0.0, 0.3, age) * (1.0 - cl_smoothstep(0.72, 1.0, age));
+        float3 off = (y - lo - float3(q) - 0.25 - 0.5 * u.xyz) * size.x;
+        float top = (120.0 + r * (0.7 + 1.5 * v.y * v.y) * moist) * (0.55 + 0.45 * cl_smoothstep(0.0, 0.45, age));
+        float wide = max(r, 1.0) * (0.92 + 0.22 * saturate(z / top));
+        float up = max(z - (top - 0.8 * r), 0.0) / (0.8 * max(r, 1.0));
+        float g = max(1.0 - 0.36 * (dot(off, off) / (wide * wide) + up * up), 0.0);
+        g *= g * r * step(20.0, r);
+        acc += g * float3(1.0, cl_smoothstep(0.55, 0.95, age), top);
+    }
+}
+
+// Liquid cumulus extinction (thermals.rs thermal_sigma). dcol: column point, d: air point,
+// both in the moving air; z: height over the condensation level.
+float cl_thermal_sigma(uint l, float3 dcol, float3 d, float z, float fc, float2 off, float fp, float sig1)
+{
+    if (z <= 0.0 || fc <= 0.0) return 0.0;
+    uint b = CL_OCT + l * 4u * CL_OCT_WORDS;
+    float area = 1.0 - pow(1.0 - min(fc, 0.999), CL_TH_GROUP);
+    float m = cl_octave(b, dcol) + cl_octave(b + CL_OCT_WORDS, dcol) - (cl_quantile(CL_TABLE_INV_GROUP, 1.0 - area) + off.y);
+    if (m < -0.25) return 0.0;
+    float3 acc = float3(0.0);
+    float moist = 1.0 + 0.7 * cl_smoothstep(0.1, 0.8, m);
+    cl_plumes(0u, CL_TH_BIG, l, dcol, z, moist, acc);
+    cl_plumes(1u, CL_TH_SMALL, l, dcol, z, moist, acc);
+    float old = acc.y / max(acc.x, 1.0);
+    float g = cl_smoothstep(-0.12, 0.3, m);
+    float s = acc.x * (1.0 + 0.4 * g) + 260.0 * g * (1.0 - cl_smoothstep(0.0, 1100.0, z))
+            - (lerp(620.0, 60.0, g) - 260.0 * cl_smoothstep(0.25, 1.1, m) + 0.07 * z);
+    if (s <= -60.0) return 0.0;
+    float3 warp = float3(0.0);
+    float n = 0.0;
+    uint t = CL_OCT + (21u + 8u * l) * CL_OCT_WORDS;
+    [ForceUnroll]
+    for (uint j = 1u; j < 7u; j++)
+    {
+        float lam = 1600.0 / float(1u << j);
+        float w = cl_weight(lam, fp);
+        if (w > 0.0)
+        {
+            uint a = t + j * CL_OCT_WORDS;
+            float3 e = d + warp;
+            float4 f = cl_sample4(cl_pf3(a + 10u) + float3(dot(cl_pf3(a), e), dot(cl_pf3(a + 3u), e), dot(cl_pf3(a + 6u), e)) * cl_pf(a + 9u));
+            float c = abs(f.x) / 0.3;
+            float amp = lam * (j == 1u ? 0.17 : (j < 4u ? 0.25 : 0.22));
+            n += w * amp * lerp(min(c, 2.2) - 1.15, 0.9 * (0.35 - c), j > 1u ? old : 0.0);
+            warp += (0.55 * lam * w) * f.yzw;
+        }
+    }
+    n *= 0.45 + 0.55 * cl_smoothstep(0.0, 350.0, z);
+    s += n > 0.0 ? n * cl_smoothstep(-60.0, 200.0, s) : n;
+    if (s <= 0.0) return 0.0;
+    float lcl = 40.0 + 50.0 * clamp(m, -0.5, 1.0);
+    float edge = cl_smoothstep(0.0, max(lerp(22.0, 170.0, old * old), 1.5 * fp), s)
+               * cl_smoothstep(lcl - 25.0, lcl + 45.0, z - 0.35 * max(0.0, 120.0 - s));
+    cl_openness = 1.0;
+    cl_rise = saturate(z / clamp(acc.z / max(acc.x, 1.0), 350.0, 1000.0));
+    return sig1 * pow(max(z, 20.0) / 1000.0, 2.0 / 3.0) * edge;
+}
+
 // density.rs sheet_sigma (high layer).
 float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float fp, float tau, float thin)
 {
@@ -474,6 +566,10 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 float fibre = saturate(0.42 + 2.6 * streak);
                 cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * fibre * fibre, thin);
             }
+        }
+        else if (cl_pf(13u) > 0.0)
+        {
+            cu = cl_thermal_sigma(l, dcov_geom - shift, o - shift, h - L.z0, L.cc, L.off, fp, L.sig1);
         }
         else
         {

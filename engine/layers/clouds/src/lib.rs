@@ -24,6 +24,7 @@ pub mod pass;
 pub mod shadow;
 pub mod sky;
 pub mod snapshot;
+pub mod thermals;
 
 pub use density::{CloudParams, CloudSample, cloud_column, cloud_density};
 pub use noise::CloudNoise;

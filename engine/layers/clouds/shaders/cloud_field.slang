@@ -36,6 +36,13 @@ float cl_sample(uint ch, float3 y)
     return (v * 255.0 - cl_pf(23u + ch)) / CL_Q_SCALE;
 }
 
+// All four noise channels at once.
+float4 cl_sample4(float3 y)
+{
+    float4 mean = float4(cl_pf(23u), cl_pf(24u), cl_pf(25u), cl_pf(26u));
+    return (cl_noise.SampleLevel(cl_noise_sampler, y, 0.0) * 255.0 - mean) / CL_Q_SCALE;
+}
+
 // Three cellular octaves at y (0 to 1 each).
 float3 cl_puff_tap(float3 y) { return cl_puffs.SampleLevel(cl_noise_sampler, y, 0.0).xyz; }
 

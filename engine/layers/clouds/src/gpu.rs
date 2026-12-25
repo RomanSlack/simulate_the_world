@@ -35,7 +35,9 @@ pub const N_BILLOW_OCTAVES: usize = 24;
 pub const N_PUFF_OCTAVES: usize = 6;
 pub const PARAM_PUFF_MEAN: usize =
     PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES + N_BILLOW_OCTAVES + N_PUFF_OCTAVES) * OCTAVE_WORDS;
-pub const PARAM_WORDS: usize = PARAM_PUFF_MEAN + 3;
+/// ADR 0169: per plume size, the anchor's cell (i32 x 3) and place in it (f32 x 3).
+pub const PARAM_THERMAL: usize = PARAM_PUFF_MEAN + 3;
+pub const PARAM_WORDS: usize = PARAM_THERMAL + 12;
 /// Whole uint4 of the uniform parameter block of the texture backend (`CL_PARAM_VEC4` in
 /// clouds_common.slang, clouds-0011).
 pub const PARAM_VEC4: usize = PARAM_WORDS.div_ceil(4);
@@ -43,6 +45,7 @@ pub const NODE_FLOATS: usize = 31;
 pub const TABLE_CDF: usize = 8;
 pub const TABLE_INV: usize = TABLE_CDF + 5 * CDF_N;
 pub const TABLE_INV_CU: usize = TABLE_INV + CDF_N;
+pub const TABLE_INV_GROUP: usize = TABLE_INV_CU + CDF_N;
 
 pub struct GpuInputs {
     pub params: Vec<u32>,
@@ -92,8 +95,9 @@ pub fn param_words(
     params[3..6].copy_from_slice(&[f(up.x), f(up.y), f(up.z)]);
     params[6..9].copy_from_slice(&[f(e.x), f(e.y), f(e.z)]);
     params[9..12].copy_from_slice(&[f(n.x), f(n.y), f(n.z)]);
-    // Q of the anchor for cl_height (clouds_common.slang); words 13 and 14 are free.
+    // Q of the anchor for cl_height (clouds_common.slang); word 14 is free.
     params[12] = f((anchor.x * anchor.x + anchor.y * anchor.y) / (WGS84.a * WGS84.a) + (anchor.z * anchor.z) / (WGS84.b * WGS84.b) - 1.0);
+    params[13] = f(if p.thermals { 1.0 } else { 0.0 });
     params[15] = f(dt_s);
     let (i0, j0, nh, nw) = window;
     assert!(i0 + nh <= NLAT && j0 + nw <= NLON);
@@ -133,12 +137,19 @@ pub fn param_words(
     for c in 0..3 {
         params[at + c] = f(noise.puff_mean[c]);
     }
+    for (k, size) in crate::thermals::SIZES.iter().enumerate() {
+        let y = crate::thermals::cells(noise, k, size, x_cov_a.to_array());
+        for i in 0..3 {
+            params[PARAM_THERMAL + 6 * k + i] = y[i].floor() as i64 as u32;
+            params[PARAM_THERMAL + 6 * k + 3 + i] = f(y[i] - y[i].floor());
+        }
+    }
     params
 }
 
 /// The `tables` buffer: CDF ranges, the 5 CDF tables, the inverse CDF of D_0 and the cumulus thresholds.
 pub fn table_floats(noise: &CloudNoise) -> Vec<f32> {
-    let mut tables = vec![0f32; TABLE_INV_CU + CDF_N];
+    let mut tables = vec![0f32; TABLE_INV_GROUP + CDF_N];
     for s_ in 0..5 {
         tables[s_] = noise.cdf[s_].r as f32;
         for j in 0..CDF_N {
@@ -148,6 +159,7 @@ pub fn table_floats(noise: &CloudNoise) -> Vec<f32> {
     for j in 0..CDF_N {
         tables[TABLE_INV + j] = noise.inv_cdf0[j] as f32;
         tables[TABLE_INV_CU + j] = noise.inv_cdf_cu[j] as f32;
+        tables[TABLE_INV_GROUP + j] = noise.inv_cdf_group[j] as f32;
     }
     tables
 }
