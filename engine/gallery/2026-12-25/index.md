@@ -120,3 +120,6 @@
 - `terrain-b-04-olympus-air.jpg`: live engine, 300 m over the shoulder of Olympus. Same before and after.
 - `terrain-b-04-mid.jpg`: live engine, rock from 300 m. Same before and after.
 - `terrain-b-04-near.jpg`: live engine, rock from 20 m. Same before and after; the blind review prefers the before picture here, by a small margin.
+- `cliffs-01-wall-foot.jpg`, `cliffs-01-gully-100m.jpg`, `cliffs-01-from-500m.jpg`: live engine, RTX 4090, June 25 23 UTC, Olympus north side. Top: rock walls as terrain only (`STW_CLIFFS=0`). Bottom: walls drawn as the blocks between their joints (ADR 0127, Proposed), on terrain-b's unmerged rock surface.
+- `cliffs-02-wall-foot.jpg`, `cliffs-02-20m.jpg`, `cliffs-02-gully-100m.jpg`, `cliffs-02-from-500m.jpg`, `cliffs-02-vv014.jpg`: the same pair on the swarm branch's rock surface, with flusher blocks. vv014 is the check that the far view stays as it was.
+- `cliffs-03-wall-foot.jpg`, `cliffs-03-gully-100m.jpg`, `cliffs-03-from-500m.jpg`: an attempt that was taken out again (commit 73576d150, live engine; top without blocks, bottom with). A stricter rule against floating blocks, lower blocks. Better than no blocks from 50 m on, but a blind reviewer prefers the version in cliffs-02: one crate as big as a van sticks out at the foot of the wall.

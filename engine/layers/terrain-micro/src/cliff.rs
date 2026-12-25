@@ -194,7 +194,8 @@ impl Cliffs {
     /// How much of a wall the ground is here: 0 on slopes that hold soil, 1 on bedrock steeper
     /// than about 50 deg.
     pub fn wall(cos: f64, share: f64, lith: u8) -> f64 {
-        if lith < 2 {
+        // the joints were measured on the quartzite of Mount Olympus; other rock keeps the terrain's look
+        if lith != 2 {
             return 0.0;
         }
         ramp(0.82, 0.70, cos) * ramp(0.0, 0.12, share + 0.5 * ramp(0.70, 0.5, cos))
