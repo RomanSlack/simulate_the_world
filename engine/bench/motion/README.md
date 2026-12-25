@@ -16,6 +16,8 @@ python3 bench/motion/measure.py --table OUT_DIR [OUT_DIR_BEFORE]
 | `ridge` | over the Olympus crest at 60 m/s, about 45 m above the ground |
 | `walk` | owner pose: jog, turn 180 degrees in 0.75 s, twice |
 | `strafe` | owner pose: sideways at 2 m/s past grass, shrubs and cottonwoods |
+| `brush` | 45 m over Gambel oak at 12 m/s: crowns pass the change from far crown to leaves (160 to 110 m) |
+| `woods` | a jog between conifers: needles change to shoot quads at 17 to 24 m |
 | `cshadow` | `olympus` 30.8 to 35 s: its third cloud shadow map publish lands on frame 3468, the worst one measured (A/B loops) |
 | `smoke` | 85 frames of `approach` with one publish: does this build run at all |
 

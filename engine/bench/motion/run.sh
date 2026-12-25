@@ -38,6 +38,8 @@ for c in "${CLIPS[@]}"; do
     ridge)    one ridge $D/ridge.path.toml 500:1200 2 600,900,1190 "$@" & ;;
     walk)     one walk $D/walk.path.toml 0:700 2 200,330,376,420,560,690 "$@" & ;;
     strafe)   one strafe $D/strafe.path.toml 0:600 2 200,400,590 "$@" & ;;
+    brush)    one brush $D/brush.path.toml 200:600 5 300,500 "$@" & ;;
+    woods)    one woods $D/woods.path.toml 0:400 4 100,300 "$@" & ;;
     # short cuts for A/B loops on one fault
     cshadow)  one cshadow olympus 3084:3500 2 3400 "$@" & ;;
     smoke)    one smoke olympus 3230:3400 2 3300 "$@" & ;; # one publish, 85 frames: does this build run at all
