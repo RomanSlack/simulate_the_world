@@ -26,6 +26,7 @@ static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
+static const float RIM_BACK_M = 90.0; // mapped trees looked for this far behind a crest (m)
 static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FORM_STRIDE)
 // Leaf-off canopy (ADR 0038 point 4): stems and twigs keep LEAF_OFF_COVER of the June cover
 // (UNVERIFIED: forest1's estimate; published leafless-aspen woody gap fractions of 0.6 to 0.8
@@ -74,6 +75,8 @@ struct StandFrame
     float4 map_rho; // needle crowns' reflectance
     float4 map_tau; // and transmittance
     float4 wind_field[WIND_ROWS]; // layers/wind; all zero holds the crowns still
+    float4 rim;     // skyline.slang: rgb terrain shade units to color.hdr, w: crest reach (m)
+    int4 map_cell;  // planet-fixed index of the map's first cell
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -105,6 +108,29 @@ float3 sky_factor(int2 px, float nu, float3 rho)
         b = clamp(rho, 0.02, 0.8) * (F.sun_w.rgb * sv.w + 0.5 * F.sky_w.rgb) / max(F.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
     return clamp((sv.z + max(v0 - sv.z, 0.0) * b) / v0, 0.0, 1.25);
 }
+
+// How a pixel is shaded: its own ground, or (skyline.slang) the stand of the crest pixel `px` as
+// the ray of a pixel above that crest sees it, against whatever lies behind.
+struct Rim
+{
+    bool on;
+    float3 off;  // the ray at the crest's distance, from the crest point (m)
+    float3 v;    // unit direction to the eye
+    float back;  // clear way behind the crest along the ray (m)
+    float3 dx;   // one pixel right and down at the crest's distance (m)
+    float3 dy;
+};
+
+// The crowns of a crest pixel that the tree map does not hold.
+struct RimStand
+{
+    float cover;  // map view
+    float3 form;  // crown radius, half height, height of the centre (m)
+    float dec;    // deciduous share: round crowns
+    float weight; // 0 where another layer draws them
+    float3 light; // mean radiance of the visible crowns, terrain shade units
+};
+static RimStand rim_stand;
 
 float3 rel_at(int2 px, uint2 size)
 {
@@ -513,14 +539,23 @@ float pixel_cover(uint id, float3 alb)
     return F.unmix.z;
 }
 
-[numthreads(8, 8, 1)]
-void stand_main(uint3 id : SV_DispatchThreadID)
+// Direct light on a tree of pixel px. On a crest seen from its shaded side the trees stand up into
+// the light the slope below them does not get: only the clouds' share of the shadow counts there.
+float stand_sun(int2 px, float ndl, bool rim)
 {
-    uint2 size;
-    vis_depth.GetDimensions(size.x, size.y);
-    if (any(id.xy >= size))
-        return;
-    int2 px = int2(id.xy);
+    if (F.sun.w < 0.5)
+        return 1.0;
+    float s = saturate(sun_vis.Load(int3(px, 0)));
+    return rim ? lerp(max(s, F.sky_w.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0), s, smoothstep(0.0, 0.2, ndl)) : s;
+}
+
+// The stand at pixel px. With rim.on: rgb the mapped trees' radiance times alpha, a their opacity,
+// and the other crowns' stand in rim_stand.
+float4 stand_pixel(int2 px, uint2 size, Rim rim)
+{
+    float4 rim_o = float4(0.0, 0.0, 0.0, 0.0);
+    rim_stand.cover = 0.0;
+    rim_stand.weight = 0.0;
     float depth = vis_depth.Load(int3(px, 0));
     float4 outv = float4(0.0, 0.0, 0.0, 0.0);
     if (depth > 0.0)
@@ -647,10 +682,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                 }
                 // Communities another layer draws in full (forms row 7 y, shrubs-0002) keep no stand cover.
+                float drawn0 = rim.on ? 0.0 : forms[id0 * FORM_STRIDE + 7u].y;
+                float drawn1 = rim.on || id1 >= ECO_W_WATER ? 0.0 : forms[id1 * FORM_STRIDE + 7u].y;
                 float map0 = mapped && (on_rock || forms[id0 * FORM_STRIDE + 7u].w > 0.5) ? 0.0 : 1.0;
                 float map1 = mapped && (on_rock || (id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 7u].w > 0.5)) ? 0.0 : 1.0;
-                float m0 = map0 * w0 * cv0 * (1.0 - forms[id0 * FORM_STRIDE + 7u].y);
-                float m1 = map1 * (id1 < ECO_W_WATER ? (1.0 - w0) * cv1 * (1.0 - forms[id1 * FORM_STRIDE + 7u].y) : (1.0 - w0) * cv1);
+                float m0 = map0 * w0 * cv0 * (1.0 - drawn0);
+                float m1 = map1 * (id1 < ECO_W_WATER ? (1.0 - w0) * cv1 * (1.0 - drawn1) : (1.0 - w0) * cv1);
                 // deciduous shares (leaf-off below, after the June solve)
                 float dec0 = forms[id0 * FORM_STRIDE + 7u].z;
                 float dec1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].z : dec0;
@@ -820,7 +857,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float s0 = (1.0 - d) / mu0;
                     float rt0 = s0 * mu0 + d;
 
-                    float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+                    float vis = stand_sun(px, ndl, rim.on);
 
                     // Canopy fill (CPU twin: canopy_fill): one bounce off the surrounding stand,
                     // at the reference (horizontal irradiance 1) and now.
@@ -959,6 +996,16 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Shrub thickets (oak, maple) are one continuous low-relief canopy: no crowns.
                     wc *= 1.0 - lerp(thicket0, thicket1, t1);
                     float3 lin_stat = lin; // class 1 output: the statistics before the explicit crowns
+                    if (rim.on)
+                    {
+                        rim_stand.cover = min(occ * c_in, 0.95);
+                        rim_stand.form = form.xyz;
+                        rim_stand.dec = dec;
+                        rim_stand.weight = saturate(w * rock);
+                        // Seen edge-on a crown is no brighter than the canopy with its shaded gaps.
+                        rim_stand.light = min(max(lin_stat - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-3), lin_stat);
+                        wc = 0.0;
+                    }
                     if (wc > 0.0 && occ > 0.0)
                     {
                         float cv = dot(v, n), cl = dot(l, n);
@@ -1075,14 +1122,36 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             {
                 // The mapped trees (ADR 0090): the spire the view ray meets first, lit where the
                 // sun ray from it is clear, else the ground under the trees' shadows.
-                float3 v = -p / dist;
+                float3 v = rim.on ? rim.v : -p / dist;
                 float3x3 enu = float3x3(F.map_e.xyz, F.map_n.xyz, F.map_u.xyz);
                 float3 ve = mul(enu, v), le = mul(enu, l);
-                float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+                float vis = stand_sun(px, ndl, rim.on);
                 float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
                 bool sunlit = vis > 0.01 && le.z > 0.02;
-                SpireHit c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
-                if (c.hit > 0.5)
+                SpireHit c;
+                float seen = 1.0;
+                if (rim.on)
+                {
+                    // Four rays over the pixel: against the sky one ray would show as teeth.
+                    seen = 0.0;
+                    for (int q = 0; q < 4; q++)
+                    {
+                        float2 o = float2(float(q & 1) - 0.5, float(q >> 1) - 0.5) * 0.5;
+                        o = float2(o.x + 0.5 * o.y, o.y - 0.5 * o.x);
+                        MapPoint mq = map_point(p + rim.off - v * min(rim.back, RIM_BACK_M) + rim.dx * o.x + rim.dy * o.y);
+                        SpireHit cq = spire_trace(mq, 0.0, ve, true, foot, uint2(0u, 0u));
+                        if (cq.hit > 0.5 || q == 0)
+                        {
+                            c = cq;
+                            mp = mq;
+                        }
+                        seen += 0.25 * cq.hit;
+                    }
+                    c.hit = seen;
+                }
+                else
+                    c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
+                if (c.hit > (rim.on ? 0.0 : 0.5))
                 {
                     float2 e = ve.xy / max(length(ve.xy), 1e-4);
                     MapPoint at = mp;
@@ -1125,9 +1194,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
                               + rho * sqrt(depth) * open * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
+                    rim_o = float4(lc, 1.0) * seen;
                     outv = float4(lc, -4.0);
                 }
-                else
+                else if (!rim.on)
                 {
                     float lit = 1.0;
                     if (sunlit)
@@ -1145,5 +1215,24 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             }
         }
     }
-    out_stand.Store(id.xy, outv);
+    return rim.on ? rim_o : outv;
 }
+
+#ifndef SKYLINE
+[numthreads(8, 8, 1)]
+void stand_main(uint3 id : SV_DispatchThreadID)
+{
+    uint2 size;
+    vis_depth.GetDimensions(size.x, size.y);
+    if (any(id.xy >= size))
+        return;
+    Rim rim;
+    rim.on = false;
+    rim.off = float3(0.0, 0.0, 0.0);
+    rim.v = float3(0.0, 0.0, 0.0);
+    rim.back = 0.0;
+    rim.dx = float3(0.0, 0.0, 0.0);
+    rim.dy = float3(0.0, 0.0, 0.0);
+    out_stand.Store(id.xy, stand_pixel(int2(id.xy), size, rim));
+}
+#endif

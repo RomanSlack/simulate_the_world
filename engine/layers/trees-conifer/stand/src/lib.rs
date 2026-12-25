@@ -45,6 +45,7 @@ pub mod map;
 pub mod near;
 pub mod pass;
 pub mod shoots;
+pub mod skyline;
 
 pub use pass::{FOREST_SURFACE, PASS_NAME, Stand, StandFrameInput};
 

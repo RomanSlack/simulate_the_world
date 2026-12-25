@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "skyline"
+planet = "wgs84"
+description = "Past forested ridges at 60 m/s, sideways to the view, so near ridges slide over far ones (lane skyline). Ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "past"
+key = [
+  { t = 0.0, position = [40.69300000, -111.74000000, 2350.0], heading_deg = 140, pitch_deg = -1, roll_deg = 0.0, fov_y_deg = 35 },
+  { t = 4.0, position = [40.69460000, -111.73810000, 2360.0], heading_deg = 140, pitch_deg = -1, roll_deg = 0.0, fov_y_deg = 35 },
+]
