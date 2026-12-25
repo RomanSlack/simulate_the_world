@@ -289,6 +289,10 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     float no = cf.light.y;
     float3 wa = float3(1.0, cf.ms.x, cf.ms.x * cf.ms.x) * float3(no > 0.5 ? 1.0 : 0.0, no > 1.5 ? 1.0 : 0.0, no > 2.5 ? 1.0 : 0.0);
     float3 wb = float3(1.0, cf.ms.y, cf.ms.y * cf.ms.y);
+    // Deep inside the lower part of a thick cloud (ADR 0098): the ground it sees is in its own
+    // shadow, so its base gets about half the light from below.
+    float deep = (1.0 - icef) * (1.0 - exp(-0.05 * tau));
+    float base_dim = 1.0 - 0.5 * deep * (1.0 - smoothstep(0.1, 0.8, hn));
     float ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau));
     // clouds-0012 (cf.thick.x): diffusion term for optically thick cloud, replacing octaves
     // 1 and 2 (which lose the light diffused through the body beyond tau ~ 10). Two-stream
@@ -323,7 +327,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         float projected = lerp(saturate(lc.mu0), 1.0, max(smoothstep(.25, .8, hgt), sunlit));
         float scatter = max(min(dprob, 1.0) * vprob, 0.55 * sunlit);
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 * projected / (1.0 + cf.thick.w * tau) * scatter * open;
+           + 0.25 * projected / (1.0 + cf.thick.w * tau) * scatter * open * base_dim;
     }
     if (slab_w > 0.0)
     {
@@ -359,7 +363,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         float lower = slab_reflectance(deck.tau, m, exp(-deck.tau / m));
         ms += smoothstep(0.5, 0.85, face) * cover * lower * returned * max(0.0, lc.mu0 / CL_PI - ms);
     }
-    float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
+    float3 amb = base_dim * lerp(lc.e_dn + (0.5 - 0.35 * deep) * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
     // The directly exposed edge sees more of the sky hemisphere than
     // the interior. Limit this correction to optically thin sun paths.
     float escapeSky = exp(-tau) * (1. - saturate(hn));
