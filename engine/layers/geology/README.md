@@ -137,3 +137,11 @@ the facet change. The extra 27-cell search needs a valid budget run.
 ### 2026-12-24, no 38 m squares (view-ridge lane)
 
 Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
+
+### 2026-12-25, no work on rock that nothing shows (cost-rock lane)
+
+Commit 2440a5fb on tip 217f5607; `STW_ROCK_CHEAP=0` gives the old work. `outcrop_cover` stops at the first bound that settles the pixel, the class vote takes its noises only where the four cells differ, mask rows are read whole, and near trees, full blades, mapped conifers and lithologies without a rock colour are skipped. `tools/cheap_check.py` proves cover, box and vote bit-equal on the CPU (200,000 points per case): blocks per pixel 2.28 to 1.53 on slopes and 2.59 to 0.71 on walls at 0.1 m, vote noises 2.00 to 0.10. Change a constant in `outcrop_cover` and its bounds `full` and `none` must follow; the check fails if they do not.
+
+Pictures (`tools/cheap_pairs.sh`, five views, one of them snow) differ from the old work no more than old runs differ from each other. RTX 3090, shared and heavily loaded, p50, indicative only: `geology.rock` 0.26 to 0.22 (air), 0.30 to 0.23 (mid), 0.36 to 0.16 (near), 0.17 to 0.15 (vv014), 0.29 to 0.23 ms (snow). `geology.rock_material` shows no gain at air (0.452 to 0.453) and 0.35 to 0.34 at vv014, although 14 and 28 % of its pixels are skipped. Not done: exclusive timing, motion, crate tests, clippy.
+
+Counted and not worth a test: rock pixels without sun are 4 to 9 %, crowns over 98 % of a pixel 0.0 %, rock without a colour 0 to 2.2 % of rock pixels in these views (27 % of rock cells over the whole field). `rf_level` already leaves levels under the footprint.
