@@ -51,7 +51,7 @@ static const uint TUFTS = 64u;
 static const uint STRIDE = WOOD + LEAVES + ROSETTES + TUFTS;
 static const float TAU_MAX = 8.0;
 static const float SLOPE_MAX = 4.0;     // src/oak.rs
-static const uint MAX_CLUMPS = 65536u; // src/oak.rs
+static const uint MAX_CLUMPS = 262144u; // src/oak.rs
 static const uint LEVELS = 7u;         // src/oak.rs LEVELS, then the sun map's draw
 // nominal height and radius of the forms (src/oak_grow.rs SPECS)
 static const float2 FORM[8] = { float2(4.6, 1.75), float2(4.6, 1.70), float2(4.4, 1.80), float2(2.8, 1.50), float2(2.8, 1.45), float2(1.3, 1.05), float2(2.8, 1.60), float2(2.3, 1.55) };
@@ -359,7 +359,7 @@ FsOut oak_fs(VOut i)
         else if (i.light.z < 1.5)
         {
             // eight leaves around a shoot tip
-            float a = atan2(i.uv.y, i.uv.x) / TAU + 0.5 + i.trans.w;
+            float a = atan2(i.uv.y, i.uv.x + 1e-6) / TAU + 0.5 + i.trans.w;
             float s = a * 7.0;
             float leaf = floor(s), across = abs(frac(s) - 0.5) * 2.0;
             float r = length(i.uv);

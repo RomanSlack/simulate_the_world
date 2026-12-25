@@ -2000,6 +2000,9 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
+        if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m > 0.0) {
+            n.hide();
+        }
         if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
             n.set_frame(gpu, &stw_shrubs::near::NearInput {
                 camera_ecef: cam.pos,

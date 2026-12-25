@@ -374,6 +374,16 @@ impl NearShrubs {
         Self { shared, place, oaks }
     }
 
+    /// Draws nothing until the next `set_frame`: snow lies, or the last frame would stick to the screen.
+    pub fn hide(&self) {
+        let mut st = self.shared.state.borrow_mut();
+        st.draws.clear();
+        st.casters.clear();
+        if let Some(o) = &self.oaks {
+            o.hide();
+        }
+    }
+
     pub fn set_frame(&self, gpu: &GpuContext, f: &NearInput) {
         if let Some(o) = &self.oaks {
             o.set_frame(gpu, f);

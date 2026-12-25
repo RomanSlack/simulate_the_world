@@ -34,11 +34,12 @@ const LEVELS: [u32; 7] = [
     18 * TUFTS as u32 / 2,
 ];
 const SUN_VERTS: u32 = 18 * 26;
-const MAX_CLUMPS: usize = 1 << 16;
+/// Closed brush holds one crown per 4 m2 of the placed disc: about 175,000.
+const MAX_CLUMPS: usize = 1 << 18;
 /// The placement re-runs when the camera has moved this far (m); a run is applied this many
 /// frames after it starts (rule 3), within the margin the placed disc has.
 const REPLACE_M: f64 = 48.0;
-const APPLY_AFTER_FRAMES: u64 = 60;
+const APPLY_AFTER_FRAMES: u64 = 40;
 
 /// `STW_OAK=0` turns the clumps off (A/B).
 pub fn on() -> bool {
@@ -121,6 +122,7 @@ fn place(p: &NearPlacement, centre: DVec3, radius: f64) -> Vec<Clump> {
         .collect();
     if v.len() > MAX_CLUMPS {
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        eprintln!("shrubs.oak: WARNING {} clumps, the farthest {} are not drawn", v.len(), v.len() - MAX_CLUMPS);
         v.truncate(MAX_CLUMPS);
     }
     v.into_iter().map(|c| c.1).collect()
@@ -226,6 +228,11 @@ impl Oaks {
         Self { shared, place, args }
     }
 
+    /// Draws nothing until the next `set_frame`.
+    pub fn hide(&self) {
+        self.shared.state.borrow_mut().live = false;
+    }
+
     pub fn set_frame(&self, gpu: &GpuContext, f: &NearInput) {
         let mut st = self.shared.state.borrow_mut();
         let fade = fade_m();
@@ -245,7 +252,7 @@ impl Oaks {
         if let Some((_, c, rx)) = st.pending.take_if(|p| now >= p.0 + APPLY_AFTER_FRAMES) {
             fresh = Some((c, rx.recv().expect("shrubs.oak placement")));
         }
-        if (centre - st.centre).length() > 4.0 * REPLACE_M && fresh.is_none() {
+        if (centre - st.centre).length() > outer && fresh.is_none() {
             // first frame or a cut: block
             st.pending = None;
             let t = std::time::Instant::now();
