@@ -336,6 +336,16 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
 {
     icef_l = 0.0;
     if (L.sigma_l <= 0.0) return 0.0;
+    if (l == 2u && L.cu > 0.0)
+    {
+        // The sheets up close are at most 2 km deep. Without the same bound the unresolved
+        // form fills the whole ice layer (often 4 to 8 km) and stands as walls on the
+        // horizon. Wider footprints keep a depth their march steps can find.
+        float deep = L.z1 - L.z0;
+        float d = min(deep, max(2000.0, 2.0 * fp));
+        L.z1 = L.z0 + d;
+        L.sigma_l *= deep / d;
+    }
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
