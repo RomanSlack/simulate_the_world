@@ -2430,7 +2430,8 @@ impl Engine {
         }
 
         // Water takes the ground's own sun: colour, height, sunset and rain.
-        let sun_e = rp.sun_h.map(|k| std::array::from_fn(|c| if c < 3 { if self.sun_height { (e_norm[c] * fade) as f32 * k[c] } else { (e_ref[c] * fade) as f32 } } else { 0. }));
+        // w: the share of the beam the sunset leaves at that height, for land seen in lakes (sun_vis holds it elsewhere).
+        let sun_e = std::array::from_fn(|i| std::array::from_fn(|c| if c == 3 { beam.share[i / 4][i % 4] } else if self.sun_height { (e_norm[c] * fade) as f32 * rp.sun_h[i][c] } else { (e_ref[c] * fade) as f32 }));
         if let Some(l) = &self.lakes {
             l.set_frame(
                 gpu,
