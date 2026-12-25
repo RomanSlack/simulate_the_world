@@ -12,6 +12,7 @@ glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
 rayon.workspace = true
 stw-render-core = { path = "../render-core" }
+stw-wind = { path = "../wind" }
 stw-core-coords = { path = "../core-coords" }
 stw-planet-shape = { path = "../planet-shape" }
 stw-procgen-core = { path = "../procgen-core" }

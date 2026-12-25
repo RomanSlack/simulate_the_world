@@ -12,6 +12,8 @@ fn main() {
     let layers = root.parent().unwrap();
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../procgen-core/shaders/procgen.slang");
+    println!("cargo:rerun-if-changed=../wind/shaders/wind.slang");
+    println!("cargo:rerun-if-changed=../plant-motion/shaders/sway.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
     let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {

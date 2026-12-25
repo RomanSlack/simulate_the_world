@@ -1848,6 +1848,7 @@ dependencies = [
  "stw-trees-conifer-stand",
  "stw-water-lakes",
  "stw-water-rivers",
+ "stw-wind",
  "toml",
  "wgpu",
  "winit",
@@ -1980,6 +1981,7 @@ dependencies = [
  "stw-render-core",
  "stw-terrain",
  "stw-water-lakes",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2012,6 +2014,7 @@ dependencies = [
  "stw-terrain",
  "stw-water-lakes",
  "stw-water-rivers",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2121,6 +2124,7 @@ dependencies = [
  "stw-ecology",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2187,6 +2191,7 @@ dependencies = [
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2213,6 +2218,7 @@ dependencies = [
  "stw-procgen-core",
  "stw-render-core",
  "stw-trees-broadleaf",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2246,6 +2252,14 @@ dependencies = [
  "stw-planet-shape",
  "stw-render-core",
  "wgpu",
+]
+
+[[package]]
+name = "stw-wind"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "stw-planet-shape",
 ]
 
 [[package]]
