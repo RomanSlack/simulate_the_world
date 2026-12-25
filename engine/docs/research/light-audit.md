@@ -45,7 +45,7 @@ yes: applied once. no: missing. "own": the surface pass has its own version.
 
 ## 3. Findings
 
-Ranked by expected effect on the picture. None was measured in a render of the whole scene.
+Ranked by the size of the error on the pixels it hits, not by how much of a picture that is. In the two whole views rendered for this audit all four fixes together were hardly visible (section 4).
 
 1. **Fixed. Slopes facing away from the sun lost part of their light.** `app.slang`, the three divisors of the relight. The resolve divided by max(shade, a quarter of flat ground's shade), although terrain's colour was made with the smaller, true shade. The floor was there for the depth-derivative normal, which is garbage on silhouettes; since ADR 0028 the resolve has terrain's own normal. Trigger: any slope with n.l = 0 on a sunny day. Light left over, calculated:
 
@@ -55,7 +55,7 @@ Ranked by expected effect on the picture. None was measured in a render of the w
    | 5 | 0.60 | 0.53 | 0.45 |
    | 7 | 0.45 | 0.40 | 0.33 |
 
-   Where the rock unmix is active the same floor cancels, so vegetated slopes and snow suffered most. Now the floor applies only where terrain left no normal.
+   A clear June morning gave 3.1 for the ratio (section 4), so the first row is the usual case in the valley. Where the rock unmix is active the same floor cancels, and the conifer stand and shrubs bring their own (finding 6), so only the ground between them gains. Now the floor applies only where terrain left no normal.
 2. **Fixed. TAA mixed two exposures.** `taau.slang`: the history holds radiance x last frame's `pre_exposure` and was blended with this frame's without rescaling. Trigger: any frame while the exposure adapts.
 3. **Fixed. The eye's picture was not dithered.** `optics.slang` `finish`, eye branch: smooth dark skies were rounded straight to 8 bits. The camera has noise and the look path already had dither.
 4. **Fixed. Trees in a mountain's shadow kept light from sunlit ground.** `sun_vis.slang`: `light.sky_vis.y` held only the cloud. Ambient on the tree was too bright by 1.34x (sun 2 times the sky) to 1.86x (5 times), from the resolve's own weights.
@@ -79,7 +79,7 @@ pi in `mineral_sun`, leaf and bark highlights, foam and cobbles; SH9 basis and b
 
 ## 4. What was run
 
-RTX PRO 4500 pod, release build, 2026-12-24. No timings were taken.
+RTX PRO 4500 pod, release build, 2026-12-24. No timings were taken, and the pod was busy.
 
 | Test | Old code | New code |
 |---|---|---|
@@ -87,9 +87,17 @@ RTX PRO 4500 pod, release build, 2026-12-24. No timings were taken.
 | `render-core` `taau_history_follows_the_exposure`: noisy still image, exposure doubles in one frame | output 1.08 times the first frame (1.11 with a narrow clip box) | 2.00 times |
 | `camera-optics` `eye_display_is_dithered`: five night levels within one code (llvmpipe, CPU) | mean 36.000 five times | 35.85, 35.92, 36.01, 36.08, 36.15 |
 
+- **Whole views, before and after all four fixes** (1280 x 720, 60 warm-up frames, all layers on, one render each):
+
+  | View | Pixels changed by more than 3 codes | Brighter by over 15% | Darker by over 15% | Median |
+  |---|---|---|---|---|
+  | Valley floor to Olympus, 2012-06-25 15:30 UTC, west face in shade | 1.0% | 0.6% | 0.1% | 1.000 |
+  | From the air over the foothills, 2012-06-26 00:30 UTC | 0.4% | 0.07% | 0.02% | 1.002 |
+
+  The first view had sun 142.8 and sky 28.2 W/m2 (green) at 37.3 deg, so 3.1 on level ground. The log of the second build shows a sky of 29.1, 3% more, though no fix touches it: two renders of one view are not identical to better than that. No repeat of the same build was made, so changes of a few percent mean nothing here.
 - The doubling is a worst case. A normal adaptation step is a few percent per frame, and the lag is then a few frames.
 - `cargo test --lib` of stw-app, lighting-gi and camera-optics: 58, 25 and 16 passed. All 6 GPU tests of camera-optics passed.
 - `lunar_veil_tracks_visible_flux` compared bytes of different frames, which the dither changes. It now renders one frame index.
 - Clippy: no warnings from these changes. The 6 in stw-app are older and fixed on `swarm/audit-core`.
-- **Finding 4 has no automatic test.** The shader compiles and the app builds with it; the size of the error is calculated.
+- **Finding 4 has no automatic test.** The app runs with it, but neither view shows trees in a mountain's shadow, so the size of the error is only calculated.
 - The other numbers in section 3 are calculations from the formulas in the code. Everything marked "read" was not run.
