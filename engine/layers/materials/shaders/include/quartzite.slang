@@ -100,7 +100,8 @@ struct QzIn
     float3 n_ja;        // joint normals (ECEF, unit)
     float3 n_jb;
     float fp;           // pixel footprint on the surface (m)
-    float3 n_geo;       // the drawn surface's normal (ECEF, unit, facing the camera)
+    float3 p;           // camera-relative position (m, ECEF axes)
+    float3 n_geo;       // the normal terrain shaded with (ECEF, unit)
     float3 up;          // the vertical (ECEF, unit)
     float3 sun;         // sun direction (ECEF, unit)
     float sun_l;        // luminance of the sun and sky weights (the stairs' light compensation)

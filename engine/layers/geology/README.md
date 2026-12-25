@@ -129,3 +129,7 @@ changed the horizontal to vertical gradient ratio at 1.5 m from 2.88 to
 1.60 at 01:40 UTC. This measures streak direction only. [Gallery 48](../../gallery/2026-12-19/index.md)
 still shows visible chip outlines. Six geology unit tests passed after
 the facet change. The extra 27-cell search needs a valid budget run.
+
+### 2026-12-24, swarm lane terrain-b: the fractured face
+
+[ADR 0093](../../docs/decisions/0093-fractured-rock-face.md). `rockface.slang` replaces the quartzite terms by five levels of blocks for every lithology; `outcrop_cover` replaces the contour edge. Four blind reviews against photos, four wins (air, near, mid, vv014 face). L40S p50 in shared runs, indicative only: material 0.21 ms at vv014 (was 0.11), 0.49 ms at 20 m from the rock (was 0.29); placement 0.10 and 0.17 ms. Two costs worth remembering: a level loop indexing `static const` tables took 6.5 ms where the same code unrolled takes 0.5, and pinning rock to the 30 m albedo drew the blue-white streaks on walls. Still missing: long continuous fall-line cracks on the vv014 face, displaced blocks close up.
