@@ -707,53 +707,6 @@ mod tests {
         assert_eq!(stars_visible(&[], 1.0, omega), 0);
     }
 
-    fn old_cube(hpx8: &[[f32; 3]], n: u32) -> Vec<u32> {
-        let mut out = Vec::with_capacity(6 * (n * n) as usize);
-        for face in 0..6 {
-            for j in 0..n {
-                for i in 0..n {
-                    let mut acc = [0f64; 3];
-                    for sj in 0..2 {
-                        for si in 0..2 {
-                            let s = 2.0 * (i as f64 + 0.25 + 0.5 * si as f64) / n as f64 - 1.0;
-                            let t = 2.0 * (j as f64 + 0.25 + 0.5 * sj as f64) / n as f64 - 1.0;
-                            let p = hpx8[healpix_nest(8, cube_dir(face, s, t).normalize()) as usize];
-                            for c in 0..3 {
-                                acc[c] += p[c] as f64;
-                            }
-                        }
-                    }
-                    out.push(rgb9e5(acc.map(|a| (a * 0.25 * MILKY_WAY_SCALE) as f32)));
-                }
-            }
-        }
-        out
-    }
-
-    #[test]
-    #[ignore = "TEMP counts"]
-    fn temp_counts() {
-        let d = SkyData::load(&SkyData::default_dir(), "research").unwrap();
-        let mut p: Vec<f64> = d.stars.iter().map(star_peak).collect();
-        p.sort_by(|a, b| b.total_cmp(a));
-        for (name, fov) in [("40deg", 40f64), ("60deg", 60.0), ("8deg", 8.0)] {
-            let omega = (2.0 * (0.5 * fov).to_radians().tan() / 1080.0).powi(2);
-            for l in [8000.0, 5000.0, 2000.0, 500.0, 100.0, 10.0, 1.0, 0.1, 0.01, 0.001] {
-                println!("{name} adapt {l} cd/m2: {} of {}", stars_visible(&p, 0.0625 * 683.0 / l, omega), p.len());
-            }
-        }
-        for _ in 0..3 {
-            let t = std::time::Instant::now();
-            let c = milky_way_cube(&d.milky_way_hpx8, MILKY_WAY_FACE);
-            println!("cube {:?} {}", t.elapsed(), c.iter().fold(0u64, |a, &b| a.wrapping_mul(31).wrapping_add(b as u64)));
-        }
-        for _ in 0..3 {
-            let t = std::time::Instant::now();
-            let c = old_cube(&d.milky_way_hpx8, MILKY_WAY_FACE);
-            println!("old cube {:?} {}", t.elapsed(), c.iter().fold(0u64, |a, &b| a.wrapping_mul(31).wrapping_add(b as u64)));
-        }
-    }
-
     #[test]
     fn lommel_seeliger_disc_integral() {
         // Integral over the disc of mu0 / (mu0 + mu) (distant sphere, unit disc area pi)

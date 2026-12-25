@@ -340,40 +340,6 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "TEMP timing"]
-    fn temp_cost() {
-        use std::time::Instant;
-        let rss = || std::fs::read_to_string("/proc/self/status").unwrap().lines().filter(|l| l.starts_with("RssAnon") || l.starts_with("RssFile")).collect::<Vec<_>>().join(" ");
-        for _ in 0..2 {
-            println!("before {}", rss());
-            let t = Instant::now();
-            let s = store().unwrap();
-            println!("new open {:?} {}", t.elapsed(), rss());
-            let t = Instant::now();
-            let mut h = 0u64;
-            for (_, k) in s.tiles() { h += s.rgba8_srgb(k).unwrap().iter().map(|&b| b as u64).sum::<u64>(); }
-            println!("new encode {} pages {:?} {h} {}", s.pages, t.elapsed(), rss());
-            let t = Instant::now();
-            let old: Vec<Vec<u16>> = s.levels.keys().map(|l| {
-                let b = std::fs::read(s.root.join(format!("A{l:02}.pages"))).unwrap();
-                let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
-                b[20 + 12 * n..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
-            }).collect();
-            println!("old open {:?} {}", t.elapsed(), rss());
-            let t = Instant::now();
-            let mut h = 0u64;
-            for p in old.iter().flat_map(|l| l.chunks_exact(PAGE_U16)) {
-                let v: Vec<u8> = p.chunks_exact(4).flat_map(|p| {
-                    let c = |v: u16| (srgb_encode(v as f32 / 65535.0) * 255.0).round() as u8;
-                    [c(p[0]), c(p[1]), c(p[2]), ((p[3] as f32 / 65535.0) * 255.0).round() as u8]
-                }).collect();
-                h += v.iter().map(|&b| b as u64).sum::<u64>();
-            }
-            println!("old encode {:?} {h}", t.elapsed());
-        }
-    }
-
     fn store() -> Option<AlbedoStore> {
         AlbedoStore::open(&AlbedoStore::default_dir()).ok()
     }
