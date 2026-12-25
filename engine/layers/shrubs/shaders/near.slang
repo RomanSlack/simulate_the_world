@@ -78,7 +78,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float3 ex = normalize(cross(float3(0.0, 0.0, 1.0), up));
     float3 ey = cross(up, ex);
     uint lobes = kind == 0u ? 11u : 17u;
-    uint stems = 2u * lobes;
+    uint segs = kind == 0u ? 4u : 2u; // oak ramets are crooked
+    uint stems = segs * lobes;
     float3 h1 = rnd3(seed + e, 11u), h2 = rnd3(seed + e, 12u), h3 = rnd3(seed + e, 13u);
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float3 sun = float3(dot(F.sun.xyz, ex), dot(F.sun.xyz, ey), dot(F.sun.xyz, up)); // crown frame
@@ -95,21 +96,28 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         o.light.xy = float2(lerp(0.9, 0.35 * lerp(1.0, 0.45, closed), smoothstep(45.0, 60.0, length(pos_h.xyz))), 0.45 * lerp(1.0, 0.45, closed)); // under the leaves
     if (e < stems)
     {
-        // stems: root, bend, lobe centre; strips that face the camera
-        uint k = e / 2u;
-        bool upper = (e & 1u) == 1u;
+        // stems from the root over a shared bend to each lobe's centre; strips that face the
+        // camera. Oak and maple: the lobes' boughs leave four shared, crooked ramets at the bend.
+        uint k = e / segs, j = e % segs, half_n = segs / 2u;
         float4 lb = lobe(seed, k, lobes, kind);
         float3 tip = float3(lb.xy * r, lb.z * h);
-        // oak and maple: the lobes' boughs leave three shared trunks at the bend
-        uint tk = kind == 0u ? k % 3u : k;
+        uint tk = kind == 0u ? k % 4u : k;
         float3 tl = lobe(seed, tk, lobes, kind).xyz * float3(r, r, h);
-        float3 root = float3(tl.xy * 0.18, -0.12);
-        // both halves share the bend: its jitter comes from the lobe, not the element
+        float3 root = float3(tl.xy * (kind == 0u ? 0.45 : 0.18), -0.12);
         float3 hk = rnd3(seed + tk, 21u);
         float3 mid = lerp(root, float3(tl.xy, max(tl.z, 0.5 * h)), 0.5) + float3((hk.xy - 0.5) * 0.2 * r, 0.06 * h) - float3(tl.xy * 0.14, 0.0);
-        float3 a = upper ? mid : root, b = upper ? tip : mid;
-        float w0 = (kind == 0u ? 0.0055 : 0.0060) * h * (0.6 + 0.8 * hk.z);
-        float wa = upper ? 0.7 * w0 : w0, wb = upper ? 0.35 * w0 : 0.7 * w0;
+        float3 a = j <= half_n ? lerp(root, mid, float(j) / float(half_n)) : lerp(mid, tip, float(j - half_n) / float(half_n));
+        float3 b = j + 1u <= half_n ? lerp(root, mid, float(j + 1u) / float(half_n)) : lerp(mid, tip, float(j + 1u - half_n) / float(half_n));
+        if (kind == 0u)
+        {
+            // crooks at the inner nodes, from the trunk's hash up to the bend and the bough's above it
+            float3 ja = rnd3(seed + (j <= 2u ? tk : k), 31u + j), jb = rnd3(seed + (j + 1u <= 2u ? tk : k), 32u + j);
+            a.xy += (ja.xy - 0.5) * (j == 0u ? 0.0 : 0.10 * h);
+            b.xy += (jb.xy - 0.5) * (j == 3u ? 0.0 : 0.10 * h);
+        }
+        float w0 = (kind == 0u ? 0.0065 : 0.0060) * h * (0.6 + 0.8 * hk.z);
+        float wa = w0 * (j < half_n ? 1.0 - 0.3 * float(j) / float(half_n) : lerp(0.55, 0.2, float(j - half_n) / float(half_n)));
+        float wb = w0 * (j < half_n ? 1.0 - 0.3 * float(j + 1u) / float(half_n) : lerp(0.55, 0.2, float(j + 1u - half_n) / float(half_n)));
         bool end = corner >= 2u;
         float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
         float3 ax = normalize(b - a);
@@ -118,11 +126,11 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         n = normalize(cross(across, ax) + 0.0001);
         n = dot(n, eye - a) < 0.0 ? -n : n;
         n = normalize(n + across * sd * 0.8);
-        o.refl = (kind == 0u ? float3(0.085, 0.077, 0.066) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
+        o.refl = (kind == 0u ? float3(0.145, 0.133, 0.117) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
         o.trans = float3(0.0, 0.0, 0.0);
-        o.uv = float2(sd, end ? 1.0 : 0.0);
-        o.light.z = 1.0;
-        gone = float(k) >= drawn * 0.05 || (!upper && tk != k);
+        o.uv = float2(sd, end ? b.z : a.z); // y: metres up the stem
+        o.light.z = kind == 0u ? 2.0 : 1.0;  // 2: scaly bark
+        gone = float(k) >= drawn * 0.05 || (j < half_n && tk != k);
     }
     else
     {
@@ -227,6 +235,19 @@ float4 near_fs(VOut i) : SV_Target0
     float rib = i.light.z < 0.5 ? i.light.w * (1.0 - smoothstep(0.03, 0.12, abs(i.uv.x))) : 0.0;
     float3 refl = i.refl * (1.0 + 0.35 * rib);
     float3 trans = i.trans * (1.0 - 0.5 * rib);
+    if (i.light.z > 1.5)
+    {
+        // grey plates about 2 x 5 cm between dark furrows, prefiltered to their mean
+        float rows = i.uv.y * 20.0;
+        float shift = rnd3(uint(int(floor(rows)) + 512), 5u).x;
+        float cols = (i.uv.x + 1.0) * 2.5 + shift;
+        float2 fr = float2(frac(cols), frac(rows));
+        float plate = rnd3(uint(int(floor(rows)) + 512), uint(int(floor(cols)) + 64)).y;
+        float2 ed = min(fr, 1.0 - fr);
+        float furrow = smoothstep(0.02, 0.2, min(ed.x, 1.6 * ed.y));
+        float near_k = saturate(1.6 - fwidth(rows) * 2.0);
+        refl *= lerp(0.86, (0.45 + 0.55 * furrow) * (0.8 + 0.5 * plate), near_k);
+    }
     float3 hv = normalize(l + v);
     float nh = saturate(dot(n, hv));
     float spec = 0.045 * pow(nh, 18.0) * saturate(nl) * (i.light.z < 0.5 ? 1.0 : 0.35);

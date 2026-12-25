@@ -469,14 +469,14 @@ float4 leaf_relief(LatticePoint3 lp, float foot)
     {
         uint w = 8u - o;
         float lam = exp2(float(w) - 8.0);
-        float mk = saturate((lam / foot - 2.0) * 0.5);
+        float mk = saturate(lam / foot - 2.0); // full from 3 px a wavelength, gone at 2 (ADR 0010)
         if (mk > 0.0)
         {
             OctaveSeed3 os;
             os.s = F.oct[0].xyz + (o + 1u) * 0x9e3779b9u;
             os.off = F.off[0].xyz;
             float4 gn = gnoise3(lp, w, os);
-            g += mk * (1.0 - 0.12 * float(o)) * float4(gn.yzw * 256.0 * lam, gn.x);
+            g += mk * (0.85 + 0.12 * float(o)) * float4(gn.yzw * 256.0 * lam, gn.x);
         }
     }
     return g;
@@ -795,7 +795,13 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         hv.tint = float3(1.0, 1.0, 1.0);
                         hv.hk = hbar;
                         if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : NEAR_FADE_M.y) - 3.0)
-                            hv = crowns_along(lp.p, lp.sub, p, p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
+                        {
+                            // foliage has no clean outline: bend the ray's foot by the leaf relief (to about 0.3 m)
+                            float3 rag = leaf_relief(lp, foot).xyz;
+                            rag -= n * dot(rag, n);
+                            float3 foot_p = p + rag * (sagey ? 0.05 : 0.14);
+                            hv = crowns_along(lp.p, lp.sub, p, foot_p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
+                        }
                         float3 dsun = -l + shear * ndl;
                         float3 Le;
                         if (hv.hit > 0.5)
@@ -813,14 +819,16 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
-                            float3 nc = normalize(hv.nrm - 0.42 * gt);
-                            float cav = clamp(1.0 + 0.6 * lr.w, 0.45, 1.4);
+                            float3 nc = normalize(hv.nrm - 0.55 * gt);
+                            float cav = clamp(1.0 + 0.75 * lr.w, 0.4, 1.55);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
                             float ao = lerp(1.0, lerp(0.62, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
                             shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
                             Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y));
+                            // light that already met leaves reaches the shaded ones: a thicket's darks are 0.3 of its mean
+                            Le += a_can * hv.tint * F.sun_w.rgb * vis * (0.16 * (1.0 - lit) * ao);
                             if (load > .0)
                             {
                                 float3 east = normalize(float3(-up.y, up.x, 0.0));
@@ -864,10 +872,12 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         outv = float4(radiance / max(cover, 1e-5), wout * cover);
                     }
                     else
+                    {
                         // on flat ground the materials' steppe (ADR 0103) draws the sagebrush from here on
                         if (sagey)
                             cover_a *= 1.0 - smoothstep(SAGE_END_M.x, SAGE_END_M.y, dist) * smoothstep(0.985, 0.990, dot(n, up));
                         outv = sagey ? float4(lerp(L_can, L, wc), cover_a) : float4(L, wout > 0.999 ? 1.0 + own : wout);
+                    }
                     uint dbg = F.grid2.y;
                     if (dbg > 0u)
                     {
