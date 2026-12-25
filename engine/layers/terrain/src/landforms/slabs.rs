@@ -20,10 +20,11 @@ const LOST: [u32; 7] = [64, 64, 48, 40, 24, 12, 4];
 const MEAN_LOST: f32 = 0.77;
 /// Distance between joints of the first and second set, m; how much a sheet thickens over one step; its
 /// stray tilt; size of the small steps on broken plates.
-const SPAN: [f32; 2] = [19.0, 36.0];
-const LAP: f32 = 3.6;
-const TILT: f32 = 1.2;
-const FINE: f32 = 0.3;
+const SPAN: [f32; 2] = [27.0, 46.0];
+const LAP: f32 = 4.2;
+const TILT: f32 = 1.4;
+const FINE: f32 = 0.22;
+const SMALL: [f32; 2] = [4.0, 13.0];
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -57,9 +58,10 @@ fn cut(key: [u32; 4], stream: u32, line: u32, x: f32, span: f32) -> Cut {
     let up = hi - x < x - lo;
     let next = if up { own + 1 } else { own - 1 };
     // most joints end a sheet sharply, some in a ramp
-    let edge = 0.15 + span * (0.02 + 0.11 * unit(plane(if up { own + 1 } else { own })[1]).powi(2));
+    let edge = 0.3 + span * (0.02 + 0.11 * unit(plane(if up { own + 1 } else { own })[1]).powi(2));
+    let t = ((x - lo).min(hi - x) / edge).min(1.0);
     Cut { own, lo, hi, next, next_lo: at(next), next_hi: at(next + 1),
-        mix: 0.5 * (1.0 - smooth(0.0, edge, (x - lo).min(hi - x))) }
+        mix: 0.5 * (1.0 - t * (1.5 - 0.5 * t * t)) }
 }
 
 /// A stack of sheets cut by two joint sets, at `x` = distances (m) across both. `down`: how fast
@@ -79,9 +81,9 @@ fn stack(key: [u32; 4], stream: u32, x: [f32; 2], down: [f32; 2], span: [f32; 2]
             let (p, q) = ((x[0] - 0.5 * (lo + hi)) / span[0], (x[1] - 0.5 * (jlo + jhi)) / span[1]);
             let t = pair(h[2]);
             // a sheet thickens down the fall and ends there in a step over the next one
-            let lap = LAP * (0.3 + 1.4 * unit(h[0])) * (down[0] * p + 0.4 * down[1] * q);
+            let lap = LAP * (0.2 + 2.4 * unit(h[0]).powi(2)) * (down[0] * p + 0.4 * down[1] * q);
             out[0] += w * (MEAN_LOST - PARTING[lost] + lap + TILT * (t[0] * p + t[1] * q));
-            out[1] += w * f32::from(u8::from(h[3] & 255 < 64));
+            out[1] += w * f32::from(u8::from(h[3] & 255 < 84));
         }
     }
     out
@@ -89,7 +91,7 @@ fn stack(key: [u32; 4], stream: u32, x: [f32; 2], down: [f32; 2], span: [f32; 2]
 
 /// Plates in joint domains of about 70 m. `elev` is the height of `s` above sea level: a joint is a
 /// plane in space, so its trace bends with the ground.
-fn plates(s: &Site, seed: [u32; 4]) -> f32 {
+fn plates(s: &Site, seed: [u32; 4], half: f32) -> f32 {
     const LEVEL: u32 = 17;
     let (ci, cj) = s.cell(LEVEL);
     let [u, v] = s.uv(LEVEL);
@@ -123,9 +125,10 @@ fn plates(s: &Site, seed: [u32; 4]) -> f32 {
         let ph = pair(h[2]).map(|v| 3.14 * v);
         let a = a + 0.9 * (b * 0.16 + ph[0]).sin() + 0.3 * (b * 0.55 + ph[1]).sin();
         let big = stack(h, STREAM + 8, [a, b], down, SPAN);
-        let small = if big[1] > 0.0 { FINE * big[1] * stack(h, STREAM + 16, [a, b], down, [3.0, 14.0])[0] } else { 0.0 };
+        let fine = FINE * lacks(2.0 * SMALL[0], half);
+        let small = if big[1] > 0.0 { big[1] * fine * stack(h, STREAM + 16, [a, b], down, SMALL)[0] } else { 0.0 };
         sum += w;
-        z += w * (big[0] + small);
+        z += w * (big[0] * lacks(2.0 * SPAN[0], half) + small);
     }
     z / sum
 }
@@ -170,19 +173,26 @@ fn parting(s: &Site) -> f32 {
     0.6 + 0.5 * smooth(-0.01, 0.03, -(s.curv[0] + s.curv[1]) - 0.0027 * cos)
 }
 
-pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
+/// Share of a feature of length `wave` (m, crest to crest) that the page under it lacks (`band-30-10`,
+/// `held.rs`): where the survey already shows a plate, none is invented.
+fn lacks(wave: f32, half: f32) -> f32 {
+    let r = wave / half;
+    1.0 / (1.0 + r * r * r * r).sqrt()
+}
+/// Wavelength of which the page holds half: 80 m on level-19 pages, 3 m inside the lidar. To be read
+/// from the place once `Site` carries it.
+const HALF: f32 = 80.0;
+
+/// Height before the cell's mean is taken out, m.
+pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_with(s, seed, HALF) }
+
+fn raw_with(s: &Site, seed: [u32; 4], half: f32) -> f32 {
     // relief stands square to the slope; height is measured straight up
-    (plates(s, seed) * parting(s) + lines(s, seed)) * (1.0 + s.slope() * s.slope()).sqrt()
+    (plates(s, seed, half) * parting(s) + lines(s, seed) * lacks(2.0, half)) * (1.0 + s.slope() * s.slope()).sqrt()
 }
 
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
-    // `zero_mean` moves the address only: the joint planes also need the height there
-    let there = |p: &Site| {
-        let [a, b] = [(p.i, s.i), (p.j, s.j)].map(|(p, s)| p.wrapping_sub(s) as i32 as f32 / (1u32 << (32 - site::COARSE)) as f32);
-        let d = [a * s.metric[0][0] + b * s.metric[1][0], a * s.metric[0][1] + b * s.metric[1][1]];
-        Site { elev: s.elev + s.grad[0] * d[0] + s.grad[1] * d[1], ..*p }
-    };
-    Relief { dh: zero_mean(s, |p| raw(&there(p), seed)), loose: 0.0, d50: 0.0 }
+    Relief { dh: zero_mean(s, |p| raw(p, seed)), loose: 0.0, d50: 0.0 }
 }
 
 /// Bare granite between 24 and 65 degrees. Quartzite dip slopes are smooth because their beds lie in
@@ -218,7 +228,9 @@ mod tests {
             let at = |a: f32, b: f32| coarse(v, (px + a).clamp(-16.0, 79.9), (py + b).clamp(-16.0, 79.9));
             let grad = [(at(1.0, 0.0) - at(-1.0, 0.0)) / 2.0, (at(0.0, -1.0) - at(0.0, 1.0)) / 2.0];
             let mut s = Site::flat(f64::from(px) + f64::from(place) * 640.0, 64.0 - f64::from(py), grad, Ground::Granite);
-            s.curv = [(at(12.0, 0.0) + at(-12.0, 0.0) - 2.0 * z) / 144.0, (at(0.0, 12.0) + at(0.0, -12.0) - 2.0 * z) / 144.0];
+            let d = s.down();
+            let bend = |x: f32, y: f32| (at(x, -y) + at(-x, y) - 2.0 * z) / 144.0;
+            s.curv = [bend(12.0 * d[0], 12.0 * d[1]), bend(12.0 * d[1], -12.0 * d[0])];
             s.elev = z;
             s.rock = 1.0;
             let k = y * 64 + x;
@@ -259,6 +271,77 @@ mod tests {
         m
     }
 
+    /// Lidar windows never used for a choice of a constant: 64 m around east, north (UTM 12N) in
+    /// USGS_1M_12_x43y450_UT_StatewideNCentral_2020_A20. Control values keep the 32 m block means.
+    const HELD: [(u32, u32, [f32; 36]); 4] = [
+        (436164, 4490580, [2319.80, 2335.26, 2349.10, 2374.75, 2357.78, 2331.89, 2343.31, 2358.53, 2378.64, 2411.33, 2396.30, 2351.19,
+            2364.44, 2380.03, 2405.19, 2433.55, 2436.10, 2368.80, 2391.60, 2410.98, 2431.88, 2457.90, 2485.68, 2405.20,
+            2414.53, 2434.43, 2456.50, 2483.96, 2523.44, 2491.92, 2435.64, 2455.78, 2478.42, 2504.23, 2532.53, 2556.27]),
+        (436150, 4490450, [2407.31, 2426.94, 2447.72, 2472.46, 2505.28, 2528.14, 2431.22, 2447.70, 2469.35, 2494.66, 2519.88, 2556.30,
+            2456.84, 2467.98, 2486.48, 2516.69, 2543.17, 2565.49, 2478.64, 2496.10, 2507.90, 2528.96, 2553.55, 2584.44,
+            2505.82, 2518.22, 2535.33, 2553.72, 2570.87, 2592.06, 2528.75, 2539.96, 2559.35, 2577.62, 2597.67, 2608.14]),
+        (436140, 4490156, [2601.50, 2614.73, 2649.64, 2677.84, 2694.71, 2703.48, 2587.50, 2611.69, 2637.20, 2666.77, 2694.90, 2711.43,
+            2583.48, 2606.30, 2628.01, 2655.62, 2674.05, 2696.32, 2574.11, 2597.85, 2623.67, 2651.70, 2673.30, 2693.91,
+            2556.43, 2577.88, 2617.70, 2646.95, 2651.37, 2671.33, 2552.50, 2571.65, 2601.81, 2616.96, 2639.56, 2669.36]),
+        (435945, 4491915, [2134.16, 2174.11, 2190.24, 2206.84, 2219.57, 2237.49, 2131.27, 2156.41, 2162.36, 2181.55, 2197.69, 2152.31,
+            2116.79, 2124.59, 2130.38, 2152.96, 2151.63, 2103.93, 2096.04, 2092.63, 2087.54, 2098.09, 2066.92, 2093.55,
+            2074.47, 2021.50, 2015.20, 2006.02, 2029.68, 2037.37, 1991.59, 1965.14, 1972.83, 1992.20, 2000.59, 2009.19]),
+    ];
+    /// What the lidar has there, mean of the four, in the order of [`numbers`].
+    const LIDAR: [f32; 17] = [39.17, 43.58, 48.29, 53.49, 60.27, 71.78, 0.424, 0.749, 1.242, 1.575, 2.526,
+        0.027, 0.081, 0.230, 0.069, 0.261, 0.545];
+
+    /// Margins were set before the first comparison: 3 degrees (5 at the 0.99 quantile) and a factor of
+    /// 1.4 in relief, because single windows of one rock differ by more than that; 0.12 in the share
+    /// of patches within 4 cm of a plane.
+    #[test]
+    fn like_the_held_lidar() {
+        let mut m = [0.0; 17];
+        for (_, _, v) in &HELD { for (a, b) in m.iter_mut().zip(numbers(v, 0..4)) { *a += b / 4.0; } }
+        println!("generated {m:.3?}\nlidar     {LIDAR:.3?}");
+        let mut miss = vec![];
+        for k in 0..6 { if (m[k] - LIDAR[k]).abs() > if k == 5 { 5.0 } else { 3.0 } { miss.push(k); } }
+        for k in 6..11 { if !(1.0 / 1.4..1.4).contains(&(m[k] / LIDAR[k])) { miss.push(k); } }
+        if (m[15] - LIDAR[15]).abs() > 0.12 { miss.push(15); }
+        assert!(miss.is_empty(), "outside the margin: {miss:?}");
+    }
+
+    fn site(x: f64, y: f64) -> Site {
+        let mut s = Site::flat(x, y, [0.5, 0.7], Ground::Granite);
+        s.elev = 2000.0 + 0.5 * x as f32 + 0.7 * y as f32;
+        s.rock = 1.0;
+        s
+    }
+    #[test]
+    fn keeps_the_mean_and_has_no_tears() {
+        for c in 0..24 {
+            let at = |x: f64, y: f64| relief(&site(f64::from(c) * 32.0 + x, y), SEED).dh;
+            let m = (0..1024).map(|k| at(f64::from(k % 32) + 0.5, f64::from(k / 32) + 0.5)).sum::<f32>() / 1024.0;
+            assert!(m.abs() < 0.1, "cell {c}: mean {m}");
+            // across an edge of the cell, and everywhere: 2 cm further on is never a jump
+            for k in 0..200 {
+                let (x, y) = if k < 100 { (31.99, f64::from(k) * 0.32) } else { (f64::from(k) * 0.317, f64::from(k * 7 % 100) * 0.32) };
+                let step = (at(x + 0.02, y) - at(x, y)).abs();
+                assert!(step < 0.2, "cell {c} at {x} {y}: {step} m in 2 cm");
+            }
+        }
+    }
+    #[test]
+    fn same_address_same_bits() {
+        let s = site(123.4, 56.7);
+        assert_eq!(relief(&s, SEED).dh.to_bits(), relief(&s.clone(), SEED).dh.to_bits());
+        assert_ne!(relief(&s, SEED).dh, relief(&s, [1, 2, 3, 4]).dh);
+    }
+    #[test]
+    fn belongs_on_steep_bare_granite() {
+        let mut s = site(0.0, 0.0);
+        assert!(weight(&s) > 0.99);
+        s.ground = Ground::Quartzite;
+        assert_eq!(weight(&s), 0.0);
+        s = Site { rock: 0.1, ..site(0.0, 0.0) };
+        assert_eq!(weight(&s), 0.0);
+    }
+
     /// Writes generated windows for the tuning script: SLABS_DIR holds V_*.txt control values.
     #[test]
     fn look() {
@@ -269,7 +352,7 @@ mod tests {
             let name = f.file_name().unwrap().to_str().unwrap();
             let v: Vec<f32> = std::fs::read_to_string(f).unwrap().split_whitespace().map(|t| t.parse().unwrap()).collect();
             let v: [f32; 36] = v.try_into().unwrap();
-            println!("{name} {:?}", numbers(&v, 0..3).map(|x| (x * 1000.0).round() / 1000.0));
+            println!("{name} {:?}", numbers(&v, 0..4).map(|x| (x * 1000.0).round() / 1000.0));
             for p in 0..3 {
                 let bytes: Vec<u8> = ground(&v, p).0.iter().flat_map(|x| x.to_le_bytes()).collect();
                 std::fs::write(f.with_file_name(name.replace("V_", &format!("G{p}_")).replace(".txt", ".bin")), bytes).unwrap();

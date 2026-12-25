@@ -3,11 +3,13 @@
 //! They are blended here and written into ordinary height pages (levels 19 to 23), so the mesh, the
 //! normals, the sun march, the plants, the rocks, the camera and the water all read the same ground.
 
+pub mod fans;
 pub mod fields;
 pub mod gullies;
 pub mod ledges;
-pub mod slabs;
+pub mod scree;
 pub mod site;
+pub mod slabs;
 
 use site::{COARSE, Site};
 
@@ -29,8 +31,10 @@ pub struct Generator {
 
 /// Every generator wired so far.
 pub const ALL: &[Generator] = &[
+    Generator { name: "fans", raw: fans::raw, weight: fans::weight },
     Generator { name: "gullies", raw: gullies::raw, weight: gullies::weight },
     Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
+    Generator { name: "scree", raw: scree::raw, weight: scree::weight },
     Generator { name: "slabs", raw: slabs::raw, weight: slabs::weight },
 ];
 
@@ -159,7 +163,7 @@ pub fn pages(t: &Terrain, r: Region, places: &Places, gens: &[&Generator], seed:
         }
     }
     let (mut h, mut share) = relief(r, places, gens, seed);
-    let mut side = (r.n * PAGE_CELLS) as usize << (FINEST - BASE);
+    let mut side = ((r.n * PAGE_CELLS) as usize) << (FINEST - BASE);
     let mut out = vec![];
     for level in (BASE..=FINEST).rev() {
         let count = r.n << (level - BASE);
@@ -268,7 +272,7 @@ pub fn plain_site(t: &Terrain, face: u8, m: [[f32; 2]; 2], i: u32, j: u32) -> Si
     let (x, y) = (grad[0] / len, grad[1] / len);
     let along = hxx * x * x + 2.0 * hxy * x * y + hyy * y * y;
     Site {
-        face, i, j, metric: m, elev, grad, curv: [along, hxx + hyy - along], area: 1000.0, above_channel: 50.0,
+        face, i, j, metric: m, elev, grad, curv: [along, hxx + hyy - along], twist: (x * x - y * y) * hxy + x * y * (hyy - hxx), area: 1000.0, above_channel: 50.0,
         cliff_above: 0.0, ground: site::Ground::Colluvium, rock: 0.0,
     }
 }
