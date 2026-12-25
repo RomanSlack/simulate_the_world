@@ -56,7 +56,7 @@ uint2 tree_word(int2 c)
 
 // Share of the trees' shadows at p (camera-relative ECEF) that trees_broadleaf's sun map holds:
 // the weight app.slang's direct_visibility reads it with. The map is a square across the sun ray,
-// so toward the sun and away from it, it reaches 256 m / sin(sun height). Twin: src/shade.rs.
+// so toward the sun and away from it, it reaches 256 m / sin(sun height). Twin: tests/shade_once.rs.
 float sun_map_share(float3 p, float3 l)
 {
     if (F.hand.w < 0.5 || abs(dot(p, l)) > 512.0)
@@ -244,4 +244,37 @@ float sky_open(MapPoint m, uint2 self)
         }
     }
     return exp(-0.8 * sum);
+}
+
+// The near-drawn tree whose crown a point stands in or nearest to (0: none), so that it does not
+// shade itself: shoots.slang has the crown's own shade.
+uint2 tree_at(MapPoint m)
+{
+    int2 c = int2(floor(m.cell));
+    float det = m.je.x * m.jn.y - m.jn.x * m.je.y;
+    float best = 1.6; // boughs reach past the outline, stems lean
+    uint2 self = uint2(0u, 0u);
+    for (int q = 0; q < 9; q++)
+    {
+        int2 cc = c + int2(q % 3 - 1, q / 3 - 1);
+        uint2 w = tree_word(cc);
+        if (w.x != 0u)
+        {
+            float2 o = float2(cc) + (float2(float(w.y & 255u), float((w.y >> 8u) & 255u)) + 0.5) / 256.0 - m.cell;
+            float2 x = float2(m.jn.y * o.x - m.jn.x * o.y, -m.je.y * o.x + m.je.x * o.y) / det;
+            float zb = float(w.x & 65535u) * 0.1 - 500.0;
+            float H = float((w.x >> 16u) & 255u) * 0.125, R = float(w.x >> 24u) * 0.02;
+            float cb = CROWN_BASE[min(w.y >> 29u, 4u)][(w.y >> 24u) & 3u];
+            float down = (zb + H - m.h) / (H * (1.0 - cb)); // 0 at the top, 1 at the crown's base
+            float3 ol = OUTLINE[min(w.y >> 29u, 4u)];
+            float ra = R * pow(clamp(1.0 - down, 0.02, 1.0), ol.x) * pow(clamp(down, 0.02, 1.0), ol.y) * ol.z;
+            float far = length(x) / max(ra, 0.35);
+            if (far < best && down > -0.05 && m.h > zb - 1.5 && near_draws(w, length(m.enu + float3(x, zb - m.h))))
+            {
+                best = far;
+                self = w;
+            }
+        }
+    }
+    return self;
 }

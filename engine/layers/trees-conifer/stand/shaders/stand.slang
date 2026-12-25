@@ -91,6 +91,7 @@ struct StandFrame
 
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
+[[vk::binding(14, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
 
 #include "spires.slang"
 
@@ -521,6 +522,19 @@ float pixel_cover(uint id, float3 alb)
     return F.unmix.z;
 }
 
+// What a near tree's pixel gets past the mapped trees around it, for the resolve: r of the sun
+// (what trees_broadleaf's sun map does not hold, so most of it past about 250 m). Alpha -8 marks it.
+float4 near_tree_light(float3 p, float dist)
+{
+    float3 l = F.sun.xyz;
+    float3 le = float3(dot(F.map_e.xyz, l), dot(F.map_n.xyz, l), dot(F.map_u.xyz, l));
+    MapPoint m = map_point(p);
+    float lit = 1.0;
+    if (le.z > 0.02)
+        lit = 1.0 - spire_trace(m, 0.0, le, false, max(dist * F.camera.w, 1e-3), tree_at(m), sun_map_share(p, l)).hit;
+    return float4(lit, 0.0, 0.0, -8.0);
+}
+
 [numthreads(8, 8, 1)]
 void stand_main(uint3 id : SV_DispatchThreadID)
 {
@@ -536,7 +550,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
         float3 p = rel_at(px, size);
         float dist = length(p);
         float near_w = smoothstep(F.ramp.x, F.ramp.y, dist);
-        if (near_w > 0.0 || F.hand.z > 0.5)
+        // Pixels of the near trees (the resolve reads nothing else of this pass there). Grass
+        // blades, which may stand before a tree, end at 54 m.
+        if (dist > 100.0 && F.hand.z > 0.5 && F.map_o.w > 0.5 && trees_surface.Load(int3(px, 0)).a >= 1.0)
+            outv = near_tree_light(p, dist);
+        else if (near_w > 0.0 || F.hand.z > 0.5)
         {
             int k = int(F.sun_w.w);
             float3 dx = diff_axis(p, rel_at(px + int2(k, 0), size), rel_at(px - int2(k, 0), size));

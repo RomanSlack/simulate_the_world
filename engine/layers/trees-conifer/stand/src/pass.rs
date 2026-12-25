@@ -32,6 +32,8 @@ pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 /// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
 /// albedo, b depth / 4 m, a interception share of the crowns.
 pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
+/// trees-broadleaf's near trees, which hold the near conifers too (alpha at least 1 where drawn).
+pub const TREES_SURFACE: ResourceId = stw_trees_broadleaf::pass::SURFACE;
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
@@ -118,6 +120,7 @@ struct Shared {
     rock_stand_in: wgpu::TextureView,
     /// `snow_ice.ground` is read (`--snow`); else the zero 1 x 1 stand-in (no snow).
     snow: bool,
+    reads: &'static [ResourceId],
     width: u32,
     height: u32,
 }
@@ -432,7 +435,12 @@ impl Stand {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, trees, front: std::cell::Cell::new(0), eco, rock: rock_ends, rock_stand_in, snow, width, height });
+        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
+        reads.extend(rock_ends.map(|_| GEOLOGY_ROCK));
+        reads.extend(snow.then_some(SNOW_GROUND));
+        reads.extend(instances.then_some(TREES_SURFACE));
+        let reads = &*reads.leak(); // once per engine
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, trees, front: std::cell::Cell::new(0), eco, rock: rock_ends, rock_stand_in, snow, reads, width, height });
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
@@ -599,19 +607,9 @@ struct StandPass {
     bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
-const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
-const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
-
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: match (self.shared.rock.is_some(), self.shared.snow) {
-                (false, false) => READS,
-                (true, false) => READS_ROCK,
-                (false, true) => READS_SNOW,
-                (true, true) => READS_ROCK_SNOW,
-            }, writes: &[FOREST_SURFACE], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: self.shared.reads, writes: &[FOREST_SURFACE], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -633,6 +631,7 @@ impl Pass for StandPass {
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
+                    tv(14, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

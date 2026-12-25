@@ -458,6 +458,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (tr.a >= 1.0 && !blade_over)
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
+            // Past the sun map the mapped conifers' shadows come from the stand's trace (alpha -8).
+            float4 st = rp.trees.z > 0.5 ? stand_surface.Load(int3(px, 0)) : float4(0.0);
+            if (st.a < -6.0 && rp.scale.w > 0.5)
+                v *= st.r;
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
             // broadleaf.slang, albedo 0.25): mean normal level, that part goes with the cloud.
             float3 up = normalize(p + rp.camera.xyz);
