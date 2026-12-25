@@ -89,7 +89,7 @@
 - `deadwood-02-forest-edge.jpg`: live engine, forest edge at 40.5985, -111.5790, without and with dead wood: thrown tree with its root plate, a broken silver log.
 - `deadwood-03-from-300m.jpg`: live engine, the same forest from 25 m up: near snags keep the thickness and grey of the far ones, logs show as thin lines.
 - `view-ridge-01-no-squares.jpg`: rock no longer ends on the borders of 38 m cells (noisy vote of four cells, soil and brush in the pockets). Live engine, RTX 4090.
-- `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
+- `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black while the tree map catches up after a jump; now conifer green. No change once the map has settled. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `valley-trees-08-individuals.jpg`: live engine, L40S, cottonwoods before and after each shape got its own history (veteran, leaning, young, suckering).
@@ -100,3 +100,4 @@
 - `col-trees-cottonwood.jpg`: Fremont cottonwood in the valley, before and after its measured height and blade. Live engine, warm 120.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `view-ridge-07-rock-bushes.jpg`: Olympus from the air, before and after: small dark olive bushes in the joints and hollows of the bare quartzite. Still too round and too few against the photo. Live engine, RTX 4090.

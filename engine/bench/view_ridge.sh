@@ -18,16 +18,18 @@ VIEWS=${VIEWS:-air west close canyon crest0 crest1 crest2}
 PLACES=("air west face close" "canyon" "crest0 crest1 crest2")
 # The flags --stand turns on by itself, spelled out for a path.
 STAND="--clouds-profile valley-view --forest --rock --taa on --near-shadows --sky-vis --aod 0.050 --response dorf --no-vignetting --wb scene"
+# raw frames stay on the pod, outside the worktree, and nothing is deleted
+RAW=/root/vr-dbg/raw-$(basename "$OUT")-$$; mkdir -p "$RAW"
 : > "$OUT/log.txt"
 for place in "${PLACES[@]}"; do
   shots=$(for v in $place; do [[ " $VIEWS " == *" $v "* ]] && printf '%s,' "${F[$v]}"; done)
   [ -n "$shots" ] || continue
   tools/gpu-lock --shared timeout "${LIMIT:-500}" "$BIN" --headless --no-hud --path bench/paths/view-ridge.path.toml --planet wgs84 \
-    --shots "${shots%,}" --shots-dir "$OUT/raw" --warm "${WARM:-120}" --size "${SIZE:-1920x1080}" --utc 2012-06-26T00:30 \
+    --shots "${shots%,}" --shots-dir "$RAW" --warm "${WARM:-120}" --size "${SIZE:-1920x1080}" --utc 2012-06-26T00:30 \
     --clouds --trees --grass --shrubs --materials analytic $STAND "$@" >> "$OUT/log.txt" 2>&1 || { echo "RENDER FAILED"; tail -3 "$OUT/log.txt"; }
 done
 ! grep "wgpu error" "$OUT/log.txt" || exit 1
 for v in $VIEWS; do
-  p=$OUT/raw/shot-$(printf %05d "${F[$v]}").ppm
-  [ -e "$p" ] && python3 -c "from PIL import Image; Image.open('$p').save('$OUT/$v.jpg', quality=92)" && rm "$p" && echo "ok $v"
+  p=$RAW/shot-$(printf %05d "${F[$v]}").ppm
+  [ -e "$p" ] && python3 -c "from PIL import Image; Image.open('$p').save('$OUT/$v.jpg', quality=92)" && echo "ok $v"
 done
