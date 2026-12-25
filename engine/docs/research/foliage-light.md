@@ -120,6 +120,21 @@ Scalar SPIR-V operations at -O2, not GPU time (`cost_none` is the empty baseline
 Use one source of later orders per leaf. `foliage_gain` (lighting-gi) and `fol_fill_sun` plus
 `fol_sky` describe the same light: with both, it is counted twice.
 
+## What the engine showed (2026-12-25, lane foliage-light)
+
+Built and rendered on a shared RTX 4090 pod, judged blind against photos. No layer has adopted the model yet.
+
+| Layer | Against | Blind | Why it is not in |
+|---|---|---|---|
+| Broadleaf leaves (`swarm/foliage-light-leaves`) | tip 6d547165 | new: front, groves at noon and at low sun, backlit. Old: from below (by a hair), cloud shade (modestly) | crowns in cloud shade 20 to 25% darker, near silhouettes |
+| Near oak brush (`swarm/foliage-light-shrubs`) | the same build with the old light | new: from 25 m and at eye level | a visible step to the far field, which is too pale and yellow |
+| Grass (`swarm/foliage-light-grass3`) | gi's `foliage_gain` | 3 ties | the same picture, 1 to 9% apart |
+
+- Cloud shade: lane cause-darktrees path traced the engine's crowns. They return too much sky light, not too little (0.108, traced 0.065). The sky light itself is 1.5 times too low there, and `leaves.slang` takes the shorter way out as a leaf's sky depth, so the inside is lit too evenly. Judge the leaves again with both corrected.
+- `fol_shares` puts values of 4 and more in the alpha of `trees_broadleaf.surface`. A reader that takes `a - 1` compiles and is wrong: `ambient_share` (ADR 0115) did after a merge without conflict.
+- One luminance share cannot hold a white glint. With the full hue difference between sun and sky shaded leaves turned navy, with half of it 0.65% of a near view did (0.34% with the old light).
+- The band where `fol_fill_sun` went negative (fixed by audit-materials) was not the cause of the navy leaves: their share did not change with the fix.
+
 ## What would prove it wrong
 
 - An engine crop of a sunlit crown whose ratio of shaded to lit foliage moves away from a photo's.
