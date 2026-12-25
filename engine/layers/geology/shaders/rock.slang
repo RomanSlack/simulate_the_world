@@ -308,6 +308,15 @@ float uv_to_st(float u)
     return u >= 0.0 ? 0.5 * sqrt(1.0 + 3.0 * u) : 1.0 - 0.5 * sqrt(1.0 - 3.0 * u);
 }
 
+// Ellipsoid normal of the ground point under x (ECEF, m): z is scaled by 1 / (1 - e^2 N / (N + h)),
+// see `cube_key_f64`. The height h to 30 m is enough: 0.1 m on the ground.
+float3 geodetic_up(float3 x)
+{
+    float r = length(x), s = x.z / r;
+    float h = r - 6378137.0 * (1.0 - 0.00335281 * s * s);
+    return normalize(float3(x.xy, x.z / (0.99330562 + 0.00669438 * h / 6387000.0)));
+}
+
 // Face and finest-unit (i, j) of a unit geodetic normal (planet-shape cube.rs `face_of`,
 // `face_xyz_to_uv`; same as the stand shader). f32: about 0.6 m of error.
 uint3 cube_key(float3 p)
@@ -613,8 +622,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     }
     float3 p = rel_pos(px, d);
     float3 x = F.cam_ecef.xyz + p;
-    // geodetic normal of the WGS84 ellipsoid at x: (x / a^2, y / a^2, z / b^2)
-    float3 up = normalize(float3(x.x, x.y, x.z * 1.00673950));
+    float3 up = geodetic_up(x);
     uint3 key = cube_key(up);
     if (F.cam_key.w != 0u && key.x == F.cam_key.x && length(p) < NEAR_KEY_M)
     {
