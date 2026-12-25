@@ -1,7 +1,8 @@
 """Table of per-pass GPU ms from bench/swarm_perf.sh. Usage: swarm_perf.py OUT_DIR [BASELINE_DIR]"""
-import json, statistics as st, sys
+import json, os, statistics as st, sys
 from pathlib import Path
 
+GPU = os.environ.get("GPU", "RTX 4090, pod")  # label of every table
 LAST = 240  # frames kept: after streaming and shadows settle
 
 def load(d):
@@ -27,8 +28,8 @@ smi = Path(sys.argv[1]) / "smi.csv"
 if smi.exists():
     rows = [l.split(", ") for l in smi.read_text().splitlines() if l.count(",") == 2]
     busy = [int(r[1]) for r in rows if int(r[2]) > 50]
-    if busy: print(f"L40S clock while busy: median {st.median(busy)} MHz, min {min(busy)}")
-print(f"{'L40S ms p50':34}" + "".join(f"{p:>22}" for p in poses))
+    if busy: print(f"{GPU}, clock while busy: median {st.median(busy)} MHz, min {min(busy)}")
+print(f"{GPU + ' ms p50':34}" + "".join(f"{p:>22}" for p in poses))
 def row(name, get):
     c = ""
     for p in poses:

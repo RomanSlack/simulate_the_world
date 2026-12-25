@@ -11,30 +11,31 @@ export BIN=${BIN:-$CARGO_TARGET_DIR/release/stw} OUT WARM=${WARM:-700}
 [ "${LOCK:-}" = excl ] && L="" || L=--shared
 . "$(dirname "$0")/swarm_pose.sh"
 [ -n "${RUNS:-}" ] || for n in ${POSES:-owner valley-trees vv014 olympus-air}; do RUNS+=" $n|$n||$BIN"; done
-rm -rf "${OUT:?}"/*; : > "$OUT/cmds"; : > "$OUT/pids"
+rm -rf "${OUT:?}"/*; : > "$OUT/cmds"
 for r in $RUNS; do
   IFS='|' read -r label p e b <<< "$r"; mkdir -p "$OUT/$label"
   echo "env STW_GATE=$OUT/$label/gate ${e//;/ } ${b:-$BIN} --headless --no-hud --size 1920x1080 --shots 0 --shots-dir $OUT/$label --warm $WARM --per-pass --stats $OUT/$label/stats.jsonl $(pose "$p") $FULL $* > $OUT/$label/log.txt 2>&1" >> "$OUT/cmds"
 done
-trap 'kill $(cat "$OUT/pids") 2>/dev/null' EXIT
-# Load: four at a time; a waiting run holds no lock and draws nothing.
+trap 'kill $(cat "$OUT"/*/gate.pid) 2>/dev/null' EXIT
+# Load: PAR runs per GPU slot; a waiting run holds no lock and draws nothing.
+LP=
 split -l "${PAR:-4}" "$OUT/cmds" "$OUT/batch."
 for f in "$OUT"/batch.*; do
   tools/gpu-lock --shared bash -c '
     exec 7>&- 8>&- 9>&-  # children keep no lock; the parent still holds it
-    n=0; while read -r c; do setsid bash -c "exec $c" < /dev/null & echo $! >> $OUT/pids; n=$((n+1)); done < "$1"
+    n=0; while read -r c; do setsid bash -c "exec $c" < /dev/null & g=${c#*STW_GATE=}; echo $! > "${g%% *}.pid"; n=$((n+1)); done < "$1"
     for i in $(seq 1200); do
       ok=1; while read -r c; do g=${c#*STW_GATE=}; g=${g%% *}; [ -e "$g.ready" ] || ok=0; done < "$1"
       [ $ok = 1 ] && break; sleep 0.1
     done' _ "$f" &
-  LP=$!; wait $LP
+  LP+=" $!"
 done
+wait $LP
 SMI="nvidia-smi --query-gpu=pstate,clocks.gr,utilization.gpu --format=csv,noheader,nounits -lms 100"
-tools/gpu-lock $L timeout "${CAP:-55}" bash -c '
+tools/gpu-lock $L timeout "${CAP:-58}" bash -c '
   date +%s > $OUT/t0; '"$SMI"' > $OUT/smi.csv & S=$!
-  i=0; mapfile -t P < $OUT/pids
   while read -r c; do g=${c#*STW_GATE=}; g=${g%% *}; touch $g.go
-    for k in $(seq 100); do kill -0 ${P[$i]} 2>/dev/null || break; sleep 0.1; done; i=$((i+1))
+    for k in $(seq 100); do kill -0 $(cat $g.pid) 2>/dev/null || break; sleep 0.1; done
   done < $OUT/cmds; kill $S; date +%s > $OUT/t1' 2>/dev/null
 echo "held $(( $(cat "$OUT/t1") - $(cat "$OUT/t0") )) s"
 python3 bench/swarm_perf.py "$OUT"
