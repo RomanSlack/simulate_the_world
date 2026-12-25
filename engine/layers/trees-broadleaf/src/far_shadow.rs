@@ -23,6 +23,9 @@ const N: u32 = 2048;
 const HALF_M: [f64; 2] = [921.6, 2764.8];
 /// Leaves splatted per tree, by ring.
 const SPLATS: [u32; 2] = [48, 12];
+/// Leaf optical depth of the splats over the crown's mean extinction, by ring: a tree then hides
+/// the area its leaves hide (trees-conifer/stand/tests/broadleaf_handover.rs).
+const LEAF_DEPTH: [f32; 2] = [0.95, 0.70];
 /// Rows of four species in the table of trunk widths (the same number in the shader).
 const TRUNK_ROWS: usize = 8;
 /// Redraw after the camera moved this far (m) or the sun turned this much (radians).
@@ -132,8 +135,7 @@ impl FarShadow {
     }
 
     /// The trees changed. `trees` stand relative to their anchor; `seed` holds the bits of the
-    /// hand-over rank (below 0: never fades); the length of `rot` is the width of the crown, 0
-    /// for one without leaves.
+    /// hand-over rank (-1: never fades, -2: nor has it leaves), the length of `rot` the width.
     pub(crate) fn set_trees(&mut self, gpu: &GpuContext, trees: &[Inst]) {
         self.count = trees.len() as u32;
         self.feet = fit(trees);
@@ -166,7 +168,7 @@ impl FarShadow {
                 u: v4(axes[0], -centre[0]),
                 v: v4(axes[1], -centre[1]),
                 cam: v4(cam, HALF_M[ring]),
-                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), 0.0],
+                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, LEAF_DEPTH[ring] * foliage(leaf_off), 0.0],
                 fade: [fade_m[0] as f32, fade_m[1] as f32, 0.0, 0.0],
                 trunk: trunks(),
             };
@@ -245,8 +247,7 @@ fn trunks() -> [[f32; 4]; TRUNK_ROWS] {
 
 /// Share of the summer optical depth left: bare twigs in winter.
 fn foliage(leaf_off: bool) -> f32 {
-    // The mean extinction of a crown counts clumping (0.7) that the splats show themselves.
-    (if leaf_off { 0.15 } else { 1.0 }) / 0.7
+    if leaf_off { 0.15 } else { 1.0 }
 }
 
 #[cfg(test)]

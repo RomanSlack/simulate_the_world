@@ -417,16 +417,10 @@ fn dead_stem(seed: u32, scale: f32) -> bool {
     scale > 0.5 && hash(seed, 2) % 607 < hash(seed & 0xffff, 1) & 0xff
 }
 
-/// Width of a crown in the far shadow, `away` metres from the anchor. [`place`] leaves out aspen
-/// stems by that distance: the others take over their cover. A dead stem has no leaves.
-fn shadow_width(species: u8, seed: u32, scale: f32, away: f64) -> f32 {
-    if species != QUAKING_ASPEN {
-        1.0
-    } else if dead_stem(seed, scale) {
-        0.0
-    } else {
-        clone_keep(away - crate::place::ANCHOR_REACH_M).powf(-0.5)
-    }
+/// Width of a stem in the far shadow, `away` metres from the anchor. [`place`] leaves out aspen
+/// stems by that distance: the others take over their cover.
+fn shadow_width(species: u8, away: f64) -> f32 {
+    if species == QUAKING_ASPEN { clone_keep(away - crate::place::ANCHOR_REACH_M).powf(-0.5) } else { 1.0 }
 }
 
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>, shadow: bool) -> wgpu::RenderPipeline {
@@ -868,8 +862,10 @@ impl TreesBroadleaf {
                 let own_trees = p.trees.iter().filter(|t| (t.4 as usize) < own);
                 let trees: Vec<Inst> = own_trees
                     .map(|&(b, scale, rot, seed, arch, fade_u)| {
-                        let wide = shadow_width(st.lib[arch as usize].species, seed, scale, b[0].hypot(b[1]));
-                        Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot: rot.map(|v| v * wide), seed: fade_u.to_bits(), arch }
+                        let species = st.lib[arch as usize].species;
+                        let wide = shadow_width(species, b[0].hypot(b[1]));
+                        let rank = if species == QUAKING_ASPEN && dead_stem(seed, scale) { -2.0 } else { fade_u };
+                        Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot: rot.map(|v| v * wide), seed: rank.to_bits(), arch }
                     })
                     .collect();
                 far.set_trees(gpu, &trees);
@@ -1173,18 +1169,15 @@ impl Pass for TreePass {
 mod root_tests {
     use super::*;
 
-    /// A grove far from the anchor shades the ground as much as the same grove close by, and its
-    /// dead stems shade nothing.
+    /// A grove far from the anchor shades the ground as much as the same grove close by.
     #[test]
     fn thinned_groves_keep_their_shadow() {
         let n = 200_000u32;
         let seeds = || (0..n).map(|i| i.wrapping_mul(0x9e37_79b9) ^ i >> 7);
-        let alive = seeds().filter(|&s| !dead_stem(s, 1.0)).count() as f32 / n as f32;
-        assert!((0.7..0.9).contains(&alive), "{alive}");
         for away in [0.0, 600.0, 900.0, 1700.0, 3000.0] {
             let placed = seeds().filter(|&s| clone_rank(s) < clone_keep(away - crate::place::ANCHOR_REACH_M));
-            let cover = placed.map(|s| shadow_width(QUAKING_ASPEN, s, 1.0, away).powi(2)).sum::<f32>() / n as f32;
-            assert!((cover / alive - 1.0).abs() < 0.03, "{away} m: {cover} of {alive}");
+            let cover = placed.map(|_| shadow_width(QUAKING_ASPEN, away).powi(2)).sum::<f32>() / n as f32;
+            assert!((cover - 1.0).abs() < 0.03, "{away} m: {cover}");
         }
     }
 

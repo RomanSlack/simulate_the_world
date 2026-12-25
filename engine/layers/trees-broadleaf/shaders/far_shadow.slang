@@ -50,9 +50,12 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
 
     // Leaf optical depth times area of the whole tree, shared by its splats.
     float3 r = a.crown_r.xyz;
-    // The yaw is as long as the crown is wide (0: no leaves), see pass.rs, shadow_width.
-    float mass = asfloat(a.range.w) * 4.18879 * r.x * r.y * r.z * ipos.w * ipos.w * dot(irot, irot) * fr.leaf.z;
-    float sigma = max(0.5 * r.x * ipos.w * length(irot) * pow(fr.leaf.x, -1.0 / 3.0), fr.leaf.y);
+    // An aspen that stands for thinned ones beside it is as much wider: the length of the yaw.
+    float wide = length(irot);
+    float f = asfloat(ifade);
+    // A dead stem (rank -2) has no leaves.
+    float mass = f < -1.5 ? 0.0 : asfloat(a.range.w) * 4.18879 * r.x * r.y * r.z * ipos.w * ipos.w * wide * wide * fr.leaf.z;
+    float sigma = max(0.5 * r.x * ipos.w * wide * pow(fr.leaf.x, -1.0 / 3.0), fr.leaf.y);
     float tau = mass / (fr.leaf.x * 6.2831853 * sigma * sigma);
 
     // The last three splats are the trunk, up into the crown.
@@ -60,14 +63,13 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
     {
         float top = max(a.crown_c.z - 0.5 * r.z, 0.3 * a.crown_c.w) * ipos.w;
         w = ipos.xyz + float3(0.0, 0.0, top * (float(rank) - fr.leaf.x + 0.5) / 3.0);
-        sigma = max(top / 7.0, fr.leaf.y);
-        // Opaque wood (optical depth 3) as wide as the trunk.
+        sigma = max(top / 7.0, fr.leaf.y) * wide;
+        // The splats are far wider than the trunk, so their optical depth is its area over theirs.
         uint kind = uint(a.crown_r.w);
-        tau = fr.trunk[kind >> 2u][kind & 3u] * a.crown_c.w * ipos.w * top / 3.0 * 3.0 / (6.2831853 * sigma * sigma);
+        tau = fr.trunk[kind >> 2u][kind & 3u] * a.crown_c.w * ipos.w * top / 3.0 * wide * wide / (6.2831853 * sigma * sigma);
     }
 
     // The same one by one hand-over as the drawn trees.
-    float f = asfloat(ifade);
     float t = saturate((length(ipos.xyz - fr.cam.xyz) - fr.fade.x) / (fr.fade.y - fr.fade.x));
     bool gone = f >= 0.0 && f >= t * t * (3.0 - 2.0 * t);
 
