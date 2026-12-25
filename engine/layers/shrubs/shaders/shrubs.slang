@@ -79,6 +79,7 @@ struct ShrubFrame
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_shrubs;
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
+[[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
 
 #define WIND_GRID F.shelter
@@ -538,7 +539,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
     int2 px = int2(id.xy);
     float depth = vis_depth.Load(int3(px, 0));
     float4 outv = float4(0.0, 0.0, 0.0, 0.0);
-    if (depth > 0.0 && F.topo.w < 0.5)
+    // The resolve mixes this pass in by (1 - r), and not at all where the grass canopy (a) holds the
+    // ground within 15 m: nothing to find there.
+    float4 gb = grass_surface.Load(int3(px, 0));
+    if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0)
     {
         float3 p = rel_at(px, size);
         float dist = length(p);
@@ -634,8 +638,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
                 float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
                 float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
-                bool skip = false;
-                if (F.rock.x > 0.5)
+                // Where the steppe's weight in the resolve is exactly 0: past its end on flat ground, and
+                // under the grass canopy.
+                bool skip = sagey && F.grid2.y == 0u && ((F.rock.y <= 0.0 && dist >= SAGE_END_M.y && dot(n, up) >= 0.990) || (gb.a >= 0.25 && dist <= 15.0));
+                if (!skip && F.rock.x > 0.5)
                 {
                     RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
                     if (rm.valid)
@@ -659,6 +665,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Terrain shift (noise standard deviations): concavity at the spacing, and
                     // the aspect within the cell (pixel normal against the ring's plane).
                     float tshift = 0.0;
+                    if (!sagey) // steppe does not use it
                     {
                         float spm = max(F.topo.z, 4.0 * foot); // ring radius (m): 12 m near, 4 px far
                         int sp = int(clamp(spm / foot, 2.0, 48.0));
