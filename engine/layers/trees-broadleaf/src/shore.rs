@@ -86,7 +86,9 @@ pub fn willows(lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &(dyn Fn(f64, 
                     let (m_lat, m_lon) = (1.0 / 111_195.0, 1.0 / (111_195.0 * la.to_radians().cos()));
                     let at = |a: usize, d: f64| {
                         let (s, co) = (a as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
-                        ground(la + d * s * m_lat, lo + d * co * m_lon)
+                        // No ground there means that water stands on it.
+                        let v = ground(la + d * s * m_lat, lo + d * co * m_lon);
+                        if v.is_nan() { water - 1.0 } else { v }
                     };
                     let ring: [f64; 8] = std::array::from_fn(|a| at(a, 3.0));
                     let slope = ((ring[0] - ring[4]).hypot(ring[2] - ring[6]) / 6.0).atan().to_degrees();

@@ -1,5 +1,5 @@
 //! What lies and grows along the water line, placed by integer hash from the [`crate::field`]:
-//! river-worn stones in four sizes, dead stems on the drift line, sedge tufts on turf shores.
+//! river-worn stones in five sizes, dead stems on the drift line, sedge tufts on turf shores.
 
 use bytemuck::{Pod, Zeroable};
 use glam::DVec3;
@@ -11,7 +11,7 @@ use crate::field::{Kind, Node, PAGE, STEP, ShoreField, hash, ramp, unit};
 
 pub const MAX_ITEMS: usize = 60_000;
 /// Mean radius (m), log2 of the candidate cell in finest units, view distance (m) per class.
-pub const STONES: [(f64, u32, f64); 4] = [(0.055, 6, 11.0), (0.14, 7, 34.0), (0.36, 9, 110.0), (0.95, 11, 420.0)];
+pub const STONES: [(f64, u32, f64); 5] = [(0.055, 6, 11.0), (0.14, 7, 34.0), (0.36, 9, 110.0), (0.95, 11, 420.0), (2.3, 13, 600.0)];
 /// Cell and distance of stems and sedge.
 const STEM: (u32, f64) = (7, 38.0);
 const SEDGE: (u32, f64) = (7, 60.0);
@@ -25,7 +25,7 @@ pub struct Item {
     pub pos: [f32; 4],
     /// Ground normal (ECEF axes); w: height of the foot above the water.
     pub up: [f32; 4],
-    /// seed, kind (0..3 stone class, 8 stem, 9 sedge), 1 = bedrock near, 0.
+    /// seed, kind (0..4 stone class, 8 stem, 9 sedge), 1 = bedrock near, 0.
     pub id: [u32; 4],
 }
 
@@ -42,13 +42,14 @@ fn stones(class: usize, n: &Node) -> f64 {
     let h = n.above();
     let s = n.stony as f64;
     // Washed belt: from the shallows to a little above the bare zone.
-    let belt = ramp(-1.3, -0.25, h) * (1.0 - ramp(n.top as f64, n.top as f64 + [0.15, 0.25, 0.5, 0.9][class], h));
+    let belt = ramp(-1.3, -0.25, h) * (1.0 - ramp(n.top as f64, n.top as f64 + [0.15, 0.25, 0.5, 0.9, 1.3][class], h));
     let line = (-(h / 0.28).powi(2)).exp();
     match class {
         0 => belt * (0.10 + 0.55 * s) * (0.35 + 0.65 * line),
         1 => belt * (0.04 + 0.50 * s) * (0.35 + 0.65 * line),
         2 => belt * s * (0.10 + 0.34 * line),
-        _ => belt * ramp(0.55, 0.95, s) * (0.06 + 0.26 * line),
+        3 => belt * ramp(0.55, 0.95, s) * (0.06 + 0.30 * line),
+        _ => belt * ramp(0.60, 0.95, s) * (0.25 + 0.75 * line),
     }
 }
 
@@ -56,7 +57,7 @@ fn stones(class: usize, n: &Node) -> f64 {
 pub fn build(f: &ShoreField, face: u8, ci: u64, cj: u64, eye: DVec3, origin: DVec3) -> Items {
     let side = PAGE as u64 * STEP[0];
     let (pi, pj) = ((ci / side) as i64, (cj / side) as i64);
-    let r = (STONES[3].2 / 36.0).ceil() as i64;
+    let r = (STONES[4].2 / 36.0).ceil() as i64;
     let keys: Vec<(i64, i64)> = (-r..=r).flat_map(|y| (-r..=r).map(move |x| (pi + x, pj + y))).collect();
     let parts: Vec<Items> = keys
         .into_par_iter()

@@ -229,7 +229,7 @@ StoneFrame stone_frame(Item it)
     s.x = cos(a) * e + sin(a) * n;
     s.y = cross(up, s.x);
     s.z = up;
-    bool slab = it.id.y == 3u;
+    bool slab = it.id.y >= 3u;
     float flatness = slab ? 0.30 + 0.25 * h01(seed, 14u) : 0.45 + 0.35 * h01(seed, 14u);
     s.axes = r * float3(1.15 + 0.45 * h01(seed, 15u), 0.72 + 0.35 * h01(seed, 16u), flatness);
     if (slab && it.id.z != 0u) s.axes.xy *= 1.45;
@@ -312,7 +312,10 @@ GOut fs_stone(StoneOut i)
     float3 w3 = wave_f(q, 3, 21u + (seed & 7u), foot), w5 = wave_f(q, 5, 22u, foot), w7 = wave_f(q, 7, 23u, foot);
     float bed = wave_f(float2(zc * 1.0 + 0.10 * w3.x, 0.3), 5, seed & 1023u, foot).x;
     n = normalize(n - (0.0060 * w3.y + 0.0026 * w5.y + 0.0011 * w7.y) * s.x - (0.0060 * w3.z + 0.0026 * w5.z + 0.0011 * w7.z) * s.y);
-    float3 alb = stone_colour(h01(seed, 31u), h01(seed, 32u));
+    float3 alb = 1.2 * stone_colour(h01(seed, 31u), h01(seed, 32u));
+    // Slabs are the bedrock of the basin: pale buff quartzite, some of it rusted.
+    if (it.id.y >= 3u)
+        alb = lerp(alb, lerp(float3(0.350, 0.285, 0.245), float3(0.310, 0.190, 0.130), smoothstep(0.6, 0.8, h01(seed, 32u))) * (0.8 + 0.4 * h01(seed, 31u)), 0.8);
     alb *= 1.0 + 0.10 * w3.x + 0.12 * w5.x + 0.22 * w7.x + 0.10 * bed;
     // Rust along cracks, and lichen only well above the wash.
     alb = lerp(alb, float3(0.235, 0.120, 0.065), 0.40 * smoothstep(0.15, 0.6, w3.x + 0.5 * w5.x) * step(0.45, h01(seed, 33u)));
