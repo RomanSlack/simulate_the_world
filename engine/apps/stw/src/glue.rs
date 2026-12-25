@@ -88,8 +88,27 @@ pub fn import_resources(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32
 
 // ------------------------------------------------------------------ terrain bridge
 
+/// Lets the shared frame use terrain's own targets instead of copies of them: `vis.depth`
+/// becomes `terrain.depth`, and with `color` also `app.surface_ldr` becomes `terrain.color`.
+/// Call before any pass builds a bind group. The order is safe because every pass that writes
+/// the `terrain.*` name runs before `app.terrain_bridge` (which reads it), and every other pass
+/// that touches the shared name runs after it. Wrong as soon as a pass after the bridge reads the
+/// `terrain.*` name and expects it without what was drawn since (wetland does for the depth,
+/// materials for the colour under grass): the caller decides. `STW_BRIDGE_ALIAS=0`: copies.
+pub fn alias_terrain_targets(graph: &mut FrameGraph, depth: bool, color: bool) {
+    if std::env::var("STW_BRIDGE_ALIAS").as_deref() == Ok("0") {
+        return;
+    }
+    for (on, from, to) in [(depth, stw_terrain::gpu::DEPTH, VIS_DEPTH), (color, stw_terrain::gpu::COLOR, SURFACE_LDR)] {
+        if on {
+            let t = graph.resources().texture(from).clone();
+            graph.import_texture(to, t);
+        }
+    }
+}
+
 /// `app.terrain_bridge` (copy): `terrain.depth` to `vis.depth` and `terrain.color` to
-/// `app.surface_ldr`. Exists because terrain's forward pass writes its own targets
+/// `app.surface_ldr`, unless [`alias_terrain_targets`] made them one texture. Exists because terrain's forward pass writes its own targets
 /// instead of render-core's visibility buffer (terrain README, "Rendering"). Goes away
 /// when terrain draws through `vis.buffer` (contract request in the app README).
 pub struct TerrainBridge;
@@ -110,8 +129,11 @@ impl Pass for TerrainBridge {
         let (dst_c, dst_d) = (r.texture(SURFACE_LDR), r.texture(VIS_DEPTH));
         let size = src_c.size();
         let enc = ctx.encoder();
-        enc.copy_texture_to_texture(src_c.as_image_copy(), dst_c.as_image_copy(), size);
-        enc.copy_texture_to_texture(src_d.as_image_copy(), dst_d.as_image_copy(), size);
+        for (src, dst) in [(src_c, dst_c), (src_d, dst_d)] {
+            if src != dst {
+                enc.copy_texture_to_texture(src.as_image_copy(), dst.as_image_copy(), size);
+            }
+        }
         // The terrain stands still; plants drawn after it write their own motion.
         enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("vis.motion clear"),

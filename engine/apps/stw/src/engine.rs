@@ -954,6 +954,9 @@ impl Engine {
         for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
         }
+        // Wetland reads the ground's depth under its plants; materials reads terrain's colour
+        // without the grass drawn over it.
+        glue::alias_terrain_targets(&mut graph, wet_field.is_none(), !d.grass);
         graph.add_pass(Box::new(TerrainBridge));
         let wetland = wet_field.clone().map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
 
