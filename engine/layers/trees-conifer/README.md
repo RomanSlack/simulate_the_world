@@ -374,3 +374,10 @@ Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest g
 - Shared-pod timing of the same binary at owner: 0.19 ms p50 with the GPU idle, 6.0 to 6.7 ms beside another job. Repeat before believing a jump.
 - Tried and reverted: a juniper as fifth species (at one plant per 4.5 m cell too sparse to read as scrub), finer uneven boughs (stripes up close, invisible at vv014 where a crown is 5 to 8 px wide).
 - Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
+### 2026-12-24, single needles on twigs (ADR 0106, conifer-near)
+
+[ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. In a dense stand (40.6319, -111.7228) one view draws about 20,700 chunks of 128 shoots, 5.7 million quads, plus 2.9 million caster quads in the sun map. Pass times from shared runs only (L40S, other renders on the card): `trees_conifer.shoots_sun` p50 0.93 ms. They need an exclusive timing.
+
+What did not work: bark built from Voronoi plates looked like giraffe skin at every size. Furrows from the zero lines of a stretched noise fork and rejoin like real ones. A cell count taken from the local radius cut the bark into rings, so it now comes from the radius at the foot of each tube.
+
+Open: limber pine needs a species id in the map. The card generator `grow_conifer` in `near.rs` is now used only by `examples/conifer_dump.rs`. The litter on the ground belongs to `scout-understory`.

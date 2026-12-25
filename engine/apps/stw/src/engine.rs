@@ -743,6 +743,8 @@ pub struct Engine {
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
     pub trees: Option<TreesBroadleaf>,
+    /// Twigs and needles of the near conifers (ADR 0106).
+    shoots: Option<stw_trees_conifer_stand::shoots::Shoots>,
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
     pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
@@ -974,6 +976,7 @@ impl Engine {
         };
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
+        let mut shoots = None;
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
             let mut field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
@@ -1005,6 +1008,7 @@ impl Engine {
             if d.shrubs {
                 tb.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
             }
+            shoots = near_conifers.is_some().then(|| stw_trees_conifer_stand::shoots::Shoots::new(gpu, &mut graph));
             Some(tb)
         } else {
             None
@@ -1411,6 +1415,7 @@ impl Engine {
                 .and_then(|s| s.parse::<f32>().ok()).filter(|x| (0.0..=1.0).contains(x)).unwrap_or(0.0),
             materials_lod: None,
             trees,
+            shoots,
             grass,
             grass_time_s: 0.0,
             lakes,
@@ -1907,22 +1912,23 @@ impl Engine {
         let tt = Instant::now();
         let velocity = wind_east * f64::from(wind[0]) + wind_up.cross(wind_east) * f64::from(wind[1]);
         if let Some(t) = &self.trees {
-            t.set_frame(
-                gpu,
-                &TreeFrameInput {
-                    camera_ecef: cam.pos,
-                    view_proj: vp,
-                    px_angle: cam.fov_y / self.height as f64,
-                    sun_dir: sun,
-                    sun_w: sw,
-                    sky_w: light.sky,
-                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
-                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
-                    plant_snow,
-                    wind_field,
-                    snow_depth_m,
-                },
-            );
+            let frame = TreeFrameInput {
+                camera_ecef: cam.pos,
+                view_proj: vp,
+                px_angle: cam.fov_y / self.height as f64,
+                sun_dir: sun,
+                sun_w: sw,
+                sky_w: light.sky,
+                leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
+                plant_snow,
+                wind_field,
+                snow_depth_m,
+            };
+            t.set_frame(gpu, &frame);
+            if let Some(s) = &self.shoots {
+                s.set_frame(gpu, &frame, t);
+            }
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
