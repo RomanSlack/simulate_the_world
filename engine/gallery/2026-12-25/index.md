@@ -10,6 +10,8 @@
 - `flowers-04-cloud-shade.jpg`: red and orange forbs on the bench in cloud shade on 25 June, without and with flowers
 - `flowers-05-owner-shade.jpg`: the owner view in cloud shade without and with flowers: the far tint no longer reddens the horizon
 - `flowers-03-blade-zoom.jpg`: one grass blade from 60 cm to a stoma at 0.12 mm in one continuous zoom (micro-plant-0002), live engine; also `flowers-03-blade-zoom.mp4` (local only)
+- `flowers-06-albion-with-without.jpg`: Albion Basin on 19 July without and with flowers, same build: grass, lupine, geranium, columbine, cow parsnip and paintbrush in one stand. Live engine, RTX PRO 4500.
+- `flowers-07-far-bloom-alpine.jpg`: the same basin from 60 m up without and with flowers: blue lupine drifts now reach the distance on alpine ground, bare rock stays clean. Live engine, RTX PRO 4500.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-01-ground.jpg`: live engine, bunchgrass bench at 40.7012, -111.8588, June 25 21 UTC under cloud, pitch -35. Before: swarm base. After: swarm/grass.

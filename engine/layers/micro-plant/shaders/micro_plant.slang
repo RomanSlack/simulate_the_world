@@ -216,7 +216,7 @@ Epi epidermis(float ds, float y)
         float a0 = a;
         a += b * tilt;
         b -= a0 * tilt;
-        if (h01(hh.x) < 0.76 && abs(a) < half_l + 3.0)
+        if (h01(hh.x) < 0.86 && abs(a) < half_l + 3.0)
         {
             float na = a / half_l;
             float out_b = 14.5 * sqrt(max(1.0 - na * na * na * na, 0.0)) * (1.0 - 0.22 * na * na);
