@@ -43,3 +43,5 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `view-lake-05-stony-shore.jpg`: a rim of stones at the water of mountain lakes, lower and wider willows, no tree in the lake (the after picture also has the merged conifers and flowers of other lanes). Live engine, RTX 4090.
+- `view-lake-06-night.jpg`: Sundial Peak from the shore, swarm base at 22:30 and the branch at midnight (alpine, conifers, rock and this lane). Live engine, RTX 4090.
