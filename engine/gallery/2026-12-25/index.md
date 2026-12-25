@@ -80,3 +80,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `block-orbit-01-atlas-bc7-data.jpg`: NOT an engine render, the level 11 land colour pages themselves: today's bytes (left), BC7 blocks (right), below the worst page enlarged and 8 times its difference. A quarter of the video memory.
