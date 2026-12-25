@@ -35,10 +35,11 @@ fn mean_colour_and_cover_do_not_depend_on_distance() {
         ("edge", [0.10, 0.08, 0.01], 1, 12.5, 22.0),
     ];
     let feet = [0.25f32, 1.0, 3.0, 8.0, 20.0, 60.0, 200.0, 5000.0];
-    // 512 samples a side over 32768 units (72 m), on a grid that never repeats inside a leaf cell
+    // 512 samples a side over 756 m: 677.4 units apart, more than the widest noise cell, so that
+    // the samples of a sparse floor are independent and its mean is known to about half a percent
     let cases: Vec<Case> = floors
         .iter()
-        .flat_map(|f| feet.map(|foot| Case { cover: [f.1[0], f.1[1], f.1[2], foot], needle: [0.144, 0.095, 0.058, f.3], leaf: [0.30, 0.20, 0.09, f.4], at: [1_234_560, 7_654_320, f.2, 64 * 256 + 37] }))
+        .flat_map(|f| feet.map(|foot| Case { cover: [f.1[0], f.1[1], f.1[2], foot], needle: [0.144, 0.095, 0.058, f.3], leaf: [0.30, 0.20, 0.09, f.4], at: [1_234_560, 7_654_320, f.2, 677 * 256 + 101] }))
         .collect();
     let input = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&cases), usage: wgpu::BufferUsages::STORAGE });
     let size = cases.len() as u64 * 20;

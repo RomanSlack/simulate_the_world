@@ -171,7 +171,7 @@ float noise3(float3 x, uint salt, float foot)
 }
 
 static const uint BARK = 0u, WOOD = 1u, NEEDLES = 2u, LEAF = 3u, CAP_M = 4u, PALE = 5u, SOIL = 6u, HOLE = 7u, STONE = 8u, SCALES = 9u;
-static const float3 GREY_WOOD = float3(0.224, 0.194, 0.167); // stand-in: bark_ponderosa, the measured grey nearest to weathered wood
+static const float3 GREY_WOOD = float3(0.142, 0.105, 0.074); // wood_weathered_grey, measured; bleached pieces up to 1.5x (optics lane)
 static const float3 ROT = float3(0.160, 0.085, 0.042);       // brown cubical rot, by eye
 static const float3 DEAD_TWIG = float3(0.157, 0.127, 0.098);
 
@@ -209,7 +209,8 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
         if (mat == WOOD) bare = 1.0;
         float3 bark = p.rgb.rgb * (0.45 + 1.1 * furrow) * (0.85 + 0.3 * fine);
         float crack = smoothstep(0.62, 0.80, noise3(o * float3(3.0, 120.0, 120.0), salt + 3u, foot * 120.0));
-        float3 wood = lerp(GREY_WOOD, lerp(GREY_WOOD, ROT, 0.8), smoothstep(0.55, 0.85, decay + 0.35 * (big - 0.5)));
+        float3 grey = GREY_WOOD * (1.0 + 0.5 * hashf(salt * 2891336453u) * (1.0 - decay));
+        float3 wood = lerp(grey, lerp(grey, ROT, 0.8), smoothstep(0.55, 0.85, decay + 0.35 * (big - 0.5)));
         if (mat == WOOD) wood = lerp(wood, float3(0.26, 0.17, 0.09), 0.6 * (1.0 - decay)); // broken ends show fresher wood
         wood *= (0.70 + 0.6 * furrow) * (0.88 + 0.24 * fine) * (1.0 - 0.6 * crack);
         // rotten wood breaks into cubes

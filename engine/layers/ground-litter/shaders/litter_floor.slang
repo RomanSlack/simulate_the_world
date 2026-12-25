@@ -207,10 +207,11 @@ LitterOut litter_floor(LitterIn i)
     uint ns = i.needle_len > 12.0 ? 5u : 4u;
     float ncell = float(1u << ns);
     float hl = clamp(0.5 * i.needle_len, 1.5, 0.33 * ncell);
-    float strands = ns == 5u ? 8.0 : 4.0;
+    float strands = ns == 5u ? 14.0 : 8.0;
     static const float NW = 0.32; // half width, 0.7 mm
     float nall = strands * 4.0 * NW * hl * 0.75;
-    float nm = min(nall / (ncell * ncell * 1.24), 1.0 - pow(budget, share / 6.0));
+    float nm = min(0.55 * nall / (ncell * ncell * 1.24), // about half the slots stay empty, so no comb shows
+         1.0 - pow(budget, share / 6.0));
 
     float open = pow(1.0 - lm, 5.0) * pow(1.0 - nm, 6.0);
     float base = saturate(1.0 - (1.0 - C) / max(open, 1e-3));
@@ -224,7 +225,10 @@ LitterOut litter_floor(LitterIn i)
     float even = saturate(0.5 + t * (1.065 + t * t * (-1.107 + t * t * (0.775 - 0.234 * t * t))));
     float soft = min(0.08, min(base, 1.0 - base));
     float B = lerp(base, smoothstep(-soft, max(soft, 1e-4), even - 1.0 + base), k0);
-    float grain = 1.0 + 0.80 * (n2.x - 0.5) * k2 + 0.80 * (n3.x - 0.5) * k3 + 0.80 * (n1.x - 0.5) * k1 + 0.50 * (n0.x - 0.5) * k0;
+    // Tone from the same noise, less the part that goes with `x`: otherwise the mat would be
+    // brighter exactly where there is mat, and near floors brighter than far ones.
+    float3 g = float3(0.30 * k0, -0.90 * k1, 0.90 * k2);
+    float grain = 1.0 + dot(g, float3(n0.x, n1.x, n2.x) - 0.5) - x * dot(g, amp) / max(dot(amp, amp), 1e-4) + 0.80 * (n3.x - 0.5) * k3;
     s.c = B;
     s.mc = base;
     s.v = mean.rgb * 0.62 * B * grain;
@@ -241,7 +245,7 @@ LitterOut litter_floor(LitterIn i)
             float a = lf_byte(h.x, 0u) * 6.2831853;
             float2 d = float2(cos(a), sin(a));
             float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
-            e.y += (lf_byte(h.x, 1u) - 0.5) * 0.05 * e.x * e.x;
+            e.y += (lf_byte(h.x, 1u) - 0.5) * 0.12 * e.x * e.x;
             float sp = 0.70 * c.size / strands;
             float at = e.y / sp + 0.5 * strands;
             uint id = uint(clamp(floor(at), 0.0, strands - 1.0));
@@ -251,8 +255,8 @@ LitterOut litter_floor(LitterIn i)
             float y = (at - float(id) - 0.5) * sp - (lf_byte(hh, 0u) - 0.5) * 0.35 * sp - e.x * (lf_byte(hh, 1u) - 0.5) * 0.24;
             float inside = step(0.0, at) * step(at, strands);
             float len = hl * (0.5 + 0.5 * lf_byte(hh, 2u));
-            float along = saturate((len - abs(e.x)) / max(i.foot, 0.6) + 0.5);
-            float p = step(lf_byte(h.z, 0u) * 0.998, nm * c.size * c.size / nall) * inside;
+            float along = saturate((len - abs(e.x - (lf_byte(hh * 0x297a2d39u, 2u) - 0.5) * 2.0 * (hl - len))) / max(i.foot, 0.6) + 0.5);
+            float p = step(lf_byte(hh * 0x297a2d39u, 3u) * 0.998, nm * c.size * c.size / nall) * inside;
             float drawn = lf_band(y, NW, i.foot) * along * p;
             float dark = lf_band(y + 0.25, 2.6 * NW, i.foot) * along * p;
             float tone = 0.45 + 1.1 * lf_byte(hh, 3u);
