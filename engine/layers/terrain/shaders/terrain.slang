@@ -621,7 +621,7 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     vo.t2 = to_ecef(face, ft2);
     uint tile = si.lat.w;
     vo.tile = float3(float2(tile % TILE_COLS, tile / TILE_COLS) * float(TILE_SIDE), si.misc.w);
-    vo.h_abs = si.misc.y + h + lower; // a skirt is shaded as the edge it hangs from
+    vo.h_abs = si.misc.y + h;
     vo.h_ortho = vo.h_abs - si.misc.z;
     vo.level = si.lat.z;
     return vo;

@@ -43,3 +43,4 @@
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
+- `orbit-04-night-side.jpg`: Earth from 9,988 km at 2026-10-02T00:30Z, before and after. The skylight under the camera no longer lights the night side; ground farther than 100 km is lit by the sun at its own place (live engine).
