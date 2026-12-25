@@ -221,8 +221,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             else if (kind == 2u)
             {
                 // cured heads and pale stems of last summer
-                o.refl = float3(0.300, 0.235, 0.140) * (0.75 + 0.5 * h2.z);
-                o.trans = float3(0.06, 0.045, 0.02);
+                o.refl = float3(0.290, 0.240, 0.160) * (0.75 + 0.5 * h2.z);
+                o.trans = float3(0.06, 0.047, 0.027);
             }
             else if (kept)
             {
@@ -266,9 +266,9 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             {
                 o.refl = float3(0.93, 0.95, 0.96);
                 o.trans = float3(0.0);
-                o.light = float4(max(o.light.x, 0.8 * clear), max(o.light.y, 0.7), 5.0, resolved);
+                o.light = float4(clear, max(o.light.y, 0.7), 5.0, resolved); // no leaf flecks on snow
                 // a flat dab: neighbours merge into one pillow with one shape
-                n = normalize(float3(0.8 * u.xy, 0.9) + 0.2 * sphere(h2.yz));
+                n = normalize(float3(0.8 * u.xy, 0.9) + 0.06 * sphere(h2.yz));
                 float turn = TAU * h3.x;
                 float2 dab = (cn - float2(0.0, 0.5)) * float2(0.5, 1.0);
                 float3 da = normalize(cross(n, float3(cos(turn), sin(turn), 0.3)));

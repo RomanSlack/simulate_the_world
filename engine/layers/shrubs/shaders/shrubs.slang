@@ -863,7 +863,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                                 // broken along the twigs: snow sits on the relief's highs
                                 float cap = load * retention * smoothstep(.10,.75,upward + .14*pa.zn + .55*lr.w);
                                 float3 light = F.sun_w.rgb * vis * shp.x + sky_k * sky_n * shp.y;
-                                Le = lerp(Le, snow_alb * hv.tint * light, cap);
+                                if (sagey) // pillows on dense evergreen crowns, as shrubs.near draws them
+                                    cap = saturate(1.5 * load * retention) * smoothstep(-.05,.40,upward + .25*lr.w);
+                                Le = lerp(Le, snow_alb * light, cap);
                             }
                             crown_px = 1.0;
                         }

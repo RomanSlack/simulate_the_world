@@ -1095,7 +1095,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float res = 1.0 - smoothstep(0.35, 1.1, foot);
                         float slot = 0.6 * float(hs.y >> 8u) / 16777216.0 + 0.4 * float(c.w.y & 255u) / 255.0;
                         float held = load > 0.0 ? saturate(1.6 * load - 0.75 * slot) : 0.0;
-                        white = held * lerp(0.5, smoothstep(0.40, 0.62, c.inside + 0.16 * jt.x), res) * smoothstep(-0.45, 0.15, nc.z);
+                        white = held * lerp(0.28, smoothstep(0.40, 0.62, c.inside + 0.16 * jt.x), res) * smoothstep(-0.45, 0.15, nc.z);
                     }
                     // Light sinks into the crown at its tips and thins toward the stem's foot.
                     float tall = smoothstep(3.0, 11.0, float((c.w.x >> 16u) & 255u) * 0.125);
