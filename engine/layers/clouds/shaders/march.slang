@@ -683,13 +683,25 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             }
             // face: the top when the ray goes down at the sample, the base when it goes up
             float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
-            float tr = exp(-si * llen);
+            // The run enters as one share, its widest so far, so every sample's extinction is
+            // spread over that. With its own share in its place the thin top and base counted as
+            // wide as the core, and the column came out 1 / 0.7 times too deep.
+            if (pe > rp)
+            {
+                float spread = pow(rT, rp / pe);
+                float keep = rT < 1.0 ? (1.0 - spread) / (1.0 - rT) : 1.0;
+                rL *= keep;
+                rd *= keep;
+                rw *= keep;
+                rT = spread;
+                rp = pe;
+            }
+            float tr = exp(-lsig * llen / rp);
             float w = rT * (1.0 - tr);
             rL += li * w;
             rd += ldep * w;
             rw += w;
             rT *= tr;
-            rp = max(rp, pe);
             // A run spans at most one coverage correlation length (8 km, or 4 footprints):
             // beyond it, columns are independent (random overlap).
             if (ldep - r_t0 > max(8000.0, 4.0 * fp)) ica_close(s, run, rL, rT, rp, rd, rw);

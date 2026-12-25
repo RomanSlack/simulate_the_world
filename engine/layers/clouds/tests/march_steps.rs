@@ -59,3 +59,51 @@ fn far_steps_read_their_own_weather_column() {
     }
     assert!(worst <= refetch, "a sample used the column {worst:.0} m in front of it");
 }
+
+/// Column height profile (`cl_profile`).
+fn profile(x: f64) -> f64 {
+    let s = |a: f64, b: f64| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    s(0.0, 0.1) * (1.0 - s(0.5, 1.0))
+}
+
+/// Opacity of a coarse column of cover `cover` and optical depth `tau`: one run of samples.
+fn run_opacity(cover: f64, tau: f64) -> f64 {
+    const N: usize = 400;
+    quotes("float spread = pow(rT, rp / pe);");
+    quotes("float tr = exp(-lsig * llen / rp);");
+    let sf = tau / 0.7;
+    let (mut rt, mut rp) = (1.0f64, 0.0f64);
+    for i in 0..N {
+        let lsig = sf * cover * profile((i as f64 + 0.5) / N as f64);
+        if lsig <= 0.0 {
+            continue;
+        }
+        let pe = (lsig / sf).clamp(0.02, 1.0);
+        if pe > rp {
+            rt = rt.powf(rp / pe);
+            rp = pe;
+        }
+        rt *= (-lsig / rp / N as f64).exp();
+    }
+    rp * (1.0 - rt)
+}
+
+#[test]
+fn coarse_thin_cloud_keeps_its_optical_depth() {
+    // Truth: the clouds the near field draws. Nested columns, the one of rank v (0 core, 1 rim)
+    // is cloudy where the profile exceeds v.
+    for tau in [0.1, 0.3, 1.0, 3.0] {
+        let truth: f64 = (0..200)
+            .map(|v| {
+                let v = (v as f64 + 0.5) / 200.0;
+                let m = (0..400).filter(|i| profile((*i as f64 + 0.5) / 400.0) > v).count() as f64 / 400.0;
+                0.4 * (1.0 - (-tau * m / 0.7).exp()) / 200.0
+            })
+            .sum();
+        let o = run_opacity(0.4, tau);
+        assert!((o / truth - 1.0).abs() < 0.08, "tau {tau}: opacity {o:.3}, resolved clouds {truth:.3}");
+    }
+}
