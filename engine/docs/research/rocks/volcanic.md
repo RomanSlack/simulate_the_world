@@ -54,14 +54,14 @@ Traverse Mountains: east (`Tv`, Lehi) mostly block and ash-flow tuff, with brecc
 | Lava flow thickness, Neel Hollow | 10 to 13 | m | M O763 |
 | Lava sheet of Francis | 35 thick, "well-developed vertical cooling joints" south of the Provo River | m | M O770 |
 | Column width | not found; 0.3 / 0.6 / 1.2 used | m | E |
-| Crystals in the lavas | 20 to 30 % of the rock, 1 to 5 mm | - | M M296, M295 |
+| Crystals in the lavas | 20 to 30 % of the rock, 1 to 5 mm (35 to 63 % of the stones counted by Feher 1997, [MSU thesis](https://d.lib.msu.edu/etd/26630/FULL_TEXT/view), read through a summarising web tool) | - | M M296, M295 |
 | Tuff bed without clasts, east Traverse | at least 8 thick | m | M M210 |
 | Opalite (silicified rock, east Traverse) | brittle, "colorful", grades outward to clay-rich rock | words | M SN; mapped area 0.08 km2 of 9.9 M M210 (layer's own area units) |
 | Foreign blocks in the breccia ("Silver Creek chaos": Nugget, Ankareh, Weber) | mostly several m to several tens of m; the largest nearly 1.6 km | m | M M296 |
 
 ## 3. Lineaments (probably joints)
 
-Straight lines on the ground, mapped by Biek from air photos: "prominent lineaments, likely joints" (M296). The Francis abstract says they
+Straight lines on the ground, mapped by Biek from air photos: "prominent lineaments, likely joints" (M296). The abstract of the Francis map ([GSA 2025, 409779 and 409706](https://gsa.confex.com/gsa/2025RM/webprogram/Paper409779.html)) says they
 are covered with vegetation, so on a dry slope they are stripes of denser brush.
 
 | Quantity | Value | Status |
@@ -69,7 +69,9 @@ are covered with vegetation, so on a dry slope they are stripes of denser brush.
 | Lines in Keetley rocks, Park City East | 231, together 57.6 km | M |
 | On the breccia | 171 lines, 41.1 km on 44.9 km2: 0.915 km per km2, 3.8 lines per km2 | M, D |
 | Length p10 / median / p90 / max | 96 / 197 / 435 / 1304 m | M |
-| Strike | axial mean N 25 E, resultant 0.60; 126 of 231 between N 15 E and N 60 E | M |
+| Lines per 1024 m cell, 19 cells mostly on breccia | 17 8 6 4 4 2 2 1 1 1 1 and eight zeros | M |
+| Strike | axial mean N 25 E by length (N 27 E by count), resultant 0.60 (0.52); long lines are straighter: 0.39 under 150 m, 0.55, 0.66 over 300 m; 127 of 231 between N 15 E and N 60 E | M |
+| Bedding in the volcanic rocks | 33 dips: p10 6, median 17, p90 39 degrees, in all directions: the mean plane dips 3 degrees toward N 68 E | M M296 |
 | Width of the stripe | not found; 1.5 to 6 m used | E |
 
 ## 4. Colours (linear Rec.709)
@@ -95,3 +97,39 @@ yellowish grey, Traverse tuffs grey, brownish or pinkish grey. No measured spect
    40.83 to 40.98 N on the east edge 54,119 (0), 40.41 to 40.50 N 111.55 to 111.67 W 17,957 (7), east Traverse 10,345 (54).
 3. The doubtful patches of `alta.md` are the same 1,150 cells here (427 + 400 + 323); 40 of them have a rock share over 0.1. The 1:24,000
    maps show no lava there: they should not get this rock.
+
+What a visitor sees wrong at Keetley and on the Traverse Mountains: smooth soil where there should be grey, brownish red and dark boulders up
+to a man's height, in groups, on rounded brushy hills, with straight denser stripes running north-north-east; white bare soil below them.
+
+## 6. What the code gives
+
+| Item | Value | Status |
+|---|---|---|
+| Boulders per 8 m cell | 0 in half the cells, 1 to 9 in the others, mean 1.5; none on the tuff | E; none on tuff M |
+| Long axis, Keetley | median 0.53, p95 2.5, largest 2.76 m | upper end M, rest E |
+| Long axis, Traverse | the same times 0.7, largest 1.93 m | upper end M, rest E |
+| Ground under boulders | 1.3 % Keetley, 0.65 % Traverse | E (from the two above) |
+| Kinds | 10 grey, 4 greyish red, 2 dark of 16 | E; colours of each M (ECO, not local) |
+| Buried share, axis ratios | 0.25 to 0.60; middle 0.62 to 0.88 of the long one | E |
+| Lines | count, length and strike as section 3 | M |
+| Flows | 10 to 13 m; scoria 1 to 2 m thick on half of the 350 m runs | M; scoria thickness and share E |
+| Rows `KEETLEY_BRECCIA`, `KEETLEY_TUFF`, `KEETLEY_LAVA`, `TRAVERSE_TUFF` | all colours but the lava's fresh and stained ones, shares, lichen, roughness, joint spacing | E |
+
+## Tests
+
+Seven tests, plain `rustc` on pod 7, 1,000 seeds, against `formation.rs` of `swarm/col-rocks`. They hold sizes, line density, length, strike,
+grouping and flow thickness to the map values, and far cover and colour to the near ones within 3 %. Twenty wrong values were put in one by
+one: 17 were caught at once, the other 3 after the tests were made tighter. The tests cannot say whether the boulder density is right, because
+no source gives it: count some in the field or on 15 cm air photos. Not built into the app, not rendered.
+
+## Wiring (for `col-rocks`)
+
+- `forms/mod.rs`: `pub mod volcanic;`. In `volcanic.rs` replace the first two lines by `use crate::formation::*;`.
+- `lib.rs`, class 6 end member, only where `index.json` has none: `TRAVERSE_TUFF.mean_rgb()`, not the dike colour `alta.md` proposes: the
+  volcanic cells inside the box are not dikes.
+- Formation rows: `TRAVERSE_TUFF` for the volcanic cells of the Traverse Mountains (`Tv`, `Tvy`, `Tvby`, `Tvfy`). No row for the four patches
+  in the range (section 5.3): leave them to the rock around them. The two patches on the east edge were not checked against a 1:24,000 map.
+- `boulder(cell, k, ground, seed)` belongs to the pass that draws loose stones, on soil of class 6, where slopes are too gentle for rock.
+  Far away use `boulder_cover(ground)` and `STONES`. Frame: metres east, north, up from the rock anchor, 1/256 m integers.
+- The Keetley rows and `lineament` need the rock field to reach 111.25 W (`build_rock.py --box`) and the units of layers 3312, 3295, 3700 and
+  4382 in the formation map. `Lineament::cover` is for the plants (denser brush), not for the rock colour.
