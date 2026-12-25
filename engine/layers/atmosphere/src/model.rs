@@ -445,20 +445,25 @@ impl Lut2 {
     }
 }
 
+/// Lowest sun the multiple-scattering LUT holds (cos zenith, 20.5 deg below the horizon): the air
+/// it lights is black below.
+pub const MS_MU_MIN: f64 = -0.35;
+
 /// Multiple-scattering LUT axis: cos sun zenith from the unit coordinate. Quadratic about
-/// the horizon (mu = t |t|, t = 2x - 1), so the texels crowd where the multiply scattered
+/// the horizon (mu = t^2 above it, MS_MU_MIN t^2 below, t = 2x - 1), so the texels crowd where the multiply scattered
 /// light falls by orders of magnitude as the sun sets (atmosphere-0009: with the linear
 /// axis the 32 texels were 3.7 deg apart and linear interpolation made the -4 deg sky
-/// 35% too bright).
+/// 35% too bright; with the lower half reaching to -1 the zenith was 8% too bright at -6 deg and
+/// 38% at -12, `multiscatter_table_is_fine_enough`).
 pub fn ms_mu_from_unit(x: f64) -> f64 {
     let t = 2.0 * x - 1.0;
-    t * t.abs()
+    t * t * if t < 0.0 { MS_MU_MIN } else { 1.0 }
 }
 
 /// Inverse of [`ms_mu_from_unit`], clamped to [0, 1].
 pub fn ms_unit_from_mu(mu_s: f64) -> f64 {
-    let m = mu_s.clamp(-1.0, 1.0);
-    0.5 + 0.5 * m.signum() * m.abs().sqrt()
+    let m = mu_s.clamp(MS_MU_MIN, 1.0);
+    if m < 0.0 { 0.5 - 0.5 * (m / MS_MU_MIN).sqrt() } else { 0.5 + 0.5 * m.sqrt() }
 }
 
 /// The LUTs a consumer samples. The multiple-scattering LUT has two layers (ADR 0016):
@@ -923,6 +928,36 @@ fn multiscatter_quadrature_is_converged() {
         }
         println!("sun {lo} to {hi} deg: mean error {:.2}%", 100.0 * e / n);
         assert!(e / n < limit, "sun {lo} to {hi}: {} over {limit}", e / n);
+    }
+}
+
+/// Between its nodes the shipping table must follow the light: against the same table four times
+/// finer, for suns 1 to 12 deg down, from the ground to 25 km. In twilight the light falls almost
+/// three times per degree, and a straight line between wide nodes lies above that curve.
+#[test]
+fn multiscatter_table_is_fine_enough() {
+    use crate::lut_pass::MULTISCATTER_SIZE;
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let m = Model::new(&p);
+    let t = build_transmittance_lut(&p, 256, 64, 200);
+    let [w, h] = MULTISCATTER_SIZE.map(|x| x as usize);
+    let luts = |k: usize| {
+        let (multiscatter, multiscatter_albedo) = build_multiscatter_lut(&p, &t, w * k, h * k, 8, 20);
+        Luts { transmittance: t.clone(), multiscatter, multiscatter_albedo }
+    };
+    let (ship, fine) = (luts(1), luts(4));
+    for (lo, hi, limit) in [(-4, -1, 0.02), (-8, -4, 0.06), (-12, -8, 0.13)] {
+        let (mut n, mut e) = (0.0, 0.0);
+        for el in lo * 5..hi * 5 {
+            let mu = (el as f64 / 5.0 + 0.1).to_radians().sin();
+            for km in 0..5 {
+                let r = m.bottom + km as f64 * 6_250.0;
+                e += ship.multiscatter(&m, r, mu)[1] / fine.multiscatter(&m, r, mu)[1] - 1.0;
+                n += 1.0;
+            }
+        }
+        println!("sun {lo} to {hi} deg: table over a fine one {:+.1}%", 100.0 * e / n);
+        assert!((e / n).abs() < limit, "sun {lo} to {hi}: {:+.3}", e / n);
     }
 }
 

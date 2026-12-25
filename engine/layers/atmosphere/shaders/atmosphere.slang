@@ -208,19 +208,23 @@ float3 transmittance_dm_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float h
 
 // ---- Multiple-scattering LUT parameterisation (Hillaire 2020): (cos sun zenith, height) ----
 // Two layers (ADR 0016): 0 = psi at ground albedo 0, 1 = d psi / d albedo. The cos sun
-// zenith axis is quadratic about the horizon, mu = t |t| with t = 2x - 1, so texels crowd
+// zenith axis is quadratic about the horizon, mu = t^2 above it and MS_MU_MIN t^2 below with
+// t = 2x - 1, so texels crowd
 // where psi falls by orders of magnitude at sunset (atmosphere-0009).
+
+// Lowest sun the table holds (cos zenith, 20.5 deg below the horizon): deeper ones are black.
+static const float MS_MU_MIN = -0.35;
 
 float ms_mu_from_unit(float x)
 {
     float t = 2.0 * x - 1.0;
-    return t * abs(t);
+    return t * t * (t < 0.0 ? MS_MU_MIN : 1.0);
 }
 
 float ms_unit_from_mu(float mu_s)
 {
-    float m = clamp(mu_s, -1.0, 1.0);
-    return 0.5 + 0.5 * sign(m) * sqrt(abs(m));
+    float m = clamp(mu_s, MS_MU_MIN, 1.0);
+    return m < 0.0 ? 0.5 - 0.5 * sqrt(m / MS_MU_MIN) : 0.5 + 0.5 * sqrt(m);
 }
 
 float2 multiscatter_uv(AtmosphereGpu a, float r, float mu_s, float2 size)
