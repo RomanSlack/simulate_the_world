@@ -81,6 +81,7 @@
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
 - `plant-shadows-02-dapple.jpg`: before and after on the merged swarm (live engine, 100% crops, RTX PRO 4500): leaf shadows and sun flecks under a cottonwood, dapple inside scrub oak, and the valley trees as a check that nothing far changed (ADR 0135).
+- `plant-shadows-03-forest-floor.jpg`: live engine, RTX PRO 4500, shaded ground under firs and oaks: swarm tip 217f5607 (top, almost black, sky light darkened by mistake) and with four lines of the resolve taken out (bottom).
 - `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
 # 2026-12-25
 
