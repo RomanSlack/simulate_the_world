@@ -9,3 +9,4 @@
 - `conifer-near-01-stand.jpg`: live engine, inside a dense stand at 40.6319, -111.7228, heading 300, June 26 00:45 UTC. Before: needle cards. After: grown boughs, twigs and single needles (ADR 0106, Proposed). The green ground is not part of this change.
 - `conifer-near-02-bark.jpg`: same place and time, heading 342, 40 degree lens: a Douglas fir trunk at 3 to 4 m, branches at arm's length.
 - `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
+- `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.

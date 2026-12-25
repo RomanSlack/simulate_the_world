@@ -584,7 +584,7 @@ Bark bark_at(float2 uv, float r, float r0, float height, uint species, uint seed
     {
         int n = max(int(girth / (species == 0u ? 0.066 : 0.058)), 3);
         float w = vnoise(float2(uv.x * n, uv.y * 3.4), n, seed) + 0.5 * vnoise(float2(uv.x * n * 2, uv.y * 9.0), n * 2, seed + 1u) + 0.18 * mid;
-        ridge = lerp(1.0, smoothstep(0.0, 0.10 + 0.16 * saturate(0.5 + 0.7 * wide), abs(w)), furrowed);
+        ridge = lerp(1.0, smoothstep(0.0, (species == 0u ? 0.24 : 0.10) + 0.16 * saturate(0.5 + 0.7 * wide), abs(w)), furrowed);
     }
     // Loose scales over the ridges, each lifted along its lower edge.
     float size = species == 3u ? 0.021 : 0.026;
@@ -594,7 +594,7 @@ Bark bark_at(float2 uv, float r, float r0, float height, uint species, uint seed
     float joint = 0.03 + 0.12 * saturate(0.5 + 0.5 * wide + 0.4 * mid);
     float lay = smoothstep(0.0, joint, a.x);
     float lift = saturate(0.5 - a.w);
-    float scaly = species == 3u ? old : 0.7 * furrowed;
+    float scaly = species == 3u ? old : (species == 0u ? 0.35 : 0.7) * furrowed;
     b.h = 0.019 * furrowed * ridge * (species == 0u ? 1.0 : 0.6)
         + scaly * lay * (0.0012 + 0.0032 * a.y + 0.0030 * lift)
         + 0.0010 * grain + 0.0016 * mid * old;
