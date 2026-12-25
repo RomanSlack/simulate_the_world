@@ -67,7 +67,7 @@ struct SunUniform
     float4 disc[16]; // 64 entries of the limb-darkened disc fraction at y = -1 + 2 i / 63
     uint4 layer_state;
     uint4 march;     // near terrain: x: hash mask of the data pool, y: steps, z: max levels below the page level, w: on
-    float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells
+    float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells, w: and in footprints
     uint4 sky;       // x: write light.sky_vis from the horizons, y: near-terrain steps per sky azimuth (0: far only)
 };
 
@@ -454,7 +454,7 @@ NearSetup near_setup(HorizonDesc d, float2 tc, float footprint, bool settled)
         return ns;
     ns.cell_m = ns.cell_h / ns.s2;
     ns.h0 = hp_height(ns.slot, ns.pg * 64, ns.ci0, ns.f0);
-    ns.s_start = max(su.march2.z * ns.cell_m, footprint);
+    ns.s_start = max(su.march2.z * ns.cell_m, su.march2.w * footprint);
     ns.s_max = su.march2.y * ns.cell_h;
     ns.ok = ns.s_max > ns.s_start;
     return ns;
