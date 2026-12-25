@@ -50,7 +50,10 @@ struct SkyFrame
 // `atmosphere.ap_inscatter` / `atmosphere.ap_transmittance` (atmosphere-0005): 32 x 32 x 32
 // froxels over the screen, slice k at distance AP_RANGE_KM ((k + 1) / 32)^2 from the
 // camera. rgb: in-scattered radiance x TOA irradiance x lut_scale / transmittance (true
-// extinction, per channel) from the camera to the slice.
+// extinction, per channel) from the camera to the slice. The in-scatter volume holds a second
+// block of 32 slices with the aerosol single scattering of the sun without its phase, like the
+// sky-view LUT's second layer: the forward peak is narrower than a froxel column, so
+// `ap_froxel` applies the phase per pixel.
 [[vk::binding(12, ATMOSPHERE_SET)]] Texture3D<float4> atmo_ap_inscatter;
 [[vk::binding(13, ATMOSPHERE_SET)]] Texture3D<float4> atmo_ap_transmittance;
 
@@ -127,9 +130,9 @@ float ap_boundary(uint i, uint n, uint na, float t0, float t_low, float t1, bool
 // Aerial perspective along the view ray `dir` from t0 to t1 (km from the camera), n
 // segments (ap_boundary; uniform unless `dense`) sampled at their midpoints, the integrand
 // of the sky-view LUT (delta-M weights for the in-scatter, true extinction for `thr`).
-// Accumulates in-scatter per unit TOA irradiance (aerosol phase applied) onto `l` and
-// multiplies `thr`, `thr_dm`.
-void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout float3 l, inout float3 thr, inout float3 thr_dm)
+// Accumulates in-scatter per unit TOA irradiance onto `l`, except the sun's aerosol single
+// scattering, which goes to `mie` without its phase, and multiplies `thr`, `thr_dm`.
+void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inout float3 l, inout float3 mie, inout float3 thr, inout float3 thr_dm)
 {
     if (!clip_to_atmosphere(dir, t0, t1))
         return;
@@ -143,7 +146,6 @@ void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout floa
     float mu_s0 = atmo_frame.sun.w;
     float nu = dot(dir, atmo_frame.sun.xyz);
     float ph_r = rayleigh_phase(nu);
-    float3 ph_m = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, nu);
     float3 fwd = atmo.misc.xyz;
     float ta = t0;
     for (uint s = 1; s <= n; s++)
@@ -160,7 +162,8 @@ void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout floa
         float3 ext_dm = max(m.extinction - fwd * m.sca_mie, float3(1e-9, 1e-9, 1e-9));
         float3 st_dm = exp(-ext_dm * dt);
         float3 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
-        l += wgt * (ts * (m.sca_ray * ph_r + m.sca_mie * ph_m) + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
+        l += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
+        mie += wgt * ts * m.sca_mie;
         if (atmo_frame.twilightLight.w > 0.)
         {
             float nu2 = dot(dir,atmo_frame.twilightDir.xyz);
@@ -172,6 +175,14 @@ void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout floa
         thr *= exp(-m.extinction * dt);
         thr_dm *= st_dm;
     }
+}
+
+// `ap_integrate_parts` with the aerosol phase applied.
+void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout float3 l, inout float3 thr, inout float3 thr_dm)
+{
+    float3 mie = float3(0.0, 0.0, 0.0);
+    ap_integrate_parts(dir, t0, t1, n, dense, l, mie, thr, thr_dm);
+    l += mie * mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, atmo_frame.sun.xyz));
 }
 
 // Column (km x relative density, per component) of the piece of a view ray from height
@@ -232,7 +243,11 @@ void ap_froxel(float2 uv, float d_km, out float3 l, out float3 t)
 {
     float s = AP_SLICES * sqrt(clamp(d_km / AP_RANGE_KM, 0.0, 1.0));
     float3 c = float3(uv, (max(s, 1.0) - 0.5) / AP_SLICES);
-    l = atmo_ap_inscatter.SampleLevel(atmo_sampler, c, 0.0).rgb;
+    float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
+    float3 ph_m = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(normalize(wp.xyz / wp.w), atmo_frame.sun.xyz));
+    // c.z stays half a texel inside each block, so the two never mix.
+    l = atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z), 0.0).rgb
+        + ph_m * atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, 0.5 * c.z + 0.5), 0.0).rgb;
     t = atmo_ap_transmittance.SampleLevel(atmo_sampler, c, 0.0).rgb;
     if (s < 1.0)
     {

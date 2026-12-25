@@ -254,8 +254,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 }
 
 // stone: a loose or rooted block drawn as geometry, which has its own faces: no block larger
-// than itself is drawn on it.
-RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
+// than itself is drawn on it. past: what the face has been through, 0 fresh break, then iron
+// stain, varnish, and lichen crust at 1.
+RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past)
 {
     RfPalette pal = rf_palette(lith);
     float fp = i.fp;
@@ -289,7 +290,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
     x.close = w05;
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
-    s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = 1.0;
+    s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0; // a loose stone broke along its open joints
     s.iron = 0.06 + 0.30 * n128.x + 0.30 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
     { RfLevel L = { 32.0, 3.0, 5.0, 0.05, 0.22, 0.03 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
     { RfLevel L = { 16.0, 1.5, 1.6, 0.10, 0.38, 0.04 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
@@ -320,6 +321,11 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
 
     // minerals: pale quartz to iron-stained; varnish sheets on some blocks; crust by the joints
     iron = pal.stain * iron + 0.18 * grain;
+    if (stone)
+    {
+        iron += lerp(-0.55, 0.45, smoothstep(0.10, 0.45, past)) - 0.35 * smoothstep(0.55, 0.75, past);
+        varnish = max(varnish * step(0.3, past), 0.9 * smoothstep(0.48, 0.55, past) * (1.0 - smoothstep(0.68, 0.76, past)));
+    }
     float3 col = lerp(pal.pale, pal.body, smoothstep(-0.74, -0.08, iron));
     col = lerp(col, pal.iron, smoothstep(0.04, 0.52, iron));
     float patch = 0.62 * n2.x + 0.50 * n05.x + 0.30 * grain + 0.25 * n8.x;
@@ -337,7 +343,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
     float specks = 0.22 * n2.x + 0.25 * n05.x + 0.55 * streak + 0.30 * n01 + 0.20 * grain;
     float soft = 0.03 + 0.10 * (1.0 - w01);
     // some faces are clean and some grown over
-    float grown = 0.56 - 480.0 * n8.y - 0.55 * n32.x - 0.44 * edge_wet;
+    float grown = 0.56 - 480.0 * n8.y - 0.55 * n32.x - 0.44 * edge_wet + (stone ? 0.35 - 0.80 * smoothstep(0.15, 0.9, past) : 0.0);
     float crust = smoothstep(grown - soft, grown + soft, specks);
     col = lerp(col, pal.crust, 0.80 * lerp(0.07, crust, near_patch * (0.4 + 0.6 * w05)));
     // pale green-grey foliose lichen on what is left
