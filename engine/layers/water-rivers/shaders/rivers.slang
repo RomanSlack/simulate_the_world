@@ -431,7 +431,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float foot = dist * pf.misc.x;
     // At grazing views a pixel covers 1 / sin(elevation) more ground along the view than
     // across it; an isotropic footprint point-samples thin creeks along the view and they
-    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic.
+    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic, 2 also exact banks.
     RiverFootprint fp = river_pixel_footprint(rel, pf.misc.x, pf.up_c.xyz);
     if (pf.misc.w < 0.5)
         fp = river_footprint_iso(foot);
@@ -445,7 +445,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float up_off = dot(rel, pf.up_c.xyz);
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
     float h_px = pf.cam_h.x + up_off + hor2 / (2.0 * pf.up_c.w);
-    float tol = 0.3 + 1.0 * foot;
+    // The regenerated valley river has banks cut to its own level (layers/wetland): its water
+    // ends at them instead of climbing 0.6 m up the bank.
+    float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;
+    float tol = lerp(0.3, 0.03, exact) + lerp(1.0, 0.5, exact) * foot;
     // On steep reaches the horizontal survey uncertainty becomes
     // a vertical error proportional to grade. Follow the rock within
     // the channel core, while retaining the hard test for boulders.

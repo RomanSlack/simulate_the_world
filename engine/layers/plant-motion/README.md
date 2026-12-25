@@ -1,0 +1,48 @@
+# Layer: Plant motion (`plant-motion`)
+
+**Maturity:** M1 (Specced), with a first live implementation
+**Bands:** B2-B5 (this version: B3-B5)
+**Depends on:** `wind`
+**Depended on by:** `grass`, `shrubs`, `trees-broadleaf`, `trees-conifer`
+
+## Purpose
+
+How grass, stems, branches and leaves move in a given wind. It owns shader functions that return offsets, not a pass. The wind belongs to `wind`; the plants' shape belongs to their layers.
+
+## What reality looks like
+
+- Trees sway at their own frequency, which rises linearly with stem diameter over height squared (602 trees of eight species). Internal damping ratios are usually under 0.05 ([Moore and Maguire 2004](https://link.springer.com/doi/10.1007/s00468-003-0295-6)).
+- Poplar leaves flutter at about 3 to 5 Hz ([PMC5234829](https://pmc.ncbi.nlm.nih.gov/articles/PMC5234829) and related studies found in the same search; the primary field data are not checked). The flattened stalk lets them move in light air. In a whole-tree wind tunnel, leaf flutter dominated in light wind and branch motion in strong wind.
+- Conifer stems are stiff low down; the tip carries most of the motion.
+
+## Representation per scale band
+
+| Band | Representation | Handoff |
+|---|---|---|
+| B3 | stand crowns lean with the mean stem (`stand_sway`) | same bend as the mesh, without its sway |
+| B4 | stem bend plus sway, branches in patches of the crown (`tree_sway`) | same function for all mesh levels and shadows |
+| B5 | leaf cards rock, leaves tremble one by one (`leaf_flutter`); grass blades bend from the root | leaf motion fades with the leaf mask |
+
+## Outputs (contract)
+
+`shaders/sway.slang`: `tree_sway`, `stand_sway`, `leaf_flutter`, and `object_motion` for `vis.motion`. Offsets are zero at the root and in still air. Use the same call for the camera and the shadow, and call it with `prev = 1` for the last frame.
+
+## Budgets
+
+Inside the plant passes. Costs in the log.
+
+## Metrics
+
+| Metric | Scene | Target | Current |
+|---|---|---|---|
+| Shimmer against a supersampled reference | `wind/tools/clip.sh` meadow | lower with `vis.motion` than without | see log |
+| Sway frequency of a 20 m stem | equation | 0.2 to 0.3 Hz | 0.21 to 0.27 |
+| Root displacement | equation | 0 | 0 |
+
+## Open questions
+
+- Stiffness and amplitudes are chosen by eye. Frequency uses height alone because the meshes do not publish stem diameter.
+- Shrub crowns do not write `vis.motion`.
+
+## Log
+

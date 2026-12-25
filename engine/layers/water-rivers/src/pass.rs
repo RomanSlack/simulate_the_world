@@ -587,7 +587,7 @@ impl RiversGpu {
                 f.px_angle as f32,
                 f.time_s.rem_euclid(2048.0) as f32,
                 debug,
-                aniso,
+                if aniso == 1.0 && !self.rivers.natural.course.is_empty() { 2.0 } else { aniso },
             ],
             rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
