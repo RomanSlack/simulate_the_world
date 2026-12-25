@@ -892,37 +892,58 @@ void march_far_main(uint3 id: SV_DispatchThreadID)
 
 // clouds.sky (clouds-0016): the sky as it actually is, clouds included, over the camera's
 // hemisphere. SKY_RINGS x SKY_RINGS cosine-weighted directions (stratum centres, azimuth
-// rotated by the golden ratio per update), each ray's cloud interval split into SKY_PARTS
-// equal pieces marched by separate threads (one long march per thread was latency-bound,
-// 0.83 ms). Measured, not kept: a footprint as wide as each direction's cone (0.16 rad)
+// rotated by the golden ratio per update), each ray's cloud interval split into SKY_PIECES
+// equal pieces and each piece into SKY_SHARES runs of its log-spaced steps, one thread each:
+// the few threads never fill the GPU, so the longest chain of dependent samples sets the time
+// (one march per direction took 0.83 ms). The shares keep the sample positions of the whole
+// piece (march_seg's map is self-similar once ta > 50 m). Measured, not kept: a footprint as wide
+// as each direction's cone (0.16 rad)
 // smears the cumulus into a bright haze (ratio 4.6 instead of 1.42); capping the sun samples
-// at 1 or 2 per lit sample brightens it 2.1x and 1.3x. Per direction: SKY_PARTS x
-// (radiance, transmittance) of its pieces, then the clear sky; the CPU composites the pieces
-// front to back and adds the clear sky through them (sky.rs). Air between the camera and the
-// cloud is not separated from the sky behind it.
+// at 1 or 2 per lit sample brightens it 2.1x and 1.3x. Per direction (one thread group each):
+// (radiance, transmittance) of the cloud, composited front to back, then the clear sky and
+// the azimuth; the CPU adds the clear sky through the cloud (sky.rs). Air between the camera
+// and the cloud is not separated from the sky behind it.
 static const uint SKY_RINGS = 16u;
-static const uint SKY_PARTS = 8u;
+static const uint SKY_PIECES = 8u;
+static const uint SKY_SHARES = 4u;
+static const uint SKY_THREADS = SKY_PIECES * SKY_SHARES;
+groupshared float4 sky_part[SKY_THREADS];
+
 [shader("compute")]
-[numthreads(64, 1, 1)]
-void sky_main(uint3 id: SV_DispatchThreadID)
+[numthreads(SKY_THREADS, 1, 1)]
+void sky_main(uint3 id: SV_DispatchThreadID, uint gi: SV_GroupIndex)
 {
-    uint i = id.x / SKY_PARTS;
-    uint part = id.x % SKY_PARTS;
-    if (i >= SKY_RINGS * SKY_RINGS) return;
+    uint i = id.x / SKY_THREADS;
+    uint piece = gi / SKY_SHARES;
     float u = (float(i / SKY_RINGS) + 0.5) / float(SKY_RINGS);
     float phi = 6.2831853 * ((float(i % SKY_RINGS) + 0.5) / float(SKY_RINGS) + cf.cam.w);
     float st = sqrt(u);
     float ct = sqrt(1.0 - u);
     float3 dir = normalize(atmo_frame.up.xyz * ct + (atmo_frame.east.xyz * cos(phi) + atmo_frame.north.xyz * sin(phi)) * st);
     float2 iv = cloud_interval(dir);
-    float len = max(iv.y - iv.x, 0.0) / float(SKY_PARTS);
-    float ta = iv.x + len * float(part);
+    float len = max(iv.y - iv.x, 0.0) / float(SKY_PIECES);
+    float ta = iv.x + len * float(piece);
+    float base = max(ta, 50.0);
+    float ek = len / base;
+    float k = log(1.0 + ek);
+    float share = float(gi % SKY_SHARES);
+    float t0 = tmap(share / float(SKY_SHARES), ta, len, k, ek);
+    float t1 = tmap((share + 1.0) / float(SKY_SHARES), ta, len, k, ek);
     float cos_s = dot(dir, atmo_frame.sun.xyz);
     float3 e_sky_cam = cf.light.z < 1.0 ? sky_irradiance(atmo_frame.up.xyz) : float3(0.0, 0.0, 0.0);
     float j = frac(0.7548777 * float(id.x) + cf.cam.w);
-    Seg s = march_seg(dir, ta, len > 0.0 ? ta + len : ta - 1.0, max(ceil((cf.ctl.z + cf.ctl.w) / float(SKY_PARTS)), 4.0), j, cos_s, e_sky_cam);
-    uint base = i * (SKY_PARTS + 1u);
-    sky_out[base + part] = float4(s.L, s.T);
-    if (part == 0u)
-        sky_out[base + SKY_PARTS] = float4(sky_radiance(dir), phi);
+    Seg s = march_seg(dir, t0, len > 0.0 ? t1 : t0 - 1.0, max(ceil((cf.ctl.z + cf.ctl.w) / float(SKY_THREADS)), 4.0), j, cos_s, e_sky_cam);
+    sky_part[gi] = float4(s.L, s.T);
+    GroupMemoryBarrierWithGroupSync();
+    if (gi == 0u)
+    {
+        float4 c = float4(0.0, 0.0, 0.0, 1.0);
+        for (uint p = 0u; p < SKY_THREADS; p++)
+        {
+            float4 q = sky_part[p];
+            c = float4(c.rgb + c.a * q.rgb, c.a * q.a);
+        }
+        sky_out[2u * i] = c;
+        sky_out[2u * i + 1u] = float4(sky_radiance(dir), phi);
+    }
 }

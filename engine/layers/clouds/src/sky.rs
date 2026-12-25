@@ -8,10 +8,10 @@
 //! so ground in a cloud shadow got clear-sky fill only (about 10% of sunlit at 15:00).
 //!
 //! Every `EVERY` frames `sky_main` (march.slang) marches `DIRS` cosine-weighted directions
-//! over the camera's hemisphere with the view's `march_seg`, each ray in `PARTS` pieces on
-//! separate threads, and writes the pieces' radiance and transmittance and the clear sky;
-//! `ratio` composites them (cloud radiance plus the clear sky through the cloud, over the
-//! clear sky, same quadrature). The copy is
+//! over the camera's hemisphere with the view's `march_seg`, one thread group per direction
+//! (each ray cut into 32 short marches), and writes the cloud's radiance and transmittance and
+//! the clear sky; `ratio` sums them (cloud radiance plus the clear sky through the cloud, over
+//! the clear sky, same quadrature). The copy is
 //! mapped the next frame (already submitted), read without waiting, and the ratio of the
 //! two sums is smoothed exponentially over `SMOOTH_S` seconds of frame time, so a cloud
 //! crossing the sun does not make the ambient jump. The sun term alone carries the cloud
@@ -34,13 +34,11 @@ use crate::pass::{bind_key, compute_pipeline, spirv, uniform_entry, SharedCloudS
 pub const SKY_PASS: &str = "clouds.sky";
 /// Directions per update (16 rings x 16 azimuths in `sky_main`).
 pub const DIRS: u64 = 256;
-/// Pieces per direction, one thread each (`SKY_PARTS` in march.slang).
-pub const PARTS: usize = 8;
 /// Frames between updates.
 pub const EVERY: u64 = 4;
 /// Time constant of the ratio's smoothing (s of frame time).
 pub const SMOOTH_S: f64 = 3.0;
-const BYTES: u64 = DIRS * (PARTS as u64 + 1) * 16;
+const BYTES: u64 = DIRS * 2 * 16;
 
 const FREE: u8 = 0;
 const COPIED: u8 = 1;
@@ -81,21 +79,12 @@ type SkySample = (u64, [f32; 3], Vec<[f32; 4]>);
 fn directions(v: &[[f32; 4]], old: &mut Option<Box<[[f32; 4]; 256]>>, dt: f64) {
     let a = if old.is_some() { 1.0 - (-dt / 0.55).exp() as f32 } else { 1.0 };
     let grid = old.get_or_insert_with(|| Box::new([[0.; 4]; 256]));
-    let offset = v[PARTS][3] * 16. / std::f32::consts::TAU;
-    for (r, ring) in v.chunks_exact(16 * (PARTS + 1)).enumerate() {
-        let mut rays = [[0., 0., 0., 1.]; 16];
-        for (ray, parts) in rays.iter_mut().zip(ring.chunks_exact(PARTS + 1)) {
-            for p in &parts[..PARTS] {
-                for c in 0..3 {
-                    ray[c] += ray[3] * p[c];
-                }
-                ray[3] *= p[3];
-            }
-        }
+    let offset = v[1][3] * 16. / std::f32::consts::TAU;
+    for (r, ring) in v.chunks_exact(32).enumerate() {
         for j in 0..16 {
             let x = (j as f32 - offset).rem_euclid(16.);
-            let left = rays[x as usize % 16];
-            let right = rays[(x as usize + 1) % 16];
+            let left = ring[2 * (x as usize % 16)];
+            let right = ring[2 * ((x as usize + 1) % 16)];
             let dst = &mut grid[r * 16 + j];
             for c in 0..4 {
                 let value = left[c] + (right[c] - left[c]) * x.fract();
@@ -168,23 +157,16 @@ impl SkyPass {
     }
 }
 
-/// Cloudy over clear sky irradiance from `sky_main`'s output: per direction `PARTS` pieces
-/// (radiance, transmittance) front to back, then the clear sky.
+/// Cloudy over clear sky irradiance from `sky_main`'s output: per direction the cloud's
+/// (radiance, transmittance), then the clear sky.
 pub fn ratio(v: &[[f32; 4]]) -> Option<[f32; 3]> {
     let mut a = [0.0f64; 3];
     let mut b = [0.0f64; 3];
-    for d in v.chunks_exact(PARTS + 1) {
-        let mut t = 1.0f64;
-        let clear = d[PARTS];
-        for p in &d[..PARTS] {
-            for c in 0..3 {
-                a[c] += t * p[c] as f64;
-            }
-            t *= p[3] as f64;
-        }
+    for d in v.chunks_exact(2) {
+        let (cloud, clear) = (d[0], d[1]);
         for c in 0..3 {
-            a[c] += t * clear[c] as f64;
-            b[c] += clear[c] as f64;
+            a[c] += f64::from(cloud[c]) + f64::from(cloud[3]) * f64::from(clear[c]);
+            b[c] += f64::from(clear[c]);
         }
     }
     if a.iter().chain(b.iter()).any(|x| !x.is_finite()) || b.iter().any(|&x| x <= 0.0) {
@@ -252,7 +234,7 @@ impl Pass for SkyPass {
             c.set_pipeline(&self.pipeline);
             c.set_bind_group(0, bg, &[]);
             c.set_bind_group(1, ag, &[]);
-            c.dispatch_workgroups((DIRS * PARTS as u64).div_ceil(64) as u32, 1, 1);
+            c.dispatch_workgroups(DIRS as u32, 1, 1);
         }
         enc.copy_buffer_to_buffer(&self.out, 0, &self.ring[k].0, 0, BYTES);
         self.ring[k].1.store(COPIED, Ordering::SeqCst);
@@ -266,17 +248,15 @@ mod tests {
 
     #[test]
     fn clear_and_rotating_sky() {
-        let stride = PARTS + 1;
-        let mut v = vec![[0., 0., 0., 1.]; DIRS as usize * stride];
-        v[PARTS][3] = 0.;
+        let mut v = vec![[0., 0., 0., 1.]; DIRS as usize * 2];
+        v[1][3] = 0.;
         let mut grid = None;
         directions(&v, &mut grid, 1.);
         assert!(grid.as_ref().unwrap().iter().all(|p| *p == [0., 0., 0., 1.]));
 
         // A half-bin rotation straddles north of east and south of east.
-        v[PARTS][3] = std::f32::consts::TAU / 32.;
-        v[15 * stride] = [2., 0., 0., 0.5];
-        v[15 * stride + 1] = [0., 4., 0., 0.5];
+        v[1][3] = std::f32::consts::TAU / 32.;
+        v[30] = [2., 2., 0., 0.25];
         grid = None;
         directions(&v, &mut grid, 1.);
         let sky = grid.unwrap();
@@ -287,18 +267,11 @@ mod tests {
 
     #[test]
     fn ratio_of_sums() {
-        // direction 1: first piece L 2 (red), T 0.5, the rest clear: 2 + 0.5 x clear
+        // direction 1: cloud of radiance 2 (red), transmittance 0.5: 2 + 0.5 x clear
         // direction 2: no cloud
-        let mut v = Vec::new();
-        v.push([2.0, 0.0, 0.0, 0.5]);
-        v.extend([[0.0, 0.0, 0.0, 1.0]; PARTS - 1]);
-        v.push([1.0, 1.0, 2.0, 0.0]);
-        v.extend([[0.0, 0.0, 0.0, 1.0]; PARTS]);
-        v.push([1.0, 1.0, 2.0, 0.0]);
+        let v = [[2.0, 0.0, 0.0, 0.5], [1.0, 1.0, 2.0, 0.0], [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 2.0, 0.0]];
         assert_eq!(ratio(&v), Some([1.75, 0.75, 0.75]));
-        let mut z = vec![[0.0, 0.0, 0.0, 1.0]; PARTS];
-        z.push([0.0, 1.0, 1.0, 0.0]);
-        assert_eq!(ratio(&z), None);
+        assert_eq!(ratio(&[[0.0, 0.0, 0.0, 1.0], [0.0, 1.0, 1.0, 0.0]]), None);
     }
 
     #[test]
