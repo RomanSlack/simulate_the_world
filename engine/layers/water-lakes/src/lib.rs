@@ -32,6 +32,8 @@ pub const SHORE_UNIT_M: f64 = 10.0;
 pub const FETCH_UNIT_M: f64 = 4.0;
 /// Fetch directions (toward which the wind blows, from north, clockwise).
 pub const FETCH_DIRS: usize = 16;
+/// Steps [`Region::join_basins`] may take away from the open lake (about 1 km).
+pub const JOIN_TEXELS: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaterKind {
@@ -228,6 +230,63 @@ impl Region {
 
     pub fn body(&self, id: u8) -> Option<&LakeBody> {
         self.bodies.iter().find(|b| b.id == id)
+    }
+
+    /// Gives a lake with a level grid the low ground behind narrow banks. The builder floods
+    /// only what touches the open lake, but ground under the level behind a road bank or a beach
+    /// ridge is wet too, and the per-pixel shoreline would flood it up to the texel borders, in
+    /// 90 m stairs. Texels next to water join, by up to [`JOIN_TEXELS`] steps from it, with the
+    /// share of their 3 x 3 samples that lies under the level. `height`: ellipsoidal metres at
+    /// (lat, lon). Returns the number of texels joined.
+    pub fn join_basins(&mut self, height: impl Fn(f64, f64) -> f64 + Sync) -> usize {
+        use rayon::prelude::*;
+        let (cols, rows) = (self.cols, self.rows);
+        let around = |k: usize| {
+            let (x, y) = (k % cols, k / cols);
+            (y.saturating_sub(1)..=(y + 1).min(rows - 1)).flat_map(move |b| (x.saturating_sub(1)..=(x + 1).min(cols - 1)).map(move |a| b * cols + a))
+        };
+        let mut joined = 0;
+        for lake in self.bodies.iter().filter(|b| b.grid.is_some()) {
+            let mut seen = vec![false; cols * rows];
+            let mut front: Vec<usize> = (0..cols * rows).filter(|&k| self.body[k] == lake.id && self.coverage[k] > 0).collect();
+            for _ in 0..JOIN_TEXELS {
+                let mut next: Vec<usize> = Vec::new();
+                for &k in &front {
+                    for n in around(k) {
+                        if !seen[n] && self.coverage[n] == 0 && (self.body[n] == 0 || self.body[n] == lake.id) {
+                            seen[n] = true;
+                            next.push(n);
+                        }
+                    }
+                }
+                let wet: Vec<usize> = next
+                    .par_iter()
+                    .map(|&k| {
+                        (0..9)
+                            .filter(|s| {
+                                let lat = self.north - ((k / cols) as f64 + ((s / 3) as f64 + 0.5) / 3.0) * self.step_deg;
+                                let lon = self.west + ((k % cols) as f64 + ((s % 3) as f64 + 0.5) / 3.0) * self.step_deg;
+                                height(lat, lon) < lake.surface_h(lat, lon, self.month)
+                            })
+                            .count()
+                    })
+                    .collect();
+                front.clear();
+                for (&k, &w) in next.iter().zip(&wet).filter(|(_, w)| **w > 0) {
+                    self.coverage[k] = (w * 255 / 9) as u8;
+                    front.push(k);
+                }
+                for &k in &front {
+                    for n in around(k) {
+                        if self.body[n] == 0 {
+                            self.body[n] = lake.id;
+                        }
+                    }
+                }
+                joined += front.len();
+            }
+        }
+        joined
     }
 }
 

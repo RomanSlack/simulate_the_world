@@ -1148,7 +1148,7 @@ impl Lakes {
             }
             let id = r.body[y as usize * r.cols + x as usize];
             let body = r.bodies.iter().find(|b| b.id == id)?;
-            let a = Anchor { lat: la, lon: lo, level: body.level_m + body.monthly_anomaly_m[(f.month.clamp(1, 12) - 1) as usize] };
+            let a = Anchor { lat: la, lon: lo, level: body.surface_h(la.to_degrees(), lo.to_degrees(), f.month) };
             let level = a.level;
             (t.height_at(a.lat.to_degrees(), a.lon.to_degrees(), 19).0 < level - 0.02).then_some(a)
         })

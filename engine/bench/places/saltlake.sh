@@ -11,11 +11,11 @@ BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 pose() { # lat,lon,heading,pitch eye fov utc
   case $1 in
-    ground) echo 40.73085,-112.2075,12,0 1.7 45 2012-06-25T21:00;;   # beach at the marina, Antelope Island 14 km off
+    ground) echo 40.7375,-112.1936,8,0 1.7 45 2012-06-25T21:00;;    # south beach, water 40 m ahead, Antelope Island 14 km off
     flat)   echo 40.7770,-112.1358,40,-3 1.7 55 2012-06-25T21:00;;   # mud flat, slope below 0.1 percent
     mid)    echo 40.7770,-112.1400,75,-8 40 55 2012-06-25T21:00;;    # shoreline across the lidar survey seam at 112.1274 W
     wide)   echo 40.7000,-112.2000,10,-6 300 55 2012-06-25T21:00;;   # north end of the Oquirrhs over the south arm
-    lowsun) echo 40.73085,-112.2075,300,0 1.7 45 2012-06-26T02:35;;  # beach, sun 4 degrees up
+    lowsun) echo 40.7375,-112.1936,300,0 1.7 45 2012-06-26T02:35;;   # the same beach, sun 4 degrees up
     east)   echo 41.04417,-112.03302,245,0 1.7 45 2012-06-25T21:00;; # Syracuse shore towards Antelope Island (12 m terrain, no ecology page)
     island) echo 41.0520,-112.2350,90,-1 1.7 45 2012-06-25T21:00;;   # north end of Antelope Island towards the Wasatch
     *) return 1;;

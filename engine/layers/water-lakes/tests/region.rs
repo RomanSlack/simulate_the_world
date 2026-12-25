@@ -144,3 +144,37 @@ fn wind_climatology_and_fetch_factor() {
     let (f1, f10, f100) = (fetch_factor(2.6, 1e3), fetch_factor(2.6, 1e4), fetch_factor(2.6, 1e5));
     assert!((f1 - 0.642).abs() < 0.01 && (f10 - 0.841).abs() < 0.01 && f100 > 0.97, "{f1} {f10} {f100}");
 }
+
+/// Ground under the level behind a bank one texel wide joins the lake with its own share;
+/// dry ground, a basin out of reach and another lake's texels stay as they were.
+#[test]
+fn low_ground_behind_a_bank_joins_the_lake() {
+    use stw_water_lakes::{JOIN_TEXELS, LakeBody, LevelGrid, WaterKind};
+    let grid = LevelGrid { north: 41.0, west: -112.0, step_deg: 1.0, rows: 2, cols: 2, h: vec![1265.0; 4] };
+    let gsl = LakeBody {
+        id: 1, kind: WaterKind::SalineLake, name: "test".into(), level_m: 0.0, grid: Some(grid), monthly_anomaly_m: [0.0; 12],
+        salinity_g_per_l: 150.0, n_water: 1.36, iop_set: "gsl_open".into(), max_depth_m: 12.0, bed_slope: 5e-4, provenance: String::new(),
+    };
+    let (rows, cols, step) = (3usize, 40usize, 0.001);
+    // Lake in columns 0 and 1, bank in 2, basin in 3 to 6 (its last third dry), then dry ground
+    // and a second basin from 30 on.
+    let at = |f: &dyn Fn(usize) -> u8| (0..rows * cols).map(|k| f(k % cols)).collect::<Vec<u8>>();
+    let mut r = Region {
+        north: 41.0, west: -112.0, step_deg: step, rows, cols, month: 6,
+        body: at(&|x| u8::from(x < 3)), coverage: at(&|x| if x < 2 { 255 } else { 0 }),
+        shore_unit_m: 10.0, shore: vec![0; rows * cols], fetch: std::sync::Arc::new(vec![]), fetch_rows: 0, fetch_cols: 0, bodies: vec![gsl],
+    };
+    r.body[8] = 7;
+    let height = |_: f64, lon: f64| {
+        let x = (lon + 112.0) / step;
+        if x < 2.0 || (2.67..6.67).contains(&x) || x > 30.0 { 1264.0 } else { 1266.0 }
+    };
+    let n = r.join_basins(height);
+    // Column 2 holds the bank and one third of the basin, column 6 two thirds of it.
+    let row: Vec<u8> = r.coverage[..cols].to_vec();
+    assert_eq!(&row[..8], &[255, 255, 85, 255, 255, 255, 170, 0], "{row:?}");
+    assert_eq!(n, 5 * rows);
+    assert!(row[8..].iter().all(|&c| c == 0), "{row:?}");
+    assert_eq!((r.body[7], r.body[8], r.body[9]), (1, 7, 0));
+    const { assert!(JOIN_TEXELS < 23) };
+}

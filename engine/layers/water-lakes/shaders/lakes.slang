@@ -814,16 +814,18 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float3 local = min(3.141593 * dry / max(e_d, 1e-5), .65);
         // Below the splash zone a golden brown film of algae coats the stones.
         // Still water drops silt between the stones, deeper with depth, and weed roots in it.
+        // Neither film nor weed lives in a saline lake (kind 1): brine at 15 percent keeps the bare bed.
+        float fresh = b.level.w == 1.0 ? 0.0 : 1.0;
         float2 en = xy_fixed_bed;
         float coarse = value_noise(en / 2.3, 81u), mid = value_noise(en / .71, 82u);
         float grain = value_noise(en / .13, 83u) * (1.0 - smoothstep(.03, .06, foot));
         // No snow lies on the bed: where the drawn land is white, show bare stone.
         local = lerp(local, float3(.17, .16, .14) * (1.0 + .35 * mid + .45 * grain), mirror_snow);
-        local *= lerp(float3(1.0), float3(1.0, .80, .48), smoothstep(.0, .06, depth));
+        local *= lerp(float3(1.0), float3(1.0, .80, .48), fresh * smoothstep(.0, .06, depth));
         float silt = smoothstep(-.25, .3, coarse + .55 * mid + .25 * grain) * smoothstep(.04, .4, depth);
         local = lerp(local, local * float3(.72, .62, .50) * (1.0 + .3 * grain + .2 * mid), .8 * silt);
         float weed = smoothstep(.45, .8, .6 * value_noise(en / 1.3, 84u) + .5 * mid + .6 * grain) * smoothstep(.1, .3, depth) * (1.0 - smoothstep(1.4, 2.4, depth));
-        local = lerp(local, local * float3(.34, .36, .22), .85 * weed);
+        local = lerp(local, local * float3(.34, .36, .22), .85 * fresh * weed);
         bottom = lerp(local, bottom, smoothstep(.8, 3.2, depth));
     }
     float3 rrs = water_upwelling_rrs(us, max(depth, .01), bottom, max(cs_w, .05), max(cv_w, .05));

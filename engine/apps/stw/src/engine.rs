@@ -267,24 +267,27 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
-fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
+fn open_region(month: u32, terrain: &Terrain) -> Option<stw_water_lakes::Region> {
     let root = stw_water_lakes::default_dir();
     let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
     let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
-    stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
+    let mut r = stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()?;
+    let n = r.join_basins(|la, lo| terrain.height_at(la, lo, 19).0);
+    eprintln!("stw: lakes: {n} texels behind narrow banks joined");
+    Some(r)
 }
 
 /// Lake level by place for the layers that only ask where the water stands.
-fn lake_level(month: u32) -> Option<crate::alpine::LakeLevelFn> {
-    let r = open_region(month)?;
+fn lake_level(month: u32, terrain: &Terrain) -> Option<crate::alpine::LakeLevelFn> {
+    let r = open_region(month, terrain)?;
     Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, month))))
 }
 
-fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
-    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
+fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32, terrain: &Terrain) -> Option<stw_water_lakes::pass::Lakes> {
+    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month, terrain)?) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
             graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
@@ -1013,7 +1016,7 @@ impl Engine {
             }
             _ => None,
         };
-        let level = d.lakes.and_then(lake_level);
+        let level = d.lakes.and_then(|m| lake_level(m, &terrain));
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let mut shoots = None;
@@ -1267,7 +1270,7 @@ impl Engine {
         }
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
-        let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
+        let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m, &terrain));
         if let Some(l) = &mut lakes { l.set_terrain(terrain.clone()); }
         let dry = lakes.as_ref().and_then(|l| l.dry_scene());
         let rivers = river_data.and_then(|r| open_rivers(&terrain, gpu, &mut graph, r, blocks.is_some(), dry));
