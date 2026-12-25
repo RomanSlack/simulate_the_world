@@ -30,13 +30,14 @@ From 100 m to 10 km everything on a mountain that is neither rock nor trees was 
 | Tint vegetation in each layer | Four layers correcting the same fault four ways |
 | Paint the cover in the app resolve | Shrub gaps and stand gaps read terrain's shade before the resolve and would stay flat |
 | Shade the cover inside `terrain.draw_forward` | Built first: 1.2 to 1.8 ms more on an RTX 4090, because 4 px triangles shade each pixel several times |
+| Pigments scaled to the measured luminance to the power 0.75 | Built first and withdrawn. Its mean was 18 % low to 19 % high, and the far stand reads tree cover from the pixel's colour, so bright straw and soil streaks deleted trees: closed forest broke into orange shreds at `vv009` |
 | Fall line from the shading normal | It changes with the level of detail, so streaks turn while approaching |
 
 ## Consequences
 
 `AlbedoStore` on the CPU still returns the bands: a reader there converts them itself.
 
-Detail inside a texel is generated, not measured. The 30 m greenness and mean luminance (to the power 0.75) are kept, the hue inside is not. The window follows the camera in steps of 256 cells and fades to neutral at its edge, 8 to 10 km out.
+Detail inside a texel is generated, not measured. The 30 m colour is kept as the mean; the variation inside it is generated. The window follows the camera in steps of 256 cells and fades to neutral at its edge, 8 to 10 km out.
 
 `STW_SLOPE_COVER=0` keeps the converted measured colour alone, for A/B.
 
