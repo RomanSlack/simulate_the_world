@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, DVec4, Vec3};
+use stw_ecology::phenology::{Kind, community_kinds};
 use stw_ecology::{CommunityField, field::W_WATER};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
@@ -61,7 +62,7 @@ pub struct NearShrub {
     pub pos_h: [f32; 4],
     /// Ground vertical (ECEF) and crown radius.
     pub up_r: [f32; 4],
-    /// Colour factor and kind (0 oak and maple, 1 sagebrush, 2 rabbitbrush).
+    /// Colour factor and kind (0 oak, 0.25 maple, 1 sagebrush, 2 rabbitbrush).
     pub tint: [f32; 4],
     pub seed: u32,
     /// Leaves drawn in full detail, and the count drawn this frame (floats' bits).
@@ -96,6 +97,8 @@ pub struct NearInput {
     pub sun_fine: glam::DMat4,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
+    /// Day of year of the world date (ADR 0130).
+    pub doy: f32,
 }
 
 pub struct NearPlacement {
@@ -272,7 +275,11 @@ impl NearPlacement {
                 return None;
             }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
-            let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
+            // which of the two turns here (ADR 0130), in the community's own shares
+            let (k0, k1) = (community_kinds(id0 as u16), community_kinds(if id1 < W_WATER { id1 } else { id0 } as u16));
+            let share = |k: Kind| k0[k as usize] * w0 + k1[k as usize] * (1.0 - w0);
+            let maple = share(Kind::Maple) > cr.pick * (share(Kind::Maple) + share(Kind::Oak));
+            let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else if maple { 0.25 } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
             Some((
                 base,
@@ -480,7 +487,7 @@ impl NearShrubs {
         let u = NearFrame {
             view_proj: m.as_mat4().to_cols_array_2d(),
             sun: v(f.sun_dir, f.px_angle as f32),
-            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
+            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], f.doy + (h as f32).clamp(0.0, 9000.0) * 1e-4],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
             wind_field: f.wind_field,
         };

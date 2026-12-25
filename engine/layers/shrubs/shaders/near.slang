@@ -5,13 +5,14 @@
 // Output: trees_broadleaf.surface units, rgb shade, a = 1 + direct share.
 
 #include "../../procgen-core/shaders/procgen.slang"
+#include "autumn_leaf.slang"
 #include "../../plant-motion/shaders/sway.slang"
 
 struct Frame
 {
     float4x4 view_proj; // camera-relative ECEF -> clip
     float4 sun;         // direction (ECEF); w radians per pixel
-    float4 sun_w;
+    float4 sun_w;       // w day of year + the camera's elevation (m) / 10000
     float4 sky_w;       // w 1: drawing the trees' sun depth map, 2: their fine one
     float4 wind_field[WIND_ROWS]; // layers/wind
 };
@@ -176,6 +177,12 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             along = normalize(0.45 * outw + float3(0.0, 0.0, 1.0) + 0.30 * rv);
             n = normalize(outw + 0.7 * sphere(h2.yz));
             len = 0.075; wid = 0.008;
+            if (u.z > 0.0 && rnd3(seed + e, 14u).x < 0.75)
+            {
+                float2 bloom = rabbitbrush_bloom(floor(F.sun_w.w), frac(F.sun_w.w) * 10000.0 + dot(pos_h.xyz, up), rnd3(seed, 91u).x);
+                wid = lerp(wid, 0.028, saturate(bloom.x + 0.6 * bloom.y));
+                len = lerp(len, 0.045, saturate(bloom.x + 0.6 * bloom.y));
+            }
         }
         along = normalize(along - n * dot(along, n));
         float3 across = cross(n, along);
@@ -209,8 +216,29 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         if (kind == 0u) { o.refl = float3(0.076, 0.095, 0.041) * t3; o.trans = float3(0.066, 0.092, 0.012) * t3; }
         else if (kind == 1u) { o.refl = float3(0.290, 0.310, 0.230) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
         else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
-        if (h2.z < 0.02)
-            o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
+        float elevation = frac(F.sun_w.w) * 10000.0 + dot(pos_h.xyz, up);
+        float3 hp = rnd3(seed, 91u), hl = rnd3(seed + e, 14u);
+        if (kind == 0u)
+        {
+            // the season (ADR 0130); the crown's top leads
+            AutumnLeaf fall = autumn_leaf(tint.w > 0.1 ? AUT_MAPLE : AUT_OAK, floor(F.sun_w.w), elevation, hp.x, hp.y, 0.7 * q.z - 0.35, hl); // q: the leaf's centre, one answer for all its corners
+            o.refl = lerp(o.refl, fall.refl * (0.85 + 0.3 * h2.z), fall.turned);
+            o.trans = lerp(o.trans, fall.trans, fall.turned);
+            gone = gone || !fall.on;
+            if (h2.z < 0.02 && fall.turned < 0.5)
+                o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
+        }
+        else if (kind == 2u && u.z > 0.0 && hl.x < 0.75)
+        {
+            // flower heads crown the shoots, then stand on as seed
+            float2 bloom = rabbitbrush_bloom(floor(F.sun_w.w), elevation, hp.x);
+            float3 head = hl.y < bloom.x ? RABBITBRUSH_GOLD : RABBITBRUSH_SEED;
+            if (hl.y < bloom.x + bloom.y)
+            {
+                o.refl = head * (0.8 + 0.4 * h2.z);
+                o.trans = head * 0.35;
+            }
+        }
         // Toward the handover (110 to 160 m) fewer, larger leaves shade each other too little: the
         // crown's level and hue go over to shrubs.surface's canopy (ADR 0122).
         if (kind == 0u)

@@ -21,6 +21,7 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "autumn.slang"
 #include "../../wind/shaders/wind.slang"
 
 static const uint MAX_OCT = 8u;
@@ -64,6 +65,7 @@ struct ShrubFrame
     float4 limits;          // gap ratio min, max; cured share of the grass; free
     float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
     float4 plant_snow;
+    float4 season;          // x day of year
     float4 rock_ends[9];
     uint4 oct[MAX_OCT];
     uint4 off[MAX_OCT];
@@ -80,6 +82,8 @@ struct ShrubFrame
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
+[[vk::binding(10, 0)]] Texture2D<float4> season_canopy; // season.canopy (ADR 0130): colour of the turned share, share still green (autumn_over)
+[[vk::binding(11, 0)]] Texture2D<float4> season_ground; // season.ground: ground over its summer albedo; plant group and days since its turn
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
 
 #define WIND_GRID F.shelter
@@ -228,7 +232,33 @@ struct Hit
     float3 nrm;  // outward normal at the hit
     float3 tint; // rgb factor: clone tone (oak to maple) and crown brightness
     float hk;    // crown height (m)
+    float4 season; // autumn of this crown (season_canopy's layout)
 };
+
+// The pixel's plant group and its patch's days since the turn (season.ground).
+static uint g_kind = 0u;
+static float g_days = 0.0;
+
+// A crown turns with its clone, and a few days off it; the clone picks its hue.
+float4 crown_season(uint crown, uint clone)
+{
+    if (g_kind == AUT_NONE)
+        return float4(0.0, 0.0, 0.0, 1.0);
+    float days = g_days + (float(clone & 1023u) + 0.5 * float(crown & 1023u) - 767.0) / 1023.0 * 8.0;
+    float hue = 0.75 * float((clone >> 10u) & 1023u) / 1023.0 + 0.25 * float((crown >> 10u) & 1023u) / 1023.0;
+    AutumnPlant a = autumn_plant(g_kind, days, hue);
+    return float4(a.rest, a.green);
+}
+
+// Rabbitbrush in flower or seed over a canopy of luminance `lum`, `share` of the crowns being rabbitbrush.
+static const float BLOOM_COVER = 0.55; // of a bush seen from above, an estimate
+static float2 g_bloom = float2(0.0, 0.0);
+static float g_sage_lum = 0.1;
+float4 bloom_season(float share)
+{
+    float3 c = RABBITBRUSH_GOLD * g_bloom.x + RABBITBRUSH_SEED * g_bloom.y;
+    return float4(c * (0.6 * BLOOM_COVER * share / g_sage_lum), 1.0 - BLOOM_COVER * share * (g_bloom.x + g_bloom.y));
+}
 
 struct Patch
 {
@@ -329,6 +359,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     h.hit = 0.0;
     h.t = -1e9;
     h.nrm = n;
+    h.season = float4(0.0, 0.0, 0.0, 1.0);
     h.tint = float3(1.0, 1.0, 1.0);
     h.hk = hbar;
     float dn = min(dot(ray, n), -0.03);
@@ -421,6 +452,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             if (sage) // one in four is rabbitbrush
                                 h.tint = (hs.y >> 30u) == 0u ? lum * float3(0.80, 0.93, 0.70) : float3(lum, lum, lum);
                             h.hk = hk;
+                            h.season = sage ? ((hs.y >> 30u) == 0u ? bloom_season(1.0) : float4(0.0, 0.0, 0.0, 1.0)) : crown_season(hs.z, cl.x ^ cl.z);
                         }
                     }
                 }
@@ -759,6 +791,21 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         a_gap = lerp(a_gap * (yn / yg), straw * (yn / dot(straw, lumw)), OPEN_STRAW * F.limits.z);
                     }
 
+                    // Autumn (ADR 0130), after the summer solve: the patch's mean here, each crown's
+                    // own days and hue in crowns_along. Sagebrush stays; its rabbitbrush flowers.
+                    float4 season = season_canopy.Load(int3(px, 0));
+                    float3 a_summer = a_can;
+                    if (sagey)
+                    {
+                        g_bloom = rabbitbrush_bloom(F.season.x, hh, 0.5);
+                        g_sage_lum = dot(a_can, lumw);
+                        season = bloom_season(0.25);
+                    }
+                    else
+                        g_kind = autumn_unpack(season_ground.Load(int3(px, 0)).a, g_days);
+                    a_can = autumn_over(a_can, season.rgb, season.a);
+                    a_gap = autumn_floor(a_gap, F.season.x, hh);
+
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's
                     // reference geometry (nadir view, June noon sun), where rule 4 pins the cell
@@ -834,6 +881,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         hv.nrm = n;
                         hv.tint = float3(1.0, 1.0, 1.0);
                         hv.hk = hbar;
+                        hv.season = float4(0.0, 0.0, 0.0, 1.0);
                         if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : NEAR_FADE_M.y) - 3.0)
                         {
                             // foliage has no clean outline: bend the ray's foot by the leaf relief (to about 0.3 m)
@@ -866,9 +914,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float2 shp;
                             shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
-                            Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y));
+                            float3 a_own = autumn_over(a_summer, hv.season.rgb, hv.season.a) * hv.tint;
+                            Le = a_own * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y));
                             // light that already met leaves reaches the shaded ones: a thicket's darks are 0.3 of its mean
-                            Le += a_can * hv.tint * F.sun_w.rgb * vis * (0.16 * (1.0 - lit) * ao);
+                            Le += a_own * F.sun_w.rgb * vis * (0.16 * (1.0 - lit) * ao);
                             if (load > .0)
                             {
                                 float3 east = normalize(float3(-up.y, up.x, 0.0));

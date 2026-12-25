@@ -149,7 +149,7 @@ pub struct TreeFrameInput {
     pub plant_snow: [f32; 4],
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
-    /// Day of year of the world date, for the leaf season of clonal species (ADR 0113).
+    /// Day of year of the world date, for the leaf season (ADR 0113, proposed ADR 0130).
     pub doy: f32,
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
@@ -1112,6 +1112,8 @@ impl TreesBroadleaf {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }
         let v4 = |v: DVec3, w| [v.x as f32, v.y as f32, v.z as f32, w];
+        let (_, _, height) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        let season = f.doy + (height as f32).clamp(0.0, 9000.0) * 1e-4;
         let sun = p.enu.transpose() * f.sun_dir;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
@@ -1130,7 +1132,7 @@ impl TreesBroadleaf {
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.leaf_off as u32 as f32],
             plant_snow: f.plant_snow,
             wind_field: f.wind_field,
-            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, f.doy],
+            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, season],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {
