@@ -923,6 +923,13 @@ fn missing_pages(preq: &[[u32; 4]], exists: impl Fn(PageKey) -> bool, mut reside
     out
 }
 
+/// Planned pages asked for in a frame, best first: twice what a frame can upload, so the
+/// loader never sorts the whole plan.
+const PLAN_ASKS: usize = 512;
+
+/// Longest job list the render thread builds itself.
+const INLINE_JOBS: usize = 1024;
+
 /// Threads for the frame's own parallel loop. Tree placement, grass windows and the lake
 /// mirror run on rayon's global pool, in pieces of up to tenths of a second, and a worker
 /// takes a job from outside the pool only when it has none of its own left: on the global
@@ -1009,8 +1016,10 @@ impl TerrainGpu {
                 }
             }
             let mut planned = std::mem::take(&mut self.planned);
+            let mut asks = 0;
             planned.retain(|w| {
-                if !self.page_map.contains_key(&w.key) {
+                if asks < PLAN_ASKS && !self.page_map.contains_key(&w.key) {
+                    asks += 1;
                     uploads += self.want_page(gpu, graph, t, w.key, rank_planned(w.rank), room(uploads)) as u32;
                 }
                 !self.page_map.contains_key(&w.key)
@@ -1261,21 +1270,25 @@ impl TerrainGpu {
         // terrain-0020: job setup (anchor, geoid, albedo tiles) is pure per job and about
         // 1 to 5 us each; a fast turn asks for thousands per frame, so build them in parallel
         // (the order, and so the job list, is unchanged)
+        // terrain-0050: handing the list to other threads waits for them, whatever it holds
+        // (59 and 69 ms seen with 0 jobs, 291 ms with 384), so a usual list is built here.
         {
             use rayon::prelude::*;
-            let built: Vec<_> = frame_pool().install(|| pending
-                .par_iter()
-                .map(|&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from)| {
-                    let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
-                    let mut job = make_job(t, &s, pk, pslot, slot, coarse);
-                    set_fine(t, &mut job, key, &fine, tile, nb);
-                    // terrain-0026: the slot whose tile this job took shades with vertex
-                    // normals (levels baked 0) and asks again if drawn; the job clears it
-                    job.fine[0][3] = from.map_or(0, |o| o as i32 + 1);
-                    job
-                })
-                .collect());
-            self.jobs.extend(built);
+            let build = |&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from): &_| {
+                let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
+                let mut job = make_job(t, &s, pk, pslot, slot, coarse);
+                set_fine(t, &mut job, key, &fine, tile, nb);
+                // terrain-0026: the slot whose tile this job took shades with vertex
+                // normals (levels baked 0) and asks again if drawn; the job clears it
+                job.fine[0][3] = from.map_or(0, |o| o as i32 + 1);
+                job
+            };
+            if plan_pages() && pending.len() <= INLINE_JOBS {
+                self.jobs.extend(pending.iter().map(build));
+            } else {
+                let built: Vec<_> = frame_pool().install(|| pending.par_iter().map(build).collect());
+                self.jobs.extend(built);
+            }
         }
         out.generated = self.jobs.len() as u32;
         lap.mark(&mut out, 5);
