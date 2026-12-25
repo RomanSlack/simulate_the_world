@@ -169,3 +169,4 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - Four indexed vertices per leaf instead of six, and dropped leaves leave before the light march: same image, owner view 1.89 to 1.25 ms (fastest frames, RTX 4090, shared pod). Medians on that pod are noise (1.2 to 36 ms for one build).
 - `STW_STEPPE_SHRUBS=0` turns these plants off; the standing steppe then draws all sagebrush.
 - Fine sun map (ADR 0135): `shrubs.steppe_sun_fine` draws the plants near the camera into `trees_broadleaf.sun_near`, 2,400 leaves within 7 m and fewer beyond, with their true height (the 25 cm map needs a flattened caster). About 0.2 to 0.4 ms more in the fastest frames (RTX 4090, shared pod).
+- 2026-12-25, swarm one-light (ADR 0145). The ground's albedo comes from `terrain.normal` (binding 12) instead of a depth-derivative normal: pale dots on sunny slopes are gone.
