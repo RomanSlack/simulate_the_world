@@ -32,7 +32,7 @@ use glam::{DMat4, DVec3, DVec4};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, Resources};
 
-use crate::stars::{CatalogStar, healpix_nest, star_irradiance_rec709};
+use crate::stars::{CatalogStar, healpix_nest};
 use crate::{SkyState, refraction, solar};
 
 /// Pass name; equals its line in `bench/budgets.toml`.
@@ -72,10 +72,6 @@ pub const OUTPUT_CLAMP: f32 = 65_000.0;
 /// fastest star, Barnard's, is 10.4 arcsec per year).
 pub const STAR_EPOCH_TOLERANCE_DAYS: f64 = 365.25;
 
-/// Moon B-V (Allen's Astrophysical Quantities, 4th ed., 2000).
-pub const MOON_BV: f64 = 0.92;
-/// Mean Earth-Moon distance used by the magnitude law (m).
-pub const MOON_MEAN_DISTANCE_M: f64 = 384_400e3;
 
 pub mod spirv {
     pub const SKY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/celestial_sky.spv"));
@@ -218,16 +214,10 @@ pub fn lommel_seeliger_phase(alpha: f64) -> f64 {
     (1.0 - h.sin() * h.tan() * (1.0 / (0.25 * alpha).tan()).ln()).max(0.0)
 }
 
-/// Interim Moon photometry until celestial-0006 (ROLO-checked, albedo maps): V at mean
-/// distances from Allen 2000 (-12.73 + 0.026 a + 4e-9 a^4, phase angle a in degrees,
-/// valid to about 150 deg), scaled by the actual Moon-observer and Sun-Moon distances,
-/// coloured as a B-V 0.92 source. Irradiance at `p` per Rec.709 channel (W m^-2).
+/// Moon irradiance at `p` per Rec.709 channel (W m^-2): [`crate::moonlight`]. The name stays
+/// until celestial-0006 also brings libration and the albedo maps.
 pub fn moon_irradiance_interim(sky: &SkyState, p: DVec3) -> [f64; 3] {
-    let a = sky.moon_phase(p).0.to_degrees().min(150.0);
-    let d_obs = (sky.moon.pos_ecef - p).length();
-    let d_sun = (sky.sun.pos_ecef - sky.moon.pos_ecef).length();
-    let v = -12.73 + 0.026 * a + 4e-9 * a.powi(4) + 5.0 * (d_obs / MOON_MEAN_DISTANCE_M * d_sun / crate::AU_M).log10();
-    star_irradiance_rec709(v, MOON_BV)
+    crate::moonlight::moon_irradiance(sky, p)
 }
 
 /// Draw decisions of the budget rule (module docs). `pixel_omega`: solid angle of a
