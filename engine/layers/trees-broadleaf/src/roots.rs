@@ -377,6 +377,22 @@ mod tests {
         }
     }
 
+    /// Points and answers for tools/roots_check, which runs the shader on them.
+    #[test]
+    #[ignore]
+    fn points_for_the_shader() {
+        let mut out = Vec::new();
+        for i in 0..200_000u32 {
+            let kind = i % 3;
+            let t = tree(i / 500, KINDS[kind as usize], 0.05 + 0.001 * (i / 500 % 300) as f32);
+            let u = pcg4d([i, 1, 2, 3]).map(|w| (w >> 8) as f32 / 16_777_216.0);
+            let (p, bared, fp) = (polar(t.collar + 6.0 * u[0] * u[0], TAU * u[1]), 0.3 * u[2], 0.001 + 0.2 * u[3].powi(4));
+            let b = at(&t, p, bared, fp);
+            for w in t.seed.into_iter().chain([kind]).chain([t.collar, p[0], p[1], bared, fp, b.up, b.cover, b.radius, b.dir[0], b.dir[1], b.along].map(f32::to_bits)).chain([b.id]) { out.extend(w.to_le_bytes()); }
+        }
+        std::fs::write(std::env::var("ROOTS_OUT").unwrap() + "/points.bin", out).unwrap();
+    }
+
     /// cargo test (or the rustc binary) -- --ignored: height maps to look at, 6 x 6 m at 6 mm, as PGM in ROOTS_OUT.
     #[test]
     #[ignore]
