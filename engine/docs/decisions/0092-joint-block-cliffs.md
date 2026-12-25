@@ -26,7 +26,7 @@ Peak. Lidar stays the base. Ground that is gentle and smooth in the survey is no
    from it. Shattered and sound zones alternate, and faces that are quiet in the survey stay slabs.
 4. **Levels.** New L24 pages (0.5 m cells) hold the result where rock changed. Coarser levels
    get the mean of the change.
-5. **Selection.** `derived/terrain/rock1` is used when it exists, else `v4`.
+5. **Selection.** `v4` stays the default until a human accepts this ADR; `STW_TERRAIN_PAGES` selects `rock1`.
 
 ## Alternatives considered
 
