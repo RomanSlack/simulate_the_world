@@ -1,6 +1,6 @@
 # Valley floor, sagebrush, grass, soil, flowers: which form draws what, and where they hand over
 
-Lane port-ground, 2026-12-25, first version 00:30 MST, second 01:05. Read, not rendered by this lane; one pair by view-home. Branch states: valley-floor 3c5e9150, valley-floor-b2 b2d3d132 (WIP), sage f9dd858b, sage-b2 59af8348 (WIP), grass 119ce349, grass-b2 c9e737f7, grass-b3 ef7ff13d, soil ed76b52a (WIP), ground-cover-b2 721b0489, scout-understory ca396f90, flowers e7fcb29d, flowers-b2 ecb5a156. Colour and cover per band: cause-midband (`live/NOTE-cause-midband-to-grass-...txt`), not repeated here.
+Lane port-ground, 2026-12-25, first version 00:30 MST, last 01:25. Read, not rendered by this lane; pictures of the switch by view-home. Branch states: valley-floor 3c5e9150, valley-floor-b2 b2d3d132 (WIP), sage f9dd858b, sage-b2 59af8348 (WIP), grass 119ce349, grass-b2 c9e737f7, grass-b3 ef7ff13d, soil ed76b52a (WIP), ground-cover-b2 721b0489, scout-understory ca396f90, flowers e7fcb29d, flowers-b2 ecb5a156. Colour and cover per band: cause-midband (`live/NOTE-cause-midband-to-grass-...txt`), not repeated here.
 
 "px" is for the owner lens (1,484 px per radian), eye 1.7 m, flat ground, unless a long lens (vv009, 3,467 px per radian) is named.
 
@@ -30,7 +30,7 @@ Lane port-ground, 2026-12-25, first version 00:30 MST, second 01:05. Read, not r
 
 Why 240 to 300 m for sagebrush and not nearer:
 - The march paints the ground. The far grass wisps are geometry and cover it until 180 to 285 m, so a marched bush in front of that line is there and hidden (cause-midband's table says so: "hidden" from 54 to 240 m).
-- The first version of this table and of the switch had 160 to 220 m, because the plants to place and test grow with the square of the distance (24,000 to 220 m against 45,000 to 300 m at 0.16 per m2). view-home rendered it: a bare rusty strip at 220 to 285 m, r/g 1.07 to 1.10 against .92 to .94 (`live/view-home-08-one-population.jpg`). The saving is not to be had this way.
+- The first version of this table and of the switch had 160 to 220 m, because the plants to place and test grow with the square of the distance (at valley-trees 43,193 placed with 220 m, 92,296 with 300 m, 67,494 without the switch). view-home rendered it: a bare rusty strip at 220 to 285 m, r/g 1.07 to 1.10 against .92 to .94 (`live/view-home-08-one-population.jpg`). The saving is not to be had this way.
 - It can be had once the far form stands above the wisps: b2's drawn plants write depth, so with them the line can move in to 160 to 220 m. That is the strongest cost argument for valley-floor-b2, and it still needs its own number.
 
 ## 3. Drawn twice today
@@ -67,8 +67,8 @@ Lost: sage's seedlings in empty cells, and the difference between bench and floo
 
 ## 6. Open
 
-- Pictures: one pair at valley-trees with the 160 to 220 m line (view-home). It shows equal bush cover on both sides, without the jump from closed sage to thin dots, and the bare strip described above. The 240 to 300 m line is being rendered by view-home. No blind verdict, no timing.
-- `MAX_PLANTS` (65,536) counts casters and drawn plants together. At .139 plants per m2 a view straight down needs about 57,000; dense brush would pass the cap and lose the farthest. sage-b2 7d328dc1 counts them apart: take that.
+- Pictures of the switch, all by view-home on 59179a92 with the line at 240 to 300 m: the bare strip is gone (r/g at rows 796, 814, 832: .99, 1.02, .99 against 1.07, 1.10, 1.01 with 160 to 220 m). Blind against the switch at 0: valley-trees new, modestly (981856271); home view OLD by a small margin (981856276), because fewer bushes stand there and the rust-orange grass behind them shows. So the switch stays off. Ask again at the home view when the far grass is no longer orange. No timing. The later change of the far mean (3263d558) is in no picture.
+- `MAX_PLANTS` (65,536) counts casters and drawn plants together, nearest first, after the view test. 92,296 were placed at valley-trees with the switch, so a view straight down or dense brush could pass the cap and lose the farthest: not tested. sage-b2 7d328dc1 counts them apart: take that.
 - Cost known only for single parts: march +1.20 ms at vv009, +0.61 ms at vv001 (L40S, exclusive, before the early exits); grass 2.00 ms (owner, L40S shared); soil 0.28 to 0.32 ms (RTX 4090 shared, 720p). sage: 1.25 ms at the owner view (fastest frames, RTX 4090 shared, its README). sage-b2, grass-b2, grass-b3, valley-floor-b2, ground-cover-b2 and flowers-b2 have no number yet.
 - Community sizes and cover in cause-midband and xc-shrubs hold for the switch at 0 only.
 - Placement of a full circle runs in the frame after a jump of over 128 m (sage, same here).
