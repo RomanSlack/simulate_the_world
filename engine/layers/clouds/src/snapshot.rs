@@ -162,7 +162,7 @@ impl Snapshot {
         let rlen = u64::from_le_bytes(rd(b, 80)) as usize;
         let alen = u16_at(88) as usize;
         if header_len != HEADER_LEN + alen || b.len() < header_len + clen {
-            return Err(bad("lengths"));
+            return Err(bad(&format!("cut short or damaged, {} bytes, the header asks for {}", b.len(), header_len + clen)));
         }
         let attribution = String::from_utf8_lossy(&b[HEADER_LEN..header_len]).to_string();
         let mut src_bytes = &b[header_len..header_len + clen];
@@ -430,6 +430,13 @@ pub fn winter_deck(id: &str) -> Option<Snapshot> {
         ],
         // Distant precipitation, a ragged mixed-phase shelf, then ice.
         "wasatch-east" => EAST_FRONT,
+        // Afternoon showers: deep towers on a flat base about 1.2 km over the
+        // valley, a broken shelf spreading from them, thin ice above.
+        "wasatch-shower" => [
+            (0.60, 2560., 6900., 900., 0.05, 5., 2.),
+            (0.30, 4700., 6100., 70., 0.35, 9., 4.),
+            (0.35, 8900., 10400., 14., 1., 18., 7.),
+        ],
         "winter-overcast" => [
             (0.57, 2880., 3740., 33., 0.37, 5., 1.),
             (0.99, 3540., 6260., 229., 0.59, 12., 5.),

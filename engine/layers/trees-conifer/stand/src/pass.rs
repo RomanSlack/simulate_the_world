@@ -27,10 +27,13 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 /// lighting-gi's sky visibility (z: cosine-weighted, w: occluders' sun cosine; lighting-gi-0010).
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+/// The normal terrain shaded `app.surface_ldr` with (terrain).
+pub const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// `geology.rock` (ADR 0025): rock cover, cell fraction, lithology and k, valid.
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 /// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
 /// albedo, b depth / 4 m, a interception share of the crowns.
+use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
@@ -212,9 +215,10 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
-/// the June mean holds the maple and oak among them). Blue sits between that fit, 0.55, and the 0.20
-/// that hid vv014's haze but turned near sunlit crowns lime.
-const NEEDLE_LIT: [f32; 3] = [0.47, 0.41, 0.27];
+/// the June mean holds the maple and oak among them). Red over green is 0.85, set by eye and
+/// vv014: measured needles alone give 0.74, a crown also shows twigs, bark and dead needles.
+/// Blue is conifer-a's 0.27: at 0.12 near sunlit crowns turned lime.
+const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.27];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -288,6 +292,15 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
     let anchors = [anchor("Mesic Montane Mixed Conifer"), anchor("Bigtooth Maple")];
     for c in comms {
         if c.nonvegetated {
+            // Barren rock: no cover of its own, but the lidar measures single trees on such cells
+            // (rest class 1), and a row of zeros drew them black.
+            let f = form_of("").0;
+            let rho = anchors[0].map_or_else(|| crown_reflectance(&f), |(rgb, cov)| anchored_crowns(rgb, cov, &f, centre_doy));
+            let tau = crown_transmittance(&f);
+            let i = c.id as usize * FORM_STRIDE;
+            out[i] = [f.r, f.b, f.hc, 0.0];
+            out[i + 1] = [rho[0], rho[1], rho[2], 0.0];
+            out[i + 2] = [tau[0], tau[1], tau[2], 0.0];
             continue;
         }
         let (f, thicket) = form_of(&c.name);
@@ -332,6 +345,30 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         if stw_ecology::clones::groves_on() && c.name.contains("Aspen Forest") {
             out[i + 3 + COVER_TABLE_N / 4][3] = -1.0;
         }
+    }
+    for c in 0..n {
+        // Barren rock has the form its row above has: with zeros here the solve drew black patches.
+        let f = comms.iter().find(|q| q.id as usize == c).map(|q| form_of(if q.nonvegetated { "" } else { &q.name }).0);
+        out.extend(reference_rows(f.as_ref()));
+    }
+    out
+}
+
+/// Covers (0 to [`MAX_CLUMP_COVER`]) and sun zenith angles (10 degree steps) of [`reference_rows`].
+const REF_C: usize = 17;
+const REF_Z: usize = 8;
+
+/// The stand's shares at the reference geometry (level ground seen from above) behind the forms:
+/// two rows per cover, covers within zenith angles. The shader solved them 12 times per pixel.
+fn reference_rows(f: Option<&crate::Form>) -> Vec<[f32; 4]> {
+    let mut out = vec![[0.0; 4]; 2 * REF_C * REF_Z];
+    let Some(f) = f else { return out };
+    for (i, row) in out.chunks_mut(2).enumerate() {
+        let c = (i % REF_C) as f32 / (REF_C - 1) as f32 * MAX_CLUMP_COVER;
+        let z = ((i / REF_C) as f32 * 10.0).to_radians();
+        let w = crate::fractions(c, f, glam::Vec3::Z, glam::Vec3::new(z.sin(), 0.0, z.cos()), glam::Vec3::Z, glam::Vec3::Z);
+        row[0] = [w.gv, w.kg, w.dg, w.kc_dir];
+        row[1] = [w.kc_sky, w.kc_fill, w.kc_tr, 0.0];
     }
     out
 }
@@ -425,6 +462,12 @@ impl Stand {
             }
         }
         gpu.queue.write_buffer(&self.shared.forms, 0, bytemuck::cast_slice(&self.forms_cpu));
+    }
+
+    /// Drops the tree map: the next frame builds one around the camera in place, as at startup.
+    pub fn restart_map(&mut self) {
+        (self.map, self.building, self.uploading) = (None, None, None);
+        self.frame = 0; // `update_map` builds in place on frame 1 only
     }
 
     /// Keeps a tree map around the camera: the first in place, later ones on a thread.
@@ -567,10 +610,10 @@ struct StandPass {
     bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
-const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
-const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL, GEOLOGY_ROCK];
+const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL, SNOW_GROUND];
+const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL, GEOLOGY_ROCK, SNOW_GROUND];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
@@ -600,7 +643,10 @@ impl Pass for StandPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(10, r.view(SEASON_CANOPY)),
+                    tv(11, r.view(SEASON_GROUND)),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
+                    tv(12, r.view(TERRAIN_NORMAL)),
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

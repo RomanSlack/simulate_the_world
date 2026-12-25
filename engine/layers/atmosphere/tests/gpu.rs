@@ -2,7 +2,7 @@
 //! `tools/gpu-lock --shared cargo test` (AGENTS.md).
 
 use stw_atmosphere::lut_pass::{
-    LutPass, MULTISCATTER_LUT, MULTISCATTER_SIZE, TRANSMITTANCE_LUT, import_luts, probe_transmittance, read_lut, read_lut_layer,
+    LutPass, MULTISCATTER_LUT, MULTISCATTER_SIZE, TRANSMITTANCE_LUT, import_luts, probe_transmittance, read_lut, read_multiscatter,
     shared_state,
 };
 use stw_atmosphere::model::{Model, build_multiscatter_lut};
@@ -138,7 +138,7 @@ fn pass_skips_when_params_unchanged() {
     // Skipped frames record no dispatch.
     let t = g.drain_timings();
     let dispatches: Vec<u32> = t.iter().map(|f| f.dispatches).collect();
-    assert_eq!(dispatches, vec![2, 0, 0, 0, 2, 0], "{dispatches:?}");
+    assert_eq!(dispatches, vec![4, 0, 0, 0, 4, 0], "{dispatches:?}");
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "{errs:?}");
 }
@@ -152,10 +152,10 @@ fn multiscatter_gpu_matches_cpu() {
     g.finish(&gpu);
     let t = read_lut(&gpu, g.resources().texture(TRANSMITTANCE_LUT));
     let tex = g.resources().texture(MULTISCATTER_LUT);
-    let ms_gpu = [read_lut_layer(&gpu, tex, 0), read_lut_layer(&gpu, tex, 1)];
+    let ms_gpu = [read_multiscatter(&gpu, tex, 0), read_multiscatter(&gpu, tex, 1)];
     // CPU builder from the same (GPU) transmittance LUT, so only the MS kernel is compared.
     let [w, h] = MULTISCATTER_SIZE;
-    let (l0, l1) = build_multiscatter_lut(&p, &t, w as usize, h as usize, 8, 20);
+    let (l0, l1) = build_multiscatter_lut(&p, &t, w as usize, h as usize, stw_atmosphere::lut_pass::MULTISCATTER_DIRS as usize, stw_atmosphere::lut_pass::MULTISCATTER_STEPS as usize);
     let (mut worst, mut at) = (0.0f64, [0; 4]);
     // Both layers, each relative to its blue peak: texels in the Earth's shadow are ~0.
     for (layer, (gpu_l, cpu_l)) in ms_gpu.iter().zip([&l0, &l1]).enumerate() {

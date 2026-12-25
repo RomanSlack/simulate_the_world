@@ -134,7 +134,7 @@ pub struct Flags {
     pub forest: bool,
     pub materials: Option<stw_materials::Mode>,
     pub taa: bool,
-    /// What `stw --stand` turns on besides layers (ADR 0019): clean-summer air, measured camera
+    /// What `stw --stand` turns on besides layers (ADR 0019): the clean air of the month, measured camera
     /// response and white balance, sky visibility from the horizons, near-terrain shadows,
     /// the Valley View cloud march, the date's albedo and cumulus snapshot.
     pub valley_view: bool,
@@ -226,7 +226,7 @@ impl DiveScene {
         }
         if flags.valley_view {
             // As `stw --stand` (apps/stw/src/main.rs, build_engine).
-            engine.set_clean_summer_sky();
+            engine.set_clean_sky();
             engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
             engine.exposure.vignetting = false;
             engine.exposure.awb = true;
@@ -253,6 +253,9 @@ impl DiveScene {
             }
             if let Some(f) = &engine.flowers {
                 f.set_deterministic(false);
+            }
+            if let Some(d) = &engine.deadwood {
+                d.set_deterministic(false);
             }
         }
         engine.graph.max_frames_in_flight = frames_in_flight;
