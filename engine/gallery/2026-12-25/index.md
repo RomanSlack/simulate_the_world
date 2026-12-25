@@ -55,3 +55,5 @@
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
+- `band-10-1mm-02-rock-grains-cpu.jpg`: NOT the live engine (shader on the CPU, flat wall): rock before and after the grains of 1 to 4 mm, eye at 1, 0.5 and 0.25 m.
+- `band-10-1mm-03-rock-1m-live.jpg`: live engine, rock 1 m from the eye, old above, new below (1 to 3 cm relief and grains).

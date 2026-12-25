@@ -61,7 +61,17 @@ Roughness: `materials.albedo.a` = sqrt(0.6^2 + slope variance of the dropped oct
 
 Every test was seen failing on a wrong value (8 mutations: amplitudes +40%, lobe share 1, broken window, wrong mineral share, 15.9 for 16, other stream, lost variance, wrong unit height).
 
-Picture (the shader on the CPU, flat wall, not the live engine): `gallery/2026-12-25/band-10-1mm-02-rock-grains-cpu.jpg`. Before, the rock gets smoother the closer the eye comes; after, granite reads as granite at 1 m. No live render yet, no blind verdict.
+Picture (the shader on the CPU, flat wall, not the live engine): `gallery/2026-12-25/band-10-1mm-02-rock-grains-cpu.jpg`. Before, the rock gets smoother the closer the eye comes; after, granite reads as granite at 1 m. 
+
+**Seen in the live engine** (with band-3-1cm's relief; `gallery/2026-12-25/band-10-1mm-03-rock-1m-live.jpg`; one binary, `STW_QZ_OFF=320` against 0; build base 1e2b7bcb8 plus both lanes and the withdrawn `STW_SURVEY_FILL`, at 0):
+
+| View | Result |
+|---|---|
+| Rock 1 m from the eye (`--stand 40.6563,-111.7722,60,-40 --eye 0.8 --fov 55`) | blind critic: new, "clearly", "reads as rough broken stone", old "plastic smooth". Limits it named: relief too even over all faces, "like hammered plaster"; no visible grain colour. Mean colour within 0.2% |
+| owner-ground | blind critic: tie; there is no bare rock in that view |
+| vv014 | 2.1% of pixels differ by more than 2 of 255; two runs of the same setting differ in 2.8% |
+
+Most of the visible gain on this quartzite is the 1 to 3 cm relief: rms difference to the old picture 6.7 of 255 with it alone, 7.9 with the grains too. The grains' own gain should show closer up and on granite; neither has been rendered. `geology.material`: 0.54 to 0.81 ms at 1 m, 0.02 ms unchanged in owner-ground (shared GPU, RTX PRO 4500, indicative only).
 
 The hook compiles in the merged `rock.slang` (`rock_material_main` 384 to 391 KB of SPIR-V) and, placed at the same line, in `terrain-b`'s version.
 
@@ -77,7 +87,7 @@ The hook compiles in the merged `rock.slang` (`rock_material_main` 384 to 391 KB
 
 ## Not done
 
-Cost on a GPU is not measured. By count, per pixel: 8 cells (16 `pcg3d`, 8 `exp`) from 1.8 to 0.9 m, 16 to 0.45 m, 24 closer; nothing beyond 1.8 m. The six block levels take 48. Cleavage flashes (single feldspar faces that light up) need a roughness per pixel in the resolve. No quartzite, limestone or argillite surface has been measured at this scale here.
+The cost on a GPU is only indicative (0.27 ms for both lanes at 1 m, see above). By count, per pixel: 8 cells (16 `pcg3d`, 8 `exp`) from 1.8 to 0.9 m, 16 to 0.45 m, 24 closer; nothing beyond 1.8 m. The six block levels take 48. Cleavage flashes (single feldspar faces that light up) need a roughness per pixel in the resolve. No quartzite, limestone or argillite surface has been measured at this scale here.
 
 ## Sources
 
