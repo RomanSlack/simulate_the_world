@@ -104,12 +104,13 @@ float threads(float2 q, float gap)
     float2 a = field(1u, float3(q, 0.0), 0.0);
     float2 b = field(2u, float3(q, 0.0), 0.0);
     float2 c = field(2u, float3(q * 4.7, 0.0), 0.0);
-    return exp(2.4 * a.x * saturate(1.6 - gap / 700.0) + 2.6 * b.y * saturate(1.6 - gap / 220.0) + 2.0 * c.x * saturate(1.6 - gap / 60.0));
+    return exp(1.5 * a.x * saturate(1.6 - gap / 400.0) + 1.7 * b.y * saturate(1.6 - gap / 120.0) + 1.4 * c.x * saturate(1.6 - gap / 30.0));
 }
 
 // Rain extinction averaged over one march step. `along` is the step on the map,
-// `sink` its change of altitude, `here` the sky map at this point.
-float rain_at(float3 l, float4 g, float4 here, float2 along, float sink)
+// `sink` its change of altitude, `n` where in the step this point lies, `here`
+// the sky map at this point.
+float rain_at(float3 l, float4 g, float4 here, float2 along, float sink, float n)
 {
     float fallen = here.y - l.z;
     if (af.haze.z <= 0.0 || fallen <= -350.0) return 0.0;
@@ -125,14 +126,15 @@ float rain_at(float3 l, float4 g, float4 here, float2 along, float sink)
     float gap = length(lean) / 4.0;
     float t = 0.0;
     [unroll] for (int i = 0; i < 4; i++)
-        t += threads(q + lean * ((float(i) - 1.5) / 4.0), gap) / 4.0;
+        t += threads(q + lean * ((float(i) + n) / 4.0 - n), gap) / 4.0;
     float core = src * src * t;
     // Light rain evaporates before it lands. Heavy cores reach the ground.
-    float reach = lerp(0.35, 1.8, smoothstep(0.04, 0.5, core));
-    float left = 1.0 - smoothstep(0.5 * reach, reach, max(fallen, 0.0) / max(here.y - g.x, 200.0));
+    float reach = lerp(0.45, 2.2, smoothstep(0.02, 0.5, src * src * lerp(1.0, t, 0.5)));
+    float drop = max(fallen, 0.0) / (max(here.y - g.x, 200.0) * reach);
+    float left = exp(-2.0 * drop * drop);
     // Melting snow makes the shaft densest where it hangs from the cloud. It
     // starts inside the cloud, whose visible base is ragged.
-    float top = smoothstep(-350.0, -50.0, fallen) * (1.0 + 1.2 * exp(-max(fallen, 0.0) / 350.0));
+    float top = smoothstep(-350.0, 100.0, fallen) * (1.0 + 1.2 * exp(-max(fallen, 0.0) / 350.0));
     return af.haze.z * core * left * top * 0.0006;
 }
 
@@ -177,7 +179,7 @@ void air_main(uint3 id : SV_DispatchThreadID)
     // From above a deck, the cloud below the eye hides the air under it.
     float veil = 1.0;
     float prev = first;
-    // Path through weather so far, and the sunlit part of it.
+    // Path through weather so far, and the part of it outside terrain shadow.
     float2 path = 0.0;
     for (uint i = 0u; i < STEPS; i++)
     {
@@ -195,7 +197,7 @@ void air_main(uint3 id : SV_DispatchThreadID)
         {
             float4 g = ground.SampleLevel(lin, map_uv(l.xy), 0.0);
             float4 above = sky_map.SampleLevel(lin, map_uv(l.xy), 0.0);
-            float wet = rain_at(l, g, above, level * dt, rise * dt) * edge;
+            float wet = rain_at(l, g, above, level * dt, rise * dt, n) * edge;
             float still = still_air(l, g) * edge;
             float k = wet + still;
             if (k > 1e-8)
@@ -205,16 +207,20 @@ void air_main(uint3 id : SV_DispatchThreadID)
                 float2 toward = float2(dot(af.sun.xyz, af.east.xyz), dot(af.sun.xyz, af.north.xyz));
                 float2 cq = l.xy + toward * max(above.y + 500.0 - l.z, 0.0) / max(af.sun.w, 0.06);
                 float shade = sky_map.SampleLevel(lin, map_uv(cq), 0.0).x;
-                float sunlit = lit * (l.z < above.y + 500.0 ? exp(-min(shade, 60.0) * 0.55) : 1.0);
+                if (l.z >= above.y + 500.0) shade = 0.0;
+                float sunlit = lit * exp(-min(shade, 60.0) * 0.55);
+                // Cloud passes most of what it takes from the beam on as diffuse light:
+                // two streams, conservative scattering, asymmetry 0.85.
+                float passed = lit * max(1.0 / (1.0 + 0.11 * shade), exp(-min(shade, 60.0) * 0.55));
                 float open = lerp(0.42, 1.0, exp(-0.02 * above.x));
                 float3 fill = af.sky.rgb * (0.62 * open / 3.14159265)
-                            + af.beam.rgb * (sunlit * max(af.sun.w, 0.0) * 0.42 / 3.14159265);
+                            + af.beam.rgb * (passed * max(af.sun.w, 0.0) * 0.42 / 3.14159265);
                 float3 j = fill + af.beam.rgb * sunlit * lerp(phase_rain, phase_fog, still / k);
                 float3 apl, apt;
                 ap_froxel(uv, t * 0.001, apl, apt);
-                // The froxels know no ridges. Clear air in shadow keeps only sky light,
+                // The froxels know no ridges. Clear air in their shadow keeps only sky light,
                 // or a sun behind a mountain shines through it.
-                path += dt * float2(1.0, sunlit);
+                path += dt * float2(1.0, lit);
                 apl *= lerp(0.3, 1.0, path.y / max(path.x, 1e-3));
                 if (af.up.w > above.y && l.z < above.y)
                 {
