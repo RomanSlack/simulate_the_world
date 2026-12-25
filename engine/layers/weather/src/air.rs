@@ -24,6 +24,9 @@ const SKY_N: u32 = 256;
 /// The map follows the camera in steps of this many degrees.
 const ANCHOR_DEG: f64 = 0.125;
 const NOISE_N: usize = 64;
+/// The local air fades out between these camera heights (m above the ellipsoid).
+const FADE_M: f64 = 18_000.;
+const TOP_M: f64 = 30_000.;
 /// Metres per noise volume. The volume holds four cells of its broadest octave.
 const PERIOD_M: [f64; 3] = [9600., 2700., 760.];
 /// Drift of each noise period, east and north, m/s. Constant, so the pattern is
@@ -388,9 +391,13 @@ impl LocalAir {
         let (lat, lon, h) = ecef_to_geodetic(f.camera);
         let snap = |x: f64| (x.to_degrees() / ANCHOR_DEG).round() * ANCHOR_DEG;
         let want = (snap(lat), snap(lon));
-        let n = f.now;
+        let mut n = f.now;
+        // Gone before the pass stops: a cut at 30 km took the valley fog away in one frame.
+        let near = (((TOP_M - h) / (TOP_M - FADE_M)).clamp(0., 1.)) as f32;
+        let near = near * near * (3. - 2. * near);
+        (n.fog, n.haze, n.mist, n.rain) = (n.fog * near, n.haze * near, n.mist * near, n.rain * near);
         let rain = if f.cloud_tau > n.threshold { n.rain } else { 0. };
-        s.active = h < 30_000. && (n.fog > 0. || n.haze > 0. || n.mist > 0. || rain > 0.);
+        s.active = h < TOP_M && (n.fog > 0. || n.haze > 0. || n.mist > 0. || rain > 0.);
         if !s.active {
             return;
         }
