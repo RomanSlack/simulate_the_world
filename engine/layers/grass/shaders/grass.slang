@@ -1336,6 +1336,8 @@ BladeOut vs_b2(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { 
 [shader("vertex")]
 BladeOut vs_b3(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { return blade_vertex(3u, vid, inst); }
 
+#include "../../materials/shaders/include/foliage.slang"
+
 // Diffuse Lambert cylinder seen across its axis: mean of max(n.l, 0) over the visible half,
 // weighted by n.v, for light and view at azimuth difference alpha around the axis:
 // ((pi - alpha) cos alpha + sin alpha) / 4 (pi/4 when they coincide, 0 when opposite).
@@ -1344,66 +1346,41 @@ float cyl_lambert(float alpha)
     return ((PI - alpha) * cos(alpha) + sin(alpha)) * 0.25;
 }
 
-// GGX specular of the leaf cuticle (alpha 0.35, n 1.5: F0 0.04; S8's hero blade).
-float cuticle_spec(float3 n, float3 v, float3 L)
-{
-    float3 h = normalize(v + L);
-    float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 1e-3), nl = max(dot(n, L), 0.0);
-    float a2 = 0.35 * 0.35;
-    float dd = nh * nh * (a2 - 1.0) + 1.0;
-    float D = a2 / (PI * dd * dd);
-    float k = 0.35 * 0.5;
-    float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
-    float F = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
-    // radiance per irradiance is D G F / (4 n.l n.v); times n.l, and times pi for terrain's
-    // shade units (diffuse R n.l stands for R / pi)
-    return PI * D * G * F / (4.0 * nv);
-}
-
-// One leaf or culm element in terrain's forward-shade units: S (direct weight) times the
-// element's response plus K (sky weight) times its sky response. n: ribbon normal (either
-// side), t: axis, v: to the eye, R reflectance, T transmittance scale, round: cylinder.
-float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun, float vis_sky, bool round)
+// One leaf or culm element in terrain's forward-shade units, light between blades from
+// materials/foliage.slang. n: ribbon normal (either side), t: axis, v: to the eye, R reflectance
+// without gloss, T transmittance scale, vis_sun and vis_sky: what the tuft lets through to it,
+// round: cylinder. direct_part: all sunlight, straight and bounced (grass.surface's direct share).
+float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun, float vis_sky, bool round, out float3 direct_part)
 {
     float3 L = normalize(fr.sun.xyz);
     float3 up = fr.basis_u.xyz;
     float3 Tc = R * T * float3(0.9, 1.25, 0.6); // transmitted light is greener
+    float ts = -log(clamp(vis_sun, 0.02, 1.0)), tau = -0.5 * log(clamp(vis_sky, 0.02, 1.0));
     float3 direct;
-    float3 sky;
+    float nu = 0.0;
     if (round)
     {
+        Tc *= 0.3;
         float tl = dot(t, L), tv = dot(t, v);
         float sl = sqrt(max(1.0 - tl * tl, 0.0));
         float3 lp = L - t * tl, vp = v - t * tv;
         float c = dot(lp, vp) / max(length(lp) * length(vp), 1e-6);
         float alpha = acos(clamp(c, -1.0, 1.0));
-        direct = R * (sl * cyl_lambert(alpha)) + Tc * (0.3 * sl * cyl_lambert(PI - alpha));
-        float tu = abs(dot(t, up));
-        sky = R * (0.55 + 0.15 * tu) + Tc * 0.1;
+        direct = R * (sl * cyl_lambert(alpha)) + Tc * (sl * cyl_lambert(PI - alpha));
     }
     else
     {
         if (dot(n, v) < 0.0)
             n = -n;
-        float ndl = dot(n, L);
         // At grazing angles a folded blade exposes both sides within
         // the pixel. Approach the same response from either side.
         float face = smoothstep(.0,.28,abs(dot(n,v)));
-        float3 diffuse = ndl > 0.0 ? R : Tc;
-        direct = lerp(.5*(R + Tc), diffuse, face) * abs(ndl);
-        if (ndl > 0.0) direct += face * cuticle_spec(n, v, L);
-        float nu = dot(n, up) * face;
-        sky = R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu);
+        direct = lerp(.5 * (R + Tc) * abs(dot(n, L)), fol_leaf(n, L, v, R, Tc, 0.35), face);
+        nu = dot(n, up) * face;
     }
-    return fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky;
-}
-
-// Same, also returning the direct-sun part (for grass.surface's direct share).
-float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun, float vis_sky, bool round, out float3 direct_part)
-{
-    float3 total = leaf_shade(n, t, v, R, T, vis_sun, vis_sky, round);
-    direct_part = total - leaf_shade(n, t, v, R, T, 0.0, vis_sky, round);
-    return total;
+    float3 w = R + Tc;
+    direct_part = fr.sun_w.rgb * (vis_sun * direct + w * fol_fill_sun(w, tau, ts));
+    return direct_part + fr.sky_w.rgb * fol_sky(R, Tc, nu, tau, 0.0);
 }
 
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
@@ -1596,14 +1573,10 @@ GrassTargets blade_fs(BladeOut i)
         float3 through = refl * float3(.34,.52,.19);
         float3 sun = lerp(.5*(refl+through)*abs(nl),
                           (refl+wax)*max(nl,.0) + through*max(-nl,.0), face);
-        dp = sun * fr.sun_w.rgb * lerp(.13,1.0,smoothstep(.08,.88,hf));
-        // Thin foliage receives sky through the reverse face as well.
-        // Integrate both projected hemispheres before shadowing the beam.
-        float upper = .5 + .5*dot(n,fr.basis_u.xyz)*face;
-        float3 transmitted = refl * float3(.48,.67,.31);
-        float3 sky = lerp(transmitted, refl, upper);
-        sky += .16 * lerp(refl, transmitted, upper);
-        lit = dp + sky * fr.sky_w.rgb * lerp(.58,1.0,sqrt(hf));
+        float vis = lerp(.13,1.0,smoothstep(.08,.88,hf)), tau = -.5*log(lerp(.58,1.0,sqrt(hf)));
+        float3 w = refl + through;
+        dp = fr.sun_w.rgb * (sun * vis + w * fol_fill_sun(w, tau, -log(vis)));
+        lit = dp + fr.sky_w.rgb * fol_sky(refl, through, dot(n,fr.basis_u.xyz)*face, tau, 0.0);
     }
     else
     {
@@ -1831,7 +1804,7 @@ float4 canopy_main(FsIn i, out float share)
     float3 L = normalize(fr.sun.xyz);
     float b = explicit_weight(dh);
 
-    // Mean shade of the visible clump surface: leaf_shade (the blades' own function)
+    // Mean shade of the visible clump surface: leaf_shade2 (the blades' own function)
     // averaged over leaf azimuths and the profile's lean, at the heights a view at this
     // zenith sees (grazing views see the upper part of the tufts).
     float hv = lerp(0.45, 0.75, saturate(tan_v / 4.0));
