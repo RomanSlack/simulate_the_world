@@ -54,6 +54,18 @@ On in the live app by default (`STW_TALUS=0` turns it off). Separate from the gr
 
 Review poses: `tools/boulder_views.sh`. Cover map: `cargo run -p stw-terrain-micro --bin talus-survey`.
 
+## Bedrock as geometry (`terrain_micro.outcrop`, ADR 0177, Proposed, `STW_OUTCROP=1`)
+
+`src/outcrop.rs` cuts the terrain's bare rock into the closed solids between its beds and two joint
+sets (cells of 12, 3 and 0.8 m, hashed by integer number, so neighbours share their planes).
+`src/outcrop_pass.rs` makes tiles on three worker threads, keeps them in 4,096 pages and draws them
+into terrain's colour, normal and depth and into the loose rock's sun map. `STW_OUTCROP_LOG=1`
+prints tiles, blocks, triangles and the state of the pool. Views with and without:
+`tools/outcrop_views.sh`. Tests: `cargo test -p stw-terrain-micro --lib outcrop`.
+
+Open: beyond the loose rock's sun map (40 m at eye level) blocks cast no shadow, plants and trees
+stand up to 1.5 m inside blocks, detail changes without a fade.
+
 ## Scale consistency (AGENTS.md rule 4)
 
 The tables in `src/tables.rs` are measured from the same grain function the GPU evaluates (CPU twin `src/ground.rs`: `point_sample`, `grain_normal`, `sun_visibility`, which repeats the GPU's shadow march step for step), on 4,096 shared sample points (common random numbers), one row per level (15 for the talus recipe). Built in about 0.3 s at startup.
