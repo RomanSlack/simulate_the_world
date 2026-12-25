@@ -52,7 +52,7 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | bundle-sky-f | 73a355b18, 31fa72613 | hand merges right; the second commit repairs the sun on land mirrored in lakes. No clouds lane, goldenhour or agree-rock in it |
 | mx-build | a267764bc | FAULT: aspen groves on by default (`ecology/src/clones.rs:22`), against lead 4's decision of 00:54. The clouds revert 24850d018 took nothing else with it |
 | mx-build | d1ce7c85c | the fault is repaired (584a02bb5) |
-| mx-next-all, col-herbs, col-shrubs, col-trees | 86b057a0d and others | the same aspen fault, not repaired there; not to ship |
+| mx-next-all, col-herbs, col-shrubs, col-trees | 86b057a0d and others | the same aspen fault; repaired in the three col stacks by 01:27, still in mx-next-all, which is not to ship |
 | bundle-fixes | 5224e7812 | clean by itself; `STW_TAA_DIRECT` is new |
 | bundle-green-4 | 23adf0028 | clean, aspen off |
 | train-foliage-f9b | 4361d187b | clean, `STW_DEADWOOD` is new |
@@ -85,6 +85,15 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 - mx-build with bundle-sky-f: only those two read lists. Texture bindings do not collide (season 10 and 11, one-light 12).
 - S7 or bundle-sky-f with bundle-fixes: `camera-optics` whole from mx-build, not by the recipe of 00:26 in `merge/conflicts.md`. `engine.rs` from `let geology` to the end of `let shrubs` from mx-build: its `season_field` still stops on damaged data, the tip's `.ok()` hides that error.
 - The note that mx-next-all could mix in old glare does not hold: the line stands inside `if (P.dims.z == 0u)` (`optics.slang:622`).
+
+### The state at the end: 20bc0de61
+
+- Compared with 521029e00 (the tip of round 1): 13 passes, no flag gone, 15 new ones, all defaults as decided (aspen groves, sage, rivers, local light and viewing camera off; `wb_keep: 0.7`). Only `apps/stw/shaders/terrain_shade.slang` is deleted, its function lives in `one_light.slang`.
+- For S7, bundle-sky-f, bundle-green-4, bundle-fixes, slopes, audit-lighting, one-light, camera-wb and night 3cee8890e, every line of theirs that is missing in `20bc0de61` was looked up. Each one was replaced by a newer version of its own lane or by a repair read above. No approved line is lost.
+- Merge 3b49e1038 took `canopy_plants` and the meltwater block out of `app.slang`. Both are back in the tip (lines 172, 1208 and 1274 to 1281).
+- The eight foliage merges that round 1 had read only in part were read for `apps/stw`: right, apart from 3b49e1038, see above.
+- bundle-snow-2, audit-geodesy, the air lanes, the clouds lanes, goldenhour and `mx-next-all` are not in this tip. `mx-next-all` still plants aspen groves by default; `col-herbs`, `col-shrubs` and `col-trees` have been repaired since.
+- Known limit: this is reading. A clash that leaves no trace in the text shows only in a build, a test or a picture.
 
 ## All merges checked
 
@@ -135,7 +144,7 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | 843b372bd | 24 22:01 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/flowers | clean |
 | 62e4a6b70 | 24 22:07 | Merge foliage train F1 (0c9b04fd) as the base for plant shadows | clean |
 | 3913a276e | 24 22:07 | Merge swarm/valley-trees a37f6883 (far broadleaf shadow rings) | clean |
-| 718ea963f | 24 22:07 | Merge swarm/shrubs aebfb915 (approved, near shrubs cast into the trees' sun map) | by hand, in part: app.slang |
+| 718ea963f | 24 22:07 | Merge swarm/shrubs aebfb915 (approved, near shrubs cast into the trees' sun map) | by hand, kept (app read in round 2): app.slang |
 | 7c15b00a3 | 24 22:07 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/wetland | clean |
 | ef764ceed | 24 22:10 | Merge remote-tracking branch 'origin/swarm/audit-water' into swarm/water-snow | clean |
 | 9629eb109 | 24 22:14 | Merge remote-tracking branch 'origin/audit-plants/conifer-near' into swarm/conifer-near | clean |
@@ -161,7 +170,7 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | 20e468fda | 24 22:36 | Merge origin/swarm/2026-12-25 into swarm/valley-floor | by hand, kept: app.slang |
 | 0dfa6322e | 24 22:36 | Merge remote-tracking branch 'origin/swarm/alpine' into swarm/view-lake; alpine: straight join | clean |
 | 0db7b56ad | 24 22:36 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/view-lake | by hand, kept: build.rs |
-| 7e14536d9 | 24 22:37 | Merge origin/swarm/2026-12-25 into swarm/plant-shadows | by hand, in part: app.slang |
+| 7e14536d9 | 24 22:37 | Merge origin/swarm/2026-12-25 into swarm/plant-shadows | by hand, kept (app read in round 2): app.slang |
 | 128271af8 | 24 22:37 | Merge origin/swarm/2026-12-25 into swarm/aspen (grass colours kept, brome and uncured forest g | clean |
 | 62d0ef551 | 24 22:37 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/goldenhour | clean |
 | 8c0f604f5 | 24 22:38 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/grass | clean |
@@ -194,7 +203,7 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | 47dee3b95 | 24 22:50 | Merge remote-tracking branch 'origin/swarm/water-snow' into swarm/scout-snowwater | clean |
 | 85f191e0d | 24 22:51 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/view-lake | clean |
 | 87476220c | 24 22:51 | Merge remote-tracking branch 'origin/swarm/alpine' into swarm/view-lake | clean |
-| 5f6802ce5 | 24 22:53 | Merge origin/swarm/2026-12-25 into swarm/autumn | by hand, in part: app.slang |
+| 5f6802ce5 | 24 22:53 | Merge origin/swarm/2026-12-25 into swarm/autumn | by hand, kept (app read in round 2): app.slang |
 | b21da497c | 24 22:53 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/scout-streaming | clean |
 | 1fe55742c | 24 22:53 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/conifer-b | clean |
 | 1643311e3 | 24 22:55 | Merge origin/swarm/2026-12-25 into swarm/scout-skylight | clean |
@@ -237,13 +246,13 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | b873cc370 | 24 23:06 | Merge origin/swarm/2026-12-25 into swarm/gi (gallery index only) | clean |
 | 3fda5201e | 24 23:06 | Merge origin/swarm/2026-12-25 into swarm/shrubs | clean |
 | 994586d01 | 24 23:07 | Merge origin/swarm/2026-12-25 (conifer train) into swarm/conifer-b | clean |
-| 5353ac374 | 24 23:07 | Merge swarm/aspen (2aaa59b9): one autumn for every broadleaf, clone traits move autumn.slang's | by hand, in part: app.slang, engine.rs |
+| 5353ac374 | 24 23:07 | Merge swarm/aspen (2aaa59b9): one autumn for every broadleaf, clone traits move autumn.slang's | by hand, kept (app read in round 2): app.slang, engine.rs |
 | 373129004 | 24 23:09 | Merge swarm/shrubs (a2d7b620) into swarm/plant-shadows | clean |
 | d15f67cbb | 24 23:09 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/one-light | clean |
 | c4cb73e5e | 24 23:10 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/camera | clean |
 | af40886e5 | 24 23:10 | Merge the sky train s5 into swarm/perf | clean |
-| 31a776ac6 | 24 23:11 | Merge swarm/shrubs (a2d7b620): autumn on the clone crowns and near leaves; rabbitbrush flowers | by hand, in part: engine.rs |
-| fed44060f | 24 23:11 | Merge swarm/conifer-near (b8c872e7) into swarm/plant-shadows; its twigs cast into the fine sun | by hand, in part: engine.rs |
+| 31a776ac6 | 24 23:11 | Merge swarm/shrubs (a2d7b620): autumn on the clone crowns and near leaves; rabbitbrush flowers | by hand, kept (app read in round 2): engine.rs |
+| fed44060f | 24 23:11 | Merge swarm/conifer-near (b8c872e7) into swarm/plant-shadows; its twigs cast into the fine sun | by hand, kept (app read in round 2): engine.rs |
 | 89bcd4cba | 24 23:12 | Merge origin/swarm/2026-12-25 into swarm/conifer-a | clean |
 | 9a4456e6d | 24 23:14 | Merge origin/swarm/2026-12-25 (conifer and terrain trains) into swarm/wind | clean |
 | 2f4d9511d | 24 23:14 | Merge origin/swarm/2026-12-25 into swarm/motion | clean |
@@ -321,7 +330,7 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | ee25efabc | 24 23:41 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/sky-four-bands | clean |
 | 95e75fdfc | 24 23:41 | Merge origin/swarm/2026-12-25 into swarm/clouds | clean |
 | 6a27236f5 | 24 23:41 | Merge origin/swarm/clouds (cb32ec81) into swarm/clouds-b2: first lane's method is the before i | clean |
-| 0e00dc748 | 24 23:42 | Merge origin/swarm/2026-12-25: autumn on the shared wind field and the merged shrubs and aspen | by hand, in part: engine.rs |
+| 0e00dc748 | 24 23:42 | Merge origin/swarm/2026-12-25: autumn on the shared wind field and the merged shrubs and aspen | by hand, kept (app read in round 2): engine.rs |
 | 518f6ec46 | 24 23:43 | Merge origin/swarm/2026-12-25 into swarm/alpine; alpine: grids of all anchors share one planet | by hand, kept: alpine.rs, engine.rs |
 | 7f36c81b3 | 24 23:44 | Merge swarm/int-perf-grid (e37bf808) into terrain train T6 | clean |
 | 29041e098 | 24 23:44 | Merge swarm/flowers (43c07f4f) into the foliage train | clean |
