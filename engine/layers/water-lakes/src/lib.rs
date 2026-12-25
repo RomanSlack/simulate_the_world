@@ -127,6 +127,15 @@ impl LakeBody {
         let base = self.grid.as_ref().map_or(self.level_m, |g| g.at(lat, lon));
         base + self.monthly_anomaly_m[(month.clamp(1, 12) - 1) as usize]
     }
+
+    /// Ground `depth_m` under the level that is not lake bed but the slope below a tarn's
+    /// outlet. The lidar surface of a tarn is its water on the survey day, so real bed never
+    /// lies far under the surveyed level. Tarns are the bodies with a steep synthesized bed
+    /// (Utah Lake's flat one may lie deeper). Twin of the discard in `lakes.slang`.
+    pub fn is_spill(&self, depth_m: f64, month: u32) -> bool {
+        let anomaly = self.monthly_anomaly_m[(month.clamp(1, 12) - 1) as usize];
+        self.grid.is_none() && self.bed_slope > 0.05 && depth_m > anomaly.max(0.0) + 0.35
+    }
 }
 
 /// The water raster of one region (lat/lon, `step_deg` texels, rows north to south).
@@ -272,7 +281,7 @@ impl Lakes {
         let k = y * r.cols + x;
         let b = r.body(r.body[k])?;
         let s = b.surface_h(lat, lon, month);
-        if bed_h >= s {
+        if bed_h >= s || b.is_spill(s - bed_h, month) {
             return None;
         }
         let shore_m = (-(r.shore[k] as f64) * r.shore_unit_m).max(0.0);
