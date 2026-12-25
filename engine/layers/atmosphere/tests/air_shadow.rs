@@ -141,6 +141,7 @@ fn gpu_pass_vs_cpu() {
         cloud: None,
         terrain: Some(TerrainPlace { map, strength: 1.0, zero_m: 0.0, edge_m: 5.0 }),
         upload: Some(vec![[top, 0]; (TERRAIN_SHADE_SIZE * TERRAIN_SHADE_SIZE) as usize]),
+        ..Default::default()
     };
     let cloud = AirShade { cloud: Some((map, [20_000.0, 21_000.0])), ..Default::default() };
     for (name, air, ceiling) in [("none", AirShade::default(), -1.0), ("terrain to 500 m", shade, 500.0), ("cloud over all", cloud, 20_000.0)] {

@@ -159,6 +159,9 @@ pub struct AirShade {
     pub terrain: Option<TerrainPlace>,
     /// New texels for the terrain map (f16 bits: shadow top in m, distance in km), taken by the pass.
     pub upload: Option<Vec<[u16; 2]>>,
+    /// Closed cloud deck: its diffuse light scattered into the view per sunlight scattered
+    /// (E_sky (1 + ground albedo) / (2 pi E_sun), per channel, 1/sr), and how closed it is (0 to 1).
+    pub deck: [f64; 4],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -525,6 +528,7 @@ pub const TERRAIN_SHADE_SIZE: u32 = 512;
 struct AirShadowGpu {
     cloud: [[f32; 4]; 3],
     shade: [[f32; 4]; 3],
+    deck: [f32; 4],
 }
 
 /// Pass `atmosphere.air_shadow` (ADR 0305): fills `atmosphere.air_deficit` when
@@ -594,7 +598,7 @@ impl Pass for AirShadowPass {
             let k = a / (2.0 * m.half_m);
             [k.x as f32, k.y as f32, k.z as f32, (0.5 - m.centre.dot(k)) as f32]
         };
-        let mut f = AirShadowGpu { cloud: [[0.0; 4]; 3], shade: [[0.0; 4]; 3] };
+        let mut f = AirShadowGpu { cloud: [[0.0; 4]; 3], shade: [[0.0; 4]; 3], deck: st.air.deck.map(|x| x as f32) };
         if let Some((m, [base, top])) = &st.air.cloud {
             f.cloud = [axis(m, m.axis_u), axis(m, m.axis_v), [1.0, *base as f32, top.max(base + 1.0) as f32, 0.0]];
         }

@@ -21,6 +21,7 @@ struct AirShadowFrame
     float4 shade_u;  // terrain shade map, as the cloud map
     float4 shade_v;
     float4 shade;    // x: strength (0 = off); y: map height 0 (m above the atmosphere's ground); z: smallest half width of the edge (m)
+    float4 deck;     // rgb: light of a closed deck scattered per sunlight scattered (1/sr), w: how closed it is (0 to 1)
 };
 
 [[vk::binding(18, 0)]] ConstantBuffer<AirShadowFrame> asf;
@@ -70,28 +71,44 @@ void air_shadow_main(uint3 id : SV_DispatchThreadID)
     float3 ray = float3(0.0, 0.0, 0.0);
     float3 mie = float3(0.0, 0.0, 0.0);
     float3 m_prev = float3(0.0, 0.0, 0.0);
+    float3 l_prev = float3(0.0, 0.0, 0.0);
     float t_prev = 0.0;
     for (uint k = 0; k < uint(AIR_SLICES); k++)
     {
         float f = (float(k) + 1.0) / AP_SLICES;
         float t = AP_RANGE_KM * f * f;
         float vis = 0.0;
+        float open = 0.0;
         for (uint s = 0; s < AIR_SUB; s++)
         {
             float ts = lerp(t_prev, t, (float(s) + 0.5) / float(AIR_SUB));
             float z = height_from_rho2(atmo, rho2_along(atmo, h, r_mu, ts)) * 1000.0;
             float3 p = dir * (ts * 1000.0);
-            vis += cloud_visibility(p, z) * terrain_visibility(p, z);
+            float c = cloud_visibility(p, z);
+            open += c;
+            vis += c * terrain_visibility(p, z);
         }
         float shade = 1.0 - vis / float(AIR_SUB);
         float3 m = atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, (AP_SLICES + float(k) + 0.5) / (2.0 * AP_SLICES)), 0.0).rgb;
-        float3 dm = max(m - m_prev, float3(0.0, 0.0, 0.0)) * shade;
+        float3 full = max(m - m_prev, float3(0.0, 0.0, 0.0));
+        float3 dm = full * shade;
         m_prev = m;
         // Air scatters the same light in the ratio of the two scattering coefficients.
         Medium med = sample_medium(atmo, height_from_rho2(atmo, rho2_along(atmo, h, r_mu, 0.5 * (t_prev + t))));
         t_prev = t;
         mie += dm;
-        ray += dm * med.sca_ray / max(med.sca_mie, float3(1e-9, 1e-9, 1e-9)) * ph_r;
+        float3 ratio = med.sca_ray / max(med.sca_mie, float3(1e-9, 1e-9, 1e-9));
+        ray += dm * ratio * ph_r;
+        // Under a closed deck the rest is not lit by a clear blue sky either: take that light
+        // out too (what the first block holds besides the sunlight scattered by air) and put
+        // the diffuse light of the deck and the ground in.
+        float w_deck = asf.deck.w * (1.0 - open / float(AIR_SUB));
+        if (asf.deck.w > 0.0)
+        {
+            float3 l = atmo_ap_inscatter.SampleLevel(atmo_sampler, float3(uv, (float(k) + 0.5) / (2.0 * AP_SLICES)), 0.0).rgb;
+            ray += w_deck * (max(l - l_prev - full * ratio * ph_r, float3(0.0, 0.0, 0.0)) - full * (1.0 + ratio) * asf.deck.rgb);
+            l_prev = l;
+        }
         air_out.Store(uint3(id.xy, k), float4(ray, 1.0));
         air_out.Store(uint3(id.xy, k + uint(AIR_SLICES)), float4(mie, 1.0));
     }
