@@ -8,12 +8,14 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DVec3, Mat4};
+use glam::{DMat3, DVec3, Mat4};
 use stw_ecology::{CommunityField, gpu::GpuField};
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
+use crate::map::{BLOCK, GpuMap, MAP_N};
+use crate::near::NearPlacement;
 use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, anchored_crowns, cover_from_ndvi, CLOSED_COVER, is_needle, unmix_cover, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
@@ -64,6 +66,12 @@ struct StandFrame {
     plant_snow: [f32; 4],
     crown_sway: [f32; 4],
     crown_gust: [[f32; 4]; 2],
+    map_o: [f32; 4],
+    map_axes: [[f32; 4]; 3],
+    map_i: [f32; 8],
+    map_j: [f32; 8],
+    map_rho: [f32; 4],
+    map_tau: [f32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -98,7 +106,9 @@ struct Shared {
     pipeline: wgpu::ComputePipeline,
     uniforms: wgpu::Buffer,
     forms: wgpu::Buffer,
-    cells: wgpu::Buffer,
+    /// The tree map drawn and the one being filled; `front` is the index drawn.
+    trees: [wgpu::Buffer; 2],
+    front: std::cell::Cell<usize>,
     eco: Vec<wgpu::Buffer>,
     /// `geology.rock` is read (`--rock`); else a 1 x 1 texture with w 0 stands in.
     rock: Option<[[f32; 4]; 9]>,
@@ -111,7 +121,7 @@ struct Shared {
 
 /// The near placement trees-broadleaf draws from this frame on: (centre lat deg, lon deg,
 /// radius m, crown cells). Written by [`handover_applied`]'s callback, taken by
-/// [`Stand::set_frame`].
+/// the app's forest floor (`duff.rs`).
 pub type HandoverSlot = Arc<Mutex<Option<(f64, f64, f64, Vec<[i32; 3]>)>>>;
 
 /// trees-broadleaf's applied-placement callback (ADR 0026) feeding `slot`: crown cells from
@@ -142,15 +152,34 @@ pub struct Stand {
     /// Clump edge half-width ([`EDGE_HALF_WIDTH`], `STW_STAND_EDGE` overrides).
     edge: f32,
     instances: bool,
-    /// The near conifers' applied placement (trees-conifer-0020): inside the handover's outer
-    /// distance the stand keeps exactly these crowns (rule 3: the existence decision is the
-    /// CPU's, made once from data at the crown, not from per-pixel screen statistics).
-    pub handover: Option<HandoverSlot>,
-    /// Centre (lat, lon radians) and radius (m) of the uploaded crown table.
-    table: Option<(f64, f64, f64)>,
+    /// The tree map (ADR 0090): its source, the one drawn, and one being built.
+    pub placement: Option<Arc<NearPlacement>>,
+    map: Option<MapFrame>,
+    building: Option<(u64, std::sync::mpsc::Receiver<GpuMap>)>,
+    /// A finished map on its way to the GPU, and the words already there.
+    uploading: Option<(GpuMap, usize)>,
+    frame: u64,
     /// The forms table as uploaded ([`Stand::leave_to`] edits it).
     forms_cpu: Vec<[f32; 4]>,
+    /// Reflectance of the mapped trees' crowns: the mixed-conifer community's.
+    needle_rho: [f32; 3],
 }
+
+/// Frame of the uploaded tree map.
+struct MapFrame {
+    anchor: DVec3,
+    enu: DMat3,
+    h0: f64,
+    cell_i: [f32; 6],
+    cell_j: [f32; 6],
+}
+
+/// The map is rebuilt around the camera when it has moved this far from the map's middle (m),
+/// taken from its thread this many frames later (a fixed count, so a replay repeats) and
+/// uploaded over [`MAP_UPLOAD_FRAMES`] (53 MB in one frame would be a hitch).
+const MAP_SHIFT_M: f64 = 700.0;
+const MAP_AFTER_FRAMES: u64 = 480;
+const MAP_UPLOAD_FRAMES: usize = 50;
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
     let b = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -170,7 +199,15 @@ pub const FORM_STRIDE: usize = 4 + COVER_TABLE_N / 4;
 /// instances draw a crown whose handover hash u is under f(d), f rising from 0 at the outer
 /// distance to 1 at the inner one; the stand draws the rest. `STW_CONIFER_HANDOVER=outer,inner`
 /// overrides (A/B and the mask measurement).
-pub const HANDOVER_M: [f64; 2] = [1_000.0, 800.0];
+///
+/// Nearer than ADR 0026's 1000 to 800 m since ADR 0090: the traced spires keep a crisp crown
+/// where the instances' far cards blur into round tops.
+pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
+
+/// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
+/// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
+/// the June mean holds the maple and oak among them).
+const NEEDLE_LIT: [f32; 3] = [0.54, 0.49, 0.22];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -207,7 +244,7 @@ pub fn seeds() -> (Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>, [u32;
 
 /// Per community id ([`FORM_STRIDE`] rows): (r, b, hc, median woody cover), (crown reflectance
 /// rgb, near flag), (crown transmittance rgb, 1 = per-pixel cover), the [`cover_table`] (16),
-/// (1 = near conifer instances, their [`instance_group`], 0, 0) where `instances`.
+/// (1 = near conifer instances, their [`instance_group`], deciduous share, 1 = the tree map's).
 /// Communities in the June table get crowns and cover from it ([`community_crowns`],
 /// trees-conifer-0018) and per-pixel unmixing; others keep the ecology cover and leaf optics.
 /// Communities whose reference gap leaves [`GAP_RANGE`] are reported on stderr.
@@ -280,6 +317,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         if let Some(g) = instance_group(&f).filter(|_| instances && !near_drawn(&c.name)) {
             out[i + 3 + COVER_TABLE_N / 4] = [1.0, g as f32, 0.0, 0.0];
         }
+        // w: conifers the tree map draws (pinyon and juniper keep the stand's round crowns)
+        out[i + 3 + COVER_TABLE_N / 4][3] = (is_needle(&f) && !thicket && f.name != crate::PINYON_JUNIPER.name) as u32 as f32;
         // z: deciduous share (leaf-off in winter, the frame's refl.y)
         out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
     }
@@ -315,6 +354,8 @@ impl Stand {
             mapped_at_creation: false,
         });
         let forms_cpu = forms_table(near_drawn, june, centre_doy, instances);
+        let needle_rho = stw_ecology::table::communities().iter().find(|c| !c.nonvegetated && form_of(&c.name).0.name == crate::MIXED_CONIFER.name)
+            .map_or(crown_reflectance(&crate::MIXED_CONIFER), |c| { let r = forms_cpu[c.id as usize * FORM_STRIDE + 1]; [r[0], r[1], r[2]] });
         let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_cpu));
         let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
         let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
@@ -348,12 +389,17 @@ impl Stand {
         let rock_stand_in = stand_in.create_view(&Default::default());
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0), env("STW_STAND_DEBUG_THR").unwrap_or(0.0)];
-        let cells = storage(gpu, "trees_conifer.stand.hand_cells", bytemuck::cast_slice(&vec![[0u32, 0, 0, u32::MAX]; if instances { HAND_CELLS } else { 1 }]));
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, cells, eco, rock: rock_ends, rock_stand_in, snow, width, height });
+        let trees = [0, 1].map(|_| dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("trees_conifer.stand.trees"),
+            size: if instances { 8 * (MAP_N * MAP_N + (MAP_N / BLOCK).pow(2)) as u64 } else { 16 },
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, trees, front: std::cell::Cell::new(0), eco, rock: rock_ends, rock_stand_in, snow, width, height });
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, handover: None, table: None, forms_cpu }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
     }
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
@@ -368,6 +414,50 @@ impl Stand {
             }
         }
         gpu.queue.write_buffer(&self.shared.forms, 0, bytemuck::cast_slice(&self.forms_cpu));
+    }
+
+    /// Keeps a tree map around the camera: the first in place, later ones on a thread.
+    fn update_map(&mut self, gpu: &GpuContext, camera: DVec3) {
+        let Some(p) = self.placement.clone() else { return };
+        self.frame += 1;
+        let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera);
+        let far = |m: &MapFrame| {
+            let d = m.enu.transpose() * (camera - m.anchor);
+            d.x.hypot(d.y) > MAP_SHIFT_M
+        };
+        let mut chunk = 0;
+        if let Some((m, _)) = &self.uploading {
+            chunk = m.words.len().div_ceil(MAP_UPLOAD_FRAMES);
+        } else if self.building.as_ref().is_some_and(|b| self.frame >= b.0 + MAP_AFTER_FRAMES) {
+            self.uploading = self.building.take().map(|b| (b.1.recv().expect("tree map thread"), 0));
+        } else if self.building.is_none() && h < 60_000.0 {
+            if self.map.is_none() {
+                let t = std::time::Instant::now();
+                let m = p.gpu_map(lat, lon);
+                eprintln!("trees-conifer: tree map of {} trees in {:.0} ms", m.count, t.elapsed().as_secs_f64() * 1e3);
+                chunk = m.words.len();
+                self.uploading = Some((m, 0));
+            } else if self.map.as_ref().is_some_and(far) {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(p.gpu_map(lat, lon));
+                });
+                self.building = Some((self.frame, rx));
+            }
+        }
+        if chunk == 0 {
+            return;
+        }
+        let back = 1 - self.shared.front.get();
+        if let Some((m, done)) = &mut self.uploading {
+            let end = (*done + chunk).min(m.words.len());
+            gpu.queue.write_buffer(&self.shared.trees[back], 8 * *done as u64, bytemuck::cast_slice(&m.words[*done..end]));
+            *done = end;
+        }
+        if let Some((m, _)) = self.uploading.take_if(|(m, done)| *done == m.words.len()) {
+            self.shared.front.set(back);
+            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
+        }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &StandFrameInput) {
@@ -385,10 +475,7 @@ impl Stand {
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
         u.refl = [solar_declination(self.albedo_centre_doy), f.leaf_off as u32 as f32, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
-        // The table decides existence out to the outer handover distance
-        // (`STW_CONIFER_TABLE_M` overrides, for calibration renders with the handover moved).
-        let table_m = std::env::var("STW_CONIFER_TABLE_M").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(handover_m()[0]);
-        u.shape = [self.edge, MAX_CLUMP_COVER, table_m as f32, CROWN_SKY];
+        u.shape = [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
         u.limits = [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]];
         u.topo = [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
         // `STW_CROWN_PX=a,b` overrides the explicit crowns' fade-in radii (px), for experiments.
@@ -402,16 +489,19 @@ impl Stand {
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         let h = handover_m();
-        if let Some((lat, lon, radius, cells)) = self.handover.as_ref().and_then(|slot| slot.lock().unwrap().take()) {
-            gpu.queue.write_buffer(&self.shared.cells, 0, bytemuck::cast_slice(&hand_cell_table(&cells)));
-            self.table = Some((lat.to_radians(), lon.to_radians(), radius));
+        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, 0.0];
+        self.update_map(gpu, f.camera_ecef);
+        if let Some(m) = &self.map {
+            let q = m.enu.transpose() * (f.camera_ecef - m.anchor);
+            u.map_o = q.as_vec3().extend(1.0).to_array();
+            u.map_axes = [m.enu.x_axis, m.enu.y_axis, m.enu.z_axis].map(|a| a.as_vec3().extend(0.0).to_array());
+            u.map_axes[0][3] = m.h0 as f32;
+            u.map_i[..6].copy_from_slice(&m.cell_i);
+            u.map_j[..6].copy_from_slice(&m.cell_j);
+            u.map_rho = [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEEDLE_LIT[2], 0.0];
+            let tau = crown_transmittance(&crate::MIXED_CONIFER);
+            u.map_tau = [tau[0] * NEEDLE_LIT[0], tau[1] * NEEDLE_LIT[1], tau[2] * NEEDLE_LIT[2], 0.0];
         }
-        // The table decides only while it holds every crown within the outer distance of the
-        // camera (the first placement covers less): the centre at the camera's height, 50 m
-        // margin.
-        let (_, _, ch) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
-        let covered = self.table.is_some_and(|(la, lo, r)| (f.camera_ecef - stw_planet_shape::geodetic_to_ecef(la, lo, ch)).length() + table_m + 50.0 <= r);
-        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, if covered { (HAND_CELLS - 1) as f32 } else { 0.0 }];
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;
             u.rock[0] = 1.0;
@@ -445,7 +535,7 @@ fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
 
 struct StandPass {
     shared: Rc<Shared>,
-    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+    bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
 const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
@@ -468,7 +558,7 @@ impl Pass for StandPass {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
             let depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
-            let bg0 = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let bg0 = [0, 1].map(|k| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_NAME),
                 layout: &sh.pipeline.get_bind_group_layout(0),
                 entries: &[
@@ -479,11 +569,11 @@ impl Pass for StandPass {
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
                     tv(5, r.view(FOREST_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
-                    wgpu::BindGroupEntry { binding: 7, resource: sh.cells.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
                 ],
-            });
+            }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
             // derived layout, so only the ones present are bound.
             let layout1 = sh.pipeline.get_bind_group_layout(1);
@@ -494,32 +584,8 @@ impl Pass for StandPass {
         let mut c = ctx.compute();
         c.set_pipeline(&sh.pipeline);
         let b = self.bind.as_ref().unwrap();
-        c.set_bind_group(0, &b.1, &[]);
+        c.set_bind_group(0, &b.1[sh.front.get()], &[]);
         c.set_bind_group(1, &b.2, &[]);
         c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
     }
 }
-
-/// Slots of the handover crown-cell table (open addressing, power of two; 4 MB). Holds up to
-/// half as many cells (the near placement within 1450 m is about 25k to 60k crowns).
-pub const HAND_CELLS: usize = 1 << 18;
-
-/// Open-addressing table of crown cells: slot from the cells' pcg3d hash, linear probing;
-/// (x, y, z, 1) per cell, w = u32::MAX empty. Twin of `hand_has_cell` in
-/// `shaders/stand.slang`.
-pub fn hand_cell_table(cells: &[[i32; 3]]) -> Vec<[u32; 4]> {
-    let mut t = vec![[0u32, 0, 0, u32::MAX]; HAND_CELLS];
-    if cells.len() > HAND_CELLS / 2 {
-        eprintln!("trees-conifer stand: {} near crowns, table keeps {}", cells.len(), HAND_CELLS / 2);
-    }
-    for c in cells.iter().take(HAND_CELLS / 2) {
-        let h = stw_procgen_core::noise::pcg3d([c[0] as u32, c[1] as u32, c[2] as u32]);
-        let mut k = h[0] as usize & (HAND_CELLS - 1);
-        while t[k][3] != u32::MAX {
-            k = (k + 1) & (HAND_CELLS - 1);
-        }
-        t[k] = [c[0] as u32, c[1] as u32, c[2] as u32, 1];
-    }
-    t
-}
-
