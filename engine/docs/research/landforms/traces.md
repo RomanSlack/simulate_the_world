@@ -50,11 +50,13 @@ Gopher mounds check out in size but not in number: 47 per ha of 0.15 m2 is 0.07 
 3. The line itself is the zero line of `F = height - lerp(height A, height B, t) + pull * n`. It follows the contour with an even climb, round spurs and into hollows. Because the pull grows with the distance `n` from the straight line, F has opposite signs on both sides at every t, so the line cannot break. Distance to the trail is F over its slope: no search.
 4. Up to three strands part (2 to 7 m) and join on open slopes steeper than 10 to 25 %. Tread 40 to 50 cm, 3.5 cm deep with raised edges, cut into the slope and filled below it. Both keep the mean across the trail.
 
-`Net::new` needs about 1,600 heights and 100 hashes once per level-15 cell. After that a place costs one length per nearby trail and no hash; the ants cost 9 hashes and up to 9 square roots.
+`Net::new` needs about 1,600 heights and 100 hashes once per level-15 cell. After that a place costs one length per nearby trail and no hash; the ants cost at most 45 hashes (18 on average, the comparison stops early) and 1 or 2 square roots.
+
+Cost on pod 6 (busy, one core, indicative): a net 145 us with cheap heights, `trails` 0.7 us and `ants` 0.6 us a place.
 
 ## Ant discs: how
 
-At most one nest per level-19 cell (16 to 19 m), in 80 % of cells, moved by up to 0.3 of a cell. Disc radius 0.7 to 1.7 m (mean area 4.8 m2), ragged edge, gravel cone 0.3 to 0.94 m across and 5 to 23 cm high. Dry deep soil below 1,800 to 2,200 m and under 15 to 35 % slope: the range is an estimate.
+Each level-20 cell (8 to 9.5 m) draws a number; it has a nest if its draw beats its four neighbours' (one cell in five, whole numbers only). The nest sits anywhere in the middle 44 % of the cell each way. Disc radius 0.7 to 1.7 m (mean area 4.8 m2), ragged edge, gravel cone 0.3 to 0.94 m across and 5 to 23 cm high. Dry deep soil below 1,800 to 2,200 m and under 15 to 35 % slope: the range is an estimate.
 
 ## Tests
 Run: `rustc --edition 2024 -O --test layers/terrain/src/landforms/traces.rs`. Limits were set before the first run, except where a line says so.
@@ -62,19 +64,26 @@ Run: `rustc --edition 2024 -O --test layers/terrain/src/landforms/traces.rs`. Li
 | Test | Limit | Result |
 |---|---|---|
 | Trails on made hills (slopes to 31 degrees) arrive at B | 98 % | 47 of 47 |
-| Grade along the trail over 8 m | p50 < 0.12, p90 < 0.30 | 0.106, 0.231 (ground: 0.382, 0.597) |
+| Grade along the trail over 8 m | p50 < 0.12, p90 < 0.30 | 0.108, 0.239 (ground: 0.385, 0.598) |
 | Saddles have a used trail | all | 23 of 23 |
 | Saddles with a lower joined node have a trail down to it | 90 % | 19 of 19 |
 | Bare width of a single trail | 0.35 to 0.65 m | 0.45 m (published mean 0.51) |
-| Bare spots away from any trail that arrives | 1 % | 3 of 1,135 |
+| Bare spots away from any trail that arrives | 1 % | 6 of 1,193 |
 | Two nets give the same trail on their shared edge | bit for bit | yes |
 | Largest step over 2.3 mm across level-18 edges | 4 mm | 0.8 mm |
 | Mean of a level-18 cell | 4 mm | passes |
 | Bare share of trails seen at 1 m and 2 m footprint | 25 % | -3 %, -8 % |
-| Nests per ha, disc area, nearest neighbour | 25 to 41, 4.8 +- 0.4 m2, 10.6 to 13.6 m | 31.4, 4.79, 12.9 |
-| Bare share of discs against `ants_mean` | 12 % | 1.49 % against 1.38 % (published 1.87 % at 37 per ha) |
+| Nests per ha, disc area, nearest neighbour | 25 to 41, 4.8 +- 0.4 m2, 10.6 to 13.6 m | 31.6, 4.82, 12.1 |
+| Bare share of discs against `ants_mean` | 12 % | 1.37 % against 1.38 % (published 1.87 % at 37 per ha) |
 
 The saddle test first asked for a trail to lower ground from every saddle and failed with 19 of 23. The other four are passes on the floor with no lower node next door: they have trails, all going up. I changed the question, not the limit.
+
+On real coarse ground (16 m means of the 1 m lidar, both windows `test`, 896 m square, nothing was fitted to them):
+
+| Window (UTM km) | Trails that arrive | Length | Grade p50, p90 | Ground p50, p90 | Stray bare spots |
+|---|---|---|---|---|---|
+| Foothills 433.5, 4505.5 | 12 of 12 | 42 m/ha | 0.108, 0.212 | 0.259, 0.667 | 12 of 6,619 |
+| High Wasatch 441.5, 4497.5 | 10 of 10 | 29 m/ha | 0.164, 0.264 | 0.543, 0.899 | 61 of 5,083 |
 
 Lidar cannot check single trails: 40 cm is under its 0.5 to 1 m grid. It gives the ground the trails are laid on.
 
@@ -83,7 +92,15 @@ Lidar cannot check single trails: 40 cm is under its 0.5 to 1 m grid. It gives t
 - Hollow at the height of the saddle: trails stayed level and did not go down. Now 20 m lower.
 - Lean measured at 5 places from 1/6 to 5/6: short stray strips near the ends on the Wasatch window. Now 7 places from 1/12 to 11/12.
 
+- One ant cell of 16 to 19 m with 80 % filled and 0.3 of a cell of play: all counts right, and rows and columns plain to see from above. Now a contest between neighbours in 8 m cells.
+- Straight line as the pull: on level ground trails looked drawn with a ruler. Now a bow of up to a sixth of the length.
+
+## Where it can be used
+Not in the height pages: a level-23 cell is 1.1 m, a tread 0.45 m and a cone 0.6 m. What one sees is the bare share, so `cover` belongs to the ground colour and to grass and litter density. For a shader, `walk` gives each trail as a line of points: a level-15 cell holds about 10 to 20, which fit the segment lists that rivers already use.
+
 ## Open
+- `trails` still draws short stray strips near some nodes (1.2 % of bare spots on the Wasatch window, over the 1 % the made hills keep). Lines from `walk` have none.
+- Trails can meet in a sharp hairpin at a node; real ones join in a Y.
 - Rills below bare ground and drift lines at flood edges: not built, and no measured sizes found.
 - Real trails merge into few wide ones near water and salt; here use does not add up at a node.
 - The grade a trail takes on steep ground is an estimate until Reichman and Aitchison 1981 can be read.

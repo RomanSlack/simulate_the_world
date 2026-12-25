@@ -70,7 +70,7 @@ fn main() {
         let c = cover(&site(i, j), seed, &nets[((j >> 17) - lo) as usize * w + ((i >> 17) - lo) as usize], 1.0);
         out[y * size + x] = c.dh;
         out[size * size + y * size + x] = c.bare;
-        if c.bare > 0.1 { spots += 1; stray += usize::from(!near[y * size + x]); }
+        if c.litter < 1.0 && traces::trails(&site(i, j), &nets[((j >> 17) - lo) as usize * w + ((i >> 17) - lo) as usize], 1.0).bare > 0.1 { spots += 1; if !near[y * size + x] { stray += 1; if stray % 40 == 1 { let s = site(i, j); for e in &nets[((j >> 17) - lo) as usize * w + ((i >> 17) - lo) as usize].edges { if let Some(p) = e.along(&s) { if p.d.abs() < 9.0 { println!("stray at {x} {y}: {p:?}, use {:.2}, slope {:?}, walk {:?}", e.use_(p.len), s.grad, walk(e, 2.0, &site).map(|v| v.len())); } } } } } }
     } }
     println!("bare spots {spots}, stray {stray}");
     std::fs::write(&a[4], out.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();

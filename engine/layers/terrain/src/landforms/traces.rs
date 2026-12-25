@@ -20,8 +20,8 @@ const STREAM: u32 = 53 * 256;
 pub const NET: u32 = 15;
 /// Level of the lattice of places a node can take (64 to 76 m).
 const SPOT: u32 = 17;
-/// Level of the ant cells: at most one nest in 16 to 19 m.
-const NEST: u32 = 19;
+/// Level of the ant cells (8 to 9.5 m). A cell has a nest if its draw beats its four neighbours'.
+const NEST: u32 = 20;
 
 /// What an animal left here.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -195,12 +195,17 @@ impl Edge {
         if x < -2.0 || x > len + 2.0 || n.abs() > 0.45 * len { return None; }
         let (ha, hb) = (self.a.h as f32 * 0.01, self.b.h as f32 * 0.01);
         let grade = (hb - ha) / len;
-        // The pull toward the straight line: weak in the open, strong in the last 25 m and far out.
+        // Nothing walks straight on level ground: the line pulled toward is a bow, up to a sixth of the length.
+        let b = [8, 16, 24].map(|q| (self.word[1] >> q & 255) as f32 / 127.5 - 1.0);
+        let pi = std::f32::consts::PI * (x / len).clamp(0.0, 1.0);
+        let n0 = n - len * (0.09 * b[0] * pi.sin() + 0.05 * b[1] * (2.0 * pi).sin() + 0.03 * b[2] * (3.0 * pi).sin());
+        let turn = -std::f32::consts::PI * (0.09 * b[0] * pi.cos() + 0.10 * b[1] * (2.0 * pi).cos() + 0.09 * b[2] * (3.0 * pi).cos());
+        // The pull toward it: weak in the open, strong in the last 25 m and far out.
         let (e0, e1) = ((-x.max(0.0) / 12.0).exp(), (-(len - x).max(0.0) / 12.0).exp());
         let pull = 0.08 + 1.3 * self.against + 1.5 * (e0 + e1);
         let far = (n.abs() - 0.28 * len).max(0.0);
-        let f = s.elev - ha - grade * x.clamp(0.0, len) + self.side * (pull * n + 2.0 * far * n.signum());
-        let dx = if x > 0.0 && x < len { -grade + self.side * n * 0.125 * (e1 - e0) } else { 0.0 };
+        let f = s.elev - ha - grade * x.clamp(0.0, len) + self.side * (pull * n0 + 2.0 * far * n.signum());
+        let dx = if x > 0.0 && x < len { -grade + self.side * (n0 * 0.125 * (e1 - e0) + pull * turn) } else { 0.0 };
         let dn = self.side * (pull + if far > 0.0 { 2.0 } else { 0.0 });
         let g = [s.grad[0] + dx * u[0] - dn * u[1], s.grad[1] + dx * u[1] + dn * u[0]];
         let gl = g[0].hypot(g[1]).max(1e-4);
@@ -278,10 +283,11 @@ pub fn ant_weight(s: &Site) -> f32 {
 
 /// A nest: middle (from the place, m), radius of the cleared disc.
 fn nest(s: &Site, seed: [u32; 4], ci: u32, cj: u32) -> Option<([f32; 2], f32, [u32; 4])> {
-    let w = hash(seed, s.face, NEST, ci, cj, STREAM + 16);
-    if w[0] % 100 >= 80 { return None; }
+    let draw = |a: u32, b: u32| hash(seed, s.face, NEST, ci.wrapping_add(a), cj.wrapping_add(b), STREAM + 16);
+    let w = draw(0, 0);
+    if [(1, 0), (u32::MAX, 0), (0, 1), (0, u32::MAX)].iter().any(|&(a, b)| draw(a, b)[0] >= w[0]) { return None; }
     let d = s.from_cell(NEST, ci, cj);
-    let j = [(unit(w[1]) - 0.5) * 0.3, (unit(w[2]) - 0.5) * 0.3]; // of a level-18 cell: 0.3 of the ant cell each way
+    let j = [(unit(w[1]) - 0.5) * 0.22, (unit(w[2]) - 0.5) * 0.22]; // of a level-18 cell: 0.44 of the ant cell each way
     let m = s.metric;
     let d = [d[0] - j[0] * m[0][0] - j[1] * m[1][0], d[1] - j[0] * m[0][1] - j[1] * m[1][1]];
     Some((d, 0.7 + unit(w[3]), w))
@@ -317,8 +323,8 @@ pub fn ants(s: &Site, seed: [u32; 4], foot: f32) -> Trace {
 /// Mean bare share of [`ants`] over many cells: what a view too coarse for single discs must show.
 pub fn ants_mean(s: &Site) -> f32 {
     let m = s.metric;
-    let cell = (m[0][0] * m[1][1] - m[0][1] * m[1][0]).abs() / 4.0;
-    0.92 * ant_weight(s) * 0.80 * std::f32::consts::PI * 1.523 / cell
+    let cell = (m[0][0] * m[1][1] - m[0][1] * m[1][0]).abs() / 16.0;
+    0.92 * ant_weight(s) * 0.20 * std::f32::consts::PI * 1.523 / cell
 }
 
 pub fn raw(s: &Site, seed: [u32; 4], net: &Net) -> f32 { trails(s, net, 0.0).dh + ants(s, seed, 0.0).dh }
@@ -502,12 +508,12 @@ mod tests {
         let at = |x: f64, y: f64| Site { elev: 1500.0, ..Site::flat(x, y, [0.02, 0.0], Ground::LakeBeds) };
         let side = 640i32; // m: 41 ha
         let mut p = vec![];
-        for c in 0..(side / 16) * (side / 16) {
-            let s = at(f64::from(c % (side / 16)) * 16.0 + 8.0, f64::from(c / (side / 16)) * 16.0 + 8.0);
+        for c in 0..(side / 8) * (side / 8) {
+            let s = at(f64::from(c % (side / 8)) * 8.0 + 4.0, f64::from(c / (side / 8)) * 8.0 + 4.0);
             let (i, j) = s.cell(NEST);
-            if let Some((d, r, _)) = nest(&s, SEED, i, j) { p.push((c % 40, c / 40, f64::from(d[0]), f64::from(d[1]), r)); }
+            if let Some((d, r, _)) = nest(&s, SEED, i, j) { p.push((c % 80, c / 80, f64::from(d[0]), f64::from(d[1]), r)); }
         }
-        let p: Vec<(f64, f64, f32)> = p.iter().map(|q| (f64::from(q.0) * 16.0 + 8.0 - q.2, f64::from(q.1) * 16.0 + 8.0 - q.3, q.4)).collect();
+        let p: Vec<(f64, f64, f32)> = p.iter().map(|q| (f64::from(q.0) * 8.0 + 4.0 - q.2, f64::from(q.1) * 8.0 + 4.0 - q.3, q.4)).collect();
         let per_ha = p.len() as f64 / 40.96;
         let area = p.iter().map(|q| std::f32::consts::PI * q.2 * q.2).sum::<f32>() / p.len() as f32;
         let near = p.iter().map(|a| p.iter().filter(|b| a != *b).map(|b| (a.0 - b.0).hypot(a.1 - b.1)).fold(1e9, f64::min)).sum::<f64>() / p.len() as f64;
@@ -519,6 +525,21 @@ mod tests {
         assert!((area - 4.8).abs() < 0.4); // Soule and Knapp 1996
         assert!((10.6..13.6).contains(&near)); // Arizona 2025
         assert!((bare / mean - 1.0).abs() < 0.12);
+    }
+
+    #[test]
+    fn cost() {
+        let t0 = std::time::Instant::now();
+        let edges: usize = (0..16).map(|c| net(c % 4, c / 4).edges.len()).sum();
+        let a = t0.elapsed().as_secs_f64() / 16.0;
+        let (t, s) = (net(1, 1), site((C + 1) << 17 | 50_000, (C + 1) << 17 | 70_000));
+        let run = |f: &dyn Fn(&Site) -> f32| {
+            let t0 = std::time::Instant::now();
+            let sum: f32 = (0..100_000).map(|k| f(&s.moved(k % 300 * 90, k / 300 * 90))).sum();
+            assert!(sum.is_finite());
+            t0.elapsed().as_secs_f64() * 10.0
+        };
+        println!("net {:.0} us with this test's heights, {} trails each; a place: trails {:.2} us, ants {:.2} us", a * 1e6, edges / 16, run(&|s| trails(s, &t, 0.0).dh), run(&|s| ants(s, SEED, 0.0).dh));
     }
 
     #[test]
