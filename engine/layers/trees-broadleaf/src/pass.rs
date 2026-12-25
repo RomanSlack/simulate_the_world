@@ -755,6 +755,21 @@ impl TreesBroadleaf {
         s.placed.as_ref().map(|p| f(p.enu, &s.extra))
     }
 
+    /// The placed trees within `radius_m` of a point: base (ECEF), species (index into
+    /// `SPECIES`, then on into the extra trees' own list), crown and stem radius (m).
+    pub fn near_plants(&self, around: DVec3, radius_m: f64) -> Vec<(DVec3, usize, f32, f32)> {
+        let st = self.shared.state.borrow();
+        let Some(p) = &st.placed else { return Vec::new() };
+        let c = p.enu.transpose() * (around - p.anchor);
+        let near = p.trees.iter().filter(|t| (t.0[0] - c.x).hypot(t.0[1] - c.y) < radius_m);
+        near.map(|t| {
+            let a = &st.lib[t.4 as usize];
+            let stem = st.collars[t.4 as usize].iter().fold(0f32, |r, c| r.max(c[2]));
+            (p.anchor + p.enu * DVec3::from_array(t.0), a.species as usize, a.crown_r.x.max(a.crown_r.y) * t.1, stem * t.1)
+        })
+        .collect()
+    }
+
     /// Nearby ground contacts after set_frame, camera-relative ECEF
     /// metres and basal radius. Zero radius terminates the list.
     pub fn root_contacts(&self) -> [[f32; 4]; 16] {
