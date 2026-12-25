@@ -68,7 +68,7 @@ const BRANCH_M2: f32 = 0.785 * 0.0009 * 2.718 * 0.6175;
 /// inventory plots do not count natural stumps.
 const STUMPS_PER_LOG: f32 = 0.35;
 /// Cones on a square metre under full cover of a cone-dropping tree. Assumed.
-const CONES_M2: f32 = 3.0;
+const CONES_M2: f32 = 2.0;
 /// Half-buried cobbles on a square metre. Assumed; the boulders layer has the large ones.
 const STONES_M2: f32 = 0.05;
 /// Pocket gopher mounds on a square metre of aspen ground, all of it in colonies: 0.06 to 0.22
@@ -77,6 +77,10 @@ const MOUNDS_M2: f32 = 0.14;
 const COLONY_SHARE: f32 = 0.4;
 /// Mushroom groups on a square metre in season (day 190 to 290). Assumed.
 const GROUPS_M2: f32 = 0.012;
+
+/// Litter cover (x 255) at which a stand has the inventory's mean load: the 72% that crews found
+/// on average in closed stands (64 to 86% by type). A denser stand has up to 1.39 times as much.
+pub const MEAN_COVER: u32 = 184;
 
 fn r01(v: u32) -> f32 {
     (v >> 8) as f32 / 16_777_216.0
@@ -252,9 +256,9 @@ struct Slot {
 }
 
 impl Slot {
-    /// There, for `rate` objects per square metre at drive 128? `drive` up to 224.
+    /// There, for `rate` objects per square metre at drive [`MEAN_COVER`]?
     fn there(&self, rate: f32, drive: u32) -> bool {
-        let t24 = libm::rint(rate as f64 * self.m2 * 16_777_216.0) as u64 * drive as u64 / 128;
+        let t24 = libm::rint(rate as f64 * self.m2 * 16_777_216.0) as u64 * drive as u64 / MEAN_COVER as u64;
         ((self.h[0] >> 8) as u64) < t24
     }
     fn more(&self, k: u32) -> [u32; 4] {
@@ -268,7 +272,7 @@ impl Ctx<'_> {
         Some((self.u2l * DVec2::new((i - self.i0) as f64, (j - self.j0) as f64)).extend(z))
     }
     fn drive(&self, s: &Slot) -> u32 {
-        self.sc.field.stand(s.i, s.j).min(224)
+        self.sc.field.stand(s.i, s.j)
     }
     fn parent(&self, s: &Slot) -> Option<(&Shed, &Plant)> {
         let p = self.bins.parent(s.i, s.j, self.more_pick(s))?;
@@ -364,7 +368,7 @@ impl Ctx<'_> {
         let Some((shed, _)) = self.parent(&s) else { return Vec::new() };
         let Some((len, wid)) = shed.cone_mm else { return Vec::new() };
         let near = self.sc.field.texel(0, s.i, s.j)[0] as u32;
-        if !s.there(CONES_M2 * 0.5, near) {
+        if !s.there(CONES_M2, near) {
             return Vec::new();
         }
         let g = s.more(2);
@@ -445,7 +449,7 @@ impl Ctx<'_> {
     }
 
     fn mushroom(&self, c: &Class, s: Slot) -> Vec<Item> {
-        if !(190..=290).contains(&self.sc.day) || !s.there(GROUPS_M2 * 0.5, self.sc.field.closure(s.i, s.j) as u32) {
+        if !(190..=290).contains(&self.sc.day) || !s.there(GROUPS_M2, self.sc.field.closure(s.i, s.j) as u32) {
             return Vec::new();
         }
         let g = s.more(2);

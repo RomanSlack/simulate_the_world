@@ -4,7 +4,7 @@
 use stw_ground_litter::field::{Field, Plant, window_at};
 use stw_ground_litter::loads::*;
 use stw_ground_litter::mesh::{Shape, VARIANTS};
-use stw_ground_litter::place::{Item, Scene, place};
+use stw_ground_litter::place::{Item, MEAN_COVER, Scene, place};
 use stw_ground_litter::shed_of;
 use stw_procgen_core::pcg4d;
 
@@ -49,7 +49,7 @@ fn dead_wood_matches_the_inventory() {
     for (sym, load) in [("PIEN", SPRUCE_FIR), ("PSME", DOUGLAS_FIR), ("POTR5", ASPEN), ("QUGA", GAMBEL_OAK), ("ACGR3", MAPLE)] {
         let plants = stand(sym, 1800, 900);
         let (field, items) = run(&plants, 200, C);
-        let drive = field.stand(C.0 as i64, C.1 as i64).min(224) as f32 / 128.0;
+        let drive = field.stand(C.0 as i64, C.1 as i64) as f32 / MEAN_COVER as f32;
         let r = 110.0;
         let ha = std::f32::consts::PI * r * r / 1e4 * drive;
         let logs: Vec<_> = items.iter().filter(|i| shape(i) <= Shape::LogSunken as u32 && within(i, r)).collect();

@@ -400,7 +400,7 @@ fn sapling(m: &mut Mesh, g: &mut Rng, lod: usize) {
             }
         }
     }
-    blade(m, vec3(0.86, 0.0, 0.0), vec3(1.0, 0.03, 0.0), 0.10, 0.0, 1, NEEDLES);
+    blade(m, vec3(0.88, 0.0, 0.0), vec3(1.0, 0.03, 0.0), 0.035, 0.0, 1, NEEDLES);
 }
 
 fn sprout(m: &mut Mesh, g: &mut Rng, lod: usize) {
@@ -411,14 +411,14 @@ fn sprout(m: &mut Mesh, g: &mut Rng, lod: usize) {
         }
     }
     m.band(0, 4, 3);
-    let n = [22, 12, 6][lod];
+    let n = [46, 22, 9][lod];
     for k in 0..n {
         let t = 0.18 + 0.82 * (k as f32 + 0.5) / n as f32;
         let a = k as f32 * 2.399_963 + g.range(-0.4, 0.4);
         let out = (0.35 + 0.5 * (PI * t).sin()) * g.range(0.6, 1.1);
-        let base = vec3(t, a.cos() * out * 0.45, a.sin() * out * 0.45);
-        let tip = vec3(t + g.range(-0.05, 0.06), a.cos() * (out + 0.38), a.sin() * (out + 0.38));
-        blade(m, base, tip, 0.17 * (22.0 / n as f32).sqrt(), 0.04, [2, 1, 1][lod], LEAF);
+        let base = vec3(t, a.cos() * (out - 0.14), a.sin() * (out - 0.14));
+        let tip = vec3(t + g.range(-0.04, 0.05), a.cos() * (out + 0.10), a.sin() * (out + 0.10));
+        blade(m, base, tip, 0.095 * (46.0 / n as f32).sqrt(), 0.03, [2, 1, 1][lod], LEAF);
     }
 }
 

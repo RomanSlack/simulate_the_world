@@ -85,6 +85,37 @@ float3 lf_noise(uint2 u, float2 sub, uint shift, uint salt)
 // How far a feature of `size` units is still drawn, 0 once the pixel is wider than it.
 float lf_keep(float size, float foot) { return saturate((size / max(foot, 1e-3) - 1.0) * 0.7); }
 
+// One cell of layer `k`. Each layer has a lattice of its own direction, so that no weave shows:
+// an integer matrix (a, -b; b, a) turns the address exactly and scales it by sqrt(a^2 + b^2),
+// and the cell is the power of two that brings it back to about 2^shift units.
+struct LitterCell
+{
+    uint4 h;
+    float2 q;    // point relative to the cell centre (units, in the turned frame)
+    float size;  // cell width (units)
+    float2 turn; // the turn: cosine, sine
+};
+static const int2 LF_TURN[6] = { int2(1, 0), int2(4, 1), int2(1, 2), int2(3, 2), int2(1, 4), int2(2, 1) };
+static const uint LF_UP[6] = { 0u, 2u, 1u, 2u, 2u, 1u };
+
+LitterCell lf_cell(uint2 u, float2 sub, uint k, uint shift, uint salt)
+{
+    int2 m = LF_TURN[k % 6u];
+    uint2 v = uint2(u.x * uint(m.x) - u.y * uint(m.y), u.x * uint(m.y) + u.y * uint(m.x));
+    float2 s = float2(sub.x * float(m.x) - sub.y * float(m.y), sub.x * float(m.y) + sub.y * float(m.x));
+    float2 f = floor(s);
+    v += uint2(int2(f));
+    uint sh = shift + LF_UP[k % 6u];
+    float scale = length(float2(m));
+    LitterCell c;
+    c.h = lf_pcg4d(uint4(v.x >> sh, v.y >> sh, salt + k, sh));
+    c.size = float(1u << sh) / scale;
+    c.q = (float2(v & ((1u << sh) - 1u)) + (s - f)) / scale - 0.5 * c.size;
+    c.turn = float2(m) / scale;
+    return c;
+}
+float2 lf_back(LitterCell c, float2 t) { return float2(c.turn.x * t.x + c.turn.y * t.y, c.turn.x * t.y - c.turn.y * t.x); }
+
 // Mean area of each leaf form for a unit half length (tools/leaf_area.py).
 static const float LEAF_AREA[5] = { 0.0, 2.818, 1.399, 0.995, 0.767 };
 
@@ -164,20 +195,22 @@ LitterOut litter_floor(LitterIn i)
     // leaves: layers of one leaf per cell, in cells just wider than the leaf
     uint ls = i.leaf_len > 25.0 ? 6u : 5u;
     float cell = float(1u << ls);
-    float R = clamp(0.5 * i.leaf_len, 2.0, 0.40 * cell);
+    float R = clamp(0.5 * i.leaf_len, 2.0, 0.36 * cell);
     uint form = clamp(i.leaf_form, 1u, 4u);
-    float larea = LEAF_AREA[form] * R * R * 0.915 / (cell * cell); // mean of (0.8 + 0.3 h)^2
-    float lm = min(larea, 1.0 - pow(budget, (1.0 - share) / 5.0));
+    float lall = LEAF_AREA[form] * R * R * 0.91; // mean of (0.8 + 0.3 h)^2
+    float lm = min(lall / (cell * cell * 1.24), // 1.24: the roomiest of the turned lattices
+         1.0 - pow(budget, (1.0 - share) / 5.0));
     // with the shaded rim round it, 2 units wide (tools/leaf_area.py)
     float rim = 1.0 + (form == 3u ? 4.8 : 4.0) * 2.08 / (R * LEAF_AREA[form]);
+    float veins = 1.4 / (R * LEAF_AREA[form]) + 0.92 / R; // their mean share of a leaf
     // needles: layers of combs of parallel needles
     uint ns = i.needle_len > 12.0 ? 5u : 4u;
     float ncell = float(1u << ns);
-    float hl = clamp(0.5 * i.needle_len, 1.5, 0.37 * ncell);
+    float hl = clamp(0.5 * i.needle_len, 1.5, 0.33 * ncell);
     float strands = ns == 5u ? 8.0 : 4.0;
     static const float NW = 0.32; // half width, 0.7 mm
-    float narea = strands * 4.0 * NW * hl * 0.85 / (ncell * ncell);
-    float nm = min(narea, 1.0 - pow(budget, share / 6.0));
+    float nall = strands * 4.0 * NW * hl * 0.75;
+    float nm = min(nall / (ncell * ncell * 1.24), 1.0 - pow(budget, share / 6.0));
 
     float open = pow(1.0 - lm, 5.0) * pow(1.0 - nm, 6.0);
     float base = saturate(1.0 - (1.0 - C) / max(open, 1e-3));
@@ -201,45 +234,45 @@ LitterOut litter_floor(LitterIn i)
     if (nm > 1e-4)
         [unroll] for (uint k = 0u; k < 6u; k++)
         {
-            uint2 w = i.u + uint2(5u, 11u) * k * (3u + k);
-            uint4 h = lf_pcg4d(uint4(w.x >> ns, w.y >> ns, 0x6e6564u + k, ns));
-            float2 q = float2(w & ((1u << ns) - 1u)) + i.sub - 0.5 * ncell;
+            LitterCell c = lf_cell(i.u, i.sub, k, ns, 0x6e6564u);
+            uint4 h = c.h;
+            float2 q = c.q;
             float a = lf_byte(h.x, 0u) * 6.2831853;
             float2 d = float2(cos(a), sin(a));
             float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
-            e.y += (lf_byte(h.x, 1u) - 0.5) * 0.03 * e.x * e.x;
-            float sp = 0.75 * ncell / strands;
+            e.y += (lf_byte(h.x, 1u) - 0.5) * 0.05 * e.x * e.x;
+            float sp = 0.70 * c.size / strands;
             float at = e.y / sp + 0.5 * strands;
             uint id = uint(clamp(floor(at), 0.0, strands - 1.0));
             uint hh = (h.y ^ (id * 0x9e3779b1u)) * 0x2c1b3c6du;
             hh ^= hh >> 15u;
             // needles of a comb are never quite parallel
-            float y = (at - float(id) - 0.5) * sp - (lf_byte(hh, 0u) - 0.5) * 0.35 * sp - e.x * (lf_byte(hh, 1u) - 0.5) * 0.10;
+            float y = (at - float(id) - 0.5) * sp - (lf_byte(hh, 0u) - 0.5) * 0.35 * sp - e.x * (lf_byte(hh, 1u) - 0.5) * 0.24;
             float inside = step(0.0, at) * step(at, strands);
-            float len = hl * (0.7 + 0.3 * lf_byte(hh, 2u));
+            float len = hl * (0.5 + 0.5 * lf_byte(hh, 2u));
             float along = saturate((len - abs(e.x)) / max(i.foot, 0.6) + 0.5);
-            float p = step(lf_byte(h.z, 0u) * 0.998, nm / narea) * inside;
+            float p = step(lf_byte(h.z, 0u) * 0.998, nm * c.size * c.size / nall) * inside;
             float drawn = lf_band(y, NW, i.foot) * along * p;
             float dark = lf_band(y + 0.25, 2.6 * NW, i.foot) * along * p;
             float tone = 0.45 + 1.1 * lf_byte(hh, 3u);
             float3 rho = i.needle_rgb * tone * lerp(float3(1.08, 0.98, 0.86), float3(0.92, 1.02, 1.14), lf_byte(h.z, 1u));
             float2 tilt = float2(-d.y, d.x) * (clamp(y / NW, -1.0, 1.0) * 0.7) + d * (lf_byte(h.z, 2u) - 0.5) * 0.5;
-            lf_lay(s, drawn, max(dark, drawn), nm, nm * 2.6, rho, i.needle_rgb, tilt, nk);
+            lf_lay(s, drawn, max(dark, drawn), nm, nm * 2.6, rho, i.needle_rgb, lf_back(c, tilt), nk);
         }
 
     float lk = lf_keep((form == 4u ? 0.6 : 1.1) * R, i.foot);
     if (lm > 1e-4)
         [unroll] for (uint k = 0u; k < 5u; k++)
         {
-            uint2 at = i.u + uint2(23u, 41u) * k * (1u + k);
-            uint4 h = lf_pcg4d(uint4(at.x >> ls, at.y >> ls, 0x6c6561u + k, ls));
-            float2 q = float2(at & ((1u << ls) - 1u)) + i.sub - 0.5 * cell;
+            LitterCell c = lf_cell(i.u, i.sub, k + 1u, ls, 0x6c6561u);
+            uint4 h = c.h;
+            float2 q = c.q;
             float r = R * (0.8 + 0.3 * lf_byte(h.x, 0u));
-            q -= (float2(lf_byte(h.x, 1u), lf_byte(h.x, 2u)) - 0.5) * max(cell - 2.1 * r, 0.0);
+            q -= (float2(lf_byte(h.x, 1u), lf_byte(h.x, 2u)) - 0.5) * max(c.size - 2.1 * r, 0.0);
             float a = lf_byte(h.x, 3u) * 6.2831853;
             float2 d = float2(cos(a), sin(a));
             float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x))) / r;
-            float p = step(lf_byte(h.y, 0u) * 0.998, lm / larea);
+            float p = step(lf_byte(h.y, 0u) * 0.998, lm * c.size * c.size / lall);
             float in_d = lf_leaf(form, e) * r;
             // all but the lobed star are bands across: filtered exactly, however thin
             float w = in_d + abs(e.y) * r;
@@ -252,10 +285,10 @@ LitterOut litter_floor(LitterIn i)
             float age = lf_byte(h.y, 2u);
             static const float3 FADE = float3(0.10, 0.28, 0.20);
             float blot = lf_noise(uint2(int2(e * 6.0 + 64.0)), frac(e * 6.0 + 64.0), 1u, h.y).x;
-            float tone = (0.30 + 1.40 * age) * (0.92 + 0.35 * vein) * (1.0 + 0.5 * (blot - 0.5) * saturate(1.5 - 6.0 * i.foot / r));
+            float tone = (0.30 + 1.40 * age) * (1.0 + 0.35 * (vein - veins)) * (1.0 + 0.5 * (blot - 0.5) * saturate(1.5 - 6.0 * i.foot / r));
             float3 rho = i.leaf_rgb * tone * lerp(1.0 - FADE, 1.0 + FADE, age) / (1.0 + 0.2333 * FADE);
             float2 tilt = float2(-d.y, d.x) * (e.y * curl * 1.1) + d * (e.x * curl * 0.6) + (float2(lf_byte(h.z, 0u), lf_byte(h.z, 1u)) - 0.5) * 0.45;
-            lf_lay(s, drawn, max(dark, drawn), lm, lm * rim, rho, i.leaf_rgb, tilt, lk);
+            lf_lay(s, drawn, max(dark, drawn), lm, lm * rim, rho, i.leaf_rgb, lf_back(c, tilt), lk);
         }
 
     // twigs: two layers under 25 mm thick, two under 6 mm
@@ -263,14 +296,14 @@ LitterOut litter_floor(LitterIn i)
     {
         bool thick = k < 2u;
         uint ts = thick ? 7u : 6u;
-        float tc = float(1u << ts);
+        LitterCell c = lf_cell(i.u, i.sub, k + 2u, ts, 0x747767u);
+        uint4 h = c.h;
+        float2 q = c.q;
+        float tc = c.size;
         float hw = thick ? 3.0 : 0.9;
-        float area = 4.0 * hw * 0.36 * tc / (tc * tc);
+        float area = 4.0 * hw * 0.36 / tc;
         float want = min(i.twigs, 0.25) * (thick ? 0.325 : 0.175);
-        float m = min(area, want);
-        uint2 w = i.u + uint2(77u, 29u) * (k + 1u);
-        uint4 h = lf_pcg4d(uint4(w.x >> ts, w.y >> ts, 0x747767u + k, ts));
-        float2 q = float2(w & ((1u << ts) - 1u)) + i.sub - 0.5 * tc;
+        float m = min(4.0 * hw * 0.36 / (1.11 * float(1u << ts)), want);
         float a = lf_byte(h.x, 0u) * 6.2831853;
         float2 d = float2(cos(a), sin(a));
         float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
@@ -282,7 +315,7 @@ LitterOut litter_floor(LitterIn i)
         float dark = lf_band(e.y + 0.5 * wide, 2.0 * wide, i.foot) * p;
         float bark = 0.62 + 0.76 * lf_byte(h.y, 1u) + 0.5 * (lf_noise(uint2(int2(e * float2(1.0, 4.0)) + 4096), frac(e * float2(1.0, 4.0)), 2u, 77u).x - 0.5) * k3;
         float2 tilt = float2(-d.y, d.x) * clamp(e.y / wide, -1.0, 1.0) * 0.9;
-        lf_lay(s, drawn, max(dark, drawn), m, m * 1.55, LITTER_TWIG * bark, LITTER_TWIG, tilt, lf_keep(4.0 * hw, i.foot));
+        lf_lay(s, drawn, max(dark, drawn), m, m * 1.55, LITTER_TWIG * bark, LITTER_TWIG, lf_back(c, tilt), lf_keep(4.0 * hw, i.foot));
     }
 
     // cover rises a little where twigs lie on bare ground; colour returns to the target mean
