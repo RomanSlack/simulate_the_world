@@ -1,0 +1,69 @@
+diff --git a/engine/apps/stw/src/engine.rs b/engine/apps/stw/src/engine.rs
+index 3d4585101..b95082cd8 100644
+--- a/engine/apps/stw/src/engine.rs
++++ b/engine/apps/stw/src/engine.rs
+@@ -2162,6 +2162,7 @@ impl Engine {
+         lu.sky = [k[0] * light.sky[0], k[1] * light.sky[1], k[2] * light.sky[2], on as u32 as f32];
+         lu.camera = [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as f32];
+         gpu.queue.write_buffer(&self.local_params, 0, bytemuck::bytes_of(&lu));
++        *stw_lighting_gi::local::DUMP_U.lock().unwrap() = bytemuck::bytes_of(&lu).to_vec();
+         if let Some(s) = &mut self.forest {
+             s.set_frame(
+                 gpu,
+diff --git a/engine/apps/stw/src/main.rs b/engine/apps/stw/src/main.rs
+index a4dbd7f88..75f540fb9 100644
+--- a/engine/apps/stw/src/main.rs
++++ b/engine/apps/stw/src/main.rs
+@@ -2139,10 +2139,14 @@ fn headless(args: Args) -> Result<(), String> {
+                 std::fs::write(stem.with_extension("skyvis.u8x4"), dump_texture(&gpu, res.texture(stw_lighting_gi::resources::LIGHT_SKY_VIS), 4, wgpu::TextureAspect::All)).unwrap();
+                 std::fs::write(stem.with_extension("hdr.f16x4"), dump_texture(&gpu, res.texture(stw_render_core::ResourceId::Shared("color.hdr")), 8, wgpu::TextureAspect::All)).unwrap();
+                 // shading normals (lighting-gi-0014 relief at range): terrain's and the rock's
+-                for (id, ext, px) in [("terrain.normal", "tnormal.rgb10a2", 4), ("geology.rock_normal", "rnormal.f16x4", 8), ("geology.rock", "rock.u8x4", 4)] {
++                for (id, ext, px) in [("terrain.normal", "tnormal.rgb10a2", 4), ("geology.rock_normal", "rnormal.f16x4", 8), ("geology.rock", "rock.u8x4", 4), ("materials.albedo", "malb.f16x4", 8), ("materials.normal", "mnormal.f16x4", 8), ("geology.rock_albedo", "ralb.f16x4", 8), ("grass.surface", "grass.f16x4", 8), ("trees_broadleaf.surface", "trees.f16x4", 8)] {
+                     let rid = stw_render_core::ResourceId::Shared(id);
+                     std::fs::write(stem.with_extension(ext), dump_texture(&gpu, res.texture(rid), px, wgpu::TextureAspect::All)).unwrap();
+                 }
++                if let Some(t) = stw_lighting_gi::local::DUMP.lock().unwrap().as_ref() {
++                    std::fs::write(stem.with_extension("pre.f16x4"), dump_texture(&gpu, t, 8, wgpu::TextureAspect::All)).unwrap();
++                }
++                std::fs::write(stem.with_extension("local.bin"), &*stw_lighting_gi::local::DUMP_U.lock().unwrap()).unwrap();
+                 let (cam, vp, sun) = run.engine.last_view;
+                 let j = serde_json::json!({"w": w, "h": h, "camera_ecef": cam.to_array(), "view_proj_rte_cols": vp.to_cols_array(), "sun_dir": sun.to_array(), "frames_averaged": dump_k});
+                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
+diff --git a/engine/layers/lighting-gi/src/local.rs b/engine/layers/lighting-gi/src/local.rs
+index 8871f2170..12dea11b4 100644
+--- a/engine/layers/lighting-gi/src/local.rs
++++ b/engine/layers/lighting-gi/src/local.rs
+@@ -11,6 +11,8 @@ use stw_render_core::{GpuContext, Pass, PassContext, PassDesc, PassKind, Resourc
+ use crate::resources::COLOR_HDR;
+ 
+ pub const PASS_NAME: &str = "lighting.local";
++pub static DUMP: std::sync::Mutex<Option<wgpu::Texture>> = std::sync::Mutex::new(None);
++pub static DUMP_U: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+ 
+ #[repr(C)]
+ #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+@@ -160,6 +162,23 @@ impl Pass for LocalLight {
+             self.bind = Some((ctx.generation, groups.collect()));
+         }
+         let groups = &self.bind.as_ref().unwrap().1;
++        if std::env::var_os("STW_DUMP_LIGHT").is_some() {
++            let src = r.texture(COLOR_HDR);
++            let t = DUMP.lock().unwrap().get_or_insert_with(|| {
++                ctx.gpu.device.create_texture(&wgpu::TextureDescriptor {
++                    label: Some("dump.pre"),
++                    size: src.size(),
++                    mip_level_count: 1,
++                    sample_count: 1,
++                    dimension: wgpu::TextureDimension::D2,
++                    format: src.format(),
++                    usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
++                    view_formats: &[],
++                    texture_binding_view_dimension: None,
++                })
++            }).clone();
++            ctx.encoder().copy_texture_to_texture(src.as_image_copy(), t.as_image_copy(), src.size());
++        }
+         let enc = ctx.encoder();
+         for (step, group) in self.steps.iter().zip(groups) {
+             let load = if step.target.is_some() { wgpu::LoadOp::Clear(wgpu::Color::WHITE) } else { wgpu::LoadOp::Load };

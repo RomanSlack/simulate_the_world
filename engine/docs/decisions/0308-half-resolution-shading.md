@@ -8,7 +8,7 @@
 
 Full-screen terms each cost a share of the frame, and some of them carry little detail from pixel to pixel. Shading those on a quarter of the pixels saves most of their cost, but a careless upsample smears light across grass blades, crown edges and ridges, which is where the eye looks first. Layers should not each invent their own.
 
-Measured on 2026-12-25 (RTX 4090 buffers of the live engine, 1920x1080, exposed as shown): one pixel of each 2 x 2 kept, brought back with bilinear x depth weights, error in 8-bit display levels of the final picture. "Over 3" is the share of pixels more than 3 levels off. `bench/halfres_dump.sh` makes the buffers.
+Measured on 2026-12-25 (RTX 4090 buffers of the live engine, 1920x1080, exposed as shown): one pixel of each 2 x 2 kept, brought back with bilinear x depth weights, error in 8-bit display levels of the final picture. "Over 3" is the share of pixels more than 3 levels off. `bench/halfres_dump.sh` makes the buffers, `bench/halfres/` reads them.
 
 | Term | Pass cost | Error at half resolution | Verdict |
 |---|---|---|---|
