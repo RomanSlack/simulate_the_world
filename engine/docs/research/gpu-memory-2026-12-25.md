@@ -6,17 +6,69 @@ about 10.1 GB on pod 2 and five views at once ran out of 32 GB. MB here is 2^20 
 Two kinds of number, kept apart: **code** (size worked out from the source, on 40c8a450) and
 **measured** (allocator report or `nvidia-smi`).
 
-## Answer so far
+## Answer
 
-- **No stw process seen on pod 3 was near 10 GB.** `nvidia-smi` per process, two looks at other lanes'
-  running renders (23:45 and 00:04, RTX 4090, 30 processes, flags and sizes differ, some still
-  starting): 145 to 2,766 MB each, most about 2,000 to 2,260. The 10.1 GB was the whole card with other lanes on it,
-  as the note in BLOCKS-MAIN.md allowed for. This lane's own run of vv009 alone is **pending**.
-- Memory runs out on the pods because many processes share a card: 14 of them held about 23 GB
-  at 00:04.
-- **A season change in the window holds two engines at once** (`apps/stw/src/main.rs`, the comment at
-  `Run::build_engine`: "peak memory is two engines"). That is the case to watch on the 12 GB card,
-  not a single view.
+- **One view needs 1.9 to 2.4 GB allocated, 2.0 to 2.8 GB by the driver's count, not 10.1 GB.** vv009 alone:
+  1,928 MB allocated, 2,334 MB driver peak. All ten review views are under the 7 GB target, before any cut.
+- The 10.1 GB in BLOCKS-MAIN.md was the whole card, with up to four lanes on it; its own text calls it an
+  upper bound. `nvidia-smi` per process on pod 3 agrees: 145 to 2,766 MB per stw process.
+- Why five views at once ran out of 32 GB is NOT shown: five times 2.8 GB is 14 GB. Other lanes on the
+  card are the likely rest, but nobody recorded them.
+- Nearly everything is a fixed size: owner, olympus-air, owner-lowsun and blanche all allocate 2,096 MB.
+  Only resolution, snow and clouds move the sum.
+- **A season change in the window holds two engines at once** (`apps/stw/src/main.rs`, "peak memory is
+  two engines"). Estimate, not measured: about 4.2 GB allocated at 1080p. This is the case to watch on
+  the 12 GB card, not a single view.
+
+## Measured: the state before the cuts
+
+Pod 7 (RTX PRO 4500 Blackwell, shared), one process at a time, `bench/vram.sh`, 120 warm-up frames. Binary:
+a copy of swarm/haze-b2's (contains 1e2b7bcb8), so not exactly the swarm branch. All exits 0.
+
+| view | allocated MB | reserved MB | driver peak MB |
+|---|---|---|---|
+| vv001 | 2,446 | 2,896 | 2,782 |
+| snow | 2,158 | 2,640 | 2,530 |
+| vv009 | 1,928 | 2,432 | 2,334 |
+| owner | 2,096 | 2,400 | 2,274 |
+| olympus-air | 2,096 | 2,400 | 2,274 |
+| blanche | 2,096 | 2,400 | 2,274 |
+| owner-lowsun | 2,096 | 2,384 | 2,246 |
+| valley-trees | 2,094 | 2,384 | 2,242 |
+| owner-ground | 2,093 | 2,384 | 2,242 |
+| vv014 | 1,890 | 2,128 | 2,014 |
+
+Limits of these numbers: allocated and reserved are read at the end of the run; the start-up peak is seen only by
+`nvidia-smi` samples and may be missed between two of them. Pod 7 has no v6 data: with the orbit albedo set
+add about 154 MB. vv009, vv001 and vv014 run without the clouds layer (their tables have no clouds row).
+
+By layer, MB allocated:
+
+| layer | olympus-air | vv009 | vv001 | largest parts |
+|---|---|---|---|---|
+| terrain | 483 | 491 | 527 | pages 144.5, vertices 121.5, albedo 63.8, ntiles 34, slots 22 |
+| trees_conifer | 330 | 336 | 360 | eco2 85.0, shoots.shoots 78.6, tree map 2 x 53.1, wood 26.5 |
+| trees_broadleaf | 227 | 233 | 257 | leaves 84.9, vertices 34.3, far_shadow 32 |
+| clouds | 158 | none | none | columns 67.5, clipmap 32 |
+| geology | 116 | 130 | 191 | rock_masks 54.3, rock_cells 19.6, three screen targets |
+| shrubs | 106 | 111 | 135 | eco2 85.0, screen target |
+| terrain_micro | 105 | 105 | 105 | talus_blocks 60, talus_verts 28.5, talus_sun 16 |
+| app | 68 | 76 | 112 | alpine_field 42.7, offscreen, surface_ldr, readback |
+| flowers | 61 | none | none | vertices 30.8, indices 17.4 |
+| water_lakes | 59 | 65 | 89 | ridge, coverage 18.4, mirror 12 |
+| lighting | 57 | 57 | 57 | horizon.pages 54.2 |
+| materials | 56 | 67 | 116 | two screen targets, land_cover 19.1 |
+| grass | 56 | none | none | clumps 32, surface |
+| stw (transients) | 51 | 68 | 140 | pooled screen targets |
+| vis | 37 | 49 | 104 | buffer (unused), depth, motion, material_id (unused) |
+| render, light, color | 92 | 118 | 227 | TAA history, light.local, light.horizon_pages 16, color.hdr |
+
+The table from the code below agrees with the report on the buffers. It missed eco2, shoots.shoots, rock_masks and
+talus_verts, which are sized by data. Real screen targets are up to about 7% larger (driver alignment).
+
+Largest waste found and not cut here: **`eco2` is there twice** (85.0 MB each): trees-conifer's `Stand::new` and shrubs
+both call `GpuField::build` on the same community field and upload the result. One shared set saves 85 MB and one build
+at start-up. It needs a handle passed between two layers whose files many lanes are changing tonight.
 
 ## Table from the code
 
@@ -36,7 +88,7 @@ mip level unless noted.
 | terrain | terrain.sel_edits | 131,072 x 64 B | 8.0 | terrain.select | always |
 | terrain | terrain.leaves, slots, lists, child, instances, readback ring | | about 20 | terrain passes | always |
 | lighting-gi | lighting.horizon.pages | 6,144 pages x 9,248 B | 54.2 | horizon generator, lighting.sun near march | always |
-| lighting-gi | light.horizon_pages | 128 pages of 128 KB | 16.0 | lighting.sun | always |
+| lighting-gi | light.horizon_pages (its label still says stand-in, it is the real output) | 128 pages of 128 KB | 16.0 | lighting.sun | always |
 | trees-conifer | trees_conifer.stand.trees | 2 buffers of 8 B x (2560^2 + 640^2) | 106.3 | trees_conifer.stand | near conifers |
 | trees-conifer | trees_conifer.shoots.instances | 262,144 x 64 B | 16.0 | trees_conifer.shoots | near conifers |
 | trees-broadleaf | trees_broadleaf.leaves | 4.9 to 5.4 M x 16 B (count: cost-broadleaf) | 75 to 82 | leaf vertex shader | --trees |
@@ -92,9 +144,8 @@ no switch, its old size is known).
 3. **One conifer tree map instead of two**: 53.1 MB. The second exists only while a new map is being
    uploaded (50 frames), then the old one is dropped.
 
-## Measured
-
-**Pending** at the time of writing: `bench/vram.sh` on pod 5 (RTX 3090), all ten review views.
+The effect of these cuts is **not measured** at the time of writing (see the lane's hand-over). From the sizes: about
+73 MB at 1080p for cuts 2 and 3; cut 1 can save at most the difference of reserved and allocated, 238 to 504 MB.
 
 ## How to measure
 
