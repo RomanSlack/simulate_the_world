@@ -563,7 +563,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
     // most intercepted snow unloads or sublimates within days). No temperature yet.
     float load = saturate(1.0 - age / F.relief.w);
-    float canopy = load * float(s_ground > 0.0);
+    float canopy = load * float(f_ground > 0.0); // the cell, not the patch under the pixel
     if (F.domain.w > 0.0)
         canopy = caught + (1.0 - caught) * originalLoad;
     out_ground.Store(id.xy, float4(s_ground, alb.g, depth4, canopy));

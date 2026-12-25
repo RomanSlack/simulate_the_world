@@ -86,3 +86,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `water-snow-10-jordan-mirror.jpg`: live engine, L40S, June 25 17 UTC, pose jordan of bench/water_set.sh. Before: the scene copy the river mirrors was taken before the cut bank was drawn, and the depth stepped between river segments. After: bank and trees are mirrored. The bank itself is lane wetland's.
