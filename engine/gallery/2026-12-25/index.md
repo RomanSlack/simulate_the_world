@@ -6,3 +6,5 @@
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `view-lake-01-basin.jpg`: Lake Blanche basin before (swarm base at 22:30) and after (alpine ground on the scoured valley floor, jointed slabs, June snow only high up). Live engine, RTX 4090.
+- `view-lake-03-willows.jpg`: Drummond willow at the water instead of coyote willow. Live engine, RTX 4090.

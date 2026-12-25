@@ -321,3 +321,5 @@ Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and
 - Lookup: `app.surface_resolve` 0.10 to 0.11 ms (L40S, shared, indicative). The redraw is submitted outside the frame graph and has not been timed.
 - No correction for shadow already in the satellite colour. Measured on v5-june at 30 m cells, green albedo under half tree cover is 7% (valley) and 8% (Olympus) below bare cells, crown colour included. If the colour held these trees' shadow at the overpass (sun 23 deg off the zenith) it would be about 45% lower.
 - Open: trunks cast none, so at low sun the crown's shadow starts away from the foot. Trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.
+
+- 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
