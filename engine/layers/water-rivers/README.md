@@ -303,3 +303,13 @@ One depth and speed per reach gave foam no cause. `shaders/bedform.slang` (twin 
 - **Pattern:** a soft threshold over patches in travel time and eddies of 18, 5 and 2 cm in metres; the mean is kept at any footprint.
 - **Advection:** local speed varies 2.6 times within a few metres, which sheared the flow map (2 s period) into chrome strands. Small eddies now live 0.25 to 1 s.
 - **Wet margin:** ground up to about 6 to 20 cm above the surface darkens to 0.6 of its dry radiance.
+
+### 2026-12-24. Plants stay dry, foam in strands (swarm water-snow)
+
+The pass compares `vis.depth` with `terrain.depth` (ground and stones, no plants). Where something
+nearer was drawn it is a plant, and it takes water only below the waterline, like a stone. Foam
+is drawn in strands of 22 cm and 5 cm along the flow and covers at most 0.8, so the densest roller
+keeps dark gaps (by eye, UNVERIFIED). Not done: shadows of trees and stones on the water, which still
+reads `light.sun_vis` only and glitters in full sun under a closed canopy.
+
+Motion tests need `--time-lapse`: a headless stand has a time step of 0, whatever `--clock-rate` says.
