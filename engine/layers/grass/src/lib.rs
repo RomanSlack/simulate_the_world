@@ -46,7 +46,7 @@ use stw_terrain::Terrain;
 use stw_water_lakes::Region;
 use stw_water_rivers::Rivers;
 
-pub use species::{NUM_PROFILES, PROFILES, SPECIES};
+pub use species::{CREEK_BANK, NUM_PROFILES, PROFILES, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/grass.spv"));
 
@@ -228,7 +228,7 @@ struct Shared {
     heights: wgpu::Texture,
     eco_near: wgpu::Texture,
     eco_far: wgpu::Texture,
-    /// Wetted-channel mask on the height grid (RG8Unorm, water and mountain bank influence); zero without water.
+    /// Wetted-channel mask on the height grid (RGBA8Unorm: no roots, mountain bank influence, bare creek bed); zero without water.
     wet: wgpu::Texture,
     /// Ground of the far tufts (Rg32Float: height above the anchor, root exclusion).
     far: wgpu::Texture,
@@ -311,7 +311,7 @@ struct AnchorData {
     h_ref: f64,
     heights: Vec<f32>,
     eco: [Vec<[u8; 4]>; 2],
-    wet: Vec<[u8; 2]>,
+    wet: Vec<[u8; 4]>,
     /// Far tufts' ground: height above the anchor and root exclusion.
     far: Vec<[f32; 2]>,
 }
@@ -424,7 +424,7 @@ impl Grass {
             eco_near: tex(gpu, "grass.eco_near", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
             eco_far: tex(gpu, "grass.eco_far", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
             far: tex(gpu, "grass.far_ground", FAR, FAR, wgpu::TextureFormat::Rg32Float),
-            wet: tex(gpu, "grass.wet", GRID, GRID, wgpu::TextureFormat::Rg8Unorm),
+            wet: tex(gpu, "grass.wet", GRID, GRID, wgpu::TextureFormat::Rgba8Unorm),
             rivers: None,
             lakes: None,
             alpine: None,
@@ -708,14 +708,21 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
                         out[*p] += w * *s as f32 / 255.0;
                     }
                 }
+                // The banks of canyon creeks grow bluejoint and sedge whatever the 30 m
+                // community cell says (ADR 0129).
+                if shift == ECO_NEAR_SHIFT && let Some(r) = rivers {
+                    let bank = creek_bank(r, t, face, i as u64, j as u64);
+                    out = out.map(|v| v * (1.0 - bank));
+                    out[CREEK_BANK] += bank;
+                }
                 let bytes = out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
                 lo.copy_from_slice(&bytes[..4]);
-                hi[0] = bytes[4];
+                hi[..2].copy_from_slice(&bytes[4..]);
             });
         planes
     });
     let mut wet: Vec<_> = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0)
-        .into_iter().zip(cliff).map(|(water, rock)| [water.max(rock), 0]).collect();
+        .into_iter().zip(cliff).map(|(water, rock)| [water.max(rock), 0, water, 0]).collect();
     if let Some(region) = lakes {
         // The body raster is padded. Test root height against the same water
         // level as the renderer so dry banks in padded texels stay vegetated.
@@ -799,8 +806,26 @@ fn alpine_cover(t: &Terrain, alpine: &AlpineFn, d: &mut AnchorData) {
         if m.w > 0.0 {
             *lo = lo.map(|v| (v as f32 * (1.0 - m.w)).round() as u8);
             hi[0] = (hi[0] as f32 * (1.0 - m.w) + 255.0 * m.w * (0.55 + 0.45 * m.lush)).round() as u8;
+            hi[1] = (hi[1] as f32 * (1.0 - m.w)).round() as u8; // the creek bank gives way too (ADR 0129)
         }
     });
+}
+
+/// Creek beds are scoured this far above the June water (m, an estimate).
+const FLOOD_M: f64 = 0.35;
+
+/// How far a point belongs to the moist bank of a canyon creek [0, 1]: near the water and not
+/// far above it.
+fn creek_bank(r: &Rivers, t: &Terrain, face: u8, i: u64, j: u64) -> f32 {
+    let (lat, lon) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, i, j));
+    let at = |h: f64| { let p = r.plane(stw_planet_shape::geodetic_to_ecef(lat, lon, h)); r.near_channel_plane(p.0, p.1) };
+    // The ground is only asked for where a creek is near.
+    let Some(c) = at(stw_water_rivers::CANYON_H_M) else { return 0.0 };
+    if c.surface_h < stw_water_rivers::CANYON_H_M { return 0.0 }
+    let h = t.height_at_key(face, i, j, DVec2::ZERO, 26).0;
+    let Some(c) = at(h) else { return 0.0 };
+    let fall = |x: f64, full: f64, none: f64| ((none - x) / (none - full)).clamp(0.0, 1.0);
+    (fall(c.distance_m, 12.0, 28.0) * fall(h - c.surface_h, 2.5, 6.0)) as f32
 }
 
 /// Wetted-channel mask on the height grid: 255 where `distance_to_water_m` < 0 at the
@@ -823,7 +848,13 @@ fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64,
         .map(|k| {
             let (x, y) = ((k as u32 % GRID) as i64, (k as u32 / GRID) as i64);
             let p = at(x, y, heights[k] as f64);
-            if r.distance_to_water_m(p, 1.0) < 0.0 || r.marsh_cover(p) > 0.45 { 255 } else { 0 }
+            if r.marsh_cover(p) > 0.45 { return 255 }
+            if r.distance_to_water_m(p, 1.0) >= 0.0 { return 0 }
+            // The surveyed channel is wider than a canyon creek in June: ground above the flood
+            // line stays a planted bank (ADR 0129).
+            let (e, n) = r.plane(p);
+            let bank = r.near_channel_plane(e, n).is_some_and(|c| c.surface_h > stw_water_rivers::CANYON_H_M && h_ref + heights[k] as f64 > c.surface_h + FLOOD_M);
+            if bank { 0 } else { 255 }
         })
         .collect()
 }
@@ -855,7 +886,7 @@ impl Shared {
         write_tex(gpu, &self.heights, GRID, 4, bytemuck::cast_slice(&d.heights));
         write_tex(gpu, &self.eco_near, ECO, 4, bytemuck::cast_slice(&d.eco[0]));
         write_tex(gpu, &self.eco_far, ECO, 4, bytemuck::cast_slice(&d.eco[1]));
-        write_tex(gpu, &self.wet, GRID, 2, bytemuck::cast_slice(&d.wet));
+        write_tex(gpu, &self.wet, GRID, 4, bytemuck::cast_slice(&d.wet));
         write_tex(gpu, &self.far, FAR, 8, bytemuck::cast_slice(&d.far));
         let (face, i0, j0) = (d.face, d.i0, d.j0);
         let off = OffsetAnchor::enu(face, i0, j0, d.h_ref);
@@ -942,6 +973,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             13 | 15 => r.binding(EMERGENT),
             14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
             16 => wgpu::BindingResource::TextureView(&views[6]),
+            18 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::NORMAL)),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -1047,7 +1079,7 @@ impl Pass for CanopyPass {
         PassDesc {
             name: PASS_CANOPY,
             kind: PassKind::Raster(RasterTargets { color: CANOPY_TARGETS, depth: None }),
-            reads: &[VIS_DEPTH, EMERGENT],
+            reads: &[VIS_DEPTH, EMERGENT, stw_terrain::gpu::NORMAL],
             writes: &[VIS_DEPTH],
             max_dispatches: 1,
         }
@@ -1062,7 +1094,7 @@ impl Pass for CanopyPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12, 15]),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12, 15, 18]),
             });
             self.bind = Some((ctx.generation, bg));
         }

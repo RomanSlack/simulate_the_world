@@ -3,6 +3,7 @@
 //!
 //! - [`species`]: growth form and optics per species, with sources.
 //! - [`place`]: where trees stand, from ecology's community field (ADR 0012).
+//! - [`streamside`]: the plant belt of canyon creeks, by distance to and height above the water.
 //! - [`crown`]: broadleaf crowns: limbs by space colonisation and one record per leaf.
 //! - [`grow`]: procedural tree archetypes (branch skeleton, bark tubes, leaf cards) and
 //!   their level-of-detail meshes.
@@ -16,6 +17,7 @@ pub mod pass;
 pub mod place;
 pub mod shore;
 pub mod species;
+pub mod streamside;
 
 pub use pass::{ExtTree, ExtraPlaceFn, ExtraTrees, PASS_NAME, SURFACE, SpeciesOptics, TreeFrameInput, TreesBroadleaf};
 

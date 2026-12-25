@@ -91,6 +91,9 @@ pub const SPECIES: &[Species] = &[
     // Tall leafy grasses of the aspen understory (mountain brome, blue wildrye): green through July.
     // A negative share: the steppe's dry patches do not cure a forest floor.
     Species { code: "BRMA4", name: "mountain brome", green: GREEN, green_t: 0.11, cured: [0.30, 0.215, 0.100], cured_share: -0.85, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.75, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 4, involute: false, head_type: 1 },
+    // Creek banks above 1450 m (Padgett, Youngblood and Winward 1989, USDA FS R4-Ecol-89-01).
+    Species { code: "CACA4", name: "bluejoint", green: [0.066, 0.122, 0.040], green_t: 0.11, cured: [0.30, 0.235, 0.095], cured_share: -0.85, head: [0.17, 0.15, 0.095], leaf_m: 0.38, culm_m: 0.75, width_m: 0.007, base_r_m: 0.10, lean: [0.15, 0.65], droop: 1.2, crown_r_m: 0.24, leaves: 62, culms: 4, involute: false, head_type: 2 },
+    Species { code: "CAMI7", name: "small-winged sedge", green: [0.060, 0.112, 0.037], green_t: 0.10, cured: [0.26, 0.19, 0.081], cured_share: -0.85, head: [0.13, 0.105, 0.05], leaf_m: 0.36, culm_m: 0.45, width_m: 0.0045, base_r_m: 0.08, lean: [0.20, 0.75], droop: 1.2, crown_r_m: 0.22, leaves: 80, culms: 6, involute: false, head_type: 1 },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -107,7 +110,9 @@ pub struct Profile {
     pub fill: f32,
 }
 
-pub const NUM_PROFILES: usize = 5;
+pub const NUM_PROFILES: usize = 6;
+/// The profile of the moist banks of canyon creeks (ADR 0129).
+pub const CREEK_BANK: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
     Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 23.0, ground: [0.22, 0.18, 0.125], fill: 0.22 },
@@ -116,6 +121,9 @@ pub const PROFILES: [Profile; NUM_PROFILES] = [
     Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105], fill: 0.20 },
     // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
     Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 26.0, ground: [0.12, 0.092, 0.057], fill: 0.16 },
+    // Leaf area about 3.5 per unit ground: wet meadow and bank herbage reaches 2 to 5. Soil dark
+    // with moisture and humus. Estimates, no plot data.
+    Profile { name: "canyon creek bank", slots: [("CACA4", 0.55), ("CAMI7", 0.45), ("POSE", 0.0), ("POSE", 0.0)], density: 34.0, ground: [0.066, 0.051, 0.033], fill: 0.16 },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer
@@ -156,7 +164,7 @@ pub fn species_gpu() -> Vec<SpeciesGpu> {
 }
 
 /// Mean leaf reflectance a clump shows: leaves (green and cured) and culms by their counts.
-/// d(clump_reflectance) / d(cured_share).
+/// d(clump_reflectance) / d(cure bias): species that hardly cure in June hardly swing.
 pub fn clump_cure_slope(s: &Species) -> [f32; 3] {
     let nl = s.leaves as f32 * s.leaf_m * s.width_m;
     let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
@@ -237,4 +245,16 @@ fn riparian_mix_depends_on_community() {
     }
     assert_eq!(community_profile("Inter-Mountain Basins Montane Riparian Systems"), Some((1, 255)));
     assert_eq!(community_profile("Greasewood"), Some((2, 255)));
+}
+
+/// ADR 0129: a creek bank carries the leaf area of wet herbage, and none of it cures in June.
+#[test]
+fn creek_bank_is_dense_and_green() {
+    let p = &PROFILES[CREEK_BANK];
+    let lai: f32 = p.slots.iter().map(|(c, w)| {
+        let s = &SPECIES[species_index(c)];
+        assert!(*w == 0.0 || s.cured_share < 0.0, "{c}");
+        w * p.density * s.leaves as f32 * s.leaf_m * s.width_m * 0.7
+    }).sum();
+    assert!((2.0..5.0).contains(&lai), "leaf area {lai}");
 }

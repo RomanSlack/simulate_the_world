@@ -11,7 +11,7 @@ fn leaf_area_matches_lai() {
         eprintln!("{:22} v{} h {:4.1} leaves {:6} wood {:?} LAI {lai:.2}", sp.name, a.variant, a.height_m, c.leaves.len(), a.bark.each_ref().map(|m| m.triangles()));
         assert!((lai - sp.crown_lai).abs() / sp.crown_lai < 0.12, "{} v{}: LAI {lai:.2} vs {}", sp.name, a.variant, sp.crown_lai);
         assert!(a.bark[2].triangles() <= a.bark[1].triangles() && a.bark[1].triangles() <= a.bark[0].triangles());
-        assert!(a.bound_r < 1.2 * a.height_m, "{}: bound {} for height {}", sp.name, a.bound_r, a.height_m);
+        assert!(a.bound_r < 1.2 * a.height_m.max(1.6 * a.crown_r.x), "{}: bound {} for height {}", sp.name, a.bound_r, a.height_m);
     }
 }
 

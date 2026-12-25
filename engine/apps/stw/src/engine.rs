@@ -1305,6 +1305,10 @@ impl Engine {
         if let (Some(g), Some(r)) = (&grass, &rivers) {
             g.set_rivers(Some(r.rivers.clone()));
         }
+        // The plant belt of canyon creeks stands with or without the water drawn (ADR 0129).
+        if let Some(t) = &trees {
+            t.set_creeks(rivers.as_ref().map(|r| r.rivers.clone()).or_else(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()).ok().map(Arc::new)));
+        }
 
         // Atmosphere: LUTs (rebuilt only when params change), sky-view LUT, sky pixels.
         let params = AtmosphereParams::natural_present_slc();

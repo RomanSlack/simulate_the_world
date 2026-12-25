@@ -1,7 +1,7 @@
 // Quaking aspen (proposed ADR 0113): season of the leaves and white bark with black scars.
 #include "../../ecology/shaders/season.slang"
 
-static const uint SP_ASPEN = 6u, SP_MAPLE = 7u, SP_BIRCH = 8u, SP_CHERRY = 9u;
+static const uint SP_ASPEN = 6u, SP_MAPLE = 7u, SP_BIRCH = 8u, SP_CHERRY = 9u, SP_DOGWOOD = 10u, SP_FERN = 13u, SP_PARSNIP = 15u;
 
 // The season of one leaf: a multiplier on its green optics, the share `turned` toward the
 // autumn optics (reflectance and transmittance of the full colour), and whether it is on the
@@ -26,7 +26,7 @@ LeafSeason season_leaf(uint species, uint seed, float u, float doy)
         return o;
     // Stems of one clone turn within a week or so of each other (spread: an estimate).
     float stem = float((seed >> 16u) * 40503u & 0xffffu) / 65535.0 - 0.5;
-    Season s = leaf_season(seed, doy + 12.0 * stem, species - SP_ASPEN);
+    Season s = leaf_season(seed, doy + 12.0 * stem, species == SP_DOGWOOD ? 1u : min(species - SP_ASPEN, 2u));
     // Leaves turn one by one, so a crown is mottled for a week.
     o.turned = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
     o.fresh = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);

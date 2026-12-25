@@ -16,6 +16,7 @@ stw-wind = { path = "../wind" }
 stw-procgen-core = { path = "../procgen-core" }
 stw-planet-shape = { path = "../planet-shape" }
 stw-ecology = { path = "../ecology" }
+stw-water-rivers = { path = "../water-rivers" }
 
 [lints]
 workspace = true

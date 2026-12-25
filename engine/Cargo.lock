@@ -2198,6 +2198,7 @@ dependencies = [
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-water-rivers",
  "stw-wind",
  "wgpu",
 ]

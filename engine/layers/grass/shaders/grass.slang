@@ -20,7 +20,7 @@
 import planet_shape;
 
 static const uint BUCKETS = 4u;
-static const uint NUM_PROFILES = 5u;
+static const uint NUM_PROFILES = 6u;
 static const uint MAX_SPECIES = 16u;
 static const float PI = 3.14159265;
 
@@ -91,10 +91,10 @@ struct Clump
 #include "../../ground-litter/shaders/stand_density.slang"
 #undef DUFF_FRAME
 [[vk::binding(1, 0)]] Texture2D<float> heights;   // h_ell - h_ref, grid texels
-[[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // stacked RGBA8 planes, profiles 0..3 above montane share
+[[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // stacked RGBA8 planes, profiles 0..3 above montane and creek bank shares
 [[vk::binding(3, 0)]] Texture2D<float4> eco_far;
 [[vk::binding(11, 0)]] Texture2D<float4> norm_tex; // terrain normals (east, north, up), RGBA8Snorm
-[[vk::binding(12, 0)]] Texture2D<float2> wet_tex;    // root exclusion on the height grid (grass-0003), RG8Unorm
+[[vk::binding(12, 0)]] Texture2D<float4> wet_tex;    // root exclusion on the height grid (grass-0003), RG8Unorm
 [[vk::binding(4, 0)]] SamplerState lin;
 [[vk::binding(5, 0)]] RWStructuredBuffer<Clump> clumps;   // BUCKETS x capacity
 [[vk::binding(6, 0)]] RWStructuredBuffer<uint> args;      // BUCKETS x (vertex count, instances, 0, 0)
@@ -109,6 +109,7 @@ struct Clump
 [[vk::binding(14, 0)]] Texture2D<float4> snow_bed;
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
 [[vk::binding(15, 0)]] StructuredBuffer<uint> tufts_ro; // grass.emergent, read by the ground between tufts
+[[vk::binding(18, 0)]] Texture2D<float4> terrain_n; // terrain.normal: alpha 2/3 marks loose blocks (ADR 0112)
 [[vk::binding(16, 0)]] Texture2D<float2> far_ground; // 600 m window: height above the anchor, root exclusion
 static const uint EMERGENT_N = 384u;
 static const float EMERGENT_CELL_M = 0.25;
@@ -132,17 +133,18 @@ float3 to_local(float3 v)
 
 // Height relative to the anchor at finest-unit offset (dI, dJ), bilinear in the grid.
 // Channel and cliff mask (grass-0003, water-rivers distance_to_water_m < 0), bilinear on the
-// height grid: >= 0.5 excludes roots. Second channel is dry-bank influence near mountain lakes.
-float2 grid_wet(float di, float dj)
+// height grid: >= 0.5 excludes roots. Second channel is dry-bank influence near mountain lakes,
+// third the bare bed of a creek.
+float3 grid_wet(float di, float dj)
 {
     float sx = clamp((di - float(fr.grid.z)) / float(fr.grid.y), 0.0, float(fr.grid.x - 1) - 0.001);
     float sy = clamp((dj - float(fr.grid.w)) / float(fr.grid.y), 0.0, float(fr.grid.x - 1) - 0.001);
     int2 p = int2(floor(float2(sx, sy)));
     float2 f = float2(sx, sy) - float2(p);
-    float2 w00 = wet_tex.Load(int3(p, 0));
-    float2 w10 = wet_tex.Load(int3(p + int2(1, 0), 0));
-    float2 w01 = wet_tex.Load(int3(p + int2(0, 1), 0));
-    float2 w11 = wet_tex.Load(int3(p + int2(1, 1), 0));
+    float3 w00 = wet_tex.Load(int3(p, 0)).xyz;
+    float3 w10 = wet_tex.Load(int3(p + int2(1, 0), 0)).xyz;
+    float3 w01 = wet_tex.Load(int3(p + int2(0, 1), 0)).xyz;
+    float3 w11 = wet_tex.Load(int3(p + int2(1, 1), 0)).xyz;
     return lerp(lerp(w00, w10, f.x), lerp(w01, w11, f.x), f.y);
 }
 
@@ -192,7 +194,7 @@ static const float3 CANOPY_CAL = float3(1.10, 1.02, 1.03);
 // Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
 // steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
 // crown reflectance (linear Rec.709, sagebrush canopy spectra shape).
-static const float SHRUB_COVER[5] = { 0.15, 0.03, 0.10, 0.20, 0.03 };
+static const float SHRUB_COVER[6] = { 0.15, 0.03, 0.10, 0.20, 0.03, 0.0 };
 static const float3 SHRUB_REFL = float3(0.105, 0.092, 0.058);
 
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
@@ -350,8 +352,9 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             if (prof == 99u && pr < acc)
                 prof = q;
         }
-        float mountain = eco_near.Load(int3(t + int2(0, esz), 0)).x;
-        if (prof == 99u && pr < acc + uint(round(mountain * 255.))) prof = 4u;
+        uint2 wet_sh = uint2(round(eco_near.Load(int3(t + int2(0, esz), 0)).xy * 255.0));
+        if (prof == 99u && pr < acc + wet_sh.x) prof = 4u;
+        if (prof == 99u && pr < acc + wet_sh.x + wet_sh.y) prof = 5u;
         // not grass here: no early `continue` (loops with continue hang the L40S, docs/STATUS.md)
         bool alive = prof != 99u;
         Profile P = profiles[alive ? prof : 3u];
@@ -360,7 +363,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         uint pc = patch8(absu, 0x3c5eu); // cured vs green patches
         alive = alive && ((s.w >> 8u) < min((P.t24.x >> 8u) * patch_density256(pd), 0xffffffu));
         // no roots in a wetted channel (grass-0003, ADR 0033 point 2)
-        float2 water = grid_wet(float(dI), float(dJ));
+        float3 water = grid_wet(float(dI), float(dJ));
         alive = alive && water.x < 0.5;
         pc = uint(max(0.0, float(pc) - 125.0 * water.y));
         // Sparse, integer-addressed forest candidates in the gaps between
@@ -1839,13 +1842,75 @@ float3 tuft_foot(float2 at, float3 sun_l)
     return float3(lerp(.24, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
-float4 canopy_main(FsIn i, out float share)
+// Gravel, cobbles and flat boulders of a creek bed on planet-fixed cells of 3.4 cm to 0.55 m, each
+// size fading to its mean before it drops below two pixels. Standing stones are water-rivers'.
+float3 creek_bed(float2 gp, uint2 origin, float foot, float nv, float3 sun, float3 sky, float3 gn, float3 L, float3 up)
+{
+    float3 rho = float3(0.105, 0.090, 0.066) * (1.0 + 0.3 * nv);
+    float3 n = gn;
+    float open = 0.8;
+    [ForceUnroll]
+    for (uint s = 0u; s < 4u; s++)
+    {
+        uint shift = s == 0u ? 4u : 5u + s; // 3.4 cm, 14, 28, 55 cm
+        float share = s < 2u ? 0.9 : s == 2u ? 0.42 : 0.24;
+        float span = float(1u << shift);
+        float keep = saturate((span / length(fr.l2f.xy) / foot - 2.0) / 3.0);
+        float2 x = (gp + float2(origin & ((1u << shift) - 1u))) / span;
+        float2 cell = floor(x);
+        float2 f = x - cell;
+        float best = 1.0;
+        float2 slope = float2(0.0, 0.0);
+        float value = 0.5, warm = 0.0;
+        [ForceUnroll]
+        for (int k = 0; k < 4; k++)
+        {
+            int2 corner = int2(k & 1, k >> 1);
+            uint2 id = uint2(int2(origin >> shift) + int2(cell) + corner);
+            uint4 h = hash4(id.x, id.y, 0xbedu + s, 0x51edu);
+            float2 off = (float2(hashf(h.x), hashf(h.y)) - 0.5) * 0.48;
+            float size = hashf(h.z);
+            float r = hashf(h.w) < share ? 0.20 + 0.50 * size * size : 1e-3;
+            float az = 6.2831853 * hashf(h.x ^ h.w);
+            float2 ax = float2(cos(az), sin(az));
+            float2 e = f - float2(corner) - off;
+            e = float2(dot(e, ax), dot(e, float2(-ax.y, ax.x)) * (1.1 + 0.9 * hashf(h.y ^ h.z))) / r;
+            // Rounded blocks to near ellipses.
+            float2 e2 = e * e;
+            float round = hashf(h.z ^ h.x);
+            float q = lerp(sqrt(e2.x * e2.x + e2.y * e2.y), e2.x + e2.y, round);
+            if (q < best)
+            {
+                best = q;
+                slope = ax * e.x + float2(-ax.y, ax.x) * e.y;
+                value = hashf(h.y ^ h.w);
+                warm = hashf(h.w ^ 0x9e37u);
+            }
+        }
+        float cover = smoothstep(0.0, 0.2, 1.0 - best) * keep;
+        float height = sqrt(max(0.0, 1.0 - best));
+        // Quartzite, granite and shale, damp; one in four iron stained.
+        float3 stone = lerp(float3(0.055, 0.050, 0.044), float3(0.215, 0.190, 0.155), value * value);
+        stone = lerp(stone, stone * float3(1.25, 0.80, 0.52), smoothstep(0.70, 0.85, warm));
+        rho = lerp(rho * (1.0 - 0.30 * keep * (s == 1u ? 1.0 : 0.0)), stone * (1.0 + 0.25 * nv), cover);
+        open = lerp(open, 0.45 + 0.55 * height, cover);
+        n = normalize(lerp(n, gn * (0.35 + height) + 0.55 * (fr.basis_e.xyz * slope.x + fr.basis_n.xyz * slope.y), cover));
+    }
+    return rho * (sun * max(dot(n, L), 0.0) + sky * open * (0.6 + 0.4 * dot(n, up)));
+}
+
+float4 canopy_main(FsIn i, out float share, out bool bed_only)
 {
     share = 0.0;
+    bed_only = false;
     int2 px = int2(i.pos.xy);
     float depth = depth_tex.Load(int3(px, 0));
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 0.0); // sky: blended out (alpha 0 keeps the destination)
+    // A fallen block stands on the ground this pass paints: nothing grows on its faces.
+    float mark = terrain_n.Load(int3(px, 0)).w;
+    if (mark > 0.5 && mark < 0.8)
+        return float4(0.0, 0.0, 0.0, 0.0);
     uint2 size;
     depth_tex.GetDimensions(size.x, size.y);
     float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
@@ -1857,7 +1922,7 @@ float4 canopy_main(FsIn i, out float share)
     float dh = length(rel_l.xy);
 
     // ecology shares: near window if inside, else far window (bilinear, continuous)
-    float montane = 0.;
+    float2 montane = 0.; // aspen and montane riparian, creek bank
     float4 sh = float4(0.0, 0.0, 0.0, 0.0);
     {
         // local metres -> finest units (the lattice axes are not east and north)
@@ -1870,15 +1935,15 @@ float4 canopy_main(FsIn i, out float share)
         float2 uvf = tf / fsz * float2(1., .5);
         float4 sn = eco_near.SampleLevel(lin, uvn, 0.);
         float4 sf = eco_far.SampleLevel(lin, uvf, 0.);
-        float mn = eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).x;
-        float mf = eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).x;
+        float2 mn = eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).xy;
+        float2 mf = eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).xy;
         bool in_near = all(tn > 1.0) && all(tn < nsz - 1.0);
         bool in_far = all(tf > 1.0) && all(tf < fsz - 1.0);
         float nb = in_near ? saturate(min(min(tn.x, tn.y), min(nsz - tn.x, nsz - tn.y)) / 16.0) : 0.0;
         montane = in_far ? lerp(mf, mn, nb) : mn * nb;
         sh = in_far ? lerp(sf, sn, nb) : sn * nb;
     }
-    float grass_share = sh.x + sh.y + sh.z + sh.w + montane;
+    float grass_share = sh.x + sh.y + sh.z + sh.w + montane.x + montane.y;
     if (grass_share < 1.0 / 255.0)
         return float4(0.0, 0.0, 0.0, 0.0);
 
@@ -1930,6 +1995,7 @@ float4 canopy_main(FsIn i, out float share)
     float cure_bias;
     float shrub_f;
     float bank = 0.0;
+    float bed = 0.0;
     float support = 1.;
     float growth = 0.0;
     {
@@ -1967,7 +2033,7 @@ float4 canopy_main(FsIn i, out float share)
         // Match blade height and curing across the handoff to canopy.
         // The broad ecology window alone stretches the ground colour
         // over a cliff. Match roots locally, fading before the grid edge.
-        float2 mask = grid_wet(fl.x, fl.y);
+        float3 mask = grid_wet(fl.x, fl.y);
         // Measure the fade from the camera rather than its snapped
         // anchor. Leave one full 16-texel anchor shift as guard space.
         float2 offset = abs(float2(dot(fr.l2f.xy, rel_l.xy), dot(fr.l2f.zw, rel_l.xy)));
@@ -1975,6 +2041,7 @@ float4 canopy_main(FsIn i, out float share)
         float local = 1. - smoothstep(.30, .43, extent / float(fr.grid.x));
         support = 1. - smoothstep(.08, .64, mask.x) * local;
         bank = mask.y * (1.0 - smoothstep(38.0, 58.0, d));
+        bed = smoothstep(.30, .70, mask.z) * local;
         cure_bias = (max(pc - 125.0 * bank, 0.0) / 255.0 - 0.5) * PATCH_CURE;
         // swales: greener and denser (canopy only; see README)
         cure_bias -= 0.45 * wet;
@@ -2019,7 +2086,7 @@ float4 canopy_main(FsIn i, out float share)
     float3 canopy_sun = float3(0.0, 0.0, 0.0); // the direct part of canopy_lit
     for (uint q = 0u; q < NUM_PROFILES; q++)
     {
-        float wq = (q == 4u ? montane : sh[min(q,3u)]) / grass_share;
+        float wq = (q >= 4u ? montane[min(q - 4u, 1u)] : sh[min(q,3u)]) / grass_share;
         if (wq > 0.)
         {
             Profile P = profiles[q];
@@ -2101,9 +2168,9 @@ float4 canopy_main(FsIn i, out float share)
     float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
     // Average across and along the footprint: thin things vanish at grazing views first.
     SteppeFloor fl0 = steppe_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05), ground, foot_light.z, low2);
-    if (montane > 0.0)
+    if (montane.x + montane.y > 0.0)
     {
-        float wood = montane / grass_share;
+        float wood = (montane.x + montane.y) / grass_share;
         SteppeFloor fl1 = forest_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05));
         fl0.rho = lerp(fl0.rho, fl1.rho, wood);
         fl0.slope = lerp(fl0.slope, fl1.slope, wood);
@@ -2124,7 +2191,7 @@ float4 canopy_main(FsIn i, out float share)
     {
         float sc = 0.0;
         for (uint q2 = 0u; q2 < NUM_PROFILES; q2++)
-            sc += (q2 == 4u ? montane : sh[min(q2,3u)]) / grass_share * SHRUB_COVER[q2];
+            sc += (q2 >= 4u ? montane[min(q2 - 4u, 1u)] : sh[min(q2,3u)]) / grass_share * SHRUB_COVER[q2];
         // Sparse twig crowns give way to the same steppe mix at distance.
         float far = smoothstep(fr.lod.y, 4.0 * fr.lod.y, dh);
         float near = .20 * (sh.x * SHRUB_COVER[0] + sh.w * SHRUB_COVER[3]) / grass_share;
@@ -2169,7 +2236,18 @@ float4 canopy_main(FsIn i, out float share)
         return float4(o, 1.0);
     }
     if (fr.debug.x > 0.5)
-        c = (montane * float3(.12,.5,.42) + sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
+        c = (montane.x * float3(.12,.5,.42) + montane.y * float3(.1,.2,.8) + sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
+    // No plants root in a creek, but its bed is still ground: gravel, not the far colour of the
+    // community around it (ADR 0129). The water, its film and its stones are drawn over it.
+    if (bed > 0.0)
+    {
+        float3 lit = creek_bed(gp, origin, foot, nv, fr.sun_w.rgb, fr.sky_w.rgb, gn, L, up);
+        c = lerp(c, lit, bed);
+        bed_only = bed > 0.5;
+        opacity = lerp(opacity * support, 1.0, bed);
+        support = 1.0;
+        share = lerp(share, saturate(dot(fr.sun_w.rgb, float3(.2126,.7152,.0722)) * max(dot(gn, L), 0.) / max(dot(fr.sun_w.rgb * max(dot(gn, L), 0.) + fr.sky_w.rgb, float3(.2126,.7152,.0722)), 1e-6)), bed);
+    }
     // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own
     // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
     float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
@@ -2181,7 +2259,9 @@ GrassTargets canopy_fs(FsIn i)
 {
     GrassTargets o;
     float share;
-    o.ldr = canopy_main(i, share);
-    o.surf = float4(0.0, 0.0, share, o.ldr.a);
+    bool bed_only;
+    o.ldr = canopy_main(i, share, bed_only);
+    // Coverage 1 marks a creek bed for the resolve: its colour is no longer terrain's.
+    o.surf = float4(0.0, 0.0, share, bed_only ? 1.0 : min(o.ldr.a, 0.99));
     return o;
 }

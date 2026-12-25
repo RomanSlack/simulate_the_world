@@ -320,7 +320,8 @@ FsOut leaves_fs(VOut i, bool front : SV_IsFrontFace)
     float nv = max(dot(n, v), 0.05);
     float3 h = normalize(l + v);
     float nh = saturate(dot(n, h));
-    float rough = (top ? 0.32 : 0.62) + 0.22 * (1.0 - resolved);
+    // Fronds and the hairy blades of thimbleberry and cow parsnip have no gloss.
+    float rough = (i.species >= SP_FERN && i.species <= SP_PARSNIP ? 0.78 : top ? 0.32 : 0.62) + 0.22 * (1.0 - resolved);
     float a2 = rough * rough;
     float den = nh * nh * (a2 - 1.0) + 1.0;
     float F = 0.05 + 0.95 * pow(1.0 - saturate(dot(h, v)), 5.0);
