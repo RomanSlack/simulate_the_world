@@ -23,7 +23,7 @@ fn trees_keep_out_of_ground_that_is_not_a_number() {
 
 #[test]
 fn a_creek_into_a_lake_takes_willows_away_and_adds_none() {
-    let (lat, lon) = (40.605, -111.692);
+    let (lat, lon) = (40.605f64, -111.692);
     let xy = |la: f64, lo: f64| ((lo - lon) * M_LAT * lat.to_radians().cos(), (la - lat) * M_LAT);
     // A round lake of 100 m radius at 2,686 m, its bank rising 1 in 10.
     let bank = |la: f64, lo: f64| {
