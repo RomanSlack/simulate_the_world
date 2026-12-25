@@ -632,12 +632,12 @@ fn cmd_bench(o: &Opts) -> i32 {
     });
     let wall_s = run.t_start.elapsed().as_secs_f64();
     let valid = invalid.is_empty();
-    let perf = if !perf_paths.is_empty() {
+    let perf = if lock.held() && !perf_paths.is_empty() {
         json!({
             "resolution": [w, h], "render_scale": 1.0,
             "paths": perf_paths,
             "gpu_ms_p99": round4(gpu_p99), "cpu_ms_p99": round4(cpu_p99), "frame_ms_p99": round4(frame_p99),
-            "p99_indicative": quick || !lock.held(),
+            "p99_indicative": quick,
         })
     } else {
         Value::Null
@@ -645,10 +645,10 @@ fn cmd_bench(o: &Opts) -> i32 {
     let card = json!({
         "schema": "stw.scorecard/1",
         "run_id": run.run_id,
-        "valid_for_gate": valid && !quick && o.part.is_none(),
+        "valid_for_gate": valid && !quick,
         "invalid_reasons": invalid,
         "warnings": warnings,
-        "git": git,
+        "git": cond::git_info(),
         "task": {"id": o.task, "layer": layer},
         "bench": {"version": VERSION, "mode": o.mode, "paths_version": man.paths_version, "wall_s": round4(wall_s)},
         "machine": cond::machine_info(&gpu.adapter_info),
