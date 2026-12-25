@@ -27,10 +27,10 @@ Smaller, for the tables: rabbitbrush leaves are up to 70 mm by 3 mm for the spec
 |---|---|---|
 | Sagebrush | persistent leaf 8.3, 17.3, 12.0 mm; length over width 3.1, 5.6, 4.0; stalk 10.4, 20.1, 21.4 cm; shoot 4.7, 11.2, 6.9 cm; heads 82, 150, 80; head width 1.1, 1.2, 1.2 mm | C, means only. The spreads are garbled in the text layer; I did not look at the page image |
 | | heights: Wyoming 45 to 100 cm, basin 120 to 180, some 240 and more | C (Idaho bulletin 19). Basin 1 to 3 m: C (Goodrich) |
-| | five Utah sites: 52.6 to 67.4 cm; largest crown 10,071 cm2; stem 4.3 to 5.3 cm | C for the three sites I read of five |
+| | five Utah sites: 52.6 to 67.4 cm high; crowns; stem 4.3 to 5.3 cm | C, all five sites; crown areas 0.54 to 1.01 m2 |
 | | range plots: medians 0.53, 0.83, 0.60 m high and 0.72, 0.97, 0.83 m wide | C: recomputed from the parsed rows over all units, 0.53, 0.82, 0.60 and 0.71, 0.93, 0.82 |
 | | elevation, soil depth, precipitation of all three; Bonneville form | C (plant guide) |
-| | cover: 8 to 11%, rarely over 25%, 25 to 40% in the Uintas | first two C, third C2 (FEIS) |
+| | cover: 8 to 11%, rarely over 25%, 25 to 40% in the Uintas | C (Goodrich; FEIS agrees) |
 | | 60 to 65% of the foliage shed; basin over 1.5 m | C (Kolb and Sperry) |
 | Bitterbrush | range plots 0.28, 0.53, 1.04 m high; 0.70, 1.16, 1.96 m wide | C: 0.28, 0.55, 1.05 and 0.62, 1.13, 1.79 over all units (99 plots, not their 54) |
 | | leaf 4 to 20 by 2 to 12 mm, petals 5 to 9 mm, April to June, 1,220 to 2,775 m | C (UVU) |
