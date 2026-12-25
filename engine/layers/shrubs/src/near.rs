@@ -30,6 +30,13 @@ const LEVELS: usize = 8;
 /// Leaves drawn per squared pixel of crown height.
 const LEAVES_PER_PX2: f64 = 0.35;
 const MAX_NEAR: usize = 1 << 15;
+/// Crowns this near the camera also cast into the trees' sun depth map, with this many leaves.
+const CASTER_M: [f32; 2] = [60.0, 45.0];
+const CASTER_LEAVES: [f32; 2] = [230.0, 90.0];
+const MAX_CASTERS: usize = 4096;
+/// The trees' sun depth map (layers/trees-broadleaf `pass::SUN_DEPTH`).
+pub const TREES_SUN: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
+pub const SUN_PASS: &str = "shrubs.near_sun";
 /// The placement re-runs when the camera has moved this far (m).
 const REPLACE_M: f64 = 24.0;
 /// A background placement is applied this many frames after it starts (rule 3).
@@ -72,6 +79,8 @@ pub struct NearInput {
     pub sun_dir: DVec3,
     pub sun_w: [f32; 3],
     pub sky_w: [f32; 3],
+    /// The trees' sun projection (`TreesBroadleaf::sun_projection`); None without their map.
+    pub sun_proj: Option<glam::DMat4>,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
 }
@@ -92,6 +101,19 @@ fn noise_cdf(z: f32) -> f32 {
 }
 fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
+}
+
+/// Whether the ground may come within `reach` (m) of the camera although the ground straight
+/// below is farther: beside a steep face, where `shrubs.surface` still leaves its near crowns
+/// to this pass. Sixteen samples and a margin; a false yes only costs a placement.
+fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
+    let (lat, lon, _) = ecef_to_geodetic(camera);
+    (0..16).any(|k| {
+        let (r, a) = (reach * if k < 8 { 0.5 } else { 1.0 }, k as f64 * std::f64::consts::FRAC_PI_4);
+        let (la, lo) = (lat + r * a.sin() / 6_371_000.0, lon + r * a.cos() / (6_386_000.0 * lat.cos()));
+        let ground = geodetic_to_ecef(la, lo, height(la.to_degrees(), lo.to_degrees()));
+        (ground - camera).length() < 1.35 * reach
+    })
 }
 
 struct Raster {
@@ -253,11 +275,14 @@ struct NearState {
     centre: DVec3,
     list: Placed,
     draws: Vec<(u32, std::ops::Range<u32>)>,
+    casters: Vec<(u32, std::ops::Range<u32>)>,
 }
 
 struct Shared {
     pipe: wgpu::RenderPipeline,
+    sun_pipe: Option<wgpu::RenderPipeline>,
     frame: wgpu::Buffer,
+    sun_frame: wgpu::Buffer,
     inst: wgpu::Buffer,
     state: RefCell<NearState>,
 }
@@ -268,11 +293,12 @@ pub struct NearShrubs {
 }
 
 impl NearShrubs {
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, place: NearPlacement) -> Self {
+    /// `sun_map`: the trees publish their sun depth map, and near crowns cast into it.
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, place: NearPlacement, sun_map: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs.near", SPIRV);
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32];
-        let pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mk = |sun: bool| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(NEAR_PASS),
             layout: None,
             vertex: wgpu::VertexState {
@@ -294,20 +320,24 @@ impl NearShrubs {
                 module: &module,
                 entry_point: Some("near_fs"),
                 compilation_options: Default::default(),
-                targets: &[
+                targets: if sun { &[] } else { &[
                     Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALL }),
                     Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
-                ],
+                ] },
             }),
             multiview_mask: None,
             cache: None,
         });
         let buf = |label, size, usage| dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         let frame = buf("shrubs.near.frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let inst = buf("shrubs.near.instances", (MAX_NEAR * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
-        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new() });
-        let shared = Rc::new(Shared { pipe, frame, inst, state });
-        graph.add_pass(Box::new(NearPass { shared: shared.clone(), bind: None }));
+        let sun_frame = buf("shrubs.near.sun_frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let inst = buf("shrubs.near.instances", ((MAX_NEAR + MAX_CASTERS) * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
+        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new() });
+        let shared = Rc::new(Shared { pipe: mk(false), sun_pipe: sun_map.then(|| mk(true)), frame, sun_frame, inst, state });
+        if sun_map {
+            graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: true, bind: None }));
+        }
+        graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: false, bind: None }));
         Self { shared, place: Arc::new(place) }
     }
 
@@ -316,7 +346,9 @@ impl NearShrubs {
         let outer = NEAR_FADE_M[0] as f64;
         let (lat, lon, h) = ecef_to_geodetic(f.camera_ecef);
         st.draws.clear();
-        if h - (self.place.height)(lat.to_degrees(), lon.to_degrees()) > outer {
+        st.casters.clear();
+        let below = (self.place.height)(lat.to_degrees(), lon.to_degrees());
+        if h - below > outer && !ground_within(&self.place.height, f.camera_ecef, outer) {
             return;
         }
         // Centres snap to a planet-fixed grid, so the set drawn depends on the pose only.
@@ -346,9 +378,14 @@ impl NearShrubs {
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|p| p / p.truncate().length());
         let mut levels: Vec<Vec<NearShrub>> = vec![Vec::new(); LEVELS];
+        let mut casters: [Vec<NearShrub>; 2] = Default::default();
         for (base, s, u) in &st.list {
             let mut s = *s;
             let rel = *base - f.camera_ecef;
+            if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u {
+                let sage = (s.tint[3] > 0.5) as usize;
+                casters[sage].push(NearShrub { pos_h: [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]], drawn: CASTER_LEAVES[sage].min(s.full), ..s });
+            }
             let h = s.pos_h[3] as f64;
             let up = Vec3::new(s.up_r[0], s.up_r[1], s.up_r[2]).as_dvec3();
             let centre = rel + up * 0.5 * h;
@@ -371,6 +408,16 @@ impl NearShrubs {
                 st.draws.push((6 * ((LEAVES >> l) + 1), n..all.len() as u32));
             }
         }
+        let mut left = MAX_CASTERS;
+        for (k, list) in casters.iter().enumerate() {
+            let list = &list[..list.len().min(left)];
+            left -= list.len();
+            if !list.is_empty() {
+                let n = all.len() as u32;
+                all.extend_from_slice(list);
+                st.casters.push((6 * CASTER_LEAVES[k] as u32, n..all.len() as u32));
+            }
+        }
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }
@@ -383,11 +430,18 @@ impl NearShrubs {
             wind_field: f.wind_field,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
+        if let Some(p) = f.sun_proj {
+            let mut c = NearFrame { view_proj: p.as_mat4().to_cols_array_2d(), ..u };
+            c.sky_w[3] = 1.0;
+            gpu.queue.write_buffer(&self.shared.sun_frame, 0, bytemuck::bytes_of(&c));
+        }
     }
 }
 
 struct NearPass {
     shared: Rc<Shared>,
+    /// Draws the casters into the trees' sun depth map.
+    sun: bool,
     bind: Option<wgpu::BindGroup>,
 }
 
@@ -396,8 +450,12 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None },
 impl Pass for NearPass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: NEAR_PASS,
-            kind: PassKind::Raster(RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
+            name: if self.sun { SUN_PASS } else { NEAR_PASS },
+            kind: PassKind::Raster(if self.sun {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: TREES_SUN, clear: None }) }
+            } else {
+                RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
+            }),
             reads: &[],
             writes: &[],
             max_dispatches: LEVELS as u32,
@@ -406,20 +464,46 @@ impl Pass for NearPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
+        let (pipe, frame) = if self.sun { (sh.sun_pipe.as_ref().unwrap(), &sh.sun_frame) } else { (&sh.pipe, &sh.frame) };
         let bind = self.bind.get_or_insert_with(|| {
             ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(NEAR_PASS),
-                layout: &sh.pipe.get_bind_group_layout(0),
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: sh.frame.as_entire_binding() }],
+                layout: &pipe.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
             })
         });
         let st = sh.state.borrow();
         let mut e = ctx.raster();
-        e.set_pipeline(&sh.pipe);
+        e.set_pipeline(pipe);
         e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, sh.inst.slice(..));
-        for (n, inst) in &st.draws {
+        for (n, inst) in if self.sun { &st.casters } else { &st.draws } {
             e.draw(0..*n, inst.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Flying beside a slope: the ground below is out of reach, the slope is not. The far shader
+    /// drops the crowns within the fade distance of the camera, so the near pass must run.
+    #[test]
+    fn a_steep_face_beside_the_camera_is_in_reach() {
+        let reach = NEAR_FADE_M[0] as f64;
+        let (lat, lon) = (40.6f64, -111.7f64);
+        let camera = |above: f64| geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 2000.0 + above);
+        // Rises 40 degrees toward the direction `az`, through 2000 m under the camera.
+        for az in [0.0f64, 0.4, 2.0, 4.5] {
+            let slope: HeightFn = Arc::new(move |la, lo| {
+                let (x, y) = ((lo - lon).to_radians() * 6_386_000.0 * lat.to_radians().cos(), (la - lat).to_radians() * 6_371_000.0);
+                2000.0 + 40f64.to_radians().tan() * (x * az.cos() + y * az.sin())
+            });
+            // 200 m above the ground below, 153 m from the slope.
+            assert!(ground_within(&slope, camera(200.0), reach), "slope toward {az}");
+        }
+        let flat: HeightFn = Arc::new(|_, _| 2000.0);
+        assert!(!ground_within(&flat, camera(1.4 * reach), reach));
     }
 }
