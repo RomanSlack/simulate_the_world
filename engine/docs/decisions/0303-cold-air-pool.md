@@ -15,7 +15,8 @@ The march takes 48 steps over up to 100 km. A top a few tens of metres thick fal
 1. `pool::at(day, hour, winter)` returns the height of the top, the haze extinction, and the extinction and base of a cloud that hangs from the top. It is a pure function of the date. Fronts pass every nine days or so at hashed days, each with at most one pool of hashed length. Measured storms and two measured pools (January and February 2013) take precedence over the hash.
 2. The top is one altitude over the whole basin, taken from the lowest valley floor of the surveyed map. Ground above it is out of the pool, so ridges are its shores without any mask.
 3. Each march step takes the exact integral of the layer over the altitudes it crosses (`pool.slang`, CPU twin in `pool.rs`). Edges can be as sharp as we like and the number of steps no longer matters for them.
-4. With no pool, all of it is zero and the pass does not run.
+4. The top has a slow swell (up to a few tens of metres, three wavelengths, estimated), looked up once per ray where the ray meets the top. Fog takes its light one free path behind that place and reflects like deep cloud over snow (0.75, a two-stream estimate).
+5. With no pool, all of it is zero and the pass does not run.
 
 ## Alternatives considered
 
