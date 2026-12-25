@@ -53,7 +53,7 @@ CloudSample cloud_density(float3 o, float fp)
     CloudSample res;
     res.sigma_t = 0.0;
     res.ice_fraction = 0.0;
-    float dt = cl_pf(15u);
+    float dt = cl_pf(13u); // seconds of the columns' own wind (density.rs drift)
     float h = cl_height(o);
     float2 ll = cl_lat_lon(o);
     float lat = ll.x;

@@ -297,15 +297,18 @@ struct Prev {
     seconds: f64,
 }
 
-/// How far each layer's clouds moved in `dt_s` (m, ECEF) and the height below which that layer
+/// How far each layer's clouds near `pos` moved between two instants (m, ECEF) and the height below which that layer
 /// is meant: halfway to the next one. Low, middle and high; empty layers take the next one's
 /// place.
-fn layer_drift(column: &CloudColumn, lat: f64, lon: f64, dt_s: f64) -> [[f32; 4]; 3] {
+fn layer_drift(column: &CloudColumn, pos: DVec3, from_s: f64, to_s: f64) -> [[f32; 4]; 3] {
+    let (lat, lon, _) = WGS84.ecef_to_geodetic(pos);
     let (e, n) = crate::density::east_north(lat, lon);
+    let ((own0, turned0), (own1, turned1)) = (crate::density::drift(from_s), crate::density::drift(to_s));
+    let turned = DVec3::Z.cross(pos) * (turned1 - turned0);
     let mut out = [[0.0, 0.0, 0.0, f32::MAX]; 3];
     let present: Vec<_> = column.layers.iter().filter(|l| l.top_m > l.base_m && l.cover.max(l.cover_lod0) > 0.0).collect();
     for (k, l) in present.iter().enumerate() {
-        let d = (e * l.wind_u + n * l.wind_v) * dt_s;
+        let d = (e * l.wind_u + n * l.wind_v) * (own1 - own0) + turned;
         let below = present.get(k + 1).map_or(f64::from(f32::MAX), |up| 0.5 * (l.top_m + up.base_m));
         out[k] = [d.x as f32, d.y as f32, d.z as f32, below as f32];
     }
@@ -530,7 +533,7 @@ impl CloudState {
             region,
             thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, st.base_vprob, st.diff_k],
             orbit: [st.ica_fp_m, if st.slab_near { 1.0 } else { 0.0 }, 0.0, 0.0],
-            drift: layer_drift(&f.column, lat, lon, self.prev.as_ref().map_or(0.0, |p| f.seconds_since_snapshot - p.seconds)),
+            drift: layer_drift(&f.column, cam, self.prev.as_ref().map_or(f.seconds_since_snapshot, |p| p.seconds), f.seconds_since_snapshot),
         };
         self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure, seconds: f.seconds_since_snapshot });
         self.frames += 1;
@@ -956,23 +959,30 @@ mod tests {
         let mut column = CloudColumn::default();
         column.layers[1] = crate::snapshot::LayerColumn { cover: 0.5, cover_lod0: 0.5, base_m: 3000.0, top_m: 5000.0, water_path_g_m2: 100.0, wind_u: 14.0, wind_v: -6.0, ..Default::default() };
         column.layers[2] = crate::snapshot::LayerColumn { base_m: 9000.0, top_m: 11_000.0, wind_u: 30.0, ..column.layers[1] };
-        let (lat, lon, dt) = (40.7f64.to_radians(), (-111.9f64).to_radians(), 14.4);
-        let drift = layer_drift(&column, lat, lon, dt);
-        assert_eq!([drift[0][3], drift[1][3]], [7000.0, f32::MAX]);
+        let (lat, lon) = (40.7f64.to_radians(), (-111.9f64).to_radians());
         let noise = CloudNoise::new(&crate::layer_seed(crate::NP_WORLD_SEED));
         let p = CloudParams::default();
-        let sigma = |x: DVec3, h, t| f64::from(crate::density::density_at(x, lat, lon, h, &column, t, 100.0, &p, &noise).sigma_t_per_m);
-        for (k, h) in [(0, 4000.0), (1, 10_000.0)] {
-            let (mut along, mut still, mut sum) = (0.0, 0.0, 0.0);
-            for i in 0..4000 {
-                let x = WGS84.geodetic_to_ecef(lat, lon, h) + crate::density::east_north(lat, lon).0 * (f64::from(i) * 40.0);
-                let d = DVec3::new(f64::from(drift[k][0]), f64::from(drift[k][1]), f64::from(drift[k][2]));
-                let now = sigma(x, h, 5000.0 + dt);
-                along += (now - sigma(x - d, h, 5000.0)).abs();
-                still += (now - sigma(x, h, 5000.0)).abs();
-                sum += now;
+        let sigma = |x: DVec3, h, t| {
+            let (lat, lon, _) = WGS84.ecef_to_geodetic(x);
+            f64::from(crate::density::density_at(x, lat, lon, h, &column, t, 100.0, &p, &noise).sigma_t_per_m)
+        };
+        // While the wind is free, while it eases off, and days later.
+        for t in [5000.0, 9000.0, 300_000.0] {
+            let drift = layer_drift(&column, WGS84.geodetic_to_ecef(lat, lon, 1500.0), t, t + 14.4);
+            assert_eq!([drift[0][3], drift[1][3]], [7000.0, f32::MAX]);
+            for (k, h) in [(0, 4000.0), (1, 10_000.0)] {
+                let (mut along, mut still, mut sum) = (0.0, 0.0, 0.0);
+                for i in 0..4000 {
+                    let x = WGS84.geodetic_to_ecef(lat, lon, h) + crate::density::east_north(lat, lon).0 * (f64::from(i - 2000) * 20.0);
+                    let d = DVec3::new(f64::from(drift[k][0]), f64::from(drift[k][1]), f64::from(drift[k][2]));
+                    let now = sigma(x, h, t + 14.4);
+                    along += (now - sigma(x - d, h, t)).abs();
+                    still += (now - sigma(x, h, t)).abs();
+                    sum += now;
+                }
+                // Up to 40 km from the camera, where east points a little elsewhere.
+                assert!(sum > 0.0 && along < 0.1 * still, "layer {k} at {t} s: change {along:.3} along the drift, {still:.3} in place, of {sum:.3}");
             }
-            assert!(sum > 0.0 && along < 0.05 * still, "layer {k}: change {along:.3} along the drift, {still:.3} in place, of {sum:.3}");
         }
     }
 

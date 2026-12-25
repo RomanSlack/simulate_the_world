@@ -227,6 +227,27 @@ pub fn cloud_column(pos: DVec3, s: &Snapshot) -> CloudColumn {
     s.column(lat.to_degrees(), lon.to_degrees())
 }
 
+/// How the cloud pattern has moved `dt_s` after the snapshot: seconds of each column's own wind,
+/// and the angle (rad) the whole pattern has turned eastward about Earth's axis.
+/// Neighbouring columns have different winds, so wind x time alone tears the pattern into streaks
+/// within a day. The first two hours are the wind's; then it eases off (3 h in all) and a rigid
+/// turn, which cannot shear, carries the clouds on.
+pub fn drift(dt_s: f64) -> (f64, f64) {
+    const FREE_S: f64 = 7200.0;
+    const EASE_S: f64 = 3600.0;
+    /// 10 m/s eastward at 45 degrees latitude.
+    const TURN_RAD_S: f64 = 2.22e-6;
+    let over = (dt_s.abs() - FREE_S).max(0.0);
+    let own = (dt_s.abs().min(FREE_S) + EASE_S * (over / EASE_S).tanh()) * dt_s.signum();
+    (own, TURN_RAD_S * (dt_s - own))
+}
+
+/// `v` turned eastward by `angle` about Earth's axis.
+pub fn turn(v: DVec3, angle: f64) -> DVec3 {
+    let (s, c) = angle.sin_cos();
+    DVec3::new(c * v.x - s * v.y, s * v.x + c * v.y, v.z)
+}
+
 /// East and north unit vectors at geodetic (lat, lon) radians.
 pub fn east_north(lat: f64, lon: f64) -> (DVec3, DVec3) {
     let (sl, cl) = lat.sin_cos();
@@ -278,7 +299,8 @@ pub fn front_rain_edge(pos: DVec3, col: &CloudColumn, elapsed: f64, noise: &Clou
     let flank = smoothstep(10000., 36000., along);
     let [low, shelf, _] = &col.layers;
     if low.top_m <= low.base_m || shelf.water_path_g_m2 <= 0. { return 0.; }
-    let drift = (e * shelf.wind_u + n * shelf.wind_v) * elapsed;
+    let (own_s, angle) = drift(elapsed);
+    let drift = (e * shelf.wind_u + n * shelf.wind_v) * own_s;
     let sample = |ch, metres: f64| noise.sample(ch, ((pos - drift) / (16. * metres)).to_array());
     let mut center = pos.dot(east) + 13. * elapsed;
     center += (26000. + 12000. * flank) * sample(0, 56000.) * smoothstep(0., 54000., along);
@@ -286,7 +308,7 @@ pub fn front_rain_edge(pos: DVec3, col: &CloudColumn, elapsed: f64, noise: &Clou
     let drop = (low.top_m - h).max(0.);
     let fall = (drop / (low.top_m - low.base_m)).min(1.);
     let air = pos.normalize() * R_COV - drift + deck_shear(col, 1, e, n) * (0.5 * drop / 5.8 * fall);
-    let fold: f64 = noise.cover[0][..2].iter().map(|o| o.amp * noise.sample(o.channel, o.apply(air.to_array()))).sum();
+    let fold: f64 = noise.cover[0][..2].iter().map(|o| o.amp * noise.sample(o.channel, o.apply(turn(air, -angle).to_array()))).sum();
     smoothstep(-1800., 1600., center + (3700. + 3100. * flank) * fold) as f32
 }
 
@@ -304,7 +326,10 @@ pub fn density_at(
     p: &CloudParams,
     noise: &CloudNoise,
 ) -> CloudSample {
-    let (e, n) = east_north(lat, lon);
+    // Everything below only looks the noise up, so work in the frame that turns with it.
+    let (dt_s, angle) = drift(dt_s);
+    let pos = turn(pos, -angle);
+    let (e, n) = east_north(lat, lon - angle);
     let dir = pos / pos.length();
     let mut sigma = 0.0;
     let mut ice = 0.0;
@@ -420,7 +445,9 @@ pub fn column_cover(
     noise: &CloudNoise,
 ) -> f64 {
     let c = &col.layers[l];
-    let (e, n) = east_north(lat, lon);
+    let (dt_s, angle) = drift(dt_s);
+    let pos = turn(pos, -angle);
+    let (e, n) = east_north(lat, lon - angle);
     let d = (e * c.wind_u + n * c.wind_v) * dt_s;
     let x_cov = pos / pos.length() * R_COV - d;
     noise.coverage(

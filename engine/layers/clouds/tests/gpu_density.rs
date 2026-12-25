@@ -20,7 +20,7 @@ fn n_points() -> usize {
 }
 
 /// Returns (max sigma, max error, points above 1% of max sigma, cloudy points).
-fn run(snap: &Snapshot, label: &str, max_horizontal_m: f64, fine_shapes: bool) -> (f64, f64, usize, usize) {
+fn run(snap: &Snapshot, label: &str, max_horizontal_m: f64, fine_shapes: bool, dt_s: f64) -> (f64, f64, usize, usize) {
     let np = n_points();
     let Some(g) = gpu() else {
         return (0.0, 0.0, 0, 0);
@@ -34,7 +34,7 @@ fn run(snap: &Snapshot, label: &str, max_horizontal_m: f64, fine_shapes: bool) -
     let i_c = ((90.0 - TWIN_PEAKS.0) / GRID_DEG).round() as usize;
     let j_c = ((TWIN_PEAKS.1.rem_euclid(360.0)) / GRID_DEG).round() as usize;
     let window = (i_c - 8, j_c - 8, 17, 17);
-    let inp = GpuInputs::new(anchor, DT_S, window, &p, snap, noise);
+    let inp = GpuInputs::new(anchor, dt_s, window, &p, snap, noise);
     let up = anchor.normalize();
     let east = DVec3::new(-anchor.y, anchor.x, 0.0).normalize();
     let north = up.cross(east);
@@ -54,7 +54,7 @@ fn run(snap: &Snapshot, label: &str, max_horizontal_m: f64, fine_shapes: bool) -
         } as f32;
         pts.extend([o.x, o.y, o.z, fp]);
         let x = anchor + o.as_dvec3();
-        cpu.push(cloud_density(x, DT_S, fp as f64, &p, snap, noise));
+        cpu.push(cloud_density(x, dt_s, fp as f64, &p, snap, noise));
     }
     eprintln!("{label}: CPU reference for {np} points done, dispatching");
     let pts_u: Vec<u32> = pts.iter().map(|v| v.to_bits()).collect();
@@ -142,10 +142,11 @@ fn gpu_density_matches_cpu_reference() {
         None => println!("no ERA5 snapshot under $STW_DATA: synthetic only"),
     }
     for (snap, label) in cases {
+        // The wider case is two days old, when the pattern has also turned (`density::drift`).
         for range in [20_000.0, 50_000.0] {
             for fine in [false, true] {
                 let label = &format!("{label}{}", if fine { ", fine shapes" } else { "" });
-                let (max_sigma, max_err, n_over, cloudy) = run(snap, label, range, fine);
+                let (max_sigma, max_err, n_over, cloudy) = run(snap, label, range, fine, if range < 30_000.0 { DT_S } else { 150_000.0 });
                 if cloudy == 0 && max_sigma == 0.0 {
                     return; // GPU skipped
                 }
