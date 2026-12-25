@@ -11,13 +11,13 @@
 //! farther away a shoot is one quad and the number of shoots falls (stochastic simplification,
 //! Cook et al. 2007), so there is no level switch to see.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::f32::consts::TAU;
 use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, Vec3};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
@@ -635,7 +635,7 @@ struct FrameU {
     sky_w: [f32; 4],
     plant_snow: [f32; 4],
     wind_field: stw_wind::FieldRows,
-    /// x: 1 in the sun map; y: 1 the sun map exists; z: debug.
+    /// y: 1 the sun map exists; z: debug.
     misc: [f32; 4],
 }
 
@@ -669,7 +669,8 @@ struct InstU {
     pos: [f32; 4],
     rot: [f32; 2],
     seed: u32,
-    arch: u32,
+    /// Archetype (8 bits), the tree's place in the frame's table of winds (24).
+    tree: u32,
     /// First shoot, shoots in this chunk, quads per shoot, rank of the first shoot in the tree.
     chunk: [u32; 4],
     /// Needles per shoot, shoots drawn of the tree, shoots it has, least quad edge (m).
@@ -688,6 +689,19 @@ fn shadow_in_view(c: Vec3, r: f32, away: Vec3, planes: &[(Vec3, f32)]) -> bool {
 /// Quads per shoot of each draw (one is the twig): the shader draws a continuous number below.
 const QUADS: [u32; 9] = [1, 4, 7, 11, 17, 27, 43, 69, 111];
 const MAX_INST: usize = 1 << 18;
+const MAX_TREES: usize = 1 << 16;
+/// The wind at each tree's foot, this frame and the last.
+const GUSTS: ResourceId = ResourceId::Shared("trees_conifer.gusts");
+/// Shoots of a single element are drawn in steps of this many: a tree's last chunk is rarely full.
+const STEP: usize = 16;
+/// Draw classes: elements per shoot, then the single elements by steps of [`STEP`] shoots.
+const CLASSES: usize = QUADS.len() - 1 + CHUNK / STEP;
+
+/// Elements per shoot and shoots per chunk of a draw class. Near shoots first, then full chunks.
+fn class(k: usize) -> (u32, usize) {
+    let near = QUADS.len() - 1;
+    if k < near { (QUADS[near - k], CHUNK) } else { (1, CHUNK - (k - near) * STEP) }
+}
 
 fn specs() -> Vec<SpecU> {
     let v = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
@@ -725,6 +739,8 @@ struct Draw {
 
 struct Shared {
     pipe: wgpu::RenderPipeline,
+    /// Shoots drawn as one element.
+    spray_pipe: wgpu::RenderPipeline,
     sun_pipe: Option<wgpu::RenderPipeline>,
     frame: wgpu::Buffer,
     sun_frame: wgpu::Buffer,
@@ -735,6 +751,9 @@ struct Shared {
     /// One triangle a shoot, for shoots drawn as one element.
     tri_index: wgpu::Buffer,
     inst: wgpu::Buffer,
+    feet: wgpu::Buffer,
+    gusts: wgpu::Buffer,
+    trees: Cell<u32>,
     draws: RefCell<[Vec<Draw>; 2]>,
     wood_pipe: wgpu::RenderPipeline,
     wood_sun_pipe: Option<wgpu::RenderPipeline>,
@@ -753,7 +772,8 @@ pub struct Shoots {
     quality: f32,
 }
 
-fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool) -> wgpu::RenderPipeline {
+fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, vs: &str) -> wgpu::RenderPipeline {
+    let (wood, sun) = (vs.starts_with("wood"), vs.ends_with("sun_vs"));
     let mesh = wgpu::vertex_attr_array![6 => Float32x3, 7 => Float32x3, 8 => Float32x2, 9 => Uint32];
     let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint32, 3 => Uint32, 4 => Uint32x4, 5 => Float32x4];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -761,7 +781,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool
         layout: None,
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some(if wood { "wood_vs" } else { "shoots_vs" }),
+            entry_point: Some(vs),
             compilation_options: Default::default(),
             buffers: &[
                 Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<InstU>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs }),
@@ -786,6 +806,11 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool
         multiview_mask: None,
         cache: None,
     })
+}
+
+fn bind_group(gpu: &GpuContext, layout: &wgpu::BindGroupLayout, buffers: &[(u32, &wgpu::Buffer)]) -> wgpu::BindGroup {
+    let entries: Vec<_> = buffers.iter().map(|&(binding, b)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }).collect();
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout, entries: &entries })
 }
 
 impl Shoots {
@@ -830,10 +855,11 @@ impl Shoots {
         let tri_index: Vec<u32> = (0..CHUNK as u32).flat_map(|q| [4 * q, 4 * q + 1, 4 * q + 2]).collect();
         let sun = stw_trees_broadleaf::pass::tree_shadows();
         let shared = Rc::new(Shared {
-            pipe: pipeline(gpu, &module, false, false),
-            sun_pipe: sun.then(|| pipeline(gpu, &module, true, false)),
-            wood_pipe: pipeline(gpu, &module, false, true),
-            wood_sun_pipe: sun.then(|| pipeline(gpu, &module, true, true)),
+            pipe: pipeline(gpu, &module, "shoots_vs"),
+            spray_pipe: pipeline(gpu, &module, "sprays_vs"),
+            sun_pipe: sun.then(|| pipeline(gpu, &module, "sprays_sun_vs")),
+            wood_pipe: pipeline(gpu, &module, "wood_vs"),
+            wood_sun_pipe: sun.then(|| pipeline(gpu, &module, "wood_sun_vs")),
             wood_vertices: buf("trees_conifer.wood.vertices", bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX),
             wood_index: buf("trees_conifer.wood.index", bytemuck::cast_slice(&idx), wgpu::BufferUsages::INDEX),
             wood: Default::default(),
@@ -845,8 +871,15 @@ impl Shoots {
             index: buf("trees_conifer.shoots.index", bytemuck::cast_slice(&index), wgpu::BufferUsages::INDEX),
             tri_index: buf("trees_conifer.shoots.tri_index", bytemuck::cast_slice(&tri_index), wgpu::BufferUsages::INDEX),
             inst: empty("trees_conifer.shoots.instances", MAX_INST * std::mem::size_of::<InstU>(), wgpu::BufferUsages::VERTEX),
+            feet: empty("trees_conifer.shoots.feet", MAX_TREES * 16, wgpu::BufferUsages::STORAGE),
+            gusts: empty("trees_conifer.shoots.gusts", MAX_TREES * 16, wgpu::BufferUsages::STORAGE),
+            trees: Default::default(),
             draws: Default::default(),
         });
+        graph.import_buffer(GUSTS, shared.gusts.clone());
+        let gusts = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("trees_conifer.gusts"), layout: None, module: &module, entry_point: Some("gusts_cs"), compilation_options: Default::default(), cache: None });
+        let bind = bind_group(gpu, &gusts.get_bind_group_layout(0), &[(0, &shared.frame), (5, &shared.feet), (6, &shared.gusts)]);
+        graph.add_pass(Box::new(GustPass { shared: shared.clone(), pipe: gusts, bind }));
         if sun {
             graph.add_pass(Box::new(ShootPass { sun: true, shared: shared.clone(), bind: None }));
         }
@@ -862,9 +895,10 @@ impl Shoots {
         let specs = specs();
         let m = f.view_proj;
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
-        let mut lists: [Vec<Vec<InstU>>; 2] = std::array::from_fn(|_| vec![Vec::new(); QUADS.len()]);
+        let mut lists: [Vec<Vec<InstU>>; 2] = std::array::from_fn(|_| vec![Vec::new(); CLASSES]);
         let px = f.px_angle as f32 / self.quality;
         let mut wood: [Vec<Vec<InstU>>; 2] = std::array::from_fn(|_| vec![Vec::new(); LODS * lib.len()]);
+        let mut feet: Vec<[f32; 4]> = Vec::new();
         let enu = trees.with_extra(|enu, list| {
             let planes: Vec<(Vec3, f32)> = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)]
                 .iter()
@@ -874,21 +908,28 @@ impl Shoots {
                 })
                 .collect();
             let away = -(enu.transpose() * f.sun_dir).as_vec3() * SHADOW_REACH_M;
-            for t in list {
+            // Near trees first: they hide the ones behind.
+            let far = |t: &ExtInst| Vec3::from_array(t.rel).length_squared().to_bits();
+            let mut order: Vec<(u32, u32)> = list.iter().enumerate().map(|(k, t)| (far(t), k as u32)).collect();
+            order.sort_unstable();
+            order.truncate(MAX_TREES);
+            for (n, &(_, k)) in order.iter().enumerate() {
+                let t = &list[k as usize];
+                feet.push([t.rel[0], t.rel[1], t.rel[2], 0.0]);
                 let h = lib[t.arch as usize].arch.height_m * t.scale;
                 let mut t = *t;
                 t.casts &= shadow_in_view(Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h, 0.7 * h, away, &planes);
                 let t = &t;
                 let d = (Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h).length().max(0.5 * h);
                 let tall = h / (d * f.px_angle as f32);
-                let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
+                let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, tree: t.arch | (n as u32) << 8, chunk: [0; 4], lod: [0.0; 4] };
                 if t.visible {
                     wood[0][t.arch as usize * LODS + if tall > 420.0 { 0 } else if tall > 90.0 { 1 } else { 2 }].push(inst);
                 }
                 if t.casts {
                     wood[1][t.arch as usize * LODS + 1].push(inst);
                 }
-                self.tree(t, &lib[t.arch as usize], &specs, px, &planes, &mut lists);
+                self.tree(t, inst, &lib[t.arch as usize], &specs, px, &planes, &mut lists);
             }
             enu
         });
@@ -899,7 +940,8 @@ impl Shoots {
             for (k, list) in l.iter().enumerate() {
                 let n = list.len().min(MAX_INST - all.len());
                 if n > 0 {
-                    d.push(Draw { quads: QUADS[k], shoots: CHUNK as u32, inst: all.len() as u32..(all.len() + n) as u32 });
+                    let (quads, shoots) = class(k);
+                    d.push(Draw { quads, shoots: shoots as u32, inst: all.len() as u32..(all.len() + n) as u32 });
                     all.extend_from_slice(&list[..n]);
                 }
             }
@@ -917,11 +959,15 @@ impl Shoots {
         if std::env::var_os("STW_NEEDLES_LOG").is_some() {
             let q = |d: &Vec<Draw>| d.iter().map(|d| (d.quads, d.inst.len(), d.inst.len() * (d.quads * d.shoots) as usize)).collect::<Vec<_>>();
             eprintln!("shoots: view {:?} sun {:?}", q(&draws[0]), q(&draws[1]));
+            let w = |k: usize| self.shared.wood.borrow()[k].iter().fold((0, 0), |a, d| (a.0 + d.inst.len(), a.1 + d.inst.len() * d.index.len() / 3));
+            eprintln!("shoots: wood (trees, triangles) view {:?} sun {:?}", w(0), w(1));
         }
         *self.shared.draws.borrow_mut() = draws;
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
+            gpu.queue.write_buffer(&self.shared.feet, 0, bytemuck::cast_slice(&feet));
         }
+        self.shared.trees.set(feet.len() as u32);
         let v4 = |v: DVec3, w: f32| [v.x as f32, v.y as f32, v.z as f32, w];
         let sun = enu.transpose() * f.sun_dir;
         let u = FrameU {
@@ -938,25 +984,26 @@ impl Shoots {
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         let clip: DMat4 = trees.sun_projection(f.camera_ecef, f.sun_dir);
-        let s = FrameU { view_proj: clip.as_mat4().to_cols_array_2d(), misc: [1.0, 1.0, 0.0, 0.0], ..u };
+        let s = FrameU { view_proj: clip.as_mat4().to_cols_array_2d(), ..u };
         gpu.queue.write_buffer(&self.shared.sun_frame, 0, bytemuck::bytes_of(&s));
     }
 
-    fn tree(&self, t: &ExtInst, a: &Tree, specs: &[SpecU], px: f32, planes: &[(Vec3, f32)], lists: &mut [Vec<Vec<InstU>>; 2]) {
+    #[allow(clippy::too_many_arguments)]
+    fn tree(&self, t: &ExtInst, inst: InstU, a: &Tree, specs: &[SpecU], px: f32, planes: &[(Vec3, f32)], lists: &mut [Vec<Vec<InstU>>; 2]) {
         let [x, y, z] = t.rel;
         let rel = Vec3::new(x, y, z);
         let h = a.arch.height_m * t.scale;
-        let inst = InstU { pos: [x, y, z, t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
         let first = self.first[t.arch as usize];
         let full = a.shoots.len() as f32;
         // Distance from the eye to the tree's axis segment.
         let d = (rel + Vec3::Z * (-z).clamp(0.0, h)).length();
         let sp = &specs[a.arch.species as usize];
-        let far = |lists: &mut Vec<InstU>, want: f32, edge: f32| {
+        let far = |lists: &mut [Vec<InstU>], want: f32, edge: f32| {
             let k = want.clamp(24.0f32.min(full), full);
             let mut r = 0u32;
             while (r as f32) < k {
-                lists.push(InstU { chunk: [first[1] + r, (a.shoots.len() as u32 - r).min(CHUNK as u32), 1, r], lod: [0.0, k, full, edge], ..inst });
+                let n = ((k.ceil() as u32).min(a.shoots.len() as u32) - r).min(CHUNK as u32);
+                lists[CLASSES - (n as usize).div_ceil(STEP)].push(InstU { chunk: [first[1] + r, n, 1, r], lod: [0.0, k, full, edge], ..inst });
                 r += CHUNK as u32;
             }
         };
@@ -978,19 +1025,19 @@ impl Shoots {
                     let wide = sp.under[3].max(1.2 * px * dc);
                     let n = (per_shoot * sp.under[3] / wide).clamp(3.0, (QUADS[QUADS.len() - 1] - 1) as f32);
                     let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0).unwrap_or(QUADS.len() - 1).max(1);
-                    lists[0][b].push(InstU { chunk: [first[0] + ch.first, ch.count, QUADS[b], 0], lod: [n, full, full, 0.0], ..inst });
+                    lists[0][QUADS.len() - 1 - b].push(InstU { chunk: [first[0] + ch.first, ch.count, QUADS[b], 0], lod: [n, full, full, 0.0], ..inst });
                 }
             } else {
                 // A quad covers about 2.5 pixels.
                 let shoot_px = (0.058 * 0.030) / (px * d * px * d);
-                far(&mut lists[0][0], full * (shoot_px / 2.5).min(1.0), 0.0);
+                far(&mut lists[0], full * (shoot_px / 2.5).min(1.0), 0.0);
             }
         }
         if t.casts {
             // Quads of a sun map texel (25 cm) or more.
             let edge = if d < 45.0 { 0.30 } else { 0.60 };
             let want = full * (0.058 * 0.030) / (edge * edge * 0.5);
-            far(&mut lists[1][0], want, edge);
+            far(&mut lists[1], want, edge);
         }
     }
 }
@@ -998,7 +1045,26 @@ impl Shoots {
 struct ShootPass {
     sun: bool,
     shared: Rc<Shared>,
-    bind: Option<[wgpu::BindGroup; 2]>,
+    bind: Option<[wgpu::BindGroup; 3]>,
+}
+
+struct GustPass {
+    shared: Rc<Shared>,
+    pipe: wgpu::ComputePipeline,
+    bind: wgpu::BindGroup,
+}
+
+impl Pass for GustPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "trees_conifer.gusts", kind: PassKind::Compute, reads: &[], writes: &[GUSTS], max_dispatches: 1 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let mut c = ctx.compute();
+        c.set_pipeline(&self.pipe);
+        c.set_bind_group(0, &self.bind, &[]);
+        c.dispatch_workgroups(self.shared.trees.get().div_ceil(64), 1, 1);
+    }
 }
 
 const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
@@ -1012,7 +1078,7 @@ impl Pass for ShootPass {
             } else {
                 RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
             }),
-            reads: &[],
+            reads: &[GUSTS],
             writes: &[],
             max_dispatches: 64,
         }
@@ -1020,18 +1086,16 @@ impl Pass for ShootPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        let (pipe, wood, frame) = if self.sun {
-            (sh.sun_pipe.as_ref().unwrap(), sh.wood_sun_pipe.as_ref().unwrap(), &sh.sun_frame)
+        let (pipe, spray, wood, frame) = if self.sun {
+            let sprays = sh.sun_pipe.as_ref().unwrap();
+            (sprays, sprays, sh.wood_sun_pipe.as_ref().unwrap(), &sh.sun_frame)
         } else {
-            (&sh.pipe, &sh.wood_pipe, &sh.frame)
+            (&sh.pipe, &sh.spray_pipe, &sh.wood_pipe, &sh.frame)
         };
         let bind = self.bind.get_or_insert_with(|| {
-            let mk = |pipe: &wgpu::RenderPipeline, buffers: &[&wgpu::Buffer]| {
-                let e: Vec<_> = buffers.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
-                ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
-            };
-            let all: [&wgpu::Buffer; 4] = [frame, &sh.archs, &sh.specs, &sh.shoots];
-            [mk(wood, if self.sun { &all[..2] } else { &all[..3] }), mk(pipe, &all)]
+            let all: [(u32, &wgpu::Buffer); 5] = [(0, frame), (1, &sh.archs), (4, &sh.gusts), (2, &sh.specs), (3, &sh.shoots)];
+            let mk = |pipe: &wgpu::RenderPipeline, n: usize| bind_group(ctx.gpu, &pipe.get_bind_group_layout(0), &all[..n]);
+            [mk(wood, 3), mk(pipe, 5), mk(spray, 5)]
         });
         let mut e = ctx.raster();
         e.set_vertex_buffer(0, sh.inst.slice(..));
@@ -1042,10 +1106,10 @@ impl Pass for ShootPass {
         for d in &sh.wood.borrow()[self.sun as usize] {
             e.draw_indexed(d.index.clone(), d.base_vertex, d.inst.clone());
         }
-        e.set_pipeline(pipe);
-        e.set_bind_group(0, &bind[1], &[]);
         for d in &sh.draws.borrow()[self.sun as usize] {
-            let (index, n) = if d.quads == 1 { (&sh.tri_index, 3) } else { (&sh.index, 6 * d.quads) };
+            let (pipe, bind, index, n) = if d.quads == 1 { (spray, &bind[2], &sh.tri_index, 3) } else { (pipe, &bind[1], &sh.index, 6 * d.quads) };
+            e.set_pipeline(pipe);
+            e.set_bind_group(0, bind, &[]);
             e.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
             e.draw_indexed(0..n * d.shoots, 0, d.inst.clone());
         }
@@ -1103,6 +1167,15 @@ mod tests {
         assert!(shadow_in_view(behind, 5.0, west_sun, &planes));
         assert!(!shadow_in_view(behind, 5.0, Vec3::new(-1.0, 0.0, -0.4).normalize() * SHADOW_REACH_M, &planes));
         assert!(shadow_in_view(Vec3::new(60.0, 0.0, 8.0), 5.0, -west_sun, &planes));
+    }
+
+    #[test]
+    fn draw_classes_hold_their_chunks() {
+        assert_eq!((class(0), class(QUADS.len() - 2)), ((QUADS[QUADS.len() - 1], CHUNK), (QUADS[1], CHUNK)));
+        for n in 1..=CHUNK {
+            let (quads, shoots) = class(CLASSES - n.div_ceil(STEP));
+            assert!(quads == 1 && shoots >= n && shoots < n + STEP, "{n}: {shoots}");
+        }
     }
 
     #[test]

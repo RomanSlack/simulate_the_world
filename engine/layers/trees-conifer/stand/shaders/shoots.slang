@@ -17,7 +17,7 @@ struct Frame
     float4 sky_w; // w: snow-covered ground fraction
     float4 plant_snow;
     float4 wind_field[WIND_ROWS]; // layers/wind
-    float4 misc;  // x: 1 in the sun map; y: 1 the sun map exists; z: debug
+    float4 misc;  // y: 1 the sun map exists; z: debug
 };
 
 struct Arch
@@ -40,6 +40,8 @@ struct Spec
 [[vk::binding(1, 0)]] StructuredBuffer<Arch> archs;
 [[vk::binding(2, 0)]] StructuredBuffer<Spec> specs;
 [[vk::binding(3, 0)]] StructuredBuffer<uint4> shoots;
+// The wind at each tree's foot, this frame (xy) and the last (zw): `gusts_cs` below.
+[[vk::binding(4, 0)]] StructuredBuffer<float4> gusts;
 
 static const uint WOOD = 0, NEEDLE = 1, SPRAY = 2, SCALE = 3, LICHEN = 4;
 
@@ -77,15 +79,13 @@ float3 yaw(float3 v, float2 r) { return float3(v.x * r.x - v.y * r.y, v.x * r.y 
 float3 ecef(float3 v) { return v.x * fr.enu_e.xyz + v.y * fr.enu_n.xyz + v.z * fr.enu_u.xyz; }
 
 // Wind (layers/plant-motion), the same for wood, needles and their shadows, so they stay
-// joined. Moves `pw`, returns where the point was in the last frame. `tall`: tree height (m).
-float3 sway_point(inout float3 pw, float3 foot, float tall, uint seed)
+// joined. Offset of the point `p` from the foot of tree `tree`, `tall` m high. prev: 1 in the
+// last frame.
+float3 sway(uint prev, float3 p, float tall, uint seed, uint tree)
 {
     float4 rnd = float4(h01(seed), h01(seed + 1u), h01(seed + 2u), h01(seed + 3u));
-    float4 air = wind_pair(fr.wind_field, ecef(foot), 0.9);
-    float3 p = pw - foot;
-    float3 was = pw + tree_sway_in(fr.wind_field, 1u, air.zw, p, tall, rnd, true);
-    pw += tree_sway_in(fr.wind_field, 0u, air.xy, p, tall, rnd, true);
-    return was;
+    float4 air = gusts[tree];
+    return tree_sway_in(fr.wind_field, prev, prev == 1u ? air.zw : air.xy, p, tall, rnd, true);
 }
 float vdc(uint i) { return float(reversebits(i)) * (1.0 / 4294967296.0); }
 
@@ -123,30 +123,27 @@ float2 spray_size(float len, float fan, float area, float grow)
     return float2(l, all / l);
 }
 
-[shader("vertex")]
-VOut shoots_vs(uint vid : SV_VulkanVertexID,
-               [[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
-               [[vk::location(2)]] uint iseed, [[vk::location(3)]] uint iarch,
-               [[vk::location(4)]] uint4 chunk, [[vk::location(5)]] float4 lod)
+// `one`: a shoot is a single element (chunk.z is 1); `caster`: for the sun map, only o.pos is set.
+// Both are literals in the entry points below, so each gets its own short program.
+[ForceInline]
+VOut shoot_vertex(uint vid, float4 ipos, float2 irot, uint iseed, uint tree, uint4 chunk, float4 lod, bool one, bool caster)
 {
     VOut o = (VOut)0;
     o.pos = float4(2.0, 2.0, 0.5, 1.0);
     uint quad = vid >> 2u;
-    if (float(chunk.w + quad / chunk.z) >= lod.y || quad / chunk.z >= chunk.y)
+    uint index = one ? quad : quad / chunk.z;
+    uint sub = one ? 0u : quad % chunk.z;
+    if (float(chunk.w + index) >= lod.y || index >= chunk.y)
         return o; // past this instance's shoots
-    Arch a = archs[iarch];
+    Arch a = archs[tree & 255u];
     uint species = uint(a.crown.w);
     Spec s = specs[species];
     uint corner = vid & 3u;
-    uint index = quad / chunk.z;
-    uint sub = quad % chunk.z;
-    bool gone = index >= chunk.y;
-    uint4 rec = shoots[chunk.x + min(index, chunk.y - 1u)];
+    bool gone = false;
+    uint4 rec = shoots[chunk.x + index];
     float scale = ipos.w;
-    bool caster = fr.misc.x > 0.5;
 
     float rank = float(chunk.w + index);
-    gone = gone || rank >= lod.y;
     float2 thinned = shoot_lod(rank, lod.y, lod.z);
     float grow = thinned.x, area = thinned.y;
 
@@ -180,7 +177,7 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     uint element = WOOD;
     float inside = 1.0; // sun and sky reaching this element past its own shoot
     float2 inner = 1.0; // at its base, at its tip
-    if (chunk.z == 1u)
+    if (one)
     {
         // The whole shoot as one quad: its silhouette between the needles.
         if (leafy)
@@ -292,6 +289,9 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
         gone = gone || kind == 4u;
     }
 
+    if (gone)
+        return o;
+
     // The quad: along ed, turned to the eye. A flat needle seen edge on is thin.
     float3 side = cross(ed, eye);
     float sl = length(side);
@@ -308,7 +308,7 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     float w = max(ew, minw);
     float t = corner >= 2u ? 1.0 : 0.0;
     float x = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
-    if (chunk.z == 1u)
+    if (one)
     {
         // Elements of a few pixels are one triangle (corners 0 to 2) with the quad's area and
         // centre: a quarter fewer vertices, half the triangles.
@@ -321,12 +321,13 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     // Needles bend a little toward the light.
     float3 pw = local + ipos.xyz;
 
-    float3 was = sway_point(pw, ipos.xyz, a.crown.x * scale, iseed);
+    float tall = a.crown.x * scale;
+    pw += sway(0u, local, tall, iseed, tree >> 8u);
     float3 e = ecef(pw);
-    o.motion = object_motion(fr.view_proj, e, ecef(was));
-    o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));
+    o.pos = mul(fr.view_proj, float4(e, 1.0));
     if (caster)
         return o;
+    o.motion = object_motion(fr.view_proj, e, ecef(local + ipos.xyz + sway(1u, local, tall, iseed, tree >> 8u)));
     o.wp = pw;
     o.uv = float2(x, t);
     o.side = side;
@@ -376,6 +377,27 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
         tint = 0.8 + 0.4 * h01(id + 13u);
     o.tint = tint;
     return o;
+}
+
+#define INSTANCE [[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot, [[vk::location(2)]] uint iseed, [[vk::location(3)]] uint tree
+#define PART [[vk::location(4)]] uint4 chunk, [[vk::location(5)]] float4 lod
+
+[shader("vertex")]
+VOut shoots_vs(uint vid : SV_VulkanVertexID, INSTANCE, PART)
+{
+    return shoot_vertex(vid, ipos, irot, iseed, tree, chunk, lod, false, false);
+}
+
+[shader("vertex")]
+VOut sprays_vs(uint vid : SV_VulkanVertexID, INSTANCE, PART)
+{
+    return shoot_vertex(vid, ipos, irot, iseed, tree, chunk, lod, true, false);
+}
+
+[shader("vertex")]
+float4 sprays_sun_vs(uint vid : SV_VulkanVertexID, INSTANCE, PART) : SV_Position
+{
+    return shoot_vertex(vid, ipos, irot, iseed, tree, chunk, lod, true, true).pos;
 }
 
 float3 ground_bounce(float3 n)
@@ -508,17 +530,16 @@ struct WOut
 };
 
 [shader("vertex")]
-WOut wood_vs([[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
-             [[vk::location(2)]] uint iseed, [[vk::location(3)]] uint iarch,
-             [[vk::location(6)]] float3 pos, [[vk::location(7)]] float3 nrm,
+WOut wood_vs(INSTANCE, [[vk::location(6)]] float3 pos, [[vk::location(7)]] float3 nrm,
              [[vk::location(8)]] float2 uv, [[vk::location(9)]] uint meta)
 {
     WOut o;
     float scale = ipos.w;
-    float3 pw = yaw(pos * scale, irot) + ipos.xyz;
-    float3 was = sway_point(pw, ipos.xyz, archs[iarch].crown.x * scale, iseed);
+    float3 local = yaw(pos * scale, irot);
+    float tall = archs[tree & 255u].crown.x * scale;
+    float3 pw = local + ipos.xyz + sway(0u, local, tall, iseed, tree >> 8u);
     float3 e = ecef(pw);
-    o.motion = object_motion(fr.view_proj, e, ecef(was));
+    o.motion = object_motion(fr.view_proj, e, ecef(local + ipos.xyz + sway(1u, local, tall, iseed, tree >> 8u)));
     o.pos = mul(fr.view_proj, float4(e, 1.0));
     o.wp = pw;
     o.n = yaw(nrm, irot);
@@ -529,8 +550,28 @@ WOut wood_vs([[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
     o.size = float2(float(meta & 0xffffu) * 0.001 * scale, pos.z * scale);
     o.foot = max(float(meta >> 16u) * 0.001 * scale, 0.004);
     o.seed = iseed;
-    o.arch = iarch;
+    o.arch = tree & 255u;
     return o;
+}
+
+[shader("vertex")]
+float4 wood_sun_vs(INSTANCE, [[vk::location(6)]] float3 pos) : SV_Position
+{
+    float3 local = yaw(pos * ipos.w, irot);
+    float3 pw = local + ipos.xyz + sway(0u, local, archs[tree & 255u].crown.x * ipos.w, iseed, tree >> 8u);
+    return mul(fr.view_proj, float4(ecef(pw), 1.0));
+}
+
+// ---- the wind at each tree's foot, once a frame instead of once a vertex ----
+
+[[vk::binding(5, 0)]] StructuredBuffer<float4> feet; // camera-relative ENU
+[[vk::binding(6, 0)]] RWStructuredBuffer<float4> gusts_out;
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void gusts_cs(uint3 id : SV_DispatchThreadID)
+{
+    gusts_out[id.x] = wind_pair(fr.wind_field, ecef(feet[id.x].xyz), 0.9);
 }
 
 float vnoise(float2 p, int wrap, uint seed)
