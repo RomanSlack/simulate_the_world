@@ -12,5 +12,6 @@ if [ -z "${NOBUILD:-}" ]; then
 fi
 for v in $VIEWS; do
   [ "$WHICH" = new ] || NOBUILD=1 layers/terrain-micro/tools/boulder_views.sh "$OUT/old" "$v" "$@"
-  STW_DEPOSIT=1 STW_TALUS_LOG=1 NOBUILD=1 layers/terrain-micro/tools/boulder_views.sh "$OUT/new" "$v" "$@"
+  STW_DEPOSIT=1 NOBUILD=1 layers/terrain-micro/tools/boulder_views.sh "$OUT/new" "$v" "$@"
+  n=$v; case $v in at:*) n=${v#at:}; n=${n%%:*};; esac; [ -f "$OUT/old/$n.jpg" ] && python3 layers/terrain-micro/tools/pair.py "$OUT/old/$n.jpg" "$OUT/new/$n.jpg" "$OUT/pair-$n.jpg"
 done

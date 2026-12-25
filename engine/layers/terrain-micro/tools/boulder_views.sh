@@ -36,7 +36,7 @@ pose() { # NAME:LAT,LON,HEADING,PITCH:EYE:FOV
 }
 # up to 4 poses per process: one start-up and one GPU slot, about a minute
 batch() {
-  local d=$OUT/raw/$1 list= first= v p k; shift; mkdir -p "$d"
+  local d=/root/bb2raw/$(date +%s)-$1 list= first= v p k; shift; mkdir -p "$d"
   for v in $1; do p=$(pose "$v") || return; list+="$p;"; first=${first:-$p}; done; shift
   IFS=: read -r _ p e f <<< "$first"
   for k in 1 2 3; do
@@ -47,7 +47,7 @@ batch() {
   for v in "$d"/*.ppm; do
     [ -e "$v" ] || { echo "FAIL $d"; return; }
     n=$(basename "$v" -shot-00000.ppm)
-    python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], quality=92)" "$v" "$OUT/$n.jpg" && rm -f "$v" && echo "ok $n"
+    python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], quality=92)" "$v" "$OUT/$n.jpg" && echo "ok $n"
   done
 }
 set -- "$@"; read -ra ALL <<< "$VIEWS"

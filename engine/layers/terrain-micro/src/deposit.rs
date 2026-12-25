@@ -52,7 +52,7 @@ pub fn occupancy(k: f64, coarse: f64) -> f64 {
 
 /// `t`: the `SPAN` x `SPAN` height tiles, row by row; (gx, gy): lattice address of their first cell.
 /// `reach`: metres per cell along i and j, and the cosine of the angle between them.
-pub fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (ds, dt, shear): (f64, f64, f64)) -> Solve {
+pub(crate) fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (ds, dt, shear): (f64, f64, f64)) -> Solve {
     let at = |x: usize, y: usize| (&*t[(y / N) * SPAN + x / N], (y % N) * N + x % N);
     let mut h = vec![0f64; W * W];
     let mut order: Vec<u32> = Vec::with_capacity(W * W);
@@ -150,7 +150,7 @@ pub fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (ds, dt,
 
 /// The deposit of a tile from the four solves around it: `s[0]` at its corner (0, 0), then
 /// (1, 0), (0, 1), (1, 1).
-pub fn blend(own: &Heights, s: [&Solve; 4]) -> Deposit {
+pub(crate) fn blend(own: &Heights, s: [&Solve; 4]) -> Deposit {
     let n2 = N * N;
     let mut d = Deposit { cover: Vec::with_capacity(n2), coarse: Vec::with_capacity(n2), age: Vec::with_capacity(n2), lith: Vec::with_capacity(n2), normal: Vec::with_capacity(n2), peak: 0.0 };
     for y in 0..N {

@@ -108,6 +108,13 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
 
+// A loose stone of terrain-micro (ADR 0112, 0187) marks its pixel here.
+bool on_stone(int2 px)
+{
+    float a = terrain_normal.Load(int3(px, 0)).w;
+    return a > 0.5 && a < 0.9;
+}
+
 // Use the terrain normal that shaded surface_ldr. The depth derivative can span
 // a foreground branch and the ground, flipping a valid normal as the camera jitters.
 float3 shading_normal(int2 px, float3 n_face)
@@ -592,6 +599,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             bed_gain = lerp(1.0 - .38 * pale, .24, loose);
         }
         RockMix mix = rock_unmix(rk, rho, rp.rock_rgb);
+        if (mix.valid && on_stone(px)) mix.a_rock = rp.rock_rgb[mix.lith].rgb; // no canopy in a stone's mean
         if (mix.valid)
         {
             // With cell-mean exposure and no crowns, both components share
@@ -738,6 +746,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         na = shading_normal(px, na);
         float3 up = normalize(p + rp.camera.xyz);
         alp = alpine_ground(rp.alpine, p, na, up, footprint);
+        if (on_stone(px)) { alp.w = 0.0; alp.bare = 0.0; } // loose rock lies on it
         rock_m *= 1.0 - alp.w;
         grass_cov *= 1.0 - alp.w;
         talus *= 1.0 - alp.w;
