@@ -58,6 +58,9 @@ fn genet_share_matches_its_expectation() {
 /// grove edges, which raises the value, so this is a lower bound only.
 #[test]
 fn aspen_stems_gather_like_the_inventory() {
+    if !stw_ecology::clones::groves_on() {
+        return; // STW_ASPEN=0 plants none
+    }
     use stw_ecology::stand::pattern::{Pt, plot_dispersion};
     let dir = stw_ecology::CommunityField::default_dir().join("dive");
     let Ok(field) = stw_ecology::CommunityField::load(&dir) else {
