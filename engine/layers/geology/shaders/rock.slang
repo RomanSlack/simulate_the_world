@@ -631,6 +631,8 @@ float rib_scrub(float3 x, float3 up, uint3 key)
 {
     float sl = up.z;
     float h = length(x.xy) * length(up.xy) + x.z * sl - 6378137.0 * sqrt(1.0 - 0.00669437999 * sl * sl);
+    if (h > 2580.0) return 0.0; // the noise below moves the line by 200 m at most
+    if (h < 1970.0) return 1.0;
     h += 60.0 * value_noise(key, 14u) + 60.0 * value_noise(key, 17u) + 50.0 * value_noise(key, 19u) + 30.0 * value_noise(key, 21u);
     return 1.0 - smoothstep(2170.0, 2380.0, h);
 }
@@ -743,7 +745,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         float bare = 1.0 - smoothstep(0.64, 0.85, dot(nu, up));
         kept = lerp(kept, 1.0, bare * scrub);
         float far = max(c.f, wall) * kept;
-        float shift = scrub > 0.0 ? scrub * (1.0 - bare) * max(20.0 - 26.0 * bed_noise(p, fp), 0.0) : 0.0;
+        float shift = scrub > 0.0 && bare < 1.0 && fp < 9.56 ? scrub * (1.0 - bare) * max(20.0 - 26.0 * bed_noise(p, fp), 0.0) : 0.0;
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {
