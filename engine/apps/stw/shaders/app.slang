@@ -1168,7 +1168,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.snow.z > 0.0)
     {
         float exposed = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
-        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
         exposed *= 1.0 - grass_cov * canopy_plants(p, shading_normal(px, normalize(rp.camera.xyz + p)));
         outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * exposed);
     }
