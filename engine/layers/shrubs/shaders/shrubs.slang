@@ -114,6 +114,16 @@ float3 diff_axis(float3 p, float3 a, float3 b)
     return (dot(da, da) < dot(db, db)) ? da : db;
 }
 
+// Unit ground normal facing the camera, from two neighbour differences around p.
+float3 pixel_normal(float3 dx, float3 dy, float3 p, float3 up)
+{
+    float3 n = cross(dx, dy);
+    float nl = length(n);
+    if (!(nl > 0.0 && nl < 1e18)) // a summit pixel: both side neighbours are sky
+        return up;
+    return dot(n, p) > 0.0 ? -n / nl : n / nl;
+}
+
 float noise_cdf(float z) { return 0.5 * (tanh(0.851 * z) + 1.0); }
 float phi_inv(float p) { return atanh(clamp(2.0 * p - 1.0, -0.9999, 0.9999)) / 0.851; }
 
@@ -627,11 +637,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 int k = int(F.sun_w.w);
                 float3 dx = diff_axis(p, rel_at(px + int2(k, 0), size), rel_at(px - int2(k, 0), size));
                 float3 dy = diff_axis(p, rel_at(px + int2(0, k), size), rel_at(px - int2(0, k), size));
-                float3 n = cross(dx, dy);
-                float nl = length(n);
-                n = nl > 0.0 ? n / nl : -p / dist;
-                if (dot(n, p) > 0.0)
-                    n = -n;
+                float3 n = pixel_normal(dx, dy, p, up);
                 float3 l = F.sun.xyz;
                 float sky_n = 0.6 + 0.4 * dot(n, up);
                 float ndl = max(dot(n, l), 0.0);

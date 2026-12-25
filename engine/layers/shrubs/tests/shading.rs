@@ -4,6 +4,10 @@ use std::process::Command;
 
 const PRELUDE: &str = "#include <cmath>\n#include <cstdio>\nusing uint = unsigned;\n\
 struct float2 { float x, y; float2(float a, float b) : x(a), y(b) {} };\n\
+struct float3 { float x, y, z; float3(float a, float b, float c) : x(a), y(b), z(c) {} };\n\
+static float3 operator/(float3 a, float s) { return float3(a.x / s, a.y / s, a.z / s); }\nstatic float3 operator-(float3 a) { return float3(-a.x, -a.y, -a.z); }\n\
+static float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }\nstatic float length(float3 a) { return std::sqrt(dot(a, a)); }\n\
+static float3 cross(float3 a, float3 b) { return float3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }\n\
 static float min(float a, float b) { return a < b ? a : b; }\nstatic float max(float a, float b) { return a > b ? a : b; }\n\
 static float saturate(float x) { return min(max(x, 0.f), 1.f); }\n";
 
@@ -55,4 +59,22 @@ fn leaves_do_not_pop_at_the_full_count() {
     }
     eprintln!("largest change of leaf length (rms) {jump:.4}, of leaf area {area:.4}");
     assert!(jump < 0.05 && area < 0.02, "rms length jump {jump}, area error {area}");
+}
+
+/// On a one pixel wide summit both side neighbours are sky, about 1e29 m away. The cross product
+/// overflows, and the normal came out as (0, 0, 0): canopy light was then divided by its floor.
+#[test]
+fn a_summit_between_two_sky_pixels_has_a_normal() {
+    if !compiler() {
+        return;
+    }
+    let src = include_str!("../shaders/shrubs.slang");
+    // Looking slightly up at a summit 7 km away; dx to the sky, dy on the ground.
+    let v = run(src, "pixel_normal", "float3 p(6900, 0, 900), up(0, 0, 1); float3 dys[3] = { float3(3, 0, 4), float3(1e29f, 0, 1e28f), float3(0, 0, 0) };
+        for (float3 dy : dys) { float3 n = pixel_normal(float3(1e27f, 8e28f, 0), dy, p, up); printf(\"%g\\n%g\\n\", length(n), n.z); }
+        float3 n = pixel_normal(float3(0, 2, 0), float3(3, 0, 4), p, up); printf(\"%g\\n%g\\n\", length(n), dot(n, p));");
+    for c in v[..6].chunks(2) {
+        assert!((c[0] - 1.0).abs() < 1e-5 && c[1] > 0.0, "normal of length {}, up {}", c[0], c[1]);
+    }
+    assert!((v[6] - 1.0).abs() < 1e-5 && v[7] < 0.0, "ordinary ground faces the camera: {:?}", &v[6..]);
 }
