@@ -93,3 +93,7 @@
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `view-home-05-steppe-owner.jpg`: live engine, home view in a cloud's shadow. The field of even straw becomes a steppe: grown sagebrush (sage) in front of the standing steppe (valley-floor). Other lanes' merges are in between.
+- `view-home-06-steppe-vv009.jpg`: live engine, vv009 with the same flags, before and after the same two lanes.
+- `view-home-07-slate-band.jpg`: what got worse on the way: far bushes turn black and blue in cloud shade with valley-floor's newest shade step (not merged).
+- `view-home-08-one-population.jpg`: valley-trees through the long lens, two sagebrush populations against one (port-ground's trial, off by default): the line at 300 m goes, a bare strip appears.

@@ -29,13 +29,14 @@ par; photo vv009 "$@" &
 par; photo vv014 "$@" &
 par; one owner --stand $P,156,2 --utc 2012-06-25T21:00 $FULL "$@" &
 par; one owner-ground --stand $P,156,-35 --utc 2012-06-25T21:00 $FULL "$@" &
+par; one home-above --stand $P,156,-32 --eye 22 --fov 60 --utc 2012-06-25T21:00 $FULL "$@" & # shows rings where one plant drawer hands over to the next
 par; one owner-lowsun --stand $P,120,4 --utc 2012-06-26T01:45 $FULL "$@" &
 par; one valley-trees --stand $P,200,1 --fov 15 --utc 2012-06-25T21:00 $FULL "$@" &
 par; one olympus-air --stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 $FULL "$@" &
 par; one blanche --scene blanche-golden $FULL "$@" &
 par; one snow --scene fresh-snow $FULL "$@" &
 wait
-for n in vv001 vv009 vv014 owner owner-ground owner-lowsun valley-trees olympus-air blanche snow; do
+for n in vv001 vv009 vv014 owner owner-ground home-above owner-lowsun valley-trees olympus-air blanche snow; do
   [ -f "$OUT/$n.jpg" ] || { echo "missing: $n"; bad=1; }
 done
 grep -h '^stw: WARNING' "$OUT"/raw/*/log.txt | sort -u  # missing page sets: not the ground you meant to judge
