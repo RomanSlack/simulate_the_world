@@ -625,6 +625,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            // each stone keeps its own tone (ADR 0187): the grey it was drawn with over its rock's mean
+            if (rp.sky_w.w > 1.5 && on_stone(px))
+                c_rock *= clamp(dot(rho, float3(0.2126, 0.7152, 0.0722)) / (lith == 5u ? 0.282 : lith == 4u ? 0.125 : lith == 3u ? 0.232 : 0.230), 0.6, 1.4);
             // Diagnostic for residual slope darkening in the measured reflectance.
             // Only lift the exposed fraction, retaining within-face variation.
             if (rp.rock.w > 0.0 && mean_cover && lith == 2u && rp.micro.x > 1.5)
@@ -751,6 +754,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
         grass_cov *= 1.0 - alp.w;
         talus *= 1.0 - alp.w;
         if (alp.w > 0.5) on_rock1 = false;
+    }
+    if (on_stone(px))
+    {
+        // nothing grows as a flat wash on a bare stone
+        grass_cov = 0.0;
+        talus = 0.0;
+        on_rock1 = false;
     }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the

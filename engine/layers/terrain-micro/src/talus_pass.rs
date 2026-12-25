@@ -206,6 +206,11 @@ impl TalusGpu {
         TalusGpu { deposit, shared, field: Arc::new(field), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
     }
 
+    /// Whether the blocks are laid by the deposit field (ADR 0187).
+    pub fn piled(&self) -> bool {
+        self.deposit.is_some()
+    }
+
     /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
     fn span(height: f64) -> f64 {
         (40.0 * 2f64.powi((height.max(1.0) / 3.0).log2().ceil().clamp(0.0, 5.0) as i32)).min(1200.0)

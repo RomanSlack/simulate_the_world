@@ -435,7 +435,7 @@ impl Talus {
                 return None;
             }
             let c = patchy(face, i, j, cover);
-            let p = c * occupancy(k as f64, coarse) * [1.0, 0.55 * ramp(0.4, 0.9, c), 0.35 * ramp(0.6, 1.0, c)][storey(class).0 as usize];
+            let p = c * occupancy(k as f64, coarse) * [1.0, 0.8 * ramp(0.4, 0.9, c), 0.6 * ramp(0.6, 1.0, c)][storey(class).0 as usize];
             return (roll < p).then(|| Slot { i, j, seed, d: class_size(class) * 2f64.powf(unit(seed ^ 0x44).powf(1.35)) });
         }
         let (small, big, lith) = self.cover(face, i, j);
@@ -618,7 +618,7 @@ impl Talus {
         let round = lith == 5 && class < 7 && u(1) < if n.dot(up) > 0.9 { 0.6 } else { 0.08 };
         // joints at 1.6 x 2.4 x 0.7 m (scout-fracture): slabs, few of them near a cube
         let b = 0.5 * s.d;
-        let thin = if lith == 5 { 0.60 + 0.30 * u(4) } else { 0.30 + 0.48 * u(4) * u(2).sqrt() };
+        let thin = if lith == 5 { 0.60 + 0.30 * u(4) } else { 0.36 + 0.54 * u(4) * u(2).sqrt() };
         let half = DVec3::new(b / (0.50 + 0.42 * u(3)), b, b * thin);
         let kind = if round { ANGULAR + (u(5) * ROUNDED as f64) as usize } else { (u(5) * ANGULAR as f64) as usize };
         let under = self.below(layer, face, s.i, s.j, p, s.d);
@@ -673,7 +673,7 @@ impl Talus {
         let axes = DMat3::from_cols(turn * flat.x_axis, turn * flat.y_axis, turn * flat.z_axis);
         let (lo, hi) = self.corners[kind].iter().map(|c| (axes * (*c * half)).dot(m)).fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t), b.max(t)));
         // it presses a little into what it lies on; fines have filled up around a block on the ground
-        let sink = if mid > 0.0 || floor > 0 { (0.03 * (hi - lo)).min(0.03) } else { (0.05 + 0.20 * u(12) * u(12)) * (hi - lo) };
+        let sink = if mid > 0.0 || floor > 0 { (0.03 * (hi - lo)).min(0.03) } else { (0.03 + 0.14 * u(12) * u(12)) * (hi - lo) };
         Some(Block { centre: p + up * h - m * (lo + sink), axes, half, kind: kind as u16, lith, seed: s.seed, age: (age + 0.36 * (u(13) - 0.5)).clamp(0.0, 1.0) as f32 })
     }
 

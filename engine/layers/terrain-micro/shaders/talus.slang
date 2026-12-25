@@ -38,6 +38,7 @@ struct TalusOut
     float3 n : NORMAL;
     nointerpolation float4 tint : TINT; // tone, face hash, unused, age
     float edge : EDGE;                  // 0 mid-face to 1 at its edge, 1 on a spall
+    float low : LOW;                    // height over the middle of the block, -1 to 1
     nointerpolation uint lith : LITH;
 };
 
@@ -68,6 +69,8 @@ TalusOut vs_talus(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     float2 face;
     o.pos = place(vid, iid, b, o.n, face);
     o.edge = face.y;
+    float3 upl = spin(float4(-b.q.xyz, b.q.w), F.up.xyz) * b.half; // the vertical in the block's half axes
+    o.low = dot(verts[(b.kind & 255u) * STRIDE + vid].p.xyz, upl) / max(length(upl), 1e-6);
     o.lith = (b.kind >> 8u) & 255u;
     o.tint = float4(float(b.kind >> 24u) / 255.0, face, float((b.kind >> 16u) & 255u) / 255.0);
     return o;
@@ -104,8 +107,10 @@ TalusPixel fs_talus(TalusOut i)
         past = weathered(i.tint.w, frac(i.tint.y * 7.31 + i.tint.x * 3.17), saturate(dot(n, F.up.xyz)));
         past *= 1.0 - 0.45 * smoothstep(0.90, 1.0, i.edge) * (1.0 - 0.6 * i.tint.w);
     }
+    // the crevices between blocks see little sky and less sun
+    float dark = F.opt.x > 0.5 ? 0.62 * smoothstep(0.25, -0.65, i.low) + 0.25 * smoothstep(0.1, -0.5, dot(n, F.up.xyz)) : 0.0;
     TalusPixel o;
-    o.color = float4(saturate(rock_mean(i.lith) * tone * light), pack(past, 0.0, i.lith));
+    o.color = float4(saturate(rock_mean(i.lith) * tone * light), pack(past, dark, i.lith));
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
     return o;
 }

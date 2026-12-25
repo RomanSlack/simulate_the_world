@@ -1942,7 +1942,7 @@ impl Engine {
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
             sun: sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array(),
             sun_w: [sw[0], sw[1], sw[2], 0.0],
-            sky_w: [light.sky[0], light.sky[1], light.sky[2], self.talus.is_some() as u32 as f32],
+            sky_w: [light.sky[0], light.sky[1], light.sky[2], self.talus.as_ref().map_or(0.0, |t| 1.0 + t.piled() as u32 as f32)],
             camera: v4(cam.pos),
             // UTM 12N anchors (442000,4495000) at Blanche and (435000,4501000) at Olympus.
             substrate: (cam.pos - if self.substrate < 0.0 {

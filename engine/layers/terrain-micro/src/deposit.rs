@@ -37,6 +37,8 @@ pub struct Solve {
     pub small: Vec<f32>,
     pub big: Vec<f32>,
     pub event: Vec<f32>,
+    /// 1 right under a high wall, falling with the way a stone has rolled since.
+    pub reach: Vec<f32>,
     pub lith: Vec<u8>,
 }
 
@@ -72,6 +74,7 @@ pub(crate) fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (
     let mut ev = vec![0.5f32; W * W];
     let mut most = vec![0f32; W * W];
     let mut li = vec![0u8; W * W];
+    let mut far = vec![0f32; W * W];
     let (mut ds_, mut db_) = (vec![0f32; W * W], vec![0f32; W * W]);
     for &o in &order {
         let k = o as usize;
@@ -85,13 +88,14 @@ pub(crate) fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (
             let give = rock.sqrt() * ramp(0.77, 0.58, cos) * (0.25 + 1.5 * unit(g(3)).powi(2)) * (0.5 + unit(g(0)));
             fs[k] += give as f32;
             fb[k] += (0.6 * give) as f32;
+            far[k] = (far[k] + 0.09 * give as f32).min(1.0); // a wall some ten cells high feeds a full apron
             if give as f32 > 0.5 * most[k] || li[k] == 0 {
                 ev[k] = unit(g(1) ^ 0x77) as f32;
                 li[k] = c.lith[q];
             }
         }
         let (a, b) = (fs[k], fb[k]);
-        if a + b < 1e-4 {
+        if a + b < 1e-4 && far[k] < 0.02 {
             continue;
         }
         let tan = (1.0 / (cos * cos).max(1e-4) - 1.0).max(0.0).sqrt();
@@ -103,11 +107,13 @@ pub(crate) fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (
                 let n = ((y as i64 + v) * W as i64 + x as i64 + u) as usize;
                 let s = ((h[k] - h[n]) / l).max(0.0);
                 // a pile spreads what a chute gathers
-                let w = if tan > 0.80 { s * s * s * s } else { s * s };
+                let w = if tan > 0.80 { s * s * s * s } else { s };
                 to[m] = (n, w);
                 sum += w;
             }
         }
+        // what rolls on loses way on gentler ground
+        let roll = far[k] * (0.72 + 0.27 * ramp(0.36, 0.60, tan) + 0.01 * ramp(0.70, 0.85, tan)) as f32;
         if sum <= 0.0 {
             (keep_s, keep_b) = (1.0, 1.0);
         }
@@ -119,7 +125,8 @@ pub(crate) fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (
                 let (ga, gb) = (a * (1.0 - keep_s as f32) * p, b * (1.0 - keep_b as f32) * p);
                 fs[n] += ga;
                 fb[n] += gb;
-                if ga + gb > most[n] {
+                far[n] = far[n].max(roll);
+                if ga + gb > most[n] || li[n] == 0 {
                     most[n] = ga + gb;
                     ev[n] = ev[k];
                     li[n] = li[k];
@@ -129,7 +136,7 @@ pub(crate) fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (
     }
     let m = 2 * N;
     let o = (W - m) / 2;
-    let mut s = Solve { small: vec![0.0; m * m], big: vec![0.0; m * m], event: vec![0.0; m * m], lith: vec![0; m * m] };
+    let mut s = Solve { small: vec![0.0; m * m], big: vec![0.0; m * m], event: vec![0.0; m * m], reach: vec![0.0; m * m], lith: vec![0; m * m] };
     for y in 0..m {
         for x in 0..m {
             // the deposit of a cell spills onto its neighbours
@@ -142,6 +149,7 @@ pub(crate) fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (
                 }
             }
             let k = (y + o) * W + x + o;
+            s.reach[y * m + x] = far[k];
             (s.small[y * m + x], s.big[y * m + x], s.event[y * m + x], s.lith[y * m + x]) = (a, b, ev[k], li[k]);
         }
     }
@@ -156,7 +164,7 @@ pub(crate) fn blend(own: &Heights, s: [&Solve; 4]) -> Deposit {
     for y in 0..N {
         for x in 0..N {
             let (tx, ty) = ((x as f64 + 0.5) / N as f64, (y as f64 + 0.5) / N as f64);
-            let (mut a, mut b, mut e) = (0.0, 0.0, 0.0);
+            let (mut a, mut b, mut e, mut r) = (0.0, 0.0, 0.0, 0.0);
             let mut l = 0;
             for (q, v) in s.iter().enumerate() {
                 let (cx, cy) = (q % 2, q / 2);
@@ -166,6 +174,7 @@ pub(crate) fn blend(own: &Heights, s: [&Solve; 4]) -> Deposit {
                 a += w * v.small[k] as f64;
                 b += w * v.big[k] as f64;
                 e += w * v.event[k] as f64;
+                r += w * v.reach[k] as f64;
                 l = l.max(v.lith[k]);
             }
             let k = y * N + x;
@@ -175,13 +184,19 @@ pub(crate) fn blend(own: &Heights, s: [&Solve; 4]) -> Deposit {
             let bare = ramp(0.0, 0.45, f).max(if own.lith[k] == 1 { 0.55 } else { 0.25 });
             // bare gentle rock without a wall above it: frost-shattered in place
             let field = if own.lith[k] < 2 { 0.0 } else { 0.62 } * ramp(0.25, 0.75, f) * ramp(0.76, 0.84, cos);
+            // an apron: ground at the angle loose rock lies at, below a wall that sheds. Fans are
+            // convex, so the flux of today runs down their flanks; the whole of them was built so.
+            let tan = (1.0 / (cos * cos).max(1e-4) - 1.0).max(0.0).sqrt();
+            // Below about 2,500 m plants take it back unless the map shows bare rock.
+            let open = ramp(0.0, 0.3, f).max(ramp(2450.0, 2750.0, own.h[k] as f64));
+            let apron = 0.95 * open * ramp(0.16, 0.42, r) * ramp(0.36, 0.52, tan);
             let fell = 1.0 - (-1.7 * a - 2.6 * b).exp();
             let busy = 1.0 - (-0.55 * (a + b)).exp();
             let holds = ramp(0.66, 0.76, cos);
-            let cover = if lith >= 2 { holds * (fell * (bare + (1.0 - bare) * busy)).max(field) } else { 0.0 };
-            let coarse = (2.2 * b / (2.2 * b + a + 0.02)) * ramp(0.0, 0.5, a + b);
+            let cover = if lith >= 2 { holds * (fell * (bare + (1.0 - bare) * busy)).max(field).max(apron) } else { 0.0 };
+            let coarse = ((2.2 * b / (2.2 * b + a + 0.02)) * ramp(0.0, 0.5, a + b)).max(apron * (0.95 - 0.75 * ramp(0.30, 0.95, r)));
             // quiet margins are old; a fifth of the releases are fresh and stay pale for decades
-            let fresh = ramp(0.72, 0.90, e) * ramp(0.10, 0.6, fell);
+            let fresh = ramp(0.72, 0.90, e) * ramp(0.10, 0.6, fell.max(apron));
             let age = (0.52 + 0.48 * (1.0 - busy) + 0.30 * (e - 0.4)).clamp(0.0, 1.0) * (1.0 - 0.88 * fresh);
             d.peak = d.peak.max(cover as f32);
             d.cover.push(cover as f32);

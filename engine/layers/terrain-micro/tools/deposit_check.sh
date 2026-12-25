@@ -7,7 +7,7 @@ export BOULDERS_TARGET=${BOULDERS_TARGET:-/root/target/boulders-b2} CARGO_TARGET
 OUT=$1; VIEWS=$2; WHICH=${3:-both}; shift 3
 if [ -z "${NOBUILD:-}" ]; then
   find layers/terrain-micro layers/geology apps/stw -name '*.slang' -exec touch {} +
-  CARGO_BUILD_JOBS=3 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)|slangc failed" -A14 | head -90
+  /root/l2/l2slot env CARGO_BUILD_JOBS=3 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)|slangc failed" -A14 | head -90
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "build failed"; exit 1; }
 fi
 for v in $VIEWS; do
