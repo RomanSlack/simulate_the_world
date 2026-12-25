@@ -20,6 +20,7 @@ for v in $VIEWS; do case $v in
   owner)  par; one owner --stand $P,156,2 --utc $NOON "$@" & ;;
   ground) par; one ground --stand $P,156,-35 --utc $NOON "$@" & ;;
   low)    par; one low --stand $P,120,4 --utc $LOW "$@" & ;;
+  trees)  par; one trees --stand $P,200,1 --fov 15 --utc $NOON "$@" & ;; # valley-trees: the tele look across every hand-over
   up)     par; one up --stand $P,156,89 --fov 100 --utc $NOON "$@" & ;; # the sky that lights the ground
   vv009)  par; FULL="--trees --forest --rock --shrubs --materials analytic" one vv009 $(python3 -c "import json;v=json.load(open('bench/mountains/views.json'))['vv009'];p=v['pose'];W,H=v['size'];print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg'],W,H,v['utc'])+(' --aod %s'%v['aod550'] if 'aod550' in v else ''))") "$@" & ;;
   t[0-9]*) par; one $v --stand $P,156,2 --utc 2012-06-25T${v:1:2}:${v:3:2} "$@" & ;; # another minute: t2110

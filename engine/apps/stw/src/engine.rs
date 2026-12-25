@@ -1077,7 +1077,7 @@ impl Engine {
             }),
             _ => None,
         };
-        let steppe_shrubs = match (&forest_field, d.trees && d.shrubs) {
+        let steppe_shrubs = match (&forest_field, d.trees && d.shrubs && std::env::var("STW_STEPPE_SHRUBS").map_or(true, |v| v != "0")) {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
@@ -1212,6 +1212,9 @@ impl Engine {
             let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt, &hiders);
             if grass.is_some() {
                 m.steppe_near.set((15.0, 32.0)); // the blades thin out from about 30 m
+            }
+            if steppe_shrubs.is_some() {
+                m.sage_near.set((240.0, 300.0)); // stw_shrubs::SAGE_FADE_M: one drawer hands over to the other
             }
             let t = terrain.clone();
             m.set_ground(Arc::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
