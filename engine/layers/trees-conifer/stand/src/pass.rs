@@ -167,6 +167,8 @@ pub struct Stand {
     building: Option<(u64, std::sync::mpsc::Receiver<GpuMap>)>,
     /// A finished map on its way to the GPU, and the words already there.
     uploading: Option<(GpuMap, usize)>,
+    /// The map last sent, whose trees the next one takes over where the two overlap.
+    sent: Option<Arc<GpuMap>>,
     frame: u64,
     /// The forms table as uploaded ([`Stand::leave_to`] edits it).
     forms_cpu: Vec<[f32; 4]>,
@@ -443,7 +445,7 @@ impl Stand {
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, uploading: None, sent: None, frame: 0, forms_cpu, needle_rho }
     }
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
@@ -491,14 +493,15 @@ impl Stand {
             // In place only on the very first frame, where nothing is moving yet.
             if self.frame == 1 {
                 let t = std::time::Instant::now();
-                let m = p.gpu_map(lat, lon);
+                let m = p.gpu_map(lat, lon, None);
                 eprintln!("trees-conifer: tree map of {} trees in {:.0} ms", m.count, t.elapsed().as_secs_f64() * 1e3);
                 chunk = m.words.len();
                 self.uploading = Some((m, 0));
             } else if self.map.as_ref().is_none_or(far) {
                 let (tx, rx) = std::sync::mpsc::channel();
+                let last = self.sent.clone();
                 std::thread::spawn(move || {
-                    let _ = tx.send(p.gpu_map(lat, lon));
+                    let _ = tx.send(p.gpu_map(lat, lon, last.as_deref()));
                 });
                 self.building = Some((self.frame, rx));
             }
@@ -518,6 +521,7 @@ impl Stand {
                 eprintln!("trees-conifer: tree map of {} trees swapped in at frame {}", m.count, self.frame);
             }
             self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
+            self.sent = Some(Arc::new(m));
         }
     }
 

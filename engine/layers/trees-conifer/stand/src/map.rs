@@ -78,12 +78,13 @@ pub struct MapTree {
     pub ground: f32,
 }
 
-/// Trees of the cells `[i0, i0 + n) x [j0, j0 + n)` of a cube face.
+/// Trees of the cells `[i0, i0 + ni) x [j0, j0 + nj)` of a cube face.
 pub struct Window {
     pub face: u8,
     pub i0: u32,
     pub j0: u32,
-    pub n: usize,
+    pub ni: usize,
+    pub nj: usize,
     pub trees: Vec<MapTree>,
 }
 
@@ -138,11 +139,11 @@ struct Ground {
 }
 
 impl Ground {
-    fn new(height: &HeightKeyFn, face: u8, i0: u32, j0: u32, n: usize) -> Self {
-        let w = n + 2 * PAD;
-        let h: Vec<f32> = rows(w, |y| (0..w).map(|x| height(face, centre(i0 + x as u32 - PAD as u32), centre(j0 + y as u32 - PAD as u32)) as f32).collect::<Vec<_>>()).concat();
-        let mut sum = vec![0i64; (w + 1) * (w + 1)];
-        for y in 0..w {
+    fn new(height: &HeightKeyFn, face: u8, i0: u32, j0: u32, ni: usize, nj: usize) -> Self {
+        let (w, wy) = (ni + 2 * PAD, nj + 2 * PAD);
+        let h: Vec<f32> = rows(wy, |y| (0..w).map(|x| height(face, centre(i0 + x as u32 - PAD as u32), centre(j0 + y as u32 - PAD as u32)) as f32).collect::<Vec<_>>()).concat();
+        let mut sum = vec![0i64; (w + 1) * (wy + 1)];
+        for y in 0..wy {
             let mut row = 0;
             for x in 0..w {
                 row += (h[y * w + x] as f64 * 1e3).round() as i64;
@@ -174,8 +175,8 @@ impl Ground {
 impl NearPlacement {
     /// The trees of a window of cells. A pure function of the cells, the seeds and the data:
     /// any two windows agree where they overlap.
-    pub fn trees(&self, face: u8, i0: u32, j0: u32, n: usize) -> Window {
-        let g = Ground::new(&self.height_key, face, i0, j0, n);
+    pub fn trees(&self, face: u8, i0: u32, j0: u32, ni: usize, nj: usize) -> Window {
+        let g = Ground::new(&self.height_key, face, i0, j0, ni, nj);
         // Cell axes in metres east and north, per planet-fixed tile of cells: the ground gradient
         // (rise per metre east, north) from height steps along them must not depend on the window.
         const TILE: u32 = 6;
@@ -191,11 +192,11 @@ impl NearPlacement {
             [axis(at(1, 0) - o), axis(at(0, 1) - o)]
         };
         let (ti0, tj0) = (i0 >> TILE, j0 >> TILE);
-        let nt = (n as u32 >> TILE) + 2;
-        let tiles: Vec<[Vec2; 2]> = (0..nt * nt).map(|k| axes(ti0 + k % nt, tj0 + k / nt)).collect();
-        let trees = rows(n, |y| {
+        let (nt, mt) = ((ni as u32 >> TILE) + 2, (nj as u32 >> TILE) + 2);
+        let tiles: Vec<[Vec2; 2]> = (0..nt * mt).map(|k| axes(ti0 + k % nt, tj0 + k / nt)).collect();
+        let trees = rows(nj, |y| {
             let mut out = Vec::new();
-            for x in 0..n {
+            for x in 0..ni {
                 let [ai, aj] = tiles[((((j0 + y as u32) >> TILE) - tj0) * nt + ((i0 + x as u32) >> TILE) - ti0) as usize];
                 let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / ai.perp_dot(aj);
                 if let Some(t) = self.tree(&g, face, [i0, j0], [x as u32, y as u32], &grad) {
@@ -205,7 +206,7 @@ impl NearPlacement {
             out
         })
         .concat();
-        Window { face, i0, j0, n, trees }
+        Window { face, i0, j0, ni, nj, trees }
     }
 
     fn tree(&self, g: &Ground, face: u8, origin: [u32; 2], c: [u32; 2], grad: &impl Fn(f32, f32) -> Vec2) -> Option<MapTree> {
@@ -342,7 +343,7 @@ impl NearPlacement {
         let (la, lo) = (lat_deg.to_radians(), lon_deg.to_radians());
         let (k, _) = normal_to_key(normal_from_geodetic(la, lo), TREE_LEVEL as u8);
         let half = (radius_m / 3.4).ceil() as u32 + 2; // cells are 3.5 to 5.5 m
-        let w = self.trees(k.face, k.i.saturating_sub(half), k.j.saturating_sub(half), 2 * half as usize);
+        let w = self.trees(k.face, k.i.saturating_sub(half), k.j.saturating_sub(half), 2 * half as usize, 2 * half as usize);
         w.trees
             .iter()
             .filter_map(|t| {
@@ -358,7 +359,11 @@ impl NearPlacement {
 
 /// The map as the stand shader reads it.
 pub struct GpuMap {
-    /// [`MAP_N`]^2 cells, then the ([`MAP_N`] / [`BLOCK`])^2 skip blocks.
+    /// Cube face and first cell of the window.
+    pub origin: Origin,
+    /// [`MAP_N`]^2 cells block by block (`cell_index`), then the ([`MAP_N`] / [`BLOCK`])^2 skip
+    /// blocks: top (m, float bits), then a bit per cell that holds a tree, 0 to 15 at
+    /// (y & 3) * 4 + (x & 3), 16 to 31 the same with x and y swapped.
     pub words: Vec<[u32; 2]>,
     /// ECEF of the frame's origin, its east, north, up axes.
     pub anchor: DVec3,
@@ -386,23 +391,66 @@ pub fn pack(t: &MapTree) -> [u32; 2] {
     ]
 }
 
+/// Index of cell (x, y) in [`GpuMap::words`] of a map of `n` cells a side: the 16 cells of a block
+/// side by side (one GPU cache line), as a ray meets them.
+fn cell_index(n: usize, x: usize, y: usize) -> usize {
+    (y / BLOCK * (n / BLOCK) + x / BLOCK) * BLOCK * BLOCK + y % BLOCK * BLOCK + x % BLOCK
+}
+
+/// Top (m) of a packed tree.
+fn packed_top(w: [u32; 2]) -> f32 {
+    (w[0] & 0xffff) as f32 * 0.1 + MIN_BASE_M + (w[0] >> 16 & 255) as f32 * 0.125
+}
+
+/// Cube face and first cell of a map.
+type Origin = (u8, [u32; 2]);
+
 impl NearPlacement {
-    /// The map centred on the block nearest to a point.
-    pub fn gpu_map(&self, lat: f64, lon: f64) -> GpuMap {
+    /// Words and tree count of a map of `n` cells a side. `last`: origin and words of an earlier map
+    /// of the same size; the cells both hold are taken from it (a tree does not depend on its window).
+    fn map_words(&self, (face, [i0, j0]): Origin, n: usize, last: Option<(Origin, &[[u32; 2]])>) -> (Vec<[u32; 2]>, usize) {
+        let mut words = vec![[0u32; 2]; n * n + (n / BLOCK).pow(2)];
+        let side = n as i64;
+        let mut fresh = vec![[0, 0, side, side]]; // x, y, width, height
+        if let Some(((f, [li, lj]), old)) = last {
+            let (dx, dy) = (i0 as i64 - li as i64, j0 as i64 - lj as i64);
+            if f == face && dx.abs() < side && dy.abs() < side {
+                let (x0, x1) = ((-dx).max(0), (side - dx).min(side));
+                let (y0, y1) = ((-dy).max(0), (side - dy).min(side));
+                // Both origins are multiples of a block, so whole rows of blocks move.
+                let len = (x1 - x0) as usize * BLOCK;
+                for y in (y0 as usize..y1 as usize).step_by(BLOCK) {
+                    let (a, b) = (cell_index(n, x0 as usize, y), cell_index(n, (x0 + dx) as usize, (y as i64 + dy) as usize));
+                    words[a..a + len].copy_from_slice(&old[b..b + len]);
+                }
+                fresh = vec![[0, 0, side, y0], [0, y1, side, side - y1], [0, y0, x0, y1 - y0], [x1, y0, side - x1, y1 - y0]];
+            }
+        }
+        for [x, y, ni, nj] in fresh.into_iter().filter(|r| r[2] > 0 && r[3] > 0) {
+            for t in &self.trees(face, i0 + x as u32, j0 + y as u32, ni as usize, nj as usize).trees {
+                words[cell_index(n, x as usize + t.ci as usize, y as usize + t.cj as usize)] = pack(t);
+            }
+        }
+        let (cells, blocks) = words.split_at_mut(n * n);
+        let mut count = 0;
+        for (c, out) in cells.chunks_exact(BLOCK * BLOCK).zip(blocks) {
+            let (mut top, mut mask) = (f32::MIN, 0u32);
+            for (q, w) in c.iter().enumerate().filter(|(_, w)| w[0] != 0) {
+                top = top.max(packed_top(*w) + 0.2);
+                mask |= 1 << q | 1 << (16 + q % BLOCK * BLOCK + q / BLOCK);
+                count += 1;
+            }
+            *out = [top.to_bits(), mask];
+        }
+        (words, count)
+    }
+
+    /// The map centred on the block nearest to a point; `last` as in [`Self::map_words`].
+    pub fn gpu_map(&self, lat: f64, lon: f64, last: Option<&GpuMap>) -> GpuMap {
         let (k, _) = normal_to_key(normal_from_geodetic(lat, lon), TREE_LEVEL as u8);
         let o = |c: u32| c.saturating_sub(MAP_N as u32 / 2) & !(BLOCK as u32 - 1);
-        let w = self.trees(k.face, o(k.i), o(k.j), MAP_N);
-        let nb = MAP_N / BLOCK;
-        let mut words = vec![[0u32; 2]; MAP_N * MAP_N + nb * nb];
-        let mut tops = vec![f32::MIN; nb * nb];
-        for t in &w.trees {
-            words[t.cj as usize * MAP_N + t.ci as usize] = pack(t);
-            let b = &mut tops[t.cj as usize / BLOCK * nb + t.ci as usize / BLOCK];
-            *b = b.max(t.ground + t.height_m + 0.2);
-        }
-        for (b, top) in tops.iter().enumerate() {
-            words[MAP_N * MAP_N + b] = [top.to_bits(), 0];
-        }
+        let origin = (k.face, [o(k.i), o(k.j)]);
+        let (words, count) = self.map_words(origin, MAP_N, last.map(|l| (l.origin, &l.words[..])));
         // The frame: a tangent plane at the window's middle at the ground there.
         let (la, lo) = geodetic_from_normal(finest_to_normal(k.face, centre(o(k.i) + MAP_N as u32 / 2), centre(o(k.j) + MAP_N as u32 / 2)));
         let h0 = (self.height_key)(k.face, centre(o(k.i) + MAP_N as u32 / 2), centre(o(k.j) + MAP_N as u32 / 2));
@@ -419,7 +467,7 @@ impl NearPlacement {
         let (e1, e0, n1, n0) = (cell(D, 0.0), cell(-D, 0.0), cell(0.0, D), cell(0.0, -D));
         let en = (cell(D, D) - cell(D, -D) - cell(-D, D) + cell(-D, -D)) / (4.0 * D * D);
         let terms = [c, (e1 - e0) / (2.0 * D), (n1 - n0) / (2.0 * D), (e1 + e0 - 2.0 * c) / (2.0 * D * D), en, (n1 + n0 - 2.0 * c) / (2.0 * D * D)];
-        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), count: w.trees.len(), h0 }
+        GpuMap { origin, words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), count, h0 }
     }
 }
 
@@ -446,7 +494,7 @@ mod tests {
     fn overlapping_windows_hold_the_same_trees() {
         use stw_ecology::pages::PageSet;
         const FACE: u8 = 2;
-        const O: u32 = 1_300_000; // a level-21 cell
+        const O: u32 = 1_300_000; // a level-21 cell, the first of a block
         // Community 0 without a form everywhere; the rock field carries the trees.
         let page = |c: u32| c / 2 / 64;
         let keys: Vec<_> = (page(O - 64)..=page(O + 700)).flat_map(|i| (page(O - 64)..=page(O + 700)).map(move |j| (FACE as u32, i, j))).collect();
@@ -467,12 +515,30 @@ mod tests {
             taken: None,
         };
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
-            p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()
+            p.trees(FACE, i0, j0, n, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()
         };
         let mut big = words(O, O, 640);
         let small = words(O + 301, O + 77, 200);
         big.retain(|k, _| (O + 301..O + 501).contains(&k.0) && (O + 77..O + 277).contains(&k.1));
         assert!(small.len() > 2_000, "{} trees", small.len());
         assert_eq!(small, big);
+
+        // A map that takes over the trees of an earlier one equals the map built from nothing.
+        let old = p.map_words((FACE, [O + 200, O + 200]), 128, None);
+        for [i, j] in [[O + 212, O + 188], [O + 160, O + 200], [O + 200, O + 324], [O + 400, O + 200]] {
+            let new = (FACE, [i, j]);
+            let scratch = p.map_words(new, 128, None);
+            assert!(scratch.1 > 500, "{} trees", scratch.1);
+            assert!(p.map_words(new, 128, Some(((FACE, [O + 200, O + 200]), &old.0))) == scratch, "shift to {i}, {j}");
+        }
+        // The masks name the cells that hold a tree.
+        let (w, _) = p.map_words((FACE, [O, O]), 128, None);
+        for y in 0..128 {
+            for x in 0..128 {
+                let m = w[128 * 128 + y / 4 * 32 + x / 4][1];
+                let tree = w[cell_index(128, x, y)][0] != 0;
+                assert_eq!([m >> (y % 4 * 4 + x % 4) & 1, m >> (16 + x % 4 * 4 + y % 4) & 1], [tree as u32; 2]);
+            }
+        }
     }
 }

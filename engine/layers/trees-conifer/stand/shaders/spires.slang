@@ -39,19 +39,23 @@ MapPoint map_point(float3 p)
     return o;
 }
 
-float block_top(int2 b)
+// A block: its highest top (float bits), then which of its cells hold a tree, one bit each:
+// bits 0 to 15 at (y & 3) * 4 + (x & 3), bits 16 to 31 the same with x and y swapped.
+uint2 block_word(int2 b)
 {
     int nb = MAP_N / MAP_BLOCK;
     if (any(b < int2(0, 0)) || any(b >= int2(nb, nb)))
-        return -1e9;
-    return asfloat(tree_map[uint(MAP_N * MAP_N + b.y * nb + b.x)].x);
+        return uint2(asuint(-1e9), 0u);
+    return tree_map[uint(MAP_N * MAP_N + b.y * nb + b.x)];
 }
 
 uint2 tree_word(int2 c)
 {
     if (any(c < int2(0, 0)) || any(c >= int2(MAP_N, MAP_N)))
         return uint2(0u, 0u);
-    return tree_map[uint(c.y * MAP_N + c.x)];
+    // block by block, so the cells a ray meets share a cache line (src/map.rs `cell_index`)
+    int2 b = c >> 2, i = c & 3;
+    return tree_map[uint((b.y * (MAP_N / MAP_BLOCK) + b.x) * 16 + i.y * 4 + i.x)];
 }
 
 struct SpireHit
@@ -91,51 +95,74 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
     int kend = view ? k0 : k1;
     int st = kend >= k ? 1 : -1;
     int left = abs(kend - k) + 1;
-    int okb = -1000000; // block column known to hold tops above the ray
+    int first = k;    // first column of the block column in hand
+    uint cand = 0u;   // its cells still to test, three per column in the ray's order
     bool done = false;
-    for (int it = 0; it < 72 && left > 0 && !done; it++)
+    for (int it = 0; it < 112 && !done; it++)
     {
-        int kb = k >> 2;
-        int last = st > 0 ? min(kb * 4 + 3, kend) : max(kb * 4, kend);
-        bool skip = false;
-        if (kb != okb)
+        if (cand == 0u && left > 0)
         {
+            // The next block column: cells under the ray that hold a tree, where a top reaches it.
+            int kb = k >> 2;
+            int last = st > 0 ? min(kb * 4 + 3, kend) : max(kb * 4, kend);
+            int nk = abs(last - k) + 1;
             float sa = (float(k) + 0.5 - L.x) / D.x, sb = (float(last) + 0.5 - L.x) / D.x;
             float ma = L.y + D.y * sa, mb = L.y + D.y * sb;
             int r0 = int(floor(min(ma, mb) - 1.0)) >> 2, r1 = int(floor(max(ma, mb) + 1.0)) >> 2;
-            float top = -1e9;
-            for (int q = 0; q < 3; q++)
-                if (r0 + q <= r1)
-                    top = max(top, block_top(swap ? int2(r0 + q, kb) : int2(kb, r0 + q)));
             float low = h0 + min(g * sa, g * sb) - 4.0 * abs(g);
-            skip = top < low;
-            okb = kb;
-        }
-        if (skip)
-        {
-            left -= abs(last - k) + 1;
-            k = last + st;
-        }
-        else
-        {
-            float sm = (float(k) + 0.5 - L.x) / D.x;
-            int c0 = int(floor(L.y + D.y * sm - 1.0));
+            uint3 cells = uint3(0u, 0u, 0u);
+            [ForceUnroll]
             for (int q = 0; q < 3; q++)
             {
-                int2 c = swap ? int2(c0 + q, k) : int2(k, c0 + q);
-                uint2 w = tree_word(c);
-                if (w.x != 0u && !(w.x == self.x && w.y == self.y))
+                if (r0 + q <= r1)
                 {
-                    float zb = float(w.x & 65535u) * 0.1 - 500.0;
-                    float H = float((w.x >> 16u) & 255u) * 0.125, R = float(w.x >> 24u) * 0.02;
-                    float2 o = float2(c) + (float2(float(w.y & 255u), float((w.y >> 8u) & 255u)) + 0.5) / 256.0 - m.cell;
-                    float2 x = float2(m.jn.y * o.x - m.jn.x * o.y, -m.je.y * o.x + m.je.x * o.y) / det; // metres east, north
-                    float a = dot(x, e), b = e.x * x.y - e.y * x.x;
-                    // crown R at its widest, a point at the top
-                    uint form = (w.y >> 24u) & 3u;
-                    uint kind = min(w.y >> 29u, 4u);
-                    float cb = CROWN_BASE[kind][form];
-                    float Z = zb + H - h0 - a * g; // top over the ray at the axis
+                    uint2 bw = block_word(swap ? int2(r0 + q, kb) : int2(kb, r0 + q));
+                    // the transposed half where the ray's columns are x
+                    cells[q] = asfloat(bw.x) < low ? 0u : (swap ? bw.y & 0xffffu : bw.y >> 16u);
+                }
+            }
+            first = k;
+            if (any(cells != uint3(0u, 0u, 0u)))
+            {
+                [ForceUnroll]
+                for (int j = 0; j < 4; j++)
+                {
+                    if (j < nk)
+                    {
+                        int kk = k + j * st;
+                        int across = int(floor(L.y + D.y * ((float(kk) + 0.5 - L.x) / D.x) - 1.0));
+                        uint3 lane = (cells >> (4u * uint(kk & 3))) & 15u;
+                        cand |= (((lane.x | lane.y << 4u | lane.z << 8u) >> uint(clamp(across - 4 * r0, 0, 15))) & 7u) << (3u * uint(j));
+                    }
+                }
+            }
+            left -= nk;
+            k = last + st;
+        }
+        if (cand != 0u)
+        {
+            uint bit = firstbitlow(cand);
+            cand &= cand - 1u;
+            uint j = bit / 3u;
+            int col = first + int(j) * st;
+            int row = int(floor(L.y + D.y * ((float(col) + 0.5 - L.x) / D.x) - 1.0)) + int(bit - 3u * j);
+            uint2 w = tree_word(swap ? int2(row, col) : int2(col, row));
+            float2 c = swap ? float2(row, col) : float2(col, row);
+            if (w.x != 0u && !(w.x == self.x && w.y == self.y))
+            {
+                float zb = float(w.x & 65535u) * 0.1 - 500.0;
+                float H = float((w.x >> 16u) & 255u) * 0.125, R = float(w.x >> 24u) * 0.02;
+                float2 o = c + (float2(float(w.y & 255u), float((w.y >> 8u) & 255u)) + 0.5) / 256.0 - m.cell;
+                float2 x = float2(m.jn.y * o.x - m.jn.x * o.y, -m.je.y * o.x + m.je.x * o.y) / det; // metres east, north
+                float a = dot(x, e), b = e.x * x.y - e.y * x.x;
+                // crown R at its widest, a point at the top
+                uint form = (w.y >> 24u) & 3u;
+                uint kind = min(w.y >> 29u, 4u);
+                float cb = CROWN_BASE[kind][form];
+                float Z = zb + H - h0 - a * g; // top over the ray at the axis
+                // Within the crown at its widest and below its top, before the outline's powers.
+                if (Z > 0.0 && abs(b) < R)
+                {
                     float down1 = saturate(Z / (H * (1.0 - cb)));
                     // the cone that has the crown's outline at this height
                     float zc = max(1.0 - down1, 0.02);
@@ -200,10 +227,10 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     }
                 }
             }
-            done = r.hit > 0.5;
-            left -= 1;
-            k += st;
+            if (r.hit > 0.5)
+                cand = view ? cand & (7u << (3u * j)) : 0u; // the rest of the hit's column
         }
+        done = cand == 0u && (left <= 0 || r.hit > 0.5);
     }
     return r;
 }
