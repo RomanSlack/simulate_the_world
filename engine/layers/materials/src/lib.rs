@@ -190,7 +190,7 @@ impl Material {
             let r = cell / f;
             let wt = smooth01(2.0, 4.0, r);
             let wr = wt * (1.0 - smooth01(self.relief_out.0, self.relief_out.1, r));
-            omit2 += (1.0 - wt) * (1.0 - wt) * o.amp[3] * o.amp[3];
+            omit2 += (1.0 - wt * wt) * o.amp[3] * o.amp[3]; // what the drawn share's variance leaves
             if wt > 0.0 {
                 let v = gnoise3(q, w, &self.seeds_a[k]).v;
                 lum += wt * o.amp[0] * v;
