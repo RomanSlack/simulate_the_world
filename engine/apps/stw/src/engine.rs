@@ -732,6 +732,8 @@ pub struct Engine {
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
     pub trees: Option<TreesBroadleaf>,
+    /// Twigs and needles of the near conifers (ADR 0106).
+    shoots: Option<stw_trees_conifer_stand::shoots::Shoots>,
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
     pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
@@ -932,6 +934,7 @@ impl Engine {
         };
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
+        let mut shoots = None;
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
@@ -944,6 +947,7 @@ impl Engine {
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
+            shoots = near_conifers.is_some().then(|| stw_trees_conifer_stand::shoots::Shoots::new(gpu, &mut graph));
             Some(tb)
         } else {
             None
@@ -1248,8 +1252,8 @@ impl Engine {
             graph,
             blocks,
             ground_grain: std::env::var("STW_GROUND_GRAIN").as_deref() == Ok("1"),
-            forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
-            floor: (std::env::var("STW_FLOOR_DENSITY").as_deref() == Ok("1")).then(|| crate::duff::Floor::new(hand_slot)),
+            forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() != Ok("0"),
+            floor: (std::env::var("STW_FLOOR_DENSITY").as_deref() != Ok("0")).then(|| crate::duff::Floor::new(hand_slot)),
             terrain,
             tg,
             sel_params,
@@ -1308,6 +1312,7 @@ impl Engine {
                 .and_then(|s| s.parse::<f32>().ok()).filter(|x| (0.0..=1.0).contains(x)).unwrap_or(0.0),
             materials_lod: None,
             trees,
+            shoots,
             grass,
             grass_time_s: 0.0,
             lakes,
@@ -1780,22 +1785,23 @@ impl Engine {
         let velocity = wind_east * f64::from(wind[0]) + wind_up.cross(wind_east) * f64::from(wind[1]);
         let crown_gust = crate::wind::crown_gust(cam.pos, wind_offset, velocity);
         if let Some(t) = &self.trees {
-            t.set_frame(
-                gpu,
-                &TreeFrameInput {
-                    camera_ecef: cam.pos,
-                    view_proj: vp,
-                    px_angle: cam.fov_y / self.height as f64,
-                    sun_dir: sun,
-                    sun_w: sw,
-                    sky_w: light.sky,
-                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
-                    plant_snow,
-                    wind_response: tree_wind,
-                    crown_gust,
-                    snow_depth_m,
-                },
-            );
+            let frame = TreeFrameInput {
+                camera_ecef: cam.pos,
+                view_proj: vp,
+                px_angle: cam.fov_y / self.height as f64,
+                sun_dir: sun,
+                sun_w: sw,
+                sky_w: light.sky,
+                leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                plant_snow,
+                wind_response: tree_wind,
+                crown_gust,
+                snow_depth_m,
+            };
+            t.set_frame(gpu, &frame);
+            if let Some(s) = &self.shoots {
+                s.set_frame(gpu, &frame, t);
+            }
             rp.roots = t.root_contacts();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
