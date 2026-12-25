@@ -11,6 +11,7 @@ const SLANG_VERSION: &str = "2026.23.1"; // pinned in ADR 0001
 
 fn main() {
     println!("cargo:rerun-if-changed=../lighting-gi/shaders/foliage_light.slang");
+    println!("cargo:rerun-if-changed=../materials/shaders/include/foliage.slang");
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("shaders");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=shaders");

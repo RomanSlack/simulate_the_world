@@ -1433,68 +1433,49 @@ float2 cyl_lambert(float ca)
     return float2((PI - a) * ca + sa, sa - a * ca) * 0.25;
 }
 
-// GGX specular of the leaf cuticle (alpha 0.35, n 1.5: F0 0.04; S8's hero blade).
-float cuticle_spec(float3 n, float3 v, float3 L)
-{
-    float3 h = normalize(v + L);
-    float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 1e-3), nl = max(dot(n, L), 0.0);
-    float a2 = 0.35 * 0.35;
-    float dd = nh * nh * (a2 - 1.0) + 1.0;
-    float D = a2 / (PI * dd * dd);
-    float k = 0.35 * 0.5;
-    float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
-    float F = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
-    // radiance per irradiance is D G F / (4 n.l n.v); times n.l, and times pi for terrain's
-    // shade units (diffuse R n.l stands for R / pi)
-    return PI * D * G * F / (4.0 * nv);
-}
-
+#include "../../materials/shaders/include/foliage.slang"
 #include "../../lighting-gi/shaders/foliage_light.slang"
 // Where the pixel sits in its tuft, and how far lighting.sun's contact rays and lighting.local
 // resolve single blades there (1) instead of the stand's mean (0). Set by the entry points.
 static float tuft_h = 1.0;
 static float tuft_near = 0.0;
 
-// One leaf or culm element in terrain's forward-shade units: S (direct weight) times the
-// element's response plus K (sky weight) times its sky response. n: ribbon normal (either
-// side), t: axis, v: to the eye, R reflectance, T transmittance scale, round: cylinder.
-// direct_part: the direct-sun part alone (for grass.surface's direct share).
-float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun, float vis_sky, bool round, out float3 direct_part)
+// One leaf or culm element in terrain's forward-shade units. Its own light, then the light between
+// blades (materials/foliage.slang, ADR 0138) at the depths of its place in the tuft (tuft_h). n: ribbon
+// normal (either side), t: axis, v: to the eye, R reflectance without gloss, T transmittance scale,
+// vis_sun: straight sun reaching it, round: cylinder. direct_part: all sunlight, straight and bounced
+// (grass.surface's direct share).
+float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun, bool round, out float3 direct_part)
 {
     float3 L = normalize(fr.sun.xyz);
     float3 up = fr.basis_u.xyz;
     float3 Tc = R * T * float3(0.9, 1.25, 0.6); // transmitted light is greener
     float3 direct;
-    float3 sky;
+    float nu = 0.0;
     if (round)
     {
+        Tc *= 0.3;
         float tl = dot(t, L), tv = dot(t, v);
         float sl = sqrt(max(1.0 - tl * tl, 0.0));
         float3 lp = L - t * tl, vp = v - t * tv;
         float c = dot(lp, vp) / max(length(lp) * length(vp), 1e-6);
         float2 lam = cyl_lambert(clamp(c, -1.0, 1.0));
-        direct = R * (sl * lam.x) + Tc * (0.3 * sl * lam.y);
-        float tu = abs(dot(t, up));
-        sky = R * (0.55 + 0.15 * tu) + Tc * 0.1;
+        direct = R * (sl * lam.x) + Tc * (sl * lam.y);
     }
     else
     {
         if (dot(n, v) < 0.0)
             n = -n;
-        float ndl = dot(n, L);
         // At grazing angles a folded blade exposes both sides within
         // the pixel. Approach the same response from either side.
         float face = smoothstep(.0,.28,abs(dot(n,v)));
-        float3 diffuse = ndl > 0.0 ? R : Tc;
-        direct = lerp(.5*(R + Tc), diffuse, face) * abs(ndl);
-        if (ndl > 0.0) direct += face * cuticle_spec(n, v, L);
-        float nu = dot(n, up) * face;
-        sky = R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu);
+        direct = lerp(.5 * (R + Tc) * abs(dot(n, L)), fol_leaf(n, L, v, R, Tc, 0.35), face);
+        nu = dot(n, up) * face;
     }
-    // lighting.local brings the first bounce where it sees the neighbours: keep half here.
-    float3 gain = lerp(foliage_gain(R + Tc, float3(0.20, 0.16, 0.11), tuft_h), 1.0, 0.5 * tuft_near);
-    direct_part = fr.sun_w.rgb * vis_sun * direct * gain;
-    return direct_part + fr.sky_w.rgb * vis_sky * sky * gain;
+    float tau = max(-0.5 * log(foliage_sky(tuft_h)), 1e-3);
+    float3 w = R + Tc;
+    direct_part = fr.sun_w.rgb * (vis_sun * direct + w * fol_fill_sun(w, tau, tau / max(dot(L, up), 0.12)));
+    return direct_part + fr.sky_w.rgb * fol_sky(R, Tc, nu, tau, 0.0);
 }
 
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
@@ -1742,7 +1723,7 @@ BladeTargets straw(BladeOut i)
         float pale = weather(float2(z * .8, i.leaf.x * 12.) - i.leaf.y * 83., length_px(dz * .8, dt * 12.));
         base *= 1. + .45 * fibre + .36 * pale - .12 * node;
     }
-    lit = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), round, dp);
+    lit = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), round, dp);
     if (round && resolved > .0)
     {
         // The unresolved cylinder model is an average over the strip.
@@ -1753,7 +1734,7 @@ BladeTargets straw(BladeOut i)
             side = normalize(side);
             n = normalize(cross(axis,side)*sqrt(max(.0,1.-z*z)) + side*z);
             float3 sun;
-            float3 face = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), false, sun);
+            float3 face = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), false, sun);
             lit = lerp(lit, face, resolved);
             dp = lerp(dp, sun, resolved);
         }
@@ -1881,19 +1862,15 @@ BladeTargets blade_fs(BladeOut i)
         float3 through = refl * float3(.34,.52,.19);
         float3 sun = lerp(.5*(refl+through)*abs(nl),
                           (refl+wax)*max(nl,.0) + through*max(-nl,.0), face);
-        dp = sun * fr.sun_w.rgb * lerp(.13,1.0,smoothstep(.08,.88,hf));
-        // Thin foliage receives sky through the reverse face as well.
-        // Integrate both projected hemispheres before shadowing the beam.
-        float upper = .5 + .5*dot(n,fr.basis_u.xyz)*face;
-        float3 transmitted = refl * float3(.48,.67,.31);
-        float3 sky = lerp(transmitted, refl, upper);
-        sky += .16 * lerp(refl, transmitted, upper);
-        lit = dp + sky * fr.sky_w.rgb * lerp(.58,1.0,sqrt(hf));
+        float vis = lerp(.13,1.0,smoothstep(.08,.88,hf)), tau = max(-.5*log(lerp(.58,1.0,sqrt(hf))), 1e-3);
+        float3 w = refl + through;
+        dp = fr.sun_w.rgb * (sun * vis + w * fol_fill_sun(w, tau, tau / max(dot(fr.sun.xyz, fr.basis_u.xyz), .12)));
+        lit = dp + fr.sky_w.rgb * fol_sky(refl, through, dot(n,fr.basis_u.xyz)*face, tau, 0.0);
     }
     else
     {
         float3 axis = normalize(i.t);
-        lit = leaf_shade2(normalize(i.n), axis, v, refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > .5, dp);
+        lit = leaf_shade2(normalize(i.n), axis, v, refl, i.misc.y, tuft_vis_sun(hf), i.misc.w > .5, dp);
     }
     float share = blade_finish(i, hf, lit, dp);
     // coverage: distance to the strip's geometric edge in pixels (z is +-1 there), box filter
@@ -2222,7 +2199,7 @@ float4 canopy_main(FsIn i, out float share)
                 float tv = dot(tg, v);
                 float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
                 float3 mdp;
-                m += wk * leaf_shade2(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round, mdp);
+                m += wk * leaf_shade2(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, round, mdp);
                 ms += wk * mdp;
                 wsum += wk;
             }
