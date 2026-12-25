@@ -272,13 +272,15 @@ impl NearPlacement {
         if !self.shaped {
             return self.placed(face, i0, j0, n);
         }
-        // A crown needs its neighbours, wherever they were placed: place a wider window, shape
-        // it, drop the margin.
-        let m = crowns::MARGIN;
-        let (a, b, wide) = (i0 - m, j0 - m, n + 2 * m as usize);
+        // A crown needs its neighbours, wherever they were placed, and its whole block: place a
+        // wider window, shape it, drop the margin.
+        let lo = |c: u32| c / crowns::SIDE * crowns::SIDE - crowns::MARGIN;
+        let hi = |c: u32| ((c + n as u32 - 1) / crowns::SIDE + 1) * crowns::SIDE + crowns::MARGIN;
+        let (a, b) = (lo(i0), lo(j0));
+        let wide = (hi(i0) - a).max(hi(j0) - b) as usize;
         let mut w = self.placed(face, a, b, wide);
         let axes = Axes::new(face, a, b, wide);
-        crowns::grow(&mut w.trees, wide, |x, y| axes.at(a + x, b + y));
+        crowns::grow(&mut w.trees, wide, [a, b], |x, y| axes.at(a + x, b + y));
         w.trees.retain_mut(|t| {
             (t.ci, t.cj) = (t.ci.wrapping_sub(i0 - a), t.cj.wrapping_sub(j0 - b));
             t.ci < n as u32 && t.cj < n as u32

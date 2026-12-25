@@ -360,6 +360,41 @@ mod tests {
     }
 
     #[test]
+    fn shaped_groups_carry_the_measured_cover_too() {
+        // ADR 0178 widens and narrows the crowns after the block has spent its crown area.
+        for cover in [0.05, 0.15, 0.3, 0.45] {
+            let p = NearPlacement { shaped: true, ..placement(cover, None) };
+            let w = p.trees(FACE, O, O, 256);
+            let [a, b] = Axes::new(FACE, O, O, 256).at(O + 128, O + 128);
+            let crowns: f32 = w.trees.iter().map(|t| {
+                let round = if (t.species as usize) < CONIFERS.len() { crate::crowns::reach2(&t.crown.light) } else { 1.0 };
+                std::f32::consts::PI * t.radius_m * t.radius_m * round * PACK
+            }).sum();
+            let got = crowns / (256.0 * 256.0 * a.perp_dot(b).abs());
+            assert!((got / cover - 1.0).abs() < 0.12, "asked {cover}, got {got:.3}");
+        }
+    }
+
+    #[test]
+    fn shaped_groups_agree_between_windows_and_keep_measured_heights() {
+        let field = || TreeField { face: FACE as u32, i0: O - 40, j0: O - 40, ni: 400, nj: 400, cells: vec![[204, 60]; 400 * 400] };
+        let p = NearPlacement { shaped: true, ..placement(0.3, Some(field())) };
+        let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), ([u32; 2], u32)> {
+            p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), (pack(t), t.crown.pack()))).collect()
+        };
+        let mut big = words(O, O, 200);
+        let small = words(O + 61, O + 37, 90);
+        big.retain(|k, _| (O + 61..O + 151).contains(&k.0) && (O + 37..O + 127).contains(&k.1));
+        assert!(small.len() > 500, "{} trees", small.len());
+        assert_eq!(small, big);
+        let plain = placement(0.3, Some(field())).trees(FACE, O, O, 200);
+        for t in plain.trees.iter().filter(|t| (t.species as usize) < CONIFERS.len()) {
+            let got = big.get(&(O + t.ci, O + t.cj));
+            assert!(got.is_none_or(|(w, _)| (w[0] >> 16 & 255) == (pack(t)[0] >> 16 & 255)));
+        }
+    }
+
+    #[test]
     fn openings_the_lidar_saw_stay_open() {
         let (n, base) = (400u32, O - 40);
         let cells = (0..n * n).map(|k| if (k % n) / 10 % 2 == 0 { [204, 60] } else { [1, 0] }).collect();

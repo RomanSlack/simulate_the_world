@@ -14,6 +14,15 @@ use crate::near::CONIFERS;
 /// Neighbours counted (m), and the cells that holds (cells are at least 3.5 m).
 pub const REACH_M: f32 = 12.0;
 pub const MARGIN: u32 = 4;
+/// Cells per side of the planet-fixed blocks that keep their crown area ([`settle`]): the parent
+/// blocks of the groups (ADR 0166), about 36 m.
+pub const SIDE: u32 = 8;
+/// Crown radius on a dark side over an open one. Twin in shaders/crown_form.slang.
+pub const DARK: f32 = 0.42;
+/// Widest reach of a crown (m), as before the shaping (the far trace looks one cell to each side
+/// of its ray), and the largest radius the map's 8 bits hold.
+const MAX_REACH_M: f32 = 4.0;
+const MAX_RADIUS_M: f32 = 5.1;
 
 /// Shape of the crown's top.
 pub const POINTED: u8 = 0;
@@ -128,31 +137,63 @@ fn shape(t: &mut MapTree, near: &[(Vec2, f32)]) {
         let sp = &CONIFERS[t.species as usize];
         let median = sp.width.0 * t.height_m.powf(sp.width.1);
         let wide = (0.95 + 0.60 * open) * (0.85 + 0.35 * unit(h2[2])) * (1.0 + 0.25 * age) * (1.0 + 0.12 * rock);
-        t.radius_m = (median * wide).min(4.0);
-        t.height_m *= if t.site.rock { 0.8 } else { 1.0 }
-            * match c.top {
+        t.radius_m = median * wide;
+        // Both placements made trees on rock shorter already, and a measured height is what stands.
+        if !t.site.measured {
+            t.height_m *= match c.top {
                 ROUND => 0.88,
                 BROKEN => 1.0 - c.cut as f32 / 16.0,
                 _ => 1.0,
             };
+        }
         t.height_m = t.height_m.max(1.5);
         if t.variant != 3 {
-            // the archetype whose width is nearest to the crown's mean over the directions
-            let mean = wide * (0.42 + 0.58 * open);
-            t.variant = if mean < 0.88 { 0 } else if mean < 1.2 { 1 } else { 2 };
+            // The near archetype whose live crown starts no higher than this one's lowest side.
+            t.variant = [0, 0, 1, 2][*c.light.iter().max().unwrap() as usize];
         }
     }
     t.crown = c;
 }
 
-/// Shapes the trees of an `n` x `n` window; `axes(ci, cj)` gives the cells' steps in metres east
-/// and north. The outer [`MARGIN`] cells lack neighbours and must be dropped by the caller.
-pub fn grow(trees: &mut [MapTree], n: usize, axes: impl Fn(u32, u32) -> [Vec2; 2] + Sync) {
+/// Crown radius toward a direction of light step `v`, over the crown's radius.
+fn reach(v: u8) -> f32 {
+    DARK + (1.0 - DARK) * v as f32 / 3.0
+}
+
+/// Mean of the squared reach over the eight directions and the smooth steps between them.
+pub(crate) fn reach2(light: &[u8; 8]) -> f32 {
+    let e = light.map(reach);
+    (0..8).map(|k| (e[k], e[(k + 1) & 7] - e[k])).map(|(a, d)| a * a + a * d + d * d * (13.0 / 35.0)).sum::<f32>() / 8.0
+}
+
+/// Gives every block back the crown area its trees were placed with (`asked`, radius squared):
+/// the cover is the data's (AGENTS.md rule 4), the neighbours only share it out.
+fn settle(trees: &mut [MapTree], asked: &[f32], origin: [u32; 2]) {
+    let key = |t: &MapTree| ((origin[0] + t.ci) / SIDE, (origin[1] + t.cj) / SIDE);
+    let live = |t: &MapTree| (t.species as usize) < CONIFERS.len();
+    let mut sums: std::collections::HashMap<(u32, u32), [f32; 2]> = Default::default();
+    for (t, a) in trees.iter().zip(asked).filter(|(t, _)| live(t)) {
+        let s = sums.entry(key(t)).or_default();
+        s[0] += a;
+        s[1] += t.radius_m * t.radius_m * reach2(&t.crown.light);
+    }
+    for t in trees.iter_mut().filter(|t| live(t)) {
+        let [a, s] = sums[&key(t)];
+        let widest = reach(*t.crown.light.iter().max().unwrap());
+        t.radius_m = (t.radius_m * (a / s).sqrt()).min(MAX_REACH_M / widest).min(MAX_RADIUS_M);
+    }
+}
+
+/// Shapes the trees of an `n` x `n` window; `origin` is the window's first cell,
+/// `axes(ci, cj)` gives the cells' steps in metres east and north. The outer [`MARGIN`] cells lack
+/// neighbours, and blocks cut by the window's edge are settled wrongly: the caller drops both.
+pub fn grow(trees: &mut [MapTree], n: usize, origin: [u32; 2], axes: impl Fn(u32, u32) -> [Vec2; 2] + Sync) {
     let mut at = vec![u32::MAX; n * n];
     for (k, t) in trees.iter().enumerate() {
         at[t.cj as usize * n + t.ci as usize] = k as u32;
     }
     // Every tree reads its neighbours as they were placed, so the order does not matter.
+    let asked: Vec<f32> = trees.iter().map(|t| t.radius_m * t.radius_m).collect();
     let placed: Vec<(MapTree, f32)> = trees.iter().map(|t| (*t, t.ground + t.height_m)).collect();
     let threads = std::env::var("RAYON_NUM_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(6usize).clamp(1, 16);
     let chunk = trees.len().div_ceil(threads).max(1);
@@ -186,6 +227,7 @@ pub fn grow(trees: &mut [MapTree], n: usize, axes: impl Fn(u32, u32) -> [Vec2; 2
             });
         }
     });
+    settle(trees, &asked, origin);
 }
 
 #[cfg(test)]
@@ -201,27 +243,49 @@ mod tests {
     fn a_crown_reaches_toward_the_light() {
         // a wall of tall trees on the west side
         let mut t: Vec<_> = (0..11).map(|j| tree(4, j, 18.0)).chain([tree(5, 5, 9.0)]).collect();
-        grow(&mut t, 11, |_, _| AXES);
+        grow(&mut t, 11, [0, 0], |_, _| AXES);
         let c = t[11].crown;
         assert!(c.light[0] == 3 && c.light[4] == 0, "{c:?}");
     }
 
     #[test]
-    fn crowded_trees_are_slimmer_and_thinner_than_open_ones() {
-        let mean = |step: u32| {
+    fn crowded_trees_are_thinner_and_the_edge_reaches_out() {
+        let dense = |step: u32| {
             let mut t: Vec<_> = (0..40 * 40).filter(|k| (k % 40) % step == 0 && (k / 40) % step == 0).map(|k| tree(k % 40, k / 40, 12.0)).collect();
-            grow(&mut t, 40, |_, _| AXES);
-            let n = t.len() as f32;
-            (t.iter().map(|t| t.radius_m).sum::<f32>() / n, t.iter().map(|t| t.crown.dense as f32).sum::<f32>() / n)
+            grow(&mut t, 40, [0, 0], |_, _| AXES);
+            t.iter().map(|t| t.crown.dense as f32).sum::<f32>() / t.len() as f32
         };
-        let (crowded, open) = (mean(1), mean(5));
-        assert!(open.0 > 1.25 * crowded.0 && open.1 > crowded.1 + 0.5, "{crowded:?} {open:?}");
+        assert!(dense(5) > dense(1) + 0.5);
+        // a stand that ends at column 20: how far its crowns reach east
+        let mut t: Vec<_> = (0..40 * 21).map(|k| tree(k % 21, k / 21, 12.0)).collect();
+        grow(&mut t, 40, [0, 0], |_, _| AXES);
+        let east = |ci: u32| t.iter().filter(|t| t.ci == ci).map(|t| t.radius_m * reach(t.crown.light[0])).sum::<f32>() / 40.0;
+        assert!(east(20) > 1.25 * east(18), "{} {}", east(20), east(18));
+    }
+
+    #[test]
+    fn shaping_keeps_each_blocks_crown_area() {
+        // Mixed heights, closed and open: the crown area the placement gave a block of 8 x 8 cells.
+        for step in [1, 2] {
+            let mut t: Vec<_> = (0..48 * 48).filter(|k| (k % 48) % step == 0).map(|k| tree(k % 48, k / 48, 5.0 + (k * 7 % 13) as f32)).collect();
+            for t in &mut t {
+                t.radius_m = CONIFERS[2].width.0 * t.height_m.powf(CONIFERS[2].width.1);
+            }
+            let mut area = [[0.0f32; 2]; 36];
+            let block = |t: &MapTree| (t.ci / SIDE + t.cj / SIDE * 6) as usize;
+            t.iter().for_each(|t| area[block(t)][0] += t.radius_m * t.radius_m);
+            grow(&mut t, 48, [0, 0], |_, _| AXES);
+            t.iter().for_each(|t| area[block(t)][1] += t.radius_m * t.radius_m * reach2(&t.crown.light));
+            for [asked, got] in area {
+                assert!((got / asked - 1.0).abs() < 0.05, "step {step}: asked {asked}, got {got}");
+            }
+        }
     }
 
     #[test]
     fn every_kind_of_top_occurs() {
         let mut t: Vec<_> = (0..60 * 60).map(|k| tree(k % 60, k / 60, 6.0 + (k % 13) as f32)).collect();
-        grow(&mut t, 60, |_, _| AXES);
+        grow(&mut t, 60, [0, 0], |_, _| AXES);
         let share = |top: u8| t.iter().filter(|t| t.crown.top == top).count() as f32 / t.len() as f32;
         let s = [0, 1, 2, 3].map(share);
         assert!(s[0] > 0.5 && s[0] < 0.9 && s[1..].iter().all(|v| *v > 0.01), "{s:?}");
