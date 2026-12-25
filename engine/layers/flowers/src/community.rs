@@ -438,3 +438,81 @@ pub const EXTINCT_SKY: f32 = 0.65;
 pub fn flowering(species: usize, doy: f32, elev_m: f32) -> f32 {
     0.75 * bloom(&SPECIES[species], doy, elev_m)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `meadow_fs` shows of a community in full flower at a table elevation and phase:
+    /// sun and sky colour, flower share.
+    fn far(table: &[[f32; 4]], c: usize, e: usize, p: usize) -> ([f32; 3], [f32; 3], f32) {
+        let r = &table[((c * ELEVATIONS.len() + e) * PHASES + p) * ROWS..][..ROWS];
+        let flowers: f32 = (0..MEMBERS).map(|m| r[2 + 2 * m][3]).sum();
+        let back = (1.0 - flowers / r[0][3].max(flowers)).max(0.0);
+        let mix = |row: usize| std::array::from_fn(|k| r[row][k] * back + (0..MEMBERS).map(|m| r[2 + 2 * m + row][k]).sum::<f32>());
+        (mix(0), mix(1), flowers)
+    }
+
+    /// The far form (coarsest meshes, thinned points, the shader's sum) against the stand of the
+    /// near meshes: flower share within 5 % of the ground (points), mean colour within 5 %.
+    #[test]
+    fn near_and_far_agree() {
+        let (coarse, fine) = (Bake::new(crate::mesh::LODS - 1, 16), Bake::new(1, 1));
+        let mut bad = Vec::new();
+        for sun_el in [25f32, 45., 65.] {
+            let (mu, h) = sun_el.to_radians().sin_cos();
+            let table = coarse.table(mu);
+            for (c, com) in COMMUNITIES.iter().enumerate() {
+                for e in 1..3 {
+                    let mut worst = 0f32;
+                    let mut share = (0.0, 0.0);
+                    for p in 0..PHASES {
+                        let az = p as f32 / (PHASES - 1) as f32 * std::f32::consts::PI;
+                        let (d, s, _, f) = fine.seen(c, e, [h * az.sin(), -h * az.cos(), mu]);
+                        let (fd, fs, ff) = far(&table, c, e, p);
+                        share = (f, ff);
+                        for k in 0..3 {
+                            // a clear day: the sky gives about a quarter of the sun's light
+                            worst = worst.max(((fd[k] + 0.25 * fs[k]) / (d[k] + 0.25 * s[k]) - 1.0).abs());
+                        }
+                    }
+                    println!("{:22} sun {sun_el} view {:>2}: flowers near {:.3} far {:.3}, worst colour step {:.3}, leaf area {:.2}", com.name, ELEVATIONS[e], share.0, share.1, worst, fine.stand[c][0]);
+                    if (share.0 - share.1).abs() > 0.05 || worst > 0.05 {
+                        bad.push(format!("{} sun {sun_el} view {}: {worst:.3}", com.name, ELEVATIONS[e]));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} steps: {bad:#?}", bad.len());
+    }
+
+    #[test]
+    fn neighbours_differ_and_patches_have_the_size_of_stands() {
+        let mut site = Site { wet: 0.55, ..Default::default() };
+        let mut share = [0.0; NUM_HABITATS];
+        share[2] = 1.0;
+        for (c, o) in COMMUNITIES.iter().zip(&mut site.suit) {
+            *o = (suitability(c, 2750.0, &share).min(1.0) * 255.0) as u8;
+        }
+        const N: u32 = 200;
+        let map: Vec<u8> = (0..N * N).map(|k| choose(900_000 + k % N, 700_000 + k / N, |_, _| site)).collect();
+        assert_eq!(map, (0..N * N).map(|k| choose(900_000 + k % N, 700_000 + k / N, |_, _| site)).collect::<Vec<_>>());
+        let mut count = [0; MAX + 1];
+        map.iter().for_each(|&c| count[c as usize] += 1);
+        let kinds = count.iter().skip(1).filter(|&&c| c > (N * N / 50) as i32).count();
+        let same = (0..N * N).filter(|k| k % N + 1 < N && map[*k as usize] == map[*k as usize + 1]).count() as f32 / (N * N) as f32;
+        println!("{kinds} communities, {same:.2} of neighbours alike, {count:?}");
+        assert!(kinds >= 6, "{count:?}");
+        assert!((0.25..0.8).contains(&same), "{same}");
+    }
+
+    /// The shader's constants are these.
+    #[test]
+    fn shader_twins() {
+        let s = include_str!("../shaders/flowers.slang");
+        for (name, v) in [("COMMUNITIES", COMMUNITIES.len()), ("MEMBERS", MEMBERS), ("ELEVATIONS", ELEVATIONS.len()), ("PHASES", PHASES), ("ROWS", ROWS), ("PATCH_SHIFT", PATCH_SHIFT as usize)] {
+            assert!(s.contains(&format!("static const uint {name} = {v}u;")), "{name}");
+        }
+        assert!(COMMUNITIES.iter().all(|c| c.members.len() == MEMBERS && c.members.iter().all(|m| index(m.0) < SPECIES.len())));
+    }
+}
