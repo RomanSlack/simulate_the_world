@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, DVec4, Vec3};
+use stw_ecology::phenology::{Kind, community_kinds};
 use stw_ecology::{CommunityField, field::W_WATER};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
@@ -31,13 +32,22 @@ const LEVELS: usize = 8;
 /// Leaves drawn per squared pixel of crown height.
 const LEAVES_PER_PX2: f64 = 0.2;
 const MAX_NEAR: usize = 1 << 15;
-/// Crowns this near the camera also cast into the trees' sun depth map, with this many leaves.
-const CASTER_M: [f32; 2] = [60.0, 45.0];
+/// Every crown drawn here also casts into the trees' sun depth map: within this distance (m)
+/// with stems and this many leaves, beyond it as fewer, larger leaves alone.
+const CASTER_M: f32 = 55.0;
 const CASTER_LEAVES: [f32; 2] = [230.0, 90.0];
-const MAX_CASTERS: usize = 4096;
+const FAR_CASTER_LEAVES: f32 = 48.0;
+const MAX_CASTERS: usize = 1 << 14;
+/// Leaves of a crown in the trees' fine sun map (ADR 0135) at `FINE_M` (m) from the camera;
+/// beyond, as many as its size on screen needs.
+const FINE_LEAVES: [f32; 2] = [2400.0, 2400.0];
+const FINE_M: f32 = 14.0;
 /// The trees' sun depth map (layers/trees-broadleaf `pass::SUN_DEPTH`).
 pub const TREES_SUN: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
 pub const SUN_PASS: &str = "shrubs.near_sun";
+/// Their fine sun map (`pass::SUN_NEAR`).
+pub const TREES_SUN_FINE: ResourceId = ResourceId::Shared("trees_broadleaf.sun_near");
+pub const SUN_FINE_PASS: &str = "shrubs.near_sun_fine";
 /// The placement re-runs when the camera has moved this far (m).
 const REPLACE_M: f64 = 24.0;
 /// A background placement is applied this many frames after it starts (rule 3).
@@ -52,7 +62,7 @@ pub struct NearShrub {
     pub pos_h: [f32; 4],
     /// Ground vertical (ECEF) and crown radius.
     pub up_r: [f32; 4],
-    /// Colour factor and kind (0 oak and maple, 1 sagebrush, 2 rabbitbrush).
+    /// Colour factor and kind (0 oak, 0.25 maple, 1 sagebrush, 2 rabbitbrush).
     pub tint: [f32; 4],
     pub seed: u32,
     /// Leaves drawn in full detail, and the count drawn this frame (floats' bits).
@@ -83,8 +93,12 @@ pub struct NearInput {
     pub sky_w: [f32; 3],
     /// The trees' sun projection (`TreesBroadleaf::sun_projection`); None without their map.
     pub sun_proj: Option<glam::DMat4>,
+    /// The same for their fine sun map (`TreesBroadleaf::near_projection`).
+    pub sun_fine: glam::DMat4,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
+    /// Day of year of the world date (ADR 0130).
+    pub doy: f32,
 }
 
 pub struct NearPlacement {
@@ -103,6 +117,11 @@ fn noise_cdf(z: f32) -> f32 {
 }
 fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
+}
+
+/// Draw level holding a crown of this many leaves.
+fn level_of(leaves: f32) -> usize {
+    ((LEAVES as f32 / leaves).log2().floor().max(0.0) as usize).min(LEVELS - 1)
 }
 
 /// Whether the ground may come within `reach` (m) of the camera although the ground straight
@@ -256,7 +275,11 @@ impl NearPlacement {
                 return None;
             }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
-            let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
+            // which of the two turns here (ADR 0130), in the community's own shares
+            let (k0, k1) = (community_kinds(id0 as u16), community_kinds(if id1 < W_WATER { id1 } else { id0 } as u16));
+            let share = |k: Kind| k0[k as usize] * w0 + k1[k as usize] * (1.0 - w0);
+            let maple = share(Kind::Maple) > cr.pick * (share(Kind::Maple) + share(Kind::Oak));
+            let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else if maple { 0.25 } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
             Some((
                 base,
@@ -296,14 +319,15 @@ struct NearState {
     centre: DVec3,
     list: Placed,
     draws: Vec<(u32, std::ops::Range<u32>)>,
-    casters: Vec<(u32, std::ops::Range<u32>)>,
+    casters: [Vec<(u32, std::ops::Range<u32>)>; 2],
 }
 
 struct Shared {
     pipe: wgpu::RenderPipeline,
     sun_pipe: Option<wgpu::RenderPipeline>,
     frame: wgpu::Buffer,
-    sun_frame: wgpu::Buffer,
+    /// Uniforms for the trees' sun map and their fine sun map.
+    sun_frames: [wgpu::Buffer; 2],
     inst: wgpu::Buffer,
     state: RefCell<NearState>,
 }
@@ -351,14 +375,15 @@ impl NearShrubs {
         });
         let buf = |label, size, usage| dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         let frame = buf("shrubs.near.frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let sun_frame = buf("shrubs.near.sun_frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let inst = buf("shrubs.near.instances", ((MAX_NEAR + MAX_CASTERS) * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
-        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new() });
-        let shared = Rc::new(Shared { pipe: mk(false), sun_pipe: sun_map.then(|| mk(true)), frame, sun_frame, inst, state });
+        let sun_frames = [0, 1].map(|_| buf("shrubs.near.sun_frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST));
+        let inst = buf("shrubs.near.instances", ((MAX_NEAR + 2 * MAX_CASTERS) * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
+        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Default::default() });
+        let shared = Rc::new(Shared { pipe: mk(false), sun_pipe: sun_map.then(|| mk(true)), frame, sun_frames, inst, state });
         if sun_map {
-            graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: true, bind: None }));
+            graph.add_pass(Box::new(NearPass { shared: shared.clone(), map: Some(0), bind: None }));
+            graph.add_pass(Box::new(NearPass { shared: shared.clone(), map: Some(1), bind: None }));
         }
-        graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: false, bind: None }));
+        graph.add_pass(Box::new(NearPass { shared: shared.clone(), map: None, bind: None }));
         Self { shared, place: Arc::new(place) }
     }
 
@@ -367,7 +392,7 @@ impl NearShrubs {
         let outer = NEAR_FADE_M[0] as f64;
         let (lat, lon, h) = ecef_to_geodetic(f.camera_ecef);
         st.draws.clear();
-        st.casters.clear();
+        st.casters = Default::default();
         let below = (self.place.height)(lat.to_degrees(), lon.to_degrees());
         if h - below > outer && !ground_within(&self.place.height, f.camera_ecef, outer) {
             return;
@@ -400,26 +425,36 @@ impl NearShrubs {
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|p| p / p.truncate().length());
         let mut levels: Vec<Vec<NearShrub>> = vec![Vec::new(); LEVELS];
-        let mut casters: [Vec<NearShrub>; 2] = Default::default();
+        let mut casters: [Vec<NearShrub>; 3] = Default::default();
+        let mut fine: Vec<Vec<NearShrub>> = vec![Vec::new(); LEVELS];
         for (base, s, u) in &st.list {
             let mut s = *s;
             let rel = *base - f.camera_ecef;
-            if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u {
-                let sage = (s.tint[3] > 0.5) as usize;
-                casters[sage].push(NearShrub { pos_h: [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]], drawn: CASTER_LEAVES[sage].min(s.full), ..s });
+            let sage = (s.tint[3] > 0.5) as usize;
+            let gone = *u >= near_fade(sage == 1, rel.length() as f32);
+            if f.sun_proj.is_some() && !gone {
+                let pos_h = [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]];
+                let close = (rel.length() as f32) < CASTER_M;
+                let (k, leaves) = if close { (sage, CASTER_LEAVES[sage]) } else { (2, FAR_CASTER_LEAVES) };
+                casters[k].push(NearShrub { pos_h, drawn: leaves.min(s.full), ..s });
+                let q = f.sun_fine * rel.extend(1.0);
+                if q.x.abs().max(q.y.abs()) < 1.0 + 0.1 * s.up_r[3].max(s.pos_h[3]) as f64 {
+                    let near = (FINE_M / rel.length() as f32).min(1.0).powi(2);
+                    let drawn = (FINE_LEAVES[sage] * near).clamp(CASTER_LEAVES[sage], s.full);
+                    fine[level_of(drawn)].push(NearShrub { pos_h, drawn, ..s });
+                }
             }
             let h = s.pos_h[3] as f64;
             let up = Vec3::new(s.up_r[0], s.up_r[1], s.up_r[2]).as_dvec3();
             let centre = rel + up * 0.5 * h;
             let r = h.max(2.0 * s.up_r[3] as f64);
-            if *u >= near_fade(s.tint[3] > 0.5, rel.length() as f32) || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
+            if gone || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
                 continue;
             }
             let px = h / centre.length().max(0.5) / f.px_angle;
             s.drawn = ((px * px * LEAVES_PER_PX2) as f32).clamp(60.0, s.full);
             s.pos_h = [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]];
-            let level = ((LEAVES as f32 / s.drawn).log2().floor().max(0.0) as usize).min(LEVELS - 1);
-            levels[level].push(s);
+            levels[level_of(s.drawn)].push(s);
         }
         let mut all: Vec<NearShrub> = Vec::new();
         for (l, list) in levels.iter().enumerate() {
@@ -430,14 +465,19 @@ impl NearShrubs {
                 st.draws.push((6 * ((LEAVES >> l) + 1), n..all.len() as u32));
             }
         }
-        let mut left = MAX_CASTERS;
-        for (k, list) in casters.iter().enumerate() {
-            let list = &list[..list.len().min(left)];
-            left -= list.len();
-            if !list.is_empty() {
-                let n = all.len() as u32;
-                all.extend_from_slice(list);
-                st.casters.push((6 * CASTER_LEAVES[k] as u32, n..all.len() as u32));
+        let [oak, sage] = CASTER_LEAVES;
+        let coarse = [oak, sage, FAR_CASTER_LEAVES].map(|n| n as u32).into_iter().zip(&casters);
+        let fine = fine.iter().enumerate().map(|(l, list)| ((LEAVES >> l) + 1, list));
+        for (map, lists) in [coarse.collect::<Vec<_>>(), fine.collect()].into_iter().enumerate() {
+            let mut left = MAX_CASTERS;
+            for (leaves, list) in lists {
+                let list = &list[..list.len().min(left)];
+                left -= list.len();
+                if !list.is_empty() {
+                    let n = all.len() as u32;
+                    all.extend_from_slice(list);
+                    st.casters[map].push((6 * leaves, n..all.len() as u32));
+                }
             }
         }
         if !all.is_empty() {
@@ -447,7 +487,7 @@ impl NearShrubs {
         let u = NearFrame {
             view_proj: m.as_mat4().to_cols_array_2d(),
             sun: v(f.sun_dir, f.px_angle as f32),
-            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
+            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], f.doy + (h as f32).clamp(0.0, 9000.0) * 1e-4],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
             wind_field: f.wind_field,
         };
@@ -455,15 +495,18 @@ impl NearShrubs {
         if let Some(p) = f.sun_proj {
             let mut c = NearFrame { view_proj: p.as_mat4().to_cols_array_2d(), ..u };
             c.sky_w[3] = 1.0;
-            gpu.queue.write_buffer(&self.shared.sun_frame, 0, bytemuck::bytes_of(&c));
+            gpu.queue.write_buffer(&self.shared.sun_frames[0], 0, bytemuck::bytes_of(&c));
+            c.view_proj = f.sun_fine.as_mat4().to_cols_array_2d();
+            c.sky_w[3] = 2.0;
+            gpu.queue.write_buffer(&self.shared.sun_frames[1], 0, bytemuck::bytes_of(&c));
         }
     }
 }
 
 struct NearPass {
     shared: Rc<Shared>,
-    /// Draws the casters into the trees' sun depth map.
-    sun: bool,
+    /// Draws the casters into the trees' sun map (0) or their fine sun map (1).
+    map: Option<usize>,
     bind: Option<wgpu::BindGroup>,
 }
 
@@ -472,9 +515,9 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None },
 impl Pass for NearPass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: if self.sun { SUN_PASS } else { NEAR_PASS },
-            kind: PassKind::Raster(if self.sun {
-                RasterTargets { color: &[], depth: Some(DepthTarget { id: TREES_SUN, clear: None }) }
+            name: [SUN_PASS, SUN_FINE_PASS, NEAR_PASS][self.map.unwrap_or(2)],
+            kind: PassKind::Raster(if let Some(map) = self.map {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: [TREES_SUN, TREES_SUN_FINE][map], clear: None }) }
             } else {
                 RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
             }),
@@ -486,7 +529,7 @@ impl Pass for NearPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        let (pipe, frame) = if self.sun { (sh.sun_pipe.as_ref().unwrap(), &sh.sun_frame) } else { (&sh.pipe, &sh.frame) };
+        let (pipe, frame) = if let Some(map) = self.map { (sh.sun_pipe.as_ref().unwrap(), &sh.sun_frames[map]) } else { (&sh.pipe, &sh.frame) };
         let bind = self.bind.get_or_insert_with(|| {
             ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(NEAR_PASS),
@@ -499,7 +542,7 @@ impl Pass for NearPass {
         e.set_pipeline(pipe);
         e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, sh.inst.slice(..));
-        for (n, inst) in if self.sun { &st.casters } else { &st.draws } {
+        for (n, inst) in self.map.map_or(&st.draws, |map| &st.casters[map]) {
             e.draw(0..*n, inst.clone());
         }
     }

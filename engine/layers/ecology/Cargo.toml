@@ -12,10 +12,13 @@ workspace = true
 [dependencies]
 rayon.workspace = true
 stw-procgen-core = { path = "../procgen-core" }
+# season.surface (proposed ADR 0130)
+stw-render-core = { path = "../render-core" }
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
 
 [dev-dependencies]
-wgpu = { workspace = true, features = ["spirv"] }
 pollster.workspace = true
-bytemuck.workspace = true
 serde_json.workspace = true
 stw-planet-shape = { path = "../planet-shape" }
