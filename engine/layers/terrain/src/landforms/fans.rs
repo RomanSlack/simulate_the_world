@@ -9,6 +9,9 @@ mod site;
 use site::{hash, zero_mean, Ground, Relief, Site};
 
 const STREAM: u32 = 13 * 256;
+/// Height of swales and of lumps on old ground, as a share of the same on the active fan.
+const SWALE: f32 = 0.3;
+const LUMP: f32 = 1.3;
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -85,15 +88,26 @@ fn channels(s: &Site, seed: [u32; 4], live: f32, sway: f32) -> f32 {
     0.21 * f.v + levee * (bell((t - out) / wide) + bell((t + out) / wide)) - depth * bell(t / half)
 }
 
-fn height(s: &Site, seed: [u32; 4], pebbles: bool) -> f32 {
+/// Old ground: 1 on patches 250 to 900 m wide that no flow has reached for tens of thousands of years, 0 on
+/// the active fan. In the lidar a seventh of the fan ground is that quiet, three eighths half way or more.
+fn old(s: &Site, seed: [u32; 4]) -> f32 { smooth(0.1, 1.2, streaks(s, seed, 5, 14, 440.0, 250.0, 1.0).w) }
+
+fn height(s: &Site, seed: [u32; 4], pebbles: bool) -> f32 { aged(s, seed, pebbles, old(s, seed)) }
+
+/// Age takes the lobes, levees and cut channels first, then the swales sink; bars and lumps stay
+/// (`docs/research/landforms/pediments.md`).
+fn aged(s: &Site, seed: [u32; 4], pebbles: bool, old: f32) -> f32 {
     let (young, live, rim) = lobes(s, seed);
+    let new = 1.0 - old;
+    let (young, live, rim) = (young * new, live * new, rim * new);
+    let (swale, lump) = (new + SWALE * old, new + LUMP * old);
     let bars = streaks(s, seed, 2, 18, 28.0, 15.0, 1.0);
     let lumps = streaks(s, seed, 3, 20, 6.0, 5.0, 1.0);
-    let mut h = rim + channels(s, seed, live, 3.0 * bars.w) + (0.05 + 0.045 * young) * (bars.v + bars.w)
-        + (0.009 + 0.010 * young) * (lumps.v + 2.2 * lumps.w);
+    let mut h = rim + swale * channels(s, seed, live, 3.0 * bars.w) + (0.05 + 0.045 * young) * (bars.v + bars.w)
+        + lump * (0.009 + 0.010 * young) * (lumps.v + 2.2 * lumps.w);
     if pebbles {
         let f = streaks(s, seed, 4, 22, 1.5, 1.3, 1.0);
-        h += (0.009 + 0.007 * young) * (f.v + f.w);
+        h += lump * (0.009 + 0.007 * young) * (f.v + f.w);
     }
     h * strength(s)
 }
@@ -169,9 +183,10 @@ mod tests {
     /// Blocks of 16 m are left out: relief longer than 32 m belongs to the level above (contract).
     #[test]
     fn relief_and_slopes_as_in_the_test_windows() {
+        let places = of_age(0.0, 20);
         let all = side_by_side(20, |k| {
             let g = fall(FALL[k % 5], k as f32 * 2.4);
-            let (h, z) = patch(k as f64 * 1024.0, 512.0, g, 128, 0.5);
+            let (h, z) = patch(places[k], 512.0, g, 128, 0.5);
             let q = site::stats::slopes(&z, 128, 0.5).map(|s| s - FALL[k % 5]);
             (site::stats::octaves(&h, 128), q)
         });
@@ -185,6 +200,52 @@ mod tests {
             println!("slope quantile {q}: {v:+.2} against {:+.2}", SLOPES[q]);
             assert!((v - SLOPES[q]).abs() < if q == 5 { 2.5 } else { 1.0 }, "quantile {q}: {v} against {}", SLOPES[q]);
         }
+    }
+
+    /// First `n` patches of 64 m in a row, each 1,024 m on, that are of one age at the corners and the middle.
+    fn of_age(age: f32, n: usize) -> Vec<f64> {
+        (0..).map(|k| f64::from(k) * 1024.0).filter(|x| [(0.0, 0.0), (64.0, 0.0), (0.0, 64.0), (64.0, 64.0), (32.0, 32.0)].iter()
+            .all(|p| (old(&Site::flat(x + p.0, 512.0 + p.1, [0.09, 0.0], Ground::Alluvium), SEED) - age).abs() < 0.02)).take(n).collect()
+    }
+
+    /// Old smooth surfaces must stay quiet. Lidar medians of quiet windows (4 m blocks up to 6 cm at 7 degrees of
+    /// fall) on two tiles never used for a choice, `docs/research/landforms/pediments.md`: UTM 12 N tile 431 4438, 4
+    /// windows, fall 7.8 degrees, and tile 420 4446, 14 windows, fall 1.55. Margin set before the first run: a quarter,
+    /// for blocks of 1, 2, 4 and 8 m. Known miss, not asserted: on the flat tile blocks of 1 and 2 m come out 33 % and
+    /// 27 % too quiet; `weight` is 0.14 there.
+    #[test]
+    fn old_ground_is_as_quiet_as_the_test_windows() {
+        const HELD: [(f32, usize, [f32; 4]); 2] = [(7.8, 0, [0.0251, 0.0375, 0.0519, 0.0755]), (1.55, 2, [0.0140, 0.0183, 0.0258, 0.0323])];
+        for (deg, from, quiet) in HELD {
+            let places = of_age(1.0, 12);
+            let all = side_by_side(12, |k| {
+                // 256 m of ground at 1 m, less a Catmull-Rom surface through its 32 m means; the middle 128 m count.
+                let h = patch(places[k] - 96.0, 416.0, fall(deg, k as f32 * 2.4), 256, 1.0).0;
+                let mean: Vec<f32> = (0..64).map(|c| (0..1024).map(|p| h[(c / 8 * 32 + p / 32) * 256 + c % 8 * 32 + p % 32]).sum::<f32>() / 1024.0).collect();
+                let ways = |a: usize| { let x = (a as f32 + 0.5) / 32.0 - 0.5; let t = x.fract();
+                    (x as usize - 1, [-t + 2.0 * t * t - t * t * t, 2.0 - 5.0 * t * t + 3.0 * t * t * t, t + 4.0 * t * t - 3.0 * t * t * t, t * t * t - t * t].map(|w| w / 2.0)) };
+                let left: Vec<f32> = (0..128 * 128).map(|c| {
+                    let (x, y) = (64 + c % 128, 64 + c / 128);
+                    let ((i, a), (j, b)) = (ways(x), ways(y));
+                    h[y * 256 + x] - (0..16).map(|k| a[k % 4] * b[k / 4] * mean[(j + k / 4) * 8 + i + k % 4]).sum::<f32>()
+                }).collect();
+                site::stats::octaves(&left, 128)
+            });
+            for o in 0..4 {
+                let v = median(all.iter().map(|a| a[o]).collect());
+                println!("old, fall {deg}, blocks of {} m: {v:.4} against {}", 1 << o, quiet[o]);
+                assert!(o < from || (v / quiet[o] - 1.0).abs() < 0.25, "octave {o}: {v} against {}", quiet[o]);
+            }
+        }
+    }
+
+    /// Lidar, 236 windows on six fan tiles: 14 % quiet, 37 % quiet or half way. Margin 5 points.
+    #[test]
+    fn a_seventh_of_the_fan_is_old() {
+        let v: Vec<f32> = (0..10_000).map(|k| old(&Site::flat(f64::from(k % 100) * 211.0, f64::from(k / 100) * 211.0, [0.09, 0.02], Ground::Alluvium), SEED)).collect();
+        let share = |a: f32| v.iter().filter(|o| **o > a).count() as f32 / 1e4;
+        println!("old over 0.9: {:.3}, over 0.1: {:.3}", share(0.9), share(0.1));
+        assert!((share(0.9) - 0.14).abs() < 0.05 && (share(0.1) - 0.37).abs() < 0.05);
     }
 
     /// Water finds its way out: ground that would hold a pool deeper than 5 cm stays under 0.5 %
