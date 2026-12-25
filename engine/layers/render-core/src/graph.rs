@@ -96,7 +96,9 @@ pub trait Pass {
     fn desc(&self) -> PassDesc;
     /// Encode this frame's work into the pass the graph opened.
     fn record(&mut self, ctx: &mut PassContext);
-    /// True when `record` would encode nothing this frame. The graph then leaves the pass out:
+    /// True when `record` would encode nothing this frame. Asked of every pass before the first
+    /// `record` of the frame, so what it looks at must be filled before `run_frame`: a list filled
+    /// inside a `record` would never be drawn. The graph then leaves the pass out:
     /// no barriers, no attachment load and store, no timestamps. A raster pass that clears a
     /// target is opened all the same, because the clear is work a later pass relies on.
     fn idle(&self) -> bool {
