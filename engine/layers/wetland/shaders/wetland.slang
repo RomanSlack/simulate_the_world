@@ -23,8 +23,9 @@ struct WetFrame
     float4 cam_q;   // camera plane position in its tile, camera height, plant base height offset
     int4 tile;      // camera tile, grid origin
     int4 grid;      // columns, rows, atlas columns, atlas rows
-    float4 wind;    // plane m/s, 0, plants drawn to (m)
+    float4 wind;    // plane m/s, 0, 0
     float4 sun_q;   // horizontal unit direction to the sun (plane), cot of its elevation, 0
+    float4 lake;    // Great Salt Lake level at the camera, its slope in the plane, 1 if known
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<WetFrame> wf;
@@ -131,12 +132,13 @@ float3 wave_f(float2 q, int k, uint s, float foot)
 // ------------------------------------------------------------------ carved ground
 
 float cut_side(Wet w) { return smoothstep(-0.14, 0.03, w.bend); }
+float bank_run(Wet w) { return lerp(9.0 + 95.0 * clamp(-w.bend, 0.0, 0.3), 1.3, cut_side(w)); }
 
 // Twin of Wet::bed in src/field.rs with lumps along the banks. `ground`: plain height here.
 float carve(Wet w, float2 q, float ground, float foot)
 {
     float cut = cut_side(w);
-    float run = lerp(15.0, 1.3, cut);
+    float run = bank_run(w);
     float rise = ground - w.river;
     float river;
     // Slumps, root wads and small gullies.
@@ -191,6 +193,41 @@ static const float3 SILT_DRY = float3(0.176, 0.139, 0.098);
 static const float3 MUD_WET = float3(0.078, 0.057, 0.037);
 static const float3 LITTER = float3(0.150, 0.112, 0.070);
 
+// Margin of the Great Salt Lake by height above its level: brine-wet mud, damp flat, salt
+// crust, strand lines, then saltgrass into the terrain's own colour. Terrain depth is kept.
+bool shore(float3 q, float foot, inout GOut o)
+{
+    if (wf.lake.w < 0.5)
+        return false;
+    float h = q.z - (wf.lake.x + dot(q.xy - wf.cam_q.xy, wf.lake.yz));
+    if (h < -0.6 || h > 3.6)
+        return false;
+    float3 a = wave_f(q.xy, 0, 91u, foot), b = wave_f(q.xy, 2, 92u, foot), c = wave_f(q.xy, 4, 93u, foot);
+    float3 e = wave_f(q.xy, 6, 94u, foot), f = wave_f(q.xy, 9, 95u, foot), g = wave_f(q.xy, 13, 96u, foot);
+    float x = h + 0.30 * a.x + 0.16 * b.x + 0.07 * c.x + 0.03 * e.x;
+    float wet = 1.0 - smoothstep(0.02, 0.42, x);
+    float3 alb = lerp(float3(0.265, 0.212, 0.152), float3(0.105, 0.082, 0.054), wet);
+    // Crust grows where brine dries out, in rafts with bare mud between.
+    float crust = smoothstep(0.18, 0.60, x) * (1.0 - smoothstep(1.2, 2.1, x)) * smoothstep(-0.25, 0.35, 0.8 * b.x + 0.5 * c.x + 0.35 * e.x + 0.25 * f.x);
+    alb = lerp(alb, float3(0.520, 0.480, 0.415), 0.85 * crust);
+    // Old strand lines: each stand of the lake left a thin ridge of oolite and wrack.
+    float line_x = x * 7.0 + 0.5 * e.x;
+    float ridge = smoothstep(0.86, 0.99, sin(6.2831853 * line_x) * 0.5 + 0.5) * saturate(0.5 + c.x);
+    alb *= 1.0 - 0.28 * ridge * saturate(1.0 - foot / 6.0);
+    // Pickleweed and saltgrass come in above the salt.
+    float grass = smoothstep(1.0, 2.3, x + 0.5 * c.x + 0.4 * e.x);
+    alb = lerp(alb, float3(0.150, 0.135, 0.068) * (1.0 + 0.4 * f.x), 0.8 * grass);
+    alb *= 1.0 + 0.10 * a.x + 0.10 * c.x + 0.12 * e.x + 0.10 * f.x + 0.10 * g.x;
+    // Desiccation polygons close by.
+    float crack = min(abs(wave_f(q.xy, 10, 97u, foot).x), abs(wave_f(q.xy, 10, 98u, foot).x));
+    alb *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.05, crack)) * (1.0 - wet) * saturate(1.0 - foot / 0.03);
+    float2 s = 0.010 * f.yz + 0.0015 * g.yz + 0.03 * e.yz;
+    float weight = (1.0 - smoothstep(2.0, 3.3, x + 0.6 * c.x)) * smoothstep(-0.6, -0.4, h);
+    o.albedo = float4(alb, weight);
+    o.normal = float4(normalize(wf.axis.xyz - s.x * wf.east.xyz - s.y * wf.north.xyz), C_GROUND + 0.99 * wet);
+    return weight > 0.004;
+}
+
 [shader("fragment")]
 GOut fs_cut(FsOut i)
 {
@@ -207,9 +244,14 @@ GOut fs_cut(FsOut i)
         discard;
     float3 q = to_plane(p);
     Wet w;
-    if (!field_at(q.xy, w))
-        discard;
     float foot = dist * wf.east.w;
+    if (!field_at(q.xy, w))
+    {
+        o.depth = o.depth_copy = d;
+        if (!shore(q, foot, o))
+            discard;
+        return o;
+    }
     float off = clamp(q.z - w.ground, -1.5, 1.5);
     float hard = abs(q.z - w.ground) > 4.0 ? 0.0 : 1.0; // field and terrain disagree: a bluff
     float z = carve(w, q.xy, w.ground + off, foot);
@@ -307,7 +349,7 @@ GOut fs_cut(FsOut i)
     float3 n = normalize(wf.axis.xyz - (grad.x + rough.x) * wf.east.xyz - (grad.y + rough.y) * wf.north.xyz);
 
     // The terrain keeps its own colour outside the banks and margins.
-    float run = lerp(15.0, 1.3, cut_side(s));
+    float run = bank_run(s);
     float ragged = 1.0 + 0.22 * n1.x + 0.12 * n2.x;
     // Grass comes down the bar in tongues.
     float tongue = 0.5 + 0.5 * wave_f(at.xy, 5, 48u, foot).x;
@@ -674,7 +716,7 @@ float3 shade_water(float3 rel, float3 q, float3 bed, float part, float vis, floa
     // Peat-stained marsh water over dark mud, green with algae.
     float3 k = float3(1.0, 1.2, 2.6);
     float3 tr = exp(-k * depth * (1.0 + 1.0 / max(sqrt(1.0 - (1.0 - c * c) / 1.777), 0.3)));
-    float3 body = float3(0.0150, 0.0158, 0.0065) * (1.0 - tr) + 0.52 * bed * 0.6 / 3.14159265 * tr;
+    float3 body = float3(0.0225, 0.0255, 0.0090) * (1.0 - tr) + 0.52 * bed * 0.6 / 3.14159265 * tr;
     float3 l = f * sky + (1.0 - f) * body * e;
     // Floating duckweed and algae collect along sheltered edges.
     float n1 = wave_f(q.xy, 5, 65u, foot).x, n2 = wave_f(q.xy, 8, 66u, foot).x, n3 = wave_f(q.xy, 11, 67u, foot).x, n4 = wave_f(q.xy, 14, 68u, foot).x;
@@ -738,12 +780,13 @@ Pixel load_pixel(float2 at)
         discard;
     o.q = to_plane(o.rel);
     Wet s;
-    if (!field_at(o.q.xy, s))
-        discard;
+    bool mapped = field_at(o.q.xy, s);
     o.ga = g_albedo.Load(px);
     o.gn = g_normal.Load(px);
     o.same = abs(g_depth.Load(px) - d) <= 1e-6 * d + 1e-12;
     o.own = o.gn.w > 0.5 && o.same;
+    if (!mapped && !o.own)
+        discard;
     o.vis = wf.sun.w > 0.5 ? saturate(sun_vis.Load(px)) : 1.0;
     return o;
 }

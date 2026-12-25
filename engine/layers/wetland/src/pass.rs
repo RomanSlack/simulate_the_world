@@ -43,6 +43,7 @@ struct FrameU {
     grid: [i32; 4],
     wind: [f32; 4],
     sun_q: [f32; 4],
+    lake: [f32; 4],
 }
 
 /// Per-frame inputs.
@@ -58,6 +59,8 @@ pub struct WetlandFrame {
     pub time_s: f64,
     /// Wind near the ground, ECEF m/s.
     pub wind: DVec3,
+    /// Great Salt Lake level (ellipsoidal m) at the camera, and 1 km east and north of it.
+    pub lake: Option<[f64; 3]>,
 }
 
 struct Placed {
@@ -303,6 +306,7 @@ impl Wetland {
             grid: [self.field.cols as i32, self.field.rows as i32, self.grid[0], self.grid[1]],
             wind: [f.wind.dot(east) as f32, f.wind.dot(north) as f32, 0.0, 0.0],
             sun_q: [(se / sl) as f32, (sn / sl) as f32, (sl / sin_el.max(0.02)) as f32, 0.0],
+            lake: f.lake.map_or([0.0; 4], |l| [(l[0] - hc) as f32, ((l[1] - l[0]) / 1000.0) as f32, ((l[2] - l[0]) / 1000.0) as f32, 1.0]),
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
     }

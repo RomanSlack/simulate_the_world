@@ -35,10 +35,16 @@ pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
 }
 
 impl Wet {
+    /// Width of the bank from the waterline to the plain (m): a step on the cut side, a wide
+    /// gentle bar inside a bend.
+    fn run(&self) -> f32 {
+        let bar = 9.0 + 95.0 * (-self.bend).clamp(0.0, 0.3);
+        bar + (1.3 - bar) * smooth(-0.14, 0.03, self.bend)
+    }
+
     /// Share of the ground this layer covers with its own plants or keeps bare.
     pub fn cover(&self) -> f32 {
-        let cut = smooth(-0.14, 0.03, self.bend);
-        let bare = if self.sd > 0.0 { 1.0 - smooth(0.3, 0.8, self.sd / (15.0 + (1.3 - 15.0) * cut)) } else { 0.0 };
+        let bare = if self.sd > 0.0 { 1.0 - smooth(0.3, 0.8, self.sd / self.run()) } else { 0.0 };
         self.marsh.max(self.meadow).max(bare)
     }
 
@@ -46,7 +52,7 @@ impl Wet {
     /// fine lumps the shader adds. Twin of `carve` in shaders/wetland.slang.
     pub fn bed(&self) -> f32 {
         let cut = smooth(-0.14, 0.03, self.bend);
-        let run = 15.0 + (1.3 - 15.0) * cut;
+        let run = self.run();
         let rise = self.ground - self.river_h;
         let river = if self.sd > 0.0 {
             let x = (self.sd / run).min(1.0);

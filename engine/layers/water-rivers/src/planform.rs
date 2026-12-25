@@ -167,12 +167,15 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         let bend = phase / std::f64::consts::PI;
         let size = smooth1(bend * 0.83 + 3.1, 911);
         let sin = smooth1(bend * 0.61 + 9.7, 913);
-        let omega = 0.72 + 0.86 * sin;
-        let wave = (330.0 + 250.0 * size) * (0.8 + 0.42 * sin);
+        // Reaches differ: nearly straight runs, long open bends, tight ones close to cut-off.
+        let sin = (1.7 * (sin - 0.5) + 0.5).clamp(0.0, 1.0);
+        let omega = 0.36 + 1.30 * sin;
+        let wave = 380.0 * (2.1 * (size - 0.5)).exp2() * (0.78 + 0.50 * sin);
         phase += std::f64::consts::TAU * STEP / wave;
         // Skewed upstream (positive) with fat or sharp tops, plus slow wander.
         let theta = omega * phase.sin() + omega.powi(3) * (0.042 * (3.0 * phase).cos() - 0.021 * (3.0 * phase).sin())
             + 0.35 * (smooth1(x / 610.0, 917) - 0.5)
+            + 0.75 * (smooth1(path.len() as f64 * STEP / 118.0, 919) - 0.5)
             // Pull back to the valley axis without cancelling the bend.
             - 0.0021 * y;
         x += STEP * theta.cos();
@@ -259,7 +262,7 @@ fn cutoffs(course: &[CoursePoint]) -> Vec<Oxbow> {
             let sweep = 2.4 + 2.1 * r(945);
             let open = (-nrm[1]).atan2(-nrm[0]) + 1.1 * (r(946) - 0.5);
             let squash = 0.72 + 0.4 * r(947);
-            let fill = r(948);
+            let fill = 0.25 + 0.75 * r(948);
             let steps = (radius * sweep / 5.0) as usize;
             let pts: Vec<(f64, f64, f64)> = (0..=steps)
                 .map(|k| {

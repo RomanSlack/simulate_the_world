@@ -879,7 +879,7 @@ impl Engine {
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         graph.add_pass(Box::new(TerrainBridge));
-        let wetland = wet_field.map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
+        let wetland = wet_field.clone().map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
         let add_slot = |graph: &mut FrameGraph, name: &str| {
@@ -2007,6 +2007,13 @@ impl Engine {
                     pre_exposure: pre,
                     time_s: self.world_t,
                     wind: velocity,
+                    lake: self.lakes.as_ref().and_then(|l| {
+                        let b = l.region.bodies.iter().find(|b| b.name.starts_with("Great Salt Lake"))?;
+                        let (lat, lon, _) = ecef_to_geodetic(cam.pos);
+                        let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
+                        let at = |e: f64, n: f64| b.surface_h(lat + n / 111.05, lon + e / (111.32 * lat.to_radians().cos()), self.utc.1);
+                        Some([at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0)])
+                    }),
                 },
             );
         }
