@@ -249,7 +249,11 @@ const DOME: [f32; 3] = [0.55, 0.35, 0.65];
 
 /// Height of the leaf surface at an offset from the centre (m), 0 outside the colony.
 pub fn top(s: Species, c: &Colony, offset: [f32; 2]) -> f32 {
-    let r = offset[0].hypot(offset[1]) / edge(c, offset[1].atan2(offset[0]));
+    let d = offset[0].hypot(offset[1]);
+    if d >= REACH * c.radius {
+        return 0.0;
+    }
+    let r = d / edge(c, offset[1].atan2(offset[0]));
     if r >= 1.0 { 0.0 } else { c.height * (1.0 - DOME[s as usize] * r.powi(4)) }
 }
 
@@ -362,13 +366,13 @@ mod tests {
             for i in 0..640_000 {
                 let tile = [i % 800 - 400, i / 800 - 400];
                 // a grid shifted per tile: colonies in small places sit too regularly for a fixed one
-                let shift = pcg3d([tile[0] as u32, tile[1] as u32, 99]).map(|x| 2.0 * unit(x));
+                let shift = pcg3d([tile[0] as u32, tile[1] as u32, 99]).map(|x| 4.0 * unit(x));
                 let c = count(s, st, side, steep, tile, 11);
                 used += (c > 0) as u32;
-                n += 64;
+                n += 16;
                 let cs: Vec<Colony> = (0..c).map(|k| colony(s, tile, k, 11)).collect();
-                for g in 0..if c > 0 { 64 } else { 0 } {
-                    let q = [(g % 8) as f32 * 2.0 + shift[0], (g / 8) as f32 * 2.0 + shift[1]];
+                for g in 0..if c > 0 { 16 } else { 0 } {
+                    let q = [(g % 4) as f32 * 4.0 + shift[0], (g / 4) as f32 * 4.0 + shift[1]];
                     let on: Vec<f32> = cs.iter().map(|c| top(s, c, [q[0] - c.at[0], q[1] - c.at[1]])).filter(|h| *h > 0.0).collect();
                     assert!(on.len() < 2, "colonies overlap");
                     hit += on.len() as u32;

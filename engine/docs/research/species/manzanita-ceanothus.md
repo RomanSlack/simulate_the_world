@@ -86,6 +86,34 @@ Stems bend under snow, so the real share is lower (E). No measurement found.
 
 **Shares of the shrub canopy seen from above** (`share` in the constant; oak, maple, mahogany, sagebrush, riparian, other): snowbrush 0.001, 0.008, 0.007, 0.003, 0, 0.017. D: mountain snowberry's share times the ratio of the mean covers (0.12 / 7.7, 1.05 / 5.4, 0.44 / 2.7); "other" is its part of FIA's 0.6 to 1.8 m shrub layer (1.7%); sagebrush E. Mountain lover is 0: it stands under the lattice's 0.5 m floor. Manzanita is 0: a mix cannot say "Uintas only".
 
+## What the engine draws today (read in the code of `swarm/col-shrubs` 32fdb6856, not rendered)
+
+1. **No crown is green in the snow.** As soon as there is snow, `shrubs.slang` thins every shrub to 28 to 59% density ("bare winter shoots"), whatever its kind. Curl-leaf mahogany is hit by the same line. A visitor in January sees brown twigs where a dark green thicket should stand.
+2. **None of the three has a drawer.** `ecology` lists them in `species.csv` and mountain lover widely in `composition.csv`; the mix of 17 kinds holds none.
+3. **Nothing low and green under fir and mahogany.** Mountain lover is a third of the shrub cover under 0.6 m on the mahogany plots and a tenth under white fir and oak (FIA). `shrubs` draws no low shrub under a canopy.
+4. In the open a low crown is an oak or one of the summer-green kinds, with a wavy lattice of single crowns; snowbrush is one closed thicket.
+
+## Wiring (for `col-shrubs`)
+
+```rust
+// layers/shrubs/src/forms/mod.rs
+pub mod manzanita_ceanothus;
+// in manzanita_ceanothus.rs: replace the three lines `#[path..] mod kinds; use kinds::*;` by
+use crate::kinds::*;
+// in table.rs, KINDS (only this one: the other two have no share in the lattice)
+manzanita_ceanothus::SNOWBRUSH,
+```
+
+- **Snow, in `shrubs.slang` ("bare winter shoots"):** an evergreen kind keeps `density` 1 and stands out of the snow by `above_snow(height, depth)`. The crown there has its `kind`; `days == EVERGREEN` marks the kinds (snowbrush, curl-leaf mahogany). Not tried.
+- **Mats and thickets under trees:** `count(species, stand, side, steep, tile, seed)` gives the colonies of a 16 m tile, `colony` each one, `edge` and `top` its outline and surface, `mean_cover` and `mean_top` what a far view must show. Mountain lover belongs beside Oregon grape in `flowers` (drifts under trees) or in the understory pass that snowberry needs too.
+- **Manzanita** only where `in_manzanita_country(longitude)` and slope over 40% at 2,600 to 2,900 m. If the engine shows no Uintas, leave it out.
+
+Test: `src/kinds.rs` of `swarm/col-shrubs` must lie beside `forms/` (it is not on this branch), then `rustc --edition 2024 -O --test layers/shrubs/src/forms/manzanita_ceanothus.rs -o /tmp/t && /tmp/t`. Ten tests pass; a copy with a wrong height, leaf and cover fails seven.
+
+## Not found
+
+Crown width of a single snowbrush, stems per plant, leaf area index and leaf spectrum of all three, leaf posture and stem bend in winter, evidence for a side of the slope snowbrush prefers here. The Flora of North America text for manzanita and the northern Utah habitat type tables (INT-GTR-170) would not open. Slope and aspect are applied as independent factors (D); at most every 64 m cell holds the species, so cover on the steepest north slopes under white fir is capped.
+
 ## Sources (all opened 2026-12-25)
 
 1. GBIF occurrence search, [snowbrush](https://api.gbif.org/v1/occurrence/search?scientificName=Ceanothus%20velutinus&decimalLatitude=40.45,40.85&decimalLongitude=-111.85,-111.35&limit=0), same query for the others. People record where the trails are: the counts say "present", not "how much"
