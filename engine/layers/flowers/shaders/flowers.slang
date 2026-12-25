@@ -194,6 +194,7 @@ struct Targets
 {
     float4 ldr : SV_Target0;
     float4 surf : SV_Target1;
+    float4 tint : SV_Target2; // flowers.tint
 }
 
 float vnoise(float2 x, uint salt)
@@ -416,6 +417,7 @@ static const float DRIFT_AMP[3] = { 0.375, 0.375, 0.25 };
 Targets drift_fs(FsIn i)
 {
     Targets o;
+    o.tint = float4(0.0, 0.0, 0.0, 0.0);
     o.ldr = float4(0.0, 0.0, 0.0, 0.0);
     o.surf = float4(0.0, 0.0, 0.0, 0.0);
     int2 px = int2(i.pos.xy);
@@ -539,5 +541,6 @@ Targets drift_fs(FsIn i)
     // ground cover, not blades: it joins the grass canopy (b its direct share, a its coverage).
     // As blade coverage the resolve lit crests with the sun on the mountain behind them.
     o.surf = float4(0.0, 0.0, share, a);
+    o.tint = float4(all, a);
     return o;
 }

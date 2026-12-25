@@ -24,6 +24,9 @@ pub const PASS_DRAW: &str = "flowers.draw";
 /// ADR 0101: the near-vegetation surface, owned by grass, shared by flowers.
 const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
 const NEAR_VEGETATION: ResourceId = ResourceId::Shared("grass.surface");
+/// The far tint alone: rgb its shade, a its cover. The resolve lays it over ground that replaces
+/// the terrain's colour (alpine, ADR 0107), which would otherwise bury it.
+pub const TINT: ResourceId = ResourceId::Shared("flowers.tint");
 const VISIBLE: ResourceId = ResourceId::Shared("flowers.visible");
 const ARGS: ResourceId = ResourceId::Shared("flowers.args");
 
@@ -147,7 +150,7 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
 
 impl Flowers {
     /// Adds the passes. Register after grass (whose `grass.surface` they share).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Arc<CommunityField>, trees: bool) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Arc<CommunityField>, trees: bool, size: (u32, u32)) -> Self {
         let d = &gpu.device;
         let module = gpu.shader_module("stw-flowers", SPIRV);
         let (mut vtx, mut idx, mut ranges, mut table) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), Vec::new());
@@ -177,6 +180,17 @@ impl Flowers {
         let empty = |label: &str, size: u64, usage| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         use wgpu::BufferUsages as U;
         let meshes = (SPECIES.len() * VARIANTS) as u64;
+        graph.import_texture(TINT, d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(TINT.name()),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        }));
         graph.import_buffer(VISIBLE, empty("flowers.visible", meshes * CAP_ALL * 4, U::STORAGE));
         graph.import_buffer(ARGS, empty("flowers.args", ranges.len() as u64 * 20, U::STORAGE | U::INDIRECT | U::COPY_DST));
         let bloom = d.create_texture(&wgpu::TextureDescriptor {
@@ -384,7 +398,7 @@ impl Pass for CullPass {
     }
 }
 
-const TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }];
+const TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }, ColorTarget { id: TINT, clear: Some(wgpu::Color::TRANSPARENT) }];
 const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 /// Coverage-blended. `canopy`: also add to the canopy's coverage, the alpha of grass.surface
@@ -403,6 +417,8 @@ struct DriftPass {
 
 impl DriftPass {
     fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, shared: &Rc<RefCell<Shared>>) -> Self {
+        let mut drift = targets(true).to_vec();
+        drift.push(Some(wgpu::TextureFormat::Rgba16Float.into()));
         let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(PASS_DRIFT),
             layout: None,
@@ -410,7 +426,7 @@ impl DriftPass {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("drift_fs"), compilation_options: Default::default(), targets: &targets(true) }),
+            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("drift_fs"), compilation_options: Default::default(), targets: &drift }),
             multiview_mask: None,
             cache: None,
         });
