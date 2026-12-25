@@ -100,7 +100,7 @@ pub const BOMA7: Emergent = Emergent {
     name: "alkali bulrush",
     depth_mm: [-300, 50, 500],
     salt: [3_000, 7_000, 22_000],
-    fresh: 300,
+    fresh: 100,
     live: [60, 140],
     dead: [25, 55],
     height_m: [0.6, 1.4],
@@ -565,6 +565,7 @@ mod tests {
         assert!(share(Kind::Cattail, 800, fresh) == 0.0 && share(Kind::Hardstem, 800, fresh) == 1.0);
         let border = share(Kind::Cattail, 380, fresh);
         assert!((0.3..0.7).contains(&border), "{border}");
+        assert!(share(Kind::Alkali, 50, fresh) < 0.15 && share(Kind::Alkali, 0, fresh) < 0.4);
         assert!(share(Kind::Alkali, 50, 7_000) > 0.6 && share(Kind::Alkali, 0, 12_000) == 1.0);
         assert!(KINDS.iter().all(|&k| share(k, 1_600, fresh) == 0.0));
     }

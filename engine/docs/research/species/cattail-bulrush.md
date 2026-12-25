@@ -13,7 +13,7 @@ Subjects: broadleaf cattail (*Typha latifolia*, TYLA), hardstem bulrush (*Schoen
 | Driest | dies after 2 dry years in Utah (M, [a]); code 10 cm below ground (E) | water table 10 cm below ground (M, [b]) | drawn down often, season's range over 70 cm (M, GSL, [h]); code -30 cm (E) |
 | Salt | found up to 1.13 % (M, [a]) | fresh to brackish (M, [b]); limit not found, code 15,000 mg/l (E) | sister species *S. robustus*: 3,000 to 22,000, best 3,000 to 7,000 ppm, water -15 to +13 cm (M, [e]) |
 
-Border cattail to hardstem on a fresh shore: about 38 cm of water (D: where the two vigour curves of the code cross), blurred by clones. Rule for the eye: alkali bulrush on salty and drying mud, cattail as the shallow belt, hardstem as the outer edge toward open water. Hardstem "may be replaced by cattail" in shallow, steadily flooded marsh (M, [b], [c]).
+In fresh water the code gives alkali bulrush a tenth of its vigour (E): there it is a pioneer that others replace (M, [n]), and holds under 15 % of the ground at 5 cm of water. Border cattail to hardstem on a fresh shore: about 38 cm of water (D: where the two vigour curves of the code cross), blurred by clones. Rule for the eye: alkali bulrush on salty and drying mud, cattail as the shallow belt, hardstem as the outer edge toward open water. Hardstem "may be replaced by cattail" in shallow, steadily flooded marsh (M, [b], [c]).
 
 A cattail clone covers 54 to 58 m^2 after two summers (M, [a]): cells 7.5 m wide (D: 7.5^2 = 56).
 
