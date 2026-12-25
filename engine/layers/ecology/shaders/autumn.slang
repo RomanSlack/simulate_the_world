@@ -83,12 +83,8 @@ float autumn_turn_day(uint kind, float elevation_m, float south, float east)
     return c.x + c.y * (clamp(elevation_m, 1200.0, 3300.0) * 0.001 - 2.1) + c.z * clamp(south, -0.6, 0.6) + c.w * clamp(east, -0.6, 0.6);
 }
 
-// 0 the red end, 1 the yellow end, from a uniform number. Most aspen clones are yellow; maples of a
-// stand are close to one red (the width is an estimate, the mean is the satellite's).
-float autumn_hue(uint kind, float u)
-{
-    return kind == AUT_ASPEN ? 1.0 - smoothstep(0.78, 0.98, u) : kind == AUT_MAPLE ? lerp(0.5, u, 0.35) : u;
-}
+// 0 the red end, 1 the yellow end, from a uniform number. Most aspen clones are yellow.
+float autumn_hue(uint kind, float u) { return kind == AUT_ASPEN ? 1.0 - smoothstep(0.78, 0.98, u) : u; }
 
 // One plant `days` after its own turn day; `u` in 0..1 picks its hue.
 AutumnPlant autumn_plant(uint kind, float days, float u)
