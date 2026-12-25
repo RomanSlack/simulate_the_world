@@ -317,7 +317,7 @@ mod tests {
         close("octaves", &o[..4], &[0.074, 0.126, 0.181, 0.241], 0.25);
         close("slopes", &s[1..5], &[3.0, 5.2, 8.8, 13.5], 0.25);
     }
-    /// Medians of 155 test windows under 0.004 steep on the bed of Lake Bonneville by Utah Lake, 422 to
+    /// Upper quartiles of 155 test windows (medians .010 .009 .008 .009 .010 m) under 0.004 steep on the bed of Lake Bonneville by Utah Lake, 422 to
     /// 426 km E, 4430 to 4435 km N. The lidar's own noise is about 0.01 m, so only an upper bound.
     #[test]
     fn old_lake_beds_stay_smooth() {

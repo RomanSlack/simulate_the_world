@@ -66,6 +66,9 @@ Margin 25%, set beforehand: the middle half of the test windows spans about -30%
 | Test windows | .074 | .126 | .181 | .241 | .315 | 3.0 | 5.2 | 8.8 | 13.5 |
 | Generator | .076 | .121 | .159 | .203 | .146 | 3.7 | 5.8 | 9.1 | 13.0 |
 
+Lake bed at slope 0.002: generator .004 .006 .008 .010 .007 m, test medians .010 .009 .008 .009 .010, bound in the
+test: their upper quartiles .012 .013 .013 .016 .020.
+
 The 16 m octave (waves of 32 to 64 m) misses by 54%. It belongs to the coarse level, whose cell means this
 file may not change, so the test leaves it out. The gentlest quarter of the ground is 24% too steep, at the edge of the
 margin: the lidar has flatter lawns. **Not a blind test:** the constants were tuned with the test numbers on the
