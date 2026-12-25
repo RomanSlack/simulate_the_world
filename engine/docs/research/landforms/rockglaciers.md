@@ -40,7 +40,7 @@ Margins set before the first run: octaves within a factor 1.3, slope quantiles w
 | fit, ours / lidar | 0.94 | 0.96 | 0.99 | 1.03 | -0.1 -0.3 -1.0 -1.6 -1.2 -0.4 | -0.05 |
 | test, ours / lidar | 1.04 | 1.09 | 1.14 | 1.09 | -0.8 -0.9 -0.6 -0.8 +0.2 +2.3 | -0.07 |
 
-It passes. Weak points: single windows are off by up to 1.6 times (smooth talus-fed ground, 0.08 m in the first octave, comes out too rough), and the steepest hundredth of the slopes is 2.3 degrees too steep. With one draw per window that last number was +3.1 and failed; the test now averages four draws, since one draw moves it by a degree or two. Only the fit windows set the heights, but I saw the test numbers at every run, so the test is not blind.
+It passes. Weak points: single windows are off by up to 1.7 times (smooth talus-fed ground, 0.08 m in the first octave, comes out too rough), and the steepest hundredth of the slopes is 2.3 degrees too steep. With one draw per window that last number was +3.1 and failed; the test now averages four draws, since one draw moves it by a degree or two. Only the fit windows set the heights, but I saw the test numbers at every run, so the test is not blind.
 
 ## What misses
 - Long nested arcs and sharp furrows beside flat ground (kurtosis of the shortest band 5.6 in the lidar, 3.7 here). Seen in the hillshade, not in the numbers.
