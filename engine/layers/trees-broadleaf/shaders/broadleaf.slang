@@ -785,7 +785,7 @@ FsOut bark_fs(VOut i)
         alb = aspen.rgb * wood;
         // Dead stems weather grey and lose their bark in plates.
         if (dead_stem(i.seed, i.scale))
-            alb = lerp(alb * float3(0.62, 0.60, 0.58), float3(0.17, 0.145, 0.115), smoothstep(-0.1, 0.35, wood_noise(p * float3(3.0, 3.0, 0.9), i.seed + 21u)));
+            alb = lerp(alb * float3(0.66, 0.66, 0.65), float3(0.15, 0.135, 0.115), smoothstep(0.05, 0.22, wood_noise(p * float3(3.0, 3.0, 0.9), i.seed + 21u)));
     }
     bool bare = snag(i.seed);
     if (bare)

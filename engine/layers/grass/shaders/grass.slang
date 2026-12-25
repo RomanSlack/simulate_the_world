@@ -1701,6 +1701,7 @@ float vnoise(float2 x, uint2 origin)
 }
 
 #include "../../ground-litter/shaders/steppe_floor.slang"
+#include "../../ground-litter/shaders/forest_floor.slang"
 
 // Tufts standing round a ground point (anchor-local metres): x sun reaching it through their
 // crowns, y open sky, z dead leaves and litter held round their feet.
@@ -1976,6 +1977,14 @@ float4 canopy_main(FsIn i, out float share)
     float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
     // Average across and along the footprint: thin things vanish at grazing views first.
     SteppeFloor fl0 = steppe_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05), ground, foot_light.z, low2);
+    if (montane > 0.0)
+    {
+        float wood = montane / grass_share;
+        SteppeFloor fl1 = forest_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05));
+        fl0.rho = lerp(fl0.rho, fl1.rho, wood);
+        fl0.slope = lerp(fl0.slope, fl1.slope, wood);
+        fl0.open = lerp(fl0.open, fl1.open, wood);
+    }
     float3 gcol = fl0.rho * (1.0 + 0.16 * nv);
     // slope is per finest-unit axis; the lattice axes are not east and north
     float2 sl = float2(dot(float2(fr.l2f.x, fr.l2f.z), fl0.slope), dot(float2(fr.l2f.y, fr.l2f.w), fl0.slope)) / per_m;
