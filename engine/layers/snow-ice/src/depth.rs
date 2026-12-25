@@ -16,7 +16,7 @@
 use rayon::prelude::*;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
-use crate::lay::{Grid, Ground, M_PER_DEG, N, Season, anchor_deg, blur, ecef, ramp, suns};
+use crate::lay::{Grid, Ground, M_PER_DEG, Season, anchor_deg, blur, ecef, ramp, suns};
 use crate::{GNOISE3_RMS, Octaves};
 
 /// Measured snow at latitude, longitude: depth (m) and age (days since the last fall).
@@ -182,8 +182,6 @@ pub fn encode(l: &Depth, mips: u32) -> Vec<Vec<u8>> {
     }
     out
 }
-
-const _: () = assert!(N % 2 == 0);
 
 #[cfg(test)]
 mod tests {

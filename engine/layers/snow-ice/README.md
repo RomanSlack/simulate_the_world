@@ -235,3 +235,15 @@ SNODAS gives the covered share F of a 1 km cell. Until now isotropic noise decid
 - **Same sign as the old cover:** snow lies where the noise is low, so flat ground keeps the patches it had and the two covers agree there.
 - **Stills:** the first frame of a scene waits for its own field (`SnowIce::restart`).
 - **Limits:** beyond the 55 km grid the old noise cover takes over with a hard switch. No cornices, no creep between storms, and the storm wind is a fixed west-northwest wind unless the field has a measured one. `STW_SNOW_LAY=0` restores the old cover for A/B.
+
+### 2026-12-25. Snow as a thickness (ADR 0176, swarm water-snow-b2)
+
+`src/depth.rs` replaces the rank field of snow-ice-0013 as the default on the same grids, texture and worker:
+
+- **Balance:** the measured depth of the cell is moved by wind with mass kept over 1 km (Sx, hollows, 16 to 128 m drifts), then slides: what is over the holding depth of a slope goes to the lower neighbours, highest cell first (Gruber 2007). From March the sun and the air take it down to the measured depth.
+- **Cover is a result:** snow shows where the thickness is over the ground's roughness, P(r < d) = tanh(d / z), z 1.5 cm on open ground and 30 cm (ledges) on walls. Mips are area means of thickness and cover.
+- **Plants:** the MODIS share F also counts what stands out of the snow, and in the valley roads and roofs. Beyond the drawn grass (30 to 160 m) up to 0.3 of the ground shows as plants.
+- **Estimates, not measured:** holding depth (2.5 m at 35 degrees, one e-fold less per 6 degrees), ledge snow after a fall (8 cm, gone with 6 days), both z, spring peak and melt by height, the 0.3.
+- **Tests:** walls shed and fans fill, mass kept within 5 cm of 60, a 4 cm fall covers over 0.93 of open ground, mips keep both means, 4 m and 12 m grids agree within 0.10 in cover and 10% in thickness on wall, fan and plain.
+- **Switches:** `STW_SNOW_DEPTH=0` the rank field, `STW_SNOW_LAY=0` the old noise, `STW_SNOW_SUMMER=1` June to August patches in shaded clefts without a measured field (off: all summer views and the cost must be checked first).
+- **Limits:** the terrain mesh is not raised, no cornices, no tree wells. The day enters in steps of 8 days and a new bake swaps at once. A dead bake worker is started again without a word.
