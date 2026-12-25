@@ -1900,6 +1900,14 @@ impl Engine {
                     air.terrain = Some(place);
                     air.upload = upload;
                 }
+                // Under a closed deck the light left in the shade is the deck's, not a clear sky's.
+                air.deck = self.clouds.as_ref().zip(column.as_ref()).map_or([0.0; 4], |(clouds, col)| {
+                    let st = clouds.lock().unwrap();
+                    let open: f64 = col.layers.iter().map(|l| 1.0 - l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp())).product();
+                    let x = ((0.4 - open) / 0.35).clamp(0.0, 1.0);
+                    let k = |c: usize| (1.2 * e_sky[c] / (std::f64::consts::TAU * e_ref[c].max(1e-9))).min(10.0);
+                    [k(0), k(1), k(2), x * x * (3.0 - 2.0 * x)]
+                });
             }
             self.sky.lock().unwrap().air = air;
         }
