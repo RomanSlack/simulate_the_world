@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
     for (auto& ce : cells) for (double el : {20., 45., 65.}) for (int back = 0; back < 2; back++) {
         if (job >= 0 && job != at++) continue;
         const char* side = back ? "front" : "behind"; for (int k = 0; k < 3; k++) C.alb[k] = ce.alb[k];
-        if (what == "all" || what == "near") for (double D : {120.}) {
+        if (what != "far") for (double D : {120.}) {
             Stat sn, sw; vector<float> bn, bw;
             for (int sd = 0; sd < seeds; sd++) {
                 frame(D, psi * DEG, slope * DEG, el * DEG, (back ? 180 : 0) * DEG, sd, ce.c, PX); bind(ce.c);
@@ -214,7 +214,7 @@ int main(int argc, char** argv) {
             }
             line("near", ce.n, el, side, D, sn, bn); line("walk", ce.n, el, side, D, sw, bw);
         }
-        if (what == "all" || what == "far") for (double D : {300., 1290., 5000., 15000.}) {
+        if (what != "near") for (double D : what == "test" ? vector<double>{1290.} : vector<double>{300., 1290., 5000., 15000.}) {
             Stat sw, sf; vector<float> bw, bf;
             for (int sd = 0; sd < seeds; sd++) {
                 frame(D, psi * DEG, slope * DEG, el * DEG, (back ? 180 : 0) * DEG, sd, ce.c, PX); bind(ce.c);

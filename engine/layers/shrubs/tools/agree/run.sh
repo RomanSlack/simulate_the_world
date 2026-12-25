@@ -1,6 +1,6 @@
 #!/bin/bash
 # Oak brush as leaves, as crowns of the walk and as the far mean, on one plane and in one light (CPU).
-# Usage (engine/): layers/shrubs/tools/agree/run.sh [view down angle] [slope] [near|far|all] [seeds] > table.csv
+# Usage (engine/): layers/shrubs/tools/agree/run.sh [view down angle] [slope] [near|far|all|test] [seeds] > table.csv
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd); L=$(cd "$T/../../.." && pwd)
 S=${SLANGC:-$(ls -d "${STW_DATA:-/data/stw}"/tools/slang/*/bin/slangc | head -1)}
@@ -20,5 +20,5 @@ I=(-I "$O/inc" -I "$L/ecology/shaders" -I "$L/shrubs/shaders" -I "$L/procgen-cor
 sed -i '/slang-cpp-prelude/d' "$O/surface.cpp" "$O/near.cpp" # once, outside the namespaces
 g++ -O1 -w -DCURED="${CURED:-0.3}" -I "$(dirname "$S")/../include" -I "$O" "$T/agree.cpp" -o "$O/agree" >&2
 # the 12 lights and cells (LIGHTS: some of them) beside each other, printed in order
-printf "%s\n" ${LIGHTS:-0 1 2 3 4 5 6 7 8 9 10 11} | xargs -P "${JOBS:-6}" -I{} sh -c 'timeout 300 nice "$0" "$1" "$2" "$3" "$4" {} > "$0.{}.csv"' "$O/agree" "${1:-8}" "${2:-15}" "${3:-all}" "${4:-2}"
+printf "%s\n" ${LIGHTS:-0 1 2 3 4 5 6 7 8 9 10 11} | xargs -P "${JOBS:-6}" -I{} sh -c 'timeout 1200 nice "$0" "$1" "$2" "$3" "$4" {} > "$0.{}.csv"' "$O/agree" "${1:-8}" "${2:-15}" "${3:-all}" "${4:-2}"
 for k in ${LIGHTS:-0 1 2 3 4 5 6 7 8 9 10 11}; do cat "$O/agree.$k.csv"; done

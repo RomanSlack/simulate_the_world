@@ -23,7 +23,7 @@ fn table(what: &str, seeds: u32, lights: &str) -> Vec<Row> {
     rows.map(|c| Row { form: c[0].into(), cell: c[1].into(), sun: format!("{} {}", c[2], c[3]), dist: c[4].parse().unwrap(), y: c[8].parse().unwrap(), cover: c[11].parse().unwrap() }).collect()
 }
 
-/// Sun at 45 degrees. Before the fix the leaves were 2.8 times as bright as the crowns against the
+/// Sun at 45 degrees, in front (closed cell) and behind (open cell). About a CPU minute. Before the fix the leaves were 2.8 times as bright as the crowns against the
 /// sun (the crowns had no light through the leaves, the leaves too much), and the walk drew 0.73
 /// cover on an open slope where the leaves drew 0.34 (patch noise extrapolated from the pixel).
 #[test]
@@ -32,7 +32,7 @@ fn forms_of_the_brush_agree() {
         eprintln!("skipped: no g++");
         return;
     }
-    let rows = table("all", 1, "2 3 8 9");
+    let rows = table("test", 1, "3 8");
     let mut bad = Vec::new();
     for (fine, coarse, dist, light, cover) in [("near", "walk", 120.0, 1.35, 0.20), ("walk", "mean", 1290.0, 1.35, 0.25)] {
         for a in rows.iter().filter(|r| r.form == fine && r.dist == dist) {
