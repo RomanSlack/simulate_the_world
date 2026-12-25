@@ -21,7 +21,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
-use crate::near::{ConiferSpecies, KINDS, LIMBER_PINE, ROCKY_JUNIPER, SNAG_KIND, SNAG_TOP, SUBALPINE_FIR, VARIANTS, WHITE_FIR, crown_dims, crown_radius};
+use crate::near::{ConiferSpecies, KINDS, LIMBER_PINE, ROCKY_JUNIPER, SNAG_KIND, SNAG_TOP, UTAH_JUNIPER, VARIANTS, crown_dims, crown_radius};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
 pub const PASS_NAME: &str = "trees_conifer.shoots";

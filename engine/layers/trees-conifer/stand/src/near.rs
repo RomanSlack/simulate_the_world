@@ -822,7 +822,7 @@ mod tests {
         use crate::forms::*;
         macro_rules! same {
             ($k:expr, $f:expr) => {
-                let (e, f) = (&CONIFERS[$k], &$f);
+                let (e, f) = (kind($k), &$f);
                 assert_eq!(e.symbol, f.symbol);
                 assert_eq!((e.profile, e.base, e.whorl_m, e.per_whorl), (f.profile, f.base, f.whorl_m, f.per_whorl), "{}", e.name);
                 assert_eq!((e.angle_top, e.angle_base, e.missing, e.needle_m), (f.angle_top, f.angle_base, f.missing, f.needle_m), "{}", e.name);
@@ -834,6 +834,9 @@ mod tests {
         same!(1, white_fir::KIND);
         same!(2, subalpine_fir::KIND);
         same!(3, engelmann_spruce::KIND);
+        same!(LIMBER_PINE, limber_pine::KIND);
+        same!(ROCKY_JUNIPER, junipers::KIND_ROCKY);
+        same!(UTAH_JUNIPER, junipers::KIND_UTAH);
     }
 
     #[test]

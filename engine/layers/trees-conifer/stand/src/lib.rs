@@ -54,6 +54,8 @@ pub mod shoots;
 mod forms {
     pub mod douglas_fir;
     pub mod engelmann_spruce;
+    pub mod junipers;
+    pub mod limber_pine;
     pub mod subalpine_fir;
     pub mod white_fir;
 }
