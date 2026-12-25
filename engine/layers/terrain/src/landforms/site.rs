@@ -84,6 +84,12 @@ impl Site {
         let (a, b) = (d(self.i, ci), d(self.j, cj));
         [a * self.metric[0][0] + b * self.metric[1][0], a * self.metric[0][1] + b * self.metric[1][1]]
     }
+    /// Narrowest width of a cell of `level`, m. Real cells are neither square nor right-angled, so a stamp
+    /// sized by one edge is cut off by the 3 x 3 rule: jitter + reach may be at most 1.5 widths.
+    pub fn width(&self, level: u32) -> f32 {
+        let [a, b] = self.metric;
+        (a[0] * b[1] - a[1] * b[0]).abs() / a[0].hypot(a[1]).max(b[0].hypot(b[1])) * (COARSE as f32 - level as f32).exp2()
+    }
     pub fn slope(&self) -> f32 { self.grad[0].hypot(self.grad[1]) }
     /// Unit vector down the fall, or zero on level ground.
     pub fn down(&self) -> [f32; 2] {

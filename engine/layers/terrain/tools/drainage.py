@@ -12,6 +12,7 @@ cell), joined by a cubic spline. The refined surface is the lidar itself, or coa
 spacings of 16, 8, 4, 2 and 1 m (block means), because every level of detail must drain.
 
  pit_share   share of cells more than 0.1 m under the lowest way out (priority flood from the window's edge)
+ pits_ha     such pits per hectare
  pit_mm      water those pits hold, mm over the whole window
  pit_max     deepest pit, m
  Coarse channels are the lines of the coarse surface that collect 1 ha or more. Every 8 m along them the lowest
@@ -38,7 +39,7 @@ from landform_stats import load, octaves, slopes  # noqa: E402
 
 N, CELL, PAD = 512, 32, 4
 LEVELS = (16, 8, 4, 2, 1)
-KEYS = ("pit_share", "pit_mm", "pit_max", "dam01", "dam03", "lost")
+KEYS = ("pits_ha", "pit_share", "pit_mm", "pit_max", "dam01", "dam03", "lost")
 CLASSES = ((0, 3), (3, 10), (10, 20), (20, 30), (30, 40), (40, 90))
 HERE = pathlib.Path(__file__).parent
 LIDAR = pathlib.Path("/root/l6/lidar")
@@ -152,21 +153,31 @@ def blocks(h, r):
     return h.reshape(n, r, n, r).mean((1, 3)) if r > 1 else h
 
 
+def basis():
+    """Cubic B-spline at every metre of a window: value, first and second derivative per metre, as N x M matrices."""
+    x = (np.arange(N) + .5) / CELL - .5 + PAD
+    i, t = np.floor(x).astype(int), np.modf(x)[0]
+    b = np.zeros((3, N, N // CELL + 2 * PAD))
+    w = [[(1 - t) ** 3, 3 * t ** 3 - 6 * t ** 2 + 4, -3 * t ** 3 + 3 * t ** 2 + 3 * t + 1, t ** 3],
+         [-3 * (1 - t) ** 2, 9 * t ** 2 - 12 * t, -9 * t ** 2 + 6 * t + 3, 3 * t ** 2],
+         [6 * (1 - t), 18 * t - 12, -18 * t + 6, 6 * t]]
+    for d in range(3):
+        for k in range(4):
+            b[d, np.arange(N), i - 1 + k] = w[d][k] / 6 / CELL ** d
+    return b
+
+
+B, D1, D2 = basis()
+
+
 class Coarse:
     """The level-18 surface of a window and what a Site is told about it. `m`: means of 32 m squares, padded."""
 
     def __init__(self, m):
-        x = (np.arange(N) + .5) / CELL - .5 + PAD
-        sp = ndimage.spline_filter(m, order=3, mode="nearest")
-        yy, xx = np.meshgrid(x, x, indexing="ij")
-        def at(a, b):
-            return ndimage.map_coordinates(sp, [yy + a, xx + b], order=3, prefilter=False, mode="nearest")
-        self.h = at(0, 0)
-        e = 1 / CELL  # one metre
-        px, mx, py, my = at(0, e), at(0, -e), at(-e, 0), at(e, 0)  # rows run south
-        self.gx, self.gy = (px - mx) / 2, (py - my) / 2
-        hxx, hyy = px + mx - 2 * self.h, py + my - 2 * self.h
-        hxy = (at(-e, e) - at(-e, -e) - at(e, e) + at(e, -e)) / 4
+        c = ndimage.spline_filter(m, order=3, mode="nearest")
+        self.h = B @ c @ B.T
+        self.gx, self.gy = B @ c @ D1.T, -(D1 @ c @ B.T)  # east, north; rows run south
+        hxx, hyy, hxy = B @ c @ D2.T, D2 @ c @ B.T, -(D1 @ c @ D1.T)
         g2 = np.maximum(self.gx ** 2 + self.gy ** 2, 1e-9)
         self.slope = np.sqrt(g2)
         self.along = (hxx * self.gx ** 2 + 2 * hxy * self.gx * self.gy + hyy * self.gy ** 2) / g2
@@ -190,15 +201,15 @@ class Coarse:
         self.above = np.where(base > -1e8, np.maximum(self.h - base, 0), 50.0)  # no channel in the window: a guess
 
 
-def measure(co, h):
+def measure(co, h, levels=LEVELS):
     out = {}
-    for r in LEVELS:
+    for r in levels:
         z = blocks(h, r).astype(np.float64)
         f, to, _ = flood(z)
         d = f - z
         rise, kept = stations(z, f, to, co.cy, co.cx, co.dy, co.dx, co.near, r)
         ok = np.isfinite(rise)
-        out[r] = dict(pit_share=float((d > .1).mean()), pit_mm=float(d[d > .1].sum() / d.size * 1000),
+        out[r] = dict(pits_ha=ndimage.label(d > .1, np.ones((3, 3)))[1] / (d.size * r * r / 1e4), pit_share=float((d > .1).mean()), pit_mm=float(d[d > .1].sum() / d.size * 1000),
                       pit_max=float(d.max()), n=int(ok.sum()),
                       dam01=float((rise[ok] > .1).mean()) if ok.any() else None,
                       dam03=float((rise[ok] > .3).mean()) if ok.any() else None,
@@ -261,17 +272,42 @@ def pool(rows, r, key):
     return [float(np.quantile(v, q)) for q in (.5, .9)] + [float(v.mean())] if v.size else None
 
 
+GATED, GATE_LEVELS, GROUP = ("pit_share", "dam01", "lost"), (4, 1), 4
+FLOOR = dict(pit_share=.002, dam01=.01, lost=.02)  # differences this small are not worth a fault
+
+
+def added(w, r, k):
+    """What refinement adds to the faults of the coarse surface itself (it has pits too: dams, roads, narrow gaps)."""
+    a, b = w["m"][r][k], w["coarse"][r][k]
+    return None if a is None or b is None else a - b
+
+
+def group_means(rows, r, k, draws=4000):
+    v = np.array([x for w in rows if (x := added(w, r, k)) is not None])
+    rng = np.random.default_rng(48)
+    return v[rng.integers(0, v.size, (draws, GROUP))].mean(1) if v.size > 2 else None
+
+
 def limits(rows):
-    """Per slope class and spacing: 90% of the lidar's fit windows lie at or under these."""
-    return {c: {r: {k: p[1] for k in KEYS if (p := pool([w for w in rows if w["cls"] == c and w["split"] == "fit"], r, k))}
-                for r in LEVELS} for c in range(len(CLASSES))}
+    """THE PROPERTY. Refinement may add no more pits, dams and lost water than the lidar does: the mean of four
+    windows of a slope class stays under what four real fit windows drawn at random stay under 95 times in 100."""
+    out = {}
+    for c in range(len(CLASSES)):
+        g = [w for w in rows if w["cls"] == c and w["split"] == "fit"]
+        out[c] = {r: {k: max(float(np.quantile(m, .95)), FLOOR[k]) for k in GATED if (m := group_means(g, r, k)) is not None}
+                  for r in GATE_LEVELS}
+    return out
 
 
-def passes(m, lim):
-    """True if the window is within the lidar's limits in every number at every spacing (small slack for zeros)."""
-    slack = dict(pit_share=.002, pit_mm=.5, pit_max=.1, dam01=.02, dam03=.01, lost=.05)
-    return [f"{k}@{r}" for r in LEVELS for k in KEYS
-            if m[r][k] is not None and k in lim[r] and m[r][k] > lim[r][k] + slack[k]]
+def verdict(rows, lim):
+    """Numbers over the limit, for a group of windows of one slope class."""
+    bad = []
+    for r in GATE_LEVELS:
+        for k in GATED:
+            v = [x for w in rows if (x := added(w, r, k)) is not None]
+            if v and k in lim[r] and np.mean(v) > lim[r][k]:
+                bad.append(f"{k}@{r}m {np.mean(v):.3f}>{lim[r][k]:.3f}")
+    return bad
 
 
 def table(rows, title, r=1):
@@ -288,24 +324,29 @@ def table(rows, title, r=1):
 FORMS_DIR = pathlib.Path(__file__).parent.parent / "src/landforms"
 
 
-def build(names, src, site, work, mean):
-    """The generators, unchanged but for their `mod site`, linked to one site.rs whose zero_mean is replaced."""
+def build(names, src, site, work):
+    """The generators, unchanged but for their `mod site`, linked to one site.rs whose zero_mean does nothing:
+    the driver takes the mean out once, after the blend."""
     work.mkdir(parents=True, exist_ok=True)
     s = site.read_text()
     a = s.index("/// Takes the mean of `f` over the level-18 cell")
     b = s.index("/// The numbers a generator and the lidar are compared by")
-    (work / "site.rs").write_text(f"{s[:a]}const MEAN: u32 = {mean};\n{(HERE / 'drainage_mean.rs').read_text()}\n{s[b:]}")
+    (work / "site.rs").write_text(f"{s[:a]}pub fn zero_mean(s: &Site, f: impl Fn(&Site) -> f32) -> f32 {{ f(s) }}\n{s[b:]}")
     mods = ""
     for x in names:
         t = (src / f"{x}.rs").read_text()
-        t = re.sub(r'(#\[cfg\(not\(feature = "in_crate"\)\)\]\s*)?(#\[path = "site.rs"\]\s*)(#\[cfg[^\n]*\]\s*)?(pub )?mod site;', "", t)
+        t = re.sub(r'(#\[cfg\(not\(feature = "in_crate"\)\)\]\s*)?(#\[path = "site.rs"\]\s*)?(#\[cfg[^\n]*\]\s*)?(pub )?mod site;', "", t)
         t = re.sub(r"\b(super|self|crate)::site\b", "site", t)
         (work / f"{x}.rs").write_text(t)
         mods += f'#[path = "{x}.rs"] mod {x};\n'
-    mods += "type Form = (&'static str, fn(&Site, [u32; 4]) -> Relief, fn(&Site) -> f32);\n"
-    mods += "const FORMS: &[Form] = &[" + ", ".join(f'("{x}", {x}::relief, {x}::weight)' for x in names) + "];\n"
+        if not re.search(r"pub fn raw\(\s*\w+: &Site,\s*\w+: \[u32; 4\],?\s*\) -> f32", t):
+            mods += f"fn {x}_raw(s: &Site, seed: [u32; 4]) -> f32 {{ {x}::relief(s, seed).dh }}\n"
+        else:
+            mods += f"use {x}::raw as {x}_raw;\n"
+    mods += "type Form = (&'static str, fn(&Site, [u32; 4]) -> f32, fn(&Site) -> f32);\n"
+    mods += "const FORMS: &[Form] = &[" + ", ".join(f'("{x}", {x}_raw, {x}::weight)' for x in names) + "];\n"
     (work / "main.rs").write_text((HERE / "drainage_forms.rs").read_text().replace("/*FORMS*/", mods))
-    rustc = ["rustc", "--edition", "2024", "-O", "-Awarnings", "-Clto=off"]
+    rustc = ["rustc", "--edition", "2024", "-O", "-Awarnings"]
     subprocess.run(rustc + ["--crate-type", "rlib", "--crate-name", "site", "site.rs", "-o", "libsite.rlib"], cwd=work, check=True)
     subprocess.run(rustc + ["main.rs", "--extern", "site=libsite.rlib", "-o", "drainage_forms"], cwd=work, check=True)
 
@@ -331,38 +372,33 @@ def fields(co, w, ground):
     return np.stack([co.h, co.gx, co.gy, co.along, co.across, np.exp(line(area)), co.above, line(cliff), rock, gr], -1)
 
 
-def lay(k, w, fl, work, threads):
-    a, b = work / f"{w['id']}.in", work / f"{w['id']}.{k}.out"
+def lay(ks, w, fl, work, mean):
+    a, b = (work / f"{w['id']}.{'_'.join(map(str, ks))}.{e}" for e in ("in", "out"))
     a.write_bytes(fl.astype("<f4").tobytes())
-    subprocess.run([work / "drainage_forms", str(k), a, b, str(w["west"]), str(w["north"]), str(threads)], check=True)
+    subprocess.run([work / "drainage_forms", ",".join(map(str, ks)), a, b, str(w["west"]), str(w["north"]), "1", mean], check=True)
     o = np.fromfile(b, "<f4").reshape(N, N, 2).astype(np.float64)
     return o[..., 0], o[..., 1]
 
 
-def forms(a, ws, lim, threads):
-    """One row per window and set: each generator alone where it belongs, then all by weight."""
+def forms(a, ws, threads):
+    """One row per window and set: each generator alone where it belongs, the whole blend, the blend without each."""
     work = pathlib.Path(a.work)
-    build(a.names, pathlib.Path(a.src), pathlib.Path(a.site), work, dict(none=0, bump=1, scale=2)[a.mean])
+    build(a.names, pathlib.Path(a.src), pathlib.Path(a.site), work)
+    al = list(range(len(a.names)))
+    sets = [(x, [k], "best") for k, x in enumerate(a.names)]
+    if len(al) > 1:
+        sets += [("ALL", al, "rule")] + [(f"-{x}", [j for j in al if j != k], "rule") for k, x in enumerate(a.names)]
 
     def run(w):
         co = Coarse(w["m"])
-        out, total, wsum = [], 0.0, 0.0
-        for ground in ("best", "rule") if len(a.names) > 1 else ("best",):
-            fl = fields(co, w, ground)
-            for k, x in enumerate(a.names):
-                dh, wt = lay(k, w, fl, work, 1)
-                if ground == "best" and wt.mean() > .2:
-                    out.append((x, wt, dh * np.minimum(wt, 1)))
-                if ground == "rule":
-                    total, wsum = total + wt * dh, wsum + wt
-        if len(a.names) > 1:
-            out.append(("ALL", wsum, total / np.maximum(wsum, 1)))
+        base = measure(co, co.h, GATE_LEVELS)
         res = []
-        for x, wt, dh in out:
-            h = co.h + dh
-            m = measure(co, h)
+        for x, ks, ground in sets:
+            dh, wt = lay(ks, w, fields(co, w, ground), work, a.mean)
+            if ground == "best" and wt.mean() < .2:
+                continue
             res.append({k: w[k] for k in ("e", "n", "split", "cls", "slope", "file")} | dict(
-                form=x, weight=float(wt.mean()), m=m, bad=passes(m, lim[str(w["cls"])]), rms=float(dh.std()),
+                form=x, weight=float(wt.mean()), m=measure(co, co.h + dh, GATE_LEVELS), coarse=base, rms=float(dh.std()),
                 nan=int(np.isnan(dh).sum()), cell_mean=float(np.abs(blocks(dh, CELL)).max())))
         return res
     with ThreadPoolExecutor(threads) as ex:
@@ -388,7 +424,7 @@ if __name__ == "__main__":
     ap.add_argument("what", choices=["lidar", "forms"])
     ap.add_argument("out")
     ap.add_argument("names", nargs="*")
-    ap.add_argument("--per", type=int, default=3, help="windows per file, slope class and split")
+    ap.add_argument("--per", type=int, default=6, help="windows per file, slope class and split")
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--lidar", default="/root/l6/bind-drainage/lidar.json")
     ap.add_argument("--src", default=str(FORMS_DIR))
@@ -404,23 +440,23 @@ if __name__ == "__main__":
     print(f"{len(ws)} windows read, {time.time() - t0:.0f} s", flush=True)
     if a.what == "forms":
         L = json.load(open(a.lidar))
+        L["limits"] = {int(c): {int(r): v for r, v in x.items()} for c, x in L["limits"].items()}
         ws = [w for c in range(len(CLASSES)) for w in [w for w in ws if w["cls"] == c and w["split"] == a.split][:a.count]]
-        real = {(w["e"], w["n"]): w for w in L["rows"]}
-        rows = forms(a, ws, L["limits"], a.threads)
-        for r in rows:
-            r["lidar"] = real[r["e"], r["n"]]["m"]
+        rows = forms(a, ws, a.threads)
         json.dump(rows, open(a.out, "w"))
-        for x in a.names + ["ALL"]:
+        print(f"zero_mean: {a.mean}. Added to the coarse surface at 1 m, limit in brackets; ** is over it.")
+        for x in a.names + ["ALL"] + [f"-{x}" for x in a.names]:
             for c, cl in enumerate(CLASSES):
                 g = [r for r in rows if r["form"] == x and r["cls"] == c]
                 if not g:
                     continue
-                print(f"{x:>12} {cl[0]:>2}-{cl[1]:<2} win {len(g)} pass {sum(not r['bad'] for r in g)} rms {np.mean([r['rms'] for r in g]):.2f} "
-                      f"cell mean {max(r['cell_mean'] for r in g):.2f} nan {sum(r['nan'] for r in g)}")
-                for lv in (4, 1):
-                    v = lambda f, k: np.mean([f(r)[k] for r in g if f(r)[k] is not None] or [np.nan])
-                    print(f"{'':>18} {lv} m  " + "  ".join(
-                        f"{k} {v(lambda r: r['m'][lv], k):.3f} (lidar {v(lambda r: r['lidar'][str(lv)], k):.3f})" for k in KEYS))
+                bad = verdict(g, L["limits"][c])
+                f = lambda k: np.mean([v for r in g if (v := added(r, 1, k)) is not None] or [np.nan])
+                print(f"{x:>12} {cl[0]:>2}-{cl[1]:<2} {'OVER' if bad else 'ok  '} win {len(g)} weight {np.mean([r['weight'] for r in g]):.2f} "
+                      f"rms {np.mean([r['rms'] for r in g]):.2f} m " + "  ".join(
+                          f"{k} {f(k):.3f}({L['limits'][c][1].get(k, np.nan):.3f})" for k in GATED)
+                      + f"  pit_mm {f('pit_mm'):.1f} pit_max {max(r['m'][1]['pit_max'] for r in g):.1f} m"
+                      + f"  cell mean {max(r['cell_mean'] for r in g):.2f}" + (" NAN" if any(r["nan"] for r in g) else ""))
         print(f"{time.time() - t0:.0f} s")
         sys.exit()
 
@@ -434,11 +470,13 @@ if __name__ == "__main__":
         table(rows, "LIDAR", r)
     table([w | dict(m=w["coarse"]) for w in rows], "COARSE alone", 1)
     lim = limits(rows)
-    for sp in ("fit", "test"):
-        for c in range(len(CLASSES)):
+    print("\nLimits (fit) and share of random groups of 4 windows that stay under them")
+    for c, cl in enumerate(CLASSES):
+        for sp in ("fit", "test"):
             g = [w for w in rows if w["split"] == sp and w["cls"] == c]
-            if g:
-                bad = [passes(w["m"], lim[c]) for w in g]
-                print(sp, CLASSES[c], f"{sum(not b for b in bad)}/{len(g)} windows pass all")
+            m = {(r, k): group_means(g, r, k) for r in GATE_LEVELS for k in GATED}
+            print(f"{cl[0]:>3}-{cl[1]:<2} {sp:>4} {len(g):>3}  " + "  ".join(
+                f"{k}@{r} <{lim[c][r][k]:.3f} mean {v.mean():.3f} {np.mean(v <= lim[c][r][k]):4.0%}"
+                for (r, k), v in m.items() if v is not None and k in lim[c][r]))
     json.dump(dict(rows=rows, limits=lim), open(a.out, "w"))
     print(f"{time.time() - t0:.0f} s")
