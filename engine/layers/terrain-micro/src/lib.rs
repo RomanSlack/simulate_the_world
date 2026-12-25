@@ -7,6 +7,8 @@
 //! Spec and contract: `layers/terrain-micro/README.md`.
 
 pub mod block_shape;
+pub mod cliff;
+pub mod cliff_pass;
 pub mod ground;
 pub mod pass;
 pub mod recipe;
@@ -14,6 +16,7 @@ pub mod tables;
 pub mod talus;
 pub mod talus_pass;
 
+pub use cliff_pass::{CLIFF_PASS, CLIFF_SUN_PASS, CliffGpu};
 pub use pass::{FrameOpts, MATERIAL, MicroFrame, PASS_NAME, Region, SURFACE, TerrainMicro};
 pub use recipe::GroundRecipe;
 pub use tables::Tables;
