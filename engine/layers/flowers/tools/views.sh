@@ -20,8 +20,10 @@ pose() { case $1 in
 i=0
 for n in $NAMES; do
   i=$((i+1)); s=$(echo "$n" | cut -c1-40 | tr -c 'a-z0-9\n' '_'); d=$OUT/raw/$s; mkdir -p "$d"
-  ( tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --warm "${WARM:-120}" $(pose "$n") $FULL "$@" > "$d/log.txt" 2>&1 \
+  ( try() { tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --warm "${WARM:-120}" $(pose "$n") $FULL "$@" > "$d/log.txt" 2>&1; }
+    # one retry: other lanes can fill the shared GPU's memory
+    { try "$@" || { sleep 15; try "$@"; }; } \
     && python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/$s.jpg', quality=92)" && rm -f "$d"/*.ppm && echo "ok $s" || { echo "FAIL $s"; grep -v "^ *[0-9]*:" "$d/log.txt" | tail -5 | cut -c1-300; } ) &
-  [ $((i % 3)) = 0 ] && wait
+  [ $((i % 2)) = 0 ] && wait
 done
 wait
