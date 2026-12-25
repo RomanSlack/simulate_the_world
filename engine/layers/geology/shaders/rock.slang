@@ -50,7 +50,7 @@ struct RockFrame
     float4 n_jb;            // joint set B normal, w likewise
     float4 up0;             // vertical at the anchor (streaks run along it)
     float4 anchor_rel;      // camera - anchor (m, ECEF axes)
-    int4 anchor_q;          // anchor in 2^-8 m units
+    int4 anchor_q;          // anchor in 2^-8 m units; w: 1 the rock share follows the slope direction (rib_aspect.slang)
     uint4 mat_on;           // x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*)
     float4 sun;             // sun direction (ECEF)
     float4 sun_w;           // terrain's sun weight, w luminance
@@ -96,6 +96,7 @@ OctaveSeed3 qz_seed(uint slot)
 
 #include "quartzite.slang"
 #include "rockface.slang"
+#include "rib_aspect.slang"
 
 // A chipped edge between neighbouring cores in the rock volume. The gap in
 // squared distance divided by twice their separation is distance to the
@@ -625,12 +626,17 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     return max(cover, stones);
 }
 
+float height_at(float3 x, float3 up) // over the ellipsoid (m)
+{
+    float sl = up.z;
+    return length(x.xy) * length(up.xy) + x.z * sl - 6378137.0 * sqrt(1.0 - 0.00669437999 * sl * sl);
+}
+
 // How far scrub has closed over the rock at x (ADR 0120): 1 below about 2,170 m, 0 above 2,380 m
 // (ellipsoidal), along a line ragged at 600 to 5 m.
 float rib_scrub(float3 x, float3 up, uint3 key)
 {
-    float sl = up.z;
-    float h = length(x.xy) * length(up.xy) + x.z * sl - 6378137.0 * sqrt(1.0 - 0.00669437999 * sl * sl);
+    float h = height_at(x, up);
     if (h > 2580.0) return 0.0; // the noise below moves the line by 200 m at most
     if (h < 1970.0) return 1.0;
     h += 60.0 * value_noise(key, 14u) + 60.0 * value_noise(key, 17u) + 50.0 * value_noise(key, 19u) + 30.0 * value_noise(key, 21u);
@@ -660,6 +666,26 @@ float bed_noise(float3 p, float fp)
         }
     }
     return s * 1.6;
+}
+
+// How much of bed_noise the footprint still resolves: its standard deviation, 1 near and 0 far.
+float bed_seen(float fp)
+{
+    float v = 0.0;
+    [unroll] for (uint w = 8u; w <= 13u; w++)
+    {
+        float k = qz_w(exp2(float(w) - 8.0), fp) * (w < 11u ? 1.0 : 0.3);
+        v += k * k;
+    }
+    return sqrt(v / 3.27);
+}
+
+// outcrop_cover where beds are buried by `shift` deg; where the noise that picks them is no longer
+// resolved (seen < 1) it turns into the mean, the cover times `kept`.
+float beds_cover(float v, float shift, float kept, float seen, float3 p, float3 n, float fp, uint3 key)
+{
+    float near = seen > 0.0 ? outcrop_cover(v - shift, p, n, fp, key) : 0.0;
+    return seen < 1.0 ? lerp(outcrop_cover(v, p, n, fp, key) * kept, near, seen) : near;
 }
 
 // Cover at footprint level l = log2(footprint / sub-cell) in [1, 4]: near is the outcrop cover
@@ -728,6 +754,9 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     float scrub = F.dims.w == 0u ? rib_scrub(x, up, key) : 0.0;
     if (scrub > 0.5) c.lith &= 127u;
     float kept = 1.0 - 0.60 * scrub; // mean share of the rock that stays bare
+    float3 nu = n / max(length(n), 1e-6);
+    bool by_dir = F.anchor_q.w != 0; // rib_aspect.slang: at every distance the same share
+    if (by_dir) kept = rib_kept_at(nu, up, height_at(x, up));
     if (lok == LEVEL_FINE && F.dims.z == 0u)
     {
         // footprint in sub-cells (2.39 m: a level-18 cell of 38.2 m over 16)
@@ -738,28 +767,34 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         float own = c.f;
         // Soil does not hold on a wall: what the drawn surface shows as steeper than about
         // 50 to 65 deg is bedrock, whatever the 2.4 m mask says of its map cell.
-        float3 nu = n / max(length(n), 1e-6);
         float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
         // The steeper, the less soil: full scrub to 32 deg, whole rock from 50 deg.
         // The noise only buries rock: where the mask says soil it must not bare white slivers.
         float bare = 1.0 - smoothstep(0.64, 0.85, dot(nu, up));
-        kept = lerp(kept, 1.0, bare * scrub);
+        if (!by_dir) kept = lerp(kept, 1.0, bare * scrub);
         float far = max(c.f, wall) * kept;
         float shift = scrub > 0.0 && bare < 1.0 && fp < 9.56 ? scrub * (1.0 - bare) * max(20.0 - 26.0 * bed_noise(p, fp), 0.0) : 0.0;
+        float seen = 1.0;
+        if (by_dir)
+        {
+            float sd = bed_seen(fp);
+            seen = smoothstep(0.3, 0.6, sd);
+            shift = seen > 0.0 ? 52.0 * max(rib_cut(kept) * sd + 0.15 - bed_noise(p, fp), 0.0) : 0.0;
+        }
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {
             float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
-            own = lerp(outcrop_cover(v + 36.0 * wall - shift, p, nu, fp, key), far, saturate(l - 1.0));
+            own = lerp(beds_cover(v + 36.0 * wall, shift, kept, seen, p, nu, fp, key), far, saturate(l - 1.0));
         }
         else if (c.mask != NO_SLOT && l < 5.0)
         {
             uint sh = 32u - LEVEL_FINE;
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
             int2 ci = int2(key.yz >> sh);
-            own = l < 2.0 ? outcrop_cover(mask_margin(c.mask, key.x, ci, pos) + 24.0 * wall - shift, p, nu, fp, key) : 0.0;
+            own = l < 2.0 ? beds_cover(mask_margin(c.mask, key.x, ci, pos) + 24.0 * wall, shift, kept, seen, p, nu, fp, key) : 0.0;
             if (l > 1.0) own = mask_cover(c.mask, pos, l, own / kept) * kept;
-            own = max(own, wall * saturate(l - 1.0));
+            own = max(own, wall * (by_dir ? kept : 1.0) * saturate(l - 1.0));
         }
         m = lerp(own, far, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
     }

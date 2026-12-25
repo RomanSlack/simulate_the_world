@@ -13,6 +13,7 @@
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
 pub mod niche;
+pub mod rib_aspect;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 
 use std::path::{Path, PathBuf};
@@ -392,7 +393,7 @@ struct RockFrame {
     up0: [f32; 4],
     /// Camera minus anchor (m).
     anchor_rel: [f32; 4],
-    /// Anchor in 2^-8 m units.
+    /// Anchor in 2^-8 m units, w 1 where the rock share follows the slope direction ([`rib_aspect`]).
     anchor_q: [i32; 4],
     /// x: 1 evaluates the quartzite material.
     mat_on: [u32; 4],
@@ -607,7 +608,7 @@ impl Geology {
         f.up0 = [up.x as f32, up.y as f32, up.z as f32, 0.0];
         f.anchor_rel = [rel.x as f32, rel.y as f32, rel.z as f32, 0.0];
         let aq = (anchor * 256.0).floor();
-        f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
+        f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, rib_aspect::on() as i32];
         // STW_QZ_OFF: A/B term switches for the quartzite material (QZ_OFF_* bits), 0 normally
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
