@@ -20,7 +20,7 @@ use crate::lay::{Grid, Ground, M_PER_DEG, N, Season, anchor_deg, blur, ecef, ram
 use crate::{GNOISE3_RMS, Octaves};
 
 /// Measured snow at latitude, longitude: depth (m) and covered share of the cell.
-pub type Pack = dyn Fn(f64, f64) -> (f32, f32) + Send + Sync;
+pub type Pack<'a> = dyn Fn(f64, f64) -> (f32, f32) + Send + Sync + 'a;
 
 /// Height scale (m) of the ground's own roughness under grass: clods, thatch, small stones
 /// (estimate). The rest of the fitted scale is plants standing out of the snow.
@@ -66,7 +66,7 @@ pub fn roughness(cos: f32) -> f32 {
     Z_GROUND + (Z_LEDGE - Z_GROUND) * ramp(0.77, 0.64, cos)
 }
 
-pub fn bake(ground: &Ground, pack: &Pack, a: (i32, i32), n: usize, cell_m: f64, day: f64, season: &Season) -> Depth {
+pub fn bake(ground: &Ground, pack: &Pack<'_>, a: (i32, i32), n: usize, cell_m: f64, day: f64, season: &Season) -> Depth {
     let (lat0, lon0) = anchor_deg(a);
     let cos0 = lat0.to_radians().cos();
     let at = |k: usize| {

@@ -4,14 +4,16 @@
 # Poses: snow high wall late plain cleft olympus. Shared GPU lock, no timing claims.
 set -uo pipefail
 OUT=$(realpath -m "$1"); shift; mkdir -p "$OUT"
+# Raw frames stay on the pod, outside the synced worktree. Nothing is deleted: use a new OUT_DIR per run.
+RAW=/root/raw-water-snow-b2/$(date +%m%d-%H%M%S)-$$
 POSES=$1; shift
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 one() { # name, flags...
-  local n=$1; shift; mkdir -p "$OUT/raw/$n"; rm -f "$OUT/$n.jpg"
-  tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" --size "${SIZE:-1920x1080}" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
-    || { echo "FAIL $n: $(tail -2 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
-  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n $(grep -h 'snow \(thickness\|lay\)' "$OUT/raw/$n/log.txt" | head -1)"
+  local n=$1; shift; mkdir -p "$RAW/$n"
+  tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$RAW/$n" --warm "${WARM:-120}" --size "${SIZE:-1920x1080}" "$@" > "$RAW/$n/log.txt" 2>&1 \
+    || { echo "FAIL $n: $(tail -2 "$RAW/$n/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
+  python3 -c "from PIL import Image; Image.open('$RAW/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && echo "ok $n $(grep -h 'snow \(thickness\|lay\)' "$RAW/$n/log.txt" | head -1)"
 }
 pose() {
   local n=$1; shift
@@ -27,7 +29,7 @@ pose() {
   esac
 }
 for p in $POSES; do
-  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-2}" ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-1}" ]; do wait -n; done
   pose "$p" "$@" &
 done
 wait
