@@ -160,9 +160,9 @@ Pebble pebbles(float2 q, int k, uint s)
 // colours of ecology/shaders/alpine.slang.
 float3 stone_colour(float tone, float hue)
 {
-    float3 c = lerp(float3(0.215, 0.195, 0.178), float3(0.330, 0.268, 0.222), smoothstep(0.15, 0.6, hue));
+    float3 c = lerp(float3(0.255, 0.218, 0.182), float3(0.350, 0.272, 0.205), smoothstep(0.10, 0.5, hue));
     c = lerp(c, float3(0.285, 0.165, 0.112), smoothstep(0.72, 0.80, hue));
-    c = lerp(c, float3(0.150, 0.132, 0.135), smoothstep(0.88, 0.93, hue));
+    c = lerp(c, float3(0.165, 0.142, 0.130), smoothstep(0.94, 0.97, hue));
     return c * (0.92 + 0.95 * tone);
 }
 
@@ -315,7 +315,7 @@ GOut fs_stone(StoneOut i)
     float3 alb = stone_colour(h01(seed, 31u), h01(seed, 32u));
     // Slabs are the bedrock of the basin: pale buff quartzite, some of it rusted.
     if (it.id.y >= 3u)
-        alb = lerp(alb, lerp(float3(0.350, 0.285, 0.245), float3(0.310, 0.190, 0.130), smoothstep(0.6, 0.8, h01(seed, 32u))) * (0.8 + 0.4 * h01(seed, 31u)), 0.8);
+        alb = lerp(alb, lerp(float3(0.400, 0.322, 0.250), float3(0.340, 0.215, 0.145), smoothstep(0.6, 0.8, h01(seed, 32u))) * (0.8 + 0.4 * h01(seed, 31u)), 0.8);
     alb *= 1.0 + 0.10 * w3.x + 0.12 * w5.x + 0.22 * w7.x + 0.10 * bed;
     // Rust along cracks, and lichen only well above the wash.
     alb = lerp(alb, float3(0.235, 0.120, 0.065), 0.40 * smoothstep(0.15, 0.6, w3.x + 0.5 * w5.x) * step(0.45, h01(seed, 33u)));

@@ -144,7 +144,9 @@ impl ShoreField {
         let reach = REACH_M[win as usize];
         let n = PAGE + 2 * APRON;
         let (i0, j0) = (pi as u64 * PAGE as u64 * step, pj as u64 * PAGE as u64 * step);
-        let at = |x: usize, y: usize| (i0 + x as u64 * step - APRON as u64 * step, j0 + y as u64 * step - APRON as u64 * step);
+        // Clamped at the edges of a cube face.
+        let node = |o: u64, x: usize| (o + x as u64 * step).saturating_sub(APRON as u64 * step).min(u32::MAX as u64);
+        let at = |x: usize, y: usize| (node(i0, x), node(j0, y));
         // Most pages lie far from water: probe before evaluating any height.
         let mid = at(n / 2, n / 2);
         let (mla, mlo) = Self::lat_lon(face, mid.0, mid.1);

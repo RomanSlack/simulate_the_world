@@ -73,8 +73,9 @@ type WinKey = (u8, [(u32, u32); 2]);
 
 struct Built {
     win: WinKey,
-    /// Texels of field_a and field_b per window, `None` where no water is in it.
-    data: [Option<Texels>; 2],
+    /// Texels of field_a and field_b per window, `None` inside where no water is in it, `None`
+    /// outside where the window is the one already on the GPU.
+    data: [Option<Option<Texels>>; 2],
     h_ref: f64,
     eye: DVec3,
     items: Items,
@@ -111,6 +112,7 @@ pub struct Shore {
     field: Arc<ShoreField>,
     state: RefCell<Option<State>>,
     pending: RefCell<Option<mpsc::Receiver<Built>>>,
+    deterministic: Cell<bool>,
 }
 
 const GEO_COLOR: &[ColorTarget] = &[
@@ -119,8 +121,8 @@ const GEO_COLOR: &[ColorTarget] = &[
     ColorTarget { id: G_DEPTH, clear: Some(wgpu::Color::TRANSPARENT) },
 ];
 
-fn windows(field: &ShoreField, (face, first): WinKey, h_ref: f64) -> [Option<Texels>; 2] {
-    std::array::from_fn(|w| {
+fn windows(field: &ShoreField, (face, first): WinKey, h_ref: f64, keep: [bool; 2]) -> [Option<Option<Texels>>; 2] {
+    std::array::from_fn(|w| (!keep[w]).then(|| {
         let pages: Vec<_> = (0..WIN_PAGES * WIN_PAGES)
             .into_par_iter()
             .map(|k| field.page((w as u8, face, first[w].0 + (k % WIN_PAGES) as u32, first[w].1 + (k / WIN_PAGES) as u32)))
@@ -141,12 +143,15 @@ fn windows(field: &ShoreField, (face, first): WinKey, h_ref: f64) -> [Option<Tex
             }
         }
         Some(t)
-    })
+    }))
 }
 
-fn build(field: &ShoreField, win: WinKey, ci: u64, cj: u64, eye: DVec3, h: f64) -> Built {
-    let h_ref = h.round();
-    Built { win, data: windows(field, win, h_ref), h_ref, eye, items: scatter::build(field, win.0, ci, cj, eye, eye) }
+/// `old`: the windows on the GPU and their reference height; what they share is not built again.
+fn build(field: &ShoreField, win: WinKey, ci: u64, cj: u64, eye: DVec3, h: f64, old: Option<(WinKey, f64)>) -> Built {
+    let old = old.filter(|o| o.0.0 == win.0 && (o.1 - h).abs() < 200.0);
+    let h_ref = old.map_or(h.round(), |o| o.1);
+    let keep = [0, 1].map(|w| old.is_some_and(|o| o.0.1[w] == win.1[w]));
+    Built { win, data: windows(field, win, h_ref, keep), h_ref, eye, items: scatter::build(field, win.0, ci, cj, eye, eye) }
 }
 
 impl Shore {
@@ -263,7 +268,7 @@ impl Shore {
             ground,
         });
         graph.add_pass(Box::new(GeometryPass { shared: shared.clone(), terrain_depth, reads: Box::leak(Box::new([terrain_depth])), bind: None }));
-        Shore { shared, field, state: Default::default(), pending: Default::default() }
+        Shore { shared, field, state: Default::default(), pending: Default::default(), deterministic: Cell::new(true) }
     }
 
     pub fn add_ground(&self, graph: &mut FrameGraph) {
@@ -337,28 +342,37 @@ impl Shore {
         gpu.queue.write_buffer(&sh.frame, 0, bytemuck::bytes_of(&u));
     }
 
-    /// Field windows and items around the camera: at once the first time and after a jump, on a
-    /// worker thread while moving.
+    /// Off in live flight: a new field is taken when it is ready and the old one, which stays where
+    /// it is on the ground, is drawn until then. On (films, stills): every frame waits for its own.
+    pub fn set_deterministic(&self, on: bool) {
+        self.deterministic.set(on);
+    }
+
+    /// Field windows and items around the camera, built on a worker thread.
     fn refresh(&self, gpu: &GpuContext, want: WinKey, ci: u64, cj: u64, eye: DVec3, hc: f64) {
         let mut pending = self.pending.borrow_mut();
-        let (stale, jump) = self.state.borrow().as_ref().map_or((true, true), |s| {
-            let d = s.eye.distance(eye);
-            (d > MOVE_M || s.win != want, d > 60.0)
-        });
+        let old = self.state.borrow().as_ref().map(|s| (s.win, s.h_ref));
+        let stale = self.state.borrow().as_ref().is_none_or(|s| s.eye.distance(eye) > MOVE_M || s.win != want);
         if stale && pending.is_none() {
             let field = self.field.clone();
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
-                let _ = tx.send(build(&field, want, ci, cj, eye, hc));
+                let _ = tx.send(build(&field, want, ci, cj, eye, hc, old));
             });
             *pending = Some(rx);
         }
         let Some(rx) = pending.as_ref() else { return };
-        let got = if jump { rx.recv().ok() } else { rx.try_recv().ok() };
-        let Some(b) = got else { return };
-        *pending = None;
+        let got = if self.deterministic.get() { rx.recv().map_err(|_| mpsc::TryRecvError::Disconnected) } else { rx.try_recv() };
+        // A worker that died leaves the way free for the next one.
+        if !matches!(got, Err(mpsc::TryRecvError::Empty)) {
+            *pending = None;
+        }
+        let Ok(b) = got else { return };
         let sh = &self.shared;
+        let mut filled = self.state.borrow().as_ref().map_or([false; 2], |s| s.filled);
         for (w, t) in b.data.iter().enumerate() {
+            let Some(t) = t else { continue };
+            filled[w] = t.is_some();
             let Some(t) = t else { continue };
             for (tex, texels) in sh.field.iter().zip([&t.a, &t.b]) {
                 gpu.queue.write_texture(
@@ -380,7 +394,7 @@ impl Shore {
             first += count;
         }
         sh.ranges.set(ranges);
-        *self.state.borrow_mut() = Some(State { win: b.win, filled: [b.data[0].is_some(), b.data[1].is_some()], h_ref: b.h_ref, eye: b.eye });
+        *self.state.borrow_mut() = Some(State { win: b.win, filled, h_ref: b.h_ref, eye: b.eye });
     }
 }
 

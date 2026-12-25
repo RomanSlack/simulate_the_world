@@ -151,7 +151,8 @@ float mirror_skyline(float3 pos, float3 ray)
     if (lf.mirror_rel.w == 0.0) return 0.0;
     float3 q = lf.mirror_rel.xyz + pos;
     float2 o = float2(dot(q, lf.mirror_e.xyz), dot(q, lf.mirror_n.xyz));
-    float2 r = normalize(float2(dot(ray, lf.mirror_e.xyz), dot(ray, lf.mirror_n.xyz)));
+    float2 r = float2(dot(ray, lf.mirror_e.xyz), dot(ray, lf.mirror_n.xyz));
+    r /= max(length(r), 1e-5);
     float2 at = r;
     float es = 0.0;
     [unroll] for (int k = 0; k < 2; ++k)

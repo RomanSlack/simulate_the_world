@@ -803,7 +803,7 @@ pub struct Engine {
     /// wetland-0001: marsh and carved banks, with `--rivers` (`STW_WETLAND=0` turns it off).
     wetland: Option<stw_wetland::Wetland>,
     /// shore-0001: stones, wet band and gravel at the water's edge.
-    shore: Option<stw_shore::Shore>,
+    pub shore: Option<stw_shore::Shore>,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
