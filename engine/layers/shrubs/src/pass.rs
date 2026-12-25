@@ -17,6 +17,7 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 use crate::{
     CONCAVITY_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, GAP_RATIO, LAYER_ID, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, ShrubCover,
     THICKET_COVER_IN, TOPO_ASPECT, TOPO_CONCAVITY, crown_radius_cells, forms_table,
+    mix::{self, Mix},
 };
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shrubs.spv"));
@@ -70,6 +71,8 @@ pub struct ShrubFrameInput {
     pub snow_depth_m: f32,
     /// Cured share of the grass in the openings (`grass_cured`).
     pub grass_cured: f32,
+    /// Day of the year, for the kinds' leaves, flowers and fruit.
+    pub day: f32,
     /// `shrubs.near` draws the crowns close to the camera.
     pub near_leaves: bool,
     pub camera_ecef: DVec3,
@@ -108,6 +111,9 @@ pub struct Shrubs {
     /// `STW_SHRUBS_DEBUG`: 1 cell share s, 2 patch membership, 3 canopy share of the pixel,
     /// 4 solved gap reflectance, 5 crown pixels (white) and shadowed gap (red).
     debug: u32,
+    mix: Mix,
+    /// Day the kinds' colours in the buffer are of.
+    day: f32,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -152,7 +158,12 @@ impl Shrubs {
             mapped_at_creation: false,
         });
         let forms = storage(gpu, "shrubs.surface.forms", bytemuck::cast_slice(&forms_table()));
-        let cov = storage(gpu, "shrubs.surface.cover", bytemuck::cast_slice(&cover.texels));
+        // the grid's cover, its mix rows, then the kinds' tables (src/mix.rs)
+        let mix = Mix::new(crate::table::KINDS);
+        let mut words = cover.texels.clone();
+        words.extend((0..cover.texels.len()).map(|i| cover.rows.get(i).copied().unwrap_or(0)));
+        words.extend_from_slice(&mix.words);
+        let cov = storage(gpu, "shrubs.surface.cover", bytemuck::cast_slice(&words));
         let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
         let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
             .iter()
@@ -187,10 +198,15 @@ impl Shrubs {
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug }
+        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug, mix, day: -1.0 }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShrubFrameInput) {
+        if self.day != f.day {
+            self.day = f.day;
+            let at = 2 * (self.grid[3] * self.grid_nj) as usize + mix::AT_TINT;
+            gpu.queue.write_buffer(&self.shared.cover, 4 * at as u64, bytemuck::cast_slice(&self.mix.tints(f.day)));
+        }
         let mut u = ShrubFrame::zeroed();
         u.plant_snow = f.plant_snow;
         u.shelter = f.shelter;

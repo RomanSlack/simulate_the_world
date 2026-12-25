@@ -1050,9 +1050,20 @@ impl Engine {
         } else {
             None
         };
+        // Which kinds of shrub each cell of the cover grid holds, shared by the near and the far crowns (ADR 0251).
+        let shrub_field = d.shrubs.then(|| forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new)));
+        let shrub_rows = match (&shrub_field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
+            (Some(Ok(field)), Ok(cover)) => {
+                let t = terrain.clone();
+                let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 17).0);
+                Arc::new(stw_shrubs::mix::cell_rows(&cover, field, &ground))
+            }
+            _ => Default::default(),
+        };
         // Shrub crowns near the camera as leaves, into the trees' surface (ADR 0095).
         let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
-            (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
+            (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|mut cover| {
+                cover.rows = shrub_rows.clone();
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
                 let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
@@ -1215,10 +1226,10 @@ impl Engine {
         };
         // Shrubs (shrubs-0002): after geology, before the stand; the resolve mixes
         // `shrubs.surface` over the rest before the stand's.
-        let shrubs = if d.shrubs {
-            let field = forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
+        let shrubs = if let Some(field) = shrub_field {
             match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
-                (Ok(field), Ok(cover)) => {
+                (Ok(field), Ok(mut cover)) => {
+                    cover.rows = shrub_rows;
                     let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members), grass.is_some());
                     graph.set_timing_group(stw_shrubs::PASS_NAME, "shrubs");
                     Some(s)
@@ -2010,6 +2021,7 @@ impl Engine {
                 sky_w: light.sky,
                 sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
                 wind_field,
+                day: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
             });
         }
         if let Some(snowfall) = &mut self.snowfall {
@@ -2104,6 +2116,7 @@ impl Engine {
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
                     grass_cured: stw_shrubs::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    day: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                     near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
                     wind_field,
                     shelter,

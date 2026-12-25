@@ -14,7 +14,9 @@ struct Frame
     float4 sun_w;
     float4 sky_w;       // w 1: drawing the trees' sun depth map
     float4 wind_field[WIND_ROWS]; // layers/wind
+    float4 kinds[96];             // 16 kinds of 6 rows, src/near.rs `kind_rows`
 };
+static const uint KIND_ROWS = 6u;
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
 
 struct VOut
@@ -25,7 +27,7 @@ struct VOut
     float2 uv : UV;                        // x across (-1 to 1), y along (0 to 1)
     nointerpolation float3 refl : REFL;
     nointerpolation float3 trans : TRANS;
-    nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain), resolved
+    nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain, 2 bark, 3 and more: a twig of leaf pairs), resolved
     float2 motion : MOTION;                // NDC, this frame to the last (vis.motion)
 };
 
@@ -69,7 +71,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
              [[vk::location(2)]] float4 tint, [[vk::location(3)]] uint seed,
              [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed,
-             [[vk::location(7)]] float2 slope)
+             [[vk::location(7)]] float2 slope, [[vk::location(8)]] uint which)
 {
     VOut o;
     uint e = vid / 6u;
@@ -77,6 +79,10 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     uint corner = c < 3u ? c : (c == 3u ? 0u : c - 2u); // 0 1 2, 0 2 3
     uint kind = uint(tint.w + 0.5);
     float h = pos_h.w, r = up_r.w;
+    // the crown's kind (kind 0 only)
+    float4 k_leaf = F.kinds[which * KIND_ROWS], k_refl = F.kinds[which * KIND_ROWS + 1u], k_trans = F.kinds[which * KIND_ROWS + 2u];
+    float4 k_bark = F.kinds[which * KIND_ROWS + 3u], k_accent = F.kinds[which * KIND_ROWS + 4u], k_form = F.kinds[which * KIND_ROWS + 5u];
+    uint ramets = uint(k_form.x);
     float3 up = up_r.xyz;
     float3 ex = normalize(cross(float3(0.0, 0.0, 1.0), up));
     float3 ey = cross(up, ex);
@@ -103,10 +109,10 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         // camera. Oak and maple: the lobes' boughs leave four shared, crooked ramets at the bend.
         uint k = e / segs, j = e % segs, half_n = segs / 2u;
         float4 lb = lobe(seed, k, lobes, kind);
-        float3 tip = float3(lb.xy * r, lb.z * h);
-        uint tk = kind == 0u ? k % 4u : k;
+        float3 tip = float3(lb.xy * r, lerp(k_form.y, 1.0, lb.z) * h);
+        uint tk = kind == 0u ? k % ramets : k;
         float3 tl = lobe(seed, tk, lobes, kind).xyz * float3(r, r, h);
-        float3 root = float3(tl.xy * (kind == 0u ? 0.45 : 0.18), -0.12);
+        float3 root = float3(tl.xy * (kind == 0u ? k_form.z : 0.18), -0.12);
         float3 hk = rnd3(seed + tk, 21u);
         float3 mid = lerp(root, float3(tl.xy, max(tl.z, 0.5 * h)), 0.5) + float3((hk.xy - 0.5) * 0.2 * r, 0.06 * h) - float3(tl.xy * 0.14, 0.0);
         float3 a = j <= half_n ? lerp(root, mid, float(j) / float(half_n)) : lerp(mid, tip, float(j - half_n) / float(half_n));
@@ -115,10 +121,10 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         {
             // crooks at the inner nodes, from the trunk's hash up to the bend and the bough's above it
             float3 ja = rnd3(seed + (j <= 2u ? tk : k), 31u + j), jb = rnd3(seed + (j + 1u <= 2u ? tk : k), 32u + j);
-            a.xy += (ja.xy - 0.5) * (j == 0u ? 0.0 : 0.10 * h);
-            b.xy += (jb.xy - 0.5) * (j == 3u ? 0.0 : 0.10 * h);
+            a.xy += (ja.xy - 0.5) * (j == 0u ? 0.0 : 0.10 * h * k_form.w);
+            b.xy += (jb.xy - 0.5) * (j == 3u ? 0.0 : 0.10 * h * k_form.w);
         }
-        float w0 = (kind == 0u ? 0.0065 : 0.0060) * h * (0.6 + 0.8 * hk.z);
+        float w0 = (kind == 0u ? k_bark.w : 0.0060) * h * (0.6 + 0.8 * hk.z);
         float wa = w0 * (j < half_n ? 1.0 - 0.3 * float(j) / float(half_n) : lerp(0.55, 0.2, float(j - half_n) / float(half_n)));
         float wb = w0 * (j < half_n ? 1.0 - 0.3 * float(j + 1u) / float(half_n) : lerp(0.55, 0.2, float(j + 1u - half_n) / float(half_n)));
         bool end = corner >= 2u;
@@ -129,7 +135,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         n = normalize(cross(across, ax) + 0.0001);
         n = dot(n, eye - a) < 0.0 ? -n : n;
         n = normalize(n + across * sd * 0.8);
-        o.refl = (kind == 0u ? float3(0.145, 0.133, 0.117) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
+        o.refl = (kind == 0u ? k_bark.rgb : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
         o.trans = float3(0.0, 0.0, 0.0);
         o.uv = float2(sd, end ? b.z : a.z); // y: metres up the stem
         o.light.z = kind == 0u ? 2.0 : 1.0;  // 2: scaly bark
@@ -144,6 +150,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             u.z = -u.z; // light comes from above: thin undersides
         float3 q = float3(lb.xy, lb.z) + u * float3(lb.w, lb.w, lb.w * (kind == 0u ? 0.62 : 0.62)) * pow(0.25 + 0.75 * h2.x, 0.4);
         q.z = clamp(q.z, 0.03 + 0.05 * h2.y, 1.02);
+        if (kind == 0u)
+            q.z = lerp(k_form.y, 1.0, q.z);
         p = float3(q.xy * r, q.z * h);
         gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens
         float3 outw = normalize(u + float3(0.5 * q.xy, 0.35));
@@ -155,9 +163,10 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         if (kind == 0u)
         {
             // Gambel oak, bigtooth maple: broad lobed blades, 9 to 12 cm, facing the light
-            along = normalize(rv + 0.4 * outw - 0.25 * float3(0.0, 0.0, 1.0));
+            along = normalize(rv + 0.4 * outw + 1.25 * k_leaf.w * float3(0.0, 0.0, 1.0));
             n = normalize(outw + 0.75 * sphere(h2.yz) + float3(0.0, 0.0, 0.35));
-            len = 0.115; wid = 0.075;
+            len = k_leaf.x; wid = k_leaf.y;
+            gone = gone || rnd3(seed + e, 14u).y >= k_refl.w;
         }
         else if (kind == 1u)
         {
@@ -198,15 +207,20 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float inside = saturate(dot(a, a));
         // steppe shrubs stand open to the sky, oak leaves shade each other
         o.light.y = (kind == 0u ? (0.25 + 0.75 * inside) * lerp(0.35, 1.0, zr) : (0.45 + 0.55 * inside) * lerp(0.55, 1.0, zr)) * lerp(1.0, lerp(0.35, 1.0, zr), closed);
-        o.light.z = kind == 0u ? 0.0 : 1.0;
+        o.light.z = kind == 0u ? k_leaf.z : 1.0;
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
         // leaf reflectance and transmittance measured per species (optics lane, docs/research/measured-optics.md)
-        if (kind == 0u) { o.refl = float3(0.076, 0.095, 0.041) * t3; o.trans = float3(0.066, 0.092, 0.012) * t3; }
+        if (kind == 0u) { o.refl = k_refl.rgb * t3; o.trans = k_trans.rgb * t3; }
         else if (kind == 1u) { o.refl = float3(0.290, 0.310, 0.230) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
         else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
         if (h2.z < 0.02)
             o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
+        if (kind == 0u && u.z > -0.1 && rnd3(seed + e, 14u).z < k_accent.w)
+        {
+            o.refl = k_accent.rgb * (0.8 + 0.4 * h2.z);
+            o.trans = 0.3 * o.refl;
+        }
     }
     if (caster && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
@@ -258,6 +272,18 @@ FsOut near_fs(VOut i)
         if (x > env * lobes)
             discard;
     }
+    else if (i.light.z > 2.5)
+    {
+        // a twig with its leaves in pairs, each pointing up the twig; far, the same area as one blade
+        float x = abs(i.uv.x), y = i.uv.y;
+        float pairs = floor(i.light.z - 3.0), half_w = frac(i.light.z);
+        float f = frac(y * pairs + 0.5 * step(0.0, i.uv.x) - 0.55 * x * min(pairs, 2.0)) - 0.5;
+        float blade = half_w * sin(3.14159 * (0.08 + 0.90 * x));
+        bool in_leaf = abs(f) < blade && x < 0.55 + 0.45 * sin(3.14159 * min(0.25 + 0.8 * y, 1.0));
+        bool in_far = x < 1.95 * half_w * sin(3.14159 * y);
+        if (!(i.light.w > 0.5 ? in_leaf || x < 0.04 : in_far))
+            discard;
+    }
     float3 v = -normalize(i.wp);
     float3 n = normalize(i.n);
     float3 l = F.sun.xyz;
@@ -267,7 +293,7 @@ FsOut near_fs(VOut i)
     float3 refl = i.refl * (1.0 + 0.35 * rib);
     float3 trans = i.trans * (1.0 - 0.5 * rib);
     float sun_in = i.light.x;
-    if (i.light.z > 1.5)
+    if (i.light.z > 1.5 && i.light.z < 2.5)
     {
         // long uneven ridges with dark furrows between them, prefiltered to their mean
         float2 q = float2(i.uv.x * 4.6, i.uv.y * 12.0);

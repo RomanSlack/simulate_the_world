@@ -21,8 +21,11 @@
 //! Output rgb is radiance in terrain shade units with `light.sun_vis` applied, a the weight
 //! the resolve mixes it with over the rest (before the conifer stand).
 
+pub mod kinds;
+pub mod mix;
 pub mod near;
 pub mod pass;
+pub mod table;
 
 pub use pass::{PASS_NAME, SHRUBS_SURFACE, ShrubFrameInput, Shrubs};
 
@@ -279,11 +282,15 @@ pub struct Crown {
     pub r: f32,
     pub tint: [f32; 3],
     pub sage: bool,
+    /// Its kind (`table::KINDS`).
+    pub kind: usize,
 }
 
 impl Crown {
     /// Cell, its two hashes, the lattice seed, the site, the patch probability and margin z - zt.
-    pub fn of(c: [i32; 3], hs: [u32; 3], h2: [u32; 3], seed: [u32; 3], site: &Site, pp: f32, margin: f32) -> Crown {
+    /// `mix` and `row`: the kinds of the cell ([`mix::Mix::pick`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn of(c: [i32; 3], hs: [u32; 3], h2: [u32; 3], seed: [u32; 3], site: &Site, pp: f32, margin: f32, mix_of: &mix::Mix, row: u32) -> Crown {
         let u24 = |x: u32| (x >> 8) as f32 / 16_777_216.0;
         let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
         let step = |a: f32, b: f32, x: f32| {
@@ -297,13 +304,18 @@ impl Crown {
         let lum = (0.80 + 0.40 * u24(cl[2])) * (0.86 + 0.28 * ((hs[1] >> 10) & 1023) as f32 / 1023.0);
         if site.sage {
             let h = SAGE_H_M * (0.55 + 0.9 * u24(hs[2]));
-            return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true };
+            return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true, kind: 0 };
         }
-        let uh = if ((h2[1] >> 3) & 255) < 170 { u24(cl[0]) } else { u24(hs[2]) };
+        // most crowns follow their clone in height class and kind: high and low bits of one hash
+        let own = if ((h2[1] >> 3) & 255) < 170 { cl[0] } else { hs[2] };
+        let uh = u24(own);
         let i = (0..3).find(|&i| uh < site.cum[i]).unwrap_or(3);
         let h = H_CLASS[i] * vary * mix(0.45, 1.0, step(0.3, 0.9, pp)) * mix(0.70, 1.20, step(0.0, 1.6, margin));
-        let r = (site.rc * (h / site.hbar.max(0.5)).sqrt()).min(1.4 * CROWN_CELL_M);
-        Crown { h, r, tint: [lum * (0.90 + 0.20 * tone), lum * (0.98 + 0.04 * tone), lum * (1.04 - 0.10 * tone)], sage: false }
+        let k = mix_of.pick(row, i, own);
+        let r = (site.rc * (h / site.hbar.max(0.5)).sqrt() * k.r).min(1.4 * CROWN_CELL_M);
+        let base = mix::summer_tint(&mix_of.kinds[mix::base_kind(row)]);
+        let t = [0.90 + 0.20 * tone, 0.98 + 0.04 * tone, 1.04 - 0.10 * tone];
+        Crown { h: h * k.h, r, tint: std::array::from_fn(|c| lum * t[c] * k.inv[c] * base[c]), sage: false, kind: k.kind }
     }
 }
 
@@ -362,6 +374,8 @@ pub struct ShrubCover {
     pub nj: u32,
     /// RGBA8 per cell (little-endian u32: r low byte), row-major j then i; `tools/build_cover.py`.
     pub texels: Vec<u32>,
+    /// Mix row per cell ([`mix::cell_rows`]); empty: plain oak.
+    pub rows: std::sync::Arc<Vec<u32>>,
 }
 
 impl ShrubCover {
@@ -383,7 +397,15 @@ impl ShrubCover {
             return Err(format!("cover.bin: {} bytes, expected {}", bytes.len(), ni * nj * 4));
         }
         let texels = bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-        Ok(Self { face, ci0, cj0, ni, nj, texels })
+        Ok(Self { face, ci0, cj0, ni, nj, texels, rows: Default::default() })
+    }
+
+    /// The mix row of a cell; 0, plain oak, outside the grid.
+    pub fn row(&self, face: u32, ci: u32, cj: u32) -> u32 {
+        if face != self.face || ci < self.ci0 || cj < self.cj0 || ci - self.ci0 >= self.ni || cj - self.cj0 >= self.nj {
+            return 0;
+        }
+        self.rows.get(((cj - self.cj0) * self.ni + (ci - self.ci0)) as usize).copied().unwrap_or(0)
     }
 
     /// Whether a point of the foothill zone is this layer's woody canopy rather than a conifer
@@ -459,11 +481,12 @@ mod tests {
     fn rabbitbrush_is_not_darker_than_sagebrush() {
         let site = Site { sage: true, occ_mean: 1.0, c_in: 0.2, keep: 1.0, rc: 1.0, hbar: 1.0, cum: [1.0; 3] };
         let (mut sum, mut n) = ([0f64; 2], [0u32; 2]);
+        let kinds = mix::Mix::new(table::KINDS);
         for i in 0..40_000 {
             let hs = stw_procgen_core::noise::pcg3d([i, 7, 11]);
             let h2 = stw_procgen_core::noise::pcg3d(hs);
             let rabbit = (hs[1] >> 30 == 0) as usize;
-            sum[rabbit] += Crown::of([i as i32, 0, 0], hs, h2, [1, 2, 3], &site, 1.0, 1.0).tint[0] as f64;
+            sum[rabbit] += Crown::of([i as i32, 0, 0], hs, h2, [1, 2, 3], &site, 1.0, 1.0, &kinds, 0).tint[0] as f64;
             n[rabbit] += 1;
         }
         let ratio = (sum[1] / n[1] as f64) / (sum[0] / n[0] as f64);

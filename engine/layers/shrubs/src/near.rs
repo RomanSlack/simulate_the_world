@@ -62,6 +62,8 @@ pub struct NearShrub {
     pub closed: f32,
     /// Rise of the ground per metre east and north.
     pub slope: [f32; 2],
+    /// Number in `table::KINDS` (tint.w 0 only).
+    pub kind: u32,
 }
 
 #[repr(C)]
@@ -72,7 +74,11 @@ struct NearFrame {
     sun_w: [f32; 4],
     sky_w: [f32; 4],
     wind_field: stw_wind::FieldRows,
+    kinds: [[[f32; 4]; KIND_ROWS]; mix::KINDS],
 }
+
+/// Rows of a kind in the frame's uniform; twin of `KIND_ROWS` in near.slang.
+const KIND_ROWS: usize = 6;
 
 pub struct NearInput {
     pub camera_ecef: DVec3,
@@ -85,6 +91,8 @@ pub struct NearInput {
     pub sun_proj: Option<glam::DMat4>,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
+    /// Day of the year.
+    pub day: f32,
 }
 
 pub struct NearPlacement {
@@ -92,6 +100,7 @@ pub struct NearPlacement {
     pub field: Arc<CommunityField>,
     pub height: HeightFn,
     forms: Vec<[f32; 4]>,
+    mix: mix::Mix,
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -178,7 +187,7 @@ impl Raster {
 
 impl NearPlacement {
     pub fn new(cover: ShrubCover, field: Arc<CommunityField>, height: HeightFn) -> Self {
-        Self { cover, field, height, forms: forms_table() }
+        Self { cover, field, height, forms: forms_table(), mix: mix::Mix::new(table::KINDS) }
     }
 
     /// Crowns within `radius` of `centre` (ECEF): base (ECEF), up, height, radius, tint, kind,
@@ -255,7 +264,8 @@ impl NearPlacement {
             if u24(hs[0]) >= pp * site.keep {
                 return None;
             }
-            let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
+            let row = self.cover.row(key.face as u32, key.i >> 14, key.j >> 14);
+            let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt, &self.mix, row);
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
             Some((
@@ -269,6 +279,7 @@ impl NearPlacement {
                     drawn: 0.0,
                     closed: if cr.sage { 0.0 } else { pp * site.c_in },
                     slope: [e, no].map(|a| (-n.dot(a) / n.dot(up).max(0.3)) as f32),
+                    kind: cr.kind as u32,
                 },
                 near_u(h2),
             ))
@@ -286,6 +297,61 @@ pub fn near_u(h2: [u32; 3]) -> f32 {
 pub fn near_fade(sage: bool, d: f32) -> f32 {
     let f = if sage { SAGE_FADE_M } else { NEAR_FADE_M };
     1.0 - smoothstep(f[1], f[0], d)
+}
+
+/// The kinds as near.slang reads them, on a day at a height.
+fn kind_rows(kinds: &[kinds::ShrubKind], day: f32, h_m: f32) -> [[[f32; 4]; KIND_ROWS]; mix::KINDS] {
+    let mut out = [[[0.0; 4]; KIND_ROWS]; mix::KINDS];
+    let quad0 = kinds[0].leaf_m[0] * kinds[0].leaf_m[1];
+    for (i, k) in kinds.iter().enumerate() {
+        let (on, turned) = if i < 2 { (1.0, 0.0) } else { mix::leaves_on(k, day, h_m) };
+        let leaf = |a: [f32; 3], b: [f32; 3]| -> [f32; 3] { std::array::from_fn(|c| a[c] + (b[c] - a[c]) * turned) };
+        let (r, t) = (leaf(k.refl, k.autumn), leaf(k.trans, k.autumn.map(|x| 0.6 * x)));
+        let q = leaf_quad(k, quad0 * k.lai / kinds[0].lai);
+        out[i] = [
+            [q.len, q.wid, q.look, k.leaf_up],
+            [r[0], r[1], r[2], on * q.keep],
+            [t[0], t[1], t[2], 0.0],
+            [k.bark[0], k.bark[1], k.bark[2], k.stem_r],
+            [k.accent[0], k.accent[1], k.accent[2], mix::accent_on(k, day, h_m)],
+            [k.stems.clamp(1, 11) as f32, if i < 2 { 0.0 } else { k.foot }, k.spread, k.crook],
+        ];
+    }
+    out
+}
+
+/// What one leaf quad of a kind shows: its size (m), the share of the quads drawn, and the
+/// outline: 0 a lobed blade, else 3 + pairs of leaves on the twig + half a leaf's width in rows.
+struct LeafQuad {
+    len: f32,
+    wid: f32,
+    keep: f32,
+    look: f32,
+}
+
+/// `area`: quad area (m^2) that gives the crown its leaf area at oak's number of quads.
+fn leaf_quad(k: &kinds::ShrubKind, area: f32) -> LeafQuad {
+    let [l, w] = k.leaf_m;
+    let own = l * w;
+    let half = if k.leaf == kinds::Leaf::Narrow { 0.32 } else { 0.42 };
+    match k.leaf {
+        kinds::Leaf::Lobed => {
+            let s = (area / own).max(1.0).sqrt();
+            LeafQuad { len: l * s, wid: w * s, keep: (area / own).min(1.0), look: 0.0 }
+        }
+        // one leaf, its leaflets are the pairs
+        kinds::Leaf::Pinnate => {
+            let s = (area / own).max(1.0).sqrt();
+            LeafQuad { len: l * s, wid: w * s, keep: (area / own).min(1.0), look: 3.0 + 4.0 + half }
+        }
+        // a twig of small leaves, never longer than 3.5 times its width
+        _ => {
+            let wid = (1.4 * l).max((area / 3.5).sqrt());
+            let len = (area / wid).max(0.7 * wid);
+            let row = (wid / 1.4 * w / l / (2.0 * half)).max(1e-3);
+            LeafQuad { len, wid, keep: (area / (len * wid)).min(1.0), look: 3.0 + (len / row).round().clamp(1.0, 14.0) + half }
+        }
+    }
 }
 
 type Placed = Vec<(DVec3, NearShrub, f32)>;
@@ -318,7 +384,7 @@ impl NearShrubs {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, place: NearPlacement, sun_map: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs.near", SPIRV);
-        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32, 7 => Float32x2];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32, 7 => Float32x2, 8 => Uint32];
         let mk = |sun: bool| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(NEAR_PASS),
             layout: None,
@@ -450,6 +516,7 @@ impl NearShrubs {
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
             wind_field: f.wind_field,
+            kinds: kind_rows(&self.place.mix.kinds, f.day, h as f32),
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(p) = f.sun_proj {
