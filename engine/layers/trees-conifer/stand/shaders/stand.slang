@@ -587,7 +587,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             // the cell's without its rock fraction; the resolve composites rock and the rest.
             bool rock_field = false;
             bool on_rock = false; // rest class 1: crowns over rock ground (gap_rock)
-            bool rock_only = false; // rock covers the whole pixel, off class 1
             float3 gap_rock = float3(0.0, 0.0, 0.0);
             bool rock_cover_measured = false; // class 1: lidar tree cover (ADR 0025 decision 7)
             float rock_cover = 0.0;
@@ -599,7 +598,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     alb = rm.a_rest;
                     rock_field = true;
                     on_rock = rm.stand_on_rock;
-                    rock_only = !on_rock && rm.e >= 1.0 && blade <= 0.0;
                     gap_rock = rm.gap;
                     rock_cover_measured = rm.cover_measured;
                     rock_cover = rm.cover;
@@ -686,15 +684,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float thicket1 = !on_rock && id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float cover = m0 + m1;
-                // Weight in the resolve. Where it is 0, or rock fills the pixel (off class 1), the
-                // resolve shows none of the radiance below: only the alpha is written.
+                // Weight in the resolve. Where it is 0 the resolve shows none of the radiance below:
+                // only the alpha is written. (Not where rock fills the pixel: alpine turf covers rock.)
                 float t1 = m1 / max(cover, 1e-3);
                 float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), lerp(c0.w, c1.w, t1));
                 // The canopy closes behind the drawn aspen stems, which thin with distance.
                 w = max(w, asp.grove * smoothstep(240.0, 700.0, dist));
                 if (cover > 1e-3)
                     outv.a = w;
-                if (cover > 1e-3 && ((w > 0.0 && !rock_only) || uint(F.dbg.x) != 0u))
+                if (cover > 1e-3 && (w > 0.0 || uint(F.dbg.x) != 0u))
                 {
                     // Cover-weighted form and crown colour of the two communities.
                     float4 form = float4(lerp(f0.xyz, f1.xyz, t1), 0.0);
