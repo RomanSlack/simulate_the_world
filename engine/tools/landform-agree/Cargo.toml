@@ -1,0 +1,18 @@
+# Same random places through the Rust and the Slang of a landform generator (ADR 0350). Not a workspace
+# member: it builds in seconds without the engine. Run: tools/landform-agree/run.sh
+[workspace]
+
+[package]
+name = "landform-agree"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = ["in_crate"]
+in_crate = []
+
+[dependencies]
+wgpu = { version = "31", features = ["spirv"] }
+bytemuck = "1"
+pollster = "0.4"
