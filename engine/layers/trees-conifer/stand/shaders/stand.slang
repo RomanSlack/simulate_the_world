@@ -25,6 +25,9 @@ static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
+static const uint REF_C = 17u, REF_Z = 8u; // reference table: covers, sun zenith angles (src/pass.rs)
+static const uint REF_ROWS = 2u * REF_C * REF_Z;
+static const float REF_Z_STEP = 0.17453293; // 10 degrees
 static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FORM_STRIDE)
 // Leaf-off canopy (ADR 0038 point 4): stems and twigs keep LEAF_OFF_COVER of the June cover
 // (UNVERIFIED: forest1's estimate; published leafless-aspen woody gap fractions of 0.6 to 0.8
@@ -427,39 +430,68 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     return r;
 }
 
+Fr lerp_fr(Fr a, Fr b, float t)
+{
+    Fr o;
+    o.gv = lerp(a.gv, b.gv, t); o.kg = lerp(a.kg, b.kg, t); o.dg = lerp(a.dg, b.dg, t);
+    o.kc_dir = lerp(a.kc_dir, b.kc_dir, t); o.kc_sky = lerp(a.kc_sky, b.kc_sky, t);
+    o.kc_fill = lerp(a.kc_fill, b.kc_fill, t); o.kc_tr = lerp(a.kc_tr, b.kc_tr, t);
+    return o;
+}
+
+// `stand_fractions` at the reference geometry (level ground seen from above, sun at zenith angle
+// z0) of community `id` at cover c, from the table behind the forms (src/pass.rs reference_rows).
+Fr reference_fractions(uint id, float c, float z0)
+{
+    uint n, stride;
+    forms.GetDimensions(n, stride);
+    uint first = n / (FORM_STRIDE + REF_ROWS) * FORM_STRIDE + id * REF_ROWS;
+    float x = clamp(c / F.shape.y, 0.0, 1.0) * float(REF_C - 1u);
+    float y = clamp(z0 / REF_Z_STEP, 0.0, float(REF_Z - 1u) - 1e-3);
+    uint i = min(uint(x), REF_C - 2u), j = uint(y);
+    uint a = first + 2u * (j * REF_C + i), b = a + 2u * REF_C;
+    float fx = x - float(i), fy = y - float(j);
+    float4 p = lerp(lerp(forms[a], forms[a + 2u], fx), lerp(forms[b], forms[b + 2u], fx), fy);
+    float4 q = lerp(lerp(forms[a + 1u], forms[a + 3u], fx), lerp(forms[b + 1u], forms[b + 3u], fx), fy);
+    Fr o;
+    o.gv = p.x; o.kg = p.y; o.dg = p.z; o.kc_dir = p.w;
+    o.kc_sky = q.x; o.kc_fill = q.y; o.kc_tr = q.z;
+    return o;
+}
+
 // Stand on rock (ADR 0025 rest class 1, trees-conifer-0024): the cover at which community
 // `id`'s crowns over rock ground `a_r` average to the canopy end member `a_c` at the
 // reference geometry (the luminance the cover table uses), by bisection on the same clumped
 // four-part model as the ground solve below. CPU twin: `rock_stand_cover` in src/lib.rs.
 float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
 {
-    float4 f = forms[id * FORM_STRIDE];
     float3 rho = forms[id * FORM_STRIDE + 1u].rgb;
     float3 tau = forms[id * FORM_STRIDE + 2u].rgb;
-    float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
     float z0 = abs(lat - F.refl.x);
     float mu0 = cos(z0);
-    float3 l0 = mu0 * up - sign(lat - F.refl.x) * sin(z0) * north;
     float d = F.refl.z;
     float s0 = (1.0 - d) / mu0;
     float rt0 = s0 * mu0 + d;
     float target = a_c.r * F.unmix.x + a_c.g * F.unmix.y;
     float lo = 0.0, hi = F.unmix.z;
-    for (int it = 0; it < 10; it++)
+    float ylo = a_r.r * F.unmix.x + a_r.g * F.unmix.y, yhi = target;
+    for (int it = 0; it < 6; it++)
     {
         float c = 0.5 * (lo + hi);
         float occ = F.rock.y < 0.5 ? 1.0 : clump_occupancy(c); // on rock no clumps (ADR 0025 amendment)
-        Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
+        Fr fr = reference_fractions(id, min(c / max(occ, 1e-6), F.shape.y), z0);
         float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
         float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
         float3 qct = rho * qc + tau * (fr.kc_tr * s0);
         float3 A = (a_r * (occ * qg + (1.0 - occ) * rt0) + occ * qct) / rt0;
-        if (A.r * F.unmix.x + A.g * F.unmix.y > target)
-            lo = c;
-        else
-            hi = c;
+        float y = A.r * F.unmix.x + A.g * F.unmix.y;
+        bool above = y > target;
+        lo = above ? c : lo;
+        ylo = above ? y : ylo;
+        hi = above ? hi : c;
+        yhi = above ? yhi : y;
     }
-    return 0.5 * (lo + hi);
+    return yhi < target ? lerp(lo, hi, saturate((ylo - target) / max(ylo - yhi, 1e-6))) : 0.5 * (lo + hi);
 }
 
 // CPU twin: `pixel_cover` in src/lib.rs. Cover of a pixel of albedo `alb` from community
@@ -787,15 +819,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
 
                     // Fractions now and at the reference geometry (step 4).
                     float3 v = -p / dist;
-                    float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
                     // Reference sun: noon of the albedo composite at this latitude.
                     float z0 = abs(lat - F.refl.x);
                     float mu0 = cos(z0);
-                    float3 l0 = mu0 * up - sign(lat - F.refl.x) * sin(z0) * north;
                     Fr fr = stand_fractions(c_s, form, v, l, n, up);
                     // Reference: level ground (terrain's albedo is a community mean without a
                     // slope term), horizontal irradiance 1, diffuse share d.
-                    Fr f0r = stand_fractions(c_in, form, up, l0, up, up);
+                    Fr f0r = reference_fractions(id0, c_in, z0);
+                    if (t1 > 0.0)
+                        f0r = lerp_fr(f0r, reference_fractions(id1, c_in, z0), t1);
                     float d = F.refl.z;
                     float s0 = (1.0 - d) / mu0;
                     float rt0 = s0 * mu0 + d;
