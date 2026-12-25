@@ -41,6 +41,7 @@
 //! community field through ecology's published Slang module and writes one shared texture,
 //! `trees_conifer.stand`, which the app's material resolve mixes over terrain's shade.
 
+pub mod groups;
 pub mod map;
 pub mod near;
 pub mod pass;
