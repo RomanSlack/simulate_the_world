@@ -364,6 +364,7 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
 /// holds sunlit cloud instead: sunny 16, EV100 14.6 (camera-optics README). A blind review
 /// found 15.3 about a stop too dark (terrain-0038).
 pub const ORBIT_EV100: f64 = 14.6;
+
 /// White balance of a camera's daylight setting: gains that neutralise a level card at clear noon
 /// (sun 64 deg up over the valley: this engine's own light, `stw: light` line).
 const WB_DAYLIGHT: [f64; 3] = [0.8917, 1.0, 1.0918];
@@ -427,7 +428,7 @@ pub struct Exposure {
     /// Meter the light on the scene instead of the frame alone, so the exposure holds still
     /// while looking around (`--meter light|frame`; scoring meters the frame).
     pub light_meter: bool,
-    /// Weigh the frame's highlights as real cameras do (`--meter highlight`, camera-optics-0018).
+    /// Weigh the frame's highlights as real cameras do (`--meter highlight`, camera-optics-0019).
     pub highlight_meter: bool,
     highlight_l: f64,
     /// Black and white point per scene, as a raw converter sets them (`--develop points`, ADR 0192).
@@ -463,7 +464,9 @@ impl Exposure {
             photo: stw_camera_optics::PhotoCamera::MEASURED,
             awb: false,
             white_balance: [1.0; 3],
-            wb_keep: 0.0,
+            // Low sun stays warm and shade does not turn navy: at 5 deg of sun this takes half of the
+            // correction to neutral, where a blind critic put it (light-07, camera-optics-0018).
+            wb_keep: 0.7,
             fixed: None,
             light_meter: true,
             highlight_meter: false,
@@ -1858,8 +1861,6 @@ impl Engine {
         let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
         if g.iter().all(|&x| x > 0.0) {
             let full = [g[1] / g[0], 1.0, g[1] / g[2]];
-            // Auto white balance on a camera keeps part of the light's colour: the rest of the
-            // way from its daylight setting to neutral is not taken (`--wb-keep`).
             let keep = self.exposure.wb_keep;
             self.exposure.white_balance = std::array::from_fn(|c| WB_DAYLIGHT[c].powf(keep) * full[c].powf(1.0 - keep));
         }

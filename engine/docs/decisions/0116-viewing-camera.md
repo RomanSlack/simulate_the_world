@@ -18,9 +18,9 @@ A meter that averages the frame also changes the exposure whenever the camera tu
 
 ## Decision
 
-1. **Viewing camera (default):** `CameraResponse::CameraMedian`, refitted as the median curve of those 92 cameras (scenes lined up in exposure first) plus their chroma by hue, with the measured photo signature of camera-optics-0015 (lens blur off).
-2. **Exposure follows the light, not the view (default, `--meter light`):** an incident-light reading (dome receptor averaged over headings, ISO 2720, C = 340) sets the exposure. Under broken cloud it takes the mean beam over the cloudy area, so it does not jump when a cloud passes. The frame's own average moves it by 0.75 of the difference within 1.5 stops and in full beyond, and it is developed +0.33 stop over the meter. Both numbers are measured on the same 92 raw files (`tools/exposure_follow.py`): the cameras' own JPEGs follow the frame by 0.75 (90% interval 0.68 to 0.80, the same for bright and dark frames), and where the frame reads what sunlight reads (EV100 14.4, this engine's clear noon) they sit +0.33 stop over the median curve in the 44 sunlit scenes (0.21 to 0.48), +0.38 in all 92 (0.24 to 0.52). The light on each scene is not in the files, so 0.75 includes following the light itself and is an upper bound for following the view. The frame takes over through twilight (sun +2 to -4 degrees) and from 20 to 80 km up.
-3. **White balance stays neutral to the light** (`--wb-keep 0`). Keeping part of a low sun's colour is not derivable from these pairs (the raws are already balanced and the light's true colour is unknown), so the earlier 0.5 was a choice and is off. The flag remains.
+1. **Viewing camera (meant as default, `--photo-camera` until accepted):** `CameraResponse::CameraMedian`, refitted as the median curve of those 92 cameras (scenes lined up in exposure first) plus their chroma by hue, with the measured photo signature of camera-optics-0015 (lens blur off).
+2. **Exposure starts from the light and follows the view as cameras do (`--meter light`):** an incident-light reading (dome receptor averaged over headings, ISO 2720, C = 340) sets the exposure. Under broken cloud it takes the mean beam over the cloudy area, so it does not jump when a cloud passes. The frame's own average moves it by 0.75 of the difference within 1.5 stops and in full beyond, and it is developed +0.33 stop over the meter. Both numbers are measured on the same 92 raw files (`tools/exposure_follow.py`): the cameras' own JPEGs follow the frame by 0.75 (90% interval 0.68 to 0.80, the same for bright and dark frames), and where the frame reads what sunlight reads (EV100 14.4, this engine's clear noon) they sit +0.33 stop over the median curve in the 44 sunlit scenes (0.21 to 0.48), +0.38 in all 92 (0.24 to 0.52). The light on each scene is not in the files, so 0.75 includes following the light itself and is an upper bound for following the view. The frame takes over through twilight (sun +2 to -4 degrees) and from 20 to 80 km up.
+3. **White balance keeps 0.7 of the light's departure from noon daylight** (`--wb-keep`, shipped on its own as camera-optics-0018). It comes from a blind trial at Blanche ("half way" between no and full correction), not from these pairs: their raws are already balanced and the light's true colour is unknown. `--clean-camera` stays neutral.
 4. **Scoring camera (`--clean-camera`):** DoRF curve, frame meter, neutral white balance, no signature, exactly as before. Scores stay comparable. Never compare a viewing picture's score with a clean one.
 5. The response is a population median. It is not tuned to any photo or view, and a wrong colour in the scene is fixed in the scene.
 
@@ -35,9 +35,13 @@ A meter that averages the frame also changes the exposure whenever the camera tu
 ## Consequences
 
 - Every default picture changes. Compare pictures only with others from the same camera.
-- Snow and pale rock stay bright and dark forest stays dark, since the meter no longer pulls each to grey.
+- Snow and pale rock come out brighter and dark forest darker than with the frame meter, by at most 0.71 stop in sunlit snow (0.25 of the meter gap of 1.5, plus 0.33; calculated). The measured gap in snow is 1.1 to 1.3 stops, so part of it stays.
 
 ## How we would know we were wrong
 
 - Blind reviewers prefer the DoRF picture on natural views.
 - At constant light the exposure moves by more than 0.75 of the frame meter's own swing, or a turn on the spot shows a visible jump.
+
+## State on 2026-12-25
+
+The code is in with the old look as default (`VIEWING_CAMERA` false in `apps/stw`); `--photo-camera` gives the camera of this ADR. Blind reviews of the ten fixed views, old against new on one build: 4 new, 6 old, vv001 a clear loss. By this ADR's own test the default should not switch yet. The level of the new pictures is right against 32 landscape photos; what they lack is range inside the frame (vv001: 1.4 stops from p10 to p90, its photo 2.6), which the raw pairs say is not the camera's doing. Review again when the haze and shade-light work has landed.

@@ -45,9 +45,9 @@ Blind reviews against the current default, one dump per view, tone only:
 | Stretch to the photo's full range (2.1) | old, modestly | | |
 | One slope for both ends, at most 1.40 | new, clearly | old | |
 | Black and white point apart, both at most 1.40 | new, clearly | new, modestly | new, small margin |
-| **The same, white at most 1.20, half the colour gain (this ADR)** | **new, moderately** | not judged against the default; half colour gain beat the line above by a hair (white is 1.00 here) | not judged (white is 1.16 here, so only colour strength differs from the line above) |
+| **The same, white at most 1.20, half the colour gain (this ADR)** | **new, moderately** | not judged against the default; half colour gain beat the line above by a hair (white is 1.00 here) | new, narrowly |
 
-vv014 against its own photo: new, modestly, with white at 1.40; 1.20 then beat 1.40, small but clear. Limits: all pairs are one linear dump developed twice in numpy, the live shader (its version with white at 1.40) agrees within 2 codes at the 1st, 50th and 99th percentile on the two views compared, owner-ground and owner-lowsun; one critic recognised the reference picture in the last owner-ground round, so that verdict is not fully blind.
+The final version also won on owner-lowsun (by a hair) and vv001 (modestly). vv014 against its own photo: new, modestly, with white at 1.40; 1.20 then beat 1.40, small but clear. Limits: all pairs are one linear dump developed twice in numpy, the live shader (its version with white at 1.40) agrees within 4 codes at the 1st, 50th and 99th percentile on six views; one critic recognised the reference picture in the last owner-ground round, so that verdict is not fully blind.
 
 Codes, 1st / 50th / 99th percentile of the frame:
 
@@ -56,6 +56,9 @@ Codes, 1st / 50th / 99th percentile of the frame:
 | owner-ground | 63 / 117 / 171 | 47 / 116 / 180 | 24 / 89 / 217 (5 raw files' own JPEGs) |
 | owner | 36 / 127 / 249 | 22 / 127 / 249 | |
 | valley-trees | 22 / 168 / 224 | 22 / 172 / 238 | |
+| owner-lowsun | 28 / 124 / 176 | 22 / 124 / 187 | |
+| vv001 | 44 / 115 / 157 | 28 / 115 / 164 | |
+| fresh-snow, blanche-golden (live, white at 1.40) | 23 / 132 / 245, 25 / 96 / 247 | 19 / 132 / 245, 24 / 96 / 248 | |
 | vv014 | 39 / 130 / 204 | 24 / 131 / 218 | 24 / 109 / 215 |
 
 ## Alternatives considered
@@ -73,6 +76,7 @@ The highlight meter was judged; the other three were set aside by reasoning, wit
 
 - owner-ground still shows 47 where close-up photos show 24. The rest is the scene's: dark gaps inside the tufts, contact shade, bright dead stems.
 - Shaded ground gets slightly darker when its frame has shallow blacks (owner: median land code 64 to 56). The sky to land ratio is a light error (`shade-truth`), not fixed here.
+- Bending each channel shifts the clear sky towards violet (critics on vv014 and owner-lowsun), and vv001's bushes show more speckle.
 - The black point depends on the view: at one spot and time x1.09 looking up, x1.25 and x1.35 level, x1.40 down. Computed from the logged meter values, not seen in motion: ground at owner-ground's metered level (703 cd/m2) drops 2.66 stops when the camera looks up (4456 cd/m2) by the frame meter alone, and 2.90 with the black point. Steadier exposure is ADR 0116's subject.
 
 ## How we would know we were wrong

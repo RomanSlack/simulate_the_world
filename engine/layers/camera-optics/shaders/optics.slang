@@ -355,6 +355,8 @@ void expose_pixel(uint3 id, float sigma)
         float sigma = 0.04 / (0.04 + l);
         c = P.scale.y * lum + (sigma * P.scot.w * ls) * P.wb.xyz;
     }
+    // A NaN from the scene stays one dark pixel: the blur passes would spread it over their window.
+    c = any(isnan(c)) ? float3(0.0, 0.0, 0.0) : min(c, 65504.0);
     lin_out.Store(id.xy, float4(c, sigma));
 }
 
@@ -612,7 +614,7 @@ float3 display_dither(uint2 px)
     return (u1 - u2) * (1.0 / (1023.0 * 255.0));
 }
 
-// Black and white point of the raw development (camera-optics-0018, exposure.rs `develop_stops`):
+// Black and white point of the raw development (camera-optics-0019, exposure.rs `develop_stops`):
 // signal over the metered level, bent in stops, fully at the scene's 1st and 99th percentile,
 // not at all at the metered level.
 // Bent per channel, colour gains chroma with contrast; bent in luminance alone, none. Geometric mean of both.

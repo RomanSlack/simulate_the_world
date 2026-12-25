@@ -84,7 +84,7 @@ pub struct CameraObserver {
     /// For shots to post only; never used in a score against photographs. `None` = the
     /// photo-matched camera, byte-identical to the output before the look existed.
     pub look: Option<Look>,
-    /// Black and white point of the raw development (camera-optics-0018). `NONE` = the bare curve.
+    /// Black and white point of the raw development (camera-optics-0019). `NONE` = the bare curve.
     pub points: DevelopPoints,
 }
 

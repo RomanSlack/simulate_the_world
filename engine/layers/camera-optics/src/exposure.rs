@@ -119,7 +119,7 @@ pub fn highlight_metered(hist: &[u32], average: f64, share: f64) -> f64 {
     average * (share * (HIGHLIGHT_WEIGHT * (p98 / average).log2() - HIGHLIGHT_OFFSET_EV)).exp2()
 }
 
-/// Where a raw converter sets black and white (camera-optics-0018): the scene's 1st and 99th
+/// Where a raw converter sets black and white (camera-optics-0019): the scene's 1st and 99th
 /// percentile are moved outwards towards where they sit in photographs, within
 /// [`DEVELOP_BLACK_MAX`] and [`DEVELOP_WHITE_MAX`]. A scene that has the range already is left alone.
 /// Cameras' own JPEGs do not do this (`tools/scene_contrast.py raws`: slope against scene contrast

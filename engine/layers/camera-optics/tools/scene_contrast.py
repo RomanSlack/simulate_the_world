@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scene contrast before the camera, engine against real raw files, and what cameras do with it (camera-optics-0018).
+"""Scene contrast before the camera, engine against real raw files, and what cameras do with it (camera-optics-0019).
 
     python3 scene_contrast.py raws PAIRS_DIR [PAIRS_DIR ...] [--names FILE]   (pairs from rpu_pairs.py)
     python3 scene_contrast.py meters PAIRS_DIR [PAIRS_DIR ...]

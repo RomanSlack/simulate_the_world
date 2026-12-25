@@ -21,7 +21,7 @@
 //!     `--clean-camera` is the camera for camera-neutral photo scoring, ADR 0035. `--look photo`:
 //!     a photographer's grade for shots to post, never scored)
 //! `--photo-camera` (ADR 0116; default if `VIEWING_CAMERA`) is the signature, `--response camera`,
-//! `--meter light` and `--ev-comp 0.33`; `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
+//! `--meter light` and `--ev-comp 0.33`; both cameras keep `--wb-keep 0.7`, `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
 //! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to AOD 0.050 and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
@@ -828,6 +828,10 @@ impl Run {
         if clean {
             engine.exposure.photo = stw_camera_optics::PhotoCamera::CLEAN;
             engine.exposure.light_meter = false;
+        }
+        // The scoring camera is neutral (ADR 0116); the default camera keeps part of the light's colour.
+        if flag("--clean-camera") {
+            engine.exposure.wb_keep = 0.0;
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--wb-keep").nth(1) {
             engine.exposure.wb_keep = a.parse().expect("--wb-keep <0..1>");
