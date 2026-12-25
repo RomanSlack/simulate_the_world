@@ -151,7 +151,7 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Blind reviews against the base:** vv014, low flight, inside the oak (narrowly) and the sagebrush flat all picked the new version.
 - **Not yet:** vv009's far front still has patches (std over mean 0.21 against 0.10 in the photo; it was 0.27 before the far statistics came from `veg_view` and the openings from ADR 0122). Crowns at vv014's lower edge read as trees: about half the size would fit, which needs a finer lattice. Far conifers among the brush are not drawn. The patch shift is read from the depth buffer on the GPU and from the height grid on the CPU, so a few oak crowns at patch edges exist in only one of them. Shaded slopes: the albedo floor of `shade` darkens them (audit-light).
 
-### 2026-12-24, winter shrubs (swarm lane winter, ADR 0131 Proposed)
+### 2026-12-24, winter shrubs (swarm lane winter, ADR 0309 Proposed)
 
 Oak, maple and chokecherry stand bare near and far; `shrubs.near` is now drawn in snow; sage and rabbitbrush keep their leaves under snow pads. Far bare thickets hide the ground by their twigs' optical depth (`BARE_TAU` 0.52, thinner at the edge). `BARE_CANOPY` is an estimate from measured twigs, tuned by eye.
 

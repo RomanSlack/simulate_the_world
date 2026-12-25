@@ -1,4 +1,4 @@
-# ADR 0131: Winter plants, one snow load and one leafless state
+# ADR 0309: Winter plants, one snow load and one leafless state
 
 **Status:** Proposed
 **Date:** 2026-12-24
