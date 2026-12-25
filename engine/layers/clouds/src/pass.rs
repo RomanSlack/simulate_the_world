@@ -270,6 +270,13 @@ fn shell(cam: DVec3, z: f64) -> ([f32; 4], [f32; 4]) {
     ([(a - r) as f32, (a + r) as f32, s as f32, r as f32], [up.x as f32, up.y as f32, up.z as f32, z as f32])
 }
 
+/// March jitter of frame `index`: the golden-ratio sequence, its fraction taken in f64. In f32
+/// (the shader did it until audit-sky) a session of 360,000 frames has 64 phases left and one
+/// of 2,000,000 has 8, so the marches stop converging and band.
+fn jitter_phase(index: f64) -> f32 {
+    (index * 0.618_033_988_749_894_9).fract() as f32
+}
+
 fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -473,10 +480,10 @@ impl CloudState {
             MarchMode::NoHistory => (2.0, 0.0),
             MarchMode::Temporal => (0.0, 0.0),
         };
-        let jitter_index = match st.mode {
+        let jitter = jitter_phase(match st.mode {
             MarchMode::Reference { sample } => sample as f64,
             _ => self.frames as f64,
-        };
+        });
         let p = &self.params;
         let g = CloudFrameGpu {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
@@ -488,7 +495,7 @@ impl CloudState {
             shell_top_up: stu,
             shell_gnd: sg,
             shell_gnd_up: sgu,
-            cam: [h as f32, d_near as f32, (2.0 * (f.fov_y_rad * 0.5).tan() / mh as f64) as f32, jitter_index as f32],
+            cam: [h as f32, d_near as f32, (2.0 * (f.fov_y_rad * 0.5).tan() / mh as f64) as f32, jitter],
             ctl: [st.alpha, pre_ratio as f32, st.far_steps as f32, st.near_steps as f32],
             light: [st.sun_samples as f32, p.ms_octave_count as f32, smoothstep(10_000.0, 15_000.0, h) as f32, st.refetch_m],
             ms: [p.ms_octaves[0], p.ms_octaves[1], p.ms_octaves[2], p.ice_g],
@@ -916,6 +923,17 @@ mod tests {
     #[test]
     fn uniform_layout_is_std140_sized() {
         assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 25 * 16);
+    }
+
+    #[test]
+    fn jitter_keeps_its_phases_in_long_sessions() {
+        for start in [0u64, 360_000, 2_000_000, 50_000_000] {
+            let mut phases: Vec<f32> = (start..start + 64).map(|k| jitter_phase(k as f64)).collect();
+            phases.sort_by(f32::total_cmp);
+            // 64 golden-ratio steps leave gaps of at most 1.618^2 / 64 of the circle.
+            let gap = phases.windows(2).map(|w| w[1] - w[0]).fold(1.0 - phases[63] + phases[0], f32::max);
+            assert!(gap < 0.042, "from frame {start}: gap {gap}");
+        }
     }
 
     #[test]

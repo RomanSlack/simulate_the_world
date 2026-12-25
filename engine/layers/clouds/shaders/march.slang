@@ -804,7 +804,7 @@ RaySetup ray_setup(uint2 px)
     r.ta = ta;
     r.tb = min(tb, r.t_end);
     // Interleaved gradient noise, golden-ratio step per frame (deterministic).
-    r.j = frac(52.9829189 * frac(0.06711056 * float(px.x) + 0.00583715 * float(px.y)) + 0.61803399 * cf.cam.w);
+    r.j = frac(52.9829189 * frac(0.06711056 * float(px.x) + 0.00583715 * float(px.y)) + cf.cam.w);
     r.cos_s = dot(dir, atmo_frame.sun.xyz);
     r.e_sky_cam = cf.light.z < 1.0 ? sky_irradiance(atmo_frame.up.xyz) : float3(0.0, 0.0, 0.0);
     return r;
@@ -902,7 +902,7 @@ void sky_main(uint3 id: SV_DispatchThreadID)
     uint part = id.x % SKY_PARTS;
     if (i >= SKY_RINGS * SKY_RINGS) return;
     float u = (float(i / SKY_RINGS) + 0.5) / float(SKY_RINGS);
-    float phi = 6.2831853 * ((float(i % SKY_RINGS) + 0.5) / float(SKY_RINGS) + frac(0.61803399 * cf.cam.w));
+    float phi = 6.2831853 * ((float(i % SKY_RINGS) + 0.5) / float(SKY_RINGS) + cf.cam.w);
     float st = sqrt(u);
     float ct = sqrt(1.0 - u);
     float3 dir = normalize(atmo_frame.up.xyz * ct + (atmo_frame.east.xyz * cos(phi) + atmo_frame.north.xyz * sin(phi)) * st);
@@ -911,7 +911,7 @@ void sky_main(uint3 id: SV_DispatchThreadID)
     float ta = iv.x + len * float(part);
     float cos_s = dot(dir, atmo_frame.sun.xyz);
     float3 e_sky_cam = cf.light.z < 1.0 ? sky_irradiance(atmo_frame.up.xyz) : float3(0.0, 0.0, 0.0);
-    float j = frac(0.7548777 * float(id.x) + 0.61803399 * cf.cam.w);
+    float j = frac(0.7548777 * float(id.x) + cf.cam.w);
     Seg s = march_seg(dir, ta, len > 0.0 ? ta + len : ta - 1.0, max(ceil((cf.ctl.z + cf.ctl.w) / float(SKY_PARTS)), 4.0), j, cos_s, e_sky_cam);
     uint base = i * (SKY_PARTS + 1u);
     sky_out[base + part] = float4(s.L, s.T);
