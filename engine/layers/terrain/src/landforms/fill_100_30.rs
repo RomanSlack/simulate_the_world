@@ -171,3 +171,72 @@ pub fn fill(w: &Window, h: &[f32], keep: impl Fn(usize, usize) -> f32, seed: [u3
     } }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const SEED: [u32; 4] = [1, 2, 3, 4];
+    const M: [[f32; 2]; 2] = [[0.0, -16.743], [15.656, 4.113]];
+
+    /// A made hillside: a plane of rise `t` with hashed hills of 150 to 600 m, from the address alone.
+    fn hill(n: usize, i0: u32, j0: u32, t: f32) -> (Window, Vec<f32>) {
+        let w = Window { n, face: 4, i0, j0, metric: M };
+        let h = (0..n * n).map(|c| {
+            let (x, y) = (c % n, c / n);
+            let east = ((i0 + x as u32) as f32 - 200_000.0) * M[0][0] + ((j0 + y as u32) as f32 - 400_000.0) * M[1][0];
+            1500.0 + t * (east + 60.0 * bumps(&w, 15, x, y, SEED) + 160.0 * bumps(&w, 14, x, y, SEED) + 25.0 * bumps(&w, 16, x, y, SEED))
+        }).collect();
+        (w, h)
+    }
+    fn rms(v: impl Iterator<Item = f32>) -> f32 {
+        let (s, n) = v.fold((0.0f64, 0), |(s, n), x| (s + f64::from(x * x), n + 1));
+        (s / f64::from(n)).sqrt() as f32
+    }
+
+    #[test]
+    fn overlapping_windows_agree_bit_for_bit() {
+        let (a, ha) = hill(384, 200_000, 400_000, 0.53);
+        let (b, hb) = hill(400, 200_037, 400_021, 0.53);
+        let (fa, fb) = (fill(&a, &ha, |_, _| 0.0, SEED), fill(&b, &hb, |_, _| 0.0, SEED));
+        let mut seen = 0;
+        for y in GUARD + 21..384 - GUARD { for x in GUARD + 37..384 - GUARD {
+            let v = fa[y * 384 + x];
+            assert_eq!(v.to_bits(), fb[(y - 21) * 400 + x - 37].to_bits(), "cell {x} {y}");
+            seen += usize::from(v != 0.0);
+        } }
+        assert!(seen > 8000, "{seen} cells written");
+    }
+
+    #[test]
+    fn flat_ground_and_measured_ground_stay() {
+        let (w, h) = hill(300, 200_000, 400_000, 0.02);
+        assert!(fill(&w, &h, |_, _| 0.0, SEED).iter().all(|&v| v == 0.0));
+        let (w, h) = hill(300, 200_000, 400_000, 0.53);
+        assert!(fill(&w, &h, |_, _| 1.0, SEED).iter().all(|&v| v == 0.0));
+    }
+
+    /// Cliffs of 60 degrees and more must not feed the cutting until it runs away.
+    #[test]
+    fn steep_ground_stays_bounded() {
+        for t in [1.0, 2.0, 4.0] {
+            let (w, h) = hill(GUARD * 2 + 64, 200_000, 400_000, t);
+            let f = fill(&w, &h, |_, _| 0.0, SEED);
+            let top = f.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+            println!("rise {t}: largest change {top:.1} m");
+            assert!(top < 60.0 * t, "rise {t}: {top} m");
+        }
+    }
+
+    /// The means that coarser pages show: 16 x 16 cells is a level-15 cell, 262 m. GLO-30's own error
+    /// in waves of 300 to 600 m is 1.8 to 2.2 m on 12 to 28 degrees (measured); a quarter of it may move.
+    #[test]
+    fn coarse_means_are_kept() {
+        let (w, h) = hill(GUARD * 2 + 128, 200_000 - 128, 400_000 - 128, 0.53);
+        let f = fill(&w, &h, |_, _| 0.0, SEED);
+        let at = |x: usize, y: usize| f[(y + GUARD) * w.n + x + GUARD];
+        let all = rms((0..128 * 128).map(|c| at(c % 128, c / 128)));
+        let mean = rms((0..64).map(|c| (0..256).map(|k| at(c % 8 * 16 + k % 16, c / 8 * 16 + k / 16)).sum::<f32>() / 256.0));
+        println!("added {all:.2} m RMS, level-15 means {mean:.3} m");
+        assert!(all > 1.0 && all < 8.0 && mean < 0.5, "added {all}, means {mean}");
+    }
+}
