@@ -138,6 +138,26 @@ pub fn decode(w: u32) -> CellValue {
     }
 }
 
+/// Twin of rock.slang's `hash3`.
+fn hash3(a: u32, b: u32, c: u32) -> u32 {
+    let mut h = a.wrapping_mul(0x8da6_b343) ^ b.wrapping_mul(0xd816_3841) ^ c.wrapping_mul(0xcb1a_b31f);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297a_2d39);
+    h ^ (h >> 15)
+}
+
+/// Twin of rock.slang's `value_noise`: in [-1, 1] on the lattice of `level`.
+fn value_noise(key: [u32; 3], level: u32) -> f32 {
+    let sh = 32 - level;
+    let (x, y) = (key[1] >> sh, key[2] >> sh);
+    let t = [key[1], key[2]].map(|v| ((v >> (sh - 8)) & 255) as f32 / 256.0).map(|t| t * t * (3.0 - 2.0 * t));
+    let v = |a: u32, b: u32| (hash3(key[0] | level << 3, x.wrapping_add(a), y.wrapping_add(b)) >> 8) as f32;
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    mix(mix(v(0, 0), v(1, 0), t[0]), mix(v(0, 1), v(1, 1), t[0]), t[1]) / 8_388_607.5 - 1.0
+}
+
 impl RockField {
     /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v21q` (geology-0006: v20 plus
     /// exact per-cell mask counts, masks over the Valley View box, 1 m cliff share off lidar pages).
@@ -273,6 +293,39 @@ impl RockField {
         }
         let s = l.slots[((pj - l.pj0) * l.npi + (pi - l.pi0)) as usize];
         (s != u32::MAX).then(|| self.cells[s as usize * PAGE * PAGE + (cj as usize % PAGE) * PAGE + ci as usize % PAGE])
+    }
+
+    /// Rest class (conifer crowns over rock) and lithology drawn at finest-lattice point (i, j) of
+    /// `level`: the noisy vote of the four cells around it, twin of rock.slang's `rock_cell`.
+    pub fn class_at(&self, level: usize, face: u32, i: u32, j: u32) -> Option<(bool, u8)> {
+        let sh = 32 - level as u32;
+        let own = self.word(level, face, i >> sh, j >> sh)?;
+        let fr = [i, j].map(|v| ((v >> (sh - 8)) & 255) as f32 / 256.0);
+        let b = [(i, fr[0]), (j, fr[1])].map(|(v, f)| (v >> sh) as i64 - (f < 0.5) as i64);
+        let t = fr.map(|f| f + if f < 0.5 { 0.5 } else { -0.5 });
+        let (mut wsum, mut on_rock, mut lith, mut share) = (0.0f32, 0.0f32, [0u8; 4], [0.0f32; 4]);
+        for k in 0..4 {
+            let (x, y) = (k & 1, k >> 1);
+            let w = (if x == 1 { t[0] } else { 1.0 - t[0] }) * (if y == 1 { t[1] } else { 1.0 - t[1] });
+            let (ci, cj) = (b[0] + x as i64, b[1] + y as i64);
+            if ci < 0 || cj < 0 || w <= 0.0 {
+                continue;
+            }
+            if let Some(c) = self.word(level, face, ci as u32, cj as u32).map(decode) {
+                wsum += w;
+                (lith[k], share[k]) = (c.lith, w);
+                on_rock += if c.stand_on_rock { w } else { 0.0 };
+            }
+        }
+        let ragged = 0.30 * value_noise([face, i, j], level as u32) + 0.14 * value_noise([face, i, j], level as u32 + 2);
+        let (mut best, mut id) = (0.0, decode(own).lith);
+        for a in 0..4 {
+            let v = (0..4).filter(|&e| lith[e] == lith[a]).map(|e| share[e]).sum::<f32>() + if lith[a] & 1 != 0 { ragged } else { 0.0 };
+            if share[a] > 0.0 && v > best {
+                (best, id) = (v, lith[a]);
+            }
+        }
+        Some((on_rock + ragged * wsum > 0.5 * wsum, id))
     }
 
     /// Lidar tree cover of cell (ci, cj) at `level` (ADR 0025 decision 7), if measured.

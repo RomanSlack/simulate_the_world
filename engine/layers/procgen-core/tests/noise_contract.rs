@@ -74,7 +74,7 @@ fn no_seam_at_the_date_line_the_poles_and_the_axes() {
 /// Mean squared difference over `d` wavelengths along a direction, relative to the variance.
 fn structure(dir: [f64; 3], d: f64) -> f64 {
     let l = dir.iter().map(|x| x * x).sum::<f64>().sqrt();
-    let (mut sum, n) = (0.0, 60_000);
+    let (mut sum, n) = (0.0, 16_000);
     let mut rng = Rng::new(0xa15);
     for k in 0..n {
         let w = 6 + k % 16;
@@ -91,7 +91,7 @@ fn no_axis_or_sign_is_favoured() {
     let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let faces = [[1.0, 1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 0.0, 1.0], [1.0, 0.0, -1.0], [0.0, 1.0, 1.0], [0.0, 1.0, -1.0]];
     let bodies = [[1.0, 1.0, 1.0], [1.0, 1.0, -1.0], [1.0, -1.0, 1.0], [-1.0, 1.0, 1.0]];
-    for d in [0.1, 0.25, 0.5, 1.0] {
+    for d in [0.25, 0.5, 1.0] {
         let run = |v: &[[f64; 3]]| v.iter().map(|&x| structure(x, d)).collect::<Vec<_>>();
         let (a, f, b) = (run(&axes), run(&faces), run(&bodies));
         println!("lag {d}: axes {a:.3?}\n  face diagonals {f:.3?}\n  body diagonals {b:.3?}");

@@ -150,6 +150,12 @@ fn twins() -> Vec<Twin> {
             tol: 0.0,
         },
         Twin {
+            name: "rock_vote_noise",
+            shader: ("geology/shaders/rock.slang", &["hash3", "value_noise"], "put(value_noise(uint3(s & 7u, a, b), 12u + (c & 7u)));"),
+            cpu: Text("geology/src/lib.rs", &["hash3", "value_noise"], "put(value_noise([s & 7, a, b], 12 + (c & 7)).to_bits());"),
+            tol: 1e-6,
+        },
+        Twin {
             name: "block_shape",
             shader: ("trees-conifer/stand/shaders/shoots.slang", &["hash"], "put(hash(a));"),
             cpu: Text("terrain-micro/src/block_shape.rs", &["hash"], "put(hash(a));"),
@@ -283,7 +289,8 @@ fn source(file: &str, names: &[&str], rust: bool) -> String {
 }
 
 /// Compiles both sides once and returns the words of every twin: (shader, CPU).
-fn run(twins: &[Twin], rows: &[[u32; 4]]) -> Option<Vec<[Vec<u32>; 2]>> {
+/// Works in a folder of its own per `test`, kept in the target folder.
+fn run(test: &str, twins: &[Twin], rows: &[[u32; 4]]) -> Option<Vec<[Vec<u32>; 2]>> {
     let mut cpp = SHIM.to_string();
     let mut rs = String::from("#![allow(dead_code, unused)]\nstatic mut OUT: Vec<u32> = Vec::new();\n#[allow(static_mut_refs)]\nfn put(x: u32) { unsafe { OUT.push(x) } }\n");
     let pcg = source("procgen-core/shaders/procgen.slang", &["pcg3d", "pcg4d", "rand01"], false) + &source("flowers/shaders/flowers.slang", &["hashf"], false);
@@ -313,7 +320,7 @@ fn run(twins: &[Twin], rows: &[[u32; 4]]) -> Option<Vec<[Vec<u32>; 2]>> {
     )
     .unwrap();
 
-    let dir = std::env::temp_dir().join(format!("stw-twins-{}", std::process::id()));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("shader-twins-{test}"));
     std::fs::create_dir_all(&dir).unwrap();
     let bin: Vec<u8> = rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
     std::fs::write(dir.join("rows"), bin).unwrap();
@@ -336,7 +343,6 @@ fn run(twins: &[Twin], rows: &[[u32; 4]]) -> Option<Vec<[Vec<u32>; 2]>> {
         twins.iter().map(|_| { let n = w[at] as usize; at += n + 1; w[at - n..at].to_vec() }).collect()
     };
     let (gpu, cpu) = (read("shader"), read("cpu"));
-    std::fs::remove_dir_all(&dir).ok();
     Some(
         gpu.into_iter()
             .zip(cpu)
@@ -364,8 +370,9 @@ fn difference(t: &Twin, rows: &[[u32; 4]], [g, c]: &[Vec<u32>; 2]) -> Option<Str
 
 #[test]
 fn shared_hashes_give_the_same_bits() {
+    const TEST: &str = "same-bits";
     let (twins, rows) = (twins(), addresses());
-    let Some(words) = run(&twins, &rows) else { return };
+    let Some(words) = run(TEST, &twins, &rows) else { return };
     let bad: Vec<String> = twins.iter().zip(&words).filter_map(|(t, w)| difference(t, &rows, w)).collect();
     println!("{} twins x {} addresses", twins.len(), rows.len());
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
@@ -400,11 +407,12 @@ fn lattices() -> Vec<Twin> {
 /// negative side, and no two cells of a neighbourhood share a hash more often than chance has it.
 #[test]
 fn lattice_hashes_favour_no_direction() {
+    const TEST: &str = "directions";
     const N: u32 = 128;
     let twins = lattices();
     let bases = [[0u32, 0], [-64i32 as u32, -64i32 as u32], [(-1_147_000_000i32) as u32, 1_057_000_000], [2_863_311_530, 1_431_655_765]];
     let rows: Vec<[u32; 4]> = bases.iter().flat_map(|b| (0..N * N).map(|k| [b[0].wrapping_add(k % N), b[1].wrapping_add(k / N), b[0] >> 20, 77])).collect();
-    let Some(words) = run(&twins, &rows) else { return };
+    let Some(words) = run(TEST, &twins, &rows) else { return };
     let mut bad = Vec::new();
     for (t, [w, _]) in twins.iter().zip(&words) {
         let (mut worst, mut twice) = ((0f64, String::new()), 0);
