@@ -590,7 +590,7 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
 {
     // Most soil lies within 15 degrees of the threshold, so a wide spread between blocks bares far
     // more soil than it buries rock: these constants keep the masks' mean share (cover_share.py).
-    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * edge_noise(key) - 2.0;
+    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * qz_w(1.2, fp) * edge_noise(key) - 2.0;
     if (abs(v) > 26.0)
         return v > 0.0 ? 1.0 : 0.0;
     float3x3 N = block_frame();
@@ -613,7 +613,7 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     }
     float cover = smoothstep(-soft, soft, v);
     // loose stones, 0.1 to 0.25 m
-    float share = 0.42 * smoothstep(-9.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
+    float share = 0.42 * smoothstep(-9.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * qz_w(2.4, fp) * value_noise(key, 22u));
     float w02 = qz_w(0.25, fp);
     float stones = share * 0.7;
     if (w02 > 0.0 && share > 0.0)
