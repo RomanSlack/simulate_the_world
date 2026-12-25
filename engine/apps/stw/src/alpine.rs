@@ -204,7 +204,7 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
             trees.extend(alpine::willows(&height, &mix, &wet, lat, lon, r.min(WILLOW_RADIUS_M)));
         }
         all.extend(trees.into_iter().map(|t| stw_trees_broadleaf::pass::ExtTree {
-            base: stw_planet_shape::geodetic_to_ecef(t.lat.to_radians(), t.lon.to_radians(), t.h - 0.05 * t.height_m as f64),
+            base: stw_planet_shape::geodetic_to_ecef(t.lat.to_radians(), t.lon.to_radians(), terrain.height_at(t.lat, t.lon, stw_terrain::STAND_LEVEL).0 - 0.05 * t.height_m as f64),
             archetype: match t.kind {
                 Kind::Spruce => spruce * VARIANTS + t.seed % VARIANTS,
                 Kind::Fir => fir * VARIANTS + t.seed % VARIANTS,

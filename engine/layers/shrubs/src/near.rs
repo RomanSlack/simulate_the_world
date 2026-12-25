@@ -91,6 +91,8 @@ pub struct NearPlacement {
     pub cover: ShrubCover,
     pub field: Arc<CommunityField>,
     pub height: HeightFn,
+    /// The ground a stem stands on. `height` decides which crowns exist, on 2 m means.
+    pub foot: HeightFn,
     forms: Vec<[f32; 4]>,
 }
 
@@ -178,7 +180,7 @@ impl Raster {
 
 impl NearPlacement {
     pub fn new(cover: ShrubCover, field: Arc<CommunityField>, height: HeightFn) -> Self {
-        Self { cover, field, height, forms: forms_table() }
+        Self { cover, field, foot: height.clone(), height, forms: forms_table() }
     }
 
     /// Crowns within `radius` of `centre` (ECEF): base (ECEF), up, height, radius, tint, kind,
@@ -258,6 +260,8 @@ impl NearPlacement {
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
+            let (la, lo, _) = ecef_to_geodetic(base);
+            let base = geodetic_to_ecef(la, lo, (self.foot)(la.to_degrees(), lo.to_degrees()));
             Some((
                 base,
                 NearShrub {

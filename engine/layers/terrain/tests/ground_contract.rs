@@ -98,16 +98,16 @@ const READERS: [Reader; 7] = [
     // apps/stw surface.rs: the eye is 1.7 m up
     Reader { name: "camera", how: How::Point(32), min_cos: 0.0, float_m: 0.05 },
     // trees-broadleaf place.rs: `flare_roots` runs on 1.6 r + 0.16 m below the foot
-    Reader { name: "broadleaf", how: How::Point(STAND_LEVEL), min_cos: 0.7, float_m: 0.10 },
+    Reader { name: "broadleaf", how: How::Point(STAND_LEVEL), min_cos: 0.7, float_m: 0.05 },
     // trees-conifer shoots.rs: the stem starts 0.9 m below the foot
-    Reader { name: "conifer", how: How::Point(STAND_LEVEL), min_cos: 0.6, float_m: 0.10 },
-    // shrubs near.rs `Raster`, near.slang: stems start 0.12 m below the foot
-    Reader { name: "shrub", how: How::Grid { shift: 10, centred: false, level: STAND_LEVEL }, min_cos: 0.7, float_m: 0.12 },
+    Reader { name: "conifer", how: How::Point(STAND_LEVEL), min_cos: 0.6, float_m: 0.05 },
+    // shrubs near.rs `NearPlacement::foot`, near.slang: stems start 0.12 m below the foot
+    Reader { name: "shrub", how: How::Point(STAND_LEVEL), min_cos: 0.7, float_m: 0.05 },
     // grass lib.rs `build_anchor`, flowers place.rs `place`: a foot of thatch or 1.2 cm
     Reader { name: "grass, flower", how: How::Grid { shift: 8, centred: false, level: 26 }, min_cos: 0.79, float_m: 0.05 },
     // terrain-micro talus.rs `settle`: classes up to 0.6 m read level 25, blocks of 5 m level 22
     Reader { name: "stone", how: How::Point(25), min_cos: 0.63, float_m: 0.05 },
-    Reader { name: "block of 5 m", how: How::Point(22), min_cos: 0.69, float_m: 0.25 },
+    Reader { name: "block of 5 m", how: How::Point(22), min_cos: 0.69, float_m: 0.20 },
 ];
 
 struct Floats(Vec<f64>);
@@ -307,7 +307,12 @@ fn one_surface_for_heights_normals_and_page_edges() {
         let (lat, lon) = stw_planet_shape::geodetic_from_normal(up(i, j));
         let (h2, n2) = t.height_at(lat.to_degrees(), lon.to_degrees(), STAND_LEVEL);
         assert!((h - h2).abs() < 1e-3 && n.dot(n2) > 0.999_999, "height_at {h2} and height_at_key {h} differ");
-        // the normal against the surface it belongs to, over 2 x 5 mm
+        // the normal against the surface it belongs to, over 2 x 5 mm; two pages meet with a
+        // rounding step of a fraction of a millimetre, which is no slope
+        let page = |i: u64, j: u64| t.page_for(face, i, j, STAND_LEVEL);
+        if page(i - 2, j - 2) != page(i + 2, j + 2) {
+            continue;
+        }
         let p = |i: u64, j: u64| stw_planet_shape::WGS84.point_from_normal(up(i, j), t.height_at_key(face, i, j, DVec2::ZERO, STAND_LEVEL).0);
         let m = (p(i + 2, j) - p(i - 2, j)).cross(p(i, j + 2) - p(i, j - 2)).normalize();
         assert!(n.dot(m).abs() > 0.9994, "normal off by {:.1} deg", n.dot(m).abs().min(1.0).acos().to_degrees());
@@ -328,21 +333,22 @@ fn one_surface_for_heights_normals_and_page_edges() {
 /// Readers at a fixed level from 21 to 25, or at a level of their own, and why that is right.
 /// Those levels look like the ground but are not the ground that is drawn next to the camera.
 /// Something that stands on the ground reads `STAND_LEVEL` (or 26 and finer) and needs no entry.
-const LISTED: [(&str, &str, &str); 14] = [
-    ("apps/stw/src/alpine.rs", "LEVEL", "landform fields; the islands' trees stand at STAND_LEVEL"),
-    ("apps/stw/src/blocks.rs", "level.max(23)", "opt-in study (STW_BLOCKS), blocks of 2 to 9 m"),
-    ("apps/stw/src/blocks.rs", "23", "opt-in study: lake bank search before micro-relief"),
-    ("apps/stw/src/engine.rs", "22", "tree map suitability, river falls profile"),
-    ("apps/stw/src/engine.rs", "21", "wind shelter and exposure"),
-    ("apps/stw/src/engine.rs", "level", "talus picks its level per size class"),
-    ("apps/stw/src/engine.rs", "v", "materials' plant grid picks 22 and 20 for its two spacings"),
-    ("apps/stw/src/runoff.rs", "24", "runoff works on its own grid"),
-    ("apps/stw/src/snowfall.rs", "level + 2", "bedrock under blowing snow, per band"),
-    ("layers/grass/src/lib.rs", "24", "far field beyond 100 m, normals"),
-    ("layers/grass/src/lib.rs", "NORM_LEVEL", "smooth normals"),
-    ("layers/water-lakes/src/mirror.rs", "level", "what the lake mirrors"),
-    ("layers/water-lakes/src/mirror.rs", "23", "is there water here"),
-    ("layers/wind/src/lib.rs", "b.to_degrees()", "a closure of the caller's"),
+/// The number is how many such calls the file may hold.
+const LISTED: [(&str, &str, usize, &str); 14] = [
+    ("apps/stw/src/alpine.rs", "LEVEL", 3, "landform fields; the islands' trees stand at STAND_LEVEL"),
+    ("apps/stw/src/blocks.rs", "level.max(23)", 1, "opt-in study (STW_BLOCKS), blocks of 2 to 9 m"),
+    ("apps/stw/src/blocks.rs", "23", 3, "opt-in study: lake bank search before micro-relief"),
+    ("apps/stw/src/engine.rs", "22", 2, "where a conifer may grow, river falls profile"),
+    ("apps/stw/src/engine.rs", "21", 2, "wind shelter and exposure"),
+    ("apps/stw/src/engine.rs", "level", 2, "talus per size class; shrubs, which stand at STAND_LEVEL"),
+    ("apps/stw/src/engine.rs", "v", 1, "materials' plant grid picks 22 and 20 for its two spacings"),
+    ("apps/stw/src/runoff.rs", "24", 3, "runoff works on its own grid"),
+    ("apps/stw/src/snowfall.rs", "level + 2", 1, "bedrock under blowing snow, per band"),
+    ("layers/grass/src/lib.rs", "24", 2, "far field beyond 100 m, normals"),
+    ("layers/grass/src/lib.rs", "NORM_LEVEL", 2, "smooth normals"),
+    ("layers/water-lakes/src/mirror.rs", "level", 1, "what the lake mirrors"),
+    ("layers/water-lakes/src/mirror.rs", "23", 1, "is there water here"),
+    ("layers/wind/src/lib.rs", "b.to_degrees()", 1, "a closure of the caller's"),
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -395,17 +401,44 @@ fn the_list_of_levels_is_complete() {
         sources(&root.join(d), &mut files);
     }
     let mut seen = 0;
-    let mut new = Vec::new();
+    let mut found = std::collections::BTreeMap::new();
     for f in files {
         let name = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
         for l in levels(&std::fs::read_to_string(&f).unwrap()) {
             seen += 1;
             let fine = l.ends_with("STAND_LEVEL") || l.ends_with("SURFACE_LEVEL") || l.parse::<u8>().is_ok_and(|v| !(21..=25).contains(&v));
-            if !fine && !LISTED.iter().any(|x| x.0 == name && x.1 == l) {
-                new.push(format!("{name}: level {l}"));
+            if !fine {
+                *found.entry((name.clone(), l)).or_insert(0usize) += 1;
             }
         }
     }
     assert!(seen > 20, "found only {seen} calls: the scan is broken");
+    let allowed = |name: &str, l: &str| LISTED.iter().find(|x| x.0 == name && x.1 == l).map_or(0, |x| x.2);
+    let new: Vec<_> = found.iter().filter(|((f, l), n)| **n > allowed(f, l)).map(|((f, l), n)| format!("{f}: level {l}, {n} calls, {} listed", allowed(f, l))).collect();
     assert!(new.is_empty(), "new readers of terrain heights. If something stands there use stw_terrain::height::STAND_LEVEL, else add it to LISTED with the reason:\n{}", new.join("\n"));
+}
+
+/// What the layers read before 2026-12-25, on the pages in use: the reason for `STAND_LEVEL`.
+#[test]
+#[ignore = "prints a comparison, checks nothing"]
+fn the_old_levels() {
+    let t = Terrain::open_default().expect("terrain pages");
+    let old = |name, how, min_cos| Reader { name, how, min_cos, float_m: 0.0 };
+    let readers = [
+        old("broadleaf old", How::Point(22), 0.7),
+        old("conifer old", How::Grid { shift: 11, centred: true, level: 22 }, 0.6),
+        old("shrub old", How::Grid { shift: 10, centred: false, level: 22 }, 0.7),
+        old("tree new", How::Point(STAND_LEVEL), 0.6),
+        old("block 2.5 m", How::Point(23), 0.69),
+    ];
+    for (site, lat, lon) in [("Olympus", 40.6576f64, -111.773f64), ("Twin Peaks", 40.594, -111.721), ("foothills", 40.66, -111.80)] {
+        let (k, _) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), 32);
+        let pts = points(k.i as u64, k.j as u64, 1 << 18, 600);
+        let fine = pts.iter().filter(|&&(i, j)| t.page_for(k.face, i, j, 32).level == 24).count();
+        println!("{site}: {fine} of {} points on level 24 pages", pts.len());
+        for r in &readers {
+            let f = Floats::of(&t, r, k.face, &pts);
+            println!("{site:11} {:14} n {:3}  float p50 {:+.2}  p95 {:+.2}  max {:+.2}  sunk p5 {:+.2}  min {:+.2} m", r.name, f.0.len(), f.q(0.5), f.q(0.95), f.q(1.0), f.q(0.05), f.q(0.0));
+        }
+    }
 }

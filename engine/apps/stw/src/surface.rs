@@ -28,3 +28,17 @@ impl SurfaceQuery for TerrainSurface {
         Some((h - ground, DistanceSource::Terrain))
     }
 }
+
+/// Puts every tree of a placement on the ground terrain draws. The tree map knows a 4 m grid of
+/// ground, enough to choose a place; a stem between its nodes would float or drown on rock.
+pub fn stand(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>) {
+    let place = x.place.clone();
+    x.place = Arc::new(move |lat, lon, r| {
+        let mut trees = place(lat, lon, r);
+        for t in &mut trees {
+            let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(t.base);
+            t.base = stw_planet_shape::geodetic_to_ecef(la, lo, terrain.height_at(la.to_degrees(), lo.to_degrees(), stw_terrain::STAND_LEVEL).0);
+        }
+        trees
+    });
+}

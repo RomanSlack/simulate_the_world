@@ -1032,7 +1032,7 @@ impl Engine {
             let ground: stw_trees_broadleaf::pass::GroundFn = {
                 let wet = wet_field.clone();
                 Arc::new(move |lat, lon| {
-                    let h = t.height_at(lat, lon, 22).0;
+                    let h = t.height_at(lat, lon, stw_terrain::STAND_LEVEL).0;
                     // No tree stands in the river or in a marsh pool.
                     let water = wet.as_ref().is_some_and(|(f, plane)| {
                         let (e, n) = plane.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h));
@@ -1044,6 +1044,7 @@ impl Engine {
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                crate::surface::stand(&mut x, terrain.clone());
                 if crate::alpine::enabled() {
                     rock = Some(crate::alpine::add_islands(&mut x, terrain.clone(), level.clone()));
                 }
@@ -1067,8 +1068,10 @@ impl Engine {
         let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
-                let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
+                let at = |level: u8| -> stw_shrubs::near::HeightFn { let t = t.clone(); Arc::new(move |lat, lon| t.height_at(lat, lon, level).0) };
+                let mut place = stw_shrubs::near::NearPlacement::new(cover, field.clone(), at(22));
+                place.foot = at(stw_terrain::STAND_LEVEL);
+                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
                 n

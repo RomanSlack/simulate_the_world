@@ -26,6 +26,6 @@ pub mod select;
 pub mod view;
 
 pub use albedo::AlbedoStore;
-pub use height::{HeightSample, Terrain};
+pub use height::{HeightSample, STAND_LEVEL, Terrain};
 pub use pages::{PageKey, PageStore};
 pub use select::{SelectParams, Selected, select};
