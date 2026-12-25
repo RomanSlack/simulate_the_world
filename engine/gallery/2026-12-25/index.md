@@ -1,12 +1,59 @@
 # 2026-12-25
 
+- `shrubs-01-oak-quilt-vv014.jpg`: vv014 lower slopes, before and after: closed oak and maple brush with single crowns. Live engine, L40S. Blind review picked the new one by a wide margin.
+- `shrubs-02-oak-walk-in.jpg`: standing inside a Gambel oak thicket, before and after: stems and single leaves. Live engine, L40S.
+- `shrubs-03-low-flight.jpg`: 120 m over the foothill thickets, before and after. Live engine, L40S. This view costs about 7 times more in the shrub pass than before (shared run, indicative).
+- `shrubs-04-sagebrush-vv009.jpg`: sagebrush and rabbitbrush on the valley floor at vv009, before and after. Live engine, L40S. The band behind the near plants is still wrong.
+- `shrubs-05-snow.jpg`: fresh snow, before and after, as a check that winter did not change. Live engine, L40S.
+- `flowers-01-albion-meadow.jpg`: Albion Basin on 19 July without and with the new wildflower layer (flowers-0002), live engine
+- `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot and scarlet paintbrush on the foothill bench on 15 May, `--no-flowers` against the default
+- `flowers-03-blade-zoom.jpg`: one grass blade from 60 cm to a stoma at 0.12 mm in one continuous zoom (micro-plant-0002), live engine; also `flowers-03-blade-zoom.mp4` (local only)
 - `grass-01-ground.jpg`: live engine, bunchgrass bench at 40.7012, -111.8588, June 25 21 UTC under cloud, pitch -35. Before: swarm base. After: swarm/grass.
 - `grass-02-walk.jpg`: live engine, same place, pitch -14, feet to 285 m.
 - `grass-03-feet.jpg`: live engine, eye at 0.9 m, pitch -50. Before is under cloud, after is in sun without clouds.
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
+- `perf-01-owner-same-picture.jpg`: live engine, owner pose. Left: swarm base. Right: swarm/perf, 6.90 to 6.31 ms GPU on the L40S. Meant to look the same; blind review: tie.
+- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
+- `optics-02-colour-landing-trial.jpg`: Olympus from the valley (vv014, live engine, RTX 4090): photo, start of the night, and a local trial merge of slopes, conifer-a, conifer-b, shrubs and optics (unreviewed at the time). Mean colour of the crop, Lab: photo 59.1 / -0.1 / 1.1, start 53.5 / -1.1 / -3.2, trial 59.1 / -0.5 / -0.1.
+- `gi-01-local-light-mid.jpg`: live engine, crop, before above and after below: sky visibility, one bounce and longer contact shadows between tufts (ADR 0115). Blind critic: after, clearly.
+- `gi-02-local-light-low.jpg`: same, June 26 01:45 UTC, low sun. Blind critic: tie (better depth, straw a little too orange).
+- `gi-03-local-light-owner.jpg`: same, owner pose under a cloud. Blind critic: after, modestly.
+- `terrain-a-02-vv014-blocks.jpg`: Olympus from vv014 before and after rebuilding the cliffs from joint blocks (live engine).
+- `terrain-a-03-air-blocks.jpg`: the same change from the air, west of Olympus (live engine).
+- `terrain-a-04-twin-peaks.jpg`: the same generator on Twin Peaks, from the west (live engine).
+- `valley-floor-02-vv009.jpg`: live engine, vv009 pose, RTX PRO 4500. The floor from a few metres to 15 km: painted noise that smeared at 1 degree (before) against a canopy of sagebrush and bunchgrass marched along the view ray (after, ADR 0103).
+- `valley-floor-03-vv001.jpg`: the same for vv001. Crowns nearer than about 40 m are still round.
+- `valley-floor-04-ownertele.jpg`: owner's place at 12 degrees field of view; only the strip between the grass and the trees changes.
+- `valley-floor-05-olympus-air.jpg`: check that mountain ground is untouched (0.3 % of pixels differ).
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
+- `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
+- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `water-snow-05-creek-glints.jpg`: live engine, L40S, June 25 17 UTC, poses creek, trib and drop of bench/water_set.sh. Before: handover 2 (trib: an intermediate step). After: foam gathers at the stones, sun glints break into sparkles, crisp bank line.
 - `weather-01-canyon-mist.jpg`: live engine, Olympus canyons, June 26 01:00 UTC. Before without weather, after with mist (first version).
 - `weather-02-rain-shafts.jpg`: live engine, storm afternoon over the valley. Before is the same storm sky without local rain, one build earlier.
 - `weather-03-valley-fog.jpg`: live engine, October valley fog and haze at 15:00 UTC. No before image.
 - `weather-04-canyon-mist-final.jpg`: live engine, the kept mist, which settles to a level in the canyons.
+- `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
+- `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
+- `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
+- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
+- `conifer-near-01-stand.jpg`: live engine, inside a dense stand at 40.6319, -111.7228, heading 300, June 26 00:45 UTC. Before: needle cards. After: grown boughs, twigs and single needles (ADR 0106, Proposed). The green ground is not part of this change.
+- `conifer-near-02-bark.jpg`: same place and time, heading 342, 40 degree lens: a Douglas fir trunk at 3 to 4 m, branches at arm's length.
+- `wetland-08-river-from-500m.jpg`: live engine, `--rivers`, 40.6860, -111.9208, eye 500 m, June 25 21 UTC. Before: baked present-day course (`STW_WETLAND=0`). After: the regenerated Jordan with bars, marsh and oxbows.
+- `wetland-09-marsh-low-sun.jpg`: live engine, marsh edge at 40.7746, -111.9312, June 26 01:45 UTC, with and without the wetland layer.
+- `wetland-10-salt-lake-shore.jpg`: live engine, Great Salt Lake margin from 60 m at 40.8202, -112.0513, with and without the wetland layer.
+- `wetland-11-cut-bank.jpg`: live engine, cut bank seen from a bar at 40.6392, -111.9225, with and without the wetland layer.
+- `wetland-12-jordan-bank.jpg`: live engine, standing on a bar of the Jordan at 40.7453, -111.9209, June 25 21 UTC. The before image comes from an earlier merge of the swarm branch.
+- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
+- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
+- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
+- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
+- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
+- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.

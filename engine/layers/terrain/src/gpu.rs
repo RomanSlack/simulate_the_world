@@ -335,8 +335,8 @@ impl TerrainGpu {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
             view_formats: &[], texture_binding_view_dimension: None,
         }));
-        graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
-        graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt));
+        graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING));
+        graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt | wgpu::TextureUsages::TEXTURE_BINDING));
         graph.import_texture(NORMAL, tex("terrain.normal", NORMAL_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC));
         // No albedo until `upload_albedo`: one empty tile (alpha 0 = the neutral stand-in).
         graph.import_texture(ALBEDO, albedo_atlas(gpu, 1));
@@ -793,16 +793,15 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
             face[f as usize * 3 + c] = [col.x, col.y, col.z, 0.0];
         }
     }
-    let (lat, lon) = geodetic_from_normal(cam.pos.normalize());
+    let (lat, lon, h_cam) = stw_planet_shape::ecef_to_geodetic(cam.pos);
     let gn = if geoid::global_grid().is_some() { geoid::geoid_n(lat, lon) } else { 0.0 };
-    let (_, _, h_cam) = stw_planet_shape::ecef_to_geodetic(cam.pos);
     let s = look.sun.normalize().as_vec3();
     DrawUniforms {
         view_proj: vp.to_cols_array_2d(),
         face,
         sun: [s.x, s.y, s.z, look.sun_intensity],
         sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
-        haze: [look.haze_sigma0, look.haze_scale_h, (h_cam - gn) as f32, 0.0],
+        haze: [look.haze_sigma0, look.haze_scale_h, (h_cam - gn) as f32, cam.pos.length() as f32],
         tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
         morph: [0.0; 4],
         eye: [0.0; 4],

@@ -22,13 +22,13 @@ use glam::{DMat3, DMat4, DVec3, DVec4};
 use stw_ecology::CommunityField;
 use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
-use crate::place::{Tree, place};
-use crate::species::{LeafShape, SPECIES};
+use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
+use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
 pub const LEAVES_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/leaves.spv"));
@@ -39,8 +39,8 @@ pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 
 /// Trees are placed within this radius of the anchor.
 pub const RADIUS_M: f64 = 3_000.0;
-/// The first placement (blocking, first frame) covers this radius; the full radius
-/// follows on a thread.
+/// The first placement (blocking, first frame) covers this radius in the live app; the
+/// full radius follows on a thread. Deterministic runs place the full radius at once.
 pub const FIRST_RADIUS_M: f64 = 800.0;
 /// Deterministic mode: a background placement is applied exactly this many frames after
 /// it starts (waiting for it then if it is late), so what is drawn at a frame does not
@@ -80,7 +80,7 @@ struct FrameU {
     sky_w: [f32; 4],
     misc: [f32; 4],
     plant_snow: [f32; 4],
-    crown_gust: [[f32; 4]; 2],
+    wind_field: stw_wind::FieldRows,
     leaf: [f32; 4],
 }
 
@@ -143,10 +143,10 @@ pub struct TreeFrameInput {
     pub leaf_off: bool,
     /// Intercepted load, east and north wind (m/s), thaw fraction.
     pub plant_snow: [f32; 4],
-    /// Filtered wind response (east and north m/s, proposed ADR 0074).
-    pub wind_response: [f32; 2],
-    /// Phase and gain of the travelling canopy gust (ADR 0076).
-    pub crown_gust: [[f32; 4]; 2],
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
+    /// Day of year of the world date, for the leaf season of clonal species (ADR 0113).
+    pub doy: f32,
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
 }
@@ -195,6 +195,22 @@ pub struct ExtTree {
     /// [`ExtraTrees::fade_m`]'s outer distance to 1 at its inner one (the stand draws the
     /// rest, ADR 0026 decision 3). Negative: always drawn.
     pub fade_u: f32,
+}
+
+/// An extra tree of the current frame, for the layer that draws its foliage itself.
+#[derive(Clone, Copy, Debug)]
+pub struct ExtInst {
+    /// Stem base relative to the camera (anchor ENU, m).
+    pub rel: [f32; 3],
+    pub scale: f32,
+    /// Cosine and sine of the yaw.
+    pub rot: [f32; 2],
+    pub seed: u32,
+    /// Index into [`ExtraTrees::archetypes`].
+    pub arch: u32,
+    pub visible: bool,
+    /// Inside the sun map.
+    pub casts: bool,
 }
 
 /// Extra placement: (lat deg, lon deg, radius m) to the trees within that radius.
@@ -246,7 +262,7 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
     });
     let extra = ext.iter().map(|t| {
         let p = et * (t.base - anchor);
-        let arch = ext_base + t.archetype;
+        let arch = ext_base.wrapping_add(t.archetype); // a wrapped index is one of our own crowns
         let scale = t.height_m / lib[arch as usize].height_m;
         (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
     });
@@ -265,6 +281,8 @@ struct Range {
 enum Kind {
     Bark,
     Leaves,
+    /// Every leaf of a near tree, with cut outlines (alpha test).
+    NearLeaves,
     Cards,
 }
 
@@ -276,6 +294,8 @@ struct Draw {
 }
 
 struct State {
+    /// Species left to another layer.
+    left: Option<u8>,
     roots: [[f32; 4]; 16],
     collars: Vec<Vec<[f32; 3]>>, // local x, y and radius per stem at soil height
     canopy: Vec<canopy::Patch>,
@@ -294,6 +314,8 @@ struct State {
     pending: Option<mpsc::Receiver<PlacementResult>>,
     /// Extra placement (ADR 0026), its radius, and the first extra archetype in `lib`.
     extra_place: Option<(ExtraPlaceFn, f64)>,
+    /// Lake levels for the willow belts ([`crate::shore`]).
+    lakes: Option<crate::shore::LakeLevelFn>,
     extra_applied: Option<ExtAppliedFn>,
     fade_m: [f64; 2],
     ext_base: u32,
@@ -312,6 +334,8 @@ struct State {
     field: Arc<CommunityField>,
     ground: GroundFn,
     draws: Vec<Draw>,
+    /// The extra trees of this frame.
+    extra: Vec<ExtInst>,
     pub drawn: [usize; LODS],
     pub placed_count: usize,
     /// The placed set covers `RADIUS_M` (not only `FIRST_RADIUS_M`).
@@ -336,8 +360,11 @@ struct Shadow {
 // Orthographic reversed Z. Snap the light-space origin to whole texels.
 fn sun_matrix(camera: DVec3, sun: DVec3) -> DMat4 {
     let right = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();
+    // Snap to texels from a point near the camera. From the Earth's centre one second of the
+    // sun's turn is 460 m, which would shift every shadow edge at random each frame.
+    let near = camera - (camera / 64.0).round() * 64.0;
     let axis = |v: DVec3| {
-        let q = camera.dot(v) * 4.0;
+        let q = near.dot(v) * 4.0;
         (v / 256.0).extend((q - q.round()) * 2.0 / SHADOW_N as f64)
     };
     DMat4::from_cols(axis(right), axis(sun.cross(right)), (sun / 1024.0).extend(0.5), DVec4::W).transpose()
@@ -348,6 +375,7 @@ struct Shared {
     bark_pipe: wgpu::RenderPipeline,
     leaf_pipe: wgpu::RenderPipeline,
     leaves_pipe: wgpu::RenderPipeline,
+    near_pipe: wgpu::RenderPipeline,
     leaves: wgpu::Buffer,
     leaf_archs: wgpu::Buffer,
     leaf_specs: wgpu::Buffer,
@@ -376,8 +404,21 @@ pub struct TreeStats {
     pub drawn: [usize; LODS],
 }
 
+/// Twin of `dead_stem` in shaders/aspen.slang: these stems get no leaves.
+fn dead_stem(seed: u32, scale: f32) -> bool {
+    let hash = |x: u32, y: u32| {
+        let mut h = x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ 0xdead;
+        h ^= h >> 16;
+        h = h.wrapping_mul(0x7feb_352d);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x846c_a68b);
+        h ^ h >> 16
+    };
+    scale > 0.5 && hash(seed, 2) % 607 < hash(seed & 0xffff, 1) & 0xff
+}
+
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>, shadow: bool) -> wgpu::RenderPipeline {
-    let pulled = fs == "leaves_fs";
+    let pulled = fs.starts_with("leaves");
     let vattrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
     let iattrs = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x2, 6 => Uint32, 7 => Uint32];
     let mesh = Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &vattrs });
@@ -405,7 +446,10 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
             module,
             entry_point: Some(fs),
             compilation_options: Default::default(),
-            targets: if shadow { &[] } else { &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] },
+            targets: if shadow { &[] } else { &[
+                Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+            ] },
         }),
         multiview_mask: None,
         cache: None,
@@ -608,6 +652,7 @@ impl TreesBroadleaf {
         let leaf_idx = buf("trees_broadleaf.leaf_indices", bytemuck::cast_slice(&leaf_idx), wgpu::BufferUsages::INDEX);
         let leaves_module = gpu.shader_module("trees_broadleaf.leaves", LEAVES_SPIRV);
         let leaves_pipe = pipeline(gpu, &leaves_module, "leaves_fs", None, false);
+        let near_pipe = pipeline(gpu, &leaves_module, "leaves_near_fs", None, false);
         let frame = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("trees_broadleaf.frame"),
             size: std::mem::size_of::<FrameU>() as u64,
@@ -641,7 +686,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -661,12 +706,17 @@ impl TreesBroadleaf {
                 leaf: pipeline(gpu, &module, "leaf_fs", None, true),
             }
         });
-        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, leaves, leaf_archs, leaf_specs, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, state });
+        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, near_pipe, leaves, leaf_archs, leaf_specs, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, state });
         if shared.shadow.is_some() {
             graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: true, bind: None }));
         }
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: false, bind: None }));
         TreesBroadleaf { shared }
+    }
+
+    /// A species another layer draws (Gambel oak, `shrubs`, ADR 0095): not placed here.
+    pub fn leave(&self, species: u8) {
+        self.shared.state.borrow_mut().left = Some(species);
     }
 
     /// Off: apply background placements as soon as they are ready (windowed app, never
@@ -677,6 +727,11 @@ impl TreesBroadleaf {
 
     pub fn sun_projection(&self, camera: DVec3, sun: DVec3) -> DMat4 {
         self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, sun))
+    }
+
+    /// Willow belts along these lakes, from the next placement on.
+    pub fn set_lakes(&self, level: crate::shore::LakeLevelFn) {
+        self.shared.state.borrow_mut().lakes = Some(level);
     }
 
     /// Reads `FAR_SHADOW` (`shaders/far_shadow_read.slang`): camera-relative ECEF to its map
@@ -692,6 +747,12 @@ impl TreesBroadleaf {
     pub fn stats(&self) -> TreeStats {
         let s = self.shared.state.borrow();
         TreeStats { placed: s.placed_count, drawn: s.drawn }
+    }
+
+    /// Calls `f` with the anchor's ENU axes and the extra trees of the frame just set.
+    pub fn with_extra<T>(&self, f: impl FnOnce(DMat3, &[ExtInst]) -> T) -> Option<T> {
+        let s = self.shared.state.borrow();
+        s.placed.as_ref().map(|p| f(p.enu, &s.extra))
     }
 
     /// Nearby ground contacts after set_frame, camera-relative ECEF
@@ -734,29 +795,42 @@ impl TreesBroadleaf {
             let field = st.field.clone();
             let ground = st.ground.clone();
             let first = st.placed.is_none();
-            let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
+            // Deterministic runs place everything on the first frame: they would wait for
+            // the thread anyway, and that wait (0.3 to 10 s) was the tenth frame.
+            let near_only = first && !st.deterministic;
+            let radius = if near_only { FIRST_RADIUS_M } else { RADIUS_M };
             // A measured replay supplies its own stems. Do not also place
             // the independent ecology sample over the same flight.
             let measured = !st.canopy.is_empty();
             let extra = st.extra_place.clone();
+            let lakes = st.lakes.clone();
+            let left = st.left;
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
-                let trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
+                let mut trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
+                trees.retain(|t| Some(t.species) != left);
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
+                let mut trees = trees;
+                if let Some(level) = lakes {
+                    let t1 = std::time::Instant::now();
+                    let w = crate::shore::willows(lat, lon, radius, &g, &level);
+                    eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
+                    trees.extend(w);
+                }
                 (lat.to_radians(), lon.to_radians(), trees, ext)
             };
             if first {
                 let (la, lo, trees, ext) = run();
                 if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
-                    f(la.to_degrees(), lo.to_degrees(), r.min(FIRST_RADIUS_M), &ext);
+                    f(la.to_degrees(), lo.to_degrees(), r.min(radius), &ext);
                 }
                 st.placed_count = trees.len() + ext.len();
                 st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
                 st.replaced = true;
                 st.placed_cell = cell;
-                st.full = false;
+                st.full = !near_only;
             } else {
                 let (tx, rx) = mpsc::channel();
                 std::thread::spawn(move || {
@@ -769,6 +843,7 @@ impl TreesBroadleaf {
             }
         }
         let Some(p) = &st.placed else { return };
+        st.extra.clear();
 
         // Frustum side planes from the camera-relative view-projection (Gribb-Hartmann).
         let m = f.view_proj;
@@ -787,7 +862,9 @@ impl TreesBroadleaf {
         }
         // Casters outside the frustum use the same fixed sun geometry.
         // Do not also submit their camera LOD to the visible pass.
-        const BUCKETS: usize = LODS + 1;
+        // Visible trees outside the sun map (nearly all of them from the air) go in their own
+        // buckets, so the sun pass does not transform and clip them (ADR 0111).
+        const BUCKETS: usize = 2 * LODS + 1;
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
         // This layer's leaves: camera draws and sun map draws, by leaf count.
         let own = st.leaves.len();
@@ -796,7 +873,12 @@ impl TreesBroadleaf {
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
         let in_shadow = |pos: DVec3, r: f64| {
             let uv = sun_clip * pos.extend(1.0);
-            self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+            // The map is read at visible points only (app.slang direct_visibility): a caster
+            // counts if its sphere, swept down the sun ray through the map's 1024 m of depth,
+            // can reach the frustum (ADR 0111).
+            self.shared.shadow.is_some()
+                && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+                && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
@@ -809,6 +891,18 @@ impl TreesBroadleaf {
                     continue;
                 }
             }
+            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer stems, each wider, at the same cover.
+            let mut rot = rot;
+            if a.species == QUAKING_ASPEN {
+                let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
+                if u >= keep {
+                    continue;
+                }
+                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full width.
+                let near = (CLONE_THIN_M / rel.length().max(1.0)) as f32;
+                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
+                rot = rot.map(|v| v * wide);
+            }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
             // Horizontal scale of measured crowns. Their bases, height
@@ -820,7 +914,8 @@ impl TreesBroadleaf {
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
             let visible = in_view(ecef, r);
-            if !visible && !in_shadow(ecef, r) {
+            let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
+            if !visible && !casts {
                 continue;
             }
             let d = centre.length().max(1e-3);
@@ -828,8 +923,12 @@ impl TreesBroadleaf {
             if px < MIN_PX {
                 continue;
             }
+            if arch >= st.ext_base {
+                let rel = [rel.x as f32, rel.y as f32, rel.z as f32];
+                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r) });
+            }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
-            if (arch as usize) < own && !f.leaf_off {
+            if (arch as usize) < own && !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale)) {
                 let n = st.leaves[arch as usize].1 as f32;
                 let full = n * scale.min(1.0).powi(2);
                 // The shader's count, with a margin for rounding.
@@ -839,14 +938,16 @@ impl TreesBroadleaf {
                 };
                 let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
-                    leafy[first + level(LEAVES_PER_PX2 * (px * px) as f32)].push(inst);
+                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
+                    let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
+                    leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
                 }
-                if in_shadow(ecef, r) {
+                if casts {
                     let blade = SPECIES[a.species as usize].blade_m;
                     leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
                 }
             }
-            let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
+            let lod = if !visible { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
             buckets[arch as usize * BUCKETS + lod].push(inst);
         }
         let mut roots = Vec::new();
@@ -861,7 +962,7 @@ impl TreesBroadleaf {
             }
             let (arch, lod) = (b / BUCKETS, b % BUCKETS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            if lod < LODS { st.drawn[lod] += list.len(); }
+            if lod < 2 * LODS { st.drawn[lod % LODS] += list.len(); }
             for i in list {
                 let [x, y, z, scale] = i.pos;
                 let base = DVec3::new(x as f64, y as f64, z as f64);
@@ -882,11 +983,15 @@ impl TreesBroadleaf {
                     }
                 }
             }
+            // The extra trees' own layer draws them from [`TreesBroadleaf::with_extra`].
+            if arch as u32 >= st.ext_base {
+                continue;
+            }
             all.extend_from_slice(list);
-            let r = if lod < LODS { st.ranges[arch][lod] } else { [Range::default(); 2] };
+            let r = if lod < 2 * LODS { st.ranges[arch][lod % LODS] } else { [Range::default(); 2] };
             // The sun map covers a fixed 25 cm per texel. A camera zoom must
             // not swap out all the branches and holes casting each shadow.
-            let caster = st.ranges[arch][if arch < own { 2 } else { 1 }];
+            let caster = if lod >= LODS { st.ranges[arch][if arch < own { 2 } else { 1 }] } else { [Range::default(); 2] };
             st.draws.push(Draw { kind: Kind::Bark, range: r[0], caster: caster[0], instances: inst.clone() });
             if arch >= own {
                 st.draws.push(Draw { kind: Kind::Cards, range: r[1], caster: caster[1], instances: inst });
@@ -904,7 +1009,8 @@ impl TreesBroadleaf {
             let (range, caster) = if casts { (none, range) } else { (range, none) };
             let instances = all.len() as u32..(all.len() + list.len()) as u32;
             all.extend_from_slice(list);
-            st.draws.push(Draw { kind: Kind::Leaves, range, caster, instances });
+            let kind = if casts || level > 0 { Kind::Leaves } else { Kind::NearLeaves };
+            st.draws.push(Draw { kind, range, caster, instances });
         }
         roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
         // Fade against the first omitted stem so selection changes do not pop.
@@ -918,7 +1024,7 @@ impl TreesBroadleaf {
             let patch = &st.canopy[index];
             let pos = patch.center - f.camera_ecef;
             let visible = in_view(pos, patch.radius);
-            let casts = in_shadow(pos, patch.radius);
+            let casts = in_shadow(pos, patch.radius + 3.0);
             if pos.length() > 3200.0 + patch.radius || !(visible || casts) {
                 continue;
             }
@@ -950,8 +1056,8 @@ impl TreesBroadleaf {
         let sun = p.enu.transpose() * f.sun_dir;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            enu_e: v4(p.enu.x_axis, f.wind_response[0]),
-            enu_n: v4(p.enu.y_axis, f.wind_response[1]),
+            enu_e: v4(p.enu.x_axis, 0.),
+            enu_n: v4(p.enu.y_axis, 0.),
             enu_u: v4(p.enu.z_axis, 0.),
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
@@ -964,8 +1070,8 @@ impl TreesBroadleaf {
             // w: broadleaf species are bare.
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.leaf_off as u32 as f32],
             plant_snow: f.plant_snow,
-            crown_gust: f.crown_gust,
-            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, 0.0],
+            wind_field: f.wind_field,
+            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, f.doy],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {
@@ -983,10 +1089,10 @@ impl TreesBroadleaf {
 struct TreePass {
     shadow: bool,
     shared: Rc<Shared>,
-    bind: Option<[wgpu::BindGroup; 3]>,
+    bind: Option<[wgpu::BindGroup; 4]>,
 }
 
-const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }];
+const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }, ColorTarget { id: MOTION, clear: None }];
 
 impl Pass for TreePass {
     fn desc(&self) -> PassDesc {
@@ -1005,18 +1111,18 @@ impl Pass for TreePass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        let (bark, leaves, cards, frame) = if self.shadow {
+        let (bark, leaves, near, cards, frame) = if self.shadow {
             let sun = sh.shadow.as_ref().unwrap();
-            (&sun.bark, &sun.leaves, &sun.leaf, &sun.frame)
+            (&sun.bark, &sun.leaves, &sun.leaves, &sun.leaf, &sun.frame)
         } else {
-            (&sh.bark_pipe, &sh.leaves_pipe, &sh.leaf_pipe, &sh.frame)
+            (&sh.bark_pipe, &sh.leaves_pipe, &sh.near_pipe, &sh.leaf_pipe, &sh.frame)
         };
         if self.bind.is_none() {
             let mk = |p: &wgpu::RenderPipeline, buffers: &[&wgpu::Buffer]| {
                 let entries: Vec<_> = buffers.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &p.get_bind_group_layout(0), entries: &entries })
             };
-            self.bind = Some([mk(bark, &[frame, &sh.archs, &sh.specs]), mk(leaves, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves]), mk(cards, &[frame, &sh.archs, &sh.specs])]);
+            self.bind = Some([mk(bark, &[frame, &sh.archs, &sh.specs]), mk(leaves, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves]), mk(near, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves]), mk(cards, &[frame, &sh.archs, &sh.specs])]);
         }
         let st = sh.state.borrow();
         let binds = self.bind.as_ref().unwrap();
@@ -1033,6 +1139,7 @@ impl Pass for TreePass {
                 let (pipe, idx) = match d.kind {
                     Kind::Bark => (bark, &sh.ibuf),
                     Kind::Leaves => (leaves, &sh.leaf_idx),
+                    Kind::NearLeaves => (near, &sh.leaf_idx),
                     Kind::Cards => (cards, &sh.ibuf),
                 };
                 e.set_pipeline(pipe);

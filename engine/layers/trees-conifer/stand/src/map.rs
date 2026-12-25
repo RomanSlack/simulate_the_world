@@ -34,7 +34,7 @@ pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
 /// Tree cover inside a fully stocked band.
-const BAND_COVER: f32 = 0.44;
+const BAND_COVER: f32 = 0.37;
 /// Share of the cells of a fully stocked band that hold a tree.
 const BAND_FILL: f32 = 0.97;
 /// Tallest tree the map stores (m).
@@ -264,7 +264,12 @@ impl NearPlacement {
             return None;
         }
         let (la, lo) = geodetic_from_normal(normal);
-        let noise = self.noise(geodetic_to_ecef(la, lo, ground as f64));
+        let here = geodetic_to_ecef(la, lo, ground as f64);
+        // Trees on rock stay: the shrubs skip those cells (shrubs.slang, `stand_on_rock`).
+        if !on_rock && self.taken.as_ref().is_some_and(|f| f(here)) {
+            return None;
+        }
+        let noise = self.noise(here);
         let suit = (0.8 * conc(7, 2.5) + 0.7 * conc(24, 9.0) + 0.35 * conc(2, 0.5) + 0.45 * ledge + 0.45 * pocket + 0.4 * shade + 0.75 * noise[0]) / 1.35 - steep;
         let cut = phi_inv(1.0 - (cover / BAND_COVER).min(0.97));
         // Cracks and pockets of the bare face between the bands: single small trees.
@@ -283,12 +288,21 @@ impl NearPlacement {
         let u = unit(h2[2]);
         let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
-        // Species: spruce-fir high up, Douglas fir and white fir below, in patches.
-        let high = if needle { group > 0.5 } else { ground > 2_700.0 };
-        let second = 0.5 + 0.22 * noise[1] > unit(h[1]);
-        // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly.
-        let dead = unit(h2[1].rotate_left(13)) < 0.015 + 0.2 * smoothstep(1.1, 1.9, noise[1]);
+        // Species (FIA, Wasatch counties, 195 plots): subalpine fir leads the conifers from about
+        // 2,400 m and outnumbers spruce over two to one; Douglas fir and white fir share the
+        // slopes below, all in patches.
+        let high = if needle { group > 0.5 } else { ground + 120.0 * noise[1] > 2_400.0 };
+        let second = if high { 0.28 } else { 0.5 } + 0.22 * noise[1] > unit(h[1]);
+        // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly. Of the
+        // stems over 12.7 cm the same plots count 22% dead for subalpine fir, 38% for spruce, 14%
+        // for Douglas fir and 20% for white fir; the young trees are nearly all alive.
+        let (single, patch) = if high { (0.12, 0.40) } else { (0.08, 0.28) };
+        let dead = unit(h2[1].rotate_left(13)) < (single + patch * smoothstep(0.3, 1.6, noise[1])) * smoothstep(3.0, 9.0, height_m);
         let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
+        // A quarter of the dead firs have lost their top (10 / 50 / 90% of the height left: 0.15,
+        // 0.4, 0.8).
+        let broken = dead && unit(h2[0].rotate_left(17)) < 0.24;
+        let height_m = if broken { (height_m * (0.12 + 0.75 * unit(h2[1].rotate_left(21)).powf(1.4))).max(1.8) } else { height_m };
         // bushy while short, broad at the bands' edges, slim inside
         let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
         let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
@@ -450,6 +464,7 @@ mod tests {
             }),
             albedo: Arc::new(|_| None),
             rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
+            taken: None,
         };
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
             p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()

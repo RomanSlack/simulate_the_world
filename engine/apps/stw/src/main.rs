@@ -94,6 +94,7 @@ struct Args {
     clock_rate: f64,
     time_lapse: Option<TimeLapse>,
     orbit_ev: Option<f64>,
+    exif: bool,
     hud: bool,
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
     shutter_max_s: Option<f64>,
@@ -156,6 +157,9 @@ struct Args {
     stand: Option<(f64, f64, f64, f64)>,
     /// Vertical field of view, degrees (default: the path's; 40 with `--stand`).
     fov_deg: Option<f64>,
+    /// `--blade-zoom D0[,D1,SECONDS]`: look at one grass blade from D0 metres and zoom to D1
+    /// (micro-plant-0002, with `--stand`).
+    blade_zoom: Option<stw_micro_plant::Zoom>,
     eye_m: f64,
     /// Window: replay this input script (`script.rs`) instead of the keyboard and mouse.
     input_script: Option<PathBuf>,
@@ -218,17 +222,18 @@ fn repeated_flag(a: &[String]) -> Option<&str> {
 }
 
 /// The first flag nothing reads: a typo, or a flag of another branch. It would change nothing,
-/// so an A/B with it compares two equal images. Known flags are the quoted `--name`s of this
-/// file, the only one that reads the command line, so a new flag needs no second list.
+/// so an A/B with it compares two equal images. Known flags are the quoted `--name`s of the
+/// files that read the command line, so a new flag needs no second list.
 fn unknown_flag(a: &[String]) -> Option<&str> {
-    let known: Vec<&str> = include_str!("main.rs").split('"').filter(|x| x.starts_with("--") && !x.contains(' ')).collect();
+    let read_in = concat!(include_str!("main.rs"), "\"", include_str!("engine.rs"));
+    let known: Vec<&str> = read_in.split('"').filter(|x| x.starts_with("--") && !x.contains(' ')).collect();
     a.iter().skip(1).map(String::as_str).find(|x| x.starts_with("--") && !known.contains(x))
 }
 
 /// A flag that only acts together with another one that is missing.
 fn idle_flag(a: &[String]) -> Option<(&'static str, &'static str)> {
     let has = |f: &str| a.iter().any(|x| x == f);
-    [("--at", "--date"), ("--look-wb", "--look")].into_iter().find(|&(f, needs)| has(f) && !has(needs))
+    [("--at", "--date"), ("--look-wb", "--look"), ("--eye", "--stand")].into_iter().find(|&(f, needs)| has(f) && !has(needs))
 }
 
 /// The clock rate without `--clock-rate`: real time in a window, so the owner sees water and
@@ -305,6 +310,7 @@ fn parse_args() -> Args {
             assert!(end > start && seconds.is_finite() && seconds > 0.0);
             TimeLapse { start, end, seconds }
         }),
+        exif: has("--exif"),
         orbit_ev: val("--orbit-ev").map(|ev| {
             assert!(!has("--exif"), "--orbit-ev needs auto exposure below orbit");
             ev.parse().expect("--orbit-ev EV100")
@@ -371,6 +377,7 @@ fn parse_args() -> Args {
             assert!(v.len() == 3 || v.len() == 4, "--stand LAT,LON,HEADING[,PITCH]");
             (v[0], v[1], v[2], v.get(3).copied().unwrap_or(-1.0))
         }),
+        blade_zoom: val("--blade-zoom").map(|s| stw_micro_plant::Zoom::parse(&s).unwrap_or_else(|e| panic!("{e}"))),
         fov_deg: val("--fov").map(|s| s.parse().expect("--fov degrees")),
         eye_m: val("--eye").map_or(camera::EYE_M, |s| s.parse().expect("--eye metres")),
         input_script: val("--input-script").map(PathBuf::from),
@@ -432,6 +439,26 @@ fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &Terrai
     );
     let planet = stw_flight_camera::planet::by_name("wgs84").expect("wgs84");
     PathFile::parse_with_planet(&text, planet).expect("stand path")
+}
+
+/// `--stops "lat,lon,heading,pitch,eye,fov;..."` (with `--stand`, which sets the world and the
+/// profile): several still poses in one run, so a review set loads the world once. Stop k is
+/// held around path frame 1000 k + 500 (`--shots 500,1500,...`).
+fn stops_path(stops: &str, surface: &TerrainSurface) -> PathFile {
+    use stw_flight_camera::SurfaceQuery;
+    let mut text = "format = \"stw.path/1\"\nname = \"stops\"\nplanet = \"wgs84\"\ndescription = \"still poses\"\n\n[[segment]]\nkind = \"fly\"\nname = \"stops\"\n\n".to_string();
+    for (k, s) in stops.split(';').enumerate() {
+        let v: Vec<f64> = s.split(',').map(|x| x.trim().parse().expect("--stops numbers")).collect();
+        let &[lat, lon, heading, pitch, eye, fov] = v.as_slice() else { panic!("--stops lat,lon,heading,pitch,eye,fov;...") };
+        let h = eye - surface.distance(stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0)).expect("terrain height").0;
+        eprintln!("stw: stop {k} at {lat:.5}, {lon:.5}: eye {h:.2} m");
+        // four equal keys: the camera is at rest between the middle two
+        for t in [0, 3, 6, 9] {
+            text += &format!("[[segment.key]]\nt = {}.0\nposition = [{lat}, {lon}, {h}]\nheading_deg = {heading}\npitch_deg = {pitch}\nroll_deg = 0.0\nfov_y_deg = {fov}\n\n", 10 * k + t);
+        }
+    }
+    let planet = stw_flight_camera::planet::by_name("wgs84").expect("wgs84");
+    PathFile::parse_with_planet(&text, planet).expect("stops path")
 }
 
 /// Live start at a standpoint: from the still path into the interactive camera, on foot
@@ -669,6 +696,8 @@ impl Run {
             trees: args.trees,
             grass: args.grass,
             shrubs: args.shrubs,
+            flowers: args.grass && !std::env::args().any(|a| a == "--no-flowers"),
+            micro_plant: args.blade_zoom.and(args.stand).map(|s| stw_planet_shape::geodetic_to_ecef(s.0.to_radians(), s.1.to_radians(), 0.0)),
             forest: args.forest.unwrap_or(args.stand.is_some()),
             sky_horizon: args.sky_vis,
             // ADR 0024: on in the Valley View profile, live and headless alike, so stills match
@@ -696,6 +725,9 @@ impl Run {
         }
         if let Some(f) = &mut engine.forest {
             f.deterministic = !args.live(); // same rule as trees
+        }
+        if let Some(f) = &engine.flowers {
+            f.set_deterministic(!args.live());
         }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
@@ -815,7 +847,9 @@ impl Run {
         let season = season_key(&args, world);
         let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
+        let stops = std::env::args().skip_while(|a| a != "--stops").nth(1);
         let path = match args.stand {
+            Some(_) if stops.is_some() => stops_path(&stops.unwrap(), &surface),
             Some(mut st) => {
                 let mut eye = args.eye_m;
                 if args.plane {
@@ -839,7 +873,7 @@ impl Run {
         // Settle the first view before playback or a live walk. Both start
         // at the first path pose, before input advances the camera. Keep the path,
         // world and presentation clocks stationary during loading.
-        if (ctl.realtime || args.record.is_some()) && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
+        if (ctl.realtime || args.record.is_some() || std::env::var_os("STW_MOTION_DUMP").is_some()) && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
             let start = Instant::now();
             let (w, h) = args.size;
             let target = glue::texture(gpu, "stw.preload", w, h, target_format, wgpu::TextureUsages::RENDER_ATTACHMENT);
@@ -956,14 +990,12 @@ impl Run {
             let pre = job.join().expect("season loader");
             if key == season_key(&self.args, self.clock.utc()) {
                 let t0 = Instant::now();
-                let overlay = self.engine.overlay_on.get();
                 // the old engine is dropped after the new one exists: peak memory is two engines
                 match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
                     Ok((mut engine, terrain)) => {
                         engine.set_utc(self.clock.utc()).ok();
-                        engine.weather = self.engine.weather;
+                        engine.carry_on(&mut self.engine);
                         self.engine = engine;
-                        self.engine.overlay_on.set(overlay);
                         self.surface = TerrainSurface(terrain);
                     }
                     // e.g. no snow field for the new date: keep drawing the old data
@@ -1073,7 +1105,14 @@ impl Run {
             self.creative_hint_until = self.t_last + 1.5;
         }
         let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
-        let Some((cs, sim_dt)) = next else { return false };
+        let Some((mut cs, sim_dt)) = next else { return false };
+        if let (Some(z), Some(m)) = (self.args.blade_zoom, &self.engine.micro_plant) {
+            use stw_flight_camera::SurfaceQuery;
+            let d = z.distance(cs.frame_index as f64 * 0.01);
+            (cs.position, cs.orientation) = m.blade.view(d);
+            cs.near_m = stw_core_coords::near_plane(d);
+            cs.d_raw_m = self.surface.distance(cs.position).map_or(d, |h| h.0);
+        }
         self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
         if let Some(log) = self.pose_log.as_mut()
             && !self.dt_zero
@@ -1097,8 +1136,8 @@ impl Run {
                 self.engine.clock_rate = (self.clock.t - previous) / sim_dt;
             }
         }
-        if let Some(ev) = self.args.orbit_ev {
-            self.engine.exposure.meter_orbit(ev, cs.d_raw_m);
+        if !self.args.exif {
+            self.engine.meter_orbit(self.args.orbit_ev, cs.position, cs.d_raw_m);
         }
         self.build_hud(&cs);
         self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
@@ -1305,7 +1344,8 @@ impl Run {
         let (lt, zone) = clock::mountain_time(self.clock.t);
         let (moon_el, moon_lit) = clock::sky(self.clock.t).map_or((0.0, 0.0), |k| {
             let p = cs.position;
-            let up = p.normalize();
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
+            let up = stw_planet_shape::normal_from_geodetic(lat, lon);
             (k.moon_dir_from(p).dot(up).clamp(-1.0, 1.0).asin().to_degrees(), k.moon_phase(p).1)
         });
         let rate = match self.clock.rate {
@@ -1426,7 +1466,17 @@ impl Run {
         self.engine.finish(gpu);
         let t = self.engine.drain_timings();
         self.all_gpu.extend(t);
-        let s = self.summary();
+        let mut s = self.summary();
+        if let Some(m) = stw_render_core::memory::MemoryReport::new(&gpu.device) {
+            s["gpu_mem_mb"] = serde_json::json!({"allocated": m.allocated >> 20, "reserved": m.reserved >> 20});
+            // STW_GPU_MEM=N: the table by layer and the N largest allocations
+            if let Some(n) = std::env::var("STW_GPU_MEM").ok().and_then(|v| v.parse().ok()) {
+                eprintln!("stw: {}", m.table(n));
+            }
+            if m.over_budget() {
+                eprintln!("stw: WARNING GPU memory over budget: {} MB reserved", m.reserved >> 20);
+            }
+        }
         eprintln!("stw: summary {}", serde_json::to_string_pretty(&s).unwrap());
         if let Some(p) = &self.args.stats {
             let _ = std::fs::write(p.with_extension("summary.json"), serde_json::to_string_pretty(&s).unwrap());
@@ -2044,10 +2094,22 @@ fn headless(args: Args) -> Result<(), String> {
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
             // vis.depth, light.sky_vis, color.hdr and camera, next to the shot.
-            let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse().expect("STW_DUMP_LIGHT frames"));
+            let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse::<u32>().expect("STW_DUMP_LIGHT frames")).min(run.args.warm);
             let mut sun_acc = vec![0f32; (w * h) as usize];
             let dump_every: Option<u32> = std::env::var("STW_DUMP_EVERY").ok().map(|v| v.parse().expect("STW_DUMP_EVERY frames"));
             for wi in 0..run.args.warm {
+                // STW_GATE=FILE (ADR 0111): 400 frames before the end, write FILE.ready and wait,
+                // idle, for FILE.go, so loading and warm-up stay outside a timing run's GPU lock.
+                if let Ok(gate) = std::env::var("STW_GATE")
+                    && wi + 400 == run.args.warm
+                {
+                    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+                    std::fs::write(format!("{gate}.ready"), "").expect("STW_GATE");
+                    while !std::path::Path::new(&format!("{gate}.go")).exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    run.last_frame = Instant::now();
+                }
                 let view = target.create_view(&Default::default());
                 if !run.frame(&gpu, (view, w, h)) {
                     return Err(run.failed.unwrap_or_else(|| format!("shot {f}: the run ended before it was rendered")));
@@ -2105,6 +2167,11 @@ fn headless(args: Args) -> Result<(), String> {
     let mut pixels_b = vec![0u8; (w * h * 4) as usize];
     let ref_spp: u64 = std::env::var("STW_REF_SPP").map_or(0, |v| v.parse().expect("STW_REF_SPP samples"));
     run.engine.ref_spp = ref_spp;
+    // STW_MOTION_DUMP=PREFIX (bench/motion): every frame's luma (u8), half-resolution
+    // `vis.depth` (f32) and unjittered camera, for motion-compensated pop and shimmer checks.
+    let mut motion = std::env::var("STW_MOTION_DUMP").ok().map(|p| {
+        ["luma", "depth", "jsonl"].map(|e| std::io::BufWriter::new(std::fs::File::create(format!("{p}.{e}")).expect("motion dump")))
+    });
     while run.args.shots.is_empty() {
         let view = target.create_view(&Default::default());
         let prev_pos = run.last_cs.as_ref().map(|c| c.position);
@@ -2172,6 +2239,25 @@ fn headless(args: Args) -> Result<(), String> {
                 }
             }
             ff.stdin.as_mut().unwrap().write_all(&pixels).expect("ffmpeg stdin");
+        }
+        if let Some([luma, depth, pose]) = motion.as_mut() {
+            read(&mut pixels);
+            let l: Vec<u8> = pixels.chunks(4).map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32 + 0.5) as u8).collect();
+            luma.write_all(&l).expect("motion dump");
+            let (rw, rh) = run.args.size;
+            let d = dump_texture(&gpu, run.engine.graph.resources().texture(stw_render_core::vis::VIS_DEPTH), 4, wgpu::TextureAspect::DepthOnly);
+            for y in (0..rh as usize).step_by(2) {
+                for x in (0..rw as usize).step_by(2) {
+                    let o = (y * rw as usize + x) * 4;
+                    depth.write_all(&d[o..o + 4]).expect("motion dump");
+                }
+            }
+            let (cam, vp, _) = run.engine.last_view;
+            let vp = run.engine.taa_prev.map_or(vp, |(v, _, _)| v);
+            let i = &run.last_info;
+            let j = serde_json::json!({"path_frame": pf, "size": [rw, rh], "cam": cam.to_array(), "vp_cols": vp.to_cols_array(), "d_m": run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m),
+                "fallback": i.sel.fallback, "near_fallback": i.sel.near_fallback, "missing": i.sel.missing, "near_missing": i.sel.near_missing, "stale": i.sel.stale, "generated": i.terrain.generated, "ev100": i.ev100});
+            writeln!(pose, "{j}").expect("motion dump");
         }
         if run.frames.is_multiple_of(200) {
             eprintln!("stw: frame {} path frame {}", run.frames, run.ctl.path_frame);
@@ -2274,12 +2360,14 @@ mod tests {
     #[test]
     fn orbit_exposure_releases_the_meter() {
         let mut camera = super::engine::Exposure::new(3000.0);
-        camera.meter_orbit(14.8, 4.0e6);
+        camera.meter_orbit(14.8, 4.0e6, 1.0);
         assert!((camera.fixed.unwrap().ev100() - 14.8).abs() < 1e-8);
         let normal = camera.program.settings_for(3000.0).ev100();
-        camera.meter_orbit(14.8, 2.0e6);
+        camera.meter_orbit(14.8, (1.5e5f64 * 3.0e6).sqrt(), 1.0);
         assert!((camera.fixed.unwrap().ev100() - (14.8 + normal) * 0.5).abs() < 1e-8);
-        camera.meter_orbit(14.8, 1.0e6);
+        camera.meter_orbit(14.8, 1.5e5, 1.0);
+        assert!(camera.fixed.is_none());
+        camera.meter_orbit(14.8, 4.0e6, 0.0); // night side: metered
         assert!(camera.fixed.is_none());
     }
 
@@ -2302,6 +2390,7 @@ mod tests {
         assert_eq!(unknown_flag(&v(&["stw", "--grass", &typo])), Some(typo.as_str()));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--utc", "2012-06-25T21:00"])), Some(("--at", "--date")));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--date", "2012-06-25"])), None);
+        assert_eq!(idle_flag(&v(&["stw", "--eye", "3"])), Some(("--eye", "--stand")));
     }
 
     #[test]
