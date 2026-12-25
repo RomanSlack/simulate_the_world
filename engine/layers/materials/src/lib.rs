@@ -12,6 +12,9 @@
 //! The GPU twin is `shaders/materials.slang`; [`Material::eval`] is the CPU twin (same
 //! f32 noise as procgen-core's shader).
 
+pub mod bands;
+pub mod measured;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
@@ -27,6 +30,11 @@ use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3, octave_seed3
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/materials.spv"));
+
+pub mod foliage;
+/// `shaders/foliage_probe.slang`: [`foliage`]'s functions on test input (`tests/foliage.rs`).
+#[doc(hidden)]
+pub const FOLIAGE_PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/foliage_probe.spv"));
 
 pub const LAYER_ID: u16 = stw_procgen_core::layer_id("materials").unwrap();
 /// Generator version: changing the material function re-rolls its look.
