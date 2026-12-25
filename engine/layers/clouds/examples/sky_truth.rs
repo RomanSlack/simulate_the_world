@@ -11,7 +11,8 @@
 //! The clear sky is taken as uniform (its irradiance is right, its gradient is not). No air
 //! between the clouds. Writes one radiance per direction (16 rings of equal cosine weight x 32
 //! azimuths from north to east), with its cloud optical depth, and with `--points N` the direct
-//! and diffuse light at N places in the box.
+//! and diffuse light at N places in the box. `--models 0,1` compares the formula of `cl_light` before (0)
+//! and with (1) `cloud_inner_light.slang` with it.
 
 use std::path::PathBuf;
 
@@ -171,8 +172,8 @@ fn sstep(a: f64, b: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Radiance the engine's formula gives along d. `v`: bits of the variant under test.
-fn model(g: &Grid, l: &Light, layers: &[(f64, f64, f64, f64)], p0: DVec3, d: DVec3, v: u32, j: f64) -> f64 {
+/// Radiance the near path of `cl_light` (march.slang) gives along d: `v` 0 before, 1 with cloud_inner_light.slang.
+fn model(g: &Grid, l: &Light, layers: &[(f64, f64, f64)], p0: DVec3, d: DVec3, v: u32, j: f64) -> f64 {
     let step = 0.5 * g.dx.min(g.dz);
     let (nx, ny) = (g.n[0] as f64 * g.dx, g.n[1] as f64 * g.dx);
     let at = |p: DVec3| -> f64 {
@@ -192,44 +193,26 @@ fn model(g: &Grid, l: &Light, layers: &[(f64, f64, f64, f64)], p0: DVec3, d: DVe
         let sig = at(p);
         x += step;
         if sig <= 0.0 { continue; }
-        let Some(&(b, top, icef, tc)) = layers.iter().find(|q| p.z > q.0 && p.z < q.1) else { continue };
+        let Some(&(b, top, icef)) = layers.iter().find(|q| p.z > q.0 && p.z < q.1) else { continue };
         let hn = (p.z - b) / (top - b);
-        let taps = if v & 64 != 0 { 7 } else { 4 };
         let (mut tau, mut dist, mut ds) = (0.0, 0.0, 30.0);
-        let mut last = sig;
-        for k in 0..taps {
+        for k in 0..4 {
             let mut e = at(p + l.sun * (dist + 0.5 * ds));
             if k == 0 { e += (sig - e) * 0.25 * sstep(0.82, 0.995, c); }
-            last = e;
             tau += e * ds;
             dist += ds;
             ds *= 2.0;
         }
-        if v & 4 != 0 { tau += 0.5 * sig.min(tau / dist) * ((top - p.z) / mu.max(0.1) - dist).max(0.0); }
-        if v & 128 != 0 { tau += last * ((top - p.z) / mu.max(0.1) - dist).max(0.0) * 0.5; }
         let mut dprob = 0.05 + (sig / 0.08).min(1.0).powf(0.5 + 1.5 * ((hn - 0.3) / 0.55).clamp(0.0, 1.0));
         dprob = dprob.max((1.0 - (-210.0 * sig).exp()) * sstep(0.12, 0.45, icef) * sstep(0.35, 0.7, hn));
-        let mut vprob = (0.5 + 0.5 * ((hn - 0.07) / 0.07).clamp(0.0, 1.0)).powf(0.8);
-        if v & 1 != 0 { dprob = 1.0; }
-        if v & 2 != 0 { vprob = 1.0; }
-        if v & 16 != 0 { dprob = 1.0 - (-500.0 * sig).exp(); }
-        if v & 1024 != 0 { dprob = 1.0 - (-0.5 * sig * (top - b)).exp(); }
-        if v & 2048 != 0 { dprob = 1.0 - (-0.25 * sig * (top - b)).exp(); }
-        if v & 4096 != 0 { dprob = 1.0 - (-250.0 * sig).exp(); }
-        let mut projected = mu.max(0.0) + (1.0 - mu.max(0.0)) * sstep(0.25, 0.8, hn);
-        if v & 512 != 0 { projected = 1.0; }
-        let mut ms = 0.25 * projected / (1.0 + 0.1125 * tau) * dprob.min(1.0) * vprob;
-        if v & 256 != 0 {
-            // two-stream slab: F (1 - R) (2/3 + s) 3 / 4 pi, s = scaled depth above the base
-            let m = mu.max(0.02);
-            let e = (-tc / m).exp();
-            let r = ((0.15 * tc + (2.0 / 3.0 - m) * (1.0 - e)) / (4.0 / 3.0 + 0.15 * tc)).clamp(0.0, 1.0);
-            ms = 3.0 / (4.0 * std::f64::consts::PI) * mu * (1.0 - r) * (2.0 / 3.0 + 0.15 * tc * hn) ;
-        }
+        let vprob = (0.5 + 0.5 * ((hn - 0.07) / 0.07).clamp(0.0, 1.0)).powf(0.8);
+        if v == 1 { dprob = 1.0 - (-250.0 * sig).exp(); }
+        let projected = mu.max(0.0) + (1.0 - mu.max(0.0)) * sstep(0.25, 0.8, hn);
+        let ms = 0.25 * projected / (1.0 + 0.1125 * tau) * dprob.min(1.0) * vprob;
         let ss = (pl + (pi - pl) * icef) * (-tau).exp();
         let mut amb = (e_dn + 0.5 * e_up) * (1.0 - hn) + e_up * hn;
         amb = (amb + 0.5 * e_up * (-tau).exp() * (1.0 - hn)) / (4.0 * std::f64::consts::PI);
-        if v & 8 != 0 { amb = ((1.5 * e_dn + 0.5 * e_up) * (1.0 - hn) + (0.5 * e_dn + 1.5 * e_up) * hn) / (2.0 * std::f64::consts::PI); }
+        if v == 1 { amb = ((1.5 * e_dn + 0.5 * e_up) * (1.0 - hn) + (0.5 * e_dn + 1.5 * e_up) * hn) / (2.0 * std::f64::consts::PI); }
         let tr = (-sig * step).exp();
         out += t * (1.0 - tr) * (l.e_sun * (ss + ms) + amb);
         t *= tr;
@@ -273,9 +256,8 @@ fn main() {
     let mut s = vec![0f32; nx * nx * nz];
     let mut ice = vec![0u8; nx * nx * nz];
     // rows of (z, y), interleaved over the threads
-    let rows: Vec<(usize, (&mut [f32], &mut [u8]))> = s.chunks_mut(nx).zip(ice.chunks_mut(nx)).enumerate().collect();
     let mut lanes: Vec<Vec<_>> = (0..threads).map(|_| Vec::new()).collect();
-    for r in rows {
+    for r in s.chunks_mut(nx).zip(ice.chunks_mut(nx)).enumerate() {
         lanes[r.0 % threads].push(r);
     }
     std::thread::scope(|sc| {
@@ -358,7 +340,7 @@ fn main() {
     let err = std::f64::consts::PI * bins.iter().map(|b| b[1] * b[1]).sum::<f64>().sqrt() / bins.len() as f64;
     eprintln!("camera: sky on a level card {e_sky:.2} +- {err:.2}, beam through the clouds {:.3}, sky open {:.3}, {:.0} s", g.trans(eye, sun), bins.iter().map(|b| b[2]).sum::<f64>() / bins.len() as f64, t0.elapsed().as_secs_f64());
 
-    let layers: Vec<(f64, f64, f64, f64)> = col.layers.iter().filter(|q| q.cover > 0.0 && q.top_m > q.base_m).map(|q| (q.base_m, q.top_m, q.ice_fraction, stw_clouds::density::layer_tau(q, col.land, &params))).collect();
+    let layers: Vec<(f64, f64, f64)> = col.layers.iter().filter(|q| q.cover > 0.0 && q.top_m > q.base_m).map(|q| (q.base_m, q.top_m, q.ice_fraction)).collect();
     eprintln!("layers (base, top, ice, tau) {layers:?}");
     let op: Vec<usize> = (0..bins.len()).filter(|&b| bins[b][2] < 0.1).collect();
     let pct = |f: &dyn Fn(usize) -> f64| { let mut v: Vec<f64> = op.iter().map(|&b| f(b)).collect(); v.sort_by(f64::total_cmp); [0.1, 0.5, 0.9].map(|q| v.get((q * v.len() as f64) as usize).copied().unwrap_or(0.0)) };
