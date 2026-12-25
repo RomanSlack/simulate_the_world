@@ -251,7 +251,7 @@ float cl_octave_raw(uint b, float3 d)
 // the layers it was in (0: not known). The excess changes by at most CL_COV_SLOPE[k] a metre
 // for octave k: amplitude x the steepest texel step of the noise volume (noise.rs, tested).
 static float cl_clear_m;
-static const float4 CL_COV_SLOPE = float4(5.6e-4, 6.8e-4, 8.1e-4, 9.8e-4);
+static const float4 CL_COV_SLOPE = float4(4.7e-4, 5.4e-4, 6.6e-4, 8.0e-4);
 static const float CL_N_MAX = 1.208; // noise.rs N_MAX = 128 / 106, rounded up
 float cl_cover_excess(uint l, float3 dcov, float fc, float2 off, float floor_)
 {
@@ -281,13 +281,16 @@ float cl_cover_excess(uint l, float3 dcov, float fc, float2 off, float floor_)
 }
 
 // Billow displacement in metres (noise.rs billow).
-float cl_billow(uint l, float3 d, float fp, out float coarse)
+// `stop`: the caller sees no cloud at or below this displacement, so the sum ends once the octaves
+// left (at most 0.8 x amplitude each, the fine ones at the deck's 0.55) cannot lift it above.
+float cl_billow(uint l, float3 d, float fp, float stop, out float coarse)
 {
     coarse = 0.0;
     // Billow octaves follow the 12 cover and 9 erosion octaves (gpu.rs param_words).
     uint base = CL_OCT + 21u * CL_OCT_WORDS + l * 8u * CL_OCT_WORDS;
     float acc = 0.0;
-    for (uint j = 0u; j < 8u; j++)
+    float rest = 654.0;
+    for (uint j = 0u; j < 8u && acc + rest > stop; j++)
     {
         float lam = 1600.0 / float(1u << j);
         float w = cl_weight(lam, fp);
@@ -295,6 +298,7 @@ float cl_billow(uint l, float3 d, float fp, out float coarse)
         float v = w * CL_CU_BILLOW_AMP * lam * pow(1600.0 / lam, 0.3) * (0.8 - abs(n) / 0.3);
         acc += v;
         if (lam >= 200.0) coarse += v;
+        rest = j == 0u ? 361.0 : (j == 1u ? 204.0 : (j == 2u ? 107.0 : 1e9));
     }
     return acc;
 }
@@ -414,9 +418,12 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 // A local, wind-sheared cloud top inside the sounding's upper bound.
                 // Compress the profile and compensate the shorter optical path.
                 float coarse;
-                float billow = cl_billow(l, o - adv - slip, fp, coarse);
-                float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
                 float depth = cl_smoothstep(0.08, 1.18, ex);
+                float thick = max(L.z1 - L.z0, 1200.0);
+                // Displacement below which `cap` lies under this height.
+                float stop = hn >= 0.38 ? thick * (hn - 0.49 - 0.38 * depth) / (0.64 + 0.79 * depth) : -1e9;
+                float billow = cl_billow(l, o - adv - slip, fp, stop, coarse);
+                float relief = (coarse + 0.55 * (billow - coarse)) / thick;
                 float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
                 // Thick cores condense lower. Filtered 3D billows leave ragged shreds
                 // below the main deck. Bound the base so the two ramps cannot overlap.
@@ -449,7 +456,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         {
             // Below the largest billow push (652 m = 0.222 in e).
             float bc;
-            float b = cl_billow(l, o - shift, fp, bc);
+            float b = cl_billow(l, o - shift, fp, -1e9, bc);
             cu = cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
         }
     }

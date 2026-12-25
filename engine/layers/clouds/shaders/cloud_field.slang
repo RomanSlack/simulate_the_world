@@ -125,7 +125,7 @@ float cl_upslope(ClLayer low, float3 o, float h, float fp, out float hn)
     float depression = lerp(26.0, 8.0, humid) + humid * clamp(2.8 - 8.0 * moisture, -1.0, 9.0);
     float lcl = cl_pf(31u) + 125.0 * depression;
     float coarse;
-    float billow = cl_billow(0u, o - low.d, fp, coarse);
+    float billow = cl_billow(0u, o - low.d, fp, -1e9, coarse);
     float top = ground + 280.0 + 265.0 * ascent + billow;
     float base = lcl - 0.36 * coarse;
     float depth = top - base;
