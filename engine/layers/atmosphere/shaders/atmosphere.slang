@@ -11,6 +11,9 @@
 static const float PI = 3.14159265358979;
 // cos(FORWARD_PEAK_DEG = 10 deg): the delta-M truncation angle of the aerosol phase (src/params.rs).
 static const float FORWARD_PEAK_COS = 0.98480775301;
+// atmosphere.multiscatter_lut (rgba16f) holds this many times the factor, so deep twilight stays
+// above the half-float steps (lut_pass.rs MULTISCATTER_SCALE).
+static const float MULTISCATTER_SCALE = 8192.0;
 // Nodes of the density table, 1 km apart (src/params.rs PROFILE_NODES).
 #define PROFILE_NODES 128
 

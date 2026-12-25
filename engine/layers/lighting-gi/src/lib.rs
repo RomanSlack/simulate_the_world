@@ -18,6 +18,7 @@
 pub mod atomics;
 pub mod horizon;
 pub mod horizon_gpu;
+pub mod local;
 pub mod samples;
 pub mod sun;
 pub mod sun_scenes;
@@ -39,9 +40,11 @@ pub mod spirv {
     pub const SUN_CASCADE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sun_cascade.spv"));
     /// `vs_full`, `fs_sun`: per-pixel sun visibility (lighting-gi-0004).
     pub const SUN_VIS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sun_vis.spv"));
+    /// `vs_full`, `fs_gather`, `fs_apply`: near-field sky visibility and bounce (ADR 0115).
+    pub const LOCAL_LIGHT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/local_light.spv"));
     /// Every compiled module, for the float-atomic guard.
     pub const ALL: &[(&str, &[u8])] =
-        &[("test_probe", TEST_PROBE), ("horizon", HORIZON), ("sun_cascade", SUN_CASCADE), ("sun_vis", SUN_VIS)];
+        &[("test_probe", TEST_PROBE), ("horizon", HORIZON), ("sun_cascade", SUN_CASCADE), ("sun_vis", SUN_VIS), ("local_light", LOCAL_LIGHT)];
 }
 
 /// Contract resource names (spec "Outputs"). Formats are part of the contract.
@@ -346,6 +349,11 @@ impl Lighting {
         let mut s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut();
         s.height_pool = Some(pool);
         s.pool_gen += 1;
+    }
+
+    /// The setting sun's share by height, for the next `write_sun` (time-slider-0006).
+    pub fn set_sunset(&self, sunset: sun::Sunset) {
+        self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut().sunset = sunset;
     }
 
     /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).
