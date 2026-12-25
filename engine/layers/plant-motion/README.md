@@ -35,7 +35,7 @@ Inside the plant passes. Costs in the log.
 
 | Metric | Scene | Target | Current |
 |---|---|---|---|
-| Shimmer against a supersampled reference | `wind/tools/clip.sh` meadow | lower with `vis.motion` than without | 9.30 with, 10.36 without (error 11.43, 12.64) |
+| Shimmer against a reference of six averaged runs | `wind/tools/clip.sh` cottonwood, fov 8, wind 5,-3, 1 s | lower with `vis.motion` than without | 12.5 with, 13.3 without (error 14.4, 15.4) |
 | Sway frequency of a 20 m stem | equation | 0.2 to 0.3 Hz | 0.21 to 0.27 |
 | Root displacement | equation | 0 | 0 |
 
@@ -44,7 +44,6 @@ Inside the plant passes. Costs in the log.
 - Stiffness and amplitudes are chosen by eye. Frequency uses height alone because the meshes do not publish stem diameter.
 - Shrub crowns do not write `vis.motion`.
 - Grass in wind is still softer than calm grass, with motion vectors too: thin translucent blades cross and one pixel holds one vector.
-- The far wisps ignore the terrain shelter that blades use.
 
 ## Log
 

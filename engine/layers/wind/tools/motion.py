@@ -6,7 +6,8 @@ motion.py CLIP.mp4... [--box x,y,w,h] [--ref REF.mp4] [--rows y,y --slice OUT.pn
 step   mean |f(t+1) - f(t)| in 8-bit luma: how much moves
 jerk   mean |f(t+1) - 2 f(t) + f(t-1)| / step: 2 is random flicker, under 1 smooth motion
 flip   % of pixel-frames whose change reverses twice in a row by more than 4 levels
-With --ref (the same clip supersampled with STW_REF_SPP):
+With --ref (a supersampled clip: average runs with --taa off and STW_REF_SPP=5, 7, 8, ...; one
+such run is a single jittered sample per frame, only --shots averages):
 err    mean |f - ref|: blur and ghosting;  shimmer  mean |step of (f - ref)|: false flicker
 """
 import argparse
