@@ -935,22 +935,22 @@ impl Shoots {
                     if planes.iter().any(|(n, _)| n.dot(p) < -r) {
                         continue;
                     }
-                    // Needle width one pixel or its own.
+                    // Needle width 1.2 pixels or its own.
                     let dc = (p.length() - 0.7 * r).max(0.25);
-                    let wide = sp.under[3].max(0.95 * px * dc);
+                    let wide = sp.under[3].max(1.2 * px * dc);
                     let n = (per_shoot * sp.under[3] / wide).clamp(3.0, (QUADS[QUADS.len() - 1] - 1) as f32);
                     let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0).unwrap_or(QUADS.len() - 1).max(1);
                     lists[0][b].push(InstU { chunk: [first[0] + ch.first, ch.count, QUADS[b], 0], lod: [n, full, full, 0.0], ..inst });
                 }
             } else {
-                // A quad covers about 1.5 pixels.
+                // A quad covers about 2.5 pixels.
                 let shoot_px = (0.058 * 0.030) / (px * d * px * d);
-                far(&mut lists[0][0], full * (shoot_px / 1.4).min(1.0), 0.0);
+                far(&mut lists[0][0], full * (shoot_px / 2.5).min(1.0), 0.0);
             }
         }
         if t.casts {
             // Quads of a sun map texel (25 cm) or more.
-            let edge = if d < 45.0 { 0.22 } else { 0.45 };
+            let edge = if d < 45.0 { 0.30 } else { 0.60 };
             let want = full * (0.058 * 0.030) / (edge * edge * 0.5);
             far(&mut lists[1][0], want, edge);
         }
