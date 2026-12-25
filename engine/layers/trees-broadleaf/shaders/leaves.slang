@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface, as in broadleaf.slang.
 
 #include "../../plant-motion/shaders/sway.slang"
+#include "../../ecology/shaders/autumn_leaf.slang"
 #include "aspen.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
@@ -19,7 +20,7 @@ struct Frame // broadleaf.slang Frame, then this file's fields
     float4 misc;
     float4 plant_snow;
     float4 wind_field[WIND_ROWS]; // layers/wind
-    float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound
+    float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound; w day of year + the camera's elevation (m) / 10000
 };
 
 struct LeafArch
@@ -58,6 +59,9 @@ struct VOut
     nointerpolation uint twig : TWIG;
     float2 motion : MOTION;                  // NDC, this frame to the last (vis.motion)
 };
+
+// Autumn group of a species (src/species.rs order): cottonwoods, box elder and willows, Gambel oak.
+uint autumn_kind(uint species) { return species == 4u ? AUT_OAK : species < 6u ? AUT_VALLEY : AUT_NONE; }
 
 uint hash(uint x)
 {
@@ -266,7 +270,23 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
     if (o.species < SP_ASPEN && h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
-    LeafSeason season = season_leaf(o.species, iseed, h01(id + 29u), fr.leaf.w);
+    // One autumn for every broadleaf (ADR 0130): clonal species by their clone's traits, the
+    // others by the tree's own days, then the bough's (sunny outer boughs lead), then the leaf's.
+    // Nothing here may differ between a leaf's corners (`clear` does): half a leaf falling is a streak.
+    float elevation = frac(fr.leaf.w) * 10000.0 + ipos.z;
+    LeafSeason season;
+    if (o.species >= SP_ASPEN)
+        season = season_leaf(o.species, iseed, h01(id + 29u), floor(fr.leaf.w), elevation);
+    else
+    {
+        AutumnLeaf fall = autumn_leaf(autumn_kind(o.species), floor(fr.leaf.w), elevation, h01(iseed ^ 0x77c1u), h01(iseed ^ 0x1b56u),
+                                      hb + 0.35 * exp(-depth) - 0.15, float3(h01(id + 29u), h01(id + 31u), h01(id + 37u)));
+        season.fresh = float3(1.0, 1.0, 1.0);
+        season.turned = twig ? 0.0 : fall.turned;
+        season.refl = fall.refl;
+        season.trans = fall.trans;
+        season.on = fall.on;
+    }
     tint *= lerp(season.fresh, float3(1.0, 1.0, 1.0), season.turned);
     o.fall_refl = float4(season.refl, season.turned);
     o.fall_trans = season.trans;

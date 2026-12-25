@@ -329,7 +329,7 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Blind review at 0.6 to 2 km, low sun: new, clearly. [Before and after](../../gallery/2026-12-25/valley-trees-02-far-shadows.jpg).
 - Lookup: `app.surface_resolve` 0.10 to 0.11 ms (L40S, shared, indicative). The redraw is submitted outside the frame graph: +0.26 ms in the valley (25,109 trees) and +0.65 ms at Olympus (91,898), wall time on the shared L40S (`far_shadow_redraw_time`).
 - No correction for shadow already in the satellite colour. Measured on v5-june at 30 m cells, green albedo under half tree cover is 7% (valley) and 8% (Olympus) below bare cells, crown colour included. If the colour held these trees' shadow at the overpass (sun 23 deg off the zenith) it would be about 45% lower.
-- Three more splats per tree stand for the trunk. Open: trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.
+- Three more splats per tree stand for the trunk. `STW_TREE_FAR=0` switches the lookup off for comparisons.
 
 ### 2026-12-24, crowns from separate masses
 
@@ -354,3 +354,11 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+
+### 2026-12-24: shade with the sun's real size (ADR 0135, swarm plant-shadows)
+
+- A second sun depth map (`trees_broadleaf.sun_near`, 56 m wide, 2.7 cm texels, leaves of at most 6 cm) and one reader for both maps (`plant_sun.slang`): each texel hides the sun's disc as seen from its own height. Leaf shapes near a twig, soft edges under a tall crown. `shrubs.near` casts into both.
+- Crowns now take the far rings' shadow of their neighbours too, from leaves 8 to 16 m up the vertical.
+- Blind review: new in all seven comparisons (under a crown, tree foot twice, oak leaves, sagebrush, oak hillside twice). [Before and after](../../gallery/2026-12-25/plant-shadows-01-near.jpg).
+- Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
+- Open: the shade is too blue and too dark on soil (ambient light, lane gi).

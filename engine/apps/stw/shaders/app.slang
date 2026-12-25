@@ -42,6 +42,7 @@ struct ResolveParams
     float4x4 block_sun;
     float4x4 tree_sun;
     float4x4 tree_far;
+    float4x4 tree_near;
     float4 sky_lobe[9];
     float4 sky_rest;
     float4 roots[16];
@@ -103,6 +104,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
+[[vk::binding(40, 0)]] Texture2D<float4> season_ground;  // season.ground (ADR 0130): the ground now over its summer albedo (0: no season pass)
 [[vk::binding(26, 0)]] Texture2D<float4> shrubs_surface; // shrubs.surface: shrub and gap radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
@@ -121,8 +123,10 @@ float3 shading_normal(int2 px, float3 n_face)
 
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
+[[vk::binding(36, 0)]] Texture2D<float> tree_near; // the trees' fine sun map (ADR 0135)
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
+#include "../../../layers/trees-broadleaf/shaders/plant_sun.slang"
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
@@ -390,6 +394,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
+#include "../../../layers/ground-litter/shaders/fallen_leaves.slang"
 
 // grass.surface publishes the direct share of a shade as one luminance number. Shade is bluer than
 // sunlight, so recover the share per channel from the two sources' own colours.
@@ -447,7 +452,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
-    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    float4x4 to_sun = rp.tree_sun;
+    float up_sun = dot(rp.sun.xyz, normalize(rp.camera.xyz));
+    float far_sun = far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
+    float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover) * far_sun;
+    // What only taller plants shade: shrubs.surface holds its own crowns' shadows and sun_vis.
+    float over_shrubs = (1.0 - high_cover) * far_sun;
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -471,12 +481,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // 4% umbra term as the leaf shader. Keep local occluders opaque.
     if (rp.substrate.w < 0.0)
         sunlight += incident * (.04 * high_cover);
-    // Past the sun map the ground takes the broadleaves' shadow from their coarser rings.
-    if (rp.tree_far[3][3] != 0.0)
-    {
-        float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
-        sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - smoothstep(.84, .998, max(m.x, m.y)));
-    }
     float litter;
     float root_access = root_sky(p, litter);
     if (rp.woodland_offset.w > .0)
@@ -678,6 +682,32 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 c_rock = lerp(c_rock, bed, exposed_bed);
             }
             c = lerp(c, lit * (dot(c, y) / max(dot(lit, y), 1e-6)), .69 * bank_face);
+        }
+    }
+    // Autumn on terrain's summer albedo (ADR 0130); blades cure in their own layer.
+    float4 season = season_ground.Load(int3(px, 0));
+    if (season.g > 0.0)
+        c *= lerp(season.rgb, float3(1.0, 1.0, 1.0), saturate(gb.r));
+    float leaf_days;
+    uint leaf_kind = autumn_unpack(season.a, leaf_days);
+    if (leaf_kind != AUT_NONE && footprint < 0.08)
+    {
+        float fallen = 1.0 - autumn_mean(leaf_kind, leaf_days, 4.0, 0.5, 1.0).keep;
+        // Drifted: thick under crowns, thin and patchy in the open.
+        int3 origin = int3(floor(rp.camera.xyz));
+        float3 q = rp.duff.xyz + p;
+        float drift = 0.5 + 0.5 * chip_plane(q * 2.0, origin * 2).w;
+        // A crown carries about three layers of leaves, so the ground is covered early in the fall.
+        float share = (1.0 - exp(-3.0 * fallen)) * (0.16 + 0.42 * drift * drift + 0.42 * saturate(litter)) * (1.0 - smoothstep(0.03, 0.08, footprint));
+        if (share > 0.004)
+        {
+            float3 up = normalize(p + rp.camera.xyz);
+            float3 ns = shading_normal(px, up);
+            float3 tilt;
+            float4 fl = fallen_leaves(q, origin, up, footprint, leaf_kind, share, tilt);
+            float3 nl = normalize(ns + tilt);
+            float3 lit = fl.rgb * (rp.sun_w.rgb * max(dot(nl, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nl, up)));
+            c = lerp(c, lit, fl.w * (1.0 - saturate(gb.r)));
         }
     }
     // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its
@@ -1019,6 +1049,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
         if (shrubCover > 0.)
         {
+            float3 direct = rp.sun_w.rgb * (max(up_sun, 0.0) * own_sun);
+            sb.rgb *= (direct * over_shrubs + rp.sky_w.rgb) / max(direct + rp.sky_w.rgb, 1e-6);
             float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
             outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
         }
