@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface, as in broadleaf.slang.
 
 #include "../../plant-motion/shaders/sway.slang"
+#include "../../ecology/shaders/autumn_leaf.slang"
 #include "aspen.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
@@ -19,7 +20,7 @@ struct Frame // broadleaf.slang Frame, then this file's fields
     float4 misc;
     float4 plant_snow;
     float4 wind_field[WIND_ROWS]; // layers/wind
-    float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound
+    float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound; w day of year + the camera's elevation (m) / 10000
 };
 
 struct LeafArch
@@ -27,7 +28,7 @@ struct LeafArch
     float4 box;     // xyz corner of the leaf box, w edge (archetype m)
     float4 crown_c; // xyz crown centre, w archetype height (m)
     float4 crown_r; // xyz crown radii, w species
-    uint4 range;    // x first leaf, y leaves, z twig length (m), w extinction per m (float bits)
+    uint4 range;    // x first leaf, y leaves, z length of a twig piece (m), w extinction per m (float bits)
 };
 
 struct Spec
@@ -35,7 +36,7 @@ struct Spec
     float4 refl;  // upper side diffuse reflectance; w blade length (m)
     float4 under; // lower side; w blade width over length
     float4 trans; // transmittance; w widest point along the blade
-    float4 bark;
+    float4 bark;  // w stalk below the blade, over its length
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> fr;
@@ -49,7 +50,7 @@ struct VOut
     float3 n : NRM;                          // upper side normal (ENU)
     float3 wp : WP;                          // camera-relative ENU
     float2 blade : BLADE;                    // x across (-1 to 1), y along
-    nointerpolation float2 cut : CUT;        // outline of a near leaf: 0 kite to 1 blade with a stalk; widest point
+    nointerpolation float3 cut : CUT;        // outline of a near leaf: 0 kite to 1 blade with a stalk; widest point; foot of the stalk
     nointerpolation float4 light : LIGHT;    // sun transmission, sky access, scattered, resolved
     nointerpolation float3 tint : TINT;
     nointerpolation float4 fall_refl : FALL_REFL; // autumn reflectance; w: share turned
@@ -58,6 +59,9 @@ struct VOut
     nointerpolation uint twig : TWIG;
     float2 motion : MOTION;                  // NDC, this frame to the last (vis.motion)
 };
+
+// Autumn group of a species (src/species.rs order): cottonwoods, box elder and willows, Gambel oak.
+uint autumn_kind(uint species) { return species == 4u ? AUT_OAK : species < 6u ? AUT_VALLEY : AUT_NONE; }
 
 uint hash(uint x)
 {
@@ -145,7 +149,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float2 lod = leaf_lod(float(rank), k, full);
     float grow = lod.x, area = lod.y;
     float size = float((rec.z >> 8u) & 255u) / 128.0;
-    bool twig = ((rec.z >> 8u) & 255u) == 255u;
+    uint code = (rec.z >> 8u) & 255u;
+    bool twig = code >= 252u;
     float len = s.refl.w * size * sqrt(area) * grow * max(1.0, scale);
     bool gone = float(rank) >= k;
 
@@ -161,11 +166,11 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // (leaves_near_fs) on a wider kite that holds its rounded shoulders.
     float span = len / (max(length(yaw(lp * scale, irot) + ipos.xyz), 0.3) * fr.sun.w);
     float cut = twig || fr.leaf.y > 0.0 ? 0.0 : smoothstep(5.0, 12.0, span);
-    o.cut = float2(cut, s.trans.w);
+    o.cut = float3(cut, s.trans.w, -s.bark.w * cut);
 
     // Kite with a raised rim: corner 0 stalk, 1 right, 2 tip, 3 left.
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
-    float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : s.trans.w);
+    float t = corner == 0u ? o.cut.z : (corner == 2u ? 1.0 : s.trans.w);
     float half_w = 0.5 * s.under.w * lerp(1.0, CUT_W, cut);
     float fold = 0.25;
     // Wind (layers/plant-motion): the crown moves as its wood does, and each blade twists and
@@ -191,9 +196,10 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 q = qs[0];
     if (twig)
     {
-        // A bare shoot, 6 mm across, turned to the camera: a flat ribbon would vanish edge on.
-        // Fewer twigs are drawn wider, never longer, and a near one stays at least 0.7 pixels
-        // wide (up to 2 cm) so that it does not break up.
+        // A piece of a bare shoot, 7 mm across at the wood and 2 mm at the tip, turned to the
+        // camera: a flat ribbon would vanish edge on. Fewer twigs are drawn wider, never
+        // longer, and a near one stays at least 0.7 pixels wide, up to twice its width, so that it
+        // does not break up.
         if (fr.leaf.y == 0.0)
         {
             float3 view = yaw(yaw(lp * scale, irot) + ipos.xyz, float2(irot.x, -irot.y));
@@ -201,10 +207,12 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
             n = cross(along, across);
             n *= dot(n, view) > 0.0 ? -1.0 : 1.0;
         }
-        t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.65);
-        len = asfloat(a.range.z);
-        float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 0.010);
-        q = along * (t - 0.5) + across * (side * grow * max(min(0.0032 * area, 0.06), hair) / len);
+        side = corner == 1u || corner == 2u ? 1.0 : -1.0;
+        t = corner >= 2u ? 1.0 : 0.0;
+        len = asfloat(a.range.z) * scale;
+        float half_m = 0.0036 - 0.00065 * (float(code - 252u) + t);
+        float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 2.0 * half_m);
+        q = along * (t - 0.5) + across * (side * grow * max(min(half_m * area, 0.06), hair) / len);
         qs[1] = q;
     }
     float3 across_now = across * cos(twist.x) + n * sin(twist.x);
@@ -262,7 +270,23 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
     if (o.species < SP_ASPEN && h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
-    LeafSeason season = season_leaf(o.species, iseed, h01(id + 29u), fr.leaf.w);
+    // One autumn for every broadleaf (ADR 0130): clonal species by their clone's traits, the
+    // others by the tree's own days, then the bough's (sunny outer boughs lead), then the leaf's.
+    // Nothing here may differ between a leaf's corners (`clear` does): half a leaf falling is a streak.
+    float elevation = frac(fr.leaf.w) * 10000.0 + ipos.z;
+    LeafSeason season;
+    if (o.species >= SP_ASPEN)
+        season = season_leaf(o.species, iseed, h01(id + 29u), floor(fr.leaf.w), elevation);
+    else
+    {
+        AutumnLeaf fall = autumn_leaf(autumn_kind(o.species), floor(fr.leaf.w), elevation, h01(iseed ^ 0x77c1u), h01(iseed ^ 0x1b56u),
+                                      hb + 0.35 * exp(-depth) - 0.15, float3(h01(id + 29u), h01(id + 31u), h01(id + 37u)));
+        season.fresh = float3(1.0, 1.0, 1.0);
+        season.turned = twig ? 0.0 : fall.turned;
+        season.refl = fall.refl;
+        season.trans = fall.trans;
+        season.on = fall.on;
+    }
     tint *= lerp(season.fresh, float3(1.0, 1.0, 1.0), season.turned);
     o.fall_refl = float4(season.refl, season.turned);
     o.fall_trans = season.trans;
@@ -354,11 +378,11 @@ FsOut leaves_near_fs(VOut i, bool front : SV_IsFrontFace)
     // Half width of the kite at t, and of a blade with a rounded base, full shoulders and a
     // short tip above its stalk.
     float t = i.blade.y, x = abs(i.blade.x);
-    float kite = t < i.cut.y ? t / i.cut.y : (1.0 - t) / (1.0 - i.cut.y);
+    float kite = t < i.cut.y ? (t - i.cut.z) / (i.cut.y - i.cut.z) : (1.0 - t) / (1.0 - i.cut.y);
     float b = saturate((t - 0.15) / 0.85);
     float w = (i.cut.y - 0.15) / 0.85;
     float blade = b < w ? sqrt(saturate(b * (2.0 * w - b))) / w : 1.0 - pow((b - w) / (1.0 - w), 1.6);
-    float outline = max(blade, t < 0.2 ? 0.035 : 0.0) / CUT_W;
+    float outline = max(blade, t < 0.2 ? 0.03 : 0.0) / CUT_W;
     if (i.cut.x > 0.0 && x > lerp(kite + 0.02, outline, i.cut.x))
         discard;
     return leaves_fs(i, front);
