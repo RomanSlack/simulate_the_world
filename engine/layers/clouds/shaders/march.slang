@@ -30,10 +30,6 @@
 // clouds.sky: per direction, the sky as it is (clouds included) and the clear sky
 [[vk::binding(28, 0)]] RWStructuredBuffer<float4> sky_out;
 
-static uint cnt_sun = 0u;
-static uint cnt_lit = 0u;
-static uint cnt_deep = 0u;
-static uint cnt_it = 0u;
 struct Seg
 {
     float3 L;
@@ -288,9 +284,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     for (uint k = start; !keep_od && k < nl && (k < 2u || ds < 4000.0); k++)
     {
         float span = rain && k == start ? 210.0 : ds;
-        uint f0 = cnt_f;
         float extinction = sample_sigma_t(c, p + sun * (dist + 0.5 * span), max(fp, cf.light2.x * ds));
-        cnt_sun += cnt_f - f0;
         // At a backlit boundary a long midpoint step can land completely
         // outside the cloud. Include the illuminated skin at the origin.
         if (k == 0u || (rain && k == start))
@@ -508,7 +502,6 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     while (i < n && guard < 16u * n + 16u)
     {
         guard++;
-        cnt_it++;
         // 1. where this iteration samples
         bool do_sample = false;
         float ts = 0.0;
@@ -665,7 +658,6 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             lc_ok = true;
         }
         float wi = do_light ? ica_weight(fp) : 0.0;
-        if (do_light) { cnt_lit++; if (s.T < 0.1) cnt_deep++; }
         // clouds-0021: slab multiple scattering at every footprint (Dive profile), or only on
         // coarse samples (with the thick-cloud term of the Valley View profile).
         float ws = cf.orbit.y > 0.5 && cf.thick.x < 0.5 ? 1.0 : wi;
@@ -890,7 +882,7 @@ void march_main(uint3 id: SV_DispatchThreadID)
         m_far.Store(id.xy, skip ? float4(0.0, 0.0, 0.0, -1.0) : float4(fr.L * pe, fr.T));
         m_fdepth.Store(id.xy, skip ? CL_NONE : seg_depth(fr));
     }
-    m_aux.Store(id.xy, float4(float(min(cnt_f - cnt_sun, 4095u) + 4096u * min(cnt_sun, 4095u)), float(min(cnt_col, 1023u) + 1024u * min(cnt_deep, 1023u)), r.t_end, float(min(cnt_it, 1023u) + 1024u * min(cnt_lit, 1023u))));
+    m_aux.Store(id.xy, float4(0.0, seg_depth(nr), r.t_end, nr.steps + (sparse ? 0.0 : fr.steps)));
 }
 
 // Sparse far update: one thread per 2 x 2 block marches the far segment of the block's

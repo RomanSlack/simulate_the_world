@@ -29,18 +29,15 @@ static const float CL_NLON = 1440.0;
 static const float CL_NLAT = 721.0;
 
 // Trilinear sample of channel ch at y (periods, wraps), decoded to zero-mean noise.
-static uint cnt_f = 0u;
-static uint cnt_col = 0u;
 float cl_sample(uint ch, float3 y)
 {
-    cnt_f++;
     float4 t = cl_noise.SampleLevel(cl_noise_sampler, y, 0.0);
     float v = ch == 0u ? t.x : (ch == 1u ? t.y : (ch == 2u ? t.z : t.w));
     return (v * 255.0 - cl_pf(23u + ch)) / CL_Q_SCALE;
 }
 
 // Three cellular octaves at y (0 to 1 each).
-float3 cl_puff_tap(float3 y) { cnt_f++; return cl_puffs.SampleLevel(cl_noise_sampler, y, 0.0).xyz; }
+float3 cl_puff_tap(float3 y) { return cl_puffs.SampleLevel(cl_noise_sampler, y, 0.0).xyz; }
 
 // Height (km) of the terrain below o over its surroundings (orography.rs).
 [[vk::binding(38, CLOUDS_SET)]] Texture2D<float> cl_orography;
@@ -62,7 +59,6 @@ struct CloudCol
 // Snapshot column at the point at offset o from the anchor (bilinear on the 0.25 deg grid).
 CloudCol cl_column(float3 o)
 {
-    cnt_col++;
     float2 ll = cl_lat_lon(o);
     float lat = ll.x;
     float lon = ll.y;
