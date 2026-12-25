@@ -84,10 +84,15 @@ fn caster_leaf(d: f32) -> f32 {
 /// the leaves of a draw past a tree's count run through the vertex stage for nothing.
 const LEAF_STEPS: usize = 4;
 const LEAF_LEVELS: usize = 14 * LEAF_STEPS;
-/// `STW_TREE_CUTS`: bits of the cost cuts in use (1 leaf steps, 2 near to far, 4 position-only
-/// sun map, 8 far shadow cells, 16 far stems, 32 larger far
-/// caster leaves, 64 fewer leaves on aspens behind others). All by default; 0 for before and after timings.
+/// `STW_TREE_CUTS`: bits of the cost cuts in use, all by default; 0 for before and after timings.
+/// 1 finer leaf levels, 2 near to far, 4 position-only sun map, 8 far shadow by cells, 16 far
+/// stems, 32 larger leaves on far casters, 64 trees by cell, 128 fewer leaves on far aspens and those behind others.
 pub(crate) static CUTS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_CUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(!0));
+
+/// Crowns nearer than this (m) hide each other for the leaf count (cover.rs).
+const COVER_M: f32 = 600.0;
+/// Days of the year when all clones are in full leaf (season.slang: out by 170, first fall 257).
+const FULL_LEAF_DOY: std::ops::RangeInclusive<u32> = 170..=256;
 
 /// Leaves in a draw of this level, of `n`.
 fn level_leaves(n: u32, level: usize) -> u32 {
@@ -297,6 +302,9 @@ struct Placed {
     enu: DMat3,
     /// ENU base position, scale, yaw (cos, sin), seed, archetype.
     trees: Vec<PlacedTree>,
+    /// The trees by square cells: their range, a middle, the farthest tree centre from it and
+    /// the largest radius of a tree at its natural width.
+    cells: Vec<(std::ops::Range<usize>, DVec3, f64, f64)>,
 }
 
 /// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
@@ -318,7 +326,37 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let scale = t.height_m / lib[arch as usize].height_m;
         (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
     });
-    Placed { anchor, enu, trees: own.chain(extra).collect() }
+    let mut trees: Vec<PlacedTree> = own.chain(extra).collect();
+    let cells = tree_cells(&mut trees, lib);
+    Placed { anchor, enu, trees, cells }
+}
+
+/// Sorts the trees by cells of `CELL_M` and bounds each cell, so that a frame can pass over the
+/// cells it neither sees nor needs in the sun map.
+fn tree_cells(trees: &mut [PlacedTree], lib: &[Archetype]) -> Vec<(std::ops::Range<usize>, DVec3, f64, f64)> {
+    const CELL_M: f64 = 64.0;
+    let of = |t: &PlacedTree| ((t.0[1] / CELL_M).floor() as i32, (t.0[0] / CELL_M).floor() as i32);
+    trees.sort_by_cached_key(of);
+    let mut out = Vec::new();
+    let mut at = 0;
+    for list in trees.chunk_by(|a, b| of(a) == of(b)) {
+        // The spheres `set_frame` culls by.
+        let ball = |t: &PlacedTree| {
+            let a = &lib[t.4 as usize];
+            (DVec3::from_array(t.0) + DVec3::Z * 0.5 * a.height_m as f64 * t.1 as f64, a.bound_r as f64 * t.1 as f64)
+        };
+        let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        for t in list {
+            low = low.min(ball(t).0);
+            high = high.max(ball(t).0);
+        }
+        let mid = 0.5 * (low + high);
+        let (spread, r) = list.iter().map(ball).fold((0.0f64, 0.0f64), |m, (c, r)| (m.0.max(c.distance(mid)), m.1.max(r)));
+        out.push((at..at + list.len(), mid, spread, r));|(c, r)| c.distance(mid) + r).fold(0.0, f64::max);
+        out.push((at..at + list.len(), mid, r));
+        at += list.len();
+    }
+    out
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -810,7 +848,7 @@ impl TreesBroadleaf {
                 size: wgpu::Extent3d { width: SHADOW_N, height: SHADOW_N, depth_or_array_layers: 1 },
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Depth32Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[], texture_binding_view_dimension: None,
             }));
             Shadow {
@@ -997,7 +1035,13 @@ impl TreesBroadleaf {
                 && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
                 && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
-        for &(pos, mut scale, rot, seed, mut arch, fade_u) in &p.trees {
+        // Whole cells of trees that are neither in view nor cast into it.
+        let widest = if st.canopy.is_empty() { 1.0 } else { canopy::WIDEST as f64 };
+        let cells = p.cells.iter().filter(|(_, mid, spread, r)| {
+            let (pos, r) = (p.enu * (*mid - cam), spread + r * widest);
+            *CUTS & 64 == 0 || in_view(pos, r) || in_shadow(pos, r + 3.0)
+        });
+        for &(pos, mut scale, rot, seed, mut arch, fade_u) in cells.flat_map(|c| &p.trees[c.0.clone()]) {
             let mut a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
@@ -1073,9 +1117,13 @@ impl TreesBroadleaf {
             }
         }
         // Near to far: the cover of the crowns in front is known, and the depth test hides more.
+        // Farther crowns stand on few leaves anyway, and there are many of them.
+        let (mut seen, far): (Vec<Seen>, Vec<Seen>) = seen.into_iter().partition(|s| s.away < COVER_M);
         seen.sort_unstable_by_key(|s| s.away.to_bits());
         st.cover.clear();
-        for Seen { mut inst, away, px, visible, casts } in seen {
+        // While every clone holds all its leaves (season.slang): bare crowns hide nothing.
+        let cut = *CUTS & 128 != 0 && FULL_LEAF_DOY.contains(&(f.doy as u32));
+        for Seen { mut inst, away, px, visible, casts } in seen.into_iter().chain(far) {
             let a = &st.lib[inst.arch as usize];
             let (arch, scale) = (inst.arch as usize, inst.pos[3]);
             let n = st.leaves[arch].1 as f32;
@@ -1091,11 +1139,11 @@ impl TreesBroadleaf {
                 let (mut want, mut fewest) = (LEAVES_PER_PX2 * px * px, 24.0);
                 let wide = glam::Vec2::from_array(inst.rot).length();
                 let centre = glam::Vec3::new(inst.pos[0], inst.pos[1], inst.pos[2] + a.crown_c.z * scale);
-                let open = st.cover.add(centre, a.crown_r.x * scale * wide, a.crown_r.z * scale, a.k_ext / scale);
+                let open = if cut && away < COVER_M { st.cover.add(centre, a.crown_r.x * scale * wide, a.crown_r.z * scale, a.k_ext / scale) } else { 1.0 };
                 if a.species == QUAKING_ASPEN {
                     // An aspen counts leaves by its crown's pixels, as in leaves.slang.
                     want *= (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0);
-                    if *CUTS & 64 != 0 {
+                    if cut {
                         let step = leaf_step(open);
                         want *= leaf_share(step);
                         // The top bit tells the shader of the lower limit.
@@ -1207,40 +1255,6 @@ impl TreesBroadleaf {
             st.draws.sort_by_key(|d| d.kind);
         } else {
             st.draws.sort_by_key(|d| (d.band, d.kind == Kind::Bark, d.kind));
-        }
-        if st.frame % 64 == 60 && std::env::var_os("STW_TREE_COUNT").is_some() {
-            // COUNT-BEGIN
-            for (name, sun) in [("camera", false), ("sun", true)] {
-                for kind in [Kind::Bark, Kind::Leaves, Kind::NearLeaves, Kind::Cards] {
-                    let (mut inst, mut idx, mut draws, mut need, mut tiny, mut tiny_idx) = (0usize, 0usize, 0, 0.0f64, 0usize, 0usize);
-                    for d in st.draws.iter().filter(|d| d.kind == kind) {
-                        let r = if sun { d.caster } else { d.range };
-                        if r.count == 0 { continue; }
-                        draws += 1;
-                        inst += d.instances.len();
-                        idx += d.instances.len() * r.count as usize;
-                        for i in &all[d.instances.start as usize..d.instances.end as usize] {
-                            let arch = i.arch & 0xff_ffff;
-                            let Some(a) = st.lib.get(arch as usize) else { continue };
-                            let h = a.height_m * i.pos[3];
-                            let px = h / (glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length().max(0.5) * f.px_angle as f32);
-                            if px < 12.0 { tiny += 1; tiny_idx += r.count as usize; }
-                            if (arch as usize) < own && (kind == Kind::Leaves || kind == Kind::NearLeaves) {
-                                let full = st.leaves[arch as usize].1 as f32 * i.pos[3].min(1.0).powi(2);
-                                let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / caster_leaf(glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length())).powi(2) } else { share * px * px * leaf_share(i.arch >> 24 & 0x7f) };
-                                need += want.clamp(24.0f32.min(full), full) as f64;
-                            }
-                        }
-                    }
-                    eprintln!("COUNT {name} {kind:?}: draws {draws} inst {inst} tris {} needed {:.0} | under 12 px: inst {tiny} tris {}", idx / 3, 2.0 * need, tiny_idx / 3);
-                }
-            }
-            eprintln!("COUNT placed {} own {}", p.trees.len(), p.trees.iter().filter(|t| (t.4 as usize) < own).count());
-            for (k, a) in st.lib.iter().enumerate().take(own) {
-                if a.variant == 0 { eprintln!("COUNT arch {k} species {} h {:.1} leaves {} bark tris {:?}", a.species, a.height_m, st.leaves[k].1, st.ranges[k].map(|r| r[0].count / 3)); }
-            }
-            // COUNT-END
         }
         if all.len() > 2 * st.peak {
             st.peak = all.len();
@@ -1357,6 +1371,28 @@ impl Pass for TreePass {
 #[cfg(test)]
 mod cost_tests {
     use super::*;
+
+    /// Every tree is in one cell, inside its bounds.
+    #[test]
+    fn tree_cells_hold_their_trees() {
+        let lib: Vec<Archetype> = library().into_iter().map(|c| c.arch).collect();
+        let mut trees: Vec<PlacedTree> = (0..5000u32)
+            .map(|i| {
+                let (x, y) = ((i * 7919 % 6001) as f64 - 3000.0, (i * 104_729 % 5987) as f64 - 2993.0);
+                ([x, y, 0.6 * x], 0.4 + (i % 9) as f32 * 0.1, [1.0, 0.0], i, i % lib.len() as u32, -1.0)
+            })
+            .collect();
+        let cells = tree_cells(&mut trees, &lib);
+        assert_eq!(cells.iter().map(|c| c.0.len()).sum::<usize>(), trees.len());
+        assert!(cells.windows(2).all(|c| c[0].0.end == c[1].0.start));
+        for (range, mid, spread, r) in cells {
+            for t in &trees[range] {
+                let a = &lib[t.4 as usize];
+                let centre = DVec3::from_array(t.0) + DVec3::Z * 0.5 * a.height_m as f64 * t.1 as f64;
+                assert!(centre.distance(mid) <= spread && a.bound_r as f64 * t.1 as f64 <= r);
+            }
+        }
+    }
 
     /// The far stems run from the ground to the same top as the wood they stand for.
     #[test]

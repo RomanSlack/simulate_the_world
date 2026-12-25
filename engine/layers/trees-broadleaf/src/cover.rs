@@ -5,7 +5,7 @@
 //! A table of directions around the camera, fixed to the ground and not to the view, so turning
 //! the head changes nothing. Trees are added from near to far.
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 const AZ: usize = 360;
 const EL: usize = 180;
@@ -31,8 +31,8 @@ impl Cover {
         self.open.fill(1.0);
     }
 
-    /// Share of the crown ellipsoid (centre `c` from the eye, radii `rxy`, `rz`, m) not hidden by
-    /// the crowns added before. Then adds this one, `k` its extinction per metre.
+    /// How open the way is to the freest part of the crown ellipsoid (centre `c` from the eye, radii
+    /// `rxy`, `rz`, m) through the crowns added before. Then adds this one, `k` its extinction per metre.
     pub fn add(&mut self, c: Vec3, rxy: f32, rz: f32, k: f32) -> f32 {
         let d = c.length();
         if d <= rxy.max(rz) {
@@ -45,23 +45,28 @@ impl Cover {
         let turn = AZ as f32 / std::f32::consts::TAU;
         let half = [rxy.atan2(flat) * turn, (tall / d).atan() * EL as f32 / std::f32::consts::PI];
         let way = 4.0 / 3.0 / (dir.truncate().length_squared() / (rxy * rxy) + dir.z * dir.z / (rz * rz)).sqrt();
-        // An ellipse fills pi/4 of its box.
-        let dense = std::f32::consts::FRAC_PI_4 * (1.0 - (-k * way).exp());
+        let dense = 1.0 - (-k * way).exp();
         let mid = [(c.y.atan2(c.x) + std::f32::consts::PI) * turn, (dir.z.asin() / std::f32::consts::PI + 0.5) * EL as f32];
         let span = |k: usize| ((mid[k] - half[k]).floor() as i32, (mid[k] + half[k]).floor() as i32);
         let part = |k: usize, i: i32| ((i + 1) as f32).min(mid[k] + half[k]) - (i as f32).max(mid[k] - half[k]);
         let (xs, ys) = (span(0), span(1));
-        let (mut seen, mut whole) = (0.0, 0.0);
+        // An outline of under a cell fills pi/4 of its box; a larger one is weighed cell by cell.
+        let small = half[0].min(half[1]) < 1.0;
+        let least = 0.15 * (2.0 * half[0]).min(1.0) * (2.0 * half[1]).min(1.0);
+        let mut open = 0.0f32;
         for y in ys.0.max(0)..=ys.1.min(EL as i32 - 1) {
             for x in xs.0..=xs.1 {
-                let a = part(0, x) * part(1, y);
+                let q = Vec2::new((x as f32 + 0.5 - mid[0]) / half[0], (y as f32 + 0.5 - mid[1]) / half[1]).length();
+                let fill = if small { std::f32::consts::FRAC_PI_4 } else { ((1.0 - q) * half[0].min(half[1]) + 0.5).clamp(0.0, 1.0) };
+                let a = part(0, x) * part(1, y) * fill;
                 let cell = &mut self.open[y as usize * AZ + x.rem_euclid(AZ as i32) as usize];
-                seen += a * *cell;
-                whole += a;
+                if a >= least {
+                    open = open.max(*cell);
+                }
                 *cell *= 1.0 - a * dense;
             }
         }
-        if whole > 0.0 { seen / whole } else { 1.0 }
+        open
     }
 }
 
@@ -88,9 +93,9 @@ mod tests {
         let mut c = Cover::default();
         let k = 0.35;
         assert_eq!(c.add(Vec3::new(30.0, 0.0, 8.0), 1.8, 2.4, k), 1.0);
-        // Half a crown to the side and behind: partly open.
+        // Half a crown to the side and behind: its free half shows.
         let beside = c.add(Vec3::new(40.0, 2.4, 10.7), 1.8, 2.4, k);
-        assert!(beside > 0.6 && beside < 1.0, "{beside}");
+        assert!(beside > 0.9, "{beside}");
         for x in 0..12 {
             c.add(Vec3::new(50.0 + 5.0 * x as f32, 0.0, (50.0 + 5.0 * x as f32) * 8.0 / 30.0), 1.8, 2.4, k);
         }

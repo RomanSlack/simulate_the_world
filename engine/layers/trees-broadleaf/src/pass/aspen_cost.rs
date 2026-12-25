@@ -303,7 +303,7 @@ fn scene(v: &View, stems: &[Stem]) -> Scene {
     let mut cover = Cover::default();
     for i in order {
         let t = &trees[i];
-        if !(t.visible && t.leafy) {
+        if !(t.visible && t.leafy && t.dist < COVER_M) {
             continue;
         }
         let a = &lib[t.arch].arch;
