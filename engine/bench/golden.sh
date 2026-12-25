@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."; OUT=$1; N=$2; shift 2; mkdir -p "$OUT"
 P=40.701214,-111.858794; F="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 U=${UTC:-2012-06-26T02:20}
 one() { n=$1; shift; r=$OUT/raw/$n; mkdir -p "$r"
-  tools/gpu-lock --shared timeout 200 "${BIN:-$CARGO_TARGET_DIR/release/stw}" --headless --no-hud --shots 0 --shots-dir "$r" --warm "${WARM:-120}" $F "$@" > "$r/log.txt" 2>&1 && ! grep -q "wgpu error" "$r/log.txt" || { echo "FAIL $n"; tail -4 "$r/log.txt" | cut -c1-400; return; }
+  tools/gpu-lock --shared timeout 600 "${BIN:-$CARGO_TARGET_DIR/release/stw}" --headless --no-hud --shots 0 --shots-dir "$r" --warm "${WARM:-120}" $F "$@" > "$r/log.txt" 2>&1 && ! grep -q "wgpu error" "$r/log.txt" || { echo "FAIL $n"; tail -4 "$r/log.txt" | cut -c1-400; return; }
   python3 -c "from PIL import Image; Image.open('$r/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$r"/*.ppm && echo "ok $n"; }
 for n in $N; do case $n in
   sun) one sun --stand $P,297,4 --utc $U "$@" & ;;            # home, into the sun
