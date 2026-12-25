@@ -11,7 +11,7 @@
 //!     [--clock-rate R | --time-lapse END_UTC,SECONDS] [--orbit-ev EV100] [--scene NAME (apps/stw/scenes.toml)]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon|near|cloud] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
-//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes] [--rivers]
+//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes] [--rivers|--no-rivers]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
@@ -684,8 +684,9 @@ impl Run {
             // water-lakes-0003: on unless --no-lakes; the world month picks the raster
             // (default world date 2026-10-01, engine.rs).
             lakes: (!std::env::args().any(|a| a == "--no-lakes")).then_some(world.1),
-            // water-rivers-0004: off unless --rivers until it is measured on the Dive.
-            rivers: std::env::args().any(|a| a == "--rivers"),
+            // Creeks and the regenerated Jordan with its marsh: on unless --no-rivers (wetland-0002).
+            // --rivers, which older scripts pass, still asks for them.
+            rivers: std::env::args().any(|a| a == "--rivers") || !std::env::args().any(|a| a == "--no-rivers"),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).map_err(|e| format!("engine: {e}"))?;
         if let Some(t) = &engine.trees {
