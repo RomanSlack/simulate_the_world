@@ -417,6 +417,16 @@ pub struct Exposure {
     pub fixed: Option<CameraSettings>,
 }
 
+/// Weight of the daylight exposure from height: 1 while the highest sun over the ground in view
+/// is up. From `distance_m` the horizon lies acos(R / (R + d)) round the globe, so a sunlit
+/// crescent stays in view long after the point below the camera went dark.
+pub fn visible_day(sin_el: f64, distance_m: f64) -> f64 {
+    let round = (6.371e6 / (6.371e6 + distance_m.max(0.0))).acos();
+    let highest = (sin_el.clamp(-1.0, 1.0).asin() + round).min(std::f64::consts::FRAC_PI_2);
+    let day = ((highest.sin() + 0.05) / 0.25).clamp(0.0, 1.0);
+    day * day * (3.0 - 2.0 * day)
+}
+
 impl Exposure {
     pub fn new(start_luminance: f64) -> Self {
         let program = ExposureProgram::handheld();
@@ -1605,8 +1615,7 @@ impl Engine {
     /// The orbital exposure at `pos` (`ev`, default [`ORBIT_EV100`]), on the day side only.
     pub fn meter_orbit(&mut self, ev: Option<f64>, pos: DVec3, distance_m: f64) {
         let sin_el = self.celestial.sun_dir_from(pos).dot(pos.normalize());
-        let day = ((sin_el + 0.05) / 0.25).clamp(0.0, 1.0);
-        self.exposure.meter_orbit(ev.unwrap_or(ORBIT_EV100), distance_m, day * day * (3.0 - 2.0 * day));
+        self.exposure.meter_orbit(ev.unwrap_or(ORBIT_EV100), distance_m, visible_day(sin_el, distance_m));
     }
 
     /// Reject delayed meter samples from before a time jump.
