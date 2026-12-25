@@ -328,7 +328,14 @@ SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, floa
     // soil: the share the sun reaches between the plants
     float sl = max(dot(l, up), 0.05);
     float cots = min(sqrt(max(1.0 - sl * sl, 0.0)) / sl, 12.0);
-    float2 deep = plant_depth(shr, grs, cots);
+    // Soil seen through a gap is lit through the same gap when the sun stands behind the eye: the part of
+    // the sun's path that runs beside the view's no longer counts.
+    float g = max(-dot(v, n), 0.004);
+    float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
+    float2 side = float2(dot(l - up * dot(l, up), up * dot(v, up) - v), length(l - up * dot(l, up)) * length(v - up * dot(v, up)));
+    float along = side.x / max(side.y, 1e-4);
+    float same = along > 0.0 ? exp(-cots * sqrt(max(1.0 - along * along, 0.0))) * min(cot / cots, 1.0) : 0.0;
+    float2 deep = plant_depth(shr, grs, cots) * (1.0 - same);
     float open_s = exp(-deep.x), open_t = exp(-deep.y);
     float fine = known * (1.0 - smooth01(0.03, 0.09, f));
     if (fine > 0.0 && ds > 0.0)
@@ -346,14 +353,12 @@ SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, floa
     // crowns as Lambert spheres seen at the phase angle, in the drawn plants' light
     float ca = clamp(-dot(v, l), -1.0, 1.0);
     float phase = 0.6667 * (sqrt(1.0 - ca * ca) + (3.14159 - acos(ca)) * ca) / 3.14159;
-    float g = max(-dot(v, n), 0.004);
     float2 lc = crown_light(g, sl, phase), lt = tuft_light(g, sl, phase);
     float3 amb = wk + ws * bounce_at(sl);
     float3 crown_c = sage * float3(0.92, 0.945, 0.89) * (ws * lc.x + amb * lc.y) / den; // times the plants' mean tone
     float3 tuft_c = straw * float3(0.90, 0.92, 0.89) * (ws * lt.x + amb * lt.y) / den;
 
     // who is seen: sagebrush stands higher, so a skimming view meets more of it
-    float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
     float2 depth = plant_depth(shr, grs, cot);
     float tall = depth.x * (1.0 + 0.9 * smooth01(14.0, 38.0, cot));
     float cover = 1.0 - exp(-depth.x - depth.y), of_sage = tall / max(tall + depth.y, 1e-5);
