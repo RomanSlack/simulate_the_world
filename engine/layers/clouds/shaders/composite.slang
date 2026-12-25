@@ -36,17 +36,25 @@ float depth_match(float t_px, float t_tex)
     return 1.0 / (1.0 + 32.0 * rel);
 }
 
-[shader("fragment")]
-float4 composite_fs(VsOut i) : SV_Target
+// `skip`: leave pixels alone whose four texels hold no cloud (STW_CLOUD_SHARE=0: blend them
+// with radiance 0 and transmittance 1, the same picture).
+float4 composite(VsOut i, bool skip)
 {
     int2 px = int2(i.pos.xy);
     int2 fsz = int2(cf.size.zw);
     float2 uv = i.pos.xy / float2(fsz);
-    float t_px = cf_depth_distance(cf, uv, cf_vis_depth.Load(int3(px, 0)));
     float2 huv = uv + cf.orbit.zw;
     float2 hp = huv * float2(fsz) - 0.5;
     int2 b = int2(floor(hp));
     float2 f = hp - float2(b);
+    bool clear = skip;
+    for (uint n = 0u; n < 4u; n++)
+    {
+        int2 q = clamp(b + int2(int(n & 1u), int(n >> 1u)), int2(0, 0), fsz - 1);
+        clear = clear && all(c_radiance.Load(int3(q, 0)) == float4(0.0, 0.0, 0.0, 1.0));
+    }
+    if (clear) discard;
+    float t_px = cf_depth_distance(cf, uv, cf_vis_depth.Load(int3(px, 0)));
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     float wsum = 0.0;
     float worst = 1.0;
@@ -74,4 +82,16 @@ float4 composite_fs(VsOut i) : SV_Target
         c = clamp(cf_sharp(c_radiance, c_linear, huv, float2(fsz)), mn - pad, mx + pad);
     }
     return float4(max(c.rgb, 0.0), clamp(c.a, 0.0, 1.0));
+}
+
+[shader("fragment")]
+float4 composite_fs(VsOut i) : SV_Target
+{
+    return composite(i, true);
+}
+
+[shader("fragment")]
+float4 composite_ref(VsOut i) : SV_Target
+{
+    return composite(i, false);
 }

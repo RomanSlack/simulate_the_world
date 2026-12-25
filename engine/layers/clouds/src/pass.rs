@@ -524,6 +524,12 @@ impl CloudState {
     }
 }
 
+/// `clouds.reconstruct` loads each march texel once per workgroup and leaves clear pixels early,
+/// `clouds.composite` skips them (`STW_CLOUD_SHARE=0`: every pixel does all of its own work).
+fn share_loads() -> bool {
+    std::env::var("STW_CLOUD_SHARE").map_or(true, |v| v != "0")
+}
+
 fn storage_tex(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
@@ -896,7 +902,7 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
     };
     let reconstruct = ReconstructPass {
         state: state.clone(),
-        pipeline: compute_pipeline(gpu, RECONSTRUCT_PASS, spirv::RECONSTRUCT, "reconstruct_main", &[&rec_layout, &atmo_layout]),
+        pipeline: compute_pipeline(gpu, RECONSTRUCT_PASS, spirv::RECONSTRUCT, if share_loads() { "reconstruct_main" } else { "reconstruct_ref" }, &[&rec_layout, &atmo_layout]),
         layout: rec_layout,
         atmo_layout,
         uniform: uniform.clone(),
@@ -929,7 +935,7 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         multisample: Default::default(),
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("composite_fs"),
+            entry_point: Some(if share_loads() { "composite_fs" } else { "composite_ref" }),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState { format: F::Rgba16Float, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })],
         }),
@@ -962,6 +968,20 @@ mod tests {
             // 64 golden-ratio steps leave gaps of at most 1.618^2 / 64 of the circle.
             let gap = phases.windows(2).map(|w| w[1] - w[0]).fold(1.0 - phases[63] + phases[0], f32::max);
             assert!(gap < 0.042, "from frame {start}: gap {gap}");
+        }
+    }
+
+    #[test]
+    fn reconstruct_taps_lie_in_the_shared_window() {
+        // reconstruct.slang: pixel px of group g reads march texels floor(0.5 (px - sub) + 0.5)
+        // -1..=1 and px / 2; the group shares 7 texels per axis from 4 g - 1 on.
+        for px in 0..64i32 {
+            let first = 4 * (px / 8) - 1;
+            for sub in 0..2 {
+                let b = (0.5 * f64::from(px - sub) + 0.5).floor() as i32;
+                assert!(b > first && b + 1 < first + 7, "pixel {px}, sub {sub}");
+                assert!((first..first + 7).contains(&(px / 2)));
+            }
         }
     }
 
