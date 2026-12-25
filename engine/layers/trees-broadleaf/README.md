@@ -356,3 +356,12 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+### 2026-12-25, leaves on the shared foliage light (proposed [ADR 0138](../../docs/decisions/0138-one-light-for-foliage.md))
+
+`leaves.slang` takes the light between leaves from `materials/shaders/include/foliage.slang`, near and far with the same code, from the depths `crown_path` gives. Each leaf states its straight and its bounced sunlight in the surface alpha (4 and more), so a shadow removes only what it blocks.
+
+- Blind against the swarm branch 0b4e29da: new in side, front, groves at noon and low sun, backlit and cloud shade, all by small margins. The autumn aspens (`STW_ASPEN=1`) lost by a hair: less shade between crowns. The hill view at 800 m was a tie one trial earlier.
+- A leaf's hue varies less than before (measured range), so crowns are green where they were olive. Two reviews miss some of the old variety.
+- Per colour, half of the sun and sky hue difference is used in the resolve. All of it made shaded leaves navy, none made them brown. Half is by eye: a glint is white, and one luminance share cannot say so. A few slate blue leaves remain near trunks (0.65% of the side view, 0.34% before).
+- Open, from the critic: no light and dark masses at the size of a branch, few soft sheens on lit leaves, lit leaves too saturated, backlit leaves too dark.
