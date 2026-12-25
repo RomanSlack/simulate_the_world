@@ -137,11 +137,18 @@ float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
     float3 slow = WIND_TAU * speed * WIND_CARRY * WIND_INV_CELL * lag * 0.5;
     float3 amp = WIND_AMP / sqrt(1.0 + slow * slow);
     float2 e[3];
+    float most = 0.0;
     [unroll] for (uint k = 0u; k < 3u; k++)
     {
         e[k] = (w[5u + k].zw - w[2u + k].zw) + (w[5u + k].xy - w[2u + k].xy);
-        e[k] = max(abs(e[k].x), abs(e[k].y)) < 0.5 ? e[k] : float2(0.0, 0.0);
+        most = max(most, max(abs(e[k].x), abs(e[k].y)));
     }
+    // The hashes of one cell serve both frames, so the noise is extrapolated past its border:
+    // good to a quarter of a cell, wild beyond.
+    float near_by = most < 0.25 ? 1.0 : 0.0;
+    e[0] *= near_by;
+    e[1] *= near_by;
+    e[2] *= near_by;
     // The steps of wind_velocity, for both frames.
     float2 side = float2(-dir.y, dir.x) * 30.0;
     float4 l0 = wind_lattice(w, 0u, 0u, at.z);
