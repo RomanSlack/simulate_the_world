@@ -1,0 +1,35 @@
+# ADR 0107: Alpine ground from a landform field
+
+**Status:** Proposed
+**Date:** 2026-12-24
+**Affects:** ecology (owner), app resolve, grass, trees-broadleaf placement, water-lakes data
+
+## Context
+
+Above about 2,800 m the Wasatch basins are glacier-polished slab, talus, sedge and forb turf, tree islands and late snow. The engine drew one smooth brown surface there: the ecology map says "sparsely vegetated" or "meadow" at 30 m, terrain-micro's rock starts from slope alone, and no layer decides where stone ends and turf begins. Nine solved photo poses at Cecret Lake (`bench/alpine`, [goal](../goals/alpine-basin.md)) show those edges at every distance from 1 m to 2 km.
+
+## Decision
+
+1. **One field decides what the ground is.** `stw_ecology::alpine::bake` derives eight weights from the terrain height and the 30 m July albedo on a 4 m grid of 8.2 km around a fixed 1/40 degree lattice point: rock score, talus, snow persistence, wetness, zone, ice flow direction (two) and greenness. It is a function of (anchor, terrain), never of the camera.
+2. **The zone fades in from 2,760 to 2,920 m** (ellipsoidal). Mount Olympus (2,751 m) stays outside.
+3. **The shader adds planet-fixed detail** below 4 m (`shaders/alpine.slang`): three joint sets, striations along the ice flow, lichen, three block sizes of talus, turf, sun-cupped snow. Reflectances are the measured medians in `docs/research/measured-optics.md`.
+4. **`Field::mix` is the CPU twin of the edges.** Grass keeps its roots off slab, talus and snow with it, and takes its sedge profile on the turf. Tree islands use the same field.
+5. **Lasting snow follows a threshold that rises with the day of the year** (`snow_threshold`). It is separate from snow-ice, which owns fallen snow and storms.
+
+## Alternatives considered
+
+| Option | Why not (or why later) |
+|---|---|
+| Classify from 30 m land cover | Slab, turf and talus alternate within 10 m in every photo |
+| Classify from slope alone | Polished slab lies at 0 to 25 degrees, the same as the turf beside it |
+| Real block geometry for talus | The boulders lane builds it; the talus weight is there for it to use |
+
+## Consequences
+
+- Costs about 44 MB of GPU memory and one bake of a few seconds per 2.8 km of travel, on a worker. The first bake blocks start-up when the camera begins in the zone.
+- The edges exist twice, in Rust and in Slang. A change to one needs the other.
+- Layers that place things above 2,760 m should read `Field::mix` rather than slope.
+
+## How we would know we were wrong
+
+The slab, turf and talus shares in the photo poses (hand-labelled) differ from the render by more than 15 percentage points, or the resolve cost of a full-screen alpine view passes 0.6 ms on the reference GPU.

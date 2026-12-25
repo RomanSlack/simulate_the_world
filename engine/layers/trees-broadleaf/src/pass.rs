@@ -242,7 +242,7 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
     });
     let extra = ext.iter().map(|t| {
         let p = et * (t.base - anchor);
-        let arch = ext_base + t.archetype;
+        let arch = ext_base.wrapping_add(t.archetype); // a wrapped index is one of our own crowns
         let scale = t.height_m / lib[arch as usize].height_m;
         (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
     });

@@ -1,6 +1,7 @@
 // stw-ecology: alpine ground above the closed forest (ADR 0107). Glacier-polished slabs with
 // joints and striations, talus, turf with forbs, and lasting snow.
 //
+// Twin: `Field::mix` in src/alpine.rs decides the same edges for the plants' roots.
 // Where each kind lies comes from the landform field (src/alpine.rs: 4 m cells, two layers);
 // its edges and everything finer are planet-fixed lattice noise (ADR 0009) on 2^-8 m integer
 // ECEF units, faded per octave before it goes under the footprint (ADR 0010). Reflectances are
@@ -136,10 +137,10 @@ float alp_fracture(AlpineFrame A, float3 p, float fp, float bend, float fine_ben
     return max(0.25, 1.0 + tone) * (1.0 - 0.72 * dark);
 }
 
-AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float3 rho, float fp)
+AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float fp)
 {
     AlpineGround o;
-    o.w = 0.0; o.bare = 0.0; o.albedo = rho; o.n = ns; o.rough = 0.9;
+    o.w = 0.0; o.bare = 0.0; o.albedo = 0.1; o.n = ns; o.rough = 0.9;
     if (A.q.w == 0) return o;
     float3 r = A.rel.xyz + p;
     float2 uv = float2(dot(r, A.east.xyz), dot(r, A.north.xyz)) * A.rel.w + 0.5;
@@ -165,8 +166,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float3
     float4 n1 = alp_noise(q, sub, 1u, 7u) * alp_keep(0.0078, fp);
     float brk = 0.40 * n13.w + 0.30 * n11.w + 0.22 * n9.w + 0.12 * n7.w + 0.05 * n5.w;
     float nu = dot(ns, up);
-    // satellite greenness (30 m July albedo) leans the mix toward turf or stone
-    float green = smoothstep(0.92, 1.35, rho.g / max(rho.r, 1e-3));
+    float green = zone.w; // 30 m July albedo leans the mix toward turf or stone
     float soft = 0.035 + 0.05 * smoothstep(0.5, 8.0, fp);
 
     float slab = smoothstep(-soft, soft, land.x + 0.26 * brk - 0.56 - 0.12 * green + 0.22 * (1.0 - smoothstep(0.60, 0.78, nu)));
