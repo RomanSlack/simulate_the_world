@@ -112,11 +112,11 @@ pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
 }
 
 /// How much a place belongs to a fan: loose ground that falls 3 to 10 degrees, up to 17 on debris
-/// cones. Beds that drain more than 5 to 20 ha are left to the dry washes.
+/// cones. Beds that drain more than 3 to 12 ha are left to the dry washes.
 pub fn weight(s: &Site) -> f32 {
     let g = match s.ground { Ground::Alluvium => 1.0, Ground::Colluvium => 0.6, _ => 0.0 };
     g * smooth(0.02, 0.05, s.slope()) * (1.0 - smooth(0.18, 0.30, s.slope()))
-        * (1.0 - smooth(0.05, 0.2, s.rock)) * (1.0 - smooth(5e4, 2e5, s.area))
+        * (1.0 - smooth(0.05, 0.2, s.rock)) * (1.0 - smooth(3e4, 1.2e5, s.area))
 }
 
 #[cfg(test)]
