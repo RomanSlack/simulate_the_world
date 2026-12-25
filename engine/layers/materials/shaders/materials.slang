@@ -32,6 +32,16 @@ struct MatFrame
     int4 pvt;               // x: window (pages per side), y: page texels, z: atlas pages per row, w: feedback on
     int4 lvl_page[24];      // per level: xy camera texel index (integer), zw: window origin page (integer)
     float4 lvl_frac[24];    // per level: xy camera texel fraction, zw: unused
+    // standing steppe (include/steppe.slang): the cube-face lattice linearised at the camera
+    uint4 steppe_ij;        // xy: finest units (integer), z: face, w: 1 = on
+    float4 steppe_ri;       // xyz: finest units of I per metre (ECEF), w: camera's fraction
+    float4 steppe_rj;
+    float4 steppe_ei;       // xyz: metres per unit of I (ECEF), w: metres per unit (mean edge)
+    float4 steppe_ej;
+    float4 steppe_up;       // xyz: up at the camera, w: distance where the steppe starts (m)
+    float4 steppe_sun;      // xyz: direction to the sun, w: distance where it is complete
+    float4x4 steppe_vp;     // camera-relative -> clip
+    float4 steppe_cover;    // xy: camera in land-cover texels, zw: 1 / size (0: no map)
 };
 
 struct Oct
@@ -60,6 +70,8 @@ struct Oct
 [[vk::binding(12, 0)]] StructuredBuffer<float4> probe_in;    // xyz: offset from the camera lattice point (m), w: footprint (m)
 [[vk::binding(13, 0)]] RWStructuredBuffer<float4> probe_out; // 2 per point: (ratio rgb, roughness), (slope xyz per m, sigma^2)
 [[vk::binding(14, 0)]] Texture2D<float4> terrain_normal;   // terrain.normal: 0.5 + 0.5 x the normal terrain shaded with (ECEF), w 1
+[[vk::binding(15, 0)]] Texture2D<float4> land_cover;       // ecology landcover.rs: shrubs, moisture, salt, brush
+[[vk::binding(16, 0)]] SamplerState land_sampler;
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
 
@@ -172,6 +184,8 @@ LatticePoint3 lattice_at(float3 p)
     q.sub = u - fl;
     return q;
 }
+
+#include "include/steppe.slang"
 
 // ---------------------------------------------------------------- page cache (PVT)
 // Pages are 2D: the material on the cache region's tangent plane (east, north), level L
@@ -341,8 +355,19 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     // so the footprint mean stays the base (README rule 3).
     float comp = 1.0 / (1.0 - 0.5 * min(m.sigma2, 0.8));
     float3 ratio = clamp(m.ratio * comp, 0.25, 2.0);
+    // Gentle ground carries standing plants; `w` over 1 tells the resolve by how much.
+    float stand = F.steppe_ij.w == 0u ? 0.0 : (1.0 - smooth01(0.010, 0.030, 1.0 - dot(n, F.steppe_up.xyz))) * smooth01(F.steppe_up.w, F.steppe_sun.w, length(p));
+    if (stand > 0.0)
+    {
+        SteppeOut st = steppe(int2(px), p, n, length(pl) * F.cam_sub.w);
+        // the painted detail stays on the open soil only
+        float3 bare = lerp(float3(1.0, 1.0, 1.0), ratio, 0.6 * (1.0 - st.plant));
+        ratio = lerp(ratio, clamp(st.ratio * bare, 0.12, 2.0), stand);
+        nn = normalize(lerp(nn, st.n, stand));
+        m.rough = lerp(m.rough, 1.0, stand);
+    }
     out_albedo.Store(px, float4(ratio, m.rough));
-    out_normal.Store(px, float4(nn, 1.0));
+    out_normal.Store(px, float4(nn, 1.0 + stand));
 }
 
 // ---------------------------------------------------------------- materials.bake
