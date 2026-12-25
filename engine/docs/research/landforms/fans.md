@@ -37,7 +37,7 @@ Relief below is what remains after a smooth surface with the same 32 m block mea
 
 - Swales across the fall (fit): width at half depth 4 / 11 / 21 m, depth 0.14 / 0.41 / 1.27 m, spacing 16 / 30 / 47 m (10, 50, 90 %).
 - Gradient across the fall is 1.6 times that along it. Mean wavelength 36 m across, 77 m along.
-- **Fainter down the fan: weakly. Finer: not seen.** 640 windows of 64 m on four tiles: relief grows with slope to the power 0.21, 1.08, 0.93 and -0.09, correlation at most 0.43. Toe and head have the same mix of wavelengths. The code uses the power 0.5 and keeps the wavelengths. These windows were not cleaned of roads; medians were used.
+- **Fainter down the fan: weakly. Finer: not seen.** 637 windows of 64 m on four tiles: relief grows with slope to the power 0.21, 1.08, 0.93 and -0.09, correlation at most 0.43. Toe and head have the same mix of wavelengths. The code uses the power 0.5 and keeps the wavelengths. These windows were not cleaned of roads; medians were used.
 - Young and old matter more than head and toe: relief at the same slope (4.8 and 4.9 degrees) differs five times between an old smooth surface and one with a trunk channel.
 
 ## Process and law

@@ -106,10 +106,12 @@ pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
     Relief { dh: zero_mean(s, |p| height(p, seed, true)), loose: 0.0, d50: 0.0 }
 }
 
-/// How much a place belongs to a fan: gravel ground that falls 1.5 to 12 degrees.
+/// How much a place belongs to a fan: loose ground that falls 3 to 10 degrees, up to 17 on debris
+/// cones. Beds that drain more than 5 to 20 ha are left to the dry washes.
 pub fn weight(s: &Site) -> f32 {
-    let g = match s.ground { Ground::Alluvium => 1.0, Ground::Colluvium => 0.4, _ => 0.0 };
-    g * smooth(0.02, 0.05, s.slope()) * (1.0 - smooth(0.16, 0.24, s.slope())) * (1.0 - s.rock.clamp(0.0, 1.0))
+    let g = match s.ground { Ground::Alluvium => 1.0, Ground::Colluvium => 0.6, _ => 0.0 };
+    g * smooth(0.02, 0.05, s.slope()) * (1.0 - smooth(0.18, 0.30, s.slope()))
+        * (1.0 - smooth(0.05, 0.2, s.rock)) * (1.0 - smooth(5e4, 2e5, s.area))
 }
 
 #[cfg(test)]
@@ -249,6 +251,7 @@ mod tests {
         let w = |k: i32| weight(&s(0.0, k as f32 * 1e-3));
         assert!((0..400).all(|k| (w(k + 1) - w(k)).abs() < 0.06));
         assert!(w(0) == 0.0 && w(100) == 1.0 && w(300) == 0.0);
+        assert_eq!(weight(&Site { area: 2e5, ..s(0.0, 0.1) }), 0.0);
     }
 
     /// `FANS_IN` holds n x n records (gradient east, north) as f32, `FANS_DX` m apart, rows running south
