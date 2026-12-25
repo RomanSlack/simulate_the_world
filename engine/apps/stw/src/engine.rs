@@ -1086,7 +1086,8 @@ impl Engine {
             }),
             _ => None,
         };
-        let steppe_shrubs = match (&forest_field, d.trees && d.shrubs) {
+        // STW_STEPPE_SHRUBS=0: off, the materials' standing steppe draws all sagebrush.
+        let steppe_shrubs = match (&forest_field, d.trees && d.shrubs && std::env::var("STW_STEPPE_SHRUBS").as_deref() != Ok("0")) {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
@@ -2107,6 +2108,10 @@ impl Engine {
                 n.set_frame(gpu, &input);
             }
             if let Some(n) = &self.steppe_shrubs {
+                // Past them the materials' standing steppe draws the sagebrush; in snow, all of it.
+                if let Some(m) = &self.materials {
+                    m.sage_near.set(if snow_depth_m <= 0.0 { (240.0, 300.0) } else { (0.0, 1.0) });
+                }
                 n.set_frame(gpu, &input, (snow_depth_m <= 0.0).then(|| day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32));
             }
         }
