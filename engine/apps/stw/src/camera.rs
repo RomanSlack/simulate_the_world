@@ -102,6 +102,8 @@ pub struct Controller {
     path_t: f64,
     /// The two latest 10 ms flight steps (previous, current).
     steps: Option<(CameraState, CameraState)>,
+    /// Heading, pitch and bank turned by the latest flight step (radians).
+    turned: [f64; 3],
     /// Recently evaluated path frames (realtime playback evaluates two per frame).
     cache: Vec<(u64, CameraState)>,
     /// Walk mode (Valley View): eye height above the ground in metres. None: flying.
@@ -397,6 +399,7 @@ impl Controller {
             realtime: false,
             path_t: first as f64,
             steps: None,
+            turned: [0.0; 3],
             cache: Vec::new(),
             walk: None,
             body: Body::default(),
@@ -611,6 +614,7 @@ impl Controller {
                 let (mut prev, mut cur) = match self.steps.take() {
                     Some(p) => p,
                     None => {
+                        self.turned = [0.0; 3];
                         let s = step_once(cam, &mut self.body, &h, self.walk, fly, turn, surface);
                         (s.clone(), s)
                     }
@@ -618,16 +622,22 @@ impl Controller {
                 let mut n = 0;
                 while self.acc >= DT && n < MAX_STEPS {
                     prev = cur;
+                    let bank = |b: &Body| b.plane.map_or(0., |p| p.bank);
+                    let before = [cam.heading, cam.pitch, bank(&self.body)];
                     cur = step_once(cam, &mut self.body, &h, self.walk, fly, turn, surface);
+                    self.turned = [cam.heading - before[0], cam.pitch - before[1], bank(&self.body) - before[2]];
                     self.acc -= DT;
                     n += 1;
                 }
                 self.acc = self.acc.min(DT);
-                let mut cs = lerp_state(&prev, &cur, (self.acc / DT).min(1.0));
+                let t = (self.acc / DT).min(1.0);
+                let mut cs = lerp_state(&prev, &cur, t);
                 // Look straight from this frame's heading and pitch: mouse motion shows on
-                // the next frame, not up to a step later through the interpolation.
+                // the next frame, not up to a step later through the interpolation. Only the
+                // part turned by the latest step (keys, plane) is interpolated like the position.
+                let [dh, dp, db] = self.turned.map(|d| d * (1.0 - t));
                 cs.orientation = stw_flight_camera::state::orientation(
-                    &cam.planet.enu_basis(cs.position), cam.heading, cam.pitch, self.body.plane.map_or(0., |p| p.bank),
+                    &cam.planet.enu_basis(cs.position), cam.heading - dh, cam.pitch - dp, self.body.plane.map_or(0., |p| p.bank - db),
                 );
                 if let Some(p) = self.body.plane {
                     cs.orientation *= glam::DQuat::from_rotation_y(-p.gaze.0) * glam::DQuat::from_rotation_x(p.gaze.1);
