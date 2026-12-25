@@ -158,7 +158,7 @@ Shadow map with the footprint held at 187.5 m (cumulus 0.35; light through, near
 
 Price of the denser far cumulus: it no longer has the water path of ERA5 over land but that of the domes up close (cover 0.35, 2.5 km deep: 3.3 times more). Which of the two is right is a question for satellite pictures (NOTE to orbit).
 
-Not checked: the brightness of the repaired clouds, the engine picture, the GPU time.
+Not checked: the brightness of the repaired clouds, the engine picture, the GPU time, and the crate tests (their build ran out of time).
 
 ## How the twin was checked
 
