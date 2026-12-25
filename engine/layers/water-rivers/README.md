@@ -290,3 +290,13 @@ Cloudy sky inputs follow [ADR 0055](../../docs/decisions/0055-water-sky.md).
 2026-12-13, water-rivers-0032. In steep rapids the existing 18 cm waves modulate foam cover. Upwellings scatter through suspended bubbles. On the same rising flight over the wide cliff, mean p90 four-pixel grayscale change at the crest fell from 76.8 to 56.5. Dark area fell from 30.2% to 9.2%. The first variant went too far, to 0.1%. The morning static view did not improve on this contrast measure. See docs/research/water-motion-0013.md for sample windows and video comparisons.
 
 2026-12-13, water-rivers-0033. At load, distribute discharge over eight sampled sill heights by solving for one critical head. In the front view 586 the visible gap over the central rise widened from 17 to 39 pixels near the top. The same region held the lowest mean intensity in 272 of 286 frames in 593. This is an approximation for free overfalls. See docs/research/water-motion-0013.md.
+
+### 2026-12-24. Pools, riffles and steps (water-rivers-0034, swarm scout-snowwater)
+
+One depth and speed per reach gave foam no cause. `shaders/bedform.slang` (twin `src/bedform.rs`) divides a reach into units from toe to toe at the baked step spacing:
+
+- **Depth and speed:** depth ratio r = 1 + a (6.75 u (1 - u)^2 - 0.5625), speed ratio 1 / r, so each section carries the reach's discharge. Travel time is a closed form that is zero at both toes. The section leans to alternate banks with area and discharge kept within 1%. Pool amplitudes a (1.1 step-pool, 0.95 pool-riffle, 0.75 cascade, 0.35 dune-ripple, 0.25 plane) are estimates.
+- **Foam:** the lip speed plus 0.3 of the unit's drop gives F1. The jump breaks between F1 1.2 and 2.6 (undular below about 1.3 to 1.7, Ohtsu et al. 2001), roller 4.7 (y2 - y1), then a trail that decays with bubble rise time. Reach means from the test: BCC canyon mouth in June 0.35, low step-pool 0.11, small pool-riffle 0.003. Measured fully aerated shares on steep mountain reaches run 0.07 to 0.43 (Dufficy, Eaton and Moore 2024).
+- **Pattern:** a soft threshold over patches in travel time and eddies of 18, 6 and 2 cm in metres; the mean is kept at any footprint.
+- **Advection:** local speed varies 2.6 times within a few metres, which sheared the flow map (2 s period) into chrome strands. Small eddies now live 0.25 to 1 s.
+- **Wet margin:** ground up to about 6 to 20 cm above the surface darkens to 0.6 of its dry radiance.
