@@ -378,8 +378,8 @@ pub fn dusk_compensation(l: f64) -> f64 {
     -1.5 * t * t * (3.0 - 2.0 * t)
 }
 
-/// Metered luminance over the glow's when the glow sits at white (just under 3 stops over the meter's grey).
-const GLOW_KEY: f64 = 0.14;
+/// Metered luminance over the glow's when the glow sits at white (just under 2 stops over the meter's grey).
+const GLOW_KEY: f64 = 0.28;
 
 /// White-balance gains (green 1) for a horizontal light `g`. Cameras balance automatically only
 /// down to a limit on the blue side (Canon states 3000 to 7000 K for its ambience-priority AWB):
@@ -2507,9 +2507,9 @@ mod tests {
         for _ in 0..20 {
             e.update(Some(&h), 1e3);
         }
-        // The glow is within 3 stops of the grey the exposure is set for, compensation included.
+        // The glow is about 2 stops over the grey the exposure is set for, compensation included.
         let grey = e.metered * (-e.program.compensation_ev).exp2();
-        assert!((2.0..3.0).contains(&(20.0 / grey).log2()), "{grey}");
+        assert!((1.5..2.2).contains(&(20.0 / grey).log2()), "{grey}");
     }
 
     #[test]
