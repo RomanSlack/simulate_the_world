@@ -335,7 +335,7 @@ fn blur_radius(sigma: f64) -> (f64, u32) {
     if sigma < 0.3 { (sigma, 0) } else { (sigma, ((3.0 * sigma).ceil() as u32).min(24)) }
 }
 
-fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, frame: u64) -> OpticsParams {
+pub(crate) fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, frame: u64) -> OpticsParams {
     let tan_half = (0.5 * view.fov_y_deg.to_radians()).tan();
     let mut p = OpticsParams {
         dims: [w, h, 0, frame as u32],

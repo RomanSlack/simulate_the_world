@@ -13,6 +13,8 @@
 //! signal from RGB; [`exposure`] the ISO and meter constants; [`demo`] an HDR test scene.
 
 mod cie_tables;
+#[cfg(test)]
+mod contract_tests;
 pub mod demo;
 pub mod exposure;
 pub mod eye;
