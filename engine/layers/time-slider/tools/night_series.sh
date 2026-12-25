@@ -21,40 +21,46 @@ case "$SET" in
   *) IFS='|' read -r SET T F <<< "$SET" ;;
 esac
 SIZE=${SIZE:-960x540}
-one() {
-  local u=$1; shift; local n="$SET-${u:5:5}-${u:11:2}${u:14:2}"; local d="$OUT/raw/$n"; mkdir -p "$d"
-  tools/gpu-lock --shared timeout 200 "${STW_BIN:-$CARGO_TARGET_DIR/release/stw}" --headless --no-hud --shots 0 --warm "${WARM:-120}" --size "$SIZE" \
-    --clouds --trees --grass --shrubs --rock --forest --materials analytic $F --utc "$u" --shots-dir "$d" "$@" > "$d/log.txt" 2>&1 \
-    || { echo "FAIL $n: $(tail -2 "$d/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
-  python3 - "$d" "$OUT/$n.jpg" "$n" <<'PY'
+# One process holds every instant in turn (--time-lapse over the span, held frames), so the world
+# loads once and the eye of the camera adapts from each to the next as in a live evening.
+D0="$OUT/raw/$SET"; mkdir -p "$D0"
+read -r UTC LAPSE SHOTS <<< "$(python3 - $T <<'PY'
+import sys
+from datetime import datetime as D
+t = sorted(D.fromisoformat(x) for x in sys.argv[1:]); a, b = t[0], t[-1]
+if a == b: print(sys.argv[1], "-", 0); sys.exit()
+def frame(x):
+    y = (x - a) / (b - a); lo, hi = 0.0, 1.0
+    for _ in range(50):
+        m = (lo + hi) / 2; lo, hi = (m, hi) if m + m*m*(1-m) < y else (lo, m)
+    return round(lo * 900)
+print(a.strftime("%Y-%m-%dT%H:%M"), b.strftime("%Y-%m-%dT%H:%M") + ",9", ",".join(str(frame(x)) for x in t))
+PY
+)"
+L=(); [ "$LAPSE" = - ] || L=(--time-lapse "$LAPSE")
+for try in 1 2 3 4; do  # the shared GPU runs out of memory now and then
+  tools/gpu-lock --shared timeout 300 "${STW_BIN:-$CARGO_TARGET_DIR/release/stw}" --headless --no-hud --shots "$SHOTS" "${L[@]}" --utc "$UTC" --warm "${WARM:-120}" --size "$SIZE" \
+    --clouds --trees --grass --shrubs --rock --forest --materials analytic $F --shots-dir "$D0" "$@" > "$D0/log.txt" 2>&1 && break
+  tail -2 "$D0/log.txt" | cut -c1-200; sleep $((RANDOM % 10 + 5))
+done
+python3 - "$OUT" "$SET" $(echo $T | tr ' ' '\n' | sort) <<'PY'
 import sys, re
-from PIL import Image
-import numpy as np
-d, o, n = sys.argv[1:]
-im = Image.open(d + "/shot-00000.ppm"); im.save(o, quality=92)
-a = np.asarray(im).astype(float); h = a.shape[0]
-log = open(d + "/log.txt").read()
-g = lambda p: (re.findall(p, log) or ["?"])[-1]
-band = lambda y0, y1: "/".join(f"{v:.0f}" for v in np.median(a[int(y0*h):int(y1*h)].reshape(-1, 3), 0))
-print("\t".join([n, "el " + g(r"sun_el (\S+)"), "sun " + g(r"e_sun (\S+)"), "sky " + g(r"e_sky (\S+)"), "ev " + g(r"ev100 (\S+?)\)"), "pre " + g(r"pre_exposure (\S+?),"),
-  "wb " + g(r"wb (\[.*?\])"), "top " + band(0, .1), "low " + band(.35, .45), "gnd " + band(.85, 1.)]))
-PY
-  rm -f "$d"/*.ppm
-}
-for u in $T; do
-  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-4}" ]; do wait -n; done
-  one "$u" "$@" &
-done > >(tee "$OUT/$SET.tsv.part") 2>&1
-wait; sleep 1; sort "$OUT/$SET.tsv.part" > "$OUT/$SET.tsv"; rm -f "$OUT/$SET.tsv.part"
-python3 - "$OUT" "$SET" <<'PY'
-import sys, glob
 from PIL import Image, ImageDraw
-o, s = sys.argv[1:]
-f = sorted(glob.glob(f"{o}/{s}-[0-9][0-9]-*.jpg"))
-if len(f) > 1:
-    ims = [Image.open(x).resize((480, 270)) for x in f]; c = 4; r = -(-len(ims)//c)
-    S = Image.new("RGB", (480*c, 270*r))
-    for i, m in enumerate(ims):
-        ImageDraw.Draw(m).text((6, 5), f[i].rsplit("/", 1)[1][:-4], fill=(255, 255, 0)); S.paste(m, (480*(i % c), 270*(i//c)))
-    S.save(f"{o}/{s}-sheet.png")
+import numpy as np
+o, s, *t = sys.argv[1:]
+log = open(f"{o}/raw/{s}/log.txt").read()
+light = re.findall(r"stw: shot (\d+) .*?ev100 (\S+?)\)\nstw: light e_sun (\S+) e_sky (\S+) .*?sun_el (\S+) deg, pre_exposure (\S+?), wb \[(.*?)\]", log)
+ims, rows = [], []
+for u, (f, ev, es, ek, el, pre, wb) in zip(t, light):
+    im = Image.open(f"{o}/raw/{s}/shot-{int(f):05}.ppm"); n = f"{s}-{u[5:10]}-{u[11:13]}{u[14:16]}"
+    im.save(f"{o}/{n}.jpg", quality=92)
+    a = np.asarray(im).astype(float); h = a.shape[0]
+    band = lambda y0, y1: "/".join(f"{v:.0f}" for v in np.median(a[int(y0*h):int(y1*h)].reshape(-1, 3), 0))
+    rows.append("\t".join([n, "el " + el, "sun " + es, "sky " + ek, "ev " + ev, "wb " + "/".join(f"{float(x):.2f}" for x in wb.split(",")), "top " + band(0, .1), "low " + band(.35, .45), "gnd " + band(.85, 1.)]))
+    m = im.resize((480, 270)); ImageDraw.Draw(m).text((6, 5), f"{u[11:]} sun {el}", fill=(255, 255, 0)); ims.append(m)
+open(f"{o}/{s}.tsv", "w").write("\n".join(rows) + "\n"); print("\n".join(rows))
+S = Image.new("RGB", (480 * min(4, len(ims)), 270 * -(-len(ims) // 4)))
+for i, m in enumerate(ims): S.paste(m, (480 * (i % 4), 270 * (i // 4)))
+S.save(f"{o}/{s}-sheet.jpg", quality=92)
 PY
+rm -f "$D0"/*.ppm

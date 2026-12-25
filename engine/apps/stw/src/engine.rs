@@ -89,6 +89,9 @@ struct SunBeam {
     up: DVec3,
     dir: DVec3,
     toa: [f32; 3],
+    /// `day` is of the lifted sun, by height.
+    lifted: bool,
+    day: [[f32; 3]; glue::SUN_H_N],
     /// Irradiance normal to the beam at the ground, the sun lifted to `SUN_LIFT_DEG`.
     e_ref: [f64; 3],
     /// Frame weight of the direct light: the largest share of `e_ref` any height still gets.
@@ -348,7 +351,7 @@ const SPACE_METER_MIN_SHARE: f64 = 0.02;
 /// the pixels brighter than black space, so a sunlit Earth seen from orbit is exposed
 /// like an astronaut's photo instead of being blown out by the black around it
 /// (atmosphere-0006 made space exactly black). When almost nothing is that bright
-/// (night) the whole frame is metered, as before. Only from `space`: on the ground dusk
+/// (night) the whole frame is metered, as before. Not without `space`: on the ground dusk
 /// passes through the cut and leaving the darker half out made the exposure jump.
 pub fn meter(hist: &[u32], space: bool) -> Option<f64> {
     let cut = hist_bin(SPACE_LUMINANCE);
@@ -413,8 +416,11 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
-    /// The camera is high enough to see black space (above 80 km).
+    /// Black space may be in view: by day at any height, at night only above 80 km.
     pub space: bool,
+    /// Sensor pixels averaged into one image pixel (a 24 megapixel camera): a photo shown at
+    /// this size has that much less noise.
+    pub binning: f64,
     protect_highlights: bool,
     /// Camera response curve (`--response`; atmosphere-0013).
     pub response: CameraResponse,
@@ -460,6 +466,7 @@ impl Exposure {
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
             space: false,
+            binning: 1.0,
             protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
             response: CameraResponse::StandIn,
             vignetting: true,
@@ -527,6 +534,8 @@ impl Exposure {
                     shadow_chroma: self.shadow_chroma,
                     look: self.look,
                     white_balance,
+                    full_well_iso100: 30_000.0 * self.binning,
+                    read_noise_e: 3.0 * self.binning.sqrt(),
                     ..CameraObserver::new(self.settings)
                 }
                 .with_photo_signature(&self.photo),
@@ -1501,7 +1510,9 @@ impl Engine {
         let y = |e: [f32; 3]| 0.2126 * f64::from(e[0]) + 0.7152 * f64::from(e[1]) + 0.0722 * f64::from(e[2]);
         // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
         // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
-        let day = stw_atmosphere::sun_by_height(up.to_array(), lifted.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
+        // The lifted table stays valid while the sun sinks (same elevation, any azimuth).
+        let kept = self.sun_cache.filter(|b| el < SUN_LIFT_DEG && b.lifted && b.toa == toa && (b.up - up).length() < 1e-3);
+        let day = kept.map_or_else(|| stw_atmosphere::sun_by_height(up.to_array(), lifted.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N), |b| b.day.to_vec());
         let e_ref = day[0].map(f64::from);
         let mut colour: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
             let k: [f32; 3] = std::array::from_fn(|c| (day[i][c] / day[0][c].max(1e-12)).clamp(0.0, 16.0));
@@ -1528,7 +1539,7 @@ impl Engine {
         }
         let ground = if fade > 0.0 { share[0] } else { 0.0 };
         let table = std::array::from_fn(|j| std::array::from_fn(|i| if fade > 0.0 { (share[4 * j + i] / fade).min(1.0) as f32 } else { 1.0 }));
-        let b = SunBeam { up, dir: sun, toa, e_ref, fade, ground, colour, share: table };
+        let b = SunBeam { up, dir: sun, toa, lifted: el < SUN_LIFT_DEG, day: std::array::from_fn(|i| day[i]), e_ref, fade, ground, colour, share: table };
         self.sun_cache = Some(b);
         b
     }
@@ -1605,8 +1616,9 @@ impl Engine {
         let moon = self.celestial.moon_dir_from(cam.pos);
         self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < -6. && h < 80_000.;
         let weight = twilight_weight(el.to_degrees());
+        let dusk_gain = stw_celestial::sun::twilight_gain(el.to_degrees());
         let twilight = (self.moon_key && weight > 0.).then(|| {
-            (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))
+            (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight * dusk_gain))
         });
         let (sun, light_toa) = if self.moon_key {
             (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
@@ -1628,7 +1640,8 @@ impl Engine {
                 self.meter_after = None;
             }
         }
-        self.exposure.space = h > 80_000.0;
+        self.exposure.binning = (24e6 / (f64::from(self.width) * f64::from(self.height))).max(1.0);
+        self.exposure.space = el.to_degrees() > -3.0 || h > 80_000.0;
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;
@@ -2203,7 +2216,7 @@ impl Engine {
             st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
             st.frame.twilight = twilight;
-            st.frame.solar_irradiance = light_toa.map(|x| x as f64);
+            st.frame.solar_irradiance = light_toa.map(|x| x as f64 * if self.moon_key { 1.0 } else { dusk_gain });
             st.frame.pre_exposure = pre;
             if let Some(a) = ground_albedo {
                 st.frame.ground_albedo = a;
