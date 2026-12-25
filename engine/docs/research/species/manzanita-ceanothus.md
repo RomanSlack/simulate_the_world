@@ -44,9 +44,9 @@ All three keep their leaves in winter (M [3], [5], [9]).
 
 | | Reflectance | Transmittance | Basis |
 |---|---|---|---|
-| *Ceanothus megacarpus*, 12 samples of April and June | **0.072 / 0.087 / 0.044** | not measured | M, new here: ECOSTRESS [11] through this repo's `spectra_to_rgb.py`. With the 6 of October: 0.082 / 0.097 / 0.049, 10 to 90% 0.063 / 0.077 / 0.040 to 0.111 / 0.116 / 0.070. A coastal species of the same genus, also thick and evergreen |
-| **Snowbrush as seen** | **0.081 / 0.096 / 0.052** | 0.030 / 0.042 / 0.002 (E) | D with an estimated part: 90% the above, 10% underside at 0.16 / 0.18 / 0.12 (E; "grayish", "velvety puberulent", M [6]) |
-| **Mountain lover** | **0.072 / 0.087 / 0.044** | 0.040 / 0.055 / 0.002 (E) | E: the same measured leaf, no pale underside. "Dark green, thick" (M [12]) |
+| *Ceanothus megacarpus*, 12 samples of April and June | **0.071 / 0.086 / 0.044** | not measured | M, new here: ECOSTRESS [11] through this repo's `spectra_to_rgb.py`. With the 6 of October: 0.082 / 0.097 / 0.049, 10 to 90% 0.063 / 0.077 / 0.040 to 0.111 / 0.116 / 0.070. A coastal species of the same genus, also thick and evergreen |
+| **Snowbrush as seen** | **0.080 / 0.095 / 0.052** | 0.030 / 0.042 / 0.002 (E) | D with an estimated part: 90% the above, 10% underside at 0.16 / 0.18 / 0.12 (E; "grayish", "velvety puberulent", M [6]) |
+| **Mountain lover** | **0.071 / 0.086 / 0.044** | 0.040 / 0.055 / 0.002 (E) | E: the same measured leaf, no pale underside. "Dark green, thick" (M [12]) |
 | **Manzanita** | **0.089 / 0.125 / 0.042** | 0.020 / 0.028 / 0.002 (E) | E: Oregon grape's measured leaf ([`measured-optics.md`](../measured-optics.md)). "Bright yellowish green", hairless on both sides (M [9]) |
 
 The upper side of snowbrush looks varnished (M [4], [6]): roughness about 0.35 (E).
@@ -58,7 +58,7 @@ The upper side of snowbrush looks varnished (M [4], [6]): roughness about 0.35 (
 | Leaves | all year | all year; can burn in winter where exposed (M [7]) | all year |
 | Flowers | from May or June, at the latest to September (M [3]) | April to July in Utah (M [5]) | April to June in Utah (M [8]) |
 | Flowers used (day of year) | 150 to 185, 20% of the crown (E) | none | 130 to 165, 6% (E) |
-| Mean share of the height above snow 0.5 / 1.0 m deep | 52 / 16% (D, from the heights) | 1 / 0% (D) | 39 / 6% (D) |
+| Mean share of the height above snow 0.5 / 1.0 m deep | 52 / 16% (D, from the heights) | 3 / 0% (D) | 39 / 6% (D) |
 
 Stems bend under snow, so the real share is lower (E). No measurement found.
 
