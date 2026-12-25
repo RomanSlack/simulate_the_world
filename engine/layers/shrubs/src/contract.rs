@@ -197,6 +197,7 @@ impl Shot {
             shelter: [[0.0; 4]; 18],
             snow_depth_m: 0.0,
             grass_cured: 0.0,
+            doy: 173.0,
             near_leaves: self.near,
             camera_ecef: self.camera,
             inv_view_proj: Mat4::from_cols_array_2d(&inv),
@@ -591,7 +592,7 @@ fn leaves(hill: &Hill, shot: &Shot, crowns: &Placed) -> Option<Vec<[f32; 4]>> {
     let height = (shot.camera - c).dot(up);
     // 1080 lines over 60 degrees, as in flight
     let px_angle = 60f64.to_radians() / 1080.0;
-    let mut frame = vec![[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0], v(hill.sun(), px_angle), [SUN, SUN, SUN, 0.0], [SKY, SKY, SKY, 0.0]];
+    let mut frame = vec![[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0], v(hill.sun(), px_angle), [SUN, SUN, SUN, 173.17], [SKY, SKY, SKY, 0.0]];
     frame.extend(<stw_wind::FieldRows as Zeroable>::zeroed());
     let view = [v(east, height), v(north, shot.half), v(up, shot.px as f64)];
     let list: Vec<NearShrub> = crowns

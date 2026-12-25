@@ -34,7 +34,7 @@ int main(int, char** a)
     std::vector<std::vector<float>> b(8);
     for (auto& x : b) { x.resize(word() / 4); f.read((char*)x.data(), x.size() * 4); }
     if (!f || b[0].size() * 4 != sizeof(*GlobalParams_0{}.F_0)) return 3;
-    Tex depth(w, h, 1, b[6]), ldr(w, h, 4, b[7]), one(w, h, 4, {1, 1, 1, 1}), none(w, h, 4, {0, 0, 0, 0});
+    Tex depth(w, h, 1, b[6]), ldr(w, h, 4, b[7]), one(w, h, 4, {1, 1, 1, 1}), none(w, h, 4, {0, 0, 0, 0}), green(w, h, 4, {0, 0, 0, 1}), summer(w, h, 4, {1, 1, 1, 64});
     Tex out(w, h, 4, std::vector<float>(size_t(w) * h * 4));
     GlobalParams_0 g{};
     g.F_0 = (decltype(g.F_0))b[0].data();
@@ -42,6 +42,7 @@ int main(int, char** a)
     bind(g.forms_0, b[1]); bind(g.cover_grid_0, b[2]); bind(g.eco_tables_0, b[3]); bind(g.eco_slots_0, b[4]); bind(g.eco_state_0, b[5]);
     g.vis_depth_0.texture = &depth; g.surface_ldr_0.texture = &ldr; g.sun_vis_0.texture = &one; g.sky_vis_0.texture = &one;
     g.grass_surface_0.texture = &none; g.geology_rock_0.texture = &none; g.out_shrubs_0.texture = &out;
+    g.season_canopy_0.texture = &green; g.season_ground_0.texture = &summer; // nothing has turned (ADR 0130)
     std::vector<std::thread> t;
     const uint32_t N = 4, rows = (h + 7) / 8;
     for (uint32_t k = 0; k < N; k++)
