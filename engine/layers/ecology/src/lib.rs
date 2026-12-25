@@ -22,7 +22,9 @@ pub mod field;
 pub mod gpu;
 pub mod landcover;
 pub mod pages;
+pub mod phenology;
 pub mod pyramid;
+pub mod season;
 pub mod table;
 
 pub use field::{
