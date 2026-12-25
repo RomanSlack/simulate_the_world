@@ -3,7 +3,7 @@
 //! `STW_WRITE_FORMATION=1 cargo test -p stw-geology formation_table`.
 
 use crate::formation::Formation;
-use crate::forms::{big_cottonwood, granite, limestones, mineral_fork, mutual, ophir, tintic};
+use crate::forms::{alta, big_cottonwood, granite, limestones, mineral_fork, mutual, ophir, tintic};
 
 pub const CLASSES: usize = 9;
 pub const FORMS: usize = 8;
@@ -45,7 +45,7 @@ pub static TABLE: &[Entry] = &[
     // without effect until class 4 has a rock colour of its own: one entry is its own mean
     entry(4, 1, "Ophir Formation", 25.9, [0.184, 0.151, 0.105], Some(&ophir::FORMATION)),
     entry(5, 1, "Little Cottonwood stock", 10532.8, [0.136, 0.127, 0.079], Some(&granite::FORMATION)),
-    entry(5, 2, "Alta stock", 366.3, [0.145, 0.128, 0.078], None),
+    entry(5, 2, "Alta stock", 366.3, [0.145, 0.128, 0.078], Some(&alta::ALTA)),
 ];
 
 pub fn find(class: usize, form: usize) -> Option<&'static Entry> {

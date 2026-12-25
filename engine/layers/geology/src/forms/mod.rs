@@ -2,6 +2,8 @@
 //! `docs/research/rocks/`. The table of `formation_table` reads their rows. The functions beside
 //! the rows (beds, packages, pebbles) are not drawn yet.
 
+pub mod alluvial_fan;
+pub mod alta;
 pub mod big_cottonwood;
 pub mod bonneville;
 pub mod granite;

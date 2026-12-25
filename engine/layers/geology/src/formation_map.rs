@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::forms::{alta, granite, ophir};
 use super::{PAGE, RockField};
 
 const FORM_BITS: u32 = 7 << 28;
@@ -54,9 +55,9 @@ pub fn apply(field: &mut RockField, dir: Option<&Path>) -> Result<(), String> {
 /// - granitic: the index holds the median of 30 m cells with grass and shade in them, darker than
 ///   the quartzite; photos show the Little Cottonwood granite 1.4 to 1.6 times brighter than it
 ///   (place-granite), and the stock's row agrees with ten measured granites;
-/// - shale: no colour, so such cells drew no rock at all.
+/// - shale and metamorphic: no colour, so such cells drew no rock at all (Ophir and Little Willow rows).
 pub fn class_colours(end_members: &mut [[f32; 4]; 9]) {
-    for (class, row) in [(4, &crate::forms::ophir::FORMATION), (5, &crate::forms::granite::FORMATION)] {
+    for (class, row) in [(4, &ophir::FORMATION), (5, &granite::FORMATION), (7, &alta::LITTLE_WILLOW)] {
         let [r, g, b] = row.mean_rgb();
         end_members[class] = [r, g, b, 1.0];
     }

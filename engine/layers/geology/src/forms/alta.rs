@@ -1,5 +1,4 @@
-#[path = "../formation.rs"] mod formation;
-use formation::*;
+use crate::formation::*;
 // The dikes around Alta as planes fixed to the ground, the foliation of the Little Willow gneiss at
 // the mouth of Little Cottonwood Canyon, and the rows of the Alta and Clayton Peak stocks, the baked
 // marble and the hornfels. Sources and the status of every number: docs/research/rocks/alta.md.
