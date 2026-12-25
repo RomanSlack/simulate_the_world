@@ -850,7 +850,9 @@ impl TreesBroadleaf {
                     eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
                     trees.extend(w);
                 }
+                let t2 = std::time::Instant::now();
                 let low = ground_min(lat.to_radians(), lon.to_radians(), radius, &g);
+                eprintln!("trees-broadleaf: ground that hides trees in {:.0} ms", t2.elapsed().as_secs_f64() * 1e3);
                 (lat.to_radians(), lon.to_radians(), trees, ext, low)
             };
             if first {
@@ -1254,5 +1256,18 @@ mod skyline_tests {
         assert!(!sky.hides(foot(900.0, 1300.0), 5.0, 15.0), "beside the ridge");
         assert!(!sky.hides(foot(0.0, 1100.0), 5.0, 120.0), "over the ridge");
         assert!(!sky.hides(foot(0.0, -1300.0), 5.0, 15.0), "the other way");
+        // What a moving camera pays each frame: a new table, asked about the trees of a 70 degree view.
+        let feet: Vec<DVec3> = (0..3000).map(|i| f64::from(i) / 3000.0).map(|k| foot((35f64.to_radians() * (2.0 * (k * 977.0).fract() - 1.0)).sin() * (200.0 + 2800.0 * k), 200.0 + 2300.0 * k)).collect();
+        let g = ground_min(la, lo, RADIUS_M, &|la, lo| 1400.0 + 40.0 * (la * 9000.0).sin() * (lo * 7000.0).cos()).unwrap();
+        let mut ms: Vec<f64> = (0..50)
+            .map(|k| {
+                let t = std::time::Instant::now();
+                let mut sky = Skyline::new(g.clone(), eye + DVec3::new(0.0, f64::from(k), 60.0), 0.002);
+                std::hint::black_box(feet.iter().filter(|p| sky.hides(**p, 5.0, 15.0)).count());
+                t.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        ms.sort_by(f64::total_cmp);
+        println!("per eye move, 3,000 trees asked: min {:.2} p50 {:.2} p90 {:.2} ms", ms[0], ms[25], ms[45]);
     }
 }
