@@ -590,3 +590,17 @@ A finished sun map used to replace the published one in a single frame, so every
 Matched run, `bench/motion` `approach` (Olympus path frames 3000 to 3698, five publishes, RTX 4090, shared GPU): publishes where at least 12 tiles of 40 px step at once went from 3 (36, 21 and 17 tiles) to 0, pop spike tiles from 32 to 18, and shimmer and popping in every distance band were equal or slightly lower. The blind critic chose the new version ([before and after](../../gallery/2026-12-25/motion-01-cloud-shadow-dissolve.jpg)).
 
 Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve in this view (high sun, light wind); low sun, where a dissolve takes 256 frames, was not checked. GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
+### 2026-12-24, swarm night, cellular cumulus (ADR 0098, proposed)
+
+[ADR 0098](../../docs/decisions/0098-cumulus-puffs.md) holds the decision; every attempt is in `experiments.jsonl` (task `swarm-clouds`). What the next agent should know:
+
+- The old billows had their creases outward. Cauliflower needs round bulges, so the detail now comes from a cellular volume (`noise.rs puff_volume`, binding 37).
+- The first distance-to-dome estimate used only the tangent plane at the sample's height. Near the cap that plane is almost level, so points 640 m outside a cloud read as 30 m from its surface. The result was slabs beside clouds, cut straight at the coverage bound. The smallest of three tangent planes fixes it.
+- Cumulus of the `-blcu` snapshots had been cut flat at 800 m depth, whatever the cloud's width.
+- An hour without a `-blcu` snapshot fell back to the raw 18 UTC day, a grey stratiform deck. The app now takes the latest of the 4 hours before. The calibrations for 20, 22 and 23 UTC are cached under `$STW_DATA/derived/clouds/calibration`; an uncached hour solves for minutes on first use.
+- Ridge forcing needs `$STW_DATA/derived/clouds/orography.f16` (`pipeline/clouds/orography.py`). Without it the field is unchanged.
+- Review poses: `tools/photo/views.sh`. Their p50 values on the shared L40S jump by tens of ms; use `tools/photo/ab_cost.sh`, which alternates two binaries, for indicative cost.
+- Not done: the orbit scorecard with the ridge term, the RTX 4070 SUPER timing, and ghosting of the full-resolution history in fast flight.
+- Low sun: the march has no surface normal, so a sun 12 degrees up lit every side fully and the clouds clipped. Shrinking the diffuse term as the sun path grows (`low_sun` in `march.slang`) shades them. Critic: better than before, but the old stratiform deck still wins that view.
+- Six attempts to remove the lone lumps by eroding or capping the outline (p16 to p21) all lost: the caps leave smooth slab sides or lattice scraps. The lumps are small cells of the coverage field, so remove them there, not in the surface distance. The small white fragments were a separate fault: puffs outside the outline still pushed outward at 35%. Fading that push to zero between 200 m inside and 120 m outside removes them and keeps the flanks (p23).
+- Open fault: fine horizontal lines on smooth lit flanks, a few pixels apart, following the surface at constant height. Softer density made them stronger. Cause not found.
