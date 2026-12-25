@@ -283,6 +283,16 @@ fn lake_level(month: u32) -> Option<crate::alpine::LakeLevelFn> {
     Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, month))))
 }
 
+/// Where the stony rim of mountain lakes lies for the loose blocks (valley lakes have marsh).
+fn shore_stones(terrain: Arc<Terrain>, level: crate::alpine::LakeLevelFn) -> stw_terrain_micro::talus::ShoreFn {
+    const QUARTZITE: u8 = 2;
+    Arc::new(move |face, i, j| {
+        let (la, lo) = stw_planet_shape::ellipsoid::geodetic_from_normal(stw_planet_shape::cube::finest_to_normal(face, i, j));
+        let water = level(la.to_degrees(), lo.to_degrees()).filter(|w| *w > 2_000.0)?;
+        Some((terrain.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0 - water, QUARTZITE))
+    })
+}
+
 fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
     match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
         Ok(l) => {
@@ -930,13 +940,14 @@ impl Engine {
         };
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
+        let level = d.lakes.and_then(lake_level);
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
         let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
         let talus = match &rock_field {
             Some(Ok(f)) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
                 let (t, f) = (terrain.clone(), f.clone());
                 Some(stw_terrain_micro::TalusGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
-                    Arc::new(move |face, i, j| f.share_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
+                    Arc::new(move |face, i, j| f.share_at(face, i, j)), level.clone().map(|l| shore_stones(terrain.clone(), l)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
             }
             _ => None,
         };
@@ -1002,7 +1013,6 @@ impl Engine {
             }
             _ => None,
         };
-        let level = d.lakes.and_then(lake_level);
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let mut shoots = None;

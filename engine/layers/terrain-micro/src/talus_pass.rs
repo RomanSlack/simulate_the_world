@@ -17,7 +17,7 @@ use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geo
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
 use crate::block_shape::{ARCHETYPES, LOD_TRIS, mesh};
-use crate::talus::{Block, LAYERS, GroundFn, RockFn, Talus, TileKey, class_size, tile_level};
+use crate::talus::{Block, LAYERS, GroundFn, RockFn, ShoreFn, Talus, TileKey, class_size, tile_level};
 
 pub const TALUS_PASS: &str = "terrain_micro.talus";
 pub const TALUS_SUN_PASS: &str = "terrain_micro.talus_sun";
@@ -129,7 +129,7 @@ fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -
 }
 
 impl TalusGpu {
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, ground: GroundFn, rock: RockFn, color: wgpu::TextureFormat, normal: wgpu::TextureFormat) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, ground: GroundFn, rock: RockFn, shore: Option<ShoreFn>, color: wgpu::TextureFormat, normal: wgpu::TextureFormat) -> Self {
         use wgpu::BufferUsages as B;
         let d = &gpu.device;
         let module = gpu.shader_module(TALUS_PASS, SPIRV);
@@ -189,7 +189,7 @@ impl TalusGpu {
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
         let (tx, rx) = mpsc::channel();
-        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
+        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock, shore)), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
     }
 
     /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
