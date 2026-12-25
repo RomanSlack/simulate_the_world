@@ -18,7 +18,7 @@ Cumulus built from an outline (ADR 0098) read as separate solid objects: eggs, b
 6. **Detail** below the solver's resolution: the existing 200 to 12.5 m puff octaves move the edge, only where there is an edge and not at the flat base.
 7. Used only with `STW_CLOUD_LIBRARY=1` (or a file path) until judged. March and light stay as they are.
 
-**The data is not in git.** `layers/clouds/tools/cumulus-les/build.sh WORK_DIR` rebuilds it. The flow is chaotic and runs in f32 on a GPU, so another card gives other clouds of the same kind. The built file is therefore the data product, like the calibration tables, and `library.sha256` names the one the present file. The 5 clouds of the first run were cut before the last change of the smoothing and clouds choice in `library.py`, so the script gives slightly softer ones, and possibly other ones. It has not been run from start to end. The judged pictures used an earlier file of 10 clouds (sha256 10fc3f51..., pod 4 only).
+**The data is not in git.** `layers/clouds/tools/cumulus-les/build.sh WORK_DIR` rebuilds it. The flow is chaotic and runs in f32 on a GPU, so another card gives other clouds of the same kind. The built file is therefore the data product, like the calibration tables, and `library.sha256` names the one the present file. The 5 clouds of the first run were cut before the last change of the smoothing and clouds choice in `library.py`, so the script gives slightly softer ones, and possibly other ones. It has not been run from start to end. The judged pictures used an earlier file of 10 clouds (`cumulus-library-les1.bin`, sha256 10fc3f51...).
 
 ## Alternatives considered
 
