@@ -450,6 +450,7 @@ mod shadow_tests {
             let pos = DVec3::new(400.0 * rand(i, 2) - 200.0, 400.0 * rand(i, 3) - 200.0, 30.0 * rand(i, 4) - 10.0);
             let (az, el) = (std::f64::consts::TAU * rand(i, 5), 0.1 + 1.3 * rand(i, 6));
             let sun = DVec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+            assert!(!shadow_in_view(&planes, pos, r, sun, -1.0), "no sunlight, no casters");
             let depth = |t: f64| planes.iter().map(|p| p.truncate().dot(pos - sun * t)).fold(f64::MAX, f64::min) + r;
             let deepest = (0..=4096).map(|k| depth(k as f64 * 0.25)).fold(f64::MIN, f64::max);
             let keep = shadow_in_view(&planes, pos, r, sun, 1024.0);
