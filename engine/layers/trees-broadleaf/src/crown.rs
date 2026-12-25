@@ -22,6 +22,9 @@ const WOOD_MIN_R: [f32; LODS] = [0.0045, 0.02, 0.07];
 /// Leaf optical depth per step of the 8 bit values.
 pub const TAU_STEP: f32 = 1.0 / 28.0;
 
+/// Size byte of a twig record: a bare shoot, drawn as a thin blade in bark colour.
+pub const TWIG: u32 = 255;
+
 /// One leaf: position (3 x u16 over the crown's box), blade normal (octahedral 2 x u8),
 /// blade direction angle about the normal (u8), size (u8, 1 = 128), optical depth along
 /// +x -x +y -y +z -z (6 x u8).
@@ -35,6 +38,8 @@ pub struct Crown {
     /// Box of the packed leaf positions: corner and edge (m).
     pub origin: Vec3,
     pub extent: f32,
+    /// Twig length (m).
+    pub shoot_m: f32,
 }
 
 struct Lobe {
@@ -63,7 +68,7 @@ struct Habit {
 
 fn habit(sp: &Species) -> Habit {
     match sp.symbol {
-        "POFR2" => Habit { lobes: (11, 17), lobe_r: (0.28, 0.56), flat: 0.72, hang: 0.3, points: 3600 },
+        "POFR2" => Habit { lobes: (8, 13), lobe_r: (0.27, 0.6), flat: 0.85, hang: 0.3, points: 3600 },
         "POAN3" => Habit { lobes: (10, 16), lobe_r: (0.36, 0.66), flat: 1.0, hang: -0.1, points: 2500 },
         "ACNE2" => Habit { lobes: (10, 16), lobe_r: (0.32, 0.58), flat: 0.7, hang: 0.4, points: 2700 },
         "SAAM2" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.6), flat: 0.85, hang: 0.55, points: 2400 },
@@ -292,7 +297,9 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         let mut i = s;
         loop {
             pts.push(nodes[i].p);
-            radii.push(if root && pts.len() == 1 { radius[i] * 1.5 } else { radius[i] });
+            // Buttressed foot over the lowest metre or so.
+            let foot = if root || pts.len() > 1 && nodes[i].p.z < 0.12 * h { 0.6 * (-(nodes[i].p.z.max(0.0)) / (0.035 * h)).exp() } else { 0.0 };
+            radii.push(radius[i] * (1.0 + foot));
             for &k in kids[i].iter().skip(1) {
                 starts.push((k, false));
             }
@@ -322,9 +329,20 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     // (position, blade direction, normal, size)
     let mut raw: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(count + 32);
     // Vigour differs from twig to twig, so the foliage breaks into clusters.
-    let vigour: Vec<f32> = leafy.iter().map(|_| if rng.f() < 0.06 { 0.0 } else { rng.f() * 1.2 + 0.4 }).collect();
+    let vigour: Vec<f32> = leafy.iter().map(|_| if rng.f() < 0.09 { 0.0 } else { rng.f() * 1.3 + 0.3 }).collect();
     let total: f32 = vigour.iter().sum();
+    let twigs = |raw: &mut Vec<(Vec3, Vec3, Vec3, f32)>, i: usize, rng: &mut Rng| {
+        // A dead tip keeps a spray of bare twigs.
+        for _ in 0..7 {
+            let dir = (nodes[i].d + rng.unit() * 0.8).normalize();
+            let a = nodes[i].p.lerp(nodes[nodes[i].parent].p, rng.f());
+            raw.push((a + dir * (0.5 * shoot_len), dir, frame(dir).0, 0.0));
+        }
+    };
     for (&i, &w) in leafy.iter().zip(&vigour) {
+        if w == 0.0 {
+            twigs(&mut raw, i, &mut rng);
+        }
         let want = w / total * count as f32;
         let per = 11.0;
         let shoots = (want / per + rng.f()) as u32;
@@ -335,6 +353,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             let len = shoot_len * rng.range(0.5, 1.3);
             let (u, v) = frame(dir);
             let phase = rng.range(0.0, tau);
+            raw.push((a + dir * (0.5 * len), dir, u, 0.0));
             for j in 0..per as u32 {
                 let t = (j as f32 + rng.f()) / per;
                 let ang = phase + j as f32 * 2.4;
@@ -372,14 +391,15 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             Leaf([
                 q.x as u32 | (q.y as u32) << 16,
                 q.z as u32 | ox << 16 | oy << 24,
-                (ang * 256.0) as u32 & 255 | ((size * 128.0) as u32).min(255) << 8 | d[0] << 16 | d[1] << 24,
+                (ang * 256.0) as u32 & 255 | (if size == 0.0 { TWIG } else { ((size * 128.0) as u32).min(254) }) << 8 | d[0] << 16 | d[1] << 24,
                 d[2] | d[3] << 8 | d[4] << 16 | d[5] << 24,
             ])
         })
         .collect();
 
     let volume = 4.0 / 3.0 * std::f32::consts::PI * rxy * rxy * rz;
-    let leaf_area = leaves.len() as f32 * one;
+    let blades = raw.iter().filter(|l| l.3 > 0.0).count();
+    let leaf_area = blades as f32 * one;
     let mid = Vec3::new(0.0, 0.0, 0.5 * h);
     let bound_r = raw.iter().map(|l| l.0).chain(nodes.iter().map(|k| k.p)).map(|p| (p - mid).length()).fold(0.0f32, f32::max) + 0.3;
     Crown {
@@ -392,7 +412,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             crown_c: c,
             crown_r: Vec3::new(rxy, rxy, rz),
             k_ext: 0.5 * 0.7 * leaf_area / volume,
-            cards: leaves.len(),
+            cards: blades,
             leaf_area_m2: leaf_area,
             crown_area_m2: crown_area,
             bound_r,
@@ -400,6 +420,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         leaves,
         origin: lo,
         extent,
+        shoot_m: shoot_len,
     }
 }
 

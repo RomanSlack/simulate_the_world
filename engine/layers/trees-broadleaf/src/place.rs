@@ -60,7 +60,7 @@ pub const GROVE_R_M: (f64, f64) = (30.0, 75.0);
 pub const GROVE_COVER: f64 = 0.62;
 pub const OPEN_COVER: f64 = 0.035;
 /// Saplings and shrub willows per candidate, inside groves and between them.
-const UNDER_P: (f64, f64) = (0.050, 0.007);
+const UNDER_P: (f64, f64) = (0.032, 0.006);
 /// Understorey mix (per mille) and height range (m).
 const UNDER: [(u8, u32, (f32, f32)); 4] =
     [(COYOTE_WILLOW, 520, (1.5, 4.0)), (BOX_ELDER, 220, (1.5, 6.0)), (PEACHLEAF_WILLOW, 140, (1.5, 5.0)), (FREMONT_COTTONWOOD, 120, (2.0, 8.0))];

@@ -26,7 +26,7 @@ struct LeafArch
     float4 box;     // xyz corner of the leaf box, w edge (archetype m)
     float4 crown_c; // xyz crown centre, w archetype height (m)
     float4 crown_r; // xyz crown radii, w species
-    uint4 range;    // x first leaf, y leaves
+    uint4 range;    // x first leaf, y leaves, z twig length (m, float bits)
 };
 
 struct Spec
@@ -51,7 +51,7 @@ struct VOut
     nointerpolation float4 light : LIGHT;    // sun transmission, sky access, scattered, resolved
     nointerpolation float3 tint : TINT;
     nointerpolation uint species : SPECIES;
-    nointerpolation uint id : LEAFID;
+    nointerpolation uint twig : TWIG;
 };
 
 uint hash(uint x)
@@ -109,6 +109,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float grow = k >= full ? 1.0 : saturate((k - float(rank)) / (0.2 * k));
     float area = k >= full ? 1.0 : full / (k * 0.867); // 0.8 + 0.2 / 3
     float size = float((rec.z >> 8u) & 255u) / 128.0;
+    bool twig = ((rec.z >> 8u) & 255u) == 255u;
     float len = s.refl.w * size * sqrt(area) * grow * max(1.0, scale);
     bool gone = float(rank) >= k;
 
@@ -126,6 +127,12 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float half_w = 0.5 * s.under.w;
     float fold = 0.25;
     float3 q = along * (t - 0.4) + across * (side * half_w) + n * (abs(side) * half_w * fold - 0.10 * t * t);
+    if (twig)
+    {
+        // A bare shoot, 5 mm across. Fewer twigs are drawn wider, never longer.
+        len = asfloat(a.range.z);
+        q = along * (t - 0.5) + across * (side * min(0.0028 * area * grow, 0.06) / len);
+    }
     float3 nv = normalize(n - across * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
 
     float3 w = yaw(lp * scale + q * len, irot);
@@ -145,7 +152,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     o.blade = float2(side, t);
     o.species = uint(a.crown_r.w);
     uint id = hash(rank * 2654435761u ^ iseed);
-    o.id = id;
+    o.twig = twig ? 1u : 0u;
 
     // Optical depth toward the sun and the sky from the six stored axes.
     float3 dp = float3(float((rec.z >> 16u) & 255u), float(rec.w & 255u), float((rec.w >> 16u) & 255u)) / 28.0;
@@ -157,7 +164,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // away; the stored depth then adds only the neighbouring twigs.
     float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
     float mapped = fr.leaf.z * (1.0 - smoothstep(205.0, 250.0, away));
-    float clear = exp(-depth * lerp(1.0, 0.3, mapped));
+    float clear = exp(-depth * lerp(1.0, 0.15, mapped));
     // Sun flecks: twig-sized patches are lit or shaded, single leaves vary within them.
     float fleck = 0.65 * cell_hash(lp * scale * 3.1, iseed) + 0.35 * h01(id + 3u);
     float resolved = saturate(1.6 - sqrt(area) * 0.22);
@@ -175,11 +182,11 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float ht = h01(iseed ^ 0x51f3u), vt = h01(iseed ^ 0x9a21u);
     float hb = cell_hash(lp * 0.45, iseed + 5u) - 0.5;
     float hl = h01(id + 7u) - 0.5;
-    float warm = (ht - 0.5) * 0.5 + hb * 0.28 + hl * 0.35 * resolved;
-    float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.8 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
+    float warm = (ht - 0.5) * 0.42 + hb * 0.25 + hl * 0.32 * resolved;
+    float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
     if (h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
-    o.tint = tint;
+    o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
 }
 
@@ -205,6 +212,11 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
 
     float3 refl = (top ? s.refl.rgb : s.under.rgb) * i.tint;
     float3 trans = s.trans.rgb * i.tint;
+    if (i.twig != 0u)
+    {
+        refl = (s.bark.rgb + 0.04) * i.tint;
+        trans = 0.0;
+    }
     // Veins: paler ribs, and they stay dark against the light.
     float rib = resolved * (1.0 - smoothstep(0.03, 0.14, abs(i.blade.x)));
     refl *= 1.0 + 0.3 * rib;
@@ -214,10 +226,10 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float nv = max(dot(n, v), 0.05);
     float3 h = normalize(l + v);
     float nh = saturate(dot(n, h));
-    float rough = (top ? 0.36 : 0.62) + 0.22 * (1.0 - resolved);
+    float rough = (top ? 0.32 : 0.62) + 0.22 * (1.0 - resolved);
     float a2 = rough * rough;
     float den = nh * nh * (a2 - 1.0) + 1.0;
-    float F = 0.04 + 0.96 * pow(1.0 - saturate(dot(h, v)), 5.0);
+    float F = 0.05 + 0.95 * pow(1.0 - saturate(dot(h, v)), 5.0);
     float kg = 0.5 * rough;
     float nls = saturate(nl);
     float spec = 0.25 * a2 * F / (den * den * (nls * (1.0 - kg) + kg) * (nv * (1.0 - kg) + kg)) * nls;
@@ -228,7 +240,7 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
 
     float3 direct = fr.sun_w.rgb * i.light.x * (refl * nls + trans * saturate(-nl) + min(spec, 1.5));
     float3 around = refl * (0.62 + 0.38 * n.z) + trans * (0.62 - 0.38 * n.z);
-    float3 sky = fr.sky_w.rgb * i.light.y * (around + sheen * (0.55 + 0.45 * n.z));
+    float3 sky = fr.sky_w.rgb * i.light.y * (around + 1.35 * sheen * (0.6 + 0.4 * n.z));
     float3 r = s.refl.rgb + s.trans.rgb;
     float3 inner = fr.sun_w.rgb * saturate(fr.sun.z + 0.25) * i.light.z * r * r * 0.5;
     sky += ground_bounce(n) * refl * (0.25 + 0.75 * i.light.y) * 0.7;

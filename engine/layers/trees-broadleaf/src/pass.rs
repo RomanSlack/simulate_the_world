@@ -55,8 +55,8 @@ pub const ANCHOR_LEVEL: u8 = 14;
 pub const LOD_PX: [f64; 2] = [350.0, 70.0];
 pub const MIN_PX: f64 = 1.0;
 /// Drawn leaves per squared pixel of tree height (shader `leaves_vs`), until every leaf is
-/// drawn. A leaf then covers about 5 pixels.
-const LEAVES_PER_PX2: f32 = 0.30;
+/// drawn. A leaf then covers about 1.5 pixels.
+const LEAVES_PER_PX2: f32 = 1.0;
 /// Edge of the leaves in the sun map (m), a little over its 25 cm texel.
 const CASTER_LEAF_M: f32 = 0.34;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
@@ -488,7 +488,7 @@ impl TreesBroadleaf {
                 origin: c.origin.extend(c.extent).to_array(),
                 crown_c: a.crown_c.extend(a.height_m).to_array(),
                 crown_r: a.crown_r.extend(a.species as f32).to_array(),
-                range: [range.0, range.1, 0, 0],
+                range: [range.0, range.1, c.shoot_m.to_bits(), 0],
             });
             leaf_ranges.push(range);
             leaves.extend_from_slice(&c.leaves);
