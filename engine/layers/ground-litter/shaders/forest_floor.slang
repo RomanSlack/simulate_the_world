@@ -32,6 +32,9 @@ void ff_leaves(float2 u, uint2 origin, uint shift, uint salt, float chance, floa
                 seen = max(seen, cover);
                 // The midrib is a pale fold; the two halves lean apart.
                 float rib = 1.0 - smoothstep(.0, .05 + fu / size, abs(across));
+#if FLOOR_MEAN
+                rib *= .05 / (.05 + fu / size); // widened to the footprint, so paler
+#endif
                 rho = lerp(lo, hi, hashf(g.z)) * (1.0 + .25 * rib);
                 slope = tilt * (ax * (hashf(g.w) - .5) + float2(-ax.y, ax.x) * (across > 0.0 ? -.45 : .45));
             }
@@ -41,7 +44,11 @@ void ff_leaves(float2 u, uint2 origin, uint shift, uint salt, float chance, floa
     float cover = lerp(mean_cover, seen, keep);
     s.rho = lerp(s.rho, lerp(.5 * (lo + hi), rho, keep), cover);
     s.slope = lerp(s.slope, slope, seen * keep);
+#if FLOOR_MEAN
+    s.open = lerp(s.open * .65, 1.0, cover); // the gaps between leaves stay as dark once they are too small to see
+#else
     s.open = lerp(s.open * (1.0 - .35 * keep), 1.0, cover);
+#endif
 }
 
 SteppeFloor forest_floor(float2 u, uint2 origin, float fu)
@@ -57,5 +64,10 @@ SteppeFloor forest_floor(float2 u, uint2 origin, float fu)
     float herbs = saturate(.62 + .75 * wide + .35 * patch);
     ff_leaves(u, origin, 5u, 72u, .85 * herbs, fu, float3(.050, .082, .026), float3(.098, .142, .048), .9, s);
     ff_leaves(u, origin, 4u, 73u, .80 * herbs, fu, float3(.058, .098, .030), float3(.105, .160, .054), .9, s);
+#if FLOOR_MEAN
+    // The leaves on top are both the palest and the best lit: the mean of the product is more than
+    // the product of the means (measured, tools/bands/chain.sh).
+    s.rho *= 1.0 + .12 * smoothstep(3.0, 10.0, fu);
+#endif
     return s;
 }

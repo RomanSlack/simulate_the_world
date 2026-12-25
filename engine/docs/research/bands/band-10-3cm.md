@@ -32,3 +32,35 @@ soil; I do not write a second one. `conifer-near` (needles, cones, twigs), `boul
 - Old grass litter 0.153 / 0.115 / 0.078, dry valley soil 0.236 / 0.186 / 0.134 (measured-optics.md). The steppe floor's near mean
   is 0.167 / 0.120 / 0.077 (M): between the two and close to litter. Its far mean was 0.206 / 0.154 / 0.095.
 
+## 3. The chain: does a pixel show the mean of the ground it covers?
+
+`tools/bands/chain.sh` compiles the shipped shader for the CPU (slangc -target cpp), asks it for thousands of places at one
+footprint and compares with the mean of 144 samples of 0.9 mm inside the same footprints. Exit 1 past 3 %. Sun at 45 degrees.
+Light over truth, 3,000 places before and 1,500 after (M):
+
+| Footprint | steppe before | after | under a tuft before | after | forest before | after |
+|---|---|---|---|---|---|---|
+| 4 mm | 1.00 | 1.00 | 0.96 | 0.99 | 1.02 | 0.99 |
+| 8 mm | 1.19 | 0.98 | 1.25 | 0.98 | 1.04 | 0.98 |
+| 16 mm | 1.31 | 0.99 | 1.48 | 1.00 | 1.14 | 0.99 |
+| 32 mm | 1.34 | 1.02 | 1.51 | 1.01 | 1.37 | 1.00 |
+| 126 mm | 1.34 | 1.02 | 1.51 | 1.02 | 1.47 | 1.00 |
+
+So the open ground got a third to a half brighter in a ring a few metres from the feet. The contrast between neighbouring
+pixels went wrong with it: at 45 mm steppe 0.09 of the mean against 0.22 in truth, now 0.22; place by place r 0.54, now 0.85.
+Causes, each fixed in place, `FLOOR_MEAN 0` gives the old look:
+1. **Straw.** Drawn straws cover about 4 % of open steppe (area of the drawn shapes, D); their far stand-in covered 35 %.
+2. **Straw tone.** `1 - .18 |y| / w` has no upper bound: a pixel wider than a thin straw got a darkened, even negative colour.
+3. **Shade.** The dark gaps between leaves (light 0.57 of open) and beside straws went to 1.
+4. **Facets.** Slopes too small to draw took 4 to 5 % of the light, then gave it back. `open` now keeps that loss.
+5. **Lumps.** The threshold for dark crust narrowed as the 7 cm lumps faded, so crust went missing.
+
+Not fixed: forest contrast at 22 to 45 mm (0.36 and 0.25 against 0.53 and 0.40): leaves fade at 0.22 to 0.6 of their cell
+and could stay to about 1. That is nine more hashes per layer in that ring, so it needs a timing run.
+Which end is right? The near one: it follows the photographs at the feet, and its mean is that of old grass litter (section 2).
+**No picture was made** (no builds allowed in this wave): the far steppe and forest ground gets 25 to 35 % darker wherever it shows
+between plants, and the canopy's colour was tuned (`CANOPY_CAL`) with the bright ground under it. That needs a look and a blind verdict.
+
+Rock, same tool (`chain.sh 800 rock`, 45 degree quartzite): within 1.3 % up to 16 mm, 4.6 % low at 32 mm, 7 % low at 126 mm, 24 % low
+at 16 m. Cause: each level leaves a tone of 0.93 when it fades, and what it really leaves is 0.96 to 0.98 for the 1 m, 25 cm and 6 cm levels.
+swarm/agree-rock found the same on its own (0.986, plus the facets) and fixed it. Nothing to add.

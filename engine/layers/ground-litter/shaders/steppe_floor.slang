@@ -8,6 +8,12 @@
 // Rangeland interspaces there show roughly a third litter, a few per cent stone, the rest
 // crusted soil. Estimates by eye, not plot data.
 
+// 1: what fades out with the footprint leaves its mean cover and shade behind (rule 4, checked by
+// tools/bands/chain.sh). 0: the older look, 37% (steppe) and 56% (forest) brighter past 15 mm a pixel.
+#ifndef FLOOR_MEAN
+#define FLOOR_MEAN 1
+#endif
+
 struct SteppeFloor
 {
     float3 rho;    // reflectance
@@ -154,7 +160,11 @@ void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float 
     float shade = saturate((min(ys + .5 * fu + .3, w) - max(ys - .5 * fu - .3, -w)) / (fu + .6));
     s.open *= 1.0 - .55 * bare * shade * (1.0 - m);
     float3 dry = lerp(float3(.33, .250, .138), float3(.215, .185, .142), saturate(grey + .8 * (hashf(h.w) - .5)));
+#if FLOOR_MEAN
+    dry *= (.62 + .62 * hashf(g.x)) * (1.0 - .18 * min(abs(y) / max(w, .05), 1.0)); // y can lie far outside a thin straw
+#else
     dry *= (.62 + .62 * hashf(g.x)) * (1.0 - .18 * abs(y) / max(w, .05));
+#endif
     s.rho = lerp(s.rho, dry, m);
     s.slope = lerp(s.slope, b * (-.8 * clamp(y / max(w, .05), -1.0, 1.0)), m);
     s.open = lerp(s.open, 1.0, m);
@@ -180,7 +190,12 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     s.rho = soil * lerp(float3(.52, .47, .42), float3(1.05, 1.02, .98), saturate(.62 + .5 * crust - .62 * litter));
     s.rho *= 1.0 + .13 * patch + k5 * .16 * lump + k2 * .22 * crumb + k0 * .24 * grain;
     // Dark lichen and moss crust in patches (pinnacled biological crust of the interspaces).
-    float bio = smoothstep(.12, .55, lump * k5 + .9 * patch - .5 * wide) * (1.0 - .7 * thatch);
+#if FLOOR_MEAN
+    float soft = .38 * (1.0 - k5); // the lumps' spread, once they are too small to draw
+#else
+    float soft = 0.0;
+#endif
+    float bio = smoothstep(.12 - soft, .55 + soft, lump * k5 + .9 * patch - .5 * wide) * (1.0 - .7 * thatch);
     s.rho = lerp(s.rho, float3(.070, .064, .046) * (1.0 + .5 * k2 * crumb), .55 * bio);
     s.slope += k5 * .34 * g2 / 1.6 + k2 * (.30 + .30 * bio) * g3 + k0 * .30 * g4 + .10 * g1;
     if (fu < 9.0)
@@ -197,6 +212,10 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
         s.slope += keep * to * (.55 * exp(-e * .55) - .06); // plate rims curl up, then fall in
         s.rho *= 1.0 + keep * .16 * (id - .5);
     }
+#if FLOOR_MEAN
+    // Facets too small to draw still turn away from the light: 1 - half their slope variance.
+    s.open *= 1.0 - .5 * (.020 * (1.0 - k0) + .050 * (1.0 - k2) + .020 * (1.0 - k5));
+#endif
     float covered = 0.0;
     sf_stone(u, origin, 5u, 21u, .16, thatch, fu, sun, s, covered);
     sf_stone(u, origin, 4u, 22u, .30, thatch, fu, sun, s, covered);
@@ -206,14 +225,25 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     // Litter: resolved straws near the eye, their mean cover beyond.
     float near = 1.0 - smoothstep(1.6, 4.5, fu);
     // Beyond single straws the mats keep their edges: 7 cm and 9 mm lumps gather or lose litter.
+    float3 mean_rho = lerp(float3(.26, .208, .125), float3(.205, .178, .135), thatch);
+    float drift = smoothstep(-.75, .45, k5 * lump + .6 * patch + .8 * thatch); // straw gathers in hollows and lees
+#if FLOOR_MEAN
+    // Area of the straws drawn below: count x mean length x mean width / cell, times their share.
+    float all = saturate(litter * heap - .07), some = saturate(1.1 * litter * drift * heap - .07);
+    float short_ = (.155 * some + .022 * all) * (1.0 - near);
+    float long_ = .0138 * all * smoothstep(3.5, 8.0, fu);
+    float mean_cover = 1.0 - exp(-short_ - long_);
+    s.open *= 1.0 - .55 * mean_cover; // each straw shades about its own width beside it
+    s.open = lerp(s.open, 1.0, mean_cover);
+    s.rho = lerp(s.rho, mean_rho, mean_cover);
+#else
     float mat = litter + (1.0 - near) * (k5 * .75 * lump + k2 * .3 * crumb);
     float mean_cover = saturate(.62 * mat);
-    float3 mean_rho = lerp(float3(.26, .208, .125), float3(.205, .178, .135), thatch);
     s.rho = lerp(s.rho, mean_rho, mean_cover * (1.0 - near));
+#endif
     if (near > 0.0)
     {
         float grey = .25 + .75 * thatch;
-        float drift = smoothstep(-.75, .45, lump + .6 * patch + .8 * thatch); // straw gathers in hollows and lees
         [unroll] for (uint k = 0u; k < 4u; ++k)
             sf_straw(u, origin, 4u, 31u + k, 1.1 * litter * drift * heap, near, 3.1415927, fu, grey, sun, s);
         [unroll] for (uint k = 0u; k < 6u; ++k)
