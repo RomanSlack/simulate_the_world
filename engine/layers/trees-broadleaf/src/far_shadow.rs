@@ -242,7 +242,8 @@ fn cells(trees: &mut [Inst], reach: &[f32]) -> Vec<Cell> {
         let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
         for t in list {
             let foot = DVec3::new(t.pos[0] as f64, t.pos[1] as f64, t.pos[2] as f64);
-            let r = 3.0 * (reach[t.arch as usize] * t.pos[3]) as f64 + 10.0;
+            let wide = t.rot[0].hypot(t.rot[1]).max(1.0); // a thinned stem carries its width in the yaw
+            let r = 3.0 * (reach[t.arch as usize] * t.pos[3] * wide) as f64 + 10.0;
             low = low.min(foot - r);
             high = high.max(foot + r);
         }
