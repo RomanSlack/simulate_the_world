@@ -4,7 +4,7 @@
 # Extra stw flags in STW_FLAGS, warm frames in WARM. Shared GPU lock, no timing claims.
 set -uo pipefail
 OUT=$(realpath -m "$1"); shift; mkdir -p "$OUT"
-BIN=$CARGO_TARGET_DIR/release/stw
+BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 P=40.701214,-111.858794
 declare -A V=(
   [owner]="--stand $P,156,2 --utc 2012-06-25T21:00"

@@ -69,7 +69,7 @@ static const float CL_CU_BILLOW_AMP = 0.2;
 static const float3 CL_PUFF_AMP0 = float3(420.0, 330.0, 170.0);
 static const float3 CL_PUFF_AMP1 = float3(80.0, 42.0, 22.0);
 static const float3 CL_PUFF_AMP2 = float3(12.0, 6.5, 0.0);
-static const float CL_PUFF_MAX = 720.0;
+static const float CL_PUFF_MAX = 460.0;
 static const float CL_CIRRUS_TAU = 0.7;
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
@@ -327,7 +327,13 @@ float cl_cumulus_reach(float s0, float hz, float thick)
     float g = 1.0 / sqrt(1.0 - x4);
     float need = hc * hc / CL_CU_S0 * g;
     float slope = 2.0 * hc / CL_CU_S0 * g * (1.0 + x4 / (1.0 - x4));
-    return (s0 - need) / sqrt(1.0 + slope * slope) - max(hz - 0.99 * cap, 0.0);
+    float reach = (s0 - need) / sqrt(1.0 + slope * slope) - max(hz - 0.99 * cap, 0.0);
+    // The dome is convex, so every tangent plane bounds the distance. The one above is nearly
+    // level close to the cap; the one at s0 and the edge itself keep the top from spreading.
+    float t = sqrt(max(s0, 1.0) * CL_CU_S0);
+    float ts = 0.5 * CL_CU_S0 / t;
+    reach = min(reach, (t - hz) / sqrt(1.0 + ts * ts));
+    return s0 < 0.0 ? min(reach, s0) : reach;
 }
 
 float cl_cumulus_sigma(float s0, float reach, float puff, float coarse, float hz, float fp, float sig1)
@@ -348,13 +354,13 @@ float cl_cumulus_sigma(float s0, float reach, float puff, float coarse, float hz
 }
 
 // density.rs sheet_sigma (high layer).
-float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float fp, float tau)
+float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float fp, float tau, float thin)
 {
     float hh = 0.5 * min(z1 - z0, 2000.0);
-    float half_t = min(0.84 * hh, 250.0 + 0.56 * hh * cl_smoothstep(0.0, 0.8, e));
+    float half_t = min(0.84 * hh, lerp(250.0 + 0.56 * hh * cl_smoothstep(0.0, 0.8, e), 150.0, thin));
     float center = z0 + hh + clamp(lift_m, half_t - hh, hh - half_t);
     float ramp = min(max(100.0, 1.5 * fp), half_t);
-    float mask = cl_smoothstep(-0.1, 0.1, e);
+    float mask = cl_smoothstep(-0.05, 0.05, e);
     return tau * mask * cl_smoothstep(0.0, ramp, half_t - abs(h - center)) / (2.0 * half_t - ramp);
 }
 
@@ -435,7 +441,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
             float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
             float path = lerp(L.tau, CL_CIRRUS_TAU * (1.0 - exp(-L.tau / CL_CIRRUS_TAU)), thin);
             cu = path * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
-               * cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, 1.0);
+               * cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, 1.0, thin);
             if (cu > 0.0)
             {
                 // Project the shear onto a common plane. The three filtered
@@ -447,7 +453,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * fibre * fibre, thin);
             }
         }
-        else if (ex > -0.25)
+        else if (ex > -0.16)
         {
             // Below the largest puff push.
             float s0 = ex / CL_CU_GRAD;

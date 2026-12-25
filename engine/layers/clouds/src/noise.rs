@@ -47,7 +47,7 @@ pub const PUFF_LAMBDA_M: [f64; 3] = [1600.0, 200.0, 25.0];
 /// Displacement (m) of each puff octave: 0.2 to 0.5 of its wavelength, more for the small ones.
 pub const PUFF_AMP_M: [[f64; 3]; 3] = [[420.0, 330.0, 170.0], [80.0, 42.0, 22.0], [12.0, 6.5, 0.0]];
 /// Bound on the outward puff displacement (m).
-pub const PUFF_MAX_M: f64 = 720.0;
+pub const PUFF_MAX_M: f64 = 460.0;
 /// Half-width of the never-realized uniform sub-pixel term nu that softens cloud edges.
 pub const NU_HALF_WIDTH: f64 = 0.05;
 /// Entries per CDF table.

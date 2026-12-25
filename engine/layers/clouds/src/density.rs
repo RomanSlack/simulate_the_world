@@ -159,7 +159,13 @@ pub fn cumulus_reach(s0: f64, hz: f64, thick: f64) -> f64 {
     let g = 1.0 / (1.0 - x4).sqrt();
     let need = hc * hc / CU_S0_M * g;
     let slope = 2.0 * hc / CU_S0_M * g * (1.0 + x4 / (1.0 - x4));
-    (s0 - need) / (1.0 + slope * slope).sqrt() - (hz - 0.99 * cap).max(0.0)
+    let reach = (s0 - need) / (1.0 + slope * slope).sqrt() - (hz - 0.99 * cap).max(0.0);
+    // The dome is convex, so every tangent plane bounds the distance. The one above is nearly
+    // level close to the cap; the one at s0 and the edge itself keep the top from spreading.
+    let t = (s0.max(1.0) * CU_S0_M).sqrt();
+    let ts = 0.5 * CU_S0_M / t;
+    let reach = reach.min((t - hz) / (1.0 + ts * ts).sqrt());
+    if s0 < 0.0 { reach.min(s0) } else { reach }
 }
 
 /// Cumulus extinction at height `hz` above the layer base: the dome (`reach`) displaced along its
@@ -187,15 +193,17 @@ pub const CIRRUS_TAU: f64 = 0.7;
 
 /// A tapered ice lens inside the lowest 2 km of the high layer. Both
 /// smooth ramps together remove one ramp width from the path integral.
-pub fn sheet_sigma(e: f64, lift_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64) -> f64 {
+#[allow(clippy::too_many_arguments)]
+pub fn sheet_sigma(e: f64, lift_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64, thin: f64) -> f64 {
     let hh = 0.5 * (z1 - z0).min(2000.0);
     if hh <= 0.0 {
         return 0.0;
     }
-    let half = (0.84 * hh).min(0.5 * SHEET_T_M + 0.56 * hh * smoothstep(0.0, 0.8, e));
+    let deep = 0.5 * SHEET_T_M + 0.56 * hh * smoothstep(0.0, 0.8, e);
+    let half = (0.84 * hh).min(deep + (150.0 - deep) * thin);
     let center = z0 + hh + lift_m.clamp(half - hh, hh - half);
     let ramp = (1.5 * fp).max(100.0).min(half);
-    let mask = smoothstep(-0.1, 0.1, e);
+    let mask = smoothstep(-0.05, 0.05, e);
     tau * mask * smoothstep(0.0, ramp, half - (h - center).abs()) / (2.0 * half - ramp)
 }
 
@@ -377,7 +385,7 @@ pub fn density_at(
                 let thin = 1.0 - smoothstep(0.5, 0.9, c.cover);
                 let path = tau + (CIRRUS_TAU * (1.0 - (-tau / CIRRUS_TAU).exp()) - tau) * thin;
                 cu = path * (1.0 + (smoothstep(-0.08, 0.55, ex) - 1.0) * thin)
-                    * sheet_sigma(ex, 400.0 * bend, h, c.base_m, c.top_m, footprint_m, 1.0);
+                    * sheet_sigma(ex, 400.0 * bend, h, c.base_m, c.top_m, footprint_m, 1.0, thin);
                 if cu > 0.0 {
                     // Shear advects successive heights across a common pattern.
                     let center = c.base_m + 0.5 * (c.top_m - c.base_m).min(2000.0);
@@ -387,8 +395,8 @@ pub fn density_at(
                     let sheet = (1.0 + 5.0 * streak).clamp(0.03, 1.97);
                     cu *= sheet + (3.4 * fibre * fibre - sheet) * thin;
                 }
-            } else if ex > -0.25 {
-                // Below the largest puff push (0.245 in e).
+            } else if ex > -0.16 {
+                // Below the largest puff push (0.156 in e).
                 let (s0, hz) = (ex / CU_GRAD, h - c.base_m);
                 let reach = cumulus_reach(s0, hz, c.top_m - c.base_m);
                 if reach > -crate::noise::PUFF_MAX_M {
@@ -444,6 +452,7 @@ mod tests {
         assert_eq!(sigma(800.0, 200.0, -1.0), 0.0); // flat base
         assert!(sigma(800.0, 0.0, 700.0) > 0.0 && sigma(800.0, 0.0, 1100.0) == 0.0); // dome top at 980 m
         assert!(sigma(800.0, 300.0, 1100.0) > 0.0 && sigma(800.0, -300.0, 800.0) == 0.0); // turret, crease
+        assert!(cumulus_reach(-600.0, 1500.0, 2600.0) <= -600.0 && cumulus_reach(50.0, 1500.0, 2600.0) < -400.0); // no slab at the cap
         assert!(sigma(-100.0, 200.0, 300.0) > 0.0 && sigma(-100.0, 0.0, 300.0) == 0.0); // side bulge
         assert_eq!(sigma(5000.0, 0.0, 2600.0), 0.0); // the cap holds below the layer top
     }
