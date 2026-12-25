@@ -4,7 +4,7 @@
 // AIR_SIZE columns over the screen x AIR_SLICES slices, which are the first slices of the
 // aerial-perspective froxels. The step from one froxel slice to the next already is the
 // sunlight scattered in between, so nothing of the atmosphere is integrated again: a slice
-// costs two froxel reads, and AIR_SUB reads of each shadow map. Samples sit at fixed
+// costs one froxel read, and AIR_SUB reads of each shadow map. Samples sit at fixed
 // distances from the camera without jitter: no noise, and both maps are smooth over the
 // 0.1 to 0.2 km of their texels.
 //

@@ -80,9 +80,10 @@ fn shadow_edge_is_as_wide_as_the_sun() {
 }
 
 /// The size of the effect (table A of the research note): a shadow 1 km wide crossed at
-/// 10 km. On a normal day it is near or below the 2% that an eye can see.
+/// 10 km, sun 12 deg up. Beside the sun's direction it is near 1%, below what an eye notices,
+/// on a clear day and no stronger in haze; towards the sun it is many times plainer.
 #[test]
-fn one_shadow_is_faint_on_a_clear_day_and_plain_in_haze() {
+fn one_shadow_is_faint_except_towards_the_sun() {
     let contrast = |aod: f32, view_az: f64| {
         let (m, l) = model(aod);
         let (v, s) = (dir(4.0, view_az), dir(12.0, 0.0));
@@ -96,10 +97,11 @@ fn one_shadow_is_faint_on_a_clear_day_and_plain_in_haze() {
         let sky: f64 = p.iter().map(|p| lum([0, 1, 2].map(|c| p.ray[c] + ph[c] * p.mie[c] + p.ms[c]))).sum();
         lum(*d.last().unwrap()) / sky
     };
-    let (clean, hazy) = (contrast(0.05, 90.0), contrast(0.3, 90.0));
-    println!("{{\"shaft_contrast_90deg_aod005\": {clean:.4}, \"aod03\": {hazy:.4}}}");
-    assert!(clean > 0.002 && clean < 0.02, "{clean}");
-    assert!(hazy > 1.5 * clean && hazy < 0.08, "{hazy}");
+    let (side, hazy, smoky, sunward) = (contrast(0.05, 90.0), contrast(0.3, 90.0), contrast(0.8, 90.0), contrast(0.05, 0.0));
+    println!("{{\"shaft_contrast_90deg\": [{side:.4}, {hazy:.4}, {smoky:.4}], \"8deg\": {sunward:.4}}}");
+    assert!((0.008..0.015).contains(&side), "{side}");
+    assert!(hazy < side && smoky < 0.5 * hazy, "{hazy} {smoky}");
+    assert!((0.15..0.30).contains(&sunward), "{sunward}");
 }
 
 const W: u32 = 160;
