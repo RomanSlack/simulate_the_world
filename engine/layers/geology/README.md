@@ -138,6 +138,26 @@ the facet change. The extra 27-cell search needs a valid budget run.
 ### 2026-12-24, no 38 m squares (view-ridge lane)
 
 Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
+### 2026-12-25, swarm lane rib-aspect: rock share by slope direction (off, not seen)
+
+`STW_RIB_ASPECT=1` replaces ADR 0120's two numbers (0.40 below the line, 1 from 50 deg) by `rib_kept(south, east, sin slope, height)`, six fitted constants in `shaders/rib_aspect.slang` and `src/rib_aspect.rs`. No picture has been made with it.
+
+Measured on Olympus (600 ha, `tools/rib_aspect.py`; rock seen in the 1 m image of August 2018, field = `f` of v21q), percent of area:
+
+| | N | NE | E | SE | S | SW | W | NW | all |
+|---|---|---|---|---|---|---|---|---|---|
+| rock seen, all pixels | 3.0 | 3.4 | 13.5 | 20.0 | 28.4 | 20.1 | 7.8 | 4.1 | 11.3 |
+| rock seen, lit pixels (fitted) | 4.5 | 4.9 | 15.0 | 20.8 | 28.9 | 20.7 | 8.5 | 5.2 | 13.3 |
+| upper bound (shadowed, steep or rough, no canopy = rock) | 15.1 | 10.8 | 15.9 | 20.3 | 28.5 | 20.3 | 8.9 | 10.8 | 15.6 |
+| field | 36.5 | 33.4 | 40.4 | 31.2 | 37.7 | 31.9 | 19.2 | 26.4 | 30.3 |
+| field x kept | 4.0 | 5.4 | 13.2 | 19.1 | 27.1 | 20.0 | 8.0 | 4.7 | 11.5 |
+
+- **The field does not know the direction**: 37 against 38 percent. So the mean per 38 m cell follows the image, not `f`: over 4,538 cells bias +0.171 to -0.005, rms 0.268 to 0.094.
+- **North cliffs are uncertain**: half of the north ground over 50 deg is in shadow; its rock share is 7 percent (lit) to 34 (upper bound), the function gives 5.
+- The cell mean holds for normals over 0.5 to 12 m (0.115 to 0.117 against 0.116), so near and far agree.
+- One mountain only, 1,728 to 2,792 m over the ellipsoid; above that it fades to the plain field over 200 m, which is a guess.
+- **Found in ADR 0120's near pattern (calculated, `STW_RIB_ASPECT` off):** its noise fades out from about 0.5 m of footprint, the constant 20 deg shift stays, so between 1.5 and 4.8 m it keeps 4 to 11 percent of the rock instead of 40, and 40 again beyond 10 m. This may be the pale rib lost at vv009. `beds_cover` blends to the mean instead; the default path does not use that yet.
+
 ### 2026-12-24, swarm lane view-olympus: scrub over the lower ribs
 
 [ADR 0120](../../docs/decisions/0120-scrub-over-the-lower-ribs.md) (Proposed). Below a ragged line at 2,170 to 2,380 m, bedrock on slopes under about 50 deg keeps only clumps along the beds; shrubs fill the rest. The final version won 3 of 3 blind reviews (vv014, canyon, olympus-air); earlier ones lost to "zebra strips" and white slivers. What works: whole rock where steep, and noise that only buries rock. Lime rock over dark plants came from `min(a_rock / rho, 8)` cutting blue first. Placement pass 0.21 to 0.34 ms in the canyon view (RTX PRO 4500, shared card, indicative). `STW_RIB_SCRUB=0` turns it off. Open: the line ignores aspect; at vv009 one pale rib lost about half its bright rock; fine streaks on the shaded wall in blanche; outcrops meet brush in one cut (a wider skirt of stones only veiled the bushes, because rock is drawn over shrubs).
