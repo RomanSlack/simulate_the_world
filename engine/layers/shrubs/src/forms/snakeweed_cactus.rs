@@ -339,12 +339,13 @@ mod tests {
     fn as_many_as_on_the_range_plots() {
         // plots per band of elevation, as in the table
         let bands = [(1392, 14.0), (1707, 78.0), (1920, 56.0), (2106, 25.0), (2350, 7.0), (2700, 3.0)];
-        let (mut got, mut far, mut there) = ([0.0; 2], [0.0; 2], [0.0; 2]);
+        let (mut got, mut far, mut there, mut chance) = ([0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]);
         for (e, plots) in bands {
-            let n = 100_000;
+            let n = 200_000;
             for c in cells(n) {
                 let d = density(c, SEED, e);
                 (0..2).for_each(|k| there[k] += (d[k] > 0) as u32 as f64 * plots / 183.0 / n as f64);
+                (0..2).for_each(|k| chance[k] += d[k] as f64 / 1_048_576.0 * plots / 183.0 / n as f64 / 0.25);
                 if let Some(p) = plant(c, SEED, e) {
                     got[p as usize] += plots / 183.0 / n as f64 / 0.25;
                 }
@@ -356,7 +357,8 @@ mod tests {
         println!("plants per m2 {got:.4?}, far {far:.4?}, ground that holds them {there:.3?}");
         for k in 0..2 {
             near("density", got[k], [0.114, 0.042][k], 0.10);
-            near("far density", far[k], got[k], 0.03);
+            near("far density", far[k], chance[k], 0.03);
+            near("plants drawn", got[k], chance[k], 0.05);
             near("presence", there[k], [116.0 / 185.0, 77.0 / 185.0][k], 0.06);
         }
         assert!(cells(N).all(|c| plant(c, SEED, 2700).is_none()), "none above 2,600 m");

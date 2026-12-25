@@ -77,3 +77,36 @@ Presence by band is scaled to the last reading (116 / 126 and 77 / 90). The dens
 | spines | 0.50 / 0.47 / 0.40, over 15% of the pad | E |
 | flowers of the prickly pear | yellow 0.64 / 0.58 / 0.14 in half of the clumps, pink to magenta 0.52 / 0.06 / 0.20 in the other | share M from 14 photos (7 and 7; one red one left out); colours E |
 | share of the pads under flowers | 0.08 | E |
+
+## What the engine draws now
+
+Read 2026-12-25 on `6d5471657` and lane `sage` (`c9e71aa1a`): neither plant, anywhere. The only mentions are rows in the ecology tables (snakeweed holds 3.0% of the plant cover in the BLM plots of the upland big sagebrush community, `composition.csv`). What a visitor misses, most visible first:
+
+1. **Close by, from mid August to mid October**: hand-wide yellow domes between the sagebrush. In lane `sage` the only yellow in the autumn steppe is the 1 crown in 16 that is rabbitbrush, three times as tall as snakeweed.
+2. **The small size class is empty.** Lane `sage` goes from sagebrush (0.60 m) to grass. Snakeweed is 0.22 m, a cactus clump 0.13 m, and on two plots of three one of them stands about every 4 m.
+3. **Spiny clumps** on open ground, with yellow or magenta flowers for three weeks in June.
+
+From afar it changes little: 0.5% cover on average. Only the densest plots (7.5% cover, 0.4 of it yellow) would tint a slope in September, by about 3% of the ground.
+
+## Wiring
+
+For `col-shrubs`: `pub mod snakeweed_cactus;` in `src/forms/mod.rs`, and replace the two `#[path]` lines and `use kinds::*;` by `use crate::kinds::*;` (in the tests too it comes through `super::*`). **Do not add `SNAKEWEED` to `table::KINDS`**: its share is 0 and the 2 m crown lattice would draw it five times too sparse and too large. In the steppe drawer, for each 0.5 m cell within about 40 m, `face`, `i`, `j` being the cell on the cube face:
+
+```rust
+let c = [face, i, j];
+if let Some(p) = plant(c, seed, elev_m) {            // skip cells under a sagebrush crown
+    let [h_mm, w_mm] = size_mm(p, c, seed);
+    let rgb = colour(p, c, seed, day);               // whole plant; near: SNAKEWEED.refl and accent
+    let parts = (p == Plant::PricklyPear).then(|| pads(c, seed));
+}
+```
+
+Far cover of a kind: `density_m2(p, elev_m) * MEAN_CROWN_M2[p] * CROWN_FILL[p]`, colour `mean_colour(p, day)`. `elev_m` must come from integer data: a rounded float could let two machines disagree on a plant at a limit. `plant` hashes 11 times per cell; `density` depends only on the stretch, so a drawer can look it up once per 2 m and compare `u` itself.
+
+## Tests
+
+`rustc --test` on pod 7 with `kinds.rs` of `swarm/col-shrubs`, eight tests, all pass in 0.6 s. The expected numbers are typed from the sources, not taken from the constants. Got: snakeweed height 0.156, 0.215, 0.288 m and width 0.191, 0.257, 0.384 (10%, median, 90%); prickly pear 0.089, 0.127, 0.164 and 0.203, 0.279, 0.438; plants per m2 0.119 and 0.043; open on days 222, 251, 285 and 152, 164, 179; 10.7 pads per clump covering 0.371 of it.
+
+Ten wrong values were put in one at a time, and each made a test fail: snakeweed 10% taller, cactus 6% wider, snakeweed bloom 14 days late, cactus bloom 10 days late, 20% denser, more ground with snakeweed, a wrong mean height for the drawer, clump 10% too low, 18% more pads, a quarter of the yellow.
+
+Weak spots: `far_cover_is_the_line_intercept` allows 0.55 to 1.15 of the measured cover (snakeweed comes out at 0.94, prickly pear at 0.68, because counts and crowns were measured on different plants). Pads beyond the first standing ones lie or lean on the ground without a parent, so a branching clump is only suggested. Colours, stem count and pad size are held to estimates. Not rendered, not built inside the crate. Single plants are assumed to spread as plot means do, which makes the extremes too tame.
