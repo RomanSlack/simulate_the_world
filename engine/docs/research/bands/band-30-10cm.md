@@ -80,7 +80,7 @@ Tests in `cobbles.rs` (5, run on pod 8 in 29 s, all pass; three also show that t
 
 | Check | Margin | Now | Patch |
 |---|---|---|---|
-| seen cover per class against the survey | 25 % (the survey rounds to steps of 5 % volume) | 6 of 7 classes miss, four of them by 70 % or more | none misses, worst 18 % |
+| seen cover per class against the survey | 25 % (the survey rounds to steps of 5 % volume) | 6 of 7 classes miss, all six by 70 % or more | none misses, worst 18 % |
 | mean height over the bed | 1 mm | 0.2 | 0.7 (3.1 if the bed is not lowered) |
 | mean colour, texels of 1 to 62 mm | 3 % | 26 % | 2.4 % |
 
@@ -109,15 +109,15 @@ carried down with each class's spectrum. Margin 3 dB (research 05's), chosen bef
 
 ## 5. Talus: the Weibull curve against what is drawn
 
-A flat copy of the slot, collision and overlap rules of `talus.rs` (classes 2 to 6, one 12 m patch, no storeys, no slope), full small cover:
+A flat copy of the slot, collision and overlap rules of `talus.rs` (classes 2 to 6, mean of four 12 m patches, no storeys, no slope), full small cover:
 
 | Ground seen, % | 7 to 14 cm | 14 to 29 | 29 to 58 | **58 to 115** | over 115 |
 |---|---|---|---|---|---|
 | Weibull, d50 0.20 m, k 1.3 | 19.6 | 30.8 | 26.4 | 6.3 | 0.1 |
-| `APRON` now (0.95 0.95 0.88 0.60 0.26) | 14.7 | 24.5 | 26.8 | **15.9** | 0 (one patch) |
-| `APRON` 0.95 0.95 0.82 0.23 0.01 | 15.0 | 28.9 | 30.4 | 7.0 | 0 |
+| `APRON` now (0.95 0.95 0.88 0.60 0.26) | 14.8 | 23.0 | 25.6 | **15.0** | **3.2** |
+| `APRON` 0.95 0.95 0.82 0.23 0.01 | 17.1 | 28.4 | 28.5 | 4.7 | 0 |
 
-Blocks of 0.6 to 1.2 m take 2.5 times their share and push out cobbles. scout-talusfans found the same from lidar (8 % over 1 m at the top, real: 0).
+Blocks of 0.6 to 1.2 m take 2.4 times their share and push out cobbles. scout-talusfans found the same from lidar (8 % over 1 m at the top, real: 0).
 
 ## 6. Tried
 
