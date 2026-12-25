@@ -6,7 +6,7 @@
 //! Defaults: the vv014 stand. Irradiance is in the engine's Rec.709 W/m2 (ADR 0034).
 
 use stw_atmosphere::AtmosphereParams;
-use stw_atmosphere::lut_pass::{MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
 use stw_atmosphere::model::{Luts, Model, Rgb, aerial_perspective, build_multiscatter_lut, build_transmittance_lut, refraction_deg, sky_radiance, sun_irradiance_at};
 use stw_atmosphere::params::SCATTERING_BAND_KURUCZ_REC709;
 use stw_celestial::spectral::rec709_to_photometric;
@@ -56,7 +56,7 @@ fn main() {
     let mut m = Model::new(&p);
     m.albedo = [rho_g; 3];
     let trans = build_transmittance_lut(&p, TRANSMITTANCE_SIZE[0] as usize, TRANSMITTANCE_SIZE[1] as usize, TRANSMITTANCE_STEPS as usize);
-    let (multiscatter, multiscatter_albedo) = build_multiscatter_lut(&p, &trans, MULTISCATTER_SIZE[0] as usize, MULTISCATTER_SIZE[1] as usize, 16, MULTISCATTER_STEPS as usize);
+    let (multiscatter, multiscatter_albedo) = build_multiscatter_lut(&p, &trans, MULTISCATTER_SIZE[0] as usize, MULTISCATTER_SIZE[1] as usize, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
     let luts = Luts { transmittance: trans, multiscatter, multiscatter_albedo };
     let pos = [0.0, 0.0, m.bottom + (height - p.ground_altitude_m as f64).max(2.0)];
     let sun = dir(el_app, az);
