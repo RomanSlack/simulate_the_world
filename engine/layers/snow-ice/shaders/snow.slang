@@ -158,7 +158,7 @@ struct Lay
 {
     float w;     // 1 where the field is known
     float z;     // rank, unit variance over about 1 km
-    float sd;    // rank deviation inside the footprint
+    float sd;    // rank deviation not in z
     float steep; // share of the ground too steep to hold snow
     float dose;  // the day's direct sun, flat open ground = 1
     float baked; // finest noise octave the rank already holds
@@ -495,8 +495,23 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float fc = clamp(f_eff, 0.001, 0.999);
         float zf = atanh(2.0 * fc - 1.0) / 0.851;
         float z = g_terrain * lay.z;
-        float lost = g_terrain * g_terrain * lay.sd * lay.sd;
-        bool open = abs(z + zf) < 3.5 * (sqrt(var_fine) * norm + g_terrain * lay.sd) + 0.25;
+        // The variance the rank does not hold goes to the finer octaves; what the footprint
+        // cannot see of them ends in `lost`.
+        float sd = g_terrain * lay.sd;
+        norm *= sqrt(1.0 + sd * sd / max(var_fine * norm * norm, 1e-6));
+        float lost = 0.0;
+        // On faces the pattern runs level, four times longer than high: ledges. The height is
+        // planet-fixed to centimetres (the anchor's tangent plane plus the sphere's drop).
+        LatticePoint3 lf = lp;
+        if (steep > 0.5)
+        {
+            float3 q = F.lay_rel.xyz + p;
+            float2 qh = float2(dot(q, F.lay_e.xyz), dot(q, F.lay_n.xyz));
+            float h = dot(q, cross(F.lay_e.xyz, F.lay_n.xyz)) + dot(qh, qh) / (2.0 * 6374000.0);
+            lf.p = (lp.p >> 2) + int3(0, 0, int(round(h * 256.0)));
+            lf.sub = 0.0;
+        }
+        bool open = abs(z + zf) < 3.5 * sqrt(var_fine) * norm + 0.25;
         for (uint o = 0u; o < no; o++)
         {
             uint w = F.oct[o].w;
@@ -509,7 +524,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                     OctaveSeed3 os;
                     os.s = F.oct[o].xyz;
                     os.off = F.off[o].xyz;
-                    z += amp * m * F.alb_aged.w * gnoise3(lp, w, os).x;
+                    z += amp * m * F.alb_aged.w * gnoise3(lf, w, os).x;
                 }
                 lost += amp * amp * (1.0 - m * m);
             }

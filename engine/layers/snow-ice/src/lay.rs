@@ -34,6 +34,8 @@ const Q: usize = 33;
 pub const Z_SPAN: f32 = 7.0;
 pub const S_SPAN: f32 = 1.5;
 const M_PER_DEG: f64 = 111_195.0;
+/// Share of the rank kept on flat ground (standard deviation; estimate).
+const FLAT_SHARE: f32 = 0.45;
 /// Upwind search distance (m).
 const SX_M: f32 = 200.0;
 
@@ -175,6 +177,9 @@ pub struct Level {
     pub cell_m: f64,
     /// Normal rank: large where snow comes first and stays longest.
     pub z: Vec<f32>,
+    /// Variance the rank leaves to the finer noise: 0 on slopes, most of it on flats,
+    /// where the terrain says nothing and thin snow breaks up at metres.
+    pub lost: Vec<f32>,
     /// 0 up to SLOPE_START_DEG, 1 from SLOPE_FULL_DEG.
     pub steep: Vec<f32>,
     /// Direct sun over the day, flat open ground = 1.
@@ -253,8 +258,27 @@ pub fn bake_level(ground: &Ground, a: (i32, i32), n: usize, cell_m: f64, baked_w
         })
         .collect();
     let v: Vec<f32> = score.iter().map(|s| s.0).collect();
-    let z = ranks(&v, &steep, n, (BLOCK_M / cell_m).round() as usize);
-    Level { n, cell_m, z, steep, dose: score.iter().map(|s| s.1).collect() }
+    let mut z = ranks(&v, &steep, n, (BLOCK_M / cell_m).round() as usize);
+    let smooth = Grid { h: tpi.first().map_or(&h, |t| &t.1), n, cell: cell_m as f32 };
+    let flat: Vec<f32> = (0..n * n)
+        .into_par_iter()
+        .map(|k| {
+            let (gx, gy) = smooth.grad(k % n, k / n);
+            1.0 - ramp(0.03, 0.15, gx.hypot(gy))
+        })
+        .collect();
+    // Shrink the ranks of flat ground toward their own mean and hand out only the variance that
+    // removes, so the block keeps its distribution, and with it the measured share.
+    let r = (0.5 * BLOCK_M / cell_m).round() as usize;
+    let around = |f: &dyn Fn(usize) -> f32| blur(&(0..n * n).map(f).collect::<Vec<f32>>(), n, r);
+    let (w, m, sq) = (around(&|k| flat[k] + 1e-6), around(&|k| (flat[k] + 1e-6) * z[k]), around(&|k| (flat[k] + 1e-6) * z[k] * z[k]));
+    let mut lost = vec![0.0; n * n];
+    for k in 0..n * n {
+        let (mean, c) = (m[k] / w[k], 1.0 - (1.0 - FLAT_SHARE) * flat[k]);
+        lost[k] = (1.0 - c * c) * (sq[k] / w[k] - mean * mean).max(0.0);
+        z[k] = mean + c * (z[k] - mean);
+    }
+    Level { n, cell_m, z, lost, steep, dose: score.iter().map(|s| s.1).collect() }
 }
 
 /// WGS84 position (m) of a geodetic point.
@@ -313,10 +337,10 @@ fn ranks(v: &[f32], steep: &[f32], n: usize, block: usize) -> Vec<f32> {
         .collect()
 }
 
-/// RGBA8 mips, finest first: r rank mean, g rank deviation lost inside the texel, b steep share,
+/// RGBA8 mips, finest first: r rank mean, g rank deviation not in r (left to the finer noise), b steep share,
 /// a sun dose / 2.
 pub fn encode(l: &Level, mips: u32) -> Vec<Vec<u8>> {
-    let mut m: Vec<[f32; 4]> = (0..l.n * l.n).map(|k| [l.z[k], 0.0, l.steep[k], l.dose[k]]).collect();
+    let mut m: Vec<[f32; 4]> = (0..l.n * l.n).map(|k| [l.z[k], l.lost[k], l.steep[k], l.dose[k]]).collect();
     let mut w = l.n;
     let mut out = Vec::new();
     for _ in 0..mips {
@@ -391,7 +415,7 @@ mod tests {
         let l = level(&Season::new(35.0, vec![(90.0, 1.0)]), 4.0, 512);
         let open: Vec<usize> = (0..l.z.len()).filter(|&k| l.steep[k] < 0.5).collect();
         for f in [0.1f32, 0.3, 0.5, 0.7, 0.9] {
-            let mean = open.iter().map(|&k| cover(f, l.z[k], 0.0)).sum::<f32>() / open.len() as f32;
+            let mean = open.iter().map(|&k| cover(f, l.z[k], l.lost[k].sqrt())).sum::<f32>() / open.len() as f32;
             assert!((mean - f).abs() < 0.03, "F {f}: {mean}");
         }
         // Coarser footprints agree with the fine field over the same ground.
