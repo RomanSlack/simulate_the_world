@@ -130,6 +130,7 @@ impl Shrubs {
     /// imports `shrubs.surface` and adds the pass. `rock_ends`: geology's end members when
     /// `geology.rock` is in the graph (shrubs then cover the non-rock part only). `grass`:
     /// `grass.surface` is in the graph (pixels its blades hide are skipped).
+    #[allow(clippy::too_many_arguments)]
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, cover: &ShrubCover, rock_ends: Option<[[f32; 4]; 9]>, grass: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs", SPIRV);
