@@ -135,6 +135,9 @@ SOut sprays_vs(uint vid : SV_VulkanVertexID,
     return o;
 }
 
+// A shoot or needle that points at the eye has no direction on the screen: short, never NaN.
+float3 unit(float3 a) { return a / max(length(a), 1e-3); }
+
 [shader("fragment")]
 FsOut sprays_fs(SOut i)
 {
@@ -146,9 +149,9 @@ FsOut sprays_fs(SOut i)
     float x = i.at.x, y = i.at.y;
     float half_w = i.shape.x, drawn = i.shape.y, sn = i.shape.z;
     float c = dot(i.axis, v);
-    float3 along = normalize(i.axis - v * c);
+    float3 along = unit(i.axis - v * c);
     float3 side = cross(along, v);
-    float3 front = normalize(v - i.axis * c);
+    float3 front = unit(v - i.axis * c);
 
     VOut q;
     q.pos = i.pos;
@@ -228,9 +231,9 @@ FsOut sprays_fs(SOut i)
         }
         else
         {
-            // Needle density along the ray. Tufts of needles, slanted like the needles and at least
+            // Needle density along the ray. Tufts of needles, slanted like the needles and about
             // two pixels thick, end at different lengths, so the rim stays ragged at any distance.
-            float tuft = max(2.2 * px, 0.0035);
+            float tuft = exp2(ceil(log2(max(1.6 * px, 0.0035)))); // steps with the distance, so rows do not slide
             float slant = y - r * (co * sn / so) * 0.8;
             uint row = uint(int(floor(slant / tuft + h01(i.id + 51u))) + 512) * 2u + (x > 0.0 ? 1u : 0u);
             float rim = fr.enu_n.w * lerp(fr.enu_u.w, 1.0, h01(i.id * 31u + row * 7919u));
@@ -254,7 +257,7 @@ FsOut sprays_fs(SOut i)
             float3 n = i.up * (0.55 + 0.45 * comb) + radial * 0.6;
             n -= ed * dot(n, ed);
             q.n = normalize(n);
-            q.side = normalize(cross(ed, v));
+            q.side = unit(cross(ed, v) + side * 1e-3);
             q.uv = float2(across, reach);
             float to_sun = dot(radial, fr.sun.xyz);
             q.light.w = lerp(exp(-0.95 * (1.0 - 0.75 * to_sun)), exp(-0.55 * saturate(0.35 - to_sun)), saturate(reach));
