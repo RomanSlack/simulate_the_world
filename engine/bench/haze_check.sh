@@ -1,6 +1,6 @@
 #!/bin/bash
 # Before the merge (ADR 0184), on the pod: the default picture and the layer in eight views, all
-# tests of the crate, clippy, then the default against BASE, a tree without this change (its own
+# tests of the crate, clippy, then (if BASE is set) the default against BASE, a tree without this change (its own
 # target folder), for the finer density table.
 #   tools/remote env ROUND=N BASE=/root/wt/.. bench/haze_check.sh
 export CARGO_BUILD_JOBS=3 EXT=png
@@ -18,7 +18,7 @@ for t in "--lib" "--test distance" "--test cpu" "--test orbit" "--test sky" "--t
   tools/gpu-lock --shared timeout 290 cargo test -p stw-atmosphere $t -- --nocapture > "$L/test${t// /}.txt" 2>&1; echo "test $t exit $? $(grep -E '^test result' "$L/test${t// /}.txt" | cut -c1-60)"
 done
 $slot cargo clippy -p stw-atmosphere -p stw-app --all-targets -- -D warnings > "$L/clippy.txt" 2>&1; echo "clippy exit $?"; grep -E '^(error|warning)' -A5 "$L/clippy.txt" | head -30
-( cd "${BASE:?}" && CARGO_TARGET_DIR=$T-base $slot cargo build --release -p stw-app ) > "$L/build-base.txt" 2>&1; r=$?; echo "base build exit $r"; wait
+r=1; [ -n "${BASE:-}" ] && { ( cd "$BASE" && CARGO_TARGET_DIR=$T-base $slot cargo build --release -p stw-app ) > "$L/build-base.txt" 2>&1; r=$?; echo "base build exit $r"; }; wait
 [ $r = 0 ] && for v in $VIEWS; do ( cd "$BASE" && CARGO_TARGET_DIR=$T-base bench/haze.sh one "$O" $v base STW_NOOP=1 ); done
 python3 - "$O" $VIEWS <<'P' | tee "$L/diff.txt"
 import sys, os, numpy as np
