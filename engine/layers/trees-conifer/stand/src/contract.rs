@@ -12,7 +12,7 @@ use stw_planet_shape::{ecef_to_geodetic, geodetic_to_ecef, normal_from_geodetic,
 use stw_procgen_core::noise::pcg3d;
 
 use crate::keeper::{MAP_AFTER_FRAMES, MAP_SHIFT_M, MAP_UPLOAD_FRAMES, MapKeeper, MapSource};
-use crate::map::{BLOCK, GpuMap, MAP_N, MapTree, RockAt, TREE_LEVEL, pack};
+use crate::map::{BLOCK, GpuMap, MAP_N, RockAt, TREE_LEVEL, pack};
 use crate::near::{CONIFERS, NearPlacement, PLACE_RADIUS_M, crown_dims};
 use crate::pass::HANDOVER_M;
 
@@ -209,8 +209,8 @@ fn rebuilding_the_map_changes_nothing() {
     let [a, b] = &*MAPS;
     assert_ne!(a.origin, b.origin);
     let [ca, cb] = [a, b].map(cells);
-    let inside = |m: &GpuMap, c: &(u32, u32)| (m.origin[0]..m.origin[0] + MAP_N as u32).contains(&c.0) && (m.origin[1]..m.origin[1] + MAP_N as u32).contains(&c.1);
-    let shared = |x: &BTreeMap<_, _>, other: &GpuMap| x.iter().filter(|(c, _)| inside(other, c)).map(|(c, w)| (*c, *w)).collect::<BTreeMap<_, _>>();
+    let inside = |m: &GpuMap, c: (u32, u32)| (m.origin[0]..m.origin[0] + MAP_N as u32).contains(&c.0) && (m.origin[1]..m.origin[1] + MAP_N as u32).contains(&c.1);
+    let shared = |x: &BTreeMap<(u32, u32), [u32; 2]>, other: &GpuMap| x.iter().map(|(c, w)| (*c, *w)).filter(|(c, _)| inside(other, *c)).collect::<BTreeMap<_, _>>();
     let (sa, sb) = (shared(&ca, b), shared(&cb, a));
     assert!(sa.len() > 300_000, "{} trees shared", sa.len());
     assert!(sa == sb, "{} and {} trees, {} differ", sa.len(), sb.len(), sa.iter().filter(|(c, w)| sb.get(c) != Some(w)).count());
@@ -220,7 +220,7 @@ fn rebuilding_the_map_changes_nothing() {
     for m in [a, b] {
         assert_eq!([m.origin[0] % BLOCK as u32, m.origin[1] % BLOCK as u32], [0, 0]);
     }
-    for (i, j) in ca.keys().filter(|c| inside(b, c)) {
+    for (i, j) in ca.keys().filter(|c| inside(b, **c)) {
         assert_eq!(top(a, *i, *j), top(b, *i, *j));
     }
 }
@@ -356,13 +356,10 @@ fn near_crowns_have_the_maps_width() {
     assert!((near / map - 1.0).abs() < 0.05 && worst.0.max(1.0 / worst.0) < 1.34);
 }
 
-/// The near set reaches past the handover wherever the camera stands in its anchor cell, or trees
-/// the stand has let go are drawn by nobody.
-#[test]
-fn near_trees_reach_past_the_handover() {
+/// Farthest a camera on the ground gets from the centre of its anchor cell, anywhere on Earth (m).
+fn anchor_reach_m() -> f64 {
     use stw_planet_shape::{cube::key_point, CellKey};
-    use stw_trees_broadleaf::pass::{ANCHOR_LEVEL, FIRST_RADIUS_M};
-    // Farthest a camera on the ground gets from the centre of its anchor cell, anywhere on Earth.
+    use stw_trees_broadleaf::pass::ANCHOR_LEVEL;
     let n = 1u32 << (ANCHOR_LEVEL - 1); // corners of the cells are centres' neighbours one level down
     let mut reach = 0.0f64;
     for face in 0..6u8 {
@@ -376,9 +373,21 @@ fn near_trees_reach_past_the_handover() {
         }
     }
     eprintln!("a camera is at most {reach:.0} m from its anchor");
-    assert!(PLACE_RADIUS_M > reach + HANDOVER_M[0], "full placement");
-    // The live app's first frames; 5% of the trees are still the stand's at 404 m.
-    assert!(FIRST_RADIUS_M > reach + HANDOVER_M[0], "first placement: {FIRST_RADIUS_M} m reaches {:.0} m from the camera, the handover needs {}", FIRST_RADIUS_M - reach, HANDOVER_M[0]);
+    reach
+}
+
+/// ADR 0090, 5: the near set reaches past the handover wherever the camera stands in its anchor
+/// cell, or trees that the stand has let go are drawn by nobody.
+#[test]
+fn near_trees_reach_past_the_handover() {
+    assert!(PLACE_RADIUS_M > anchor_reach_m() + HANDOVER_M[0]);
+}
+
+/// The same for the live app's first frames, which place a smaller circle.
+#[test]
+fn the_first_near_trees_reach_past_the_handover() {
+    let left = stw_trees_broadleaf::pass::FIRST_RADIUS_M - anchor_reach_m();
+    assert!(left > HANDOVER_M[0], "near trees reach {left:.0} m from the camera, the stand lets go from {} m", HANDOVER_M[0]);
 }
 
 /// Mean cover on both sides of the map's edge (ADR 0090, 2; ADR 0091): beyond it the stand shows
