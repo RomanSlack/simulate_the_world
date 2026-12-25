@@ -10,7 +10,7 @@
 //! - ecology's stands (`stw_ecology::stand`): each 71 m root cell takes its stem count from that
 //!   cover and shares it out by cohort patches of like-sized trees, so neighbours are alike in
 //!   size and small trees keep to their own patches, as the lidar of these slopes shows;
-//! - a mild preference inside a root for draws, ledges, soil pockets and against steep slabs.
+//! - bands: that cover gathers in draws, on ledges and in soil pockets, off steep slabs.
 //!
 //! A cell keeps the tallest of the up to four stems in it.
 
@@ -36,6 +36,8 @@ pub const MAP_N: usize = 2560;
 pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
+/// Tree cover inside a fully stocked band.
+const BAND_COVER: f32 = 0.48;
 /// Edge of a tree cell (m), for spacing and stocking: 4.1 to 4.6 here.
 const CELL_M: f32 = 4.4;
 /// Tree cells per side of a root cell of ecology's stands.
@@ -103,6 +105,10 @@ pub struct Window {
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+fn phi_inv(p: f32) -> f32 {
+    (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
 }
 
 fn unit(h: u32) -> f32 {
@@ -297,16 +303,23 @@ impl NearPlacement {
         if cover < 0.01 {
             return None;
         }
-        // Preference inside a root: the lidar shows little of it on soil (ecology README, "Stands"),
-        // more where rock leaves only cracks and pockets.
-        let hold = if on_rock { 0.8 * pocket + 0.5 * ledge + 0.5 * conc(2, 0.5) } else { 0.2 * ledge };
-        let prefer = 90.0 * (0.4 * conc(7, 2.5) + 0.3 * conc(24, 9.0) + 0.2 * shade + hold) - 256.0 * steep;
+        // The cover gathers into bands: draws, ledges, soil pockets, shaded ground, less on steep
+        // slabs. Fully over rock and in thin cover, half in closed forest, where the lidar shows
+        // little of it (ecology README, "Stands").
+        let (la, lo) = geodetic_from_normal(normal);
+        let noise = self.noise(geodetic_to_ecef(la, lo, ground as f64))[0];
+        let suit = (0.8 * conc(7, 2.5) + 0.7 * conc(24, 9.0) + 0.35 * conc(2, 0.5) + 0.45 * ledge + 0.45 * pocket + 0.4 * shade + 0.75 * noise) / 1.35 - steep;
+        let share = (cover / BAND_COVER).min(0.97);
+        let cut = phi_inv(1.0 - share);
+        let banded = cover / share * smoothstep(cut - 0.35, cut + 0.35, suit);
+        let loose = if on_rock { 0.0 } else { 0.5 * smoothstep(0.15, 0.45, cover) };
+        let gathered = banded + (cover - banded) * loose;
         // Usual height of grown trees: taller where the cover closes, on moist ground up from the
         // foothills, stunted on rock and near timberline (fit to the lidar tree tops).
         let closed = 24.0 * cover * smoothstep(1_950.0, 2_600.0, ground);
         let height_m = (8.0 + closed) * if on_rock { 0.85 } else { 1.0 } * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
         Some(Plot {
-            site: Site { stems_q8: stand::stems_for_cover(cover, height_m, CELL_M * CELL_M), prefer_q8: prefer as i32, height_m },
+            site: Site { stems_q8: stand::stems_for_cover(gathered, height_m, CELL_M * CELL_M), prefer_q8: 0, height_m },
             ground,
             high: if needle { group > 0.5 } else { ground > 2_700.0 },
         })
