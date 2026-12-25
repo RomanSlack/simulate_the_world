@@ -11,7 +11,7 @@ PH="--trees --forest --rock --shrubs --materials analytic"
 one() { local n=$1; shift; mkdir -p "$OUT/raw/$n"
   # the pod's GPU is shared: an allocation failure still writes a (broken) frame, so check and retry
   local t; for t in 1 2 3 4; do
-    timeout -k 5 280 tools/gpu-lock --shared timeout -k 5 150 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
+    timeout -k 5 580 tools/gpu-lock --shared timeout -k 5 150 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
       && ! grep -q "Out of Memory" "$OUT/raw/$n/log.txt" && break
     rm -f "$OUT/raw/$n/"*.ppm
     [ $t = 4 ] && { echo "FAIL $n"; tail -4 "$OUT/raw/$n/log.txt"; return; }

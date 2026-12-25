@@ -53,6 +53,15 @@ float4 lobe(uint seed, uint k, uint n, uint kind)
     return float4(r * cos(a), r * sin(a), min(z, 0.86), R);
 }
 
+// Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
+// The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
+// full count, where every leaf has its own size (twin: trees-broadleaf leaves.slang).
+float2 leaf_lod(float rank, float k, float full)
+{
+    float band = min(0.2 * k, full - k);
+    return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
+}
+
 [shader("vertex")]
 VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
@@ -127,8 +136,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         p = float3(q.xy * r, q.z * h);
         gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens
         float3 outw = normalize(u + float3(0.5 * q.xy, 0.35));
-        float grow = drawn >= full ? 1.0 : saturate((drawn - float(e)) / (0.2 * drawn));
-        float scale = (drawn >= full ? 1.0 : sqrt(full / (0.867 * drawn))) * grow * (0.75 + 0.5 * h2.y);
+        float2 lod = leaf_lod(float(e), drawn, full);
+        float scale = sqrt(lod.y) * lod.x * (0.75 + 0.5 * h2.y);
         float3 along;
         float len, wid;
         float3 rv = sphere(h3.xy);
@@ -180,13 +189,15 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         o.light.z = kind == 0u ? 0.0 : 1.0;
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
-        // canopy means are the shader shrubs.slang's hue; a leaf reflects about twice its canopy
-        if (kind == 0u) { o.refl = float3(0.080, 0.092, 0.046) * t3; o.trans = float3(0.062, 0.080, 0.024) * t3; }
-        else if (kind == 1u) { o.refl = float3(0.250, 0.272, 0.200) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
-        else { o.refl = float3(0.150, 0.195, 0.080) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
+        // leaf reflectance and transmittance measured per species (optics lane, docs/research/measured-optics.md)
+        if (kind == 0u) { o.refl = float3(0.076, 0.095, 0.041) * t3; o.trans = float3(0.066, 0.092, 0.012) * t3; }
+        else if (kind == 1u) { o.refl = float3(0.290, 0.310, 0.230) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
+        else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
         if (h2.z < 0.02)
             o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
     }
+    if (caster && kind != 0u)
+        p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
     float hz = max(p.z, 0.0);
     w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
