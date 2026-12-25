@@ -297,7 +297,8 @@ fn parse_args() -> Args {
         sky_bounce: !has("--no-sky-bounce"),
         sky_vis_debug: has("--sky-vis-debug"),
         clouds: has("--clouds"),
-        clouds_snapshot: val("--clouds-snapshot"),
+        // A prescribed storm brings its own sky unless one is named.
+        clouds_snapshot: val("--clouds-snapshot").or_else(|| val("--weather").filter(|w| w.starts_with("storm")).map(|_| "wasatch-shower".into())),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         debug_levels: has("--debug-levels"),

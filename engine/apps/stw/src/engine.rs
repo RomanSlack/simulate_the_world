@@ -1508,11 +1508,20 @@ impl Engine {
         let forecast = forecast * local.deck.unwrap_or(1.);
         let front = self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
         let region = if front { stw_clouds::snapshot::front_weight(up) as f32 } else { 1. };
-        let cloud_time = self.cloud_time_s + dt_s * self.clock_rate.max(1.);
+        // A prescribed storm has the same sky at every visit to an instant.
+        let cloud_time = if local.deck.is_some() {
+            (stw_weather::day::local_hour(self.world_t, lon.to_degrees()).0 - 12.) * 3600.
+        } else {
+            self.cloud_time_s + dt_s * self.clock_rate.max(1.)
+        };
         let rain_edge = if front && region > 0. && (rain > 0. || self.weather.wetness > 0.) {
             column.as_ref().map_or(1., |col| stw_clouds::density::front_rain_edge(cam.pos, col, cloud_time, &cloud_noise()))
         } else { 1. };
-        let (rain, snow) = (rain * region * rain_edge, snow * region);
+        // Drops at the eye come from the same cloud as the shaft around it.
+        let shower = self.cloud_columns.as_ref().zip(self.clouds.as_ref()).filter(|_| local.deck.is_some() && local.rain > 0.).map_or(0., |(s, c)| {
+            stw_weather::air::rain_mm_h(cam.pos, cloud_time, &local, s, &c.lock().unwrap().params, &cloud_noise())
+        });
+        let (rain, snow) = ((rain * region * rain_edge).max(shower), snow * region);
         if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
             if timed_deck || adjusting {
                 let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };

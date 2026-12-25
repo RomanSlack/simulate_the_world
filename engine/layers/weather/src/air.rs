@@ -83,6 +83,29 @@ pub fn cloud_tau_near(camera: DVec3, snapshot: &stw_clouds::Snapshot, params: &s
     best as f32
 }
 
+/// Rain at the eye in mm/h: the cloud column overhead through the threshold
+/// `weather.map` applies.
+pub fn rain_mm_h(camera: DVec3, cloud_s: f64, now: &Now, snapshot: &stw_clouds::Snapshot, params: &stw_clouds::CloudParams, noise: &stw_clouds::CloudNoise) -> f32 {
+    let (lat, lon, h) = ecef_to_geodetic(camera);
+    let up = normal_from_geodetic(lat, lon);
+    let column = stw_clouds::cloud_column(camera, snapshot);
+    let mut tau = 0f64;
+    let mut base = f64::MAX;
+    for l in column.layers[..2].iter().filter(|l| l.cover > 0.01 && l.top_m > l.base_m) {
+        base = base.min(l.base_m);
+        let dz = (l.top_m - l.base_m) / 8.;
+        for k in 0..8 {
+            let p = camera + up * (l.base_m + (f64::from(k) + 0.5) * dz - h);
+            tau += dz * f64::from(stw_clouds::cloud_density(p, cloud_s, 150., params, snapshot, noise).sigma_t_per_m);
+        }
+    }
+    if h > base {
+        return 0.;
+    }
+    let t = ((tau as f32 / now.threshold - 1.) / 1.6).clamp(0., 1.);
+    12. * now.rain * t * t * (3. - 2. * t)
+}
+
 struct Ground {
     lat: f64,
     lon: f64,
