@@ -24,7 +24,7 @@ const DIRS: [[f32; 2]; 8] = {
     [[1.0, 0.0], [D, D], [0.0, 1.0], [-D, D], [-1.0, 0.0], [-D, -D], [0.0, -1.0], [D, -D]]
 };
 /// Height of the hummock octaves, m, for cells of 51 and 26 (the first), 13, 6.4 and 3.2 m on the test plane, before age.
-const HUMMOCKS: [f32; 4] = [8.5, 0.8, 0.22, 0.13];
+const HUMMOCKS: [f32; 4] = [10.0, 0.9, 0.22, 0.13];
 
 fn step(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -170,11 +170,11 @@ fn raw_at(s: &Site, seed: [u32; 4], half: f32) -> f32 {
         let wide = (0.05 * c.b).clamp(1.2, 5.0) + 0.5 * soft;
         z += 0.3 * high * side * lacks(4.0 * wide, half) * (-((edge + wide) / wide).powi(2)).exp();
         // Blocks behind the scarp, their edges parallel to it, broken along their length.
-        let gap = (0.14 * c.a).clamp(6.0, 27.0);
+        let gap = (0.24 * c.a).clamp(6.0, 27.0);
         let blocks = head * step(0.35, 0.65, r) * inside * (0.55 + 1.6 * n[0]).clamp(0.0, 1.2);
         z += blocks * 0.085 * gap * lacks(gap, half) * block((0.92 - r) * c.a / gap + 0.7 * far);
         // Cross ridges near the toe, bowed downhill.
-        let gap = (0.09 * c.a).clamp(5.0, 19.0);
+        let gap = (0.18 * c.a).clamp(5.0, 19.0);
         let ridges = toe * inside * step(0.4, 0.7, r) * (0.4 + 1.8 * n[1]).clamp(0.0, 1.2);
         z += ridges * 0.045 * gap * lacks(gap, half) * (std::f32::consts::TAU * (r * c.a / gap + 0.8 * far)).cos();
         // Hummocks: rounded tops, sharper hollows between them when fresh.
@@ -182,11 +182,11 @@ fn raw_at(s: &Site, seed: [u32; 4], half: f32) -> f32 {
             z += inside * (0.10 * n[2] + 0.09 * n[3]);
         } else {
             // Creases stay between the large ones; the small ones come in patches, as in the lidar.
-            let e = 0.015 + 0.02 * c.soft;
+            let e = 0.03 + 0.025 * c.soft;
             let round = |v: f32| (v * v + e * e).sqrt() - 0.24;
             let patch = 0.3 + 0.9 * step(-0.15, 0.3, far);
-            z += inside * (HUMMOCKS[0] * (lacks(76.0, half) * (0.8 * far + 0.7 * round(far)) + 0.45 * lacks(38.0, half) * (0.8 * n[0] + 0.7 * round(n[0])))
-                + patch * (HUMMOCKS[1] * lacks(19.0, half) * (0.8 * n[1] + 0.7 * round(n[1]))
+            z += inside * (HUMMOCKS[0] * (lacks(76.0, half) * (0.35 * far + 0.95 * round(far)) + 0.45 * lacks(38.0, half) * (0.35 * n[0] + 0.95 * round(n[0])))
+                + patch * (HUMMOCKS[1] * lacks(19.0, half) * (0.35 * n[1] + 0.95 * round(n[1]))
                     + HUMMOCKS[2] * lacks(9.6, half) * n[2])
                 + HUMMOCKS[3] * lacks(4.8, half) * n[3]);
         }
