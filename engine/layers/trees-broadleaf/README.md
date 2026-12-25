@@ -3,7 +3,7 @@
 **Maturity:** M1 (Specced; a first live version runs behind `--trees`)
 **Bands:** B3 to B5 (about 3 km to 10 cm)
 **Depends on:** `ecology` (community field, placement contract, ADR 0012), `procgen-core` (placement lattice, seeds), `planet-shape`, `terrain` (ground height), `render-core` (frame graph, `vis.depth`), `lighting-gi` (`light.sun_vis`), app material resolve
-**Depended on by:** `ecology` (realized crown aggregates, later), `lighting-gi` (casters, later), `grass` and `shrubs` (stem exclusion, later)
+**Depended on by:** `trees-conifer` and `shrubs` (they draw into the shared tree frame, Outputs), `flowers` (reads `trees_broadleaf.surface`), `ecology` (realized crown aggregates, later), `lighting-gi` (casters, later), `grass` and `shrubs` (stem exclusion, later)
 
 ## Purpose
 
@@ -48,9 +48,24 @@ LOD switches keep the crown's leaf area (cards x area constant), so a crown's me
 - `trees_broadleaf.surface` (Rgba16Float, render size): rgb = shade in the material resolve's units (albedo x (S direct + K sky)), a = 1 + the share of the shade that is direct sun (0 where no tree). The resolve multiplies the direct share by `light.sun_vis`. This stands in for `vis.buffer` plus a material id until the material system (ADR 0018) resolves vegetation.
 - Placement CPU reference `place::place` (ecology owns the contract; this is its tree class restricted to broadleaf communities, PLACEHOLDER constants listed in `place.rs`).
 
+**The shared tree frame** (proposed [ADR 0310](../../docs/decisions/0310-near-plants-share-one-tree-frame.md)). Three layers draw into it: this one, `trees-conifer` (`stand/src/shoots.rs`, ADR 0106) and `shrubs` (`src/near.rs`, ADR 0095). `flowers` and the app's resolve read `SURFACE`; only the resolve reads `SUN_DEPTH`. Changing any item below needs the owners of `trees-conifer` and `shrubs`.
+
+- `SURFACE` and `SURFACE_FORMAT`: id and format of `trees_broadleaf.surface`, units as above. This layer creates the texture and clears it to 0. A client loads it together with `vis.depth` and `vis.motion`, tests depth with Greater (reversed Z) and writes all three.
+- `SUN_DEPTH` (`trees_broadleaf.sun_depth`, Depth32Float, 2048 square): depth of the tree casters along the sun, 512 m wide around the camera (25 cm texels), 1,024 m deep, reversed Z, cleared to 0 (empty). Clients load it and add their casters with the matrix of `TreesBroadleaf::sun_projection(camera, sun)` (camera-relative ECEF metres to clip). It holds only casters whose shadow can reach the view ([ADR 0111](../../docs/decisions/0111-exact-work-skipping.md)), so it must not be read at points outside the view.
+- `tree_shadows()`: false with `STW_TREE_SUN=0`. `SUN_DEPTH` then does not exist, and a client must not add a pass that writes it.
+- `shrubs` names both textures by copied strings, which neither the compiler nor `tools/gates.py` ties to this list.
+
+**Trees placed by another layer** ([ADR 0026](../../docs/decisions/0026-extra-trees-in-the-broadleaf-pass.md), used by `trees-conifer`; the app adds alpine tree islands).
+
+- In: `ExtraTrees` to `TreesBroadleaf::new`: archetypes, one `SpeciesOptics` per archetype species (still required, but its colours have not reached the screen since ADR 0106), a placement function (`ExtraPlaceFn`: centre in degrees, radius in metres), handover distances (m), and the `ExtAppliedFn` told each placement when it starts being drawn. Each `ExtTree` has its stem base (ECEF, m), height (m), yaw (radians), seed, handover hash, and an index into the archetypes handed in. An index wrapped below 0 picks one of this layer's own crowns, which this layer then draws (the app's alpine willows).
+- Out: `TreesBroadleaf::with_extra` gives the anchor's ENU axes and this frame's `ExtInst` list. This layer has placed the trees, applied the handover fade, and dropped those under 1 pixel or neither in view nor casting. It does **not** draw them: the caller draws wood and foliage for `visible` into the frame and for `casts` into the sun map. `ExtInst::rel` is the stem base relative to the camera in the anchor's ENU axes (m), `rot` the cosine and sine of the yaw.
+- `TreeFrameInput` (camera, sun, weights, snow, wind) must be the same value for this layer and the client. Call `TreesBroadleaf::set_frame` first: the list and the axes come from it.
+- **Not a contract:** `grow::{Archetype, Mesh, Vertex, Rng, LODS}` and the other `grow` items. `trees-conifer` builds its meshes with them today, and ADR 0310 (step 2) ends that (task trees-broadleaf-0014).
+
 ## Budgets
 
 - GPU: proposed 2.0 ms in the Valley View profile (ADR 0019: 41.7 ms frame, aim 33 ms) at 1920 x 1080 on the RTX 4070 SUPER. The Dive budget (ADR 0017: vegetation 3.0 ms shared by all plant layers) is not claimed yet.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450): `trees_broadleaf.draw` valley-trees 0.34 / 0.34, owner-lowsun 0.16 / 0.16, owner 0.12 / 0.12, olympus-air 0.11 / 0.11; `trees_broadleaf.sun` owner-lowsun 0.49 / 0.49, olympus-air 0.19 / 0.20. No view stands in a grove. The RTX 4070 SUPER has not been timed on this build.
 - CPU: cull and bucket per frame (about 37,000 placed trees); placement on a thread when the camera moves 1 km.
 - VRAM: archetype library about (see log) MB, instance buffer 4 MB.
 
@@ -344,6 +359,7 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Twigs end where their sagging leaves end and turn to the camera. The worst gap from a leaf to its nearest twig went from 0.31 to 0.13 m (cottonwood v0), but only the turn made twigs visible: flat ribbons vanished edge on. Blind: new, side (clearly at full size) and backlit (modestly). [Before and after](../../gallery/2026-12-25/valley-trees-05-twigs.jpg). No measurable draw cost.
 - Limbs: before colonisation one limb is led into each mass from the wood that needs the least turn, and a limb is at least 0.0095 x reach^1.15 m thick (reach: metres to its farthest twig), so masses no longer hang on wires. Fremont trunks went from 0.078 to 0.055 of the height. The measured 90th percentile is 0.037 ([crown-allometry](../../docs/research/crown-allometry.md)), but those are forest trees; 0.045 with the old thin limbs lost both blind reviews.
 - Twigs are chains of 2 to 4 straight pieces that bend under their load (size bytes 252 to 255, thick to thin, one length per crown). Leaves sit in bunches of 3 along a shoot and 5 at its tip, on petioles (`LeafShape::petiole`). About 3 boughs in 10 are nearly bare, so sky shows between the bunches. Blind, with the limbs: new, 3 of 3. [Before and after](../../gallery/2026-12-25/valley-trees-06-limbs-bunches.jpg).
+- Bark (`shaders/bark.slang`): staggered plates with the distance to the nearest furrow in metres, a 6-step march along the eye ray into the furrows and a 3-step march to the sun. Thin limbs and the upper stem stay smoother. Stems over 0.18 m radius have 22 sides (12 before), lumps, and root ribs at the foot (`swell` in `grow.rs`). Blind at 2.5 m: new, clearly. [Before and after](../../gallery/2026-12-25/valley-trees-07-bark.jpg). A cut of the outline in the pixel shader (discard where the ridge ends) was tried twice and dropped: sky showed through holes inside the trunk. Notches in the outline need geometry. Also open: plates broken across with lifted ends, and a redder brown.
 - Open, from the critic: few limbs show inside the crown, low masses look like pompoms on a bare hook, leaves look too big at 25 m, and leaves against the light do not glow (foliage-light).
 
 ### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
