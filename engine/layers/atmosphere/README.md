@@ -255,3 +255,23 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+- 2026-12-25, fast-sky (work counted in the source, times shared RTX 3090 and indicative only):
+  - **Counted per frame before.** Sky-view LUT 20,736 rays x 32 steps = 663,552 steps (2.65 M transmittance loads, 1.33 M
+    scattering samples), SH9 331,776 phase samples, froxels 131,072 steps; twice the sky view with a moon beside the twilight.
+    All of it every frame, also with a still clock and camera. `atmosphere.lut` never follows the clock, only the parameters
+    and the planet radius (whole km). No plant pass fetches haze: `atmosphere.composite` applies it once per pixel, then
+    `clouds.reconstruct` per cloud pixel. `lighting.env` is a stub without work.
+  - **Tables kept** (`STW_SKY_HOLD=0` for the old way): rebuilt when sun, moon or up turned 2e-5 rad, the camera rose 1 m,
+    light or albedo changed by 1e-3; the froxels also when the view turned 1.5 px. Exposure is a factor in `SkyFrame`.
+    Builds in 120 frames at 60 fps (run, tests/hold.rs): still 1, real clock at noon 5, at sun -5 deg 8, climb at 10 m/s 18,
+    turning camera sky 1 and froxels 120, clock at 600x 120. Against tables built every frame: sky within 0.12% by day and
+    0.34% in twilight, in-scatter within 0.09% and 0.62% (largest channel, any direction tested).
+  - **Transmittance march by distance** (`STW_AP_SEGMENT_KM=0`): uniform segments of at most 8 km up to 96 km, 12 cubic ones
+    beyond, instead of always 12. At 5 km 2 column evaluations instead of 13, at 20 km 4. Largest error to 130 km from eye
+    height to 10 km up: 0.66%, was 1.5% to 1.7% (CPU twin, random rays to terrain heights).
+  - **In-scatter lookup**: two 3D fetches instead of three and one matrix product less (the froxel transmittance was fetched
+    and thrown away nearer than 128 km).
+  - **Multiple scattering kept over 8 km of planet radius** (`STW_MS_KEEP=0`): 6 rebuilds from equator to pole instead of 44;
+    8 km of radius changes the table by at most 0.16% of its peak. This matters once a rebuild costs 24 times the samples.
+  - Rejected: 1.1 px measured at the screen corners as the froxel threshold (TAA's jitter passed it, 45 builds in 120 still
+    frames); skipping the froxels above 15 km (weather's air pass reads them at any height).
