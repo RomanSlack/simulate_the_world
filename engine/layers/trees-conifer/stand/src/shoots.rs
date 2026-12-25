@@ -757,6 +757,8 @@ pub struct Shoots {
     /// Index range and base vertex of each archetype's wood, per level of detail.
     wood: Vec<[(std::ops::Range<u32>, i32); LODS]>,
     quality: f32,
+    /// Off when the deadwood layer draws the snags.
+    pub draw_snags: bool,
 }
 
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool) -> wgpu::RenderPipeline {
@@ -859,7 +861,13 @@ impl Shoots {
         }
         graph.add_pass(Box::new(ShootPass { view: 0, shared: shared.clone(), bind: None }));
         let quality = std::env::var("STW_NEEDLES").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-        Shoots { shared, first, wood, quality }
+        Shoots { shared, first, wood, quality, draw_snags: true }
+    }
+
+    /// Variant and full height (m) of a dead tree, `None` for a living one.
+    pub fn snag(t: &ExtInst) -> Option<(u32, f32)> {
+        let a = &library()[t.arch as usize].arch;
+        (a.species as usize >= CONIFERS.len()).then_some((a.variant, a.height_m * t.scale))
     }
 
     /// Picks chunks and needle counts for the conifers trees-broadleaf lists for this frame
@@ -881,7 +889,7 @@ impl Shoots {
                 })
                 .collect();
             let away = -(enu.transpose() * f.sun_dir).as_vec3() * SHADOW_REACH_M;
-            for t in list {
+            for t in list.iter().filter(|t| self.draw_snags || Self::snag(t).is_none()) {
                 let h = lib[t.arch as usize].arch.height_m * t.scale;
                 let mut t = *t;
                 if !shadow_in_view(Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h, 0.7 * h, away, &planes) {
