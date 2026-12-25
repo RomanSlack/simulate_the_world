@@ -176,7 +176,6 @@ impl PageStore {
     }
 }
 
-
 #[cfg(target_endian = "big")]
 compile_error!("page files are little-endian u16, mapped in place");
 
@@ -243,8 +242,7 @@ fn replace_pages(path: &Path, base: &mut LevelPages, patch: LevelPages) -> Resul
         let src = patch.start + i * size;
         map[dst..dst + size].copy_from_slice(&patch.map[src..src + size]);
     }
-    let map = map.make_read_only().map_err(|e| e.to_string())?;
-    base.map = Arc::new(map);
+    base.map = Arc::new(map.make_read_only().map_err(|e| e.to_string())?);
     Ok(())
 }
 
