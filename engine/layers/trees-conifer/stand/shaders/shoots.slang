@@ -674,6 +674,21 @@ Bark bark_at(float2 uv, float r, float r0, float height, uint species, uint seed
         b.h = k * (0.0032 * blister + 0.0018 * mid - 0.0006 * lens) + 0.0045 * (ridge - 1.0) + 0.0045 + 0.0006 * fine + 0.0003 * grain;
         b.crack = 1.0 - ridge;
         b.tone = 0.92 + 0.18 * wide + 0.12 * mid + 0.10 * grain + 0.12 * blister - 0.35 * lens;
+        // Limbs thicker than a finger are rough: short checks along them and rings where bark
+        // of one year's growth meets the next.
+        float limb = (species == 2u ? 0.5 : 1.0) * smoothstep(0.005, 0.014, r) * (1.0 - smoothstep(0.05, 0.10, r));
+        if (!coarse && limb * fine_k > 0.0)
+        {
+            int nk = around(girth, 0.011), nj = around(girth, 0.022);
+            float check = vnoise(float2(x * nk + 0.4 * fine, y / 0.045), nk, seed + 71u);
+            float ring = vnoise(float2(x * nj, y / 0.010), nj, seed + 73u) + 0.4 * mid;
+            float gap = limb * fine_k * saturate(1.0 - 7.0 * abs(check + 0.1 * grain)) * smoothstep(-0.3, 0.3, wide + 0.5 * mid);
+            float cut = limb * fine_k * smoothstep(0.45, 0.62, ring);
+            b.h -= 0.0016 * gap + 0.0008 * cut;
+            b.crack = saturate(b.crack + 0.9 * gap + 0.45 * cut);
+            b.tone += limb * (0.22 * mid + 0.16 * fine);
+            b.red += 0.35 * limb * smoothstep(0.1, 0.5, mid);
+        }
     }
     if (corky > 0.0)
     {
@@ -721,7 +736,6 @@ FsOut wood_fs(WOut i)
 {
     Arch a = archs[i.arch];
     uint species = uint(a.crown.w);
-    Spec s = specs[species];
     float3 v = -normalize(i.wp);
     float3 l = fr.sun.xyz;
     float3 ng = normalize(i.n);
@@ -795,7 +809,7 @@ FsOut wood_fs(WOut i)
         float pale = smoothstep(0.75, 0.95, crust) * (1.0 - b.crack) * detail;
         rho = lerp(rho, float3(0.27, 0.29, 0.23), 0.55 * pale);
         float moss = smoothstep(0.15, 0.6, 0.55 * i.n.y + 0.5 * patch + 0.35 - 1.1 * i.size.y) * step(0.06, r);
-        rho = lerp(rho, float3(0.045, 0.062, 0.018) * (0.5 + 0.6 * b.tone), 0.8 * moss);
+        rho = lerp(rho, float3(0.045, 0.054, 0.022) * (0.3 + 0.6 * b.tone), 0.45 * moss);
         // Resin runs from old wounds.
         float2 cell = float2(floor(i.uv.x * 3.0), floor(i.uv.y / 1.7));
         uint hr = hash(uint(cell.x) * 7919u ^ uint(int(cell.y)) * 104729u ^ seed);

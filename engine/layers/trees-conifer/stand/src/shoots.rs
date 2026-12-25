@@ -315,7 +315,7 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
 /// The stub of a limb that broke off long ago: thick, short, its end closed.
 fn stub(start: Vec3, az: f32, a: f32, len: f32, r: f32) -> Bark {
     let d = Vec3::new(a.cos() * az.cos(), a.cos() * az.sin(), a.sin());
-    Bark { pts: [0.0, 0.25 * len, 0.75 * len, len, len + 0.3 * r].map(|x| start + d * x).to_vec(), radii: vec![1.6 * r, 1.15 * r, r, 0.85 * r, 0.002] }
+    Bark { pts: [0.0, 0.25 * len, 0.75 * len, len, len + 0.08 * r].map(|x| start + d * x).to_vec(), radii: vec![1.7 * r, 1.15 * r, r, 0.9 * r, 0.002] }
 }
 
 /// Grows conifer `species` (index into [`CONIFERS`], the last is the snag), `variant`, `h` m tall.
@@ -357,9 +357,9 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             let r0 = (0.004 + 0.0045 * len).min(0.5 * stem_r(z));
             bough(&mut segs, &mut bark, &hb, stem_at(z) + Vec3::new(az.cos(), az.sin(), 0.0) * stem_r(z) * 0.9, az, rng.range(-0.55, 0.0), len, 1.0, r0, true, &mut rng);
         }
-        if r_dbh > 0.05 && rng.f() < 0.6 {
+        if r_dbh > 0.05 && rng.f() < 0.45 {
             let az = rng.range(0.0, TAU);
-            let r = rng.range(0.10, 0.22) * stem_r(z).min(0.09);
+            let r = rng.range(0.07, 0.16) * stem_r(z).min(0.09);
             let foot = stem_at(z) + Vec3::new(az.cos(), az.sin(), 0.0) * stem_r(z) * 0.92;
             bark.push(stub(foot, az, rng.range(-0.3, 0.5), rng.range(0.02, 0.13), r));
         }
@@ -1031,7 +1031,7 @@ impl Pass for ShootPass {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
             };
             let all: [&wgpu::Buffer; 4] = [frame, &sh.archs, &sh.specs, &sh.shoots];
-            [mk(wood, if self.sun { &all[..2] } else { &all[..3] }), mk(pipe, &all)]
+            [mk(wood, &all[..2]), mk(pipe, &all)]
         });
         let mut e = ctx.raster();
         e.set_vertex_buffer(0, sh.inst.slice(..));
