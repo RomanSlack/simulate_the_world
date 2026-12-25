@@ -59,7 +59,7 @@ struct SunUniform
     uint4 flags;     // x: cascades, y: normals from vis.buffer, z: cloud map, w: debug term
     float4 bias;     // x: normal offset texels, y: depth bias texels, z: max kernel texels, w: blocker search distance m
     float4 contact;  // x: min thickness m, y: thickness per metre of march, z: start offset px, w: depth eps px
-    float4 contact2; // x: thickness in pixel footprints, y: rays over the disc (HistoryFree)
+    float4 contact2; // x: thickness in pixel footprints, y: rays over the disc (HistoryFree), z: pixels per step
     CascadeEval casc[2];
     float4 cloud_u;  // cloud map coordinates: u = dot(p, xyz) + w
     float4 cloud_v;
@@ -130,14 +130,16 @@ float2 rotate(float2 o, float2 cs)
 }
 
 // One ray toward direction l: 0 when a depth-buffer surface is crossed, else 1.
-float contact_ray(float3 start, float3 l, float rc, uint steps, float jitter)
+// `own`: plane (camera-relative) of a receiver lit from behind, xyz 0 for the others. A leaf's
+// lit side is the far one: the ray starts behind the depth buffer's own leaf, which must not
+// shade the light that comes through it.
+float contact_ray(float3 start, float3 l, float rc, uint steps, float jitter, float4 own)
 {
     float dt = rc / float(steps);
     float hit = 0.0;
     bool alive = true;
-    for (uint i = 0u; i < steps; i++)
+    for (uint i = 0u; i < steps && alive && hit == 0.0; i++)
     {
-        if (alive && hit == 0.0)
         {
             float t = dt * (float(i) + jitter);
             float3 q = start + l * t;
@@ -159,7 +161,9 @@ float contact_ray(float3 start, float3 l, float rc, uint steps, float jitter)
                     float eps = su.contact.w * fp;
                     float thick = su.contact.x + su.contact.y * t + su.contact2.x * fp;
                     float behind = c.w - ws;
-                    if (behind > eps && behind < thick)
+                    float off = abs(dot(own.xyz, q * (ws / c.w)) + own.w);
+                    bool self = any(own.xyz != 0.0) && off < 2.0 * fp + 0.02 + 0.1 * t; // a leaf curls by about 2 cm
+                    if (behind > eps && behind < thick && !self)
                         hit = 1.0;
                 }
             }
@@ -171,14 +175,16 @@ float contact_ray(float3 start, float3 l, float rc, uint steps, float jitter)
 // Contact visibility: HistoryFree traces `contact2.y` limb-weighted rays over the disc
 // (symmetric pairs spread over the PCF table, rotated); Live one ray, its tap chosen by
 // `jitter2`.
-float contact_vis(float3 p, float3 n, float footprint, float jitter, float jitter2, float2 rot)
+float contact_vis(float3 p, float3 n, float footprint, float jitter, float jitter2, float2 rot, bool backlit)
 {
     float3 l = su.sun.xyz;
     float rc = min(su.view.y, su.view.z * footprint);
-    uint steps = su.counts.z;
+    // One step every `contact2.z` pixels, up to `counts.z`: a blade is a few pixels wide.
+    uint steps = min(su.counts.z, uint(ceil(rc / (footprint * su.contact2.z))));
     if (rc <= 0.0 || steps == 0u)
         return 1.0;
     float3 start = p + n * (su.contact.z * footprint);
+    float4 own = backlit ? float4(n, -dot(n, p)) : float4(0.0, 0.0, 0.0, 0.0);
     float3 a = normalize(abs(l.y) < 0.9 ? cross(l, float3(0.0, 1.0, 0.0)) : cross(l, float3(1.0, 0.0, 0.0)));
     float3 b = cross(l, a);
     float tr = su.view.w;
@@ -186,7 +192,7 @@ float contact_vis(float3 p, float3 n, float footprint, float jitter, float jitte
     {
         uint k = min(uint(jitter2 * float(su.counts.x)), su.counts.x - 1u);
         float2 o = rotate(su.taps[k].xy, rot);
-        return contact_ray(start, normalize(l + (a * o.x + b * o.y) * tr), rc, steps, jitter);
+        return contact_ray(start, normalize(l + (a * o.x + b * o.y) * tr), rc, steps, jitter, own);
     }
     // Whole symmetric pairs of the PCF table, spread over it (taps come as (t, -t)).
     uint pairs = max(min(uint(su.contact2.y), su.counts.x) / 2u, 1u);
@@ -197,7 +203,7 @@ float contact_vis(float3 p, float3 n, float footprint, float jitter, float jitte
     {
         float4 tap = su.taps[2u * ((i >> 1u) * stride) + (i & 1u)];
         float2 o = rotate(tap.xy, rot);
-        acc += tap.z * contact_ray(start, normalize(l + (a * o.x + b * o.y) * tr), rc, steps, jitter);
+        acc += tap.z * contact_ray(start, normalize(l + (a * o.x + b * o.y) * tr), rc, steps, jitter, own);
         wsum += tap.z;
     }
     return acc / max(wsum, 1e-6);
@@ -856,6 +862,30 @@ float3 vis_normal(uint2 px, float3 nd)
     return len > 0.0 ? nd / len : su.sun.xyz;
 }
 
+// Normal from the nearer neighbour on each axis. The 2 x 2 quad derivative spans a blade and
+// the ground behind it, which gave thin leaves random normals and random self-shadows.
+float3 near_normal(int2 px, float3 p, float depth, float3 fallback)
+{
+    float3 e[2];
+    [unroll] for (int a = 0; a < 2; ++a)
+    {
+        int2 o = a == 0 ? int2(1, 0) : int2(0, 1);
+        int2 q0 = max(px - o, int2(0, 0)), q1 = min(px + o, int2(su.size.xy) - 1);
+        float z0 = vis_depth.Load(int3(q0, 0)), z1 = vis_depth.Load(int3(q1, 0));
+        bool fwd = abs(z1 - depth) < abs(z0 - depth);
+        int2 q = fwd ? q1 : q0;
+        float2 ndc = float2((float(q.x) + 0.5) / float(su.size.x) * 2.0 - 1.0, 1.0 - (float(q.y) + 0.5) / float(su.size.y) * 2.0);
+        float4 w = mul(su.inv_view_proj, float4(ndc, max(fwd ? z1 : z0, 1e-30), 1.0));
+        e[a] = (w.xyz / w.w - p) * (fwd ? 1.0 : -1.0);
+    }
+    float3 n = cross(e[0], e[1]);
+    float len = length(n);
+    if (!(len > 0.0))
+        return fallback;
+    n /= len;
+    return dot(n, p) > 0.0 ? -n : n; // towards the camera
+}
+
 [shader("fragment")]
 FsOut fs_sun(VsOut i)
 {
@@ -901,7 +931,9 @@ FsOut fs_sun(VsOut i)
     if (su.sky.x != 0u && ho.ok)
         o.sky_vis = float4(0.5, 0.5, saturate(ho.sky.x / 8.0), ho.sky.y > 1e-6 ? saturate(ho.sky.z / ho.sky.y) : 0.0);
 
-    float vc = contact_vis(p, n, footprint, jitter, jitter2, rot);
+    float3 nc = near_normal(int2(px), p, depth, n_cam);
+    bool backlit = dot(nc, l) < 0.0;
+    float vc = contact_vis(p, backlit ? -nc : nc, footprint, jitter, jitter2, rot, backlit);
 
     float vm = 1.0;
     float scale = footprint;
@@ -958,10 +990,10 @@ FsOut fs_sun(VsOut i)
         float2 uv = float2(dot(p, su.cloud_u.xyz) + su.cloud_u.w, dot(p, su.cloud_v.xyz) + su.cloud_v.w);
         vcloud = cloud_map.SampleLevel(cloud_sampler, uv, 0.0);
     }
-    // y: the cloud transmittance alone, for light that reaches the pixel by way of nearby
-    // sunlit surfaces (it knows the cloud's shadow, not this pixel's own occluders). The
-    // occluders' sun cosine (w) is scaled by it here.
-    o.sky_vis.y = vcloud;
+    // y: how much of the sun reaches the ground around the pixel, for light that comes by way of
+    // nearby sunlit surfaces: the cloud's and the terrain's shadow, not this pixel's own
+    // occluders. The occluders' sun cosine (w) is scaled by the cloud here.
+    o.sky_vis.y = vcloud * vh;
     o.sky_vis.w *= vcloud;
 
     float v = min(vc, min(vm, vh)) * vcloud;

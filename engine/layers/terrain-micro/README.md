@@ -46,9 +46,9 @@ The handoffs are not switches. Octaves of the same size form a group; a group is
 
 On in the live app by default (`STW_TALUS=0` turns it off). Separate from the grain pass above, which stays behind `--micro`.
 
-1. **Shape** (`src/block_shape.rs`): 80 convex archetypes cut by joint planes, random breaks and spalled edges, 56 angular and 24 rounded (granite, plus 1% of the rest), four mesh levels.
+1. **Shape** (`src/block_shape.rs`): 80 convex archetypes cut by joint planes, random breaks and spalled edges, 56 angular and 24 rounded (granite on gentle ground), four mesh levels.
 2. **Supply** (`src/talus.rs`, `supply`): every cell steeper than about 46 deg with rock in it releases 3 small and 3 big hashed walks that run downhill on an energy line. Blocks have less friction and keep more speed, so they run further. Where walks stop is the cover of small stones and of blocks; bare rock ground gentler than about 38 deg carries a field of its own (summits, scree).
-3. **Blocks** (`tile`): 9 size classes (b axis 1.8 cm to 9 m), one lattice each, plus a second storey for 7 cm to 4.6 m. Larger classes settle first. A block takes the plane through the ground and the blocks below it, is buried by a hashed share, leans on a neighbour, or is dropped.
+3. **Blocks** (`tile`): 9 size classes (b axis 1.8 cm to 9 m), one lattice each, plus two more storeys of blocks lying on others of their size (7 cm to 4.6 m). Larger classes and lower storeys settle first. A block takes the plane through the ground and the blocks below it, is buried by a hashed share, leans on a neighbour, or is dropped.
 4. **Drawing** (`src/talus_pass.rs`, `shaders/talus.slang`): instanced, pages of up to 64 blocks, culled and given a mesh level per page, into terrain's colour, normal and depth. A block shrinks into the ground between 5 and 2.5 px. `terrain_micro.talus_sun` is the blocks' sun depth map, read by `app.surface_resolve`.
 5. **Material**: normal alpha 2/3 marks a stone, colour alpha says what the face has been through (0 fresh, iron, varnish, 1 lichen). `geology.rock_material` shades it with the cliff's rock.
 
@@ -99,6 +99,7 @@ Guarantees:
 ## Budgets
 
 - **GPU time:** target 1.5 ms p99 at 1080p below 10 m (the S10b target the task carries; measured 4.95 ms on the L40S and 12.0 ms on the 4070 SUPER, Metrics). ADR 0017 does not name a ground-detail line: its frame plan gives "terrain, soil and rock materials" 0.3 ms of material resolve and "rocks and other geometry" 0.1 ms of visibility below 1 km, which is far under what any measured ground renderer costs. The 1.5 ms needs an ADR 0017 amendment (Open question 1); measured cost in Metrics.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at e08097b9; (a) at 1e2b7bcb, (b) at 40c8a450), loose rock (`terrain_micro.talus` with its sun map; `terrain_micro.detail` was off): summit 0.62 / 0.62 (b), Dive at 88 m 0.39 / 0.39, olympus-air 0.40 / 0.41, vv014 0.22 / 0.23. The RTX 4070 SUPER has not been timed on this build.
 - **VRAM:** two Rgba16Float screen targets (16.6 MB at 1080p) plus under 8 KB of tables.
 - **Disk:** none.
 
