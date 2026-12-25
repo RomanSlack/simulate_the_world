@@ -180,10 +180,11 @@ fn sync_pages() -> bool {
     *S.get_or_init(|| std::env::var("STW_TERRAIN_SYNC_PAGES").is_ok_and(|v| v == "1"))
 }
 
-/// `STW_TERRAIN_PLAN=0`: load only what the GPU asks for (A/B of terrain-0050).
+/// `STW_TERRAIN_PLAN=1`: also load what the camera will need (terrain-0050). Off: the live flights
+/// showed no fewer clusters on a coarser page, and slow page copies only with it on.
 fn plan_pages() -> bool {
     static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *S.get_or_init(|| std::env::var("STW_TERRAIN_PLAN").map_or(true, |v| v != "0"))
+    *S.get_or_init(|| std::env::var("STW_TERRAIN_PLAN").is_ok_and(|v| v == "1"))
 }
 
 fn prefetch_r() -> i64 {

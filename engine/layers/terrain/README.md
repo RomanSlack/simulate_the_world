@@ -439,3 +439,27 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, terrain-0050, pages before they are needed (fast-pages lane)
+
+- Only the height pages stream from disk (normal tiles and horizon pages use the same files).
+  Ecology is read whole at the start. For land cover, rivers and snow no streaming was found.
+- `plan.rs` walks the page directories (height ranges, no disk) for the camera 30 frames ahead,
+  on its own thread, and the loader fetches those pages by need. What is drawn is still the GPU
+  selection's decision, and a missing page is still drawn from its parent. `STW_TERRAIN_PLAN=0`
+  turns it off.
+- Simulated (`page_flight`, CPU model at 100 frames a second, 0.1 ms a read, with levels up to 16
+  kept warm; the speed rule in the code now has not been simulated):
+
+  | path | frames late, mean | missing page-frames | pages read | read, never used |
+  |---|---|---|---|---|
+  | Dive | 3.63 to 0.03 | 0.48 to 0.00 % | 42,654 to 11,914 | 76 to 14 % |
+  | 1000 mph, 100 m | 3.76 to 0.20 (p99 stays 4) | 0.93 to 0.05 % | 9,205 to 7,922 | 32 to 21 % |
+
+  Uploads rise by 15 % on the Dive and 19 % at 1000 mph.
+- Order alone, without prediction, changes nothing (as terrain-0048 found).
+- The render thread waited for other threads in the job setup (`res_parts[5]`). In `hd8`, 27 of
+  1,000 Dive frames spent over 5 ms there, up to 291 ms. Lists up to `INLINE_JOBS` are now built on
+  the render thread. `STW_TERRAIN_INLINE=0` is the old way. The stats file has `majflt_process`,
+  `throttled` and `job_max_ms` to tell a disk wait from a CPU quota (`majflt` counts the render
+  thread only).
