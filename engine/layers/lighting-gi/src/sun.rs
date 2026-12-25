@@ -1551,6 +1551,23 @@ mod tests {
     }
 
     #[test]
+    fn both_cascades_follow_a_fast_sun() {
+        // A sped-up clock moves the sun by twice the redraw threshold every frame.
+        let mut p = planner();
+        let step = 2.0 * p.sun_threshold();
+        let cam = DVec3::new(1000.0, 100.0, -5000.0);
+        let sun = |i: i32| DVec3::new((0.3 + step * i as f64).cos(), (0.3 + step * i as f64).sin(), 0.0);
+        for i in 0..60 {
+            p.plan(cam, sun(i), 100.0, 0, LightingMode::Live);
+        }
+        for k in 0..2 {
+            let lag = p.front[k].unwrap().1.lz.dot(sun(59)).clamp(-1.0, 1.0).acos() / step;
+            // Four slices each, in turn.
+            assert!(lag < 13.0, "cascade {k} shows the sun of {lag:.0} frames ago");
+        }
+    }
+
+    #[test]
     fn history_free_plan_is_a_pure_function() {
         let mut a = planner();
         let mut b = planner();
