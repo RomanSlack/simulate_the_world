@@ -1,9 +1,10 @@
 //! Ground at wavelengths of 10 to 3 m: how much relief a slope has there (band-10-3).
 //!
-//! On soil today's `refine_noise` is about right. On rock it is not: it stops growing at 35 degrees, and the
-//! lidar's rock is 2 to 6 times rougher than that. That is part of why faces outside the lidar look like cloth.
-//! [`target`] is the measured amount that landforms and noise should reach together, [`left`] what is missing
-//! after the landforms. All of it outside the lidar: inside, the survey holds this band (`held.rs`).
+//! The lidar's relief hardly changes from a slope of 0.25 to 0.7 and then grows four times to 1.1, where rock begins.
+//! Today's `refine_noise` grows evenly with the slope and stops at 35 degrees: up to 1.8 times too rough on steep
+//! soil, 2 to 4 times too smooth on rock. [`target`] is the measured amount that landforms and noise should reach
+//! together, [`left`] what the noise should add beside the landforms. All of it outside the lidar: inside, the
+//! survey holds this band (`held.rs`).
 //!
 //! No generator and no colour here, on purpose: two generators matched the numbers and looked wrong, and colour
 //! does not follow the height at this size. `docs/research/bands/band-10-3.md` has both.
@@ -23,14 +24,15 @@ fn line(at: &[(f32, f32)], x: f32) -> f32 {
 /// foothills and mountains. Under a slope of 0.2 the kind of ground decides more than the slope: fans have
 /// 0.038 m, foothills 0.049, mountain benches 0.087.
 pub fn target(slope: f32) -> f32 {
-    line(&[(0.025, 0.009), (0.075, 0.024), (0.15, 0.054), (0.25, 0.053), (0.35, 0.069), (0.45, 0.066), (0.55, 0.069), (0.65, 0.087),
-           (0.75, 0.119), (0.85, 0.236), (0.95, 0.356), (1.1, 0.477), (1.35, 0.632), (1.7, 0.787)], slope)
+    line(&[(0.025, 0.009), (0.075, 0.024), (0.15, 0.054), (0.25, 0.053), (0.35, 0.075), (0.45, 0.066), (0.55, 0.068), (0.65, 0.082),
+           (0.75, 0.103), (0.85, 0.201), (0.95, 0.329), (1.1, 0.498), (1.35, 0.656), (1.7, 0.787)], slope)
 }
 
 /// RMS height (m) of the same band that `refine_noise` draws today (terrain.slang, height.rs; test `noise_of_today`).
-pub fn today(slope: f32) -> f32 { 0.108 * (slope / 0.7).clamp(0.1, 1.0) }
+pub fn today(slope: f32) -> f32 { 0.153 * (slope / 0.7).clamp(0.1, 1.0) }
 
-/// RMS height (m) still missing where the landforms already have `forms` in this band.
+/// RMS height (m) the noise should add where the landforms already have `forms` in this band. Scale the octaves of
+/// 4 to 10 m by `left / today`, at most 1: over a slope of 0.8 the rest is rock, which stronger noise turns into lumps.
 pub fn left(slope: f32, forms: f32) -> f32 {
     let t = target(slope);
     (t * t - forms * forms).max(0.0).sqrt()
@@ -50,7 +52,7 @@ mod tests {
         let mut h = vec![0.0f32; N * N];
         for k in 0..6u32 {
             let lam = 16.4 / (1u32 << k) as f32;
-            let amp = 0.047 * (lam / 1.41).powf(1.07) / 0.305;
+            let amp = 0.047 * (lam / 1.41).powf(1.07) / 0.2157; // RMS of this noise; the engine divides its own by its own, 0.305
             for (c, h) in h.iter_mut().enumerate() {
                 let (x, y) = ((c % N) as f32 / lam + 0.37, (c / N) as f32 / lam + 0.71);
                 let (i, j) = (x.floor(), y.floor());
@@ -98,15 +100,15 @@ mod tests {
     }
 
     /// Test windows ((E_km + N_km) % 3 == 0, never fitted): slope, tiles of 64 m, RMS (m) of the first five `bands`. Natural ground
-    /// only: 0.5 m lidar of fans and foothills (UGRC 2013) and 1 m lidar above 1,750 m (USGS). Rows from 0.75 on are all mountain.
+    /// only: 0.5 m lidar (UGRC 2013) and 1 m lidar above 1,750 m (USGS). Rows from 0.85 on are all mountain.
     const TEST: [(f32, u32, [f32; 5]); 10] = [
-        (0.25, 197, [0.018, 0.020, 0.036, 0.055, 0.201]), (0.35, 238, [0.021, 0.022, 0.041, 0.061, 0.253]), (0.45, 196, [0.022, 0.024, 0.039, 0.060, 0.247]),
-        (0.55, 136, [0.026, 0.029, 0.051, 0.076, 0.261]), (0.65, 181, [0.031, 0.033, 0.054, 0.084, 0.240]), (0.75, 147, [0.041, 0.050, 0.094, 0.141, 0.421]),
-        (0.85, 136, [0.068, 0.088, 0.167, 0.247, 0.762]), (0.95, 89, [0.100, 0.130, 0.241, 0.361, 1.012]), (1.1, 107, [0.129, 0.170, 0.318, 0.472, 1.408]),
+        (0.25, 195, [0.018, 0.020, 0.036, 0.055, 0.200]), (0.35, 260, [0.023, 0.024, 0.042, 0.064, 0.271]), (0.45, 250, [0.024, 0.025, 0.042, 0.064, 0.260]),
+        (0.55, 316, [0.027, 0.030, 0.052, 0.078, 0.271]), (0.65, 522, [0.031, 0.031, 0.051, 0.079, 0.228]), (0.75, 465, [0.041, 0.046, 0.082, 0.123, 0.396]),
+        (0.85, 210, [0.063, 0.078, 0.147, 0.218, 0.681]), (0.95, 119, [0.101, 0.127, 0.248, 0.365, 1.086]), (1.1, 137, [0.132, 0.167, 0.322, 0.477, 1.464]),
         (1.35, 60, [0.185, 0.248, 0.464, 0.697, 1.937])];
 
     /// 20%: the fit and the test windows differ by up to 18% themselves. Gentler ground is left out because the law
-    /// fails there: 1.27 times the test windows at a slope of 0.15 and 0.6 times at 0.075.
+    /// fails there: 1.26 times the test windows at a slope of 0.15 and 0.6 times at 0.075.
     #[test]
     fn law_holds_on_the_test_windows() {
         for (slope, _, want) in TEST {
@@ -123,9 +125,8 @@ mod tests {
             let f = (slope / 0.7).clamp(0.1, 1.0);
             println!("slope {slope}: today over lidar {:.2?}", [0, 1, 2, 3, 4].map(|i| f * n[i] / want[i]));
             assert!((today(slope) / (f * n[3]) - 1.0).abs() < 0.05);
-            // soil: within a third. Rock: at most half
-            if slope < 0.7 { assert!((today(slope) / want[3] - 1.0).abs() < 0.34, "slope {slope}"); }
-            if slope > 0.8 { assert!(today(slope) < 0.5 * want[3], "slope {slope}"); }
+            if (0.4..0.7).contains(&slope) { assert!(today(slope) > 1.4 * want[3], "steep soil, slope {slope}"); }
+            if slope > 0.9 { assert!(today(slope) < 0.5 * want[3], "rock, slope {slope}"); }
         }
     }
 
