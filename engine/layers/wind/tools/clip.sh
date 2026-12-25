@@ -16,7 +16,8 @@ case $V in
   conifer) A="--stand ${CONIFER:-40.6405,-111.7185,186,6} --fov ${FOV:-22} --utc $UTC";;
   *) A="$V";;
 esac
-RAW="${OUT%.mp4}.raw.mp4"
+# Scratch off the synced folder, one file per output path, overwritten by the next run.
+mkdir -p /dev/shm/wind-raw; RAW="/dev/shm/wind-raw/$(echo "${OUT%.mp4}" | tr / _).raw.mp4"
 # A full shared GPU gives black frames and exit 0, so check the log and try again.
 for try in 1 2 3 4; do
   STW_RECORD_CRF=${CRF:-10} tools/gpu-lock --shared timeout 280 "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --once \
@@ -27,4 +28,4 @@ for try in 1 2 3 4; do
   sleep 15
 done
 ffmpeg -v error -y -ss 2 -i "$RAW" -c:v libx264 -preset slow -crf "${CRF2:-14}" -pix_fmt yuv420p -threads 4 "$OUT"
-rm -f "$RAW"; ls -la "$OUT"
+ls -la "$OUT"

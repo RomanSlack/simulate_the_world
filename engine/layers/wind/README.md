@@ -26,7 +26,7 @@ The wind near the ground: its mean, its gusts and how the terrain shapes both, a
 
 ## Inputs
 
-Mean wind (m/s east, north) resolved by the app: `STW_WIND`, else the weather event, else precipitation, else the default breeze (3.2, -2.6). Its integral since the clock's zero. Terrain heights.
+Mean wind (m/s east, north), meant as the usual 10 m wind and used at every height (plant amplitudes are tuned against that), resolved by the app: `STW_WIND`, else the weather event, else precipitation, else the default breeze (3.2, -2.6). Its integral since the clock's zero. Terrain heights.
 
 ## Outputs (contract)
 
@@ -46,6 +46,7 @@ No pass of its own. CPU: one uniform and at most 16 new height samples per 150 m
 | Lattice drift when the camera crosses a whole parallel | unit test | under 0.005 cells | passes |
 | Gust spread (std over mean), p99 gust | numpy twin of the shader | 0.3 to 0.5, about 2 | 0.34, 2.04 |
 | Two runs at the same second, pixels off by more than 8 of 255 | meadow still, TAA off | no more than without this layer | 4.2%, base 4.1% (grass differs between runs with or without wind) |
+| Motion on a ridge (wind 1.77 times the mean) and in a hollow (0.40) against exposure off | `experiments.jsonl` 1e1082cf | clearly above and below | +39%, -51% |
 | Slow brightness wave of the far meadow | 16 s of wind in 4 s, blurred over 31 px of 480 | clearly above the base | 1.9%, base 0.6% |
 
 ## Reference material for evaluation
@@ -56,9 +57,12 @@ Papers above. No measured gust series from the valley yet.
 
 - The mean is uniform beyond 350 m, and gust size does not follow the vegetation height.
 - The field jumps in the first second of a storm event: the mean wind steps from the breeze to the storm's and its integral changes source. After the storm its last wind persists, so there is no second jump. Easing the mean in is up to `weather`. A mean that drifts must be integrated, never multiplied by the clock.
-- The map also has a seam at 180 degrees longitude.
+- The map has a seam at 180 degrees longitude: up to 2.0 m/s jump in the default breeze (contract test, ignored).
+- Exposure fades 225 to 375 m from the camera, so the mean wind at a plant changes as one comes closer: up to 3.1 m/s on steep test hills (contract test, ignored). That breaks the rule that the field depends on place only. A second, coarser ring would move the fade to where sway is below a pixel.
+- No height profile: grass at 0.1 m and a crown at 20 m read the same speed. A log profile needs a retune of every plant.
 - Snow and rain in the air should read these gusts too. Lakes take the gusts but keep their own mean wind from the climatology, so the two directions can differ.
 
 ## Log
 
+- 2026-12-25 (swarm/wind): exposure now scales the crosswind gusts too, and grass trembles in proportion to the wind. Frame-to-frame change against a build without exposure: ridge +39% (was +6%), hollow -51% (was -15%).
 - 2026-12-24 (swarm/wind): first version. Largest octave made long across the wind with a steep front (numpy twin: spread 0.33 to 0.34, unchanged). Map per latitude band read per plant, after audit-plants found a 141 km jump at 41 N. One set of hashes now serves two frames: grass pass 1.95 to 1.86 ms, base 1.39 ms (L40S, shared, three side-by-side runs within 0.01 ms). Tree cost not known: the same binary read 1.8 to 7.0 ms on the shared GPU.

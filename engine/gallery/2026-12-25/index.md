@@ -62,8 +62,6 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
-- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
@@ -78,8 +76,6 @@
 - `view-olympus-01-ribs.jpg`, `view-olympus-01-whole.jpg`, `view-olympus-01-canyon.jpg`: live engine (RTX PRO 4500), scrub over the lower ribs of Mount Olympus at photo pose vv014 and in Big Cottonwood Canyon, before and after (ADR 0120, Proposed). Same program both times, `STW_RIB_SCRUB=0` for before. The photo is the evaluation reference.
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
-- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `sage-01-vv001.jpg`, `sage-02-vv009.jpg`, `sage-03-eye-height.jpg`, `sage-04-owner-lowsun.jpg`, `sage-05-owner-ground.jpg`, `sage-06-owner.jpg`, `sage-07-from-30m.jpg`: live engine, home valley steppe without (top) and with (bottom) the grown sagebrush, rabbitbrush and bitterbrush of ADR 0126, one binary, `STW_STEPPE_SHRUBS=0` and default. In 07 the change to the far steppe shows at 300 m.
 - `sage-08-fine-shadow-lowsun.jpg`, `sage-09-fine-shadow-ground.jpg`: live engine, the same steppe without clouds, plants also casting into the 2.7 cm sun map near the camera (ADR 0135). After only, no before.
@@ -104,3 +100,4 @@
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `valley-trees-08-individuals.jpg`: live engine, L40S, cottonwoods before and after each shape got its own history (veteran, leaning, young, suckering).
 - `valley-trees-09-slopes.jpg`: live engine, L40S, vv014 and olympus-air enlarged 3 times, before and after canyon species replaced valley cottonwoods on mountain streams.
+- `wind-06-ridge-hollow.jpg`: live engine, one row of pixels over 2 s on a grassy ridge and in a hollow 700 m away, wind 5,-3, before and after exposure reaches every gust and the grass trembles with the wind speed.
