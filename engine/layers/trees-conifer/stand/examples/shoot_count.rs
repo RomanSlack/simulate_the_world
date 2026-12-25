@@ -19,7 +19,9 @@ fn unoct(x: u32, y: u32) -> Vec3 {
 fn main() {
     let lib = library();
     for (k, t) in lib.iter().enumerate() {
-        println!("arch {k:2} species {} h {:4.1}: shoots {:6} wood tris {:?}", t.arch.species, t.arch.height_m, t.shoots.len(), t.arch.bark.each_ref().map(|m| m.indices.len() / 3));
+        let mut kinds = [0u32; 5];
+        t.shoots.iter().for_each(|s| kinds[(s.c >> 16 & 15) as usize] += 1);
+        println!("arch {k:2} species {} h {:4.1}: shoots {:6} wood tris {:?} live, tip, bare, dead, cone {kinds:?}", t.arch.species, t.arch.height_m, t.shoots.len(), t.arch.bark.each_ref().map(|m| m.indices.len() / 3));
     }
     println!("species h  dist  drawn  shown%  covered px  overdraw | by optical depth to the eye 0-1,1-2,2-3,3+: share drawn%, share of them shown%");
     for t in lib.iter().filter(|t| t.arch.species < 4 && t.arch.variant == 1 && t.arch.height_m >= 10.0) {
@@ -30,7 +32,7 @@ fn main() {
             let (mut drawn, mut shown, mut px_sum, mut cover) = (0u32, 0u32, 0f64, 0u32);
             let (mut bin, mut bin_shown) = ([0u32; 4], [0u32; 4]);
             for az in 0..4 {
-                let a = az as f32 * 1.5708 + 0.3;
+                let a = az as f32 * std::f32::consts::FRAC_PI_2 + 0.3;
                 let eye = Vec3::new(a.cos() * d, a.sin() * d, 1.7);
                 let fwd = Vec3::new(-a.cos(), -a.sin(), 0.0);
                 let right = Vec3::new(-fwd.y, fwd.x, 0.0) * -1.0;
