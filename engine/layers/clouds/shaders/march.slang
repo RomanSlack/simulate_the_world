@@ -325,6 +325,10 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         // and thin scraps there are lit through, not dark as the parcel density alone says.
         float sunlit = exp(-0.25 * tau) * (1.0 - icef);
         float projected = lerp(saturate(lc.mu0), 1.0, max(smoothstep(.25, .8, hgt), sunlit));
+        // A low sun meets most of a round cloud at a slant. Its path to a point just inside the
+        // surface grows as 1 / cos of that angle, which stands in for the missing normal.
+        float low_sun = (1.0 - smoothstep(0.22, 0.4, lc.mu0)) * (1.0 - icef);
+        projected *= lerp(1.0, 0.68 * sqrt(saturate(2.0 / (1.0 + tau))), low_sun);
         float scatter = max(min(dprob, 1.0) * vprob, 0.55 * sunlit);
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
            + 0.25 * projected / (1.0 + cf.thick.w * tau) * scatter * open * base_dim;
