@@ -1246,6 +1246,8 @@ float ambient_share(int2 px, float3 p)
 float4 resolve_fs(VsOut i) : SV_Target0
 {
     float4 c = resolve_surface(i);
+    if (vis_depth.Load(int3(int2(i.pos.xy), 0)) <= 0.0)
+        return c; // sky: lighting.local skips it
     int2 px = int2(i.pos.xy);
     uint2 size;
     vis_depth.GetDimensions(size.x, size.y);
