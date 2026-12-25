@@ -147,6 +147,11 @@ struct Shared {
     /// the key changes.
     baked: std::cell::RefCell<Option<(u8, u64, u64)>>,
     bake_now: std::cell::Cell<bool>,
+    /// What the near bed was last drawn from (`bed_inputs`); it is drawn again when that changes.
+    bed_held: std::cell::RefCell<Option<SnowFrame>>,
+    bed_now: std::cell::Cell<bool>,
+    /// STW_SNOW_LEAN=0 brings back the work that cannot show (A/B).
+    lean: bool,
     width: u32,
     height: u32,
 }
@@ -363,6 +368,9 @@ impl SnowIce {
             offsets,
             baked: std::cell::RefCell::new(None),
             bake_now: std::cell::Cell::new(false),
+            bed_held: std::cell::RefCell::new(None),
+            bed_now: std::cell::Cell::new(false),
+            lean: std::env::var("STW_SNOW_LEAN").as_deref() != Ok("0"),
             width,
             height,
         });
@@ -412,7 +420,7 @@ impl SnowIce {
         u.camera = [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32];
         let units = c * 256.0;
         let fl = units.floor();
-        u.cam_units = [fl.x as i32, fl.y as i32, fl.z as i32, 0];
+        u.cam_units = [fl.x as i32, fl.y as i32, fl.z as i32, i32::from(self.shared.lean)];
         let fr = units - fl;
         u.cam_frac = [fr.x as f32, fr.y as f32, fr.z as f32, f.detail as u32 as f32];
         u.sun = [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, 0.0];
@@ -472,8 +480,25 @@ impl SnowIce {
             u.wind2[2] = DRIFT_FADE_M[0];
             u.wind2[3] = DRIFT_FADE_M[1];
         }
+        // The bed is read only below 7 m, and a still eye over still snow keeps the last one.
+        let mut held = self.shared.bed_held.borrow_mut();
+        if self.shared.bake_now.get() || !self.shared.lean {
+            *held = None; // new drifts under it
+        }
+        let inputs = bed_inputs(&u);
+        let draw = held.as_ref().is_none_or(|h| bytemuck::bytes_of(h) != bytemuck::bytes_of(&inputs));
+        self.shared.bed_now.set(self.bed[0][3] > 0. && draw);
+        if self.shared.bed_now.get() {
+            *held = Some(inputs);
+        }
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
     }
+}
+
+/// The frame without the fields `bed_cs` (../shaders/bed.slang) never reads and that change
+/// with a still eye: the jittered projection, the sun and the light.
+fn bed_inputs(u: &SnowFrame) -> SnowFrame {
+    SnowFrame { inv_view_proj: [[0.; 4]; 4], sun: [0.; 4], sun_w: [0.; 4], sky_w: [0.; 4], ..*u }
 }
 
 const BED: ResourceId = ResourceId::Shared("terrain.snow_bed");
@@ -490,7 +515,8 @@ impl Pass for BedPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+        let rebuilt = self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation);
+        if rebuilt {
             let r = ctx.resources;
             let bb = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("snow_ice.drift_bake"),
@@ -514,6 +540,10 @@ impl Pass for BedPass {
             });
             self.bind = Some((ctx.generation, bb, bed));
         }
+        let bed_now = sh.bed_now.replace(false) || rebuilt;
+        if !bed_now && !sh.bake_now.get() {
+            return;
+        }
         let mut c = ctx.compute();
         let (_, bb, bed) = self.bind.as_ref().unwrap();
         if sh.bake_now.replace(false) {
@@ -521,9 +551,11 @@ impl Pass for BedPass {
             c.set_bind_group(0, bb, &[]);
             c.dispatch_workgroups(DRIFT_N.div_ceil(8), DRIFT_N.div_ceil(8), 1);
         }
-        c.set_pipeline(&sh.relief);
-        c.set_bind_group(0, bed, &[]);
-        c.dispatch_workgroups(64,64,1);
+        if bed_now {
+            c.set_pipeline(&sh.relief);
+            c.set_bind_group(0, bed, &[]);
+            c.dispatch_workgroups(64,64,1);
+        }
     }
 }
 
@@ -586,6 +618,28 @@ mod tests {
         let (we, wn) = d(348.0);
         let c = [(-2.0 * we / EMERGENT_CELL_M).floor() as i32, (-2.0 * wn / EMERGENT_CELL_M).floor() as i32];
         assert!(o.contains(&c));
+    }
+
+    #[test]
+    fn a_still_eye_keeps_the_bed_and_any_change_under_it_redraws() {
+        let base = SnowFrame { bed: [[0.1, 0.2, 0.3, 0.5]; 2], ..SnowFrame::zeroed() };
+        let same = |b: SnowFrame| bytemuck::bytes_of(&bed_inputs(&base)) == bytemuck::bytes_of(&bed_inputs(&b));
+        // Jitter and light move every frame and the bed does not read them.
+        assert!(same(SnowFrame { inv_view_proj: [[0.7; 4]; 4], sun: [1.; 4], sun_w: [2.; 4], sky_w: [3.; 4], ..base }));
+        // A step, a print, more snow, wind transport or another tuft grid.
+        let mut steps = base.steps;
+        steps[3][2] = 1e-3;
+        for moved in [
+            SnowFrame { cam_frac: [0.01, 0., 0., 0.], ..base },
+            SnowFrame { cam_units: [1, 0, 0, 0], ..base },
+            SnowFrame { bed: [[0.1, 0.2, 0.3, 0.501]; 2], ..base },
+            SnowFrame { weather: [0.2, 0., 0., 0.], ..base },
+            SnowFrame { track_count: [0., 0., 0.1, 0.], ..base },
+            SnowFrame { e_anchor: [0.1; 4], ..base },
+            SnowFrame { steps, ..base },
+        ] {
+            assert!(!same(moved));
+        }
     }
 
     #[test]

@@ -28,7 +28,7 @@ struct SnowFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position
     float4 camera;          // xyz: camera ECEF (f32, lat/lon only); w: radians per pixel
-    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part
+    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part; w: 1 skips work that cannot show (STW_SNOW_LEAN)
     float4 cam_frac;        // xyz: fractional units of the camera; w: detail on (1)
     float4 sun;             // xyz: unit direction to the sun
     float4 sun_w;           // rgb: terrain's direct weight S
@@ -183,7 +183,9 @@ float poisson_inv(float lam, float u)
         return max(round(lam + sqrt(lam) * (u < .5 ? -z : z)), 0.0);
     }
     float p = exp(-lam), c = p, k = 0.0;
-    for (uint i = 1u; i < 32u; i++)
+    // Most cells hold no facet; the rest stay within 6 deviations of the mean (and 8 more).
+    uint most = F.cam_units.w == 0 ? 32u : (u <= p ? 1u : min(uint(lam + 6.0 * sqrt(lam)) + 9u, 32u));
+    for (uint i = 1u; i < most; i++)
     {
         float more = c < u ? 1.0 : 0.0;
         p *= lam / float(i);
@@ -327,7 +329,9 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     // gradient. Octaves fade out from 4 to 2 footprints per wavelength (ADR 0010), so the
     // relief never aliases; the lattice is offset from the cover noise's (decorrelated).
     float3 n_snow = n;
-    if (F.cam_frac.w > 0.5 && F.relief.x > 0.0)
+    // Bare ground has no snow surface to tilt; only a storm still reads the pockets.
+    bool wanted = f_ground > 0.0 || F.domain.w > 0.0 || F.cam_units.w == 0;
+    if (F.cam_frac.w > 0.5 && F.relief.x > 0.0 && wanted)
     {
         LatticePoint3 lr = lp;
         lr.p += int3(F.relief_off.xyz);
@@ -536,7 +540,8 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     L *= lerp(float3(.90,.93,.98),float3(1.07,1.05,1.02),loose);
     L *= 1.0 + .082 * clamp(grain, -1.5, 1.5);
     float3 lit = alb * L;
-    if (nlSun > 0.0 && s > 0.0)
+    float sunSeen = saturate(sun_vis.Load(int3(px, 0)));
+    if (nlSun > 0.0 && s > 0.0 && (sunSeen > 0.0 || F.cam_units.w == 0))
     {
         float nh = saturate(dot(n_snow, halfDir));
         float a2 = FACET_ALPHA * FACET_ALPHA;
@@ -552,7 +557,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         int3 hb = int3(floor(halfDir / SUN_BIN));
         float pdir = D * nh * SUN_BIN * SUN_BIN;
         float k = lerp(glint_ratio(lp.p, l0, hb, pdir), glint_ratio(lp.p, l0 + 1u, hb, pdir), level - float(l0));
-        lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * saturate(sun_vis.Load(int3(px, 0))));
+        lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * sunSeen);
     }
     out_snow.Store(id.xy, float4(s * lit, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
