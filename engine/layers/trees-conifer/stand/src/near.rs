@@ -789,11 +789,9 @@ mod tests {
         assert!(src.contains(&format!("TIP_SLOPE = {TIP_SLOPE};")));
         for (k, sp) in CONIFERS.iter().chain([&SNAG]).enumerate() {
             assert_eq!(base[4 * k..4 * k + 4], sp.base, "{}", sp.name);
-            if k < CONIFERS.len() {
-                assert_eq!((ol[3 * k], ol[3 * k + 1]), sp.profile, "{}", sp.name);
-                let z = 0.4f32;
-                assert!((z.powf(ol[3 * k]) * (1.0 - z).powf(ol[3 * k + 1]) * ol[3 * k + 2] - outline(sp, z)).abs() < 1e-3);
-            }
+            assert_eq!((ol[3 * k], ol[3 * k + 1]), sp.profile, "{}", sp.name);
+            let z = 0.4f32;
+            assert!((z.powf(ol[3 * k]) * (1.0 - z).powf(ol[3 * k + 1]) * ol[3 * k + 2] - outline(sp, z)).abs() < 1e-3);
         }
     }
 
