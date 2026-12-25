@@ -22,7 +22,7 @@ fn broadleaf_cover_near_and_far() {
             median_rgb: [0, 1, 2].map(|c| f(&r["median_rgb"][c])),
         })
         .collect();
-    let near = |n: &str| stw_trees_broadleaf::species::community_species(n).is_some();
+    let near = stw_trees_broadleaf::species::stand_steps_back;
     let forms = pass::forms_table(&near, &june, f(&index["centre_doy"]), true);
     println!("community | placed tree cover | stand cover (median pixel) | per pixel");
     let mut drawn = 0;

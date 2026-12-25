@@ -81,6 +81,11 @@ pub fn narrowleaf_per_mille(elev_m: i32) -> u32 {
     (a.1 + (b.1 - a.1) * (e - a.0) / (b.0 - a.0)) as u32
 }
 
+/// Narrowleaf cottonwoods on canyon streams (m). 2013 lidar: 8.5 to 11.3 m at three stems in the
+/// gullies of vv014; canopy median 9 to 10 m and p90 13 to 14 m on Red Butte Creek
+/// (riparian-belts.md, swarm/scout-riparian).
+const CANYON_COTTONWOOD_M: (f32, f32) = (8.0, 14.0);
+
 /// Under aspens: root suckers of the clone and chokecherry (FIA understory: aspen 16%,
 /// chokecherry 5% of understory cover), per candidate and by mix.
 const ASPEN_UNDER_P: f64 = 0.028;
@@ -473,7 +478,8 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                         let total = d.cum.last().unwrap().1;
                         let r = extra[1] % total;
                         let species = d.cum.iter().find(|&&(_, acc)| r < acc).unwrap().0;
-                        row.push((c.key, c.i, c.j, species, None, look_seed.seed4(&c.key.words(), 0)));
+                        let canyon = d.cum[0].0 == NARROWLEAF_COTTONWOOD && species == NARROWLEAF_COTTONWOOD;
+                        row.push((c.key, c.i, c.j, species, canyon.then_some(CANYON_COTTONWOOD_M), look_seed.seed4(&c.key.words(), 0)));
                     }
                 }
             }

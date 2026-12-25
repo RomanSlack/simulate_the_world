@@ -1124,7 +1124,7 @@ impl Engine {
         };
         let forest_field = if d.forest { mountain_field("its conifer forest")? } else { None };
         // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
-        let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
+        let near = |name: &str| d.trees && stw_trees_broadleaf::species::stand_steps_back(name);
         // Per-community June statistics (terrain-0017's albedo index) set the woody cover
         // (trees-conifer-0018); absent (fall set, no table) the ecology cover table does.
         let (june, centre_doy) = forest_calibration(terrain.albedo.as_ref());
