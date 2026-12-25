@@ -8,3 +8,5 @@
 - `autumn-02-big-cottonwood.jpg`: live engine, 250 m above 40.6420, -111.6050 looking 170, 20 October 2026, 23 UTC.
 - `autumn-03-grandeur-peak.jpg`: live engine, 220 m above 40.7235, -111.7010 looking 250, 19 UTC, with a public-domain USDA Forest Service photo of the same ridge (11 October 2019, other viewpoint, evaluation only).
 - `autumn-04-front.jpg`: live engine, the mountain front from the valley floor, heading 95, 14 degrees tall, 20 October 2026, 23 UTC.
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
