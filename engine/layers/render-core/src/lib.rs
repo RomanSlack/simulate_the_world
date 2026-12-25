@@ -8,6 +8,7 @@
 //!   reference rasterizer the bench checks it against.
 //! - [`cull`]: GPU frustum and two-pass Hi-Z occlusion culling in front of the
 //!   visibility buffer.
+//! - [`hiz`]: a pyramid of this frame's depth, for layers that pick instances on the GPU.
 //! - [`skyline`]: what the ground hides from the eye, for layers that pick instances on the CPU.
 //! - [`taau`]: `render.taau`, temporal anti-aliasing with camera-motion reprojection.
 //!
@@ -18,6 +19,7 @@ mod graph;
 mod timer;
 
 pub mod cull;
+pub mod hiz;
 pub mod ladder;
 pub mod scene;
 pub mod skyline;
@@ -47,6 +49,8 @@ pub mod spirv {
     pub const LADDER_FAULT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ladder_fault.spv"));
     /// `cull_main` / `hzb_build` / `cull_post`: GPU culling (render-core-0005).
     pub const CULL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cull.spv"));
+    /// `hiz_build`: `render.hiz`; `hiz_probe`: its test.
+    pub const HIZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hiz.spv"));
     /// `fs_vs` / `taa_fs`: `render.taau` (render-core-0012).
     pub const TAAU: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/taau.spv"));
 }
