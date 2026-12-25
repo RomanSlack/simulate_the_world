@@ -1,0 +1,454 @@
+//! Broadleaf crowns as wood plus individual leaves (proposed ADR 0094).
+//!
+//! 1. Attraction points fill the outer shell of a set of overlapping foliage lobes around
+//!    the crown envelope. Limbs grow toward them by space colonisation (Runions, Lane and
+//!    Prusinkiewicz 2007, "Modeling trees with a space colonization algorithm"), so every
+//!    limb leads to foliage and the interior stays open and dark.
+//! 2. Limb radii follow the pipe model (r^n summed over children), n solved so the trunk
+//!    has the species' diameter.
+//! 3. Leafy shoots on the last wood carry single leaves (16 bytes each) up to the
+//!    species' leaf area. The list is in random order, so drawing the first k leaves at
+//!    sqrt(N / k) times the size keeps leaf area at any distance (Cook et al. 2007,
+//!    "Stochastic simplification of aggregate detail").
+//! 4. Each leaf stores the leaf optical depth to the crown surface along six axes.
+
+use glam::{Vec2, Vec3};
+
+use crate::grow::{Archetype, Branch, LODS, Mesh, Rng, tube};
+use crate::species::{SPECIES, Species};
+
+/// Thinnest drawn wood per LOD (m).
+const WOOD_MIN_R: [f32; LODS] = [0.0045, 0.02, 0.07];
+/// Leaf optical depth per step of the 8 bit values.
+pub const TAU_STEP: f32 = 1.0 / 28.0;
+
+/// One leaf: position (3 x u16 over the crown's box), blade normal (octahedral 2 x u8),
+/// blade direction angle about the normal (u8), size (u8, 1 = 128), optical depth along
+/// +x -x +y -y +z -z (6 x u8).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Leaf(pub [u32; 4]);
+
+pub struct Crown {
+    pub arch: Archetype,
+    pub leaves: Vec<Leaf>,
+    /// Box of the packed leaf positions: corner and edge (m).
+    pub origin: Vec3,
+    pub extent: f32,
+}
+
+struct Lobe {
+    c: Vec3,
+    r: Vec3,
+}
+
+struct Node {
+    p: Vec3,
+    parent: usize,
+    d: Vec3,
+    kids: u32,
+}
+
+/// How a species fills its crown.
+struct Habit {
+    lobes: (u32, u32),
+    /// Lobe radius over crown radius.
+    lobe_r: (f32, f32),
+    /// Vertical flattening of the lobes.
+    flat: f32,
+    /// Shoots hang (1) or stand (-1).
+    hang: f32,
+    points: usize,
+}
+
+fn habit(sp: &Species) -> Habit {
+    match sp.symbol {
+        "POFR2" => Habit { lobes: (17, 26), lobe_r: (0.24, 0.42), flat: 0.72, hang: 0.25, points: 2600 },
+        "POAN3" => Habit { lobes: (15, 22), lobe_r: (0.34, 0.55), flat: 1.0, hang: -0.2, points: 1900 },
+        "ACNE2" => Habit { lobes: (14, 22), lobe_r: (0.28, 0.46), flat: 0.7, hang: 0.35, points: 1900 },
+        "SAAM2" => Habit { lobes: (12, 20), lobe_r: (0.28, 0.48), flat: 0.85, hang: 0.5, points: 1700 },
+        "SAEX" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.5), flat: 1.25, hang: -0.6, points: 900 },
+        _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1300 },
+    }
+}
+
+fn oct(n: Vec3) -> (u32, u32) {
+    let s = n.x.abs() + n.y.abs() + n.z.abs();
+    let mut p = Vec2::new(n.x, n.y) / s;
+    if n.z < 0.0 {
+        let sg = |v: f32| if v >= 0.0 { 1.0 } else { -1.0 };
+        p = Vec2::new((1.0 - p.y.abs()) * sg(p.x), (1.0 - p.x.abs()) * sg(p.y));
+    }
+    let q = |v: f32| ((v * 0.5 + 0.5) * 255.0).round() as u32;
+    (q(p.x), q(p.y))
+}
+
+/// Tangent frame shared with the shader (`leaf_frame`).
+pub fn frame(n: Vec3) -> (Vec3, Vec3) {
+    let a = if n.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
+    let t = a.cross(n).normalize();
+    (t, n.cross(t))
+}
+
+pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
+    let sp = &SPECIES[species as usize];
+    let hb = habit(sp);
+    let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
+    let tau = std::f32::consts::TAU;
+    let base = sp.crown_base * h * rng.range(0.75, 1.35);
+    let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
+    let rz = 0.5 * (h - base);
+    let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
+    let c = Vec3::new(off.x, off.y, base + rz);
+
+    // Lobes around the envelope: golden-angle azimuths, heights over the whole crown.
+    let n_lobes = hb.lobes.0 + rng.u32() % (hb.lobes.1 - hb.lobes.0 + 1);
+    let mut lobes = Vec::new();
+    let az0 = rng.range(0.0, tau);
+    for i in 0..n_lobes {
+        let u = (i as f32 + rng.f()) / n_lobes as f32;
+        let z = -0.8 + 1.72 * u;
+        let e = if z > 0.0 { sp.crown_top_exp } else { 2.0 };
+        let side = (1.0 - z.abs().min(1.0).powf(e)).max(0.02).sqrt();
+        let az = az0 + i as f32 * 2.399_963 + rng.range(-0.5, 0.5);
+        let r = rxy * rng.range(hb.lobe_r.0, hb.lobe_r.1) * (0.75 + 0.35 * side);
+        let reach = (side * rxy - 0.75 * r).max(0.0) * rng.range(0.7, 1.12);
+        let rzz = (r * hb.flat).min(0.6 * rz);
+        let zc = (c.z + z * (rz - 0.6 * rzz)).max(rzz * 0.9 + 0.02 * h);
+        lobes.push(Lobe { c: Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz) });
+    }
+    let lobe_vol: Vec<f32> = lobes.iter().map(|l| l.r.x * l.r.y).collect();
+    let vol: f32 = lobe_vol.iter().sum();
+    let mut points = Vec::with_capacity(hb.points);
+    while points.len() < hb.points {
+        let mut x = rng.f() * vol;
+        let mut k = 0;
+        while k + 1 < lobes.len() && x >= lobe_vol[k] {
+            x -= lobe_vol[k];
+            k += 1;
+        }
+        // Outer shell of the lobe, thin below: light comes from above and outside.
+        let d = rng.unit();
+        let q = lobes[k].c + d * lobes[k].r * rng.range(0.5, 1.0).sqrt();
+        if d.z < -0.35 && rng.f() < 0.65 || q.z < 0.04 * h {
+            continue;
+        }
+        // Skip points buried deep inside another lobe or the crown core.
+        let core = (q - c) / Vec3::new(rxy, rxy, rz);
+        if core.length_squared() < 0.16 && rng.f() < 0.8 {
+            continue;
+        }
+        points.push(q);
+    }
+
+    // Stems up to the fork, then colonise.
+    let step = (0.021 * h).clamp(0.09, 0.42);
+    let kill = 1.7 * step;
+    let stems = sp.stems.0 + rng.u32() % (sp.stems.1 - sp.stems.0 + 1);
+    let fork = (sp.fork * h * rng.range(0.8, 1.35)).max(2.0 * step);
+    let mut nodes: Vec<Node> = Vec::new();
+    for s in 0..stems {
+        let az = (s as f32 + rng.range(-0.3, 0.3)) * tau / stems as f32;
+        let lean = if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
+        let side = Vec3::new(az.cos(), az.sin(), 0.0);
+        let rs = if stems > 1 { sp.stem_spread * rxy * rng.range(0.2, 1.0).sqrt() + 0.012 * h } else { 0.0 };
+        let mut p = side * rs - Vec3::Z * 0.3;
+        let mut d = (Vec3::Z + side * lean).normalize();
+        let mut parent = usize::MAX;
+        let top = fork * rng.range(0.85, 1.15);
+        while p.z < top {
+            nodes.push(Node { p, parent, d, kids: 0 });
+            parent = nodes.len() - 1;
+            if nodes.len() > 1 && nodes[parent].parent != usize::MAX {
+                let q = nodes[parent].parent;
+                nodes[q].kids += 1;
+            }
+            d = (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize();
+            p += d * step;
+        }
+    }
+    // Nearest live node of every point, kept up to date as nodes appear.
+    let mut near: Vec<(usize, f32)> = points
+        .iter()
+        .map(|q| {
+            nodes.iter().enumerate().filter(|(_, n)| n.p.z > 0.55 * fork).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
+        })
+        .collect();
+    for _ in 0..260 {
+        let mut pull: std::collections::BTreeMap<usize, (Vec3, u32)> = Default::default();
+        for (q, &(i, d2)) in points.iter().zip(&near) {
+            if i != usize::MAX {
+                let e = pull.entry(i).or_insert((Vec3::ZERO, 0));
+                e.0 += (*q - nodes[i].p) / d2.sqrt().max(1e-3);
+                e.1 += 1;
+            }
+        }
+        if pull.is_empty() {
+            break;
+        }
+        for (i, (sum, n)) in pull {
+            let old = nodes[i].d;
+            let d = (sum / n as f32 + old * 0.45 + Vec3::Z * 0.08 + rng.unit() * 0.22).normalize();
+            let p = nodes[i].p + d * step * rng.range(0.85, 1.15);
+            let stuck = nodes[i].kids >= 4;
+            if !stuck {
+                nodes[i].kids += 1;
+                nodes.push(Node { p, parent: i, d, kids: 0 });
+            }
+            let id = nodes.len() - 1;
+            for (q, m) in points.iter().zip(near.iter_mut()) {
+                if m.0 == usize::MAX {
+                    continue;
+                }
+                if stuck {
+                    if m.0 == i {
+                        m.0 = usize::MAX;
+                    }
+                    continue;
+                }
+                let d2 = (p - *q).length_squared();
+                if d2 < m.1 {
+                    *m = (id, d2);
+                }
+                if m.1 < kill * kill {
+                    m.0 = usize::MAX;
+                }
+            }
+        }
+    }
+
+    // Pipe model. Nodes are in growth order, parents first.
+    let n = nodes.len();
+    let mut tips = vec![0u32; n];
+    for i in (0..n).rev() {
+        tips[i] = tips[i].max(1);
+        if nodes[i].parent != usize::MAX {
+            tips[nodes[i].parent] += tips[i];
+        }
+    }
+    let r_dbh = 0.5 * sp.dbh_over_h * h / (stems as f32).sqrt();
+    let r_tip = 0.0045f32.min(0.1 * r_dbh);
+    let t0 = tips.iter().copied().max().unwrap() as f32;
+    let inv_n = ((r_dbh / r_tip).ln() / t0.ln()).clamp(0.36, 0.66);
+    let radius: Vec<f32> = tips.iter().map(|&t| r_tip * (t as f32).powf(inv_n)).collect();
+    // Straighten the kinks of colonisation, most on thick wood.
+    for _ in 0..2 {
+        let old: Vec<Vec3> = nodes.iter().map(|k| k.p).collect();
+        let mut main = vec![usize::MAX; n];
+        for i in 0..n {
+            let q = nodes[i].parent;
+            if q != usize::MAX && (main[q] == usize::MAX || tips[i] > tips[main[q]]) {
+                main[q] = i;
+            }
+        }
+        for i in 0..n {
+            let q = nodes[i].parent;
+            if q != usize::MAX && main[i] != usize::MAX {
+                nodes[i].p = old[i] * 0.5 + (old[q] + old[main[i]]) * 0.25;
+            }
+        }
+    }
+    // Chains along the thickest child.
+    let mut kids: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for i in 0..n {
+        if nodes[i].parent != usize::MAX {
+            kids[nodes[i].parent].push(i);
+        }
+    }
+    for k in &mut kids {
+        k.sort_by_key(|&i| std::cmp::Reverse((tips[i], i)));
+    }
+    let mut chains: Vec<Branch> = Vec::new();
+    let mut starts: Vec<(usize, bool)> = (0..n).filter(|&i| nodes[i].parent == usize::MAX).map(|i| (i, true)).collect();
+    while let Some((s, root)) = starts.pop() {
+        let (mut pts, mut radii) = (Vec::new(), Vec::new());
+        if !root {
+            pts.push(nodes[nodes[s].parent].p);
+            radii.push(radius[s] * 1.15);
+        }
+        let mut i = s;
+        loop {
+            pts.push(nodes[i].p);
+            radii.push(if root && pts.len() == 1 { radius[i] * 1.5 } else { radius[i] });
+            for &k in kids[i].iter().skip(1) {
+                starts.push((k, false));
+            }
+            let Some(&k) = kids[i].first() else { break };
+            i = k;
+        }
+        if pts.len() > 1 {
+            chains.push(Branch { pts, radii });
+        }
+    }
+    let mut bark: [Mesh; LODS] = Default::default();
+    for (l, m) in bark.iter_mut().enumerate() {
+        for b in &chains {
+            let keep = b.radii.iter().take_while(|&&r| r >= WOOD_MIN_R[l]).count();
+            if keep > 1 {
+                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec() }, WOOD_MIN_R[l], l);
+            }
+        }
+    }
+
+    // Leafy shoots on the last wood.
+    let crown_area = std::f32::consts::PI * rxy * rxy;
+    let one = sp.blade_m * sp.blade_m * sp.blade_w * 0.5;
+    let count = (sp.crown_lai * crown_area / one) as usize;
+    let leafy: Vec<usize> = (0..n).filter(|&i| tips[i] <= 5 && nodes[i].parent != usize::MAX && nodes[i].p.z > 0.05 * h).collect();
+    let shoot_len = (0.55 * step + 0.2).min(0.45);
+    // (position, blade direction, normal, size)
+    let mut raw: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(count + 32);
+    // Vigour differs from twig to twig, so the foliage breaks into clusters.
+    let vigour: Vec<f32> = leafy.iter().map(|_| rng.f().powi(2) * 1.6 + 0.25).collect();
+    let total: f32 = vigour.iter().sum();
+    for (&i, &w) in leafy.iter().zip(&vigour) {
+        let want = w / total * count as f32;
+        let per = 11.0;
+        let shoots = (want / per + rng.f()) as u32;
+        for _ in 0..shoots {
+            let a = nodes[i].p.lerp(nodes[nodes[i].parent].p, rng.f());
+            let out = (a - c).normalize_or_zero();
+            let dir = (nodes[i].d * 0.5 + out * 0.35 + rng.unit() * 0.85 - Vec3::Z * 0.55 * hb.hang + Vec3::Z * 0.15).normalize();
+            let len = shoot_len * rng.range(0.5, 1.3);
+            let (u, v) = frame(dir);
+            let phase = rng.range(0.0, tau);
+            for j in 0..per as u32 {
+                let t = (j as f32 + rng.f()) / per;
+                let ang = phase + j as f32 * 2.4;
+                let side = u * ang.cos() + v * ang.sin();
+                let sag = Vec3::NEG_Z * (t * t * len * (0.25 + 0.35 * hb.hang.max(0.0)));
+                let p = a + dir * (t * len) + sag + side * sp.blade_m * rng.range(0.3, 0.9);
+                // Blades lie on their petioles: outward from the shoot, drooping, the
+                // upper face turned up and out to the light.
+                let blade = (side * 0.8 + dir * 0.45 - Vec3::Z * rng.range(0.1, 1.0) + rng.unit() * 0.3).normalize();
+                let face = Vec3::Z * 0.75 + out * 0.45 + rng.unit() * 0.75;
+                let nrm = (face - blade * face.dot(blade)).normalize_or(Vec3::Z);
+                raw.push((p, blade, nrm, rng.range(0.7, 1.25)));
+            }
+        }
+    }
+    // Random order: any prefix is a fair sample of the crown.
+    for i in (1..raw.len()).rev() {
+        raw.swap(i, rng.u32() as usize % (i + 1));
+    }
+
+    let lo = raw.iter().fold(Vec3::MAX, |a, l| a.min(l.0)) - 0.01;
+    let hi = raw.iter().fold(Vec3::MIN, |a, l| a.max(l.0)) + 0.01;
+    let extent = (hi - lo).max_element();
+    let cell = (0.02 * h).clamp(0.12, 0.4);
+    let depth = Depth::new(&raw, lo, hi, cell, one);
+    let leaves: Vec<Leaf> = raw
+        .iter()
+        .map(|&(p, blade, nrm, size)| {
+            let q = ((p - lo) / extent * 65535.0).round();
+            let (ox, oy) = oct(nrm);
+            // The decoded normal defines the frame the angle is measured in.
+            let (t, b) = frame(unoct(ox, oy));
+            let ang = (blade.dot(b).atan2(blade.dot(t)) / tau).rem_euclid(1.0);
+            let d = depth.at(p + rng.unit() * 0.5 * cell);
+            Leaf([
+                q.x as u32 | (q.y as u32) << 16,
+                q.z as u32 | ox << 16 | oy << 24,
+                (ang * 256.0) as u32 & 255 | ((size * 128.0) as u32).min(255) << 8 | d[0] << 16 | d[1] << 24,
+                d[2] | d[3] << 8 | d[4] << 16 | d[5] << 24,
+            ])
+        })
+        .collect();
+
+    let volume = 4.0 / 3.0 * std::f32::consts::PI * rxy * rxy * rz;
+    let leaf_area = leaves.len() as f32 * one;
+    let mid = Vec3::new(0.0, 0.0, 0.5 * h);
+    let bound_r = raw.iter().map(|l| l.0).chain(nodes.iter().map(|k| k.p)).map(|p| (p - mid).length()).fold(0.0f32, f32::max) + 0.3;
+    Crown {
+        arch: Archetype {
+            species,
+            variant,
+            height_m: h,
+            bark,
+            leaves: Default::default(),
+            crown_c: c,
+            crown_r: Vec3::new(rxy, rxy, rz),
+            k_ext: 0.5 * 0.7 * leaf_area / volume,
+            cards: leaves.len(),
+            leaf_area_m2: leaf_area,
+            crown_area_m2: crown_area,
+            bound_r,
+        },
+        leaves,
+        origin: lo,
+        extent,
+    }
+}
+
+pub fn unoct(x: u32, y: u32) -> Vec3 {
+    let f = Vec2::new(x as f32, y as f32) / 255.0 * 2.0 - 1.0;
+    let mut n = Vec3::new(f.x, f.y, 1.0 - f.x.abs() - f.y.abs());
+    let t = (-n.z).max(0.0);
+    n.x += if n.x >= 0.0 { -t } else { t };
+    n.y += if n.y >= 0.0 { -t } else { t };
+    n.normalize()
+}
+
+/// Leaf optical depth (G = 0.5) from each cell to outside the crown along the six axes.
+struct Depth {
+    lo: Vec3,
+    cell: f32,
+    n: [usize; 3],
+    tau: Vec<[f32; 6]>,
+}
+
+impl Depth {
+    fn new(raw: &[(Vec3, Vec3, Vec3, f32)], lo: Vec3, hi: Vec3, cell: f32, one: f32) -> Self {
+        let n = ((hi - lo) / cell).ceil().to_array().map(|v| v as usize + 1);
+        let id = |x: usize, y: usize, z: usize| x + n[0] * (y + n[1] * z);
+        let mut dens = vec![0.0f32; n[0] * n[1] * n[2]];
+        for l in raw {
+            let q = (l.0 - lo) / cell;
+            dens[id(q.x as usize, q.y as usize, q.z as usize)] += 0.5 * one * l.3 * l.3 / (cell * cell);
+        }
+        let mut tau = vec![[0.0f32; 6]; dens.len()];
+        for axis in 0..3 {
+            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+            for i in 0..n[a] {
+                for j in 0..n[b] {
+                    let at = |k: usize| {
+                        let mut v = [0; 3];
+                        v[axis] = k;
+                        v[a] = i;
+                        v[b] = j;
+                        id(v[0], v[1], v[2])
+                    };
+                    for (dir, slot) in [(true, 2 * axis), (false, 2 * axis + 1)] {
+                        let mut acc = 0.0;
+                        for s in 0..n[axis] {
+                            let k = at(if dir { n[axis] - 1 - s } else { s });
+                            tau[k][slot] = acc + 0.35 * dens[k];
+                            acc += dens[k];
+                        }
+                    }
+                }
+            }
+        }
+        Depth { lo, cell, n, tau }
+    }
+    fn at(&self, p: Vec3) -> [u32; 6] {
+        let q = ((p - self.lo) / self.cell).max(Vec3::ZERO);
+        let k = [(q.x as usize).min(self.n[0] - 1), (q.y as usize).min(self.n[1] - 1), (q.z as usize).min(self.n[2] - 1)];
+        self.tau[k[0] + self.n[0] * (k[1] + self.n[1] * k[2])].map(|t| ((t / TAU_STEP).round() as u32).min(255))
+    }
+}
+
+/// Shapes per species.
+pub const VARIANTS: u32 = 5;
+
+/// All crowns, species-major: index = species * VARIANTS + variant.
+pub fn library() -> Vec<Crown> {
+    use rayon::prelude::*;
+    (0..SPECIES.len() as u32 * VARIANTS)
+        .into_par_iter()
+        .map(|i| {
+            let sp = &SPECIES[(i / VARIANTS) as usize];
+            grow_crown((i / VARIANTS) as u8, i % VARIANTS, 0.5 * (sp.height_m.0 + sp.height_m.1))
+        })
+        .collect()
+}
