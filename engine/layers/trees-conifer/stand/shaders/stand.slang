@@ -26,6 +26,9 @@ static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
+static const uint REF_C = 17u, REF_Z = 8u; // reference table: covers, sun zenith angles (src/pass.rs)
+static const uint REF_ROWS = 2u * REF_C * REF_Z;
+static const float REF_Z_STEP = 0.17453293; // 10 degrees
 static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FORM_STRIDE)
 // Leaf-off canopy (ADR 0038 point 4): stems and twigs keep LEAF_OFF_COVER of the June cover
 // (UNVERIFIED: forest1's estimate; published leafless-aspen woody gap fractions of 0.6 to 0.8
@@ -36,6 +39,7 @@ static const float LEAF_OFF_COVER = 0.2;
 static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
 #include "../../../plant-motion/shaders/sway.slang"
+#include "../../../materials/shaders/include/veg_aggregate.slang"
 
 struct StandFrame
 {
@@ -159,19 +163,12 @@ struct Fr
     float kc_dir; // crowns, direct (per unit normal irradiance)
     float kc_sky; // crowns, sky
     float dg;     // sky visibility of visible ground
-    float mutual; // share of a visible crown point lit through the other crowns
     float kc_fill; // crowns, canopy fill (surroundings that are canopy and ground, not sky)
     float kc_tr;  // crowns, sun transmitted to the far side (per unit normal irradiance)
 };
 
-float ex1(float x) { return x < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x; }
-
-// CPU twin: `mutual_lit` in src/lib.rs.
-float mutual_lit(float la, float sv, float sl, float o)
-{
-    float joint = la * max(sv + sl - o, sv);
-    return min(ex1(joint) / ex1(la * sv), 1.0);
-}
+// CPU twin: `clump_occupancy` in src/lib.rs.
+float clump_occupancy(float c) { return min(max(pow(max(c, 1e-6), 0.8), c / F.shape.y), 1.0); }
 
 // CPU twin: `surface_cover` in src/lib.rs. Cover per unit of sloped surface from the map-view
 // cover c (Boolean model: the crown count per horizontal area is kept, cos_slope = n.up,
@@ -185,46 +182,14 @@ float surface_cover(float c, float cos_slope)
 Fr stand_fractions(float cover, float4 form, float3 v, float3 l, float3 n, float3 up)
 {
     Fr o;
-    float s = form.x / form.y;
-    float3 v2 = normalize(v + up * (dot(v, up) * (s - 1.0)));
-    float3 l2 = normalize(l + up * (dot(l, up) * (s - 1.0)));
-    float3 n2 = normalize(n + up * (dot(n, up) * (1.0 / s - 1.0)));
-    float ndz = max(dot(n, up), 0.2);
-    float la = -log(1.0 - min(cover, 0.999)) * max(dot(n2, up), 0.05) / ndz;
-    float cv = max(dot(v2, n2), 0.05);
-    float cl = dot(l2, n2);
-    o.gv = exp(-la / cv);
-    float kg = 0.0;
-    float sec_l = 20.0;
-    float ov = 0.0;
-    if (cl > 0.0)
-    {
-        cl = max(cl, 0.05);
-        float sv = 1.0 / cv, sl = 1.0 / cl;
-        float tv = sqrt(max(sv * sv - 1.0, 0.0)), tl = sqrt(max(sl * sl - 1.0, 0.0));
-        float sin_prod = sqrt(max((1.0 - cv * cv) * (1.0 - cl * cl), 1e-12));
-        float cphi = clamp((dot(v2, l2) - cv * cl) / sin_prod, -1.0, 1.0);
-        float sphi = sqrt(max(1.0 - cphi * cphi, 0.0));
-        float d2 = max(tv * tv + tl * tl - 2.0 * tv * tl * cphi, 0.0);
-        float h_r = form.z / form.y * max(dot(n2, up), 0.05);
-        float tts = tv * tl * sphi;
-        float ct = clamp(h_r * sqrt(d2 + tts * tts) / (sv + sl), -1.0, 1.0);
-        float t = acos(ct);
-        ov = (t - sin(t) * ct) * (sv + sl) / PI;
-        kg = exp(-la * (sv + sl - ov));
-        sec_l = sl;
-    }
-    float xi = acos(clamp(dot(v, l), -1.0, 1.0));
-    float phase = (sin(xi) + (PI - xi) * cos(xi)) / PI;
-    float mutual = mutual_lit(la, 1.0 / cv, sec_l, ov);
-    o.mutual = mutual;
-    o.kc_dir = (1.0 - o.gv) * mutual * (2.0 / 3.0) * phase;
-    o.kc_sky = (1.0 - o.gv) * F.shape.w * exp(-0.5 * la);
-    o.kc_fill = (1.0 - o.gv) * (1.0 - F.shape.w * exp(-0.5 * la));
-    float xt = PI - xi;
-    o.kc_tr = cl > 0.0 ? (1.0 - o.gv) * mutual * (2.0 / 3.0) * (sin(xt) + (PI - xt) * cos(xt)) / PI : 0.0;
-    o.dg = exp(-1.6 * la);
-    o.kg = min(kg, o.gv);
+    VegView w = veg_view(cover, form.xyz, v, l, n, up);
+    o.gv = w.gv;
+    o.kg = w.kg;
+    o.dg = w.dg;
+    o.kc_dir = w.kc_dir;
+    o.kc_tr = w.kc_tr;
+    o.kc_sky = w.kc_sky;
+    o.kc_fill = w.kc_fill;
     return o;
 }
 
@@ -294,6 +259,7 @@ struct TreeHit
     float tint;
     float tier;   // limb tier brightness, mean 1
     float len;    // path inside every crown (m)
+    float cov;    // share of the pixel the crowns cover
 };
 
 float hash01(uint3 h) { return float(pcg3d(h).x >> 8u) * (1.0 / 16777216.0); }
@@ -301,7 +267,7 @@ float hash01(uint3 h) { return float(pcg3d(h).x >> 8u) * (1.0 / 16777216.0); }
 TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axis, float4 form, float dec, float pe, float tm, float foot)
 {
     TreeHit r;
-    r.hit = 0.0; r.s = 0.0; r.inside = 0.0; r.zrel = 0.0; r.tint = 1.0; r.tier = 1.0; r.len = 0.0;
+    r.hit = 0.0; r.s = 0.0; r.inside = 0.0; r.zrel = 0.0; r.tint = 1.0; r.tier = 1.0; r.len = 0.0; r.cov = 0.0;
     float cell = F.crowns.x;
     int sh = int(F.crowns.y);
     float an = max(dot(axis, n), 0.2);
@@ -328,7 +294,10 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     int mo = mt == m1 ? m2 : m1;
     float nt = abs(n[mt]) > 1e-3 ? n[mt] : 1e-3;
     int ns = min(int(ceil(s_end * gm / cell)) + 2, 12);
-    float rmax = form.x * CONE_R * 1.25 * 1.17;
+    // A ray stands for a pixel: crowns (and their shadows) grow by half of it and fade across it, so
+    // one narrower than a pixel keeps its mean share instead of flickering in and out.
+    float grow = min(0.5 * abs(foot), 0.6 * form.x);
+    float rmax = form.x * CONE_R * 1.25 * 1.17 + grow;
     float3 lat = cross(n, g);
     lat = lat / max(length(lat), 1e-4);
     float lat_max = rmax + 0.5 * cell * (abs(lat.x) + abs(lat.y) + abs(lat.z));
@@ -387,6 +356,12 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                 float vis_t = saturate(2.0 * tier_m / foot - 0.5);
                 float reach = 1.0 + vis_t * (0.45 * float(th.x >> 8u) * (1.0 / 16777216.0) - 0.28);
                 float R = form.x * sz * reach * (cone ? CONE_R : 1.0);
+                float hc2 = max(0.5 * (H - hb), 0.1);
+                float zn = (zc - hb) / hc2 - 1.0; // -1 base, 1 top
+                float Rt = R * (cone ? 0.5 - 0.5 * zn : sqrt(max(1.0 - zn * zn, 0.0)));
+                float cov = saturate(0.5 + 0.5 * (Rt - length(Oh + dh * sc)) / max(grow, 1e-3));
+                R += grow;
+                H += grow;
                 float sa, sb;
                 bool ok;
                 if (cone)
@@ -432,8 +407,10 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                 }
                 sa = max(sa, 0.0);
                 float in_m = ok ? max(sb - sa, 0.0) : 0.0;
-                r.len += in_m;
-                if (in_m > 0.25 && sb > best)
+                r.len += in_m * cov;
+                if (in_m > 0.0)
+                    r.cov = 1.0 - (1.0 - r.cov) * (1.0 - cov);
+                if (in_m > 0.25 && sb > best && (cov > 0.5 || r.hit < 0.5))
                 {
                     best = sb;
                     r.hit = 1.0;
@@ -442,7 +419,7 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                     r.zrel = saturate((oz + dzv * sb) / H);
                     r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
                     r.tier = 1.0 + vis_t * (0.7 * float(th.y >> 8u) * (1.0 / 16777216.0) - 0.35);
-                    if (eye)
+                    if (eye && r.cov > 0.9)
                         stop = min(stop, (i / 9 + 2) * 9);
                 }
                 if (!eye && r.len > 4.0)
@@ -453,39 +430,70 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     return r;
 }
 
+Fr lerp_fr(Fr a, Fr b, float t)
+{
+    Fr o;
+    o.gv = lerp(a.gv, b.gv, t); o.kg = lerp(a.kg, b.kg, t); o.dg = lerp(a.dg, b.dg, t);
+    o.kc_dir = lerp(a.kc_dir, b.kc_dir, t); o.kc_sky = lerp(a.kc_sky, b.kc_sky, t);
+    o.kc_fill = lerp(a.kc_fill, b.kc_fill, t); o.kc_tr = lerp(a.kc_tr, b.kc_tr, t);
+    return o;
+}
+
+// `stand_fractions` at the reference geometry (level ground seen from above, sun at zenith angle
+// z0) of community `id` at cover c, from the table behind the forms (src/pass.rs reference_rows).
+Fr reference_fractions(uint id, float c, float z0)
+{
+    uint n, stride;
+    forms.GetDimensions(n, stride);
+    uint first = n / (FORM_STRIDE + REF_ROWS) * FORM_STRIDE + id * REF_ROWS;
+    float x = clamp(c / F.shape.y, 0.0, 1.0) * float(REF_C - 1u);
+    float y = clamp(z0 / REF_Z_STEP, 0.0, float(REF_Z - 1u) - 1e-3);
+    uint i = min(uint(x), REF_C - 2u), j = uint(y);
+    uint a = first + 2u * (j * REF_C + i), b = a + 2u * REF_C;
+    float fx = x - float(i), fy = y - float(j);
+    float4 p = lerp(lerp(forms[a], forms[a + 2u], fx), lerp(forms[b], forms[b + 2u], fx), fy);
+    float4 q = lerp(lerp(forms[a + 1u], forms[a + 3u], fx), lerp(forms[b + 1u], forms[b + 3u], fx), fy);
+    Fr o;
+    o.gv = p.x; o.kg = p.y; o.dg = p.z; o.kc_dir = p.w;
+    o.kc_sky = q.x; o.kc_fill = q.y; o.kc_tr = q.z;
+    return o;
+}
+
 // Stand on rock (ADR 0025 rest class 1, trees-conifer-0024): the cover at which community
 // `id`'s crowns over rock ground `a_r` average to the canopy end member `a_c` at the
 // reference geometry (the luminance the cover table uses), by bisection on the same clumped
 // four-part model as the ground solve below. CPU twin: `rock_stand_cover` in src/lib.rs.
 float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
 {
-    float4 f = forms[id * FORM_STRIDE];
+    if (forms[id * FORM_STRIDE].x <= 0.0)
+        return 0.0; // barren ground has no crowns: the solve would leave a trace of them, and NaN
     float3 rho = forms[id * FORM_STRIDE + 1u].rgb;
     float3 tau = forms[id * FORM_STRIDE + 2u].rgb;
-    float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
     float z0 = abs(lat - F.refl.x);
     float mu0 = cos(z0);
-    float3 l0 = mu0 * up - sign(lat - F.refl.x) * sin(z0) * north;
     float d = F.refl.z;
     float s0 = (1.0 - d) / mu0;
     float rt0 = s0 * mu0 + d;
     float target = a_c.r * F.unmix.x + a_c.g * F.unmix.y;
     float lo = 0.0, hi = F.unmix.z;
-    for (int it = 0; it < 10; it++)
+    float ylo = a_r.r * F.unmix.x + a_r.g * F.unmix.y, yhi = target;
+    for (int it = 0; it < 6; it++)
     {
         float c = 0.5 * (lo + hi);
-        float occ = F.rock.y < 0.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // on rock no clumps (ADR 0025 amendment)
-        Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
+        float occ = F.rock.y < 0.5 ? 1.0 : clump_occupancy(c); // on rock no clumps (ADR 0025 amendment)
+        Fr fr = reference_fractions(id, min(c / max(occ, 1e-6), F.shape.y), z0);
         float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
         float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
         float3 qct = rho * qc + tau * (fr.kc_tr * s0);
         float3 A = (a_r * (occ * qg + (1.0 - occ) * rt0) + occ * qct) / rt0;
-        if (A.r * F.unmix.x + A.g * F.unmix.y > target)
-            lo = c;
-        else
-            hi = c;
+        float y = A.r * F.unmix.x + A.g * F.unmix.y;
+        bool above = y > target;
+        lo = above ? c : lo;
+        ylo = above ? y : ylo;
+        hi = above ? hi : c;
+        yhi = above ? yhi : y;
     }
-    return 0.5 * (lo + hi);
+    return yhi < target ? lerp(lo, hi, saturate((ylo - target) / max(ylo - yhi, 1e-6))) : 0.5 * (lo + hi);
 }
 
 // CPU twin: `pixel_cover` in src/lib.rs. Cover of a pixel of albedo `alb` from community
@@ -619,6 +627,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 // the gap fixed at the open matrix, where the June table has the community.
                 float cv0 = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id0, alb) : f0.w;
                 float cv1 = id1 < ECO_W_WATER ? (fmod(forms[id1 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
+                bool own_shape = true; // the community's crowns, which the reference table holds
                 // On rock: the cover whose crowns and rock gaps average to the canopy member.
                 if (on_rock)
                 {
@@ -643,6 +652,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float b = r / (0.94 - 0.5 * c);
                             f0.xyz = float3(r, b, b * (2.15 - 0.8 * c));
                             f1.xyz = f0.xyz;
+                            own_shape = false;
                         }
                     }
                 }
@@ -675,7 +685,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Clumps (step 3).
                     // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the
                     // trees root in the hollows and draws, not evenly over the slabs.
-                    float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    float occ_mean = clump_occupancy(cover);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -748,6 +758,24 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         if (length(r7 - p) < 20.0)
                             tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0) * (1.0 - smoothstep(2.0, 3.5, foot));
                     }
+                    if (foot > 1.0)
+                    {
+                        // Draws: forest fills the gullies and leaves the ribs between them bare. Ring of 8
+                        // taps at 120 m against the pixel; 8 m of depth is one noise standard deviation.
+                        int sd = int(clamp(120.0 / foot, 2.0, 120.0));
+                        float3 rd = float3(0.0, 0.0, 0.0);
+                        float rr = 0.0, okd = smoothstep(1.0, 1.5, foot);
+                        for (int kd = 0; kd < 8; kd++)
+                        {
+                            float ad = float(kd) * 0.7853982;
+                            float3 qd = rel_at(px + int2(round(float(sd) * float2(cos(ad), sin(ad)))), size);
+                            float dd = length(qd) / dist;
+                            okd *= smoothstep(0.88, 0.92, dd) * (1.0 - smoothstep(1.10, 1.14, dd));
+                            rd += 0.125 * qd;
+                            rr += 0.125 * dot(qd - p, qd - p);
+                        }
+                        tshift += okd * clamp(dot(up, rd - p) * (14400.0 / max(rr, 1.0)) / 8.0, -3.75, 3.75);
+                    }
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
                     // the slope fade only where geology.rock has no data (outside its box)
                     float rock = rock_field ? 1.0 : 1.0 - smoothstep(F.topo.z, F.topo.w, slope_deg);
@@ -807,15 +835,24 @@ void stand_main(uint3 id : SV_DispatchThreadID)
 
                     // Fractions now and at the reference geometry (step 4).
                     float3 v = -p / dist;
-                    float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
                     // Reference sun: noon of the albedo composite at this latitude.
                     float z0 = abs(lat - F.refl.x);
                     float mu0 = cos(z0);
-                    float3 l0 = mu0 * up - sign(lat - F.refl.x) * sin(z0) * north;
                     Fr fr = stand_fractions(c_s, form, v, l, n, up);
                     // Reference: level ground (terrain's albedo is a community mean without a
                     // slope term), horizontal irradiance 1, diffuse share d.
-                    Fr f0r = stand_fractions(c_in, form, up, l0, up, up);
+                    Fr f0r;
+                    if (own_shape)
+                    {
+                        f0r = reference_fractions(id0, c_in, z0);
+                        if (t1 > 0.0)
+                            f0r = lerp_fr(f0r, reference_fractions(id1, c_in, z0), t1);
+                    }
+                    else
+                    {
+                        float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
+                        f0r = stand_fractions(c_in, form, up, mu0 * up - sign(lat - F.refl.x) * sin(z0) * north, up, up);
+                    }
                     float d = F.refl.z;
                     float s0 = (1.0 - d) / mu0;
                     float rt0 = s0 * mu0 + d;
@@ -965,7 +1002,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // Project the same bent crown centre into both rays.
                         // The search point moves, the hashed base cells stay put.
                         float3 crownCenter = form.z * up + stand_sway(F.wind_field, p, form.z);
-                        float centerHeight = dot(crownCenter, n);
                         float lam = min(-log(1.0 - min(c_s, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
                         float pe = lam * F.crowns.x * F.crowns.x;
                         float tm = member_threshold(occ, c_s, form.x);
@@ -985,7 +1021,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float side_a = Rb * 2.0 * form.y * lerp(1.0, 0.5 * PI, dec_c);
                         float rv = sqrt(sqrt(side_a * side_a * (1.0 - cu * cu) + PI * PI * Rb * Rb * Rb * Rb * cu * cu) / PI);
                         TreeHit tv;
-                        tv.hit = 0.0; tv.s = 0.0; tv.inside = 0.0; tv.zrel = 0.0; tv.tint = 1.0; tv.tier = 1.0; tv.len = 0.0;
+                        tv.hit = 0.0; tv.s = 0.0; tv.inside = 0.0; tv.zrel = 0.0; tv.tint = 1.0; tv.tier = 1.0; tv.len = 0.0; tv.cov = 0.0;
                         float lit = cl > 0.02 ? 1.0 : 0.0; // sun left after the crowns on its way
                         if (pe * tm > 1e-3)
                         {
@@ -996,39 +1032,39 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 lit = exp(-CROWN_EXT * tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tm, -foot).len);
                             }
                         }
-                        float3 lp;
+                        float edge = tv.hit * tv.cov;
                         crown_px = tv.hit;
+                        // The stand's ground keeps the shadows of the whole statistical canopy. Beside a
+                        // crown (not traced) half of it is taken as shaded.
+                        float lit_g = lit * (1.0 - 0.5 * tv.hit);
+                        float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit_g + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                        // Thinning is not linear in the drawn cover (Boolean model): the ground
+                        // takes up the difference so the pixel mean stays the clump blend's
+                        // occ [s1 crown + (1 - s1) ground] + (1 - occ) gap (CPU twins:
+                        // drawn_share, member_ground).
+                        float s1 = drawn_share(pe, rv, cva, 1.0);
+                        float sm = drawn_share(pe, rv, cva, tm);
+                        float3 cs = max(lin - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
+                        // Luminance only: the ground keeps its colour (per channel, sparse ground
+                        // turned magenta).
+                        float3 Y = float3(0.2126, 0.7152, 0.0722);
+                        float wg = occ * (1.0 - s1);
+                        float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
+                        float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
+                        gk = target / max(dot(base, Y), 1e-6);
+                        float3 lp = base * clamp(gk, 0.25, 1.2);
+                        // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
+                        a_exp = 1.0 - (lit_g * ds + lerp(1.0, fr.dg, occ) * (1.0 - ds));
+                        lp_rock = occ * fill_g;
+                        dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         if (tv.hit > 0.5)
                         {
                             dbg_cls = lit > 0.3 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
                             float up_open = F.crowns_v.y + (1.0 - F.crowns_v.y) * 2.0 * tv.zrel; // sky and fill reach the tops
-                            lp = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.x * lit * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
-                            lp_rock = lp;
-                            a_exp = 1.0;
-                        }
-                        else
-                        {
-                            // The stand's ground keeps the shadows of the whole statistical canopy.
-                            float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
-                            // Thinning is not linear in the drawn cover (Boolean model): the ground
-                            // takes up the difference so the pixel mean stays the clump blend's
-                            // occ [s1 crown + (1 - s1) ground] + (1 - occ) gap (CPU twins:
-                            // drawn_share, member_ground).
-                            float s1 = drawn_share(pe, rv, cva, 1.0);
-                            float sm = drawn_share(pe, rv, cva, tm);
-                            float3 cs = max(lin - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
-                            // Luminance only: the ground keeps its colour (per channel, sparse ground
-                            // turned magenta).
-                            float3 Y = float3(0.2126, 0.7152, 0.0722);
-                            float wg = occ * (1.0 - s1);
-                            float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
-                            float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
-                            gk = target / max(dot(base, Y), 1e-6);
-                            lp = base * clamp(gk, 0.25, 1.2);
-                            // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
-                            a_exp = 1.0 - (lit * ds + lerp(1.0, fr.dg, occ) * (1.0 - ds));
-                            lp_rock = occ * fill_g;
-                            dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+                            float3 lc = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.x * lit * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            lp = lerp(lp, lc, edge);
+                            lp_rock = lerp(lp_rock, lc, edge); // a_exp already weighs the ground's fill
+                            a_exp = lerp(a_exp, 1.0, edge);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
                         L = lerp(L, lp, wc);
