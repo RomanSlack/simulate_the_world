@@ -10,6 +10,7 @@ use stw_render_core::GpuContext;
 use crate::density::CloudParams;
 use crate::gpu::{PARAM_VEC4, param_words, table_floats};
 use crate::noise::{CloudNoise, VOL_N};
+use crate::orography::Orography;
 use crate::snapshot::{N_LAYERS, NLAT, NLON, Snapshot};
 
 /// Slices of the column texture (see cloud_field.slang).
@@ -75,6 +76,10 @@ pub struct CloudField {
     east_front: bool,
     pub noise: wgpu::Texture,
     pub noise_view: wgpu::TextureView,
+    /// ADR 0098: the cellular puff volume (binding 37).
+    pub puff_view: wgpu::TextureView,
+    /// ADR 0098: terrain height over its surroundings (binding 38), 1 x 1 zero without the data.
+    pub orography_view: wgpu::TextureView,
     pub columns: wgpu::Texture,
     pub columns_view: wgpu::TextureView,
     pub tables: wgpu::Buffer,
@@ -93,8 +98,9 @@ impl CloudField {
     pub fn new(gpu: &GpuContext, s: &Snapshot, noise: &CloudNoise) -> CloudField {
         let dev = &gpu.device;
         let n = VOL_N as u32;
-        let noise_tex = dev.create_texture(&wgpu::TextureDescriptor {
-            label: Some("clouds.noise"),
+        let volume = |label: &str, texels: &[u8]| {
+            let t = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
             size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: n },
             mip_level_count: 1,
             sample_count: 1,
@@ -105,11 +111,36 @@ impl CloudField {
             texture_binding_view_dimension: None,
         });
         gpu.queue.write_texture(
-            noise_tex.as_image_copy(),
-            &noise.texels,
+            t.as_image_copy(),
+            texels,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(n) },
-            noise_tex.size(),
+            t.size(),
         );
+            t
+        };
+        let noise_tex = volume("clouds.noise", &noise.texels);
+        let puff_view = volume("clouds.puffs", &noise.puffs).create_view(&Default::default());
+        // The soundings that carry their own terrain or front keep their imposed cover.
+        let ridge = s.id.starts_with("era5").then(Orography::load).flatten();
+        let (side, texels) = ridge.as_ref().map_or((1, &[0u8; 2][..]), |o| (crate::orography::N as u32, &o.0[..]));
+        let orography = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("clouds.orography"),
+            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        gpu.queue.write_texture(
+            orography.as_image_copy(),
+            texels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(2 * side), rows_per_image: Some(side) },
+            orography.size(),
+        );
+        let orography_view = orography.create_view(&Default::default());
         let columns = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("clouds.columns"),
             size: wgpu::Extent3d { width: NLON as u32, height: NLAT as u32, depth_or_array_layers: COLUMN_SLICES },
@@ -206,12 +237,14 @@ impl CloudField {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let vram_bytes = (n as u64).pow(3) * 4 + (nn as u64) * 8 * COLUMN_SLICES as u64 + (tables_data.len() * 4 + PARAM_VEC4 * 16) as u64;
+        let vram_bytes = (n as u64).pow(3) * 8 + (nn as u64) * 8 * COLUMN_SLICES as u64 + (tables_data.len() * 4 + PARAM_VEC4 * 16) as u64;
         CloudField {
             upslope,
             east_front: s.id == "wasatch-east",
             noise: noise_tex,
             noise_view,
+            puff_view,
+            orography_view,
             columns,
             columns_view,
             tables,
@@ -266,6 +299,8 @@ impl CloudField {
             tex(3, wgpu::TextureViewDimension::D2Array),
             sampler(4),
             sampler(5),
+            tex(37, wgpu::TextureViewDimension::D3),
+            tex(38, wgpu::TextureViewDimension::D2),
         ]
     }
 
@@ -278,6 +313,8 @@ impl CloudField {
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.columns_view) },
             wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.noise_sampler) },
             wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.column_sampler) },
+            wgpu::BindGroupEntry { binding: 37, resource: wgpu::BindingResource::TextureView(&self.puff_view) },
+            wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.orography_view) },
         ]
     }
 }
