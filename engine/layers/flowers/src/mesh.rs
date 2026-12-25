@@ -40,6 +40,11 @@ impl Rng {
     fn range(&self, a: f32, b: f32) -> f32 {
         a + (b - a) * self.f()
     }
+    /// Starts the numbers of one organ (kind, stem, place on it). A level draws more or fewer
+    /// numbers for detail; without this the next organ took other ones and moved (rule 4).
+    fn organ(&self, kind: u32, k: usize, i: usize) {
+        self.1.set(kind << 28 | (k as u32) << 20 | (i as u32) << 10);
+    }
 }
 
 /// Right-handed frame: `t` along the organ, `n` its upper face, `s` across.
@@ -341,6 +346,7 @@ fn composite(b: &mut B, s: &Species, variant: usize) {
     let wide = b.pick([1.0, 1.0, 1.0, 1.7]);
     if basal {
         for k in 0..s.leaves as usize {
+            b.r.organ(1, k, 0);
             let az = k as f32 * 2.399 + b.r.range(-0.3, 0.3);
             let el = b.r.range(0.55, 1.25);
             let (len, hw) = (s.leaf_m[0] * b.r.range(0.7, 1.12), s.leaf_m[1] * 0.5 * b.r.range(0.8, 1.1));
@@ -368,9 +374,11 @@ fn composite(b: &mut B, s: &Species, variant: usize) {
     }
     // every level keeps all heads (they carry the colour); leaves are thinned instead
     for k in 0..s.stems as usize {
+        b.r.organ(2, k, 0);
         let az = k as f32 * 2.399 + b.r.range(-0.4, 0.4);
         let h = s.stem_m * b.r.range(0.72, 1.12);
         let p = b.stem(az, 0.18 + 0.35 * (k as f32 / s.stems as f32), h, if basal { 0.0032 } else { 0.0016 });
+        b.r.organ(3, k, 0);
         // heads face up and lean toward the south-east morning sun
         let dir = (p[2] - p[1]).normalize_or(UP) + vec3(0.45, -0.35, 0.35) + vec3(b.r.range(-0.5, 0.5), b.r.range(-0.5, 0.5), 0.0);
         let d = s.head_m * b.r.range(0.84, 1.1);
@@ -380,6 +388,7 @@ fn composite(b: &mut B, s: &Species, variant: usize) {
         }
         let n = if basal { 2 } else { (s.leaves / s.stems.min(6)) as usize };
         for i in 0..n {
+            b.r.organ(4, k, i);
             let v = 0.12 + 0.7 * i as f32 / n as f32;
             let a = az + i as f32 * 2.0 + b.r.f();
             let len = if basal { s.leaf_m[0] * 0.28 } else { s.leaf_m[0] } * b.r.range(0.7, 1.1);
@@ -399,6 +408,7 @@ fn raceme(b: &mut B, s: &Species) {
     let keep = b.pick([1usize, 1, 2, 4]);
     let wide = b.pick([1.0, 1.0, 1.35, 2.0]);
     for k in 0..s.stems as usize {
+        b.r.organ(2, k, 0);
         let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
         let h = s.stem_m * b.r.range(0.72, 1.12);
         let p = b.stem(az, lean * (0.3 + k as f32 / s.stems as f32), h, 0.0021);
@@ -407,6 +417,7 @@ fn raceme(b: &mut B, s: &Species) {
         // leaves along the stem
         let nl = (s.leaves / s.stems).max(3) as usize;
         for i in 0..nl {
+            b.r.organ(4, k, i);
             let v = 0.12 + (v0 - 0.10) * (i as f32 + 0.5) / nl as f32;
             let a = az + i as f32 * 2.399 + b.r.f();
             let o = lerp3(p, v);
@@ -451,6 +462,7 @@ fn raceme(b: &mut B, s: &Species) {
         }
         let nf = b.pick([s.parts, s.parts, s.parts / 2, 0]);
         for i in 0..nf {
+            b.r.organ(5, k, i as usize);
             let q = (i as f32 + 0.5) / nf as f32;
             // lupine flowers stand in separate whorls of five, with stem showing between
             let ring = if s.form == Form::Lupine { ((i / 5) as f32 + 0.5 + b.r.range(-0.08, 0.08)) / nf.div_ceil(5) as f32 } else { q };
@@ -513,12 +525,14 @@ fn paintbrush(b: &mut B, s: &Species) {
     let keep = b.pick([1usize, 1, 2, 5]);
     let wide = b.pick([1.0, 1.0, 1.5, 2.4]);
     for k in 0..s.stems as usize {
+        b.r.organ(2, k, 0);
         let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
         let h = s.stem_m * b.r.range(0.7, 1.15);
         let p = b.stem(az, 0.08 + 0.22 * k as f32 / s.stems as f32, h, 0.0017);
         let axis = (p[2] - p[1]).normalize_or(UP);
         let v0 = 1.0 - s.head_m / h;
         for i in 0..s.leaves as usize {
+            b.r.organ(4, k, i);
             let v = 0.08 + (v0 - 0.08) * i as f32 / s.leaves as f32;
             let a = az + i as f32 * 2.399;
             if i % keep != 0 {
@@ -530,6 +544,7 @@ fn paintbrush(b: &mut B, s: &Species) {
         }
         let n = b.pick([s.parts, s.parts, s.parts / 2, 6]);
         for i in 0..n {
+            b.r.organ(5, k, i as usize);
             let q = (i as f32 + 0.5) / n as f32;
             let a = i as f32 * 2.399 + b.r.range(-0.2, 0.2);
             let o = lerp3(p, v0 + (1.0 - v0) * q * 0.96);
@@ -563,6 +578,7 @@ fn sego(b: &mut B, s: &Species) {
     let heads = 1 + (b.r.f() * 2.2) as usize;
     let p = b.stem(b.r.f() * TAU, 0.10, s.stem_m * b.r.range(0.8, 1.15), 0.0017);
     for k in 0..heads {
+        b.r.organ(2, k, 0);
         let a = b.r.f() * TAU;
         let (o, dir) = if k == 0 { (p[2], UP + polar(a, 0.0) * 0.25) } else {
             let q = lerp3(p, 0.75);
@@ -572,6 +588,7 @@ fn sego(b: &mut B, s: &Species) {
             }
             (e, UP + polar(a, 0.0) * 0.5)
         };
+        b.r.organ(3, k, 0);
         let d = s.head_m * b.r.range(0.88, 1.1);
         b.cup(o, dir, 3, d, 0.72, 6);
         if b.lod < 2 {
@@ -589,6 +606,7 @@ fn sego(b: &mut B, s: &Species) {
 fn columbine(b: &mut B, s: &Species) {
     // ternate leaves: three stalked groups of three lobed leaflets
     for k in 0..s.leaves as usize {
+        b.r.organ(1, k, 0);
         let az = k as f32 * 2.399 + b.r.f() * 0.5;
         let l = b.r.range(0.09, 0.22);
         let hub = polar(az, b.r.range(0.7, 1.2)) * l;
@@ -596,6 +614,7 @@ fn columbine(b: &mut B, s: &Species) {
             b.tube([Vec3::ZERO, hub * 0.5 + UP * 0.01, hub], 0.0013, 0.0009, STEM, [0.3, 0.6]);
         }
         for i in 0..3 {
+            b.r.organ(4, k, i);
             let a = az + (i as f32 - 1.0) * 1.1;
             let o = hub + polar(a, 0.25) * if i == 1 { 0.04 } else { 0.03 };
             if b.lod < 2 {
@@ -607,8 +626,10 @@ fn columbine(b: &mut B, s: &Species) {
         }
     }
     for k in 0..s.stems as usize {
+        b.r.organ(2, k, 0);
         let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
         let p = b.stem(az, 0.12 + 0.30 * k as f32 / s.stems as f32, s.stem_m * b.r.range(0.72, 1.15), 0.0012);
+        b.r.organ(3, k, 0);
         let dir = polar(az + b.r.range(-0.8, 0.8), b.r.range(0.45, 1.15));
         let d = s.head_m * b.r.range(0.88, 1.1);
         let fr = Frame::new(p[2], dir, vec3(0.2, 0.5, 0.8));
@@ -643,26 +664,31 @@ fn columbine(b: &mut B, s: &Species) {
 
 fn geranium(b: &mut B, s: &Species) {
     for k in 0..s.leaves as usize {
+        b.r.organ(1, k, 0);
         let az = k as f32 * 2.399 + b.r.f() * 0.5;
         let l = b.r.range(0.08, 0.26);
         let q = polar(az, b.r.range(0.7, 1.25)) * l;
         if b.lod < 3 {
             b.tube([Vec3::ZERO, q * 0.5 + UP * 0.01, q], 0.0014, 0.0011, STEM, [0.3, 0.6]);
         }
+        b.r.organ(4, k, 0);
         let up = (UP + polar(az, 0.0) * 0.5).normalize();
         let (n, seg) = b.pick([(5, (6, 7)), (5, (2, 3)), (3, (1, 1)), (2, (1, 1))]);
         b.palmate(q, up, n, s.leaf_m[0], s.leaf_m[1] * 0.5 * b.pick([1.0, 1.0, 1.5, 2.4]), 5.0, 0.15, seg, 0.7, |v| (0.10 + v * 1.25).min(1.0) * (1.0 - ((v - 0.6) / 0.4).max(0.0) * 0.8));
     }
     for k in 0..s.stems as usize {
+        b.r.organ(2, k, 0);
         let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
         let p = b.stem(az, 0.12 + 0.30 * k as f32 / s.stems as f32, s.stem_m * b.r.range(0.7, 1.15), 0.0013);
         for i in 0..2 {
+            b.r.organ(5, k, i);
             let a = az + i as f32 * 2.6 + b.r.f();
             let o = p[2] + polar(a, 0.9) * b.r.range(0.012, 0.035);
             if b.lod < 2 {
                 b.tube([p[2], (p[2] + o) * 0.5, o], 0.0008, 0.0007, STEM, [0.8, 0.9]);
             }
             // buds, half open and full flowers, facing every way but down
+            b.r.organ(6, k, i);
             let age = b.r.f();
             b.cup(o, UP * b.r.range(0.25, 1.0) + polar(a, 0.0) * b.r.range(0.3, 1.1), 5, s.head_m * (0.55 + 0.6 * age), 0.75 - 0.5 * age, 10);
         }
@@ -684,16 +710,19 @@ fn umbel(b: &mut B, s: &Species) {
     }
     let lobed = b.lod < 2;
     for k in 0..s.stems as usize {
+        b.r.organ(2, k, 0);
         let az = k as f32 * 2.6 + b.r.f();
         let h = s.stem_m * b.r.range(0.62, 1.1);
         let p = b.stem(az, 0.06 + 0.16 * k as f32, h, 0.0065);
         for i in 0..s.leaves as usize {
+            b.r.organ(4, k, i);
             let v = 0.05 + 0.62 * i as f32 / s.leaves as f32;
             let a = az + i as f32 * 2.399 + b.r.f() * 0.6;
             let q = lerp3(p, v) + polar(a, 0.75) * (0.20 * (1.1 - v));
             if b.lod < 3 {
                 b.tube([lerp3(p, v), lerp3(p, v + 0.02) + polar(a, 0.9) * 0.07, q], 0.0042, 0.0028, STEM, [0.4, 0.6]);
             }
+            b.r.organ(6, k, i);
             let (n, seg) = b.pick([(3, (8, 12)), (3, (4, 6)), (3, (1, 2)), (2, (1, 1))]);
             b.palmate(q, (UP + polar(a, 0.0) * 0.55).normalize(), n, s.leaf_m[0] * (1.15 - 0.6 * v), s.leaf_m[1] * 0.5, 2.6, 0.08, seg, 0.6 + 0.3 * v, move |v| {
                 let teeth = if lobed { 0.74 + 0.26 * (v * 10.5).sin().abs() } else { 0.9 };
@@ -792,6 +821,38 @@ mod tests {
                 println!("{} lod {lod}: {tris} tris, flower {:.1} cm2, green {:.1} cm2", s.code, f * 1e4, g * 1e4);
             }
         }
+    }
+
+    /// Rule 4: a plant changes detail with its level, not shape: its flowers stay where they were.
+    #[test]
+    fn levels_keep_the_flowers_in_place() {
+        let mut bad = Vec::new();
+        for (i, s) in SPECIES.iter().enumerate() {
+            for v in [i % VARIANTS] {
+                let at = |lod| {
+                    let m = build(i, v, lod);
+                    let f = |x: &&Vertex| [PETAL, CENTRE, ACCENT].contains(&(x.mat & 255));
+                    m.vtx.iter().filter(f).map(|x| Vec3::from(x.pos)).collect::<Vec<_>>()
+                };
+                let fine = at(0);
+                for lod in 1..LODS {
+                    let c = at(lod);
+                    if c.is_empty() {
+                        continue;
+                    }
+                    let near = |p: Vec3| fine.iter().map(|q| p.distance_squared(*q)).fold(f32::MAX, f32::min).sqrt();
+                    let step = (c.len() / 200).max(1);
+                    let mut d: Vec<f32> = c.iter().step_by(step).map(|&p| near(p)).collect();
+                    d.sort_by(f32::total_cmp);
+                    let (mid, most) = (d[d.len() / 2], d[d.len() * 9 / 10]);
+                    println!("{} variant {v} lod {lod}: flowers off by {:.1} cm (median), {:.1} cm (9 of 10)", s.code, mid * 100.0, most * 100.0);
+                    if most > 0.03 {
+                        bad.push((s.code, v, lod, most));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "flowers jump between levels (m): {bad:?}");
     }
 
     #[test]
