@@ -41,3 +41,5 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `conifer-a-b3-01-photo-before-after.jpg`: conifers on Olympus at 2 km, left the vv014 photo (evaluation reference), middle one shared profile, right crowns shaped by their neighbours' shade (ADR 0178, Proposed, first version). `conifer-a-b3-01-air-before-after.jpg`: the same change from the air. Live engine, RTX PRO 4500.
+- `conifer-a-b3-02-vv014-before.jpg`, `conifer-a-b3-02-vv014-after.jpg`: the later version, rock trees of uneven size and side. Live engine stills, 120 warm-up frames.
