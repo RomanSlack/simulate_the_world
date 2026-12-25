@@ -219,12 +219,12 @@ fn pcg3d(mut v: [u32; 3]) -> [u32; 3] {
     for x in &mut v {
         *x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
     }
-    for _ in 0..2 {
+    for round in 0..2 {
         v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2]));
         v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0]));
         v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1]));
         for x in &mut v {
-            *x ^= *x >> 16;
+            *x ^= if round == 0 { *x >> 16 } else { 0 }; // as procgen-core: none after the last round
         }
     }
     v

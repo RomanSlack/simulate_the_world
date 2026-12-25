@@ -42,7 +42,7 @@ For all three:
 | Joint attitude | nearly vertical north to south joints; ore fissures N 60 to 75 E dipping 60 to 70 N | M, upper Big Cottonwood and Alta [1] |
 | Joint sets in the form | at right angles to the beds, down the dip (68/90) and along strike (158/38), the second 1.5 times wider | D from the bed dip; 1.5 is E |
 | Joint opening | 1 / 5 / 30 mm | E |
-| Fallen block | middle axis 1.42, long 2.5, short 0.48 times the joint spacing | M in California, no limestone among the rock types I saw listed [9]; block sizes D |
+| Fallen block | middle axis 1.42, long 2.5, short 0.69 (median) times the joint spacing (0.48 was a misreading, corrected by vt-rock-quartzite) | M in California, no limestone among the rock types I saw listed [9]; block sizes D |
 | Roundness of blocks | 0.15 | E |
 | Talus angle, talus cover | not found | - |
 | Solution rills (rillenkarren) | mean width 1.3 to 2.1 cm worldwide; depth 5.6 mm at 1.9 cm wide (D: W = sqrt(4D / 0.065), Canadian Rockies fit) | M [10]; whether they are common here: not found |

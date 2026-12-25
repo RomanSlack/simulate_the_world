@@ -18,7 +18,7 @@ pub const FORMATION: Formation = Formation {
     bed_dip: None,
     joints: [
         Some(JointSet { spacing: range(1.3, 3.2, 8.0), dip_az: 263.0, dip: 56.0, open: range(0.001, 0.004, 0.25) }),
-        Some(JointSet { spacing: range(2.0, 4.8, 12.0), dip_az: 21.0, dip: 66.0, open: range(0.001, 0.003, 0.08) }),
+        Some(JointSet { spacing: range(2.0, 4.8, 12.0), dip_az: 148.0, dip: 77.0, open: range(0.001, 0.003, 0.08) }),
     ],
     block: range(0.5, 1.32, 4.4),
     block_ratio: [0.82, 0.62],
@@ -469,6 +469,9 @@ mod tests {
     #[test]
     fn row_agrees_with_the_form() {
         FORMATION.check().unwrap();
+        for (m, want) in FORMATION.mean_rgb().into_iter().zip([0.233, 0.207, 0.162]) {
+            assert!((m / want - 1.0).abs() < 0.02, "far colour {m} for {want}");
+        }
         println!("far colour of a natural face {:.3?}", FORMATION.mean_rgb());
         let q = |mut v: Vec<f32>| {
             v.sort_by(f32::total_cmp);

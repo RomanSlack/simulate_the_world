@@ -180,11 +180,13 @@ pub const COLUMNS: [&[Member]; 3] = [&DESERET, &GARDISON, &MAXFIELD];
 
 fn pcg3d(v: [u32; 3]) -> [u32; 3] {
     let mut v = v.map(|x| x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223));
-    for _ in 0..2 {
+    for round in 0..2 {
         v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2]));
         v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0]));
         v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1]));
-        v = v.map(|x| x ^ (x >> 16));
+        if round == 0 {
+            v = v.map(|x| x ^ (x >> 16)); // as procgen-core: none after the last round
+        }
     }
     v
 }
@@ -279,10 +281,11 @@ const fn joints(lo: f32, mid: f32, hi: f32) -> [Option<JointSet>; 2] {
     ]
 }
 
-const SHARE: Shares = Shares { fresh: 0.03, stained: 0.06, varnish: 0.04, lichen_dark: 0.08, lichen_green: 0.01 };
+/// Fallen blocks: long axis 2.5 and middle 1.42 of the joint spacing; middle over long 0.62, short over
+/// long 0.31 (Verdian 2021, table 2, recomputed by vt-rock-quartzite).
 
 /// Fallen blocks: long axis 2.5, middle 1.42 and short 0.48 of the joint spacing (Verdian 2021).
-const BLOCK_RATIO: [f32; 2] = [0.57, 0.19];
+const BLOCK_RATIO: [f32; 2] = [0.62, 0.31];
 
 /// Most exposed near Mount Olympus first. `beds` weighs each bed by its height, as a line down a
 /// cliff does; the test measures it from the column.
