@@ -95,6 +95,7 @@ fn shade(f: &[f32], h: &[f32]) -> Vec<u8> {
 }
 
 fn main() {
+    let mut law: Vec<(f32, [f32; 6])> = vec![];
     let mut sheet: Vec<Vec<u8>> = vec![];
     let mut tot: BTreeMap<String, (f32, Vec<f32>)> = BTreeMap::new();
     for path in std::env::args().skip(1).filter(|p| !p.ends_with(".dh.f32")) {
@@ -114,6 +115,25 @@ fn main() {
             s.twist = -p * q * xx + (p * p - q * q) * xy + p * q * yy;
             s
         };
+        let split = if ((e / 1000.0) as i64 + (north / 1000.0) as i64) % 3 == 0 { "test" } else { "fit" };
+        if std::env::var("LAW").is_ok() && split == "fit" {
+            let l = &v[6 * N * N..];
+            for q in 0..64 {
+                let (mut n, mut e, mut p) = (0.0f32, 0.0f32, [0.0f32; 6]);
+                for t in (0..1024).step_by(5) {
+                    let (r, c) = (q / 8 * 32 + t / 32, q % 8 * 32 + t % 32);
+                    let s = site(r, c);
+                    let (x, y, d) = (c as f32, r as f32, s.down());
+                    let z = |a: f32, b: f32| Some((at(l, x + a, y + b)? - at(l, x - a, y - b)? - at(&v, x + a, y + b)? + at(&v, x - a, y - b)?) / 8.0);
+                    if let (Some(ac), Some(al)) = (z(-4.0 * d[1], -4.0 * d[0]), z(4.0 * d[0], -4.0 * d[1])) {
+                        n += 1.0; e += ac * ac - al * al;
+                        let k = s.curv[1].hypot(s.twist);
+                        for (o, w) in p.iter_mut().zip([s.slope(), s.curv[1].abs(), s.twist.abs(), k, k.hypot(s.curv[0]), s.curv[1]]) { *o += w; }
+                    }
+                }
+                if n > 0.0 { law.push((e / n, p.map(|w| w / n))); }
+            }
+        }
         // The mean of each cell once, every sample with its own fields (what the engine should do).
         let k = |t: usize| { let t = (t % 32) as f32 / 32.0 + 1.0 / 64.0; 30.0 * t * t * (1.0 - t) * (1.0 - t) };
         let raw: Vec<f32> = (0..N * N).map(|q| { let s = site(q / N, q % N); gullies::raw(&s, [1, 2, 3, 4]) * gullies::weight(&s) }).collect();
@@ -121,7 +141,6 @@ fn main() {
         let m: Vec<f32> = (0..64).map(|q| mean(q / 8 * 32, q % 8 * 32)).collect();
         let dh: Vec<f32> = (0..N * N).map(|q| raw[q] - m[q / N / 32 * 8 + q % N / 32] * k(q / N) * k(q % N)).collect();
         let ours: Vec<f32> = (0..N * N).map(|q| v[q] + dh[q]).collect();
-        let split = if ((e / 1000.0) as i64 + (north / 1000.0) as i64) % 3 == 0 { "test" } else { "fit" };
         for (who, h) in [("lidar", &v[6 * N * N..]), ("ours", &ours[..]), ("coarse", &v[..N * N])] {
             let a = numbers(&v, h);
             let t = tot.entry(format!("{split} {who}")).or_insert((0.0, vec![0.0; a.len()]));
@@ -130,6 +149,15 @@ fn main() {
         }
         if sheet.len() < 36 { sheet.extend([shade(&v, &v[6 * N * N..]), shade(&v, &ours), shade(&v, &v[..N * N])]); }
         std::fs::write(format!("{name}.dh.f32"), dh.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    }
+    // LAW=1: gully slope of the lidar by eighths of each predictor, on ground of 20 to 48 degrees.
+    law.retain(|l| l.1[0] > 0.36 && l.1[0] < 1.1);
+    for (k, name) in ["slope", "|across|", "|twist|", "across,twist", "all three", "across"].iter().enumerate() {
+        if law.is_empty() { break; }
+        law.sort_by(|a, b| a.1[k].total_cmp(&b.1[k]));
+        let n = law.len() / 8;
+        println!("{name:12} {}", law.chunks(n).take(8).map(|c| { let m = c.iter().map(|v| v.0).sum::<f32>() / n as f32;
+            format!("{:.4}:{:.3}", c[n / 2].1[k], m.signum() * m.abs().sqrt()) }).collect::<Vec<_>>().join(" "));
     }
     // Lidar, coarse with gullies, coarse; two places a row.
     let rows = sheet.len() / 6;
