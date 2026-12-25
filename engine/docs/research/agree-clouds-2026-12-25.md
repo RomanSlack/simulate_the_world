@@ -1,6 +1,6 @@
 # Do the forms of one cloud agree?
 
-agree-clouds, 2026-12-25. Rule 4 for clouds. Tool: `layers/clouds/examples/agree.rs` (CPU twin of the march, the light in it and the shadow map, on the crate's own `density_at`). Version 1, 00:45: density and slab light. Brightness by distance, step length and shadows follow.
+agree-clouds, 2026-12-25. Rule 4 for clouds. Tool: `layers/clouds/examples/agree.rs` (CPU twin of the march, the light in it and the shadow map, on the crate's own `density_at`). Version 2, 00:52: density, slab light, brightness by distance, step length and shadows.
 
 "q2" is swarm/clouds as merged in origin/swarm/train-clouds (f2446f23). "base" is the swarm branch at e72d1570.
 
@@ -75,7 +75,65 @@ Uniform liquid slab, sun only, black ground and sky, share of the sun on a level
 | | near | 0.88 | 0.10 | 0 | 0.98 |
 | | far | 0.80 | 0.24 | 0 | 1.04 |
 
-The slab is 1 km deep, so optical depth 16 is an extinction of 0.016 per m, thin for cumulus. **The near light loses 45 to 79 % of the sun in cloud thinner than 0.03 per m**: `dprob` in `cl_light` scales the scattered light with the local extinction (full at 0.08 per m), and nothing gives the rest back. It is right only for dense cloud under a slanting sun. The far light makes 4 to 39 % too much, because the slab already holds all scattered light and the single scattering is added on top.
+The slab is 1 km deep, so optical depth 16 is an extinction of 0.016 per m, thin for cumulus. **The near light loses 32 to 79 % of the sun in cloud thinner than 0.03 per m**: `dprob` in `cl_light` scales the scattered light with the local extinction (full at 0.08 per m), and nothing gives the rest back. It is right only for dense cloud under a slanting sun. The far light makes 4 to 39 % too much, because the slab already holds all scattered light and the single scattering is added on top.
+
+## Table 3: one cloud seen from 2 to 800 km (q2, before the repairs)
+
+Sun 45 degrees high, behind the viewer / in front. Cloud brightness is linear radiance over cloud share, sun = 1 on a level card facing it, white light: the march gives the three colours one common factor for sunlight, so colour ratios change only through the air. Sun at 20 and 65 degrees: run `agree dist`.
+
+| Cloud, view | | 2 km | 20 km | 60 km | 200 km | 800 km |
+|---|---|---|---|---|---|---|
+| Cumulus 0.35, 35 deg down | cloud share | 0.31 | 0.32 | 0.31 | 0.49 | 0.37 |
+| | brightness | .137 / .116 | .102 / .082 | .094 / .075 | .107 / .100 | .140 / .134 |
+| Cumulus 0.35, from below, 25 deg up | cloud share | 0.34 | 0.34 | 0.33 | 0.56 | 0.41 |
+| | brightness | .051 / .054 | .050 / .050 | .040 / .034 | .035 / .058 | .116 / .116 |
+| Stratocumulus 0.7, 35 deg down | cloud share | 0.70 | 0.72 | 0.73 | 0.77 | 0.61 |
+| | brightness | .072 / .069 | .094 / .091 | .112 / .108 | .117 / .112 | .137 / .130 |
+| Stratocumulus 0.7, from below | cloud share | 0.72 | 0.72 | 0.72 | 0.76 | 0.39 |
+| | brightness | .048 / .055 | .048 / .054 | .057 / .064 | .063 / .081 | .127 / .122 |
+| Cirrostratus 0.95, 35 deg down | cloud share | 0.82 | 0.82 | 0.82 | 0.86 | 0.89 |
+| | brightness | .061 / .072 | .069 / .079 | .084 / .094 | .084 / .094 | .091 / .104 |
+
+- Stratocumulus from above is 1.6 times brighter at 60 km than at 2 km and 1.9 times at 800 km: the near light loses what Table 2 shows. The step sits between 2 and 60 km, on the slope from single scattering to slab.
+- Cumulus from above loses 26 % from 2 to 20 km and wins it back by 800 km.
+- From below at 800 km (not reached from the ground, the horizon is nearer) the slab light makes the underside 2 to 3 times brighter.
+
+## Table 4: does the step length change the cloud?
+
+Share of the view covered / brightness of the cloud, sun at 45 degrees behind. Reference: 1,024 steps.
+
+| Cloud, view | km | as shipped (128) | 64 steps | 1,024 steps |
+|---|---|---|---|---|
+| Cumulus 0.35, straight down | 2 | .260 / .130 | .250 / .133 | .262 / .130 |
+| | 60 | .255 / .090 | .253 / .086 | .254 / .094 |
+| | 800 | .326 / .146 | .326 / .144 | .326 / .144 |
+| Cumulus 0.35, 25 deg up | 20 | .333 / .052 | .329 / .052 | .333 / .051 |
+| | 800 | .410 / .116 | .438 / .116 | .443 / .116 |
+| Stratocumulus 0.7, straight down | 2 | .673 / .063 | **.586** / .062 | .674 / .064 |
+| | 60 | .677 / .115 | .676 / .110 | .674 / .124 |
+| | 200 | **.670** / .119 | .715 / .124 | .716 / .126 |
+| | 800 | **.606** / .137 | .672 / .131 | .671 / .128 |
+| Stratocumulus 0.7, 25 deg up | 60 | .707 / **.057** | .706 / .064 | .704 / .049 |
+| | 200 | .749 / **.064** | .747 / .064 | .749 / .053 |
+| | 800 | **.392** / .127 | .677 / .129 | .691 / .130 |
+
+- Cumulus holds: the shipped march is within 1 point of cover and 5 % of brightness wherever a camera can stand.
+- **Thin decks (500 m) are missed from far away**: from 200 km on the shipped step is longer than the deck, and 5 to 7 points of cover are lost straight down. A fixed 64 steps does better there than the shipped length, so the limit on the step (footprint) is the cause, not the number of steps.
+- Light: the slab weight is read per step, so stratocumulus seen from below at 60 to 200 km comes out 17 to 20 % too bright with the shipped step.
+- For cost-clouds-march: 64 steps instead of 128 costs 9 points of stratocumulus cover straight down at 2 km. Cumulus loses 1 point.
+
+## Table 5: does the shadow lie under the cloud, and is it as dark as the cloud?
+
+Share of sunlight that reaches the ground (1.4 km), beam through the near form in 20 m steps against the map, cumulus 0.35, q2, 1,600 points. Same points, so the correlation tells whether the shadow lies where the cloud stands.
+
+| Sun | near form | map, 94 m texels | 188 m | 750 m (camera above 192 km) | correlation, same order |
+|---|---|---|---|---|---|
+| 65 deg | 0.709 | 0.716 | 0.729 | 0.483 | 0.99 / 0.98 / 0.69 |
+| 45 deg | 0.711 | 0.716 | 0.724 | 0.447 | 0.99 / 0.98 / 0.63 |
+| 20 deg | 0.630 | 0.636 | 0.650 | 0.299 | 0.99 / 0.97 / 0.55 |
+| 10 deg | 0.492 | 0.506 | 0.529 | 0.115 | 0.98 / 0.95 / 0.39 |
+
+Up to 188 m the map agrees within 4 points. The wide map from high cameras takes 1.8 to 1.9 times too much light at 20 degrees and up. This is the CPU form of the map: how the GPU places and moves it is measured by air-cloudshadow (d1051d89).
 
 ## How the twin was checked
 
