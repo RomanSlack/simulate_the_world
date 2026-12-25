@@ -49,7 +49,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 /// Blocks (sharp steps on rock) or lumps (soil): height and sideways shift, each about 1 rms in all.
 /// 4 levels of 9 cells: 36 hashes, 36 exponentials.
 fn blocks(s: &Site, seed: [u32; 4], hard: f32) -> (f32, [f32; 2]) {
-    let edge = 3.0 + 7.0 * hard;
+    let edge = 3.0 + 6.0 * hard;
     let (mut h, mut w) = (0.0, [0.0; 2]);
     for (o, level) in [19u32, 20, 21, 22].into_iter().enumerate() {
         let size = s.width(level);
@@ -80,8 +80,8 @@ fn blocks(s: &Site, seed: [u32; 4], hard: f32) -> (f32, [f32; 2]) {
     (h, w)
 }
 /// Per level 19 to 22: metres of height at a flank slope of 1, and metres of sideways shift.
-const HEIGHT: [f32; 4] = [1.8, 1.15, 0.6, 0.25];
-const SHIFT_M: [f32; 4] = [5.5, 2.5, 1.2, 0.6];
+const HEIGHT: [f32; 4] = [1.7, 1.0, 0.42, 0.15];
+const SHIFT_M: [f32; 4] = [5.5, 2.0, 0.6, 0.2];
 
 /// Height added, m, before the mean of the level-18 cell is taken out.
 pub fn raw_at(s: &Site, c: Crest, seed: [u32; 4]) -> f32 {
@@ -103,7 +103,7 @@ pub fn raw_at(s: &Site, c: Crest, seed: [u32; 4]) -> f32 {
     slope * (lift - area / (WIDE * 16.0 / 15.0) * near) + h * slope.powf(1.2) * near
 }
 /// Radius of the crest's round top at a flank slope of 1, m.
-const ROUND: f32 = 2.0;
+const ROUND: f32 = 2.3;
 
 pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_at(s, crest(s), seed) }
 
@@ -119,7 +119,84 @@ pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
 mod tests {
     use super::*;
 
-    /// `crests_check.py` feeds the coarse surface of real lidar windows through the generator:
+    /// A straight ridge as 32 m cell means show it: flanks of `slope`, crest line through the origin at
+    /// azimuth `az`, climbing by `plunge`. Site and coarse height `d` metres beside it, `l` along it.
+    fn ridge(slope: f32, az: f32, plunge: f32, at: f64, d: f32, l: f32) -> (Site, f32) {
+        let (al, n) = ([az.sin(), az.cos()], [az.cos(), -az.sin()]);
+        let k0 = 2.0 * slope / WIDE;
+        let t = d.abs().min(WIDE);
+        let (gn, k) = (-(k0 * (t - t * t / (2.0 * WIDE))).copysign(d), k0 * (1.0 - t / WIDE));
+        let g = [0, 1].map(|c| gn * n[c] + plunge * al[c]);
+        let mut s = Site::flat(at + f64::from(d * n[0] + l * al[0]), f64::from(d * n[1] + l * al[1]), g, Ground::Quartzite);
+        let w = s.down();
+        let (a, b) = (w[0] * n[0] + w[1] * n[1], w[0] * n[1] - w[1] * n[0]);
+        (s.curv, s.twist, s.rock) = ([-k * a * a, -k * b * b], -k * a * b, smooth(0.4, 0.9, slope));
+        let h = -k0 * (t * t / 2.0 - t * t * t / (6.0 * WIDE)) - slope * (d.abs() - t) + plunge * l;
+        (s, h)
+    }
+
+    #[test]
+    fn crest_line_is_found() {
+        for (slope, az, plunge, d) in [(0.4, 0.3, 0.0, 5.0f32), (0.8, 1.9, 0.3, -11.0), (1.1, 4.0, -0.5, 20.0), (0.3, 2.5, 0.2, 0.5)] {
+            let c = crest(&ridge(slope, az, plunge, 0.0, d, 3.0).0);
+            assert!((c.slope - slope).abs() < 0.01 * slope, "slope {} for {slope}", c.slope);
+            assert!((c.t.abs() * WIDE - d.abs()).abs() < 0.05, "distance {} for {d}", c.t * WIDE);
+        }
+    }
+
+    /// Lidar crests of the `test` kilometre squares (3DEP 1 m, tiles x43y450, x43y451, x44y450; 112, 33 and
+    /// 19 crests of 128 m, seeds 1 to 4 of `crests_along.py`), never used to choose a constant:
+    /// flank slope, drop below the crest at 2, 4, 8, 12 m to the side, relief along the crest line in the
+    /// 1, 2, 4, 8 m octaves. Margins, set before the first run of this test: drops 30%, octaves 40%.
+    const LIDAR: [(f32, [f32; 4], [f32; 4]); 3] = [
+        (0.36, [0.27, 0.76, 2.00, 3.45], [0.100, 0.181, 0.334, 0.490]),
+        (0.70, [0.75, 2.15, 5.06, 7.88], [0.203, 0.352, 0.587, 0.944]),
+        (1.00, [1.02, 2.88, 6.95, 10.93], [0.235, 0.400, 0.723, 1.059]),
+    ];
+    #[test]
+    fn section_and_skyline_match_held_out_lidar() {
+        let mut bad = vec![];
+        for (slope, drops, along) in LIDAR {
+            let (mut dr, mut oc, mut n) = ([0.0f64; 4], [0.0f64; 4], 0.0);
+            for q in 0..24u32 {
+                let az = q as f32 * 0.7;
+                let h: Vec<Vec<f32>> = (0..128).map(|l| (-24..=24).map(|d| {
+                    let (s, h) = ridge(slope, az, 0.0, f64::from(q) * 1000.0, d as f32, l as f32);
+                    h + weight(&s) * raw(&s, [1, 2, 3, 4])
+                }).collect()).collect();
+                let mut line = vec![];
+                for r in &h {
+                    let m = (12..=36).fold(12, |m, i| if r[i] > r[m] { i } else { m });
+                    for (o, x) in dr.iter_mut().zip([2usize, 4, 8, 12]) {
+                        *o += f64::from(r[m] - 0.5 * (r[m - x] + r[m + x]));
+                    }
+                    line.push(r[m]);
+                    n += 1.0;
+                }
+                for o in &mut oc {
+                    let b: Vec<f32> = line.chunks(2).map(|c| 0.5 * (c[0] + c[1])).collect();
+                    *o += line.iter().enumerate().map(|(i, v)| f64::from(v - b[i / 2]).powi(2)).sum::<f64>() / line.len() as f64 / 24.0;
+                    line = b;
+                }
+            }
+            let (dr, oc) = (dr.map(|v| (v / n) as f32), oc.map(|v| v.sqrt() as f32));
+            println!("slope {slope}: drops {dr:.2?} lidar {drops:?}, along {oc:.3?} lidar {along:?}");
+            for (a, b, margin) in dr.iter().zip(&drops).map(|(a, b)| (a, b, 0.3)).chain(oc.iter().zip(&along).map(|(a, b)| (a, b, 0.4))) {
+                if (a / b - 1.0).abs() > margin { bad.push((slope, *a, *b)); }
+            }
+        }
+        assert!(bad.is_empty(), "outside the margin (slope, made, lidar): {bad:?}");
+    }
+
+    #[test]
+    fn quiet_away_from_crests() {
+        let mut s = Site::flat(100.0, 50.0, [0.6, 0.0], Ground::Colluvium);
+        assert_eq!(weight(&s) * raw(&s, [1; 4]), 0.0);          // a plane
+        s.curv = [0.01, 0.02];
+        assert_eq!(weight(&s) * raw(&s, [1; 4]), 0.0);          // a hollow
+    }
+
+    /// `tools/crests_strips.py` feeds the coarse surface of real lidar windows through the generator:
     /// records of 10 f32 (x, y, grad e, grad n, along, across, twist, elev, rock, 0) in, weight * raw out.
     #[test]
     fn grid_from_file() {
