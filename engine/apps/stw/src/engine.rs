@@ -940,7 +940,18 @@ impl Engine {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             let t = terrain.clone();
-            let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+            let ground: stw_trees_broadleaf::pass::GroundFn = {
+                let wet = wet_field.clone();
+                Arc::new(move |lat, lon| {
+                    let h = t.height_at(lat, lon, 22).0;
+                    // No tree stands in the river or in a marsh pool.
+                    let water = wet.as_ref().is_some_and(|(f, plane)| {
+                        let (e, n) = plane.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h));
+                        f.at(e, n).is_some_and(|w| w.sd < 1.5 || w.still < 0.5)
+                    });
+                    if water { f64::NAN } else { h }
+                })
+            };
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
