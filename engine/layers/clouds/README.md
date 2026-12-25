@@ -594,3 +594,6 @@ At high ice, the shortest light step now reuses the local extinction and blends 
 - Ridge forcing needs `$STW_DATA/derived/clouds/orography.f16` (`pipeline/clouds/orography.py`). Without it the field is unchanged.
 - Review poses: `tools/photo/views.sh`. Their p50 values on the shared L40S jump by tens of ms; use `tools/photo/ab_cost.sh`, which alternates two binaries, for indicative cost.
 - Not done: the orbit scorecard with the ridge term, the RTX 4070 SUPER timing, and ghosting of the full-resolution history in fast flight.
+- Low sun: the march has no surface normal, so a sun 12 degrees up lit every side fully and the clouds clipped. Shrinking the diffuse term as the sun path grows (`low_sun` in `march.slang`) shades them. Critic: better than before, but the old stratiform deck still wins that view.
+- Six attempts to remove the lone lumps by eroding or capping the outline (p16 to p21) all lost: the caps leave smooth slab sides or lattice scraps. The lumps are small cells of the coverage field, so remove them there, not in the surface distance.
+- Open fault: fine horizontal lines on smooth lit flanks, a few pixels apart, following the surface at constant height. Softer density made them stronger. Cause not found.

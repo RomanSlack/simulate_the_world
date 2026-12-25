@@ -11,6 +11,7 @@ Live engine stills, L40S, 1920x1080, vegetation off, `layers/clouds/tools/photo/
 - `clouds-05-backlit.jpg`: toward the sun, 01:15 UTC. The blind critic preferred the earlier version of this view (p11, p12).
 - `clouds-06-above-9km.jpg`, `clouds-07-from-60km.jpg`: the same field from 9 and 60 km.
 - `clouds-08-dusk.jpg`, `clouds-09-sunset.jpg`: new clouds only, 02:35 UTC, sun about 3 degrees up, away from and toward the sun.
+- `clouds-10-lowsun-slant.jpg`: 01:45 UTC, sun 12 degrees up behind the camera, new clouds before and after the slant term. Shaded sides and bases; clipped sky pixels 2.06% to 0.35%.
 
 ## grass
 
