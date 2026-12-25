@@ -282,7 +282,8 @@ pub struct Crown {
 }
 
 impl Crown {
-    /// Cell, its two hashes, the lattice seed, the site, the patch probability and margin z - zt.
+    /// Cell, its two hashes, the lattice seed, the site, the patch probability and margin z - zt
+    /// (infinite where the whole cell is one thicket and has no rim).
     pub fn of(c: [i32; 3], hs: [u32; 3], h2: [u32; 3], seed: [u32; 3], site: &Site, pp: f32, margin: f32) -> Crown {
         let u24 = |x: u32| (x >> 8) as f32 / 16_777_216.0;
         let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
@@ -301,7 +302,7 @@ impl Crown {
         }
         let uh = if ((h2[1] >> 3) & 255) < 170 { u24(cl[0]) } else { u24(hs[2]) };
         let i = (0..3).find(|&i| uh < site.cum[i]).unwrap_or(3);
-        let h = H_CLASS[i] * vary * mix(0.45, 1.0, step(0.3, 0.9, pp)) * mix(0.70, 1.20, step(0.0, 1.6, margin));
+        let h = H_CLASS[i] * vary * mix(0.45, 1.0, step(0.3, 0.9, pp)) * if margin.is_finite() { mix(0.70, 1.20, step(0.0, 1.6, margin)) } else { 1.0 };
         let r = (site.rc * (h / site.hbar.max(0.5)).sqrt()).min(1.4 * CROWN_CELL_M);
         Crown { h, r, tint: [lum * (0.90 + 0.20 * tone), lum * (0.98 + 0.04 * tone), lum * (1.04 - 0.10 * tone)], sage: false }
     }
@@ -396,6 +397,28 @@ impl ShrubCover {
         let t = ((h as f32 - ZONE_M[0]) / (ZONE_M[1] - ZONE_M[0])).clamp(0.0, 1.0);
         let zone = 1.0 - t * t * (3.0 - 2.0 * t);
         zone * shrub_owns(ecef, b / (r + g + b).max(0.02)) > 0.5
+    }
+
+    /// Shares at a key (finest units), blended between the four nearest cell centres that have
+    /// data; None where less than half of the blend has any. CPU twin of the shader's `cover_at`.
+    pub fn at(&self, face: u32, i: u32, j: u32) -> Option<[f32; 4]> {
+        let axis = |v: u32| {
+            let f = ((v >> 6) & 255) as f32 / 256.0 - 0.5;
+            let c = (v >> 14) as i64;
+            if f < 0.0 { (c - 1, f + 1.0) } else { (c, f) }
+        };
+        let ((ci, fx), (cj, fy)) = (axis(i), axis(j));
+        let (mut v, mut w) = ([0.0; 4], 0.0);
+        for (k, a) in [(0, (1.0 - fx) * (1.0 - fy)), (1, fx * (1.0 - fy)), (2, (1.0 - fx) * fy), (3, fx * fy)] {
+            let (Ok(x), Ok(y)) = (u32::try_from(ci + (k & 1)), u32::try_from(cj + (k >> 1))) else { continue };
+            if let Some(t) = self.cell(face, x, y) {
+                w += a;
+                for q in 0..4 {
+                    v[q] += a * t[q];
+                }
+            }
+        }
+        (w >= 0.5).then(|| v.map(|x| x / w))
     }
 
     /// Texel of level-18 cell (ci, cj) on `face` as shares (0.5-3 m, 3-6 m, over 6 m, 2-3 m);
