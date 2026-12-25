@@ -8,6 +8,7 @@
 //!   reference rasterizer the bench checks it against.
 //! - [`cull`]: GPU frustum and two-pass Hi-Z occlusion culling in front of the
 //!   visibility buffer.
+//! - [`upload`]: large uploads spread over frames.
 //! - [`taau`]: `render.taau`, temporal anti-aliasing with camera-motion reprojection.
 //!
 //! Spec and contract: `layers/render-core/README.md`.
@@ -21,6 +22,7 @@ pub mod ladder;
 pub mod scene;
 pub mod taau;
 pub mod testing;
+pub mod upload;
 pub mod vis;
 
 pub use context::{AdapterChoice, ContextDesc, GpuContext, REQUIRED_FEATURES, WindowSurface};

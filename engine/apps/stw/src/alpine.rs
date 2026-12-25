@@ -1,6 +1,6 @@
 //! Alpine ground cover for the surface resolve (ADR 0107): bakes `stw_ecology::alpine` for the
 //! anchor nearest the camera and keeps its texture. The first bake blocks (a still must not
-//! depend on timing); later anchors bake on a worker thread.
+//! depend on timing); later anchors bake on a worker thread and arrive a piece per frame.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use glam::DVec3;
 use stw_ecology::alpine::{self, Field, Kind, MIPS, N, STEP_M};
 use stw_render_core::GpuContext;
+use stw_render_core::upload::{Paced, frame_bytes};
 use stw_terrain::Terrain;
 
 /// Terrain level of the landform samples (about 2 m cells under the lidar).
@@ -43,6 +44,9 @@ pub struct Alpine {
     /// Anchor in the texture, and whether it holds alpine ground.
     held: Option<((i32, i32), bool)>,
     work: Option<JoinHandle<Baked>>,
+    /// The next anchor on its way to the GPU: 44.7 MB, so it goes through a buffer in pieces
+    /// and into the texture with one copy on the card. The held anchor is drawn until then.
+    arriving: Option<(Baked, wgpu::Buffer, Paced)>,
     /// Day of year of the last frame.
     day: Arc<AtomicU32>,
 }
@@ -57,6 +61,13 @@ fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
 pub fn field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
     Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a)
+}
+
+/// (layer, mip, byte offset) of each piece of a baked field, in the order `alpine::bake` lists them.
+fn levels() -> impl Iterator<Item = (u32, u32, u64)> {
+    let size = |m: u32| 4 * (N as u64 >> m).pow(2);
+    let layer: u64 = (0..MIPS).map(size).sum();
+    (0..2).flat_map(move |l| (0..MIPS).map(move |m| (l, m, l as u64 * layer + (0..m).map(size).sum::<u64>())))
 }
 
 impl Alpine {
@@ -78,31 +89,48 @@ impl Alpine {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        Self { terrain, lakes, texture, held: None, work: None, day: Default::default() }
+        Self { terrain, lakes, texture, held: None, work: None, arriving: None, day: Default::default() }
     }
 
     pub fn view(&self) -> wgpu::TextureView {
         self.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
     }
 
-    fn upload(&mut self, gpu: &GpuContext, f: Baked) {
-        if let Some(d) = &f.data {
-            let mut at = 0;
-            for layer in 0..2 {
-                for m in 0..MIPS {
-                    let w = N as u32 >> m;
-                    let len = (4 * w * w) as usize;
-                    gpu.queue.write_texture(
-                        wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: m, origin: wgpu::Origin3d { x: 0, y: 0, z: layer }, aspect: wgpu::TextureAspect::All },
-                        &d[at..at + len],
-                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(w) },
-                        wgpu::Extent3d { width: w, height: w, depth_or_array_layers: 1 },
-                    );
-                    at += len;
-                }
-            }
+    /// Starts the upload of a baked anchor.
+    fn receive(&mut self, gpu: &GpuContext, f: Baked) {
+        let Some(len) = f.data.as_ref().map(Vec::len) else {
+            self.held = Some((f.anchor, false));
+            return;
+        };
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("app.alpine_arriving"),
+            size: len as u64,
+            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.arriving = Some((f, buffer, Paced::new(len)));
+    }
+
+    /// Sends the next `cap` bytes; after the last ones the texture changes over in one go.
+    fn upload(&mut self, gpu: &GpuContext, cap: usize) {
+        let Some((f, buffer, paced)) = &mut self.arriving else { return };
+        let r = paced.next(cap);
+        gpu.queue.write_buffer(buffer, r.start as u64, &f.data.as_ref().unwrap()[r]);
+        if !paced.finished() {
+            return;
         }
-        self.held = Some((f.anchor, f.data.is_some()));
+        let mut enc = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("app.alpine_arrived") });
+        for (layer, m, offset) in levels() {
+            let w = N as u32 >> m;
+            enc.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo { buffer, layout: wgpu::TexelCopyBufferLayout { offset, bytes_per_row: Some(4 * w), rows_per_image: Some(w) } },
+                wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: m, origin: wgpu::Origin3d { x: 0, y: 0, z: layer }, aspect: wgpu::TextureAspect::All },
+                wgpu::Extent3d { width: w, height: w, depth_or_array_layers: 1 },
+            );
+        }
+        gpu.queue.submit([enc.finish()]);
+        self.held = Some((f.anchor, true));
+        self.arriving = None;
     }
 
     pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: u32) -> Frame {
@@ -111,10 +139,13 @@ impl Alpine {
         let want = alpine::anchor(lat.to_degrees(), lon.to_degrees());
         if self.held.is_none() {
             let b = field(&self.terrain, self.lakes.as_ref(), want);
-            self.upload(gpu, b);
+            self.receive(gpu, b);
+            self.upload(gpu, usize::MAX);
+        } else if self.arriving.is_some() {
+            self.upload(gpu, frame_bytes());
         } else if self.work.as_ref().is_some_and(|w| w.is_finished()) {
             if let Ok(b) = self.work.take().unwrap().join() {
-                self.upload(gpu, b);
+                self.receive(gpu, b);
             }
         } else if self.work.is_none() && self.held.is_some_and(|h| h.0 != want) {
             let (t, lakes) = (self.terrain.clone(), self.lakes.clone());
@@ -201,4 +232,29 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         }));
         all
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stw_render_core::upload::FRAME_BYTES;
+
+    /// At 1000 mph the next anchor must be in place before the held field runs out.
+    #[test]
+    fn an_anchor_arrives_before_it_is_needed() {
+        let (_, last, at) = levels().last().unwrap();
+        let bytes = at as usize + 4 * (N >> last).pow(2);
+        assert_eq!(bytes, 44_728_320);
+        // copies need rows of 256 bytes
+        assert!(levels().all(|(_, m, offset)| (4 * (N >> m)).is_multiple_of(256) && offset % 4 == 0));
+        let mut p = Paced::new(bytes);
+        let mut frames = 0;
+        while !p.finished() {
+            assert!(p.next(FRAME_BYTES).len() <= FRAME_BYTES);
+            frames += 1;
+        }
+        // half the field less half an anchor step (north, the longer one)
+        let reserve = 0.5 * N as f64 * STEP_M - 0.5 * alpine::ANCHOR_DEG * 111_195.0;
+        assert!(frames as f64 / 100.0 * 447.0 < 0.1 * reserve, "{frames} frames, {reserve:.0} m left");
+    }
 }
