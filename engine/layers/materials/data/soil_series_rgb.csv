@@ -1,0 +1,75 @@
+zone,series,family,state,munsell,r,g,b
+valley,Saltair,"fine-silty, mixed, superactive, mesic typic aquisalids",dry,5Y 6/1,0.3125,0.2929,0.2394
+valley,Saltair,"fine-silty, mixed, superactive, mesic typic aquisalids",wet,2.5Y 4/2,0.1474,0.1132,0.0672
+valley,Bramwell,"fine-silty, mixed, superactive, mesic aquic haplocalcids",dry,10YR 6/1,0.3273,0.2876,0.2465
+valley,Bramwell,"fine-silty, mixed, superactive, mesic aquic haplocalcids",wet,10YR 4/1,0.1375,0.1135,0.0920
+valley,Jordan,"fine, mixed, active, mesic calcic aquisalids",dry,2.5Y 5/2,0.2335,0.1878,0.1234
+valley,Jordan,"fine, mixed, active, mesic calcic aquisalids",wet,2.5Y 3/2,0.0831,0.0613,0.0342
+valley,Lasil,"fine-silty, mixed, superactive, mesic typic natrixeralfs",dry,10YR 6/2,0.3585,0.2828,0.2042
+valley,Lasil,"fine-silty, mixed, superactive, mesic typic natrixeralfs",wet,10YR 3/2,0.0890,0.0594,0.0356
+valley,Decker,"coarse-loamy, mixed, superactive, mesic aquic haplocalcids",dry,10YR 6/3,0.3875,0.2778,0.1691
+valley,Decker,"coarse-loamy, mixed, superactive, mesic aquic haplocalcids",wet,10YR 4/2,0.1556,0.1104,0.0700
+valley,Taylorsville,"fine-silty, mixed, superactive, mesic typic calcixerepts",dry,10YR 6/2,0.3585,0.2828,0.2042
+valley,Taylorsville,"fine-silty, mixed, superactive, mesic typic calcixerepts",wet,10YR 4/2,0.1556,0.1104,0.0700
+valley,Bingham,"fine-loamy over sandy or sandy-skeletal, mixed, superactive, mesic calcic argixerolls",dry,10YR 4/2,0.1556,0.1104,0.0700
+valley,Bingham,"fine-loamy over sandy or sandy-skeletal, mixed, superactive, mesic calcic argixerolls",wet,10YR 3/2,0.0890,0.0594,0.0356
+valley,Hillfield,"coarse-silty, mixed, superactive, mesic typic calcixerepts",dry,10YR 5/3,0.2667,0.1801,0.1019
+valley,Hillfield,"coarse-silty, mixed, superactive, mesic typic calcixerepts",wet,10YR 4/3,0.1726,0.1071,0.0526
+valley,Timpanogos,"fine-loamy, mixed, superactive, mesic calcic argixerolls",dry,10YR 4/2,0.1556,0.1104,0.0700
+valley,Timpanogos,"fine-loamy, mixed, superactive, mesic calcic argixerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+valley,Welby,"coarse-silty, mixed, superactive, mesic typic calcixerolls",dry,10YR 5/3,0.2667,0.1801,0.1019
+valley,Welby,"coarse-silty, mixed, superactive, mesic typic calcixerolls",wet,10YR 3/3,0.0994,0.0573,0.0254
+valley,Parleys,"fine-silty, mixed, superactive, mesic calcic argixerolls",dry,10YR 4/2,0.1556,0.1104,0.0700
+valley,Parleys,"fine-silty, mixed, superactive, mesic calcic argixerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+valley,Magna,"fine, mixed, active, mesic typic calciaquolls",dry,10YR 4/1,0.1375,0.1135,0.0920
+valley,Magna,"fine, mixed, active, mesic typic calciaquolls",wet,10YR 3/1,0.0773,0.0615,0.0488
+valley,Chipman,"fine-silty, mixed, superactive, mesic typic calciaquolls",dry,10YR 5/1,0.2192,0.1884,0.1589
+valley,Chipman,"fine-silty, mixed, superactive, mesic typic calciaquolls",wet,10YR 3/1,0.0773,0.0615,0.0488
+valley,Ironton,"coarse-loamy, mixed, superactive, mesic oxyaquic calcixerolls",dry,10YR 5/1,0.2192,0.1884,0.1589
+valley,Ironton,"coarse-loamy, mixed, superactive, mesic oxyaquic calcixerolls",wet,10YR 3/1,0.0773,0.0615,0.0488
+valley,Kidman,"coarse-loamy, mixed, superactive, mesic calcic haploxerolls",dry,10YR 4/3,0.1726,0.1071,0.0526
+valley,Kidman,"coarse-loamy, mixed, superactive, mesic calcic haploxerolls",wet,10YR 3/3,0.0994,0.0573,0.0254
+valley,Logan,"fine-silty, mixed, superactive, mesic typic calciaquolls",dry,10YR 3/1,0.0773,0.0615,0.0488
+valley,Logan,"fine-silty, mixed, superactive, mesic typic calciaquolls",wet,10YR 2/1,0.0383,0.0290,0.0223
+valley,Draper,"fine-loamy, mixed, superactive, mesic cumulic haploxerolls",dry,10YR 4/1,0.1375,0.1135,0.0920
+valley,Draper,"fine-loamy, mixed, superactive, mesic cumulic haploxerolls",wet,10YR 2/1,0.0383,0.0290,0.0223
+foothill,Harkers,"fine, smectitic, frigid typic palexerolls",dry,10YR 3/2,0.0890,0.0594,0.0356
+foothill,Harkers,"fine, smectitic, frigid typic palexerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+foothill,Wallsburg,"clayey-skeletal, smectitic, frigid lithic argixerolls",dry,10YR 4/2,0.1556,0.1104,0.0700
+foothill,Wallsburg,"clayey-skeletal, smectitic, frigid lithic argixerolls",wet,10YR 3/2,0.0890,0.0594,0.0356
+foothill,Horrocks,"loamy-skeletal, mixed, superactive, frigid typic argixerolls",dry,10YR 3/2,0.0890,0.0594,0.0356
+foothill,Horrocks,"loamy-skeletal, mixed, superactive, frigid typic argixerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+foothill,Gappmayer,"loamy-skeletal, mixed, superactive, frigid alfic argixerolls",dry,10YR 6/3,0.3875,0.2778,0.1691
+foothill,Gappmayer,"loamy-skeletal, mixed, superactive, frigid alfic argixerolls",wet,10YR 5/3,0.2667,0.1801,0.1019
+foothill,Bradshaw,"loamy-skeletal, mixed, superactive, frigid typic haploxerolls",dry,10YR 4/2,0.1556,0.1104,0.0700
+foothill,Bradshaw,"loamy-skeletal, mixed, superactive, frigid typic haploxerolls",wet,10YR 3/2,0.0890,0.0594,0.0356
+foothill,Manila,"fine, smectitic, frigid typic argixerolls",dry,10YR 5/3,0.2667,0.1801,0.1019
+foothill,Manila,"fine, smectitic, frigid typic argixerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+foothill,Dry Creek,"fine, smectitic, mesic typic palexerolls",dry,10YR 4/2,0.1556,0.1104,0.0700
+foothill,Dry Creek,"fine, smectitic, mesic typic palexerolls",wet,10YR 3/2,0.0890,0.0594,0.0356
+foothill,Van Wagoner,"loamy-skeletal, mixed, superactive, frigid lithic haploxerolls",dry,10YR 4/2,0.1556,0.1104,0.0700
+foothill,Van Wagoner,"loamy-skeletal, mixed, superactive, frigid lithic haploxerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+foothill,Red Rock,"fine-silty, mixed, superactive, mesic cumulic haploxerolls",dry,10YR 5/2,0.2431,0.1844,0.1284
+foothill,Red Rock,"fine-silty, mixed, superactive, mesic cumulic haploxerolls",wet,10YR 3/2,0.0890,0.0594,0.0356
+foothill,Wasatch,"mixed, mesic psammentic haploxerolls",dry,10YR 4/2,0.1556,0.1104,0.0700
+foothill,Wasatch,"mixed, mesic psammentic haploxerolls",wet,10YR 3/2,0.0890,0.0594,0.0356
+foothill,Kilburn,"loamy-skeletal, mixed, superactive, mesic typic haploxerolls",dry,10YR 3/2,0.0890,0.0594,0.0356
+foothill,Kilburn,"loamy-skeletal, mixed, superactive, mesic typic haploxerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+mountain,Agassiz,"loamy-skeletal, mixed, superactive, frigid lithic haploxerolls",dry,7.5YR 5/3,0.2787,0.1755,0.1111
+mountain,Agassiz,"loamy-skeletal, mixed, superactive, frigid lithic haploxerolls",wet,10YR 3/3,0.0994,0.0573,0.0254
+mountain,Fewkes,"fine-loamy, mixed, superactive, frigid calcic argixerolls",dry,10YR 3/2,0.0890,0.0594,0.0356
+mountain,Fewkes,"fine-loamy, mixed, superactive, frigid calcic argixerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+mountain,Hades,"fine-loamy, mixed, superactive, frigid pachic argixerolls",dry,10YR 3/2,0.0890,0.0594,0.0356
+mountain,Hades,"fine-loamy, mixed, superactive, frigid pachic argixerolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+mountain,Lucky Star,"loamy-skeletal, mixed, superactive typic palecryolls",dry,10YR 3/2,0.0890,0.0594,0.0356
+mountain,Lucky Star,"loamy-skeletal, mixed, superactive typic palecryolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+mountain,Parkcity,"loamy-skeletal, mixed, superactive pachic haplocryolls",dry,10YR 3/2,0.0890,0.0594,0.0356
+mountain,Parkcity,"loamy-skeletal, mixed, superactive pachic haplocryolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+mountain,Starley,"loamy-skeletal, mixed, superactive lithic haplocryolls",dry,10YR 5/3,0.2667,0.1801,0.1019
+mountain,Starley,"loamy-skeletal, mixed, superactive lithic haplocryolls",wet,10YR 3/3,0.0994,0.0573,0.0254
+mountain,Flygare,"loamy-skeletal, mixed, superactive pachic palecryolls",dry,10YR 3/3,0.0994,0.0573,0.0254
+mountain,Flygare,"loamy-skeletal, mixed, superactive pachic palecryolls",wet,10YR 2/2,0.0451,0.0277,0.0152
+mountain,Scout,"loamy-skeletal, mixed, superactive ustic haplocryepts",dry,10YR 6/3,0.3875,0.2778,0.1691
+mountain,Scout,"loamy-skeletal, mixed, superactive ustic haplocryepts",wet,10YR 3/3,0.0994,0.0573,0.0254
+mountain,Dateman,"loamy-skeletal, mixed, active pachic argicryolls",dry,10YR 5/3,0.2667,0.1801,0.1019
+mountain,Dateman,"loamy-skeletal, mixed, active pachic argicryolls",wet,7.5YR 2/2,0.0478,0.0268,0.0165
