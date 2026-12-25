@@ -343,3 +343,13 @@ and vanishes at 16 km observer altitude. The catalogue probe disables
 the modulation. This is a visual approximation, without a measured
 turbulence profile. See [Principles of Stellar Interferometry](https://ecommons.cornell.edu/bitstream/1813/41240/3/Principles-of-Stellar-Interferometry.pdf)
 for physical context. Replay sky-09 in real time to inspect it.
+
+### 2026-12-25 | Audit (audit-celestial)
+
+Every line read. Three faults fixed, each with a test that failed first: the t^5 term of the mean
+obliquity was 1000 times too large (0.5 arcsec at 2650, nothing today); `assume_ut1_eq_utc` applied a
+leap second 68 s early (a 15 arcsec step back, last on 2016-12-31); the interim moonlight stopped falling
+at 150 deg of phase, so a new Moon sent 1.4 mlx. `tests/almanac.rs` checks the app's own time chain
+against US Naval Observatory places from 1800 to 2049: Sun within 1.6 arcsec, Moon within 23 (its
+remainder is TT - UT1, which the leap-second table does not know before 1972 or in the future).
+Known and open: a star behind the Moon's disc is still drawn (`star_vs` has no Moon test).
