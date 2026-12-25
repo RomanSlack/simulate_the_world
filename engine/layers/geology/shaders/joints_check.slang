@@ -2,7 +2,7 @@
 #include "procgen.slang"
 #include "joints.slang"
 
-struct Q { int4 p; float4 sub_fp; float4 n; float4 fall; float4 bend; float4 wiggle; float4 pinch; };
+struct Q { int4 p; float4 sub_fp; float4 n; float4 fall; float4 bend; float4 wiggle; float4 pinch; float4 sun; };
 struct A { float4 hg; float4 gats; float4 as; uint4 id0; uint4 id1; };
 struct Frame { float4 n0; float4 n1; float4 n2; uint4 count; };
 
@@ -26,12 +26,13 @@ void joints_check_main(uint3 id : SV_DispatchThreadID)
     i.bend = q.bend;
     i.wiggle = q.wiggle;
     i.pinch = q.pinch.x;
+    i.sun = q.sun.xyz;
     i.seed = F.count.y;
     JnOut o = jn_eval(i);
     A a;
     a.hg = float4(o.height, o.grad);
     a.gats = float4(o.gap, o.ao, o.tone, o.stain);
-    a.as = float4(o.act, o.sigma2, 0.0, 0.0);
+    a.as = float4(o.act, o.sigma2, o.sun, 0.0);
     a.id0 = uint4(o.id[0], o.id[1], o.id[2], o.id[3]);
     a.id1 = uint4(o.id[4], o.id[5], 0u, 0u);
     as_[id.x] = a;

@@ -19,6 +19,7 @@ struct Q {
     bend: [f32; 4],
     wiggle: [f32; 4],
     pinch: [f32; 4],
+    sun: [f32; 4],
 }
 
 #[repr(C)]
@@ -53,6 +54,7 @@ fn joints_gpu_matches_twin() {
                 fp: 0.002 * 2f32.powf((c[0] + 0.5) * 14.0),
                 bend: (c[1], Vec3::from_array(d) * 0.06),
                 wiggle: (c[2], Vec3::from_array(e) * 0.9),
+                sun: (Vec3::from_array(r(8)) + Vec3::Z * 0.6).normalize(),
                 pinch: r(6)[0],
                 seed: 1,
             }
@@ -69,6 +71,7 @@ fn joints_gpu_matches_twin() {
             bend: [i.bend.0, i.bend.1.x, i.bend.1.y, i.bend.1.z],
             wiggle: [i.wiggle.0, i.wiggle.1.x, i.wiggle.1.y, i.wiggle.1.z],
             pinch: [i.pinch, 0.0, 0.0, 0.0],
+            sun: v4(i.sun, 0.0),
         })
         .collect();
     let mut uni = [[0u32; 4]; 4];
@@ -77,13 +80,7 @@ fn joints_gpu_matches_twin() {
     }
     uni[3] = [count, 1, 0, 0];
 
-    let module = unsafe {
-        gpu.device.create_shader_module_passthrough(wgpu::ShaderModuleDescriptorPassthrough {
-            label: Some("joints_check"),
-            spirv: Some(wgpu::util::make_spirv_raw(stw_geology::JOINTS_CHECK_SPIRV)),
-            ..Default::default()
-        })
-    };
+    let module = gpu.shader_module("joints_check", stw_geology::JOINTS_CHECK_SPIRV);
     let pipe = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("joints_check"),
         layout: None,
@@ -130,8 +127,8 @@ fn joints_gpu_matches_twin() {
             names += 1;
             continue;
         }
-        let want = [o.height, o.grad.x, o.grad.y, o.grad.z, o.gap, o.ao, o.tone, o.stain, o.act, o.sigma2];
-        let have = [g.hg[0], g.hg[1], g.hg[2], g.hg[3], g.gats[0], g.gats[1], g.gats[2], g.gats[3], g.act[0], g.act[1]];
+        let want = [o.height, o.grad.x, o.grad.y, o.grad.z, o.gap, o.ao, o.tone, o.stain, o.act, o.sigma2, o.sun];
+        let have = [g.hg[0], g.hg[1], g.hg[2], g.hg[3], g.gats[0], g.gats[1], g.gats[2], g.gats[3], g.act[0], g.act[1], g.act[2]];
         let off = want.iter().zip(&have).map(|(a, b)| (a - b).abs() / (1.0 + a.abs())).fold(0.0, f32::max);
         values += (off > 0.01) as u32;
         worst = worst.max(off);

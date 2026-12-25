@@ -53,6 +53,15 @@ pub const GAP_MEAN: [[f32; 3]; LEVELS] = [
     [0.000389, 0.000167, 0.000366],
     [0.000236, 0.000099, 0.000207],
 ];
+/// Joints per metre in each set, weighted by activity, measured likewise.
+pub const RATE: [[f32; 3]; LEVELS] = [
+    [0.0, 0.0, 0.0],
+    [0.02623, 0.01274, 0.06320],
+    [0.06372, 0.03797, 0.15029],
+    [0.18045, 0.10522, 0.40920],
+    [0.45968, 0.27374, 1.01365],
+    [1.10455, 0.65207, 2.30002],
+];
 /// Occlusion beside a joint, per unit of its open share (the integral of `draw`'s falloff).
 const AO_PER_GAP: f32 = 0.72;
 
@@ -67,6 +76,8 @@ pub struct JointIn {
     /// Unit surface normal and fall line (zero where level), caller's axes.
     pub n: Vec3,
     pub fall: Vec3,
+    /// Unit direction to the sun.
+    pub sun: Vec3,
     /// Pixel footprint (m).
     pub fp: f32,
     /// 32 m and 2 m gradient noise: value, gradient per metre. They bend the planes.
@@ -86,6 +97,8 @@ pub struct JointOut {
     /// Share of the footprint that is open joint, and occlusion beside joints, both in [0, 1].
     pub gap: f32,
     pub ao: f32,
+    /// Share of the footprint the steps between blocks leave in the sun.
+    pub sun: f32,
     /// Zero-mean tones of the blocks, each in about [-1, 1]: brightness, stain.
     pub tone: f32,
     pub stain: f32,
@@ -147,6 +160,8 @@ struct Near {
     word: u32,
     sp: f32,
     mean: Option<f32>,
+    /// Steps facing away from the sun, per metre.
+    rise: f32,
     /// Height offset below the joint, before the level's amplitude.
     below: f32,
     joint: bool,
@@ -167,7 +182,12 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     let k = st.act * wet;
     let far_gap = GAP_MEAN[l][a] * k;
     let mean_gap = r.mean.unwrap_or(far_gap);
-    let (mut cov, mut occ) = (0.0, 0.0);
+    let (mut cov, mut occ, mut sh) = (0.0, 0.0, 0.0);
+    // shadow of the step on its lower side: height times run over sun height, along the surface
+    let gl = gt.length().max(0.1);
+    let sn = i.sun.dot(i.n).max(0.05);
+    let run = gt.dot(i.sun) / gl;
+    let cast = lv.jump * st.act * run.abs() / sn;
     let w = if r.joint { width(l, a, r.word, i, st.act, wet) } else { 0.0 };
     let d = r.x.abs();
     if r.joint {
@@ -175,10 +195,15 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
         let lam = 0.8 * w;
         let le = lam + 0.5 * fp;
         occ = (1.0 - cov) * 0.45 * (lam / le) * (-(d - 0.5 * w).max(0.0) / le).exp();
+        let up = jump(r.word) * if run < 0.0 { -1.0 } else { 1.0 };
+        let len = if r.x * run < 0.0 { (up.max(0.0) * cast).min(0.45 * r.sp / gl) } else { 0.0 };
+        sh = ((len - d / gl) / i.fp + 0.5).clamp(0.0, 1.0) * (len / i.fp).clamp(0.0, 1.0);
     }
     let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
     st.clear *= 1.0 - lerp(far_gap, lerp(mean_gap, cov, wa), st.w);
     st.ao *= 1.0 - lerp(AO_PER_GAP * far_gap, lerp(AO_PER_GAP * mean_gap, occ, wa), st.w).min(1.0);
+    let far = (0.25 * RATE[l][a] * cast * gl).min(0.45);
+    st.o.sun *= 1.0 - lerp(far, lerp((r.rise * cast * gl).min(0.45), sh, wa), st.w);
     st.w *= wa;
     if !r.joint || st.w <= 0.0 {
         return;
@@ -240,20 +265,20 @@ fn root(st: &mut State, a: usize, b: u32, i: &JointIn, wet: f32) -> u32 {
     st.f[a] = (f - lo) / 256.0;
     st.d[a] = (hi - lo) as u32 * 16;
     let x = if below { f - lo } else { f - hi } / 256.0;
-    let r = Near { x, word: if below { wl } else { wh }, sp: size / 256.0, mean: None, below: 0.0, joint: true };
+    let r = Near { x, word: if below { wl } else { wh }, sp: size / 256.0, mean: None, rise: 0.0, below: 0.0, joint: true };
     draw(st, 0, a, r, wet, i);
     kk
 }
 
 /// Splits the block along axis `a` into up to four; `b` is the axis the joints lean along.
-fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, whole: bool, i: &JointIn, wet: f32) -> (u32, f32) {
+fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, whole: bool, i: &JointIn, wet: f32) -> (u32, [f32; 2]) {
     let di = st.d[a];
     let s = (TABLE[l].s[a] * 4096.0) as u32;
     let m = if whole { 1 } else { ((di + (((rnd & 255) * (s >> 4)) >> 4)) / s).clamp(1, 4) };
     let d = di as f32 * UNIT;
     if m == 1 {
-        draw(st, l, a, Near { x: 1e3, word: 0, sp: d, mean: Some(0.0), below: 0.0, joint: false }, wet, i);
-        return (0, 0.0);
+        draw(st, l, a, Near { x: 1e3, word: 0, sp: d, mean: Some(0.0), rise: 0.0, below: 0.0, joint: false }, wet, i);
+        return (0, [0.0; 2]);
     }
     let sp = d / m as f32;
     // the joints of this block lean and curve their own way, up to about 15 deg
@@ -266,7 +291,8 @@ fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, wh
     st.g[a] = st.g[a] * (1.0 + lean * y * 4.0 * (1.0 - 2.0 * t) / d) + st.g[b] * (lean * bow * 2.0 / db);
     let at = |k: u32| (di * (256 * k as i32 + jitter(h[k as usize - 1])) as u32) / (256 * m);
     let mut idx = 0;
-    let (mut gap, mut mean) = (0.0, 0.0);
+    let (mut gap, mut mean, mut rise) = (0.0, 0.0, 0.0);
+    let side = if (st.g[a] - i.n * st.g[a].dot(i.n)).dot(i.sun) < 0.0 { -1.0 } else { 1.0 };
     for k in 1..m {
         let bk = at(k) as f32 * UNIT;
         if f >= bk {
@@ -274,6 +300,7 @@ fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, wh
         }
         let w = width(l, a, h[k as usize - 1], i, st.act, wet);
         gap += w / d;
+        rise += (jump(h[k as usize - 1]) * side).max(0.0);
         mean += jump(h[k as usize - 1]) * (1.0 - bk / d);
     }
     let lo = if idx > 0 { at(idx) } else { 0 };
@@ -282,11 +309,11 @@ fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, wh
     let low = idx > 0 && (idx + 1 == m || dl < -dh);
     let kn = if low { idx } else { idx + 1 };
     let below = (1..kn).map(|k| jump(h[k as usize - 1])).sum::<f32>() - mean;
-    let r = Near { x: if low { dl } else { dh }, word: h[kn as usize - 1], sp, mean: Some(gap), below, joint: true };
+    let r = Near { x: if low { dl } else { dh }, word: h[kn as usize - 1], sp, mean: Some(gap), rise: rise / d, below, joint: true };
     draw(st, l, a, r, wet, i);
     st.f[a] = dl;
     st.d[a] = hi - lo;
-    (idx, gap)
+    (idx, [gap, (m - 1) as f32 / d])
 }
 
 /// Slope variance of a level's facets.
@@ -339,9 +366,9 @@ pub fn joints(i: &JointIn) -> JointOut {
     walk(i, &mut |_, _, _| {})
 }
 
-/// [`joints`], telling `seen` each level's and set's open share of its block and the weight
-/// (activity and weathering) in it.
-fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 2])) -> JointOut {
+/// [`joints`], telling `seen` each level's and set's open share of its block, the weight
+/// (activity and weathering) in it, its joints per metre times activity, and activity.
+fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 4])) -> JointOut {
     let mut st = State {
         f: [0.0; 3],
         d: [0; 3],
@@ -351,7 +378,7 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 2])) -> JointOut {
         w: 1.0,
         e: 1.0,
         calm: 0,
-        o: JointOut::default(),
+        o: JointOut { sun: 1.0, ..Default::default() },
         clear: 1.0,
         ao: 1.0,
         turned: 0.0,
@@ -378,6 +405,9 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 2])) -> JointOut {
             for (a, wet) in wet.iter().enumerate() {
                 st.clear *= 1.0 - GAP_MEAN[l][a] * st.act * wet;
                 st.ao *= 1.0 - AO_PER_GAP * GAP_MEAN[l][a] * st.act * wet;
+                let c = i.frame[a].dot(i.n);
+                let run = (i.frame[a].dot(i.sun) - c * i.n.dot(i.sun)).abs();
+                st.o.sun *= 1.0 - (0.25 * RATE[l][a] * TABLE[l].jump * st.act * run / i.sun.dot(i.n).max(0.05)).min(0.45);
             }
             st.o.sigma2 += facet_variance(&TABLE[l]);
             st.act = (st.act * ACT_MEAN).max(0.12);
@@ -391,8 +421,8 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 2])) -> JointOut {
         let whole = |r: u32| (r >> 16) & 255 < keep;
         let k = st.act;
         let mut split = |st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, whole: bool, i: &JointIn, wet: f32| {
-            let (n, gap) = split(st, l, a, b, h, rnd, whole, i, wet);
-            seen(l, a, [gap, k * wet]);
+            let (n, [gap, rate]) = split(st, l, a, b, h, rnd, whole, i, wet);
+            seen(l, a, [gap, k * wet, rate * k, k]);
             n
         };
         let a = split(&mut st, l, 0, 1, pcg3d([h[0], salt, 1]), rnd[0], whole(rnd[0]), i, wet[0]);
@@ -448,6 +478,7 @@ mod tests {
             frame: frame.map(|v| v.as_vec3()),
             n: n.as_vec3(),
             fall: fall.as_vec3(),
+            sun: dir(285.0, 68.8).as_vec3(),
             fp,
             bend: noise(13),
             wiggle: noise(9),
@@ -468,18 +499,20 @@ mod tests {
 
     #[test]
     fn far_means_are_measured() {
-        let mut sum = [[[0.0f64; 2]; 3]; LEVELS];
+        let mut sum = [[[0.0f64; 4]; 3]; LEVELS];
         let (mut open, mut count) = (0.0, 0);
         for at in spread(150_000, 6000.0, dir(334.0, 49.0)) {
             let i = input(at, dir(334.0, 49.0), 1e-4);
-            walk(&i, &mut |l, a, v| (0..2).for_each(|k| sum[l][a][k] += v[k] as f64));
+            walk(&i, &mut |l, a, v| (0..4).for_each(|k| sum[l][a][k] += v[k] as f64));
             open += opening(pcg3d([count, 3, 9])[0], i.pinch) as f64;
             count += 1;
         }
         for l in 0..LEVELS {
             for a in 0..3 {
                 let gap = if l == 0 { TABLE[0].w[a] as f64 * open / count as f64 / TABLE[0].s[a] as f64 } else { sum[l][a][0] / sum[l][a][1] };
-                println!("level {l} set {a}: {gap:.6}");
+                let rate = if l == 0 { 0.0 } else { sum[l][a][2] / sum[l][a][3] };
+                println!("level {l} set {a}: gap {gap:.6} rate {rate:.5}");
+                assert!(l == 0 || (RATE[l][a] as f64 / rate - 1.0).abs() < 0.08, "level {l} set {a}: rate table {}, measured {rate}", RATE[l][a]);
                 assert!((GAP_MEAN[l][a] as f64 / gap - 1.0).abs() < 0.08, "level {l} set {a}: table {}, measured {gap}", GAP_MEAN[l][a]);
             }
         }
@@ -491,15 +524,16 @@ mod tests {
         let n = dir(334.0, 49.0);
         let mut all = vec![];
         for fp in [0.003, 0.03, 0.2, 1.0, 4.0, 15.0, 60.0] {
-            let (mut gap, mut ao, mut tone) = (0.0, 0.0, 0.0);
+            let (mut gap, mut ao, mut tone, mut sun) = (0.0, 0.0, 0.0, 0.0);
             let count = 120_000;
             for at in spread(count, 3000.0, n) {
                 let o = joints(&input(at, n, fp));
                 gap += o.gap as f64 / count as f64;
                 ao += o.ao as f64 / count as f64;
                 tone += o.tone as f64 / count as f64;
+                sun += o.sun as f64 / count as f64;
             }
-            println!("footprint {fp} m: gap {gap:.5} ao {ao:.5} tone {tone:.4}");
+            println!("footprint {fp} m: gap {gap:.5} ao {ao:.5} tone {tone:.4} sun {sun:.4}");
             all.push([gap, ao]);
             assert!(tone.abs() < 0.01);
         }

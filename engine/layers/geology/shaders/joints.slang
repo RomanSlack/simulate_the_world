@@ -14,6 +14,7 @@ struct JnIn
     float3x3 N;         // rows: unit normals of dip joints, strike joints and beds (caller's axes)
     float3 n;           // unit surface normal
     float3 fall;        // unit fall line on the surface, 0 where level
+    float3 sun;         // unit direction to the sun
     float fp;           // footprint (m)
     float4 bend;        // 32 m gradient noise: value, gradient per METRE (gnoise3 gives it per unit: x 256)
     float4 wiggle;      // 2 m gradient noise, likewise, faded by footprint
@@ -27,6 +28,7 @@ struct JnOut
     float3 grad;        // its gradient (m per m); normal = normalize(n - (grad - n dot(grad, n)))
     float gap;          // share of the footprint that is open joint
     float ao;           // occlusion beside joints
+    float sun;          // share of the footprint the steps between blocks leave in the sun
     float tone;         // zero-mean block tones, about [-1, 1]: brightness, stain
     float stain;
     float act;          // how broken the rock is here
@@ -43,6 +45,7 @@ struct JnLevel
     float snap;         // turn of the facet to the nearest joint plane
     float tone;
     float3 gap;         // measured mean open share per set
+    float3 rate;        // measured joints per metre, weighted by activity
     uint keep;          // chance (of 256) that a set leaves a block whole
 };
 
@@ -92,6 +95,7 @@ struct JnNear
     uint word;
     float sp;
     float gap;          // mean open share of the block
+    float rise;         // steps facing away from the sun, per metre
     float below;        // height offset under the joint, before the level's amplitude
     bool joint;
 };
@@ -105,16 +109,26 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
     float wa = jn_smooth(2.0, 4.0, r.sp / fp);
     float k = st.act * wet;
     float d = abs(r.x);
-    float cov = 0.0, occ = 0.0;
+    float cov = 0.0, occ = 0.0, sh = 0.0;
+    // shadow of the step on its lower side: height times run over sun height, along the surface
+    float gl = max(length(gt), 0.1);
+    float sn = max(dot(i.sun, i.n), 0.05);
+    float run = dot(gt, i.sun) / gl;
+    float cast = lv.jump * st.act * abs(run) / sn;
     if (r.joint)
     {
         cov = saturate((min(d + 0.5 * fp, 0.5 * w) - max(d - 0.5 * fp, -0.5 * w)) / fp);
         float lam = 0.8 * w;
         float le = lam + 0.5 * fp;
         occ = (1.0 - cov) * 0.45 * (lam / le) * exp(-max(d - 0.5 * w, 0.0) / le);
+        float up = jn_jump(r.word) * (run < 0.0 ? -1.0 : 1.0);
+        float len = r.x * run < 0.0 ? min(max(up, 0.0) * cast, 0.45 * r.sp / gl) : 0.0;
+        sh = saturate((len - d / gl) / i.fp + 0.5) * saturate(len / i.fp);
     }
     st.clear *= 1.0 - lerp(lv.gap[a] * k, lerp(r.gap, cov, wa), st.w);
     st.ao *= 1.0 - min(lerp(JN_AO * lv.gap[a] * k, lerp(JN_AO * r.gap, occ, wa), st.w), 1.0);
+    float far = min(0.25 * lv.rate[a] * cast * gl, 0.45);
+    st.o.sun *= 1.0 - lerp(far, lerp(min(r.rise * cast * gl, 0.45), sh, wa), st.w);
     st.w *= wa;
     if (r.joint && st.w > 0.0)
     {
@@ -183,6 +197,7 @@ uint jn_root(inout JnState st, JnLevel lv, uint a, uint b, float amp, float amp2
     r.word = below ? w0 : w1;
     r.sp = size / 256.0;
     r.gap = lv.gap[a] * st.act * wet;
+    r.rise = 0.0;
     r.below = 0.0;
     r.joint = true;
     jn_draw(st, lv, a, r, lv.w[a] * jn_opening(r.word, i.pinch) * st.act * wet, wet, i);
@@ -201,7 +216,7 @@ uint jn_split(inout JnState st, JnLevel lv, uint a, uint b, uint3 h, uint rnd, f
     if (((rnd >> 16u) & 255u) < lv.keep + 28u * min(st.calm, 3u)) m = 1u;
     float d = float(di) * JN_UNIT;
     JnNear r;
-    r.x = 1000.0; r.word = 0u; r.sp = d; r.gap = 0.0; r.below = 0.0; r.joint = false;
+    r.x = 1000.0; r.word = 0u; r.sp = d; r.gap = 0.0; r.rise = 0.0; r.below = 0.0; r.joint = false;
     uint idx = 0u;
     float wn = 0.0;
     if (m > 1u)
@@ -224,6 +239,8 @@ uint jn_split(inout JnState st, JnLevel lv, uint a, uint b, uint3 h, uint rnd, f
         float3 w3 = float3(jn_opening(h.x, pinch), jn_opening(h.y, pinch), jn_opening(h.z, pinch)) * (lv.w[a] * st.act * wet);
         float3 j3 = float3(jn_jump(h.x), jn_jump(h.y), jn_jump(h.z));
         r.gap = dot(w3, on) / d;
+        float side = dot(st.g[a] - i.n * dot(st.g[a], i.n), i.sun) < 0.0 ? -1.0 : 1.0;
+        r.rise = dot(max(j3 * side, 0.0), on) / d;
         float mean = dot(j3 * (1.0 - bk / d), on);
         uint lo = idx == 0u ? 0u : (idx == 1u ? at.x : (idx == 2u ? at.y : at.z));
         uint hi = idx + 1u >= m ? di : (idx == 0u ? at.x : (idx == 1u ? at.y : at.z));
@@ -284,6 +301,10 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
         float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k;
         st.clear *= a.x * a.y * a.z;
         st.ao *= b.x * b.y * b.z;
+        float3 cn = sqrt(max(1.0 - c * c, 0.01));
+        float3 run = abs(mul(i.N, i.sun) - c * dot(i.n, i.sun)) / cn;
+        float3 far = 1.0 - min(0.25 * lv.rate * lv.jump * st.act * run * cn / max(dot(i.sun, i.n), 0.05), 0.45);
+        st.o.sun *= far.x * far.y * far.z;
         st.o.sigma2 += jn_facet_variance(lv);
         st.act = max(st.act * JN_ACT_MEAN, 0.12);
     }
@@ -303,17 +324,17 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
 
 JnOut jn_eval(JnIn i)
 {
-    static const JnLevel L0 = { float3(64.0, 128.0, 32.0), float3(4.8, 2.4, 1.0), 0.0, 0.0, 0.0, 0.10, float3(0.004547, 0.001137, 0.001895), 0u };
-    static const JnLevel L1 = { float3(20.0, 40.0, 8.0), float3(2.4, 1.2, 0.5), 0.60, 0.03, 0.10, 0.14, float3(0.003731, 0.000938, 0.001966), 56u };
-    static const JnLevel L2 = { float3(6.0, 9.0, 2.5), float3(0.50, 0.32, 0.14), 0.22, 0.05, 0.35, 0.16, float3(0.001889, 0.000748, 0.001259), 80u };
-    static const JnLevel L3 = { float3(1.6, 2.4, 0.7), float3(0.06, 0.045, 0.025), 0.05, 0.07, 0.45, 0.14, float3(0.000659, 0.000289, 0.000616), 76u };
-    static const JnLevel L4 = { float3(0.42, 0.6, 0.2), float3(0.014, 0.010, 0.006), 0.012, 0.09, 0.40, 0.12, float3(0.000389, 0.000167, 0.000366), 84u };
-    static const JnLevel L5 = { float3(0.11, 0.15, 0.06), float3(0.0035, 0.0025, 0.0015), 0.003, 0.10, 0.30, 0.10, float3(0.000236, 0.000099, 0.000207), 90u };
+    static const JnLevel L0 = { float3(64.0, 128.0, 32.0), float3(4.8, 2.4, 1.0), 0.0, 0.0, 0.0, 0.10, float3(0.004547, 0.001137, 0.001895), float3(0.0, 0.0, 0.0), 0u };
+    static const JnLevel L1 = { float3(20.0, 40.0, 8.0), float3(2.4, 1.2, 0.5), 0.60, 0.03, 0.10, 0.14, float3(0.003731, 0.000938, 0.001966), float3(0.02623, 0.01274, 0.06320), 56u };
+    static const JnLevel L2 = { float3(6.0, 9.0, 2.5), float3(0.50, 0.32, 0.14), 0.22, 0.05, 0.35, 0.16, float3(0.001889, 0.000748, 0.001259), float3(0.06372, 0.03797, 0.15029), 80u };
+    static const JnLevel L3 = { float3(1.6, 2.4, 0.7), float3(0.06, 0.045, 0.025), 0.05, 0.07, 0.45, 0.14, float3(0.000659, 0.000289, 0.000616), float3(0.18045, 0.10522, 0.40920), 76u };
+    static const JnLevel L4 = { float3(0.42, 0.6, 0.2), float3(0.014, 0.010, 0.006), 0.012, 0.09, 0.40, 0.12, float3(0.000389, 0.000167, 0.000366), float3(0.45968, 0.27374, 1.01365), 84u };
+    static const JnLevel L5 = { float3(0.11, 0.15, 0.06), float3(0.0035, 0.0025, 0.0015), 0.003, 0.10, 0.30, 0.10, float3(0.000236, 0.000099, 0.000207), float3(1.10455, 0.65207, 2.30002), 90u };
     JnState st;
     st.f = 0.0; st.d = 0u; st.g = i.N; st.key = i.seed; st.act = 1.0; st.w = 1.0; st.e = 1.0; st.calm = 0u;
     st.clear = 1.0; st.ao = 1.0; st.turned = 0.0;
     st.o.height = 0.0; st.o.grad = 0.0; st.o.gap = 0.0; st.o.ao = 0.0; st.o.tone = 0.0; st.o.stain = 0.0;
-    st.o.act = 1.0; st.o.sigma2 = 0.0;
+    st.o.sun = 1.0; st.o.act = 1.0; st.o.sigma2 = 0.0;
     st.o.id = { 0u, 0u, 0u, 0u, 0u, 0u };
     // water opens the joints whose trace runs down the fall line
     float3 c = mul(i.N, i.n);

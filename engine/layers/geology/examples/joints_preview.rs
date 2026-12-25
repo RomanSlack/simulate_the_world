@@ -47,6 +47,7 @@ fn main() {
             frame: frame.map(|v| v.as_vec3()),
             n: n.as_vec3(),
             fall: -up.as_vec3(),
+            sun: sun.as_vec3(),
             fp: fp as f32,
             bend: b,
             wiggle: (w.0 * fade(2.0), w.1 * fade(2.0)),
