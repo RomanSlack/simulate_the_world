@@ -25,12 +25,12 @@ pub const CLIFF_SUN_PASS: &str = "terrain_micro.cliff_sun";
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cliff.spv"));
 
 const PAGE: usize = 128;
-const PAGES: usize = 4096;
+const PAGES: usize = 8192;
 const PICKS: usize = 400_000;
 /// Quads per face edge (cliff.slang `LOD_N`).
-const LOD_N: [u32; 6] = [48, 24, 12, 6, 3, 1];
+const LOD_N: [u32; 6] = [80, 36, 16, 7, 3, 1];
 /// Smallest size on screen (px) for each grid.
-const LOD_PX: [f32; 5] = [420.0, 150.0, 64.0, 26.0, 9.0];
+const LOD_PX: [f32; 5] = [500.0, 170.0, 64.0, 26.0, 9.0];
 /// A 2 m block is this many pixels where the blocks have sunk into the terrain.
 const PX_GONE: f64 = 4.0;
 const FAR_M: f64 = 700.0;
@@ -45,6 +45,8 @@ struct GpuRock {
     s: f32,
     n: [f32; 3],
     rise: f32,
+    cut: [f32; 3],
+    cut_at: f32,
 }
 
 #[repr(C)]
@@ -140,7 +142,8 @@ impl CliffGpu {
                     depth_write_enabled: Some(true),
                     depth_compare: Some(wgpu::CompareFunction::Greater),
                     stencil: Default::default(),
-                    bias: Default::default(),
+                    // away from the sun (reversed depth), so a face at a low angle to it does not shade itself
+                    bias: wgpu::DepthBiasState { constant: 0, slope_scale: if sun { -2.0 } else { 0.0 }, clamp: 0.0 },
                 }),
                 multisample: Default::default(),
                 fragment: (!sun).then_some(wgpu::FragmentState { module: &module, entry_point: Some("fs_cliff"), compilation_options: Default::default(), targets: &[t(color), t(normal)] }),
@@ -233,7 +236,7 @@ impl CliffGpu {
                 let Some(page) = st.free.pop() else { break };
                 let data: Vec<GpuRock> = chunk
                     .iter()
-                    .map(|r| GpuRock { mid: r.mid.to_array(), seed: r.seed, half: r.half.to_array(), s: r.s, n: r.n.to_array(), rise: r.rise })
+                    .map(|r| GpuRock { mid: r.mid.to_array(), seed: r.seed, half: r.half.to_array(), s: r.s, n: r.n.to_array(), rise: r.rise, cut: r.cut.to_array(), cut_at: r.cut_at })
                     .collect();
                 gpu.queue.write_buffer(&self.rocks, (page as usize * PAGE * std::mem::size_of::<GpuRock>()) as u64, bytemuck::cast_slice(&data));
                 pages.push(page);
@@ -295,7 +298,7 @@ impl CliffGpu {
                     if shades {
                         let uv = sm.transform_point3(p);
                         if uv.x.abs().max(uv.y.abs()) < 1.0 + r / sun_scale {
-                            sun_lists[lod.max(2)].push(id);
+                            sun_lists[(lod + 1).clamp(2, 5)].push(id);
                         }
                     }
                 }
@@ -379,4 +382,4 @@ impl Pass for CliffPass {
     }
 }
 
-const _: () = assert!(std::mem::size_of::<GpuRock>() == 48);
+const _: () = assert!(std::mem::size_of::<GpuRock>() == 64);

@@ -37,7 +37,7 @@ pub type CliffKey = (u8, u32, u32);
 const SPACING: [[f64; 3]; 5] = [[64.0, 128.0, 32.0], [20.0, 40.0, 8.0], [6.0, 9.0, 2.5], [1.6, 2.4, 0.7], [0.42, 0.6, 0.2]];
 const WIDTH: [[f64; 3]; 5] = [[1.2, 0.8, 0.4], [0.60, 0.40, 0.20], [0.22, 0.16, 0.08], [0.06, 0.05, 0.03], [0.014, 0.010, 0.008]];
 /// How far a block of each level may stand proud of, or behind, its neighbours (m).
-const JUMP: [f64; 5] = [0.0, 1.0, 1.3, 0.55, 0.16];
+const JUMP: [f64; 5] = [0.0, 1.5, 1.2, 0.35, 0.16];
 
 /// Anchor of the joint frame and bed attitude (dip, dip azimuth): geology's anchor and the
 /// measured beds of the Mount Olympus quartzite (scout-fracture: 1 m lidar facets 52.7 toward
@@ -70,6 +70,9 @@ pub struct Rock {
     pub s: f32,
     /// The raise here (m): what lies at this height is the outer face.
     pub rise: f32,
+    /// The weathered face the block ends at: unit normal and distance from the middle (m).
+    pub cut: Vec3,
+    pub cut_at: f32,
     pub level: u8,
 }
 
@@ -162,6 +165,9 @@ struct Cell {
     h: [u32; 3],
     /// Sum of the hashed jumps of the blocks it is part of (m).
     jump: f64,
+    /// The face of the 6 to 9 m block it is part of: a point and the outward normal, and that
+    /// block's hash.
+    face: (DVec3, DVec3, u32),
 }
 
 impl Cell {
@@ -200,7 +206,7 @@ impl Cliffs {
         if lith < 2 {
             return 0.0;
         }
-        ramp(0.80, 0.64, cos) * ramp(0.0, 0.12, share + 0.5 * ramp(0.70, 0.5, cos))
+        ramp(0.82, 0.70, cos) * ramp(0.0, 0.12, share + 0.5 * ramp(0.70, 0.5, cos))
     }
 
     /// Steepness (upward share of the normal over about 10 m) and ground of a tile's middle.
@@ -281,6 +287,21 @@ impl Cliffs {
         full * wall - 1.6 * (1.0 - wall)
     }
 
+    /// The face a 6 to 9 m block weathers back to: near the lie of the wall, and on one of the
+    /// joint planes where one lies close to it.
+    fn face(c: &Cell, q: DVec3, here: &Here, rise: f64) -> (DVec3, DVec3, u32) {
+        let (a, b) = (pcg3d([c.h[0], c.h[2], 0x78]).map(u01), pcg3d([c.h[1], c.h[2], 0x7b]).map(u01));
+        let mut w = (here.n + 0.55 * (DVec3::from_array(a) - 0.5)).normalize();
+        let m = here.n.abs();
+        let k = if m.x > m.y.max(m.z) { 0 } else if m.y > m.z { 1 } else { 2 };
+        if m[k] > 0.78 && b[0] < 0.65 {
+            let mut e = DVec3::ZERO;
+            e[k] = here.n[k].signum();
+            w = (e + 0.10 * (DVec3::from_array(a) - 0.5)).normalize();
+        }
+        (q + here.n * (rise - here.s + 0.5 * (b[1] - 0.5)), w, c.h[0])
+    }
+
     /// The blocks whose middle lies in the tile.
     pub fn tile(&self, key: CliffKey) -> Vec<Rock> {
         let Some(p) = self.patch(key) else { return Vec::new() };
@@ -326,13 +347,13 @@ impl Cliffs {
             for (k1, y0, y1, gy) in slabs(key, 1) {
                 let key = pcg3d([k1, key, 0x54])[0];
                 for (k2, z0, z1, gz) in slabs(key, 2) {
-                    f(Cell { lo: [x0, y0, z0], hi: [x1, y1, z1], gap: [gx, gy, gz], h: pcg3d([k2, key, 0x55]), jump: 0.0 });
+                    f(Cell { lo: [x0, y0, z0], hi: [x1, y1, z1], gap: [gx, gy, gz], h: pcg3d([k2, key, 0x55]), jump: 0.0, face: (DVec3::ZERO, DVec3::ZERO, 0) });
                 }
             }
         }
     }
 
-    fn walk(&self, p: &Patch, c: Cell, l: usize, lo: DVec3, hi: DVec3, out: &mut Vec<Rock>) {
+    fn walk(&self, p: &Patch, mut c: Cell, l: usize, lo: DVec3, hi: DVec3, out: &mut Vec<Rock>) {
         let (mid, half) = (c.mid(), c.half());
         if (mid + half).cmplt(lo).any() || (mid - half).cmpgt(hi).any() {
             return;
@@ -347,21 +368,39 @@ impl Cliffs {
                 return;
             }
             let rise = Self::rise(here.wall, c.jump);
-            let quiet = (c.h[2] >> 24) < 102;
-            let whole = l == 3 && quiet && here.s + 0.55 * ext < rise && here.s + ext > 0.0;
+            if l == 3 {
+                c.face = Self::face(&c, q, &here, rise);
+            }
+            // half of the calm blocks' share again stays in one piece (joints.rs: 40% are calm)
+            let calm = (c.h[2] >> 24) < 128;
+            let whole = l == 3 && calm && half.max_element() < 5.0 && ext < 3.2 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
             if l == 4 || whole {
                 let inside = here.at.x >= 0.0 && here.at.y >= 0.0 && here.at.x < N as f64 && here.at.y < N as f64;
-                if inside && here.s + 0.25 * ext < rise && here.s + ext > -0.1 {
+                let own = pcg3d([c.h[0], c.h[1], 0x79]).map(u01);
+                // most blocks end at the face they share, some a little behind it, and a few keep
+                // the corner between their joints
+                let (on, w, of) = c.face;
+                let mut at = (on - q).dot(w).min(rise - here.s + 0.7) - if own[0] < 0.30 { 0.45 * own[1] } else { 0.03 * own[1] };
+                if l == 4 && own[0] > 0.86 && here.s + 0.2 * ext < rise {
+                    at = 1e3;
+                }
+                // what is left of it, along the face's normal
+                let reach = 0.8 * (half * w).dot(w) / w.abs().max_element();
+                if inside && at > 0.06 - reach && here.s + ext > -0.1 {
                     let g: [f64; 3] = std::array::from_fn(|a| (c.gap[a][0] + c.gap[a][1]).min(0.5 * half[a]));
                     let off: [f64; 3] = std::array::from_fn(|a| 0.5 * (c.gap[a][0] - c.gap[a][1]).clamp(-0.5 * half[a], 0.5 * half[a]));
                     let m = mid + DVec3::from_array(off);
+                    // the stone: mostly the big block's, sometimes its own (cliff.slang tone)
+                    let tone = 0.7 * u01(pcg3d([of, 0, 0x7a])[0]) + 0.3 * own[2];
                     out.push(Rock {
                         mid: (m * 512.0).round().as_ivec3(),
                         half: (half - DVec3::from_array(g) * 0.5).as_vec3(),
-                        seed: c.h[0],
+                        seed: c.h[0] & !7 | (tone * 6.999) as u32,
                         n: here.n.as_vec3(),
                         s: here.s as f32,
                         rise: rise as f32,
+                        cut: w.as_vec3(),
+                        cut_at: at as f32,
                         level: l as u8 - 1,
                     });
                 }
@@ -408,6 +447,7 @@ impl Cliffs {
                         gap: [[xs[a].1, xs[a + 1].1], [ys[b].1, ys[b + 1].1], [zs[k].1, zs[k + 1].1]],
                         h,
                         jump: c.jump + JUMP[l] * (u01(pcg3d([h[0], h[1], 0x77])[0]) - 0.5),
+                        face: c.face,
                     });
                 }
             }
