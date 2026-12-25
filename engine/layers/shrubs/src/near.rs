@@ -13,7 +13,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, DVec4, Vec3};
 use stw_ecology::{CommunityField, field::W_WATER};
-use stw_planet_shape::{ecef_to_geodetic, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
+use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
@@ -28,7 +28,7 @@ pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surfac
 const LEAVES: u32 = 6000;
 const LEVELS: usize = 8;
 /// Leaves drawn per squared pixel of crown height.
-const LEAVES_PER_PX2: f64 = 0.35;
+const LEAVES_PER_PX2: f64 = 0.2;
 const MAX_NEAR: usize = 1 << 15;
 /// Crowns this near the camera also cast into the trees' sun depth map, with this many leaves.
 const CASTER_M: [f32; 2] = [60.0, 45.0];
@@ -41,7 +41,6 @@ pub const SUN_PASS: &str = "shrubs.near_sun";
 const REPLACE_M: f64 = 24.0;
 /// A background placement is applied this many frames after it starts (rule 3).
 const APPLY_AFTER_FRAMES: u64 = 8;
-const RASTER_M: f64 = 2.0;
 
 pub type HeightFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
 
@@ -60,6 +59,8 @@ pub struct NearShrub {
     pub drawn: f32,
     /// How closed the canopy around the crown is (0 to 1).
     pub closed: f32,
+    /// Rise of the ground per metre east and north.
+    pub slope: [f32; 2],
 }
 
 #[repr(C)]
@@ -121,48 +122,61 @@ fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
     })
 }
 
+/// Terrain positions at the nodes of the cube-sphere's level-22 grid (about 2 m) around a point.
+/// The nodes belong to the planet, not to the call, so two placements agree bit for bit where
+/// they overlap and a crown never flips because the camera moved.
 struct Raster {
-    o: DVec3,
-    e: DVec3,
-    n: DVec3,
-    half: f64,
-    k: usize,
+    face: u8,
+    i0: i64,
+    j0: i64,
+    ni: i64,
+    nj: i64,
     pos: Vec<DVec3>,
+}
+
+const RASTER_LEVEL: u8 = 22;
+
+fn up_of(p: DVec3) -> DVec3 {
+    let (lat, lon, _) = ecef_to_geodetic(p);
+    normal_from_geodetic(lat, lon)
 }
 
 impl Raster {
     fn build(height: &HeightFn, c: DVec3, half: f64) -> Self {
-        let (lat, lon, _) = ecef_to_geodetic(c);
-        let up = normal_from_geodetic(lat, lon);
-        let e = DVec3::Z.cross(up).normalize();
-        let n = up.cross(e);
-        let o = geodetic_to_ecef(lat, lon, 0.0);
-        let k = (2.0 * half / RASTER_M).ceil() as usize + 1;
-        let (rm, rn) = (6_371_000.0, 6_386_000.0 * lat.cos());
-        let mut pos = Vec::with_capacity(k * k);
-        for j in 0..k {
-            for i in 0..k {
-                let (x, y) = (-half + i as f64 * RASTER_M, -half + j as f64 * RASTER_M);
-                let (la, lo) = (lat + y / rm, lon + x / rn);
-                pos.push(geodetic_to_ecef(la, lo, height(la.to_degrees(), lo.to_degrees())));
-            }
-        }
-        Raster { o, e, n, half, k, pos }
+        let (key, _) = normal_to_key(up_of(c), RASTER_LEVEL);
+        let (ci, cj) = (key.i as i64, key.j as i64);
+        let last = 1i64 << RASTER_LEVEL;
+        let node = |i: i64, j: i64| {
+            let shift = 32 - RASTER_LEVEL;
+            let (lat, lon) = geodetic_from_normal(finest_to_normal(key.face, (i as u64) << shift, (j as u64) << shift));
+            geodetic_to_ecef(lat, lon, height(lat.to_degrees(), lon.to_degrees()))
+        };
+        // node spacing here (the grid is finest at the face corners), then the reach in cells
+        let surf = |i: i64, j: i64| {
+            let shift = 32 - RASTER_LEVEL;
+            let (lat, lon) = geodetic_from_normal(finest_to_normal(key.face, (i as u64) << shift, (j as u64) << shift));
+            geodetic_to_ecef(lat, lon, 0.0)
+        };
+        let (di, dj) = ((surf(ci + 1, cj) - surf(ci, cj)).length(), (surf(ci, cj + 1) - surf(ci, cj)).length());
+        let (hi, hj) = ((1.3 * half / di).ceil() as i64, (1.3 * half / dj).ceil() as i64);
+        let (i0, j0) = ((ci - hi).max(0), (cj - hj).max(0));
+        let (ni, nj) = ((ci + hi).min(last) - i0 + 1, (cj + hj).min(last) - j0 + 1);
+        let pos = (0..nj).flat_map(|j| (0..ni).map(move |i| (i, j))).map(|(i, j)| node(i0 + i, j0 + j)).collect();
+        Raster { face: key.face, i0, j0, ni, nj, pos }
     }
-    fn at(&self, x: f64, y: f64) -> Option<DVec3> {
-        let (gx, gy) = ((x + self.half) / RASTER_M, (y + self.half) / RASTER_M);
-        if gx < 0.0 || gy < 0.0 || gx >= (self.k - 1) as f64 || gy >= (self.k - 1) as f64 {
+
+    /// Terrain point and normal under `q` (ECEF); None outside or on another cube face.
+    fn at(&self, q: DVec3) -> Option<(DVec3, DVec3)> {
+        let (key, f) = normal_to_key(up_of(q), RASTER_LEVEL);
+        let (i, j) = (key.i as i64 - self.i0, key.j as i64 - self.j0);
+        if key.face != self.face || i < 1 || j < 1 || i + 2 >= self.ni || j + 2 >= self.nj {
             return None;
         }
-        let (i, j) = (gx as usize, gy as usize);
-        let (tx, ty) = (gx - i as f64, gy - j as f64);
-        let p = |i: usize, j: usize| self.pos[j * self.k + i];
-        Some((p(i, j) * (1.0 - tx) + p(i + 1, j) * tx) * (1.0 - ty) + (p(i, j + 1) * (1.0 - tx) + p(i + 1, j + 1) * tx) * ty)
-    }
-    fn normal(&self, x: f64, y: f64) -> Option<DVec3> {
-        let dx = self.at(x + RASTER_M, y)? - self.at(x - RASTER_M, y)?;
-        let dy = self.at(x, y + RASTER_M)? - self.at(x, y - RASTER_M)?;
-        Some(dx.cross(dy).normalize())
+        let p = |i: i64, j: i64| self.pos[(j * self.ni + i) as usize];
+        let bil = |i: i64, j: i64| (p(i, j) * (1.0 - f.x) + p(i + 1, j) * f.x) * (1.0 - f.y) + (p(i, j + 1) * (1.0 - f.x) + p(i + 1, j + 1) * f.x) * f.y;
+        let g = bil(i, j);
+        let n = (bil(i + 1, j) - bil(i - 1, j)).cross(bil(i, j + 1) - bil(i, j - 1)).normalize();
+        Some((g, if n.dot(g) < 0.0 { -n } else { n }))
     }
 }
 
@@ -174,14 +188,15 @@ impl NearPlacement {
     /// Crowns within `radius` of `centre` (ECEF): base (ECEF), up, height, radius, tint, kind,
     /// seed, fade hash, closure. Same lattice and hashes as `crowns_along`.
     pub fn place(&self, centre: DVec3, radius: f64) -> Vec<(DVec3, NearShrub, f32)> {
-        let ras = Raster::build(&self.height, centre, radius + CONCAVITY_SPACING_M as f64 + 3.0 * RASTER_M);
+        let ras = Raster::build(&self.height, centre, radius + CONCAVITY_SPACING_M as f64 + 8.0);
         let (oct, seed) = pass::seeds();
         let var_all: f32 = oct.iter().map(|o| o.1 * o.1).sum();
         let cell = CROWN_CELL_M as f64;
+        let up0 = up_of(centre);
         let mut cells = std::collections::BTreeSet::new();
         for p in &ras.pos {
-            let d = *p - ras.o;
-            if d.dot(ras.e).powi(2) + d.dot(ras.n).powi(2) > radius * radius {
+            let d = *p - centre;
+            if (d - up0 * d.dot(up0)).length_squared() > radius * radius {
                 continue;
             }
             let c = (*p / cell).floor();
@@ -196,9 +211,7 @@ impl NearPlacement {
             let hs = pcg3d([cu[0] ^ seed[0], cu[1] ^ seed[1], cu[2] ^ seed[2]]);
             let h2 = pcg3d([hs[0] ^ seed[2], hs[1] ^ seed[0], hs[2] ^ seed[1]]);
             let q = DVec3::new(c[0] as f64 + u24(h2[0]) as f64, c[1] as f64 + u24(h2[1]) as f64, c[2] as f64 + u24(h2[2]) as f64) * cell;
-            let d = q - ras.o;
-            let (x, y) = (d.dot(ras.e), d.dot(ras.n));
-            let (Some(g), Some(n)) = (ras.at(x, y), ras.normal(x, y)) else { continue };
+            let Some((g, n)) = ras.at(q) else { continue };
             if (q - g).dot(n).abs() >= 0.5 * cell {
                 continue;
             }
@@ -217,10 +230,12 @@ impl NearPlacement {
             let Some(site) = Site::of([f0, f1], w0, cv, hh as f32) else { continue };
             // terrain shift, from the raster (the shader: from vis.depth)
             let sp = CONCAVITY_SPACING_M as f64;
+            let e = DVec3::Z.cross(up).normalize();
+            let no = up.cross(e);
             let ring: Option<Vec<DVec3>> = (0..8)
                 .map(|k| {
                     let a = k as f64 * std::f64::consts::FRAC_PI_4;
-                    ras.at(x + sp * a.cos(), y + sp * a.sin())
+                    ras.at(g + (e * a.cos() + no * a.sin()) * sp).map(|r| r.0)
                 })
                 .collect();
             let Some(ring) = ring else { continue };
@@ -232,6 +247,7 @@ impl NearPlacement {
             let south = -(DVec3::Z - up * up.z).normalize();
             let ins = lat.tan() * (n - nr).dot(south);
             let tshift = (TOPO_CONCAVITY as f64 * conc).clamp(-2.0, 2.0) as f32 - TOPO_ASPECT * ins as f32;
+            let tshift = if site.sage { 0.0 } else { tshift };
             let base = q - (q - g).dot(n) * n;
             let lp = LatticePoint3::from_metres(base.to_array());
             let z: f32 = oct.iter().map(|(w, a, sd)| a * gnoise3(&lp, *w, sd).v).sum::<f32>() / GNOISE3_RMS / var_all.sqrt();
@@ -253,6 +269,7 @@ impl NearPlacement {
                     full: full.clamp(600.0, LEAVES as f32),
                     drawn: 0.0,
                     closed: if cr.sage { 0.0 } else { pp * site.c_in },
+                    slope: [e, no].map(|a| (-n.dot(a) / n.dot(up).max(0.3)) as f32),
                 },
                 near_u(h2),
             ));
@@ -302,7 +319,7 @@ impl NearShrubs {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, place: NearPlacement, sun_map: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs.near", SPIRV);
-        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32, 7 => Float32x2];
         let mk = |sun: bool| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(NEAR_PASS),
             layout: None,
@@ -511,5 +528,29 @@ mod tests {
         }
         let flat: HeightFn = Arc::new(|_, _| 2000.0);
         assert!(!ground_within(&flat, camera(1.4 * reach), reach));
+    }
+
+    /// Two placements started from different centres see the same ground, bit for bit.
+    #[test]
+    fn overlapping_rasters_agree() {
+        let height: HeightFn = Arc::new(|lat, lon| 1500.0 + 40.0 * (lat * 9000.0).sin() + 25.0 * (lon * 7000.0).cos());
+        let c = geodetic_to_ecef(40.67f64.to_radians(), (-111.79f64).to_radians(), 1500.0);
+        let up = up_of(c);
+        let e = DVec3::Z.cross(up).normalize();
+        let n = up.cross(e);
+        let (a, b) = (Raster::build(&height, c, 80.0), Raster::build(&height, c + e * 31.7 - n * 17.3, 80.0));
+        let mut seen = 0;
+        for k in 0..2000u32 {
+            let h = pcg3d([k, 1, 2]).map(|x| x as f64 / u32::MAX as f64 - 0.5);
+            let q = c + e * h[0] * 100.0 + n * h[1] * 100.0 + up * h[2] * 4.0;
+            if let (Some(x), Some(y)) = (a.at(q), b.at(q)) {
+                assert_eq!(x, y);
+                assert!(x.1.dot(up) > 0.0);
+                let (lat, lon, h) = ecef_to_geodetic(x.0);
+                assert!((h - height(lat.to_degrees(), lon.to_degrees())).abs() < 0.5);
+                seen += 1;
+            }
+        }
+        assert!(seen > 1500, "{seen}");
     }
 }

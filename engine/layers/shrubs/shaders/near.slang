@@ -25,7 +25,7 @@ struct VOut
     float2 uv : UV;                        // x across (-1 to 1), y along (0 to 1)
     nointerpolation float3 refl : REFL;
     nointerpolation float3 trans : TRANS;
-    nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain, 2 round twig, 3 snow), resolved
+    nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain, 2 scaly bark, 4 round twig, 5 snow pad), resolved
 };
 
 static const float TAU = 6.2831853;
@@ -44,7 +44,7 @@ float3 sphere(float2 h)
 
 // Foliage lobe k of a crown in the unit crown box (xy radius 1, z 0 ground to 1 top): centre
 // and radius. Lobes sit in golden-angle order around the axis, higher near it.
-float4 lobe(uint seed, uint k, uint n, uint kind)
+float4 lobe(uint seed, uint k, uint n, uint kind, float closed)
 {
     float3 h = rnd3(seed, 77u + k);
     float f = (float(k) + 0.5) / float(n);
@@ -52,8 +52,9 @@ float4 lobe(uint seed, uint k, uint n, uint kind)
     float a = 2.399963 * float(k) + TAU * rnd3(seed, 3u).x + 0.8 * (h.x - 0.5);
     float top = sqrt(max(1.0 - r * r * 0.95, 0.05));
     float R = kind == 0u ? 0.34 + 0.12 * h.y : 0.26 + 0.12 * h.y;
-    // foliage reaches the ground at the rim (thicket mantle, sagebrush mounds)
-    float z = kind == 0u ? lerp(0.16, 0.80, top) * (0.75 + 0.45 * h.z) : lerp(0.06, 0.70, top) * (0.75 + 0.45 * h.z);
+    // foliage reaches the ground at a thicket's rim; inside a clone the lowest 40% is bare stems
+    // (6,947 measured Gambel oak stems, docs/research/crown-allometry.md, scout-crowns)
+    float z = kind == 0u ? lerp(lerp(0.16, 0.46, closed), 0.80, top) * (0.75 + 0.45 * h.z) : lerp(0.06, 0.70, top) * (0.75 + 0.45 * h.z);
     return float4(r * cos(a), r * sin(a), min(z, 0.86), R);
 }
 
@@ -70,7 +71,8 @@ float2 leaf_lod(float rank, float k, float full)
 VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
              [[vk::location(2)]] float4 tint, [[vk::location(3)]] uint seed,
-             [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed)
+             [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed,
+             [[vk::location(7)]] float2 slope)
 {
     VOut o;
     uint e = vid / 6u;
@@ -82,7 +84,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float3 ex = normalize(cross(float3(0.0, 0.0, 1.0), up));
     float3 ey = cross(up, ex);
     uint lobes = kind == 0u ? 11u : 17u;
-    uint stems = 2u * lobes;
+    uint segs = kind == 0u ? 4u : 2u; // oak ramets are crooked
+    uint stems = segs * lobes;
     float3 h1 = rnd3(seed + e, 11u), h2 = rnd3(seed + e, 12u), h3 = rnd3(seed + e, 13u);
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float3 sun = float3(dot(F.sun.xyz, ex), dot(F.sun.xyz, ey), dot(F.sun.xyz, up)); // crown frame
@@ -97,23 +100,32 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     o.light = float4(1.0, 1.0, 1.0, resolved);
     if (e < stems)
         o.light.xy = float2(lerp(0.9, 0.35 * lerp(1.0, 0.45, closed), smoothstep(45.0, 60.0, length(pos_h.xyz))), 0.45 * lerp(1.0, 0.45, closed)); // under the leaves
+    if (e < stems && kind == 0u && F.winter.x > 0.5)
+        o.light.xy = float2(1.0, 0.85); // no leaves above them
     if (e < stems)
     {
-        // stems: root, bend, lobe centre; strips that face the camera
-        uint k = e / 2u;
-        bool upper = (e & 1u) == 1u;
-        float4 lb = lobe(seed, k, lobes, kind);
+        // stems from the root over a shared bend to each lobe's centre; strips that face the
+        // camera. Oak and maple: the lobes' boughs leave four shared, crooked ramets at the bend.
+        uint k = e / segs, j = e % segs, half_n = segs / 2u;
+        float4 lb = lobe(seed, k, lobes, kind, closed);
         float3 tip = float3(lb.xy * r, lb.z * h);
-        // oak and maple: the lobes' boughs leave three shared trunks at the bend
-        uint tk = kind == 0u ? k % 3u : k;
-        float3 tl = lobe(seed, tk, lobes, kind).xyz * float3(r, r, h);
-        float3 root = float3(tl.xy * 0.18, -0.12);
-        // both halves share the bend: its jitter comes from the lobe, not the element
+        uint tk = kind == 0u ? k % 4u : k;
+        float3 tl = lobe(seed, tk, lobes, kind, closed).xyz * float3(r, r, h);
+        float3 root = float3(tl.xy * (kind == 0u ? 0.45 : 0.18), -0.12);
         float3 hk = rnd3(seed + tk, 21u);
         float3 mid = lerp(root, float3(tl.xy, max(tl.z, 0.5 * h)), 0.5) + float3((hk.xy - 0.5) * 0.2 * r, 0.06 * h) - float3(tl.xy * 0.14, 0.0);
-        float3 a = upper ? mid : root, b = upper ? tip : mid;
-        float w0 = (kind == 0u ? 0.0055 : 0.0060) * h * (0.6 + 0.8 * hk.z);
-        float wa = upper ? 0.7 * w0 : w0, wb = upper ? 0.35 * w0 : 0.7 * w0;
+        float3 a = j <= half_n ? lerp(root, mid, float(j) / float(half_n)) : lerp(mid, tip, float(j - half_n) / float(half_n));
+        float3 b = j + 1u <= half_n ? lerp(root, mid, float(j + 1u) / float(half_n)) : lerp(mid, tip, float(j + 1u - half_n) / float(half_n));
+        if (kind == 0u)
+        {
+            // crooks at the inner nodes, from the trunk's hash up to the bend and the bough's above it
+            float3 ja = rnd3(seed + (j <= 2u ? tk : k), 31u + j), jb = rnd3(seed + (j + 1u <= 2u ? tk : k), 32u + j);
+            a.xy += (ja.xy - 0.5) * (j == 0u ? 0.0 : 0.10 * h);
+            b.xy += (jb.xy - 0.5) * (j == 3u ? 0.0 : 0.10 * h);
+        }
+        float w0 = (kind == 0u ? 0.0105 : 0.0060) * h * (0.6 + 0.8 * hk.z);
+        float wa = w0 * (j < half_n ? 1.0 - 0.3 * float(j) / float(half_n) : lerp(0.55, 0.2, float(j - half_n) / float(half_n)));
+        float wb = w0 * (j < half_n ? 1.0 - 0.3 * float(j + 1u) / float(half_n) : lerp(0.55, 0.2, float(j + 1u - half_n) / float(half_n)));
         bool end = corner >= 2u;
         float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
         float3 ax = normalize(b - a);
@@ -122,16 +134,16 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         n = normalize(cross(across, ax) + 0.0001);
         n = dot(n, eye - a) < 0.0 ? -n : n;
         n = normalize(n + across * sd * 0.8);
-        o.refl = (kind == 0u ? float3(0.085, 0.077, 0.066) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
+        o.refl = (kind == 0u ? float3(0.145, 0.133, 0.117) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
         o.trans = float3(0.0, 0.0, 0.0);
-        o.uv = float2(sd, end ? 1.0 : 0.0);
-        o.light.z = 1.0;
-        gone = float(k) >= drawn * 0.05 || (!upper && tk != k);
+        o.uv = float2(sd, end ? b.z : a.z); // y: metres up the stem
+        o.light.z = kind == 0u ? 2.0 : 1.0;  // 2: scaly bark
+        gone = float(k) >= drawn * 0.05 || (j < half_n && tk != k);
     }
     else
     {
         uint k = uint(h1.x * float(lobes)) % lobes;
-        float4 lb = lobe(seed, k, lobes, kind);
+        float4 lb = lobe(seed, k, lobes, kind, closed);
         float3 u = sphere(h1.yz);
         if (u.z < -0.35 && h2.x < 0.6)
             u.z = -u.z; // light comes from above: thin undersides
@@ -224,13 +236,14 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             float share = frac(h3.z * 17.0);
             float pxm = max(length(pos_h.xyz), 0.5) * F.sun.w;
             float want = caster ? 0.02 / TWIG_M : max(1.0, TWIG_MIN_PX * pxm / TWIG_M);
-            gone = gone || share > 0.30;
+            want = clamp(want, 1.0, 40.0);
+            gone = gone || share > 0.30 * min(lod.y / want, 1.0);
             float3 dir = normalize(0.75 * outw + 0.85 * rv + float3(0.0, 0.0, 0.45));
             float L = lerp(0.14, 0.42, h2.y) * clamp(h / 2.5, 0.5, 1.3);
             float3 foot = p - dir * (0.6 * L);
             float3 across2 = normalize(cross(dir, normalize(eye - foot)) + 1e-5);
             across2 *= across2.z < 0.0 ? -1.0 : 1.0;
-            float w0 = TWIG_M * max(sqrt(lod.y) * lod.x, 1.0) * clamp(want, 1.0, 12.0) * lerp(1.0, 0.55, saturate(sqrt(lod.y) - 1.0));
+            float w0 = TWIG_M * lod.x * max(lod.y, want); // the same total width at any distance
             float held = saturate(1.4 * F.winter.z * (1.0 - 0.85 * F.winter.w) - 0.8 * h1.x * h2.y - 0.25 * h3.z);
             float ws = 1.8 * w0 * held * saturate(1.0 - 1.1 * dir.z * dir.z);
             float2 kt = float2((corner == 1u || corner == 2u) ? 1.0 : -1.0, corner >= 2u ? 1.0 : 0.0);
@@ -239,7 +252,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             o.uv = float2(kt.x, 1.0 - 2.0 * ws / max(w0 + ws, 1e-6));
             o.refl = float3(0.150, 0.125, 0.105) * (0.7 + 0.6 * h2.z) * (0.85 + 0.15 * tint.r);
             o.trans = float3(0.0);
-            o.light = float4(lerp(1.0, clear, 0.25), lerp(o.light.y, 1.0, 0.65), 2.0, 1.0);
+            o.light = float4(lerp(1.0, clear, 0.25), lerp(o.light.y, 1.0, 0.65), 4.0, 1.0);
         }
         else if (kind != 0u && F.winter.z > 0.0)
         {
@@ -251,7 +264,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             {
                 o.refl = float3(0.93, 0.95, 0.96);
                 o.trans = float3(0.0);
-                o.light = float4(max(o.light.x, 0.8 * clear), max(o.light.y, 0.7), 3.0, resolved);
+                o.light = float4(max(o.light.x, 0.8 * clear), max(o.light.y, 0.7), 5.0, resolved);
                 n = normalize(float3(0.35 * u.xy, 1.0) + 0.5 * sphere(h2.yz));
                 p += float3(0.0, 0.0, 0.015) + (p - (float3(q.xy * r, q.z * h))) * 0.6;
             }
@@ -259,6 +272,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     }
     if (caster && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
+    p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * (p.z - F.winter.y);
     float hz = max(p.z, 0.0);
     w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
@@ -266,6 +280,17 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     o.wp = w;
     o.n = ex * n.x + ey * n.y + up * n.z;
     return o;
+}
+
+// Value noise in [0, 1] over the bark's plane (x across, y along).
+float bark_noise(float2 q)
+{
+    float2 c = floor(q), f = q - c;
+    f = f * f * (3.0 - 2.0 * f);
+    uint2 u = uint2(int2(c) + 4096);
+    float a = lerp(rnd3(u.x, u.y).x, rnd3(u.x + 1u, u.y).x, f.x);
+    float b = lerp(rnd3(u.x, u.y + 1u).x, rnd3(u.x + 1u, u.y + 1u).x, f.x);
+    return lerp(a, b, f.y);
 }
 
 [shader("fragment")]
@@ -283,10 +308,10 @@ float4 near_fs(VOut i) : SV_Target0
     float3 v = -normalize(i.wp);
     float3 n = normalize(i.n);
     float3 l = F.sun.xyz;
-    if (i.light.z > 1.5)
+    if (i.light.z > 3.5)
     {
         // Round bare shoot with snow on its upper side (uv.y: where the snow starts), or a pad.
-        bool pad = i.light.z > 2.5;
+        bool pad = i.light.z > 4.5;
         float x = pad ? 0.0 : i.uv.x;
         float3 f = normalize(v - n * dot(v, n));
         float3 nr = pad ? n : normalize(f * sqrt(saturate(1.0 - 0.9 * x * x)) + n * (0.95 * x));
@@ -303,6 +328,15 @@ float4 near_fs(VOut i) : SV_Target0
     float rib = i.light.z < 0.5 ? i.light.w * (1.0 - smoothstep(0.03, 0.12, abs(i.uv.x))) : 0.0;
     float3 refl = i.refl * (1.0 + 0.35 * rib);
     float3 trans = i.trans * (1.0 - 0.5 * rib);
+    if (i.light.z > 1.5)
+    {
+        // long uneven ridges with dark furrows between them, prefiltered to their mean
+        float2 q = float2(i.uv.x * 3.2, i.uv.y * 9.0);
+        q.x += 0.9 * bark_noise(q * float2(0.4, 1.7) + 31.0);
+        float ridge = 0.65 * bark_noise(q) + 0.35 * bark_noise(q * float2(2.3, 3.1) + 11.0);
+        float near_k = saturate(1.5 - 1.2 * fwidth(q.x));
+        refl *= lerp(0.80, 0.35 + 0.95 * smoothstep(0.25, 0.7, ridge), near_k);
+    }
     float3 hv = normalize(l + v);
     float nh = saturate(dot(n, hv));
     float spec = 0.045 * pow(nh, 18.0) * saturate(nl) * (i.light.z < 0.5 ? 1.0 : 0.35);

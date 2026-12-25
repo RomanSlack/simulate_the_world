@@ -24,6 +24,7 @@
 
 static const uint MAX_OCT = 8u;
 static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
+static const float FLOOR_M = 1480.0;                 // src/lib.rs FLOOR_M
 static const float ZONE_CLOSE = 0.8;                 // src/lib.rs ZONE_CLOSE
 static const float SAGE_COVER = 0.16;                // src/lib.rs SAGE_COVER
 static const float SAGE_OCC = 0.62;                  // src/lib.rs SAGE_OCC
@@ -31,7 +32,7 @@ static const float SAGE_H_M = 0.85;                  // src/lib.rs SAGE_H_M
 static const float2 NEAR_FADE_M = float2(160.0, 110.0); // src/lib.rs NEAR_FADE_M
 static const float2 SAGE_FADE_M = float2(90.0, 60.0);   // src/lib.rs SAGE_FADE_M
 static const float2 SAGE_END_M = float2(120.0, 150.0);  // the steppe's sagebrush fades in over the same span
-static const float3 SAGE_HUE = float3(0.093, 0.084, 0.055); // whole sagebrush crowns from above (optics lane, 190 crowns), slightly greener for June
+static const float3 SAGE_HUE = float3(0.112, 0.112, 0.080); // between whole crowns from above in summer (0.093, 0.078, 0.049, optics lane) and the leaves the near crowns show
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
 static const float E2 = 0.00669437999014;
@@ -417,7 +418,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             float lum = (0.80 + 0.40 * float(cl.z >> 8u) * (1.0 / 16777216.0)) * (0.86 + 0.28 * float((hs.y >> 10u) & 1023u) / 1023.0);
                             h.tint = lum * float3(0.90 + 0.20 * tone, 0.98 + 0.04 * tone, 1.04 - 0.10 * tone);
                             if (sage) // one in four is rabbitbrush
-                                h.tint = (hs.y >> 30u) == 0u ? lum * float3(0.80, 1.05, 0.62) : float3(lum, lum, lum);
+                                h.tint = (hs.y >> 30u) == 0u ? lum * float3(0.80, 0.93, 0.70) : float3(lum, lum, lum);
                             h.hk = hk;
                         }
                     }
@@ -475,14 +476,14 @@ float4 leaf_relief(LatticePoint3 lp, float foot)
     {
         uint w = 8u - o;
         float lam = exp2(float(w) - 8.0);
-        float mk = saturate((lam / foot - 2.0) * 0.5);
+        float mk = saturate(lam / foot - 2.0); // full from 3 px a wavelength, gone at 2 (ADR 0010)
         if (mk > 0.0)
         {
             OctaveSeed3 os;
             os.s = F.oct[0].xyz + (o + 1u) * 0x9e3779b9u;
             os.off = F.off[0].xyz;
             float4 gn = gnoise3(lp, w, os);
-            g += mk * (1.0 - 0.12 * float(o)) * float4(gn.yzw * 256.0 * lam, gn.x);
+            g += mk * (0.85 + 0.12 * float(o)) * float4(gn.yzw * 256.0 * lam, gn.x);
         }
     }
     return g;
@@ -574,7 +575,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // Foothill zone (ADR 0095): below about 2,300 m the 0.5 to 6 m canopy is oak, maple and
             // chokecherry in every community (vv014, whose BpS there is mixed conifer), and it
             // closes further than the 2013 flight measured.
-            float zone = (1.0 - smoothstep(ZONE_M.x, ZONE_M.y, hh)) * saturate(cov.w);
+            float zone = (1.0 - smoothstep(ZONE_M.x, ZONE_M.y, hh)) * lerp(thicket, 1.0, saturate(cov.w)); // without lidar: the thicket communities
             float tall = max(thk, zone);
             float s_lidar = min(cv.r + cv.g * tall + cv.b * thk, 1.0);
             s_lidar = 1.0 - pow(1.0 - min(s_lidar, 0.98), 1.0 + ZONE_CLOSE * zone);
@@ -582,6 +583,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // sagebrush classes are potential vegetation, and on the valley floor that is the
             // city (trees-conifer-0023's lesson); sage there waits for measured cover (shrubs-0007).
             float s_eco = w0 * f0.y * f0.x + (1.0 - w0) * f1.y * f1.x;
+            s_eco = 1.0 - pow(1.0 - min(s_eco, 0.98), 1.0 + ZONE_CLOSE * zone);
             float vw = saturate(cv.w);
             // the lidar measures every shrub; ecology only the shrub communities
             float s = lerp(s_eco, s_lidar, vw);
@@ -603,7 +605,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // Open sagebrush and rabbitbrush where the community holds it and the lidar box (a
             // city in 2013) has less: scattered single plants, the ground between them untouched.
             float sg = w0 * step(2.5, f0.z) + (1.0 - w0) * step(2.5, f1.z);
-            bool sagey = s < SAGE_COVER * sg;
+            bool sagey = s < SAGE_COVER * sg || (sg > 0.5 && hh < FLOOR_M); // the floor's lidar canopy is street trees
             if (sagey)
             {
                 s = SAGE_COVER;
@@ -689,7 +691,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     Patch pa;
                     pa.zn = 0.0;
                     pa.gzn = float3(0.0, 0.0, 0.0);
-                    pa.zt = occ_mean < 0.999 ? zt0 - tshift : -10.0;
+                    pa.zt = occ_mean < 0.999 ? zt0 - (sagey ? 0.0 : tshift) : -10.0; // steppe has no thicket shift: near.rs and this agree exactly
                     pa.spread = 1.0;
                     float3 u3 = p * 256.0 + F.cam_frac.xyz;
                     float3 ui = floor(u3);
@@ -718,8 +720,14 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float3 lumw = float3(0.2126, 0.7152, 0.0722);
                     // solved in luminance: per channel, a small mismatch of A_c became a hue (pink ground)
                     float y_alb = max(dot(alb, lumw), 1e-4);
-                    a_gap = s < 0.999 ? alb * clamp((y_alb - s * dot(A_c, lumw)) / ((1.0 - s) * k_ref * y_alb), F.limits.x, F.limits.y) : alb;
+                    a_gap = s < 0.999 ? alb * clamp((y_alb - s * dot(A_c, lumw)) / ((1.0 - s) * k_ref * y_alb), F.limits.x, lerp(F.limits.y, 1.1, zone)) : alb;
                     a_gap.g = max(a_gap.g, 0.78 * a_gap.r); // litter and cured grass, not bare red rock
+                    if (!sagey)
+                    {
+                        // the gaps inside a thicket hold oak and maple litter: its hue at the ground's level
+                        float3 litter = float3(0.150, 0.108, 0.066);
+                        a_gap = lerp(a_gap, litter * (dot(a_gap, lumw) / dot(litter, lumw)), 0.65 * occ);
+                    }
                     float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
                     a_can = sagey ? hue_c : hue_c * clamp(y_can / dot(A_c, lumw), 0.7, lerp(1.6, 1.1, zone)); // the albedo reads closed thickets 24 to 39% too bright (NEON, README log)
 
@@ -805,7 +813,13 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         hv.tint = float3(1.0, 1.0, 1.0);
                         hv.hk = hbar;
                         if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : NEAR_FADE_M.y) - 3.0)
-                            hv = crowns_along(lp.p, lp.sub, p, p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
+                        {
+                            // foliage has no clean outline: bend the ray's foot by the leaf relief (to about 0.3 m)
+                            float3 rag = leaf_relief(lp, foot).xyz;
+                            rag -= n * dot(rag, n);
+                            float3 foot_p = p + rag * (sagey ? 0.05 : 0.14);
+                            hv = crowns_along(lp.p, lp.sub, p, foot_p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
+                        }
                         float3 dsun = -l + shear * ndl;
                         float3 Le;
                         if (hv.hit > 0.5)
@@ -823,14 +837,16 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
-                            float3 nc = normalize(hv.nrm - 0.42 * gt);
-                            float cav = clamp(1.0 + 0.6 * lr.w, 0.45, 1.4);
+                            float3 nc = normalize(hv.nrm - 0.55 * gt);
+                            float cav = clamp(1.0 + 0.75 * lr.w, 0.4, 1.55);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
                             float ao = lerp(1.0, lerp(0.62, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
                             shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
                             Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y));
+                            // light that already met leaves reaches the shaded ones: a thicket's darks are 0.3 of its mean
+                            Le += a_can * hv.tint * F.sun_w.rgb * vis * (0.16 * (1.0 - lit) * ao);
                             if (load > .0)
                             {
                                 float3 east = normalize(float3(-up.y, up.x, 0.0));
