@@ -134,9 +134,9 @@ fn erf(x: f32) -> f32 {
     (1.0 - 1.0 / (p * p * p * p)).copysign(x)
 }
 
-/// Creep since a riser at this height over the river was cut, m2: 1.1 m2 per thousand years (Hanks 1984)
-/// times an age that grows with height (estimate), at most that of the Bonneville shore.
-fn riser_kt(step: f32) -> f32 { (3.0 + 3.0 * step).min(16.0) }
+/// Creep since a riser at this height over the river was cut, m2: from the lower to the upper quartile of
+/// scarps 1 to 2 m high on the Bear River (11 to 34, middle 18). That it grows with height is an estimate.
+fn riser_kt(step: f32) -> f32 { (11.0 + 3.0 * step).min(34.0) }
 
 /// What the riser flight adds to an even slope: treads flatter, risers steeper, nothing at mid-tread.
 fn risers(s: &Site) -> f32 {
@@ -300,7 +300,7 @@ mod tests {
     }
     #[test]
     fn risers_have_the_angle_of_their_age() {
-        // Along a 5 degree slope: the steepest place of step k against H / (2 sqrt(pi kt)) plus nothing else.
+        // Along a 5 degree slope: the steepest place of step k against H / (2 sqrt(pi kt)), stretched to join.
         let g = 0.0875f32;
         let z = |x: f32| { let mut s = at(0.0, 0.0); s.grad = [g, 0.0]; s.above_channel = 3.0 + g * x; s.above_channel + risers(&s) };
         for step in [2.0f32, 4.0, 6.0] {
@@ -320,7 +320,45 @@ mod tests {
         assert_eq!(weight(&Site { grad: [0.4, 0.0], ..s }), 0.0);
         assert_eq!(weight(&s), 1.0);
     }
-    /// `DUMP=file`: 512 x 512 m at 1 m of raw, then of relief, f32, for the hillshade and the cell means.
+    /// A sine-generated river 256 m from the left edge, read as `WetField::at` reads it: 4 m texels, bilinear.
+    fn wet() -> impl Fn(f64, f64) -> River {
+        let (mut x, mut y) = (0.0f32, 0.0f32);
+        let course: Vec<[f32; 3]> = (0..400).map(|k| {
+            let a = k as f32 * 3.0 * std::f32::consts::TAU / 380.0;
+            let t = 1.5 * a.sin();
+            (x, y) = (x + 3.0 * t.sin(), y + 3.0 * t.cos());
+            [x + 256.0 - 60.0, y - 60.0, -1.5 * a.cos() * std::f32::consts::TAU / 380.0 * 11.0]
+        }).collect();
+        let near = move |x: f32, y: f32| {
+            let (k, d) = course.iter().enumerate().map(|(k, c)| (k, (c[0] - x).hypot(c[1] - y))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            let k = k.clamp(1, course.len() - 2);
+            let t = [course[k + 1][0] - course[k - 1][0], course[k + 1][1] - course[k - 1][1]];
+            let left = t[0] * (y - course[k][1]) - t[1] * (x - course[k][0]) > 0.0;
+            // The bank law of `wetland::field::evaluate`, without its bites.
+            let bend = if left { -course[k][2] } else { course[k][2] };
+            let bar = 9.0 + 95.0 * (-bend).clamp(0.0, 0.3);
+            [d - 11.0, bar + (2.5 - bar) * smooth(-0.14, 0.03, bend)]
+        };
+        let field: Vec<[f32; 2]> = (0..130 * 130).map(|c| near((c % 130) as f32 * 4.0, (c / 130) as f32 * 4.0)).collect();
+        move |x, y| {
+            let (i, j) = ((x / 4.0) as usize, (y / 4.0) as usize);
+            let (u, v) = ((x / 4.0).fract() as f32, (y / 4.0).fract() as f32);
+            let f = |k: usize| { let g = |i: usize, j: usize| field[j * 130 + i][k];
+                (g(i, j) * (1.0 - u) + g(i + 1, j) * u) * (1.0 - v) + (g(i, j + 1) * (1.0 - u) + g(i + 1, j + 1) * u) * v };
+            River { sd: f(0), run: f(1), still: 300.0 }
+        }
+    }
+    #[test]
+    fn no_steps_beside_the_river() {
+        let w = wet();
+        for l in 0..20 { let mut last = f32::NAN; for k in 0..10_000 {
+            let (x, y) = (f64::from(k) * 0.05, f64::from(l) * 25.0 + 3.0);
+            let h = raw_by_river(&at(x, y), w(x, y), SEED);
+            assert!(last.is_nan() || (h - last).abs() < 0.036, "{x} {y}: {last} to {h}");
+            last = h;
+        } }
+    }
+    /// `DUMP=file`: 512 x 512 m at 1 m of raw, of relief and of `raw_by_river`, f32, for the hillshade and the cell means.
     #[test]
     fn dump() {
         let Ok(p) = std::env::var("DUMP") else { return };
@@ -330,6 +368,8 @@ mod tests {
         let o = |h: &[f32]| stats::octaves(&residual(h, 512), 512);
         println!("octaves raw {:.4?}\n    relief {:.4?}", &o(&h)[..5], &o(&relief_grid(0.0, 0.0, 512))[..5]);
         h.extend(relief_grid(0.0, 0.0, 512));
+        let w = wet();
+        h.extend(grid(0.0, 0.0, 512, |x, y| if w(x, y).sd < 0.0 { -1.0 } else { raw_by_river(&at(x, y), w(x, y), SEED) }));
         std::fs::write(p, h.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
     }
 }

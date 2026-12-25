@@ -27,7 +27,13 @@ Numbers are of the residual after the bilinear surface through the 32 m block me
 | 495120 4596900 96 | test | 0.7 / 1.9 / 7.4 | 1.7 2.2 2.8 3.3 3.6 | 13, 0.07 |
 | 490560 4597560 128 (level field, noise floor) | fit | 0.8 / 1.4 / 2.2 | 1.3 1.0 0.8 0.8 0.8 | |
 
-Old scarps on the plain (fit, 62 profiles fitted with an error function): 0.25 to 0.5 m high, kappa t 0.4 / 1.2 / 1.6 m2 (quartiles); 0.5 to 0.9 m high, 0.9 / 2.2 / 5.2 m2. At 1.1 m2 per thousand years that is about 0.4 to 5 thousand years (derived). The same measurement in the test square did not finish.
+Old scarps on the plain, profiles across the bank fitted with an error function (straight for 8 m along the bank, at least 14 m from water, up to 420 to 500 peaks per area). The fit cannot tell a scarp smoothed by creep from a bank that was gentle from the start, so kappa t is an upper limit of age.
+
+| Area | Split | Height (m) | Profiles | kappa t, quartiles (m2) | Steepest slope (deg) |
+|---|---|---|---|---|---|
+| 495/4597 | fit | 0.25 to 0.5 / 0.5 to 1 / 1 to 2 | 48 / 67 / 14 | 1.1 2.2 3.5 / 3.5 4.4 9.0 / 11 18 34 | 4.2 / 4.8 / 4.7 |
+| 495/4596 | test | same | 19 / 70 / 35 | 0.7 1.4 3.1 / 0.7 1.7 4.4 / 2.5 7.1 21 | 6.0 / 9.6 / 6.7 |
+| 492/4596 + 491/4597 | test | same | 17 / 36 / 10 | 1.4 2.8 3.5 / 2.8 4.0 9.0 / 10 16 35 | 3.7 / 5.9 / 5.2 |
 
 ## Laws and where they come from
 | Law | Value used | Source |
@@ -36,7 +42,8 @@ Old scarps on the plain (fit, 62 profiles fitted with an error function): 0.25 t
 | Bend radius over width, mode 2 to 3 | 1.6 to 4.6, most 2 to 3 | Williams 1986, abstract read ([USGS](https://www.usgs.gov/publications/river-meanders-and-channel-size)) |
 | Bend wavelength 10 to 14 widths | already in ADR 0114's planform | not repeated here |
 | Scarps smooth as by diffusion, 1.1 m2 per thousand years for the Bonneville shore scarps | riser angle = H / (2 sqrt(pi kappa t)); scrolls fade by exp(-kappa t k^2) | Hanks, Bucknam, Lajoie and Wallace 1984, abstract read ([USGS](https://www.usgs.gov/publications/modification-wave-cut-and-faulting-controlled-landforms)) |
-| Height of a terrace step 1.5 m, age against height above the river | estimate | taller risers are in the survey; no terrace flight of the Jordan was measured |
+| Creep of a terrace riser, kappa t 11 to 34 m2, middle 18 | taken from the fit square before the test squares were seen; these gave 7 and 16 for the middle | measured |
+| Height of a terrace step 1.5 m; that creep grows with height above the river | estimate | taller risers are in the survey; no terrace flight of the Jordan was measured |
 | Depth of a filled channel 0.3 to 0.8 m when young, levee 35% of it | estimate, checked only through the octaves | |
 
 ## Tried
@@ -50,6 +57,8 @@ Each line is one version, looked at as a hillshade beside the lidar (pictures `f
 7. Kept. Lattice of 128 m to about 175 m, turned per age: bend radius from 1.2 to 1.7 widths.
 8. Reverted. More and deeper open channels passed every number, but read as a second river. Reverted: silt swells from the 16 m noise, they add at 8 m and not at 16 m.
 
+9. Kept. Terrace risers: kappa t from 3 to 16 (guessed ages times 1.1 m2 per thousand years) to 11 to 34 (measured). They were too steep, 9 to 14 degrees instead of 4 to 7.
+
 ## Result against the 41 riverside windows (median window, ratio ours to lidar)
 Slope q10 to q99: 1.21, 1.18, 1.09, 1.02, 0.92, 0.69. Octaves 1, 2, 4, 8 m: 0.80, 0.90, 0.98, 1.10. **Miss: 16 m, 0.60** (test kept, marked `ignore`). Over a whole 512 m patch that octave is 5.3 cm against the lidar's median of 4.9 cm: the relief is there, but more concentrated in belts than in the real plain. Mean removal is not the cause (5.3 cm before and after); it does raise the 8 m octave from 5.9 to 6.8 cm.
 Scroll spacing, same script as the lidar: 13 m (quartiles 6 to 17), crest to swale 0.12 m. Lidar test windows: 5 to 16 m, 0.03 to 0.15 m.
@@ -57,6 +66,7 @@ Bend radius: 1.7 widths on the sharp part of the bends, inside the published ran
 Mean of `raw` over a level-18 cell: 5 cm RMS, 25 cm at most. Along open channels the mean removal shows as faint beads.
 
 ## Not measured, not done
-- Terrace risers: angle follows Hanks 1984 and is tested against the formula only, not against a lidar riser. Heights and ages are estimates.
-- `raw_by_river` is tested for silence in the water and in oxbows only; nobody calls it yet and it has no picture.
+- Terrace risers: the test compares with the formula, whose kappa t is the measured one; their height is an estimate.
+- `raw_by_river`: no steps beside a synthetic river sampled like the wet field (4 m), silent in water and oxbows, and `form-rivers-02.jpg` shows it. Nobody calls it yet, and it has not met the real course.
 - The Bear River is a stand-in: no natural reach of the Jordan is left to compare with. It is higher and its plain is grazed.
+- bind-seams' contract runner (240 random cells with real metrics, all six faces): no steps, same bits at -O0 and -O3. One fail: the 64 samples of `relief` miss the cell mean by up to 3.4 cm on terrace steps. The pages take the mean from all their cells instead.
