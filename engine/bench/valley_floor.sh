@@ -41,6 +41,7 @@ view() {
     ownertele) one $1 --stand $P,156,-1 --fov 12 --utc 2012-06-25T21:00 $BARE --grass;;
     lowsun) one $1 --stand $P,120,4 --utc 2012-06-26T01:45 $FULL;;
     air) one $1 --stand $P,250,-12 --eye 150 --fov 45 --utc 2012-06-25T21:00 $BARE --grass;;
+    olympus-air) one $1 --stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 $FULL;;
     vv014) one $1 $(photo vv014) $BARE;;
   esac
 }
