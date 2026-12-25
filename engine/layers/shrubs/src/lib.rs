@@ -398,6 +398,24 @@ impl ShrubCover {
         zone * shrub_owns(ecef, b / (r + g + b).max(0.02)) > 0.5
     }
 
+    /// Cover at a point (finest units), blended between the four nearest cell centres that hold
+    /// data; None where none does. CPU twin of the shader's `cover_at`.
+    pub fn at(&self, face: u32, i: u32, j: u32) -> Option<[f32; 4]> {
+        let split = |c: u32| {
+            let f = ((c >> 6) & 255) as f32 / 256.0 - 0.5;
+            if f < 0.0 { ((c >> 14).wrapping_sub(1), f + 1.0) } else { (c >> 14, f) }
+        };
+        let ((ci, fx), (cj, fy)) = (split(i), split(j));
+        let (mut v, mut ws) = ([0.0; 4], 0.0);
+        for (di, dj, w) in [(0, 0, (1.0 - fx) * (1.0 - fy)), (1, 0, fx * (1.0 - fy)), (0, 1, (1.0 - fx) * fy), (1, 1, fx * fy)] {
+            if let Some(t) = self.cell(face, ci.wrapping_add(di), cj.wrapping_add(dj)) {
+                v = std::array::from_fn(|k| v[k] + w * t[k]);
+                ws += w;
+            }
+        }
+        (ws >= 1e-4).then(|| v.map(|x| x / ws))
+    }
+
     /// Texel of level-18 cell (ci, cj) on `face` as shares (0.5-3 m, 3-6 m, over 6 m, 2-3 m);
     /// None outside the grid or without data.
     pub fn cell(&self, face: u32, ci: u32, cj: u32) -> Option<[f32; 4]> {

@@ -105,6 +105,19 @@ fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
 }
 
+/// Community word blended between the four nearest cell centres; twin of the shader's.
+fn state_filtered(field: &CommunityField, face: u32, i: u32, j: u32, level: u8) -> u32 {
+    let s = 32 - level as u32;
+    let half = 1u32 << (s - 1);
+    let (ii, jj) = (i.max(half) - half, j.max(half) - half);
+    let (kx, ky) = (ii >> s, jj >> s);
+    let (fx, fy) = ((ii >> (s - 8)) & 255, (jj >> (s - 8)) & 255);
+    let c = |x: u32, y: u32| field.stored_state(level, face, x, y);
+    let corners = [c(kx, ky), c(kx + 1, ky), c(kx, ky + 1), c(kx + 1, ky + 1)];
+    let weights = [(256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy];
+    stw_ecology::field::interp_state(&corners, &weights)
+}
+
 /// Whether the ground may come within `reach` (m) of the camera although the ground straight
 /// below is farther: beside a steep face, where `shrubs.surface` still leaves its near crowns
 /// to this pass. Sixteen samples and a margin; a false yes only costs a placement.
@@ -217,7 +230,7 @@ impl NearPlacement {
             let (lat, lon, hh) = ecef_to_geodetic(g);
             let up = normal_from_geodetic(lat, lon);
             let (key, _) = normal_to_key(up, 32);
-            let wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
+            let wd = state_filtered(&self.field, key.face as u32, key.i, key.j, 20);
             let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
             if id0 >= W_WATER {
                 return None;
@@ -225,7 +238,7 @@ impl NearPlacement {
             let w0 = ((wd >> 20) & 255) as f32 / 255.0;
             let f0 = self.forms[id0 as usize * FORM_STRIDE];
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
-            let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
+            let cv = self.cover.at(key.face as u32, key.i, key.j);
             let site = Site::of([f0, f1], w0, cv, hh as f32)?;
             // terrain shift, from the raster (the shader: from vis.depth)
             let sp = CONCAVITY_SPACING_M as f64;
@@ -551,5 +564,54 @@ mod tests {
             }
         }
         assert!(seen > 1500, "{seen}");
+    }
+
+    /// The far shader blends cover and community between cell centres. Near crowns read the
+    /// point's own cell, so their density jumped at the 38 m borders and the two passes held
+    /// different crowns.
+    #[test]
+    fn near_crowns_blend_over_cell_borders() {
+        use stw_ecology::pages::PageSet;
+        let forms = forms_table();
+        let oak = forms.chunks(FORM_STRIDE).position(|r| r[0][2] == 1.0).unwrap() as u32;
+        let other = (0..(forms.len() / FORM_STRIDE) as u32).find(|&i| forms[i as usize * FORM_STRIDE][2] == 0.0).unwrap();
+        let (lat, lon) = (40.67f64.to_radians(), (-111.79f64).to_radians());
+        let (key, _) = normal_to_key(normal_from_geodetic(lat, lon), 32);
+        let (ci, cj) = (key.i >> 14, key.j >> 14);
+        let border = (ci << 14) as i64;
+        // Crowns within `reach` finest units below and above the border.
+        let sides = |h: f64, texel: &dyn Fn(u32) -> [u32; 3], community: &dyn Fn(u32) -> u32, reach: i64| {
+            let texels = (0..32 * 32u32).map(|k| {
+                let t = texel(ci - 16 + k % 32);
+                t[0] | t[1] << 8 | t[2] << 16 | 1 << 24
+            }).collect();
+            let cover = ShrubCover { face: key.face as u32, ci0: ci - 16, cj0: cj - 16, ni: 32, nj: 32, texels };
+            let (pi, pj) = (key.i >> 18, key.j >> 18);
+            let keys: Vec<_> = (pi - 1..=pi + 1).flat_map(|i| (pj - 1..=pj + 1).map(move |j| (key.face as u32, i, j))).collect();
+            let data = keys.iter().flat_map(|k| (0..64 * 64u32).map(move |c| (k.1 * 64 + c % 64) >> 2)).map(|c| {
+                let id = community(c);
+                id | id << 10 | 255 << 20
+            }).collect();
+            let state = PageSet { level: 20, words: 1, keys, data };
+            let field = CommunityField { state: [(20, state)].into(), cover: Default::default(), cover_table: Vec::new() };
+            let place = NearPlacement::new(cover, Arc::new(field), Arc::new(move |_, _| h));
+            let centre = geodetic_to_ecef(lat, lon, h);
+            let mut n = [0u32; 2];
+            for (base, _, _) in place.place(centre, 150.0) {
+                let d = normal_to_key(up_of(base), 32).0.i as i64 - border;
+                if d.abs() < reach {
+                    n[(d >= 0) as usize] += 1;
+                }
+            }
+            n
+        };
+        // Foothill zone, a third covered against nearly closed; then one lidar cover on both
+        // sides, oak against a community whose tall canopy is not this layer's.
+        let cover = sides(1600.0, &|c| if c < ci { [26, 26, 0] } else { [77, 102, 0] }, &|_| other, 3000);
+        let community = sides(2600.0, &|_| [26, 77, 51], &|c| if c < ci { other } else { oak }, 1600);
+        eprintln!("crowns below and above the border: cover {cover:?}, community {community:?}");
+        for n in [cover, community] {
+            assert!(n[0] > 60 && (n[1] as f32) < 1.5 * n[0] as f32, "{n:?}");
+        }
     }
 }
