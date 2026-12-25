@@ -242,7 +242,10 @@ float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
 void ap_froxel(float2 uv, float d_km, out float3 l, out float3 t)
 {
     float s = AP_SLICES * sqrt(clamp(d_km / AP_RANGE_KM, 0.0, 1.0));
-    float3 c = float3(uv, (max(s, 1.0) - 0.5) / AP_SLICES);
+    // Between slices k and k + 1 (at k^2 and (k + 1)^2 x 125 m) linear in distance, as the haze
+    // grows; the filter alone is linear in s, up to 12.5% too bright at 200 m (atmosphere audit).
+    float k = clamp(floor(s), 1.0, AP_SLICES - 1.0);
+    float3 c = float3(uv, (k - 0.5 + saturate((s * s - k * k) / (2.0 * k + 1.0))) / AP_SLICES);
     float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
     float3 ph_m = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(normalize(wp.xyz / wp.w), atmo_frame.sun.xyz));
     // c.z stays half a texel inside each block, so the two never mix.

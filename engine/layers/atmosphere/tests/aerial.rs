@@ -2,6 +2,8 @@
 //! march beyond 128 km and `atmosphere.composite`, against the CPU integrators. Need a
 //! Vulkan device; run through `tools/gpu-lock --shared cargo test`, or `STW_SOFTWARE=1`.
 
+use std::sync::OnceLock;
+
 use glam::{DMat4, DVec3, DVec4};
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_lut_layer};
@@ -11,12 +13,17 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
+/// One device for all tests of this file, never dropped (atmosphere-0012): `GpuContext` is meant
+/// to exist once per process, and dropping the last one unloads the driver under other threads.
+fn ctx() -> &'static GpuContext {
+    static GPU: OnceLock<GpuContext> = OnceLock::new();
+    GPU.get_or_init(|| {
+        if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
+            GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
+        } else {
+            GpuContext::headless().expect("GPU")
+        }
+    })
 }
 
 fn frame() -> (DVec3, DVec3, DVec3) {
@@ -81,27 +88,27 @@ fn max_abs(v: [f64; 3]) -> f64 {
 /// Acceptance (atmosphere-0005): horizontal transmittance at 20 km within 1% of the CPU
 /// integrator (per channel), through `apply_aerial_perspective` at the pixel that looks
 /// exactly horizontally. In-scatter checked against the CPU march (2,048 steps, same LUTs)
-/// at 1 to 100 km.
+/// at 0.2 to 100 km; 0.2 and 0.78 km lie between froxel slices.
 #[test]
 fn horizontal_aerial_perspective_vs_cpu() {
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
-    let (mut g, sky) = standalone_graph(&gpu, p, W, H);
+    let (mut g, sky) = standalone_graph(gpu, p, W, H);
     let h = 1.7;
     let vp = setup(&sky, h, 0.0, 20.0, 1.0);
-    g.run_frame(&gpu).unwrap();
-    g.finish(&gpu);
+    g.run_frame(gpu).unwrap();
+    g.finish(gpu);
     let m = Model::new(&p);
-    let luts = cpu_luts(&gpu, &g);
+    let luts = cpu_luts(gpu, &g);
     let (up, _, _) = frame();
     let fwd = dir(0.0, 30.0);
     let sun = dir(20.0, 200.0);
     let uv = uv_of(vp, fwd);
     let mut worst_t20: f64 = 0.0;
     let mut worst_l: f64 = 0.0;
-    for d_km in [1.0, 5.0, 20.0, 50.0, 100.0] {
+    for d_km in [0.2, 0.78, 1.0, 5.0, 20.0, 50.0, 100.0] {
         let pos = fwd * d_km * 1e3;
-        let v = probe_consumer(&gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
+        let v = probe_consumer(gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
         let r0 = m.bottom + h;
         let t_cpu = m.optical_depth(r0, 0.0, d_km * 1e3, 10_000).map(|t| (-t).exp());
         let (l_cpu, t_march) = aerial_perspective(&m, &luts, (up * r0).to_array(), fwd.to_array(), sun.to_array(), d_km * 1e3, 2048);
@@ -121,7 +128,7 @@ fn horizontal_aerial_perspective_vs_cpu() {
     }
     let e = gpu.take_errors();
     assert!(e.is_empty(), "{e:?}");
-    println!("{{\"atmosphere.ap_transmittance_err_20km\": {worst_t20:.5}, \"ap_inscatter_max_rel_1_100km\": {worst_l:.5}}}");
+    println!("{{\"atmosphere.ap_transmittance_err_20km\": {worst_t20:.5}, \"ap_inscatter_max_rel_0.2_100km\": {worst_l:.5}}}");
     assert!(worst_t20 <= 0.01, "horizontal transmittance at 20 km: {worst_t20}");
     assert!(worst_l <= 0.03, "in-scatter vs CPU: {worst_l}");
 }
@@ -134,13 +141,13 @@ fn horizontal_aerial_perspective_vs_cpu() {
 fn seam_at_128km() {
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
-    let (mut g, sky) = standalone_graph(&gpu, p, W, H);
+    let (mut g, sky) = standalone_graph(gpu, p, W, H);
     let h = 10_000.0;
     let vp = setup(&sky, h, -4.0, 25.0, 1.0);
-    g.run_frame(&gpu).unwrap();
-    g.finish(&gpu);
+    g.run_frame(gpu).unwrap();
+    g.finish(gpu);
     let m = Model::new(&p);
-    let luts = cpu_luts(&gpu, &g);
+    let luts = cpu_luts(gpu, &g);
     let (up, _, _) = frame();
     let fwd = dir(-2.0, 30.0);
     let sun = dir(25.0, 200.0);
@@ -148,7 +155,7 @@ fn seam_at_128km() {
     let mut out = Vec::new();
     for d_km in [127.99, 128.01, 160.0, 200.0, 280.0] {
         let pos = fwd * d_km * 1e3;
-        let v = probe_consumer(&gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
+        let v = probe_consumer(gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
         let (l_cpu, t_cpu) = aerial_perspective(&m, &luts, (up * (m.bottom + h)).to_array(), fwd.to_array(), sun.to_array(), d_km * 1e3, 4096);
         let (et, el) = (rel(v[0], t_cpu), rel(v[1], l_cpu));
         println!("{{\"d_km\": {d_km}, \"T\": {:?}, \"L\": {:?}, \"T_rel_err\": {et:?}, \"L_rel_err\": {el:?}}}", v[0], v[1]);
@@ -196,14 +203,14 @@ const CLEAR_COLOR: &[ColorTarget] =
 fn composite_applies_aerial_perspective() {
     for view_z_km in [20.0, 300.0] {
         let gpu = ctx();
-        let (mut g, sky) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), W, H);
+        let (mut g, sky) = standalone_graph(gpu, AtmosphereParams::natural_present_slc(), W, H);
         // Reversed-Z infinite: depth = near / view distance along the axis.
         register_pass(&mut g, Box::new(Clear { color: CLEAR_COLOR, depth: (0.1 / (view_z_km * 1e3)) as f32 }));
         let pre = 0.05;
         let vp = setup(&sky, 2_000.0, -1.0, 15.0, pre);
-        g.run_frame(&gpu).unwrap();
-        g.finish(&gpu);
-        let img = read_lut(&gpu, g.resources().texture(COLOR_HDR));
+        g.run_frame(gpu).unwrap();
+        g.finish(gpu);
+        let img = read_lut(gpu, g.resources().texture(COLOR_HDR));
         let inv = vp.inverse();
         let depth = 0.1 / (view_z_km * 1e3);
         let (mut q, mut px) = (Vec::new(), Vec::new());
@@ -216,7 +223,7 @@ fn composite_applies_aerial_perspective() {
             q.push(ConsumerQuery::ApInscatter { uv, pos: f3(pos) });
             px.push(img.data[i]);
         }
-        let v = probe_consumer(&gpu, &g, &q);
+        let v = probe_consumer(gpu, &g, &q);
         let e = gpu.take_errors();
         assert!(e.is_empty(), "{e:?}");
         let mut worst = 0.0f64;
@@ -241,7 +248,7 @@ fn composite_applies_aerial_perspective() {
 fn slant_views_vs_cpu() {
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
-    let (mut g, sky) = standalone_graph(&gpu, p, W, H);
+    let (mut g, sky) = standalone_graph(gpu, p, W, H);
     let m = Model::new(&p);
     let (up, _, _) = frame();
     let mut worst: f64 = 0.0;
@@ -253,9 +260,9 @@ fn slant_views_vs_cpu() {
         for h_km in [1.0, 3.0, 10.0, 12.5, 20.0, 40.0, 90.0] {
             for pitch in [-10.0, -30.0, -60.0, -85.0] {
                 let vp = setup(&sky, h_km * 1e3, pitch, 35.0, 1.0);
-                g.run_frame(&gpu).unwrap();
-                g.finish(&gpu);
-                let luts = cpu_luts(&gpu, &g);
+                g.run_frame(gpu).unwrap();
+                g.finish(gpu);
+                let luts = cpu_luts(gpu, &g);
                 // Direction through a froxel column centre near the screen centre.
                 let uv = [16.5f32 / 32.0, 16.5 / 32.0];
                 let w = vp.inverse() * DVec4::new(uv[0] as f64 * 2.0 - 1.0, 1.0 - uv[1] as f64 * 2.0, 1.0, 1.0);
@@ -268,7 +275,7 @@ fn slant_views_vs_cpu() {
                 }
                 let dist = -r0 * mu - disc.sqrt();
                 let pos = d * dist;
-                let v = probe_consumer(&gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
+                let v = probe_consumer(gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
                 let sun = dir(35.0, 200.0);
                 let (l_cpu, t_cpu) = aerial_perspective(&m, &luts, (up * r0).to_array(), d.to_array(), sun.to_array(), dist, 4096);
                 let (et, el) = (rel(v[0], t_cpu), rel(v[1], l_cpu));
@@ -300,7 +307,7 @@ fn slant_views_vs_cpu() {
 fn near_sun_inscatter_vs_cpu() {
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
-    let (mut g, sky) = standalone_graph(&gpu, p, W, H);
+    let (mut g, sky) = standalone_graph(gpu, p, W, H);
     let h = 200.0;
     let sun_el = 4.0;
     let m = Model::new(&p);
@@ -312,9 +319,9 @@ fn near_sun_inscatter_vs_cpu() {
         let vp = DMat4::perspective_infinite_reverse_rh(60f64.to_radians(), W as f64 / H as f64, 0.1) * DMat4::look_to_rh(DVec3::ZERO, dir(2.0, 200.0 + yaw), up);
         setup(&sky, h, 2.0, sun_el, 1.0);
         sky.lock().unwrap().frame.view_proj = vp;
-        g.run_frame(&gpu).unwrap();
-        g.finish(&gpu);
-        let luts = cpu_luts(&gpu, &g);
+        g.run_frame(gpu).unwrap();
+        g.finish(gpu);
+        let luts = cpu_luts(gpu, &g);
         let mut q = Vec::new();
         let mut want = Vec::new();
         for (de, da) in [(0.0, 0.0), (-1.0, 0.0), (-2.0, 0.0), (0.0, 1.0), (-1.0, 1.5), (0.0, 3.0), (-3.0, 3.0), (0.0, 8.0)] {
@@ -325,7 +332,7 @@ fn near_sun_inscatter_vs_cpu() {
                 want.push((de, da, d_km, l));
             }
         }
-        for (got, (de, da, d_km, l)) in probe_consumer(&gpu, &g, &q).iter().zip(&want) {
+        for (got, (de, da, d_km, l)) in probe_consumer(gpu, &g, &q).iter().zip(&want) {
             let e = rel(*got, *l);
             println!("{{\"yaw\": {yaw}, \"de\": {de}, \"da\": {da}, \"d_km\": {d_km}, \"L_rel_err\": [{:.3}, {:.3}, {:.3}]}}", e[0], e[1], e[2]);
             if max_abs(e) > worst.0 {
