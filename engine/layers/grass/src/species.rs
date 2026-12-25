@@ -200,7 +200,8 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
                 let a = s.crown_r_m * s.crown_r_m;
                 r += wk * s.crown_r_m;
                 h += wk * a * s.leaf_m * 0.8;
-                let live = s.green_t * LIVE_TRANS * (1.0 - s.cured_share) + 0.35 * s.cured_share;
+                let cured = s.cured_share.max(0.0);
+                let live = s.green_t * LIVE_TRANS * (1.0 - cured) + 0.35 * cured;
                 t += wk * (live * (1.0 - WEATHERED_SHARE) + 0.22 * WEATHERED_SHARE);
                 lean += wk * 0.5 * (s.lean[0] + s.lean[1]) * (1.0 + 0.5 * s.droop);
                 round += wk * s.involute as u32 as f32;
@@ -237,4 +238,19 @@ fn riparian_mix_depends_on_community() {
     }
     assert_eq!(community_profile("Inter-Mountain Basins Montane Riparian Systems"), Some((1, 255)));
     assert_eq!(community_profile("Greasewood"), Some((2, 255)));
+}
+
+/// A forest floor plant (negative share) has no cured leaves, so the canopy lets as much light
+/// through as its green blades. The negative share used to count: mountain brome 17% too much.
+#[test]
+fn canopy_transmits_like_its_blades() {
+    for (p, g) in PROFILES.iter().zip(profiles_gpu(0.02)) {
+        let total: f32 = p.slots.iter().map(|s| s.1).sum();
+        let blades: f32 = p.slots.iter().map(|&(code, w)| {
+            let s = &SPECIES[species_index(code)];
+            let cured = s.cured_share.clamp(0.0, 1.0);
+            w / total * ((s.green_t * LIVE_TRANS * (1.0 - cured) + 0.35 * cured) * (1.0 - WEATHERED_SHARE) + 0.22 * WEATHERED_SHARE)
+        }).sum();
+        assert!((g.geom[2] / blades - 1.0).abs() < 0.001, "{}: canopy {} blades {blades}", p.name, g.geom[2]);
+    }
 }
