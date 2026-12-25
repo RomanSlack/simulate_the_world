@@ -38,7 +38,7 @@ Everywhere: rock is `den * a_rock` instead of `c * min(a_rock / rho, 8)`. The ca
 
 ## Consequences
 
-The line is a height, fitted to one mountain and one photo. North faces should have a lower line and dry south faces a higher one. The shared fix is a vegetation map that knows scrub from bare rock.
+The line is a height, fitted to one mountain and one photo. scout-coverpattern measured rock by aspect on Olympus from 1 m images and lidar: 3% of the map on north slopes, 8% west, 28% south, 38% on spurs facing south. So the next version should lower the line on dry south faces and raise it to the north. The shared fix is a vegetation map that knows scrub from bare rock.
 
 ## How we would know we were wrong
 
