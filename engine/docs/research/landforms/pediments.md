@@ -28,7 +28,7 @@ Flows build bars and swales; after the channel leaves, creep, rain splash and du
 
 ## The parameter
 
-`aged(s, seed, pebbles, old)`: lobes, levees and fresh channels fade with `1 - old`; swales with their shallow channels keep 0.3 of their height; lumps get 1.3 times theirs; bars stay. `old(s, seed)` is a slow streak field on level 14 (0.5 km cells), cut so that 15 % of the ground is fully old and 36 % at least a tenth (lidar: 14 % and 37 %). Cost: 9 hash calls and 1 square root more per call (36 to 45). It changes slowly: a page may take it once per level-18 cell and interpolate.
+In `raw` and `small`: lobes, levees and fresh channels fade with `1 - old`; swales with their shallow channels keep 0.3 of their height; lumps get 1.3 times theirs; bars stay. `old(s, seed)` is a slow streak field on level 14 (0.5 km cells), cut so that 15 % of the ground is fully old and 36 % at least a tenth (lidar: 14 % and 37 %). Cost: 9 hash calls and 1 square root more per call (36 to 45). It changes slowly: a page may take it once per level-18 cell and interpolate.
 If a geology map with ages (Qafo, Qafy) ever reaches `Site`, use that for `old` instead.
 
 ## Tests

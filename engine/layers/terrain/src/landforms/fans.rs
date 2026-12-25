@@ -39,22 +39,26 @@ fn streaks(s: &Site, seed: [u32; 4], stream: u32, level: u32, len: f32, wide: f3
     let mut o = Streaks { v: 0.0, slope: 0.0, bend: 0.0, w: 0.0 };
     for (x, y) in s.around(level) {
         let c = turn(s.from_cell(level, x, y));
-        for w in hash(seed, s.face, level, x, y, STREAM + stream) {
-            let u = |n: u32| ((w >> n & 255) as f32 + 0.5) / 256.0 - 0.5;
+        // Four at once and without a branch (it was a coin toss): a streak that does not reach here adds exactly 0.
+        let words = hash(seed, s.face, level, x, y, STREAM + stream);
+        let mut f = [[0.0f32; 4]; 4];
+        for i in 0..4 {
+            let u = |n: u32| ((words[i] >> n & 255) as i32 as f32 + 0.5) / 256.0 - 0.5;
             let (p, q) = (u(0), u(8));
             let (l, r) = (c[0] - p * di[0] - q * dj[0], c[1] - p * di[1] - q * dj[1]);
             let l = if l > 0.0 { l * ahead } else { l };
             let (a, q) = (1.0 - l * l, r * r);
+            let a = if a > 0.0 { a } else { 0.0 };
             let t = 1.0 - q;
-            if a > 0.0 && t > 0.0 {
-                let (h, g) = (2.0 * u(16) * a * a, 2.0 * u(24) * a * a);
-                let bar = t * t * t * (1.0 - 9.0 * q);
-                o.v += h * bar;
-                o.w += g * t * t * t;
-                o.slope -= h * 24.0 * r * t * t * (1.0 - 3.0 * q);
-                o.bend -= h * 24.0 * t * (1.0 - 14.0 * q + 21.0 * q * q);
-            }
+            let t = if t > 0.0 { t } else { 0.0 };
+            let (h, g) = (2.0 * u(16) * a * a, 2.0 * u(24) * a * a);
+            let bar = t * t * t * (1.0 - 9.0 * q);
+            f[0][i] = h * bar;
+            f[1][i] = g * t * t * t;
+            f[2][i] = h * 24.0 * r * t * t * (1.0 - 3.0 * q);
+            f[3][i] = h * 24.0 * t * (1.0 - 14.0 * q + 21.0 * q * q);
         }
+        for i in 0..4 { o.v += f[0][i]; o.w += f[1][i]; o.slope -= f[2][i]; o.bend -= f[3][i]; }
     }
     // Mean square: streaks per m2 (4 / cell) x mean of h^2 (1/3) x integral of the shape squared.
     let cell = (m[0][0] * m[1][1] - m[0][1] * m[1][0]).abs() * k * k;
@@ -81,6 +85,8 @@ fn channels(s: &Site, seed: [u32; 4], live: f32, sway: f32) -> f32 {
     let there = smooth(4.0, 30.0, f.bend) * (1.0 - smooth(-1.2, 0.2, f.v));
     let t = WIDE * f.slope / f.bend.max(8.0) + sway;
     // Cut and narrow where the water runs now, shallow and wide where it left.
+    // In a hollow of the coarser surface (over 0.003 per m) the lidar has them twice as deep.
+    let live = (live + 0.6 * smooth(0.002, 0.005, s.curv[1])).min(1.0);
     let depth = there * (0.15 + 0.70 * live);
     let half = 4.6 - 1.6 * live;
     let (out, wide) = (half * 2.2, half * 1.4);
@@ -92,40 +98,38 @@ fn channels(s: &Site, seed: [u32; 4], live: f32, sway: f32) -> f32 {
 /// the active fan. In the lidar a seventh of the fan ground is that quiet, three eighths half way or more.
 fn old(s: &Site, seed: [u32; 4]) -> f32 { smooth(0.1, 1.2, streaks(s, seed, 5, 14, 440.0, 250.0, 1.0).w) }
 
-fn height(s: &Site, seed: [u32; 4], pebbles: bool) -> f32 { aged(s, seed, pebbles, old(s, seed)) }
-
-/// Age takes the lobes, levees and cut channels first, then the swales sink; bars and lumps stay
-/// (`docs/research/landforms/pediments.md`).
-fn aged(s: &Site, seed: [u32; 4], pebbles: bool, old: f32) -> f32 {
+/// Relief before the mean is taken out, m, for height pages: waves of 5 to 50 m. Age takes the lobes, levees and cut
+/// channels first, then the swales sink; bars and lumps stay (`docs/research/landforms/pediments.md`).
+pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
+    let old = old(s, seed);
     let (young, live, rim) = lobes(s, seed);
     let new = 1.0 - old;
     let (young, live, rim) = (young * new, live * new, rim * new);
     let (swale, lump) = (new + SWALE * old, new + LUMP * old);
     let bars = streaks(s, seed, 2, 18, 28.0, 15.0, 1.0);
     let lumps = streaks(s, seed, 3, 20, 6.0, 5.0, 1.0);
-    let mut h = rim + swale * channels(s, seed, live, 3.0 * bars.w) + (0.05 + 0.045 * young) * (bars.v + bars.w)
-        + lump * (0.009 + 0.010 * young) * (lumps.v + 2.2 * lumps.w);
-    if pebbles {
-        let f = streaks(s, seed, 4, 22, 1.5, 1.3, 1.0);
-        h += lump * (0.009 + 0.007 * young) * (f.v + f.w);
-    }
-    h * strength(s)
+    strength(s) * (rim + swale * channels(s, seed, live, 3.0 * bars.w) + (0.05 + 0.045 * young) * (bars.v + bars.w)
+        + lump * (0.009 + 0.010 * young) * (lumps.v + 2.2 * lumps.w))
 }
 
-/// Relief before the mean is taken out, m, for height pages: waves of 5 to 50 m.
-pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { height(s, seed, false) }
+/// Lumps of 1 to 2 m, m, for a level finer than the pages (their 1.1 m cells cannot hold them).
+pub fn small(s: &Site, seed: [u32; 4]) -> f32 {
+    let f = streaks(s, seed, 4, 22, 1.5, 1.3, 1.0);
+    let old = old(s, seed);
+    strength(s) * (1.0 + (LUMP - 1.0) * old) * (0.009 + 0.007 * lobes(s, seed).0 * (1.0 - old)) * (f.v + f.w)
+}
 
-/// Relief of an alluvial fan, 32 m to 1 m.
+/// Relief of an alluvial fan with the mean of the level-18 cell taken out.
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
-    Relief { dh: zero_mean(s, |p| height(p, seed, true)), loose: 0.0, d50: 0.0 }
+    Relief { dh: zero_mean(s, |p| raw(p, seed)), loose: 0.0, d50: 0.0 }
 }
 
 /// How much a place belongs to a fan: loose ground that falls 3 to 10 degrees, up to 17 on debris
-/// cones. Beds that drain more than 5 to 20 ha are left to the dry washes.
+/// cones. Beds that drain more than 3 to 12 ha are left to the dry washes.
 pub fn weight(s: &Site) -> f32 {
     let g = match s.ground { Ground::Alluvium => 1.0, Ground::Colluvium => 0.6, _ => 0.0 };
     g * smooth(0.02, 0.05, s.slope()) * (1.0 - smooth(0.18, 0.30, s.slope()))
-        * (1.0 - smooth(0.05, 0.2, s.rock)) * (1.0 - smooth(5e4, 2e5, s.area))
+        * (1.0 - smooth(0.05, 0.2, s.rock)) * (1.0 - smooth(3e4, 1.2e5, s.area))
 }
 
 #[cfg(test)]
@@ -142,7 +146,7 @@ mod tests {
     const OCTAVES: [f32; 6] = [0.0208, 0.0318, 0.0540, 0.0929, 0.1448, 0.2157];
     const SLOPES: [f32; 6] = [-1.75, -0.79, 0.61, 2.12, 3.72, 7.91];
 
-    /// `relief` at `n` x `n` places, `dx` m apart from the corner of a cell, with the mean of each cell
+    /// `relief` and `small` at `n` x `n` places, `dx` m apart from the corner of a cell, with the mean of each cell
     /// worked out once (exact on a plane, where all places of a cell share it).
     fn sheet(n: usize, dx: f64, site: impl Fn(usize, usize) -> Site) -> Vec<f32> {
         let side = (32.0 / dx) as usize;
@@ -151,11 +155,11 @@ mod tests {
         let m: Vec<f32> = (0..n.div_ceil(side).pow(2)).map(|c| {
             let w = n.div_ceil(side);
             let s = site((c % w * side + side / 2).min(n - 1), (c / w * side + side / 2).min(n - 1));
-            (height(&s, SEED, true) - relief(&s, SEED).dh) / lift(&s)
+            (raw(&s, SEED) - relief(&s, SEED).dh) / lift(&s)
         }).collect();
         (0..n * n).map(|c| {
             let s = site(c % n, c / n);
-            height(&s, SEED, true) - m[c / n / side * n.div_ceil(side) + c % n / side] * lift(&s)
+            raw(&s, SEED) + small(&s, SEED) - m[c / n / side * n.div_ceil(side) + c % n / side] * lift(&s)
         }).collect()
     }
     /// dh on a square of `n` points, `dx` m apart, and the same laid on a plane of slope `g`.
@@ -283,7 +287,7 @@ mod tests {
             let h = patch(x, y, g, 64, 0.5).0;
             let mean = h.iter().sum::<f32>() / 4096.0;
             let at = |x: f64, y: f64| relief(&Site::flat(x, y, g, Ground::Alluvium), SEED).dh;
-            assert!((h[64 * 7 + 9] - at(x + 4.75, y + 3.75)).abs() < 1e-5, "the quick sheet differs from relief");
+            assert!((h[64 * 7 + 9] - at(x + 4.75, y + 3.75) - small(&Site::flat(x + 4.75, y + 3.75, g, Ground::Alluvium), SEED)).abs() < 1e-5, "the quick sheet differs from relief");
             let step = (0..32).map(|i| { let v = f64::from(i) + 0.4;
                 (at(x - 1e-3, y + v) - at(x + 1e-3, y + v)).abs().max((at(x + v, y - 1e-3) - at(x + v, y + 1e-3)).abs()) }).fold(0.0, f32::max);
             (mean, step)
