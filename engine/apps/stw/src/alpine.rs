@@ -1,8 +1,9 @@
 //! Alpine ground cover for the surface resolve (ADR 0107): bakes `stw_ecology::alpine` for the
-//! anchors nearest the camera, near and distant, and keeps their textures. The first bake blocks (a still must not
-//! depend on timing); later anchors bake on a worker thread.
+//! anchors nearest the camera, near and distant, and keeps their textures. Bakes run
+//! on worker threads. The first frame waits for the near one; a still waits for every one, because
+//! it must not depend on timing.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
 
@@ -37,6 +38,9 @@ pub struct Frame {
 
 type Baked = Arc<Field>;
 
+/// The near and the distant field as the resolve binds them, and how often they were replaced.
+pub type Views = Arc<Mutex<(u64, [wgpu::TextureView; 2])>>;
+
 /// Water level (ellipsoidal m) of the lake whose padded mask holds (lat, lon) degrees.
 pub type LakeLevelFn = stw_trees_broadleaf::shore::LakeLevelFn;
 
@@ -48,6 +52,7 @@ struct Ring {
     n: usize,
     lattice_deg: f64,
     bake: BakeFn,
+    /// One texel until there is alpine ground near (`STW_ALPINE_LAZY=0`: full size at once).
     texture: wgpu::Texture,
     /// Anchor in the texture, and whether it holds alpine ground.
     held: Option<((i32, i32), bool)>,
@@ -62,6 +67,7 @@ pub struct Alpine {
     pub wait: bool,
     near: Ring,
     far: Ring,
+    views: Views,
     /// Day of year of the last frame.
     day: Arc<AtomicU32>,
 }
@@ -76,7 +82,7 @@ fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
 pub fn field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
     let t0 = std::time::Instant::now();
-    let f = Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a);
+    let f = Field::shared(&|la, lo| t.height_only(la, lo, LEVEL) as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a);
     if t0.elapsed().as_secs_f64() > 0.05 {
         eprintln!("alpine: field at anchor {a:?} ({}) in {:.0} ms", if f.data.is_some() { "in the zone" } else { "none" }, t0.elapsed().as_secs_f64() * 1e3);
     }
@@ -88,7 +94,7 @@ fn far_field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
     let t0 = std::time::Instant::now();
     let at = (a.0 as f64 * FAR_ANCHOR_DEG, a.1 as f64 * FAR_ANCHOR_DEG);
-    let data = alpine::bake(&|la, lo| t.height_at(la, lo, FAR_LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a, FAR_ANCHOR_DEG, FAR_N, FAR_STEP_M);
+    let data = alpine::bake(&|la, lo| t.height_only(la, lo, FAR_LEVEL) as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a, FAR_ANCHOR_DEG, FAR_N, FAR_STEP_M);
     eprintln!("alpine: distant ring at {at:?} ({}) in {:.0} ms", if data.is_some() { "in the zone" } else { "none" }, t0.elapsed().as_secs_f64() * 1e3);
     Arc::new(Field { anchor: a, data, n: FAR_N })
 }
@@ -108,19 +114,28 @@ impl Alpine {
     pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> Self {
         let near = Ring::new(gpu, "app.alpine_field", N, alpine::ANCHOR_DEG, field);
         let far = Ring::new(gpu, "app.alpine_far", FAR_N, FAR_ANCHOR_DEG, far_field);
-        Self { terrain, lakes, wait: false, near, far, day: Default::default() }
+        let views = Arc::new(Mutex::new((0, [near.view(), far.view()])));
+        Self { terrain, lakes, wait: false, near, far, views, day: Default::default() }
     }
 
-    /// The near and the distant field.
-    pub fn views(&self) -> [wgpu::TextureView; 2] {
-        [&self.near, &self.far].map(|r| r.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }))
+    pub fn views(&self) -> Views {
+        self.views.clone()
     }
 
     pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: u32) -> Frame {
         self.day.store(day, Ordering::Relaxed);
         let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(cam);
         let (lat, lon) = (la.to_degrees(), lo.to_degrees());
-        let on = [&mut self.near, &mut self.far].map(|r| r.update(gpu, &self.terrain, self.lakes.as_ref(), self.wait, lat, lon));
+        // Both bakes start before either is waited for. Grass and trees need the near field in the
+        // first frame anyway, so that frame waits for it.
+        [&mut self.near, &mut self.far].map(|r| r.start(&self.terrain, self.lakes.as_ref(), lat, lon));
+        let first = self.near.held.is_none();
+        let new = [self.near.take(gpu, self.wait || first), self.far.take(gpu, self.wait)];
+        if new.contains(&true) {
+            let mut v = self.views.lock().unwrap();
+            *v = (v.0 + 1, [self.near.view(), self.far.view()]);
+        }
+        let on = [&self.near, &self.far].map(|r| r.held.is_some_and(|h| h.1));
         if on == [false; 2] {
             return Frame::default();
         }
@@ -168,39 +183,51 @@ impl Alpine {
 
 impl Ring {
     fn new(gpu: &GpuContext, label: &'static str, n: usize, lattice_deg: f64, bake: BakeFn) -> Self {
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        let side = if std::env::var("STW_ALPINE_LAZY").as_deref() == Ok("0") { n } else { 1 };
+        Self { label, n, lattice_deg, bake, texture: Self::texture(gpu, label, side), held: None, work: None }
+    }
+
+    fn texture(gpu: &GpuContext, label: &str, side: usize) -> wgpu::Texture {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
-            size: wgpu::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 2 },
-            mip_level_count: MIPS,
+            size: wgpu::Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 2 },
+            mip_level_count: MIPS.min(side.ilog2() + 1),
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
             texture_binding_view_dimension: None,
-        });
-        Self { label, n, lattice_deg, bake, texture, held: None, work: None }
+        })
     }
 
-    /// Follows the camera; whether the texture holds alpine ground.
-    fn update(&mut self, gpu: &GpuContext, terrain: &Arc<Terrain>, lakes: Option<&LakeLevelFn>, wait: bool, lat: f64, lon: f64) -> bool {
+    fn view(&self) -> wgpu::TextureView {
+        self.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
+    }
+
+    /// Bakes on a worker for the lattice point nearest the camera, unless it is held or under way.
+    fn start(&mut self, terrain: &Arc<Terrain>, lakes: Option<&LakeLevelFn>, lat: f64, lon: f64) {
         let want = ((lat / self.lattice_deg).round() as i32, (lon / self.lattice_deg).round() as i32);
-        if self.held.is_none() {
-            let b = (self.bake)(terrain, lakes, want);
-            self.upload(gpu, b);
-        } else if due(&self.work, wait) {
-            if let Ok(b) = self.work.take().unwrap().join() {
-                self.upload(gpu, b);
-            }
-        } else if self.work.is_none() && self.held.is_some_and(|h| h.0 != want) {
+        if self.work.is_none() && self.held.is_none_or(|h| h.0 != want) {
             let (t, lakes, bake) = (terrain.clone(), lakes.cloned(), self.bake);
             self.work = Some(std::thread::spawn(move || bake(&t, lakes.as_ref(), want)));
         }
-        self.held.is_some_and(|h| h.1)
     }
 
-    fn upload(&mut self, gpu: &GpuContext, f: Baked) {
+    /// Takes the bake if it is finished, or waits for it. Whether the texture was replaced.
+    fn take(&mut self, gpu: &GpuContext, wait: bool) -> bool {
+        if !due(&self.work, wait) {
+            return false;
+        }
+        self.work.take().unwrap().join().is_ok_and(|b| self.upload(gpu, b))
+    }
+
+    fn upload(&mut self, gpu: &GpuContext, f: Baked) -> bool {
         debug_assert_eq!(f.n, self.n, "{}", self.label);
+        let grow = f.data.is_some() && self.texture.width() as usize != self.n;
+        if grow {
+            self.texture = Self::texture(gpu, self.label, self.n);
+        }
         if let Some(d) = &f.data {
             let mut at = 0;
             for layer in 0..2 {
@@ -218,6 +245,7 @@ impl Ring {
             }
         }
         self.held = Some((f.anchor, f.data.is_some()));
+        grow
     }
 }
 

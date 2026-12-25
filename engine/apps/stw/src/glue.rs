@@ -211,7 +211,7 @@ pub const SUN_H_STEP_M: f64 = 250.0;
 /// depth-derivative normal), and ground detail applies only to the ground the canopy leaves
 /// uncovered.
 pub struct SurfaceResolve {
-    alpine: [wgpu::TextureView; 2],
+    alpine: crate::alpine::Views,
     runoff: wgpu::TextureView,
     substrate: wgpu::TextureView,
     substrate_sampler: wgpu::Sampler,
@@ -219,7 +219,8 @@ pub struct SurfaceResolve {
     no_far: wgpu::TextureView,
     pipeline: wgpu::RenderPipeline,
     pub params: wgpu::Buffer,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    /// Graph generation and count of alpine textures it was made for.
+    bind: Option<((u64, u64), wgpu::BindGroup)>,
     /// None: the micro textures come from the graph.
     stand_in: Option<wgpu::TextureView>,
     micro: bool,
@@ -242,7 +243,7 @@ pub struct SurfaceResolve {
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: [wgpu::TextureView; 2], micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: crate::alpine::Views, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
         let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
@@ -351,7 +352,8 @@ impl Pass for SurfaceResolve {
         }
     }
     fn record(&mut self, ctx: &mut PassContext) {
-        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+        let alpine = self.alpine.lock().unwrap();
+        if self.bind.as_ref().is_none_or(|b| b.0 != (ctx.generation, alpine.0)) {
             let r = ctx.resources;
             let dv = depth_view(r.texture(VIS_DEPTH));
             let (ms, mm) = match (self.micro, &self.stand_in) {
@@ -412,8 +414,8 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
-                    wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.alpine[0]) },
-                    wgpu::BindGroupEntry { binding: 39, resource: wgpu::BindingResource::TextureView(&self.alpine[1]) },
+                    wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&alpine.1[0]) },
+                    wgpu::BindGroupEntry { binding: 39, resource: wgpu::BindingResource::TextureView(&alpine.1[1]) },
                     wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },
                     wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
                     wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(
@@ -432,7 +434,7 @@ impl Pass for SurfaceResolve {
                     ) },
                 ],
             });
-            self.bind = Some((ctx.generation, bg));
+            self.bind = Some(((ctx.generation, alpine.0), bg));
         }
         let mut e = ctx.raster();
         e.set_pipeline(&self.pipeline);

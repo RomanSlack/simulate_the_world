@@ -27,7 +27,8 @@ Above about 2,800 m the Wasatch basins are glacier-polished slab, talus, sedge a
 
 ## Consequences
 
-- Costs about 44 MB of GPU memory for the near grid and 11 MB for the ring, and one bake per 2.8 km (near) and 11 km (ring) of travel, on a worker. The first bakes block start-up; the log prints their milliseconds.
+- Costs about 44 MB of GPU memory for the near grid and 11 MB for the ring, each only once there is alpine ground in its reach (one texel before), and one bake per 2.8 km (near) and 11 km (ring) of travel, on workers. The first frame waits for the near bake, a still for both; the log prints their milliseconds.
+- Ground lower than the lowest alpine ground is left out by its height, before any texture is read (`alp_reaches`).
 - The edges exist twice, in Rust and in Slang. A change to one needs the other.
 - Layers that place things above 2,760 m should read `Field::mix` rather than slope.
 
