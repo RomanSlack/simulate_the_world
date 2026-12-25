@@ -442,7 +442,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
-    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    // The same trees stand in the map and in the long shadow field, whose fades sum to 1 (ADR 0170):
+    // the blend of the two answers is their sum less 1. Their product would let light through.
+    float trees_lit = direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    float far_lit = far_crowns.Load(int3(px, 0));
+    if (far_lit > 0.02)
+        trees_lit = saturate(trees_lit + far_lit - 1.0) / far_lit;
+    float sunlight = incident * trees_lit;
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
