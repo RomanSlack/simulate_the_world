@@ -22,6 +22,8 @@
 - `boulders-04-summit-shapes.jpg`: live engine, Olympus summit rubble, June 25 18 UTC, before and after wedge shapes, chipped edges, three storeys, soil between.
 - `boulders-05-castle-far.jpg`: live engine, talus 0.8 km away, before and after blocks from 0.6 m stay until 1.3 px.
 - `boulders-06-skyline.jpg`: live engine, vv014 pose, before and after no large blocks on crests.
+- `boulders-07-cecret-colour.jpg`: live engine, talus above Cecret Lake, June 25 18 UTC, before and after stones take the colour of the rock beside them (alpine ground had wiped their material to white) and rubble also lies on ground mapped as soil below walls. RTX PRO 4500 pod, both sides.
+- `boulders-08-fan-toe.jpg`: live engine, the same talus from 0.8 km, before and after.
 - `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
 - `optics-02-colour-landing-trial.jpg`: Olympus from the valley (vv014, live engine, RTX 4090): photo, start of the night, and a local trial merge of slopes, conifer-a, conifer-b, shrubs and optics (unreviewed at the time). Mean colour of the crop, Lab: photo 59.1 / -0.1 / 1.1, start 53.5 / -1.1 / -3.2, trial 59.1 / -0.5 / -0.1.
 - `terrain-a-02-vv014-blocks.jpg`: Olympus from vv014 before and after rebuilding the cliffs from joint blocks (live engine).
