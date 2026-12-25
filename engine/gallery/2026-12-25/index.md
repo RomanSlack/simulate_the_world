@@ -87,3 +87,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `wetland-14-cut-banks.jpg`: live engine, two cut banks of the regenerated Jordan before (left) and after (right): slumps and clods, trees at the edge, the bank mirrored in the river (with water-snow), shadows of trees on the bank.
+- `wetland-15-oxbows-from-500m.jpg`: live engine, old river loops from 500 m before (left: near black, reeds missing) and after (right: reed belts around open water).
