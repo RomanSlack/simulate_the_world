@@ -42,9 +42,10 @@ pub struct ContextDesc {
 }
 
 impl ContextDesc {
-    /// The reference profile: discrete GPU with every [`REQUIRED_FEATURES`] feature.
+    /// The reference profile: discrete GPU with every [`REQUIRED_FEATURES`] feature, and BC7
+    /// textures where the adapter has them (terrain's albedo atlas).
     pub fn reference() -> Self {
-        Self { adapter: AdapterChoice::HighPerformance, required: REQUIRED_FEATURES, optional: wgpu::Features::empty() }
+        Self { adapter: AdapterChoice::HighPerformance, required: REQUIRED_FEATURES, optional: wgpu::Features::TEXTURE_COMPRESSION_BC }
     }
     /// A software adapter with whatever subset of the reference features it has.
     pub fn software() -> Self {

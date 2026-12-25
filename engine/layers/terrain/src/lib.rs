@@ -15,6 +15,7 @@
 //! - [`coverage`]: every pixel whose ray hits the ellipsoid shows terrain (terrain-0010).
 
 pub mod albedo;
+mod bc7;
 pub mod coverage;
 pub mod gpu;
 pub mod gpu_select;

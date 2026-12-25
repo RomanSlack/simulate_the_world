@@ -19,6 +19,7 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, Mat4};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use stw_core_coords::{CameraState, view_proj_rte};
 use stw_planet_shape::offset::{AnchorGpu, OffsetAnchor, face_frame};
@@ -378,6 +379,13 @@ impl TerrainGpu {
     /// Without albedo pages (or without this call) terrain keeps its neutral grey.
     pub fn upload_albedo(&mut self, gpu: &GpuContext, graph: &mut FrameGraph, t: &Terrain) {
         let Some(a) = &t.albedo else { return };
+        if std::env::var("STW_ALBEDO_BC7").is_ok_and(|v| v == "1") {
+            if gpu.features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
+                graph.import_texture(ALBEDO, albedo_bc7(gpu, a));
+                return;
+            }
+            eprintln!("stw: WARNING: STW_ALBEDO_BC7=1, but this GPU has no BC7: the albedo atlas stays uncompressed");
+        }
         let cols = a.atlas_cols();
         let tex = albedo_atlas(gpu, cols);
         for (tile, key) in a.tiles() {
@@ -753,8 +761,60 @@ pub(crate) fn set_fine(t: &Terrain, job: &mut GenJob, key: CellKey, fine: &[Opti
     job.info[3] = nb as u32;
 }
 
+/// The atlas with every page of `a` in BC7 blocks, a quarter of the size (`STW_ALBEDO_BC7=1`).
+/// 68 texels are 17 blocks, so no block holds texels of two tiles.
+fn albedo_bc7(gpu: &GpuContext, a: &crate::AlbedoStore) -> wgpu::Texture {
+    let cols = a.atlas_cols();
+    let tex = albedo_texture(gpu, cols, wgpu::TextureFormat::Bc7RgbaUnormSrgb);
+    let tiles: Vec<_> = a.tiles().collect(); // in tile order, without gaps
+    let rows: Vec<Vec<u8>> = tiles
+        .par_chunks(cols as usize)
+        .map(|row| {
+            let pages: Vec<_> = row.iter().map(|&(_, key)| a.rgba8_srgb(key).expect("albedo page")).collect();
+            bc7_row(&pages, cols as usize)
+        })
+        .collect();
+    for (y, bytes) in rows.iter().enumerate() {
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: y as u32 * SIDE, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytes,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(cols * SIDE * 4), rows_per_image: Some(SIDE / 4) },
+            wgpu::Extent3d { width: cols * SIDE, height: SIDE, depth_or_array_layers: 1 },
+        );
+    }
+    eprintln!("stw-terrain: albedo atlas in BC7, {:.1} MB", (cols * SIDE).pow(2) as f64 / 1e6);
+    tex
+}
+
+/// One row of tiles (`pages`: 68 x 68 RGBA bytes each, at most `cols`) as rows of BC7 blocks.
+fn bc7_row(pages: &[Vec<u8>], cols: usize) -> Vec<u8> {
+    let (side, n) = (SIDE as usize, SIDE as usize / 4);
+    let mut out = vec![0u8; n * cols * n * 16];
+    for (col, page) in pages.iter().enumerate() {
+        for y in 0..n {
+            for x in 0..n {
+                let px = std::array::from_fn(|k| {
+                    let o = ((y * 4 + k / 4) * side + x * 4 + k % 4) * 4;
+                    [page[o], page[o + 1], page[o + 2], page[o + 3]]
+                });
+                out[((y * cols + col) * n + x) * 16..][..16].copy_from_slice(&crate::bc7::encode(&px).0);
+            }
+        }
+    }
+    out
+}
+
 /// The albedo atlas: `cols` x `cols` tiles of 68 x 68 texels.
 fn albedo_atlas(gpu: &GpuContext, cols: u32) -> wgpu::Texture {
+    albedo_texture(gpu, cols, ALBEDO_FORMAT)
+}
+
+fn albedo_texture(gpu: &GpuContext, cols: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
     let side = cols * SIDE;
     assert!(side <= gpu.device.limits().max_texture_dimension_2d, "albedo atlas {side} px exceeds the device limit");
     gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -763,7 +823,7 @@ fn albedo_atlas(gpu: &GpuContext, cols: u32) -> wgpu::Texture {
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: ALBEDO_FORMAT,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
@@ -1095,5 +1155,29 @@ mod tests {
         pages.keys[3] = Some(4);
         pages.used[3] = 100;
         assert_eq!(pages.take(100 - lag), None);
+    }
+}
+
+#[cfg(test)]
+mod bc7_tests {
+    use super::*;
+
+    /// Texel (x, y) of tile `col` lies at (col * 68 + x, y) of the compressed atlas row.
+    #[test]
+    fn bc7_row_keeps_every_texel_in_its_place() {
+        let (side, cols) = (SIDE as usize, 3);
+        let texel = |col: usize, x: usize, y: usize| [(40 + col * 60 + x / 4) as u8, (30 + y / 4 * 8) as u8, (100 + x / 4) as u8, 255];
+        // two pages of three: the last tile of a set's last row is empty
+        let pages: Vec<Vec<u8>> = (0..2).map(|c| (0..side * side).flat_map(|o| texel(c, o % side, o / side)).collect()).collect();
+        let row = bc7_row(&pages, cols);
+        assert_eq!(row.len(), cols * side * side); // one byte per texel
+        for y in 0..side {
+            for x in 0..2 * side {
+                let block = (y / 4 * cols * side / 4 + x / 4) * 16;
+                let got = crate::bc7::decode(row[block..][..16].try_into().unwrap())[y % 4 * 4 + x % 4];
+                let want = texel(x / side, x % side, y);
+                assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1), "({x}, {y}): {got:?}, want {want:?}");
+            }
+        }
     }
 }
