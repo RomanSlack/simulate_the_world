@@ -1,7 +1,7 @@
 format = "stw.path/1"
 name = "view-ridge"
 planet = "wgs84"
-description = "Flying 50 to 800 m from the mountains: stills at the keys (frame = 60 t), bench/view_ridge.sh. Ellipsoid heights."
+description = "Flying 50 to 800 m from the mountains: stills at the keys (frame = 100 t), bench/view_ridge.sh. Ellipsoid heights."
 
 [[segment]]
 kind = "fly"

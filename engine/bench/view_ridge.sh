@@ -11,7 +11,7 @@ if [ -z "${BIN:-}" ]; then
   # a copy: a later build must not swap the binary under a queued render
   BIN=/root/view-ridge-bin/$(basename "$OUT"); mkdir -p /root/view-ridge-bin; cp "$CARGO_TARGET_DIR/release/stw" "$BIN"
 fi
-declare -A F=([air]=0 [west]=120 [face]=240 [close]=360 [canyon]=480 [crest0]=600 [crest1]=660 [crest2]=720)
+declare -A F=([air]=0 [west]=200 [face]=400 [close]=600 [canyon]=800 [crest0]=1000 [crest1]=1100 [crest2]=1200)
 VIEWS=${VIEWS:-air west close canyon crest0 crest1 crest2}
 shots=$(for v in $VIEWS; do printf '%s,' "${F[$v]}"; done)
 # The flags --stand turns on by itself, spelled out for a path.
