@@ -351,6 +351,11 @@ impl Lighting {
         s.pool_gen += 1;
     }
 
+    /// The setting sun's share by height, for the next `write_sun` (time-slider-0006).
+    pub fn set_sunset(&self, sunset: sun::Sunset) {
+        self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut().sunset = sunset;
+    }
+
     /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).
     pub fn reset_sun_cache(&self) {
         if let Some(s) = &self.sun
