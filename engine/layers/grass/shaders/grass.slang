@@ -1252,7 +1252,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (held > 0.0)
     {
         float head = culm ? smoothstep(.61,.90,t) : .18 + .78 * sin(PI*t);
-        cap = smoothstep(.1,.78,held * head * (.92 + .25 * r4));
+        cap = smoothstep(.1,.78,held * head * (.92 + .25 * r4)) * (culm ? .5 : 1.0); // awns shed most of it
     }
     width *= 1.0 + cap * (culm ? .25 : 1.25); // a whole snow-loaded head read as a white cone
     // Analytic coverage (v12): tapered tips no narrower than WMIN_TIP_PX geometrically, with
@@ -1460,9 +1460,12 @@ float stalk_cover(BladeOut i, float f)
     {
         // Two ranks of overlapping spikelets, alternate, each about 11 mm.
         float pitch = .011;
-        float k = frac(s / pitch + (right ? .5 : .0));
-        float body = hw * 2.9 * (smoothstep(.0,.22,k) * (1.0 - .72*k) + .12) * (1.0 - .55*t*t);
-        float mean = hw * 1.75 * (1.0 - .55*t*t);
+        float q = s / pitch + (right ? .5 : .0), id = floor(q), k = q - id;
+        // A spindle, not a club: narrow where it leaves the stem, and no two spikelets as full.
+        float env = (.58 + .42 * smoothstep(.0, .30, t)) * (1.0 - .72*t*t);
+        float full = .55 + .70 * hashf(hash4(uint(int(id) + 4096), right ? 7u : 3u, asuint(i.leaf.y), 0x71c3u).x);
+        float body = hw * 2.6 * full * (smoothstep(.0,.22,k) * (1.0 - .72*k) + .12) * env;
+        float mean = hw * 1.40 * env;
         float keep = 1.0 - smoothstep(.25, .6, f2 / pitch);
         return max(stem, strip_cover(x, lerp(mean, body, keep), f));
     }
