@@ -179,7 +179,7 @@ impl Shafts {
             entry(5, cs, sampled(true)),
             entry(6, cs, sampled(false)),
             entry(7, cs, sampled(false)),
-            entry(8, cs, sampled(false)),
+            entry(8, cs, sampled(true)),
             entry(9, cs, storage),
         ]);
         let atmo_layout = sky_pass::consumer_layout(d);
@@ -200,7 +200,9 @@ impl Shafts {
             bind: None,
         }));
 
-        let over_layout = layout(COMPOSITE_PASS, &[entry(0, fs, uniform), entry(6, fs, sampled(false)), entry(10, fs, sampled(false))]);
+        let over_layout = layout(COMPOSITE_PASS, &[entry(0, fs, uniform), entry(2, fs, filter), entry(6, fs, sampled(false)), entry(8, fs, sampled(true)), entry(10, fs, sampled(false))]);
+        let mut over_reads = vec![LOSS, VIS_DEPTH];
+        over_reads.extend(clouds.map(|c| c.radiance));
         let blend = |src, dst, operation| wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation };
         use wgpu::{BlendFactor::{One, Zero}, BlendOperation::{Add, ReverseSubtract}};
         let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -223,7 +225,7 @@ impl Shafts {
             multiview_mask: None,
             cache: None,
         });
-        graph.add_pass(Box::new(OverPass { pipeline, layout: over_layout, s: s.clone(), bind: None }));
+        graph.add_pass(Box::new(OverPass { pipeline, layout: over_layout, clouds, reads: Box::leak(over_reads.into_boxed_slice()), s: s.clone(), bind: None }));
         for p in [MARCH_PASS, COMPOSITE_PASS] {
             graph.set_timing_group(p, MARCH_PASS);
         }
@@ -376,6 +378,8 @@ impl Pass for MarchPass {
 struct OverPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    clouds: Option<CloudInputs>,
+    reads: &'static [ResourceId],
     s: Rc<RefCell<Shared>>,
     bind: Option<(u64, wgpu::BindGroup)>,
 }
@@ -385,7 +389,7 @@ impl Pass for OverPass {
         PassDesc {
             name: COMPOSITE_PASS,
             kind: PassKind::Raster(RasterTargets { color: &[ColorTarget { id: COLOR_HDR, clear: None }], depth: None }),
-            reads: &[LOSS, VIS_DEPTH],
+            reads: self.reads,
             writes: &[],
             max_dispatches: 1,
         }
@@ -397,7 +401,15 @@ impl Pass for OverPass {
             return;
         }
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
-            let g = bind(ctx.gpu, &self.layout, &[(0, s.uniform.as_entire_binding()), (6, TextureView(&depth_view(ctx))), (10, TextureView(&view(&s.loss)))]);
+            let white = view(&s.white);
+            let cloud = self.clouds.map_or(&white, |c| ctx.resources.view(c.radiance));
+            let g = bind(ctx.gpu, &self.layout, &[
+                (0, s.uniform.as_entire_binding()),
+                (2, wgpu::BindingResource::Sampler(&s.sampler)),
+                (6, TextureView(&depth_view(ctx))),
+                (8, TextureView(cloud)),
+                (10, TextureView(&view(&s.loss))),
+            ]);
             self.bind = Some((ctx.generation, g));
         }
         let mut r = ctx.raster();

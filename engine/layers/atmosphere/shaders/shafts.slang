@@ -138,8 +138,9 @@ void march_main(uint3 id : SV_DispatchThreadID)
     uint2 m = uint2(b.x ^ b.y, b.y);
     float jitter = (float(((m.x & 1u) << 3u) | ((m.y & 1u) << 2u) | (m.x & 2u) | ((m.y & 2u) >> 1u)) + 0.5) / 16.0;
 
-    float3 lost = 0.0;
-    float3 all = 1e-12; // every in-scatter of the march, shaded or not
+    // [0] in front of the cloud on this ray, [1] behind it: in-scatter in the shade, and all.
+    float3 lost[2] = { float3(0.0), float3(0.0) };
+    float3 all[2] = { float3(1e-12), float3(1e-12) };
     float3 depth = 0.0; // optical depth so far (delta-M)
     const uint STEPS = 28u;
     float prev = 0.0;
@@ -164,14 +165,18 @@ void march_main(uint3 id : SV_DispatchThreadID)
         float3 direct = sun_transmittance_dm_h(hs, mu_s) * (med.sca_ray * ph_r + med.sca_mie * ph_m);
         float3 many = multiscatter_h(hs, mu_s) * (med.sca_ray + (1.0 - fwd) * med.sca_mie);
         float3 weight = exp(-depth) * (1.0 - exp(-ext * dt_km)) / ext;
-        lost += weight * direct * (dark * (t > cd ? ct : 1.0));
-        all += weight * (direct + many);
+        uint part = t > cd ? 1u : 0u;
+        lost[part] += weight * direct * dark;
+        all[part] += weight * (direct + many);
         depth += ext * dt_km;
     }
-    // The shaded share times the haze the picture holds: the two are integrated differently,
-    // and their plain difference went below zero in wide shade beside the sun.
-    float3 haze = aerial_inscatter_scaled(px / sf.size.xy, dir, stop * 1e-3);
-    loss_out.Store(id.xy, float4(haze * (lost / all) * sf.grid.z, log2(end)));
+    // The shaded share times the haze the picture holds, split at the cloud as the picture is
+    // (clouds.reconstruct): neither part can fall below zero.
+    float2 uv = px / sf.size.xy;
+    float3 far_haze = aerial_inscatter_scaled(uv, dir, stop * 1e-3);
+    float3 near_haze = cd < stop ? min(aerial_inscatter_scaled(uv, dir, cd * 1e-3), far_haze) : far_haze;
+    float3 loss = near_haze * (lost[0] / all[0]) + ct * (far_haze - near_haze) * (lost[1] / all[1]);
+    loss_out.Store(id.xy, float4(loss * sf.grid.z, log2(end)));
 }
 
 // ---- over the scene: color - loss ----
@@ -198,6 +203,9 @@ float4 shafts_fs(VsOut i) : SV_Target0
     float3 sum = 0.0;
     float total = 0.0;
     float3 near_v = 0.0;
+    float cloud_here = 1.0;
+    if (sf.grid.w > 0.0)
+        cloud_here = cloud_rad.SampleLevel(lin, i.pos.xy / sf.size.xy, 0.0).a;
     float near_d = 1e9;
     [unroll] for (int y = -1; y <= 3; y++)
     [unroll] for (int x = -1; x <= 3; x++)
@@ -208,6 +216,8 @@ float4 shafts_fs(VsOut i) : SV_Target0
         float4 v = loss_in.Load(int3(q, 0));
         float d = abs(v.a - here);
         float w = wx * wy * exp2(-10.0 * d);
+        if (sf.grid.w > 0.0)
+            w *= exp2(-12.0 * abs(cloud_rad.Load(int3(q, 0)).a - cloud_here)); // clear sky loses far more than a cloud
         sum += v.rgb * w;
         total += w;
         if (d < near_d)
