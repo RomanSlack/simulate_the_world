@@ -28,12 +28,12 @@ const LEVELS: [u32; 7] = [
     6 * (WOOD + LEAVES) as u32,
     6 * (WOOD + LEAVES / 2) as u32,
     6 * (WOOD + LEAVES / 4) as u32,
-    6 * (48 + ROSETTES) as u32,
-    6 * (48 + ROSETTES / 2) as u32,
+    6 * (24 + ROSETTES) as u32,
+    6 * (24 + ROSETTES / 2) as u32,
     18 * TUFTS as u32,
     18 * TUFTS as u32 / 2,
 ];
-const SUN_VERTS: u32 = 18 * 26;
+const SUN_VERTS: u32 = 18 * 10;
 /// Closed brush holds one crown per 4 m2 of the placed disc: about 175,000.
 const MAX_CLUMPS: usize = 1 << 18;
 /// The placement re-runs when the camera has moved this far (m); a run is applied this many
@@ -285,7 +285,7 @@ impl Oaks {
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], st.count as f32],
             origin: v(st.centre - f.camera_ecef, env("STW_OAK_DETAIL", 1.0)),
-            fade: [fade[0], fade[1], env("STW_OAK_G1", 1.0), env("STW_OAK_G2", 1.0)],
+            fade: [fade[0], fade[1], env("STW_OAK_G1", 1.15), env("STW_OAK_G2", 0.94)],
             planes,
             wind_field: f.wind_field,
         };

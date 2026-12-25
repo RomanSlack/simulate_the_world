@@ -100,16 +100,17 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     float3 mid = base + c.up_r.xyz * (0.5 * h);
     float reach = max(0.7 * h, 1.7 * r);
     if (map_weight(mid) > 0.0)
-        emit(LEVELS, i, 3u, float(TUFTS) * 0.5);
+        emit(LEVELS, i, 3u, 10.0);
     bool inside = true;
     [unroll] for (uint k = 0u; k < 4u; k++)
         inside = inside && dot(F.planes[k].xyz, mid) + F.planes[k].w > -reach;
     if (!inside)
         return;
     float size = r / FORM[c.form].y;                            // leaves grow with the crown: same leaf area index
-    float px = size * F.origin.w / (max(length(mid) - r, 0.3) * F.sun.w); // pixels per nominal metre
-    float leaf = 0.105 * px / 2.6;    // a leaf's length over the least one drawn (2.6 px)
-    float shoot = 0.24 * px / 2.4;
+    // pixels per nominal metre; each clump changes level at its own distance
+    float px = size * F.origin.w * (0.86 + 0.28 * frac(c.u * 13.7)) / (max(length(mid) - r, 0.3) * F.sun.w);
+    float leaf = 0.105 * px / 3.2;    // a leaf's length over the least one drawn (3.2 px)
+    float shoot = 0.24 * px / 3.6;
     if (leaf > 0.48)
     {
         float k = float(LEAVES) * min(leaf * leaf, 1.0);
@@ -122,7 +123,7 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     }
     else
     {
-        float t = 0.55 * px / 3.0;
+        float t = 0.55 * px / 3.6;
         float k = clamp(float(TUFTS) * t * t, 20.0, float(TUFTS));
         emit(k > 32.0 ? 5u : 6u, i, 2u, k);
     }
@@ -170,7 +171,7 @@ VOut oak_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] uint2 vis)
     float3 eye = -float3(dot(root, ex), dot(root, ey), dot(root, up));
     float closed = c.tint.w;
     uint first = c.form * STRIDE;
-    uint wood = kind == 0u ? WOOD : (kind == 1u ? 48u : 0u);
+    uint wood = kind == 0u ? WOOD : (kind == 1u ? 24u : 0u);
     uint verts = kind == 2u ? 18u : 6u;
     uint e = vid / verts, v = vid % verts;
     float3 p, n;
@@ -210,7 +211,7 @@ VOut oak_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] uint2 vis)
         float2 lod = lod_of(float(k), drawn, full);
         gone = float(k) >= drawn;
         float4 look = unorm8(s.b.w);
-        float len = s.a.w * size * sqrt(lod.y) * lod.x;
+        float len = s.a.w * size * sqrt(caster ? 2.0 : lod.y) * lod.x * (kind == 1u ? 1.15 : 1.0);
         float3 at = s.a.xyz * scale;
         float3 nn = snorm10(s.b.x), along = snorm10(s.b.y);
         if (kind == 0u)
@@ -242,7 +243,7 @@ VOut oak_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] uint2 vis)
             uint rim = (side + (corner == 2u ? 1u : 0u)) % 6u;
             float ang = TAU * (float(rim) / 6.0) + 6.0 * look.y;
             float3 radial = e1 * cos(ang) + e2 * sin(ang);
-            float jag = 0.85 + 0.45 * frac(look.z * 7.13 + float(rim) * 0.381966);
+            float jag = 0.92 + 0.26 * frac(look.z * 7.13 + float(rim) * 0.381966);
             float3 local = corner == 0u ? nn * 0.42 : radial * (1.12 * jag) - nn * 0.38;
             p = at + local * len * (caster ? 0.85 : 1.0);
             n = corner == 0u ? nn : normalize(nn * 0.35 + radial);
@@ -253,13 +254,13 @@ VOut oak_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] uint2 vis)
         float zr = saturate(p.z / h);
         float4 lb = snorm8(s.b.z) * TAU_MAX;
         float tau = max(lb.x + dot(lb.yzw, sun), 0.0);
-        tau += closed * 1.7 * max(0.72 - zr, 0.0) / max(sun.z, 0.3);
+        tau += closed * 1.2 * max(0.72 - zr, 0.0) / max(sun.z, 0.3);
         float clear = exp(-tau);
         // the sun depth map holds what other clumps, and the far side of this one, shade
-        clear = lerp(clear, 0.35 + 0.65 * sqrt(clear), map_weight(root));
+        clear = lerp(clear, 0.50 + 0.50 * sqrt(clear), map_weight(root));
         float one = kind == 0u ? saturate(1.7 - 0.35 * sqrt(lod.y)) : (kind == 1u ? 0.45 : 0.0); // how far the record is one leaf
         float lit = smoothstep(-0.18, 0.18, clear - (0.08 + 0.84 * look.y));
-        o.light.x = lerp(clear, lit, 0.75 * one);
+        o.light.x = lerp(clear, lit, 0.55 * one);
         o.light.y = max(look.x * lerp(1.0, lerp(0.40, 1.0, zr), closed), 0.02);
         o.light.z = float(kind);
         o.light.w = len * px;
@@ -275,12 +276,16 @@ VOut oak_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] uint2 vis)
     float3 w = ex * p.x + ey * p.y;
     float rise = dot(w, east) * slope.x + dot(w, north) * slope.y; // seated on the slope
     w += root + up * (p.z + rise * lerp(1.0, 0.6, saturate(p.z / h)));
-    // the crown bends as one: the wind is read at its root
-    float3 lean[2];
-    [unroll] for (uint f = 0u; f < 2u; f++)
+    // the crown bends as one: the wind is read at its root; under a tenth of a pixel past 60 m
+    float3 lean[2] = { float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0) };
+    if (!caster && dot(root, root) < 3600.0)
     {
-        float2 air = wind_velocity(F.wind_field, root, f, 0.4);
-        lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * p.z * p.z / (1.0 + 0.05 * length(air)));
+        float bend = 0.004 * p.z * p.z * (1.0 - smoothstep(40.0, 60.0, length(root)));
+        [unroll] for (uint f = 0u; f < 2u; f++)
+        {
+            float2 air = wind_velocity(F.wind_field, root, f, 0.4);
+            lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (bend / (1.0 + 0.05 * length(air)));
+        }
     }
     float3 before = w + lean[1];
     w += lean[0];
