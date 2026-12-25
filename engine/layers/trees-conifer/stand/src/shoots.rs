@@ -244,6 +244,10 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
     for k in 0..n {
         let t = (k as f32 + 0.5) / n as f32;
         wander = 0.8 * wander + rng.range(-0.05, 0.05);
+        // Now and then the leader of a limb died and a side twig took over: a bend.
+        if len > 0.8 && rng.f() < 0.09 {
+            wander += rng.range(-0.22, 0.22);
+        }
         az += wander * 0.5;
         let e = ((t - 0.5) / 0.5).max(0.0);
         let a = a0 - sag * (1.0 - (1.0 - t) * (1.0 - t)) + (sag + lift) * e * e + wander;
@@ -253,8 +257,13 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
     let axis = Axis { pts, len };
     let r1 = 0.0016f32.min(r0);
     if r0 > TUBE_RADIUS[0] {
-        let m = (len / 0.25).ceil().max(2.0) as usize;
-        bark.push(Bark { pts: (0..=m).map(|k| axis.at(len * k as f32 / m as f32).0).collect(), radii: (0..=m).map(|k| r0 + (r1 - r0) * (k as f32 / m as f32).powf(0.8)).collect() });
+        // A collar where it leaves the stem, then knuckles along it.
+        let m = (len / 0.16).ceil().max(2.0) as usize;
+        let step = len / m as f32;
+        let collar = [0.0, 1.2 * r0, 2.6 * r0, 5.0 * r0].into_iter().filter(|&x| x < 0.8 * step);
+        let xs: Vec<f32> = collar.chain((1..=m).map(|k| step * k as f32)).collect();
+        let radii = xs.iter().map(|&x| (r0 + (r1 - r0) * (x / len).powf(0.8)) * (1.0 + 0.55 * (-x / (1.8 * r0)).exp() + if x > 5.0 * r0 { rng.range(-0.07, 0.10) } else { 0.0 })).collect();
+        bark.push(Bark { pts: xs.iter().map(|&x| axis.at(x).0).collect(), radii });
     }
     let live_from = (len - hb.live_m * rng.range(0.8, 1.2)).max(0.10 * len);
     let wood = |x: f32| if dead { Kind::Dead } else if x < live_from { Kind::Bare } else { Kind::Live };
@@ -303,6 +312,12 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
     }
 }
 
+/// The stub of a limb that broke off long ago: thick, short, its end closed.
+fn stub(start: Vec3, az: f32, a: f32, len: f32, r: f32) -> Bark {
+    let d = Vec3::new(a.cos() * az.cos(), a.cos() * az.sin(), a.sin());
+    Bark { pts: [0.0, 0.25 * len, 0.75 * len, len, len + 0.3 * r].map(|x| start + d * x).to_vec(), radii: vec![1.6 * r, 1.15 * r, r, 0.85 * r, 0.002] }
+}
+
 /// Grows conifer `species` (index into [`CONIFERS`], the last is the snag), `variant`, `h` m tall.
 pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let sp: &ConiferSpecies = CONIFERS.get(species as usize).unwrap_or(&SNAG);
@@ -342,6 +357,12 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             let r0 = (0.004 + 0.0045 * len).min(0.5 * stem_r(z));
             bough(&mut segs, &mut bark, &hb, stem_at(z) + Vec3::new(az.cos(), az.sin(), 0.0) * stem_r(z) * 0.9, az, rng.range(-0.55, 0.0), len, 1.0, r0, true, &mut rng);
         }
+        if r_dbh > 0.05 && rng.f() < 0.6 {
+            let az = rng.range(0.0, TAU);
+            let r = rng.range(0.10, 0.22) * stem_r(z).min(0.09);
+            let foot = stem_at(z) + Vec3::new(az.cos(), az.sin(), 0.0) * stem_r(z) * 0.92;
+            bark.push(stub(foot, az, rng.range(-0.3, 0.5), rng.range(0.02, 0.13), r));
+        }
         z += sp.whorl_m * rng.range(0.10, 0.32);
     }
     // Live whorls, with single boughs between them.
@@ -370,7 +391,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             let a = ang + rng.range(-0.24, 0.22);
             let r_stem = stem_r(zb);
             let len = (radius_at(((zb - base) / (h - base)).max(0.0)) * year * rng.range(0.78, 1.08) * if between { 0.72 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
-            let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
+            let r0 = (0.0032 + 0.0062 * len).min(0.5 * r_stem);
             let old = snag || (t < 0.35 && rng.f() < 0.22);
             bough(&mut segs, &mut bark, &hb, stem_at(zb) + Vec3::new(az.cos(), az.sin(), 0.0) * r_stem * 0.9, az, a, len, 1.0 - t, r0, old, &mut rng);
         }
@@ -532,7 +553,7 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
             if k > 0 && b.radii[0] < TUBE_RADIUS[l] {
                 continue;
             }
-            let sides = if k == 0 { [28, 12, 5][l] } else { [6, 4, 3][l] };
+            let sides = if k == 0 { [28, 12, 5][l] } else { [if b.radii[0] > 0.02 { 10 } else { 6 }, 4, 3][l] };
             let from = m.vertices.len();
             tube(m, b, sides);
             if k == 0 {
