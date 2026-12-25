@@ -91,3 +91,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `col-shrubs-1-near30.jpg`, `col-shrubs-3-autumn-oct3.jpg`: live engine, oak brush from 25 m up, late June and 3 October; left every crown an oak, right 17 kinds of shrub (ADR 0251, `STW_SHRUB_KINDS=1`, off by default). Early build of 00:43 and 00:51: before the table corrections and before terrain train T9.
