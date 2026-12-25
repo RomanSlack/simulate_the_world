@@ -66,3 +66,4 @@
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
+- `conifer-b-04-measured-cover.jpg`: forest in the gullies of Mount Olympus from the 2013 lidar cover, with taller and broader trees in closed stands; before and after, vv014 and olympus-air. Live engine, RTX 4090.

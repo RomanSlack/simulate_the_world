@@ -425,6 +425,7 @@ The data was right (rock field against raw lidar: r 0.97). Placement lost the fo
 - `BAND_COVER` per ground, and trees up to 1.4 times taller and broader where the cover passes 0.3 to 0.7. On rock the broad crowns.
 - Nearly bare rock stays nearly bare (0.04 drawn, 0.03 measured) and trees thin out with slope: 0.69 per cell at 40 to 50 degrees, 0.11 above 64.
 - Blind against the photo: new at vv014 (moderate) and olympus-air (clear). vv001 and the owner telephoto do not change: they lie beyond the 5.5 km tree map.
+- The step before (3af2b338, share of a pixel a crown covers), repeated with old and new on one base: a tie at vv014.
 
 Open, from the critics: large stands low down look like a plantation (equal, very dark spires, sharp edge against brush); no gaps in closed forest; a few small trees too many on the left shoulder's open rock. Rock above 2,600 m draws only half of its cover. Outside the lidar the June colour cannot tell a green meadow from forest (place-meadow, alpine).
 
