@@ -155,7 +155,7 @@ fn visible_sources(u: &mut [[f32; 4]], near: usize, vp: DMat4, wind: DVec3, up: 
 pub struct Sources<'a> {
     pub depth: f32,
     pub front: bool,
-    pub shelter: &'a crate::wind::Shelter,
+    pub shelter: &'a stw_wind::Shelter,
     pub soil: bool,
     pub wetness: f32,
     pub terrain: &'a stw_terrain::Terrain,
@@ -261,7 +261,7 @@ impl Sources<'_> {
                             } else {
                                 (r * 8. - 3.5).clamp(0., 1.)
                             };
-                        let local = crate::wind::local_speed(self.shelter, pos.as_vec3());
+                        let local = stw_wind::local_speed(self.shelter, pos.as_vec3());
                         let mut amount = loose * edge * lift(speed * local * (1. + 0.8 * exposure), wet);
                         if dry > 0. {
                             // Exclude ocean and bare, steep outcrops. The lake
@@ -304,7 +304,7 @@ impl Sources<'_> {
                 if r <= 0. {
                     continue;
                 }
-                let flow = crate::wind::local_speed(self.shelter, glam::Vec3::new(x, y, z));
+                let flow = stw_wind::local_speed(self.shelter, glam::Vec3::new(x, y, z));
                 let shed = self.canopy * lift(speed * 1.18 * flow, wet);
                 if shed <= 0. {
                     continue;
@@ -610,7 +610,7 @@ mod tests {
     fn gust_travel_tracks_air_through_clock_wrap() {
         for t in [0., 0.125, 7., 4095.999, 4096., 4096.001] {
             let speed = 1. + (gust_offset_s(t + 0.001) - gust_offset_s(t - 0.001)) / 0.002;
-            let air = crate::wind::response([1., 0.], t, 0.);
+            let air = stw_wind::response([1., 0.], t, 0.);
             assert!((speed - air[0]).abs() < 0.0001);
         }
     }
