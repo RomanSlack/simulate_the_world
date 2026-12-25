@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, DVec4, Vec3};
-use stw_ecology::{CommunityField, field::W_WATER};
+use stw_ecology::{CommunityField, field::W_WATER, phenology::{Kind, community_kinds}};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
@@ -282,6 +282,11 @@ impl NearPlacement {
             }
             let row = self.cover.row(key.face as u32, key.i >> 14, key.j >> 14);
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt, &self.mix, row);
+            // without a mix: which of the two turns here (ADR 0130), in the community's own shares
+            let (k0, k1) = (community_kinds(id0 as u16), community_kinds(if id1 < W_WATER { id1 } else { id0 } as u16));
+            let share = |k: Kind| k0[k as usize] * w0 + k1[k as usize] * (1.0 - w0);
+            let maple = share(Kind::Maple) > cr.pick * (share(Kind::Maple) + share(Kind::Oak));
+            let which = if row == 0 && maple { 1 } else { cr.kind };
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
             Some((
@@ -295,7 +300,7 @@ impl NearPlacement {
                     drawn: 0.0,
                     closed: if cr.sage { 0.0 } else { pp * site.c_in },
                     slope: [e, no].map(|a| (-n.dot(a) / n.dot(up).max(0.3)) as f32),
-                    kind: cr.kind as u32,
+                    kind: which as u32,
                 },
                 near_u(h2),
             ))

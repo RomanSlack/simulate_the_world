@@ -286,6 +286,8 @@ pub struct Crown {
     pub sage: bool,
     /// Its kind (`table::KINDS`).
     pub kind: usize,
+    /// The clone's uniform number that picks oak or maple where no mix is (row 0).
+    pub pick: f32,
 }
 
 impl Crown {
@@ -306,7 +308,7 @@ impl Crown {
         let lum = (0.80 + 0.40 * u24(cl[2])) * (0.86 + 0.28 * ((hs[1] >> 10) & 1023) as f32 / 1023.0);
         if site.sage {
             let h = SAGE_H_M * (0.55 + 0.9 * u24(hs[2]));
-            return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true, kind: 0 };
+            return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true, kind: 0, pick: tone };
         }
         // most crowns follow their clone in height class and kind: high and low bits of one hash
         let own = if ((h2[1] >> 3) & 255) < 170 { cl[0] } else { hs[2] };
@@ -317,7 +319,7 @@ impl Crown {
         let r = (site.rc * (h / site.hbar.max(0.5)).sqrt() * k.r).min(1.4 * CROWN_CELL_M);
         let base = mix::summer_tint(&mix_of.kinds[mix::base_kind(row)]);
         let t = [0.90 + 0.20 * tone, 0.98 + 0.04 * tone, 1.04 - 0.10 * tone];
-        Crown { h: h * k.h, r, tint: std::array::from_fn(|c| lum * t[c] * k.inv[c] * base[c]), sage: false, kind: k.kind }
+        Crown { h: h * k.h, r, tint: std::array::from_fn(|c| lum * t[c] * k.inv[c] * base[c]), sage: false, kind: k.kind, pick: tone }
     }
 }
 
