@@ -90,8 +90,10 @@ pub struct SunMapping {
     pub time_s: f64,
 }
 
-/// The clouds over the camera as one sheet: a point at their opacity-weighted height and their
-/// wind there (m/s, ECEF). A finished map is some seconds old; this says where its clouds are now.
+/// The clouds over the camera as one sheet: a point at their mean height and their wind there
+/// (m/s, ECEF), weighted by optical depth, so that cumulus with dark, sharp shadows count and
+/// thin cirrus in twice the wind hardly does. A finished map is some seconds old; this says where
+/// its clouds are now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Deck {
     pub point: DVec3,
@@ -109,10 +111,10 @@ impl Deck {
         let (e, n) = east_north(lat, lon);
         let (mut weight, mut height, mut wind) = (0.0, 0.0, DVec3::ZERO);
         for l in &col.layers {
-            let opacity = l.cover * (1.0 - (-layer_tau(l, col.land, p)).exp());
-            weight += opacity;
-            height += opacity * 0.5 * (l.top_m + l.base_m);
-            wind += (e * l.wind_u + n * l.wind_v) * opacity;
+            let water = l.cover * layer_tau(l, col.land, p);
+            weight += water;
+            height += water * 0.5 * (l.top_m + l.base_m);
+            wind += (e * l.wind_u + n * l.wind_v) * water;
         }
         if weight < 1e-6 {
             return Deck { point: camera + up * (FOCUS_M - h), up, wind: DVec3::ZERO };
