@@ -79,3 +79,6 @@
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `valley-floor-10-grass-runs-on-vv001.jpg`: live engine, vv001. Grass now fills the smooth soil strips between the bushes, the two hills at the right keep their relief, near bushes are no longer half transparent.
+- `valley-floor-b2-01-vv009-march-above-drawn-below.jpg`: live engine, vv009 floor. Above the marched steppe (default), below the same plants drawn as geometry (`STW_STEPPE=2`, ADR 0168): leafy sagebrush, separate bunchgrasses on open soil.
+- `valley-floor-b2-02-vv001-march-above-drawn-below.jpg`: the same for vv001.
+- `valley-floor-b2-03-lowsun-dark-belt-march-above-drawn-below.jpg`: owner view at low sun, where the drawn plants lose: a dark belt behind the grass. Why they are not the default yet.

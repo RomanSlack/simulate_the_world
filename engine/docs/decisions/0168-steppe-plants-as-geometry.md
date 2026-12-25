@@ -35,6 +35,24 @@ ADR 0103 put sagebrush and bunchgrass on integer lattices and finds them by marc
 - The order in which plants land in a bucket differs from run to run. It decides nothing visible, except when a bucket is full: then the plants left out differ.
 - No wind yet, and no shadow into the trees' sun map; shadows on the ground come from the ground's own short march.
 
+## Measured (2026-12-25, round 5; RTX 4090, shared with other lanes, indicative)
+
+| View | Plants, p50 ms | `materials`, drawn | `materials`, march of the same code |
+|---|---|---|---|
+| vv009, 1920x1440 | 1.00 | 0.33 | 8.03 |
+| vv001, 2816x2112 | 3.01 | 0.50 | 7.15 |
+| owner, 1920x1080 | 0.36 | 0.26 | 0.99 |
+| owner, low sun | 0.34 | 0.25 | 0.90 |
+
+The drawn runs shared the card with more load than the march runs. Listing tiles takes 0.1 to 1.2 ms of CPU. The fullest bucket held 65 percent at vv001 (274,371 of 420,000).
+
+Two failures by this ADR's own tests:
+
+1. **A dark belt at low sun** behind the grass (owner pose, sun about 13 degrees high behind the eye). Lighting the soil seen along the sun and adding light between plants did not remove it; the cause is not found.
+2. **Flicker on the vv009 walk is higher than the march's**: over detail, bands from the top 0.19 0.33 0.57 0.84 1.12 1.38 against 0.18 0.28 0.44 0.61 0.83 1.11 (third to eighth band; the march at 3cb94452). Fewer, larger elements on small plants lowered it from 0.19 0.38 0.70 1.00 1.26 1.48.
+
+The mean colour is not the march's either: 0.73 to 1.21 of it by rows at vv009, 0.60 to 1.24 at vv001. Which of the two is nearer to terrain's measured albedo is not measured.
+
 ## How we would know we were wrong
 
 - A step in brightness or colour at 0.45 to 0.80 m of footprint in any sun direction.
