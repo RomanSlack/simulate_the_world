@@ -16,6 +16,7 @@ rayon.workspace = true
 stw-render-core = { path = "../render-core" }
 stw-core-coords = { path = "../core-coords" }
 stw-planet-shape = { path = "../planet-shape" }
+stw-procgen-core = { path = "../procgen-core" }
 
 # harness only (src/bin): the real terrain, the Dive path and the Sun
 stw-terrain = { path = "../terrain" }

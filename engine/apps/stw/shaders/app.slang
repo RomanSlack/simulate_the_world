@@ -114,7 +114,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 float3 shading_normal(int2 px, float3 n_face)
 {
     float4 t = terrain_normal.Load(int3(px, 0));
-    if (t.w < 0.5)
+    if (t.w < 0.2) // 1/3: a plant on a wall
         return n_face;
     return normalize(t.xyz * 2.0 - 1.0);
 }
@@ -1053,12 +1053,23 @@ float4 resolve_surface(VsOut i)
             float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, n0, up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
             float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
             float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
+            float3 lit_ground = 0.0; // light off the sunlit ground on faces that look down
+            // the blocks of a rock wall carry the sky they see between their neighbours
+            // (ADR 0127, cliff.slang)
+            float stone_a = terrain_normal.Load(int3(px, 0)).w;
+            uint code = uint(surface_ldr.Load(int3(px, 0)).a * 255.0 + 0.5);
+            if (stone_a > 0.5 && stone_a < 0.9 && code > 127u)
+            {
+                float open = float((code >> 3u) & 15u) / 15.0;
+                skf *= open;
+                lit_ground = rp.sun_w.rgb * float3(0.055, 0.050, 0.042) * max(dot(up, rp.sun.xyz), 0.0) * (0.5 - 0.5 * dot(rock_nm.xyz, up)) * open;
+            }
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;
             if (mineral)
                 rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * rock_sun * bare;
-            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v * rock_sun + slope_sky(nr, up) * skf) / max(den, 1e-6);
+            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v * rock_sun + slope_sky(nr, up) * skf + lit_ground) / max(den, 1e-6);
         }
         if (on_rock1)
         {
