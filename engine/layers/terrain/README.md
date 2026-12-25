@@ -399,5 +399,6 @@ and a drainage window computed from the height pages, in the pass `terrain.slope
 0.28 ms for the pass, `draw_forward` unchanged within 0.03 ms (inside the forward pass it cost 1.2 to 1.8 ms). Three
 blind same-pose comparisons against the base went to the new one, but with the drainage window 21 km off (geodetic against
 geocentric latitude), so without drainage near the camera. With the fix: one of one at vv014, "modestly", with the middle
-slopes named as worse: too pale and bare. Not proven: motion, the mean colour with distance,
+slopes named as worse: too pale and bare. That was rock drawn over brush: over geology 61c59db3 the four slope boxes are 16.2 levels
+off the photo on average (base 18.2, before that commit 27.7). Not proven: motion, the mean colour with distance,
 exclusive timing. `STW_SLOPE_COVER=0` turns the cover off, `bench/slope_views.sh` renders the views.
