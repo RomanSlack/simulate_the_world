@@ -18,13 +18,13 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::crown::{Crown, Raw, frame, pack};
+use crate::crown::{Crown, Raw, close_rings, frame, pack};
 use crate::grow::{Branch, LODS, Mesh, Rng, tube};
 use crate::species::{BOX_ELDER, FREMONT_COTTONWOOD, NARROWLEAF_COTTONWOOD, PEACHLEAF_WILLOW, SPECIES};
 
 /// Thinnest drawn wood per LOD (m, radius).
 const WOOD_MIN_R: [f32; LODS] = [0.0018, 0.02, 0.07];
-/// Radius of a leafy shoot (m): the 6 mm twig record of the leaf shader.
+/// Radius of a leafy shoot at its foot (m): the thickest twig piece of the leaf shader.
 pub const SHOOT_R: f32 = 0.003;
 /// Orders of wood: trunk 0, limbs 1, down to branchlets 5. Shoots are the seventh.
 const ORDERS: usize = 6;
@@ -33,13 +33,10 @@ const ORDERS: usize = 6;
 struct Form {
     limbs: (u32, u32),
     branchlets: usize,
-    /// Trunk diameter at breast height over tree height (FIA Utah, docs/research/crown-allometry.md
-    /// on swarm/scout-crowns; upper range for open-grown trees).
-    dbh: f32,
     /// Height of a spray over its width.
     flat: f32,
-    /// Shoot length range (m).
-    shoot: (f32, f32),
+    /// Length of a twig piece (m). A shoot has one to three.
+    piece: f32,
     /// Leaves hang (1) or stand (0).
     hang: f32,
     /// Leaflets on one leaf stalk: 1 for a simple leaf.
@@ -48,10 +45,10 @@ struct Form {
 
 fn form(species: u8) -> Option<Form> {
     Some(match species {
-        FREMONT_COTTONWOOD => Form { limbs: (5, 7), branchlets: 6400, dbh: 0.05, flat: 0.6, shoot: (0.16, 0.44), hang: 0.6, leaflets: 1 },
-        NARROWLEAF_COTTONWOOD => Form { limbs: (5, 7), branchlets: 2600, dbh: 0.028, flat: 0.8, shoot: (0.16, 0.40), hang: 0.4, leaflets: 1 },
-        BOX_ELDER => Form { limbs: (4, 6), branchlets: 1700, dbh: 0.036, flat: 0.6, shoot: (0.14, 0.36), hang: 0.6, leaflets: 5 },
-        PEACHLEAF_WILLOW => Form { limbs: (4, 6), branchlets: 2000, dbh: 0.035, flat: 0.8, shoot: (0.20, 0.50), hang: 0.9, leaflets: 1 },
+        FREMONT_COTTONWOOD => Form { limbs: (5, 7), branchlets: 6400, flat: 0.6, piece: 0.15, hang: 0.6, leaflets: 1 },
+        NARROWLEAF_COTTONWOOD => Form { limbs: (5, 7), branchlets: 2600, flat: 0.8, piece: 0.15, hang: 0.4, leaflets: 1 },
+        BOX_ELDER => Form { limbs: (4, 6), branchlets: 1700, flat: 0.6, piece: 0.13, hang: 0.6, leaflets: 5 },
+        PEACHLEAF_WILLOW => Form { limbs: (4, 6), branchlets: 2000, flat: 0.8, piece: 0.18, hang: 0.9, leaflets: 1 },
         _ => return None,
     })
 }
@@ -217,13 +214,14 @@ pub struct Grown {
     /// Order of each chain's first own node.
     pub orders: Vec<u8>,
     pub raw: Vec<Raw>,
-    /// (start, end) of every shoot.
-    pub shoots: Vec<(Vec3, Vec3)>,
+    /// Where every shoot starts.
+    pub shoots: Vec<Vec3>,
     /// Pipe exponent.
     pub exponent: f32,
     centre: Vec3,
     radii: Vec3,
-    twig_m: f32,
+    /// Length of a twig piece (m).
+    pub piece: f32,
     rng: Rng,
 }
 
@@ -300,7 +298,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
         pull[q] += b;
         load[q] += c;
     }
-    let trunk_r = 0.5 * f.dbh * h;
+    let trunk_r = 0.5 * sp.dbh_over_h * h;
     let exponent = pipes[0].ln() / (trunk_r / SHOOT_R).ln();
     let radius: Vec<f32> = pipes.iter().map(|p| SHOOT_R * p.powf(1.0 / exponent)).collect();
 
@@ -339,7 +337,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
         let mut wood = rad.last().copied().unwrap_or(0.0);
         loop {
             let p = nodes[i].p;
-            let foot = if s == 0 { 0.6 * (-p.z.max(0.0) / (0.035 * h)).exp() } else { 0.0 };
+            let foot = if s == 0 { 0.75 * (-p.z.max(0.0) / (0.03 * h)).exp() } else { 0.0 };
             // Wood narrows by at most a seventh of its length, so a fork has no shoulder.
             wood = radius[i].max(wood - 0.14 * pts.last().map_or(0.0, |q: &Vec3| q.distance(p)));
             pts.push(p);
@@ -348,8 +346,11 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
             let Some(&k) = children[i].first() else { break };
             i = k;
         }
+        if s == 0 {
+            close_rings(&mut pts, &mut rad);
+        }
         orders.push(nodes[s].order);
-        chains.push(Branch { pts, radii: rad });
+        chains.push(Branch { pts, radii: rad, ribs: if s == 0 { 1.0 } else { 0.0 }, phase: 1.7 * chains.len() as f32 + variant as f32 });
     }
 
     // Shade kills inner branches: bare, crooked, broken off, some across the others.
@@ -384,7 +385,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
                     limb = pts.clone();
                 }
                 orders.push(nodes[i].order + 1 + (j > 0) as u8);
-                chains.push(Branch { pts, radii: rad });
+                chains.push(Branch { pts, radii: rad, ribs: 0.0, phase: j as f32 });
             }
         }
     }
@@ -400,53 +401,56 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
         for _ in 0..sprout[i] {
             let end = kids[i] == 0;
             let d = (along * if end { 1.1 } else { 0.6 } + rng.unit() * 0.9 + Vec3::Z * 0.12).normalize();
-            let l = rng.range(f.shoot.0, f.shoot.1);
-            let vigour = (0.12 + lit) * rng.range(0.5, 1.4) * (0.5 + l / f.shoot.1);
-            shoots.push((nodes[i].p, d, l, vigour));
+            let pieces = 1 + rng.u32() % 3;
+            let vigour = (0.12 + lit) * rng.range(0.5, 1.4) * (0.6 + 0.2 * pieces as f32);
+            shoots.push((nodes[i].p, d, pieces, vigour));
         }
     }
     let total: f32 = shoots.iter().map(|s| s.3).sum();
-    let twig_m = f.shoot.1;
     let mut raw: Vec<Raw> = Vec::new();
-    let mut ends = Vec::new();
-    // A twig record is drawn along its own length, in sixteenths of the longest.
-    let twig = |raw: &mut Vec<Raw>, a: Vec3, d: Vec3, l: f32| {
-        let part = (l / twig_m * 16.0).round().clamp(1.0, 16.0) / 16.0;
-        raw.push((a + d * (0.5 * part * twig_m), d, frame(d).0, -part));
-        a + d * (part * twig_m)
+    // A straight piece of twig from `a`, of thickness class 0 (at the wood) to 3 (the tip).
+    let twig = |raw: &mut Vec<Raw>, a: Vec3, d: Vec3, class: u32| {
+        raw.push((a + d * (0.5 * f.piece), d, frame(d).0, -(class as f32 + 1.0)));
+        a + d * f.piece
     };
-    for (a, d, l, vigour) in shoots {
-        let b = twig(&mut raw, a, d, l);
-        ends.push((a, b));
+    for &(foot, d, pieces, vigour) in &shoots {
+        // The shoot bends under its leaves.
+        let mut joints = vec![(foot, d)];
+        for s in 0..pieces {
+            let (p, d) = joints[s as usize];
+            let p = twig(&mut raw, p, d, 4 - pieces + s);
+            joints.push((p, (d + rng.unit() * 0.25 - Vec3::Z * (0.12 + 0.25 * f.hang * s as f32)).normalize()));
+        }
         let leaves = (vigour / total * count + rng.f()) as u32;
         let (u, v) = frame(d);
         let phase = rng.range(0.0, tau);
         let paired = f.leaflets > 1;
         for j in 0..leaves {
-            // Short shoots carry their leaves in a bunch at the end, long ones along the stem.
+            // Leaves crowd toward the tip; one ends the shoot.
             let s = (j as f32 + rng.range(0.2, 0.8)) / leaves as f32;
-            let bunch = ((0.3 - l) / 0.15).clamp(0.0, 1.0);
-            let s = if j == 0 { 1.0 } else { 0.12 + 0.88 * (s + bunch * (0.75 + 0.25 * s - s)) };
+            let s = if j == 0 { 1.0 } else { 0.1 + 0.9 * s.powf(0.7) } * pieces as f32;
+            let k = (s as usize).min(pieces as usize - 1);
+            let node = joints[k].0.lerp(joints[k + 1].0, s - k as f32);
+            let d = joints[k].1;
             // Alternate leaves turn 2/5 of a circle, opposite pairs a quarter.
             let ang = phase + if paired { (j / 2) as f32 * 0.25 * tau + (j % 2) as f32 * 0.5 * tau } else { j as f32 * 0.4 * tau } + rng.range(-0.3, 0.3);
             let side = u * ang.cos() + v * ang.sin();
-            let node = a.lerp(b, s);
             let out = ((node - c) / radii).normalize_or(Vec3::Z);
-            let hang = f.hang * rng.range(0.3, 1.6);
-            let stalk = (side * 0.9 + d * 0.5 - Vec3::Z * hang).normalize();
-            let face = Vec3::Z * 0.75 + out * 0.45 + rng.unit() * 0.7;
+            let hang = f.hang * rng.range(0.2, 1.5);
+            let stalk = (side * 0.8 + d * if j == 0 { 0.9 } else { 0.4 } - Vec3::Z * hang).normalize();
+            let face = Vec3::Z * 0.75 + out * 0.45 + rng.unit() * 0.75;
             let blade = |raw: &mut Vec<Raw>, foot: Vec3, dir: Vec3, rng: &mut Rng| {
-                let size = rng.range(0.7, 1.22);
+                let size = rng.range(0.7, 1.25);
                 let nrm = (face - dir * face.dot(dir)).normalize_or(Vec3::Z);
-                // The shader hangs a blade on its foot, 0.4 of its length behind its centre.
-                raw.push((foot + dir * (0.4 * size * sp.blade_m), dir, nrm, size));
+                // The shader draws the petiole from the foot, then the blade.
+                raw.push((foot + dir * ((0.4 + sp.leaf.petiole()) * size * sp.blade_m), dir, nrm, size));
             };
             if !paired {
                 blade(&mut raw, node, stalk, &mut rng);
                 continue;
             }
             // A pinnate leaf: a stalk with pairs of leaflets and one at the end.
-            let tip = twig(&mut raw, node, stalk, 0.16);
+            let tip = twig(&mut raw, node, stalk, 3);
             let across = stalk.cross(face).normalize_or(Vec3::X);
             for k in 0..f.leaflets {
                 let (at, turn) = if k + 1 == f.leaflets { (1.0, 0.0) } else { (0.45 + 0.35 * (k / 2) as f32, if k % 2 == 0 { 1.0 } else { -1.0 }) };
@@ -455,7 +459,8 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
             }
         }
     }
-    Some(Grown { chains, orders, raw, shoots: ends, exponent, centre: c, radii, twig_m, rng })
+    let shoots = shoots.iter().map(|s| s.0).collect();
+    Some(Grown { chains, orders, raw, shoots, exponent, centre: c, radii, piece: f.piece, rng })
 }
 
 pub fn crown(species: u8, variant: u32, h: f32) -> Option<Crown> {
@@ -465,10 +470,10 @@ pub fn crown(species: u8, variant: u32, h: f32) -> Option<Crown> {
         for b in &g.chains {
             let keep = b.radii.iter().take_while(|&&r| r >= WOOD_MIN_R[l]).count();
             if keep > 1 {
-                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec() }, WOOD_MIN_R[l], l);
+                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec(), ribs: b.ribs, phase: b.phase }, WOOD_MIN_R[l], l);
             }
         }
     }
     let reach: Vec<Vec3> = g.chains.iter().flat_map(|b| b.pts.iter().copied()).collect();
-    Some(pack(species, variant, h, g.raw, bark, g.centre, g.radii, &reach, g.twig_m, g.rng))
+    Some(pack(species, variant, h, g.raw, bark, g.centre, g.radii, &reach, g.piece, g.rng))
 }

@@ -19,14 +19,13 @@ fn every_leaf_hangs_on_a_twig_and_every_twig_on_wood() {
             let cell = 0.5;
             let key = |p: Vec3| (p / cell).floor().as_ivec3();
             let mut grid = std::collections::HashMap::<_, Vec<(Vec3, Vec3)>>::new();
-            let longest = g.shoots.iter().map(|s| s.0.distance(s.1)).fold(0.0, f32::max);
             for t in g.raw.iter().filter(|t| t.3 < 0.0) {
-                let half = t.1 * (0.5 * -t.3 * longest);
+                let half = t.1 * (0.5 * g.piece);
                 grid.entry(key(t.0)).or_default().push((t.0 - half, t.0 + half));
             }
             let mut worst = 0f32;
             for l in g.raw.iter().filter(|l| l.3 > 0.0) {
-                let foot = l.0 - l.1 * (0.4 * l.3 * sp.blade_m);
+                let foot = l.0 - l.1 * ((0.4 + sp.leaf.petiole()) * l.3 * sp.blade_m);
                 let k = key(foot);
                 let mut d = f32::MAX;
                 for x in -1..=1 { for y in -1..=1 { for z in -1..=1 {
@@ -44,7 +43,7 @@ fn every_leaf_hangs_on_a_twig_and_every_twig_on_wood() {
                 }
             }
             for s in &g.shoots {
-                assert!(wood[&key(s.0)].iter().any(|w| w.0.distance(s.0) < 1e-4 && w.1 >= 0.7 * SHOOT_R), "{} v{variant}: a shoot in the air", sp.name);
+                assert!(wood[&key(*s)].iter().any(|w| w.0.distance(*s) < 1e-4 && w.1 >= 0.7 * SHOOT_R), "{} v{variant}: a shoot in the air", sp.name);
             }
             eprintln!("{:22} v{variant}: {} leaves, {} shoots, pipe exponent {:.2}, farthest leaf foot {:.1} mm", sp.name, g.raw.iter().filter(|l| l.3 > 0.0).count(), g.shoots.len(), g.exponent, worst * 1e3);
             assert!(worst < 0.002, "{} v{variant}: a leaf {worst} m from its twig", sp.name);
@@ -67,6 +66,8 @@ fn no_branch_order_is_missing() {
                     metres[((r / SHOOT_R).log2().max(0.0) as usize).min(8)] += p[0].distance(p[1]);
                 }
             }
+            // The shoots themselves are the thinnest wood.
+            metres[0] += g.raw.iter().filter(|t| t.3 < 0.0).count() as f32 * g.piece;
             let used = metres.iter().rposition(|&m| m > 0.0).unwrap();
             eprintln!("{:22} v{variant}: branches per order {n:?}, m of wood per doubling {:?}", sp.name, metres.iter().map(|m| m.round() as u32).collect::<Vec<_>>());
             assert!(n.windows(2).all(|w| w[1] > w[0]), "{} v{variant}: {n:?}", sp.name);
