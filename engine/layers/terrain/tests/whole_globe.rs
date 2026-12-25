@@ -18,7 +18,7 @@ fn whole_globe_from_orbit() {
     let (w, h) = (960u32, 540u32);
     let t = Terrain::open_default().expect("terrain pages under $STW_DATA");
     let cams = dive_cameras(&t, "dive-orbit-to-valley-wgs84", w, h);
-    let gpu = GpuContext::headless().expect("GPU");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut graph = FrameGraph::new(&gpu, 12);
     let mut look = by_name("twin-peaks-5km").unwrap().look();
     look.clear = [1.0, 0.0, 1.0];
