@@ -1,6 +1,6 @@
 # One wetness for bare ground (lane bind-moisture, hash stream 51)
 
-Code: `layers/terrain/src/landforms/moisture.rs`. CPU only, not wired. Nothing here was rendered.
+Code: `layers/terrain/src/landforms/moisture.rs` and its shader twin `layers/terrain/shaders/landforms/moisture.slang` (all but `patch`, `fringe`, `apart`). Not wired. Nothing here was rendered.
 
 ## Definition
 Wetness `s` is the share of the pores of the top centimetre that holds water, 0 to 1. The engine has no such number
@@ -78,7 +78,7 @@ Mean of `s` that came out, scores as (value - local mean) / deviation, and in br
 | tile | m 0.05 | m 0.12 | m 0.30 | m 0.60 | drainage and hollow correlate |
 |---|---|---|---|---|---|
 | foothill_432_4480 | 0.049 (0.051) | 0.113 (0.119) | 0.287 (0.295) | 0.590 (0.595) | 0.62 |
-| steep_mountain_433_4499 | 0.048 | 0.113 | 0.293 | 0.597 | 0.34 |
+| steep_mountain_433_4499 | 0.048 (0.049) | 0.113 (0.118) | 0.293 | 0.597 | 0.34 |
 | valley_floor_422_4434 | 0.046 (0.048) | 0.112 (0.116) | 0.297 (0.297) | 0.603 | 0.13 |
 
 So the mean is kept within 9% on dry ground and 4% above 0.3; with rank-shaped scores within 4%. The rest is the skew of ln(a / tan b): a fixed curve
@@ -94,5 +94,8 @@ At m 0.05 gully floors and shaded sides darken and the rest stays pale; at 0.30 
 - Mutation check: 12 wrong values, 11 caught at once; "darkness of the mean" was not, a line in `limits_and_order` now catches it.
 
 ## What is missing
-Not wired, not rendered, no Slang. Nobody has measured the tests' assumption that ground here behaves like pasture near Melbourne (shares) and in Oklahoma and
+Not wired, not rendered. The shader has no `patch` (it needs `site.slang`). Nobody has measured the tests' assumption that ground here behaves like pasture near Melbourne (shares) and in Oklahoma and
 Iowa (deviation). Test: two dates of Sentinel-1 or a drone picture after rain over one foothill, against the scores.
+
+Shader twin: compiled by slangc 2026.23.1 to C++ and compared with the Rust function on 200 000 random places (all ten grounds, m of 0 and 1
+included): largest difference 4e-6 in wetness, 6e-6 in roughness, 1e-7 in colour. It compiles to SPIR-V; it has not run on a card.
