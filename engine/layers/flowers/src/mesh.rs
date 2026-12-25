@@ -142,7 +142,8 @@ impl B {
             let a = b.droop * v;
             let (along, down) = if b.droop.abs() < 1e-3 { (v, 0.0) } else { (a.sin() / b.droop, (1.0 - a.cos()) / b.droop) };
             let n = fr.n * a.cos() + fr.t * a.sin();
-            let w = b.hw * shape(v);
+            // one quad has no vertex at its widest point: give it the mean width
+            let w = b.hw * if nv == 1 { 0.7 * shape(0.5) } else { shape(v) };
             let lift = w * (b.fold * u.abs() + b.cup * u * u + b.wave * u * u * (v * 17.0 + ph + u).sin());
             let back = b.sweep * b.len * u * u * (1.0 - v).powi(3);
             fr.o + (fr.t * along - fr.n * down) * b.len - fr.t * back + s * (u * w) + n * lift

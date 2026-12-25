@@ -236,6 +236,8 @@ pub struct EngineDesc {
     pub shrubs: bool,
     /// Wildflowers (flowers-0002), on with `--grass` (`--no-flowers` for A/B).
     pub flowers: bool,
+    /// Ground point (ECEF) of the close-up blade (micro-plant-0002), with `--blade-zoom`.
+    pub micro_plant: Option<DVec3>,
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
@@ -318,6 +320,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "shrubs" => (3.13, "shrubs README: ADR 0017 shrubs T 0.75 ms at B2 x 4.17 (Valley View profile, ADR 0019)"),
         "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
         "flowers" => (1.0, "flowers README (proposed: Valley View profile, ADR 0019)"),
+        "micro_plant" => (1.0, "micro-plant README (proposed; grass and flowers draw little at this range)"),
         "grass" => (2.75, "ADR 0017: grass cap when it fills the view (x 4.17 in the Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
@@ -798,6 +801,8 @@ pub struct Engine {
     near_shrubs: Option<stw_shrubs::near::NearShrubs>,
     /// flowers-0002, after grass in the near-vegetation surface (ADR 0101).
     pub flowers: Option<stw_flowers::Flowers>,
+    /// micro-plant-0002: the blade the camera zooms into (B5, B6).
+    pub micro_plant: Option<stw_micro_plant::MicroPlant>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -1050,6 +1055,7 @@ impl Engine {
         } else {
             None
         };
+        let micro_plant = d.micro_plant.filter(|_| grass.is_some()).map(|p| stw_micro_plant::MicroPlant::new(gpu, &mut graph, stw_micro_plant::Blade::at(&terrain, p)));
         if trees.is_none() && grass.is_none() {
             add_slot(&mut graph, "vegetation.envelope");
         }
@@ -1421,6 +1427,7 @@ impl Engine {
             shrubs,
             near_shrubs,
             flowers,
+            micro_plant,
             star_profile,
             utc,
             world_t: crate::clock::to_seconds(utc),
@@ -2097,6 +2104,9 @@ impl Engine {
         if let Some(f) = &self.flowers {
             f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
                 day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field });
+        }
+        if let Some(m) = &self.micro_plant {
+            m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {
