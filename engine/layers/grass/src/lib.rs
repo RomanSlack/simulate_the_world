@@ -655,6 +655,12 @@ fn ready<T>(det: bool, frame: u64, started: u64, rx: &mpsc::Receiver<T>) -> Opti
     }
 }
 
+/// A finest address held on its cube face: windows past the edge repeat the ground at the edge
+/// (a negative address wrapped to the far side of the planet).
+fn on_face(v: i64) -> u64 {
+    v.clamp(0, 1 << 32) as u64
+}
+
 /// The height grid and the two ecology windows of an anchor (pure; runs on a worker).
 fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize, u8)>], rivers: &Option<Arc<Rivers>>, lakes: Option<&Region>, (face, i0, j0): (u8, u64, u64)) -> AnchorData {
     // height grid: texel (x, y) at finest offset grid0 + (x, y) * GRID_UNITS
@@ -664,8 +670,8 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
         .into_par_iter()
         .map(|n| {
             let (x, y) = ((n % GRID) as i64, (n / GRID) as i64);
-            let i = (i0 as i64 + grid0 + x * GRID_UNITS as i64) as u64;
-            let j = (j0 as i64 + grid0 + y * GRID_UNITS as i64) as u64;
+            let i = on_face(i0 as i64 + grid0 + x * GRID_UNITS as i64);
+            let j = on_face(j0 as i64 + grid0 + y * GRID_UNITS as i64);
             let (height, normal) = t.height_at_key(face, i, j, DVec2::ZERO, 26);
             let up = stw_planet_shape::finest_to_normal(face, i, j);
             // Ramp from vegetated slopes to exposed cliffs. Retain
@@ -689,8 +695,8 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
                 let n = n as u32;
                 let (x, y) = ((n % ECO) as i64, (n / ECO) as i64);
                 let Some(f) = field else { lo[0] = 255; return };
-                let i = (((ci + x) << shift) + (1 << (shift - 1))) as u32;
-                let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
+                let i = on_face(((ci + x) << shift) + (1 << (shift - 1))).min(u32::MAX as u64) as u32;
+                let j = on_face(((cj + y) << shift) + (1 << (shift - 1))).min(u32::MAX as u64) as u32;
                 let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
                 let mut out = [0f32; NUM_PROFILES];
                 let mut w0 = c.w0_q8 as f32 / 255.0;
@@ -723,8 +729,8 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
         // The body raster is padded. Test root height against the same water
         // level as the renderer so dry banks in padded texels stay vegetated.
         wet.par_iter_mut().enumerate().for_each(|(k, mask)| {
-            let i = (i0 as i64 + grid0 + (k as u32 % GRID * GRID_UNITS) as i64) as u64;
-            let j = (j0 as i64 + grid0 + (k as u32 / GRID * GRID_UNITS) as i64) as u64;
+            let i = on_face(i0 as i64 + grid0 + (k as u32 % GRID * GRID_UNITS) as i64);
+            let j = on_face(j0 as i64 + grid0 + (k as u32 / GRID * GRID_UNITS) as i64);
             let n = stw_planet_shape::finest_to_normal(face, i, j);
             let (lat, lon) = stw_planet_shape::geodetic_from_normal(n);
             let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
@@ -749,7 +755,7 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
         .map(|n| {
             let di = ((n % FAR) as i64 - (FAR / 2) as i64) * FAR_UNITS;
             let dj = ((n / FAR) as i64 - (FAR / 2) as i64) * FAR_UNITS;
-            let (i, j) = ((i0 as i64 + di) as u64, (j0 as i64 + dj) as u64);
+            let (i, j) = (on_face(i0 as i64 + di), on_face(j0 as i64 + dj));
             let (height, normal) = t.height_at_key(face, i, j, DVec2::ZERO, 24);
             let up = stw_planet_shape::finest_to_normal(face, i, j);
             let cliff = ((0.79 - normal.dot(up)) / 0.22).clamp(0., 1.) as f32;
@@ -778,7 +784,7 @@ fn alpine_cover(t: &Terrain, alpine: &AlpineFn, d: &mut AnchorData) {
     let (lat0, lon0) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, d.i0, d.j0));
     let (field, snow) = alpine(lat0.to_degrees(), lon0.to_degrees());
     let at = |i: i64, j: i64, h: f64, nu: f32| {
-        let n = stw_planet_shape::finest_to_normal(face, i as u64, j as u64);
+        let n = stw_planet_shape::finest_to_normal(face, on_face(i), on_face(j));
         let (lat, lon) = stw_planet_shape::geodetic_from_normal(n);
         field.mix(lat.to_degrees(), lon.to_degrees(), stw_planet_shape::geodetic_to_ecef(lat, lon, h).to_array(), nu, snow)
     };
@@ -789,8 +795,8 @@ fn alpine_cover(t: &Terrain, alpine: &AlpineFn, d: &mut AnchorData) {
         d.wet.par_iter_mut().enumerate().for_each(|(k, wet)| {
             let k = k as u32;
             let (i, j) = (i0 - half + (k % GRID * GRID_UNITS) as i64, j0 - half + (k / GRID * GRID_UNITS) as i64);
-            let (_, normal) = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 24);
-            let nu = normal.dot(stw_planet_shape::finest_to_normal(face, i as u64, j as u64)) as f32;
+            let (_, normal) = t.height_at_key(face, on_face(i), on_face(j), DVec2::ZERO, 24);
+            let nu = normal.dot(stw_planet_shape::finest_to_normal(face, on_face(i), on_face(j))) as f32;
             wet[0] = wet[0].max((255.0 * at(i, j, h_ref + heights[k as usize] as f64, nu).bare()).round() as u8);
         });
     }
@@ -800,8 +806,8 @@ fn alpine_cover(t: &Terrain, alpine: &AlpineFn, d: &mut AnchorData) {
         d.far.par_iter_mut().enumerate().for_each(|(k, far)| {
             let k = k as i64;
             let (i, j) = (i0 + (k % FAR as i64 - half) * FAR_UNITS, j0 + (k / FAR as i64 - half) * FAR_UNITS);
-            let (_, normal) = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 24);
-            let nu = normal.dot(stw_planet_shape::finest_to_normal(face, i as u64, j as u64)) as f32;
+            let (_, normal) = t.height_at_key(face, on_face(i), on_face(j), DVec2::ZERO, 24);
+            let nu = normal.dot(stw_planet_shape::finest_to_normal(face, on_face(i), on_face(j))) as f32;
             far[1] = far[1].max(at(i, j, h_ref + far[0] as f64, nu).bare());
         });
     }
@@ -846,7 +852,7 @@ fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64,
 /// centre, at texel centres (pure; runs on a worker).
 fn build_norm(t: &Terrain, (face, ci, cj): (u8, i64, i64)) -> Vec<[i8; 4]> {
     let half = 1i64 << (NORM_SHIFT - 1);
-    let ctr = |x: i64| (((x + (NORM / 2) as i64) << NORM_SHIFT) + half) as u64;
+    let ctr = |x: i64| on_face(((x + (NORM / 2) as i64) << NORM_SHIFT) + half);
     let (_, nc) = t.height_at_key(face, ctr(ci), ctr(cj), DVec2::ZERO, NORM_LEVEL);
     let up = nc.normalize();
     let east = DVec3::Z.cross(up).normalize();
@@ -855,8 +861,8 @@ fn build_norm(t: &Terrain, (face, ci, cj): (u8, i64, i64)) -> Vec<[i8; 4]> {
         .into_par_iter()
         .map(|n| {
             let (x, y) = ((n % NORM) as i64, (n / NORM) as i64);
-            let i = (((ci + x) << NORM_SHIFT) + half) as u64;
-            let j = (((cj + y) << NORM_SHIFT) + half) as u64;
+            let i = on_face(((ci + x) << NORM_SHIFT) + half);
+            let j = on_face(((cj + y) << NORM_SHIFT) + half);
             let (_, nn) = t.height_at_key(face, i, j, DVec2::ZERO, NORM_LEVEL);
             let q = |v: f64| (v * 127.0).round().clamp(-127.0, 127.0) as i8;
             [q(nn.dot(east)), q(nn.dot(north)), q(nn.dot(up)), 0]
@@ -1255,5 +1261,20 @@ mod tests {
         assert!(d.wet.iter().all(|w| w[0] > 128), "near mask");
         let open = d.far.iter().filter(|e| e[1] < 0.35).count();
         assert_eq!(open, 0, "far tufts may root in {open} of {} rock texels", d.far.len());
+    }
+
+    /// The windows reach past the face the camera is on: 42.9 N at Salt Lake's longitude.
+    #[test]
+    fn windows_build_beside_a_cube_edge() {
+        for (k, (lat, lon)) in [(42.8562, -111.8910), (42.8570, -111.8910), (20.0, -134.9999), (20.0, -45.0001)].into_iter().enumerate() {
+            let Some((t, at)) = ground(lat, lon) else { return };
+            let d = build_anchor(&t, &None, &[], &None, None, at);
+            assert!(d.heights.iter().all(|h| h.abs() < 2000.0), "heights at {lat} {lon}");
+            assert!(d.far.iter().all(|h| h[0].abs() < 2000.0), "far ground at {lat} {lon}");
+            let c = |x: u64| (x as i64 >> NORM_SHIFT) - (NORM / 2) as i64;
+            if k == 0 {
+                build_norm(&t, (at.0, c(at.1), c(at.2)));
+            }
+        }
     }
 }
