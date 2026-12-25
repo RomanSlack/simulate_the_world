@@ -8,12 +8,13 @@ use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
 pub const BARK: u32 = 16;
 pub const WOOD: u32 = 17;
 pub const DARK: Vec3 = Vec3::new(0.090, 0.081, 0.067);
-pub const GREEN: Vec3 = Vec3::new(0.228, 0.221, 0.135);
+pub const GREEN: Vec3 = Vec3::new(0.235, 0.222, 0.150);
 pub const YELLOW: Vec3 = Vec3::new(0.250, 0.245, 0.090);
 pub const ORANGE: Vec3 = Vec3::new(0.265, 0.076, 0.004);
 pub const MOSS: Vec3 = Vec3::new(0.062, 0.066, 0.022);
 pub const RUN: Vec3 = Vec3::new(0.070, 0.061, 0.050);
 const OPAQUE: f32 = 0.92;
+const LACE: f32 = 0.72;
 /// Standard deviation of gnoise3.
 const STD: f32 = 0.305;
 
@@ -63,7 +64,7 @@ pub fn site(host: u32, n: Vec3, up: Vec3, high: f32, damp: f32, age: f32) -> Sit
         dark: 0.13 + 0.13 * cool,
         green: 0.04 + 0.12 * cool + 0.10 * top * top,
         yellow: acid * (0.001 + 0.055 * high * top),
-        orange: 0.0008 + 0.007 * (1.0 - acid),
+        orange: (0.0008 + 0.007 * (1.0 - acid)) * (0.4 + 1.2 * top),
         moss: 0.003 + 0.012 * cool * cool + damp * damp * (0.12 + 0.30 * cool),
         run: wall * (0.05 + 0.05 * cool + 0.12 * damp),
     };
@@ -202,7 +203,7 @@ pub fn crust(col: Vec3, s: &Site, q: &LatticePoint3, n: Vec3, fp: f32, lush: f32
     let mut col = col.lerp(RUN, 0.75 * over(run + 0.3 * a, rr, ru, s.run));
 
     let green = over(g.dot(Vec4::new(-1.0, 1.0, -1.0, 1.0)), sr, su, 0.75 * s.green * lush);
-    col = col.lerp(GREEN * (1.0 + 0.55 * fine), OPAQUE * green);
+    col = col.lerp(GREEN * (1.0 + 0.55 * fine), LACE * green);
     let dark = over(g.element_sum(), sr, su, s.dark * lush);
     col = col.lerp(DARK * (1.0 + 0.55 * fine), OPAQUE * dark);
     let moss = over(g.dot(Vec4::new(1.0, -1.0, -1.0, 1.0)), sr, su, 0.85 * s.moss * lush);
@@ -210,7 +211,8 @@ pub fn crust(col: Vec3, s: &Site, q: &LatticePoint3, n: Vec3, fp: f32, lush: f32
     let relief = bg * 32.0 * 0.30 + cg * 8.0 * 0.35;
     let mut tilt = -moss * (relief - n * relief.dot(n));
 
-    let m = mix(s, lush);
+    let orange = (s.orange * (6.0 * a - 1.67 * w.x * w.x).exp()).min(0.3);
+    let m = mix(&Site { orange, ..*s }, lush);
     let warp = cg * 8.0 * 0.05;
     col = rosettes(col, &mut tilt, q, warp * 0.6 + dg * 2.0 * 0.12, 3, &m, n, fp, fine);
     col = rosettes(col, &mut tilt, q, bg * 32.0 * 0.10 + warp, 5, &m, n, fp, fine);
@@ -219,7 +221,7 @@ pub fn crust(col: Vec3, s: &Site, q: &LatticePoint3, n: Vec3, fp: f32, lush: f32
 
 /// The mean of [`crust`] over a surface whose bare mean is `bare`: what coarser levels carry.
 pub fn mean(s: &Site, bare: Vec3) -> Vec3 {
-    let c = bare.lerp(RUN, 0.75 * s.run).lerp(GREEN, OPAQUE * 0.75 * s.green).lerp(DARK, OPAQUE * s.dark).lerp(MOSS, OPAQUE * 0.85 * s.moss);
+    let c = bare.lerp(RUN, 0.75 * s.run).lerp(GREEN, LACE * 0.75 * s.green).lerp(DARK, OPAQUE * s.dark).lerp(MOSS, OPAQUE * 0.85 * s.moss);
     let m = mix(s, 1.0);
     c.lerp(m.mean, OPAQUE * m.c).lerp(m.mean, OPAQUE * m.c)
 }

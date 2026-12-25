@@ -12,9 +12,9 @@ Old rock in the Wasatch is not clean. Counted in photos of Mount Olympus quartzi
 
 1. One Slang module, `layers/materials/shaders/include/crust.slang`, with a CPU twin, `src/crust.rs`: dark crust, grey-green foliose lichen, map lichen, orange lichen, moss, black water streaks.
 2. **Causes set the shares** (`crust_site`): heat load from slope and aspect (McCune and Keon 2002, eq. 3), sky exposure, damp from terrain's drainage window (ADR 0104), altitude, rock type, and the age of the face. Varnish stays with geology's blocks, because it follows whole faces.
-3. **Growth is thalli, not noise:** spheres in three jittered volume lattices (0.25, 0.06 and 0.016 m cells), cut by the surface. They are round on any face and cannot stretch. Place, size, kind and the share at which a thallus appears come from its integer hash, and it grows with the share, so nothing pops.
+3. **Growth is a level set, not soft noise.** Sheets of crust, foliose lichen and moss are level sets of one rough volume field (0.5 m to 8 mm octaves), each guild with its own signs. The level is the quantile of the guild's share, and the part of the field a pixel hides widens the edge, so the cover of a wide pixel is the share itself. Round rosettes (map lichen, orange lichen, moss cushions) are warped spheres in two jittered lattices (0.125 and 0.03 m), cut by the surface; place, size, kind and the share at which one appears come from its integer hash, and it grows with the share, so nothing pops. A volume field cannot stretch on a wall. The first version used spheres for everything and read as polka dots.
 4. **Streaks** are noise 8 times longer down the wall, or down the dip on slabs.
-5. **The mean is divided out.** Satellites saw the crusts, so an owner divides by `crust_mean` of the wide face, not by the bare rock's mean. A lattice finer than two footprints is replaced by its mean.
+5. **The mean is divided out.** Satellites saw the crusts, so an owner divides by `crust_mean` of the wide face, not by the bare rock's mean.
 6. Geology's rock face is the first user. A few blocks per hundred carry a fresh pale scar without varnish or crust.
 
 ## Alternatives considered

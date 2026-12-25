@@ -35,7 +35,7 @@ static const uint CRUST_WOOD = 17u;
 // cyanobacteria streaks have no open spectrum yet: UNVERIFIED, set beside mossy cedar (0.105,
 // 0.088, 0.063) and varnish (0.072, 0.061, 0.051).
 static const float3 CRUST_DARK = float3(0.090, 0.081, 0.067);
-static const float3 CRUST_GREEN = float3(0.228, 0.221, 0.135);
+static const float3 CRUST_GREEN = float3(0.235, 0.222, 0.150);
 static const float3 CRUST_MAP = float3(0.250, 0.245, 0.090);
 static const float3 CRUST_ORANGE = float3(0.265, 0.076, 0.004);
 static const float3 CRUST_MOSS = float3(0.062, 0.066, 0.022);
@@ -77,7 +77,7 @@ CrustSite crust_site(uint host, float3 n, float3 up, float high, float damp, flo
     s.dark = 0.13 + 0.13 * cool;
     s.green = 0.04 + 0.12 * cool + 0.10 * top * top;
     s.yellow = acid * (0.001 + 0.055 * high * top);
-    s.orange = 0.0008 + 0.007 * (1.0 - acid);
+    s.orange = (0.0008 + 0.007 * (1.0 - acid)) * (0.4 + 1.2 * top); // where birds sit and dust settles
     s.moss = 0.003 + 0.012 * cool * cool + damp * damp * (0.12 + 0.30 * cool);
     s.run = wall * (0.05 + 0.05 * cool + 0.12 * damp);
     if (host == 4u) { s.dark *= 0.6; s.green *= 0.6; }                    // argillite flakes off first
@@ -113,6 +113,7 @@ CrustMix crust_mix(CrustSite s, float lush)
 }
 
 static const float CRUST_OPAQUE = 0.92; // rock grains between the areoles
+static const float CRUST_LACE = 0.72;    // more rock shows between foliose lobes
 static const float CRUST_STD = 0.305;   // standard deviation of gnoise3
 
 // Share of a pixel over the level that the share c reaches: g the resolved field, sr and su the
@@ -235,7 +236,7 @@ float3 crust(float3 col, inout float3 tilt, CrustSite s, LatticePoint3 q, float3
     col = lerp(col, CRUST_RUN, 0.75 * crust_over(run + 0.3 * a.x, rr, ru, s.run));
 
     float green = crust_over(dot(g, float4(-1.0, 1.0, -1.0, 1.0)), sr, su, 0.75 * s.green * lush);
-    col = lerp(col, CRUST_GREEN * (1.0 + 0.55 * fine), CRUST_OPAQUE * green);
+    col = lerp(col, CRUST_GREEN * (1.0 + 0.55 * fine), CRUST_LACE * green);
     float dark = crust_over(dot(g, 1.0), sr, su, s.dark * lush);
     col = lerp(col, CRUST_DARK * (1.0 + 0.55 * fine), CRUST_OPAQUE * dark);
     float moss = crust_over(dot(g, float4(1.0, -1.0, -1.0, 1.0)), sr, su, 0.85 * s.moss * lush);
@@ -243,6 +244,8 @@ float3 crust(float3 col, inout float3 tilt, CrustSite s, LatticePoint3 q, float3
     float3 relief = b.yzw * 32.0 * 0.30 + c.yzw * 8.0 * 0.35;
     tilt -= moss * (relief - n * dot(relief, n));
 
+    // orange lichen keeps to a few spots half a metre wide, manured by birds: mean 1 again
+    s.orange = min(s.orange * exp(6.0 * a.x - 1.67 * w.x * w.x), 0.3);
     CrustMix m = crust_mix(s, lush);
     float3 warp = c.yzw * 8.0 * 0.05;
     crust_rosettes(col, tilt, q, warp * 0.6 + d.yzw * 2.0 * 0.12, 3u, m, n, fp, fine);
@@ -254,7 +257,7 @@ float3 crust(float3 col, inout float3 tilt, CrustSite s, LatticePoint3 q, float3
 float3 crust_mean(CrustSite s, float3 bare)
 {
     bare = lerp(bare, CRUST_RUN, 0.75 * s.run);
-    bare = lerp(bare, CRUST_GREEN, CRUST_OPAQUE * 0.75 * s.green);
+    bare = lerp(bare, CRUST_GREEN, CRUST_LACE * 0.75 * s.green);
     bare = lerp(bare, CRUST_DARK, CRUST_OPAQUE * s.dark);
     bare = lerp(bare, CRUST_MOSS, CRUST_OPAQUE * 0.85 * s.moss);
     CrustMix m = crust_mix(s, 1.0);

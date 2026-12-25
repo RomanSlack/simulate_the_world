@@ -87,6 +87,7 @@ struct RfPalette
 {
     float3 pale, body, iron, varnish;
     float3 mean;    // of the bare mixture below, without what grows on it
+    float3 drawn;   // hue the resolve gives that mean (geology's end member, ADR 0117)
     uint3 stretch;  // log2 cell size added per axis: the block shape
     float joints;   // crack strength
     float stain;    // iron amplitude
@@ -106,6 +107,7 @@ RfPalette rf_palette(uint lith)
     p.iron = float3(0.370, 0.200, 0.138);
     p.varnish = float3(0.084, 0.066, 0.053);
     p.stretch = uint3(0u, 1u, 0u);
+    p.drawn = float3(0.241, 0.198, 0.138);
     p.joints = 1.0;
     p.stain = 1.0;
     if (lith == 5u) // granite: pale, massive, wide joints
@@ -113,6 +115,7 @@ RfPalette rf_palette(uint lith)
         p.pale = float3(0.50, 0.475, 0.43);
         p.body = float3(0.37, 0.345, 0.305);
         p.iron = float3(0.38, 0.30, 0.215);
+        p.drawn = float3(0.198, 0.163, 0.105);
         p.stretch = uint3(1u, 1u, 1u);
         p.joints = 0.7;
         p.stain = 0.5;
@@ -123,6 +126,7 @@ RfPalette rf_palette(uint lith)
         p.body = float3(0.150, 0.118, 0.098);
         p.iron = float3(0.165, 0.090, 0.070);
         p.varnish = float3(0.070, 0.055, 0.048);
+        p.drawn = p.body;
         p.stretch = uint3(1u, 1u, 0u);
     }
     else if (lith == 3u) // limestone: blue grey, bedded
@@ -130,6 +134,7 @@ RfPalette rf_palette(uint lith)
         p.pale = float3(0.42, 0.40, 0.36);
         p.body = float3(0.275, 0.262, 0.235);
         p.iron = float3(0.31, 0.24, 0.165);
+        p.drawn = float3(0.156, 0.126, 0.074);
         p.stretch = uint3(1u, 1u, 0u);
         p.stain = 0.6;
     }
@@ -339,7 +344,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float patch = 0.62 * n2.x + 0.50 * n05.x + 0.30 * grain + 0.25 * n8.x;
     varnish = saturate(varnish * 1.6 * lerp(0.55, smoothstep(-0.22, 0.10, patch), w2));
     // a block that fell lately left a pale scar: no varnish, no crust yet
-    float fresh = stone ? 1.0 - smoothstep(0.10, 0.55, past) : saturate(s.fresh);
+    float fresh = stone ? 1.0 - smoothstep(0.05, 0.35, past) : saturate(s.fresh);
     col = lerp(col, lerp(pal.pale, pal.body, 0.35), 0.75 * fresh);
     col = lerp(col, pal.varnish, 0.70 * varnish * (1.0 - fresh));
 
@@ -347,8 +352,9 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     // live there; the mean divides out the wide face's share, which the 30 m colour carries.
     CrustSite site = crust_site(lith, normalize(nf), i.up, high, damp, 1.0 - fresh);
     // growth gathers in stands down the slab and along the joints, and leaves clean rock between
-    float stand = 1.8 * n32.x + 2.0 * n8.x + 2.4 * n2.x + 1.4 * n05.x;
-    float lush = exp(stand - RF_STAND * (7.24 + 5.76 * w2 * w2 + 1.96 * w05 * w05)) * (0.80 + 1.2 * edge_wet);
+    float stand = 1.3 * n32.x + 1.4 * n8.x + 1.6 * n2.x + 1.0 * n05.x;
+    if (stone) stand *= 0.5; // it rolled here: the place shaped only its youngest growth
+    float lush = (stone ? 0.55 + 1.5 * past : 1.0) * exp((stone ? 0.25 : 1.0) * -RF_STAND * (3.65 + 2.56 * w2 * w2 + w05 * w05) + stand) * (0.80 + 1.2 * edge_wet);
     // water runs down the walls, and down the dip on the slabs
     float slab = smoothstep(0.35, 0.60, dot(n, i.up));
     LatticePoint3 qr = qj;
@@ -357,8 +363,12 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float run = 0.0;
     if (slab > 0.0) run += slab * crust_run(qr, fp);
     if (slab < 1.0) run += (1.0 - slab) * crust_run(i.q_drip, fp);
-    col = crust(col, tilt, site, i.q, n, fp, lush, run);
-    float3 mean = crust_mean(crust_site(lith, n, i.up, high, damp, 1.0 - 2.0 * RF_FRESH), pal.mean);
+    // The crusts' colours are measured, the rock's hue is the end member's: turn the bare rock to
+    // it first, or the ratio paints grey-green lichen mint.
+    float3 hue = pal.drawn / pal.mean;
+    hue /= dot(pal.drawn, float3(0.2126, 0.7152, 0.0722)) / dot(pal.mean, float3(0.2126, 0.7152, 0.0722));
+    col = crust(col * hue, tilt, site, i.q, n, fp, lush, run);
+    float3 mean = crust_mean(crust_site(lith, n, i.up, high, damp, 1.0 - 2.0 * RF_FRESH), pal.mean * hue);
 
     RfOut o;
     o.refl = col * tone / mean;
