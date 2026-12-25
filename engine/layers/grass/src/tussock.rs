@@ -7,6 +7,7 @@
 //! far to near, because they are blended by coverage.
 
 use crate::species::{SPECIES, species_index};
+use rayon::prelude::*;
 
 pub const VARIANTS: usize = 5;
 pub const LEVELS: usize = 5;
@@ -38,7 +39,7 @@ enum Head {
     Spike,
     /// Ricegrass, sacaton: hair branches with a grain at the end.
     Open,
-    /// Needle-and-thread: few florets, awns 9 to 13 cm long.
+    /// Needle-and-thread: papery glumes and awns 10 to 16 cm long, spreading.
     Needle,
     /// Bluegrass: short branches held close.
     Narrow,
@@ -46,7 +47,8 @@ enum Head {
     Nodding,
 }
 
-/// How a species is built. Sizes from the USDA Plant Guides and the Intermountain Flora vol. 6;
+/// How a species is built. Ricegrass, needle-and-thread and fescue follow the measured tables of the
+/// species lanes (docs/research/species/); the rest are estimates from the USDA Plant Guides.
 /// `sag` is weight against stiffness, 12 rho g L^3 / (E t^2) at the mean leaf length
 /// (a strip buckles under its own weight at 7.8).
 struct Habit {
@@ -68,14 +70,14 @@ struct Habit {
 const HABITS: [Habit; 11] = [
     Habit { code: "PSSP6", leaves: 150, width_m: 0.0024, sag: [3.0, 16.0], open: [0.06, 0.62], thatch: 52, culms: 13, culm_w: 0.0014, culm_sag: 1.6, head: Head::Spike, head_part: 0.17 },
     Habit { code: "POSE", leaves: 44, width_m: 0.0011, sag: [1.5, 9.0], open: [0.15, 1.0], thatch: 18, culms: 8, culm_w: 0.0008, culm_sag: 1.4, head: Head::Narrow, head_part: 0.20 },
-    Habit { code: "ACHY", leaves: 74, width_m: 0.0013, sag: [2.0, 10.0], open: [0.05, 0.50], thatch: 26, culms: 12, culm_w: 0.0011, culm_sag: 1.8, head: Head::Open, head_part: 0.34 },
-    Habit { code: "HECO26", leaves: 62, width_m: 0.0014, sag: [4.0, 22.0], open: [0.05, 0.55], thatch: 24, culms: 10, culm_w: 0.0011, culm_sag: 2.6, head: Head::Needle, head_part: 0.26 },
+    Habit { code: "ACHY", leaves: 84, width_m: 0.0008, sag: [1.5, 9.0], open: [0.05, 0.55], thatch: 24, culms: 10, culm_w: 0.0010, culm_sag: 1.6, head: Head::Open, head_part: 0.36 },
+    Habit { code: "HECO26", leaves: 66, width_m: 0.0011, sag: [4.0, 22.0], open: [0.05, 0.55], thatch: 26, culms: 10, culm_w: 0.0010, culm_sag: 2.4, head: Head::Needle, head_part: 0.32 },
     Habit { code: "LECI4", leaves: 90, width_m: 0.0075, sag: [2.0, 14.0], open: [0.04, 0.40], thatch: 34, culms: 16, culm_w: 0.0028, culm_sag: 1.0, head: Head::Spike, head_part: 0.12 },
     Habit { code: "DISP", leaves: 86, width_m: 0.0022, sag: [0.5, 2.5], open: [0.20, 0.80], thatch: 20, culms: 4, culm_w: 0.0011, culm_sag: 0.6, head: Head::Narrow, head_part: 0.22 },
     Habit { code: "SPAI", leaves: 90, width_m: 0.0022, sag: [3.0, 16.0], open: [0.05, 0.60], thatch: 34, culms: 12, culm_w: 0.0013, culm_sag: 1.6, head: Head::Open, head_part: 0.36 },
     Habit { code: "CAGE2", leaves: 64, width_m: 0.0023, sag: [5.0, 26.0], open: [0.08, 0.65], thatch: 16, culms: 9, culm_w: 0.0010, culm_sag: 2.0, head: Head::Narrow, head_part: 0.08 },
     Habit { code: "BRMA4", leaves: 44, width_m: 0.0068, sag: [5.0, 24.0], open: [0.05, 0.50], thatch: 10, culms: 5, culm_w: 0.0016, culm_sag: 2.4, head: Head::Nodding, head_part: 0.22 },
-    Habit { code: "VUOC", leaves: 30, width_m: 0.0010, sag: [2.0, 12.0], open: [0.10, 0.70], thatch: 6, culms: 16, culm_w: 0.0006, culm_sag: 2.2, head: Head::Narrow, head_part: 0.26 },
+    Habit { code: "VUOC", leaves: 30, width_m: 0.0009, sag: [1.0, 8.0], open: [0.0, 0.35], thatch: 6, culms: 14, culm_w: 0.0006, culm_sag: 1.2, head: Head::Narrow, head_part: 0.27 },
     Habit { code: "PASM", leaves: 60, width_m: 0.0030, sag: [0.8, 5.0], open: [0.05, 0.45], thatch: 22, culms: 3, culm_w: 0.0014, culm_sag: 1.0, head: Head::Spike, head_part: 0.15 },
 ];
 
@@ -259,14 +261,14 @@ fn grow(h: &Habit, seed: u64) -> Vec<Strip> {
         // whole head: (width, cover) of its outline
         let (hw, hc) = match h.head {
             Head::Spike => (w * 2.6, 0.75),
-            Head::Open => (0.055, 0.075),
-            Head::Needle => (0.045, 0.045),
+            Head::Open => (0.075, 0.085),
+            Head::Needle => (0.11, 0.045),
             Head::Narrow => (0.007, 0.42),
             Head::Nodding => (0.034, 0.19),
         };
         add(Kind::Head, rnd, std::array::from_fn(|n| at(h0 + h.head_part * n as f32 / 5.0)), [0.5 * hw, 0.95 * hw, hw, 0.9 * hw, 0.6 * hw, 0.15 * hw], [-sa, ca, 0.0], len * h.head_part, hc);
         // near: florets, awns and hairs, each from a point on the axis along its own direction
-        let n = match h.head { Head::Spike => 9, Head::Open => 11, Head::Needle => 5, Head::Narrow => 9, Head::Nodding => 7 };
+        let n = match h.head { Head::Spike => 9, Head::Open => 13, Head::Needle => 12, Head::Narrow => 9, Head::Nodding => 7 };
         for i in 0..n {
             let u = h0 + h.head_part * (i as f32 + 0.3 + 0.4 * rng.f()) / n as f32;
             let (p, q) = (at(u - 0.01), at(u + 0.01));
@@ -298,8 +300,8 @@ fn grow(h: &Habit, seed: u64) -> Vec<Strip> {
                     twig(&mut rng, tip, 0.0055, 0.0022, 0.6, 0.0, true);
                 }
                 Head::Needle => {
-                    let tip = twig(&mut rng, from, 0.024, 0.0016, 0.20, 0.0, true);
-                    twig(&mut rng, tip, 0.11 * rng_len(part, i), 0.00035, 0.55, 0.55, false);
+                    let tip = twig(&mut rng, from, 0.024, 0.0016, 0.35, 0.0, true);
+                    twig(&mut rng, tip, 0.13 * rng_len(part, i).min(1.25), 0.00035, 0.75, 0.45, false);
                 }
                 Head::Narrow => {
                     twig(&mut rng, from, 0.011 * small, 0.0022, 0.42, 0.0, true);
@@ -321,7 +323,15 @@ fn rng_len(part: f32, i: usize) -> f32 {
     0.6 + 0.8 * (part * 97.0 + i as f32 * 0.618).fract()
 }
 
+fn habit(code: &str) -> &'static Habit {
+    HABITS.iter().find(|h| h.code == code).expect("habit of a species")
+}
+
 pub fn library() -> Library {
+    let plants: Vec<Vec<Strip>> = (0..SPECIES.len() * VARIANTS)
+        .into_par_iter()
+        .map(|n| grow(habit(SPECIES[n / VARIANTS].code), (n / VARIANTS * 64 + n % VARIANTS) as u64 ^ 0x7455_5353_0c4b))
+        .collect();
     let mut strips = Vec::new();
     let n_heads = SPECIES.len() * VARIANTS * LEVELS;
     let mut heads = vec![[0u32; 4]; n_heads];
@@ -331,10 +341,10 @@ pub fn library() -> Library {
     all[HEAD - 2] = species_index("VUOC") as u32;
     all[HEAD - 1] = species_index("PASM") as u32;
     for (sp, s) in SPECIES.iter().enumerate() {
-        let h = HABITS.iter().find(|h| h.code == s.code).expect("habit of a species");
+        let h = habit(s.code);
         all[sp] = (h.leaves as f32 * h.width_m / 0.36).sqrt().to_bits();
         for v in 0..VARIANTS {
-            let plant = grow(h, (sp * 64 + v) as u64 ^ 0x7455_5353_0c4b);
+            let plant = &plants[sp * VARIANTS + v];
             let first = (strips.len() / WORDS) as u32;
             let of = |k: Kind| plant.iter().enumerate().filter(move |(_, s)| s.kind == k).map(|(i, _)| i);
             let (leaf, dead): (Vec<_>, Vec<_>) = (of(Kind::Leaf).collect(), of(Kind::Thatch).collect());
@@ -374,7 +384,7 @@ pub fn library() -> Library {
                     lists.extend(list.iter().map(|(id, flags)| (first + *id as u32) | flags));
                 }
             }
-            for s in &plant {
+            for s in plant {
                 strips.extend_from_slice(&s.nodes);
                 strips.push([s.side[0], s.side[1], s.side[2], s.kind as u32 as f32]);
                 strips.push([s.rnd, s.part, s.len, s.cover]);

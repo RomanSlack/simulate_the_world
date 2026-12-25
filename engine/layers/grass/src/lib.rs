@@ -388,7 +388,9 @@ impl Grass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let t0 = std::time::Instant::now();
         let library = tussock::library();
+        eprintln!("grass: tussock library {} strips, {} KB, {:.0} ms", library.strips.len() / 8, (library.strips.len() * 16 + library.lists.len() * 4) / 1024, t0.elapsed().as_secs_f64() * 1e3);
         let storage = |label, contents: &[u8]| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage: wgpu::BufferUsages::STORAGE });
         let tuft_strips = storage("grass.tuft_strips", bytemuck::cast_slice(&library.strips));
         let tuft_lists = storage("grass.tuft_lists", bytemuck::cast_slice(&library.lists));
