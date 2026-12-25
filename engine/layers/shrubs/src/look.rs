@@ -336,7 +336,7 @@ fn line(tag: &str, s: &Seen) {
 
 /// The whole table: run with `--ignored --nocapture`.
 #[test]
-#[ignore = "prints the table, about a minute"]
+#[ignore = "prints the table, some minutes"]
 fn table() {
     use rayon::prelude::*;
     if exes().is_none() {
@@ -352,27 +352,22 @@ fn table() {
             }
         }
     }
-    let rows: Vec<Vec<(String, Seen)>> = jobs
-        .par_iter()
-        .map(|&(cn, cv, deg, (sn, sel, az, sw, kw), el)| {
+    jobs.push(("mixed", MIXED, 15.0, ("mid behind", 45.0, 0.0, 1.0, 0.18), 10.0));
+    jobs.par_iter().for_each(|&(cn, cv, deg, (sn, sel, az, sw, kw), el)| {
             let hill = Hill::new(deg, cv);
             let shot = |dist: f64, half: f64, px: u32| Shot { dist, el, half, px, px_angle: 1.0 / 1100.0, sun: hill.toward(sel, az), sun_w: sw, sky_w: kw };
-            let mut out = Vec::new();
             let tag = |f: &str, d: f64| format!("{cn} {deg} deg, {sn}, eye {el}: {f} {d:.0} m");
-            for d in [100.0, 135.0, 160.0] {
-                let s = shot(d, 14.0, 560);
-                out.push((tag("leaves", d), s.leaves(&hill).unwrap()));
-                out.push((tag("crowns", d), s.drawn(&hill).unwrap()));
+            for d in [100.0, 160.0] {
+                let s = shot(d, 14.0, 160);
+                line(&tag("leaves", d), &s.leaves(&hill).unwrap());
+                if d < 101.0 {
+                    line(&tag("crowns", d), &s.drawn(&hill).unwrap());
+                }
             }
-            let s = shot(1250.0, 60.0, 600);
-            out.push((tag("crowns", s.dist), s.drawn(&hill).unwrap()));
-            out.push((tag("statistics", s.dist), s.statistics(&hill).unwrap()));
-            out
-        })
-        .collect();
-    for (t, s) in rows.iter().flatten() {
-        line(t, s);
-    }
+            let s = shot(1250.0, 60.0, 160);
+            line(&tag("crowns", s.dist), &s.drawn(&hill).unwrap());
+            line(&tag("statistics", s.dist), &s.statistics(&hill).unwrap());
+        });
 }
 
 /// Outline of single leaf crowns against the spheroid the far pass draws: area from above and from
