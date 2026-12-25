@@ -738,11 +738,11 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // 50 to 65 deg is bedrock, whatever the 2.4 m mask says of its map cell.
         float3 nu = n / max(length(n), 1e-6);
         float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
-        // The steeper, the less soil: full scrub to 37 deg, only specks in the cracks from 57 deg.
-        float bare = 1.0 - smoothstep(0.55, 0.80, dot(nu, up));
-        kept = lerp(kept, 0.80, bare * scrub);
+        // The steeper, the less soil: full scrub to 32 deg, whole rock from 50 deg.
+        float bare = 1.0 - smoothstep(0.64, 0.85, dot(nu, up));
+        kept = lerp(kept, 1.0, bare * scrub);
         float far = max(c.f, wall) * kept;
-        float shift = scrub > 0.0 ? scrub * (lerp(20.0, 5.0, bare) - 26.0 * bed_noise(p, fp)) : 0.0;
+        float shift = scrub > 0.0 ? scrub * (1.0 - bare) * (20.0 - 26.0 * bed_noise(p, fp)) : 0.0;
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {

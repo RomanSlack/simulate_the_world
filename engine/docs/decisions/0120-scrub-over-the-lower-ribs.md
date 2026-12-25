@@ -21,7 +21,7 @@ In `geology.rock`, `rib_scrub(x)` is 1 below about 2,170 m and 0 above 2,380 m, 
 - The mean rock share is multiplied by 0.38.
 - The rock that stays is chosen by `bed_noise`, noise stretched 4 times along the beds in the measured block frame (dip 52.7 deg toward 340.1), so outcrops run as bands with the bedding.
 - The rest class goes to "ground", so the slope cover (ADR 0104) and the shrubs fill the space between the beds.
-- Steepness gives rock back: full scrub to 37 deg, and from 57 deg about 85% of the rock stays, with brush only in cracks.
+- Steepness gives rock back: full scrub to 32 deg, whole rock from 50 deg.
 
 In the app, the ground between rocks is held at or below luminance 0.072 next to rock: there the terrain texel is mostly pale rock, and brush drawn with it came out lime.
 

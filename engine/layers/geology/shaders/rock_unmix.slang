@@ -83,6 +83,9 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
     float3 Yl = float3(0.2126, 0.7152, 0.0722);
     float y_rho = dot(rho_p, Yl);
     r.a_rest = rho_p * clamp((y_rho - f * dot(seen, Yl)) / ((1.0 - f) * y_rho), 0.6, 1.2);
+    // The end member is the p95, clean lit faces: unpinned it drew rock 1.23x the photo (below).
+    // Class 1 pins it to the cell; rock among brush and soil is stained and broken, so 1 / 1.23.
+    r.a_rock = ar.rgb * 0.81;
     r.stand_on_rock = (code & 128u) != 0u && ends[0].w > 0.5;
     if (r.stand_on_rock)
     {
