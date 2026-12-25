@@ -21,6 +21,7 @@ struct AlpineFrame
     float4 plane[3];  // joint set A, joint set B, sheeting: direction / spacing (1/m), w camera phase mod 1024
     float4 flow[4];   // horizontal directions 45 deg apart: xyz, w camera phase (m) mod 4096
     float4 far[3];    // rel, east and north of the distant ring
+    float4 up;        // xyz: up at the camera, w: its height over the lowest alpine ground (m)
 };
 
 struct AlpineGround
@@ -41,6 +42,17 @@ uint alp_hash(int3 c, uint seed)
     return h ^ (h >> 16);
 }
 
+// `alp_hash` of corner k of a cell. Its products are linear in the corner, so a cell forms them
+// once: `a` = cell x ALP_K, `b` = a + ALP_K, 19 multiplications for 40 and the same bits.
+static const uint3 ALP_K = uint3(73856093u, 19349663u, 83492791u);
+uint alp_corner(uint3 a, uint3 b, uint seed, int k)
+{
+    uint h = ((k & 1) != 0 ? b.x : a.x) ^ ((k & 2) != 0 ? b.y : a.y) ^ ((k & 4) != 0 ? b.z : a.z) ^ (seed * 0x9e3779b9u);
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return h ^ (h >> 16);
+}
+
 float alp_unit(uint h) { return float(h >> 8) / 16777216.0; }
 
 float3 alp_dir(uint h) { return float3(float(h & 1023u), float((h >> 10) & 1023u), float((h >> 20) & 1023u)) / 511.5 - 1.0; }
@@ -52,9 +64,9 @@ float4 alp_noise(int3 q, float3 sub, uint w, uint seed)
     float3 f = (float3(q & int((1u << w) - 1u)) + sub) / float(1u << w);
     float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     float3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    uint3 a = uint3(c) * ALP_K, b = a + ALP_K;
     float v[8];
-    [unroll] for (int k = 0; k < 8; ++k)
-        v[k] = alp_unit(alp_hash(c + int3(k & 1, (k >> 1) & 1, k >> 2), seed)) * 2.0 - 1.0;
+    [unroll] for (int k = 0; k < 8; ++k) v[k] = alp_unit(alp_corner(a, b, seed, k)) * 2.0 - 1.0;
     float x00 = lerp(v[0], v[1], u.x), x10 = lerp(v[2], v[3], u.x), x01 = lerp(v[4], v[5], u.x), x11 = lerp(v[6], v[7], u.x);
     float y0 = lerp(x00, x10, u.y), y1 = lerp(x01, x11, u.y);
     float gx = lerp(lerp(v[1] - v[0], v[3] - v[2], u.y), lerp(v[5] - v[4], v[7] - v[6], u.y), u.z);
@@ -64,6 +76,13 @@ float4 alp_noise(int3 q, float3 sub, uint w, uint seed)
 
 // Weight of a feature of size `cell` metres under footprint fp.
 float alp_keep(float cell, float fp) { return 1.0 - smoothstep(0.22, 0.65, fp / cell); }
+
+// One octave at its weight; under the footprint it is neither seen nor evaluated.
+float4 alp_octave(int3 q, float3 sub, uint w, uint seed, float keep)
+{
+    if (keep <= 0.0) return 0.0;
+    return alp_noise(q, sub, w, seed) * keep;
+}
 
 // Noise on flow coordinates `m` (metres, across and along), which the CPU wraps at 4096 m. The
 // scales are powers of two and the lattice wraps with them, or the pattern would jump as the
@@ -91,10 +110,11 @@ float4 alp_block(int3 q, float3 sub, uint w, uint seed, float3 ns, float fill, o
     float a = 9.0, b = 9.0;
     float3 da = 0.0, db = 0.0;
     uint ha = 0u;
+    uint3 ca = uint3(c) * ALP_K, cb = ca + ALP_K;
     for (int k = 0; k < 8; ++k)
     {
         int3 o = int3(k & 1, (k >> 1) & 1, k >> 2);
-        uint h = alp_hash(c + o, seed);
+        uint h = alp_corner(ca, cb, seed, k);
         float3 d = f - (float3(o) + 0.5 + 0.34 * alp_dir(h));
         // blocks are flat slabs lying on the slope: squash along the normal
         d += ns * (0.9 * dot(d, ns));
@@ -105,7 +125,7 @@ float4 alp_block(int3 q, float3 sub, uint w, uint seed, float3 ns, float fill, o
     float edge = 0.5 * (b - a) / max(length(db - da), 0.05);
     uint h2 = alp_hash(int3(int(ha), 3, 5), seed + 1u);
     tone = alp_unit(h2);
-    if (alp_unit(alp_hash(int3(int(ha), 11, 2), seed)) > fill) edge = -1.0;
+    if (fill < 1.0 && alp_unit(alp_hash(int3(int(ha), 11, 2), seed)) > fill) edge = -1.0;
     // a tilted top face, bevelled toward the edge
     float3 face = ns + 0.55 * alp_dir(h2) + da * (0.9 * (1.0 - smoothstep(0.02, 0.16, edge)));
     return float4(normalize(face), edge);
@@ -194,6 +214,16 @@ float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, flo
     return max(0.25, 1.0 + tone) * (1.0 - 0.72 * dark);
 }
 
+// Whether the ground at p is high enough for the zone, before any texture is read. The zone is zero
+// below the lowest alpine ground; the filter reaches three texels (32 m, or twice the footprint in
+// a mip) along each axis, and ground rises at most two metres per metre over that.
+bool alp_reaches(AlpineFrame A, float3 p, float fp)
+{
+    float e = dot(p, A.up.xyz);
+    float h = A.up.w + e + (dot(p, p) - e * e) * 7.84e-8; // the planet curves away: 1 / (2 R)
+    return h > -9.0 * max(fp, 32.0);
+}
+
 AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float fp)
 {
     AlpineGround o;
@@ -229,13 +259,12 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     int3 q = A.q.xyz + int3(fl);
     float3 sub = qf - fl;
     // breakup shared by every edge: 32 m to 12 cm
-    float4 n13 = alp_noise(q, sub, 13u, 1u) * alp_keep(32.0, fp);
-    float4 n11 = alp_noise(q, sub, 11u, 2u) * alp_keep(8.0, fp);
-    float4 n9 = alp_noise(q, sub, 9u, 3u) * alp_keep(2.0, fp);
-    float4 n7 = alp_noise(q, sub, 7u, 4u) * alp_keep(0.5, fp);
-    float4 n5 = alp_noise(q, sub, 5u, 5u) * alp_keep(0.125, fp);
-    float4 n3 = alp_noise(q, sub, 3u, 6u) * alp_keep(0.031, fp);
-    float4 n1 = alp_noise(q, sub, 1u, 7u) * alp_keep(0.0078, fp);
+    float4 n13 = alp_octave(q, sub, 13u, 1u, alp_keep(32.0, fp));
+    float4 n11 = alp_octave(q, sub, 11u, 2u, alp_keep(8.0, fp));
+    float4 n9 = alp_octave(q, sub, 9u, 3u, alp_keep(2.0, fp));
+    float4 n7 = alp_octave(q, sub, 7u, 4u, alp_keep(0.5, fp));
+    float4 n5 = alp_octave(q, sub, 5u, 5u, alp_keep(0.125, fp));
+    float4 n3 = alp_octave(q, sub, 3u, 6u, alp_keep(0.031, fp));
     float brk = 0.24 * n13.w + 0.34 * n11.w + 0.40 * n9.w + 0.22 * n7.w + 0.08 * n5.w;
     float nu = dot(ns, up);
     float green = zone.w; // plant cover of the 30 m July albedo
@@ -257,6 +286,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float snow = smoothstep(-soft_s, soft_s, land.z + 0.045 * n13.w + 0.022 * n11.w + 0.008 * n9.w - A.sub.w)
                * smoothstep(0.36, 0.52, nu);
     float turf = saturate(1.0 - slab - talus);
+    bool open = snow < 1.0; // nothing shows through whole snow
 
     // --- turf: sedges and forbs over dark soil, wetter and greener in the hollows
     float lush = saturate(0.10 + 0.60 * green + 0.45 * land.w + 0.35 * n11.w + 0.25 * n9.w);
@@ -269,7 +299,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     // Low scrub (juniper, dwarf willow, currant) in clumps of a few metres.
     {
         float keep = alp_keep(2.0, fp);
-        if (keep > 0.0 && slab + talus < 0.995)
+        if (open && keep > 0.0 && slab + talus < 0.995)
         {
             float tone;
             float4 c = alp_block(q, sub, 10u, 81u, ns, 0.10 + 0.30 * smoothstep(-0.2, 0.4, n13.w + 0.4 * n11.w), tone);
@@ -281,7 +311,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     }
     // Plants as cushions of three sizes (1 m, 25 cm, 6 cm), each with its own colour and a
     // dark gap round it; the gap's share of the mean is given back to the crowns.
-    if (slab + talus < 0.995)
+    if (open && slab + talus < 0.995)
     {
         [unroll] for (int k = 0; k < 3; ++k)
         {
@@ -314,7 +344,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     // --- polished slab
     float3 rho_s = 0.0, n_s = 0.0;
     float rough_s = 0.55;
-    if (slab > 0.0)
+    if (open && slab > 0.0)
     {
         float body = 1.0 + 0.10 * n13.w + 0.12 * n11.w + 0.10 * n9.w + 0.07 * n7.w + 0.08 * n5.w + 0.12 * n3.w;
         // iron skins the polish in patches of metres, rust red beside bare pink quartzite
@@ -393,7 +423,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
 
     // --- talus: four size classes, big blocks over small, sorted into chutes down the slope
     float3 rho_b = 0.0, n_b = ns;
-    if (talus > 0.0)
+    if (open && talus > 0.0)
     {
         float shade = 1.0, got = 0.0, kept = 0.0;
         float3 col = float3(0.252, 0.218, 0.190);

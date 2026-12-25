@@ -32,6 +32,7 @@ pub struct Frame {
     pub plane: [[f32; 4]; 3],
     pub flow: [[f32; 4]; 4],
     pub far: [[f32; 4]; 3],
+    pub up: [f32; 4],
 }
 
 type Baked = Arc<Field>;
@@ -117,8 +118,8 @@ impl Alpine {
 
     pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: u32) -> Frame {
         self.day.store(day, Ordering::Relaxed);
-        let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam);
-        let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
+        let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(cam);
+        let (lat, lon) = (la.to_degrees(), lo.to_degrees());
         let on = [&mut self.near, &mut self.far].map(|r| r.update(gpu, &self.terrain, self.lakes.as_ref(), self.wait, lat, lon));
         if on == [false; 2] {
             return Frame::default();
@@ -160,6 +161,7 @@ impl Alpine {
             plane,
             flow,
             far,
+            up: v(stw_planet_shape::normal_from_geodetic(la, lo), h - alpine::ICE_FLOOR_M.0 as f64),
         }
     }
 }

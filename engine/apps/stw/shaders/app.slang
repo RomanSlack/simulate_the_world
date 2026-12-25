@@ -742,7 +742,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     AlpineGround alp;
     alp.w = 0.0;
     alp.bare = 0.0;
-    if (rp.alpine.q.w != 0 && rp.scale.w < 1.5)
+    if (rp.alpine.q.w != 0 && rp.scale.w < 1.5 && alp_reaches(rp.alpine, p, footprint))
     {
         float3 na = normalize(n_dd);
         if (dot(na, p) > 0.0) na = -na;
