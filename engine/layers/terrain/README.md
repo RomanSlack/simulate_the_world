@@ -388,3 +388,14 @@ the photo. West Jordan correlation dropped from 0.2356 to 0.1998.
 No default change. Sixteen Python tests passed. Five sampled patches
 across three overlays had at most 4.752 mm shared edge and 3.651 mm
 parent delta error. No budget claim.
+
+### 2026-12-24, terrain-0048, the frame's own threads (scout-streaming)
+
+`prepare_gpu` builds its generation jobs in parallel. It is the only parallel loop the render thread
+runs each frame, and it shared rayon's global pool with tree placement, grass windows and the lake
+mirror, so a frame waited for whatever piece of those was running. It now has 1 to 4 threads of its
+own (`frame_pool`). Live flight at 577 m/s, all layers, three runs each on a shared RTX 4090 pod:
+job setup over 10 ms in 16 of 984 frames instead of 69 of 798, worst 60 ms instead of 244 ms, p90 of
+terrain CPU time 0.5 to 0.7 ms instead of 3.4 to 42.9 ms. No exclusive timing was run. Coarse first
+page loads and uploads were tried and reverted: no change in stand-ins over equal frames
+([task](../../tasks/terrain/0048-load-order.md), `experiments.jsonl`).
