@@ -34,7 +34,7 @@ const LOWEST_M: f64 = 2_000.0;
 
 /// Thicket noise in [0, 1] on square cells of 2^shift finest-lattice steps, smooth between.
 fn patch(ls: &LayerSeed, i: u32, j: u32, shift: u32) -> f64 {
-    let c = |a: u32, b: u32| rand01(ls.seed4(&[(i >> shift) + a, (j >> shift) + b, shift], SHORE_STREAM)[0]) as f64;
+    let c = |a: u32, b: u32| rand01(ls.seed4(&[(i >> shift) + a, (j >> shift) + b, shift, 0, 0], SHORE_STREAM)[0]) as f64;
     let s = |v: u32| {
         let t = (v & ((1 << shift) - 1)) as f64 / (1u64 << shift) as f64;
         t * t * (3.0 - 2.0 * t)
