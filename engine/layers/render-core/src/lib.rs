@@ -18,6 +18,7 @@ mod graph;
 mod timer;
 
 pub mod counters;
+pub mod memory;
 pub mod cull;
 pub mod ladder;
 pub mod scene;
