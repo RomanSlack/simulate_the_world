@@ -78,3 +78,4 @@
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `valley-floor-10-grass-runs-on-vv001.jpg`: live engine, vv001. Grass now fills the smooth soil strips between the bushes, the two hills at the right keep their relief, near bushes are no longer half transparent.
