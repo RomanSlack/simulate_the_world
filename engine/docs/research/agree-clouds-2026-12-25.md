@@ -151,7 +151,7 @@ Up to 188 m the map agrees within 4 points. The wide map from high cameras takes
 | Cirrostratus 0.95 | light lost, as marched | 0.600 | 0.602 | 0.659 | 0.712 | 0.729 | 0.747 | 0.749 | 0.805 |
 
 - Cumulus: the optical depth stays within 5 % at every footprint (before: 3.5 times thinner). Three changes: the far form takes the mean depth of the near domes (`cumulus_tau`), the skin of a dome widens to both sides with the footprint, and the split into cloud and gap is complete at 500 m instead of 1,000 m.
-- Left: a band around 330 m per pixel (about 190 km away) where 0.39 of the light is taken instead of 0.28 to 0.32: near and far density are added there, and the far share still fills the gaps.
+- Left: a band around 330 m per pixel (about 190 km away) where 0.39 of the light is taken instead of 0.28 to 0.32: near and far density are added there, and the far share still fills the gaps. With the split complete at 330 m the band falls to 0.30, but cirrostratus rises to 0.79 there (0.66 at 250 m, 0.73 at 500 m). Not applied; next try: 330 m for the two lower layers only (trial a4).
 - Left: cirrostratus 0.95 closes with distance (0.60 to 0.73 to 0.81), the cold deck opens (0.80 to 0.71).
 
 Shadow map with the footprint held at 187.5 m (cumulus 0.35; light through, near form / map / map with 750 m footprint): 65 degrees 0.725 / 0.718 / 0.413; 45 degrees 0.705 / 0.693 / 0.384; 20 degrees 0.633 / 0.608 / 0.238; 10 degrees 0.487 / 0.454 / 0.077.
