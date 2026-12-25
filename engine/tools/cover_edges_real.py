@@ -5,13 +5,13 @@
 import sys
 from cover_edges_fit import *
 import cover_edges_fit as F
-M, SIDE = 24, 512
+M, SIDE = 64, 512
 F.CROP = (slice(300, 1836), slice(1840, 2976))  # the fit used columns 300 to 1836
 if sys.argv[1] == "export":
     os.chdir(sys.argv[2]); out = sys.argv[3]; z = np.load("pack_olympus.npz"); d = (z["d"][F.CROP] / 50.0).astype("f4")
     x, y, ok = load("pack_olympus.npz"); best = None
-    for r in range(32, d.shape[0] - SIDE - 32, 64):  # the window with most mixed blocks of bare ground
-        for c in range(32, d.shape[1] - SIDE - 32, 64):
+    for r in range(64, d.shape[0] - SIDE - 64, 64):  # the window with most mixed blocks of bare ground
+        for c in range(64, d.shape[1] - SIDE - 64, 64):
             b = (y[r:r + SIDE, c:c + SIDE] < 2) & ok[r:r + SIDE, c:c + SIDE]; k = b.reshape(16, 32, 16, 32).mean((1, 3)); v = ((k > .15) & (k < .7)).sum() * ok[r:r + SIDE, c:c + SIDE].mean() ** 2
             if best is None or v > best[0]: best = (v, r, c)
     _, r, c = best; print("window row, column in the crop", r, c)

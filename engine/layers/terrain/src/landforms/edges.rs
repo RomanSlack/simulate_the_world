@@ -1,12 +1,14 @@
 //! Where rock, soil, grass and brush begin, on places of about 1 m (bind-edges; extends ADR 0172).
 //!
-//! No new rule for how much there is of anything: the caller brings the shares of a coarse cell (the
-//! rock share, times the soil table of ADR 0172 for the ground between the rocks), and [`split`] only
-//! says where inside the cell each cover lies. A place's share of cover k is
-//! `softmax((ln a_k + W_k . x + noise_k) * SHARP + c_k * inside)`:
+//! No new rule for how much there is of anything: the caller brings the shares of the level-18 cells
+//! (the rock share, and the soil table of ADR 0172 for the ground between the rocks), and [`split`]
+//! only says where inside a cell each cover lies. A place's share of cover k is
+//! `softmax((ln a_k + W_k . x + o_k + noise_k) * SHARP + c_k * inside)`:
 //! - `x`: how the refined ground differs here from the ground around it ([`Local`]);
 //! - `W`: measured on 1 m lidar and images (docs/research/landforms/edges.md);
 //! - `a`: the coarse shares, blended between cells, so covers join across cell edges;
+//! - `o`: keeps the mean over the 33 m around at `a` whatever the relief. It moves with the place: with
+//!   one offset per cell alone the rims of the cells were twice as rocky as their middles;
 //! - `c`: one number per cover and cell, solved so that the mean over the cell is the coarse share.
 //!
 //! The answer averages to the coarse shares exactly, so a mip of it is what the coarser level shows
@@ -20,15 +22,22 @@ pub const COVERS: usize = 5;
 pub type Shares = [f32; COVERS];
 const STREAM: u32 = 49 * 256;
 
+/// Places along a level-18 cell: level 23, about 1.1 m, the spacing the weights were measured at.
+pub const SIDE: usize = 32;
+/// Cells that [`split`] needs around the ones it answers for.
+pub const RIM: usize = 2;
+const LEVEL: u32 = 18;
+const PLACE: u32 = 23;
+
 /// How the refined ground differs at a place from the ground around it. All zero on even ground.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Local {
+struct Local {
     /// Sine of the slope less its mean over the 33 m around.
-    pub steep: f32,
+    steep: f32,
     /// Height above the mean of about 3 m around, m.
-    pub crest: f32,
+    crest: f32,
     /// Height of those 3 m above the mean of about 10 m around, m.
-    pub rib: f32,
+    rib: f32,
 }
 
 impl Local {
@@ -41,32 +50,25 @@ impl Local {
     }
 }
 
-/// Places of margin that [`locals`] needs on every side.
-pub const MARGIN: usize = 24;
-
-/// [`Local`] for `side` x `side` places from the heights of a grid with [`MARGIN`] more on every side,
-/// rows along j, spacing `dx` metres (about 1 m: the weights were measured there).
-pub fn locals(h: &[f32], side: usize, dx: f32) -> Vec<Local> {
-    let n = side + 2 * MARGIN;
-    assert_eq!(h.len(), n * n);
+/// [`Local`] of every place of a square of heights, `dx` metres apart, rows along j. A value reaches 25 m.
+fn locals(h: &[f32], n: usize, dx: f32) -> Vec<Local> {
     let gauss = |v: &[f32], sigma: f32| {
-        let r = ((2.5 * sigma / dx).ceil() as usize).min(MARGIN) as i64;
+        let r = (2.5 * sigma / dx).ceil() as i64;
         blur(v, n, &(-r..=r).map(|k| (-0.5 * (k as f32 * dx / sigma).powi(2)).exp()).collect::<Vec<_>>())
     };
     let (a, b, c) = (gauss(h, 1.0), gauss(h, 3.0), gauss(h, 10.0));
-    let mut sine = vec![0.0; n * n];
-    for q in 0..n * n {
+    let sine: Vec<f32> = (0..n * n).map(|q| {
         let (x, y) = (q % n, q / n);
-        let d = |lo: usize, hi: usize, step: usize| (a[hi] - a[lo]) / ((hi - lo) / step) as f32 / dx;
+        let d = |lo: usize, hi: usize, step: usize| (a[hi] - a[lo]) / ((hi - lo) / step).max(1) as f32 / dx;
         let g = d(q - usize::from(x > 0), q + usize::from(x < n - 1), 1).hypot(d(if y > 0 { q - n } else { q }, if y < n - 1 { q + n } else { q }, n));
-        sine[q] = g / (1.0 + g * g).sqrt();
-    }
-    let mean = blur(&sine, n, &vec![1.0; 2 * ((16.0 / dx) as usize).min(MARGIN) + 1]);
-    (0..side * side).map(|q| {
-        let k = (q / side + MARGIN) * n + q % side + MARGIN;
-        Local { steep: sine[k] - mean[k], crest: a[k] - b[k], rib: b[k] - c[k] }
-    }).collect()
+        g / (1.0 + g * g).sqrt()
+    }).collect();
+    let mean = blur(&sine, n, &AROUND);
+    (0..n * n).map(|k| Local { steep: sine[k] - mean[k], crest: a[k] - b[k], rib: b[k] - c[k] }).collect()
 }
+
+/// The 33 places around, all alike.
+const AROUND: [f32; 33] = [1.0; 33];
 
 /// Separable blur with the weights `w` (odd count); the edge value goes on past the edge.
 fn blur(v: &[f32], n: usize, w: &[f32]) -> Vec<f32> {
@@ -125,43 +127,65 @@ fn softmax(e: Shares) -> Shares {
     p.map(|v| v / sum)
 }
 
-/// Shares of every place of one coarse cell, rows along j. `cell` is the cell's address on `level`,
-/// `around` the shares of the 3 x 3 cells around it (its own in the middle, each summing to 1), and
-/// `x` has 2^(place_level - level) squared places. The mean over the places is `around[4]`.
-pub fn split(seed: [u32; 4], face: u8, level: u32, cell: (u32, u32), place_level: u32, around: &[Shares; 9], x: &[Local]) -> Vec<Shares> {
-    let n = 1usize << (place_level - level);
-    assert_eq!(x.len(), n * n);
-    let want = around[4];
+/// Shares of every place of `count` x `count` level-18 cells from cell `first`, rows along j. With
+/// n = `count` + 2 [`RIM`]: `coarse` has the shares of n x n cells (each summing to 1) and `h` the refined
+/// heights of their places, `dx` metres apart. The mean over the places of a cell is its coarse share.
+pub fn split(seed: [u32; 4], face: u8, first: (u32, u32), count: usize, coarse: &[Shares], h: &[f32], dx: f32) -> Vec<Shares> {
+    let cells = count + 2 * RIM;
+    let n = cells * SIDE;
+    assert!(coarse.len() == cells * cells && h.len() == n * n);
     // At a corner a cover weighs the geometric mean of the four cells: nothing where one of them has none.
-    let corner = |a: usize| {
-        let c = [a, a + 1, a + 3, a + 4].map(|k| around[k]);
+    let corners: Vec<Shares> = (0..(cells + 1) * (cells + 1)).map(|q| {
+        let at = |v: usize| v.min(cells - 1);
+        let (x, y) = (q % (cells + 1), q / (cells + 1));
+        let c = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| coarse[at((y + j).saturating_sub(1)) * cells + at((x + i).saturating_sub(1))]);
         let p: Shares = std::array::from_fn(|k| c.iter().map(|s| s[k]).product::<f32>().powf(0.25));
         let sum: f32 = p.iter().sum();
         if sum > 0.0 { p.map(|v| v / sum) } else { [0.0; COVERS] }
-    };
-    let corners = [corner(0), corner(1), corner(3), corner(4)];
-    let ramp = |t: f32| { let r = (t.min(1.0 - t) * 6.0).min(1.0); r * r * (3.0 - 2.0 * r) };
-    let half = 1u32 << (31 - place_level);
-    // What each place wants before the correction, and how much of the correction it takes.
-    let base: Vec<(Shares, f32)> = x.iter().enumerate().map(|(q, l)| {
-        let (px, py) = (q % n, q / n);
-        let (u, v) = ((px as f32 + 0.5) / n as f32, (py as f32 + 0.5) / n as f32);
-        let at = |c: u32, p: usize| (c << (32 - level)) | (p as u32) << (32 - place_level) | half;
-        let z = noise(seed, face, at(cell.0, px), at(cell.1, py));
-        let b = [(1.0 - u) * (1.0 - v), u * (1.0 - v), (1.0 - u) * v, u * v];
-        let mut a: Shares = std::array::from_fn(|k| (0..4).map(|c| b[c] * corners[c][k]).sum());
-        // cells that share no cover: the data itself has a step there
-        if a.iter().zip(&want).all(|(a, w)| *a <= 0.0 || *w <= 0.0) { a = want; }
-        let f = l.terms();
-        let e = std::array::from_fn(|k| if want[k] <= 0.0 { f32::NEG_INFINITY } else {
-            SHARP * (a[k].max(1e-6).ln() + (0..3).map(|m| W[k][m] * f[m]).sum::<f32>() + z[k])
-        });
-        (e, ramp(u) * ramp(v))
     }).collect();
-    let shares = |c: &Shares| -> Vec<Shares> { base.iter().map(|(e, r)| softmax(std::array::from_fn(|k| e[k] + c[k] * r))).collect() };
-    let c = solve(&base, want, (n * n) as f32);
-    let mut out = shares(&c);
-    settle(&mut out, want);
+    let mid = |v: usize| ((v % SIDE) as f32 + 0.5) / SIDE as f32;
+    let a: Vec<Shares> = (0..n * n).map(|q| {
+        let (x, y) = (q % n, q / n);
+        let (u, v, c) = (mid(x), mid(y), y / SIDE * (cells + 1) + x / SIDE);
+        let own = coarse[y / SIDE * cells + x / SIDE];
+        let b = [(1.0 - u) * (1.0 - v), u * (1.0 - v), (1.0 - u) * v, u * v];
+        let a: Shares = std::array::from_fn(|k| b.iter().zip([c, c + 1, c + cells + 1, c + cells + 2]).map(|(b, c)| b * corners[c][k]).sum());
+        // cells that share no cover: the data itself has a step there
+        let a = if a.iter().zip(&own).all(|(a, w)| *a <= 0.0 || *w <= 0.0) { own } else { a };
+        let sum: f32 = a.iter().sum();
+        a.map(|v| v / sum)
+    }).collect();
+    // Log odds with the relief, balanced so that the mean over the 33 m around stays that of `a`. Two
+    // rounds: a place depends on 25 + 2 x 16 places around it, less than the rim.
+    let mut e: Vec<Shares> = a.iter().zip(locals(h, n, dx)).map(|(a, l)| {
+        let f = l.terms();
+        std::array::from_fn(|k| if a[k] <= 0.0 { f32::NEG_INFINITY } else { a[k].ln() + (0..3).map(|m| W[k][m] * f[m]).sum::<f32>() })
+    }).collect();
+    for _ in 0..2 {
+        let p: Vec<Shares> = e.iter().map(|e| softmax(*e)).collect();
+        for k in 0..COVERS {
+            let mean = |v: &[Shares]| blur(&v.iter().map(|v| v[k]).collect::<Vec<_>>(), n, &AROUND);
+            for ((e, want), have) in e.iter_mut().zip(mean(&a)).zip(mean(&p)) { e[k] += (want.max(1e-9) / have.max(1e-9)).ln(); }
+        }
+    }
+    let ramp = |t: f32| { let r = (t.min(1.0 - t) * 6.0).min(1.0); r * r * (3.0 - 2.0 * r) };
+    let mut out = vec![[0.0; COVERS]; (count * SIDE).pow(2)];
+    for cell in 0..count * count {
+        let (ci, cj) = (cell % count, cell / count);
+        let want = coarse[(cj + RIM) * cells + ci + RIM];
+        // What each place wants before the correction, and how much of the correction it takes.
+        let base: Vec<(Shares, f32)> = (0..SIDE * SIDE).map(|q| {
+            let (px, py) = (q % SIDE, q / SIDE);
+            let e = e[((cj + RIM) * SIDE + py) * n + (ci + RIM) * SIDE + px];
+            let at = |c: u32, p: usize| c << (32 - LEVEL) | (p as u32) << (32 - PLACE) | 1 << (31 - PLACE);
+            let z = noise(seed, face, at(first.0 + ci as u32, px), at(first.1 + cj as u32, py));
+            (std::array::from_fn(|k| if want[k] <= 0.0 { f32::NEG_INFINITY } else { SHARP * (e[k].max(-14.0) + z[k]) }), ramp(mid(px)) * ramp(mid(py)))
+        }).collect();
+        let c = solve(&base, want, base.len() as f32);
+        let mut p: Vec<Shares> = base.iter().map(|(e, r)| softmax(std::array::from_fn(|k| e[k] + c[k] * r))).collect();
+        settle(&mut p, want);
+        for (q, p) in p.into_iter().enumerate() { out[(cj * SIDE + q / SIDE) * count * SIDE + ci * SIDE + q % SIDE] = p; }
+    }
     out
 }
 
@@ -232,24 +256,16 @@ fn settle(p: &mut [Shares], want: Shares) {
 mod tests {
     use super::*;
     const SEED: [u32; 4] = [1, 2, 3, 4];
-    const SIDE: usize = 32;
 
-    /// `count` x `count` level-18 cells of 32 places (1 m), cut from one height function.
+    /// `count` x `count` cells of places 1 m apart from one height function, and their relief.
     fn field(count: usize, share: impl Fn(i64, i64) -> Shares, height: impl Fn(f32, f32) -> f32) -> (Vec<Shares>, Vec<Local>) {
-        let n = count * SIDE;
-        let m = n + 2 * MARGIN;
-        let h: Vec<f32> = (0..m * m).map(|q| height((q % m) as f32 - MARGIN as f32, (q / m) as f32 - MARGIN as f32)).collect();
+        let (cells, r) = (count + 2 * RIM, RIM as i64);
+        let n = cells * SIDE;
+        let h: Vec<f32> = (0..n * n).map(|q| height((q % n) as f32 - (RIM * SIDE) as f32, (q / n) as f32 - (RIM * SIDE) as f32)).collect();
+        let coarse: Vec<Shares> = (0..cells * cells).map(|c| share((c % cells) as i64 - r, (c / cells) as i64 - r)).collect();
         let x = locals(&h, n, 1.0);
-        let mut out = vec![[0.0; COVERS]; n * n];
-        for c in 0..count * count {
-            let (ci, cj) = (c % count, c / count);
-            let around = std::array::from_fn(|k| share((ci + k % 3) as i64 - 1, (cj + k / 3) as i64 - 1));
-            let at = |q: usize| (cj * SIDE + q / SIDE) * n + ci * SIDE + q % SIDE;
-            let l: Vec<Local> = (0..SIDE * SIDE).map(|q| x[at(q)]).collect();
-            let p = split(SEED, 4, 18, (40_000 + ci as u32, 50_000 + cj as u32), 23, &around, &l);
-            for (q, p) in p.into_iter().enumerate() { out[at(q)] = p; }
-        }
-        (out, x)
+        let m = count * SIDE;
+        (split(SEED, 4, (40_000, 50_000), count, &coarse, &h, 1.0), (0..m * m).map(|q| x[(q / m + RIM * SIDE) * n + q % m + RIM * SIDE]).collect())
     }
     /// Random shares, some of them zero, that sum to 1.
     fn any(i: i64, j: i64) -> Shares {
@@ -282,6 +298,19 @@ mod tests {
         }
     }
 
+    /// A place has the same shares, bit for bit, whichever region it was made in.
+    #[test]
+    fn regions_agree() {
+        let make = |i: usize, j: usize| {
+            let n = 6 * SIDE;
+            let h: Vec<f32> = (0..n * n).map(|q| ledges((q % n + i * SIDE) as f32, (q / n + j * SIDE) as f32)).collect();
+            let coarse: Vec<Shares> = (0..36).map(|c| any((c % 6 + i) as i64, (c / 6 + j) as i64)).collect();
+            split(SEED, 4, (7 + i as u32, 9 + j as u32), 2, &coarse, &h, 1.0)
+        };
+        let (a, b) = (make(0, 0), make(1, 1));
+        for q in 0..SIDE * SIDE { assert_eq!(a[(q / SIDE + SIDE) * 2 * SIDE + q % SIDE + SIDE], b[q / SIDE * 2 * SIDE + q % SIDE]); }
+    }
+
     /// Across a cell edge a share changes no more than between two places inside a cell, even
     /// where the coarse shares of the two cells differ.
     #[test]
@@ -299,6 +328,27 @@ mod tests {
         let (e, i) = ((edge.0 / edge.1 as f32).sqrt(), (inside.0 / inside.1 as f32).sqrt());
         println!("step across cell edges {e:.3}, inside cells {i:.3}");
         assert!(e < 1.15 * i, "edge {e}, inside {i}");
+    }
+
+    /// No quilt: on ledges with the same shares everywhere, the rim of the cells holds as much of every
+    /// cover as their middle.
+    #[test]
+    fn rims_are_like_middles() {
+        let s = [0.26, 0.04, 0.27, 0.15, 0.28];
+        let (p, _) = field(16, |_, _| s, ledges);
+        let n = 16 * SIDE;
+        let mut t = [[0.0f64; COVERS + 1]; 2];
+        for (q, p) in p.iter().enumerate() {
+            let r = [q % n, q / n].map(|v| (v % SIDE).min(SIDE - 1 - v % SIDE)).into_iter().min().unwrap();
+            let t = if r < 2 { &mut t[0] } else if r >= 6 { &mut t[1] } else { continue };
+            for k in 0..COVERS { t[k] += f64::from(p[k]); }
+            t[COVERS] += 1.0;
+        }
+        for k in 0..COVERS {
+            let (rim, middle) = (t[0][k] / t[0][COVERS], t[1][k] / t[1][COVERS]);
+            println!("cover {k}: rim {rim:.3}, middle {middle:.3}");
+        }
+        for k in 0..COVERS { assert!((t[0][k] / t[0][COVERS] - t[1][k] / t[1][COVERS]).abs() < 0.03); }
     }
 
     /// 80 to 20% width of the borders of a cover, m: logistic fit across a strip of 2 `strip` + 1 m, as
@@ -376,8 +426,8 @@ mod tests {
             let t: f32 = s.iter().sum();
             s.map(|v| v / t.max(1.0))
         };
-        let m = n + 2 * MARGIN;
-        let (p, x) = field(16, shares, |x, y| h[(y as usize + MARGIN) * m + (x + MARGIN as f32) as usize]);
+        let r = RIM * SIDE;
+        let (p, x) = field(16, shares, |x, y| h[((y + r as f32) as usize) * (n + 2 * r) + (x + r as f32) as usize]);
         let (mut hit, mut chance, mut all) = (0.0, 0.0, 0);
         for (name, of, cuts) in [("steeper", 0, [-1.0f32, -0.1, 0.03, 0.1, 0.2, 0.3, 1.0]), ("crest", 1, [-9.0, -0.5, -0.1, 0.1, 0.3, 0.6, 9.0])] {
             for c in cuts.windows(2) {
