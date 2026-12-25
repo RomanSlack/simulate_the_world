@@ -886,7 +886,8 @@ impl TreesBroadleaf {
             // Over the limit the nearest are traced. The others keep their place in the map.
             let mut away: Vec<f64> = p.trees.iter().filter(|t| (t.4 as usize) < st.leaves.len()).map(|t| (DVec3::from_array(t.0) - cam).length()).filter(|d| *d < reach).collect();
             if away.len() > sun_rays::MAX_TREES {
-                reach = *away.select_nth_unstable_by(sun_rays::MAX_TREES, f64::total_cmp).1;
+                // In steps, or the set changes with every pace.
+                reach = (*away.select_nth_unstable_by(sun_rays::MAX_TREES, f64::total_cmp).1 / 5.0).floor() * 5.0;
             }
         }
         let mut near_trees: Vec<NearTree> = Vec::new();
