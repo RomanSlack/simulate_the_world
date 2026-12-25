@@ -59,7 +59,7 @@ Only 16 to 22 edges per column, so the medians are rough: an earlier run over 48
 
 ## Who reads the shadow
 
-There is one lookup of the map, in `lighting-gi/shaders/sun_vis.slang`, and it reaches terrain, conifers, broadleaf trees, shrubs, grass, wetland, lakes and rivers through `light.sun_vis` (read in every shader). Exceptions, all with their owners:
+There is one lookup of the map, in `lighting-gi/shaders/sun_vis.slang`, and it reaches terrain, conifers, broadleaf trees, shrubs, grass, wetland, lakes and rivers through `light.sun_vis` (found by searching all shaders, read in half of them). Exceptions, all with their owners:
 
 - Falls: a jet clear of the cliff ignores the cloud (`falls.slang`, read). Note to one-light.
 - Haze: no cloud shadow on the swarm branch. air-rays (ADR 0305) and goldenhour (ADR 0132) add it from the same placement.
