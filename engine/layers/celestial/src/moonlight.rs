@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use glam::DVec3;
 
+use crate::sky_pass::lommel_seeliger_phase;
 use crate::spectral::integrate_rec709;
 use crate::{AU_M, SkyState, sun_spectral_irradiance};
 
@@ -25,14 +26,18 @@ const PHASE_MAX: f64 = 90.0;
 
 /// Disc-equivalent reflectance at 555 nm. `phase`: signed phase angle (deg), positive while
 /// waxing (the waxing half Moon is 13% brighter than the waning one in LIME, 17% in this fit).
-/// Past 90 deg it follows Allen's magnitude law (Astrophysical Quantities, 4th ed.).
+/// Past 90 deg it follows Allen's magnitude law (Astrophysical Quantities, 4th ed.) and the
+/// waxing term fades out; past 150 deg the light falls with the lit part of the drawn sphere
+/// ([`lommel_seeliger_phase`]), to 0 at new Moon.
 pub fn reflectance_555(phase: f64) -> f64 {
     let g = phase.abs().clamp(PHASE_MIN, PHASE_MAX);
     let r = g.to_radians();
-    let ln = -2.0936 + r * (-1.7100 + r * (0.5087 - 0.2523 * r)) + 0.3520 * (-g / 2.4).exp() + 0.0495 * r.copysign(phase);
+    let waxing = 0.0495 * r.copysign(phase) * ((180.0 - phase.abs()) / 90.0).clamp(0.0, 1.0);
+    let ln = -2.0936 + r * (-1.7100 + r * (0.5087 - 0.2523 * r)) + 0.3520 * (-g / 2.4).exp() + waxing;
     let allen = |a: f64| 0.026 * a + 4e-9 * a.powi(4);
     let past = allen(phase.abs().clamp(PHASE_MAX, 150.0)) - allen(PHASE_MAX);
-    ln.exp() * 10f64.powf(-0.4 * past)
+    let thin = lommel_seeliger_phase(phase.abs().max(150.0).to_radians()) / lommel_seeliger_phase(150f64.to_radians());
+    ln.exp() * 10f64.powf(-0.4 * past) * thin
 }
 
 /// Rise of the reflectance per 100 nm over its value at 555 nm: the Moon is redder than

@@ -40,9 +40,7 @@ clearer air path (1.3x) and phase (1.2x). Above that comes the snow.
 
 [1] Hanel et al. 2018, arXiv 1709.09558, Table 1. [2] LIME ATBD D5, 2025 (lime.uva.es), Table 2,
 computed here with a 133.1 klx Sun. [3] Kyba, Mohar and Posch 2017, A&G 58, 1.31. [4] Puschnig
-et al. 2014, arXiv 1307.2038, Table 2. Stars: Crumey 2014, arXiv 1405.4209, eq. 55 with F = 2.
-Kieffer and Stone 2005 (ROLO) and Krisciunas and Schaefer 1991 could not be opened tonight and
-are not used.
+et al. 2014, arXiv 1307.2038, Table 2. Stars: Crumey 2014, arXiv 1405.4209, eq. 55 with F = 2. ROLO (2005) and Krisciunas and Schaefer (1991): not opened, not used.
 
 ## What was wrong
 
@@ -74,8 +72,7 @@ are not used.
 | vv014, eye | | 18 / 46 / 70 | grey-blue, nothing crushed |
 | Snow, eye | | 39 / 55 / 68 | too flat: note to camera |
 
-Beam and sky at the ground, July, old law, green x 683: app 0.168 and 0.018 lx, CPU models 0.165 and 0.020.
-January 2027 has no snow field: note to season-winter.
+Beam and sky at the ground, July, old law, green x 683: app 0.168 and 0.018 lx, CPU models 0.165 and 0.020. January 2027 has no snow field.
 
 ## Left open
 

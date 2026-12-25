@@ -107,12 +107,12 @@ impl SkyData {
     /// (normally `$STW_DATA/derived/celestial`).
     pub fn load(dir: &Path, profile: &str) -> Result<Self, String> {
         let sp = dir.join(format!("stars_v8_{profile}.bin"));
-        let stars = crate::stars::parse_catalog(&std::fs::read(&sp).map_err(|e| format!("{}: {e}", sp.display()))?)?;
+        let stars = crate::stars::parse_catalog(&std::fs::read(&sp).map_err(|e| format!("{}: {e}", sp.display()))?).map_err(|e| format!("{}: {e}", sp.display()))?;
         let mp = dir.join(format!("milky_way_hpx8_{profile}.f32"));
         let raw = std::fs::read(&mp).map_err(|e| format!("{}: {e}", mp.display()))?;
         let n = 12usize << 16;
         if raw.len() != n * 12 {
-            return Err(format!("{}: {} bytes, expected {}", mp.display(), raw.len(), n * 12));
+            return Err(format!("{}: cut short or damaged, {} bytes, expected {}", mp.display(), raw.len(), n * 12));
         }
         let f = |i: usize| f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
         let milky_way_hpx8 = (0..n).map(|p| [f(3 * p), f(3 * p + 1), f(3 * p + 2)]).collect();
@@ -260,7 +260,7 @@ impl CelestialGpu {
         // irradiance: integral of mu0 / (mu0 + mu) over the disc = 0.5 Omega Phi_LS(alpha).
         let r_moon = sky.moon_angular_radius(cam);
         let omega_moon = std::f64::consts::TAU * (1.0 - r_moon.cos());
-        let alpha = sky.moon_phase(cam).0.min(170f64.to_radians());
+        let alpha = sky.moon_phase(cam).0;
         let e_moon = moon_irradiance_interim(sky, cam);
         let k = 1.0 / (0.5 * omega_moon * lommel_seeliger_phase(alpha).max(1e-6));
         let (phase, amplitude) = scintillation(sky.t.0, f.integration_s, h);
@@ -679,6 +679,33 @@ mod tests {
             let model = 0.5 * std::f64::consts::PI * lommel_seeliger_phase(a);
             assert!((area / model - 1.0).abs() < 2e-3, "alpha {alpha_deg}: {area} vs {model}");
         }
+    }
+
+    #[test]
+    fn the_thin_moon_fades_out_at_new_moon() {
+        // New Moon 2026-03-19 01:23 UTC. Over the two days before it the crescent closes: its
+        // light must fall all the way (the Lommel-Seeliger sphere sends 9 times less at 170 deg
+        // of phase than at 150), and what is left of it must not get brighter per area.
+        let p = stw_planet_shape::geodetic_to_ecef(0.7, -1.95, 1300.0);
+        let at = |h: f64| {
+            let t = crate::Tt(crate::Tt::from_utc(2026, 3, 17, 0, 0, 0.0).0 + (h * 3.6e9) as i64);
+            let sky = SkyState::compute(t, crate::EarthOrientation::assume_ut1_eq_utc(t)).unwrap();
+            let f = CelestialFrame { camera_ecef: p, ..Default::default() };
+            (sky.moon_phase(p).0.to_degrees(), moon_irradiance_interim(&sky, p)[1], CelestialGpu::new(&f, &sky, 0).moon_k[1])
+        };
+        let mut last = at(0.0);
+        let first = last;
+        assert!((140.0..155.0).contains(&first.0), "{first:?}");
+        for i in 1..=48 {
+            let q = at(i as f64);
+            println!("phase {:.1} deg: {:.3e} W/m2, disc scale {:.3e}", q.0, q.1, q.2);
+            if q.0 > last.0 + 0.1 {
+                assert!(q.1 < last.1, "phase {:.1} deg is no darker than {:.1}: {:.3e} {:.3e}", q.0, last.0, q.1, last.1);
+            }
+            assert!(q.2 < 1.1 * first.2, "phase {:.1} deg: disc scale {:.3e}, {:.3e} at {:.1}", q.0, q.2, first.2, first.0);
+            last = q;
+        }
+        assert!(last.0 > 170.0 && last.1 < 0.15 * first.1, "{first:?} {last:?}");
     }
 
     #[test]
