@@ -255,6 +255,9 @@ impl RockField {
         }
         let mut field = RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, cover_base, cover, end_members };
         formation_map::apply(&mut field, formation_map::default_dir().as_deref())?;
+        if std::env::var("STW_ROCK_COLOURS").is_ok_and(|v| v == "1") {
+            formation_map::class_colours(&mut field.end_members);
+        }
         Ok(field)
     }
 

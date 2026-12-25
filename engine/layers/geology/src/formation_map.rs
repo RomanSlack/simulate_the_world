@@ -49,6 +49,19 @@ pub fn apply(field: &mut RockField, dir: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
+/// Rock colours of whole classes the field has wrong or not at all, from measured rows. They are
+/// linear Rec.709, not satellite bands.
+/// - granitic: the index holds the median of 30 m cells with grass and shade in them, darker than
+///   the quartzite; photos show the Little Cottonwood granite 1.4 to 1.6 times brighter than it
+///   (place-granite), and the stock's row agrees with ten measured granites;
+/// - shale: no colour, so such cells drew no rock at all.
+pub fn class_colours(end_members: &mut [[f32; 4]; 9]) {
+    for (class, row) in [(4, &crate::forms::ophir::FORMATION), (5, &crate::forms::granite::FORMATION)] {
+        let [r, g, b] = row.mean_rgb();
+        end_members[class] = [r, g, b, 1.0];
+    }
+}
+
 fn slot(field: &RockField, level: usize, face: u32, pi: u32, pj: u32) -> Option<usize> {
     let l = field.levels[level].as_ref().filter(|l| l.face == face)?;
     let (x, y) = (pi.checked_sub(l.pi0)?, pj.checked_sub(l.pj0)?);
