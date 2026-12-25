@@ -35,6 +35,7 @@ static const float LEAF_OFF_COVER = 0.2;
 static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
 #include "../../../weather/shaders/crown.slang"
+#include "../../../materials/shaders/include/veg_aggregate.slang"
 
 struct StandFrame
 {
@@ -159,19 +160,9 @@ struct Fr
     float kc_dir; // crowns, direct (per unit normal irradiance)
     float kc_sky; // crowns, sky
     float dg;     // sky visibility of visible ground
-    float mutual; // share of a visible crown point lit through the other crowns
     float kc_fill; // crowns, canopy fill (surroundings that are canopy and ground, not sky)
     float kc_tr;  // crowns, sun transmitted to the far side (per unit normal irradiance)
 };
-
-float ex1(float x) { return x < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x; }
-
-// CPU twin: `mutual_lit` in src/lib.rs.
-float mutual_lit(float la, float sv, float sl, float o)
-{
-    float joint = la * max(sv + sl - o, sv);
-    return min(ex1(joint) / ex1(la * sv), 1.0);
-}
 
 // CPU twin: `surface_cover` in src/lib.rs. Cover per unit of sloped surface from the map-view
 // cover c (Boolean model: the crown count per horizontal area is kept, cos_slope = n.up,
@@ -185,46 +176,14 @@ float surface_cover(float c, float cos_slope)
 Fr stand_fractions(float cover, float4 form, float3 v, float3 l, float3 n, float3 up)
 {
     Fr o;
-    float s = form.x / form.y;
-    float3 v2 = normalize(v + up * (dot(v, up) * (s - 1.0)));
-    float3 l2 = normalize(l + up * (dot(l, up) * (s - 1.0)));
-    float3 n2 = normalize(n + up * (dot(n, up) * (1.0 / s - 1.0)));
-    float ndz = max(dot(n, up), 0.2);
-    float la = -log(1.0 - min(cover, 0.999)) * max(dot(n2, up), 0.05) / ndz;
-    float cv = max(dot(v2, n2), 0.05);
-    float cl = dot(l2, n2);
-    o.gv = exp(-la / cv);
-    float kg = 0.0;
-    float sec_l = 20.0;
-    float ov = 0.0;
-    if (cl > 0.0)
-    {
-        cl = max(cl, 0.05);
-        float sv = 1.0 / cv, sl = 1.0 / cl;
-        float tv = sqrt(max(sv * sv - 1.0, 0.0)), tl = sqrt(max(sl * sl - 1.0, 0.0));
-        float sin_prod = sqrt(max((1.0 - cv * cv) * (1.0 - cl * cl), 1e-12));
-        float cphi = clamp((dot(v2, l2) - cv * cl) / sin_prod, -1.0, 1.0);
-        float sphi = sqrt(max(1.0 - cphi * cphi, 0.0));
-        float d2 = max(tv * tv + tl * tl - 2.0 * tv * tl * cphi, 0.0);
-        float h_r = form.z / form.y * max(dot(n2, up), 0.05);
-        float tts = tv * tl * sphi;
-        float ct = clamp(h_r * sqrt(d2 + tts * tts) / (sv + sl), -1.0, 1.0);
-        float t = acos(ct);
-        ov = (t - sin(t) * ct) * (sv + sl) / PI;
-        kg = exp(-la * (sv + sl - ov));
-        sec_l = sl;
-    }
-    float xi = acos(clamp(dot(v, l), -1.0, 1.0));
-    float phase = (sin(xi) + (PI - xi) * cos(xi)) / PI;
-    float mutual = mutual_lit(la, 1.0 / cv, sec_l, ov);
-    o.mutual = mutual;
-    o.kc_dir = (1.0 - o.gv) * mutual * (2.0 / 3.0) * phase;
-    o.kc_sky = (1.0 - o.gv) * F.shape.w * exp(-0.5 * la);
-    o.kc_fill = (1.0 - o.gv) * (1.0 - F.shape.w * exp(-0.5 * la));
-    float xt = PI - xi;
-    o.kc_tr = cl > 0.0 ? (1.0 - o.gv) * mutual * (2.0 / 3.0) * (sin(xt) + (PI - xt) * cos(xt)) / PI : 0.0;
-    o.dg = exp(-1.6 * la);
-    o.kg = min(kg, o.gv);
+    VegView w = veg_view(cover, form.xyz, v, l, n, up);
+    o.gv = w.gv;
+    o.kg = w.kg;
+    o.dg = w.dg;
+    o.kc_dir = w.kc_dir;
+    o.kc_tr = w.kc_tr;
+    o.kc_sky = w.kc_sky;
+    o.kc_fill = w.kc_fill;
     return o;
 }
 
