@@ -993,6 +993,22 @@ mod tests {
     }
 
     #[test]
+    fn baked_clouds_do_not_trail_the_clock() {
+        // Rows of clipmap level L are up to refresh_frames x 2^L frames old. How far a 30 m/s
+        // wind has moved the clouds since, in voxels of that level (the same for every level).
+        let s = ClipSettings::default();
+        for (rate, fps) in [(1.0, 100.0), (1.0, 20.0), (1.0, 4.0), (4.0, 60.0), (60.0, 60.0), (1200.0, 50.0)] {
+            let (step, dt) = (rate / fps, 1.0 / fps);
+            if !crate::shadow::accelerated(step, false) {
+                let trail = 30.0 * step * s.refresh_frames as f64 / s.v0_m;
+                assert!(rate == 1.0 || trail < 4.0, "clock x{rate}: baked clouds trail by {trail:.0} voxels");
+            } else {
+                assert!(rate > 1.0, "real time at {fps} fps must keep the clipmap");
+            }
+        }
+    }
+
+    #[test]
     fn jitter_keeps_its_phases_in_long_sessions() {
         for start in [0u64, 360_000, 2_000_000, 50_000_000] {
             let mut phases: Vec<f32> = (start..start + 64).map(|k| jitter_phase(k as f64)).collect();
