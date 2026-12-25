@@ -59,7 +59,7 @@ Source: [USFS FIA DataMart](https://research.fs.usda.gov/products/dataandtools/f
 | Flowering in Utah, 10 / 50 / 90% of records | day 144 / 172 / 200 (median 21 June) | measured: 152 [iNaturalist](https://api.inaturalist.org/v1/docs/) records marked flowering, all elevations |
 | Hips | red, 5 to 12 mm wide, stay through the winter | measured, NRCS |
 | Fruiting records, median | day 256 | measured, iNaturalist, 130 records |
-| Leaves turned, share of records marked for leaf colour | mid-September 25%, October 45%, mid-November 50% | measured, iNaturalist, 119 records |
+| Leaves turned, share of records marked for leaf colour | mid-September 25%, October 45%, mid-November 50% | measured, iNaturalist, 125 records from September to November |
 | Half turned, half fallen | day 290, 305 | estimate from that |
 | Autumn colour | about half yellow, the rest orange to red | **estimate** from 16 Utah photos looked at: plain orange-red is wrong here |
 | Leaf, reflectance / transmittance | .063 .097 .031 / .097 .127 .004 | measured, Nootka rose, [measured-optics.md](../measured-optics.md) |
@@ -79,7 +79,7 @@ Source: [USFS FIA DataMart](https://research.fs.usda.gov/products/dataandtools/f
 | Berries | blue, waxy, 6 to 10 mm (KPU 8 to 11) | Wikipedia, SDSU, KPU |
 | Flowering in Utah, 10 / 50 / 90% | day 88 / 116 / 151: **late March to end of May**, median 26 April | measured, 329 iNaturalist records |
 | Berries, 10 / 50 / 90% | day 144 / 214 / 277 | measured, 199 records |
-| Plants with coloured leaves, by month | Jan 61, Feb 55, Mar 26, Apr 13, May 20, Jun 13, Jul 9, Aug 18, Sep 19, Oct 25, Nov 38, Dec 40% | measured, 943 records. Observers favour colour: an upper bound |
+| Plants with coloured leaves, by month | Jan 61, Feb 55, Mar 26, Apr 13, May 20, Jun 13, Jul 9, Aug 18, Sep 19, Oct 25, Nov 38, Dec 40% | measured, 954 records. Observers favour colour: an upper bound |
 | Share of leaves that are red | a quarter of that in deep shade, all of it in the open | **estimate**; sun as the cause: Wikipedia citing Winger 1996 |
 | Shoots per clump, spacing on the runner, leaves per shoot | 3 to 8, 7 to 17 cm, 3 to 5 | **estimate** from photos |
 | Ground one clump hides | 0.080 m2 | derived: 1,200 clumps of the form seen from above |
