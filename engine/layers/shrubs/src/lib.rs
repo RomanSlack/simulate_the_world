@@ -22,6 +22,8 @@
 //! the resolve mixes it with over the rest (before the conifer stand).
 
 pub mod near;
+pub mod oak;
+pub mod oak_grow;
 pub mod pass;
 
 pub use pass::{PASS_NAME, SHRUBS_SURFACE, ShrubFrameInput, Shrubs};

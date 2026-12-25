@@ -61,7 +61,7 @@ struct ShrubFrame
     uint4 crown_seed;
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
-    float4 limits;          // gap ratio min, max; cured share of the grass; free
+    float4 limits;          // gap ratio min, max; cured share of the grass; m where the oak clumps end (0 none; begin of the fade: crown_seed.w)
     float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
     float4 plant_snow;
     float4 rock_ends[9];
@@ -113,6 +113,9 @@ float3 diff_axis(float3 p, float3 a, float3 b)
     float3 da = a - p, db = p - b;
     return (dot(da, da) < dot(db, db)) ? da : db;
 }
+
+// Where the crowns pass from geometry to this pass (m): src/oak.rs, or src/near.rs without it.
+float2 near_fade() { return F.limits.w > 0.0 ? float2(F.limits.w, asfloat(F.crown_seed.w)) : NEAR_FADE_M; }
 
 float noise_cdf(float z) { return 0.5 * (tanh(0.851 * z) + 1.0); }
 float phi_inv(float p) { return atanh(clamp(2.0 * p - 1.0, -0.9999, 0.9999)) / 0.851; }
@@ -380,7 +383,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                     float3 base = q - n * hn;
                     float pp = patch_prob(pa, base - (away ? cs : p0));
                     // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
-                    bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
+                    bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(near_fade().y, near_fade().x, length(base)));
                     if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
                     {
                         uint3 cl = pcg3d(asuint((cc + int3(h2 & 7u)) >> 3) ^ F.crown_seed.yzx);
@@ -834,7 +837,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         hv.nrm = n;
                         hv.tint = float3(1.0, 1.0, 1.0);
                         hv.hk = hbar;
-                        if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : NEAR_FADE_M.y) - 3.0)
+                        if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : near_fade().y) - 3.0)
                         {
                             // foliage has no clean outline: bend the ray's foot by the leaf relief (to about 0.3 m)
                             float3 rag = leaf_relief(lp, foot).xyz;

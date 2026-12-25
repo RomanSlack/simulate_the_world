@@ -14,6 +14,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../weather/shaders/shelter.slang");
     println!("cargo:rerun-if-changed=../materials/shaders/include/veg_aggregate.slang");
+    println!("cargo:rerun-if-changed=../materials/shaders/include/foliage.slang");
     println!("cargo:rerun-if-changed=../wind/shaders/wind.slang");
     println!("cargo:rerun-if-changed=../plant-motion/shaders/sway.slang");
     println!("cargo:rerun-if-changed=../ecology/shaders/ecology.slang");
@@ -26,7 +27,7 @@ fn main() {
         data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
     });
     assert!(slangc.is_file(), "stw-shrubs: slangc not found at {} (see render-core build.rs)", slangc.display());
-    for name in ["shrubs", "near"] {
+    for name in ["shrubs", "near", "oak"] {
         let result = Command::new(&slangc)
             .arg(root.join(format!("shaders/{name}.slang")))
             .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name"])

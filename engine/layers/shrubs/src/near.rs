@@ -108,7 +108,7 @@ fn phi_inv(p: f32) -> f32 {
 /// Whether the ground may come within `reach` (m) of the camera although the ground straight
 /// below is farther: beside a steep face, where `shrubs.surface` still leaves its near crowns
 /// to this pass. Sixteen samples and a margin; a false yes only costs a placement.
-fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
+pub(crate) fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
     let (lat, lon, _) = ecef_to_geodetic(camera);
     (0..16).any(|k| {
         let (r, a) = (reach * if k < 8 { 0.5 } else { 1.0 }, k as f64 * std::f64::consts::FRAC_PI_4);
@@ -255,6 +255,14 @@ impl NearPlacement {
             if u24(hs[0]) >= pp * site.keep {
                 return None;
             }
+            // the conifer stand's groves in the foothill zone keep their ground
+            if let (true, Some([r3, r6, tall, _])) = (oak::on(), cv) {
+                let any = w0 * (f0[2] > 0.5) as u32 as f32 + (1.0 - w0) * (f1[2] > 0.5) as u32 as f32;
+                let thicket = (w0 * f0[0] + (1.0 - w0) * f1[0]) / any.max(1e-3);
+                if thicket < 0.5 && (hh as f32) < 0.5 * (ZONE_M[0] + ZONE_M[1]) && shrub_owns(base, tall / (r3 + r6 + tall).max(0.02)) < 0.5 {
+                    return None;
+                }
+            }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
@@ -311,6 +319,8 @@ struct Shared {
 pub struct NearShrubs {
     shared: Rc<Shared>,
     place: Arc<NearPlacement>,
+    /// Oak and maple as grown clumps; this pass then keeps the steppe plants.
+    oaks: Option<oak::Oaks>,
 }
 
 impl NearShrubs {
@@ -359,10 +369,18 @@ impl NearShrubs {
             graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: true, bind: None }));
         }
         graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: false, bind: None }));
-        Self { shared, place: Arc::new(place) }
+        let place = Arc::new(place);
+        let oaks = oak::on().then(|| oak::Oaks::new(gpu, graph, place.clone(), sun_map));
+        Self { shared, place, oaks }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &NearInput) {
+        if let Some(o) = &self.oaks {
+            o.set_frame(gpu, f);
+            if !SAGE_ON {
+                return;
+            }
+        }
         let mut st = self.shared.state.borrow_mut();
         let outer = NEAR_FADE_M[0] as f64;
         let (lat, lon, h) = ecef_to_geodetic(f.camera_ecef);
@@ -401,7 +419,7 @@ impl NearShrubs {
         let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|p| p / p.truncate().length());
         let mut levels: Vec<Vec<NearShrub>> = vec![Vec::new(); LEVELS];
         let mut casters: [Vec<NearShrub>; 2] = Default::default();
-        for (base, s, u) in &st.list {
+        for (base, s, u) in st.list.iter().filter(|c| self.oaks.is_none() || c.1.tint[3] > 0.5) {
             let mut s = *s;
             let rel = *base - f.camera_ecef;
             if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u {
@@ -467,7 +485,7 @@ struct NearPass {
     bind: Option<wgpu::BindGroup>,
 }
 
-const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
+pub(crate) const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 impl Pass for NearPass {
     fn desc(&self) -> PassDesc {
