@@ -461,7 +461,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         steps = min(steps, max(4.0, nmax * ratio));
         base = wider;
     }
-    uint n = uint(ceil(steps));
+    uint n = uint(ceil(steps)) + 1u;
     float k = log(1.0 + len / base);
     float ek = len / base;
     LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
@@ -504,11 +504,13 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float ts = 0.0;
         if (state == 0u)
         {
-            float t0 = tmap(float(i) / steps, ta, len, k, ek);
-            t1 = tmap(min(1.0, float(i + 1u) / steps), ta, len, k, ek);
+            // The jitter shifts the whole grid, boundaries included: the skin of a cloud ends at the
+            // next boundary, and fixed ones drew lines of equal distance on lit flanks.
+            float t0 = tmap(saturate((float(i) - 1.0 + j) / steps), ta, len, k, ek);
+            t1 = tmap(saturate((float(i) + j) / steps), ta, len, k, ek);
             if (t1 > t0)
             {
-                t = lerp(t0, t1, j);
+                t = 0.5 * (t0 + t1);
                 dt = t1 - t0;
                 p = dir * t;
                 s.steps += 1.0;
