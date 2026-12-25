@@ -1571,6 +1571,9 @@ impl Engine {
         self.wind_epoch = None;
         self.grass_time_s = 0.0;
         (self.cloud_time_s, self.weather) = self.scene_start;
+        if let Some(f) = &mut self.forest {
+            f.restart_map();
+        }
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).
