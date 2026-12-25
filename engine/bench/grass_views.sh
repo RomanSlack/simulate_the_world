@@ -7,7 +7,6 @@ OUT=$(realpath -m "$1"); V=$2; shift 2; mkdir -p "$OUT"
 touch layers/grass/build.rs apps/stw/build.rs
 CARGO_BUILD_JOBS=6 cargo build --release -p stw-app 2>&1 | grep -E "^error|panicked|error\[|\.slang\(" -A8 && exit 1
 BIN=$CARGO_TARGET_DIR/release/stw
-export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 P=40.701214,-111.858794
 F=${FLAGS:---clouds --trees --grass --shrubs --rock --forest --materials analytic}
 F="$F --utc ${UTC:-2012-06-25T21:00}"
