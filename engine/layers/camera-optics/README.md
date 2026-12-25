@@ -201,6 +201,8 @@ The post line in ARCHITECTURE.md section 6 is 0.7 ms; render-core takes 0.3 ms f
 
 Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.19 ms p50, 0.29 to 0.35 ms p99; the p99 spread comes from the blur passes on a loaded machine (blur_h p50 0.03 ms, p99 up to 0.15 ms). Inside the 0.4 ms line, but the two unbuilt rows (0.23 ms) will not fit on top of today's p99: they must come in under budget or the blur moves to half resolution. VRAM: 2 transient `Rgba16Float` targets at 1080p (16.6 MB, pooled by the frame graph), `color.display` 8.3 MB, histogram and readback 2.5 KB. Disk: 0 (CIE tables 9 KB of generated Rust).
 
+Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), all passes: 0.09 to 0.10 / 0.09 to 0.10 in every Dive pose and review view. The RTX 4070 SUPER has not been timed on this build.
+
 ## Metrics
 
 | Metric | Bench scene / camera path | Target | Current |
