@@ -449,12 +449,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 up = normalize(p + rp.camera.xyz);
             float3 bounce = 0.125 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
             float cloud = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
-            // Far trees stand under their mountain's sky and over ground in its shade, as the
-            // conifer stand does (sky_factor); near ones already carry their neighbours' shade.
-            float afar = smoothstep(150.0, 600.0, length(p));
-            float lit_ground = cloud * lerp(1.0, own_sun, rp.scale.w > 0.5 ? afar : 0.0);
-            float3 ambient = 1.0 - (1.0 - lit_ground) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
-            ambient *= lerp(float3(1.0), sky_term_factor(px, abs(dot(normalize(n_dd), up)), 0.06), afar);
+            float3 ambient = 1.0 - (1.0 - cloud) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
             return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
         }
     }

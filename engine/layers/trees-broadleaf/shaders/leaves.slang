@@ -332,7 +332,7 @@ FsOut leaves_fs(VOut i, bool front : SV_IsFrontFace)
     float sheen = 0.04 * (-1.04 * a004 + r4.z) + 1.04 * a004 + r4.w;
 
     float back = saturate(-nl);
-    if (i.species >= SP_ASPEN)
+    if (i.species >= SP_ASPEN || i.species == 1u)
     {
         // Mountain species afar: a drawn leaf stands for dozens, of every tilt, that hide the
         // sky from each other. One tilt and an open sky made pale specks and grey crowns.
