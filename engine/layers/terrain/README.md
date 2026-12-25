@@ -461,3 +461,32 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, card-parity: the same view shaded far rock differently in every run
+
+Looker 2 saw patches of other fine shading on the rock at vv014 from one comparison to the next.
+One binary, separate runs, 400 warm-up frames, share of pixels that differ by more than 8 levels:
+
+| Runs compared | Pixels over 8 levels |
+|---|---|
+| default, RTX PRO 4500 (3 runs) | 0.51 to 1.02% |
+| default, RTX 4090 (2 runs) | 0.70% |
+| 1,600 warm-up frames | 0.98% |
+| pages read in step / TAA off / no `--rock` / no trees | 0.96 / 0.82 / 0.75 / 0.40% |
+| `STW_TERRAIN_FINE_NORMALS=0` | 0.001% |
+
+Cause: the normal tiles of terrain-0026. The pool had 16,384 tiles, vv014 draws 43,395 clusters,
+and a cluster that found no tile recorded its levels as baked, so it kept the coarser vertex
+normals for good. Arrival order of requests decided which ones, which breaks hard rule 3. The sky
+light was the same in all 25 runs (13.08 W/m2), so it is not the two-state sky light.
+
+Now the pool holds 50,176 tiles (7,392 px square, 109 MB, **+73 MB** on a layer already over its
+VRAM line), and a drawn cluster asks every frame until it has its tile. Requests for a tile alone
+stop at half the request list, so missing clusters keep their place. `terrain-normals` at vv014, three
+runs: pixels whose normal differs by more than 0.02 went from 11.9 to 14.9% to 0.000%.
+
+Tiles needed at 1080p or the photo size: vv001 43,026, vv014 36,984, vv009 12,568, Olympus from the
+air 11,414, high over the range 6,234, valley trees 6,103, owner 5,185. Limit: vv014 at 3840 x 2160
+draws 88,348 clusters and needs more than the pool, so there the order still decides. Next step for
+that: hand out tiles by size on screen, or drop the tile for clusters whose cells are near 1 px.
+Frame time is not measured.

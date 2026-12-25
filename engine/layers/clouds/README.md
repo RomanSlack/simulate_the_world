@@ -592,3 +592,38 @@ Matched run, `bench/motion` `approach` (Olympus path frames 3000 to 3698, five p
 Low sun (same flight at 2012-06-26T01:45, one publish, merged base): the publish frame stepped 26.3 luma levels in its worst 120 px block, 10 times the frames around it, with 88 tiles stepping at once. With the dissolve it steps 2.6 levels, like its neighbours ([before and after](../../gallery/2026-12-25/motion-02-cloud-shadow-low-sun.jpg)).
 
 Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve at high sun, or 35% through one at low sun (the clip ends there; the middle of a low-sun dissolve was not seen). GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
+
+### 2026-12-25, card-parity: the parity test failed only on the RTX PRO 4500
+
+Same test binary, same driver branch (595.112), 200,000 points per case, 8 cases (synthetic and
+ERA5, 20 and 50 km, with and without fine shapes):
+
+| Card, driver | Points over 1%, first case | Worst error, all 8 cases |
+|---|---|---|
+| RTX 4090, 595.112.13 | 0 | 1.10% (1 point, fine shapes) |
+| RTX PRO 4500, 595.112.07, before | 37,775 of 56,664 cloudy | 100% (stops at the first case) |
+| RTX PRO 4500, after | 0 | 0.60% (fine shapes), 0.36% (others) |
+
+The 4090 row comes from audit-sky's build of the test, whose 50 km cases use another cloud age.
+
+First wrong value: `v[4]` (layer base) held field 3 (noise offset) and `v[5]` held field 4, so every
+layer was empty. `clouds.slang` filled `v[fi]` from an inner loop over the four snapshot nodes, and
+on this card each value landed one place late. Unrolling the inner loop (`[ForceUnroll]`) cures it;
+no tolerance changed. Whether the driver or the SPIR-V that naga writes is at fault is not isolated.
+Tried without effect: no local texel array, no `ClLayer` array, no weight array, a wrap without
+signed remainder, resolved octaves without a loop.
+
+The live path was never wrong: `clouds_bench parity` and `parity --full` (`cloud_field.slang`) count
+the same 53 and 47 of 40,000 points over 1% on both cards.
+
+Other GPU tests, one binary on both cards, one test at a time: atmosphere (gpu, aerial, irradiance,
+orbit, sky), ecology, geology (niches, rock face with its joints), terrain (whole globe),
+terrain-micro, materials (parity, foliage, aggregate), grass, shrubs, broadleaf (shading, pipeline),
+lighting (gpu, local, sun), lakes (waves), planet-shape and procgen (keys, noise, placement, seeds)
+pass on both. The camera-optics tests need a software driver that no pod has. Conifers have no
+CPU/GPU parity test.
+
+Two suspicions of audit-sky, checked by reading only. The sun map ignores receiver height: true and
+accepted in ADR 0037, which assumes receivers below cloud base, so a summit above a low deck is
+shaded by the deck under it. `far_interleave = 4`: on this branch the four phases visit all four
+pixels of a block; the fault he saw needs the second sub-pixel cycle of the `clouds` branch.
