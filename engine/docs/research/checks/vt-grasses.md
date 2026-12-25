@@ -2,7 +2,7 @@
 
 Agent `vt-grasses`, 2026-12-25. Checked: `sp-bluebunch` 2534fe00d, `sp-cheatgrass` 88907c7c2, `sp-wildrye` 8ce4fa9a6, `sp-ricegrass-needle` c1263a8b8, `sp-bluegrass-sedges` 7321de64e. Corrections went to `col-herbs` by note at 00:49.
 
-Verdicts: **confirmed** (I opened the source and it says so), **wrong**, **not in source**, **not opened**. Web pages were read through a reader that quotes them; PDFs as text, and three tables and two figures as page images.
+Verdicts: **confirmed** (I opened the source and it says so), **wrong**, **not in source**, **not opened**. Web pages were read through a reader that quotes them; PDFs as text, with the tables and figures named below as page images.
 
 ## Wrong, worst first
 
@@ -11,7 +11,7 @@ Verdicts: **confirmed** (I opened the source and it says so), **wrong**, **not i
 | 1 | `ricegrass_needle.rs` `HECO26.cured_share`, `.head`, `HECO_EXTRA.pheno` | 0.10; green head 0.254/0.253/0.133; ripe 9 July, half cured 24 July | 0.45; `HECO_RIPE` 0.42/0.375/0.270; `[72, 147, 160, 177, 191]` | Blaisdell 1958, table 1, Dubois, Idaho: heads out 18 June, ripe 1 July, sheds 4 to 20 July, drying 3 July, dried 1 August. Minus the 22 days `sp-bluebunch` uses |
 | 1 | same file, `ACHY.cured_share`, `ACHY_EXTRA.pheno` | 0.20; ripe 25 June, half cured 11 July | 0.38; `[76, 146, 162, 179, 196]` | same table: heads out 17 June, ripe and drying 3 July, dried 6 August |
 | 2 | same file, `ACHY.culms` | 26 | 12 | same bulletin, table 9: mean 11.8 a plant, 0 to 27.6, 1933 to 1940. The 26 came from seeds per plant over a guessed 35 seeds per head |
-| 3 | `bluebunch.rs` `SANDBERG_EXTRA.stands` | cover 0.07 at 12.6 tufts per m2 | 0.028 by the form's own `cover()`; about 29 tufts per m2 give 0.063 | table's own plot median 6.7 %; Bates and Davies through `sp-cheatgrass`: 29 per m2, 6.3 % |
+| 3 | `bluebunch.rs` `SANDBERG_EXTRA.stands` | cover 0.07 at 12.6 tufts per m2 | 0.028 by the form's own `cover()`; about 29 tufts per m2 give 0.063 | table's own plot median 6.7 %; Bates and Davies figs. 2 and 3, read by me: 29 per m2 and 6.3 % on bluebunch sites, 18 to 29 per m2 on five of six sagebrush types (3 on needlegrass sites) |
 | 4 | `bluegrass_sedges.rs` `CAGE2.head` | 0.19/0.14/0.064, the spike alone | 0.107/0.115/0.044, the mean of stalk and spike | the form's test prints it, then skips this species (`k == 3 \|\|`) |
 | 5 | `wildrye.rs` `SPAI.width_m` with `involute: true` | 3 mm | about 1.5 mm | NRCS: "less than four millimeters" is the flat blade; Yavapai: "less than 1/16 inch" |
 
@@ -36,12 +36,14 @@ Items 1 and 2 were tried as a patch: 5 of 5 tests pass after the calendar test's
 | | plants 28.5 and 78 cm, seeds 35 to 2,457 and 210 to 4,544 | Ezzell poster |
 | | needle-and-thread 1 to 3 ft, foot under 4 in, panicle 4 to 8 in, awn 4 to 5 in, glumes 3/4 to 1 in | USU |
 | | stalk 45.1 cm, leaves 10 to 30 cm by 1 to 3 mm, North Dakota dates | Manske |
+| | 20 and 52 vegetative tillers, about 2 flowering | Am. J. Botany 2017, fig. 1 |
 | | stalks per tuft: entry 6 was marked an estimate; it is measured, 6.2 | Blaisdell table 9 |
 | sedges | water sedge 770 / 900, 890 / 1,000, 850 / 970, 590 / 640 stems per m2; standing crop curve; green until early September | Briggs figs. 3 and 4 |
 | | water sedge 505 per m2, 6 to 9 % flower, 4 to 5 leaves, 4,500 to 11,400 ft | FEIS |
 | | heights, widths and spikes of water, beaked, Geyer's sedge, hairgrass, slender wheatgrass; Nebraska sedge "bluish" | Montana Field Guide, USU, FEIS |
 | cheatgrass | density, dry dates 5 and 30 June, panicle 5 to 20 cm, the "60 m" misprint | FEIS |
-| | sixweeks fescue 3 to 12 in, panicle 1 to 4 in, blade 1 to 2 mm by 2 to 10 cm, under 5 % cover | USU, FEIS |
+| | sixweeks fescue 3 to 12 in, panicle 1 to 4 in, blade 1 to 2 mm by 2 to 10 cm, under 5 % cover, 0.5 to 10 and 121 to 123 plants per m2, 2 % at Clarkston, "among the most important" early annuals | USU, FEIS |
+| | bluebunch sites: 29 Sandberg bluegrass and 8 large bunchgrasses per m2, cover 26, 13 and 6.3 % | Bates and Davies figs. 2 and 3 |
 
 ## Smaller points
 
@@ -72,5 +74,4 @@ All pass with plain rustc: bluebunch 7, sixweeks fescue 6, ricegrass-needle 5, s
 
 - NRCS ecological sites R028AY006UT and R028AY001UT (archive refused, the new host answered 503). The wildrye counts of 0.40 and 0.07 per m2 and the saltgrass share of 60 % rest on them.
 - AIM plot numbers and the Idaho quadrat maps (bluebunch heights, foot sizes, tufts per m2): author's own analysis, not repeated.
-- Figures 2 to 4 of Bates and Davies (I read the text, not the bars); Hulbert 1955 in the Colorado review; fig. 1 of the 2017 botany paper; Saskatchewan and Wikipedia pages; all photos.
-- FEIS on sixweeks fescue: my reader did not return the densities, nor the sentence "among the most important". Neither confirmed nor refuted.
+- Figure 4 of Bates and Davies (5.5 bluebunch per m2); Hulbert 1955 in the Colorado review; Saskatchewan and Wikipedia pages; all photos.
