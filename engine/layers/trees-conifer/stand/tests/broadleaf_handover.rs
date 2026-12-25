@@ -6,7 +6,7 @@
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
-use stw_trees_broadleaf::crown::{Crown, VARIANTS, frame, library, unoct};
+use stw_trees_broadleaf::crown::{Crown, TWIG, VARIANTS, frame, library, unoct};
 use stw_trees_broadleaf::grow::Mesh;
 use stw_trees_broadleaf::place;
 use stw_trees_broadleaf::species::{QUAKING_ASPEN, SPECIES, Species, community_species};
@@ -104,9 +104,9 @@ fn leaves(c: &Crown, sp: &Species, want: f32, mut out: impl FnMut([Vec3; 4])) {
         let (s, co) = ((r[2] & 255) as f32 * TAU / 256.0).sin_cos();
         let (along, across) = (ta * co + bi * s, n.cross(ta * co + bi * s));
         let size = r[2] >> 8 & 255;
-        let q = if size == 255 {
-            let (len, half) = (c.shoot_m, grow * (0.0032 * area).min(0.06));
-            [(0.0, 0.0), (1.0, 0.65), (0.0, 1.0), (-1.0, 0.65)].map(|(side, t)| p + along * ((t - 0.5) * len) + across * (side * half))
+        let q = if size >= TWIG {
+            let half = |t: f32| grow * ((0.0036 - 0.00065 * ((size - TWIG) as f32 + t)) * area).min(0.06);
+            [(-1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)].map(|(side, t)| p + along * ((t - 0.5) * c.shoot_m) + across * (side * half(t)))
         } else {
             let len = sp.blade_m * size as f32 / 128.0 * area.sqrt() * grow;
             let half = 0.5 * sp.blade_w;
@@ -196,7 +196,7 @@ fn mean(species: u8, f: impl Fn(&Crown) -> Plane + Sync) -> (f32, f32) {
     (v.iter().map(|x| x.0).sum::<f32>() / n, v.iter().map(|x| x.1).sum::<f32>() / n)
 }
 
-const DRAWN: [u8; 9] = [0, 1, 2, 3, 5, 6, 7, 8, 9];
+const DRAWN: [u8; 10] = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10];
 
 #[test]
 #[ignore = "prints a table"]
@@ -309,7 +309,7 @@ fn blade_outline_against_the_kite() {
                 let b = ((t - 0.15) / 0.85).clamp(0.0, 1.0);
                 let w = (at - 0.15) / 0.85;
                 let blade = if b < w { (b * (2.0 * w - b)).max(0.0).sqrt() / w } else { 1.0 - ((b - w) / (1.0 - w)).powf(1.6) };
-                let outline = blade.max(if t < 0.2 { 0.035 } else { 0.0 }) / CUT_W;
+                let outline = blade.max(if t < 0.2 { 0.03 } else { 0.0 }) / CUT_W;
                 let edge = if cut > 0.0 { kite.min(kite + 0.02 + (outline - kite - 0.02) * cut) } else { kite };
                 edge * (1.0 + (CUT_W - 1.0) * cut) / 2000.0
             }).sum::<f32>()
@@ -347,7 +347,7 @@ fn where_the_ring_error_comes_from() {
             }
             lo
         });
-        println!("{:24}{:8.1}{:8.1}{:9.1}{:9.1}{:9.1} | {:13.2}{:7.2} | {:25.1}{:7.1}", d.name, truth, map, ring(0, 1.0, 0.0), ring(0, 0.0, 1.0), ring(0, 0.0, thin), fit[0], fit[1], ring(0, 0.68, thin), ring(1, 0.50, thin));
+        println!("{:24}{:8.1}{:8.1}{:9.1}{:9.1}{:9.1} | {:13.2}{:7.2} | {:25.1}{:7.1}", d.name, truth, map, ring(0, 1.0, 0.0), ring(0, 0.0, 1.0), ring(0, 0.0, thin), fit[0], fit[1], ring(0, 0.75, thin), ring(1, 0.54, thin));
     }
 }
 
