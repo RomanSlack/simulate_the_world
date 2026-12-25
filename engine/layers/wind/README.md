@@ -3,7 +3,7 @@
 **Maturity:** M1 (Specced), with a first live implementation
 **Bands:** B1-B5 (this version: B3-B5, the surface wind at plants)
 **Depends on:** `planet-shape`, `terrain` (heights), `weather` (mean wind of an event)
-**Depended on by:** `plant-motion`, `grass`, `shrubs`, `trees-broadleaf`, `trees-conifer`, later `water-lakes`, `sound-wind`
+**Depended on by:** `plant-motion`, `grass`, `shrubs`, `trees-broadleaf`, `trees-conifer`, `water-lakes` (gusts only), later `sound-wind`
 
 ## Purpose
 
@@ -55,9 +55,9 @@ Papers above. No measured gust series from the valley yet.
 ## Open questions
 
 - The mean is uniform beyond 350 m, and gust size does not follow the vegetation height.
-- The field jumps when a storm event starts or ends: the mean wind and its integral change source in one frame. A mean that drifts must be integrated, never multiplied by the clock.
+- The field jumps in the first second of a storm event: the mean wind steps from the breeze to the storm's and its integral changes source. After the storm its last wind persists, so there is no second jump. Easing the mean in is up to `weather`. A mean that drifts must be integrated, never multiplied by the clock.
 - The map also has a seam at 180 degrees longitude.
-- Lakes, snow and rain should read these gusts too.
+- Snow and rain in the air should read these gusts too. Lakes take the gusts but keep their own mean wind from the climatology, so the two directions can differ.
 
 ## Log
 
