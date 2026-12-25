@@ -155,6 +155,8 @@ const TILE_SCAN: usize = 256;
 /// level. A level-P page is needed out to about 500 level-P cells (4 px at 1080p) from
 /// the eye, about 8 pages, in every direction: a turn needs the whole disc, not a cone.
 const PREFETCH_R: i64 = 8;
+/// Finest level warmed while the planner runs (the horizon casts its CPU rays at 16).
+const PLANNED_WARM_LEVEL: u8 = 16;
 /// Seconds of motion ahead for the predicted eye.
 const PREDICT_S: f64 = 1.0;
 
@@ -208,7 +210,7 @@ fn key_under(p: DVec3) -> stw_planet_shape::CellKey {
 }
 
 impl Prefetch {
-    pub(crate) fn update(&mut self, loader: &mut PageLoader, store: &PageStore, pos: DVec3) {
+    pub(crate) fn update(&mut self, loader: &mut PageLoader, store: &PageStore, pos: DVec3, max_level: u8) {
         let r = *self.r.get_or_insert_with(prefetch_r);
         if r <= 0 {
             return;
@@ -226,7 +228,7 @@ impl Prefetch {
         let ahead = pos + vel * PREDICT_S;
         for (pt, p) in [(0u8, pos), (1u8, ahead)] {
             let k = key_under(p);
-            for &level in store.levels.keys() {
+            for (&level, _) in store.levels.range(..=max_level) {
                 let sh = 32 - level as u32 + 6;
                 let n = 1i64 << (level - 6);
                 let (ci, cj) = ((k.i as u64 >> sh) as i64, (k.j as u64 >> sh) as i64);
@@ -974,7 +976,10 @@ impl TerrainGpu {
         }
         let loader = self.loader.get_or_insert_with(PageLoader::new);
         loader.poll();
-        self.prefetch.update(loader, &t.store, cam.pos);
+        // The planner loads what the view needs; the CPU queries (camera, grass, horizon rays)
+        // still find the coarse levels warm.
+        let warm_to = if plan_pages() { PLANNED_WARM_LEVEL } else { u8::MAX };
+        self.prefetch.update(loader, &t.store, cam.pos, warm_to);
 
         // Page requests: every missing page of the chains down to min(V, finest), coarse levels
         // first over all requests (terrain-0050; request by request, the first ones took the

@@ -95,18 +95,20 @@ fn need(view: &View, key: PageKey, d: &PageDir, p: &SelectParams) -> (f64, bool)
 pub fn wanted_pages(store: &PageStore, cam: &CameraState, p: &SelectParams, pinned: u8, cap: usize, out: &mut Vec<Wanted>) {
     out.clear();
     let view = View::new(cam);
-    let mut stack: Vec<PageKey> = (0..6).map(|face| PageKey { level: MIN_PAGE_LEVEL, face, pi: 0, pj: 0 }).collect();
-    while let Some(key) = stack.pop() {
+    let mut stack: Vec<(PageKey, f64)> = (0..6).map(|face| (PageKey { level: MIN_PAGE_LEVEL, face, pi: 0, pj: 0 }, f64::MAX)).collect();
+    while let Some((key, above)) = stack.pop() {
         for q in 0..4u32 {
             let ck = PageKey { level: key.level + 1, face: key.face, pi: 2 * key.pi + (q & 1), pj: 2 * key.pj + (q >> 1) };
             let Some(d) = store.dir_of(ck) else { continue };
             let (rank, seen) = need(&view, ck, d, p);
+            // never before its parent: a steep page can outrank the gentler one above it
+            let rank = rank.min(above);
             if rank > 1.0 {
                 if ck.level > pinned {
                     out.push(Wanted { key: ck, rank: rank as f32 });
                 }
                 if seen {
-                    stack.push(ck);
+                    stack.push((ck, rank));
                 }
             }
         }
@@ -175,5 +177,65 @@ impl Planner {
             (self.busy, self.wait, self.last) = (true, PLAN_EVERY, Some(ahead));
         }
         done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{DQuat, DVec3, UVec2};
+    use stw_planet_shape::ellipsoid::normal_from_geodetic;
+
+    /// `agl` m above the Valley View mountains' foot, looking down at 15 degrees to the south.
+    fn cam(store: &PageStore, agl: f64) -> CameraState {
+        let n = normal_from_geodetic(40.66f64.to_radians(), (-111.80f64).to_radians());
+        let (k, _) = stw_planet_shape::normal_to_key(n, 32);
+        let page = store.get(store.deepest(k.face, k.i as u64, k.j as u64, 32).unwrap()).unwrap();
+        let up = n;
+        let north = (DVec3::Z - up * up.z).normalize();
+        let (s, c) = 15f64.to_radians().sin_cos();
+        let pos = WGS84.point_from_normal(n, page.dir.hmax as f64 + agl);
+        let mut cam = CameraState::look_to(pos, -north * c - up * s, up, 60f64.to_radians(), UVec2::new(1920, 1080), 0.1);
+        cam.rot = cam.rot.normalize();
+        cam
+    }
+
+    #[test]
+    fn prediction_follows_motion_and_turn_but_not_a_jump() {
+        let at = |x: f64, a: f64| {
+            let mut c = CameraState::look_to(DVec3::new(WGS84.a + 100.0, x, 0.0), DVec3::Y, DVec3::X, 1.0, UVec2::new(16, 9), 0.1);
+            c.rot = (DQuat::from_axis_angle(DVec3::X, a) * c.rot).normalize();
+            c
+        };
+        let p = predict(&at(0.0, 0.0), &at(4.5, 0.01), 30.0);
+        assert!((p.pos - at(4.5 * 31.0, 0.0).pos).length() < 1e-6);
+        assert!(p.rot.angle_between(at(0.0, 0.31).rot) < 1e-6);
+        let landed = at(9_000.0, 0.0);
+        assert_eq!(predict(&at(0.0, 0.0), &landed, 30.0).pos, landed.pos);
+    }
+
+    /// A plan lists parents before children (a page is of use only under a resident parent),
+    /// reaches the finest page under the eye, and is the same every time.
+    #[test]
+    fn plans_are_nested_and_reach_the_ground_under_the_eye() {
+        let Ok(store) = PageStore::open(&PageStore::default_dir()) else {
+            eprintln!("no pages, skipped");
+            return;
+        };
+        let cam = cam(&store, 100.0);
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        let p = SelectParams::default();
+        wanted_pages(&store, &cam, &p, 9, PLAN_CAP, &mut a);
+        wanted_pages(&store, &cam, &p, 9, PLAN_CAP, &mut b);
+        assert_eq!(a, b);
+        assert!(a.len() > 100 && a.len() < PLAN_CAP, "{} pages", a.len());
+        assert_eq!(a.iter().map(|w| w.key.level).max(), Some(store.finest_level()));
+        let mut seen = rustc_hash::FxHashSet::default();
+        for w in &a {
+            let k = w.key;
+            let parent = PageKey { level: k.level - 1, face: k.face, pi: k.pi / 2, pj: k.pj / 2 };
+            assert!(parent.level <= 9 || seen.contains(&parent), "{k:?} before its parent");
+            seen.insert(k);
+        }
     }
 }

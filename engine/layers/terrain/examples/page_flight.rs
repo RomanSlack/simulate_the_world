@@ -1,6 +1,6 @@
 //! Page streaming of a flight, counted on the CPU (terrain-0050): no GPU, no picture.
 //!
-//! `page_flight PATH [--frames A..B] [--order DIR]`
+//! `page_flight PATH [--frames A..B]`
 //!
 //! 1. The pages every frame needs, from the selection's CPU twin (`eval_node`) with every
 //!    page at hand: what the GPU asks for and stamps.
@@ -83,8 +83,8 @@ fn needed(t: &Terrain, cam: &CameraState, p: &SelectParams) -> Vec<(PageKey, u8)
 #[derive(Clone, Copy)]
 struct Policy {
     name: &'static str,
-    /// Warm 17 x 17 pages of every level around the eye and the eye in 1 s (terrain-0021).
-    warm: bool,
+    /// Warm 17 x 17 pages of every level up to this one around the eye and the eye in 1 s (terrain-0021).
+    warm: u8,
     /// Highest rank first and requests older than 16 frames dropped; else first in first out.
     ranked: bool,
     /// Load what the camera will need in this many seconds, planned every so many frames.
@@ -110,7 +110,6 @@ struct Count {
     max_uploads: usize,
     evicted: usize,
     dropped: usize,
-    order: Vec<PageKey>,
 }
 
 struct Disk {
@@ -125,7 +124,6 @@ impl Disk {
     /// Time to read page `k`, ms.
     fn read(&mut self, k: PageKey, c: &mut Count) -> f64 {
         *c.reads.entry(k).or_default() += 1;
-        c.order.push(k);
         let o = self.at[&k];
         let (b0, b1) = ((o / 4096) as u32, ((o + PAGE_BYTES - 1) / 4096) as u32);
         let mut ms = 0.02;
@@ -216,12 +214,12 @@ fn run(t: &Terrain, cams: &[CameraState], need: &[Vec<(PageKey, u8)>], plans: &F
         }
         c.uploads += uploads;
         c.max_uploads = c.max_uploads.max(uploads);
-        if pol.warm {
+        if pol.warm > 0 {
             let vel = if n > 0 { (cams[n].pos - cams[n - 1].pos) * (1000.0 / FRAME_MS) } else { glam::DVec3::ZERO };
             for (pt, p) in [(0u8, cams[n].pos), (1, cams[n].pos + vel)] {
                 let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
                 let k = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32).0;
-                for &level in t.store.levels.keys() {
+                for (&level, _) in t.store.levels.range(..=pol.warm) {
                     let sh = 38 - level as u32;
                     let (ci, cj) = ((k.i as u64 >> sh) as i64, (k.j as u64 >> sh) as i64);
                     if centre.insert((pt, level), (k.face, ci, cj)) == Some((k.face, ci, cj)) {
@@ -383,16 +381,16 @@ fn main() {
         plans.push(m);
     }
 
-    let base = Policy { name: "now", warm: true, ranked: false, plan: None, exact: false };
+    let base = Policy { name: "now", warm: 32, ranked: false, plan: None, exact: false };
     let pols = [
         (base, 0),
         (Policy { name: "now, exact reads", exact: true, ..base }, 0),
         (Policy { name: "ranked", ranked: true, ..base }, 0),
-        (Policy { name: "no warming", warm: false, ..base }, 0),
-        (Policy { name: "plan 0.15 s", warm: false, ranked: true, plan: Some((AHEAD[0], 4)), ..base }, 0),
-        (Policy { name: "plan 0.3 s", warm: false, ranked: true, plan: Some((AHEAD[1], 4)), ..base }, 1),
-        (Policy { name: "plan 0.5 s", warm: false, ranked: true, plan: Some((AHEAD[2], 4)), ..base }, 2),
-        (Policy { name: "plan 0.3 s + warming", warm: true, ranked: true, plan: Some((AHEAD[1], 4)), ..base }, 1),
+        (Policy { name: "no warming", warm: 0, ..base }, 0),
+        (Policy { name: "plan 0.15 s", warm: 0, ranked: true, plan: Some((AHEAD[0], 4)), ..base }, 0),
+        (Policy { name: "plan 0.3 s", warm: 0, ranked: true, plan: Some((AHEAD[1], 4)), ..base }, 1),
+        (Policy { name: "plan 0.5 s", warm: 0, ranked: true, plan: Some((AHEAD[2], 4)), ..base }, 2),
+        (Policy { name: "plan 0.3 s, warm to 16", warm: 16, ranked: true, plan: Some((AHEAD[1], 4)), ..base }, 1),
     ];
     for disk_ms in [0.0, 0.1, 1.0, 5.0] {
         println!("disk {disk_ms} ms a read | missing page-frames % | late frames mean p50 p99 | never came | read | unused % | twice | disk MB/s | reads/s | uploads (max a frame)");
@@ -405,15 +403,7 @@ fn main() {
                 pol.name, 100.0 * c.miss_frames as f64 / c.need_frames.max(1) as f64,
                 c.late.iter().sum::<u32>() as f64 / c.late.len().max(1) as f64, q(0.5), q(0.99), c.gone, c.reads.len(),
                 100.0 * unused as f64 / c.reads.len().max(1) as f64, c.loads - c.loaded.len(), c.disk as f64 / 1e6 / secs, c.ios as f64 / secs, c.uploads, c.max_uploads, c.evicted, c.dropped);
-            if disk_ms == 0.1 && let Some(dir) = val("--order") {
-                let s: String = c.order.iter().map(|k| format!("{} {}\n", k.level, index_of(&t.store, *k))).collect();
-                std::fs::write(format!("{dir}/{name}-{}.txt", pol.name.replace([' ', ','], "_")), s).unwrap();
-            }
         }
     }
 }
 
-fn index_of(store: &PageStore, k: PageKey) -> usize {
-    let (_, r) = store.page_range(k).unwrap();
-    r.start
-}
