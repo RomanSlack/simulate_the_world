@@ -82,7 +82,7 @@ pub struct Supply {
 type Cell<V> = Arc<OnceLock<Arc<V>>>;
 struct Cache<K, V>(Mutex<HashMap<K, Cell<V>>>);
 
-impl<K: Eq + Hash + Copy, V> Cache<K, V> {
+impl<K: Eq + Hash + Copy + Send + 'static, V: Send + Sync + 'static> Cache<K, V> {
     fn new() -> Self {
         Cache(Mutex::new(HashMap::new()))
     }
@@ -94,7 +94,8 @@ impl<K: Eq + Hash + Copy, V> Cache<K, V> {
     fn trim(&self, cap: usize) {
         let mut m = self.0.lock().unwrap();
         if m.len() > cap {
-            m.clear();
+            let old = std::mem::take(&mut *m);
+            rayon::spawn(move || drop(old)); // tens of thousands of lists: not on the frame
         }
     }
 }

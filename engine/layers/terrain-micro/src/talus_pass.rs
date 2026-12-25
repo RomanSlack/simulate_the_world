@@ -7,7 +7,8 @@
 //! runs wait for the tiles they asked for, so a frame does not depend on timing.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 
@@ -17,7 +18,7 @@ use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geo
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
 use crate::block_shape::{ARCHETYPES, LOD_TRIS, meshes};
-use crate::talus::{Block, LAYERS, GroundFn, RockFn, Talus, TileKey, class_size, size_class, tile_level};
+use crate::talus::{Block, CLASSES, GroundFn, LAYERS, RockFn, Talus, TileKey, class_size, size_class, storey, tile_level};
 
 pub const TALUS_PASS: &str = "terrain_micro.talus";
 pub const TALUS_SUN_PASS: &str = "terrain_micro.talus_sun";
@@ -83,20 +84,82 @@ struct Tile {
     last: u64,
 }
 
-/// The tiles of one layer around where the camera was when they were listed.
+/// A page as its worker made it.
+struct NewPage {
+    centre: DVec3,
+    radius: f64,
+    blocks: Vec<GpuBlock>,
+}
+
+/// Hash of the small integer keys used here.
+#[derive(Default)]
+struct KeyHash(u64);
+impl Hasher for KeyHash {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_u32(b as u32));
+    }
+    fn write_u8(&mut self, v: u8) {
+        self.write_u32(v as u32);
+    }
+    fn write_u32(&mut self, v: u32) {
+        self.0 = (self.0 ^ v as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+type Keyed = BuildHasherDefault<KeyHash>;
+
+const NO_LAYER: u8 = u8::MAX;
+/// The layers of a class, one per storey that has it.
+fn layers_of(class: u8) -> [u8; 3] {
+    let mut out = [NO_LAYER; 3];
+    for l in 0..LAYERS as u8 {
+        let (s, c) = storey(l);
+        if c == class {
+            out[s as usize] = l;
+        }
+    }
+    out
+}
+
+/// A tile's place, shared by the storeys of its class.
+struct Listed {
+    cell: (u8, u32, u32), // face, i, j
+    layers: [u8; 3],
+    centre: DVec3, // on the ground
+    radius: f64,
+}
+
+impl Listed {
+    /// Takes out the layers known to hold no block here; false when none is left.
+    fn drop_bare(&mut self, bare: &HashSet<TileKey, Keyed>) -> bool {
+        for l in &mut self.layers {
+            if *l != NO_LAYER && bare.contains(&(*l, self.cell.0, self.cell.1, self.cell.2)) {
+                *l = NO_LAYER;
+            }
+        }
+        self.layers != [NO_LAYER; 3]
+    }
+}
+
+/// The tiles of one class around where the camera was when they were listed.
 struct Around {
     at: DVec3,
-    tiles: Vec<(TileKey, DVec3, f64)>, // centre on the ground, radius
+    tiles: Vec<Listed>,
 }
 
 struct State {
-    tiles: BTreeMap<TileKey, Option<Tile>>, // None: asked for
+    tiles: HashMap<TileKey, Option<Tile>, Keyed>, // None: asked for
     free: Vec<u32>,
     frame: u64,
     refs: Vec<[u32; 4]>, // this frame's pages (`pages` in talus.slang)
+    wanted: Vec<(f64, TileKey)>, // what the last scan had in view, a smaller number matters more
+    missing: Vec<(f64, TileKey)>,
     full: bool,
-    around: Vec<Around>,
-    bare: HashSet<TileKey>, // tiles known to hold no block: not listed again
+    around: Vec<Around>, // per class
+    listing: [bool; CLASSES], // a worker is making a new list
+    bare: HashSet<TileKey, Keyed>, // tiles known to hold no block: not listed again
     cpu_ms: (f64, f64, u32), // sum, longest, frames
     built: u64,
 }
@@ -136,8 +199,10 @@ pub struct TalusGpu {
     field: Arc<Talus>,
     blocks: wgpu::Buffer,
     pages: wgpu::Buffer,
-    tx: mpsc::Sender<(TileKey, Arc<Vec<Block>>)>,
-    rx: mpsc::Receiver<(TileKey, Arc<Vec<Block>>)>,
+    tx: mpsc::Sender<(TileKey, Vec<NewPage>)>,
+    rx: mpsc::Receiver<(TileKey, Vec<NewPage>)>,
+    list_tx: mpsc::Sender<(usize, Around)>,
+    list_rx: mpsc::Receiver<(usize, Around)>,
     pub deterministic: bool,
 }
 
@@ -233,13 +298,14 @@ impl TalusGpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         }));
-        let state = State { tiles: BTreeMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, refs: Vec::new(), full: false, around: Vec::new(), bare: HashSet::new(), cpu_ms: (0.0, 0.0, 0), built: 0 };
+        let state = State { tiles: HashMap::default(), free: (0..PAGES as u32).rev().collect(), frame: 0, refs: Vec::new(), wanted: Vec::new(), missing: Vec::new(), full: false, around: (0..CLASSES).map(|_| Around { at: DVec3::ZERO, tiles: Vec::new() }).collect(), listing: [false; CLASSES], bare: HashSet::default(), cpu_ms: (0.0, 0.0, 0), built: 0 };
         let shared = Rc::new(Shared { sides, indices, buckets, state: RefCell::new(state) });
         graph.add_pass(Box::new(PickPass(shared.clone())));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
         let (tx, rx) = mpsc::channel();
-        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), blocks, pages, tx, rx, deterministic: true }
+        let (list_tx, list_rx) = mpsc::channel();
+        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), blocks, pages, tx, rx, list_tx, list_rx, deterministic: true }
     }
 
     pub fn field(&self) -> &Talus {
@@ -272,92 +338,143 @@ impl TalusGpu {
         DMat4::from_cols(row(x), row(sun.cross(x)), (sun / (2.0 * s)).extend(0.5), DVec4::W).transpose()
     }
 
-    /// Distance at which a layer's largest blocks are `px_gone` pixels.
-    fn far(layer: u8, f: &TalusFrameInput) -> f64 {
-        (2.0 * class_size(layer) / (px_gone(layer) * f.px_angle)).min(FAR_M)
+    /// Distance at which a class's largest blocks are `px_gone` pixels.
+    fn far(class: u8, f: &TalusFrameInput) -> f64 {
+        (2.0 * class_size(class) / (px_gone(class) * f.px_angle)).min(FAR_M)
     }
 
-    /// How far the camera may move before a layer's list is made again, as a share of `far`.
+    /// How far the camera may move before a class's list is made again, as a share of `far`.
     const SLACK: f64 = 0.06;
 
-    fn list(field: &Talus, bare: &HashSet<TileKey>, layer: u8, f: &TalusFrameInput) -> Around {
-        let up = DVec3::new(f.camera.x, f.camera.y, f.camera.z * 1.006_739_50).normalize();
+    /// All storeys of a class share their tiles' places. `bare` tiles are taken out by the caller.
+    fn list(ground: &GroundFn, class: u8, camera: DVec3, height_m: f64, far: f64) -> Around {
+        let up = DVec3::new(camera.x, camera.y, camera.z * 1.006_739_50).normalize();
         let (lat, lon) = geodetic_from_normal(up);
-        let alt = (f.camera - geodetic_to_ecef(lat, lon, 0.0)).dot(up);
-        let mut out = Around { at: f.camera, tiles: Vec::new() };
-        let far = Self::far(layer, f) * (1.0 + Self::SLACK);
-        if f.height_m > far {
+        let alt = (camera - geodetic_to_ecef(lat, lon, 0.0)).dot(up);
+        let mut out = Around { at: camera, tiles: Vec::new() };
+        let far = far * (1.0 + Self::SLACK);
+        if height_m > far {
             return out;
         }
-        let level = tile_level(layer);
+        let layers = layers_of(class);
+        let level = tile_level(class); // the ground storey's layers are the classes
         let (c, _) = normal_to_key(up, level as u8);
         let (ds, dt, _) = cell_metrics(c);
         let (ri, rj) = ((far / ds).ceil() as i64 + 1, (far / dt).ceil() as i64 + 1);
         let step = 1u64 << (32 - level);
         let max = 1i64 << level;
         // the tile's own size, with relief of at most about 60 deg of slope across it
-        let r = 0.75 * ds.max(dt) + 3.0 * class_size(layer);
+        let r = 0.75 * ds.max(dt) + 3.0 * class_size(class);
         for a in -ri..=ri {
             for b in -rj..=rj {
                 let (i, j) = (c.i as i64 + a, c.j as i64 + b);
                 if i < 0 || j < 0 || i >= max || j >= max {
                     continue;
                 }
-                let key = (layer, c.face, i as u32, j as u32);
-                if bare.contains(&key) {
-                    continue;
-                }
                 let (u, v) = (i as u64 * step + step / 2, j as u64 * step + step / 2);
                 let (la, lo) = geodetic_from_normal(finest_to_normal(c.face, u, v));
-                if (geodetic_to_ecef(la, lo, alt) - f.camera).length() - r > far {
+                if (geodetic_to_ecef(la, lo, alt) - camera).length() - r > far {
                     continue;
                 }
-                let (h, _) = (field.ground())(c.face, u, v, level.clamp(14, 23) as u8);
+                let (h, _) = ground(c.face, u, v, level.clamp(14, 23) as u8);
                 let centre = geodetic_to_ecef(la, lo, h);
-                if centre.distance(f.camera) - 1.6 * r <= far {
-                    out.tiles.push((key, centre, 1.6 * r));
+                if centre.distance(camera) - 1.6 * r <= far {
+                    out.tiles.push(Listed { cell: (c.face, i as u32, j as u32), layers, centre, radius: 1.6 * r });
                 }
             }
         }
         out
     }
 
-    /// Tiles in view, or whose blocks can throw a shadow into it, nearest and largest first.
-    fn wanted(&self, around: &mut Vec<Around>, bare: &HashSet<TileKey>, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey)> {
+    /// Keeps the lists near the camera. Live runs make them on a worker: the slack covers the
+    /// frames it takes, and tiles at the rim are at their vanishing size.
+    fn relist(&self, st: &mut State, f: &TalusFrameInput) {
         use rayon::prelude::*;
-        if around.is_empty() {
-            around.extend((0..LAYERS).map(|_| Around { at: DVec3::ZERO, tiles: Vec::new() }));
-        }
-        let field = &*self.field;
-        around.par_iter_mut().enumerate().for_each(|(k, a)| {
-            if a.at.distance(f.camera) > Self::SLACK * Self::far(k as u8, f) {
-                *a = Self::list(field, bare, k as u8, f);
+        let due = |a: &Around, class: usize, share: f64| a.at.distance(f.camera) > share * Self::SLACK * Self::far(class as u8, f);
+        let ground = self.field.ground();
+        let mut fresh = Vec::new();
+        if self.deterministic {
+            let old: Vec<usize> = (0..CLASSES).filter(|&k| due(&st.around[k], k, 1.0)).collect();
+            fresh = old.into_par_iter().map(|k| (k, Self::list(ground, k as u8, f.camera, f.height_m, Self::far(k as u8, f)))).collect();
+        } else {
+            for k in 0..CLASSES {
+                if !st.listing[k] && due(&st.around[k], k, 0.5) {
+                    st.listing[k] = true;
+                    let (ground, tx, camera, height, far) = (ground.clone(), self.list_tx.clone(), f.camera, f.height_m, Self::far(k as u8, f));
+                    rayon::spawn(move || {
+                        let _ = tx.send((k, Self::list(&ground, k as u8, camera, height, far)));
+                    });
+                }
             }
-        });
+            for (k, a) in self.list_rx.try_iter() {
+                st.listing[k] = false;
+                fresh.push((k, a));
+            }
+        }
+        for (k, mut a) in fresh {
+            a.tiles.retain_mut(|t| t.drop_bare(&st.bare));
+            st.around[k] = a;
+        }
+    }
+
+    /// Goes once over the listed tiles in view, or whose blocks can throw a shadow into it:
+    /// their pages for the GPU, and the tiles still to be built.
+    fn scan(&self, st: &mut State, f: &TalusFrameInput, planes: &[DVec4], sun_clip: &DMat4) {
         let up = f.camera.normalize();
-        let mut out = Vec::new();
-        for (k, a) in around.iter().enumerate() {
-            let far = Self::far(k as u8, f);
-            let weight = 1.0 / class_size(k as u8).sqrt();
-            let shadow = f.sun_dir * (2.0 * class_size(k as u8) / f.sun_dir.dot(up).max(0.05)).min(60.0);
-            for &(key, centre, r) in &a.tiles {
-                let rel = centre - f.camera;
-                let dist = (rel.length() - r).max(0.0);
-                if dist <= far && planes.iter().all(|p| p.truncate().dot(rel).max(p.truncate().dot(rel - shadow)) + p.w >= -r) {
-                    out.push(((dist + 1.0) * weight, key));
+        let span = Self::span(f.height_m);
+        st.refs.clear();
+        st.wanted.clear();
+        st.missing.clear();
+        for (class, a) in st.around.iter().enumerate() {
+            let size = class_size(class as u8);
+            let far = Self::far(class as u8, f);
+            let weight = 1.0 / size.sqrt();
+            let shadow = f.sun_dir * (2.0 * size / f.sun_dir.dot(up).max(0.05)).min(60.0);
+            let casts = size > 1.2 * span / SHADOW_N as f64;
+            let near_gone = f.px_angle * px_gone(class as u8) / (2.0 * size);
+            for t in &a.tiles {
+                let rel = t.centre - f.camera;
+                let dist = (rel.length() - t.radius).max(0.0);
+                if dist > far || !planes.iter().all(|p| p.truncate().dot(rel).max(p.truncate().dot(rel - shadow)) + p.w >= -t.radius) {
+                    continue;
+                }
+                for layer in t.layers.into_iter().filter(|&l| l != NO_LAYER) {
+                    let key = (layer, t.cell.0, t.cell.1, t.cell.2);
+                    let w = ((dist + 1.0) * weight, key);
+                    st.wanted.push(w);
+                    let tile = match st.tiles.get_mut(&key) {
+                        Some(Some(tile)) => tile,
+                        Some(None) => continue, // on its way
+                        None => {
+                            st.missing.push(w);
+                            continue;
+                        }
+                    };
+                    tile.last = st.frame;
+                    for p in &tile.pages {
+                        let rel = p.centre - f.camera;
+                        let near = (rel.length() - p.radius).max(0.2);
+                        let seen = near * near_gone < 1.0 && planes.iter().all(|q| q.truncate().dot(rel) + q.w >= -p.radius);
+                        let shades = casts && {
+                            let uv = sun_clip * rel.extend(1.0);
+                            uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * p.radius / span
+                        };
+                        if seen || shades {
+                            // the mesh for the class's blocks at the page's near edge
+                            let px = 1.4 * size / (near * f.px_angle);
+                            let lod: u32 = if px > 240.0 { 0 } else if px > 45.0 { 1 } else if px > 14.0 { 2 } else { 3 };
+                            let r = rel.as_vec3();
+                            st.refs.push([r.x.to_bits(), r.y.to_bits(), r.z.to_bits(), p.slot | p.count << 15 | lod << 22 | (seen as u32) << 24 | (shades as u32) << 25]);
+                        }
+                    }
                 }
             }
         }
-        // what covers most of the screen first
-        out.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        out
     }
 
-    /// `worse`: tiles in view that matter less than this one, the least first; they give way when
-    /// the pool is full.
-    fn insert<'a>(&self, gpu: &GpuContext, st: &mut State, key: TileKey, blocks: &[Block], worse: impl Iterator<Item = &'a TileKey>) {
-        let mut tile = Tile { pages: Vec::new(), last: st.frame };
-        // Tiles list their blocks row by row: halve along the longer side until a page holds them
+    /// Cuts a tile's blocks into pages. Tiles list them row by row: halve along the longer side
+    /// until a page holds them. Runs on the worker that built the tile.
+    fn paginate(blocks: &[Block]) -> Vec<NewPage> {
         let (mut parts, mut done) = (vec![blocks.to_vec()], Vec::new());
         while let Some(mut part) = parts.pop() {
             if part.is_empty() {
@@ -372,31 +489,9 @@ impl TalusGpu {
                 parts.push(part);
                 continue;
             }
-            done.push((part, lo, hi));
-        }
-        for w in worse {
-            if done.len() <= st.free.len() {
-                break;
-            }
-            if let Some(Some(t)) = st.tiles.get(w) {
-                st.free.extend(t.pages.iter().map(|p| p.slot));
-                st.tiles.remove(w);
-            }
-        }
-        if done.len() > st.free.len() {
-            // no room: asked for again once pages are given back
-            if !st.full {
-                eprintln!("talus: page pool full");
-            }
-            st.full = true;
-            st.tiles.remove(&key);
-            return;
-        }
-        for (part, lo, hi) in done {
-            let slot = st.free.pop().unwrap();
             let centre = 0.5 * (lo + hi);
             let radius = part.iter().map(|b| b.centre.distance(centre) + 1.45 * b.half.length()).fold(0.0, f64::max);
-            let data: Vec<GpuBlock> = part
+            let blocks = part
                 .iter()
                 .map(|b| GpuBlock {
                     p: (b.centre - centre).as_vec3().to_array(),
@@ -406,10 +501,87 @@ impl TalusGpu {
                     kind: b.kind as u32 | (b.lith as u32) << 8 | ((b.age * 255.0) as u32) << 16 | (crate::block_shape::hash(b.seed ^ 0xa5) & 255) << 24,
                 })
                 .collect();
-            gpu.queue.write_buffer(&self.blocks, slot as u64 * (PAGE * std::mem::size_of::<GpuBlock>()) as u64, bytemuck::cast_slice(&data));
-            tile.pages.push(Page { slot, count: part.len() as u32, centre, radius });
+            done.push(NewPage { centre, radius, blocks });
         }
-        st.tiles.insert(key, Some(tile));
+        done
+    }
+
+    /// Asks workers for the most important missing tiles.
+    fn ask(&self, st: &mut State) -> usize {
+        let n = st.missing.len().min(BUDGET);
+        if n == 0 {
+            return 0;
+        }
+        if st.missing.len() > n {
+            st.missing.select_nth_unstable_by(n - 1, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        }
+        for &(_, key) in &st.missing[..n] {
+            st.tiles.insert(key, None);
+            let (field, tx) = (self.field.clone(), self.tx.clone());
+            rayon::spawn(move || {
+                let _ = tx.send((key, Self::paginate(&field.tile(key))));
+            });
+        }
+        n
+    }
+
+    /// Takes in finished tiles. In a full pool the tiles that matter least in the last scan give
+    /// way to one that matters more; a tile without room is asked for again later.
+    fn take(&self, gpu: &GpuContext, st: &mut State, mut ready: Vec<(TileKey, Vec<NewPage>)>) {
+        // the order of arrival decides page numbers only, but keep even that fixed
+        ready.sort_by_key(|r| r.0);
+        st.built += ready.len() as u64;
+        let mut worst: Option<Vec<(f64, TileKey)>> = None; // the last scan, least important last
+        let mut emptied = false;
+        for (key, pages) in ready {
+            if pages.is_empty() {
+                st.tiles.remove(&key);
+                st.bare.insert(key);
+                emptied = true;
+                continue;
+            }
+            if pages.len() > st.free.len() {
+                let worst = worst.get_or_insert_with(|| {
+                    let mut v = st.wanted.clone();
+                    v.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                    v
+                });
+                let mine = worst.iter().find(|w| w.1 == key).map_or(f64::MAX, |w| w.0);
+                while pages.len() > st.free.len() && worst.last().is_some_and(|w| w.0 > mine) {
+                    let (_, k) = worst.pop().unwrap();
+                    if let Some(Some(t)) = st.tiles.get(&k) {
+                        st.free.extend(t.pages.iter().map(|p| p.slot));
+                        st.tiles.remove(&k);
+                    }
+                }
+            }
+            if pages.len() > st.free.len() {
+                if !st.full {
+                    eprintln!("talus: page pool full");
+                }
+                st.full = true;
+                st.tiles.remove(&key);
+                continue;
+            }
+            let pages = pages
+                .into_iter()
+                .map(|p| {
+                    let slot = st.free.pop().unwrap();
+                    gpu.queue.write_buffer(&self.blocks, slot as u64 * (PAGE * std::mem::size_of::<GpuBlock>()) as u64, bytemuck::cast_slice(&p.blocks));
+                    Page { slot, count: p.blocks.len() as u32, centre: p.centre, radius: p.radius }
+                })
+                .collect();
+            st.tiles.insert(key, Some(Tile { pages, last: st.frame }));
+        }
+        if emptied {
+            if st.bare.len() > 1_000_000 {
+                st.bare.clear();
+            }
+            let bare = &st.bare;
+            for a in &mut st.around {
+                a.tiles.retain_mut(|t| t.drop_bare(bare));
+            }
+        }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &TalusFrameInput) {
@@ -422,83 +594,34 @@ impl TalusGpu {
             .iter()
             .map(|p| *p / p.truncate().length())
             .collect();
-        let wanted = self.wanted(&mut st.around, &st.bare, f, &planes);
-        let mut asked = 0;
-        for w in &wanted {
-            if asked < BUDGET && !st.tiles.contains_key(&w.1) {
-                asked += 1;
-                st.tiles.insert(w.1, None);
-                let (field, tx, key) = (self.field.clone(), self.tx.clone(), w.1);
-                rayon::spawn(move || {
-                    let _ = tx.send((key, field.tile(key)));
-                });
-            }
+        let sun_clip = self.sun_projection(f.camera, f.sun_dir, f.height_m);
+        // tiles that arrived, before their pages are listed for this frame
+        let ready: Vec<_> = self.rx.try_iter().take(BUDGET).collect();
+        if !ready.is_empty() {
+            self.take(gpu, st, ready);
         }
-        let mut ready = Vec::new();
-        for _ in 0..if self.deterministic { asked } else { 0 } {
-            ready.extend(self.rx.recv());
-        }
-        ready.extend(self.rx.try_iter().take(BUDGET));
-        // the order of arrival decides page numbers only, but keep even that fixed
-        ready.sort_by_key(|r| r.0);
-        st.built += ready.len() as u64;
-        let places: HashMap<TileKey, usize> = if ready.is_empty() { HashMap::new() } else { wanted.iter().enumerate().map(|(k, w)| (w.1, k)).collect() };
-        for (key, blocks) in &ready {
-            if blocks.is_empty() {
-                st.tiles.remove(key);
-                st.bare.insert(*key);
-                continue;
-            }
-            if let Some(&k) = places.get(key) {
-                self.insert(gpu, st, *key, blocks, wanted[k + 1..].iter().rev().map(|w| &w.1));
-            } else {
-                st.tiles.remove(key);
-            }
-        }
-        if ready.iter().any(|r| r.1.is_empty()) {
-            if st.bare.len() > 1_000_000 {
-                st.bare.clear();
-            }
-            for a in &mut st.around {
-                a.tiles.retain(|t| !st.bare.contains(&t.0));
-            }
+        self.relist(st, f);
+        self.scan(st, f, &planes, &sun_clip);
+        let asked = self.ask(st);
+        if self.deterministic && asked > 0 {
+            let ready = (0..asked).filter_map(|_| self.rx.recv().ok()).collect();
+            self.take(gpu, st, ready);
+            self.scan(st, f, &planes, &sun_clip);
         }
         // give back what has been out of view for a while, at once when the pool runs low
-        let patience = if st.free.len() < PAGES / 8 { 2 } else { 600 };
-        let (now, free) = (st.frame, &mut st.free);
-        for w in &wanted {
-            if let Some(Some(t)) = st.tiles.get_mut(&w.1) {
-                t.last = now;
-            }
+        let low = st.free.len() < PAGES / 8;
+        if low || st.frame.is_multiple_of(64) {
+            let (now, free, patience) = (st.frame, &mut st.free, if low { 2 } else { 600 });
+            st.tiles.retain(|_, t| match t {
+                Some(t) if now > t.last + patience => {
+                    free.extend(t.pages.iter().map(|p| p.slot));
+                    false
+                }
+                _ => true,
+            });
         }
-        st.tiles.retain(|_, t| match t {
-            Some(t) if now > t.last + patience => {
-                free.extend(t.pages.iter().map(|p| p.slot));
-                false
-            }
-            _ => true,
-        });
         self.field.trim();
 
-        // the pages in view, with the mesh for the class's blocks at the page's near edge
-        let span = Self::span(f.height_m);
-        let sun_clip = self.sun_projection(f.camera, f.sun_dir, f.height_m);
-        st.refs.clear();
-        for (k, p) in st.tiles.iter().flat_map(|(k, t)| t.iter().flat_map(move |t| t.pages.iter().map(move |p| (k, p)))) {
-            let rel = p.centre - f.camera;
-            let near = (rel.length() - p.radius).max(0.2);
-            let size = class_size(k.0);
-            let px = 1.4 * size / (near * f.px_angle);
-            let lod: u32 = if px > 240.0 { 0 } else if px > 45.0 { 1 } else if px > 14.0 { 2 } else { 3 };
-            let seen = near * f.px_angle * px_gone(k.0) < 2.0 * size && planes.iter().all(|q| q.truncate().dot(rel) + q.w >= -p.radius);
-            let uv = sun_clip * rel.extend(1.0);
-            let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * p.radius / span && size > 1.2 * span / SHADOW_N as f64;
-            if seen || shades {
-                let r = rel.as_vec3();
-                let w = p.slot | p.count << 15 | lod << 22 | (seen as u32) << 24 | (shades as u32) << 25;
-                st.refs.push([r.x.to_bits(), r.y.to_bits(), r.z.to_bits(), w]);
-            }
-        }
         gpu.queue.write_buffer(&self.pages, 0, bytemuck::cast_slice(&st.refs));
         let up = f.camera.normalize().as_vec3().extend(f.px_angle as f32).to_array();
         let sun = f.sun_dir.as_vec3().extend(f.sun_intensity).to_array();
@@ -515,7 +638,7 @@ impl TalusGpu {
             for (k, t) in &st.tiles {
                 per[k.0 as usize] += t.as_ref().map_or(0, |t| t.pages.iter().map(|p| p.count).sum());
             }
-            eprintln!("talus: frame {} wanted {} asked {asked} tiles {} free {} blocks in pages in view {n} pages {} per layer {per:?} cpu mean {:.2} max {:.2} ms{}", st.frame, wanted.len(), st.tiles.len(), st.free.len(), st.refs.len(), st.cpu_ms.0 / st.cpu_ms.2 as f64, st.cpu_ms.1, if st.full { " POOL FULL" } else { "" });
+            eprintln!("talus: frame {} wanted {} asked {asked} tiles {} free {} blocks in pages in view {n} pages {} per layer {per:?} cpu mean {:.2} max {:.2} ms{}", st.frame, st.wanted.len(), st.tiles.len(), st.free.len(), st.refs.len(), st.cpu_ms.0 / st.cpu_ms.2 as f64, st.cpu_ms.1, if st.full { " POOL FULL" } else { "" });
             st.cpu_ms = (0.0, 0.0, 0);
         }
     }

@@ -26,7 +26,7 @@ struct TalusVertex { float p[3]; float face; float n[3]; float edge; uint bucket
 // This frame's pages: xyz centre - camera (m, as float), w: slot | blocks << 15 | mesh level << 22
 // | in view << 24 | shades << 25 (talus_pass.rs)
 [[vk::binding(3, 0)]] StructuredBuffer<uint4> pages;
-// Blocks to draw (page << 6 | block), sorted into one bucket per archetype and mesh level
+// Blocks to draw (page << 6 | block), sorted into one bucket per mesh level and archetype
 [[vk::binding(4, 0)]] StructuredBuffer<uint> picked;
 [[vk::binding(5, 0)]] StructuredBuffer<uint> starts;
 
@@ -116,7 +116,7 @@ uint bucket(uint ref, uint k)
         bool off = s <= 0.0 || outside(w + x, c, reach) || outside(w - x, c, reach) || outside(w + y, c, reach) || outside(w - y, c, reach);
         // a stone in the sun map is a few texels wide: the two coarse meshes only
         uint lod = max((page.w >> 22u) & 3u, 2u * F.opt.x);
-        found = off ? NONE : (b.kind & 255u) * 4u + lod;
+        found = off ? NONE : lod * 80u + (b.kind & 255u);
     }
     return found;
 }
@@ -130,23 +130,34 @@ void cs_count(uint3 id : SV_GroupID, uint k : SV_GroupIndex)
         InterlockedAdd(tally[b], 1u);
 }
 
+// 64 threads share the 320 buckets: one thread alone waits for each of its reads in turn (0.08 ms)
+groupshared uint found[BUCKETS];
+
 [shader("compute")]
-[numthreads(1, 1, 1)]
-void cs_layout()
+[numthreads(64, 1, 1)]
+void cs_layout(uint k : SV_GroupIndex)
 {
-    uint sum = 0u;
-    for (uint b = 0u; b < BUCKETS; ++b)
+    [unroll] for (uint i = 0u; i < 5u; ++i)
     {
-        uint n = tally[b];
+        uint b = k * 5u + i;
+        found[b] = tally[b];
+        tally[b] = 0u;
+        tally[BUCKETS + b] = 0u;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint sum = 0u;
+    for (uint j = 0u; j < k * 5u; ++j)
+        sum += found[j];
+    [unroll] for (uint i = 0u; i < 5u; ++i)
+    {
+        uint b = k * 5u + i;
         args[b * 5u] = ranges[b].x;
-        args[b * 5u + 1u] = n;
+        args[b * 5u + 1u] = found[b];
         args[b * 5u + 2u] = ranges[b].y;
         args[b * 5u + 3u] = 0u;
         args[b * 5u + 4u] = 0u;
         out_starts[b] = sum;
-        tally[b] = 0u;
-        tally[BUCKETS + b] = 0u;
-        sum += n;
+        sum += found[b];
     }
 }
 

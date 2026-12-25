@@ -1,7 +1,7 @@
 //! Loose rock alone (ADR 0112): the real terrain and `terrain_micro.talus`, without the rest of
 //! the engine and without its frame noise, so two builds can be compared bit by bit.
 //!
-//! `talus-bench NAME:LAT,LON,HEADING,PITCH:EYE:FOV [--out DIR] [--count] [--walk STEP_M,FRAMES]`
+//! `talus-bench NAME:LAT,LON,HEADING,PITCH:EYE:FOV [--out DIR] [--count] [--walk STEP_M,FRAMES] [--live]`
 //! settles the pose, prints pass times (p50) and `set_frame` times, writes the raw targets and
 //! the sun map to DIR, counts what the placed blocks do on screen, then walks forward.
 //! `talus-bench --diff A B` compares two such folders. Not the live engine: label images so.
@@ -178,7 +178,7 @@ fn main() {
     let mut tg = TerrainGpu::new_gpu_driven(&gpu, &mut graph, W, H, 16_384, 131_072, [0.0; 3]);
     tg.pin_coarse(&gpu, &graph, &terrain.store, 9);
     let t = terrain.clone();
-    let talus = TalusGpu::new(
+    let mut talus = TalusGpu::new(
         &gpu,
         &mut graph,
         Arc::new(move |f, i, j, l| t.height_at_key(f, i, j, glam::DVec2::ZERO, l)),
@@ -186,6 +186,8 @@ fn main() {
         COLOR_FORMAT,
         NORMAL_FORMAT,
     );
+    talus.deterministic = opt("--live").is_none();
+    let pace = std::time::Duration::from_millis(if talus.deterministic { 0 } else { 10 });
     graph.timing = TimingMode::PerPass;
     graph.compile(&gpu).expect("graph");
 
@@ -212,6 +214,7 @@ fn main() {
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         let r = g.run_frame(&gpu).expect("frame");
         tg.end_frame();
+        std::thread::sleep(pace);
         for e in gpu.take_errors() {
             panic!("wgpu error: {e}");
         }

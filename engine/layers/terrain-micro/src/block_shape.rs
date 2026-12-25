@@ -346,8 +346,8 @@ pub fn mesh(kind: usize, lod: usize) -> Vec<Vertex> {
     out
 }
 
-/// Every archetype at every level as one vertex list without repeats and one index list, and per
-/// archetype and level (index count, first index).
+/// Every archetype at every level (finest first: those blocks are near and hide others) as one vertex list without repeats and one index list, and per
+/// level and archetype (index count, first index).
 pub struct Meshes {
     pub verts: Vec<Vertex>,
     pub indices: Vec<u32>,
@@ -356,8 +356,8 @@ pub struct Meshes {
 
 pub fn meshes() -> Meshes {
     let mut m = Meshes { verts: Vec::new(), indices: Vec::new(), ranges: Vec::new() };
-    for kind in 0..ARCHETYPES {
-        for lod in 0..LOD_TRIS.len() {
+    for lod in 0..LOD_TRIS.len() {
+        for kind in 0..ARCHETYPES {
             let (first, mut seen) = (m.indices.len(), HashMap::new());
             for t in mesh(kind, lod).chunks_exact(3) {
                 if t[0].p[..3] == t[1].p[..3] || t[1].p[..3] == t[2].p[..3] || t[2].p[..3] == t[0].p[..3] {
