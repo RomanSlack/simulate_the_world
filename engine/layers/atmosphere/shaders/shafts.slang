@@ -25,13 +25,13 @@ struct ShaftFrame
 [[vk::binding(0, 0)]] ConstantBuffer<ShaftFrame> sf;
 [[vk::binding(1, 0)]] Texture2D<float> ground;       // altitude (m)
 [[vk::binding(2, 0)]] SamplerState lin;
-[[vk::binding(3, 0)]] RWTexture2D<float4> shade_out;
+[[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> shade_out;
 [[vk::binding(4, 0)]] Texture2D<float4> shade_map;   // x: altitude under which terrain hides the light, y: penumbra half height
 [[vk::binding(5, 0)]] Texture2D<float> cloud_map;    // ADR 0037 transmittance
 [[vk::binding(6, 0)]] Texture2D<float> scene_depth;
 [[vk::binding(7, 0)]] Texture2D<float> cloud_depth;  // mean distance of the cloud on this ray (m)
 [[vk::binding(8, 0)]] Texture2D<float4> cloud_rad;   // a: cloud transmittance of this ray
-[[vk::binding(9, 0)]] RWTexture2D<float4> loss_out;  // rgb: light to remove, a: log2 of the ray's end (m)
+[[vk::binding(9, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> loss_out;  // rgb: light to remove, a: log2 of the ray's end (m)
 [[vk::binding(10, 0)]] Texture2D<float4> loss_in;
 
 static const float EARTH_R = 6371000.0;
@@ -69,7 +69,7 @@ void shade_main(uint3 id : SV_DispatchThreadID)
         }
         s += max(0.75 * sf.grid.y, 0.022 * s);
     }
-    shade_out[id.xy] = float4(line, max(reach * SUN_RADIUS, 0.25 * sf.grid.y * slope + 4.0), 0.0, 0.0);
+    shade_out.Store(id.xy, float4(line, max(reach * SUN_RADIUS, 0.25 * sf.grid.y * slope + 4.0), 0.0, 0.0));
 }
 
 // ---- the march ----
@@ -169,7 +169,7 @@ void march_main(uint3 id : SV_DispatchThreadID)
         }
         depth += ext * dt_km;
     }
-    loss_out[id.xy] = float4(lost * atmo_frame.solar.rgb * sf.grid.z, log2(end));
+    loss_out.Store(id.xy, float4(lost * atmo_frame.solar.rgb * sf.grid.z, log2(end)));
 }
 
 // ---- over the scene: color - loss ----
