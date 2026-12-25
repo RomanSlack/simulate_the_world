@@ -121,6 +121,12 @@ pub fn runup_band_m(pos: WorldPos, t: SimTime) -> f32;              // vertical 
 
 GPU: rows of `water.body_table`; resident `water_body`, `water_coverage` and `water_fetch` pages, readable in the `water.surface` pass; shader functions `lake_water_at(pos_rel_camera)` and `lake_fetch(pos_rel_camera, wind_dir)`.
 
+Shader include `shaders/rain_impacts.slang`, used by this layer's `lakes.slang` and by `apps/stw` (`runoff.slang` for the runoff film, `app.slang` for puddles): `rain_impacts(q, t, foot, intensity) -> float2`, the surface slope (rise over run, along the two axes of `q`) of the ring waves of single drops.
+- `q`: metres in the caller's tangent plane from an origin that stays fixed while it rains; keep it within about 1 km, or f32 loses the millimetre waves. `t`: seconds. `foot`: pixel footprint in metres. `intensity`: 0 to 1, the caller's scale, not mm/h.
+- Drops fall on a 12 cm lattice, at most one per cell every 0.4 s, by integer hash of the cell and the 0.4 s step. The lattice belongs to the caller's `q`, so two surfaces do not share drops.
+- It fades out from 6 to 16 mm of footprint and returns 0 beyond. The caller owns the lost roughness: `lakes.slang` adds 0.0018 x intensity^2 to its slope variance over the same range; the two users in `apps/stw` add none.
+- Not to change without `apps/stw`: the signature, slope as the result, the fade range. Another user must add the file to its `build.rs` (include path and `rerun-if-changed`).
+
 Guarantees: (1) the water surface of a body is exactly level in its vertical datum (equipotential); (2) coverage pages aggregate exactly (area-weighted) from children; (3) the shoreline the renderer shows at B3-B4 is the zero of `shore_signed_distance_m` within one terrain cell; (4) body ids and the body table are deterministic per world build; (5) the wave field is ephemeral and a pure function of (position, `SimTime`, wind, body, seed), as in `ocean`.
 
 ## Budgets

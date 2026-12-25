@@ -175,6 +175,13 @@ Shader module `clouds` (Slang) exports `cloud_sun_transmittance(pos_rel_camera) 
 
 Passes, in frame order: `clouds.shadow` (after generation, before `lighting`), `clouds.march` (after `vis.depth` is final), `clouds.reconstruct` (temporal accumulation, near-segment merge, bilateral upsample to render resolution), `clouds.composite` (after `atmosphere.composite`: `color = color x T_cloud + L_cloud`), `clouds.sky` (sky view and SH9, amortized over 4 frames).
 
+**Live field for other layers** (used by `weather` for rain shafts and local air, [ADR 0110](../../docs/decisions/0110-local-weather-air.md), and by `apps/stw`):
+- `pass::SharedCloudState` = `Arc<Mutex<CloudState>>`, one per engine, made by `pass::shared_state`. `apps/stw` writes `frame`, `settings`, `params` and swaps the field with `set_field`. Other layers only read, and hold the lock no longer than it takes to copy values or make a bind group: the cloud passes lock it while they record.
+- `CloudField::layout_entries(visibility)` and `CloudState::field.bind_entries()`: bindings 0 to 5 of `shaders/cloud_field.slang`. Make the bind group anew each frame, as `weather.map` does, or a `set_field` leaves the old weather bound. The per-frame words are written by the first cloud pass (`clouds.bake`), with the camera as anchor.
+- `cloud_field.slang` (define `CLOUDS_SET`, the bind group index, before the include): `cl_column(o)` gives the three layers over a point, `cl_col_layer(c, l)` one of them (`z0`, `z1` in ellipsoidal m), `cl_weather_sigma(c, l, h, o, dcov, footprint, ice)` its extinction in 1/m, with `cl_height(o)` and `cl_dcov(o)` for the same point. `o` is metres from the camera in ECEF axes.
+- `density::layer_tau(layer, land, params)`: vertical optical depth (no unit) of ONE layer where it is fully cloudy, 1.5 x water path / (density x effective radius), water and ice added. It is not multiplied by `cover`, and `CloudParams::deck_fraction` is not in it. Sum the layers for a column. It is the layer's mean, not an upper bound: fine cumulus takes its water from its own height. Users: `weather` (can it rain near here), `apps/stw` (sunbeam through a storm, light below the eye, height of the shadow plane).
+- Not to change without `weather` and `apps/stw`: the binding numbers, the camera anchor, the units above. Known gap: the CPU `cloud_density` ignores `deck_fraction`, the GPU field applies it (task clouds-0037).
+
 Tolerances other layers may rely on: CPU vs GPU density max absolute difference at most 1% of the maximum extinction in the test set; discrete decisions bit-identical; `cloud_sun_transmittance` shadow map vs CPU reference within 0.02 absolute.
 
 ## Budgets
