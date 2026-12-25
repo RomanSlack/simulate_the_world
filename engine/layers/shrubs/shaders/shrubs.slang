@@ -41,11 +41,17 @@ static const uint FORM_STRIDE = 2u;            // src/lib.rs FORM_STRIDE
 static const float COS_REF_SUN = 0.9397;       // albedo reference: June noon, sun zenith about 20 deg
 static const float REF_DIRECT = 0.85;          // direct share of the reference irradiance
 
+// Bare oak, maple and chokecherry thickets: the twigs (0.150, 0.125, 0.105; dead twigs measure
+// 0.157, 0.127, 0.098, optics lane) shade each other to about 0.6 of that (estimate), and a crown
+// hides the ground by its twigs' optical depth, not completely.
+static const float3 BARE_CANOPY = float3(0.092, 0.077, 0.064);
+static const float BARE_TAU = 0.52;
+
 struct ShrubFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position
     float4 camera;          // xyz camera ECEF (f32), w radians per pixel
-    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part
+    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part; w 1 deciduous shrubs are bare
     float4 cam_frac;        // xyz fractional units; w number of octaves
     float4 sun;             // xyz direction to the sun; w 1 applies light.sun_vis
     float4 sun_w;           // rgb terrain's direct weight S; w SPAN px
@@ -717,6 +723,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
                     a_can = sagey ? hue_c : hue_c * clamp(y_can / dot(A_c, lumw), 0.7, lerp(1.6, 1.1, zone)); // the albedo reads closed thickets 24 to 39% too bright (NEON, README log)
 
+                    bool leafless = F.cam_units.w != 0 && !sagey;
+                    if (leafless)
+                        a_can = BARE_CANOPY * (0.85 + 0.3 * saturate(y_can / 0.08));
+
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's
                     // reference geometry (nadir view, June noon sun), where rule 4 pins the cell
@@ -828,7 +838,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                                 float lee = dot(hv.nrm, wind) / max(length(wind), .01);
                                 float retention = 1.0 - scour * (.54 - .43 * lee);
                                 float upward = saturate(dot(hv.nrm, up));
-                                float cap = load * retention * smoothstep(.06,.79,upward + .14*pa.zn);
+                                // broken along the twigs: snow sits on the relief's highs
+                                float cap = load * retention * smoothstep(.10,.75,upward + .14*pa.zn + .55*lr.w);
                                 float3 light = F.sun_w.rgb * vis * shp.x + sky_k * sky_n * shp.y;
                                 Le = lerp(Le, snow_alb * hv.tint * light, cap);
                             }
@@ -852,11 +863,14 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         share = lerp(share, hv.hit * exposed, wc);
                     }
                     float wout = present * smoothstep(0.005, 0.03, s);
+                    float twigs = leafless ? 1.0 - exp(-BARE_TAU * (1.0 + 0.9 * load * (1.0 - .5 * scour)) / max(cos_v, 0.22)) : 1.0;
+                    if (leafless)
+                        L = lerp(L_gap, L, lerp(1.0, twigs, share));
                     if (F.rock.y > 0.0)
                     {
                         // The lidar crown envelope contains gaps between
                         // bare winter shoots. Snow bridges some of them.
-                        float density = (.28 + .31 * load * (1.0 - .5 * scour))
+                        float density = (leafless ? twigs : .28 + .31 * load * (1.0 - .5 * scour))
                             * (.88 + .12 * tanh(pa.zn));
                         float winter = smoothstep(0.0, .03, F.rock.y);
                         float cover = lerp(1.0, share * density, winter);
@@ -864,10 +878,12 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         outv = float4(radiance / max(cover, 1e-5), wout * cover);
                     }
                     else
+                    {
                         // on flat ground the materials' steppe (ADR 0103) draws the sagebrush from here on
                         if (sagey)
                             cover_a *= 1.0 - smoothstep(SAGE_END_M.x, SAGE_END_M.y, dist) * smoothstep(0.985, 0.990, dot(n, up));
                         outv = sagey ? float4(lerp(L_can, L, wc), cover_a) : float4(L, wout > 0.999 ? 1.0 + own : wout);
+                    }
                     uint dbg = F.grid2.y;
                     if (dbg > 0u)
                     {

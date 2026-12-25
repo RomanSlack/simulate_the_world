@@ -1824,7 +1824,7 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
-        if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
+        if let Some(n) = self.near_shrubs.as_ref() {
             n.set_frame(gpu, &stw_shrubs::near::NearInput {
                 camera_ecef: cam.pos,
                 view_proj: vp,
@@ -1834,6 +1834,8 @@ impl Engine {
                 sky_w: light.sky,
                 sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
                 wind: tree_wind,
+                leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                snow: [snow_depth_m, plant_snow[0], plant_snow[3]],
             });
         }
         if let Some(snowfall) = &mut self.snowfall {
@@ -1929,7 +1931,8 @@ impl Engine {
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
-                    near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
+                    near_leaves: self.near_shrubs.is_some(),
+                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     wind_response: crate::wind::response(wind, self.world_t, 0.38),
                     shelter,
                     camera_ecef: cam.pos,

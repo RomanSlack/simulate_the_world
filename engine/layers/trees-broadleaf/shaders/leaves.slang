@@ -88,7 +88,7 @@ float cell_hash(float3 p, uint seed)
 // shoot and two side twigs), with the snow it holds on its upper side. CPU twin of the constants:
 // TWIG_* in ../src/pass.rs.
 static const float TWIG_M = 0.0045;
-static const float TWIG_MIN_PX = 0.6;
+static const float TWIG_MIN_PX = 0.35;
 static const float TWIG_CASTER_M = 0.12;
 // Leaf optical depth to that of the bare shoots (projected area of 3 twigs over 11 leaves).
 static const float BARE_DEPTH = 0.16;
@@ -164,7 +164,7 @@ VOut bare_vs(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
     float level = saturate(1.0 - 1.15 * axis.z * axis.z);
     float mine = saturate(1.4 * held - 0.8 * h01(id + 41u + part));
     float bark_w = wide * area * grow;
-    float snow_w = 1.9 * bark_w * mine * level * saturate(across.z * 1.6);
+    float snow_w = 1.3 * bark_w * mine * level * saturate(across.z * 1.6);
 
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.12);
@@ -323,14 +323,16 @@ float4 bare_twig(VOut i)
     float3 v = -normalize(i.wp);
     float x = i.blade.x;
     // A round twig (or the round back of its snow) seen from the side.
-    bool white = x > i.snow.x;
+    // Thinner than about two pixels, snow and bark blend into one tone instead of flickering.
+    float across_px = 2.0 / max(fwidth(x), 1e-3);
+    float white = lerp(0.5 * (1.0 - i.snow.x), float(x > i.snow.x), smoothstep(1.5, 3.5, across_px));
     float3 a = normalize(i.n);
     float3 f = normalize(v - a * dot(v, a));
     float3 n = normalize(f * sqrt(saturate(1.0 - 0.9 * x * x)) + a * (0.95 * x));
-    float3 rho = white ? float3(0.93, 0.95, 0.96) : i.tint;
+    float3 rho = lerp(i.tint, float3(0.93, 0.95, 0.96), white);
     float nl = dot(n, fr.sun.xyz);
     // Snow on a twig is small and porous: light passes through and round it.
-    float3 direct = fr.sun_w.rgb * i.light.x * rho * (white ? 0.75 * saturate(nl) + 0.18 : saturate(nl));
+    float3 direct = fr.sun_w.rgb * i.light.x * rho * lerp(saturate(nl), 0.75 * saturate(nl) + 0.18, white);
     float3 sky = fr.sky_w.rgb * i.light.y * rho * (0.62 + 0.38 * n.z) + ground_bounce(n) * rho * 0.9;
     float3 sum = direct + sky;
     float3 y = float3(0.25, 0.6, 0.15);

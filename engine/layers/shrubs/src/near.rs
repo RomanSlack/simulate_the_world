@@ -70,6 +70,7 @@ struct NearFrame {
     sun_w: [f32; 4],
     sky_w: [f32; 4],
     wind: [f32; 4],
+    winter: [f32; 4],
 }
 
 pub struct NearInput {
@@ -83,6 +84,10 @@ pub struct NearInput {
     pub sun_proj: Option<glam::DMat4>,
     /// Filtered wind (east, north m/s).
     pub wind: [f32; 2],
+    /// Deciduous shrubs are bare (trees-broadleaf `leaf_off`).
+    pub leaf_off: bool,
+    /// Snow on the ground (m), load on the plants and thaw (0 to 1).
+    pub snow: [f32; 3],
 }
 
 pub struct NearPlacement {
@@ -428,6 +433,7 @@ impl NearShrubs {
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
             wind: v(w, 0.0),
+            winter: [f.leaf_off as u32 as f32, f.snow[0], f.snow[1], f.snow[2]],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(p) = f.sun_proj {

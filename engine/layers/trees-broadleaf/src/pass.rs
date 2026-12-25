@@ -65,7 +65,7 @@ const LEAF_LEVELS: usize = 14;
 const TWIG_QUADS: u32 = 3;
 /// Thickness of a bare shoot (m), the least width it is drawn with (px) and in the sun map (m).
 const TWIG_M: f32 = 0.0045;
-const TWIG_MIN_PX: f32 = 0.6;
+const TWIG_MIN_PX: f32 = 0.35;
 const TWIG_CASTER_M: f32 = 0.12;
 /// 32 bytes each. A tree takes two (wood, leaves), three when it casts a shadow.
 const MAX_INSTANCES: usize = 1 << 19;

@@ -68,6 +68,8 @@ pub struct ShrubFrameInput {
     pub snow_depth_m: f32,
     /// `shrubs.near` draws the crowns close to the camera.
     pub near_leaves: bool,
+    /// Deciduous shrubs are bare (trees-broadleaf `leaf_off`).
+    pub leaf_off: bool,
     pub camera_ecef: DVec3,
     /// Camera-relative clip to position (the resolve's matrix).
     pub inv_view_proj: Mat4,
@@ -194,7 +196,7 @@ impl Shrubs {
         u.camera = [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32];
         let units = c * 256.0;
         let fl = units.floor();
-        u.cam_units = [fl.x as i32, fl.y as i32, fl.z as i32, 0];
+        u.cam_units = [fl.x as i32, fl.y as i32, fl.z as i32, f.leaf_off as i32];
         let fr = units - fl;
         u.cam_frac = [fr.x as f32, fr.y as f32, fr.z as f32, self.octaves.len().min(MAX_OCT) as f32];
         u.sun = [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32];

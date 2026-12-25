@@ -1,6 +1,6 @@
 //! Interception for explicit plants (proposed ADR 0047). Load is the
 //! available fraction of a fresh storm, separate from ground burial.
-use stw_snow_ice::{FieldSample, INTERCEPT_DAYS};
+use stw_snow_ice::{FieldSample, intercepted};
 
 pub(crate) fn state(sample: Option<FieldSample>, world_t: f64) -> [f32; 4] {
     let Some(q) = sample else { return [0.0; 4] };
@@ -15,7 +15,7 @@ pub(crate) fn state(sample: Option<FieldSample>, world_t: f64) -> [f32; 4] {
         return [load.clamp(0.0, 1.0), e, n, thaw.clamp(0.0, 1.0)];
     }
     let load = if q.depth_m > 0.0 {
-        q.age_days.map_or(0.0, |a| (1.0 - a / INTERCEPT_DAYS).clamp(0.0, 1.0))
+        q.age_days.map_or(0.0, intercepted)
     } else { 0.0 };
     [load, 0.0, 0.0, 0.0]
 }

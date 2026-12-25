@@ -13,6 +13,7 @@ struct Frame
     float4 sun_w;
     float4 sky_w;       // w 1: drawing the trees' sun depth map
     float4 wind;        // filtered wind (ECEF m/s)
+    float4 winter;      // x 1 leaf-off, y snow depth on the ground (m), z snow load on plants, w thaw
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
 
@@ -24,10 +25,13 @@ struct VOut
     float2 uv : UV;                        // x across (-1 to 1), y along (0 to 1)
     nointerpolation float3 refl : REFL;
     nointerpolation float3 trans : TRANS;
-    nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain), resolved
+    nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain, 2 round twig, 3 snow), resolved
 };
 
 static const float TAU = 6.2831853;
+static const float TWIG_M = 0.0032;     // last year's shoots of Gambel oak
+static const float TWIG_MIN_PX = 0.55;
+static const float DEAD_LEAVES = 0.035; // oak leaves that hang on through winter (estimate)
 
 float3 rnd3(uint a, uint b) { return float3(pcg3d(uint3(a, b, a ^ 0x5bd1e995u)) >> 8u) / 16777216.0; }
 
@@ -187,6 +191,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float inside = saturate(dot(a, a));
         o.light.y = (0.25 + 0.75 * inside) * lerp(0.35, 1.0, zr) * lerp(1.0, lerp(0.35, 1.0, zr), closed);
         o.light.z = kind == 0u ? 0.0 : 1.0;
+        bool leafless = F.winter.x > 0.5 && kind == 0u;
+        bool kept = leafless && frac(h3.z * 61.0) < DEAD_LEAVES;
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
         // leaf reflectance and transmittance measured per species (optics lane, docs/research/measured-optics.md)
@@ -195,10 +201,65 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
         if (h2.z < 0.02)
             o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
+        if (F.winter.x > 0.5)
+        {
+            if (kind == 1u)
+                o.refl *= float3(0.86, 0.80, 0.80); // the overwintering leaves, duller
+            else if (kind == 2u)
+            {
+                // cured heads and pale stems of last summer
+                o.refl = float3(0.300, 0.235, 0.140) * (0.75 + 0.5 * h2.z);
+                o.trans = float3(0.06, 0.045, 0.02);
+            }
+            else if (kept)
+            {
+                o.refl = float3(0.175, 0.100, 0.050) * (0.7 + 0.6 * h2.z);
+                o.trans = float3(0.070, 0.030, 0.008);
+            }
+        }
+        if (leafless && !kept)
+        {
+            // A bare crown: the same elements are shoots that leave the lobe's bough outward.
+            // Fewer are drawn than leaves (one shoot for about six), wider with distance.
+            float share = frac(h3.z * 17.0);
+            float pxm = max(length(pos_h.xyz), 0.5) * F.sun.w;
+            float want = caster ? 0.02 / TWIG_M : max(1.0, TWIG_MIN_PX * pxm / TWIG_M);
+            gone = gone || share > 0.30;
+            float3 dir = normalize(0.75 * outw + 0.85 * rv + float3(0.0, 0.0, 0.45));
+            float L = lerp(0.14, 0.42, h2.y) * clamp(h / 2.5, 0.5, 1.3);
+            float3 foot = p - dir * (0.6 * L);
+            float3 across2 = normalize(cross(dir, normalize(eye - foot)) + 1e-5);
+            across2 *= across2.z < 0.0 ? -1.0 : 1.0;
+            float w0 = TWIG_M * max(sqrt(lod.y) * lod.x, 1.0) * clamp(want, 1.0, 12.0) * lerp(1.0, 0.55, saturate(sqrt(lod.y) - 1.0));
+            float held = saturate(1.4 * F.winter.z * (1.0 - 0.85 * F.winter.w) - 0.8 * h1.x * h2.y - 0.25 * h3.z);
+            float ws = 1.8 * w0 * held * saturate(1.0 - 1.1 * dir.z * dir.z);
+            float2 kt = float2((corner == 1u || corner == 2u) ? 1.0 : -1.0, corner >= 2u ? 1.0 : 0.0);
+            p = foot + dir * (kt.y * L) + across2 * (kt.x * 0.5 * (w0 + ws) * (kt.y > 0.5 ? 0.45 : 1.0) + 0.5 * ws);
+            n = across2;
+            o.uv = float2(kt.x, 1.0 - 2.0 * ws / max(w0 + ws, 1e-6));
+            o.refl = float3(0.150, 0.125, 0.105) * (0.7 + 0.6 * h2.z) * (0.85 + 0.15 * tint.r);
+            o.trans = float3(0.0);
+            o.light = float4(lerp(1.0, clear, 0.25), lerp(o.light.y, 1.0, 0.65), 2.0, 1.0);
+        }
+        else if (kind != 0u && F.winter.z > 0.0)
+        {
+            // Evergreen sage and the brooms of rabbitbrush hold pads of snow on their tops.
+            float held = F.winter.z * (1.0 - 0.85 * F.winter.w) * (kind == 1u ? 1.0 : 0.6);
+            float3 pc = floor(p * 7.0);
+            float pad = rnd3(uint(int(pc.x) * 73856093 ^ int(pc.y) * 19349663 ^ int(pc.z) * 83492791), seed + 9u).x;
+            if (u.z > 0.25 + 0.5 * pad && saturate(1.5 * held - 0.7 * pad) > h2.x * 0.8)
+            {
+                o.refl = float3(0.93, 0.95, 0.96);
+                o.trans = float3(0.0);
+                o.light = float4(max(o.light.x, 0.8 * clear), max(o.light.y, 0.7), 3.0, resolved);
+                n = normalize(float3(0.35 * u.xy, 1.0) + 0.5 * sphere(h2.yz));
+                p += float3(0.0, 0.0, 0.015) + (p - (float3(q.xy * r, q.z * h))) * 0.6;
+            }
+        }
     }
     if (caster && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
-    float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
+    float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * (p.z - F.winter.y);
     float hz = max(p.z, 0.0);
     w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
@@ -222,6 +283,21 @@ float4 near_fs(VOut i) : SV_Target0
     float3 v = -normalize(i.wp);
     float3 n = normalize(i.n);
     float3 l = F.sun.xyz;
+    if (i.light.z > 1.5)
+    {
+        // Round bare shoot with snow on its upper side (uv.y: where the snow starts), or a pad.
+        bool pad = i.light.z > 2.5;
+        float x = pad ? 0.0 : i.uv.x;
+        float3 f = normalize(v - n * dot(v, n));
+        float3 nr = pad ? n : normalize(f * sqrt(saturate(1.0 - 0.9 * x * x)) + n * (0.95 * x));
+        bool white = pad || x > i.uv.y;
+        float3 rho = white ? float3(0.93, 0.95, 0.96) : i.refl;
+        float nt = dot(nr, l);
+        float3 dl = F.sun_w.rgb * i.light.x * rho * (white ? 0.8 * saturate(nt) + 0.15 : saturate(nt));
+        float3 round_sky = (F.sky_w.rgb + (F.winter.y > 0.0 ? 0.35 : 0.08) * F.sun_w.rgb * 0.5) * i.light.y * rho * 0.8;
+        float3 s2 = dl + round_sky;
+        return float4(s2, 1.0 + saturate(dot(dl, float3(0.25, 0.6, 0.15)) / max(dot(s2, float3(0.25, 0.6, 0.15)), 1e-8)));
+    }
     n = dot(n, v) < 0.0 ? -n : n;
     float nl = dot(n, l);
     float rib = i.light.z < 0.5 ? i.light.w * (1.0 - smoothstep(0.03, 0.12, abs(i.uv.x))) : 0.0;

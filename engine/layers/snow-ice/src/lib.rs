@@ -98,10 +98,17 @@ pub const DRIFT_N: u32 = 1024;
 pub const DRIFT_CELL_M: f32 = 0.08;
 /// Drift shading fades with distance like the drawn tufts (grass.slang SNOW_R0_M, SNOW_R1_M).
 pub const DRIFT_FADE_M: [f32; 2] = [5.0, 40.0];
-/// Crowns hold intercepted snow for this many days after the last snowfall of at least
-/// `pipeline/snow` FRESH_MM (3 mm SWE), unloading linearly (ADR 0038; Hedstrom and Pomeroy
-/// 1998 measured unloading over days; 2 days is a first cut).
-pub const INTERCEPT_DAYS: f32 = 2.0;
+/// Crowns lose intercepted snow exponentially after the last snowfall of at least
+/// `pipeline/snow` FRESH_MM (3 mm SWE), with this e-folding time (days). Roesch et al. 2001
+/// (Climate Dynamics 17): rate = max(0, T - 270.15 K) / 1.87e5 K s + u / 1.56e5 m. Below -3 C only
+/// the wind acts, and a calm 1.1 m/s in the canopy gives 1.6 days: half the load after a day, a
+/// sixth after three, nothing to see after ten.
+pub const INTERCEPT_DAYS: f32 = 1.6;
+
+/// Share of the storm's intercepted snow still on the plants `age` days after it.
+pub fn intercepted(age_days: f32) -> f32 {
+    (-age_days.max(0.0) / INTERCEPT_DAYS).exp()
+}
 /// RMS of `gnoise3` values (measured by `tests/cover.rs::gnoise3_rms`).
 pub const GNOISE3_RMS: f32 = 0.3046;
 

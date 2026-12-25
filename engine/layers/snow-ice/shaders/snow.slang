@@ -42,7 +42,7 @@ struct SnowFrame
     float4 misc;            // x: SPAN px, y: region cell (m), z: global cell (m), w: number of octaves
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
-    float4 relief;          // x: relief amplitude a at 1 m (m), y: exponent H, z: coarsest octave w used, w: interception days
+    float4 relief;          // x: relief amplitude a at 1 m (m), y: exponent H, z: coarsest octave w used, w: e-folding days of intercepted snow
     int4 relief_off;        // xyz: lattice offset of the relief noise (2^-8 m units)
     float4 egrid;           // grass.emergent: x 1 on, y cell (m), z cells per side, w tail length over height (TAIL_K)
     float4 e_anchor;        // xyz: grass's anchor minus camera (ECEF, m); w: tail cap (m)
@@ -274,7 +274,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         accumulation = local.x;
         depth4 = max(0.,depth4+.25*accumulation);
     }
-    float originalLoad = saturate(1.0 - age / F.relief.w) * float(f_ground > 0.0);
+    float originalLoad = exp(-max(age, 0.0) / F.relief.w) * float(f_ground > 0.0);
     float pockets = 0.0;
     // Planet-fixed lattice point of the pixel (2^-8 m units).
     float3 u = p * 256.0 + F.cam_frac.xyz;
@@ -498,10 +498,9 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     L *= lerp(float3(.90,.93,.98),float3(1.07,1.05,1.02),loose);
     L *= 1.0 + .082 * clamp(grain, -1.5, 1.5);
     out_snow.Store(id.xy, float4(s * alb * L, s));
-    // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
-    // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
-    // most intercepted snow unloads or sublimates within days). No temperature yet.
-    float load = saturate(1.0 - age / F.relief.w);
+    // Interception: what crowns still hold of the last snowfall of at least 3 mm SWE (the
+    // field's age resets there), CPU twin `intercepted` in ../src/lib.rs. No temperature yet.
+    float load = exp(-max(age, 0.0) / F.relief.w);
     float canopy = load * float(s_ground > 0.0);
     if (F.domain.w > 0.0)
         canopy = caught + (1.0 - caught) * originalLoad;
