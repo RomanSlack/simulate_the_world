@@ -50,8 +50,11 @@ float3 soil_ground(int2 px, float3 p, float3 drawn, float blades, float exposed,
             float b = grass_surface.Load(int3(q, 0)).r;
             if (b < least) { least = b; ground = surface_ldr.Load(int3(q, 0)).rgb; }
         }
+        // Inside a tuft no pixel near by is bare, so nothing shows the old ground and the soil
+        // would be spread over the blades: there the tuft keeps its own foot.
+        w *= 1.0 - smoothstep(.08, .35, least);
         float3 share = 1.0 - (1.0 - blades) * ground / max(here, 1e-4);
-        over = drawn * (least < .5 ? clamp(share, .5 * blades, 1.0) : float3(blades));
+        over = drawn * clamp(share, blades, 1.0);
     }
     // Litter and the thatch round the tufts are the grass's own colours: there the relief only
     // lights and shades the ground already drawn.

@@ -419,12 +419,12 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     g.h = h;
     g.rgb = rgb;
     // Gravel sheds litter, sand buries it; what is left keeps the grass's thatch and straw.
-    g.litter = saturate(1.6 * lit) * (1.0 - smoothstep(0.04, 0.30, stony)) * (1.0 - sand) * (1.0 - max(root, burrow));
+    g.litter = saturate(1.5 * s.lith.w) * (1.0 - smoothstep(0.04, 0.30, stony)) * (1.0 - sand) * (1.0 - fresh) * (1.0 - 0.8 * trail) * (1.0 - max(root, burrow));
 
     // ---- stones, coarse to fine; those too small to resolve leave their mean colour
     float3 stone_mean = s.lith.rgb;
     // gravel gathers in patches and in the lag between clods
-    float lag = max(stony, 0.05 * (1.0 - max(flat_, sand))) * saturate(0.50 + 1.3 * n4m + 0.9 * n1m + 0.6 * n50 + 0.6 * n25 + 0.5 * stony) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white) * (1.0 - 0.55 * trail) * (1.0 - max(root, burrow));
+    float lag = max(stony, 0.05 * (1.0 - max(flat_, sand))) * max(0.25, saturate(0.50 + 1.3 * n4m + 0.9 * n1m + 0.6 * n50 + 0.6 * n25 + 0.5 * stony)) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white) * (1.0 - 0.55 * trail) * (1.0 - max(root, burrow));
     float cov[6] = { 0.06, 0.10, 0.20, 0.32, 0.36, 0.30 };   // 125, 62, 31, 16, 8, 4 mm at full stoniness
     float bed = h;
     bool stone = false;
