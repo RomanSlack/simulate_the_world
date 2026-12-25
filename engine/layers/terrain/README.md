@@ -405,7 +405,18 @@ where a page had neither coverage nor height above the geoid it drew the ocean s
 - **No built world**: WorldCover's cropland and built-up cells take the colour of flat, dry, natural
   ground around them. The first build printed Provo's blocks and the Bear River farms from 50 km.
   Reservoirs are still in the measured albedo (open).
-- `tools/wide_fetch.py dem|cover|modis|s2` downloads the sources (about 1 GB, public).
+- The new pages are scaled to the kept level 17 pages' broad colour where they meet, over about 5 km.
+- Sources: Copernicus DEM GLO-30 (free licence, credit DLR and Airbus, provided under Copernicus by the
+  EU and ESA), Sentinel-2 L2A (Copernicus open data), MODIS MCD43A4 v6.1 (NASA LP DAAC, public domain),
+  ESA WorldCover 2021 v200 (CC BY 4.0).
+- Rebuild, from `layers/terrain/tools` with numpy, scipy, rasterio, pyproj, requests, h5py and pillow, the
+  EGM2008 2.5 minute grid (`us_nga_egm08_25.tif`) in `$STW_DATA/proj`, `D=/dev/shm/orbit` and
+  `T=$STW_DATA/derived/terrain`: `wide_fetch.py dem`, `cover`, then `modis` and `s2` each with
+  `--season fall` and `--season june` (about 1 GB, 10 minutes); `wide_build.py heights --base $T/v4 --out
+  $D/v6raw`; `reborder_pages.py $D/v6raw $D/v6 --levels 6-16`; `wide_build.py albedo --season fall --base
+  $T/albedo/v1 --out $D/v6-fall`; the same with `--season june` for `v5-june` to `v6-june` and `v5-july`
+  to `v6-july` (5 to 10 minutes each). Install as `$T/v6` and `$T/albedo/v6-*`. In `v6`, levels 17 to 23
+  and `checkpoints.bin` may be links to v4's files.
 - Forcing each 500 m cell to MODIS was tried first and dropped: MODIS's gridding blurs over 1 to 2 km
   and that blur replaced the detail.
 - The sea stand-in has open-water colour and a Cox-Munk sun glint with a planet-fixed wind field
