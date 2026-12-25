@@ -928,7 +928,8 @@ impl Shoots {
                     wood[0][t.arch as usize * LODS + if tall > 420.0 { 0 } else if tall > 90.0 { 1 } else { 2 }].push(inst);
                 }
                 if t.casts {
-                    wood[1][t.arch as usize * LODS + 1].push(inst);
+                    // Limbs under 24 cm across are lost in the sun map past the near range.
+                    wood[1][t.arch as usize * LODS + if d < 45.0 { 1 } else { 2 }].push(inst);
                 }
                 self.tree(t, inst, &lib[t.arch as usize], &specs, px, &planes, &mut lists);
             }
