@@ -1,6 +1,8 @@
 //! GPU tests of passes `atmosphere.sky` and `atmosphere.composite` (atmosphere-0004).
 //! Need a Vulkan device; run through `tools/gpu-lock --shared cargo test` (AGENTS.md).
 
+mod common;
+use common::ctx;
 use glam::{DMat4, DVec3};
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_multiscatter};
@@ -11,15 +13,6 @@ use stw_render_core::{
 };
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
-
-/// The reference GPU, or llvmpipe with `STW_SOFTWARE=1` (no GPU lock needed).
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
 
 /// A tilted local frame (up is not an axis), so the pass's basis code is exercised.
 fn frame() -> (DVec3, DVec3, DVec3) {

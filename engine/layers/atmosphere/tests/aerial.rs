@@ -2,6 +2,8 @@
 //! march beyond 128 km and `atmosphere.composite`, against the CPU integrators. Need a
 //! Vulkan device; run through `tools/gpu-lock --shared cargo test`, or `STW_SOFTWARE=1`.
 
+mod common;
+use common::ctx;
 use glam::{DMat4, DVec3, DVec4};
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_multiscatter};
@@ -10,14 +12,6 @@ use stw_atmosphere::sky_pass::{AP_PIXEL_STEPS, COLOR_HDR, ConsumerQuery, SharedS
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, register_pass};
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
-
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
 
 fn frame() -> (DVec3, DVec3, DVec3) {
     let up = DVec3::new(0.3, -0.5, 0.8).normalize();

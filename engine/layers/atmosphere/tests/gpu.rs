@@ -1,6 +1,8 @@
 //! GPU tests of pass `atmosphere.lut`. Need a Vulkan device; run through
 //! `tools/gpu-lock --shared cargo test` (AGENTS.md).
 
+mod common;
+use common::ctx;
 use stw_atmosphere::lut_pass::{
     LutPass, MULTISCATTER_LUT, MULTISCATTER_SIZE, TRANSMITTANCE_LUT, import_luts, probe_transmittance, read_lut, read_multiscatter,
     shared_state,
@@ -8,15 +10,6 @@ use stw_atmosphere::lut_pass::{
 use stw_atmosphere::model::{Model, build_multiscatter_lut};
 use stw_atmosphere::AtmosphereParams;
 use stw_render_core::{FrameGraph, GpuContext, register_pass};
-
-/// The reference GPU, or llvmpipe with `STW_SOFTWARE=1` (no GPU lock needed).
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
 
 /// SplitMix64: deterministic pseudo-random numbers for the sample set.
 struct Rng(u64);

@@ -4,6 +4,8 @@
 //! the 100 km switch (`atmosphere.lut_switch_delta`), and space being black. Need a Vulkan
 //! device; run through `tools/gpu-lock --shared cargo test`, or `STW_SOFTWARE=1`.
 
+mod common;
+use common::ctx;
 use glam::DVec3;
 use rayon::prelude::*;
 use stw_atmosphere::AtmosphereParams;
@@ -13,14 +15,6 @@ use stw_atmosphere::sky_pass::{ORBIT_SKY_STEPS, SharedSkyState, probe_sky, stand
 use stw_render_core::{FrameGraph, GpuContext};
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
-
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
 
 fn luma(c: [f64; 3]) -> f64 {
     c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]

@@ -3,20 +3,14 @@
 //! exactly as lighting-gi and clouds will. Need a Vulkan device; run through
 //! `tools/gpu-lock --shared cargo test` (AGENTS.md), or `STW_SOFTWARE=1` for llvmpipe.
 
+mod common;
+use common::ctx;
 use glam::DVec3;
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::sky_pass::{ConsumerQuery, SharedSkyState, probe_consumer, read_sky_sh9, standalone_graph};
 use stw_render_core::{FrameGraph, GpuContext};
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
-
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
 
 /// A tilted local frame (up is not an axis), so the basis code is exercised.
 fn frame() -> (DVec3, DVec3, DVec3) {
