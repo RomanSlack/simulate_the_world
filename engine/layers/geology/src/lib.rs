@@ -12,6 +12,7 @@
 //!   planet-fixed edge noise; then box means of the margin signs; the cell fraction past one
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
+pub mod blocks;
 pub mod niche;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 
@@ -571,6 +572,8 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
+        // 4: the rock as planar joint blocks (ADR 0165)
+        let kind = if std::env::var_os("STW_ROCK_BLOCKS").is_some_and(|v| v == "1") { 4 } else { kind };
         f.mat_on = [self.material as u32, off, kind, 0];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
