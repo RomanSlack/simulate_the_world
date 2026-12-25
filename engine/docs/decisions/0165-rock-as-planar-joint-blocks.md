@@ -34,7 +34,7 @@ Code: `layers/geology/shaders/rockblocks.slang`, CPU twin `src/blocks.rs`.
 - **Faults seen:** level black slots on the left face at vv014, rows of equal boxes on gentle ground, long clefts of the terrain weakened, striped step sides and square-cut lichen at 20 m.
 - **Cost** is 1.5 to 2.1 times the old pass, over the limit set at the end of this record.
 
-**Round 3 is written but not proven.** It changes items 3, 6 and 7 above and stands the cross joints nearly upright (against the level slots). The shader compiles (slangc); it has not been built into the app, rendered, tested on the CPU or timed. Round 2 is commit 14723848c.
+**Round 3 is written but not proven.** It changes items 3, 6 and 7 above and stands the cross joints nearly upright (against the level slots). The staircase test now runs at the shader's own limit of 10 steps and lets 0.5 % of rays find no block (round 2 had 1 in 20,000). The shader compiles (slangc); it has not been built into the app, rendered, tested on the CPU or timed. Round 2 is commit 14723848c.
 
 ## Alternatives considered
 
@@ -55,3 +55,7 @@ Code: `layers/geology/shaders/rockblocks.slang`, CPU twin `src/blocks.rs`.
 ## How we would know we were wrong
 
 Blind reviews at vv014, olympus-air and one near pose prefer ADR 0093; the mean height or light of the walked blocks leaves the smooth surface's (tests in `src/blocks.rs`); blocks shimmer in motion; or the material pass costs more than 1.5 times the old one.
+
+## Files only on a pod
+
+Raw frames and timing logs of rounds 1 and 2: pod 8, `/root/raw/terrain-b-b2/` (`base`, `b1`, `b2`). `tools/remote bench/rock_blocks_go.sh ROUND "vv014 near air mid" base` makes them again from the commit that is checked out.
