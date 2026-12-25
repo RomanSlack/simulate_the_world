@@ -633,8 +633,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
                 float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
                 float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
-                bool skip = false;
-                if (F.rock.x > 0.5)
+                // Past the sagebrush's end on flat ground the weight below is exactly 0: nothing to find.
+                bool skip = sagey && F.rock.y <= 0.0 && F.grid2.y == 0u && dist >= SAGE_END_M.y && dot(n, up) >= 0.990;
+                if (!skip && F.rock.x > 0.5)
                 {
                     RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
                     if (rm.valid)
@@ -658,6 +659,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Terrain shift (noise standard deviations): concavity at the spacing, and
                     // the aspect within the cell (pixel normal against the ring's plane).
                     float tshift = 0.0;
+                    if (!sagey) // steppe does not use it
                     {
                         float spm = max(F.topo.z, 4.0 * foot); // ring radius (m): 12 m near, 4 px far
                         int sp = int(clamp(spm / foot, 2.0, 48.0));
