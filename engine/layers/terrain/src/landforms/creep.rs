@@ -5,8 +5,6 @@
 //! smooths it. The making rate and K are not known here, so the amplitude per octave is fitted
 //! to lidar against slope, aspect and ground (docs/research/landforms/creep.md), never read from it.
 #![allow(dead_code)]
-#[cfg(not(feature = "in_crate"))]
-#[path = "site.rs"]
 mod site;
 use site::{COARSE, Ground, Relief, Site, hash, unit, zero_mean};
 use std::f32::consts::TAU;

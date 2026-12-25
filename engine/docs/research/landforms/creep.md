@@ -41,3 +41,19 @@ Per raw() call: 54 feature hashes and 8 for patches. The mean of a cell needs 64
 4. Patches of 0.4 log strength: 99% slope 2.3 degrees too steep, against 4.9 in try 1. Lowered to 0.3.
 5. Swales within 50 degrees of the fall: across over down 2.4 at 27.5 degrees. Within 70: 1.45, and the 8 m plane-free band fell to 0.86.
    Kept 60, a longer wave (38 m) and less spread between stamps: fewer scratches in the hillshade.
+
+## Result (ran, version with 60 degrees)
+Made over measured, held-out squares. Margin 20%, set before the first run.
+
+| Slope | 1 m | 2 m | 4 m | 8 m, plane-free | octave 8 m | octave 16 m | across over down |
+|---|---|---|---|---|---|---|---|
+| 4.5 | 1.02 | .85 | .87 | .92 | .84 | .60 | 1.03 |
+| 27.5 | 1.07 | .89 | .87 | .84 | .65 | .38 | 1.70 |
+| 36 | 1.11 | .93 | 1.04 | 1.10 | .84 | .48 | 1.71 |
+
+- Slope quantiles, six windows, made minus lidar: +.34 +.45 +.09 +.07 +.41, and p99 +2.19 degrees (margin 1.5, missed).
+  These windows were looked at while tuning: not blind.
+- Blind, by form-creep-b2, on the first version (58729dfd0) and ten windows drawn by seed: relief 0.67 of the lidar at 1 to 4 m and
+  0.31 at 16 m; mean log error .659 against .318 for `creep_b2.rs`. The present version has not been judged there.
+- The present file fails `known_misses` (octaves at 8 and 16 m) on purpose; it is ignored by default.
+- Next: fit strength to the drawn windows' spread (rough places are missing), on fit squares only, then judge on new windows.
