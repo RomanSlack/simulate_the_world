@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use stw_procgen_core::noise::pcg3d;
 
-use crate::map::{Axes, Ground, MAX_TREE_M, MapTree, Site, Window, rows, smoothstep, species, unit};
+use crate::map::{Axes, Ground, MAX_TREE_M, MapTree, Site, Window, given_height, rows, smoothstep, species, unit};
 use crate::near::{CONIFERS, NearPlacement, SNAG, crown_dims};
 
 /// log2 of a parent block's cells per side.
@@ -291,16 +291,17 @@ impl NearPlacement {
                 .clamp(1.8, MAX_TREE_M);
                 // One kind leads a group.
                 let pick = if unit(h2[2]) < 0.8 { g[2] } else { h[1] };
-                let (species, height_m) = species(&cell.site, pick, h2, height);
+                let (species, stands_m, broken) = species(&cell.site, pick, h2, height);
                 // Skirts to the ground around the outside, slimmer trees within; closed forest is made of
                 // broad crowns that touch (one tree a cell has to close it).
-                let variant = if height_m < 4.0 + 3.0 * unit(h[1].rotate_left(9)) {
+                let variant = if stands_m < 4.0 + 3.0 * unit(h[1].rotate_left(9)) {
                     3
                 } else if h[1] >> 3 & 3 < if lone || (1..4).contains(&k) && cover < 0.4 { 3 } else { 1 } {
                     1
                 } else {
                     2
                 };
+                let height_m = given_height(stands_m, broken, variant as u8);
                 let radius_m = crown_dims(CONIFERS.get(species as usize).unwrap_or(&SNAG), variant, height_m).0;
                 let area = (std::f32::consts::PI * radius_m * radius_m * PACK * above(height_m) * 100.0) as i64;
                 if left < area && (h2[2] >> 16) as i64 * area >= left << 16 {

@@ -21,7 +21,7 @@ use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal,
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
-use crate::near::{CONIFERS, NearPlacement, SNAG, crown_dims};
+use crate::near::{CONIFERS, NearPlacement, SNAG, SNAG_TOP, crown_dims};
 use crate::pass::FORM_STRIDE;
 use crate::{COVER_TABLE_N, GNOISE3_RMS, pixel_cover};
 
@@ -223,9 +223,9 @@ impl Ground {
     }
 }
 
-/// Species of a tree `height_m` tall from its hashes ([`CONIFERS`]`.len()` is a snag), and the
-/// height it still has.
-pub(crate) fn species(s: &Site, pick: u32, h2: [u32; 3], height_m: f32) -> (u8, f32) {
+/// Species of a tree `height_m` tall from its hashes ([`CONIFERS`]`.len()` is a snag), the
+/// height it still stands at, and whether its top is gone.
+pub(crate) fn species(s: &Site, pick: u32, h2: [u32; 3], height_m: f32) -> (u8, f32, bool) {
     // Species (FIA, Wasatch counties, 195 plots): subalpine fir leads the conifers from about
     // 2,400 m and outnumbers spruce over two to one; Douglas fir and white fir share the
     // slopes below, all in patches.
@@ -240,8 +240,13 @@ pub(crate) fn species(s: &Site, pick: u32, h2: [u32; 3], height_m: f32) -> (u8, 
     // A quarter of the dead firs have lost their top (10 / 50 / 90% of the height left: 0.15,
     // 0.4, 0.8).
     let broken = dead && unit(h2[0].rotate_left(17)) < 0.24;
-    let height_m = if broken { (height_m * (0.12 + 0.75 * unit(h2[1].rotate_left(21)).powf(1.4))).max(1.8) } else { height_m };
-    (species, height_m)
+    let stands_m = if broken { height_m * (0.12 + 0.75 * unit(h2[1].rotate_left(21)).powf(1.4)) } else { height_m };
+    (species, stands_m, broken)
+}
+
+/// The height a tree is stored with: the renderers cut a snag at [`SNAG_TOP`] of it.
+pub(crate) fn given_height(stands_m: f32, broken: bool, variant: u8) -> f32 {
+    if broken { (stands_m / SNAG_TOP[variant as usize]).max(1.8) } else { stands_m }
 }
 
 impl NearPlacement {
@@ -360,9 +365,10 @@ impl NearPlacement {
         let u = unit(h2[2]);
         let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
-        let (species, height_m) = species(&site, h[1], h2, height_m);
+        let (species, stands_m, broken) = species(&site, h[1], h2, height_m);
         // bushy while short, broad at the bands' edges, slim inside
-        let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
+        let variant = if stands_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
+        let height_m = given_height(stands_m, broken, variant);
         let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
         Some(MapTree {
             ci: c[0],
