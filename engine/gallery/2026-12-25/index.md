@@ -43,3 +43,6 @@
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
