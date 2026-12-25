@@ -171,5 +171,5 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 ### 2026-12-25, one sagebrush population near and far (swarm lane port-ground)
 
 - `STW_SAGE_PLACE=1`: sagebrush and its companions on the open steppe stand where `materials` marches them (`stw_materials::steppe::bushes`, from sage-b2, ADR 0194), and the march takes over plant by plant from 160 to 220 m. Off: the crown lattice, and a hand-over at 240 to 300 m between two unrelated sets of plants.
-- With it the plants have the size, slope limit and density of the march, not `size_of` and the crown lattice's: the measured sizes above belong into the march (`steppe.slang` and its twin) next.
+- With it both forms take one size law (mean 0.69 m, cover .14 at a map share of .50), one density by community and one slope limit; `size_of` with its bench and floor heights does not act there yet.
 - Which form draws what from 0 m to the horizon: `docs/research/rivals-ground-2026-12-25.md`. No picture and no timing yet.

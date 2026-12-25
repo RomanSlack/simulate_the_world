@@ -292,8 +292,9 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
         float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);
         if (shrub)
             tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);
-        float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
-        float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide) : lerp(0.30, 0.52, wide)), 0.47 * cell_m);
+        // steppe_sage.z: the sizes `shrubs` grows them at (steppe.rs `bushes`)
+        float hm = !shrub ? lerp(0.24, TUFT_H, tall) : F.steppe_sage.z > 0.0 ? lerp(0.38, SHRUB_H, tall) : lerp(0.30, SHRUB_H, tall * tall);
+        float rad = min(hm * (!shrub ? lerp(0.30, 0.52, wide) : F.steppe_sage.z > 0.0 ? lerp(0.74, 0.86, wide) : lerp(0.40, 0.78, wide)), 0.47 * cell_m);
         float room = 0.5 - rad / cell_m;
         float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
         float2 off = cu * cs - base; // units from the camera
@@ -477,7 +478,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 
     // projected shares seen along the ray (Boolean canopy, both lattices)
     float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
-    float fs = 1.0 - exp(-shr * (0.35 + 0.45 * cot) * 0.50);
+    // their sizes at steppe_sage.z have 3.05 times the plan area and 2.32 times the side area
+    float fs = 1.0 - exp(-shr * (F.steppe_sage.z > 0.0 ? 1.07 + 1.04 * cot : 0.35 + 0.45 * cot) * 0.50);
     float ft = 1.0 - exp(-grs * (0.10 + 0.17 * cot) * 8.0);
     float3 toward = normalize(-v - up * dot(-v, up) + up * 2.2);
 

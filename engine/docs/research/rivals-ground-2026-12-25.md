@@ -48,6 +48,7 @@ Why 160 to 220 m for sagebrush and not 240 to 300 m:
 `STW_SAGE_PLACE=1` on swarm/port-ground, taken from sage-b2 and put into sage's own form. sage's 19 individuals, leaves, light and seasons stay. Only the place changes.
 
 - `stw_materials::steppe::bushes` (from sage-b2): the CPU twin of `march`. It gives cell, existence, height, radius, tone. The grown plant stands there, and the march starts where the grown one stops.
+- Sizes, because a shared place alone would have made the near field as thin as the marched one (cover .05, xc-shrubs): with the switch both forms take cause-midband's sizes, height 0.38 to 1.0 m linear in the hash, radius 0.74 to 0.86 of it. Mean height 0.69 m and cover .14 at a map share of .50. Utah DWR medians are 0.60 m (benches) and 0.80 m (floor), stands have 10 to 25% cover. The mean for bushes too small to draw is scaled with them (3.05 in plan, 2.32 from the side). So the switch also changes the picture past 220 m: more brush, taller.
 - It also answers four of the five steps xc-shrubs found at this line (00:26): density by community (greasewood, salt desert, semi-desert grassland, riparian, foothill shrubland), and the thinning on slopes of 18 to 26 degrees. Both forms now read one map and one slope rule, so they cannot differ.
 - Species still follow height and drift as in sage; sage-b2 has two species only. Hollows and aspect are not used, and serviceberry gets the marched size.
 - Hand-over 160 to 220 m, one draw per plant: exactly one of the two forms draws it.
@@ -57,7 +58,7 @@ Why 160 to 220 m for sagebrush and not 240 to 300 m:
 
 Without the switch the grown plants stay where sage has them and hand over at 240 to 300 m, as sage, valley-floor and cause-midband agreed.
 
-Lost: sage's seedlings in empty cells, and its measured sizes (4f920000: 0.60 m on the benches, 0.80 m on the floor). The march has 0.30 to 1.0 m, mean 0.53 m by xc-shrubs. The sizes must go into `march`, its twin and `densities` in one step, then both forms have them. That is the best next change.
+Lost: sage's seedlings in empty cells, and the difference between bench and floor heights (4f920000: 0.60 and 0.80 m). That belongs into `march`, its twin and `densities` in one step (the size byte can carry it).
 
 ## 5. For the rivals
 

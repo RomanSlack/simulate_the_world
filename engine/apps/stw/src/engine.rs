@@ -1225,6 +1225,7 @@ impl Engine {
                 let t = terrain.clone();
                 let tilt = move |f, i, j| 1.0 - t.height_at_key(f, i, j, glam::DVec2::ZERO, 20).1.dot(stw_planet_shape::cube::finest_to_normal(f, i, j)) as f32;
                 n.stand_on(stw_shrubs::steppe::Standing { cover, tilt: Box::new(tilt) });
+                m.sage_sizes.set(true);
             }
             let t = terrain.clone();
             m.set_ground(Arc::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));

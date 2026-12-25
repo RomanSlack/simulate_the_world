@@ -77,6 +77,10 @@ pub struct Bush {
 /// The sagebrush within `radius` (m) of the lattice point `at`: the CPU side of `march`, both
 /// lattices, bit for bit in what exists. `unit`: edge of a finest unit here (m). `density`:
 /// [`densities`] at the node (I, J), multiples of 4096 units.
+///
+/// The sizes are those of `steppe_sage.z`, from cause-midband (25 Dec): mean height 0.69 m against
+/// medians of 0.60 m on the benches and 0.80 m on the floor (Utah DWR range trend), 14% cover at
+/// ecology's big sagebrush share of 0.50, where stands have 10 to 25% (LANDFIRE BpS 11250).
 pub fn bushes(at: [f64; 2], unit: f64, radius: f64, density: impl Fn(u32, u32) -> [u8; 4]) -> Vec<Bush> {
     let half = |x: u32| (x & 65535) as f32 / 65536.0;
     let cam = at.map(|v| v.floor() as u32);
@@ -108,8 +112,8 @@ pub fn bushes(at: [f64; 2], unit: f64, radius: f64, density: impl Fn(u32, u32) -
                     continue;
                 }
                 let tall = (0.80 * half(r[0] >> 8) + 0.55 * node[2] as f32 / 255.0 - 0.175).clamp(0.0, 1.0);
-                let h = 0.30 + (1.0 - 0.30) * tall * tall; // SHRUB_H 1.0
-                let rad = (h * (0.40 + 0.38 * half(r[1] >> 16))).min(0.47 * cell_m as f32);
+                let h = 0.38 + (1.0 - 0.38) * tall; // SHRUB_H 1.0
+                let rad = (h * (0.74 + 0.12 * half(r[1] >> 16))).min(0.47 * cell_m as f32);
                 let room = 0.5 - rad as f64 / cell_m;
                 let q = [half(r[1]), half(r[2] >> 16)].map(|v| 0.5 + (v as f64 * 2.0 - 1.0) * room);
                 let off = [(x as f64 + q[0]) * size as f64 - o[0] as f64 - f[0], (y as f64 + q[1]) * size as f64 - o[1] as f64 - f[1]];
@@ -160,7 +164,7 @@ mod tests {
         for p in a.iter().filter(|p| ((p.ij[0] - at[0]).hypot(p.ij[1] - at[1])) * unit < 25.0) {
             let q = b.iter().find(|q| q.seed == p.seed && q.u == p.u).expect("same plant");
             assert!((q.ij[0] - p.ij[0]).abs() < 0.01 && (q.ij[1] - p.ij[1]).abs() < 0.01 && q.h == p.h && q.r == p.r, "{p:?} {q:?}");
-            assert!((0.30..=1.0).contains(&p.h));
+            assert!((0.38..=1.0).contains(&p.h));
             same += 1;
         }
         // two lattices of 5.5 and 3.6 m^2 cells, 90/256 of them taken
@@ -178,8 +182,8 @@ mod tests {
             "bool grows = (r.x >> 24u) < (shrub ? node.x : node.y);",
             "float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);",
             "tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);",
-            "float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall)",
-            "float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide)",
+            "F.steppe_sage.z > 0.0 ? lerp(0.38, SHRUB_H, tall)",
+            "F.steppe_sage.z > 0.0 ? lerp(0.74, 0.86, wide)",
             "float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;",
             "grows = half01(pcg3d(r).y) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));",
             "march(la, b, v, len, up, false, true, fm, 10u, 30u)",
@@ -187,6 +191,29 @@ mod tests {
         ] {
             assert!(src.contains(line), "steppe.slang changed: {line}");
         }
+    }
+
+    /// A big sagebrush community (map share 0.50) stands 0.6 to 0.8 m tall and covers 10 to 25% of
+    /// the ground, and the shader's mean for plants too small to draw covers as much from above.
+    #[test]
+    fn bushes_cover_what_a_stand_does() {
+        let land = LandCover { face: 4, origin: [0, 0], size: [256, 256], rgba: [128, 76, 13, 255].repeat(256 * 256) };
+        let (unit, reach) = (0.0023, 15.0);
+        let (mut n, mut h, mut plan, mut spots) = (0.0, 0.0, 0.0, 0.0);
+        for k in 0..400 {
+            let at = [16384.0 * 40.0 + (k % 20) as f64 * 99_730.0, 16384.0 * 40.0 + (k / 20) as f64 * 99_730.0];
+            for b in bushes(at, unit, reach, |i, j| densities(&land, i, j, 0.0)) {
+                (n, h, plan) = (n + 1.0, h + b.h as f64, plan + std::f64::consts::PI * (b.r * b.r) as f64);
+            }
+            spots += std::f64::consts::PI * reach * reach;
+        }
+        let (tall, cover) = (h / n, 1.0 - (-plan / spots).exp());
+        eprintln!("{:.3} per m2, {tall:.3} m tall, cover {cover:.3}", n / spots);
+        assert!((0.60..0.80).contains(&tall) && (0.10..0.25).contains(&cover), "{tall} m, {cover}");
+        // steppe.slang `fs` straight down, at the mean share of cells with a bush
+        let share = n / spots / (1.0 / (1024.0 * unit).powi(2) + 1.0 / (4096.0 * 0.2 * unit).powi(2));
+        let mean = 1.0 - (-share * 1.07 * 0.50).exp();
+        assert!((mean / cover - 1.0).abs() < 0.12, "drawn {cover}, mean {mean}");
     }
 
     /// A cell half steppe, half forest grows half the plants of a whole one.
