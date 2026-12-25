@@ -1164,7 +1164,7 @@ impl Engine {
         let materials = d.materials.map(|mode| {
             let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt, &hiders);
             if grass.is_some() {
-                m.steppe_near.set((30.0, 60.0));
+                m.steppe_near.set((15.0, 32.0)); // the blades thin out from about 30 m
             }
             let t = terrain.clone();
             m.set_ground(Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
