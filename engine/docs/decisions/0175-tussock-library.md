@@ -16,10 +16,10 @@ same blade with other numbers, and heads were cut out of a widened strip.
 - The unit is the tussock. `src/tussock.rs` grows 5 plants for each of 11 species in code at start-up.
   A tiller or stalk is an elastic strip clamped at the foot and bent by its own weight and by the
   crowding of its neighbours. Dead leaves lie round the foot. Spikelets, awns and hair branches are
-  strips of their own, so a wheatgrass spike, a needle-and-thread awn and a nodding cheatgrass
+  strips of their own, so a wheatgrass spike, a needle-and-thread awn and a nodding brome
   panicle have their own form.
 - Placement stays on the same integer lattice, with the same species shares and patches. Dry patches turn the
-  small species to cheatgrass, moist ones turn bluegrass to wheatgrass sod (integer rule).
+  small species to sixweeks fescue (natives only, goals/valley-view.md), moist ones turn bluegrass to wheatgrass sod (integer rule).
 - Five levels draw 448, 160, 96, 48 and 16 strips. A level is a random prefix of the plant, widened
   by the share left out. The level follows distance and the plant's own size and
   hands over continuously: leaving strips fade while staying ones widen.

@@ -42,7 +42,7 @@ enum Head {
     Needle,
     /// Bluegrass: short branches held close.
     Narrow,
-    /// Cheatgrass: nodding to one side, awned spikelets on threads.
+    /// Brome: nodding to one side, awned spikelets on threads.
     Nodding,
 }
 
@@ -75,7 +75,7 @@ const HABITS: [Habit; 11] = [
     Habit { code: "SPAI", leaves: 90, width_m: 0.0022, sag: [3.0, 16.0], open: [0.05, 0.60], thatch: 34, culms: 12, culm_w: 0.0013, culm_sag: 1.6, head: Head::Open, head_part: 0.36 },
     Habit { code: "CAGE2", leaves: 64, width_m: 0.0023, sag: [5.0, 26.0], open: [0.08, 0.65], thatch: 16, culms: 9, culm_w: 0.0010, culm_sag: 2.0, head: Head::Narrow, head_part: 0.08 },
     Habit { code: "BRMA4", leaves: 44, width_m: 0.0068, sag: [5.0, 24.0], open: [0.05, 0.50], thatch: 10, culms: 5, culm_w: 0.0016, culm_sag: 2.4, head: Head::Nodding, head_part: 0.22 },
-    Habit { code: "BRTE", leaves: 40, width_m: 0.0020, sag: [4.0, 24.0], open: [0.10, 0.80], thatch: 8, culms: 18, culm_w: 0.0008, culm_sag: 4.5, head: Head::Nodding, head_part: 0.32 },
+    Habit { code: "VUOC", leaves: 30, width_m: 0.0010, sag: [2.0, 12.0], open: [0.10, 0.70], thatch: 6, culms: 16, culm_w: 0.0006, culm_sag: 2.2, head: Head::Narrow, head_part: 0.26 },
     Habit { code: "PASM", leaves: 60, width_m: 0.0030, sag: [0.8, 5.0], open: [0.05, 0.45], thatch: 22, culms: 3, culm_w: 0.0014, culm_sag: 1.0, head: Head::Spike, head_part: 0.15 },
 ];
 
@@ -95,7 +95,7 @@ struct Strip {
 pub struct Library {
     pub strips: Vec<[f32; 4]>,
     /// [`HEAD`] words: per species its size (summed leaf width against bluebunch wheatgrass: how far
-    /// it keeps its detail), and last the species drawn as cheatgrass and as sod by patch.
+    /// it keeps its detail), and last the species drawn as dry-patch annual and as sod.
     /// Then per species, variant and level: (first entry, entries, leaf widening, stalk widening);
     /// then the lists, one per sector: strip | 1 << 30 kept at the next level | 1 << 31 new here.
     pub lists: Vec<u32>,
@@ -328,7 +328,7 @@ pub fn library() -> Library {
     let mut lists: Vec<u32> = Vec::new();
     let mut all = vec![0u32; HEAD];
     assert!(SPECIES.len() <= HEAD - 2);
-    all[HEAD - 2] = species_index("BRTE") as u32;
+    all[HEAD - 2] = species_index("VUOC") as u32;
     all[HEAD - 1] = species_index("PASM") as u32;
     for (sp, s) in SPECIES.iter().enumerate() {
         let h = HABITS.iter().find(|h| h.code == s.code).expect("habit of a species");

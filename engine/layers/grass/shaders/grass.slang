@@ -437,7 +437,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             uint sp_pick = a.y & 0xffffu;
             uint slot = sp_pick < P.cum.x ? 0u : (sp_pick < P.cum.y ? 1u : (sp_pick < P.cum.z ? 2u : 3u));
             uint sp = P.ids[slot];
-            // Dry patches turn to cheatgrass between the bunches, moist ones to wheatgrass sod.
+            // Dry patches turn to sixweeks fescue (native annual) between the bunches, moist ones to wheatgrass sod.
             bool tuft = fr.wind.z > .5 && !forest && !sage;
             if (tuft && sp >= 1u && sp <= 3u)
             {

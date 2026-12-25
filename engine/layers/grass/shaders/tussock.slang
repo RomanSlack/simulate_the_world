@@ -15,7 +15,7 @@ static const uint TUFT_NODE[5][6] = {
 static const float2 TUFT_REACH[5] = { float2(3.2, 4.8), float2(8.5, 13.0), float2(19.0, 28.0), float2(46.0, 62.0), float2(1e6, 2e6) };
 
 [[vk::binding(18, 0)]] StructuredBuffer<float4> tuft_strips; // 8 per strip
-// Size per species (f32 bits; [14], [15]: which species are cheatgrass and sod), then four words per
+// Size per species (f32 bits; [14], [15]: which species are the dry-patch annual and sod), then four words per
 // plant and level (first entry, entries, leaf widening, stalk widening), then the lists.
 [[vk::binding(19, 0)]] StructuredBuffer<uint> tuft_lists;
 static const uint TUFT_HEAD = 16u;
