@@ -653,6 +653,12 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float2 e = lerp(lerp(far_ground.Load(int3(gi, 0)), far_ground.Load(int3(gi + int2(1, 0), 0)), gf.x),
                     lerp(far_ground.Load(int3(gi + int2(0, 1), 0)), far_ground.Load(int3(gi + int2(1, 1), 0)), gf.x), gf.y);
     if (e.y > .35) return;
+    // The blades' own mask where it reaches (141 m across): narrow creeks and lake banks.
+    float2 water = float2(0.0, 0.0);
+    int last = int(fr.grid.y) * int(fr.grid.x - 1);
+    if (u.x >= int(fr.grid.z) && u.y >= int(fr.grid.w) && u.x <= int(fr.grid.z) + last && u.y <= int(fr.grid.w) + last)
+        water = grid_wet(float(u.x), float(u.y));
+    if (water.x >= .5) return;
     float3 pos = fr.anchor_rel.xyz + to_ecef(rel_offset(fr.anchor, u.x, u.y, float2(0.0), e.x));
     float d = length(to_local(pos).xy);
     // thin with distance as the rows compress; every survivor fades, none pops
@@ -665,11 +671,12 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     InterlockedAdd(args[bucket * 4u + 1u], 1u, slot);
     if (slot >= CAPACITY) return;
     int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
-    uint pc = uint(clamp(int(patch8(absu, 0x3c5eu)) - 3 * growth / 4, 0, 255));
+    float bank = water.y * (1.0 - smoothstep(38.0, 58.0, d)); // as the canopy
+    uint pc = uint(clamp(int(max(0.0, float(patch8(absu, 0x3c5eu)) - 125.0 * bank)) - 3 * growth / 4, 0, 255));
     Clump o;
     o.pos = float4(pos, fade);
     // six wisps in the blade count, as for a clump
-    o.info = uint4(131u | (q << 8u) | (6u << 16u) | (pc << 24u), h.z, h.w, asuint(1.0 + float(growth) * (.72 / 128.)));
+    o.info = uint4(131u | (q << 8u) | (6u << 16u) | (pc << 24u), h.z, h.w, asuint((1.0 + float(growth) * (.72 / 128.)) * (1.0 - .69 * bank)));
     clumps[bucket * CAPACITY + slot] = o;
 }
 

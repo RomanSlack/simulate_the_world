@@ -143,3 +143,49 @@ fn swales_are_wet_in_every_direction() {
     let v = run("swale", code, &body);
     assert!(v.iter().all(|x| (x - 1.0).abs() < 0.1), "share of the curvature seen, every 15 degrees: {v:.2?}");
 }
+
+/// Far tufts see the creeks and banks the blades before them see: none stands in a creek the 4.4 m
+/// ground misses, and beside a mountain lake they are as short and green as the blades.
+#[test]
+fn far_tufts_follow_the_blades_water() {
+    if !compiler() {
+        return;
+    }
+    let place = &GRASS[GRASS.find("void place_far_cs(").unwrap()..];
+    let text = between(place, "if (e.y > .35) return;", "clumps[bucket");
+    let code = "struct int2 { int x, y; }; struct int4 { int x, y, z, w; }; struct uint2 { uint x, y; };
+        struct uint4 { uint x, y, z, w; uint4(uint a = 0, uint b = 0, uint c = 0, uint d = 0) : x(a), y(b), z(c), w(d) {} };
+        struct float3 { float x, y, z; float2 xy() { return {x, y}; } }; static float3 operator+(float3 a, float3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+        struct float4 { float x, y, z, w; float4(float a = 0, float b = 0, float c = 0, float d = 0) : x(a), y(b), z(c), w(d) {} float4(float3 v, float d) : x(v.x), y(v.y), z(v.z), w(d) {} };
+        static float length(float3 a) { return sqrtf(a.x * a.x + a.y * a.y + a.z * a.z); }
+        static float abs(float x) { return fabsf(x); }
+        static float smoothstep(float a, float b, float x) { float t = saturate((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+        static int clamp(int x, int a, int b) { return x < a ? a : x > b ? b : x; }
+        static uint asuint(float x) { uint u; __builtin_memcpy(&u, &x, 4); return u; }
+        struct { int4 grid; struct { float3 xyz; } anchor_rel; int anchor, view_proj; } fr = {{256, 256, -32768, -32768}, {{0, 0, 0}}, 0, 0};
+        static float metres = 0, WET = 0, BANK = 0; const float FAR_R0 = 210, FAR_R1 = 285; const uint CAPACITY = 9;
+        static float2 grid_wet(float, float) { return {WET, BANK}; }
+        static float3 rel_offset(int, int, int, float2, float) { return {metres, 0, 0}; }
+        static float3 to_ecef(float3 v) { return v; } static float3 to_local(float3 v) { return v; }
+        static uint4 hash4(uint, uint, uint, uint) { return {0, 0, 0, 0}; } static float hashf(uint) { return 0; }
+        static float explicit_weight(float) { return 0; } static float far_keep(float, float) { return 1; }
+        static float4 mul(int, float4) { return {0, 0, 0, 100}; }
+        static uint lod_bucket(float) { return 0; } static float lens_dist(float x) { return x; }
+        static uint args[8]; static void InterlockedAdd(uint& to, uint by, uint& was) { was = to; to += by; }
+        static uint inoise8(uint2, uint, uint) { return 127; } static uint patch8(uint2, uint) { return 200; }
+        struct Clump { float4 pos; uint4 info; };\n";
+    let text = text.replace(").xy)", ").xy())");
+    let body = format!(
+        "int2 u = {{0, 0}}; uint2 absu = {{0, 0}}; uint4 h = {{0, 0, 0, 0}}; uint q = 0; float2 e(0, 0);
+        auto tuft = [&](int at, float d, float wet, float bank) {{
+            float size = 0, cured = 0; u.x = at; metres = d; WET = wet; BANK = bank;
+            [&] {{ {text} __builtin_memcpy(&size, &o.info.w, 4); cured = float(o.info.x >> 24); }}();
+            printf(\"%g\\n%g\\n\", size, cured); }};
+        tuft(16000, 35, 0, 0); tuft(16000, 35, 1, 0); tuft(16000, 35, 0, 1); tuft(40000, 90, 1, 1);"
+    );
+    let v = run("far-water", code, &body);
+    assert_eq!(v[..2], [1.0, 200.0], "dry ground");
+    assert_eq!(v[2], 0.0, "a tuft stands in a creek");
+    assert!((v[4] - 0.31).abs() < 1e-3 && v[5] == 75.0, "lake bank: size {} cured {}, the blades have .31 and 75", v[4], v[5]);
+    assert_eq!(v[6..], [1.0, 200.0], "outside the blades' window its edge texels must not count");
+}
