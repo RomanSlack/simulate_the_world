@@ -125,6 +125,7 @@ float3 shading_normal(int2 px, float3 n_face)
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
+[[vk::binding(37, 0)]] Texture2D<float> terrain_depth; // the ground alone (36: the fine tree sun map)
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
 
 float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, bool contact, out float high_cover)
@@ -481,6 +482,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float vis = rp.scale.w > .5 ? sunlight : 1.0;
         float3 blade = surface_ldr.Load(int3(px, 0)).rgb;
         return float4(blade * lerp(float3(root_access), float3(vis), sun_share(saturate(gb.g))) * rp.scale.rgb, 1.0);
+    }
+    // A blade in front of ground far behind it: position, footprint and normals here are the
+    // blade's and mean nothing for that ground, which turned stems black wherever a mountain
+    // stood behind them. The gaps keep terrain's own shade.
+    if (gb.r > 0.0 && rp.scale.w < 1.5 && depth * length(p) > max(4.0 * length(p), 300.0) * terrain_depth.Load(int3(px, 0)))
+    {
+        float vis = rp.scale.w > .5 ? sunlight : 1.0;
+        float3 blade = lerp(float3(root_access), float3(vis), sun_share(saturate(gb.g / gb.r)));
+        return float4(surface_ldr.Load(int3(px, 0)).rgb * lerp(float3(1.0), blade, gb.r) * rp.scale.rgb, 1.0);
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.

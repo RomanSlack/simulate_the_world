@@ -39,7 +39,7 @@ pub fn texture(gpu: &GpuContext, label: &str, w: u32, h: u32, format: wgpu::Text
     })
 }
 
-fn depth_view(t: &wgpu::Texture) -> wgpu::TextureView {
+pub fn depth_view(t: &wgpu::Texture) -> wgpu::TextureView {
     t.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
 }
 
@@ -304,7 +304,7 @@ impl SurfaceResolve {
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
 #[allow(clippy::too_many_arguments)]
 fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> &'static [ResourceId] {
-    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL];
+    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL, stw_terrain::gpu::DEPTH];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
     }
@@ -354,6 +354,7 @@ impl Pass for SurfaceResolve {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
             let dv = depth_view(r.texture(VIS_DEPTH));
+            let dt = depth_view(r.texture(stw_terrain::gpu::DEPTH));
             let (ms, mm) = match (self.micro, &self.stand_in) {
                 (false, Some(v)) => (v, v),
                 _ => (r.view(stw_terrain_micro::SURFACE), r.view(stw_terrain_micro::MATERIAL)),
@@ -393,6 +394,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(r.view(SURFACE_LDR)) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dv) },
+                    wgpu::BindGroupEntry { binding: 37, resource: wgpu::BindingResource::TextureView(&dt) },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
                     wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(ms) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(mm) },

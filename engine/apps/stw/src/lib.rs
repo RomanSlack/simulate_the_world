@@ -3,6 +3,7 @@
 //! front end over these modules.
 
 pub mod alpine;
+mod blade_haze;
 mod blocks;
 mod duff;
 pub mod camera;
