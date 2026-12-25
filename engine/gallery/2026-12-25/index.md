@@ -25,8 +25,13 @@
 - `valley-floor-03-vv001.jpg`: the same for vv001. Crowns nearer than about 40 m are still round.
 - `valley-floor-04-ownertele.jpg`: owner's place at 12 degrees field of view; only the strip between the grass and the trees changes.
 - `valley-floor-05-olympus-air.jpg`: check that mountain ground is untouched (0.3 % of pixels differ).
+- `boulders-01-summit-talus.jpg`: live engine, loose rock as geometry (ADR 0112) near the Olympus summit at eye level, June 25 18 UTC. Before: blocks off (`STW_TALUS=0`). After: on.
+- `boulders-02-gully-floor.jpg`: live engine, the floor of an Olympus gully, same time, blocks off and on.
+- `boulders-03-cecret-rubble.jpg`: live engine, foot of the cliff above Cecret Lake, same time, blocks off and on. The rounded boulders here were replaced by angular ones later that night.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `view-lake-01-basin.jpg`: Lake Blanche basin before (swarm base at 22:30) and after (alpine ground on the scoured valley floor, jointed slabs, June snow only high up). Live engine, RTX 4090.
+- `view-lake-03-willows.jpg`: Drummond willow at the water instead of coyote willow. Live engine, RTX 4090.
 - `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
 - `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
 - `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
@@ -61,3 +66,8 @@
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
 - `orbit-02-uintas.jpg`: the Uinta Mountains from 1,000, 300 and 60 km, before and after. The eastern half had 3 km heights and 6 km colour. Live engine, RTX 4090, clouds off.
 - `orbit-03-disc-and-land.jpg`: the clear Earth from 9,988 km (daylight exposure, open-water colour, sun glint) and Utah from 574 km, before and after. Live engine, RTX 4090, clouds off.
+- `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
+- `valley-floor-07-seated-vv001.jpg`: the same for vv001.
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
