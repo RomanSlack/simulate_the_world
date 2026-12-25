@@ -52,6 +52,9 @@ fn owners(forest: &CommunityField, trees: &CommunityField, everywhere: bool) -> 
             let Some(c) = communities().get(id as usize).filter(|c| c.name.contains("Riparian")) else { continue };
             // Trees need a leaf with data under the cell.
             let leaf = everywhere || (0..4).any(|k| trees.stored_state(21, face, 2 * i + (k & 1), 2 * j + (k >> 1)) & 1023 != 1023);
+            if far == 1023 && !leaf {
+                continue; // neither layer has this ground (rim of the valley crop, about 0.1 km2)
+            }
             let kind = match (leaf && places[c.id as usize], far != 1023 && keeps[c.id as usize]) {
                 (true, false) => 0,
                 (false, true) => 1,
