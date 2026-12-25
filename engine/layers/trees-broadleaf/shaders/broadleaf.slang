@@ -14,7 +14,7 @@ struct Frame
     float4 enu_n;
     float4 enu_u;
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
-    float4 sun_w;       // rgb: terrain's direct weight S
+    float4 sun_w;       // rgb: terrain's direct weight S; w: 1 = wind once per vertex (STW_TREE_AIR=0)
     float4 sky_w;       // rgb: terrain's sky weight K, w: snow-covered ground fraction
     float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: 1 = broadleaf species are bare
     float4 plant_snow;  // load, east/north wind in m/s, thaw
@@ -48,6 +48,7 @@ struct VIn
     [[vk::location(5)]] float2 irot; // cos, sin of the yaw
     [[vk::location(6)]] uint iseed;
     [[vk::location(7)]] uint iarch;
+    [[vk::location(8)]] float4 iair; // air_cs: wind at the root, this frame (xy) and the last (zw)
 };
 
 struct VOut
@@ -79,6 +80,34 @@ float retention(float3 radial)
     float wind = smoothstep(1.0, 10.0, speed) * (.23 + .74 * windward);
     float melt = fr.plant_snow.w * (.43 + .57 * saturate(dot(radial, fr.sun.xyz)));
     return fr.plant_snow.x * (1.0 - wind) * (1.0 - melt);
+}
+
+// ------------------------------------------------------------------ trees_broadleaf.air
+// The wind at the root of every instance, once per frame: wood, leaves and the sun map read it
+// per instance instead of working it out again at every vertex.
+struct TreeInst // pass.rs Inst
+{
+    float4 pos;
+    float2 rot;
+    uint seed;
+    uint arch;
+};
+[[vk::binding(3, 0)]] StructuredBuffer<TreeInst> insts;
+[[vk::binding(4, 0)]] RWStructuredBuffer<float4> airs;
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void air_cs(uint3 id : SV_DispatchThreadID)
+{
+    TreeInst t = insts[id.x];
+    float4 air = float4(0.0, 0.0, 0.0, 0.0);
+    if (t.arch != 0xffffffffu) // canopy tiles keep a wind per vertex
+    {
+        float3 root = t.pos.x * fr.enu_e.xyz + t.pos.y * fr.enu_n.xyz + t.pos.z * fr.enu_u.xyz;
+        bool conifer = uint(specs[uint(archs[t.arch].crown_r.w)].refl.w) == 4u;
+        air = wind_pair(fr.wind_field, root, conifer ? 0.9 : 1.2);
+    }
+    airs[id.x] = air;
 }
 
 [shader("vertex")]
@@ -146,7 +175,9 @@ VOut tree_vs(VIn i)
         conifer = uint(specs[uint(a.crown_r.w)].refl.w) == 4u;
         rnd = float4(h01(i.iseed), h01(i.iseed + 1u), h01(i.iseed + 2u), h01(i.iseed + 3u));
     }
-    float4 air = wind_pair(fr.wind_field, root, conifer ? 0.9 : 1.2);
+    float4 air = i.iair;
+    if (patchVertex || fr.sun_w.w > 0.5)
+        air = wind_pair(fr.wind_field, root, conifer ? 0.9 : 1.2);
     float3 sway = tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, conifer);
     float3 swayed = tree_sway_in(fr.wind_field, 1u, air.zw, off, tall, rnd, conifer);
     float3 e, was;

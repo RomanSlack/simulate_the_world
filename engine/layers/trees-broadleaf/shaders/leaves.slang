@@ -14,7 +14,7 @@ struct Frame // broadleaf.slang Frame, then this file's fields
     float4 enu_n;
     float4 enu_u;
     float4 sun;    // xyz sun direction (ENU); w radians per pixel
-    float4 sun_w;  // direct weight S
+    float4 sun_w;  // direct weight S; w 1 = wind once per vertex (STW_TREE_AIR=0)
     float4 sky_w;  // sky weight K; w snow-covered ground
     float4 misc;
     float4 plant_snow;
@@ -119,7 +119,8 @@ float2 leaf_lod(float rank, float k, float full)
 [shader("vertex")]
 VOut leaves_vs(uint vid : SV_VulkanVertexID,
                [[vk::location(4)]] float4 ipos, [[vk::location(5)]] float2 irot,
-               [[vk::location(6)]] uint iseed, [[vk::location(7)]] uint iarch)
+               [[vk::location(6)]] uint iseed, [[vk::location(7)]] uint iarch,
+               [[vk::location(8)]] float4 iair) // broadleaf.slang air_cs
 {
     VOut o;
     LeafArch a = archs[iarch];
@@ -175,7 +176,9 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float tall = max((a.crown_c.z + a.crown_r.z) * scale, 0.5);
     float4 rnd = float4(h01(iseed), h01(iseed + 1u), h01(iseed + 2u), h01(iseed + 3u));
     float loose = twig ? 0.0 : saturate(1.6 - sqrt(area) * 0.22);
-    float4 air = wind_pair(fr.wind_field, root, 1.2);
+    float4 air = iair;
+    if (fr.sun_w.w > 0.5)
+        air = wind_pair(fr.wind_field, root, 1.2);
     float blow = length(air.xy);
     float2 twist; // this frame, last frame (rad)
     twist.x = 0.75 * loose * leaf_flutter(fr.wind_field, 0u, blow, h01(index ^ iseed));

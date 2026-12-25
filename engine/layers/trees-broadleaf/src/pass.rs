@@ -334,6 +334,8 @@ struct State {
     field: Arc<CommunityField>,
     ground: GroundFn,
     draws: Vec<Draw>,
+    /// Instances uploaded this frame.
+    uploaded: u32,
     /// The extra trees of this frame.
     extra: Vec<ExtInst>,
     pub drawn: [usize; LODS],
@@ -341,6 +343,10 @@ struct State {
     /// The placed set covers `RADIUS_M` (not only `FIRST_RADIUS_M`).
     full: bool,
 }
+
+/// Wind at the root of each instance, this frame and the last (`air_cs` in broadleaf.slang).
+const AIR: ResourceId = ResourceId::Shared("trees_broadleaf.air");
+const AIR_BYTES: u64 = 16;
 
 pub const SUN_DEPTH: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
 const SHADOW_N: u32 = 2048;
@@ -387,6 +393,10 @@ struct Shared {
     vbuf: wgpu::Buffer,
     ibuf: wgpu::Buffer,
     inst: wgpu::Buffer,
+    air: wgpu::Buffer,
+    air_pipe: wgpu::ComputePipeline,
+    /// The wind once per tree; off (STW_TREE_AIR=0) once per vertex, for comparison.
+    air_on: bool,
     state: RefCell<State>,
 }
 
@@ -423,6 +433,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
     let iattrs = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x2, 6 => Uint32, 7 => Uint32];
     let mesh = Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &vattrs });
     let inst = Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Inst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &iattrs });
+    let air = Some(wgpu::VertexBufferLayout { array_stride: AIR_BYTES, step_mode: wgpu::VertexStepMode::Instance, attributes: &wgpu::vertex_attr_array![8 => Float32x4] });
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(PASS_NAME),
         layout: None,
@@ -430,7 +441,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
             module,
             entry_point: Some(if pulled { "leaves_vs" } else { "tree_vs" }),
             compilation_options: Default::default(),
-            buffers: &[if pulled { None } else { mesh }, inst],
+            buffers: &[if pulled { None } else { mesh }, inst, air],
         },
         primitive: wgpu::PrimitiveState { cull_mode: cull, front_face: wgpu::FrontFace::Ccw, ..Default::default() },
         depth_stencil: Some(wgpu::DepthStencilState {
@@ -662,9 +673,25 @@ impl TreesBroadleaf {
         let inst = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("trees_broadleaf.instances"),
             size: (MAX_INSTANCES * std::mem::size_of::<Inst>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let air = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(AIR.name()),
+            size: MAX_INSTANCES as u64 * AIR_BYTES,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        graph.import_buffer(AIR, air.clone());
+        let air_pipe = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(AIR.name()),
+            layout: None,
+            module: &module,
+            entry_point: Some("air_cs"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let air_on = std::env::var("STW_TREE_AIR").as_deref() != Ok("0");
         let out = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some(SURFACE.name()),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -686,7 +713,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), uploaded: 0, extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -706,7 +733,10 @@ impl TreesBroadleaf {
                 leaf: pipeline(gpu, &module, "leaf_fs", None, true),
             }
         });
-        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, near_pipe, leaves, leaf_archs, leaf_specs, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, state });
+        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, near_pipe, leaves, leaf_archs, leaf_specs, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, air, air_pipe, air_on, state });
+        if shared.air_on {
+            graph.add_pass(Box::new(AirPass { shared: shared.clone(), bind: None }));
+        }
         if shared.shadow.is_some() {
             graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: true, bind: None }));
         }
@@ -1030,6 +1060,7 @@ impl TreesBroadleaf {
             st.draws.push(Draw { kind: Kind::Cards, range, caster, instances: start..start+1 });
         }
         st.draws.sort_by_key(|d| d.kind);
+        st.uploaded = all.len() as u32;
         if all.len() > 2 * st.peak {
             st.peak = all.len();
             eprintln!("trees-broadleaf: {} instances, {} draws", all.len(), st.draws.len());
@@ -1049,7 +1080,7 @@ impl TreesBroadleaf {
             enu_n: v4(p.enu.y_axis, 0.),
             enu_u: v4(p.enu.z_axis, 0.),
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
-            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
+            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], !self.shared.air_on as u32 as f32],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()],
             // y: needle-spray shading terms switched off (diagnostics, `STW_SPRAY_OFF` bits: 1
             // specular, 2 sky sheen, 4 transmission, 8 sunflecks to the mean, 16 direct
@@ -1075,6 +1106,34 @@ impl TreesBroadleaf {
     }
 }
 
+/// `trees_broadleaf.air`: the shared wind once per instance, for every draw of the frame.
+struct AirPass {
+    shared: Rc<Shared>,
+    bind: Option<wgpu::BindGroup>,
+}
+
+impl Pass for AirPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "trees_broadleaf.air", kind: PassKind::Compute, reads: &[], writes: &[AIR], max_dispatches: 1 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        let n = sh.state.borrow().uploaded;
+        if n == 0 {
+            return;
+        }
+        let bind = self.bind.get_or_insert_with(|| {
+            let entries: Vec<_> = [&sh.frame, &sh.archs, &sh.specs, &sh.inst, &sh.air].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
+            ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(AIR.name()), layout: &sh.air_pipe.get_bind_group_layout(0), entries: &entries })
+        });
+        let mut e = ctx.compute();
+        e.set_pipeline(&sh.air_pipe);
+        e.set_bind_group(0, bind, &[]);
+        e.dispatch_workgroups(n.div_ceil(64), 1, 1);
+    }
+}
+
 struct TreePass {
     shadow: bool,
     shared: Rc<Shared>,
@@ -1092,7 +1151,7 @@ impl Pass for TreePass {
             } else {
                 RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
             }),
-            reads: &[],
+            reads: &[AIR],
             writes: &[],
             max_dispatches: 4096,
         }
@@ -1118,6 +1177,7 @@ impl Pass for TreePass {
         let mut e = ctx.raster();
         e.set_vertex_buffer(0, sh.vbuf.slice(..));
         e.set_vertex_buffer(1, sh.inst.slice(..));
+        e.set_vertex_buffer(2, sh.air.slice(..));
         let mut cur = None;
         for d in &st.draws {
             let r = if self.shadow { d.caster } else { d.range };
