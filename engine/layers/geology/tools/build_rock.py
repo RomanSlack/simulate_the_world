@@ -286,8 +286,9 @@ def sub_q16(q, r, cells):
     return qc.repeat(16 // r, 2).repeat(16 // r, 3)
 
 
-def page_q(h, dx, dy, c_ij):
-    """Slope + CONV_W x convexity (deg) of a height page's 64 x 64 samples."""
+def page_q(h, dx, dy, c_ij=0.0):
+    """Slope + CONV_W x convexity (deg) of a height page's 64 x 64 samples; c_ij = axis_cos of the page
+    (0 only for square cells)."""
     b = (h.shape[0] - PAGE) // 2
     gx = (h[b:b + PAGE, b + 1:b + PAGE + 1] - h[b:b + PAGE, b - 1:b + PAGE - 1]) / (2 * dx)
     gy = (h[b + 1:b + PAGE + 1, b:b + PAGE] - h[b - 1:b + PAGE - 1, b:b + PAGE]) / (2 * dy)
