@@ -150,10 +150,21 @@ pub struct SkyFrameGpu {
     pub twilight: [[f32; 4]; 4],
     pub albedo: [f32; 4],
     /// x: camera height above the local ground (km), not clamped; y: segments of the
-    /// per-pixel aerial-perspective march; z: segments of the sky march above the atmosphere.
+    /// per-pixel aerial-perspective march; z: segments of the sky march above the atmosphere;
+    /// w: `air_split`.
     pub cam: [f32; 4],
     /// xy: render size; z: sky-view samples; w: 1 = accumulate SH9.
     pub size: [u32; 4],
+}
+
+/// `STW_AIR_SPLIT=surface|air`: draw geometry without the air in front of it, or only that
+/// air's own light (ADR 0184, for measurements at a fixed exposure).
+fn air_split() -> f32 {
+    match std::env::var("STW_AIR_SPLIT").as_deref() {
+        Ok("surface") => 1.0,
+        Ok("air") => 2.0,
+        _ => 0.0,
+    }
 }
 
 impl SkyFrameGpu {
@@ -192,7 +203,7 @@ impl SkyFrameGpu {
                 [v4(dir, dir.dot(up)), v4(DVec3::from_array(e) * s, 1.), v4(horizontal, 0.), v4(up.cross(horizontal), 0.)]
             }),
             albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
-            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, 0.0],
+            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, air_split()],
             size: [f.width, f.height, st.steps, st.sh9 as u32],
         }
     }

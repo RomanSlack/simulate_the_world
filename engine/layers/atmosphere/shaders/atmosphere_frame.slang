@@ -33,7 +33,7 @@ struct SkyFrame
     float4 twilightEast;
     float4 twilightNorth;
     float4 albedo;          // rgb: regional mean ground albedo (ADR 0016)
-    float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere
+    float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere; w: air split (sky_pass::air_split)
     uint4 size;             // xy: render size; z: sky-view ray samples; w: 1 = compute the SH9 sums
 };
 

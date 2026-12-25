@@ -135,12 +135,11 @@ impl Lighting {
 /// the slant factor cancels its horizontal projection. Half the Rayleigh lobe
 /// points down. Split aerosol into a forward fraction g and an isotropic rest.
 fn below_eye_sky(p: &AtmosphereParams, height_m: f64, ground_m: f64, direct: [f64; 3]) -> [f64; 3] {
-    use stw_atmosphere::params::{PROFILE_NODES, PROFILE_STEP_KM, column_nodes};
+    use stw_atmosphere::params::{column_nodes, node_at};
     let columns = column_nodes(&p.density_nodes());
     let at = |h: f64, i: usize| {
-        let x = (h * 1e-3 / PROFILE_STEP_KM).clamp(0.0, (PROFILE_NODES - 1) as f64);
-        let k = (x as usize).min(PROFILE_NODES - 2);
-        1e3 * (columns[k][i] as f64 + (x - k as f64) * (columns[k + 1][i] - columns[k][i]) as f64)
+        let (k, f) = node_at(h * 1e-3);
+        1e3 * (columns[k][i] as f64 + f * (columns[k + 1][i] - columns[k][i]) as f64)
     };
     let metres = |i| (at(height_m, i) - at(ground_m, i)).max(0.0);
     std::array::from_fn(|c| {
@@ -1673,6 +1672,11 @@ impl Engine {
         // normal, `ns.height_m` the height above the atmosphere's ground.
         let ns = nadir_sphere(cam.pos, self.params.ground_altitude_m as f64);
         self.frame_params = ns.apply(self.params);
+        // Haze as a layer with a day and a season (ADR 0184), for A/B until it is judged.
+        if std::env::var_os("STW_HAZE_LAYER").is_some() {
+            let doy = day_of_year(self.utc.0, self.utc.1, self.utc.2) as f64;
+            self.frame_params.mixed_layer = Some(stw_atmosphere::mixed_layer::MixedLayer::for_sun(doy, up, sun));
+        }
         {
             let mut l = self.lut.lock().unwrap();
             l.params = self.frame_params;

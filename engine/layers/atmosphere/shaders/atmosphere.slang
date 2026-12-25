@@ -11,8 +11,9 @@
 static const float PI = 3.14159265358979;
 // cos(FORWARD_PEAK_DEG = 10 deg): the delta-M truncation angle of the aerosol phase (src/params.rs).
 static const float FORWARD_PEAK_COS = 0.98480775301;
-// Nodes of the density table, 1 km apart (src/params.rs PROFILE_NODES).
-#define PROFILE_NODES 128
+// Nodes of the density table (src/params.rs PROFILE_NODES): 62.5 m apart below 8 km, 1 km
+// apart above (ADR 0184).
+#define PROFILE_NODES 256
 
 struct AtmosphereGpu
 {
@@ -23,7 +24,7 @@ struct AtmosphereGpu
     float4 misc;      // xyz: aerosol forward-peak fraction (delta-M, atmosphere-0009); w: analytic ozone half width (km, unused)
     float4 radii;     // x: bottom radius (km); y: top radius (km); z: ground altitude above sea level (km)
     uint4 steps;      // x: transmittance samples; y: multiscatter samples per ray
-    // Density table: node k at k km above the local ground: x ln Rayleigh density (1 at
+    // Density table on heights above the local ground (profile_node): x ln Rayleigh density (1 at
     // sea level), y ln aerosol density (1 at the ground), z ozone density (1 at the peak).
     float4 profile[PROFILE_NODES];
     // Vertical column (km x relative density) from the ground to node k, per component as
@@ -34,6 +35,18 @@ struct AtmosphereGpu
     float4 band_ray;
     float4 band_mie;
 };
+
+// Node below height h (km), the fraction of the way to the next and their distance (km), as
+// node_at in src/params.rs.
+uint profile_node(float h, out float f, out float step_km)
+{
+    bool fine = h < 8.0;
+    step_km = fine ? 0.0625 : 1.0;
+    float x = fine ? max(h, 0.0) * 16.0 : h - 8.0;
+    uint i = min(uint(x), fine ? 127u : 126u);
+    f = min(x - float(i), 1.0);
+    return fine ? i : i + 128u;
+}
 
 struct Medium
 {
@@ -47,9 +60,9 @@ struct Medium
 // exponential), clamped at its ends. As Model::densities in src/model.rs.
 float3 medium_densities(AtmosphereGpu a, float h)
 {
-    float x = clamp(h, 0.0, float(PROFILE_NODES - 1));
-    uint i = min(uint(x), uint(PROFILE_NODES - 2));
-    float4 p = lerp(a.profile[i], a.profile[i + 1], x - float(i));
+    float f, step_km;
+    uint i = profile_node(h, f, step_km);
+    float4 p = lerp(a.profile[i], a.profile[i + 1], f);
     return float3(exp(p.x), exp(p.y), p.z);
 }
 
@@ -57,9 +70,8 @@ float3 medium_densities(AtmosphereGpu a, float h)
 // (km), exact for the interpolation of medium_densities.
 float3 medium_column(AtmosphereGpu a, float h)
 {
-    float x = clamp(h, 0.0, float(PROFILE_NODES - 1));
-    uint i = min(uint(x), uint(PROFILE_NODES - 2));
-    float f = x - float(i);
+    float f, step_km;
+    uint i = profile_node(h, f, step_km);
     float4 p0 = a.profile[i];
     float4 p1 = a.profile[i + 1];
     float2 b = p1.xy - p0.xy;
@@ -67,7 +79,7 @@ float3 medium_column(AtmosphereGpu a, float h)
     // integral over [0, f] of exp(p0 + b s) ds = exp(p0) (exp(b f) - 1) / b; series when b f is small.
     float2 g = select(abs(bf) < 1e-3, f * (1.0 + bf * (0.5 + bf / 6.0)), (exp(bf) - 1.0) / b);
     float oz = f * (p0.z + 0.5 * (p1.z - p0.z) * f);
-    return a.column[i].xyz + float3(exp(p0.xy) * g, oz);
+    return a.column[i].xyz + step_km * float3(exp(p0.xy) * g, oz);
 }
 
 Medium sample_medium(AtmosphereGpu a, float h)

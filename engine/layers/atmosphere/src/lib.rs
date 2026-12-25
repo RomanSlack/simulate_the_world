@@ -14,6 +14,7 @@
 //! Spec and contract: `layers/atmosphere/README.md`.
 
 pub mod lut_pass;
+pub mod mixed_layer;
 pub mod model;
 pub mod nadir;
 pub mod params;

@@ -1,5 +1,7 @@
 //! `AtmosphereParams`: the whole clear-air model in a few numbers (spec, Outputs).
 
+use crate::mixed_layer::MixedLayer;
+
 /// Representative wavelengths of the three channels, nm. Hillaire 2020 and Bruneton 2017
 /// use 680/550/440; the direct-beam transmittance of the Rec.709 red and blue channels
 /// (CIE-weighted over the solar spectrum) matches monochromatic 630 and 445 nm, so the
@@ -65,12 +67,33 @@ impl MiePhaseTable {
 /// Nodes of a [`DensityProfile`]: 0 to 100 km in 1 km steps.
 pub const PROFILE_SOURCE_NODES: usize = 101;
 /// Nodes of the density table the GPU and the CPU model evaluate
-/// ([`AtmosphereParams::density_nodes`], `AtmosphereGpu::profile`): heights 0 to 127 km
-/// above the local ground in 1 km steps (128 is an array size bytemuck implements `Pod`
-/// for; any top up to 127 km fits).
-pub const PROFILE_NODES: usize = 128;
-/// Spacing of both tables (km).
+/// ([`AtmosphereParams::density_nodes`], `AtmosphereGpu::profile`): heights above the local
+/// ground, 62.5 m apart below 8 km, where haze lies in layers, and 1 km apart from there to
+/// 135 km (ADR 0184; 256 is an array size bytemuck implements `Pod` for).
+pub const PROFILE_NODES: usize = 256;
+/// Nodes below 8 km.
+const FINE_NODES: usize = 128;
+const FINE_PER_KM: f64 = 16.0;
+const FINE_TOP_KM: f64 = FINE_NODES as f64 / FINE_PER_KM;
+/// Spacing of [`DensityProfile`] (km).
 pub const PROFILE_STEP_KM: f64 = 1.0;
+
+/// Height of node `k` of the density table (km above the local ground).
+pub fn node_km(k: usize) -> f64 {
+    if k < FINE_NODES { k as f64 / FINE_PER_KM } else { FINE_TOP_KM + (k - FINE_NODES) as f64 }
+}
+
+/// Node below height `km` and the fraction of the way to the next, clamped at the table's
+/// ends. As `profile_node` in shaders/atmosphere.slang.
+pub fn node_at(km: f64) -> (usize, f64) {
+    let (first, last, x) = if km < FINE_TOP_KM {
+        (0, FINE_NODES - 1, km.max(0.0) * FINE_PER_KM)
+    } else {
+        (FINE_NODES, PROFILE_NODES - 2, km - FINE_TOP_KM)
+    };
+    let i = (first + x as usize).min(last);
+    (i, (x - (i - first) as f64).min(1.0))
+}
 
 /// Layered density profile (atmosphere-0006): the reference atmosphere's own vertical
 /// structure instead of single exponentials, on a 1 km grid from 0 to 100 km. Per node:
@@ -131,6 +154,9 @@ pub struct AtmosphereParams {
     /// Layered density profile (atmosphere-0006); `None` = the analytic profiles above
     /// (exponential Rayleigh and aerosol, ozone tent).
     pub density_profile: Option<&'static DensityProfile>,
+    /// Haze as a layer with a day and a season instead of the profile's aerosol, same column
+    /// (ADR 0184). Needs a `density_profile`.
+    pub mixed_layer: Option<MixedLayer>,
     /// Factors on the Rayleigh and aerosol scattering coefficients for scattered light only
     /// (extinction unchanged): [`SCATTERING_BAND_KURUCZ_REC709`] or [`SCATTERING_BAND_NONE`]
     /// (atmosphere-0014).
@@ -158,6 +184,7 @@ impl AtmosphereParams {
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
             density_profile: None,
+            mixed_layer: None,
             scattering_band: SCATTERING_BAND_NONE,
         }
     }
@@ -190,6 +217,7 @@ impl AtmosphereParams {
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
             density_profile: Some(&crate::profile_table::AFGLMS_OPAC_CONTINENTAL_CLEAN),
+            mixed_layer: None,
             scattering_band: SCATTERING_BAND_NONE,
         }
     }
@@ -279,19 +307,20 @@ impl AtmosphereParams {
         f.map(|x| x as f32)
     }
 
-    /// The density table both the GPU and the CPU model evaluate: node k at height k km
+    /// The density table both the GPU and the CPU model evaluate: node k at [`node_km`]
     /// above the local ground holds [ln Rayleigh density, ln aerosol density, ozone
-    /// density, 0], Rayleigh and ozone at altitude k km + `ground_altitude_m`. Linear
+    /// density, 0], Rayleigh and ozone at that height + `ground_altitude_m`. Linear
     /// interpolation between nodes (piecewise exponential for Rayleigh and aerosol).
     /// From the `density_profile`, or the analytic profiles sampled at the nodes (exact
     /// for the exponentials; the ozone tent's corners are cut where they fall between nodes).
     pub fn density_nodes(&self) -> [[f32; 4]; PROFILE_NODES] {
         let g_km = self.ground_altitude_m as f64 * 1e-3;
+        let layer = self.mixed_layer.zip(self.density_profile).map(|(m, p)| m.ln_density(p));
         std::array::from_fn(|k| {
-            let h = k as f64 * PROFILE_STEP_KM;
+            let h = node_km(k);
             let alt = h + g_km;
             match self.density_profile {
-                Some(p) => [p.eval(alt, 0) as f32, p.eval(h, 1) as f32, p.eval(alt, 2) as f32, 0.0],
+                Some(p) => [p.eval(alt, 0) as f32, layer.map_or_else(|| p.eval(h, 1), |l| l[k]) as f32, p.eval(alt, 2) as f32, 0.0],
                 None => {
                     let oz = (1.0 - (alt * 1e3 - self.ozone_peak_m as f64).abs() / self.ozone_half_width_m as f64).max(0.0);
                     let ray = -alt * 1e3 / self.rayleigh_scale_height_m as f64;
@@ -322,6 +351,11 @@ impl AtmosphereParams {
         }
         if let Some(t) = self.mie_phase_table {
             for v in t.values.iter().flatten() {
+                eat(v.to_bits());
+            }
+        }
+        if let Some(m) = self.mixed_layer {
+            for v in [m.depth_m, m.top_m, m.rh_pct, m.rh_day_pct, m.t_day_c, m.fresh] {
                 eat(v.to_bits());
             }
         }
@@ -370,7 +404,7 @@ pub struct AtmosphereGpu {
     pub misc: [f32; 4],
     pub radii: [f32; 4],
     pub steps: [u32; 4],
-    /// Density table ([`AtmosphereParams::density_nodes`]): node k at k km above the ground.
+    /// Density table ([`AtmosphereParams::density_nodes`]).
     pub profile: [[f32; 4]; PROFILE_NODES],
     /// Vertical column from the ground to node k ([`column_nodes`]), for the aerial
     /// transmittance march.
@@ -418,12 +452,13 @@ pub fn column_nodes(nodes: &[[f32; 4]; PROFILE_NODES]) -> [[f32; 4]; PROFILE_NOD
         out[k] = [c[0] as f32, c[1] as f32, c[2] as f32, 0.0];
         if k + 1 < PROFILE_NODES {
             let (a, b) = (nodes[k], nodes[k + 1]);
+            let step = node_km(k + 1) - node_km(k);
             for i in 0..2 {
                 let (a0, a1) = (a[i] as f64, b[i] as f64);
                 let d = a1 - a0;
-                c[i] += if d.abs() < 1e-9 { a0.exp() } else { (a1.exp() - a0.exp()) / d } * PROFILE_STEP_KM;
+                c[i] += if d.abs() < 1e-9 { a0.exp() } else { (a1.exp() - a0.exp()) / d } * step;
             }
-            c[2] += 0.5 * (a[2] as f64 + b[2] as f64) * PROFILE_STEP_KM;
+            c[2] += 0.5 * (a[2] as f64 + b[2] as f64) * step;
         }
     }
     out

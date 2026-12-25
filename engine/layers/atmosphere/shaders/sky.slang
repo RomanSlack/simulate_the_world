@@ -246,6 +246,8 @@ float4 composite_mul_fs(VsOut i) : SV_Target0
         return float4(0.0, 0.0, 0.0, 1.0);
     float d_km;
     float3 dir = pixel_dir(i.pos.xy, z, d_km);
+    if (atmo_frame.cam.w > 0.0)
+        return float4(float3(atmo_frame.cam.w < 1.5 ? 1.0 : 0.0), 1.0);
     return float4(aerial_transmittance(dir, d_km), 1.0);
 }
 
@@ -260,6 +262,8 @@ float4 composite_add_fs(VsOut i) : SV_Target0
     float3 dir = pixel_dir(i.pos.xy, z, d_km);
     if (z <= 0.0)
         return float4(sky_radiance_scaled(dir), 0.0);
+    if (atmo_frame.cam.w == 1.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
     float2 uv = i.pos.xy / float2(atmo_frame.size.xy);
     float3 light = aerial_inscatter_scaled(uv, dir, d_km);
     float mu = dot(dir, atmo_frame.sun.xyz);

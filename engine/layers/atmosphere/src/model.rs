@@ -3,7 +3,7 @@
 //! ray march used for the reference comparison and gallery renders. Mirrors
 //! shaders/atmosphere.slang; units are metres.
 
-use crate::params::{AtmosphereParams, DEFAULT_GROUND_ALBEDO, FORWARD_PEAK_DEG, PROFILE_NODES, PROFILE_STEP_KM};
+use crate::params::{AtmosphereParams, DEFAULT_GROUND_ALBEDO, FORWARD_PEAK_DEG, PROFILE_NODES, node_at};
 use std::f64::consts::PI;
 
 pub type Rgb = [f64; 3];
@@ -20,8 +20,7 @@ pub struct Model {
     pub mie_g: f64,
     pub mie_table: Option<&'static crate::params::MiePhaseTable>,
     pub oz_abs: Rgb,
-    /// Density table ([`AtmosphereParams::density_nodes`]): per node at k km above the
-    /// ground, ln Rayleigh density, ln aerosol density, ozone density.
+    /// Density table ([`AtmosphereParams::density_nodes`]): per node, ln Rayleigh density, ln aerosol density, ozone density.
     pub profile: [[f64; 3]; PROFILE_NODES],
     /// Regional mean ground albedo (per frame, not a LUT input; ADR 0016): weights the
     /// albedo term of the multiple-scattering LUT and lights rays that hit the ground.
@@ -74,9 +73,7 @@ impl Model {
     /// ground: the density table, linear between its nodes (in ln density for Rayleigh and
     /// aerosol), clamped at its ends. As `medium_densities` in shaders/atmosphere.slang.
     pub fn densities(&self, h: f64) -> [f64; 3] {
-        let x = (h * 1e-3 / PROFILE_STEP_KM).clamp(0.0, (PROFILE_NODES - 1) as f64);
-        let i = (x.floor() as usize).min(PROFILE_NODES - 2);
-        let f = x - i as f64;
+        let (i, f) = node_at(h * 1e-3);
         let v = |c: usize| self.profile[i][c] * (1.0 - f) + self.profile[i + 1][c] * f;
         [v(0).exp(), v(1).exp(), v(2)]
     }
