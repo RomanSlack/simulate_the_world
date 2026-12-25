@@ -357,18 +357,21 @@ const SPACE_METER_MIN_SHARE: f64 = 0.02;
 /// the pixels brighter than black space, so a sunlit Earth seen from orbit is exposed
 /// like an astronaut's photo instead of being blown out by the black around it
 /// (atmosphere-0006 made space exactly black). When almost nothing is that bright
-/// (night) the whole frame is metered, as before. Not without `space`: on the ground dusk
-/// passes through the cut and leaving the darker half out made the exposure jump.
-pub fn meter(hist: &[u32], space: bool) -> Option<f64> {
+/// (night) the whole frame is metered, as before. `space` weights that reading (in stops) against
+/// the whole frame's: on the ground dusk passes through the cut and leaving the darker half out
+/// made the exposure jump.
+pub fn meter(hist: &[u32], space: f64) -> Option<f64> {
     let cut = hist_bin(SPACE_LUMINANCE);
     let total: u64 = hist.iter().map(|&c| c as u64).sum();
     let lit: u64 = hist[cut..].iter().map(|&c| c as u64).sum();
-    if space && total > 0 && lit as f64 >= SPACE_METER_MIN_SHARE * total as f64 && lit < total {
+    let whole = metered_luminance(hist, 0.05, 0.95);
+    if space > 0.0 && total > 0 && lit as f64 >= SPACE_METER_MIN_SHARE * total as f64 && lit < total {
         let mut h = hist.to_vec();
         h[..cut].fill(0);
-        return metered_luminance(&h, 0.05, 0.95);
+        let lit = metered_luminance(&h, 0.05, 0.95)?;
+        return Some(whole.map_or(lit, |w| lit.powf(space) * w.powf(1.0 - space)));
     }
-    metered_luminance(hist, 0.05, 0.95)
+    whole
 }
 
 /// Exposure of a daylit Earth from orbit. Metering a clear disc against space opens up
@@ -403,6 +406,16 @@ pub fn dusk_compensation(l: f64) -> f64 {
     -1.5 * t * t * (3.0 - 2.0 * t)
 }
 
+/// The weights `Exposure::glow` and `Exposure::space` for a sun `el` degrees up, `h` metres above
+/// the ellipsoid. Black space may be in view by day at any height and at night only from high up;
+/// the glow is a sky seen from below. Both change over 20 to 80 km, as the light meter's share
+/// does, so a climb or a time lapse at dusk crosses no switch.
+pub fn night_weights(el: f64, h: f64) -> (f64, f64) {
+    let ramp = |x: f64, a: f64, b: f64| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+    let high = ramp(h, 20_000.0, 80_000.0);
+    (ramp(el, 1.5, -0.5) * (1.0 - high), ramp(el, -4.0, -3.0).max(high))
+}
+
 /// Metered luminance over the glow's when the glow sits at white (just under 2 stops over the meter's grey).
 const GLOW_KEY: f64 = 0.28;
 
@@ -434,8 +447,8 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
-    /// Black space may be in view: by day at any height, at night only above 80 km.
-    pub space: bool,
+    /// Weight of black space being in view ([`night_weights`]).
+    pub space: f64,
     /// Weight of exposing for the brightest part of the sky: 0 by day, 1 once the Sun has set.
     pub glow: f64,
     /// Sensor pixels averaged into one image pixel (a 24 megapixel camera): a photo shown at
@@ -505,7 +518,7 @@ impl Exposure {
             settings,
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
-            space: false,
+            space: 0.0,
             glow: 0.0,
             binning: 1.0,
             protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
@@ -1836,9 +1849,7 @@ impl Engine {
             }
         }
         self.exposure.binning = (24e6 / (f64::from(self.width) * f64::from(self.height))).max(1.0);
-        let set = ((1.5 - el.to_degrees()) / 2.0).clamp(0.0, 1.0);
-        self.exposure.glow = if h < 80_000.0 { set * set * (3.0 - 2.0 * set) } else { 0.0 };
-        self.exposure.space = el.to_degrees() > -3.0 || h > 80_000.0;
+        (self.exposure.glow, self.exposure.space) = night_weights(el.to_degrees(), h);
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;
@@ -2881,18 +2892,46 @@ mod tests {
         let mut h = vec![0u32; HIST_BINS];
         h[hist_bin(0.0)] = 700; // space
         h[hist_bin(4_000.0)] = 300; // sunlit Earth
-        let m = meter(&h, true).unwrap();
+        let m = meter(&h, 1.0).unwrap();
         assert!((m / 4_000.0).log2().abs() < 0.5, "{m}");
         // Night: almost nothing above the space cut, so the whole frame is metered.
         let mut n = vec![0u32; HIST_BINS];
         n[hist_bin(1e-3)] = 990;
         n[hist_bin(1.0)] = 10;
-        assert_eq!(meter(&n, false), metered_luminance(&n, 0.05, 0.95));
+        assert_eq!(meter(&n, 0.0), metered_luminance(&n, 0.05, 0.95));
         // Daylight ground: unchanged.
         let mut d = vec![0u32; HIST_BINS];
         d[hist_bin(300.0)] = 500;
         d[hist_bin(3_000.0)] = 500;
-        assert_eq!(meter(&d, true), metered_luminance(&d, 0.05, 0.95));
+        assert_eq!(meter(&d, 1.0), metered_luminance(&d, 0.05, 0.95));
+    }
+
+    #[test]
+    fn a_climb_or_a_sunset_moves_the_meter_in_small_steps() {
+        // A dusk frame seen from high up: half black space, some dark ground, a bright band of air.
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(0.0)] = 500;
+        h[hist_bin(0.05)] = 300;
+        h[hist_bin(20.0)] = 200;
+        let read = |el: f64, height: f64| {
+            let mut e = Exposure::new(1.0);
+            (e.glow, e.space) = night_weights(el, height);
+            (0..200).for_each(|_| e.update(Some(&h), 1.0));
+            e.log_l / std::f64::consts::LN_2
+        };
+        // 1 km of climb at a time, then 0.02 degrees of sun: never a quarter stop at once.
+        let climb: Vec<f64> = (0..=100).map(|km| read(-8.0, f64::from(km) * 1e3)).collect();
+        let dusk: Vec<f64> = (0..=300).map(|k| read(1.0 - 0.02 * f64::from(k), 30_000.0)).collect();
+        for v in [&climb, &dusk] {
+            let step = v.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+            assert!(step < 0.25, "{step} stops");
+        }
+        assert!((climb[0] - climb[100]).abs() > 1.0, "the two meters agree, nothing tested");
+        // On the ground and above 80 km the old values.
+        assert_eq!(night_weights(10.0, 1_300.0), (0.0, 1.0));
+        assert_eq!(night_weights(-3.0, 1_300.0), (1.0, 1.0));
+        assert_eq!(night_weights(-4.0, 1_300.0), (1.0, 0.0));
+        assert_eq!(night_weights(-10.0, 80_000.0), (0.0, 1.0));
     }
 
     #[test]
@@ -2951,11 +2990,11 @@ mod tests {
         h[hist_bin(100.0)] = 990;
         h[hist_bin(100_000.0)] = 10;
         exposure.update(Some(&h), 0.02);
-        assert_eq!(exposure.metered, meter(&h, true).unwrap());
+        assert_eq!(exposure.metered, meter(&h, 1.0).unwrap());
         h[hist_bin(100.0)] -= 200;
         h[hist_bin(4_000.0)] = 200;
         exposure.update(Some(&h), 0.02);
-        assert!(exposure.metered > 2.0 * meter(&h, true).unwrap());
+        assert!(exposure.metered > 2.0 * meter(&h, 1.0).unwrap());
     }
 
     #[test]
