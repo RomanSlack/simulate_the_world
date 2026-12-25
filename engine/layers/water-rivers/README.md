@@ -92,6 +92,8 @@ impl Rivers {
 }
 ```
 
+Read by `materials` for the wet ground of the standing steppe (ADR 0103, Proposed): `Rivers::open(&default_dir())`, `plane_frame()` and `segments` (`a`, `b` endpoints in the plane, `half_width()`).
+
 Depth across the channel is parabolic with the reach's mean depth (1.5 x mean at the centreline); velocity follows u ~ d^(2/3) scaled to hold the section discharge. The world date is fixed (21 June) until discharge v2 (0006) adds `SimTime`.
 
 GPU (`shaders/river_surface.slang`, descriptor set 2 of `water.surface`, called from water-lakes' fragment where lake coverage < 1, ADR 0033 review notes): `river_at(pos_rel_camera, footprint_m) -> RiverSample` (coverage, surface_h, depth_m, velocity, s_up, s_cross, azimuth, body_row, reach) and `river_coverage(pos_rel_camera, footprint_m)`, reading the same segment and cell buffers. The slope variance in it is a labelled placeholder (0.004 + 0.03 Fr^2) until 0004 fits it. Footprints above 45 m (sqrt(2) x the 32 m cell pad) are clamped; the B1 to B2 coverage line comes from a coverage pyramid (0005). One region-wide grid instead of per-terrain-page lists: the whole region is 14.2 MB, inside the 16 MB VRAM budget, so paging can wait for a second region.

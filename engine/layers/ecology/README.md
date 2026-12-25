@@ -208,6 +208,8 @@ fn farfield_brdf(k: CellKey, stratum_set: u8, doy: u16) -> [[f16; 3]; 4]   // (f
 // GPU: far-field material function registered with render-core's material resolve for terrain pixels at B0 to B2
 ```
 
+Read by `materials` for the standing steppe (ADR 0103, Proposed): `PageSet::read` of `CommunityField::default_dir()/S18.pages`, and `landcover::land_cover(&PageSet, &[Wet]) -> Option<LandCover>`, one RGBA8 texel per level-18 cell (shrub cover, moisture, salt, steppe share; the first three are of the whole cell).
+
 Guarantees:
 
 1. All integer outputs (community state, cover, densities, instances, species, ages) are bit-identical on CPU and GPU and across machines for a given (world_seed, data build, `placement_version`s, `generator_version[ecology]`).
