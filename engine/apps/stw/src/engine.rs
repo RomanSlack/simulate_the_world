@@ -2396,24 +2396,24 @@ impl Engine {
         }
         info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
         let tg = Instant::now();
+        // Once the floor loses the Sun, drop the crests' beam for the plants that hand over one lit
+        // colour: the resolve takes it back out by one luminance share, which left leaves lit through red.
+        let plant_sw = sw.map(|x| x * (ground_beam * 20.0).min(1.0) as f32);
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
-            // Once the floor loses the Sun, drop the crests' beam here: the resolve takes it back
-            // out by one luminance share, which left leaves lit through red.
-            let sw = sw.map(|x| x * (ground_beam * 20.0).min(1.0) as f32);
-            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: sw, sky_w: light.sky, time_s: self.grass_time_s,
+            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: plant_sw, sky_w: light.sky, time_s: self.grass_time_s,
                 wind_field, shelter,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
         if let Some(f) = &self.flowers {
-            f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
+            f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: plant_sw, sky_w: light.sky,
                 day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field, snow_depth_m });
         }
         if let Some(m) = &self.micro_plant {
-            m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
+            m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: plant_sw, sky_w: light.sky });
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {
