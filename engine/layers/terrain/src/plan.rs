@@ -18,8 +18,8 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use glam::DVec3;
 use stw_core_coords::CameraState;
-use stw_planet_shape::WGS84;
 use stw_planet_shape::cube::finest_to_normal;
+use stw_planet_shape::{WGS84, ecef_to_geodetic, normal_from_geodetic, normal_to_key};
 
 use crate::pages::{MIN_PAGE_LEVEL, PageDir, PageKey, PageStore};
 use crate::select::{OCCLUDER_R, SelectParams, View, incidence};
@@ -47,12 +47,35 @@ pub fn predict(prev: &CameraState, cam: &CameraState, n: f64) -> CameraState {
         return out;
     }
     out.pos = cam.pos + step * n;
+    if turn_px(prev, cam) < JITTER_PX {
+        return out;
+    }
     let mut q = cam.rot * prev.rot.conjugate();
     if q.w < 0.0 {
         q = -q;
     }
     out.rot = (glam::DQuat::from_scaled_axis(q.to_scaled_axis() * n) * cam.rot).normalize();
     out
+}
+
+/// Turns below this many pixels are the anti-aliasing jitter (up to 1.4 px between two
+/// frames), not a motion.
+const JITTER_PX: f64 = 2.0;
+
+/// The turn from `a` to `b`, screen pixels at the centre.
+fn turn_px(a: &CameraState, b: &CameraState) -> f64 {
+    a.rot.angle_between(b.rot) * b.px_per_rad()
+}
+
+/// The farthest point from `from` towards `to` (in eighths) that is above the highest ground
+/// of its finest page. In a fast descent the predicted eye is below the ground, and looking
+/// down from there every page is behind it.
+fn above_ground(store: &PageStore, from: DVec3, to: DVec3) -> DVec3 {
+    (1..=8).rev().map(|n| from.lerp(to, n as f64 / 8.0)).find(|&p| {
+        let (lat, lon, h) = ecef_to_geodetic(p);
+        let k = normal_to_key(normal_from_geodetic(lat, lon), 32).0;
+        store.deepest(k.face, k.i as u64, k.j as u64, 32).and_then(|k| store.dir_of(k)).is_none_or(|d| h > d.hmax as f64)
+    }).unwrap_or(from)
 }
 
 /// How far within its need distance page `key` is for `view` (over 1: needed), and whether it
@@ -143,7 +166,7 @@ const PLAN_CAP: usize = 8_192;
 
 /// Plans on a thread of its own and hands the newest list to the frame, never waiting.
 pub struct Planner {
-    ask: SyncSender<(CameraState, SelectParams)>,
+    ask: SyncSender<(DVec3, CameraState, SelectParams)>,
     plans: Receiver<Vec<Wanted>>,
     prev: Option<CameraState>,
     last: Option<CameraState>,
@@ -153,12 +176,13 @@ pub struct Planner {
 
 impl Planner {
     pub fn new(store: Arc<PageStore>, pinned: u8) -> Self {
-        let (ask, asked) = sync_channel::<(CameraState, SelectParams)>(1);
+        let (ask, asked) = sync_channel::<(DVec3, CameraState, SelectParams)>(1);
         let (send, plans) = sync_channel(1);
         std::thread::Builder::new()
             .name("stw-terrain-plan".into())
             .spawn(move || {
-                while let Ok((cam, p)) = asked.recv() {
+                while let Ok((now, mut cam, p)) = asked.recv() {
+                    cam.pos = above_ground(&store, now, cam.pos);
                     let mut out = Vec::new();
                     wanted_pages(&store, &cam, &p, pinned, PLAN_CAP, &mut out);
                     if send.send(out).is_err() {
@@ -177,8 +201,8 @@ impl Planner {
         self.wait = self.wait.saturating_sub(1);
         let ahead = self.prev.map_or(*cam, |prev| predict(&prev, cam, PLAN_AHEAD));
         self.prev = Some(*cam);
-        let same = |a: &CameraState| a.pos == ahead.pos && a.rot == ahead.rot && a.fov_y == ahead.fov_y && a.viewport == ahead.viewport;
-        if !self.busy && self.wait == 0 && !self.last.as_ref().is_some_and(same) && self.ask.try_send((ahead, *p)).is_ok() {
+        let same = |a: &CameraState| a.pos == ahead.pos && turn_px(a, &ahead) < JITTER_PX && a.fov_y == ahead.fov_y && a.viewport == ahead.viewport;
+        if !self.busy && self.wait == 0 && !self.last.as_ref().is_some_and(same) && self.ask.try_send((cam.pos, ahead, *p)).is_ok() {
             (self.busy, self.wait, self.last) = (true, PLAN_EVERY, Some(ahead));
         }
         done
@@ -189,7 +213,6 @@ impl Planner {
 mod tests {
     use super::*;
     use glam::{DQuat, DVec3, UVec2};
-    use stw_planet_shape::ellipsoid::normal_from_geodetic;
 
     /// `agl` m above the Valley View mountains' foot, looking down at 15 degrees to the south.
     fn cam(store: &PageStore, agl: f64) -> CameraState {
@@ -208,7 +231,7 @@ mod tests {
     #[test]
     fn prediction_follows_motion_and_turn_but_not_a_jump() {
         let at = |x: f64, a: f64| {
-            let mut c = CameraState::look_to(DVec3::new(WGS84.a + 100.0, x, 0.0), DVec3::Y, DVec3::X, 1.0, UVec2::new(16, 9), 0.1);
+            let mut c = CameraState::look_to(DVec3::new(WGS84.a + 100.0, x, 0.0), DVec3::Y, DVec3::X, 1.0, UVec2::new(1920, 1080), 0.1);
             c.rot = (DQuat::from_axis_angle(DVec3::X, a) * c.rot).normalize();
             c
         };
@@ -242,5 +265,51 @@ mod tests {
             assert!(parent.level <= 9 || seen.contains(&parent), "{k:?} before its parent");
             seen.insert(k);
         }
+    }
+
+    /// A resting camera with the anti-aliasing jitter is planned for once.
+    #[test]
+    fn a_resting_jittered_camera_gets_one_plan() {
+        let Ok(store) = PageStore::open(&PageStore::default_dir()) else {
+            eprintln!("no pages, skipped");
+            return;
+        };
+        let rest = cam(&store, 100.0);
+        let mut planner = Planner::new(Arc::new(store), 9);
+        let mut plans = 0;
+        for n in 0..60 {
+            let (jx, jy) = stw_render_core::taau::taa_jitter(n);
+            let k = 1.0 / rest.px_per_rad();
+            let mut c = rest;
+            c.rot = c.rot * DQuat::from_rotation_y(-jx * k) * DQuat::from_rotation_x(-jy * k);
+            plans += planner.update(&c, &SelectParams::default()).is_some() as u32;
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(plans, 1);
+    }
+
+    /// 1000 mph straight down from 100 m: 30 frames on is under the ground, and the plan
+    /// still holds the finest page under the eye.
+    #[test]
+    fn a_descent_plans_for_a_point_above_the_ground() {
+        let Ok(store) = PageStore::open(&PageStore::default_dir()) else {
+            eprintln!("no pages, skipped");
+            return;
+        };
+        let now = cam(&store, 100.0);
+        let (lat, lon, _) = ecef_to_geodetic(now.pos);
+        let up = normal_from_geodetic(lat, lon);
+        let north = (DVec3::Z - up * up.z).normalize();
+        let down = |pos| CameraState::look_to(pos, -up, north, 1.0, UVec2::new(1920, 1080), 0.1);
+        let k = normal_to_key(up, 32).0;
+        let finest = store.deepest(k.face, k.i as u64, k.j as u64, 32).unwrap();
+        let has = |pos| {
+            let mut out = Vec::new();
+            wanted_pages(&store, &down(pos), &SelectParams::default(), 9, PLAN_CAP, &mut out);
+            out.iter().any(|w| w.key == finest)
+        };
+        let buried = now.pos - up * 4.5 * 30.0;
+        assert!(!has(buried), "the case this guards against");
+        assert!(has(above_ground(&store, now.pos, buried)));
     }
 }
