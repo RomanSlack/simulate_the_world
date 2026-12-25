@@ -37,7 +37,7 @@ Inside the plant passes. Costs in the log.
 
 | Metric | Scene | Target | Current |
 |---|---|---|---|
-| Shimmer against a supersampled reference | `wind/tools/clip.sh` meadow | lower with `vis.motion` than without | 9.30 with, 10.36 without (error 11.43, 12.64) |
+| Shimmer against a reference of six averaged runs | `wind/tools/clip.sh` cottonwood, fov 8, wind 5,-3, 1 s | lower with `vis.motion` than without | 12.5 with, 13.3 without (error 14.4, 15.4). Meadow: 4.5, 4.8 (error 6.9, 7.0) |
 | Sway frequency of a 20 m stem | equation | 0.2 to 0.3 Hz | 0.21 to 0.27 |
 | Root displacement | equation | 0 | 0 |
 | Closed form against the integrated oscillator, rms | `tools/oscillator_check.py`, 5 plants at 2, 5, 10 m/s | within 10% | within 4% |
@@ -49,7 +49,6 @@ Inside the plant passes. Costs in the log.
 - Shrub crowns do not write `vis.motion`.
 - With `STW_PLANT_OSC` the first swing after a gust has the right size but a hashed phase, and the dampings and frequencies of limbs, shrubs and grass are chosen, not measured.
 - Grass in wind is still softer than calm grass, with motion vectors too: thin translucent blades cross and one pixel holds one vector.
-- The far wisps ignore the terrain shelter that blades use.
 
 ## Log
 

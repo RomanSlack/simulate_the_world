@@ -844,7 +844,8 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float lean = stalk ? .05 + .50 * hashf(k.z) : .42;
     // The same wind as the blades it stands for, as a tilt of the whole wisp.
     bool osc = plant_osc(fr.wind_field);
-    float4 felt = osc ? osc_air(fr.wind_field, c.pos.xyz, GRASS_HZ) : wind_pair(fr.wind_field, c.pos.xyz, .12);
+    float shelter = wind_fraction(c.pos.xyz);
+    float4 felt = (osc ? osc_air(fr.wind_field, c.pos.xyz, GRASS_HZ) : wind_pair(fr.wind_field, c.pos.xyz, .12)) * shelter;
     if (osc)
     {
         float size = ring_size(fr.wind_field, GRASS_HZ, GRASS_DAMP);
@@ -866,7 +867,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float3 p = pc + across * (.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.motion = object_motion(fr.view_proj, p, p + (was - axis) * (len * t));
-    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz));
+    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
     o.rel = pc;
     o.n = normalize(cross(axis, across));
     o.t = axis;
@@ -1167,7 +1168,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         else
         {
             float beat = wind_beat(fr.wind_field, f, 1.6 + 1.5*r5, r3).x;
-            gusts[f] = (ea * air.x + no * air.y) * (.69 / (7. + speed) * (1. + .17*beat));
+            gusts[f] = (ea * air.x + no * air.y) * (.69 / (7. + speed) * (1. + min(.03*speed, .3)*beat));
         }
     }
     float give = (culm ? 1.3 : 0.8) * (1.0 - .7 * held);

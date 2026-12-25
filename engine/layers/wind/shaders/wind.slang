@@ -120,8 +120,8 @@ float2 wind_velocity(float4 w[WIND_ROWS], float3 p, uint prev, float lag)
     n += wind_eddy(wind_lattice(w, prev, 2u, at.z), d, 2u) * amp.z;
     n *= at.w;
     // Gusts are sharper than lulls (positive skew inside canopies), mean about 1.
-    float gust = 0.95 * exp(1.35 * n.x) * wind_exposure(w, p);
-    return mean * gust + float2(-mean.y, mean.x) * (0.6 * n.y);
+    float gust = 0.95 * exp(1.35 * n.x);
+    return (mean * gust + float2(-mean.y, mean.x) * (0.6 * n.y)) * wind_exposure(w, p);
 }
 
 // Wind of this frame (xy) and the last (zw) at about the price of one, with each eddy size at its
@@ -137,11 +137,18 @@ float4 wind_pair_past(float4 w[WIND_ROWS], float3 p, float3 amp, float3 ago)
     float2 d = at.xy;
     float2 dir = mean / speed;
     float2 e[3];
+    float most = 0.0;
     [unroll] for (uint k = 0u; k < 3u; k++)
     {
         e[k] = (w[5u + k].zw - w[2u + k].zw) + (w[5u + k].xy - w[2u + k].xy);
-        e[k] = max(abs(e[k].x), abs(e[k].y)) < 0.5 ? e[k] : float2(0.0, 0.0);
+        most = max(most, max(abs(e[k].x), abs(e[k].y)));
     }
+    // The hashes of one cell serve both frames, so the noise is extrapolated past its border:
+    // good to a quarter of a cell, wild beyond.
+    float near_by = most < 0.25 ? 1.0 : 0.0;
+    e[0] *= near_by;
+    e[1] *= near_by;
+    e[2] *= near_by;
     // The steps of wind_velocity, for both frames.
     float2 side = float2(-dir.y, dir.x) * 30.0;
     float4 l0 = wind_lattice(w, 0u, 0u, at.z);
@@ -154,9 +161,9 @@ float4 wind_pair_past(float4 w[WIND_ROWS], float3 p, float3 amp, float3 ago)
     n += wind_eddy2(wind_lattice(w, 0u, 1u, at.z), d + dir * (past.y - past.x - 37.0 * a.x), e[1] + drift * (37.0 * WIND_INV_CELL.y), 1u) * amp.y;
     n += wind_eddy2(wind_lattice(w, 0u, 2u, at.z), d + dir * (past.z - past.x), e[2], 2u) * amp.z;
     n *= at.w;
-    float2 gust = 0.95 * exp(1.35 * n.xz) * wind_exposure(w, p);
+    float2 gust = 0.95 * exp(1.35 * n.xz);
     float2 across = float2(-mean.y, mean.x) * 0.6;
-    return float4(mean * gust.x + across * n.y, mean * gust.y + across * n.w);
+    return float4(mean * gust.x + across * n.y, mean * gust.y + across * n.w) * wind_exposure(w, p);
 }
 
 // `wind_velocity` of this frame (xy) and the last (zw).
