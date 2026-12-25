@@ -34,7 +34,8 @@ fn headless_reference_device_has_required_features() {
 
 #[test]
 fn headless_software_device() {
-    if !std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") && skip_gpu() {
+    let software = std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1");
+    if !software && skip_gpu() {
         return;
     }
     let gpu = GpuContext::new(&ContextDesc::software()).expect("software adapter (llvmpipe)");
