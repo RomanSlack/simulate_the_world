@@ -125,7 +125,7 @@ struct RbOut
 
 // q: joint-frame lattice point; bend: slow displacement (m); n surface normal, e to the eye, s to the sun, all joint frame
 // steep: 0 on gentle ground, where rock breaks to slabs in the slope and not to boxes; turn: tilt of the faces from place to place
-RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 turn, float3 n, float3 e, float3 s, float fp, float busy, float steep, bool stone)
+RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 turn, float3 n, float3 e, float3 s, float fp, float busy, float steep)
 {
     int3 at = q.p + (1 << 20); // the anchor (the summit) lies in the middle of a tile
     int3 tile = at >> 21;
@@ -143,7 +143,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 turn, float3 n, float3 e,
         float w = saturate((S / fp - 1.2) / 1.8);
         // some faces stay whole at this size: large clean faces lie beside broken ones
         bool whole = l > 0u && rb_u(rb_hash(seed, 21u, l, 23u)) < 0.60 - 0.35 * busy;
-        bool draw = w > 0.0 && !whole && !(stone && l < 2u);
+        bool draw = w > 0.0 && !whole;
         float3 m0 = M[0], m1 = M[1], m2 = M[2];
         float3 c0 = cross(m1, m2), c1 = cross(m2, m0), c2 = cross(m0, m1);
         float id = 1.0 / dot(m0, c0);
@@ -151,7 +151,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 turn, float3 n, float3 e,
         float3 a = float3(dot(nf, c0), dot(nf, c1), dot(nf, c2));
         float sn = dot(nf, s);
         float far = 1.0;
-        if (w < 1.0 && !mean_done && sn > 0.05 && !stone)
+        if (w < 1.0 && !mean_done && sn > 0.05)
         {
             far = rb_mean_light(a, M, e, s, sn);
             mean_done = true;
