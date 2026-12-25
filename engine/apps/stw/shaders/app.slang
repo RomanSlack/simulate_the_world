@@ -366,9 +366,14 @@ float root_sky(float3 p, out float litter)
     return access;
 }
 
+// Set where the pixel's depth quad spans two surfaces: beside a blade, or on the skyline, where a
+// sky neighbour lies so far off that the quad normal's length overflows and the normal becomes 0.
+// light.sky_vis is traced from that normal: 0 on the skyline, anything beside a blade.
+static bool quad_split = false;
+
 float3 sky_term_factor(int2 px, float nu, float3 rho)
 {
-    if (rp.micro.z < 0.5)
+    if (rp.micro.z < 0.5 || quad_split)
         return float3(1.0, 1.0, 1.0);
     float4 sv = sky_vis.Load(int3(px, 0));
     float v = sv.z;
@@ -421,6 +426,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 wp = mul(rp.inv_view_proj, float4(ndc, max(depth, 1e-30), 1.0));
     float3 p = wp.xyz / wp.w;
     float footprint = max(length(ddx(p)), length(ddy(p)));
+    float3 ray = normalize(wp.xyz); // same at every depth (infinite projection), so finite in the sky
+    float ray_step = max(length(ddx(ray)), length(ddy(ray)));
     float3 n = cross(ddx(p), ddy(p));
     float3 n_dd = n; // the depth-derivative normal (n is normalised in place below)
     if (depth <= 0.0)
@@ -435,6 +442,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (!by_blade && gb.a > 0.0)
         by_blade = max(max(grass_surface.Load(int3(px + int2(1, 0), 0)).r, grass_surface.Load(int3(px - int2(1, 0), 0)).r),
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
+    quad_split = by_blade || !(length(n_dd) < 1e18);
+    if (quad_split) // the quad's extent is the gap between the surfaces: take the ground's own
+        footprint = length(p) * ray_step / max(abs(dot(shading_normal(px, ray), ray)), .1);
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
@@ -946,7 +956,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
         rock_m *= 1.0 - talus;
         f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * skf) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
-        stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
+        // n means nothing where the quad spans two surfaces (skyline: 0, so crowns came out twice as bright)
+        if (!quad_split)
+            stand_k = lerp(1.0, clamp(num / max(num_n, 1e-6), 0.5, 2.0), smoothstep(.3, .7, dot(n, ns)));
         if (grass_cov > 0.0)
         {
             // The depth quad can span a needle and the meadow behind it.
