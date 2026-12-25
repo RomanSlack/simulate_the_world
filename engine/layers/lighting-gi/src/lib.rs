@@ -47,6 +47,14 @@ pub mod spirv {
         &[("test_probe", TEST_PROBE), ("horizon", HORIZON), ("sun_cascade", SUN_CASCADE), ("sun_vis", SUN_VIS), ("local_light", LOCAL_LIGHT)];
 }
 
+/// The built-in SPIR-V of `name`, or `$STW_LIGHT_SPV/<name>.spv` (A/B of shader versions in one binary).
+fn spv(name: &str, built_in: &'static [u8]) -> std::borrow::Cow<'static, [u8]> {
+    match std::env::var_os("STW_LIGHT_SPV") {
+        Some(dir) => std::fs::read(std::path::Path::new(&dir).join(name).with_extension("spv")).expect("STW_LIGHT_SPV").into(),
+        None => built_in.into(),
+    }
+}
+
 /// Contract resource names (spec "Outputs"). Formats are part of the contract.
 pub mod resources {
     use stw_render_core::ResourceId;

@@ -48,7 +48,7 @@ pub struct LocalLight {
 impl LocalLight {
     pub fn new(gpu: &GpuContext, normal: ResourceId, w: u32, h: u32) -> Self {
         let device = &gpu.device;
-        let m = gpu.shader_module(PASS_NAME, crate::spirv::LOCAL_LIGHT);
+        let m = gpu.shader_module(PASS_NAME, &crate::spv("local_light", crate::spirv::LOCAL_LIGHT));
         let pipeline = |fs: &str, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
