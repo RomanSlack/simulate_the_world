@@ -23,8 +23,8 @@ const DIRS: [[f32; 2]; 8] = {
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
     [[1.0, 0.0], [D, D], [0.0, 1.0], [-D, D], [-1.0, 0.0], [-D, -D], [0.0, -1.0], [D, -D]]
 };
-/// RMS of the hummock octaves, m, for cells of 25.6, 12.8, 6.4 and 3.2 m on the test plane, before age.
-const HUMMOCKS: [f32; 4] = [1.05, 0.55, 0.30, 0.17];
+/// Height of the hummock octaves, m, for cells of 51 and 26 (the first), 13, 6.4 and 3.2 m on the test plane, before age.
+const HUMMOCKS: [f32; 4] = [8.5, 0.8, 0.22, 0.13];
 
 fn step(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -105,12 +105,13 @@ fn bodies(s: &Site, mut each: impl FnMut(Body)) {
 }
 
 /// One octave of gradient noise, about -1 to 1. Its grid is turned by the 3-4-5 triangle in whole
-/// numbers, so no octave lines up with the cells, the pages or the next octave.
-fn noise(s: &Site, seed: [u32; 4], shift: u32, turn: bool) -> f32 {
+/// numbers, so no octave lines up with the cells, the pages or the next octave. `bend` shifts the place
+/// by parts of a cell: straight creases along the grid's diagonals were plain to see without it.
+fn noise(s: &Site, seed: [u32; 4], shift: u32, turn: bool, bend: [f32; 2]) -> f32 {
     let (i, j) = (i64::from(s.i), i64::from(s.j));
     let (p, q) = if turn { (3 * i + 4 * j, 3 * j - 4 * i + (4 << 32)) } else { (4 * i + 3 * j, 4 * j - 3 * i + (4 << 32)) };
-    let (p, q) = (p + 0x35_1c67, q + 0x1a_b923);
     let one = 1i64 << shift;
+    let (p, q) = (p + 0x35_1c67 + (bend[0] * one as f32) as i64, q + 0x1a_b923 + (bend[1] * one as f32) as i64);
     let (ci, cj) = ((p >> shift) as u32, (q >> shift) as u32);
     let (u, v) = ((p & (one - 1)) as f32 / one as f32, (q & (one - 1)) as f32 / one as f32);
     let at = |a: u32, b: u32| {
@@ -139,7 +140,14 @@ fn raw_at(s: &Site, seed: [u32; 4], half: f32) -> f32 {
     let mut n: Option<[f32; 5]> = None;
     let mut h = 0.0;
     bodies(s, |c| {
-        let [far, n @ ..] = *n.get_or_insert_with(|| std::array::from_fn(|k| noise(s, seed, 17 - k as u32, k % 2 == 0)));
+        let [far, n @ ..] = *n.get_or_insert_with(|| {
+            // Each octave is bent by the one above it.
+            let mut up = noise(s, seed, 18, false, [0.0; 2]);
+            std::array::from_fn(|k| {
+                up = noise(s, seed, 17 - k as u32, k % 2 == 0, [0.55 * up, -0.4 * up]);
+                up
+            })
+        });
         let small = c.a < 28.0;
         // The noise bends the whole body, so its outline, blocks and ridges are lobed together.
         let bend = if small { [1.2 * n[2], 2.0 * n[1]] } else { [13.0 * far + 2.0 * n[1], 6.0 * n[0] - 9.0 * far] };
@@ -173,11 +181,14 @@ fn raw_at(s: &Site, seed: [u32; 4], half: f32) -> f32 {
         if small {
             z += inside * (0.10 * n[2] + 0.09 * n[3]);
         } else {
-            let e = 0.03 + 0.05 * c.soft;
-            let round = |v: f32| (v * v + e * e).sqrt() - e - 0.22;
-            z += inside * (HUMMOCKS[0] * lacks(38.0, half) * (0.5 * n[0] + 1.1 * round(n[0]))
-                + HUMMOCKS[1] * lacks(19.0, half) * (0.5 * n[1] + 1.1 * round(n[1]))
-                + HUMMOCKS[2] * lacks(9.6, half) * n[2] + HUMMOCKS[3] * lacks(4.8, half) * n[3]);
+            // Creases stay between the large ones; the small ones come in patches, as in the lidar.
+            let e = 0.015 + 0.02 * c.soft;
+            let round = |v: f32| (v * v + e * e).sqrt() - 0.24;
+            let patch = 0.3 + 0.9 * step(-0.15, 0.3, far);
+            z += inside * (HUMMOCKS[0] * (lacks(76.0, half) * (0.8 * far + 0.7 * round(far)) + 0.45 * lacks(38.0, half) * (0.8 * n[0] + 0.7 * round(n[0])))
+                + patch * (HUMMOCKS[1] * lacks(19.0, half) * (0.8 * n[1] + 0.7 * round(n[1]))
+                    + HUMMOCKS[2] * lacks(9.6, half) * n[2])
+                + HUMMOCKS[3] * lacks(4.8, half) * n[3]);
         }
         h += c.show * c.fresh * z * (1.0 - step(1.1, 1.33, r));
     });
@@ -349,17 +360,17 @@ mod tests {
         assert!(rms(3.0) < 0.15 * rms(80.0));
     }
 
-    /// `LANDSLIDES_OUT=dir`: writes raw f32 grids (384 x 384, 1 m, one per direction) for a hillshade, and times a call.
+    /// `LANDSLIDES_OUT=dir`: writes raw f32 grids (320 x 320, 1 m, one per direction) for a hillshade, and times a call.
     #[test]
     fn pictures() {
         let Ok(dir) = std::env::var("LANDSLIDES_OUT") else { return };
+        let v = slides(60);
         for (k, d) in DIRS.into_iter().enumerate() {
             // The freshest of the first few that fall this way.
-            let v = slides(60);
             let &(m, _, a, b, fresh) = v.iter().filter(|b| b.1 == d).max_by(|a, b| a.4.total_cmp(&b.4)).unwrap();
             let t = std::time::Instant::now();
-            let h = grid(m, 384, 1.0, d, 0.36, |s| raw(s, SEED));
-            println!("picture {k}: half length {a:.0} width {b:.0} fresh {fresh:.2}, {:.0} ns a call", t.elapsed().as_nanos() as f64 / 147_456.0);
+            let h = grid(m, 320, 1.0, d, 0.36, |s| raw(s, SEED));
+            println!("picture {k}: half length {a:.0} width {b:.0} fresh {fresh:.2}, {:.0} ns a call", t.elapsed().as_nanos() as f64 / 102_400.0);
             std::fs::write(format!("{dir}/gen{k}.f32"), h.iter().flat_map(|z| z.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
         }
         let t = std::time::Instant::now();
