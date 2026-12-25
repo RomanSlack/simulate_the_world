@@ -16,6 +16,7 @@ mod context;
 mod graph;
 mod timer;
 
+pub mod memory;
 pub mod cull;
 pub mod ladder;
 pub mod scene;
