@@ -1,5 +1,5 @@
 #!/bin/bash
-# conifer-a pose set: bash set.sh OUT WARM names...
+# Conifer review poses: tools/remote layers/trees-conifer/tools/map_shots.sh OUT WARM vv014 air draw mid owner vv001
 set -uo pipefail
 OUT=$(realpath -m "$1"); WARM=$2; shift 2; mkdir -p "$OUT"
 BIN=$CARGO_TARGET_DIR/release/stw

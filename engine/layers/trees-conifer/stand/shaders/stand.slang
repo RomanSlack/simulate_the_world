@@ -930,7 +930,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Boughs: lit tips over shaded undersides, uneven from tier to tier.
                     uint3 hs = pcg3d(uint3(c.w.y, uint(c.t * 24.0), 5u));
                     float3 jt = float3(hs >> 8u) / 16777216.0 - 0.5;
-                    float3 nc = normalize(c.n + 0.7 * jt + float3(0.0, 0.0, 0.5 * c.inside));
+                    float3 nc = normalize(c.n + 0.4 * jt + float3(0.0, 0.0, 0.9 * c.inside - 0.35));
                     float ndc = dot(nc, le);
                     uint kind = c.w.y >> 29u;
                     float value = 0.72 + 0.08 * float((c.w.y >> 26u) & 7u);

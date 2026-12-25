@@ -30,7 +30,7 @@ pub const TREE_LEVEL: u32 = 21;
 const SH: u32 = 32 - TREE_LEVEL;
 /// Cells per side of the map (about 11 km) and of its skip blocks.
 pub const MAP_N: usize = 2560;
-pub const BLOCK: usize = 8;
+pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
 /// Tree cover inside a fully stocked band.
@@ -38,7 +38,7 @@ const BAND_COVER: f32 = 0.60;
 /// Share of the cells of a fully stocked band that hold a tree.
 const BAND_FILL: f32 = 0.94;
 /// Tallest tree the map stores (m).
-pub const MAX_TREE_M: f32 = 31.0;
+pub const MAX_TREE_M: f32 = 28.0;
 
 /// Terrain height (ellipsoidal, m) at finest cube units.
 pub type HeightKeyFn = Arc<dyn Fn(u8, u64, u64) -> f64 + Send + Sync>;
@@ -219,28 +219,7 @@ impl NearPlacement {
         let rock = self.rock.as_ref().and_then(|r| r(face as u32, fi, fj));
         let (x, y) = (c[0] as i64, c[1] as i64);
         let ground = g.at(x, y);
-        // The cover this cell should carry.
         let normal = finest_to_normal(face, centre(ci), centre(cj));
-        let on_rock = rock.is_some_and(|r| r.on_rock);
-        let cover = if let Some(r) = rock.filter(|r| r.on_rock) {
-            r.cover.unwrap_or(0.55 * (1.0 - r.f))
-        } else if needle {
-            if row(2)[3] > 0.5 {
-                let mut t = [0.0f32; COVER_TABLE_N];
-                for (k, v) in t.iter_mut().enumerate() {
-                    *v = row(3 + k / 4)[k % 4];
-                }
-                (self.albedo)(normal).map_or(0.0, |a| pixel_cover(a, &t))
-            } else {
-                row(0)[3]
-            }
-        } else {
-            // Stragglers of the mixed-conifer belt in the oak, maple and aspen below and beside it.
-            0.05 * smoothstep(1_650.0, 1_900.0, ground) * (1.0 - smoothstep(2_900.0, 3_200.0, ground))
-        };
-        if cover < 0.01 {
-            return None;
-        }
         // Ground terms.
         let near = grad(0.5 * (g.at(x + 1, y) - g.at(x - 1, y)), 0.5 * (g.at(x, y + 1) - g.at(x, y - 1)));
         let far = grad((g.at(x + 7, y) - g.at(x - 7, y)) / 14.0, (g.at(x, y + 7) - g.at(x, y - 7)) / 14.0);
@@ -252,26 +231,56 @@ impl NearPlacement {
         // North-facing ground (rises to the south) is moister.
         let shade = (-far.y).clamp(-1.0, 1.0);
         let steep = ((slope - 50.0) / 7.0).clamp(0.0, 3.0);
+        // The cover this cell should carry.
+        let on_rock = rock.is_some_and(|r| r.on_rock);
+        let cover = if let Some(r) = rock.filter(|r| r.on_rock) {
+            r.cover.unwrap_or(0.55 * (1.0 - r.f))
+        } else if needle {
+            let june = if row(2)[3] > 0.5 {
+                let mut t = [0.0f32; COVER_TABLE_N];
+                for (k, v) in t.iter_mut().enumerate() {
+                    *v = row(3 + k / 4)[k % 4];
+                }
+                (self.albedo)(normal).map_or(0.0, |a| pixel_cover(a, &t))
+            } else {
+                row(0)[3]
+            };
+            // Low on the mountain the June cover is mostly oak and maple; the conifers keep to
+            // the draws and shaded slopes and close in with height.
+            june * smoothstep(1_750.0, 2_450.0, ground + 260.0 * shade + 200.0 * conc(24, 9.0)).max(0.12)
+        } else {
+            // Stragglers of the mixed-conifer belt in the oak, maple and aspen below and beside it.
+            0.05 * smoothstep(1_650.0, 1_900.0, ground) * (1.0 - smoothstep(2_900.0, 3_200.0, ground))
+        };
+        if cover < 0.01 {
+            return None;
+        }
         let (la, lo) = geodetic_from_normal(normal);
         let noise = self.noise(geodetic_to_ecef(la, lo, ground as f64));
         let suit = (0.8 * conc(7, 2.5) + 0.7 * conc(24, 9.0) + 0.35 * conc(2, 0.5) + 0.45 * ledge + 0.45 * pocket + 0.4 * shade + 0.75 * noise[0]) / 1.35 - steep;
         let cut = phi_inv(1.0 - (cover / BAND_COVER).min(0.97));
-        if unit(h[2]) >= smoothstep(cut - 0.3, cut + 0.3, suit) {
+        // Cracks and pockets of the bare face between the bands: single small trees.
+        let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.55;
+        let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
+        if !banded && !(rooted && unit(h[2]) < 0.22) {
             return None;
         }
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
-        // mixed ages everywhere.
-        let vigour = smoothstep(-0.2, 1.4, suit - cut);
-        let site = if on_rock { 0.8 } else { 1.0 };
-        let tall = (if group > 0.5 { 23.0 } else { 27.0 }) * site * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
-        let height_m = (tall * (0.42 + 0.58 * vigour) * (0.38 + 0.80 * unit(h2[2]).powf(0.75))).clamp(2.0, MAX_TREE_M);
+        // mixed ages everywhere, a few old trees standing over the rest.
+        let vigour = if banded { smoothstep(-0.2, 1.5, suit - cut) } else { 0.0 };
+        let site = if on_rock { 0.75 } else { 1.0 };
+        let tall = (if group > 0.5 { 18.0 } else { 20.0 }) * site * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
+        let u = unit(h2[2]);
+        let age = 0.30 + 0.62 * u + if u > 0.93 { 0.40 } else { 0.0 };
+        let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
         // Species: spruce-fir high up, Douglas fir and white fir below, in patches.
         let high = if needle { group > 0.5 } else { ground > 2_700.0 };
         let second = 0.5 + 0.22 * noise[1] > unit(h[1]);
         // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly.
         let dead = unit(h2[1].rotate_left(13)) < 0.035 + 0.22 * smoothstep(1.1, 1.9, noise[1]);
         let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
-        let variant = ((h[1] >> 3) % VARIANTS) as u8;
+        // broad, open-grown forms at the bands' edges, slim ones inside
+        let variant = (((h[1] >> 3) & 1) + if vigour < 0.45 && height_m < 15.0 { 2 } else { (h[1] >> 4) & 1 }) as u8;
         let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
         Some(MapTree {
             ci: c[0],

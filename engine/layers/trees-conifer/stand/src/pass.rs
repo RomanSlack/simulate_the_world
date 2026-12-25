@@ -193,7 +193,15 @@ pub const FORM_STRIDE: usize = 4 + COVER_TABLE_N / 4;
 /// instances draw a crown whose handover hash u is under f(d), f rising from 0 at the outer
 /// distance to 1 at the inner one; the stand draws the rest. `STW_CONIFER_HANDOVER=outer,inner`
 /// overrides (A/B and the mask measurement).
-pub const HANDOVER_M: [f64; 2] = [1_000.0, 800.0];
+///
+/// Nearer than ADR 0026's 1000 to 800 m since ADR 0090: the traced spires keep a crisp crown
+/// where the instances' far cards blur into round tops.
+pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
+
+/// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
+/// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
+/// the June mean holds the maple and oak among them).
+const NEEDLE_LIT: [f32; 3] = [0.70, 0.56, 0.60];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -469,9 +477,9 @@ impl Stand {
             u.map_axes[0][3] = m.h0 as f32;
             u.map_i[..6].copy_from_slice(&m.cell_i);
             u.map_j[..6].copy_from_slice(&m.cell_j);
-            u.map_rho = [self.needle_rho[0], self.needle_rho[1], self.needle_rho[2], 0.0];
+            u.map_rho = [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEEDLE_LIT[2], 0.0];
             let tau = crown_transmittance(&crate::MIXED_CONIFER);
-            u.map_tau = [tau[0], tau[1], tau[2], 0.0];
+            u.map_tau = [tau[0] * NEEDLE_LIT[0], tau[1] * NEEDLE_LIT[1], tau[2] * NEEDLE_LIT[2], 0.0];
         }
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;

@@ -5,8 +5,8 @@
 // Included by stand.slang after its bindings. No `continue` or `break` in loops.
 
 static const int MAP_N = 2560;    // src/map.rs MAP_N, BLOCK
-static const int MAP_BLOCK = 8;
-static const float MAX_REACH_M = 170.0; // farthest a tree is looked for along a ray (m)
+static const int MAP_BLOCK = 4;
+static const float MAX_REACH_M = 130.0; // farthest a tree is looked for along a ray (m)
 static const float CROWN_BASE[4] = { 0.26, 0.17, 0.11, 0.05 }; // near.rs crown_dims
 
 struct MapPoint
@@ -90,19 +90,19 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
     bool done = false;
     for (int it = 0; it < 72 && left > 0 && !done; it++)
     {
-        int kb = k >> 3;
-        int last = st > 0 ? min(kb * 8 + 7, kend) : max(kb * 8, kend);
+        int kb = k >> 2;
+        int last = st > 0 ? min(kb * 4 + 3, kend) : max(kb * 4, kend);
         bool skip = false;
         if (kb != okb)
         {
             float sa = (float(k) + 0.5 - L.x) / D.x, sb = (float(last) + 0.5 - L.x) / D.x;
             float ma = L.y + D.y * sa, mb = L.y + D.y * sb;
-            int r0 = int(floor(min(ma, mb) - 1.5)) >> 3, r1 = int(floor(max(ma, mb) + 1.5)) >> 3;
+            int r0 = int(floor(min(ma, mb) - 1.0)) >> 2, r1 = int(floor(max(ma, mb) + 1.0)) >> 2;
             float top = -1e9;
             for (int q = 0; q < 3; q++)
                 if (r0 + q <= r1)
                     top = max(top, block_top(swap ? int2(r0 + q, kb) : int2(kb, r0 + q)));
-            float low = h0 + min(g * sa, g * sb) - 8.0 * abs(g);
+            float low = h0 + min(g * sa, g * sb) - 4.0 * abs(g);
             skip = top < low;
             okb = kb;
         }
@@ -114,8 +114,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
         else
         {
             float sm = (float(k) + 0.5 - L.x) / D.x;
-            int c0 = int(floor(L.y + D.y * sm - 1.5));
-            for (int q = 0; q < 4; q++)
+            int c0 = int(floor(L.y + D.y * sm - 1.0));
+            for (int q = 0; q < 3; q++)
             {
                 int2 c = swap ? int2(c0 + q, k) : int2(k, c0 + q);
                 uint2 w = tree_word(c);
@@ -141,13 +141,15 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                             float td = saturate((length(m.enu + float3(x, zb - m.h)) - F.hand.x) / (F.hand.y - F.hand.x));
                             drawn = (float((w.y >> 16u) & 255u) + 0.5) / 256.0 >= td * td * (3.0 - 2.0 * td);
                         }
-                        // Tiers: whorls about 1.1 m apart, each narrow above and wide at its
-                        // drooping tips, uneven around the stem, one side of some missing.
+                        // Boughs: each narrow above and wide at its drooping tip, uneven in
+                        // length, the two sides out of step, some missing.
                         float res = 1.0 - smoothstep(0.35, 1.1, foot);
-                        float down = Z / 1.1 + float(var) * 0.37;
+                        float gap = clamp(0.075 * H, 0.45, 1.3);
+                        float down = Z / gap + float((w.y >> (b > 0.0 ? 2u : 9u)) & 31u) / 32.0;
                         float tier = frac(down);
                         uint3 hs = pcg3d(uint3(w.y, uint(int(floor(down)) + 64), b > 0.0 ? 1u : 0u));
-                        float ragged = 0.62 + 0.38 * tier + 0.34 * (float(hs.x >> 8u) / 16777216.0 - 0.5);
+                        float len = float(hs.x >> 8u) / 16777216.0;
+                        float ragged = (0.55 + 0.45 * tier) * (0.60 + 0.62 * sqrt(len));
                         float rs = ra * lerp(0.84, ragged, res);
                         bool dead = (w.y >> 29u) == 4u;
                         if (dead)
@@ -171,7 +173,14 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                                 r.s = s;
                                 r.t = t;
                                 r.n = float3(rad / rl, kk);
-                                r.inside = lerp(0.6, tier, res);
+                                // Boughs over the crown's face, seven around, each at its own height.
+                                float az = atan2(rad.y, rad.x) * (3.5 / PI) + 3.5;
+                                float bin = floor(az);
+                                uint3 hb = pcg3d(uint3(w.y, uint(int(bin) + 8), 3u));
+                                float fall = (1.0 - t) * H / gap + float(hb.x >> 8u) / 16777216.0 + 0.5 * abs(frac(az) - 0.5);
+                                float side = (frac(az) - 0.5) * 1.6;
+                                r.inside = lerp(0.6, frac(fall), res);
+                                r.n.xy += res * side * float2(-r.n.y, r.n.x);
                                 r.w = w;
                             }
                         }

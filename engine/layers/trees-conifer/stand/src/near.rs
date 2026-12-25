@@ -286,7 +286,7 @@ pub fn form_height(f: &Form) -> f32 {
 /// backlit (270) together (log-mean ratio near 1 in green and blue; red barely responds, as
 /// red radiance there is mostly ground and bark). Shoot needles then come out at green 0.070,
 /// red 0.045. `STW_NEEDLE_SCALE=r,g,b` overrides for calibration renders.
-pub const NEEDLE_CALIB: [f32; 3] = [1.3, 0.72, 0.85];
+pub const NEEDLE_CALIB: [f32; 3] = [0.92, 0.42, 0.52];
 
 fn needle_calib() -> [f32; 3] {
     std::env::var("STW_NEEDLE_SCALE")
