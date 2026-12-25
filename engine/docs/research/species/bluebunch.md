@@ -108,7 +108,7 @@ float tuft_foot_rel(uint seed) { uint r = seed >> 16; uint i = r >> 12; return l
 // blade_vertex: rad = S.shape.w * f * sqrt(r2);                                 instead of S.shape.w * sqrt(r2) * hs
 //   and use the same scaled counts where S.count.x and S.count.y set the widening.
 ```
-   Beyond 3 times the mean count a tuft would be drawn with 128 blades several times too wide, so the cap stays. The table is PSSP6's; POSE's differs by under 5 % up to the 15th step.
+   Beyond 3 times the mean count a tuft would be drawn with 128 blades several times too wide, so the cap stays. The table is PSSP6's. POSE's smallest tufts are up to 15 % smaller against its mean, from the ninth step on the two agree within 7 %; one table is enough for a first picture.
 
 ## Sources
 
