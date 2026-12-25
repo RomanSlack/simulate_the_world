@@ -237,10 +237,11 @@ impl NearPlacement {
             .collect();
         sites.sort_by_key(|v| (-v.0, v.1, v.2));
         let mut used: Vec<(u32, u32)> = Vec::with_capacity(64);
-        // What the canopy the lidar saw does not use up goes to small trees in the cracks of the rock,
+        // Bare rock takes trees in cracks and on ledges first. What is left over goes anywhere, or in blocks
+        // the lidar measured to small trees in cracks,
         // which it misses.
-        let line = sites.iter().map(|&v| (false, v)).chain(sites.iter().filter(|_| measured).map(|&v| (true, v)));
-        for (cracks, (_, a, b, h)) in line {
+        let line = sites.iter().map(|&v| (false, v)).chain(sites.iter().map(|&v| (true, v)));
+        for (rest, (_, a, b, h)) in line {
             if left <= 0 {
                 return;
             }
@@ -249,8 +250,9 @@ impl NearPlacement {
             let abs = |(x, y): (i32, i32)| (a.wrapping_add_signed(x), b.wrapping_add_signed(y));
             let may = |v: &Cell| {
                 // An opening the lidar saw stays open, but for the cracks.
+                let rooted = !v.site.on_rock || v.top > 3.0 || v.site.hold > 0.45 || rest;
                 let seen = v.top == 0.0 || v.cover >= 24;
-                (seen || cracks && v.site.on_rock && v.site.hold > 0.25) && v.site.steep <= if v.site.hold > 0.2 { 3.0 } else { 1.8 }
+                (seen && rooted || rest && v.site.on_rock && v.site.hold > 0.25) && v.site.steep <= if v.site.hold > 0.2 { 3.0 } else { 1.8 }
             };
             let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| may(v) && !used.contains(&c)).copied();
             // The first tree of the four: the lidar's tallest, else by hash.
@@ -269,6 +271,10 @@ impl NearPlacement {
             let size = ((2.0 + 9.0 * cover) * (0.6 * normal(g[2])).exp2()).round().clamp(1.0, 16.0) as usize;
             let size = if real { size.max(4) } else if tallest < 6.0 { size.min(5) } else { size };
             let lone = if real { core.iter().filter(|&&c| free(abs(c), &used).is_some_and(|v| v.top > 3.0)).count() < 2 } else { size < 3 };
+            // The drawn rock has its own cracks: a single tree on a rib of it moves to one of them.
+            if real && lone && site.on_rock && site.hold < 0.0 {
+                continue;
+            }
             // Crowns a little into each other: the pull towards the corner, in cells.
             let r0 = crown_dims(&CONIFERS[0], 1, tallest).0;
             let pull = (1.1 * r0 / cell_m).clamp(0.3, 0.85);
