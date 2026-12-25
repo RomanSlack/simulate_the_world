@@ -30,9 +30,10 @@ if [ $MODE = shared ]; then
   # and fills the VRAM. Taken before the shared lock, so waiting never delays a timing run.
   # STW_GPU_SLOTS=0 skips the queue (the merging lead).
   slots=${STW_GPU_SLOTS:-8}
+  # STW_GPUQ=gpuq (pods, tools/pod): ask the fair queue for the one free slot when it is this job's turn.
   if [ "$slots" -gt 0 ]; then
     while :; do
-      for n in $(seq "$slots"); do
+      for n in $("${STW_GPUQ:-seq}" "$slots"); do
         exec 7>>"/tmp/stw-gpu.slot$n"
         flock -n 7 && break 2
       done

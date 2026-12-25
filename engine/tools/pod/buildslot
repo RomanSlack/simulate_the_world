@@ -1,0 +1,19 @@
+#!/bin/bash
+# buildslot CMD... : run CMD in one of N build slots of this pod, oldest first; waits at most 25 min (exit 75).
+# N in /root/buildslots (default 5). Lanes in /root/build.first (one grep -E pattern per line) do not wait.
+lane=$(pwd | sed -n 's#^.*/wt[^/]*/\([^/]*\).*#\1#p')
+[ -n "$lane" ] && echo "$lane" | grep -qxEf /root/build.first 2>/dev/null && exec nice -n 10 "$@"
+d=/tmp/buildslot; mkdir -p $d; t=$d/$(date +%s%N)-$$; : > "$t"; trap 'rm -f "$t"' EXIT
+end=$((SECONDS + 1500))
+while [ $SECONDS -lt $end ]; do
+  n=$(cat /root/buildslots 2>/dev/null || echo 5); ahead=0
+  for o in $d/*-*; do [ "$o" = "$t" ] && break; kill -0 "${o##*-}" 2>/dev/null && ahead=$((ahead + 1)); done
+  if [ $ahead -lt "$n" ]; then
+    for i in $(seq 1 "$n"); do
+      exec 9>$d/lock.$i
+      if flock -n 9; then rm -f "$t"; nice -n 10 "$@" 9>&-; exit $?; fi
+    done
+  fi
+  sleep 8
+done
+echo "buildslot: no slot within 25 min, $ahead jobs ahead" >&2; exit 75
