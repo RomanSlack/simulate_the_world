@@ -446,7 +446,6 @@ fn navy_limit() -> Option<f64> {
 }
 
 #[test]
-#[ignore = "bug: --wb scene corrects a low sun in full and more than triples the chroma of its shade; fix: camera-wb a079d3be (--wb-keep 0.7)"]
 fn low_sun_white_balance_does_not_make_shade_navy() {
     let Some(limit) = navy_limit() else { return };
     let app = include_str!("../../../apps/stw/src/engine.rs");

@@ -85,11 +85,12 @@ fn a_nan_pixel_stays_one_pixel() {
     assert!(dark <= 1, "{dark} dark pixels");
 }
 
-/// Points 3 and 4: neutral white balance by default, and the scoring camera is as it was.
+/// Points 3 and 4: white balance keeps 0.7 of the light (`partial_white_balance_ends_navy_shade` holds
+/// what that must do), and the scoring camera is as it was.
 #[test]
 fn defaults_are_the_stated_ones() {
     let app = include_str!("../../../apps/stw/src/engine.rs");
-    assert!(app.contains("wb_keep: 0.0,"));
+    assert!(app.contains("wb_keep: 0.7,"));
     let c = camera(L, CameraResponse::DorfDigitalMedian);
     let clean = c.with_photo_signature(&crate::PhotoCamera { full_well_iso100: c.full_well_iso100, read_noise_e: 0.0, ..crate::PhotoCamera::CLEAN });
     assert_eq!(c, clean);
