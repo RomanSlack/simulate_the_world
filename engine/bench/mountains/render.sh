@@ -23,7 +23,6 @@ add() { case "$given" in *" $1 "*) ;; *) D+=("$@") ;; esac; }
 add --materials analytic; add --trees; add --forest; add --rock; add --warm 400
 while read -r f val; do add "$f" "$val"; done <<< "$ARGS"
 ARGS=$(printf '%s\n' "$ARGS" | tr '\n' ' ')
-export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 mkdir -p "$OUT"
 tools/gpu-lock --shared timeout 300 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT" "${D[@]}" "$@" > "$OUT/log.txt" 2>&1 || { echo "render failed"; tail -5 "$OUT/log.txt"; exit 1; }
 echo "$V rendered: $ARGS $*"

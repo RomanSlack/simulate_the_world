@@ -39,4 +39,5 @@ wait
 for n in vv001 vv009 vv014 owner owner-ground owner-lowsun valley-trees olympus-air blanche snow; do
   [ -s "$OUT/$n.jpg" ] || { echo "missing: $n"; bad=1; }
 done
+grep -h '^stw: WARNING' "$OUT"/raw/*/log.txt | sort -u  # missing page sets: not the ground you meant to judge
 exit "${bad:-0}"
