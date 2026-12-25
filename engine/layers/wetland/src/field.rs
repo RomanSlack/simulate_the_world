@@ -131,10 +131,11 @@ impl WetField {
     pub fn build(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Self {
         let course = &r.natural.course;
         let key = |x: f64| (x / TILE_M).floor() as i32;
+        // How far wet ground reaches from the river. The lowest plain floods widely: the river's old delta.
+        let reach = |n: f64| 380.0 + 420.0 * step(17_000.0, 23_000.0, n);
         let mut tiles = std::collections::BTreeSet::new();
         for p in course.iter().step_by(12) {
-            // The lowest plain floods widely: the river's old delta.
-            let reach = 380.0 + 420.0 * step(17_000.0, 23_000.0, p.n);
+            let reach = reach(p.n);
             for j in key(p.n - reach)..=key(p.n + reach) {
                 for i in key(p.e - reach)..=key(p.e + reach) {
                     tiles.insert((i, j));
@@ -194,10 +195,8 @@ impl WetField {
                     })
                     .collect();
                 let mid = [e0 + 128.0, n0 + 128.0];
-                let oxbows: Vec<_> = loops.iter().filter(|o| {
-                    let c = o.pts[o.pts.len() / 2];
-                    (c.0 - mid[0]).abs().max((c.1 - mid[1]).abs()) < 480.0
-                }).collect();
+                // Every loop with a part this close: a long one reaches farther from its middle than a tile.
+                let oxbows: Vec<_> = loops.iter().filter(|o| o.pts.iter().any(|p| (p.0 - mid[0]).abs().max((p.1 - mid[1]).abs()) < 200.0)).collect();
                 let near_h = course.iter().step_by(8).min_by(|a, b| (a.e - mid[0]).hypot(a.n - mid[1]).total_cmp(&(b.e - mid[0]).hypot(b.n - mid[1]))).unwrap().h;
                 const G: usize = 11;
                 let g: Vec<f64> = (0..G * G).map(|k| ground(e0 + ((k % G) as f64 - 1.0) * GROUND_M, n0 + ((k / G) as f64 - 1.0) * GROUND_M)).collect();
@@ -208,13 +207,12 @@ impl WetField {
                     let at = |i: usize, j: usize| g[j * G + i];
                     (at(i, j) * (1.0 - f) + at(i + 1, j) * f) * (1.0 - h) + (at(i, j + 1) * (1.0 - f) + at(i + 1, j + 1) * f) * h
                 };
-                // Share of basins left toward the edge of the mapped corridor.
-                let reach = 380.0 + 420.0 * step(17_000.0, 23_000.0, mid[1]);
+                // Share of basins lost toward the edge of the mapped corridor. By the reach at the river, not at
+                // this tile, so that neighbouring tiles agree on it.
                 let edge: Vec<f64> = (0..G * G)
                     .map(|k| {
                         let (e, n) = (e0 + ((k % G) as f64 - 1.0) * GROUND_M, n0 + ((k / G) as f64 - 1.0) * GROUND_M);
-                        let d = course.iter().step_by(8).map(|c| (c.e - e).hypot(c.n - n)).fold(f64::MAX, f64::min);
-                        step(0.55 * reach, reach - 40.0, d)
+                        course.iter().step_by(8).map(|c| step(0.55 * reach(c.n), reach(c.n) - 40.0, (c.e - e).hypot(c.n - n))).fold(1.0, f64::min)
                     })
                     .collect();
                 // Basins need level ground: none on dykes, terrace risers and bluffs.
