@@ -95,6 +95,7 @@ OctaveSeed3 qz_seed(uint slot)
 }
 
 #include "quartzite.slang"
+#include "crust.slang"
 #include "rockface.slang"
 
 // A chipped edge between neighbouring cores in the rock volume. The gap in
@@ -216,7 +217,8 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
     float3 pf = floor(pr);
     i.q_streak.p = F.anchor_q.xyz + int3(pf);
     i.q_streak.sub = pr - pf;
-    float3 pd = (rel - 0.75 * dot(rel, F.up0.xyz) * F.up0.xyz) * 256.0; // vertical / 4: drips
+    float run = F.mat_on.z >= 2u ? 0.875 : 0.75;
+    float3 pd = (rel - run * dot(rel, F.up0.xyz) * F.up0.xyz) * 256.0; // vertical / 4: drips; / 8: water runs of the fractured face
     float3 df = floor(pd);
     i.q_drip.p = F.anchor_q.xyz + int3(df);
     i.q_drip.sub = pd - df;
@@ -243,7 +245,11 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0);
+        float damp = 0.0; // from terrain.drain_px once ADR 0104 lands: creek banks and hollows
+        float3 x = F.cam_ecef.xyz + p;
+        float s = x.z / length(x);
+        float high = smoothstep(2600.0, 3200.0, length(x) - 6378137.0 * (1.0 - 0.00335281 * s * s));
+        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0, high, damp);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;

@@ -13,6 +13,7 @@
 //! f32 noise as procgen-core's shader).
 
 pub mod bands;
+pub mod crust;
 pub mod measured;
 mod steppe;
 
@@ -36,6 +37,9 @@ pub mod foliage;
 /// `shaders/foliage_probe.slang`: [`foliage`]'s functions on test input (`tests/foliage.rs`).
 #[doc(hidden)]
 pub const FOLIAGE_PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/foliage_probe.spv"));
+/// `shaders/crust_probe.slang`: [`crust`]'s functions on test input (`tests/crust.rs`).
+#[doc(hidden)]
+pub const CRUST_PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/crust_probe.spv"));
 
 pub const LAYER_ID: u16 = stw_procgen_core::layer_id("materials").unwrap();
 /// Generator version: changing the material function re-rolls its look.
