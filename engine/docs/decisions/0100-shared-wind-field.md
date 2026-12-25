@@ -14,7 +14,7 @@ ADR 0074 gave plants one mean wind times a pulse shared by the whole world (9.5 
 2. The mean is scaled by terrain exposure on 150 m cells (over 1 on ridges, under 1 in hollows) for every plant. ADR 0075's shelter stays for grass and shrubs.
 3. `layers/plant-motion/shaders/sway.slang` turns wind into offsets: stem bend and sway at the stem's own frequency, branches faster, leaves at 3 to 5 Hz. Layers add the offset and nothing else.
 4. Passes that draw moving geometry write `vis.motion` (Rg16Float, NDC offset to the last frame from the object's own motion). `render.taau` adds it to the camera's. `app.terrain_bridge` clears it.
-5. The default breeze becomes (3.2, -2.6) m/s, an afternoon valley wind from the lake. Headless stills keep the clock paused, so they stay reproducible.
+5. The default breeze becomes (3.2, -2.6) m/s, an afternoon valley wind from the lake. Headless stills keep the clock paused, so the wind in them is the same in every run.
 
 ## Alternatives considered
 
@@ -27,8 +27,8 @@ ADR 0074 gave plants one mean wind times a pulse shared by the whole world (9.5 
 
 ## Consequences
 
-Any layer can move with the wind by including one file and one uniform of 28 rows. Two evaluations per vertex (this frame and the last). Shrub crowns are ray-traced in a compute pass and do not write `vis.motion` yet. Airborne snow and rain still pulse with ADR 0074's harmonics and share only the mean wind.
+Any layer can move with the wind by including one file and one uniform of 28 rows. The map is one per degree of latitude; each plant reads its own, and gusts fade to the mean within 60 m of a parallel. Two evaluations per vertex (this frame and the last). Shrub crowns are ray-traced in a compute pass and do not write `vis.motion` yet. Airborne snow and rain still pulse with ADR 0074's harmonics and share only the mean wind.
 
 ## How we would know we were wrong
 
-A paused clock changes a pixel, two runs disagree at the same second, supersampled references show more shimmer with `vis.motion` than without it, or the vertex cost breaks a pass budget.
+Two runs at the same second differ more than they do without this field (they already differ in the grass by about 4% of pixels), supersampled references show more shimmer with `vis.motion` than without it, or the vertex cost breaks a pass budget.
