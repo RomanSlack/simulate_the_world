@@ -21,6 +21,7 @@ pose() { # NAME:LAT,LON,HEADING,PITCH:EYE:FOV
     # on the talus under the Olympus north cliffs, at eye level and at arm's length
     talus) echo talus:40.65909,-111.76706,235,-8:1.7:55 ;;
     stones) echo stones:40.65909,-111.76706,235,-38:1.2:50 ;;
+    blocks) echo blocks:40.6016,-111.6898,150,-4:1.7:55 ;; # foot of a cliff above Lake Blanche
     fan) echo fan:40.65918,-111.76697,235,-14:40:50 ;;
     # Devils Castle above Cecret Lake (carbonate cliff, talus at its foot; photo ab082)
     castle) echo castle:40.5675,-111.6133,172,14:1.7:50 ;;

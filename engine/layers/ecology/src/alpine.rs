@@ -250,7 +250,7 @@ impl Mix {
 /// hollows under cliffs in late July, nothing in September, building up again from October to
 /// New Year. Periodic, so no day jumps.
 pub fn snow_threshold(day: f64) -> f32 {
-    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 0.96), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 1.00), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
     let d = (day - 1.0).rem_euclid(365.0) + 1.0;
     let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
     let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
@@ -338,6 +338,13 @@ impl Field {
         }))
     }
 
+    /// How much of the ground within about 15 m is bedrock by its relief (0 to 1).
+    pub fn stone(&self, lat: f64, lon: f64) -> f32 {
+        let (dy, dx) = (12.0 / M_PER_DEG, 12.0 / (M_PER_DEG * lat.to_radians().cos()));
+        let at = |y: f64, x: f64| self.texel(lat + y * dy, lon + x * dx).map_or(0.0, |t| smooth(0.34, 0.52, t[0]));
+        (at(0.0, 0.0) + at(1.0, 0.0) + at(-1.0, 0.0) + at(0.0, 1.0) + at(0.0, -1.0)) / 5.0
+    }
+
     /// The mix at a ground point: `ecef` metres, `nu` the cosine of the slope. Same thresholds
     /// as `alpine_ground` at a footprint under a decimetre.
     pub fn mix(&self, lat: f64, lon: f64, ecef: [f64; 3], nu: f32, snow_at: f32) -> Mix {
@@ -414,10 +421,13 @@ pub fn plant_share(rgb: [f32; 3]) -> f32 {
 /// Crown cover (0 to 1) of a 30 m July albedo. Around Cecret Lake (HLS July composite, 2.2 km,
 /// medians): spruce and fir r .049 g .050 b .026; lush meadow .051 .064 .031 (as dark in red,
 /// greener); open woodland over quartzite .086 .083 .048; bare quartzite .164 .137 .091. Water is
-/// dark and blue.
-pub fn wood_share([r, g, b]: [f32; 3]) -> f32 {
+/// dark and blue. A pixel mixes crowns (green 0.055) with what lies between them, and the mix
+/// alone is ambiguous: woodland over slab has the colour of a meadow. `stone` (0 to 1,
+/// [`Field::stone`]) says which it is: turf (green 0.084) or slab and scree (0.135).
+pub fn wood_share([r, g, b]: [f32; 3], stone: f32) -> f32 {
     let green = g / r.max(1e-3);
-    smooth(0.100, 0.050, g) * (1.0 - smooth(1.08, 1.28, green)) * (1.0 - smooth(0.62, 0.80, b / g.max(1e-3)))
+    let between = 0.084 + 0.051 * stone;
+    ((between - g) / (between - 0.055)).clamp(0.0, 1.0) * (1.0 - smooth(1.0, 1.22, green)) * (1.0 - smooth(0.72, 0.90, b / g.max(1e-3)))
 }
 
 /// Trees of the islands within `radius_m` of (lat, lon) degrees: a function of the lattice cell
@@ -462,7 +472,7 @@ pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wood: &(dyn Fn(f64, f6
                 if slope > 43.0 || unit(hs) > odds.clamp(0.0, 0.95) {
                     continue;
                 }
-                let n = 2 + (hash(i, j, 106) % (4 + (7.0 * cover) as u32)) as i32;
+                let n = 2 + (6.0 * cover) as i32 + (hash(i, j, 106) % (4 + (10.0 * cover) as u32)) as i32;
                 let top = (15.0 * (1.0 - limit) + 1.1) * (0.62 + 0.5 * unit(hash(i, j, 107)));
                 let spread = 1.6 + 0.55 * (n as f64).sqrt() * (0.7 + top as f64 / 14.0);
                 for k in 0..n {
@@ -611,11 +621,13 @@ mod tests {
 
     #[test]
     fn crown_cover_tells_forest_from_meadow_rock_and_water() {
-        assert!(wood_share([0.049, 0.050, 0.026]) > 0.9);
-        assert!(wood_share([0.051, 0.064, 0.031]) < 0.15);
-        assert!((0.1..0.5).contains(&wood_share([0.086, 0.083, 0.048])));
-        assert_eq!(wood_share([0.164, 0.137, 0.091]), 0.0);
-        assert_eq!(wood_share([0.040, 0.060, 0.055]), 0.0);
+        assert!(wood_share([0.049, 0.050, 0.026], 0.0) > 0.9);
+        assert!(wood_share([0.051, 0.064, 0.031], 0.0) < 0.15);
+        // one colour, two places: open woodland over quartzite, and the meadow of photo ab081
+        assert!((0.5..0.75).contains(&wood_share([0.086, 0.083, 0.048], 1.0)));
+        assert!(wood_share([0.080, 0.080, 0.046], 0.0) < 0.2);
+        assert_eq!(wood_share([0.164, 0.137, 0.091], 1.0), 0.0);
+        assert_eq!(wood_share([0.040, 0.060, 0.055], 0.0), 0.0);
     }
 
     #[test]
