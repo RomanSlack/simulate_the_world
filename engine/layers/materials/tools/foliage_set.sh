@@ -15,7 +15,7 @@ one() {
   grep -q "wgpu error" "$OUT/raw/$n/log.txt" && echo "GPU ERROR $n"
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=93)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
 }
-DAY=2012-06-25T21:00; LOW=2012-06-26T01:45; P=40.701214,-111.858794
+DAY=2012-06-25T21:00; LOW=2012-06-26T01:45; P=40.701214,-111.858794; O=40.6700,-111.7900
 for n in $NAMES; do
   while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
   case $n in
@@ -31,6 +31,11 @@ for n in $NAMES; do
     lowsun) one $n --clouds --stand $P,120,4 --utc $LOW "$@" & ;;
     ground) one $n --clouds --stand $P,156,-35 --utc $DAY "$@" & ;;
     olympus) one $n --clouds --stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 "$@" & ;;
+    oakair) one $n --stand $O,110,-15 --eye 120 --fov 45 --utc 2012-06-26T00:30 "$@" & ;;
+    oak30) one $n --stand $O,110,-12 --eye 25 --fov 50 --utc 2012-06-26T00:30 "$@" & ;;
+    oaknoon) one $n --stand $O,110,-12 --eye 25 --fov 50 --utc $DAY "$@" & ;;
+    oakeye) one $n --stand $O,110,2 --utc 2012-06-26T00:30 "$@" & ;;
+    sagenear) one $n --stand $P,156,-8 --fov 45 --utc $DAY "$@" & ;;
     blanche) one $n --clouds --scene blanche-golden "$@" & ;;
   esac
 done
