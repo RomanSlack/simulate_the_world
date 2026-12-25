@@ -384,9 +384,9 @@ impl NearPlacement {
     }
 }
 
-/// Crowns shaped by their neighbours (ADR 0178); `STW_CROWN_LIGHT=0` keeps one profile per species.
+/// Crowns shaped by their neighbours (ADR 0178); `STW_CROWN_NEIGHBOURS=0` keeps one profile per species.
 pub fn shaped_crowns() -> bool {
-    std::env::var("STW_CROWN_LIGHT").as_deref() != Ok("0")
+    std::env::var("STW_CROWN_NEIGHBOURS").as_deref() != Ok("0")
 }
 
 /// Words of a map: [`GpuMap::words`].

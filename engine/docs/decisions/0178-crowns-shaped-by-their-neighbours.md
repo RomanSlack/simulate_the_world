@@ -17,7 +17,7 @@ The tree map (ADR 0090) gives every conifer one place, height, species and width
 5. The far crown is a volume: the ray adds up foliage through drooping boughs of uneven length, with real gaps between them, and stops at an optical depth of 0.7. The shadow ray meets the same volume. The light model of the hit is unchanged (ADR 0091 owns it).
 6. Near instances take the archetype whose width is nearest to the shaped crown's mean. They do not yet show the one-sided shape.
 
-`STW_CROWN_LIGHT=0` keeps the old profiles for comparison.
+`STW_CROWN_NEIGHBOURS=0` keeps the old profiles for comparison.
 
 ## Consequences
 

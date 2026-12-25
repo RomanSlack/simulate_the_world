@@ -103,12 +103,12 @@ fn shape(t: &mut MapTree, near: &[(Vec2, f32)]) {
     let exposed = smoothstep(0.55, 0.95, open);
     let mut c = Crown { rock: t.site.rock, age: (age * 3.99) as u8, ..Default::default() };
     for (k, v) in c.light.iter_mut().enumerate() {
-        *v = ((l[k] + 0.18 * (unit(pcg3d([t.hash, k as u32, 8])[0]) - 0.5)) * 3.0).round().clamp(0.0, 3.0) as u8;
+        *v = ((l[k] + (0.18 + 0.5 * rock) * (unit(pcg3d([t.hash, k as u32, 8])[0]) - 0.5)) * 3.0).round().clamp(0.0, 3.0) as u8;
     }
     // Leaders are lost to wind, snow, lightning and beetles: more with age and exposure.
     if u[1] < 0.03 + 0.38 * age * age + 0.22 * exposed * age + 0.25 * rock {
         c.top = if u[2] < 0.5 { ROUND } else if u[2] < 0.8 { BROKEN } else { DEAD_SPIKE };
-    } else if age > 0.62 && u[4] < 0.5 {
+    } else if age > 0.62 && u[4] < 0.3 {
         c.top = ROUND;
     }
     if c.top >= BROKEN {
@@ -116,7 +116,7 @@ fn shape(t: &mut MapTree, near: &[(Vec2, f32)]) {
     }
     // One in ten is sick; shaded crowns are thin.
     let sick = if unit(pcg3d([t.hash, 23, 9])[1]) < 0.10 { 0.4 } else { 0.0 };
-    c.dense = ((0.35 + 0.75 * open.powf(0.6) + 0.3 * (u[5] - 0.5) - sick) * 7.0).round().clamp(1.0, 7.0) as u8;
+    c.dense = ((0.52 + 0.6 * open.powf(0.6) + 0.3 * (u[5] - 0.5) - sick) * 7.0).round().clamp(1.0, 7.0) as u8;
     // Creeping soil tips stems downslope; anything leans a little.
     let creep = smoothstep(0.45, 1.1, grad.length()) * (1.0 - rock);
     let lean = -grad.normalize_or_zero() * 0.14 * creep * u[4] + Vec2::from_angle(u[5] * std::f32::consts::TAU) * (0.02 + 0.05 * u[3] * u[3] + 0.07 * rock * u[0]);
@@ -125,14 +125,14 @@ fn shape(t: &mut MapTree, near: &[(Vec2, f32)]) {
     if !snag {
         let sp = &CONIFERS[t.species as usize];
         let median = sp.width.0 * t.height_m.powf(sp.width.1);
-        let wide = (0.95 + 0.60 * open) * (0.85 + 0.35 * unit(h2[2])) * (1.0 + 0.25 * age) * (1.0 + 0.12 * rock);
-        t.radius_m = (median * wide).min(4.0);
-        t.height_m *= if t.site.rock { 0.8 } else { 1.0 }
-            * match c.top {
-                ROUND => 0.88,
-                BROKEN => 1.0 - c.cut as f32 / 16.0,
-                _ => 1.0,
-            };
+        let wide = (0.95 + 0.60 * open) * (0.85 + 0.35 * unit(h2[2])) * (1.0 + 0.25 * age) * (1.0 + (0.7 * unit(h[0].rotate_left(11)) - 0.5) * rock);
+        // A lean moves the widest part, a third up, off the stem; the trace looks 4 m around it.
+        t.radius_m = (median * wide).min(4.0 - LEAN[c.lean as usize] * 0.35 * t.height_m);
+        t.height_m *= match c.top {
+            ROUND => 0.88,
+            BROKEN => 1.0 - c.cut as f32 / 16.0,
+            _ => 1.0,
+        };
         t.height_m = t.height_m.max(1.5);
         if t.variant != 3 {
             // the archetype whose width is nearest to the crown's mean over the directions
