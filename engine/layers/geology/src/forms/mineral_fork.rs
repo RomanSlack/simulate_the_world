@@ -1,5 +1,4 @@
-#[path = "../formation.rs"] mod formation;
-use formation::*;
+use crate::formation::*;
 
 // Mineral Fork Formation (Precambrian tillite, central Wasatch): the formation's row, and what the
 // row cannot say: which stone sits where in the dark matrix, and which bed is tillite.

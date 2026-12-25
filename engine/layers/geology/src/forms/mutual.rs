@@ -1,5 +1,4 @@
-#[path = "../formation.rs"] mod formation;
-use formation::*;
+use crate::formation::*;
 
 // Mutual Formation (Precambrian): the band of Mount Olympus between the summit's Big Cottonwood
 // quartzite and the Tintic slabs. Ribs of pink to maroon quartzite with slots of red and green

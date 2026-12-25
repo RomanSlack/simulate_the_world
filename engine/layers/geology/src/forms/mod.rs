@@ -4,6 +4,10 @@
 
 pub mod big_cottonwood;
 pub mod bonneville;
+pub mod granite;
 pub mod limestones;
+pub mod mineral_fork;
+pub mod mutual;
 pub mod ophir;
+pub mod till;
 pub mod tintic;

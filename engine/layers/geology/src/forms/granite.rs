@@ -1,5 +1,4 @@
-#[path = "../formation.rs"] mod formation;
-use formation::*;
+use crate::formation::*;
 
 // Little Cottonwood stock (lithology 5, granitic): joint blocks, sheets and crystals.
 //

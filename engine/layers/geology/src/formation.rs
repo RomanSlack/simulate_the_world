@@ -99,14 +99,6 @@ impl Formation {
         })
     }
 
-    /// Mean colour of the rock itself, without varnish and lichen.
-    pub fn bare_rgb(&self) -> [f32; 3] {
-        let s = self.share;
-        let coated = s.varnish + s.lichen_dark + s.lichen_green;
-        let clean = Shares { fresh: s.fresh / (1.0 - coated), stained: s.stained / (1.0 - coated), varnish: 0.0, lichen_dark: 0.0, lichen_green: 0.0 };
-        Formation { share: clean, ..*self }.mean_rgb()
-    }
-
     /// What is wrong with the row, if anything: every form's test calls this.
     pub fn check(&self) -> Result<(), String> {
         let r = |what: &str, r: Range| if 0.0 <= r.lo && r.lo <= r.mid && r.mid <= r.hi && r.hi > 0.0 { Ok(()) } else { Err(format!("{}: {what} {r:?}", self.name)) };

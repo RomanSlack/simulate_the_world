@@ -2,61 +2,63 @@
 //! Slang copy `shaders/formation.slang`. After a change of a row:
 //! `STW_WRITE_FORMATION=1 cargo test -p stw-geology formation_table`.
 
-use crate::formation::{Formation, Shares};
-use crate::forms::{big_cottonwood, limestones, ophir, tintic};
+use crate::formation::Formation;
+use crate::forms::{big_cottonwood, granite, limestones, mineral_fork, mutual, ophir, tintic};
 
 pub const CLASSES: usize = 9;
 pub const FORMS: usize = 8;
 
-/// A row and the bedrock it stands for: cells of the field times their rock fraction
-/// (`tools/build_formation.py`, "rock_cells"), the weight of its colour in the class mean.
-pub type Row = (Formation, f32);
-
-/// Row of (class, formation), `None` where nothing is measured: those keep the class's look.
-pub fn row(class: usize, form: usize) -> Option<&'static Row> {
-    ROWS.iter().find(|r| r.0 == class && r.1 == form).map(|r| &r.2)
+/// One formation of the map. The codes are those of `tools/build_formation.py`.
+pub struct Entry {
+    pub class: usize,
+    pub form: usize,
+    pub name: &'static str,
+    /// Cells of the rock field times their rock fraction (`formation.json`, "rock_cells").
+    pub rock_cells: f32,
+    /// Median June albedo of its cells over half rock (`tools/formation_colour.py`): the satellite's
+    /// bands, with the plants and shadows of a 38 m cell in it, so only its ratio to others of
+    /// the class is used.
+    pub seen: [f32; 3],
+    /// Measured numbers, where an agent has delivered them.
+    pub row: Option<&'static Formation>,
 }
 
-/// (class, formation, row). The codes are those of `tools/build_formation.py`.
-pub static ROWS: &[(usize, usize, Row)] = &[
-    (2, 1, (tintic::FORMATION, 1465.1)),
-    (2, 2, (MUTUAL_INTERIM, 1112.8)),
-    (2, 3, (big_cottonwood::FORMATION, 6925.7)),
-    // class 4 has no rock colour in the field, so the argillite of a quartzite formation stays in class 2
-    (2, 4, (big_cottonwood::FORMATION_ARGILLITE, 3085.3)),
-    (3, 1, (limestones::FORMATIONS[2], 291.5)), // Maxfield
-    (3, 2, (limestones::FORMATIONS[0], 2414.5)), // Deseret for all Mississippian limestones
-    (4, 1, (ophir::FORMATION, 25.9)), // without effect until class 4 has a rock colour of its own
+const fn entry(class: usize, form: usize, name: &'static str, rock_cells: f32, seen: [f32; 3], row: Option<&'static Formation>) -> Entry {
+    Entry { class, form, name, rock_cells, seen, row }
+}
+
+/// Formations with fewer than 40 cells over half rock are left out: they keep the class's colour.
+pub static TABLE: &[Entry] = &[
+    entry(2, 1, "Tintic Quartzite", 1465.1, [0.116, 0.104, 0.059], Some(&tintic::FORMATION)),
+    entry(2, 2, "Mutual Formation", 1112.8, [0.096, 0.086, 0.049], Some(&mutual::FORMATION)),
+    entry(2, 3, "Big Cottonwood Formation, quartzite", 6925.7, [0.116, 0.103, 0.060], Some(&big_cottonwood::FORMATION)),
+    // class 4 has no rock colour in the field, so this argillite stays in class 2
+    entry(2, 4, "Big Cottonwood Formation, argillite", 3085.3, [0.108, 0.091, 0.054], Some(&big_cottonwood::FORMATION_ARGILLITE)),
+    entry(2, 5, "Mineral Fork Tillite", 688.7, [0.105, 0.088, 0.052], Some(&mineral_fork::FORMATION)),
+    entry(2, 6, "Weber Sandstone", 694.5, [0.084, 0.085, 0.046], None),
+    entry(2, 7, "Nugget Sandstone", 981.7, [0.095, 0.086, 0.050], None),
+    entry(3, 1, "Maxfield Limestone", 291.5, [0.129, 0.116, 0.073], Some(&limestones::FORMATIONS[2])),
+    entry(3, 2, "Fitchville to Humbug limestones", 2414.5, [0.105, 0.097, 0.058], Some(&limestones::FORMATIONS[0])),
+    entry(3, 3, "Round Valley Limestone", 184.8, [0.107, 0.108, 0.059], None),
+    entry(3, 5, "Thaynes Formation", 608.0, [0.076, 0.081, 0.043], None),
+    entry(3, 6, "Twin Creek Limestone", 277.8, [0.101, 0.100, 0.058], None),
+    // without effect until class 4 has a rock colour of its own: one entry is its own mean
+    entry(4, 1, "Ophir Formation", 25.9, [0.184, 0.151, 0.105], Some(&ophir::FORMATION)),
+    entry(5, 1, "Little Cottonwood stock", 10532.8, [0.136, 0.127, 0.079], Some(&granite::FORMATION)),
+    entry(5, 2, "Alta stock", 366.3, [0.145, 0.128, 0.078], None),
 ];
 
-/// Colours and shares as rock-mutual has them in its worktree at 00:15 (not pushed yet), the rest
-/// copied from the Tintic. Replace by `mutual::FORMATION`.
-const MUTUAL_INTERIM: Formation = Formation {
-    name: "Mutual Formation (interim)",
-    bed_dip: Some((49.1, 341.9)),
-    fresh: [0.165, 0.104, 0.111],
-    weathered: [0.356, 0.280, 0.244],
-    stained: [0.306, 0.133, 0.085],
-    share: Shares { fresh: 0.04, stained: 0.08, varnish: 0.12, lichen_dark: 0.20, lichen_green: 0.06 },
-    ..tintic::FORMATION
-};
+pub fn find(class: usize, form: usize) -> Option<&'static Entry> {
+    TABLE.iter().find(|e| (e.class, e.form) == (class, form))
+}
 
-/// Colour of a formation over the mean of its class, so that the class keeps the mean the
-/// satellite measured: 1 where there is no row. The rock itself is compared, under one coat of
-/// varnish and lichen, the class's mean: the coats are estimates by eleven hands, and their
-/// differences would say more than the rocks'.
+/// Colour of a formation over the mean of the named formations of its class, by rock area, so
+/// that the class keeps the mean the satellite measured. 1 where the table has no entry.
 pub fn tint(class: usize, form: usize) -> [f32; 3] {
-    let Some(r) = row(class, form) else { return [1.0; 3] };
-    let mean = |v: &dyn Fn(&Formation) -> f32| {
-        let of = || ROWS.iter().filter(|x| x.0 == class).map(|x| &x.2);
-        of().map(|r| v(&r.0) * r.1).sum::<f32>() / of().map(|r| r.1).sum::<f32>()
-    };
-    let coat = |f: &Formation| f.share.varnish + f.share.lichen_dark + f.share.lichen_green;
-    let clean = 1.0 - mean(&coat);
-    std::array::from_fn(|k| {
-        let over = mean(&|f| f.mean_rgb()[k] - (1.0 - coat(f)) * f.bare_rgb()[k]);
-        (over + clean * r.0.bare_rgb()[k]) / (over + clean * mean(&|f| f.bare_rgb()[k]))
-    })
+    let Some(e) = find(class, form) else { return [1.0; 3] };
+    let of = || TABLE.iter().filter(|x| x.class == class);
+    let area: f32 = of().map(|x| x.rock_cells).sum();
+    std::array::from_fn(|k| e.seen[k] * area / of().map(|x| x.seen[k] * x.rock_cells).sum::<f32>())
 }
 
 /// The Slang copy.
@@ -68,9 +70,8 @@ pub fn slang() -> String {
     for class in 0..CLASSES {
         for form in 0..FORMS {
             let [r, g, b] = tint(class, form);
-            let name = row(class, form).map_or("", |r| r.0.name);
-            s += &format!("    float3({r:.3}, {g:.3}, {b:.3}), // {class} {form} {name}").trim_end().replace(" ,", ",");
-            s += "\n";
+            let name = find(class, form).map_or(String::new(), |e| format!(" // {}", e.name));
+            s += &format!("    float3({r:.3}, {g:.3}, {b:.3}),{name}\n");
         }
     }
     s += "};\n\nfloat3 formation_tint(uint code)\n{\n";
@@ -83,17 +84,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rows_are_sound_and_the_class_mean_stays() {
-        for (class, form, (f, weight)) in ROWS {
-            f.check().unwrap();
-            assert!((1..CLASSES).contains(class) && (1..FORMS).contains(form) && *weight > 0.0, "{}", f.name);
-            assert_eq!(ROWS.iter().filter(|r| (r.0, r.1) == (*class, *form)).count(), 1, "{}", f.name);
+    fn entries_are_sound_and_the_class_mean_stays() {
+        for e in TABLE {
+            if let Some(f) = e.row {
+                f.check().unwrap();
+            }
+            assert!((1..CLASSES).contains(&e.class) && (1..FORMS).contains(&e.form) && e.rock_cells > 0.0, "{}", e.name);
+            assert_eq!(TABLE.iter().filter(|x| (x.class, x.form) == (e.class, e.form)).count(), 1, "{}", e.name);
             for k in 0..3 {
-                let of = || ROWS.iter().filter(|r| r.0 == *class);
-                let mean = of().map(|r| tint(r.0, r.1)[k] * r.2.1).sum::<f32>() / of().map(|r| r.2.1).sum::<f32>();
-                assert!((mean - 1.0).abs() < 1e-3, "class {class}: mean tint {mean}");
+                let of = || TABLE.iter().filter(|x| x.class == e.class);
+                let mean = of().map(|x| tint(x.class, x.form)[k] * x.rock_cells).sum::<f32>() / of().map(|x| x.rock_cells).sum::<f32>();
+                assert!((mean - 1.0).abs() < 1e-3, "class {}: mean tint {mean}", e.class);
             }
         }
+    }
+
+    /// Olympus: the steep Mutual cliffs are darker than the Tintic slabs below them, and not greener.
+    #[test]
+    fn mutual_is_darker_than_tintic() {
+        let (t, m) = (tint(2, 1), tint(2, 2));
+        assert!((0.78..0.88).contains(&(m[1] / t[1])) && m[1] / m[0] < 1.01 * t[1] / t[0], "{t:?} {m:?}");
     }
 
     #[test]

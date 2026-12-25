@@ -1,5 +1,4 @@
-#[path = "../formation.rs"] mod formation;
-use formation::*;
+use crate::formation::*;
 
 // Glacial till of the Wasatch: the boulder field on moraines, and polish with striations on the
 // bedrock the ice crossed. Numbers and sources: docs/research/rocks/till.md.
