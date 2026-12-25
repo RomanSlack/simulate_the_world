@@ -41,6 +41,7 @@ NTH = 721
 TH = np.pi * (np.arange(NTH) / (NTH - 1)) ** 2  # dense in the aureole
 R_SITE = 6370.0  # km at sea level
 DEPOL = 0.0279
+GG = 0.75  # asymmetry of the twilight guide lobe
 
 
 def optical_layers(ground_km):
@@ -252,7 +253,7 @@ def single(r_e, dens, s_ext, s_sca, phase, r0, view, sun, lmax, steps):
 
 
 @nb.njit(fastmath=True, cache=True)
-def multiple(r_e, dens, s_ext, s_sca, phase, cdf, albedo, hero, r0, view, sun, lmax, n_paths, n_batch, seed, max_order):
+def multiple(r_e, dens, s_ext, s_sca, phase, cdf, albedo, hero, r0, view, sun, lmax, n_paths, n_batch, seed, max_order, guide, guide_w):
     """Orders 2 and up (and the ground, any order): [batch][wl]."""
     np.random.seed(seed)
     nl, nh = s_ext.shape[1], len(hero)
@@ -261,7 +262,7 @@ def multiple(r_e, dens, s_ext, s_sca, phase, cdf, albedo, hero, r0, view, sun, l
     f, p, ph = np.empty(nl), np.empty(nh), np.empty((5, nl))
     for path in range(n_paths):
         b = path % n_batch
-        h = path % nh
+        h = (path // n_batch) % nh  # every batch uses every hero
         sh = s_ext[:, hero[h]].copy()
         px, py, pz = 0.0, 0.0, r0
         dx, dy, dz = view[0], view[1], view[2]
@@ -334,40 +335,33 @@ def multiple(r_e, dens, s_ext, s_sca, phase, cdf, albedo, hero, r0, view, sun, l
                             if s != 1 and dens[s, i] > 0:
                                 v += s_sca[s, l] * dens[s, i] * (phase[s, l, q] * (1 - w) + phase[s, l, q + 1] * w)
                         out[b, l] += f[l] * v * math.exp(-tau)
-                # species, then angle, at the hero wavelength
-                tot = 0.0
-                for s in range(5):
-                    tot += s_sca[s, hero[h]] * dens[s, i]
-                u = np.random.random() * tot
-                k = 0
-                for s in range(5):
-                    a = s_sca[s, hero[h]] * dens[s, i]
-                    if a > 0:
-                        k = s
-                        if u < a:
-                            break
-                        u -= a
-                v = np.random.random()
-                q = min(max(np.searchsorted(cdf[k, h], v, side="right") - 1, 0), NTH - 2)
-                g = (v - cdf[k, h, q]) / max(cdf[k, h, q + 1] - cdf[k, h, q], 1e-30)
-                # uniform in cos inside the cell
-                c0, c1 = math.cos(math.pi * (q / (NTH - 1)) ** 2), math.cos(math.pi * ((q + 1) / (NTH - 1)) ** 2)
-                c = c0 + (c1 - c0) * g
-                q, w = th_index(c)
-                for l in range(nl):
-                    v = 0.0
+                # Direction: the guide lobe (twilight only), or species then angle at the hero wavelength.
+                guided = np.random.random() < guide_w
+                if guided:
+                    u = np.random.random()
+                    c = (1 + GG * GG - ((1 - GG * GG) / (1 - GG + 2 * GG * u)) ** 2) / (2 * GG)
+                    ux, uy, uz = guide[0], guide[1], guide[2]
+                else:
+                    tot = 0.0
                     for s in range(5):
-                        if s != 1 and dens[s, i] > 0:
-                            v += s_sca[s, l] * dens[s, i] * (phase[s, l, q] * (1 - w) + phase[s, l, q + 1] * w)
-                    f[l] *= v
-                for j in range(nh):
-                    v, a = 0.0, 0.0
+                        tot += s_sca[s, hero[h]] * dens[s, i]
+                    u = np.random.random() * tot
+                    k = 0
                     for s in range(5):
-                        if s != 1 and dens[s, i] > 0:
-                            v += s_sca[s, hero[j]] * dens[s, i] * (phase[s, hero[j], q] * (1 - w) + phase[s, hero[j], q + 1] * w)
-                            a += s_sca[s, hero[j]] * dens[s, i]
-                    p[j] *= v / a
-                ux, uy, uz = dx, dy, dz
+                        a = s_sca[s, hero[h]] * dens[s, i]
+                        if a > 0:
+                            k = s
+                            if u < a:
+                                break
+                            u -= a
+                    v = np.random.random()
+                    q = min(max(np.searchsorted(cdf[k, h], v, side="right") - 1, 0), NTH - 2)
+                    g = (v - cdf[k, h, q]) / max(cdf[k, h, q + 1] - cdf[k, h, q], 1e-30)
+                    # uniform in cos inside the cell
+                    c0, c1 = math.cos(math.pi * (q / (NTH - 1)) ** 2), math.cos(math.pi * ((q + 1) / (NTH - 1)) ** 2)
+                    c = c0 + (c1 - c0) * g
+                    ux, uy, uz = dx, dy, dz
+                ox, oy, oz = dx, dy, dz
             # new direction at polar cosine c around (ux, uy, uz)
             ph1 = 2 * math.pi * np.random.random()
             sth = math.sqrt(max(0.0, 1 - c * c))
@@ -380,6 +374,23 @@ def multiple(r_e, dens, s_ext, s_sca, phase, cdf, albedo, hero, r0, view, sun, l
             cp, sp = math.cos(ph1) * sth, math.sin(ph1) * sth
             dx, dy, dz = c * ux + cp * ax + sp * bx, c * uy + cp * ay + sp * by, c * uz + cp * az + sp * bz
             n = math.sqrt(dx * dx + dy * dy + dz * dz); dx /= n; dy /= n; dz /= n
+            if not ground:
+                q, w = th_index(ox * dx + oy * dy + oz * dz)
+                for l in range(nl):
+                    v = 0.0
+                    for s in range(5):
+                        if s != 1 and dens[s, i] > 0:
+                            v += s_sca[s, l] * dens[s, i] * (phase[s, l, q] * (1 - w) + phase[s, l, q + 1] * w)
+                    f[l] *= v
+                c = guide[0] * dx + guide[1] * dy + guide[2] * dz
+                pg = (1 - GG * GG) / (4 * math.pi * (1 + GG * GG - 2 * GG * c) ** 1.5)
+                for j in range(nh):
+                    v, a = 0.0, 0.0
+                    for s in range(5):
+                        if s != 1 and dens[s, i] > 0:
+                            v += s_sca[s, hero[j]] * dens[s, i] * (phase[s, hero[j], q] * (1 - w) + phase[s, hero[j], q + 1] * w)
+                            a += s_sca[s, hero[j]] * dens[s, i]
+                    p[j] *= (1 - guide_w) * v / a + guide_w * pg
             m = p.sum() / nh
             mx = 0.0
             for l in range(nl):
@@ -405,9 +416,12 @@ def path(atm, sun_el, zen, raz, eye_km=0.0017, dist_km=1e9, n=100_000, seed=1, s
     r_e, dens, se_, ss, ph, cdf, alb = atm.args()
     r0 = r_e[0] + eye_km
     v, s = direction(zen, raz), direction(90 - sun_el, 0)
+    # Twilight: light arrives by way of the sunlit air above the sun's horizon, which plain phase
+    # sampling rarely finds. Half the directions go to a lobe there (weights stay unbiased).
+    guide, gw = direction(85, 0), 0.5 if sun_el < 3 else 0.0
     one, tr = single(r_e, dens, se_, ss, ph, r0, v, s, dist_km, steps)
     nb_ = 25
-    m = multiple(r_e, dens, se_, ss, ph, cdf, alb, HERO, r0, v, s, dist_km, n, nb_, seed, max_order) if n else np.zeros((nb_, len(WL)))
+    m = multiple(r_e, dens, se_, ss, ph, cdf, alb, HERO, r0, v, s, dist_km, n, nb_, seed, max_order, guide, gw) if n else np.zeros((nb_, len(WL)))
     mm = m.mean(0)
     return {"rayleigh1": one[0], "aerosol1": one[1], "multi": mm, "total": one[0] + one[1] + mm,
             "se": m.std(0, ddof=1) / math.sqrt(nb_), "trans": tr, "batches": m}
