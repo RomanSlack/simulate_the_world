@@ -17,14 +17,15 @@ const WAVE: [f32; 2] = [36.0, 18.0];
 /// Reach of a stamp in cell widths; the jitter is +-0.25, so 3 x 3 cells hold every stamp.
 const REACH: f32 = 1.25;
 /// Depth of the gullies per slope of the 32 m surface, m, and the most they reach, m.
-const DEPTH: f32 = 26.0;
-const DEEPEST: f32 = 5.0;
+const DEPTH: f32 = 34.0;
+const DEEPEST: f32 = 6.5;
 /// Depth of the smaller set against the first.
 const SMALL: f32 = 0.3;
-/// Swells of a plane front: height of the noise at levels 18 to 22 (cells of 32 to 2 m), m.
-const SWELL: [f32; 5] = [1.6, 0.45, 0.20, 0.10, 0.09];
-/// Share of the swells left on the flat top.
-const TOP: f32 = 0.3;
+/// Grain of a front: height of the noise at levels 18 to 22 (cells of 32 to 2 m), m. The 32 and 16 m
+/// waves belong to silt; on clean gravel they made lumps that the survey does not have.
+const GRAIN: [f32; 5] = [0.7, 0.35, 0.16, 0.09, 0.08];
+/// Share of the grain left on the flat top.
+const TOP: f32 = 0.35;
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -75,11 +76,12 @@ fn noise(s: &Site, seed: [u32; 4], level: u32) -> f32 {
     (c(0, 0) * (1.0 - u) + c(1, 0) * u) * (1.0 - v) + (c(0, 1) * (1.0 - u) + c(1, 1) * u) * v
 }
 
-/// Side-by-side gullies down the fall `wave` metres apart: 0 in the bed, 1 on the spur, less where
-/// neighbouring sets disagree, and how far they agree. 9 hashes.
-fn fingers(s: &Site, seed: [u32; 4], level: u32, wave: f32, stream: u32) -> [f32; 2] {
+/// Side-by-side gullies `wave` metres apart, down the fall `g`: about 0.1 in the bed, 1 on the spur,
+/// 0.64 where neighbouring sets disagree. `bend` 1 turns them with the 32 m surface. 9 hashes.
+fn fingers(s: &Site, seed: [u32; 4], g: [f32; 2], bend: f32, level: u32, wave: f32, stream: u32) -> f32 {
     let size = s.width(level);
-    let down = s.down();
+    let l = g[0].hypot(g[1]).max(1e-6);
+    let down = [-g[0] / l, -g[1] / l];
     let (mut c, mut q, mut w) = (0.0, 0.0, 0.0);
     for (ci, cj) in s.around(level) {
         let r = hash(seed, s.face, level, ci, cj, stream);
@@ -87,10 +89,10 @@ fn fingers(s: &Site, seed: [u32; 4], level: u32, wave: f32, stream: u32) -> [f32
         let d = [d[0] + (unit(r[0]) - 0.5) * 0.5 * size, d[1] + (unit(r[1]) - 0.5) * 0.5 * size];
         let t = 1.0 - (d[0] * d[0] + d[1] * d[1]) / (REACH * REACH * size * size);
         if t <= 0.0 { continue; }
-        // The fall half way to the stamp's middle, so that gullies bend with the front.
+        // The fall half way to the stamp's middle.
         let (u, v) = (d[0] * down[0] + d[1] * down[1], d[1] * down[0] - d[0] * down[1]);
-        let (gu, gv) = (0.5 * s.curv[0] * u, 0.5 * s.curv[1] * v);
-        let m = [s.grad[0] - gu * down[0] + gv * down[1], s.grad[1] - gu * down[1] - gv * down[0]];
+        let (gu, gv) = (0.5 * bend * (s.curv[0] * u + s.twist * v), 0.5 * bend * (s.curv[1] * v + s.twist * u));
+        let m = [g[0] - gu * down[0] + gv * down[1], g[1] - gu * down[1] - gv * down[0]];
         let across = (d[1] * m[0] - d[0] * m[1]) / m[0].hypot(m[1]).max(0.04);
         let (sn, cs) = ((across * (0.8 + 0.4 * unit(r[2])) / wave + unit(r[3])) * std::f32::consts::TAU).sin_cos();
         c += t * t * cs;
@@ -100,25 +102,37 @@ fn fingers(s: &Site, seed: [u32; 4], level: u32, wave: f32, stream: u32) -> [f32
     let m = c.hypot(q);
     // |sin| of half the phase: a V bed between round spurs, the bed a little worn.
     let v = ((0.5 - 0.5 * c / m.max(1e-6)) + 0.01).sqrt();
-    let agree = smooth(0.0, 0.45, m / w.max(1e-6));
-    [0.64 + (v - 0.64) * agree, agree]
+    // In a sharp hollow the local fall turns within one gully: a spur there would dam it.
+    let room = 1.0 - smooth(0.6, 1.8, bend * s.curv[1].abs() * wave / l);
+    0.64 + (v - 0.64) * smooth(0.0, 0.45, m / w.max(1e-6)) * room
 }
 
-/// Before the cell mean is taken out, m. 34 hashes, 8 square roots, 20 sines on a front; 16 hashes on a top.
-pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
-    let slope = s.slope();
+/// Before the cell mean is taken out, m. `wide` is the uphill gradient of the ground smoothed over
+/// about 100 m (Gaussian, sigma 30 m): the lidar's gullies follow that, not the fall of the 32 m
+/// surface, which already turns into the larger gullies. At most 38 hashes, 5 square roots, 18 sin_cos.
+pub fn raw_along(s: &Site, seed: [u32; 4], wide: [f32; 2]) -> f32 { cut(s, seed, wide, 0.0) }
+
+/// As [`raw_along`] where only the 32 m surface is known: right heights, wilder directions.
+pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { cut(s, seed, s.grad, 1.0) }
+
+fn cut(s: &Site, seed: [u32; 4], wide: [f32; 2], bend: f32) -> f32 {
+    // Zero where either is level: the top stays whole right up to the lip.
+    let slope = (s.slope() * wide[0].hypot(wide[1])).sqrt();
     // Silt and sand shed water and are cut; clean gravel stands plane and steep over a whole cell.
-    let silt = match s.ground { Ground::LakeBeds => 1.0, Ground::Sand | Ground::Alluvium => 0.12, _ => 0.6 };
+    let silt = match s.ground { Ground::LakeBeds => 1.0, Ground::Sand | Ground::Alluvium => 0.06, _ => 0.6 };
     let mut h = 0.0;
     let depth = silt * smooth(0.03, 0.09, slope) * (DEPTH * slope / (1.0 + (DEPTH * slope / DEEPEST).powi(2)).sqrt());
     if depth > 0.0 {
-        let [v, _] = fingers(s, seed, COARSE, WAVE[0], STREAM);
-        let [f, _] = fingers(s, seed, COARSE + 1, WAVE[1], STREAM + 1);
+        let v = fingers(s, seed, wide, bend, COARSE, WAVE[0], STREAM);
+        let f = fingers(s, seed, wide, bend, COARSE + 1, WAVE[1], STREAM + 1);
         // The small set cuts the walls and spurs, not the bed.
         h += depth * (v - 0.64 + SMALL * v * (f - 0.64));
     }
-    let rough = TOP + (1.0 - TOP) * smooth(0.02, 0.15, slope);
-    for (k, a) in SWELL.into_iter().enumerate() { h += a * rough * noise(s, seed, COARSE + k as u32); }
+    let front = smooth(0.02, 0.15, slope);
+    for (k, a) in GRAIN.into_iter().enumerate() {
+        let a = a * (TOP + (1.0 - TOP) * front) * if k < 2 { 0.12 + 0.88 * silt * front } else { 1.0 };
+        h += a * noise(s, seed, COARSE + k as u32);
+    }
     h
 }
 
@@ -172,10 +186,15 @@ W { name: "barS", at: [383400, 4479980], test: false, slopes: [1.2, 2.1, 3.4, 8.
     fn middle(h: &[f32]) -> Vec<f32> { (0..192 * 192).map(|k| h[(k / 192 + 64) * N + k % 192 + 64]).collect() }
 
     /// Ours on the smooth surface of a window, and that surface, both 320 m wide. North is up.
-    fn lay(w: &W, seed: [u32; 4]) -> (Vec<f32>, Vec<f32>) {
+    fn lay(w: &W, seed: [u32; 4], with_wide: bool) -> (Vec<f32>, Vec<f32>) {
         let c = weave(&w.cm.map(|v| v as f32 / 100.0));
         let ground = if w.name.starts_with("gul") || w.name == "scarp" || w.name == "dell" { Ground::LakeBeds } else { Ground::Alluvium };
         let p = |x: i32, y: i32| c[y.clamp(0, 319) as usize * N + x.clamp(0, 319) as usize];
+        // Gaussian, sigma 30 m, along rows and then columns.
+        let blur = |h: &[f32]| -> Vec<f32> { let w: Vec<f32> = (-75..=75).map(|d| (-(d * d) as f32 / 1800.0).exp()).collect(); let t: f32 = w.iter().sum();
+            (0..N * N).map(|k| (0..=150).step_by(1).map(|d| w[d] * h[k % N * N + (k / N + d).saturating_sub(75).min(N - 1)]).sum::<f32>() / t).collect() };
+        let b = blur(&blur(&c));
+        let q = |x: i32, y: i32| b[y.clamp(0, 319) as usize * N + x.clamp(0, 319) as usize];
         let r: Vec<f32> = (0..N * N).map(|k| {
             let (x, y) = ((k % N) as i32, (k / N) as i32);
             let g = [(p(x + 2, y) - p(x - 2, y)) / 4.0, (p(x, y - 2) - p(x, y + 2)) / 4.0];
@@ -185,14 +204,15 @@ W { name: "barS", at: [383400, 4479980], test: false, slopes: [1.2, 2.1, 3.4, 8.
             let d = s.down();
             s.curv = [xx * d[0] * d[0] + 2.0 * xy * d[0] * d[1] + yy * d[1] * d[1], xx * d[1] * d[1] - 2.0 * xy * d[0] * d[1] + yy * d[0] * d[0]];
             s.elev = w.base + c[k];
-            raw(&s, seed)
+            s.twist = (yy - xx) * d[0] * d[1] + xy * (d[0] * d[0] - d[1] * d[1]);
+            if with_wide { raw_along(&s, seed, [(q(x + 2, y) - q(x - 2, y)) / 4.0, (q(x, y - 2) - q(x, y + 2)) / 4.0]) } else { raw(&s, seed) }
         }).collect();
         // The mean leaves as form-sum takes it out: with a smooth surface, not a hump per cell.
         let m = weave(&cells(&r));
         (c.iter().zip(&r).zip(&m).map(|((c, r), m)| c + r - m).collect(), c)
     }
     fn numbers(w: &W, seed: [u32; 4]) -> ([f32; 6], Vec<f32>) {
-        let (h, c) = lay(w, seed);
+        let (h, c) = lay(w, seed, true);
         let (h, c) = (middle(&h), middle(&c));
         let r: Vec<f32> = h.iter().zip(&c).map(|(a, b)| a - b).collect();
         let mut o = stats::octaves(&r, 192); o.truncate(5);
@@ -212,7 +232,7 @@ W { name: "barS", at: [383400, 4479980], test: false, slopes: [1.2, 2.1, 3.4, 8.
             for (k, (a, b)) in w.octaves.iter().zip(&oc).enumerate() { if a / b > 1.6 || b / a > 1.6 { miss.push((w.name, w.test, "octave", k, *a, *b)); } }
             for (k, m) in [(1, 4.0), (2, 4.0), (3, 4.0), (4, 4.0), (5, 8.0)] { if (w.slopes[k] - sl[k]).abs() > m { miss.push((w.name, w.test, "slope", k, w.slopes[k], sl[k])); } }
             if let Ok(d) = std::env::var("FD_OUT") {
-                let (h, c) = lay(w, SEED);
+                let (h, c) = lay(w, SEED, std::env::var("FD_LOCAL").is_err());
                 let b: Vec<u8> = h.iter().chain(&c).flat_map(|v| v.to_le_bytes()).collect();
                 std::fs::write(format!("{d}/{}.bin", w.name), b).unwrap();
             }
