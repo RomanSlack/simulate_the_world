@@ -264,3 +264,20 @@ The height window now carries exposed cliff exclusion in the first wet mask chan
   - 60 to 70% of `grass.draw` is pixel shading (probe with a constant shade). `straw_fs` serves everything past 20 m: coverage first, light only where something is left, no branches for forbs and wood. A drawn instance is a group of 8 blades.
   - Blades are drawn far to near (`order.slang`, from lanes perf and scout-antialias). They blend by coverage and write depth, so near first cut dark pits into the tufts behind.
   - A thin blade writes depth, so every later lookup by depth is at the blade, not at the ground seen through it. For snow that gave white cones (open seed heads over bare ground). The resolve now takes the snow of the nearest pixel without a blade. Any new pass that adds ground cover from `vis.depth` needs the same care.
+- 2026-12-25, cost-grass-canopy. [Same picture](../../gallery/2026-12-25/cost-grass-canopy-vv009.jpg), cheaper `grass.canopy`. RTX PRO 4500, shared, p50 ms, one process with the switch changing every frame, on base f63899a7 (the merged branch with `foliage_gain` was not timed or rendered):
+
+  | view | before | after |
+  |---|---|---|
+  | owner-ground | 1.165 | 1.064 |
+  | owner | 0.539 | 0.469 |
+  | vv009 | 0.993 | 0.821 |
+  | valley-trees | 0.480 | 0.378 |
+  | olympus-air | 0.696 | 0.600 |
+  | Dive frame 4900 (bare rock) | 1.078 | 0.048 |
+
+  - The mean leaf (`leaf_mean`) turns 16 azimuths into scalar products and applies pigment once: 0.13 ms at vv009, 0.07 at olympus-air. `mean_leaf_shade` must follow `leaf_shade2`; the test `canopy_mean_leaf_is_the_blades_leaf` compares them.
+  - Ground where nothing roots returns before any noise. No steppe floor under full woodland, no wind where only ground is drawn, no canopy behind a near tree, noise taps in one cell share their hashes. A stalk bundle's fragment loop runs 5 times, not 12 (`grass.draw` -0.02 at vv009 and valley-trees).
+  - Tried and taken back: reading each ecology window only where it has weight, wetness normals only where used. Nothing measurable at three views.
+  - Known difference: where a blade covers 0.5 to 1 of a pixel in front of a near tree, the rest shows bare ground colour, not canopy (the tree would be right).
+  - Drawing blades first and the canopy only in the gaps: blades fill 13% (owner-ground), 23% (owner) and 47% (vv009) of the lower half of the picture. Needs a second coverage target; not built.
+  - Runs of one binary settle at different brightness (`e_sky` 28.95 to 30.23 at owner, up to 2.2 of 255 in the mean). Compare stills only between runs that agree, or switch inside one process.

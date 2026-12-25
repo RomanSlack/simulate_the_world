@@ -88,3 +88,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- [cost-grass-canopy-vv009.jpg](cost-grass-canopy-vv009.jpg): live engine at vv009, one binary, the cheaper `grass.canopy` switched off (left) and on (right). Bottom: difference times 8, old to new (left) and between two identical runs (right). Meant to look the same.
