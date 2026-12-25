@@ -810,7 +810,7 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
 
 // Seed heads (Species.count.w): 1 spike (wheatgrass, wildrye), 2 open panicle (ricegrass,
 // sacaton), 3 awned (needle-and-thread). Envelope width: spikes scale with the stalk.
-static const float HEAD_WIDTH[4] = { 0.0, 0.0075, 0.10, 0.055 };
+static const float HEAD_WIDTH[4] = { 0.0, 0.008, 0.10, 0.012 };
 // Dead leaves of earlier years after bleaching (standing litter is grey-tan, low chroma).
 static const float3 WEATHERED = float3(0.195, 0.155, 0.112);
 float tussock_cure(float tone) { return .85 * (smoothstep(.15, .85, tone) - .5); }
@@ -1151,6 +1151,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         partial = saturate(c.pos.w - float(blade));
     }
     if (!forest) w *= partial * min(1.,hs);
+    if (culm && partial <= 0.0) return o; // did not flower this year
+    // Width of the head against its true size: a thinned stalk thins its head. A stem widened to
+    // stand for others keeps a head of about its own width (widened alike, spikes became cattails).
+    float headScale = culm ? max(partial * (S.count.w == 1u ? min(1.,hs) * max(1.0, .36 * widen) : 1.0), 1e-3) : 1.0;
+    float dense = culm && S.count.w == 1u ? smoothstep(.0017, .0022, clamp(S.shape.z * 0.45, 0.0011, 0.0028)) : 0.0;
     float3 localRoot = to_local(c.pos.xyz - fr.anchor_rel.xyz);
     float2 wp = localRoot.xy; // anchor-local position (planet-fixed)
     float2 units = float2(dot(fr.l2f.xy,wp), dot(fr.l2f.zw,wp));
@@ -1228,6 +1233,14 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
     float3 before = (gusts[1] - gusts[0]) * (give * len * span * (.3*(1.-buried) + .2*span));
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
+    if (culm && head_type != 0u)
+    {
+        // The ripe head bends its stalk: long awns most, a stiff wheatgrass spike least.
+        float u = saturate((t - .55) / .45);
+        float nod = (head_type == 3u ? .30 : head_type == 2u ? .20 : .09) * (.3 + 1.4 * r12 * r12);
+        pc += (dir - up * (.6 * u)) * (nod * .45 * len * u * u);
+        tg = normalize(tg + (dir - up * (.9 * u)) * (nod * 2.0 * u));
+    }
     if (kinked)
     {
         // Snapped or folded over: beyond the break the blade hangs or lies out along the ground.
@@ -1311,9 +1324,16 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float width;
     if (culm)
     {
-        // seed head: the top 18% is a spike or panicle, wider
         // seed head: the strip widens to its envelope, the fragment shader cuts the head out
-        width = t >= head0 - 1e-4 ? max(w, HEAD_WIDTH[min(head_type, 3u)] * (head_type == 1u ? w * 280. : hs * sqrt(widen))) : w;
+        width = w;
+        if (t >= head0 - 1e-4)
+        {
+            float awns = awns_resolved(length(pc) / (fr.anchor_rel.w * headScale));
+            float head_w = head_type == 2u ? HEAD_WIDTH[2]
+                         : head_type == 1u ? lerp(HEAD_WIDTH[1], .014, dense) + .024 * awns
+                         : HEAD_WIDTH[3] + .052 * awns;
+            width = max(w, head_w * headScale);
+        }
     }
     else
     {
@@ -1324,7 +1344,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     else if (broad) width = w * (twig ? 1.0 - .77*t : .08 + 1.16*sin(PI*t)*(.48+.96*t));
     if (forest) o.leaf = float4(t, r4, width / max(.00001,w), twig ? 3.0 : sage ? 2.5 : broad ? 2.0 : 1.0);
     else o.leaf = float4(t, r4, culm ? 1.0 : 0.0, 0.0);
-    o.ext = float4(0.0, .5 * w, sage ? (twig ? 3.0 : float(forb)) : float(head_type), t * len);
+    o.ext = float4(0.0, .5 * w / headScale, sage ? (twig ? 3.0 : float(forb)) : float(head_type) + .4 * dense, t * len);
     float cap = 0.0;
     if (held > 0.0)
     {
@@ -1354,7 +1374,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
     float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
     o.aa = legacy ? 2.0 : (culm || sage) ? 1.0 : width / wg;
-    if (!legacy) o.aa *= partial_keep * smoothstep(.12, .45, length(pc)); // nothing hangs in front of the lens
+    if (!legacy) o.aa *= partial_keep;
     if (sage)
     {
         float d = length(to_local(c.pos.xyz).xy);
@@ -1364,10 +1384,13 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         o.aa *= explicit_weight(length(to_local(c.pos.xyz).xy));
     float sgn = float(cs.x) * 2.0 - 1.0;
     float wd = legacy ? wg : wg + fp;
-    float3 p = pc + rasterSide * (0.5 * wd * sgn);
+    // A stalk just in front of the lens is a brown bar no photographer keeps: it thins to nothing,
+    // from 0.45 m at a normal lens, farther out under a long one.
+    float lens = legacy ? 1.0 : smoothstep(.12, .45, length(pc) * min(1.0, 1.9 / length(fr.view_proj[1].xyz)));
+    float3 p = pc + rasterSide * (0.5 * wd * sgn * lens);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.motion = object_motion(fr.view_proj, p, p + before);
-    o.ext.x = 0.5 * wd * sgn;
+    o.ext.x = 0.5 * wd * sgn / headScale; // at the head's true size
     o.n = normalize(cross(tg, side));
     o.rel = p;
     o.hab = dot(p - c.pos.xyz, up) + sink - relief.x - dz;
@@ -1527,50 +1550,89 @@ float strip_cover(float x, float hw, float f)
     return saturate((min(x + .5*f, hw) - max(x - .5*f, -hw)) / max(f, 1e-7));
 }
 
-// Stalk and seed head cut from a widened strip, in metres. Detail under about two pixels fades
-// to the head's mean cover, so heads keep their weight with distance and do not flicker.
-float stalk_cover(BladeOut i, float f)
+// How far the fine awns of a head are resolved; past it the strip is not widened for them.
+float awns_resolved(float f) { return 1.0 - smoothstep(.0008, .0022, f); }
+
+// Seed heads (m): x across the stem, s along it. tone: brightness of the spikelet hit.
+float stalk_cover(BladeOut i, float f, inout float tone)
 {
     float x = i.ext.x, hw = i.ext.y;
     float stem = strip_cover(x, hw * (1.15 - .4*i.leaf.x), f);
-    uint type = uint(i.ext.z + .5);
+    uint type = uint(i.ext.z + .05);
     float head0 = type == 2u ? .64 : type == 3u ? .72 : .84;
     float t = (i.leaf.x - head0) / (1.0 - head0);
-    if (t < 0.0) return stem;
     float s = i.ext.w, ax = abs(x);
     float f2 = max(f, length(float2(ddx(s), ddy(s))));
+    float len = s / max(i.leaf.x, 1e-3);
+    if (t < 0.0) return stem;
     bool right = x > 0.0;
-    if (type == 1u)
+    uint seed = uint(i.leaf.y * 65535.0 + .5); // rounded: the interpolated value differs in its last bits
+    float s0 = head0 * len, room = len - s0;
+    if (type == 1u || type == 3u)
     {
-        // Two ranks of overlapping spikelets, alternate, each about 11 mm.
-        float pitch = .011;
-        float q = s / pitch + (right ? .5 : .0), id = floor(q), k = q - id;
-        // A spindle, not a club: narrow where it leaves the stem, and no two spikelets as full.
-        float env = (.58 + .42 * smoothstep(.0, .30, t)) * (1.0 - .72*t*t);
-        float full = .55 + .70 * hashf(hash4(uint(int(id) + 4096), right ? 7u : 3u, asuint(i.leaf.y), 0x71c3u).x);
-        float body = hw * 2.6 * full * (smoothstep(.0,.22,k) * (1.0 - .72*k) + .12) * env;
-        float mean = hw * 1.40 * env;
+        // Spikelets on alternate sides, each a slim body leaving the stem at a small angle, with an
+        // awn that spreads (wheatgrass) or trails as a long curved thread (needle-and-thread).
+        // Bluebunch: spike 8 to 15 cm, 3 to 8 mm wide, spikelets 8 to 22 mm, awns to 25 mm (FNA).
+        // Needle-and-thread: glumes 16 to 35 mm, awns 65 to 225 mm (FNA). Wildrye: 10 to 29 cm by
+        // 8 to 17 mm (OregonFlora).
+        bool needle = type == 3u;
+        float dense = saturate((i.ext.z - float(type)) * 2.5); // thick stems (wildrye): a dense heavy spike
+        float pitch = needle ? .019 : lerp(.0105, .0064, dense);
+        float body = needle ? .024 : lerp(.0125, .0155, dense);
+        float half_w = needle ? .0007 : lerp(.00115, .0021, dense);
+        float splay = needle ? .10 : lerp(.17, .24, dense);
+        stem = strip_cover(x, min(hw * .6, half_w) * (1.0 - .7*t), f);
         float keep = 1.0 - smoothstep(.25, .6, f2 / pitch);
-        return max(stem, strip_cover(x, lerp(mean, body, keep), f));
+        float env = smoothstep(-.02, .10, t) * (1.0 - .75*t*t*t);
+        float mean = (needle ? .0011 : lerp(.0015, .0052, dense)) * env;
+        float cover = strip_cover(x, mean, f);
+        if (keep > 0.0)
+        {
+            float q = (s - s0) / pitch + (right ? .5 : .0);
+            int top = int(floor(q));
+            float fine = 0.0, lit = 1.0, awn_on = awns_resolved(f);
+            [loop] for (int j = 0; j < 8; ++j)
+            {
+                int id = top - j;
+                uint4 h = hash4(uint(id + 4096), right ? 7u : 3u, seed, 0x71c3u);
+                float foot = (float(id) - (right ? .5 : .0)) * pitch;
+                float size = (.72 + .5 * hashf(h.x)) * (1.0 - .35 * saturate(foot / room));
+                float L = body * size;
+                float on = (id >= 0 && foot + L < room * 1.02) ? 1.0 : 0.0;
+                float u = (s - s0 - foot) / L;
+                float out_x = hw * .4 + splay * L * min(u, 1.0);
+                float v = saturate(u);
+                float shape = 2.6 * sqrt(v) * (1.0 - v); // widest a third of the way up, pointed
+                float c = strip_cover(ax - out_x, half_w * size * shape, f) * step(0.0, u) * step(u, 1.0);
+                float A = needle ? min(.065 + .09 * hashf(h.y), room - foot - L) : (.006 + .016 * hashf(h.y)) * (1.0 - .7 * dense);
+                float w = (s - s0 - foot - L) / max(A, 1e-4);
+                float sweep = needle ? .006 + .020 * hashf(h.z) : A * lerp(.18, .75, hashf(h.z));
+                float bend = needle ? w * w + .22 * sin(7.0 * w + 6.28 * hashf(h.w)) * w : w;
+                float line = strip_cover(ax - out_x - sweep * bend, needle ? .00014 : .00010, f)
+                           * step(0.0, w) * step(w, 1.0) * awn_on * step(.001, A);
+                c = max(c, line) * on;
+                if (c > fine) { fine = c; lit = .74 + .52 * hashf(h.w) - .22 * v * dense; }
+            }
+            cover = lerp(cover, fine, keep);
+            tone = lerp(1.0, lit, keep);
+        }
+        return max(stem, cover);
     }
     // Branches leave the axis at a pitch, alternating sides.
-    float pitch = type == 2u ? .021 : .017;
-    float rise = type == 2u ? 1.25 : 4.2;
+    float pitch = .021;
+    float rise = 1.25;
     float q = (s - ax * rise) / pitch + (right ? .5 : .0);
     float id = floor(q), k = q - id;
-    uint4 hb = hash4(uint(int(id) + 4096), right ? 7u : 3u, asuint(i.leaf.y), 0x3c5eu);
-    float reach = (type == 2u ? .046 : .026) * (.35 + .65*hashf(hb.x)) * (1.0 - .78*t) * smoothstep(.0,.06,t);
+    uint4 hb = hash4(uint(int(id) + 4096), right ? 7u : 3u, seed, 0x3c5eu);
+    float reach = .046 * (.35 + .65*hashf(hb.x)) * (1.0 - .78*t) * smoothstep(.0,.06,t);
     float on = 1.0 - smoothstep(reach - f, reach + 1e-4, ax);
     float slope = rcp(sqrt(1.0 + rise*rise));
     float d = abs(k - .5) * pitch * slope;
     float hair = strip_cover(d, .00022, f2) * on;
     float cover = hair;
-    if (type == 2u)
-    {
-        float2 e = float2(d, (ax - reach * (.55 + .45*hashf(hb.y))) / slope * .5);
-        cover = max(cover, saturate((.0017 - length(e)) / f2 + .5) * min(1.0, .0034 / f2) * on);
-    }
-    float mean = (type == 2u ? .16 : .06) * on;
+    float2 e = float2(d, (ax - reach * (.55 + .45*hashf(hb.y))) / slope * .5);
+    cover = max(cover, saturate((.0017 - length(e)) / f2 + .5) * min(1.0, .0034 / f2) * on);
+    float mean = .16 * on;
     return max(stem, lerp(cover, mean, smoothstep(.12, .45, f2 / pitch)));
 }
 
@@ -1649,7 +1711,7 @@ BladeTargets straw(BladeOut i)
     float strand_tone = 1.0;
     float alpha;
     if (i.aa > 1.5) alpha = 1.0;
-    else if (stalk) alpha = saturate(i.aa) * stalk_cover(i, max(fwidth(i.ext.x), 1e-6));
+    else if (stalk) alpha = saturate(i.aa) * stalk_cover(i, max(fwidth(i.ext.x), 1e-6), strand_tone);
     else alpha = saturate((1.0 - abs(i.misc.z)) / max(width, 1e-5) + 0.5) * saturate(i.aa);
     if (wisp && i.ext.w > 0.0)
     {
