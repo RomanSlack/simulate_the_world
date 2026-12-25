@@ -97,3 +97,4 @@
 - `view-home-06-steppe-vv009.jpg`: live engine, vv009 with the same flags, before and after the same two lanes.
 - `view-home-07-slate-band.jpg`: what got worse on the way: far bushes turn black and blue in cloud shade with valley-floor's newest shade step (not merged).
 - `view-home-08-one-population.jpg`: valley-trees through the long lens, two sagebrush populations against one (port-ground's trial, off by default): the line at 300 m goes, a bare strip appears.
+- `view-home-09-circle.jpg`: live engine, the full circle at the home pose, six headings, with sage f9dd858b and valley-floor 3c5e9150 on base 6d547165. The field carries on all the way round; the clouds are now the weakest part.
