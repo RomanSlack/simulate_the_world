@@ -829,7 +829,9 @@ impl Run {
             engine.exposure.wb_keep = a.parse().expect("--wb-keep <0..1>");
         }
         match std::env::args().skip_while(|a| a != "--develop").nth(1).as_deref() {
-            None | Some("off") => {}
+            // Default for viewing on the ground; scoring (`--clean-camera`) and `--photo-camera` go without.
+            None => engine.exposure.develop = args.stand.is_some() && !flag("--clean-camera") && !flag("--photo-camera"),
+            Some("off") => {}
             Some("points") => engine.exposure.develop = true,
             Some(x) => panic!("--develop points|off, not {x}"),
         }

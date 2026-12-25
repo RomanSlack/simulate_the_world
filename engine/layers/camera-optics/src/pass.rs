@@ -557,7 +557,8 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
             p.engine = [sharpen as f32, c.noise_chroma as f32, norm, GLARE_CORE_TEXELS];
             let (gw, gh) = glare_dims(w, h);
             p.glare_dims = [gw, gh, GLARE_DOWNSAMPLE, 0];
-            p.points = c.points.params();
+            // A look brings its own contrast.
+            p.points = if c.look.is_none() { c.points.params() } else { DevelopPoints::NONE.params() };
             let fwc = c.full_well_iso100 * 100.0 / c.settings.iso;
             let resp = match c.response {
                 CameraResponse::StandIn => 0.0,
