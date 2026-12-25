@@ -223,6 +223,10 @@ pub fn handover_m() -> [f64; 2] {
         .unwrap_or(HANDOVER_M)
 }
 
+/// Conifers among the trees of the aspen-mixed conifer communities: on Mount Olympus 0.7 of their
+/// lidar cover over 3 m stands over 6 m (cover 0.45 and 0.32), some of it aspen.
+pub const MIXED_CONIFER_SHARE: f32 = 0.6;
+
 /// Instance group of a form drawn by near conifer instances ([`crate::near`]): 0 mixed conifer
 /// (Douglas fir, white fir), 1 spruce-fir (subalpine fir, Engelmann spruce).
 pub fn instance_group(f: &crate::Form) -> Option<u32> {
@@ -334,7 +338,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
             out[i + 3 + COVER_TABLE_N / 4] = [1.0, g as f32, 0.0, 0.0];
         }
         // w: conifers the tree map draws (pinyon and juniper keep the stand's round crowns)
-        out[i + 3 + COVER_TABLE_N / 4][3] = (is_needle(&f) && !thicket && f.name != crate::PINYON_JUNIPER.name) as u32 as f32;
+        // and the conifers' share of the aspen-mixed conifer communities (the stand draws the rest)
+        out[i + 3 + COVER_TABLE_N / 4][3] = if f.name == crate::ASPEN_CONIFER.name { MIXED_CONIFER_SHARE } else { (is_needle(&f) && !thicket && f.name != crate::PINYON_JUNIPER.name) as u32 as f32 };
         // z: deciduous share (leaf-off in winter, the frame's refl.y)
         out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
         // w: -1 aspen groves by clone (ADR 0113); above 0 is the tree map's conifers (ADR 0090)

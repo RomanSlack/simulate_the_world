@@ -657,8 +657,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                 }
                 // Communities another layer draws in full (forms row 7 y, shrubs-0002) keep no stand cover.
-                float map0 = mapped && (on_rock || forms[id0 * FORM_STRIDE + 7u].w > 0.5) ? 0.0 : 1.0;
-                float map1 = mapped && (on_rock || (id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 7u].w > 0.5)) ? 0.0 : 1.0;
+                // The mapped conifers' share of the trees (all on rock) is drawn from the map.
+                float map0 = mapped ? 1.0 - (on_rock ? 1.0 : saturate(forms[id0 * FORM_STRIDE + 7u].w)) : 1.0;
+                float map1 = mapped ? 1.0 - (on_rock ? 1.0 : (id1 < ECO_W_WATER ? saturate(forms[id1 * FORM_STRIDE + 7u].w) : 0.0)) : 1.0;
                 float m0 = map0 * w0 * cv0 * (1.0 - forms[id0 * FORM_STRIDE + 7u].y);
                 float m1 = map1 * (id1 < ECO_W_WATER ? (1.0 - w0) * cv1 * (1.0 - forms[id1 * FORM_STRIDE + 7u].y) : (1.0 - w0) * cv1);
                 // deciduous shares (leaf-off below, after the June solve)

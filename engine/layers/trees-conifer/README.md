@@ -408,3 +408,24 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-25, measured cover in the tree map (lane conifer-b)
+
+The upper gullies of Mount Olympus had scattered trees where the photo (vv014) has closed forest. Cause, measured against the 2013 lidar on 5,956 cells of 38 m (six 1 km tiles, 1,500 to 2,900 m):
+
+| | lidar > 3 m | asked, drawn before | asked, drawn now |
+|---|---|---|---|
+| all | 0.34 | 0.23, 0.17 | 0.23, 0.21 |
+| rest class 1 (rock) | 0.24 | 0.24, 0.12 | 0.25, 0.22 |
+| soil, 2,300 to 2,600 m, north side | 0.55 | not kept | 0.45, 0.47 |
+
+The data was right (rock field against raw lidar: r 0.97). Placement lost the forest in three places: measured cover was read on class 1 only; mixed aspen and conifer communities asked for 0.05; and closed stands were made of many slim 9 m trees, while real ones have fewer tops of 13 m, so drawn cover stopped near 0.26.
+
+- `cover` (`map.rs`): the lidar cover rules on soil too, else 0.8 of the June cover. Conifers take all of it in needle communities, 0.6 in aspen-mixed conifer (`MIXED_CONIFER_SHARE`, forms row 7 w; the stand draws the rest), up to 0.2 elsewhere, less low on the mountain.
+- `BAND_COVER` per ground, and trees up to 1.4 times taller and broader where the cover passes 0.3 to 0.7. On rock the broad crowns.
+- Nearly bare rock stays nearly bare (0.04 drawn, 0.03 measured) and trees thin out with slope: 0.69 per cell at 40 to 50 degrees, 0.11 above 64.
+- Blind against the photo: new at vv014 (moderate) and olympus-air (clear). vv001 and the owner telephoto do not change: they lie beyond the 5.5 km tree map.
+
+Open, from the critics: large stands low down look like a plantation (equal, very dark spires, sharp edge against brush); no gaps in closed forest; a few small trees too many on the left shoulder's open rock. Rock above 2,600 m draws only half of its cover. Outside the lidar the June colour cannot tell a green meadow from forest (place-meadow, alpine).
+
+Two traps: `--rock off` and `--forest off` do not exist and switch the layer ON (use `--no-rock`, `--no-forest`); after rsync, touch the shaders before a build, or the old ones stay in the binary.

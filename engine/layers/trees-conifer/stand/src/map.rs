@@ -33,8 +33,10 @@ pub const MAP_N: usize = 2560;
 pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
-/// Tree cover inside a fully stocked band.
-const BAND_COVER: f32 = 0.37;
+/// Crown cover of a fully stocked band, on soil and on rock (steep ground there takes some of
+/// its trees), and what the bigger trees of a closed stand add.
+const BAND_COVER: [f32; 2] = [0.37, 0.24];
+const BAND_COVER_CLOSED: f32 = 0.20;
 /// Share of the cells of a fully stocked band that hold a tree.
 const BAND_FILL: f32 = 0.97;
 /// Tallest tree the map stores (m).
@@ -223,7 +225,8 @@ impl NearPlacement {
             return None;
         }
         let row = |r: usize| self.forms.get(id0 as usize * FORM_STRIDE + r).copied().unwrap_or([0.0; 4]);
-        let (needle, group) = (row(7)[3] > 0.5, row(7)[1]);
+        let (conifers, group) = (row(7)[3], row(7)[1]);
+        let needle = conifers > 0.99;
         let rock = self.rock.as_ref().and_then(|r| r(face as u32, fi, fj));
         let (x, y) = (c[0] as i64, c[1] as i64);
         let ground = g.at(x, y);
@@ -239,27 +242,39 @@ impl NearPlacement {
         // North-facing ground (rises to the south) is moister.
         let shade = (-far.y).clamp(-1.0, 1.0);
         let steep = ((slope - 50.0) / 7.0).clamp(0.0, 3.0);
-        // The cover this cell should carry.
+        // The cover this cell should carry: the lidar's trees over 3 m where the rock field has
+        // them (on soil too), else what the June colour says.
         let on_rock = rock.is_some_and(|r| r.on_rock);
-        let cover = if let Some(r) = rock.filter(|r| r.on_rock) {
-            r.cover.unwrap_or(0.55 * (1.0 - r.f))
-        } else if needle {
-            let june = if row(2)[3] > 0.5 {
-                let mut t = [0.0f32; COVER_TABLE_N];
-                for (k, v) in t.iter_mut().enumerate() {
-                    *v = row(3 + k / 4)[k % 4];
-                }
-                (self.albedo)(normal).map_or(0.0, |a| pixel_cover(a, &t))
-            } else {
-                row(0)[3]
-            };
-            // Low on the mountain the June cover is mostly oak and maple; the conifers keep to
-            // the draws and shaded slopes and close in with height.
-            june * smoothstep(1_750.0, 2_450.0, ground + 260.0 * shade + 200.0 * conc(24, 9.0)).max(0.12)
-        } else {
-            // Stragglers of the mixed-conifer belt in the oak, maple and aspen below and beside it.
-            0.05 * smoothstep(1_650.0, 1_900.0, ground) * (1.0 - smoothstep(2_900.0, 3_200.0, ground))
+        let june = || {
+            if row(2)[3] % 2.0 < 0.5 {
+                return row(0)[3];
+            }
+            let t: [f32; COVER_TABLE_N] = std::array::from_fn(|k| row(3 + k / 4)[k % 4]);
+            // The June cover holds the low scrub as well: 0.42 over 3 m where it reads 0.54.
+            0.8 * (self.albedo)(normal).map_or(0.0, |a| pixel_cover(a, &t))
         };
+        let measured = rock.and_then(|r| r.cover);
+        let trees = match rock {
+            Some(r) if r.on_rock => measured.unwrap_or(0.55 * (1.0 - r.f)),
+            _ => measured.unwrap_or_else(june),
+        };
+        let cover = if on_rock {
+            trees
+        } else {
+            // Low on the mountain the trees are mostly oak and maple; the conifers keep to the
+            // draws and shaded slopes and close in with height. In the mixed communities they are
+            // `conifers` of the trees, elsewhere a few.
+            let belt = smoothstep(1_750.0, 2_450.0, ground + 260.0 * shade + 200.0 * conc(24, 9.0));
+            if conifers > 0.0 {
+                conifers * trees * belt.max(0.12)
+            } else {
+                let stragglers = 0.05 * smoothstep(1_650.0, 1_900.0, ground) * (1.0 - smoothstep(2_900.0, 3_200.0, ground));
+                stragglers.max(0.2 * trees * belt)
+            }
+        };
+        // Closed stands grow tall and broad: tops 9 m high on average at a cover of 0.4, 13 m at
+        // 0.7 and more (2013 lidar, six 1 km tiles of Mount Olympus, rock and soil alike).
+        let closed = smoothstep(0.3, 0.7, trees);
         if cover < 0.01 {
             return None;
         }
@@ -271,7 +286,7 @@ impl NearPlacement {
         }
         let noise = self.noise(here);
         let suit = (0.8 * conc(7, 2.5) + 0.7 * conc(24, 9.0) + 0.35 * conc(2, 0.5) + 0.45 * ledge + 0.45 * pocket + 0.4 * shade + 0.75 * noise[0]) / 1.35 - steep;
-        let cut = phi_inv(1.0 - (cover / BAND_COVER).min(0.97));
+        let cut = phi_inv(1.0 - (cover / (BAND_COVER[on_rock as usize] + BAND_COVER_CLOSED * closed)).min(0.97));
         // Cracks and pockets of the bare face between the bands: single small trees.
         let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.45;
         // Young trees seed the band's fringe and fill its gaps.
@@ -283,7 +298,7 @@ impl NearPlacement {
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
         // mixed ages everywhere, a few old trees standing over the rest.
         let vigour = if banded { smoothstep(-0.2, 1.5, suit - cut) } else { 0.0 };
-        let site = if on_rock { 0.8 } else { 1.0 };
+        let site = (if on_rock { 0.8 } else { 1.0 }) * (1.0 + 0.4 * closed);
         let tall = (if group > 0.5 { 17.5 } else { 20.0 }) * site * (0.92 + 0.22 * noise[1]).clamp(0.6, 1.25) * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
         let u = unit(h2[2]);
         let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
@@ -303,8 +318,9 @@ impl NearPlacement {
         // 0.4, 0.8).
         let broken = dead && unit(h2[0].rotate_left(17)) < 0.24;
         let height_m = if broken { (height_m * (0.12 + 0.75 * unit(h2[1].rotate_left(21)).powf(1.4))).max(1.8) } else { height_m };
-        // bushy while short, broad at the bands' edges, slim inside
-        let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
+        // bushy while short, broad at the bands' edges, on rock and in closed stands, else slim
+        let broad = vigour < 0.6 || on_rock || unit(h[1].rotate_left(20)) < closed;
+        let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + broad as u32 } as u8;
         let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
         Some(MapTree {
             ci: c[0],
@@ -442,20 +458,20 @@ mod tests {
         assert_eq!(rows(100, |k| k * k), (0..100).map(|k| k * k).collect::<Vec<_>>());
     }
 
-    #[test]
-    fn overlapping_windows_hold_the_same_trees() {
+    const FACE: u8 = 2;
+    const O: u32 = 1_300_000; // a level-21 cell
+
+    /// Draws and spurs under community 0 everywhere, with one word of the rock field.
+    fn slope(forms: Vec<[f32; 4]>, rock: RockAt) -> NearPlacement {
         use stw_ecology::pages::PageSet;
-        const FACE: u8 = 2;
-        const O: u32 = 1_300_000; // a level-21 cell
-        // Community 0 without a form everywhere; the rock field carries the trees.
         let page = |c: u32| c / 2 / 64;
         let keys: Vec<_> = (page(O - 64)..=page(O + 700)).flat_map(|i| (page(O - 64)..=page(O + 700)).map(move |j| (FACE as u32, i, j))).collect();
         let state = PageSet { level: 20, words: 1, data: vec![0; keys.len() * 64 * 64], keys };
         let field = stw_ecology::CommunityField { state: [(20, state)].into(), cover: Default::default(), cover_table: Vec::new() };
         let (octaves, crown_seed) = crate::pass::seeds();
-        let p = NearPlacement {
+        NearPlacement {
             field: Arc::new(field),
-            forms: Vec::new(),
+            forms,
             octaves,
             crown_seed,
             height_key: Arc::new(|_, i, j| {
@@ -463,9 +479,33 @@ mod tests {
                 2_300.0 + 1.7 * x + 40.0 * (y / 23.0).sin() + 6.0 * (x / 5.0 + y / 9.0).sin()
             }),
             albedo: Arc::new(|_| None),
-            rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
+            rock: Some(Arc::new(move |_, _, _| Some(rock))),
             taken: None,
-        };
+        }
+    }
+
+    #[test]
+    fn measured_cover_is_drawn_and_closed_stands_are_taller() {
+        let mut needle = vec![[0.0; 4]; FORM_STRIDE];
+        needle[7][3] = 1.0;
+        for on_rock in [false, true] {
+            let stand = |cover: f32| {
+                let t = slope(needle.clone(), RockAt { f: 0.5, on_rock, cover: Some(cover), margin: None }).trees(FACE, O, O, 300).trees;
+                let crowns: f32 = t.iter().map(|t| std::f32::consts::PI * t.radius_m * t.radius_m).sum();
+                let drawn = 1.0 - (-crowns / (300.0f32 * 300.0 * 17.1)).exp(); // cells of 4.2 x 4.07 m
+                (drawn, t.iter().map(|t| t.height_m).sum::<f32>() / t.len() as f32)
+            };
+            let (open, closed) = (stand(0.25), stand(0.7));
+            println!("rock {on_rock}: asked 0.25 drew {:.2}, {:.1} m; asked 0.70 drew {:.2}, {:.1} m", open.0, open.1, closed.0, closed.1);
+            assert!((open.0 - 0.25).abs() < 0.1 && (closed.0 - 0.7).abs() < 0.2);
+            assert!(closed.1 > 1.3 * open.1);
+        }
+    }
+
+    #[test]
+    fn overlapping_windows_hold_the_same_trees() {
+        // Community 0 has no form; the rock field carries the trees.
+        let p = slope(Vec::new(), RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) });
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
             p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()
         };
