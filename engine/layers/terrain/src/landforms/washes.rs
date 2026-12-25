@@ -105,15 +105,16 @@ fn section(s: &Site, seed: [u32; 4]) -> (f32, f32) {
     let t = l.across;
     let u = l.run * CUTS - 0.8 * (t / wide).powi(2).min(4.0);
     let saw = l.cuts * smooth(0.0, 2.5, u) * (1.0 - l.run);
-    let deep = (0.95 * big.powf(0.2) * (1.3 * noise(s, seed, 17, 4)).exp2()).min(0.5 * s.slope() * CUTS);
+    let deep = (1.05 * big.powf(0.2) * (1.3 * noise(s, seed, 17, 4)).exp2()).min(0.5 * s.slope() * CUTS);
     let mean = l.there * deep;
     let deep = mean * (0.35 + 1.35 * saw);
     let half = wide * (1.1 - 0.35 * saw);
     // Faces: 1 in 4 on average over their whole length, steeper on one side than on the other.
     let lean = noise(s, seed, 18, 5);
-    let face = |side: f32| deep * 3.8 * (0.7 * side * lean).exp2() + 0.3;
-    // Of the mean section, or the ground beside a headcut would step too.
-    let raise = mean * (1.94 * wide + OPEN * 8.0 * mean) / LINE;
+    let face = |side: f32| deep * 4.2 * (0.7 * side * lean).exp2() + 0.3;
+    // What is cut out raises the ground evenly: heaped beside the wash it lost half the 16 m relief. Taken
+    // of the mean section, or the ground beside a headcut would step too.
+    let raise = mean * (1.94 * wide + OPEN * 8.7 * mean) / LINE;
     // Slumps and scallops move the foot in and out.
     let foot = half * (1.0 + 0.25 * noise(s, seed, 20, 6)) + 0.5 * noise(s, seed, 21, 7);
     let e = t.abs() - foot;
@@ -146,7 +147,7 @@ pub fn weight(s: &Site) -> f32 {
 
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
     let floor = section(s, seed).1;
-    Relief { dh: zero_mean(s, |p| raw(p, seed)), loose: 0.5 * floor, d50: 0.16 * s.slope() }
+    Relief { dh: zero_mean(s, |p| raw(p, seed)), loose: 0.5 * floor, d50: 0.16 * s.slope() * smooth(0.0, 0.6, weight(s)) }
 }
 
 #[cfg(test)]
@@ -213,17 +214,63 @@ mod tests {
     }
 
     #[test]
-    fn print_numbers() {
-        // lidar, medians per tile: S, slope quantiles, octaves 0.5 to 16 m blocks
-        let tiles: [(&str, f32, [f32; 6], [f32; 6]); 4] = [
+    fn numbers_of_the_test_windows() {
+        // Lidar, medians per test tile (19 to 50 windows of 64 m on washes; UTM km in the name; 0.5 m): slope
+        // of the ground, slope quantiles, relief of 0.5 to 16 m blocks about a 13 m Gaussian.
+        // One size of wash stands for all, so their mean is what counts. Margins: the tiles
+        // themselves lie up to 40% from their mean. Not tested: quantiles under 0.9, which on a wash
+        // are the ground beside it (here a plane).
+        // Depth and bank width were set while looking at the first four (test squares), so those are no
+        // blind check. The last three (fit squares) were measured before and never tuned on.
+        let tiles: [(&str, f32, [f32; 6], [f32; 6]); 7] = [
             ("421_4463", 0.0745, [2.9, 4.2, 6.1, 8.9, 14.7, 24.05], [0.036, 0.064, 0.116, 0.190, 0.248, 0.270]),
             ("422_4462", 0.093, [3.7, 5.3, 7.5, 12.6, 18.6, 28.4], [0.042, 0.076, 0.132, 0.227, 0.362, 0.415]),
             ("431_4438", 0.132, [5.2, 6.75, 8.5, 10.25, 13.45, 18.95], [0.028, 0.048, 0.085, 0.137, 0.176, 0.148]),
             ("420_4446", 0.027, [1.1, 1.8, 2.9, 4.9, 11.1, 22.7], [0.032, 0.056, 0.096, 0.135, 0.175, 0.120]),
+            ("427_4437", 0.126, [5.2, 6.9, 8.7, 11.4, 18.1, 28.5], [0.045, 0.081, 0.135, 0.218, 0.279, 0.220]),
+            ("427_4438", 0.118, [5.2, 6.5, 8.5, 10.8, 14.7, 24.1], [0.032, 0.057, 0.093, 0.158, 0.206, 0.202]),
+            ("419_4473", 0.0595, [3.2, 4.75, 7.1, 9.7, 13.55, 22.6], [0.030, 0.051, 0.089, 0.138, 0.238, 0.270]),
         ];
-        for (name, slope, want_s, want_o) in tiles {
+        for tiles in [&tiles[..4], &tiles[4..]] {
+        let (mut sum, share) = ([[0.0f32; 12]; 2], 1.0 / tiles.len() as f32);
+        for &(name, slope, want_s, want_o) in tiles {
             let (sl, oc) = windows(slope);
+            for k in 0..6 { sum[0][k] += want_s[k] * share; sum[1][k] += sl[k] * share; sum[0][k + 6] += want_o[k] * share; sum[1][k + 6] += oc[k] * share; }
             println!("{name}\n  slopes {want_s:6.2?}\n  ours   {sl:6.2?}\n  octave {want_o:6.3?}\n  ours   {oc:6.3?}");
+        }
+        println!("mean\n  lidar {:6.3?}\n  ours  {:6.3?}", sum[0], sum[1]);
+        for (k, margin) in [(4, 0.30), (5, 0.30), (6, 0.35), (7, 0.35), (8, 0.35), (9, 0.35), (10, 0.35), (11, 0.35)] {
+            let r = sum[1][k] / sum[0][k];
+            assert!((r - 1.0).abs() < margin, "number {k}: {r}");
+        }
+        }
+    }
+
+    /// Walks down the middle of washes: how high does the bed climb over its lowest point so far?
+    #[test]
+    fn floor_falls() {
+        for slope in [0.02f32, 0.05, 0.10] {
+            let mut dams = vec![];
+            for w in 0..60 {
+                let (mut x, mut y) = (f64::from(w) * 171.0, f64::from(w * 13 % 37) * 53.0);
+                let (mut low, mut dam) = (f32::MAX, 0.0f32);
+                for k in 0..300 {
+                    let s = plane(x, y, slope);
+                    let l = line(&s, SEED);
+                    if l.there < 0.9 { break; }
+                    y -= f64::from(l.across.clamp(-2.0, 2.0)) * 0.7;
+                    x += 0.5;
+                    if k < 40 || l.across.abs() > 0.7 { continue; }
+                    let h = raw(&s, SEED) - slope * (x - f64::from(w) * 171.0) as f32;
+                    low = low.min(h);
+                    dam = dam.max(h - low);
+                }
+                if low < f32::MAX { dams.push(dam); }
+            }
+            dams.sort_by(f32::total_cmp);
+            let q = |p: usize| dams[(dams.len() - 1) * p / 100];
+            println!("slope {slope}: {} walks, climb median {:.2} p90 {:.2} max {:.2} m", dams.len(), q(50), q(90), q(100));
+            assert!(dams.len() > 15 && q(50) < 0.3, "climb {}", q(50));
         }
     }
 
