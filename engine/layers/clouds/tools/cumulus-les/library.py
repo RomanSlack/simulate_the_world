@@ -4,11 +4,11 @@ import argparse, glob, struct
 import numpy as np
 from scipy import ndimage as nd
 
-AGES, SIDE, TALL, VOX, STEP = 8, 64, 48, 50.0, 120.0
+AGES, SIDE, TALL, VOX = 8, 64, 48, 50.0
 ap = argparse.ArgumentParser()
 ap.add_argument('run'); ap.add_argument('out')
 ap.add_argument('--clouds', type=int, default=12); ap.add_argument('--dx', type=float, default=40.0)
-ap.add_argument('--sheet'); ap.add_argument('--from', dest='t0', type=float, default=0)
+ap.add_argument('--step', type=int, default=2, help='minutes between ages'); ap.add_argument('--sheet'); ap.add_argument('--from', dest='t0', type=float, default=0)
 a = ap.parse_args()
 dx = a.dx
 fr = {}
@@ -48,7 +48,7 @@ def label(m):
 wrap = lambda d: (d + n / 2) % n - n / 2
 found = []
 for t in T:
-    if any(t + (j - 3) * 2 not in fr for j in range(AGES)):
+    if any(t + (j - 3) * a.step not in fr for j in range(AGES)):
         continue
     lab = label(lwp[t] > 15)
     for i in np.unique(lab)[1:]:
@@ -65,37 +65,69 @@ print('candidates', len(found))
 found.sort(key=lambda f: -f[0])
 bands = np.geomspace(max(f[1] for f in found) + 0.01, 0.15, 5)
 pick = []
-for r in range(a.clouds * 2):
+for r in range(a.clouds * 4):
     hi, lo = bands[r % 4], bands[r % 4 + 1]
     for f in found:
-        if len(pick) < a.clouds and lo <= f[1] < hi and all(abs(f[4] - g[4]) >= 14 or np.hypot(*wrap(f[5] - shift[f[4]] - g[5] + shift[g[4]])) * dx > 1500 for g in pick):
+        if len(pick) < 2 * a.clouds and lo <= f[1] < hi and all(abs(f[4] - g[4]) >= 14 or np.hypot(*wrap(f[5] - shift[f[4]] - g[5] + shift[g[4]])) * dx > 1500 for g in pick):
             pick.append(f)
             break
-pick.sort(key=lambda f: f[1])
-C = len(pick)
+C = len(pick)  # twice as many as asked, the least cut ones stay
 vol = np.zeros((C, AGES, TALL, SIDE, SIDE), np.float32)
 g = (np.arange(SIDE) + 0.5 - SIDE / 2) * VOX / dx
 gz = (np.arange(TALL) + 0.5) * VOX / dx + k0 - 0.5
 rr = np.hypot(*np.meshgrid(g, g)) * dx
-for c, (w, area, ext, top, t, ctr) in enumerate(pick):
-    for j in range(AGES):
-        q = t + (j - 3) * 2
-        p = ctr + shift[q] - shift[t]
-        lab = label(lwp[q] > 4)
-        keep = np.zeros(lab.max() + 1, bool)
+
+
+LAB = {}
+M = 44  # half width of the cut-out read from the run (cells)
+
+
+def brick(t, path):
+    """The 8 ages of the cloud at path[3] at time t, and where its centre is at each age."""
+    out, seen, mid = np.zeros((AGES, TALL, SIDE, SIDE), np.float32), {}, np.zeros((AGES, 2))
+    for j in (3, 4, 5, 6, 7, 2, 1, 0):
+        q, p = t + (j - 3) * a.step, path[j]
+        lab = LAB[q] = LAB[q] if q in LAB else label(lwp[q] > 4)
         iy = np.round(p[0] + g).astype(int) % n
         ix = np.round(p[1] + g).astype(int) % n
         sub = lab[np.ix_(iy, ix)]
+        # the cloud and its small companions; then whatever overlaps them a minute or two on
+        k = j if j == 3 else (j - 1 if j > 3 else j + 1)
+        before = rr < 1100 if j == 3 else seen[k]
+        keep = np.zeros(lab.max() + 1, bool)
         for i in np.unique(sub):
-            inside = ((sub == i) & (rr < 1450)).sum() * VOX**2
-            keep[i] = i > 0 and inside > 0.6 * (lab == i).sum() * dx**2
-        soft = nd.gaussian_filter(np.pad(keep[lab].astype(np.float32), 0), 1.0, mode='wrap')
-        G = np.meshgrid(gz, p[0] + g, p[1] + g, indexing='ij')
-        pad = np.pad((fr[q] * rho).astype(np.float32) * np.clip(2 * soft, 0, 1), ((0, 0), (3, 3), (3, 3)), mode='wrap')
-        G[1], G[2] = G[1] % n + 3, G[2] % n + 3
-        vol[c, j] = nd.map_coordinates(pad, G, order=1, cval=0)
-    vol[c] *= np.clip((1580 - rr) / 130, 0, 1)
+            here = sub == i
+            both = (here & before).sum()
+            keep[i] = i > 0 and both > 0 and (both > 0.3 * here.sum() or both > 0.3 * before.sum())
+        seen[j] = nd.binary_dilation(keep[sub], iterations=2)
+        m = lwp[q][np.ix_(iy, ix)] * keep[sub]
+        mid[j] = p + ([(m.sum(1) * g).sum() / m.sum(), (m.sum(0) * g).sum() / m.sum()] if m.sum() > 0 else mid[k] - path[k])
+        o = np.floor(p).astype(int) - M
+        at = np.ix_(np.arange(o[0], o[0] + 2 * M) % n, np.arange(o[1], o[1] + 2 * M) % n)
+        soft = np.clip(2 * nd.gaussian_filter(keep[lab[at]].astype(np.float32), 1.0), 0, 1)
+        near = fr[q][:, at[0], at[1]].astype(np.float32) * rho.astype(np.float32) * soft
+        out[j] = nd.map_coordinates(near, np.meshgrid(gz, p[0] + g - o[0], p[1] + g - o[1], indexing='ij'), order=1, cval=0)
+    return out, mid
+
+
+lost = np.zeros(C)
+for c, (w, area, ext, top, t, ctr) in enumerate(pick):
+    path = np.array([ctr + shift[t + (j - 3) * a.step] - shift[t] for j in range(AGES)])
+    for again in range(2):  # follow the cloud itself, on a straight path
+        _, mid = brick(t, path)
+        path = np.stack([np.polyval(np.polyfit(np.arange(AGES), mid[:, i], 1), np.arange(AGES)) for i in (0, 1)], 1)
+    vol[c], _ = brick(t, path)
+    whole = vol[c].sum()
+    # a cloud larger than the brick thins towards the rim instead of being cut
+    vol[c] = np.maximum(vol[c] - 0.9 * np.clip((rr - 1250) / 330, 0, 1) ** 2, 0)
+    vol[c] *= np.clip((1590 - rr) / 60, 0, 1)
+    lost[c] = 1 - vol[c].sum() / whole
+best = sorted(np.argsort(lost)[:a.clouds], key=lambda c: pick[c][1])
+print('water lost at the rim', np.round(np.sort(lost), 2))
+pick, vol, C = [pick[c] for c in best], vol[best], len(best)
 vol[:, :, :, [0, -1]] = 0; vol[:, :, :, :, [0, -1]] = 0; vol[:, :, -1] = 0
+# a little smoothing takes the crumbs of single cells away; the engine adds the detail below that
+vol = nd.gaussian_filter(vol, (0, 0, 0.6, 0.8, 0.8))
 WMAX = 2.0
 v8 = np.round(np.sqrt(np.clip(vol / WMAX, 0, 1)) * 255).astype(np.uint8)
 head = b'STWCLIB1' + struct.pack('<5If', C, AGES, SIDE, SIDE, TALL, VOX)
@@ -105,7 +137,7 @@ for c in range(C):
     R = float(rr[m.any((0, 1))].max() + 70)
     H = float((np.argwhere(m.any((0, 2, 3))).max() + 2) * VOX)
     ar.append((m.any(1).mean((1, 2)) * (SIDE * VOX / 1000) ** 2).round(2))
-    head += struct.pack('<4f', R, H, WMAX, 0)
+    head += struct.pack('<4f', R, H, WMAX, AGES * a.step * 60.0)
     print(f'cloud {c}: t {pick[c][4]} min, radius {R:.0f} m, height {H:.0f} m, max {vol[c].max():.2f} g/m3, km2 by age', ar[-1])
 print('mean area km2', np.mean(ar))
 atlas = v8.transpose(2, 1, 3, 0, 4).reshape(TALL, AGES * SIDE, C * SIDE)

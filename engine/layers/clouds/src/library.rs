@@ -1,10 +1,10 @@
 //! Simulated cumulus (ADR 0183): cloud water volumes from our own convection solver
 //! (`tools/cumulus-les`), `$STW_DATA/derived/clouds/cumulus-library.bin`. The file is made by code from
-//! a sounding and a seed; `tools/cumulus-les/build.sh` rebuilds it. Without the file, or with
-//! `STW_CLOUD_LIBRARY=0`, cumulus keeps the shape of ADR 0098.
+//! a sounding and a seed; `tools/cumulus-les/build.sh` rebuilds it. Used only with `STW_CLOUD_LIBRARY=1`;
+//! otherwise cumulus keeps the shape of ADR 0098.
 //!
 //! Layout: `STWCLIB1`, u32 clouds, ages, nx, ny, nz, f32 voxel (m); 4 f32 per cloud (radius m, height m,
-//! water g/m3 at 1, 0); then R8 texels of an atlas (nx x clouds, ny x ages, nz), square root of water.
+//! water g/m3 at 1, life s); then R8 texels of an atlas (nx x clouds, ny x ages, nz), square root of water.
 
 use bytemuck::pod_read_unaligned;
 
@@ -22,13 +22,17 @@ pub struct Library {
 }
 
 impl Library {
+    /// `STW_CLOUD_LIBRARY`: 1 for the file under `$STW_DATA`, a path for another one, unset or 0 for none.
     pub fn load() -> Option<Library> {
-        if std::env::var("STW_CLOUD_LIBRARY").as_deref() == Ok("0") {
-            return None;
-        }
-        let root = std::env::var_os("STW_DATA").unwrap_or_else(|| "/data/stw".into());
-        let bytes = std::fs::read(std::path::Path::new(&root).join("derived/clouds/cumulus-library.bin")).ok()?;
-        Self::parse(&bytes)
+        let set = std::env::var("STW_CLOUD_LIBRARY").unwrap_or_default();
+        let file: std::path::PathBuf = match set.as_str() {
+            "" | "0" => return None,
+            "1" => std::path::PathBuf::from(std::env::var_os("STW_DATA").unwrap_or_else(|| "/data/stw".into())).join("derived/clouds/cumulus-library.bin"),
+            path => path.into(),
+        };
+        let library = std::fs::read(&file).ok().and_then(|b| Self::parse(&b)).unwrap_or_else(|| panic!("no cloud library in {}: build it with clouds/tools/cumulus-les/build.sh", file.display()));
+        eprintln!("clouds: simulated library with {} clouds", library.clouds);
+        Some(library)
     }
 
     pub fn parse(b: &[u8]) -> Option<Library> {

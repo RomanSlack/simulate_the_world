@@ -51,13 +51,13 @@ float cl_ridge(float3 o)
 
 // ADR 0183: simulated cumulus. R8 atlas, clouds along x, ages along y, 64 x 64 x 48 voxels each,
 // square root of cloud water. Behind cl_tables' last quantile table, 4 floats per cloud: radius,
-// height, water scale (g/m3 at 1), 0. Parameter 13: number of clouds, 14: voxel (m).
+// height, water scale (g/m3 at 1), life (s). Parameter 13: number of clouds, 14: voxel (m).
 [[vk::binding(39, CLOUDS_SET)]] Texture3D<float> cl_water;
 static const uint CL_TABLE_LIB = 8u + 7u * 1024u;
 static const float CL_LIB_N = 4096.0;     // cells along a cube face
 static const float CL_LIB_AGES = 8.0;
-static const float CL_LIB_LIFE = 960.0;   // s, 8 ages of 2 minutes
-static const float CL_LIB_SKIN = 0.13;    // edge of the visible cloud in sqrt water
+
+static const float CL_LIB_SKIN = 0.10;    // edge of the visible cloud in sqrt water
 
 uint3 cl_pcg(uint3 v)
 {
@@ -73,7 +73,7 @@ float3 cl_unit(uint3 h) { return float3(h >> 8u) / 16777216.0; }
 // moving air. air: the same point's own offset, for the fine puffs.
 float cl_library_sigma(ClLayer L, uint l, float hz, float3 dcov, float3 air, float fp)
 {
-    if (hz <= 0.0 || L.cc <= 0.0) return 0.0;
+    if (hz <= 0.0 || hz > 2900.0 || L.cc <= 0.0) return 0.0;
     // Cube face and equal-angle cell of the air column.
     float3 a = cl_pf3(0u);
     float3 p = a * (CL_R_COV / length(a)) + dcov;
@@ -101,6 +101,8 @@ float cl_library_sigma(ClLayer L, uint l, float hz, float3 dcov, float3 air, flo
     float2 fb = float2(dot(tb, ea), dot(tb, eb));
     float thr = L.cc >= 1.0 ? -1e9 : cl_quantile(CL_TABLE_INV_CU, 1.0 - L.cc) + L.off.y;
     uint oct = CL_OCT + l * 4u * CL_OCT_WORDS;
+    // No cloud within reach (2 km) can be alive where the broad field is far below its threshold.
+    if (cl_octave(oct, dcov) + cl_octave(oct + CL_OCT_WORDS, dcov) - thr < -0.6) return 0.0;
     float thick = L.z1 - L.z0;
     uint count = uint(cl_pf(13u));
     float voxel = cl_pf(14u);
@@ -116,7 +118,7 @@ float cl_library_sigma(ClLayer L, uint l, float hz, float3 dcov, float3 air, flo
         bool inside = all(c > 0) && all(c < int(CL_LIB_N) - 1);
         if (inside && dot(x, x) < 1900.0 * 1900.0)
         {
-            float t = cl_pf(15u) / CL_LIB_LIFE + h0.z;
+            float t = cl_pf(15u) / cl_tables[CL_TABLE_LIB + 3u] + h0.z;
             float gen = floor(t);
             float age = t - gen;
             uint3 r1 = cl_pcg(uint3(id.x, id.y, 1000u + uint(int(gen))));
@@ -154,8 +156,8 @@ float cl_library_sigma(ClLayer L, uint l, float hz, float3 dcov, float3 air, flo
     if (water <= 0.0) return 0.0;
     float v = sqrt(water / 2.0);
     // Below the solver's own detail: round puffs push the skin, only where there is a skin.
-    float skin = cl_smoothstep(0.0, 0.12, v) * (1.0 - cl_smoothstep(0.35, 0.75, v)) * cl_smoothstep(0.0, 250.0, hz);
-    if (skin > 0.0) v += skin * cl_puff_fine(l, air, fp) / 330.0;
+    float skin = cl_smoothstep(0.0, 0.12, v) * (1.0 - cl_smoothstep(0.35, 0.75, v)) * cl_smoothstep(50.0, 400.0, hz);
+    if (skin > 0.0) v += skin * cl_puff_fine(l, air, fp) / 420.0;
     if (v <= CL_LIB_SKIN) return 0.0;
     cl_rise = saturate(hz / max(rise, 350.0));
     return L.sig1 * (2.0 * v * v / 0.6) * cl_smoothstep(CL_LIB_SKIN, CL_LIB_SKIN + 0.10, v);
