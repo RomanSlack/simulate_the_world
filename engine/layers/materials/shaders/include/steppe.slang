@@ -298,9 +298,13 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
         float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
         float2 off = cu * cs - base; // units from the camera
         float3 foot = l.ei * off.x + l.ej * off.y;
-        // near by, `shrubs` draws the sagebrush: this one takes over plant by plant
-        if (shrub && fm > 0.0)
-            grows = grows && half01(r.z >> 16u) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));
+        // near by, `grass` and `shrubs` draw the plants: these take over one by one, never half seen
+        if (fm > 0.0)
+        {
+            float far = length(foot);
+            float share = smooth01(F.steppe_up.w, F.steppe_sun.w, far) * (shrub ? smooth01(F.steppe_sage.x, F.steppe_sage.y, far) : 1.0);
+            grows = grows && half01(r.z >> 16u) < share;
+        }
         if (grows && abs(dot(foot - a, side)) < rad)
         {
             // one head for shadows and for crowns of about 8 pixels and less

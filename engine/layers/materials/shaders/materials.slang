@@ -382,7 +382,7 @@ void detail_main(uint3 id : SV_DispatchThreadID)
         {
             SteppeOut st = steppe(int2(px), p, n, fp);
             stand *= 1.0 - over;
-            stand = max(stand, start * st.solid); // a plant in front of other ground is whole
+            stand = max(stand, st.solid); // a plant in front of other ground is whole
             // the painted detail stays on the open soil only
             float3 bare = lerp(float3(1.0, 1.0, 1.0), ratio, 0.6 * (1.0 - st.plant));
             // The resolve multiplies the surface's colour, where the grass canopy covers the ground:
