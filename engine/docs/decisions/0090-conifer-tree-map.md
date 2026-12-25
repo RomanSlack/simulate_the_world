@@ -33,8 +33,11 @@ Two things caused it:
    shadows. The resolve composites a tree as opaque over rock and ground.
 5. **The handover moves in** from 1000 to 800 m to 420 to 300 m: the traced spire keeps a crisp crown
    where the instances' far cards blur into round tops.
-6. The map is rebuilt on a thread when the camera is 700 m from its middle, taken after a fixed 480
-   frames and uploaded over 50 frames into a second buffer.
+6. The map is built in place only on the very first frame. Later it is rebuilt on a thread when the
+   camera is 700 m from its middle and uploaded over 50 frames into a second buffer. Live flight takes
+   it when it is ready; headless runs take it after a fixed 480 frames, so replays repeat.
+7. A crown loses sky light to the taller trees within 7 m of it, read from the same map, so a band is
+   dark inside and lit at its tips.
 
 Pinyon and juniper keep the stand's round crowns, as do broadleaf communities.
 
