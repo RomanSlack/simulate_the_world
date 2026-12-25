@@ -181,14 +181,14 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
               + 0.08 * exp(-0.8 * dn.z);
     o.light = float4(sun, depth, -0.5 * log(max(sky, 1e-3)), resolved);
 
-    // Colour of the tree, the bough and the leaf. Hue moves between blue-green and
-    // yellow-green; a few leaves are yellowing or dead.
+    // Colour of the tree, the bough and the leaf. Green over red stays between 1.2 and 1.6, as
+    // measured over species and trees (docs/research/measured-optics.md); a few leaves are dead.
     float ht = h01(iseed ^ 0x51f3u), vt = h01(iseed ^ 0x9a21u);
     float hb = cell_hash(lp * 0.45, iseed + 5u) - 0.5;
     float hl = h01(id + 7u) - 0.5;
-    float warm = (ht - 0.5) * 0.42 + hb * 0.25 + hl * 0.32 * resolved;
+    float warm = (ht - 0.5) * 0.16 + hb * 0.09 + hl * 0.12 * resolved;
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
-    if (h01(id + 11u) < 0.018 * resolved)
+    if (h01(id + 11u) < 0.006 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
@@ -224,7 +224,7 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     trans *= 1.0 - 0.45 * rib;
 
     float nv = max(dot(n, v), 0.05);
-    float rough = (top ? 0.24 : 0.62) + 0.22 * (1.0 - resolved);
+    float rough = (top ? 0.38 : 0.62) + 0.22 * (1.0 - resolved);
     // Reflected sky: Karis 2014 fit of the rough environment term.
     float4 r4 = sqrt(rough) * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
     float a004 = min(r4.x * r4.x, exp2(-9.28 * nv)) * r4.x + r4.y;
