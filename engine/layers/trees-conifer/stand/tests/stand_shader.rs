@@ -27,8 +27,8 @@ fn the_edge_of_the_traced_trees_stays_when_the_map_moves() {
 }
 
 /// A rock tip narrower than 4 px has sky at both taps of its normal. The sky's far point is 1e29 m
-/// away, the length of the cross product overflows and the normal came out as zero: the crowns on
-/// the tip closed (85% of the ground seen became 8%) and the ground between them lost its sun.
+/// away, the length of the cross product overflows and the normal came out as zero: no sun on the
+/// ground, and NaN in the crowns' sky light (a black pixel).
 #[test]
 fn a_tip_against_the_sky_has_a_normal() {
     let near = 0.5f64;
@@ -56,6 +56,7 @@ fn a_tip_against_the_sky_has_a_normal() {
     eprintln!("cross {n}, length {nl}\nthen {before} {:?}\nnow {now} {:?}", lit(before), lit(now));
     assert!(before == Vec3::ZERO || before.is_nan());
     assert!((now.length() - 1.0).abs() < 1e-5);
-    assert!(lit(before).kg == 0.0 && lit(now).kg > 0.5);
+    assert!(lit(before).kg == 0.0 && lit(before).kc_sky.is_nan());
+    assert!(lit(now).kg > 0.5 && lit(now).kc_sky.is_finite());
     assert!(STAND.contains("n = nl > 0.0 && nl < 1e18 ? n / nl : -p / dist;"));
 }
