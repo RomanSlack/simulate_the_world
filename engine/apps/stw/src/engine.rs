@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{DVec3, UVec2};
-use stw_atmosphere::AtmosphereParams;
+use stw_atmosphere::{AtmosphereParams, smoke};
 use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
@@ -136,7 +136,8 @@ impl Lighting {
 /// points down. Split aerosol into a forward fraction g and an isotropic rest.
 fn below_eye_sky(p: &AtmosphereParams, height_m: f64, ground_m: f64, direct: [f64; 3]) -> [f64; 3] {
     use stw_atmosphere::params::{PROFILE_NODES, PROFILE_STEP_KM, column_nodes};
-    let columns = column_nodes(&p.density_nodes());
+    let air = p.aerosol();
+    let columns = column_nodes(&air.nodes);
     let at = |h: f64, i: usize| {
         let x = (h * 1e-3 / PROFILE_STEP_KM).clamp(0.0, (PROFILE_NODES - 1) as f64);
         let k = (x as usize).min(PROFILE_NODES - 2);
@@ -145,8 +146,8 @@ fn below_eye_sky(p: &AtmosphereParams, height_m: f64, ground_m: f64, direct: [f6
     let metres = |i| (at(height_m, i) - at(ground_m, i)).max(0.0);
     std::array::from_fn(|c| {
         let ray = metres(0) * (p.rayleigh_scattering[c] * p.scattering_band[0][c]) as f64;
-        let mie = metres(1) * (p.mie_scattering[c] * p.scattering_band[1][c]) as f64;
-        0.5 * direct[c] * (ray + (1.0 + p.mie_g as f64) * mie)
+        let mie = metres(1) * (air.scattering[c] * air.band[c]) as f64;
+        0.5 * direct[c] * (ray + (1.0 + air.g as f64) * mie)
     })
 }
 
@@ -686,6 +687,8 @@ pub struct Engine {
     /// `bottom_radius_m` is the Gaussian radius under the camera, whole km).
     params: AtmosphereParams,
     frame_params: AtmosphereParams,
+    /// Wildfire smoke at 550 nm (`--smoke`, ADR 0304); `None` follows the date.
+    pub smoke: Option<f32>,
     lut: SharedLutState,
     optics: CameraOptics,
     pub exposure: Exposure,
@@ -1411,6 +1414,7 @@ impl Engine {
             sky,
             params,
             frame_params: params,
+            smoke: None,
             lut,
             optics,
             exposure: Exposure::new(3_000.0),
@@ -1675,6 +1679,10 @@ impl Engine {
         // rebuilds only when the km-quantised radius changes; `up` is the same geodetic
         // normal, `ns.height_m` the height above the atmosphere's ground.
         let ns = nadir_sphere(cam.pos, self.params.ground_altitude_m as f64);
+        self.params.extra = match self.smoke {
+            Some(aod550) => Some(smoke::smoke(aod550)),
+            None => smoke::at(self.world_t, lat.to_degrees(), lon.to_degrees(), h),
+        };
         self.frame_params = ns.apply(self.params);
         {
             let mut l = self.lut.lock().unwrap();

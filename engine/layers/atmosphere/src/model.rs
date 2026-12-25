@@ -3,7 +3,7 @@
 //! ray march used for the reference comparison and gallery renders. Mirrors
 //! shaders/atmosphere.slang; units are metres.
 
-use crate::params::{AtmosphereParams, DEFAULT_GROUND_ALBEDO, FORWARD_PEAK_DEG, PROFILE_NODES, PROFILE_STEP_KM};
+use crate::params::{AtmosphereParams, DEFAULT_GROUND_ALBEDO, PROFILE_NODES, PROFILE_STEP_KM};
 use std::f64::consts::PI;
 
 pub type Rgb = [f64; 3];
@@ -31,6 +31,8 @@ pub struct Model {
     pub ground_hit: bool,
     /// Aerosol forward-peak fraction (delta-M truncation, atmosphere-0009).
     pub fwd: Rgb,
+    /// Cosine of the half angle of that peak ([`crate::params::Aerosol::peak_deg`]).
+    pub peak_cos: f64,
     /// Band factors on the scattering coefficients for scattered light only
     /// (`AtmosphereParams::scattering_band`, atmosphere-0014); extinction unchanged.
     pub ray_band: Rgb,
@@ -66,6 +68,7 @@ impl Model {
             albedo: f3(DEFAULT_GROUND_ALBEDO),
             ground_hit: true,
             fwd: f3(air.forward_fraction()),
+            peak_cos: air.peak_deg.to_radians().cos(),
             ray_band: f3(p.scattering_band[0]),
             mie_band: f3(air.band),
         }
@@ -520,10 +523,10 @@ pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: u
                 let dt = t_max / steps as f64;
                 let mut thr = [1.0; 3];
                 // Phase x 4 pi for sunlight scattered towards the texel along -dir; the
-                // aerosol peak inside FORWARD_PEAK_DEG is truncated (it stays in the beam).
+                // aerosol peak inside `peak_cos` is truncated (it stays in the beam).
                 let c_sun = dot(dir, sun);
                 let s1_ray = 4.0 * PI * rayleigh_phase(c_sun);
-                let s1_mie = if c_sun < FORWARD_PEAK_DEG.to_radians().cos() { m.mie_phase(c_sun).map(|v| 4.0 * PI * v) } else { [0.0; 3] };
+                let s1_mie = if c_sun < m.peak_cos { m.mie_phase(c_sun).map(|v| 4.0 * PI * v) } else { [0.0; 3] };
                 for s in 0..steps {
                     let t = (s as f64 + 0.5) * dt;
                     let pp = [dir[0] * t, dir[1] * t, r + dir[2] * t];
