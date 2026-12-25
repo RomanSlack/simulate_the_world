@@ -27,11 +27,11 @@ Waiting on branches: `slopes` (`slope_cover.slang`: brush crowns of 2 to 3 m and
 shading only), `soil` (`soil_gen.slang`: tilt from 4 m down, mounds, as relief), `boulders` and `boulders-b2`
 (scree and deposits), `terrain-b` (joints as shading), `terrain-a` (rock pages at 0.5 m on three massifs).
 
-**Geometry on one side, shading on the other.** The 1 m and 4 m rock blocks exist only as shading at every
-distance, so their shadow is the drawn one of `rf_level`, in the right place only for the blocks themselves.
-The noise octaves are geometry, but the sun march reads pages, so they never cast a shadow in it (read in the
-code, not rendered). At 35 degrees they tilt the ground by about 12 degrees RMS: that costs shadows only
-when the sun is low.
+**Geometry on one side, shading on the other.** The 1 m and 4 m rock blocks are shading only, at every distance: their shadow is the
+one `rf_level` draws, and nothing else on the rock (a tree, a stone) receives it. The noise is geometry in the depth buffer, so it does cast
+in the contact march of `lighting.sun`, which reaches 2 m (40 pixels when closer than about 47 m). A hollow of this band is about
+1.2 m wide, so that is enough. The far march reads the pages and does not know the noise. Read in the code
+(`apps/stw/src/engine.rs` 1149: no cascades; `lighting-gi/src/sun.rs` 176), not rendered.
 
 ## What reality has
 
