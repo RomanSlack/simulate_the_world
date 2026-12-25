@@ -89,6 +89,16 @@ fn snow_share(temp: f64) -> f64 {
     ((2.0 - temp) / 3.0).clamp(0., 1.)
 }
 
+/// Pack on ground of the given sun exposure (0 shaded, 1 sunny), the shader's twin. Depth and
+/// drainage are means over the ground; wetness and age belong to the snow, so a side that has
+/// melted out (age 0, wetness 0) has no say in them.
+pub fn aspect(shade: [f32; 4], sunny: [f32; 4], exposure: f32) -> [f32; 4] {
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let depth = mix(shade[0], sunny[0], exposure);
+    let t = exposure * sunny[0] / depth.max(1e-6);
+    [depth, mix(shade[1], sunny[1], t), mix(shade[2], sunny[2], t), mix(shade[3], sunny[3], exposure)]
+}
+
 /// Age of the snow in view where a storm covers `share` of ground that already held a cover of
 /// `f` (the shader's twin). Bare ground has no age, whatever the field stores for it.
 pub fn age_over(f: f32, age: f32, share: f32, storm_age: f32) -> f32 {
@@ -399,6 +409,19 @@ mod tests {
         // Over old snow it is the mean of what is seen, and without a storm nothing changes.
         assert!((age_over(1., 12., 0.5, 0.) - 6.).abs() < 1e-5);
         assert!((age_over(0.4, 12., 0., 0.) - 12.).abs() < 1e-4);
+    }
+
+    /// Late in the thaw only shaded ground keeps snow: old and wet, not half as old and dry.
+    #[test]
+    fn a_melted_side_does_not_freshen_the_snow_left() {
+        let s = Storm::parse(include_bytes!("../tools/thaw.json")).unwrap();
+        let q = s.at(s.start + 36. * 3600. / s.speed).unwrap();
+        assert!(q.shade[0] > 0.005 && q.sunny[0] == 0. && q.shade[2] > 1.);
+        let half = aspect(q.shade, q.sunny, 0.5);
+        assert!((half[0] - 0.5 * q.shade[0]).abs() < 1e-6);
+        assert!((half[2] - q.shade[2]).abs() < 1e-4 && (half[1] - q.shade[1]).abs() < 1e-4, "{half:?} from {:?}", q.shade);
+        assert_eq!(aspect(q.shade, q.sunny, 0.), q.shade);
+        assert_eq!(aspect([0.; 4], [0.; 4], 0.5), [0.; 4]);
     }
 
     /// Dry hours before the first flake are not snow age.

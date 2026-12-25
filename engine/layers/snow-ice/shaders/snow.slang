@@ -363,7 +363,10 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         // Equator-facing ground receives more of the prescribed daily
         // shortwave dose. No dependency on the current viewing direction.
         float exposure = saturate(0.52 - sign(lat)*dot(n,north));
+        // Wetness and age belong to the snow: a side melted out (both 0) has no say in them
+        // (src/storm.rs aspect).
         float4 pack = lerp(F.shaded,F.sunny,exposure);
+        pack.yz = lerp(F.shaded.yz,F.sunny.yz,exposure*F.sunny.x/max(pack.x,1e-6));
         // Ground facing downwind is sheltered. Reuse the filtered height field
         // for local pockets, so cover edges stay attached during melt.
         float lee = clamp(dot(n,east*F.plants.y+north*F.plants.z)*0.095,-0.38,0.38);
