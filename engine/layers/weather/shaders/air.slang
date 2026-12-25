@@ -79,13 +79,17 @@ float still_air(float3 l, float4 g)
     }
     if (af.fog.w > 0.0)
     {
-        // Mist rises from wet hollows and hangs along the slopes.
-        float hollow = smoothstep(40.0, 260.0, 520.0 - (l.z - g.z)) * smoothstep(25.0, 200.0, g.x - g.y + 60.0);
-        float hug = exp(-max(above, 0.0) / 130.0);
-        float2 body = field(1u, l, 1.4);
-        float2 wisp = field(2u, l, 1.0);
-        float cover = smoothstep(0.02, 0.42, body.x + 0.42 * wisp.x - 0.05);
-        k += af.fog.w * hollow * hug * cover * (0.45 + 0.9 * saturate(wisp.y + 0.5));
+        // Mist fills wet hollows to a common level, and torn scraps of it
+        // climb the slopes above, thin and close to the ground.
+        float2 broad = field(0u, l, 1.0);
+        float2 body = field(1u, l, 2.4);
+        float2 wisp = field(2u, l, 1.3);
+        float hollow = smoothstep(25.0, 200.0, g.x - g.y + 60.0);
+        float lid = g.z + 170.0 + 190.0 * broad.y + 60.0 * wisp.x;
+        float level = smoothstep(-15.0, 85.0, lid - l.z);
+        float scrap = 0.55 * smoothstep(0.0, 260.0, 620.0 - (l.z - g.z)) * exp(-max(above, 0.0) / 55.0);
+        float cover = smoothstep(0.0, 0.34, body.x + 0.6 * wisp.x - 0.02);
+        k += af.fog.w * hollow * max(level, scrap) * cover * (0.35 + 1.2 * saturate(wisp.y + 0.5));
     }
     return k;
 }
@@ -114,7 +118,7 @@ float rain_at(float3 l, float4 g, out float under)
     float reach = lerp(0.30, 1.7, smoothstep(0.08, 0.55, core));
     float left = 1.0 - smoothstep(0.55 * reach, reach, fallen / drop);
     float start = smoothstep(-150.0, 250.0, here.y - l.z);
-    return af.haze.z * core * core * left * start * 0.0021;
+    return af.haze.z * core * core * left * start * 0.0012;
 }
 
 [shader("compute")]
@@ -180,7 +184,7 @@ void air_main(uint3 id : SV_DispatchThreadID)
                 float sunlit = lit * (l.z < above.y + 500.0 ? exp(-min(shade, 60.0) * 0.55) : 1.0);
                 float open = lerp(0.42, 1.0, exp(-0.02 * above.x));
                 float3 fill = af.sky.rgb * (0.62 * open / 3.14159265)
-                            + af.beam.rgb * (sunlit * max(af.sun.w, 0.0) * 0.30 / 3.14159265);
+                            + af.beam.rgb * (sunlit * max(af.sun.w, 0.0) * 0.42 / 3.14159265);
                 float3 j = fill + af.beam.rgb * sunlit * lerp(phase_rain, phase_fog, still / k);
                 float3 apl, apt;
                 ap_froxel(uv, t * 0.001, apl, apt);

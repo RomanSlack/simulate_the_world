@@ -47,7 +47,7 @@ const DRY_H: f64 = 1.6;
 /// Cloud amount, rain and ground wetness of the prescribed afternoon storm.
 /// It builds from noon, rains from 14:20 to 17:10 and is gone by 19:00.
 fn storm(hour: f64) -> (f32, f32, f32, f32) {
-    let deck = 0.35 + 0.75 * smooth(11.5, 15., hour) - 0.72 * smooth(16.6, 19.2, hour);
+    let deck = 0.34 + 0.56 * smooth(11.5, 15., hour) - 0.56 * smooth(16.6, 19.2, hour);
     let rain = smooth(14.1, 15.2, hour) * (1. - smooth(16.6, 17.6, hour));
     // Wetness follows the rain up and then dries exponentially.
     let wet = if hour < 17. { smooth(14.4, 15.4, hour) } else { (-(hour - 17.) / DRY_H).exp() };
@@ -58,7 +58,7 @@ fn storm(hour: f64) -> (f32, f32, f32, f32) {
 /// Local weather at `unix_s`. `spec` is the `--weather` value: `auto` (default),
 /// `off`, `storm`, or a list of overrides such as `fog=1,mist=0.6,rain=1`.
 pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec: &str) -> Now {
-    let mut now = Now { threshold: 95., ..Now::default() };
+    let mut now = Now { threshold: 240., ..Now::default() };
     if spec == "off" {
         return now;
     }
@@ -87,7 +87,6 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
         now.rain = rain;
         now.wet = wet;
         now.mist = mist;
-        now.threshold = 40.;
     }
     for part in parts {
         let Some((key, value)) = part.split_once('=') else {
@@ -147,7 +146,7 @@ mod tests {
             let q = |h| at(clock(h) + f64::from(d) * 86_400., 60., LON, 6., "auto").fog;
             assert!((q(11.999) - q(12.001)).abs() < 0.01);
         }
-        assert_eq!(at(clock(6.), 40.7, LON, 2., "off"), Now { threshold: 95., ..Now::default() });
+        assert_eq!(at(clock(6.), 40.7, LON, 2., "off"), Now { threshold: 240., ..Now::default() });
         assert_eq!(at(clock(6.), 40.7, LON, 2., "fog=0.5").fog, 0.5);
     }
 }
