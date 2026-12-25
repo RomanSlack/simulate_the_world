@@ -47,6 +47,6 @@ Cumulus built from an outline (ADR 0098) read as separate solid objects: eggs, b
 ## State on 2026-12-25, 01:35
 
 - Blind verdicts with the 10 cloud library: owner won by a small margin, owner-lowsun lost clearly. So it stays off by default.
-- After that: flat base, thicker skin threshold, less 200 m detail, lower and wider clouds. See the layer README for what was judged of that.
+- After that: flat base, thicker skin threshold, less 200 m detail, lower and wider clouds. That version compiles (stw-app, clippy clean on stw-clouds) but was never rendered or judged.
 - Known fault of the solver setup (measured by lane `port-clouds`): the damping starts 1,600 m above cloud base, inside the tall clouds, and presses their tops flat. Use `--nz 168` for the next first run.
 - Not known: cost, parity of the merged shaders, behaviour in motion and across the change of ages, agreement of near and far optical depth (`examples/agree.rs`).
