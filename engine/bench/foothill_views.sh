@@ -12,7 +12,7 @@ if [ "${BUILD:-1}" = 1 ]; then
   CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6} cargo build --release -p stw-app > "$OUT/build.log" 2>&1 \
     || { grep -E "^ *(error|thread)" -A14 "$OUT/build.log" | head -80; exit 1; }
 fi
-BIN=$CARGO_TARGET_DIR/release/stw
+BIN=${STW_BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 one() {
   local n=$1; shift; local r=$OUT/raw/$n t; mkdir -p "$r"
@@ -33,7 +33,7 @@ print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%
 if [ -n "${VIEWS:-}" ]; then
   export STW_VIEWS=$(realpath "$VIEWS") STW_KNOBS=$OUT/knobs.txt
   tools/gpu-lock --shared timeout 280 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT" --warm "${WARM:-60}" --size 1600x900 \
-    --stand 40.518969,-111.900714,60,1 --eye 40 --utc 2016-07-06T20:36:29 --aod 0.075 ${FULL2:-$FULL} "$@" > "$OUT/log.txt" 2>&1 || tail -5 "$OUT/log.txt"
+    --stand 40.518969,-111.900714,60,1 --eye 40 --utc ${UTC:-2016-07-06T20:36:29} --aod 0.075 ${FULL2:-$FULL} "$@" > "$OUT/log.txt" 2>&1 || tail -5 "$OUT/log.txt"
   grep -m1 -E "wgpu error|panicked" "$OUT/log.txt"
   for p in "$OUT"/*.ppm; do python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[1][:-4]+'.jpg', quality=93)" "$p" && rm "$p"; done
   exit
