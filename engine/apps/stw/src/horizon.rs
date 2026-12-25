@@ -214,7 +214,7 @@ impl HorizonFeed {
         // valley to load before a nearby ridge blocks the sun.
         let pages = wanted[..clip].iter().rev();
         let centers = pages.clone().filter(|id| {
-            id.pi == (key.i >> (38 - id.level)) as u32 && id.pj == (key.j >> (38 - id.level)) as u32
+            id.pi == key.i >> (38 - id.level) && id.pj == key.j >> (38 - id.level)
         });
         let next = centers.chain(pages).chain(&wanted[clip..])
             .find(|id| !self.pages.contains_key(id)).copied();
