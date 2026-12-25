@@ -257,6 +257,16 @@ test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
 
+### 2026-12-25, hour-1000, the aerosol phase function of our own air (proposed: branch swarm/hour-1000, not merged)
+
+On that branch `natural_present_slc_clean_summer()` (version 6) takes the phase function measured at NEON_ONAQ on clean summer days
+(`src/phase_onaq.rs`, made by `tools/valley/onaq_phase.py --rust`) instead of OPAC's; `set_aod550` keeps it. OPAC stays in
+`natural_present_slc()`, the libRadtran comparison. Reason: raw AERONET rings around the sun (`tests/measured_ring.rs`): red sky
+light was 0.49 of the measured value 2.4 deg from the sun and 1.30 at 24 deg; it is now within 1.11 everywhere, blue within 1.07.
+Two other photometers (Railroad Valley, Moab) agree beyond 8 deg; at Moab the narrow glow is now too strong. An eastern sky
+(Kider, Ithaca) fits OPAC slightly better. Numbers and sources: `docs/research/light/hour-1000.md`.
+`cargo run --release -p stw-atmosphere --bin hour-light -- 2026-07-15T16:00` prints the engine's light at any minute, CPU only.
+
 ### 2026-12-24, scout-skylight, spectral reference and the multiple-scattering LUT
 
 - **Reference** `tools/reference/sky_mc.py`: backward Monte Carlo in spherical shells, 41 wavelengths, all orders, any sun elevation, sky rays and paths of finite length. Scalar, no refraction. Checked against libRadtran MYSTIC (sun 5 and 2 deg: 13 to 20 rays each within 1.5%), Kider et al. 2014 (224 directions, sun 41 to 68 deg: mean 0.95 with Bruneton's aerosol, 1.09 with a cleaner one) and Patat et al. 2006 (zenith, sun -6 deg, V: 1.05 to 1.12 with Paranal's altitude and an assumed AOD of 0.02; his scatter is 0.18 mag). 284 cases: `skylight_ref.py`, compared by `ray-bench` and `skylight_compare.py`.
