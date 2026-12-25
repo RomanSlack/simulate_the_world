@@ -157,8 +157,9 @@ mod tests {
                 .collect();
             lists[b as usize] = c;
         }
-        let (all, _) = sort(&gpu, &lists);
+        let (all, drawn) = sort(&gpu, &lists);
         for b in 0..4 {
+            assert_eq!(drawn[b] as usize, want[b].len(), "bucket {b}: instances drawn");
             let list = &all[b * CAPACITY as usize..][..want[b].len()];
             let mut seen = list.to_vec();
             seen.sort_unstable();
