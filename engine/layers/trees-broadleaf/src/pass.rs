@@ -274,12 +274,13 @@ struct Placed {
     blocks: walk::Blocks,
 }
 
-/// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
-/// `ext_base` in `lib`.
-fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype], leaves: &[(u32, u32)], measured: bool) -> Placed {
+/// `lat`, `lon`: the anchor (radians, on the ellipsoid). The shapes of the extra trees follow this
+/// layer's own in `lib`; `leaves` has one entry per own shape.
+fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], lib: &[Archetype], leaves: &[(u32, u32)], measured: bool) -> Placed {
     let anchor = stw_planet_shape::geodetic_to_ecef(lat, lon, 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon));
     let et = enu.transpose();
+    let ext_base = leaves.len() as u32;
     let own = trees.iter().map(|t| {
         let p = et * (t.base - anchor);
         let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
@@ -341,13 +342,12 @@ struct State {
     peak: usize,
     warned: bool,
     pending: Option<mpsc::Receiver<PlacementResult>>,
-    /// Extra placement (ADR 0026), its radius, and the first extra archetype in `lib`.
+    /// Extra placement (ADR 0026) and its radius.
     extra_place: Option<(ExtraPlaceFn, f64)>,
     /// Lake levels for the willow belts ([`crate::shore`]).
     lakes: Option<crate::shore::LakeLevelFn>,
     extra_applied: Option<ExtAppliedFn>,
     fade_m: [f64; 2],
-    ext_base: u32,
     /// Frame the pending placement started at, its anchor cell and whether it is the full
     /// radius.
     pending_frame: u64,
@@ -727,7 +727,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { near_draws: Vec::new(), left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib: Arc::new(lib), ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), lists: Default::default(), all: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { near_draws: Vec::new(), left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib: Arc::new(lib), ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, field, ground, draws: Vec::new(), lists: Default::default(), all: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             for id in [SUN_DEPTH, SUN_NEAR] {
             graph.import_texture(id, dev.create_texture(&wgpu::TextureDescriptor {
@@ -874,7 +874,7 @@ impl TreesBroadleaf {
             let extra = st.extra_place.clone();
             let lakes = st.lakes.clone();
             let left = st.left;
-            let (lib, leaves, ext_base) = (st.lib.clone(), st.leaves.clone(), st.ext_base);
+            let (lib, leaves) = (st.lib.clone(), st.leaves.clone());
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let mut trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
@@ -888,7 +888,7 @@ impl TreesBroadleaf {
                     trees.extend(w);
                 }
                 let (lat, lon) = (lat.to_radians(), lon.to_radians());
-                (lat, lon, to_placed(lat, lon, &trees, &ext, ext_base, &lib, &leaves, measured), ext)
+                (lat, lon, to_placed(lat, lon, &trees, &ext, &lib, &leaves, measured), ext)
             };
             if first {
                 let (la, lo, placed, ext) = run();

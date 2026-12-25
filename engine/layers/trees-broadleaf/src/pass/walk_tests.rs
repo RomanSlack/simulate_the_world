@@ -342,7 +342,7 @@ fn grove_walk() {
         let (la, lo) = geodetic_from_normal(finest_to_normal(key.face, ((key.i as u64) << sh) | 1 << (sh - 1), ((key.j as u64) << sh) | 1 << (sh - 1)));
         let own = place(&field, la.to_degrees(), lo.to_degrees(), RADIUS_M, &height);
         let made = Instant::now();
-        let p = to_placed(la, lo, &own, &[], s.leaves.len() as u32, &s.lib, &s.leaves, false);
+        let p = to_placed(la, lo, &own, &[], &s.lib, &s.leaves, false);
         let made = made.elapsed();
         let start = p.enu.transpose() * (stw_planet_shape::geodetic_to_ecef(f64::to_radians(lat), f64::to_radians(lon), height(lat, lon)) - p.anchor);
         let ground = |x: f64, y: f64| {
