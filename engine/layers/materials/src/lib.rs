@@ -271,7 +271,6 @@ pub struct MatFrame {
     pub steppe_ej: [f32; 4],
     pub steppe_up: [f32; 4],
     pub steppe_sun: [f32; 4],
-    pub steppe_vp: [[f32; 4]; 4],
     pub steppe_cover: [f32; 4],
 }
 
@@ -311,6 +310,90 @@ fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
     let c = landcover::land_cover(&state, &wet);
     eprintln!("stw: steppe land cover {} x {} cells, {} channel points", c.size[0], c.size[1], wet.len());
     Some(c)
+}
+
+/// Ground height (m above the ellipsoid) at the finest-unit lattice point (face, I, J), resolved to
+/// the given vertex level.
+pub type GroundHeight = Box<dyn Fn(u8, u64, u64, u8) -> f64>;
+
+/// Nodes per side of a ground grid (wrapped, so moving only fills the rows that come in).
+const GROUND_N: i64 = 256;
+/// Node spacing of the two grids, log2 of finest units: 2.2 m and 8.8 m.
+const GROUND_SHIFT: [u32; 2] = [10, 12];
+/// Above this height over the ground (m) every plant is under a pixel.
+const GROUND_CEILING_M: f64 = 1500.0;
+
+/// Smooth heights around the camera, on lattice nodes: a plant's foot is the same for every pixel.
+struct GroundGrid {
+    height: GroundHeight,
+    tex: wgpu::Texture,
+    /// First node of each grid and the face it is on.
+    at: Cell<[Option<(u8, [i64; 2])>; 2]>,
+}
+
+impl GroundGrid {
+    /// Fills the nodes that came into range; false when the camera is too high to need them.
+    fn update(&self, gpu: &GpuContext, face: u8, c: glam::DVec2, cam_h: f64) -> bool {
+        let max = (1u64 << 32) - 1;
+        let unit = |x: f64| x.clamp(0.0, max as f64) as u64;
+        if cam_h - (self.height)(face, unit(c.x), unit(c.y), 18) > GROUND_CEILING_M {
+            return false;
+        }
+        let mut at = self.at.get();
+        for (l, &shift) in GROUND_SHIFT.iter().enumerate() {
+            let o = [(c.x as i64 >> shift) - GROUND_N / 2, (c.y as i64 >> shift) - GROUND_N / 2];
+            let old = at[l].filter(|a| a.0 == face).map(|a| a.1);
+            if old == Some(o) {
+                continue;
+            }
+            let has = |x: i64, y: i64| old.is_some_and(|p| (p[0]..p[0] + GROUND_N).contains(&x) && (p[1]..p[1] + GROUND_N).contains(&y));
+            // runs of missing nodes per row, split where the texture wraps
+            for y in o[1]..o[1] + GROUND_N {
+                let mut x = o[0];
+                while x < o[0] + GROUND_N {
+                    if has(x, y) {
+                        x += 1;
+                        continue;
+                    }
+                    let x0 = x;
+                    let mut row = Vec::new();
+                    while x < o[0] + GROUND_N && !has(x, y) && (x == x0 || x.rem_euclid(GROUND_N) != 0) {
+                        let n = |v: i64| ((v.max(0) as u64) << shift).min(max);
+                        row.push((self.height)(face, n(x), n(y), 32 - shift as u8) as f32);
+                        x += 1;
+                    }
+                    gpu.queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &self.tex,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d { x: x0.rem_euclid(GROUND_N) as u32, y: y.rem_euclid(GROUND_N) as u32, z: l as u32 },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        bytemuck::cast_slice(&row),
+                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row.len() as u32 * 4), rows_per_image: Some(1) },
+                        wgpu::Extent3d { width: row.len() as u32, height: 1, depth_or_array_layers: 1 },
+                    );
+                }
+            }
+            at[l] = Some((face, o));
+        }
+        self.at.set(at);
+        true
+    }
+}
+
+fn ground_texture(gpu: &GpuContext) -> wgpu::Texture {
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("materials.ground"),
+        size: wgpu::Extent3d { width: GROUND_N as u32, height: GROUND_N as u32, depth_or_array_layers: 2 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
 }
 
 /// Uploads the cover with its mips (box filter: shares are linear, so every mip keeps the mean).
@@ -373,7 +456,7 @@ fn steppe_frame(f: &mut MatFrame, cam: DVec3, sun: DVec3, near: (f32, f32), cove
     f.steppe_rj = v4(east * de.y + north * dn.y, c.y.fract());
     let (ei, ej) = (east * inv.x_axis.x + north * inv.x_axis.y, east * inv.y_axis.x + north * inv.y_axis.y);
     f.steppe_ei = v4(ei, 0.5 * (ei.length() + ej.length()));
-    f.steppe_ej = v4(ej, 0.0);
+    f.steppe_ej = v4(ej, -1e7); // w: the camera's height, once the ground grid is filled
     f.steppe_up = v4(up, near.0 as f64);
     f.steppe_sun = v4(sun, near.1 as f64);
     if let Some(l) = cover.filter(|l| l.face == face as u32) {
@@ -608,6 +691,8 @@ impl PvtState {
 }
 
 struct Shared {
+    ground: wgpu::Texture,
+    ground_view: wgpu::TextureView,
     cover: wgpu::TextureView,
     linear: wgpu::Sampler,
     detail: wgpu::ComputePipeline,
@@ -640,6 +725,7 @@ pub struct Materials {
     /// `grass` draws the foreground.
     pub steppe_near: Cell<(f32, f32)>,
     cover: Option<stw_ecology::landcover::LandCover>,
+    ground: RefCell<Option<GroundGrid>>,
 }
 
 fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -695,7 +781,10 @@ impl Materials {
             graph.import_texture(ATLAS, tex(gpu, "materials.atlas", cfg.atlas_px, cfg.atlas_px, T::STORAGE_BINDING | T::TEXTURE_BINDING | T::COPY_SRC));
         }
         let cover = load_cover();
+        let ground = ground_texture(gpu);
         let shared = Rc::new(Shared {
+            ground_view: ground.create_view(&Default::default()),
+            ground,
             cover: cover_texture(gpu, cover.as_ref()),
             linear: dev.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("materials.land_cover"),
@@ -728,7 +817,12 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
-        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), cover }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), cover, ground: RefCell::new(None) }
+    }
+
+    /// Gives the steppe terrain's heights, so plants stand on the ground every pixel agrees on.
+    pub fn set_ground(&self, height: GroundHeight) {
+        *self.ground.borrow_mut() = Some(GroundGrid { height, tex: self.shared.ground.clone(), at: Cell::new([None; 2]) });
     }
 
     /// Writes this frame's inputs (and in PVT mode applies feedback and picks the pages
@@ -749,7 +843,13 @@ impl Materials {
         f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
         f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
         steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_ref());
-        f.steppe_vp = vp.as_mat4().to_cols_array_2d();
+        if let Some(g) = &*self.ground.borrow() {
+            let (_, _, h) = ecef_to_geodetic(cam.pos);
+            let face = f.steppe_ij[2] as u8;
+            if g.update(gpu, face, lattice_ij(face, cam.pos), h) {
+                f.steppe_ej[3] = h as f32;
+            }
+        }
         let mut st = PvtStats::default();
         if self.mode == Mode::Pvt {
             st = self.pvt_frame(gpu, cam.pos, &mut f);
@@ -1001,6 +1101,7 @@ impl Pass for DetailPass {
                 tv(14, r.view(TERRAIN_NORMAL)),
                 tv(15, &sh.cover),
                 wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&sh.linear) },
+                tv(17, &sh.ground_view),
             ];
             // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);

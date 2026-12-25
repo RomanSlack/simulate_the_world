@@ -8,11 +8,13 @@ BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 BARE="--trees --shrubs --rock --forest --materials analytic"
 P=40.701214,-111.858794
+# Every lane starts at once when a timing run ends: wait (40 s at most) for 6 GB free.
+ROOM='sleep $((RANDOM % 6)); for k in $(seq 20); do [ "$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)" -gt 6000 ] && break; sleep 2; done; "$@"'
 one() {
   local n=$1; shift; mkdir -p "$OUT/raw/$n"
   local try
   for try in 1 2 3; do
-    tools/gpu-lock --shared timeout 150 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" ${FLAGS:-} > "$OUT/raw/$n/log.txt" 2>&1 \
+    tools/gpu-lock --shared bash -c "$ROOM" _ timeout 220 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" ${FLAGS:-} > "$OUT/raw/$n/log.txt" 2>&1 \
       || { echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"; return; }
     # a full GPU gives a black frame and exit code 0
     grep -q "wgpu error" "$OUT/raw/$n/log.txt" || break

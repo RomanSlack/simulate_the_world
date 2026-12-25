@@ -3,7 +3,7 @@
 // Albedo noise painted on level ground is foreshortened by 1 / sin(view elevation): from a
 // standing eye that is 60x at 100 m, and correctly filtered noise still reads as motion blur.
 // Real steppe does not smear because what the eye meets is upright. So the view ray is marched
-// from the canopy top down to the terrain through two jittered plant lattices (shrubs, bunchgrass)
+// from the canopy top down to the terrain through jittered plant lattices (shrubs, bunchgrass)
 // fixed to the cube-sphere's integer grid: one plant per cell, kept inside its cell, so the first
 // cell hit is the nearest plant. Each stratum blends to its own projected mean before its
 // plants fall under a pixel (ADR 0010), and patch fields set the density of both.
@@ -58,6 +58,33 @@ float2 lattice_uv(float3 x)
     return float2(dot(F.steppe_ri.xyz, x) + F.steppe_ri.w, dot(F.steppe_rj.xyz, x) + F.steppe_rj.w);
 }
 
+// `field_at` faded out before its wavelength falls under the pixel's length on the ground (m).
+float octave(float2 du, uint shift, uint seed, float along)
+{
+    float k = smooth01(0.7, 2.0, F.steppe_ei.w * float(1u << shift) / max(along, 1e-3));
+    return k > 0.0 ? k * field_at(du, shift, seed) : 0.0;
+}
+
+// Stands with ragged but definite edges, [-1, 1]: four octaves (18 to 140 m), pushed towards
+// their extremes. One smooth octave read as blurred blotches from the air.
+float stands(float2 du, uint seed, float along)
+{
+    float x = octave(du, 16u, seed, along) + 0.65 * octave(du, 15u, seed + 1u, along)
+        + 0.45 * octave(du, 14u, seed + 2u, along) + 0.32 * octave(du, 13u, seed + 3u, along);
+    return x * 1.25 / (0.30 + abs(x));
+}
+
+// A pixel that averages N plants still varies by 1 / sqrt(N): noise at the pixel's own length on
+// the ground, for `per_m2` plants. Crossfades between octaves, zero mean.
+float headcount(float2 du, uint seed, float along, float per_m2)
+{
+    float o = clamp(log2(max(along, 1e-3) * 1.6 / F.steppe_ei.w), 9.0, 17.0);
+    uint s = uint(floor(o));
+    float w0 = F.steppe_ei.w * float(1u << s);
+    float a = min(1.0 / (w0 * sqrt(per_m2)), 0.8);
+    return a * lerp(field_at(du, s, seed), 0.5 * field_at(du, s + 1u, seed), o - floor(o));
+}
+
 // One plant per cell leaves the cell edges bare, and rows of edges read as planted lanes. Each
 // stratum therefore grows in two lattices: the cube grid (I, J) and the same grid turned by the
 // 3-4-5 triangle, (4 I + 3 J, 4 J - 3 I), which is exact in wrapping integers.
@@ -104,59 +131,110 @@ float4 cover_at(float2 du, float along)
     return land_cover.SampleLevel(land_sampler, uv, max(log2(along / 70.0), 0.0));
 }
 
-// Patches: shrubs gather in stands of 20 to 140 m; salt keeps pans bare inside them.
-float shrub_share(float4 lc, float stand, float drift)
+// Salt keeps pans bare.
+float pan_share(float4 lc, float stand)
 {
-    float pan = saturate(lc.z * 1.6 + 1.1 * drift - 0.75);
-    return saturate((0.62 * lc.x + 0.03 + 0.55 * lc.w) * (1.0 + 1.5 * stand + 1.2 * drift)) * (1.0 - pan);
+    return smoothstep(0.55, 0.85, lc.z - 0.35 * stand);
+}
+
+float shrub_share(float4 lc, float stand)
+{
+    return saturate((0.62 * lc.x + 0.03 + 0.55 * lc.w) * (1.0 + 0.95 * stand)) * (1.0 - pan_share(lc, stand));
+}
+
+float tuft_share(float4 lc, float stand, float fine)
+{
+    return saturate(0.62 + 0.35 * lc.y - 0.25 * lc.z - 0.12 * stand + 0.40 * fine) * (1.0 - 0.9 * pan_share(lc, stand));
 }
 
 float shrub_density(float3 x)
 {
     float2 du = lattice_uv(x);
-    return shrub_share(cover_at(du, 0.0), field_at(du, 13u, 0x51a7u), field_at(du, 16u, 0x51a8u));
-}
-
-float tuft_share(float4 lc, float fine, float broad, float drift)
-{
-    float pan = saturate(lc.z * 1.6 + 1.1 * drift - 0.75);
-    return saturate(0.60 + 0.35 * lc.y - 0.25 * lc.z + 0.40 * fine + 0.30 * broad) * (1.0 - 0.9 * pan);
+    return shrub_share(cover_at(du, 0.0), stands(du, 0x51a7u, 0.0));
 }
 
 float tuft_density(float3 x)
 {
     float2 du = lattice_uv(x);
-    return tuft_share(cover_at(du, 0.0), field_at(du, 11u, 0x7c31u), field_at(du, 14u, 0x7c32u), field_at(du, 16u, 0x51a8u));
+    return tuft_share(cover_at(du, 0.0), stands(du, 0x51a7u, 0.0), field_at(du, 11u, 0x7c31u));
 }
 
-// Height of the terrain at a plant's foot, from the depth buffer where the foot is on screen:
-// every pixel of a plant then agrees on where it stands. Extrapolating each pixel's own ground
-// plane tore the crowns into horizontal slices (5 cm of relief is 5 m along a 1 degree ray).
-// Three rounds: the start depends on the pixel, the fixed point only on the foot.
-float3 on_ground(float3 foot, float3 p, float3 n, float3 up, float dist)
+// Smooth ground height (m above the ellipsoid) at `du` units from the camera, from the wrapped
+// grids lib.rs keeps around it: 2.2 m nodes to 280 m, 8.8 m nodes to 1.1 km. Every pixel reads the
+// same height for the same plant. Each pixel's own ground plane tore the crowns into slices: a
+// 5 cm bump is 5 m along a 1 degree ray, and so is one row of depth.
+float ground_height(float2 du)
 {
-    float nup = max(dot(n, up), 0.3);
-    float3 q = foot + up * (dot(p - foot, n) / nup);
-    for (uint k = 0u; k < 3u; k++)
-    {
-        float4 c = mul(F.steppe_vp, float4(q, 1.0));
-        float2 ndc = c.xy / max(c.w, 1e-6);
-        int2 px = int2(floor(float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * float2(F.dims.xy)));
-        bool on = c.w > 0.0 && all(px >= 0) && all(px < int2(F.dims.xy));
-        float d = on ? vis_depth.Load(int3(px, 0)) : 0.0;
-        if (d > 0.0)
-        {
-            float3 g = rel_pos(uint2(px), d) - q;
-            float3 flat = g - up * dot(g, up);
-            if (dot(flat, flat) < 0.09 * dist * dist)
-                q += up * (dot(g, n) / nup);
-        }
-    }
-    return q;
+    float2 q = abs(du);
+    uint l = max(q.x, q.y) < 120.0 * 1024.0 ? 0u : 1u;
+    uint shift = 10u + 2u * l;
+    float2 x = (float2(F.steppe_ij.xy & ((1u << shift) - 1u)) + du) / float(1u << shift);
+    float2 fl = floor(x);
+    int2 i = int2(F.steppe_ij.xy >> shift) + int2(fl);
+    float2 w = x - fl;
+    float4 h = float4(ground.Load(int4(i & 255, int(l), 0)), ground.Load(int4((i + int2(1, 0)) & 255, int(l), 0)),
+        ground.Load(int4((i + int2(0, 1)) & 255, int(l), 0)), ground.Load(int4((i + int2(1, 1)) & 255, int(l), 0)));
+    return lerp(lerp(h.x, h.y, w.x), lerp(h.z, h.w, w.x), w.y);
 }
 
-// Nearest plant of one stratum and lattice on the ray a + d t, t in [0, tmax]; p, n: terrain plane.
-SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 p, float3 n, float3 up, bool shrub, bool snap, uint shift, uint steps)
+bool ground_known(float3 x)
+{
+    float2 q = abs(lattice_uv(x));
+    return F.steppe_ej.w > -1e6 && max(q.x, q.y) < 120.0 * 4096.0;
+}
+
+// Height above the camera's tangent plane of the ground under x (camera-relative).
+float ground_up(float3 x)
+{
+    float3 f = x - F.steppe_up.xyz * dot(x, F.steppe_up.xyz);
+    return ground_height(lattice_uv(x)) - F.steppe_ej.w - dot(f, f) / 12742000.0;
+}
+
+// Slope of the smooth ground under x, over `r` metres.
+float3 ground_normal(float3 x, float r)
+{
+    float3 up = F.steppe_up.xyz;
+    float3 e = normalize(F.steppe_ei.xyz - up * dot(F.steppe_ei.xyz, up));
+    float3 n = cross(up, e);
+    float de = ground_up(x + e * r) - ground_up(x - e * r);
+    float dn = ground_up(x + n * r) - ground_up(x - n * r);
+    return normalize(up * (2.0 * r) - e * de - n * dn);
+}
+
+// What the plants of one pixel stand on: the shared grid, or the pixel's plane beyond it.
+struct Ground
+{
+    bool grid;
+    float3 p;
+    float3 n;
+};
+
+float3 on_ground(Ground g, float3 foot, float3 up)
+{
+    float3 flat = foot - up * dot(foot, up);
+    return flat + up * (g.grid ? ground_up(flat) : dot(g.p - flat, g.n) / max(dot(g.n, up), 0.3));
+}
+
+// Leaf clumps: value and gradient noise of the two finest octaves the pixel resolves.
+float4 leaf_noise(float3 x, float f)
+{
+    uint w = uint(clamp(ceil(log2(max(f * 256.0 * 2.5, 1.0))), 1.0, 8.0));
+    LatticePoint3 q = lattice_at(x);
+    float4 g = gnoise3(q, w, oseed(octs[2].sr, octs[2].orl));
+    float4 h = 0.7 * gnoise3(q, w + 1u, oseed(octs[3].sr, octs[3].orl));
+    return float4(g.x + h.x, g.yzw * float(1u << w) + h.yzw * float(2u << w));
+}
+
+// A sheaf of upright leaves: the same noise squeezed sideways and drawn out along `up`.
+float3 upright(float3 x, float3 up)
+{
+    float z = dot(x, up);
+    return (x - up * z) * 1.7 + up * (0.22 * z);
+}
+
+// Nearest plant of one stratum and lattice on the ray a + d t, t in [0, tmax]. `t` is negative
+// when the steps ran out before the ray did (h.rise then has no meaning).
+SteppeHit march(Lattice l, float3 a, float3 d, float tmax, Ground g, float3 up, bool shrub, float f, uint shift, uint steps)
 {
     SteppeHit h;
     h.hit = 0.0;
@@ -177,6 +255,9 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 p, float3 n, f
     float2 tm = (c + max(sgn, 0.0) - u0) / du;
     float t = 0.0;
     float dup = dot(d, up);
+    float3 side = normalize(cross(d, up));
+    float3 e0 = normalize(l.ei), e1 = normalize(l.ej);
+    uint lobes = shrub ? 4u : 1u;
     [loop]
     for (uint k = 0u; k < steps; k++)
     {
@@ -186,41 +267,52 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 p, float3 n, f
             uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));
             uint3 q = pcg3d(r);
             float tall = rand01(r.y);
-            float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.26, TUFT_H, tall);
-            float rad = min(hm * (shrub ? lerp(0.50, 0.85, rand01(q.x)) : lerp(0.32, 0.5, rand01(q.x))), 0.47 * cell_m);
+            float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
+            float rad = min(hm * (shrub ? lerp(0.55, 0.95, rand01(q.x)) : lerp(0.36, 0.60, rand01(q.x))), 0.47 * cell_m);
             float room = 0.5 - rad / cell_m;
             float2 cu = c + 0.5 + (float2(rand01(q.y), rand01(q.z)) * 2.0 - 1.0) * room;
             float2 off = cu * cs - base; // units from the camera
             float3 foot = l.ei * off.x + l.ej * off.y;
-            float3 side = normalize(cross(d, up));
             if (abs(dot(foot - a, side)) < rad && rand01(r.x) < (shrub ? shrub_density(foot) : tuft_density(foot)))
             {
-                foot = snap ? on_ground(foot, p, n, up, length(foot)) : foot + up * (dot(p - foot, n) / max(dot(n, up), 0.3));
-                float bv = 0.55 * hm;
-                float3 rel = a - (foot + up * (hm - bv));
-                float s = rad / bv;
-                float3 rs = rel + up * (dot(rel, up) * (s - 1.0));
-                float3 ds = d + up * (dup * (s - 1.0));
-                float aa = dot(ds, ds);
-                float tc = -dot(rs, ds) / aa;
-                float3 m = (rs + ds * tc) / rad; // closest approach, unit crown
-                float m2 = dot(m, m);
-                // ragged outline: twig lobes of the crown, upright tips of the tussock
-                float3 w = m * (shrub ? 10.0 : 13.0) + float3(rand01(r.z), tall, rand01(q.y)) * 6.28;
-                float my = dot(m, up);
-                if (!shrub)
-                    w -= up * dot(w, up);
-                float lobes = sin(w.x + 1.7 * w.y) * sin(w.y - 1.3 * w.z) + 0.5 * sin(2.3 * w.z + 2.9 * w.x) * sin(3.1 * w.y);
-                float edge = shrub ? 0.76 + (0.16 + 0.10 * my) * lobes : 0.70 + 0.30 * lobes + 0.12 * my;
-                if (m2 < edge && tc > 0.0)
+                foot = on_ground(g, foot, up);
+                // A sagebrush is a few leafy heads on a spreading base, a tussock one sheaf;
+                // both reach below the ground so they never float.
+                float turn = rand01(r.z) * 6.2832;
+                for (uint b = 0u; b < lobes; b++)
                 {
-                    float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * rad;
-                    float3 ps = (rs + ds * th) / rad;
-                    h.hit = 1.0;
-                    h.t = th;
-                    h.nrm = normalize(ps + up * (dot(ps, up) * (s - 1.0)));
-                    h.rise = saturate(dot(a + d * th - foot, up) / hm);
-                    h.tone = rand01(r.z);
+                    float v = frac(rand01(q.x) * 7.31 + float(b) * 0.618);
+                    float an = turn + 2.0944 * float(b);
+                    float out_r = shrub ? (b == 0u ? 0.0 : 0.46 * rad) : 0.0;
+                    float br = shrub ? rad * (b == 0u ? 0.62 : lerp(0.40, 0.54, v)) : rad;
+                    float top = shrub ? hm * (b == 0u ? 1.0 : lerp(0.60, 0.95, v)) : hm;
+                    float bv = shrub ? 0.46 * top : 0.70 * top;
+                    float3 rel = a - (foot + (e0 * cos(an) + e1 * sin(an)) * out_r + up * (top - bv));
+                    float s = br / bv;
+                    float3 rs = rel + up * (dot(rel, up) * (s - 1.0));
+                    float3 ds = d + up * (dup * (s - 1.0));
+                    float aa = dot(ds, ds);
+                    float tc = -dot(rs, ds) / aa;
+                    float3 m = (rs + ds * tc) / br; // closest approach, unit crown
+                    float m2 = dot(m, m);
+                    if (m2 < 1.0 && tc > 0.0)
+                    {
+                        // ragged outline of twigs, or of upright leaves
+                        float3 x = a + d * tc;
+                        if (!shrub)
+                            x = upright(x, up);
+                        float edge = 0.74 + 0.42 * (f > 0.0 ? leaf_noise(x, f).x : 0.0);
+                        float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
+                        if (m2 < edge && th < h.t)
+                        {
+                            float3 ps = (rs + ds * th) / br;
+                            h.hit = 1.0;
+                            h.t = th;
+                            h.nrm = normalize(ps + up * (dot(ps, up) * (s - 1.0)));
+                            h.rise = saturate(dot(a + d * th - foot, up) / hm);
+                            h.tone = rand01(r.z);
+                        }
+                    }
                 }
             }
             bool xs = tm.x < tm.y;
@@ -229,6 +321,8 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 p, float3 n, f
             tm += xs ? float2(td.x, 0.0) : float2(0.0, td.y);
         }
     }
+    if (h.hit < 0.5 && t < tmax)
+        h.t = -1.0;
     return h;
 }
 
@@ -236,17 +330,9 @@ SteppeHit nearest(SteppeHit a, SteppeHit b)
 {
     if (b.hit > 0.5 && (a.hit < 0.5 || b.t < a.t))
         return b;
+    if (a.hit < 0.5 && b.t < a.t)
+        return b; // either lattice running out counts
     return a;
-}
-
-// Leaf clumps inside a crown: value and gradient noise of the two finest octaves the pixel resolves.
-float4 leaf_noise(float3 x, float f)
-{
-    uint w = uint(clamp(ceil(log2(max(f * 256.0 * 2.5, 1.0))), 3.0, 8.0));
-    LatticePoint3 q = lattice_at(x);
-    float4 g = gnoise3(q, w, oseed(octs[2].sr, octs[2].orl));
-    float4 h = gnoise3(q, w + 2u, oseed(octs[3].sr, octs[3].orl));
-    return float4(g.x + h.x, g.yzw * float(1u << w) + h.yzw * float(4u << w));
 }
 
 // Ground normal over about 25 px: the plane plants stand on, without the mesh's fine relief.
@@ -272,21 +358,23 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float3 v = p / dist;
     float3 up = F.steppe_up.xyz;
     float3 l = F.steppe_sun.xyz;
-    float3 n = broad_normal(px, n0);
-    float g = max(-dot(v, n), 0.0015);
+    Ground gr;
+    gr.grid = ground_known(p);
+    gr.p = p;
+    gr.n = gr.grid ? ground_normal(p, clamp(0.05 * dist, 4.0, 40.0)) : broad_normal(px, n0);
+    float3 n = gr.n;
+    float g = max(-dot(v, n), 0.004);
     float2 du = lattice_uv(p);
     float along = f / g; // the pixel's length on the ground
 
     // What a pixel sees of the patches at range: octaves shorter than its length drop out.
-    float k13 = smooth01(0.7, 2.0, 17.6 / along);
-    float k16 = smooth01(0.7, 2.0, 141.0 / along);
-    float k18 = smooth01(0.7, 2.0, 563.0 / along);
     float4 lc = cover_at(du, along);
-    float drift = k16 * field_at(du, 16u, 0x51a8u);
-    float shr = shrub_share(lc, k13 * field_at(du, 13u, 0x51a7u), drift);
-    float grs = tuft_share(lc, 0.0, smooth01(0.7, 2.0, 35.0 / along) * field_at(du, 14u, 0x7c32u), drift);
-    float damp = lc.y + 0.22 * k16 * field_at(du, 16u, 0x3301u) + 0.28 * k18 * field_at(du, 18u, 0x3302u);
-    float pan = saturate(lc.z * 1.6 + 1.1 * drift - 0.75);
+    float stand = stands(du, 0x51a7u, along);
+    float pan = pan_share(lc, stand);
+    float shr = shrub_share(lc, stand);
+    shr = saturate(shr * (1.0 + headcount(du, 0x3401u, along, 0.41 * shr + 0.01)));
+    float grs = saturate(tuft_share(lc, stand, 0.0) * (1.0 + 0.6 * headcount(du, 0x3402u, along, 1.5)));
+    float damp = lc.y + 0.22 * octave(du, 16u, 0x3301u, along) + 0.28 * octave(du, 18u, 0x3302u, along);
 
     // Reflectance over the ground's mean (terrain's measured albedo): crusted soil or salt,
     // bunchgrass cured to straw or still green where the ground is wet, grey-green sagebrush.
@@ -299,7 +387,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
     float fs = 1.0 - exp(-shr * (0.35 + 0.45 * cot) * 0.50);
     float ft = 1.0 - exp(-grs * (0.10 + 0.17 * cot) * 8.0);
-    float3 toward = normalize(-v - up * dot(-v, up) + up * 1.1);
+    float3 toward = normalize(-v - up * dot(-v, up) + up * 2.2);
 
     Lattice la = lattice_of(false), lb = lattice_of(true);
 
@@ -308,43 +396,47 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float wt = 1.0 - smooth01(0.10, 0.22, f);
     SteppeHit hs;
     hs.hit = 0.0;
-    float sm = min(SHRUB_H / g, 0.7 * dist);
+    float sm = min(SHRUB_H / g, 0.96 * dist);
     if (ws > 0.0)
     {
         float3 a = p - v * sm;
-        hs = nearest(march(la, a, v, sm, p, n, up, true, true, 10u, 20u), march(lb, a, v, sm, p, n, up, true, true, 12u, 22u));
+        hs = nearest(march(la, a, v, sm, gr, up, true, f, 10u, 30u), march(lb, a, v, sm, gr, up, true, f, 12u, 36u));
     }
 
     // bunchgrass over soil
     SteppeOut o;
-    o.ratio = lerp(soil * 0.8, straw * 0.86, ft);
+    o.ratio = lerp(soil * 0.8, straw * 0.98, ft);
     o.n = normalize(lerp(n0, toward, 0.6 * ft));
     o.plant = ft;
     float3 seen = p + up * 0.02; // the point the sun has to reach
     if (wt > 0.0)
     {
-        float st = min(TUFT_H / g, 0.7 * dist);
+        float st = min(TUFT_H / g, 0.96 * dist);
         float3 a = p - v * st;
-        SteppeHit h = nearest(march(la, a, v, st, p, n, up, false, true, 8u, 14u), march(lb, a, v, st, p, n, up, false, true, 10u, 16u));
+        SteppeHit h = nearest(march(la, a, v, st, gr, up, false, f, 8u, 16u), march(lb, a, v, st, gr, up, false, f, 10u, 20u));
         float3 r = soil;
         float3 nn = n0;
         if (h.hit > 0.5)
         {
             seen = a + v * h.t;
-            float4 q = leaf_noise(seen, f);
+            float4 q = leaf_noise(upright(seen, up), f); // upright leaves
             r = straw * lerp(0.55, 1.16, h.rise) * (0.80 + 0.4 * h.tone) * (1.0 + 0.55 * q.x);
             nn = normalize(h.nrm + 0.9 * up + 0.22 * q.yzw);
         }
-        else if (st >= 6.0)
-            r = soil * 0.62; // between the tussocks at a low view
+        else if (h.t < 0.0)
+        {
+            // more tussocks than steps: the mean of what stands there
+            r = o.ratio;
+            nn = o.n;
+        }
         else
-            r = soil * (1.0 - 0.5 * march(la, seen, l, 2.5, p, n, up, false, false, 8u, 5u).hit);
+            r = soil * (1.0 - 0.5 * march(la, seen, l, 2.5, gr, up, false, 0.0, 8u, 5u).hit);
         o.ratio = lerp(o.ratio, r, wt);
         o.n = normalize(lerp(o.n, nn, wt));
         o.plant = lerp(o.plant, h.hit, wt);
     }
 
-    float3 mean_r = lerp(o.ratio, sage * 0.85, fs);
+    float3 mean_r = lerp(o.ratio, sage * 1.02, fs);
     float3 mean_n = normalize(lerp(o.n, toward, 0.7 * fs));
     if (ws > 0.0)
     {
@@ -354,13 +446,13 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         if (hs.hit > 0.5)
         {
             float4 q = leaf_noise(p - v * (sm - hs.t), f);
-            r = sage * lerp(0.52, 1.18, smoothstep(0.05, 0.9, hs.rise)) * (0.78 + 0.44 * hs.tone) * (1.0 + 0.75 * q.x);
+            r = sage * lerp(0.60, 1.28, smoothstep(0.05, 0.9, hs.rise)) * (0.78 + 0.44 * hs.tone) * (1.0 + 0.75 * q.x);
             nn = normalize(hs.nrm + 0.80 * up + 0.30 * q.yzw);
             pl = 1.0;
         }
         else
         {
-            float shade = max(march(la, seen, l, 5.0, p, n, up, true, false, 10u, 4u).hit, march(lb, seen, l, 5.0, p, n, up, true, false, 12u, 5u).hit);
+            float shade = max(march(la, seen, l, 5.0, gr, up, true, 0.0, 10u, 4u).hit, march(lb, seen, l, 5.0, gr, up, true, 0.0, 12u, 5u).hit);
             r *= 1.0 - 0.55 * shade;
         }
         mean_r = lerp(mean_r, r, ws);

@@ -40,8 +40,7 @@ struct MatFrame
     float4 steppe_ej;
     float4 steppe_up;       // xyz: up at the camera, w: distance where the steppe starts (m)
     float4 steppe_sun;      // xyz: direction to the sun, w: distance where it is complete
-    float4x4 steppe_vp;     // camera-relative -> clip
-    float4 steppe_cover;    // xy: camera in land-cover texels, zw: 1 / size (0: no map)
+        float4 steppe_cover;    // xy: camera in land-cover texels, zw: 1 / size (0: no map)
 };
 
 struct Oct
@@ -72,6 +71,7 @@ struct Oct
 [[vk::binding(14, 0)]] Texture2D<float4> terrain_normal;   // terrain.normal: 0.5 + 0.5 x the normal terrain shaded with (ECEF), w 1
 [[vk::binding(15, 0)]] Texture2D<float4> land_cover;       // ecology landcover.rs: shrubs, moisture, salt, brush
 [[vk::binding(16, 0)]] SamplerState land_sampler;
+[[vk::binding(17, 0)]] Texture2DArray<float> ground;          // heights around the camera (m), wrapped 256 x 256
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
 

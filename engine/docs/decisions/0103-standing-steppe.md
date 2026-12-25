@@ -1,0 +1,39 @@
+# ADR 0103: The valley floor is a standing canopy, not painted ground
+
+**Status:** Proposed
+**Date:** 2026-12-24
+**Affects:** materials, ecology, water-rivers (read only), terrain (read only), grass (hand-off), apps/stw resolve
+
+## Context
+
+From a standing eye the valley floor 100 m to 15 km away read as motion blur. The cause is geometric. The materials pass and the grass canopy both put zero-mean noise on the ground surface. From 1.7 m, ground 100 m away is seen at about 1 degree, so everything painted on it is foreshortened about 60 times. The filtering was working; a correctly filtered pattern on that surface is still a smear. Real steppe does not smear because what the eye meets is upright.
+
+## Decision
+
+1. On ground flatter than about 8 degrees, beyond the drawn blades, the materials pass marches the view ray from the canopy top to the terrain through plants: sagebrush (0.30 to 1.25 m) and bunchgrass (0.24 to 0.62 m).
+2. Plants stand on lattices of the cube-sphere integer grid, one plant kept inside each cell. Each stratum uses two lattices, the second turned by the 3-4-5 triangle so it stays exact in integers, because one lattice shows lanes along its cell edges. Which cells hold a plant comes from integer hashing against a density.
+3. Density and colour come from ecology: `landcover.rs` turns the level-18 community states into shrub cover, moisture, salt and riparian brush, and wets the ground along the river network.
+4. Plant feet use one shared height grid around the camera (2.2 m nodes to 280 m, 8.8 m nodes to 1.1 km), filled from terrain's `height_at_key`. Ground heights taken per pixel tear the plants into horizontal slices.
+5. Each stratum fades to its projected mean (Boolean canopy) before its plants fall under a pixel. Beyond that, stands and a 1 / sqrt(N) plant-count noise carry the variation.
+6. It is shading only: no depth and no geometry.
+
+## Alternatives considered
+
+| Option | Why not (or why later) |
+|---|---|
+| Better anisotropic filtering of the ground noise | The result is still a pattern on a surface seen at 1 degree |
+| Instanced shrub geometry to 3 km | Correct silhouettes and shadows, but about 0.1 to 0.2 shrubs per m2 is millions of instances; right for the near range, which `shrubs` owns |
+| Displacing the terrain mesh | Same foreshortening unless displaced at plant scale, and it changes geometry another layer owns |
+
+## Consequences
+
+- Plants have no silhouette against the sky or in front of trees, and do not hide what stands behind a ridge line.
+- The community shares in `landcover.rs` are estimates from community descriptions, not plot data.
+- materials now depends on ecology and water-rivers.
+- Where `shrubs` draws real crowns on flat ground beyond 30 m, the two must agree on a hand-over distance.
+
+## How we would know we were wrong
+
+- Shimmer in motion along the floor that the same path does not show with `STW_STEPPE=0`.
+- The materials pass costing more than its budget slice at a low eye, where the rays through the canopy are longest.
+- A mean colour from the air that departs from the measured ground albedo.
