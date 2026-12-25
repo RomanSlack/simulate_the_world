@@ -317,12 +317,15 @@ struct PageTable {
     e: Vec<[u32; 3]>,
     mask: u32,
     used: usize,
+    /// `remove` closes the gap it leaves instead of marking it, so nothing piles up and the table is
+    /// never sent whole again (2 MB of edits in one frame). `STW_PAGE_TABLE_GAPS=0`: marks it.
+    close_gaps: bool,
 }
 
 impl PageTable {
     fn new(cap: usize) -> Self {
         assert!(cap.is_power_of_two());
-        PageTable { e: vec![[INVALID, 0, 0]; cap], mask: cap as u32 - 1, used: 0 }
+        PageTable { e: vec![[INVALID, 0, 0]; cap], mask: cap as u32 - 1, used: 0, close_gaps: std::env::var("STW_PAGE_TABLE_GAPS").as_deref() != Ok("0") }
     }
     fn find(&self, k0: u32, k1: u32) -> Option<usize> {
         let mut h = page_hash(k0, k1) & self.mask;
@@ -357,7 +360,31 @@ impl PageTable {
     }
     fn remove(&mut self, key: PageKey, edits: &mut Vec<Edit>) {
         let (k0, k1) = page_k(key);
-        if let Some(h) = self.find(k0, k1) {
+        if let Some(h) = self.find(k0, k1)
+            && self.close_gaps
+        {
+            // Entries behind the gap move back, but never before their own first place, so no
+            // lookup stops short at it.
+            let mut set = |t: &mut Self, h: u32, e: [u32; 3]| {
+                t.e[h as usize] = e;
+                edits.push(Edit { h: [1, h, 0, 0], a: [e[0], e[1], e[2], 0], b: [0; 4], c: [0; 4] });
+            };
+            let (mut gap, mut i) = (h as u32, h as u32);
+            loop {
+                i = (i + 1) & self.mask;
+                let e = self.e[i as usize];
+                if e[0] == INVALID {
+                    break;
+                }
+                let home = page_hash(e[0], e[1]) & self.mask;
+                if i.wrapping_sub(home) & self.mask >= i.wrapping_sub(gap) & self.mask {
+                    set(self, gap, e);
+                    gap = i;
+                }
+            }
+            set(self, gap, [INVALID, 0, 0]);
+            self.used -= 1;
+        } else if let Some(h) = self.find(k0, k1) {
             self.e[h] = [TOMB, 0, 0];
             edits.push(Edit { h: [1, h as u32, 0, 0], a: [TOMB, 0, 0, 0], b: [0; 4], c: [0; 4] });
         }
@@ -1736,7 +1763,7 @@ mod tests {
 
     #[test]
     fn page_table_insert_remove_rebuild() {
-        let mut pt = PageTable::new(64);
+        let mut pt = PageTable { close_gaps: false, ..PageTable::new(64) };
         let mut edits = Vec::new();
         let keys: Vec<PageKey> = (0..40u32).map(|k| PageKey { level: 6 + (k % 18) as u8, face: (k % 6) as u8, pi: k * 7, pj: k * 3 }).collect();
         for (s, k) in keys.iter().enumerate() {
@@ -1757,5 +1784,39 @@ mod tests {
             g[e.h[1] as usize] = [e.a[0], e.a[1], e.a[2]];
         }
         assert_eq!(g, pt.e);
+    }
+
+    /// Ten pools' worth of pages come and go, 256 a frame: every frame sends at most a few entries
+    /// per page, and a table built from the edits alone finds what is there and nothing else.
+    #[test]
+    fn page_table_never_goes_out_whole() {
+        const POOL: usize = 16_384;
+        let mut pt = PageTable { close_gaps: true, ..PageTable::new(2 * POOL) };
+        let key = |n: usize| PageKey { level: 18, face: (n % 6) as u8, pi: 40_000 + (n / 6 % 512) as u32, pj: 90_000 + (n / 3072) as u32 };
+        let mut g = vec![[INVALID, 0, 0]; 2 * POOL];
+        let mut most = 0;
+        for n in (0..10 * POOL).step_by(256) {
+            let mut edits = Vec::new();
+            for m in n..n + 256 {
+                if m >= POOL {
+                    pt.remove(key(m - POOL), &mut edits);
+                }
+                pt.insert(key(m), (m % POOL) as u32, &mut edits);
+            }
+            pt.maybe_rebuild(&mut edits);
+            most = most.max(edits.len());
+            edits.iter().for_each(|e| g[e.h[1] as usize] = [e.a[0], e.a[1], e.a[2]]);
+            assert_eq!(g, pt.e);
+            for m in [n, n + 255, (n + 256).saturating_sub(POOL)] {
+                let (k0, k1) = page_k(key(m));
+                assert_eq!(pt.find(k0, k1).map(|h| pt.e[h][2]), Some((m % POOL) as u32));
+            }
+            if n >= POOL {
+                let (k0, k1) = page_k(key(n - POOL));
+                assert!(pt.find(k0, k1).is_none());
+            }
+        }
+        assert!(pt.used == POOL && !pt.e.iter().any(|e| e[0] == TOMB));
+        assert!(most <= 256 * 8, "{most} edits in one frame");
     }
 }
