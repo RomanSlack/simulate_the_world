@@ -20,7 +20,9 @@ The frame is near its 10 ms budget and many layers add cost at once. Half-rate s
 
 L40S, exclusive lock, 1920x1080, all layers, gpu total p50 before and after: owner 6.90 and 6.31 ms, valley-trees 6.26 and 5.78, vv014 9.19 and 7.87, olympus-air 9.60 and 8.95. Not measured on the RTX 4070 SUPER.
 
-Images at fixed exposure differ no more than two runs of the same build at owner, valley-trees and vv014. At olympus-air the difference was small but above the single repeat available. A blind review of the owner view was a tie. Only stills were compared.
+After merging grass and valley-trees (2dfc6989 against 5c5bb9d5): owner 8.01 and 7.21 ms, vv014 9.31 and 7.95, olympus-air 9.55 and 8.99.
+
+Images at fixed exposure differ as much as two runs of the same build at owner, owner-ground, valley-trees, vv014 and four headings at low sun (mean 0.12 to 0.54 of 255). At olympus-air the mean was 0.027 against 0.014 for the repeat. A blind review of the owner view was a tie. Only stills were compared.
 
 Two runs of one build can differ by about 2% on all ground, because the clouds' sky-light ratio is read back a frame earlier or later. Repeat both builds before calling a flat tone shift a change.
 
