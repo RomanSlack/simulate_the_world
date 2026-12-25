@@ -66,3 +66,5 @@ No tears: the largest step over 2 cm is 0.28 m. Same bits at -O0 and -O3.
 - Treads held at 29 degrees with the old strength: relief fell by 40%. Strength raised, treads eased.
 - Thinner sets (30, 11, 4.2 m): likeness along the fall worse. Now 36, 16, 6, 2.2, 0.8 m.
 - Risers up to 80 degrees: tears of 0.44 m on 60 degree ground. Back to 79 with wider joints.
+- Beds hard or weak along their whole length: likeness along the fall unchanged (.18 -.12 -.20). At 1.5 times the strength
+  relief is too low (0.51), at 2.2 times slabs get too rough (0.56) and 0.35 m tears appear. Reverted.
