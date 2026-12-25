@@ -124,11 +124,11 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         float d_ground = distance_to_ground(r, mu, atmo.radii.x);
         float t_max = d_ground >= 0.0 ? d_ground : distance_to_top(atmo, r, mu);
         // First scattering of sunlight towards the texel with the real phase functions (4 pi
-        // times), the aerosol peak inside 10 deg truncated: it stays in the beam (delta-M).
+        // times), the aerosol peak inside band_mie.w truncated: it stays in the beam (delta-M).
         // Hillaire's isotropic phase loses 20% of the second-order energy at low sun.
         float c_sun = dot(dir, sun);
         float s1_ray = 4.0 * PI * rayleigh_phase(c_sun);
-        float3 s1_mie = c_sun < FORWARD_PEAK_COS ? 4.0 * PI * mie_phase_from_lut(mie_phase_lut, phase_sampler, c_sun) : float3(0.0, 0.0, 0.0);
+        float3 s1_mie = c_sun < atmo.band_mie.w ? 4.0 * PI * mie_phase_from_lut(mie_phase_lut, phase_sampler, c_sun) : float3(0.0, 0.0, 0.0);
         float w_dir = 2.0 * abs(x) * abs(span);
         float3 throughput = float3(w_dir, w_dir, w_dir);
         float t0 = 0.0;

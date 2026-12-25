@@ -30,7 +30,8 @@ struct AtmosphereGpu
     // in `profile` (column_nodes in src/params.rs).
     float4 column[PROFILE_NODES];
     // xyz: band factors on Rayleigh / aerosol scattering for scattered light only
-    // (AtmosphereParams::scattering_band, atmosphere-0014); extinction unchanged.
+    // (AtmosphereParams::scattering_band, atmosphere-0014); extinction unchanged. band_mie.w: cosine
+    // of the forward cut for multiple scattering (Aerosol::peak_deg).
     float4 band_ray;
     float4 band_mie;
 };

@@ -1,7 +1,7 @@
 //! The aerosol of the day (smoke, dust) folded into the clear air: ADR 0302 and 0304.
 
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance, sun_irradiance_mono_at};
-use stw_atmosphere::params::column_nodes;
+use stw_atmosphere::params::{SCATTERING_BAND_NONE, column_nodes};
 use stw_atmosphere::{AtmosphereGpu, AtmosphereParams, ExtraAerosol, smoke};
 
 fn clear() -> AtmosphereParams {
@@ -91,13 +91,42 @@ fn light(p: &AtmosphereParams, sza: f64) -> Light {
     Light { direct: sun_irradiance_mono_at(pos, sun, [1.0; 3], p).map(f64::from), diffuse }
 }
 
+/// (sun zenith angle deg, smoke optical depth at 550 nm, beam, sky light on level ground) at
+/// 630/550/445 nm per unit sun: libRadtran 2.0.6, DISORT with 8 streams, afglms above 1,288 m,
+/// ground albedo 0.18, clear air of optical depth 0.05 and the smoke of `smoke_table`.
+type Reference = (f64, f32, [f64; 3], [f64; 3]);
+const LIBRADTRAN: [Reference; 16] = [
+    (30.0, 0.0, [0.8618, 0.8283, 0.7320], [0.0605, 0.0855, 0.1509]),
+    (30.0, 0.25, [0.6844, 0.6206, 0.4856], [0.1833, 0.2283, 0.3146]),
+    (30.0, 0.55, [0.5191, 0.4389, 0.2968], [0.2867, 0.3383, 0.4172]),
+    (30.0, 0.95, [0.3590, 0.2765, 0.1539], [0.3712, 0.4154, 0.4624]),
+    (45.0, 0.0, [0.8336, 0.7941, 0.6825], [0.0568, 0.0800, 0.1401]),
+    (45.0, 0.25, [0.6286, 0.5576, 0.4129], [0.1661, 0.2053, 0.2775]),
+    (45.0, 0.55, [0.4481, 0.3648, 0.2259], [0.2511, 0.2920, 0.3494]),
+    (45.0, 0.95, [0.2853, 0.2072, 0.1011], [0.3124, 0.3423, 0.3666]),
+    (60.0, 0.0, [0.7733, 0.7219, 0.5828], [0.0505, 0.0708, 0.1218]),
+    (60.0, 0.25, [0.5188, 0.4379, 0.2863], [0.1367, 0.1661, 0.2160]),
+    (60.0, 0.55, [0.3214, 0.2403, 0.1220], [0.1929, 0.2177, 0.2465]),
+    (60.0, 0.95, [0.1697, 0.1080, 0.0391], [0.2224, 0.2343, 0.2362]),
+    (70.0, 0.0, [0.6869, 0.6213, 0.4544], [0.0436, 0.0607, 0.1020]),
+    (70.0, 0.25, [0.3833, 0.2991, 0.1608], [0.1061, 0.1256, 0.1556]),
+    (70.0, 0.55, [0.1903, 0.1244, 0.0462], [0.1367, 0.1486, 0.1590]),
+    (70.0, 0.95, [0.0748, 0.0386, 0.0088], [0.1439, 0.1455, 0.1408]),
+];
+
 #[test]
-#[ignore = "prints the table of docs/research/air/air-smoke.md"]
-fn print_light() {
-    for sza in [30.0, 45.0, 60.0, 70.0, 80.0] {
-        for aod in [0.0, 0.25, 0.55, 0.95] {
-            let l = light(&if aod > 0.0 { smoky(aod) } else { clear() }, sza);
-            println!("{sza} {aod} direct {:.4?} diffuse {:.4?}", l.direct, l.diffuse);
-        }
+fn smoke_light_matches_libradtran() {
+    let mut worst = 0.0f64;
+    for (sza, aod, beam, sky) in LIBRADTRAN {
+        // The reference is monochromatic, so without the band factors.
+        let p = AtmosphereParams { scattering_band: SCATTERING_BAND_NONE, ..smoky(aod) };
+        let l = light(&p, sza);
+        let e: [f64; 3] = std::array::from_fn(|c| l.diffuse[c] / sky[c] - 1.0);
+        let d: [f64; 3] = std::array::from_fn(|c| l.direct[c] / beam[c] - 1.0);
+        assert!(e.iter().all(|e| e.abs() < 0.08), "{sza} {aod} {e:?}");
+        println!("{sza} {aod} beam {d:+.3?} sky {e:+.3?} sky light {:.4?}", l.diffuse);
+        assert!(d.iter().all(|d| d.abs() < 0.02));
+        worst = e.iter().fold(worst, |w, e| w.max(e.abs()));
     }
+    println!("worst sky {worst:.3}");
 }
