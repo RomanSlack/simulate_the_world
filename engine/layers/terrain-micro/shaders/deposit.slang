@@ -96,7 +96,7 @@ DepositPixel fs_deposit(float4 pos : SV_Position)
     float fp = dist * F.up.w;
     int kb = clamp(int(floor(log2(max(fp, 1e-4) / SMALLEST))), 0, 8);
     LooseTop top;
-    top.h = 0.0; top.shadow = -1e3; top.tilt = 0.0; top.seed = pcg(uint(key.x >> 9) ^ pcg(uint(key.y >> 9))); top.up = 1.0; top.w = 0.0;
+    top.h = 0.0; top.shadow = -1e3; top.tilt = 0.0; top.seed = pcg((uint(key.x) >> 9u) ^ pcg(uint(key.y) >> 9u)); top.up = 1.0; top.w = 0.0;
     [unroll] for (int q = 3; q >= 0; --q)
     {
         int k = kb + q;

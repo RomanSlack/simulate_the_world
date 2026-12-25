@@ -2,7 +2,7 @@
 //! A ring of 32 x 32 level-15 tiles around the camera (about 4.5 km each way) holds the deposit
 //! field on the GPU; the shader rebuilds the stones that are too small to be drawn as solids.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::cell::RefCell;
 use std::sync::{Arc, mpsc};
@@ -63,6 +63,8 @@ struct Shared {
 pub struct DepositGpu {
     shared: Rc<Shared>,
     held: RefCell<BTreeMap<Key, Place>>,
+    /// Ground height at tile centres, so that tiles out of view cost nothing per frame.
+    heights: RefCell<HashMap<Key, f64>>,
     tx: mpsc::Sender<(Key, Arc<Deposit>)>,
     rx: mpsc::Receiver<(Key, Arc<Deposit>)>,
 }
@@ -121,7 +123,7 @@ impl DepositGpu {
         });
         graph.add_pass(Box::new(DepositPass { shared: shared.clone(), bind: None }));
         let (tx, rx) = mpsc::channel();
-        DepositGpu { shared, held: RefCell::new(BTreeMap::new()), tx, rx }
+        DepositGpu { shared, held: RefCell::new(BTreeMap::new()), heights: RefCell::new(HashMap::new()), tx, rx }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, talus: &Arc<Talus>, f: &TalusFrameInput, size: (u32, u32), wait: bool, planes: &[DVec4]) {
@@ -135,7 +137,12 @@ impl DepositGpu {
         // tiles in reach and in view, nearest first
         let half = RING as i64 / 2 - 1;
         let mut want = Vec::new();
-        for a in -half..=half {
+        let reach = if f.height_m > FAR { -1 } else { half };
+        let mut heights = self.heights.borrow_mut();
+        if heights.len() > 20_000 {
+            heights.clear();
+        }
+        for a in -reach..=reach {
             for b in -half..=half {
                 let (ti, tj) = (cam.i as i64 + a, cam.j as i64 + b);
                 if ti < 1 || tj < 1 || ti >= (1 << SUPPLY) - 2 || tj >= (1 << SUPPLY) - 2 {
@@ -146,7 +153,7 @@ impl DepositGpu {
                     continue;
                 }
                 let (ci, cj) = (ti as u64 * unit + unit / 2, tj as u64 * unit + unit / 2);
-                let (h, _) = (talus.ground())(cam.face, ci, cj, 16);
+                let h = *heights.entry(key).or_insert_with(|| (talus.ground())(cam.face, ci, cj, 16).0);
                 let rel = point(cam.face, ci, cj, h) - f.camera;
                 if rel.length() < FAR + 230.0 && planes.iter().all(|p| p.truncate().dot(rel) + p.w >= -420.0) {
                     want.push((rel.length(), key));
@@ -168,7 +175,12 @@ impl DepositGpu {
             ready.extend(self.rx.recv());
         }
         ready.extend(self.rx.try_iter());
+|k, _| k.0 == cam.face && (k.1 as i64 - cam.i as i64).abs() <= half && (k.2 as i64 - cam.j as i64).abs() <= half);
         for (key, d) in ready {
+            // it left the ring while it was made: its place belongs to another tile now
+            if !held.contains_key(&key) {
+                continue;
+            }
             let at = wgpu::Origin3d { x: ((key.1 as usize % RING) * N) as u32, y: ((key.2 as usize % RING) * N) as u32, z: 0 };
             let q = |v: f32| (v * 255.0 + 0.5) as u8;
             let field: Vec<[u8; 4]> = (0..N * N).map(|k| [q(d.cover[k]), q(d.coarse[k]), q(d.age[k]), d.lith[k]]).collect();

@@ -12,6 +12,7 @@ pub mod deposit_pass;
 pub mod ground;
 pub mod pass;
 pub mod recipe;
+pub mod scree_pass;
 pub mod tables;
 pub mod talus;
 pub mod talus_pass;

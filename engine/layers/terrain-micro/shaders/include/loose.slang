@@ -30,7 +30,7 @@ float patchy(uint face, uint2 k, float cover)
 }
 float occupancy(float k, float coarse)
 {
-    float x = 4.4 + 3.4 * coarse - k;
+    float x = 4.0 + 2.0 * coarse - k;
     return min(0.13 * pow(1.7, x), 0.92) * smoothstep(-0.9, 0.3, x);
 }
 
@@ -74,7 +74,7 @@ struct LooseTop
 void loose_class(inout LooseTop t, uint k, uint face, int2 key, float2 sub, float3 m, float2 fall, float2 sun, float rise, float cover, float coarse, float w)
 {
     uint sh = 4u + k;
-    int2 cell = key >> sh;
+    int2 cell = int2(uint2(key) >> sh); // unsigned: half of a face lies above 2^31
     float p = cover * occupancy(float(k), coarse);
     float step_ = float(1u << sh);
     t.w = max(t.w, w * saturate(p * 4.0));

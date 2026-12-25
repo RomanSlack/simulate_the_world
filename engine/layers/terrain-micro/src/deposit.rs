@@ -45,10 +45,12 @@ pub struct Solve {
 /// Occupancy of the lattice of size class `k` (octave of the b axis). The number of blocks falls
 /// with their volume as N(>V) ~ V^-0.92 (scar in the Pyrenees, reviewed by Corominas et al. 2017,
 /// doi 10.1007/978-3-319-59469-9_4; deposits there reach 1.2): the ground they take per octave
-/// falls by 2^0.76 = 1.7 as the size doubles, up to the largest block the place holds.
+/// falls by 2^0.76 = 1.7 as the size doubles, up to the largest block the place holds: median b axis about 0.13 m
+/// under the wall and 0.35 m at the foot, 5 % of the foot over 1 m (lidar and photos of the
+/// Sundial fan, scout-talusfans).
 /// Mirrored in deposit.slang.
 pub fn occupancy(k: f64, coarse: f64) -> f64 {
-    let x = 4.4 + 3.4 * coarse - k;
+    let x = 4.0 + 2.0 * coarse - k;
     (0.13 * 1.7f64.powf(x)).min(0.92) * ramp(-0.9, 0.3, x)
 }
 
@@ -113,7 +115,7 @@ pub(crate) fn solve(t: &[std::sync::Arc<Heights>], face: u8, gx: i64, gy: i64, (
             }
         }
         // what rolls on loses way on gentler ground
-        let roll = far[k] * (0.72 + 0.27 * ramp(0.36, 0.60, tan) + 0.01 * ramp(0.70, 0.85, tan)) as f32;
+        let roll = far[k] * (0.72 + 0.27 * ramp(0.20, 0.55, tan) + 0.01 * ramp(0.70, 0.85, tan)) as f32;
         if sum <= 0.0 {
             (keep_s, keep_b) = (1.0, 1.0);
         }
@@ -189,7 +191,7 @@ pub(crate) fn blend(own: &Heights, s: [&Solve; 4]) -> Deposit {
             let tan = (1.0 / (cos * cos).max(1e-4) - 1.0).max(0.0).sqrt();
             // Below about 2,500 m plants take it back unless the map shows bare rock.
             let open = ramp(0.0, 0.3, f).max(ramp(2450.0, 2750.0, own.h[k] as f64));
-            let apron = 0.95 * open * ramp(0.16, 0.42, r) * ramp(0.36, 0.52, tan);
+            let apron = 0.95 * open * ramp(0.16, 0.42, r) * ramp(0.24, 0.36, tan);
             let fell = 1.0 - (-1.7 * a - 2.6 * b).exp();
             let busy = 1.0 - (-0.55 * (a + b)).exp();
             let holds = ramp(0.66, 0.76, cos);
@@ -198,10 +200,13 @@ pub(crate) fn blend(own: &Heights, s: [&Solve; 4]) -> Deposit {
             // quiet margins are old; a fifth of the releases are fresh and stay pale for decades
             let fresh = ramp(0.72, 0.90, e) * ramp(0.10, 0.6, fell.max(apron));
             let age = (0.52 + 0.48 * (1.0 - busy) + 0.30 * (e - 0.4)).clamp(0.0, 1.0) * (1.0 - 0.88 * fresh);
-            d.peak = d.peak.max(cover as f32);
-            d.cover.push(cover as f32);
-            d.coarse.push(coarse.clamp(0.0, 1.0) as f32);
-            d.age.push(age as f32);
+            // the 8 bits the shader reads, so both sides decide alike which stones exist
+            let bits = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as f32 / 255.0;
+            let (cover, coarse, age) = (bits(cover), bits(coarse), bits(age));
+            d.peak = d.peak.max(cover);
+            d.cover.push(cover);
+            d.coarse.push(coarse);
+            d.age.push(age);
             d.lith.push(lith);
             d.normal.push(own.n[k]);
         }

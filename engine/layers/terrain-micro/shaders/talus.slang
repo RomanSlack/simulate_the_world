@@ -99,7 +99,7 @@ TalusPixel fs_talus(TalusOut i)
     // break, then iron stain, varnish, lichen crust. Every face of a block differs; old faces
     // turned to the sky have grown over.
     float past = frac(i.tint.y * 7.31 + i.tint.x * 3.17);
-    past = past * lerp(0.45, 1.0, i.tint.w) + 0.36 * i.tint.w * saturate(dot(n, F.up.xyz));
+    past = past * lerp(0.60, 0.94, i.tint.w) + 0.12 * i.tint.w * saturate(dot(n, F.up.xyz));
     past *= 1.0 - 0.55 * smoothstep(0.88, 1.0, i.edge); // edges chip and stay pale
     if (F.opt.x > 0.5)
     {
@@ -110,7 +110,7 @@ TalusPixel fs_talus(TalusOut i)
     // the crevices between blocks see little sky and less sun
     float dark = F.opt.x > 0.5 ? 0.62 * smoothstep(0.25, -0.65, i.low) + 0.25 * smoothstep(0.1, -0.5, dot(n, F.up.xyz)) : 0.0;
     TalusPixel o;
-    o.color = float4(saturate(rock_mean(i.lith) * tone * light), pack(past, dark, i.lith));
+    o.color = float4(saturate(rock_mean(i.lith) * tone * light), F.opt.x > 0.5 ? pack(past, dark, i.lith) : saturate(past));
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
     return o;
 }
