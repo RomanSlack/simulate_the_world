@@ -209,9 +209,14 @@ impl NearPlacement {
             let cu = c.map(|v| v as u32);
             let hs = pcg3d([cu[0] ^ seed[0], cu[1] ^ seed[1], cu[2] ^ seed[2]]);
             let h2 = pcg3d([hs[0] ^ seed[2], hs[1] ^ seed[0], hs[2] ^ seed[1]]);
-            let q = DVec3::new(c[0] as f64 + u24(h2[0]) as f64, c[1] as f64 + u24(h2[1]) as f64, c[2] as f64 + u24(h2[2]) as f64) * cell;
+            let (q, hc) = if clones::on() {
+                clones::crown_seed_point(glam::IVec3::from(c), seed)
+            } else {
+                (DVec3::new(c[0] as f64 + u24(h2[0]) as f64, c[1] as f64 + u24(h2[1]) as f64, c[2] as f64 + u24(h2[2]) as f64) * cell, h2)
+            };
             let (g, n) = ras.at(q)?;
-            if (q - g).dot(n).abs() >= 0.5 * cell {
+            let off = (q - g).dot(n).abs() as f32;
+            if off >= if clones::on() { clones::LUMP_R } else { 0.5 * CROWN_CELL_M } {
                 return None;
             }
             let (lat, lon, hh) = ecef_to_geodetic(g);
@@ -249,6 +254,24 @@ impl NearPlacement {
             let tshift = if site.sage { 0.0 } else { tshift };
             let base = q - (q - g).dot(n) * n;
             let lp = LatticePoint3::from_metres(base.to_array());
+            if clones::on() && !site.sage {
+                let hold = if site.occ_mean < 0.999 { noise_cdf(phi_inv(site.occ_mean) + 0.6 * tshift) } else { 1.0 };
+                let cr = clones::cut_crown(q, hc, off, clones::clone_grow(hold), site.cum, seed)?;
+                return Some((
+                    base,
+                    NearShrub {
+                        pos_h: [0.0, 0.0, 0.0, cr.h],
+                        up_r: [up.x as f32, up.y as f32, up.z as f32, cr.r],
+                        tint: [cr.tint[0], cr.tint[1], cr.tint[2], 0.0],
+                        seed: cr.seed,
+                        full: (LEAVES as f32 * (cr.r / 1.6).powi(2) * 1.2).clamp(600.0, LEAVES as f32),
+                        drawn: 0.0,
+                        closed: cr.closed,
+                        slope: [e, no].map(|a| (-n.dot(a) / n.dot(up).max(0.3)) as f32),
+                    },
+                    cr.u,
+                ));
+            }
             let z: f32 = oct.iter().map(|(w, a, sd)| a * gnoise3(&lp, *w, sd).v).sum::<f32>() / GNOISE3_RMS / var_all.sqrt();
             let zt = if site.occ_mean < 0.999 { phi_inv(1.0 - site.occ_mean) - tshift } else { -10.0 };
             let pp = noise_cdf((z - zt) / EDGE_HALF_WIDTH);

@@ -61,7 +61,7 @@ struct ShrubFrame
     uint4 crown_seed;
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
-    float4 limits;          // gap ratio min, max; cured share of the grass; free
+    float4 limits;          // gap ratio min, max; cured share of the grass; w 1 brush as clones (ADR 0167)
     float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
     float4 plant_snow;
     float4 rock_ends[9];
@@ -81,6 +81,7 @@ struct ShrubFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
+[[vk::binding(10, 0)]] StructuredBuffer<float4> clone_split;
 
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"
@@ -529,6 +530,8 @@ float2 crown_shade_mean(float3 v, float3 n, float3 l, float c_in)
     return max(m / max(ws, 1e-3), float2(1e-3, 1e-3));
 }
 
+#include "clones.slang"
+
 [numthreads(8, 8, 1)]
 void shrubs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -821,7 +824,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
 
                     // Explicit crowns where they resolve.
                     float cover_a = cs_v; // what a sage pixel hides of the ground
-                    if (wc > 0.0)
+                    bool cl_on = F.limits.w > 0.5 && !sagey;
+                    if (wc > 0.0 && !cl_on)
                     {
                         float hmax = 1.25 * (qh.w > 0.12 ? H_CLASS.w : qh.z + qh.w > 0.08 ? H_CLASS.z : qh.y > 0.05 ? H_CLASS.y : H_CLASS.x);
                         if (sagey)
@@ -898,6 +902,74 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         L = lerp(L, Le, wc);
                         only_crown = lerp(only_crown, hv.hit * exposed * Le, wc);
                         share = lerp(share, hv.hit * exposed, wc);
+                    }
+                    if (cl_on)
+                    {
+                        float hold = occ_mean < 0.999 ? noise_cdf(phi_inv(occ_mean) + 0.6 * tshift) : 1.0;
+                        float3 shear = wind_shear(p, n);
+                        float3 rv = v - shear * dot(v, n);
+                        float3 dt = (rv - n * dot(rv, n)) / max(-dot(rv, n), 0.03); // lateral run per metre of height
+                        float slope = length(dt);
+                        float wl = (1.0 - smoothstep(0.55, 1.15, foot)) * (1.0 - smoothstep(8.0, 16.0, slope));
+                        Clones cl = clones_near(lp.p, lp.sub, -dt * min(0.4 * hbar, 8.0 / max(slope, 1e-3)), clone_grow(hold), cum);
+                        float top = 0.0;
+                        for (int i = 0; i < CLONE_N; i++)
+                            top = max(top, 1.17 * cl.a[i].y);
+                        top = min(top, 40.0 / max(slope, 1e-3));
+                        float3 rag = leaf_relief(lp, foot).xyz; // foliage has no clean outline
+                        float3 fp = p + (rag - n * dot(rag, n)) * (0.14 * wl);
+                        float4 eye = float4(p, F.grid2.w > 0u && dist < NEAR_FADE_M.x + 12.0 ? 1.0 : 0.0);
+                        float h = canopy_enter(cl, lp.p, lp.sub, fp - p, dt, top, wl, eye);
+                        float3 q = fp - p - dt * max(h, 0.0);
+                        Top t = canopy_top(cl, lp.p, lp.sub, q, wl, eye);
+                        float up_l = max(ndl, 0.05);
+                        float lit = ndl > 0.02 ? canopy_sun(cl, lp.p, lp.sub, q, max(h, 0.0), (l - n * dot(l, n)) / up_l + shear, 1.0 / up_l, top, wl) : 0.0;
+                        float3 gt = t.grad - n * dot(t.grad, n);
+                        float3 sunE = F.sun_w.rgb * vis;
+                        float3 skyE = sky_k * sky_n;
+                        // the canopy reflectance holds the canopy's own shade at the albedo's geometry
+                        float4 s0 = split_dir(height_slab(hbar), n, l_ref, n);
+                        float2 norm = float2(s0.x / COS_REF_SUN, s0.y) / max(1.0 - s0.w, 0.05);
+                        float3 tint = t.lum * float3(0.90 + 0.20 * t.tone, 0.98 + 0.04 * t.tone, 1.04 - 0.10 * t.tone);
+                        // past the crowns: their split over the dome's own slope
+                        float cf = smoothstep(-1.6 - 0.5 * foot, 1.4 + 0.5 * foot, t.m);
+                        float4 sf = split_dir(height_slab(t.hk), normalize(n - gt), l, -v);
+                        float3 Cr = a_can * tint * cf * (sunE * (sf.x * lit / norm.x) + skyE * (sf.y / norm.y));
+                        float cc = cf * (1.0 - sf.w);
+                        float3 Gr = a_gap * (sunE * (ndl * lit * (1.0 - cf + cf * sf.z)) + skyE * ((1.0 - cc) * lerp(1.0, 0.6, cf)));
+                        if (wl > 0.0)
+                        {
+                            float3 C1 = float3(0.0, 0.0, 0.0), G1 = float3(0.0, 0.0, 0.0);
+                            if (h >= 0.0)
+                            {
+                                float3 nrm = normalize(n - gt);
+                                float4 lr = leaf_relief(lattice_at(p + q), foot);
+                                float3 nc = normalize(nrm - 0.55 * (lr.xyz - nrm * dot(lr.xyz, nrm)));
+                                float cav = clamp(1.0 + 0.75 * lr.w, 0.4, 1.55);
+                                float ao = lerp(0.42, 1.0, saturate(h / max(t.hk, 0.3))) * min(cav, 1.15);
+                                float cd = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav + 0.16 * (1.0 - lit) * ao;
+                                C1 = a_can * tint * (sunE * (cd / norm.x) + skyE * ((0.55 + 0.45 * dot(nc, n)) * ao / norm.y));
+                            }
+                            else
+                                G1 = a_gap * (direct * lit + skyE * lerp(1.0, 0.6, smoothstep(-2.5, 0.5, t.m))) + a_can * direct * (0.12 * (1.0 - lit));
+                            Cr = lerp(Cr, C1, wl);
+                            Gr = lerp(Gr, G1, wl);
+                            cc = lerp(cc, h >= 0.0 ? 1.0 : 0.0, wl);
+                        }
+                        float ws = 1.0 - saturate((24.0 / foot - 2.0) * 0.5);
+                        if (ws > 0.0) // clones under two pixels: the whole stand's split
+                        {
+                            float thin = saturate(hold / 0.3);
+                            float4 st = split_dir(3.0 + max(hold - 0.3, 0.0) / 0.35, n, l, -v);
+                            Cr = lerp(Cr, a_can * thin * (sunE * (st.x / norm.x) + skyE * (st.y / norm.y)), ws);
+                            Gr = lerp(Gr, a_gap * (sunE * (ndl * (1.0 - thin + thin * st.z)) + skyE * (0.8 * (1.0 - thin + thin * st.w))), ws);
+                            cc = lerp(cc, thin * (1.0 - st.w), ws);
+                        }
+                        if (load > 0.0)
+                            Cr = lerp(Cr, cap_light * cc, 0.49 * load * (1.0 - 0.48 * scour));
+                        L = Cr + Gr;
+                        share = cc * exposed;
+                        only_crown = Cr * exposed;
                     }
                     float wout = present * smoothstep(0.005, 0.03, s);
                     if (F.rock.y > 0.0)

@@ -91,6 +91,7 @@ struct Shared {
     uniforms: wgpu::Buffer,
     forms: wgpu::Buffer,
     cover: wgpu::Buffer,
+    split: wgpu::Buffer,
     eco: Vec<wgpu::Buffer>,
     rock: Option<[[f32; 4]; 9]>,
     grass: bool,
@@ -153,6 +154,7 @@ impl Shrubs {
         });
         let forms = storage(gpu, "shrubs.surface.forms", bytemuck::cast_slice(&forms_table()));
         let cov = storage(gpu, "shrubs.surface.cover", bytemuck::cast_slice(&cover.texels));
+        let split = storage(gpu, "shrubs.surface.clone_split", bytemuck::cast_slice(&crate::clones::split_table()));
         let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
         let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
             .iter()
@@ -183,7 +185,7 @@ impl Shrubs {
             texture_binding_view_dimension: None,
         });
         let rock_stand_in = stand_in.create_view(&Default::default());
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, cover: cov, eco, rock: rock_ends, grass, rock_stand_in, width, height });
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, cover: cov, split, eco, rock: rock_ends, grass, rock_stand_in, width, height });
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -220,7 +222,7 @@ impl Shrubs {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
         u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];
-        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, 0.0];
+        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, crate::clones::on() as u32 as f32];
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;
             u.rock[0] = 1.0;
@@ -275,6 +277,7 @@ impl Pass for ShrubsPass {
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
+                    wgpu::BindGroupEntry { binding: 10, resource: sh.split.as_entire_binding() },
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
