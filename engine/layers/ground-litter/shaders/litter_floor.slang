@@ -31,7 +31,7 @@ struct LitterOut
     float rough;
 };
 
-static const float3 LITTER_TWIG = float3(0.157, 0.127, 0.098); // twigs_dead, measured
+static const float3 LITTER_TWIG = float3(0.150, 0.116, 0.086); // between twigs_dead and wood_weathered_grey, measured
 
 float lf_byte(uint h, uint k) { return float((h >> (8u * k)) & 255u) * (1.0 / 255.0); }
 
@@ -167,20 +167,21 @@ float4 litter_mean(LitterIn i)
     float c = min(i.needles + i.leaves, 0.985);
     float t = min(i.twigs, 0.25);
     float3 rho = (i.needles * i.needle_rgb + i.leaves * i.leaf_rgb) / max(i.needles + i.leaves, 1e-4);
-    return float4(lerp(rho, LITTER_TWIG, t), c);
+    float all = lerp(c, 1.0, t); // twigs also lie on bare ground
+    return float4(lerp(rho, LITTER_TWIG, t / max(all, 1e-4)), all);
 }
 
 LitterOut litter_floor(LitterIn i)
 {
     LitterOut o;
     float4 mean = litter_mean(i);
-    float C = mean.w;
-    o.cover = C;
+    float C = min(i.needles + i.leaves, 0.985); // without twigs
+    o.cover = mean.w;
     o.rho = mean.rgb;
     o.tilt = float2(0.0, 0.0);
     o.rough = 0.95;
     float near = lf_keep(260.0, i.foot);
-    if (C < 0.004 || near <= 0.0)
+    if (mean.w < 0.004 || near <= 0.0)
         return o;
     float share = i.needles / max(i.needles + i.leaves, 1e-4);
     // Element layers may hide this much between them; the matted, broken litter below has the rest.
@@ -231,11 +232,13 @@ LitterOut litter_floor(LitterIn i)
     float grain = 1.0 + dot(g, float3(n0.x, n1.x, n2.x) - 0.5) - x * dot(g, amp) / max(dot(amp, amp), 1e-4) + 0.80 * (n3.x - 0.5) * k3;
     s.c = B;
     s.mc = base;
-    s.v = mean.rgb * 0.62 * B * grain;
-    s.mv = mean.rgb * 0.62 * base;
+    float3 mat = lerp(i.leaf_rgb, i.needle_rgb, share) * 0.62;
+    s.v = mat * B * grain;
+    s.mv = mat * base;
     s.tilt = -(n1.yz * k1 * 0.16 + n2.yz * k2 * 0.22 + n3.yz * k3 * 0.20);
 
-    float nk = lf_keep(7.0, i.foot);
+    // a strand is cut off at its slot; what it loses, and its shadow, from tools/needle_area.py
+    float nk = lf_keep(2.6, i.foot), narrow = 1.0 - 0.055 * min(i.foot * i.foot, 5.0);
     if (nm > 1e-4)
         [unroll] for (uint k = 0u; k < 6u; k++)
         {
@@ -245,27 +248,27 @@ LitterOut litter_floor(LitterIn i)
             float a = lf_byte(h.x, 0u) * 6.2831853;
             float2 d = float2(cos(a), sin(a));
             float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
-            e.y += (lf_byte(h.x, 1u) - 0.5) * 0.12 * e.x * e.x;
+            e.y += (lf_byte(h.x, 1u) - 0.5) * 1.92 / ncell * e.x * e.x;
             float sp = 0.70 * c.size / strands;
             float at = e.y / sp + 0.5 * strands;
             uint id = uint(clamp(floor(at), 0.0, strands - 1.0));
             uint hh = (h.y ^ (id * 0x9e3779b1u)) * 0x2c1b3c6du;
             hh ^= hh >> 15u;
             // needles of a comb are never quite parallel
-            float y = (at - float(id) - 0.5) * sp - (lf_byte(hh, 0u) - 0.5) * 0.35 * sp - e.x * (lf_byte(hh, 1u) - 0.5) * 0.24;
+            float y = (at - float(id) - 0.5) * sp - (lf_byte(hh, 0u) - 0.5) * 0.25 * sp - e.x * (lf_byte(hh, 1u) - 0.5) * 3.84 / ncell;
             float inside = step(0.0, at) * step(at, strands);
             float len = hl * (0.5 + 0.5 * lf_byte(hh, 2u));
             float along = saturate((len - abs(e.x - (lf_byte(hh * 0x297a2d39u, 2u) - 0.5) * 2.0 * (hl - len))) / max(i.foot, 0.6) + 0.5);
-            float p = step(lf_byte(hh * 0x297a2d39u, 3u) * 0.998, nm * c.size * c.size / nall) * inside;
+            float p = step(lf_byte(hh * 0x297a2d39u, 3u) * 0.998, nm * c.size * c.size / (nall * narrow)) * inside;
             float drawn = lf_band(y, NW, i.foot) * along * p;
-            float dark = lf_band(y + 0.25, 2.6 * NW, i.foot) * along * p;
+            float dark = lf_band(y + 0.12, 1.9 * NW, i.foot) * along * p;
             float tone = 0.45 + 1.1 * lf_byte(hh, 3u);
             float3 rho = i.needle_rgb * tone * lerp(float3(1.08, 0.98, 0.86), float3(0.92, 1.02, 1.14), lf_byte(h.z, 1u));
             float2 tilt = float2(-d.y, d.x) * (clamp(y / NW, -1.0, 1.0) * 0.7) + d * (lf_byte(h.z, 2u) - 0.5) * 0.5;
-            lf_lay(s, drawn, max(dark, drawn), nm, nm * 2.6, rho, i.needle_rgb, lf_back(c, tilt), nk);
+            lf_lay(s, drawn, max(dark, drawn), nm, nm * 1.75, rho, i.needle_rgb, lf_back(c, tilt), nk);
         }
 
-    float lk = lf_keep((form == 4u ? 0.6 : 1.1) * R, i.foot);
+    float lk = lf_keep((form == 4u ? 0.6 : 0.85) * R, i.foot);
     if (lm > 1e-4)
         [unroll] for (uint k = 0u; k < 5u; k++)
         {
@@ -319,15 +322,17 @@ LitterOut litter_floor(LitterIn i)
         float drawn = lf_band(e.y, wide, i.foot) * p;
         float dark = lf_band(e.y + 0.5 * wide, 2.0 * wide, i.foot) * p;
         float bark = 0.62 + 0.76 * lf_byte(h.y, 1u) + 0.5 * (lf_noise(uint2(int2(e * float2(1.0, 4.0)) + 4096), frac(e * float2(1.0, 4.0)), 2u, 77u).x - 0.5) * k3;
-        float2 tilt = float2(-d.y, d.x) * clamp(e.y / wide, -1.0, 1.0) * 0.9;
+        float round = clamp(e.y / wide, -1.0, 1.0);
+        bark *= 1.3 - 0.9 * round * round; // darker to the sides, mean 1
+        float2 tilt = float2(-d.y, d.x) * round * 0.9;
         lf_lay(s, drawn, max(dark, drawn), m, m * 1.55, LITTER_TWIG * bark, LITTER_TWIG, lf_back(c, tilt), lf_keep(4.0 * hw, i.foot));
     }
 
-    // cover rises a little where twigs lie on bare ground; colour returns to the target mean
-    float3 target = mean.rgb * C;
+    // colour returns to the target mean
+    float3 target = mean.rgb * mean.w;
     float3 v = s.v * target / max(s.mv, 1e-5);
     float c = saturate(s.c);
-    o.cover = lerp(C, c, near);
+    o.cover = lerp(mean.w, c, near);
     o.rho = lerp(mean.rgb, v / max(c, 0.02), near);
     o.tilt = s.tilt * near;
     o.rough = 0.88 + 0.07 * n2.x;

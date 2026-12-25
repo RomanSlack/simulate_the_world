@@ -34,7 +34,7 @@ fn mean_colour_and_cover_do_not_depend_on_distance() {
         ("mixed", [0.45, 0.40, 0.06], 1, 12.5, 22.0),
         ("edge", [0.10, 0.08, 0.01], 1, 12.5, 22.0),
     ];
-    let feet = [0.25f32, 1.0, 3.0, 8.0, 20.0, 60.0, 200.0, 5000.0];
+    let feet = [0.25f32, 1.0, 1.5, 3.0, 5.0, 8.0, 20.0, 60.0, 200.0, 5000.0];
     // 512 samples a side over 756 m: 677.4 units apart, more than the widest noise cell, so that
     // the samples of a sparse floor are independent and its mean is known to about half a percent
     let cases: Vec<Case> = floors
