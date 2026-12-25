@@ -686,8 +686,9 @@ fn shadow_in_view(c: Vec3, r: f32, away: Vec3, planes: &[(Vec3, f32)]) -> bool {
     planes.iter().all(|(n, _)| n.dot(c).max(n.dot(c + away)) > -r)
 }
 
-/// Quads per shoot of each draw (one is the twig): the shader draws a continuous number below.
-const QUADS: [u32; 9] = [1, 4, 7, 11, 17, 27, 43, 69, 111];
+/// Quads per shoot of each draw (one is the twig): the shader draws a continuous number below,
+/// so close steps leave few vertices without a needle. Two: twigs that carry nothing.
+const QUADS: [u32; 24] = [1, 2, 4, 5, 6, 7, 8, 9, 11, 13, 15, 17, 20, 23, 27, 32, 37, 43, 51, 60, 69, 81, 95, 111];
 const MAX_INST: usize = 1 << 18;
 const MAX_TREES: usize = 1 << 16;
 /// The wind at each tree's foot, this frame and the last.
@@ -762,11 +763,44 @@ struct Shared {
     wood: RefCell<[Vec<WoodDraw>; 2]>,
 }
 
+/// Shoots of one kind that lie close together, for the range where single needles are drawn.
+struct Near {
+    centre: Vec3,
+    radius: f32,
+    first: u32,
+    count: u32,
+    /// Most quads a shoot of this kind uses.
+    quads: u32,
+}
+
+/// Sorts a tree's shoots by the quads they use (needles and cones all, dead twigs a few side
+/// twigs or up to 28 strands of lichen, bare wood none), keeps their order along the boughs
+/// and cuts them into chunks. `first`: index of the first shoot in `all`.
+fn near_chunks(t: &Tree, all: &mut Vec<Shoot>) -> Vec<Near> {
+    let quads = |s: &Shoot| match (s.c >> 16) & 15 {
+        2 => 2,
+        3 => 32,
+        _ => QUADS[QUADS.len() - 1],
+    };
+    let mut out = Vec::new();
+    for q in [QUADS[QUADS.len() - 1], 32, 2] {
+        let group: Vec<Shoot> = t.shoots.iter().filter(|s| quads(s) == q).copied().collect();
+        for part in group.chunks(CHUNK) {
+            let at = |s: &Shoot| t.corner + t.edge * Vec3::new((s.a & 65_535) as f32, (s.a >> 16) as f32, (s.b & 65_535) as f32) / 65_535.0;
+            let centre = part.iter().map(at).sum::<Vec3>() / part.len() as f32;
+            let radius = part.iter().map(|s| (at(s) - centre).length()).fold(0.0, f32::max) + 0.10;
+            out.push(Near { centre, radius, first: all.len() as u32, count: part.len() as u32, quads: q });
+            all.extend_from_slice(part);
+        }
+    }
+    out
+}
+
 /// The near conifers' twig and needle passes, after trees-broadleaf's own.
 pub struct Shoots {
     shared: Rc<Shared>,
-    /// First shoot of each archetype in chunk order, and in random order.
-    first: Vec<[u32; 2]>,
+    /// First shoot of each archetype in random order, and its near chunks.
+    first: Vec<(u32, Vec<Near>)>,
     /// Index range and base vertex of each archetype's wood, per level of detail.
     wood: Vec<[(std::ops::Range<u32>, i32); LODS]>,
     quality: f32,
@@ -820,12 +854,11 @@ impl Shoots {
         let mut all: Vec<Shoot> = Vec::new();
         let mut first = Vec::new();
         for (k, t) in lib.iter().enumerate() {
-            let a = all.len() as u32;
-            all.extend_from_slice(&t.shoots);
+            let near = near_chunks(t, &mut all);
             let b = all.len();
             all.extend_from_slice(&t.shoots);
             shuffle(&mut all[b..], &mut Rng::new([crate::LAYER_ID as u32, 0x4641_5253, k as u32, 0]));
-            first.push([a, b as u32]);
+            first.push((b as u32, near));
         }
         let (mut verts, mut idx, mut wood) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new());
         for t in lib {
@@ -995,7 +1028,7 @@ impl Shoots {
         let [x, y, z] = t.rel;
         let rel = Vec3::new(x, y, z);
         let h = a.arch.height_m * t.scale;
-        let first = self.first[t.arch as usize];
+        let (first, chunks) = &self.first[t.arch as usize];
         let full = a.shoots.len() as f32;
         // Distance from the eye to the tree's axis segment.
         let d = (rel + Vec3::Z * (-z).clamp(0.0, h)).length();
@@ -1005,7 +1038,7 @@ impl Shoots {
             let mut r = 0u32;
             while (r as f32) < k {
                 let n = ((k.ceil() as u32).min(a.shoots.len() as u32) - r).min(CHUNK as u32);
-                lists[CLASSES - (n as usize).div_ceil(STEP)].push(InstU { chunk: [first[1] + r, n, 1, r], lod: [0.0, k, full, edge], ..inst });
+                lists[CLASSES - (n as usize).div_ceil(STEP)].push(InstU { chunk: [first + r, n, 1, r], lod: [0.0, k, full, edge], ..inst });
                 r += CHUNK as u32;
             }
         };
@@ -1015,7 +1048,7 @@ impl Shoots {
             if d < near {
                 let (s, c) = (t.rot[1], t.rot[0]);
                 let per_shoot = 0.058 * sp.trans[3];
-                for ch in &a.chunks {
+                for ch in chunks {
                     let q = ch.centre * t.scale;
                     let p = Vec3::new(q.x * c - q.y * s, q.x * s + q.y * c, q.z) + rel;
                     let r = ch.radius * t.scale + 0.15;
@@ -1026,8 +1059,8 @@ impl Shoots {
                     let dc = (p.length() - 0.7 * r).max(0.25);
                     let wide = sp.under[3].max(1.2 * px * dc);
                     let n = (per_shoot * sp.under[3] / wide).clamp(3.0, (QUADS[QUADS.len() - 1] - 1) as f32);
-                    let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0).unwrap_or(QUADS.len() - 1).max(1);
-                    lists[0][QUADS.len() - 1 - b].push(InstU { chunk: [first[0] + ch.first, ch.count, QUADS[b], 0], lod: [n, full, full, 0.0], ..inst });
+                    let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0 || q >= ch.quads).unwrap_or(QUADS.len() - 1);
+                    lists[0][QUADS.len() - 1 - b].push(InstU { chunk: [ch.first, ch.count, QUADS[b], 0], lod: [n, full, full, 0.0], ..inst });
                 }
             } else {
                 // A quad covers about 2.5 pixels.
@@ -1169,6 +1202,25 @@ mod tests {
         assert!(shadow_in_view(behind, 5.0, west_sun, &planes));
         assert!(!shadow_in_view(behind, 5.0, Vec3::new(-1.0, 0.0, -0.4).normalize() * SHADOW_REACH_M, &planes));
         assert!(shadow_in_view(Vec3::new(60.0, 0.0, 8.0), 5.0, -west_sun, &planes));
+    }
+
+    #[test]
+    fn near_chunks_hold_every_shoot_once() {
+        for t in library().iter().step_by(7) {
+            let mut all = vec![Shoot::zeroed(); 3];
+            let chunks = near_chunks(t, &mut all);
+            assert_eq!(chunks.iter().map(|c| c.count as usize).sum::<usize>(), t.shoots.len());
+            let key = |s: &Shoot| (s.a, s.b, s.c, s.d);
+            let (mut a, mut b) = (all[3..].to_vec(), t.shoots.clone());
+            a.sort_by_key(key);
+            b.sort_by_key(key);
+            assert_eq!(a, b);
+            for c in &chunks {
+                assert!(QUADS.contains(&c.quads) && c.count as usize <= CHUNK);
+                let kinds = all[c.first as usize..][..c.count as usize].iter().map(|s| (s.c >> 16) & 15);
+                assert!(kinds.into_iter().all(|k| (k == 2) == (c.quads == 2) && (k == 3) == (c.quads == 32)));
+            }
+        }
     }
 
     #[test]
