@@ -586,7 +586,8 @@ impl CloudNoise {
         let t = crate::cells::threshold(&self.cell_thr, p);
         let [a, b] = crate::cells::distances(&self.puffs, &self.cells, x_cov);
         // small clouds leave before they alias
-        [a - t, b - t - 400.0 * (1.0 - octave_weight(560.0, footprint_m))]
+        let lone = crate::cells::LONE_M * (1.0 - crate::cells::near(a - t));
+        [a - t, b - t - lone - 400.0 * (1.0 - octave_weight(560.0, footprint_m))]
     }
 
     /// Billow displacement (m) of the cumulus surface at x (clouds-0012): octaves at

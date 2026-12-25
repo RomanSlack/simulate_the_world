@@ -16,11 +16,11 @@ Valley View clouds read as soft blobs. Four causes, found one at a time on the L
 ## Decision
 
 1. **Puff volume.** A 128^3 RGBA8 tileable volume holds three cellular octaves (8, 16, 32 cells per period) of round bulges, `1 - d^2 / R^2` to the nearest feature point, from integer hashing. Three fetches give nine octaves (1600 to 6 m), eight used, where the old billows took eight fetches.
-2. **Shape.** The distance to a smooth convex dome is the smallest over three tangent planes, and the puffs displace that surface. Towers lean with the wind shear. The base is flat and lifts where lobes part. Skin is about 25 m on towers and widens to about 190 m on scraps, which are also thinner.
+2. **Shape.** The distance to a smooth convex dome is the smallest over three tangent planes, and the puffs displace that surface. Towers lean with the wind shear. The base is flat and lifts where lobes part. Skin is about 25 m on towers and widens to about 250 m on scraps and between small puffs; scraps are also thinner.
 3. **Depth.** Layer 0 of `-blcu` snapshots is at least 2.6 km deep when read. ERA5 cover and base do not change.
-4. **Light.** The puff value at the sample also shades it: creases get less diffuse and sky light than crowns. Height for the base shading is measured in the cloud's own depth. Flanks with little cloud toward the sun are lit at any height.
+4. **Light.** The puff value at the sample also shades it: creases get less diffuse and sky light than crowns. Height for the base shading is measured in the cloud's own depth, and the lower part of a thick cloud gets about half the light, because the ground it sees is in its own shadow. Flanks with little cloud toward the sun are lit at any height.
 5. **Full-resolution history.** Each frame marches one sub-pixel of every 2 x 2 block, and radiance, depth and history are kept at full resolution in the unjittered camera, resampled with a 5-tap Catmull-Rom filter.
-6. **Cirrus.** High cloud with cover under about 0.5 to 0.9 becomes a thin fibrous sheet, optical depth at most 0.7.
+6. **Cirrus.** High cloud with cover under about 0.5 to 0.9 becomes a thin fibrous sheet, optical depth at most 0.35 before the fibre pattern.
 7. **Ridges** (option C of ADR 0041, for the 1 to 16 km field only). `pipeline/clouds/orography.py` writes terrain height over its 40 km surroundings around the Wasatch. It lowers the coverage threshold of convective layer 0 by 0.4 noise units per km.
 
 ## Alternatives considered

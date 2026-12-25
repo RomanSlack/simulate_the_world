@@ -117,7 +117,7 @@ pub struct CloudSample {
     pub ice_fraction: f32,
 }
 
-fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -142,14 +142,16 @@ pub fn cumulus_weight(l: usize, cover: f64, land: f64) -> f64 {
 
 /// Cumulus extinction at height `hz` above the layer base: the dome (`reach`, cells.rs) displaced
 /// along its normal by the puffs, over a flat base lifted a little where lobes part. Crisp skin
-/// on growing towers, softer near the base. Droplet radius `r_liq` (m), footprint `fp`.
-pub fn cumulus_sigma(reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f64, r_liq: f64) -> f64 {
+/// on growing towers, softer near the base. Away from a large cloud (`near`, cells.rs) puffs push
+/// less and the cloud is thinner and softer. Droplet radius `r_liq` (m), footprint `fp`.
+pub fn cumulus_sigma(reach: f64, near: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f64, r_liq: f64) -> f64 {
     let base = (35.0 - 0.25 * puff_coarse_m - 0.2 * (puff_m - puff_coarse_m)).clamp(0.0, 160.0);
-    let s = (reach + puff_m).min(hz - base);
+    let push = if puff_m > 0.0 { puff_m * (0.4 + 0.6 * near) } else { puff_m };
+    let s = (reach + push).min(hz - base);
     if s <= 0.0 {
         return 0.0;
     }
-    let edge = smoothstep(0.0, (1.5 * fp).max(75.0 - 60.0 * smoothstep(0.0, 300.0, hz)), s);
+    let edge = smoothstep(0.0, (1.5 * fp).max(145.0 - 60.0 * smoothstep(0.0, 300.0, hz) - 70.0 * near), s) * (0.35 + 0.65 * near);
     let sig1 = 1.5 * CU_LWC1_KG_M3 / (RHO_WATER * r_liq);
     sig1 * ((hz - 0.5 * base).max(15.0) / 1000.0).powf(2.0 / 3.0) * edge
 }
@@ -158,7 +160,7 @@ pub fn cumulus_sigma(reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f
 pub const SHEET_T_M: f64 = 500.0;
 
 /// Largest optical depth of broken high cloud (ADR 0098): cirrus stays translucent.
-pub const CIRRUS_TAU: f64 = 0.7;
+pub const CIRRUS_TAU: f64 = 0.35;
 
 /// A tapered ice lens inside the lowest 2 km of the high layer. Both
 /// smooth ramps together remove one ramp width from the path integral.
@@ -370,7 +372,7 @@ pub fn density_at(
                 let reach = crate::cells::dome(s0[0], hz, 0, top).max(crate::cells::dome(s0[1], hz, 1, top));
                 if reach > -crate::noise::PUFF_MAX_M {
                     let (b, bc) = noise.puff(l, (pos - d - shift).to_array(), footprint_m, hz);
-                    cu = cumulus_sigma(reach, b, bc, hz, footprint_m, r_liq);
+                    cu = cumulus_sigma(reach, crate::cells::near(s0[0]), b, bc, hz, footprint_m, r_liq);
                 }
             }
         }
@@ -418,7 +420,7 @@ mod tests {
 
     #[test]
     fn puffs_move_the_cumulus_surface_along_its_normal() {
-        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(dome(s0, hz, 0, 2200.0), puff, puff, hz, 2.0, 1e-5);
+        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(dome(s0, hz, 0, 2200.0), 1.0, puff, puff, hz, 2.0, 1e-5);
         assert_eq!(sigma(800.0, 200.0, -1.0), 0.0); // flat base
         assert!(sigma(800.0, 0.0, 1050.0) > 0.0 && sigma(800.0, 0.0, 1110.0) == 0.0); // dome top at 1,095 m
         assert!(sigma(800.0, 200.0, 1110.0) > 0.0 && sigma(800.0, -300.0, 900.0) == 0.0); // turret, crease

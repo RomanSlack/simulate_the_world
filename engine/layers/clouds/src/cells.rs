@@ -14,6 +14,7 @@
 
 use stw_procgen_core::{LayerSeed, pcg4d};
 
+use crate::density::smoothstep;
 use crate::noise::{N_CHANNELS, OctaveXf, VOL_N, octave_xf, sample_volume};
 
 /// Period (m) of the two fetches: cloud radii of 375 m to 2 km, and 70 to 375 m.
@@ -22,6 +23,9 @@ pub const CELL_PERIOD_M: [f64; 2] = [24_000.0, 4_500.0];
 pub const CELL_DOME_M: [f64; 2] = [1500.0, 450.0];
 /// Share of the mesoscale (8 and 4 km octave) contrast of cover kept.
 pub const MESO: f64 = 0.45;
+/// Small clouds away from a large one are this much (m) narrower: most small cumulus stand in the
+/// neighbourhood of a large one, and scattered crumbs read as noise.
+pub const LONE_M: f64 = 90.0;
 /// Entries of the threshold table over cover 0 to 1.
 pub const THR_N: usize = 257;
 /// Stored distance (periods) = q / CELL_Q - CELL_BIAS.
@@ -99,19 +103,37 @@ pub fn distances(puffs: &[u8], xf: &[OctaveXf; 2], x: [f64; 3]) -> [f64; 2] {
     xf.map(|o| o.amp * (sample_volume(puffs, o.apply(x), [3])[0] / CELL_Q - CELL_BIAS))
 }
 
-/// Quantiles of the larger of the two distances: entry j is exceeded by a fraction j / 256 of
+/// 1 at and inside a large cloud, 0 from 700 m outside it; `a` = distance (m) inside its edge.
+pub fn near(a: f64) -> f64 {
+    smoothstep(-700.0, 0.0, a)
+}
+
+/// Threshold at which a column with distances `a`, `b` (m) is on the edge of a cloud. The small
+/// clouds' distance b - t - LONE_M (1 - near(a - t)) falls as t grows, so there is one root.
+fn edge_threshold(a: f64, b: f64) -> f64 {
+    if b <= a {
+        return a;
+    }
+    let (mut lo, mut hi) = (b - LONE_M, b);
+    for _ in 0..16 {
+        let t = 0.5 * (lo + hi);
+        if b - t - LONE_M * (1.0 - near(a - t)) > 0.0 { lo = t } else { hi = t }
+    }
+    a.max(lo)
+}
+
+/// Quantiles of `edge_threshold`: entry j is exceeded by a fraction j / 256 of
 /// the area.
 pub fn thresholds(ls: &LayerSeed, puffs: &[u8], xf: &[OctaveXf; 2]) -> Vec<f64> {
     let base = ls.seed4_cell([TAG_CELL, 0, 2], 0);
     let m = 1u32 << 19;
     let mut v: Vec<f64> = (0..m)
         .map(|i| {
-            (0..2u32)
-                .map(|k| {
-                    let h = pcg4d([i, k, base[0], base[1]]).map(unit);
-                    xf[k as usize].amp * (sample_volume(puffs, [h[0], h[1], h[2]], [3])[0] / CELL_Q - CELL_BIAS)
-                })
-                .fold(f64::MIN, f64::max)
+            let [a, b] = [0u32, 1].map(|k| {
+                let h = pcg4d([i, k, base[0], base[1]]).map(unit);
+                xf[k as usize].amp * (sample_volume(puffs, [h[0], h[1], h[2]], [3])[0] / CELL_Q - CELL_BIAS)
+            });
+            edge_threshold(a, b)
         })
         .collect();
     v.sort_by(|a, b| b.total_cmp(a));
@@ -133,4 +155,31 @@ pub fn threshold(table: &[f64], p: f64) -> f64 {
 pub fn dome(s: f64, hz: f64, k: usize, top: f64) -> f64 {
     let slope = 2.0 * hz / CELL_DOME_M[k];
     ((s - 0.5 * hz * slope) / (1.0 + slope * slope).sqrt()).min(s).min(top - hz)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{CloudNoise, NP_WORLD_SEED, density::R_COV, layer_seed};
+
+    /// The population covers the share of the planet the snapshot asks for.
+    #[test]
+    fn population_keeps_the_cover() {
+        let noise = CloudNoise::new(&layer_seed(NP_WORLD_SEED));
+        for fc in [0.05, 0.1, 0.3, 0.6] {
+            let n = 60_000;
+            let hit = (0..n)
+                .filter(|&i| {
+                    // golden-angle spiral over the sphere
+                    let z = 1.0 - (2.0 * f64::from(i) + 1.0) / f64::from(n);
+                    let (s, c) = (f64::from(i) * 2.399_963_229_728_653).sin_cos();
+                    let r = (1.0 - z * z).sqrt();
+                    let d = noise.cell_distances(0, [r * c * R_COV, r * s * R_COV, z * R_COV], fc, 0.0, 10.0);
+                    d[0].max(d[1]) > 0.0
+                })
+                .count();
+            let got = hit as f64 / f64::from(n);
+            println!("cover {fc}: {got:.4}");
+            assert!((got / fc - 1.0).abs() < 0.08, "cover {fc}: generated {got}");
+        }
+    }
 }

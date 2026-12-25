@@ -599,3 +599,14 @@ Changes:
 - `march.slang`: for liquid cumulus, `0.78 HG(0.4) exp(-tau/4) + (0.011 + 0.16 z_km) / (1 + 0.03 tau)` beside single scattering. Correlation 0.70, bias 0.89 to 1.09 per view. No new fetches.
 
 Limits: count slopes per size doubling from 100 m are -1.1, -1.9, -3.2 and -2.1 in that area, but -2.7, -2.6, -2.5 around the standpoint without ridges, so the match to -1.70 below the break depends on where it is measured. `MESO` 0.45 weakens the 8 and 4 km contrast that coarser views show, so the change from the coarse field (footprints 250 to 500 m) needs a look on descent. The fit has one density profile and two sun heights behind it.
+### 2026-12-24, swarm night, cellular cumulus (ADR 0098, proposed)
+
+[ADR 0098](../../docs/decisions/0098-cumulus-puffs.md) holds the decision; every attempt is in `experiments.jsonl` (task `swarm-clouds`). What the next agent should know:
+
+- The old billows had their creases outward. Cauliflower needs round bulges, so the detail now comes from a cellular volume (`noise.rs puff_volume`, binding 37).
+- The first distance-to-dome estimate used only the tangent plane at the sample's height. Near the cap that plane is almost level, so points 640 m outside a cloud read as 30 m from its surface. The result was slabs beside clouds, cut straight at the coverage bound. The smallest of three tangent planes fixes it.
+- Cumulus of the `-blcu` snapshots had been cut flat at 800 m depth, whatever the cloud's width.
+- An hour without a `-blcu` snapshot fell back to the raw 18 UTC day, a grey stratiform deck. The app now takes the latest of the 4 hours before. The calibrations for 20, 22 and 23 UTC are cached under `$STW_DATA/derived/clouds/calibration`; an uncached hour solves for minutes on first use.
+- Ridge forcing needs `$STW_DATA/derived/clouds/orography.f16` (`pipeline/clouds/orography.py`). Without it the field is unchanged.
+- Review poses: `tools/photo/views.sh`. Their p50 values on the shared L40S jump by tens of ms; use `tools/photo/ab_cost.sh`, which alternates two binaries, for indicative cost.
+- Not done: the orbit scorecard with the ridge term, the RTX 4070 SUPER timing, and ghosting of the full-resolution history in fast flight.

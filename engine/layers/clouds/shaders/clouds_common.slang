@@ -72,7 +72,7 @@ static const float CL_CELL_Q = 1300.0;
 static const float CL_CELL_BIAS = 0.1;
 static const uint CL_CELLS = 32u + 51u * 15u + 3u;
 static const uint CL_TABLE_CELL = CL_TABLE_INV + 1024u;
-static const float CL_CIRRUS_TAU = 0.7;
+static const float CL_CIRRUS_TAU = 0.35;
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
 struct CloudSample
@@ -327,6 +327,9 @@ float cl_cell_threshold(float p)
     return t < 1.0 ? b + (1.0 / max(t, 1e-3) - 1.0) * 80.0 : lerp(a, b, t - float(i));
 }
 
+// cells.rs near: 1 at and inside a large cloud, 0 from 700 m outside it.
+float cl_cell_near(float a) { return cl_smoothstep(-700.0, 0.0, a); }
+
 // Distances (m) inside the edge of the nearest cumulus of each cell fetch (noise.rs
 // cell_distances): four fetches, as many as the coverage excess they replace.
 float2 cl_cells(uint l, float3 dcov, float fc, float off, float fp)
@@ -338,7 +341,8 @@ float2 cl_cells(uint l, float3 dcov, float fc, float off, float fp)
     float mean = 1.0 - cl_cdf(0u, thr);
     float t = cl_cell_threshold(lerp(mean, 1.0 - cl_cdf(2u, thr - partial), CL_MESO));
     // small clouds leave before they alias
-    return float2(cl_cell_tap(0u, dcov) - t, cl_cell_tap(1u, dcov) - t - 400.0 * (1.0 - cl_weight(560.0, fp)));
+    float a = cl_cell_tap(0u, dcov) - t;
+    return float2(a, cl_cell_tap(1u, dcov) - t - 90.0 * (1.0 - cl_cell_near(a)) - 400.0 * (1.0 - cl_weight(560.0, fp)));
 }
 
 // cells.rs dome: distance (m) inside both fetches' domes (sqrt(distance from the edge x
@@ -351,12 +355,12 @@ float cl_dome(float2 s, float hz, float top)
 }
 
 // density.rs cumulus_sigma.
-float cl_cumulus_sigma(float reach, float puff, float coarse, float hz, float fp, float sig1)
+float cl_cumulus_sigma(float reach, float near, float puff, float coarse, float hz, float fp, float sig1)
 {
     float base = clamp(35.0 - 0.25 * coarse - 0.2 * (puff - coarse), 0.0, 160.0);
-    float s = min(reach + puff, hz - base);
+    float s = min(reach + (puff > 0.0 ? puff * lerp(0.4, 1.0, near) : puff), hz - base);
     if (s <= 0.0) return 0.0;
-    float edge = cl_smoothstep(0.0, max(1.5 * fp, 75.0 - 60.0 * cl_smoothstep(0.0, 300.0, hz)), s);
+    float edge = cl_smoothstep(0.0, max(1.5 * fp, 145.0 - 60.0 * cl_smoothstep(0.0, 300.0, hz) - 70.0 * near), s) * lerp(0.35, 1.0, near);
     return sig1 * pow(max(hz - 0.5 * base, 15.0) / 1000.0, 2.0 / 3.0) * edge;
 }
 
@@ -463,12 +467,13 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         else
         {
             float hz = h - L.z0;
-            float reach = cl_dome(cl_cells(l, dcov_geom - shift, L.cc, L.off.y, fp), hz, CL_CU_TOP * (L.z1 - L.z0));
+            float2 cells = cl_cells(l, dcov_geom - shift, L.cc, L.off.y, fp);
+            float reach = cl_dome(cells, hz, CL_CU_TOP * (L.z1 - L.z0));
             if (reach > -CL_PUFF_MAX)
             {
                 float bc;
                 float b = cl_puff(l, o - shift, fp, hz, bc);
-                cu = cl_cumulus_sigma(reach, b, bc, hz, fp, L.sig1);
+                cu = cl_cumulus_sigma(reach, cl_cell_near(cells.x), b, bc, hz, fp, L.sig1);
             }
         }
     }
