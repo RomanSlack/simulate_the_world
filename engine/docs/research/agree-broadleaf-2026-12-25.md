@@ -29,9 +29,14 @@ from the CPU harness (`layers/trees-broadleaf/tests/agree.rs`) and are not in ye
 | Stem width past 230 m | 1 | 1.7 times at 700 m, 3.2 times at 2,350 m (drawn stems) | plates on stilts |
 | Standing dead share | 21% on average, leafless | none | far cover too full |
 
-`ASPEN_JUNE` is a single airborne spectrum. The June table is the median of many pixels of this
-community here, it is the source of every colour around the grove, and it has the green over red of
-the leaves. Working conclusion: the far grove should keep the terrain's own June colour.
+`ASPEN_JUNE` is one airborne spectrum (`canopy_aspen`, measured-optics.md). **Correction to version 1:**
+it is not an odd sample. All airborne forests in that table are low in green (spruce-fir 0.026 0.025
+0.015, green over red 0.96), while the June satellite table gives 1.44 for mesic mixed conifer. The two
+sources differ by about 1.4 to 1.5 in green over red for conifer and aspen alike; which one is true
+is open (band values used as colour against a spectrum converted to Rec.709 is a likely part of it).
+What stands: all ground around a grove uses the June table, so the airborne colour makes a step at the
+grove edge and against the near leaves. Working conclusion, for agreement and not as a claim about
+true colour: the far grove should keep the terrain's own June colour.
 
 Lane `aspen` has already removed the wide stems (true size, trunks leave at 450 to 700 m) and lowered
 the autumn colour; both are on its branch, not merged.
