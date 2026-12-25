@@ -79,6 +79,16 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
         float dash = max(abs(d.x) - w, abs(d.y + 0.25 * d.x * n1) - 0.0013 * (1.0 + 0.5 * n2));
         dark = max(dark, 0.75 * fine * (asp01(h * 2891336453u) < 0.16 ? 1.0 - smoothstep(-0.5 * soft, soft, dash) : 0.0));
     }
+    // Fine creases round the stem, a hand apart: pale ridges with a thin shadow below.
+    float crease = 1.0 - smoothstep(0.004, 0.014, fp);
+    if (crease > 0.0)
+    {
+        float band = uv.y / 0.045 + 0.35 * n1 + 0.10 * sin(6.2831853 * uv.x + asp01(asp_hash(uint2(7u, 3u), seed)) * 6.28);
+        float bf = frac(band) - 0.5;
+        float part = smoothstep(0.35, 0.7, asp01(asp_hash(uint2(uint(int(floor(band)) + 65536), 17u), seed)) + 0.35 * n2);
+        pale *= 1.0 - 0.16 * crease * part * (1.0 - smoothstep(0.02, 0.09, abs(bf)));
+        relief += 0.0012 * crease * part * (1.0 - smoothstep(0.0, 0.16, abs(bf - 0.07)));
+    }
     // Old stems furrow black from the ground up.
     float top = (0.25 + 1.6 * age * age) * saturate(r / 0.10);
     float foot = saturate((top - z) / max(0.6 * top, 0.05) + 0.7 * n1 + 0.25 * n2);
