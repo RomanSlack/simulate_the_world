@@ -61,8 +61,8 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
         ha = first ? h : ha;
         a = first ? d : a;
     }
-    // e = (b - a) / 2 is 0 on the bisector and grows into this block; its gradient is
-    // (fa - fb) / size in the joint frame
+    // e = (b - a) / 2 is 0 on the bisector and grows into this block; it falls fastest along
+    // (fa - fb) / size in the joint frame, towards the neighbour
     float e = 0.5 * (b - a);
     float3 g = mul((fa - fb) * (256.0 / size), N);
     g -= n * dot(g, n);
@@ -74,7 +74,7 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
     r.pair = (ha.x ^ hb.x) * 0x9e3779b1u;
     r.pair ^= r.pair >> 15u;
     r.d = e / gl;
-    r.dir = -g / gl;
+    r.dir = g / gl;
     r.dh = rf_u(hn.z) - rf_u(r.h.z);
     r.round = saturate(e * 3.0);
     return r;
@@ -278,7 +278,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     if (net && !stone)
     {
         JnIn j;
-        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.x = i.tune; j.step = i.kind >= 4u ? float3(0.55, 0.8, 1.0) : JN_STEP; j.big = i.kind == 5u || (i.off >> 31u) != 0u ? 0.0 : 1.0; j.gr = lerp(1.0, i.tune.y, float3(1.0, 0.3, 0.3)); // TUNE
+        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.big = (i.off >> 31u) != 0u ? 0.0 : 1.0;
         float cosv = clamp(abs(dot(eye, n)), 0.25, 1.0); // as the caller stretched fp
         j.fp = fp * cosv; j.skew = vt / max(length(vt), 1e-3) * sqrt(1.0 / (cosv * cosv) - 1.0);
         float4 metres = float4(1.0, 256.0, 256.0, 256.0);
@@ -288,10 +288,10 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         j.seed = 1u; j.levels = 4u;
         JnOut o = jn_eval(j);
         s.tilt = n * dot(o.grad, n) - o.grad;
-        s.tone = (1.0 + 0.4 * o.tone) * (1.0 - 0.78 * o.gap) * (1.0 - o.ao) * (0.804 / 0.968); // the mean the three cell levels leave (0.93 each) over its own
+        s.tone = (1.0 + 0.25 * o.tone) * (1.0 - 0.78 * o.gap) * (1.0 - o.ao) * (0.92 / 0.968); // the mean the four cell levels leave (0.93 each) over its own
         s.shade = o.sun * (1.0 - o.gap);
-        s.iron += 0.5 * o.stain;
-        s.varnish = 0.5 * 0.115; // the mean of the cells' varnish sheets
+        s.iron += 0.4 * o.stain + 0.30 * n32.x + 0.15 * n8.x; // iron in zones, not in tiles
+        s.varnish = 0.115; // the mean of the cells' varnish sheets
         s.edge_wet = saturate(2.5 * o.ao);
         relief = 0.16 + 0.24 * o.act;
         x.busy = lerp(-0.35, 1.0, o.act); // quiet slabs stay quiet inside: from afar their 1 m blocks keep a quarter
@@ -303,7 +303,17 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
     }
     // a loose stone's steps are in its mesh
-    { RfLevel L = { 1.0, 0.15, loose ? 0.0 : 0.045, loose ? 0.10 : 0.20, 0.38, loose ? 0.05 : 0.11 }; rf_level(2u, L, qj, N, pal, x, s); }
+    if (!net || stone || w05 > 0.0)
+    {
+        RfLevel L = { 1.0, 0.15, loose ? 0.0 : 0.045, loose ? 0.10 : 0.20, 0.38, loose ? 0.05 : 0.11 };
+        RfSum t = s;
+        rf_level(2u, L, qj, N, pal, x, t);
+        // the network has blocks of 1.6 m: these ragged ones join it close up, where its steps fade
+        float k = net && !stone ? w05 : 1.0;
+        if (net && !stone) { t.tone /= 0.986; t.varnish -= 0.5 * 0.115; } // their measured means are in the constants above
+        s.tilt = lerp(s.tilt, t.tilt, k); s.nf = lerp(s.nf, t.nf, k); s.tone = lerp(s.tone, t.tone, k); s.shade = lerp(s.shade, t.shade, k);
+        s.iron = lerp(s.iron, t.iron, k); s.varnish = lerp(s.varnish, t.varnish, k); s.edge_wet = lerp(s.edge_wet, t.edge_wet, k); s.shatter = lerp(s.shatter, t.shatter, k);
+    }
     { RfLevel L = { 0.25, 0.030, loose ? 0.002 : 0.008, loose ? 0.12 : 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.0625, 0.006, 0.002, 0.20, 0.12, 0.12 }; rf_level(4u, L, qj, N, pal, x, s); }
     float3 tilt = s.tilt, nf = s.nf;
@@ -327,7 +337,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
                 float3 u = float3(rf_u(c.h.x), rf_u(c.h.y), rf_u(c.h.z));
                 float3 gt = 2.0 * u - 1.0;
                 tilt += (gt - n * dot(gt, n)) * (gw * relief);
-                grain += gw * 0.4 * (2.0 * frac(u.x * 13.7 + u.y) - 1.0);
+                grain += gw * 0.2 * (2.0 * frac(u.x * 13.7 + u.y) - 1.0);
             }
             else
             {

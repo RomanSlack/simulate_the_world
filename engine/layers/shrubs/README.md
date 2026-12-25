@@ -84,6 +84,7 @@ The level is chosen by the **clump's size in pixels**, not by distance. At vv014
 These come from ADR 0017 (vegetation frame budget), which already has a `shrubs` line. No amendment is needed:
 - fixed-cost cap: 0.05 ms at B2, 0.15 ms below 1 km (reference GPU, p99, 1920 x 1080);
 - full-screen target T: 0.75 ms at B2, 2.75 ms below 1 km.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `shrubs.surface`: olympus-air 2.21 / 2.26, vv014 1.83 / 1.88, vv001 0.34 / 0.35, owner 0.14 / 0.15, Dive at 1.7 km 0.47 / 0.48, 88 m 0.32 / 0.37. Near shrubs with their sun map: vv014 0.11 / 0.11. The RTX 4070 SUPER has not been timed on this build.
 
 The L2 clump pass aims at 0.25 ms when thickets fill the lower half of vv014. It must return early on pixels without shrubs, so that its fixed part stays under the cap. In the Valley View profile, ADR 0019 allows 4.17 times these.
 
@@ -150,3 +151,4 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Near.** `shrubs.near` draws the same crowns as stems and leaves within 110 to 160 m and into the trees' sun depth map within 45 to 60 m. Heights come from the cube-sphere's level-22 nodes, so two placements agree bit for bit where they overlap (`overlapping_rasters_agree`). Thicker stems and bare lower crowns after the scout-crowns measurements were tried and lost a blind review (experiments n11).
 - **Blind reviews against the base:** vv014, low flight, inside the oak (narrowly) and the sagebrush flat all picked the new version.
 - **Not yet:** vv009's far front still has patches (std over mean 0.21 against 0.10 in the photo; it was 0.27 before the far statistics came from `veg_view` and the openings from ADR 0122). Crowns at vv014's lower edge read as trees: about half the size would fit, which needs a finer lattice. Far conifers among the brush are not drawn. The patch shift is read from the depth buffer on the GPU and from the height grid on the CPU, so a few oak crowns at patch edges exist in only one of them. Shaded slopes: the albedo floor of `shade` darkens them (audit-light).
+- 2026-12-25, swarm one-light (ADR 0145). The ground's albedo comes from `terrain.normal` (binding 12) instead of a depth-derivative normal: pale dots on sunny slopes are gone.

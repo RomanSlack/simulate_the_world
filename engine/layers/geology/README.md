@@ -36,6 +36,7 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
 ## Budgets
 
 - GPU (L40S, p50, shared lock, not timing runs, 2026-12-12): `geology.rock` 0.068 ms and `geology.rock_material` 0.123 ms at vv014 (1920 x 1285); 0.059 and 0.191 ms at the west-face stand (1920 x 1080). Lines on the 4070 SUPER (lead 2026-12-12; measured ratio to the L40S about 1.5): placement 0.15 ms (ADR 0025), rock material 0.20 ms (ADR 0017 amendment 1, proposed, until the page bake, materials-0008). vv014: about 0.10 and 0.18, inside. West-face stand: material about 0.29, over until the bake. Timing groups `geology` and `geology.material`.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `geology.rock` and `geology.rock_material`: vv014 0.10 / 0.10 and 0.18 / 0.18, olympus-air 0.15 / 0.15 and 0.22 / 0.23, Dive at 88 m 0.18 / 0.19 and 0.32 / 0.33, summit 0.21 / 0.22 and 0.06 / 0.06. The RTX 4070 SUPER has not been timed on this build.
 - VRAM: field 15 MB (level 18 box, 1920 x 1920 cells x 4 B, plus coarser levels).
 - Disk: 16 MB per field version.
 
@@ -136,7 +137,7 @@ the facet change. The extra 27-cell search needs a valid budget run.
 
 ### 2026-12-24, swarm lane scout-fracture: the joint network
 
-`src/joints.rs` and its twin `shaders/joints.slang` cut rock by three sets of planes (dip joints, strike joints, beds), hierarchically from 64 m to 0.1 m. A block is split only inside itself, so a younger joint always ends on an older one. One walk returns height, slope, opening, occlusion, step shadow, tones and a block hash per level. `STW_QZ_WEATHERED=3` lets it draw the 64, 20 and 6 m blocks and leaves the rest to the cells of ADR 0093; the default is unchanged.
+`src/joints.rs` and its twin `shaders/joints.slang` cut rock by three sets of planes (dip joints, strike joints, beds), hierarchically from 64 m to 0.1 m. A block is split only inside itself, so a younger joint always ends on an older one. One walk returns height, slope, opening, occlusion, step shadow, tones and a block hash per level. `STW_QZ_WEATHERED=3` lets it draw the 64, 20 and 6 m blocks (since 2026-12-25 also the 1.6 m ones) and leaves the rest to the cells of ADR 0093.
 
 Measured by `tools/joint_survey.py`: 48 mapped bedding symbols within 2 km average dip 48.4 toward 338.0 (UGS M-285DM); the lidar's dominant steep plane within 1.5 km dips 52.7 toward 340.1, so the great slabs are bedding planes. Along strike a cleft deeper than 0.3 m crosses the slabs every 36 m, deeper than 1 m every 102 to 188 m. The network gives one over 0.1 m wide every 62 m and over 0.33 m every 206 m.
 
@@ -145,3 +146,21 @@ Learned the hard way:
 - A joint lying along the surface has zero width. The slope of its wall was 0/0, and the face got black patches. The twin test passed, because every comparison with NaN is false. It now counts NaN as a miss.
 - The whole network down to 0.1 m reads as smooth hide at 20 m. Planar joints carry the large shapes; the cells carry the surface.
 - Shut joints need a dark groove. With only a step they read as pale raised seams.
+
+### 2026-12-24, no 38 m squares (view-ridge lane)
+
+Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
+
+### 2026-12-25, swarm lane terrain-b: the joint network draws the rock face
+
+[ADR 0159](../../docs/decisions/0159-joint-network-rock-face.md) (Proposed). `STW_QZ_WEATHERED=3` is now the default: the 64, 20, 6 and 1.6 m blocks come from `joints.slang`, with steps, cast shadows and ledges; `=2` is the face of ADR 0093. Colour and outcrop cover are unchanged.
+
+- The clay look at vv014 had two causes: two octaves of smooth noise at 3 to 12 pixels over everything, and steps of only 0.14 m at the 6 m blocks. The noise became flat chips, the steps 3 m at most.
+- Joints that stray by more than about 7 % of their spacing look like worms from 300 m. Ruled joints look like masonry.
+- A step has no parallax in a material. A 2 m step seen from 20 m is black paint, so steps fade where a block is over 250 pixels wide. Their mean shade stays.
+- Tone or stain that changes from block to block reads as a patched wall. One rock colour, with iron in zones that ignore the joints, is nearer to the photos.
+- Not solved: silhouettes do not move, the pleats of the survey mesh still show from the air, and the photo has far more dark cracks of 1 to 3 m.
+
+### 2026-12-24, swarm lane view-olympus: scrub over the lower ribs
+
+[ADR 0120](../../docs/decisions/0120-scrub-over-the-lower-ribs.md) (Proposed). Below a ragged line at 2,170 to 2,380 m, bedrock cells on slopes under about 50 deg keep only the hard beds; brush and slope cover fill the rest. Five tries, blind against the photo each time: strong versions lost ("zebra strips", white slivers), whole walls and noise that only buries rock are what works. Two colour faults fixed on the way: rock over dark plants went lime, because `min(a_rock / rho, 8)` cut its blue first, and class 0 rock used the p95 end member unscaled (now 0.81 of it). `STW_RIB_SCRUB=0` turns the cover part off. Not solved: outcrop edges are one hard cut (a real margin is 2 to 10 m of grass, rubble and single bushes), and slabs below the line lost their small conifers.

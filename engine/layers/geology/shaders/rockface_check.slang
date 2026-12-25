@@ -50,7 +50,6 @@ float3 wall_refl(float3 m, float fp, bool net) // luminance of the reflectance, 
     float3 u = m * 256.0;
     i.q.p = int3(floor(u));
     i.q.sub = u - floor(u);
-    i.tune = float4(0.14, 0.2, 1.0, 1.0);
     i.fp = fp;
     i.p = -1000.0 * normalize(float3(0.2, -0.9, 0.3));
     i.n_geo = WALL;

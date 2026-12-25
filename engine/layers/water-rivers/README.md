@@ -94,6 +94,15 @@ impl Rivers {
 
 Depth across the channel is parabolic with the reach's mean depth (1.5 x mean at the centreline); velocity follows u ~ d^(2/3) scaled to hold the section discharge. The world date is fixed (21 June) until discharge v2 (0006) adds `SimTime`.
 
+CPU, regenerated valley river (`src/planform.rs`, [ADR 0114](../../docs/decisions/0114-natural-valley-river-and-wetland.md)), used by `wetland` (its wet field) and `apps/stw` (which runs it at start):
+
+- `Rivers::naturalize(ground)` replaces the baked valley segments by the generated course and fills `Rivers::natural: planform::Planform { course, oxbows, marsh }`. It is empty before the call and with `STW_WETLAND=0`. `ground(e, n)` returns ellipsoidal metres.
+- Coordinates are metres in the bake's tangent plane. `Rivers::plane_axes() -> planform::Plane { anchor, east, north }` gives that plane in ECEF, with `project(p) -> (e, n)` and `geodetic(e, n) -> (lat, lon)` in degrees.
+- `CoursePoint`: water surface `h` (ellipsoidal m, never rising downstream), `half_width` (m), `bend` (curvature x half width, no unit, positive where the river turns left), `chain` (m along the course), points about 6 m apart.
+- `planform::Oxbow`: a cut-off loop as discs `(e, n, half width)`, level `h` (ellipsoidal m), `fill` 0 (open water) to 1 (silted up). These are candidates: `wetland` drops loops that would climb a bluff and may raise `h`. For the pools that are drawn ask `distance_to_water_m`.
+- `Planform::marsh: Option<MarshMap>` comes back from `wetland`: at (e, n) the distance to still water (m, negative inside) and the share of ground its plants or bare mud take (0 to 1), `None` outside its map. `distance_to_water_m` and `marsh_cover(p)` (used by `grass`) read it. Order at start: `naturalize`, then `WetField::build`, then attach `marsh`, then hand `Rivers` to its readers; an earlier reader misses the pools.
+- Not to change without `wetland`: the plane, the sign of `bend`, ellipsoidal heights, upstream-to-downstream order. A changed course moves banks, marsh and every plant kept out of the water.
+
 GPU (`shaders/river_surface.slang`, descriptor set 2 of `water.surface`, called from water-lakes' fragment where lake coverage < 1, ADR 0033 review notes): `river_at(pos_rel_camera, footprint_m) -> RiverSample` (coverage, surface_h, depth_m, velocity, s_up, s_cross, azimuth, body_row, reach) and `river_coverage(pos_rel_camera, footprint_m)`, reading the same segment and cell buffers. The slope variance in it is a labelled placeholder (0.004 + 0.03 Fr^2) until 0004 fits it. Footprints above 45 m (sqrt(2) x the 32 m cell pad) are clamped; the B1 to B2 coverage line comes from a coverage pyramid (0005). One region-wide grid instead of per-terrain-page lists: the whole region is 14.2 MB, inside the 16 MB VRAM budget, so paging can wait for a second region.
 
 Guarantees: (1) the water surface never rises downstream along a reach chain; (2) every value is a pure function of (world build, reach id, `SimTime`), discrete choices from integer hashes of (reach id, segment index); (3) coverage aggregated over a footprint equals wetted area / footprint area within 1% (the line and the ribbon agree; tested per reach at a 16 m footprint); (4) the network is connected: every wet reach drains to a mouth (lake, grid edge or the Jordan); a tributary ends on its receiving channel's line and surface, except at junctions that would need a rise above 2 m (filled pits; 62 of 2,011, listed in `rivers.json`); (5) the flow animation is periodic in `SimTime` with the 2,048 s rebase, so the reverse Dive reproduces it.
@@ -303,3 +312,14 @@ One depth and speed per reach gave foam no cause. `shaders/bedform.slang` (twin 
 - **Pattern:** a soft threshold over patches in travel time and eddies of 18, 5 and 2 cm in metres; the mean is kept at any footprint.
 - **Advection:** local speed varies 2.6 times within a few metres, which sheared the flow map (2 s period) into chrome strands. Small eddies now live 0.25 to 1 s.
 - **Wet margin:** ground up to about 6 to 20 cm above the surface darkens to 0.6 of its dry radiance.
+
+### 2026-12-24. Plants stay dry, foam in strands (swarm water-snow)
+
+The pass compares `vis.depth` with `terrain.depth` (ground and stones, no plants). Where something
+nearer was drawn it is a plant, and it takes water only below the waterline, like a stone. Foam
+is drawn in strands of 22 cm and 5 cm along the flow and covers at most 0.8, so the densest roller
+keeps dark gaps (by eye, UNVERIFIED). Not done: shadows of trees and stones on the water, which still
+reads `light.sun_vis` only and glitters in full sun under a closed canopy.
+
+Motion tests need `--time-lapse`: a headless stand has a time step of 0, whatever `--clock-rate` says.
+2026-12-25, swarm one-light (ADR 0145). Foam, water and falls take the sky the terrain leaves them (`light.sky_vis`, binding 9) and the land's own sun table. Water in free fall keeps the cloud's and the mountain's shadow; that last part is not judged in a picture.
