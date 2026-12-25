@@ -13,7 +13,7 @@
 #      STW_PUSH_DATA="refs/clouds"      copy these local data dirs to the pod first
 #      STW_PULL_DATA="spikes/s12b"      copy these pod data dirs back afterwards
 #
-# Shaders compile through tools/slangc (a cache all worktrees share); tools/stw-live runs
+# Shaders compile through tools/slangc, which notes how; tools/stw-live then runs
 # the last build with edited .slang files, without cargo.
 #
 # Timings from the pod are L40S numbers, not reference-machine numbers: label them so.
