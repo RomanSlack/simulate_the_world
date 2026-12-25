@@ -237,22 +237,46 @@ float3 ground_normal(float3 x, float r)
     return normalize(up * (2.0 * r) - e * de - n * dn);
 }
 
-// Leaves and twigs: value and gradient noise of the two finest octaves the pixel resolves, and
-// clumps eight times larger.
-float4 leaf_noise(LatticePoint3 q, float f)
+// The finest noise octave (log2 of 2^-8 m) that footprint f resolves, at least `lo`, and how far the
+// next coarser one has come in. Whole octaves, switched at once, redrew every plant at one distance:
+// a ring that moved with the camera.
+uint octave_of(float f, float lo, out float next)
 {
-    uint w = uint(clamp(ceil(log2(max(f * 256.0 * 2.5, 1.0))), 1.0, 8.0));
+    float x = clamp(log2(max(f * 256.0 * 2.5, 1e-6)), lo - 1.0, 8.0);
+    float w = max(ceil(x), lo);
+    next = w < 8.0 ? smooth01(0.85, 1.0, x - w + 1.0) : 0.0; // short: two octaves cost twice
+    return uint(w);
+}
+
+float4 leaves(LatticePoint3 q, uint w)
+{
     float4 g = gnoise3(q, w, oseed(octs[2].sr, octs[2].orl));
     float4 h = 0.7 * gnoise3(q, w + 1u, oseed(octs[3].sr, octs[3].orl));
     float4 c = 0.7 * gnoise3(q, w + 3u, oseed(octs[4].sr, octs[4].orl));
     return float4(g.x + h.x + c.x, g.yzw * float(1u << w) + h.yzw * float(2u << w) + c.yzw * float(8u << w));
 }
 
+// Leaves and twigs: value and gradient noise of the two finest octaves the pixel resolves, and
+// clumps eight times larger.
+float4 leaf_noise(LatticePoint3 q, float f)
+{
+    float k;
+    uint w = octave_of(f, 1.0, k);
+    float4 a = leaves(q, w);
+    if (k > 0.0)
+        a = lerp(a, leaves(q, w + 1u), k) / sqrt(1.0 - 2.0 * k * (1.0 - k)); // the same contrast all the way
+    return a;
+}
+
 // One octave of it, for outlines: twigs of about 1.5 cm, or the finest the pixel resolves.
 float twig(LatticePoint3 q, float f)
 {
-    uint w = uint(clamp(ceil(log2(max(f * 256.0 * 2.5, 1.0))), 2.0, 8.0));
-    return gnoise3(q, w, oseed(octs[3].sr, octs[3].orl)).x;
+    float k;
+    uint w = octave_of(f, 2.0, k);
+    float a = gnoise3(q, w, oseed(octs[3].sr, octs[3].orl)).x;
+    if (k > 0.0)
+        a = lerp(a, gnoise3(q, w + 1u, oseed(octs[3].sr, octs[3].orl)).x, k) / sqrt(1.0 - 2.0 * k * (1.0 - k));
+    return a;
 }
 
 // A sheaf of upright leaves: the same noise squeezed sideways and drawn out along `up`. x: from the foot.
@@ -316,8 +340,9 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
             grows = grows && (float(r.x & 255u) + 0.5) / 256.0 < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));
         if (grows && abs(dot(foot - a, side)) < rad)
         {
-            // one head for shadows and for crowns of about 8 pixels and less
-            uint lobes = shrub && fm > 0.0 && fm * length(foot) < 0.09 + 0.06 * tone ? 4u : 1u;
+            // One head for shadows and for crowns of about 8 pixels and less: the side heads shrink into it.
+            float one = shrub && fm > 0.0 ? smooth01(0.06, 0.09, fm * length(foot) - 0.06 * tone) : 1.0;
+            uint lobes = one < 1.0 ? 4u : 1u;
             foot += up * (ground_up(foot) - dot(foot, up));
             // a ray that passes over the plant needs no more work
             float3 by = a + d * dot(foot + up * (0.5 * hm) - a, d);
@@ -334,7 +359,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                 float v = frac(wide * 7.31 + float(b) * 0.618);
                 float an = turn + 2.0944 * float(b);
                 float out_r = shrub ? (b == 0u ? 0.0 : 0.46 * rad) : 0.0;
-                float br = shrub ? rad * (b == 0u ? (lobes > 1u ? 0.62 : 0.86) : lerp(0.40, 0.54, v)) : rad;
+                float br = shrub ? rad * (b == 0u ? lerp(0.62, 0.86, one) : lerp(0.40, 0.54, v) * (1.0 - one)) : rad;
                 float top = shrub ? hm * (b == 0u ? 1.0 : lerp(0.60, 0.95, v)) : hm;
                 float bv = shrub ? 0.62 * top : 0.70 * top; // widest a third of the way up, seated in the ground
                 float3 rel = a - (foot + (e0 * cos(an) + e1 * sin(an)) * out_r + up * (top - bv));

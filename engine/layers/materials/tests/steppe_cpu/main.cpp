@@ -78,5 +78,35 @@ int main() {
     // 3. Patchiness on both sides of the footprints where headcount changes octave.
     auto spread = [&](double along) { std::mt19937 q(7); s.in.clear(); for (int i = 0; i < 20000; i++) { s.in.push_back(F4(9e4 * u(q), 9e4 * u(q), along, 0.092)); s.in.push_back(F4(0, 0, 0, 0)); } s.run(2); double m = 0; for (auto& o : s.out) m += o.x * o.x; return sqrt(m / s.out.size()); };
     for (int k : {10, 11, 12}) { double at = UNIT * (1 << k) / 1.6; expect("headcount spread across an octave step", spread(at * 1.002) / spread(at * 0.998), 0.95, 1.05); }
+
+    // 4. The hand-over to the sagebrush `shrubs` draws: half the plants, from all of their cells and not one side of them.
+    auto down = [&](float x0, float x1, float fm) { std::mt19937 q(11); s.camera(0, 0); s.f.sage = F4(x0, x1, 0, 0); s.in.clear();
+        for (int i = 0; i < 60000; i++) { double az = M_PI * u(q), d = 100 + 3 * u(q); s.in.push_back(F4(d * cos(az), d * sin(az), 1.2, 3)); s.in.push_back(F4(0.01, 0, -1, fm)); }
+        s.run(3); s.f.sage = F4(0, 1, 0, 0); double n = 0, side = 0;
+        for (size_t i = 0; i < s.out.size(); i++) if (s.out[i].x > 0.5) { double j = (s.in[2 * i].y / UNIT + 1105929000) / 1024; n++; side += j - floor(j); }
+        return std::pair<double, double>(n / s.out.size(), side / n); };
+    auto all = down(0, 1, 0.001f), half = down(90, 110, 0.001f);
+    expect("plants at the middle of the hand-over, share of all", half.first / all.first, 0.4, 0.6);
+    expect("their mean place across the cell", half.second, 0.45, 0.55);
+    expect("the same plants in the march to the sun", down(90, 110, 0).first / down(0, 1, 0).first, 0.4, 0.6);
+    expect("and none before it starts", down(200, 300, 0).first, -1, 1e-6);
+
+    // 5. Walking away from a bush 100 m off, in steps of 0.25% of the footprint (10 frames of a walk): its outline and leaves change little by little.
+    double flip = 0, flip_at = 0, leaf = 0, leaf_at = 0; s.camera(0, 1.7);
+    for (int w = 0; w < 8; w++) {
+        std::mt19937 q(100 + w); std::uniform_real_distribution<double> v(0, 1); double y0 = 40 * u(q); std::vector<F4> was;
+        for (double f = 0.045; f < 0.17; f *= 1.0025) {
+            std::mt19937 e(w); s.in.clear();
+            for (int i = 0; i < 800; i++) { s.in.push_back(F4(92, y0 + 2 * v(e), -1.7 + 1.1 * v(e), 16)); s.in.push_back(F4(1, 0, -0.001, f / 100)); }
+            s.run(3); int hit = 0, other = 0, both = 0; double d2 = 0, m2 = 0;
+            if (!was.empty()) for (size_t i = 0; i < was.size(); i++) { bool a = was[i].x > 0.5, b = s.out[i].x > 0.5; hit += a || b; other += a != b; if (a && b) { both++; d2 += pow(s.out[i].z - was[i].z, 2); m2 += pow(was[i].z, 2); } }
+            if (hit > 100 && double(other) / hit > flip) { flip = double(other) / hit; flip_at = f; }
+            if (both > 100 && sqrt(d2 / m2) > leaf) { leaf = sqrt(d2 / m2); leaf_at = f; }
+            was = s.out;
+        }
+    }
+    printf("largest changes at footprints %.3f and %.3f m\n", flip_at, leaf_at);
+    expect("share of a bush's outline that changes in one step", flip, -1, 0.10);
+    expect("change of its leaf pattern over the pattern's rms", leaf, -1, 0.45);
     return bad != 0;
 }
