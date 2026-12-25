@@ -399,7 +399,8 @@ agree within 12.1 mm and parents within 5.7 mm. The page set had no measurable p
 olympus-air (L40S, shared runs, indicative).
 
 Pages are data, so they are not in git. Build them from the v4 survey pages, about 360 MB on
-top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` when it exists:
+top of v4 and a few minutes on 12 threads. Off until ADR 0092 is accepted: set
+`STW_TERRAIN_PAGES=$STW_DATA/derived/terrain/rock1` to use them.
 
     NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
         $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
