@@ -62,7 +62,7 @@ float3 sun_height_k(float3 p)
 {
     if (rp.sun_h_info.z < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float h = rp.sun_h_info.y + (length(p + rp.camera.xyz) - rp.sun_h_info.w);
+    float h = rp.sun_h_info.y + dot(p, 2.0 * rp.camera.xyz + p) / (length(p + rp.camera.xyz) + rp.sun_h_info.w);
     float x = clamp(h / rp.sun_h_info.x, 0.0, 15.0);
     uint i = min(uint(x), 14u);
     return lerp(rp.sun_h[i].rgb, rp.sun_h[i + 1u].rgb, x - float(i));
@@ -467,7 +467,7 @@ float4 resolve_surface(VsOut i)
             float3 bounce = 0.06 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
             float cloud = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
             float3 ambient = 1.0 - (1.0 - cloud) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
-            return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
+            return float4(tr.rgb * lerp(ambient, float3(v), sun_share(saturate(tr.a - 1.0))) * rp.scale.rgb, 1.0);
         }
     }
     // Approximate forward transmission below a crown with the same

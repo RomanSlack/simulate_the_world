@@ -2,7 +2,7 @@
 //! `tools/gpu-lock --shared cargo test` (AGENTS.md).
 
 use stw_atmosphere::lut_pass::{
-    LutPass, MULTISCATTER_LUT, MULTISCATTER_SIZE, TRANSMITTANCE_LUT, import_luts, probe_transmittance, read_lut, read_lut_layer,
+    LutPass, MULTISCATTER_LUT, MULTISCATTER_SIZE, TRANSMITTANCE_LUT, import_luts, probe_transmittance, read_lut, read_multiscatter,
     shared_state,
 };
 use stw_atmosphere::model::{Model, build_multiscatter_lut};
@@ -143,6 +143,21 @@ fn pass_skips_when_params_unchanged() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
+/// Flying north or south changes the radius under the camera by 1 km every 100 to 200 km: that
+/// frame rebuilds the transmittance table only.
+#[test]
+fn a_new_radius_leaves_the_multiple_scattering_table() {
+    let gpu = ctx();
+    let (mut g, st) = graph_with_luts(&gpu, AtmosphereParams::natural_present_slc());
+    for r in [6_371_300.0, 6_370_300.0, 6_369_300.0, 6_380_300.0] {
+        st.lock().unwrap().params.bottom_radius_m = r;
+        g.run_frame(&gpu).unwrap();
+    }
+    g.finish(&gpu);
+    let dispatches: Vec<u32> = g.drain_timings().iter().map(|f| f.dispatches).collect();
+    assert_eq!(dispatches, vec![4, 1, 1, 4]);
+}
+
 #[test]
 fn multiscatter_gpu_matches_cpu() {
     let p = AtmosphereParams::natural_present_slc();
@@ -152,7 +167,7 @@ fn multiscatter_gpu_matches_cpu() {
     g.finish(&gpu);
     let t = read_lut(&gpu, g.resources().texture(TRANSMITTANCE_LUT));
     let tex = g.resources().texture(MULTISCATTER_LUT);
-    let ms_gpu = [read_lut_layer(&gpu, tex, 0), read_lut_layer(&gpu, tex, 1)];
+    let ms_gpu = [read_multiscatter(&gpu, tex, 0), read_multiscatter(&gpu, tex, 1)];
     // CPU builder from the same (GPU) transmittance LUT, so only the MS kernel is compared.
     let [w, h] = MULTISCATTER_SIZE;
     let (l0, l1) = build_multiscatter_lut(&p, &t, w as usize, h as usize, stw_atmosphere::lut_pass::MULTISCATTER_DIRS as usize, stw_atmosphere::lut_pass::MULTISCATTER_STEPS as usize);

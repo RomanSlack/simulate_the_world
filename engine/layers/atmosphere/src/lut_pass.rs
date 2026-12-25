@@ -29,6 +29,9 @@ pub const MULTISCATTER_LAYERS: u32 = 2;
 /// ln(optical depth) per channel; f16 cannot hold ln(tau) finely enough (3% error).
 pub const TRANSMITTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 pub const MULTISCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The stored values are this many times the factor (`MULTISCATTER_SCALE` in atmosphere.slang).
+/// Unscaled, a sun 11 deg down left 2 to 4 steps of a half float (6e-8) and a violet sky.
+pub const MULTISCATTER_SCALE: f32 = 8192.0;
 /// Simpson intervals along each ray (even). 200 is where the CPU sweep stops improving
 /// (experiments.jsonl); 500 trapezoid steps cost 2.5x as much for the same error. Used
 /// for paths of at least the ground horizon length; shorter paths scale down (min 32).
@@ -41,6 +44,16 @@ pub const MULTISCATTER_DIRS: u32 = 16;
 /// Passes after Hillaire's closed form that follow the higher orders along the rays and let
 /// the ground reflect skylight. A third changes no reference ray by 0.2%.
 pub const MULTISCATTER_REFINES: u32 = 2;
+
+/// The multiple-scattering table is built for the planet radius rounded to this step (m): the
+/// radius under the camera changes every 100 to 200 km of flight, and three passes over the
+/// table on those frames were a hitch for a change of 1.6e-4 in the geometry.
+pub const MULTISCATTER_RADIUS_STEP_M: f32 = 8_000.0;
+
+/// The parameters the multiple-scattering table is built with.
+pub fn multiscatter_params(p: &AtmosphereParams) -> AtmosphereParams {
+    AtmosphereParams { bottom_radius_m: (p.bottom_radius_m / MULTISCATTER_RADIUS_STEP_M).round() * MULTISCATTER_RADIUS_STEP_M, ..*p }
+}
 
 const WRITES: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT, MIE_PHASE_LUT];
 
@@ -131,6 +144,7 @@ fn compute_pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, entry: &str) 
 pub struct LutPass {
     state: SharedLutState,
     uniform: wgpu::Buffer,
+    multiscatter_uniform: wgpu::Buffer,
     transmittance: wgpu::ComputePipeline,
     multiscatter: wgpu::ComputePipeline,
     sampler: wgpu::Sampler,
@@ -141,6 +155,7 @@ pub struct LutPass {
     scratch: [wgpu::TextureView; 2],
     bind: Option<(u64, wgpu::BindGroup, Vec<wgpu::BindGroup>)>,
     built: Option<(u64, u64)>, // (params hash, graph generation)
+    multiscatter_built: Option<(u64, u64)>,
 }
 
 impl LutPass {
@@ -167,14 +182,18 @@ impl LutPass {
                 texture_binding_view_dimension: None,
             }))
         });
-        Self {
-            state,
-            uniform: gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("atmosphere.params"),
+        let uniform = |label| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
                 size: std::mem::size_of::<AtmosphereGpu>() as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
-            }),
+            })
+        };
+        Self {
+            state,
+            uniform: uniform("atmosphere.params"),
+            multiscatter_uniform: uniform("atmosphere.lut.multiscatter_params"),
             transmittance: compute_pipeline(gpu, &module, "transmittance_main"),
             multiscatter: compute_pipeline(gpu, &module, "multiscatter_main"),
             sampler: lut_sampler(gpu),
@@ -182,6 +201,7 @@ impl LutPass {
             pass_flags,
             scratch,
             built: None,
+            multiscatter_built: None,
         }
     }
 }
@@ -197,12 +217,17 @@ impl Pass for LutPass {
         if self.built == Some(key) && !st.force {
             return;
         }
+        let ms_params = multiscatter_params(&st.params);
+        let ms_key = (ms_params.hash(), ctx.generation);
+        let ms_stale = self.multiscatter_built != Some(ms_key) || st.force;
         st.force = false;
         st.recomputes += 1;
         let gpu_params = AtmosphereGpu::new(&st.params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS);
         let phase_values = st.params.mie_phase_values();
         drop(st);
         ctx.gpu.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&gpu_params));
+        let ms_gpu = AtmosphereGpu::new(&ms_params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS);
+        ctx.gpu.queue.write_buffer(&self.multiscatter_uniform, 0, bytemuck::bytes_of(&ms_gpu));
         let phase: Vec<u16> =
             phase_values.iter().flat_map(|v| [v[0], v[1], v[2], 1.0]).map(f32_to_f16).collect();
         ctx.gpu.queue.write_texture(
@@ -232,7 +257,7 @@ impl Pass for LutPass {
                         label: Some("atmosphere.lut.multiscatter"),
                         layout: &self.multiscatter.get_bind_group_layout(0),
                         entries: &[
-                            wgpu::BindGroupEntry { binding: 0, resource: self.uniform.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 0, resource: self.multiscatter_uniform.as_entire_binding() },
                             wgpu::BindGroupEntry {
                                 binding: 1,
                                 resource: wgpu::BindingResource::TextureView(ctx.resources.view(TRANSMITTANCE_LUT)),
@@ -258,12 +283,15 @@ impl Pass for LutPass {
         c.set_pipeline(&self.transmittance);
         c.set_bind_group(0, bt, &[]);
         c.dispatch_workgroups(TRANSMITTANCE_SIZE[0].div_ceil(8), TRANSMITTANCE_SIZE[1].div_ceil(8), 1);
-        c.set_pipeline(&self.multiscatter);
-        for b in bm {
-            c.set_bind_group(0, b, &[]);
-            c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
+        if ms_stale {
+            c.set_pipeline(&self.multiscatter);
+            for b in bm {
+                c.set_bind_group(0, b, &[]);
+                c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
+            }
         }
         self.built = Some(key);
+        self.multiscatter_built = Some(ms_key);
     }
 }
 
@@ -357,6 +385,15 @@ pub fn read_lut_layer(gpu: &GpuContext, texture: &wgpu::Texture, layer: u32) -> 
         }
     }
     Lut2 { width: w as usize, height: h as usize, data }
+}
+
+/// One layer of `atmosphere.multiscatter_lut` as the factor itself (blocks).
+pub fn read_multiscatter(gpu: &GpuContext, texture: &wgpu::Texture, layer: u32) -> Lut2 {
+    let mut lut = read_lut_layer(gpu, texture, layer);
+    for t in &mut lut.data {
+        *t = [t[0] / MULTISCATTER_SCALE, t[1] / MULTISCATTER_SCALE, t[2] / MULTISCATTER_SCALE, t[3]];
+    }
+    lut
 }
 
 /// Samples the transmittance LUT on the GPU with the shared shader function at

@@ -341,26 +341,33 @@ pub fn refraction(alt: f64, h: f64) -> f64 {
     (arcmin / 60.0).to_radians().max(0.0) * (-h.max(0.0) / 8_434.0).exp()
 }
 
+/// The Sun or the Moon as seen from the camera, refracted.
+pub fn body_view(sky: &stw_celestial::SkyState, camera_ecef: DVec3, kind: KeyBodyKind) -> BodyView {
+    let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera_ecef);
+    let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+    let (dir, angular_radius) = match kind {
+        KeyBodyKind::Sun => (sky.sun_dir_from(camera_ecef), sky.sun_angular_radius(camera_ecef)),
+        KeyBodyKind::Moon => (sky.moon_dir_from(camera_ecef), sky.moon_angular_radius(camera_ecef)),
+    };
+    let el = dir.dot(up).clamp(-1.0, 1.0).asin();
+    let elevation = el + refraction(el, h);
+    let horiz = (dir - up * dir.dot(up)).normalize_or_zero();
+    let dir = if horiz == DVec3::ZERO { dir } else { (horiz * elevation.cos() + up * elevation.sin()).normalize() };
+    BodyView { kind, dir, angular_radius, elevation }
+}
+
 /// Spec "Key light": the Sun while any part of its refracted disc is above the apparent
 /// horizon at the camera, otherwise the Moon if it is up, otherwise the Sun (its direct
 /// term is zero then, so the switch cannot pop). The camera position is ECEF metres
 /// (the spec's `WorldPos`, converted by the caller).
 pub fn key_body(sky: &stw_celestial::SkyState, camera_ecef: DVec3) -> KeyBody {
-    let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera_ecef);
-    let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+    let h = stw_planet_shape::ecef_to_geodetic(camera_ecef).2;
     // Apparent dip of the horizon: geometric dip with the refraction coefficient of
     // horizon::REFRACTION_K (curvature reduced by 13%).
     let r = crate::horizon::R0;
     let dip = (2.0 * h.max(0.0) * (1.0 - crate::horizon::REFRACTION_K) / r).sqrt();
-    let view = |kind: KeyBodyKind, dir: DVec3, radius: f64| -> BodyView {
-        let el = dir.dot(up).clamp(-1.0, 1.0).asin();
-        let el_app = el + refraction(el, h);
-        let horiz = (dir - up * dir.dot(up)).normalize_or_zero();
-        let dir_app = if horiz == DVec3::ZERO { dir } else { (horiz * el_app.cos() + up * el_app.sin()).normalize() };
-        BodyView { kind, dir: dir_app, angular_radius: radius, elevation: el_app }
-    };
-    let sun = view(KeyBodyKind::Sun, sky.sun_dir_from(camera_ecef), sky.sun_angular_radius(camera_ecef));
-    let moon = view(KeyBodyKind::Moon, sky.moon_dir_from(camera_ecef), sky.moon_angular_radius(camera_ecef));
+    let sun = body_view(sky, camera_ecef, KeyBodyKind::Sun);
+    let moon = body_view(sky, camera_ecef, KeyBodyKind::Moon);
     let up_body = |b: &BodyView| b.elevation + b.angular_radius > -dip;
     let (key, other) = if up_body(&sun) || !up_body(&moon) { (sun, moon) } else { (moon, sun) };
     KeyBody { key, secondary: up_body(&other).then_some(other), horizon_dip: dip }
@@ -725,6 +732,19 @@ pub struct SunUniform {
     march: [u32; 4],
     march2: [f32; 4],
     sky: [u32; 4],
+    sunset: Sunset,
+}
+
+/// The direct sun's share at the lit point's height while it sets (time-slider-0006, ADR 0108):
+/// `share` holds 16 heights `info[0]` metres apart, relative to the frame's direct weight;
+/// `info`: step (m), camera height above the table's zero (m), distance of the camera from the
+/// Earth's centre (m), 1 = on. `centre` is the camera position (f32).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct Sunset {
+    pub info: [f32; 4],
+    pub centre: [f32; 4],
+    pub share: [[f32; 4]; 4],
 }
 
 /// `n` taps over the unit disc in point-symmetric pairs (t, -t) of a Vogel spiral of n/2
@@ -774,6 +794,7 @@ pub(crate) struct SunShared {
     pub horizon_descs: wgpu::Buffer,
     /// lighting-gi-0002's data page pool for the near-terrain march (`None`: off).
     pub height_pool: Option<HeightPool>,
+    pub sunset: Sunset,
     /// Bumped when `height_pool` changes (the pass rebuilds its bind group).
     pub pool_gen: u64,
     pub sampler: wgpu::Sampler,
@@ -1245,6 +1266,7 @@ pub(crate) fn create(
             U::STORAGE | U::COPY_DST,
         ),
         height_pool: None,
+        sunset: Sunset::default(),
         pool_gen: 0,
         sampler: d.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("lighting.sun cloud"),
@@ -1442,6 +1464,7 @@ impl SunShared {
             ],
             march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, p.near_start_footprints],
             sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
+            sunset: self.sunset,
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         self.plan.clone()
