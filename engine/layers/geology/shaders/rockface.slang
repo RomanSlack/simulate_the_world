@@ -307,7 +307,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, boo
         s.iron += o.stain;
         s.varnish = 0.5 * RF_VARNISHED;
         s.edge_wet = saturate(2.5 * o.ao);
-        x.busy = 0.26 + 0.74 * o.act; // quiet slabs stay quiet inside
+        x.busy = lerp(-0.35, 1.0, o.act); // quiet slabs stay quiet inside: from afar their 1 m blocks keep a quarter
     }
     else
     {
