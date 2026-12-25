@@ -161,6 +161,10 @@ pub fn cell_centre(c: u32, level: u8) -> u32 {
     ((c >> s) << s) + (1u32 << (s - 1))
 }
 
+fn missing(path: &Path) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} is missing from its set", path.display()))
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CommunityField {
     /// State pages by level (12..=21).
@@ -182,7 +186,19 @@ impl CommunityField {
         data.join("derived/ecology/field/v2")
     }
 
-    /// Reads `S<LL>.pages` and `C<LL>.pages` from `dir` (missing levels are skipped).
+    /// [`Self::load`], and an error unless every state level down to `finest` is there. A reader
+    /// that asks for a missing level gets "no data" everywhere: no trees, no shrubs, no word.
+    pub fn load_to(dir: &Path, finest: u8) -> std::io::Result<CommunityField> {
+        let f = Self::load(dir)?;
+        match (COARSEST_LEVEL..=finest).find(|l| !f.state.contains_key(l)) {
+            Some(l) => Err(missing(&dir.join(format!("S{l:02}.pages")))),
+            None => Ok(f),
+        }
+    }
+
+    /// Reads `S<LL>.pages` and `C<LL>.pages` from `dir`. A set may start and end at any level,
+    /// but a gap between levels or a file that `index.json` names and is not there is an error.
+    /// (The sizes in `valley/index.json` are those of the full field: do not check them.)
     pub fn load(dir: &Path) -> std::io::Result<CommunityField> {
         let mut f = CommunityField {
             cover_table: crate::table::cover_table(),
@@ -203,6 +219,21 @@ impl CommunityField {
                 std::io::ErrorKind::NotFound,
                 format!("no state pages in {}", dir.display()),
             ));
+        }
+        for (kind, set) in [("S", &f.state), ("C", &f.cover)] {
+            let levels: Vec<u8> = set.keys().copied().collect();
+            if let Some(w) = levels.windows(2).find(|w| w[1] != w[0] + 1) {
+                return Err(missing(&dir.join(format!("{kind}{:02}.pages", w[0] + 1))));
+            }
+        }
+        if let Ok(text) = std::fs::read(dir.join("index.json")) {
+            let index: serde_json::Value = serde_json::from_slice(&text)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{}: {e}", dir.join("index.json").display())))?;
+            for file in index["files"].as_array().into_iter().flatten().filter_map(|x| x["file"].as_str()) {
+                if !dir.join(file).exists() {
+                    return Err(missing(&dir.join(file)));
+                }
+            }
         }
         Ok(f)
     }
