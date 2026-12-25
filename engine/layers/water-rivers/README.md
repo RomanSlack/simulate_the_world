@@ -313,3 +313,10 @@ keeps dark gaps (by eye, UNVERIFIED). Not done: shadows of trees and stones on t
 reads `light.sun_vis` only and glitters in full sun under a closed canopy.
 
 Motion tests need `--time-lapse`: a headless stand has a time step of 0, whatever `--clock-rate` says.
+
+### 2026-12-25. Near and far rapids agree (swarm agree-water)
+
+Slope variance that the footprint averages away now goes into `lost` and so into the glint and the
+mirror. Any new wave must add its drawn variance there (the noise gradient has 0.78 for both axes,
+`GNOISE_MSS`). Bed stones under a pixel keep their mean light. Numbers, open points and the numpy
+twin: [agree-water](../../docs/research/agree-water-2026-12-25.md). CPU only, no picture yet.

@@ -1,7 +1,7 @@
 # Do the forms of water agree? (agree-water, 2026-12-25)
 
 Hard rule 4: finer detail must agree with coarser detail. This is the table for lakes, rivers and
-the sea, on top of `swarm/water-snow` 558bfc67. **Version 2.** Nothing here has been rendered:
+the sea, on top of `swarm/water-snow` 62e5bf88. **Version 2.** Nothing here has been rendered:
 numbers come from CPU twins and from the data files, and each says which.
 
 ## Forms
@@ -67,8 +67,11 @@ rapid was 2 to 6 times too smooth, its sun glint up to 3.65 times too bright. Te
 **R2. The bed jumped by up to 29 %** where the drawn stones faded out (footprint 14 to 42 mm).
 **Fixed:** unseen stones now keep their mean light. No test.
 **R3. Open: far water is 6 to 14 % dim away from the sun**, most at low views. The mirrored sky
-falls with the waves (1.67 to 1.03 at 8 deg). Part may be the twin, whose near mean does not weight
-waves by visible area; `mean_fresnel` is tested only to slope variance 0.02 and rapids reach 0.06.
+falls with the waves (1.67 to 1.03 at 8 deg). Not the twin: xc-snow-water sees it in the shipped shader (blue 0.78 to
+0.86 far over near at 8 deg). Near waves count every pixel alike, far ones count facets by the area the eye sees, as
+lakes.slang does near too. With that weight on the near mirror (`agree_forms.py --weight`) 8 deg gives 0.98 (cascade),
+0.99 (step-pool), and at 25 deg 0.96, 0.95 and 0.92. Not put in the shader: it darkens near water by up to 23 % at 8 deg
+(Big Cottonwood) and nobody could look at it tonight.
 **R4. Open: glint of the cascade and Big Cottonwood is still 17 to 22 % bright far away.** What
 remains lost is the change of depth and speed inside a reach, which returns to the mean.
 

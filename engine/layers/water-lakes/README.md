@@ -490,3 +490,9 @@ of the light always hit whatever stood on the horizon: a low island became a tal
 area, Fresnel and slope, within 0.01 of the integral (test `land_share_matches_the_facet_integral`).
 The skyline comes from the off-screen mirror by bisection. The mirrored land's snow share now comes
 from the snow field around the camera instead of a fit to the screen.
+
+### 2026-12-25. One shore, one sky (swarm agree-water)
+
+`raster_month` picks the far raster by lake level instead of date. `sky_below` adds the skylight
+scattered between the eye and the ground to lakes, rivers and falls. See
+[agree-water](../../docs/research/agree-water-2026-12-25.md). No picture yet.
