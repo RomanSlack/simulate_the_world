@@ -3,9 +3,9 @@ id: flowers-0002
 layer: flowers
 title: Forbs and wildflowers of the Salt Lake benches in the live engine (near instanced, far aggregated)
 status: claimed
-owner: claude-agent-herb1
-branch: grass/0004-herb-patchiness
-claimed_at: 2026-12-12
+owner: claude-agent-flowers
+branch: swarm/flowers
+claimed_at: 2026-12-24
 depends: [grass-0004]
 metric: herb/flower_pixel_share and colour classes vs dated bench photos; cell mean across the hand-off
 ---
