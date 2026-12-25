@@ -28,6 +28,18 @@ pub enum LeafShape {
     Needles = 4,
 }
 
+impl LeafShape {
+    /// Bare stalk below the drawn blade, over the blade's length. Cottonwood petioles are
+    /// about as long as the blade, willow leaves nearly sit on the twig.
+    pub fn petiole(self) -> f32 {
+        match self {
+            LeafShape::Deltoid => 0.6,
+            LeafShape::Leaflet => 0.35,
+            _ => 0.1,
+        }
+    }
+}
+
 /// One species' growth form and optics.
 #[derive(Clone, Copy, Debug)]
 pub struct Species {
@@ -125,7 +137,7 @@ pub const SPECIES: [Species; 10] = [
         name: "Fremont cottonwood",
         symbol: "POFR2",
         height_m: (15.0, 25.0),
-        crown_w_over_h: 0.80,
+        crown_w_over_h: 0.88,
         crown_base: 0.17,
         crown_top_exp: 3.0,
         fork: 0.17,
@@ -137,8 +149,9 @@ pub const SPECIES: [Species; 10] = [
         children: 4,
         levels: 3,
         droop: 0.025,
-        // Large open-grown trees: FIA Utah median 0.017, 90th percentile 0.037 (n = 153).
-        dbh_over_h: 0.045,
+        // Old open-grown trees: FIA Utah (forest plots) median 0.017, 90th percentile 0.037
+        // (n = 153); the lone tree of our reference photo has about 0.05.
+        dbh_over_h: 0.055,
         crown_lai: 4.0,
         leaf: LeafShape::Deltoid,
         leaf_len: 0.16,
