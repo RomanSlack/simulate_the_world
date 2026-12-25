@@ -119,19 +119,6 @@ fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
 }
 
-/// Community word blended between the four nearest cell centres; twin of the shader's.
-fn state_filtered(field: &CommunityField, face: u32, i: u32, j: u32, level: u8) -> u32 {
-    let s = 32 - level as u32;
-    let half = 1u32 << (s - 1);
-    let (ii, jj) = (i.max(half) - half, j.max(half) - half);
-    let (kx, ky) = (ii >> s, jj >> s);
-    let (fx, fy) = ((ii >> (s - 8)) & 255, (jj >> (s - 8)) & 255);
-    let c = |x: u32, y: u32| field.stored_state(level, face, x, y);
-    let corners = [c(kx, ky), c(kx + 1, ky), c(kx, ky + 1), c(kx + 1, ky + 1)];
-    let weights = [(256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy];
-    stw_ecology::field::interp_state(&corners, &weights)
-}
-
 /// Draw level holding a crown of this many leaves.
 fn level_of(leaves: f32) -> usize {
     ((LEAVES as f32 / leaves).log2().floor().max(0.0) as usize).min(LEVELS - 1)
@@ -249,7 +236,7 @@ impl NearPlacement {
             let (lat, lon, hh) = ecef_to_geodetic(g);
             let up = normal_from_geodetic(lat, lon);
             let (key, _) = normal_to_key(up, 32);
-            let wd = state_filtered(&self.field, key.face as u32, key.i, key.j, 20);
+            let wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
             let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
             if id0 >= W_WATER {
                 return None;
@@ -257,7 +244,7 @@ impl NearPlacement {
             let w0 = ((wd >> 20) & 255) as f32 / 255.0;
             let f0 = self.forms[id0 as usize * FORM_STRIDE];
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
-            let cv = self.cover.at(key.face as u32, key.i, key.j);
+            let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
             let site = Site::of([f0, f1], w0, cv, hh as f32)?;
             // terrain shift, from the raster (the shader: from vis.depth)
             let sp = CONCAVITY_SPACING_M as f64;
