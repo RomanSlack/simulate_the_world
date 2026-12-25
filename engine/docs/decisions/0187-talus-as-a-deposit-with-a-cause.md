@@ -19,6 +19,14 @@ ADR 0112 supplies loose rock by hashed rockfall walks and draws the blocks as so
 7. **One world at every distance.** A pass before the solids shades the terrain pixels under the deposit. It rebuilds the stones of four size octaves around the pixel from the same integer addresses, sizes and turns as the solids, with their shadows; smaller ones count as a mean shade.
 8. **Weathering** follows age and which way a face looks: fresh, iron, varnish, lichen. The rock type is the source cliff's.
 
+## What is known and what is not (2026-12-25, 01:10)
+
+- **Tested on the CPU:** fines lie higher than blocks on a synthetic wall and apron, the wall stays clean, the result does not depend on order, resting blocks touch within 5 cm.
+- **Found by a test and repaired:** the ground returned 0.74 to 0.83 of the light with its stones drawn and 0.97 from afar. The unseen shade is now per pixel and fitted (0.20 + 0.033 / rise); a separate numeric copy gives a spread under 2 % for a sun 15 to 60 degrees up.
+- **Not judged:** no blind pair exists. An early build looked better at the `talus` pose and unchanged on the far fan (author's eye, against a faulty baseline). The apron, the measured sizes and the repaired shade have never been seen in a picture.
+- **Not measured:** GPU time (4 octaves x 9 stones per talus pixel) and CPU time of the solve in flight.
+- **Off by default** (`STW_DEPOSIT=1` turns it on). Off, loose rock is drawn as in ADR 0112.
+
 ## Alternatives considered
 
 | Option | Why not (or why later) |
