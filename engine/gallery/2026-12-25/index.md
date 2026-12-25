@@ -106,7 +106,7 @@
 - `aspen-04-grove-poses.jpg`: live engine, the grove from inside, from its edge and from 3 km, in June and late September.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
-- `black-marks-01-arcs.jpg`: black arcs in the grass of valley-trees gone: bushes seen between blades take the sky light of the canopy around them, not the blade's. Left before, right after; third row owner, unchanged. Live engine stills, RTX PRO 4500.
+- `black-marks-01-arcs.jpg`: black arcs in the grass of valley-trees, 151 black pixels before and 17 after: bushes seen between blades take the sky light of the canopy around them, not the blade's. Left before, right after; second row the grass edge, paler now; third row owner. Live engine stills, RTX PRO 4500.
 - `black-marks-03-proof.jpg`: the same marks on three programs, one card (L40S): the grass branch a73152a4, the swarm tip 4361d187b, and that tip with the fix (577, 295 and 45 black pixels in the box; the grass branch stands on an older base). Live engine stills.
 - `night-07-west-before-after.jpg`: live engine, towards the afterglow at sun -4.6, -8 and -12.8 deg, swarm base against swarm/night.
 - `night-09-moonlit-night-and-dawn.jpg`: live engine, full moon night of October 30 2012 from dusk to sunrise in one run. Open: green haze at moonrise (01:20), clouds wound into hooks after hours of drift.
