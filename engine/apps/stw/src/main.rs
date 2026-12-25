@@ -325,7 +325,8 @@ fn parse_args() -> Args {
         sky_bounce: !has("--no-sky-bounce"),
         sky_vis_debug: has("--sky-vis-debug"),
         clouds: has("--clouds"),
-        clouds_snapshot: val("--clouds-snapshot"),
+        // A prescribed storm brings its own sky unless one is named.
+        clouds_snapshot: val("--clouds-snapshot").or_else(|| val("--weather").filter(|w| w.starts_with("storm")).map(|_| "wasatch-shower".into())),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         debug_levels: has("--debug-levels"),
@@ -723,6 +724,9 @@ impl Run {
         }
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
+        }
+        if let Some(m) = &engine.materials {
+            m.set_deterministic(!args.live());
         }
         if let Some(t) = &mut engine.talus {
             t.deterministic = !args.live();
@@ -1348,7 +1352,8 @@ impl Run {
         let (lt, zone) = clock::mountain_time(self.clock.t);
         let (moon_el, moon_lit) = clock::sky(self.clock.t).map_or((0.0, 0.0), |k| {
             let p = cs.position;
-            let up = p.normalize();
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
+            let up = stw_planet_shape::normal_from_geodetic(lat, lon);
             (k.moon_dir_from(p).dot(up).clamp(-1.0, 1.0).asin().to_degrees(), k.moon_phase(p).1)
         });
         let rate = match self.clock.rate {
@@ -1451,7 +1456,7 @@ impl Run {
         let mut tc = self.all_terrain_cpu_ms.clone();
         let mut g = serde_json::Map::new();
         for (n, v) in groups.iter_mut() {
-            g.insert(n.to_string(), serde_json::json!({"p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": pct(v, 1.0)}));
+            g.insert(n.to_string(), serde_json::json!({"min": pct(v, 0.0), "p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": pct(v, 1.0)}));
         }
         serde_json::json!({
             "frames": self.frames, "gpu_frames": self.all_gpu.len(), "wall_s": self.started.elapsed().as_secs_f64(),
