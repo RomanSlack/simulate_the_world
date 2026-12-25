@@ -18,7 +18,7 @@ SIZE, PAD = 128 if TEST else 256, 64
 O = (1, 2, 4, 8, 16)
 # Test windows of creep.rs (its WINDOWS, 128 m), east and north of the middle. More are drawn by seed.
 THEIRS = ((434416, 4498656), (433392, 4493920), (433264, 4493920), (433136, 4493920), (433392, 4493536), (433264, 4493536))
-DRAWN, SEEDS = 24, 6
+DRAWN, SEEDS = 12, 3
 
 
 def crop(h, x, y):

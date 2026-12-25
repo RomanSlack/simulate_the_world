@@ -15,16 +15,16 @@ const STREAM: u32 = 43 * 256;
 /// Wavelength of an octave in lattice steps (crest to crest, where the spectrum peaks).
 const WAVE: f32 = 1.6;
 /// RMS height of the octaves of levels 18 to 22 on a steep, straight, west-facing slope, m. Fitted.
-pub const RMS: [f32; 5] = [0.72, 0.24, 0.115, 0.05, 0.022];
+pub const RMS: [f32; 5] = [0.92, 0.11, 0.055, 0.03, 0.018];
 /// Gradient stretch across and down the fall on steep ground. Fitted.
-pub const ACROSS: f32 = 1.35;
-pub const DOWN: f32 = 0.42;
+pub const ACROSS: f32 = 1.4;
+pub const DOWN: f32 = 0.4;
 /// Spread of the roughness between places, natural log. Fitted.
-pub const SPREAD: f32 = 0.47;
-/// Share of the three long octaves that is folded: narrow hollows between broad noses. Fitted.
+pub const SPREAD: f32 = 0.5;
 /// Half the distance the two long octaves are drawn out down the fall, lattice steps. Fitted.
-pub const LONG: f32 = 0.35;
-pub const FOLD: f32 = 0.5;
+pub const LONG: f32 = 0.4;
+/// Share of the three long octaves that is folded: narrow hollows between broad noses. Fitted.
+pub const FOLD: f32 = 0.35;
 
 /// The lattice points (middles of the cells of `level`) around the place: words, metres from the point,
 /// weight. Shifting the address by half a cell finds the four nearest without a float.
@@ -35,7 +35,8 @@ fn corners(s: &Site, seed: [u32; 4], level: u32, k: u32) -> [([u32; 4], [f32; 2]
     let q = p.uv(level).map(|t| t * t * t * (t * (6.0 * t - 15.0) + 10.0));
     std::array::from_fn(|n| {
         let (a, b) = (n as u32 & 1, n as u32 >> 1);
-        let (x, y) = (ci.wrapping_add(a), cj.wrapping_add(b));
+        // Past the last cell of a face comes the first: both sides of the seam must ask for the same point.
+        let (x, y) = ((ci + a) & ((1 << level) - 1), (cj + b) & ((1 << level) - 1));
         let w = if a == 0 { 1.0 - q[0] } else { q[0] } * if b == 0 { 1.0 - q[1] } else { q[1] };
         (hash(seed, s.face, level, x, y, STREAM + k), s.from_cell(level, x, y), w)
     })
