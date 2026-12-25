@@ -305,7 +305,17 @@ The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 b
 
 **Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. A/B switch: `STW_LOCAL_LIGHT=0` turns off part 1 only.
 
-**Cost.** Not timed under an exclusive lock yet.
+**Cost.** Indicative only: p50 over 150 frames at 1920x1080 on an RTX 4090 shared with other jobs, not the reference machine and not an exclusive run.
+
+| View | `lighting.sun` before | after | `lighting.local` (new) |
+|---|---|---|---|
+| owner | 0.313 ms | 0.447 | 0.415 |
+| mid | 0.325 | 0.511 | 0.590 |
+| low | 0.398 | 0.517 | 0.393 |
+| air | 0.629 | 0.630 | 0.365 |
+| ground (pitch -35, close) | none | 0.566 | 0.906 |
+
+**Known gaps.** The deepest tuft shade is about a fifth too heavy and low sun straw a little too orange (blind critic, 2026-12-24). Conifers, shrubs and snow use the terrain normal's light split in `ambient_share`. The older per-layer shade (duff, `root_sky`, the near sky march) was not A/B tested against this pass. Shimmer in motion was not checked.
 
 ## Spike S11 (the riskiest choice)
 
@@ -398,3 +408,7 @@ gave 372. Combining arrival blending and separate outgoing visibility
 gave five in 96, with local shadows enabled. See ADR 0059 and the
 ridge replay under layers/weather/front. This covers the first four
 seconds from a single observer. Reset and long flight tests remain.
+
+### 2026-12-24. Local light (swarm lane gi, ADR 0115)
+
+See "Local light". Same-pod before and after (RTX 4090, base f1fabe8b, lane f468bd66), blind critic: `mid` new clearly, `owner` new modestly, `low` tie. The first version blackened broad leaves (0.13 to 0.31 of their former light). The contact ray was suspected first and was innocent; the plant branch of `lighting.local` let a leaf hide its own sky. Attempts in `experiments.jsonl`.
