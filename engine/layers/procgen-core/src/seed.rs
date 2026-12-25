@@ -21,6 +21,10 @@
 /// Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 9(3) 2020,
 /// `pcg4d` listing: an LCG step per lane, two rounds of cross-lane
 /// multiply-adds around one xorshift.
+///
+/// Called on bare cell numbers (without [`LayerSeed`]) its lowest 3 bits, and those of
+/// `pcg3d`, still repeat from cell to cell: use the high bits, never `& 3` or `% n`
+/// (`tests/hash_quality.rs`).
 #[inline]
 pub fn pcg4d(v: [u32; 4]) -> [u32; 4] {
     let mut v = v.map(|x| x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223));

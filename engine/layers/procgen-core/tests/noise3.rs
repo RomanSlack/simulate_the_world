@@ -155,6 +155,28 @@ fn from_metres_round_trip() {
     }
 }
 
+/// The field repeats every 2^32 units (2^24 m), so any point has a place on the lattice. A
+/// camera in orbit is farther out than the i32 range (8,389 km from the centre); its integers
+/// anchor the points below it.
+#[test]
+fn points_beyond_the_i32_range_wrap() {
+    let s = seed(14);
+    let ground = [-1_795_000.25, -4_486_000.5, 4_147_000.125];
+    let there = gnoise3(&LatticePoint3::from_metres(ground), 14, &s);
+    for altitude in [1.0e6, 2.5e6, 3.6e7] {
+        let r = ground.iter().map(|c| c * c).sum::<f64>().sqrt();
+        let camera = ground.map(|c| (c * (1.0 + altitude / r)).round());
+        let (cam, _) = split_metres(camera);
+        // as the shaders do it: camera integers plus the offset to the point, in units
+        let off: [f64; 3] = std::array::from_fn(|k| (ground[k] - camera[k]) / UNIT3_M);
+        let p = LatticePoint3 {
+            p: std::array::from_fn(|k| cam[k].wrapping_add(off[k].floor() as i64 as i32)),
+            sub: off.map(|o| (o - o.floor()) as f32),
+        };
+        assert_eq!(gnoise3(&p, 14, &s), there, "camera {altitude} m up");
+    }
+}
+
 #[test]
 fn noise3_golden_digest_unchanged() {
     // Bit patterns of gradient indices and quantized f32 values on 10^5 fixed

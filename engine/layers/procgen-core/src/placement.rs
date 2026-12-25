@@ -141,7 +141,8 @@ pub fn survives_q(s: u32, threshold_24: u32) -> bool {
 /// is `s` when a view keeps a fraction `keep` of all objects. The object is
 /// shown (weight > 0) iff rand01(s) < keep, so raising `keep` while zooming
 /// in only ever adds objects, smallest rank first; it fades in over a rank
-/// band of width `band` (0 for a hard cut).
+/// band of width `band` (0 for a hard cut). The last `band` of the ranks is still fading at
+/// `keep = 1`; the full view is `keep = 1 + band`.
 #[inline]
 pub fn lod_weight(s: u32, keep: f32, band: f32) -> f32 {
     let r = rand01(s);
