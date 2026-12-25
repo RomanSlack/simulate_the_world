@@ -1115,8 +1115,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
                        + chip_plane((q + float3(origin & 63)) / 64.0, near64).w * (1.0 - smoothstep(12.,48.,footprint));
             wet = saturate(wet + 1.5 * wet * (1.0 - wet) * hold);
         }
-        // Standing grass hides the soil and darkens far less itself, near and far.
-        float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit)) * (1.0 - .65 * saturate(grass_cov));
+        // Standing grass hides the soil and darkens far less itself. Near the eye gb.a is the soil
+        // between the clumps (the blades are gb.r there), so it hides nothing.
+        float standing = saturate(grass_cov) * smoothstep(6.0, 16.0, length(p));
+        float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit)) * (1.0 - .65 * standing);
         float3 substrate = max(outc - snow_out, 0.0);
         // Soil saturation follows the bed. A moving blade must not
         // inherit the moisture pattern of whichever patch is behind it.
@@ -1128,7 +1130,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float relief = micro.w * saturate(dot(ns,normalize(-p)));
         float pool = smoothstep(.18,.50,-basin - .28 * grit + .6 * (wet-1.0) + clamp(44.0 * relief,-.38,.22));
         float film = (.24 + .76 * pool) * smoothstep(.97,.999,dot(ns,up)) * wet * exposed
-                   * (1.0 - .86 * grass_cov) * (1.0 - smoothstep(.035,.16,footprint));
+                   * (1.0 - .86 * standing) * (1.0 - smoothstep(.035,.16,footprint));
         if (film > .001)
         {
             float3 eye = normalize(-p);
