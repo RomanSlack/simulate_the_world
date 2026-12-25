@@ -657,12 +657,21 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 }
                 if (on_rock)
                 {
-                    // how far the ground lies under its surroundings 9 to 16 m away, and 4 px far off
+                    // The ground without its small relief, from taps 10 m (4 px far off) and a quarter of it
+                    // away: normal, height over this pixel, and how far it lies under its surroundings.
+                    // Taken from the pixel itself these differ inside one bush and cut it into shards.
                     float ring_m = max(10.0, 4.0 * foot);
-                    int sp = int(clamp(ring_m / foot, 2.0, 48.0));
-                    float3 m4 = 0.25 * (rel_at(px + int2(sp, 0), size) + rel_at(px - int2(sp, 0), size) + rel_at(px + int2(0, sp), size) + rel_at(px - int2(0, sp), size));
-                    float hollow = length(m4 - p) < 3.0 * ring_m ? clamp(8.0 * dot(n, m4 - p) / ring_m, -1.6, 1.6) : 0.0;
-                    outv = rock_scrub(px, p, dist, foot, up, n, cv.r, hollow);
+                    int sp = int(clamp(ring_m / foot, 2.0, 48.0)), sc = max(sp / 4, 1);
+                    float3 qe = rel_at(px + int2(sp, 0), size), qw = rel_at(px - int2(sp, 0), size);
+                    float3 qs = rel_at(px + int2(0, sp), size), qt = rel_at(px - int2(0, sp), size);
+                    float3 m1 = 0.25 * (rel_at(px + int2(sc, 0), size) + rel_at(px - int2(sc, 0), size) + rel_at(px + int2(0, sc), size) + rel_at(px - int2(0, sc), size));
+                    float3 g = cross(qe - qw, qs - qt);
+                    bool ok = max(max(length(qe - p), length(qw - p)), max(length(qs - p), length(qt - p))) < 4.0 * ring_m && dot(g, g) > 0.0;
+                    float3 ng = ok ? normalize(g) : n;
+                    ng = dot(ng, p) > 0.0 ? -ng : ng;
+                    float hollow = ok ? clamp(8.0 * dot(ng, 0.25 * (qe + qw + qs + qt) - m1) / ring_m, -1.6, 1.6) : 0.0;
+                    float lift = ok ? clamp(dot(ng, m1 - p), -1.0, 1.0) : 0.0;
+                    outv = rock_scrub(px, p, dist, foot, up, ng, cv.r, hollow, lift);
                 }
                 if (!skip)
                 {
