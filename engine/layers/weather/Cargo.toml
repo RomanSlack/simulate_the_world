@@ -1,0 +1,20 @@
+[package]
+name = "stw-weather"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Local weather on the world clock: valley fog, inversion haze, canyon mist and rain shafts, marched over the generated terrain (ADR 0110)"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-planet-shape = { path = "../planet-shape" }
+stw-terrain = { path = "../terrain" }
+stw-atmosphere = { path = "../atmosphere" }
+stw-clouds = { path = "../clouds" }
+
+[lints]
+workspace = true

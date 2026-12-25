@@ -73,12 +73,15 @@ pub struct Alpine {
     pub wait: bool,
     /// A run whose pictures must not depend on timing: it also waits for the first distant ring.
     pub still: bool,
+    /// Shaded floor under the real plants instead of painted cushions (`STW_TURF_FLOOR=1`).
+    floor: bool,
     near: Ring,
     far: Ring,
     views: Views,
     cuts: bool,
-    /// Day of year of the last frame.
-    day: Arc<AtomicU32>,
+    /// Snow threshold of the last frame, as f32 bits
+    /// (snow-free until then, or plants placed before it would find snow everywhere)
+    snow: Arc<AtomicU32>,
 }
 
 /// Linear July albedo at (lat, lon) degrees.
@@ -116,23 +119,24 @@ fn due<T>(work: &Option<JoinHandle<T>>, wait: bool) -> bool {
 impl Alpine {
     /// The field and today's snow threshold for the plant layers.
     pub fn ground_fn(&self) -> stw_grass::AlpineFn {
-        let (t, lakes, day) = (self.terrain.clone(), self.lakes.clone(), self.day.clone());
-        Arc::new(move |lat, lon| (field(&t, lakes.as_ref(), alpine::anchor(lat, lon)), alpine::snow_threshold(day.load(Ordering::Relaxed) as f64)))
+        let (t, lakes, snow) = (self.terrain.clone(), self.lakes.clone(), self.snow.clone());
+        Arc::new(move |lat, lon| (field(&t, lakes.as_ref(), alpine::anchor(lat, lon)), f32::from_bits(snow.load(Ordering::Relaxed))))
     }
 
     pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> Self {
         let near = Ring::new(gpu, "app.alpine_field", N, alpine::ANCHOR_DEG, field);
         let far = Ring::new(gpu, "app.alpine_far", FAR_N, FAR_ANCHOR_DEG, far_field);
         let views = Arc::new(Mutex::new((0, [near.view(), far.view()])));
-        Self { terrain, lakes, wait: false, still: false, near, far, views, cuts: cuts(), day: Default::default() }
+        Self { terrain, lakes, wait: false, still: false, floor: std::env::var("STW_TURF_FLOOR").is_ok_and(|v| v == "1"), near, far, views, cuts: cuts(), snow: Arc::new(AtomicU32::new(alpine::snow_threshold(250.0, 0).to_bits())) }
     }
 
     pub fn views(&self) -> Views {
         self.views.clone()
     }
 
-    pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: u32) -> Frame {
-        self.day.store(day, Ordering::Relaxed);
+    pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: u32, year: i32) -> Frame {
+        let snow = alpine::snow_threshold(day as f64, year);
+        self.snow.store(snow.to_bits(), Ordering::Relaxed);
         let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(cam);
         let (lat, lon) = (la.to_degrees(), lo.to_degrees());
         // Both bakes start before either is waited for. Grass and trees need the near field in the
@@ -179,8 +183,8 @@ impl Alpine {
             v(d, cam.dot(d).rem_euclid(4096.0))
         });
         Frame {
-            q: [fl.x as i32, fl.y as i32, fl.z as i32, on[0] as i32 + 2 * on[1] as i32],
-            sub: v(units - fl, alpine::snow_threshold(day as f64) as f64),
+            q: [fl.x as i32, fl.y as i32, fl.z as i32, on[0] as i32 + 2 * on[1] as i32 + 4 * self.floor as i32],
+            sub: v(units - fl, snow as f64),
             rel,
             east,
             north,
@@ -275,7 +279,7 @@ pub type RockFn = Arc<dyn Fn(f64, f64) -> bool + Send + Sync>;
 /// Returns the test for rock underfoot that the shore willows use: it reads the field of the
 /// placement in progress, never bakes one, so it may be called from rayon workers.
 pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> RockFn {
-    use stw_trees_conifer_stand::near::{CONIFERS, VARIANTS};
+    use stw_trees_conifer_stand::{near::CONIFERS, shoots::archetype_of};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
     // a crown of the pass itself: its library lies before the extra archetypes
@@ -309,8 +313,9 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         all.extend(trees.into_iter().map(|t| stw_trees_broadleaf::pass::ExtTree {
             base: stw_planet_shape::geodetic_to_ecef(t.lat.to_radians(), t.lon.to_radians(), t.h - 0.05 * t.height_m as f64),
             archetype: match t.kind {
-                Kind::Spruce => spruce * VARIANTS + t.seed % VARIANTS,
-                Kind::Fir => fir * VARIANTS + t.seed % VARIANTS,
+                // open-grown forms (1, 2) or a bush (3), never the bare stem of a closed stand (0)
+                Kind::Spruce => archetype_of(spruce, if t.height_m < 5.5 { 3 } else { 1 + t.seed % 2 }, t.height_m),
+                Kind::Fir => archetype_of(fir, if t.height_m < 5.5 { 3 } else { 1 + t.seed % 2 }, t.height_m),
                 Kind::Willow => willow.wrapping_add(t.seed % OWN_VARIANTS),
             },
             height_m: t.height_m,
@@ -340,7 +345,7 @@ mod tests {
         let work = Some(std::thread::spawn(move || rx.recv().is_ok()));
         assert!(!due(&work, false) && due(&work, true));
         tx.send(()).unwrap();
-        assert!(work.unwrap().join().unwrap());
+        assert!(work.is_some_and(|w| w.join().unwrap()));
         assert!(!due::<bool>(&None, true));
     }
 }
