@@ -212,8 +212,9 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
-/// the June mean holds the maple and oak among them).
-const NEEDLE_LIT: [f32; 3] = [0.51, 0.45, 0.20];
+/// the June mean holds the maple and oak among them). Blue sits between that fit, 0.55, and the 0.20
+/// that hid vv014's haze but turned near sunlit crowns lime.
+const NEEDLE_LIT: [f32; 3] = [0.47, 0.41, 0.27];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -440,7 +441,10 @@ impl Stand {
             chunk = m.words.len().div_ceil(MAP_UPLOAD_FRAMES);
         } else if let Some((since, rx)) = &self.building {
             let map = if !self.deterministic {
-                rx.try_recv().ok()
+                match rx.try_recv() {
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("tree map thread"),
+                    m => m.ok(),
+                }
             } else if self.frame >= since + MAP_AFTER_FRAMES {
                 Some(rx.recv().expect("tree map thread"))
             } else {
@@ -477,6 +481,9 @@ impl Stand {
         }
         if let Some((m, _)) = self.uploading.take_if(|(m, done)| *done == m.words.len()) {
             self.shared.front.set(back);
+            if self.map.is_some() {
+                eprintln!("trees-conifer: tree map of {} trees swapped in at frame {}", m.count, self.frame);
+            }
             self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
         }
     }
