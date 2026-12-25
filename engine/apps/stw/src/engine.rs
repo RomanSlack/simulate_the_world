@@ -781,6 +781,7 @@ pub struct Engine {
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
     pub shrubs: Option<stw_shrubs::Shrubs>,
+    season: Option<stw_ecology::season::Season>,
     /// Their crowns near the camera as leaves (ADR 0095), with `--trees`.
     near_shrubs: Option<stw_shrubs::near::NearShrubs>,
     /// flowers-0002, after grass in the near-vegetation surface (ADR 0101).
@@ -1070,6 +1071,7 @@ impl Engine {
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
                 let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
+                graph.set_timing_group(stw_shrubs::near::SUN_FINE_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
                 n
             }),
@@ -1226,10 +1228,20 @@ impl Engine {
         } else {
             None
         };
+        // Autumn of plants and ground (proposed ADR 0130): read by shrubs, the stand and the resolve.
+        let season_field = if d.shrubs || forest_field.is_some() {
+            forest_field.clone().or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new).ok())
+        } else {
+            None
+        };
+        let season = season_field.as_ref().map(|field| {
+            graph.set_timing_group(stw_ecology::season::PASS_NAME, "ecology.season");
+            stw_ecology::season::Season::new(gpu, &mut graph, w, h, field)
+        });
         // Shrubs (shrubs-0002): after geology, before the stand; the resolve mixes
         // `shrubs.surface` over the rest before the stand's.
         let shrubs = if d.shrubs {
-            let field = forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
+            let field = season_field.clone().ok_or("no community field");
             match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
                 (Ok(field), Ok(cover)) => {
                     let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members), grass.is_some());
@@ -1259,7 +1271,7 @@ impl Engine {
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
         let alpine = crate::alpine::Alpine::new(gpu, terrain.clone(), level);
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some(), season.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         if let Some(x) = &wetland {
@@ -1486,6 +1498,7 @@ impl Engine {
             wetland,
             forest,
             shrubs,
+            season,
             near_shrubs,
             flowers,
             micro_plant,
@@ -2015,6 +2028,7 @@ impl Engine {
             },
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             tree_far: [[0.0; 4]; 4],
+            tree_near: [[0.0; 4]; 4],
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
         if let Some(m) = &self.micro {
@@ -2030,7 +2044,10 @@ impl Engine {
                 sun_dir: sun,
                 sun_w: sw,
                 sky_w: light.sky,
-                leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                leaf_off: {
+                    let day = day_of_year(self.utc.0, self.utc.1, self.utc.2);
+                    stw_trees_broadleaf::pass::leaf_off(day) && !stw_ecology::phenology::AUTUMN.contains(&day)
+                },
                 doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                 plant_snow,
                 wind_field,
@@ -2042,6 +2059,7 @@ impl Engine {
             }
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
+            rp.tree_near = t.near_projection(cam.pos, &vp, sun).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
             }
@@ -2055,7 +2073,9 @@ impl Engine {
                 sun_w: sw,
                 sky_w: light.sky,
                 sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
+                sun_fine: self.trees.as_ref().map_or(glam::DMat4::ZERO, |t| t.near_projection(cam.pos, &vp, sun)),
                 wind_field,
+                doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
             });
         }
         if let Some(snowfall) = &mut self.snowfall {
@@ -2124,6 +2144,17 @@ impl Engine {
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
+        if let Some(s) = &self.season {
+            s.set_frame(gpu, &stw_ecology::season::SeasonFrameInput {
+                camera_ecef: cam.pos,
+                inv_view_proj: vp.inverse().as_mat4(),
+                px_angle: cam.fov_y / self.height as f64,
+                sun_dir: sun,
+                sun_w: sw,
+                sky_w: light.sky,
+                doy: day_of_year(self.utc.0, self.utc.1, self.utc.2),
+            });
+        }
         if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,
@@ -2139,7 +2170,10 @@ impl Engine {
                     sky_bounce: self.sky_bounce,
                     plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
                     wind_field,
-                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    leaf_off: {
+                        let day = day_of_year(self.utc.0, self.utc.1, self.utc.2);
+                        stw_trees_broadleaf::pass::leaf_off(day) && !stw_ecology::phenology::AUTUMN.contains(&day)
+                    },
                     doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                 },
             );
@@ -2148,6 +2182,7 @@ impl Engine {
             s.set_frame(
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                     plant_snow, snow_depth_m,
                     grass_cured: stw_shrubs::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
@@ -2182,6 +2217,7 @@ impl Engine {
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
             g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
                 wind_field, shelter,
+                cured: stw_ecology::phenology::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
