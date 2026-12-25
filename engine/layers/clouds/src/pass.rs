@@ -26,6 +26,7 @@ use crate::clipmap::{self, ClipSettings, Clipmap};
 use crate::density::CloudParams;
 use crate::field::CloudField;
 use crate::noise::CloudNoise;
+use crate::snapshot::CloudColumn;
 
 pub const BAKE_PASS: &str = "clouds.bake";
 pub const MARCH_PASS: &str = "clouds.march";
@@ -200,6 +201,9 @@ pub struct CloudFrameInput {
     pub frame_dt_s: f64,
     /// Drop the history this frame (path start, teleport).
     pub reset: bool,
+    /// Snapshot column at the camera (`cloud_column`): its winds carry the history along with
+    /// the clouds. The default (no layers) leaves the history where it was.
+    pub column: CloudColumn,
     /// Unit direction to the sun, ECEF (`clouds.shadow`; zero: no map).
     pub sun_dir: DVec3,
 }
@@ -217,6 +221,7 @@ impl Default for CloudFrameInput {
             velocity_mps: DVec3::ZERO,
             frame_dt_s: 0.01,
             reset: true,
+            column: CloudColumn::default(),
             sun_dir: DVec3::ZERO,
         }
     }
@@ -251,6 +256,9 @@ pub struct CloudFrameGpu {
     pub thick: [f32; 4],
     /// clouds-0021: x = `ica_fp_m`, y = 1 for `slab_near`; zw unused.
     pub orbit: [f32; 4],
+    /// Per layer: how far its clouds moved since the last frame (m, ECEF); w = the height below
+    /// which it is meant (m).
+    pub drift: [[f32; 4]; 3],
 }
 
 /// Regional shell radii (clouds-0011): within `REGION_M[k]` of the camera a ray is clipped to
@@ -286,6 +294,22 @@ struct Prev {
     camera_ecef: DVec3,
     view_proj: DMat4,
     pre_exposure: f64,
+    seconds: f64,
+}
+
+/// How far each layer's clouds moved in `dt_s` (m, ECEF) and the height below which that layer
+/// is meant: halfway to the next one. Low, middle and high; empty layers take the next one's
+/// place.
+fn layer_drift(column: &CloudColumn, lat: f64, lon: f64, dt_s: f64) -> [[f32; 4]; 3] {
+    let (e, n) = crate::density::east_north(lat, lon);
+    let mut out = [[0.0, 0.0, 0.0, f32::MAX]; 3];
+    let present: Vec<_> = column.layers.iter().filter(|l| l.top_m > l.base_m && l.cover.max(l.cover_lod0) > 0.0).collect();
+    for (k, l) in present.iter().enumerate() {
+        let d = (e * l.wind_u + n * l.wind_v) * dt_s;
+        let below = present.get(k + 1).map_or(f64::from(f32::MAX), |up| 0.5 * (l.top_m + up.base_m));
+        out[k] = [d.x as f32, d.y as f32, d.z as f32, below as f32];
+    }
+    out
 }
 
 /// Per-frame state shared by the three passes.
@@ -506,8 +530,9 @@ impl CloudState {
             region,
             thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, st.base_vprob, st.diff_k],
             orbit: [st.ica_fp_m, if st.slab_near { 1.0 } else { 0.0 }, 0.0, 0.0],
+            drift: layer_drift(&f.column, lat, lon, self.prev.as_ref().map_or(0.0, |p| f.seconds_since_snapshot - p.seconds)),
         };
-        self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
+        self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure, seconds: f.seconds_since_snapshot });
         self.frames += 1;
         g
     }
@@ -922,7 +947,33 @@ mod tests {
 
     #[test]
     fn uniform_layout_is_std140_sized() {
-        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 25 * 16);
+        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 28 * 16);
+    }
+
+    /// The cloud at x now was at x - drift one frame ago.
+    #[test]
+    fn drift_follows_the_noise() {
+        let mut column = CloudColumn::default();
+        column.layers[1] = crate::snapshot::LayerColumn { cover: 0.5, cover_lod0: 0.5, base_m: 3000.0, top_m: 5000.0, water_path_g_m2: 100.0, wind_u: 14.0, wind_v: -6.0, ..Default::default() };
+        column.layers[2] = crate::snapshot::LayerColumn { base_m: 9000.0, top_m: 11_000.0, wind_u: 30.0, ..column.layers[1] };
+        let (lat, lon, dt) = (40.7f64.to_radians(), (-111.9f64).to_radians(), 14.4);
+        let drift = layer_drift(&column, lat, lon, dt);
+        assert_eq!([drift[0][3], drift[1][3]], [7000.0, f32::MAX]);
+        let noise = CloudNoise::new(&crate::layer_seed(crate::NP_WORLD_SEED));
+        let p = CloudParams::default();
+        let sigma = |x: DVec3, h, t| f64::from(crate::density::density_at(x, lat, lon, h, &column, t, 100.0, &p, &noise).sigma_t_per_m);
+        for (k, h) in [(0, 4000.0), (1, 10_000.0)] {
+            let (mut along, mut still, mut sum) = (0.0, 0.0, 0.0);
+            for i in 0..4000 {
+                let x = WGS84.geodetic_to_ecef(lat, lon, h) + crate::density::east_north(lat, lon).0 * (f64::from(i) * 40.0);
+                let d = DVec3::new(f64::from(drift[k][0]), f64::from(drift[k][1]), f64::from(drift[k][2]));
+                let now = sigma(x, h, 5000.0 + dt);
+                along += (now - sigma(x - d, h, 5000.0)).abs();
+                still += (now - sigma(x, h, 5000.0)).abs();
+                sum += now;
+            }
+            assert!(sum > 0.0 && along < 0.05 * still, "layer {k}: change {along:.3} along the drift, {still:.3} in place, of {sum:.3}");
+        }
     }
 
     #[test]

@@ -494,7 +494,7 @@ impl Bench {
         }
         {
             let mut st = self.clouds.lock().unwrap();
-            st.frame = CloudFrameInput { camera_ecef: cam.pos, view_proj: vp, fov_y_rad: cam.fov_y, width: W, height: H, pre_exposure: self.pre, seconds_since_snapshot: shot.t_s, velocity_mps: shot.vel, frame_dt_s: 0.01, reset, sun_dir: sun };
+            st.frame = CloudFrameInput { camera_ecef: cam.pos, view_proj: vp, fov_y_rad: cam.fov_y, width: W, height: H, pre_exposure: self.pre, seconds_since_snapshot: shot.t_s, velocity_mps: shot.vel, frame_dt_s: 0.01, reset, column: Default::default(), sun_dir: sun };
         }
         let rep = self.graph.run_frame(gpu)?;
         self.tg.end_frame();

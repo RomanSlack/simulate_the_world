@@ -30,6 +30,7 @@ struct CloudFrame
     float4 region;
     float4 thick;            // clouds-0012: x = 1 for thick-cloud lighting (diffusion term, surface search); z: base vprob; w: diffusion k
     float4 orbit;            // clouds-0021: x = footprint (m) of full independent-column compositing (0 = off); y = 1: slab multiple scattering at every footprint (without thick)
+    float4 drift[3];         // per layer: how far its clouds moved since the last frame (m, ECEF); w: height below which it is meant (m)
 };
 
 static const float CL_PI = 3.14159265358979;
