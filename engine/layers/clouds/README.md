@@ -589,4 +589,6 @@ A finished sun map used to replace the published one in a single frame, so every
 
 Matched run, `bench/motion` `approach` (Olympus path frames 3000 to 3698, five publishes, RTX 4090, shared GPU): publishes where at least 12 tiles of 40 px step at once went from 3 (36, 21 and 17 tiles) to 0, pop spike tiles from 32 to 18, and shimmer and popping in every distance band were equal or slightly lower. The blind critic chose the new version ([before and after](../../gallery/2026-12-25/motion-01-cloud-shadow-dissolve.jpg)).
 
-Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve in this view (high sun, light wind); low sun, where a dissolve takes 256 frames, was not checked. GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
+Low sun (same flight at 2012-06-26T01:45, one publish, merged base): the publish frame stepped 26.3 luma levels in its worst 120 px block, 10 times the frames around it, with 88 tiles stepping at once. With the dissolve it steps 2.6 levels, like its neighbours ([before and after](../../gallery/2026-12-25/motion-02-cloud-shadow-low-sun.jpg)).
+
+Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve at high sun, or 35% through one at low sun (the clip ends there; the middle of a low-sun dissolve was not seen). GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
