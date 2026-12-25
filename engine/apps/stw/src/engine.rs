@@ -767,7 +767,7 @@ pub struct Engine {
     /// `app.taa` parameters (None: no TAA), last frame's unjittered view-projection and
     /// camera position, and a pending history reset.
     taa: Option<wgpu::Buffer>,
-    taa_prev: Option<(glam::DMat4, DVec3)>,
+    taa_prev: Option<(glam::DMat4, DVec3, f64)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
@@ -2109,10 +2109,10 @@ impl Engine {
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
         if let Some(buf) = &self.taa {
-            let (vp_prev, delta, reset) = match self.taa_prev {
+            let (vp_prev, delta, reset, pre_prev) = match self.taa_prev {
                 // teleports (more than 1 km in a frame) drop the history
-                Some((v, p)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0),
-                _ => (vp_unjit, DVec3::ZERO, 1.0),
+                Some((v, p, e)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0, e),
+                _ => (vp_unjit, DVec3::ZERO, 1.0, pre),
             };
             let m = |x: glam::DMat4| x.as_mat4().to_cols_array_2d();
             let tp = stw_render_core::taau::TaauParams {
@@ -2123,10 +2123,10 @@ impl Engine {
                 vp_prev: m(vp_prev),
                 delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
                 params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
-                tune: [self.taa_tune[2], self.taa_tune[3], 0.0, 0.0],
+                tune: [self.taa_tune[2], self.taa_tune[3], 0.0, (pre / pre_prev) as f32],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
-            self.taa_prev = Some((vp_unjit, cam.pos));
+            self.taa_prev = Some((vp_unjit, cam.pos, pre));
         }
         // Clouds also consume this flag, even when temporal AA is off.
         self.taa_reset = false;
