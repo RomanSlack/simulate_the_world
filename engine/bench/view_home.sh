@@ -1,5 +1,5 @@
 #!/bin/bash
-# The owner's standing view, seen as one photograph (view-home). Runs on the pod, three renders at a time.
+# The owner's standing view, seen as one photograph (view-home). Runs on the pod, JOBS renders at a time (1).
 #   STW_REMOTE_WT=/root/wt tools/remote bench/view_home.sh OUT_DIR "owner ground low ring" [stw flags...]
 # BIN picks another build, WARM the settle frames. Writes OUT_DIR/<name>.jpg.
 set -uo pipefail
@@ -15,12 +15,13 @@ one() {
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" 2>/dev/null \
     && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n" || echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"
 }
-par() { while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done; }
+par() { while [ "$(jobs -rp | wc -l)" -ge ${JOBS:-1} ]; do wait -n; done; }
 for v in $VIEWS; do case $v in
   owner)  par; one owner --stand $P,156,2 --utc $NOON "$@" & ;;
   ground) par; one ground --stand $P,156,-35 --utc $NOON "$@" & ;;
   low)    par; one low --stand $P,120,4 --utc $LOW "$@" & ;;
   up)     par; one up --stand $P,156,89 --fov 100 --utc $NOON "$@" & ;; # the sky that lights the ground
+  vv009)  par; FULL="--trees --forest --rock --shrubs --materials analytic" one vv009 $(python3 -c "import json;v=json.load(open('bench/mountains/views.json'))['vv009'];p=v['pose'];W,H=v['size'];print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg'],W,H,v['utc'])+(' --aod %s'%v['aod550'] if 'aod550' in v else ''))") "$@" & ;;
   t[0-9]*) par; one $v --stand $P,156,2 --utc 2012-06-25T${v:1:2}:${v:3:2} "$@" & ;; # another minute: t2110
   ring)   for h in 0 60 120 180 240 300; do par; one ring$h --stand $P,$h,2 --utc $NOON "$@" & done ;;
 esac; done
