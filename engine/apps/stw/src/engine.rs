@@ -951,7 +951,8 @@ impl Engine {
         crate::blocks::set_creek(d.rivers);
         let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
-        let level = d.lakes.and_then(lake_level);
+        // Stones, shrubs and trees keep the place the June high stand gives them; the water moves.
+        let level = d.lakes.and_then(|_| lake_level(6));
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
         let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
         let talus = match &rock_field {
