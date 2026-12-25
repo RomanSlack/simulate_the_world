@@ -16,6 +16,7 @@ pub mod pass;
 pub mod place;
 pub mod shore;
 pub mod species;
+pub mod sun_rays;
 
 pub use pass::{ExtTree, ExtraPlaceFn, ExtraTrees, PASS_NAME, SURFACE, SpeciesOptics, TreeFrameInput, TreesBroadleaf};
 

@@ -33,7 +33,7 @@ struct ResolveParams
     float4 micro;           // x: 2 coarse talus, 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
-    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
+    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees), 2 with trees_broadleaf.sun_rays; y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
     float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug), z: cell-mean exposure, w: trial reflectance lift
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
@@ -121,6 +121,7 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
+[[vk::binding(41, 0)]] Texture2D<float> tree_rays; // trees_broadleaf.sun_rays (ADR 0163), read when rp.trees.x is 2
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
@@ -437,6 +438,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    if (rp.trees.x > 1.5)
+        sunlight *= tree_rays.Load(int3(px, 0));
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis

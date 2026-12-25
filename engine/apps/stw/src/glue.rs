@@ -291,7 +291,7 @@ impl SurfaceResolve {
             snow,
             micro,
             mat_stand_in,
-            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock, shrubs),
+            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock, shrubs, trees && stw_trees_broadleaf::sun_rays::enabled(gpu)),
             trees,
             grass,
             forest,
@@ -303,7 +303,7 @@ impl SurfaceResolve {
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
 #[allow(clippy::too_many_arguments)]
-fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> &'static [ResourceId] {
+fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool, rays: bool) -> &'static [ResourceId] {
     let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
@@ -321,6 +321,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
             v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
             v.push(stw_trees_broadleaf::far_shadow::FAR_SHADOW);
         }
+    }
+    if rays {
+        v.push(stw_trees_broadleaf::sun_rays::SUN_RAYS);
     }
     if grass {
         v.push(stw_grass::GRASS_SURFACE);
@@ -426,6 +429,9 @@ impl Pass for SurfaceResolve {
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
+                    wgpu::BindGroupEntry { binding: 41, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_trees_broadleaf::sun_rays::SUN_RAYS) { r.view(stw_trees_broadleaf::sun_rays::SUN_RAYS) } else { &dv }
+                    ) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::far_shadow::FAR_SHADOW) { r.view(stw_trees_broadleaf::far_shadow::FAR_SHADOW) } else { &self.no_far }
                     ) },

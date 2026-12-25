@@ -41,10 +41,26 @@ pub struct ContextDesc {
     pub optional: wgpu::Features,
 }
 
+/// `STW_SUN_RAYS=1` (ADR 0163) asks for ray queries. wgpu calls them experimental, so nobody
+/// gets them unasked.
+fn asked_features() -> wgpu::Features {
+    if std::env::var("STW_SUN_RAYS").as_deref() == Ok("1") { wgpu::Features::EXPERIMENTAL_RAY_QUERY } else { wgpu::Features::empty() }
+}
+
+/// wgpu's consent token for experimental features.
+#[allow(unsafe_code)]
+fn experimental(features: wgpu::Features) -> wgpu::ExperimentalFeatures {
+    if !features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY) {
+        return wgpu::ExperimentalFeatures::disabled();
+    }
+    // SAFETY: used for ray queries against structures wgpu itself validates and builds.
+    unsafe { wgpu::ExperimentalFeatures::enabled() }
+}
+
 impl ContextDesc {
     /// The reference profile: discrete GPU with every [`REQUIRED_FEATURES`] feature.
     pub fn reference() -> Self {
-        Self { adapter: AdapterChoice::HighPerformance, required: REQUIRED_FEATURES, optional: wgpu::Features::empty() }
+        Self { adapter: AdapterChoice::HighPerformance, required: REQUIRED_FEATURES, optional: asked_features() }
     }
     /// A software adapter with whatever subset of the reference features it has.
     pub fn software() -> Self {
@@ -124,6 +140,7 @@ impl GpuContext {
             label: Some("stw-render-core"),
             required_features: features,
             required_limits: limits.clone(),
+            experimental_features: experimental(features),
             ..Default::default()
         }))
         .map_err(|e| format!("request_device: {e}"))?;
