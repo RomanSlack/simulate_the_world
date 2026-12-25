@@ -119,7 +119,7 @@ pub fn fetch_m(pos: WorldPos, wind_dir_rad: f32) -> f32;
 pub fn runup_band_m(pos: WorldPos, t: SimTime) -> f32;              // vertical extent of the wet swash band
 ```
 
-GPU: rows of `water.body_table`; resident `water_body`, `water_coverage` and `water_fetch` pages, readable in the `water.surface` pass; shader functions `lake_water_at(pos_rel_camera)` and `lake_fetch(pos_rel_camera, wind_dir)`.
+GPU: rows of `water.body_table`; resident `water_body`, `water_coverage` and `water_fetch` pages, readable in the `water.surface` pass; shader functions `lake_water_at(pos_rel_camera)` and `lake_fetch(pos_rel_camera, wind_dir)`. `shaders/rain_impacts.slang` (rings of raindrops) is shared with the runoff shader of `apps/stw`.
 
 Guarantees: (1) the water surface of a body is exactly level in its vertical datum (equipotential); (2) coverage pages aggregate exactly (area-weighted) from children; (3) the shoreline the renderer shows at B3-B4 is the zero of `shore_signed_distance_m` within one terrain cell; (4) body ids and the body table are deterministic per world build; (5) the wave field is ephemeral and a pure function of (position, `SimTime`, wind, body, seed), as in `ocean`.
 

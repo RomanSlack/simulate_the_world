@@ -32,8 +32,8 @@ pub const FORMAT: &str = "stw.water-rivers.segments/2";
 /// `a`: e0 n0 e1 n1 (plane m); `b`: h0 h1 (ellipsoidal m) half_width depth (m);
 /// `c`: velocity (m/s, section mean) froude reach (u32 bits) slope;
 /// `d`: chainage at (e0, n0) (m along the chain from its upstream end, continuous across
-/// segment joints and reaches) bed code (u32 bits, rivers.json `bed_codes`) chain (u32 bits) 0
-/// (format /2, water-rivers-0010).
+/// segment joints and reaches) bed code (u32 bits, rivers.json `bed_codes`) wave cycles and step
+/// cycles at (e0, n0) (format /2, water-rivers-0010).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable, PartialEq)]
 pub struct SegmentGpu {
