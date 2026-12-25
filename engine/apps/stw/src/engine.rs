@@ -785,6 +785,8 @@ pub struct Engine {
     season: Option<stw_ecology::season::Season>,
     /// Their crowns near the camera as leaves (ADR 0095), with `--trees`.
     near_shrubs: Option<stw_shrubs::near::NearShrubs>,
+    /// Sagebrush and its companions as grown plants (ADR 0126), with `--trees --shrubs`.
+    steppe_shrubs: Option<stw_shrubs::steppe::SteppeShrubs>,
     /// flowers-0002, after grass in the near-vegetation surface (ADR 0101).
     pub flowers: Option<stw_flowers::Flowers>,
     /// micro-plant-0002: the blade the camera zooms into (B5, B6).
@@ -1080,6 +1082,18 @@ impl Engine {
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::SUN_FINE_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
+                n
+            }),
+            _ => None,
+        };
+        let steppe_shrubs = match (&forest_field, d.trees && d.shrubs) {
+            (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
+                let t = terrain.clone();
+                let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+                let place = stw_shrubs::steppe::SteppePlacement::new(cover, field.clone(), ground);
+                let n = stw_shrubs::steppe::SteppeShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
+                graph.set_timing_group(stw_shrubs::steppe::SUN_PASS, "shrubs_steppe");
+                graph.set_timing_group(stw_shrubs::steppe::STEPPE_PASS, "shrubs_steppe");
                 n
             }),
             _ => None,
@@ -1508,6 +1522,7 @@ impl Engine {
             shrubs,
             season,
             near_shrubs,
+            steppe_shrubs,
             flowers,
             micro_plant,
             star_profile,
@@ -2075,8 +2090,8 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
-        if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
-            n.set_frame(gpu, &stw_shrubs::near::NearInput {
+        if self.near_shrubs.is_some() || self.steppe_shrubs.is_some() {
+            let input = stw_shrubs::near::NearInput {
                 camera_ecef: cam.pos,
                 view_proj: vp,
                 px_angle: cam.fov_y / self.height as f64,
@@ -2087,7 +2102,13 @@ impl Engine {
                 sun_fine: self.trees.as_ref().map_or(glam::DMat4::ZERO, |t| t.near_projection(cam.pos, &vp, sun)),
                 wind_field,
                 doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
-            });
+            };
+            if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
+                n.set_frame(gpu, &input);
+            }
+            if let Some(n) = &self.steppe_shrubs {
+                n.set_frame(gpu, &input, (snow_depth_m <= 0.0).then(|| day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32));
+            }
         }
         if let Some(snowfall) = &mut self.snowfall {
             let mut weather = match event {
