@@ -256,145 +256,255 @@ float3 sprig(float3 x, float3 up)
     return x * 1.1 - up * (0.35 * dot(x, up));
 }
 
-// Nearest plant of one stratum and lattice on the ray a + d t, t in [0, tmax]. When the
-// steps run out before the ray does, `t` is minus the distance reached (h.rise has no meaning).
-SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turned, bool shrub, float fm, uint shift, uint steps)
+// A ray through one lattice, from `a` along `d` (camera-relative, m).
+struct Walk
+{
+    float2 base;    // the camera inside its cell (units)
+    int2 cam_cell;
+    float2 c;       // the cell the ray is in, from the camera's
+    float2 sgn, td; // DDA: direction and ray length per cell
+    float2 tm;      // ray length to the next cell edges
+    float cs;       // cell edge (units)
+};
+
+Walk walk(Lattice l, float3 a, float3 d, uint shift)
+{
+    Walk w;
+    w.cs = float(1u << shift);
+    w.base = float2(l.cam & ((1u << shift) - 1u)) + l.frac;
+    w.cam_cell = int2(l.cam >> shift);
+    float2 u0 = (float2(dot(l.ri, a), dot(l.rj, a)) + w.base) / w.cs;
+    float2 du = float2(dot(l.ri, d), dot(l.rj, d)) / w.cs;
+    du = select(abs(du) < 1e-6, float2(1e-6, 1e-6), du);
+    w.c = floor(u0);
+    w.sgn = sign(du);
+    w.td = abs(1.0 / du);
+    w.tm = (w.c + max(w.sgn, 0.0) - u0) / du;
+    return w;
+}
+
+// A plant whose upright cylinder the ray enters: everything its shape needs.
+struct Plant
+{
+    float3 foot;
+    float hm, rad, wide, tone;
+};
+
+// One leafy head: an ellipsoid of revolution, solved as a unit sphere.
+struct Head
+{
+    float3 rs, ds; // ray in the head's frame, up squeezed by `s`
+    float s, br;
+    float tc, m2;  // closest approach: ray length, squared distance over the radius
+    float th;      // where the ray enters
+};
+
+// Head `b` of a plant. A sagebrush is a few leafy heads on a spreading base, a tussock one sheaf;
+// both reach below the ground so they never float.
+Head head_of(Plant q, uint b, uint heads, float3 a, float3 d, float3 up, float3 e0, float3 e1, bool shrub)
+{
+    Head h;
+    float v = frac(q.wide * 7.31 + float(b) * 0.618);
+    float an = q.tone * 6.2832 + 2.0944 * float(b);
+    float out_r = shrub ? (b == 0u ? 0.0 : 0.46 * q.rad) : 0.0;
+    h.br = shrub ? q.rad * (b == 0u ? (heads > 1u ? 0.62 : 0.86) : lerp(0.40, 0.54, v)) : q.rad;
+    float top = shrub ? q.hm * (b == 0u ? 1.0 : lerp(0.60, 0.95, v)) : q.hm;
+    float bv = shrub ? 0.62 * top : 0.70 * top; // widest a third of the way up, seated in the ground
+    float3 rel = a - (q.foot + (e0 * cos(an) + e1 * sin(an)) * out_r + up * (top - bv));
+    h.s = h.br / bv;
+    h.rs = rel + up * (dot(rel, up) * (h.s - 1.0));
+    h.ds = d + up * (dot(d, up) * (h.s - 1.0));
+    float aa = dot(h.ds, h.ds);
+    h.tc = -dot(h.rs, h.ds) / aa;
+    float3 m = (h.rs + h.ds * h.tc) / h.br;
+    h.m2 = dot(m, m);
+    h.th = h.tc - sqrt(max(1.0 - h.m2, 0.0) / aa) * h.br;
+    return h;
+}
+
+// Nearest plant of one stratum on the ray a + d t, t in [0, tmax]: the first lattice, then the
+// second up to the first one's hit. `passes`: how often a ray may look again
+// from where it ran out of steps (skimming a flat it crosses 250 m). Out of
+// steps for good, `t` is minus the distance reached (h.rise has no meaning).
+//
+// Two loops on purpose: the inner one only steps and hashes, until a plant's upright cylinder is
+// met (one crown in ten of those beside the ray), so the pixels of a GPU wave do the costly crown
+// and twig noise together, not at every step some neighbour needs it.
+SteppeHit nearest_plant(Lattice la, Lattice lb, float3 a0, float3 d, float tmax, float3 up, bool shrub, float fm, uint2 shift, uint2 steps, uint passes, float3 first, inout float first_len)
 {
     SteppeHit h;
     h.hit = 0.0;
-    h.t = tmax;
+    h.t = first_len > 0.0 ? first_len : tmax;
     h.nrm = up;
     h.rise = 0.0;
     h.tone = 0.5;
-    float cs = float(1u << shift);
-    float cell_m = cs * l.unit;
-    float2 base = float2(l.cam & ((1u << shift) - 1u)) + l.frac;
-    int2 cam_cell = int2(l.cam >> shift);
-    float2 u0 = (float2(dot(l.ri, a), dot(l.rj, a)) + base) / cs;
-    float2 du = float2(dot(l.ri, d), dot(l.rj, d)) / cs;
-    du = select(abs(du) < 1e-6, float2(1e-6, 1e-6), du);
-    float2 c = floor(u0);
-    float2 sgn = sign(du);
-    float2 td = abs(1.0 / du);
-    float2 tm = (c + max(sgn, 0.0) - u0) / du;
-    float t = 0.0;
     float dup = dot(d, up);
     float3 side = normalize(cross(d, up));
-    float3 e0 = normalize(l.ei), e1 = normalize(l.ej);
+    float flat = sqrt(max(1.0 - dup * dup, 1e-6)); // level metres per metre of ray
+    bool early = first_len > 0.0; // on the stretch `first` still
+    float whole_len = early ? first_len : tmax;
+    float3 o = early ? first : a0;
+    float3 a = o;
+    float from = 0.0;    // where this pass starts
+    float len = whole_len; // and how far it has to look
+    float out_at = 0.0;  // where the first lattice to run out of steps stopped (0: none)
+    uint phase = 0u;     // bit 0: lattice, bit 1: pass
+    uint last = passes * 2u;
+    bool fresh = true;
+    Lattice l = la;
+    Walk w = walk(la, a, d, shift.x);
+    float t = 0.0;
+    uint k = 0u;
     [loop]
-    for (uint k = 0u; k < steps && h.hit < 0.5 && t < tmax; k++)
+    for (uint guard = 0u; guard < 1200u && phase < last; guard++)
     {
-        int2 id = cam_cell + int2(c);
-        uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));
-        uint4 node = node_at(int2(c), turned, shift, r);
-        // does the cell hold a plant? Integers only
-        bool grows = (r.x >> 24u) < (shrub ? node.x : node.y);
-        float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);
-        if (shrub)
-            tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);
-        float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
-        float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide) : lerp(0.30, 0.52, wide)), 0.47 * cell_m);
-        float room = 0.5 - rad / cell_m;
-        float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
-        float2 off = cu * cs - base; // units from the camera
-        float3 foot = l.ei * off.x + l.ej * off.y;
-        // near by, `shrubs` draws the sagebrush: this one takes over plant by plant
-        if (shrub && fm > 0.0)
-            grows = grows && half01(r.z >> 16u) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));
-        if (grows && abs(dot(foot - a, side)) < rad)
+        bool turned = (phase & 1u) != 0u;
+        uint sh = turned ? shift.y : shift.x;
+        if (!fresh)
+        {
+            if (turned)
+                l = lb;
+            else
+                l = la;
+            w = walk(l, a, d, sh);
+            t = 0.0;
+            k = 0u;
+            fresh = true;
+        }
+        float cell_m = w.cs * l.unit;
+        uint most = turned ? steps.y : steps.x;
+        bool found = false;
+        Plant q;
+        q.foot = up;
+        q.hm = q.rad = q.wide = q.tone = 0.5;
+        [loop]
+        for (; k < most && t < len && !found; k++)
+        {
+            int2 id = w.cam_cell + int2(w.c);
+            uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + sh * 64u));
+            uint4 node = node_at(int2(w.c), turned, sh, r);
+            // does the cell hold a plant? Integers only
+            if ((r.x >> 24u) < (shrub ? node.x : node.y))
+            {
+                float tall = half01(r.x >> 8u);
+                q.wide = half01(r.y >> 16u);
+                q.tone = half01(r.z);
+                if (shrub)
+                    tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);
+                q.hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
+                q.rad = min(q.hm * (shrub ? lerp(0.40, 0.78, q.wide) : lerp(0.30, 0.52, q.wide)), 0.47 * cell_m);
+                float room = 0.5 - q.rad / cell_m;
+                float2 cu = w.c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
+                float2 off = cu * w.cs - w.base; // units from the camera
+                q.foot = l.ei * off.x + l.ej * off.y;
+                float3 to = q.foot - a;
+                // near by, `shrubs` draws the sagebrush: this one takes over plant by plant
+                bool ours = !shrub || fm <= 0.0 || half01(r.z >> 16u) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(q.foot));
+                if (ours && abs(dot(to, side)) < q.rad)
+                {
+                    q.foot += up * (ground_up(q.foot) - dot(q.foot, up));
+                    // the ray at its lowest inside the plant's radius: still over its top?
+                    float te = (dot(to, d) - dot(to, up) * dup) / (flat * flat) - sign(dup) * q.rad / flat;
+                    found = dot(a - q.foot, up) + dup * te < q.hm + 1e-3;
+                }
+            }
+            bool xs = w.tm.x < w.tm.y;
+            t = xs ? w.tm.x : w.tm.y;
+            w.c += xs ? float2(w.sgn.x, 0.0) : float2(0.0, w.sgn.y);
+            w.tm += xs ? float2(w.td.x, 0.0) : float2(0.0, w.td.y);
+        }
+        bool here = false; // hit in this lattice
+        if (found)
         {
             // one head for shadows and for crowns of about 8 pixels and less
-            uint lobes = shrub && fm > 0.0 && fm * length(foot) < 0.09 + 0.06 * tone ? 4u : 1u;
-            foot += up * (ground_up(foot) - dot(foot, up));
-            // a ray that passes over the plant needs no more work
-            float3 by = a + d * dot(foot + up * (0.5 * hm) - a, d);
-            if (dot(by - foot, up) - abs(dup) * hm > hm)
-                lobes = 0u;
-            // ragged outline of twigs, or of upright leaves: once for the plant
-            float f = fm * length(by);
-            float rag = lobes > 0u && f > 0.0 ? twig(shrub ? sprig(by, up) : upright(by, up), f) : 0.0;
-            // A sagebrush is a few leafy heads on a spreading base, a tussock one sheaf;
-            // both reach below the ground so they never float.
-            float turn = tone * 6.2832;
-            for (uint b = 0u; b < lobes; b++)
+            uint heads = shrub && fm > 0.0 && fm * length(q.foot - up * dot(q.foot, up)) < 0.09 + 0.06 * q.tone ? 4u : 1u;
+            float3 e0 = normalize(l.ei), e1 = normalize(l.ej);
+            float4 at = float4(1e9, 1e9, 1e9, 1e9); // where the ray enters each head
+            for (uint b = 0u; b < heads; b++)
             {
-                float v = frac(wide * 7.31 + float(b) * 0.618);
-                float an = turn + 2.0944 * float(b);
-                float out_r = shrub ? (b == 0u ? 0.0 : 0.46 * rad) : 0.0;
-                float br = shrub ? rad * (b == 0u ? (lobes > 1u ? 0.62 : 0.86) : lerp(0.40, 0.54, v)) : rad;
-                float top = shrub ? hm * (b == 0u ? 1.0 : lerp(0.60, 0.95, v)) : hm;
-                float bv = shrub ? 0.62 * top : 0.70 * top; // widest a third of the way up, seated in the ground
-                float3 rel = a - (foot + (e0 * cos(an) + e1 * sin(an)) * out_r + up * (top - bv));
-                float s = br / bv;
-                float3 rs = rel + up * (dot(rel, up) * (s - 1.0));
-                float3 ds = d + up * (dup * (s - 1.0));
-                float aa = dot(ds, ds);
-                float tc = -dot(rs, ds) / aa;
-                float3 m = (rs + ds * tc) / br; // closest approach, unit crown
-                float m2 = dot(m, m);
-                float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
-                if (m2 < 1.0 && tc > 0.0 && th < h.t)
+                Head g = head_of(q, b, heads, a, d, up, e0, e1, shrub);
+                at[b] = g.m2 < 1.0 && g.tc > 0.0 ? g.th : 1e9;
+            }
+            // ragged outline of twigs, or of upright leaves: once for the plant, and only if the ray touches a head
+            float3 by = a + d * dot(q.foot + up * (0.5 * q.hm) - a, d);
+            float f = fm * length(by);
+            float edge = 0.70 + (shrub ? 0.81 : 0.59) * (f > 0.0 && min(min(at.x, at.y), min(at.z, at.w)) < h.t ? twig(shrub ? sprig(by, up) : upright(by, up), f) : 0.0);
+            // nearest head first: the first one with twigs there is the hit
+            [loop]
+            for (uint n = 0u; n < heads && !here && min(min(at.x, at.y), min(at.z, at.w)) < h.t; n++)
+            {
+                float near = min(min(at.x, at.y), min(at.z, at.w));
+                uint b = at.x == near ? 0u : at.y == near ? 1u : at.z == near ? 2u : 3u;
+                at[b] = 1e9;
+                Head g = head_of(q, b, heads, a, d, up, e0, e1, shrub);
+                if (g.m2 < edge)
                 {
-                    float edge = 0.70 + (shrub ? 0.81 : 0.59) * rag;
                     // the foot frays into the grass around it
-                    float low = dot(a + d * th - foot, up) / hm;
-                    bool frayed = shrub && f > 0.0 && low < 0.26 && low < 0.12 + 0.34 * twig(upright(a + d * th, up), f);
-                    if (m2 < edge && !frayed)
+                    float low = dot(a + d * g.th - q.foot, up) / q.hm;
+                    bool frayed = shrub && f > 0.0 && low < 0.26 && low < 0.12 + 0.34 * twig(upright(a + d * g.th, up), f);
+                    if (!frayed)
                     {
-                        float3 ps = (rs + ds * th) / br;
+                        float3 ps = (g.rs + g.ds * g.th) / g.br;
+                        here = true;
                         h.hit = 1.0;
-                        h.t = th;
-                        h.nrm = normalize(ps + up * (dot(ps, up) * (s - 1.0)));
+                        h.t = g.th;
+                        h.nrm = normalize(ps + up * (dot(ps, up) * (g.s - 1.0)));
                         h.rise = saturate(low);
-                        h.tone = tone;
+                        h.tone = q.tone;
                     }
                 }
             }
         }
-        bool xs = tm.x < tm.y;
-        t = xs ? tm.x : tm.y;
-        c += xs ? float2(sgn.x, 0.0) : float2(0.0, sgn.y);
-        tm += xs ? float2(td.x, 0.0) : float2(0.0, td.y);
+        if (here || k >= most || t >= len)
+        {
+            // this lattice is done
+            if (!here && t < len)
+                out_at = out_at > 0.0 ? min(out_at, max(t, 1e-3)) : max(t, 1e-3);
+            fresh = false;
+            phase++;
+            if (h.hit > 0.5)
+            {
+                len = h.t; // a plant behind this one never counts
+                phase = fm > 0.0 ? phase : last; // and a shadow asks for any
+            }
+            if ((phase & 1u) == 0u)
+            {
+                bool on = h.hit < 0.5 && out_at > 0.0;
+                if (on && phase < last)
+                {
+                    from += out_at;
+                    a = o + d * from;
+                    len = whole_len - from;
+                    h.t = len;
+                    out_at = 0.0;
+                }
+                else
+                {
+                    phase = last;
+                    if (h.hit < 0.5 && early)
+                    {
+                        // nothing on the first stretch: now the rest
+                        early = false;
+                        o = a = a0;
+                        len = whole_len = h.t = tmax;
+                        from = out_at = 0.0;
+                        phase = 0u;
+                    }
+                }
+            }
+        }
     }
-    if (h.hit < 0.5 && t < tmax)
-        h.t = -max(t, 1e-3);
+    first_len = early ? first_len : 0.0; // over 0: the hit is on the first stretch
+    h.t = h.hit > 0.5 ? h.t + from : out_at > 0.0 ? -out_at : tmax;
     return h;
 }
 
-SteppeHit nearest(SteppeHit a, SteppeHit b)
+SteppeHit nearest_plant(Lattice la, Lattice lb, float3 a, float3 d, float tmax, float3 up, bool shrub, float fm, uint2 shift, uint2 steps, uint passes)
 {
-    if (b.hit > 0.5 && (a.hit < 0.5 || b.t < a.t))
-        return b;
-    if (a.hit < 0.5 && b.t < 0.0 && (a.t >= 0.0 || b.t > a.t))
-        return b; // either lattice running out counts, the earlier one
-    return a;
+    float none = 0.0;
+    return nearest_plant(la, lb, a, d, tmax, up, shrub, fm, shift, steps, passes, a, none);
 }
 
-// How far the second lattice has to look: a plant behind the first one's hit never counts.
-float reach(SteppeHit a, float tmax)
-{
-    return a.hit > 0.5 ? a.t : tmax;
-}
-
-// The nearest sagebrush on the ray, both lattices. A ray that runs out of steps goes on: skimming
-// a flat it crosses 250 m, and the mean there is a flat olive strip where bushes stand far apart.
-SteppeHit shrub_on(Lattice la, Lattice lb, float3 a, float3 v, float tmax, float3 up, float fm)
-{
-    SteppeHit h;
-    h.hit = 0.0;
-    h.t = 0.0;
-    float from = 0.0;
-    for (uint i = 0u; i < 8u && (i == 0u || (h.hit < 0.5 && h.t < 0.0)); i++)
-    {
-        from -= h.t;
-        float3 b = a + v * from;
-        float len = tmax - from;
-        h = march(la, b, v, len, up, false, true, fm, 10u, 30u);
-        h = nearest(h, march(lb, b, v, reach(h, len), up, true, true, fm, 12u, 36u));
-    }
-    h.t += h.t < 0.0 ? 0.0 : from;
-    return h;
-}
 
 // Ground normal over about 25 px: the plane plants stand on, without the mesh's fine relief.
 float3 broad_normal(int2 px, float3 n)
@@ -438,7 +548,9 @@ float2 rise_at(float3 v, float far)
 
 static const float PLANT_F = 0.65; // footprint (m) from which no plant is drawn one by one
 
-SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
+// `grown`: the pixel's ground is steppe; elsewhere only a plant standing in front counts (`solid`).
+// `n4`: ground_normal(p, 4) and 1, or w 0 where the caller did not need it.
+SteppeOut steppe(int2 px, float3 p, float3 n0, float f, bool grown, float4 n4)
 {
     float dist = length(p);
     float3 v = p / dist;
@@ -446,27 +558,58 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float3 l = F.steppe_sun.xyz;
     float2 du = lattice_uv(p);
     float known = ground_known(du);
-    float3 n = known > 0.0 ? ground_normal(p, clamp(0.05 * dist, 4.0, 40.0)) : broad_normal(px, n0);
+    float3 n;
+    if (known > 0.0)
+        n = n4.w > 0.0 && dist <= 80.0 ? n4.xyz : ground_normal(p, clamp(0.05 * dist, 4.0, 40.0));
+    else
+        n = broad_normal(px, n0);
     float g = max(-dot(v, n), 0.004);
     float along = f / g; // the pixel's length on the ground
     float fm = f / dist; // footprint per metre: a plant's detail follows its own distance
 
+    Lattice la = lattice_of(false), lb = lattice_of(true);
+
+    // shrubs first: they hide the rest
+    // steppe_sage: where the sagebrush drawn by `shrubs` ends; nearest_plant() fades plant by plant
+    float sage_in = smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
+    float ws = known * (1.0 - smooth01(0.28, PLANT_F, f)) * step(F.steppe_sage.x, dist);
+    float wt = known * (1.0 - smooth01(0.10, 0.22, f));
+    SteppeHit hs;
+    hs.hit = hs.t = 0.0;
+    float sm = min(SHRUB_H / g, 0.96 * dist);
+    if (ws > 0.0)
+    {
+        float3 a = p - v * sm;
+        float2 rise = dist - sm > 4.0 ? rise_at(v, dist - sm) : float2(0.0);
+        // where the ray skims a nearer rise it looks there first; one search, so the pixels of a wave stay together
+        float early = rise.x > 0.0 ? rise.y - rise.x : 0.0;
+        hs = nearest_plant(la, lb, a, v, sm, up, true, fm, uint2(10u, 12u), uint2(30u, 36u), 8u, v * rise.x, early);
+        if (early > 0.0)
+            sm = dist - rise.x; // the hit counts from the rise
+    }
+    bool whole = hs.hit > 0.5 && ws >= 1.0; // the shrub is all the pixel shows
+
+    SteppeHit ht;
+    ht.hit = 0.0;
+    float st = min(TUFT_H / g, 0.96 * dist);
+    if (wt > 0.0 && !whole)
+        ht = nearest_plant(la, lb, p - v * st, v, st, up, false, fm, uint2(8u, 10u), uint2(16u, 20u), 1u);
+
+    SteppeOut o;
+    o.ratio = float3(1.0, 1.0, 1.0);
+    o.n = n0;
+    o.plant = 0.0;
+    o.solid = max(hs.hit * ws, ht.hit * wt);
+    if (!grown && o.solid <= 0.0)
+        return o;
+
     // What a pixel sees of the patches at range: octaves shorter than its length drop out.
     float4 lc = cover_at(du, along);
-    float stand = stands(du, 0x51a7u, along);
-    float pan = pan_share(lc, stand);
-    float shr = shrub_share(lc, stand);
-    shr = saturate(shr * (1.0 + headcount(du, 0x3401u, along, 0.41 * shr + 0.01)));
-    float grs = saturate(tuft_share(lc, stand, 0.0) * (1.0 + 0.6 * headcount(du, 0x3402u, along, 1.5)));
     float damp = lc.y + 0.22 * octave(du, 16u, 0x3301u, along) + 0.28 * octave(du, 18u, 0x3302u, along);
 
     // Reflectance over the ground's mean (terrain's measured albedo): crusted soil or salt,
     // bunchgrass cured to straw or still green where the ground is wet, grey-green sagebrush.
     float green = smoothstep(0.35, 0.95, damp);
-    float3 soil = lerp(float3(1.22, 1.20, 1.22), float3(1.62, 1.70, 1.95), pan);
-    // older, greyer and greener patches of grass, 4 to 35 m
-    float patch = octave(du, 14u, 0x3501u, along) + 0.8 * octave(du, 13u, 0x3502u, along) + 0.7 * octave(du, 12u, 0x3503u, along) + 0.6 * octave(du, 11u, 0x3504u, along);
-    float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
     float3 sage = lerp(float3(0.72, 0.84, 0.99), float3(0.68, 0.81, 0.90), green);
     // salt ground grows pale grey shadscale (an estimate: measured-optics.md has no spectrum of it)
     sage = lerp(sage, float3(0.98, 0.95, 1.05), smoothstep(0.62, 0.74, lc.z));
@@ -474,75 +617,82 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     sage *= 1.0 + 0.16 * octave(du, 17u, 0x3601u, along) + 0.16 * octave(du, 18u, 0x3602u, along)
         + 0.14 * octave(du, 19u, 0x3603u, along) + 0.10 * octave(du, 20u, 0x3604u, along);
 
+    // leaves of what the pixel shows; both kinds only where a shrub is still fading in or out
+    float3 seen = p + up * 0.02; // the point the sun has to reach
+    if (ht.hit > 0.5)
+        seen = p - v * (st - ht.t);
+    float3 shrub_x = p - v * (sm - hs.t);
+    float4 leaf = float4(0.0, 0.0, 0.0, 0.0);
+    if (hs.hit > 0.5 || ht.hit > 0.5)
+    {
+        float3 x = hs.hit > 0.5 ? shrub_x : seen;
+        float3 y = hs.hit > 0.5 ? sprig(x, up) : upright(x, up); // twigs, or upright leaves
+        leaf = leaf_noise(y, fm * length(x));
+    }
+    float3 shrub_r = float3(0.0, 0.0, 0.0), shrub_n = up;
+    if (hs.hit > 0.5)
+    {
+        float4 q = leaf;
+        float lit = smoothstep(-0.35, 0.75, dot(hs.nrm, l)); // the far side shades itself through its leaves
+        float3 kind = lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), hs.tone);
+        shrub_r = sage * kind * lerp(0.56, 1.28, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.66, 1.18, lit) * max(1.0 + 0.62 * q.x, 0.25);
+        // the underside is lit by the ground, not black: no leaf faces below the horizon
+        shrub_n = normalize(hs.nrm - up * min(dot(hs.nrm, up), 0.0) + 0.45 * up + 0.26 * q.yzw);
+    }
+    if (whole)
+    {
+        o.ratio = shrub_r;
+        o.n = shrub_n;
+        o.plant = 1.0;
+        return o;
+    }
+
+    float stand = stands(du, 0x51a7u, along);
+    float pan = pan_share(lc, stand);
+    float shr = shrub_share(lc, stand);
+    shr = saturate(shr * (1.0 + headcount(du, 0x3401u, along, 0.41 * shr + 0.01)));
+    float grs = saturate(tuft_share(lc, stand, 0.0) * (1.0 + 0.6 * headcount(du, 0x3402u, along, 1.5)));
+    float3 soil = lerp(float3(1.22, 1.20, 1.22), float3(1.62, 1.70, 1.95), pan);
+    // older, greyer and greener patches of grass, 4 to 35 m
+    float patch = octave(du, 14u, 0x3501u, along) + 0.8 * octave(du, 13u, 0x3502u, along) + 0.7 * octave(du, 12u, 0x3503u, along) + 0.6 * octave(du, 11u, 0x3504u, along);
+    float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
+
     // projected shares seen along the ray (Boolean canopy, both lattices)
     float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
-    float fs = 1.0 - exp(-shr * (0.35 + 0.45 * cot) * 0.50);
+    float fs = (1.0 - exp(-shr * (0.35 + 0.45 * cot) * 0.50)) * sage_in;
     float ft = 1.0 - exp(-grs * (0.10 + 0.17 * cot) * 8.0);
     float3 toward = normalize(-v - up * dot(-v, up) + up * 2.2);
 
-    Lattice la = lattice_of(false), lb = lattice_of(true);
-
-    // shrubs first: they hide the rest
-    // steppe_sage: where the sagebrush drawn by `shrubs` ends; march() fades plant by plant
-    float ws = known * (1.0 - smooth01(0.28, PLANT_F, f)) * step(F.steppe_sage.x, dist);
-    fs *= smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
-    float wt = known * (1.0 - smooth01(0.10, 0.22, f));
-    SteppeHit hs;
-    hs.hit = 0.0;
-    float sm = min(SHRUB_H / g, 0.96 * dist);
-    if (ws > 0.0)
-    {
-        float3 a = p - v * sm;
-        float2 rise = dist - sm > 4.0 ? rise_at(v, dist - sm) : float2(0.0);
-        if (rise.x > 0.0)
-        {
-            float3 b = v * rise.x;
-            float len = rise.y - rise.x;
-            hs = shrub_on(la, lb, b, v, len, up, fm);
-            if (hs.hit > 0.5)
-                sm = dist - rise.x; // the hit counts from the rise
-        }
-        if (hs.hit < 0.5)
-            hs = shrub_on(la, lb, a, v, sm, up, fm);
-    }
-
     // bunchgrass over soil (straw hue: seven measured cured grasses, measured-optics.md)
-    SteppeOut o;
     o.ratio = lerp(soil * 0.8, straw * 0.98, ft);
     o.n = normalize(lerp(n0, toward, 0.6 * ft));
     o.plant = ft;
-    o.solid = hs.hit * ws;
-    float3 seen = p + up * 0.02; // the point the sun has to reach
-    if (wt > 0.0 && !(hs.hit > 0.5 && ws >= 1.0)) // not where a shrub hides it
+    if (wt > 0.0)
     {
-        float st = min(TUFT_H / g, 0.96 * dist);
-        float3 a = p - v * st;
-        SteppeHit h = march(la, a, v, st, up, false, false, fm, 8u, 16u);
-        h = nearest(h, march(lb, a, v, reach(h, st), up, true, false, fm, 10u, 20u));
         float3 r = soil;
         float3 nn = n0;
-        if (h.hit > 0.5)
+        if (ht.hit > 0.5)
         {
-            seen = a + v * h.t;
-            float4 q = leaf_noise(upright(seen, up), fm * length(seen)); // upright leaves
+            float4 q = leaf;
+            if (hs.hit > 0.5)
+                q = leaf_noise(upright(seen, up), fm * length(seen)); // upright leaves
             // cured, weathered grey-brown and still green tussocks side by side
-            float3 kind = lerp(float3(0.62, 0.70, 0.80), float3(1.08, 1.06, 1.0), smoothstep(0.10, 0.45, h.tone));
-            kind = lerp(kind, float3(0.70, 0.98, 0.72), smoothstep(0.80, 0.95, h.tone) * (0.5 + 0.5 * green));
-            r = straw * kind * lerp(0.50, 1.20, h.rise) * max(1.0 + 0.48 * q.x, 0.3);
-            nn = normalize(h.nrm + 0.6 * up + 0.22 * q.yzw);
+            float3 kind = lerp(float3(0.62, 0.70, 0.80), float3(1.08, 1.06, 1.0), smoothstep(0.10, 0.45, ht.tone));
+            kind = lerp(kind, float3(0.70, 0.98, 0.72), smoothstep(0.80, 0.95, ht.tone) * (0.5 + 0.5 * green));
+            r = straw * kind * lerp(0.50, 1.20, ht.rise) * max(1.0 + 0.48 * q.x, 0.3);
+            nn = normalize(ht.nrm + 0.6 * up + 0.22 * q.yzw);
         }
-        else if (h.t < 0.0)
+        else if (ht.t < 0.0)
         {
             // more tussocks than steps: the mean of what stands there
             r = o.ratio;
             nn = o.n;
         }
         else
-            r = soil * (1.0 - 0.5 * march(la, seen, l, 2.5, up, false, false, 0.0, 8u, 5u).hit);
+            r = soil * (1.0 - 0.5 * nearest_plant(la, lb, seen, l, 2.5, up, false, 0.0, uint2(8u, 10u), uint2(5u, 0u), 1u).hit);
         o.ratio = lerp(o.ratio, r, wt);
         o.n = normalize(lerp(o.n, nn, wt));
-        o.plant = lerp(o.plant, h.hit, wt);
-        o.solid = max(o.solid, h.hit * wt);
+        o.plant = lerp(o.plant, ht.hit, wt);
     }
 
     float3 mean_r = lerp(o.ratio, sage * 1.02, fs);
@@ -559,13 +709,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         float pl = o.plant;
         if (hs.hit > 0.5)
         {
-            float3 x = p - v * (sm - hs.t);
-            float4 q = leaf_noise(sprig(x, up), fm * length(x));
-            float lit = smoothstep(-0.35, 0.75, dot(hs.nrm, l)); // the far side shades itself through its leaves
-            float3 kind = lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), hs.tone);
-            r = sage * kind * lerp(0.56, 1.28, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.66, 1.18, lit) * max(1.0 + 0.62 * q.x, 0.25);
-            // the underside is lit by the ground, not black: no leaf faces below the horizon
-            nn = normalize(hs.nrm - up * min(dot(hs.nrm, up), 0.0) + 0.45 * up + 0.26 * q.yzw);
+            r = shrub_r;
+            nn = shrub_n;
             pl = 1.0;
         }
         else if (hs.t < 0.0)
@@ -577,9 +722,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         }
         else
         {
-            float shade = march(la, seen, l, 5.0, up, false, true, 0.0, 10u, 4u).hit;
-            if (shade < 0.5)
-                shade = march(lb, seen, l, 5.0, up, true, true, 0.0, 12u, 5u).hit;
+            float shade = nearest_plant(la, lb, seen, l, 5.0, up, true, 0.0, uint2(10u, 12u), uint2(4u, 5u), 1u).hit;
             r *= 1.0 - 0.50 * shade;
         }
         mean_r = lerp(mean_r, r, ws);
