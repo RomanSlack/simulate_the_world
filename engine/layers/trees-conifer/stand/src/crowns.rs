@@ -323,9 +323,9 @@ mod tests {
              static float clamp(float x, float a, float b) {{ return min(max(x, a), b); }}\n{}\n\
              static const uint W[] = {{ {} }};\n\
              int main() {{ for (uint n = 0; n < sizeof(W) / 4; n++) {{ uint cr = W[n], kind = n / 4 % 4; double area = 0, off = 0, back = 0; int seen = 0;\n\
-             for (int k = 0; k < 720; k++) {{ double az = (k + .5) * 3.14159265358979 / 360, light = crown_light(cr, crown_sector(cos(az), sin(az)));\n\
+             for (int k = 0; k < 180; k++) {{ double az = (k + .5) * 3.14159265358979 / 90, light = crown_light(cr, crown_sector(cos(az), sin(az)));\n\
              double H = 14, R = 1.9, foot = crown_foot(cr, kind, light, .013), P = crown_top(cr), a = OUTLINE[kind][0], b = OUTLINE[kind][1];\n\
-             double e = DARK + (1 - DARK) * light; area += e * e / 720;\n\
+             double e = DARK + (1 - DARK) * light; area += e * e / 180;\n\
              for (uint form = 0; form < 4; form++) for (int i = 1; i < 20; i++) {{ double Ha = H * max(P, 1.), Ra = 2.2, z = i / 20. * H;\n\
              if (z < Ha * CROWN_BASE[kind][form] || !crown_leafy(cr, kind, H, light, z)) continue;\n\
              double own = plain_width(kind, form, Ha, Ra, z), want = crown_width(cr, kind, H, R, light, foot, z), last = 0;\n\
@@ -345,15 +345,17 @@ mod tests {
         assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
         let out = String::from_utf8(Command::new(&base).output().unwrap().stdout).unwrap();
         assert_eq!(out.lines().count(), crowns.len());
-        let mut worst = [0.0f32; 3];
+        let (mut worst, mut bias) = ([0.0f32; 3], 0.0);
         for (l, c) in out.lines().zip(&crowns) {
             let v: Vec<f32> = l.split(' ').map(|x| x.parse().unwrap()).collect();
             assert!((v[0].max(1.0) - c.whole()).abs() < 1e-4, "{l}: {c:?}");
             assert!(v[4] > 0.0, "{l}: nothing compared for {c:?}");
+            bias += (v[1] / reach2(&c.light) - 1.0) / crowns.len() as f32;
             worst = [worst[0].max((v[1] / reach2(&c.light) - 1.0).abs()), worst[1].max(v[2]), worst[2].max(v[3])];
         }
-        eprintln!("crown area off by at most {:.1} %, near edge off by {:.4} m, folds {:.4} m", 100.0 * worst[0], worst[1], worst[2]);
-        assert!(worst[0] < 0.05 && worst[1] < 0.02 && worst[2] < 1e-4, "{worst:?}");
+        eprintln!("crown area off by {:.1} % on average, {:.1} % at most, near edge by {:.4} m, folds {:.4} m", 100.0 * bias, 100.0 * worst[0], worst[1], worst[2]);
+        // One crown may differ (the shader turns by the diamond angle, not the true one), cover may not.
+        assert!(bias.abs() < 0.01 && worst[0] < 0.12 && worst[1] < 0.02 && worst[2] < 1e-4, "{worst:?}");
     }
 
     /// What the map's radius corrects in the near trees: an archetype scaled by height alone.

@@ -478,8 +478,10 @@ pub fn shaped_crowns() -> bool {
     std::env::var("STW_CROWN_NEIGHBOURS").as_deref() == Ok("1")
 }
 
-/// Words of a map: [`GpuMap::words`].
-pub const MAP_WORDS: usize = MAP_N * MAP_N + (MAP_N / BLOCK) * (MAP_N / BLOCK) + MAP_N * MAP_N / 2;
+/// Entries of [`GpuMap::words`]; the crowns are there only where they are shaped.
+pub const fn map_words(shaped: bool) -> usize {
+    MAP_N * MAP_N + (MAP_N / BLOCK) * (MAP_N / BLOCK) + if shaped { MAP_N * MAP_N / 2 } else { 0 }
+}
 
 /// The map as the stand shader reads it.
 pub struct GpuMap {
@@ -522,12 +524,14 @@ impl NearPlacement {
             let _ = std::fs::write(path, dump(&w));
         }
         let nb = MAP_N / BLOCK;
-        let mut words = vec![[0u32; 2]; MAP_WORDS];
+        let mut words = vec![[0u32; 2]; map_words(self.shaped)];
         let mut tops = vec![f32::MIN; nb * nb];
         for t in &w.trees {
             let c = t.cj as usize * MAP_N + t.ci as usize;
             words[c] = pack(t);
-            words[MAP_N * MAP_N + nb * nb + c / 2][c % 2] = t.crown.pack();
+            if self.shaped {
+                words[MAP_N * MAP_N + nb * nb + c / 2][c % 2] = t.crown.pack();
+            }
             let b = &mut tops[t.cj as usize / BLOCK * nb + t.ci as usize / BLOCK];
             *b = b.max(t.ground + t.height_m + 0.2);
         }
