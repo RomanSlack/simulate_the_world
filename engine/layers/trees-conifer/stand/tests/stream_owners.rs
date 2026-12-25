@@ -98,7 +98,7 @@ fn every_canyon_stream_has_an_owner() {
     assert!(full[3] == 0.0 && full[2] > full[1]);
 }
 
-/// Trees really stand on streams of the loaded field, none of them a giant, and the stand has the
+/// Trees really stand on streams of the loaded field, no tree there a giant, and the stand has the
 /// two streams outside it.
 #[test]
 fn canyon_streams_have_trees() {
@@ -127,6 +127,8 @@ fn canyon_streams_have_trees() {
     let tallest = found.iter().map(|t| t.height_m).fold(0.0, f32::max);
     let over_12 = found.iter().filter(|t| t.height_m > 12.0).count();
     println!("{lat:.5}, {lon:.5}: {} of 4096 cells canyon stream, {} trees within 130 m, {over_12} over 12 m, tallest {tallest:.1} m", count(best), found.len());
-    assert!(found.len() > 20, "{} trees", found.len());
+    // Water birch is planted in no other community; the oaks around do not count.
+    let own = found.iter().filter(|t| t.species == species::WATER_BIRCH).count();
+    assert!(own > 20, "{own} birches");
     assert!(tallest <= 14.0, "a tree of {tallest:.1} m");
 }
