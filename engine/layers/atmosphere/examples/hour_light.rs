@@ -2,7 +2,7 @@
 //! direct and diffuse irradiance, sky luminance and colour, and the light on a slope that
 //! faces away from the Sun, against what the app gives such a slope.
 //!
-//! `hour_light UTC AOD GROUND_ALBEDO [LAT LON HEIGHT_M HEADING]`, UTC as 2026-07-15T14:00.
+//! `hour_light UTC AOD GROUND_ALBEDO [LAT LON HEIGHT_M HEADING VIEW_EL]`, UTC as 2026-07-15T14:00.
 //! Defaults: the vv014 stand. Irradiance is in the engine's Rec.709 W/m2 (ADR 0034).
 
 use stw_atmosphere::AtmosphereParams;
@@ -42,7 +42,7 @@ fn main() {
     let utc = a.first().map_or("2026-07-15T14:00", |s| s.as_str());
     let f: Vec<u32> = utc.split(['-', 'T', ':']).map(|s| s.parse().expect("UTC")).collect();
     let (aod, rho_g) = (num(1, 0.05), num(2, 0.2));
-    let (lat, lon, height, heading) = (num(3, 40.684627), num(4, -111.79797), num(5, 1500.0), num(6, 145.63));
+    let (lat, lon, height, heading, view_el) = (num(3, 40.684627), num(4, -111.79797), num(5, 1500.0), num(6, 145.63), num(7, 8.0));
 
     let sky = SkyState::compute(Tt::from_utc(f[0] as i32, f[1], f[2], f[3], f[4], 0.0), EarthOrientation::from_utc_offsets(37.0, 0.0)).expect("ephemeris");
     let (la, lo) = (lat.to_radians(), lon.to_radians());
@@ -130,14 +130,14 @@ fn main() {
         }
     }
 
-    println!("\nAir in front of a shaded 35 degree slope (rho .05 .06 .035, a conifer and oak stand; and .25 rock), view 8 deg up; sky just above at 12 deg.");
+    println!("\nAir in front of a shaded 35 degree slope (rho .05 .06 .035, a conifer and oak stand; and .25 rock), view {view_el} deg up; sky at 12 deg.");
     let n = dir(55.0, az + 180.0);
     let e = irr(n);
     let e_b = e_g.map(|v| v * rho_g * 0.5 * (1.0 - n[2]));
-    for (hn, h) in [("vv014 heading", heading), ("vv001 heading 69.6", 69.55), ("olympus-air 95", 95.0)] {
+    for (hn, h) in [("given heading", heading), ("vv001 heading 69.6", 69.55), ("olympus-air 95", 95.0)] {
         let sky_l = l_sky(12.0, h);
-        for km in [1.0, 3.0, 5.0, 10.0, 15.0] {
-            let (air, t) = aerial_perspective(&m, &luts, pos, dir(8.0, h), sun, km * 1e3, 200);
+        for km in [0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 15.0] {
+            let (air, t) = aerial_perspective(&m, &luts, pos, dir(view_el, h), sun, km * 1e3, 200);
             let air = scaled(air);
             let y = rec709_to_photometric;
             let on = |rho: Rgb| [0, 1, 2].map(|c| rho[c] / PI * (e[c] + e_b[c]) * t[c] + air[c]);
