@@ -1190,9 +1190,12 @@ impl Engine {
         };
         // What the resolve shows without reading materials, the shrubs or the stand.
         let hiders: Vec<_> = [trees.as_ref().map(|_| stw_trees_broadleaf::pass::SURFACE), grass.as_ref().map(|_| stw_grass::GRASS_SURFACE)].into_iter().flatten().collect();
+        let stand = forest_field.as_ref().map(|_| stw_geology::STAND_SURFACE);
         // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
+            let rock = matches!(rock_field, Some(Ok(_))).then_some(stw_geology::ROCK);
+            let hiders: Vec<_> = hiders.iter().copied().chain(stand).chain(rock).collect();
             let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt, &hiders);
             if grass.is_some() {
                 m.steppe_near.set((30.0, 60.0));
@@ -1212,7 +1215,8 @@ impl Engine {
             let dir = stw_geology::RockField::default_dir();
             match field {
                 Ok(field) => {
-                    let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
+                    let hiders: Vec<_> = hiders.iter().copied().chain(stand).collect();
+                    let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field, &hiders);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
                     graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology.material");
                     if std::env::var_os("STW_RUNOFF").is_some() { runoff_field = Some(field); }
@@ -2165,6 +2169,7 @@ impl Engine {
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         let tm = Instant::now();
         if let Some(m) = &self.materials {
+            m.rock_colours.set(self.geology.as_ref().map_or(0, |g| g.rock_colours()));
             info.pvt = m.set_frame(gpu, &cam, sun, self.materials_lod.take());
         }
         if let Some(g) = &self.geology {

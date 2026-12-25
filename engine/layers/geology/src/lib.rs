@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use stw_core_coords::{CameraState, view_proj_rte_f64};
-use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
+use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, Resources, vis::VIS_DEPTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 /// The qz_niche test kernel (`shaders/niche_check.slang`, entry `niche_check_main`).
@@ -34,6 +34,10 @@ pub const MATERIAL_PASS: &str = "geology.rock_material";
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// Sampled copy of terrain.color: alpha is what a loose stone's face has been through (ADR 0112).
 const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
+/// Surfaces that can hide the rock (the `hiders` of [`Geology::new`]).
+pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
+pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
+pub const STAND_SURFACE: ResourceId = ResourceId::Shared("trees_conifer.stand");
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
 /// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
 /// w 1 where the field has data.
@@ -418,6 +422,12 @@ pub fn cube_key_f64(x: glam::DVec3) -> (u32, f64, f64) {
 }
 
 struct Shared {
+    reads_rock: &'static [ResourceId],
+    reads_mat: &'static [ResourceId],
+    /// 1 x 1 zeros for a hider that is not in the graph.
+    stand_in: wgpu::TextureView,
+    /// `RockFrame::mat_on` w.
+    skips: u32,
     pipe: wgpu::ComputePipeline,
     pipe_mat: wgpu::ComputePipeline,
     frame: wgpu::Buffer,
@@ -450,8 +460,10 @@ fn buffer_init(gpu: &GpuContext, label: &str, data: &[u8], usage: wgpu::BufferUs
 }
 
 impl Geology {
-    /// Uploads `field`, imports `geology.rock` and registers the pass.
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &RockField) -> Self {
+    /// Uploads `field`, imports `geology.rock` and registers the pass. `hiders`: which of
+    /// [`TREES_SURFACE`], [`GRASS_SURFACE`] and [`STAND_SURFACE`] are in the graph (no rock is
+    /// worked out where they hide it).
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &RockField, hiders: &[ResourceId]) -> Self {
         use wgpu::BufferUsages as B;
         let module = gpu.shader_module("geology", SPIRV);
         let pipe = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -477,7 +489,28 @@ impl Geology {
         let masks = nonempty(&field.masks);
         let cover_base = nonempty(&field.cover_base);
         let cover = nonempty(&field.cover);
+        let reads = |own: &[ResourceId], hiders: &[ResourceId]| -> &'static [ResourceId] { [own, hiders].concat().leak() }; // once per engine
+        let near: Vec<_> = hiders.iter().copied().filter(|h| *h != STAND_SURFACE).collect();
+        let ends = field.end_members.iter().enumerate().skip(1).filter(|(_, e)| e[3] >= 0.5).fold(0, |m, (k, _)| m | 1u32 << k);
+        let cheap = std::env::var("STW_ROCK_CHEAP").as_deref() != Ok("0");
         let shared = Rc::new(Shared {
+            reads_rock: reads(&[VIS_DEPTH, TERRAIN_NORMAL], &near),
+            reads_mat: reads(&[VIS_DEPTH, ROCK, TERRAIN_NORMAL, SURFACE], hiders),
+            stand_in: gpu
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("geology.stand_in"),
+                    size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .create_view(&Default::default()),
+            skips: ends | (cheap as u32) << 31,
             pipe,
             pipe_mat,
             frame: buffer_init(gpu, "geology.frame", &[0u8; std::mem::size_of::<RockFrame>()], B::UNIFORM),
@@ -527,6 +560,11 @@ impl Geology {
         Geology { shared, end_members: field.end_members, flat: std::env::var_os("STW_ROCK_FLAT").is_some(), material: true }
     }
 
+    /// Sum of 1 << lithology with a rock colour, for `Materials::rock_colours`; 0 with STW_ROCK_CHEAP=0.
+    pub fn rock_colours(&self) -> u32 {
+        if self.material && self.shared.skips >> 31 != 0 { self.shared.skips & 0x7fff_ffff } else { 0 }
+    }
+
     /// Writes this frame's inputs. Call before `run_frame`.
     pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, sun: [f32; 3], sun_w: [f32; 3], sky_w: [f32; 3]) {
         let vp = view_proj_rte_f64(cam);
@@ -571,7 +609,7 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        f.mat_on = [self.material as u32, off, kind, 0];
+        f.mat_on = [self.material as u32, off, kind, self.shared.skips];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
@@ -595,9 +633,15 @@ fn b(binding: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: buf.as_entire_binding() }
 }
 
+/// A surface that can hide the rock, or zeros (nothing hidden) when it is not in the graph.
+fn hider<'a>(binding: u32, sh: &'a Shared, reads: &[ResourceId], id: ResourceId, r: &'a Resources) -> wgpu::BindGroupEntry<'a> {
+    let view = if reads.contains(&id) { r.view(id) } else { &sh.stand_in };
+    wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) }
+}
+
 impl Pass for RockPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL], writes: &[ROCK], max_dispatches: 1 }
+        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: self.shared.reads_rock, writes: &[ROCK], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -620,6 +664,8 @@ impl Pass for RockPass {
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     b(13, &sh.cover_base),
                     b(14, &sh.cover),
+                    hider(16, sh, sh.reads_rock, TREES_SURFACE, r),
+                    hider(17, sh, sh.reads_rock, GRASS_SURFACE, r),
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -638,7 +684,7 @@ struct MaterialPass {
 
 impl Pass for MaterialPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL, SURFACE], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
+        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: self.shared.reads_mat, writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -658,6 +704,9 @@ impl Pass for MaterialPass {
                     b(11, &sh.qz_seeds),
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
+                    hider(16, sh, sh.reads_mat, TREES_SURFACE, r),
+                    hider(17, sh, sh.reads_mat, GRASS_SURFACE, r),
+                    hider(18, sh, sh.reads_mat, STAND_SURFACE, r),
                 ],
             });
             self.bind = Some((ctx.generation, bg));

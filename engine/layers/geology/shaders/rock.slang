@@ -51,7 +51,7 @@ struct RockFrame
     float4 up0;             // vertical at the anchor (streaks run along it)
     float4 anchor_rel;      // camera - anchor (m, ECEF axes)
     int4 anchor_q;          // anchor in 2^-8 m units
-    uint4 mat_on;           // x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*)
+    uint4 mat_on;           // x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*); w: 1 << lithology where the resolve has a rock colour, bit 31: skip hidden work (STW_ROCK_CHEAP)
     float4 sun;             // sun direction (ECEF)
     float4 sun_w;           // terrain's sun weight, w luminance
     float4 sky_w;           // terrain's sky weight, w luminance
@@ -82,6 +82,9 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(13, 0)]] StructuredBuffer<uint> rock_cover_base; // per page slot: first word of its lidar cover page, or NO_SLOT
 [[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 1024 words per page: u8 code of cell k at byte k & 3 of word k >> 2; 0 not measured, else 1 + 254 tree cover
 [[vk::binding(15, 0)]] Texture2D<float4> surface_ldr;     // terrain.color's copy; alpha on a stone: its face's past (ADR 0112)
+[[vk::binding(16, 0)]] Texture2D<float4> trees_surface;   // trees_broadleaf.surface: a at least 1 where a near tree is drawn
+[[vk::binding(17, 0)]] Texture2D<float4> grass_surface;   // grass.surface: r the blades' share of the pixel
+[[vk::binding(18, 0)]] Texture2D<float4> stand_surface;   // trees_conifer.stand: a -4 a mapped tree, else -1 - share it hides
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
@@ -303,6 +306,15 @@ float3 depth_normal(int2 px, float3 p)
     return dot(n, p) > 0.0 ? -n : n;
 }
 
+bool cheap() { return (F.mat_on.w >> 31u) != 0u; }
+
+// The resolve shows a near tree, or a blade that fills the pixel, without reading any rock.
+bool covered(int2 px, out float blade)
+{
+    blade = grass_surface.Load(int3(px, 0)).r;
+    return blade >= 1.0 || (blade < 0.5 && trees_surface.Load(int3(px, 0)).a >= 1.0);
+}
+
 // S2 quadratic uv -> st (planet-shape cube.rs `quadratic_uv_to_st`).
 float uv_to_st(float u)
 {
@@ -395,6 +407,7 @@ struct Cell
     float f;      // bilinear between cell centres
     uint lith;
     uint mask;    // first word of the containing cell's mask, or NO_SLOT
+    float own;    // the containing cell's f: its mask's mean, rounded to 1/255
 };
 
 // Bilinear f between the four cell centres around finest (i, j) at `level` (missing cells
@@ -408,6 +421,7 @@ Cell sample_level(uint level, uint face, uint2 ij)
     c.f = 0.0;
     c.lith = 0u;
     c.mask = NO_SLOT;
+    c.own = 0.0;
     uint sh = 32u - level;
     int2 ci = int2(ij >> sh);
     float2 fr = float2((ij >> (sh - 8u)) & 255u) / 256.0; // position inside the cell
@@ -428,6 +442,7 @@ Cell sample_level(uint level, uint face, uint2 ij)
     float on_rock = 0.0;
     uint lith[4];
     float share[4];
+    bool mixed = false;
     [unroll] for (uint k = 0u; k < 4u; k++)
     {
         int2 q = b + int2(int(k & 1u), int(k >> 1u));
@@ -442,9 +457,14 @@ Cell sample_level(uint level, uint face, uint2 ij)
             lith[k] = (wd >> 24u) & 15u;
             share[k] = w;
             on_rock += (wd >> 31u) != 0u ? w : 0.0;
+            mixed = mixed || ((wd ^ wc) & 0x8F000000u) != 0u;
         }
     }
     c.f = acc / max(wsum, 1e-6);
+    c.own = float(wc & 255u) / 255.0;
+    // four equal cells: the noise (at most 0.44) cannot outvote them
+    if (!mixed && cheap())
+        return c;
     float ragged = 0.30 * value_noise(uint3(face, ij), level) + 0.14 * value_noise(uint3(face, ij), level + 2u);
     float best = 0.0;
     uint id = c.lith & 15u;
@@ -518,6 +538,17 @@ float margin(uint m, uint2 q)
 float mask_box(uint m, float2 pos, uint k)
 {
     uint size = 1u << k;
+    if (k < 4u && cheap())
+    {
+        // an aligned box of up to 8 columns lies in one of the row's two words
+        uint2 at = (min(uint2(pos), uint2(15u, 15u)) >> k) << k;
+        uint bits = (0x88888888u >> (32u - 4u * size)) << (4u * (at.x & 7u));
+        uint word = m + at.y * 2u + (at.x >> 3u);
+        uint c = 0u;
+        for (uint r = 0u; r < size; r++)
+            c += countbits(rock_masks[word + 2u * r] & bits);
+        return float(c) / float(size * size);
+    }
     uint2 lo = (min(uint2(pos), uint2(15u, 15u)) >> k) << k;
     // sign bits (bit 3 of each nibble) of the box's columns in the row's two words
     uint sm[2];
@@ -590,8 +621,18 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
 {
     // Most soil lies within 15 degrees of the threshold, so a wide spread between blocks bares far
     // more soil than it buries rock: these constants keep the masks' mean share (cover_share.py).
-    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * edge_noise(key) - 2.0;
-    if (abs(v) > 26.0)
+    float w2 = qz_w(2.0, fp), w05 = qz_w(0.5, fp);
+    float soft = 5.4 * (1.0 - w2) + 2.4 * (1.0 - w05) + 1.0; // what the unresolved blocks blur
+    // From here the blocks take at most 7.8 w2 + 5.1 w05 off v and add 4.8 w2 + 2.7 w05: past
+    // these bounds the pixel is all rock, or has neither rock nor stones (they end at -9).
+    bool skip = cheap();
+    float full = skip ? soft + 7.8 * w2 + 5.1 * w05 : 26.0;
+    float none = skip ? -(max(soft, 9.0) + 4.8 * w2 + 2.7 * w05) : -26.0;
+    if (skip && (v > full + 11.0 || v < none - 7.0)) // the noises: -11 to 7
+        return v > 0.0 ? 1.0 : 0.0;
+    float patches = value_noise(key, 20u);
+    v += 4.0 * patches + NOISE_AMP * edge_noise(key) - 2.0;
+    if (v > full || v < none)
         return v > 0.0 ? 1.0 : 0.0;
     float3x3 N = block_frame();
     LatticePoint3 q;
@@ -599,12 +640,12 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     float3 fl = floor(u);
     q.p = F.cam_j.xyz + int3(fl);
     q.sub = u - fl;
-    float w2 = qz_w(2.0, fp), w05 = qz_w(0.5, fp);
-    float soft = 5.4 * (1.0 - w2) + 2.4 * (1.0 - w05) + 1.0; // what the unresolved blocks blur
     if (w2 > 0.0)
     {
         RfCell c = rf_cell(q, 0.0, uint3(9u), 0x51u, 0.64, N, n);
         v += w2 * (9.6 * rf_u(c.h.x) - 4.8 - 3.0 * exp(-c.d * 5.0));
+        if (skip && (v > soft + 5.1 * w05 || v < -max(soft, 9.0) - 2.7 * w05))
+            return v > 0.0 ? 1.0 : 0.0;
     }
     if (w05 > 0.0)
     {
@@ -612,8 +653,10 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
         v += w05 * (5.4 * rf_u(c.h.x) - 2.7 - 2.4 * exp(-c.d * 18.0));
     }
     float cover = smoothstep(-soft, soft, v);
+    if (skip && (cover >= 1.0 || v < -max(soft, 9.0)))
+        return cover;
     // loose stones, 0.1 to 0.25 m
-    float share = 0.42 * smoothstep(-9.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
+    float share = 0.42 * smoothstep(-9.0, -1.0, v) * saturate(0.6 + 1.1 * patches + 1.1 * value_noise(key, 22u));
     float w02 = qz_w(0.25, fp);
     float stones = share * 0.7;
     if (w02 > 0.0 && share > 0.0)
@@ -628,12 +671,14 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
 // Cover at footprint level l = log2(footprint / sub-cell) in [1, 4]: near is the outcrop cover
 // below two sub-cells, blended into the box mean of k = 2 up to four, then box means between
 // k and k + 1.
-float mask_cover(uint m, float2 pos, float l, float near)
+// own: the whole cell's share (the box of k = 4), without counting its 16 rows.
+float mask_cover(uint m, float2 pos, float l, float near, float own)
 {
     uint k = uint(clamp(floor(l), 1.0, 3.0));
     float t = saturate(l - float(k));
     float c0 = k == 1u ? near : mask_box(m, pos, k);
-    return lerp(c0, mask_box(m, pos, k + 1u), t);
+    float c1 = k == 3u && cheap() ? own : mask_box(m, pos, k + 1u);
+    return lerp(c0, c1, t);
 }
 
 [shader("compute")]
@@ -644,7 +689,8 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     if (px.x >= F.dims.x || px.y >= F.dims.y)
         return;
     float d = vis_depth.Load(int3(int2(px), 0));
-    if (d <= 0.0)
+    float blade = 0.0;
+    if (d <= 0.0 || (cheap() && covered(int2(px), blade)))
     {
         out_rock.Store(px, float4(0.0, 0.0, 0.0, 0.0));
         return;
@@ -711,7 +757,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
             int2 ci = int2(key.yz >> sh);
             own = l < 2.0 ? outcrop_cover(mask_margin(c.mask, key.x, ci, pos) + 24.0 * wall, p, nu, fp, key) : 0.0;
-            if (l > 1.0) own = mask_cover(c.mask, pos, l, own);
+            if (l > 1.0) own = mask_cover(c.mask, pos, l, own, c.own);
             own = max(own, wall * saturate(l - 1.0));
         }
         m = lerp(own, far, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
@@ -745,7 +791,16 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     // those pixels are not stored at all (about a third of the pass's cost at vv014).
     if (rk.w <= 0.0 || rk.y <= 0.0)
         return;
-    if (F.mat_on.x == 0u || rk.x <= 0.0 || (lith != 2u && F.mat_on.z != 2u)) // the old material: quartzite only
+    bool off = F.mat_on.x == 0u || rk.x <= 0.0 || (lith != 2u && F.mat_on.z != 2u); // the old material: quartzite only
+    if (!off && cheap())
+    {
+        // Nobody sees it: no rock colour for this lithology (rock_unmix), a mapped tree in front,
+        // or crowns over at least 98 % of the rock.
+        float blade = 0.0;
+        off = ((F.mat_on.w >> lith) & 1u) == 0u || covered(int2(px), blade);
+        off = off || (blade <= 0.0 && stand_surface.Load(int3(int2(px), 0)).a <= -1.98);
+    }
+    if (off)
     {
         out_rock_albedo.Store(px, float4(1.0, 1.0, 1.0, 0.0));
         return;

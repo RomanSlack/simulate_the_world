@@ -23,7 +23,7 @@ struct MatFrame
     int4 cam;               // xyz: camera lattice point (units of 2^-8 m), w: octave count
     float4 cam_sub;         // xyz: camera sub-unit offset [0, 1), w: pixel angle (rad)
     float4 lod;             // xyz: LOD camera minus camera (m), w: 1 = read terrain_micro
-    float4 relief;          // x, y: relief fade-out ratio (cell / footprint) start, end; z: base roughness; w: debug bits (1 no relief, 2 no albedo)
+    float4 relief;          // x, y: relief fade-out ratio (cell / footprint) start, end; z: base roughness; w: debug bits (1 no relief, 2 no albedo, 4 loop from the finest octave)
     uint4 dims;             // x, y: size; z: w of octave 0; w: mode
     // PVT (mode 1): plane of the cache region and the camera's place on it
     float4 east;            // xyz: plane east (ECEF), w: finest texel size t0 (m)
@@ -41,7 +41,7 @@ struct MatFrame
     float4 steppe_up;       // xyz: up at the camera, w: distance where the steppe starts (m)
     float4 steppe_sun;      // xyz: direction to the sun, w: distance where it is complete
         float4 steppe_cover;    // xy: camera in land-cover texels, zw: 1 / size (0: no map)
-    float4 steppe_sage;     // xy: distances over which sagebrush fades in (m)
+    float4 steppe_sage;     // xy: distances over which sagebrush fades in (m), z: sum of 1 << lithology with a rock colour (0: no geology)
 };
 
 struct Oct
@@ -49,7 +49,7 @@ struct Oct
     float4 amp;  // x: albedo amplitude, y: warm amplitude, z: relief height per cell size, w: relief slope rms
     uint4 sa;    // albedo stream seed (xyz), w: octave w
     uint4 oa;    // albedo stream lattice offset (xyz)
-    uint4 sr;    // relief stream seed (xyz)
+    uint4 sr;    // relief stream seed (xyz), w: float bits of the slope variance of the octaves up to this one
     uint4 orl;   // relief stream lattice offset (xyz)
 };
 
@@ -77,6 +77,8 @@ struct Oct
 [[vk::binding(19, 0)]] Texture2D<float4> ground_color;       // terrain's own shade
 [[vk::binding(21, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
 [[vk::binding(22, 0)]] Texture2D<float4> grass_surface; // grass.surface: r the blades' share of the pixel
+[[vk::binding(23, 0)]] Texture2D<float4> rock_cover;    // geology.rock: x the rock's share of the pixel, y the cell's, z lithology and class, w 0 no data
+[[vk::binding(24, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: a below -1 where crowns or their shade lie on the rock
 [[vk::binding(20, 0)]] Texture2D<float4> surface_color;      // the same under the grass canopy
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
@@ -103,6 +105,12 @@ struct MatSample
     float rough;   // roughness: base plus the omitted octaves' slope variance
 };
 
+// The first octave wider than 2 footprints (2^w > 512 f, exact from the float's exponent).
+uint first_octave(float f)
+{
+    return uint(clamp(int(asuint(f * 512.0) >> 23u) - 126 - int(F.dims.z), 0, F.cam.w));
+}
+
 // The material function at lattice point q with footprint f (m). Octaves whose cell is
 // under 2 footprints are dropped (weight smoothstep(2, 4, cell / f)); relief only from
 // octaves under relief.y footprints (the terrain mesh carries the coarser relief).
@@ -117,30 +125,33 @@ MatSample mat_eval(LatticePoint3 q, float f, float albedo_from, float albedo_to,
     float sig2 = 0.0;
     float omit2 = 0.0;
     uint n = uint(F.cam.w);
-    uint w0 = F.dims.z;
-    for (uint k = 0u; k < n; k++)
+    uint dbg = uint(F.relief.w);
+    // The finer octaves have weight 0 and only their slope variance counts.
+    uint k0 = (dbg & 4u) != 0u ? 0u : first_octave(f);
+    if (k0 > 0u)
+        omit2 = asfloat(octs[k0 - 1u].sr.w);
+    for (uint k = k0; k < n; k++)
     {
-        Oct o = octs[k];
-        uint w = o.sa.w;
+        float4 amp = octs[k].amp;
+        uint w = F.dims.z + k;
         float cell = float(1u << w) * (1.0 / 256.0);
         float r = cell / f;
         float wt = smooth01(2.0, 4.0, r);
-        uint dbg = uint(F.relief.w);
         float wr = (relief_on && (dbg & 1u) == 0u) ? wt * (1.0 - smooth01(F.relief.x, F.relief.y, r)) : 0.0;
         bool alb = (dbg & 2u) == 0u && wt > 0.0 && (albedo_from <= 0.0 || cell >= albedo_from) && (albedo_to <= 0.0 || cell < albedo_to);
-        omit2 += (1.0 - wt) * (1.0 - wt) * o.amp.w * o.amp.w;
+        omit2 += (1.0 - wt) * (1.0 - wt) * amp.w * amp.w;
         if (alb)
         {
-            float v = gnoise3(q, w, oseed(o.sa, o.oa)).x;
-            lum += wt * o.amp.x * v;
-            warm += wt * o.amp.y * v;
+            float v = gnoise3(q, w, oseed(octs[k].sa, octs[k].oa)).x;
+            lum += wt * amp.x * v;
+            warm += wt * amp.y * v;
         }
         if (wr > 0.0)
         {
-            float4 g = gnoise3(q, w, oseed(o.sr, o.orl));
-            float hamp = o.amp.z * cell;   // height amplitude (m)
+            float4 g = gnoise3(q, w, oseed(octs[k].sr, octs[k].orl));
+            float hamp = amp.z * cell;   // height amplitude (m)
             s += (wr * hamp * 256.0) * g.yzw;   // d/d(unit) -> d/d(m)
-            sig2 += wr * wr * o.amp.w * o.amp.w;
+            sig2 += wr * wr * amp.w * amp.w;
         }
     }
     m.ratio = float3(1.0, 1.0, 1.0) * (1.0 + lum) + WARM * warm;
@@ -179,6 +190,17 @@ float3 depth_normal(int2 px, float3 p)
     float l = length(n);
     n = l > 0.0 ? n / l : -normalize(p);
     return dot(n, p) > 0.0 ? -n : n;
+}
+
+// Where rock fills the pixel the resolve takes its colour and normal from geology's rock material:
+// of this pass only the roughness shows. Not under a stand on rock, whose crowns take the detail.
+bool all_rock(int2 px)
+{
+    float4 rk = rock_cover.Load(int3(px, 0));
+    uint code = uint(rk.z * 255.0 + 0.5);
+    if (rk.x < 1.0 || rk.y <= 0.0 || rk.w <= 0.0 || ((uint(F.steppe_sage.z) >> (code & 15u)) & 1u) == 0u)
+        return false;
+    return (code & 128u) == 0u || stand_surface.Load(int3(px, 0)).a >= -1.0;
 }
 
 LatticePoint3 lattice_at(float3 p)
@@ -266,7 +288,9 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     float d = vis_depth.Load(int3(int2(px), 0));
     // The resolve shows a near tree, or a blade that fills the pixel, without reading this pass.
     float blade = grass_surface.Load(int3(int2(px), 0)).r;
-    if (d <= 0.0 || blade >= 1.0 || (blade < 0.5 && trees_surface.Load(int3(int2(px), 0)).a >= 1.0))
+    // So does a mapped conifer (ADR 0090), at the end of the resolve.
+    bool conifer = F.steppe_sage.z > 0.0 && blade <= 0.0 && stand_surface.Load(int3(int2(px), 0)).a < -3.5;
+    if (d <= 0.0 || conifer || blade >= 1.0 || (blade < 0.5 && trees_surface.Load(int3(int2(px), 0)).a >= 1.0))
     {
         out_albedo.Store(px, float4(1.0, 1.0, 1.0, 1.0));
         out_normal.Store(px, float4(0.0, 0.0, 0.0, 0.0));
@@ -298,6 +322,20 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     float f = length(pl) * F.cam_sub.w / max(cosi, 0.25);
 
     MatSample m;
+    if (F.steppe_sage.z > 0.0 && F.lod.w < 0.5 && all_rock(int2(px)))
+    {
+        // mat_eval's roughness: at most one octave (cells of 2 to 4 footprints) is partly gone
+        uint k = first_octave(f);
+        float omit2 = k > 0u ? asfloat(octs[k - 1u].sr.w) : 0.0;
+        if (k < uint(F.cam.w))
+        {
+            float gone = (1.0 - smooth01(2.0, 4.0, float(1u << (F.dims.z + k)) * (1.0 / 256.0) / f)) * octs[k].amp.w;
+            omit2 += gone * gone;
+        }
+        out_albedo.Store(px, float4(1.0, 1.0, 1.0, sqrt(F.relief.z * F.relief.z + omit2)));
+        out_normal.Store(px, float4(n, 1.0));
+        return;
+    }
     if (F.dims.w == MODE_PVT)
     {
         // Albedo from the cache (2D, trilinear between the two levels around the footprint);

@@ -161,15 +161,19 @@ impl Material {
 
     /// GPU octave table (`Oct` in the shader).
     pub fn gpu_octaves(&self) -> Vec<GpuOct> {
+        let mut below = 0.0f32;
         self.octaves
             .iter()
             .zip(self.seeds_a.iter().zip(&self.seeds_r))
-            .map(|(o, (sa, sr))| GpuOct {
+            .map(|(o, (sa, sr))| {
+                below += o.slope_rms * o.slope_rms;
+                GpuOct {
                 amp: [o.albedo_std / self.noise_std, o.warm_std / self.noise_std, o.slope_rms / self.grad_rms_t, o.slope_rms],
                 sa: [sa.s[0], sa.s[1], sa.s[2], o.w],
                 oa: [sa.off.0[0], sa.off.0[1], sa.off.0[2], 0],
-                sr: [sr.s[0], sr.s[1], sr.s[2], 0],
+                sr: [sr.s[0], sr.s[1], sr.s[2], below.to_bits()],
                 orl: [sr.off.0[0], sr.off.0[1], sr.off.0[2], 0],
+                }
             })
             .collect()
     }
@@ -757,6 +761,9 @@ pub struct Materials {
     pub steppe_near: Cell<(f32, f32)>,
     /// Distances (m) over which the steppe's sagebrush fades in: past the ones `shrubs` draws.
     pub sage_near: Cell<(f32, f32)>,
+    /// Sum of 1 << lithology that has a rock colour in the resolve (geology's `rock_colours`): there
+    /// a pixel of rock alone needs no detail. 0: every pixel is worked out.
+    pub rock_colours: Cell<u32>,
     cover: Option<stw_ecology::landcover::LandCover>,
     ground: RefCell<Option<GroundGrid>>,
 }
@@ -783,7 +790,8 @@ impl Materials {
     /// Imports `materials.albedo` and `materials.normal` (and the atlas in PVT mode) and
     /// registers the passes. `micro`: `terrain_micro.surface` and `.material` exist in
     /// the graph and are read (detail is then evaluated on the grains). `hiders`: which of
-    /// [`TREES_SURFACE`] and [`GRASS_SURFACE`] are in the graph (the pixels they cover are skipped).
+    /// [`TREES_SURFACE`], [`GRASS_SURFACE`], [`STAND_SURFACE`] and [`ROCK_COVER`] are in the graph (the
+    /// pixels they cover are skipped).
     #[allow(clippy::too_many_arguments)]
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, micro: bool, mode: Mode, cfg: PvtConfig, hiders: &[ResourceId]) -> Self {
         let mut reads = vec![VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR];
@@ -863,7 +871,7 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
-        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover, ground: RefCell::new(None) }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), rock_colours: Cell::new(0), cover, ground: RefCell::new(None) }
     }
 
     /// Gives the steppe terrain's heights, so plants stand on the ground every pixel agrees on.
@@ -884,12 +892,12 @@ impl Materials {
         f.cam = [ip[0], ip[1], ip[2], self.material.octaves.len() as i32];
         f.cam_sub = [sub[0] as f32, sub[1] as f32, sub[2] as f32, pix as f32];
         f.lod = [lod.x as f32, lod.y as f32, lod.z as f32, self.shared.micro as u32 as f32];
-        // STW_MAT_DEBUG: 1 no relief, 2 no albedo (cost split; spike only)
+        // STW_MAT_DEBUG: 1 no relief, 2 no albedo, 4 loop from the finest octave (cost split; spike only)
         let dbg = std::env::var("STW_MAT_DEBUG").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
         f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
         steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_ref());
-        f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
+        f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, self.rock_colours.get() as f32, 0.0];
         if let Some(g) = &*self.ground.borrow() {
             let (lat, lon, h) = ecef_to_geodetic(cam.pos);
             let face = f.steppe_ij[2] as u8;
@@ -1109,6 +1117,8 @@ const TERRAIN_COLOR: ResourceId = ResourceId::Shared("terrain.color");
 const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
+pub const STAND_SURFACE: ResourceId = ResourceId::Shared("trees_conifer.stand");
+pub const ROCK_COVER: ResourceId = ResourceId::Shared("geology.rock");
 
 struct DetailPass {
     shared: Rc<Shared>,
@@ -1151,6 +1161,8 @@ impl Pass for DetailPass {
                 tv(20, r.view(SURFACE_LDR)),
                 tv(21, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.stand_in }), // zeros: no trees
                 tv(22, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.stand_in }),
+                tv(23, if sh.reads.contains(&ROCK_COVER) { r.view(ROCK_COVER) } else { &sh.stand_in }),
+                tv(24, if sh.reads.contains(&STAND_SURFACE) { r.view(STAND_SURFACE) } else { &sh.stand_in }),
             ];
             // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);
