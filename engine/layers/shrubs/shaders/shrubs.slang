@@ -213,7 +213,6 @@ Cov cover_at(uint3 key)
 // box elder about 9 m in the drainages, UNVERIFIED from the CHM's distribution).
 static const float4 H_CLASS = float4(1.3, 2.5, 4.5, 9.0);
 
-
 // CPU twin: `lattice_m`, `crown_radius_cells` in src/lib.rs.
 float crown_radius_cells(float c_in)
 {
@@ -324,7 +323,6 @@ float3 wind_shear(float3 x, float3 n)
     float3 air = F.wind_field[0].xyz * gust.x + F.wind_field[1].xyz * gust.y;
     return (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
 }
-
 
 // First crown along the ray x + d t, t <= 0 (d points down into the ground plane through x).
 // (P, sub) is the lattice position of p0; the crowns stand on the plane through p0 with normal n.

@@ -93,7 +93,6 @@ pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
 pub const OPEN_Y_MAX: f32 = 0.105;
 pub const OPEN_STRAW: f32 = 0.55;
 
-
 /// Share of the foothill grass that is cured on a day of the year: green-up in March and April,
 /// curing from late May to early July (cheatgrass and bunchgrass, UNVERIFIED dates).
 pub fn grass_cured(day: u32) -> f32 {
