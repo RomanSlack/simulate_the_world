@@ -1239,3 +1239,29 @@ pub fn load_field() -> Result<CommunityField, String> {
     }
     Ok(f)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Closed brush takes most tufts, patchy brush none (its openings are finer than a texel), and
+    /// only the near window changes: the far shares colour slopes the brush covers itself.
+    #[test]
+    fn closed_brush_thins_the_near_window_only() {
+        let (lat, lon) = (40.6773f64.to_radians(), (-111.7738f64).to_radians());
+        let (key, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32);
+        for (canopy, thin) in [(0.0f32, 0u8), (0.6, 0), (0.95, 224)] {
+            let eco = [0, 1].map(|_| vec![[0u8; 4]; (2 * ECO * ECO) as usize]);
+            let mut d = AnchorData { face: key.face, i0: key.i as u64, j0: key.j as u64, h_ref: 1735.0, heights: vec![], eco, wet: vec![], far: vec![] };
+            let shade: ShadeFn = Arc::new(move |p| {
+                assert!((stw_planet_shape::ecef_to_geodetic(p).2 - 1735.0).abs() < 0.01);
+                canopy
+            });
+            brush_shade(&shade, &mut d);
+            let at = |x: u32, y: u32| d.eco[0][(ECO * ECO + y * ECO + x) as usize];
+            assert_eq!(at(ECO / 2, ECO / 2), [0, thin, 0, 0]);
+            assert_eq!(at(2, 2), [0; 4]);
+            assert!(d.eco[1].iter().all(|t| *t == [0; 4]) && d.eco[0][..(ECO * ECO) as usize].iter().all(|t| *t == [0; 4]));
+        }
+    }
+}

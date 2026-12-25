@@ -13,8 +13,8 @@ pose() {
     under)  echo "under:40.67731,-111.77376,100,2:1.65:65" ;;    # inside the thicket, up the hollow
     roof)   echo "roof:40.67731,-111.77376,100,55:1.65:75" ;;    # the crowns from below
     floor)  echo "floor:40.67731,-111.77376,100,-50:1.65:55" ;;  # stems' feet and litter
-    edge)   echo "edge:40.67826,-111.77430,170,-2:1.65:55" ;;    # from the dry meadow to the thicket's edge
-    across) echo "across:40.67870,-111.77430,150,-8:1.65:50" ;;  # from the open north slope over the hollow
+    edge)   echo "edge:40.67614,-111.77376,345,-2:1.65:55" ;;    # from the dry meadow south of it, sun behind, to the thicket's edge
+    across) echo "across:40.67841,-111.77430,165,-12:1.65:55" ;;  # from the open north slope down over the hollow
     *) echo "unknown view $1" >&2 ;;
   esac
 }
