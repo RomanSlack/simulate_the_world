@@ -588,14 +588,14 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     return max(cover, stones);
 }
 
-// How far scrub has closed over the rock at x (ADR 0120): 1 below about 2,250 m, 0 above 2,450 m
+// How far scrub has closed over the rock at x (ADR 0120): 1 below about 2,170 m, 0 above 2,380 m
 // (ellipsoidal), along a line ragged at 600 to 5 m.
 float rib_scrub(float3 x, float3 up, uint3 key)
 {
     float sl = up.z;
     float h = length(x.xy) * length(up.xy) + x.z * sl - 6378137.0 * sqrt(1.0 - 0.00669437999 * sl * sl);
-    h += 110.0 * value_noise(key, 14u) + 80.0 * value_noise(key, 17u) + 50.0 * value_noise(key, 19u) + 30.0 * value_noise(key, 21u);
-    return 1.0 - smoothstep(2250.0, 2450.0, h);
+    h += 60.0 * value_noise(key, 14u) + 60.0 * value_noise(key, 17u) + 50.0 * value_noise(key, 19u) + 30.0 * value_noise(key, 21u);
+    return 1.0 - smoothstep(2170.0, 2380.0, h);
 }
 
 // Hard and soft beds: noise in the block frame, 8 times longer along the beds than across them
@@ -612,7 +612,13 @@ float bed_noise(float3 p, float fp)
     [unroll] for (uint w = 10u; w <= 13u; w++)
     {
         float k = qz_w(exp2(float(w) - 8.0), fp);
-        if (k > 0.0) s += k * gnoise3(q, w, qz_seed(QZ_SLOT_CRMASK)).x;
+        if (k > 0.0)
+        {
+            OctaveSeed3 os; // its own constants: rock_main's layout has no quartzite seeds
+            os.s = uint3(0x3d9f2c71u, 0xa5b85e39u, 0x71c94f0bu) + w * uint3(0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u);
+            os.off = pcg3d(os.s);
+            s += k * gnoise3(q, w, os).x;
+        }
     }
     return s * 1.65;
 }
@@ -679,9 +685,9 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         return;
     }
     float m = c.f;
-    // ADR 0120: below about 2,350 m scrub closes over the ribs. Only the hard beds stay bare, and
+    // ADR 0120: below about 2,280 m scrub closes over the ribs. Only the hard beds stay bare, and
     // the ground between them is the slope's own cover (rest class 0), not more rock.
-    float scrub = (c.lith & 128u) != 0u && F.mat_on.w == 0u ? rib_scrub(x, up, key) : 0.0;
+    float scrub = F.mat_on.w == 0u ? rib_scrub(x, up, key) : 0.0;
     if (scrub > 0.5) c.lith &= 127u;
     float kept = 1.0 - 0.62 * scrub; // mean share of the rock that stays bare
     if (lok == LEVEL_FINE && F.dims.z == 0u)
@@ -696,7 +702,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // 45 deg is bedrock, whatever the 2.4 m mask says of its map cell.
         float3 nu = n / max(length(n), 1e-6);
         float wall = smoothstep(0.80, 0.56, dot(nu, up));
-        wall *= 1.0 - 0.7 * scrub;
+        wall *= 1.0 - 0.5 * scrub;
         float far = max(c.f, wall) * kept;
         float shift = scrub > 0.0 ? scrub * (22.0 - 13.0 * bed_noise(p, fp)) : 0.0;
         own = far;
