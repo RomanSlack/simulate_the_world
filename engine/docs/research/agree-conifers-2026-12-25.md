@@ -80,7 +80,7 @@ and a sunlit seam before merging.
 | cloud: DF, WF, SF, ES | not run here | 1.01 1.08 1.16 **1.36** (0.78 0.82 0.73 0.89) |
 
 - Blue is much closer for all four. Beside the sun three of four species come closer.
-- With the sun behind the camera every species gets 7 to 9% brighter, so three of four move away from
+- With the sun behind the camera every species gets 7 to 9% brighter, so all four move away from
   the near tree. Spruce was too bright before and is now worse.
 - `spires_take_over_the_near_crowns_colour` therefore **fails** for spruce under cloud and with the sun
   behind. Its limits (0.75 to 1.3 cloud, 0.65 to 1.5 sun) are already wide; the brief asks for 5%.
