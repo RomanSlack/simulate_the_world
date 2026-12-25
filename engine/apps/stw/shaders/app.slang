@@ -612,7 +612,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             float f = mix.f;
             uint lith = mix.lith;
-            c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            c_rock = mean_cover ? ground : den * mix.a_rock; // not c * min(a_rock / rho, 8): over dark plants that cut blue first, lime rock
             // Diagnostic for residual slope darkening in the measured reflectance.
             // Only lift the exposed fraction, retaining within-face variation.
             if (rp.rock.w > 0.0 && mean_cover && lith == 2u && rp.micro.x > 1.5)

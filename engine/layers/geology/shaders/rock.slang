@@ -635,7 +635,7 @@ float rib_scrub(float3 x, float3 up, uint3 key)
     return 1.0 - smoothstep(2170.0, 2380.0, h);
 }
 
-// Hard and soft beds: noise in the block frame, 8 times longer along the beds than across them
+// Hard and soft beds: noise in the block frame, 4 times longer along the beds than across them
 // (32, 16, 8 and 4 m thick), about unit variance, each octave gone before 2 px.
 float bed_noise(float3 p, float fp)
 {
@@ -643,10 +643,10 @@ float bed_noise(float3 p, float fp)
     float3 fl = floor(u);
     int3 c = F.cam_j.xyz + int3(fl);
     LatticePoint3 q;
-    q.p = int3(c.x >> 3, c.y >> 3, c.z);
-    q.sub = float3((float2(c.xy & 7) + u.xy - fl.xy) / 8.0, u.z - fl.z);
+    q.p = int3(c.x >> 2, c.y >> 2, c.z);
+    q.sub = float3((float2(c.xy & 3) + u.xy - fl.xy) / 4.0, u.z - fl.z);
     float s = 0.0;
-    [unroll] for (uint w = 10u; w <= 13u; w++)
+    [unroll] for (uint w = 8u; w <= 13u; w++)
     {
         float k = qz_w(exp2(float(w) - 8.0), fp);
         if (k > 0.0)
@@ -657,7 +657,7 @@ float bed_noise(float3 p, float fp)
             s += k * gnoise3(q, w, os).x;
         }
     }
-    return s * 1.65;
+    return s * 1.35;
 }
 
 // Cover at footprint level l = log2(footprint / sub-cell) in [1, 4]: near is the outcrop cover
@@ -738,10 +738,10 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // 50 to 65 deg is bedrock, whatever the 2.4 m mask says of its map cell.
         float3 nu = n / max(length(n), 1e-6);
         float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
-        // Brush does not hold on a wall either: canyon cliffs below the line stay rock.
-        kept = lerp(kept, 1.0, wall);
+        // Brush holds only in a wall's cracks: canyon cliffs below the line stay rock.
+        kept = lerp(kept, 0.8, wall * scrub);
         float far = max(c.f, wall) * kept;
-        float shift = scrub > 0.0 ? scrub * (1.0 - wall) * (22.0 - 13.0 * bed_noise(p, fp)) : 0.0;
+        float shift = scrub > 0.0 ? scrub * (lerp(22.0, 6.0, wall) - 16.0 * bed_noise(p, fp)) : 0.0;
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {

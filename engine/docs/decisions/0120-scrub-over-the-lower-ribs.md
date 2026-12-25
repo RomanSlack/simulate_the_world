@@ -19,9 +19,9 @@ Measured on the trial merge of all lanes, vv014, forest_mid box: mean luminance 
 In `geology.rock`, `rib_scrub(x)` is 1 below about 2,170 m and 0 above 2,380 m, with a ragged edge from planet-fixed integer-lattice noise (about 60 m each way). Where it is 1:
 
 - The mean rock share is multiplied by 0.38.
-- The rock that stays is chosen by `bed_noise`, noise stretched 8 times along the beds in the measured block frame (dip 52.7 deg toward 340.1), so outcrops run as bands with the bedding.
+- The rock that stays is chosen by `bed_noise`, noise stretched 4 times along the beds in the measured block frame (dip 52.7 deg toward 340.1), so outcrops run as bands with the bedding.
 - The rest class goes to "ground", so the slope cover (ADR 0104) and the shrubs fill the space between the beds.
-- Walls steeper than about 50 to 65 deg keep all their rock: canyon cliffs below the line are not scrub.
+- Walls steeper than about 50 to 65 deg keep about 80% of their rock: brush only in the cracks of canyon cliffs.
 
 In the app, the ground between rocks is held at or below luminance 0.072 next to rock: there the terrain texel is mostly pale rock, and brush drawn with it came out lime.
 
