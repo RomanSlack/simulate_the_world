@@ -130,7 +130,7 @@ void sf_stone(float2 u, uint2 origin, uint shift, uint salt, float share, float 
 
 // One straw, leaf fragment or seed husk per cell, thin and slightly bowed. share varies along the
 // ground, so it fades a straw in (partly buried) instead of cutting it; near fades all of them.
-void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float near, float fu, float grey,
+void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float near, float comb, float fu, float grey,
               float2 sun, inout SteppeFloor s)
 {
     float span = float(1u << shift);
@@ -141,7 +141,7 @@ void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float 
     float bare = saturate((share - hashf(h.x)) * 7.0) * near;
     if (bare <= 0.0) return;
     uint4 g = hash4(h.y, h.z, salt, 0x165bu);
-    float az = 3.1415927 * hashf(h.y);
+    float az = .6 + comb * (hashf(h.y) - .5); // long stalks lie flattened one way
     float2 a = float2(cos(az), sin(az)), b = float2(-a.y, a.x);
     float len = .20 + .27 * hashf(h.z);
     float2 x = f - .5 - (.47 - len) * (2.0 * float2(hashf(g.x), hashf(g.y)) - 1.0);
@@ -202,21 +202,29 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     sf_stone(u, origin, 4u, 22u, .30, thatch, fu, sun, s, covered);
     sf_stone(u, origin, 3u, 23u, .34, thatch, fu, sun, s, covered);
     sf_stone(u, origin, 2u, 24u, .22, thatch, fu, sun, s, covered);
+    float heap = .55 + .65 * smoothstep(.0, .7, thatch); // most of it lies within a span of a tuft
     // Litter: resolved straws near the eye, their mean cover beyond.
     float near = 1.0 - smoothstep(1.6, 4.5, fu);
-    float mean_cover = saturate(.62 * litter);
+    // Beyond single straws the mats keep their edges: 7 cm and 9 mm lumps gather or lose litter.
+    float mat = litter + (1.0 - near) * (k5 * .75 * lump + k2 * .3 * crumb);
+    float mean_cover = saturate(.62 * mat);
     float3 mean_rho = lerp(float3(.26, .208, .125), float3(.205, .178, .135), thatch);
     s.rho = lerp(s.rho, mean_rho, mean_cover * (1.0 - near));
     if (near > 0.0)
     {
-        float grey = .35 + .5 * thatch;
+        float grey = .25 + .75 * thatch;
         float drift = smoothstep(-.75, .45, lump + .6 * patch + .8 * thatch); // straw gathers in hollows and lees
         [unroll] for (uint k = 0u; k < 4u; ++k)
-            sf_straw(u, origin, 4u, 31u + k, 1.1 * litter * drift, near, fu, grey, sun, s);
+            sf_straw(u, origin, 4u, 31u + k, 1.1 * litter * drift * heap, near, 3.1415927, fu, grey, sun, s);
         [unroll] for (uint k = 0u; k < 6u; ++k)
-            sf_straw(u, origin, 5u, 41u + k, 1.1 * litter * drift, near, fu, grey, sun, s);
+            sf_straw(u, origin, 5u, 41u + k, 1.1 * litter * drift * heap, near, 3.1415927, fu, grey, sun, s);
         [unroll] for (uint k = 0u; k < 4u; ++k)
-            sf_straw(u, origin, 6u, 51u + k, litter * (.7 + .4 * thatch), near, fu, grey, sun, s);
+            sf_straw(u, origin, 6u, 51u + k, litter * heap, near, 3.1415927, fu, grey, sun, s);
     }
+    // Fallen stalks of earlier years, up to 30 cm, matted along the prevailing wind.
+    float far_near = 1.0 - smoothstep(3.5, 8.0, fu);
+    if (far_near > 0.0)
+        [unroll] for (uint k = 0u; k < 5u; ++k)
+            sf_straw(u, origin, 7u, 61u + k, litter * heap, far_near, 1.5, fu, .2 + .8 * thatch, sun, s);
     return s;
 }

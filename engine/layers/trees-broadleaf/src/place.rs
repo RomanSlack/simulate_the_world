@@ -465,6 +465,9 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);
             let (la, lo) = (lat.to_degrees(), lon.to_degrees());
             let h = ground.height(la, lo);
+            if !h.is_finite() {
+                return None; // water
+            }
             if species >= QUAKING_ASPEN {
                 // Mountain species root in soil, not on faces. 1e-4 degree: 11.1 m, 8.4 m east.
                 let (n, e) = ((ground.height(la + 1e-4, lo) - h) / 11.1, (ground.height(la, lo + 1e-4) - h) / 8.4);
