@@ -49,10 +49,10 @@ On in the live app by default (`STW_TALUS=0` turns it off). Separate from the gr
 1. **Shape** (`src/block_shape.rs`): 80 convex archetypes cut by joint planes, random breaks and spalled edges, 56 angular and 24 rounded (granite on gentle ground), four mesh levels.
 2. **Supply** (`src/talus.rs`, `supply`): every cell steeper than about 46 deg with rock in it releases 3 small and 3 big hashed walks that run downhill on an energy line. Blocks have less friction and keep more speed, so they run further. Where walks stop is the cover of small stones and of blocks; bare rock ground gentler than about 38 deg carries a field of its own (summits, scree).
 3. **Blocks** (`tile`): 9 size classes (b axis 1.8 cm to 9 m), one lattice each, plus two more storeys of blocks lying on others of their size (7 cm to 4.6 m). Larger classes and lower storeys settle first. A block takes the plane through the ground and the blocks below it, is buried by a hashed share, leans on a neighbour, or is dropped.
-4. **Drawing** (`src/talus_pass.rs`, `shaders/talus.slang`): instanced, pages of up to 64 blocks, culled and given a mesh level per page, into terrain's colour, normal and depth. A block shrinks into the ground between 5 and 2.5 px. `terrain_micro.talus_sun` is the blocks' sun depth map, read by `app.surface_resolve`.
+4. **Drawing** (`src/talus_pass.rs`, `shaders/talus.slang`): pages of up to 64 blocks are culled and given a mesh level on the CPU; `terrain_micro.talus_pick` (compute) then picks the single blocks that are in the frustum and above their size limit, sorted by mesh level and archetype, and one indirect call draws them with back faces culled into terrain's colour, normal and depth, nearest levels first. A block shrinks into the ground between twice its size limit and the limit (2.5 px, 1.3 px from 0.6 m). `terrain_micro.talus_sun` is the blocks' sun depth map, read by `app.surface_resolve`. Live runs build tiles, cut pages and list tiles on workers.
 5. **Material**: normal alpha 2/3 marks a stone, colour alpha says what the face has been through (0 fresh, iron, varnish, 1 lichen). `geology.rock_material` shades it with the cliff's rock.
 
-Review poses: `tools/boulder_views.sh`. Cover map: `cargo run -p stw-terrain-micro --bin talus-survey`.
+Review poses: `tools/boulder_views.sh`. The pass alone, two builds compared bit by bit, with times and block counts: `tools/talus_pair.sh` (`src/bin/talus-bench.rs`). Cover map: `cargo run -p stw-terrain-micro --bin talus-survey`.
 
 ## Scale consistency (AGENTS.md rule 4)
 
