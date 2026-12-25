@@ -646,12 +646,13 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 bool on_rock = false; // rest class 1: scrub rooted in the rock (rock_scrub.slang)
                 if (!skip && F.rock.x > 0.5)
                 {
-                    RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
+                    float4 rk = geology_rock.Load(int3(px, 0));
+                    RockMix rm = rock_unmix(rk, alb, F.rock_ends);
                     if (rm.valid)
                     {
                         alb = rm.a_rest;
                         skip = rm.stand_on_rock; // rest class 1: conifer crowns over rock (the stand's)
-                        on_rock = skip && F.rock.y <= 0.0;
+                        on_rock = skip && rk.x >= 0.5 && F.rock.y <= 0.0; // the soil pockets are not rock
                     }
                 }
                 if (on_rock)

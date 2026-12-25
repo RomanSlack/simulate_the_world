@@ -2,16 +2,17 @@
 // the cracks, ledges and soil pockets of a face, over the lidar's own 0.5 to 3 m share of the cell.
 // The conifer tree map (ADR 0090) draws the cover above that, geology the rock between.
 //
-// One bush per cell of a planet-fixed 4 m lattice, rounded, 0.8 to 2.2 m in radius, gathered by the
+// One bush per cell of a planet-fixed 4 m lattice, rounded, 0.6 to 2.6 m in radius, gathered by the
 // patch noise and the hollows of the ground, so they touch in clumps and leave slabs clean.
 // Valid from SCRUB_NEAR_M on: nearer, shrubs.near draws the bushes of these cells leaf by leaf.
 // Included by shrubs.slang after its helpers (canopy_hue, leaf_relief, lattice_at, patch_noise).
 
 static const int SCRUB_SHIFT = 10;         // log2 cell in 2^-8 m units
 static const float SCRUB_CELL = 4.0;       // m
-static const float SCRUB_FILL = 0.40;      // ground a fully stocked patch covers (mean of pi r^2 / cell, overlaps off)
+static const float SCRUB_FILL = 0.52;      // ground a fully stocked patch covers (mean of pi r^2 / cell, overlaps off)
 static const float SCRUB_TOP = 2.8;        // tallest bush (m)
 static const float2 SCRUB_NEAR_M = float2(110.0, 160.0);
+static const float3 SCRUB_DARK = float3(0.72, 0.62, 0.55); // mahogany and juniper are darker and greyer than oak
 static const float3 SCRUB_BAND = float3(0.025, 0.050, 0.024); // shrubs' thicket tone
 
 struct Bush
@@ -59,7 +60,7 @@ Bush scrub_along(LatticePoint3 lp, float3 p, float3 x, float3 d, float t0, float
                 if (abs(hn) < 0.5 * SCRUB_CELL && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp && float(h2.x & 255u) >= 256.0 * near_u)
                 {
                     float size = float(hs.y >> 8u) * (1.0 / 16777216.0);
-                    float r = lerp(0.8, 2.2, size * size) * lerp(0.75, 1.0, pp);
+                    float r = lerp(0.9, 2.6, size * size) * lerp(0.6, 1.0, pp); // the outer bushes of a clump are the small ones
                     float hb = r * lerp(0.55, 0.85, float(hs.z & 255u) / 255.0); // half height
                     float s = r / hb;
                     float3 rel = x - (base + n * (0.8 * hb));
@@ -95,20 +96,23 @@ float4 rock_scrub(int2 px, float3 p, float dist, float foot, float3 up, float3 n
     float3 l = F.sun.xyz;
     float ndl = max(dot(n, l), 0.0);
     float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-    float3 hue = canopy_hue(SCRUB_BAND);
+    float3 hue = SCRUB_DARK * canopy_hue(SCRUB_BAND);
     float3 sun = F.sun_w.rgb * vis;
     float3 sky = F.sky_w.rgb * sky_factor(px, dot(n, up), hue) * (0.6 + 0.4 * dot(n, up));
 
     LatticePoint3 lp = lattice_at(p);
-    float occ_mean = clamp(s / SCRUB_FILL, 0.02, 0.97);
+    // The 2013 flight saw less than there is, as in the foothills (ZONE_CLOSE).
+    float occ_mean = clamp((1.0 - pow(1.0 - min(s, 0.98), 1.0 + ZONE_CLOSE)) / SCRUB_FILL, 0.02, 0.97);
     Patch pa;
     float keep2;
     float4 zz = patch_noise(lp, foot, keep2);
     pa.zn = zz.x;
     pa.gzn = zz.yzw;
-    pa.zt = phi_inv(1.0 - occ_mean) - hollow;
+    // Hollows and ledges hold soil; a steep clean slab holds a bush only in its cracks.
+    float slab = 1.0 - smoothstep(0.50, 0.74, dot(n, up));
+    pa.zt = phi_inv(1.0 - occ_mean) - 1.3 * hollow + 1.5 * slab;
     float fw = 0.5 * length(pa.gzn) * foot;
-    pa.spread = sqrt(max(1.0 - keep2, 0.0) + fw * fw + 0.09 * keep2);
+    pa.spread = sqrt(max(1.0 - keep2, 0.0) + fw * fw + 0.04 * keep2);
 
     float3 v = p / dist;
     float cos_v = max(dot(-v, n), 0.08);
@@ -125,7 +129,7 @@ float4 rock_scrub(int2 px, float3 p, float dist, float foot, float3 up, float3 n
     float dk = (1.0 - cv) * share * min(cs * 0.8 / max(ndl, 0.25), 0.9);
     float4 stat = float4(mean * cv, cv + dk);
 
-    float wc = smoothstep(0.7, 1.6, 1.4 / foot); // mean radius in pixels
+    float wc = smoothstep(0.7, 1.6, 1.5 / foot); // mean radius in pixels
     float4 res = stat;
     if (wc > 0.0)
     {

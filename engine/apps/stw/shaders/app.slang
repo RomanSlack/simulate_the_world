@@ -967,7 +967,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
         // In snow the shrub pass supplies exposed crowns only.
         float4 sb = shrubs_surface.Load(int3(px, 0));
-        if (on_rock1)
+        if (on_rock1 && geology_rock.Load(int3(px, 0)).x >= 0.5)
             rock_bush = float4(sb.rgb, saturate(sb.a) * (1.0 - saturate(gb.r)));
         // The thicket estimate includes the soil between crowns. Transfer
         // it to the local ground only where the grass layer has coverage.
