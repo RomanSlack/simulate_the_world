@@ -7,12 +7,12 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DMat4, DVec3, DVec4};
+use glam::{DMat4, DVec3};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
 use stw_water_rivers::planform::Plane;
 
 use crate::field::{N, TILE_M, WetField};
-use crate::plants::{self, MAX_PLANTS, Plant, Plants, Run};
+use crate::plants::{self, MAX_PLANTS, Plant, Plants};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/wetland.spv"));
 pub const GEOMETRY: &str = "wetland.geometry";
@@ -78,8 +78,6 @@ struct Placed {
     h0: f64,
     /// 256 m tile origin their positions count from.
     origin: (f64, f64),
-    /// The near, mid and far plants by tile.
-    runs: [Vec<Run>; 3],
 }
 
 struct Shared {
@@ -101,8 +99,7 @@ struct Shared {
     field_b: wgpu::TextureView,
     lin: wgpu::Sampler,
     instances: wgpu::Buffer,
-    /// This frame's (first plant, count) draws, near, mid and far.
-    draws: RefCell<[Vec<(u32, u32)>; 3]>,
+    ranges: Cell<[(u32, u32); 3]>,
     /// The camera can see wet ground this frame.
     active: Cell<bool>,
 }
@@ -114,8 +111,6 @@ pub struct Wetland {
     grid: [i32; 2],
     placed: RefCell<Option<Placed>>,
     pending: RefCell<Option<(Placed, mpsc::Receiver<Plants>)>>,
-    /// Draw only the plants in view (`STW_WETLAND_CULL=0`: all of them).
-    cull: bool,
 }
 
 const GEO_COLOR: &[ColorTarget] = &[
@@ -259,7 +254,7 @@ impl Wetland {
             lin: dev.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
             frame: dev.create_buffer(&wgpu::BufferDescriptor { label: Some("wetland.frame"), size: std::mem::size_of::<FrameU>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
             instances: dev.create_buffer(&wgpu::BufferDescriptor { label: Some("wetland.plants"), size: (MAX_PLANTS * std::mem::size_of::<Plant>()) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
-            draws: Default::default(),
+            ranges: Default::default(),
             active: Cell::new(false),
             geo_layout,
             shade_layout,
@@ -272,7 +267,7 @@ impl Wetland {
             plants: shade_plants,
         });
         graph.add_pass(Box::new(GeometryPass { shared: shared.clone(), terrain_depth, reads: Box::leak(Box::new([terrain_depth])), bind: None }));
-        Wetland { shared, field, plane, grid: [ATLAS_COLS as i32, rows as i32], placed: Default::default(), pending: Default::default(), cull: std::env::var("STW_WETLAND_CULL").as_deref() != Ok("0") }
+        Wetland { shared, field, plane, grid: [ATLAS_COLS as i32, rows as i32], placed: Default::default(), pending: Default::default() }
     }
 
     fn add_shade(&self, graph: &mut FrameGraph, name: &'static str) {
@@ -289,7 +284,7 @@ impl Wetland {
 
     /// Plants drawn this frame, near to far.
     pub fn drawn(&self) -> [u32; 3] {
-        self.shared.draws.borrow().each_ref().map(|d| d.iter().map(|r| r.1).sum())
+        self.shared.ranges.get().map(|r| r.1)
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &WetlandFrame) {
@@ -330,22 +325,6 @@ impl Wetland {
             lake: f.lake.map_or([0.0; 4], |l| [(l[0] - hc) as f32, ((l[1] - l[0]) / 1000.0) as f32, ((l[2] - l[0]) / 1000.0) as f32, 1.0]),
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
-        // The plants in view (`place`: wetland.slang from_plane).
-        let m = f.view_proj;
-        let planes = [m.row(3) + m.row(0), m.row(3) - m.row(0), m.row(3) + m.row(1), m.row(3) - m.row(1)].map(|p: DVec4| p / p.truncate().length());
-        let place = |q: [f32; 3]| {
-            let (x, y) = (origin.0 + f64::from(q[0]) - e, origin.1 + f64::from(q[1]) - n);
-            let a = x * east + y * north;
-            a + (f64::from(q[2]) + h0 - hc - (x * x + y * y) / (2.0 * (rn + hc)) - a.dot(up)) / axis.dot(up) * axis
-        };
-        let placed = self.placed.borrow();
-        *self.shared.draws.borrow_mut() = std::array::from_fn(|k| {
-            let runs = placed.as_ref().map_or(&[][..], |p| &p.runs[k]);
-            if self.cull {
-                return plants::in_view(runs, place, [east, north, up], &planes);
-            }
-            runs.first().map(|r| (r.first, runs.iter().map(|r| r.count).sum())).into_iter().collect()
-        });
     }
 
     /// Chooses the plants around the camera: at once the first time and after a jump, on a
@@ -361,24 +340,29 @@ impl Wetland {
             std::thread::spawn(move || {
                 let _ = tx.send(plants::build(&field, e, n, h0, hc));
             });
-            *pending = Some((Placed { at: (e, n, hc), h0, origin, runs: Default::default() }, rx));
+            *pending = Some((Placed { at: (e, n, hc), h0, origin }, rx));
         }
         let must = self.placed.borrow().as_ref().is_none_or(|p| far(p) > 40.0);
         let Some((_, rx)) = pending.as_ref() else { return };
         let got = if must { rx.recv().ok() } else { rx.try_recv().ok() };
         let Some(p) = got else { return };
-        let (mut at, _) = pending.take().unwrap();
+        let (at, _) = pending.take().unwrap();
         let mut first = 0usize;
-        for set in [&p.near, &p.mid, &p.far] {
-            if !set.is_empty() {
-                gpu.queue.write_buffer(&self.shared.instances, (first * std::mem::size_of::<Plant>()) as u64, bytemuck::cast_slice(set));
+        let mut ranges = [(0u32, 0u32); 3];
+        for (range, set) in ranges.iter_mut().zip([&p.near, &p.mid, &p.far]) {
+            let count = set.len().min(MAX_PLANTS - first);
+            if count > 0 {
+                gpu.queue.write_buffer(&self.shared.instances, (first * std::mem::size_of::<Plant>()) as u64, bytemuck::cast_slice(&set[..count]));
             }
-            first += set.len();
+            *range = (first as u32, count as u32);
+            first += count;
         }
-        if p.dropped > 0 {
-            eprintln!("stw: WARNING wetland: {} plants, {MAX_PLANTS} fit; the farthest are not drawn", first + p.dropped);
+        let all = p.near.len() + p.mid.len() + p.far.len();
+        if all > MAX_PLANTS {
+            // Near plants go first, so only the far end of the marsh thins out.
+            eprintln!("stw: WARNING wetland: {all} plants, {MAX_PLANTS} fit; the farthest are not drawn");
         }
-        at.runs = p.runs;
+        self.shared.ranges.set(ranges);
         *self.placed.borrow_mut() = Some(at);
     }
 }
@@ -436,10 +420,10 @@ impl Pass for GeometryPass {
         r.draw(0..3, 0..1);
         r.set_index_buffer(sh.strips.slice(..), wgpu::IndexFormat::Uint16);
         let mut at = 0;
-        for ((pipe, draws), (blades, seg)) in sh.blades.iter().zip(sh.draws.borrow().iter()).zip(BLADES) {
+        for ((pipe, (first, count)), (blades, seg)) in sh.blades.iter().zip(sh.ranges.get()).zip(BLADES) {
             let len = blades * seg * 6;
-            r.set_pipeline(pipe);
-            for &(first, count) in draws {
+            if count > 0 {
+                r.set_pipeline(pipe);
                 if sh.fast {
                     r.draw_indexed(at..at + len, 0, first..first + count);
                 } else {
