@@ -369,7 +369,9 @@ impl PathFile {
 
     /// Frames 0..frame_count() cover the path; later frames hold the end pose.
     pub fn frame_count(&self) -> u64 {
-        (self.duration() * FPS as f64).floor() as u64 + 1
+        // The product can round below a whole frame (0.29 x 100): compare the frame's own time.
+        let n = (self.duration() * FPS as f64).floor() as u64;
+        n + 1 + u64::from(frame_time(n + 1) <= self.duration())
     }
 
     pub fn planet(&self) -> &Arc<dyn PlanetShape> {
