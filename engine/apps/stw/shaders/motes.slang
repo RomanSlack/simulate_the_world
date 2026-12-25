@@ -50,7 +50,7 @@ Mote vs_motes(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstance
         return o;
     float3 p = mt.corner.xyz + (float3(i) + float3(mote_unit(k, 1), mote_unit(k, 2), mote_unit(k, 3))) * mt.corner.w;
     float t = 6.2831853 * mt.drift.w / 4096.0;
-    float3 turns = 500.0 + float3(mote_hash(k + 4) >> 23, mote_hash(k + 5) >> 23, mote_hash(k + 6) >> 23);
+    float3 turns = 200.0 + float3(mote_hash(k + 4) >> 24, mote_hash(k + 5) >> 24, mote_hash(k + 6) >> 24);
     p += 0.3 * sin(turns * t + 6.2831853 * float3(mote_unit(k, 7), mote_unit(k, 8), mote_unit(k, 9)));
     float range = length(p);
     // Fade in from 0.3 m: nothing may flash up on the lens.
