@@ -3,6 +3,10 @@
 //! They are blended here and written into ordinary height pages (levels 19 to 23), so the mesh, the
 //! normals, the sun march, the plants, the rocks, the camera and the water all read the same ground.
 
+pub mod fields;
+pub mod gullies;
+pub mod ledges;
+pub mod slabs;
 pub mod site;
 
 use site::{COARSE, Site};
@@ -24,7 +28,11 @@ pub struct Generator {
 }
 
 /// Every generator wired so far.
-pub const ALL: &[Generator] = &[];
+pub const ALL: &[Generator] = &[
+    Generator { name: "gullies", raw: gullies::raw, weight: gullies::weight },
+    Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
+    Generator { name: "slabs", raw: slabs::raw, weight: slabs::weight },
+];
 
 /// Raw height of the blend and the share of the ground that has a landform, 0 to 1.
 /// Weights that sum to more than 1 are scaled back to 1; what is left keeps the plain noise.
@@ -40,11 +48,6 @@ pub fn blend(gens: &[&Generator], s: &Site, seed: [u32; 4]) -> (f32, f32) {
     (h / sum.max(1.0) * s.face_fade(), sum.min(1.0))
 }
 
-/// 64 places spread over a level-18 cell (rank-1 lattice, as in [`site::zero_mean`]), as level-32 offsets.
-fn lattice(k: u32) -> (u32, u32) {
-    (k << 8 | (k * 27 & 63) << 2 | 2, (k * 19 & 63) << 8 | (k * 45 & 63) << 2 | 2)
-}
-
 /// Square of pages to write: `n` x `n` level-19 pages from page (`pi`, `pj`) of `face`.
 #[derive(Clone, Copy, Debug)]
 pub struct Region {
@@ -54,46 +57,81 @@ pub struct Region {
     pub n: u32,
 }
 
+/// Calls back with every kind of ground at a level-32 address and its share (shares sum to 1).
+pub type Places<'a> = dyn Fn(u32, u32, &mut dyn FnMut(&Site, f32)) + Sync + 'a;
+
 /// The generated part of a region on its level-23 cells, rows along j: height added, and the share of
 /// ground whose noise it replaces. The mean height added to a level-18 cell is zero. Both fall to zero
 /// over the region's outermost level-18 cells, so it joins the surface around it.
-pub fn relief(r: Region, site: &(dyn Fn(u32, u32) -> Site + Sync), gens: &[&Generator], seed: [u32; 4]) -> (Vec<f32>, Vec<f32>) {
+pub fn relief(r: Region, places: &Places, gens: &[&Generator], seed: [u32; 4]) -> (Vec<f32>, Vec<f32>) {
     use rayon::prelude::*;
     let cells = (r.n * PAGE_CELLS / 2) as usize; // level-18 cells per side
-    const SUB: usize = 1 << (FINEST as usize - COARSE as usize); // level-23 cells per level-18 cell
     let side = cells * SUB;
-    let (ci0, cj0) = (r.pi * PAGE_CELLS / 2, r.pj * PAGE_CELLS / 2);
-    let shift = 32 - COARSE;
+    let (i0, j0) = ((r.pi * PAGE_CELLS / 2) << (32 - COARSE), (r.pj * PAGE_CELLS / 2) << (32 - COARSE));
+    let edge = |x: usize| {
+        let d = x as f32 + 0.5;
+        let t = ((d.min(side as f32 - d) / SUB as f32 - RIM as f32) / 2.0).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
     let mut h = vec![0.0f32; side * side];
     let mut share = vec![0.0f32; side * side];
-    h.par_chunks_mut(side * SUB).zip(share.par_chunks_mut(side * SUB)).enumerate().for_each(|(cj, (h, share))| {
-        for ci in 0..cells {
-            let (i0, j0) = ((ci0 + ci as u32) << shift, (cj0 + cj as u32) << shift);
-            let mean = (0..64).map(|k| lattice(k)).map(|(a, b)| blend(gens, &site(i0 + a, j0 + b), seed).0).sum::<f32>() / 64.0;
-            for y in 0..SUB {
-                for x in 0..SUB {
-                    // the mean of 2 x 2 places: waves shorter than a cell must not alias
-                    let (mut m, mut w) = (0.0, 0.0);
-                    for q in 0..4u32 {
-                        let s = site(i0 + x as u32 * 512 + 128 + (q & 1) * 256, j0 + y as u32 * 512 + 128 + (q >> 1) * 256);
-                        let (v, c) = blend(gens, &s, seed);
-                        let [a, b] = s.uv(COARSE).map(|t| 30.0 * t * t * (1.0 - t) * (1.0 - t));
-                        m += v - mean * a * b;
-                        w += c;
-                    }
-                    let edge = |c: usize, x: usize| {
-                        let d = (c * SUB + x) as f32 + 0.5;
-                        let t = ((d.min(side as f32 - d) / SUB as f32 - 1.0) / 2.0).clamp(0.0, 1.0);
-                        t * t * (3.0 - 2.0 * t)
-                    };
-                    let e = edge(ci, x) * edge(cj, y) / 4.0;
-                    h[y * side + ci * SUB + x] = m * e;
-                    share[y * side + ci * SUB + x] = w * e;
-                }
+    h.par_chunks_mut(side).zip(share.par_chunks_mut(side)).enumerate().for_each(|(y, (h, share))| {
+        for x in 0..side {
+            let e = edge(x) * edge(y) / 4.0;
+            // the mean of 2 x 2 places: waves shorter than a cell must not alias
+            for q in 0..if e > 0.0 { 4u32 } else { 0 } {
+                places(i0 + x as u32 * 512 + 128 + (q & 1) * 256, j0 + y as u32 * 512 + 128 + (q >> 1) * 256, &mut |s, part| {
+                    let (v, w) = blend(gens, s, seed);
+                    h[x] += v * e * part;
+                    share[x] += w * e * part;
+                });
             }
         }
     });
+    take_means_out(&mut h, cells);
     (h, share)
+}
+
+/// Level-23 cells per level-18 cell, and level-18 cells without relief along a region's rim.
+const SUB: usize = 1 << (FINEST as usize - COARSE as usize);
+const RIM: usize = 2;
+
+/// Subtracts the smooth surface (a quadratic B-spline) that has the same mean as `h` over every
+/// level-18 cell. A correction inside each cell alone, zero on its edges, draws a quilt of 32 m pillows
+/// (form-benches). The fit takes a fixed number of steps (Richardson with Chebyshev weights: the spline's
+/// means have factors between 1/9 and 1, so 8 steps leave under 1%), so a cell depends on 8 around it.
+fn take_means_out(h: &mut [f32], cells: usize) {
+    use rayon::prelude::*;
+    const STEPS: usize = 8;
+    let side = cells * SUB;
+    let mean: Vec<f32> = (0..cells * cells).into_par_iter().map(|c| {
+        let row = |y: usize| (c / cells * SUB + y) * side + c % cells * SUB;
+        (0..SUB).flat_map(|y| h[row(y)..row(y) + SUB].iter()).sum::<f32>() / (SUB * SUB) as f32
+    }).collect();
+    let rim = |c: usize| [c % cells, c / cells].iter().any(|&x| x < RIM || x >= cells - RIM);
+    let mut k = vec![0.0; cells * cells];
+    for step in 0..STEPS {
+        let weight = 9.0 / (5.0 + 4.0 * (std::f32::consts::PI * (step as f32 + 0.5) / STEPS as f32).cos());
+        let old = k.clone();
+        for c in (0..cells * cells).filter(|&c| !rim(c)) {
+            // mean of the spline over the cell: 1/6, 2/3, 1/6 along each side
+            let line = |c: usize| (old[c - 1] + 4.0 * old[c] + old[c + 1]) / 6.0;
+            k[c] += weight * (mean[c] - (line(c - cells) + 4.0 * line(c) + line(c + cells)) / 6.0);
+        }
+    }
+    h.par_chunks_mut(side).enumerate().for_each(|(y, h)| {
+        let w = |x: usize| {
+            let t = ((x % SUB) as f32 + 0.5) / SUB as f32;
+            [0.5 * (1.0 - t) * (1.0 - t), 0.5 + t * (1.0 - t), 0.5 * t * t]
+        };
+        let (cy, wy) = (y / SUB, w(y));
+        if cy == 0 || cy == cells - 1 { return; }
+        for (x, h) in h.iter_mut().enumerate() {
+            let (cx, wx) = (x / SUB, w(x));
+            if cx == 0 || cx == cells - 1 { continue; }
+            for b in 0..3 { for a in 0..3 { *h -= wy[b] * wx[a] * k[(cy + b - 1) * cells + cx + a - 1]; } }
+        }
+    });
 }
 
 /// Mean of each 2 x 2 block.
@@ -103,8 +141,9 @@ fn half(a: &[f32], side: usize) -> Vec<f32> {
 }
 
 /// All pages of a region, finest level last. Without generators they hold the surface the engine
-/// draws there today: the measured page and its noise octaves.
-pub fn pages(t: &Terrain, r: Region, site: &(dyn Fn(u32, u32) -> Site + Sync), gens: &[&Generator], seed: [u32; 4]) -> Result<Vec<(u8, Vec<(PageDir, Vec<u16>)>)>, String> {
+/// draws there today: the measured page and its noise octaves. Refuses ground that has finer measured
+/// pages, unless `hide_survey` asks for the comparison of generated with measured ground.
+pub fn pages(t: &Terrain, r: Region, places: &Places, gens: &[&Generator], seed: [u32; 4], hide_survey: bool) -> Result<Vec<(u8, Vec<(PageDir, Vec<u16>)>)>, String> {
     use rayon::prelude::*;
     let sh = 32 - u32::from(BASE);
     for pj in r.pj..r.pj + r.n {
@@ -114,12 +153,12 @@ pub fn pages(t: &Terrain, r: Region, site: &(dyn Fn(u32, u32) -> Site + Sync), g
                 let half = u64::from(PAGE_CELLS / 2) << sh;
                 t.store.deepest(r.face, at(pi) + (q & 1) * half, at(pj) + (q >> 1) * half, BASE + 1).is_some_and(|k| k.level > BASE)
             });
-            if measured || t.store.get(PageKey { level: BASE, face: r.face, pi, pj }).is_none() {
+            if (measured && !hide_survey) || t.store.get(PageKey { level: BASE, face: r.face, pi, pj }).is_none() {
                 return Err(format!("level {BASE} page ({pi}, {pj}) of face {} is missing or has finer measured pages", r.face));
             }
         }
     }
-    let (mut h, mut share) = relief(r, site, gens, seed);
+    let (mut h, mut share) = relief(r, places, gens, seed);
     let mut side = (r.n * PAGE_CELLS) as usize << (FINEST - BASE);
     let mut out = vec![];
     for level in (BASE..=FINEST).rev() {

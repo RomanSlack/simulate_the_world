@@ -38,7 +38,7 @@ fn bake(t: &Terrain, r: Region, gens: &[&Generator], name: &str) -> PageStore {
     let sh = 32 - u32::from(BASE);
     let mid = |p: u32| (p * PAGE_CELLS + PAGE_CELLS / 2) << sh;
     let m = landforms::metric(r.face, mid(r.pi), mid(r.pj));
-    let levels = landforms::pages(t, r, &|i, j| landforms::plain_site(t, r.face, m, i, j), gens, t.ls.state).unwrap();
+    let levels = landforms::pages(t, r, &|i, j, f| f(&landforms::plain_site(t, r.face, m, i, j), 1.0), gens, t.ls.state, false).unwrap();
     let dir = std::env::temp_dir().join(format!("stw-landforms-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (l, p) in &levels {
@@ -92,7 +92,7 @@ fn relief_keeps_the_mean_and_pages_join() {
     }
     eprintln!("relief up to {moved:.2} m, cell mean off by {worst:.4} m");
     assert!(moved > 0.3, "the relief does not arrive");
-    assert!(worst < 0.05, "mean moved by {worst} m"); // 64 lattice points against 4096
+    assert!(worst < 0.03, "mean moved by {worst} m"); // 12 steps of the spline fit
     // the border of a page is its neighbour's inside
     let (p, q) = (b.get(key(FINEST, 8, 8)).unwrap(), b.get(key(FINEST, 9, 8)).unwrap());
     let end = i64::from(SIDE) - 4;
