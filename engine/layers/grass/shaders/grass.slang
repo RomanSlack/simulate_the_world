@@ -1426,6 +1426,8 @@ float cuticle_spec(float3 n, float3 v, float3 L)
     return PI * D * G * F / (4.0 * nv);
 }
 
+static const float3 LEAF_TINT = float3(0.9, 1.25, 0.6); // transmitted light is greener
+
 // One leaf or culm element in terrain's forward-shade units: S (direct weight) times the
 // element's response plus K (sky weight) times its sky response. n: ribbon normal (either
 // side), t: axis, v: to the eye, R reflectance, T transmittance scale, round: cylinder.
@@ -1434,7 +1436,7 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 {
     float3 L = normalize(fr.sun.xyz);
     float3 up = fr.basis_u.xyz;
-    float3 Tc = R * T * float3(0.9, 1.25, 0.6); // transmitted light is greener
+    float3 Tc = R * T * LEAF_TINT;
     float3 direct;
     float3 sky;
     if (round)
@@ -1915,6 +1917,72 @@ float3 tuft_foot(float2 at, float3 sun_l)
     return float3(lerp(.24, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
+// leaf_shade2 averaged over 16 leaf azimuths at one lean, each weighted by its projected area
+// toward the eye, without the pigment: sun = (reflected, transmitted, gloss), sky = (reflected,
+// transmitted). Every vector is reduced to its products with the eye, the sun and up, once.
+struct LeafMean { float3 sun; float2 sky; };
+LeafMean leaf_mean(float3 gn, float3 v, float3 L, float3 up, float3 ea, float3 no, float lean, bool stems)
+{
+    float cl = cos(lean), sl = sin(lean);
+    float3x3 e = float3x3(v, L, up); // rows: products with the eye, the sun, up
+    float3 g = mul(e, gn), x = mul(e, ea), y = mul(e, no);
+    // leaf axis = cl gn + sl dir, dir = ea c + no s; its side = no c - ea s (level);
+    // cross(axis, side) = cl (c cross(gn, no) - s cross(gn, ea)) + sl up
+    float3 a = mul(e, cross(gn, no)), b = mul(e, cross(gn, ea)), u = mul(e, up);
+    float2 gd = float2(dot(gn, ea), dot(gn, no));
+    float lv = dot(L, v);
+    float3 h = normalize(v + L);
+    float3 hc = float3(dot(cross(gn, no), h), dot(cross(gn, ea), h), dot(up, h));
+    float F = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+    LeafMean o;
+    o.sun = float3(0.0);
+    o.sky = float2(0.0);
+    float sum = 0.0;
+    float2 turn = float2(.98078528, .19509032); // pi / 16, then steps of pi / 8
+    for (uint k = 0u; k < 16u; k++)
+    {
+        float c = turn.x, s = turn.y;
+        turn = float2(c * .92387953 - s * .38268343, c * .38268343 + s * .92387953);
+        float w;
+        if (stems && (k & 1u) == 1u)
+        {
+            float3 t = cl * g + sl * (c * x + s * y);
+            float across = cl * cl + sl * sl + 2.0 * cl * sl * (gd.x * c + gd.y * s); // squared length of the axis
+            float sv = sqrt(max(1.0 - t.x * t.x, 0.0)), sL = sqrt(max(1.0 - t.y * t.y, 0.0));
+            // the parts of eye and sun across the axis (the axis is a unit vector only on level ground)
+            float lp = sqrt(max(1.0 - t.y * t.y * (2.0 - across), 0.0)), vp = sqrt(max(1.0 - t.x * t.x * (2.0 - across), 0.0));
+            float2 lam = cyl_lambert(clamp((lv - t.x * t.y * (2.0 - across)) / max(lp * vp, 1e-6), -1.0, 1.0));
+            w = sv;
+            o.sun.xy += w * sL * float2(lam.x, 0.3 * lam.y);
+            o.sky += w * float2(0.55 + 0.15 * abs(t.z), 0.1);
+        }
+        else
+        {
+            float3 n = cl * (c * a - s * b) + sl * u;
+            float gs = gd.y * c - gd.x * s; // gn . side
+            float inv = rsqrt(max(cl * cl + sl * sl + 2.0 * cl * sl * (gd.x * c + gd.y * s) - cl * cl * gs * gs, 1e-8));
+            if (n.x < 0.0) inv = -inv; // the side toward the eye
+            n *= inv;
+            w = n.x;
+            float face = smoothstep(.0, .28, n.x);
+            float lit = abs(n.y), both = .5 * (1.0 - face);
+            o.sun.xy += w * lit * (both + face * (n.y > 0.0 ? float2(1.0, 0.0) : float2(0.0, 1.0)));
+            if (n.y > 0.0) // cuticle_spec, its half vector shared by all leaves
+            {
+                float nh = max((cl * (c * hc.x - s * hc.y) + sl * hc.z) * inv, 0.0), nv = max(n.x, 1e-3), nl = n.y;
+                float a2 = 0.35 * 0.35, dd = nh * nh * (a2 - 1.0) + 1.0, q = 0.35 * 0.5;
+                o.sun.z += w * face * a2 / (dd * dd) * nl * F / (4.0 * (nv * (1.0 - q) + q) * (nl * (1.0 - q) + q));
+            }
+            float nu = n.z * face;
+            o.sky += w * float2(0.6 + 0.4 * nu, 0.3 * (1.0 - nu));
+        }
+        sum += w;
+    }
+    o.sun /= max(sum, 1e-4);
+    o.sky /= max(sum, 1e-4);
+    return o;
+}
+
 float4 canopy_main(FsIn i, out float share)
 {
     share = 0.0;
@@ -2133,29 +2201,16 @@ float4 canopy_main(FsIn i, out float share)
             // the cylinder's silhouette width for round ones), so a leaf turning edge-on fades
             // out continuously. v1-v9 flipped flat leaves to face the eye at equal weight: with
             // 8 azimuths the front/back switch drew straight seams on the ground (100 m view).
-            float wsum = 0.0;
             float3 ms = float3(0.0);
-            // no residual clumps here (inside the blades' full range): the mean leaf is unused
-            uint azimuths = cq > 0.0 ? 16u : 0u;
-            float2 turn = float2(.98078528, .19509032); // pi / 16, then steps of pi / 8
-            float cl = cos(lean), sl = sin(lean);
-            for (uint k = 0u; k < azimuths; k++)
+            if (cq > 0.0) // else no residual clumps here (inside the blades' full range): the mean leaf is unused
             {
-                float3 dir = ea * turn.x + no * turn.y;
-                turn = float2(turn.x * .92387953 - turn.y * .38268343, turn.x * .38268343 + turn.y * .92387953);
-                float3 tg = gn * cl + dir * sl;
-                float3 side = normalize(cross(up, dir));
-                float3 nn = normalize(cross(tg, side));
-                bool round = (k & 1u) == 1u && P.t24.y != 0u;
-                float tv = dot(tg, v);
-                float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
-                float3 mdp;
-                m += wk * leaf_shade2(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round, mdp);
-                ms += wk * mdp;
-                wsum += wk;
+                LeafMean lm = leaf_mean(gn, v, L, up, ea, no, lean, P.t24.y != 0u);
+                float3 R = rho * CANOPY_CAL, T = R * P.geom.z * LEAF_TINT;
+                ms = fr.sun_w.rgb * (tuft_vis_sun(hv) * shade_sun) * (R * lm.sun.x + T * lm.sun.y + lm.sun.z);
+                m = ms + fr.sky_w.rgb * tuft_vis_sky(hv) * (R * lm.sky.x + T * lm.sky.y);
             }
-            canopy_lit += wq * cq * m / max(wsum, 1e-4);
-            canopy_sun += wq * cq * ms / max(wsum, 1e-4);
+            canopy_lit += wq * cq * m;
+            canopy_sun += wq * cq * ms;
             cover += wq * cq;
             tau += wq * lam * A;
             ground += wq * P.ground.rgb;
