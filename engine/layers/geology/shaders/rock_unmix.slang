@@ -1,22 +1,18 @@
 // stw-geology: the one rock unmixing rule (ADR 0025), included by every consumer of
 // geology.rock (the app resolve, trees-conifer's stand) so they cannot drift apart.
 //
-//   rk     the geology.rock texel: x cover e, y cell fraction f, z (lithology | k code << 4 |
+//   rk     the geology.rock texel: x cover e, y cell fraction f, z (lithology | formation << 4 |
 //          rest class << 7) / 255, w: 0 no field, 1 field without measured cover, below 1
 //          measured lidar tree cover c as (1 + round(253 c)) / 255 (ADR 0025 decision 7). Rest class 1 (stand on rock): bedrock on the cliff
 //          band, where the non-rock part is conifer crowns over rock ground; 0: ground (soil,
 //          grass, shrub).
-//   rho    terrain's albedo at the pixel (linear rgb; the v4-june field is C-corrected, so the
-//          field's k code is 1 everywhere)
+//   rho    terrain's albedo at the pixel (linear rgb; the v4-june field is corrected for the slope)
 //   ends   per lithology rock albedo end member (rgb, w 1 where measured): Geology::end_members;
 //          slot 0 (lithology "none", no rock) holds the conifer canopy end member of rest class 1
 //
-// The measured cell albedo is rho = f A_r / k + (1 - f) a_rest: the rock part as the satellites
-// saw it on the slope (k: the interim topographic factor of bare quartzite, ADR 0025 decision 6,
-// removed once terrain-0022 publishes corrected albedo), the rest uncorrected (canopies are not
-// Lambertian; terrain-0022 corrects them per community). Solved for a_rest, with the
+// The measured cell albedo is rho = f A_r + (1 - f) a_rest. Solved for a_rest, with the
 // rest held within [0.5, 1.5] x rho per channel (see below). Where the rest does not clamp, the
-// cell mean of the result, f A_r + (1 - f) a_rest, is rho with only the rock part corrected (rule 4).
+// cell mean of the result, f A_r + (1 - f) a_rest, is rho (rule 4).
 //
 // Rest class 1 (stand on rock): the field's f is the rock share of the sunlit part from mixture
 // analysis with a shade member, so the rest is the conifer canopy end member A_c (crowns, their
@@ -41,9 +37,6 @@ struct RockMix
     float cover;     // that cover (map view, share of the cell above 3 m), 0 where not measured
 };
 
-static const float ROCK_K_MIN = 0.76;
-static const float ROCK_K_MAX = 1.96;
-
 RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
 {
     RockMix r;
@@ -62,10 +55,9 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
     uint lith = min(code & 15u, 8u);
     float4 ar = ends[lith];
     if (rk.w <= 0.0 || lith == 0u || ar.w < 0.5 || rk.y <= 0.0)
-        return r; // no field, no end member, or no rock: e = f = 0, k = 1
-    float k = ROCK_K_MIN + float((code >> 4u) & 7u) * ((ROCK_K_MAX - ROCK_K_MIN) / 15.0);
+        return r; // no field, no end member, or no rock: e = f = 0
     float3 rho_p = max(rho, 1e-4);
-    float3 seen = ar.rgb / k; // rock as measured on this slope
+    float3 seen = ar.rgb; // rock as measured: terrain's albedo is corrected for the slope
     // f is the field's, never capped by the pixel's albedo: terrain's albedo steps on its 30 m
     // texels, and a per-pixel cap printed those steps into the rock cover (west-face stand,
     // 2026-12-12). The rest is the residual, held within [0.5, 1.5] x rho per channel so the

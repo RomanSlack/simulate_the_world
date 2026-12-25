@@ -12,6 +12,8 @@
 //!   planet-fixed edge noise; then box means of the margin signs; the cell fraction past one
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
+pub mod formation;
+pub mod formation_map;
 pub mod niche;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 
@@ -35,7 +37,7 @@ const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// Sampled copy of terrain.color: alpha is what a loose stone's face has been through (ADR 0112).
 const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
-/// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
+/// fraction, z (lithology id | formation in it << 4 | rest class << 7) / 255 (ADR 0253),
 /// w 1 where the field has data.
 /// u32 words per rock mask: a 4-bit margin per sub-cell of 16 x 16 (32 words), then the
 /// cell's edge offset (f32 degrees added to the margin near, so the contour covers f).
@@ -87,7 +89,7 @@ pub struct Level {
 pub struct RockField {
     pub dir: PathBuf,
     pub levels: Vec<Option<Level>>,
-    /// 4096 words per page: f | page-local mask index << 8 (0xFFFF none) | (lith | k code << 4 | rest class << 7) << 24.
+    /// 4096 words per page: f | page-local mask index << 8 (0xFFFF none) | (lith | formation << 4 | rest class << 7) << 24.
     pub cells: Vec<u32>,
     /// Per page slot: first word of its masks in `masks` (`u32::MAX` none).
     pub mask_base: Vec<u32>,
@@ -113,19 +115,10 @@ pub struct CellValue {
     /// Page-local rock mask index, if the cell has one (0 < f < 1 on lidar).
     pub mask: Option<u16>,
     pub lith: u8,
-    /// Topographic albedo factor: terrain's albedo here times k is the flat-equivalent albedo.
-    pub k_topo: f32,
+    /// Formation within the class (ADR 0253), 0 where none is known.
+    pub form: u8,
     /// Rest class 1: the non-rock part is conifer crowns over rock ground (ADR 0025).
     pub stand_on_rock: bool,
-}
-
-/// Range of the topographic albedo factor (4-bit code; `index.json` "topographic").
-pub const K_MIN: f32 = 0.76;
-pub const K_MAX: f32 = 1.96;
-
-/// The factor of a 4-bit code.
-pub fn topo_factor(code: u8) -> f32 {
-    K_MIN + code as f32 * (K_MAX - K_MIN) / 15.0
 }
 
 pub fn decode(w: u32) -> CellValue {
@@ -133,7 +126,7 @@ pub fn decode(w: u32) -> CellValue {
         f: (w & 255) as f32 / 255.0,
         mask: Some(((w >> 8) & 0xFFFF) as u16).filter(|&m| m != 0xFFFF),
         lith: ((w >> 24) & 15) as u8,
-        k_topo: topo_factor(((w >> 28) & 7) as u8),
+        form: ((w >> 28) & 7) as u8,
         stand_on_rock: (w >> 31) & 1 == 1,
     }
 }
@@ -258,7 +251,9 @@ impl RockField {
                 }
             }
         }
-        Ok(RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, cover_base, cover, end_members })
+        let mut field = RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, cover_base, cover, end_members };
+        formation_map::apply(&mut field, formation_map::default_dir().as_deref())?;
+        Ok(field)
     }
 
     /// The word of cell (ci, cj) at `level` on `face`, if present.
@@ -754,7 +749,7 @@ mod tests {
         let c1 = decode((2 | 3 << 4 | 1 << 7) << 24);
         assert!(c1.stand_on_rock);
         assert_eq!(c1.lith, 2);
-        assert!((c1.k_topo - 1.0).abs() < 1e-6);
+        assert_eq!(c1.form, 3);
     }
 
     /// The built field (if present): Mount Olympus's west face is quartzite with rock.
