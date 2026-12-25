@@ -395,16 +395,16 @@ parent delta error. No budget claim.
 rebuilds the bedrock of Olympus, Twin Peaks and Lone Peak as stacks of joint blocks, down to
 L24 (0.5 m cells). Blind reviewers preferred it to the survey terrain at vv014 (narrowly),
 olympus-air (moderately) and Twin Peaks from the west (by a hair). At L21 to L23, shared edges
-agree within 12.1 mm and parents within 5.7 mm. A second build added ledges and limits
-cliffs to measured bare rock. Against the first it won by a hair at Twin Peaks (fewer cracks on soil). The page set had no measurable pass cost at
+agree within 12.1 mm and parents within 5.7 mm. A second build added ledges
+(`--ledges`) and limited cliffs to measured bare rock (`--rock-field`). It won by a hair at Twin
+Peaks (fewer cracks on soil) but lost narrowly at vv014 (shallower clefts), so both stay options. The page set had no measurable pass cost at
 olympus-air (L40S, shared runs, indicative).
 
 Pages are data, so they are not in git. Build them from the v4 survey pages, about 360 MB on
 top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` when it exists:
 
     NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
-        $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1 \
-        --rock-field $STW_DATA/derived/geology/rock/v21q/R18.pages
+        $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
 
 Check with `sha256sum -c` against `tools/rock1.sha256` in the page directory. A build on another
 machine may differ, because joints pass through floating-point noise. `--preview --window face` writes grey CPU stills in about a minute, for exploring.

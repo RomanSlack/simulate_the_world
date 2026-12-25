@@ -480,8 +480,8 @@ def generate(h, i, j, o):
     l24 = np.repeat(np.repeat(lead, 2, 0), 2, 1)
     for k, (space, width, depth) in enumerate(o.cracks):
         s -= (depth * r24 * broken * cleft_field(h24, fr, l24, np.array([space, 1.7 * space]), width, 300 + 40 * k)).astype(np.float32)
-    # Lone horns fall: nothing thinner than 11 m stands more than 4 m proud.
-    s -= r24 * np.maximum(s - grey_opening(s, 21) - 4, 0)
+    # Lone horns fall: nothing stands far above the rock 8 m around it.
+    s -= r24 * np.maximum(s - grey_opening(s, 15) - 7, 0)
     dist, _ = metric(fr)
     s = relax(s.astype(np.float64), np.full(s.shape, 6.0), r24, dist, N8, 3)
     say("cracks")
@@ -502,7 +502,7 @@ def options(p):
     p.add_argument("--lift", type=float, default=60)
     p.add_argument("--shape", type=float, nargs=3, default=[1.0, 0.8, 1.0], help="block edge ratios: along clefts, beds, ledges")
     p.add_argument("--blocks", type=json.loads, default=[[48, 0.25, 0.45], [20, 0.25, 0.85], [8, 0.35, 0.9]], help="size m, unevenness, share of the relief")
-    p.add_argument("--ledges", type=json.loads, default=[[55, 0.7], [18, 0.6]], help="mean spacing m, strength")
+    p.add_argument("--ledges", type=json.loads, default=[], help="mean spacing m, strength, such as [[55, 0.7], [18, 0.6]]")
     p.add_argument("--chips", type=json.loads, default=[[4.5, 0.45], [2, 0.4]], help="size m, share fallen")
     p.add_argument("--calm", type=float, default=0.8, help="survey roughness, m, under which a face is a slab")
     p.add_argument("--quiet", type=float, default=0.85, help="how far slabs are left alone")
