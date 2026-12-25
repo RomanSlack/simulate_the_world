@@ -3,6 +3,7 @@
 fits the weights of its `mean` as functions of moisture and steepness. Run after changing the
 thresholds there; prints the constants and the error of the fit.  tools/slope_cover_mean.py"""
 import numpy as np
+import numpy as np
 from scipy.optimize import least_squares
 rng=np.random.default_rng(1); N=60000
 def ss(a,b,x): t=np.clip((x-a)/(b-a),0,1); return t*t*(3-2*t)
@@ -16,6 +17,7 @@ def weights(m1,sn,k=(1,1,1,1)):
     cu=1-ss(.30-.16*lost,.62+.16*lost,moist)
     br=ss(-.55*lost,.35+.75*lost,.62*cl+.45*r+.3*ch+.22*tu+3.2*(moist-.66)+.45-.15)
     so=ss(.15-.4*lost,1+.8*lost,-.6*r-.35*ch+.45*tu+.3*cl+2.6*(.36-moist)+.8*(sn-.62))
+    return np.array([(br).mean(),(so*(1-br)).mean(),(cu*(1-so)*(1-br)).mean()])
 col=lambda w: w[0]*shrub+w[1]*earth+w[2]*straw+(1-w.sum())*forb
 S = (.3, .5, .7, .85)
 # fit logistic conditional weights
