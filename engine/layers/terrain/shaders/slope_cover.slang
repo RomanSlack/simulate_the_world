@@ -48,6 +48,15 @@ float4 fall_noise(float3 rel, int3 cu, float3 cs, float3 down, uint w, int taps,
     return s;
 }
 
+// Rounded tops with dark creases between them (one tap of |noise|): plants of about `2^(w - 8)` m
+// seen from outside. Same scaling as fall_noise.
+float4 crown_noise(float3 rel, int3 cu, float3 cs, uint w, float foot, out float keep)
+{
+    float4 s = fall_noise(rel, cu, cs, float3(0.0, 0.0, 0.0), w, 1, 0.0, foot, keep);
+    float side = s.x < 0.0 ? -1.0 : 1.0;
+    return float4(1.55 * (abs(s.x) - 0.80 * keep), 1.55 * side * s.yzw);
+}
+
 // rho: the measured colour (bands_to_rgb of the page). n: shading normal, up: ellipsoid up, sun: to the
 // sun, h: height (m), foot: metres per pixel along the ground's worse axis.
 // dr: drainage window texel (log2 area / 16, relief 0.5 + m / 80, downhill east and north), dw: its weight.
@@ -68,9 +77,15 @@ float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int
     float kp, kc, kr, kb, kt;
     float4 patch = fall_noise(rel, cu, cs, down, 16u, 1, 0.0, foot, kp);    // 256 m: stands of one cover
     float4 chute = fall_noise(rel, cu, cs, down, 14u, 5, 44.0, foot, kc);   // 64 m wide avalanche chutes
-    float4 rill = fall_noise(rel, cu, cs, down, 12u, 5, 11.0, foot, kr);    // 16 m rills and brush stringers
-    float4 clump = fall_noise(rel, cu, cs, down, 10u, 2, 2.5, foot, kb);    // 4 m brush clumps
-    float4 tuft = fall_noise(rel, cu, cs, down, 8u, 1, 0.0, foot, kt);      // 1 m tussocks and forbs
+    float4 rill = fall_noise(rel, cu, cs, down, 12u, 3, 10.0, foot, kr);    // 16 m rills and brush stringers
+    float4 clump = crown_noise(rel, cu, cs, 11u, foot, kb);                 // brush crowns of 3 to 5 m
+    float4 tuft = crown_noise(rel, cu, cs, 9u, foot, kt);                   // tussocks and forbs of about 1 m
+
+    // Stone chutes: thin lines down the fall line, the zero set of 128 m noise averaged over 360 m.
+    float kl = 0.0;
+    float4 vein = float4(0.0, 0.0, 0.0, 0.0);
+    if (sn > 0.42)
+        vein = fall_noise(rel, cu, cs, down, 15u, 5, 90.0, foot, kl);
 
     // Moisture: measured greenness, less on south and west faces, more in the wet lines.
     float green = (band.g - band.r) / max(band.g + band.r, 1e-3);
@@ -86,7 +101,7 @@ float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int
     // Threshold widths take the unresolved octaves' spread, so far pixels keep the mean cover.
     float lost = sqrt(0.08 + 0.35 * (1.0 - kc) + 0.35 * (1.0 - kr) + 0.5 * (1.0 - kb));
     float cured = 1.0 - smoothstep(0.30 - 0.16 * lost, 0.62 + 0.16 * lost, moist);
-    float bz = 0.62 * clump.x + 0.45 * rill.x + 0.30 * chute.x + 0.22 * tuft.x + 3.2 * (moist - 0.66);
+    float bz = 0.62 * clump.x + 0.45 * rill.x + 0.30 * chute.x + 0.22 * tuft.x + 3.2 * (moist - 0.66) + 0.45;
     float brush = smoothstep(-0.55 * lost, 0.35 + 0.75 * lost, bz - 0.15);
     float sz = -0.60 * rill.x - 0.35 * chute.x + 0.45 * tuft.x + 0.30 * clump.x + 2.6 * (0.36 - moist) + 0.8 * (sn - 0.62);
     float soil = smoothstep(0.15 - 0.4 * lost, 1.0 + 0.8 * lost, sz);
@@ -98,7 +113,15 @@ float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int
     float3 c = lerp(forb, straw, cured);
     c *= 1.0 + 0.16 * tuft.x + 0.07 * clump.x;
     c = lerp(c, earth * (1.0 + 0.14 * tuft.x), soil);
-    c = lerp(c, shrub * (1.0 + 0.10 * tuft.x), brush);
+    c = lerp(c, shrub * (1.0 + 0.34 * clump.x + 0.12 * tuft.x), brush);
+    // The chutes: grey broken stone 3 to 9 m wide, no plants, ragged by the 4 m and 1 m octaves;
+    // where a pixel is wider than the chute it takes its share.
+    float half_w = 0.045 + 0.035 * chute.x + 0.030 * clump.x;
+    float soft = 0.03 + foot / 90.0;
+    float stone = kl * smoothstep(0.42, 0.60, sn) * smoothstep(-0.2, 0.9, patch.x + 0.5 * rib)
+                * saturate((half_w + soft - abs(vein.x)) / (2.0 * soft)) * min(1.0, 0.09 / soft);
+    c = lerp(c, float3(0.200, 0.180, 0.152) * (1.0 + 0.30 * tuft.x), stone);
+    brush *= 1.0 - stone;
     // Relief of the plants: clumps and tussocks have a lit and a shaded side.
     float3 g = clump.yzw * (0.25 + 0.75 * brush) * 0.16 + tuft.yzw * 0.10 + rill.yzw * 0.05;
     c *= clamp(1.0 - dot(g - n * dot(g, n), sun), 0.45, 1.6);
@@ -107,7 +130,7 @@ float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int
     float3 Yw = float3(0.2126, 0.7152, 0.0722);
     float cu0 = 1.0 - smoothstep(0.22, 0.70, m0);
     float so0 = 0.45 * smoothstep(-0.4, 1.4, 2.6 * (0.36 - m0) + 0.8 * (sn - 0.62));
-    float br0 = smoothstep(-0.9, 1.2, 3.2 * (m0 - 0.66) - 0.15);
+    float br0 = smoothstep(-0.9, 1.2, 3.2 * (m0 - 0.66) + 0.30);
     float mean = dot(lerp(lerp(lerp(forb, straw, cu0), earth, so0), shrub, br0), Yw);
     c *= clamp(pow(dot(rho, Yw) / mean, 0.75), 0.55, 1.7);
     return lerp(rho, c, w);

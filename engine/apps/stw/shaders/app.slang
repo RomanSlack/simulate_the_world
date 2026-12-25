@@ -557,9 +557,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // showed as squares.
             if (!on_rock1)
             {
+                // The texel's brightness and tan are partly the rock's own: take the plants between
+                // the ledges darker and greener with the rock share, and only the foot of real
+                // cliffs as bare scree.
                 float y = dot(rho, float3(.2126, .7152, .0722));
-                float3 scree = float3(1.17, .97, .61) * clamp(y, .05, .20);
-                mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, lerp(rho, scree, .7), smoothstep(.12, .6, rk.y));
+                float near_rock = smoothstep(.05, .50, rk.y);
+                float3 olive = float3(.80, 1.06, .37) * y;
+                float3 rest = lerp(rho, olive, .60 * near_rock) * lerp(1.0, .58, near_rock * smoothstep(.04, .12, y));
+                float3 scree = float3(1.17, .97, .61) * clamp(y, .05, .17);
+                mix.a_rest = lerp(rest, scree, .75 * smoothstep(.45, .95, rk.y));
             }
             float f = mix.f;
             uint lith = mix.lith;
