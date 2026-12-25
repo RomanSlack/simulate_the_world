@@ -67,6 +67,37 @@ fn far_tufts_thin_without_a_seam() {
     assert!(lo > 0.65 && hi < 1.08, "density {lo} to {hi} of the law");
 }
 
+/// Every leaf and stalk a tuft keeps gets a blade of its bucket's draw. Before the fix two counts
+/// rounded up made 17 of 16, and the one left out was the only stalk: bluebunch wheatgrass and
+/// mountain brome lost all their seed heads in one step at 20 m.
+#[test]
+fn no_stalk_is_left_out_of_the_draw() {
+    if !compiler() {
+        return;
+    }
+    let consts: String = ["BUCKET_BLADES[4]", "WMIN_PX", "LENS_REF"].iter().map(|c| format!("{};\n", between(GRASS, &format!("static const {} {c} =", if c.contains('[') { "uint" } else { "float" }), ";"))).collect();
+    let rule = if GRASS.contains(" lod_bucket(") { format!("{}{}", function(GRASS, "lens_dist"), function(GRASS, "lod_bucket")) } else { String::new() };
+    let budget = between(GRASS, "float ppm = fr.anchor_rel.w / dist;", "// One bucket across the whole near band");
+    let code = format!(
+        "{PLACE}{consts}{rule}static void tuft(float dist) {{ {budget}
+        float leaves = 0, stalks = 0;
+        for (uint b = 0; b < BUCKET_BLADES[bucket]; b++) {{
+            if (b < dl_n) leaves += saturate(fl - b);
+            else if (b < dl_n + dc_n) stalks += saturate(fcn - (b - dl_n)); }}
+        printf(\"%g\\n%g\\n\", leaves / fl, stalks / fcn); }}\n"
+    );
+    for s in stw_grass::SPECIES {
+        let body = format!(
+            "S.count.x = {}; S.count.y = {}; S.shape.z = {};
+            for (float ppr : {{1158.f, 2316.f, 4102.f}}) {{ fr.anchor_rel.w = ppr; for (int i = 10; i < 540; i++) tuft(i * .1f); }}",
+            s.leaves, s.culms, s.width_m
+        );
+        let v = run(&format!("budget-{}", s.code), &code, &body);
+        let worst = |k: usize| v.iter().skip(k).step_by(2).fold(f32::MAX, |a, &b| a.min(b));
+        assert!(worst(0) > 0.99 && worst(1) > 0.99, "{}: down to {:.2} of the leaves and {:.2} of the stalks drawn", s.code, worst(0), worst(1));
+    }
+}
+
 /// Buckets are drawn far to near and every blade writes depth, so a far tuft must share the bucket
 /// of the clumps at its distance. Before the fix all far tufts came first, and at 22 to 54 m each
 /// nearly transparent wisp cut a hole into the blades behind it.

@@ -527,7 +527,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     fl /= over;
                     fcn /= over;
                 }
-                fl = max(fl, 0.5);
+                // The last stalk needs a blade of its own, or the tuft loses its seed heads.
+                fl = max(min(fl, float(BUCKET_BLADES[bucket]) - ceil(fcn)), 0.5);
                 uint dl_n = min(uint(ceil(fl)), nl);
                 uint dc_n = nc == 0u ? 0u : min(uint(ceil(fcn)), nc);
                 // One bucket across the whole near band keeps stem and leaf
