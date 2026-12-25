@@ -39,7 +39,7 @@ const FOCUS_M: f64 = 4_500.0;
 /// Up to this height the half-width is `HALF_M`; above, it doubles with each doubling of the
 /// height (4 to 8 mrad per texel straight down), at most `MAX_WIDEN` times.
 const WIDEN_M: f64 = 24_000.0;
-const MAX_WIDEN: f64 = 8.0;
+pub const MAX_WIDEN: f64 = 8.0;
 /// The map fades out between these heights: from further out its square would show.
 const FADE_OUT_M: [f64; 2] = [200_000.0, 400_000.0];
 /// Frames per build with the sun above `LOW_SUN_DEG`; `LOW_SUN_FACTOR` times that below
@@ -53,6 +53,9 @@ pub const STEPS: u32 = 64;
 pub const MAX_STEP_M: f64 = 150.0;
 /// Density footprint as a multiple of the texel (octaves finer than about 2 footprints fade).
 pub const FP_TEXELS: f64 = 1.0;
+/// Longest density footprint (m). The map holds one optical depth per texel, so a footprint wider than
+/// the gaps between clouds spreads them over the gaps and takes up to twice the light (tests/agree.rs).
+pub const MAX_FP_M: f64 = 187.5;
 const SUN_EPS_RAD: f64 = 0.1 * std::f64::consts::PI / 180.0;
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 const PARTIAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -543,7 +546,7 @@ impl Pass for ShadowPass {
             let o0 = c0 - b.sun * c0.dot(b.sun);
             let v4 = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
             let g = ShadowFrameGpu {
-                o0: v4(o0, texel * set.fp_texels),
+                o0: v4(o0, (texel * set.fp_texels).min(MAX_FP_M)),
                 du: v4(m.axis_u * texel, r_gauss + h_cam),
                 dv: v4(m.axis_v * texel, h_cam),
                 s: v4(b.sun, set.steps as f64),
