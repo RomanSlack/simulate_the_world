@@ -140,11 +140,12 @@ fn ring_m() -> f32 {
     *R.get_or_init(|| std::env::var("STW_TERRAIN_RING_M").ok().and_then(|v| v.parse().ok()).unwrap_or(RING_M))
 }
 
-// Measure requests ahead of near splits without changing the selected mesh.
+/// terrain-0047: request the four children of a cluster at 90% of its split distance, while the
+/// parent is still drawn, so a split finds them resident. `STW_TERRAIN_PRELOAD_SPLITS`:
+/// 0 off, 1 within 50 m of the eye, 2 at every distance.
 fn preload_splits() -> f32 {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let enabled = ENABLED.get_or_init(|| std::env::var("STW_TERRAIN_PRELOAD_SPLITS").is_ok_and(|v| v == "1"));
-    if *enabled { 1.0 } else { 0.0 }
+    static V: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("STW_TERRAIN_PRELOAD_SPLITS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0))
 }
 
 const MAX_PAGE_LEVEL: u8 = 26;
