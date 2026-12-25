@@ -1233,6 +1233,9 @@ float ambient_share(int2 px, float3 p)
         amount = lerp(1.0, 0.3, gb.r * smoothstep(12.0, 60.0, length(p)));
         // root_sky already holds what a trunk takes from the soil at its foot.
         amount *= smoothstep(0.6, 0.85, resolved_root);
+        // Far conifers are painted over the ground's depth with their own shade in them.
+        float st = rp.trees.z > 0.5 ? stand_surface.Load(int3(px, 0)).a : 0.0;
+        amount *= 1.0 - (1.0 - saturate(gb.r)) * (st < -3.5 ? 1.0 : saturate(st));
     }
     return 2.0 * plant + amount * (1.0 - lit) / max(1.0 - lit + lit * v, 1e-4);
 }

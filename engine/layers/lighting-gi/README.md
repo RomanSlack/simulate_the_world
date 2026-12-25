@@ -324,7 +324,9 @@ The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 b
 | air | 0.629 | 0.630 | 0.365 |
 | ground (pitch -35, close) | none | 0.566 | 0.906 |
 
-**Known gaps.** Conifers, shrubs and snow use the terrain normal's light split in `ambient_share`. Soil under blades that contact rays do not resolve keeps the mean.
+Near shrubs and conifer shoots write `trees_broadleaf.surface`, so `ambient_share` knows their split; far conifers carry their own shade and take none from the pass; snow uses the ground's split.
+
+**Known gaps.** Soil under blades that contact rays do not resolve keeps the mean.
 
 ## Spike S11 (the riskiest choice)
 
