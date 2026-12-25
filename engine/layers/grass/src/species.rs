@@ -69,12 +69,6 @@ pub struct Species {
 /// Light through a living blade, per unit of `green_t`; the blades and the canopy mean share it.
 const LIVE_TRANS: f32 = 4.0;
 const GREEN: [f32; 3] = [0.093, 0.128, 0.049];
-// Cured grass, linear sRGB albedo: between the mean of 7 measured clean samples (0.303, 0.200,
-// 0.101; spread 0.23 to 0.39 red, docs/research/measured-optics.md, optics lane 2026-12-24) and
-// the redness of the wide-native-field photos. Weathered leaves: towards measured old thatch
-// (0.153, 0.115, 0.078), greyer because standing leaves bleach. v8 used 0.36, 0.28, 0.10.
-const STRAW: [f32; 3] = [0.33, 0.235, 0.112];
-
 /// Bleached leaves of earlier years held in the crown, and their mean share (the shader's
 /// `WEATHERED` and the mean of `weathered_share`).
 pub(crate) const WEATHERED: [f32; 3] = [0.195, 0.155, 0.112];
@@ -91,7 +85,8 @@ pub const SPECIES: &[Species] = &[
     bluegrass_sedges::CAGE2,
     // Tall leafy grasses of the aspen understory (mountain brome, blue wildrye): green through July.
     // A negative share: the steppe's dry patches do not cure a forest floor.
-    Species { code: "BRMA4", name: "mountain brome", green: GREEN, green_t: 0.11, cured: [0.30, 0.215, 0.100], cured_share: -0.85, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.75, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 4, involute: false, head_type: 1 },
+    Species { code: "BRMA4", name: "mountain brome", green: GREEN, green_t: 0.11, cured: [0.30, 0.215, 0.100], cured_share: -0.85, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.75, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 4, involute: false, head_type: 2 },
+    bluegrass_sedges::ELTR7,
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -111,19 +106,19 @@ pub struct Profile {
 pub const NUM_PROFILES: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
-    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.35), ("POSE", 0.45), ("ACHY", 0.12), ("HECO26", 0.08)], density: 28.0, ground: [0.22, 0.18, 0.125], fill: 0.24 },
+    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.36), ("POSE", 0.51), ("ACHY", 0.06), ("HECO26", 0.07)], density: 28.0, ground: [0.22, 0.18, 0.125], fill: 0.227 },
     Profile { fill: 0.286, ..wildrye::MOIST },
     Profile { fill: 0.252, ..wildrye::SALINE },
     Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105], fill: 0.236 },
     // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
-    Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 26.0, ground: [0.12, 0.092, 0.057], fill: 0.119 },
+    Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.45), ("BRMA4", 0.34), ("ELTR7", 0.21), ("POSE", 0.0)], density: 26.0, ground: [0.12, 0.092, 0.057], fill: 0.144 },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer
 /// does not draw (forest, barren, water) get none.
 pub fn community_profile(name: &str) -> Option<(usize, u8)> {
     let n = name.to_ascii_lowercase();
-    if n.starts_with("rocky mountain ") && (n.contains("montane riparian") || stw_ecology::clones::groves_on() && n.contains("aspen forest")) {
+    if n.starts_with("rocky mountain ") && (n.contains("montane riparian") || n.contains("mesic meadow") || stw_ecology::clones::groves_on() && n.contains("aspen forest")) {
         Some((4, 255))
     } else if n.contains("riparian") {
         Some((1, 255))

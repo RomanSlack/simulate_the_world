@@ -172,6 +172,7 @@ pub fn sandberg_season(day: f32, elev_m: f32) -> [f32; 3] {
 const LEN: f32 = 0.80;
 const WID: f32 = 0.95;
 const TAPER: f32 = 0.65;
+#[cfg(test)]
 const CULM_LEN: f32 = 0.895;
 const WEATHERED: [f32; 3] = [0.195, 0.155, 0.112];
 /// Share of leaves held from earlier years, bleached (the engine's value; no measured one found).
