@@ -78,7 +78,7 @@ pub struct MixedLayer {
     pub rh_pct: f32,
     pub rh_day_pct: f32,
     pub t_day_c: f32,
-    /// Share of the column given off at the ground since the last evening.
+    /// Share of the column given off at the ground since the layer was deepest.
     pub fresh: f32,
 }
 
@@ -97,17 +97,18 @@ impl MixedLayer {
         let h1 = (h0 + 1) % 12;
         let month = |t: &[[f32; 12]; 12], h: usize| lerp(t[m0][h] as f64, t[m1][h] as f64, fm);
         let now = |t| lerp(month(t, h0), month(t, h1), fh);
-        let top = (0..12).map(|h| month(&DEPTH_M, h)).fold(0.0, f64::max);
+        let (deepest, top) = (0..12).map(|h| (h, month(&DEPTH_M, h))).fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
         let deeper = 1.0 + CELL_ABOVE_FLOOR_M / top;
         let round = |x: f64, step: f64| ((x / step).round() * step) as f32;
+        // 120 m at least: the table's grid cell has no valley in which cold air pools.
+        let depth = (now(&DEPTH_M) * deeper).max(120.0);
         Self {
-            // 120 m at least: the table's grid cell has no valley in which cold air pools.
-            depth_m: round((now(&DEPTH_M) * deeper).max(120.0), 20.0),
-            top_m: round(top * deeper, 20.0),
-            rh_pct: round(now(&RH_PCT), 1.0),
+            depth_m: round(depth.ln(), 0.01).exp(),
+            top_m: round((top * deeper).max(120.0).ln(), 0.01).exp(),
+            rh_pct: round(now(&RH_PCT), 0.25),
             rh_day_pct: round(month(&RH_PCT, 7), 1.0),
             t_day_c: round(lerp(T_AFTERNOON_C[m0] as f64, T_AFTERNOON_C[m1] as f64, fm), 0.5),
-            fresh: round(GROUND_SOURCE_PER_H * (hour - 18.0).rem_euclid(24.0), 0.002),
+            fresh: round(GROUND_SOURCE_PER_H * (hour - 2.0 * deepest as f64).rem_euclid(24.0), 0.0005),
         }
     }
 
@@ -135,7 +136,9 @@ impl MixedLayer {
             1.0 + SWELLING_SHARE * (f - 1.0)
         };
         let stirred = below(depth);
-        let fresh = self.fresh as f64 * top / depth;
+        // What the ground gave off is an excess only while the layer is shallower than the air it was
+        // last stirred through; zero when it is deepest, so the count restarts without a step.
+        let fresh = self.fresh as f64 * (top / depth - 1.0).max(0.0);
         (-z / 9.5).exp() * below(top) * lerp(swell(self.rh_day_pct), (1.0 + fresh) * swell(self.rh_pct), stirred)
     }
 
@@ -180,6 +183,42 @@ mod tests {
                 let got = aerosol(&p).0;
                 assert!((got / want - 1.0).abs() < 1e-4, "day {day} hour {hour}: {got} for {want}");
             }
+        }
+    }
+
+    /// The 62.5 m nodes below 8 km describe the same air as the 1 km nodes they replace, so
+    /// pictures without a layer keep their air: every 16th node is an old node.
+    #[test]
+    fn finer_table_is_the_same_air() {
+        let n = AtmosphereParams::natural_present_slc_clean_summer().density_nodes();
+        let mut worst = [0.0f64; 3];
+        for (k, node) in n.iter().enumerate().take(128) {
+            let (i, f) = (k / 16 * 16, (k % 16) as f64 / 16.0);
+            for c in 0..3 {
+                worst[c] = worst[c].max((lerp(n[i][c] as f64, n[i + 16][c] as f64, f) - node[c] as f64).abs());
+            }
+        }
+        println!("largest change of ln Rayleigh, ln aerosol, ozone: {worst:.6?}");
+        assert!(worst.iter().all(|w| *w < 0.002), "{worst:?}");
+    }
+
+    /// The haze follows the clock without a step (reviewer 3: it fell at 18 h by 13% in June and by
+    /// over 40% in December when the night's haze was dropped at once).
+    #[test]
+    fn no_step_from_minute_to_minute() {
+        let base = AtmosphereParams::natural_present_slc_clean_summer();
+        for day in [15.0, 100.0, 172.0, 280.0, 350.0] {
+            let at = |minute: usize| MixedLayer::at(day, minute as f64 / 60.0).ln_density(base.density_profile.unwrap());
+            let (mut last, mut ground, mut any) = (at(0), (0.0f64, 0), (0.0f64, 0));
+            for minute in 1..=1440 {
+                let n = at(minute);
+                let d = n.iter().zip(&last).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+                if (n[0] - last[0]).abs() > ground.0 { ground = ((n[0] - last[0]).abs(), minute) }
+                if d > any.0 { any = (d, minute) }
+                last = n;
+            }
+            println!("day {day}: largest change in a minute of ln haze, ground {ground:.4?}, any height {any:.4?}");
+            assert!(ground.0 < 0.03 && any.0 < 0.15, "day {day}: ground {ground:?}, any height {any:?}");
         }
     }
 
