@@ -24,6 +24,13 @@ use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, Tre
 use crate::near::{CONIFERS, ConiferSpecies, SNAG, SNAG_TOP, VARIANTS, crown_dims};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
+const OLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots_old.spv"));
+fn old() -> bool {
+    std::env::var("STW_SHOOTS_FAST").as_deref() == Ok("0")
+}
+fn part(name: &str) -> bool {
+    !old() && !std::env::var("STW_SHOOTS_PART_OFF").is_ok_and(|v| v.contains(name))
+}
 pub const PASS_NAME: &str = "trees_conifer.shoots";
 
 /// Reference heights (m) of a tree's archetypes: variants 0 to 2, then the bushy variant 3.
@@ -771,10 +778,12 @@ pub struct Shoots {
     /// Index range and base vertex of each archetype's wood, per level of detail.
     wood: Vec<[(std::ops::Range<u32>, i32); LODS]>,
     quality: f32,
+    steps: bool,
 }
 
-fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, vs: &str) -> wgpu::RenderPipeline {
-    let (wood, sun) = (vs.starts_with("wood"), vs.ends_with("sun_vs"));
+fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, vs0: &str) -> wgpu::RenderPipeline {
+    let (wood, sun) = (vs0.starts_with("wood"), vs0.ends_with("sun_vs"));
+    let vs = if !old() { vs0 } else if wood { "wood_vs" } else { "shoots_vs" };
     let mesh = wgpu::vertex_attr_array![6 => Float32x3, 7 => Float32x3, 8 => Float32x2, 9 => Uint32];
     let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint32, 3 => Uint32, 4 => Uint32x4, 5 => Float32x4];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -847,7 +856,8 @@ impl Shoots {
             }));
         }
         let archs: Vec<ArchU> = lib.iter().map(|t| ArchU { corner: t.corner.extend(t.edge).to_array(), crown: [t.arch.height_m, t.arch.crown_c.z, t.arch.crown_r.x, t.arch.species as f32] }).collect();
-        let module = gpu.shader_module("trees_conifer.shoots", SPIRV);
+        let new_module = gpu.shader_module("trees_conifer.shoots", SPIRV);
+        let module = if old() { gpu.shader_module("trees_conifer.shoots", OLD) } else { new_module.clone() };
         let dev = &gpu.device;
         let buf = |label: &str, data: &[u8], usage| dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: data, usage });
         let empty = |label: &str, size: usize, usage| dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -878,7 +888,7 @@ impl Shoots {
             draws: Default::default(),
         });
         graph.import_buffer(GUSTS, shared.gusts.clone());
-        let gusts = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("trees_conifer.gusts"), layout: None, module: &module, entry_point: Some("gusts_cs"), compilation_options: Default::default(), cache: None });
+        let gusts = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("trees_conifer.gusts"), layout: None, module: &new_module, entry_point: Some("gusts_cs"), compilation_options: Default::default(), cache: None });
         let bind = bind_group(gpu, &gusts.get_bind_group_layout(0), &[(0, &shared.frame), (5, &shared.feet), (6, &shared.gusts)]);
         graph.add_pass(Box::new(GustPass { shared: shared.clone(), pipe: gusts, bind }));
         if sun {
@@ -886,7 +896,7 @@ impl Shoots {
         }
         graph.add_pass(Box::new(ShootPass { sun: false, shared: shared.clone(), bind: None }));
         let quality = std::env::var("STW_NEEDLES").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-        Shoots { shared, first, wood, quality }
+        Shoots { shared, first, wood, quality, steps: part("steps") }
     }
 
     /// Picks chunks and needle counts for the conifers trees-broadleaf lists for this frame
@@ -912,7 +922,9 @@ impl Shoots {
             // Near trees first: they hide the ones behind.
             let far = |t: &ExtInst| Vec3::from_array(t.rel).length_squared().to_bits();
             let mut order: Vec<(u32, u32)> = list.iter().enumerate().map(|(k, t)| (far(t), k as u32)).collect();
-            order.sort_unstable();
+            if part("order") {
+                order.sort_unstable();
+            }
             order.truncate(MAX_TREES);
             for (n, &(_, k)) in order.iter().enumerate() {
                 let t = &list[k as usize];
@@ -929,7 +941,7 @@ impl Shoots {
                 }
                 if t.casts {
                     // Limbs under 24 cm across are lost in the sun map past the near range.
-                    wood[1][t.arch as usize * LODS + if d < 45.0 { 1 } else { 2 }].push(inst);
+                    wood[1][t.arch as usize * LODS + if d < 45.0 || !part("wood") { 1 } else { 2 }].push(inst);
                 }
                 self.tree(t, inst, &lib[t.arch as usize], &specs, px, &planes, &mut lists);
             }
@@ -964,6 +976,9 @@ impl Shoots {
             let w = |k: usize| self.shared.wood.borrow()[k].iter().fold((0, 0), |a, d| (a.0 + d.inst.len(), a.1 + d.inst.len() * d.index.len() / 3));
             eprintln!("shoots: wood (trees, triangles) view {:?} sun {:?}", w(0), w(1));
         }
+        if !part("order") {
+            draws.iter_mut().for_each(|d| d.reverse());
+        }
         *self.shared.draws.borrow_mut() = draws;
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
@@ -988,7 +1003,7 @@ impl Shoots {
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         let clip: DMat4 = trees.sun_projection(f.camera_ecef, f.sun_dir);
-        let s = FrameU { view_proj: clip.as_mat4().to_cols_array_2d(), ..u };
+        let s = FrameU { view_proj: clip.as_mat4().to_cols_array_2d(), misc: [1.0, 1.0, 0.0, 0.0], ..u };
         gpu.queue.write_buffer(&self.shared.sun_frame, 0, bytemuck::bytes_of(&s));
     }
 
@@ -1007,7 +1022,7 @@ impl Shoots {
             let mut r = 0u32;
             while (r as f32) < k {
                 let n = ((k.ceil() as u32).min(a.shoots.len() as u32) - r).min(CHUNK as u32);
-                lists[CLASSES - (n as usize).div_ceil(STEP)].push(InstU { chunk: [first[1] + r, n, 1, r], lod: [0.0, k, full, edge], ..inst });
+                lists[CLASSES - (if self.steps { n as usize } else { CHUNK }).div_ceil(STEP)].push(InstU { chunk: [first[1] + r, n, 1, r], lod: [0.0, k, full, edge], ..inst });
                 r += CHUNK as u32;
             }
         };
@@ -1028,7 +1043,7 @@ impl Shoots {
                     let dc = (p.length() - 0.7 * r).max(0.25);
                     let wide = sp.under[3].max(1.2 * px * dc);
                     let n = (per_shoot * sp.under[3] / wide).clamp(3.0, (QUADS[QUADS.len() - 1] - 1) as f32);
-                    let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0).unwrap_or(QUADS.len() - 1).max(1);
+                    let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0 && (self.steps || [4, 7, 11, 17, 27, 43, 69, 111].contains(&q))).unwrap_or(QUADS.len() - 1).max(1);
                     lists[0][QUADS.len() - 1 - b].push(InstU { chunk: [first[0] + ch.first, ch.count, QUADS[b], 0], lod: [n, full, full, 0.0], ..inst });
                 }
             } else {
@@ -1099,6 +1114,11 @@ impl Pass for ShootPass {
         let bind = self.bind.get_or_insert_with(|| {
             let all: [(u32, &wgpu::Buffer); 5] = [(0, frame), (1, &sh.archs), (4, &sh.gusts), (2, &sh.specs), (3, &sh.shoots)];
             let mk = |pipe: &wgpu::RenderPipeline, n: usize| bind_group(ctx.gpu, &pipe.get_bind_group_layout(0), &all[..n]);
+            if old() {
+                let all = [(0, frame), (1, &sh.archs), (2, &sh.specs), (3, &sh.shoots)];
+                let mk = |pipe: &wgpu::RenderPipeline, n: usize| bind_group(ctx.gpu, &pipe.get_bind_group_layout(0), &all[..n]);
+                return [mk(wood, 2), mk(pipe, 4), mk(spray, 4)];
+            }
             [mk(wood, 3), mk(pipe, 5), mk(spray, 5)]
         });
         let mut e = ctx.raster();
