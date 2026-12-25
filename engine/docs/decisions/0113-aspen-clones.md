@@ -25,14 +25,14 @@ Every distance has to show the same groves.
    leader, white bark drawn by `shaders/aspen.slang`. A stem's appearance seed carries its
    clone's low 16 trait bits. Stems come from ecology's stand model (`stand`), in patches of one
    age, on blocks of the planet's lattice, so they do not depend on the camera. They root in
-   soil (the rock field's word) on ground up to 40 degrees. Beyond 230 m a grove shows the share
-   230/d of its stems, never under 35%, each at its true size. (Widening the rest to hold the
+   soil (the rock field's word) on ground up to 40 degrees. Beyond 450 m a grove shows the share
+   450/d of its stems, never under 35%, each at its true size. (Widening the rest to hold the
    cover was tried and made flat plates on white stilts.) Between 550 and 850 m a trunk, by then
    under a pixel, leaves the picture and its crown takes the deep form of a grove's edge. The
    leaves of such crowns are shaded for the neighbours that are not drawn.
 4. **Far**: the stand shader evaluates the same clones per pixel, sets the June canopy albedo
    inside groves and applies the season. Full gold is the satellite's mean, 0.09, 0.05, 0.015
-   (swarm lane autumn). From 240 to 700 m it also closes the canopy behind the
+   (swarm lane autumn). From 700 to 1200 m it also closes the canopy behind the
    thinned stems.
 5. Bigtooth maple, water birch and chokecherry share the season code (maple turns red).
 
