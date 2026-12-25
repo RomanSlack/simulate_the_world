@@ -31,7 +31,7 @@ The highlight meter with the median curve is therefore the faithful camera, and 
 
 1. `DevelopPoints`: the frame's 1st and 99th percentile, already in the meter's histogram, are moved outwards to where they sit in photographs (2.70 stops under and 2.28 over the meter, medians of 17 raw landscapes). The bend grows from nothing at the metered level to its full amount at the percentile, so middle tones and exposure stay.
 2. The black end is stretched by at most 1.40, the steepest of the 92 cameras, the white end by at most 1.20. The 1.20 was chosen after blind reviews: 1.40 made sunlit rock chalky on vv014. A scene that has the range is left alone, so the correction fades out by itself as contact shade and highlights in the scene improve.
-3. Bent half per channel and half in luminance: per channel alone turned dry grass orange (two critics), luminance alone greys it.
+3. Bent half per channel and half in luminance: per channel alone turned dry grass orange (two critics). Luminance alone was not tried.
 4. One rule and the same constants for all views, eased four times slower than the exposure, off at night and in space.
 5. It is a development, not a measured camera. On by default for views on the ground (`--stand`, scenes); off with `--clean-camera` (scoring), `--photo-camera` (ADR 0116), any `--look`, and in the Dive.
 
@@ -45,9 +45,9 @@ Blind reviews against the current default, one dump per view, tone only:
 | Stretch to the photo's full range (2.1) | old, modestly | | |
 | One slope for both ends, at most 1.40 | new, clearly | old | |
 | Black and white point apart, both at most 1.40 | new, clearly | new, modestly | new, small margin |
-| **The same, white at most 1.20, half the colour gain (this ADR)** | **new, moderately** | as above (new by a hair over the line above) | as above |
+| **The same, white at most 1.20, half the colour gain (this ADR)** | **new, moderately** | not judged against the default; half colour gain beat the line above by a hair (white is 1.00 here) | not judged (white is 1.16 here, so only colour strength differs from the line above) |
 
-vv014 against its own photo: new, modestly, with white at 1.40; 1.20 then beat 1.40, small but clear. Limits: all pairs are one linear dump developed twice in numpy, the live shader agrees within 1 code at the 1st, 50th and 99th percentile; one critic recognised the reference picture in the last owner-ground round, so that verdict is not fully blind.
+vv014 against its own photo: new, modestly, with white at 1.40; 1.20 then beat 1.40, small but clear. Limits: all pairs are one linear dump developed twice in numpy, the live shader (its version with white at 1.40) agrees within 2 codes at the 1st, 50th and 99th percentile on the two views compared, owner-ground and owner-lowsun; one critic recognised the reference picture in the last owner-ground round, so that verdict is not fully blind.
 
 Codes, 1st / 50th / 99th percentile of the frame:
 
@@ -60,9 +60,11 @@ Codes, 1st / 50th / 99th percentile of the frame:
 
 ## Alternatives considered
 
+The highlight meter was judged; the other three were set aside by reasoning, without a picture.
+
 | Option | Why not (or why later) |
 |---|---|
-| Land-weighted metering | Real cameras do not do it, and brighter land under a white sky burns the clouds |
+| Land-weighted metering | Real cameras do not do it, and brighter land under a white sky should burn the clouds |
 | Highlight meter (`--meter highlight`) | Fits the 92 cameras best but greys the clouds and veils the ground here; kept as a flag |
 | Veiling glare tied to the bright area | It can only lower contrast, which is what is missing |
 | Local contrast | A lens and a sensor add none; it would be paint over missing shade |
@@ -71,7 +73,7 @@ Codes, 1st / 50th / 99th percentile of the frame:
 
 - owner-ground still shows 47 where close-up photos show 24. The rest is the scene's: dark gaps inside the tufts, contact shade, bright dead stems.
 - Shaded ground gets slightly darker when its frame has shallow blacks (owner: median land code 64 to 56). The sky to land ratio is a light error (`shade-truth`), not fixed here.
-- The black point depends on the view: at one spot and time x1.09 looking up, x1.25 and x1.35 level, x1.40 down. For ground of one fixed radiance this widens the swing between those four views from 2.66 stops (the frame meter's own) to 2.89. Steadier exposure is ADR 0116's subject.
+- The black point depends on the view: at one spot and time x1.09 looking up, x1.25 and x1.35 level, x1.40 down. Computed from the logged meter values, not seen in motion: ground at owner-ground's metered level (703 cd/m2) drops 2.66 stops when the camera looks up (4456 cd/m2) by the frame meter alone, and 2.90 with the black point. Steadier exposure is ADR 0116's subject.
 
 ## How we would know we were wrong
 
