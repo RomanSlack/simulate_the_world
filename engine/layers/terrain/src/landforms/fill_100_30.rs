@@ -39,15 +39,19 @@ pub struct Window {
 
 /// Cutting per round, m, at four cells of upstream area and a rise over run of 0.45. Steeper ground
 /// is cut a little more than in proportion.
-const CUT: f32 = 0.72;
+const CUT: f32 = 0.75;
 /// Cutting stops growing here: larger valleys are in the survey already.
 const FULL: f32 = 5.0;
 /// How much of a cell's cutting is spread over its neighbours.
-const WIDE: f32 = 0.4;
+const WIDE: f32 = 0.2;
 /// Share of the difference to the neighbours' mean that creeps away per round.
 const CREEP: f32 = 0.05;
+/// The satellite's own detail under 200 m, m RMS per rise over run, where the relief is added in
+/// full, and how far quiet or rough ground may scale it.
+const OWN: f32 = 13.0;
+const CALM: (f32, f32) = (0.2, 2.0);
 /// Height of the hashed bumps, m, per rise over run.
-const BUMPS: f32 = 6.0;
+const BUMPS: f32 = 4.0;
 
 /// Nothing under 5 degrees: there GLO-30 has roofs and trees, so too much relief already.
 fn share(t: f32) -> f32 {
@@ -154,12 +158,16 @@ pub fn fill(w: &Window, h: &[f32], keep: impl Fn(usize, usize) -> f32, seed: [u3
     } }
     erode(w, &mut cur);
     for (c, h) in cur.iter_mut().zip(h) { *c -= h; }
+    // Ground that is even in the satellite's 40 to 200 m stays more even here too.
+    let own: Vec<f32> = h.iter().zip(&base).map(|(a, b)| (a - b) * (a - b)).collect();
+    let own = smooth(&own, n);
     // Leave the 150 m and longer waves of the survey alone.
     let low = smooth(&cur, n);
     let mut out = vec![0.0f32; n * n];
     for y in GUARD..n - GUARD { for x in GUARD..n - GUARD {
         let c = y * n + x;
-        out[c] = (cur[c] - low[c]) * share(t[c]) * (1.0 - keep(x, y));
+        let calm = (own[c].max(0.0).sqrt() / (OWN * t[c].max(0.05))).clamp(CALM.0, CALM.1);
+        out[c] = (cur[c] - low[c]) * calm * share(t[c]) * (1.0 - keep(x, y));
     } }
     out
 }

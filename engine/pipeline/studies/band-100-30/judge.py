@@ -46,6 +46,20 @@ def form(h):
             (d[c] ** 4).mean() / (d[c] ** 2).mean() ** 2]
 
 
+# Where is it rough? Local RMS of the detail (6 cells) per rise over run, on ground over 12 degrees.
+hp = lambda h: smooth((h - smooth(h, 3)) ** 2, 6) ** .5
+t_, g_ = np.nan_to_num(T), np.nan_to_num(G)
+s_ = np.hypot(*grad(smooth(g_, 3)))
+fine = smooth(np.isfinite(T).astype(float), 9) > .9999
+sel = np.zeros_like(fine); sel[Q:-Q, Q:-Q] = True
+for y in range(0, side, 64):
+    for x in range(0, side, 64):
+        sel[y:y + 64, x:x + 64] &= split(o, y, x, 64)[0] == a.set
+sel &= fine & (s_ > .21) & (s_ < 1)
+l_ = {k: np.log(np.maximum(hp(v)[sel], .02) / s_[sel]) for k, v in (("lidar", t_), ("GLO", g_), ("fill", g_ + ADD))}
+print("GLO own detail per rise over run, median %.2f m" % np.exp(np.median(l_["GLO"])))
+for k in ("GLO", "fill"):
+    print(f"where it is rough: {k} against lidar r = {np.corrcoef(l_[k], l_['lidar'])[0, 1]:.2f}, spread {l_[k].std():.2f} (lidar {l_['lidar'].std():.2f})")
 rows = {}
 for y in range(Q, T.shape[0] - 128 - Q, 128):
     for x in range(Q, T.shape[1] - 128 - Q, 128):
