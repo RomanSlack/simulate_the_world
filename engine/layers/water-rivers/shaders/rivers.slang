@@ -127,7 +127,7 @@ float foam_weight(float mean_a) { return saturate(0.30 + 0.68 * sqrt(mean_a)); }
 float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, float churn, float gate, float eddy18, float2 grain, float2 grain_keep, out float2 froth)
 {
     froth = 0.0;
-    float edge = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
+    float edge = 1.0 - 0.9 * smoothstep(0.45, 0.95, abs(s.across_m) / max(s.half_width, 0.1));
     float far = bedform_foam_mean(b) * edge;
     float near = far;
     float keep = saturate((b.roller / max(foot, 1e-3) - 2.0) * 0.5);
@@ -183,6 +183,25 @@ float canopy_gap(int2 px, int2 size, float foot, float tilt)
     }
     // Crowns close the view overhead first: light still comes in from the sides (by eye).
     return lerp(0.4, 1.0, sum / n);
+}
+
+// Creek stones beside a water pixel. x: stone within 5 to 14 cm (the water breaks there), y: stone
+// up to 18 cm behind it, which it mirrors at a low view. `ruffle` breaks the image up (m).
+float2 stone_contact(int2 px, int2 size, float foot, float tilt, float2 ruffle)
+{
+    float2 c = 0.0;
+    [unroll] for (int i = 0; i < 8; i++)
+    {
+        float a = 0.785398 * float(i) + 0.3;
+        float2 o = float2(cos(a), sin(a) * max(tilt, 0.15)) * ((i & 1) != 0 ? 0.14 : 0.05) / max(foot, 1e-4);
+        c.x += stone_material.Load(int3(clamp(px + int2(round(o)), int2(0), size - 1), 0)).a > 0.0 ? 0.25 : 0.0;
+    }
+    [unroll] for (int j = 0; j < 4; j++)
+    {
+        float2 o = float2(ruffle.x, -max(0.02 + 0.045 * float(j) + ruffle.y, 0.01)) / max(foot, 1e-4);
+        c.y += stone_material.Load(int3(clamp(px + int2(round(o)), int2(0), size - 1), 0)).a > 0.0 ? 0.25 : 0.0;
+    }
+    return saturate(c * float2(1.0, 1.4 * (1.0 - tilt)));
 }
 
 // Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit). The fit
@@ -376,6 +395,12 @@ float4 fs_rivers(VsOut i) : SV_Target0
     if (pf.misc.z == 4.0)
         return float4(float3(hit,geom.w-hit,1.0-geom.w)*pf.cam.w*800.0,1.0);
     float originalCoverage = s.coverage;
+    if (stone && clearance < 0.0)
+    {
+        // Splash keeps a collar wet, higher round fast water (by eye, UNVERIFIED).
+        float top = 0.07 + 0.22 * saturate(length(s.velocity) / 1.5) + 0.12 * gnoise(q * 5.1, 308u).x;
+        wet = max(wet, 0.55 * (1.0 - smoothstep(0.35, 1.0, -clearance / max(top, 0.03))) * (1.0 - smoothstep(0.03, 0.12, foot)));
+    }
     if (stone)
     {
         // Unlike the DEM, explicit boulders are visible above this waterline.
@@ -524,6 +549,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float breaker = smoothstep(0.09,0.36,-dot(geom.yz,fdir)) * hit;
     float churn = agitation * saturate(0.75*wake.x + 0.60*wake.z*wake.z + 0.49*breaker);
     churn *= saturate(0.74 + 1.4 * boil);
+    float2 contact = 0.0;
+    if (pf.cam_h.y > 0.5 && !stone && foot < 0.05)
+        contact = stone_contact(px, int2(w, h), foot, abs(incidence), 0.02 * float2(smallPacket, boil)) * (1.0 - smoothstep(0.02, 0.05, foot));
+    churn = saturate(churn + contact.x * smoothstep(0.1, 0.7, speed) * saturate(0.6 + 1.6 * boil));
     drift.y -= wake.w * (0.16 + 0.25 * wake.z);
     drift.x += wake.x * 0.12;
     slope = slope * (1.0 - 0.37 * hit) + hit * geom.yz;
@@ -657,6 +686,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     rw = normalize(rw + n * max(0.02 - dot(rw, n), 0.0)); // keep the mirror ray above the horizon
     float f = mean_fresnel(v.z, sv);
     float3 l_sky = lerp(roof, water_sky_light(rw, sky_radiance(rw)), open);
+    // The mirror image of a stone: its shaded side, about 0.15 in albedo.
+    l_sky = lerp(l_sky, 0.15 / 3.14159265 * (0.3 * e_sun + e_sky), 0.85 * contact.y);
     float reflectivity = smoothstep(1.5,4.0,s.half_width) * (1.0 - smoothstep(.2,.6,agitation));
     if (pf.cam_h.z > .5 && reflectivity > 0.0 && dot(rw,n) < .55)
     {

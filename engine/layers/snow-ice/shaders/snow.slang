@@ -552,7 +552,11 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         int3 hb = int3(floor(halfDir / SUN_BIN));
         float pdir = D * nh * SUN_BIN * SUN_BIN;
         float k = lerp(glint_ratio(lp.p, l0, hb, pdir), glint_ratio(lp.p, l0 + 1u, hb, pdir), level - float(l0));
-        lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * saturate(sun_vis.Load(int3(px, 0))));
+        // The resolve multiplies all of snow.surface by (S v + K) / (S + K), v = light.sun_vis:
+        // divide that out, so a glint takes the shadow once.
+        float v = saturate(sun_vis.Load(int3(px, 0)));
+        float3 sun = F.sun_w.rgb * max(dot(n, F.sun.xyz), 0.0), sky = F.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
+        lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * v) * (sun + sky) / max(sun * v + sky, 1e-6);
     }
     out_snow.Store(id.xy, float4(s * lit, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
