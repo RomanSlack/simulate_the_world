@@ -459,6 +459,7 @@ struct WOut
     float2 size : SIZE; // radius here (m), height above ground (m)
     nointerpolation uint seed : SEED;
     nointerpolation uint arch : ARCH;
+    nointerpolation float foot : FOOT; // radius where the stem or bough starts (m)
 };
 
 [shader("vertex")]
@@ -483,7 +484,8 @@ WOut wood_vs([[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
     // taken from the screen for boughs in the fragment stage.
     o.t = 0.0;
     o.uv = float2(uv.x, uv.y * scale);
-    o.size = float2(float(meta) * 0.001 * scale, pos.z * scale);
+    o.size = float2(float(meta & 0xffffu) * 0.001 * scale, pos.z * scale);
+    o.foot = max(float(meta >> 16u) * 0.001 * scale, 0.004);
     o.seed = iseed;
     o.arch = iarch;
     return o;
@@ -533,82 +535,69 @@ struct Bark
     float extra; // species feature: blister, resin or bare flake
 };
 
-// Bark relief at (turns, metres along) on a stem of radius r. `fp`: footprint (m).
-Bark bark_at(float2 uv, float r, float height, uint species, uint seed, float fp)
+// Bark relief at (turns, metres along) on a stem of radius r. The number of cells round the
+// stem comes from the radius at its foot `r0`, so bark stretches up the stem without seams.
+Bark bark_at(float2 uv, float r, float r0, float height, uint species, uint seed, float fp)
 {
     Bark b;
-    float girth = 6.2831853 * r;
-    float2 m = float2(uv.x * girth, uv.y);
-    int turns = max(int(girth * 22.0), 3);
-    float wob = vnoise(float2(uv.x * turns, uv.y * 7.0), turns, seed + 5u);
+    float girth = 6.2831853 * r0;
     float fine = 1.0 - smoothstep(0.0012, 0.004, fp);
     float grainy = 1.0 - smoothstep(0.0004, 0.0015, fp);
-    int nt = max(int(girth * 160.0), 8);
-    float grain = vnoise(float2(uv.x * nt, uv.y * 90.0), nt, seed + 11u) * fine;
-    grain += grainy * 0.6 * vnoise(float2(uv.x * nt * 4, uv.y * 420.0), nt * 4, seed + 13u);
-    float old = smoothstep(0.045, 0.14, r); // young stems and boughs are smooth
-    float young = 1.0 - old;
-    if (species == 0u)
-    {
-        // Douglas fir: long corky ridges that fork and rejoin, broken across.
-        int n = max(int(girth / 0.052), 4);
-        float4 a = plates(float2(uv.x * n + 0.35 * wob, uv.y * 5.2 + 0.5 * wob), n, seed, 0.95);
-        int n2 = n * 3;
-        float4 c = plates(float2(uv.x * n2 + 0.3 * grain, uv.y * 24.0 + a.y * 7.0), n2, seed + 3u, 0.95);
-        float gap = smoothstep(0.0, 0.17, a.x);
-        float lay = smoothstep(0.0, 0.10, c.x);
-        b.h = old * (0.020 * gap * (0.7 + 0.5 * a.y) + 0.0035 * lay * (0.4 + c.y)) + 0.0011 * grain;
-        b.crack = old * (1.0 - gap) + 0.35 * old * (1.0 - lay) * gap;
-        b.id = lerp(a.y, c.y, 0.6);
-        b.extra = 0.0;
-    }
-    else if (species == 3u)
-    {
-        // Engelmann spruce: thin loose scales, their lower edges lifted, falling in patches.
-        int n = max(int(girth / 0.030), 5);
-        float4 a = plates(float2(uv.x * n + 0.25 * wob, uv.y * 27.0 + 0.4 * wob), n, seed, 0.9);
-        int n2 = n * 2;
-        float4 c = plates(float2(uv.x * n2 + 0.3 * grain, uv.y * 61.0), n2, seed + 3u, 0.9);
-        float gap = smoothstep(0.0, 0.10, a.x);
-        float lift = saturate(0.5 - a.w); // thicker toward the lower edge
-        float lay = smoothstep(0.0, 0.08, c.x);
-        b.h = old * (gap * (0.0025 + 0.0045 * a.y + 0.0045 * lift) + 0.0012 * lay * c.y) + 0.0008 * grain + young * 0.0008 * lay;
-        b.crack = lerp(0.35 * (1.0 - lay), (1.0 - gap) + 0.25 * (1.0 - lay) * gap, old);
-        b.id = a.y;
-        b.extra = old * smoothstep(0.90, 0.93, a.y) * gap; // freshly dropped: red inner bark
-    }
-    else if (species == 4u)
+    int nw = max(int(girth * 9.0), 3), nm = max(int(girth * 34.0), 6), nt = max(int(girth * 150.0), 12);
+    float wide = vnoise(float2(uv.x * nw, uv.y * 4.0), nw, seed + 5u);
+    float mid = vnoise(float2(uv.x * nm, uv.y * 21.0), nm, seed + 7u);
+    float grain = vnoise(float2(uv.x * nt, uv.y * 85.0), nt, seed + 11u) * fine;
+    grain += grainy * 0.6 * vnoise(float2(uv.x * nt * 4, uv.y * 410.0), nt * 4, seed + 13u);
+    float old = smoothstep(0.045, 0.13, r); // young stems and boughs are smooth
+    b.extra = 0.0;
+    if (species == 4u)
     {
         // Bare wood: grain checks running along the stem, twisting a little.
         float x = uv.x + 0.05 * uv.y;
-        int n = max(int(girth / 0.035), 5);
-        float w = vnoise(float2(x * n * 2.0, uv.y * 1.3), n * 2, seed);
-        float check = abs(frac(x * n + 0.35 * w) - 0.5) * 2.0;
-        float open = smoothstep(0.25, 0.8, vnoise(float2(x * n, uv.y * 0.9), n, seed + 9u) + 0.35);
-        float gap = smoothstep(0.0, 0.16, check);
-        int nf = n * 9;
-        float fib = vnoise(float2(x * nf, uv.y * 5.0), nf, seed + 4u);
-        b.h = 0.006 * lerp(1.0, gap, open) + 0.0011 * fib * fine + 0.0003 * grain;
+        int n = max(int(girth / 0.05), 5);
+        float w = vnoise(float2(x * n, uv.y * 0.8), n, seed) + 0.35 * vnoise(float2(x * n * 3, uv.y * 2.3), n * 3, seed + 2u);
+        float open = smoothstep(-0.1, 0.7, vnoise(float2(x * n * 0.5, uv.y * 0.6), max(n / 2, 1), seed + 9u) + 0.2);
+        float gap = smoothstep(0.0, 0.10, abs(w));
+        int nf = n * 11;
+        float fib = vnoise(float2(x * nf, uv.y * 4.0), nf, seed + 4u);
+        b.h = 0.007 * lerp(1.0, gap, open) + 0.0012 * fib * fine + 0.0003 * grain;
         b.crack = open * (1.0 - gap);
-        b.id = 0.5 + 0.5 * fib;
-        b.extra = 0.0;
+        b.id = 0.5 + 0.4 * fib;
+        return b;
     }
-    else
+    // Furrows follow the zero lines of a noise drawn out along the stem: they fork and rejoin.
+    float furrowed = species == 0u ? old : (species == 1u ? 0.75 * old : (species == 2u ? old * saturate(1.1 - height * 0.5) : 0.0));
+    float ridge = 1.0;
+    if (furrowed > 0.0)
     {
-        // Firs: smooth pale bark with resin blisters lying across the stem; the foot of an
-        // old stem splits into narrow furrows.
-        int n = max(int(girth / 0.040), 5);
-        float4 a = plates(float2(uv.x * n + 0.5 * wob, uv.y * 9.0 + 0.6 * wob), n, seed, 0.95);
-        float foot = old * (species == 1u ? 0.75 : saturate(1.2 - height * 0.55));
-        float gap = smoothstep(0.0, 0.12, a.x);
-        int nb = max(int(girth / 0.055), 4);
-        float4 c = plates(float2(uv.x * nb, uv.y * 26.0), nb, seed + 21u, 0.7);
-        float blister = c.y > 0.55 ? saturate(1.0 - dot(c.zw * float2(2.6, 3.2), c.zw * float2(2.6, 3.2))) : 0.0;
-        blister = sqrt(blister) * (1.0 - foot);
-        b.h = 0.009 * foot * gap + 0.0035 * blister + 0.0005 * grain + 0.0010 * wob;
-        b.crack = foot * (1.0 - gap);
-        b.id = a.y;
-        b.extra = blister;
+        int n = max(int(girth / (species == 0u ? 0.115 : 0.085)), 3);
+        float w = vnoise(float2(uv.x * n, uv.y * 2.6), n, seed) + 0.45 * vnoise(float2(uv.x * n * 2, uv.y * 7.0), n * 2, seed + 1u) + 0.18 * mid;
+        ridge = lerp(1.0, smoothstep(0.02, 0.42, abs(w)), furrowed);
+    }
+    // Loose scales over the ridges, each lifted along its lower edge.
+    float size = species == 3u ? 0.021 : 0.026;
+    int ns = max(int(girth / size), 5);
+    float2 q = float2(uv.x * ns + 0.55 * mid + 0.12 * grain + 0.5 * wide, uv.y * (species == 3u ? 36.0 : 25.0) + 0.55 * wide + 0.35 * mid);
+    float4 a = plates(q, ns, seed + 3u, 1.0);
+    float joint = 0.03 + 0.12 * saturate(0.5 + 0.5 * wide + 0.4 * mid);
+    float lay = smoothstep(0.0, joint, a.x);
+    float lift = saturate(0.5 - a.w);
+    float scaly = species == 3u ? old : 0.7 * furrowed;
+    b.h = 0.019 * furrowed * ridge * (species == 0u ? 1.0 : 0.6)
+        + scaly * lay * (0.0012 + 0.0032 * a.y + 0.0030 * lift)
+        + 0.0010 * grain + 0.0016 * mid * old;
+    b.crack = saturate((1.0 - ridge) * 0.9 + 0.55 * scaly * (1.0 - lay));
+    b.id = lerp(0.5 + 0.3 * mid, a.y, scaly);
+    if (species == 3u)
+        b.extra = old * smoothstep(0.88, 0.93, a.y) * lay; // freshly dropped: red inner bark
+    else if (species != 0u)
+    {
+        // Smooth pale bark carries resin blisters lying across the stem.
+        int nb = max(int(girth / 0.05), 4);
+        float4 c = plates(float2(uv.x * nb, uv.y * 24.0), nb, seed + 21u, 0.7);
+        float bl = c.y > 0.6 ? saturate(1.0 - dot(c.zw * float2(2.8, 3.6), c.zw * float2(2.8, 3.6))) : 0.0;
+        b.extra = sqrt(bl) * (1.0 - furrowed);
+        b.h += 0.003 * b.extra;
     }
     return b;
 }
@@ -644,7 +633,7 @@ float4 wood_fs(WOut i) : SV_Target0
     if (detail > 0.0)
     {
         // Relief: step the view ray into the bark, then take the slope there.
-        float depth_max = species == 0u ? 0.022 : 0.009;
+        float depth_max = species == 0u ? 0.022 : (species == 3u ? 0.008 : 0.014);
         float2 vt = float2(dot(v, round) / girth, dot(v, along)) / max(dot(v, ng), 0.35);
         float2 hit = uv;
         if (fp < 0.004 && r > 0.05)
@@ -652,23 +641,23 @@ float4 wood_fs(WOut i) : SV_Target0
             float level = depth_max;
             [unroll] for (int k = 0; k < 6; ++k)
             {
-                float h = bark_at(hit, r, i.size.y, species, seed, fp).h;
+                float h = bark_at(hit, r, i.foot, i.size.y, species, seed, fp).h;
                 level = lerp(level, h, 0.6);
                 hit = uv - vt * (depth_max - level);
             }
         }
-        b = bark_at(hit, r, i.size.y, species, seed, fp);
+        b = bark_at(hit, r, i.foot, i.size.y, species, seed, fp);
         float e = max(fp, 0.0007);
-        float hx = bark_at(hit + float2(e / girth, 0.0), r, i.size.y, species, seed, fp).h;
-        float hy = bark_at(hit + float2(0.0, e), r, i.size.y, species, seed, fp).h;
+        float hx = bark_at(hit + float2(e / girth, 0.0), r, i.foot, i.size.y, species, seed, fp).h;
+        float hy = bark_at(hit + float2(0.0, e), r, i.foot, i.size.y, species, seed, fp).h;
         float2 slope = float2(hx - b.h, hy - b.h) / e * detail;
         slope /= 1.0 + 0.45 * length(slope);
         n = normalize(ng - round * slope.x - along * slope.y);
         // Cracks see less sky, and the sun only when it stands over them.
-        ao = 1.0 - 0.72 * b.crack * detail;
+        ao = 1.0 - 0.60 * b.crack * detail;
         float2 lt = float2(dot(l, round) / girth, dot(l, along)) / max(dot(l, ng), 0.2);
         float reach = 0.5 * depth_max;
-        float over = bark_at(hit + lt * reach * 0.6, r, i.size.y, species, seed, fp).h - b.h - reach * 0.6;
+        float over = bark_at(hit + lt * reach * 0.6, r, i.foot, i.size.y, species, seed, fp).h - b.h - reach * 0.6;
         shade = 1.0 - detail * smoothstep(0.0, 0.35 * depth_max, over);
     }
     else
@@ -677,9 +666,9 @@ float4 wood_fs(WOut i) : SV_Target0
     }
     // Colour: weathered plates, redder in the cracks.
     float old = smoothstep(0.03, 0.10, r);
-    int wn = max(int(girth * 6.0), 2);
+    int wn = max(int(6.2831853 * i.foot * 6.0), 2);
     float patch = vnoise(float2(i.uv.x * wn, i.uv.y * 2.3), wn, seed + 31u);
-    float3 rho = s.bark.rgb * (0.80 + 0.40 * b.id) * (1.0 + 0.16 * patch) * (0.86 + 0.28 * h01(i.seed + 3u));
+    float3 rho = s.bark.rgb * lerp(0.72, 1.0, old) * (0.76 + 0.48 * b.id) * (1.0 + 0.20 * patch) * (0.86 + 0.28 * h01(i.seed + 3u));
     float3 deep = species == 0u ? float3(0.105, 0.055, 0.032) : (species == 3u ? float3(0.075, 0.048, 0.038) : (species == 4u ? float3(0.05, 0.043, 0.036) : float3(0.085, 0.07, 0.055)));
     rho = lerp(rho, deep, saturate(b.crack * 0.85) * detail);
     if (species == 3u)
@@ -691,7 +680,7 @@ float4 wood_fs(WOut i) : SV_Target0
     if (species != 4u)
     {
         // Crusts of pale lichen, moss at the foot on the side away from the sun.
-        int ln = max(int(girth * 30.0), 3);
+        int ln = max(int(6.2831853 * i.foot * 30.0), 3);
         float crust = vnoise(float2(i.uv.x * ln, i.uv.y * 30.0), ln, seed + 41u) + 0.7 * patch;
         float pale = smoothstep(0.75, 0.95, crust) * (1.0 - b.crack) * detail;
         rho = lerp(rho, float3(0.27, 0.29, 0.23), 0.55 * pale);
@@ -706,9 +695,9 @@ float4 wood_fs(WOut i) : SV_Target0
         float resin = h01(hr + 3u) < 0.35 ? smoothstep(wide, wide * 0.5, abs(q.x)) * step(0.0, q.y) * step(q.y, run) : 0.0;
         rho = lerp(rho, float3(0.42, 0.36, 0.24), 0.7 * resin * detail * step(0.06, r));
     }
-    // Soil splash and needles caught at the foot.
-    float soil = 1.0 - smoothstep(0.02, 0.22 + 0.08 * patch, i.size.y);
-    rho = lerp(rho, float3(0.050, 0.035, 0.024), 0.75 * soil);
+    // Soil splash and needles caught at the foot, below the ground line of the uphill side.
+    float soil = 0.7 * (1.0 - smoothstep(-0.45, 0.06, i.size.y + 0.16 * patch + 0.1 * (b.id - 0.5)));
+    rho = lerp(rho, float3(0.060, 0.045, 0.032), soil);
 
     float nl = dot(n, l);
     float facing = saturate(nl) * smoothstep(-0.05, 0.12, dot(ng, l));
