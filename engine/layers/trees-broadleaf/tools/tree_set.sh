@@ -13,11 +13,15 @@ one() {
   local n=$1; shift; mkdir -p "$OUT/raw/$n"
   tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $FULL $(case $n in tele|owner|olympus) echo --clouds ;; esac) --per-pass --stats "$OUT/raw/$n/stats.json" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
     || { echo "FAIL $n"; tail -4 "$OUT/raw/$n/log.txt" | cut -c1-400; return; }
+  if grep -q "Out of Memory" "$OUT/raw/$n/log.txt"; then # the pod is shared: the frame is not valid
+    [ "${TRY:-1}" -ge 4 ] && { echo "FAIL $n: GPU out of memory"; return; }
+    sleep 15; TRY=$((${TRY:-1} + 1)) one "$n" "$@"; return
+  fi
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
 }
 DAY=2012-06-25T21:00
 for n in $NAMES; do
-  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge 2 ]; do wait -n; done
   case $n in
     near15) one $n --stand 40.695700,-111.858399,180,20 --utc $DAY "$@" & ;;
     front) one $n --stand 40.695330,-111.858450,8,14 --utc $DAY "$@" & ;;
