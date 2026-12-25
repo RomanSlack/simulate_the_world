@@ -20,10 +20,18 @@ const LON0_DEG: f64 = -111.5;
 pub struct Orography(pub Vec<u8>);
 
 impl Orography {
+    /// `None`, with a line that says why, when the map is missing or has the wrong size: such a
+    /// machine shows other clouds over the ridges than one that has it.
     pub fn load() -> Option<Orography> {
         let root = std::env::var_os("STW_DATA").unwrap_or_else(|| "/data/stw".into());
-        let b = std::fs::read(std::path::Path::new(&root).join("derived/clouds/orography.f16")).ok()?;
-        (b.len() == N * N * 2).then_some(Orography(b))
+        let path = std::path::Path::new(&root).join("derived/clouds/orography.f16");
+        let why = match std::fs::read(&path) {
+            Ok(b) if b.len() == N * N * 2 => return Some(Orography(b)),
+            Ok(b) => format!("{} bytes instead of {}", b.len(), N * N * 2),
+            Err(e) => e.to_string(),
+        };
+        eprintln!("clouds: no ridge forcing, so clouds over the mountains differ from a machine that has it: {}: {why} (pipeline/clouds/orography.py)", path.display());
+        None
     }
 
     /// Height over the surroundings (km) below an ECEF position (cloud_field.slang `cl_ridge`).
