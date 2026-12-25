@@ -93,28 +93,23 @@ pub struct Profile {
     pub ground: [f32; 3],
 }
 
-pub const NUM_PROFILES: usize = 6;
+pub const NUM_PROFILES: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
     Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 16.0, ground: [0.22, 0.18, 0.125] },
     Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.14, 0.11, 0.065] },
     Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.25, 0.22, 0.15] },
     Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105] },
-    Profile { name: "montane riparian understory", slots: [("CAGE2", 0.55), ("PSSP6", 0.25), ("POSE", 0.20), ("POSE", 0.0)], density: 10.0, ground: [0.12, 0.092, 0.057] },
-    // Aspen (BpS 10110): sedge, brome and wildrye among forbs, few bare gaps, dark mull and
-    // leaf litter below (Mueggler 1988, Aspen community types of the Intermountain Region,
-    // USDA FS GTR INT-250: undergrowth 1,000 to 2,500 kg/ha).
-    Profile { name: "aspen understory", slots: [("BRMA4", 0.50), ("CAGE2", 0.40), ("LECI4", 0.03), ("POSE", 0.07)], density: 20.0, ground: [0.095, 0.075, 0.045] },
+    // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
+    Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 17.0, ground: [0.12, 0.092, 0.057] },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer
 /// does not draw (forest, barren, water) get none.
 pub fn community_profile(name: &str) -> Option<(usize, u8)> {
     let n = name.to_ascii_lowercase();
-    if n.starts_with("rocky mountain ") && n.contains("montane riparian") {
+    if n.starts_with("rocky mountain ") && (n.contains("montane riparian") || n.contains("aspen forest")) {
         Some((4, 255))
-    } else if n.contains("aspen forest") {
-        Some((5, 255))
     } else if n.contains("riparian") {
         Some((1, 255))
     } else if n.contains("greasewood") || n.contains("salt desert") {

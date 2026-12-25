@@ -23,7 +23,7 @@ Season leaf_season(uint traits, float doy, uint kind)
     s.fresh = 1.0 - smoothstep(160.0, 195.0, day);
     s.turned = smoothstep(256.0 - early, 272.0 - early, day);
     float red = kind == 1u ? 0.55 + 0.45 * hue : smoothstep(0.80, 0.97, hue) * (kind == 0u ? 0.7 : 0.4);
-    s.refl = lerp(float3(0.46, 0.285, 0.035), float3(0.36, 0.075, 0.035), red);
-    s.trans = lerp(float3(0.36, 0.235, 0.010), float3(0.24, 0.030, 0.008), red);
+    s.refl = lerp(float3(0.43, 0.300, 0.038), float3(0.36, 0.075, 0.035), red);
+    s.trans = lerp(float3(0.32, 0.230, 0.010), float3(0.24, 0.030, 0.008), red);
     return s;
 }

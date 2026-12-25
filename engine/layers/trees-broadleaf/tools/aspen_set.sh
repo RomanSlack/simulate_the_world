@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 names=$(python3 layers/trees-broadleaf/tools/tour.py "$OUT/tour.path.toml" "${stops[@]}") || exit 1
 export STW_REMOTE_WT=${STW_REMOTE_WT:-/root/wt}
 tools/remote bash -c "
-export CARGO_TARGET_DIR=/root/target/aspen-x
+export CARGO_TARGET_DIR=/root/target/aspen-x CARGO_INCREMENTAL=0
 if [ ${BUILD:-1} = 1 ]; then
   touch layers/trees-broadleaf/shaders/*.slang layers/trees-conifer/stand/shaders/stand.slang
   CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E '^(error|warning: unused)' -A14 && exit 1

@@ -74,6 +74,9 @@ fn habit(sp: &Species) -> Habit {
         "SAAM2" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.6), flat: 0.85, hang: 0.55, points: 3700 },
         "SAEX" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.5), flat: 1.25, hang: -0.6, points: 1200 },
         "POTR5" => Habit { lobes: (9, 14), lobe_r: (0.42, 0.72), flat: 0.8, hang: 0.15, points: 1500 },
+        "ACGR3" => Habit { lobes: (10, 16), lobe_r: (0.34, 0.6), flat: 0.75, hang: 0.1, points: 2600 },
+        "BEOC2" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.55), flat: 1.0, hang: 0.5, points: 2400 },
+        "PRVI" => Habit { lobes: (8, 13), lobe_r: (0.34, 0.58), flat: 0.9, hang: 0.0, points: 1300 },
         _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1900 },
     }
 }

@@ -24,7 +24,7 @@ use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
-use crate::species::{BOX_ELDER, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
+use crate::species::{BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
 pub const TREE_LEVEL: u8 = 22;
@@ -62,8 +62,13 @@ pub const OPEN_COVER: f64 = 0.035;
 /// Saplings and shrub willows per candidate, inside groves and between them.
 const UNDER_P: (f64, f64) = (0.032, 0.006);
 /// Understorey mix (per mille) and height range (m).
-const UNDER: [(u8, u32, (f32, f32)); 4] =
-    [(COYOTE_WILLOW, 520, (1.5, 4.0)), (BOX_ELDER, 220, (1.5, 6.0)), (PEACHLEAF_WILLOW, 140, (1.5, 5.0)), (FREMONT_COTTONWOOD, 120, (2.0, 8.0))];
+const UNDER: &[(u8, u32, (f32, f32))] =
+    &[(COYOTE_WILLOW, 520, (1.5, 4.0)), (BOX_ELDER, 220, (1.5, 6.0)), (PEACHLEAF_WILLOW, 140, (1.5, 5.0)), (FREMONT_COTTONWOOD, 120, (2.0, 8.0))];
+
+/// Under aspens: root suckers of the clone and chokecherry (FIA understory: aspen 16%,
+/// chokecherry 5% of understory cover), per candidate and by mix.
+const ASPEN_UNDER_P: f64 = 0.028;
+const ASPEN_UNDER: &[(u8, u32, (f32, f32))] = &[(QUAKING_ASPEN, 640, (1.0, 4.0)), (CHOKECHERRY, 360, (1.2, 3.2))];
 
 /// Crown cover inside an aspen grove (closed stands: 0.6 to 0.8, Shepperd et al. 2006), and
 /// the range of mean stem height over clones (m). Stems of a clone are about even aged.
@@ -104,7 +109,7 @@ struct Draw {
     t24: u32,
     /// Clonal: stems only inside genets (and `t24` is the inside threshold).
     clonal: bool,
-    /// Riparian: threshold between groves, and understorey shares above both thresholds.
+    /// Riparian and aspen: threshold between groves, and understorey shares above both thresholds.
     open: Option<(u32, [u32; 2])>,
     /// Aspen: closed groves by clone (ecology `clones`), glades between them.
     aspen: bool,
@@ -136,7 +141,11 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
             };
             let aspen = mix[0].0 == QUAKING_ASPEN;
             let riparian = c.name.contains("Riparian");
-            let open = riparian.then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]));
+            let open = if aspen {
+                Some((0, [q24(ASPEN_UNDER_P), 0]))
+            } else {
+                riparian.then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]))
+            };
             let cover = if riparian { GROVE_COVER } else if aspen { ASPEN_COVER } else { cover };
             let mut acc = 0;
             let cum = mix
@@ -312,7 +321,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                         }
                         let Some(Some(d)) = table.get(id as usize) else { continue };
                         let (tree, under) = match d.open {
-                            Some((_, u)) if in_grove(&pls, face as u8, c.i, c.j, unit_m) => (d.t24, u[0]),
+                            Some((_, u)) if d.aspen || in_grove(&pls, face as u8, c.i, c.j, unit_m) => (d.t24, u[0]),
                             Some((t, u)) => (t, u[1]),
                             None => (d.t24, 0),
                         };
@@ -320,13 +329,18 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             continue;
                         }
                         if !survives_q(c.seed[2], tree) {
+                            let list = if d.aspen { ASPEN_UNDER } else { UNDER };
                             let mut left = extra[1] % 1000;
                             let mut k = 0;
-                            while left >= UNDER[k].1 {
-                                left -= UNDER[k].1;
+                            while left >= list[k].1 {
+                                left -= list[k].1;
                                 k += 1;
                             }
-                            row.push((c.key, c.i, c.j, UNDER[k].0, Some(UNDER[k].2), look_seed.seed4(&c.key.words(), 0)));
+                            let mut look = look_seed.seed4(&c.key.words(), 0);
+                            if let Some(traits) = clone {
+                                look[3] = look[3] & !0xffff | traits & 0xffff;
+                            }
+                            row.push((c.key, c.i, c.j, list[k].0, Some(list[k].2), look));
                             continue;
                         }
                         if d.clonal && !in_genet(&pls, face as u8, c.i, c.j, unit_m) {
