@@ -15,7 +15,7 @@
 //! ```
 //!
 //! `look` is turned into raw mouse counts with the app's mouse sensitivity and fed in
-//! as device motion each frame (counts per frame = rate x frame time), so the same
+//! as device motion each frame (counts = rate x time held since the last frame), so the same
 //! script turns the view by the same angle whatever the sensitivity.
 
 use winit::keyboard::KeyCode;
@@ -35,6 +35,9 @@ pub struct Script {
     events: Vec<(f64, Action)>,
     next: usize,
     look: (f64, f64),
+    /// Time of the last `due`, and the degrees looked since the last `mouse`.
+    now: f64,
+    looked: (f64, f64),
 }
 
 fn key(name: &str) -> Option<KeyCode> {
@@ -120,7 +123,7 @@ impl Script {
         if events.windows(2).any(|p| p[1].0 < p[0].0) {
             return Err("input script: events must be in time order".into());
         }
-        Ok(Script { events, next: 0, look: (0.0, 0.0) })
+        Ok(Script { events, next: 0, look: (0.0, 0.0), now: 0.0, looked: (0.0, 0.0) })
     }
 
     /// Events due by time `t` (s), in order. `Look` events also set the held rate.
@@ -130,18 +133,29 @@ impl Script {
             && te <= t
         {
             if let Action::Look(y, p) = a {
+                self.look_until(te);
                 self.look = (y, p);
             }
             out.push(a);
             self.next += 1;
         }
+        self.look_until(t);
         out
     }
 
-    /// Mouse counts for a frame of `dt` seconds at the held look rate (x right, y down,
-    /// as device motion arrives), for `deg_per_count` sensitivity.
-    pub fn mouse(&self, dt: f64, deg_per_count: f64) -> (f64, f64) {
-        (self.look.0 * dt / deg_per_count, -self.look.1 * dt / deg_per_count)
+    /// Adds the held look rate up to time `t`, so a look starts and stops at its events'
+    /// times and turns by the same angle at any frame rate.
+    fn look_until(&mut self, t: f64) {
+        let dt = (t - self.now).max(0.0);
+        self.looked = (self.looked.0 + self.look.0 * dt, self.looked.1 + self.look.1 * dt);
+        self.now = self.now.max(t);
+    }
+
+    /// Mouse counts for the look since the last call (x right, y down, as device motion
+    /// arrives), for `deg_per_count` sensitivity.
+    pub fn mouse(&mut self, deg_per_count: f64) -> (f64, f64) {
+        let (yaw, pitch) = std::mem::take(&mut self.looked);
+        (yaw / deg_per_count, -pitch / deg_per_count)
     }
 }
 
@@ -158,7 +172,7 @@ mod tests {
             let (mut yaw, mut pitch) = (0.0, 0.0);
             for i in 0..(3.0 * fps) as u32 {
                 s.due(f64::from(i) / fps);
-                let (x, y) = s.mouse(1.0 / fps, 0.066);
+                let (x, y) = s.mouse(0.066);
                 yaw += x * 0.066;
                 pitch -= y * 0.066;
             }
@@ -172,7 +186,8 @@ mod tests {
         assert_eq!(s.due(0.4), vec![]);
         assert_eq!(s.due(1.5), vec![Action::Button(true, true), Action::Key(KeyCode::KeyW, true)]);
         assert_eq!(s.due(2.0), vec![Action::Look(90.0, -10.0)]);
-        let (x, y) = s.mouse(0.5, 0.05);
+        assert_eq!(s.due(2.5), vec![]);
+        let (x, y) = s.mouse(0.05);
         assert!((x - 900.0).abs() < 1e-9 && (y - 100.0).abs() < 1e-9);
         assert_eq!(s.due(10.0), vec![Action::Look(0.0, 0.0), Action::Quit]);
         assert!(Script::parse("1 key W\n").is_err());

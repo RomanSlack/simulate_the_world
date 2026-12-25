@@ -1504,11 +1504,10 @@ impl Run {
     fn replay(&mut self) -> bool {
         let now = Instant::now();
         let t = (now - *self.t0.get_or_insert(now)).as_secs_f64();
-        let dt = t - self.t_last;
         self.t_last = t;
         let Some(sc) = self.script.as_mut() else { return true };
         let due = sc.due(t);
-        let (dx, dy) = sc.mouse(dt, self.ctl.sens);
+        let (dx, dy) = sc.mouse(self.ctl.sens);
         for a in due {
             let go = match a {
                 script::Action::Key(k, d) => self.key(k, d),
