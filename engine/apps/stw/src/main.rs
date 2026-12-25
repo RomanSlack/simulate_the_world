@@ -2055,6 +2055,18 @@ fn headless(args: Args) -> Result<(), String> {
             // without this the next still keeps the last one's exposure (0.24 s of adaptation in
             // 24 frames), cloud drift and TAA history, so images depend on the list's order
             run.engine.restart_scene();
+            // STW_RUN_UP=N (lighting-gi-0016): fly the N path frames before the shot first, to
+            // see what a moving camera has not finished yet.
+            let run_up: u64 = std::env::var("STW_RUN_UP").map_or(0, |v| v.parse().expect("STW_RUN_UP frames"));
+            run.ctl.path_frame = f.saturating_sub(run_up * run.args.step.max(1));
+            run.ctl.paused = false;
+            while run.ctl.path_frame < f {
+                let view = target.create_view(&Default::default());
+                if !run.frame(&gpu, (view, w, h)) {
+                    return Err(format!("shot {f}: the run-up ended early"));
+                }
+            }
+            run.ctl.path_frame = f;
             run.ctl.paused = true;
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
@@ -2070,7 +2082,7 @@ fn headless(args: Args) -> Result<(), String> {
                 // STW_DUMP_EVERY=N (lighting-gi-0016): light.sun_vis of every Nth warm frame
                 // (raw R16Float), to measure how fast shadows fill in.
                 if let Some(n) = dump_every
-                    && (wi + 1) % n == 0
+                    && (wi == 0 || (wi + 1) % n == 0)
                 {
                     let raw = dump_texture(&gpu, run.engine.graph.resources().texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
                     std::fs::write(run.args.shots_dir.join(format!("shot-{f:05}.sunvis.w{:04}.f16", wi + 1)), raw).unwrap();
