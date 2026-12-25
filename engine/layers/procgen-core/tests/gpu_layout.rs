@@ -24,18 +24,76 @@ use syn::visit::Visit;
 
 /// (shader file, Slang struct, Rust struct as `file.rs::Name`) where the name rule finds none or several.
 const PAIRS: &[(&str, &str, &str)] = &[
+    ("bench/shaders/standin_terrain.slang", "Header", "layers/render-core/src/vis.rs::ClusterHeader"),
+    ("layers/core-coords/shaders/precision_probe.slang", "Sample", "layers/core-coords/src/gpu.rs::ProbeSample"),
+    ("layers/render-core/shaders/taau.slang", "TaaParams", "layers/render-core/src/taau.rs::TaauParams"),
+    ("layers/shrubs/shaders/near.slang", "Frame", "layers/shrubs/src/near.rs::NearFrame"),
+    ("layers/terrain-micro/shaders/talus.slang", "TalusBlock", "layers/terrain-micro/src/talus_pass.rs::GpuBlock"),
+    ("layers/terrain-micro/shaders/talus.slang", "TalusVertex", "layers/terrain-micro/src/block_shape.rs::Vertex"),
+    ("layers/trees-broadleaf/shaders/broadleaf.slang", "Frame", "layers/trees-broadleaf/src/pass.rs::FrameU"),
+    ("layers/trees-broadleaf/shaders/far_shadow.slang", "Frame", "layers/trees-broadleaf/src/far_shadow.rs::FrameU"),
+    ("layers/trees-broadleaf/shaders/leaves.slang", "Frame", "layers/trees-broadleaf/src/pass.rs::FrameU"),
+    ("layers/trees-broadleaf/shaders/leaves.slang", "Spec", "layers/trees-broadleaf/src/pass.rs::LeafSpecU"),
+    ("layers/water-rivers/shaders/river_probe.slang", "RiverSegment", "layers/water-rivers/src/lib.rs::SegmentGpu"),
+    ("layers/water-rivers/shaders/rivers.slang", "RiverSegment", "layers/water-rivers/src/lib.rs::SegmentGpu"),
+    ("layers/water-rivers/shaders/rivers.slang", "RiverPassFrame", "layers/water-rivers/src/pass.rs::PassFrameGpu"),
+    ("layers/wetland/shaders/wetland.slang", "WetFrame", "layers/wetland/src/pass.rs::FrameU"),
 ];
 
-/// (shader file, Slang struct, where Rust packs it) for buffers with no Rust struct. Not checked.
-const BY_HAND: &[(&str, &str, &str)] = &[
+/// (Slang struct, bytes, shader folder, who fills it) for buffers with no Rust struct. Only the size is
+/// checked: when it changes, read the packing code named here, fix it if needed, then change the number.
+const BY_HAND: &[(&str, usize, &str, &str)] = &[
+    ("BlockFrame", 192, "apps/stw/", "apps/stw/src/blocks.rs, data[0..12]"),
+    ("Block", 96, "apps/stw/", "apps/stw/src/blocks.rs, [[f32; 4]; 6]"),
+    ("Flurry", 17440, "apps/stw/", "apps/stw/src/snowfall.rs, u[..], SOURCE_IDS = 25 is particle_sources"),
+    ("GroundFrame", 80, "layers/atmosphere/", "layers/atmosphere/src/bin/sky-bench.rs"),
+    ("ClParamBlock", 2832, "layers/clouds/", "layers/clouds/src/field.rs, one array of vec4"),
+    ("FadeFrame", 32, "layers/clouds/", "layers/clouds/src/shadow.rs, fade_uniform"),
+    ("Params", 32, "layers/core-coords/", "layers/core-coords/src/gpu.rs, time_determinism_gpu"),
+    ("Clump", 32, "layers/grass/", "written by the GPU"),
+    ("ProbeParams", 16, "layers/lighting-gi/", "layers/lighting-gi/tests/gpu.rs"),
+    ("ProbeIn", 80, "layers/materials/", "layers/materials/tests/foliage.rs"),
+    ("ProbeParams", 16, "layers/ocean/", "layers/ocean/src/gpu.rs"),
+    ("ProbeParams", 16, "layers/planet-shape/", "layers/planet-shape/src/gpu.rs"),
+    ("BusyParams", 16, "layers/render-core/", "layers/render-core/src/testing.rs"),
+    ("Oct", 64, "layers/terrain-micro/", "layers/terrain-micro/src/pass.rs, gpu_octaves"),
+    ("LevelU", 16, "layers/terrain/", "layers/terrain/src/gpu_select.rs, terrain.sel_levels"),
+    ("PageInfo", 48, "layers/terrain/", "written by the GPU, from Edit"),
+    ("Mode", 16, "layers/water-lakes/", "layers/water-lakes/src/waves.rs, gpu_modes"),
 ];
 
-/// (Slang struct, Slang field, Rust field): the same thing under two names. Checked by hand when listed.
-const RENAMED: &[(&str, &str, &str)] = &[
+/// (Rust struct, Rust field, its Slang names in memory order): the same thing under other names.
+/// Compare the meaning by hand before adding a line.
+const RENAMED: &[(&str, &str, &[&str])] = &[
+    ("ResolveParams", "woodland.packed", &["woodland"]),
+    ("FrameGpu", "woodland.packed", &["woodland"]),
+    ("SkyFrameGpu", "twilight", &["twilightDir", "twilightLight", "twilightEast", "twilightNorth"]),
+    ("CelestialGpu", "icrs_rows", &["icrs_x", "icrs_y", "icrs_z"]),
+    ("ClipFrameGpu", "levels.bx", &["L.box"]),
+    ("ClipFrameGpu", "levels.ext", &["L.ext"]),
+    ("ClipFrameGpu", "levels.org", &["L.org"]),
+    ("ClipFrameGpu", "levels.bake", &["L.bake"]),
+    ("ClipFrameGpu", "levels.zr", &["L.zr"]),
+    ("CloudFrameGpu", "reg_shells", &["reg"]),
+    ("CameraGpu", "near", &["near_m"]),
+    ("FrameGpu", "basis", &["basis_e", "basis_n", "basis_u"]),
+    ("ClusterHeader", "center", &["center_x", "center_y", "center_z"]),
+    ("ClusterHeader", "material_id", &["material_layer"]),
+    ("LeafArchU", "origin", &["box"]),
 ];
 
 /// (shader file, bindings) that share one slot on purpose: different entry points of one module.
 const SHARED_SLOTS: &[(&str, &[&str])] = &[
+    ("apps/stw/shaders/app.slang", &["rp", "sf"]),
+    ("apps/stw/shaders/app.slang", &["snow_depth_test", "surface_ldr"]),
+    ("apps/stw/shaders/app.slang", &["launch_surface", "vis_depth"]),
+    ("layers/atmosphere/shaders/lut.slang", &["transmittance_lut", "transmittance_out"]),
+    ("layers/terrain/shaders/terrain.slang", &["du", "jobs"]),
+    ("layers/terrain/shaders/terrain.slang", &["pages", "slots"]),
+    ("layers/terrain/shaders/terrain.slang", &["instances", "verts"]),
+    ("layers/terrain/shaders/terrain.slang", &["gp", "rverts"]),
+    ("layers/terrain/shaders/terrain.slang", &["albedo_atlas", "slots_w"]),
+    ("layers/terrain/shaders/terrain.slang", &["albedo_sampler", "slot_meta_w"]),
 ];
 
 /// One 32-bit word of a struct: scalar kind (`f`, `u`, `i`) and the field path it belongs to.
@@ -251,8 +309,15 @@ fn modules() -> &'static [Module] {
         assert!(slangc.is_file(), "slangc not found at {}: set SLANGC", slangc.display());
         let shaders = files("slang");
         let dirs: BTreeSet<PathBuf> = shaders.iter().map(|s| root().join(s).parent().unwrap().to_path_buf()).collect();
-        let entry = |s: &&String| std::fs::read_to_string(root().join(s)).unwrap().contains("[shader(");
-        let shaders: Vec<&String> = shaders.iter().filter(entry).collect();
+        // A file with entry points that another file includes is checked as part of that file.
+        let text: Vec<String> = shaders.iter().map(|s| std::fs::read_to_string(root().join(s)).unwrap()).collect();
+        let included: BTreeSet<&str> = text
+            .iter()
+            .flat_map(|t| t.lines().filter_map(|l| l.trim().strip_prefix("#include")))
+            .map(|l| l.trim().trim_matches('"').rsplit('/').next().unwrap())
+            .collect();
+        let entry = |(s, t): &(&String, &String)| t.contains("[shader(") && !included.contains(s.rsplit('/').next().unwrap());
+        let shaders: Vec<&String> = shaders.iter().zip(&text).filter(entry).map(|(s, _)| s).collect();
         // Cargo's own scratch folder: the next run overwrites the files, nothing is deleted.
         let tmp = std::env::var_os("STW_LAYOUT_TMP").map_or_else(|| Path::new(env!("CARGO_TARGET_TMPDIR")).join("gpu-layout"), PathBuf::from);
         std::fs::create_dir_all(&tmp).unwrap();
@@ -334,32 +399,43 @@ fn element(p: &Value) -> Option<(&Value, bool)> {
 
 // ---- The checks ------------------------------------------------------------------------------
 
-fn same_name(slang_struct: &str, slang: &str, rust: &str) -> bool {
+/// Whether a Slang and a Rust field path are the same field: equal but for case, `_` and nesting, or
+/// listed in RENAMED (then: the how-maniest name of the group).
+fn same_field(rust_struct: &str, slang: &str, rust: &str) -> Option<usize> {
     let plain = |s: &str| s.replace(['_', '.'], "").to_lowercase();
-    let (s, r) = (plain(slang), plain(rust));
-    // `bed0`, `bed1` in Slang for `bed: [_; 2]` in Rust.
-    s == r || s.trim_end_matches(|c: char| c.is_ascii_digit()) == r || RENAMED.contains(&(slang_struct, slang, rust))
+    if plain(slang) == plain(rust) {
+        return Some(0);
+    }
+    let group = RENAMED.iter().find(|r| r.0 == rust_struct && r.1 == rust)?;
+    group.2.iter().position(|n| *n == slang)
 }
 
 fn is_pad(path: &str) -> bool {
     path.rsplit('.').next().unwrap().trim_start_matches('_').starts_with("pad")
 }
 
-/// Differences between the two sides, at most one line per pair of fields.
-fn compare(name: &str, slang: &Words, rust: &Words) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut seen = BTreeSet::new();
+/// Differences between the two sides, at most one line per pair of fields. `tail`: Rust may write
+/// more fields at the end than this shader declares (one buffer read by several shaders).
+fn compare(rust_struct: &str, slang: &Words, rust: &Words, tail: bool) -> Vec<String> {
+    let end = slang.keys().last().copied().unwrap_or(0);
+    let (mut out, mut seen, mut order) = (Vec::new(), BTreeSet::new(), HashMap::new());
     for at in slang.keys().chain(rust.keys()).copied().collect::<BTreeSet<_>>() {
-        let line = match (slang.get(&at), rust.get(&at)) {
-            (Some((_, s)), Some((_, r))) if is_pad(s) && is_pad(r) => continue,
-            (Some((_, s)), None) if !is_pad(s) => (s.clone(), String::new(), format!("Slang reads `{s}`, Rust has nothing there")),
-            (None, Some((_, r))) if !is_pad(r) => (String::new(), r.clone(), format!("Rust writes `{r}`, Slang has nothing there")),
-            (Some((_, s)), Some((_, r))) if !same_name(name, s, r) => (s.clone(), r.clone(), format!("Slang `{s}` is Rust `{r}`")),
-            (Some((a, s)), Some((b, r))) if a != b => (s.clone(), r.clone(), format!("`{s}` is {a}32 in Slang and {b}32 in Rust")),
-            _ => continue,
+        let (s, r) = (slang.get(&at), rust.get(&at));
+        let what = match (s, r) {
+            (Some((_, s)), _) if is_pad(s) => continue,
+            (None, Some((_, r))) if is_pad(r) || (tail && at > end) => continue,
+            (Some((_, s)), None) => format!("Slang reads `{s}`, Rust has nothing there"),
+            (None, Some((_, r))) => format!("Rust writes `{r}`, Slang has nothing there"),
+            (Some((a, s)), Some((b, r))) => match same_field(rust_struct, s, r) {
+                None => format!("Slang `{s}` is Rust `{r}`"),
+                Some(i) if order.insert(r, i).is_some_and(|last| last > i) => format!("`{s}` is out of order in Slang (Rust `{r}`)"),
+                Some(_) if a != b => format!("`{s}` is {a}32 in Slang and {b}32 in Rust"),
+                Some(_) => continue,
+            },
+            (None, None) => unreachable!(),
         };
-        if seen.insert((line.0, line.1)) {
-            out.push(format!("byte {at}: {}", line.2));
+        if seen.insert(what.clone()) {
+            out.push(format!("byte {at}: {what}"));
         }
     }
     out
@@ -380,7 +456,13 @@ fn rust_and_slang_structs_agree() {
         for p in json["parameters"].as_array().unwrap() {
             let Some((t, array)) = element(p).filter(|(t, _)| t["kind"] == "struct") else { continue };
             let name = t["name"].as_str().unwrap();
-            if BY_HAND.iter().any(|b| b.0 == m.shader && b.1 == name) {
+            let mut sw = Words::new();
+            slang_words(t, 0, "", &mut sw);
+            if let Some((_, bytes, _, by)) = BY_HAND.iter().find(|b| b.0 == name && m.shader.starts_with(b.2)) {
+                let now = sw.keys().last().unwrap() + 4;
+                if now != *bytes {
+                    bad.push(format!("{}: {name} is {now} bytes, BY_HAND says {bytes}. Check that {by} still fills it right, then change the number", m.shader));
+                }
                 by_hand.insert((m.shader.as_str(), name));
                 continue;
             }
@@ -391,10 +473,9 @@ fn rust_and_slang_structs_agree() {
                     continue;
                 }
             };
-            let (mut sw, mut rw) = (Words::new(), Words::new());
-            slang_words(t, 0, "", &mut sw);
+            let mut rw = Words::new();
             let size = rust.lay_struct(s, 0, "", &mut rw).0;
-            let mut diff = compare(name, &sw, &rw);
+            let mut diff = compare(&s.name, &sw, &rw, !array);
             let u = t["sizes"].as_array().and_then(|s| s.iter().find(|s| s["kind"] == "uniform"));
             if let (true, Some(u)) = (array, u) {
                 let stride = num(&u["value"]).next_multiple_of(num(&u["alignment"]));
