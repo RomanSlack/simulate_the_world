@@ -1,6 +1,6 @@
 # Conifers and broadleaf trees: what each rival solves, and what fits together
 
-**port-conifers, 2026-12-25, version 1.** Read from the branches at 00:30. Verdicts are the blind
+**port-conifers, 2026-12-25, version 2.** Read from the branches at 00:50. Verdicts are the blind
 critics' (`review/out`, decoded with `review/key`); this lane judged no picture and rendered none.
 
 ## Conifers
@@ -8,7 +8,7 @@ critics' (`review/out`, decoded with `review/key`); this lane judged no picture 
 | Lane (commit) | Its half of the fault | Method | Blind verdict | Cost known |
 |---|---|---|---|---|
 | conifer-a (landed) | the same trees at every distance | tree map: one tree per 4.5 m cell, decided on the CPU | landed; critics still name equal spikes at even spacing | stand 1.31 ms at vv014, L40S, shared |
-| conifer-a-b2 (cf3b13ac7) | **where** trees stand | 36 m blocks spend the measured crown area on groups; lidar ranks the sites | 1 of 2 new, both at about 2946a7b99: groups and gaps win by a small margin but its trees are too big; the other pair is lost modestly, the clefts of the left ribs are empty. Five repairs since (thin cover gathers, cover counted above 3 m as the lidar does), not judged | CPU only, not logged |
+| conifer-a-b2 (cf3b13ac7) | **where** trees stand | 36 m blocks spend the measured crown area on groups; lidar ranks the sites | 2 of 3 new. At 2946a7b99 vv014 new by a small margin (trees too big), air lost modestly (clefts of the left ribs empty); at 9e10340f vv014 new modestly, the old one denser. Two repairs since, not judged | CPU only, not logged |
 | conifer-a-b3 (09eaf0066) | **what** each tree looks like | light left in 8 directions after neighbours and slope, 32 bits per tree, crown marched as a volume | won 2 of 2 (vv014 modestly, air narrowly) at fe2a285fa | stand 7.3 to 21.4 ms at vv014, RTX PRO 4500, loaded and shared; a cheaper march since, not timed |
 | conifer-b (landed) | far crowns under a few pixels | box coverage of a crown in the pixel, reference shares from a table | landed; 5 of its last 8 pairs new | in the 1.31 ms above |
 | conifer-near (landed, d624f416d open) | twigs and needles to 420 m | grown shoots, quads per needle, then per shoot | crowns new by a wide margin; bark still open | shoots 4.3 ms in a dense stand, RTX 4090, shared |
@@ -32,6 +32,14 @@ two branches as they stand is not enough. These faults only show together, or sh
 | Broken snags | the swarm branch stores the height the renderers cut; b2 and b3 predate that | one helper for both placements |
 | Crowns cut flat | the trace looks one cell to each side; radius plus lean could go past it (reviewer 3) | reach and lean together at most 4 m, as before |
 | One switch name, two layers | `STW_CROWN_LIGHT` is also the broadleaf light table's | `STW_CROWN_NEIGHBOURS=1`, `STW_GROUPS=1` (or 2) |
+
+One fault is b2's own and stays open. **Without lidar its groups spend about a third of the cover
+they are asked for**: 0.019 of 0.05, 0.053 of 0.15, 0.090 of 0.30, 0.146 of 0.45 (cf3b13ac7, crown
+area above 3 m, 256 x 256 cells on rock). Its test `groups_carry_the_measured_cover` says so and is
+marked ignored here. The map holds one tree per 20 m2 cell, and at 0.30 asked 57,229 of 65,536 cells
+are already taken by trees 6 to 7 m tall. More groups cannot help: it takes taller or wider crowns,
+or two trees in a cell. b2's critic saw half the photo's density at vv014. Shaping keeps what was
+placed: 0.019, 0.054, 0.089, 0.136.
 
 ## Do near trees get the same crown?
 
