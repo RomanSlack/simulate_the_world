@@ -159,8 +159,8 @@ pub struct SnowFrameInput {
 struct Shared {
     pipeline: wgpu::ComputePipeline,
     uniforms: wgpu::Buffer,
-    region: wgpu::TextureView,
-    global: wgpu::TextureView,
+    /// Region and global view of the field, and how often `set_field` replaced them.
+    maps: std::cell::RefCell<(wgpu::TextureView, wgpu::TextureView, u64)>,
     sampler: wgpu::Sampler,
     /// grass.emergent is in the graph; else a 1-element stand-in buffer.
     grass: bool,
@@ -298,7 +298,8 @@ fn upload(gpu: &GpuContext, label: &str, format: wgpu::TextureFormat, ch: usize,
     t.create_view(&Default::default())
 }
 
-type LayKey = ((i32, i32), i32);
+/// Anchor, season step and the bits of the storm winds: `set_field` can change the winds alone.
+type LayKey = ((i32, i32), i32, Vec<[u32; 2]>);
 type LayBaked = (LayKey, Vec<Vec<Vec<u8>>>);
 
 /// The terrain rank field (`crate::lay`) for the anchor nearest the camera and the season. The
@@ -340,6 +341,21 @@ impl LayField {
     }
 }
 
+/// A snow field in GPU memory, for `SnowIce::set_field`. May be made on any thread.
+pub struct FieldGpu {
+    field: SnowField,
+    region: wgpu::TextureView,
+    global: wgpu::TextureView,
+}
+
+impl FieldGpu {
+    pub fn new(gpu: &GpuContext, field: SnowField) -> Self {
+        let region = upload(gpu, "snow_ice.region", wgpu::TextureFormat::Rgba8Unorm, 4, &region_mips(field.width, field.height, &field.region));
+        let global = upload(gpu, "snow_ice.global", wgpu::TextureFormat::R8Unorm, 1, &mips(SnowField::GLOBAL_W, SnowField::GLOBAL_H, 1, &field.global));
+        Self { field, region, global }
+    }
+}
+
 impl SnowIce {
     /// Gives the pass the ground it lies on: from the next frame snow follows wind shelter,
     /// hollows and sun instead of isotropic noise. `STW_SNOW_LAY=0` keeps the old cover (A/B).
@@ -347,6 +363,17 @@ impl SnowIce {
         if std::env::var("STW_SNOW_LAY").as_deref() != Ok("0") {
             self.lay.borrow_mut().ground = Some(ground);
         }
+    }
+
+    /// The field of another date (ADR 0043), drawn from the next frame on.
+    pub fn set_field(&mut self, f: FieldGpu) {
+        self.field = f.field;
+        let mut maps = self.shared.maps.borrow_mut();
+        *maps = (f.region, f.global, maps.2 + 1);
+        // the drifts lie along the storm wind of the field
+        *self.shared.baked.borrow_mut() = None;
+        // a still eye would keep the bed of the old date (`set_frame`)
+        *self.shared.bed_held.borrow_mut() = None;
     }
 
     /// Uploads the field (region RGBA8 and global R8 with area-mean mips, about 18 MB),
@@ -368,8 +395,7 @@ impl SnowIce {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let region = upload(gpu, "snow_ice.region", wgpu::TextureFormat::Rgba8Unorm, 4, &region_mips(field.width, field.height, &field.region));
-        let global = upload(gpu, "snow_ice.global", wgpu::TextureFormat::R8Unorm, 1, &mips(SnowField::GLOBAL_W, SnowField::GLOBAL_H, 1, &field.global));
+        let FieldGpu { field, region, global } = FieldGpu::new(gpu, field);
         let sampler = dev.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("snow_ice.linear"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -447,8 +473,7 @@ impl SnowIce {
             lay_view,
             pipeline,
             uniforms,
-            region,
-            global,
+            maps: (region, global, 0).into(),
             sampler,
             grass,
             emergent_stand_in,
@@ -602,19 +627,19 @@ impl SnowIce {
         let (lat, lon) = (cam.z.atan2(0.993_305_620_009_86 * cam.x.hypot(cam.y)), cam.y.atan2(cam.x));
         let (_, mo, d, ..) = self.field.instant;
         let day = (275 * mo as i32) / 9 - 2 * i32::from(mo > 2) + d as i32 - 30;
-        let want = (lay::anchor(lat.to_degrees(), lon.to_degrees()), day / LAY_DAYS);
-        if std::mem::take(&mut l.block) && l.held != Some(want) {
+        let want = (lay::anchor(lat.to_degrees(), lon.to_degrees()), day / LAY_DAYS, modes.iter().map(|m| [m.0.to_bits(), m.1.to_bits()]).collect::<Vec<_>>());
+        if std::mem::take(&mut l.block) && l.held.as_ref() != Some(&want) {
             let b = bake_lay(&*ground, want, modes.to_vec());
             l.upload(gpu, b);
         } else if l.work.as_ref().is_some_and(|w| w.is_finished()) {
             if let Ok(b) = l.work.take().unwrap().join() {
                 l.upload(gpu, b);
             }
-        } else if l.work.is_none() && l.held != Some(want) && cam.length() < 6.45e6 {
+        } else if l.work.is_none() && l.held.as_ref() != Some(&want) && cam.length() < 6.45e6 {
             let winds = modes.to_vec();
             l.work = Some(std::thread::spawn(move || bake_lay(&*ground, want, winds)));
         }
-        let Some((a, step)) = l.held else { return };
+        let Some((a, step, _)) = l.held else { return };
         let (la, lo) = lay::anchor_deg(a);
         let (la, lo) = (la.to_radians(), lo.to_radians());
         let up = DVec3::new(la.cos() * lo.cos(), la.cos() * lo.sin(), la.sin());
@@ -699,7 +724,8 @@ impl Pass for BedPass {
 
 struct SnowPass {
     shared: Rc<Shared>,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    /// For this graph generation and field.
+    bind: Option<((u64, u64), wgpu::BindGroup)>,
 }
 
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
@@ -713,7 +739,9 @@ impl Pass for SnowPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+        let maps = sh.maps.borrow();
+        let key = (ctx.generation, maps.2);
+        if self.bind.as_ref().is_none_or(|b| b.0 != key) {
             let r = ctx.resources;
             let depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -722,8 +750,8 @@ impl Pass for SnowPass {
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&depth) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&sh.region) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&sh.global) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&maps.0) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&maps.1) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
@@ -734,7 +762,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 20, resource: wgpu::BindingResource::TextureView(&sh.lay_view) },
                 ],
             });
-            self.bind = Some((ctx.generation, bg));
+            self.bind = Some((key, bg));
         }
         let mut c = ctx.compute();
         c.set_pipeline(&sh.pipeline);
@@ -790,6 +818,49 @@ mod tests {
         ] {
             assert!(!same(moved));
         }
+    }
+
+    /// The bed is kept for a still eye; the field of another date must not find the old one.
+    #[test]
+    fn another_date_redraws_the_bed_of_a_still_eye() {
+        if std::env::var_os("STW_SKIP_GPU").is_some() {
+            return;
+        }
+        let gpu = GpuContext::headless().unwrap();
+        let field = || SnowField {
+            key: String::new(),
+            instant: (2013, 2, 1, 15, 0),
+            box_deg: [40.0, 41.0, -112.0, -111.0],
+            res_deg: 0.25,
+            width: 4,
+            height: 4,
+            region: vec![[0; 4]; 16],
+            global: vec![0; SnowField::GLOBAL_W * SnowField::GLOBAL_H],
+            meta: serde_json::Value::Null,
+        };
+        let mut graph = FrameGraph::new(&gpu, 2);
+        let mut snow = SnowIce::new(&gpu, &mut graph, 64, 64, field(), false);
+        let cam = DVec3::X * 6_378_139.0;
+        snow.prepare_bed(cam, DVec3::X, DVec3::Z, false, 2.0, 0.3, None);
+        let f = SnowFrameInput {
+            event: None,
+            camera_ecef: cam,
+            inv_view_proj: Mat4::IDENTITY,
+            px_angle: 1e-3,
+            sun_dir: DVec3::X,
+            sun_w: [1.0; 3],
+            sky_w: [1.0; 3],
+            detail: true,
+            emergent: None,
+        };
+        let drawn = |s: &SnowIce| {
+            s.set_frame(&gpu, &f);
+            s.shared.bed_now.replace(false)
+        };
+        assert!(drawn(&snow));
+        assert!(!drawn(&snow), "a still eye keeps the bed");
+        snow.set_field(FieldGpu::new(&gpu, field()));
+        assert!(drawn(&snow), "the bed of the old date was kept");
     }
 
     /// Ten centimetres of storm bury tufts; a millimetre does not cost a bake.

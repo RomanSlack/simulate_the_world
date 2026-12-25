@@ -45,6 +45,10 @@ mod tests {
         assert_eq!(lake_month(&dir, 12), Some((1, 1)));
         std::fs::create_dir_all(dir.join("m06")).unwrap();
         assert_eq!(lake_month(&dir, 6), Some((6, 0)));
+        // with January, June and October built, nine of twelve month steps keep the raster (ADR 0200)
+        std::fs::create_dir_all(dir.join("m10")).unwrap();
+        let raster: Vec<u32> = (1..=12).map(|m| lake_month(&dir, m).unwrap().0).collect();
+        assert_eq!(raster, [1, 1, 1, 6, 6, 6, 6, 6, 10, 10, 10, 1]);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(lake_month(&dir, 6), None);
     }
