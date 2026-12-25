@@ -119,8 +119,8 @@ float2 wind_velocity(float4 w[WIND_ROWS], float3 p, uint prev, float lag)
     n += wind_eddy(wind_lattice(w, prev, 2u, at.z), d, 2u) * amp.z;
     n *= at.w;
     // Gusts are sharper than lulls (positive skew inside canopies), mean about 1.
-    float gust = 0.95 * exp(1.35 * n.x) * wind_exposure(w, p);
-    return mean * gust + float2(-mean.y, mean.x) * (0.6 * n.y);
+    float gust = 0.95 * exp(1.35 * n.x);
+    return (mean * gust + float2(-mean.y, mean.x) * (0.6 * n.y)) * wind_exposure(w, p);
 }
 
 // `wind_velocity` of this frame (xy) and the last (zw) at about the price of one. The air moves
@@ -151,9 +151,9 @@ float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
     n += wind_eddy2(wind_lattice(w, 0u, 1u, at.z), d - dir * (37.0 * a.x), e[1] + drift * (37.0 * WIND_INV_CELL.y), 1u) * amp.y;
     n += wind_eddy2(wind_lattice(w, 0u, 2u, at.z), d, e[2], 2u) * amp.z;
     n *= at.w;
-    float2 gust = 0.95 * exp(1.35 * n.xz) * wind_exposure(w, p);
+    float2 gust = 0.95 * exp(1.35 * n.xz);
     float2 across = float2(-mean.y, mean.x) * 0.6;
-    return float4(mean * gust.x + across * n.y, mean * gust.y + across * n.w);
+    return float4(mean * gust.x + across * n.y, mean * gust.y + across * n.w) * wind_exposure(w, p);
 }
 
 // Unit oscillation (sin, cos) at about `hz`, snapped so that the clock's wrap is seamless.
