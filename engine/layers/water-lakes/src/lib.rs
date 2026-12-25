@@ -129,6 +129,21 @@ impl LakeBody {
         base + self.monthly_anomaly_m[(month.clamp(1, 12) - 1) as usize]
     }
 
+    /// Highest level of the year at (lat, lon) degrees, ellipsoidal m.
+    pub fn high_h(&self, lat: f64, lon: f64) -> f64 {
+        (1..=12).map(|m| self.surface_h(lat, lon, m)).fold(f64::MIN, f64::max)
+    }
+
+    /// Whether ground at `ground_h` (ellipsoidal m) lies under this lake in any month, or less than
+    /// `bank_m` above its high stand. For what stands there all year, such as a trunk: the answer
+    /// must not change with the month.
+    pub fn reaches(&self, lat: f64, lon: f64, ground_h: f64, bank_m: f64) -> bool {
+        (1..=12).any(|m| {
+            let s = self.surface_h(lat, lon, m);
+            ground_h < s + bank_m && !self.is_spill(s - ground_h, m)
+        })
+    }
+
     /// Ground `depth_m` under the level that is not lake bed but the slope below a tarn's
     /// outlet. The lidar surface of a tarn is its water on the survey day, so real bed never
     /// lies far under the surveyed level. Tarns are the bodies with a steep synthesized bed
@@ -228,6 +243,16 @@ impl Region {
 
     pub fn body(&self, id: u8) -> Option<&LakeBody> {
         self.bodies.iter().find(|b| b.id == id)
+    }
+
+    /// The lake whose padded mask holds (lat, lon) degrees.
+    pub fn body_at(&self, lat: f64, lon: f64) -> Option<&LakeBody> {
+        self.texel(lat, lon).and_then(|(x, y)| self.body(self.body[y * self.cols + x]))
+    }
+
+    /// [`LakeBody::reaches`] for the lake at (lat, lon) degrees; false where there is none.
+    pub fn reaches(&self, lat: f64, lon: f64, ground_h: f64, bank_m: f64) -> bool {
+        self.body_at(lat, lon).is_some_and(|b| b.reaches(lat, lon, ground_h, bank_m))
     }
 }
 

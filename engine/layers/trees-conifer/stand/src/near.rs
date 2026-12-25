@@ -677,6 +677,8 @@ pub struct NearPlacement {
     /// Ground (ECEF) whose canopy another layer draws, e.g. the foothill thickets of `shrubs`
     /// (ADR 0095): no tree there at any distance, except on rock.
     pub taken: Option<TakenFn>,
+    /// Where no trunk stands, on rock or soil, such as a creek: asked at the trunk itself.
+    pub keep_out: Option<TakenFn>,
 }
 
 impl NearPlacement {

@@ -954,6 +954,22 @@ impl Engine {
             let r = r.clone();
             Arc::new(move |p: DVec3, margin: f32| r.distance_to_water_m(p, 4.0) < margin)
         });
+        // Nor in a lake, nor less than `bank` m above its high stand, whatever the month
+        // (`STW_LAKE_ROOTS=0`: lakes keep out only the conifers near the camera, by the month's level).
+        let shore = d.lakes.filter(|_| std::env::var("STW_LAKE_ROOTS").as_deref() != Ok("0")).and_then(|_| open_region(6)).map(Arc::new);
+        let in_lake = shore.clone().map(|r| {
+            Arc::new(move |p: DVec3, bank: f64| {
+                let (lat, lon, h) = ecef_to_geodetic(p);
+                r.reaches(lat.to_degrees(), lon.to_degrees(), h, bank)
+            })
+        });
+        // The one test woody plants ask: metres from a creek or pool, metres above a lake.
+        let dry_roots = |margin: f32, bank: f64| {
+            let (water, lake) = (in_water.clone(), in_lake.clone());
+            (water.is_some() || lake.is_some()).then(|| {
+                Arc::new(move |p| water.as_ref().is_some_and(|w| w(p, margin)) || lake.as_ref().is_some_and(|l| l(p, bank))) as stw_trees_conifer_stand::near::TakenFn
+            })
+        };
         crate::blocks::set_creek(d.rivers);
         let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_deref().ok()))).transpose()?;
@@ -1018,13 +1034,10 @@ impl Engine {
                     crown_seed,
                     height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
                     // ADR 0095: no conifers inside the foothill thickets `shrubs` draws, near or far.
-                    taken: {
-                        let cover = d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten();
-                        let water = in_water.clone();
-                        (cover.is_some() || water.is_some()).then(|| {
-                            Arc::new(move |p| cover.as_ref().is_some_and(|c| c.owns(p)) || water.as_ref().is_some_and(|w| w(p, 0.8))) as stw_trees_conifer_stand::near::TakenFn
-                        })
-                    },
+                    taken: d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten()
+                        .map(|cover| Arc::new(move |p| cover.owns(p)) as stw_trees_conifer_stand::near::TakenFn),
+                    // 0.7 m: the bank `alpine::add_islands` keeps, so near and far trees agree.
+                    keep_out: dry_roots(0.8, 0.7),
                     rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
@@ -1034,7 +1047,8 @@ impl Engine {
             }
             _ => None,
         };
-        let level = d.lakes.and_then(lake_level);
+        // Ground and plants of a shore follow the high stand; only the water itself moves with the month.
+        let level = shore.map(|r| Arc::new(move |la: f64, lo: f64| r.body_at(la, lo).map(|b| b.high_h(la, lo))) as crate::alpine::LakeLevelFn).or_else(|| d.lakes.and_then(lake_level));
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let mut shoots = None;
@@ -1051,11 +1065,11 @@ impl Engine {
             let t = terrain.clone();
             let mut rock: Option<crate::alpine::RockFn> = None;
             let ground: stw_trees_broadleaf::pass::GroundFn = {
-                let water = in_water.clone();
+                let wet = dry_roots(1.5, 0.05);
                 Arc::new(move |lat, lon| {
                     let h = t.height_at(lat, lon, 22).0;
                     let p = stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
-                    if water.as_ref().is_some_and(|w| w(p, 1.5)) { f64::NAN } else { h }
+                    if wet.as_ref().is_some_and(|w| w(p)) { f64::NAN } else { h }
                 })
             };
             let extra = near_conifers.clone().map(|p| {
@@ -1086,7 +1100,7 @@ impl Engine {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
                 let mut place = stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground);
-                place.keep_out = in_water.clone().map(|w| Arc::new(move |p| w(p, 0.6)) as _);
+                place.keep_out = dry_roots(0.6, 0.05);
                 let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
