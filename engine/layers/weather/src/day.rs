@@ -184,6 +184,14 @@ mod tests {
     }
 
     #[test]
+    fn the_review_views_have_no_cold_pool() {
+        // Unix times of the views of bench/swarm_set.sh: June and July, and 7 December 2026.
+        for t in [1_467_837_389., 1_436_138_510., 1_213_231_920., 1_340_658_000., 1_340_675_100., 1_340_670_600., 1_340_679_000., 1_796_675_400.] {
+            assert_eq!(at(t, 40.7, LON, 24., "auto").pool, crate::pool::Pool::default());
+        }
+    }
+
+    #[test]
     fn fog_needs_night_and_burns_off() {
         for d in 0..60 {
             let t = f64::from(d) * 86_400.;
