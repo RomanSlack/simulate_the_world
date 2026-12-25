@@ -42,9 +42,10 @@ Ground receives from 2 cm up the ray on. A crown receives from 0.4 to 0.9 m on,
 and from the far rings only leaves 8 to 16 m up the vertical, because its own
 leaves already shade it.
 
-`shrubs.surface` holds its own crowns' shadows and `light.sun_vis`, and took no
-shadow of taller plants. The resolve now takes its direct share times the sun
-that blockers more than 1.5 to 5 m up the ray, and the far rings, leave.
+`shrubs.surface` holds its own crowns' shadows and `light.sun_vis` in one radiance,
+so the resolve cannot shade it by taller plants: scaling it darkens its sky light
+too (tried: ground under firs and oaks went black). Not yet: `shrubs.slang` should
+read the maps itself, for its direct light only.
 
 ## Who casts on what
 
@@ -61,7 +62,8 @@ R: rings, T: traced in the stand, S: statistics of the drawn canopy, none: a gap
 | Conifers | broadleaf crowns | F | C | none | none |
 | Oak, maple, sage | ground, themselves, trees | F | C, oak only | S | S |
 | Grass, forbs | ground | contact march and the tuft's own shade | S | S | S |
-| Any plant | rock and water | F | C | R, T | T |
+| Any plant | rock, the bed under water | F | C | R, T | T |
+| Any plant | water surfaces, wetland ground | none | none | none | none |
 
 ## Alternatives considered
 
@@ -77,3 +79,15 @@ A sun image under a crown at height h should measure 0.0093 h / sin(elevation)
 across. The mean light under a crown must not change where one map hands over
 to the next (rings of 5 m, step under 5 percent). Reject if either fails, or if
 the fine map costs more than 0.5 ms on the reference machine.
+
+## Measured against these limits (2026-12-25)
+
+RTX PRO 4500, shared card, indicative, median of 120 frames; not yet on the reference machine.
+
+- Step between the maps (mean light, fine over 25 cm map, exposure taken out): owner-ground
+  -1.0%, 5 m from a cottonwood +0.7%, straight under its crown +13.7%. **Fails** the 5 percent
+  under a crown: the 25 cm map's 42 cm leaves close gaps that the fine map leaves open.
+- Fine map cost: 0.42 and 0.77 ms at a cottonwood, 1.17 ms inside scrub oak, 1.56 ms among firs
+  and oaks (twigs 1.07, shrubs 0.49). **Over** the 0.5 ms, unless the reference machine is two
+  to three times faster. Next: cull casters behind the camera (fast-sunmaps).
+- Resolve: +0.19 ms at owner-ground, +0.19 to +0.22 ms at trees and oak, +0.02 to +0.03 ms from the air.
