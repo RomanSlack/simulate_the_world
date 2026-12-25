@@ -57,55 +57,43 @@ uint eco_leaf(uint face, int k, int l)
 
 uint eco_pack(uint id0, uint id1, uint w0) { return id0 | (id1 << 10u) | (w0 << 20u); }
 
-// See interp_state in src/field.rs. Every loop has a constant trip count and no break or
-// continue: the first version (inner loop bounded by the running count n, with break and
-// continue) never finished on the L40S or on llvmpipe with Slang 2026.23.1; the exact
-// construct at fault was not isolated.
+// See interp_state in src/field.rs: the ids of the four corners, their weights summed per id, the
+// two heaviest kept (equal weight: the smaller id first). Every entry gets the sum of its own id,
+// so nothing is listed in an indexed array: those live in slow memory on a GPU, and this runs per
+// pixel. No break or continue (they hung the L40S, docs/STATUS.md).
 uint eco_interp(uint4 corners, uint4 weights)
 {
-    uint ids[8] = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
-    uint mass[8] = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
-    uint n = 0u;
+    uint4 a = corners & 1023u, b = (corners >> 10u) & 1023u, w0 = (corners >> 20u) & 255u;
+    uint4 w = select(a != ECO_W_NODATA, weights, uint4(0u, 0u, 0u, 0u));
+    uint4 ma = w * w0, mb = w * (255u - w0);
+    uint4 ta = uint4(0u, 0u, 0u, 0u), tb = uint4(0u, 0u, 0u, 0u);
     [unroll]
     for (uint k = 0u; k < 4u; k++)
     {
-        uint c = corners[k];
-        uint a = c & 1023u, b = (c >> 10u) & 1023u, w0 = (c >> 20u) & 255u;
-        bool valid = weights[k] != 0u && a != ECO_W_NODATA;
-        [unroll]
-        for (uint h = 0u; h < 2u; h++)
-        {
-            uint id = h == 0u ? a : b;
-            uint m = valid ? weights[k] * (h == 0u ? w0 : 255u - w0) : 0u;
-            uint found = 8u;
-            [unroll]
-            for (uint q = 0u; q < 8u; q++)
-            {
-                if (q < n && found == 8u && ids[q] == id) found = q;
-            }
-            if (m != 0u)
-            {
-                if (found < 8u) { mass[found] += m; }
-                else { ids[n] = id; mass[n] = m; n += 1u; }
-            }
-        }
+        ta += select(a == a[k], ma[k], 0u) + select(a == b[k], mb[k], 0u);
+        tb += select(b == a[k], ma[k], 0u) + select(b == b[k], mb[k], 0u);
     }
-    if (n == 0u) return ECO_NODATA_WORD;
-    uint b0 = 0u;
-    [unroll]
-    for (uint k = 1u; k < 8u; k++)
-    {
-        if (k < n && (mass[k] > mass[b0] || (mass[k] == mass[b0] && ids[k] < ids[b0]))) b0 = k;
-    }
-    uint b1 = 8u;
+    uint i0 = 1024u, m0 = 0u;
     [unroll]
     for (uint k = 0u; k < 8u; k++)
     {
-        if (k < n && k != b0 && (b1 == 8u || mass[k] > mass[b1] || (mass[k] == mass[b1] && ids[k] < ids[b1]))) b1 = k;
+        uint id = k < 4u ? a[k & 3u] : b[k & 3u], m = k < 4u ? ta[k & 3u] : tb[k & 3u];
+        bool more = m > m0 || (m == m0 && m != 0u && id < i0);
+        i0 = more ? id : i0;
+        m0 = more ? m : m0;
     }
-    if (b1 == 8u) return eco_pack(ids[b0], ids[b0], 255u);
-    uint m0 = mass[b0], m1 = mass[b1];
-    return eco_pack(ids[b0], ids[b1], (255u * m0 + (m0 + m1) / 2u) / (m0 + m1));
+    if (m0 == 0u) return ECO_NODATA_WORD;
+    uint i1 = 1024u, m1 = 0u;
+    [unroll]
+    for (uint k = 0u; k < 8u; k++)
+    {
+        uint id = k < 4u ? a[k & 3u] : b[k & 3u], m = k < 4u ? ta[k & 3u] : tb[k & 3u];
+        bool more = id != i0 && (m > m1 || (m == m1 && m != 0u && id < i1));
+        i1 = more ? id : i1;
+        m1 = more ? m : m1;
+    }
+    if (m1 == 0u) return eco_pack(i0, i0, 255u);
+    return eco_pack(i0, i1, (255u * m0 + (m0 + m1) / 2u) / (m0 + m1));
 }
 
 uint eco_cell_centre(uint c, uint level)

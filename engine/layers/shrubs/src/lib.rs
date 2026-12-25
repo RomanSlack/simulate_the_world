@@ -184,6 +184,66 @@ pub fn forms_table() -> Vec<[f32; 4]> {
     out
 }
 
+/// First row of [`ref_table`] in the shader's `forms` buffer (community ids have 10 bits).
+pub const REF_AT: usize = 1024 * FORM_STRIDE;
+/// Its axes: sqrt(1 - cover) from 0 to 1, and log2(crown radius / half height) from -3.5 to 2.5.
+pub const REF_COVERS: usize = 64;
+pub const REF_SHAPES: usize = 32;
+
+/// `veg_view` at the albedo's reference geometry, where eye, ground normal and vertical are one
+/// and the sun stands 20 degrees off it: light factor on the ground, then direct (leaves 0.35)
+/// and sky light per visible crown. Cover and crown shape are all it depends on there; the mean
+/// over the sun's azimuth takes out what the 12 point disc adds.
+pub fn ref_stand(cover: f32, shape: f32) -> [f32; 3] {
+    let (c, s) = (cover.clamp(1e-3, 0.995) as f64, shape as f64);
+    let la = -(1.0 - c).ln();
+    let cos_ref = 0.9397f64;
+    let sin_ref = (1.0 - cos_ref * cos_ref).sqrt();
+    let cl = cos_ref * s / (sin_ref * sin_ref + (cos_ref * s).powi(2)).sqrt();
+    let sl = (1.0 - cl * cl).sqrt();
+    let secs = 1.0 + 1.0 / cl;
+    let t = (sl / cl / secs).min(1.0).acos();
+    let kg = (-la * (secs - (t - t.sin() * t.cos()) * secs / std::f64::consts::PI)).exp().min(1.0 - c);
+    let dg: f64 = [(0.8873, 0.493), (0.5, 0.444), (0.1127, 0.063)].iter().map(|&(m, w): &(f64, f64)| w * (-la * (m * m * s * s + 1.0 - m * m).sqrt() / (m * s)).exp()).sum();
+    let dg = dg.max(1e-20).powf(0.95 - 0.3 * ((s - 0.33) / 0.42).clamp(0.0, 1.0));
+    let blockers = |z: f64, c: f64, s: f64| {
+        let q = (1.0 - z * z).max(0.0).sqrt();
+        0.5 * (if z >= s { 2.0 * q } else { (1.0 + c * q - z * s) / c }) * q
+    };
+    let span = (5.0 / la).powf(2.0 / 3.0).min(2.0);
+    let cd = 0.5 * s / (0.25 * s * s + 0.75).sqrt();
+    let (mut seen, mut dir, mut sky) = (0.0, 0.0, 0.0);
+    for (gu, wu) in [(-0.8611363f64, 0.34785485f64), (-0.33998104, 0.65214515), (0.33998104, 0.65214515), (0.8611363, 0.34785485)] {
+        for (gw, ww) in [(-0.7745967f64, 0.5555556f64), (0.0, 0.8888889), (0.7745967, 0.5555556)] {
+            let u = 1.0 - span * 0.5 * (1.0 - gu);
+            let hw = (1.0 - u * u).max(0.0).sqrt();
+            let w = hw * gw;
+            let disc = u * u + w * w;
+            let z = (1.0 - disc).max(0.0).sqrt();
+            let pv = (-la * disc).exp() * wu * ww * hw;
+            let pj = pv * (-la * (blockers(z, cl, sl) - disc).max(0.0)).exp();
+            let len = (disc + z * z * s * s).sqrt().max(1e-9);
+            let across = disc.sqrt() * sin_ref / len;
+            let c: f64 = (0..64).map(|k| z * s * cos_ref / len + across * ((k as f64 + 0.5) * std::f64::consts::PI / 32.0).cos()).map(|c| if c > 0.0 { c } else { -0.35 * c }).sum::<f64>() / 64.0;
+            seen += pv;
+            dir += pj * c;
+            sky += pv * 0.5 * (1.0 + z * s / len) * (-la * (blockers(z, cd, (1.0 - cd * cd).sqrt()) - disc).max(0.0)).exp();
+        }
+    }
+    [(0.85 * kg / (1.0 - c) + 0.15 * dg) as f32, (dir / seen) as f32, (sky / seen) as f32]
+}
+
+/// [`ref_stand`] on [`REF_COVERS`] x [`REF_SHAPES`] nodes.
+pub fn ref_table() -> Vec<[f32; 4]> {
+    (0..REF_COVERS * REF_SHAPES)
+        .map(|k| {
+            let x = (k / REF_SHAPES) as f32 / (REF_COVERS - 1) as f32;
+            let r = ref_stand(1.0 - x * x, 2f32.powf(-3.5 + 6.0 * (k % REF_SHAPES) as f32 / (REF_SHAPES - 1) as f32));
+            [r[0], r[1], r[2], 0.0]
+        })
+        .collect()
+}
+
 /// Ecology's cover strata (q16: tree, tall shrub, shrub, ...) to this layer's canopy share.
 pub fn fallback_cover(q16: &[u16], thicket: bool) -> f32 {
     let q = |s: usize| q16.get(s).copied().unwrap_or(0) as f32 / 65536.0;
@@ -500,6 +560,37 @@ mod tests {
         assert_eq!(get("H_CLASS"), H_CLASS);
         assert_eq!(get("OPEN_Y_MAX"), [OPEN_Y_MAX]);
         assert_eq!(get("OPEN_STRAW"), [OPEN_STRAW]);
+        for (name, v) in [("REF_AT", REF_AT), ("REF_COVERS", REF_COVERS), ("REF_SHAPES", REF_SHAPES)] {
+            assert!(src.contains(&format!("static const uint {name} = {v}u;")), "{name}");
+        }
+        assert!(forms_table().len() <= REF_AT);
+    }
+
+    /// Against the shader's full `veg_view` at the reference geometry, mean of 24 sun azimuths
+    /// (evaluated outside the crate), and the table read between its nodes against `ref_stand`.
+    #[test]
+    fn ref_stand_is_veg_view() {
+        for (cover, shape, want) in [(0.1, 0.6, [0.9316, 0.5086, 0.7552]), (0.3, 1.0, [0.8757, 0.6522, 0.8309]), (0.6, 2.0, [0.8309, 0.8222, 0.9337]), (0.9, 0.6, [0.2996, 0.6851, 0.7709]), (0.99, 3.5, [0.6251, 0.9285, 0.9939])] {
+            let got = ref_stand(cover, shape);
+            for k in 0..3 {
+                assert!((got[k] - want[k]).abs() < 3e-3, "cover {cover} shape {shape} [{k}]: {} for {}", got[k], want[k]);
+            }
+        }
+        let t = ref_table();
+        let mut worst = 0f32;
+        for k in 0..2000u32 {
+            let (cover, shape) = (0.005 + 0.99 * ((k * 7919) % 2000) as f32 / 2000.0, 2f32.powf(-3.0 + 5.0 * k as f32 / 2000.0));
+            let (x, y) = ((1.0 - cover).sqrt() * (REF_COVERS - 1) as f32, (shape.log2() + 3.5) / 6.0 * (REF_SHAPES - 1) as f32);
+            let (i, j) = (x as usize, y as usize);
+            let (u, v) = (x - i as f32, y - j as f32);
+            let at = |i: usize, j: usize, c: usize| t[i * REF_SHAPES + j][c];
+            let want = ref_stand(cover, shape);
+            for c in 0..3 {
+                let got = (at(i, j, c) * (1.0 - u) + at(i + 1, j, c) * u) * (1.0 - v) + (at(i, j + 1, c) * (1.0 - u) + at(i + 1, j + 1, c) * u) * v;
+                worst = worst.max((got - want[c]).abs());
+            }
+        }
+        assert!(worst < 8e-3, "table error {worst}");
     }
 
     #[test]

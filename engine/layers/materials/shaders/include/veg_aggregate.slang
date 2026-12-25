@@ -88,6 +88,97 @@ VegView veg_view(float cover, float3 form, float3 v, float3 l, float3 n, float3 
         float span = min(pow(5.0 / max(tau, 1e-3), 2.0 / 3.0), 2.0);
         float cd = 0.5 * s / sqrt(0.25 * s * s + 0.75);
         float sd = sqrt(1.0 - cd * cd);
+        // The face is symmetric across: a point's height, and all that hangs on it, is the same at +w and
+        // -w, so the 12 points need 8 evaluations (per row: the middle one, halved, and the outer pair).
+        const float4 gu = float4(-0.8611363, -0.33998104, 0.33998104, 0.8611363);
+        const float4 wu = float4(0.34785485, 0.65214515, 0.65214515, 0.34785485);
+        float seen = 0.0, dir = 0.0, tr = 0.0, lit = 0.0, sky = 0.0;
+        for (int k = 0; k < 8; k++)
+        {
+            float u = 1.0 - span * 0.5 * (1.0 - gu[k / 2]);
+            float hw = sqrt(max(1.0 - u * u, 0.0));
+            float w = hw * ((k & 1) == 0 ? 0.0 : 0.7745967);
+            float3 m = e1 * u + v2 * sqrt(max(1.0 - u * u - w * w, 0.0));
+            float3 mw = e2 * w;
+            float z = clamp(dot(m, n2), -1.0, 1.0);
+            float av = veg_blockers(z, cv, sv), al = veg_blockers(z, cl, sl);
+            float disc = max(1.0 - z * z, 0.0);
+            float common = min(min(disc, av), al);
+            float x = min(0.25 * shift * (1.0 - z), 1.0);
+            float share = 1.0 - (2.0 / VEG_PI) * (asin(x) + x * sqrt(max(1.0 - x * x, 0.0)));
+            float pv = exp(-la * av) * wu[k / 2] * ((k & 1) == 0 ? 0.4444444 : 0.5555556) * hw;
+            float pj = pv * exp(-la * max(al - common - (min(av, al) - common) * share, 0.0));
+            float3 na = veg_squash(m + mw, up, s), nb = veg_squash(m - mw, up, s);
+            float2 c = float2(dot(na, l), dot(nb, l));
+            seen += 2.0 * pv;
+            if (sunny)
+            {
+                dir += pj * (max(c.x, 0.0) + max(c.y, 0.0));
+                tr += pj * (max(-c.x, 0.0) + max(-c.y, 0.0));
+                lit += pj * ((c.x > 0.0 ? 1.0 : 0.0) + (c.y > 0.0 ? 1.0 : 0.0));
+            }
+            sky += pv * 0.5 * (2.0 + dot(na, n) + dot(nb, n)) * exp(-la * max(veg_blockers(z, cd, sd) - disc, 0.0));
+        }
+        float q = (1.0 - o.gv) / max(seen, 1e-12);
+        o.kc_dir = dir * q;
+        o.kc_tr = tr * q;
+        o.crown_lit = lit * q;
+        o.kc_sky = sky * q;
+        o.kc_fill = 1.0 - o.gv - o.kc_sky;
+        float vz = saturate(dot(v, up));
+        float tall = sqrt(vz * vz + (1.0 - vz * vz) / (s * s));
+        o.area = form.x * form.x * VEG_PI * 1.05 * sqrt(tall) / (1.0 + 2.0 * tau);
+    }
+    return o;
+}
+
+// A/B only (STW_SHRUBS_COST bit 4).
+VegView veg_view_old(float cover, float3 form, float3 v, float3 l, float3 n, float3 up)
+{
+    VegView o;
+    float nl = dot(l, n);
+    o.gv = 1.0;
+    o.kg = nl > 0.0 ? 1.0 : 0.0;
+    o.dg = 1.0;
+    o.crown_lit = 0.0;
+    o.kc_dir = 0.0;
+    o.kc_tr = 0.0;
+    o.kc_sky = 0.0;
+    o.kc_fill = 0.0;
+    o.area = form.x * form.x;
+    if (cover > 1e-4)
+    {
+        float s = form.x / form.y;
+        float3 v2 = veg_squash(v, up, s), l2 = veg_squash(l, up, s), n2 = veg_squash(n, up, 1.0 / s);
+        float la = -log(1.0 - min(cover, 0.999)) * max(dot(n2, up), 0.05) / max(dot(n, up), 0.2);
+        float cl0 = dot(l2, n2);
+        float cv = max(dot(v2, n2), 0.03), cl = max(cl0, 0.03);
+        float sv = sqrt(max(1.0 - cv * cv, 0.0)), sl = sqrt(max(1.0 - cl * cl, 0.0));
+        bool sunny = cl0 > 0.0 && nl > 0.0;
+        // ground
+        float tau = la / cv;
+        o.gv = exp(-tau);
+        float shift = length((v2 - n2 * cv) / cv - (l2 - n2 * cl0) / cl);
+        float secs = 1.0 / cv + 1.0 / cl;
+        float tts = dot(cross(v2, l2), n2) / (cv * cl);
+        float ct = min(form.z / form.y * max(dot(n2, up), 0.05) * sqrt(shift * shift + tts * tts) / secs, 1.0);
+        float t = acos(ct);
+        float ov = (t - sin(t) * ct) * secs / VEG_PI;
+        o.kg = sunny ? min(exp(-la * (secs - ov)), o.gv) : 0.0;
+        float dg = 0.0;
+        const float3 mu3 = float3(0.8873, 0.5, 0.1127), wm3 = float3(0.493, 0.444, 0.063);
+        for (int i = 0; i < 3; i++)
+        {
+            float c = mu3[i] * s / sqrt(mu3[i] * mu3[i] * s * s + 1.0 - mu3[i] * mu3[i]);
+            dg += wm3[i] * exp(-la / c);
+        }
+        o.dg = pow(max(dg, 1e-20), 0.95 - 0.3 * saturate((s - 0.33) / 0.42));
+        // crowns: 4 x 3 points over the disc of one crown as the eye sees it
+        float3 e1 = sv > 1e-3 ? normalize(n2 - v2 * dot(v2, n2)) : normalize(cross(n2, abs(n2.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0)));
+        float3 e2 = cross(v2, e1);
+        float span = min(pow(5.0 / max(tau, 1e-3), 2.0 / 3.0), 2.0);
+        float cd = 0.5 * s / sqrt(0.25 * s * s + 0.75);
+        float sd = sqrt(1.0 - cd * cd);
         const float4 gu = float4(-0.8611363, -0.33998104, 0.33998104, 0.8611363);
         const float4 wu = float4(0.34785485, 0.65214515, 0.65214515, 0.34785485);
         const float3 gw = float3(-0.7745967, 0.0, 0.7745967);

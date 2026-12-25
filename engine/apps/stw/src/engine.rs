@@ -1213,13 +1213,23 @@ impl Engine {
         } else {
             None
         };
-        // Shrubs (shrubs-0002): after geology, before the stand; the resolve mixes
-        // `shrubs.surface` over the rest before the stand's.
+        let mut forest = if let Some(field) = forest_field.clone() {
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
+            if near_conifers.is_some() {
+                s.placement = near_conifers.clone();
+            }
+            graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
+            Some(s)
+        } else {
+            None
+        };
+        // Shrubs (shrubs-0002): after geology and the stand (whose mapped trees hide
+        // shrubs); the resolve mixes `shrubs.surface` over the rest before the stand's.
         let shrubs = if d.shrubs {
-            let field = forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
+            let field = forest_field.map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
             match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
                 (Ok(field), Ok(cover)) => {
-                    let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members), grass.is_some());
+                    let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members), grass.is_some(), forest.is_some());
                     graph.set_timing_group(stw_shrubs::PASS_NAME, "shrubs");
                     Some(s)
                 }
@@ -1231,19 +1241,9 @@ impl Engine {
         } else {
             None
         };
-        let forest = if let Some(field) = forest_field {
-            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
-            if near_conifers.is_some() {
-                s.placement = near_conifers.clone();
-            }
-            graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
-            if shrubs.is_some() {
-                s.leave_to(gpu, &stw_shrubs::draws_canopy);
-            }
-            Some(s)
-        } else {
-            None
-        };
+        if let Some(s) = forest.as_mut().filter(|_| shrubs.is_some()) {
+            s.leave_to(gpu, &stw_shrubs::draws_canopy);
+        }
         let runoff_map = crate::runoff::Runoff::texture(gpu);
         let alpine = crate::alpine::Alpine::new(gpu, terrain.clone(), level);
         let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
