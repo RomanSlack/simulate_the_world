@@ -11,7 +11,15 @@ use stw_terrain::Terrain;
 use stw_water_lakes::Region;
 
 use crate::mesh::VARIANTS;
-use crate::species::{NUM_HABITATS, SPECIES, bloom, elevation, habitat};
+use crate::species::{Habitat, NUM_HABITATS, SPECIES, Species, bloom, elevation, habitat};
+
+/// A species' weight on ground with these habitat shares. Without groves (`clones::groves_on`)
+/// aspen ground is an open slope: only what also grows in open meadow stands there, not the floor
+/// of a shady grove.
+fn weight(s: &Species, share: &[f32; NUM_HABITATS], groves: bool) -> f32 {
+    let (aspen, meadow) = (Habitat::Aspen as usize, Habitat::Meadow as usize);
+    (0..NUM_HABITATS).map(|h| share[h] * if h == aspen && !groves { s.habitat[aspen].min(s.habitat[meadow]) } else { s.habitat[h] }).sum()
+}
 
 /// Bloom window: texels per side and finest-unit shift (35 m texels, about 9 km across).
 pub const WINDOW: u32 = 256;
@@ -82,6 +90,7 @@ pub struct Window {
 
 pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj): (u8, i64, i64)) -> Window {
     let hab: Vec<Option<usize>> = stw_ecology::communities().iter().map(|c| habitat(&c.name).map(|h| h as usize)).collect();
+    let groves = stw_ecology::clones::groves_on();
     let n = (WINDOW * WINDOW) as usize;
     let rows: Vec<[u8; 4 * WINDOW_LAYERS]> = (0..n)
         .into_par_iter()
@@ -101,7 +110,7 @@ pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj
             if share.iter().any(|&s| s > 0.0) {
                 let h = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 18).0.round() as f32;
                 for (s, o) in SPECIES.iter().zip(&mut out) {
-                    let w: f32 = share.iter().zip(&s.habitat).map(|(a, b)| a * b).sum();
+                    let w = weight(s, &share, groves);
                     *o = (255.0 * w * elevation(s, h) * bloom(s, doy, h)).round().min(255.0) as u8;
                 }
             }
@@ -272,6 +281,17 @@ mod tests {
         assert!(a.len() > 1000, "only {} plants", a.len());
         for (di, dj) in [(3, 0), (0, 5), (11, 7)] {
             assert!(a == set(di, dj), "anchor {di}, {dj} cells away changes the plants");
+        }
+    }
+
+    #[test]
+    fn no_grove_floor_on_open_slopes() {
+        let mut aspen = [0.0; NUM_HABITATS];
+        aspen[Habitat::Aspen as usize] = 1.0;
+        for code in ["THFE", "MECI3"] {
+            let s = &SPECIES[crate::species::index(code)];
+            assert_eq!(weight(s, &aspen, true), 1.0);
+            assert!(weight(s, &aspen, false) <= 0.1, "{code} carpets a slope without trees");
         }
     }
 
