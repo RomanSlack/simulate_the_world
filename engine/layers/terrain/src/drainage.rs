@@ -257,6 +257,16 @@ impl Drainage {
 mod tests {
     use super::*;
 
+    /// Terrain draws its pages in the space every other reader takes them in. Converted here alone (or
+    /// with the rock, while the far stand still pins crowns to the cell's hue) green slopes turn brown:
+    /// bands 0.060, 0.080, 0.040 become 0.069, 0.070, 0.040, and 8.6 % of vv009's right slope was redder
+    /// than green (base 1.5 %, photo 0.1 %; ADR 0104, 2026-12-25).
+    #[test]
+    fn the_ground_is_drawn_in_the_colour_of_its_page() {
+        let s = include_str!("../shaders/terrain.slang");
+        assert!(s.contains("albedo = lerp(albedo, a.rgb, a.a);") && !s.contains("bands_to_rgb"));
+    }
+
     #[test]
     fn a_tilted_valley_gathers_all_its_water() {
         // V valley along x, falling toward x = 0

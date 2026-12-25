@@ -781,10 +781,9 @@ float4 fs_color(VsOut i, float3 n, out float4 land, out float4 drain)
         float4 a = albedo_atlas.SampleLevel(albedo_sampler, i.auv.xy * inv, 0.0);
         if (i.ahave.y > 0.5)
             a = lerp(a, albedo_atlas.SampleLevel(albedo_sampler, i.auv.zw * inv, 0.0), saturate(i.morph));
-        float3 rho = bands_to_rgb(a.rgb);
         if (du.cam_units.w != 0 && du.tint.x < 0.5)
         {
-            land = float4(sqrt(rho), a.a);
+            land = float4(sqrt(a.rgb), a.a);
             float2 e = 0.5 - abs(i.duv - 0.5);
             float in_window = smoothstep(0.0, 0.1, min(e.x, e.y));
             float2 uv = i.duv * float2(1.0, 0.5); // the upper square; the hillside mask lies below it
@@ -792,7 +791,7 @@ float4 fs_color(VsOut i, float3 n, out float4 land, out float4 drain)
             // banks and ditches on the valley floor are steep too, but no mountain slope
             land.a *= lerp(1.0, drainage.SampleLevel(albedo_sampler, uv + float2(0.0, 0.5), 0.0).r, in_window);
         }
-        albedo = lerp(albedo, rho, a.a);
+        albedo = lerp(albedo, a.rgb, a.a); // as measured, in bands: rock and stand read the same (ADR 0104)
     }
     if (du.tint.x > 0.5)
     {

@@ -20,7 +20,6 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use stw_core_coords::{CameraState, view_proj_rte_f64};
-use stw_materials::bands::bands_to_rgb;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
@@ -194,7 +193,6 @@ impl RockField {
                 if let Some(rgb) = e.get(*name).and_then(|v| v["rgb"].as_array()) {
                     let c: Vec<f32> = rgb.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
                     if c.len() == 3 {
-                        let c = bands_to_rgb([c[0], c[1], c[2]]); // the index holds satellite bands (ADR 0117)
                         end_members[k] = [c[0], c[1], c[2], 1.0];
                     }
                 }
@@ -204,8 +202,6 @@ impl RockField {
         if let Some(rgb) = idx["conifer_canopy_rgb"].as_array() {
             let c: Vec<f32> = rgb.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             if c.len() == 3 {
-                // Still satellite bands: the stand hands this hue to its crowns, and the cell's true
-                // colour (g/r 1.04) holds ground, crowns alone are 1.13 to 1.29 (measured-optics.md).
                 end_members[0] = [c[0], c[1], c[2], 1.0];
             }
         }
@@ -707,9 +703,43 @@ impl Pass for MaterialPass {
     }
 }
 
+/// CPU twin of `rock_unmix`'s rest (shaders/rock_unmix.slang): the ground of a cell of measured albedo
+/// `rho` whose rock share `f` was measured as `seen`.
+pub fn rest_albedo(rho: [f32; 3], seen: [f32; 3], f: f32) -> [f32; 3] {
+    let d: [f32; 3] = std::array::from_fn(|c| (rho[c] - seen[c]) * f / (1.0 - f));
+    let t = (0..3).fold(1.0f32, |t, c| t.min(0.5 * rho[c] / d[c].abs().max(1e-6)));
+    std::array::from_fn(|c| rho[c] + d[c] * t)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Rock and ground of a cell average to its measured colour in every channel, not only in
+    /// brightness: with the ground at the cell's own hue, warm quartzite over green slopes came out
+    /// redder than measured (vv009's right slope, 2026-12-25). Past the bound the ground is never
+    /// redder than the cell, and no channel leaves [0.5, 1.5] x rho.
+    #[test]
+    fn rock_and_ground_average_to_the_measured_colour() {
+        let quartzite = [0.2374, 0.2088, 0.1529];
+        for rho in [[0.060, 0.080, 0.040], [0.075, 0.085, 0.050], [0.110, 0.115, 0.075]] {
+            for f in [0.05, 0.10, 0.15, 0.4, 0.9] {
+                let rest = rest_albedo(rho, quartzite, f);
+                assert!((0..3).all(|c| rest[c] > 0.499 * rho[c] && rest[c] < 1.501 * rho[c]), "{rho:?} {f} {rest:?}");
+                assert!(rest[0] / rest[1] <= rho[0] / rho[1], "{rho:?} {f} {rest:?}");
+                let free = (0..3).all(|c| (quartzite[c] - rho[c]) * f / (1.0 - f) < 0.5 * rho[c]);
+                if free {
+                    let mean: [f32; 3] = std::array::from_fn(|c| f * quartzite[c] + (1.0 - f) * rest[c]);
+                    assert!((0..3).all(|c| (mean[c] / rho[c] - 1.0).abs() < 1e-4), "{rho:?} {f} {mean:?}");
+                }
+            }
+        }
+        // the shader holds the same three lines
+        let s = include_str!("../shaders/rock_unmix.slang");
+        for l in ["float3 d = (rho_p - seen) * (f / (1.0 - f));", "float3 room = 0.5 * rho_p / max(abs(d), 1e-6);", "r.a_rest = rho_p + d * min(1.0, min(room.r, min(room.g, room.b)));"] {
+            assert!(s.contains(l), "{l}");
+        }
+    }
 
     /// A lone soil cell in the rock stand takes its class, also across a page border; a gully two
     /// cells wide keeps its own, and nothing but the class bit changes.

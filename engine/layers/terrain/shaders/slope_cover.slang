@@ -1,12 +1,11 @@
 // Land colour on mountain slopes (ADR 0104): everything that is neither bare rock nor trees.
 //
-// 1. The albedo pages hold satellite band reflectances (red 645, green 555, blue 469 nm). Read as
-//    linear Rec.709 they make vegetation emerald: the bands sample the green peak and the red trough
-//    of chlorophyll, the eye integrates over them. bands_to_rgb (materials, ADR 0117) converts them,
-//    here and nowhere else.
-// 2. slope_cover: the 30 m colour becomes living ground: green forbs, curing grass, low brush and
-//    bare soil, chosen by measured greenness, aspect, and noise averaged along the fall line, so
-//    chutes, rills and scars run downhill. Its mean stays the measured colour.
+// The albedo pages hold satellite band reflectances (red 645, green 555, blue 469 nm), and terrain, rock,
+// stand and shrubs all read them as they are (ADR 0117 waits; ADR 0104 says why). Only the brightness
+// test for closed cover converts.
+// slope_cover: the 30 m colour becomes living ground: green forbs, curing grass, low brush and bare
+// soil, chosen by measured greenness, aspect, and noise averaged along the fall line, so chutes, rills
+// and scars run downhill. Its mean stays the measured colour.
 // Planet-fixed: noise on the ECEF lattice (2^-8 m units), each octave gone before 2 px (ADR 0010).
 
 #include "procgen.slang"
@@ -57,7 +56,7 @@ float4 crown_noise(float3 rel, int3 cu, float3 cs, uint w, float foot, out float
     return float4(1.55 * (abs(s.x) - 0.80 * keep), 1.55 * side * s.yzw);
 }
 
-// rho: the measured colour (bands_to_rgb of the page). n: shading normal, up: ellipsoid up, sun: to the
+// rho: the measured colour (the page, in bands). n: shading normal, up: ellipsoid up, sun: to the
 // sun, foot: metres per pixel along the ground's worse axis.
 // dr: drainage window texel (log2 area / 16, relief 0.5 + m / 80, downhill east and north), neutral
 // where there is no window.
@@ -88,8 +87,7 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
         vein = fall_noise(rel, cu, cs, down, 15u, 3, 128.0, foot, kl);
 
     // Moisture: measured greenness, less on south and west faces, more in the wet lines.
-    float3 band = rgb_to_bands(rho);
-    float green = (band.g - band.r) / max(band.g + band.r, 1e-3);
+    float green = (rho.g - rho.r) / max(rho.g + rho.r, 1e-3);
     float aspect = dot(n, -0.80 * north - 0.60 * east) / max(sn, 0.2) * smoothstep(0.1, 0.45, sn);
     float line_ = 0.55 * chute.x + 0.45 * rill.x;
     float m0 = 0.64 + 1.5 * (green - 0.06) - 0.16 * aspect;
@@ -108,7 +106,7 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     // Closed cover (forest and brush measure dark, open grass and soil bright): no soil and no dry
     // grass shows. The far stand reads its trees from this pixel's colour, a bright streak is a hole.
     float3 Yw = float3(0.2126, 0.7152, 0.0722);
-    float closed = 1.0 - smoothstep(0.055, 0.090, dot(rho, Yw));
+    float closed = 1.0 - smoothstep(0.055, 0.090, dot(bands_to_rgb(rho), Yw));
     cured *= 1.0 - closed;
     soil *= 1.0 - closed;
     brush = lerp(brush, 1.0, closed);
