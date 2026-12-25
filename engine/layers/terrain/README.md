@@ -450,7 +450,8 @@ Pages are data, so they are not in git. Build them from the v4 survey pages, abo
 top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` when it exists:
 
     NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
-        $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
+        $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1 \
+        --rock-field $STW_DATA/derived/geology/rock/v21q/R18.pages
 
 Check with `sha256sum -c` against `tools/rock1.sha256` in the page directory. A build on another
 machine may differ, because joints pass through floating-point noise. `--preview --window face` writes grey CPU stills in about a minute, for exploring.
@@ -460,4 +461,36 @@ instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, sha
 indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
-cracks still land on steep soil, and there is no talus at the foot of the walls.
+cracks still land on steep soil, and there is no talus at the foot of the walls. (State of set g1.)
+
+**Set r4 (2026-12-25)** replaces g1; `tools/rock1.sha256` names it. g1 comes only from the generator
+at commit f7794cd5. New in r4, all defaults except `--rock-field`, which must be passed:
+
+- Quiet slabs lose 80 % of the survey's folds of up to 2.5 m and are cut by thin sheets along the
+  joints. The folds were what made the great slab of Olympus look like cloth.
+- Clefts vary in spacing, width and force from course to course and end on cross ledges.
+- Talus: walls shed rock that runs out at 35 degrees. Fans deeper than 0.5 m cover 93 ha on Olympus
+  (deepest 20 m) and 17 ha on Lone Peak.
+- `tools/wasatch_rock_field.py SURVEY PAGES ROCK_FIELD OUT` ranks the bare-rock masks again on the new
+  ground, so soil and trees do not lie across new walls. The measured rock share of a cell stays,
+  except under fans. Install it with the pages (`STW_GEOLOGY_ROCK`).
+
+Blind reviews against g1 on the merged branch (L40S, 400 warm frames): new at vv014 (modest), Twin Peaks
+(small margin) and olympus-air (fair). vv001 and vv009 look the same. Shared edges agree within
+11.9 mm, parents within 5.4 mm.
+
+The albedo was not rebuilt: on rock, v5-june follows the overpass light with an exponent of only
+0.07 to 0.21 (0.41 to 0.50 before its topographic correction), and `--no-albedo` leaves the rock at
+vv014 looking the same. Light painted into the colour is not what hides the shape.
+
+Who draws what: pages own forms of 16 m and up, sheets and fans; the rock material owns relief of 8 m
+and under. The pages still hold blocks of 8 m and chips of 4.5 and 2 m, to be dropped when the
+material's blocks land.
+
+Still wrong: a stepped skyline at the right end of the slab where the photo has a calm curve; the two
+long clefts left of the slab break off too early; some ledge edges show short parallel teeth from the
+air; fans are smooth, without blocks (`boulders`). Spacing does not yet vary by rock type.
+
+Install with orbit's pages in one command (SRC holds v6 and its albedo sets, ROCK1 holds r4 with
+`rock-field/`): `layers/terrain/tools/install_v6.sh SRC $STW_DATA/derived/terrain ROCK1`. It prints the
+two variables that switch the set on.

@@ -55,3 +55,12 @@ v6["levels"] += [l for l in rock["levels"] if l["level"] not in have]
 json.dump(v6, open(sys.argv[3], "w"), indent=1)
 P
 finish "$part" "$to"
+
+# The bare-rock field fitted to those cliffs (wasatch_rock_field.py), if ROCK1 brings one.
+[ -d "$ROCK/rock-field" ] || exit 0
+to=$T/../geology/rock/v21q-rock1; [ ! -e "$to" ] || { echo "$to exists, left alone"; exit 0; }
+part=$to.part; mkdir "$part"
+cp "$ROCK/rock-field"/* "$part/"
+(cd "$part" && sha256sum --quiet -c "$HERE/rock1-field.sha256")
+finish "$part" "$to"
+echo "Use both: STW_TERRAIN_PAGES=$T/v6-rock1 STW_GEOLOGY_ROCK=$(realpath "$to")"

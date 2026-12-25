@@ -24,12 +24,16 @@ Peak. Lidar stays the base. Ground that is gentle and smooth in the survey is no
    stands if its centre is deep enough under the hill. The surface is the first standing
    block met from above, so faces are planar and tops are ledges. Smaller blocks have fallen
    from it. Shattered and sound zones alternate, and faces that are quiet in the survey stay slabs.
-4. **Options, off by default.** `--ledges` puts benches along the gently dipping joint.
-   `--rock-field` allows cliffs only where geology measured bare rock. Together they won
-   narrowly at Twin Peaks and lost narrowly at vv014.
-5. **Levels.** New L24 pages (0.5 m cells) hold the result where rock changed. Coarser levels
+4. **Slabs.** Quiet faces that geology measured as bare rock count as bedrock too (`--rock-field`).
+   They lose 80 % of the survey's shallow folds (up to 2.5 m) and shed thin sheets, 2.6 m thick, along
+   the joints. Clefts end on cross ledges about 120 m apart, except a few great ones.
+   `--ledges` stays an option, off by default.
+5. **Talus.** Steep walls shed loose rock that runs down to the angle of repose (35 degrees), so
+   chutes fill and spill as fans. The bare-rock field is ranked again on the new ground
+   (`wasatch_rock_field.py`) so rock colour, soil and plants follow it; fans count as bare rock.
+6. **Levels.** New L24 pages (0.5 m cells) hold the result where rock changed. Coarser levels
    get the mean of the change.
-6. **Selection.** `v4` stays the default until a human accepts this ADR; `STW_TERRAIN_PAGES` selects `rock1`.
+7. **Selection.** `v4` stays the default until a human accepts this ADR; `STW_TERRAIN_PAGES` selects `rock1`.
    The app prints which. `layers/terrain/tools/rock1.sha256` names the one build that every machine should hold.
 
 ## Alternatives considered
@@ -42,8 +46,8 @@ Peak. Lidar stays the base. Ground that is gentle and smooth in the survey is no
 
 ## Consequences
 
-- The cliffs are plausible, not measured. The rms change on the Olympus window is 1.8 m, and
-  single points move by up to 57 m (Twin Peaks).
+- The cliffs are plausible, not measured. The rms change is 2.0 to 2.6 m, and
+  single points move by up to 65 m (Twin Peaks).
 - A height field cannot hold overhangs, and walls are at most 6:1.
 - Blocks are chosen by integer hashing, but joint positions go through floating-point noise.
   Pages are built once and shipped as data, so machines agree only if they use the same build.
