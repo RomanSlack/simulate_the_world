@@ -54,6 +54,7 @@ struct ShrubFrame {
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
     shelter: [[f32; 4]; 18],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// Per-frame inputs (the app's per-frame state, as the stand's).
@@ -61,11 +62,13 @@ struct ShrubFrame {
 pub struct ShrubFrameInput {
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
-    /// Filtered wind response (east and north m/s, proposed ADR 0074).
-    pub wind_response: [f32; 2],
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
     /// Local terrain speed grid (ADR 0075).
     pub shelter: [[f32; 4]; 18],
     pub snow_depth_m: f32,
+    /// `shrubs.near` draws the crowns close to the camera.
+    pub near_leaves: bool,
     pub camera_ecef: DVec3,
     /// Camera-relative clip to position (the resolve's matrix).
     pub inv_view_proj: Mat4,
@@ -185,7 +188,7 @@ impl Shrubs {
         let mut u = ShrubFrame::zeroed();
         u.plant_snow = f.plant_snow;
         u.shelter = f.shelter;
-        u.rock[2..4].copy_from_slice(&f.wind_response);
+        u.wind_field = f.wind_field;
         u.rock[1] = f.snow_depth_m;
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
@@ -200,7 +203,7 @@ impl Shrubs {
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
         u.grid = self.grid;
         // z: the canopy's directional term on (`STW_SHRUBS_DIR=0` off, A/B)
-        u.grid2 = [self.grid_nj, self.debug, (std::env::var("STW_SHRUBS_DIR").as_deref() != Ok("0")) as u32, 0];
+        u.grid2 = [self.grid_nj, self.debug, (std::env::var("STW_SHRUBS_DIR").as_deref() != Ok("0")) as u32, f.near_leaves as u32];
         let px = std::env::var("STW_SHRUBS_CROWN_PX").ok().and_then(|v| {
             let x: Vec<f32> = v.split(',').filter_map(|t| t.parse().ok()).collect();
             (x.len() == 2).then(|| [x[0], x[1]])
