@@ -44,10 +44,15 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
 - `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
 - `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
 - `conifer-b-02-sub-pixel-crowns.jpg`: live engine, L40S. Owner telephoto (top) and vv001 (bottom): crowns under a pixel count by the share they cover, gather in 120 m draws and use measured needles. Left top is the same shading with crowns from 0.7 px. The black marks on the far ridge are a fault of the merged swarm branch, there without the forest too.
+- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
+- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
+- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
@@ -59,3 +64,7 @@
 - `wind-05-lake-gusts.jpg`: live engine, Great Salt Lake from 60 m, before and after the lake reads the shared gusts. Blind critic: new, small margin.
 - `aspen-03-far-groves.jpg`: live engine, before and after. Aspen groves afar at the trees' true size: no flat plates, no white stilts, no trees on bare rock, gold that sits in the ridge's shade.
 - `aspen-04-grove-poses.jpg`: live engine, the grove from inside, from its edge and from 3 km, in June and late September.
+- `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
+- `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
+- `grass-11-seedheads.jpg`: live engine, eye 0.9 m, pitch -50, 45 degree lens. Seed heads before and after spikelets, awns and nodding by species.
+- `grass-12-vv009.jpg`: live engine, vv009 photo pose with clouds and `--grass`, before and after the new heads and the thinning of stalks in front of a long lens.
