@@ -375,3 +375,12 @@ gave 372. Combining arrival blending and separate outgoing visibility
 gave five in 96, with local shadows enabled. See ADR 0059 and the
 ridge replay under layers/weather/front. This covers the first four
 seconds from a single observer. Reset and long flight tests remain.
+
+### 2026-12-25. One cloud shadow, held by tests (hold-cloudlight)
+
+`tests/cloud_light.rs` holds ADR 0037 and ADR 0011; `clouds/tests/sun_transmittance.rs` holds the map itself. The cloud map has one lookup, `shaders/sun_vis.slang` (`vcloud`, rows from `CloudMapping::rows`). Everything else takes the cloud through `light.sun_vis`:
+
+- The resolve (`app.slang`: `own_sun`, `blade_sun`) for terrain, rock, stones, blocks, litter, runoff and snow, and for the surfaces that hand it their sun share: grass, flowers, micro-plant, broadleaves, near shrubs, conifer shoots.
+- Their own read: stand (2), shrubs, lakes, rivers, falls (2), wetland (2), snow's crystal glints.
+
+A new shader that uses the sun's strength fails the test until it is listed with the way it takes the shadow. Known gaps, by reading: falling water clear of its cliff ignores the cloud, snow glints take the shadow twice (both are ignored tests), mountains in a lake's mirror map and the haze have no cloud shadow, and water does not read the tree or block sun maps.
