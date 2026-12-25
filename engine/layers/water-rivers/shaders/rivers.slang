@@ -51,6 +51,7 @@ struct RiverPassFrame
 [[vk::binding(4, 0)]] Texture2D<float4> wake_map;
 [[vk::binding(6, 0)]] Texture2D<float4> free_map;
 [[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
+[[vk::binding(8, 0)]] Texture2D<float> ground_depth; // terrain and stones, no plants
 
 [[vk::binding(7, 0)]] StructuredBuffer<float4> river_plumes;
 
@@ -136,18 +137,22 @@ float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, f
         float2 f = bedform_foam(b, b.x) * edge * max(lane, 0.0);
         near = 1.0 - (1.0 - min(f.x, 0.92)) * (1.0 - min(f.y, 0.92));
     }
-    float p = saturate(lerp(far, near, keep) * gate);
+    // 0.75: a third to half of a rapid stays clear water (photos of Wasatch creeks, by eye).
+    float p = saturate(0.75 * lerp(far, near, keep) * gate);
     p += (1.0 - p) * churn;
     if (p < 0.002)
         return 0.0;
-    float4 k = float4(saturate((float2(0.45, 0.18) / max(foot, 1e-3) - 2.0) * 0.5), grain_keep);
+    // Strands along the flow (0.5 s x 22 cm and 0.0625 s x 5 cm), torn by the 18, 5 and 2 cm eddies.
+    float3 k = saturate((float3(0.22, 0.05, 0.18) / max(foot, 1e-3) - 2.0) * 0.5);
     float2 sc = float2(s.transit_s - t, s.across_m) + drift;
-    float3 c = k.x > 0.0 ? k.x * gnoise(sc / float2(0.5, 0.45), 61u, 4095) : 0.0;
+    float3 c = k.x > 0.0 ? k.x * gnoise(sc / float2(0.5, 0.22), 61u, 4095) : 0.0;
+    float strand = k.y > 0.0 ? k.y * gnoise((sc + 0.02 * float2(-c.z, c.y)) / float2(0.0625, 0.05), 62u, 32767).x : 0.0;
     froth = 0.13 * c.yz;
-    const float4 a = float4(0.55, 0.42, 0.52, 0.50); // squares sum to 1; bubbles carry the edges
-    float n = dot(a, float4(c.x, eddy18, grain)) / GNOISE_SD;
-    float lost = dot(a * a, 1.0 - k * k);
-    float cover = probit_cover(n, p, 0.12, lost);
+    const float3 a = float3(0.55, 0.50, 0.25); // with b: squares sum to 1
+    const float2 b2 = float2(0.45, 0.42);
+    float n = (dot(a, float3(c.x, strand, eddy18)) + dot(b2, grain)) / GNOISE_SD;
+    float lost = dot(a * a, 1.0 - k * k) + dot(b2 * b2, 1.0 - grain_keep * grain_keep);
+    float cover = probit_cover(n, p, 0.2, lost);
     return float2(cover, lerp(cover, foam_weight(p), lost));
 }
 
@@ -329,6 +334,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float coreWidth = 1. - smoothstep(.54, .97, abs(s.across_m) / max(.1, s.half_width));
     tol += cascade * coreWidth * min(1.35, .72 * s.half_width * s.grade);
     bool stone = pf.cam_h.y > 0.5 && stone_material.Load(int3(px, 0)).a > 0.0;
+    // Leaves, stems and trunks stand in the water like stones: no film above the waterline.
+    // The tolerance above is for ground only (reversed z: nearer is larger).
+    stone = stone || depth_tex.Load(int3(px, 0)) > ground_depth.Load(int3(px, 0));
     float4 wake = 0.0;
     float stones = 0.0;
     float2 uj = (q - pf.obstacles.xy) * pf.obstacles.z;
@@ -520,7 +528,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     resolved += 0.0020 * ripple * ripple * fizz_keep * fizz_keep;
     // Two causes of foam: the jump at the toe of a lip (bedform.slang), and the placed stones,
     // whose bows and wakes gather it and leave clearer tongues between (by eye, UNVERIFIED).
-    float gate = lerp(1.0, .45 + 1.3 * saturate(wake.x + wake.z), stones);
+    float gate = lerp(1.0, .25 + 1.6 * saturate(wake.x + wake.z), stones);
     float2 ww = river_foam(bf, s, t, min(fp.major, face_foot), drift, churn, gate, smallPacket, float2(bubbles.x, fizz.x), float2(grain_fade * fineKeep, fizz_keep), froth);
     // Lumpy relief: 18 cm heaps, 5 cm and 2 cm bubble clusters.
     float2 lumps = 0.42 * smallWave + 0.40 * bubbles.yz + 0.30 * fizz.yz;
