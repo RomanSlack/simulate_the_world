@@ -1144,7 +1144,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         float2 air = f == 0u ? felt.xy : felt.zw;
         float speed = length(air);
         float beat = wind_beat(fr.wind_field, f, 1.6 + 1.5*r5, r3).x;
-        gusts[f] = (ea * air.x + no * air.y) * (.69 / (7. + speed) * (1. + .17*beat));
+        gusts[f] = (ea * air.x + no * air.y) * (.69 / (7. + speed) * (1. + min(.03*speed, .3)*beat));
     }
     float give = (culm ? 1.3 : 0.8) * (1.0 - .7 * held);
     if (forest) give *= twig ? .0 : .43;
