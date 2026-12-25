@@ -1009,7 +1009,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // Match the explicit woody sprays disappearing over 15 to 36 m.
         stand_keep = 1. - saturate(sb.a - 1.);
         float local = smoothstep(.0, .25, gb.a) * (1. - smoothstep(15., 36., length(p)));
-        shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
+        shrubCover = on_rock1 && rock_m >= 0.5 ? 0. : saturate(sb.a) * (1. - local); // class 1: the soil pockets only
         if (shrubCover > 0.)
         {
             float3 shrub = sb.rgb * mat_over * stand_k + snow_out;

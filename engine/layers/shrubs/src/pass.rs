@@ -108,6 +108,15 @@ pub struct Shrubs {
     /// `STW_SHRUBS_DEBUG`: 1 cell share s, 2 patch membership, 3 canopy share of the pixel,
     /// 4 solved gap reflectance, 5 crown pixels (white) and shadowed gap (red).
     debug: u32,
+    debug_frame: usize,
+}
+
+fn ab(frame: &mut usize) -> f32 {
+    let n = |k: &str| std::env::var(k).map(|v| v.split(',').map(|x| x.parse::<f32>().unwrap()).collect::<Vec<_>>()).unwrap_or_default();
+    let (v, w) = (n("STW_SHRUBS_AB"), n("STW_SHRUBS_WARM"));
+    let i = *frame / w.first().map_or(1, |w| *w as usize);
+    *frame += 1;
+    if v.is_empty() { 31.0 } else { v[i % v.len()] }
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -187,7 +196,7 @@ impl Shrubs {
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug }
+        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug, debug_frame: 0 }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShrubFrameInput) {
@@ -220,7 +229,7 @@ impl Shrubs {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
         u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];
-        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, env("STW_SHRUBS_AB").unwrap_or(15.0)];
+        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, ab(&mut self.debug_frame)];
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;
             u.rock[0] = 1.0;
