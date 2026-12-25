@@ -2,13 +2,13 @@
 
 2026-12-25, scout-rocktone. What the engine should change, in order:
 1. **Quiet slabs lack contrast at 1 to 4 m.** On the big Olympus slab at 3 km the photo has 3.4x our contrast at 1 m, 2.1x at 2 m, 1.4x at 4 m. From 8 m up we match. Do not raise 8 to 32 m: elsewhere we are already up to 35 % too strong there.
-2. **Most of the gap is missing content, not fading.** Close up (fov 8), averaged to the pixel of fov 16, the engine slab has .141 at 2 m; the photo has .189. The fade costs another 21 % on the quiet slab, but only 2 to 6 % on two rougher boxes. Look at `busy` = 0.26 first.
+2. **The quiet slab fades too early.** At one pixel size (1.07 m), 2 m band: photo .15 to .17; our slab drawn close and then averaged .141; drawn at that distance .112. So the 2 to 4 m detail exists close up and is lost by our own fading, while two rougher boxes lose only 2 to 6 %. At 1 m content is missing as well (.089 averaged, photo .14 to .16). Look at `busy` = 0.26 first.
 3. **Add short dark marks, above all sideways ones** (ledge shadows, cross joints, shrubs). Pixels at least 40 % darker than both sides: photo 10 %, ours 2 %. The photo's second direction is horizontal; ours is a second steep one.
 4. **Near rock (20 m) is about right from 0.1 to 1 m** and weak below 6 cm (.09 against .15 on a 5 m photo wall; other wall, other distance).
 5. **Four-block corners do occur in granite:** 23 % of joined corners in the one mapped granite I could read. A rule that forbids them has no support there. For quartzite I found no number.
 
 ## Method and limits
-- Script: `/home/roman/stw-swarm-scratch/scout-rocktone/measure.py` (146 lines), with `gaps.py`, `fade.py`. Logs: `r5/log.txt`, `r5/faces.jsonl` there, and `out5/` on stw-pod5.
+- Script: `/home/roman/stw-swarm-scratch/scout-rocktone/measure.py` (146 lines), with `gaps.py`, `fade.py`, `same.py`. Logs: `r5/log.txt`, `r5/faces.jsonl` there, and `out5/` on stw-pod5.
 - Luminance is sRGB decoded. It still holds the camera's or our tone curve, so compare ratios by scale, not absolute levels. Plants (greenness > .06) and sky are masked. Dark shrubs pass as rock.
 - Contrast by scale: standard deviation of ln luminance in octave bands, named by the width of the feature in metres. Sky noise in the vv014 photo is .014 at 1 m and .009 at 2 m, far below the signal.
 - Metres: solved poses cast onto lidar or the 10 m terrain model. Distances across the view; on the slab, down-dip lengths are about 1.8x longer. Hand scales are marked (h).
@@ -105,4 +105,5 @@
 - `layers/geology/shaders/rockface.slang:262`: `busy` = 0.26 on quiet slabs; line 165 scales step, opening, tilt and tone by it. Line 164 lifts it only close up. At 4 m cells (line 270) that leaves a joint .08 m wide in a .67 m pixel, about a tenth darker.
 - `layers/materials/shaders/include/quartzite.slang:129`: a cell counts fully above 4 pixels, not at all under 2. The 1 m cells (line 272) are therefore off at vv014. Lines 302 and 312 also flatten varnish and crust with distance.
 - Fade test on `live/terrain-b-02-lowsun-fade.jpg`, slab 960,140,1130,330 against the same box 788 px lower, at 1 / 2 / 4 / 8 m: fov 8 .136 .171 .160 .120; averaged 2x2 .089 .141 .144 .111; fov 16 .068 .112 .126 .107. Boxes 700,200,900,400 and 300,250,560,480 lose only 2 to 6 % against the average.
+- Photo at the same 1.07 m pixel (`same.py`): slab .155 .172 .162 .139, slab clean .143 .152 .133 .101. Current engine at vv014, same treatment: .065 .102 .130 .131 and .050 .081 .101 .097. The fade picture has a low sun and another crop of the slab, so the split between fading and content is rough.
 - That `busy` causes the slab's loss is my reading of the code. Test: set it to 0.6 and measure the slab again.
