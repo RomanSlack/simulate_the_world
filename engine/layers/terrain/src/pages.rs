@@ -91,8 +91,10 @@ pub struct PageStore {
 impl PageStore {
     /// `$STW_DATA/derived/terrain/v6` (`tools/wide_build.py`), else `v4`: the 1 m lidar of the Valley View viewshed (29 tiles,
     /// terrain-0018), else `v2` (two lidar tiles, terrain-0004) on machines without v4, with
-    /// a warning that names what is missing or cut short. All carry page borders across cube-face edges (`tools/reborder_pages.py`).
-    /// `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B renders of page builds.
+    /// a warning that names what is missing or cut short. All carry page borders across cube-face
+    /// edges (`tools/reborder_pages.py`). `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B
+    /// renders of page builds such as `v6-rock1`, v6 with rebuilt cliffs (`tools/install_v6.sh`,
+    /// `tools/wasatch_rock.py`; off until ADR 0092 is accepted).
     pub fn default_dir() -> PathBuf {
         if let Some(d) = std::env::var_os("STW_TERRAIN_PAGES") {
             return PathBuf::from(d);
