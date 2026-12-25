@@ -38,7 +38,7 @@ struct RockFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position (m, ECEF axes)
     float4 cam_ecef;        // xyz: camera ECEF (m, f32: only for the cell lookup), w: pixel angle (rad)
-    uint4 dims;             // x, y: size; z: debug (1 = cover is f, no mask)
+    uint4 dims;             // x, y: size; z: debug (1 = cover is f, no mask); w: 1 keeps the ribs bare
     uint4 cam_key;          // camera's finest key in f64: face, i, j, w 1 if valid
     float4 cam_frac;        // fractions of the camera's i, j
     float4 jac_i;           // d i / d position at the camera (key units per metre)
@@ -51,7 +51,7 @@ struct RockFrame
     float4 up0;             // vertical at the anchor (streaks run along it)
     float4 anchor_rel;      // camera - anchor (m, ECEF axes)
     int4 anchor_q;          // anchor in 2^-8 m units
-    uint4 mat_on;           // x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*); w: 1 keeps the ribs bare
+    uint4 mat_on;           // x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*)
     float4 sun;             // sun direction (ECEF)
     float4 sun_w;           // terrain's sun weight, w luminance
     float4 sky_w;           // terrain's sky weight, w luminance
@@ -725,7 +725,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     float m = c.f;
     // ADR 0120: below about 2,280 m scrub closes over the ribs. Only the hard beds stay bare, and
     // the ground between them is the slope's own cover (rest class 0), not more rock.
-    float scrub = F.mat_on.w == 0u ? rib_scrub(x, up, key) : 0.0;
+    float scrub = F.dims.w == 0u ? rib_scrub(x, up, key) : 0.0;
     if (scrub > 0.5) c.lith &= 127u;
     float kept = 1.0 - 0.60 * scrub; // mean share of the rock that stays bare
     if (lok == LEVEL_FINE && F.dims.z == 0u)

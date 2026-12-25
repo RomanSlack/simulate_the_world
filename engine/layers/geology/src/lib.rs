@@ -573,7 +573,7 @@ impl Geology {
         let mut f = RockFrame::zeroed();
         f.inv_view_proj = vp.inverse().as_mat4().to_cols_array_2d();
         f.cam_ecef = [cam.pos.x as f32, cam.pos.y as f32, cam.pos.z as f32, pix as f32];
-        f.dims = [self.shared.width, self.shared.height, self.flat as u32, 0];
+        f.dims = [self.shared.width, self.shared.height, self.flat as u32, ribs_bare() as u32];
         // Near pixels take their key from the camera's f64 key plus the Jacobian times their
         // camera-relative position: the f32 ECEF sum in the shader quantises to about 0.5 m,
         // which drew the rock edges as pixel blocks at 100 to 300 m (2026-12-12).
@@ -610,7 +610,7 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        f.mat_on = [self.material as u32, off, kind, ribs_bare() as u32];
+        f.mat_on = [self.material as u32, off, kind, 0];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
