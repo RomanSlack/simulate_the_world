@@ -3,11 +3,13 @@
 //!
 //! - [`species`]: growth form and optics per species, with sources.
 //! - [`place`]: where trees stand, from ecology's community field (ADR 0012).
+//! - [`crown`]: broadleaf crowns: limbs by space colonisation and one record per leaf.
 //! - [`grow`]: procedural tree archetypes (branch skeleton, bark tubes, leaf cards) and
 //!   their level-of-detail meshes.
 //! - [`pass`]: `trees_broadleaf.draw`, the live raster pass (writes `vis.depth` and
 //!   `trees_broadleaf.surface`, which the material resolve turns into radiance).
 
+pub mod crown;
 pub mod grow;
 pub mod pass;
 pub mod place;
@@ -18,4 +20,4 @@ pub use pass::{ExtTree, ExtraPlaceFn, ExtraTrees, PASS_NAME, SURFACE, SpeciesOpt
 /// ADR 0015 layer id (`procgen-core` layer table).
 pub const LAYER_ID: u16 = 28;
 /// Generator version: bump when the look of a tree changes (never its place).
-pub const GENERATOR_VERSION: u32 = 1;
+pub const GENERATOR_VERSION: u32 = 2;
