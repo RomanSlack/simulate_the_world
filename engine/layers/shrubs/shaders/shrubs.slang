@@ -895,19 +895,25 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         }
                         float3 dsun = -l + shear * ndl;
                         float3 Le;
-                        if (hv.hit > 0.5)
+                        // One sun walk for crowns and the ground between them, before the two part: neighbouring
+                        // pixels then walk together instead of one kind after the other. From a crown: the ray
+                        // through the hit point X (height hh), followed down to the plane so the same walk finds
+                        // the canopy above it. From the ground: is it blocked by a crown?
+                        bool crown = hv.hit > 0.5;
+                        float3 X = crown ? p + (v - shear * dot(v, n)) * hv.t : p;
+                        float hh = crown ? max(dot(X - p, n), 0.0) : 0.0;
+                        bool sunny = crown ? ndl > 0.04 && vis > 0.0 : vis > 0.0 || sagey; // sagebrush takes its cover from this shadow
+                        Hit hs;
+                        hs.hit = 0.0;
+                        hs.t = 0.0;
+                        if (sunny)
+                            hs = crowns_along(lp.p, lp.sub, p, crown ? X + dsun * (hh / max(ndl, 0.04)) : p, dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
+                        if (crown)
                         {
-                            // hit point and its height; the sun ray through it, followed down to the
-                            // plane so the same walk finds the canopy above it. Beer's law over the
-                            // depth inside the canopy: foliage passes and scatters light.
-                            float3 X = p + (v - shear * dot(v, n)) * hv.t;
-                            float hh = max(dot(X - p, n), 0.0);
+                            // Beer's law over the depth inside the canopy: foliage passes and scatters light.
                             float lit = 0.0;
-                            if (ndl > 0.04 && vis > 0.0)
-                            {
-                                Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
+                            if (sunny)
                                 lit = hs.hit > 0.5 ? exp(-0.65 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
-                            }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
                             float3 nc = normalize(hv.nrm - 0.55 * gt);
@@ -936,11 +942,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         }
                         else
                         {
-                            // ground: is the sun ray blocked by a crown?
-                            Hit hs;
-                            hs.hit = 0.0;
-                            if (vis > 0.0 || sagey) // sagebrush takes its cover from this shadow
-                                hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey);
                             float lit = 1.0 - 0.92 * hs.hit;
                             // under the crowns: less sky, and the green light that came through the leaves
                             Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.55 * c_in * occ)) + a_can * F.sun_w.rgb * vis * (0.12 * hs.hit);
