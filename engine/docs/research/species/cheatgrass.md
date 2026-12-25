@@ -3,8 +3,9 @@
 Species agent `sp-cheatgrass`, 2026-12-25. Collector: `col-herbs`.
 
 **measured**: the source gives the value. **derived**: the sum is shown. **estimate**: judgement.
-Reflectance is linear Rec.709. Every linked source was opened, except the ids from
-`measured-optics.md`, which are quoted from that file.
+Reflectance is linear Rec.709. Sources were opened, with three exceptions: ids from
+`measured-optics.md` are quoted from that file, the Bates and Davies text is the author copy (not the DOI
+page), and the Commons photo is our local copy with its manifest.
 
 ## Is cheatgrass in this world? No.
 
@@ -42,10 +43,11 @@ So no cheatgrass form is delivered. The table below is for judging photos.
 | Purple reflectance | not found | | |
 
 **The brief said purple in May and straw by mid June.** The dates above put both one to two weeks
-later on the benches, and the 8 June 2024 photo agrees. Early years and south slopes may be earlier.
+later on the benches. The photo is purple on 8 June 2024 at roughly 1,500 m (height from memory), so not
+straw yet, but a few days ahead of the derived dates. One photo, one year: treat all as +-10 days.
 
 **How to know it in a photo.** On that slope (jpeg made linear, so ratios only) the reddest fifth
-of the vegetation has R/G 1.32 and B/G 0.76; the greenest quarter has R/G 0.88 and B/G 0.63.
+of the vegetation has R/G 1.32 and B/G 0.76; the greenest 29% has R/G 0.88 and B/G 0.63.
 Clean cured grass has R/G 1.47 but B/G 0.50. High B/G with high R/G is the purple stage, not straw.
 Rules for critics:
 
