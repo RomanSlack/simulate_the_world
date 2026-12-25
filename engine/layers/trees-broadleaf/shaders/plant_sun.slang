@@ -3,59 +3,64 @@
 // only within 0.00465 d of the ray: a shadow is sharp at a stem's foot, a gap in a crown 10 m up
 // lays down a round image of the sun 9 cm wide, and a tall tree's edge is soft. Every sample is
 // weighed for the disc at its own blocker's distance, so low and high plants mix correctly.
-// Included by the resolve after its bindings (rp.tree_sun, tree_depth, rp.tree_near, tree_near, rp.tree_far, tree_far) and far_shadow_read.slang.
+// Included by the resolve after its bindings (tree_depth, tree_near, tree_far) and
+// far_shadow_read.slang.
 
 static const float SUN_RADIUS = 0.00465;
 static const float SUN_MAP_DEPTH_M = 1024.0; // src/pass.rs sun_matrix
 static const float SUN_MAP_N = 2048.0;
 
-// q: the receiver in the map's clip space. half_m: the map's half extent. reach: the farthest
-// blocker whose penumbra is resolved (m). bias: blockers count from x (0) to y (1) metres.
-// high: the share hidden by blockers more than a few metres away.
-float disc_hidden(Texture2D<float> map, float3 q, float half_m, float reach, float2 bias, int taps, out float high)
+float sun_map<let Fine : bool>(int2 t)
+{
+    if (Fine)
+        return tree_near.Load(int3(t, 0));
+    return tree_depth.Load(int3(t, 0));
+}
+
+// q: the receiver in the map's clip space. texel (m). bias: blockers count from x (0) to y (1)
+// metres. high: the share hidden by blockers more than a few metres away. Every one of the
+// 2 Half x 2 Half texels around the receiver counts, by its distance from the exact point, so
+// the edge is smooth: the disc's radius ends at Half - 0.5 texels.
+float disc_hidden<let Fine : bool, let Half : int>(float3 q, float texel, float2 bias, out float high)
 {
     high = 0.0;
-    float texel = 2.0 * half_m / SUN_MAP_N;
-    float floor_r = 0.85 * texel;
-    float R = max(SUN_RADIUS * reach, floor_r);
-    float2 uv = (q.xy * float2(0.5, -0.5) + 0.5) * SUN_MAP_N;
-    float2 dir = float2(1.0, 0.0);
+    float2 uv = (q.xy * float2(0.5, -0.5) + 0.5) * SUN_MAP_N - 0.5;
+    int2 base = int2(floor(uv)) - (Half - 1);
     float hidden = 0.0;
-    for (int i = 0; i < taps; i++)
-    {
-        // Rings evenly spaced in radius, one tap each: weight by area.
-        float f = (float(i) + 0.5) / float(taps);
-        float d = (map.Load(int3(int2(floor(uv + dir * (f * R / texel))), 0)) - q.z) * SUN_MAP_DEPTH_M;
-        float r = clamp(SUN_RADIUS * d, floor_r, R);
-        float w = 2.0 * f * R * R / (float(taps) * r * r) * saturate((r / R - f) * float(taps) + 0.5) * smoothstep(bias.x, bias.y, d);
-        hidden += w;
-        high += w * smoothstep(1.5, 5.0, d);
-        dir = float2(dir.x * -0.737369 - dir.y * 0.675490, dir.x * 0.675490 + dir.y * -0.737369); // golden angle
-    }
+    for (int y = 0; y < 2 * Half; y++)
+        for (int x = 0; x < 2 * Half; x++)
+        {
+            int2 t = base + int2(x, y);
+            float d = (sun_map<Fine>(t) - q.z) * SUN_MAP_DEPTH_M;
+            float r = clamp(SUN_RADIUS / texel * d, 0.5, float(Half) - 0.5);
+            float w = saturate(r + 0.5 - length(float2(t) - uv)) / (3.14159 * (r * r + 0.0833)) * smoothstep(bias.x, bias.y, d);
+            hidden += w;
+            high += w * smoothstep(1.5, 5.0, d);
+        }
     high = saturate(high);
-    return saturate(hidden);
+    return saturate(1.03 * hidden);
 }
 
 // p: camera-relative ECEF. on_plant: the receiver is a leaf or wood, whose own shader holds the
 // nearest leaves already.
-float plant_sun(float3 p, bool on_plant, out float high_cover)
+// The matrices come as values: naga rejects a uniform's
+// pointer that lives across these branches.
+float plant_sun(float3 p, float4x4 to_sun, float4x4 to_near, bool on_plant, out float high_cover)
 {
     high_cover = 0.0;
-    if (rp.tree_sun[3][3] == 0.0)
+    if (to_sun[3][3] == 0.0)
         return 1.0;
-    // Crowns 25 m up the vertical are 25 m / sin(elevation) up the ray.
-    float reach = 25.0 / max(dot(rp.sun.xyz, normalize(rp.camera.xyz)), 0.15);
     float hidden = 0.0;
-    float3 q = mul(rp.tree_near, float4(p, 1.0)).xyz;
+    float3 q = mul(to_near, float4(p, 1.0)).xyz;
     float fine = 1.0 - smoothstep(0.80, 0.97, max(abs(q.x), abs(q.y)));
     if (fine > 0.0)
-        hidden = disc_hidden(tree_near, q, 28.0, min(reach, 45.0), on_plant ? float2(0.36, 0.92) : float2(0.008, 0.03), 40, high_cover);
-    q = mul(rp.tree_sun, float4(p, 1.0)).xyz;
+        hidden = disc_hidden<true, 4>(q, 56.0 / SUN_MAP_N, on_plant ? float2(0.36, 0.92) : float2(0.008, 0.03), high_cover);
+    q = mul(to_sun, float4(p, 1.0)).xyz;
     float edge = max(abs(q.x), abs(q.y));
     if (fine < 1.0 && edge < 0.998)
     {
         float high;
-        float h = disc_hidden(tree_depth, q, 256.0, reach, on_plant ? float2(0.36, 0.92) : float2(0.025, 0.13), 12, high);
+        float h = disc_hidden<false, 2>(q, 512.0 / SUN_MAP_N, on_plant ? float2(0.36, 0.92) : float2(0.025, 0.13), high);
         float w = 1.0 - smoothstep(0.84, 0.998, edge);
         hidden = lerp(h * w, hidden, fine);
         high_cover = lerp(high * w, high_cover, fine);
@@ -65,15 +70,15 @@ float plant_sun(float3 p, bool on_plant, out float high_cover)
 
 // Past the 25 cm map: the broadleaves' rings of leaf optical depth. A crown must not shade
 // itself twice (its own leaves store their depth), so on plants only leaves well up the ray count.
-float far_plant_sun(float3 p, bool on_plant)
+// up_sun: sine of the sun's elevation.
+float far_plant_sun(float3 p, float4x4 to_sun, float4x4 to_far, float up_sun, bool on_plant)
 {
-    if (rp.tree_far[3][3] == 0.0)
+    if (to_far[3][3] == 0.0)
         return 1.0;
-    float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
+    float2 m = abs(mul(to_sun, float4(p, 1.0)).xy);
     float far = smoothstep(0.84, 0.998, max(m.x, m.y));
     if (far <= 0.0)
         return 1.0;
-    float s = max(dot(rp.sun.xyz, normalize(rp.camera.xyz)), 0.05);
-    float2 rise = on_plant ? float2(8.0, 16.0) * s : float2(-1.5, 0.5);
-    return lerp(1.0, far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz, rise), far);
+    float2 rise = on_plant ? float2(8.0, 16.0) * max(up_sun, 0.05) : float2(-1.5, 0.5);
+    return lerp(1.0, far_tree_sun(tree_far, substrate_sampler, mul(to_far, float4(p, 1.0)).xyz, rise), far);
 }

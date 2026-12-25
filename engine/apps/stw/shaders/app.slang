@@ -410,7 +410,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
     float incident = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
-    float sunlight = incident * plant_sun(p, tr.a >= 1.0, high_cover) * far_plant_sun(p, tr.a >= 1.0);
+    float4x4 to_sun = rp.tree_sun;
+    float up_sun = dot(rp.sun.xyz, normalize(rp.camera.xyz));
+    float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover)
+                   * far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis

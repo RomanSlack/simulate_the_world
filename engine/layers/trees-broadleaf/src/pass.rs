@@ -68,7 +68,7 @@ const CASTER_LEAF_M: f32 = 0.42;
 /// Half extent (m) of the fine sun map around the camera (ADR 0135): 2.7 cm texels.
 pub const NEAR_HALF_M: f64 = 28.0;
 /// Edge of the leaves in the fine sun map (m).
-const NEAR_CASTER_LEAF_M: f32 = 0.10;
+const NEAR_CASTER_LEAF_M: f32 = 0.06;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
 const LEAF_LEVELS: usize = 14;
 /// 32 bytes each. A tree takes two (wood, leaves), three when it casts a shadow.
@@ -1123,6 +1123,33 @@ impl Pass for TreePass {
                 cur = Some(d.kind);
             }
             e.draw_indexed(r.first..r.first + r.count, r.base_vertex, d.instances.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod sun_map_tests {
+    use super::*;
+
+    /// A point of the planet keeps its place within a texel while the camera moves and turns,
+    /// so shadows do not crawl, and the maps agree with each other.
+    #[test]
+    fn sun_maps_are_fixed_to_the_planet() {
+        let sun = DVec3::new(0.5, -0.6, 0.4).normalize();
+        let cam = DVec3::new(-1_797_713.8, -4_501_689.5, 4_135_255.9);
+        let point = cam + DVec3::new(5.0, 3.0, -2.0);
+        for half in [NEAR_HALF_M, 256.0] {
+            let texel = |cam: DVec3, centre: DVec3| {
+                let q = sun_matrix(cam, centre, sun, half) * (point - cam).extend(1.0);
+                assert!(q.x.abs() < 1.0 && q.y.abs() < 1.0, "{q}");
+                (q.truncate().truncate() * 0.5 * SHADOW_N as f64).to_array().map(|x| x.rem_euclid(1.0))
+            };
+            let a = texel(cam, DVec3::ZERO);
+            let b = texel(cam + DVec3::new(1.234, -0.77, 0.31), DVec3::new(3.0, 9.0, -4.0));
+            for (a, b) in a.into_iter().zip(b) {
+                let d = (a - b).abs();
+                assert!(d.min(1.0 - d) < 1e-4, "{a} {b}");
+            }
         }
     }
 }

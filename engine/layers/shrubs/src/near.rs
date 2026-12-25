@@ -30,13 +30,16 @@ const LEVELS: usize = 8;
 /// Leaves drawn per squared pixel of crown height.
 const LEAVES_PER_PX2: f64 = 0.2;
 const MAX_NEAR: usize = 1 << 15;
-/// Crowns this near the camera also cast into the trees' sun depth map, with this many leaves.
-const CASTER_M: [f32; 2] = [60.0, 45.0];
+/// Every crown drawn here also casts into the trees' sun depth map: within this distance (m)
+/// with stems and this many leaves, beyond it as fewer, larger leaves alone.
+const CASTER_M: f32 = 55.0;
 const CASTER_LEAVES: [f32; 2] = [230.0, 90.0];
-const MAX_CASTERS: usize = 4096;
-/// Leaves of a crown in the trees' fine sun map (ADR 0135), which only covers the ground near
-/// the camera.
+const FAR_CASTER_LEAVES: f32 = 48.0;
+const MAX_CASTERS: usize = 1 << 14;
+/// Leaves of a crown in the trees' fine sun map (ADR 0135) at `FINE_M` (m) from the camera;
+/// beyond, as many as its size on screen needs.
 const FINE_LEAVES: [f32; 2] = [2400.0, 1200.0];
+const FINE_M: f32 = 14.0;
 /// The trees' sun depth map (layers/trees-broadleaf `pass::SUN_DEPTH`).
 pub const TREES_SUN: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
 pub const SUN_PASS: &str = "shrubs.near_sun";
@@ -110,6 +113,11 @@ fn noise_cdf(z: f32) -> f32 {
 }
 fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
+}
+
+/// Draw level holding a crown of this many leaves.
+fn level_of(leaves: f32) -> usize {
+    ((LEAVES as f32 / leaves).log2().floor().max(0.0) as usize).min(LEVELS - 1)
 }
 
 /// Whether the ground may come within `reach` (m) of the camera although the ground straight
@@ -402,31 +410,36 @@ impl NearShrubs {
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|p| p / p.truncate().length());
         let mut levels: Vec<Vec<NearShrub>> = vec![Vec::new(); LEVELS];
-        let mut casters: [[Vec<NearShrub>; 2]; 2] = Default::default();
+        let mut casters: [Vec<NearShrub>; 3] = Default::default();
+        let mut fine: Vec<Vec<NearShrub>> = vec![Vec::new(); LEVELS];
         for (base, s, u) in &st.list {
             let mut s = *s;
             let rel = *base - f.camera_ecef;
-            if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u {
-                let sage = (s.tint[3] > 0.5) as usize;
+            let sage = (s.tint[3] > 0.5) as usize;
+            let gone = *u >= near_fade(sage == 1, rel.length() as f32);
+            if f.sun_proj.is_some() && !gone {
                 let pos_h = [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]];
-                casters[0][sage].push(NearShrub { pos_h, drawn: CASTER_LEAVES[sage].min(s.full), ..s });
+                let close = (rel.length() as f32) < CASTER_M;
+                let (k, leaves) = if close { (sage, CASTER_LEAVES[sage]) } else { (2, FAR_CASTER_LEAVES) };
+                casters[k].push(NearShrub { pos_h, drawn: leaves.min(s.full), ..s });
                 let q = f.sun_fine * rel.extend(1.0);
                 if q.x.abs().max(q.y.abs()) < 1.0 + 0.1 * s.up_r[3].max(s.pos_h[3]) as f64 {
-                    casters[1][sage].push(NearShrub { pos_h, drawn: FINE_LEAVES[sage].min(s.full), ..s });
+                    let near = (FINE_M / rel.length() as f32).min(1.0).powi(2);
+                    let drawn = (FINE_LEAVES[sage] * near).clamp(CASTER_LEAVES[sage], s.full);
+                    fine[level_of(drawn)].push(NearShrub { pos_h, drawn, ..s });
                 }
             }
             let h = s.pos_h[3] as f64;
             let up = Vec3::new(s.up_r[0], s.up_r[1], s.up_r[2]).as_dvec3();
             let centre = rel + up * 0.5 * h;
             let r = h.max(2.0 * s.up_r[3] as f64);
-            if *u >= near_fade(s.tint[3] > 0.5, rel.length() as f32) || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
+            if gone || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
                 continue;
             }
             let px = h / centre.length().max(0.5) / f.px_angle;
             s.drawn = ((px * px * LEAVES_PER_PX2) as f32).clamp(60.0, s.full);
             s.pos_h = [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]];
-            let level = ((LEAVES as f32 / s.drawn).log2().floor().max(0.0) as usize).min(LEVELS - 1);
-            levels[level].push(s);
+            levels[level_of(s.drawn)].push(s);
         }
         let mut all: Vec<NearShrub> = Vec::new();
         for (l, list) in levels.iter().enumerate() {
@@ -437,15 +450,18 @@ impl NearShrubs {
                 st.draws.push((6 * ((LEAVES >> l) + 1), n..all.len() as u32));
             }
         }
-        for (map, leaves) in [CASTER_LEAVES, FINE_LEAVES].into_iter().enumerate() {
+        let [oak, sage] = CASTER_LEAVES;
+        let coarse = [oak, sage, FAR_CASTER_LEAVES].map(|n| n as u32).into_iter().zip(&casters);
+        let fine = fine.iter().enumerate().map(|(l, list)| ((LEAVES >> l) + 1, list));
+        for (map, lists) in [coarse.collect::<Vec<_>>(), fine.collect()].into_iter().enumerate() {
             let mut left = MAX_CASTERS;
-            for (k, list) in casters[map].iter().enumerate() {
+            for (leaves, list) in lists {
                 let list = &list[..list.len().min(left)];
                 left -= list.len();
                 if !list.is_empty() {
                     let n = all.len() as u32;
                     all.extend_from_slice(list);
-                    st.casters[map].push((6 * leaves[k] as u32, n..all.len() as u32));
+                    st.casters[map].push((6 * leaves, n..all.len() as u32));
                 }
             }
         }
