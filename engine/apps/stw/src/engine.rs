@@ -1857,7 +1857,8 @@ impl Engine {
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         // STW_LOCAL_LIGHT for A/B: 0 off, else the strength of the bounce, reach (per m), plant and ground thickness (m), steps.
         let mut lu = stw_lighting_gi::local::LocalUniform::new(self.width, self.height, frame as u32);
-        let knob: Vec<f32> = std::env::var("STW_LOCAL_LIGHT").map_or(Vec::new(), |v| v.split(',').map(|x| x.parse().expect("STW_LOCAL_LIGHT")).collect());
+        static KNOB: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+        let knob = KNOB.get_or_init(|| std::env::var("STW_LOCAL_LIGHT").map_or(Vec::new(), |v| v.split(',').map(|x| x.parse().expect("STW_LOCAL_LIGHT")).collect()));
         let on = knob.first() != Some(&0.0) && rp.scale[3] < 1.5;
         for (i, x) in knob.iter().enumerate() {
             match i {
@@ -1869,7 +1870,6 @@ impl Engine {
             }
         }
         lu.inv_view_proj = rp.inv_view_proj;
-        lu.view_proj = vp.as_mat4().to_cols_array_2d();
         lu.sky = [k[0] * light.sky[0], k[1] * light.sky[1], k[2] * light.sky[2], on as u32 as f32];
         lu.camera = [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as f32];
         gpu.queue.write_buffer(&self.local_params, 0, bytemuck::bytes_of(&lu));

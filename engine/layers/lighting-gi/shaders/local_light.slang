@@ -17,7 +17,6 @@
 struct LocalUniform
 {
     float4x4 inv_view_proj; // camera-relative clip -> position (this frame's jittered view)
-    float4x4 view_proj;
     float4 sky;    // rgb: mean sky radiance in color.hdr units; w: 1 on, 0 off
     float4 camera; // xyz: camera ECEF, for the local up; w: rad per pixel
     float4 radius; // x: radius per metre of distance, y: min m, z: max m, w: max px
@@ -167,7 +166,7 @@ float4 fs_gather(VsOut i) : SV_Target0
                             uint m = (b1 - b0 >= 32u ? 0xffffffffu : ((1u << (b1 - b0)) - 1u)) << b0;
                             uint fresh = m & ~hidden;
                             hidden |= m;
-                            from += min(c.rgb, 8.0 * lu.sky.rgb + 1e-3) * float(countbits(fresh));
+                            from += min(c.rgb, 8.0 * lu.sky.rgb) * float(countbits(fresh));
                         }
                     }
                 }
@@ -179,7 +178,7 @@ float4 fs_gather(VsOut i) : SV_Target0
     }
     vis /= wsum;
     bounce /= wsum;
-    float3 k = vis + lu.thick.w * bounce / max(lu.sky.rgb, float3(1e-9, 1e-9, 1e-9));
+    float3 k = vis + lu.thick.w * bounce / max(lu.sky.rgb, float3(1e-12, 1e-12, 1e-12));
     // The ambient share travels along: fs_apply blends into color.hdr and cannot read it.
     return float4(lerp(float3(1.0, 1.0, 1.0), k, fade), saturate(plant ? own - 2.0 : own));
 }

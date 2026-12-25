@@ -15,7 +15,6 @@ pub const PASS_NAME: &str = "lighting.local";
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct LocalUniform {
     pub inv_view_proj: [[f32; 4]; 4],
-    pub view_proj: [[f32; 4]; 4],
     /// rgb: mean sky radiance in `color.hdr` units (what an open white surface reflects); w: 1 on.
     pub sky: [f32; 4],
     /// xyz: camera ECEF; w: rad per pixel.
@@ -111,7 +110,7 @@ impl Pass for LocalLight {
     fn record(&mut self, ctx: &mut PassContext) {
         let r = ctx.resources;
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
-            let depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let depth = r.texture(VIS_DEPTH).create_view(&Default::default());
             let entry = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
             let params = wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() };
             let group = |p: &wgpu::RenderPipeline, entries: &[wgpu::BindGroupEntry]| {
