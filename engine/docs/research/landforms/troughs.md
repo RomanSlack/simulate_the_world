@@ -29,7 +29,7 @@ grooves that run with the ice lower it.
   sides. In the hillshades of 12 of the 43 low windows most hold the edge between outcrop and apron, which runs level; none
   shows a groove or a flute. Slopes that never held ice may do the same at their foot: not tested.
 - **No plucked side.** Steps that drop down-valley would give a negative skew of the slope along the ice. The south wall
-  has +0.3 to +0.5 and the north wall +0.5 to +1.0 at 200 to 900 m, above and below the ice alike: that is the joints.
+  has +0.2 to +0.6 and the north wall +0.5 to +1.0 at 200 to 900 m, above and below the ice alike: that is the joints.
 - **Test squares.** The rule (E km + N km) % 3 splits this one canyon badly. Relief under/above for 38 to 60 degrees
   is x0.80 (0.67 to 0.93) in fit and x1.03 (0.69 to 1.39) in test: the test squares alone do not confirm that lower walls are smoother.
 - **What we could have missed.** Synthetic ridges along the ice, added to real windows, move `along/up` from 1.05 to 1.00 at 0.2 of
@@ -59,4 +59,4 @@ Slabs give 3/4 of the relief at 1 m and a quarter to a half of it at 16 m: the r
 ## Limits
 One canyon, granite and quartzite not separated. A trough with a bare floor (Uinta, Sierra) may differ: there `cirques::raw_along` with the
 valley's direction is the generator to use.
-Source: Laabs, Marchetti, Munroe et al. 2011, Quaternary Research 76, 272 to 284 (searched for thickness, trimline, polish; it reports polish on quartzite moraine boulders only).
+Source: Laabs et al. 2011, Quaternary Research 76, 272 to 284 (searched for thickness, trimline, polish; it reports polish on quartzite moraine boulders only).
