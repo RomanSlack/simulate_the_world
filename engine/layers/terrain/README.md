@@ -97,7 +97,9 @@ Guarantees:
 4. Consistency contract: for every node and its four children, the mean height over the node's footprint differs by at most 1% of the node's cell size, and the mean normal by at most 1 degree.
 5. No holes: every visible part of the surface is covered every frame (ancestor fallback).
 
-Not provided: flow accumulation, wetness index, insolation (those come from `data-pipeline`'s derive step at data levels).
+`terrain.drainage` Rgba8Unorm, 1024 x 1024 cells of level 19 around the camera (ADR 0104, Proposed): r = log2(contributing area in cells) / 16, g = 0.5 + relief / 80 m, ba = 0.5 + 0.5 x the downhill direction (east, north). `terrain.color` is lit with linear Rec.709 since ADR 0104 (the pages hold bands), and slopes over about 14 degrees carry the slope cover.
+
+Not provided: wetness index, insolation (those come from `data-pipeline`'s derive step at data levels).
 
 ## Budgets
 
