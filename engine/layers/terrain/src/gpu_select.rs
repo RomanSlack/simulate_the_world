@@ -54,7 +54,7 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_META, TerrainGpu, make_job, set_fine};
 use crate::height::{Terrain, page_finest_m};
 use crate::loader::{LoaderStats, PageLoader};
-use crate::pages::{PageKey, PageStore};
+use crate::pages::{MIN_PAGE_LEVEL, PageKey, PageStore};
 use crate::select::{ROOT_LEVEL, SelectParams, Selected, View, cluster_href, frustum_planes, refinement_pad, roots};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/select.spv"));

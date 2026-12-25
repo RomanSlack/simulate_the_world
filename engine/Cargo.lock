@@ -2072,6 +2072,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "pollster",
+ "rayon",
  "serde_json",
  "stw-core-coords",
  "wgpu",

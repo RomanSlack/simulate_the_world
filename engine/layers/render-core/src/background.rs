@@ -1,4 +1,4 @@
-//! Worker threads for work no frame waits for (placement, tiles, window builds).
+//! Worker threads for long work no frame waits for (tree placement).
 //!
 //! rayon runs a parallel iterator on the pool its caller belongs to, and any other thread
 //! uses the one global pool. A tree placement of 1 to 5 seconds started there keeps every
@@ -7,17 +7,23 @@
 //! parallel loops (terrain's job setup, each frame) then wait for such a piece to end: one
 //! frame of hundreds of milliseconds, in flight, whenever a new area is placed. Background
 //! work therefore has its own few threads and the global pool belongs to the frame.
+//! Measured (L40S pod, 8 threads, 600 m/s along the mountain front, 170 frames): terrain CPU
+//! time p90 71 ms with placement on the global pool, 1.4 ms with it here.
+//!
+//! Only for jobs that may finish late: a short job a frame waits for would queue behind a
+//! placement here. Grass windows did (up to 7.7 s in a deterministic run), so they stay on
+//! the global pool.
 
 use std::sync::OnceLock;
 
-/// The background pool: a quarter of the global pool's threads, 1 to 4. Use it as
+/// The background pool: half of the global pool's threads, 1 to 4. Use it as
 /// `background().install(|| ...)` on the thread that owns the job; parallel iterators
 /// inside then stay on it. Never `install` from the render thread.
 pub fn background() -> &'static rayon::ThreadPool {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     POOL.get_or_init(|| {
         rayon::ThreadPoolBuilder::new()
-            .num_threads((rayon::current_num_threads() / 4).clamp(1, 4))
+            .num_threads((rayon::current_num_threads() / 2).clamp(1, 4))
             .thread_name(|n| format!("stw-background-{n}"))
             .build()
             .expect("background threads")
