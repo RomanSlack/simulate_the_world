@@ -327,6 +327,19 @@ float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float f
     return tau * mask * cl_smoothstep(0.0, ramp, half_t - abs(h - center)) / (2.0 * half_t - ramp);
 }
 
+// The ice sheets up close are at most 2 km deep. Without the same bound the unresolved form
+// fills the whole ice layer (often 4 to 8 km) and stands as walls on the horizon. Wider
+// footprints keep a depth their march steps can find. Same optical depth.
+ClLayer cl_bound_ice(ClLayer L, uint l, float fp)
+{
+    if (l != 2u || L.cu <= 0.0 || L.sigma_l <= 0.0) return L;
+    float deep = L.z1 - L.z0;
+    float d = min(deep, max(2000.0, 2.0 * fp));
+    L.z1 = L.z0 + d;
+    L.sigma_l *= deep / d;
+    return L;
+}
+
 // Extinction of layer l at height h, offset o from the anchor, column offset dcov_geom
 // (early returns instead of `continue` in the caller's loop: with `continue`, the
 // Slang -> SPIR-V -> naga chain produced a loop that never advanced and hung the GPU;
@@ -336,16 +349,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
 {
     icef_l = 0.0;
     if (L.sigma_l <= 0.0) return 0.0;
-    if (l == 2u && L.cu > 0.0)
-    {
-        // The sheets up close are at most 2 km deep. Without the same bound the unresolved
-        // form fills the whole ice layer (often 4 to 8 km) and stands as walls on the
-        // horizon. Wider footprints keep a depth their march steps can find.
-        float deep = L.z1 - L.z0;
-        float d = min(deep, max(2000.0, 2.0 * fp));
-        L.z1 = L.z0 + d;
-        L.sigma_l *= deep / d;
-    }
+    L = cl_bound_ice(L, l, fp);
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
