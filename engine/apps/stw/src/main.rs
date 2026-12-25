@@ -2003,6 +2003,7 @@ fn headless(args: Args) {
             }
             let i = &run.last_info;
             eprintln!("stw: shot {} -> {} (height {:.2} m, d {:.3} m, drawn {}, ancestor {}, capped {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.sel.drawn, i.sel.fallback, i.sel.capped, i.ev100);
+            eprintln!("stw: light e_sun {:.2} e_sky {:.2} W m^-2 (green), sun_el {:.2} deg, pre_exposure {:.4e}, wb {:?}", i.e_sun_g, i.e_sky_g, i.sun_el_deg, i.pre_exposure, i.white_balance);
             if run.args.debug_levels {
                 let pl: Vec<String> = (0..32).filter(|&l| i.sel.per_level[l] > 0).map(|l| format!("{l}:{}", i.sel.per_level[l])).collect();
                 eprintln!("stw: per_level {} cap {} missing {} stale {} overflow {}", pl.join(" "), i.sel.cap, i.sel.missing, i.sel.stale, i.sel.overflow);
