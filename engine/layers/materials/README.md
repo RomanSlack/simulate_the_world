@@ -73,6 +73,23 @@ Guarantees:
 2. Outputs are continuous in the camera: no output depends on history, so the pop gate (ADR 0010, 1e-4) holds by construction for the analytic path and is measured for any cache.
 3. GPU within the tolerances of rule 5 of the CPU twin.
 
+### Shared shader and Rust module: `veg_aggregate` (ADR 0118, Proposed)
+
+`shaders/include/veg_aggregate.slang` and its CPU twin `stw_materials::veg_aggregate` answer what a pixel holding many plants returns. No bindings; every name starts with `veg_` or `Veg`. List the file in the including crate's `build.rs`.
+
+| Function | Gives |
+|---|---|
+| `veg_view(cover, form, v, l, n, up) -> VegView` | shares of the pixel (0 to 1): visible ground `gv`, its sunlit part `kg`, sunlit crown `crown_lit`; sky visibility of the visible ground `dg`; crown light terms `kc_dir`, `kc_tr` (per unit normal irradiance), `kc_sky`, `kc_fill`; `area`, the size of the light and dark pattern (m2) |
+| `veg_surface_cover(cover, cos_slope)` | cover per sloped surface from map-view cover |
+| `veg_unshadow`, `veg_terms`, `veg_pixel`, `veg_open_light` | reflectances without the satellite's noon shadow, then mean, lit and shaded colour |
+| `veg_keep`, `veg_octave`, `veg_lit_share`, `veg_skyline` | contrast left after filtering, noise that keeps the mean, sky hidden above a ridge |
+
+Inputs of `veg_view`: `cover` per unit of **sloped** surface (0 to 1), not map-view cover; `form` = crown radius, half height, height of the centre (m); unit vectors `v` to the camera, `l` to the sun, `n` ground normal, `up` vertical.
+
+Used by: `trees-conifer/stand` (`stand_fractions` in the shader, `fractions` in Rust) and `shrubs` (far canopy). Both call `veg_view` only; the other functions have no caller outside this crate yet. Shrubs passes map-view cover on slopes, which is wrong: task shrubs-0009.
+
+May not change alone: shader and Rust twin together (`tests/veg_aggregate.rs`, `gpu_matches_cpu`, worst difference below 4e-3), and the limits against ray traced crowns in the same file. A change to `veg_view` shifts the stand's reference table and the colour of far forest and thickets, so both users need a new look.
+
 ## Budgets
 
 - **GPU time:** ADR 0017's frame plan gives "terrain, soil and rock materials" **0.3 ms** of the 1.5 ms material resolve below 1 km. ADR 0018 proposes 0.8 ms (0.5 lookup plus 0.3 bake) for a page cache; that needs an ADR 0017 amendment naming where the 0.5 comes from. The spike (materials-0002) measures both the cache and per-pixel evaluation; the budget line is set from its numbers, 0.3 ms if it fits.
