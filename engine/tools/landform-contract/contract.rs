@@ -129,11 +129,11 @@ fn out(g: Gen, s: &Site) -> [f32; 4] {
 }
 fn bits(g: Gen, s: &Site) -> [u32; 4] { let r = (g.0)(s, SEED); [r.dh, r.loose, r.d50, (g.1)(s)].map(f32::to_bits) }
 
-/// Worst value of `f` over `n` items on 12 threads; a panic becomes a message.
+/// Worst value of `f` over `n` items on 2 threads; a panic becomes a message.
 fn worst<T: Send + Clone>(n: u32, f: impl Fn(u32) -> Vec<(f32, T)> + Sync) -> Result<(Vec<(f32, T)>, u32), String> {
     let (best, panic) = (Mutex::new(Vec::<(f32, T)>::new()), Mutex::new(None));
-    std::thread::scope(|sc| { for t in 0..12u32 { let (f, best, panic) = (&f, &best, &panic); sc.spawn(move || {
-        for k in (t..n).step_by(12) {
+    std::thread::scope(|sc| { for t in 0..2u32 { let (f, best, panic) = (&f, &best, &panic); sc.spawn(move || {
+        for k in (t..n).step_by(2) {
             match catch_unwind(AssertUnwindSafe(|| f(k))) {
                 Ok(v) => best.lock().unwrap().extend(v),
                 Err(e) => { let m = e.downcast_ref::<String>().cloned().or(e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default(); *panic.lock().unwrap() = Some(m); }
