@@ -717,6 +717,7 @@ pub struct Engine {
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
+    motes: Option<crate::motes::Motes>,
     wind_override: Option<[f32; 2]>,
     wind_heights: stw_wind::Heights,
     wind_ridges: stw_wind::Heights,
@@ -1357,6 +1358,7 @@ impl Engine {
         };
 
         let snowfall = crate::snowfall::Snowfall::register(gpu, &mut graph, &module)?;
+        let motes = crate::motes::Motes::register(gpu, &mut graph, &module)?;
 
         // Camera optics: meter, observe, blur, finish -> color.display.
         let optics = if std::env::var("STW_FOCUS").as_deref() == Ok("1") {
@@ -1430,6 +1432,7 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             snowfall,
+            motes,
             wind_override: std::env::var("STW_WIND").ok().as_deref().map(stw_wind::parse).transpose()?,
             wind_epoch: None,
             wind_before: None,
@@ -2075,6 +2078,16 @@ impl Engine {
                 bed: self.tg.bed,
             };
             snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sun, direct, sources);
+        }
+        if let Some(m) = &self.motes {
+            m.set_frame(gpu, &cam, vp_unjit, &crate::motes::Air {
+                wind,
+                travel_m: self.wind_before.map_or([0.; 2], |w| w.travel_m),
+                time_s: self.world_t,
+                sun,
+                beam: std::array::from_fn(|i| k[i] * sw[i]),
+                sky: std::array::from_fn(|i| k[i] * light.sky[i]),
+            });
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
