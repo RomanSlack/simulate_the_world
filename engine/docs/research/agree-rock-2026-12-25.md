@@ -24,6 +24,8 @@ resolve's pocket line. Not from pictures. Sun and sky weights are clear-sky esti
 
 ## Faults found and fixed (quartzite, three faces, five suns)
 
+60 cases (15 of them the 5 m reference itself); after the fixes 59 are within 5 % and one is 0.92. The message of 5e9d695f says 71 of 72: a miscount.
+
 | | 5 m | 300 m | 3 km | 17 km |
 |---|---|---|---|---|
 | Mean reflectance over the measured one, before | 1.33 | 1.20 | 1.14 | 1.03 |
