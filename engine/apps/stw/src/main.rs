@@ -20,7 +20,7 @@
 //!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame] [--wb-keep 0..1] [--ev-comp STOPS]  (camera-optics-0015: the camera's photo signature, on by default;
 //!     `--clean-camera` turns it off for camera-neutral photo scoring, ADR 0035. `--look photo`:
 //!     a photographer's grade for shots to post, never scored)
-//! Pictures default to `--response camera`, `--meter light`, `--wb-keep 0.5`
+//! Pictures default to `--response camera`, `--meter light`, `--wb-keep 0.5`, `--ev-comp 0.33`
 //! (ADR 0116); `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
 //! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to AOD 0.050 and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
@@ -710,6 +710,9 @@ impl Run {
         }
         if !clean {
             engine.exposure.response = stw_camera_optics::CameraResponse::CameraMedian;
+            // A third of a stop over the meter: at 0 blind critics found shaded ground, valley trees
+            // and vv014 too dark; cumulus stays inside the range of 36 real photos (ADR 0116).
+            engine.exposure.program.compensation_ev = 0.33;
             // Low sun stays warm: half of the way from daylight to neutral.
             engine.exposure.wb_keep = 0.5;
         }
