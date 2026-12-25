@@ -375,3 +375,19 @@ gave 372. Combining arrival blending and separate outgoing visibility
 gave five in 96, with local shadows enabled. See ADR 0059 and the
 ridge replay under layers/weather/front. This covers the first four
 seconds from a single observer. Reset and long flight tests remain.
+
+### 2026-12-25, hour-0630, arc pages: the sun's horizon in 1.4 deg steps
+
+The 16 sectors are 22.5 deg apart, and a crest between two of them was a
+straight line. On the floor of the Salt Lake Valley that put 13.8% of the
+ground on the wrong side of the mountain shadow at 06:30 on 15 July (CPU,
+f64 horizons, 664 points), and 5.0% at 20:40. 32 sectors gave 12.7% and
+4.1%. An arc page holds 16 steps inside the one arc the sun is in: 1.4% and
+0.1%. The same generator makes it (`job_arc`), as a second page per horizon
+page. Step 0 is the sector itself, so a new arc cannot pop, and it lasts
+until the sun has moved 22.5 deg. The app makes arc pages only on frames
+without an ordinary page job: the dearest frame costs the same, the memory
+grows by 16 MB. Only the sun's far horizon uses them; sky light keeps the
+16 sectors. `STW_HZ_ARC=0` turns them off. GPU test: `tests/arc_gpu.rs`,
+worst error over an arc 0.048 deg against 3.1. The light at this hour
+against libRadtran and SURFRAD: `docs/research/light/hour-0630.md`.
