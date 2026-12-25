@@ -58,6 +58,7 @@ impl DeadWood {
             })
             .unwrap_or_default();
         let sun_proj = trees.sun_projection(frame.camera_ecef, frame.sun_dir);
-        self.pass.set_frame(gpu, &DeadwoodFrame { trees: frame, sun_proj, stems: &self.stems, stems_gen: self.generation, snag_enu: enu, snags: &snags });
+        let near_proj = trees.near_projection(frame.camera_ecef, &frame.view_proj, frame.sun_dir);
+        self.pass.set_frame(gpu, &DeadwoodFrame { trees: frame, sun_proj, near_proj, stems: &self.stems, stems_gen: self.generation, snag_enu: enu, snags: &snags });
     }
 }

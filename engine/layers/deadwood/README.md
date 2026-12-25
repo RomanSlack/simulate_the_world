@@ -32,10 +32,10 @@ Generated against inventory, per hectare at mean cover (`cargo test -p stw-deadw
 
 | view | `deadwood.draw`, median |
 |---|---|
-| gap, a snag 2 m from the camera | 0.60 ms (0.97 before frayed pieces had their own pipeline) |
-| forest and forest edge, round h | 0.07 to 0.17 ms |
+| gap, a snag 2 m from the camera | 0.61 ms (0.97 before frayed pieces had their own pipeline) |
+| clearing, forest edge | 0.18, 0.08 ms |
 
-`deadwood.sun` 0.09 ms. CPU `set_frame` 0.6 to 0.8 ms for 30,000 pieces (best of 8, loaded machine). Near bark is the costly part: about ten surface lookups per pixel. No exclusive timing, RTX 4070 SUPER not measured. A dense aspen grove could not be timed: other jobs slowed every pass there.
+`deadwood.sun` and `deadwood.sun_near` 0.05 to 0.09 ms each. CPU `set_frame` 0.6 to 0.8 ms for 30,000 pieces (best of 8, loaded machine). Near bark is the costly part: about ten surface lookups per pixel. No exclusive timing, RTX 4070 SUPER not measured. A dense aspen grove could not be timed: other jobs slowed every pass there.
 
 ## Judged
 
@@ -46,6 +46,8 @@ Blind critic, one judge per pair: dead wood over none in every pair so far (spru
 - a broken snag is as thin as a small tree: the map scales its stem to the broken height (`trees-conifer` map.rs), near and far alike;
 - shimmer in continuous flight is not measured (12 stills in a row and January snow looked right);
 - branches on the ground are smooth tubes up close; root ends are straight sticks without a swirl into the trunk;
+- wood ignores water, rock and boulders: stumps, plates and upright snags can stand in a creek, logs can pass through blocks, and a wall near trees can carry a stretched log (found by second-wood; no fix yet);
+- gathering the stems every 36 m costs 6 to 16 ms on the render thread (second-wood's CPU copy, loaded pod);
 - driftwood along creeks (rivers are off by default), juniper skeletons (no juniper in the stand data), limber pine's own load;
 - a ground tone for logs past 320 m;
 - each fallen tree tied to a stem of the stand's history.
