@@ -27,6 +27,8 @@
 //! the channel.
 
 mod contact;
+#[cfg(test)]
+mod contracts;
 pub mod species;
 
 use std::cell::RefCell;
