@@ -103,3 +103,9 @@
 - `night-11-moonrise.jpg`: live engine, moonrise in full darkness on November 1 2012, 01:36 to 02:16 UTC. The Moon now lights the clouds and crests from 3 deg below the horizon on; before, it was switched on at 0 deg.
 - `night-12-moonrise-white-balance.jpg`: a rising Moon in blue twilight. Automatic white balance now stays near the daylight line and adds no green.
 - `night-13-final-series-lake-snow-dusk.jpg`: live engine, Great Salt Lake and fresh snow just after sunset, and the owner pose from sun +2 to -15 deg.
+- `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
+- `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
+- `view-ridge-01-no-squares.jpg`: rock no longer ends on the borders of 38 m cells (noisy vote of four cells, soil and brush in the pockets). Live engine, RTX 4090.
+- `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
+- `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
+- `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
