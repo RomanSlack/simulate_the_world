@@ -8,7 +8,8 @@ use crate::glue;
 /// `render.taau`'s input, kept before the pass overwrites it.
 pub const TAP: ResourceId = ResourceId::Shared("neural.cur");
 
-/// Copies `color.hdr` to [`TAP`]; registered just before `render.taau`.
+/// Copies `color.hdr` to [`TAP`] just before `render.taau`. It declares a write of the colour it only
+/// reads: the graph puts pure readers after every writer, which made the tap a copy of the TAA result.
 pub struct Tap;
 
 impl Tap {
@@ -21,7 +22,7 @@ impl Tap {
 
 impl Pass for Tap {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: "neural.tap", kind: PassKind::Copy, reads: &[glue::COLOR_HDR], writes: &[TAP], max_dispatches: 1 }
+        PassDesc { name: "neural.tap", kind: PassKind::Copy, reads: &[glue::COLOR_HDR], writes: &[glue::COLOR_HDR, TAP], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -58,7 +59,7 @@ const WEIGHTS: usize = 16 * (48 * 9 + 1) + 3 * 16 * (16 * 9 + 1) + 16 * (32 + 1)
 const SHARED: u64 = 5 * 64 + 16;
 
 impl Recon {
-    pub fn new(gpu: &GpuContext, module: &wgpu::ShaderModule, weights: &std::path::Path, w: u32, h: u32) -> Result<Self, String> {
+    pub fn new(gpu: &GpuContext, weights: &std::path::Path, w: u32, h: u32) -> Result<Self, String> {
         use wgpu::util::DeviceExt;
         let blob = std::fs::read(weights).map_err(|e| format!("STW_NEURAL {}: {e}", weights.display()))?;
         if blob.len() != WEIGHTS * 4 {
@@ -67,6 +68,8 @@ impl Recon {
         if !w.is_multiple_of(4) || !h.is_multiple_of(4) {
             return Err(format!("STW_NEURAL: {w} x {h} is not a multiple of 4"));
         }
+        let spv = std::env::var_os("STW_NEURAL_SPV").map(|p| std::fs::read(p).expect("STW_NEURAL_SPV")); // TEMPORARY, bring-up only
+        let module = gpu.shader_module("neural", spv.as_deref().unwrap_or(include_bytes!(concat!(env!("OUT_DIR"), "/neural.spv"))));
         let d = &gpu.device;
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count: None };
         let tex = |filterable| wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
@@ -90,7 +93,7 @@ impl Recon {
         let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("neural"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let pipelines = STAGES
             .iter()
-            .map(|(e, _)| d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: Some(&pl), module, entry_point: Some(e), compilation_options: Default::default(), cache: None }))
+            .map(|(e, _)| d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: Some(&pl), module: &module, entry_point: Some(e), compilation_options: Default::default(), cache: None }))
             .collect();
         use wgpu::{BufferUsages as B, TextureUsages as U};
         let buffer = |label, size, usage| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });

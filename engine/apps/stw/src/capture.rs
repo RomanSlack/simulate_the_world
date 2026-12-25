@@ -3,7 +3,7 @@
 //! writes what `render.taau` reads and makes (jittered colour, depth, motion, its result) plus
 //! the converged frame at the last camera. Everything comes from the engine; no photo is read.
 //!
-//! `DIR/<pose>-<move>/`: cur.f16 and taa.f16 (N x H x W x 3), depth.f32, motion.f16 (N x H x W x 2),
+//! `DIR/<pose>-<move>/`: cur.f16 and taa.f16 (N x H x W x 3, a window of the frame), depth.f32, motion.f16 (N x H x W x 2),
 //! ref.f32 (H x W x 3, `SETTLE` frames, then the mean of `SPP` jittered frames, linear light),
 //! meta.json last: a folder without it is incomplete, one with it is skipped by a rerun.
 
@@ -62,13 +62,20 @@ fn path_text(p: [f64; 4], h: f64, fov: f64, m: &Move, scale: f64) -> String {
     text
 }
 
-fn rgb(px: &[u8]) -> impl Iterator<Item = u8> + '_ {
-    px.chunks(8).flat_map(|c| c[..6].iter().copied())
+/// The stored window (x, y, w, h) of a 1920 x 1080 frame: lower middle, where the near plants are.
+const WINDOW: (usize, usize, usize, usize) = (480, 540, 960, 540);
+
+/// The window of a dumped texture: `keep` of every `px` bytes.
+fn window(b: &[u8], full_w: usize, px: usize, keep: usize) -> Vec<u8> {
+    let (x, y, w, h) = WINDOW;
+    (y..y + h).flat_map(|r| b[(r * full_w + x) * px..(r * full_w + x + w) * px].chunks(px).flat_map(move |c| c[..keep].iter().copied())).collect()
 }
+
 
 pub fn capture(run: &mut Run, gpu: &GpuContext, target: &wgpu::Texture, dir: &std::path::Path, poses: &str) -> Result<(), String> {
     use stw_flight_camera::SurfaceQuery;
     let (w, h) = run.args.size;
+    assert_eq!((w, h), (1920, 1080), "neural capture is made for 1080p");
     let only = std::env::var("STW_NEURAL_MOVES").ok();
     let draw = |run: &mut Run| {
         if run.frame(gpu, (target.create_view(&Default::default()), w, h)) { Ok(()) } else { Err(run.failed.clone().unwrap_or("neural capture: the run ended".into())) }
@@ -112,10 +119,10 @@ pub fn capture(run: &mut Run, gpu: &GpuContext, target: &wgpu::Texture, dir: &st
                 draw(run)?;
                 let res = run.engine.graph.resources();
                 let put = |f: &mut std::io::BufWriter<std::fs::File>, b: &[u8]| f.write_all(b).map_err(|e| e.to_string());
-                put(&mut cur, &rgb(&dump_texture(gpu, res.texture(TAP), 8, all)).collect::<Vec<_>>())?;
-                put(&mut taa, &rgb(&dump_texture(gpu, res.texture(glue::COLOR_HDR), 8, all)).collect::<Vec<_>>())?;
-                put(&mut depth, &dump_texture(gpu, res.texture(VIS_DEPTH), 4, wgpu::TextureAspect::DepthOnly))?;
-                put(&mut motion, &dump_texture(gpu, res.texture(MOTION), 4, all))?;
+                put(&mut cur, &window(&dump_texture(gpu, res.texture(TAP), 8, all), w as usize, 8, 6))?;
+                put(&mut taa, &window(&dump_texture(gpu, res.texture(glue::COLOR_HDR), 8, all), w as usize, 8, 6))?;
+                put(&mut depth, &window(&dump_texture(gpu, res.texture(VIS_DEPTH), 4, wgpu::TextureAspect::DepthOnly), w as usize, 4, 4))?;
+                put(&mut motion, &window(&dump_texture(gpu, res.texture(MOTION), 4, all), w as usize, 4, 4))?;
                 let (cam, vp_jit, _) = run.engine.last_view;
                 let (vp, _, _) = run.engine.taa_prev.expect("neural capture needs --taa on");
                 let (vp_prev, cam_prev) = prev.map_or((vp, cam), |p| (p.0, p.1));
@@ -125,12 +132,12 @@ pub fn capture(run: &mut Run, gpu: &GpuContext, target: &wgpu::Texture, dir: &st
             }
             // the converged frame at the last camera: time stands still, the jitter goes on
             run.dt_zero = true;
-            let mut acc = vec![0f32; (w * h * 3) as usize];
+            let mut acc = vec![0f32; WINDOW.2 * WINDOW.3 * 3];
             for i in 0..u64::from(SETTLE) + SPP {
                 run.engine.ref_spp = SPP;
                 draw(run)?;
                 if i >= u64::from(SETTLE) {
-                    let b = dump_texture(gpu, run.engine.graph.resources().texture(TAP), 8, all);
+                    let b = window(&dump_texture(gpu, run.engine.graph.resources().texture(TAP), 8, all), w as usize, 8, 8);
                     for (a, c) in acc.chunks_mut(3).zip(b.chunks(8)) {
                         for k in 0..3 {
                             a[k] += half_to_f32(u16::from_le_bytes([c[2 * k], c[2 * k + 1]])) / SPP as f32;
@@ -144,7 +151,7 @@ pub fn capture(run: &mut Run, gpu: &GpuContext, target: &wgpu::Texture, dir: &st
                 f.flush().map_err(|e| e.to_string())?;
             }
             std::fs::write(out.join("ref.f32"), bytemuck::cast_slice::<f32, u8>(&acc)).map_err(|e| e.to_string())?;
-            let meta = serde_json::json!({"w": w, "h": h, "cut": m.cut, "pre_ref": run.last_info.pre_exposure, "frames": frames});
+            let meta = serde_json::json!({"x0": WINDOW.0, "y0": WINDOW.1, "w": WINDOW.2, "h": WINDOW.3, "full_w": w, "full_h": h, "cut": m.cut, "pre_ref": run.last_info.pre_exposure, "frames": frames});
             std::fs::write(out.join("meta.json"), meta.to_string()).map_err(|e| e.to_string())?;
             eprintln!("stw: neural capture {}", out.display());
         }

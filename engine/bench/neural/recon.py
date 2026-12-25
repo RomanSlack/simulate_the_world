@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-HELD = ("blanche", "lowsun", "vv009", "steppe")  # name prefixes of poses never trained on
+HELD = ("blanche", "lowsun", "near2", "vv009", "steppe")  # name prefixes of poses never trained on
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 LUMA = torch.tensor([0.2126, 0.7152, 0.0722], device=DEV)
 
@@ -29,6 +29,7 @@ class Seq:
         self.name, self.meta = d.name, json.loads((d / "meta.json").read_text())
         w, h, n = self.meta["w"], self.meta["h"], len(self.meta["frames"])
         self.w, self.h, self.n, self.cut = w, h, n, self.meta["cut"]
+        self.x0, self.y0, self.fw, self.fh = (self.meta[k] for k in ("x0", "y0", "full_w", "full_h"))
         self.cur = np.memmap(d / "cur.f16", np.float16, "r", shape=(n, h, w, 3))
         self.taa = np.memmap(d / "taa.f16", np.float16, "r", shape=(n, h, w, 3))
         self.depth = np.memmap(d / "depth.f32", np.float32, "r", shape=(n, h, w, 1))
@@ -39,6 +40,7 @@ class Seq:
             m = {k: np.array(f[k]).reshape(4, 4).T for k in ("vp", "vp_jit", "vp_prev")}
             self.mats.append((np.linalg.inv(m["vp"]), m["vp_jit"], np.linalg.inv(m["vp_jit"]), m["vp_prev"], m["vp"], np.array(f["delta"] + [0.0])))
         self.pre = [f["pre"] for f in self.meta["frames"]]
+        self.ref_gain = self.pre[-1] / self.meta["pre_ref"]  # the reference in the last frame's exposure
 
 
 def load(data, held):
@@ -63,8 +65,8 @@ def batch(items, t, size):
     return {
         "cur": img("cur", 2).clamp(0, 6e4), "depth": img("depth", 2), "motion": img("motion", 2),
         "mats": [st(lambda s, y, x, o, k=k: s.mats[t + o][k]) for k in range(6)],
-        "org": torch.tensor([[x, y] for _, y, x, _ in items], device=DEV, dtype=torch.float64),
-        "full": torch.tensor([[s.w, s.h] for s, *_ in items], device=DEV, dtype=torch.float64),
+        "org": torch.tensor([[x + s.x0, y + s.y0] for s, y, x, _ in items], device=DEV, dtype=torch.float64),
+        "full": torch.tensor([[s.fw, s.fh] for s, *_ in items], device=DEV, dtype=torch.float64),
         "gain": torch.tensor([s.pre[t + o] / s.pre[max(t + o - 1, 0)] for s, _, _, o in items], device=DEV, dtype=torch.float32).view(-1, 1, 1, 1),
     }
 
@@ -312,7 +314,9 @@ def check(a):
         e, _, _ = engine_seq(s)
         d = (gam(o) - gam(e)).abs() * 255
         pre = s.pre + [s.meta["pre_ref"]]
-        print(s.name, "torch against engine, levels: mean %.3f p99 %.3f" % (d.mean(), d.flatten()[::37].quantile(0.99)), "exposure drift %.2e" % (max(pre) / min(pre) - 1), flush=True)
+        same = float(np.mean(s.cur[-1] == s.taa[-1]))
+        assert s.n < 2 or same < 0.5, f"{s.name}: the input is the TAA result ({same:.2f} of it equal)"
+        print(s.name, "torch against engine, levels: mean %.3f p99 %.3f" % (d.mean(), d.flatten()[::37].quantile(0.99)), "input equal to TAA %.3f," % same, "exposure drift %.2e, reference against last frame %.2e" % (max(pre) / min(pre) - 1, s.ref_gain - 1), flush=True)
 
 
 @torch.no_grad()
@@ -333,14 +337,14 @@ def load_net(ckpt):
     return net
 
 
-REFKEY = lambda s: torch.from_numpy(np.array(s.ref)).to(DEV).permute(2, 0, 1)[None]
+REFKEY = lambda s: torch.from_numpy(np.array(s.ref) * np.float32(s.ref_gain)).to(DEV).permute(2, 0, 1)[None]
 
 
 @torch.no_grad()
 def tune(a):
-    seqs = load(a.data, False)
+    seqs = load(a.data, False)[::3]
     done = {json.loads(l)["key"] for l in open(a.out)} if Path(a.out).exists() else set()
-    for a0 in (0.05, 0.1, 0.15):
+    for a0 in (0.05, 0.1):
         for a1 in (0.1, 0.2, 0.4):
             for gamma in (1.0, 1.5, 2.5):
                 key = f"{a0},{a1},{gamma}"
@@ -397,14 +401,15 @@ def train(a):
         if not cold:
             hist = torch.from_numpy(np.stack([crop(s.taa[o], y, x, S, S) for s, y, x, o in items])).to(DEV).permute(0, 3, 1, 2)
             n = torch.full((N, 1, S, S), 8.0, device=DEV)
-        for b in frames:
+        for i, b in enumerate(frames):
+            torch.set_grad_enabled(i >= len(frames) - 4)  # 4 steps of history in the gradient: the 4 GB cap
             g = gather(b)
             o, n = recon(net, g, hist, n)
             if hist is not None:
                 m = g["ok"].float()
                 tl = tl + ((gam(o) - gam(catmull_rom(hist, g["hp"]) * g["gain"])).abs() * m).mean() / len(frames)
             hist = o
-        r = torch.from_numpy(np.stack([crop(s.ref, y, x, S, S) for s, y, x, _ in items])).to(DEV).permute(0, 3, 1, 2)
+        r = torch.from_numpy(np.stack([crop(s.ref, y, x, S, S) * np.float32(s.ref_gain) for s, y, x, _ in items])).to(DEV).permute(0, 3, 1, 2)
         l = loss_fn(hist, r) + a.temporal * tl
         opt.zero_grad()
         l.backward()
@@ -447,12 +452,14 @@ def evaluate(a):
     for s in load(a.data, True) + (load(a.data, False) if a.all else []):
         r = REFKEY(s)
         dist = gather(batch([(s, 0, 0, 0)], s.n - 1, (s.h, s.w)))["dist"].unsqueeze(1)
-        bands = {"all": None, "near40m": dist < 40, "far": (dist >= 40) & (dist < 5e4)}
+        inner = torch.zeros_like(dist, dtype=torch.bool)
+        inner[..., 20:-20, 160:-160] = True  # history from outside the window: the engine had it, the replay does not
+        bands = {"all": inner, "near40m": inner & (dist < 40), "far": inner & (dist >= 40) & (dist < 5e4)}
         ims = {"ref": r}
         for k, f in ways.items():
             o, _, fl = f(s)
             ims[k] = o
-            rec = {"seq": s.name, "held": s.name.startswith(HELD), "way": k, "flicker": fl, **{b: scores(o, r, m) for b, m in bands.items() if m is None or m.float().mean() > 0.02}}
+            rec = {"seq": s.name, "held": s.name.startswith(HELD), "way": k, "flicker": fl, **{b: scores(o, r, m) for b, m in bands.items() if m.float().mean() > 0.02}}
             rows.append(rec)
             with open(out / "metrics.jsonl", "a") as fo:
                 fo.write(json.dumps(rec) + "\n")

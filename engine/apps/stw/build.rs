@@ -3,7 +3,7 @@
 //! Same toolchain lookup as `layers/render-core/build.rs`: `$SLANGC`, else
 //! `$STW_DATA/tools/slang/<pinned>/bin/slangc` (`$STW_DATA` defaults to `/data/stw`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const SLANG_VERSION: &str = "2026.23.1"; // pinned in ADR 0001
@@ -27,11 +27,17 @@ fn main() {
     if !slangc.is_file() {
         panic!("\n\nstw-app: slangc not found at {}. Install Slang {SLANG_VERSION} (ADR 0001) or set SLANGC.\n\n", slangc.display());
     }
-    let src = dir.join("app.slang");
-    let result = Command::new(&slangc)
+    for name in ["app", "neural"] {
+        compile(&slangc, &dir, name, &out);
+    }
+}
+
+fn compile(slangc: &Path, dir: &Path, name: &str, out: &Path) {
+    let src = dir.join(format!("{name}.slang"));
+    let result = Command::new(slangc)
         .arg(&src)
         .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name", "-I"])
-        .arg(&dir)
+        .arg(dir)
         .arg("-I")
         .arg(dir.join("../../../layers/geology/shaders"))
         .arg("-I")
@@ -39,10 +45,10 @@ fn main() {
         .arg("-I")
         .arg(dir.join("../../../layers/water-lakes/shaders"))
         .arg("-o")
-        .arg(out.join("app.spv"))
+        .arg(out.join(format!("{name}.spv")))
         .output()
         .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
     if !result.status.success() {
-        panic!("slangc failed on app.slang:\n{}{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+        panic!("slangc failed on {name}.slang:\n{}{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
     }
 }

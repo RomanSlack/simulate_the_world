@@ -135,8 +135,11 @@ NnPixel nn_pixel(int2 px)
 // D0, D1 4 groups per 4 x 4 block. NB: blocks at half size.
 int2 nn_half() { return int2(nnp.size.xy) / 2; }
 uint nn_nb() { int2 h = nn_half(); return uint(h.x * h.y); }
-void nn_put(uint i, float4 v) { nn_act[i] = uint2(f32tof16(v.x) | (f32tof16(v.y) << 16), f32tof16(v.z) | (f32tof16(v.w) << 16)); }
-float4 nn_get(uint i) { uint2 u = nn_act[i]; return float4(f16tof32(u.x & 0xffffu), f16tof32(u.x >> 16), f16tof32(u.y & 0xffffu), f16tof32(u.y >> 16)); }
+// GLSL.std.450 packing: naga rejects the 16-bit integers of f32tof16
+uint nn_pack(float2 v) { return spirv_asm { result:$$uint = OpExtInst glsl450 PackHalf2x16 $(v) }; }
+float2 nn_unpack(uint u) { return spirv_asm { result:$$float2 = OpExtInst glsl450 UnpackHalf2x16 $(u) }; }
+void nn_put(uint i, float4 v) { nn_act[i] = uint2(nn_pack(v.xy), nn_pack(v.zw)); }
+float4 nn_get(uint i) { uint2 u = nn_act[i]; return float4(nn_unpack(u.x), nn_unpack(u.y)); }
 
 // One 4-channel input group times its 16 x 4 weights at w (4 rows per output group).
 void nn_mad(inout float4x4 a, uint w, float4 v)

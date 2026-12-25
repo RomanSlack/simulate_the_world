@@ -1364,7 +1364,7 @@ impl Engine {
         }
         let taa = if let (true, Some(weights)) = (d.taa, std::env::var_os("STW_NEURAL")) {
             // ADR 0164 (proposed): the reconstruction network in render.taau's slot
-            let t = crate::neural::Recon::new(gpu, &module, std::path::Path::new(&weights), w, h)?;
+            let t = crate::neural::Recon::new(gpu, std::path::Path::new(&weights), w, h)?;
             let params = t.params();
             graph.add_pass(Box::new(t));
             graph.set_timing_group("neural.recon", "taa");
