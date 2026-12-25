@@ -27,7 +27,7 @@ read as stacked plates and the stem shows through the whole crown.
 
 | Option | Result |
 |---|---|
-| Shoots as volumes of needles (one quad round the cylinder, needles or needle density found per pixel; commits 72681b3e to 2a1b54f8, `stand/shaders/sprays.slang`, not compiled) | Lost three blind reviews of three: beyond about 5 m at 1080p the needles merge and the shoots read as lobed leaves |
+| Shoots as volumes of needles (one quad round the cylinder, needles or needle density found per pixel; commits 72681b3e8 to 9819fd1ee, judged at eeb6ab660, `stand/shaders/sprays.slang`, not compiled) | Lost three blind reviews of three: beyond about 5 m at 1080p the needles merge and the shoots read as lobed leaves |
 | The full growth simulation (`stw-trees-conifer`, growth@5) | Bud by bud, minutes per tree set |
 | Ray marched crown volumes | Good beyond 60 m (the far spires do it), no needles or twigs nearer |
 
