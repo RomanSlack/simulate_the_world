@@ -51,7 +51,7 @@ I did not widen a limit after seeing this.
 
 `sum(w raw) / max(1, sum w)`, cell means taken out once with form-sum's quadratic B-spline, laid on the 32 m means of
 test windows, read at 2 m. This is a copy of form-sum's rule in the tool, **not its height pages**, and the Site fields come from
-the window (ground chosen by slope), not from form-place. Limits come from the same lidar windows read at 2 and 4 m.
+the window (ground chosen by slope), not from form-place. The real pages follow below. Limits come from the same lidar windows read at 2 and 4 m.
 
 12 forms as pushed at 00:48, four windows per class:
 
@@ -81,6 +81,26 @@ It passes there. It is no proof: it bounds how high a dam gets. Pits away from c
 
 **Which form.** Blend without it: gullies dams most at 30 to 40 degrees (1.5% to 0.4%), ledges makes most pits over 40
 (1.21 to 0.81 per hectare). Leaving gullies out is no cure: the others gain weight and pits triple (0.83 to 2.56).
+
+## form-sum's real pages (01:26)
+
+Level-23 pages of the baked region (upper American Fork, 4 x 4 level-19 pages; the inner 1,443 ha), read at 2 m. pages-none = today, pages-ALL2 = six forms with keep_falling,
+pages-ALL = the bake of 01:11, which I take to be the same forms before the rule. Split by the slope of the level-18 cell a place lies in. Dammed: water must rise over 0.1 m.
+
+| slope | channel places | coarse surface | today | six forms, before the rule | six forms with it | same, without cells cirques move over 3 m |
+|---|---|---|---|---|---|---|
+| under 30: dammed | 3,652 | 3.8% | 5.4% | 11.0% | 6.2% | 6.0% (today 5.3%) |
+| 30 to 40: dammed | 272 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| over 40: dammed | 3 | 0 of 3 | 0 of 3 | 0 of 3 | 0 of 3 | 1 place left |
+| under 30: pits per ha (deepest) | 931 ha | 0.03 (5.7 m) | 0.06 (6.1 m) | 1.30 (6.5 m) | 0.54 (6.3 m) | 0.46 (6.3 m) |
+| 30 to 40: pits per ha (deepest) | 380 ha | 0.00 | 0.00 | 0.01 (1.1 m) | 0.01 (1.1 m) | 0.00 |
+| over 40: pits per ha (deepest) | 132 ha | 0.00 | 0.00 | 0.14 (1.1 m) | 0.11 (1.1 m) | 0.00 |
+
+Reading: over 30 degrees no channel place is dammed, limit 1.0%. Under 30 the forms add 0.8 points to today's pages. The rule cut what the forms add from 5.6 to 0.8 points.
+By window instead of by place (12 windows of 540 m with a median slope of 30 to 40): 3.6% dammed, coarse surface alone 2.8%, today 3.3%. The relief adds 0.8 points, limit 1.0: passes, narrowly.
+Weak: one region without lidar; only 3 channel places over 40 degrees, so that row proves nothing for channels; the limits were set per window, not per place.
+Cirques move 87% of the cells by more than 0.05 m and 14% by more than 3 m (most 24.2 m). The table leaves out the 14%; leaving out 87% leaves no steep channel place to count.
+Pits per hectare of real ground (lidar test windows, elsewhere, read at 1 m): 0.3 at 20 to 30, 0.1 at 30 to 40, 0.2 over 40 degrees. Not covered: levels 19 to 22, ledges and gullies (not in ALL).
 
 ## Tried
 
