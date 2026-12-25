@@ -478,8 +478,9 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 
     // projected shares seen along the ray (Boolean canopy, both lattices)
     float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
-    // their sizes at steppe_sage.z have 3.05 times the plan area and 2.32 times the side area
-    float fs = 1.0 - exp(-shr * (F.steppe_sage.z > 0.0 ? 1.07 + 1.04 * cot : 0.35 + 0.45 * cot) * 0.50);
+    // at the sizes of steppe_sage.z: straight down the cover of the drawn ones (steppe.rs), from the side
+    // 2.32 times the area of the smaller sizes
+    float fs = 1.0 - exp(-shr * (F.steppe_sage.z > 0.0 ? 0.93 + 1.04 * cot : 0.35 + 0.45 * cot) * 0.50);
     float ft = 1.0 - exp(-grs * (0.10 + 0.17 * cot) * 8.0);
     float3 toward = normalize(-v - up * dot(-v, up) + up * 2.2);
 

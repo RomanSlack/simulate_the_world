@@ -212,8 +212,8 @@ mod tests {
         assert!((0.60..0.80).contains(&tall) && (0.10..0.25).contains(&cover), "{tall} m, {cover}");
         // steppe.slang `fs` straight down, at the mean share of cells with a bush
         let share = n / spots / (1.0 / (1024.0 * unit).powi(2) + 1.0 / (4096.0 * 0.2 * unit).powi(2));
-        let mean = 1.0 - (-share * 1.07 * 0.50).exp();
-        assert!((mean / cover - 1.0).abs() < 0.12, "drawn {cover}, mean {mean}");
+        let mean = 1.0 - (-share * 0.93 * 0.50).exp();
+        assert!((mean / cover - 1.0).abs() < 0.05, "drawn {cover}, mean {mean}");
     }
 
     /// A cell half steppe, half forest grows half the plants of a whole one.
