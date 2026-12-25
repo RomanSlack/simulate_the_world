@@ -259,3 +259,8 @@ The height window now carries exposed cliff exclusion in the first wet mask chan
   - Black dots beside stems sat at quad spacing: a pixel next to a blade shares its depth quad. The resolve tests the four neighbours.
   - Flicker against a 16-sample reference on `tools/shimmer.path.toml` (`tools/shimmer_quick.sh`, 30 frames): tflick 1.43 before, 1.35 after.
   - Open: light in cloud shade, canopy sagebrush once the sage lane lands, denser old tussock feet, taller closed cover, exclusive timing.
+- 2026-12-24, swarm grass, second shift. [Low sun](../../gallery/2026-12-25/grass-09-lowsun.jpg), [snow](../../gallery/2026-12-25/grass-10-snow.jpg).
+  - Cost at owner (shared L40S, p50, canopy + draw + place): 3.07 to 2.00 ms; owner-lowsun 3.14 to 2.06, owner-ground 2.38 to 1.49, valley-trees 1.90 to 1.58. Exclusive timing is open.
+  - 60 to 70% of `grass.draw` is pixel shading (probe with a constant shade). `straw_fs` serves everything past 20 m: coverage first, light only where something is left, no branches for forbs and wood. A drawn instance is a group of 8 blades.
+  - Blades are drawn far to near (`order.slang`, from lanes perf and scout-antialias). They blend by coverage and write depth, so near first cut dark pits into the tufts behind.
+  - A thin blade writes depth, so every later lookup by depth is at the blade, not at the ground seen through it. For snow that gave white cones (open seed heads over bare ground). The resolve now takes the snow of the nearest pixel without a blade. Any new pass that adds ground cover from `vis.depth` needs the same care.
