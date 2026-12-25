@@ -751,7 +751,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
         rock_m *= 1.0 - alp.w;
         grass_cov *= 1.0 - alp.w;
         talus *= 1.0 - alp.w;
-        if (alp.w > 0.5) on_rock1 = false;
     }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
