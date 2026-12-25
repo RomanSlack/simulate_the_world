@@ -63,8 +63,8 @@ pub struct Alpine {
     floor: bool,
     near: Ring,
     far: Ring,
-    /// Day of year of the last frame.
-    /// (snow-free until the first frame, or plants placed before it would find snow everywhere)
+    /// Snow threshold of the last frame, as f32 bits
+    /// (snow-free until then, or plants placed before it would find snow everywhere)
     snow: Arc<AtomicU32>,
 }
 
@@ -304,7 +304,7 @@ mod tests {
         let work = Some(std::thread::spawn(move || rx.recv().is_ok()));
         assert!(!due(&work, false) && due(&work, true));
         tx.send(()).unwrap();
-        assert!(work.unwrap().join().unwrap());
+        assert!(work.is_some_and(|w| w.join().unwrap()));
         assert!(!due::<bool>(&None, true));
     }
 }
