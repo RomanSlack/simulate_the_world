@@ -14,5 +14,9 @@ pollster = { workspace = true }
 serde_json = { workspace = true }
 stw-core-coords = { path = "../core-coords" }
 
+[dev-dependencies]
+# tests/cell_contract.rs: the integer side of the cell keys (ADR 0006).
+stw-procgen-core = { path = "../procgen-core" }
+
 [lints]
 workspace = true

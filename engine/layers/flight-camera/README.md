@@ -161,6 +161,22 @@ pub fn pose_hash(states: &[CameraState]) -> u64;                        // FNV-6
 
 Guarantees: `evaluate_path` is bit-identical for the same file and frame on any machine (pure f64 CPU math, no FMA-sensitive library calls in the hot path). `v_over_d <= R_max` in interactive mode. `near_m` never exceeds 0.05 * d_eff. The view matrix uploaded to the GPU is built by `render-core` from `orientation` only (no translation, S0); positions are camera-relative via `core-coords`.
 
+### Jumps
+
+A jump is a camera that moves without flying: F1 to F8, the cloud key, landing, `--poses`, a list of stills. Who takes notice, read in the merged code of 2026-12-25:
+
+| Follower of the camera | Notices a jump by |
+|---|---|
+| `Controller` (drawn pose, speed) | `steps = None` in every jump; test `a_jump_leaves_nothing_of_the_old_place` |
+| `LogRatePredictor` (streaming requests) | itself: moved further than its distance to the ground; test `a_jump_leaves_no_rates_behind` |
+| TAA history, clouds history | `taa_reset`, or 1 km and 50 km in one frame |
+| Near shrubs, wetland plants | themselves (96 m, 40 m): placed again before the frame is drawn |
+| Snow tracks, cloud clipmap, wind heights, regional albedo | themselves |
+| Exposure | `eye_reset`, set by F1 to F8 and stills, not by the cloud key or landing |
+| Far conifer map | only `restart_scene` (stills); live it stays at the old place until a worker is done and 50 upload frames are over |
+| Near-terrain shadow pages, wind epoch | wind epoch: only `restart_scene`; shadow pages: no one, the old plan is finished first |
+| Broadleaf, grass, flowers, alpine ground | no one: the old window stays until the worker is done |
+
 ## Budgets
 
 - GPU time: **0 ms** (CPU only).
