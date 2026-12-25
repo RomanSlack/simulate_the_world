@@ -80,3 +80,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `conifer-near-07-bark.jpg`: live engine, same place, heading 300, crop: a Douglas fir at about 4 m, bark and limbs before and after.
+- `conifer-near-09-crowns.jpg`: live engine, a slope at 100 to 300 m, fov 24. Before: crowns in flat tiers with the stem showing. After: the same amount of foliage spread over the height.
