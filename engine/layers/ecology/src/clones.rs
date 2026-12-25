@@ -5,7 +5,7 @@
 //! One genet is a set of ramets from one root system: about even aged, with one phenology
 //! (Barnes 1975, "Phenotypic variation of trembling aspen in western North America", Forest
 //! Science 21:319-328, separates neighbouring clones by leaf-out, autumn colour and bark).
-//! Wasatch clones are mostly 0.02 to 1.5 ha. Here a power diagram of jittered level-17 cells
+//! The clone size, about 0.5 ha, is a choice and not fitted. A power diagram of jittered level-17 cells
 //! (about 70 m), warped by two octaves of lattice noise, divides aspen communities.
 
 use stw_procgen_core::pcg4d;
@@ -77,6 +77,44 @@ pub fn phenology_days(traits: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs `clones.slang` as it is written, on the CPU: its text is also C++.
+    #[test]
+    fn the_gpu_twin_finds_the_same_clones() {
+        use std::{fmt::Write, process::Command};
+        let base = std::env::temp_dir().join(format!("stw-clones-{}", std::process::id()));
+        let cpp = base.with_extension("cpp");
+        let head = "#include <cstdio>\n#include <cstdint>\ntypedef uint32_t uint;\n\
+            struct uint2 { uint x, y; uint2(uint a, uint b) : x(a), y(b) {} };\n\
+            struct uint4 { uint x, y, z, w; uint4(uint a, uint b, uint c, uint d) : x(a), y(b), z(c), w(d) {} };\n\
+            uint4 pcg4d(uint4 v) {\n\
+            v.x = v.x * 1664525u + 1013904223u; v.y = v.y * 1664525u + 1013904223u;\n\
+            v.z = v.z * 1664525u + 1013904223u; v.w = v.w * 1664525u + 1013904223u;\n\
+            v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;\n\
+            v.x ^= v.x >> 16; v.y ^= v.y >> 16; v.z ^= v.z >> 16; v.w ^= v.w >> 16;\n\
+            v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;\n\
+            return v; }\n";
+        let main = "int main() { for (uint k = 0; k < 20000u; k++) {\n\
+            uint i = 1000000000u + k * 7919u, j = 2000000000u + k * 104729u;\n\
+            uint2 c = clone_at(4u, i, j);\n\
+            printf(\"%u %u %d\\n\", c.x, c.y, int(aspen_edge(4u, i, j, k & 255u))); } }\n";
+        std::fs::write(&cpp, format!("{head}{}{main}", include_str!("../shaders/clones.slang"))).unwrap();
+        let Ok(built) = Command::new("c++").arg(&cpp).arg("-o").arg(&base).output() else {
+            eprintln!("skipped: no c++ on this machine");
+            return;
+        };
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let gpu = String::from_utf8(Command::new(&base).output().unwrap().stdout).unwrap();
+        std::fs::remove_file(&cpp).ok();
+        std::fs::remove_file(&base).ok();
+        let mut cpu = String::new();
+        for k in 0..20000u32 {
+            let (i, j) = (1_000_000_000 + k * 7919, 2_000_000_000 + k * 104_729);
+            let c = clone_at(4, i, j);
+            writeln!(cpu, "{} {} {}", c.traits, c.grove as u32, aspen_edge(4, i, j, k & 255) as u32).unwrap();
+        }
+        assert!(gpu == cpu, "clones.slang and clones.rs disagree");
+    }
 
     #[test]
     fn groves_cover_their_share_and_keep_one_trait_word() {

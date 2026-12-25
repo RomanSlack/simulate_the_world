@@ -87,7 +87,14 @@ VOut tree_vs(VIn i)
     float2 rot = i.iarch == 0xffffffffu ? float2(1.0, 0.0) : i.irot;
     float3 local = i.pos;
     float spread = length(rot);
-    if (spread > 1.001)
+    // A thinned aspen stem (pass.rs) is wider as a whole, as leaves.slang draws its leaves.
+    bool thinned = spread > 1.001 && i.iarch != 0xffffffffu && uint(archs[i.iarch].crown_r.w) == SP_ASPEN;
+    if (thinned)
+    {
+        rot /= spread;
+        local.xy *= spread;
+    }
+    if (spread > 1.001 && !thinned)
     {
         // Grow the outer branches while keeping the bole at its original diameter.
         rot /= spread;
@@ -95,7 +102,7 @@ VOut tree_vs(VIn i)
     }
     // Each crown favours one open side. Vary the pitch of its limbs and
     // the lean of the bole together across mesh levels and shadow casters.
-    if (spread > 1.001)
+    if (spread > 1.001 && !thinned)
     {
         float2 bias = float2(i.iseed & 255u, (i.iseed >> 8) & 255u) / 255.0 - .5;
         float pitch = float((i.iseed >> 16) & 255u) / 255.0;
