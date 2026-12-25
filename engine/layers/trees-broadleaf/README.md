@@ -361,6 +361,7 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 
 `leaves.slang` takes the light between leaves from `materials/shaders/include/foliage.slang`, near and far with the same code, from the depths `crown_path` gives. Each leaf states its straight and its bounced sunlight in the surface alpha (4 and more), so a shadow removes only what it blocks.
 
+- **Not merged.** Against the later tip 6d547165 (gi, new crowns): new in front, groves at noon and low sun, backlit; old in side (by a hair) and cloud shade (modestly). Crowns in cloud shade are 20 to 25% darker than before: the model lights a crown as a flat canopy, without sky and ground light from the side and below. Lane foliage-light-b2 traces that light (ADR 0188).
 - Blind against the swarm branch 0b4e29da: new in side, front, groves at noon and low sun, backlit and cloud shade, all by small margins. The autumn aspens (`STW_ASPEN=1`) lost by a hair: less shade between crowns. The hill view at 800 m was a tie one trial earlier.
 - A leaf's hue varies less than before (measured range), so crowns are green where they were olive. Two reviews miss some of the old variety.
 - Per colour, half of the sun and sky hue difference is used in the resolve. All of it made shaded leaves navy, none made them brown. Half is by eye: a glint is white, and one luminance share cannot say so. A few slate blue leaves remain near trunks (0.65% of the side view, 0.34% before).
