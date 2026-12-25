@@ -5,7 +5,7 @@ use stw_camera_optics::exposure::{CameraSettings, LENS_Q, METER_K, ISO_SATURATIO
 use stw_camera_optics::eye::EyeState;
 use stw_camera_optics::pass::{COLOR_DISPLAY, COLOR_HDR};
 use stw_camera_optics::pass::agx_display;
-use stw_camera_optics::{CameraObserver, CameraOptics, EyeObserver, Look, Observer, ViewParams, demo};
+use stw_camera_optics::{CameraResponse, CameraObserver, CameraOptics, EyeObserver, Look, Observer, ViewParams, demo};
 use stw_render_core::{ContextDesc, FrameGraph, GpuContext};
 
 const W: u32 = 128;
@@ -196,4 +196,36 @@ fn eye_display_is_dithered() {
     println!("mean green byte: {means:.3?}");
     assert!(means[4] - means[0] < 1.0, "the ramp spans less than one code: {means:?}");
     assert!(means.windows(2).all(|w| w[1] > w[0] + 0.02), "{means:?}");
+}
+
+/// Colour: turned leaves in low sun (`display.rs`) through every response and the cinematic look,
+/// byte for byte with the CPU twin. The white-balance gains tint the neutral scene.
+#[test]
+fn coloured_signals_match_the_cpu_twin() {
+    use stw_camera_optics::display::{display_linear, srgb_encode};
+    let l = 2000.0;
+    let settings = CameraSettings { f_number: 8.0, shutter_s: 8.0 * 8.0 * METER_K / (l * 100.0), iso: 100.0 };
+    let frac = LENS_Q * METER_K / ISO_SATURATION;
+    let responses = [CameraResponse::StandIn, CameraResponse::DorfDigitalMedian, CameraResponse::PhoneHdrPlus, CameraResponse::CameraMedian];
+    let cases = responses.map(|r| (r, None)).into_iter().chain([(CameraResponse::StandIn, Some(Look::CINEMATIC))]);
+    for (response, look) in cases {
+        for signal in [[1.051, 0.593, 0.017], [0.319, 0.043, 0.020], [0.235, 0.152, 0.059]] {
+            let mut cam = CameraObserver::new(settings);
+            cam.vignetting = false;
+            cam.response = response;
+            cam.look = look;
+            cam.white_balance = signal.map(|s| s / frac);
+            let obs = Observer::Camera(cam);
+            let pre = obs.pre_exposure();
+            let (gpu, mut graph, mut optics) = uniform_scene(l, pre);
+            let px = render(&gpu, &mut graph, &mut optics, &obs, pre, 1);
+            let s = signal.map(|v| v as f32);
+            let cpu = look.map_or_else(|| display_linear(s, response, true), |k| agx_display(s.map(|v| v * (0.18 / 0.104)), &k));
+            for c in 0..3 {
+                let got = px.chunks(4).map(|p| p[c] as f64).sum::<f64>() / (W * H) as f64;
+                let want = srgb_encode(cpu[c]) as f64 * 255.0;
+                assert!((got - want).abs() < 3.0, "{response:?} {look:?} {signal:?} channel {c}: GPU {got:.1}, CPU {want:.1}");
+            }
+        }
+    }
 }
