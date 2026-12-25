@@ -27,7 +27,7 @@ struct LeafArch
     float4 box;     // xyz corner of the leaf box, w edge (archetype m)
     float4 crown_c; // xyz crown centre, w archetype height (m)
     float4 crown_r; // xyz crown radii, w species
-    uint4 range;    // x first leaf, y leaves, z twig length (m), w extinction per m (float bits)
+    uint4 range;    // x first leaf, y leaves, z length of a twig piece (m), w extinction per m (float bits)
 };
 
 struct Spec
@@ -144,7 +144,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float2 lod = leaf_lod(float(rank), k, full);
     float grow = lod.x, area = lod.y;
     float size = float((rec.z >> 8u) & 255u) / 128.0;
-    bool twig = ((rec.z >> 8u) & 255u) == 255u;
+    uint code = (rec.z >> 8u) & 255u;
+    bool twig = code >= 252u;
     float len = s.refl.w * size * sqrt(area) * grow * max(1.0, scale);
     bool gone = float(rank) >= k;
 
@@ -170,9 +171,10 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 q = along * (t - 0.4) + across * (side * half_w) + n * (abs(side) * half_w * fold - 0.10 * t * t);
     if (twig)
     {
-        // A bare shoot, 6 mm across, turned to the camera: a flat ribbon would vanish edge on.
-        // Fewer twigs are drawn wider, never longer, and a near one stays at least 0.7 pixels
-        // wide (up to 2 cm) so that it does not break up.
+        // A piece of a bare shoot, 7 mm across at the wood and 2 mm at the tip, turned to the
+        // camera: a flat ribbon would vanish edge on. Fewer twigs are drawn wider, never
+        // longer, and a near one stays at least 0.7 pixels wide, up to twice its width, so that it
+        // does not break up.
         if (fr.leaf.y == 0.0)
         {
             float3 view = yaw(yaw(lp * scale, irot) + ipos.xyz, float2(irot.x, -irot.y));
@@ -180,10 +182,12 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
             n = cross(along, across);
             n *= dot(n, view) > 0.0 ? -1.0 : 1.0;
         }
-        t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.65);
-        len = asfloat(a.range.z);
-        float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 0.010);
-        q = along * (t - 0.5) + across * (side * grow * max(min(0.0032 * area, 0.06), hair) / len);
+        side = corner == 1u || corner == 2u ? 1.0 : -1.0;
+        t = corner >= 2u ? 1.0 : 0.0;
+        len = asfloat(a.range.z) * scale;
+        float half_m = 0.0036 - 0.00065 * (float(code - 252u) + t);
+        float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 2.0 * half_m);
+        q = along * (t - 0.5) + across * (side * grow * max(min(half_m * area, 0.06), hair) / len);
     }
     float3 nv = normalize(n - across * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
 
