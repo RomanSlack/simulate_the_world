@@ -84,9 +84,11 @@ pub fn willows(lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &(dyn Fn(f64, 
                     }
                     // Nearest water in eight directions, and the slope from the same ring.
                     let (m_lat, m_lon) = (1.0 / 111_195.0, 1.0 / (111_195.0 * la.to_radians().cos()));
+                    // `ground` is NaN where water keeps trees out: that is water here, too.
                     let at = |a: usize, d: f64| {
                         let (s, co) = (a as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
-                        ground(la + d * s * m_lat, lo + d * co * m_lon)
+                        let v = ground(la + d * s * m_lat, lo + d * co * m_lon);
+                        if v.is_nan() { water - 0.1 } else { v }
                     };
                     let ring: [f64; 8] = std::array::from_fn(|a| at(a, 3.0));
                     let slope = ((ring[0] - ring[4]).hypot(ring[2] - ring[6]) / 6.0).atan().to_degrees();
@@ -151,6 +153,10 @@ mod tests {
         let v = willows(LAT + 0.0002, LON, 200.0, &bowl, &level);
         let common = |a: &[Tree], b: &[Tree]| a.iter().filter(|t| b.iter().any(|s| s.key == t.key && s.height_m == t.height_m && s.look == t.look)).count();
         assert_eq!(common(&w, &v), w.len());
+        // Ground that is NaN under water, as the app passes it to keep trees out, moves few of them.
+        let wet = |a: f64, b: f64| Some(bowl(a, b)).filter(|h| *h > 2_686.05).unwrap_or(f64::NAN);
+        let u = willows(LAT, LON, 200.0, &wet, &level);
+        assert!(u.len().abs_diff(w.len()) * 10 < w.len() && common(&u, &w) * 10 > w.len() * 9, "{} for {}", u.len(), w.len());
         // valley lakes keep their marsh
         let low: LakeLevelFn = Arc::new(|_, _| Some(1_347.0));
         assert!(willows(LAT, LON, 200.0, &|a, b| bowl(a, b) - 1_339.0, &low).is_empty());
