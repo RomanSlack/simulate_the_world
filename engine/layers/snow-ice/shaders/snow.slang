@@ -371,8 +371,10 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float share = 1.0 - exp(-h / 0.028);
         eventWet = pack.y * share;
         caught = F.plants.x * extent;
+        // Mean age of the snow in view: bare ground has none (src/storm.rs age_over).
+        float old = f_ground * (1.0 - share);
+        age = (share*pack.z + old*age) / max(share + old,1e-6);
         f_ground += (1.0 - f_ground) * share;
-        age = lerp(age,pack.z,share);
         depth4 += h * 0.25;
     }
 
