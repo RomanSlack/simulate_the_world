@@ -84,11 +84,18 @@ Guarantees:
 | `veg_unshadow`, `veg_terms`, `veg_pixel`, `veg_open_light` | reflectances without the satellite's noon shadow, then mean, lit and shaded colour |
 | `veg_keep`, `veg_octave`, `veg_lit_share`, `veg_skyline` | contrast left after filtering, noise that keeps the mean, sky hidden above a ridge |
 
-Inputs of `veg_view`: `cover` per unit of **sloped** surface (0 to 1), not map-view cover; `form` = crown radius, half height, height of the centre (m); unit vectors `v` to the camera, `l` to the sun, `n` ground normal, `up` vertical.
+Inputs of `veg_view`: `cover` per unit of **sloped** surface (0 to 1), not map-view cover; `form` = crown radius, half height, height of the centre (m), in Rust the type `VegForm { r, b, hc }` in the same order; unit vectors `v` to the camera, `l` to the sun, `n` ground normal, `up` vertical.
 
 Used by: `trees-conifer/stand` (`stand_fractions` in the shader, `fractions` in Rust) and `shrubs` (far canopy). Both call `veg_view` only; the other functions have no caller outside this crate yet. Shrubs passes map-view cover on slopes, which is wrong: task shrubs-0009.
 
 May not change alone: shader and Rust twin together (`tests/veg_aggregate.rs`, `gpu_matches_cpu`, worst difference below 4e-3), and the limits against ray traced crowns in the same file. A change to `veg_view` shifts the stand's reference table and the colour of far forest and thickets, so both users need a new look.
+
+State of the code against ADR 0118 (read 2026-12-25 at 6d5471657, nothing run for this note; doc-ground):
+
+- **Point 1 is in use.** `trees-conifer/stand` and `shrubs` call `veg_view`. The stand no longer pins its mean to Lambert (`VIEW_MEAN_BOUNDS` is 1 to 1) and reads its reference geometry from a table, so the warning about `rock_stand_cover` under Consequences is dealt with. The table of the Context section describes the passes before this change.
+- **Points 2 to 5 have no caller outside `materials`' own tests and example.** The stand and shrubs each keep their own solve that takes the satellite shadow out of the page, so `veg_unshadow` is not yet the only place.
+- **`grass`, its steppe and `terrain` do not call the module yet.**
+- **Shrubs passes a map-view cover** where `veg_view` wants cover per sloped surface: task shrubs-0009.
 
 ## Budgets
 
