@@ -419,4 +419,4 @@ Open: too little forest on the upper mountain (critic: about half in the photos,
 - The light a mapped crown gets off the ground takes the snow's albedo where snow lies (cause-snowtrees).
 - The tree map keeps to its cube face at the edge (it read wrapped cells, and rebuilt itself without end within 5 km of the low edges).
 
-Not rendered, no app build.
+Tests at e1014c599 (pod 5, debug build, no GPU): 41 pass, among them `shade_once`; `windows_end_at_the_faces_edge` stopped on a debug assert for tiles past the face. Cured in 2032bf704, not compiled since. Not rendered, no app build, not timed.
