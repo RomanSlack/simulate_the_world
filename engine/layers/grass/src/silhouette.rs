@@ -210,7 +210,7 @@ pub fn fill(p: &Profile) -> f32 {
     let (mut r, mut h, mut a) = (0.0, 0.0, 0.0);
     for &(code, share) in &p.slots {
         let s = &SPECIES[species_index(code)];
-        let (w, c) = (share / total, s.crown_r_m * s.crown_r_m);
+        let (w, c) = (share / total, crate::species::clump_cover(s));
         r += w * s.crown_r_m;
         h += w * c * s.leaf_m * 0.8;
         a += w * c;
@@ -235,6 +235,10 @@ mod tests {
             let f = fill(p);
             let s = profile_seen(p, 30f32.to_radians());
             eprintln!("{}: fill {:.3} table {:.3}; pigment {:.3?} table {:.3?}", p.name, f, p.fill, s.refl, &g.canopy[..3]);
+            assert!((f / p.fill - 1.0).abs() < 0.03, "{}: fill {f}", p.name);
+            for (b, c) in s.refl.iter().zip(&g.canopy) {
+                assert!((b / c - 1.0).abs() < 0.12, "{}: blades {:?}, canopy {:?}", p.name, s.refl, g.canopy);
+            }
         }
         for s in SPECIES {
             let v = [10f32, 30., 90.].map(|d| seen(s, d.to_radians(), 0.0));
