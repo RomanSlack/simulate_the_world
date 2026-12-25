@@ -300,14 +300,17 @@ impl TalusGpu {
 
     /// Tiles in view, or whose blocks can throw a shadow into it, nearest and largest first.
     fn wanted(&self, around: &mut Vec<Around>, bare: &HashSet<TileKey>, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey)> {
-        use rayon::prelude::*;
         if around.is_empty() {
             around.extend((0..LAYERS).map(|_| Around { at: DVec3::ZERO, tiles: Vec::new() }));
         }
         let field = &*self.field;
-        around.par_iter_mut().enumerate().for_each(|(k, a)| {
-            if a.at.distance(f.camera) > Self::SLACK * Self::far(k as u8, f) {
-                *a = Self::list(field, bare, k as u8, f);
+        // Threads of their own, and only when a list is out of date: on the shared pool every frame
+        // waited for whatever was being baked there.
+        std::thread::scope(|s| {
+            for (k, a) in around.iter_mut().enumerate() {
+                if a.at.distance(f.camera) > Self::SLACK * Self::far(k as u8, f) {
+                    s.spawn(move || *a = Self::list(field, bare, k as u8, f));
+                }
             }
         });
         let up = f.camera.normalize();
