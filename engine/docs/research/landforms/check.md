@@ -4,13 +4,13 @@ Written before the first generator was run. Code: `layers/terrain/tools/check_fo
 
 ## Method
 - **Places.** The lane's own `weight(s)` says where its landform belongs, so that is where it is judged. `Site` comes from
-  form-place's own functions (`shape`, `drain`, `cliffs`, `ground`) on 16 m means of the lidar. Candidates are 128 m windows on
+  form-place's own functions and geologic map (6c77f469c) on 16 m means of the lidar. Candidates are 128 m windows on
   the 32 m grid, inside a `test` 1 km square, with weight over 0.5 on at least half of the window (15 % for line forms:
   crests, creeks, faults), over 1,650 m in the 3DEP tiles (below that: streets and houses), no holes. A seeded shuffle
   (numpy `default_rng(20261225)`) takes 12, at most one per 1 km square. No window is swapped after a look.
 - **Surfaces.** Coarse: smooth surface with the lidar's 32 m cell means. Generator: coarse + `raw`, 2 x 2 samples per metre, mean
-  taken out per 32 m cell the way form-sum does it, 3 seeds. Noise: coarse + isotropic Gaussian noise, one amplitude per octave,
-  equal to the median of 12 `fit` windows of the same landform, 3 seeds. The noise never sees a test window.
+  taken out per 32 m cell the way form-sum does it, 2 seeds. Noise: coarse + isotropic Gaussian noise, one amplitude per octave,
+  equal to the median of 12 `fit` windows of the same landform, 2 seeds. The noise never sees a test window.
 - **Numbers**, only where weight is over 0.5, at 1 m:
   1. slope quantiles 25, 50, 75, 90 %, degrees;
   2. octave relief after the same coarse surface is taken off: blocks of 1, 2, 4, 8 m (wavelengths 2 to 32 m);

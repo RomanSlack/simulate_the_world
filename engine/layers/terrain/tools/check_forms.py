@@ -1,6 +1,6 @@
 """check-forms: judges landform generators on windows it draws itself. Rules and margins: docs/research/landforms/check.md.
 
-    python check_forms.py prep            16 m grids and their fields for each kind of rock
+    python check_forms.py prep            1 m and 16 m grids, then `fields`: what form-place says of every 16 m cell
     python check_forms.py judge FORM ...  one JSON line per form in out.jsonl, windows and pictures beside it
 """
 import json
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import tifffile
-from scipy.ndimage import map_coordinates, zoom
+from scipy.ndimage import map_coordinates
 from scipy.optimize import nnls
 
 R = Path("/root/l6/check-forms")
@@ -19,11 +19,8 @@ L = Path("/root/l6/lidar")
 MOSAIC = [L / "usgs_3dep_1m" / f for f in ("USGS_1M_12_x42y451_UT_2023SaltLakeCo_C24.tif", "USGS_1M_12_x43y450_UT_2023SaltLakeCo_C24.tif",
           "USGS_1M_12_x43y451_UT_2023SaltLakeCo_C24.tif", "USGS_1M_12_x44y450_UT_StatewideNCentral_2020_A20.tif")]
 MARGIN = np.array([2.5, 0.5, 0.3, 0.5])
-# Rock where bare: 2 quartzite, 3 limestone, 5 granite. Box: E and N in m where that rock is mapped.
-LITH = dict(slabs=(5, (432000, 446000, 4489984, 4496500)), cirques=(2, None), troughs=(5, (432000, 446000, 4489984, 4496500)),
-            karst=(3, None), badlands=(4, None))
-LINES = dict(crests=.15, creeks=.15, faults=.15, falls=.15, debrisflows=.15)
-SEEDS = (1, 2, 3)
+LINES = dict(crests=.15, washes=.15, faults=.15, falls=.15, debrisflows=.15)
+SEEDS = (1, 2)
 
 
 def load(path):
@@ -75,21 +72,29 @@ def prep():
         g.astype("<f4").tofile(R / f"{name}.h16")
         np.save(R / f"{name}.hole.npy", hole)
         meta[name] = (w, s, g.shape[0])
-        for lith in (2, 3, 4, 5):
-            subprocess.run([R / "check", "fields", R / f"{name}.h16", str(g.shape[0]), "0", "0", str(lith), R / f"{name}.{lith}.cells"], check=True)
-    json.dump(meta, open(R / "meta.json", "w"))
+    (R / "meta.json").write_text(json.dumps(meta))
+
+    fields()
+
+
+def fields():
+    for name, (w, s, n) in json.load(open(R / "meta.json")).items():
+        subprocess.run([R / "check", "fields", R / f"{name}.h16", str(n), str(w - 440000), str(s - 4500000), R / "utah.ground", R / f"{name}.cells"], check=True)
+
+
+def basis(n=10):
+    """Cubic interpolation of n cells of 32 m to 1 m as a matrix that keeps the cell means."""
+    t = (np.arange(n * 32) + .5) / 32 - .5
+    a = np.array([map_coordinates(r, [t], order=3, mode="nearest") for r in np.eye(n)]).T
+    return a @ np.linalg.inv(a.reshape(n, 32, n).mean(1))
+
+
+BASIS = basis()
 
 
 def smooth_surface(m):
-    """1 m surface over 32 m cells whose block means are m (cubic, corrected)."""
-    n = m.shape[0]
-    t = (np.arange(n * 32) + .5) / 32 - .5
-    y, x = np.meshgrid(t, t, indexing="ij")
-    c = m.astype(np.float64).copy()
-    for _ in range(8):
-        z = map_coordinates(c, [y, x], order=3, mode="nearest")
-        c += m - block(z, 32)
-    return map_coordinates(c, [y, x], order=3, mode="nearest")
+    """1 m surface over 10 x 10 cells of 32 m whose block means are m."""
+    return BASIS @ m @ BASIS.T
 
 
 def slopes(z, k):
@@ -168,37 +173,43 @@ def hump():
 HUMP = hump()
 
 
-def off_mean(h):
+def off_mean(h, form):
     m = block(h, 32)
+    if form == "benches":  # true addresses: its cells are not these, and it takes its own means out
+        return h, float(np.sqrt((m ** 2).mean()))
     return h - m.repeat(32, 0).repeat(32, 1) * HUMP, float(np.sqrt((m ** 2).mean()))
+
+
+def commit(form):
+    return dict(l.split() for l in open(R / "src/commits.txt"))[form]
 
 
 def draw(form, meta, split, want=12):
     """Windows (grid, x, y) by seeded shuffle, at most one per 1 km square; and how many there were."""
-    lith, box = LITH.get(form, (2, None))
     share = LINES.get(form, .5)
     cand = []
     for name, (w, s, n) in meta.items():
-        out = R / f"{name}.{form}.w"
-        subprocess.run([R / "check", "weight", form, R / f"{name}.{lith}.cells", str(n), str(w - 440000), str(s - 4500000), out], check=True)
+        out = R / f"{name}.{form}.{commit(form)}.w"
+        if not out.exists():
+            subprocess.run([R / "check", "weight", form, R / f"{name}.cells", str(n), str(w - 440000), str(s - 4500000), out], check=True)
         v = np.fromfile(out, "<f4").reshape(n, n)
         hole = np.load(R / f"{name}.hole.npy")
         elev = np.fromfile(R / f"{name}.h16", "<f4").reshape(n, n)
-        for y in range(6, n - 14, 2):
-            for x in range(6, n - 14, 2):
-                q = v[y:y + 8, x:x + 8]
-                if (q > .5).mean() < share or hole[y - 6:y + 14, x - 6:x + 14].any():
-                    continue
-                e, no = w + x * 16, s + y * 16
-                sq = {((e + a) // 1000, (no + b) // 1000) for a in (0, 127) for b in (0, 127)}
-                if len(sq) > 1:
-                    continue
-                sq = sq.pop()
-                if ("test" if sum(sq) % 3 == 0 else "fit") != split or (name == "mosaic" and elev[y:y + 8, x:x + 8].mean() < 1650):
-                    continue
-                if box and not (box[0] <= e < box[1] and box[2] <= no < box[3]):
-                    continue
-                cand.append((name, e, no, sq))
+        k = v > .5
+        box8 = lambda a: np.lib.stride_tricks.sliding_window_view(a, (8, 8))[6:n - 14:2, 6:n - 14:2]
+        good = box8(k).mean((2, 3)) >= share
+        good &= ~np.lib.stride_tricks.sliding_window_view(hole, (20, 20))[0:n - 20:2, 0:n - 20:2].any((2, 3))
+        high = box8(elev).mean((2, 3))
+        for a, b in np.argwhere(good):
+            y, x = 6 + 2 * a, 6 + 2 * b
+            e, no = int(w + x * 16), int(s + y * 16)
+            sq = {((e + a) // 1000, (no + b) // 1000) for a in (0, 127) for b in (0, 127)}
+            if len(sq) > 1:
+                continue
+            sq = sq.pop()
+            if ("test" if sum(sq) % 3 == 0 else "fit") != split or (name == "mosaic" and high[a, b] < 1650):
+                continue
+            cand.append((name, e, no, sq))
     rng = np.random.default_rng(20261225 + (split == "fit"))
     got, used = [], set()
     for i in rng.permutation(len(cand)):
@@ -209,16 +220,15 @@ def draw(form, meta, split, want=12):
     return got, len(cand), len({c[3] for c in cand})
 
 
-def raws(form, wins, meta, seed):
-    lith = LITH.get(form, (2, None))[0]
+def raws(form, wins, meta, seeds):
     out = {}
     for name in {w[0] for w in wins}:
         mine = [w for w in wins if w[0] == name]
         w, s, n = meta[name]
-        f = R / f"{form}.raw"
-        log = subprocess.run([R / "check", "raw", form, R / f"{name}.{lith}.cells", str(n), str(w - 440000), str(s - 4500000), str(seed), f,
+        f = R / f"{form}.{commit(form)}.raw"
+        log = subprocess.run([R / "check", "raw", form, R / f"{name}.cells", str(n), str(w - 440000), str(s - 4500000), ",".join(map(str, seeds)), f,
                              *[str(v) for m in mine for v in (m[1] - 440000, m[2] - 4500000)]], check=True, capture_output=True, text=True).stdout
-        a = np.fromfile(f, "<f4").reshape(len(mine), 2, 128, 128)
+        a = np.fromfile(f, "<f4").reshape(len(mine), len(seeds) + 1, 128, 128)
         out.update({m: a[i] for i, m in enumerate(mine)})
         out["cost"] = log.split()[-4]
     return out
@@ -247,21 +257,21 @@ def judge(form):
         print(form, "only", len(test), "windows")
         return
     amp = []
-    fw = raws(form, fit, meta, 1)
+    fw = raws(form, fit, meta, ())
     for w in fit:
         z, c = ground(w, meta)
-        amp.append(octaves(z - c, fw[w][1] > .5))
+        amp.append(octaves(z - c, fw[w][-1] > .5))
     amp = np.median(amp, 0)
-    gen = [raws(form, test, meta, s) for s in SEEDS]
+    gen = raws(form, test, meta, SEEDS)
     rows, vals, pics = [], dict(lidar=[], coarse=[], noise=[], gen=[]), []
     for i, w in enumerate(test):
         z, c = ground(w, meta)
-        k = gen[0][w][1] > .5
+        k = gen[w][-1] > .5
         lid = numbers(z, c, k)
         coa = numbers(c, c, k)
         gs, ns, mean = [], [], 0
         for s in SEEDS:
-            r, m = off_mean(gen[s - 1][w][0].astype(np.float64))
+            r, m = off_mean(gen[w][s - 1].astype(np.float64), form)
             mean += m / len(SEEDS)
             gs.append(numbers(c + r, c, k))
             nz = c + noise(amp, np.random.default_rng([s, i]))
@@ -279,8 +289,7 @@ def judge(form):
     wins = int((sc[:, 2] < sc[:, 1]).sum())
     beats = bool(np.median(sc[:, 2]) < np.median(sc[:, 1]) and wins >= .75 * len(rows))
     ok = [bool(v) for v in e["gen"] <= MARGIN]
-    com = dict(l.split() for l in open(R / "src/commits.txt")).get(form)
-    out = dict(form=form, commit=com, windows=len(rows), candidates=count, squares=squares, us=gen[0]["cost"],
+    out = dict(form=form, commit=commit(form), windows=len(rows), candidates=count, squares=squares, us=gen["cost"],
                errors={n: [None if np.isnan(x) else round(float(x), 2) for x in v] for n, v in e.items()},
                score=[round(float(v), 2) for v in np.median(sc, 0)], beats_noise=f"{wins}/{len(rows)}", beats=beats, within=ok, ok=beats and all(ok),
                medians={n: [np.round(x, 3).tolist() for x in v] for n, v in med.items()}, rows=rows)
@@ -297,4 +306,4 @@ def judge(form):
 
 
 if __name__ == "__main__":
-    prep() if sys.argv[1] == "prep" else [judge(f) for f in sys.argv[2:]]
+    dict(prep=prep, fields=fields, judge=lambda: [judge(f) for f in sys.argv[2:]])[sys.argv[1]]()
