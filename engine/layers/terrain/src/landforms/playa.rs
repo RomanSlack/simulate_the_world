@@ -46,21 +46,23 @@ fn shifted(s: &Site, x: f32, y: f32) -> Site {
     s.moved(((x * m[1][1] - y * m[1][0]) * k) as i32, ((y * m[0][0] - x * m[0][1]) * k) as i32)
 }
 
-/// Metres to the border between the two nearest of the jittered points, one per cell of `level`, and
-/// the distance to the nearest point over the cell's width. Exact with 3 x 3 cells: points keep to the
-/// middle half of their cells.
-fn polygon(s: &Site, seed: [u32; 4], level: u32, stream: u32) -> (f32, f32) {
+/// Metres to the border between the two nearest of the jittered points, one per cell of `level`. Every
+/// other row is set off by half a cell, or the borders follow the grid. 5 x 5 cells: a point leaves the
+/// middle of its cell by up to 0.6 widths.
+fn polygon(s: &Site, seed: [u32; 4], level: u32, stream: u32) -> f32 {
     let m = s.metric;
     let k = 0.5f32.powi(level as i32 - 18);
+    let (ci, cj) = s.cell(level);
     let (mut a, mut b) = (f32::MAX, f32::MAX);
-    for (x, y) in s.around(level) {
+    for q in 0..25u32 {
+        let (x, y) = (ci.wrapping_add(q % 5).wrapping_sub(2), cj.wrapping_add(q / 5).wrapping_sub(2));
         let (h, d) = (hash(seed, s.face, level, x, y, stream), s.from_cell(level, x, y));
-        let (u, v) = ((0.5 * unit(h[0]) - 0.25) * k, (0.5 * unit(h[1]) - 0.25) * k);
+        let (u, v) = ((0.7 * unit(h[0]) - 0.6 + 0.5 * (y & 1) as f32) * k, (0.7 * unit(h[1]) - 0.35) * k);
         let (e, n) = (d[0] - u * m[0][0] - v * m[1][0], d[1] - u * m[0][1] - v * m[1][1]);
         let r = e * e + n * n;
         if r < a { (a, b) = (r, a); } else if r < b { b = r; }
     }
-    ((b.sqrt() - a.sqrt()) * 0.5, a.sqrt() / (m[0][0].hypot(m[0][1]) * k))
+    (b.sqrt() - a.sqrt()) * 0.5
 }
 
 /// Channels: depth in m. A trunk joins one point per level-16 cell (130 to 150 m) to its lowest neighbour;
@@ -134,6 +136,8 @@ fn channels(s: &Site, seed: [u32; 4], trunk: f32) -> f32 {
         }
         (z, best, foot, c[2])
     });
+    // The nearest branch left out keeps a quarter cell away.
+    let lane = 0.25 * s.width(20);
     let near = |r: i64| { let t = 1.0 - (r as f32).sqrt() / CAP as f32; t * t.max(0.0).sqrt() };
     for y in 1..4usize { for x in 1..4usize {
         let k = y * 5 + x;
@@ -146,7 +150,7 @@ fn channels(s: &Site, seed: [u32; 4], trunk: f32) -> f32 {
         };
         let (d2, t) = reach(z, to);
         let d = 0.6 * trunk * (near(r) * (1.0 - t) + end * t);
-        let w = 0.8 + 6.0 * d;
+        let w = (0.8 + 6.0 * d).min(lane);
         deep = deep.max(d * bump(d2 / (w * w)));
     } }
     deep
@@ -178,15 +182,15 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     for (k, (level, a)) in SWELL.into_iter().enumerate() {
         h += a * 2.0 * (if level == 19 { bend[2] } else { fields(s, seed, level, S + 2 + k as u32)[2] } - 0.5);
     }
-    // Wind streaks: one noise of 8 m drawn out over 40 m.
-    for t in -2i32..=2 {
-        let d = 8.0 * t as f32;
-        h += STREAK * 0.4 * (fields(&shifted(s, d * WIND[0], d * WIND[1]), seed, 20, S + 6)[0] - 0.5);
+    // Wind streaks: one noise of 8 m drawn out over 28 m.
+    for t in -1i32..=1 {
+        let d = 10.0 * t as f32;
+        h += STREAK * 0.55 * (fields(&shifted(s, d * WIND[0], d * WIND[1]), seed, 20, S + 6)[0] - 0.5);
     }
     h += strand(s, seed, 44.0 * (veil[0] - 0.5) + 8.0 * (bend[3] - 0.5), smooth(0.25, 0.55, veil[1]));
     // Giant fissures: mostly healed, so a shallow trough.
     let open = smooth(0.58, 0.78, 0.75 * zone[2] + 0.25 * veil[1]);
-    if open > 0.0 && s.ground == Ground::Playa { h -= 0.10 * open * bump((polygon(&w, seed, 17, S + 7).0 / 1.5).powi(2)); }
+    if open > 0.0 && s.ground == Ground::Playa { h -= 0.10 * open * bump((polygon(&w, seed, 17, S + 7) / 1.5).powi(2)); }
     // Channels: where a basin gathers water.
     let wet = smooth(0.64, 0.80, zone[0]);
     if wet > 0.0 { h -= channels(&w, seed, wet * (0.18 + 0.32 * smooth(4.0, 6.5, s.area.max(1.0).log10()))); }
@@ -212,10 +216,15 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
 pub fn fine(s: &Site, seed: [u32; 4]) -> f32 {
     let salt = smooth(0.50, 0.70, fields(s, seed, 16, S + 13)[0]);
     let mut h = 0.0;
-    if salt > 0.0 { h += salt * (0.045 * bump((polygon(s, seed, 22, S + 14).0 / 0.28).powi(2)) - 0.0133); }
+    if salt > 0.0 {
+        let b = fields(s, seed, 22, S + 16);
+        let e = polygon(&shifted(s, 1.2 * (b[0] - 0.5), 1.2 * (b[1] - 0.5)), seed, 22, S + 14);
+        h += salt * (0.045 * bump((e / (0.16 + 0.24 * b[2])).powi(2)) - 0.0133);
+    }
     if salt < 1.0 {
-        let (e, _) = polygon(s, seed, 24, S + 15);
-        h += (1.0 - salt) * (0.0020 - 0.020 * bump((e / 0.022).powi(2)));
+        let b = fields(s, seed, 24, S + 17);
+        let e = polygon(&shifted(s, 0.3 * (b[0] - 0.5), 0.3 * (b[1] - 0.5)), seed, 24, S + 15);
+        h += (1.0 - salt) * (0.0020 - 0.020 * bump((e / (0.012 + 0.020 * b[2])).powi(2)));
     }
     h
 }
@@ -331,6 +340,24 @@ mod tests {
         assert!(worst < 0.012 && fine_worst < 0.022);
     }
 
+    /// The channel net is worked out afresh at each place: everywhere it must be the same net.
+    #[test]
+    fn channels_are_one_net() {
+        let (mut worst, mut hit) = (0.0f32, 0);
+        for l in 0..60 {
+            let mut a = 0.0;
+            for k in 0..20_000 {
+                let d = channels(&at(f64::from(k) * 0.02, f64::from(l) * 137.31, 0.0), SEED, 0.5);
+                if k > 0 { worst = worst.max((d - a).abs()); }
+                hit += u32::from(d > 0.02);
+                a = d;
+            }
+        }
+        println!("largest channel step over 2 cm {worst:.4} m, {:.3} of the line in a channel", hit as f32 / 1.2e6);
+        // The steepest bank falls 1.54 x depth / width: 0.30 m in 2 m, 4.6 mm in 2 cm.
+        assert!(worst < 0.005 && hit > 50_000);
+    }
+
     #[test]
     fn fine_has_no_mean() {
         let (mut m, mut n) = ([0.0f64; 2], [0u32; 2]);
@@ -364,11 +391,20 @@ mod tests {
         println!("channels: {n} calls, {:.0} ns each ({x:.1})", t.elapsed().as_nanos() as f64 / f64::from(n));
     }
 
-    /// `PLAYA_OUT=file` writes 1000 x 1000 heights at 1 m for the picture.
+    /// `PLAYA_OUT=file` writes 1000 x 1000 heights at 1 m for the picture, and FILE.fine beside it.
     #[test]
     fn picture() {
         let Ok(out) = std::env::var("PLAYA_OUT") else { return };
         let b: Vec<u8> = (0..1_000_000u32).flat_map(|k| raw(&at(f64::from(k % 1000), f64::from(k / 1000), 0.001), SEED).to_le_bytes()).collect();
-        std::fs::write(out, b).unwrap();
+        std::fs::write(&out, b).unwrap();
+        // And 20 m of salt beside 20 m of mud, 5 cm apart, with `fine`.
+        let salt = |x: f64| fields(&at(x, 40.0, 0.001), SEED, 16, S + 13)[0];
+        let xs = (0..500).map(|k| f64::from(k) * 20.0);
+        let edge = [xs.clone().max_by(|a, b| salt(*a).total_cmp(&salt(*b))).unwrap(), xs.min_by(|a, b| salt(*a).total_cmp(&salt(*b))).unwrap()];
+        let b: Vec<u8> = (0..320_000u32).flat_map(|k| {
+            let s = at(edge[(k / 160_000) as usize] + f64::from(k % 400) * 0.05, 30.0 + f64::from(k % 160_000 / 400) * 0.05, 0.001);
+            (raw(&s, SEED) + fine(&s, SEED)).to_le_bytes()
+        }).collect();
+        std::fs::write(out + ".fine", b).unwrap();
     }
 }
