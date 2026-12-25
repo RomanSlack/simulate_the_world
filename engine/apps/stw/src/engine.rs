@@ -47,6 +47,7 @@ use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
 use stw_lighting_gi::sun::{CloudMapping, SunDebugTerm, SunDesc, SunFrame, key_body};
 use stw_lighting_gi::{self as lighting_gi, LightingDesc, LightingMode};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
+use stw_render_core::start;
 use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
 use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::gpu_select::{GpuFrame, SelCounters};
@@ -908,6 +909,7 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
+        start::mark("terrain gpu");
         let mut river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
         // wetland-0001: the valley river takes a natural course before anything reads it.
         let wet_field = match (&mut river_data, std::env::var("STW_WETLAND").as_deref()) {
@@ -928,10 +930,12 @@ impl Engine {
             }
             _ => None,
         };
+        start::mark("rivers and wetland field");
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
         let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
+        start::mark("blocks and rock field");
         let talus = match &rock_field {
             Some(Ok(f)) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
                 let (t, f) = (terrain.clone(), f.clone());
@@ -943,6 +947,7 @@ impl Engine {
         for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
         }
+        start::mark("talus");
         graph.add_pass(Box::new(TerrainBridge));
         let wetland = wet_field.clone().map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
 
@@ -953,6 +958,7 @@ impl Engine {
                 graph.set_timing_group(slot(name).name, PLACEHOLDER_GROUP);
             }
         };
+        start::mark("wetland gpu");
         // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
         // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
         let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
@@ -964,6 +970,7 @@ impl Engine {
         } else {
             None
         };
+        start::mark("mountain ecology");
         let forest_field = forest_field.map(Arc::new);
         // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
         let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
@@ -1002,6 +1009,7 @@ impl Engine {
             }
             _ => None,
         };
+        start::mark("near conifer tables");
         let level = d.lakes.and_then(lake_level);
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
@@ -1016,6 +1024,7 @@ impl Engine {
                     Err(e) => eprintln!("--trees: no ecology east of the valley, so no aspen groves there: {e}"),
                 }
             }
+            start::mark("lake level and valley ecology");
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = {
                 let wet = wet_field.clone();
@@ -1037,7 +1046,9 @@ impl Engine {
                 }
                 x
             });
+            start::mark("conifer archetypes");
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
+            start::mark("trees");
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
             if let Some(l) = &level {
                 tb.set_lakes(l.clone());
@@ -1050,6 +1061,7 @@ impl Engine {
         } else {
             None
         };
+        start::mark("shoots");
         // Shrub crowns near the camera as leaves, into the trees' surface (ADR 0095).
         let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
@@ -1062,6 +1074,7 @@ impl Engine {
             }),
             _ => None,
         };
+        start::mark("near shrubs");
         // Grass (grass-0002, `--grass`): after the bridge, on `app.surface_ldr` and `vis.depth`,
         // in place of the vegetation.envelope placeholder.
         let grass = if d.grass {
@@ -1070,6 +1083,7 @@ impl Engine {
         } else {
             None
         };
+        start::mark("grass");
         // Wildflowers (flowers-0002): after grass, whose surface contract they share (ADR 0101).
         let flowers = if d.flowers && grass.is_some() {
             forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new))
@@ -1078,6 +1092,7 @@ impl Engine {
         } else {
             None
         };
+        start::mark("flowers");
         let micro_plant = d.micro_plant.filter(|_| grass.is_some()).map(|p| stw_micro_plant::MicroPlant::new(gpu, &mut graph, stw_micro_plant::Blade::at(&terrain, p)));
         if trees.is_none() && grass.is_none() {
             add_slot(&mut graph, "vegetation.envelope");
@@ -1117,6 +1132,7 @@ impl Engine {
             add_slot(&mut graph, "terrain_micro.raster");
             None
         };
+        start::mark("ground detail");
         // Lighting (lighting-gi-0004): the real `lighting.sun` without cascades (no caster
         // geometry in render-core's pools yet), so contact, horizon and cloud terms from
         // `vis.depth`; the other four lighting passes are the layer's stubs. Horizon pages
@@ -1160,6 +1176,7 @@ impl Engine {
         for p in ["lighting.horizon", "lighting.sky", "lighting.env", "lighting.reflect"] {
             graph.set_timing_group(p, PLACEHOLDER_GROUP);
         }
+        start::mark("lighting");
         // Snow cover (snow-ice-0001): reads `vis.depth`, writes `snow_ice.surface`, which the
         // resolve mixes over terrain's shade. The field is the one built for the world date.
         let storm = std::env::var_os("STW_SNOW_EVENT")
@@ -1177,6 +1194,7 @@ impl Engine {
             }
             None => None,
         };
+        start::mark("snow");
         // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
@@ -1193,6 +1211,7 @@ impl Engine {
             }
             m
         });
+        start::mark("materials");
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
         let mut runoff_field = None;
         let geology = if let Some(field) = rock_field {
@@ -1213,6 +1232,7 @@ impl Engine {
         } else {
             None
         };
+        start::mark("rock");
         // Shrubs (shrubs-0002): after geology, before the stand; the resolve mixes
         // `shrubs.surface` over the rest before the stand's.
         let shrubs = if d.shrubs {
@@ -1231,6 +1251,7 @@ impl Engine {
         } else {
             None
         };
+        start::mark("shrubs");
         let forest = if let Some(field) = forest_field {
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
             if near_conifers.is_some() {
@@ -1244,6 +1265,7 @@ impl Engine {
         } else {
             None
         };
+        start::mark("conifer stand");
         let runoff_map = crate::runoff::Runoff::texture(gpu);
         let alpine = crate::alpine::Alpine::new(gpu, terrain.clone(), level);
         let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
@@ -1252,12 +1274,14 @@ impl Engine {
         if let Some(x) = &wetland {
             x.add_ground(&mut graph);
         }
+        start::mark("surface resolve");
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
         let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
         if let Some(l) = &mut lakes { l.set_terrain(terrain.clone()); }
         let dry = lakes.as_ref().and_then(|l| l.dry_scene());
         let rivers = river_data.and_then(|r| open_rivers(&terrain, gpu, &mut graph, r, blocks.is_some(), dry));
+        start::mark("lakes and rivers");
         // Reconstruct cloud radiance before water for same-frame sky reflections.
         // Composite the visible sky after atmospheric perspective as before.
         let (clouds, cloud_columns, cloud_composite) = if d.clouds {
@@ -1268,6 +1292,7 @@ impl Engine {
             let (state, composite) = add_clouds(&mut graph, gpu, w, h, &snapshot)?;
             (Some(state), Some(snapshot), Some(composite))
         } else { (None, None, None) };
+        start::mark("clouds");
         if let Some(l) = &lakes {
             l.register_surface(&mut graph, d.clouds.then_some(clouds_pass::RADIANCE));
         } else {
@@ -1304,6 +1329,7 @@ impl Engine {
             g.set_rivers(Some(r.rivers.clone()));
         }
 
+        start::mark("water surface and runoff");
         // Atmosphere: LUTs (rebuilt only when params change), sky-view LUT, sky pixels.
         let params = AtmosphereParams::natural_present_slc();
         lut_pass::import_luts(&mut graph, gpu);
@@ -1322,6 +1348,7 @@ impl Engine {
             graph.set_timing_group(p, "atmosphere");
         }
 
+        start::mark("atmosphere");
         // Celestial (celestial-0007): Sun and Moon discs, stars and the Milky Way added
         // into sky pixels after `atmosphere.composite`, attenuated by the atmosphere's own
         // transmittance LUT through its published consumer bind group. Star data is the
@@ -1339,6 +1366,7 @@ impl Engine {
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
         graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
+        start::mark("stars");
         if let Some(composite) = cloud_composite {
             graph.add_pass(composite);
         } else {
@@ -1381,6 +1409,7 @@ impl Engine {
         graph.add_pass(Box::new(present));
         graph.compile(gpu)?;
 
+        start::mark("camera and present");
         let sel_params = SelectParams { target_px: d.target_px, ..Default::default() };
         let utc = (2026, 10, 1, 22, 30, 0.0);
         let celestial = sky_at(utc)?;

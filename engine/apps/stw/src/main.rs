@@ -55,7 +55,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use stw_flight_camera::{CameraMode, CameraState, PathFile};
-use stw_render_core::{ContextDesc, FrameTimings, GpuContext, TimingMode, WindowSurface};
+use stw_render_core::{start, ContextDesc, FrameTimings, GpuContext, TimingMode, WindowSurface};
 use stw_terrain::Terrain;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -640,6 +640,9 @@ fn season_key(args: &Args, w: clock::Utc) -> String {
     format!("albedo {albedo}  lakes m{lakes:02}  snow {snow}  clouds {clouds}")
 }
 
+/// Frames counted as loading in the start timeline.
+const START_FRAMES: u64 = 120;
+
 impl Run {
     /// Builds the engine for world instant `world` (startup, and again when the date moves
     /// into another season's data, ADR 0039 decision 3).
@@ -651,6 +654,7 @@ impl Run {
             Some(p) => (p.terrain, p.clouds),
             None => (open_terrain(world), None),
         };
+        start::mark("terrain pages and albedo");
         let terrain = Arc::new(terrain.map_err(|e| format!("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py): {e}"))?);
         eprintln!("stw: terrain pages {} levels, {:.0} MB, {:.1} s", terrain.store.levels.len(), terrain.store.bytes() as f64 / 1e6, t0.elapsed().as_secs_f64());
         if let Some(a) = &terrain.albedo {
@@ -707,6 +711,7 @@ impl Run {
             // water-rivers-0004: off unless --rivers until it is measured on the Dive.
             rivers: std::env::args().any(|a| a == "--rivers"),
         };
+        start::mark("snapshot choice");
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).map_err(|e| format!("engine: {e}"))?;
         if let Some(t) = &engine.trees {
             // Windowed: never wait for a background placement (headless keeps the
@@ -1143,6 +1148,12 @@ impl Run {
         self.engine.overlay_on.set(hud || self.flight_guide || self.creative_hint());
         let frame = self.engine.render(gpu, &cs, sim_dt, &self.hud, target);
         self.engine.overlay_on.set(hud);
+        // The first frames still load (placement, maps, pipelines): the timeline ends with them.
+        match self.frames {
+            0..START_FRAMES => start::mark(&format!("frame {}", self.frames)),
+            START_FRAMES => start::report("start: frame 120 done"),
+            _ => {}
+        }
         let info = match frame {
             Ok(i) => i,
             Err(e) => {
@@ -1460,6 +1471,7 @@ impl Run {
     }
 
     fn finish(&mut self, gpu: &GpuContext) {
+        start::report("start: run ended");
         self.engine.finish(gpu);
         let t = self.engine.drain_timings();
         self.all_gpu.extend(t);
@@ -2280,6 +2292,7 @@ fn apply_scene() {
 }
 
 fn main() {
+    start::begin();
     apply_scene();
     let args = parse_args();
     if args.headless {
