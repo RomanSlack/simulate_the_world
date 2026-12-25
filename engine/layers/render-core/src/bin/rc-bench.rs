@@ -518,7 +518,7 @@ fn mode_cull(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> V
             "occluded": stats.occluded, "overflow": stats.overflow, "other": other,
         }));
     }
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
 
     // Timing over the stress window, frames in path order, looping. The frame after
     // each wrap jumps back along the path (a camera cut) and is excluded.
@@ -587,7 +587,7 @@ fn mode_cull(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> V
         );
     }
     g.timing = stw_render_core::TimingMode::Groups;
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
     drop(g);
 
     // High depth complexity: fixed-clusters (10 k clusters, depth complexity 57), static
@@ -631,7 +631,7 @@ fn mode_cull(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> V
                     "warm_before_measuring": warm, "power": clk.window(t0, t1), "gpu_busy_fraction": busy }),
         );
     }
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
     json!({
         "fixed_clusters": fixed,
         "path": "stress-1000mph-100m stand-in: level 447.04 m/s at 100 m AGL over S1-style procedural terrain, 4 px cells, 30 km, all directions",
@@ -916,7 +916,7 @@ fn mode_rasterexp(clk: &ClockSampler, quick: bool) -> Value {
         rows.insert("triangles".into(), json!(set.triangle_count()));
         out.insert(sname.into(), Value::Object(rows));
     }
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
     Value::Object(out)
 }
 
