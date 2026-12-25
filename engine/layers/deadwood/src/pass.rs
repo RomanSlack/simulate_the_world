@@ -9,7 +9,7 @@ use std::sync::{Arc, mpsc};
 use glam::{DMat3, DVec3, DVec4, Vec3};
 use stw_planet_shape::{cube::normal_to_key, ecef_to_geodetic, normal_from_geodetic, offset::OffsetAnchor};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, vis::VIS_DEPTH};
-use stw_trees_broadleaf::pass::{SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, tree_shadows};
+use stw_trees_broadleaf::pass::{SUN_DEPTH, SUN_NEAR, SURFACE, SURFACE_FORMAT, TreeFrameInput, tree_shadows};
 use wgpu::util::DeviceExt;
 
 use crate::mesh::{ALL, LODS, SHAPES, Shape, VARIANTS, Vertex, build};
@@ -18,6 +18,7 @@ use crate::place::{Ground, Item, Kind, Stem, place};
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/deadwood.spv"));
 pub const PASS_NAME: &str = "deadwood.draw";
 pub const PASS_SUN: &str = "deadwood.sun";
+pub const PASS_SUN_NEAR: &str = "deadwood.sun_near";
 
 const MAX_LYING: usize = 1 << 16;
 const MAX_SNAGS: usize = 1 << 13;
@@ -61,6 +62,8 @@ pub struct DeadwoodFrame<'a> {
     pub trees: &'a TreeFrameInput,
     /// The trees' orthographic sun projection.
     pub sun_proj: glam::DMat4,
+    /// The same for their fine sun map (`TreesBroadleaf::near_projection`).
+    pub near_proj: glam::DMat4,
     /// Standing trees within [`crate::place::REACH_M`] + 60 m, any order, and a number that
     /// changes with them.
     pub stems: &'a Arc<Vec<Stem>>,
@@ -79,7 +82,7 @@ struct Built {
 
 struct Shared {
     ground: Arc<dyn Ground>,
-    frames: [wgpu::Buffer; 2],
+    frames: [wgpu::Buffer; 3],
     items: wgpu::Buffer,
     list: wgpu::Buffer,
     vertices: wgpu::Buffer,
@@ -207,7 +210,7 @@ impl Deadwood {
         let sun = tree_shadows();
         let shared = Rc::new(RefCell::new(Shared {
             ground,
-            frames: [0, 1].map(|_| empty("deadwood.frame", std::mem::size_of::<FrameU>(), U::UNIFORM)),
+            frames: [0, 1, 2].map(|_| empty("deadwood.frame", std::mem::size_of::<FrameU>(), U::UNIFORM)),
             items: empty("deadwood.items", (MAX_LYING + MAX_SNAGS) * std::mem::size_of::<Item>(), U::STORAGE),
             list: empty("deadwood.list", MAX_LIST * 4, U::STORAGE),
             vertices: init("deadwood.vertices", bytemuck::cast_slice(&vtx), U::VERTEX),
@@ -221,9 +224,10 @@ impl Deadwood {
             deterministic: true,
         }));
         if sun {
-            graph.add_pass(Box::new(WoodPass { sun: true, shared: shared.clone(), bind: None }));
+            graph.add_pass(Box::new(WoodPass { view: 1, shared: shared.clone(), bind: None }));
+            graph.add_pass(Box::new(WoodPass { view: 2, shared: shared.clone(), bind: None }));
         }
-        graph.add_pass(Box::new(WoodPass { sun: false, shared: shared.clone(), bind: None }));
+        graph.add_pass(Box::new(WoodPass { view: 0, shared: shared.clone(), bind: None }));
         Self { shared }
     }
 
@@ -352,8 +356,10 @@ impl Deadwood {
             snow: t.plant_snow,
         };
         gpu.queue.write_buffer(&s.frames[0], 0, bytemuck::bytes_of(&u));
-        let u = FrameU { view_proj: f.sun_proj.as_mat4().to_cols_array_2d(), sun_w: [0.0, 0.0, 0.0, 1.0], ..u };
-        gpu.queue.write_buffer(&s.frames[1], 0, bytemuck::bytes_of(&u));
+        for (clip, frame) in [f.sun_proj, f.near_proj].iter().zip(&s.frames[1..]) {
+            let u = FrameU { view_proj: clip.as_mat4().to_cols_array_2d(), sun_w: [0.0, 0.0, 0.0, 1.0], ..u };
+            gpu.queue.write_buffer(frame, 0, bytemuck::bytes_of(&u));
+        }
     }
 }
 
@@ -380,7 +386,8 @@ fn snag_item(t: &Snag, turn: glam::Mat3, anchor: Vec3) -> Item {
 }
 
 struct WoodPass {
-    sun: bool,
+    /// 0 the camera, 1 the trees' sun map, 2 their fine sun map (ADR 0135; the same pieces).
+    view: usize,
     shared: Rc<RefCell<Shared>>,
     bind: Option<wgpu::BindGroup>,
 }
@@ -390,9 +397,9 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }];
 impl Pass for WoodPass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: if self.sun { PASS_SUN } else { PASS_NAME },
-            kind: PassKind::Raster(if self.sun {
-                RasterTargets { color: &[], depth: Some(DepthTarget { id: SUN_DEPTH, clear: None }) }
+            name: [PASS_NAME, PASS_SUN, PASS_SUN_NEAR][self.view],
+            kind: PassKind::Raster(if self.view > 0 {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: [SUN_DEPTH, SUN_NEAR][self.view - 1], clear: None }) }
             } else {
                 RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
             }),
@@ -404,9 +411,9 @@ impl Pass for WoodPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
-        let Some(pipe) = &s.pipes[self.sun as usize] else { return };
+        let Some(pipe) = &s.pipes[self.view.min(1)] else { return };
         let bind = self.bind.get_or_insert_with(|| {
-            let e: Vec<_> = [&s.frames[self.sun as usize], &s.items, &s.list].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
+            let e: Vec<_> = [&s.frames[self.view], &s.items, &s.list].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
             ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
         });
         let mut e = ctx.raster();
@@ -414,7 +421,7 @@ impl Pass for WoodPass {
         e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, s.vertices.slice(..));
         e.set_index_buffer(s.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (mesh, inst) in &s.draws[self.sun as usize] {
+        for (mesh, inst) in &s.draws[self.view.min(1)] {
             let (first, n, base) = s.ranges[*mesh];
             e.draw_indexed(first..first + n, base, inst.clone());
         }
