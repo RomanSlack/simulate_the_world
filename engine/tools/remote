@@ -22,9 +22,10 @@ set -euo pipefail
 LOCAL_DATA=${STW_DATA:-/data/stw}
 CFG=$LOCAL_DATA/runpod/ssh_config
 SSH="ssh -F $CFG -o ConnectTimeout=15"
-POD=${STW_POD:-stw-pod}   # host alias in ssh_config: STW_POD=stw-pod2 picks a second pod
 ROOT=$(git rev-parse --show-toplevel)/engine
 NAME=$(basename "$(dirname "$ROOT")")
+# Host alias in ssh_config: STW_POD, else the lead's map ($STW_DATA/runpod/pod-of/<worktree>), else stw-pod.
+POD=${STW_POD:-$(cat "$LOCAL_DATA/runpod/pod-of/$NAME" 2>/dev/null || echo stw-pod)}
 # STW_REMOTE_WT moves the synced copy off the pod's small persistent volume (disposable).
 RDIR=${STW_REMOTE_WT:-/workspace/wt}/$NAME
 EXCL=(--exclude=/target --exclude=.git --exclude=/.claude --exclude=/gallery)
