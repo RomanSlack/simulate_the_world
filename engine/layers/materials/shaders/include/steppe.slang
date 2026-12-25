@@ -10,7 +10,7 @@
 //
 // Loops have constant trip counts and no `break` or `continue` (they hung the L40S).
 
-static const float SHRUB_H = 1.25;   // tallest plant (m)
+static const float SHRUB_H = 1.0;   // tallest plant (m)
 static const float TUFT_H = 0.62;
 
 struct SteppeHit
@@ -140,7 +140,7 @@ float pan_share(float4 lc, float stand)
 
 float shrub_share(float4 lc, float stand)
 {
-    return saturate((0.85 * lc.x + 0.03) * (1.0 + 0.95 * stand)) * (1.0 - pan_share(lc, stand));
+    return saturate((0.62 * lc.x + 0.03) * (1.0 + 0.95 * stand)) * (1.0 - pan_share(lc, stand));
 }
 
 float tuft_share(float4 lc, float stand, float fine)
@@ -253,7 +253,7 @@ float3 upright(float3 x, float3 up)
 // Sagebrush twigs lean upwards: the noise drawn out along `up`, less than grass.
 float3 sprig(float3 x, float3 up)
 {
-    return x * 1.25 - up * (0.75 * dot(x, up));
+    return x * 1.1 - up * (0.35 * dot(x, up));
 }
 
 // Nearest plant of one stratum and lattice on the ray a + d t, t in [0, tmax]. When the
@@ -293,7 +293,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
             bool grows = (r.x >> 24u) < (shrub ? node.x : node.y);
             float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);
             if (shrub)
-                tall = saturate(0.55 * tall + float(node.z) / 255.0 - 0.275);
+                tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);
             float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
             float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide) : lerp(0.30, 0.52, wide)), 0.47 * cell_m);
             float room = 0.5 - rad / cell_m;
