@@ -1,0 +1,53 @@
+--- a/engine/layers/terrain-micro/shaders/include/soil_gen.slang
++++ b/engine/layers/terrain-micro/shaders/include/soil_gen.slang
+@@ -120,7 +120,7 @@
+                 // chips and pits on what is big enough to show them
+                 if (k >= 5u) sh += 0.12 * s_noise(p + int2(h1 & 8191u), k - 2u, h2) + 0.03 * s_noise(p + int2(h1 & 8191u), k - 4u, h2);
+                 // the cover changes within a grain: near its limit the grain sinks, it is not cut
+-                sh -= 1.3 * (1.0 - saturate((occ - s_u(h)) * 7.0));
++                sh -= 1.3 * (1.0 - saturate((1.0 - s_u(h) / occ) * 7.0));
+                 float z = bed + d0 * size * hr * (sh - bury * (0.5 + s_b(h3, 2u)));
+                 if (z > b.h) { b.h = z; b.id = h | 1u; b.wall = saturate(sh * 1.6); b.q = v; }
+             }
+@@ -425,21 +425,25 @@
+     float3 stone_mean = s.lith.rgb;
+     // gravel gathers in patches and in the lag between clods
+     float lag = max(stony, 0.05 * (1.0 - max(flat_, sand))) * max(0.25, saturate(0.50 + 1.3 * n4m + 0.9 * n1m + 0.6 * n50 + 0.6 * n25 + 0.5 * stony)) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white) * (1.0 - 0.55 * trail) * (1.0 - max(root, burrow));
+-    float cov[6] = { 0.06, 0.10, 0.20, 0.32, 0.36, 0.30 };   // 125, 62, 31, 16, 8, 4 mm at full stoniness
++    // 250, 125, 62, 31, 16, 8, 4 mm at full stoniness: the seen covers match the soil survey's
++    // volumes per octave (terrain-micro/src/cobbles.rs)
++    float cov[7] = { 0.22, 0.27, 0.16, 0.16, 0.17, 0.17, 0.15 };
++    h -= 0.0055 * lag;                                  // the mean height stays
++    g.h = h;
+     float bed = h;
+     bool stone = false;
+-    for (int i = 0; i < 6; i++)
++    for (int i = 0; i < 7; i++)
+     {
+-        uint k = uint(8 - i);
++        uint k = uint(9 - i);
+         float d = float(1u << k) * UNIT;
+         float c = cov[i] * lag;
+         float kp = s_keep(0.7 * d, t);
+         if (c > 0.002)
+         {
+-            if (kp < 1.0 && !stone) g.rgb = lerp(g.rgb, stone_mean, c * (1.0 - kp));
++            if (kp < 1.0 && !stone) g.rgb = lerp(g.rgb, stone_mean, 0.42 * c * (1.0 - kp)); // buried, dusty and hidden parts do not show
+             if (kp > 0.0)
+             {
+-                SGrain q = s_grains(p, k, seed ^ (0xA001u + uint(i) * 0x101u), c * kp, i == 0 ? 0.42 : 0.50, worn, 0.30, bed);
++                SGrain q = s_grains(p, k, seed ^ (i == 0 ? 0xA0F1u : 0xA001u + uint(i - 1) * 0x101u), c * kp, i < 2 ? 0.42 : 0.50, worn, 0.30, bed);
+                 if (q.id != 0u && q.h > g.h)
+                 {
+                     uint r = s_mix(q.id ^ 0x77u);
+--- a/engine/layers/terrain-micro/shaders/soil.slang
++++ b/engine/layers/terrain-micro/shaders/soil.slang
+@@ -11,7 +11,7 @@
+ static const int LEVELS = 8;       // texel 0.49 mm x 2^level
+ static const int SIZE = 2048;      // texels a side of a level (32 x 32 tiles)
+ static const int TILE = 64;
+-static const float TOP = 0.090;    // m above and below the terrain surface the relief stays in
++static const float TOP = 0.160;    // m above and below the terrain surface the relief stays in
+ static const float BOTTOM = -0.060;
+ 
+ struct SoilFrame

@@ -49,3 +49,62 @@ Rock fragments in the surface horizon of the soils mapped here (SSURGO, 1,051 co
 - Roughness: no profile for Wasatch soil found. Lidar at 1 to 2 m: foothill 18 mm, fan 13 mm, steep mountain 47 mm rms (M,
   research/05). Carried down with each class's own slope of the spectrum (3.61, 3.09, 3.96) it gives, for 12.5 to 25 cm,
   **3.4, 4.2 and 6 mm** (D, an extrapolation over three octaves).
+
+## 3. The fix for soil: stones as the survey counts them
+
+`layers/terrain-micro/src/cobbles.rs` is a CPU twin of the stones in the soil branch's `soil_gen.slang` (s_noise, s_grains, the stone loop; not
+the clods, cracks, prints and litter). On stony colluvium (`stony` 0.62), mean of patches with all seven sizes drawn:
+
+| Ground seen under stones, % | 250 | 125 | 62 | 31 | 16 | 8 | 4 mm | all |
+|---|---|---|---|---|---|---|---|---|
+| survey | 7.7 | 7.7 | 4.5 | 4.5 | 4.5 | 4.5 | 3.3 | 36.7 |
+| soil branch now | **0** | **0.2** | 1.2 | 4.3 | 8.2 | 8.9 | 6.3 | 29.1 |
+| with the patch | 7.3 | 7.6 | 4.4 | 3.8 | 4.0 | 3.7 | 3.1 | 33.9 |
+
+Three causes, all in `s_grains` and the stone loop:
+1. `sh -= 1.3 * (1 - saturate((occ - u) * 7))` sinks a stone near the limit of its chance `occ`. For a rare class (`occ` under 1/7) that is
+   every stone. Relative to `occ` it does what its comment says.
+2. No class above 125 mm, and the cover table is weighted to grit.
+3. A class too small to draw adds its full asked cover of clean stone colour; drawn stones are part buried, dusty and hide each other. So
+   the soil **brightens by 26 %** (green 0.104 to 0.132) from a 1 mm to a 62 mm texel. With the factor 0.42: 2.5 %.
+
+The patch is `band-30-10cm-soil.patch` beside this file, against soil ed76b52a: five lines in `soil_gen.slang` and `TOP` 0.09 to 0.16 m in
+`soil.slang` (a 25 cm stone stands up to 0.12 m over a bed up to 0.045 m). It compiles to SPIR-V with slangc 2026.23.1. **Not run on a GPU, not
+seen in the engine.** Bake: one more class, one more s_grains call of 12. March: starts 7 cm higher, a few more steps on grazing rays (E).
+The relative margin also shows more of the rare 31 mm clods.
+
+## 4. Neighbours agree
+
+Test of `cobbles.rs` (4 tests, each also shown to fail on the present values, or on an unsunk bed):
+
+| Check | Margin, set before | Now | Patch |
+|---|---|---|---|
+| seen cover per class against the survey | 25 % (the survey rounds to steps of 5 % volume) | 6 or 7 of 7 classes miss | none misses, worst 18 % |
+| rms at 12.5 to 25 cm against lidar carried down | 3.4 to 6.0 mm | 2.1 | 4.9 |
+| octave to octave, 3 cm to 8 m | ratio 0.5 to 2 | passes | 2.99 4.15 **4.90** 4.34 3.82 4.09 4.65 4.44 mm |
+| mean height over the bed | 1 mm | 0.2 | 0.6 (3.1 if the bed is not lowered) |
+| mean colour over texels of 1 to 62 mm | 3 % | 26 % | 2.5 % |
+
+- **Above (band-1-03, band-3-1):** soil relief stays at 4 to 5 mm rms up to 8 m, but the lidar has 13 mm (fan) and 18 mm (foothill) at 1 to 2 m.
+  The missing part is mounds round plants, rills and stones over 25 cm, not this band's.
+- **Border with the blocks:** talus class 3 starts at 14 cm, class 4 at 29 cm. On soil the marched stones end at 25 cm and nothing follows. The survey
+  puts 1.7 % of the ground per octave under stones of 25 cm to 1 m on stony colluvium.
+- **Below (band-10-3cm):** seen covers per class are the table above; the border octave (62 to 125 mm) is 7.7 % of the ground.
+
+## 5. Talus: the Weibull curve against what is drawn
+
+A flat copy of the slot, collision and overlap rules of `talus.rs` (classes 2 to 6, one 12 m patch, no storeys, no slope), full small cover:
+
+| Ground seen, % | 7 to 14 cm | 14 to 29 | 29 to 58 | **58 to 115** | over 115 |
+|---|---|---|---|---|---|
+| Weibull, d50 0.20 m, k 1.3 | 19.6 | 30.8 | 26.4 | 6.3 | 0.1 |
+| `APRON` now (0.95 0.95 0.88 0.60 0.26) | 14.7 | 24.5 | 26.8 | **15.9** | 0 (one patch) |
+| `APRON` 0.95 0.95 0.82 0.23 0.01 | 15.0 | 28.9 | 30.4 | 7.0 | 0 |
+
+Blocks of 0.6 to 1.2 m take 2.5 times their share and push out cobbles. scout-talusfans found the same from lidar (8 % over 1 m at the top, real: 0).
+
+## 6. Tried
+
+- Raising the table alone (0.15 for the two largest, absolute margin replaced): 5.8 and 4.3 % seen, under the survey; raised to 0.22 and 0.27.
+- Unresolved factor 0.45: 62 mm texel 2 to 3 % too bright; 0.42 taken.
+- Simanton and Toy's slope law is not in: `stony` is one number per soil unit. Next step: scale `stony` by (2.3 + 16.2 ln slope %) over its value at the unit's mean slope.
