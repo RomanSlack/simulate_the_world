@@ -4,7 +4,7 @@
 # Shared GPU lock, no timing claims.
 set -uo pipefail
 OUT=$(realpath -m "$1"); SET=$2; shift 2; mkdir -p "$OUT"
-R=$(mktemp -d /root/soilraw.XXXX)
+R=$(mktemp -d "${TMPDIR:-/tmp}/soilraw.XXXX")
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 case $SET in
 afternoon) UTC=2012-06-25T21:00; V="valley-eye 40.701214,-111.858794,156,-35,1.7,45
@@ -38,4 +38,3 @@ for n in ("soil.detail","app.surface_resolve","grass"):
     m=re.search(r'"%s": \{\s*"max": ([\d.]+),\s*"p50": ([\d.]+)'%re.escape(n),t)
     if m: print(n,"p50 ms",m[2],"(shared GPU, indicative)")
 P
-rm -rf "$R"

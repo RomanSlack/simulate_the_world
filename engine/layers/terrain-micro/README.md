@@ -52,6 +52,8 @@ Bare ground within 56 m, on by default in the surface resolve (`STW_SOIL=0` turn
 - **Under grass** (`shaders/include/soil_shade.slang`): the grass owns litter and thatch. Where the litter share is set (litter in the survey, few stones, little sand) its ground colour stays and the relief only lights and shades it; elsewhere the soil replaces it, with the sun left at the tuft feet read back from `grass.surface.b`. `grass.surface.a` is no cover: it includes the ground, so it is about 1 across a meadow. The sky's part of the foot shade is a guess (half as deep) until the grass publishes it.
 - **Parameters** `$STW_DATA/derived/soils/aoi-v1.bin` (or `$STW_SOIL_MAP`): 577 map units at 30 m. Rebuild with `tools/soil_sda.py`, `tools/osd_colours.py`, `tools/soil_map.py`.
 - **Tools** `tools/soil_lab.sh OUT` renders the relief alone on a level plane in seconds and prints its mean against flat ground (label its pictures "soil lab", they are not the engine). `tools/soil_views.sh OUT afternoon|low` takes the live engine's views.
+- **Contract (Rust)** `soil::{SoilDetail::new, SoilDetail::set_frame, SURFACE, MATERIAL}`, used by `apps/stw`.
+- **Known limits.** (1) Without the soil map one loam is drawn everywhere (a line on stderr says so). (2) The relief is not in the depth buffer, so a blade's foot can sit a few centimetres off the drawn soil. (3) Hashes start over at a 0.25 degree region border, so the whole relief changes there at once; not looked at yet. (4) `tools/soil_map.py` calls all colluvium angular, but the Bonneville bench below Olympus carries rounded lake gravel (`swarm/rock-bonneville` 11079bd0f, `bonneville.md`): raise `worn` to about 0.6 between 1490 and 1575 m NAVD88 there.
 
 ## Loose rock as geometry (`terrain_micro.talus`, ADR 0112)
 
