@@ -15,25 +15,30 @@ void ff_leaves(float2 u, uint2 origin, uint shift, uint salt, float chance, floa
     {
         float2 f;
         uint2 c = sf_cell(u, origin, shift, f);
+        float reach = .7 + .5 * max(fu, .5) / size;
         [unroll] for (int k = 0; k < 9; ++k)
         {
             int2 o = int2(k % 3 - 1, k / 3 - 1);
             uint4 h = hash4(c.x + uint(o.x), c.y + uint(o.y), salt, 0xf100u);
-            uint4 g = hash4(h.x, h.y, h.z, h.w);
             float2 d = f - float2(o) - float2(hashf(h.x), hashf(h.y));
-            float a = 6.2831853 * hashf(h.z), r = .36 + .34 * hashf(g.x);
-            float2 ax = float2(cos(a), sin(a));
-            float along = dot(d, ax), across = dot(d, float2(-ax.y, ax.x));
-            float cover = saturate((r - length(float2(along, across * 1.45))) * size / max(fu, .5) + .5) * (hashf(h.w) < chance ? 1.0 : 0.0);
-            float over = hashf(g.y);
-            if (cover > .02 && over > top)
+            // No second hash without a leaf here, or where even the longest (.7) ends before this point.
+            if (hashf(h.w) < chance && dot(d, d) < reach * reach)
             {
-                top = over;
-                seen = max(seen, cover);
-                // The midrib is a pale fold; the two halves lean apart.
-                float rib = 1.0 - smoothstep(.0, .05 + fu / size, abs(across));
-                rho = lerp(lo, hi, hashf(g.z)) * (1.0 + .25 * rib);
-                slope = tilt * (ax * (hashf(g.w) - .5) + float2(-ax.y, ax.x) * (across > 0.0 ? -.45 : .45));
+                uint4 g = hash4(h.x, h.y, h.z, h.w);
+                float a = 6.2831853 * hashf(h.z), r = .36 + .34 * hashf(g.x);
+                float2 ax = float2(cos(a), sin(a));
+                float along = dot(d, ax), across = dot(d, float2(-ax.y, ax.x));
+                float cover = saturate((r - length(float2(along, across * 1.45))) * size / max(fu, .5) + .5);
+                float over = hashf(g.y);
+                if (cover > .02 && over > top)
+                {
+                    top = over;
+                    seen = max(seen, cover);
+                    // The midrib is a pale fold; the two halves lean apart.
+                    float rib = 1.0 - smoothstep(.0, .05 + fu / size, abs(across));
+                    rho = lerp(lo, hi, hashf(g.z)) * (1.0 + .25 * rib);
+                    slope = tilt * (ax * (hashf(g.w) - .5) + float2(-ax.y, ax.x) * (across > 0.0 ? -.45 : .45));
+                }
             }
         }
     }
