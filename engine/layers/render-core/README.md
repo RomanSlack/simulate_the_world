@@ -169,6 +169,8 @@ Share hidden by the ground (`cargo run --release -p stw-app --example hidden_sha
 | olympus-air | loose rock | 6,931 | 27.4% | 21.4% | 19.2% |
 | vv014 | loose rock | 3,638 | 53.5% | 43.5% | 15.2% |
 
+`skyline` has no caller in the app yet; swarm/fast-cull-plants (e283adc6) wires it into trees-broadleaf, loose rock is open. `depth.hiz` is binding 20 in `grass.slang`. Frame times of a run with `STW_COUNTERS` do not count: it times every pass on its own.
+
 No conifer or shrub instance stands in the camera's view there (they end at 420 m and 160 m; farther ones are shaded per pixel). Conifer placement in the tool lacks the app's June calibration and rock map; aspen groves are off, as in the app's default.
 
 ### Timings for the bench
