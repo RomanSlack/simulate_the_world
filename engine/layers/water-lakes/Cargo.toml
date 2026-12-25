@@ -19,6 +19,7 @@ stw-procgen-core = { path = "../procgen-core" }
 stw-ocean = { path = "../ocean" }
 stw-atmosphere = { path = "../atmosphere" }
 stw-terrain = { path = "../terrain" }
+stw-wind = { path = "../wind" }
 
 [lints]
 workspace = true

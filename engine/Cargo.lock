@@ -2203,6 +2203,7 @@ dependencies = [
  "stw-procgen-core",
  "stw-render-core",
  "stw-terrain",
+ "stw-wind",
  "wgpu",
 ]
 
