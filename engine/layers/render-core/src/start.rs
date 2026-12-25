@@ -78,6 +78,19 @@ impl<T: Send + 'static> Ahead<T> {
     }
 }
 
+/// Runs `a` on another thread while `b` runs here (one after the other with `STW_AHEAD=0`). For
+/// pipelines: the driver compiles each on the thread that asks for it.
+pub fn join<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
+    if !ahead_on() {
+        return (a(), b());
+    }
+    std::thread::scope(|s| {
+        let a = s.spawn(a);
+        let b = b();
+        (a.join().unwrap_or_else(|e| std::panic::resume_unwind(e)), b)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -91,5 +104,10 @@ mod tests {
         assert_eq!(super::Ahead::start(|| 7).get(), 7);
         let e = std::panic::catch_unwind(|| super::Ahead::start(|| -> u32 { panic!("no such file") }).get());
         assert_eq!(e.unwrap_err().downcast_ref::<&str>(), Some(&"no such file"));
+    }
+
+    #[test]
+    fn join_keeps_the_order_of_its_results() {
+        assert_eq!(super::join(|| 1, || "b"), (1, "b"));
     }
 }

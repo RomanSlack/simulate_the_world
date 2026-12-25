@@ -21,6 +21,7 @@ use glam::{DMat4, DVec3};
 use stw_atmosphere::sky_pass::{consumer_bind_group, consumer_layout};
 use stw_planet_shape::ellipsoid::WGS84;
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
+use stw_render_core::start::join;
 
 use crate::clipmap::{self, ClipSettings, Clipmap};
 use crate::density::CloudParams;
@@ -823,10 +824,16 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
     ]);
     let march_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(MARCH_PASS), entries: &entries });
     let atmo_layout = consumer_layout(dev);
+    let march_pipeline = |entry: &str| compute_pipeline(gpu, MARCH_PASS, spirv::MARCH, entry, &[&march_layout, &atmo_layout]);
+    // The slowest pipelines of the engine (with the rest of the clouds 56 s when the driver has no cache): together.
+    let ((pipeline, far_pipeline), (shadow, sky)) = join(
+        || join(|| march_pipeline("march_main"), || march_pipeline("march_far_main")),
+        || join(|| crate::shadow::ShadowPass::new(gpu, state.clone()), || crate::sky::SkyPass::new(gpu, state.clone())),
+    );
     let march = MarchPass {
         state: state.clone(),
-        pipeline: compute_pipeline(gpu, MARCH_PASS, spirv::MARCH, "march_main", &[&march_layout, &atmo_layout]),
-        far_pipeline: compute_pipeline(gpu, MARCH_PASS, spirv::MARCH, "march_far_main", &[&march_layout, &atmo_layout]),
+        pipeline,
+        far_pipeline,
         layout: march_layout,
         atmo_layout: consumer_layout(dev),
         bind: None,
@@ -908,8 +915,6 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         cache: None,
     });
     let composite = CompositePass { pipeline, layout: comp_layout, uniform, bind: None };
-    let shadow = crate::shadow::ShadowPass::new(gpu, state.clone());
-    let sky = crate::sky::SkyPass::new(gpu, state.clone());
     vec![Box::new(BakePass { state }), Box::new(shadow), Box::new(march), Box::new(sky), Box::new(reconstruct), Box::new(composite)]
 }
 
