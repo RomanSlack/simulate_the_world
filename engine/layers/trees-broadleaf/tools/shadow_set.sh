@@ -16,7 +16,7 @@ one() {
   local n=$1; shift; mkdir -p "$OUT/raw/$n"
   tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $FULL --per-pass --stats "$OUT/raw/$n/stats.json" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
     || { echo "FAIL $n"; tail -4 "$OUT/raw/$n/log.txt" | cut -c1-400; return; }
-  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=93)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
+  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=93)" && echo "ok $n"
 }
 NOON=2012-06-25T21:00
 LOW=2012-06-26T01:45
@@ -30,6 +30,11 @@ for n in $NAMES; do
     edgelow) one $n --stand 40.695330,-111.858450,300,-6 --utc $LOW "$@" & ;;
     steppe) one $n --stand 40.6945,-111.8584,10,-8 --eye 15 --utc $LOW "$@" & ;;
     groves) one $n --stand 40.701214,-111.858794,200,-7 --eye 70 --fov 40 --utc 2012-06-26T00:30 "$@" & ;;
+    owner) one $n --stand 40.701214,-111.858794,156,2 --utc $NOON "$@" & ;;
+    valley) one $n --stand 40.701214,-111.858794,200,1 --fov 15 --utc $NOON "$@" & ;;
+    vv014) one $n $(python3 -c "
+import json;v=json.load(open('bench/mountains/views.json'))['vv014'];p=v['pose'];W,H=v['size']
+print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg'],W,H,v['utc']))") "$@" & ;;
     sage) one $n --stand 40.701214,-111.858794,156,-20 --utc $NOON "$@" & ;;
     ownerground) one $n --stand 40.701214,-111.858794,156,-35 --utc $NOON "$@" & ;;
     sagelow) one $n --stand 40.701214,-111.858794,120,-12 --utc $LOW "$@" & ;;

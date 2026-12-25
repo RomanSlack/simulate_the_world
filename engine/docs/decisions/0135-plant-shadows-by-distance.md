@@ -44,7 +44,8 @@ leaves already shade it.
 
 `shrubs.surface` holds its own crowns' shadows and `light.sun_vis`, and took no
 shadow of taller plants. The resolve now takes its direct share times the sun
-that blockers more than 1.5 to 5 m up the ray, and the far rings, leave.
+that plants 5 to 7 m above the point (in height, so an oak does not shade itself
+twice at a low sun), and the far rings, leave.
 
 ## Who casts on what
 
@@ -61,7 +62,8 @@ R: rings, T: traced in the stand, S: statistics of the drawn canopy, none: a gap
 | Conifers | broadleaf crowns | F | C | none | none |
 | Oak, maple, sage | ground, themselves, trees | F | C, oak only | S | S |
 | Grass, forbs | ground | contact march and the tuft's own shade | S | S | S |
-| Any plant | rock and water | F | C | R, T | T |
+| Any plant | rock, the bed under water | F | C | R, T | T |
+| Any plant | water surfaces, wetland ground | none | none | none | none |
 
 ## Alternatives considered
 

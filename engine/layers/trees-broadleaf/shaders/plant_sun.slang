@@ -82,6 +82,19 @@ float plant_sun(float3 p, float4x4 to_sun, float4x4 to_near, bool on_plant, out 
     return 1.0 - hidden;
 }
 
+// Sun past the plants that stand well above the shrubs, for the shrub canopy. Heights, not metres of
+// ray: at a sun 20 degrees high an oak's own top is 5 m up the ray from 1.7 m below it.
+float tall_plant_sun(float3 p, float4x4 to_sun, float up_sun)
+{
+    float3 q = mul(to_sun, float4(p, 1.0)).xyz;
+    float edge = max(abs(q.x), abs(q.y));
+    if (to_sun[3][3] == 0.0 || edge >= 0.998)
+        return 1.0;
+    float high;
+    float h = disc_hidden<false, 2>(q, 512.0 / SUN_MAP_N, float2(5.0, 7.0) / max(up_sun, 0.05), high);
+    return 1.0 - h * (1.0 - smoothstep(0.84, 0.998, edge));
+}
+
 // Past the 25 cm map: the broadleaves' rings of leaf optical depth. A crown must not shade
 // itself twice (its own leaves store their depth), so on plants only leaves well up the ray count.
 // up_sun: sine of the sun's elevation.
