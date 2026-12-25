@@ -92,6 +92,10 @@ pub fn slope_variance_resolved(total: [f32; 3], u10: f64, om: f64, k_cut: f64) -
         return [0.0, 0.0];
     }
     let (tu, tc) = mss_band(u10, om, K_MIN, K_MAX);
+    // near 1 mm/s and below, every term of the spectrum underflows: nothing to resolve, not 0 / 0
+    if tu <= 0.0 || tc <= 0.0 {
+        return [0.0, 0.0];
+    }
     let (ru, rc) = mss_band(u10, om, K_MIN, k_cut.min(K_MAX));
     [
         (total[0] as f64 * (ru / tu)) as f32,
@@ -103,6 +107,16 @@ pub fn slope_variance_resolved(total: [f32; 3], u10: f64, om: f64, k_cut: f64) -
 mod tests {
     use super::*;
     use crate::brdf::slope_variance_total;
+
+    /// A wind of 1 mm/s gave 0 / 0 = NaN (audit-ocean).
+    #[test]
+    fn resolved_slope_is_finite_in_a_near_calm() {
+        for w in [0.0, 1e-6, 1e-4, 1e-3, 2e-3, 0.1, 1.0] {
+            let total = slope_variance_total([w as f32, 0.0], 0.0);
+            let r = slope_variance_resolved(total, w, 0.84, 10.0);
+            assert!((0.0..=total[0]).contains(&r[0]) && (0.0..=total[1]).contains(&r[1]), "u10 {w}: {r:?}");
+        }
+    }
 
     /// Records the measured falsification of the spec's assumption, so a
     /// change to the spectrum that fixes (or worsens) it is noticed.
