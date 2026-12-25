@@ -317,7 +317,8 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let (lean, lean_az, sweep) = (rng.range(0.0, 0.04), rng.range(0.0, TAU), rng.range(-0.02, 0.02));
     let r_dbh = 0.5 * sp.dbh_over_h * h;
     let stem_at = |z: f32| Vec3::new(lean_az.cos(), lean_az.sin(), 0.0) * (lean * z + sweep * z * z / h) + Vec3::Z * z;
-    let stem_r = |z: f32| r_dbh * (1.12 * (1.0 - z / h)).max(0.012).powf(0.9) + r_dbh * 0.38 * (-z.max(-0.3) / (1.8 * r_dbh)).exp();
+    // The flare stops growing just under the ground: by z alone it reaches 5 to 25 m on saplings.
+    let stem_r = |z: f32| r_dbh * (1.12 * (1.0 - z / h)).max(0.012).powf(0.9) + r_dbh * 0.38 * (-z.max(-0.5 * r_dbh) / (1.8 * r_dbh)).exp();
     let zs: Vec<f32> = {
         // Dense rings in the flare, then every half metre.
         let mut v: Vec<f32> = vec![-0.9, -0.55, -0.3, -0.14];
@@ -1013,6 +1014,18 @@ impl Pass for ShootPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The buried foot of a sapling must not spread into a plate that a steep slope lays bare.
+    #[test]
+    fn stems_stay_stem_wide_below_ground() {
+        for t in library() {
+            let a = &t.arch;
+            let r_dbh = 0.5 * CONIFERS.get(a.species as usize).unwrap_or(&SNAG).dbh_over_h * a.height_m;
+            // meta: radius of the wood in mm
+            let foot = a.bark[0].vertices.iter().filter(|v| v.pos[2] < 0.0).map(|v| v.meta as f32 * 0.001).fold(0.0, f32::max);
+            assert!(foot > r_dbh && foot < 2.5 * r_dbh, "species {} {} m: foot {foot} m, stem {r_dbh} m", a.species, a.height_m);
+        }
+    }
 
     #[test]
     fn trees_are_deterministic_and_fill_the_outline() {
