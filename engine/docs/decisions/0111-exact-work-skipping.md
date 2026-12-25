@@ -1,8 +1,8 @@
 # ADR 0111: Skip work that cannot change the picture
 
-Status: Proposed
-Date: 2026-12-24
-Layers: clouds, grass, trees-broadleaf, app
+**Status:** Proposed
+**Date:** 2026-12-24
+**Affects:** clouds, grass, trees-broadleaf, app (timing runs)
 
 ## Context
 
@@ -24,6 +24,18 @@ Images at fixed exposure differ no more than two runs of the same build at owner
 
 Two runs of one build can differ by about 2% on all ground, because the clouds' sky-light ratio is read back a frame earlier or later. Repeat both builds before calling a flat tone shift a change.
 
+## Alternatives considered
+
+| Option | Why not (or why later) |
+|---|---|
+| March the far clouds for one pixel in four (`far_interleave` 4) | Later: it changes the picture and depends on the reconstruction the clouds lane is rewriting (ADR 0098) |
+| Fewer sun samples per lit cloud sample | Changes the lighting. Without any, the owner view saves 1.1 ms |
+| Lower tree detail in the sun map | Changes the shadows' edges |
+
 ## Consequences
 
 No setting and no visual change. The bounds are now part of the cloud thresholds, and point 3 ties the tree sun map to the view.
+
+## How we would know we were wrong
+
+A cloud edge, a grass blade or a tree shadow that appears only when the bound is removed, or a shadow that pops in while the camera turns. `bench/swarm_ab.sh` compares two builds at the same poses.
