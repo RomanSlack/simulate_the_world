@@ -14,7 +14,7 @@ fn pass_builds_on_the_device() {
     };
     let mut graph = FrameGraph::new(&gpu, 8);
     let field = Arc::new(stw_ecology::CommunityField::default());
-    let _t = stw_trees_broadleaf::TreesBroadleaf::new(&gpu, &mut graph, 64, 64, field, Arc::new(|_, _| 0.0), None);
+    let _t = stw_trees_broadleaf::TreesBroadleaf::new(&gpu, &mut graph, 64, 64, field, stw_trees_broadleaf::pass::Site { height: Arc::new(|_, _| 0.0), soil: None }, None);
     let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
 }
 
@@ -28,7 +28,7 @@ fn far_shadow_redraw_time() {
     let field = Arc::new(stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("valley")).expect("field"));
     for (name, lat, lon) in [("valley", 40.701_214_f64, -111.858_794_f64), ("Olympus", 40.656, -111.79)] {
         let mut graph = FrameGraph::new(&gpu, 8);
-        let t = stw_trees_broadleaf::TreesBroadleaf::new(&gpu, &mut graph, 64, 64, field.clone(), Arc::new(|_, _| 0.0), None);
+        let t = stw_trees_broadleaf::TreesBroadleaf::new(&gpu, &mut graph, 64, 64, field.clone(), stw_trees_broadleaf::pass::Site { height: Arc::new(|_, _| 0.0), soil: None }, None);
         let up = normal_from_geodetic(lat.to_radians(), lon.to_radians());
         let side = up.any_orthonormal_vector();
         let frame = |a: f64| {

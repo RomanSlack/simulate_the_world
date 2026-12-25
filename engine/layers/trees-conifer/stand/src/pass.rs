@@ -27,6 +27,8 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 /// lighting-gi's sky visibility (z: cosine-weighted, w: occluders' sun cosine; lighting-gi-0010).
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+/// The normal terrain shaded `app.surface_ldr` with (terrain).
+pub const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// `geology.rock` (ADR 0025): rock cover, cell fraction, lithology and k, valid.
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 /// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
@@ -188,7 +190,7 @@ struct MapFrame {
 /// taken from its thread this many frames later (a fixed count, so a replay repeats) and
 /// uploaded over [`MAP_UPLOAD_FRAMES`] (53 MB in one frame would be a hitch).
 const MAP_SHIFT_M: f64 = 700.0;
-const MAP_AFTER_FRAMES: u64 = 480;
+const MAP_AFTER_FRAMES: u64 = 200;
 const MAP_UPLOAD_FRAMES: usize = 50;
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -446,7 +448,7 @@ impl Stand {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
-        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND];
+        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL];
         reads.extend(rock_ends.map(|_| GEOLOGY_ROCK));
         reads.extend(snow.then_some(SNOW_GROUND));
         reads.extend(hiders);
@@ -647,6 +649,7 @@ impl Pass for StandPass {
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
                     tv(14, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
                     tv(15, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }),
+                    tv(12, r.view(TERRAIN_NORMAL)),
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

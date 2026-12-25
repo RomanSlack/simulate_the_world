@@ -341,26 +341,33 @@ pub fn refraction(alt: f64, h: f64) -> f64 {
     (arcmin / 60.0).to_radians().max(0.0) * (-h.max(0.0) / 8_434.0).exp()
 }
 
+/// The Sun or the Moon as seen from the camera, refracted.
+pub fn body_view(sky: &stw_celestial::SkyState, camera_ecef: DVec3, kind: KeyBodyKind) -> BodyView {
+    let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera_ecef);
+    let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+    let (dir, angular_radius) = match kind {
+        KeyBodyKind::Sun => (sky.sun_dir_from(camera_ecef), sky.sun_angular_radius(camera_ecef)),
+        KeyBodyKind::Moon => (sky.moon_dir_from(camera_ecef), sky.moon_angular_radius(camera_ecef)),
+    };
+    let el = dir.dot(up).clamp(-1.0, 1.0).asin();
+    let elevation = el + refraction(el, h);
+    let horiz = (dir - up * dir.dot(up)).normalize_or_zero();
+    let dir = if horiz == DVec3::ZERO { dir } else { (horiz * elevation.cos() + up * elevation.sin()).normalize() };
+    BodyView { kind, dir, angular_radius, elevation }
+}
+
 /// Spec "Key light": the Sun while any part of its refracted disc is above the apparent
 /// horizon at the camera, otherwise the Moon if it is up, otherwise the Sun (its direct
 /// term is zero then, so the switch cannot pop). The camera position is ECEF metres
 /// (the spec's `WorldPos`, converted by the caller).
 pub fn key_body(sky: &stw_celestial::SkyState, camera_ecef: DVec3) -> KeyBody {
-    let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera_ecef);
-    let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+    let h = stw_planet_shape::ecef_to_geodetic(camera_ecef).2;
     // Apparent dip of the horizon: geometric dip with the refraction coefficient of
     // horizon::REFRACTION_K (curvature reduced by 13%).
     let r = crate::horizon::R0;
     let dip = (2.0 * h.max(0.0) * (1.0 - crate::horizon::REFRACTION_K) / r).sqrt();
-    let view = |kind: KeyBodyKind, dir: DVec3, radius: f64| -> BodyView {
-        let el = dir.dot(up).clamp(-1.0, 1.0).asin();
-        let el_app = el + refraction(el, h);
-        let horiz = (dir - up * dir.dot(up)).normalize_or_zero();
-        let dir_app = if horiz == DVec3::ZERO { dir } else { (horiz * el_app.cos() + up * el_app.sin()).normalize() };
-        BodyView { kind, dir: dir_app, angular_radius: radius, elevation: el_app }
-    };
-    let sun = view(KeyBodyKind::Sun, sky.sun_dir_from(camera_ecef), sky.sun_angular_radius(camera_ecef));
-    let moon = view(KeyBodyKind::Moon, sky.moon_dir_from(camera_ecef), sky.moon_angular_radius(camera_ecef));
+    let sun = body_view(sky, camera_ecef, KeyBodyKind::Sun);
+    let moon = body_view(sky, camera_ecef, KeyBodyKind::Moon);
     let up_body = |b: &BodyView| b.elevation + b.angular_radius > -dip;
     let (key, other) = if up_body(&sun) || !up_body(&moon) { (sun, moon) } else { (moon, sun) };
     KeyBody { key, secondary: up_body(&other).then_some(other), horizon_dip: dip }
@@ -467,12 +474,14 @@ pub struct CascadePlanner {
     front: [Option<(u32, CascadeState)>; 2],
     spare: u32,
     redraw: Option<Redraw>,
+    /// Cascade that may start the next redraw first: they take turns.
+    turn: usize,
 }
 
 impl CascadePlanner {
     pub fn new(desc: CascadeDesc) -> Self {
         assert!(desc.resolution.is_power_of_two(), "cascade resolution must be a power of two");
-        Self { desc, front: [None, None], spare: 2, redraw: None }
+        Self { desc, front: [None, None], spare: 2, redraw: None, turn: 0 }
     }
 
     /// Forgets every cached cascade (camera cut, mode change).
@@ -480,6 +489,7 @@ impl CascadePlanner {
         self.front = [None, None];
         self.spare = 2;
         self.redraw = None;
+        self.turn = 0;
     }
 
     fn wanted_half_width(&self, k: usize, d: f64) -> f64 {
@@ -529,7 +539,7 @@ impl CascadePlanner {
             return plan;
         }
         let threshold = self.sun_threshold();
-        for k in 0..2 {
+        for k in [self.turn, 1 - self.turn] {
             let Some((layer, mut st)) = self.front[k] else {
                 // First frame: draw at once into this cascade's own layer.
                 let s = CascadeState::new(self.level(k, d, None), sun, camera, n);
@@ -569,8 +579,9 @@ impl CascadePlanner {
                         self.redraw = Some(Redraw { cascade: k, state: wanted, done: 0, slices });
                         plan.redraws.push((k, c));
                     }
-                    Some(r) if r.cascade == k && (r.state.level != level || r.state.lz.dot(sun).acos() > threshold) => {
-                        // The target moved on before the redraw finished: restart.
+                    Some(r) if r.cascade == k && r.state.level != level => {
+                        // Wrong extent: restart. A sun that moved on does not restart it, or a
+                        // sped-up clock would never finish one.
                         self.redraw = Some(Redraw { cascade: k, state: wanted, done: 0, slices });
                         plan.redraws.push((k, c));
                     }
@@ -591,6 +602,7 @@ impl CascadePlanner {
                 let (old_layer, _) = self.front[r.cascade].expect("redraw of a cascade without a front");
                 self.front[r.cascade] = Some((self.spare, r.state));
                 self.spare = old_layer;
+                self.turn = 1 - r.cascade;
                 self.redraw = None;
             } else {
                 self.redraw = Some(r);
@@ -725,6 +737,19 @@ pub struct SunUniform {
     march: [u32; 4],
     march2: [f32; 4],
     sky: [u32; 4],
+    sunset: Sunset,
+}
+
+/// The direct sun's share at the lit point's height while it sets (time-slider-0006, ADR 0108):
+/// `share` holds 16 heights `info[0]` metres apart, relative to the frame's direct weight;
+/// `info`: step (m), camera height above the table's zero (m), distance of the camera from the
+/// Earth's centre (m), 1 = on. `centre` is the camera position (f32).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct Sunset {
+    pub info: [f32; 4],
+    pub centre: [f32; 4],
+    pub share: [[f32; 4]; 4],
 }
 
 /// `n` taps over the unit disc in point-symmetric pairs (t, -t) of a Vogel spiral of n/2
@@ -774,6 +799,7 @@ pub(crate) struct SunShared {
     pub horizon_descs: wgpu::Buffer,
     /// lighting-gi-0002's data page pool for the near-terrain march (`None`: off).
     pub height_pool: Option<HeightPool>,
+    pub sunset: Sunset,
     /// Bumped when `height_pool` changes (the pass rebuilds its bind group).
     pub pool_gen: u64,
     pub sampler: wgpu::Sampler,
@@ -798,7 +824,7 @@ const SUN_TARGETS: &[ColorTarget] = &[
     ColorTarget { id: LIGHT_SUN_VIS, clear: Some(wgpu::Color { r: 1.0, g: 0.0, b: 0.0, a: 0.0 }) },
     ColorTarget { id: LIGHT_RESOLVED_SCALE, clear: Some(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }) },
     // the far-field part of `lighting.sky` (lighting-gi-0010); open sky where not written
-    ColorTarget { id: LIGHT_SKY_VIS, clear: Some(wgpu::Color { r: 0.5, g: 0.5, b: 1.0, a: 0.0 }) },
+    ColorTarget { id: LIGHT_SKY_VIS, clear: Some(wgpu::Color { r: 1.0, g: 0.5, b: 1.0, a: 0.0 }) },
 ];
 
 const READS_WITH_CASCADES: &[ResourceId] = &[
@@ -1245,6 +1271,7 @@ pub(crate) fn create(
             U::STORAGE | U::COPY_DST,
         ),
         height_pool: None,
+        sunset: Sunset::default(),
         pool_gen: 0,
         sampler: d.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("lighting.sun cloud"),
@@ -1442,6 +1469,7 @@ impl SunShared {
             ],
             march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, p.near_start_footprints],
             sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
+            sunset: self.sunset,
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         self.plan.clone()
@@ -1551,6 +1579,23 @@ mod tests {
         }
         assert_ne!(p.front[0].unwrap().0, front0, "swapped after 4 slices");
         assert!(p.redraw.is_some() || p.front[1].is_some());
+    }
+
+    #[test]
+    fn both_cascades_follow_a_fast_sun() {
+        // A sped-up clock moves the sun by twice the redraw threshold every frame.
+        let mut p = planner();
+        let step = 2.0 * p.sun_threshold();
+        let cam = DVec3::new(1000.0, 100.0, -5000.0);
+        let sun = |i: i32| DVec3::new((0.3 + step * i as f64).cos(), (0.3 + step * i as f64).sin(), 0.0);
+        for i in 0..60 {
+            p.plan(cam, sun(i), 100.0, 0, LightingMode::Live);
+        }
+        for k in 0..2 {
+            let lag = p.front[k].unwrap().1.lz.dot(sun(59)).clamp(-1.0, 1.0).acos() / step;
+            // Four slices each, in turn.
+            assert!(lag < 13.0, "cascade {k} shows the sun of {lag:.0} frames ago");
+        }
     }
 
     #[test]

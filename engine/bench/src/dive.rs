@@ -154,6 +154,8 @@ impl DiveScene {
             pvt: Default::default(),
             trees: flags.trees,
             grass: flags.grass,
+            flowers: flags.grass,
+            micro_plant: None,
             taa: false,
             rock: false,
             forest: false,
