@@ -667,3 +667,7 @@ mod tests {
         assert!(x.iter().map(|v| v.len()).sum::<usize>() > 60, "{:?}", x.iter().map(|v| v.len()).collect::<Vec<_>>());
     }
 }
+
+#[cfg(test)]
+#[path = "talus_tests.rs"]
+mod contract;
