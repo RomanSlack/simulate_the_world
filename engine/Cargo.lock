@@ -1863,6 +1863,7 @@ dependencies = [
  "glam",
  "rayon",
  "serde_json",
+ "stw-camera-optics",
  "stw-celestial",
  "stw-flight-camera",
  "stw-planet-shape",

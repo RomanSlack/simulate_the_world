@@ -64,6 +64,8 @@ struct Row {
     horizon: [Rgb; 3],
     wall_eng: Rgb,
     wall_phys: Rgb,
+    /// Luminance over truth per slope: the app's day formula, SH9, SH9 scaled to the level integral.
+    slopes: Vec<[f64; 3]>,
     ev_level: f64,
     ev_frame: f64,
 }
@@ -142,6 +144,8 @@ impl Day {
         let mut sky = [NIGHT_FLOOR; 3];
         let mut wall = [0.5 * NIGHT_FLOOR; 3];
         let mut sh = [[0.0f32; 3]; 9];
+        let normals = SLOPES.map(|(t, a)| dir(90.0 - t, a));
+        let mut open = [[0.0; 3]; SLOPES.len()];
         for i in 0..nz {
             let z = [i, i + 1].map(|k| k as f64 * PI / nz as f64);
             let omega = (z[0].cos() - z[1].cos()) * 2.0 * PI / na as f64;
@@ -152,6 +156,9 @@ impl Day {
                 if v[2] > 0.0 {
                     sky = add(sky, l, omega * v[2]);
                     wall = add(wall, l, omega * (-v[0]).max(0.0));
+                    for (o, n) in open.iter_mut().zip(normals) {
+                        *o = add(*o, l, omega * (0..3).map(|k| v[k] * n[k]).sum::<f64>().max(0.0));
+                    }
                 }
                 for (s, b) in sh.iter_mut().zip(sh9::basis(v)) {
                     for c in 0..3 {
@@ -168,6 +175,13 @@ impl Day {
         let away = sh9::irradiance(&sh, [-1.0, 0.0, 0.0]);
         let wall_eng = std::array::from_fn(|c| directional * away[c] + 0.6 * (sky_sh[c] - directional * (sky_sh[c] - NIGHT_FLOOR)));
         let wall_phys = add(wall, level, 0.5 * self.albedo);
+
+        let fit = luminance(sky) / luminance(sky_sh);
+        let slopes = open.iter().zip(normals).map(|(o, n)| {
+            let truth = luminance(add(*o, level, 0.5 * (1.0 - n[2]) * self.albedo)) + 0.5 * (1.0 + n[2]) * luminance([NIGHT_FLOOR; 3]);
+            let lobe = luminance(sh9::irradiance(&sh, n)) + (0.6 + 0.4 * n[2]) * luminance([NIGHT_FLOOR; 3]);
+            [luminance(sky_sh) * (0.6 + 0.4 * n[2]) / truth, lobe / truth, lobe * fit / truth]
+        }).collect();
 
         // EV100 of a meter held at a level 18% card, and of the app's camera program for a
         // frame of 40% sky (3 to 25 deg, 60 to 120 deg from the sun), 40% open ground and 20%
@@ -192,11 +206,15 @@ impl Day {
             horizon: [0.0, 90.0, 180.0].map(|a| sky_at(dir(2.0, a))),
             wall_eng,
             wall_phys,
+            slopes,
             ev_level,
             ev_frame,
         }
     }
 }
+
+/// Slope (deg) and the azimuth it faces from the sun (deg).
+const SLOPES: [(f64, f64); 9] = [(20.0, 180.0), (35.0, 0.0), (35.0, 90.0), (35.0, 180.0), (70.0, 0.0), (70.0, 90.0), (70.0, 180.0), (90.0, 90.0), (90.0, 180.0)];
 
 /// Three significant digits, also at 0.002 lx.
 fn sig(x: f64) -> String {
@@ -230,6 +248,19 @@ fn print(day: &Day, rows: &[Row]) {
             r.el, sig(luminance(z)), kelvin(z), z[0] / z[1], z[2] / z[1], sig(luminance(a)), kelvin(a),
             sig(luminance(b)), kelvin(b), b[0] / b[1], b[2] / b[1], sig(luminance(c)), kelvin(c));
     }
+    println!("\nLIGHT WITHOUT THE BEAM ON OPEN SLOPES, luminance over truth: 0.6 + 0.4 n.up | SH9 | SH9 scaled to the level integral");
+    print!("{:>6}", "sun");
+    for (t, a) in SLOPES {
+        print!(" {:>14}", format!("{t}deg az{a}"));
+    }
+    println!();
+    for r in rows {
+        print!("{:>6}", r.el);
+        for s in &r.slopes {
+            print!(" {:>4.2} {:>4.2} {:>4.2}", s[0], s[1], s[2]);
+        }
+        println!();
+    }
 }
 
 #[test]
@@ -241,9 +272,40 @@ fn light_of_the_day() {
     for r in &rows {
         assert!(luminance(r.sky) > 0.0 && r.ev_level.is_finite(), "sun {}", r.el);
     }
-    if env("STW_HOUR_EL").is_none() {
-        for w in rows.windows(2) {
-            assert!(luminance(w[1].sky) > luminance(w[0].sky), "the level sky must brighten from sun {} to {}", w[0].el, w[1].el);
+    if ["STW_HOUR_EL", "STW_HOUR_DATE", "STW_HOUR_AOD", "STW_HOUR_ALBEDO"].iter().any(|n| env(n).is_some()) {
+        return; // a case of the caller's own: print only
+    }
+    for w in rows.windows(2) {
+        assert!(luminance(w[1].sky) > luminance(w[0].sky), "the level sky must brighten from sun {} to {}", w[0].el, w[1].el);
+    }
+    for (el, beam, clean, median) in SOLRAD {
+        let r = rows.iter().find(|r| r.el == el).unwrap();
+        let (b, s) = (luminance(r.sun) / 1e3, luminance(r.sky) / 1e3);
+        assert!((b / (beam * AU_15_JULY) - 1.0).abs() < 0.08, "sun {el}: beam {b:.1} klx, measured {beam} at 1 AU");
+        assert!(s > 0.93 * clean * AU_15_JULY && s < median * AU_15_JULY, "sun {el}: level sky {s:.2} klx, measured {clean} (cleanest quarter) to {median} (median) at 1 AU");
+    }
+    // Slopes: SH9 scaled to the level integral, which is what the app lights them with (ADR 0300).
+    for r in rows.iter().filter(|r| r.el >= -6.0) {
+        for (s, at) in r.slopes.iter().zip(SLOPES) {
+            assert!((s[2] - 1.0).abs() < 0.2, "sun {}: slope {} deg facing {} deg from the sun gets {:.2} of its light", r.el, at.0, at.1, s[2]);
         }
     }
 }
+
+/// Measured at NOAA SOLRAD Salt Lake City (40.77 N, 1,288 m), 1-minute data of 25 June to 5
+/// August 2015 to 2026, reduced by lane hour-1300 (2026-12-25): sun height, then klx at 1 AU:
+/// direct normal and level sky of the clearest quarter of the clear half days (the engine's AOD
+/// 0.05 is a clean summer day too), level sky of the median clear half day. The station measures
+/// W/m2; the lux are libRadtran efficacies, which adds a few percent. 5 deg is left out: 13 half
+/// days and refraction.
+const SOLRAD: [(f64, f64, f64, f64); 7] = [
+    (10.0, 53.6, 5.37, 6.24),
+    (15.0, 68.9, 6.42, 7.76),
+    (20.0, 82.1, 7.17, 8.83),
+    (30.0, 94.7, 8.03, 9.98),
+    (45.0, 104.0, 9.01, 11.5),
+    (60.0, 109.0, 9.62, 12.8),
+    (70.0, 110.0, 9.96, 12.5),
+];
+/// Sunlight on 15 July over sunlight at 1 AU.
+const AU_15_JULY: f64 = 0.968;

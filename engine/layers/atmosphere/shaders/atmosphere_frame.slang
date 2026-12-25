@@ -44,8 +44,9 @@ struct SkyFrame
 [[vk::binding(4, ATMOSPHERE_SET)]] ConstantBuffer<SkyFrame> atmo_frame;
 [[vk::binding(6, ATMOSPHERE_SET)]] Texture2DArray<float4> atmo_sky_view_lut;
 [[vk::binding(7, ATMOSPHERE_SET)]] Texture2D<float4> atmo_mie_phase_lut;
-// `atmosphere.sky_sh9`: 9 x float4, rgb = sky radiance SH coefficients (W m^-2 sr^-1),
+// `atmosphere.sky_sh9`: 10 x float4; first nine rgb = sky radiance SH coefficients (W m^-2 sr^-1),
 // real basis in the order of `sh9_basis` below (the same as lighting-gi's).
+// Tenth: the irradiance on a level surface, W m^-2.
 [[vk::binding(11, ATMOSPHERE_SET)]] StructuredBuffer<float4> atmo_sky_sh9;
 // `atmosphere.ap_inscatter` / `atmosphere.ap_transmittance` (atmosphere-0005): 32 x 32 x 32
 // froxels over the screen, slice k at distance AP_RANGE_KM ((k + 1) / 32)^2 from the

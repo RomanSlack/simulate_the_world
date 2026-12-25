@@ -448,7 +448,10 @@ const COPIED: u8 = 1;
 const MAPPING: u8 = 2;
 const READY: u8 = 3;
 
-/// Three mapped copies of `atmosphere.sky_sh9` (9 x vec4, W m^-2 sr^-1 without
+/// SH9 sky radiance and the level irradiance of the same sky.
+pub type SkyLight = ([[f32; 3]; 9], [f32; 3]);
+
+/// Three mapped copies of `atmosphere.sky_sh9` (10 x vec4, W m^-2 sr^-1 without
 /// `pre_exposure`), read 1 to 3 frames late without waiting, like camera-optics'
 /// histogram. The app needs the sky irradiance on the CPU because terrain's forward
 /// shade takes its sky light as a `Look` constant (contract request 2).
@@ -484,8 +487,8 @@ impl Sh9Ring {
         }
     }
 
-    /// The newest coefficients that have arrived (rgb per coefficient), if any.
-    pub fn poll(&self, gpu: &GpuContext) -> Option<[[f32; 3]; 9]> {
+    /// The newest coefficients (rgb per coefficient) and level irradiance that have arrived, if any.
+    pub fn poll(&self, gpu: &GpuContext) -> Option<SkyLight> {
         let _ = gpu.device.poll(wgpu::PollType::Poll);
         let ready: Vec<_> = self.bufs.iter().filter(|b| b.1.load(Ordering::SeqCst) == READY).collect();
         let newest = newest(ready.iter().map(|b| b.2.get()));
@@ -493,7 +496,8 @@ impl Sh9Ring {
         for (k, (buf, state, _)) in ready.into_iter().enumerate() {
             if Some(k) == newest {
                 let v: Vec<[f32; 4]> = bytemuck::cast_slice(&buf.slice(..).get_mapped_range().expect("mapped")).to_vec();
-                out = Some(std::array::from_fn(|i| [v[i][0], v[i][1], v[i][2]]));
+                let c = |i: usize| [v[i][0], v[i][1], v[i][2]];
+                out = Some((std::array::from_fn(c), c(9)));
             }
             buf.unmap();
             state.store(FREE, Ordering::SeqCst);

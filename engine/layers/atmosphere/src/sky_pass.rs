@@ -31,13 +31,14 @@ pub const SKY_VIEW_SIZE: [u32; 2] = [192, 108];
 /// Samples along each sky-view ray (quadratic spacing). Hillaire 2020 uses about 30.
 pub const SKY_VIEW_STEPS: u32 = 32;
 
-/// `atmosphere.sky_sh9`: storage buffer, 9 x `vec4<f32>`, rgb = SH9 coefficients of the
+/// `atmosphere.sky_sh9`: storage buffer, 10 x `vec4<f32>`. First nine: rgb = SH9 coefficients of the
 /// sky radiance at the camera over the whole sphere (sky above the horizon, the
 /// atmosphere's ground below), W m^-2 sr^-1, real basis in the order
 /// `[Y00, Y1-1, Y10, Y11, Y2-2, Y2-1, Y20, Y21, Y22]` ([`crate::sh9::basis`], the same as
-/// lighting-gi's), camera-relative world frame. Written every frame by `atmosphere.sky`.
+/// lighting-gi's), camera-relative world frame. Tenth (ADR 0300): the irradiance of the same sky
+/// on a level surface, W m^-2, which SH9 overstates by up to 1.4 in twilight. Written every frame by `atmosphere.sky`.
 pub const SKY_SH9: ResourceId = ResourceId::Shared("atmosphere.sky_sh9");
-pub const SKY_SH9_BYTES: u64 = 9 * 16;
+pub const SKY_SH9_BYTES: u64 = 10 * 16;
 /// Per-frame uniforms of the atmosphere functions (`AtmosphereGpu`, `SkyFrame`), written
 /// by `atmosphere.sky` and bound by consumers through [`consumer_bind_group`].
 pub const ATMO_PARAMS: ResourceId = ResourceId::Shared("atmosphere.params");
@@ -792,4 +793,11 @@ pub fn read_sky_sh9(gpu: &GpuContext, graph: &FrameGraph) -> [[f32; 3]; 9] {
     let bytes = read_back(gpu, graph.resources().buffer(SKY_SH9), SKY_SH9_BYTES);
     let v: &[[f32; 4]] = bytemuck::cast_slice(&bytes);
     std::array::from_fn(|i| [v[i][0], v[i][1], v[i][2]])
+}
+
+/// Level irradiance (the tenth entry of `atmosphere.sky_sh9`) of the graph's last frame (blocks).
+pub fn read_sky_level(gpu: &GpuContext, graph: &FrameGraph) -> [f32; 3] {
+    let bytes = read_back(gpu, graph.resources().buffer(SKY_SH9), SKY_SH9_BYTES);
+    let v: &[[f32; 4]] = bytemuck::cast_slice(&bytes);
+    [v[9][0], v[9][1], v[9][2]]
 }

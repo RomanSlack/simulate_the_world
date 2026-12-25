@@ -106,7 +106,7 @@ float sky_view_zenith(float zh, float beta, float v)
 // (solid angles sum to 4 pi). The aerosol phase is integrated over 4 x 4 sub-cells (it is
 // sharp near the sun; the LUT layers are smooth); the SH basis is taken at the cell centre.
 // Inputs per unit TOA irradiance; `scale` = TOA irradiance (physical units).
-void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scale, float mu_s0, float3 east, float3 north, inout float3 sh[9])
+void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scale, float mu_s0, float3 east, float3 north, inout float3 sh[10])
 {
     float zh, beta;
     horizon_angles(atmo, atmo_frame.up.w, zh, beta);
@@ -152,9 +152,11 @@ void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scal
     [ForceUnroll]
     for (int i = 0; i < 9; i++)
         sh[i] += l_int * (b1[i] + b2[i]);
+    // The level irradiance itself: SH9 is up to 1.4 times it in twilight (tests/hours.rs).
+    sh[9] += l_int * (2.0 * max(czc, 0.0));
 }
 
-groupshared float3 gs_sh[9][64];
+groupshared float3 gs_sh[10][64];
 
 // ---- atmosphere.sky: the sky-view LUT, and per-workgroup SH9 sums of it ----
 
@@ -165,9 +167,9 @@ void sky_view_main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint 
     uint w, hh, layers;
     sky_view_out.GetDimensions(w, hh, layers);
     bool want_sh = atmo_frame.size.w != 0;
-    float3 sh[9];
+    float3 sh[10];
     [ForceUnroll]
-    for (int k = 0; k < 9; k++)
+    for (int k = 0; k < 10; k++)
         sh[k] = float3(0.0, 0.0, 0.0);
     if (id.x < w && id.y < hh)
     {
@@ -191,7 +193,7 @@ void sky_view_main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint 
     if (!want_sh)
         return;
     [ForceUnroll]
-    for (int k = 0; k < 9; k++)
+    for (int k = 0; k < 10; k++)
         gs_sh[k][gi] = sh[k];
     GroupMemoryBarrierWithGroupSync();
     for (uint stride = 32; stride > 0; stride >>= 1)
@@ -199,13 +201,13 @@ void sky_view_main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint 
         if (gi < stride)
         {
             [ForceUnroll]
-            for (int k = 0; k < 9; k++)
+            for (int k = 0; k < 10; k++)
                 gs_sh[k][gi] += gs_sh[k][gi + stride];
         }
         GroupMemoryBarrierWithGroupSync();
     }
-    if (gi < 9)
-        sh_partials[(gid.y * ((w + 7) / 8) + gid.x) * 9 + gi] = float4(gs_sh[gi][0], 0.0);
+    if (gi < 10)
+        sh_partials[(gid.y * ((w + 7) / 8) + gid.x) * 10 + gi] = float4(gs_sh[gi][0], 0.0);
 }
 
 // ---- atmosphere.composite: sky pixels ----
