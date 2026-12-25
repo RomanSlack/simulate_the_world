@@ -353,9 +353,9 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
-### 2026-12-25, tests that hold the ADRs
+### 2026-12-25, tests for the ADRs (written, never compiled or run)
 
-Run: `STW_SKIP_GPU=1 cargo test -p stw-trees-broadleaf --lib --test contracts --test placing` (CPU only, no data needed; the shader functions run through the system C++ compiler as they are written). Aspen tests run themselves again with `STW_ASPEN=1`.
+No build slot was free before the stop, so nothing in this table is proven by cargo and thresholds may need adjusting. Run: `STW_SKIP_GPU=1 cargo test -p stw-trees-broadleaf --lib --test contracts --test placing` (CPU only, no data needed; the shader functions run through the system C++ compiler as they are written). Aspen tests run themselves again with `STW_ASPEN=1`.
 
 | ADR | Promise | Test |
 |---|---|---|
@@ -377,6 +377,6 @@ Run: `STW_SKIP_GPU=1 cargo test -p stw-trees-broadleaf --lib --test contracts --
 
 Not testable on the CPU: sun map blockers and gloss (0094 decision 3), the far stand per pixel (0113 decision 4), unchanged surfaces and the complementary half of the handover in the stand's shader (0026, `trees-conifer`), the retained nearby blockers on ground pixels (0046). Their shaders read textures.
 
-Ignored, open bugs: `clones_are_bare_before_the_leaf_draws_stop` and `no_grove_stands_on_a_cliff` (reasons beside them).
+Marked ignored, open bugs: `clones_are_bare_before_the_leaf_draws_stop` and `no_grove_stands_on_a_cliff` (reasons beside them).
 
 Texts that no longer match the code: ADR 0046 says contacts reach 24 m (the code: 64 m) and ADR 0094 says 30 crowns (the code: 50).
