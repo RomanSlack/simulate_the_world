@@ -31,8 +31,8 @@ Mean wind (m/s east, north) resolved by the app: `STW_WIND`, else the weather ev
 ## Outputs (contract)
 
 - Rust: `stw_wind::field_rows` builds `FieldRows` (28 rows of 4 floats) once per frame; `Heights::exposure` and `Heights::field` give the terrain grids.
-- Slang: `#include "../../wind/shaders/wind.slang"`, put `float4 wind_field[WIND_ROWS]` in the uniform, call `wind_velocity(rows, p, 0, lag)` with `p` in camera-relative ECEF metres. Pass 1 for the last frame. `wind_beat` gives oscillations whose phase survives the clock's wrap.
-- Guarantees: the same second shows the same gust in every run, a paused clock moves nothing, and zero wind returns zero.
+- Slang: `#include "../../wind/shaders/wind.slang"`, put `float4 wind_field[WIND_ROWS]` in the uniform, call `wind_velocity(rows, p, 0, lag)` with `p` in camera-relative ECEF metres. `wind_pair` gives this frame and the last at about the price of one. `wind_beat` gives oscillations whose phase survives the clock's wrap.
+- Guarantees: the same second shows the same gust in every run, a paused clock gives the same field for this frame and the last, and zero wind returns zero. Within 60 m of a whole parallel gusts fade to the mean, because the map changes there.
 
 ## Budgets
 
@@ -43,8 +43,10 @@ No pass of its own. CPU: one uniform and at most 16 new height samples per 150 m
 | Metric | Scene | Target | Current |
 |---|---|---|---|
 | Lattice drift between two cameras 90 m apart | unit test | under 0.002 cells | passes |
+| Lattice drift when the camera crosses a whole parallel | unit test | under 0.005 cells | passes |
 | Gust spread (std over mean), p99 gust | numpy twin of the shader | 0.3 to 0.5, about 2 | 0.34, 2.04 |
-| Paused-clock difference | two stills, same second | 0 | see log |
+| Two runs at the same second, pixels off by more than 8 of 255 | meadow still, TAA off | no more than without this layer | 4.2%, base 4.1% (grass differs between runs with or without wind) |
+| Slow brightness wave of the far meadow | 16 s of wind in 4 s, blurred over 31 px of 480 | clearly above the base | 1.9%, base 0.6% |
 
 ## Reference material for evaluation
 
@@ -53,7 +55,10 @@ Papers above. No measured gust series from the valley yet.
 ## Open questions
 
 - The mean is uniform beyond 350 m, and gust size does not follow the vegetation height.
+- The field jumps when a storm event starts or ends: the mean wind and its integral change source in one frame. A mean that drifts must be integrated, never multiplied by the clock.
+- The map also has a seam at 180 degrees longitude.
 - Lakes, snow and rain should read these gusts too.
 
 ## Log
 
+- 2026-12-24 (swarm/wind): first version. Largest octave made long across the wind with a steep front (numpy twin: spread 0.33 to 0.34, unchanged). Map per latitude band read per plant, after audit-plants found a 141 km jump at 41 N. One set of hashes now serves two frames: grass pass 1.95 to 1.86 ms, base 1.39 ms (L40S, shared, three side-by-side runs within 0.01 ms). Tree cost not known: the same binary read 1.8 to 7.0 ms on the shared GPU.

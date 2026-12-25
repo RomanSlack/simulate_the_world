@@ -1951,6 +1951,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "pollster",
+ "rayon",
  "serde_json",
  "stw-planet-shape",
  "stw-procgen-core",
@@ -2063,9 +2064,11 @@ dependencies = [
  "glam",
  "pollster",
  "stw-core-coords",
+ "stw-ecology",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-water-rivers",
  "wgpu",
 ]
 
@@ -2257,6 +2260,7 @@ dependencies = [
  "stw-procgen-core",
  "stw-render-core",
  "stw-terrain",
+ "stw-wind",
  "wgpu",
 ]
 

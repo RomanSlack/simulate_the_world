@@ -21,7 +21,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
-use crate::near::{CONIFERS, ConiferSpecies, SNAG, SNAG_TOP, VARIANTS, crown_dims};
+use crate::near::{CONIFERS, ConiferSpecies, SNAG, SNAG_TOP, VARIANTS, crown_dims, crown_radius};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
 pub const PASS_NAME: &str = "trees_conifer.shoots";
@@ -325,11 +325,12 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let hb = habit(species as usize);
     let mut rng = Rng::new([crate::LAYER_ID as u32, 0x5348_4f54 ^ species as u32, variant ^ (h * 16.0) as u32, 2]);
     let (r_max, base) = crown_dims(sp, variant, h);
-    let radius_at = |t: f32| r_max * (1.0 - t).max(0.0).powf(sp.profile);
+    let radius_at = |t: f32| crown_radius(sp, r_max, h - base, t);
     // Stem: a slight lean and sweep.
     let (lean, lean_az, sweep) = (rng.range(0.0, 0.04), rng.range(0.0, TAU), rng.range(-0.02, 0.02));
     let r_dbh = 0.5 * sp.dbh_over_h * h;
     let stem_at = |z: f32| Vec3::new(lean_az.cos(), lean_az.sin(), 0.0) * (lean * z + sweep * z * z / h) + Vec3::Z * z;
+    // The flare stops growing just under the ground: by z alone it reaches 5 to 25 m on saplings.
     let stem_r = |z: f32| r_dbh * (1.12 * (1.0 - z / h)).max(0.012).powf(0.9) + r_dbh * 0.38 * (-z.max(-0.5 * r_dbh) / (1.8 * r_dbh)).exp();
     // A snag's top has snapped off, at the same share of its height as in the far spires.
     let top_z = if snag { SNAG_TOP[(variant % VARIANTS) as usize] * h } else { h };
@@ -1055,6 +1056,18 @@ impl Pass for ShootPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The buried foot of a sapling must not spread into a plate that a steep slope lays bare.
+    #[test]
+    fn stems_stay_stem_wide_below_ground() {
+        for t in library() {
+            let a = &t.arch;
+            let r_dbh = 0.5 * CONIFERS.get(a.species as usize).unwrap_or(&SNAG).dbh_over_h * a.height_m;
+            // meta: radius of the wood in mm
+            let foot = a.bark[0].vertices.iter().filter(|v| v.pos[2] < 0.0).map(|v| v.meta as f32 * 0.001).fold(0.0, f32::max);
+            assert!(foot > r_dbh && foot < 2.5 * r_dbh, "species {} {} m: foot {foot} m, stem {r_dbh} m", a.species, a.height_m);
+        }
+    }
 
     #[test]
     fn trees_are_deterministic_and_fill_the_outline() {
