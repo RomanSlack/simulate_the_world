@@ -571,7 +571,9 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        f.mat_on = [self.material as u32, off, kind, 0];
+        // STW_RIB_SCRUB=0: crowns over bare rock at every height, as before (A/B)
+        let bare_ribs = std::env::var("STW_RIB_SCRUB").is_ok_and(|v| v == "0");
+        f.mat_on = [self.material as u32, off, kind, bare_ribs as u32];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
