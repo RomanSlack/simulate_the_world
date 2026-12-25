@@ -85,6 +85,7 @@ static void frame(double dist, double psi, double slope, double sun_el, double s
     set4(F.limits_0, .4, 1.8, CURED, 0);
     for (int i = 0; i < 6; i++) { Vector<uint32_t, 4> o; o.x = 0x3c6ef372u * (i + 1); o.y = 0xa54ff53au ^ (i * 0x9e3779b9u); o.z = 0x510e527fu + i * 7919u; o.w = 9 + i; F.oct_0[i] = o;
         o.x = 0x1b873593u * (i + 3); o.y = 0xcc9e2d51u ^ (i * 77u); o.z = 0x85ebca6bu + i; float one = 1; memcpy(&o.w, &one, 4); F.off_0[i] = o; }
+    { const char* t[2] = {getenv("T1"), getenv("T2")}; float v[2] = {t[0] ? (float)atof(t[0]) : .16f, t[1] ? (float)atof(t[1]) : 10.f}; memcpy(&F.off_0[7].x, v, 4); memcpy(&F.off_0[7].y, v + 1, 4); }
     // site (lib.rs Site::of), a thicket community in the zone with lidar
     float s = 1 - powf(1 - std::min(cv.r + cv.g + cv.b, .98f), 1.8f);
     site_occ = std::min(std::max(s / .92f, s), 1.f); site_cin = std::min(s / site_occ, .995f);
@@ -138,7 +139,7 @@ static void near_img(Img& im, bool fade) {
     set4(pl[0], C.g.x, C.g.y, C.g.z, site_hbar); set4(pl[1], C.n.x, C.n.y, C.n.z, site_rc); set4(pl[2], site_cum[0], site_cum[1], site_cum[2], site_occ); set4(pl[3], site_cin, 0, 0, 0);
     GP.crowns_0 = {cr.data(), cr.size()}; GP.plane_0 = {pl, 4}; GP.cells_0 = {cells.data(), cells.size()};
     for (size_t i = 0; i < cells.size(); i++) { ComputeThreadVaryingInput in; in.groupID = {uint32_t(i), 0u, 0u}; in.groupThreadID = {0u, 0u, 0u}; S::probe_crowns_Thread(&in, nullptr, &GP); }
-    memset(&NF, 0, sizeof NF); set4(NF.sun_0, C.sun.x, C.sun.y, C.sun.z, C.px); set4(NF.sun_w_0, C.sunw[0], C.sunw[1], C.sunw[2], 0); set4(NF.sky_w_0, C.sky[0], C.sky[1], C.sky[2], 0);
+    memset(&NF, 0, sizeof NF); set4(NF.sun_0, C.sun.x, C.sun.y, C.sun.z, getenv("T4") ? atof(getenv("T4")) : .9); set4(NF.sun_w_0, C.sunw[0], C.sunw[1], C.sunw[2], getenv("T3") ? atof(getenv("T3")) : .6); set4(NF.sky_w_0, C.sky[0], C.sky[1], C.sky[2], 0);
     // column major view projection: clip = (x, y, near, forward)
     double fx = 1 / (W * .5 * C.px), fy = 1 / (H * .5 * C.px); double* dummy = nullptr; (void)dummy;
     double cols[3][3] = {{C.right.x, C.right.y, C.right.z}, {C.upv.x, C.upv.y, C.upv.z}, {C.fwd.x, C.fwd.y, C.fwd.z}};
@@ -195,7 +196,7 @@ int main(int argc, char** argv) {
     for (auto& ce : cells) for (double el : {20., 45., 65.}) for (int back = 0; back < 2; back++) {
         if (job >= 0 && job != at++) continue;
         const char* side = back ? "front" : "behind"; for (int k = 0; k < 3; k++) C.alb[k] = ce.alb[k];
-        if (what == "all" || what == "near") for (double D : {60., 120.}) {
+        if (what == "all" || what == "near") for (double D : {90., 120.}) {
             Stat sn, sw; vector<float> bn, bw;
             for (int sd = 0; sd < seeds; sd++) {
                 frame(D, psi * DEG, slope * DEG, el * DEG, (back ? 180 : 0) * DEG, sd, ce.c, PX); bind(ce.c);
@@ -212,12 +213,13 @@ int main(int argc, char** argv) {
             }
             line("near", ce.n, el, side, D, sn, bn); line("walk", ce.n, el, side, D, sw, bw);
         }
-        if (what == "all" || what == "far") for (double D : {1290., 5000., 15000.}) {
+        if (what == "all" || what == "far") for (double D : {300., 1290., 5000., 15000.}) {
             Stat sw, sf; vector<float> bw, bf;
             for (int sd = 0; sd < seeds; sd++) {
                 frame(D, psi * DEG, slope * DEG, el * DEG, (back ? 180 : 0) * DEG, sd, ce.c, PX); bind(ce.c);
+                int st = std::max(2, (int)(160 / (D * PX * 64)));
                 for (int y = -48; y < 48; y += 2) for (int x = -64; x < 64; x += 2) {
-                    int X = W / 2 + x, Yp = H / 2 + y;
+                    int X = W / 2 + x * st / 2, Yp = H / 2 + y * st / 2;
                     if (D < 2000) { F.crown_0.z = 1e-6; F.crown_0.w = 2e-6; Px a = surface(X, Yp); sw.add(a.c, dbg(X, Yp, 5, 0) > .5); bw.push_back(bright(a.c)); }
                     F.crown_0.z = 1e6; F.crown_0.w = 2e6; Px f = surface(X, Yp); float cv = dbg(X, Yp, 6, 0); sf.add(f.c, false); sf.nc += cv; bf.push_back(bright(f.c));
                 }

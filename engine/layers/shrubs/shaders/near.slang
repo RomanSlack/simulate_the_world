@@ -30,6 +30,9 @@ struct VOut
 };
 
 static const float TAU = 6.2831853;
+// Oak canopy around a crown, as optical depth over its whole height; light that met leaves before.
+static const float CANOPY_DEPTH = 0.6;
+static const float LEAF_FILL = 0.9;
 
 float3 rnd3(uint a, uint b) { return float3(pcg3d(uint3(a, b, a ^ 0x5bd1e995u)) >> 8u) / 16777216.0; }
 
@@ -188,7 +191,9 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float A = dot(d, d), B = dot(a, d), C = min(dot(a, a) - 1.0, 0.0);
         float path = (-B + sqrt(max(B * B - A * C, 0.0))) / A;
         float zr = saturate(p.z / h);
-        float clear = exp(-path * (kind == 0u ? 1.1 : 2.6)) * lerp(1.0, smoothstep(0.25, 0.95, zr + 0.25 * sun.z), closed);
+        // the canopy above this leaf toward the sun: deeper the lower the sun stands over the slope
+        float over = max(dot(sun, normalize(float3(-slope, 1.0))), 0.08);
+        float clear = exp(-path * (kind == 0u ? 1.1 : 2.6)) * (kind == 0u ? exp(-CANOPY_DEPTH * closed * (1.0 - zr) / over) : lerp(1.0, smoothstep(0.25, 0.95, zr + 0.25 * sun.z), closed));
         // near, the sun depth map holds the crowns' real shadows (src/near.rs CASTER_M)
         clear = lerp(sqrt(clear) * 0.4 + 0.6, clear, smoothstep(45.0, 60.0, length(pos_h.xyz)));
         float3 fk = floor(p * (kind == 0u ? 5.0 : 11.0));
@@ -286,7 +291,7 @@ FsOut near_fs(VOut i)
     float3 direct = F.sun_w.rgb * sun_in * (refl * saturate(nl) + trans * saturate(-nl) + spec);
     // light that already met leaves: greener, reaches into the shade
     float3 rt = refl + trans;
-    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * sun_in) * i.light.y * rt * rt * 0.9;
+    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * sun_in) * i.light.y * rt * rt * (i.light.z > 0.5 && i.light.z < 1.5 ? 0.9 : LEAF_FILL);
     float3 sky = F.sky_w.rgb * i.light.y * (rt * (abs(i.light.z - 1.0) < 0.5 ? 1.15 : 0.75) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
     direct += inner;
     float3 sum = direct + sky;
