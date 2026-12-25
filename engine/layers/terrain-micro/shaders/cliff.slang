@@ -310,8 +310,14 @@ CliffPixel fs_cliff(CliffOut i)
     float open = 0.22 + 0.78 * exp(min(i.open + 0.15, 0.0) / 0.75);
     // what this face has been through (rockface.slang past, in sevenths): 0 a fresh break, 2 grey,
     // 3 iron stain, 4 dark varnish, up to 7 lichen crust. Blocks of one mass are alike.
-    static const uint PAST[8] = { 2u, 3u, 3u, 5u, 6u, 1u, 3u, 2u };
+    static const uint PAST[8] = { 6u, 3u, 2u, 2u, 2u, 2u, 2u, 2u };
     uint past = PAST[r.seed & 7u];
+    if ((r.seed & 7u) > 2u)
+    {
+        // most masses change with the wall around them, over a few metres
+        float stain = vgrad(r.mid, i.loc, 10u, 0x80u).w + 0.35 * vgrad(r.mid, i.loc, 7u, 0x81u).w;
+        past = stain > 0.12 ? 3u : stain < -0.38 ? 5u : 2u;
+    }
     if (dot(n, F.up.xyz) > 0.7) past = min(past + 2u, 7u) == 4u ? 5u : min(past + 2u, 7u);
     bool fresh = which > 0u && which < CUTS && u01(pcg3d(uint3(r.seed, which, 0x42u)).x) > 0.6;
     if (chip > 0.5 && rim < 0.07 * chip && (r.seed & 24u) == 0u) { fresh = true; which = 0u; } // a bite out of the edge

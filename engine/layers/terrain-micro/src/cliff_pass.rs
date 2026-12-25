@@ -351,7 +351,8 @@ impl CliffGpu {
         });
 
         // the camera and the clip planes in the joint frame
-        let joint = |v: DVec3| DVec3::new(self.axes[0].dot(v), self.axes[1].dot(v), self.axes[2].dot(v));
+        let axes = self.axes;
+        let joint = |v: DVec3| DVec3::new(axes[0].dot(v), axes[1].dot(v), axes[2].dot(v));
         let cam = joint(f.camera - self.field.anchor());
         let cam9 = (cam * 512.0).floor();
         let j = DMat4::from_cols(self.axes[0].extend(0.0), self.axes[1].extend(0.0), self.axes[2].extend(0.0), DVec4::W);

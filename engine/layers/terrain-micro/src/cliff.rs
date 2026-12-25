@@ -37,7 +37,7 @@ pub type CliffKey = (u8, u32, u32);
 const SPACING: [[f64; 3]; 4] = [[64.0, 128.0, 32.0], [20.0, 40.0, 8.0], [6.0, 9.0, 2.5], [1.6, 2.4, 0.7]];
 const WIDTH: [[f64; 3]; 4] = [[1.2, 0.8, 0.4], [0.60, 0.40, 0.20], [0.22, 0.16, 0.08], [0.06, 0.05, 0.03]];
 /// How far a block of each level may stand proud of, or behind, its neighbours (m).
-const JUMP: [f64; 4] = [0.0, 1.5, 1.2, 0.35];
+const JUMP: [f64; 4] = [0.0, 1.6, 1.4, 0.6];
 
 /// Anchor of the joint frame and bed attitude (dip, dip azimuth): geology's anchor and the
 /// measured beds of the Mount Olympus quartzite (scout-fracture: 1 m lidar facets 52.7 toward
@@ -284,6 +284,12 @@ impl Cliffs {
         (any > 0.05).then_some(p)
     }
 
+    /// Share of a level's jump, -0.5 to 0.5: most blocks are nearly flush, a few stand out or lie back.
+    fn jump_share(u: f64) -> f64 {
+        let x = 2.0 * u - 1.0;
+        0.5 * x * x.abs()
+    }
+
     /// Raise of the terrain at a block (m): negative where the ground is no wall.
     fn rise(wall: f64, jump: f64) -> f64 {
         let full = (1.2 + jump).clamp(-0.3, RISE_MAX);
@@ -391,6 +397,9 @@ impl Cliffs {
                 let end = p.at(q + e);
                 end.s < 0.6 * (ext - half[k] * here.n[k].abs()) + 0.3 && end.wall > 0.35
             });
+            // and does not stick up over a crest
+            let top = p.at(q + p.up * 0.8 * half.dot(p.up.abs()));
+            let rooted = rooted && top.s < 0.6 * ext + 1.2;
             if l == 4 && !rooted {
                 return;
             }
@@ -469,7 +478,7 @@ impl Cliffs {
                         hi: [xs[a + 1].0, ys[b + 1].0, zs[k + 1].0],
                         gap: [[xs[a].1, xs[a + 1].1], [ys[b].1, ys[b + 1].1], [zs[k].1, zs[k + 1].1]],
                         h,
-                        jump: c.jump + JUMP[l] * (u01(pcg3d([h[0], h[1], 0x77])[0]) - 0.5),
+                        jump: c.jump + JUMP[l] * Self::jump_share(u01(pcg3d([h[0], h[1], 0x77])[0])),
                         face: c.face,
                     });
                 }
