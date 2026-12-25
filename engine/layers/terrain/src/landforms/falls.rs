@@ -413,17 +413,19 @@ mod tests {
         assert!((0.4..0.6).contains(&(f64::from(open) / f64::from(all))));
     }
 
-    /// For layers/terrain/tools/falls_picture.py: reads channels, writes the height added by form-creeks alone and with falls.
+    /// For layers/terrain/tools/falls_picture.py: reads channels, writes height and water by form-creeks alone
+    /// and with falls.
     #[test]
     #[ignore]
     fn paint() {
         let raw = std::fs::read(std::env::var("FALLS_IN").unwrap()).unwrap();
         let v: Vec<f32> = raw.chunks(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
         let t = std::time::Instant::now();
-        let both: Vec<[f32; 2]> = v.chunks(10).map(|p| {
+        let both: Vec<[f32; 4]> = v.chunks(10).map(|p| {
             let c = Channel { chain: 7, cyc: p[2], len: p[3], across: p[4], half_width: p[5], depth: p[6], slope: p[7], over: p[8], fill: p[9] };
             let s = Site::flat(p[0].into(), p[1].into(), [-c.slope, 0.0], Ground::Colluvium);
-            [creeks::creek(&s, &c, SEED).relief.dh, creek(&s, &c, SEED, 80.0).relief.dh]
+            let (a, b) = (creeks::creek(&s, &c, SEED), creek(&s, &c, SEED, 80.0));
+            [a.relief.dh, b.relief.dh, a.water, b.water]
         }).collect();
         println!("{:.0} ns per place for both", t.elapsed().as_nanos() as f64 / both.len() as f64);
         let t = std::time::Instant::now();

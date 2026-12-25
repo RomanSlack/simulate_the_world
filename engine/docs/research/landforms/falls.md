@@ -50,6 +50,13 @@ upper quartile of the drops 0.297 (0.300 to 0.460); at slope 0.38 the two finest
 0.200 to 0.230); 0.85 falls per 96 m at slope 0.17 (at most 0.5), all of them small steps of form-creeks. Only 11 test
 windows are this steep, so their quartiles are weak evidence.
 
+## On the real creeks outside the lidar
+50 chains of the river product with 31 km steeper than 0.17 (sampled every 0.25 m, trough 4 m deep, ran on pod 4). The
+product gives one slope per reach while its line has flat segments (grade over slope 0 to 2.8 there), so with the
+product's own `slope` the water rises at 17% of the places with form-creeks alone and 11% with falls, up to 9 cm per
+0.25 m. With the line smoothed along the chain (Gaussian, 8 m) and `slope` = the grade of that smoothed line it rises at
+0.03% and 0.4%: single millimetres where the slope changes fast, up to 15 cm where `cyc` itself jumps between segments.
+
 ## Not in a height page
 Potholes and the vertical or overhanging part of a lip: pages have 1.1 m cells. They need rock blocks (cliffs, boulders).
 Falls in dry gullies are not made: only the river product gives a line.

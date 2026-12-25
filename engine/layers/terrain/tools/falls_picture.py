@@ -59,7 +59,7 @@ def show(a, b, jpg):
     from PIL import Image, ImageDraw
     d = np.load(a + ".npz")
     z, c = d["z"], d["coarse"]
-    dh = np.fromfile(b, "<f4").reshape(*z.shape, 2)
+    dh = np.fromfile(b, "<f4").reshape(*z.shape, 4)
     rows = [("lidar 1 m, %d %d" % tuple(d["at"][:2]), z), ("coarse, 16 m", c), ("coarse + creeks", c + dh[..., 0]), ("coarse + creeks + falls", c + dh[..., 1])]
     k = 900 // z.shape[0]
     im = Image.new("RGB", (2 * z.shape[1] * k + 8, 2 * (z.shape[0] * k + 26)), "white")
