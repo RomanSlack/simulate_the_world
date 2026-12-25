@@ -276,7 +276,8 @@ impl NearPlacement {
         }
         // A crown needs its neighbours, wherever they were placed, and its whole block: place a
         // wider window, shape it, drop the margin.
-        let lo = |c: u32| c / crowns::SIDE * crowns::SIDE - crowns::MARGIN;
+        // (no cells, so no margin, before a cube face begins)
+        let lo = |c: u32| (c / crowns::SIDE * crowns::SIDE).saturating_sub(crowns::MARGIN);
         let hi = |c: u32| ((c + n as u32 - 1) / crowns::SIDE + 1) * crowns::SIDE + crowns::MARGIN;
         let (a, b) = (lo(i0), lo(j0));
         let wide = (hi(i0) - a).max(hi(j0) - b) as usize;
@@ -475,9 +476,9 @@ fn dump(w: &Window) -> Vec<u8> {
     w.trees.iter().flat_map(one).collect()
 }
 
-/// `STW_CROWN_LIGHT=1`: crowns shaped by their neighbours (ADR 0178), else one profile per species.
+/// `STW_CROWN_NEIGHBOURS=1`: crowns shaped by their neighbours (ADR 0178), else one profile per species.
 pub fn shaped_crowns() -> bool {
-    std::env::var("STW_CROWN_LIGHT").as_deref() == Ok("1")
+    std::env::var("STW_CROWN_NEIGHBOURS").as_deref() == Ok("1")
 }
 
 /// Words of a map: [`GpuMap::words`].

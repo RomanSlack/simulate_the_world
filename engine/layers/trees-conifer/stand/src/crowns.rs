@@ -184,7 +184,9 @@ fn settle(trees: &mut [MapTree], asked: &[f32], origin: [u32; 2]) {
     for t in trees.iter_mut().filter(|t| live(t)) {
         let [a, s] = sums[&key(t)];
         let widest = reach(*t.crown.light.iter().max().unwrap());
-        t.radius_m = (t.radius_m * (a / s).sqrt()).min(MAX_REACH_M / widest).min(MAX_RADIUS_M);
+        // A lean moves the widest part (about a third up) off the stem.
+        let room = MAX_REACH_M - LEAN[t.crown.lean as usize] * 0.35 * t.height_m;
+        t.radius_m = (t.radius_m * (a / s).sqrt()).min(room / widest).min(MAX_RADIUS_M);
     }
 }
 
