@@ -2349,7 +2349,7 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
-        if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
+        if let Some(n) = self.near_shrubs.as_ref() {
             n.set_frame(gpu, &stw_shrubs::near::NearInput {
                 camera_ecef: cam.pos,
                 view_proj: vp,
@@ -2358,6 +2358,8 @@ impl Engine {
                 sun_w: sw,
                 sky_w: light.sky,
                 sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
+                leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                snow: [snow_depth_m, plant_snow[0], plant_snow[3]],
                 sun_fine: self.trees.as_ref().map_or(glam::DMat4::ZERO, |t| t.near_projection(cam.pos, &vp, sun)),
                 wind_field,
                 doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
@@ -2489,8 +2491,9 @@ impl Engine {
                 &stw_shrubs::ShrubFrameInput {
                     doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                     plant_snow, snow_depth_m,
+                    near_leaves: self.near_shrubs.is_some(),
+                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     grass_cured: stw_shrubs::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
-                    near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
                     wind_field,
                     shelter,
                     camera_ecef: cam.pos,

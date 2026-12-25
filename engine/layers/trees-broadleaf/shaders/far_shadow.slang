@@ -19,6 +19,7 @@ struct LeafArch
     float4 crown_c;
     float4 crown_r;
     uint4 range; // x first leaf, y leaves, z twig length, w extinction per m (float bits)
+    uint4 twigs; // leafless crown (leaves.slang)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> fr;

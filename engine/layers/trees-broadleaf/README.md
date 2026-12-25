@@ -387,3 +387,11 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
 - Open: the shade is too blue and too dark on soil (ambient light, lane gi).
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+### 2026-12-24, bare crowns (swarm lane winter, ADR 0309 Proposed)
+
+From 2 December to 19 April leafless trees draw their twig pieces without the leaves, never thinner than 0.35 pixels, with snow on top by `plant_snow`; below about two pixels bark and snow are one blended tone. Blind: new, clearly (foothill) and moderately (valley floor).
+
+Since 2026-12-25 snow stands on bare limbs as a ridge (`tree_vs`, `bark_fs`) and `Crown::bare` lists the twigs shoot by shoot, so a thinned crown has no loose pieces. Snow on every fine twig was tried three ways and dropped: far crowns turned to grey felt.
+
+Open: limb snow is a smooth stripe without lumps or gaps, and thick limbs jump straight to the finest twigs. Autumn (22 August to 1 December) belongs to lanes autumn and aspen; aspen drops leaves per clone, so once merged the shoots must be drawn wherever a clone has lost leaves, not by date alone.

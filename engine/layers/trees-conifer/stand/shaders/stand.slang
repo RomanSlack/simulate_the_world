@@ -36,6 +36,9 @@ static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FO
 // plan), so its CHM cover over aspen and maple against the June cover gives the ratio. Bark
 // reflectance grey-brown, also an estimate (aspen bark is paler).
 static const float LEAF_OFF_COVER = 0.2;
+// Share of a loaded crown's surface that shows its snow from the side, where boughs do not resolve:
+// the undersides stay dark (tuned by eye; one value for the mapped trees and the statistics).
+static const float SEEN_LOAD = 0.28;
 static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
 #include "../../../plant-motion/shaders/sway.slang"
@@ -971,18 +974,18 @@ void stand_main(uint3 id : SV_DispatchThreadID)
 
                     // Snow (ADR 0038): solved and pinned snow-free above (the June albedo); the
                     // snow then covers every ground term by its cover r before canopy hiding (the
-                    // crowns here do the hiding) and loads the crowns' upward share, about half
-                    // their surface as seen (k_load 0.5), for the interception share a.
+                    // crowns here do the hiding) and loads the crowns' upward share as
+                    // seen (SEEN_LOAD), for the interception share a.
                     float3 alb_g = alb; // the bare (cliff) ground, snow included
                     if (F.rock.w > 0.5)
                     {
                         float4 sg = snow_ground.Load(int3(px, 0));
                         float r_s = saturate(sg.r);
-                        float k_load = 0.5 * saturate(sg.a);
+                        float k_load = SEEN_LOAD * saturate(sg.a);
                         if (F.plant_snow.x >= 0.0)
                         {
                             float scour = smoothstep(1.0, 10.0, length(F.plant_snow.yz));
-                            k_load = 0.5 * F.plant_snow.x * (1.0 - .57 * scour) * (1.0 - .67 * F.plant_snow.w);
+                            k_load = SEEN_LOAD * F.plant_snow.x * (1.0 - .57 * scour) * (1.0 - .67 * F.plant_snow.w);
                         }
                         // Class 1 (crowns over rock, drawn through the resolve's rock composite): the
                         // resolve already puts snow_ice.surface on the rock, so the stand's ground
@@ -1192,14 +1195,18 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         rho = float3(0.14, 0.125, 0.11) * value;
                         tau = float3(0.0, 0.0, 0.0);
                     }
+                    // Snow lies bough by bough: on the outer, upper face of each, whole boughs
+                    // bare again first here, last there, the undersides always dark.
+                    float white = 0.0;
                     if (F.rock.w > 0.5 || F.plant_snow.x >= 0.0)
                     {
-                        float4 sg = snow_ground.Load(int3(px, 0));
-                        float load = 0.5 * saturate(sg.a);
+                        float load = saturate(snow_ground.Load(int3(px, 0)).a);
                         if (F.plant_snow.x >= 0.0)
-                            load = 0.5 * F.plant_snow.x * (1.0 - 0.57 * smoothstep(1.0, 10.0, length(F.plant_snow.yz))) * (1.0 - 0.67 * F.plant_snow.w);
-                        rho = lerp(rho, sg.ggg, load * smoothstep(-0.2, 0.6, nc.z));
-                        tau *= 1.0 - load;
+                            load = F.plant_snow.x * (1.0 - 0.57 * smoothstep(1.0, 10.0, length(F.plant_snow.yz))) * (1.0 - 0.67 * F.plant_snow.w);
+                        float res = 1.0 - smoothstep(0.35, 1.1, foot);
+                        float slot = 0.6 * float(hs.y >> 8u) / 16777216.0 + 0.4 * float(c.w.y & 255u) / 255.0;
+                        float held = load > 0.0 ? saturate(1.6 * load - 0.75 * slot) : 0.0;
+                        white = held * lerp(SEEN_LOAD, smoothstep(0.40, 0.62, c.inside + 0.16 * jt.x), res) * smoothstep(-0.45, 0.15, nc.z);
                     }
                     // Light sinks into the crown at its tips and thins toward the stem's foot.
                     float tall = smoothstep(3.0, 11.0, float((c.w.x >> 16u) & 255u) * 0.125);
@@ -1211,6 +1218,13 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
                               + rho * sqrt(depth) * open * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
+                    if (white > 0.0)
+                    {
+                        // The pads face up and out; light also passes round and through them.
+                        float3 ns = normalize(nc + float3(0.0, 0.0, 0.7));
+                        float3 ls = float3(0.92, 0.94, 0.95) * (sun * (0.8 * saturate(dot(ns, le)) + 0.12) + sky_k * (0.45 + 0.4 * ns.z) * lerp(0.75, 1.0, c.t) + fill * 0.12);
+                        lc = lerp(lc, ls, white);
+                    }
                     outv = float4(lc, -4.0);
                 }
                 else

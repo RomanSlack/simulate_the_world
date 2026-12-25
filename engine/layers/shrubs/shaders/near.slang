@@ -14,6 +14,7 @@ struct Frame
     float4 sun;         // direction (ECEF); w radians per pixel
     float4 sun_w;       // w day of year + the camera's elevation (m) / 10000
     float4 sky_w;       // w 1: drawing the trees' sun depth map, 2: their fine one
+    float4 winter;      // x 1 leaf-off, y snow depth on the ground (m), z snow load on plants, w thaw
     float4 wind_field[WIND_ROWS]; // layers/wind
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
@@ -26,11 +27,14 @@ struct VOut
     float2 uv : UV;                        // x across (-1 to 1), y along (0 to 1)
     nointerpolation float3 refl : REFL;
     nointerpolation float3 trans : TRANS;
-    nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain), resolved
+    nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain, 2 scaly bark, 4 round twig, 5 snow pad), resolved
     float2 motion : MOTION;                // NDC, this frame to the last (vis.motion)
 };
 
 static const float TAU = 6.2831853;
+static const float TWIG_M = 0.0032;     // last year's shoots of Gambel oak
+static const float TWIG_MIN_PX = 0.55;
+static const float DEAD_LEAVES = 0.02; // oak leaves that hang on through winter (estimate)
 
 float3 rnd3(uint a, uint b) { return float3(pcg3d(uint3(a, b, a ^ 0x5bd1e995u)) >> 8u) / 16777216.0; }
 
@@ -102,6 +106,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     o.light = float4(1.0, 1.0, 1.0, resolved);
     if (e < stems)
         o.light.xy = float2(lerp(0.9, 0.35 * lerp(1.0, 0.45, closed), unmapped), 0.45 * lerp(1.0, 0.45, closed)); // under the leaves
+    if (e < stems && kind == 0u && F.winter.x > 0.5)
+        o.light.xy = float2(1.0, 0.85); // no leaves above them
     if (e < stems)
     {
         // stems from the root over a shared bend to each lobe's centre; strips that face the
@@ -149,7 +155,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             u.z = -u.z; // light comes from above: thin undersides
         float3 q = float3(lb.xy, lb.z) + u * float3(lb.w, lb.w, lb.w * (kind == 0u ? 0.62 : 0.62)) * pow(0.25 + 0.75 * h2.x, 0.4);
         q.z = clamp(q.z, 0.03 + 0.05 * h2.y, 1.02);
-        p = float3(q.xy * r, q.z * h);
+        float3 seat = float3(q.xy * r, q.z * h);
+        p = seat;
         gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens
         float3 outw = normalize(u + float3(0.5 * q.xy, 0.35));
         float2 lod = leaf_lod(float(rank), drawn, full);
@@ -210,6 +217,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         // steppe shrubs stand open to the sky, oak leaves shade each other
         o.light.y = (kind == 0u ? (0.25 + 0.75 * inside) * lerp(0.35, 1.0, zr) : (0.45 + 0.55 * inside) * lerp(0.55, 1.0, zr)) * lerp(1.0, lerp(0.35, 1.0, zr), closed);
         o.light.z = kind == 0u ? 0.0 : 1.0;
+        bool leafless = F.winter.x > 0.5 && kind == 0u;
+        bool kept = leafless && frac(h3.z * 61.0) < DEAD_LEAVES;
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
         // leaf reflectance and transmittance measured per species (optics lane, docs/research/measured-optics.md)
@@ -218,7 +227,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
         float elevation = frac(F.sun_w.w) * 10000.0 + dot(pos_h.xyz, up);
         float3 hp = rnd3(seed, 91u), hl = rnd3(seed + e, 14u);
-        if (kind == 0u)
+        if (kind == 0u && !leafless)
         {
             // the season (ADR 0130); the crown's top leads
             AutumnLeaf fall = autumn_leaf(tint.w > 0.1 ? AUT_MAPLE : AUT_OAK, floor(F.sun_w.w), elevation, hp.x, hp.y, 0.7 * q.z - 0.35, hl); // q: the leaf's centre, one answer for all its corners
@@ -247,11 +256,72 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             o.refl *= canopy;
             o.trans *= canopy;
         }
+        if (F.winter.x > 0.5)
+        {
+            if (kind == 1u)
+                o.refl *= float3(0.86, 0.80, 0.80); // the overwintering leaves, duller
+            else if (kind == 2u)
+            {
+                // cured heads and pale stems of last summer
+                o.refl = float3(0.290, 0.240, 0.160) * (0.75 + 0.5 * h2.z);
+                o.trans = float3(0.06, 0.047, 0.027);
+            }
+            else if (kept)
+            {
+                o.refl = float3(0.210, 0.145, 0.090) * (0.7 + 0.6 * h2.z);
+                o.trans = float3(0.090, 0.055, 0.025);
+                p = seat + (p - seat) * min(1.0, 1.4 / max(scale, 1e-3)); // never a few big ones for many small
+            }
+        }
+        if (leafless && !kept)
+        {
+            // A bare crown: the same elements are shoots that leave the lobe's bough outward.
+            // Fewer are drawn than leaves (two shoots for about five), wider with distance.
+            float share = frac(h3.z * 17.0);
+            float pxm = max(length(pos_h.xyz), 0.5) * F.sun.w;
+            float want = caster ? 0.02 / TWIG_M : max(1.0, TWIG_MIN_PX * pxm / TWIG_M);
+            want = clamp(want, 1.0, 40.0);
+            gone = gone || share > 0.40 * min(lod.y / want, 1.0);
+            float3 dir = normalize(0.75 * outw + 0.85 * rv + float3(0.0, 0.0, 0.45));
+            float L = lerp(0.08, 0.26, h2.y) * clamp(h / 2.5, 0.5, 1.3);
+            float3 foot = seat - dir * (0.6 * L);
+            float3 across2 = normalize(cross(dir, normalize(eye - foot)) + 1e-5);
+            across2 *= across2.z < 0.0 ? -1.0 : 1.0;
+            float w0 = TWIG_M * lod.x * max(lod.y, want); // the same total width at any distance
+            float held = saturate(1.4 * F.winter.z * (1.0 - 0.85 * F.winter.w) - 0.8 * h1.x * h2.y - 0.25 * h3.z);
+            float ws = (caster ? 0.0 : 1.5) * w0 * held * saturate(1.0 - 1.1 * dir.z * dir.z);
+            float2 kt = float2((corner == 1u || corner == 2u) ? 1.0 : -1.0, corner >= 2u ? 1.0 : 0.0);
+            p = foot + dir * (kt.y * L) + across2 * (kt.x * 0.5 * (w0 + ws) * (kt.y > 0.5 ? 0.45 : 1.0) + 0.5 * ws);
+            n = across2;
+            o.uv = float2(kt.x, 1.0 - 2.0 * ws / max(w0 + ws, 1e-6));
+            o.refl = float3(0.150, 0.125, 0.105) * (0.7 + 0.6 * h2.z) * (0.85 + 0.15 * tint.r);
+            o.trans = float3(0.0);
+            o.light = float4(lerp(1.0, clear, 0.25), lerp(o.light.y, 1.0, 0.65), 4.0, 1.0);
+        }
+        else if (kind != 0u && F.winter.z > 0.0)
+        {
+            // Evergreen sage and the brooms of rabbitbrush hold pads of snow on their tops.
+            float held = F.winter.z * (1.0 - 0.85 * F.winter.w) * (kind == 1u ? 1.0 : 0.6);
+            float3 pc = floor(p * 7.0);
+            float pad = rnd3(uint(int(pc.x) * 73856093 ^ int(pc.y) * 19349663 ^ int(pc.z) * 83492791), seed + 9u).x;
+            if (u.z > 0.25 + 0.5 * pad && saturate(1.5 * held - 0.7 * pad) > h2.x * 0.8)
+            {
+                o.refl = float3(0.93, 0.95, 0.96);
+                o.trans = float3(0.0);
+                o.light = float4(clear, max(o.light.y, 0.7), 5.0, resolved); // no leaf flecks on snow
+                // a flat dab: neighbours merge into one pillow with one shape
+                n = normalize(float3(0.8 * u.xy, 0.9) + 0.06 * sphere(h2.yz));
+                float turn = TAU * h3.x;
+                float2 dab = (cn - float2(0.0, 0.5)) * float2(0.5, 1.0);
+                float3 da = normalize(cross(n, float3(cos(turn), sin(turn), 0.3)));
+                p = seat + (da * dab.x + cross(n, da) * dab.y) * 0.075 * sqrt(lod.y) * lod.x + n * 0.012;
+            }
+        }
     }
     if (F.sky_w.w == 1.0 && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
     p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
-    float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
+    float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * (p.z - F.winter.y);
     float hz = max(p.z, 0.0);
     // The crown bends as one, as in shrubs.slang: the wind is read at its root.
     float3 lean[2];
@@ -301,6 +371,24 @@ FsOut near_fs(VOut i)
     float3 v = -normalize(i.wp);
     float3 n = normalize(i.n);
     float3 l = F.sun.xyz;
+    if (i.light.z > 3.5)
+    {
+        // Round bare shoot with snow on its upper side (uv.y: where the snow starts), or a pad.
+        bool pad = i.light.z > 4.5;
+        float x = pad ? 0.0 : i.uv.x;
+        float3 f = normalize(v - n * dot(v, n));
+        float3 nr = pad ? n : normalize(f * sqrt(saturate(1.0 - 0.9 * x * x)) + n * (0.95 * x));
+        bool white = pad || x > i.uv.y;
+        float3 rho = white ? float3(0.93, 0.95, 0.96) : i.refl;
+        float nt = dot(nr, l);
+        float3 dl = F.sun_w.rgb * i.light.x * rho * (white ? 0.8 * saturate(nt) + 0.15 : saturate(nt));
+        float3 round_sky = (F.sky_w.rgb + (F.winter.y > 0.0 ? 0.35 : 0.08) * F.sun_w.rgb * 0.5) * i.light.y * rho * 0.8;
+        float3 s2 = dl + round_sky;
+        FsOut bare;
+        bare.shade = float4(s2, 1.0 + saturate(dot(dl, float3(0.25, 0.6, 0.15)) / max(dot(s2, float3(0.25, 0.6, 0.15)), 1e-8)));
+        bare.motion = i.motion;
+        return bare;
+    }
     n = dot(n, v) < 0.0 ? -n : n;
     float nl = dot(n, l);
     float rib = i.light.z < 0.5 ? i.light.w * (1.0 - smoothstep(0.03, 0.12, abs(i.uv.x))) : 0.0;

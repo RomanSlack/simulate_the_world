@@ -81,6 +81,7 @@ struct NearFrame {
     sun: [f32; 4],
     sun_w: [f32; 4],
     sky_w: [f32; 4],
+    winter: [f32; 4],
     wind_field: stw_wind::FieldRows,
 }
 
@@ -93,6 +94,10 @@ pub struct NearInput {
     pub sky_w: [f32; 3],
     /// The trees' sun projection (`TreesBroadleaf::sun_projection`); None without their map.
     pub sun_proj: Option<glam::DMat4>,
+    /// Deciduous shrubs are bare (trees-broadleaf `leaf_off`).
+    pub leaf_off: bool,
+    /// Snow on the ground (m), load on the plants and thaw (0 to 1).
+    pub snow: [f32; 3],
     /// The same for their fine sun map (`TreesBroadleaf::near_projection`).
     pub sun_fine: glam::DMat4,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
@@ -494,6 +499,7 @@ impl NearShrubs {
             sun: v(f.sun_dir, f.px_angle as f32),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], f.doy + (h as f32).clamp(0.0, 9000.0) * 1e-4],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
+            winter: [f.leaf_off as u32 as f32, f.snow[0], f.snow[1], f.snow[2]],
             wind_field: f.wind_field,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));

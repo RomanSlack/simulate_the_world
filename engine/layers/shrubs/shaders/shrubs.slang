@@ -47,11 +47,18 @@ static const uint FORM_STRIDE = 2u;            // src/lib.rs FORM_STRIDE
 static const float COS_REF_SUN = 0.9397;       // albedo reference: June noon, sun zenith about 20 deg
 static const float REF_DIRECT = 0.85;          // direct share of the reference irradiance
 
+// Bare oak, maple and chokecherry thickets: the twigs (0.150, 0.125, 0.105; dead twigs measure
+// 0.157, 0.127, 0.098, optics lane) shade each other to about 0.6 of that (estimate; light that met
+// several twigs is browner), and a crown
+// hides the ground by its twigs' optical depth, not completely.
+static const float3 BARE_CANOPY = float3(0.096, 0.076, 0.058);
+static const float BARE_TAU = 0.52;
+
 struct ShrubFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position
     float4 camera;          // xyz camera ECEF (f32), w radians per pixel
-    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part
+    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part; w 1 deciduous shrubs are bare
     float4 cam_frac;        // xyz fractional units; w number of octaves
     float4 sun;             // xyz direction to the sun; w 1 applies light.sun_vis
     float4 sun_w;           // rgb terrain's direct weight S; w SPAN px
@@ -804,6 +811,12 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         g_kind = autumn_unpack(season_ground.Load(int3(px, 0)).a, g_days);
                     a_can = autumn_over(a_can, season.rgb, season.a);
                     a_gap = autumn_floor(a_gap, F.season.x, hh);
+                    bool leafless = F.cam_units.w != 0 && !sagey;
+                    if (leafless)
+                    {
+                            a_summer = a_can = BARE_CANOPY * (0.85 + 0.3 * saturate(y_can / 0.08));
+                        g_kind = AUT_NONE; // no autumn hue on bare crowns
+                    }
 
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's
@@ -924,9 +937,12 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                                 float lee = dot(hv.nrm, wind) / max(length(wind), .01);
                                 float retention = 1.0 - scour * (.54 - .43 * lee);
                                 float upward = saturate(dot(hv.nrm, up));
-                                float cap = load * retention * smoothstep(.06,.79,upward + .14*pa.zn);
+                                // broken along the twigs: snow sits on the relief's highs
+                                float cap = load * retention * smoothstep(.10,.75,upward + .14*pa.zn + .55*lr.w);
                                 float3 light = F.sun_w.rgb * vis * shp.x + sky_k * sky_n * shp.y;
-                                Le = lerp(Le, snow_alb * hv.tint * light, cap);
+                                if (sagey) // pillows on dense evergreen crowns, as shrubs.near draws them
+                                    cap = saturate(1.5 * load * retention) * smoothstep(-.05,.40,upward + .25*lr.w);
+                                Le = lerp(Le, snow_alb * light, cap);
                             }
                             crown_px = 1.0;
                         }
@@ -948,11 +964,17 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         share = lerp(share, hv.hit * exposed, wc);
                     }
                     float wout = present * smoothstep(0.005, 0.03, s);
+                    // thin at a thicket's edge, dense inside, as the crowns' height; the mean where
+                    // the pixel does not resolve that
+                    float thick = pa.zt > -9.0 ? lerp(lerp(0.35, 1.5, smoothstep(0.0, 1.6, pa.zn - pa.zt)), 1.0, saturate(pa.spread)) : 1.0;
+                    float twigs = leafless ? 1.0 - exp(-BARE_TAU * thick * (1.0 + 0.9 * load * (1.0 - .5 * scour)) / max(cos_v, 0.22)) : 1.0;
+                    if (leafless)
+                        L = lerp(L_gap, L, lerp(1.0, twigs, share));
                     if (F.rock.y > 0.0)
                     {
                         // The lidar crown envelope contains gaps between
                         // bare winter shoots. Snow bridges some of them.
-                        float density = (.28 + .31 * load * (1.0 - .5 * scour))
+                        float density = (leafless ? twigs : sagey ? .9 : .28 + .31 * load * (1.0 - .5 * scour)) // sage keeps its leaves
                             * (.88 + .12 * tanh(pa.zn));
                         float winter = smoothstep(0.0, .03, F.rock.y);
                         float cover = lerp(1.0, share * density, winter);

@@ -405,6 +405,31 @@ float3 plant_sky(int2 px)
     return sky_on_level(sky_vis.Load(int3(px, 0)), rp.sun_w.rgb, rp.sky_w.rgb, rp.micro.w > 0.5);
 }
 
+// Shaded snow is lit by the white country around it as well as by the blue sky: the terrain it
+// faces is mostly snow too, brighter than the sky wherever the sun reaches it. Same split as
+// `sky_term_factor`, without its cap (red gains most, the sky holds least of it).
+// Mean reflectance of the land a mountain slope faces: snow 0.8 with forest, oak and cliffs in it.
+// 0.35 is tuned so that shaded snow has the photos' red to blue ratio (linear, daytime medians 0.38
+// to 0.71); 0.55 (open Salt Lake Valley, lane season-winter) made it near white.
+static const float SNOW_COUNTRY = 0.35;
+// A slope turned from the sun looks at its own shadow first: the share of the ground it sees in
+// sun is sqrt(l^2 + 1) - l for a shadow l times the slope's height long (lane season-winter,
+// tested there as stw_snow_ice::sunlit_ground_share).
+float3 snow_sky_factor(int2 px, float nu, float3 n, float3 up)
+{
+    if (rp.micro.z < 0.5 || rp.micro.w < 0.5)
+        return sky_term_factor(px, nu, float3(0.8, 0.8, 0.8));
+    float4 sv = sky_vis.Load(int3(px, 0));
+    float v0 = max(0.5 * (1.0 + nu), 0.05);
+    float3 k = max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
+    float3 walls = SNOW_COUNTRY * (rp.sun_w.rgb * sv.w + 0.5 * k) / k;
+    float mu = max(dot(up, rp.sun.xyz), 0.0);
+    float3 nh = n - up * dot(n, up);
+    float l = max(0.0, -dot(nh, rp.sun.xyz)) / max(length(nh) * mu, 1e-3);
+    float3 field = SNOW_COUNTRY * (rp.sun_w.rgb * (mu * (sqrt(l * l + 1.0) - l)) + k) / k;
+    return min((sv.z + max(v0 - sv.z, 0.0) * walls) / v0 + saturate(1.0 - v0) * field, 8.0);
+}
+
 #include "../../../layers/ground-litter/shaders/duff.slang"
 #include "../../../layers/ground-litter/shaders/fallen_leaves.slang"
 
@@ -1055,8 +1080,9 @@ float4 resolve_surface(VsOut i)
                  * bare * (1.0 - saturate(grass_cov)) * (1.0 - saturate(gb.r));
         c = lerp(c, ground, talus);
         rock_m *= 1.0 - talus;
-        // as gsky below: the sky beside a blade was traced from the blade's depth quad
-        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * (by_blade ? float3(root_access) : skf)) / max(den, 1e-6);
+        // beside a blade the depth normal is the blade's: no slope to read a sky share from
+        float3 sks = root_access * (by_blade ? float3(1.0) : snow_sky_factor(px, skyCos, ns, up));
+        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * sks) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
@@ -1096,7 +1122,7 @@ float4 resolve_surface(VsOut i)
         float3 den = s + k;
         float3 skf = root_access * (by_blade && rp.snow.x > .5 ? float3(1.0) : sky_term_factor(px, dot(n, up), c / max(den, 1e-6)));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
-        f_snow = by_blade ? (s * v + slope_sky(n, up) * root_access) / max(den, 1e-6) : f;
+        f_snow = select(den > 1e-6, (s * v + slope_sky(n, up) * root_access * (by_blade ? float3(1.0) : snow_sky_factor(px, dot(n, up), n, up))) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
     }
     if (gb.r > 0.0)
     {

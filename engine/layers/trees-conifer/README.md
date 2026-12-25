@@ -414,3 +414,9 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-24, snow on the mapped trees; stills lists and the tree map (swarm lane winter)
+
+Snow lies bough by bough on the mapped trees. Where boughs do not resolve, `SEEN_LOAD` 0.28 (tuned by eye) is the snow share for both the mapped trees and the statistics, which used 0.5 and looked frosted. Blind, Olympus: old, modestly, at 0.5; new, by a small margin, at 0.28.
+
+Trap: a list of stills (`--poses`, `--shots`) kept the first standpoint's tree map for 480 frames. `restart_map` drops the map and the frame count; without the frame count (0e49f41e) there is no map at all, since `update_map` builds in place on frame 1 only. Blind verdicts made from lists over 700 m apart before this are not valid for far conifers.

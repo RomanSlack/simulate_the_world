@@ -124,6 +124,13 @@ VOut tree_vs(VIn i)
         local.z -= .12 * overhang * smoothstep(.4, 1.8, local.z) * retention(float3(radial.xy, 0.0));
     }
     float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
+    if (fr.plant_snow.x > 0.0 && fr.misc.w > 0.5 && i.iarch != 0xffffffffu)
+    {
+        // Snow stands on a bare limb as a ridge about as high as the limb is thick, 8 cm at most
+        // (estimate), and slides off steep wood. bark_fs colours it.
+        float3 rn = yaw(i.nrm, rot);
+        w.z += min(1.8 * float(i.meta) * 0.001 * i.ipos.w, 0.08) * smoothstep(0.35, 0.8, rn.z) * retention(rn);
+    }
     // One motion for wood, sprays and shadow casters (layers/plant-motion). Canopy tiles store
     // measured height above ground in uv.x and are already ECEF; they move with a mean stem so
     // that shared tile edges stay closed.
@@ -883,7 +890,11 @@ FsOut bark_fs(VOut i)
     if (fr.plant_snow.x > 0.0)
     {
         float mantle = retention(normalize(i.n)) * smoothstep(.2,.75,i.n.z + .16 * weather);
-        alb = lerp(alb, float3(.84,.89,.94) * (.94 + .10 * grain), mantle);
+        // On bare limbs the load goes piece by piece, about 0.7 m long, not by fading.
+        if (fr.misc.w > 0.5)
+            mantle = smoothstep(.0,.35,i.n.z + .1 * weather) * smoothstep(0.0, 0.3, 1.3 * retention(normalize(i.n)) - .5 - .5 * wood_noise(p * 1.4, i.seed + 41u));
+        // The snow's own albedo (snow-ice): the blue is in the light, not in the snow.
+        alb = lerp(alb, (fr.misc.w > 0.5 ? float3(.93,.95,.96) : float3(.84,.89,.94)) * (.94 + .10 * grain), mantle);
     }
     float2 inv = float2(i.rot.x, -i.rot.y);
     // Transform a unit light ray into the unstretched crown. Keep its

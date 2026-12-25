@@ -239,3 +239,6 @@ SNODAS gives the covered share F of a 1 km cell. Until now isotropic noise decid
 - **Flats:** where the 45 m mean surface tilts less than 2 degrees (fading out to 5) the plain cover's noise stays as it is, unranked, so flats look the same with and without the field, and F holds there over several kilometres as before. Hills are ranked among hills. Ranking flats too made the floor of scene fresh-snow browner (share within 40 m of the camera 0.35 instead of 0.65 at F 0.41): closer to F within 1 km, but it lost a blind review with a neutral question. Rule by ship-snow.
 - **Stills:** the first frame of a scene waits for its own field (`SnowIce::restart`).
 - **Limits:** beyond the 55 km grid the old noise cover takes over with a hard switch. No cornices, no creep between storms, and the storm wind is a fixed west-northwest wind unless the field has a measured one. `STW_SNOW_LAY=0` restores the old cover for A/B.
+
+### 2026-12-24, snow leaves the plants over days (swarm lane winter, ADR 0309 Proposed)
+`intercepted(age)` = exp(-age / 2.4 days), the white share for an intercepted mass that falls with 1.6 days (Roesch et al. 2001) and a share going as mass^(2/3) (Pomeroy et al. 1998). One function for the CPU, with twins in `snow.slang`. January 2013: loaded on the 13th, dark forest and bare sage on the 23rd.
