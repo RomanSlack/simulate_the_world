@@ -137,7 +137,9 @@ impl Alpine {
         let (lat, lon) = (la.to_degrees(), lo.to_degrees());
         // Both bakes start before either is waited for. Grass and trees need the near field in the
         // first frame anyway, so that frame waits for it.
-        [&mut self.near, &mut self.far].map(|r| r.start(&self.terrain, self.lakes.as_ref(), lat, lon));
+        for r in [&mut self.near, &mut self.far] {
+            r.start(&self.terrain, self.lakes.as_ref(), lat, lon);
+        }
         let (first, first_far) = (self.near.held.is_none(), self.still && self.far.held.is_none());
         let new = [self.near.take(gpu, self.wait || first), self.far.take(gpu, self.wait || first_far)];
         if new.contains(&true) {
