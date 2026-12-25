@@ -31,13 +31,13 @@ BED, LEDGE = lf.SETS[0], lf.SETS[2]
 
 
 class Options:
-    hold = 80.0      # wavelength, m, where the survey keeps half of its say
-    steps = (70, 24, 6)  # per level: L22, L23, L24
-    water = 0.012    # stream power, m per step at slope 1 and 1 m^2, on the weakest rock
+    hold = 50.0      # wavelength, m, where the survey keeps half of its say
+    steps = (30, 30, 8)   # per level: L22, L23, L24
+    water = 0.018    # stream power, m per step at slope 1 and 1 m^2, on the weakest rock
     toll = 0.12      # m per step that a trickle must beat
     fail = 0.5       # share of the oversteep height that falls per step
     stand = 5.5      # rise over run of the strongest block, above the weakest
-    weak = 0.75      # and of the weakest
+    weak = 0.45      # and of the weakest
     beds = (38.0, 11.0, 3.4)     # thickness, m
     joints = (44.0, 15.0, 5.0)   # spacing, m
     ledges = (31.0, 9.5, 3.1)    # spacing of the joint that dips gently out of the face, m
@@ -45,7 +45,9 @@ class Options:
     repose = 0.67    # loose quartzite, 34 degrees
     settle = 0.35    # share of the room for debris that fills per step
     soil = 0.12      # activity where the survey shows soil
-    even = 0.09      # smoothing along the contour per step, cells^2: walls hold together sideways
+    quiet = 0.10     # and on slabs that are smooth in the survey
+    calm = (0.6, 0.8)  # survey roughness, m, where a slab ends, and the width of the change
+    even = 0.30      # smoothing along the contour per step, cells^2: walls hold together sideways
     rough = 0.12     # hashed start roughness, share of a cell
 
     def __init__(self, **k):
@@ -67,16 +69,19 @@ def coordinates(i0, j0, n, size):
 @nb.njit(inline="always")
 def parting(t, key):
     """0..1: how weak the foot of a bed is at height t (0..1) in it. Some beds have none."""
-    wide = 0.18 + 0.3 * u01(key, 6)
+    wide = 0.25 + 0.3 * u01(key, 6)
     return min(1.0, 1.7 * u01(key, 28)) * min(1.0, max(0.0, 3 * (1 - t / wide)))
 
 
 @nb.njit(parallel=True, cache=True)
-def rock(h, east, north, cell, beds, joints, ledges, ledge, stand, weak):
+def rock(h, active, east, north, cell, beds, joints, ledges, ledge, stand, weak):
     """Erodibility (about 0.05 to 3) and the slope each point can hold, at height h."""
     kay, lim = np.empty(h.shape, np.float32), np.empty(h.shape, np.float32)
     for y in nb.prange(h.shape[0]):
         for x in range(h.shape[1]):
+            if active[y, x] < 0.13:  # soil and quiet slabs: one middling, sound rock
+                kay[y, x], lim[y, x] = 0.1, 0.5 * stand
+                continue
             e, m, z = east[y, x], north[y, x], h[y, x] - 2500
             b = BED[0] * e + BED[1] * m + BED[2] * z
             b += 9 * noise3(e / 150, m / 150, z / 150, FAM) + 2 * noise3(e / 31, m / 31, z / 31, FAM + 1)
@@ -101,7 +106,7 @@ def rock(h, east, north, cell, beds, joints, ledges, ledge, stand, weak):
                 q = 1 / (3 * ledges[a])
                 k, lo, hi = slab(c / ledges[a] + (0.6 * u01(key, 40) if a else 0.0), FAM + 70 + a)
                 own = mix(k, FAM + 70 + a)
-                run = min(max(0.55 + 1.6 * noise3(e * q, m * q, z * q + 64 * u01(own, 8), FAM + 76 + a), 0.0), 1.0)
+                run = min(max(0.75 + 1.6 * noise3(e * q, m * q, z * q + 64 * u01(own, 8), FAM + 76 + a), 0.0), 1.0)
                 seam = max(seam, ledge * run * parting(lo / (lo + hi), own))
             open_ = 0.0
             for f in range(2):
@@ -124,8 +129,8 @@ def rock(h, east, north, cell, beds, joints, ledges, ledge, stand, weak):
                     if a == 1:  # every joint block has its own strength
                         s += 0.16 * (u01(mix(mix(key, k), FAM + 60 + f), 16) - 0.5)
             # Sound quartzite, broken by thin weak partings and open joints.
-            s = min(max(0.55 + 0.9 * (s - 0.3), 0.3), 1.0) * (1 - seam)
-            kay[y, x] = 0.03 + 0.9 * (1 - s) * (1 - s) + 2.2 * open_
+            s = min(max(0.6 + 0.8 * (s - 0.3), 0.55), 1.0) * (1 - seam)
+            kay[y, x] = 0.02 + 0.35 * (1 - s) * (1 - s) + 2.2 * open_
             lim[y, x] = weak + stand * s * s * (1 - 0.75 * open_)
     return kay, lim
 
@@ -251,7 +256,7 @@ def contour(z, d, kay, live, amount):
                 i, j = int(u), int(v)
                 a, b = u - i, v - j
                 mean += 0.5 * ((1 - b) * ((1 - a) * z[j, i] + a * z[j, i + 1]) + b * ((1 - a) * z[j + 1, i] + a * z[j + 1, i + 1]))
-            out[y, x] += 2 * amount * live[y, x] * 0.25 / (0.25 + kay[y, x]) * (mean - z[y, x])
+            out[y, x] += amount * live[y, x] * 0.25 / (0.25 + kay[y, x]) * (mean - z[y, x])
     return out
 
 
@@ -275,18 +280,27 @@ def soilless(h, jac, cell):
     return oj.smooth((lf.slope(gaussian_filter(h, 6 / cell), jac) - 0.72) / 0.35)
 
 
+def broken(h, jac, cell):
+    """Local roughness of the survey in metres, across the slope: scales under about 12 m."""
+    r = h - gaussian_filter(h, 5 / cell)
+    return np.sqrt(gaussian_filter(r * r, 14 / cell) / (1 + lf.slope(gaussian_filter(h, 6 / cell), jac) ** 2))
+
+
 def simulate(z, d, target, level, i, j, o, steps, say=lambda s: None):
     """Erode one level. z bedrock, d loose rock, target the survey at this spacing."""
     jac = lf.jacobian(level)
     dist, cell2 = lf.distances(jac), abs(np.linalg.det(jac))
     cell = np.sqrt(cell2)
     east, north = coordinates(i, j, 1 << level, len(z))
-    live = (o.soil + (1 - o.soil) * soilless(target, jac, cell)).astype(np.float32)
+    live = o.quiet + (1 - o.quiet) * oj.smooth((broken(target, jac, cell) - o.calm[0]) / o.calm[1])
+    print("roughness deciles on rock", np.round(np.quantile(broken(target, jac, cell)[soilless(target, jac, cell) > 0.5], np.arange(0.1, 1, 0.2)), 2))
+    rocky = soilless(target, jac, cell)
+    live = (o.soil * (1 - rocky) + rocky * live).astype(np.float32)
     sigma = 0.1874 * o.hold / cell  # a Gaussian passes half at 5.34 sigma
     # The time step follows the cell: finer levels only add what fits in the time left.
     for t in range(steps):
-        if t % 3 == 0:
-            kay, lim = rock(z, east, north, cell, np.array(o.beds), np.array(o.joints),
+        if t % 5 == 0:
+            kay, lim = rock(z, live, east, north, cell, np.array(o.beds), np.array(o.joints),
                             np.array(o.ledges), o.ledge, o.stand, o.weak)
         z, d = snap(z), snap(d)
         to, _ = lf.receivers(z + d, dist, 0.55, i + 7919 * t, j)
