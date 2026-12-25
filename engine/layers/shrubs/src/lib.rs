@@ -267,7 +267,7 @@ impl Crown {
         let cl = stw_procgen_core::noise::pcg3d(k);
         let vary = 0.75 + 0.5 * (hs[1] & 1023) as f32 / 1023.0;
         let tone = u24(cl[1]);
-        let lum = (0.80 + 0.40 * u24(cl[2])) * (0.86 + 0.28 * (hs[1] >> 22) as f32 / 1023.0);
+        let lum = (0.80 + 0.40 * u24(cl[2])) * (0.86 + 0.28 * ((hs[1] >> 10) & 1023) as f32 / 1023.0);
         if site.sage {
             let h = SAGE_H_M * (0.55 + 0.9 * u24(hs[2]));
             return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true };
@@ -424,6 +424,26 @@ mod tests {
         assert!(hbar > 3.0 && hbar < 6.0 && hs > hbar, "{hbar} {hs}");
         assert!((canopy_share(0.2, 0.26, 0.1, 1.0) - 0.56).abs() < 1e-6);
         assert!((canopy_share(0.2, 0.26, 0.1, 0.0) - 0.2).abs() < 1e-6);
+    }
+
+    /// One sage crown in four is a rabbitbrush (`hs.y >> 30`). Its brightness must not follow
+    /// from that choice: with shared bits every rabbitbrush was in the darkest quarter.
+    #[test]
+    fn rabbitbrush_is_not_darker_than_sagebrush() {
+        let site = Site { sage: true, occ_mean: 1.0, c_in: 0.2, keep: 1.0, rc: 1.0, hbar: 1.0, cum: [1.0; 3] };
+        let (mut sum, mut n) = ([0f64; 2], [0u32; 2]);
+        for i in 0..40_000 {
+            let hs = stw_procgen_core::noise::pcg3d([i, 7, 11]);
+            let h2 = stw_procgen_core::noise::pcg3d(hs);
+            let rabbit = (hs[1] >> 30 == 0) as usize;
+            sum[rabbit] += Crown::of([i as i32, 0, 0], hs, h2, [1, 2, 3], &site, 1.0, 1.0).tint[0] as f64;
+            n[rabbit] += 1;
+        }
+        let ratio = (sum[1] / n[1] as f64) / (sum[0] / n[0] as f64);
+        assert!((ratio - 1.0).abs() < 0.01, "rabbitbrush {ratio:.3} times as bright as sagebrush");
+        // The shader's twin reads the same bits.
+        let src = include_str!("../shaders/shrubs.slang");
+        assert!(src.contains("float((hs.y >> 10u) & 1023u) / 1023.0") && src.contains("(hs.y >> 30u) == 0u"));
     }
 
     #[test]
