@@ -51,6 +51,7 @@ struct RiverPassFrame
 [[vk::binding(4, 0)]] Texture2D<float4> wake_map;
 [[vk::binding(6, 0)]] Texture2D<float4> free_map;
 [[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
+[[vk::binding(10, 0)]] Texture2D<float> local_sun; // stones' and plants' shade
 [[vk::binding(8, 0)]] Texture2D<float> ground_depth; // terrain and stones, no plants
 
 [[vk::binding(7, 0)]] StructuredBuffer<float4> river_plumes;
@@ -618,6 +619,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
 
     // Light.
     float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+    vis *= pf.cam_h.y > 0.5 ? local_sun.Load(int3(px, 0)) : 1.0;
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n) * pf.sky_ratio.rgb;
     float n_w = pf.rrs.w;

@@ -92,6 +92,7 @@ struct LakeGpu
 // Off-screen mirror (src/mirror.rs, ADR 0099): layer 0 (albedo, 1 / distance), layer 1 (normal
 // east, north, sun visibility, cover), per azimuth and elevation at one water point.
 [[vk::binding(16, 0)]] Texture2DArray<float4> lake_mirror;
+[[vk::binding(20, 0)]] Texture2D<float> local_sun; // stones' and plants' shade
 [[vk::binding(17, 0)]] Texture2D<float> shore_map; // m to the drawn shoreline, north up in v
 
 float2 mirror_uv(float3 d)
@@ -525,6 +526,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     s2.xy *= bw.w;
     float3 q = lf.anchor_rel.xyz + water_rel;
     float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+    vis *= lf.fine.w > .5 ? local_sun.Load(int3(px, 0)) : 1.0;
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n) * lf.sky_ratio.rgb;
     float shore_m = cs.y * 255.0 * lf.region_size.w;
