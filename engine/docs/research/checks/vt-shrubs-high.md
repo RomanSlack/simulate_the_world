@@ -1,6 +1,6 @@
 # Second check: Gambel oak, serviceberry, chokecherry, mahogany, snowberry and ninebark
 
-Agent vt-shrubs-high, 2026-12-25, 00:35 to 00:55. Checked: the tables and form files on `swarm/sp-gambel-oak` (b23f814ff), `sp-serviceberry` (8ee8e7b31), `sp-chokecherry` (59402edc9), `sp-mahogany` (221146754), `sp-snowberry-ninebark` (ea3816288), and how `swarm/col-shrubs` (263693aa3) uses them. Sources were opened again; web pages were read through a tool that quotes them, PDFs as extracted text. Nothing was built as a crate or rendered.
+Agent vt-shrubs-high, 2026-12-25, 00:35 to 00:48. Checked: the tables and form files on `swarm/sp-gambel-oak` (b23f814ff), `sp-serviceberry` (8ee8e7b31), `sp-chokecherry` (59402edc9), `sp-mahogany` (221146754), `sp-snowberry-ninebark` (ea3816288), and how `swarm/col-shrubs` (263693aa3) uses them. Sources were opened again; web pages were read through a tool that quotes them, PDFs as extracted text. Nothing was built as a crate or rendered.
 
 **Result:** no number was typed over wrongly from table to form. One estimated constant is wrong against a Utah record nobody had opened (alderleaf days), one is probably low (Utah serviceberry height), one has the wrong hue but is not drawn (oak autumn). The collector's bloom shift is wrong at height. The tests leave many constants unguarded.
 
@@ -24,7 +24,7 @@ Agent vt-shrubs-high, 2026-12-25, 00:35 to 00:55. Checked: the tables and form f
 | Serviceberry | FEIS: 1 to 8 m and 1 to 4 m, both Utah elevations, Fish Creek 378/125, 183/140, 162/134, 134/128 cm, bloom about 2 weeks, 78 sprouts, spread to 4.5 m. Montana: leaves 2 to 5 and 1 to 3 cm, petals 8 to 18 and 5 to 10 mm, 5 to 15 and 3 to 6 flowers, fruit 5 to 10 mm. SW Colorado heights and leaves. Leaf days follow from the FEIS calendar | Mean height of Utah serviceberry, above. SW Colorado also gives stems of 1 to 2 in, which fits `stem_r` 0.006. OSU says Saskatoon is usually 6 to 9 m tall (garden source, left out by the table) |
 | Chokecherry | NRCS sheet: 12 ft by 13.5 ft, leaf 2 to 4 in by 1 to 2 in. NRCS guide: crown 10 to 20 ft, raceme 3 to 6 in, rhizomes to 35 ft, yellow in autumn. USU: 6 to 25 ft, 4,900 to 10,200 ft, yellow to orange. Illinois: trunk 2 to 6 in at 8 to 25 ft. Minnesota: 20 to 50 flowers, raceme 2 to 4 in. USU forestry: lenticels do not run sideways | USU gives fruit to 1/2 in, not 3/8. No written source has red autumn leaves; 28% red rests on 18 photos |
 | Mahogany | USU: 3 to 15 ft, up to 35; leaf 1/2 to 1 in; leaves last two years; tail 2 to 3 in; bark red-brown, furrowed. Virginia Tech: alderleaf leaf 1/2 to 2 in, tail to 3 in, smooth grey-brown bark. Arizona: 10 ft, 4 to 6 ft wide, leaf 1 by 1/2 in | Leaf width of curl-leaf was an estimate (4.5 mm): FEIS has 3 to 10 mm by 10 to 42 mm [6], so it is inside. Alderleaf days and plumes, above |
-| Snowberry, ninebark | FEIS: 2 to 4 ft, 1 to 5 ft extremes, all seven Wasatch Plateau dates, the 2,080 m site; ninebark 2 to 7 ft, 2.5 ft by 4.5 ft, 4 sprouts, late July. Burke: leaves 1 to 3.5 by 0.5 to 2.5 cm; 2 to 6 by 2.5 to 6 and 4 to 7 cm. Garden sheet: 4 to 6 ft by 5 ft, "intense red to rose-brown" | The FIA column "Plots" counts **subplots** of 168 m2 (956 under aspen); by plot snowberry is on 73% under aspen, not 57%. The form uses share and cover together, so its mean cover is right |
+| Snowberry, ninebark | FEIS: 2 to 4 ft, 1 to 5 ft extremes, all seven Wasatch Plateau dates, the 2,080 m site; ninebark 2 to 7 ft, 2.5 ft by 4.5 ft, 4 sprouts, late July. Burke: leaves 1 to 3.5 by 0.5 to 2.5 cm; 2 to 6 by 2.5 to 6 and 4 to 7 cm. Garden sheet: 4 to 6 ft by 5 ft, "intense red to rose-brown" | The FIA column "Plots" counts **subplots** of 168 m2 (956 under aspen); by plot and stand snowberry is on 73% under aspen, not 57%. The form uses share and cover together, so its mean cover is right |
 
 ## Recounted from raw data (pod, `UT_TREE`, `UT_COND`, `UT_PLOT`, `UT_P2VEG_SUBPLOT_SPP`)
 
@@ -40,7 +40,7 @@ Leaf colours equal `measured-optics.md` where a spectrum exists (oak, cherry, sn
 
 ## Tests
 
-All 44 lane tests pass (rustc on pod 4; one more is a printer and ignored). Do they hold the form to the table? Ten wrong values were put in:
+All 44 lane tests pass (rustc on pod 4, wrong values too; one more is a printer and ignored). Do they hold the form to the table? Ten wrong values were put in:
 
 | Wrong value | Caught? |
 |---|---|
