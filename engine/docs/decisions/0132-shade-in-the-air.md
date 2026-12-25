@@ -4,6 +4,8 @@
 **Date:** 2026-12-24
 **Affects:** atmosphere, apps/stw (registration), clouds and terrain (read only)
 
+**Not ready to accept (2026-12-25).** Blind reviews preferred the picture without this pass three times: goldenhour-981837073 and -981855685 against the swarm branch, -981848573 against `STW_SHAFTS=0` with the new camera. Better: clouds beside the sun, beams, warmth. Worse: shaded land into the sun becomes one dark mass without haze layers, and clouds beside the sun get dark blue cores. Adding the light clouds scatter forward and pass on (goldenhour-07) reduced the blue but did not change the verdict.
+
 ## Context
 
 Every aerial perspective in the engine assumes the air in front of the scene is sunlit all the way. At low sun that is wrong for most of the view: haze in front of a shaded ridge glows as if the ridge were not there, and gaps in the clouds throw no beams. `atmosphere.composite` hid the worst case near the sun with four depth samples in screen space, which changed as blockers left the frame.
