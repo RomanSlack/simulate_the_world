@@ -52,6 +52,11 @@ pub const ATMO_FRAME: ResourceId = ResourceId::Shared("atmosphere.frame");
 /// channels' transmittances are 0.54, 0.43 and 0.27, so one grey value is up to 50% wrong.
 pub const AP_INSCATTER: ResourceId = ResourceId::Shared("atmosphere.ap_inscatter");
 pub const AP_TRANSMITTANCE: ResourceId = ResourceId::Shared("atmosphere.ap_transmittance");
+/// Sunlight missing from the in-scatter where the air is in shadow (ADR 0305), written by
+/// `atmosphere.air_shadow` when [`SkyState::air`] says there is any.
+pub const AIR_DEFICIT: ResourceId = ResourceId::Shared("atmosphere.air_deficit");
+/// Columns, rows and slices (x 2 blocks); `AIR_SLICES` in shaders/atmosphere_frame.slang.
+pub const AIR_SIZE: [u32; 3] = [160, 90, 20];
 pub const AP_SIZE: u32 = 32;
 pub const AP_RANGE_M: f64 = 128_000.0;
 /// Per-pixel march: segments of the transmittance from the camera to the surface, and
@@ -68,6 +73,7 @@ pub const VIS_DEPTH: ResourceId = ResourceId::Shared("vis.depth");
 
 pub mod spirv {
     pub const SKY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky.spv"));
+    pub const AIR_SHADOW: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/air_shadow.spv"));
     pub const SKY_SH9: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky_sh9.spv"));
     pub const CONSUMER_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/consumer_probe.spv"));
     /// sky-bench's stand-in ground (never used by the engine).
@@ -129,12 +135,58 @@ pub struct SkyState {
     pub ap_pixel_steps: u32,
     /// Segments of the sky march above the atmosphere (see `ORBIT_SKY_STEPS`).
     pub orbit_sky_steps: u32,
+    /// What shades the air this frame (ADR 0305).
+    pub air: AirShade,
+}
+
+/// Placement of a square map of half width `half_m`: camera-relative centre (m) and axes, u =
+/// 0.5 + (p - centre) . axis_u / (2 half_m).
+#[derive(Clone, Copy, Debug)]
+pub struct MapPlace {
+    pub centre: DVec3,
+    pub axis_u: DVec3,
+    pub axis_v: DVec3,
+    pub half_m: f64,
+}
+
+/// What stands between the air and the sun. All `None`: the pass records nothing and the
+/// composite reads nothing.
+#[derive(Clone, Debug, Default)]
+pub struct AirShade {
+    /// `clouds.sun_transmittance`, and base and top of the clouds (m above the atmosphere's ground).
+    pub cloud: Option<(MapPlace, [f64; 2])>,
+    /// Terrain shade map ([`crate::air_shadow::TerrainShade`]).
+    pub terrain: Option<TerrainPlace>,
+    /// New texels for the terrain map (f16 bits: shadow top in m, distance in km), taken by the pass.
+    pub upload: Option<Vec<[u16; 2]>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TerrainPlace {
+    pub map: MapPlace,
+    /// 0 to 1: fades out where the map means little (high sun).
+    pub strength: f64,
+    /// Height 0 of the map above the atmosphere's ground (m).
+    pub zero_m: f64,
+    /// Smallest half width of a shadow edge (m).
+    pub edge_m: f64,
+}
+
+impl AirShade {
+    /// Fades out from 10 to 15 km up, where the froxels give way to a march.
+    fn strength(&self, height_m: f64) -> f64 {
+        if self.cloud.is_none() && self.terrain.is_none() {
+            return 0.0;
+        }
+        let x = ((15_000.0 - height_m) / 5_000.0).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    }
 }
 
 pub type SharedSkyState = Arc<Mutex<SkyState>>;
 
 pub fn shared_sky_state(lut: SharedLutState) -> SharedSkyState {
-    Arc::new(Mutex::new(SkyState { lut, frame: SkyFrameInput::default(), steps: SKY_VIEW_STEPS, sh9: true, ap_pixel_steps: AP_PIXEL_STEPS, orbit_sky_steps: ORBIT_SKY_STEPS }))
+    Arc::new(Mutex::new(SkyState { lut, frame: SkyFrameInput::default(), steps: SKY_VIEW_STEPS, sh9: true, ap_pixel_steps: AP_PIXEL_STEPS, orbit_sky_steps: ORBIT_SKY_STEPS, air: AirShade::default() }))
 }
 
 /// GPU layout of `SkyFrame` in shaders/atmosphere_frame.slang.
@@ -192,7 +244,7 @@ impl SkyFrameGpu {
                 [v4(dir, dir.dot(up)), v4(DVec3::from_array(e) * s, 1.), v4(horizontal, 0.), v4(up.cross(horizontal), 0.)]
             }),
             albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
-            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, 0.0],
+            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, st.air.strength(f.height_m) as f32],
             size: [f.width, f.height, st.steps, st.sh9 as u32],
         }
     }
@@ -227,6 +279,7 @@ pub fn import_sky(graph: &mut FrameGraph, gpu: &GpuContext) {
     for (id, blocks) in [(AP_INSCATTER, 2), (AP_TRANSMITTANCE, 1)] {
         graph.import_texture(id, tex(id, [AP_SIZE, AP_SIZE, blocks * AP_SIZE], wgpu::TextureDimension::D3));
     }
+    graph.import_texture(AIR_DEFICIT, tex(AIR_DEFICIT, [AIR_SIZE[0], AIR_SIZE[1], 2 * AIR_SIZE[2]], wgpu::TextureDimension::D3));
 }
 
 /// Pass `atmosphere.sky`: the sky-view LUT with per-workgroup SH9 sums (one dispatch),
@@ -268,6 +321,7 @@ pub const CONSUMER_READS: &[ResourceId] = &[
     SKY_SH9,
     AP_INSCATTER,
     AP_TRANSMITTANCE,
+    AIR_DEFICIT,
 ];
 const COMPOSITE_READS: &[ResourceId] = &[
     SKY_VIEW_LUT,
@@ -280,6 +334,7 @@ const COMPOSITE_READS: &[ResourceId] = &[
     SKY_SH9,
     AP_INSCATTER,
     AP_TRANSMITTANCE,
+    AIR_DEFICIT,
 ];
 const COMPOSITE_COLOR: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: None }];
 
@@ -455,6 +510,124 @@ impl Pass for SkyViewPass {
         c.set_pipeline(&self.ap_pipeline);
         c.set_bind_group(0, ba, &[]);
         c.dispatch_workgroups(AP_SIZE.div_ceil(8), AP_SIZE.div_ceil(8), 1);
+    }
+}
+
+/// `clouds.sun_transmittance` (ADR 0037): white, or absent from the graph's writers, without clouds.
+const CLOUD_MAP: ResourceId = ResourceId::Shared("clouds.sun_transmittance");
+pub const AIR_SHADOW_PASS: &str = "atmosphere.air_shadow";
+/// Texels a side of the terrain shade map.
+pub const TERRAIN_SHADE_SIZE: u32 = 512;
+
+/// GPU layout of `AirShadowFrame` in shaders/air_shadow.slang.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct AirShadowGpu {
+    cloud: [[f32; 4]; 3],
+    shade: [[f32; 4]; 3],
+}
+
+/// Pass `atmosphere.air_shadow` (ADR 0305): fills `atmosphere.air_deficit` when
+/// [`SkyState::air`] holds a cloud or terrain map, else records nothing. Needs
+/// `clouds.sun_transmittance` in the graph (a white texel will do).
+pub struct AirShadowPass {
+    state: SharedSkyState,
+    pipeline: wgpu::ComputePipeline,
+    frame: wgpu::Buffer,
+    shade: wgpu::Texture,
+    sampler: wgpu::Sampler,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+impl AirShadowPass {
+    pub fn new(gpu: &GpuContext, state: SharedSkyState) -> Self {
+        let dev = &gpu.device;
+        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(AIR_SHADOW_PASS),
+            layout: None,
+            module: &gpu.shader_module(AIR_SHADOW_PASS, spirv::AIR_SHADOW),
+            entry_point: Some("air_shadow_main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let frame = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("atmosphere.air_shadow_frame"),
+            size: std::mem::size_of::<AirShadowGpu>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shade = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("atmosphere.terrain_shade"),
+            size: wgpu::Extent3d { width: TERRAIN_SHADE_SIZE, height: TERRAIN_SHADE_SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rg16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        Self { state, pipeline, frame, shade, sampler: lut_sampler(gpu), bind: None }
+    }
+}
+
+impl Pass for AirShadowPass {
+    fn desc(&self) -> PassDesc {
+        const READS: &[ResourceId] = &[ATMO_PARAMS, ATMO_FRAME, AP_INSCATTER, CLOUD_MAP];
+        PassDesc { name: AIR_SHADOW_PASS, kind: PassKind::Compute, reads: READS, writes: &[AIR_DEFICIT], max_dispatches: 1 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let mut st = self.state.lock().unwrap();
+        if let Some(texels) = st.air.upload.take() {
+            ctx.gpu.queue.write_texture(
+                self.shade.as_image_copy(),
+                bytemuck::cast_slice(&texels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * TERRAIN_SHADE_SIZE), rows_per_image: None },
+                self.shade.size(),
+            );
+        }
+        if st.air.strength(st.frame.height_m) <= 0.0 {
+            return;
+        }
+        let axis = |m: &MapPlace, a: DVec3| {
+            let k = a / (2.0 * m.half_m);
+            [k.x as f32, k.y as f32, k.z as f32, (0.5 - m.centre.dot(k)) as f32]
+        };
+        let mut f = AirShadowGpu { cloud: [[0.0; 4]; 3], shade: [[0.0; 4]; 3] };
+        if let Some((m, [base, top])) = &st.air.cloud {
+            f.cloud = [axis(m, m.axis_u), axis(m, m.axis_v), [1.0, *base as f32, top.max(base + 1.0) as f32, 0.0]];
+        }
+        if let Some(t) = &st.air.terrain {
+            f.shade = [axis(&t.map, t.map.axis_u), axis(&t.map, t.map.axis_v), [t.strength as f32, t.zero_m as f32, t.edge_m as f32, 0.0]];
+        }
+        drop(st);
+        ctx.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&f));
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let res = ctx.resources;
+            let tv = wgpu::BindingResource::TextureView;
+            let shade = self.shade.create_view(&Default::default());
+            let e = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(AIR_SHADOW_PASS),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    e(0, res.buffer(ATMO_PARAMS).as_entire_binding()),
+                    e(3, wgpu::BindingResource::Sampler(&self.sampler)),
+                    e(4, res.buffer(ATMO_FRAME).as_entire_binding()),
+                    e(12, tv(res.view(AP_INSCATTER))),
+                    e(18, self.frame.as_entire_binding()),
+                    e(19, tv(res.view(CLOUD_MAP))),
+                    e(20, tv(&shade)),
+                    e(21, tv(res.view(AIR_DEFICIT))),
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let mut c = ctx.compute();
+        c.set_pipeline(&self.pipeline);
+        c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        c.dispatch_workgroups(AIR_SIZE[0].div_ceil(8), AIR_SIZE[1].div_ceil(8), 1);
     }
 }
 
@@ -641,6 +814,7 @@ pub fn consumer_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
         },
         tex(12, true, D::D3),
         tex(13, true, D::D3),
+        tex(17, true, D::D3),
     ]
 }
 
@@ -668,6 +842,7 @@ fn consumer_bind_group_with(gpu: &GpuContext, res: &stw_render_core::Resources, 
         wgpu::BindGroupEntry { binding: 11, resource: res.buffer(SKY_SH9).as_entire_binding() },
         wgpu::BindGroupEntry { binding: 12, resource: tv(res.view(AP_INSCATTER)) },
         wgpu::BindGroupEntry { binding: 13, resource: tv(res.view(AP_TRANSMITTANCE)) },
+        wgpu::BindGroupEntry { binding: 17, resource: tv(res.view(AIR_DEFICIT)) },
     ];
     if let Some(d) = depth {
         entries.push(wgpu::BindGroupEntry { binding: 8, resource: tv(d) });

@@ -258,9 +258,9 @@ float4 composite_add_fs(VsOut i) : SV_Target0
     float z = depth.Load(int3(int2(i.pos.xy), 0));
     float d_km;
     float3 dir = pixel_dir(i.pos.xy, z, d_km);
-    if (z <= 0.0)
-        return float4(sky_radiance_scaled(dir), 0.0);
     float2 uv = i.pos.xy / float2(atmo_frame.size.xy);
+    if (z <= 0.0)
+        return float4(max(sky_radiance_scaled(dir) - air_deficit_scaled(uv, dir, 1e9), 0.0), 0.0);
     float3 light = aerial_inscatter_scaled(uv, dir, d_km);
     float mu = dot(dir, atmo_frame.sun.xyz);
     float2 source = float2(atmo_frame.east.w, atmo_frame.north.w);
@@ -283,7 +283,9 @@ float4 composite_add_fs(VsOut i) : SV_Target0
         float3 peak = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, mu);
         float3 base = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, FORWARD_PEAK_COS);
         float2 edge = min(source, 1.0 - source);
-        light *= 1.0 - shadow * smoothstep(0.0, .04, min(edge.x,edge.y)) * saturate(1.0 - base / max(peak, .00001));
+        // Not on top of the shaded air (ADR 0305), which holds the same mountains.
+        float3 lit = light + air_deficit_scaled(uv, dir, d_km);
+        light = min(light, lit * (1.0 - shadow * smoothstep(0.0, .04, min(edge.x,edge.y)) * saturate(1.0 - base / max(peak, .00001))));
     }
     return float4(light, 0.0);
 }

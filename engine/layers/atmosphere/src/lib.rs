@@ -13,6 +13,7 @@
 //!
 //! Spec and contract: `layers/atmosphere/README.md`.
 
+pub mod air_shadow;
 pub mod lut_pass;
 pub mod model;
 pub mod nadir;
