@@ -108,6 +108,7 @@ Guarantees:
 ## Budgets
 
 - **GPU time:** target 1.5 ms p99 at 1080p below 10 m (the S10b target the task carries; measured 4.95 ms on the L40S and 12.0 ms on the 4070 SUPER, Metrics). ADR 0017 does not name a ground-detail line: its frame plan gives "terrain, soil and rock materials" 0.3 ms of material resolve and "rocks and other geometry" 0.1 ms of visibility below 1 km, which is far under what any measured ground renderer costs. The 1.5 ms needs an ADR 0017 amendment (Open question 1); measured cost in Metrics.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at e08097b9; (a) at 1e2b7bcb, (b) at 40c8a450), loose rock (`terrain_micro.talus` with its sun map; `terrain_micro.detail` was off): summit 0.62 / 0.62 (b), Dive at 88 m 0.39 / 0.39, olympus-air 0.40 / 0.41, vv014 0.22 / 0.23. The RTX 4070 SUPER has not been timed on this build.
 - **VRAM:** two Rgba16Float screen targets (16.6 MB at 1080p) plus under 8 KB of tables.
 - **Disk:** none.
 
