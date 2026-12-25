@@ -10,7 +10,7 @@ fn sheet(u: f64, v: f64, footprint: f64) -> (f64, f64, f64) {
     let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
     let mut col = CloudColumn::default();
     col.layers[2] = LayerColumn {
-        cover: 0.35, cover_lod0: 0.35, base_m: 9000.0, top_m: 11000.0,
+        cover: 0.95, cover_lod0: 0.95, base_m: 9000.0, top_m: 11000.0,
         water_path_g_m2: 25.0, ice_fraction: 1.0, wind_u: u, wind_v: v,
         ..Default::default()
     };
@@ -105,7 +105,7 @@ fn ice_sheet_preserves_path_through_layer_depth_and_lift() {
                     let step = thickness / 4096.0;
                     let tau: f64 = (0..4096).map(|i| {
                         let h = (f64::from(i) + 0.5) * step;
-                        sheet_sigma(e, lift, h, 0.0, thickness, fp, 1.0) * step
+                        sheet_sigma(e, lift, h, 0.0, thickness, fp, 1.0, 0.0) * step
                     }).sum();
                     assert!((tau - 1.0).abs() < 1e-4, "{thickness} m, lift {lift}, fp {fp}: {tau}");
                 }

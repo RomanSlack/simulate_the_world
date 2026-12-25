@@ -17,7 +17,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use glam::{DMat4, DVec3};
+use glam::{DMat4, DVec3, DVec4};
 use stw_atmosphere::sky_pass::{consumer_bind_group, consumer_layout};
 use stw_planet_shape::ellipsoid::WGS84;
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
@@ -71,14 +71,14 @@ pub fn march_size(w: u32, h: u32) -> (u32, u32) {
     (w.div_ceil(2), h.div_ceil(2))
 }
 
-/// Creates the half-resolution textures and imports them into `graph`.
+/// Creates the march (half resolution) and result (render resolution) textures and imports them into `graph`.
 pub fn import_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32) {
     graph.import_texture(crate::shadow::SUN_TRANSMITTANCE, crate::shadow::create_texture(gpu));
     let (mw, mh) = march_size(w, h);
-    let tex = |id: ResourceId, format| {
+    let tex = |id: ResourceId, format, width, height| {
         gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(id.name()),
-            size: wgpu::Extent3d { width: mw, height: mh, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -89,12 +89,12 @@ pub fn import_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32) {
         })
     };
     use wgpu::TextureFormat as F;
-    graph.import_texture(MARCH_FAR, tex(MARCH_FAR, F::Rgba16Float));
-    graph.import_texture(MARCH_NEAR, tex(MARCH_NEAR, F::Rgba16Float));
-    graph.import_texture(MARCH_AUX, tex(MARCH_AUX, F::Rgba32Float));
-    graph.import_texture(MARCH_FDEPTH, tex(MARCH_FDEPTH, F::R32Float));
-    graph.import_texture(RADIANCE, tex(RADIANCE, F::Rgba16Float));
-    graph.import_texture(DEPTH, tex(DEPTH, F::R32Float));
+    graph.import_texture(MARCH_FAR, tex(MARCH_FAR, F::Rgba16Float, mw, mh));
+    graph.import_texture(MARCH_NEAR, tex(MARCH_NEAR, F::Rgba16Float, mw, mh));
+    graph.import_texture(MARCH_AUX, tex(MARCH_AUX, F::Rgba32Float, mw, mh));
+    graph.import_texture(MARCH_FDEPTH, tex(MARCH_FDEPTH, F::R32Float, mw, mh));
+    graph.import_texture(RADIANCE, tex(RADIANCE, F::Rgba16Float, w, h));
+    graph.import_texture(DEPTH, tex(DEPTH, F::R32Float, w, h));
     graph.import_texture(CLIPMAP, clipmap::create_texture(gpu));
 }
 
@@ -183,8 +183,12 @@ impl Default for CloudSettings {
 pub struct CloudFrameInput {
     /// Camera position, ECEF (m).
     pub camera_ecef: DVec3,
-    /// Camera-relative reversed-Z view-projection (`core_coords::view_proj_rte_f64`).
+    /// Camera-relative reversed-Z view-projection (`core_coords::view_proj_rte_f64`), without
+    /// the TAA jitter.
     pub view_proj: DMat4,
+    /// The view-projection `vis.depth` and `color.hdr` are rasterised with, where it differs
+    /// from `view_proj` (TAA jitter).
+    pub raster_view_proj: Option<DMat4>,
     /// Vertical field of view (rad).
     pub fov_y_rad: f64,
     /// Render size (`color.hdr`, `vis.depth`).
@@ -209,6 +213,7 @@ impl Default for CloudFrameInput {
         Self {
             camera_ecef: DVec3::new(WGS84.a + 10_000.0, 0.0, 0.0),
             view_proj: DMat4::IDENTITY,
+            raster_view_proj: None,
             fov_y_rad: 1.0,
             width: 1920,
             height: 1080,
@@ -480,9 +485,15 @@ impl CloudState {
             MarchMode::NoHistory => (2.0, 0.0),
             MarchMode::Temporal => (0.0, 0.0),
         };
-        let jitter = jitter_phase(match st.mode {
+        let phase = jitter_phase(match st.mode {
             MarchMode::Reference { sample } => sample as f64,
             _ => self.frames as f64,
+        });
+        // Screen uv, in the unjittered camera, of the ray through a raster pixel, minus its own uv.
+        let raster_jitter = f.raster_view_proj.map_or([0.0; 2], |r| {
+            let ray = r.inverse() * DVec4::new(0.0, 0.0, 1.0, 1.0);
+            let c = f.view_proj * (ray.truncate() / ray.w).extend(1.0);
+            [(0.5 * c.x / c.w) as f32, (-0.5 * c.y / c.w) as f32]
         });
         let p = &self.params;
         let g = CloudFrameGpu {
@@ -495,7 +506,7 @@ impl CloudState {
             shell_top_up: stu,
             shell_gnd: sg,
             shell_gnd_up: sgu,
-            cam: [h as f32, d_near as f32, (2.0 * (f.fov_y_rad * 0.5).tan() / mh as f64) as f32, jitter],
+            cam: [h as f32, d_near as f32, (2.0 * (f.fov_y_rad * 0.5).tan() / f.height as f64) as f32, phase],
             ctl: [st.alpha, pre_ratio as f32, st.far_steps as f32, st.near_steps as f32],
             light: [st.sun_samples as f32, p.ms_octave_count as f32, smoothstep(10_000.0, 15_000.0, h) as f32, st.refetch_m],
             ms: [p.ms_octaves[0], p.ms_octaves[1], p.ms_octaves[2], p.ice_g],
@@ -504,8 +515,8 @@ impl CloudState {
             size: [mw, mh, f.width, f.height],
             reg_shells,
             region,
-            thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, st.base_vprob, st.diff_k],
-            orbit: [st.ica_fp_m, if st.slab_near { 1.0 } else { 0.0 }, 0.0, 0.0],
+            thick: [if st.thick_light { 1.0 } else { 0.0 }, (self.frames % 4) as f32, st.base_vprob, st.diff_k],
+            orbit: [st.ica_fp_m, if st.slab_near { 1.0 } else { 0.0 }, raster_jitter[0], raster_jitter[1]],
         };
         self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
         self.frames += 1;
@@ -678,6 +689,7 @@ pub struct ReconstructPass {
 }
 
 const RECONSTRUCT_READS: &[ResourceId] = &[
+    VIS_DEPTH,
     MARCH_FAR,
     MARCH_NEAR,
     MARCH_AUX,
@@ -701,14 +713,15 @@ impl Pass for ReconstructPass {
     fn record(&mut self, ctx: &mut PassContext) {
         let (parity, size) = {
             let st = self.state.lock().unwrap();
-            let (mw, mh) = march_size(st.frame.width, st.frame.height);
-            ((st.frames % 2) as usize, (mw, mh))
+            ((st.frames % 2) as usize, (st.frame.width, st.frame.height))
         };
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let res = ctx.resources;
             let tv = wgpu::BindingResource::TextureView;
+            let dv = depth_view(res.texture(VIS_DEPTH));
             let make = |p: usize| {
                 let entries = [
+                    wgpu::BindGroupEntry { binding: 7, resource: tv(&dv) },
                     wgpu::BindGroupEntry { binding: 6, resource: self.uniform.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 11, resource: tv(res.view(MARCH_FAR)) },
                     wgpu::BindGroupEntry { binding: 12, resource: tv(res.view(MARCH_NEAR)) },
@@ -745,13 +758,14 @@ fn history_group(parity: usize) -> usize {
 
 /// `clouds.composite`.
 pub struct CompositePass {
+    sampler: wgpu::Sampler,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     bind: Option<(u64, wgpu::BindGroup)>,
 }
 
-const COMPOSITE_READS: &[ResourceId] = &[RADIANCE, DEPTH, MARCH_AUX, VIS_DEPTH];
+const COMPOSITE_READS: &[ResourceId] = &[RADIANCE, DEPTH, VIS_DEPTH];
 const COMPOSITE_TARGET: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: None }];
 
 impl Pass for CompositePass {
@@ -772,7 +786,7 @@ impl Pass for CompositePass {
             let entries = [
                 wgpu::BindGroupEntry { binding: 6, resource: self.uniform.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 7, resource: tv(&dv) },
-                wgpu::BindGroupEntry { binding: 13, resource: tv(res.view(MARCH_AUX)) },
+                wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                 wgpu::BindGroupEntry { binding: 19, resource: tv(res.view(RADIANCE)) },
             ];
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(COMPOSITE_PASS), layout: &self.layout, entries: &entries });
@@ -835,6 +849,7 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
     // reconstruct
     let entries = [
         uniform_entry(6, cs),
+        sampled_tex(7, cs, false),
         sampled_tex(11, cs, false),
         sampled_tex(12, cs, false),
         sampled_tex(13, cs, false),
@@ -850,11 +865,10 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         let st = state.lock().unwrap();
         (st.frame.width, st.frame.height)
     };
-    let (mw, mh) = march_size(w, h);
     let hist = |label: &str| {
         dev.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
-            size: wgpu::Extent3d { width: mw, height: mh, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -883,7 +897,7 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
 
     // composite
     let fs = wgpu::ShaderStages::FRAGMENT;
-    let entries = [uniform_entry(6, fs), sampled_tex(7, fs, false), sampled_tex(13, fs, false), sampled_tex(19, fs, false)];
+    let entries = [uniform_entry(6, fs), sampled_tex(7, fs, false), wgpu::BindGroupLayoutEntry { binding: 18, visibility: fs, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None }, sampled_tex(19, fs, true)];
     let comp_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(COMPOSITE_PASS), entries: &entries });
     let module = gpu.shader_module(COMPOSITE_PASS, spirv::COMPOSITE);
     let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(COMPOSITE_PASS), bind_group_layouts: &[Some(&comp_layout)], immediate_size: 0 });
@@ -907,7 +921,7 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         multiview_mask: None,
         cache: None,
     });
-    let composite = CompositePass { pipeline, layout: comp_layout, uniform, bind: None };
+    let composite = CompositePass { sampler: reconstruct.sampler.clone(), pipeline, layout: comp_layout, uniform, bind: None };
     let shadow = crate::shadow::ShadowPass::new(gpu, state.clone());
     let sky = crate::sky::SkyPass::new(gpu, state.clone());
     vec![Box::new(BakePass { state }), Box::new(shadow), Box::new(march), Box::new(sky), Box::new(reconstruct), Box::new(composite)]

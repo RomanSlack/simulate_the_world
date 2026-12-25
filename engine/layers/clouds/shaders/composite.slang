@@ -1,16 +1,15 @@
 // clouds.composite (clouds-0006): full-screen triangle over color.hdr after
 // atmosphere.composite, blend color = color x T_cloud + L_cloud (src One, dst SrcAlpha).
-// clouds.radiance is at march resolution; each render pixel takes the 4 nearest march
-// texels with bilinear weights times a depth match between the pixel's vis.depth distance
-// and the ray limit each texel was marched to (the march stops at the nearest surface of
-// its 2 x 2 block), so clouds behind a ridge do not bleed over it and the sky next to a
-// ridge keeps the clouds behind it.
+// clouds.radiance is at render resolution on the unjittered camera's pixel grid (ADR 0098); the
+// raster pixel's own ray falls between its texels by the TAA jitter. Open sky is resampled
+// sharply; next to terrain the 4 nearest texels are weighted by a depth match between the
+// pixel's vis.depth distance and the texel's, so clouds behind a ridge do not bleed over it.
 
 #include "clouds_frame.slang"
 
 [[vk::binding(6, 0)]] ConstantBuffer<CloudFrame> cf;
 [[vk::binding(7, 0)]] Texture2D<float> cf_vis_depth;
-[[vk::binding(13, 0)]] Texture2D<float4> c_aux;
+[[vk::binding(18, 0)]] SamplerState c_linear;
 [[vk::binding(19, 0)]] Texture2D<float4> c_radiance;
 
 struct VsOut
@@ -41,50 +40,38 @@ float depth_match(float t_px, float t_tex)
 float4 composite_fs(VsOut i) : SV_Target
 {
     int2 px = int2(i.pos.xy);
-    float2 uv = i.pos.xy / float2(cf.size.zw);
+    int2 fsz = int2(cf.size.zw);
+    float2 uv = i.pos.xy / float2(fsz);
     float t_px = cf_depth_distance(cf, uv, cf_vis_depth.Load(int3(px, 0)));
-    int2 msz = int2(cf.size.xy);
-    float2 hp = i.pos.xy * 0.5 - 0.5;
+    float2 huv = uv + cf.orbit.zw;
+    float2 hp = huv * float2(fsz) - 0.5;
     int2 b = int2(floor(hp));
     float2 f = hp - float2(b);
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     float wsum = 0.0;
-    float best = -1.0;
-    float4 best_v = float4(0.0, 0.0, 0.0, 1.0);
+    float worst = 1.0;
+    float4 mn = float4(1e30, 1e30, 1e30, 1e30);
+    float4 mx = -mn;
     for (uint k = 0u; k < 4u; k++)
     {
         int2 o = int2(int(k & 1u), int(k >> 1u));
-        int2 q = clamp(b + o, int2(0, 0), msz - 1);
+        int2 q = clamp(b + o, int2(0, 0), fsz - 1);
+        float2 quv = (float2(q) + 0.5) / float2(fsz);
         float wb = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
-        float wd = depth_match(t_px, c_aux.Load(int3(q, 0)).z);
+        float wd = depth_match(t_px, cf_depth_distance(cf, quv, cf_vis_depth.Load(int3(cf_raster_px(cf, quv), 0))));
         float4 v = c_radiance.Load(int3(q, 0));
-        sum += v * (wb * wd);
-        wsum += wb * wd;
-        if (wd > best)
-        {
-            best = wd;
-            best_v = v;
-        }
+        sum += v * ((wb + 1e-3) * wd);
+        wsum += (wb + 1e-3) * wd;
+        worst = min(worst, wd);
+        mn = min(mn, v);
+        mx = max(mx, v);
     }
-    // A narrow sky gap can have all four marches clipped by their 2x2
-    // terrain blocks. Recover the nearest unoccluded sample on the next ring.
-    if (t_px >= CL_NONE && best < 1.0)
+    float4 c = sum / max(wsum, 1e-6);
+    if (t_px >= CL_NONE && worst >= 1.0)
     {
-        float nearest = 8.0;
-        for (int y = -1; y <= 2; y++)
-        for (int x = -1; x <= 2; x++)
-        {
-            int2 q = clamp(b + int2(x, y), int2(0, 0), msz - 1);
-            float2 delta = float2(q) - hp;
-            float d2 = dot(delta, delta);
-            if (d2 < nearest && c_aux.Load(int3(q, 0)).z >= CL_NONE)
-            {
-                nearest = d2;
-                best_v = c_radiance.Load(int3(q, 0));
-            }
-        }
-        return best_v;
+        // a little headroom around the four texels keeps the sharpening without halos
+        float4 pad = 0.1 * (mx - mn);
+        c = clamp(cf_sharp(c_radiance, c_linear, huv, float2(fsz)), mn - pad, mx + pad);
     }
-    float4 c = wsum > 1e-3 ? sum / wsum : best_v;
-    return float4(c.rgb, clamp(c.a, 0.0, 1.0));
+    return float4(max(c.rgb, 0.0), clamp(c.a, 0.0, 1.0));
 }

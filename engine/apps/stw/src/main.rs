@@ -325,7 +325,8 @@ fn parse_args() -> Args {
         sky_bounce: !has("--no-sky-bounce"),
         sky_vis_debug: has("--sky-vis-debug"),
         clouds: has("--clouds"),
-        clouds_snapshot: val("--clouds-snapshot"),
+        // A prescribed storm brings its own sky unless one is named.
+        clouds_snapshot: val("--clouds-snapshot").or_else(|| val("--weather").filter(|w| w.starts_with("storm")).map(|_| "wasatch-shower".into())),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         debug_levels: has("--debug-levels"),
@@ -592,10 +593,15 @@ fn clouds_snapshot_for(args: &Args, world: clock::Utc) -> Option<String> {
         return Some(s.clone());
     }
     let valley = args.stand.is_some() || std::env::args().skip_while(|a| a != "--clouds-profile").nth(1).is_some_and(|p| p == "valley-view");
-    let (y, mo, d, h, _, _) = world;
-    let id = format!("era5-{y:04}-{mo:02}-{d:02}T{h:02}-blcu");
     let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-    (valley && data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists()).then_some(id)
+    // The world hour, else the latest of the four hours before it: an evening scene keeps the
+    // afternoon's cumulus (advected to the hour) rather than an unrelated default sky.
+    let t = clock::to_seconds(world);
+    (0..5).filter(|_| valley).find_map(|back| {
+        let (y, mo, d, h, _, _) = clock::from_seconds(t - 3600.0 * f64::from(back));
+        let id = format!("era5-{y:04}-{mo:02}-{d:02}T{h:02}-blcu");
+        data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists().then_some(id)
+    })
 }
 
 /// Terrain pages with the land albedo composite of the world date.
@@ -671,7 +677,7 @@ impl Run {
         let valley_clouds = args.stand.is_some() || std::env::args().skip_while(|a| a != "--clouds-profile").nth(1).is_some_and(|p| p == "valley-view");
         let clouds_snapshot = clouds_snapshot_for(args, world);
         if valley_clouds && args.clouds && clouds_snapshot.is_none() {
-            eprintln!("stw: no era5-{:04}-{:02}-{:02}T{:02}-blcu under $STW_DATA (pipeline/clouds/bl_cumulus.py); default clouds snapshot", world.0, world.1, world.2, world.3);
+            eprintln!("stw: no era5-{:04}-{:02}-{:02}T{:02}-blcu (nor the 4 hours before) under $STW_DATA (pipeline/clouds/bl_cumulus.py); default clouds snapshot", world.0, world.1, world.2, world.3);
         }
         let desc = EngineDesc {
             width: args.size.0,
@@ -718,6 +724,9 @@ impl Run {
         }
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
+        }
+        if let Some(m) = &engine.materials {
+            m.set_deterministic(!args.live());
         }
         if let Some(t) = &mut engine.talus {
             t.deterministic = !args.live();
@@ -1343,7 +1352,8 @@ impl Run {
         let (lt, zone) = clock::mountain_time(self.clock.t);
         let (moon_el, moon_lit) = clock::sky(self.clock.t).map_or((0.0, 0.0), |k| {
             let p = cs.position;
-            let up = p.normalize();
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
+            let up = stw_planet_shape::normal_from_geodetic(lat, lon);
             (k.moon_dir_from(p).dot(up).clamp(-1.0, 1.0).asin().to_degrees(), k.moon_phase(p).1)
         });
         let rate = match self.clock.rate {
