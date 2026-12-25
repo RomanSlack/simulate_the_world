@@ -321,8 +321,8 @@ impl Shafts {
         }
         let v = |d: DVec3, w: f64| [d.x as f32, d.y as f32, d.z as f32, w as f32];
         // 0.02 degrees of sun is the width of a texel seen from 6 km.
-        s.rebuild = s.built.is_none_or(|b| b.dot(f.sun) < 0.02f64.to_radians().cos());
-        if s.rebuild {
+        if s.built.is_none_or(|b| b.dot(f.sun) < 0.02f64.to_radians().cos()) {
+            s.rebuild = true;
             s.built = Some(f.sun);
         }
         let map = |axis: DVec3, c: &CloudShade| v(axis / (2.0 * c.half_m), (f.camera - c.centre).dot(axis) / (2.0 * c.half_m) + 0.5);
