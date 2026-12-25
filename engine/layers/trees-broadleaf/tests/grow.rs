@@ -29,3 +29,19 @@ fn a_prefix_of_the_leaves_samples_the_whole_crown() {
     let (part, all) = (mean(&c, 2000), mean(&c, c.leaves.len()));
     assert!((part - all).abs() < 0.03, "{part:.3} vs {all:.3}");
 }
+
+/// An instance is placed at one ground point, but the stems of a clonal clump stand up to 1.5 m
+/// from it. On a 33 degree slope the ground under the downhill stem is that much lower.
+#[test]
+fn clump_stems_reach_the_ground_on_a_slope() {
+    let slope = 33f32.to_radians().tan();
+    for c in library().iter().filter(|c| SPECIES[c.arch.species as usize].stem_spread > 0.0) {
+        let a = &c.arch;
+        for m in &a.bark {
+            // The first ring of a tube has uv.y = 0; those below the base point are stems.
+            let feet = m.vertices.iter().filter(|v| v.uv[1] == 0.0 && v.pos[2] < 0.0);
+            let gap = feet.map(|v| v.pos[2] + slope * v.pos[0].hypot(v.pos[1])).fold(f32::MIN, f32::max);
+            assert!(gap < 0.0, "{} v{} (h {}): a stem ends {gap:.2} m above the ground", SPECIES[a.species as usize].name, a.variant, a.height_m);
+        }
+    }
+}

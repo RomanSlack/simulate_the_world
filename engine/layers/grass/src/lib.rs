@@ -46,7 +46,7 @@ use stw_terrain::Terrain;
 use stw_water_lakes::Region;
 use stw_water_rivers::Rivers;
 
-pub use species::{NUM_PROFILES, PROFILES, SPECIES};
+pub use species::{MONTANE, NUM_PROFILES, PROFILES, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/grass.spv"));
 
@@ -110,6 +110,11 @@ const NORM_SNAP: i64 = 64;
 /// Terrain vertex level the normals are taken at (about 10 m cells: smooth like terrain's
 /// own shading at a few km).
 const NORM_LEVEL: u8 = 20;
+/// Ground under the far tufts: FAR^2 texels of FAR_UNITS (about 4.7 m), centred on the anchor
+/// (the shader's FAR_N, FAR_UNITS), and the distance they reach (its FAR_R1).
+const FAR: u32 = 128;
+const FAR_UNITS: i64 = 2048;
+const FAR_R1_M: f32 = 285.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -226,8 +231,10 @@ struct Shared {
     heights: wgpu::Texture,
     eco_near: wgpu::Texture,
     eco_far: wgpu::Texture,
-    /// Wetted-channel mask on the height grid (RG8Unorm, water and mountain bank influence); zero without water.
+    /// Wetted-channel mask on the height grid (RGBA8Unorm: no roots, mountain bank influence, bare creek bed); zero without water.
     wet: wgpu::Texture,
+    /// Ground of the far tufts (Rg32Float: height above the anchor, root exclusion).
+    far: wgpu::Texture,
     rivers: Option<Arc<Rivers>>,
     lakes: Option<Arc<Region>>,
     norm: wgpu::Texture,
@@ -252,9 +259,8 @@ struct Shared {
     /// their snapped position): (requested key, frame started, result).
     pending_anchor: Option<Pending<(u8, u64, u64), AnchorData>>,
     trail: contact::Trail,
-    /// This frame's `grass.emergent` placement (None until anchored); `snow` when written.
+    /// This frame's `grass.emergent` placement (None until anchored).
     emergent: Option<EmergentFrame>,
-    snow: bool,
     pending_norm: Option<Pending<(u8, i64, i64), NormData>>,
     frame: u64,
     /// One long-lived thread runs the builds (spawning a thread per build cost up to 57 ms
@@ -303,7 +309,9 @@ struct AnchorData {
     h_ref: f64,
     heights: Vec<f32>,
     eco: [Vec<[u8; 4]>; 2],
-    wet: Vec<[u8; 2]>,
+    wet: Vec<[u8; 4]>,
+    /// Far tufts' ground: height above the anchor and root exclusion.
+    far: Vec<[f32; 2]>,
 }
 
 /// What the CPU did this frame.
@@ -413,7 +421,8 @@ impl Grass {
             heights: tex(gpu, "grass.heights", GRID, GRID, wgpu::TextureFormat::R32Float),
             eco_near: tex(gpu, "grass.eco_near", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
             eco_far: tex(gpu, "grass.eco_far", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
-            wet: tex(gpu, "grass.wet", GRID, GRID, wgpu::TextureFormat::Rg8Unorm),
+            far: tex(gpu, "grass.far_ground", FAR, FAR, wgpu::TextureFormat::Rg32Float),
+            wet: tex(gpu, "grass.wet", GRID, GRID, wgpu::TextureFormat::Rgba8Unorm),
             rivers: None,
             lakes: None,
             norm: tex(gpu, "grass.norm", NORM, NORM, wgpu::TextureFormat::Rgba8Snorm),
@@ -436,7 +445,6 @@ impl Grass {
             pending_anchor: None,
             trail: Default::default(),
             emergent: None,
-            snow: false,
             pending_norm: None,
             frame: 0,
             worker: Worker::new(),
@@ -618,7 +626,6 @@ impl Grass {
         let r = origin - cam.pos;
         let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];
         s.emergent = Some(EmergentFrame { key: (a.face, a.i0, a.j0), anchor_rel: c3(r), basis_e: c3(basis.x_axis), basis_n: c3(basis.y_axis) });
-        s.snow = f.snow_depth_m > 0.0;
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }
 }
@@ -675,6 +682,13 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
                         out[*p] += w * *s as f32 / 255.0;
                     }
                 }
+                // The banks of canyon creeks grow sedge, brome and forbs whatever the 30 m
+                // community cell says (ADR 0129).
+                if shift == ECO_NEAR_SHIFT && let Some(r) = rivers {
+                    let bank = creek_bank(r, t, face, i as u64, j as u64);
+                    out = out.map(|v| v * (1.0 - bank));
+                    out[MONTANE] += bank;
+                }
                 let bytes = out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
                 lo.copy_from_slice(&bytes[..4]);
                 hi[0] = bytes[4];
@@ -682,7 +696,7 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
         planes
     });
     let mut wet: Vec<_> = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0)
-        .into_iter().zip(cliff).map(|(water, rock)| [water.max(rock), 0]).collect();
+        .into_iter().zip(cliff).map(|(water, rock)| [water.max(rock), 0, water, 0]).collect();
     if let Some(region) = lakes {
         // The body raster is padded. Test root height against the same water
         // level as the renderer so dry banks in padded texels stay vegetated.
@@ -707,7 +721,46 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             }
         });
     }
-    AnchorData { face, i0, j0, h_ref, heights, eco, wet }
+    let off = OffsetAnchor::enu(face, i0, j0, h_ref);
+    let far = (0..FAR * FAR)
+        .into_par_iter()
+        .map(|n| {
+            let di = ((n % FAR) as i64 - (FAR / 2) as i64) * FAR_UNITS;
+            let dj = ((n / FAR) as i64 - (FAR / 2) as i64) * FAR_UNITS;
+            let (i, j) = ((i0 as i64 + di) as u64, (j0 as i64 + dj) as u64);
+            let (height, normal) = t.height_at_key(face, i, j, DVec2::ZERO, 24);
+            let up = stw_planet_shape::finest_to_normal(face, i, j);
+            let cliff = ((0.79 - normal.dot(up)) / 0.22).clamp(0., 1.) as f32;
+            let river = rivers.as_ref().is_some_and(|r| {
+                let at = off.origin() + stw_planet_shape::offset::rel_offset_f64_ecef(&off, di, dj, DVec2::ZERO, height - h_ref);
+                r.distance_to_water_m(at, 4.0) < 1.0
+            });
+            let lake = lakes.is_some_and(|region| {
+                let (lat, lon) = stw_planet_shape::geodetic_from_normal(up);
+                let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
+                region
+                    .texel(lat, lon)
+                    .and_then(|(x, y)| region.body(region.body[y * region.cols + x]))
+                    .is_some_and(|body| height < body.surface_h(lat, lon, region.month) + 0.1)
+            });
+            [(height - h_ref) as f32, if river || lake { 1.0 } else { cliff }]
+        })
+        .collect();
+    AnchorData { face, i0, j0, h_ref, heights, eco, wet, far }
+}
+
+/// How far a point belongs to the moist bank of a canyon creek [0, 1]: near the water and not
+/// far above it.
+fn creek_bank(r: &Rivers, t: &Terrain, face: u8, i: u64, j: u64) -> f32 {
+    let (lat, lon) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, i, j));
+    let at = |h: f64| { let p = r.plane(stw_planet_shape::geodetic_to_ecef(lat, lon, h)); r.near_channel_plane(p.0, p.1) };
+    // The ground is only asked for where a creek is near.
+    let Some(c) = at(stw_water_rivers::CANYON_H_M) else { return 0.0 };
+    if c.surface_h < stw_water_rivers::CANYON_H_M { return 0.0 }
+    let h = t.height_at_key(face, i, j, DVec2::ZERO, 26).0;
+    let Some(c) = at(h) else { return 0.0 };
+    let fall = |x: f64, full: f64, none: f64| ((none - x) / (none - full)).clamp(0.0, 1.0);
+    (fall(c.distance_m, 12.0, 28.0) * fall(h - c.surface_h, 2.5, 6.0)) as f32
 }
 
 /// Wetted-channel mask on the height grid: 255 where `distance_to_water_m` < 0 at the
@@ -761,7 +814,8 @@ impl Shared {
         write_tex(gpu, &self.heights, GRID, 4, bytemuck::cast_slice(&d.heights));
         write_tex(gpu, &self.eco_near, ECO, 4, bytemuck::cast_slice(&d.eco[0]));
         write_tex(gpu, &self.eco_far, ECO, 4, bytemuck::cast_slice(&d.eco[1]));
-        write_tex(gpu, &self.wet, GRID, 2, bytemuck::cast_slice(&d.wet));
+        write_tex(gpu, &self.wet, GRID, 4, bytemuck::cast_slice(&d.wet));
+        write_tex(gpu, &self.far, FAR, 8, bytemuck::cast_slice(&d.far));
         let (face, i0, j0) = (d.face, d.i0, d.j0);
         let off = OffsetAnchor::enu(face, i0, j0, d.h_ref);
         let cell_area = {
@@ -795,9 +849,10 @@ struct PlacePass {
     shared: Rc<RefCell<Shared>>,
     reset: wgpu::ComputePipeline,
     place: wgpu::ComputePipeline,
+    place_far: wgpu::ComputePipeline,
     clamp: wgpu::ComputePipeline,
     clear: wgpu::ComputePipeline,
-    bind: Option<(u64, [wgpu::BindGroup; 4])>,
+    bind: Option<(u64, [wgpu::BindGroup; 5])>,
 }
 
 fn compute(gpu: &GpuContext, m: &wgpu::ShaderModule, entry: &str) -> wgpu::ComputePipeline {
@@ -817,6 +872,7 @@ impl PlacePass {
             shared: g.shared.clone(),
             reset: compute(gpu, &g.module, "reset_cs"),
             place: compute(gpu, &g.module, "place_cs"),
+            place_far: compute(gpu, &g.module, "place_far_cs"),
             clamp: compute(gpu, &g.module, "clamp_cs"),
             clear: compute(gpu, &g.module, "emergent_clear_cs"),
             bind: None,
@@ -825,7 +881,7 @@ impl PlacePass {
 }
 
 /// Bind group entries by binding number, for whatever an entry point's layout declares.
-fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 6], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
+fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 7], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
     let r = ctx.resources;
     let mut out = Vec::new();
     for &b in wanted {
@@ -842,8 +898,9 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             10 => wgpu::BindingResource::TextureView(&views[3]),
             11 => wgpu::BindingResource::TextureView(&views[4]),
             12 => wgpu::BindingResource::TextureView(&views[5]),
-            13 => r.binding(EMERGENT),
+            13 | 15 => r.binding(EMERGENT),
             14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
+            16 => wgpu::BindingResource::TextureView(&views[6]),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -851,14 +908,14 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
     out
 }
 
-fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 6] {
+fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 7] {
     let depth = ctx.resources.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
-    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default()), s.wet.create_view(&Default::default())]
+    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default()), s.wet.create_view(&Default::default()), s.far.create_view(&Default::default())]
 }
 
 impl Pass for PlacePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[], writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 4 }
+        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[], writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 5 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
@@ -870,7 +927,7 @@ impl Pass for PlacePass {
             let mk = |p: &wgpu::ComputePipeline, wanted: &[u32]| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
             };
-            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13]), mk(&self.clamp, &[6]), mk(&self.clear, &[13])];
+            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13]), mk(&self.clamp, &[6]), mk(&self.clear, &[13]), mk(&self.place_far, &[0, 2, 5, 6, 16])];
             self.bind = Some((ctx.generation, b));
         }
         let half = {
@@ -884,14 +941,17 @@ impl Pass for PlacePass {
         e.set_pipeline(&self.reset);
         e.set_bind_group(0, &b[0], &[]);
         e.dispatch_workgroups(1, 1, 1);
-        if s.snow {
-            e.set_pipeline(&self.clear);
-            e.set_bind_group(0, &b[3], &[]);
-            e.dispatch_workgroups((EMERGENT_N * EMERGENT_N).div_ceil(256), 1, 1);
-        }
+        e.set_pipeline(&self.clear);
+        e.set_bind_group(0, &b[3], &[]);
+        e.dispatch_workgroups((EMERGENT_N * EMERGENT_N).div_ceil(256), 1, 1);
         e.set_pipeline(&self.place);
         e.set_bind_group(0, &b[1], &[]);
         e.dispatch_workgroups(n.div_ceil(16), n.div_ceil(16), 1);
+        // the shader stops at the real level-24 edge (at least 4 x 0.10 m here)
+        let nf = 2 * (FAR_R1_M / 0.40) as u32 + 4;
+        e.set_pipeline(&self.place_far);
+        e.set_bind_group(0, &b[4], &[]);
+        e.dispatch_workgroups(nf.div_ceil(16), nf.div_ceil(16), 1);
         e.set_pipeline(&self.clamp);
         e.set_bind_group(0, &b[2], &[]);
         e.dispatch_workgroups(1, 1, 1);
@@ -946,7 +1006,7 @@ impl Pass for CanopyPass {
         PassDesc {
             name: PASS_CANOPY,
             kind: PassKind::Raster(RasterTargets { color: CANOPY_TARGETS, depth: None }),
-            reads: &[VIS_DEPTH],
+            reads: &[VIS_DEPTH, EMERGENT],
             writes: &[VIS_DEPTH],
             max_dispatches: 1,
         }
@@ -961,7 +1021,7 @@ impl Pass for CanopyPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12]),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12, 15]),
             });
             self.bind = Some((ctx.generation, bg));
         }
@@ -1037,7 +1097,7 @@ impl Pass for DrawPass {
             let bgs = self
                 .pipelines
                 .iter()
-                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 1, 4, 7, 9, 14]) }))
+                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 1, 4, 7, 8, 9, 14]) }))
                 .collect();
             self.bind = Some((ctx.generation, bgs));
         }

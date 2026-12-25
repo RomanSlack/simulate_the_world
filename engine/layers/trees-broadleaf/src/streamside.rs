@@ -21,7 +21,7 @@ use rayon::prelude::*;
 use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{WGS84, geodetic_from_normal, normal_from_geodetic};
 use stw_procgen_core::{LayerSeed, PlacementSpec, candidates, layer_id, rand01, survives_q};
-use stw_water_rivers::Rivers;
+use stw_water_rivers::{CANYON_H_M, Rivers};
 
 use crate::place::{Ground, PLACEMENT_VERSION, Tree, WORLD_SEED, in_disc};
 use crate::species::*;
@@ -32,9 +32,6 @@ const HERB_LEVEL: u8 = 23;
 const STREAM: u32 = 40;
 /// Belt width from the water's edge (m), under the river grid's 32 m padding.
 pub const BELT_M: f64 = 28.0;
-/// Creeks above this ellipsoidal height are canyon creeks; the valley floor keeps the
-/// ecology field's groves.
-pub const CANYON_H_M: f64 = 1450.0;
 /// Herbs are placed within this radius of the anchor: they are drawn to [`HERB_FAR_M`], and
 /// the camera is at most [`crate::place::ANCHOR_REACH_M`] from the anchor.
 pub const HERB_RADIUS_M: f64 = 580.0;

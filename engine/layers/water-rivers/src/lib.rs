@@ -119,6 +119,10 @@ pub struct ChannelSample {
     pub dir: [f32; 2],
 }
 
+/// Creeks above this ellipsoidal height (m) are canyon creeks: their banks carry the streamside
+/// belt (ADR 0129). The valley floor below keeps the ecology field's groves and meadows.
+pub const CANYON_H_M: f64 = 1450.0;
+
 /// The nearest channel of a point on land or in water ([`Rivers::near_channel_plane`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NearChannel {
