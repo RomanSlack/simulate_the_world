@@ -42,8 +42,6 @@ static const float3 SAGE_HUE = float3(0.112, 0.112, 0.080); // between whole cro
 static const float CROWN_LEVEL = 1.10;   // mean direct light of the drawn, lobed crowns over crown_shade_mean's, seen from above at the albedo's sun (Monte Carlo, README log)
 static const uint STAND_LEVEL = 17u;     // src/lib.rs STAND_LEVEL
 static const int STAND_HEIGHT_Q8 = 90;   // src/lib.rs STAND_HEIGHT_Q8
-static const float SLOPE_BRUSH = 0.20;   // src/lib.rs SLOPE_BRUSH
-static const float SLOPE_OCC = 0.70;     // src/lib.rs SLOPE_OCC
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
 static const float E2 = 0.00669437999014;
@@ -281,30 +279,6 @@ float4 patch_noise(LatticePoint3 lp, float foot, out float keep2)
     return float4(z, gz * 256.0) * norm;
 }
 
-// Share of the ground whose woody canopy is this layer's in the foothill zone (the resolve
-// keeps the conifer stand off it): conifer groves are the high tail of 32 to 128 m noise, as
-// large as the lidar's over-6 m share of the woody canopy. CPU twin: `shrub_owns` in src/lib.rs.
-float shrub_owns(LatticePoint3 lp, float foot, float tall_share)
-{
-    float z = 0.0, kept = 0.0;
-    for (uint o = 0u; o < 3u; o++)
-    {
-        uint w = 13u + o;
-        float mk = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
-        if (mk > 0.0)
-        {
-            OctaveSeed3 os;
-            os.s = F.oct[1].xyz + (o + 1u) * 0x9e3779b9u;
-            os.off = F.off[1].xyz;
-            z += mk * gnoise3(lp, w, os).x;
-            kept += mk * mk;
-        }
-    }
-    z *= F.clump.y * 0.57735;
-    float sd = sqrt(max(1.0 - kept / 3.0, 0.0) + 0.01);
-    return 1.0 - noise_cdf((z - phi_inv(1.0 - clamp(1.3 * tall_share, 0.02, 0.98))) / sd);
-}
-
 LatticePoint3 lattice_at(float3 prel)
 {
     float3 u3 = prel * 256.0 + F.cam_frac.xyz;
@@ -420,7 +394,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             hk = SAGE_H_M * (0.55 + 0.9 * float(hs.z >> 8u) * (1.0 / 16777216.0));
                             rk = hk * (0.55 + 0.25 * (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0));
                         }
-                        bool lobed = !sage && (ab & 1u) != 0u;
+                        bool lobed = !sage;
                         // lobed crowns: the spheroid is the bound of the lobes
                         float b = (lobed ? 0.75 : 0.5) * hk;
                         float rs_ = lobed ? 1.25 * rk : rk;
@@ -659,13 +633,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             float4 qh = cv.w > 0.0 ? float4(max(cv.r - cov.v.w, 0.0), cov.v.w, cv.g * tall, cv.b * thk)
                                    : float4(1.0 - thicket, 0.0, thicket, 0.0);
             float sg = w0 * step(2.5, f0.z) + (1.0 - w0) * step(2.5, f1.z);
-            // Sagebrush slopes above the valley floor: scattered low brush where the lidar has less
-            float add = (uint(F.limits.w) & 8u) != 0u && hh >= FLOOR_M ? max(SLOPE_BRUSH * sg - s, 0.0) : 0.0;
-            float scat = add / max(s + add, 1e-4);
-            qh *= (1.0 - scat) / max(qh.x + qh.y + qh.z + qh.w, 1e-4);
-            qh.x += scat;
-            s += add;
-            present = max(present, saturate(add * 50.0));
             qh /= max(qh.x + qh.y + qh.z + qh.w, 1e-4);
             float3 cum = float3(qh.x, qh.x + qh.y, qh.x + qh.y + qh.z);
             float hbar = dot(qh, H_CLASS);
@@ -713,8 +680,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // carries the same brush, litter and grass as the ground beyond the cell.
                     float4 rk = geology_rock.Load(int3(px, 0));
                     uint code = uint(rk.z * 255.0 + 0.5);
-                    bool pocket = (uint(F.limits.w) & 16u) != 0u && rk.x < 0.5;
-                    if (pocket)
+                    if (rk.x < 0.5)
                         rk.z = float(code & 127u) / 255.0;
                     RockMix rm = rock_unmix(rk, alb, F.rock_ends);
                     if (rm.valid)
@@ -731,7 +697,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // (c_in), other shrubland scattered (sqrt s, as the stand's clumps).
                     float c_th = F.clump.z;
                     float occ_mean = clamp(lerp(sqrt(s), s / c_th, max(saturate(thicket / max(wsum, 1e-3)), zone)), s, 1.0);
-                    occ_mean = max(lerp(occ_mean, SLOPE_OCC, scat), s);
                     if (sagey)
                         occ_mean = SAGE_OCC;
                     float c_in = min(s / occ_mean, 0.995);
@@ -793,7 +758,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     }
                     float occ = patch_prob(pa, float3(0.0, 0.0, 0.0));
                     float thp = saturate(thicket / max(wsum, 1e-3));
-                    float own = sagey ? 0.0 : (uint(F.limits.w) & 64u) != 0u ? max(thp, zone) : max(thp, zone * shrub_owns(lp, foot, cv.b / max(cv.r + cv.g + cv.b, 0.02)));
+                    float own = sagey ? 0.0 : max(thp, zone); // mapped conifers draw over it whatever this says; the stand's average cover would paint the groves flat
                     float cs = occ * c_in; // canopy share of the pixel (statistics)
 
                     // Rule 4: gap ground from terrain's albedo at the reference geometry.
@@ -827,7 +792,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         // canopy (the solve and the 30 m albedo reach white and lime), and straw in
                         // summer (ADR 0122). Soft ceiling, so the ground's own pattern stays.
                         float yg = max(dot(a_gap, lumw), 1e-4);
-                        float q = yg / OPEN_Y_MAX;
+                        float q = yg / ((uint(F.limits.w) & 128u) != 0u ? lerp(OPEN_Y_MAX, 0.17, F.limits.z) : OPEN_Y_MAX);
                         float yn = yg * pow(1.0 + q * q * q * q, -0.25);
                         float3 straw = float3(0.099, 0.075, 0.043);
                         a_gap = lerp(a_gap * (yn / yg), straw * (yn / dot(straw, lumw)), OPEN_STRAW * F.limits.z);
@@ -838,8 +803,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // reference geometry (nadir view, June noon sun), where rule 4 pins the cell
                     // mean; F.grid2.z 0 drops it (canopy Lambertian at the terrain normal, A/B).
                     float2 m_ref = crown_shade_mean(n, n, l_ref, c_in); // of the drawn crowns below
-                    if ((uint(F.limits.w) & 2u) != 0u)
-                        m_ref.x *= CROWN_LEVEL;
+                    m_ref.x *= CROWN_LEVEL;
                     bool dir_on = F.grid2.z > 0u;
                     float cos_v = max(dot(-v, n), 0.05);
                     float wc = (uint(F.limits.w) & 32u) != 0u ? 0.0 : smoothstep(F.crown.z, F.crown.w, rc / foot);

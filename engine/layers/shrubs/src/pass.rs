@@ -116,7 +116,7 @@ fn ab(frame: &mut usize) -> f32 {
     let (v, w) = (n("STW_SHRUBS_AB"), n("STW_SHRUBS_WARM"));
     let i = *frame / w.first().map_or(1, |w| *w as usize);
     *frame += 1;
-    if v.is_empty() { 31.0 } else { v[i % v.len()] }
+    if v.is_empty() { 0.0 } else { v[i % v.len()] }
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {

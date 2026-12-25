@@ -97,10 +97,6 @@ pub const OPEN_STRAW: f32 = 0.55;
 /// to 0.2 at 32 m, which 16 m clones alone do not.
 pub const STAND_LEVEL: u8 = 17;
 pub const STAND_HEIGHT_Q8: i32 = 90;
-/// Sagebrush slopes above the valley floor carry at least this much low brush (bitterbrush,
-/// snowberry, young oak), scattered: its clump share is SLOPE_OCC.
-pub const SLOPE_BRUSH: f32 = 0.20;
-pub const SLOPE_OCC: f32 = 0.70;
 
 /// Height factor of the same-age patch at a key of finest units; twin of the shader's.
 pub fn stand_height(crown_seed: u32, face: u32, i: u32, j: u32) -> f32 {
@@ -278,20 +274,15 @@ impl Site {
             // open sagebrush steppe: measured cover below the community's
             return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5, stand: 1.0 });
         }
-        let add = if h_m >= FLOOR_M { (SLOPE_BRUSH * sage - s).max(0.0) } else { 0.0 };
-        let scat = add / (s + add).max(1e-4);
-        let s = s + add;
         if s <= 0.005 {
             return None;
         }
         let dense = thk.max(zone);
         let occ_mean = (s.sqrt() + (s / THICKET_COVER_IN - s.sqrt()) * dense).clamp(s, 1.0);
-        let occ_mean = (occ_mean + (SLOPE_OCC - occ_mean) * scat).max(s);
         let c_in = (s / occ_mean).min(0.995);
         let q = if cv.is_some() { [(r - h23).max(0.0), h23, g * tall, b * thk] } else { [1.0 - thicket, 0.0, thicket, 0.0] };
         let tq = q.iter().sum::<f32>().max(1e-4);
-        let mut q = q.map(|x| x / tq * (1.0 - scat));
-        q[0] += scat;
+        let q = q.map(|x| x / tq);
         Some(Site { sage: false, occ_mean, c_in, keep: 1.0, cum: [q[0], q[0] + q[1], q[0] + q[1] + q[2]], hbar: (0..4).map(|k| q[k] * H_CLASS[k]).sum(), rc: crown_radius_cells(c_in) * CROWN_CELL_M, stand: 1.0 })
     }
 }
@@ -331,7 +322,8 @@ impl Crown {
     }
 }
 
-/// Share of the ground whose canopy is this layer's in the foothill zone; twin of the shader's.
+/// Share of the ground whose canopy is this layer's in the foothill zone: conifer groves are the
+/// high tail of 32 to 128 m noise, as large as the lidar's over-6 m share of the woody canopy.
 pub fn shrub_owns(ecef: glam::DVec3, tall_share: f32) -> f32 {
     use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
     let (oct, _) = pass::seeds();
@@ -411,8 +403,7 @@ impl ShrubCover {
     }
 
     /// Whether a point of the foothill zone is this layer's woody canopy rather than a conifer
-    /// grove (ADR 0095; the app drops near conifers there). CPU twin of `zone * shrub_owns` in
-    /// the shader at full resolution, with the cover of the point's own cell.
+    /// grove (ADR 0095; the app drops near conifers there), with the cover of the point's own cell.
     pub fn owns(&self, ecef: glam::DVec3) -> bool {
         let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(ecef);
         let (key, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 18);
@@ -524,8 +515,6 @@ mod tests {
         assert_eq!(get("H_CLASS"), H_CLASS);
         assert_eq!(get("OPEN_Y_MAX"), [OPEN_Y_MAX]);
         assert_eq!(get("OPEN_STRAW"), [OPEN_STRAW]);
-        assert_eq!(get("SLOPE_BRUSH"), [SLOPE_BRUSH]);
-        assert_eq!(get("SLOPE_OCC"), [SLOPE_OCC]);
         assert!(src.contains(&format!("STAND_LEVEL = {STAND_LEVEL}u;")) && src.contains(&format!("STAND_HEIGHT_Q8 = {STAND_HEIGHT_Q8};")));
     }
 
