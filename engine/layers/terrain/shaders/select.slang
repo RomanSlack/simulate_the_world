@@ -655,13 +655,16 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     return r;
 }
 
-// Draw order: buckets of a quarter octave of distance to the cluster's centre, from 1/4 m up.
+// Draw order: buckets of a quarter octave of distance to the cluster's centre, from 1/4 m up. The
+// distance is the largest coordinate, read from its bits: along one line of sight it grows with the
+// length, and counting (cs_expand) and placing (cs_order) cannot round it differently.
 static const uint ORDER_AT = 8u;
 static const uint ORDER_N = 128u;
 
 uint order_bucket(float3 e)
 {
-    return uint(clamp(int(asuint(length(e)) >> 21u) - 500, 0, int(ORDER_N) - 1));
+    uint3 b = asuint(e) & 0x7fffffffu;
+    return uint(clamp(int(max(b.x, max(b.y, b.z)) >> 21u) - 500, 0, int(ORDER_N) - 1));
 }
 
 void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback)
