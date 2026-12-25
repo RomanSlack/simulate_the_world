@@ -51,6 +51,12 @@ fn f3(a: [f32; 3]) -> Rgb {
 
 impl Model {
     pub fn new(p: &AtmosphereParams) -> Self {
+        Self { fwd: f3(p.mie_forward_fraction()), ..Self::direct(p) }
+    }
+
+    /// [`Model::new`] without the forward peak (`fwd`, 2,000 phase samples), which the direct
+    /// beam does not use.
+    fn direct(p: &AtmosphereParams) -> Self {
         Self {
             bottom: p.bottom_radius_m as f64,
             top: p.top_radius_m(),
@@ -64,7 +70,7 @@ impl Model {
             profile: p.density_nodes().map(|n| [n[0] as f64, n[1] as f64, n[2] as f64]),
             albedo: f3(DEFAULT_GROUND_ALBEDO),
             ground_hit: true,
-            fwd: f3(p.mie_forward_fraction()),
+            fwd: [0.0; 3],
             ray_band: f3(p.scattering_band[0]),
             mie_band: f3(p.scattering_band[1]),
         }
@@ -197,11 +203,11 @@ fn irradiance(m: &Model, pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
 /// (atmosphere-0017): a per-frame table for lighting surfaces by their own altitude instead
 /// of the valley floor's.
 pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams, step_m: f64, n: usize) -> Vec<[f32; 3]> {
-    use rayon::prelude::*;
-    // The density nodes and integrated forward peak are shared at every height.
-    let m = Model::new(p);
+    // The density nodes are shared at every height. In place: 16 short paths take less time than
+    // waiting for a free worker of the pool, which also runs placement.
+    let m = Model::direct(p);
     let r0 = p.bottom_radius_m as f64 + 1.0;
-    (0..n).into_par_iter()
+    (0..n)
         .map(|i| {
             let r = r0 + step_m * i as f64;
             irradiance(&m, [up[0] * r, up[1] * r, up[2] * r], sun_dir, solar_toa, p)
@@ -216,17 +222,15 @@ pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &A
 /// deg on a crest 2 km above it. The path runs to the middle of the visible part of the disc.
 /// From 0.5 deg up it is `sun_by_height` exactly.
 pub fn sunset_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams, step_m: f64, n: usize) -> Vec<[f32; 3]> {
-    use rayon::prelude::*;
     const R_SUN: f64 = 0.2667;
     let (_, mu0) = r_mu(up, sun_dir);
     let el = mu0.clamp(-1.0, 1.0).asin().to_degrees();
     if el >= 0.5 {
         return sun_by_height(up, sun_dir, solar_toa, p, step_m, n);
     }
-    let m = Model::new(p);
+    let m = Model::direct(p);
     let ground = p.ground_altitude_m as f64;
     (0..n)
-        .into_par_iter()
         .map(|i| {
             let h = 1.0 + step_m * i as f64;
             let r = m.bottom + h;
@@ -319,24 +323,44 @@ fn band_transmittance(m: &Model, pos: [f64; 3], dir: [f64; 3], p: &AtmospherePar
     band_transmittance_path(m, r0, mu)
 }
 
+/// Column (m) of Rayleigh, aerosol and absorber over `dist` along the ray (r0, mu): four
+/// Gauss-Legendre points between the heights of the density table's nodes, where the density
+/// has its kinks, counted from the ray's lowest point. About 400 samples; the Simpson rule with
+/// 4,001 it replaces agrees to 2e-4 of the sun it lets through (`direct_sun_is_converged`).
+/// A table with other nodes needs its own heights here.
+fn path_columns(m: &Model, r0: f64, mu: f64, dist: f64) -> Rgb {
+    let node = PROFILE_STEP_KM * 1e3;
+    let low2 = r0 * r0 * (1.0 - mu * mu); // r^2 = low2 + s^2, s from the lowest point
+    let height = |s: f64| (low2 + s * s).sqrt() - m.bottom;
+    let mut col = [0.0; 3];
+    let mut climb = |from: f64, to: f64| {
+        let mut k = (height(from) / node).floor() + 1.0;
+        let mut a = from;
+        while a < to {
+            let r = m.bottom + k * node;
+            let b = if k < PROFILE_NODES as f64 { (r * r - low2).max(0.0).sqrt().clamp(a, to) } else { to };
+            for (x, w) in [(-0.8611363115940526, 0.3478548451374538), (-0.3399810435848563, 0.6521451548625461), (0.3399810435848563, 0.6521451548625461), (0.8611363115940526, 0.3478548451374538)] {
+                let d = m.densities(height(0.5 * (a + b + (b - a) * x)));
+                for c in 0..3 {
+                    col[c] += 0.5 * w * (b - a) * d[c];
+                }
+            }
+            (a, k) = (b, k + 1.0);
+        }
+    };
+    let (start, end) = (r0 * mu, r0 * mu + dist);
+    if start < 0.0 {
+        climb((-end).max(0.0), -start);
+    }
+    climb(start.max(0.0), end);
+    col
+}
+
 /// [`band_transmittance`] along the straight path (r0, mu) (refraction already in `mu`).
 fn band_transmittance_path(m: &Model, r0: f64, mu: f64) -> [f32; 3] {
     use crate::sun_band_table::{BAND_NM, BAND_NO2, BAND_OZ, BAND_RAY, BAND_W};
     let d = m.distance_to_ground(r0, mu).unwrap_or_else(|| m.distance_to_top(r0, mu));
-    // columns (density integrals, m) of Rayleigh, aerosol and absorber along the path
-    let n = 4000usize;
-    let dt = d / n as f64;
-    let mut col = [0.0f64; 3];
-    for i in 0..=n {
-        let t = dt * i as f64;
-        let ri = (r0 * r0 + t * t + 2.0 * r0 * mu * t).sqrt();
-        let w = if i == 0 || i == n { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 };
-        let dn = m.densities(ri - m.bottom);
-        for c in 0..3 {
-            col[c] += w * dn[c];
-        }
-    }
-    let col = col.map(|x| x * dt / 3.0);
+    let col = path_columns(m, r0, mu, d);
     let alpha = (m.mie_ext[2] / m.mie_ext[0].max(1e-30)).max(1e-9).ln() / (630.0f64 / 445.0).ln();
     // absorber split: a_oz BAND_OZ + a_no2 BAND_NO2 = oz_abs at 550 (index 1) and 445 (index 2)
     let k445 = BAND_NM.iter().position(|&w| w == 445.0).unwrap_or(13);
@@ -345,21 +369,20 @@ fn band_transmittance_path(m: &Model, r0: f64, mu: f64) -> [f32; 3] {
     let (a550, a445) = (m.oz_abs[1], m.oz_abs[2]);
     let (a_oz, a_no2) = if det.abs() > 1e-9 { ((a550 * n445 - a445) / det, (a445 - a550 * o445) / det) } else { (a550, 0.0) };
     let (a_oz, a_no2) = (a_oz.max(0.0), a_no2.max(0.0));
-    let mut out = [0.0f32; 3];
-    for c in 0..3 {
-        let (mut num, mut den) = (0.0f64, 0.0f64);
-        for k in 0..BAND_NM.len() {
-            let l = BAND_NM[k];
-            let tau = m.ray_sca[1] * BAND_RAY[k] * col[0]
-                + m.mie_ext[1] * (550.0 / l).powf(alpha) * col[1]
-                + (a_oz * BAND_OZ[k] + a_no2 * BAND_NO2[k]) * col[2];
-            num += BAND_W[c][k] * (-tau).exp();
-            den += BAND_W[c][k];
+    let (mut num, mut den) = ([0.0f64; 3], [0.0f64; 3]);
+    for k in 0..BAND_NM.len() {
+        let l = BAND_NM[k];
+        let tau = m.ray_sca[1] * BAND_RAY[k] * col[0]
+            + m.mie_ext[1] * (550.0 / l).powf(alpha) * col[1]
+            + (a_oz * BAND_OZ[k] + a_no2 * BAND_NO2[k]) * col[2];
+        let t = (-tau).exp();
+        for c in 0..3 {
+            num[c] += BAND_W[c][k] * t;
+            den[c] += BAND_W[c][k];
         }
-        // may be negative at grazing sun (out of gamut): sun_irradiance_at maps it (gamut_floor)
-        out[c] = (num / den) as f32;
     }
-    out
+    // may be negative at grazing sun (out of gamut): sun_irradiance_at maps it (gamut_floor)
+    std::array::from_fn(|c| (num[c] / den[c]) as f32)
 }
 
 fn r_mu(pos: [f64; 3], dir: [f64; 3]) -> (f64, f64) {
@@ -923,6 +946,59 @@ fn multiscatter_quadrature_is_converged() {
         }
         println!("sun {lo} to {hi} deg: mean error {:.2}%", 100.0 * e / n);
         assert!(e / n < limit, "sun {lo} to {hi}: {} over {limit}", e / n);
+    }
+}
+
+/// The direct sun's columns ([`path_columns`]) against Simpson's rule with 200,000 intervals,
+/// from below the horizon to the zenith, at the heights of the sun table, in thin and thick
+/// air: the light of every channel within 2e-4 of itself (plus 1% of the sun above the air).
+/// The 4,001 samples it replaces are off by up to the second figure printed.
+#[test]
+fn direct_sun_is_converged() {
+    let simpson = |m: &Model, r: f64, mu: f64, d: f64, n: usize| {
+        let mut c = [0.0; 3];
+        for i in 0..=n {
+            let t = d * i as f64 / n as f64;
+            let w = if i == 0 || i == n { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 };
+            let q = m.densities((r * r + t * t + 2.0 * r * mu * t).sqrt() - m.bottom);
+            for k in 0..3 {
+                c[k] += w * q[k] * d / (3.0 * n as f64);
+            }
+        }
+        c
+    };
+    let light = |m: &Model, c: Rgb| -> Rgb { std::array::from_fn(|k| (-(m.ray_sca[k] * c[0] + m.mie_ext[k] * c[1] + m.oz_abs[k] * c[2])).exp()) };
+    let summer = AtmosphereParams::natural_present_slc_clean_summer();
+    let (mut worst, mut old, mut samples) = (0.0f64, 0.0f64, 0);
+    for p in [summer, AtmosphereParams::natural_present_slc().with_aod550(0.5), AtmosphereParams::natural_present_slc_exponential()] {
+        let m = Model::direct(&p);
+        for i in [0, 1, 4, 9, 15] {
+            let r = m.bottom + 1.0 + 250.0 * f64::from(i);
+            let dip = (m.bottom / r).acos().to_degrees();
+            for el in [1e-4 - dip, 0.02 - 0.5 * dip, 0.0, 0.1, 0.5, 1.0, 3.0, 10.0, 35.0, 90.0] {
+                let mu = f64::to_radians(el).sin();
+                let d = m.distance_to_ground(r, mu).unwrap_or_else(|| m.distance_to_top(r, mu));
+                let truth = light(&m, simpson(&m, r, mu, d, 200_000));
+                let error = |c: Rgb| (0..3).map(|k| (light(&m, c)[k] - truth[k]).abs() / (truth[k] + 1e-2)).fold(0.0, f64::max);
+                let e = error(path_columns(&m, r, mu, d));
+                assert!(e < 2e-4, "height {} m, sun {el}: {e}", r - m.bottom);
+                worst = worst.max(e);
+                old = old.max(error(simpson(&m, r, mu, d, 4000)));
+                samples += 1;
+            }
+        }
+    }
+    println!("{samples} paths: largest error {worst:.1e}, with 4,001 samples {old:.1e}");
+    let (m, t) = (Model::new(&summer), std::time::Instant::now());
+    (0..16).for_each(|i| { std::hint::black_box(simpson(&m, m.bottom + 250.0 * f64::from(i), 0.34, 2.8e5, 4000)); });
+    println!("16 paths of 4,001 samples in {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
+    let up = [0.0, 0.0, 1.0];
+    for el in [20.0f64, 0.0] {
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            std::hint::black_box(sunset_by_height(up, [el.to_radians().cos(), 0.0, el.to_radians().sin()], [1.0; 3], &summer, 250.0, 16));
+        }
+        println!("sun {el}: table of 16 heights in {:.3} ms", t.elapsed().as_secs_f64() * 50.0);
     }
 }
 
