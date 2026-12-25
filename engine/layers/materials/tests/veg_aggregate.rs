@@ -26,6 +26,7 @@ fn on_slope(slope: f32, v: (f32, f32), l: (f32, f32)) -> (Vec3, Vec3, Vec3) {
     (n, q * dir(v.0, v.1), q * dir(l.0, l.1))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn trace(f: VegForm, cover: f32, v: Vec3, l: Vec3, n: Vec3, side: usize, px: f64, vary: f64) -> crowns::Img {
     crowns::trace(f.r as f64, f.b as f64, f.hc as f64, cover as f64, d(v), d(l), d(n), d(UP), side, side, px, 7, vary)
 }
