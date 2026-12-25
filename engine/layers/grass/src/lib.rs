@@ -116,8 +116,9 @@ const NORM_LEVEL: u8 = 20;
 const FAR: u32 = 128;
 const FAR_UNITS: i64 = 2048;
 const FAR_R1_M: f32 = 285.0;
-/// Up to this height above the ground (m) blades fade by the distance along the ground.
-const LIFT0_M: f64 = 8.0;
+/// Up to this height above the ground (m) blades fade by the distance along the ground. From lower
+/// tufts are still several pixels wide: with 8 m the meadow 88 m under the Dive lost its texture.
+const LIFT0_M: f64 = 100.0;
 /// Nothing on Earth stands higher (m above the ellipsoid, Everest), and the canopy ends at 8.5 km.
 const NO_CANOPY_ALT_M: f64 = 8_900.0 + 8_500.0;
 

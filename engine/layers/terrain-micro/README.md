@@ -168,3 +168,4 @@ forest-17-walk.jpg at x372..381 y627..637, 1920x1080. Pixels below
 mean RGB 65 dropped from 108/110 to 0/110 in the dark rectangle. The
 wood-only 16 and 17 micro diagnostic dropped from 99 to 18 with a small
 rock visible next to the stem. Test steep unoccluded slopes for bias.
+- 2026-12-25, swarm fast-dive: `TalusGpu::set_frame` takes an `EyeHorizon`: within 1 m of the ground, pages the ground hides are not drawn, and pages whose shadow falls only on hidden ground leave the sun map. Dive frame 4900: `terrain_micro.talus` 0.46 to 0.03 ms (RTX PRO 4500, shared), picture identical; `talus_sun` stays at 0.22 ms, its blocks stand close to the eye. `STW_EYE_HORIZON=0` draws all.

@@ -62,12 +62,12 @@ impl EyeHorizon {
             .collect();
         let slope: Vec<[f64; RINGS]> = (0..LINES).map(|a| std::array::from_fn(|k| line[a][k].min(line[(a + 1) % LINES][k]))).collect();
         let mut seen = vec![(DVec3::ZERO, 2.0 * R0 + RECEIVER_M)];
-        for a in 0..LINES {
+        for (a, before) in slope.iter().enumerate() {
             for k in 0..RINGS - 1 {
                 let b = (a + 1) % LINES;
                 let corners = [(a, k), (a, k + 1), (b, k), (b, k + 1)];
                 let top = corners.iter().map(|&(l, j)| (points[l][j].dot(axes[2]) + RECEIVER_M + SWELL * ring(j)) / ring(j)).fold(f64::MIN, f64::max);
-                if k > 0 && top < slope[a][k - 1] {
+                if k > 0 && top < before[k - 1] {
                     continue;
                 }
                 let at = corners.iter().map(|&(l, j)| points[l][j]).sum::<DVec3>() / 4.0;
