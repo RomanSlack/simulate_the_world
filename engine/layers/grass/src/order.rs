@@ -1,12 +1,12 @@
-//! Far-to-near drawing order of the clumps (`shaders/order.slang`): five small dispatches after
+//! Far-to-near drawing order of the clumps (`shaders/order.slang`): four small dispatches after
 //! `grass.place`, a counting sort by distance. `STW_GRASS_ORDER=0` keeps the placement's append
-//! order, `2` draws near first (the worst case, for measuring).
+//! order (which differs from frame to frame), `2` draws near first (the worst case, for measuring).
 
 use crate::{BUCKETS, CAPACITY};
 use stw_render_core::{ComputeEncoder, GpuContext};
 
 /// Distance bins per bucket.
-const BINS: u64 = 256;
+const BINS: u64 = 2048;
 /// Dispatches [`ClumpOrder::record`] makes.
 pub const DISPATCHES: u32 = 4;
 
@@ -57,7 +57,7 @@ impl ClumpOrder {
             e.set_bind_group(0, b, &[]);
             match i {
                 0 => e.dispatch_workgroups((BUCKETS * BINS / 256) as u32, 1, 1),
-                2 => e.dispatch_workgroups(1, 1, 1),
+                2 => e.dispatch_workgroups(BUCKETS as u32, 1, 1),
                 _ => e.dispatch_workgroups_indirect(&self.groups, 0),
             }
         }
@@ -84,7 +84,7 @@ mod tests {
         }
     }
 
-    /// Every clump is drawn exactly once, and never one more than a bin (2.8%) farther after a nearer.
+    /// Every clump is drawn exactly once, and never one more than a bin (0.35%) farther after a nearer.
     #[test]
     fn clumps_are_drawn_far_to_near() {
         if std::env::var_os("STW_SKIP_GPU").is_some() {
@@ -125,7 +125,7 @@ mod tests {
             let mut seen = list.to_vec();
             seen.sort_unstable();
             assert!(seen.iter().enumerate().all(|(i, &k)| i as u32 == k), "bucket {b}: not a permutation");
-            assert!(list.windows(2).all(|w| dist[b][w[1] as usize] < dist[b][w[0] as usize] * 1.03), "bucket {b}: near before far");
+            assert!(list.windows(2).all(|w| dist[b][w[1] as usize] < dist[b][w[0] as usize] * 1.004), "bucket {b}: near before far");
         }
         assert!(gpu.take_errors().is_empty());
     }

@@ -4,7 +4,9 @@
 // blades is drawn first, its half-covered edge pixels lock the depth, the far blade fails the
 // test and the dark ground shows through the edge. The far one first gives the right "over".
 // So each bucket's clumps are drawn far to near: a counting sort by log distance, BINS per
-// bucket (2.8% of the distance each), on top of the append-ordered list grass.place writes.
+// bucket (0.35% of the distance each), on top of the list grass.place appends. That list's own
+// order changes from frame to frame (atomic append), which alone made the still field flicker:
+// only clumps in one bin still swap.
 
 struct Clump
 {
@@ -14,7 +16,7 @@ struct Clump
 
 static const uint BUCKETS = 4u;
 static const uint CAPACITY = 262144u; // src/lib.rs CAPACITY
-static const uint BINS = 256u;        // src/order.rs BINS
+static const uint BINS = 2048u;       // src/order.rs BINS
 
 [[vk::binding(0, 0)]] StructuredBuffer<Clump> clumps;
 [[vk::binding(1, 0)]] StructuredBuffer<uint> args;     // BUCKETS x (vertices, instances, 0, 0)
@@ -27,7 +29,7 @@ uint bin_of(float3 p)
 {
     if (mode.x == 0u)
         return 0u;
-    uint near = uint(clamp(log2(max(length(p), 0.25)) * 25.0 + 50.0, 0.0, float(BINS) - 1.0)); // 0.25 m to 285 m
+    uint near = uint(clamp(log2(max(length(p), 0.25)) * 200.0 + 400.0, 0.0, float(BINS) - 1.0)); // 0.25 m to 285 m
     return mode.x == 2u ? near : BINS - 1u - near;
 }
 
@@ -72,16 +74,29 @@ void order_count_cs(uint3 tid : SV_DispatchThreadID)
         InterlockedAdd(bins[b * BINS + bin_of(clumps[b * CAPACITY + k].pos.xyz)], 1u);
 }
 
+groupshared uint runs[256];
+
 // Counts to first slots.
 [shader("compute")]
-[numthreads(4, 1, 1)]
-void order_scan_cs(uint3 tid : SV_DispatchThreadID)
+[numthreads(256, 1, 1)]
+void order_scan_cs(uint3 gid : SV_GroupID, uint t : SV_GroupIndex)
 {
+    // one group per bucket, each thread a run of bins
+    const uint RUN = BINS / 256u;
+    uint base = gid.x * BINS + t * RUN;
     uint sum = 0u;
-    for (uint i = 0u; i < BINS; i++)
+    uint i;
+    for (i = 0u; i < RUN; i++)
+        sum += bins[base + i];
+    runs[t] = sum;
+    GroupMemoryBarrierWithGroupSync();
+    sum = 0u;
+    for (i = 0u; i < t; i++)
+        sum += runs[i];
+    for (i = 0u; i < RUN; i++)
     {
-        uint n = bins[tid.x * BINS + i];
-        bins[tid.x * BINS + i] = sum;
+        uint n = bins[base + i];
+        bins[base + i] = sum;
         sum += n;
     }
 }
