@@ -408,3 +408,15 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-25, shadows between near and far conifers (fu-conifers)
+
+`agree-conifers` read from the code that near crowns past the sun map get no shade from their neighbours, while the spires at 420 m do. Reading further, the ground had the opposite fault. trees-broadleaf's sun map is a square of 256 m half width **across the sun ray**, so toward the sun and away from it, it reaches 256 m / sin(sun height): past every near tree with the sun under about 37 degrees. The ground's traced shadows came in by distance alone (180 to 250 m), so there each near tree's shadow fell twice, once from the map and once from the trace.
+
+- **One rule now** (`sun_map_share`, `near_draws` in `spires.slang`): a caster that near instances draw is left to the sun map by the weight the resolve reads that map with; every other caster is traced. `tests/shade_once.rs` counts both over all hashes for three sun heights, and shows the old counts.
+- **Near trees** past 100 m get the same trace: the stand writes the share of sun and sky their neighbours leave them (alpha -8), the resolve applies it. The pixel's own tree is left out, `shoots.slang` has its shade. The sky's part (`sky_open`) comes in from 100 to 300 m and is a matching of forms, not a measurement.
+- Those pixels skip the rest of the stand, which the resolve never read there.
+- The light a mapped crown gets off the ground takes the snow's albedo where snow lies (cause-snowtrees).
+- The tree map keeps to its cube face at the edge (it read wrapped cells, and rebuilt itself without end within 5 km of the low edges).
+
+Not rendered, no app build.

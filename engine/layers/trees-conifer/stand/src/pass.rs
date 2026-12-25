@@ -2,7 +2,9 @@
 //! `vis.depth`, `app.surface_ldr`, `light.sun_vis` and ecology's community field) that writes
 //! `trees_conifer.stand` (Rgba16Float, render size): rgb = stand radiance in terrain shade units
 //! with `light.sun_vis` applied, a = the stand's weight (0 where there is no woody cover, water,
-//! no field data, or inside the near fade). The material resolve mixes it over its own result.
+//! no field data, or inside the near fade). Below 0: -1 - share of the ground a crown or a shadow
+//! takes, -4 a mapped tree, -8 a near tree's pixel (r, g: what the trees around leave it of sun
+//! and sky). The material resolve mixes it over its own result.
 
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
