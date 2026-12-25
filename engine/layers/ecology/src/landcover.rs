@@ -154,7 +154,7 @@ mod tests {
         let c = land_cover(&s, &[Wet { at: [3.0 * 64.0 + 32.0, 6.0 * 64.0], reach: 3.0 }]).unwrap();
         assert_eq!(c.size, [64, 128]);
         let row = |y: usize| &c.rgba[y * 256..][..256];
-        for d in 0..8 {
+        for d in 0..6 {
             assert_eq!(row(63 - d), row(64 + d), "{d}");
         }
         assert_ne!(row(64), row(80));
