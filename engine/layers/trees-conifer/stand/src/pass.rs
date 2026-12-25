@@ -645,8 +645,8 @@ impl Pass for StandPass {
                     tv(10, r.view(SEASON_CANOPY)),
                     tv(11, r.view(SEASON_GROUND)),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
-                    tv(12, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
-                    tv(13, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }),
+                    tv(14, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
+                    tv(15, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }),
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

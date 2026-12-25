@@ -90,8 +90,8 @@ struct StandFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint2> tree_map; // the tree cells and skip blocks (src/map.rs GpuMap)
 
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
-[[vk::binding(12, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
-[[vk::binding(13, 0)]] Texture2D<float4> grass_surface; // grass.surface: r the blades' share of the pixel
+[[vk::binding(14, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
+[[vk::binding(15, 0)]] Texture2D<float4> grass_surface; // grass.surface: r the blades' share of the pixel
 [[vk::binding(10, 0)]] Texture2D<float4> season_canopy; // season.canopy (ADR 0130): colour of the turned share of the broadleaves, share still green (autumn_over)
 [[vk::binding(11, 0)]] Texture2D<float4> season_ground; // season.ground: the ground over its summer albedo
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
