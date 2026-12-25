@@ -1833,10 +1833,12 @@ dependencies = [
  "stw-deadwood",
  "stw-ecology",
  "stw-flight-camera",
+ "stw-flowers",
  "stw-geology",
  "stw-grass",
  "stw-lighting-gi",
  "stw-materials",
+ "stw-micro-plant",
  "stw-planet-shape",
  "stw-render-core",
  "stw-shrubs",
@@ -1847,6 +1849,8 @@ dependencies = [
  "stw-trees-conifer-stand",
  "stw-water-lakes",
  "stw-water-rivers",
+ "stw-wetland",
+ "stw-wind",
  "toml",
  "wgpu",
  "winit",
@@ -1981,6 +1985,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-flowers"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "rayon",
+ "stw-core-coords",
+ "stw-ecology",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
+ "stw-terrain",
+ "stw-water-lakes",
+ "stw-wind",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-geology"
 version = "0.1.0"
 dependencies = [
@@ -2009,6 +2031,7 @@ dependencies = [
  "stw-terrain",
  "stw-water-lakes",
  "stw-water-rivers",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2043,6 +2066,20 @@ dependencies = [
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-micro-plant"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "stw-core-coords",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
+ "stw-terrain",
  "wgpu",
 ]
 
@@ -2100,10 +2137,13 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "rayon",
  "serde_json",
  "stw-ecology",
+ "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2152,6 +2192,7 @@ dependencies = [
  "stw-celestial",
  "stw-core-coords",
  "stw-flight-camera",
+ "stw-geology",
  "stw-planet-shape",
  "stw-render-core",
  "stw-terrain",
@@ -2170,6 +2211,7 @@ dependencies = [
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2196,6 +2238,7 @@ dependencies = [
  "stw-procgen-core",
  "stw-render-core",
  "stw-trees-broadleaf",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2214,6 +2257,7 @@ dependencies = [
  "stw-procgen-core",
  "stw-render-core",
  "stw-terrain",
+ "stw-wind",
  "wgpu",
 ]
 
@@ -2224,11 +2268,36 @@ dependencies = [
  "bytemuck",
  "glam",
  "pollster",
+ "rayon",
  "serde_json",
  "stw-atmosphere",
  "stw-planet-shape",
  "stw-render-core",
  "wgpu",
+]
+
+[[package]]
+name = "stw-wetland"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "half",
+ "rayon",
+ "stw-atmosphere",
+ "stw-planet-shape",
+ "stw-render-core",
+ "stw-terrain",
+ "stw-water-rivers",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-wind"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "stw-planet-shape",
 ]
 
 [[package]]
