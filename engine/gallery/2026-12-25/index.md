@@ -76,3 +76,10 @@
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
+# 2026-12-25
+- `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
+- `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
+- `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
+- `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
+- `grass-11-seedheads.jpg`: live engine, eye 0.9 m, pitch -50, 45 degree lens. Seed heads before and after spikelets, awns and nodding by species.
+- `grass-12-vv009.jpg`: live engine, vv009 photo pose with clouds and `--grass`, before and after the new heads and the thinning of stalks in front of a long lens.
