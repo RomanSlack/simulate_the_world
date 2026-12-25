@@ -333,3 +333,5 @@ Motion tests need `--time-lapse`: a headless stand has a time step of 0, whateve
 - Blind review: new in all five comparisons. [Creek](../../gallery/2026-12-25/water-snow-08-creek-in-the-trees.jpg), [bank](../../gallery/2026-12-25/water-snow-09-clear-water.jpg).
 - Cost (L40S, 1600x900, shared, indicative p50, creek filling the view): 0.331 ms, 0.210 before (0.303 with six steps and no halving). The lowland river filling half the view: 0.269 ms.
 - Open: sun flecks lie on the surface as hard white speckles, foam has no torn edge, stones have no bow wave, no reflections of things off the screen.
+
+2026-12-25, swarm one-light (ADR 0145). Foam, water and falls take the sky the terrain leaves them (`light.sky_vis`, binding 9) and the land's own sun table. Water in free fall keeps the cloud's and the mountain's shadow; that last part is not judged in a picture.
