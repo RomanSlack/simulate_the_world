@@ -138,7 +138,6 @@ fn main() {
         let t = Instant::now();
         let low = Arc::new(GroundMin::new(half, cell, &zs));
         let t_low = t.elapsed();
-        let t = Instant::now();
         let mut sky = Skyline::new(low, cam, 3.0 * px_angle);
         eprintln!("{name}: {} heights {t_heights:?} on all threads, cells {t_low:?}", n * n);
 
