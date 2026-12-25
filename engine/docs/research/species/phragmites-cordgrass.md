@@ -29,46 +29,95 @@ The native reed forms patches, not a thin mix through the marsh. Its clones are 
 
 ## Shoots
 
-| Quantity | Native reed | Introduced reed | Cordgrass |
-|---|---|---|---|
-| Live per m^2 | Delta Marsh, Manitoba 44.7 (D: 17.5 without + 27.2 with plume, M, [a]); **Fish Springs, Utah 1981, mean of nine plots 52, 30 to 92** (M, [a], lineage not stated). Code 30 to 60 | "upwards of 60 stems per square yard" = 72 (M, [d]). Code 52 to 92 | not found; code 120 to 260 (E) |
-| Standing dead per m^2 | not found, fewer than in introduced stands (M, [i]). Code 10 to 24 (E) | not found, "dense" ([i]). Code 40 to 80 (E) | not found; code 50 to 110 (E) |
-| Height, m | **Fish Springs unburned, end of season 1.90, 2.18, 2.47** (M, [a]); up to 12 feet (M, [i]). Code 1.5 to 2.9 | "often over ten feet", "more than 15" (M, [j]); 15 to 18 at most (M, [i]). Code 2.6 to 4.2 | 0.15 to 0.91 (M, [h]); 0.40 to 1.00 (Barkworth, extract). Code 0.45 to 0.90 |
-| Stem at the base, mm | 5 to 15 (M, [a]); 5.2 and 6.6 at Delta Marsh (M, [a]). Code 5 to 8 | code 7 to 12 (E, inside 5 to 15) | not found; code 2.0 to 3.5 (E) |
-| Leaves per shoot | 14 on shoots with a plume (M, Delta Marsh, [a]). Code 12 to 16 | same | not found; code 4 to 6 (E) |
-| Leaf length, m | 0.10 to 0.60 (M, [a]). Code 0.20 to 0.40 | same; code 0.25 to 0.50 | up to 0.30 (M, [h]). Code 0.15 to 0.30 |
-| Leaf width, mm | 20 to 40 (M, New England, [k]); 10 to 60 (M, [a]). Code 18 to 30 | code 20 to 36 | under 6.4 (M, [h]); 2.5 to 8 (extract). Code 2.5 to 6.0 |
-| Leaf angle from the stem | not found; 35 to 70 degrees, tips hanging (E, from our photos) | same | 10 to 35 degrees (E) |
-| Shoots with a head | 61 % (D: 27.2 of 44.7) | same | not found; code 30 % (E) |
-| Head | 15 to 35 cm (M, [k]); 17 cm mean (M, Delta Marsh, [a]); "thin and few branched" (M, [i]). Code 15 to 30 cm by 4 to 8 cm | 15 to 50 cm (M, [a]); "full" ([i]); 6 to 15 cm wide (Kew, extract). Code 20 to 40 by 6 to 12 cm | 5 to 25 cm with 2 to 10 spikes (M, [h]); spikes 1.5 to 8 cm, pressed to the stem (extract). Code 3 to 9 spikes of 2 to 5 cm |
+| Quantity | Native reed | Cordgrass |
+|---|---|---|
+| Live per m^2 | Delta Marsh, Manitoba 44.7 (D: 17.5 without + 27.2 with plume, M, [a]); Fish Springs, Utah, 1981: 30 to 92, mean of nine plots 52 (M, [a]). Neither source names the lineage. "Often low", dense stands occur too (M, native, [i]). Code 30 to 60 | not found; code 120 to 260 (E) |
+| Standing dead per m^2 | not found; through the winter, few the season after (M, [i]). Code 10 to 24 (E) | not found; code 50 to 110 (E) |
+| Height, m | **Fish Springs, unburned, end of season 1.90, 2.18, 2.47** (M, [a]); up to 12 feet (M, native, [i]). Code 1.5 to 2.9 | 0.15 to 0.91 (M, [h]); 0.40 to 1.00 (Barkworth, extract). Code 0.45 to 0.90 |
+| Stem at the base, mm | 5 to 15 (M, [a]); 5.2 and 6.6 at Delta Marsh (M, [a]). Code 5 to 8 | not found; code 2.0 to 3.5 (E) |
+| Leaves per shoot | 14 on shoots with a plume (M, Delta Marsh, [a]). Code 12 to 16 | not found; code 4 to 6 (E) |
+| Leaf length, m | 0.10 to 0.60 (M, [a]). Code 0.20 to 0.40 | up to 0.30 (M, [h]). Code 0.15 to 0.30 |
+| Leaf width, mm | 20 to 40 (M, native, New England, [k]); 10 to 60 (M, [a]). Code 18 to 30 | under 6.4 (M, [h]); 2.5 to 8 (extract). Code 2.5 to 6.0 |
+| Leaf angle from the vertical | not found; code 35 to 70 degrees, half of the leaves swung to the lee (E) | not found; code 10 to 35 degrees (E) |
+| Shoots with a head | 61 % (D: 27.2 of 44.7) | not found; code 30 % (E) |
+| Head | 15 to 35 cm (M, native, [k]); 17 cm mean (M, Delta Marsh, [a]); "thin and few branched" (M, native, [i]). Code 15 to 30 by 4 to 8 cm, 40 % filled (width and filling E) | 5 to 25 cm with 2 to 10 spikes (M, [h]); spikes 1.5 to 8 cm, pressed to the stem (extract). Code 3 to 9 spikes of 2 to 5 cm |
 
 ## Year
 
-| Day | Native reed | Introduced reed | Cordgrass |
-|---|---|---|---|
-| First shoots | 15 April (E); 26 May in Manitoba (M, [a]) | same | early May (E); "late spring" (M, [h]) |
-| Growth | June height is 60 % of the final one: 132 of 218 cm (D, Fish Springs, [a]); full on 1 August (E) | same | full mid July (E) |
-| Flowers | July to September, Intermountain West (M, [a]); code plumes from 24 July to 18 August (E) | same; purple in flower, light brown in seed (M, [j]) | from July (M, [h]) |
-| Yellowing | from mid August, plain by early September (M, Minnesota, [i]) | green until the first hard frost (M, [i]); code 12 October (E) | early September (E) |
-| All straw | 15 October (E) | 15 November (E) | mid October (E) |
-| Winter | leaves and sheaths fall, bare glossy stems, fewer plumes (M, [i]) | sheaths and plumes stay (M, [i]) | straw stands (E) |
+| Day | Native reed | Cordgrass |
+|---|---|---|
+| First shoots | 15 April (E); 26 May in Manitoba (M, [a]) | early May (E); "late spring" (M, [h]) |
+| Growth | June height is 60 % of the final one: 132 of 218 cm (D, Fish Springs, [a]); full on 1 August (E) | full in mid July (E) |
+| Flowers | July to September, Intermountain West (M, [a]); code plumes from 24 July to 18 August (E) | from July (M, [h]) |
+| Yellowing | from mid August, plain by early September (M, native, Minnesota, [i]) | early September (E) |
+| All straw | 15 October (E) | 15 October (E) |
+| Winter | sheaths fall, bare glossy stems, plumes thin (M, native, [i]) | straw stands (E) |
 
-The native reed yellows two months before the introduced one: in a September view it is a yellow patch in a green marsh.
+The native reed turns yellow in August and September, so in early autumn it is a yellow patch in a green marsh.
 
 ## Colour (linear Rec.709)
 
-No reed or cordgrass spectrum was found: every value here is an estimate leaning on `measured-optics.md`.
+No reed or cordgrass spectrum was found: every value here is an estimate that leans on `measured-optics.md`.
 
 | Part | Value | Leaning on |
 |---|---|---|
-| Native leaf | 0.111 / 0.147 / 0.056 | `grass_wet_meadow` (reed canarygrass and bluejoint, M) |
-| Introduced leaf | 0.086 / 0.117 / 0.061 | `leaf_cattail` (M); "darker bluish-green" ([i]) |
-| Cordgrass leaf | 0.111 / 0.140 / 0.060 | `grass_wet_meadow`, a little greyer |
-| Yellowed native leaf | 0.260 / 0.205 / 0.070 | "yellow tone" ([i]) |
-| Stem, native | 0.120 / 0.060 / 0.035 | "chestnut-red", glossy ([i]) |
-| Stem, introduced and cordgrass | 0.110 / 0.125 / 0.060 | "dull, typically green" ([i]) |
-| Plume in flower, in seed | 0.110 / 0.075 / 0.060, 0.200 / 0.135 / 0.080 | "purple", "light brown" ([j]); brown on 14 September in our photos |
+| Reed leaf | 0.111 / 0.147 / 0.056 | `grass_wet_meadow` (reed canarygrass and bluejoint, M) |
+| Reed leaf, yellowed | 0.260 / 0.205 / 0.070 | "yellow tone" ([i]) |
+| Reed stem | 0.120 / 0.060 / 0.035 | "rosy to chestnut-red in the lower half", smooth and glossy ([i], [k]) |
+| Plume in flower, in seed | 0.110 / 0.075 / 0.060, 0.200 / 0.135 / 0.080 | "green to purplish-green" when it emerges ([i]), "light brown" in seed ([j]) |
+| Cordgrass leaf, yellowed, stem | 0.111 / 0.140 / 0.060, 0.205 / 0.175 / 0.080, 0.110 / 0.125 / 0.060 | `grass_wet_meadow`, a little greyer |
+| Cordgrass spikes, new and ripe | 0.150 / 0.130 / 0.075, 0.240 / 0.175 / 0.095 | |
 | Straw, first winter, older | 0.295 / 0.201 / 0.100, 0.221 / 0.159 / 0.081 | `cured_grass_clean`, `cured_grass_golden` (M for grass) |
+
+## Far form
+
+`far(kind, day, up)` gives the area shown, the ground hidden and the mean colour of a clone seen from `up` above the horizon, summed from the same table. Reflectances of the parts, without the shade between them. Over a whole marsh multiply by the share.
+
+| Day | Reed, 5 degrees | Reed, from above (ground hidden) | Cordgrass, 5 degrees | Cordgrass, from above |
+|---|---|---|---|---|
+| 15 Jan | 0.247 / 0.168 / 0.090 | 0.262 / 0.178 / 0.093 (0.38) | 0.280 / 0.194 / 0.098 | 0.277 / 0.192 / 0.097 (0.21) |
+| 15 Jun | 0.167 / 0.137 / 0.064 | 0.115 / 0.147 / 0.057 (0.78) | 0.176 / 0.153 / 0.074 | 0.152 / 0.151 / 0.069 (0.17) |
+| 20 Jul | 0.120 / 0.114 / 0.049 | 0.113 / 0.147 / 0.056 (0.91) | 0.124 / 0.133 / 0.064 | 0.137 / 0.145 / 0.066 (0.27) |
+| 14 Sep | 0.218 / 0.154 / 0.073 | 0.248 / 0.194 / 0.071 (0.93) | 0.185 / 0.157 / 0.078 | 0.188 / 0.165 / 0.078 (0.28) |
+
+## The engine today (`plants.rs`, `field.rs`, `wetland.slang` at 521029e00, read, not rendered)
+
+| What | Drawn | Sources |
+|---|---|---|
+| Native reed | none; the marsh is cattail, hardstem bulrush and sedge | about 1 % of the marsh, in patches 2.2 m tall: rare, but the only plumed and the only yellow plant of a September marsh |
+| Cordgrass | none; the damp meadow is one sedge tuft, 0.62 m, 0.092 / 0.124 / 0.047 | a paler, stiffer grass with narrow spikes in salty meadow |
+| Marsh at the Great Salt Lake | the field is built around the Jordan; the README lists the lake's shoreline under "Not yet" | a bigger gap than the 1 % of reed |
+| Salt | not known to the layer | decides cordgrass, alkali bulrush and the edge of the reed |
+
+The sedge meadow height and colour are close to a cordgrass stand, so cordgrass comes last.
+
+## Wiring
+
+`lib.rs`: `pub mod forms { pub mod phragmites_cordgrass; }` (one block together with `cattail_bulrush`).
+
+A. Reed clones in `plants.rs`, after `rush` is known and before `dead`. `depth` and `salt` as in the wiring of `cattail-bulrush.md`:
+
+```rust
+use crate::forms::phragmites_cordgrass::{self as reed, Kind::{Cordgrass, Reed}};
+let (xm, ym) = ((x * 1000.0) as i32, (y * 1000.0) as i32);
+let clone = reed::clone_at(if sedge { Cordgrass } else { Reed }, xm, ym, depth, salt, 1010);
+// Reed takes the ground of cattail and bulrush. 32 candidates per m^2 are its live stems,
+// three tenths short of the measured 45: widen by 1.4, or raise SHOOTS inside a clone.
+let kind = if !sedge && clone.is_some() { 3 } else { /* as today */ };
+let height = if let (false, Some(tall)) = (sedge, clone) { 2.2 * grow * f64::from(tall) / 1000.0 } else { /* as today */ };
+```
+
+The clone must be asked before the bulrush thinning test (`continue` at 0.42), and `clone` (the local noise factor `want`) does not apply inside it.
+
+B. `wetland.slang`, `blade`, kind 3, near mesh with 11 blades: blade 0 the stem (`round = 1`, half width 0.0033, chestnut below half the height, green above), blade 1 the plume (`start = 0.90`, half width 0.03, 40 % filled: narrower by 0.4 when it is one card), blades 2 to 10 nine leaves at `start` 0.18 to 0.88 of the height, 0.3 m long, half width 0.012, lean 0.6 to 1.2 rad. Nine leaves stand for 14: widen by 1.55. Leaves that start up on the stem are new for this shader; today every blade starts at the foot.
+
+C. The canopy surface beyond 170 m: mix toward `far(Reed, day, up).colour` where `clone_at` holds.
+
+D. Cordgrass: only with a salt value; kind 2 with height 0.68 m, half width 0.0021, its own green. No spikes needed beyond a few metres.
+
+## Tests
+
+Nine, run with `rustc --test` on a pod: share of ground in clones (reed 0.99 %, cordgrass 5.04 %), clone size, depth and salt limits, counts, every size inside its source's range over 1,500 cells, June growth against Fish Springs, colours through the year, same address same plants, blade projection against a brute-force mean, far form within 3 % of the near form in area, ground hidden and colour. With the share at 1.3 %, reed at most 3.3 m and leaves 10 % wider, four of them fail as they should.
 
 ## Sources
 
