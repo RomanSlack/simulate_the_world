@@ -289,8 +289,10 @@ impl RockField {
         }
         let mut field = RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, cover_base, cover, end_members };
         formation_map::apply(&mut field, formation_map::default_dir().as_deref())?;
-        if std::env::var("STW_ROCK_COLOURS").is_ok_and(|v| v == "1") {
-            formation_map::class_colours(&mut field.end_members);
+        // measured rock colours: 0 the field's own, 1 also for shale and gneiss, which have none
+        let colours = std::env::var("STW_ROCK_COLOURS").unwrap_or_default();
+        if colours != "0" {
+            formation_map::class_colours(&mut field.end_members, colours == "1");
         }
         Ok(field)
     }

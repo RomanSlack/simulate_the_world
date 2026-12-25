@@ -1,14 +1,14 @@
 #!/bin/bash
 # Before and after pairs of the rock formations (ADR 0253) from one binary, one process per view.
 #   STW_REMOTE_WT=/root/wt tools/remote bench/rock_formations.sh OUT FORM_DIR "vv014 air granite canyon"
-# Writes OUT/<view>-<arm>.jpg; arms: off (no formations), on, colours (on, with STW_ROCK_COLOURS=1).
+# Writes OUT/<view>-<arm>.jpg; arms: off (as before), on (the default), colours (also shale and gneiss).
 set -uo pipefail
 OUT=$(realpath -m "$1"); FORM=$2; VIEWS=$3; mkdir -p "$OUT"
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"
 one() { # view, arm, flags
-  local n=$1-$2 raw f=$FORM c=0; raw=${RAW:-/dev/shm/col-rocks}/$n; mkdir -p "$raw"
-  [ "$2" = off ] && f=0; [ "$2" = colours ] && c=1; shift 2
+  local n=$1-$2 raw f=$FORM c=; raw=${RAW:-/dev/shm/col-rocks}/$n; mkdir -p "$raw"
+  [ "$2" = off ] && f=0 c=0; [ "$2" = colours ] && c=1; shift 2
   STW_GEOLOGY_FORMATION=$f STW_ROCK_COLOURS=$c tools/gpu-lock --shared timeout 300 "$BIN" --headless --no-hud --shots 0 --shots-dir "$raw" --warm "${WARM:-120}" "$@" > "$raw/log.txt" 2>&1
   grep -q "wgpu error" "$raw/log.txt" && { echo "FAIL $n: $(grep -m1 "wgpu error" "$raw/log.txt")"; return; }
   python3 -c "from PIL import Image; Image.open('$raw/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && echo "ok $n" || tail -3 "$raw/log.txt"
