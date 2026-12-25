@@ -35,7 +35,7 @@ pub struct Kind {
 /// Norway spruce, for Engelmann spruce and the firs: shallow plates.
 pub const SPRUCE: Kind = Kind { n: [6, 5], area: 0.95, main: [1.739, -0.043], side: [1.409, -0.095], fork: 0.57, reach: 8.7, depth: [0.01, 0.20] };
 /// Scots pine on dry ground, for lodgepole and limber pine: half of the wood is in deep roots.
-pub const PINE: Kind = Kind { n: [5, 4], area: 0.70, main: [1.216, 1.990], side: [1.790, -0.356], fork: 0.47, reach: 6.0, depth: [0.04, 0.25] };
+pub const PINE: Kind = Kind { n: [5, 4], area: 0.60, main: [1.216, 1.990], side: [1.790, -0.356], fork: 0.47, reach: 6.0, depth: [0.04, 0.25] };
 /// Silver birch, for aspen, cottonwood, maple and oak: many thin roots that run far.
 pub const BROAD: Kind = Kind { n: [7, 5], area: 0.50, main: [1.112, -0.022], side: [1.801, -0.462], fork: 0.73, reach: 11.6, depth: [0.03, 0.30] };
 
