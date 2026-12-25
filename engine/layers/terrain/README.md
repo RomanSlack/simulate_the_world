@@ -495,7 +495,8 @@ Counted on the terrain alone (RTX 3090, shared, two runs within 3 %; the order w
 | owner 1920x1080 | 8,170 | 39 % | 6.71 / 1.60 | 0.62 / 0.44 / 0.21 |
 | vv001 2816x2112 | 89,254 | 26 % | 5.43 / 1.95 | 5.39 / 4.00 / 1.37 |
 
-The selection emits by level, coarse and far first. `cs_order_sum` and `cs_order` now sort the drawn clusters by a
-quarter octave of distance at the end of `terrain.select`; `STW_TERRAIN_ORDER=0` draws them as emitted. Only equal
-depths can come out differently. Next: clusters behind ridges are two thirds to three quarters of the draw. Culling
+The selection emits by level, coarse and far first. `cs_order_sum` and `cs_order` are to sort the drawn clusters by a
+quarter octave of distance at the end of `terrain.select`; `STW_TERRAIN_ORDER=0` draws them as emitted. **Unproven:** the
+shader compiles, the Rust side has not been type-checked and no picture or GPU timing of the sort exists (no build slot
+that night). By reading, only equal depths can come out differently. Next: clusters behind ridges are two thirds to three quarters of the draw. Culling
 them against last frame's depth needs a second phase for what comes into view, as `render-core` does for its own.
