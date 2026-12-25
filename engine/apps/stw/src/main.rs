@@ -14,7 +14,7 @@
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes] [--rivers]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
-//!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
+//!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene] [--wb-keep 0..1]
 //!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
@@ -746,6 +746,9 @@ impl Run {
             // A photo-matched view: the photo's camera white-balanced to the scene light
             // (camera-optics-0003), also without --stand. `--wb d65` below still overrides.
             engine.exposure.awb = true;
+        }
+        if let Some(a) = std::env::args().skip_while(|a| a != "--wb-keep").nth(1) {
+            engine.exposure.wb_keep = a.parse().expect("--wb-keep <0..1>");
         }
         match std::env::args().skip_while(|a| a != "--wb").nth(1).as_deref() {
             None => {}

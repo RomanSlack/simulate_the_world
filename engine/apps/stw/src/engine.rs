@@ -365,6 +365,10 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
 /// found 15.3 about a stop too dark (terrain-0038).
 pub const ORBIT_EV100: f64 = 14.6;
 
+/// White balance of a camera's daylight setting: gains that neutralise a level card at clear noon
+/// (sun 64 deg up over the valley: this engine's own light, `stw: light` line).
+const WB_DAYLIGHT: [f64; 3] = [0.8917, 1.0, 1.0918];
+
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
 /// aperture-priority handheld program, smoothed in log space.
@@ -412,6 +416,9 @@ pub struct Exposure {
     pub awb: bool,
     /// Current white-balance gains (green 1), set by the engine from last frame's light.
     pub white_balance: [f64; 3],
+    /// Share of the light's departure from noon daylight that white balance leaves in the picture
+    /// (`--wb-keep`, 0 = neutral grey card, 1 = daylight setting).
+    pub wb_keep: f64,
     /// Fixed camera settings instead of auto exposure (`--exif N,T,ISO`: a reference
     /// photo's exposure, atmosphere-0014).
     pub fixed: Option<CameraSettings>,
@@ -442,6 +449,9 @@ impl Exposure {
             look: None,
             awb: false,
             white_balance: [1.0; 3],
+            // Low sun stays warm and shade does not turn navy: at 5 deg of sun this takes half of the
+            // correction to neutral, where a blind critic put it (light-07, camera-optics-0018).
+            wb_keep: 0.7,
             fixed: None,
         }
     }
@@ -1790,7 +1800,9 @@ impl Engine {
         let mu = sun.dot(up).max(0.0) * fade;
         let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
         if g.iter().all(|&x| x > 0.0) {
-            self.exposure.white_balance = [g[1] / g[0], 1.0, g[1] / g[2]];
+            let full = [g[1] / g[0], 1.0, g[1] / g[2]];
+            let keep = self.exposure.wb_keep;
+            self.exposure.white_balance = std::array::from_fn(|c| WB_DAYLIGHT[c].powf(keep) * full[c].powf(1.0 - keep));
         }
         info.white_balance = self.exposure.white_balance;
         let look = Look {
