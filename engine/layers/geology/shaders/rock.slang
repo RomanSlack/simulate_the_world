@@ -81,6 +81,7 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(11, 0)]] StructuredBuffer<uint4> qz_seeds;
 [[vk::binding(13, 0)]] StructuredBuffer<uint> rock_cover_base; // per page slot: first word of its lidar cover page, or NO_SLOT
 [[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 1024 words per page: u8 code of cell k at byte k & 3 of word k >> 2; 0 not measured, else 1 + 254 tree cover
+[[vk::binding(15, 0)]] Texture2D<float4> surface_ldr;     // terrain.color's copy; alpha on a stone: its face's past (ADR 0112)
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
@@ -242,7 +243,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone);
+        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;
@@ -306,6 +307,15 @@ float3 depth_normal(int2 px, float3 p)
 float uv_to_st(float u)
 {
     return u >= 0.0 ? 0.5 * sqrt(1.0 + 3.0 * u) : 1.0 - 0.5 * sqrt(1.0 - 3.0 * u);
+}
+
+// Ellipsoid normal of the ground point under x (ECEF, m): z is scaled by 1 / (1 - e^2 N / (N + h)),
+// see `cube_key_f64`. The height h to 30 m is enough: 0.1 m on the ground.
+float3 geodetic_up(float3 x)
+{
+    float r = length(x), s = x.z / r;
+    float h = r - 6378137.0 * (1.0 - 0.00335281 * s * s);
+    return normalize(float3(x.xy, x.z / (0.99330562 + 0.00669438 * h / 6387000.0)));
 }
 
 // Face and finest-unit (i, j) of a unit geodetic normal (planet-shape cube.rs `face_of`,
@@ -580,7 +590,7 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
 {
     // Most soil lies within 15 degrees of the threshold, so a wide spread between blocks bares far
     // more soil than it buries rock: these constants keep the masks' mean share (cover_share.py).
-    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * qz_w(1.2, fp) * edge_noise(key) - 2.0;
+    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * edge_noise(key) - 2.0;
     if (abs(v) > 26.0)
         return v > 0.0 ? 1.0 : 0.0;
     float3x3 N = block_frame();
@@ -603,7 +613,7 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     }
     float cover = smoothstep(-soft, soft, v);
     // loose stones, 0.1 to 0.25 m
-    float share = 0.42 * smoothstep(-9.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * qz_w(2.4, fp) * value_noise(key, 22u));
+    float share = 0.42 * smoothstep(-9.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
     float w02 = qz_w(0.25, fp);
     float stones = share * 0.7;
     if (w02 > 0.0 && share > 0.0)
@@ -641,8 +651,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     }
     float3 p = rel_pos(px, d);
     float3 x = F.cam_ecef.xyz + p;
-    // geodetic normal of the WGS84 ellipsoid at x: (x / a^2, y / a^2, z / b^2)
-    float3 up = normalize(float3(x.x, x.y, x.z * 1.00673950));
+    float3 up = geodetic_up(x);
     uint3 key = cube_key(up);
     if (F.cam_key.w != 0u && key.x == F.cam_key.x && length(p) < NEAR_KEY_M)
     {
@@ -686,8 +695,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // so a cell never shows as a square; masked cells continue it through their borders.
         float own = c.f;
         // Soil does not hold on a wall: what the drawn surface shows as steeper than about
-        // 55 deg is bedrock, whatever the 2.4 m mask says of its map cell. (From 37 deg, as it
-        // first was, it stripped the oak brush off the slopes below the cliffs.)
+        // 50 to 65 deg is bedrock, whatever the 2.4 m mask says of its map cell.
         float3 nu = n / max(length(n), 1e-6);
         float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
         float far = max(c.f, wall);
@@ -697,7 +705,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
             float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
             own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), far, saturate(l - 1.0));
         }
-        else if (c.mask != NO_SLOT && l < 5.0)
+        else if (c.mask != NO_SLOT && l < 4.0)
         {
             uint sh = 32u - LEVEL_FINE;
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
@@ -750,7 +758,10 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
     float3 n;
     if (tn.w > 0.5)
-        n = normalize(tn.xyz * 2.0 - 1.0); // may face slightly away on a ridge: never negate it (the resolve does not)
+    {
+        n = normalize(tn.xyz * 2.0 - 1.0);
+        n = dot(n, p) > 0.0 ? -n : n; // facing the camera
+    }
     else
         n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);

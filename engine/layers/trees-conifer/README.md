@@ -350,3 +350,48 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 ### 2026-12-13, crown gusts (weather-0010)
 
 [ADR 0076](../../docs/decisions/0076-crown-gusts.md) passes two additional four-float rows to the stand. The view and light queries use the same wind pressure at the ground sample. This approximates the actual stem location, so phase may differ near the mesh handover. Cell hashes and occupancy stay fixed.
+
+### 2026-12-24, one tree map for near and far conifers (swarm conifer-a)
+
+[ADR 0090](../../docs/decisions/0090-conifer-tree-map.md), Proposed. The stand pass guessed crowns per pixel on the pixel's own plane, so mountain conifers were round dots spread evenly. The CPU now decides every tree once on level-21 cells (`stand/src/map.rs`), and the near instances and a traced spire in the stand shader (`spires.slang`) read the same trees. Trees stand in hollows, on ledges and in soil pockets, thresholded by the lidar or June cover; slabs stay bare.
+
+- Blind critic against the vv014 photo: new over the old stand, then new over each kept step (`experiments.jsonl` m1 to m6). A smaller size mix that thinned the bands lost and was reverted.
+- Cost at vv014, L40S, shared and indicative: 0.95 ms p50 against 0.73 ms (1.3 times). Pod contention moves single runs by several times, so compare uncontended repeats only.
+- Overlapping windows first disagreed on 36 to 42 of about 200,000 to 250,000 trees, because the ground gradient used axes taken at the window's middle. With planet-fixed tiles and integer height sums they disagree on none.
+- Compare stills at `--warm 200`: at 120 the terrain's shadow edges still stream in and swamp the difference.
+- Not yet: spires on the skyline, scrub under the trees on rock, broken tops, trees beyond the 5.5 km window.
+### 2026-12-24, single needles on twigs (ADR 0106, conifer-near)
+
+[ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. In a dense stand (40.6319, -111.7228) one view draws about 20,700 chunks of 128 shoots, 5.7 million quads, plus 2.9 million caster quads in the sun map. Pass times from shared runs only (L40S, other renders on the card): `trees_conifer.shoots_sun` p50 0.93 ms. They need an exclusive timing.
+
+What did not work: bark built from Voronoi plates looked like giraffe skin at every size. Furrows from the zero lines of a stretched noise fork and rejoin like real ones. A cell count taken from the local radius cut the bark into rings, so it now comes from the radius at the foot of each tube.
+
+Open: limber pine needs a species id in the map. The card generator `grow_conifer` in `near.rs` is now used only by `examples/conifer_dump.rs`. The litter on the ground belongs to `scout-understory`.
+- Neighbours shade crowns deep in a band (`sky_open`, 9 map reads at the hit): bands merge into dark masses with lit tips. Blind: new at mid and draw, ties at vv014 and seam.
+- Rain wetted traced trees like soil. With `stand_hides` (audit-continuity) 6% of an all-traced frame is about 20% brighter in rain. **`stw` ignores flags it does not know**: `--shower` does nothing and still reports success; rain is `STW_START_RAIN=1`.
+- Live path checked headless with `--input-script` (1.4 km flight at 50 m/s): the second map swapped in at 883 m, engine CPU at most 45 ms in the upload window. `--eye` above the ground starts in flight; pressing F drops to the ground.
+- Shared-pod timing of the same binary at owner: 0.19 ms p50 with the GPU idle, 6.0 to 6.7 ms beside another job. Repeat before believing a jump.
+- Tried and reverted: a juniper as fifth species (at one plant per 4.5 m cell too sparse to read as scrub), finer uneven boughs (stripes up close, invisible at vv014 where a crown is 5 to 8 px wide).
+- More tall trees lost blind (they shrink the mountain); 7% more trees at the old sizes was kept (new at draw, ties at vv014 and air). In vv014's main band 29% of pixels are dark against the photo's 49%: next try wider crowns that touch in clumps, not more stems.
+- Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
+
+### 2026-12-24, volume crowns in the stand (lane conifer-b)
+
+[ADR 0091](../../docs/decisions/0091-volume-crowns.md) (Proposed). Crowns the tree map (ADR 0090) does not draw are cones and domes traced through the 4 m lattice along the view ray and then the sun ray, instead of ellipses on the ground with a sphere's shading. They are drawn from 0.35 pixels radius (was 0.7). Trees on rock gather in 30 m hollows and 7 m cracks (0029's measurement) and vary 0.45 to 1.25 in size. Three blind verdicts picked the new image (vv014, vv001, owner telephoto). Cost, shared L40S p50 and so indicative: vv014 0.76 to 2.39 ms before the tree map was merged; the pass is more than 1.5 times dearer in forested telephoto views.
+
+Blue foliage: with exposure fixed, vv014's dark foliage leaves the surface at b/g 0.36 to 0.42 (green) and arrives at about 1.0, because path radiance (b/g 1.5 to 1.6) is half of its signal at 2 to 3 km. Needle albedo is not the cause of the blue. The camera's toe and saturation account for the photo's 0.48.
+
+Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest gully, an isolated conifer patch on a pale oval in vv001.
+- Neighbours shade crowns deep in a band (`sky_open`, 9 map reads at the hit): bands merge into dark masses with lit tips. Blind: new at mid and draw, ties at vv014 and seam.
+- Rain wetted traced trees like soil. With `stand_hides` (audit-continuity) 6% of an all-traced frame is about 20% brighter in rain. **`stw` ignores flags it does not know**: `--shower` does nothing and still reports success; rain is `STW_START_RAIN=1`.
+- Live path checked headless with `--input-script` (1.4 km flight at 50 m/s): the second map swapped in at 883 m, engine CPU at most 45 ms in the upload window. `--eye` above the ground starts in flight; pressing F drops to the ground.
+- Shared-pod timing of the same binary at owner: 0.19 ms p50 with the GPU idle, 6.0 to 6.7 ms beside another job. Repeat before believing a jump.
+- Tried and reverted: a juniper as fifth species (at one plant per 4.5 m cell too sparse to read as scrub), finer uneven boughs (stripes up close, invisible at vv014 where a crown is 5 to 8 px wide).
+- Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
+### 2026-12-24, single needles on twigs (ADR 0106, conifer-near)
+
+[ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. In a dense stand (40.6319, -111.7228) one view draws about 20,700 chunks of 128 shoots, 5.7 million quads, plus 2.9 million caster quads in the sun map. Pass times from shared runs only (L40S, other renders on the card): `trees_conifer.shoots_sun` p50 0.93 ms. They need an exclusive timing.
+
+What did not work: bark built from Voronoi plates looked like giraffe skin at every size. Furrows from the zero lines of a stretched noise fork and rejoin like real ones. A cell count taken from the local radius cut the bark into rings, so it now comes from the radius at the foot of each tube.
+
+Open: limber pine needs a species id in the map. The card generator `grow_conifer` in `near.rs` is now used only by `examples/conifer_dump.rs`. The litter on the ground belongs to `scout-understory`.
