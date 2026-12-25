@@ -359,7 +359,7 @@ impl TerrainGpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         }));
-        graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
+        graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING));
         graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt | wgpu::TextureUsages::TEXTURE_BINDING));
         for id in [LAND, DRAIN_PX] {
             graph.import_texture(id, tex(id.name(), GBUF_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING));
@@ -852,7 +852,7 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         face,
         sun: [s.x, s.y, s.z, look.sun_intensity],
         sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
-        haze: [look.haze_sigma0, look.haze_scale_h, (h_cam - gn) as f32, 0.0],
+        haze: [look.haze_sigma0, look.haze_scale_h, (h_cam - gn) as f32, cam.pos.length() as f32],
         tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
         morph: [0.0; 4],
         eye: [0.0, 0.0, 0.0, cam.pos.length() as f32],
