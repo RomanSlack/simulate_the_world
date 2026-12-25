@@ -11,8 +11,8 @@
 [[vk::binding(4, 0)]] Texture3D<float2> air_noise;
 [[vk::binding(5, 0)]] SamplerState wrap;
 [[vk::binding(6, 0)]] Texture2D<float> air_depth;
-[[vk::binding(7, 0)]] RWTexture2D<float4> air_out;
-[[vk::binding(8, 0)]] RWTexture2D<float> air_dist;
+[[vk::binding(7, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> air_out;
+[[vk::binding(8, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> air_dist;
 [[vk::binding(9, 0)]] Texture2D<float4> air_in;
 [[vk::binding(10, 0)]] Texture2D<float> dist_in;
 
@@ -36,12 +36,11 @@ float map_edge(float2 q)
     return 1.0 - smoothstep(0.80, 0.98, max(abs(q.x), abs(q.y)) / af.grid.x);
 }
 
-// Planet-fixed noise: the anchor's ECEF phase plus the offset from it. `flat`
+// Drifting ECEF noise: the anchor's phase plus the offset from it. `flat`
 // compresses the pattern vertically, since stable air lies in sheets.
-float2 field(uint k, float3 l, float flat, float2 carry)
+float2 field(uint k, float3 l, float flat)
 {
-    float2 a = l.xy - carry;
-    float3 e = af.east.xyz * a.x + af.north.xyz * a.y + af.up.xyz * (l.z * flat);
+    float3 e = af.east.xyz * l.x + af.north.xyz * l.y + af.up.xyz * (l.z * flat);
     return air_noise.SampleLevel(wrap, af.phase[k].xyz + e / af.phase[k].w, 0.0);
 }
 
@@ -64,8 +63,8 @@ float still_air(float3 l, float4 g)
     float k = 0.0;
     if (af.fog.x > 0.0)
     {
-        float2 broad = field(0u, l, 2.0, af.wind.xy * 0.4);
-        float2 fine = field(1u, l, 1.6, af.wind.xy * 0.7);
+        float2 broad = field(0u, l, 2.0);
+        float2 fine = field(1u, l, 1.6);
         // The pool fills the lowest ground first. Its lid undulates.
         float lid = g.y + af.fog.y * (1.0 + 1.5 * broad.x + 0.45 * fine.x);
         float in_pool = smoothstep(0.0, 0.42 * af.fog.y, lid - l.z);
@@ -74,7 +73,7 @@ float still_air(float3 l, float4 g)
     }
     if (af.haze.x > 0.0)
     {
-        float2 sheet = field(0u, l, 9.0, af.wind.xy);
+        float2 sheet = field(0u, l, 9.0);
         float lid = af.band.x + af.haze.y * (1.0 + 0.10 * sheet.y);
         k += af.haze.x * smoothstep(-0.12, 0.10, (lid - l.z) / af.haze.y) * (1.0 + 0.8 * sheet.x);
     }
@@ -83,8 +82,8 @@ float still_air(float3 l, float4 g)
         // Mist rises from wet hollows and hangs along the slopes.
         float hollow = smoothstep(40.0, 260.0, 520.0 - (l.z - g.z)) * smoothstep(25.0, 200.0, g.x - g.y + 60.0);
         float hug = exp(-max(above, 0.0) / 130.0);
-        float2 body = field(1u, l, 1.4, af.wind.xy);
-        float2 wisp = field(2u, l, 1.0, af.wind.xy * 1.15);
+        float2 body = field(1u, l, 1.4);
+        float2 wisp = field(2u, l, 1.0);
         float cover = smoothstep(0.02, 0.42, body.x + 0.42 * wisp.x - 0.05);
         k += af.fog.w * hollow * hug * cover * (0.45 + 0.9 * saturate(wisp.y + 0.5));
     }
@@ -106,9 +105,9 @@ float rain_at(float3 l, float4 g, out float under)
     // Streaks belong to the source, so a filament keeps its identity all the
     // way down and leans as one piece.
     float3 s = float3(q, 0.0);
-    float cells = field(0u, s, 0.0, af.wind.xy).y;
-    float streak = field(1u, s, 0.0, af.wind.xy).x;
-    float thread = field(2u, s, 0.0, af.wind.xy).y;
+    float cells = field(0u, s, 0.0).y;
+    float streak = field(1u, s, 0.0).x;
+    float thread = field(2u, s, 0.0).y;
     float core = saturate(src * (0.75 + 1.6 * cells + 1.1 * streak + 0.35 * thread));
     // Light rain evaporates before it lands. Heavy cores reach the ground.
     float drop = max(here.y - g.x, 200.0);
@@ -148,6 +147,8 @@ void air_main(uint3 id : SV_DispatchThreadID)
     float n = frac(52.9829189 * frac(dot(float2(id.xy) + 5.588238 * fmod(af.grid.w, 64.0), float2(0.06711056, 0.00583715))));
 
     const uint STEPS = 48u;
+    // From above a deck, the cloud below the eye hides the air under it.
+    float veil = 1.0;
     float prev = 0.0;
     for (uint i = 0u; i < STEPS; i++)
     {
@@ -183,14 +184,19 @@ void air_main(uint3 id : SV_DispatchThreadID)
                 float3 j = fill + af.beam.rgb * sunlit * lerp(phase_rain, phase_fog, still / k);
                 float3 apl, apt;
                 ap_froxel(uv, t * 0.001, apl, apt);
-                float a = 1.0 - exp(-k * dt);
+                if (af.up.w > above.y && l.z < above.y)
+                {
+                    float2 through = lerp(l.xy, float2(af.east.w, af.north.w), saturate((above.y + 400.0 - l.z) / max(af.up.w - l.z, 1.0)));
+                    veil = min(veil, exp(-0.5 * min(sky_map.SampleLevel(lin, map_uv(through), 0.0).x, 60.0)));
+                }
+                float a = (1.0 - exp(-k * dt)) * veil;
                 lum += trans * a * (j * apt + apl);
                 trans *= 1.0 - a;
             }
         }
     }
-    air_out[id.xy] = float4(lum, trans);
-    air_dist[id.xy] = hit;
+    air_out.Store(id.xy, float4(lum, trans));
+    air_dist.Store(id.xy, hit);
 }
 
 struct VsOut { float4 pos : SV_Position; };

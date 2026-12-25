@@ -1,14 +1,14 @@
 #!/bin/bash
 # Local-weather review views from the live engine (ADR 0110).
 #   tools/remote layers/weather/tools/set.sh OUT_DIR [view,view,...|all] [extra stw flags]
-# Shared GPU lock, two at a time, no timing claims. WARM frames default to 120.
+# Shared GPU lock, three at a time, no timing claims. WARM frames default to 120.
 set -uo pipefail
 OUT=$PWD/$1; WANT=$2; shift 2; mkdir -p "$OUT/raw"
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 P=40.701214,-111.858794
 one() { local n=$1; shift
   [[ $WANT == all || ,$WANT, == *,$n,* ]] || return 0
-  while [ "$(jobs -rp | wc -l)" -ge 2 ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
   { mkdir -p "$OUT/raw/$n"
     tools/gpu-lock --shared timeout 170 "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $FULL "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
       && python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && echo "ok $n" \

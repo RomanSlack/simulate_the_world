@@ -57,7 +57,7 @@ fn storm(hour: f64) -> (f32, f32, f32, f32) {
 
 /// Local weather at `unix_s`. `spec` is the `--weather` value: `auto` (default),
 /// `off`, `storm`, or a list of overrides such as `fog=1,mist=0.6,rain=1`.
-pub fn at(unix_s: f64, lon_deg: f64, sun_elevation_deg: f64, spec: &str) -> Now {
+pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec: &str) -> Now {
     let mut now = Now { threshold: 95., ..Now::default() };
     if spec == "off" {
         return now;
@@ -65,9 +65,9 @@ pub fn at(unix_s: f64, lon_deg: f64, sun_elevation_deg: f64, spec: &str) -> Now 
     let (hour, day) = local_hour(unix_s, lon_deg);
     // Season, 1 in midwinter. Long nights cool the valley further.
     let year = (unix_s / 31_556_952.).rem_euclid(1.);
-    let winter = 0.5 + 0.5 * ((year - 0.02) * std::f64::consts::TAU).cos();
+    let winter = 0.5 + 0.5 * ((year - 0.02) * std::f64::consts::TAU).cos() * lat_deg.signum();
     // Radiation fog deepens until sunrise and burns off as the sun climbs.
-    let night = if hour < 12. { smooth(1., 5.5, hour) } else { 0. };
+    let night = smooth(1., 5.5, hour) * (1. - smooth(10., 12., hour));
     let burn = 1. - smooth(6., 26., sun_elevation_deg);
     let calm = hash(day, 1);
     now.fog = (night * burn * smooth(0.72 - 0.45 * winter, 1., calm)) as f32;
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn storm_builds_rains_then_clears() {
-        let s = |h| at(clock(h), LON, 40., "storm");
+        let s = |h| at(clock(h), 40.7, LON, 40., "storm");
         assert!(s(11.).rain == 0. && s(11.).wet == 0.);
         assert!(s(16.).rain > 0.95 && s(16.).deck > s(11.).deck);
         assert!(s(20.).rain == 0. && s(20.).deck < s(16.).deck);
@@ -133,10 +133,15 @@ mod tests {
     fn fog_needs_night_and_burns_off() {
         for d in 0..60 {
             let t = f64::from(d) * 86_400.;
-            assert_eq!(at(clock(13.) + t, LON, 60., "auto").fog, 0.);
-            assert_eq!(at(clock(6.) + t, LON, 30., "auto").fog, 0.);
+            assert_eq!(at(clock(13.) + t, 40.7, LON, 60., "auto").fog, 0.);
+            assert_eq!(at(clock(6.) + t, 40.7, LON, 30., "auto").fog, 0.);
         }
-        assert_eq!(at(clock(6.), LON, 2., "off"), Now { threshold: 95., ..Now::default() });
-        assert_eq!(at(clock(6.), LON, 2., "fog=0.5").fog, 0.5);
+        // High winter sun never burns it off, so noon has to.
+        for d in 0..60 {
+            let q = |h| at(clock(h) + f64::from(d) * 86_400., 60., LON, 6., "auto").fog;
+            assert!((q(11.999) - q(12.001)).abs() < 0.01);
+        }
+        assert_eq!(at(clock(6.), 40.7, LON, 2., "off"), Now { threshold: 95., ..Now::default() });
+        assert_eq!(at(clock(6.), 40.7, LON, 2., "fog=0.5").fog, 0.5);
     }
 }

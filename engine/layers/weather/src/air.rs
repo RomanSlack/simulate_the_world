@@ -26,6 +26,9 @@ const ANCHOR_DEG: f64 = 0.125;
 const NOISE_N: usize = 64;
 /// Metres per noise volume. The volume holds four cells of its broadest octave.
 const PERIOD_M: [f64; 3] = [9600., 2700., 760.];
+/// Drift of each noise period, east and north, m/s. Constant, so the pattern is
+/// a function of the world clock alone.
+const DRIFT_MS: [[f64; 2]; 3] = [[1.1, 0.5], [1.5, 0.6], [1.9, 0.9]];
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -55,9 +58,29 @@ pub struct Frame {
     /// Pre-exposed irradiance: the beam on a facing card, the sky on level ground.
     pub beam: [f32; 3],
     pub sky: [f32; 3],
-    /// Wind at the cloud base, east and north, m/s.
+    /// Wind of the rain's source cloud, east and north, m/s.
     pub wind: [f64; 2],
-    pub time_s: f64,
+    pub world_s: f64,
+    /// Greatest optical depth a cloud near here can have.
+    pub cloud_tau: f32,
+}
+
+/// Greatest optical depth of a low or middle cloud within 40 km. Rain needs one.
+pub fn cloud_tau_near(camera: DVec3, snapshot: &stw_clouds::Snapshot, params: &stw_clouds::CloudParams) -> f32 {
+    let (lat, lon, _) = ecef_to_geodetic(camera);
+    let (east, north, _) = local_axes(lat.to_degrees(), lon.to_degrees());
+    let mut best = 0f64;
+    for i in -1..=1 {
+        for j in -1..=1 {
+            let c = stw_clouds::cloud_column(camera + (east * f64::from(i) + north * f64::from(j)) * 40_000., snapshot);
+            for l in &c.layers[..2] {
+                if l.cover > 0.01 {
+                    best = best.max(stw_clouds::density::layer_tau(l, c.land, params));
+                }
+            }
+        }
+    }
+    best as f32
 }
 
 struct Ground {
@@ -65,6 +88,8 @@ struct Ground {
     lon: f64,
     texels: Vec<[f32; 4]>,
     lowest: f32,
+    /// 0 on open plains and sea, 1 where mountains can hold cold air.
+    relief: f32,
 }
 
 struct Shared {
@@ -116,6 +141,7 @@ fn floor_of(h: &[f32], r: usize) -> Vec<f32> {
 }
 
 fn survey(terrain: &Terrain, lat: f64, lon: f64) -> Ground {
+    let t0 = std::time::Instant::now();
     let (east, north, _) = local_axes(lat, lon);
     let origin = geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.);
     let mut h = vec![0f32; N * N];
@@ -131,7 +157,10 @@ fn survey(terrain: &Terrain, lat: f64, lon: f64) -> Ground {
     // Lowest ground near the anchor sets the inversion lid.
     let lowest = basin.iter().skip(N / 4 * N).take(N / 2 * N).copied().fold(f32::MAX, f32::min);
     let texels = (0..N * N).map(|k| [h[k], basin[k], hollow[k], 0.]).collect();
-    Ground { lat, lon, texels, lowest }
+    let mean = h.iter().sum::<f32>() / h.len() as f32;
+    let relief = ((mean - lowest - 60.) / 240.).clamp(0., 1.);
+    eprintln!("stw: weather ground {lat} {lon} surveyed in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+    Ground { lat, lon, texels, lowest, relief }
 }
 
 // Two channels of tiling gradient noise, three octaves of 4, 8 and 16 cells.
@@ -323,12 +352,15 @@ impl LocalAir {
         let snap = |x: f64| (x.to_degrees() / ANCHOR_DEG).round() * ANCHOR_DEG;
         let want = (snap(lat), snap(lon));
         let n = f.now;
-        s.active = h < 30_000. && (n.fog > 0. || n.haze > 0. || n.mist > 0. || n.rain > 0.);
+        let rain = if f.cloud_tau > n.threshold { n.rain } else { 0. };
+        s.active = h < 30_000. && (n.fog > 0. || n.haze > 0. || n.mist > 0. || rain > 0.);
         if !s.active {
             return;
         }
         // Survey on a worker. Only the first view waits for its ground.
-        if self.ground.as_ref().is_none_or(|g| (g.lat, g.lon) != want) && self.pending.is_none() {
+        // Keep the old anchor until the camera is well past the halfway line.
+        let left = |g: &Ground| (g.lat - lat.to_degrees()).abs().max((g.lon - lon.to_degrees()).abs()) > 0.65 * ANCHOR_DEG;
+        if self.ground.as_ref().is_none_or(left) && self.pending.is_none() {
             let (tx, rx) = mpsc::channel();
             let terrain = self.terrain.clone();
             std::thread::spawn(move || tx.send(survey(&terrain, want.0, want.1)));
@@ -349,8 +381,12 @@ impl LocalAir {
         let (e, m) = (rel.dot(east), rel.dot(north));
         // The tangent plane drops away from the ellipsoid by d^2 / 2R.
         let altitude = rel.dot(up) + (e * e + m * m) / (2. * 6_371_000.);
-        let t = f.time_s.rem_euclid(1e6);
-        let carry = f.wind.map(|w| (0.35 * w * t) as f32);
+        let mut phase = [[0f32; 4]; 3];
+        for ((out, p), d) in phase.iter_mut().zip(PERIOD_M).zip(DRIFT_MS) {
+            let carried = (east * d[0] + north * d[1]) * f.world_s;
+            *out = v(((origin - carried) / p).map(|x| x.rem_euclid(1.)), p);
+        }
+        let pool = n.fog * g.relief;
         let u = AirGpu {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             east: v(east, e),
@@ -361,10 +397,10 @@ impl LocalAir {
             sun: v(f.sun, f.sun.dot(up)),
             beam: [f.beam[0], f.beam[1], f.beam[2], 0.],
             sky: [f.sky[0], f.sky[1], f.sky[2], 0.],
-            fog: [0.0052 * n.fog.powf(1.4), 24. + 95. * n.fog, 0.62 * n.fog, 0.0042 * n.mist],
-            haze: [0.00011 * n.haze, 330., n.rain, n.threshold],
-            wind: [carry[0], carry[1], (0.05 * f.wind[0]) as f32, (0.05 * f.wind[1]) as f32],
-            phase: PERIOD_M.map(|p| v((origin / p).map(|x| x.rem_euclid(1.)), p)),
+            fog: [0.0052 * pool.powf(1.4), 24. + 95. * pool, 0.62 * pool, 0.0042 * n.mist],
+            haze: [0.00011 * n.haze * g.relief, 330., rain, n.threshold],
+            wind: [0., 0., (0.05 * f.wind[0]) as f32, (0.05 * f.wind[1]) as f32],
+            phase,
             band: [g.lowest, 0., 0., 0.],
         };
         gpu.queue.write_buffer(&s.uniform, 0, bytemuck::bytes_of(&u));

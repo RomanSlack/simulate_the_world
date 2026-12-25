@@ -9,16 +9,15 @@
 [[vk::binding(0, 0)]] ConstantBuffer<AirFrame> af;
 [[vk::binding(1, 0)]] Texture2D<float4> ground;
 [[vk::binding(2, 0)]] SamplerState lin;
-[[vk::binding(3, 0)]] RWTexture2D<float4> sky_map;
+[[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> sky_map;
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void map_main(uint3 id : SV_DispatchThreadID)
 {
-    uint2 n;
-    sky_map.GetDimensions(n.x, n.y);
+    uint n = uint(2.0 * af.grid.x / af.grid.z + 0.5);
     if (any(id.xy >= n)) return;
-    float2 q = ((float2(id.xy) + 0.5) / float2(n) * 2.0 - 1.0) * af.grid.x;
+    float2 q = ((float2(id.xy) + 0.5) / float(n) * 2.0 - 1.0) * af.grid.x;
     float h0 = ground.SampleLevel(lin, q / (2.0 * af.grid.x) + 0.5, 0.0).x;
 
     // Highest line of sight to the sun over the terrain on the way there.
@@ -72,5 +71,5 @@ void map_main(uint3 id : SV_DispatchThreadID)
         weight += w;
     }
     float rain = smoothstep(af.haze.w, 2.6 * af.haze.w, source);
-    sky_map[id.xy] = float4(min(tau, 1000.0), base, rain, max(shade, h0 - 200.0));
+    sky_map.Store(id.xy, float4(min(tau, 1000.0), base, rain, max(shade, h0 - 200.0)));
 }

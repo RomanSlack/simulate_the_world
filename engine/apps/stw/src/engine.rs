@@ -1502,7 +1502,7 @@ impl Engine {
         let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
         let mut column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
         let timed_deck = self.storm.as_ref().is_some_and(|s| s.modulate_clouds);
-        let local = stw_weather::day::at(self.world_t, lon.to_degrees(), info.sun_el_deg, &self.weather_spec);
+        let local = stw_weather::day::at(self.world_t, lat.to_degrees(), lon.to_degrees(), info.sun_el_deg, &self.weather_spec);
         let adjusting = self.weather.preset != 0 || self.weather.mix.is_some() || local.deck.is_some();
         let [forecast, coverage, snow, rain] = self.weather.advance(dt_s);
         let forecast = forecast * local.deck.unwrap_or(1.);
@@ -2068,7 +2068,8 @@ impl Engine {
                 beam: to(e_ref, fade),
                 sky: to(e_sky, 1.),
                 wind: low,
-                time_s: self.cloud_time_s,
+                world_s: self.world_t,
+                cloud_tau: self.cloud_columns.as_ref().zip(self.clouds.as_ref()).map_or(0., |(s, c)| stw_weather::air::cloud_tau_near(cam.pos, s, &c.lock().unwrap().params)),
             });
         }
 

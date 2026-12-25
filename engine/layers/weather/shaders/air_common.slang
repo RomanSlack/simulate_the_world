@@ -14,8 +14,8 @@ struct AirFrame
     float4 sky;      // rgb: pre-exposed sky irradiance on a level surface
     float4 fog;      // extinction (1/m), pool depth (m), patchiness, hill mist extinction (1/m)
     float4 haze;     // extinction (1/m), lid height over the valley floor (m), rain scale, rain threshold (tau)
-    float4 wind;     // carried east, north (m), shaft shear east, north (s-equivalent m per m fallen)
-    float4 phase[3]; // ECEF noise phase of the anchor for the three periods, w: period (m)
+    float4 wind;     // zw: shaft shear east, north (m per m fallen)
+    float4 phase[3]; // drifted ECEF noise phase of the anchor for the three periods, w: period (m)
     float4 band;     // lowest ground, highest rain base, unused, unused
 };
 
