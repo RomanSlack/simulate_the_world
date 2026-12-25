@@ -304,8 +304,10 @@ airport reports from 1997 to 2025, the optics AERONET NEON_ONAQ dust days
 
 Known limit: one phase function serves all heights. Inside the dust the error of single scattering is at most 5.3%; from
 above it, toward a low sun, the sky is 2.7 to 2.9 times too bright. Diffuse light under dust was not checked
-against a reference.
+against a reference. The first picture (vv014, 8 km) has grey-blue haze and 43% of the clear light on the ground, where a
+rough estimate gives 60%: compare with libRadtran before showing it.
 
 `motes` is a lattice of cottonwood fluff carried by the air within 28 m, drawn by `apps/stw/src/motes.rs` only with
-`STW_MOTES=<tufts per m3>`. Its sizes are estimates. It ignores shade and has no habitat yet, so it stays off by default.
+`STW_MOTES=<tufts per m3>`. Its sizes are estimates, and in the first
+pictures the eye does not find it. It ignores shade and has no habitat yet, so it stays off by default.
 Pollen grains are left out: one shows within 1 m, before deep shade only.
