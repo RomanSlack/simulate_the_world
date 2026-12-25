@@ -138,6 +138,7 @@ RfPalette rf_palette(uint lith)
 struct RfView
 {
     float3 n, st, vt, fall;      // surface normal; sun and eye along the surface; the fall line
+    float busy;                  // 0.18 on a quiet slab, 1 in broken rock
     float sn, vn, fp;            // sun and eye against the normal; footprint (m)
     float3 warp8, warp2, warp05; // 8, 2 and 0.5 m displacement noises
     float n2, n05;
@@ -156,6 +157,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float S = L.size, fp = x.fp;
     float3 n = x.n;
     float w = qz_w(S, fp);
+    // quiet slabs: between the great fissures most of the face is one clean surface
+    float busy = l == 5u ? 1.0 : (l < 2u ? x.busy : (l == 2u ? 0.45 + 0.55 * x.busy : 1.0));
+    L.step *= busy; L.open *= busy; L.tilt *= busy; L.face *= busy; L.tone *= busy;
     float mean_sh = min(0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S); // the steps' mean shadow
     if (w <= 0.0)
     {
@@ -193,8 +197,8 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     // the joint between this block and the next
     float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * st_.shatter;
     // the great joints open where they run down the fall line, and stay shut across it
-    if (l == 0u || l == 5u)
-        open *= 0.15 + 0.85 * smoothstep(0.35, 0.8, 1.0 - abs(dot(c.dir, x.fall)));
+    float down = l == 0u || l == 5u ? smoothstep(0.35, 0.8, 1.0 - abs(dot(c.dir, x.fall))) : 1.0;
+    open *= 0.10 + 0.90 * down;
     // it pinches and swells along its length
     open *= saturate(0.62 + (l < 2u || l == 5u ? 1.5 * x.n2 + 1.1 * x.n05 : 2.2 * x.n05));
     float wc = L.open * open;
@@ -203,7 +207,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     st_.edge_wet = max(st_.edge_wet, w * open * exp(-c.d / (0.12 * S)));
     st_.tone *= lerp(0.93, (1.0 - 0.86 * cov) * (1.0 - ao) , w);
     // the step to the next block: its shadow on this one, and the rounded or riser edge
-    float dh = c.dh * L.step;
+    float dh = c.dh * L.step * (0.15 + 0.85 * down);
     float run = dot(c.dir, x.st);
     float len = dh > 0.0 && run > 0.0 ? min(dh * run / max(x.sn, 0.05), 0.45 * S) : 0.0;
     float sh = saturate((len - c.d) / fp + 0.5) * saturate(len / fp);
@@ -230,6 +234,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
     float sn = dot(i.sun, n);
     float3 st = i.sun - sn * n;
     // shared noises: 32 m stains, 8 m, 2 m, 0.5 m; the last two only where they resolve
+    float4 n128 = gnoise3(i.q, 15u, qz_seed(QZ_SLOT_RELIEF));
     float4 n32 = gnoise3(i.q, 13u, qz_seed(QZ_SLOT_CRMASK));
     float4 n8 = gnoise3(i.q, 11u, qz_seed(QZ_SLOT_WARP));
     float w2 = qz_w(2.0, fp), w05 = qz_w(0.5, fp);
@@ -247,11 +252,12 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
     float3 fall = i.up - n * dot(i.up, n);
     x.fall = fall / max(length(fall), 0.05);
     x.n = n; x.st = st; x.vt = vt; x.sn = sn; x.vn = vn; x.fp = fp;
+    x.busy = 0.18 + 0.82 * smoothstep(0.02, 0.38, n128.x + 0.35 * n32.x);
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = 1.0;
-    s.iron = 0.50 * n32.x + 0.32 * n8.x;
-    { RfLevel L = { 32.0, 4.0, 2.2, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
+    s.iron = 0.40 * n128.x + 0.34 * n32.x + 0.14 * n8.x;
+    { RfLevel L = { 32.0, 5.0, 3.0, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
     { RfLevel L = { 16.0, 2.2, 1.15, 0.10, 0.38, 0.12 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
     { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
     { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.34, 0.16 }; rf_level(2u, L, qj, N, pal, x, s); }
