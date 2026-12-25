@@ -5,7 +5,7 @@ set -uo pipefail
 D=$PWD/layers/terrain/src/landforms T=/root/l6/port-soil
 mkdir -p "$T"
 {
-  echo "#![allow(dead_code)]"
+  echo "// written by landforms_check.sh"
   echo "#[path = \"$D\"] pub mod landforms {"
   echo "  #[path = \"$D/site.rs\"] #[allow(clippy::precedence)] pub mod site;"
   gens=$(grep -lE '^pub fn raw\(s: &Site, _?seed: \[u32; 4\]\) -> f32' "$D"/*.rs | xargs grep -lE '^pub fn weight\(s: &Site\) -> f32' | xargs -n1 basename -s .rs)

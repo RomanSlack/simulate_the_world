@@ -11,6 +11,7 @@ pub mod crests;
 pub mod debrisflows;
 pub mod deltas;
 pub mod dunes;
+pub mod falling;
 pub mod fans;
 pub mod fields;
 pub mod flatirons;
@@ -108,6 +109,7 @@ pub const WAITING: &[Generator] = &[
 
 /// Raw height of the blend and the share of the ground that has a landform, 0 to 1.
 /// Weights that sum to more than 1 are scaled back to 1; what is left keeps the plain noise.
+/// Along channels the height is bent so that no landform dams the water ([`falling`]).
 pub fn blend(gens: &[&Generator], s: &Site, seed: [u32; 4]) -> (f32, f32) {
     let (mut h, mut sum) = (0.0, 0.0);
     for g in gens {
@@ -117,7 +119,7 @@ pub fn blend(gens: &[&Generator], s: &Site, seed: [u32; 4]) -> (f32, f32) {
             sum += w;
         }
     }
-    (h / sum.max(1.0) * s.face_fade(), sum.min(1.0))
+    (falling::keep_falling(h / sum.max(1.0), s) * s.face_fade(), sum.min(1.0))
 }
 
 /// Square of pages to write: `n` x `n` level-19 pages from page (`pi`, `pj`) of `face`.
@@ -171,21 +173,23 @@ const RIM: usize = 2;
 /// Subtracts the smooth surface (a quadratic B-spline) that has the same mean as `h` over every
 /// level-18 cell. A correction inside each cell alone, zero on its edges, draws a quilt of 32 m pillows
 /// (form-benches). The fit takes a fixed number of steps (Richardson with Chebyshev weights: the spline's
-/// means have factors between 1/9 and 1, so 8 steps leave under 1%), so a cell depends on 8 around it.
+/// means have factors between 1/9 and 1, so 12 steps leave 0.05%), so a cell depends on 12 around it.
 fn take_means_out(h: &mut [f32], cells: usize) {
     use rayon::prelude::*;
-    const STEPS: usize = 8;
+    const STEPS: usize = 12;
     let side = cells * SUB;
     let mean: Vec<f32> = (0..cells * cells).into_par_iter().map(|c| {
         let row = |y: usize| (c / cells * SUB + y) * side + c % cells * SUB;
         (0..SUB).flat_map(|y| h[row(y)..row(y) + SUB].iter()).sum::<f32>() / (SUB * SUB) as f32
     }).collect();
-    let rim = |c: usize| [c % cells, c / cells].iter().any(|&x| x < RIM || x >= cells - RIM);
+    // The outermost coefficients stay 0, so nothing changes on the region's edge. The next ones are free although
+    // their cells hold no relief: else the first cell with relief leaves a sixth of its mean there.
+    let edge = |c: usize| [c % cells, c / cells].iter().any(|&x| x == 0 || x == cells - 1);
     let mut k = vec![0.0; cells * cells];
     for step in 0..STEPS {
         let weight = 9.0 / (5.0 + 4.0 * (std::f32::consts::PI * (step as f32 + 0.5) / STEPS as f32).cos());
         let old = k.clone();
-        for c in (0..cells * cells).filter(|&c| !rim(c)) {
+        for c in (0..cells * cells).filter(|&c| !edge(c)) {
             // mean of the spline over the cell: 1/6, 2/3, 1/6 along each side
             let line = |c: usize| (old[c - 1] + 4.0 * old[c] + old[c + 1]) / 6.0;
             k[c] += weight * (mean[c] - (line(c - cells) + 4.0 * line(c) + line(c + cells)) / 6.0);
@@ -197,11 +201,14 @@ fn take_means_out(h: &mut [f32], cells: usize) {
             [0.5 * (1.0 - t) * (1.0 - t), 0.5 + t * (1.0 - t), 0.5 * t * t]
         };
         let (cy, wy) = (y / SUB, w(y));
-        if cy == 0 || cy == cells - 1 { return; }
         for (x, h) in h.iter_mut().enumerate() {
             let (cx, wx) = (x / SUB, w(x));
-            if cx == 0 || cx == cells - 1 { continue; }
-            for b in 0..3 { for a in 0..3 { *h -= wy[b] * wx[a] * k[(cy + b - 1) * cells + cx + a - 1]; } }
+            for (b, wy) in wy.iter().enumerate() {
+                for (a, wx) in wx.iter().enumerate() {
+                    let (i, j) = ((cx + a).wrapping_sub(1), (cy + b).wrapping_sub(1));
+                    if i < cells && j < cells { *h -= wy * wx * k[j * cells + i]; }
+                }
+            }
         }
     });
 }
@@ -212,16 +219,19 @@ fn half(a: &[f32], side: usize) -> Vec<f32> {
     (0..k * k).map(|c| c % k * 2 + c / k * 2 * side).map(|o| (a[o] + a[o + 1] + a[o + side] + a[o + side + 1]) / 4.0).collect()
 }
 
+/// A level and its pages: directory entry and samples.
+pub type Level = (u8, Vec<(PageDir, Vec<u16>)>);
+
 /// All pages of a region, finest level last. Without generators they hold the surface the engine
 /// draws there today: the measured page and its noise octaves. Refuses ground that has finer measured
 /// pages, unless `hide_survey` asks for the comparison of generated with measured ground.
-pub fn pages(t: &Terrain, r: Region, places: &Places, gens: &[&Generator], seed: [u32; 4], hide_survey: bool) -> Result<Vec<(u8, Vec<(PageDir, Vec<u16>)>)>, String> {
+pub fn pages(t: &Terrain, r: Region, places: &Places, gens: &[&Generator], seed: [u32; 4], hide_survey: bool) -> Result<Vec<Level>, String> {
     use rayon::prelude::*;
     let sh = 32 - u32::from(BASE);
     for pj in r.pj..r.pj + r.n {
         for pi in r.pi..r.pi + r.n {
             let at = |p: u32| u64::from(p * PAGE_CELLS) << sh;
-            let measured = (0..4u64).any(|q| t.store.levels.get(&(BASE + 1)).is_some() && {
+            let measured = (0..4u64).any(|q| {
                 let half = u64::from(PAGE_CELLS / 2) << sh;
                 t.store.deepest(r.face, at(pi) + (q & 1) * half, at(pj) + (q >> 1) * half, BASE + 1).is_some_and(|k| k.level > BASE)
             });
