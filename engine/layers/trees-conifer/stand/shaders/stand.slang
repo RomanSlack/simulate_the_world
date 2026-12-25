@@ -305,7 +305,7 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     float cell = F.crowns.x;
     int sh = int(F.crowns.y);
     float an = max(dot(axis, n), 0.2);
-    float hmax = (form.z + form.y) * 1.14;
+    float hmax = (form.z + form.y) * 1.25;
     float z0 = max(dot(t0, n) / an, 0.0);
     float dz = max(dot(d, n) / an, 0.02);
     float3 g = d - axis * (dot(d, n) / an);
@@ -328,7 +328,7 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     int mo = mt == m1 ? m2 : m1;
     float nt = abs(n[mt]) > 1e-3 ? n[mt] : 1e-3;
     int ns = min(int(ceil(s_end * gm / cell)) + 2, 12);
-    float rmax = form.x * CONE_R * 1.14 * 1.17;
+    float rmax = form.x * CONE_R * 1.25 * 1.17;
     float3 lat = cross(n, g);
     lat = lat / max(length(lat), 1e-4);
     float lat_max = rmax + 0.5 * cell * (abs(lat.x) + abs(lat.y) + abs(lat.z));
@@ -371,7 +371,7 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
             float3 near_q = Oqh + dh * scq;
             if (exists && dot(near_q, near_q) < rmax * rmax)
             {
-                float sz = sqrt(0.7 + 0.6 * float((h.y >> 8u) & 65535u) / 65536.0);
+                float sz = 0.45 + 0.8 * float((h.y >> 8u) & 65535u) / 65536.0;
                 float H = (form.z + form.y) * sz;
                 bool cone = float(h.y & 255u) >= dec * 256.0;
                 float hb = max(form.z - form.y, 0.0) * sz * (cone ? CONE_BASE : 1.0);
@@ -727,6 +727,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         }
                     }
                     float tshift = -F.topo.x * ins + conc;
+                    if (on_rock && foot < 3.5)
+                    {
+                        // Cracks and ledge feet: on the rock faces the 2013 lidar's crowns stand 3.6 times
+                        // denser in the 7 m hollows than on the ribs (README, 0029).
+                        int s7 = int(clamp(7.0 / foot, 2.0, 32.0));
+                        float3 r7 = 0.25 * (rel_at(px + int2(s7, 0), size) + rel_at(px - int2(s7, 0), size) + rel_at(px + int2(0, s7), size) + rel_at(px - int2(0, s7), size));
+                        if (length(r7 - p) < 20.0)
+                            tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0);
+                    }
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
                     // the slope fade only where geology.rock has no data (outside its box)
                     float rock = rock_field ? 1.0 : 1.0 - smoothstep(F.topo.z, F.topo.w, slope_deg);
@@ -995,8 +1004,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             gk = target / max(dot(base, Y), 1e-6);
                             lp = base * clamp(gk, 0.25, 1.2);
                             // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
-                            a_exp = 1.0 - (lit * ds + fr.dg * (1.0 - ds));
-                            lp_rock = fill_g;
+                            a_exp = 1.0 - (lit * ds + lerp(1.0, fr.dg, occ) * (1.0 - ds));
+                            lp_rock = occ * fill_g;
                             dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
