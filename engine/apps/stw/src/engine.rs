@@ -300,9 +300,10 @@ fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<st
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
 pub const SNOW_FIELD_MAX_MINUTES: i64 = 12 * 60;
-/// June to August: no snow map is needed, slides left in shaded clefts are drawn (ADR 0176).
+/// June to August with `STW_SNOW_SUMMER=1`: no snow map is needed, slides left in shaded clefts
+/// are drawn (ADR 0176). Off until all summer views and the cost are checked.
 pub fn summer(utc: (i32, u32, u32)) -> bool {
-    (152..=243).contains(&(day_of_year(utc.0, utc.1, utc.2) as i32))
+    std::env::var("STW_SNOW_SUMMER").as_deref() == Ok("1") && (152..=243).contains(&(day_of_year(utc.0, utc.1, utc.2) as i32))
 }
 
 /// Budget lines (GPU ms) shown next to each timing group, with their source.
@@ -1186,7 +1187,7 @@ impl Engine {
         }
         let snow = match d.snow {
             Some(utc) => {
-                let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES).or_else(|e| if summer((utc.0, utc.1, utc.2)) { Ok((SnowField::bare(utc), 0)) } else { Err(e) })?;
+                let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES).or_else(|e| if summer((utc.0, utc.1, utc.2)) {  eprintln!("stw: {e}: summer patches only"); Ok((SnowField::bare(utc), 0))  } else { Err(e) })?;
                 eprintln!("stw: snow field {} ({off:+} min from the world date)", field.key);
                 let s = SnowIce::new(gpu, &mut graph, w, h, field, grass.is_some());
                 let t = terrain.clone();
