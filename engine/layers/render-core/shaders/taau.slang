@@ -37,7 +37,8 @@ struct TaaParams
     float4x4 vp_prev;     // last frame's unjittered view-projection
     float4 delta;         // xyz: camera position this frame minus last frame (m), w: weight at speed
     float4 params;        // x: blend weight of the current frame, y: 1 resets the history, zw: size
-    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight, w: exposure now / last frame
+    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight, w: pre-exposure now / last frame
+    float4 rest;          // x: clip half-width near rest, in sigma of the history's own spread (0: off), y: speed (px/frame) where rest ends
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<TaaParams> tp;
@@ -149,15 +150,33 @@ float4 taa_fs(VsOut i) : SV_Target0
     float3 mean = m1 / 9.0;
     float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, float3(0.0, 0.0, 0.0)));
     float3 hy = rgb_to_ycocg(hist.rgb / (1.0 + dot(hist.rgb, float3(0.2126, 0.7152, 0.0722))));
-    float3 bmin = mean - tp.tune.x * sigma;
-    float3 bmax = mean + tp.tune.x * sigma;
+    float speed = length(motion_ndc * size * 0.5);
+    float still = 1.0 - saturate(speed / max(tp.rest.y, 1e-6));
+    float3 box = tp.tune.x * sigma;
+    if (still * tp.rest.x > 0.0)
+    {
+        // A blade thinner than a pixel is missed by most frames' 3 x 3, whose narrow box then
+        // clips it out of the history. Near rest the box also holds the history's own spread:
+        // detail the history already has stays while the means agree, and a real change of
+        // shading moves the mean out of that spread and still clips.
+        float3 h1 = hy, h2 = hy * hy;
+        for (int k = 0; k < 4; k++)
+        {
+            float2 o = float2((k & 1) != 0 ? 1.0 : -1.0, (k & 2) != 0 ? 1.0 : -1.0);
+            float3 h = taa_hist.SampleLevel(taa_lin, uv + o / size, 0).rgb * tp.tune.w;
+            h = rgb_to_ycocg(h / (1.0 + dot(h, float3(0.2126, 0.7152, 0.0722))));
+            h1 += h;
+            h2 += h * h;
+        }
+        h1 /= 5.0;
+        box = max(box, still * tp.rest.x * sqrt(max(h2 / 5.0 - h1 * h1, float3(0.0, 0.0, 0.0))));
+    }
     float3 r = hy - mean;
-    float3 ext = max(abs(r) / max(bmax - mean, float3(1e-6, 1e-6, 1e-6)), float3(1.0, 1.0, 1.0));
+    float3 ext = max(abs(r) / max(box, float3(1e-6, 1e-6, 1e-6)), float3(1.0, 1.0, 1.0));
     float s = max(ext.x, max(ext.y, ext.z));
     hy = mean + r / s;
     float3 hrgb = ycocg_to_rgb(hy);
     hrgb = hrgb / max(1.0 - dot(hrgb, float3(0.2126, 0.7152, 0.0722)), 1e-4); // undo the luma weight
-    float speed = length(motion_ndc * size * 0.5);
     float a = lerp(tp.params.x, tp.delta.w, saturate(speed / tp.tune.y));
     float wc = a / (1.0 + dot(cur.rgb, float3(0.2126, 0.7152, 0.0722)));
     float wh = (1.0 - a) / (1.0 + dot(hrgb, float3(0.2126, 0.7152, 0.0722)));

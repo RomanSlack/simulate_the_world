@@ -36,9 +36,15 @@ pub struct TaauParams {
     /// x: blend weight of the current frame, y: 1 resets the history, zw: size.
     pub params: [f32; 4],
     /// x: clip box half-width (sigma), y: screen speed (px/frame) reaching the w weight,
-    /// w: this frame's pre-exposure over last frame's (1 when it does not change).
+    /// w: `pre_exposure` of this frame over the last one's (the history is stored exposed).
     pub tune: [f32; 4],
+    /// x: clip half-width near rest, in sigma of the history's own spread (0: off), y: screen
+    /// speed (px/frame) where rest ends.
+    pub rest: [f32; 4],
 }
+
+/// `rest` as measured in `tests/taau.rs`: thin things keep their light and sharpness when still.
+pub const REST: [f32; 2] = [3.0, 0.5];
 
 /// Halton(2, 3) point `i` (from 1) as a sub-pixel offset (pixels, -0.5..0.5).
 pub fn halton_jitter(i: u64) -> (f64, f64) {
