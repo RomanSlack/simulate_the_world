@@ -6,12 +6,12 @@ Feet are the source's; 1 ft = 0.3048 m. The Gardison is the "Madison limestone" 
 
 ## Where they are
 
-- **Not on Grandeur Peak or Mount Aire.** At those two summits Bryant's 1:100,000 map gives Thaynes Limestone and Nugget Sandstone [7]. The quadrangle map has a separate Triassic to Permian sequence there [2].
+- **Not on Grandeur Peak or Mount Aire.** At those two summits (coordinates from memory) Bryant's 1:100,000 map gives Thaynes Limestone and Nugget Sandstone [7]. The quadrangle map also has Triassic to Permian rocks around Grandeur Peak [2].
 - **Neffs Canyon** (M, map read [2]): Gardison and Deseret on both sides of the creek. Maxfield is a sliver of 0 to 20 m on the south side, cut out by an unconformity.
 - **Upper Big Cottonwood** (M [1], [7]): Reed and Benson Ridge, Days Fork, Silver Fork, Honeycomb, Solitude, Devils Castle, and the canyon sides near the Maxfield mine. The largest outcrop by far.
 - **Mill Creek**: the road guide shows Mississippian rocks only on the south ridge skyline [3].
 - **Map symbols**: Md, Mg, Cm (Sugar House quadrangle [2]); undivided on the Cottonwood map [1].
-- **State map (SGMC, 1:500,000)**: it does separate them, as "Great Blue Ls, Humbug Formation, and Deseret Limestone", "Gardison and Lodgepole Limestones" and "Bloomington Formation, Maxfield Limestone, and Ophir Formations" [7]. The engine folds the first two into `carbonate`. Its lines are coarse: it puts one Kessler Peak point in Deseret where the 1:100,000 map has Maxfield, and part of the canyon floor in glacial deposits.
+- **State map (SGMC, 1:500,000)**: it does separate them, as "Great Blue Ls, Humbug Formation, and Deseret Limestone", "Gardison and Lodgepole Limestones" and "Bloomington Formation, Maxfield Limestone, and Ophir Formations" [7]. By `ROCKTYPE` in `build_rock.py` the first two become `carbonate` (read, not run); the third is part shale and was not checked. Its lines are coarse: it puts one Kessler Peak point in Deseret where the 1:100,000 map has Maxfield, and part of the canyon floor in glacial deposits.
 
 ## Table
 
@@ -32,7 +32,7 @@ Feet are the source's; 1 ft = 0.3048 m. The Gardison is the "Madison limestone" 
 | Fresh colour | medium dark grey, M [4] | very dark to nearly black at the base, blue-grey, M [1] | medium grey to almost black; white band, M [1] |
 | Weathered colour | medium grey, one unit light grey, M [4]; crinoidal bed very pale smoky grey, top light blue-grey, M [1] | medium bluish grey, M [4] | light bluish grey with pale yellowish brown mottles, M [4]; white band yellow to bluish white, M [1] |
 | Weathered face, linear Rec.709, column mean with chert and mottles (D) | 0.248 / 0.247 / 0.234 | 0.185 / 0.190 / 0.184 | 0.221 / 0.209 / 0.187 |
-| Same with stain, streaks and lichen, `Formation::mean_rgb` (D, shares E) | about 0.23 / 0.23 / 0.21 | 0.184 / 0.182 / 0.170 | 0.213 / 0.198 / 0.172 |
+| Same with stain, streaks and lichen, `Formation::mean_rgb` (D, shares E) | 0.234 / 0.227 / 0.209 | 0.184 / 0.182 / 0.170 | 0.213 / 0.198 / 0.172 |
 
 For all three:
 
@@ -75,7 +75,7 @@ At 500 m a person sees parallel ledges, pale and dark bands (the white Maxfield 
 - Maxfield: 165 ft east of the Pittsburg mine and 280 west of the Sampson shaft (the source's total says 270, its beds add to 280), plus the upper member at its greatest thickness, 100.
 - The Fitchville Formation (150 to 200 ft, pale dolomite [2]) lies between Maxfield and Gardison and is not in the form.
 
-Tests (7, plain `rustc`, pod 3): thickness, tiling, same bed from any height in it, bed percentiles over 1,000 seeds within 10% of the rows, Gardison beds mostly under a foot, chert size and share, and near mean against far mean within 3% for every member and column. The percentile and colour tests both failed on my first guesses for the rows, by up to 26% and 5%, and pass with the values above.
+Tests (7, plain `rustc`, pod 3): thickness, tiling, same bed from any height in it, bed percentiles over 1,000 seeds within 10% of the rows, Gardison beds mostly under a foot, chert size and share, and near mean against far mean within 3% for every member and column. The percentile and colour tests both failed on my first guesses for the rows (0.24 against 0.30 m, and 5% in blue). The rows were then set from the column, so these two tests hold rows and column together; they do not check either against nature.
 
 ## Wiring
 
@@ -100,7 +100,7 @@ limestones::COLUMNS            // same order, for bed_at, face_rgb, column_rgb
 2. McKean, *Geologic map of the Sugar House quadrangle*, Utah Geological Survey Map 285DM. https://ugspub.nr.utah.gov/publications/maps/m-285/m-285.pdf
 3. Utah Geological Survey Public Information 87. https://ugspub.nr.utah.gov/publications/public_information/pi-87.pdf
 4. Granger 1953, *Stratigraphy of the Wasatch Range near Salt Lake City*, USGS Circular 296. https://pubs.usgs.gov/circ/1953/0296/report.pdf
-5. Morris and Lovering 1961, *Stratigraphy of the East Tintic Mountains*, USGS Professional Paper 361, pages 89 to 97 (type section of the Gardison, 100 km south). https://pubs.usgs.gov/pp/0361/report.pdf
+5. Morris and Lovering 1961, *Stratigraphy of the East Tintic Mountains*, USGS Professional Paper 361, pages 89 to 97 (type section of the Gardison, about 90 km south). https://pubs.usgs.gov/pp/0361/report.pdf
 6. Orem quadrangle, USGS GQ-241. https://pubs.usgs.gov/gq/0241/report.pdf
 7. Bryant 1990 (1:100,000) and the State Geologic Map Compilation (Horton and others 2017), read point by point through https://macrostrat.org/api/v2/geologic_units/map
 8. Thesis chapter reproducing the literature survey of Bai and Pollard 2000 (its figure 5). https://upcommons.upc.edu/server/api/core/bitstreams/81609cf0-bf91-49fd-a038-f44522ef45a9/content ; Ruf and others 1998 give 0.8 to 1.5 for the inverse. https://personal.ems.psu.edu/~jte2/references/link120.pdf
