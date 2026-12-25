@@ -214,7 +214,8 @@ struct Case {
 #[test]
 fn gpu_matches_cpu() {
     if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
-        eprintln!("STW_SKIP_GPU=1: GPU parity test skipped");
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (gpu_matches_cpu)\n");
         return;
     }
     let mut rng = crowns::Rng(5);
@@ -304,6 +305,11 @@ fn run_probe(gpu: &stw_render_core::GpuContext, entry: &str, cases: &[Case], gro
 #[test]
 #[ignore]
 fn gpu_cost() {
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (gpu_cost)\n");
+        return;
+    }
     let gpu = stw_render_core::GpuContext::headless().expect("gpu");
     let mut rng = crowns::Rng(8);
     let mut u = |a: f32, b: f32| a + (b - a) * rng.f() as f32;

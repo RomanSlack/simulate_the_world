@@ -149,7 +149,8 @@ fn depth_sums_to_canopy() {
 #[test]
 fn gpu_matches_cpu_twin() {
     if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
-        eprintln!("skipped: STW_SKIP_GPU=1");
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (gpu_matches_cpu_twin)\n");
         return;
     }
     let gpu = stw_render_core::GpuContext::headless().expect("gpu");

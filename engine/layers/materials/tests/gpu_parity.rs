@@ -5,8 +5,22 @@ use stw_materials::{Material, Materials};
 use stw_procgen_core::noise3::LatticePoint3;
 use stw_render_core::GpuContext;
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 #[test]
 fn gpu_matches_cpu_twin() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = GpuContext::headless().expect("gpu");
     let m = Material::talus_regolith();
     // camera near the Dive's summit (ECEF metres), points within 50 m, footprints 0.5 mm to 2 m
