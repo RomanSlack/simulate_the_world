@@ -413,6 +413,12 @@ at vv014 the four boxes are even (15.1 against 15.3 levels off the photo). Known
 than the base, 6 % of pixels redder than green against 1 % (photo 0). It is there with the cover off too, so it comes from
 the colour conversion or `rock_unmix`; which one is not separated yet.
 
+**Window swap measured (2026-12-25, lane fu-brush).** Twelve swaps on the real pages (Olympus, Big Cottonwood, Alta, four
+directions each), share of cells whose wetness jumps by over 0.1. All ground: up to 1.636 % (Olympus, window moving south),
+over the 0.5 % first set as the limit. Weighted by the hillside mask, as the cover is: up to 0.050 %, and 0.022 % within
+3 km of the camera. The other channels move by at most 1 of 255. The noise of the wetness is left out and no swap has been
+watched in motion. The dry side now faces south (it was 217 degrees; measured 173 and 188), not rendered.
+
 ### 2026-12-24, terrain-0038, measured land around the Dive (orbit lane)
 
 Cause of the smear and of the flat blue square over Colorado: missing data, not shading. Outside

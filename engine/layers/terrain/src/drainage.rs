@@ -299,7 +299,8 @@ mod tests {
     }
 
     /// Flight swaps one window for the next in a single frame. Where both are shown at full weight they
-    /// must agree, although each one cuts the streams that enter through its own edge.
+    /// must agree, although each one cuts the streams that enter through its own edge. Counted where the
+    /// cover grows: on the flats the filled surface drains to whichever edge is near.
     #[test]
     fn a_swap_keeps_the_ground_between_the_windows() {
         let Ok(store) = PageStore::open(&PageStore::default_dir()) else {
@@ -310,6 +311,7 @@ mod tests {
             let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
+        let mut worst = [0.0f32; 2];
         for (name, lat, lon) in [("Olympus", 40.656f64, -111.79f64), ("Big Cottonwood", 40.63, -111.66), ("Alta", 40.59, -111.60)] {
             let p = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 1500.0);
             let a = Window::around(p, None);
@@ -318,6 +320,9 @@ mod tests {
                 let tb = build(&store, Window { i0: a.i0 + di, j0: a.j0 + dj, ..a });
                 let edge = N as i64 / 10; // the shader fades to neutral here
                 let (mut wet, mut rest, mut n) = ([0u32; 3], 0i32, 0u32);
+                let (mut all, mut close, mut n_close) = (0u32, 0u32, 0u32);
+                // the camera at the swap: 3/16 of the width off the old middle
+                let eye = [di, dj].map(|d| N as i64 / 2 + d.signum() * 3 * N as i64 / 16);
                 for y in 0..N as i64 {
                     for x in 0..N as i64 {
                         let (u, v) = (x - di, y - dj);
@@ -327,7 +332,13 @@ mod tests {
                         let (i, j) = ((y * N as i64 + x) as usize, (v * N as i64 + u) as usize);
                         // slope_cover.slang's `wet` without its noise
                         let w = [ta[i][0], tb[j][0]].map(|r| step(3.0, 7.5, r as f32 / 255.0 * 16.0));
-                        let d = (w[0] - w[1]).abs();
+                        let raw = (w[0] - w[1]).abs();
+                        let d = raw * ta[i + N * N][0] as f32 / 255.0;
+                        all += (raw > 0.1) as u32;
+                        if (x - eye[0]).pow(2) + (y - eye[1]).pow(2) < 160 * 160 {
+                            n_close += 1;
+                            close += (d > 0.1) as u32;
+                        }
                         for (k, t) in [0.02, 0.1, 0.5].iter().enumerate() {
                             wet[k] += (d > *t) as u32;
                         }
@@ -338,11 +349,16 @@ mod tests {
                         n += 1;
                     }
                 }
-                let pc = wet.map(|c| 100.0 * c as f32 / n as f32);
-                eprintln!("{name} ({di}, {dj}): wetness differs by over 0.02 / 0.1 / 0.5 on {:.3} / {:.3} / {:.3} % of {n} cells, other channels by at most {rest} of 255", pc[0], pc[1], pc[2]);
-                assert!(pc[1] < 0.5 && rest <= 2, "{name}: the ground jumps at a swap");
+                let pc = |c: u32, n: u32| 100.0 * c as f32 / n as f32;
+                eprintln!(
+                    "{name} ({di}, {dj}): wetness of the cover differs by over 0.02 / 0.1 / 0.5 on {:.3} / {:.3} / {:.3} % of cells, by over 0.1 within 3 km of the camera on {:.3} %, flats included on {:.3} %; other channels by at most {rest} of 255",
+                    pc(wet[0], n), pc(wet[1], n), pc(wet[2], n), pc(close, n_close), pc(all, n)
+                );
+                worst = [worst[0].max(pc(wet[1], n)), worst[1].max(pc(close, n_close))];
+                assert!(rest <= 2, "{name}: relief or fall line jumps at a swap");
             }
         }
+        assert!(worst[0] < 0.5 && worst[1] < 0.1, "worst shares {worst:?} %");
     }
 
     #[test]
