@@ -35,27 +35,31 @@ A fall is a run steeper than 0.55 that loses 0.8 m or more: the rule of `water-r
 
 ## Generator
 Every 16 steps of the river product (about 40 m) hold three falls. A stick broken at two random places gives their
-heights, the sum is exact, so the line meets the product's again. Between falls the water keeps the rest of the slope:
-it can never rise. Share of the height: 0.38 x smooth(0.17, 0.36, slope). On gentler creeks the falls get fewer, not
-lower (the parts of the stick are raised to a power). form-creeks then shapes bed and banks around the new line, with a
-bed slope of 0.12 for its small steps: beyond 0.15 its own steps would grow with the slope and give 5.9 and 9.8 falls
-per 96 m where the lidar has 2 and 4.
+heights, the sum is exact, so the line meets the product's again at the end of the group. Between falls the water keeps
+the rest of the line's own height: it cannot rise. Share of the height: 0.38 x smooth(0.17, 0.36, slope of the group). On
+gentler creeks the falls get fewer, not lower (the parts of the stick are raised to a power). form-creeks then shapes bed
+and banks around the new line, with a bed slope of 0.12 for its small steps: beyond 0.15 its own steps would grow with
+the slope and give 5.9 and 9.8 falls per 96 m where the lidar has 2 and 4.
+
+The caller passes, beside form-creeks' `Channel`, the line in `Groups`: height lost and length of the group before, here
+and after, and the height lost since the start of this one. `falls_picture.py` (`groups`) computes them in five lines.
 
 Estimates: pool radius 0.5 h^0.9 (a line through the two ends of the field range, half of the one measured pair),
 depth at most half the radius, every second pool filled; walls follow the line for 8 m; sill 1 m wider on each side.
 
 ## Against the test squares (margins set before the first run)
-41 numbers, 35 inside. Misses: share at slope 0.26 0.170 (0.170 to 0.390), 32 m octave there 0.242 (0.270 to 0.400),
-upper quartile of the drops 0.297 (0.300 to 0.460); at slope 0.38 the two finest octaves 0.114 and 0.193 (0.120 to 0.130,
-0.200 to 0.230); 0.85 falls per 96 m at slope 0.17 (at most 0.5), all of them small steps of form-creeks. Only 11 test
-windows are this steep, so their quartiles are weak evidence.
+41 numbers, 35 inside. Misses: at slope 0.26 the octave of 16 to 32 m 0.265 (0.270 to 0.400) and the upper quartile of the
+drops 0.298 (0.300 to 0.460); at slope 0.38 three octaves 0.114, 0.194, 0.321 (0.120 to 0.130, 0.200 to 0.230, 0.260 to 0.310);
+0.85 falls per 96 m at slope 0.17 (at most 0.5), all of them small steps of form-creeks. Only 11 test windows are this
+steep, so their quartiles are weak evidence. They were looked at after each change of the method (about eight times); the
+constants were fitted on the fit squares only.
 
 ## On the real creeks outside the lidar
-50 chains of the river product with 31 km steeper than 0.17 (sampled every 0.25 m, trough 4 m deep, ran on pod 4). The
-product gives one slope per reach while its line has flat segments (grade over slope 0 to 2.8 there), so with the
-product's own `slope` the water rises at 17% of the places with form-creeks alone and 11% with falls, up to 9 cm per
-0.25 m. With the line smoothed along the chain (Gaussian, 8 m) and `slope` = the grade of that smoothed line it rises at
-0.03% and 0.4%: single millimetres where the slope changes fast, up to 15 cm where `cyc` itself jumps between segments.
+50 chains of the river product, sampled every 0.25 m, trough 4 m deep (ran on pod 4). The product gives one slope per reach
+while its line has flat segments (grade over slope 0 to 2.8 there), so with the product's own `slope` the water of form-creeks
+alone rises at 17% of the steep places, up to 9 cm per 0.25 m. With the line smoothed along the chain (Gaussian, 8 m), `slope`
+the grade of that line and `cyc` summed without jumps, over 29 km steeper than 0.17: form-creeks alone 0.02%, with falls
+nowhere (0 of 116,701 places).
 
 ## Not in a height page
 Potholes and the vertical or overhanging part of a lip: pages have 1.1 m cells. They need rock blocks (cliffs, boulders).
@@ -67,3 +71,5 @@ Falls in dry gullies are not made: only the river product gives a line.
 - A share that fades where the coarse trough is shallow: water could rise. Replaced by a line that never leaves the ground.
 - Walls that follow the line to the valley side: straight spokes in the hillshade. Now 8 m.
 - One constant instead of a wider sill: 0.5, 1.2, 1.8 m at 2, 3, 4 m from the line at the lip, lidar 0.24, 0.48, 0.86.
+- Fall heights from the slope at the asking place: one fall had several heights where the slope turns fast, water rose by up
+  to 13 cm per 0.25 m on real creeks. Replaced by one height per group, taken from the line (`Groups`).
