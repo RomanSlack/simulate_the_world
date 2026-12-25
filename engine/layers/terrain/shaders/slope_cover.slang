@@ -6,7 +6,7 @@
 //    here and nowhere else.
 // 2. slope_cover: the 30 m colour becomes living ground: green forbs, curing grass, low brush and
 //    bare soil, chosen by measured greenness, aspect, and noise averaged along the fall line, so
-//    chutes, rills and scars run downhill. Its mean luminance stays the measured one.
+//    chutes, rills and scars run downhill. Its mean stays the measured colour.
 // Planet-fixed: noise on the ECEF lattice (2^-8 m units), each octave gone before 2 px (ADR 0010).
 
 #include "procgen.slang"
@@ -105,6 +105,13 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     float brush = smoothstep(-0.55 * lost, 0.35 + 0.75 * lost, bz - 0.15);
     float sz = -0.60 * rill.x - 0.35 * chute.x + 0.45 * tuft.x + 0.30 * clump.x + 2.6 * (0.36 - moist) + 0.8 * (sn - 0.62);
     float soil = smoothstep(0.15 - 0.4 * lost, 1.0 + 0.8 * lost, sz);
+    // Closed cover (forest and brush measure dark, open grass and soil bright): no soil and no dry
+    // grass shows. The far stand reads its trees from this pixel's colour, a bright streak is a hole.
+    float3 Yw = float3(0.2126, 0.7152, 0.0722);
+    float closed = 1.0 - smoothstep(0.055, 0.090, dot(rho, Yw));
+    cured *= 1.0 - closed;
+    soil *= 1.0 - closed;
+    brush = lerp(brush, 1.0, closed);
 
     float3 forb = float3(0.080, 0.100, 0.036);
     float3 straw = float3(0.240, 0.182, 0.092);
@@ -120,19 +127,23 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     float soft = 0.03 + foot / 90.0;
     float3 vg = vein.yzw - n * dot(vein.yzw, n);
     stony *= 1.0 - smoothstep(0.20, 0.45, abs(dot(vg, down)) / max(length(vg), 1e-4)); // it runs down, not across
-    float stone = kl * stony * saturate((half_w + soft - abs(vein.x)) / (2.0 * soft)) * min(1.0, 0.09 / soft);
+    float stone = kl * stony * (1.0 - closed) * saturate((half_w + soft - abs(vein.x)) / (2.0 * soft)) * min(1.0, 0.09 / soft);
     c = lerp(c, float3(0.150, 0.133, 0.108) * (1.0 + 0.30 * tuft.x), stone);
     brush *= 1.0 - stone;
     // Relief of the plants: clumps and tussocks have a lit and a shaded side.
     float3 g = clump.yzw * (0.25 + 0.75 * brush) * 0.07 + tuft.yzw * 0.10 + rill.yzw * 0.05;
     c *= clamp(1.0 - dot(g - n * dot(g, n), sun), 0.45, 1.6);
 
-    // The measured luminance holds the mean: scale by it over the model's own mean cover.
-    float3 Yw = float3(0.2126, 0.7152, 0.0722);
-    float cu0 = 1.0 - smoothstep(0.22, 0.70, m0);
-    float so0 = 0.45 * smoothstep(-0.4, 1.4, 2.6 * (0.36 - m0) + 0.8 * (sn - 0.62));
-    float br0 = smoothstep(-0.9, 1.2, 3.2 * (m0 - 0.66) + 0.30);
-    float mean = dot(lerp(lerp(lerp(forb, straw, cu0), earth, so0), shrub, br0), Yw);
-    c *= clamp(pow(dot(rho, Yw) / mean, 0.75), 0.55, 1.7);
+    // The pattern is a ratio to the model's own mean, so the ground averages to the measured colour,
+    // hue included: what the coarser levels show. That mean, given the moisture of the 100 m
+    // surroundings, is a fit to the noise model above (layers/terrain/tools/slope_cover_mean.py).
+    float m1 = m0 + 0.16 * smoothstep(3.0, 7.5, area) - 0.13 * rib + 0.10 * patch.x;
+    float br0 = lerp(1.0 / (1.0 + exp(-4.955 * (m1 - 0.639))), 1.0, closed);
+    float so0 = (1.0 - closed) * 0.997 / (1.0 + exp(-3.526 * (0.126 - m1) - 1.315 * (sn - 0.62)));
+    float cu0 = (1.0 - closed) / (1.0 + exp(-11.336 * (0.485 - m1)));
+    float3 mean = lerp(lerp(lerp(forb, straw, cu0), earth, so0), shrub, br0);
+    // It fades to that mean as pixels outgrow the plants and streaks.
+    float amp = 1.0 - 0.85 * smoothstep(0.9, 3.0, foot);
+    c = rho * lerp(float3(1.0, 1.0, 1.0), clamp(c / mean, 0.35, 2.4), amp);
     return c;
 }
