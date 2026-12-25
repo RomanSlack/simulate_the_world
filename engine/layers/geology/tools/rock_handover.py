@@ -216,14 +216,14 @@ def light_case(job):
 
 def light(a):
     bad = []
-    offs = (0, 60, 90, 120)
+    offs = (0, 60, 90, 120, 180)
     jobs = [(f, l, el, o, 0 if a.means else 6, 64, 6000 if a.quick else 20000) for f in FACES for l in ((2,) if a.quick else (2, 5)) for el in SKY for o in offs
             if (l == 2 or f == "slab")]
     with mp.get_context("fork").Pool(a.jobs) as pool:
         res = pool.map(light_case, jobs, chunksize=1)
     if a.json:
         Path(a.json).write_text(json.dumps(res))
-    bins = [(-90, 0), (0, 8), (8, 16), (16, 30), (30, 50), (50, 91)]
+    bins = [(-90, -20), (-20, 0), (0, 8), (8, 16), (16, 30), (30, 50), (50, 91)]
     fps = [r[0] for r in res[0]["rows"]]
     names = ["reflectance", "sun share", "mean n.s / plane", "n.s x share / plane", "light / plane", "RADIANCE / plane"]
     for lith in sorted({r["lith"] for r in res}):
@@ -233,6 +233,8 @@ def light(a):
                 s = [r for r in res if r["lith"] == lith and lo <= r["beta"] < hi]
                 if s and not (lo < 0 and k in (3, 4)):
                     v = np.mean([[row[k] for row in r["rows"]] for r in s], 0)
+                    if k == 6 and hi == -20 and np.abs(v - 1).max() > 0.06:
+                        bad.append(f"lithology {lith}, face turned away: {np.abs(v - 1).max():.0%} off the plane's sky light")
                     if k == 6 and lo >= 8:
                         step, total = np.abs(v[1:] / v[:-1] - 1).max(), np.abs(v / v[0] - 1).max()
                         if step > 0.06 or total > 0.12:
@@ -242,7 +244,7 @@ def light(a):
     if a.means:
         return bool(bad) and a.check
     print("\nhand-over, lithology 2: view averaged by 4 -> view from 4 times further. mean | contrast | correlation | dark share")
-    for lo, hi in bins[1:]:
+    for lo, hi in bins[2:]:
         s = [r for r in res if r["lith"] == 2 and lo <= r["beta"] < hi]
         if s:
             for q in range(len(fps) - 1):
