@@ -213,14 +213,16 @@ float3 ground_normal(float3 x, float r)
     return normalize(up * (2.0 * r) - e * de - n * dn);
 }
 
-// Leaf clumps: value and gradient noise of the two finest octaves the pixel resolves.
+// Leaves and twigs: value and gradient noise of the two finest octaves the pixel resolves, and
+// clumps eight times larger.
 float4 leaf_noise(float3 x, float f)
 {
     uint w = uint(clamp(ceil(log2(max(f * 256.0 * 2.5, 1.0))), 1.0, 8.0));
     LatticePoint3 q = lattice_at(x);
     float4 g = gnoise3(q, w, oseed(octs[2].sr, octs[2].orl));
     float4 h = 0.7 * gnoise3(q, w + 1u, oseed(octs[3].sr, octs[3].orl));
-    return float4(g.x + h.x, g.yzw * float(1u << w) + h.yzw * float(2u << w));
+    float4 c = 0.7 * gnoise3(q, w + 3u, oseed(octs[4].sr, octs[4].orl));
+    return float4(g.x + h.x + c.x, g.yzw * float(1u << w) + h.yzw * float(2u << w) + c.yzw * float(8u << w));
 }
 
 // A sheaf of upright leaves: the same noise squeezed sideways and drawn out along `up`.
@@ -265,7 +267,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
             uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));
             float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);
             float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
-            float rad = min(hm * (shrub ? lerp(0.55, 0.95, wide) : lerp(0.36, 0.60, wide)), 0.47 * cell_m);
+            float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide) : lerp(0.30, 0.52, wide)), 0.47 * cell_m);
             float room = 0.5 - rad / cell_m;
             float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
             float2 off = cu * cs - base; // units from the camera
@@ -298,7 +300,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                         float3 x = a + d * tc;
                         if (!shrub)
                             x = upright(x, up);
-                        float edge = 0.74 + 0.42 * (f > 0.0 ? leaf_noise(x, f).x : 0.0);
+                        float edge = 0.70 + (shrub ? 0.58 : 0.42) * (f > 0.0 ? leaf_noise(x, f).x : 0.0);
                         float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
                         if (m2 < edge && th < h.t)
                         {
@@ -374,8 +376,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     // bunchgrass cured to straw or still green where the ground is wet, grey-green sagebrush.
     float green = smoothstep(0.35, 0.95, damp);
     float3 soil = lerp(float3(1.22, 1.20, 1.22), float3(1.62, 1.70, 1.95), pan);
-    float3 straw = lerp(float3(1.36, 1.16, 0.90), float3(0.70, 0.94, 0.62), green);
-    float3 sage = lerp(float3(0.74, 0.80, 0.84), float3(0.46, 0.68, 0.52), green);
+    float3 straw = lerp(float3(1.36, 1.16, 0.90), float3(0.84, 0.98, 0.68), green);
+    float3 sage = lerp(float3(0.74, 0.80, 0.84), float3(0.56, 0.72, 0.56), green);
 
     // projected shares seen along the ray (Boolean canopy, both lattices)
     float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
@@ -416,8 +418,11 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         {
             seen = a + v * h.t;
             float4 q = leaf_noise(upright(seen, up), f); // upright leaves
-            r = straw * lerp(0.55, 1.16, h.rise) * (0.80 + 0.4 * h.tone) * (1.0 + 0.55 * q.x);
-            nn = normalize(h.nrm + 0.9 * up + 0.22 * q.yzw);
+            // cured, weathered grey-brown and still green tussocks side by side
+            float3 kind = lerp(float3(0.62, 0.70, 0.80), float3(1.08, 1.06, 1.0), smoothstep(0.10, 0.45, h.tone));
+            kind = lerp(kind, float3(0.70, 0.98, 0.72), smoothstep(0.80, 0.95, h.tone) * (0.5 + 0.5 * green));
+            r = straw * kind * lerp(0.50, 1.20, h.rise) * max(1.0 + 0.48 * q.x, 0.3);
+            nn = normalize(h.nrm + 0.6 * up + 0.22 * q.yzw);
         }
         else if (h.t < 0.0)
         {
@@ -442,14 +447,16 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         if (hs.hit > 0.5)
         {
             float4 q = leaf_noise(p - v * (sm - hs.t), f);
-            r = sage * lerp(0.60, 1.28, smoothstep(0.05, 0.9, hs.rise)) * (0.78 + 0.44 * hs.tone) * (1.0 + 0.75 * q.x);
-            nn = normalize(hs.nrm + 0.80 * up + 0.30 * q.yzw);
+            float lit = smoothstep(-0.35, 0.75, dot(hs.nrm, l)); // the far side shades itself through its leaves
+            float3 kind = lerp(float3(0.80, 0.84, 0.82), float3(1.18, 1.14, 1.06), hs.tone);
+            r = sage * kind * lerp(0.50, 1.25, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.62, 1.22, lit) * max(1.0 + 0.62 * q.x, 0.25);
+            nn = normalize(hs.nrm + 0.45 * up + 0.26 * q.yzw);
             pl = 1.0;
         }
         else
         {
             float shade = max(march(la, seen, l, 5.0, up, false, true, 0.0, 10u, 4u).hit, march(lb, seen, l, 5.0, up, true, true, 0.0, 12u, 5u).hit);
-            r *= 1.0 - 0.55 * shade;
+            r *= 1.0 - 0.64 * shade;
         }
         mean_r = lerp(mean_r, r, ws);
         mean_n = normalize(lerp(mean_n, nn, ws));

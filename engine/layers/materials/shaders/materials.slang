@@ -362,8 +362,11 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     float stand = F.steppe_ij.w == 0u ? 0.0 : smooth01(F.steppe_up.w, F.steppe_sun.w, length(p)) * cover_at(lattice_uv(p), 0.0).w;
     if (stand > 0.0)
     {
-        float3 slope = ground_known(lattice_uv(p)) > 0.5 ? ground_normal(p, 4.0) : n;
-        stand *= 1.0 - smooth01(0.010, 0.030, 1.0 - dot(slope, F.steppe_up.xyz));
+        // Plants stand on banks up to about 25 degrees where the grid knows the ground; beyond it
+        // the slopes' own cover starts at 8 degrees.
+        float near = ground_known(lattice_uv(p));
+        float tilt = 1.0 - dot(near > 0.0 ? ground_normal(p, 4.0) : n, F.steppe_up.xyz);
+        stand *= lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.060, 0.110, tilt), near);
     }
     if (stand > 0.0)
     {
