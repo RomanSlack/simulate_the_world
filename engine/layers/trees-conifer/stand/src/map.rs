@@ -291,15 +291,20 @@ impl NearPlacement {
         let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.45;
         // Young trees seed the band's fringe and fill its gaps.
         let fringe = suit > cut - 0.9 && steep < 0.5 && unit(h2[0].rotate_left(5)) < 0.45;
-        let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
+        // Closed forest on soil is mixed: openings of 20 to 60 m (old burns, windthrow, wet ground), and
+        // only the best ground carries full height. On rock the bands stay closed, as in the photo vv014.
+        let mixed = if on_rock { 0.0 } else { closed };
+        let open = 0.6 * mixed * smoothstep(1.1, 1.5, -noise[0]);
+        let banded = unit(h[2]) >= open && unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
         if !(banded || fringe || rooted && unit(h[2]) < 0.45) {
             return None;
         }
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
         // mixed ages everywhere, a few old trees standing over the rest.
-        let vigour = if banded { smoothstep(-0.2, 1.5, suit - cut) } else { 0.0 };
-        let site = (if on_rock { 0.8 } else { 1.0 }) * (1.0 + 0.4 * closed);
-        let tall = (if group > 0.5 { 17.5 } else { 20.0 }) * site * (0.92 + 0.22 * noise[1]).clamp(0.6, 1.25) * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
+        let vigour = if banded { smoothstep(-0.2, 1.5 + 1.6 * mixed, suit - cut) } else { 0.0 };
+        // Below about 2,300 m tops on soil stay at 14 to 16 m (90%, lidar, cause-sametrees).
+        let site = if on_rock { 0.8 * (1.0 + 0.4 * closed) } else { 1.0 + 0.5 * closed * smoothstep(2_200.0, 2_400.0, ground) };
+        let tall = (if group > 0.5 { 17.5 } else { 20.0 }) * site * (0.92 + (0.22 + 0.10 * mixed) * noise[1]).clamp(0.6 - 0.05 * mixed, 1.25 + 0.1 * mixed) * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
         let u = unit(h2[2]);
         let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);

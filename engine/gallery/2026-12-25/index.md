@@ -67,3 +67,4 @@
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `conifer-b-04-measured-cover.jpg`: forest in the gullies of Mount Olympus from the 2013 lidar cover, with taller and broader trees in closed stands; before and after, vv014 and olympus-air. Live engine, RTX 4090.
+- `conifer-b-06-mixed-on-soil.jpg`: closed conifer stands on soil with openings and mixed heights instead of a plantation, tops at the measured 14 to 16 m below 2,300 m; before and after, olympus-air and vv014. Live engine, RTX 4090.

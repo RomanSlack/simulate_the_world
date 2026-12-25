@@ -431,4 +431,6 @@ Known limit: on rock the band value (0.24) counts on ground above 50 degrees los
 
 Open, from the critics: large stands low down look like a plantation (equal, very dark spires, sharp edge against brush); no gaps in closed forest; a few small trees too many on the left shoulder's open rock. Rock above 2,600 m draws only half of its cover. Outside the lidar the June colour cannot tell a green meadow from forest (place-meadow, alpine).
 
+Second step, on soil only: closed stands were equally tall because `vigour` saturates where the cut is low. They now have openings of 20 to 60 m, a wider spread of vigour and size, and extra height only above 2,200 to 2,400 m (below, lidar tops stay at 14 to 16 m). Blind: new at vv014 (modest) and olympus-air (small margin). The same on rock, with the band value by slope, cured the gentle rock (0.26 for 0.25) but opened the gully bands and lost at vv014, so rock keeps the first step. Worse now: the groves on the right cone of vv014 are fainter, and the photo has many scattered conifers there.
+
 Two traps: `--rock off` and `--forest off` do not exist and switch the layer ON (use `--no-rock`, `--no-forest`); after rsync, touch the shaders before a build, or the old ones stay in the binary.
