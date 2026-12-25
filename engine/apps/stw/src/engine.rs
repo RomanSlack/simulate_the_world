@@ -1996,7 +1996,10 @@ impl Engine {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
-            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
+            // Once the floor loses the Sun, drop the crests' beam here: the resolve takes it back
+            // out by one luminance share, which left leaves lit through red.
+            let sw = sw.map(|x| x * (ground_beam * 20.0).min(1.0) as f32);
+            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: sw, sky_w: light.sky, time_s: self.grass_time_s,
                 wind_response: crate::wind::response(wind, self.world_t, 0.12),
                 wind_time_s, wind_offset, shelter,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
