@@ -111,6 +111,7 @@ struct Clump
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
 [[vk::binding(15, 0)]] StructuredBuffer<uint> tufts_ro; // grass.emergent, read by the ground between tufts
 [[vk::binding(16, 0)]] Texture2D<float2> far_ground; // 600 m window: height above the anchor, root exclusion
+[[vk::binding(18, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
 static const uint EMERGENT_N = 384u;
 static const float EMERGENT_CELL_M = 0.25;
 
@@ -1994,6 +1995,8 @@ float4 canopy_main(FsIn i, out float share)
     float depth = depth_tex.Load(int3(px, 0));
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 0.0); // sky: blended out (alpha 0 keeps the destination)
+    if (trees_surface.Load(int3(px, 0)).a >= 1.0) // the resolve shows the tree, not the ground's colour
+        return float4(0.0, 0.0, 0.0, 0.0);
     uint2 size;
     depth_tex.GetDimensions(size.x, size.y);
     float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
@@ -2018,19 +2021,45 @@ float4 canopy_main(FsIn i, out float share)
         float fsz = float(fr.eco_far.x);
         float2 uvn = tn / nsz * float2(1., .5);
         float2 uvf = tf / fsz * float2(1., .5);
-        float4 sn = eco_near.SampleLevel(lin, uvn, 0.);
-        float4 sf = eco_far.SampleLevel(lin, uvf, 0.);
-        float mn = eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).x;
-        float mf = eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).x;
         bool in_near = all(tn > 1.0) && all(tn < nsz - 1.0);
         bool in_far = all(tf > 1.0) && all(tf < fsz - 1.0);
         float nb = in_near ? saturate(min(min(tn.x, tn.y), min(nsz - tn.x, nsz - tn.y)) / 16.0) : 0.0;
-        montane = in_far ? lerp(mf, mn, nb) : mn * nb;
-        sh = in_far ? lerp(sf, sn, nb) : sn * nb;
+        // each window is read only where it has a weight
+        if (nb > 0.0)
+        {
+            sh = nb * eco_near.SampleLevel(lin, uvn, 0.);
+            montane = nb * eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).x;
+        }
+        if (in_far && nb < 1.0)
+        {
+            sh += (1.0 - nb) * eco_far.SampleLevel(lin, uvf, 0.);
+            montane += (1.0 - nb) * eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).x;
+        }
     }
     float grass_share = sh.x + sh.y + sh.z + sh.w + montane;
     if (grass_share < 1.0 / 255.0)
         return float4(0.0, 0.0, 0.0, 0.0);
+    // The broad ecology window alone stretches the ground colour over a cliff. Match roots
+    // locally, fading before the grid edge. Measure the fade from the camera rather than its
+    // snapped anchor. Leave one full 16-texel anchor shift as guard space.
+    float support = 1.0;
+    float bank = 0.0;
+    {
+        float2 offset = abs(float2(dot(fr.l2f.xy, rel_l.xy), dot(fr.l2f.zw, rel_l.xy)));
+        float extent = max(offset.x, offset.y) / float(fr.grid.y);
+        float local = 1. - smoothstep(.30, .43, extent / float(fr.grid.x));
+        if (local > 0.0 || d < 58.0)
+        {
+            float2 mask = grid_wet(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
+            support = 1. - smoothstep(.08, .64, mask.x) * local;
+            bank = mask.y * (1.0 - smoothstep(38.0, 58.0, d));
+        }
+    }
+    if (support <= 0.0) // water, channels, cliffs: alpha 0 (last line)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    float b = explicit_weight(dh);
+    // Inside the blades' full range nothing below draws residual clumps or shrubs, only ground.
+    bool stand = b < 1.0 || dh > 15.0;
 
     // Ground normal: terrain's own smooth normals (height_at_key at level 20, 35 m texels,
     // an 18 km window), bilinear. Depth-derivative normals (v2-v6) showed the terrain mesh's
@@ -2053,12 +2082,15 @@ float4 canopy_main(FsIn i, out float share)
             // inward, divergence < 0 over +-1 texel, 70 m) collects water: swales and
             // channels. Lattice axes are not east/north, but divergence is axis-span enough
             // for a wetness proxy.
-            float ex1 = norm_tex.SampleLevel(lin, (tq + float2(1.0, 0.0)) / nsz, 0.0).x;
-            float ex0 = norm_tex.SampleLevel(lin, (tq - float2(1.0, 0.0)) / nsz, 0.0).x;
-            float ny1 = norm_tex.SampleLevel(lin, (tq + float2(0.0, 1.0)) / nsz, 0.0).y;
-            float ny0 = norm_tex.SampleLevel(lin, (tq - float2(0.0, 1.0)) / nsz, 0.0).y;
-            float div = 0.5 * ((ex1 - ex0) + (ny1 - ny0));
-            wet = nw * saturate(-div * 15.0);
+            if (stand) // read by the residual clumps and shrubs only
+            {
+                float ex1 = norm_tex.SampleLevel(lin, (tq + float2(1.0, 0.0)) / nsz, 0.0).x;
+                float ex0 = norm_tex.SampleLevel(lin, (tq - float2(1.0, 0.0)) / nsz, 0.0).x;
+                float ny1 = norm_tex.SampleLevel(lin, (tq + float2(0.0, 1.0)) / nsz, 0.0).y;
+                float ny0 = norm_tex.SampleLevel(lin, (tq - float2(0.0, 1.0)) / nsz, 0.0).y;
+                float div = 0.5 * ((ex1 - ex0) + (ny1 - ny0));
+                wet = nw * saturate(-div * 15.0);
+            }
         }
     }
     if (nw <= 0.0) // outside the normal window the canopy's alpha is 0 (last line)
@@ -2068,7 +2100,6 @@ float4 canopy_main(FsIn i, out float share)
     float mu_v = max(dot(v, gn), 0.02);    // cos view zenith over the local ground
     float tan_v = sqrt(max(1.0 - mu_v * mu_v, 0.0)) / mu_v;
     float3 L = normalize(fr.sun.xyz);
-    float b = explicit_weight(dh);
 
     // Mean shade of the visible clump surface: leaf_shade (the blades' own function)
     // averaged over leaf azimuths and the profile's lean, at the heights a view at this
@@ -2081,10 +2112,6 @@ float4 canopy_main(FsIn i, out float share)
     float patch = 0.0;
     float cure_bias = 0.0;
     float shrub_f = 0.0;
-    float bank = 0.0;
-    // Inside the blades' full range nothing below draws residual clumps or shrubs, only ground.
-    bool stand = b < 1.0 || dh > 15.0;
-    float support = 1.;
     float growth = 0.0;
     {
         // Anisotropic footprint (v13): a pixel at a grazing view covers foot across the view
@@ -2116,16 +2143,6 @@ float4 canopy_main(FsIn i, out float share)
         patch = (13.0 + pd * 486.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
         // cured vs green patches: the blades' per-clump bias (placement), linear in the share
         // Match blade height and curing across the handoff to canopy.
-        // The broad ecology window alone stretches the ground colour
-        // over a cliff. Match roots locally, fading before the grid edge.
-        float2 mask = grid_wet(fl.x, fl.y);
-        // Measure the fade from the camera rather than its snapped
-        // anchor. Leave one full 16-texel anchor shift as guard space.
-        float2 offset = abs(float2(dot(fr.l2f.xy, rel_l.xy), dot(fr.l2f.zw, rel_l.xy)));
-        float extent = max(offset.x, offset.y) / float(fr.grid.y);
-        float local = 1. - smoothstep(.30, .43, extent / float(fr.grid.x));
-        support = 1. - smoothstep(.08, .64, mask.x) * local;
-        bank = mask.y * (1.0 - smoothstep(38.0, 58.0, d));
         cure_bias = (max(pc - 125.0 * bank, 0.0) / 255.0 - 0.5) * PATCH_CURE;
         // swales: greener and denser (canopy only; see README)
         cure_bias -= 0.45 * wet;
@@ -2158,9 +2175,9 @@ float4 canopy_main(FsIn i, out float share)
                       max(explicit_weight(d), smoothstep(300.0, 900.0, d))); // far slopes were balanced without it
     // Passing gusts, as on the blades; gone where a wave spans only a few pixels.
     float calm = fr.wind_field[8].z;
-    if (calm > .01)
+    float span = d / fr.anchor_rel.w / max(.02, mu_v);
+    if (calm > .01 && b < 1.0 && span < 25.0) // shade_sun lights the residual clumps only
     {
-        float span = d / fr.anchor_rel.w / max(.02, mu_v);
         float wave = honami(wind_velocity(fr.wind_field, p, 0u, .12), calm * wind_exposure(fr.wind_field, p));
         shade_sun *= lerp(wave, 1., smoothstep(6., 25., span));
     }
@@ -2265,11 +2282,16 @@ float4 canopy_main(FsIn i, out float share)
         float per_m = length(fr.l2f.xy);
         float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
         // Average across and along the footprint: thin things vanish at grazing views first.
-        SteppeFloor fl0 = steppe_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05), ground, foot_light.z, low2);
-        if (montane > 0.0)
+        float fu = max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05);
+        float wood = montane / grass_share;
+        SteppeFloor fl0;
+        fl0.rho = float3(0.0);
+        fl0.slope = float2(0.0);
+        fl0.open = 1.0;
+        if (wood < 1.0) fl0 = steppe_floor(gp, origin, fu, ground, foot_light.z, low2);
+        if (wood > 0.0)
         {
-            float wood = montane / grass_share;
-            SteppeFloor fl1 = forest_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05));
+            SteppeFloor fl1 = forest_floor(gp, origin, fu);
             fl0.rho = lerp(fl0.rho, fl1.rho, wood);
             fl0.slope = lerp(fl0.slope, fl1.slope, wood);
             fl0.open = lerp(fl0.open, fl1.open, wood);
