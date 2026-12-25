@@ -20,6 +20,14 @@ grass.draw and its published colour, depth and coverage. No new graph
 resource or independent frame budget. Recheck the vegetation and resolve
 slices before enabling this path outside a study.
 
+Shader modules other layers include. They have no bindings of their own; list each one in the including crate's `build.rs`.
+
+- **`shaders/stand_density.slang`**: `stand_cover(float3 p) -> float`, 0 to 1, how much the ground at `p` (metres, ECEF axes, relative to the camera) belongs to a conifer stand. Smoothstep over the crown count of a 16 m lattice, zero from 96 m out. Used by `apps/stw` (duff in `app.surface_resolve`) and `grass` (where forest floor plants may stand). Before the include, define `DUFF_FRAME` as your constant buffer; it needs `float4 woodland_offset` directly followed by `uint4 woodland[256]`, the layout of `stw_grass::Woodland`, filled by `apps/stw/src/duff.rs`. Only with `STW_FOREST_FLOOR=1` and `STW_FLOOR_DENSITY=1`; otherwise `woodland_offset.w` is 0 and it returns 0. Do not change alone: 16 cells per side, 16 m, 64 counts per crown and the 96 m limit (it keeps the read inside the lattice) must match `duff.rs`. Ownership is split over three places: task ground-litter-0003.
+- **`shaders/steppe_floor.slang`**: `steppe_floor(u, origin, fu, soil, thatch, sun) -> SteppeFloor`, the ground between bunchgrass tussocks (section "Steppe floor" below). Used by `grass`'s canopy pass, always on.
+- **`shaders/forest_floor.slang`**: `forest_floor(u, origin, fu) -> SteppeFloor`, the ground under aspens and along mountain streams: leaf mould, old leaves, low herbs in their June state. Used by `grass`'s canopy pass where its montane profile (4) has a share, always on. Include `steppe_floor.slang` first. Not the function of the same name in `duff.slang`, which is the opt-in study.
+
+For both floors: `u` is the position and `fu` the pixel footprint, in finest lattice units of about 2.3 mm, `origin` the integer lattice address `u` counts from. `SteppeFloor` holds `rho` (reflectance, linear), `slope` (height per length along the two lattice axes, not east and north: the caller turns it) and `open` (0 to 1, share of light that reaches the pixel). The includer supplies `hash4` and `hashf`. Changing a salt or a lattice shift moves every leaf and stone; changing a colour or cover changes the far mean of the grass canopy too, because the same call serves all distances. `forest_floor` has no test that its near and far means agree, and its cover fractions are estimates by eye.
+
 ## Field evidence and placement
 
 * [Mauk and Henderson, Coniferous Forest Habitat Types of Northern Utah,
