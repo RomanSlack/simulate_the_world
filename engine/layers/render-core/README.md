@@ -245,3 +245,4 @@ Culling numbers: `rc-bench cull --tag cull-full-1`, `tools/gpu-lock`, P0 2,775 t
   - **Lesson.** The arrays cost time only where they sit in a long, register-heavy kernel. Terrain's 8 arrays cost nothing measurable. Measure before rewriting.
   - `tools/timing.sh` and `tools/passes.py` time pass groups at a `--stand` view.
 
+- 2026-12-24, swarm scout-antialias: `render.taau` history follows pre-exposure (`tune.w`; 17% too bright before while exposure fell 8% a frame, 1% now). Below 0.5 px/frame the clip box is at least 3 sigma of the history's own spread (`rest`, `STW_TAA_REST=0,1` turns it off): settled still meadow, error to a 16-sample reference 1.85 to 1.61 levels, flicker unchanged (1.17 to 1.15). Price: the first 8 frames after a change of light settle more slowly. `tests/taau.rs`; every attempt is in experiments.jsonl.
