@@ -142,6 +142,8 @@ pub const SPECIES: &[Species] = &[
         rgbt [[0.080, 0.112, 0.056, 0.70], [0.135, 0.175, 0.420, 0.45], [0.55, 0.50, 0.45, 0.3], STEM_G, [0.130, 0.150, 0.380, 0.45]]),
     penstemon_paintbrush::CARH4,
     geranium_columbine::GERI,
+    // the columbine of the creeks: yellow, hanging
+    geranium_columbine::AQFL,
     // no flowers: a fern counts as in bloom while it is in leaf
     ferns::PTAQ,
 ];
@@ -171,6 +173,7 @@ pub fn leafy_days(s: &Species) -> [f32; 4] {
         "AQCO" => geranium_columbine::AQCO_EXTRA.leafy,
         "GEVI2" => geranium_columbine::GEVI2_EXTRA.leafy,
         "GERI" => geranium_columbine::GERI_EXTRA.leafy,
+        "AQFL" => geranium_columbine::AQFL_EXTRA.leafy,
         "CARH4" => penstemon_paintbrush::CARH4_EXTRA.leafy,
         "PTAQ" => ferns::PTAQ_EXTRA.leafy,
         _ => {
