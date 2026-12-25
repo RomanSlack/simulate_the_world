@@ -26,4 +26,5 @@ key = [
   { t = 8.010000, position = [40.67,-111.79,1681.44], heading_deg = 110.0, pitch_deg = 2.0, roll_deg = 0.0, fov_y_deg = 60.0 },
   { t = 9.000000, position = [40.632404,-111.642418,2546.89], heading_deg = 20.0, pitch_deg = 4.0, roll_deg = 0.0, fov_y_deg = 50.0 },
   { t = 9.010000, position = [40.632404,-111.642418,2546.89], heading_deg = 20.0, pitch_deg = 4.0, roll_deg = 0.0, fov_y_deg = 50.0 },
+  { t = 9.500000, position = [40.632404,-111.642418,2546.89], heading_deg = 20.0, pitch_deg = 4.0, roll_deg = 0.0, fov_y_deg = 50.0 },
 ]
