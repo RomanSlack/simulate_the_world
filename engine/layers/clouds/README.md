@@ -606,3 +606,14 @@ A finished sun map used to replace the published one in a single frame, so every
 Matched run, `bench/motion` `approach` (Olympus path frames 3000 to 3698, five publishes, RTX 4090, shared GPU): publishes where at least 12 tiles of 40 px step at once went from 3 (36, 21 and 17 tiles) to 0, pop spike tiles from 32 to 18, and shimmer and popping in every distance band were equal or slightly lower. The blind critic chose the new version ([before and after](../../gallery/2026-12-25/motion-01-cloud-shadow-dissolve.jpg)).
 
 Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve in this view (high sun, light wind); low sun, where a dissolve takes 256 frames, was not checked. GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
+
+### 2026-12-25, swarm night, simulated cumulus library (ADR 0183, proposed, off by default)
+
+[ADR 0183](../../docs/decisions/0183-simulated-cumulus-library.md). `STW_CLOUD_LIBRARY=1` draws cumulus from water bricks of our own convection simulation (`tools/cumulus-les`). Attempts are in `experiments.jsonl` (task `swarm-clouds-b3`).
+
+- Blind verdicts, library of 10 clouds against the shape of ADR 0098, same binary, warm 120: `owner` won by a small margin (towers grow out of one body, small bulges on large ones, torn edges). `owner-lowsun` lost clearly (lumps heaped every way, holes, legs, crumbs, no sunlit and shaded side).
+- Why it lost: the clouds were too upright, the edge threshold kept thin remains, and the 200 m puffs came on top of heads that the solver already draws. The version after it has lower clouds from a run under an inversion, one flat base, a higher threshold and less 200 m detail.
+- Wide and high views (`wide`, `high`, `above`, 10 clouds): no copy recognised by the author in about 60 clouds seen from above, not checked blind. From above, distant clouds break up into speckle near the horizon (`above`, y 270 to 360), and small thin slivers remain beside some clouds. Not yet solved.
+- Cost: not known. `clouds` p50 on a contended RTX PRO 4500 was 53.3, 42.1 and 22.0 ms with the library, 14.7, 22.5 and 25.6 ms without (owner, owner-lowsun, valley-trees), and single repeats varied from 7 to 59 ms for either. Up to nine cells per sample suggest it is dearer. Measure with `tools/photo/ab_cost.sh` on a quiet card first.
+- A brick must follow its cloud. Fixed bricks cut clouds at the side, which shows as thin upright slivers.
+- Not done: crate tests and the parity test on the merged branch, motion, valley-trees verdict (almost only cirrus in view).

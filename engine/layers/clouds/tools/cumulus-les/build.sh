@@ -2,7 +2,7 @@
 # Rebuilds the simulated cloud library (ADR 0183) on a GPU machine with python3, torch, numpy, scipy, pillow:
 #   layers/clouds/tools/cumulus-les/build.sh WORK_DIR   (about 30 minutes on a shared RTX PRO 4500)
 # Two runs: tall cumulus (a) and the same day under a 3 K inversion (b, lower and wider). Continues where it
-# stopped when run again. The flow is chaotic, so another GPU or torch version gives other clouds of the
+# stopped when run again. Not yet run from start to end in this form. The flow is chaotic, so another GPU or torch version gives other clouds of the
 # same kind, and the picks below must then be looked at again: the built file is the data product (library.sha256).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); work=$1; mkdir -p "$work"
