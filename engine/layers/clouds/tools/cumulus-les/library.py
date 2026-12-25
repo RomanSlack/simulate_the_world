@@ -8,7 +8,7 @@ AGES, SIDE, TALL, VOX = 8, 64, 48, 50.0
 ap = argparse.ArgumentParser()
 ap.add_argument('run'); ap.add_argument('out')
 ap.add_argument('--clouds', type=int, default=12); ap.add_argument('--dx', type=float, default=40.0)
-ap.add_argument('--step', type=int, default=2, help='minutes between ages'); ap.add_argument('--sheet'); ap.add_argument('--from', dest='t0', type=float, default=0)
+ap.add_argument('--rim', type=float, default=0.12, help='largest share of water cut off at the brick rim'); ap.add_argument('--step', type=int, default=2, help='minutes between ages'); ap.add_argument('--sheet'); ap.add_argument('--from', dest='t0', type=float, default=0)
 a = ap.parse_args()
 dx = a.dx
 fr = {}
@@ -132,14 +132,14 @@ def same(c, d):
 
 best = []
 for c in np.argsort(lost):  # the least cut ones first
-    if len(best) < a.clouds and lost[c] < 0.12 and not any(same(c, d) for d in best):
+    if len(best) < a.clouds and lost[c] < a.rim and not any(same(c, d) for d in best):
         best.append(c)
 best.sort(key=lambda c: vol[c].sum())
 print('water lost at the rim', np.round(lost[best], 2))
 pick, vol, C = [pick[c] for c in best], vol[best], len(best)
 vol[:, :, :, [0, -1]] = 0; vol[:, :, :, :, [0, -1]] = 0; vol[:, :, -1] = 0
 # a little smoothing takes the crumbs of single cells away; the engine adds the detail below that
-vol = nd.gaussian_filter(vol, (0, 0, 0.6, 0.8, 0.8))
+vol = nd.gaussian_filter(vol, (0, 0, 0.7, 1.0, 1.0))
 WMAX = 2.0
 v8 = np.round(np.sqrt(np.clip(vol / WMAX, 0, 1)) * 255).astype(np.uint8)
 head = b'STWCLIB1' + struct.pack('<5If', C, AGES, SIDE, SIDE, TALL, VOX)
