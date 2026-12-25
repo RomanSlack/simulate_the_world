@@ -106,6 +106,7 @@ struct Clump
 // | offset y. Zero: none. Written under snow only (src/lib.rs EMERGENT_N, EMERGENT_CELL_M).
 [[vk::binding(14, 0)]] Texture2D<float4> snow_bed;
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
+[[vk::binding(15, 0)]] StructuredBuffer<uint> tufts_ro; // grass.emergent, read by the ground between tufts
 static const uint EMERGENT_N = 384u;
 static const float EMERGENT_CELL_M = 0.25;
 
@@ -443,7 +444,9 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             // The grid holds every emergent tuft near the anchor whatever the camera distance, so
             // it depends on the anchor only (snow-ice bakes its drift map once per anchor) and
             // snow-ice fades the drifts with the same distance weight as the drawn tufts.
-            if (rooted && fr.snow.x > 0.0 && S.shape.x * hs >= SNOW_EMERGE * fr.snow.x)
+            // Without snow it holds the tallest tuft per cell for the canopy pass: the thatch,
+            // shade and shadow round its foot.
+            if (rooted && S.shape.x * hs >= SNOW_EMERGE * fr.snow.x)
             {
                 float h_e = S.shape.x * hs * 0.8 - fr.snow.x; // leaves stand about 0.8 of their length
                 float2 g = loc.xy / EMERGENT_CELL_M + float(EMERGENT_N / 2u);
@@ -1573,6 +1576,43 @@ float vnoise(float2 x, uint2 origin)
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y) * 2.0 - 1.0;
 }
 
+#include "../../ground-litter/shaders/steppe_floor.slang"
+
+// Tufts standing round a ground point (anchor-local metres): x sun reaching it through their
+// crowns, y open sky, z dead leaves and litter held round their feet.
+float3 tuft_foot(float2 at, float3 sun_l)
+{
+    float2 g = at / EMERGENT_CELL_M + float(EMERGENT_N / 2u);
+    if (any(g < 3.0) || any(g > float(EMERGENT_N) - 3.0)) return float3(1.0, 1.0, .25);
+    int2 c0 = int2(floor(g));
+    float2 low = sun_l.xy / max(sun_l.z, .35); // long shadows end inside the searched cells
+    float depth = 0.0, sky = 1.0, thatch = 0.0;
+    [unroll] for (int k = 0; k < 25; ++k)
+    {
+        int2 c = c0 + int2(k % 5 - 2, k / 5 - 2);
+        uint key = tufts_ro[uint(c.y) * EMERGENT_N + uint(c.x)];
+        if (key != 0u)
+        {
+            float h = float(key >> 22u) * .002;
+            float r = max(float((key >> 16u) & 63u) * .01, .02);
+            float2 root = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - float(EMERGENT_N / 2u)) * EMERGENT_CELL_M;
+            float2 d = root - at;
+            float l = length(d);
+            thatch = max(thatch, 1.0 - smoothstep(.2, 1.35, l / r));
+            sky *= 1.0 - .55 * exp(-l * l / (.30 * r * r)) * saturate(h * 8.0);
+            // The crown is a loose fan of blades, not a solid: a soft density about its middle,
+            // seen along the sun ray at closest approach, broken into streaks by azimuth.
+            float2 to_axis = d - low * clamp(dot(d, low) / max(dot(low, low), 1e-4), .12 * h, .8 * h);
+            float q = dot(to_axis, to_axis) / (.40 * r * r);
+            float az = atan2(d.y, d.x) * 5.1 + float(key & 63u);
+            float ia = floor(az), fa = az - ia;
+            float streak = lerp(hashf(hash4(uint(int(ia) + 64), key, 1u, 2u).x), hashf(hash4(uint(int(ia) + 65), key, 1u, 2u).x), fa * fa * (3.0 - 2.0 * fa));
+            depth += exp(-q) * (.35 + 1.1 * streak) * saturate(h * 6.0);
+        }
+    }
+    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .30), thatch);
+}
+
 float4 canopy_main(FsIn i)
 {
     int2 px = int2(i.pos.xy);
@@ -1784,41 +1824,30 @@ float4 canopy_main(FsIn i)
     // Octaves under 2 px fade to their mean (ADR 0010), so the far ground keeps the near
     // ground's mean: crust and litter enter as (fraction - mean) times the fade, plus the mean.
     float nv = 0.0;
-    float crust = 0.0;
-    float litter = 0.0;
-    float2 grad = float2(0.0, 0.0);
     float amp = 0.5;
-
-    for (uint o = 0u; o < 11u; o++)
+    for (uint o = 0u; o < 6u; o++) // 19 m down to 0.6 m; finer relief is steppe_floor's
     {
         uint shift = 13u - o;
-        uint2 cell = origin >> shift;
         float span = float(1u << shift);
-        float wl = span / length(fr.l2f.xy);
-        float keep = saturate((wl / foot - 2.0) / 2.0);
+        float keep = saturate((span / length(fr.l2f.xy) / foot - 2.0) / 2.0);
         float2 x = (gp + float2(origin & ((1u << shift) - 1u))) / span + float2(float(o) * 17.3, float(o) * 9.1);
-        float nz = vnoise(x,cell);
-        nv += amp * keep * nz;
-        if (o >= 2u && o <= 5u) // biological crust patches, 0.3 to 3 m
-            crust += 0.25 * (keep * (smoothstep(0.15, 0.55, nz) - 0.26) + 0.26);
-        if (o >= 6u && o <= 9u) // straw litter, 3 to 30 cm
-            litter += 0.25 * (keep * (smoothstep(-0.1, 0.4, nz) - 0.38) + 0.38);
-        if (o >= 5u && keep > 0.0)
-        {
-            // micro-relief: a height field of amplitude 0.12 x wavelength per octave
-            float e = 0.05;
-            float gx = (vnoise(x + float2(e, 0.0),cell) - nz) / e;
-            float gy = (vnoise(x + float2(0.0, e),cell) - nz) / e;
-            grad += keep * 0.12 * float2(gx, gy);
-        }
-
+        nv += amp * keep * vnoise(x, origin >> shift);
         amp *= 0.8;
     }
-    float3 straw = float3(0.30, 0.235, 0.09); // litter: cured grass, a little darker
-    float3 gcol = lerp(ground, straw, saturate(litter) * 0.5) * (1.0 + 0.22 * nv) * (1.0 - 0.5 * saturate(crust));
-    gn = normalize(gn - (fr.basis_e.xyz * grad.x + fr.basis_n.xyz * grad.y));
-    // ground under residual clumps sits in their shade near the bases: Boolean sun gap
-    float3 ground_lit = gcol * (fr.sun_w.rgb * max(dot(gn, L), 0.0) + fr.sky_w.rgb * (0.6 + 0.4 * dot(gn, up)));
+    float3 foot_light = float3(1.0, 1.0, .25);
+    float3 sun_l = to_local(L);
+    if (d < 40.0 && fr.snow.x <= 0.0)
+        foot_light = lerp(tuft_foot(loc.xy, sun_l), foot_light, smoothstep(18.0, 40.0, d));
+    float per_m = length(fr.l2f.xy);
+    float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
+    // Average across and along the footprint: thin things vanish at grazing views first.
+    SteppeFloor fl0 = steppe_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05), ground, foot_light.z, low2);
+    float3 gcol = fl0.rho * (1.0 + 0.16 * nv);
+    // slope is per finest-unit axis; the lattice axes are not east and north
+    float2 sl = float2(dot(float2(fr.l2f.x, fr.l2f.z), fl0.slope), dot(float2(fr.l2f.y, fr.l2f.w), fl0.slope)) / per_m;
+    gn = normalize(gn - (ea * sl.x + no * sl.y));
+    float3 ground_lit = gcol * (fr.sun_w.rgb * (max(dot(gn, L), 0.0) * foot_light.x * fl0.open)
+                              + fr.sky_w.rgb * ((0.6 + 0.4 * dot(gn, up)) * foot_light.y * lerp(1.0, fl0.open, .55)));
     // Shrubs (v13, sagebrush and other steppe shrubs; the shrubs layer will draw them as
     // geometry): a second Boolean layer with its own cover per profile, beyond the blade
     // range only (residual weight 1 - b), competing with the grass for the view ray by

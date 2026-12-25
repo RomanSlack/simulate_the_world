@@ -8,7 +8,8 @@ CARGO_BUILD_JOBS=6 cargo build --release -p stw-app 2>&1 | grep -E "^error|panic
 BIN=$CARGO_TARGET_DIR/release/stw
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 P=40.701214,-111.858794
-F="--clouds --trees --grass --shrubs --rock --forest --materials analytic --utc 2012-06-25T21:00"
+F=${FLAGS:---clouds --trees --grass --shrubs --rock --forest --materials analytic}
+F="$F --utc ${UTC:-2012-06-25T21:00}"
 one() {
   local v=$1 A; shift
   case $v in

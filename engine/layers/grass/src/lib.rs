@@ -842,7 +842,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             10 => wgpu::BindingResource::TextureView(&views[3]),
             11 => wgpu::BindingResource::TextureView(&views[4]),
             12 => wgpu::BindingResource::TextureView(&views[5]),
-            13 => r.binding(EMERGENT),
+            13 | 15 => r.binding(EMERGENT),
             14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
             _ => unreachable!(),
         };
@@ -884,11 +884,9 @@ impl Pass for PlacePass {
         e.set_pipeline(&self.reset);
         e.set_bind_group(0, &b[0], &[]);
         e.dispatch_workgroups(1, 1, 1);
-        if s.snow {
-            e.set_pipeline(&self.clear);
-            e.set_bind_group(0, &b[3], &[]);
-            e.dispatch_workgroups((EMERGENT_N * EMERGENT_N).div_ceil(256), 1, 1);
-        }
+        e.set_pipeline(&self.clear);
+        e.set_bind_group(0, &b[3], &[]);
+        e.dispatch_workgroups((EMERGENT_N * EMERGENT_N).div_ceil(256), 1, 1);
         e.set_pipeline(&self.place);
         e.set_bind_group(0, &b[1], &[]);
         e.dispatch_workgroups(n.div_ceil(16), n.div_ceil(16), 1);
@@ -946,7 +944,7 @@ impl Pass for CanopyPass {
         PassDesc {
             name: PASS_CANOPY,
             kind: PassKind::Raster(RasterTargets { color: CANOPY_TARGETS, depth: None }),
-            reads: &[VIS_DEPTH],
+            reads: &[VIS_DEPTH, EMERGENT],
             writes: &[VIS_DEPTH],
             max_dispatches: 1,
         }
@@ -961,7 +959,7 @@ impl Pass for CanopyPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12]),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12, 15]),
             });
             self.bind = Some((ctx.generation, bg));
         }
