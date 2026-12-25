@@ -221,8 +221,19 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 n_now = n * cos(twist.x) - across * sin(twist.x);
     float3 nv = normalize(n_now - across_now * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
 
+    float3 stalk = off + ipos.xyz + tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, false);
+    // A leaf wholly outside the picture ends here. Every corner tests the same point, so all agree.
+    float4 at = mul(fr.view_proj, float4(stalk.x * fr.enu_e.xyz + stalk.y * fr.enu_n.xyz + stalk.z * fr.enu_u.xyz, 1.0));
+    float rim = 1.5 * len * max(length(irot), 1.0) + (twig ? 0.06 : 0.0);
+    float rw = length(fr.view_proj[3].xyz);
+    if (abs(at.x) > at.w + rim * (length(fr.view_proj[0].xyz) + rw) || abs(at.y) > at.w + rim * (length(fr.view_proj[1].xyz) + rw))
+    {
+        o = (VOut)0;
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
+        return o;
+    }
     float3 b = off + yaw(qs[1] * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 1u, air.zw, off, tall, rnd, false);
-    float3 w = off + yaw(q * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, false);
+    float3 w = stalk + yaw(q * len, irot);
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
     float3 was = b.x * fr.enu_e.xyz + b.y * fr.enu_n.xyz + b.z * fr.enu_u.xyz;
     o.pos = mul(fr.view_proj, float4(e, 1.0));
@@ -233,6 +244,17 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     o.species = uint(a.crown_r.w);
     uint id = hash(rank * 2654435761u ^ iseed);
     o.twig = twig ? 1u : 0u;
+    LeafSeason season = season_leaf(o.species, iseed, h01(id + 29u), fr.leaf.w);
+    if (!season.on && !twig)
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
+    if (fr.leaf.y > 0.0 || (!season.on && !twig)) // the sun map takes the position only
+    {
+        o.light = float4(0.0, 0.0, 0.0, 0.0);
+        o.tint = float3(0.0, 0.0, 0.0);
+        o.fall_refl = float4(0.0, 0.0, 0.0, 0.0);
+        o.fall_trans = float3(0.0, 0.0, 0.0);
+        return o;
+    }
 
     // Optical depth toward the sun and the sky from the six stored axes.
     float3 dp = float3(float((rec.z >> 16u) & 255u), float(rec.w & 255u), float((rec.w >> 16u) & 255u)) / 28.0;
@@ -272,12 +294,9 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
     if (o.species < SP_ASPEN && h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
-    LeafSeason season = season_leaf(o.species, iseed, h01(id + 29u), fr.leaf.w);
     tint *= lerp(season.fresh, float3(1.0, 1.0, 1.0), season.turned);
     o.fall_refl = float4(season.refl, season.turned);
     o.fall_trans = season.trans;
-    if (!season.on && !twig)
-        o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
 }
