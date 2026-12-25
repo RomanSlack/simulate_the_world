@@ -468,8 +468,10 @@ impl CloudState {
                 }
             }
         }
-        // Near segment: 50 frames of camera motion (spec "Fly-through"), at most 5 km.
-        let d_near = (50.0 * f.velocity_mps.length() * f.frame_dt_s).clamp(0.0, 5000.0);
+        // Near segment: 50 frames of camera motion (spec "Fly-through"), at most 500 m. It has few
+        // steps and no history, so in a fast descent it must not take in a whole cloud layer: only
+        // extreme jitter values met it, a grid of dots over ground that should still be clouded.
+        let d_near = (50.0 * f.velocity_mps.length() * f.frame_dt_s).clamp(0.0, 500.0);
         self.d_near_m = d_near;
         let (prev_vp, delta, valid, pre_ratio) = match &self.prev {
             Some(p) => (p.view_proj, cam - p.camera_ecef, 1.0, f.pre_exposure / p.pre_exposure.max(1e-30)),
