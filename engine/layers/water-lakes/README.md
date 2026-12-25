@@ -121,11 +121,18 @@ pub fn runup_band_m(pos: WorldPos, t: SimTime) -> f32;              // vertical 
 
 GPU: rows of `water.body_table`; resident `water_body`, `water_coverage` and `water_fetch` pages, readable in the `water.surface` pass; shader functions `lake_water_at(pos_rel_camera)` and `lake_fetch(pos_rel_camera, wind_dir)`.
 
+Shader include `shaders/rain_impacts.slang`, used by this layer's `lakes.slang` and by `apps/stw` (`runoff.slang` for the runoff film, `app.slang` for puddles): `rain_impacts(q, t, foot, intensity) -> float2`, the surface slope (rise over run, along the two axes of `q`) of the ring waves of single drops.
+- `q`: metres in the caller's tangent plane from an origin that stays fixed while it rains; keep it within about 1 km, or f32 loses the millimetre waves. `t`: seconds. `foot`: pixel footprint in metres. `intensity`: 0 to 1, the caller's scale, not mm/h.
+- Drops fall on a 12 cm lattice, at most one per cell every 0.4 s, by integer hash of the cell and the 0.4 s step. The lattice belongs to the caller's `q`, so two surfaces do not share drops.
+- It fades out from 6 to 16 mm of footprint and returns 0 beyond. The caller owns the lost roughness: `lakes.slang` adds 0.0018 x intensity^2 to its slope variance over the same range; the two users in `apps/stw` add none.
+- Not to change without `apps/stw`: the signature, slope as the result, the fade range. Another user must add the file to its `build.rs` (include path and `rerun-if-changed`).
+
 Guarantees: (1) the water surface of a body is exactly level in its vertical datum (equipotential); (2) coverage pages aggregate exactly (area-weighted) from children; (3) the shoreline the renderer shows at B3-B4 is the zero of `shore_signed_distance_m` within one terrain cell; (4) body ids and the body table are deterministic per world build; (5) the wave field is ephemeral and a pure function of (position, `SimTime`, wind, body, seed), as in `ocean`.
 
 ## Budgets
 
 - **GPU time:** inside the shared `pass.water` <= 0.4 ms (ocean spec, proposed as a sub-line of Material resolve). Lake share on the golden paths: about 0.05 ms on `dive-orbit-to-grass` (lakes are a few hundred pixels from orbit and a small part of the frame at landing), up to the whole 0.4 ms on `valley-flyover` frames where the lake fills the screen (land material cost is then near zero, which is the argument for the shared line). Explicit-wave cascades for lakes are counted in `water.waves`, about 0.05 to 0.1 ms, only when explicit-wave water is within about 17 km.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `water.surface` with waves: Dive at 148 km 0.20 / 0.21, 31 km 0.12 / 0.14, owner 0.02 / 0.03. The two scene copies add 0.03 / 0.03. No view stands at a lake. The RTX 4070 SUPER has not been timed on this build.
 - **VRAM:** budget 32 MB: Great Salt Lake fetch pages (5,500 km^2 at 200 m is 138,000 samples x 32 B = 4.4 MB), resident body and coverage pages around the camera (about 8 MB), IOP and spectrum tables (under 1 MB), margin.
 - **Disk:** budget 0.5 GB: water body, coverage, fetch and lakebed-class pages for the Salt Lake showcase region and global natural lakes at coarse levels.
 
@@ -482,3 +489,12 @@ L40S 1080p runs 309 and 310 began at 880 m. Water GPU p99 increased from 0.103 t
 - naga rejects a Slang function that returns from inside an unrolled loop once it is inlined several times ("can't be introduced, it's already in scope"). Use flags.
 - The zero-fetch NaN was already fixed by `set_budget`. `slope_variance_is_finite_from_zero_fetch_up` now sweeps wind, fetch and depth.
 - Known gaps: no trees in the off-screen mirror, terrain reflects without snow in winter, one mirror for all lakes in view, bottom stones have no shaded sides.
+
+### 2026-12-24, land in rough water (swarm water-snow)
+
+Far water used three fixed facet rays and lifted any ray below the horizon to 0.57 degrees, so a third
+of the light always hit whatever stood on the horizon: a low island became a tall box.
+`land_share` replaces them: the share of facets that see land below the skyline, weighted by visible
+area, Fresnel and slope, within 0.01 of the integral (test `land_share_matches_the_facet_integral`).
+The skyline comes from the off-screen mirror by bisection. The mirrored land's snow share now comes
+from the snow field around the camera instead of a fit to the screen.

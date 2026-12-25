@@ -229,3 +229,25 @@ fn the_salt_lake_does_not_end_at_texel_borders() {
     assert!(after[0] < 0.2 * before[0], "{after:.0?} m of {before:.0?} m left");
     assert!(a1 - a0 < 0.02 * a0, "joined {:.1} km2", a1 - a0);
 }
+
+/// A raster that was cut short is an error that names the file (it needs no built data).
+#[test]
+fn a_region_that_was_cut_short_names_the_file() {
+    let dir = std::env::temp_dir().join(format!("stw-lakes-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let json = r#"{"format":"stw.water-lakes.region/1","north":42.0,"west":-113.0,"step_deg":0.001,"month":6,
+        "rows":2,"cols":2,"fetch_rows":1,"fetch_cols":1,"bodies":[]}"#;
+    let files = [("region.json", json.len()), ("body.u8", 4), ("coverage.u8", 4), ("shore.i16", 8), ("fetch.u16", 2 * stw_water_lakes::FETCH_DIRS)];
+    for (name, len) in files {
+        std::fs::write(dir.join(name), if name == "region.json" { json.as_bytes().to_vec() } else { vec![0; len] }).unwrap();
+    }
+    assert_eq!(Region::open(&dir).err(), None);
+    for (name, len) in files {
+        let whole = std::fs::read(dir.join(name)).unwrap();
+        std::fs::write(dir.join(name), &whole[..len - 1]).unwrap();
+        let e = Region::open(&dir).err().unwrap_or_default();
+        assert!(e.contains(dir.join(name).to_str().unwrap()), "{name}: {e}");
+        std::fs::write(dir.join(name), whole).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
