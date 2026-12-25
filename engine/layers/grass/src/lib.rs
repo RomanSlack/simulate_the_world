@@ -28,6 +28,7 @@
 
 mod contact;
 mod order;
+pub mod forms;
 pub mod species;
 #[cfg(test)]
 mod silhouette;

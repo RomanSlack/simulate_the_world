@@ -872,7 +872,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
     float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25) * drift_tint(cure_bias), cured);
-    if (stalk) rho = lerp(S.head.rgb * 1.12 * drift_tint(cure_bias), S.green.rgb * 1.35, .79 * delay);
+    if (stalk) rho = lerp(S.head.rgb * 1.12 * drift_tint(cure_bias), S.green.rgb * 1.35, S.cured.w < 0.0 ? 0.0 : .79 * delay);
     o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
     o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
     o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
@@ -964,7 +964,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float trans;
     float tip_cure = 0.0;
     float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz,up));
-    float3 head = lerp(S.head.rgb, S.green.rgb*1.35, .79*delay);
+    float3 head = lerp(S.head.rgb, S.green.rgb*1.35, S.cured.w < 0.0 ? 0.0 : .79*delay); // sedge spikes stay dark
     if (culm)
     {
         head_type = S.count.w;

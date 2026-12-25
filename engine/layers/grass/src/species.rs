@@ -7,6 +7,8 @@
 //! plant counts by plant size (README). Densities and ground colours are placeholders until
 //! ecology publishes `class_t24` and the herb stratum (ecology-0006, -0008).
 
+use crate::forms::{bluebunch, bluegrass_sedges, ricegrass_needle, wildrye};
+
 /// Matches `Species` in shaders/grass.slang (96 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -67,7 +69,6 @@ pub struct Species {
 /// Light through a living blade, per unit of `green_t`; the blades and the canopy mean share it.
 const LIVE_TRANS: f32 = 4.0;
 const GREEN: [f32; 3] = [0.093, 0.128, 0.049];
-const GLAUCOUS: [f32; 3] = [0.098, 0.128, 0.057];
 // Cured grass, linear sRGB albedo: between the mean of 7 measured clean samples (0.303, 0.200,
 // 0.101; spread 0.23 to 0.39 red, docs/research/measured-optics.md, optics lane 2026-12-24) and
 // the redness of the wide-native-field photos. Weathered leaves: towards measured old thatch
@@ -80,14 +81,14 @@ pub(crate) const WEATHERED: [f32; 3] = [0.195, 0.155, 0.112];
 const WEATHERED_SHARE: f32 = 0.20;
 
 pub const SPECIES: &[Species] = &[
-    Species { code: "PSSP6", name: "bluebunch wheatgrass", green: GLAUCOUS, green_t: 0.09, cured: STRAW, cured_share: 0.52, head: [0.335, 0.235, 0.115], leaf_m: 0.40, culm_m: 0.75, width_m: 0.003, base_r_m: 0.07, lean: [0.25, 0.70], droop: 0.9, crown_r_m: 0.24, leaves: 110, culms: 14, involute: false, head_type: 1 },
-    Species { code: "POSE", name: "Sandberg bluegrass", green: GREEN, green_t: 0.08, cured: [0.355, 0.255, 0.130], cured_share: 0.85, head: [0.350, 0.245, 0.130], leaf_m: 0.10, culm_m: 0.32, width_m: 0.0012, base_r_m: 0.025, lean: [0.30, 0.90], droop: 0.8, crown_r_m: 0.06, leaves: 30, culms: 8, involute: true, head_type: 1 },
-    Species { code: "ACHY", name: "Indian ricegrass", green: GREEN, green_t: 0.08, cured: [0.330, 0.240, 0.118], cured_share: 0.62, head: [0.390, 0.295, 0.165], leaf_m: 0.28, culm_m: 0.45, width_m: 0.0015, base_r_m: 0.05, lean: [0.15, 0.50], droop: 0.6, crown_r_m: 0.15, leaves: 60, culms: 20, involute: true, head_type: 2 },
-    Species { code: "HECO26", name: "needle-and-thread", green: [0.090, 0.132, 0.055], green_t: 0.08, cured: STRAW, cured_share: 0.70, head: [0.370, 0.275, 0.145], leaf_m: 0.25, culm_m: 0.55, width_m: 0.0015, base_r_m: 0.04, lean: [0.20, 0.60], droop: 0.9, crown_r_m: 0.12, leaves: 40, culms: 12, involute: true, head_type: 3 },
-    Species { code: "LECI4", name: "basin wildrye", green: [0.080, 0.120, 0.085], green_t: 0.10, cured: [0.327, 0.229, 0.107], cured_share: 0.20, head: [0.305, 0.220, 0.101], leaf_m: 0.75, culm_m: 1.60, width_m: 0.009, base_r_m: 0.18, lean: [0.15, 0.45], droop: 0.7, crown_r_m: 0.45, leaves: 66, culms: 30, involute: false, head_type: 1 },
-    Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.238, 0.114], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false, head_type: 1 },
-    Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.246, 0.120], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true, head_type: 2 },
-    Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.088, 0.110, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: -0.85, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false, head_type: 1 },
+    bluebunch::BLUEBUNCH,
+    Species { head_type: 1, ..bluebunch::SANDBERG }, // the shader has no narrow panicle (5) yet
+    ricegrass_needle::ACHY,
+    ricegrass_needle::HECO26,
+    wildrye::LECI4,
+    wildrye::DISP,
+    wildrye::SPAI,
+    bluegrass_sedges::CAGE2,
     // Tall leafy grasses of the aspen understory (mountain brome, blue wildrye): green through July.
     // A negative share: the steppe's dry patches do not cure a forest floor.
     Species { code: "BRMA4", name: "mountain brome", green: GREEN, green_t: 0.11, cured: [0.30, 0.215, 0.100], cured_share: -0.85, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.75, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 4, involute: false, head_type: 1 },
@@ -110,9 +111,9 @@ pub struct Profile {
 pub const NUM_PROFILES: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
-    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 23.0, ground: [0.22, 0.18, 0.125], fill: 0.22 },
-    Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.14, 0.11, 0.065], fill: 0.36 },
-    Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.25, 0.22, 0.15], fill: 0.27 },
+    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.35), ("POSE", 0.45), ("ACHY", 0.12), ("HECO26", 0.08)], density: 28.0, ground: [0.22, 0.18, 0.125], fill: 0.22 },
+    wildrye::MOIST,
+    wildrye::SALINE,
     Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105], fill: 0.20 },
     // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
     Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 26.0, ground: [0.12, 0.092, 0.057], fill: 0.16 },
