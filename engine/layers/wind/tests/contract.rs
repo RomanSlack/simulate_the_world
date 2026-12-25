@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use stw_planet_shape::{geodetic_to_ecef, normal_from_geodetic};
-use stw_wind::{FieldRows, Heights, Instant, OPEN, ROWS, Shelter, field_rows};
+use stw_wind::{Exposure, FieldRows, Instant, LEVEL_GROUND, ROWS, Ridges, exposure_at, field_rows};
 
 const VELOCITY: u32 = 0;
 const PAIR: u32 = 1;
@@ -17,6 +17,7 @@ const BEAT: u32 = 4;
 const OBJECT_MOTION: u32 = 5;
 const HONAMI: u32 = 6;
 const EDDY: u32 = 7;
+const EXPOSURE: u32 = 8;
 
 const LAT: f64 = 40.7;
 const LON: f64 = -111.86;
@@ -115,7 +116,7 @@ fn steady(wind: [f32; 2], time_s: f64) -> Instant {
     Instant { time_s, travel_m: wind.map(|v| f64::from(v) * time_s) }
 }
 
-fn rows(cam: Place, wind: [f32; 2], exposure: &Shelter, now: f64, before: f64) -> FieldRows {
+fn rows(cam: Place, wind: [f32; 2], exposure: &Exposure, now: f64, before: f64) -> FieldRows {
     field_rows(cam.pos, cam.up, wind, exposure, steady(wind, now), steady(wind, before))
 }
 
@@ -145,7 +146,7 @@ fn same_place_and_time_same_wind_from_any_camera_at_any_frame_rate() {
     // Each camera has a frame rate of its own: 144, 30 and 1 frames per second.
     let frames = [1. / 144., 1. / 30., 1.];
     for (cam, dt) in cams.iter().zip(frames) {
-        let exposure = Heights::default().exposure(cam.up, hills);
+        let exposure = Ridges::default().exposure(cam.up, hills).clone();
         let now = b.frame(rows(*cam, BREEZE, &exposure, T0, T0 - dt));
         for i in 0..n {
             let [x, y] = scatter(i);
@@ -158,22 +159,75 @@ fn same_place_and_time_same_wind_from_any_camera_at_any_frame_rate() {
     assert!(off < 0.02, "{off} m/s");
 }
 
-/// The exposure grid ends about 350 m from the camera, so there the promise does not hold yet.
+/// Hard rule 3: the wind at a plant is a function of place and time, so one plant at one moment
+/// has the same wind from cameras 0, 600 and 1,900 m away, and the same terrain exposure on CPU
+/// and GPU.
 #[test]
-#[ignore = "gap: terrain exposure fades out 225 to 375 m from the camera, so a plant's wind depends on where the camera is"]
 fn same_wind_from_a_camera_far_away() {
+    let n = 1000;
+    let cams = [near(LAT, LON, 0., 0.), near(LAT, LON, 600., 0.), near(LAT, LON, -1300., 1300.)];
     let mut b = Batch::default();
-    for cam in [near(LAT, LON, 0., 0.), near(LAT, LON, 600., 0.)] {
-        let exposure = Heights::default().exposure(cam.up, hills);
-        let f = b.frame(rows(cam, BREEZE, &exposure, T0, T0));
-        for i in 0..1000 {
-            let [x, y] = scatter(i);
-            b.wind(f, near(LAT, LON, 80. * x, 80. * y).pos - cam.pos, 0.12);
+    let mut twin = Vec::new();
+    for op in [VELOCITY, EXPOSURE] {
+        for cam in cams {
+            let mut ridges = Ridges::default();
+            let exposure = ridges.exposure(cam.up, hills);
+            let f = b.frame(rows(cam, BREEZE, exposure, T0, T0));
+            for i in 0..n {
+                let [x, y] = scatter(i);
+                let p = (near(LAT, LON, 80. * x, 80. * y).pos - cam.pos).as_vec3();
+                b.ask(op, f, 0, false, [p.extend(0.12).to_array(), [0.; 4], [0.; 4]]);
+                twin.push(exposure_at(exposure, p));
+            }
         }
     }
     let r = b.run();
-    let off = largest((0..1000).map(|i| distance(r[i], r[i + 1000])));
+    let (wind, exposure) = r.split_at(3 * n);
+    let off = largest((n..3 * n).map(|i| distance(wind[i % n], wind[i])));
+    let off_twin = largest(exposure.iter().zip(&twin[3 * n..]).map(|(a, b)| (a[0] - b).abs()));
+    let spread = largest(twin.iter().copied()) + largest(twin.iter().map(|v| -v));
+    println!("0, 600, 1900 m: {off:.4} m/s apart at most; CPU twin off by {off_twin:.5}; exposure spans {spread:.2}");
+    assert!(spread > 0.1, "the test ground must shape the wind");
     assert!(off < 0.02, "{off} m/s apart");
+    assert!(off_twin < 1e-3, "{off_twin}");
+}
+
+/// Where the drawn motion starts to fade (`wind_drawn`) a tree's sway is below what a pixel shows.
+#[test]
+fn motion_fades_only_where_it_is_below_a_pixel() {
+    let pixel = 60_f32.to_radians() / 1080.;
+    let cam = near(LAT, LON, 0., 0.);
+    let mut b = Batch::default();
+    let exposure = Ridges::default().exposure(cam.up, hills).clone();
+    let f = b.frame(rows(cam, BREEZE, &exposure, T0, T0 - 0.25));
+    let ranges = [225., 600., 1200., 1600., 2600.];
+    let n = 1000;
+    for range in ranges {
+        for i in 0..n {
+            let [x, y] = scatter(i);
+            let a = std::f64::consts::TAU * x;
+            let root = (near(LAT, LON, range * a.sin(), range * a.cos()).pos - cam.pos).as_vec3();
+            let (r, top) = ([y as f32, x as f32, (3.7 * y).fract() as f32, (5.3 * x).fract() as f32], [0.5, 0.5, 25., 25.]);
+            b.ask(EXPOSURE, f, 0, false, [root.extend(0.).to_array(), [0.; 4], [0.; 4]]);
+            for prev in 0..2 {
+                b.ask(SWAY, f, prev, true, [root.extend(0.).to_array(), top, r]);
+            }
+        }
+    }
+    let r = b.run();
+    for (k, range) in ranges.iter().enumerate() {
+        let part = &r[3 * n * k..3 * n * (k + 1)];
+        let drawn = part.chunks_exact(3).map(|q| q[0][1]).fold(1., f32::min);
+        let mut lean: Vec<f32> = part.chunks_exact(3).map(|q| distance(q[1], [0.; 4]) / (*range as f32 * pixel)).collect();
+        lean.sort_by(f32::total_cmp);
+        let step = largest(part.chunks_exact(3).map(|q| distance(q[1], q[2]) / (*range as f32 * pixel)));
+        println!("{range} m: drawn share {drawn:.2}; 25 m tree top off its rest by {:.3} pixels (median), {:.3} (p99); moves {step:.3} in 0.25 s", lean[n / 2], lean[n * 99 / 100]);
+        match *range {
+            2600. => assert_eq!(largest(lean), 0.),
+            1600. => assert!(drawn == 1. && lean[n * 99 / 100] < 0.6, "{drawn} {}", lean[n * 99 / 100]),
+            _ => assert_eq!(drawn, 1.),
+        }
+    }
 }
 
 /// Fast-forward: the air moves metres per frame. The remembered wind may be this
@@ -183,7 +237,7 @@ fn motion_stays_bounded_in_fast_forward() {
     let cam = near(LAT, LON, 0., 0.);
     for dt in [0.25, 0.5, 0.74, 1., 4., 60.] {
         let mut b = Batch::default();
-        let f = b.frame(rows(cam, BREEZE, &OPEN, T0, T0 - dt));
+        let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, T0, T0 - dt));
         for i in 0..4000 {
             let [x, y] = scatter(i);
             let p = (near(LAT, LON, 900. * (x - 0.5), 900. * (y - 0.5)).pos - cam.pos).as_vec3().extend(0.12).to_array();
@@ -206,8 +260,8 @@ fn the_last_frame_is_remembered_as_it_was_drawn() {
     for (wind, dt) in [(BREEZE, 1. / 60.), (BREEZE, 1. / 25.), ([12., 9.], 1. / 60.)] {
         let (a, c) = (near(LAT, LON, 0., 0.), near(LAT, LON, 0.4, 0.9));
         let mut b = Batch::default();
-        let last = b.frame(rows(a, wind, &OPEN, T0, T0 - dt));
-        let now = b.frame(rows(c, wind, &OPEN, T0 + dt, T0));
+        let last = b.frame(rows(a, wind, &LEVEL_GROUND, T0, T0 - dt));
+        let now = b.frame(rows(c, wind, &LEVEL_GROUND, T0 + dt, T0));
         let n = 4000;
         for i in 0..n {
             let [x, y] = scatter(i);
@@ -258,7 +312,7 @@ fn object_motion_is_the_difference_of_two_positions() {
 #[test]
 fn no_jump_when_a_phase_wraps_after_hours() {
     let cam = near(LAT, LON, 0., 0.);
-    let cell = |t: f64| rows(cam, BREEZE, &OPEN, t, t)[4][2];
+    let cell = |t: f64| rows(cam, BREEZE, &LEVEL_GROUND, t, t)[4][2];
     let mut wrap = T0;
     while (cell(wrap + 1.) - cell(wrap)).abs() < 2000. {
         wrap += 1.;
@@ -272,7 +326,7 @@ fn no_jump_when_a_phase_wraps_after_hours() {
         for from in [start - 2., start] {
             for s in 0..=steps {
                 let t = from + s as f64 * 0.005;
-                let f = b.frame(rows(cam, BREEZE, &OPEN, t, t - 0.005));
+                let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, t, t - 0.005));
                 for i in 0..trees {
                     let [x, y] = scatter(i);
                     let p = near(LAT, LON, 200. * x, 200. * y).pos - cam.pos;
@@ -297,7 +351,7 @@ fn no_jump_when_a_phase_wraps_after_hours() {
 fn the_field_has_no_seams_in_space() {
     for (name, lat, lon) in [("Salt Lake", LAT, LON), ("41 N", 41., LON), ("equator", 0., 20.), ("62 S", -62., 100.), ("45.5 N", 45.5, 7.)] {
         let cam = near(lat, lon, 3., -40.);
-        let exposure = Heights::default().exposure(cam.up, hills);
+        let exposure = Ridges::default().exposure(cam.up, hills).clone();
         let mut b = Batch::default();
         let f = b.frame(rows(cam, BREEZE, &exposure, T0, T0));
         let n = 15_000;
@@ -318,7 +372,7 @@ fn finite_everywhere_on_the_planet() {
         for lon in [-180., -45., 0., 179.999_99, 180.] {
             let cam = place(lat, lon, 10.);
             let mut b = Batch::default();
-            let f = b.frame(rows(cam, [-20., 14.], &Heights::default().exposure(cam.up, hills), T0, T0 - 0.1));
+            let f = b.frame(rows(cam, [-20., 14.], Ridges::default().exposure(cam.up, hills), T0, T0 - 0.1));
             for i in 0..64 {
                 let [x, y] = scatter(i);
                 b.wind(f, (cam.east * (x - 0.5) + cam.north * (y - 0.5)) * 2000., 0.4);
@@ -335,7 +389,7 @@ fn mean_and_gusts_are_as_written() {
     let speed = BREEZE[0].hypot(BREEZE[1]);
     let n = 60_000;
     let mut b = Batch::default();
-    let f = b.frame(rows(cam, BREEZE, &OPEN, T0, T0));
+    let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, T0, T0));
     for i in 0..n {
         let [x, y] = scatter(i);
         b.wind(f, near(LAT, LON, 6000. * (x - 0.5), 6000. * (y - 0.5)).pos - cam.pos, 0.);
@@ -393,7 +447,7 @@ fn gust_spectrum_and_travel() {
     let dt = 8.;
     let mut b = Batch::default();
     for t in [T0, T0 + dt] {
-        let f = b.frame(rows(cam, BREEZE, &OPEN, t, t));
+        let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, t, t));
         for l in 0..lines {
             for i in 0..n {
                 let (s, side) = ((i as f64 - n as f64 / 2.) * dx, (l as f64 - 6.) * 97.);
@@ -448,7 +502,7 @@ fn a_lag_filters_like_a_slow_plant() {
     let mut b = Batch::default();
     for s in 0..steps {
         let t = T0 + f64::from(s) * dt;
-        let f = b.frame(rows(cam, BREEZE, &OPEN, t, t));
+        let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, t, t));
         for i in 0..points {
             let [x, y] = scatter(i);
             for lag in lags {
@@ -492,7 +546,7 @@ fn trees_stay_whole_in_the_strongest_wind() {
     for speed in [0., 5., 15., 35.] {
         let wind = [0.8 * speed, -0.6 * speed];
         let mut b = Batch::default();
-        let f = b.frame(rows(cam, wind, &OPEN, T0, T0));
+        let f = b.frame(rows(cam, wind, &LEVEL_GROUND, T0, T0));
         let mut points = Vec::new();
         for i in 0..6000 {
             let [x, y] = scatter(i);
@@ -532,7 +586,7 @@ fn beats_keep_their_pitch() {
     let (n, dt) = (4096, 1. / 64.);
     for s in 0..n {
         let t = T0 + f64::from(s) * dt;
-        let f = b.frame(rows(cam, BREEZE, &OPEN, t, t));
+        let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, t, t));
         for hz in [0.24, 1.05, 4.6] {
             b.ask(BEAT, f, 0, false, [[hz, 0.37, 0., 0.], [0.; 4], [0.; 4]]);
         }
@@ -552,7 +606,7 @@ fn beats_keep_their_pitch() {
 fn wind_grows_with_height() {
     let cam = near(LAT, LON, 0., 0.);
     let mut b = Batch::default();
-    let f = b.frame(rows(cam, BREEZE, &OPEN, T0, T0));
+    let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, T0, T0));
     let heights = [0.1, 10., 100.];
     for i in 0..400 {
         let [x, y] = scatter(i);
@@ -570,9 +624,9 @@ fn wind_grows_with_height() {
 fn the_date_line_is_no_seam() {
     let cam = near(-17., 180., 0., 0.);
     let mut b = Batch::default();
-    let f = b.frame(rows(cam, BREEZE, &OPEN, T0, T0));
+    let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, T0, T0));
     let other = place(-17., -179.999_99, 1400.);
-    let g = b.frame(rows(other, BREEZE, &OPEN, T0, T0));
+    let g = b.frame(rows(other, BREEZE, &LEVEL_GROUND, T0, T0));
     for i in 0..200 {
         let [x, y] = scatter(i);
         let p = cam.pos + cam.east * 50. * x + cam.north * 50. * y;
@@ -587,7 +641,7 @@ fn the_date_line_is_no_seam() {
 fn both_frames_at_once_equal_one_at_a_time() {
     let cam = near(LAT, LON, 0., 0.);
     let mut b = Batch::default();
-    let f = b.frame(rows(cam, BREEZE, &OPEN, T0, T0 - 1. / 60.));
+    let f = b.frame(rows(cam, BREEZE, &LEVEL_GROUND, T0, T0 - 1. / 60.));
     for i in 0..4000 {
         let [x, y] = scatter(i);
         let p = (near(LAT, LON, 900. * (x - 0.5), 900. * (y - 0.5)).pos - cam.pos).as_vec3().extend(0.4).to_array();

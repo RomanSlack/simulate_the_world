@@ -731,7 +731,7 @@ pub struct Engine {
     weather_spec: String,
     wind_override: Option<[f32; 2]>,
     wind_heights: stw_wind::Heights,
-    wind_ridges: stw_wind::Heights,
+    wind_ridges: stw_wind::Ridges,
     wind_epoch: Option<(f64, DVec3)>,
     /// The plants' wind field of the last frame (motion vectors).
     wind_before: Option<stw_wind::Instant>,
@@ -1912,8 +1912,9 @@ impl Engine {
                 _ => wind.map(|v| f64::from(v) * self.world_t),
             };
             let now = stw_wind::Instant { time_s: self.world_t, travel_m };
-            let exposure = if cs.d_raw_m < 3_000. { self.wind_ridges.exposure(up, |a, b| self.terrain.height_at(a, b, 21).0) } else { stw_wind::OPEN };
-            stw_wind::field_rows(cam.pos, up, wind, &exposure, now, self.wind_before.replace(now).unwrap_or(now))
+            // Level 18: heights every 38 m are enough for 150 m cells, and few pages hold them all.
+            let exposure = if cs.d_raw_m < 3_000. { self.wind_ridges.exposure(up, |a, b| self.terrain.height_at(a, b, 18).0) } else { &stw_wind::LEVEL_GROUND };
+            stw_wind::field_rows(cam.pos, up, wind, exposure, now, self.wind_before.replace(now).unwrap_or(now))
         };
         if let Some(s) = &mut self.snow {
             let facing = cs.orientation * -DVec3::Z;

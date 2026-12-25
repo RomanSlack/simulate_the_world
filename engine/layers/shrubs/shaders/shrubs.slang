@@ -342,7 +342,7 @@ LatticePoint3 lattice_at(float3 prel)
 float3 wind_shear(float3 x, float3 n)
 {
     // Stiff twigs: a crown shears as one, so read the wind a crown's width at a time.
-    float2 gust = wind_velocity(F.wind_field, x, 0u, 0.4) * wind_fraction(x);
+    float2 gust = wind_velocity(F.wind_field, x, 0u, 0.4) * (wind_fraction(x) * wind_drawn(F.wind_field, x));
     float3 air = F.wind_field[0].xyz * gust.x + F.wind_field[1].xyz * gust.y;
     return (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
 }

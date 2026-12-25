@@ -32,6 +32,7 @@ void probe(uint3 id : SV_DispatchThreadID)
     if (q.op == 4u) r.xy = wind_beat(w, q.prev, q.a.x, q.a.y);
     if (q.op == 5u) r.xy = object_motion(float4x4(w[0], w[1], w[2], w[3]), q.a.xyz, q.b.xyz);
     if (q.op == 6u) r.x = honami(q.a.xy, q.a.z);
+    if (q.op == 8u) r.xy = float2(wind_exposure(w, q.a.xyz), wind_drawn(w, q.a.xyz));
     if (q.op == 7u) r.xy = wind_eddy(wind_lattice(w, 0u, q.prev, 0.0), q.a.xy, q.prev);
     results[id.x] = r;
 }

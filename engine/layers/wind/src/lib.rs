@@ -39,9 +39,9 @@ use stw_planet_shape::{
 };
 
 /// `WIND_ROWS` in `shaders/wind.slang`.
-pub const ROWS: usize = 28;
-/// Rows of the shared field's uniform (`shaders/wind.slang`, ADR 0100): nine for the gusts,
-/// then a [`Shelter`]-shaped grid of terrain exposure and the map of the next latitude band.
+pub const ROWS: usize = 128;
+/// Rows of the shared field's uniform (`shaders/wind.slang`, ADR 0100): the gusts, the grid of
+/// terrain exposure and the map of the next latitude band.
 pub type FieldRows = [[f32; 4]; ROWS];
 
 /// The field at one instant: mean wind and its integral since the clock's zero (m, east and
@@ -56,7 +56,7 @@ pub struct Instant {
 /// frame) for motion vectors. Lattice cells are reduced in f64: a map (equirectangular, one per
 /// degree of latitude) fixes them to the planet, the wind's integral carries them. A plant
 /// always reads the map of its own band, whichever band the camera is in.
-pub fn field_rows(camera: DVec3, up: DVec3, wind: [f32; 2], exposure: &Shelter, now: Instant, before: Instant) -> FieldRows {
+pub fn field_rows(camera: DVec3, up: DVec3, wind: [f32; 2], exposure: &Exposure, now: Instant, before: Instant) -> FieldRows {
     const A: f64 = 6_378_137.;
     const E2: f64 = 0.006_694_379_990_14;
     const CELL: [f64; 3] = [74., 27., 9.];
@@ -74,12 +74,14 @@ pub fn field_rows(camera: DVec3, up: DVec3, wind: [f32; 2], exposure: &Shelter, 
     let scale = [A * band / a.max(1.), A / (m + b)];
     let speed = wind[0].hypot(wind[1]);
     let mut rows = [[0.; 4]; ROWS];
-    rows[9..27].copy_from_slice(exposure);
+    rows[9..11].copy_from_slice(&exposure.axes);
+    rows[12..120].copy_from_slice(&exposure.cells);
+    rows[120][0] = (lat.tan() / A) as f32;
     rows[8][3] = (parallel.to_radians() * A - map[1]) as f32;
     for k in 0..3 {
-        rows[27][k] = (lon * A * (next - band) / CELL[k]).rem_euclid(4096.) as f32;
+        rows[11][k] = (lon * A * (next - band) / CELL[k]).rem_euclid(4096.) as f32;
     }
-    rows[27][3] = (next / band) as f32;
+    rows[11][3] = (next / band) as f32;
     rows[0] = (east * scale[0]).as_vec3().extend(wind[0]).to_array();
     rows[1] = (up.cross(east) * scale[1]).as_vec3().extend(wind[1]).to_array();
     for (f, at) in [now, before].iter().enumerate() {
@@ -112,6 +114,115 @@ pub const OPEN: Shelter = {
     field[1] = [0.; 4];
     field
 };
+
+/// Side of the exposure grid (`WIND_GRID` in `shaders/wind.slang`).
+const GRID: usize = 36;
+
+/// Terrain exposure on 36 by 36 planet-fixed cells of about 150 m around the camera, packed as
+/// `shaders/wind.slang` reads it. The value of a cell does not depend on the camera.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Exposure {
+    axes: [[f32; 4]; 2],
+    cells: [[f32; 4]; GRID * GRID / 12],
+}
+
+/// Exposure 1 everywhere.
+pub const LEVEL_GROUND: Exposure = {
+    let one = (102 * 0x0001_0101) as f32;
+    Exposure { axes: [[0.; 4]; 2], cells: [[one; 4]; GRID * GRID / 12] }
+};
+
+/// Windy ridges and calm hollows (README): the exposure grid and the heights it comes from.
+pub struct Ridges {
+    heights: Vec<Option<(CellKey, f64)>>,
+    key: Option<CellKey>,
+    grid: Exposure,
+}
+
+impl Default for Ridges {
+    fn default() -> Self {
+        Self { heights: vec![None; 64 * 64], key: None, grid: LEVEL_GROUND }
+    }
+}
+
+impl Ridges {
+    /// Wind over the mean on cells of about 150 m, from the height above the ground one and two
+    /// cells around. After Jackson and Hunt (1975) the speed-up over a low hill is about twice
+    /// its height over its half length.
+    pub fn exposure(&mut self, up: DVec3, height_at: impl Fn(f64, f64) -> f64) -> &Exposure {
+        const LEVEL: u8 = 16;
+        const CELL_M: f64 = 150.;
+        let n = 1_i64 << LEVEL;
+        let (key, f) = normal_to_key(up, LEVEL);
+        let (ci, cj) = (i64::from(key.i), i64::from(key.j));
+        let point = |i: i64, j: i64| {
+            let (a, b) = geodetic_from_normal(key_center_normal(CellKey::new(key.face, LEVEL, i as u32, j as u32)));
+            (geodetic_to_ecef(a, b, 0.), a, b)
+        };
+        // One cell along each axis, inward at the last cell of a face.
+        let step = |c: i64| if c + 1 < n { 1 } else { -1 };
+        let p = point(ci, cj).0;
+        let dx = (point(ci + step(ci), cj).0 - p) * step(ci) as f64;
+        let dy = (point(ci, cj + step(cj)).0 - p) * step(cj) as f64;
+        let u = dy.cross(up) / dx.dot(dy.cross(up));
+        let v = up.cross(dx) / dy.dot(up.cross(dx));
+        const MID: i64 = GRID as i64 / 2 - 1;
+        self.grid.axes = [u.as_vec3().extend(MID as f32 - 0.5 + f.x as f32).to_array(), v.as_vec3().extend(MID as f32 - 0.5 + f.y as f32).to_array()];
+        if self.key == Some(key) {
+            return &self.grid;
+        }
+        self.key = Some(key);
+        let heights = &mut self.heights;
+        let mut height = |i: i64, j: i64| {
+            let k = CellKey::new(key.face, LEVEL, i as u32, j as u32);
+            let slot = &mut heights[(j % 64 * 64 + i % 64) as usize];
+            match *slot {
+                Some((old, h)) if old == k => h,
+                _ => {
+                    let (_, a, b) = point(i, j);
+                    let h = height_at(a.to_degrees(), b.to_degrees());
+                    *slot = Some((k, h));
+                    h
+                }
+            }
+        };
+        let mut packed = [0_u32; GRID * GRID / 3];
+        for c in 0..GRID * GRID {
+            let (i, j) = (ci - MID + (c % GRID) as i64, cj - MID + (c / GRID) as i64);
+            // No cell knows its neighbours across a cube seam, so the wind is the mean on every
+            // cell whose grid could reach one, from whichever side the camera looks.
+            let edge = i.min(j).min(n - 1 - i).min(n - 1 - j);
+            let weight = ((edge - 24) as f64 / 4.).clamp(0., 1.);
+            let mut gain = 1.;
+            if weight > 0. {
+                let h = height(i, j);
+                let mut above = |r: i64| {
+                    let ring = [(-r, 0), (0, -r), (r, 0), (0, r), (-r, -r), (r, -r), (-r, r), (r, r)];
+                    (h - ring.iter().map(|(a, b)| height(i + a, j + b)).sum::<f64>() / 8.) / (r as f64 * CELL_M)
+                };
+                gain = 1. + weight * ((1. + 2. * (above(1) + above(2))).clamp(0.4, 1.9) - 1.);
+            }
+            packed[c / 3] |= (((gain - 0.4) * 170.).round() as u32) << (8 * (c % 3));
+        }
+        for (i, v) in packed.iter().enumerate() {
+            self.grid.cells[i / 4][i % 4] = *v as f32;
+        }
+        &self.grid
+    }
+}
+
+/// CPU twin of `wind_exposure` in `shaders/wind.slang`: share of the mean wind at `pos`
+/// (camera-relative ECEF, m).
+pub fn exposure_at(field: &Exposure, pos: Vec3) -> f32 {
+    let [a, b] = field.axes.map(Vec4::from_array);
+    let q = glam::Vec2::new(a.truncate().dot(pos) + a.w, b.truncate().dot(pos) + b.w);
+    let q = q.clamp(glam::Vec2::ZERO, glam::Vec2::splat(GRID as f32 - 1.0001));
+    bilinear(q.as_dvec2(), |x, y| {
+        let i = y * GRID + x;
+        let three = field.cells[i / 12][i / 3 % 4] as u32;
+        0.4 + f64::from(three >> (8 * (i % 3)) & 255) / 170.
+    }) as f32
+}
 
 pub struct Heights {
     cells: [Option<(CellKey, f64)>; 256],
@@ -209,28 +320,6 @@ impl Heights {
         }
         out
     }
-
-    /// Windy ridges and calm hollows: wind over the mean on cells of about 150 m, from the
-    /// height above the ground one and two cells around. After Jackson and Hunt (1975) the
-    /// speed-up over a low hill is about twice its height over its half length.
-    pub fn exposure(&mut self, up: DVec3, height_at: impl Fn(f64, f64) -> f64) -> Shelter {
-        const LEVEL: u8 = 16;
-        const CELL_M: f64 = 150.;
-        let mut out = OPEN;
-        let Some(p) = self.patch(up, LEVEL, height_at) else { return out };
-        out[..2].copy_from_slice(&p.rows);
-        for i in 0..64 {
-            let (x, y) = (4 + i % 8, 4 + i / 8);
-            let above = |r: usize| {
-                let ring = [(0, r), (r, 0), (2 * r, r), (r, 2 * r), (0, 0), (2 * r, 0), (0, 2 * r), (2 * r, 2 * r)];
-                let mean = ring.iter().map(|(a, b)| p.h[16 * (y - r + b) + x - r + a]).sum::<f64>() / 8.;
-                (p.h[16 * y + x] - mean) / (r as f64 * CELL_M)
-            };
-            let gain = (1. + 2. * (above(1) + above(2))).clamp(0.4, 1.9) as f32;
-            out[2 + i / 4][i % 4] = 1. + p.weight * (gain - 1.);
-        }
-        out
-    }
 }
 
 pub fn local_speed(field: &Shelter, pos: Vec3) -> f32 {
@@ -258,7 +347,7 @@ mod tests {
         // Lattice coordinate of one plant, from two cameras 90 m apart.
         let plant = at(lat + 4e-6, lon - 6e-6).0;
         let coord = |cam: (DVec3, DVec3), t: Instant, k: usize| -> [f64; 2] {
-            let r = field_rows(cam.0, cam.1, [5., -3.], &OPEN, t, t);
+            let r = field_rows(cam.0, cam.1, [5., -3.], &LEVEL_GROUND, t, t);
             let d = (plant - cam.0).as_vec3();
             std::array::from_fn(|c| {
                 let along = Vec3::from_slice(&r[c][..3]).dot(d) / [74., 27., 9.][k];
@@ -274,7 +363,7 @@ mod tests {
         }
         // A paused clock moves nothing; a running one carries the pattern downwind.
         let (cam, up) = at(lat, lon);
-        let r = field_rows(cam, up, [5., -3.], &OPEN, now, now);
+        let r = field_rows(cam, up, [5., -3.], &LEVEL_GROUND, now, now);
         assert_eq!(r[2..5], r[5..8]);
         assert_eq!(r[8][0], r[8][1]);
         let later = Instant { time_s: now.time_s + 1., travel_m: [now.travel_m[0] + 5., now.travel_m[1] - 3.] };
@@ -292,11 +381,11 @@ mod tests {
         let now = Instant { time_s: 1.4e9, travel_m: [7.0e9, -4.2e9] };
         // `lattice` and `wind_map` of shaders/wind.slang.
         let coord = |cam: (DVec3, DVec3), plant: DVec3, k: usize| -> f64 {
-            let r = field_rows(cam.0, cam.1, [5., -3.], &OPEN, now, now);
+            let r = field_rows(cam.0, cam.1, [5., -3.], &LEVEL_GROUND, now, now);
             let d = (plant - cam.0).as_vec3();
             let [x, y] = std::array::from_fn(|c| Vec3::from_slice(&r[c][..3]).dot(d));
             let over = if r[8][3] > 0. { y > r[8][3] } else { y <= r[8][3] };
-            let (shift, ratio) = if over { (r[27][k], r[27][3]) } else { (0., 1.) };
+            let (shift, ratio) = if over { (r[11][k], r[11][3]) } else { (0., 1.) };
             (f64::from(r[2 + k][2]) + f64::from(r[2 + k][0] + x * ratio / [74., 27., 9.][k]) + f64::from(shift)).rem_euclid(4096.)
         };
         for side in [-1., 1.] {
@@ -364,16 +453,17 @@ mod tests {
     #[test]
     fn ridges_are_windier_than_hollows() {
         let up = stw_planet_shape::normal_from_geodetic(0.71, -1.95);
-        let flat = Heights::default().exposure(up, |_, _| 1400.);
-        assert_eq!(local_speed(&flat, Vec3::ZERO), 1.);
+        let mut ridges = Ridges::default();
+        let flat = ridges.exposure(up, |_, _| 1400.);
+        assert_eq!(exposure_at(flat, Vec3::ZERO), 1.);
         let cone = |sign: f64| {
             move |lat: f64, lon: f64| {
                 let d = ((lat.to_radians() - 0.71) * 6.37e6).hypot((lon.to_radians() + 1.95) * 4.83e6);
                 1400. + sign * 0.3 * (600. - d).max(0.)
             }
         };
-        let top = local_speed(&Heights::default().exposure(up, cone(1.)), Vec3::ZERO);
-        let bowl = local_speed(&Heights::default().exposure(up, cone(-1.)), Vec3::ZERO);
+        let top = exposure_at(Ridges::default().exposure(up, cone(1.)), Vec3::ZERO);
+        let bowl = exposure_at(Ridges::default().exposure(up, cone(-1.)), Vec3::ZERO);
         assert!(top > 1.4 && bowl < 0.6, "{top} {bowl}");
     }
 

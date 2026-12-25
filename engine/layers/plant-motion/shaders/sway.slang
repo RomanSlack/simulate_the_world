@@ -17,7 +17,7 @@ float stem_bend(float z, float speed)
 // and Maguire 2004, about 0.2 to 0.3 Hz at 20 m). Branches bob faster, in patches of the crown
 // so that wood and leaves stay joined.
 // `air`: the wind at the root in the same frame, from wind_velocity or wind_pair with a lag of
-// 0.9 s for conifers and 1.2 s for broadleaf trees.
+// 0.9 s for conifers and 1.2 s for broadleaf trees. Scale the result by `wind_drawn` at the root.
 float3 tree_sway_in(float4 w[WIND_ROWS], uint prev, float2 air, float3 p, float tall, float4 rnd, bool conifer)
 {
     if (w[8].z < 0.01 || p.z <= 0.0)
@@ -47,7 +47,7 @@ float3 tree_sway_in(float4 w[WIND_ROWS], uint prev, float2 air, float3 p, float 
 
 float3 tree_sway(float4 w[WIND_ROWS], uint prev, float3 root, float3 p, float tall, float4 rnd, bool conifer)
 {
-    return tree_sway_in(w, prev, wind_velocity(w, root, prev, conifer ? 0.9 : 1.2), p, tall, rnd, conifer);
+    return tree_sway_in(w, prev, wind_velocity(w, root, prev, conifer ? 0.9 : 1.2), p, tall, rnd, conifer) * wind_drawn(w, root);
 }
 
 // The same bend for a crown the conifer stand draws analytically: ECEF offset (m) of the crown
@@ -55,7 +55,7 @@ float3 tree_sway(float4 w[WIND_ROWS], uint prev, float3 root, float3 p, float ta
 float3 stand_sway(float4 w[WIND_ROWS], float3 root, float z)
 {
     float2 air = wind_velocity(w, root, 0u, 0.9);
-    float2 h = air * (0.0016 * 0.83 * stem_bend(z, length(air)));
+    float2 h = air * (0.0016 * 0.83 * stem_bend(z, length(air)) * wind_drawn(w, root));
     return h.x * w[0].xyz + h.y * w[1].xyz;
 }
 

@@ -2193,7 +2193,7 @@ float4 canopy_main(FsIn i, out float share)
     {
         float span = d / fr.anchor_rel.w / max(.02, mu_v);
         float wave = honami(wind_velocity(fr.wind_field, p, 0u, .12), calm * wind_exposure(fr.wind_field, p));
-        shade_sun *= lerp(wave, 1., smoothstep(6., 25., span));
+        shade_sun *= lerp(1., wave, (1. - smoothstep(6., 25., span)) * wind_drawn(fr.wind_field, p));
     }
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;

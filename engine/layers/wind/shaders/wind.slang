@@ -7,16 +7,19 @@
 //     5..7  the same for the previous frame (motion vectors)
 //     8     x, y: world clock this and the previous frame (s, wrapped at WIND_CLOCK),
 //           z: mean speed (m/s), w: metres north to the nearest whole parallel
-//     9..26 terrain exposure around the camera, laid out as shelter.slang's grid: two rows
-//           projecting relative ECEF onto 8 by 8 cells of about 150 m, then the cells
-//     27    beyond that parallel: xyz lattice shift per eddy size (cells), w east scale
+//     9, 10 relative ECEF to cells of the terrain exposure grid, w: the camera's place in it
+//     11    beyond that parallel: xyz lattice shift per eddy size (cells), w east scale
+//     12..119 36 by 36 cells of about 150 m, fixed to the planet: 12 to a row, three bytes to
+//           a float, each 170 * (exposure - 0.4)
+//     120   x: tan(latitude) over the Earth's radius (1/m)
 //
 // Three sizes of eddy travel downwind, each at its own share of the mean speed, so a gust front
 // crosses the meadow while its detail changes. Cells come from integer hashing only.
 #ifndef STW_WIND
 #define STW_WIND
 
-static const uint WIND_ROWS = 28u;
+static const uint WIND_ROWS = 128u;
+static const uint WIND_GRID = 36u;
 static const float WIND_CLOCK = 512.0;
 static const float WIND_TAU = 6.2831853;
 static const float3 WIND_INV_CELL = float3(1.0 / 74.0, 1.0 / 27.0, 1.0 / 9.0); // cells (m)
@@ -61,22 +64,33 @@ float4 wind_eddy2(float4 lattice, float2 d, float2 shift, uint k)
 }
 float2 wind_eddy(float4 lattice, float2 d, uint k) { return wind_eddy2(lattice, d, float2(0.0, 0.0), k).xy; }
 
+// Terrain exposure of one cell. CPU twin: `exposure_at` in src/lib.rs.
+float wind_cell(float4 w[WIND_ROWS], uint2 c)
+{
+    uint i = c.y * WIND_GRID + c.x;
+    uint three = uint(w[12u + i / 12u][(i / 3u) & 3u]);
+    return 0.4 + float((three >> (8u * (i % 3u))) & 255u) * (1.0 / 170.0);
+}
+
 // Share of the mean wind reaching the ground's shape at `p`: over 1 on ridges, under 1 in
-// hollows, 1 beyond about 350 m of the camera.
+// hollows. A function of the place alone, wherever `wind_drawn` is over 0.
 float wind_exposure(float4 w[WIND_ROWS], float3 p)
 {
     float2 d = float2(dot(w[9].xyz, p), dot(w[10].xyz, p));
-    float weight = saturate(2.5 - max(abs(d.x), abs(d.y)));
-    float2 q = clamp(d + float2(w[9].w, w[10].w), 0.0, 6.9999);
+    float2 q = clamp(d + float2(w[9].w, w[10].w), 0.0, float(WIND_GRID) - 1.0001);
     uint2 a = uint2(q);
     float2 f = frac(q);
-    float4 z;
-    [unroll] for (uint j = 0u; j < 4u; j++)
-    {
-        uint2 c = a + uint2(j & 1u, j >> 1u);
-        z[j] = w[11u + 2u * c.y + c.x / 4u][c.x & 3u];
-    }
-    return lerp(1.0, lerp(lerp(z.x, z.y, f.x), lerp(z.z, z.w, f.x), f.y), weight);
+    return lerp(lerp(wind_cell(w, a), wind_cell(w, a + uint2(1u, 0u)), f.x),
+                lerp(wind_cell(w, a + uint2(0u, 1u)), wind_cell(w, a + uint2(1u, 1u)), f.x), f.y);
+}
+
+// Share of a plant's motion that is drawn: 1 up to about 2 km from the camera, 0 past 2.4 km,
+// where the exposure grid ends. There a 25 m tree in a gust of 15 m/s bends by about half a pixel (60 degree
+// lens, 1080 rows; tests/contract.rs). It scales what is drawn, never the wind itself.
+float wind_drawn(float4 w[WIND_ROWS], float3 p)
+{
+    float cells = max(max(abs(dot(w[9].xyz, p)), abs(dot(w[10].xyz, p))), length(p) * (1.0 / 150.0));
+    return 1.0 - smoothstep(13.0, 16.0, cells);
 }
 
 // Map metres of `p` from the camera (xy), 1 beyond the nearest whole parallel (z), and the
@@ -84,14 +98,15 @@ float wind_exposure(float4 w[WIND_ROWS], float3 p)
 float4 wind_map(float4 w[WIND_ROWS], float3 p)
 {
     float2 d = float2(dot(w[0].xyz, p), dot(w[1].xyz, p));
+    d += w[120].x * d.x * float2(d.y, -0.5 * d.x); // meridians converge, parallels bend
     float y = w[8].w;
     bool over = y > 0.0 ? d.y > y : d.y <= y;
-    return float4(over ? d.x * w[27].w : d.x, d.y, over ? 1.0 : 0.0, smoothstep(0.0, 60.0, abs(d.y - y)));
+    return float4(over ? d.x * w[11].w : d.x, d.y, over ? 1.0 : 0.0, smoothstep(0.0, 60.0, abs(d.y - y)));
 }
 float4 wind_lattice(float4 w[WIND_ROWS], uint prev, uint k, float over)
 {
     float4 l = w[2u + 3u * prev + k];
-    float shift = over * w[27][k];
+    float shift = over * w[11][k];
     return l + float4(frac(shift), 0.0, floor(shift), 0.0);
 }
 
