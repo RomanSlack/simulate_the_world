@@ -4,7 +4,7 @@
 #   tools/remote bench/places/timpanogos.sh OUT_DIR [extra stw flags...]
 # VIEWS="basin wall" picks views, BIN=path another build, WARM=400 for finals, JOBS=1 or 2.
 # basin: the pose of "Mount Timpanogos, UT.jpg" (Wikimedia Commons, Brian Smith, CC BY-SA 3.0),
-# solved from its skyline against the 30 m elevation model (mean error 0.38 degrees); 42 mm
+# solved from its skyline against the USGS 10 m elevation model (mean error 0.25 degrees); 42 mm
 # equivalent lens from its EXIF. wall: the GPS spot of "Mount Timpanogos Trail - panoramio
 # (8).jpg" (photophat, CC BY 3.0). The engine never reads the photos.
 set -uo pipefail
@@ -20,8 +20,8 @@ one() { # name, flags...
 }
 view() {
   case $1 in
-    basin) one basin --stand 40.40130,-111.64530,191.5,6.8 --eye 1.7 --fov 31.9 --size 1280x853 $FULL "${@:2}" ;;
-    ground) one ground --stand 40.40130,-111.64530,191.5,-14 --eye 1.7 --fov 45 --size 1280x853 $FULL "${@:2}" ;;
+    basin) one basin --stand 40.40360,-111.64400,193,7.55 --eye 1.7 --fov 31.9 --size 1280x853 $FULL "${@:2}" ;;
+    ground) one ground --stand 40.40360,-111.64400,193,-14 --eye 1.7 --fov 45 --size 1280x853 $FULL "${@:2}" ;;
     wall) one wall --stand 40.39516,-111.63474,243,20 --eye 1.7 --fov 15 --size 1280x960 $FULL "${@:2}" ;;
     air) one air --stand 40.4060,-111.6290,232,-12 --eye 500 --fov 45 --size 1280x853 $FULL "${@:2}" ;;
     *) echo "no view $1" ;;

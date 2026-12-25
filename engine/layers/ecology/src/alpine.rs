@@ -637,6 +637,36 @@ mod tests {
     }
 
     #[test]
+    fn level_beds_stay_on_timpanogos() {
+        for (name, la, lo) in [("Olympus", 40.656, -111.770), ("Blanche", 40.633, -111.718), ("Cecret", 40.570, -111.622), ("Mirror Lake", 40.704, -110.888), ("home", 40.7012, -111.8588)] {
+            assert_eq!(bed_share(la, lo), 0.0, "{name}");
+        }
+        for (name, la, lo) in [("summit", 40.3908, -111.6459), ("basin", 40.4013, -111.6453), ("Emerald Lake", 40.3853, -111.6380)] {
+            assert_eq!(bed_share(la, lo), 1.0, "{name}");
+        }
+    }
+
+    #[test]
+    fn bedded_rock_is_wall_when_steep_and_rubble_when_level() {
+        // the same bare rock texel everywhere: score 0.9, no scree of its own, no snow, no plants
+        let mix = |la: f64, lo: f64, nu: f32| {
+            let n = 64;
+            let texels = |c: [u8; 4]| c.repeat(n * n);
+            let f = Field { anchor: anchor(la, lo), data: Some([texels([230, 0, 0, 0]), texels([255, 128, 128, 0])].concat()), n };
+            let (la, lo) = anchor_deg(f.anchor);
+            f.mix(la, lo, stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), 3_200.0).to_array(), nu, 2.0)
+        };
+        let (blanche, timp) = ((40.633, -111.718), (40.391, -111.646));
+        for nu in [1.0, 0.5] {
+            let m = mix(blanche.0, blanche.1, nu);
+            assert!(m.slab > 0.99 && m.talus < 0.01, "{m:?}");
+        }
+        let (level, wall) = (mix(timp.0, timp.1, 1.0), mix(timp.0, timp.1, 0.5));
+        assert!(level.slab < 0.01 && level.talus > 0.99, "{level:?}");
+        assert!(wall.slab > 0.99 && wall.talus < 0.01, "{wall:?}");
+    }
+
+    #[test]
     fn low_ground_has_no_field() {
         assert!(bake(&|_, _| 1_300.0, &|_, _| 1.0, &|_, _| None, anchor(40.7, -111.86), ANCHOR_DEG, 64, STEP_M).is_none());
     }
