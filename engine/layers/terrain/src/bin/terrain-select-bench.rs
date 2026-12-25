@@ -294,6 +294,9 @@ fn main() {
     let mut gpu_ms: FxHashMap<u64, BTreeMap<&'static str, f64>> = FxHashMap::default();
     let mut counters: FxHashMap<u64, SelCounters> = FxHashMap::default();
     let step = if quick { 4 } else { 1 };
+    // clusters made: not resident before, again from a finer page, again for the normal tile
+    let mut made = [0u64; 3];
+    let mut evicted = 0u64;
     let tl = |graph: &mut FrameGraph, gpu_ms: &mut FxHashMap<u64, BTreeMap<&'static str, f64>>| {
         for ft in graph.drain_timings() {
             gpu_ms.insert(ft.frame_index, ft.passes.iter().map(|p| (p.0, p.1)).collect());
@@ -305,6 +308,10 @@ fn main() {
         let tf = tg_frame(&tg);
         let rep = graph.run_frame(&gpu).expect("frame");
         tg.end_frame();
+        for (m, g) in made.iter_mut().zip([gf.gen_new, gf.gen_finer, gf.gen_tile]) {
+            *m += g as u64;
+        }
+        evicted += gf.evicted as u64;
         for c in gf.counters {
             counters.insert(c.frame, c);
         }
@@ -410,6 +417,7 @@ fn main() {
         "gpu": gpu.adapter_info.name, "clock_samples": clocks.len(), "mhz_max": mhz_max, "mhz_p50": pct(&mhz, 0.5), "mhz_min": pct(&mhz, 0.0),
         "util_p50": pct(&parsed.iter().map(|x| x.2).collect::<Vec<_>>(), 0.5),
         "resident_clusters_end": tg.resident_clusters(),
+        "generated_new_finer_tile": made, "evicted": evicted,
         "segments": segs,
         // per frame: path frame, GPU select ms (NaN if not timed), full clock, visited, leaves, drawn, fallback, cap
         "frames": rows.iter().map(|r| {

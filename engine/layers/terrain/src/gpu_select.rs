@@ -42,7 +42,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DMat3, DVec3};
+use glam::{DMat3, DVec3, DVec4};
 use rustc_hash::{FxHashMap, FxHashSet};
 use stw_core_coords::CameraState;
 use stw_planet_shape::camera::{CAMERA_CELL_LEVEL, CameraCell, CameraFacesGpu};
@@ -145,6 +145,47 @@ fn preload_splits() -> f32 {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let enabled = ENABLED.get_or_init(|| std::env::var("STW_TERRAIN_PRELOAD_SPLITS").is_ok_and(|v| v == "1"));
     if *enabled { 1.0 } else { 0.0 }
+}
+
+/// `STW_TERRAIN_STILL=0`: select every frame, also when nothing changed (A/B).
+fn still_on() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("STW_TERRAIN_STILL").map_or(true, |v| v != "0"))
+}
+/// How far (pixels at the image centre) a resting camera's selection frustum is opened, so
+/// that one selection holds for every sub-pixel TAA jitter of that camera.
+const STILL_GUARD_PX: f64 = 4.0;
+
+/// What a selection depends on besides the resident set, and whether that set changed with it.
+struct LastSelect {
+    frame: u64,
+    pos: DVec3,
+    ppr: f64,
+    target_px: f64,
+    max_level: u8,
+    /// The side planes selected with (inward, through the camera).
+    planes: [DVec4; 4],
+    /// No table edit, page or generation job went to the GPU in that frame.
+    clean: bool,
+}
+
+/// Every view ray of `cam` lies inside `planes` opened by `slack` radians.
+fn frustum_inside(cam: &CameraState, planes: &[DVec4; 4], slack: f64) -> bool {
+    let ty = (0.5 * cam.fov_y).tan();
+    let tx = ty * cam.viewport.x as f64 / cam.viewport.y as f64;
+    [(-tx, -ty), (tx, -ty), (-tx, ty), (tx, ty)].into_iter().all(|(x, y)| {
+        let d = cam.rot * DVec3::new(x, y, -1.0);
+        planes.iter().all(|p| p.truncate().dot(d) + slack >= -1e-12)
+    })
+}
+
+/// The side planes turned outward by `slack` radians.
+fn open_planes(cam: &CameraState, planes: [DVec4; 4], slack: f64) -> [DVec4; 4] {
+    let fwd = cam.rot * -DVec3::Z;
+    planes.map(|p| {
+        let n = p.truncate() + slack * fwd;
+        (n / n.length()).extend(p.w)
+    })
 }
 
 const MAX_PAGE_LEVEL: u8 = 26;
@@ -431,6 +472,13 @@ pub struct GpuFrame {
     pub tiles_short: u32,
     pub edits: u32,
     pub resident: u32,
+    /// `generated` by cause: a cluster that was not resident, one made again from a finer
+    /// data page, one made again only for its normal tile.
+    pub gen_new: u32,
+    pub gen_finer: u32,
+    pub gen_tile: u32,
+    /// Nothing changed since the last selection: its instance list is drawn again.
+    pub still: bool,
     /// No readback this frame: the ring entry was still in flight (terrain-0014).
     pub readback_skipped: bool,
     /// Counters that arrived this frame (from earlier frames).
@@ -486,6 +534,8 @@ struct Shared {
     edits: u32,
     bounds: u32,
     max_level: u32,
+    /// No selection this frame: the buffers still hold the right one.
+    still: bool,
     /// Ring entry the readback pass copies into, with its window starts.
     rb: Option<(usize, u32, u32)>,
 }
@@ -640,6 +690,9 @@ pub struct GpuSelect {
     deepest: Option<u32>,
     /// The latest readback counted nodes that wanted to split at its cap.
     capped: bool,
+    /// The latest readback asked for nothing: no cluster, page or deeper level is missing.
+    quiet: bool,
+    last: Option<LastSelect>,
     initialized: bool,
 }
 
@@ -754,6 +807,8 @@ impl GpuSelect {
             counters_in: Vec::new(),
             deepest: None,
             capped: false,
+            quiet: false,
+            last: None,
             initialized: false,
         }
     }
@@ -867,6 +922,7 @@ impl GpuSelect {
             sc.cap = c[63];
             self.deepest = (2..32u32).rev().find(|&l| sc.per_level[l as usize] > 0);
             self.capped = sc.capped > 0;
+            self.quiet = sc.requests == 0 && sc.page_requests == 0 && sc.missing == 0 && sc.capped == 0 && sc.overflow == 0;
             let nr = sc.requests.min(REQ_CAP) as usize;
             let np = sc.page_requests.min(PREQ_CAP) as usize;
             let req: &[[u32; 4]] = bytemuck::cast_slice(&data[RB_REQ as usize..RB_REQ as usize + nr * 16]);
@@ -885,6 +941,24 @@ impl GpuSelect {
     }
 }
 
+impl GpuSelect {
+    /// The last selection was made from this camera (up to a turn its planes cover), found
+    /// everything resident and nothing changed with it or since: selecting again would give
+    /// the same instance list.
+    fn is_still(&self, cam: &CameraState, params: &SelectParams) -> bool {
+        self.last.as_ref().is_some_and(|l| {
+            l.clean && self.quiet && self.rb_frame == l.frame && self.pending_req.is_empty() && self.pending_preq.is_empty()
+                && l.at(cam, params) && frustum_inside(cam, &l.planes, 0.0)
+        })
+    }
+}
+
+impl LastSelect {
+    fn at(&self, cam: &CameraState, params: &SelectParams) -> bool {
+        self.pos == cam.pos && self.ppr == cam.px_per_rad() && self.target_px == params.target_px && self.max_level == params.max_level
+    }
+}
+
 impl TerrainGpu {
     fn gsel(&mut self) -> &mut GpuSelect {
         self.gsel.as_mut().expect("TerrainGpu::new_gpu_driven")
@@ -896,15 +970,23 @@ impl TerrainGpu {
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_gpu(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain, cam: &CameraState, look: &Look, budget: Budget, params: &SelectParams) -> GpuFrame {
         let t0 = Instant::now();
-        self.frame += 1;
-        let frame = self.frame;
         let mut out = GpuFrame::default();
         self.jobs.clear();
         let mut gs = self.gsel.take().expect("TerrainGpu::new_gpu_driven");
         let cur = gs.ring_next;
         gs.drain(gpu);
         out.counters = std::mem::take(&mut gs.counters_in);
+        let still = still_on() && gs.is_still(cam, params) && self.page_events.is_empty();
+        gs.shared.borrow_mut().still = still;
         self.gsel = Some(gs);
+        if still {
+            // The frame number stands still too: ages of slots and pages count selections.
+            self.draw_again(gpu, graph, cam, look, params, &mut out);
+            out.cpu_select_ms = t0.elapsed().as_secs_f64() * 1e3;
+            return out;
+        }
+        self.frame += 1;
+        let frame = self.frame;
         let mut lap = Lap::new(t0);
         lap.mark(&mut out, 0);
         if !self.gsel().initialized {
@@ -1139,12 +1221,14 @@ impl TerrainGpu {
                     let nb_req = ((r[0] >> 25) & 3) as u8;
                     let cell_m = f32::from_bits(r[3]) as f64;
                     let gs = self.gsel.as_mut().unwrap();
+                    let mut allocated = false;
                     let slot = match gs.resident.get(&key) {
                         Some(s) if gs.slot_page[s as usize] >= p_req && gs.slot_nb[s as usize] >= nb_req => continue,
                         Some(s) => s,
                         None => match gs.alloc(key, frame) {
                             Some(s) => {
                                 allocs += 1;
+                                allocated = true;
                                 s
                             }
                             None => break 'req,
@@ -1177,6 +1261,13 @@ impl TerrainGpu {
                         nb += 1;
                     }
                     let gs = self.gsel.as_mut().unwrap();
+                    if allocated {
+                        out.gen_new += 1;
+                    } else if pk.level > gs.slot_page[slot as usize] {
+                        out.gen_finer += 1;
+                    } else {
+                        out.gen_tile += 1;
+                    }
                     gs.slot_page[slot as usize] = pk.level;
                     // a tile for drawn clusters only (selection asks with nb_req > 0) or one that has
                     // one; without a tile to be had the levels are recorded anyway (vertex normals
@@ -1233,7 +1324,12 @@ impl TerrainGpu {
         let cell = CameraCell::new(cam.pos, CAMERA_CELL_LEVEL, h_cam);
         let b: DMat3 = cell.basis;
         let view = View::new(cam);
-        let planes = frustum_planes(cam).map(|p| {
+        // a resting camera still turns by the TAA jitter: select once for all of them
+        let slack = STILL_GUARD_PX / cam.px_per_rad();
+        let resting = still_on() && self.gsel().last.as_ref().is_some_and(|l| l.at(cam, params) && frustum_inside(cam, &l.planes, slack));
+        let sides = frustum_planes(cam);
+        let sides = if resting { open_planes(cam, sides, slack) } else { sides };
+        let planes = sides.map(|p| {
             let n = b.transpose() * p.truncate();
             [n.x as f32, n.y as f32, n.z as f32, p.w as f32]
         });
@@ -1298,6 +1394,15 @@ impl TerrainGpu {
             sh.rb = free.then_some((cur, gs.slot_ws, gs.page_ws));
             out.readback_skipped = !free;
         }
+        gs.last = Some(LastSelect {
+            frame,
+            pos: cam.pos,
+            ppr: cam.px_per_rad(),
+            target_px: params.target_px,
+            max_level: params.max_level,
+            planes: sides,
+            clean: gs.edits.is_empty() && gs.bounds_list.is_empty() && self.jobs.is_empty() && uploads == 0,
+        });
         gs.bounds_list.drain(..nb);
         gs.edits.clear();
         if !self.jobs.is_empty() {
@@ -1312,6 +1417,21 @@ impl TerrainGpu {
         out.cpu_residency_ms = (t1 - t0).as_secs_f64() * 1e3;
         out.cpu_select_ms = (t2 - t1).as_secs_f64() * 1e3;
         out
+    }
+
+    /// A frame whose selection is the last one's: only the draw uniforms are new.
+    fn draw_again(&mut self, gpu: &GpuContext, graph: &FrameGraph, cam: &CameraState, look: &Look, params: &SelectParams, out: &mut GpuFrame) {
+        let gs = self.gsel.as_ref().unwrap();
+        out.still = true;
+        out.resident = gs.resident.len() as u32;
+        out.tiles_used = NTILE_COLS * NTILE_COLS - gs.tile_free.len() as u32;
+        {
+            let mut sh = gs.shared.borrow_mut();
+            (sh.edits, sh.bounds, sh.rb) = (0, 0, None);
+        }
+        self.morph_target_px = params.target_px;
+        gpu.queue.write_buffer(graph.resources().buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&self.draw_uniforms(cam, cam, look)));
+        self.counts.set((0, 1));
     }
 
     /// Call after `graph.run_frame`: requests the map of this frame's readback.
@@ -1557,6 +1677,9 @@ impl Pass for SelectPass {
     fn record(&mut self, ctx: &mut PassContext) {
         let (edits, max_level) = {
             let s = self.shared.borrow();
+            if s.still {
+                return;
+            }
             (s.edits, s.max_level)
         };
         let r = ctx.resources;
@@ -1672,6 +1795,34 @@ mod tests {
         assert_eq!(k.face, t.face);
         let off = (k.i as i64 - t.i as i64).abs().max((k.j as i64 - t.j as i64).abs());
         assert!(off < 1 << 9, "{off} finest units off"); // a level-23 cell
+    }
+
+    /// One selection of a resting camera holds for every TAA jitter of it, not for a turn.
+    #[test]
+    fn a_resting_frustum_covers_every_jitter() {
+        let pos = stw_planet_shape::geodetic_to_ecef(0.71, -1.95, 2_000.0);
+        let up = pos.normalize();
+        let east = DVec3::Z.cross(up).normalize();
+        let cam = CameraState::look_to(pos, east, up, 0.9, glam::UVec2::new(1920, 1080), 0.1);
+        let px = 1.0 / cam.px_per_rad();
+        let turned = |x: f64, y: f64| {
+            let mut c = cam;
+            c.rot = c.rot * glam::DQuat::from_rotation_y(x * px) * glam::DQuat::from_rotation_x(y * px);
+            c
+        };
+        let jitters: Vec<CameraState> = (0..8).map(stw_render_core::taau::taa_jitter).map(|(x, y)| turned(-x, -y)).collect();
+        for a in &jitters {
+            let exact = frustum_planes(a);
+            assert!(frustum_inside(a, &exact, 0.0));
+            let open = open_planes(a, exact, STILL_GUARD_PX * px);
+            for b in &jitters {
+                assert!(frustum_inside(b, &exact, STILL_GUARD_PX * px));
+                assert!(frustum_inside(b, &open, 0.0));
+            }
+            for t in [turned(20.0, 0.0), turned(-20.0, 0.0), turned(0.0, 20.0), turned(0.0, -20.0)] {
+                assert!(!frustum_inside(&t, &open, 0.0) && !frustum_inside(&t, &exact, STILL_GUARD_PX * px));
+            }
+        }
     }
 
     /// terrain-0029: the resident table agrees with a hash map through a churn of inserts
