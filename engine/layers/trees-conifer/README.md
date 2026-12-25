@@ -366,3 +366,11 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 - Tried and reverted: a juniper as fifth species (at one plant per 4.5 m cell too sparse to read as scrub), finer uneven boughs (stripes up close, invisible at vv014 where a crown is 5 to 8 px wide).
 - More tall trees lost blind (they shrink the mountain); 7% more trees at the old sizes was kept (new at draw, ties at vv014 and air). In vv014's main band 29% of pixels are dark against the photo's 49%: next try wider crowns that touch in clumps, not more stems.
 - Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
+
+### 2026-12-24, volume crowns in the stand (lane conifer-b)
+
+[ADR 0091](../../docs/decisions/0091-volume-crowns.md) (Proposed). Crowns the tree map (ADR 0090) does not draw are cones and domes traced through the 4 m lattice along the view ray and then the sun ray, instead of ellipses on the ground with a sphere's shading. They are drawn from 0.35 pixels radius (was 0.7). Trees on rock gather in 30 m hollows and 7 m cracks (0029's measurement) and vary 0.45 to 1.25 in size. Three blind verdicts picked the new image (vv014, vv001, owner telephoto). Cost, shared L40S p50 and so indicative: vv014 0.76 to 2.39 ms before the tree map was merged; the pass is more than 1.5 times dearer in forested telephoto views.
+
+Blue foliage: with exposure fixed, vv014's dark foliage leaves the surface at b/g 0.36 to 0.42 (green) and arrives at about 1.0, because path radiance (b/g 1.5 to 1.6) is half of its signal at 2 to 3 km. Needle albedo is not the cause of the blue. The camera's toe and saturation account for the photo's 0.48.
+
+Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest gully, an isolated conifer patch on a pale oval in vv001.

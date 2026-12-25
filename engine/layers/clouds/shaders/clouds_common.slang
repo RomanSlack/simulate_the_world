@@ -409,25 +409,28 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     return v;
 }
 
-// Height above the ellipsoid of the point at offset o from the anchor: normal-section
-// sphere of the anchor in the direction of o (gpu.rs precision scheme).
+// Height above the WGS84 ellipsoid of the point at offset o from the anchor a, from the
+// ellipsoid's own quadric (audit-sky). With M = diag(1/A^2, 1/A^2, 1/B^2), Q = p.M.p - 1 and
+// s = sqrt(1 + Q), p / s lies on the ellipsoid and h = (s - 1) s / |M p| to within a
+// millimetre below 20 km. Q is expanded about the anchor (its own Q comes from f64), so
+// nothing cancels near the camera. A sphere fitted at the anchor was off by 0.1 km at
+// 1,400 km of arc and by 13 km near the disc edge seen from 10,000 km.
+static const float CL_WGS84_A = 6378137.0;
+static const float3 CL_WGS84_M = float3(1.0, 1.0, 1.00673949674); // (1, 1, (A/B)^2)
+
+// h from Q and m2 = A^2 |M p|^2.
+float cl_quadric_h(float q, float m2)
+{
+    return CL_WGS84_A * q * sqrt((1.0 + q) / m2) / (1.0 + sqrt(1.0 + q));
+}
+
 float cl_height(float3 o)
 {
-    float3 up = cl_pf3(3u);
-    float3 ea = cl_pf3(6u);
-    float3 na = cl_pf3(9u);
-    float h_a = cl_pf(12u);
-    float mr = cl_pf(13u);
-    float nr = cl_pf(14u);
-    float oe = dot(o, ea);
-    float on = dot(o, na);
-    float ou = dot(o, up);
-    float hz2 = oe * oe + on * on;
-    float rho = hz2 > 0.0 ? mr * nr * hz2 / (on * on * nr + oe * oe * mr) : mr;
-    float r0 = rho + h_a;
-    float oo = dot(o, o);
-    float rr = sqrt(r0 * r0 + 2.0 * r0 * ou + oo);
-    return h_a + (2.0 * r0 * ou + oo) / (rr + r0);
+    float3 a = cl_pf3(0u) / CL_WGS84_A;
+    float3 d = o / CL_WGS84_A;
+    float3 md = d * CL_WGS84_M;
+    float3 mp = a * CL_WGS84_M + md;
+    return cl_quadric_h(cl_pf(12u) + 2.0 * dot(a, md) + dot(d, md), dot(mp, mp));
 }
 
 // Column-point offset from the anchor's: R_COV (p/|p| - a/|a|), cancellation free.
