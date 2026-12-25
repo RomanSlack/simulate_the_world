@@ -52,7 +52,9 @@ float crown_width(uint cr, uint kind, float H, float R, float light, float foot,
     float a = OUTLINE[kind][0], b = OUTLINE[kind][1] * (top == 1u ? 0.62 : 1.0) * (1.12 - 0.3 * age);
     float zz = clamp((z / H - foot) / (P - foot), 0.02, 1.0), zm = a / (a + b);
     float r = R * (DARK + (1.0 - DARK) * light) * pow(zz / zm, a) * pow((1.0 - zz) / (1.0 - zm), b);
-    return min(r, (top == 1u || (cr >> 31u) != 0u ? 1.2 : TIP_SLOPE) * max(P * H - z, 0.0));
+    // how fast it widens under the tip: rounded tops at once, trees on rock each their own
+    float tip = top == 1u ? 1.2 : ((cr >> 31u) != 0u ? 0.5 + 0.6 * float((cr * 0x9e3779b9u) >> 8u) / 16777216.0 : TIP_SLOPE);
+    return min(r, tip * max(P * H - z, 0.0));
 }
 
 // The same of an unshaped crown of variant `form`.
