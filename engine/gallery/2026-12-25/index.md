@@ -6,14 +6,29 @@
 - `shrubs-04-sagebrush-vv009.jpg`: sagebrush and rabbitbrush on the valley floor at vv009, before and after. Live engine, L40S. The band behind the near plants is still wrong.
 - `shrubs-05-snow.jpg`: fresh snow, before and after, as a check that winter did not change. Live engine, L40S.
 - `flowers-01-albion-meadow.jpg`: Albion Basin on 19 July without and with the new wildflower layer (flowers-0002), live engine
-- `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot and scarlet paintbrush on the foothill bench on 15 May, `--no-flowers` against the default
+- `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot on the foothill bench on 15 May, `--no-flowers` against the default
+- `flowers-04-cloud-shade.jpg`: red and orange forbs on the bench in cloud shade on 25 June, without and with flowers
+- `flowers-05-owner-shade.jpg`: the owner view in cloud shade without and with flowers: the far tint no longer reddens the horizon
 - `flowers-03-blade-zoom.jpg`: one grass blade from 60 cm to a stoma at 0.12 mm in one continuous zoom (micro-plant-0002), live engine; also `flowers-03-blade-zoom.mp4` (local only)
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-01-ground.jpg`: live engine, bunchgrass bench at 40.7012, -111.8588, June 25 21 UTC under cloud, pitch -35. Before: swarm base. After: swarm/grass.
 - `grass-02-walk.jpg`: live engine, same place, pitch -14, feet to 285 m.
 - `grass-03-feet.jpg`: live engine, eye at 0.9 m, pitch -50. Before is under cloud, after is in sun without clouds.
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
+- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
+- `optics-02-colour-landing-trial.jpg`: Olympus from the valley (vv014, live engine, RTX 4090): photo, start of the night, and a local trial merge of slopes, conifer-a, conifer-b, shrubs and optics (unreviewed at the time). Mean colour of the crop, Lab: photo 59.1 / -0.1 / 1.1, start 53.5 / -1.1 / -3.2, trial 59.1 / -0.5 / -0.1.
+- `terrain-a-02-vv014-blocks.jpg`: Olympus from vv014 before and after rebuilding the cliffs from joint blocks (live engine).
+- `terrain-a-03-air-blocks.jpg`: the same change from the air, west of Olympus (live engine).
+- `terrain-a-04-twin-peaks.jpg`: the same generator on Twin Peaks, from the west (live engine).
+- `valley-floor-02-vv009.jpg`: live engine, vv009 pose, RTX PRO 4500. The floor from a few metres to 15 km: painted noise that smeared at 1 degree (before) against a canopy of sagebrush and bunchgrass marched along the view ray (after, ADR 0103).
+- `valley-floor-03-vv001.jpg`: the same for vv001. Crowns nearer than about 40 m are still round.
+- `valley-floor-04-ownertele.jpg`: owner's place at 12 degrees field of view; only the strip between the grass and the trees changes.
+- `valley-floor-05-olympus-air.jpg`: check that mountain ground is untouched (0.3 % of pixels differ).
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
+- `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
@@ -34,3 +49,6 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
+- `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
+- `conifer-b-02-sub-pixel-crowns.jpg`: live engine, L40S. Owner telephoto (top) and vv001 (bottom): crowns under a pixel count by the share they cover, gather in 120 m draws and use measured needles. Left top is the same shading with crowns from 0.7 px. The black marks on the far ridge are a fault of the merged swarm branch, there without the forest too.
