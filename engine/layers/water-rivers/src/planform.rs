@@ -18,6 +18,9 @@ const STEP: f64 = 6.0;
 const NECK_M: f64 = 48.0;
 /// Segments at least this half-width belong to the valley river in the bake.
 const JORDAN_HW: f32 = 8.5;
+/// Wider than every other creek of the bake (7.5 m at most), narrower than the regenerated
+/// river (7.7 m at least): only that one has banks cut to its level (see `exact` in rivers.slang).
+pub const CUT_BANK_HW: f32 = 7.6;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CoursePoint {
@@ -351,8 +354,10 @@ impl Rivers {
         let old: Vec<SegmentGpu> = self.segments.iter().copied().filter(|s| s.half_width() > JORDAN_HW).collect();
         self.segments.retain(|s| s.half_width() <= JORDAN_HW);
         // Mouths: a small stream that ended on the old river continues to the new one.
-        let mut links = Vec::new();
+        // The link goes right behind the stream it carries on: travel time and bubbles run along the list.
+        let mut run_on = Vec::with_capacity(self.segments.len());
         for (k, s) in self.segments.iter().enumerate() {
+            run_on.push(*s);
             let end = [s.a[2], s.a[3]];
             let last = self.segments.get(k + 1).is_none_or(|x| (x.a[0] - end[0]).hypot(x.a[1] - end[1]) > 0.5);
             if last && old.iter().any(|o| (o.a[0] - end[0]).hypot(o.a[1] - end[1]) < 30.0) {
@@ -383,11 +388,11 @@ impl Rivers {
                     c.d[3] = (f64::from(s.d[3]) + turns / (12.0 * f64::from(s.b[2]))).rem_euclid(4096.0) as f32;
                     turns += step;
                     chain += step;
-                    links.push(c);
+                    run_on.push(c);
                 }
             }
         }
-        self.segments.extend(links);
+        self.segments = run_on;
         for w in plan.course.windows(2) {
             let mut s = model;
             s.a = [w[0].e as f32, w[0].n as f32, w[1].e as f32, w[1].n as f32];
@@ -482,5 +487,69 @@ mod tests {
         for (a, b) in line.iter().zip(&out) {
             assert!((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
         }
+    }
+
+    /// A straight wide river running south with two creeks that end on it, over a plain.
+    fn small_bake() -> Rivers {
+        let (lat, lon) = (40.65f64.to_radians(), -111.85f64.to_radians());
+        let up = stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon);
+        let east = DVec3::new(-lon.sin(), lon.cos(), 0.0);
+        let mut segments = Vec::new();
+        let mut line = |from: [f32; 2], step: [f32; 2], count: usize, hw: f32, reach: u32, bed: u32| {
+            let len = step[0].hypot(step[1]);
+            for i in 0..count {
+                let (x, y) = (from[0] + step[0] * i as f32, from[1] + step[1] * i as f32);
+                segments.push(SegmentGpu {
+                    a: [x, y, x + step[0], y + step[1]],
+                    b: [1281.0, 1281.0, hw, 0.4],
+                    c: [0.6, 0.3, f32::from_bits(reach), 0.001],
+                    d: [len * i as f32, f32::from_bits(bed), 0.0, 0.0],
+                });
+            }
+        };
+        line([0.0, 1500.0], [0.0, -25.0], 120, 10.0, 0, 5);
+        line([400.0, 10.0], [-39.0, 0.0], 10, 1.0, 1, 4);
+        line([-400.0, 510.0], [39.0, 0.0], 10, 1.0, 2, 4);
+        let mut r = Rivers {
+            anchor_lat_deg: 40.65,
+            anchor_lon_deg: -111.85,
+            anchor: stw_planet_shape::ellipsoid::geodetic_to_ecef(lat, lon, 0.0),
+            east,
+            north: up.cross(east),
+            cell_m: 64.0,
+            pad_m: 32.0,
+            e0: -2048.0,
+            n0: -2048.0,
+            cols: 64,
+            rows: 64,
+            segments,
+            cell_start: vec![],
+            cell_items: vec![],
+            reaches: vec![],
+            mouths: vec![],
+            natural: Default::default(),
+        };
+        r.naturalize(&|_, n| 1282.0 + 0.0005 * n);
+        r
+    }
+
+    /// Travel time, bubbles and the approach to a fall run from one segment to the next in the
+    /// list. The links to the new river stood at its end, so all three broke where they begin.
+    #[test]
+    fn creeks_run_on_into_their_links() {
+        let r = small_bake();
+        let (mut links, mut creeks) = (0, 0);
+        for (i, s) in r.segments.iter().enumerate().filter(|(_, s)| s.half_width() < CUT_BANK_HW) {
+            if s.d[0] == 0.0 {
+                creeks += 1;
+                continue;
+            }
+            let p = &r.segments[i - 1];
+            let gap = (p.a[2] - s.a[0]).hypot(p.a[3] - s.a[1]);
+            let chain = p.d[0] + (p.a[2] - p.a[0]).hypot(p.a[3] - p.a[1]);
+            assert!(gap < 0.01 && (chain - s.d[0]).abs() < 0.05, "segment {i}: {gap} m and {} m of chainage from the one before", chain - s.d[0]);
+            links += usize::from(s.d[0] > 390.5);
+        }
+        assert!(creeks == 2 && links > 0, "{creeks} creeks, {links} links");
     }
 }
