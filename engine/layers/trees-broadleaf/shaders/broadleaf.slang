@@ -63,6 +63,7 @@ struct VOut
     nointerpolation float scale : TREE_SCALE;
     nointerpolation float3 rot : ROT; // yaw and inverse horizontal stretch
     float2 motion : MOTION;            // NDC, this frame to the last (vis.motion)
+    float girth : GIRTH; // radius of the wood (m)
 };
 
 float3 yaw(float3 v, float2 r)
@@ -167,6 +168,7 @@ VOut tree_vs(VIn i)
     o.motion = object_motion(fr.view_proj, e, was);
     o.lp = i.pos;
     o.scale = i.ipos.w;
+    o.girth = float(i.meta) * 0.001 * i.ipos.w;
     o.n = yaw(i.nrm, rot);
     if (spread > 1.001)
         o.n = normalize(float3(o.n.xy / spread, o.n.z));
@@ -754,6 +756,8 @@ float bark_extinction(bool dead, uint shape, float leaf_off, float k)
     return dead || (leaf_off > 0.0 && shape != 4u) ? 0.0 : k;
 }
 
+#include "bark.slang"
+
 [shader("fragment")]
 FsOut bark_fs(VOut i)
 {
@@ -765,10 +769,13 @@ FsOut bark_fs(VOut i)
     float3 p = i.lp * i.scale;
     float weather = 0.0, grain = 0.0;
     float2 plate = 0.0, chip = 0.0;
+    float2 warp = 0.0;
+    bool furrowed = uint(s.refl.w) != 4u && s.bark.w >= 0.0;
     if (fp < .55)
         weather = wood_noise(p * float3(4.8,4.8,2.5), i.seed) * (1.0 - smoothstep(.16,.55,fp));
     float2 uv = float2(i.uv.x, i.uv.y * i.scale);
-    float2 filter = fwidth(uv);
+    float2 uvx = ddx(uv), uvy = ddy(uv);
+    float2 filter = abs(uvx) + abs(uvy);
     // Old cottonwood and willow bark splits into long interlacing ridges.
     int around = uint(s.refl.w) == 4u ? 24 : 38;
     float2 plates = float2(float(around), uint(s.refl.w) == 4u ? 4.7 : 1.9);
@@ -778,9 +785,11 @@ FsOut bark_fs(VOut i)
         float fibre = wood_noise(p * float3(61,61,17), i.seed + 3u);
         float fleck = wood_noise(p * float3(182,182,60), i.seed + 17u);
         float2 q = uv * plates + float2(weather*.53 + .10*fibre, .13*fibre) + .046*fleck;
-        plate = bark_flake(q, around, i.seed, span) * (1.0 - smoothstep(.35,1.2,span));
-        if (span < .38)
-            chip = bark_flake(q*3.0 + .14*fibre, 3 * around, i.seed + 73u, span*3.0) * (1.0 - smoothstep(.11,.38,span));
+        warp = q - uv * plates;
+        if (!furrowed)
+            plate = bark_flake(q, around, i.seed, span) * (1.0 - smoothstep(.35,1.2,span));
+        if (!furrowed && span < .38)
+            chip =bark_flake(q*3.0 + .14*fibre, 3 * around, i.seed + 73u, span*3.0) * (1.0 - smoothstep(.11,.38,span));
         grain = fibre * (1.0 - smoothstep(.006,.021,fp)) + fleck * (1.0 - smoothstep(.002,.009,fp));
         if (fp < .004)
             grain += .75 * wood_noise(p * float3(670,670,230), i.seed + 29u) * (1.0 - smoothstep(.001,.004,fp));
@@ -805,9 +814,47 @@ FsOut bark_fs(VOut i)
     float det = dot(dx, a1);
     float3 slope = sign(det) * (ddx(relief) * a1 + ddy(relief) * axis_y) / max(abs(det), 1e-10);
     n = normalize(n - slope / max(1.0, length(slope)));
+    float base_height = max(0.0, i.lp.z * i.scale);
+    // Ridges and furrows of the broadleaves.
+    float lit = 1.0, open = 1.0;
+    float3 ridges = 1.0;
+    if (furrowed)
+    {
+        // Thin limbs and the upper stem keep smoother, paler bark.
+        float old = smoothstep(.05, .26, i.girth) * lerp(1.0, .55, smoothstep(2.5, 9.0, base_height + weather));
+        float shown = 1.0 - smoothstep(.35, 1.2, span);
+        float strength = saturate(.3 + .7 * s.bark.w) * lerp(.35, 1.0, old);
+        ridges = .92;
+        if (shown > 0.0)
+        {
+            float3 gx = (uvx.x * a1 + uvy.x * axis_y) * plates.x;
+            float3 gy = (uvx.y * a1 + uvy.y * axis_y) * plates.y;
+            float over = sign(det) / max(abs(det), 1e-10);
+            float deep = s.bark.w * old * min(.085 * i.girth, .04) * (1.0 + .3 * exp(-1.2 * base_height));
+            Furrows w = bark_furrows(uv * plates + warp, gx * over, gy * over, n, -normalize(i.wp), fr.sun.xyz,
+                                     deep * shown, 1.0 - smoothstep(.006, .014, fp), filter * plates, around, i.seed);
+            n = w.n;
+            float top = smoothstep(.2, .8, w.r.h);
+            // Weathered grey tops, some freshly flaked and tan, over red-brown furrows.
+            float fresh = frac(w.r.id * 37.0);
+            bool flaked = fresh > .97 - .10 * smoothstep(-.1, .7, weather);
+            float3 crown = lerp(float3(1.34, 1.27, 1.20), float3(1.76, 1.64, 1.56), frac(w.r.id * 11.0));
+            crown = flaked ? lerp(float3(1.95, 1.62, 1.44), float3(1.70, 1.18, .92), frac(w.r.id * 91.0)) : crown;
+            float3 cut = lerp(float3(.58, .49, .44), crown, top) * (1.0 - .45 * w.r.crack);
+            // A furrow a few pixels wide is seen together with its lit edges.
+            ridges = lerp(float3(.92, .92, .92), cut, shown * strength * (1.0 - .45 * smoothstep(.004, .02, fp)));
+            lit = lerp(1.0, w.lit, shown);
+            open = lerp(1.0, w.open, shown * strength);
+            split = shown * (1.0 - w.r.h);
+        }
+        // Bark is darkest and thickest at the foot.
+        ridges *= lerp(float3(.66, .62, .58), float3(1.0, 1.0, 1.0), smoothstep(-.1, 1.7, base_height + .5 * weather));
+    }
     float wood = .90 + .20 * h01(i.seed + 3u);
     float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.45,.35,.29);
     float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
+    if (furrowed)
+        alb = s.bark.rgb * wood * ridges * (1.0 + weather * float3(.16,.20,.24)) * (1.0 + .34 * grain);
     if (white)
     {
         alb = aspen.rgb * wood;
@@ -863,8 +910,9 @@ FsOut bark_fs(VOut i)
     // crowns. Limit the direct contribution to partial gap exposure.
     float3 gap = fr.sky_w.rgb + .22 * fr.sun_w.rgb * saturate(fr.sun.z);
     sky += alb * gap * (.34 * fr.sky_w.w * saturate(1.0 - n.z));
+    direct *= lit;
+    sky *= open;
     // Ground occludes the lower hemisphere at the root collar.
-    float base_height = max(0.0, i.lp.z * i.scale);
     float collar = 1.0 - smoothstep(.0, .18 + i.meta * .0015 * i.scale, base_height);
     sky *= 1.0 - .22 * collar;
     // Bark at the soil line receives splash and holds moisture.
