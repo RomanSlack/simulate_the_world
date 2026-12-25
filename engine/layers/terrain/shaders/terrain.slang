@@ -442,7 +442,7 @@ struct DrawUniforms
     float4 face[18];    // face frames F (ECEF = F (1, u, v)), 3 columns per face
     float4 sun;         // (direction to the sun, ECEF; intensity)
     float4 sky;         // (rgb of sky light and haze, ambient strength)
-    float4 haze;        // (sigma0 per metre at sea level, scale height m, camera height m, 0)
+    float4 haze;        // (sigma0 per metre at sea level, scale height m, camera height m, |camera| in ECEF m)
     float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 1 = vertex normals only (terrain-0026); shading cell target px (terrain-0026))
     float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
     float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
@@ -678,7 +678,7 @@ FsOut fs_main(VsOut i)
     FsOut o;
     float3 n = shading_normal(i);
     if (i.h_ortho < 0.0)
-        n = normalize(lerp(normalize(i.up), n, land_cover(i))); // the sea surface, not the sea bed
+        n = normalize(lerp(sea_up(i), n, land_cover(i))); // the sea surface, not the sea bed
     o.color = fs_color(i, n);
     o.normal = float4(n * 0.5 + 0.5, 1.0);
     return o;
@@ -694,6 +694,12 @@ float land_cover(VsOut i)
     float2 inv = float2(1.0 / w, 1.0 / hh);
     float a = albedo_atlas.SampleLevel(albedo_sampler, i.auv.xy * inv, 0.0).a;
     return i.ahave.y > 0.5 ? lerp(a, albedo_atlas.SampleLevel(albedo_sampler, i.auv.zw * inv, 0.0).a, saturate(i.morph)) : a;
+}
+
+// The vertical at the pixel (i.up is one value per cluster, up to 1,000 km across).
+float3 sea_up(VsOut i)
+{
+    return normalize(du.up.xyz * du.haze.w + i.rel);
 }
 
 // ocean-0009: sun glint of a wind-roughened sea, as a factor on the sun term (pi x BRDF x
@@ -742,7 +748,7 @@ float4 fs_color(VsOut i, float3 n)
     float ndl = max(dot(n, sun), 0.0);
     float3 lit = albedo * (du.sun.w * float3(1.0, 0.96, 0.90) * ndl + du.sky.w * du.sky.rgb * (0.6 + 0.4 * dot(n, up)));
     if (i.h_ortho < 0.0)
-        lit += du.sun.w * float3(1.0, 0.96, 0.90) * sea_glint(up, sun, normalize(-i.rel)) * (1.0 - land_cover(i));
+        lit += du.sun.w * float3(1.0, 0.96, 0.90) * sea_glint(sea_up(i), sun, normalize(-i.rel)) * (1.0 - land_cover(i));
     // Haze: optical depth of an exponential atmosphere between camera and point.
     float d = length(i.rel);
     float H = du.haze.y;
