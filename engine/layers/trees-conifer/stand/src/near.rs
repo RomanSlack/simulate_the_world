@@ -211,7 +211,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
 ];
 
 /// Conifers of dry, windy and rocky ground (proposed ADR 0250).
-/// PLACEHOLDER numbers until the species tables land (docs/research/species/).
+/// Numbers: docs/research/species/.
 pub const DRY_CONIFERS: [ConiferSpecies; 3] = [
     // Pinus flexilis: short stout trunk, a broad open crown of long limbs that sweep up at their
     // ends, needles in fives crowded at the twig ends.
@@ -331,7 +331,9 @@ pub const VARIANT_WIDTH: [f32; VARIANTS as usize] = [0.80, 1.0, 1.4, 1.15];
 /// spruce 70 / 90 / 99). Table and scripts: docs/research/crown-allometry.md.
 pub fn crown_dims(sp: &ConiferSpecies, variant: u32, h: f32) -> (f32, f32) {
     let v = (variant % VARIANTS) as usize;
-    ((sp.width.0 * h.powf(sp.width.1) * VARIANT_WIDTH[v]).min(4.0), sp.base[v] * h)
+    // Utah junipers under 2.3 m are no wider than tall.
+    let w = if v == 3 && sp.symbol == "JUOS" { 0.75 } else { VARIANT_WIDTH[v] };
+    ((sp.width.0 * h.powf(sp.width.1) * w).min(4.0), sp.base[v] * h)
 }
 
 /// Crown radius over its largest at `z` (0 crown base, 1 top): the beta curve

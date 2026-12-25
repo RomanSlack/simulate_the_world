@@ -346,7 +346,9 @@ impl NearPlacement {
         let species = if dead { SNAG_KIND } else { dry.unwrap_or(2 * high as u8 + second as u8) };
         let height_m = match species {
             LIMBER_PINE => (0.7 * height_m).max(1.5),
-            ROCKY_JUNIPER | UTAH_JUNIPER => (0.45 * height_m).clamp(1.2, 8.0),
+            // 10 to 90% of FIA's junipers over 12.7 cm (docs/research/species/junipers.md), and younger ones.
+            ROCKY_JUNIPER => 1.8 + 7.3 * u,
+            UTAH_JUNIPER => 1.4 + 4.1 * u,
             _ => height_m,
         };
         // A quarter of the dead firs have lost their top (10 / 50 / 90% of the height left: 0.15,
@@ -354,7 +356,8 @@ impl NearPlacement {
         let broken = dead && unit(h2[0].rotate_left(17)) < 0.24;
         let stands_m = if broken { height_m * (0.12 + 0.75 * unit(h2[1].rotate_left(21)).powf(1.4)) } else { height_m };
         // bushy while short, broad at the bands' edges, slim inside
-        let variant = if stands_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
+        let short = if species >= ROCKY_JUNIPER { 2.3 } else { 4.0 + 3.5 * unit(h[1].rotate_left(9)) };
+        let variant = if stands_m < short { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
         // The renderers cut a snag at SNAG_TOP of the height given here.
         let height_m = if broken { (stands_m / SNAG_TOP[variant as usize]).max(1.8) } else { height_m };
         let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
