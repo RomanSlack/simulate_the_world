@@ -2,7 +2,7 @@
 
 **Maturity:** M1 (Specced). Crate `stw-trees-conifer` holds the growth simulation (`growth@1` = S5, `growth@2` = S5b/S5c changes plus the trees-conifer-0002 climb, `growth@3` = growth@2's engine with measured needle area, stems sized from foliage and refitted neighbour shading, trees-conifer-0009; `growth@4` = denser crown on the fixed ruler and the captured-neighbour model, trees-conifer-0011; `growth@5` = growth@4 with limb-axis extension by depth and a limiting branch reach, toward the bullet-shaped crown, trees-conifer-0014) behind world-state's `Sim`, and evaluation-only measurement and renders; nothing renders in The Dive yet. Spikes: S5 ([spikes/s5-tree-growth](../../spikes/s5-tree-growth/README.md), growth cost and replay), S5b ([spikes/s5b-conifer-realism](../../spikes/s5b-conifer-realism/README.md), realism score and first climb) and S5c ([spikes/s5c-crown-density](../../spikes/s5c-crown-density/README.md), crown density).
 **Bands:** B1-B6. B1 only through `ecology`'s far-field material baked from this layer's trees; B2 to B5 as geometry; B6 handed to `micro-plant` on this layer's needle and bark surface lattices.
-**Depends on:** `ecology` (`PlantInstance`: species, age, target height and crown radius; local stand density), `procgen-core` (`seed4`, `ObjectKey`, `PartKey`, `generator_version`), `world-state` (`EventView`, `Sim` trait, `Summary`), `terrain` (ground height and slope under the stem), `render-core` (cluster raster, compute splat, material resolve), `core-coords` (`SimTime`). Later: `wind` and `plant-motion` (skeleton for sway), `snow-ice` (snow load), `materials` (needle and bark BSDFs).
+**Depends on:** `ecology` (`PlantInstance`: species, age, target height and crown radius; local stand density), `procgen-core` (`seed4`, `ObjectKey`, `PartKey`, `generator_version`), `world-state` (`EventView`, `Sim` trait, `Summary`), `terrain` (ground height and slope under the stem), `render-core` (cluster raster, compute splat, material resolve), `core-coords` (`SimTime`), `trees-broadleaf` (shared tree frame, placed and culled near trees: its README, Outputs). Later: `wind` and `plant-motion` (skeleton for sway), `snow-ice` (snow load), `materials` (needle and bark BSDFs).
 **Depended on by:** `ecology` (crown area, gap fraction, far-field bakes), `world-state` (the `trees-conifer/growth@N` simulation for promoted trees, Two Trees), `micro-plant` (needle and bark surface lattices at B6), `ground-litter` (needle, cone and branch fall), `plant-motion` (skeleton), `sound-wind` (needle-crown roughness), `bench`.
 
 ## Purpose
@@ -155,6 +155,11 @@ impl Sim for Growth { id: "trees-conifer/growth@N", kinds: [grow, grow-stand, br
 // GPU
 pass trees_conifer.generate   // proxies, cluster selection, shoot volumes, needles; writes render-core cluster and splat queues
 ```
+
+Built today for the near conifers (crate `stw-trees-conifer-stand`, ADR 0106, inside the handover of `pass::handover_m()`, 300 to 420 m):
+
+- `shoots::Shoots`: passes `trees_conifer.shoots` and `trees_conifer.shoots_sun`. They add wood and needles to `trees_broadleaf.surface`, `vis.depth`, `vis.motion` and `trees_broadleaf.sun_depth`, under the contract in the [trees-broadleaf README](../trees-broadleaf/README.md) (Outputs, proposed [ADR 0310](../../docs/decisions/0310-near-plants-share-one-tree-frame.md)). Needs `--trees`. Call its `set_frame` after `TreesBroadleaf::set_frame`, with the same input.
+- `shoots::archetype_of(species, variant, height_m)`: the only valid way to an index into `shoots::library()`, which `NearPlacement::extra_trees` hands to trees-broadleaf. `species` is the index in `near::CONIFERS` (the snag comes after the last). Used by the app's alpine tree islands. Computing the index by hand gave them the wrong species once (fixed in 0dae93d8a).
 
 Guarantees:
 
