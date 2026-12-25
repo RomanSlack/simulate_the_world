@@ -100,12 +100,7 @@ float3 sky_factor(int2 px, float nu, float3 rho)
 {
     if (F.sky_w.w < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float4 sv = sky_vis.Load(int3(px, 0));
-    float v0 = max(0.5 * (1.0 + nu), 0.05);
-    float3 b = float3(0.0, 0.0, 0.0);
-    if (F.sky_w.w > 1.5)
-        b = clamp(rho, 0.02, 0.8) * (F.sun_w.rgb * sv.w + 0.5 * F.sky_w.rgb) / max(F.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
-    return clamp((sv.z + max(v0 - sv.z, 0.0) * b) / v0, 0.0, 1.25);
+    return sky_on_ground(sky_vis.Load(int3(px, 0)), nu, rho, F.sun_w.rgb, F.sky_w.rgb, F.sky_w.w > 1.5);
 }
 
 float3 rel_at(int2 px, uint2 size)

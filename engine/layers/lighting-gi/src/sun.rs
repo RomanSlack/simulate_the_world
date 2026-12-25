@@ -795,7 +795,7 @@ const SUN_TARGETS: &[ColorTarget] = &[
     ColorTarget { id: LIGHT_SUN_VIS, clear: Some(wgpu::Color { r: 1.0, g: 0.0, b: 0.0, a: 0.0 }) },
     ColorTarget { id: LIGHT_RESOLVED_SCALE, clear: Some(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }) },
     // the far-field part of `lighting.sky` (lighting-gi-0010); open sky where not written
-    ColorTarget { id: LIGHT_SKY_VIS, clear: Some(wgpu::Color { r: 0.5, g: 0.5, b: 1.0, a: 0.0 }) },
+    ColorTarget { id: LIGHT_SKY_VIS, clear: Some(wgpu::Color { r: 1.0, g: 0.5, b: 1.0, a: 0.0 }) },
 ];
 
 const READS_WITH_CASCADES: &[ResourceId] = &[

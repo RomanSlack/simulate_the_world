@@ -87,8 +87,8 @@ fn cloud_term_multiplies() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
-/// `light.sky_vis` y of the last frame, as bytes.
-fn read_sun_near(gpu: &GpuContext, rig: &Rig) -> Vec<u8> {
+/// Channel `c` of `light.sky_vis` of the last frame, as bytes.
+fn read_sky_vis(gpu: &GpuContext, rig: &Rig, c: u32) -> Vec<u8> {
     let row = (W * 4).next_multiple_of(256);
     let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("sky_vis readback"),
@@ -109,18 +109,35 @@ fn read_sun_near(gpu: &GpuContext, rig: &Rig) -> Vec<u8> {
     buf.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
     let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
     let bytes = buf.slice(..).get_mapped_range().expect("mapped").to_vec();
-    (0..H).flat_map(|y| (0..W).map(move |x| (y * row + x * 4 + 1) as usize)).map(|i| bytes[i]).collect()
+    (0..H).flat_map(|y| (0..W).map(move |x| (y * row + x * 4 + c) as usize)).map(|i| bytes[i]).collect()
 }
 
-/// Trees take the light bounced off the ground around them times `light.sky_vis` y: none of it
-/// is there in a mountain's shadow, and a cloud's shadow scales it.
+/// x of `light.sky_vis` is the cosine-weighted sky a level receiver sees over the terrain: cos^2 of
+/// a horizon at one elevation all round, on every pixel whichever way its surface faces.
 #[test]
-fn no_bounce_from_ground_in_terrain_shadow() {
+fn level_sky_follows_the_horizon_and_not_the_pixels_normal() {
     let gpu = GpuContext::headless().expect("reference device");
     let scene = sc::gnomon();
     let cand: Vec<u32> = (0..scene.set.headers.len() as u32).collect();
     let mut rig = Rig::new(&gpu, &scene, W, H, LightingMode::HistoryFree { spp: 64 }, SunDesc::default(), true, 1);
-    let page = [HorizonPageDesc {
+    let page = [flat_page()];
+    for horizon_deg in [0.0f64, 30.0, 60.0] {
+        let e = u32::from(encode_angle(horizon_deg.to_radians()));
+        rig.write_horizon_page(&gpu, 0, &vec![e | e << 16; 64 * 64 * 8]);
+        rig.frame(&gpu, &RigFrame { horizon: &page, ..gnomon_frame(&cand, None, 0) });
+        let (_, scale) = rig.read(&gpu);
+        let want = (255.0 * horizon_deg.to_radians().cos().powi(2)).round() as u8;
+        let hit: Vec<u8> = read_sky_vis(&gpu, &rig, 0).iter().zip(&scale).filter(|(_, s)| **s > 0.0).map(|(x, _)| *x).collect();
+        assert!(hit.len() > 1000);
+        let off = hit.iter().filter(|x| x.abs_diff(want) > 2).count();
+        assert_eq!(off, 0, "horizon {horizon_deg}: want {want}, {off} of {} differ, first {}", hit.len(), hit[0]);
+    }
+    let errs = gpu.take_errors();
+    assert!(errs.is_empty(), "{errs:?}");
+}
+
+fn flat_page() -> HorizonPageDesc {
+    HorizonPageDesc {
         origin: DVec3::new(-3200.0, 0.0, -3200.0),
         axis_u: DVec3::X,
         axis_v: DVec3::Z,
@@ -133,7 +150,18 @@ fn no_bounce_from_ground_in_terrain_shadow() {
         page: None,
         fade: 1.0,
         near_from_coarser: false,
-    }];
+    }
+}
+
+/// Trees take the light bounced off the ground around them times `light.sky_vis` y: none of it
+/// is there in a mountain's shadow, and a cloud's shadow scales it.
+#[test]
+fn no_bounce_from_ground_in_terrain_shadow() {
+    let gpu = GpuContext::headless().expect("reference device");
+    let scene = sc::gnomon();
+    let cand: Vec<u32> = (0..scene.set.headers.len() as u32).collect();
+    let mut rig = Rig::new(&gpu, &scene, W, H, LightingMode::HistoryFree { spp: 64 }, SunDesc::default(), true, 1);
+    let page = [flat_page()];
     let tex = stw_lighting_gi::sun::cloud_map(&gpu, 4, &[0.5; 16]);
     rig.lighting.set_cloud_map(&mut rig.graph, tex);
     let cloud = CloudMapping { centre: DVec3::ZERO, axis_u: DVec3::X, axis_v: DVec3::Z, half_m: 1.0e5 };
@@ -143,7 +171,7 @@ fn no_bounce_from_ground_in_terrain_shadow() {
         rig.write_horizon_page(&gpu, 0, &vec![e | e << 16; 64 * 64 * 8]);
         rig.frame(&gpu, &RigFrame { horizon: &page, ..gnomon_frame(&cand, Some(cloud), 0) });
         let (_, scale) = rig.read(&gpu);
-        let y = read_sun_near(&gpu, &rig);
+        let y = read_sky_vis(&gpu, &rig, 1);
         let ground: Vec<u8> = y.iter().zip(&scale).filter(|(_, s)| **s > 0.0).map(|(y, _)| *y).collect();
         assert!(ground.len() > 1000);
         let off = ground.iter().filter(|y| y.abs_diff(want) > 1).count();

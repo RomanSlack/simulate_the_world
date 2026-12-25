@@ -359,13 +359,15 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 {
     if (rp.micro.z < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float4 sv = sky_vis.Load(int3(px, 0));
-    float v = sv.z;
-    float v0 = max(0.5 * (1.0 + nu), 0.05);
-    float3 b = float3(0.0, 0.0, 0.0);
-    if (rp.micro.w > 0.5)
-        b = clamp(rho, 0.02, 0.8) * (rp.sun_w.rgb * sv.w + 0.5 * rp.sky_w.rgb) / max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
-    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
+    return sky_on_ground(sky_vis.Load(int3(px, 0)), nu, rho, rp.sun_w.rgb, rp.sky_w.rgb, rp.micro.w > 0.5);
+}
+
+// The same for what has no ground normal: blades, leaves and the ground right beside a blade.
+float3 plant_sky(int2 px)
+{
+    if (rp.micro.z < 0.5)
+        return float3(1.0, 1.0, 1.0);
+    return sky_on_level(sky_vis.Load(int3(px, 0)), rp.sun_w.rgb, rp.sky_w.rgb, rp.micro.w > 0.5);
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
@@ -437,7 +439,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 up = normalize(p + rp.camera.xyz);
             float3 bounce = 0.125 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
             float cloud = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
-            float3 ambient = 1.0 - (1.0 - cloud) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
+            // The rest is sky, less what the terrain around the tree hides.
+            float3 open = 0.725 * rp.sky_w.rgb;
+            float3 ambient = (bounce * cloud + open * plant_sky(px)) / max(bounce + open, 1e-6);
             return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
         }
     }
@@ -464,7 +468,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float vis = rp.scale.w > .5 ? sunlight : 1.0;
         float3 blade = surface_ldr.Load(int3(px, 0)).rgb;
-        return float4(blade * lerp(float3(root_access), float3(vis), sun_share(saturate(gb.g))) * rp.scale.rgb, 1.0);
+        return float4(blade * lerp(root_access * plant_sky(px), float3(vis), sun_share(saturate(gb.g))) * rp.scale.rgb, 1.0);
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
@@ -490,7 +494,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (gb.r > 0.0)
             {
                 float share = saturate(gb.g / gb.r);
-                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(float3(root_access), float3(vis), sun_share(share));
+                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(root_access * plant_sky(px), float3(vis), sun_share(share));
                 lit = lerp(lit, blades, gb.r);
             }
             return float4(lit * rp.scale.rgb, 1.0);
@@ -913,7 +917,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float gs = saturate(gb.b / max(1.0 - gb.r, 1e-3));
             // Under a blade's edge the depth is the blade's, so sky_vis there was traced from a
             // normal without meaning and the ground beside every stem went black.
-            float3 gsky = gb.r > 0.0 ? float3(root_access) : skf;
+            float3 gsky = gb.r > 0.0 ? root_access * plant_sky(px) : skf;
             float3 g = lerp(slope_sky(ns, up) * gsky / max(k, 1e-6), v, sun_share(gs));
             f = lerp(f, g, grass_cov);
         }
@@ -939,7 +943,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float vb = rp.scale.w > 0.5 ? sunlight : 1.0;
         float share = saturate(gb.g / gb.r);
-        f = lerp(f, lerp(float3(root_access), float3(vb), sun_share(share)), saturate(gb.r));
+        f = lerp(f, lerp(root_access * plant_sky(px), float3(vb), sun_share(share)), saturate(gb.r));
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out + spec;
