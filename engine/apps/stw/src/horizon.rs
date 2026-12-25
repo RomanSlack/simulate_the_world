@@ -69,15 +69,15 @@ const MAX_UPLOADS: usize = 48;
 /// one frame took 45 ms on the L40S and hitched turns, and a ray to the 80 km limit about
 /// 0.4 ms; now a 24 x 15 grid to NEAR_RAY_MAX_M, a full plan in 360 / 4 = 90 frames,
 /// replacing the previous one when complete), and the march's parameters as `lighting.sun`
-/// uses them (`SunParams` defaults: 4 levels below the page level, cell >= 1 footprint,
-/// range 4.4 page texels).
+/// uses them: 7 levels below the page level (vv014: with 4, 228 pages up to level 22 and only the
+/// largest clefts cast shadows; now 659 pages up to level 23), cell >= 1 footprint, range 4.4 page texels.
 const NEAR_GRID: (u32, u32) = (24, 15);
 const NEAR_RAYS_PER_FRAME: u32 = 4;
 /// Rays per frame are this many times more while there is no complete plan (lighting-gi-0016).
 const FIRST_PLAN_RAY_FACTOR: u32 = 3;
 /// Plan rays stop here: farther ground is covered by the horizon pages' own levels.
 const NEAR_RAY_MAX_M: f64 = 40_000.0;
-const NEAR_MAX_LEVELS: u8 = 4;
+const NEAR_MAX_LEVELS: u8 = 7;
 const NEAR_FOOTPRINT: f64 = 1.0;
 const NEAR_RANGE_TEXELS: f64 = 4.4;
 /// Data pages requested to each side of a plan ray's sun path (lighting-gi-0016).
