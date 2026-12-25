@@ -358,8 +358,11 @@ struct Shadow {
 // Orthographic reversed Z. Snap the light-space origin to whole texels.
 fn sun_matrix(camera: DVec3, sun: DVec3) -> DMat4 {
     let right = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();
+    // Snap to texels from a point near the camera. From the Earth's centre one second of the
+    // sun's turn is 460 m, which would shift every shadow edge at random each frame.
+    let near = camera - (camera / 64.0).round() * 64.0;
     let axis = |v: DVec3| {
-        let q = camera.dot(v) * 4.0;
+        let q = near.dot(v) * 4.0;
         (v / 256.0).extend((q - q.round()) * 2.0 / SHADOW_N as f64)
     };
     DMat4::from_cols(axis(right), axis(sun.cross(right)), (sun / 1024.0).extend(0.5), DVec4::W).transpose()

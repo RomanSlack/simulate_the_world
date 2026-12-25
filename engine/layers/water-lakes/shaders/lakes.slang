@@ -19,6 +19,7 @@ import water_surface;
 #include "atmosphere_frame.slang"
 
 #include "rain_impacts.slang"
+#include "../../wind/shaders/wind.slang"
 
 struct LakeFrame
 {
@@ -56,6 +57,7 @@ struct LakeFrame
     float4 mirror_rel; // off-screen mirror: camera minus its anchor (m, ECEF axes); w: 1 when built
     float4 mirror_e;   // w: 1 / shore map width (1/m)
     float4 mirror_n;
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
 struct LakeGpu
@@ -527,6 +529,12 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // square root: the cascades are built for the median fetch).
     float fr = 2.0 * fetch_ratio.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, max(lod - 1.0, 0.0));
     float m = max(1.0 + lf.wind.w * g, 0.2) * fr;
+    // The gusts that bend the plants on the shore (layers/wind, ADR 0100) roughen the water
+    // they cross. Slope variance is linear in the wind, so the ratio to the local mean scales
+    // it; gone where the 27 m eddies fall below 2 px.
+    float blow = lf.wind_field[8].z * wind_exposure(lf.wind_field, rel);
+    if (blow > 0.01)
+        m *= lerp(1.0, clamp(length(wind_velocity(lf.wind_field, rel, 0u, 0.0)) / blow, 0.3, 2.2), saturate((27.0 / max(foot, 1e-3) - 2.0) * 0.5));
 
     // Explicit waves (water-lakes-0005 step B): slopes of the three cascades, each faded out
     // by footprint before its shortest waves reach 2 px (cascades 0 and 1 keep waves of 4

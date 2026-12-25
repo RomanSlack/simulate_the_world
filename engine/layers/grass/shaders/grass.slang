@@ -1285,7 +1285,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (held > 0.0)
     {
         float head = culm ? smoothstep(.61,.90,t) : .18 + .78 * sin(PI*t);
-        cap = smoothstep(.1,.78,held * head * (.92 + .25 * r4));
+        cap = smoothstep(.1,.78,held * head * (.92 + .25 * r4)) * (culm ? .5 : 1.0); // awns shed most of it
     }
     width *= 1.0 + cap * (culm ? .25 : 1.25); // a whole snow-loaded head read as a white cone
     // Analytic coverage (v12): tapered tips no narrower than WMIN_TIP_PX geometrically, with
@@ -1502,9 +1502,12 @@ float stalk_cover(BladeOut i, float f)
     {
         // Two ranks of overlapping spikelets, alternate, each about 11 mm.
         float pitch = .011;
-        float k = frac(s / pitch + (right ? .5 : .0));
-        float body = hw * 2.9 * (smoothstep(.0,.22,k) * (1.0 - .72*k) + .12) * (1.0 - .55*t*t);
-        float mean = hw * 1.75 * (1.0 - .55*t*t);
+        float q = s / pitch + (right ? .5 : .0), id = floor(q), k = q - id;
+        // A spindle, not a club: narrow where it leaves the stem, and no two spikelets as full.
+        float env = (.58 + .42 * smoothstep(.0, .30, t)) * (1.0 - .72*t*t);
+        float full = .55 + .70 * hashf(hash4(uint(int(id) + 4096), right ? 7u : 3u, asuint(i.leaf.y), 0x71c3u).x);
+        float body = hw * 2.6 * full * (smoothstep(.0,.22,k) * (1.0 - .72*k) + .12) * env;
+        float mean = hw * 1.40 * env;
         float keep = 1.0 - smoothstep(.25, .6, f2 / pitch);
         return max(stem, strip_cover(x, lerp(mean, body, keep), f));
     }
@@ -1965,7 +1968,8 @@ float4 canopy_main(FsIn i, out float share)
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + lerp(.22, .54, smoothstep(FAR_R0, FAR_R1, d)) * tuft, .22, 1.78);
     // Blades shade each other in the traced shadows; past them the canopy stands alone and was
     // lit as if every blade saw the sun, a pale strip under a low sun. Same loss, by sun height.
-    shade_sun *= lerp(lerp(.60, .84, smoothstep(.15, .75, dot(fr.sun.xyz, up))), 1.0, explicit_weight(d));
+    shade_sun *= lerp(lerp(.60, .84, smoothstep(.15, .75, dot(fr.sun.xyz, up))), 1.0,
+                      max(explicit_weight(d), smoothstep(300.0, 900.0, d))); // far slopes were balanced without it
     // Passing gusts, as on the blades; gone where a wave spans only a few pixels.
     float calm = fr.wind_field[8].z;
     if (calm > .01)
