@@ -233,6 +233,14 @@ float explicit_weight(float d)
     return b;
 }
 
+// Blades shade each other in the traced shadows; past them the canopy and the far tufts were lit
+// as if every blade saw the sun, a pale strip under a low sun. Same loss, by sun height.
+float stand_loss(float d)
+{
+    return lerp(lerp(.60, .84, smoothstep(.15, .75, dot(fr.sun.xyz, fr.basis_u.xyz))), 1.0,
+                max(explicit_weight(d), smoothstep(300.0, 900.0, d))); // far slopes were balanced without it
+}
+
 // ------------------------------------------------------------------ patch field
 // Planet-fixed patchiness at 282, 70, 17.6 and 4.4 m (finest-unit shifts 17, 15, 13, 11;
 // the two large octaves since v11, so the far field is not one flat colour): integer value
@@ -1746,7 +1754,7 @@ BladeTargets straw(BladeOut i)
         float pale = weather(float2(z * .8, i.leaf.x * 12.) - i.leaf.y * 83., length_px(dz * .8, dt * 12.));
         base *= 1. + .45 * fibre + .36 * pale - .12 * node;
     }
-    lit = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), round, dp);
+    lit = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf) * (wisp ? stand_loss(length(i.rel)) : 1.0), tuft_vis_sky(hf), round, dp);
     if (round && resolved > .0)
     {
         // The unresolved cylinder model is an average over the strip.
@@ -2164,10 +2172,7 @@ float4 canopy_main(FsIn i, out float share)
     }
     float delay = green_delay(fr.debug.w + loc.z);
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + lerp(.22, .54, smoothstep(FAR_R0, FAR_R1, d)) * tuft, .22, 1.78);
-    // Blades shade each other in the traced shadows; past them the canopy stands alone and was
-    // lit as if every blade saw the sun, a pale strip under a low sun. Same loss, by sun height.
-    shade_sun *= lerp(lerp(.60, .84, smoothstep(.15, .75, dot(fr.sun.xyz, up))), 1.0,
-                      max(explicit_weight(d), smoothstep(300.0, 900.0, d))); // far slopes were balanced without it
+    shade_sun *= stand_loss(d);
     // Passing gusts, as on the blades; gone where a wave spans only a few pixels.
     float calm = fr.wind_field[8].z;
     if (calm > .01)
