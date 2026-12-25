@@ -31,6 +31,7 @@ members = [
     "layers/trees-conifer",
     "layers/water-lakes",
     "layers/water-rivers",
+    "layers/weather",
     "layers/wind",
     "layers/world-state",
     "apps/stw",
@@ -82,4 +83,7 @@ opt-level = 3
 opt-level = 3
 # terrain-micro tests build the scale-consistency tables (10^5 grain-field samples).
 [profile.dev.package.stw-terrain-micro]
+opt-level = 3
+# materials tests ray trace crowns to check `veg_aggregate`.
+[profile.dev.package.stw-materials]
 opt-level = 3
