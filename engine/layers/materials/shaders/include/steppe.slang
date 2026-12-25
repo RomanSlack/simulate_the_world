@@ -377,8 +377,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     // bunchgrass cured to straw or still green where the ground is wet, grey-green sagebrush.
     float green = smoothstep(0.35, 0.95, damp);
     float3 soil = lerp(float3(1.22, 1.20, 1.22), float3(1.62, 1.70, 1.95), pan);
-    float3 straw = lerp(float3(1.36, 1.16, 0.90), float3(0.84, 0.98, 0.68), green);
-    float3 sage = lerp(float3(0.74, 0.80, 0.84), float3(0.56, 0.72, 0.56), green);
+    float3 straw = lerp(float3(1.36, 1.16, 0.90), float3(0.94, 1.00, 0.74), green);
+    float3 sage = lerp(float3(0.74, 0.80, 0.84), float3(0.63, 0.75, 0.62), green);
 
     // projected shares seen along the ray (Boolean canopy, both lattices)
     float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
@@ -395,7 +395,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float wt = known * (1.0 - smooth01(0.10, 0.22, f));
     SteppeHit hs;
     hs.hit = 0.0;
-    float sm = min(SHRUB_H / g, 0.96 * dist);
+    // the margin: ground that bulges between here and there must not start the ray inside a crown
+    float sm = min((SHRUB_H + 0.6) / g, 0.96 * dist);
     if (ws > 0.0)
     {
         float3 a = p - v * sm;
@@ -411,7 +412,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float3 seen = p + up * 0.02; // the point the sun has to reach
     if (wt > 0.0 && !(hs.hit > 0.5 && ws >= 1.0)) // not where a shrub hides it
     {
-        float st = min(TUFT_H / g, 0.96 * dist);
+        float st = min((TUFT_H + 0.2) / g, 0.96 * dist);
         float3 a = p - v * st;
         SteppeHit h = nearest(march(la, a, v, st, up, false, false, f, 8u, 16u), march(lb, a, v, st, up, true, false, f, 10u, 20u));
         float3 r = soil;
