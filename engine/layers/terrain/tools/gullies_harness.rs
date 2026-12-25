@@ -1,7 +1,8 @@
 //! Lays the gully generator on the windows cut by landform_gullies.py and measures lidar and
-//! generator the same way: `harness FILE.f32 ...`, one mean line per split. Fields: elev, gx, gy, along,
+//! generator the same way: `harness FILE.f32 ...`, one mean line per split
+//! (LAW=1: also the lidar's gully slope against the bend and slope of the hill). Build: rustc --edition 2024 -O. Fields: elev, gx, gy, along,
 //! across, log2 area, lidar; 256 x 256 at 1 m, rows run south.
-#[path = "gullies.rs"]
+#[path = "../src/landforms/gullies.rs"]
 mod gullies;
 use gullies::site::*;
 use std::collections::BTreeMap;
