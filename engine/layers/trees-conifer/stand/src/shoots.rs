@@ -628,19 +628,19 @@ struct ArchU {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
-struct SpecU {
+pub(crate) struct SpecU {
     /// Needle reflectance (upper side); w: needle length (m).
-    refl: [f32; 4],
+    pub refl: [f32; 4],
     /// Lower side; w: needle width (m).
-    under: [f32; 4],
+    pub under: [f32; 4],
     /// Transmittance; w: needles per metre of shoot.
-    trans: [f32; 4],
+    pub trans: [f32; 4],
     /// Bark of old wood; w: angle between needle and twig (rad).
-    bark: [f32; 4],
+    pub bark: [f32; 4],
     /// Young twig; w: how strongly needles comb to the upper side.
-    twig: [f32; 4],
+    pub twig: [f32; 4],
     /// Cone; w: 1 round needles (spruce), 0 flat ones.
-    cone: [f32; 4],
+    pub cone: [f32; 4],
 }
 
 #[repr(C)]
@@ -660,7 +660,7 @@ struct InstU {
 const QUADS: [u32; 9] = [1, 4, 7, 11, 17, 27, 43, 69, 111];
 const MAX_INST: usize = 1 << 18;
 
-fn specs() -> Vec<SpecU> {
+pub(crate) fn specs() -> Vec<SpecU> {
     let v = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
     // Needle numbers from the README: AF 20.2 per cm and ES 21.6 per cm on sun shoots (Sanchez,
     // Hughes and Smith 2016), lengths and widths from the Gymnosperm Database. Colours are

@@ -215,7 +215,7 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 /// the June mean holds the maple and oak among them). Red over green is 0.85, set by eye and
 /// vv014: measured needles alone give 0.74, a crown also shows twigs, bark and dead needles.
 /// Blue is conifer-a's 0.27: at 0.12 near sunlit crowns turned lime.
-const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.27];
+pub(crate) const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.27];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
