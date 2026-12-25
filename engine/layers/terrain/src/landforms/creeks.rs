@@ -100,9 +100,9 @@ fn steps(c: &Channel, cyc: f32, seed: [u32; 4]) -> (f32, f32, i32) {
     };
     let long = smooth(3.0, 6.0, c.len / c.half_width.max(0.25)); // 0 steps, 1 riffles
     let (at, toe) = fall(cyc, c.len, 0, SHARE[0], 0);
-    for l in 1..4 {
+    for (l, share) in SHARE.iter().enumerate().skip(1) {
         let fade = 1.0 - smooth(30.0, 60.0, (1 << l) as f32 * c.len);
-        if fade > 0.0 { fall(cyc, c.len, l, SHARE[l] * fade, 0); }
+        if fade > 0.0 { fall(cyc, c.len, l, share * fade, 0); }
     }
     if long > 0.0 {
         let (cyc, len) = ((cyc * RIBS).rem_euclid(4096.0), c.len / RIBS);
@@ -142,7 +142,9 @@ pub fn creek(s: &Site, c: &Channel, seed: [u32; 4]) -> Creek {
     let ratio = 1.0 + a * (g - 0.5625);
     // The lidar was flown at low water: June stands this much higher.
     let stage = 0.85 * 1.5 * c.depth * (1.0 - 0.5625 * a);
-    let d50 = c.depth * c.slope / (1.65 * 0.15 * c.slope.max(1e-4).powf(0.25));
+    // bind-sorting's fit to 33 creeks, 0.096 (square miles)^0.365 slope^0.4, with the area taken from the
+    // width (width = 1.1 km2^0.43, from the gauged creeks of research 10).
+    let d50 = (0.063 * (2.0 * c.half_width).powf(0.85) * c.slope.max(1e-4).powf(0.4)).clamp(0.023, 0.207);
     if t <= 0.0 {
         let stones = noise(s, seed, 23)[0] + 0.6 * noise(s, seed, 24)[0];
         let deep = 1.5 * c.depth * (1.0 - eta * eta) * ratio * (1.0 + skew * eta);
@@ -198,6 +200,7 @@ pub fn settled(s: &Site, at: impl Fn(&Site) -> Channel, seed: [u32; 4]) -> Creek
 }
 
 #[cfg(test)]
+#[allow(clippy::type_complexity, clippy::approx_constant, clippy::needless_range_loop)]
 mod tests {
     use super::*;
     use site::stats;

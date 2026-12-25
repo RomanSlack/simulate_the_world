@@ -20,9 +20,9 @@ M = measured here from lidar, R = read in a source I opened, D = derived, E = es
 | Plane bed (.023, 8.3 m, 32) | 2.11 | .09 / .56 / 1.59 / 2.42 | .005 / .020 / .071 | 10.5 / 25.8 | .14 / .26 / .48 / .19 |
 | Pool-riffle (.012, 7.2 m, 19) | 1.58 | .11 / .55 / .97 / 1.36 | -.001 / .009 / .046 | 7.8 / 22.7 | .12 / .20 / .44 / .22 |
 
-- **Falls are uneven at every slope.** Half of a step-pool reach falls less than 0.8 of its mean slope and 5% falls 3 times as fast.
+- **Falls are uneven at every slope.** Half of a step-pool reach falls less than 0.83 of its mean slope and 5% falls 3 times as fast.
 - **A flat strip begins about 8 m from the middle of a 7 m creek, 2 to 2.5 m above the water** (fit windows: 1.97, 2.69, 2.90, 3.01 m at 8, 12, 16, 24 m). Cascades have none: a V to the hillside.
-- **The lidar shows low water.** Ground at the baked June water's edge stands about 0.45 m above the lidar's water on 7 m creeks and 0.15 m on 2.6 m creeks. The baked water surface is the lidar's, the baked width is June's: the two do not belong together. `stage` (0.85 of the depth over a lip) closes this, 0.42 m and 0.18 m (D).
+- **The lidar shows low water.** Ground at the baked June water's edge stands about 0.5 m above the lidar's water on 7 m creeks and 0.15 m on 2.6 m creeks. The baked water surface is the lidar's, the baked width is June's: the two do not belong together. `stage` (0.85 of the depth over a lip) closes this, 0.42 m and 0.18 m (D).
 - **Limits.** The lowest slopes and the rises in the fall (5% of metres "rise" 1 to 4 cm) are survey noise. The 7 m classes come from few creeks, mostly Big Cottonwood; its valley part (E 431 to 432 km) is walled and dredged in places, and a road runs beside it in the canyon.
 
 ## The law
@@ -30,7 +30,7 @@ M = measured here from lidar, R = read in a source I opened, D = derived, E = es
 - Rio Cordon, Italy (R, Lenzi tables III and IV): steps .42 to 1.93 m high, 2.3 to 11 m apart, creek 4.7 to 8.2 m wide, slope .05 to .22. Before the 1994 flood H/L = 1.30 S, after it .79 S. So the ratio is a habit, not a law.
 - Spacing is the product's own (1 to 2 widths for steps, 6 for riffles), so foam and step stay together. With it the generator's beds have H/L = 1.83 S and 1.73 S.
 - **`bedform.slang` cuts step-pools too deep.** Its amplitude 1.1 gave H/L = 2.8 S here. 0.5 is used (D). The water shader should follow.
-- Stone size: Shields stress .15 S^.25 at the June mean depth (the slope law is from memory, Lamb and others 2008, not opened: E). It gives 7 cm for Red Butte (slope .049, depth .17 m), where 1.2 to 7.5 cm is measured (scout-riparian, table 3.1 of the 2010 plan).
+- Stone size: the fit of bind-sorting to 33 Idaho creeks, .096 (area in square miles)^.365 slope^.40 m, held in 2 to 21 cm (read in its note, not refitted). The product does not carry the area, so it comes from the width: width = 1.1 km2^.43, my fit by eye to four gauged creeks of research 10 (8.7 m at 130 km2, 7.0 at 71, 5.4 at 56, 4.4 at 22; Red Butte, 2.9 m at 19, falls 26% below) (E). Red Butte gets 4.6 cm; 1.2 to 7.5 cm is measured (scout-riparian, table 3.1 of the 2010 plan).
 
 ## Generator
 `creek(site, channel, seed)` gives the ground, the water surface and the depth. `Channel` is what `river_surface.slang` already finds for a pixel, plus the coarse ground above the water here (`over`) and on the line (`fill`).
