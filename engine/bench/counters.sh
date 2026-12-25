@@ -19,5 +19,4 @@ print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --utc %s'%(p['lat'],p['
   STW_COUNTERS=$OUT/$n.json tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --size 1920x1080 --shots 0 --shots-dir "$OUT/$n" \
     --warm "${WARM:-120}" $at --clouds --trees --grass --shrubs --rock --forest --materials analytic "$@" > "$OUT/$n.log" 2>&1 \
     && python3 bench/counters.py "$OUT/$n.json" > "$OUT/$n.md" && echo "ok $n" || { echo "FAIL $n"; tail -3 "$OUT/$n.log"; }
-  rm -f "$OUT/$n"/*.ppm
 done
