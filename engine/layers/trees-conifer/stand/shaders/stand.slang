@@ -671,7 +671,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float near_flag = lerp(c0.w, c1.w, t1);
                     float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
                     // The canopy closes behind the drawn aspen stems, which thin with distance.
-                    w = max(w, asp.grove * smoothstep(240.0, 700.0, dist));
+                    w = max(w, asp.grove * smoothstep(700.0, 1200.0, dist));
 
                     // Clumps (step 3).
                     // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the

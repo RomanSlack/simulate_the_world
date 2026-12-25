@@ -102,7 +102,7 @@ fn aspen_stems_do_not_depend_on_the_anchor() {
     let flat = |_: f64, _: f64| 2500.0;
     let (a, b) = ((40.6290, -111.6420), (40.6335, -111.6405));
     let at = |(la, lo): (f64, f64)| stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), 2500.0);
-    // Every stem stands within 690 m of the anchor (CLONE_THIN_M + ANCHOR_REACH_M).
+    // Nothing is thinned within CLONE_THIN_M + ANCHOR_REACH_M (910 m) of the anchor.
     let shared = |c: (f64, f64)| -> std::collections::BTreeSet<_> {
         let trees = place(&field, c.0, c.1, 680.0, &flat);
         trees.iter().filter(|t| t.species == stw_trees_broadleaf::species::QUAKING_ASPEN && t.key.index == 4 && (t.base - at(a)).length() < 660.0 && (t.base - at(b)).length() < 660.0).map(|t| (t.key.words(), t.height_m.to_bits(), t.look)).collect()
