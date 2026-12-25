@@ -9,6 +9,7 @@ measured on the rest (`h - coarse`), so the tilt of the ground does not count as
 """
 import glob
 import json
+import multiprocessing
 import os
 import sys
 
@@ -69,7 +70,7 @@ def fill(h):
     n, m = h.shape
     w = np.full((n, m), 1e9)
     w[0], w[-1], w[:, 0], w[:, -1] = h[0], h[-1], h[:, 0], h[:, -1]
-    for it in range(400):
+    for it in range(60):
         moved = False
         ys = range(1, n - 1) if it % 2 == 0 else range(n - 2, 0, -1)
         for y in ys:
@@ -179,10 +180,12 @@ def numbers(h, co, gx, gy):
         zy = -zy
         along, across = ((zx * gx + zy * gy) / s) ** 2, ((-zx * gy + zy * gx) / s) ** 2
         band.append([round(sq((across - along).mean()), 3), round(sq(along.mean()), 3)])
+        if b == 8:
+            k8 = (across - along).reshape(8, 32, 8, 32).mean((1, 3)).ravel()
     pit = fill(h.astype(np.float64)) - h
     sp, dep, v, cnt = valleys(rows, .25)
     c = -nd.gaussian_filter1d(rows, 2, axis=1, order=2)
-    return dict(band=band, slopes=[round(float(v), 1) for v in slopes(h, 1.0)], oct=[round(v, 3) for v in octaves(r)[:6]],
+    return dict(cells=[round(float(v), 4) for v in np.quantile(k8, [.25, .5, .75, .9])], band=band, slopes=[round(float(v), 1) for v in slopes(h, 1.0)], oct=[round(v, 3) for v in octaves(r)[:6]],
                 aniso=round(float(np.sqrt((ac ** 2).mean() / (al ** 2).mean())), 2), gap=round(sp, 1), depth=round(dep, 2),
                 per100=round(cnt / (len(rows[::4]) * rows.shape[1]) * 100, 2), V=round(v, 2),
                 skew=round(float(-(c ** 3).mean() / (c ** 2).mean() ** 1.5), 2),
@@ -211,7 +214,8 @@ def sheet(ims, cols, path, scale=1):
 
 
 def tile_files():
-    return [glob.glob(LIDAR + "*" + t + ".tif")[0] for t in TILES]
+    t = os.environ.get("TILE")                           # one tile per process when several run side by side
+    return [glob.glob(LIDAR + "*" + t + ".tif")[0] for t in (TILES if t is None else [TILES[int(t)]])]
 
 
 def find(out):
@@ -247,8 +251,18 @@ def find(out):
 
 
 def cut(out, places):
+    """`places` empty: 14 random windows of each split per tile, median slope over 0.4."""
+    chosen, rng = places, np.random.default_rng(3)
     for f in tile_files():
         h, dx, e0, n0 = load(f)
+        if not chosen:
+            places, left = [], dict(fit=14, test=14)
+            for y, x in rng.integers(8, h.shape[0] // 32 - 14, (900, 2)) * 32:
+                e, n = int(e0 + x + 192), int(n0 - y - 192)
+                w = h[y:y + 384, x:x + 384]
+                if left[split(e, n)] and np.isfinite(w).all() and np.median(np.hypot(*np.gradient(nd.zoom(w, 1 / 32, order=1), 32.0))) > .4:
+                    left[split(e, n)] -= 1
+                    places.append((e, n))
         k = h.shape[0] // 32
         m = np.nanmean(h[:k * 32, :k * 32].reshape(k, 32, k, 32), axis=(1, 3)) if any(inside(p, e0, n0, h) for p in places) else None
         if m is None:
@@ -283,28 +297,31 @@ def inside(p, e0, n0, h):
     return 256 < p[0] - e0 < h.shape[1] - 256 and 256 < n0 - p[1] < h.shape[0] - 256
 
 
+def one(f):
+    e, n = map(int, os.path.basename(f)[:-4].split("_"))
+    co, gx, gy, _, _, _, w = np.fromfile(f, np.float32).reshape(7, N, N)
+    d = np.fromfile(f[:-4] + ".dh.f32", np.float32).reshape(N, N)
+    keep = f[:-4] + ".json"                              # the lidar's numbers do not change
+    if not os.path.exists(keep):
+        json.dump(numbers(w, co, gx, gy), open(keep, "w"))
+    return e, n, json.load(open(keep)), numbers(co + d, co, gx, gy), [shade(w), shade(co + d), shade(co)]
+
+
 def compare(out):
     ims, tot = [], {}
-    for f in sorted(glob.glob(out + "/*_*.f32")):
-        if f.endswith(".dh.f32"):
-            continue
-        e, n = map(int, os.path.basename(f)[:-4].split("_"))
-        co, gx, gy, _, _, la, w = np.fromfile(f, np.float32).reshape(7, N, N)
-        g = f[:-4] + ".dh.f32"
-        a = numbers(w, co, gx, gy)
-        tot.setdefault(split(e, n) + " lidar", []).append(a)
-        ims.append(shade(w))
-        if os.path.exists(g):
-            d = np.fromfile(g, np.float32).reshape(N, N)
-            b = numbers(co + d, co, gx, gy)
+    warm = np.random.rand(16, 16)                        # compile once, before the processes split
+    to, order = d8(warm, 1.0)
+    junctions(to.ravel(), accumulate(to.ravel(), order), 16, 60, 8), fill(warm)
+    with multiprocessing.Pool(4) as pool:
+        for e, n, a, b, s in pool.map(one, sorted(f for f in glob.glob(out + "/*_*.f32") if not f.endswith(".dh.f32"))):
+            tot.setdefault(split(e, n) + " lidar", []).append(a)
             tot.setdefault(split(e, n) + " ours ", []).append(b)
             if "-v" in sys.argv:
-                print(e, n, split(e, n), "area p50", round(2 ** float(np.median(la))), "\n  lidar", json.dumps(a), "\n  ours ", json.dumps(b))
-            ims.append(shade(co + d))
-        ims.append(shade(co)) if len(ims) % 3 == 2 else None
+                print(e, n, split(e, n), "\n  lidar", json.dumps(a), "\n  ours ", json.dumps(b))
+            ims += s
     for k in sorted(tot):
-        print(k, {q: np.round(np.nanmean([np.array(v[q], float) for v in tot[k]], axis=0), 3).tolist() for q in tot[k][0]})
-    sheet(ims, 6 if len(ims) % 3 == 0 else 8, out + "/compare.jpg")
+        print(k, len(tot[k]), {q: np.round(np.nanmean([np.array(v[q], float) for v in tot[k]], axis=0), 3).tolist() for q in tot[k][0]})
+    sheet(ims[:36], 6, out + "/compare.jpg")
 
 
 def law(out):
