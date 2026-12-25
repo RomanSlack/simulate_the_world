@@ -22,7 +22,7 @@ use glam::{DMat3, DMat4, DVec3, DVec4};
 use stw_ecology::CommunityField;
 use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
+use stw_render_core::{cull::shadow_in_view, ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
@@ -879,6 +879,7 @@ impl TreesBroadleaf {
             self.shared.shadow.is_some()
                 && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
                 && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
+                && shadow_in_view(&planes, pos, r, f.sun_dir, 1024.0)
         };
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
@@ -925,7 +926,7 @@ impl TreesBroadleaf {
             }
             if arch >= st.ext_base {
                 let rel = [rel.x as f32, rel.y as f32, rel.z as f32];
-                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r) });
+                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts });
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
             if (arch as usize) < own && !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale)) {

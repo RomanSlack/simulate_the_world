@@ -14,7 +14,7 @@ use std::sync::{Arc, mpsc};
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, Vec3};
 use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_to_key};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
+use stw_render_core::{cull::shadow_in_view, ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
 use crate::block_shape::{ARCHETYPES, LOD_TRIS, mesh};
 use crate::talus::{Block, LAYERS, GroundFn, RockFn, Talus, TileKey, class_size, tile_level};
@@ -403,7 +403,9 @@ impl TalusGpu {
             let lod = if px > 240.0 { 0 } else if px > 45.0 { 1 } else if px > 14.0 { 2 } else { 3 };
             let seen = near * f.px_angle * PX_GONE < 2.0 * size && planes.iter().all(|q| q.truncate().dot(rel) + q.w >= -p.radius);
             let uv = sun_clip * rel.extend(1.0);
-            let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * p.radius / span && size > 1.2 * span / SHADOW_N as f64;
+            let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * p.radius / span && size > 1.2 * span / SHADOW_N as f64
+                // 4 texels for the map's filter; the map is 2 spans deep
+                && shadow_in_view(&planes, rel, p.radius + 4.0 * span / SHADOW_N as f64, f.sun_dir, 2.0 * span);
             if seen || shades {
                 st.offsets[p.slot as usize] = rel.as_vec3().extend(0.0).to_array();
                 used = used.max(p.slot as usize + 1);

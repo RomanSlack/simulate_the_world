@@ -17,7 +17,7 @@ use stw_ecology::{CommunityField, field::W_WATER};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
+use stw_render_core::{cull::shadow_in_view, ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::*;
 
@@ -404,14 +404,16 @@ impl NearShrubs {
         for (base, s, u) in &st.list {
             let mut s = *s;
             let rel = *base - f.camera_ecef;
-            if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u {
-                let sage = (s.tint[3] > 0.5) as usize;
-                casters[sage].push(NearShrub { pos_h: [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]], drawn: CASTER_LEAVES[sage].min(s.full), ..s });
-            }
             let h = s.pos_h[3] as f64;
             let up = Vec3::new(s.up_r[0], s.up_r[1], s.up_r[2]).as_dvec3();
             let centre = rel + up * 0.5 * h;
             let r = h.max(2.0 * s.up_r[3] as f64);
+            // Only crowns whose shadow can reach the view (the map is read at visible points);
+            // 1.5 m for the wind and the map's filter.
+            if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u && shadow_in_view(&planes, centre, r + 1.5, f.sun_dir, 1024.0) {
+                let sage = (s.tint[3] > 0.5) as usize;
+                casters[sage].push(NearShrub { pos_h: [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]], drawn: CASTER_LEAVES[sage].min(s.full), ..s });
+            }
             if *u >= near_fade(s.tint[3] > 0.5, rel.length() as f32) || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
                 continue;
             }

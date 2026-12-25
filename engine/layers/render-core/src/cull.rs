@@ -33,7 +33,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::{DVec3, DVec4, Mat4, Vec3};
 
 use crate::graph::{FrameGraph, Pass, PassContext, PassDesc, PassKind};
 use crate::vis::{
@@ -116,6 +116,28 @@ pub struct CullStats {
 /// Words in the pyramid buffer for `width` x `height`.
 pub fn hzb_words(width: u32, height: u32) -> u64 {
     (1..=HZB_LEVELS).map(|k| (width.div_ceil(1 << k) as u64) * (height.div_ceil(1 << k) as u64)).sum()
+}
+
+/// Can a caster shade anything in view? Its sphere (`pos`, `r`) moves down the sun ray for up to
+/// `reach` m; `sun` points to the sun. `planes` are the view's sides, unit normals inward, in the
+/// frame of `pos`. All sides must hold at the same distance down the ray: asked one by one, a
+/// tree beside the view passes one side where it stands and another 500 m further down.
+/// `STW_SUN_CULL=0` keeps every caster (before and after pictures).
+pub fn shadow_in_view(planes: &[DVec4], pos: DVec3, r: f64, sun: DVec3, reach: f64) -> bool {
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("STW_SUN_CULL").as_deref() != Ok("0"));
+    let (mut from, mut to) = (0.0f64, reach);
+    for p in planes {
+        let inside = p.truncate().dot(pos) + p.w + r;
+        let rate = -p.truncate().dot(sun);
+        if rate > 1e-9 {
+            from = from.max(-inside / rate);
+        } else if rate < -1e-9 {
+            to = to.min(-inside / rate);
+        } else if inside < 0.0 {
+            to = -1.0;
+        }
+    }
+    from <= to || !*ON
 }
 
 /// Handle to the culled visibility path: candidates, camera and history.
@@ -407,5 +429,36 @@ impl Pass for CullCompute {
             CullKind::Hzb => c.dispatch_workgroups(size.0.div_ceil(64), size.1.div_ceil(64), 1),
             CullKind::Post => c.dispatch_workgroups_indirect(post_args, 0),
         }
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::*;
+
+    /// Against a dense walk down the ray: no caster is lost whose sphere meets the view, and
+    /// none is kept that stays outside.
+    #[test]
+    fn casters_are_kept_exactly_when_their_swept_sphere_meets_the_view() {
+        let rand = |i: u32, k: u32| (i.wrapping_mul(0x9e37_79b9) ^ k.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x7feb_352d).rotate_left(13).wrapping_mul(0x846c_a68b) as f64 / u32::MAX as f64;
+        let (th, tv) = (0.74, 0.41);
+        let planes = [DVec3::new(th, 1.0, 0.0), DVec3::new(th, -1.0, 0.0), DVec3::new(tv, 0.0, 1.0), DVec3::new(tv, 0.0, -1.0)].map(|n| n.normalize().extend(0.0));
+        let (mut kept, mut one_by_one) = (0, 0);
+        for i in 0..20_000 {
+            let r = 0.5 + 9.0 * rand(i, 1);
+            let pos = DVec3::new(400.0 * rand(i, 2) - 200.0, 400.0 * rand(i, 3) - 200.0, 30.0 * rand(i, 4) - 10.0);
+            let (az, el) = (std::f64::consts::TAU * rand(i, 5), 0.1 + 1.3 * rand(i, 6));
+            let sun = DVec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+            let depth = |t: f64| planes.iter().map(|p| p.truncate().dot(pos - sun * t)).fold(f64::MAX, f64::min) + r;
+            let deepest = (0..=4096).map(|k| depth(k as f64 * 0.25)).fold(f64::MIN, f64::max);
+            let keep = shadow_in_view(&planes, pos, r, sun, 1024.0);
+            // between two steps the depth changes by up to 0.125 m
+            assert!(keep || deepest < 0.0, "lost {pos} r {r} sun {sun}");
+            assert!(!keep || deepest > -0.13, "kept {pos} r {r} sun {sun}");
+            kept += keep as u32;
+            one_by_one += planes.iter().all(|p| p.truncate().dot(pos) + 1024.0 * (-p.truncate().dot(sun)).max(0.0) >= -r) as u32;
+        }
+        assert!(kept < one_by_one, "{kept} {one_by_one}");
+        eprintln!("casters kept {kept}, sides asked one by one {one_by_one}, of 20000");
     }
 }
