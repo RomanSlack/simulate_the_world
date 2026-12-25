@@ -59,6 +59,7 @@ hits of 15 searches:
 | Closest: Provo, snowfield and Wasatch front, 2009-01-03 12:30, sun 27 deg, four frames, no compensation | 14.9 to 15.3 | 0.71 to 0.75 |
 | Engine before, stand, 12:30 | 16.4 | 0.35 to 0.39 |
 | Engine before, olympus-air, 12:30 | 15.4 | 0.71 |
+| Engine now, stand, 12:30 | 15.4 | 0.75 |
 
 Level snow under the engine's midday light (59,000 lx, reflectance 0.86) is 16,000 cd/m2, EV 17.0 for a
 reflected meter, so photographs hold it 1.7 to 2.1 stops over the meter's grey. `snow_metered`

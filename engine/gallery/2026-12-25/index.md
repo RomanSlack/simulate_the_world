@@ -89,3 +89,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `season-winter-02-snow-exposure.jpg`: live engine, 15 January 12:30 with snow (field of 2013-01-15). Snow is exposed as photographs of snow are (EV100 15.4, was 16.4 at the stand), no longer grey. The after side also holds the swarm merges of the night.
