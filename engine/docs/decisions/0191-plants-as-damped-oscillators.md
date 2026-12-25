@@ -28,7 +28,7 @@ A plant is a damped oscillator with a natural frequency and damping. Its answer 
 | Leaf, flat stalk | 3 to 5 | | [PMC5234829](https://pmc.ncbi.nlm.nih.gov/articles/PMC5234829): 3 to 5 Hz at 2 to 4 m/s, onset near 1.5 m/s |
 | Leaf, other | 4.5 to 6.5 | | [Tadrist et al. 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6000177): 6 +- 1 Hz (cherry), flutter in light wind, limbs in strong wind |
 
-The aerodynamic part of damping is chosen, not measured. Most papers were read as abstracts or search summaries.
+The rates of the ringing use a fixed damping (0.06 and 0.09 for stems), because a rate that follows the wind makes the swing jump once the clock is large; only the size of the ringing sees the wind. The aerodynamic part of damping is chosen, not measured. Most papers were read as abstracts or search summaries.
 
 ## Alternatives considered
 
@@ -40,6 +40,8 @@ The aerodynamic part of damping is chosen, not measured. Most papers were read a
 ## Consequences
 
 The first swing after a gust is not tied to the moment the gust arrives: the ringing has the right size and width, but a hashed phase. Limbs answer a gust before the stem does, since they are stiffer; relative to the stem they follow it.
+
+**Known and not known (2026-12-25, 01:05).** Known: the closed form matches the integrated oscillator, all shaders compile, a reviewer read the code. Not known: how it looks. The app was not built with it, so there is no clip, no blind verdict, no ghosting measurement and no timing. It stays off (`STW_PLANT_OSC=1` turns it on).
 
 ## How we would know we were wrong
 

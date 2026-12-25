@@ -53,3 +53,4 @@ Inside the plant passes. Costs in the log.
 ## Log
 
 - 2026-12-24 (swarm/wind): first version, in grass, shrubs, broadleaf and conifers. Frame-to-frame change in the grove (fov 8, wind 5,-3): 1.24 to 4.86 grey levels; meadow 1.90 to 5.57, calm 0.63. Pixels that reverse in a frame rise too (meadow 0.15 to 2.02%), part of it real blade motion.
+- 2026-12-25 (swarm/wind-b2): plants as damped oscillators behind `STW_PLANT_OSC=1`, off by default, in grass, near shrubs, broadleaf trees and conifers (ADR 0191). Near shrubs gain boughs that swing one by one and leaves that turn on their stalks; without the switch a whole bush still slides as one picture. All shaders compile and the numpy check holds, but the app was never built with it: no engine clip, no blind verdict, no timing. What the clips of the old motion show (wind 6,-4, RTX PRO 4500): no gust front to be seen crossing the meadow, near blades smeared, a frozen crown sliding in the oak.
