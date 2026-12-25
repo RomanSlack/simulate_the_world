@@ -80,6 +80,10 @@ const ASPEN_UNDER: &[(u8, u32, (f32, f32))] = &[(QUAKING_ASPEN, 640, (1.0, 4.0))
 pub const ASPEN_COVER: f64 = 0.78;
 pub const ASPEN_H_M: (f32, f32) = (8.5, 16.5);
 
+/// Steepest ground (tangent) under mountain species: 40 degrees. An estimate; the far canopy
+/// ends at the same slope (aspen_far.slang).
+const MAX_TILT: f64 = 0.84;
+
 /// Aspens this near the grove's edge (m), or lower than this (m), carry open-grown crowns.
 const EDGE_M: f64 = 6.0;
 const YOUNG_M: f32 = 8.0;
@@ -247,6 +251,10 @@ pub fn density_per_ha() -> Vec<(String, f64)> {
 /// Ground height query: ellipsoidal height (m) at (lat, lon) degrees.
 pub trait Ground: Sync {
     fn height(&self, lat_deg: f64, lon_deg: f64) -> f64;
+    /// Can a tree root at finest units (i, j) of a face? `false` on mapped rock.
+    fn soil(&self, _face: u32, _i: u32, _j: u32) -> bool {
+        true
+    }
 }
 
 impl<F: Fn(f64, f64) -> f64 + Sync> Ground for F {
@@ -312,7 +320,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             return None;
         }
         let k = clones::clone_at(face, i, j);
-        k.grove.then_some(k.traits)
+        (k.grove && ground.soil(face, i, j)).then_some(k.traits)
     };
     let stand_seed = pls.seed4(&[eco as u32, 0, 0, 0, 0], TREE_STREAM + 17)[0];
     let blocks = side.div_ceil(STAND_BLOCK);
@@ -391,7 +399,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             // The appearance seed carries the clone's phenology and hue.
                             if edge {
                                 let k = clones::clone_at(face, c.i, c.j);
-                                if !k.grove {
+                                if !k.grove || !ground.soil(face, c.i, c.j) {
                                     continue;
                                 }
                                 clone = Some(k.traits);
@@ -452,7 +460,15 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                 return None;
             }
             let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);
-            let h = ground.height(lat.to_degrees(), lon.to_degrees());
+            let (la, lo) = (lat.to_degrees(), lon.to_degrees());
+            let h = ground.height(la, lo);
+            if species >= QUAKING_ASPEN {
+                // Mountain species root in soil, not on faces. 1e-4 degree: 11.1 m, 8.4 m east.
+                let (n, e) = ((ground.height(la + 1e-4, lo) - h) / 11.1, (ground.height(la, lo + 1e-4) - h) / 8.4);
+                if n * n + e * e > MAX_TILT * MAX_TILT {
+                    return None;
+                }
+            }
             let sp = &SPECIES[species as usize];
             let u = stw_procgen_core::rand01(look[1]);
             // One riparian tree in four is a younger cohort.

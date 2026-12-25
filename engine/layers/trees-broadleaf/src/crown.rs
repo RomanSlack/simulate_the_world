@@ -15,7 +15,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::grow::{Archetype, Branch, LODS, Mesh, Rng, tube};
-use crate::species::{SPECIES, Species};
+use crate::species::{QUAKING_ASPEN, SPECIES, Species};
 
 /// Thinnest drawn wood per LOD (m).
 const WOOD_MIN_R: [f32; LODS] = [0.0045, 0.02, 0.07];

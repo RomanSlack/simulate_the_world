@@ -37,6 +37,8 @@ pub const PASS_NAME: &str = "trees_broadleaf.draw";
 pub const SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
+/// Aspen trunks leave the picture one by one between these distances (m).
+const BOLE_M: [f64; 2] = [450.0, 700.0];
 /// Reach of `outline_share` in leaf_outline.slang (m): leaves nearer than this get their outline.
 const OUTLINE_M: f64 = 10.0;
 /// Trees are placed within this radius of the anchor.
@@ -169,6 +171,22 @@ pub fn leaf_off(doy: u32) -> bool {
 
 /// Ground height for placement: ellipsoidal height (m) at (lat, lon) degrees.
 pub type GroundFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
+/// Can a tree root at finest units (face, i, j)?
+pub type SoilFn = Arc<dyn Fn(u32, u32, u32) -> bool + Send + Sync>;
+
+struct Site {
+    height: GroundFn,
+    soil: Option<SoilFn>,
+}
+
+impl crate::place::Ground for Site {
+    fn height(&self, lat: f64, lon: f64) -> f64 {
+        (self.height)(lat, lon)
+    }
+    fn soil(&self, face: u32, i: u32, j: u32) -> bool {
+        self.soil.as_ref().is_none_or(|s| s(face, i, j))
+    }
+}
 
 /// Leaf and bark optics of an extra species (the fields of [`crate::species::Species`]
 /// the shader reads).
@@ -317,6 +335,7 @@ struct State {
     deterministic: bool,
     field: Arc<CommunityField>,
     ground: GroundFn,
+    soil: Option<SoilFn>,
     draws: Vec<Draw>,
     pub drawn: [usize; LODS],
     pub placed_count: usize,
@@ -501,7 +520,7 @@ impl TreesBroadleaf {
     /// Grows the archetype library, uploads it, imports `trees_broadleaf.surface` and adds
     /// the pass. `field`: ecology's community field covering the view; `ground`: terrain
     /// height for tree bases; `extra`: another layer's archetypes and placement (ADR 0026).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: Arc<CommunityField>, ground: GroundFn, extra: Option<ExtraTrees>) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: Arc<CommunityField>, ground: GroundFn, soil: Option<SoilFn>, extra: Option<ExtraTrees>) -> Self {
         use wgpu::util::DeviceExt;
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_broadleaf", SPIRV);
@@ -662,7 +681,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, soil, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -753,7 +772,7 @@ impl TreesBroadleaf {
             let (lat, lon) = geodetic_from_normal(n);
             let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
             let field = st.field.clone();
-            let ground = st.ground.clone();
+            let g = Site { height: st.ground.clone(), soil: st.soil.clone() };
             let first = st.placed.is_none();
             let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
             // A measured replay supplies its own stems. Do not also place
@@ -762,7 +781,6 @@ impl TreesBroadleaf {
             let extra = st.extra_place.clone();
             let run = move || {
                 let t0 = std::time::Instant::now();
-                let g = move |a: f64, b: f64| ground(a, b);
                 let trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
@@ -830,16 +848,18 @@ impl TreesBroadleaf {
                     continue;
                 }
             }
-            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer stems, each wider, at the same cover.
+            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer of its stems.
             let mut rot = rot;
             if a.species == QUAKING_ASPEN {
                 let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
                 if u >= keep {
                     continue;
                 }
-                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full width.
+                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full
+                // width. The ones left out are not made up for by wider crowns (flat plates from
+                // afar): the stand's canopy closes between those that stay.
                 let near = (CLONE_THIN_M / rel.length().max(1.0)) as f32;
-                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
+                let wide = (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
                 // Small aspens are broad, tall ones narrow: crown radius 0.349 h^0.69 (FVS Utah on
                 // 8,746 Wasatch trees, scout-crowns' crown-allometry.md) over the mesh's 0.145 h.
                 let broad = (2.407 * (h as f32).powf(-0.31)).clamp(0.9, 1.4);
@@ -885,7 +905,9 @@ impl TreesBroadleaf {
                     leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
                 }
             }
-            let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
+            // Where stems are thinned nothing would hide the trunks that a closed grove hides.
+            let bole = a.species != QUAKING_ASPEN || centre.length() < BOLE_M[0] + (BOLE_M[1] - BOLE_M[0]) * f64::from((clone_rank(seed) * 97.0).fract());
+            let lod = if !visible || !bole { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
             buckets[arch as usize * BUCKETS + lod].push(inst);
         }
         let mut roots = Vec::new();
