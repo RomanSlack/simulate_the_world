@@ -286,3 +286,26 @@ The release walk with shrub shading and canopy snow release ([237](../../gallery
 [ADR 0076](../../docs/decisions/0076-crown-gusts.md) uses the grass wave frequencies and signed wind integral at the tree root, with lag and gain for a 1.15 s crown response. The mean response still handles veering. The reduced phase is relative to the camera, including when the ENU placement origin changes. The placement and sun passes have no independent clocks.
 
 At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,812 pixels changed by more than 15 luma levels from [uniform](../../gallery/2026-12-13/storm-276.jpg) to [travelling](../../gallery/2026-12-13/storm-279.jpg) wind. One crossed that threshold in the calm pair 277 and 280, zero in 279 and replay 282. Mean absolute luma differences were 1.105, 0.125 and 0.138 respectively. Small differences remain in the final image. The unit test checks translated pressure after 7,600 seconds and an 87 m camera shift on each axis.
+
+## Local air: fog, haze, mist and rain shafts (2026-12-24)
+
+[ADR 0110](../../docs/decisions/0110-local-weather-air.md), crate `stw-weather`. Runs with `--clouds`.
+
+- Inputs: world clock, sun, published cloud field, generated terrain. Nothing is stored between frames.
+- Outputs: passes `weather.map`, `weather.air`, `weather.air_composite`, all in the timing group `weather.air`.
+- `--weather auto` is the default: dawn valley fog on calm days, haze, and multi-day winter inversions. `off` disables it.
+- `--weather storm` builds a deck from 11:30 local solar time, rains from about 14:10 to 17:30, clears by 19:10 and leaves mist in the canyons and drying ground. Above the freezing level it snows. Overrides follow a comma: `storm,mist=0`, `fog=1,haze=0.5`. Keys: fog, haze, mist, rain, tau, wet, deck.
+- Review views: `layers/weather/tools/set.sh OUT all`.
+
+Limits: fog does not dim the sun on the ground under it. Wetness is one value for the view, not a record of where a shaft passed. The deck amount is prescribed, not a forecast.
+
+## Winter cold-air pool (2026-12-25)
+
+[ADR 0303](../../docs/decisions/0303-cold-air-pool.md), [measured table](../../docs/research/air/air-inversion.md). Code: `src/pool.rs`, `shaders/pool.slang`.
+
+- `pool::at(day, hour, winter)`: height of the flat top over the valley floor (m), haze and cloud extinction (1/m), base of the cloud (m). Zero when the date has no pool. Part of the default `--weather auto`.
+- Dates to look at: 2013-01-23 (measured top near 500 m, haze only), 2013-01-18 and 2013-02-05 before 10:00 (fog up to the top).
+- Overrides: `top=500` puts a hazy pool of that height there (0 removes it), `cloud=1` after it fills it with fog. `auto,cloud=1` keeps the height of the date.
+- The layer is integrated in closed form per march step. Do not go back to point samples: its edge is thinner than a step.
+- Under the cloud the engine turns the sun into sky light for the whole view (`LocalAir::roof`).
+- Limits: one top for every basin on the map, no second shallow inversion at dawn.
