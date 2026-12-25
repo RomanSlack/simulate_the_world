@@ -388,6 +388,9 @@ impl Rivers {
             }
         }
         self.segments.extend(links);
+        // Steps are counted segment by segment: the half width changes at every joint, and the whole
+        // chainage over it would jump there (depth and speed follow this coordinate: a seam).
+        let mut steps = 0.0;
         for w in plan.course.windows(2) {
             let mut s = model;
             s.a = [w[0].e as f32, w[0].n as f32, w[1].e as f32, w[1].n as f32];
@@ -399,7 +402,8 @@ impl Rivers {
             let f2 = f64::from(s.c[1] * s.c[1]);
             let wave = (std::f64::consts::TAU * f64::from(s.b[3]) * f2 / (1.0 + f2 / 3.0)).max(0.05);
             s.d[2] = (w[0].chain / wave).rem_euclid(4096.0) as f32;
-            s.d[3] = (w[0].chain / (12.0 * f64::from(s.b[2]))).rem_euclid(4096.0) as f32;
+            s.d[3] = f64::rem_euclid(steps, 4096.0) as f32;
+            steps += (w[1].e - w[0].e).hypot(w[1].n - w[0].n) / (12.0 * f64::from(s.b[2]));
             self.segments.push(s);
         }
         self.index();
