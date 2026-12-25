@@ -95,10 +95,11 @@ void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float3 rest, out
         // the full phase. `thr` (true extinction) only carries the ground.
         float3 ts = sun_transmittance_dm_h(hs, mu_s);
         float3 ms = multiscatter_h(hs, mu_s);
+        float air = diffuse_air((r_mu + t) / (atmo.radii.x + hs), mu_s, nu);
         float3 ext_dm = max(m.extinction - fwd * m.sca_mie, float3(1e-9, 1e-9, 1e-9));
         float3 st_dm = exp(-ext_dm * dt);
         float3 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
-        rest += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
+        rest += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray * air + (1.0 - fwd) * m.sca_mie));
         mie += wgt * ts * m.sca_mie;
         thr *= exp(-m.extinction * dt);
         thr_dm *= st_dm;

@@ -159,10 +159,11 @@ void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inou
         Medium m = sample_medium(atmo, hs);
         float3 ts = sun_transmittance_dm_h(hs, mu_s);
         float3 ms = multiscatter_h(hs, mu_s);
+        float air = diffuse_air((r_mu + t) / (atmo.radii.x + hs), mu_s, nu);
         float3 ext_dm = max(m.extinction - fwd * m.sca_mie, float3(1e-9, 1e-9, 1e-9));
         float3 st_dm = exp(-ext_dm * dt);
         float3 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
-        l += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
+        l += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray * air + (1.0 - fwd) * m.sca_mie));
         mie += wgt * ts * m.sca_mie;
         if (atmo_frame.twilightLight.w > 0.)
         {
@@ -170,7 +171,7 @@ void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inou
             float mu2 = clamp((r*atmo_frame.twilightDir.w+t*nu2)/(atmo.radii.x+hs),-1.,1.);
             float3 phase = m.sca_ray*rayleigh_phase(nu2) + m.sca_mie*mie_phase_from_lut(atmo_mie_phase_lut,atmo_sampler,nu2);
             float3 ratio = atmo_frame.twilightLight.rgb/max(atmo_frame.solar.rgb,1e-15);
-            l += wgt * ratio * (sun_transmittance_dm_h(hs,mu2)*phase + multiscatter_h(hs,mu2)*(m.sca_ray+(1.-fwd)*m.sca_mie));
+            l += wgt * ratio * (sun_transmittance_dm_h(hs,mu2)*phase + multiscatter_h(hs,mu2)*(m.sca_ray*diffuse_air((r_mu+t)/(atmo.radii.x+hs),mu2,nu2)+(1.-fwd)*m.sca_mie));
         }
         thr *= exp(-m.extinction * dt);
         thr_dm *= st_dm;

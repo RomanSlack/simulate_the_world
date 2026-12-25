@@ -616,6 +616,7 @@ fn multiscatter_pass(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dir
                 // Delta-M (atmosphere-0009): the aerosol forward peak stays in the beam.
                 let ts = luts.sun_transmittance_dm(&m, rp, mu_p);
                 let (u, v) = m.multiscatter_uv(rp, mu_p, w as f64, h as f64);
+                let air = diffuse_air(dot(pp, dir) / rp, mu_p, c_sun);
                 let (psi, psi_a) = prev.map_or(([0.0; 3], [0.0; 3]), |q| (q[0].sample(u, v), q[1].sample(u, v)));
                 for c in 0..3 {
                     let sca = med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c];
@@ -626,7 +627,7 @@ fn multiscatter_pass(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dir
                     // loses 20% of the second-order energy (atmosphere-0009).
                     let s1 = s1_ray * med.sca_ray[c] + s1_mie[c] * med.sca_mie[c];
                     let a = thr[c] * (1.0 - st) / ext;
-                    let l = a * (ts[c] * s1 * iso + psi[c] * sca);
+                    let l = a * (ts[c] * s1 * iso + psi[c] * (med.sca_ray[c] * air + (1.0 - m.fwd[c]) * med.sca_mie[c]));
                     l_sum[c] += l;
                     g_sum[c] += a * psi_a[c] * sca;
                     e_sum[c] += l * ct.max(0.0);
@@ -658,6 +659,26 @@ fn multiscatter_pass(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dir
 
 pub fn rayleigh_phase(c: f64) -> f64 {
     3.0 / (16.0 * PI) * (1.0 + c * c)
+}
+
+/// How much more (or less) of the scattered light around a point air sends along a view ray than
+/// an even phase function would. The multiple-scattering table keeps only the mean light over all
+/// directions; that light comes mostly from low in the sky, in twilight from the sunward side, and
+/// Rayleigh's phase (1 + P2/2) sends it on unevenly. For light with mean P2 `qx`, `qy`, `qz` along
+/// the axes (x: horizontal, sunward; z: up) the factor is 1 + (qx x^2 + qy y^2 + qz z^2) / 2, whose
+/// mean over all directions is 1. The means were summed in the table's own pass (green, 0 to 15 km)
+/// and follow the Sun's height closely enough that no second table is needed; the small xz term
+/// (at most 0.17) is dropped. docs/research/light/hour-0530.md has the check against the reference.
+/// `mu_view`: view ray against the local up; `mu_sun`: sun against it; `nu`: view against sun.
+pub fn diffuse_air(mu_view: f64, mu_sun: f64, nu: f64) -> f64 {
+    let t = ((-mu_sun - 0.0175) / 0.1225).clamp(0.0, 1.0);
+    let s = t * t * (3.0 - 2.0 * t);
+    let m2 = mu_sun.max(0.0).powi(2);
+    let qx = 0.32 - 0.22 * m2 + 0.30 * s;
+    let qz = -0.32 + 0.11 * m2 - 0.115 * s;
+    let qy = -qx - qz;
+    let x2 = (nu - mu_view * mu_sun).powi(2) / (1.0 - mu_sun * mu_sun).max(1e-6);
+    1.0 + 0.5 * (qy + (qx - qy) * x2 + (qz - qy) * mu_view * mu_view)
 }
 
 pub fn hg_phase(g: f64, c: f64) -> f64 {
@@ -724,13 +745,14 @@ pub fn aerial_perspective(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
         let mu_s = dot(p, sun) / dot(p, p).sqrt();
         let ts = luts.sun_transmittance_dm(m, rp, mu_s);
         let ms = luts.multiscatter(m, rp, mu_s);
+        let air = diffuse_air(dot(p, view) / rp, mu_s, cos_theta);
         for c in 0..3 {
             let ext_dm = (med.extinction[c] - m.fwd[c] * med.sca_mie[c]).max(1e-12);
             let st_dm = (-ext_dm * dt).exp();
             let w = thr_dm[c] * (1.0 - st_dm) / ext_dm;
             lum[c] += w
                 * (ts[c] * (med.sca_ray[c] * ph_r + med.sca_mie[c] * ph_m[c])
-                    + ms[c] * (med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c]));
+                    + ms[c] * (med.sca_ray[c] * air + (1.0 - m.fwd[c]) * med.sca_mie[c]));
             thr[c] *= (-med.extinction[c] * dt).exp();
             thr_dm[c] *= st_dm;
         }
@@ -797,6 +819,7 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
         let mu_s = dot(p, sun) / rp;
         let ts = luts.sun_transmittance_dm(m, rp, mu_s);
         let ms = luts.multiscatter(m, rp, mu_s);
+        let air = diffuse_air(dot(p, view) / rp, mu_s, cos_theta);
         for c in 0..3 {
             // Delta-M with the TMS correction (Nakajima and Tanaka 1988; atmosphere-0009):
             // scattering by less than FORWARD_PEAK_DEG leaves sky radiance unchanged, so the
@@ -807,7 +830,7 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
             let st = (-med.extinction[c] * dt).exp();
             let st_dm = (-ext_dm * dt).exp();
             let w = thr_dm[c] * (1.0 - st_dm) / ext_dm;
-            lum[c] += w * (ts[c] * med.sca_ray[c] * ph_r + ms[c] * (med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c]));
+            lum[c] += w * (ts[c] * med.sca_ray[c] * ph_r + ms[c] * (med.sca_ray[c] * air + (1.0 - m.fwd[c]) * med.sca_mie[c]));
             mie[c] += w * ts[c] * med.sca_mie[c];
             thr[c] *= st;
             thr_dm[c] *= st_dm;

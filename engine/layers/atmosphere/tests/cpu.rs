@@ -1,6 +1,6 @@
 //! CPU checks of the reference integrator and the LUT parameterisation (no GPU).
 
-use stw_atmosphere::model::{Model, build_transmittance_lut};
+use stw_atmosphere::model::{Model, build_transmittance_lut, diffuse_air};
 use stw_atmosphere::{AtmosphereParams, transmittance};
 
 fn rel(a: f64, b: f64) -> f64 {
@@ -116,4 +116,23 @@ fn public_transmittance_handles_outside_and_ground() {
     }
     // Pointing away from the planet from space: nothing in the way.
     assert_eq!(transmittance([0.0, 0.0, m.bottom + 400_000.0], [0.0, 0.0, 1.0], &p), [1.0; 3]);
+}
+
+#[test]
+fn diffuse_air_keeps_the_mean_light() {
+    // The factor only turns light, it must not make or lose any, at every Sun height.
+    for el in [90.0f64, 45.0, 5.0, 0.0, -3.0, -7.0, -18.0] {
+        let (sz, sx) = el.to_radians().sin_cos();
+        let (n, mut sum) = (200, 0.0);
+        for i in 0..n {
+            let z = (i as f64 + 0.5) / n as f64 * 2.0 - 1.0;
+            for j in 0..n {
+                let phi = (j as f64 + 0.5) / n as f64 * std::f64::consts::TAU;
+                let f = diffuse_air(z, sz, (1.0 - z * z).sqrt() * phi.cos() * sx + z * sz);
+                assert!((0.6..1.5).contains(&f), "sun {el}: {f}");
+                sum += f;
+            }
+        }
+        assert!(rel(sum / (n * n) as f64, 1.0) < 1e-4, "sun {el}: mean {}", sum / (n * n) as f64);
+    }
 }

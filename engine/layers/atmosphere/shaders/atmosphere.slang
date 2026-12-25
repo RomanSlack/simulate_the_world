@@ -232,6 +232,22 @@ float2 multiscatter_uv(AtmosphereGpu a, float r, float mu_s, float2 size)
 
 // ---- Phase functions ----
 
+// How much more (or less) of the scattered light around a point air sends along a view ray than
+// an even phase function would (diffuse_air in src/model.rs, which derives it). `mu_view`: view
+// ray against the local up; `mu_sun`: sun against it; `nu`: view against sun.
+float diffuse_air(float mu_view, float mu_sun, float nu)
+{
+    float t = saturate((-mu_sun - 0.0175) / 0.1225);
+    float s = t * t * (3.0 - 2.0 * t);
+    float m2 = max(mu_sun, 0.0) * max(mu_sun, 0.0);
+    float qx = 0.32 - 0.22 * m2 + 0.30 * s;
+    float qz = -0.32 + 0.11 * m2 - 0.115 * s;
+    float qy = -qx - qz;
+    float x = nu - mu_view * mu_sun;
+    float x2 = x * x / max(1.0 - mu_sun * mu_sun, 1e-6);
+    return 1.0 + 0.5 * (qy + (qx - qy) * x2 + (qz - qy) * mu_view * mu_view);
+}
+
 float rayleigh_phase(float c) { return 3.0 / (16.0 * PI) * (1.0 + c * c); }
 
 float hg_phase(float g, float c)

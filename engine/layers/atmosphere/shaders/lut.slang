@@ -152,7 +152,8 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
             if (!seed)
             {
                 float2 puv = multiscatter_uv(atmo, rp, mu_sp, size);
-                S += sca * prev_ms.SampleLevel(phase_sampler, float3(puv, 0.0), 0.0).rgb / MS_SCRATCH_SCALE;
+                float air = diffuse_air(dot(p, dir) / rp, mu_sp, c_sun);
+                S += (m.sca_ray * air + (1.0 - fwd) * m.sca_mie) * prev_ms.SampleLevel(phase_sampler, float3(puv, 0.0), 0.0).rgb / MS_SCRATCH_SCALE;
                 G += a * sca * prev_ms.SampleLevel(phase_sampler, float3(puv, 1.0), 0.0).rgb / MS_SCRATCH_SCALE;
             }
             L += a * S;
