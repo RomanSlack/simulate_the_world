@@ -41,9 +41,10 @@ impl Pack {
                 *v += (incoming - *v) * (fresh / (self.ice + fresh));
             }
         }
+        // The clock starts with the first flake, not in the dry hours before it.
+        self.age_h = if self.ice > 0. { (self.age_h + dt) * (-fresh / 3.).exp() } else { 0. };
         self.ice += fresh;
         self.water += drip + rain;
-        self.age_h = (self.age_h + dt) * (-fresh / 3.).exp();
 
         // Temperature-index melt with a prescribed daytime aspect term.
         // Deficit is stored as the equivalent mm of water that could freeze.
@@ -373,6 +374,22 @@ mod tests {
         p.canopy = 0.;
         p.step([0., 0., -4., -8., 2., 0.], 0.);
         assert_eq!(p.loading_wind, [4., 0.]);
+    }
+
+    /// Dry hours before the first flake are not snow age.
+    #[test]
+    fn first_snow_on_bare_ground_is_new() {
+        let mut p = Pack::default();
+        for _ in 0..72 * STEPS {
+            p.step([0., 0., -4., 2., 0., 0.], 0.);
+        }
+        p.step([0., 1., -4., 2., 0., 0.], 0.);
+        assert!(p.ice > 0. && p.age_h < 0.1, "born {} h old", p.age_h);
+        // A pack that is there does age.
+        for _ in 0..10 * STEPS {
+            p.step([0., 0., -4., 2., 0., 0.], 0.);
+        }
+        assert!(p.age_h > 9.9);
     }
 
     #[test]
