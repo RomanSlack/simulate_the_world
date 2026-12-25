@@ -834,7 +834,11 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
 {
     BladeOut o;
     Profile P = profiles[(c.info.x >> 8u) & 7u];
-    Species S = species[P.ids[(c.info.y & 3u) == 3u ? 2u : 0u]];
+    // The species of the blades it stands for, by the same shares: the tall one alone stood half as
+    // high again as the field in front of it.
+    uint4 own = hash4(c.info.y, c.info.z, 9u, 1u);
+    uint pick = own.y >> 16u;
+    Species S = species[P.ids[pick < P.cum.x ? 0u : pick < P.cum.y ? 1u : pick < P.cum.z ? 2u : 3u]];
     uint4 h = hash4(c.info.y, c.info.z, strip, 0x6a09e667u);
     uint4 k = hash4(h.x, h.y, strip, 0xbb67ae85u);
     float hs = asfloat(c.info.w);
@@ -869,7 +873,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     o.t = axis;
     float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * PATCH_CURE;
     float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz, up));
-    float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
+    float tone = hashf(own.x);
     float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25) * drift_tint(cure_bias), cured);
     if (stalk) rho = lerp(S.head.rgb * 1.12 * drift_tint(cure_bias), S.green.rgb * 1.35, .79 * delay);
