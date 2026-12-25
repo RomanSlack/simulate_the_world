@@ -61,7 +61,7 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 
 ## What the passes work on
 
-Counted on the CPU with twins of `cull_cs` and `drift_fs` (`src/count.rs`, `cargo test --release -p stw-flowers count -- --ignored --nocapture`), 1920 x 1080, 25 December 2026. Counts, not times; the picture comparison and the times are in the log below. "Before" is 43c07f4f. The hashes after do not include the texture reads that replace them.
+Counted on the CPU with twins of `cull_cs` and `drift_fs` (`src/count.rs`, `cargo test --release -p stw-flowers count -- --ignored --nocapture`), 1920 x 1080, 25 December 2026. Counts, not times: neither a timing nor a comparison of pictures with the switches on and off has been made yet (`tools/ab.sh` does both). "Before" is 43c07f4f, the plants are those of 466242e99, before the meshes were redrawn. The hashes after do not include the texture reads that replace them.
 
 | View | plants placed | drawn | triangles | vertices | tint hashes, before | after |
 |---|---|---|---|---|---|---|
@@ -114,3 +114,4 @@ Savings, each with a switch that is on unless set to 0:
 - 2026-12-24 flowers-0002, denser meadows. Fourteen species. The blue spikes that reviews called solid cones were penstemon: its flowers now sit in whorls and it grows on dry slopes. Stands shade the ground under them. The plant buffer holds every candidate cell; before, a dense meadow could lose plants at the cap without a word.
 - 2026-12-25 audit-flowers: a plant now keeps its stems and heads through all levels of detail (they had jumped by up to 34 cm), plants with only their heads in the picture are drawn at any field of view, and far drifts lose the sun in shade where no grass grows.
 - 2026-12-25 flowers-0002, far leaves. The far tint painted leaves in their own dark green over a ground colour that is a satellite mean and already holds them; a closed stand came out as a black patch on Olympus. From 58 to 200 m the leaves now fade to their hue at the brightness of the ground under them (`terrain.color`), and the stand's shade on the ground fades out. Aspen ground without groves (`STW_ASPEN` unset) grows meadow forbs only. Flowers keep their own colour at every distance. Not rendered yet.
+- 2026-12-25 fast-flowers: the same flowers for less work, five switches (see "What the passes work on"). Counted only. The tests passed at 466242e99, not yet on the merge with the far leaf fix and terrain train T8; the app compiled there but its link crashed, so no picture was made. Flowers now lean less in shelter, as the grass does.
