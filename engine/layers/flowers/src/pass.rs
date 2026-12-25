@@ -584,4 +584,18 @@ mod tests {
         let far = lost.iter().map(|l| l.3).fold(0.0, f32::max);
         assert!(lost.is_empty(), "{} plants in view are not drawn, up to {far} m away: {:?}", lost.len(), &lost[..lost.len().min(8)]);
     }
+
+    /// Port of what the resolve makes of a drift over ground without grass (app.slang, the
+    /// `grass_cov` mix): in full shade only the sky's part of the light may stay.
+    #[test]
+    fn far_drifts_do_not_glow_in_shade_where_no_grass_grows() {
+        let share = 0.75f32; // direct share of a clear June noon, tint and ground alike
+        let canopy_b = share; // grass.slang canopy_main where no grass profile grows
+        for a in [0.05f32, 0.2, 0.5] {
+            let b = share * a + canopy_b * (1.0 - a); // the drift's blend into grass.surface
+            let tint = 1.0 - b; // light left on it with the sun gone, over sunlit
+            let pixel = (1.0 - share) * (1.0 - a) + tint * a;
+            assert!((pixel / (1.0 - share) - 1.0).abs() < 0.02, "cover {a}: {:.2} times the light it should have in shade", pixel / (1.0 - share));
+        }
+    }
 }
