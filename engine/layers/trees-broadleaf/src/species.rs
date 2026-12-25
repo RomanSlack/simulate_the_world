@@ -389,7 +389,7 @@ pub const SPECIES: [Species; 10] = [
         leaf: LeafShape::Lobed,
         leaf_len: 0.16,
         leaf_refl: [0.049, 0.078, 0.015],
-        leaf_trans: [0.088, 0.117, 0.000],
+        leaf_trans: [0.088, 0.116, 0.000],
         leaf_under: [0.130, 0.165, 0.095],
         blade_m: 0.075,
         blade_w: 1.07,
