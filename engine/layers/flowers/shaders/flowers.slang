@@ -36,9 +36,11 @@ struct Frame
     float4 l2f;        // anchor-local (east, north) metres -> finest units, row-major 2x2
     int4 window;       // bloom window: texels, shift, first dI, first dJ
     uint4 cell0;       // anchor finest i, j; plants; species
+    int4 field;        // drift field: first node (finest units >> 11) in i, j; nodes per side
     float4 lod;        // plants whole inside x, none beyond y (m); drifts fade z to w (m)
-    float4 wind;       // switches: x lean per plant, y drift skips, z tight frustum
+    float4 wind;       // switches: x lean per plant, y drift skips, z tight frustum, w drift field
     float4 wind_field[WIND_ROWS]; // layers/wind
+    float4 shelter[18]; // terrain shelter (ADR 0075), as grass and shrubs
 };
 
 struct Species
@@ -69,7 +71,12 @@ struct Plant
 [[vk::binding(9, 0)]] Texture2D<float4> trees_surface; // a > 0 where a broadleaf tree was drawn
 [[vk::binding(10, 0)]] RWStructuredBuffer<float4> lean_out; // per plant: lean this frame, last frame
 [[vk::binding(11, 0)]] StructuredBuffer<float4> lean_in;
+[[vk::binding(12, 0)]] Texture2DArray<float4> field_tex; // drift noise of every species (place.rs Field)
 [[vk::binding(0, 1)]] StructuredBuffer<uint> list;
+
+#define WIND_GRID F.shelter
+#include "../../weather/shaders/shelter.slang"
+#undef WIND_GRID
 
 float hashf(uint s) { return float(s >> 8u) * (1.0 / 16777216.0); }
 float3 to_ecef(float3 l) { return F.basis_e.xyz * l.x + F.basis_n.xyz * l.y + F.basis_u.xyz * l.z; }
@@ -94,10 +101,11 @@ float4 plant_lean(Plant p)
 {
     float3 root = F.anchor_rel.xyz + to_ecef(p.pos.xyz);
     float rnd = hashf(p.info.z);
+    float calm = wind_fraction(root);
     float2 lean[2];
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
-        float2 air = wind_velocity(F.wind_field, root, f, 0.12);
+        float2 air = wind_velocity(F.wind_field, root, f, 0.12) * calm;
         float speed = length(air);
         lean[f] = p.pose.yz + air * (0.6 / (7.0 + speed) + 0.075 / (3.0 + speed) * wind_beat(F.wind_field, f, 0.8 + 0.7 * rnd, 7.0 * rnd).x);
     }
@@ -474,6 +482,7 @@ Targets drift_fs(FsIn i)
     float sd = NOISE_SD * sqrt(lost);
     // clumps (place.rs, shift 9) and single plants, while a pixel can hold them
     bool skip = F.wind.y > 0.5;
+    bool tint = far > 0.0 || !skip; // nearer, only the plants' shade on the ground is wanted
     float4 w[4];
     for (uint k = 0u; k < 4u; k++)
         w[k] = bloom_tex.SampleLevel(lin, float3(uv, float(k)), 0.0);
@@ -490,6 +499,17 @@ Targets drift_fs(FsIn i)
     float clump = kc > 0.0 ? lerp(1.0, 0.25 + 1.5 * fnoise(absu, f - fi, 9u, 0x636cu) / 255.0, kc) : 1.0;
     float tf = 0.0, tg = 0.0, lai = 0.0;
     float3 cf = float3(0.0, 0.0, 0.0), cg = float3(0.0, 0.0, 0.0);
+    // near the camera, where no octave is lost to the footprint, their sum comes from the field
+    int2 node = int2(absu >> DRIFT_SHIFT[2]) - F.field.xy;
+    bool near_field = F.wind.w > 0.5 && keep[2] >= 1.0 && all(node >= int2(0, 0)) && all(node < int2(F.field.z - 1, F.field.z - 1));
+    float4 xs[4];
+    if (near_field)
+    {
+        float2 t = (float2(absu & ((1u << DRIFT_SHIFT[2]) - 1u)) + f - fi) / float(1u << DRIFT_SHIFT[2]);
+        float2 q = (float2(node) + t + 0.5) / float(F.field.z);
+        for (uint k = 0u; k < 4u; k++)
+            xs[k] = field_tex.SampleLevel(lin, float3(q, float(k)), 0.0);
+    }
     uint n = min(F.cell0.w, MAX_SPECIES);
     for (uint s = 0u; s < n; s++)
     {
@@ -501,9 +521,14 @@ Targets drift_fs(FsIn i)
             float hw = sqrt(S.drift.z * S.drift.z + sd * sd * 4.5);
             float x = 0.0;
             bool alive = true; // this pixel can still lie in a drift
+            if (near_field)
+            {
+                x = xs[s >> 2u][s & 3u];
+                alive = x > S.drift.y - hw;
+            }
             for (uint k = 0u; k < 3u; k++)
             {
-                if (alive)
+                if (alive && !near_field)
                 {
                     float nv = keep[k] > 0.0 ? fnoise(absu, f - fi, DRIFT_SHIFT[k], uint(S.green.w)) : 127.5;
                     x += DRIFT_AMP[k] * lerp(127.5, nv, keep[k]);
@@ -512,29 +537,32 @@ Targets drift_fs(FsIn i)
             }
             if (alive)
             {
-            float m = smoothstep(S.drift.y - hw, S.drift.y + hw, x);
-            float lam = S.drift.x * m * b * clump;
-            if (kp > 0.0)
-            {
-                float q = fnoise(absu, f - fi, 7u, uint(S.green.w) + 1u) / 255.0;
-                lam *= lerp(1.0, 5.55 * q * q * q, kp); // E[q^3] is 0.18 for this noise
-            }
-            lai += lam * S.green.z;
-            float a = el < 0.574 ? lerp(S.flower.x, S.flower.y, saturate((el - 0.174) / 0.4)) : lerp(S.flower.y, S.flower.z, saturate((el - 0.574) / 0.411));
-            float g = el < 0.574 ? lerp(S.green.x, S.green.y, saturate((el - 0.174) / 0.4)) : lerp(S.green.y, S.green.z, saturate((el - 0.574) / 0.411));
-            float2 below = saturate(1.0 - S.flower.w * float2(1.0, 0.6) / GRASS_TIP); // flowers, leaves
-            float2 seen = exp(-GRASS_SIDE * below * sqrt(max(1.0 - sin_e * sin_e, 0.0)) / sin_e);
-            a *= seen.x;
-            g *= seen.y;
-            float3 pet = S.rgbt[1].rgb;
-            uint form = uint(S.drift.w);
-            if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);
-            if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.12);
-            if (form == PENSTEMON || form == COLUMBINE) pet = 0.5 * (pet + S.rgbt[4].rgb);
-            tf += lam * a;
-            cf += lam * a * pet;
-            tg += lam * g;
-            cg += lam * g * S.rgbt[0].rgb;
+                float m = smoothstep(S.drift.y - hw, S.drift.y + hw, x);
+                float lam = S.drift.x * m * b * clump;
+                if (kp > 0.0)
+                {
+                    float q = fnoise(absu, f - fi, 7u, uint(S.green.w) + 1u) / 255.0;
+                    lam *= lerp(1.0, 5.55 * q * q * q, kp); // E[q^3] is 0.18 for this noise
+                }
+                lai += lam * S.green.z;
+                if (tint)
+                {
+                    float a = el < 0.574 ? lerp(S.flower.x, S.flower.y, saturate((el - 0.174) / 0.4)) : lerp(S.flower.y, S.flower.z, saturate((el - 0.574) / 0.411));
+                    float g = el < 0.574 ? lerp(S.green.x, S.green.y, saturate((el - 0.174) / 0.4)) : lerp(S.green.y, S.green.z, saturate((el - 0.574) / 0.411));
+                    float2 below = saturate(1.0 - S.flower.w * float2(1.0, 0.6) / GRASS_TIP); // flowers, leaves
+                    float2 seen = exp(-GRASS_SIDE * below * sqrt(max(1.0 - sin_e * sin_e, 0.0)) / sin_e);
+                    a *= seen.x;
+                    g *= seen.y;
+                    float3 pet = S.rgbt[1].rgb;
+                    uint form = uint(S.drift.w);
+                    if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);
+                    if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.12);
+                    if (form == PENSTEMON || form == COLUMBINE) pet = 0.5 * (pet + S.rgbt[4].rgb);
+                    tf += lam * a;
+                    cf += lam * a * pet;
+                    tg += lam * g;
+                    cg += lam * g * S.rgbt[0].rgb;
+                }
             }
         }
     }

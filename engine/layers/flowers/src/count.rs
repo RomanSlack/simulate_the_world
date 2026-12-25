@@ -10,7 +10,7 @@ use stw_terrain::Terrain;
 
 use crate::mesh::{LODS, VARIANTS, build, projected};
 use crate::pass::{R0_M, R1_M, SNAP, WINDOW_SNAP, bounds, plant_px, reach_at};
-use crate::place::{DRIFT, EDGE, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, build_window, noise8, place, salt, threshold, unit_to_local};
+use crate::place::{DRIFT, EDGE, FIELD, FIELD_SHIFT, WINDOW, WINDOW_SHIFT, build_window, field_at, noise8, place, salt, threshold, unit_to_local};
 use crate::species::{SPECIES, smoothstep};
 
 struct Pose {
@@ -182,6 +182,9 @@ fn pose(t: &Terrain, field: &CommunityField, meshes: &[Mesh], p: &Pose) {
             let clump = if 512. / foot > 1. { 4. } else { 0. };
             let single = if 192. / foot > 1. { 4. } else { 0. };
             o[1] = clump; // hashes before
+            let node = |x: i64, x0: u64| (x >> FIELD_SHIFT) - field_at(x0);
+            let in_field = keep[2] >= 1.0 && [node(i, i0), node(j, j0)].iter().all(|n| (0..FIELD as i64 - 1).contains(n));
+            o[7] = f64::from(in_field);
             for (s, sp) in SPECIES.iter().enumerate() {
                 if b[s] <= 0.004 {
                     continue;
@@ -194,7 +197,7 @@ fn pose(t: &Terrain, field: &CommunityField, meshes: &[Mesh], p: &Pose) {
                     let nv = if keep[k] > 0. { noise8(i as u32, j as u32, DRIFT[k].0, salt(s)) } else { 127.5 };
                     let h = if keep[k] > 0. { 4. } else { 0. };
                     o[1] += h;
-                    if alive {
+                    if alive && !in_field {
                         o[2] += h;
                     }
                     x += DRIFT[k].1 * (127.5 + (nv - 127.5) * keep[k]);
@@ -221,7 +224,6 @@ fn pose(t: &Terrain, field: &CommunityField, meshes: &[Mesh], p: &Pose) {
         a
     });
     let px = SIZE[0] * SIZE[1] / (nx * ny) as f64 / 1e6;
-    println!("-- tint: {:.2} M ground pixels within reach, {:.2} M with a species in bloom, {:.2} M nearer than {R0_M} m; species per pixel in bloom {:.1}, in a drift {:.1}", s[0] * px, s[5] * px, s[6] * px, s[3] / s[5].max(1.), s[4] / s[5].max(1.));
+    println!("-- tint: {:.2} M ground pixels within reach, {:.2} M with a species in bloom, {:.2} M nearer than {R0_M} m, {:.2} M read the field; species per pixel in bloom {:.1}, in a drift {:.1}", s[0] * px, s[5] * px, s[6] * px, s[7] * px, s[3] / s[5].max(1.), s[4] / s[5].max(1.));
     println!("   hashes per frame {:.1} M before, {:.1} M after", s[1] * px, s[2] * px);
-    let _ = WINDOW_LAYERS;
 }

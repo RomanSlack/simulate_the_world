@@ -67,8 +67,50 @@ pub(crate) fn noise8(i: u32, j: u32, shift: u32, salt: u32) -> f32 {
 
 /// Drift membership of a species at a finest-unit address, 0 to 1.
 pub fn drift(species: usize, i: u32, j: u32, thresh: f32) -> f32 {
-    let x: f32 = DRIFT.iter().map(|&(sh, a)| a * noise8(i, j, sh, salt(species))).sum();
+    let x = drift_noise(species, i, j);
     crate::species::smoothstep(thresh - EDGE, thresh + EDGE, x)
+}
+
+/// Nodes per side of the drift field, and nodes it moves by.
+pub const FIELD: u32 = 256;
+pub const FIELD_SNAP: i64 = 64;
+/// The finest octave's lattice: on it, bilinear interpolation gives the sum of all octaves exactly.
+pub const FIELD_SHIFT: u32 = DRIFT[2].0;
+
+/// Drift noise of every species (0 to 255) at the 4.4 m lattice around the camera, so that the far
+/// tint reads it instead of hashing 12 lattice corners per species and pixel.
+pub struct Field {
+    /// First node (finest unit >> [`FIELD_SHIFT`]), modulo 2^21 as the shader's addresses.
+    pub ci: i64,
+    pub cj: i64,
+    /// Half floats, [`WINDOW_LAYERS`] layers of four species.
+    pub texels: Vec<[u16; 4]>,
+}
+
+/// First node of the field around a finest-unit address.
+pub fn field_at(i: u64) -> i64 {
+    ((i >> FIELD_SHIFT) as i64).div_euclid(FIELD_SNAP) * FIELD_SNAP + FIELD_SNAP / 2 - FIELD as i64 / 2
+}
+
+pub fn build_field((ci, cj): (i64, i64)) -> Field {
+    let n = FIELD as usize;
+    let texels = (0..n * n * WINDOW_LAYERS)
+        .into_par_iter()
+        .with_min_len(4096)
+        .map(|q| {
+            let at = |c: i64, k: usize| ((c + k as i64) << FIELD_SHIFT) as u32;
+            let (i, j) = (at(ci, q % n), at(cj, q / n % n));
+            std::array::from_fn(|k| match SPECIES.get(q / (n * n) * 4 + k) {
+                Some(_) => half::f16::from_f32(drift_noise(q / (n * n) * 4 + k, i, j)).to_bits(),
+                None => 0,
+            })
+        })
+        .collect();
+    Field { ci, cj, texels }
+}
+
+fn drift_noise(species: usize, i: u32, j: u32) -> f32 {
+    DRIFT.iter().map(|&(sh, a)| a * noise8(i, j, sh, salt(species))).sum()
 }
 
 /// Today's share of the drift density per species (elevation x habitat x bloom), 35 m texels.
@@ -272,6 +314,27 @@ mod tests {
         assert!(a.len() > 1000, "only {} plants", a.len());
         for (di, dj) in [(3, 0), (0, 5), (11, 7)] {
             assert!(a == set(di, dj), "anchor {di}, {dj} cells away changes the plants");
+        }
+    }
+
+    /// The field read bilinearly is the noise itself.
+    #[test]
+    fn field_holds_the_drift_noise() {
+        let (i0, j0) = (1_834_567_890u32, 912_345_678u32);
+        let f = build_field((field_at(i0 as u64), field_at(j0 as u64)));
+        let n = FIELD as usize;
+        for q in 0..4000u32 {
+            let h = pcg4d([q, 7, 7, 7]);
+            let (i, j) = (i0 + h[0] % 200_000 - 100_000, j0 + h[1] % 200_000 - 100_000);
+            let k = q as usize % SPECIES.len();
+            let (x, y) = ((i as i64 >> FIELD_SHIFT) - f.ci, (j as i64 >> FIELD_SHIFT) - f.cj);
+            assert!(x >= 0 && y >= 0 && x < n as i64 - 1 && y < n as i64 - 1);
+            let v = |a: usize, b: usize| half::f16::from_bits(f.texels[k / 4 * n * n + (y as usize + b) * n + x as usize + a][k % 4]).to_f32();
+            let s = (1u32 << FIELD_SHIFT) as f32;
+            let (tx, ty) = ((i % (1 << FIELD_SHIFT)) as f32 / s, (j % (1 << FIELD_SHIFT)) as f32 / s);
+            let (a, b) = (v(0, 0) + (v(1, 0) - v(0, 0)) * tx, v(0, 1) + (v(1, 1) - v(0, 1)) * tx);
+            let (got, want) = (a + (b - a) * ty, drift_noise(k, i, j));
+            assert!((got - want).abs() < 0.1, "species {k}: {got} {want}");
         }
     }
 

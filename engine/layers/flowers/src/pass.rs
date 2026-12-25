@@ -14,7 +14,7 @@ use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
 use crate::mesh::{LODS, VARIANTS, Vertex, build, projected};
-use crate::place::{EDGE, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
+use crate::place::{EDGE, FIELD, Field, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_field, build_window, field_at, place, salt, threshold, unit_to_local};
 use crate::species::{SLOTS, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flowers.spv"));
@@ -46,8 +46,8 @@ pub(crate) const WINDOW_SNAP: i64 = 32;
 /// Forbs bend under a few centimetres of wet snow: none are drawn above this depth.
 const SNOWED_IN_M: f32 = 0.05;
 /// A half-metre plant this tall in pixels seen from the camera's own height above the ground:
-/// whole from the first, only the tint below the second (from the air a plant is less than a pixel).
-const HIGH_PX: [f32; 2] = [3.0, 1.5];
+/// whole from the first, only the tint below the second (its coarsest mesh has 72 to 284 triangles).
+const HIGH_PX: [f32; 2] = [5.0, 3.0];
 /// Anchor snap from the air (75 m): the tint needs no plants, so nothing is placed on the way.
 const HIGH_SNAP: u64 = 32768;
 const TREES: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
@@ -66,9 +66,11 @@ struct FrameGpu {
     l2f: [f32; 4],
     window: [i32; 4],
     cell0: [u32; 4],
+    field: [i32; 4],
     lod: [f32; 4],
     wind: [f32; 4],
     wind_field: stw_wind::FieldRows,
+    shelter: [[f32; 4]; 18],
 }
 
 #[repr(C)]
@@ -93,6 +95,8 @@ pub struct FlowerFrame<'a> {
     pub day_of_year: u32,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
+    /// Terrain shelter rows (layers/weather, ADR 0075), as grass takes them.
+    pub shelter: [[f32; 4]; 18],
     /// Snow lying on open ground (m).
     pub snow_depth_m: f32,
 }
@@ -133,6 +137,9 @@ struct Built {
     /// The bloom window when it was rebuilt for this anchor.
     window: Arc<Window>,
     new_window: bool,
+    /// Drift noise around the camera, and whether it was rebuilt for this anchor.
+    field: Arc<Field>,
+    new_field: bool,
 }
 
 struct Shared {
@@ -147,6 +154,7 @@ struct Shared {
     /// Per mesh: index count, first index, base vertex.
     ranges: Vec<[u32; 3]>,
     bloom: wgpu::Texture,
+    field_tex: wgpu::Texture,
     sampler: wgpu::Sampler,
     current: Option<Built>,
     pending: Option<(Key, u64, mpsc::Receiver<Built>)>,
@@ -156,8 +164,8 @@ struct Shared {
     snowed_in: bool,
     /// The ground the plants stand on is in the frame.
     in_view: bool,
-    /// Switches of the savings: STW_FLOWERS_LEAN, _SKIP, _HIGH, _VIEW.
-    save: [bool; 4],
+    /// Switches of the savings: STW_FLOWERS_LEAN, _SKIP, _HIGH, _VIEW, _FIELD.
+    save: [bool; 5],
     /// `trees_broadleaf.surface` exists: the tint stays off its pixels.
     trees: bool,
     no_trees: wgpu::Texture,
@@ -167,11 +175,12 @@ pub struct Flowers {
     shared: Rc<RefCell<Shared>>,
 }
 
-fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
+fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<(Arc<Window>, Arc<Field>)>, old_doy: u32) -> Built {
     let (face, i0, j0, doy, high) = key;
     let snap = |x: u64| (x as i64 >> WINDOW_SHIFT).div_euclid(WINDOW_SNAP) * WINDOW_SNAP - WINDOW as i64 / 2 + WINDOW_SNAP / 2;
     let want = (face, snap(i0), snap(j0));
-    let (window, new_window) = match old.filter(|w| (w.face, w.ci, w.cj) == want && old_doy == doy) {
+    let (old_window, old_field) = old.unzip();
+    let (window, new_window) = match old_window.filter(|w| (w.face, w.ci, w.cj) == want && old_doy == doy) {
         Some(w) => (w, false),
         None => (Arc::new(build_window(t, field, doy as f32, want)), true),
     };
@@ -183,7 +192,13 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
     assert!(plants.len() <= MAX_PLANTS);
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
     let blooms = window.texels.iter().any(|t| *t != [0; 4]);
-    Built { key, off, plants, here, blooms, window, new_window }
+    // the noise is one lattice over all faces: only the addresses count
+    let want = (field_at(i0), field_at(j0));
+    let (field, new_field) = match old_field.filter(|f| (f.ci, f.cj) == want || !blooms) {
+        Some(f) => (f, false),
+        None => (Arc::new(build_field(want)), true),
+    };
+    Built { key, off, plants, here, blooms, window, new_window, field, new_field }
 }
 
 impl Flowers {
@@ -234,6 +249,17 @@ impl Flowers {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
+        let field_tex = d.create_texture(&wgpu::TextureDescriptor {
+            label: Some("flowers.field"),
+            size: wgpu::Extent3d { width: FIELD, height: FIELD, depth_or_array_layers: WINDOW_LAYERS as u32 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
         // one empty texel: reads outside it are zero, "no tree"
         let no_trees = d.create_texture(&wgpu::TextureDescriptor {
             label: Some("flowers.no_trees"),
@@ -257,6 +283,7 @@ impl Flowers {
             indices: init("flowers.indices", bytemuck::cast_slice(&idx), U::INDEX),
             ranges,
             bloom,
+            field_tex,
             sampler: d.create_sampler(&wgpu::SamplerDescriptor { label: Some("flowers.linear"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
             current: None,
             pending: None,
@@ -264,7 +291,7 @@ impl Flowers {
             deterministic: true,
             snowed_in: false,
             in_view: true,
-            save: ["LEAN", "SKIP", "HIGH", "VIEW"].map(|n| on(&format!("STW_FLOWERS_{n}"))),
+            save: ["LEAN", "SKIP", "HIGH", "VIEW", "FIELD"].map(|n| on(&format!("STW_FLOWERS_{n}"))),
             trees,
             no_trees,
         }));
@@ -324,7 +351,7 @@ impl Flowers {
         let cur = s.current.as_ref().unwrap();
         if cur.key != want && s.pending.is_none() {
             let (tx, rx) = mpsc::channel();
-            let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), cur.window.clone(), cur.key.3);
+            let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), (cur.window.clone(), cur.field.clone()), cur.key.3);
             std::thread::spawn(move || {
                 let _ = tx.send(build_at(&t, &field, lakes.as_deref(), want, Some(old), doy));
             });
@@ -353,11 +380,13 @@ impl Flowers {
             l2f: [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32],
             window: [WINDOW as i32, WINDOW_SHIFT as i32, at(cur.window.ci, i0), at(cur.window.cj, j0)],
             cell0: [i0 as u32, j0 as u32, cur.plants.len() as u32, SPECIES.len() as u32],
+            field: [cur.field.ci as i32, cur.field.cj as i32, FIELD as i32, 0],
             // STW_FLOWERS_FAR=1: the far tint right up to the camera, to compare it with the plants
             // (tools/handoff.sh)
             lod: [reach[0], reach[1], FAR_M[0], FAR_M[1]],
-            wind: [f32::from(u8::from(s.save[0])), f32::from(u8::from(s.save[1])), f32::from(u8::from(s.save[3])), 0.0],
+            wind: [f32::from(u8::from(s.save[0])), f32::from(u8::from(s.save[1])), f32::from(u8::from(s.save[3])), f32::from(u8::from(s.save[4]))],
             wind_field: f.wind_field,
+            shelter: f.shelter,
         };
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }
@@ -379,6 +408,14 @@ impl Shared {
                 bytemuck::cast_slice(&b.window.texels),
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(WINDOW * 4), rows_per_image: Some(WINDOW) },
                 self.bloom.size(),
+            );
+        }
+        if b.new_field {
+            gpu.queue.write_texture(
+                self.field_tex.as_image_copy(),
+                bytemuck::cast_slice(&b.field.texels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(FIELD * 8), rows_per_image: Some(FIELD) },
+                self.field_tex.size(),
             );
         }
         if self.current.is_none() {
@@ -494,6 +531,7 @@ impl Pass for DriftPass {
             let r = ctx.resources;
             let depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
             let bloom = s.bloom.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+            let field = s.field_tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
             let none = s.no_trees.create_view(&Default::default());
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_DRIFT),
@@ -506,6 +544,7 @@ impl Pass for DriftPass {
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&s.sampler) },
                     tv(8, r.view(NORMAL)),
                     tv(9, if s.trees { r.view(TREES) } else { &none }),
+                    tv(12, &field),
                 ],
             });
             self.bind = Some((ctx.generation, bg));

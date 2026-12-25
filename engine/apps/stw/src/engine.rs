@@ -2141,7 +2141,7 @@ impl Engine {
         }
         if let Some(f) = &self.flowers {
             f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
-                day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field, snow_depth_m });
+                day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field, shelter, snow_depth_m });
         }
         if let Some(m) = &self.micro_plant {
             m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
