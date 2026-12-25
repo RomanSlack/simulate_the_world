@@ -1118,7 +1118,7 @@ fov_y_deg = 60.0
             c.walk = None;
             c.body = Body { creative, ..Body::default() };
             (c.fly_speed, c.creative_speed) = (500., 500.);
-            c.held.forward = true;
+            (c.held.forward, c.held.down) = (true, true);
             for i in 0..288 {
                 let cs = c.next(1. / 144., &ground).unwrap().0;
                 let d = ground.distance(cs.position).unwrap().0;
