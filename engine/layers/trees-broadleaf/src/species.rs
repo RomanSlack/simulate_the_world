@@ -311,7 +311,8 @@ pub const SPECIES: [Species; 7] = [
     // Populus tremuloides at 2,000 to 2,900 m in the Wasatch: closed even-aged stems 9 to 16 m,
     // long clean boles, small domed crowns in the top 40%; round 3 to 5 cm blades on flat
     // petioles, paler below (Silvics vol. 2, Perala 1990; Shepperd et al. 2006, USDA FS
-    // RMRS-GTR-178). Leaf optics measured (docs/research/measured-optics.md). `bark` is the grey-olive twig colour, the white bole is
+    // RMRS-GTR-178). Leaf optics: measured (docs/research/measured-optics.md: R 0.050 0.074 0.033, T 0.053 0.076
+    // 0.004, underside 0.230 0.260 0.149), greener for June leaves at half a season's chlorophyll. `bark` is the grey-olive twig colour, the white bole is
     // shaders/aspen.slang (negative furrow).
     Species {
         name: "quaking aspen",
@@ -333,9 +334,9 @@ pub const SPECIES: [Species; 7] = [
         crown_lai: 3.0,
         leaf: LeafShape::Deltoid,
         leaf_len: 0.12,
-        leaf_refl: [0.050, 0.074, 0.033],
-        leaf_trans: [0.053, 0.076, 0.004],
-        leaf_under: [0.230, 0.260, 0.149],
+        leaf_refl: [0.052, 0.088, 0.034],
+        leaf_trans: [0.058, 0.100, 0.005],
+        leaf_under: [0.190, 0.245, 0.135],
         blade_m: 0.048,
         blade_w: 0.95,
         blade_at: 0.42,

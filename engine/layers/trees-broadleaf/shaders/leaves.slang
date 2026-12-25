@@ -184,8 +184,10 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float hb = cell_hash(lp * 0.45, iseed + 5u) - 0.5;
     float hl = h01(id + 7u) - 0.5;
     float warm = (ht - 0.5) * 0.42 + hb * 0.25 + hl * 0.32 * resolved;
+    // One genotype per grove: aspen stems share their hue.
+    warm *= o.species < SP_ASPEN ? 1.0 : 0.45;
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
-    if (h01(id + 11u) < 0.018 * resolved)
+    if (o.species < SP_ASPEN && h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
     float4 season = season_leaf(o.species, iseed, h01(id + 29u), s.refl.rgb, fr.leaf.w);
     tint *= season.rgb;

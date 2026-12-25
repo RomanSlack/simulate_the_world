@@ -12,7 +12,7 @@ float4 season_leaf(uint species, uint seed, float u, float3 refl, float doy)
     Season s = leaf_season(seed, doy, species - SP_ASPEN);
     // Leaves turn one by one, so a crown is mottled for a week.
     float t = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
-    float3 m = lerp(float3(1.0, 1.0, 1.0), float3(1.35, 1.30, 0.95), s.fresh);
+    float3 m = lerp(float3(1.0, 1.0, 1.0), float3(1.22, 1.38, 0.90), s.fresh);
     m = lerp(m, s.refl / max(refl, 0.01), t);
     return float4(m, frac(u * 7.0 + 0.37) < s.keep ? 1.0 : 0.0);
 }
@@ -37,27 +37,34 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
     float3 pale = lerp(float3(0.58, 0.55, 0.45), float3(0.44, 0.46, 0.31), saturate(0.35 + 0.45 * n1 + 0.4 * (age - 0.5)));
     pale *= 1.0 + 0.10 * n2;
     float dark = 0.0, relief = 0.0;
-    // Self-pruned branch scars: a black lens under a drooping brow, more of them lower down.
+    // Rain streaks and grey algae run down the stem.
+    pale *= 1.0 - 0.22 * smoothstep(0.1, 0.8, n1) * smoothstep(-0.2, 0.7, n2 + 0.5 * n1);
+    // Self-pruned branch scars: a ragged black lens, some under a drooping brow.
     int around = 3;
-    float2 q = float2(uv.x * float(around), uv.y / 0.42);
+    float2 q = float2(uv.x * float(around), uv.y / 0.55);
     int2 b = int2(floor(q));
     [unroll] for (int k = 0; k < 9; ++k)
     {
         int2 c = b + int2(k % 3 - 1, k / 3 - 1);
         uint h = asp_hash(uint2(uint((c.x + around) % around), uint(c.y + 4096)), seed);
-        float2 p = (float2(c) + 0.2 + 0.6 * float2(asp01(h), asp01(h * 747796405u)));
-        float a = min(0.035 + 0.035 * asp01(h * 2891336453u), 0.62 * r);   // half width
-        float2 d = float2((q.x - p.x) * arc / float(around), (q.y - p.y) * 0.42);
-        float on = asp01(h ^ 0x5bd1e995u) < 0.62 && r > 0.03 ? 1.0 : 0.0;
-        float rag = 0.012 * n2 * saturate(a * 20.0);
-        float lens = length(d * float2(1.0, 1.7)) - 0.72 * a + rag;
-        float x = abs(d.x) / a;
-        float brow = abs(d.y - a * (0.95 - 0.85 * x * x)) - 0.16 * a * saturate(1.75 - x) + 0.5 * rag;
-        brow = x > 1.7 ? 1.0 : brow;
-        float cover = max(1.0 - smoothstep(-soft, soft, lens), 0.85 * (1.0 - smoothstep(-soft, soft, brow)));
-        cover *= saturate(0.9 * a / soft);
+        float2 p = (float2(c) + 0.1 + 0.8 * float2(asp01(h), asp01(h * 747796405u)));
+        float v = asp01(h * 2891336453u);
+        float a = min(0.012 + 0.055 * v * v, 0.6 * r);   // half width: most are small
+        float2 d = float2((q.x - p.x) * arc / float(around), (q.y - p.y) * 0.55);
+        float on = asp01(h ^ 0x5bd1e995u) < 0.55 && r > 0.025 ? 1.0 : 0.0;
+        float rag = (0.35 * n2 + 0.25 * n1) * a;
+        float flat = 1.0 + 1.6 * asp01(h ^ 0x9e3779b9u);
+        float lens = length(d * float2(1.0, flat)) - 0.7 * a + rag;
+        float x = abs(d.x + 0.3 * a * (v - 0.5)) / a;
+        float hood = asp01(h ^ 0x2c1b3c6du) < 0.5 ? 1.0 : 0.0;
+        float sag = 0.35 + 0.5 * asp01(h ^ 0x297a2d39u);
+        float brow = abs(d.y - a * (0.85 / flat + 0.25 - sag * x * x)) - 0.11 * a * saturate(1.5 - x) + 0.35 * rag;
+        brow = x > 1.5 ? 1.0 : brow;
+        float cover = max(1.0 - smoothstep(-soft, soft, lens), 0.7 * hood * (1.0 - smoothstep(-soft, soft, brow)));
+        // Under a pixel the scar keeps its mean darkness.
+        cover *= saturate(1.2 * a / soft);
         dark = max(dark, on * cover);
-        relief += on * 0.006 * exp(-dot(d, d) / (a * a));
+        relief += on * 0.005 * exp(-dot(d, d) / (a * a));
     }
     // Lenticels and small horizontal cracks.
     float fine = 1.0 - smoothstep(0.006, 0.022, fp);
@@ -68,8 +75,8 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
         int2 e = int2(floor(g));
         uint h = asp_hash(uint2(uint(e.x % cols), uint(e.y + 65536)), seed + 91u);
         float2 d = (g - float2(e) - float2(0.5, 0.5) - 0.25 * (float2(asp01(h), asp01(h * 747796405u)) - 0.5)) * float2(0.075, 0.028);
-        float w = 0.010 + 0.024 * asp01(h ^ 0x2545f491u);
-        float dash = max(abs(d.x) - w, abs(d.y + 0.2 * d.x * n1) - 0.0016) + 0.002 * n2;
+        float w = 0.004 + 0.022 * asp01(h ^ 0x2545f491u) * asp01(h ^ 0x51ed270bu);
+        float dash = max(abs(d.x) - w, abs(d.y + 0.25 * d.x * n1) - 0.0013 * (1.0 + 0.5 * n2));
         dark = max(dark, 0.75 * fine * (asp01(h * 2891336453u) < 0.16 ? 1.0 - smoothstep(-0.5 * soft, soft, dash) : 0.0));
     }
     // Old stems furrow black from the ground up.

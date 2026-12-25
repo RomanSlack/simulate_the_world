@@ -1,30 +1,33 @@
 #!/bin/bash
-# Aspen review views (pod, ADR 0113): tools/remote layers/trees-broadleaf/tools/aspen_set.sh OUT "NAMES" [stw flags]
-# NAMES: inside edge far (default all), with a date suffix: -jun (default) -sep -jan, e.g. "edge edge-sep".
+# Aspen review views (ADR 0113). Run on the desktop from engine/: builds and renders on the pod,
+# every pose of one date in one engine start.
+#   layers/trees-broadleaf/tools/aspen_set.sh OUT "POSES" "DATES" [stw flags]
+# POSES: any of inside edge far top or name:lat,lon,heading,pitch,eye,fov. DATES: jun sep jan may oct.
 set -uo pipefail
-OUT=$(realpath -m "$1"); NAMES=${2:-inside edge far}; shift 2; mkdir -p "$OUT"
-export CARGO_TARGET_DIR=${ASPEN_TARGET:-/root/target/aspen-x}
-if [ "${BUILD:-1}" = 1 ]; then
+OUT=$1 POSES=${2:-inside edge far}; DATES=${3:-jun}; shift 3
+stops=()
+for p in $POSES; do case $p in
+  inside) p=inside:40.632404,-111.642418,20,4,1.7,50 ;;
+  edge) p=edge:40.626465,-111.641441,20,6,1.7,50 ;;
+  far) p=far:40.6200,-111.6179,0,-4,250,30 ;;
+  top) p=top:40.6260,-111.6424,0,-30,700,50 ;;
+esac; stops+=("$p"); done
+mkdir -p "$OUT"
+names=$(python3 layers/trees-broadleaf/tools/tour.py "$OUT/tour.path.toml" "${stops[@]}") || exit 1
+export STW_REMOTE_WT=${STW_REMOTE_WT:-/root/wt}
+tools/remote bash -c "
+export CARGO_TARGET_DIR=/root/target/aspen-x
+if [ ${BUILD:-1} = 1 ]; then
   touch layers/trees-broadleaf/shaders/*.slang layers/trees-conifer/stand/shaders/stand.slang
-  CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)" -A14 && exit 1
+  CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E '^(error|warning: unused)' -A14 && exit 1
 fi
-BIN=$CARGO_TARGET_DIR/release/stw
-FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
-one() {
-  local n=$1; shift; mkdir -p "$OUT/raw/$n"
-  tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $FULL --per-pass --stats "$OUT/raw/$n/stats.json" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
-    || { echo "FAIL $n"; tail -4 "$OUT/raw/$n/log.txt" | cut -c1-400; return; }
-  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
-}
-for n in $NAMES; do
-  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
-  case $n in *-sep) D=2012-09-27T20:00 ;; *-jan) D=2012-01-20T20:00 ;; *) D=2012-06-25T20:00 ;; esac
-  case $n in
-    inside*) one $n --stand ${INSIDE:-40.632404,-111.642418,20,6} --utc $D "$@" & ;;
-    edge*) one $n --stand ${EDGE:-40.626465,-111.641441,20,8} --utc $D "$@" & ;;
-    far*) one $n --stand ${FAR:-40.6050,-111.6424,0,-3} --eye ${FAR_EYE:-250} --fov 30 --utc $D "$@" & ;;
-    top*) one $n --stand ${TOP:-40.6260,-111.6424,0,-30} --eye 700 --fov 50 --utc $D "$@" & ;;
-  esac
-done
-wait
-grep -h "trees-broadleaf" "$OUT"/raw/*/log.txt | sort | uniq -c | head -8
+frames=\$(echo '$names' | tr ' ' '\n' | sed 's/.*=//' | paste -sd,)
+for d in $DATES; do
+  case \$d in jun) u=2012-06-25T20:00 ;; sep) u=2012-09-27T20:00 ;; jan) u=2012-01-20T20:00 ;; may) u=2012-06-06T20:00 ;; oct) u=2012-10-08T20:00 ;; esac
+  (
+  raw=$OUT/raw-\$d; mkdir -p \$raw
+  tools/gpu-lock --shared timeout 400 \$CARGO_TARGET_DIR/release/stw --headless --no-hud --path $OUT/tour.path.toml --shots \$frames --shots-dir \$raw --warm ${WARM:-90} \
+    --trees --grass --shrubs --rock --forest --materials analytic --aod 0.05 --response dorf --no-vignetting --wb scene --utc \$u --per-pass --stats \$raw/stats.json $* > \$raw/log.txt 2>&1 || { echo FAIL \$d; tail -4 \$raw/log.txt | cut -c1-400; }
+  for n in $names; do python3 -c \"from PIL import Image; import sys,os; f='\$raw/shot-%05d.ppm'%int(sys.argv[1].split('=')[1]); Image.open(f).save('$OUT/'+sys.argv[1].split('=')[0]+'-\$d.jpg',quality=92); os.remove(f)\" \$n && echo ok \$n \$d; done ) &
+done; wait
+grep -h 'trees-broadleaf' $OUT/raw-*/log.txt | sort | uniq -c | head -8"
