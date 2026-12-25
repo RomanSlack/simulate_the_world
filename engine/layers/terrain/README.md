@@ -72,11 +72,28 @@ fn terrain_height(p: LatticePoint, level: u32, h_ref: f32) -> (h_rel: f32, norma
 terrain.normal   Rgb10a2Unorm   per pixel of the forward pass (terrain-0025, ADR 0028 Proposed):
                                 xyz = 0.5 + 0.5 x the unit normal terrain.color was lit with (ECEF axes;
                                 terrain-0026: the data surface at levels V + 1 and V + 2 from the cluster's
-                                normal tile, footprint-blended with the interpolated vertex normal), w = 1;
-                                sky (0, 0, 0, 0)
+                                normal tile, footprint-blended with the interpolated vertex normal);
+                                w = 1 ground and `app.blocks`, 2/3 a loose stone (`terrain_micro.talus`); sky (0, 0, 0, 0)
 ```
 
 Read `terrain.normal`, not a normal from `vis.depth`, wherever terrain's shade is divided back to an albedo or detail is tilted off the ground. Terrain stops refining at level 32 (2.3 mm cells). At 2 cm, those mesh faces are about 100 px across and differ from the shading normal by up to about 0.1 rad.
+
+Frame textures for other layers. The resource name and format are the contract; `stw_terrain::gpu` holds them as constants, so that a Rust user need not repeat the string. Other layers use only the constants named here; the rest of that module (`SLOTS`, `VERTICES`, ...) is for terrain itself and for the app that drives it.
+
+| Constant (`stw_terrain::gpu`) | Resource, format | What it gives | Who uses it |
+|---|---|---|---|
+| `NORMAL`, `NORMAL_FORMAT` | `terrain.normal`, `Rgb10a2Unorm`, render size | Encoding above. Decode `2 xyz - 1` only where w > 0.5. It leaves out the snow bed's slope. `app.blocks` and the stones of `terrain-micro` draw over `terrain.color`, `terrain.normal` and `terrain.depth` together, so there it is the stone's normal. Test w > 0.5 for "drawn", never w == 1; geology takes 0.5 < w < 0.9 as "stone" and then reads the weathering of its face (0 fresh to 1 lichen) from the alpha of `terrain.color` (copied to `app.surface_ldr`), which is 1 on the ground. | flowers (far bloom drifts: slope limit and foreshortening), terrain-micro, geology, materials, snow-ice, lighting-gi, apps/stw |
+| `COLOR`, `COLOR_FORMAT`, `DEPTH` | `terrain.color`, `Rgba8UnormSrgb`; `terrain.depth`, `Depth32Float`, reversed Z, 0 is sky; render size | Terrain's own shade and depth, stones included, before any plant. `app.terrain_bridge` copies both to `app.surface_ldr` and `vis.depth`, so the formats must stay equal. | materials (colour), geology (alpha, through that copy), water-rivers and wetland (ground depth), apps/stw; grass, flowers and micro-plant take `COLOR_FORMAT` to draw into `app.surface_ldr` |
+| `SNOW_BED` | `terrain.snow_bed`, `Rgba16Float`, 512 x 512 | Snow relief around the eye, 12.8 m wide, 2.5 cm per texel (ADR 0062, Proposed). Channels and rules below. | terrain creates the texture, snow-ice fills it (`snow_ice.bed`); read by terrain's own draw, grass (blade draw: where a stem leaves the snow, how far a tread flattens it), snow-ice, apps/stw (blowing snow) |
+
+`terrain.snow_bed`, normative:
+- r: height of the snow surface over the flat snow plane, metres, signed, between -0.75 and +0.65 of the snow depth. g: compression by a footstep, 0 to 1. b: snow moved by wind, metres, positive where it gathers. a: 2 x (footstep slot, counted from 1; 0 is none) + shelter behind grass tufts, 0 to 1. Read a with `Load`, never filtered.
+- Lookup: uv = (dot(bed[0], (p, 1)), dot(bed[1], (p, 1))), p in metres from the camera, ECEF axes. The two rows come from `SnowIce::prepare_bed` each frame; the app hands the same rows to every reader (`TerrainGpu::bed`, `GrassFrame::bed`, the blowing snow).
+- `bed[0].w == 0` means off (snow under 1 mm, eye 7 m or more above the ground, no snow layer). The texture then keeps old contents, so a reader tests the row first.
+- Every reader fades by `1 - smoothstep(4, 6, distance from the eye in m)`. Another fade in one of them parts the grass from the snow it stands in.
+- `height_at` and the walker's collision do not contain it.
+
+Changing a format, channel, the window size, the fade or the normal's encoding needs terrain, snow-ice, grass, flowers and apps/stw in the same change.
 
 CPU (Rust crate `stw-terrain`):
 
@@ -97,7 +114,9 @@ Guarantees:
 4. Consistency contract: for every node and its four children, the mean height over the node's footprint differs by at most 1% of the node's cell size, and the mean normal by at most 1 degree.
 5. No holes: every visible part of the surface is covered every frame (ancestor fallback).
 
-Not provided: flow accumulation, wetness index, insolation (those come from `data-pipeline`'s derive step at data levels).
+`terrain.drainage` Rgba8Unorm, 1024 x 1024 cells of level 19 around the camera (ADR 0104, Proposed): r = log2(contributing area in cells) / 16, g = 0.5 + relief / 80 m, ba = 0.5 + 0.5 x the downhill direction (east, north). `terrain.color` is lit with linear Rec.709 since ADR 0104 (the pages hold bands), and slopes over about 14 degrees carry the slope cover.
+
+Not provided: wetness index, insolation (those come from `data-pipeline`'s derive step at data levels).
 
 ## Budgets
 
@@ -105,6 +124,7 @@ Against the ARCHITECTURE §6 frame plan (Generation 1.5 ms, Culling + visibility
 
 - **GPU time (worst point of The Dive, 447 m/s at 100 m):** generation 0.3 ms (of 1.5); selection and culling 0.2 ms plus rasterization 0.7 ms = 0.9 ms (of 2.0). Total 1.2 ms.
   - S1 measured generation at about 0.06 ms for about 190 new clusters per frame (flat procedural noise only; data reads and the curved mapping will cost more).
+  - Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), all terrain passes: vv001 0.91 / 0.92, valley-trees 0.71 / 0.73, vv009 0.69 / 0.70, olympus-air 0.60 / 0.62, owner 0.49 / 0.50, Dive at 88 m 0.56 / 0.57, summit 0.90 / 0.91. A still camera generates no new nodes. The RTX 4070 SUPER has not been timed on this build.
   - S1 measured drawing at 0.8 to 1.1 ms (warm clocks) for 2.8 to 4.2 M triangles at the 4 px target, with forward shading and no occlusion culling. **The 0.7 ms raster target is below what S1 measured**; it assumes occlusion culling (most terrain behind the near ridge at 100 m altitude is hidden) and visibility-buffer output instead of shading. At a 2 px target S1 drew 10 to 15 M triangles in 4.4 to 8.4 ms: unaffordable with hardware rasterization, so the target stays at 4 px until a software rasterizer for small triangles exists.
   - Terrain taking 0.9 of the shared 2.0 ms leaves 1.1 ms for grass, shrubs, trees and rocks. That split is probably wrong for vegetation-heavy views; it must be revisited when the first vegetation layer is measured.
   - CPU: S1's single-threaded CPU selection costs 10 to 14 ms per frame, alone more than the whole frame. Target: at most 0.2 ms CPU per frame for terrain (GPU-driven selection).
@@ -389,6 +409,30 @@ No default change. Sixteen Python tests passed. Five sampled patches
 across three overlays had at most 4.752 mm shared edge and 3.651 mm
 parent delta error. No budget claim.
 
+### 2026-12-24, slope cover (ADR 0104, Proposed)
+
+Slopes over about 14 degrees get grass, brush, soil and stone chutes from the measured greenness, aspect
+and a drainage window computed from the height pages, in the pass `terrain.slope_cover`. RTX 4090, indicative: 0.23 to
+0.28 ms for the pass, `draw_forward` unchanged within 0.03 ms (inside the forward pass it cost 1.2 to 1.8 ms). Three
+blind same-pose comparisons against the base went to the new one, but with the drainage window 21 km off (geodetic against
+geocentric latitude), so without drainage near the camera. With the fix: one of one at vv014, "modestly", with the middle
+slopes named as worse: too pale and bare. That was rock drawn over brush: over geology 61c59db3 the four slope boxes are 16.2 levels
+off the photo on average (base 18.2, before that commit 27.7). Not proven: motion, the mean colour with distance,
+exclusive timing. `STW_SLOPE_COVER=0` turns the cover off, `bench/slope_views.sh` renders the views.
+**The first version (9b568c3a) was pulled out of the terrain train.** At vv009 it broke closed forest into orange shreds.
+Same build, box (1530 to 1680, 60 to 190): warm pixels 3 % with the cover off, 15 % on, photo 0. The far stand reads its
+tree cover from the pixel's terrain colour, so every bright streak of straw or soil deleted trees. Now the cover is a
+ratio around the measured colour, closed where the measurement is dark, and fades between 0.9 and 3 m per pixel: 3 % warm,
+the same as with the cover off (on the base of 0b4e29da: fine contrast 10.7 both, photo 6.2). Lesson: a layer that changes the terrain colour changes the
+far forest, so check vv009 and vv001 with every colour change. After changing thresholds in `slope_cover.slang`, refit
+its mean with `tools/slope_cover_mean.py`. Against that base the gains are near (ground between rocks, `olympus-air` and 120 m up);
+at vv014 the four boxes are even (15.1 against 15.3 levels off the photo).
+**vv009's right slope was brown because of the colour conversion** (2026-12-25). One build with a switch, cover off, box
+(1300,60) to (1780,270), pixels redder than green: photo 0.1 %, base 1.5 %, everything on 8.6 %, conversion off 1.0 %, the
+base's `rock_unmix` alone 7.6 %. `bands_to_rgb` is right for spectra; the likely reason is that the far stand pins crowns plus ground to the hue of
+the 30 m cell from above, and a slope from the side shows mostly crowns. The pages are drawn in bands again (ADR 0104
+says when the conversion can return). `rock_unmix` keeps the measured mean in every channel now.
+
 ### 2026-12-24, terrain-0038, measured land around the Dive (orbit lane)
 
 Cause of the smear and of the flat blue square over Colorado: missing data, not shading. Outside
@@ -461,3 +505,7 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, published frame textures (doc-core, docs only)
+
+`gpu::NORMAL` and `gpu::SNOW_BED` are now under Outputs, with encoding, users and what may not change (hard rule 6). The alpha of `terrain.normal` was given as always 1 on the ground; loose stones have carried 2/3 there since ADR 0112, and geology depends on it.

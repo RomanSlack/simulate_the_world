@@ -36,6 +36,7 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
 ## Budgets
 
 - GPU (L40S, p50, shared lock, not timing runs, 2026-12-12): `geology.rock` 0.068 ms and `geology.rock_material` 0.123 ms at vv014 (1920 x 1285); 0.059 and 0.191 ms at the west-face stand (1920 x 1080). Lines on the 4070 SUPER (lead 2026-12-12; measured ratio to the L40S about 1.5): placement 0.15 ms (ADR 0025), rock material 0.20 ms (ADR 0017 amendment 1, proposed, until the page bake, materials-0008). vv014: about 0.10 and 0.18, inside. West-face stand: material about 0.29, over until the bake. Timing groups `geology` and `geology.material`.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `geology.rock` and `geology.rock_material`: vv014 0.10 / 0.10 and 0.18 / 0.18, olympus-air 0.15 / 0.15 and 0.22 / 0.23, Dive at 88 m 0.18 / 0.19 and 0.32 / 0.33, summit 0.21 / 0.22 and 0.06 / 0.06. The RTX 4070 SUPER has not been timed on this build.
 - VRAM: field 15 MB (level 18 box, 1920 x 1920 cells x 4 B, plus coarser levels).
 - Disk: 16 MB per field version.
 
@@ -145,3 +146,7 @@ Commit 2440a5fb on tip 217f5607; `STW_ROCK_CHEAP=0` gives the old work. `outcrop
 Pictures (`tools/cheap_pairs.sh`, five views, one of them snow) differ from the old work no more than old runs differ from each other. RTX 3090, shared and heavily loaded, p50, indicative only: `geology.rock` 0.26 to 0.22 (air), 0.30 to 0.23 (mid), 0.36 to 0.16 (near), 0.17 to 0.15 (vv014), 0.29 to 0.23 ms (snow). `geology.rock_material` shows no gain at air (0.452 to 0.453) and 0.35 to 0.34 at vv014, although 14 and 28 % of its pixels are skipped. Not done: exclusive timing, motion, crate tests, clippy.
 
 Counted and not worth a test: rock pixels without sun are 4 to 9 %, crowns over 98 % of a pixel 0.0 %, rock without a colour 0 to 2.2 % of rock pixels in these views (27 % of rock cells over the whole field). `rf_level` already leaves levels under the footprint.
+
+### 2026-12-24, swarm lane view-olympus: scrub over the lower ribs
+
+[ADR 0120](../../docs/decisions/0120-scrub-over-the-lower-ribs.md) (Proposed). Below a ragged line at 2,170 to 2,380 m, bedrock cells on slopes under about 50 deg keep only the hard beds; brush and slope cover fill the rest. Five tries, blind against the photo each time: strong versions lost ("zebra strips", white slivers), whole walls and noise that only buries rock are what works. Two colour faults fixed on the way: rock over dark plants went lime, because `min(a_rock / rho, 8)` cut its blue first, and class 0 rock used the p95 end member unscaled (now 0.81 of it). `STW_RIB_SCRUB=0` turns the cover part off. Not solved: outcrop edges are one hard cut (a real margin is 2 to 10 m of grass, rubble and single bushes), and slabs below the line lost their small conifers.
