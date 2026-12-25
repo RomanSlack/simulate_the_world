@@ -1040,6 +1040,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, n0, up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
             float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
             float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
+            // a wall's roofs and slots see less sky (ADR 0190, terrain-micro wall.slang)
+            uint wall_code = uint(surface_ldr.Load(int3(px, 0)).a * 255.0 + 0.5);
+            float stone_a = terrain_normal.Load(int3(px, 0)).w;
+            if (stone_a > 0.5 && stone_a < 0.9 && wall_code > 127u)
+                skf *= lerp(0.12, 1.0, float((wall_code >> 4u) & 7u) / 7.0);
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;

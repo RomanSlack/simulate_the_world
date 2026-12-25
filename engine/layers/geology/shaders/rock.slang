@@ -243,7 +243,13 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0);
+        // terrain.color's alpha on a stone: loose blocks (ADR 0112) write past * 127 / 255, a wall
+        // (ADR 0190) 128 + sky seen (0..7) * 16 + sun seen (0..3) * 4 + past (0..3)
+        uint code = stone ? uint(surface_ldr.Load(int3(int2(px), 0)).a * 255.0 + 0.5) : 0u;
+        bool wall = code > 127u;
+        static const float PAST[4] = { 0.10, 0.28, 0.42, 0.62 };
+        RfOut r = rock_face(i, qj, N, lith, stone, wall ? PAST[code & 3u] : float(code) / 127.0);
+        if (wall) r.sun *= float((code >> 2u) & 3u) / 3.0;
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;
@@ -720,6 +726,9 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     if (tn.w > 0.5 && tn.w < 0.9 && (c.lith & 15u) > 1u)
     {
         m = 1.0;
+        // a wall's ledges hold soil and plants (ADR 0190)
+        if (surface_ldr.Load(int3(int2(px), 0)).a > 0.5)
+            m = 1.0 - 0.9 * smoothstep(0.74, 0.88, dot(n / max(length(n), 1e-6), up) + 0.10 * value_noise(key, 22u));
         c.f = max(c.f, 0.3);
     }
     // w: 1 field without measured cover, (1 + round(253 cover)) / 255 measured (decision 7)

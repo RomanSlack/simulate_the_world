@@ -13,8 +13,11 @@ pub mod recipe;
 pub mod tables;
 pub mod talus;
 pub mod talus_pass;
+pub mod wall;
+pub mod wall_pass;
 
 pub use pass::{FrameOpts, MATERIAL, MicroFrame, PASS_NAME, Region, SURFACE, TerrainMicro};
 pub use recipe::GroundRecipe;
 pub use tables::Tables;
 pub use talus_pass::{TALUS_PASS, TALUS_SUN, TalusFrameInput, TalusGpu};
+pub use wall_pass::{WALL_PASS, WALL_SUN_PASS, WallGpu};

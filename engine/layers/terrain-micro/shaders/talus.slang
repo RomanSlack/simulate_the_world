@@ -102,7 +102,8 @@ TalusPixel fs_talus(TalusOut i)
     float past = frac(i.tint.y * 7.31 + i.tint.x * 3.17);
     past = i.tint.z > 0.5 ? 0.15 * past : past * lerp(0.45, 1.0, i.tint.w) + 0.18 * i.tint.w * saturate(dot(n, F.up.xyz));
     TalusPixel o;
-    o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past));
+    // at most 127 / 255: larger codes are walls (wall.slang)
+    o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past) * 127.0 / 255.0);
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
     return o;
 }
