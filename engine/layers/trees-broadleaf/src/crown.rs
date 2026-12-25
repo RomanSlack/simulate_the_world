@@ -427,7 +427,21 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             i = k;
         }
         if pts.len() > 1 {
-            chains.push(Branch { pts, radii });
+            let ribs = if root && sp.stem_spread == 0.0 && !hb.shell { 1.0 } else { 0.0 };
+            // Rings closer than the ribs are high.
+            if ribs > 0.0 {
+                let mut k = 0;
+                while k + 1 < pts.len() && pts[k].z < 1.2 {
+                    if pts[k].distance(pts[k + 1]) > 0.16 {
+                        pts.insert(k + 1, (pts[k] + pts[k + 1]) * 0.5);
+                        radii.insert(k + 1, (radii[k] + radii[k + 1]) * 0.5);
+                    } else {
+                        k += 1;
+                    }
+                }
+            }
+            let phase = 1.7 * chains.len() as f32 + variant as f32;
+            chains.push(Branch { pts, radii, ribs: if hb.shell { -1.0 } else { ribs }, phase });
         }
     }
     let mut bark: [Mesh; LODS] = Default::default();
@@ -435,7 +449,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         for b in &chains {
             let keep = b.radii.iter().take_while(|&&r| r >= WOOD_MIN_R[l]).count();
             if keep > 1 {
-                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec() }, WOOD_MIN_R[l], l);
+                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec(), ribs: b.ribs, phase: b.phase }, WOOD_MIN_R[l], l);
             }
         }
     }
