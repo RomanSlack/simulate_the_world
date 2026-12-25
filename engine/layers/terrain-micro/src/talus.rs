@@ -691,7 +691,8 @@ mod tests {
             let w = if level > 25 { 0.012 * (i as f64 * 0.09).sin() * (j as f64 * 0.07).sin() } else { 0.0 };
             (2800.0 + w, finest_to_normal(face, i, j))
         });
-        let t = Talus::new(ground, Arc::new(|_, _, _| (1.0, 2)));
+        // so little rock that no other stone lies there: one that rests on another is above the ground
+        let t = Talus::new(ground, Arc::new(|_, _, _| (0.2, 2)));
         let (mut stones, mut under, mut over) = (0, 0, 0);
         for k in 0..2000u32 {
             let class = (k % 2) as u8;
