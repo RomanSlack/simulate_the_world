@@ -111,6 +111,7 @@ Implemented (atmosphere-0004, -0005, -0007; `src/sky_pass.rs`, `shaders/sky.slan
 
 - GPU time: **0.5 ms** at the worst point of The Dive (ARCHITECTURE.md section 6 line "Atmosphere + aerial perspective"). Layer target 0.4 ms, leaving 0.1 ms margin. Basis: Hillaire's slides report about 0.31 ms total on a GTX 1080 (research 02 section 6, attribution slightly ambiguous). The 4070 SUPER has several times the 1080's shader throughput (8.9 vs 35.5 nominal FP32 TFLOPS; Ada's figure counts dual issue, so the real gain is smaller), so 0.4 ms at 1080p leaves room. Expected worst point: B0 orbit views, where every planet pixel ray-marches.
 - Split (provisional): `atmosphere.lut` 0 ms on normal frames (about 0.05 ms when params change; measured 0.085 ms since atmosphere-0009, slice to revisit), `atmosphere.sky` 0.1 ms, `atmosphere.composite` 0.25 ms at 1080p.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), the three passes together: Dive at 31 km 0.47 / 0.49, at 10 km 0.49 / 0.50, at 88 m 0.21 / 0.21; olympus-air 0.19 / 0.20, owner 0.18 / 0.18. The RTX 4070 SUPER has not been timed on this build.
 - VRAM: under 2 MB (all LUTs above sum to about 1.8 MB: transmittance 1 MB, sky view 332 KB with its two layers, froxels 524 KB in two volumes, multiple scattering 32 KB with its two layers, SH9 partial sums 48 KB, the rest under 10 KB).
 - Disk: 0 (LUTs are generated). Reference tables for the bench (libRadtran output) live in `bench/refs/public/atmosphere/`, under 10 MB.
 
