@@ -1,6 +1,7 @@
 //! The kinds of the mix, in the order of their numbers. 0 and 1 are oak and maple: the autumn pass
 //! and `shrubs.near` know them by it.
 
+use crate::forms::*;
 use crate::kinds::*;
 
 const OAK: ShrubKind = ShrubKind {
@@ -32,6 +33,120 @@ const OAK: ShrubKind = ShrubKind {
     elev_m: [1200.0, 1350.0, 2500.0, 2800.0],
     north: -0.2,
 };
-const MAPLE: ShrubKind = ShrubKind { name: "bigtooth maple", height_m: [2.0, 4.5, 9.0], share: [0.08, 0.50, 0.03, 0.02, 0.15, 0.05], elev_m: [1300.0, 1450.0, 2200.0, 2500.0], north: 0.5, ..OAK };
+/// Numbers of the bigtooth maple agent (docs/research/species/bigtooth-maple.md): FIA stands and
+/// crowns; the leaf is oak's until its own measured one is compared.
+const MAPLE: ShrubKind = ShrubKind {
+    name: "bigtooth maple",
+    height_m: [3.0, 6.5, 10.5],
+    width: 0.60,
+    share: [0.06, 0.60, 0.02, 0.01, 0.15, 0.04],
+    elev_m: [1400.0, 1650.0, 2390.0, 2600.0],
+    north: 0.5,
+    ..OAK
+};
 
-pub const KINDS: &[ShrubKind] = &[OAK, MAPLE];
+/// From docs/research/species/chokecherry.md; the plant itself, as a tree, is `trees-broadleaf`'s.
+const CHOKECHERRY: ShrubKind = ShrubKind {
+    name: "western chokecherry",
+    height_m: [1.2, 2.6, 5.0],
+    width: 1.1,
+    foot: 0.20,
+    lobes: 10,
+    lobe_r: 0.40,
+    lobe_flat: 0.8,
+    stems: 7,
+    stem_r: 0.0070,
+    spread: 0.60,
+    crook: 0.4,
+    bark: [0.150, 0.105, 0.085],
+    leaf: Leaf::Oval,
+    leaf_m: [0.076, 0.043],
+    leaf_up: -0.1,
+    lai: 3.0,
+    refl: [0.066, 0.093, 0.039],
+    trans: [0.075, 0.106, 0.004],
+    days: [112.0, 142.0, 277.0, 296.0],
+    autumn: [0.36, 0.19, 0.045],
+    accent: [0.62, 0.62, 0.54],
+    accent_share: 0.20,
+    accent_days: [124.0, 146.0],
+    clonal: true,
+    share: [0.05, 0.08, 0.01, 0.02, 0.12, 0.08],
+    elev_m: [1350.0, 1500.0, 2700.0, 3100.0],
+    north: 0.3,
+};
+
+/// Sizes and leaves of `trees-broadleaf`'s forms/coyote_willow_dogwood.rs; shares are estimates.
+const COYOTE_WILLOW: ShrubKind = ShrubKind {
+    name: "coyote willow",
+    height_m: [1.6, 2.6, 4.0],
+    width: 0.55,
+    foot: 0.25,
+    lobes: 12,
+    lobe_r: 0.32,
+    lobe_flat: 1.3,
+    stems: 11,
+    stem_r: 0.0043,
+    spread: 0.85,
+    crook: 0.05,
+    bark: [0.190, 0.145, 0.095],
+    leaf: Leaf::Narrow,
+    leaf_m: [0.085, 0.008],
+    leaf_up: 0.6,
+    lai: 2.5,
+    refl: [0.084, 0.109, 0.051],
+    trans: [0.062, 0.087, 0.0],
+    days: [105.0, 138.0, 285.0, 308.0],
+    autumn: [0.34, 0.27, 0.06],
+    accent: [0.0; 3],
+    accent_share: 0.0,
+    accent_days: [0.0, 0.0],
+    clonal: true,
+    share: [0.0, 0.0, 0.0, 0.0, 0.25, 0.0],
+    elev_m: [1200.0, 1280.0, 2100.0, 2500.0],
+    north: 0.0,
+};
+const REDOSIER_DOGWOOD: ShrubKind = ShrubKind {
+    name: "redosier dogwood",
+    height_m: [1.0, 1.9, 3.0],
+    width: 1.1,
+    foot: 0.10,
+    stems: 9,
+    spread: 0.6,
+    crook: 0.15,
+    bark: [0.130, 0.085, 0.045],
+    leaf: Leaf::Oval,
+    leaf_m: [0.080, 0.045],
+    leaf_up: 0.0,
+    lai: 3.0,
+    refl: [0.071, 0.106, 0.019],
+    trans: [0.079, 0.107, 0.0],
+    days: [110.0, 140.0, 270.0, 295.0],
+    autumn: [0.26, 0.075, 0.045],
+    accent: [0.60, 0.60, 0.52],
+    accent_share: 0.08,
+    accent_days: [145.0, 190.0],
+    share: [0.0, 0.01, 0.0, 0.0, 0.15, 0.01],
+    elev_m: [1280.0, 1400.0, 2700.0, 2950.0],
+    ..COYOTE_WILLOW
+};
+
+pub const KINDS: &[ShrubKind] = &[
+    OAK,
+    MAPLE,
+    mahogany::CURL_LEAF,
+    mahogany::ALDERLEAF,
+    serviceberry::SASKATOON,
+    serviceberry::UTAH,
+    CHOKECHERRY,
+    snowberry_ninebark::SNOWBERRY,
+    snowberry_ninebark::MALLOW_NINEBARK,
+    elderberry_sumac::BLUE_ELDERBERRY,
+    elderberry_sumac::RED_ELDERBERRY,
+    elderberry_sumac::SMOOTH_SUMAC,
+    rabbitbrush_bitterbrush::RABBITBRUSH,
+    rabbitbrush_bitterbrush::BITTERBRUSH,
+    COYOTE_WILLOW,
+    REDOSIER_DOGWOOD,
+    rose_grape::WOODS_ROSE,
+];

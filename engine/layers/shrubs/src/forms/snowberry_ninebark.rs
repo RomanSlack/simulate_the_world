@@ -6,9 +6,7 @@
 //! stands under aspen, conifers and oak, where the lidar sees the trees and the lattice draws no
 //! low shrub. Existence and counts come from integers only (hard rule 3).
 
-#[path = "../kinds.rs"]
-mod kinds;
-use kinds::*;
+use crate::kinds::*;
 
 pub const SNOWBERRY: ShrubKind = ShrubKind {
     name: "mountain snowberry",

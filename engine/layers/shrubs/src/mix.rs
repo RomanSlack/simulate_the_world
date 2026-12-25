@@ -11,7 +11,7 @@ use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal,
 
 use crate::{H_CLASS, ShrubCover, ShrubForm, ZONE_M, form_of, kinds::*, near::HeightFn};
 
-pub const KINDS: usize = 16;
+pub const KINDS: usize = 20;
 /// Number of curl-leaf mahogany in `table::KINDS`.
 pub const MAHOGANY: usize = 2;
 pub const SLOTS: usize = 64;
@@ -126,8 +126,8 @@ pub fn leaves_on(k: &ShrubKind, day: f32, h_m: f32) -> (f32, f32) {
         let t = ((day - a) / (b - a).max(1.0)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    // spring comes 3 days later per 100 m (Hopkins), autumn 1 day earlier
-    let (late, early) = ((h_m - 1700.0) * 0.03, (h_m - 1700.0) * 0.01);
+    // spring comes 3.8 days later per 100 m (Utah serviceberry records, docs/research/species), autumn 1 day earlier
+    let (late, early) = ((h_m - 1700.0) * 0.038, (h_m - 1700.0) * 0.01);
     let [flush, full, turn, fall] = k.days;
     if flush < 0.0 {
         return (1.0, 0.0);
@@ -138,8 +138,12 @@ pub fn leaves_on(k: &ShrubKind, day: f32, h_m: f32) -> (f32, f32) {
 /// Share of the crown in flower or fruit colour on a day.
 pub fn accent_on(k: &ShrubKind, day: f32, h_m: f32) -> f32 {
     let d = day - (h_m - 1700.0) * 0.015;
-    let edge = |a: f32| ((d - a) / 6.0 + 0.5).clamp(0.0, 1.0);
-    k.accent_share * edge(k.accent_days[0]) * (1.0 - edge(k.accent_days[1]))
+    // a last day past 365 runs into the next year
+    let shown = |d: f32| {
+        let edge = |a: f32| ((d - a) / 6.0 + 0.5).clamp(0.0, 1.0);
+        edge(k.accent_days[0]) * (1.0 - edge(k.accent_days[1]))
+    };
+    k.accent_share * shown(d).max(shown(d + 365.0))
 }
 
 /// What a canopy of this leaf returns, up to a common factor: single scattering, with the share of
@@ -329,5 +333,37 @@ mod tests {
             assert_eq!(p.kind, 0);
             assert!((p.h - 1.0).abs() < 1e-5 && (p.r - 1.0).abs() < 1e-5);
         }
+    }
+
+    /// What stands where, printed for the log (`--nocapture`), and the rules a reader would check.
+    #[test]
+    fn the_right_plants_stand_in_the_right_place() {
+        let of = |comm, h: f32, north: f32, class| {
+            let mut n = vec![0u32; table::KINDS.len()];
+            slots(table::KINDS, row_of(comm, h, north) as usize, class).iter().for_each(|&k| n[k as usize] += 1);
+            n
+        };
+        for (name, comm, h, north) in [("oak 1700 S", Comm::Oak, 1700.0, -0.4), ("oak 2000 N", Comm::Oak, 2000.0, 0.4), ("maple 1900 N", Comm::Maple, 1900.0, 0.4), ("mahogany 2100 S", Comm::Mahogany, 2100.0, -0.4), ("sage 1800", Comm::Sage, 1800.0, 0.0), ("riparian 1500", Comm::Riparian, 1500.0, 0.0), ("other 2500 N", Comm::Other, 2500.0, 0.4)] {
+            for class in 0..CLASSES {
+                let n = of(comm, h, north, class);
+                let mut v: Vec<_> = n.iter().zip(table::KINDS).filter(|x| *x.0 > 0).map(|x| (*x.0, x.1.name)).collect();
+                v.sort_by(|a, b| b.0.cmp(&a.0));
+                println!("{name:16} class {class}: {}", v.iter().map(|(n, k)| format!("{k} {n}")).collect::<Vec<_>>().join(", "));
+            }
+        }
+        assert_eq!(table::KINDS[MAHOGANY].name, "curl-leaf mountain mahogany");
+        assert!(of(Comm::Oak, 1700.0, -0.4, 2)[0] > 40, "tall oak brush is mostly oak");
+        assert!(of(Comm::Maple, 1900.0, 0.4, 3)[1] > 40, "tall ravine woodland is mostly maple");
+        assert!(of(Comm::Mahogany, 2100.0, -0.4, 2)[MAHOGANY] > 40);
+        let ninebark = table::KINDS.iter().position(|k| k.name == "mallow ninebark").unwrap();
+        assert!(of(Comm::Other, 2200.0, 0.4, 0)[ninebark] > 4 * of(Comm::Other, 2200.0, -0.4, 0)[ninebark]);
+    }
+
+    /// A slot table is a function of its row alone, and every row holds 64 plants.
+    #[test]
+    fn picks_repeat() {
+        let (a, b) = (Mix::new(table::KINDS), Mix::new(table::KINDS));
+        assert!(a.words == b.words && a.words.len() == TABLE_WORDS);
+        assert!(a.kinds.iter().all(|k| k.height_m[0] < k.height_m[1] && k.height_m[1] < k.height_m[2] && k.elev_m.is_sorted()));
     }
 }

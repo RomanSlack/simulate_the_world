@@ -14,7 +14,7 @@ struct Frame
     float4 sun_w;
     float4 sky_w;       // w 1: drawing the trees' sun depth map
     float4 wind_field[WIND_ROWS]; // layers/wind
-    float4 kinds[96];             // 16 kinds of 6 rows, src/near.rs `kind_rows`
+    float4 kinds[120];            // 20 kinds of 6 rows, src/near.rs `kind_rows`
 };
 static const uint KIND_ROWS = 6u;
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;

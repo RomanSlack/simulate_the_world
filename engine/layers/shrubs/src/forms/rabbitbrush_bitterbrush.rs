@@ -4,9 +4,7 @@
 //! steppe's own placement: which plant a cell holds, how big it is, and its heads by day of year.
 //! Every choice compares integers only.
 
-#[path = "../kinds.rs"]
-mod kinds;
-use kinds::*;
+use crate::kinds::*;
 
 /// One rabbitbrush leaf (USGS splib07, one sample) and its white-felted twigs (ESTIMATE from photos).
 pub const RABBIT_LEAF: [f32; 3] = [0.155, 0.165, 0.095];

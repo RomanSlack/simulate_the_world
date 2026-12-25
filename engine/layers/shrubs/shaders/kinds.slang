@@ -1,7 +1,7 @@
 // The kind of a crown (ADR 0251); CPU twin and table layout: src/mix.rs. Reads the words behind the
 // cover grid in `cover_grid`: a mix row per cell, then 64 slots per row and height class, their
 // normalisers, the kinds' sizes, and their canopy colours of the day per elevation band.
-static const uint KT_KINDS = 16u;
+static const uint KT_KINDS = 20u;
 static const uint KT_BANDS = 12u;
 static const uint KT_ROWS = 217u;
 static const uint KT_NORM = KT_ROWS * 64u;

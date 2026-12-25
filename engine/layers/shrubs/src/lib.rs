@@ -21,6 +21,7 @@
 //! Output rgb is radiance in terrain shade units with `light.sun_vis` applied, a the weight
 //! the resolve mixes it with over the rest (before the conifer stand).
 
+pub mod forms;
 pub mod kinds;
 pub mod mix;
 pub mod near;
