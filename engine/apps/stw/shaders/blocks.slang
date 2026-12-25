@@ -166,9 +166,9 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
     else if (i.height < .35)
     {
         float level = i.height + .038 * stain + .018 * grain;
-        float damp = 1.0 - smoothstep(.06 - fp,.20 + fp,level);
+        float damp = 1.0 - smoothstep(.05 - fp,.12 + fp,level);
         float film = 1.0 - smoothstep(.005 - fp,.085 + fp,level);
-        rho *= 1.0 - .52 * damp;
+        rho *= 1.0 - .60 * damp;
         roughness = lerp(roughness,.36 + .05 * grain,film);
     }
     float3 light = bf.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, bf.sun.xyz), 0.0)
