@@ -17,7 +17,7 @@ pose() {
     valley-trees) echo "--stand $P,200,1 --fov 15 --utc 2012-06-25T21:00 $F";;
     olympus-air) echo "--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 $F";;
     albion-down) echo "--stand 40.5800,-111.6150,200,-35 --utc 2012-07-19T18:30 $F";;
-    albion-high) echo "--stand 40.5800,-111.6150,200,-60 --eye ${EYE:-400} --fov 45 --utc 2012-07-19T18:30 $F";;
+    albion-[0-9]*) echo "--stand 40.5800,-111.6150,200,-89 --eye ${1#albion-} --fov 40 --utc 2012-07-19T18:30 $F";;
     blanche) echo "--scene blanche-golden $F";;
     snow) echo "--scene fresh-snow $F";;
     vv*) python3 -c "
@@ -32,6 +32,8 @@ one() { # dir, env, pose
 }
 for p in "$@"; do
   one "$RAW/$p/a" "STW_NONE=1" "$p"; one "$RAW/$p/b" "$OFF" "$p"; one "$RAW/$p/c" "$OFF" "$p"
+  # a pair counts only when the light and the exposure agree
+  [ "$(for k in a b c; do grep -h "^stw: light" "$RAW/$p/$k/log.txt" | tail -1; done | sort -u | wc -l)" = 1 ] || { echo "$p: NOT A PAIR, light or pre-exposure differs"; grep -h "^stw: light" "$RAW/$p"/?/log.txt; }
   python3 - "$RAW/$p" "$p" "$OUT" <<'PY'
 import sys, numpy as np
 from PIL import Image
