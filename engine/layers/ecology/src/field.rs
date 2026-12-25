@@ -207,6 +207,18 @@ impl CommunityField {
         Ok(f)
     }
 
+    /// [`load`](Self::load), plus the crops of other places in the folders of `regions`
+    /// (tools/region_field.py), in name order. No such folder: the field alone.
+    pub fn load_with_regions(dir: &Path, regions: &Path) -> std::io::Result<CommunityField> {
+        let mut f = Self::load(dir)?;
+        let mut places: Vec<PathBuf> = std::fs::read_dir(regions).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        places.sort();
+        for p in places {
+            f.merge(Self::load(&p)?);
+        }
+        Ok(f)
+    }
+
     /// Adds the pages of `other` that this field lacks (two crops of one build).
     pub fn merge(&mut self, other: CommunityField) {
         for (mine, theirs) in [(&mut self.state, other.state), (&mut self.cover, other.cover)] {
