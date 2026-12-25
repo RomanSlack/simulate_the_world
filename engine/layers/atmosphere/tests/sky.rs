@@ -181,7 +181,13 @@ fn composite_frame(depth: f32) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
         let (x, y) = ((i as u32 % w) as f64 + 0.5, (i as u32 / w) as f64 + 0.5);
         let ndc = glam::DVec4::new(x / w as f64 * 2.0 - 1.0, 1.0 - y / h as f64 * 2.0, 1.0, 1.0);
         let p = inv * ndc;
-        let d = (p.truncate() / p.w).normalize();
+        let mut d = (p.truncate() / p.w).normalize();
+        // Just under the model sphere's horizon the composite shows the sky at that horizon
+        // (land lower than the ground under the camera): h = 1 m, R = 6371 km.
+        let (mu, mu_h) = (d.dot(up), 1e-4 - (2.0 / 6_371_000.0f64).sqrt());
+        if mu < mu_h && mu > mu_h - 0.035 {
+            d = (d + up * (mu_h - mu)).normalize();
+        }
         dirs.push([d.x as f32, d.y as f32, d.z as f32, 0.0]);
         px.push(img.data[i]);
     }
@@ -191,7 +197,7 @@ fn composite_frame(depth: f32) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
     (px, probe, pre as f32)
 }
 
-/// Sky pixels hold sky_radiance(dir) x pre_exposure (f16 output).
+/// Sky pixels hold sky_radiance(dir) x pre_exposure (f16 output), just under the horizon the sky at it.
 #[test]
 fn composite_writes_sky_radiance_times_pre_exposure() {
     let (px, probe, pre) = composite_frame(0.0);
