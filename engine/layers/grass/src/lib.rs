@@ -28,6 +28,7 @@
 
 mod contact;
 #[cfg(test)]
+#[allow(dead_code)] // hold-grass uses the rest
 mod contracts;
 #[cfg(test)]
 mod handover;

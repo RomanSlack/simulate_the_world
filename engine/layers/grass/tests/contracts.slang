@@ -117,5 +117,5 @@ void ground_probe(uint3 tid : SV_DispatchThreadID)
 void number_probe(uint3 tid : SV_DispatchThreadID)
 {
     float x = float(tid.x) / 255.0;
-    probe[tid.x] = float4(float(patch_density256(tid.x)), weathered_share(x), tussock_cure(x), cyl_lambert(PI * x));
+    probe[tid.x] = float4(float(patch_density256(tid.x)), weathered_share(x), tussock_cure(x), cyl_lambert(cos(PI * x)).x);
 }

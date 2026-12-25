@@ -12,7 +12,8 @@ pub struct Seen {
     /// Mean height of what is seen, and the height a tenth of it stands over (m).
     pub high: f32,
     pub tall: f32,
-    /// The same colour with every plant alone (no overlap): only `hidden` depends on overlap.
+    /// Cover added up without overlap.
+    pub load: f32,
     pub clumps: usize,
 }
 
@@ -22,19 +23,20 @@ pub fn look(s: &Scene, groups: &[Vec<Clump>; 4], eye: f32, at: [f32; 2], half: [
     let mut count = 0;
     for b in 0..4 {
         let tan = eye / at[1];
-        let back = (2.2 / tan).min(at[1] - half[1] - 1.0);
+        let back = (1.6 / tan).min(at[1] - half[1] - 1.0);
         let mine: Vec<Clump> = groups[b].iter().filter(|c| { let r = s.root(c); (r[0] - at[0]).abs() < half[0] + 1.0 && r[1] < at[1] + half[1] + 1.0 && r[1] > at[1] - half[1] - 1.0 - back }).copied().collect();
         count += mine.len();
-        for part in mine.chunks(512) {
+        let slots = [128, 64, 16, 6][b] * 8;
+        for part in mine.chunks(524_288 / slots) {
             let mut t = s.clone();
             t.clumps = vec![0; b * CAPACITY as usize * 32];
             for c in part {
                 t.clumps.extend_from_slice(bytemuck::bytes_of(&c.0));
                 t.clumps.extend_from_slice(bytemuck::bytes_of(&c.1));
             }
-            t.opt[1] = 0;
+            t.opt[1] = b as u32;
             let n = part.len();
-            let o = t.run(Entry::Element, [n as u32, b as u32 + 1, 1024], 6 * 1024 * n);
+            let o = t.run(Entry::Element, [n as u32, 1, slots as u32], 6 * slots * n);
             e.extend(o.probe.chunks_exact(6).filter(|p| p[0][3] > 0.0).map(|p| <[[f32; 4]; 6]>::try_from(p).unwrap()));
         }
     }
@@ -69,6 +71,7 @@ pub fn look(s: &Scene, groups: &[Vec<Clump>; 4], eye: f32, at: [f32; 2], half: [
                 let tri = |a, b, d| { let (i, j, k) = (side(a, b), side(b, d), side(d, a)); (i >= 0.0 && j >= 0.0 && k >= 0.0) || (i <= 0.0 && j <= 0.0 && k <= 0.0) };
                 if !(tri(0, 1, 2) || tri(0, 2, 3)) || !inside(x, y) { continue; }
                 let t = &mut clear[(y * nx + x) as usize];
+                out.load += p[0][3];
                 let w = *t * p[0][3];
                 *t -= w;
                 for k in 0..3 { out.refl[k] += w * p[4][k]; out.lit[k] += w * p[5][k]; }
@@ -82,6 +85,7 @@ pub fn look(s: &Scene, groups: &[Vec<Clump>; 4], eye: f32, at: [f32; 2], half: [
     let mut px = 0.0;
     for y in 0..ny { for x in 0..nx { if inside(x, y) { px += 1.0; out.hidden += 1.0 - clear[(y * nx + x) as usize]; } } }
     out.hidden /= px;
+    out.load /= px;
     let own = own.max(1e-6);
     for k in 0..3 { out.refl[k] /= own; out.lit[k] /= own; }
     out.sun /= own;
@@ -124,7 +128,7 @@ fn show(n: &str, s: Seen) {
 }
 
 #[test]
-#[ignore = "prints the tables of docs/research/grass-handover.md"]
+#[ignore = "prints a table, asserts nothing"]
 fn tables() {
     let only = std::env::var("STW_XC_PROFILE").ok().map(|v| v.parse::<usize>().unwrap());
     for q in (0..NUM_PROFILES).filter(|q| only.is_none_or(|o| o == *q)) {
@@ -141,7 +145,7 @@ fn tables() {
                 show("blades", mean(&RECTS.map(|e| look(&b, &near, eye, [e, d], HALF))));
                 let mut w = s.clone();
                 (w.f.lod[0], w.f.lod[1]) = (0.01, 0.02);
-                let far = w.place_far().clumps;
+                let far = far_tufts(&w, d);
                 show("far tufts", mean(&RECTS.map(|e| look(&w, &far, eye, [e, d], HALF))));
                 show("canopy", mean(&RECTS.map(|e| canopy(&s, [e, d], HALF, true))));
             }
@@ -151,7 +155,7 @@ fn tables() {
 
 /// Sun that reaches the ground between the drawn tufts, against what the canopy's ground gets.
 #[test]
-#[ignore = "prints the tables of docs/research/grass-handover.md"]
+#[ignore = "prints a table, asserts nothing"]
 fn shadows() {
     for q in 0..NUM_PROFILES {
         for up in [10.0f32, 20.0, 35.0, 50.0, 70.0] {
@@ -178,7 +182,7 @@ fn shadows() {
 /// Whole colour (plants and the ground between them) of the canopy by distance, for the changes it
 /// makes on its own past the blades. Rectangles grow with distance so patches average out.
 #[test]
-#[ignore = "prints the tables of docs/research/grass-handover.md"]
+#[ignore = "prints a table, asserts nothing"]
 fn canopy_by_distance() {
     for q in 0..NUM_PROFILES {
         for el in [5.0f32, 10.0, 30.0] {
@@ -194,4 +198,174 @@ fn canopy_by_distance() {
             }
         }
     }
+}
+
+/// Blades, far tufts and canopy as swarm/autumn (01635a9e) cures them by day of year. Its three
+/// shader lines are in the folder STW_XC_SHADERS names; its table arithmetic is repeated here.
+#[test]
+#[ignore = "prints a table, asserts nothing"]
+fn by_day_of_year() {
+    for q in 0..NUM_PROFILES {
+        for alt in if q == 4 { vec![1800.0f32, 2300.0] } else { vec![1300.0] } {
+            for (doy, f) in [(176, 0.0f32), (244, 0.5), (274, 0.93), (305, 1.0)] {
+                let (d, el) = (38.0f32, 10.0f32);
+                let eye = d * el.to_radians().tan();
+                let mut s = Scene::new(q, eye);
+                s.f.debug[3] = alt - 1500.0 * f;
+                for (g, t) in s.species.iter_mut().zip(species::SPECIES) {
+                    g.cured[3] = t.cured_share + (1.0 - t.cured_share) * f;
+                    g.head[3] = f;
+                }
+                let (mut add, mut sum) = ([0f32; 3], 0f32);
+                for (code, w) in species::PROFILES[q].slots {
+                    let t = &species::SPECIES[species::species_index(code)];
+                    let (a, c) = (w * t.crown_r_m * t.crown_r_m, species::clump_cure_slope(t));
+                    for k in 0..3 { add[k] += a * c[k] * (1.0 - t.cured_share) * f; }
+                    sum += a;
+                }
+                for k in 0..3 { s.profiles[q].canopy[k] += add[k] / sum; }
+                s.profiles[q].cure[3] = f;
+                println!("profile {q} alt {alt} day {doy}");
+                let mut b = s.clone();
+                (b.f.lod[0], b.f.lod[1]) = (d + 9.0, d + 10.0);
+                b.window([0, 0]);
+                let near = b.place().clumps;
+                show("blades", mean(&RECTS.map(|e| look(&b, &near, eye, [e, d], HALF))));
+                (b.f.lod[0], b.f.lod[1]) = (0.01, 0.02);
+                let far = far_tufts(&b, d);
+                show("far tufts", mean(&RECTS.map(|e| look(&b, &far, eye, [e, d], HALF))));
+                show("canopy", mean(&RECTS.map(|e| canopy(&s, [e, d], HALF, true))));
+            }
+        }
+    }
+}
+
+/// Far tufts in front of and on the ground looked at (nothing else would fit the clump buffer).
+pub fn far_tufts(s: &Scene, d: f32) -> [Vec<Clump>; 4] {
+    let mut t = s.clone();
+    let (reach, side) = (0.5 * (d + 6.0), 22.0);
+    let k = 1000.0;
+    t.f.view_proj = [[0.0; 4]; 4];
+    for c in 0..3 {
+        t.f.view_proj[c][0] = t.f.basis_n[c] * k / reach;
+        t.f.view_proj[c][1] = t.f.basis_e[c] * k / side;
+    }
+    t.f.view_proj[3] = [-k, 0.0, 0.0, k];
+    t.place_far().clumps
+}
+
+/// Canopy cover at 38 m by view height for a row of `fill` values, to pick one.
+#[test]
+#[ignore = "prints a table, asserts nothing"]
+fn fills() {
+    for q in 0..NUM_PROFILES {
+        for el in [5.0f32, 10.0, 30.0, 60.0] {
+            let mut s = Scene::new(q, 38.0 * el.to_radians().tan());
+            if q == 4 { s.f.debug[3] = 2300.0; }
+            let row = [0.03f32, 0.05, 0.07, 0.09, 0.11, 0.13, 0.16, 0.20, 0.24, 0.28, 0.36, 0.50].map(|f| {
+                s.profiles[q].canopy[3] = f;
+                format!("{f:.2}: {:.3}", mean(&RECTS.map(|e| canopy(&s, [e, 38.0], HALF, true))).hidden)
+            });
+            println!("profile {q} el {el}  {}", row.join("  "));
+        }
+    }
+}
+
+/// `look` against two things known without it: a wall of one element, and the area `plant_probe`
+/// adds up (what is hidden is never more than 1 - exp(-area) by much, and never over the area).
+#[test]
+fn look_measures_area() {
+    if program().is_none() { return; }
+    let (d, el) = (24.0f32, 30.0f32);
+    let eye = d * el.to_radians().tan();
+    let mut b = Scene::new(0, eye);
+    (b.f.lod[0], b.f.lod[1]) = (d + 9.0, d + 10.0);
+    b.window([0, 0]);
+    let near = b.place().clumps;
+    let half = [6.0, 4.0];
+    let seen = look(&b, &near, eye, [0.0, d], half);
+    let inside: Vec<Clump> = near[2].iter().filter(|c| { let r = b.root(c); r[0].abs() < half[0] && (r[1] - d).abs() < half[1] }).copied().collect();
+    let area = b.plants(2, &inside).iter().map(|p| p[0][0]).sum::<f32>() / (4.0 * half[0] * half[1] * el.to_radians().sin());
+    println!("area {area:.3}, drawn {:.3}, hidden {:.3}, 1 - exp(-area) {:.3}", seen.load, seen.hidden, 1.0 - (-area).exp());
+    assert!((seen.load / area - 1.0).abs() < 0.08);
+    assert!(seen.hidden < seen.load && seen.hidden < 1.02 * (1.0 - (-area).exp()));
+}
+
+/// Brightness of the plants by the side the sun is on, as a share of a white level ground's.
+#[test]
+#[ignore = "prints a table, asserts nothing"]
+fn by_sun_side() {
+    let white = |s: &Scene, up: f32| luma(&s.f.sun_w) * up.to_radians().sin() + luma(&s.f.sky_w);
+    for q in [0, 2, 3] {
+        for up in [20.0f32, 45.0] {
+            for (name, e, n) in [("ahead", 0.0f32, 1.0f32), ("beside", 1.0, 0.0), ("behind", 0.0, -1.0)] {
+                let (d, el) = (30.0f32, 5.0f32);
+                let eye = d * el.to_radians().tan();
+                let mut s = Scene::new(q, eye);
+                s.light(up, if up < 30.0 { LOW } else { NOON });
+                let (sn, c) = up.to_radians().sin_cos();
+                for k in 0..3 { s.f.sun[k] = s.f.basis_u[k] * sn + (s.f.basis_e[k] * e + s.f.basis_n[k] * n) * c; }
+                let mut b = s.clone();
+                (b.f.lod[0], b.f.lod[1]) = (d + 9.0, d + 10.0);
+                b.window([0, 0]);
+                let near = b.place().clumps;
+                let two = [RECTS[1], RECTS[2]];
+                let w = white(&s, up);
+                let g = mean(&two.map(|e| look(&b, &near, eye, [e, d], HALF)));
+                (b.f.lod[0], b.f.lod[1]) = (0.01, 0.02);
+                let far = far_tufts(&b, d);
+                let f = mean(&two.map(|e| look(&b, &far, eye, [e, d], HALF)));
+                let c = mean(&two.map(|e| canopy(&s, [e, d], HALF, true)));
+                println!("profile {q} sun {up} {name}: blades {:.3}, far tufts {:.3}, canopy {:.3}", luma(&g.lit) / w, luma(&f.lit) / w, luma(&c.lit) / w);
+            }
+        }
+    }
+}
+
+/// Rule 4 at the blades' end (22 to 54 m): ground hidden by blades, and by canopy alone and with the
+/// far tufts over it, at 38 m.
+fn at_the_end_of_the_blades(q: usize, el: f32) -> [f32; 3] {
+    let d = 38.0;
+    let eye = d * el.to_radians().tan();
+    let mut b = Scene::new(q, eye);
+    let (two, half) = ([RECTS[1], RECTS[2]], HALF); // one square alone is off by 0.09
+    let c = mean(&two.map(|e| canopy(&b, [e, d], half, true))).hidden;
+    (b.f.lod[0], b.f.lod[1]) = (d + 9.0, d + 10.0);
+    b.window([0, 0]);
+    let near = b.place().clumps;
+    let g = mean(&two.map(|e| look(&b, &near, eye, [e, d], half))).hidden;
+    (b.f.lod[0], b.f.lod[1]) = (0.01, 0.02);
+    let far = far_tufts(&b, d);
+    let f = mean(&two.map(|e| look(&b, &far, eye, [e, d], half))).hidden;
+    [g, c, 1.0 - (1.0 - c) * (1.0 - f)]
+}
+
+/// From a standing eye the canopy hides what the blades hid.
+#[test]
+fn a_standing_eye_sees_the_same_cover() {
+    if program().is_none() {
+        return;
+    }
+    for q in [0, 2, 3] {
+        let [blades, canopy, _] = at_the_end_of_the_blades(q, 5.0);
+        println!("profile {q}: blades {blades:.3}, canopy {canopy:.3}");
+        assert!((canopy - blades).abs() < 0.08, "profile {q}: blades {blades:.3}, canopy {canopy:.3}");
+    }
+}
+
+/// The same from a hill or the air, far tufts included. 2026-12-25: 0.10 to 0.28 too much.
+#[test]
+#[ignore = "fails until `fill` is fitted again with the far tufts counted"]
+fn a_view_from_above_sees_the_same_cover() {
+    let mut bad = Vec::new();
+    for q in 0..NUM_PROFILES {
+        for el in [10.0, 30.0] {
+            let [blades, canopy, both] = at_the_end_of_the_blades(q, el);
+            println!("profile {q} at {el} deg: blades {blades:.3}, canopy {canopy:.3}, with far tufts {both:.3}");
+            if (both - blades).abs() > 0.06 {
+                bad.push((q, el, blades, both));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
 }

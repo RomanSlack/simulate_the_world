@@ -9,8 +9,8 @@
 [numthreads(1, 1, 1)]
 void element_probe(uint3 tid : SV_DispatchThreadID)
 {
-    uint bucket = tid.y, inst = tid.x, blade = tid.z >> 3u, seg = tid.z & 7u;
-    uint at = ((tid.y * opt[1] + tid.x) * BUCKET_BLADES[0] * 8u + tid.z) * 6u;
+    uint bucket = opt[1], inst = tid.x, blade = tid.z >> 3u, seg = tid.z & 7u;
+    uint at = (tid.x * BUCKET_BLADES[bucket] * 8u + tid.z) * 6u;
     if (blade >= BUCKET_BLADES[bucket] || seg >= BUCKET_SEGS[bucket]) return;
     Clump c = clumps_ro[bucket * CAPACITY + inst];
     float fp = length(c.pos.xyz) / fr.anchor_rel.w;

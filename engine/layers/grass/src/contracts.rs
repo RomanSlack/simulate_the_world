@@ -21,7 +21,7 @@ pub enum Entry {
 }
 
 /// The program, or None without a compiler.
-fn program() -> Option<&'static PathBuf> {
+pub fn program() -> Option<&'static PathBuf> {
     static P: OnceLock<Option<PathBuf>> = OnceLock::new();
     P.get_or_init(|| {
         if Command::new("c++").arg("--version").output().is_err() {
@@ -33,11 +33,12 @@ fn program() -> Option<&'static PathBuf> {
             let data = std::env::var_os("STW_DATA").map_or_else(|| "/data/stw".into(), PathBuf::from);
             data.join("tools/slang/2026.23.1/bin/slangc")
         });
-        let base = PathBuf::from(std::env::var_os("STW_XC_TMP").unwrap_or_else(|| "/tmp".into())).join("stw-grass-contracts");
+        let base = PathBuf::from(std::env::var_os("STW_XC_TMP").unwrap_or_else(|| "/tmp".into())).join(format!("stw-grass-contracts-{}", std::process::id()));
         let (cpp, exe) = (base.with_extension("cpp"), base.with_extension("exe"));
         let mut c = Command::new(slang);
-        c.arg(layer.join("tests/handover.slang")).args(["-target", "cpp", "-matrix-layout-column-major", "-stage", "compute"]);
-        for i in ["shaders", "../planet-shape/shaders", "../procgen-core/shaders"] {
+        c.arg(layer.join("tests/handover.slang")).args(["-target", "cpp", "-matrix-layout-column-major"]);
+        let own = std::env::var("STW_XC_SHADERS").unwrap_or_else(|_| "shaders".into());
+        for i in [own.as_str(), "../planet-shape/shaders", "../procgen-core/shaders"] {
             c.arg("-I").arg(layer.join(i));
         }
         for e in ["place_cs", "place_far_cs", "plant_probe", "pixel_probe", "ground_probe", "number_probe", "element_probe", "foot_probe"] {
@@ -190,7 +191,7 @@ impl Scene {
             job.extend_from_slice(bytemuck::cast_slice(&[t.0, t.1, t.2]));
             job.extend_from_slice(bytemuck::cast_slice(&t.3));
         }
-        let file = exe.with_extension("job");
+        let file = exe.with_extension(format!("job-{:?}", std::thread::current().id()));
         std::fs::write(&file, &job).unwrap();
         let out = Command::new(exe).arg(&file).output().unwrap();
         // kept: overwritten by the next run
@@ -251,8 +252,8 @@ impl Scene {
 }
 
 /// Direct and sky weights (S, K): clear noon and a low sun (colours of the order the app passes).
-const NOON: ([f32; 3], [f32; 3]) = ([2.6, 2.45, 2.2], [0.42, 0.55, 0.78]);
-const LOW: ([f32; 3], [f32; 3]) = ([1.2, 0.78, 0.40], [0.30, 0.38, 0.52]);
+pub const NOON: ([f32; 3], [f32; 3]) = ([2.6, 2.45, 2.2], [0.42, 0.55, 0.78]);
+pub const LOW: ([f32; 3], [f32; 3]) = ([1.2, 0.78, 0.40], [0.30, 0.38, 0.52]);
 
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 pub fn luma(c: &[f32]) -> f32 {
