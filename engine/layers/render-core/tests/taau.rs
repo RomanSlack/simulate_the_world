@@ -347,6 +347,11 @@ fn settle(tune: [f32; 6]) -> [f32; 10] {
 #[test]
 #[ignore]
 fn sweep() {
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (sweep)\n");
+        return;
+    }
     let sets = std::env::var("STW_TAA").unwrap_or_else(|_| "0.1,0.4,1,24".into());
     for t in sets.split(';') {
         let v: Vec<f32> = t.split(',').map(|x| x.trim().parse().unwrap()).collect();
@@ -365,6 +370,8 @@ fn sweep() {
 #[test]
 fn still_thin_blades_survive_the_clip() {
     if std::env::var_os("STW_SKIP_GPU").is_some() {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (still_thin_blades_survive_the_clip)\n");
         return;
     }
     let (old, new) = (run(&GRASS, 0.0, PLAIN, 72, 16), run(&GRASS, 0.0, RESTED, 72, 16));
@@ -385,6 +392,8 @@ fn still_thin_blades_survive_the_clip() {
 #[test]
 fn history_follows_the_exposure() {
     if std::env::var_os("STW_SKIP_GPU").is_some() {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (history_follows_the_exposure)\n");
         return;
     }
     let cam = Cam { pos: DVec3::ZERO, rot: DQuat::IDENTITY };
