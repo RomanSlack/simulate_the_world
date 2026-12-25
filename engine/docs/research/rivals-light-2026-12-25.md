@@ -6,7 +6,7 @@ Read from code: swarm branch e08097b9; gi b873cc37, gi-b2 6659b568, light 818f33
 
 | Fault | First lane | Rival | Keep in the combined version | Blind verdicts that exist |
 |---|---|---|---|---|
-| Shaded slopes: light off the land | gi: `lighting.local`, a few metres, screen space | gi-b2: probes, from 15 m to many km | **Both.** They cover different distances. The old estimate (hidden sky in the receiver's own colour) goes where the probes are | gi grass: 1 new, 1 tie of the finished ones. gi-b2: none |
+| Shaded slopes: light off the land | gi: `lighting.local`, a few metres, screen space | gi-b2: probes, from 15 m to many km | **Both.** They cover different distances. The old estimate (hidden sky in the receiver's own colour) goes where the probes are | gi grass: 2 new, 1 tie. gi-b2: none |
 | Shaded slopes: direction of the sky | light: the evidence only (`STW_SLOPE_SKY`) | hour-sum: SH9 sky at every hour, with a lit plain under the horizon | **hour-sum's sky.** Its plain only until the probes are there (fault 2) | directional sky at Blanche: new, slight to moderate |
 | Long shadows at low sun | light: horizon pages; one-light: same sun and sky for every receiver | light-b2: one march over ground and crowns to 32 km | **light-b2 for reach**, one-light's shared functions for the receivers. Pages stay below about 6 degrees and as fallback. Rings R go when the field is on | light-b2: none. one-light: water 2 new, brush 1 new, 1 tie; in one more water pair new was the less bad of two called unfit |
 | Shade under near trees | plant-shadows: 2.7 cm map to 45 m, real penumbra, more casters | raytrace: rays for broadleaves nearer than 100 m | **plant-shadows as the base** (conifers, shrubs, sage, any GPU). raytrace on top for broadleaves where the card can | raytrace: 3 of 3 new, against the merged 25 cm map, not against plant-shadows' 2.7 cm map: that pair is missing. plant-shadows: 7 of 7 new, but the lane withdrew its far pictures (a wrong fade in the build) |
@@ -18,7 +18,7 @@ What they share: the trees' sun map and its edge (T, R, S, rays, both foliage ta
 
 ## 2. The rule
 
-In `layers/lighting-gi/shaders/include/light_shares.slang`, three small functions.
+In `layers/lighting-gi/shaders/include/light_shares.slang`, three rules as small functions (`sun_past_plants`, `light_around`, `sun_map_share`), plus two helpers.
 
 1. **Different things in one ray's way: multiply.** Cloud x ridge x block x plants.
 2. **One thing in two systems that hand over: blend the two answers**, weights sum to 1. Never multiply two answers that were each faded to 1 first.
@@ -38,7 +38,7 @@ w is `sun_map_share`: 1 inside the map, falling from 215 to 255 m across the sun
 | Broadleaves | rays to 100 m of camera distance, or the 2.7 cm map to 45 m | 25 cm map, weight w | rings **or** field, weight 1 - w | `sun_past_plants` |
 | Conifers | their instances in the map | both, 180 to 420 m | traced trees S | `sun_past_plants` (darker one) |
 | Oak, sage | map, to 110 to 160 m and 60 to 90 m (plant-shadows; merged: 45 to 60 m) | own crowns in `shrubs.surface`, same ramp | same | blend, in `near.slang` |
-| A leaf's own crown | map or rays, weight w | crown path or table, weight 1 - w | same | must use `sun_map_share`; today a round fade (agree-shadows fault 5) |
+| A leaf's own crown | map or rays, weight w | crown path or table, weight 1 - w | same | `sun_map_share` on this branch; merged: a round fade that gave the crown twice in the map's corners (agree-shadows fault 5) |
 | Talus blocks | block map | none | none | multiply |
 
 ### Sun: which receiver takes it (the combined version)
@@ -72,7 +72,7 @@ w is `sun_map_share`: 1 inside the map, falling from 215 to 255 m across the sun
 
 ## 4. The branch, and what each lane changes
 
-`swarm/port-light`: the include, its CPU test (the shader's own text through slangc and c++), and the resolve behind `STW_SUN_RULE=1`, which repairs fault 1 for ground, rock, blades and snow. Off by default until somebody has looked at it.
+`swarm/port-light`: the include, its CPU test (the shader's own text through slangc and c++), and the resolve behind `STW_SUN_RULE=1`, which repairs fault 1 for ground, rock, blades and snow. Off by default until somebody has looked at it. A second commit gives `leaves.slang` and `shoots.slang` the map's own share for their crown path (agree-shadows fault 5). That one has no switch: it changes the shaded leaves of trees 205 to 360 m from the sun's axis through the camera, brighter in the map's corners, and nothing nearer.
 
 | Lane | One change |
 |---|---|
@@ -81,7 +81,7 @@ w is `sun_map_share`: 1 inside the map, falling from 215 to 255 m across the sun
 | raytrace | Return the rays unfaded and pass them as `rays` |
 | agree-shadows | Pass `1 - st.r` as `stand` instead of `sunlight *= stand_sun` |
 | gi-b2, hour-sum | Split `slope_sky` into its sky and its plain, and call `light_around` once. Whoever merges second does it |
-| foliage lanes, shoots | Take the crown path's weight from `sun_map_share` |
+| foliage-light, foliage-light-b2 | Keep `mapped` as this branch has it in `leaves.slang` and `shoots.slang`; foliage-light changes that same line |
 
 ## 5. How this would be shown wrong
 
