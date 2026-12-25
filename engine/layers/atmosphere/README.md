@@ -285,3 +285,19 @@ A shadow 1 km wide and 10 km away darkens the sky by 1% side on, by over
 20% at 8 degrees from a low sun, and more haze does not make it plainer.
 Only light scattered once is removed: under a closed deck the rest is still
 as blue as under a clear sky. Switch: `STW_AIR_SHADOW=0`.
+
+### 2026-12-25, air-dust: dust days and seed fluff (ADR 0302 proposed)
+
+`dust::at(Front)` gives the playa dust of a cold front (integer id, month, strongest south wind, hours from the wind
+shift, wetness, snow); `dust::here` asks for it with what the app knows. It enters through the shared aerosol slot
+(`extra`), so no shader changed and air without dust is the same bits. Frequency, thickness and timing follow Salt Lake City
+airport reports from 1997 to 2025, the optics AERONET NEON_ONAQ dust days
+([table](../../docs/research/air/air-dust.md)). `STW_DUST=<visibility km>` forces a dust day.
+
+Known limit: one phase function serves all heights. Inside the dust the error of single scattering is at most 5.3%; from
+above it, toward a low sun, the sky is 2.7 to 2.9 times too bright. Diffuse light under dust was not checked
+against a reference.
+
+`motes` is a lattice of cottonwood fluff carried by the air within 28 m, drawn by `apps/stw/src/motes.rs` only with
+`STW_MOTES=<tufts per m3>`. Its sizes are estimates. It ignores shade and has no habitat yet, so it stays off by default.
+Pollen grains are left out: one shows within 1 m, before deep shade only.
