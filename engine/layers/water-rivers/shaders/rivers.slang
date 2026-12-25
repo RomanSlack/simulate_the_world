@@ -310,6 +310,13 @@ float4 fs_rivers(VsOut i) : SV_Target0
     RiverSample s = river_at_fp(rel, fp, pf.misc.z == 0.0);
     if (s.coverage <= 0.002 && (s.half_width <= 0.0 || s.inset < -0.6 || foot > 0.4 || pf.misc.z > 0.5))
         discard;
+    // A river narrower than the pixel: the pixel centre lies on the bank, but its water is the
+    // whole section. Foam, depth and speed are then the section means (rule 4).
+    float2 axis = float2(cos(s.azimuth), sin(s.azimuth));
+    float whole = smoothstep(0.5, 1.5, river_footprint_extents(fp, axis).y / max(2.0 * s.half_width, 0.1));
+    s.across_m = lerp(s.across_m, 0.7 * s.half_width, whole);
+    s.depth_m = lerp(s.depth_m, s.d_mean, whole);
+    s.velocity = lerp(s.velocity, s.u_mean * axis, whole);
     // Height test: only the ground of the channel takes water, not grass, trees or a bridge
     // standing in it. The pixel's ellipsoidal height from the camera's (lakes do the same):
     // exact to about 1 cm at 5 km. Tolerance grows with the footprint, because coarse
@@ -430,15 +437,16 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // Hydrographic widths are smoothed over whole reaches. Break the
     // near shoreline at actual protrusions and a wet gravel fringe,
     // staying within the surveyed envelope and fading to it at distance.
-    float margin = min(0.53, 0.27 * s.half_width);
+    float margin = river_bank_margin(s.half_width);
     if (s.inset < 1.6 * margin && fp.major < margin)
     {
         float bank = 0.46 + 0.87 * gnoise(q * 1.3, 302u).x;
         float detail = 1.0 - smoothstep(0.025, 0.08, fp.major);
         bank += 0.24 * detail * gnoise(q * 6.9, 304u).x;
         float line = saturate(bank) * margin - clamp(clearance, -0.26, 0.18) * 0.35;
-        float immersion = smoothstep(0.0, max(0.03, 1.5 * fp.major), s.inset - line);
-        float resolvedBank = 1.0 - smoothstep(0.3, 1.0, fp.major / margin);
+        float soft = 0.5 * max(0.03, 1.5 * fp.major);
+        float immersion = smoothstep(-soft, soft, s.inset - line);
+        float resolvedBank = 1.0 - river_bank_far(s.half_width, fp.major);
         if (!stone)
             wet = max(wet, 0.4 * s.coverage * resolvedBank * (1.0 - immersion) * smoothstep(-0.24, -0.03, s.inset - line));
         s.coverage *= lerp(1.0, immersion, resolvedBank);
@@ -727,6 +735,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
         rad += blend * (1.0 - f) * (1.0 - aer) * ao * tr * gravel;
         bed_w *= 1.0 - blend;
     }
+    // Too far to draw the wet strip on the banks (wet_bank, the gravel fringe): the pixels on the
+    // river's edge keep its share, 0.23 m of full cover a bank (tests/cpu, banks of 1 in 4).
+    // coverage (1 - coverage) k sums to that over an edge as well as over a river inside a pixel.
+    float strip = min(0.23, 0.27 * s.half_width) * max(6.0 / river_footprint_extents(fp, axis).y, 1.0 / max(s.half_width, 0.1));
+    wet = max(wet, smoothstep(0.1, 0.4, foot) * min(0.6, s.coverage * strip));
     float a = s.coverage * (1.0 - bed_w) + (1.0 - s.coverage) * wet;
     // premultiplied: dst = src.rgb + dst x (1 - a)
     return float4(rad * pf.cam.w * s.coverage, a);

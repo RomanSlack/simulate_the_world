@@ -227,6 +227,13 @@ float river_coverage(float3 pos_rel_camera, float footprint_m)
     return river_coverage_fp(pos_rel_camera, river_footprint_iso(footprint_m));
 }
 
+// The drawn shoreline is ragged and lies inside the surveyed width (rivers.slang): up to this
+// margin (m), and by river_bank_mean on average. Where the footprint can no longer show it
+// (river_bank_far to 1) the coverage takes that mean, so a river keeps its width (rule 4).
+float river_bank_margin(float half_width) { return min(0.53, 0.27 * half_width); }
+float river_bank_mean(float half_width) { return 0.46 * river_bank_margin(half_width); }
+float river_bank_far(float half_width, float major) { return smoothstep(0.3, 1.0, major / river_bank_margin(half_width)); }
+
 // Coverage plus the channel state of the segment the pixel is deepest in (capsule distance,
 // as Rivers::channel_at inside the banks; outside them the nearest segment, depth 0).
 // Slope variance (water-rivers-0010, docs/research/creek-surface-optics.md): stationary waves
@@ -268,8 +275,11 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in, bool optica
         if (near)
             mask &= mask - 1u;
         RiverSegment s = river_segments[river_cell_items[i]];
-        sum += river_segment_coverage_fp(s, p, fp);
-        cap = max(cap, river_capsule_coverage_fp(s, p, fp));
+        RiverSegment wet = s;
+        if (optical)
+            wet.b.z -= river_bank_mean(s.b.z) * river_bank_far(s.b.z, fp.major);
+        sum += river_segment_coverage_fp(wet, p, fp);
+        cap = max(cap, river_capsule_coverage_fp(wet, p, fp));
         float2 ab = s.a.zw - s.a.xy;
         float len = max(length(ab), 1e-6);
         float2 t = ab / len;
