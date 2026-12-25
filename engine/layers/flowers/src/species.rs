@@ -13,6 +13,7 @@ pub enum Form {
     Columbine,
     Geranium,
     Umbel,
+    Spike,
 }
 
 /// Material slots of a plant's vertices.
@@ -147,6 +148,13 @@ pub const SPECIES: &[Species] = &[
     sp!("MECI3", "mountain bluebells", Penstemon, stem 0.70, 6, leaf 60, 0.095, 0.034, head 0.10, 15,
         drift 2.2, 0.28, elev [1800., 2150., 3250., 3450.], hab [0.0, 0.0, 0.06, 1.0, 0.5, 0.1], bloom [138., 152., 182., 204.],
         rgbt [[0.080, 0.112, 0.056, 0.70], [0.135, 0.175, 0.420, 0.45], [0.55, 0.50, 0.45, 0.3], STEM_G, [0.130, 0.150, 0.380, 0.45]]),
+    // these two stand only in communities (community.rs), so their drift density is zero
+    sp!("AGUR", "nettleleaf giant hyssop", Spike, stem 0.95, 6, leaf 72, 0.075, 0.046, head 0.075, 60,
+        drift 0.0, 0.30, elev [1500., 1800., 3000., 3250.], hab [0.0, 0.3, 1.0, 0.8, 0.1, 0.0], bloom [158., 172., 206., 226.],
+        rgbt [[0.082, 0.112, 0.048, 0.75], [0.66, 0.60, 0.62, 0.45], [0.50, 0.46, 0.48, 0.3], STEM_G, [0.42, 0.34, 0.33, 0.35]]),
+    sp!("VECA2", "California false hellebore", Spike, stem 1.35, 1, leaf 13, 0.30, 0.150, head 0.40, 110,
+        drift 0.0, 0.30, elev [1900., 2150., 3200., 3400.], hab [0.0, 0.0, 1.0, 0.5, 0.2, 0.0], bloom [152., 166., 190., 206.],
+        rgbt [[0.098, 0.140, 0.050, 0.80], [0.56, 0.58, 0.40, 0.45], [0.40, 0.44, 0.20, 0.3], STEM_G, [0.30, 0.36, 0.14, 0.35]]),
 ];
 
 pub fn index(code: &str) -> usize {

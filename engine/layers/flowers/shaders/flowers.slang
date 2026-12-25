@@ -66,7 +66,23 @@ struct Plant
 [[vk::binding(7, 0)]] SamplerState lin;
 [[vk::binding(8, 0)]] Texture2D<float4> terrain_normal;
 [[vk::binding(9, 0)]] Texture2D<float4> trees_surface; // a > 0 where a broadleaf tree was drawn
+// meadow communities (ADR 0195, community.rs)
+struct Community
+{
+    uint4 members;  // species, the dominant first
+    float4 stand;   // leaf area index, height (m)
+};
+[[vk::binding(10, 0)]] StructuredBuffer<Community> communities;
+[[vk::binding(11, 0)]] StructuredBuffer<float4> far_table;
+[[vk::binding(12, 0)]] Texture2D<uint> patches_tex; // community + 1 per patch cell
 [[vk::binding(0, 1)]] StructuredBuffer<uint> list;
+
+// The bunchgrass the forbs stand in: leaf area above the soil, and its height (m).
+static const float GRASS_LAI = 0.4;
+static const float GRASS_TOP = 0.45;
+// extinction of sun and sky per leaf area above (community.rs)
+static const float EXTINCT_SUN = 0.5;
+static const float EXTINCT_SKY = 0.65;
 
 float hashf(uint s) { return float(s >> 8u) * (1.0 / 16777216.0); }
 float3 to_ecef(float3 l) { return F.basis_e.xyz * l.x + F.basis_n.xyz * l.y + F.basis_u.xyz * l.z; }
@@ -136,14 +152,13 @@ struct VOut
     float3 n : NORMAL;
     float3 rel : REL;
     float4 uva : UVA; // u, v, openness, height above the root
-    nointerpolation uint3 id : ID; // species, slot | random << 8, plant hash
+    nointerpolation uint4 id : ID; // species, slot | random << 8, plant hash, meadow word
+    float lai : LAI;  // meadows: leaf area above this point
     float2 motion : MOTION; // NDC, this frame to the last (vis.motion)
 };
 
-[shader("vertex")]
-VOut plant_vs(VIn i, uint inst : SV_VulkanInstanceID)
+VOut plant_vertex(VIn i, Plant p)
 {
-    Plant p = plants[list[inst]];
     float cy = cos(p.pose.x), sy = sin(p.pose.x);
     float3 q = i.pos * p.pos.w;
     q.xy = float2(cy * q.x - sy * q.y, sy * q.x + cy * q.y);
@@ -174,7 +189,25 @@ VOut plant_vs(VIn i, uint inst : SV_VulkanInstanceID)
     o.n = to_ecef(n);
     o.rel = rel;
     o.uva = float4(i.uv, i.nrm.w, z);
-    o.id = uint3(p.info.x, i.mat, p.info.z);
+    o.id = uint4(p.info.x, i.mat, p.info.z, p.info.w);
+    o.lai = 0.0;
+    return o;
+}
+
+[shader("vertex")]
+VOut plant_vs(VIn i, uint inst : SV_VulkanInstanceID) { return plant_vertex(i, plants[list[inst]]); }
+
+// A plant of a community: without its flowers when it is not in bloom, in the shade of its stand.
+[shader("vertex")]
+VOut herb_vs(VIn i, uint inst : SV_VulkanInstanceID)
+{
+    Plant p = plants[list[inst]];
+    VOut o = plant_vertex(i, p);
+    float4 stand = communities[p.info.w & 15u].stand;
+    o.lai = stand.x * (1.0 - saturate(o.uva.w / stand.y)) + GRASS_LAI * (1.0 - saturate(o.uva.w / GRASS_TOP));
+    uint slot = i.mat & 255u;
+    if ((p.info.w & 16u) == 0u && (slot == 1u || slot == 2u || slot == 4u))
+        o.pos = float4(0.0, 0.0, 0.0, 1.0); // the whole organ in one point
     return o;
 }
 
@@ -314,17 +347,15 @@ void pigment(Species S, uint form, uint slot, float2 uv, float r0, float hp, ino
         R *= 0.88 + 0.24 * fine;
 }
 
-// The bunchgrass the forbs stand in: leaf area above the soil, and its height (m).
-static const float GRASS_LAI = 0.4;
-static const float GRASS_TOP = 0.45;
-
-[shader("fragment")]
-PlantTargets plant_fs(VOut i)
+PlantTargets shade_plant(VOut i, bool herb)
 {
     Species S = species[i.id.x];
     uint slot = i.id.y & 255u;
     float r0 = float((i.id.y >> 8u) & 255u) / 255.0;
     float hp = hashf(i.id.z * 747796405u);
+    // the plants of one stand are alike in green, stands differ
+    if (herb && slot == 0u)
+        hp = 0.5 * hp + 0.5 * float((i.id.w >> 8u) & 255u) / 255.0;
     float3 R = S.rgbt[slot].rgb;
     float T = S.rgbt[slot].w;
     float bump = 0.0;
@@ -349,8 +380,20 @@ PlantTargets plant_fs(VOut i)
     // the stand's own leaves shade its lower part: Beer-Lambert over the leaf area above
     float lai = S.drift.x * S.green.z * (1.0 - saturate(i.uva.w / S.flower.w)) 
               + GRASS_LAI * (1.0 - saturate(i.uva.w / GRASS_TOP));
-    float in_sun = lerp(0.35, 1.0, smoothstep(0.25, 0.85, open)) * exp(-0.80 * lai / max(dot(up, L), 0.25));
-    open *= exp(-1.0 * lai);
+    float lit = exp(-0.80 * lai / max(dot(up, L), 0.25));
+    float dim = exp(-1.0 * lai);
+    if (herb)
+    {
+        // a leaf lies in a gap of the leaves above it or in their shadow: the mean over the leaves
+        // is Beer-Lambert's, the picture is flecks of sun
+        float p = exp(-EXTINCT_SUN * i.lai / max(dot(up, L), 0.25));
+        float r1 = frac(r0 * 7.31 + hashf(i.id.z * 2891336453u) * 5.0);
+        float edge = 0.5 * (vnoise(float2(i.uva.x * 1.6 + r0 * 57.0, i.uva.y * 3.0), 11u) - 0.5);
+        lit = smoothstep(r1 - 0.12, r1 + 0.12, p + edge);
+        dim = exp(-EXTINCT_SKY * i.lai);
+    }
+    float in_sun = lerp(0.35, 1.0, smoothstep(0.25, 0.85, open)) * lit;
+    open *= dim;
     float3 direct = (max(ndl, 0.0) * R + max(-ndl, 0.0) * Tc + 0.12 * Tc) * in_sun;
     float3 h = normalize(v + L);
     float nh = saturate(dot(n, h));
@@ -366,6 +409,11 @@ PlantTargets plant_fs(VOut i)
     o.surf = float4(1.0, sun_part(direct, sky), 0.0, 1.0);
     return o;
 }
+
+[shader("fragment")]
+PlantTargets plant_fs(VOut i) { return shade_plant(i, false); }
+[shader("fragment")]
+PlantTargets herb_fs(VOut i) { return shade_plant(i, true); }
 
 // ------------------------------------------------------------------ flowers.drift
 
@@ -529,5 +577,185 @@ Targets drift_fs(FsIn i)
     // ground cover, not blades: it joins the grass canopy (b its direct share, a its coverage).
     // As blade coverage the resolve lit crests with the sun on the mountain behind them.
     o.surf = float4(0.0, 0.0, share, a);
+    return o;
+}
+
+// ------------------------------------------------------------------ meadow communities, far form
+
+static const uint COMMUNITIES = 13u; // community.rs
+static const uint MEMBERS = 4u;
+static const uint ELEVATIONS = 4u;
+static const uint PHASES = 3u;
+static const uint ROWS = 10u;
+static const uint PATCH_SHIFT = 11u;
+static const float WARP = 2.4;
+
+// Shares of the communities around a point: the patch that owns it, mixed over about a metre with
+// the next one (community.rs `owner`), or the counted mean of its 35 m texel under wide footprints.
+// `tint` is the owner's random byte.
+void patch_mix(uint2 u, float2 sub, float foot, inout float w[16], float keep, out float tint)
+{
+    float2 warp = float2(fnoise(u, sub, 9u, 0x7731u), fnoise(u, sub, 9u, 0x7732u));
+    float2 x = float2(u & ((1u << PATCH_SHIFT) - 1u)) + sub + (warp - 127.5) * WARP;
+    uint2 c = u >> PATCH_SHIFT;
+    int2 origin = int2(uint2(F.window.zw + int2(F.cell0.xy)) >> PATCH_SHIFT);
+    float d1 = 1e20, d2 = 1e20;
+    uint t1 = 0u, t2 = 0u;
+    tint = 0.5;
+    for (int b = -1; b <= 1; b++)
+        for (int a = -1; a <= 1; a++)
+        {
+            uint2 cc = uint2(int2(c) + int2(a, b));
+            uint4 h = pcg4d(uint4(cc.x, cc.y, 0x7365u, 0x6564u));
+            float2 s = float2(h.xy & ((1u << PATCH_SHIFT) - 1u)) + float2(float(a), float(b)) * float(1u << PATCH_SHIFT) - x;
+            float d = length(s);
+            uint t = patches_tex.Load(int3(int2(cc) - origin, 0));
+            if (d < d1)
+            {
+                d2 = d1;
+                t2 = t1;
+                d1 = d;
+                t1 = t;
+                tint = float(h.z & 255u) / 255.0;
+            }
+            else if (d < d2)
+            {
+                d2 = d;
+                t2 = t;
+            }
+        }
+    // distance to the border is half the difference; plants reach 256 units (0.56 m) across it
+    float m = 0.5 + 0.5 * smoothstep(0.0, 256.0 + foot, 0.5 * (d2 - d1));
+    if (t1 > 0u) w[t1 - 1u] += m * keep;
+    if (t2 > 0u) w[t2 - 1u] += (1.0 - m) * keep;
+}
+
+[shader("fragment")]
+Targets meadow_fs(FsIn i)
+{
+    Targets o;
+    o.ldr = float4(0.0, 0.0, 0.0, 0.0);
+    o.surf = float4(0.0, 0.0, 0.0, 0.0);
+    int2 px = int2(i.pos.xy);
+    float depth = depth_tex.Load(int3(px, 0));
+    uint2 size;
+    depth_tex.GetDimensions(size.x, size.y);
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 wp = mul(F.inv_view_proj, float4(ndc, max(depth, 1e-30), 1.0));
+    float3 p = wp.xyz / wp.w;
+    float3 loc = to_local(p - F.anchor_rel.xyz);
+    float3 rl = to_local(p);
+    float d = length(p);
+    float reach = 1.0 - smoothstep(F.lod.z, F.lod.w, d);
+    float far = 1.0 - explicit_weight(length(rl.xy)); // tint where the plants fade out
+    if (depth <= 0.0 || reach <= 0.0 || trees_surface.Load(int3(px, 0)).a > 0.0)
+        return o;
+    float3 up = F.basis_u.xyz;
+    float4 tn = terrain_normal.Load(int3(px, 0));
+    float3 gn = tn.w > 0.5 ? normalize(tn.xyz * 2.0 - 1.0) : up;
+    reach *= smoothstep(0.62, 0.80, dot(gn, up));
+    float2 f = float2(dot(F.l2f.xy, loc.xy), dot(F.l2f.zw, loc.xy));
+    float2 uv = (f - float2(F.window.zw)) / float(1 << F.window.y) / float(F.window.x);
+    float2 e = saturate(min(uv, 1.0 - uv) * 24.0);
+    reach *= e.x * e.y;
+    if (reach <= 0.0)
+        return o;
+    float3 v = -p / d;
+    float sin_e = max(dot(v, gn), 0.03);
+    float2 fi = floor(f);
+    uint2 absu = F.cell0.xy + uint2(int2(fi));
+    float foot = max(d / F.anchor_rel.w * length(F.l2f.xy), 1.0) * min(1.0 / sqrt(sin_e), 3.0);
+
+    float there[16], w[16];
+    float keep = saturate((float(1u << PATCH_SHIFT) / foot - 1.0) / 2.0);
+    for (uint k = 0u; k < 4u; k++)
+    {
+        float4 mean = bloom_tex.SampleLevel(lin, float3(uv, float(4u + k)), 0.0) * (1.0 - keep);
+        float4 q = bloom_tex.SampleLevel(lin, float3(uv, float(8u + k)), 0.0);
+        w[k * 4u] = mean.x; w[k * 4u + 1u] = mean.y; w[k * 4u + 2u] = mean.z; w[k * 4u + 3u] = mean.w;
+        there[k * 4u] = q.x; there[k * 4u + 1u] = q.y; there[k * 4u + 2u] = q.z; there[k * 4u + 3u] = q.w;
+    }
+    float tint = 0.5;
+    if (keep > 0.0)
+    {
+        float own[16];
+        for (uint k = 0u; k < 16u; k++) own[k] = 0.0;
+        patch_mix(absu, f - fi, foot, own, keep, tint);
+        for (uint k = 0u; k < 16u; k++) w[k] += own[k] * there[k];
+        tint = lerp(0.5, tint, keep);
+    }
+    float4 bl[4];
+    for (uint k = 0u; k < 4u; k++)
+        bl[k] = bloom_tex.SampleLevel(lin, float3(uv, float(k)), 0.0);
+    // clumps and single plants, while a pixel can hold them; both keep the mean
+    float kc = saturate((512.0 / foot - 1.0) / 2.0), kp = saturate((192.0 / foot - 1.0) / 2.0);
+    float clump = lerp(1.0, 0.45 + 1.1 * fnoise(absu, f - fi, 9u, 0x636cu) / 255.0, kc);
+    float leafy = lerp(1.0, 0.55 + 0.90 * fnoise(absu, f - fi, 7u, 0x6c66u) / 255.0, kp) * clump;
+
+    // where the view and the sun stand in the table
+    float el = degrees(asin(min(sin_e, 1.0)));
+    float ex = el < 10.0 ? saturate((el - 3.0) / 7.0) : el < 28.0 ? 1.0 + (el - 10.0) / 18.0 : min(2.0 + (el - 28.0) / 52.0, 3.0);
+    float3 L = normalize(F.sun.xyz);
+    float2 vh = to_local(-v).xy, lh = to_local(L).xy;
+    float cosp = -dot(vh, lh) / max(length(vh) * length(lh), 1e-4);
+    float ph = acos(clamp(cosp, -1.0, 1.0)) / PI * float(PHASES - 1u);
+    uint e0 = min(uint(ex), ELEVATIONS - 2u), p0 = min(uint(ph), PHASES - 2u);
+    float fe = ex - float(e0), fp = ph - float(p0);
+
+    float3 gd = float3(0.0, 0.0, 0.0), gs = float3(0.0, 0.0, 0.0), fd = float3(0.0, 0.0, 0.0), fs = float3(0.0, 0.0, 0.0);
+    float vg = 0.0, vf = 0.0, lai = 0.0;
+    for (uint c = 0u; c < COMMUNITIES; c++)
+    {
+        if (w[c] > 0.004)
+        {
+            Community C = communities[c];
+            lai += w[c] * C.stand.x;
+            for (uint q = 0u; q < 4u; q++)
+            {
+                uint at = ((c * ELEVATIONS + e0 + (q & 1u)) * PHASES + p0 + (q >> 1u)) * ROWS;
+                float ww = w[c] * ((q & 1u) != 0u ? fe : 1.0 - fe) * ((q >> 1u) != 0u ? fp : 1.0 - fp);
+                float4 g = far_table[at];
+                gd += ww * g.rgb;
+                gs += ww * far_table[at + 1u].rgb;
+                vg += ww * g.w;
+                for (uint m = 0u; m < MEMBERS; m++)
+                {
+                    uint s = C.members[m];
+                    float b = bl[s >> 2u][s & 3u];
+                    if (b > 0.004)
+                    {
+                        float4 r = far_table[at + 2u + 2u * m];
+                        fd += ww * b * r.rgb;
+                        fs += ww * b * far_table[at + 3u + 2u * m].rgb;
+                        vf += ww * b * r.w;
+                    }
+                }
+            }
+        }
+    }
+    float speck = 1.0;
+    if (kp > 0.0)
+    {
+        float q = fnoise(absu, f - fi, 7u, 0x666cu) / 255.0;
+        speck = lerp(1.0, 5.55 * q * q * q, kp); // E[q^3] is 0.18 for this noise
+    }
+    float cover = max(vg, vf);
+    float share = saturate(vf / max(cover, 1e-5));
+    float3 hue = lerp(float3(0.78, 0.88, 1.04), float3(1.24, 1.12, 0.86), 0.25 + 0.5 * tint) / float3(1.01, 1.0, 0.95);
+    float back = max(1.0 - share * speck, 0.0);
+    float3 direct = gd * back * hue * leafy + fd * speck;
+    float3 sky = gs * back * hue * leafy + fs * speck;
+    // the ground and low grass under a leafy stand get less light, near and far
+    float shade = reach * (1.0 - exp(-0.7 * lai * clump));
+    if (max(cover * far, shade) < 0.001)
+        return o;
+    cover = clamp(cover, 1e-5, 1.0);
+    direct /= cover;
+    sky /= cover;
+    float3 all = F.sun_w.rgb * direct + F.sky_w.rgb * sky;
+    float a = cover * far * reach;
+    float both = 1.0 - (1.0 - a) * (1.0 - shade);
+    o.ldr = float4(all * a / max(both, 1e-6), both);
+    o.surf = float4(0.0, 0.0, sun_part(direct, sky), a);
     return o;
 }

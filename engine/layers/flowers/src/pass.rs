@@ -13,8 +13,9 @@ use stw_terrain::{Terrain, gpu::NORMAL};
 use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
-use crate::mesh::{LODS, VARIANTS, Vertex, build, projected};
-use crate::place::{EDGE, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
+use crate::community::{self, Bake, COMMUNITIES, PATCHES};
+use crate::mesh::{LODS, VARIANTS, Vertex, build_form, projected};
+use crate::place::{EDGE, MEADOW_LAYERS, build_meadow_window, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
 use crate::species::{SLOTS, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flowers.spv"));
@@ -73,6 +74,24 @@ struct SpeciesGpu {
     green: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct CommunityGpu {
+    members: [u32; 4],
+    /// Leaf area index, height (m).
+    stand: [f32; 4],
+}
+
+/// The meadow communities on the GPU (ADR 0195).
+struct MeadowGpu {
+    bake: Bake,
+    communities: wgpu::Buffer,
+    table: wgpu::Buffer,
+    /// Sine of the sun's elevation the table was made for.
+    mu: f32,
+    patches: wgpu::Texture,
+}
+
 /// Per-frame inputs from the app.
 #[derive(Clone, Copy, Debug)]
 pub struct FlowerFrame<'a> {
@@ -124,19 +143,20 @@ struct Shared {
     /// `trees_broadleaf.surface` exists: the tint stays off its pixels.
     trees: bool,
     no_trees: wgpu::Texture,
+    meadow: Option<MeadowGpu>,
 }
 
 pub struct Flowers {
     shared: Rc<RefCell<Shared>>,
 }
 
-fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
+fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<Arc<Window>>, old_doy: u32, meadow: bool) -> Built {
     let (face, i0, j0, doy) = key;
     let snap = |x: u64| (x as i64 >> WINDOW_SHIFT).div_euclid(WINDOW_SNAP) * WINDOW_SNAP - WINDOW as i64 / 2 + WINDOW_SNAP / 2;
     let want = (face, snap(i0), snap(j0));
     let (window, new_window) = match old.filter(|w| (w.face, w.ci, w.cj) == want && old_doy == doy) {
         Some(w) => (w, false),
-        None => (Arc::new(build_window(t, field, doy as f32, want)), true),
+        None => (Arc::new(if meadow { build_meadow_window } else { build_window }(t, field, doy as f32, want)), true),
     };
     let (off, plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
     assert!(plants.len() <= MAX_PLANTS);
@@ -150,12 +170,13 @@ impl Flowers {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Arc<CommunityField>, trees: bool) -> Self {
         let d = &gpu.device;
         let module = gpu.shader_module("stw-flowers", SPIRV);
+        let herbs = community::enabled();
         let (mut vtx, mut idx, mut ranges, mut table) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), Vec::new());
         for (k, s) in SPECIES.iter().enumerate() {
             let (mut flower, mut green) = ([0f32; 4], [0f32; 4]);
             for v in 0..VARIANTS {
                 for lod in 0..LODS {
-                    let m = build(k, v, lod);
+                    let m = build_form(k, v, lod, herbs);
                     ranges.push([m.idx.len() as u32, idx.len() as u32, vtx.len() as u32]);
                     if lod == LODS - 1 {
                         for (e, el) in [10f32, 35., 80.].iter().enumerate() {
@@ -181,7 +202,7 @@ impl Flowers {
         graph.import_buffer(ARGS, empty("flowers.args", ranges.len() as u64 * 20, U::STORAGE | U::INDIRECT | U::COPY_DST));
         let bloom = d.create_texture(&wgpu::TextureDescriptor {
             label: Some("flowers.bloom"),
-            size: wgpu::Extent3d { width: WINDOW, height: WINDOW, depth_or_array_layers: WINDOW_LAYERS as u32 },
+            size: wgpu::Extent3d { width: WINDOW, height: WINDOW, depth_or_array_layers: if herbs { MEADOW_LAYERS } else { WINDOW_LAYERS } as u32 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -189,6 +210,31 @@ impl Flowers {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
             texture_binding_view_dimension: None,
+        });
+        let meadow = herbs.then(|| {
+            let bake = Bake::new(LODS - 1, 16);
+            let table: Vec<CommunityGpu> = COMMUNITIES
+                .iter()
+                .zip(&bake.stand)
+                .map(|(c, s)| CommunityGpu { members: std::array::from_fn(|k| crate::species::index(c.members[k].0) as u32), stand: *s })
+                .collect();
+            MeadowGpu {
+                communities: init("flowers.communities", bytemuck::cast_slice(&table), U::STORAGE),
+                table: empty("flowers.far_table", (COMMUNITIES.len() * community::ELEVATIONS.len() * community::PHASES * community::ROWS * 16) as u64, U::STORAGE | U::COPY_DST),
+                mu: f32::NAN,
+                bake,
+                patches: d.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("flowers.patches"),
+                    size: wgpu::Extent3d { width: PATCHES, height: PATCHES, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::R8Uint,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                }),
+            }
         });
         // one empty texel: reads outside it are zero, "no tree"
         let no_trees = d.create_texture(&wgpu::TextureDescriptor {
@@ -221,6 +267,7 @@ impl Flowers {
             snowed_in: false,
             trees,
             no_trees,
+            meadow,
         }));
         graph.add_pass(Box::new(CullPass::new(gpu, &module, &shared)));
         graph.add_pass(Box::new(DriftPass::new(gpu, &module, &shared)));
@@ -251,7 +298,7 @@ impl Flowers {
         let snap = |x: u32| (x as u64 / SNAP) * SNAP + SNAP / 2;
         let want: Key = (k.face, snap(k.i), snap(k.j), f.day_of_year);
         if s.current.is_none() {
-            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), want, None, 0);
+            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), want, None, 0, s.meadow.is_some());
             s.apply(gpu, b);
         }
         let done = s.pending.as_ref().and_then(|(_, started, rx)| match s.deterministic {
@@ -273,12 +320,21 @@ impl Flowers {
         if cur.key != want && s.pending.is_none() {
             let (tx, rx) = mpsc::channel();
             let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), cur.window.clone(), cur.key.3);
+            let meadow = s.meadow.is_some();
             std::thread::spawn(move || {
-                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), want, Some(old), doy));
+                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), want, Some(old), doy, meadow));
             });
             s.pending = Some((want, s.frame, rx));
         }
         let cur = s.current.as_ref().unwrap();
+        // the far form is the near plants under today's sun
+        if let Some(m) = &mut s.meadow {
+            let mu = cur.off.basis.z_axis.dot(f.sun) as f32;
+            if !((mu - m.mu).abs() < 0.01) {
+                m.mu = mu;
+                gpu.queue.write_buffer(&m.table, 0, bytemuck::cast_slice(&m.bake.table(mu)));
+            }
+        }
         let (_, i0, j0, _) = cur.key;
         let basis = cur.off.basis;
         let r = cur.off.origin() - cam.pos;
@@ -301,7 +357,7 @@ impl Flowers {
             // STW_FLOWERS_FAR=1: the far tint right up to the camera, to compare it with the plants
             // (tools/handoff.sh)
             lod: if std::env::var_os("STW_FLOWERS_FAR").is_some() { [0.0, 0.01, FAR_M[0], FAR_M[1]] } else { [R0_M, R1_M, FAR_M[0], FAR_M[1]] },
-            wind: [0.0; 4],
+            wind: [s.meadow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
             wind_field: f.wind_field,
         };
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
@@ -318,6 +374,14 @@ impl Shared {
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(WINDOW * 4), rows_per_image: Some(WINDOW) },
                 self.bloom.size(),
             );
+            if let (Some(m), Some(w)) = (&self.meadow, &b.window.meadow) {
+                gpu.queue.write_texture(
+                    m.patches.as_image_copy(),
+                    &w.patches,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PATCHES), rows_per_image: Some(PATCHES) },
+                    m.patches.size(),
+                );
+            }
         }
         if self.current.is_none() {
             eprintln!("stw: flowers: {} plants near the camera on day {}", b.plants.len(), b.key.3);
@@ -410,7 +474,7 @@ impl DriftPass {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("drift_fs"), compilation_options: Default::default(), targets: &targets(true) }),
+            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some(if shared.borrow().meadow.is_some() { "meadow_fs" } else { "drift_fs" }), compilation_options: Default::default(), targets: &targets(true) }),
             multiview_mask: None,
             cache: None,
         });
@@ -433,19 +497,20 @@ impl Pass for DriftPass {
             let depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
             let bloom = s.bloom.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
             let none = s.no_trees.create_view(&Default::default());
-            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(PASS_DRIFT),
-                layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[
+            let patches = s.meadow.as_ref().map(|m| m.patches.create_view(&Default::default()));
+            let mut entries = vec![
                     buf(0, &s.frame_buf),
-                    buf(1, &s.species),
                     tv(5, &depth),
                     tv(6, &bloom),
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&s.sampler) },
                     tv(8, r.view(NORMAL)),
                     tv(9, if s.trees { r.view(TREES) } else { &none }),
-                ],
-            });
+            ];
+            match (&s.meadow, &patches) {
+                (Some(m), Some(p)) => entries.extend([buf(10, &m.communities), buf(11, &m.table), tv(12, p)]),
+                _ => entries.push(buf(1, &s.species)),
+            }
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRIFT), layout: &self.pipeline.get_bind_group_layout(0), entries: &entries });
             self.bind = Some((ctx.generation, bg));
         }
         let mut e = ctx.raster();
@@ -471,7 +536,7 @@ impl DrawPass {
             layout: None,
             vertex: wgpu::VertexState {
                 module: m,
-                entry_point: Some("plant_vs"),
+                entry_point: Some(if shared.borrow().meadow.is_some() { "herb_vs" } else { "plant_vs" }),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })],
             },
@@ -484,7 +549,7 @@ impl DrawPass {
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("plant_fs"), compilation_options: Default::default(), targets: &[ldr, surf, motion] }),
+            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some(if shared.borrow().meadow.is_some() { "herb_fs" } else { "plant_fs" }), compilation_options: Default::default(), targets: &[ldr, surf, motion] }),
             multiview_mask: None,
             cache: None,
         });
@@ -509,11 +574,9 @@ impl Pass for DrawPass {
         }
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let d = &ctx.gpu.device;
-            let bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(PASS_DRAW),
-                layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[buf(0, &s.frame_buf), buf(1, &s.species), buf(2, &s.plants)],
-            });
+            let mut entries = vec![buf(0, &s.frame_buf), buf(1, &s.species), buf(2, &s.plants)];
+            entries.extend(s.meadow.as_ref().map(|m| buf(10, &m.communities)));
+            let bg = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &self.pipeline.get_bind_group_layout(0), entries: &entries });
             let layout = self.pipeline.get_bind_group_layout(1);
             let lists = (0..s.ranges.len())
                 .map(|m| {

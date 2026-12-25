@@ -10,6 +10,8 @@ use stw_procgen_core::pcg4d;
 
 use crate::species::{ACCENT, CENTRE, Form, LEAF, PETAL, SPECIES, STEM, Species};
 
+mod herbs;
+
 pub const VARIANTS: usize = 3;
 pub const LODS: usize = 4;
 
@@ -307,23 +309,32 @@ fn lerp3(p: [Vec3; 3], v: f32) -> Vec3 {
 /// The plant. Coarser levels are sized so their flower and leaf areas seen from 35 degrees
 /// match the finest level's: a hillside keeps its colour through every hand-off (rule 4).
 pub fn build(species: usize, variant: usize, lod: usize) -> Mesh {
+    build_form(species, variant, lod, false)
+}
+
+/// `herbs`: the leafy forms of `mesh/herbs.rs` where a species has one (community.rs).
+pub fn build_form(species: usize, variant: usize, lod: usize, herbs: bool) -> Mesh {
     let mut gain = [1.0; 2];
     if lod > 0 {
         let el = 35f32.to_radians();
-        let want = projected(&build_with(species, variant, 0, [1.0; 2]), el);
+        let want = projected(&build_with(species, variant, 0, [1.0; 2], herbs), el);
         for _ in 0..8 {
-            let have = projected(&build_with(species, variant, lod, gain), el);
+            let have = projected(&build_with(species, variant, lod, gain, herbs), el);
             gain[0] = (gain[0] * (want[0] / have[0].max(1e-7)).sqrt()).clamp(0.3, 4.0);
             gain[1] = (gain[1] * (want[1] / have[1].max(1e-7)).powf(0.8)).clamp(0.3, 10.0);
         }
     }
-    build_with(species, variant, lod, gain)
+    build_with(species, variant, lod, gain, herbs)
 }
 
-fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2]) -> Mesh {
+fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2], herbs: bool) -> Mesh {
     let s = &SPECIES[species];
     let mut b = B { m: Mesh::default(), r: Rng([species as u32, variant as u32, 0x666c_6f77], Cell::new(0)), lod, gain };
+    if (herbs || s.form == Form::Spike) && herbs::build(&mut b, s, variant) {
+        return b.m;
+    }
     match s.form {
+        Form::Spike => unreachable!("{} has a form in herbs.rs", s.code),
         Form::Composite => composite(&mut b, s, variant),
         Form::Lupine => raceme(&mut b, s),
         Form::Penstemon => raceme(&mut b, s),
