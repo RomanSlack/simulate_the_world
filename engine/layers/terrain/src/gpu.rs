@@ -359,7 +359,7 @@ impl TerrainGpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         }));
-        graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
+        graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING));
         graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt | wgpu::TextureUsages::TEXTURE_BINDING));
         for id in [LAND, DRAIN_PX] {
             graph.import_texture(id, tex(id.name(), GBUF_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING));

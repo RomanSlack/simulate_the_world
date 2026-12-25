@@ -753,6 +753,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 mat_n = float3(0.0, 0.0, 0.0);
     float3 mat_ratio;
     bool mat_on = materials_detail(px, mat_n, mat_ratio);
+    // what stands over the ground keeps the painted detail, not the steppe's plants
+    float mat_stand = mat_on ? saturate(mat_normal.Load(int3(px, 0)).w - 1.0) : 0.0;
+    float3 mat_over = mat_on ? lerp(mat_ratio, float3(1.0, 1.0, 1.0), mat_stand) : float3(1.0, 1.0, 1.0);
     bool mineral = rp.sun.w > .5 && mat_on;
     float rough = mineral ? mat_albedo.Load(int3(px, 0)).w : 1.0;
     float3 spec = 0.0;
@@ -956,6 +959,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // normal without meaning and the ground beside every stem went black.
             float3 gsky = gb.r > 0.0 ? float3(root_access) : skf;
             float3 g = lerp(slope_sky(ns, up) * gsky / max(k, 1e-6), v, sun_share(gs));
+            // Beyond the blades the standing steppe (materials) carries the canopy's plants. The
+            // canopy's sun and sky parts already hold its own shade, so each is scaled alone.
+            if (mat_stand > 0.0)
+            {
+                float turn = max(dot(mat_n, rp.sun.xyz), 0.0) / max(dot(ns, rp.sun.xyz), 0.1);
+                g = lerp(g, mat_ratio * lerp(slope_sky(mat_n, up) * skf / max(k, 1e-6), v * turn, sun_share(gs)), mat_stand);
+            }
             f = lerp(f, g, grass_cov);
         }
     }
@@ -997,7 +1007,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
         if (shrubCover > 0.)
         {
-            float3 shrub = sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out;
+            float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
             outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
         }
     }
@@ -1009,7 +1019,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (st.a > 0.0 && !on_rock1)
             // ADR 0025: the stand reads geology.rock itself, so st.a is its share of the non-rock
             // part; the rock part (below) is e of the pixel however dense the stand.
-            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, st.a * (1. - saturate(gb.r)));
+            outc = lerp(outc, st.rgb * mat_over * stand_k, st.a * (1. - saturate(gb.r)));
     }
     if (rock_m > 0.0 || on_rock1) // geology-0001: the rock part of the pixel
     {
@@ -1042,7 +1052,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
             // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * mat_over * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
