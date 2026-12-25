@@ -18,11 +18,12 @@ use std::sync::mpsc;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
+use rayon::prelude::*;
 use glam::{DMat3, DMat4, DVec3, DVec4};
 use stw_ecology::CommunityField;
 use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, skyline::{GroundMin, Skyline}, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
@@ -245,11 +246,39 @@ struct Placed {
     enu: DMat3,
     /// ENU base position, scale, yaw (cos, sin), seed, archetype.
     trees: Vec<PlacedTree>,
+    /// Lowest ground around the anchor, for [`Skyline`].
+    ground: Option<GroundMin>,
+}
+
+/// Cell of the ground heights that hide trees (m), and how far past the trees they reach: the
+/// camera stands up to about 430 m from the anchor.
+const GROUND_CELL_M: f64 = 12.0;
+const GROUND_SPARE_M: f64 = 600.0;
+
+/// Ground heights within `radius` of the anchor, in its ENU axes (`STW_SKYLINE=0`: none).
+fn ground_min(lat: f64, lon: f64, radius: f64, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Option<GroundMin> {
+    if std::env::var("STW_SKYLINE").as_deref() == Ok("0") {
+        return None;
+    }
+    let anchor = stw_planet_shape::geodetic_to_ecef(lat, lon, 0.0);
+    let enu = stw_planet_shape::ellipsoid::enu_basis(normal_from_geodetic(lat, lon));
+    let half = ((radius + GROUND_SPARE_M) / GROUND_CELL_M).ceil() * GROUND_CELL_M;
+    let n = GroundMin::side(half, GROUND_CELL_M) + 1;
+    let z: Vec<f32> = (0..n * n)
+        .into_par_iter()
+        .map(|k| {
+            let [e, no] = GroundMin::at(half, GROUND_CELL_M, k);
+            let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(anchor + enu * DVec3::new(e, no, 0.0));
+            let h = ground(la.to_degrees(), lo.to_degrees());
+            (stw_planet_shape::geodetic_to_ecef(la, lo, h) - anchor).dot(enu.z_axis) as f32
+        })
+        .collect();
+    Some(GroundMin::new(half, GROUND_CELL_M, &z))
 }
 
 /// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
 /// `ext_base` in `lib`.
-fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype]) -> Placed {
+fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype], ground: Option<GroundMin>) -> Placed {
     let anchor = stw_planet_shape::geodetic_to_ecef(lat, lon, 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon));
     let et = enu.transpose();
@@ -266,7 +295,7 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let scale = t.height_m / lib[arch as usize].height_m;
         (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
     });
-    Placed { anchor, enu, trees: own.chain(extra).collect() }
+    Placed { anchor, enu, trees: own.chain(extra).collect(), ground }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -305,6 +334,8 @@ struct State {
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
     placed: Option<Placed>,
+    /// What the ground hides, and the eye and pixel angle it was made for.
+    sky: Option<((DVec3, f64), Skyline)>,
     /// The placed set changed since the far shadow last took it.
     replaced: bool,
     far: Option<FarShadow>,
@@ -395,7 +426,7 @@ pub struct TreesBroadleaf {
 }
 
 /// Anchor (radians), own trees, extra trees.
-type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>);
+type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>, Option<GroundMin>);
 
 /// What the last frame drew (for the HUD and the stats file).
 #[derive(Clone, Copy, Debug, Default)]
@@ -686,7 +717,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, sky: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -772,12 +803,13 @@ impl TreesBroadleaf {
             Some(rx) if st.deterministic => (st.frame >= st.pending_frame + APPLY_AFTER_FRAMES).then(|| rx.recv().expect("placement thread")),
             Some(rx) => rx.try_recv().ok(),
         };
-        if let Some((lat, lon, trees, ext)) = ready {
+        if let Some((lat, lon, trees, ext, ground)) = ready {
             if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
                 f(lat.to_degrees(), lon.to_degrees(), r.min(if st.pending_full { RADIUS_M } else { FIRST_RADIUS_M }), &ext);
             }
             st.placed_count = trees.len() + ext.len();
-            st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib));
+            st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib, ground));
+            st.sky = None;
             st.replaced = true;
             st.pending = None;
             st.placed_cell = st.pending_cell;
@@ -816,15 +848,16 @@ impl TreesBroadleaf {
                     eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
                     trees.extend(w);
                 }
-                (lat.to_radians(), lon.to_radians(), trees, ext)
+                let low = ground_min(lat.to_radians(), lon.to_radians(), radius, &g);
+                (lat.to_radians(), lon.to_radians(), trees, ext, low)
             };
             if first {
-                let (la, lo, trees, ext) = run();
+                let (la, lo, trees, ext, low) = run();
                 if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
                     f(la.to_degrees(), lo.to_degrees(), r.min(FIRST_RADIUS_M), &ext);
                 }
                 st.placed_count = trees.len() + ext.len();
-                st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
+                st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib, low));
                 st.replaced = true;
                 st.placed_cell = cell;
                 st.full = false;
@@ -847,6 +880,11 @@ impl TreesBroadleaf {
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let planes: Vec<DVec4> = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].iter().map(|pl| *pl / pl.truncate().length()).collect();
         let cam = p.enu.transpose() * (f.camera_ecef - p.anchor);
+        // Trees wholly behind the ground: made anew when the eye moves, whatever way it looks.
+        if let Some(g) = &p.ground && st.sky.as_ref().is_none_or(|s| s.0 != (cam, f.px_angle)) {
+            st.sky = Some(((cam, f.px_angle), Skyline::new(g, cam, 3.0 * f.px_angle)));
+        }
+        let sky = st.sky.as_ref().map(|s| &s.1);
         let n_arch = st.lib.len();
         if let Some(far) = &mut st.far {
             if st.replaced {
@@ -903,7 +941,9 @@ impl TreesBroadleaf {
                 1.0
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
-            let visible = in_view(ecef, r);
+            // Near stems stay: they are the ground contacts of the grass.
+            let hidden = || rel.length_squared() > 70.0 * 70.0 && sky.is_some_and(|s| s.hides(rel, r, 1.05 * h));
+            let visible = in_view(ecef, r) && !hidden();
             if !visible && !in_shadow(ecef, r) {
                 continue;
             }
