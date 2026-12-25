@@ -19,7 +19,6 @@ pub mod field;
 pub mod gpu;
 pub mod metrics;
 pub mod noise;
-pub mod orography;
 pub mod pass;
 pub mod shadow;
 pub mod sky;
