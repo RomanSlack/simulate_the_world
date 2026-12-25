@@ -3,9 +3,10 @@
 // Every reader of the thicket pattern asks the same question of a point: how far inside a thicket is it?
 //   where brush grows: the cell's cover and the terrain shift (zt) with the 32 and 64 m octaves of the
 //                      patch noise, as before;
-//   where it ends:     clones of a 12 m lattice (cuts of about 110 m2, the measured mean) (additive weights, shrubs-b2's ADR 0167). Each has its own
-//                      vigour hash. A clone whose vigour the place supports pushes its border outward, one
-//                      it does not support draws back; neighbours that both live close without a gap.
+//   where it ends:     clones of a 12 m lattice with additive weights, after shrubs-b2 (ADR 0167): cuts of
+//                      about 100 m2, clones measured 110. Each has its own vigour hash. A clone the place
+//                      supports pushes its border outward, one it does not support draws back;
+//                      neighbours that both live close without a gap.
 // The value is continuous in the point and in zt, needs no camera, and carries its own far form: borders
 // soften with the footprint and clones under a pixel leave their expected share (ADR 0010).
 

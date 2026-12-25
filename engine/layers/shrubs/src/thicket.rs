@@ -1,5 +1,5 @@
 //! CPU twin of `shaders/thicket.slang`: one field for where brush ends, near and far
-//! (docs/research/ri    let c = lp.p.map(|v| v.div_euclid(CELL));als-brush-2026-12-25.md).
+//! (docs/research/rivals-brush-2026-12-25.md).
 
 use crate::GNOISE3_RMS;
 use crate::near::{noise_cdf, phi_inv};
@@ -40,7 +40,7 @@ pub fn field(lp: &LatticePoint3, oct: &[(u32, f32, OctaveSeed3)], seed: [u32; 3]
     let hold = noise_cdf(z);
     let lam = CELL as f32 / 256.0;
     let far = ((2.0 * lam / foot.max(1e-6) - 1.0) * 0.5).clamp(0.0, 1.0);
-    let c = lp.p.map(|v| v >> SHIFT);
+    let c = lp.p.map(|v| v.div_euclid(CELL));
     let q: [f32; 3] = std::array::from_fn(|i| ((lp.p[i] - c[i] * CELL) as f32 + lp.sub[i]) / 256.0);
     let u = |x: u32| (x >> 8) as f32 / 16_777_216.0;
     let reach = REACH * EDGE_M;
