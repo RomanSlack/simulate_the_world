@@ -481,3 +481,13 @@ L40S 1080p runs 309 and 310 began at 880 m. Water GPU p99 increased from 0.103 t
 - naga rejects a Slang function that returns from inside an unrolled loop once it is inlined several times ("can't be introduced, it's already in scope"). Use flags.
 - The zero-fetch NaN was already fixed by `set_budget`. `slope_variance_is_finite_from_zero_fetch_up` now sweeps wind, fetch and depth.
 - Known gaps: no trees in the off-screen mirror, terrain reflects without snow in winter, one mirror for all lakes in view, bottom stones have no shaded sides.
+
+### 2026-12-24, land in rough water (swarm water-snow)
+
+Far water used three fixed facet rays and lifted any ray below the horizon to 0.57 degrees, so a third
+of the light always hit whatever stood on the horizon: a low island became a tall box.
+`land_share` replaces them: the share of facets that see land below the skyline, weighted by visible
+area, Fresnel and slope, within 0.01 of the integral (test `land_share_matches_the_facet_integral`).
+The skyline comes from the off-screen mirror by bisection. The mirrored land's snow share now comes
+from the snow field around the camera instead of a fit to the screen.
+- 2026-12-25, swarm one-light (ADR 0145). Diffuse light takes the terrain-cut sky (`light.sky_vis`, binding 18) and the land's own sun table. No visible change at Lake Blanche. The mirrored mountains are still lit without the cloud's shadow.

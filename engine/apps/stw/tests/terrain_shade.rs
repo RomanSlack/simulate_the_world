@@ -4,7 +4,7 @@ use stw_render_core::GpuContext;
 use wgpu::util::DeviceExt;
 
 const MAIN: &str = r#"
-#include "terrain_shade.slang"
+#include "one_light.slang"
 struct Case { float4 n; float4 sun; float4 sky; float4 dir; };
 [[vk::binding(0, 0)]] StructuredBuffer<Case> cases;
 [[vk::binding(1, 0)]] RWStructuredBuffer<float4> result;
@@ -26,7 +26,7 @@ fn run(gpu: &GpuContext, cases: &[[[f32; 4]; 4]]) -> Vec<[f32; 4]> {
     std::fs::write(&src, MAIN).unwrap();
     let ok = std::process::Command::new(slangc)
         .arg(&src)
-        .args(["-target", "spirv", "-fvk-use-entrypoint-name", "-I", concat!(env!("CARGO_MANIFEST_DIR"), "/shaders"), "-o"])
+        .args(["-target", "spirv", "-fvk-use-entrypoint-name", "-I", concat!(env!("CARGO_MANIFEST_DIR"), "/../../layers/lighting-gi/shaders"), "-o"])
         .arg(&spv)
         .status()
         .unwrap()

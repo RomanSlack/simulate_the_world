@@ -328,6 +328,13 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     return o;
 }
 
+// Sky light at the pixel, less what the terrain hides (one_light.slang).
+float3 sky_here(int2 px, float3 rel, float3 up)
+{
+    float3 open = sky_irradiance(up) * pf.sky_ratio.rgb;
+    return open * sky_on_level(sky_vis.Load(int3(px, 0)), water_sun(rel), open, true);
+}
+
 [shader("fragment")]
 float4 fs_fall(FallOut i) : SV_Target0
 {
@@ -383,7 +390,7 @@ float4 fs_fall(FallOut i) : SV_Target0
         wet *= i.sheet.y * i.flow.z;
         float grazing = 1. - saturate(abs(dot(grad, normalize(rel))) / max(1e-9, length(grad)));
         float spec = (.006 + .032 * pow(grazing, 4.)) * saturate(.75 + .48 * band.x);
-        float3 sky = sky_irradiance(i.up.xyz) * pf.sky_ratio.rgb;
+        float3 sky = sky_here(px, i.rel, i.up.xyz);
         return float4(sky * (spec * wet * pf.cam.w / 3.14159265), .57 * wet);
     }
     if (i.pos.z <= depth)
@@ -418,7 +425,8 @@ float4 fs_fall(FallOut i) : SV_Target0
         }
         local = lerp(local, sum * .2, spread);
     }
-    float vis = pf.sun.w > .5 ? lerp(exposed, local, contact) : 1.;
+    // Free of the cliff only the cloud and the terrain still shade it (sky_vis.y).
+    float vis = pf.sun.w > .5 ? lerp(exposed * sky_vis.Load(int3(px, 0)).y, local, contact) : 1.;
     if (i.spray != 0.0)
     {
         float r2 = dot(i.sheet, i.sheet);
@@ -434,7 +442,7 @@ float4 fs_fall(FallOut i) : SV_Target0
         }
         weight *= min(1.4, i.share);
         if (weight < .0001) discard;
-        float3 light = (sky_irradiance(up) * pf.sky_ratio.rgb) + sun_radiance(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
+        float3 light = sky_here(px, i.rel, up) + water_sun(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
         float3 rad = float3(0.43, 0.48, 0.50) * light / 3.14159265;
         return float4(rad * pf.cam.w * weight, weight);
     }
@@ -496,8 +504,8 @@ float4 fs_fall(FallOut i) : SV_Target0
     float3 along = (i.dir.xyz * vx - up * vz) / speed;
     float3 m = normalize(base - side * (0.46 * thread.z + 0.33 * beads.z + 0.18 * lip.z)
         - along * (0.27 * burst.y + 0.35 * beads.y));
-    float3 sun = sun_radiance(i.rel) * vis;
-    float3 sky = (sky_irradiance(up) * pf.sky_ratio.rgb);
+    float3 sun = water_sun(i.rel) * vis;
+    float3 sky = sky_here(px, i.rel, up);
     float aer = saturate(0.24 + 0.61 * dispersed + 0.36 * impact + 0.24 * material);
     float3 diffuse = sky * (0.58 + 0.32 * dot(up, m))
         + sun * (0.20 * saturate(dot(up, pf.sun.xyz)) + 0.72 * saturate(dot(m, pf.sun.xyz)));

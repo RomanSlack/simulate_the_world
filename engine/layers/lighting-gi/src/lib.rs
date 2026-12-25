@@ -18,6 +18,7 @@
 pub mod atomics;
 pub mod horizon;
 pub mod horizon_gpu;
+pub mod local;
 pub mod samples;
 pub mod sun;
 pub mod sun_scenes;
@@ -39,9 +40,11 @@ pub mod spirv {
     pub const SUN_CASCADE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sun_cascade.spv"));
     /// `vs_full`, `fs_sun`: per-pixel sun visibility (lighting-gi-0004).
     pub const SUN_VIS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sun_vis.spv"));
+    /// `vs_full`, `fs_gather`, `fs_apply`: near-field sky visibility and bounce (ADR 0115).
+    pub const LOCAL_LIGHT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/local_light.spv"));
     /// Every compiled module, for the float-atomic guard.
     pub const ALL: &[(&str, &[u8])] =
-        &[("test_probe", TEST_PROBE), ("horizon", HORIZON), ("sun_cascade", SUN_CASCADE), ("sun_vis", SUN_VIS)];
+        &[("test_probe", TEST_PROBE), ("horizon", HORIZON), ("sun_cascade", SUN_CASCADE), ("sun_vis", SUN_VIS), ("local_light", LOCAL_LIGHT)];
 }
 
 /// Contract resource names (spec "Outputs"). Formats are part of the contract.
@@ -52,7 +55,10 @@ pub mod resources {
     pub const LIGHT_KEY: ResourceId = ResourceId::Shared("light.key");
     /// `R16Float`: visibility of the key body's disc, two-sided. Per frame.
     pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
-    /// `Rgba8Unorm`: xy bent normal (octahedral), z sky visibility, w specular cone (cos half angle).
+    /// `Rgba8Unorm`, read with `shaders/one_light.slang`: x cosine-weighted sky a level receiver
+    /// sees over the terrain (plants, water), y sun reaching the ground around the pixel (cloud
+    /// and terrain shadow), z the same as x for the pixel's own normal (ground), w mean sun
+    /// cosine of the terrain that hides the sky.
     pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
     /// `R16Float`: metres; occluders larger than this are this layer's, smaller the material's.
     pub const LIGHT_RESOLVED_SCALE: ResourceId = ResourceId::Transient("light.resolved_scale");
@@ -348,6 +354,11 @@ impl Lighting {
         s.pool_gen += 1;
     }
 
+    /// The setting sun's share by height, for the next `write_sun` (time-slider-0006).
+    pub fn set_sunset(&self, sunset: sun::Sunset) {
+        self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut().sunset = sunset;
+    }
+
     /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).
     pub fn reset_sun_cache(&self) {
         if let Some(s) = &self.sun
@@ -463,9 +474,8 @@ const SUN_TARGETS: &[ColorTarget] = &[
     ColorTarget { id: LIGHT_SUN_VIS, clear: clear(1.0, 0.0, 0.0, 0.0) },
     ColorTarget { id: LIGHT_RESOLVED_SCALE, clear: clear(0.0, 0.0, 0.0, 0.0) },
 ];
-// Bent normal (0.5, 0.5) is the octahedral centre (unused while visibility is 1),
-// visibility 1, cone cos 0 (open hemisphere).
-const SKY_TARGETS: &[ColorTarget] = &[ColorTarget { id: LIGHT_SKY_VIS, clear: clear(0.5, 0.5, 1.0, 0.0) }];
+// Open sky for a level receiver and for the pixel's own normal, no occluders.
+const SKY_TARGETS: &[ColorTarget] = &[ColorTarget { id: LIGHT_SKY_VIS, clear: clear(1.0, 0.5, 1.0, 0.0) }];
 const REFLECT_TARGETS: &[ColorTarget] = &[ColorTarget { id: LIGHT_REFLECTION, clear: clear(0.0, 0.0, 0.0, 0.0) }];
 
 /// The pass declarations. Frame order follows from them (ADR 0011):

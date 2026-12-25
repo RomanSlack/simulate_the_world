@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const SLANG_VERSION: &str = "2026.23.1"; // pinned in ADR 0001
-const INCLUDES: &[&str] = &["lighting.slang", "lighting_samples.slang"];
+const INCLUDES: &[&str] = &["lighting.slang", "lighting_samples.slang", "foliage_light.slang", "one_light.slang"];
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());

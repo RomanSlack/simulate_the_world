@@ -120,7 +120,7 @@ GPU resources:
 |---|---|---|---|
 | `light.key` | uniform | key body (Sun or Moon), camera-relative direction, angular radius, secondary body direction and irradiance | `lighting.sun` |
 | `light.sun_vis` | `R16Float` | visibility of the key body's disc from the pixel's surface point: min(contact, cascade, horizon) x cloud transmittance. Two-sided (no n.l) | `lighting.sun` |
-| `light.sky_vis` | `Rgba8Unorm` | xy: bent normal (octahedral), z: cosine-weighted sky visibility, w: specular occlusion cone (cos of half angle) | `lighting.sky` |
+| `light.sky_vis` | `Rgba8Unorm` | x: sky a level receiver sees over the terrain (no normal enters it: for plants, foam and water; 1 without a horizon page), y: sun reaching the ground around the pixel (cloud and terrain shadow), z: cosine-weighted sky visibility for the pixel's normal, w: mean sun cosine of the terrain that hides the sky, times cloud, for bounce. Read it through `shaders/one_light.slang` (ADR 0145) | `lighting.sun` |
 | `light.resolved_scale` | `R16Float` | metres: occluders larger than this are shadowed by this layer; smaller ones belong to the material's statistical term (Decision 4) | `lighting.sun` |
 | `light.env` | cube 6 x 64^2 `Rgba16Float`, 7 mips | GGX-prefiltered sky and cloud radiance at the camera | `lighting.env` |
 | `light.reflection` | `Rgba16Float`, water pixels only | radiance reflected by water: screen-space reflection of the opaque frame, falling back to the horizon panorama, then `light.env` | `lighting.reflect` |
@@ -284,6 +284,39 @@ Code: `src/sun.rs` (key body, cascade planner, passes), `shaders/sun_cascade.sla
 4. Consumers multiply direct sun radiance by `light.sun_vis` (R16Float, 0..1, already includes the cloud term) and read `light.resolved_scale` for statistical sub-scale shadowing.
 5. Cascades (trees, rocks, any mesh caster) need casters in render-core's cluster pools and `cull.candidates`; then set `cascades: Some(CascadeDesc::default())` and `caster_count` to the candidate count. That is a render-core / terrain-0009 request, not something this layer can do.
 
+## Local light (ADR 0115)
+
+Three parts tie plants, stones and ground together at the scale of a tuft:
+
+1. **`lighting.local`** (`src/local.rs`, `shaders/local_light.slang`), after the surface resolve. Per pixel 2 slices x 2 sides x 6 depth samples mark a 32-bit visibility mask (thin blades let light pass behind them), and the lit colour of each newly covered sector is one bounce. A 4 x 4 depth-aware mean follows, then the factor multiplies the ambient share of `color.hdr`. Reach 0.12 of the distance, 0.25 to 6 m, at most 160 px.
+2. **Contact rays** in `lighting.sun`: up to 240 px or 3 m, one step per 5 px, at most 48 steps. One ray per pixel over the sun's disc, so the penumbra widens with distance. A receiver lit from behind (a leaf with the sun on its far side) ignores hits near its own plane. In `lighting.local` a plant pixel ignores samples near its own leaf's plane too (a leaf is lit from both sides).
+3. **`foliage_light.slang`** (include only): `foliage_sun(h, mu)`, `foliage_sky(h)` and `foliage_gain(omega, soil, h)`, the mean light at height h of a stand and the light scattered more than once. Fitted to `examples/canopy-ref.rs`.
+
+**Contracts it relies on.** `grass.surface.b` = (1 - r) x the canopy's sun share; `light.sky_vis.y` = cloud transmittance, already multiplied into `w`; `color.hdr.a` between the resolve and `lighting.local` = ambient share of luminance, + 2 on plants (`lighting.local` sets it back to 1).
+
+**Against Monte Carlo** (`tests/local_gpu.rs`, one run, RTX PRO 4500, 32 frames averaged, 24 steps instead of the live 6, 1,024 rays per point):
+
+| Scene | Pass, mean rgb | Truth, mean rgb | Mean abs error |
+|---|---|---|---|
+| Gully, 45 degree walls, one lit red | 0.844 0.810 0.788 | 0.815 0.773 0.745 | 0.038 |
+| Ground within 1.2 m of a lit ball | 0.892 0.830 0.789 | 0.919 0.858 0.817 | 0.028 |
+
+The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 before leaves ignored their own plane).
+
+**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. Part 1 is off by default until thin blades stop casting as walls (owner foreground 1.6 times too dark); `STW_LOCAL_LIGHT=1` turns it on.
+
+**Cost.** Indicative only: p50 over 150 frames at 1920x1080 on an RTX 4090 shared with other jobs, not the reference machine and not an exclusive run.
+
+| View | `lighting.sun` before | after | `lighting.local` (new) |
+|---|---|---|---|
+| owner | 0.313 ms | 0.447 | 0.415 |
+| mid | 0.325 | 0.511 | 0.590 |
+| low | 0.398 | 0.517 | 0.393 |
+| air | 0.629 | 0.630 | 0.365 |
+| ground (pitch -35, close) | none | 0.566 | 0.906 |
+
+**Known gaps.** The deepest tuft shade is about a fifth too heavy and low sun straw a little too orange (blind critic, 2026-12-24). Conifers, shrubs and snow use the terrain normal's light split in `ambient_share`. The older per-layer shade (duff, `root_sky`, the near sky march) was not A/B tested against this pass. Shimmer in motion was not checked.
+
 ## Spike S11 (the riskiest choice)
 
 [tasks/spikes/s11-sun-visibility-rt-vs-raster.md](../../tasks/spikes/s11-sun-visibility-rt-vs-raster.md): sun visibility from 1 km down to a grass blade on live-generated, wind-animated cluster geometry, **ray query vs two raster cascades plus contact shadows**, within 0.80 ms p99 including acceleration-structure maintenance at 447 m/s. It decides the upgrade path of Decision 1, and with it whether DDGI-style probes could ever share the same acceleration structures.
@@ -375,3 +408,12 @@ gave 372. Combining arrival blending and separate outgoing visibility
 gave five in 96, with local shadows enabled. See ADR 0059 and the
 ridge replay under layers/weather/front. This covers the first four
 seconds from a single observer. Reset and long flight tests remain.
+
+### 2026-12-24. Local light (swarm lane gi, ADR 0115)
+
+See "Local light". Same-pod before and after (RTX 4090, base f1fabe8b, lane f468bd66), blind critic: `mid` new clearly, `owner` new modestly, `low` tie. The first version blackened broad leaves (0.13 to 0.31 of their former light). The contact ray was suspected first and was innocent; the plant branch of `lighting.local` let a leaf hide its own sky. Attempts in `experiments.jsonl`.
+
+### 2026-12-24, sunset by height (time-slider-0006, ADR 0108, swarm night)
+
+`light.sun_vis`, `light.sky_vis.y` and `.w` carry the visible share of the setting sun at the pixel's height (`Lighting::set_sunset`, 16 heights). It is 1 while the sun is above 0.5 deg. `body_view` gives the shadow maps the body that lights the frame: between sun -0.83 and -6 deg they used the Moon while the Sun was the light.
+- 2026-12-25: one-light (swarm one-light, ADR 0145 Proposed). `shaders/one_light.slang` holds the light all surfaces at a point share; `light.sky_vis.x` is the sky a level receiver sees over the terrain. Plants and water in gorges no longer take the open sky (canyon creek view: 83% of pixels changed by over 8 codes, foam no longer glows). Measured and small: water's sun colour, plants' sun by height, and contact shadow times tree map (0.3% of pixels at most, so the product stays). Numbers in `experiments.jsonl`.
