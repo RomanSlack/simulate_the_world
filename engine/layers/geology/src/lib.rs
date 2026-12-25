@@ -292,6 +292,20 @@ impl RockField {
         (code > 0).then(|| (code - 1) as f32 / 254.0)
     }
 
+    /// Rock share (bilinear between level-18 cell centres, bedrock only) and lithology of the cell
+    /// at finest-lattice point (i, j): what loose rock is made of and how much of it shows.
+    pub fn share_at(&self, face: u8, i: u64, j: u64) -> (f64, u8) {
+        let cell = |ci: i64, cj: i64| {
+            let c = if ci < 0 || cj < 0 { None } else { self.word(18, face as u32, ci as u32, cj as u32) };
+            c.map(decode).filter(|c| c.lith >= 2).map_or((0.0, 0), |c| (c.f as f64, c.lith))
+        };
+        let (x, y) = (i as f64 / 16384.0 - 0.5, j as f64 / 16384.0 - 0.5);
+        let (tx, ty) = (x - x.floor(), y - y.floor());
+        let (a, b) = (x.floor() as i64, y.floor() as i64);
+        let f = (cell(a, b).0 * (1.0 - tx) + cell(a + 1, b).0 * tx) * (1.0 - ty) + (cell(a, b + 1).0 * (1.0 - tx) + cell(a + 1, b + 1).0 * tx) * ty;
+        (f, cell((i >> 14) as i64, (j >> 14) as i64).1)
+    }
+
     /// GPU tables: per level 0..=32 (face, pi0, pj0, npi, npj, slot_base) and the slots.
     pub fn gpu_tables(&self) -> (Vec<u32>, Vec<u32>) {
         let mut t = vec![0u32; (MAX_LEVEL + 1) * 6];
