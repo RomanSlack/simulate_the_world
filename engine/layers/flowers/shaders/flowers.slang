@@ -102,9 +102,10 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     float4 c = mul(F.view_proj, float4(rel, 1.0));
     float d = length(rel);
     float px = 0.5 * F.anchor_rel.w / max(d, 0.05); // height of a half-metre plant
-    // margin of one plant radius around the frustum
-    float mx = c.w * 1.02 + 1.6;
-    if (c.w < -0.6 || abs(c.x) > mx || abs(c.y) > mx + 1.0)
+    // a sphere around the plant against the frustum, in clip units at this field of view
+    float r = 1.2 * p.pos.w;
+    float2 mx = c.w * 1.02 + r * (1.0 + float2(length(F.view_proj[0].xyz), length(F.view_proj[1].xyz)));
+    if (c.w < -r || abs(c.x) > mx.x || abs(c.y) > mx.y)
         return;
     float j = 0.86 + 0.28 * hashf(p.info.z * 2654435769u);
     uint lod = px * j > 280.0 ? 0u : px * j > 95.0 ? 1u : px * j > 36.0 ? 2u : 3u;
