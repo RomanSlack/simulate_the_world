@@ -257,9 +257,9 @@ test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
 
-### 2026-12-25, hour-1000, the aerosol phase function of our own air (proposed, not merged)
+### 2026-12-25, hour-1000, the aerosol phase function of our own air (proposed: branch swarm/hour-1000, not merged)
 
-`natural_present_slc_clean_summer()` (version 6) takes the phase function measured at NEON_ONAQ on clean summer days
+On that branch `natural_present_slc_clean_summer()` (version 6) takes the phase function measured at NEON_ONAQ on clean summer days
 (`src/phase_onaq.rs`, made by `tools/valley/onaq_phase.py --rust`) instead of OPAC's; `set_aod550` keeps it. OPAC stays in
 `natural_present_slc()`, the libRadtran comparison. Reason: raw AERONET rings around the sun (`tests/measured_ring.rs`): red sky
 light was 0.49 of the measured value 2.4 deg from the sun and 1.30 at 24 deg; it is now within 1.11 everywhere, blue within 1.07.
