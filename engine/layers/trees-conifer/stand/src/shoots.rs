@@ -123,7 +123,7 @@ struct Habit {
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: [0.35, 0.35], live_m: 2.0, between: 3, rise: 0.8, tuft: 9.0 },
+        0 => Habit { sag: 0.45, lift: 0.55, spacing: 0.052, hang: [0.35, 0.35], live_m: 2.0, between: 3, rise: 0.8, tuft: 9.0 },
         1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: [0.0, 0.0], live_m: 1.9, between: 0, rise: 0.8, tuft: 9.0 },
         2 => Habit { sag: 0.25, lift: 0.40, spacing: 0.043, hang: [0.05, 0.05], live_m: 1.7, between: 3, rise: 0.8, tuft: 9.0 },
         3 => Habit { sag: 0.55, lift: 1.25, spacing: 0.043, hang: [0.30, 0.90], live_m: 1.8, between: 3, rise: 1.6, tuft: 9.0 },
@@ -151,7 +151,7 @@ fn cones(species: u8) -> Option<Cones> {
         3 => Cones { len: [0.030, 0.064], r: 0.012, above: 0.82, up: false },
         LIMBER_PINE => Cones { len: [0.09, 0.13], r: 0.022, above: 0.72, up: false },
         s if s >= SNAG_KIND => return None,
-        _ => Cones { len: [0.05, 0.075], r: 0.012, above: 0.72, up: false },
+        _ => Cones { len: [0.04, 0.07], r: 0.012, above: 0.72, up: false },
     })
 }
 
@@ -464,7 +464,8 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         // Vigour of the year: some whorls reach out, others stay short.
         let year = rng.range(0.84, 1.08);
         for k in 0..n + hb.between {
-            if rng.f() < miss.max(1.0 - (z / base).powi(2)) {
+            let below = 1.0 - (z / base).powi(2);
+            if rng.f() < if species == 0 { below } else { miss.max(below) } {
                 continue;
             }
             let between = k >= n;
@@ -473,7 +474,13 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             if zb > top_z - 0.12 {
                 continue;
             }
-            let a = ang + rng.range(-0.24, 0.22);
+            // Douglas fir loses its boughs in patches, about 0.9 m high and a fifth of the way round
+            // (docs/research/species/douglas-fir.md).
+            let patch = [variant ^ (h * 16.0) as u32, (zb.max(0.0) / 0.9) as u32, (az.rem_euclid(TAU) * 5.0 / TAU) as u32, 0x484f_4c45];
+            if species == 0 && Rng::new(patch).f() < miss {
+                continue;
+            }
+            let a = ang + if species == 0 { rng.range(-0.39, 0.39) } else { rng.range(-0.24, 0.22) };
             let r_stem = stem_r(zb);
             let len = (radius_at(((zb - base) / (h - base)).max(0.0)) * year * rng.range(0.78, 1.08) * if between { 0.72 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
@@ -778,7 +785,7 @@ fn specs() -> Vec<SpecU> {
         cone: v(cone, round),
     };
     vec![
-        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
+        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.022, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
         s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.052, 0.0025, 850.0, 1.10, 0.80, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
         s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.017, 0.025, 0.000], 0.018, 0.0014, 2020.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
         s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.022, 0.031, 0.001], 0.024, 0.0013, 2160.0, 0.80, 0.40, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),

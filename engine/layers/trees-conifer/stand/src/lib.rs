@@ -46,6 +46,18 @@ pub mod near;
 pub mod pass;
 pub mod shoots;
 
+/// The species agents' forms (docs/research/species/): their own tests run here, and `forms_match`
+/// holds the engine's entries to them.
+#[cfg(test)]
+#[allow(dead_code, clippy::all)]
+#[path = "../../src/forms"]
+mod forms {
+    pub mod douglas_fir;
+    pub mod engelmann_spruce;
+    pub mod subalpine_fir;
+    pub mod white_fir;
+}
+
 pub use pass::{FOREST_SURFACE, PASS_NAME, Stand, StandFrameInput};
 
 use glam::Vec3;

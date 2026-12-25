@@ -222,8 +222,8 @@ pub const SPECIES: [Species; 10] = [
         crown_lai: 4.2,
         leaf: LeafShape::Leaflet,
         leaf_len: 0.15,
-        leaf_refl: [0.059, 0.091, 0.019],
-        leaf_trans: [0.105, 0.133, 0.015],
+        leaf_refl: [0.060, 0.090, 0.020],
+        leaf_trans: [0.103, 0.134, 0.015],
         leaf_under: [0.120, 0.160, 0.095],
         blade_m: 0.085,
         blade_w: 0.60,
@@ -404,7 +404,7 @@ pub const SPECIES: [Species; 10] = [
         name: "water birch",
         symbol: "BEOC2",
         height_m: (3.0, 8.5),
-        crown_w_over_h: 0.62,
+        crown_w_over_h: 0.9,
         crown_base: 0.18,
         crown_top_exp: 2.0,
         fork: 0.22,
@@ -496,5 +496,36 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
         Some(OAK)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The engine's entries carry the measured numbers of the species' forms
+    /// (docs/research/species/). Blade sizes are left out: narrowleaf cottonwood and peachleaf
+    /// willow keep larger blades than measured, which costs fewer leaves.
+    #[test]
+    fn forms_match() {
+        use crate::forms::*;
+        macro_rules! same {
+            ($k:expr, $f:expr) => {
+                let (e, f) = (&SPECIES[$k as usize], &$f);
+                assert_eq!(e.symbol, f.symbol);
+                assert_eq!((e.height_m, e.stems), (f.height_m, f.stems), "{}", e.name);
+                assert_eq!([e.crown_w_over_h, e.crown_base, e.dbh_over_h], [f.crown_w_over_h, f.crown_base, f.dbh_over_h], "{}", e.name);
+                assert_eq!([e.leaf_refl, e.leaf_trans, e.leaf_under, e.bark], [f.leaf_refl, f.leaf_trans, f.leaf_under, f.bark], "{}", e.name);
+            };
+        }
+        same!(FREMONT_COTTONWOOD, fremont_cottonwood::ENTRY);
+        same!(NARROWLEAF_COTTONWOOD, narrowleaf_cottonwood::ENTRY);
+        same!(BOX_ELDER, box_elder::ENTRY);
+        same!(PEACHLEAF_WILLOW, peachleaf_willow::ENTRY);
+        same!(BIGTOOTH_MAPLE, bigtooth_maple::BIGTOOTH_MAPLE);
+        same!(WATER_BIRCH, birch_alder::WATER_BIRCH);
+        for e in [1000, 1300, 1430, 1600, 2000, 2400] {
+            assert_eq!(crate::place::narrowleaf_per_mille(e), narrowleaf_cottonwood::narrowleaf_per_mille(e), "{e} m");
+        }
     }
 }

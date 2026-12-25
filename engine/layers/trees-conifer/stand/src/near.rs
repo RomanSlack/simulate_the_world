@@ -109,17 +109,17 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         base: [0.42, 0.20, 0.08, 0.03],
         whorl_m: 0.45,
         per_whorl: (4, 6),
-        angle_top: 35.0,
-        angle_base: -12.0,
+        angle_top: 42.0,
+        angle_base: 2.0,
         droop: 0.10,
         upturn: 0.5,
         pendent: 0.25,
-        missing: (0.22, 0.06),
+        missing: (0.46, 0.06),
         stubs: 0.35,
         dbh_over_h: 0.018,
         stems: (1, 1),
         card_m: 0.60,
-        needle_m: 0.025,
+        needle_m: 0.022,
         bark: [0.15, 0.11, 0.08],
         furrow: 0.9,
         tint: [1.0, 1.0, 1.0],
@@ -814,6 +814,27 @@ mod tests {
     use super::*;
     use crate::CROWN_CELL_M;
     use stw_procgen_core::noise::pcg3d;
+
+    /// The engine's conifers carry the measured numbers of the species' forms
+    /// (docs/research/species/). Spruce keeps its older width until a blind pair decides.
+    #[test]
+    fn forms_match() {
+        use crate::forms::*;
+        macro_rules! same {
+            ($k:expr, $f:expr) => {
+                let (e, f) = (&CONIFERS[$k], &$f);
+                assert_eq!(e.symbol, f.symbol);
+                assert_eq!((e.profile, e.base, e.whorl_m, e.per_whorl), (f.profile, f.base, f.whorl_m, f.per_whorl), "{}", e.name);
+                assert_eq!((e.angle_top, e.angle_base, e.missing, e.needle_m), (f.angle_top, f.angle_base, f.missing, f.needle_m), "{}", e.name);
+                assert!((e.dbh_over_h - f.dbh_over_h).abs() < 0.0005, "{}", e.name);
+                assert!(e.symbol == "PIEN" || e.width == f.width, "{}", e.name);
+            };
+        }
+        same!(0, douglas_fir::KIND);
+        same!(1, white_fir::KIND);
+        same!(2, subalpine_fir::KIND);
+        same!(3, engelmann_spruce::KIND);
+    }
 
     #[test]
     fn crown_cell_comes_back_from_the_base() {
