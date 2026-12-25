@@ -25,7 +25,7 @@ fn differ(f: &RockField) -> Option<[f64; 2]> {
 }
 
 #[test]
-#[ignore = "bug: since f2f8d8fe the shader votes, the tree map (engine.rs rock_at) and share_at still read the square cell: use RockField::class_at there"]
+#[ignore = "bug, small: since f2f8d8fe the shader votes, engine.rs rock_at and share_at read the square cell; of 400,000 points 0.29 % differ in rest class, 0.22 % in lithology (01:17)"]
 fn trees_and_stones_stand_on_the_rock_that_is_drawn() {
     let Ok(f) = RockField::open(&RockField::default_dir()) else {
         eprintln!("skipped: no rock field");
