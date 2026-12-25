@@ -101,6 +101,7 @@ struct Clump
 [[vk::binding(7, 0)]] StructuredBuffer<Species> species;
 [[vk::binding(8, 0)]] StructuredBuffer<Profile> profiles;
 [[vk::binding(9, 0)]] StructuredBuffer<Clump> clumps_ro;
+[[vk::binding(17, 0)]] StructuredBuffer<uint> clump_order; // far to near within a bucket (order.slang)
 [[vk::binding(10, 0)]] Texture2D<float> depth_tex;
 // grass.emergent (ADR 0038 amendment 1): EMERGENT_N^2 cells of EMERGENT_CELL_M in anchor-local
 // (east, north) metres, centred on the anchor; per cell the tallest emergent tuft packed as
@@ -671,14 +672,28 @@ void emergent_clear_cs(uint3 tid : SV_DispatchThreadID)
         emergent[tid.x] = 0u;
 }
 
-// Clamp instance counts to the capacity (after placement).
+// Clamp instance counts to the capacity (after placement) and write the indexed draws:
+// DrawIndexedIndirectArgs per bucket behind the counters. The index buffer (src/lib.rs
+// blade_indices) shares the 2 vertices per level of a blade between its segments.
 [shader("compute")]
 [numthreads(4, 1, 1)]
 void clamp_cs(uint3 tid : SV_DispatchThreadID)
 {
     uint b = tid.x;
     if (b < BUCKETS)
-        args[b * 4u + 1u] = min(args[b * 4u + 1u], CAPACITY);
+    {
+        uint n = min(args[b * 4u + 1u], CAPACITY);
+        args[b * 4u + 1u] = n;
+        uint first = 0u;
+        for (uint k = 0u; k < b; k++)
+            first += BUCKET_BLADES[k] * BUCKET_SEGS[k] * 6u;
+        uint a = BUCKETS * 4u + b * 5u;
+        args[a + 0u] = args[b * 4u];
+        args[a + 1u] = n;
+        args[a + 2u] = first;
+        args[a + 3u] = 0u;
+        args[a + 4u] = 0u;
+    }
 }
 
 // ------------------------------------------------------------------ grass.draw
@@ -868,15 +883,15 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
 {
     BladeOut o;
     uint segs = BUCKET_SEGS[bucket];
-    uint per_blade = segs * 6u;
+    // indexed strip (src/lib.rs blade_indices): 2 vertices per level, segs + 1 levels per blade
+    uint per_blade = 2u * (segs + 1u);
     uint blade = vid / per_blade;
     uint rest = vid - blade * per_blade;
-    uint seg = rest / 6u;
-    uint corner = rest - seg * 6u;
-    // triangles (0,1,2) (2,1,3) of the segment quad: (side, level)
-    uint2 cs = corner == 0u ? uint2(0u, 0u) : corner == 1u ? uint2(1u, 0u) : corner == 2u ? uint2(0u, 1u) : corner == 3u ? uint2(0u, 1u) : corner == 4u ? uint2(1u, 0u) : uint2(1u, 1u);
+    uint level = rest >> 1u;
+    uint seg = min(level, segs - 1u);
+    uint2 cs = uint2(rest & 1u, level - seg); // (side, level within the segment)
 
-    Clump c = clumps_ro[bucket * CAPACITY + inst];
+    Clump c = clumps_ro[bucket * CAPACITY + clump_order[bucket * CAPACITY + inst]];
     uint sp = c.info.x & 0xffu;
     uint nl = (c.info.x >> 8u) & 0xffu;
     uint nc = (c.info.x >> 16u) & 0xffu;
@@ -1855,6 +1870,8 @@ float4 canopy_main(FsIn i, out float share)
     float3 rel_l = loc - fr.cam_local.xyz;
     float d = length(rel_l);
     float dh = length(rel_l.xy);
+    if (d >= 8500.0) // fully faded below: same output, none of the work (ADR 0111)
+        return float4(0.0, 0.0, 0.0, 0.0);
 
     // ecology shares: near window if inside, else far window (bilinear, continuous)
     float montane = 0.;
@@ -1918,6 +1935,8 @@ float4 canopy_main(FsIn i, out float share)
             wet = nw * saturate(-div * 15.0);
         }
     }
+    if (nw <= 0.0) // outside the normal window the canopy's alpha is 0 (last line)
+        return float4(0.0, 0.0, 0.0, 0.0);
     float3 vdir = normalize(p);
     float3 v = -vdir;
     float mu_v = max(dot(v, gn), 0.02);    // cos view zenith over the local ground
@@ -2056,7 +2075,9 @@ float4 canopy_main(FsIn i, out float share)
             // 8 azimuths the front/back switch drew straight seams on the ground (100 m view).
             float wsum = 0.0;
             float3 ms = float3(0.0);
-            for (uint k = 0u; k < 16u; k++)
+            // no residual clumps here (inside the blades' full range): the mean leaf is unused
+            uint azimuths = cq > 0.0 ? 16u : 0u;
+            for (uint k = 0u; k < azimuths; k++)
             {
                 float phi = (float(k) + 0.5) * (2.0 * PI / 16.0);
                 float3 dir = ea * cos(phi) + no * sin(phi);
