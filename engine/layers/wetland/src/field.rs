@@ -63,7 +63,10 @@ impl Wet {
     pub fn cover(&self) -> f32 {
         let cut = self.cut();
         // Turf grows to the lip of a cut bank and comes down a bar.
-        let bare = if self.sd > 0.0 { 1.0 - smooth(0.3 + 0.62 * cut, 0.8 + 0.3 * cut, self.sd / self.width()) } else { 0.0 };
+        // The lip wanders by a metre (face_lump in the shader): no grass where it may be cut away.
+        let run = self.width();
+        let at = |bar: f32, lip: f32| bar * run + (run + lip - bar * run) * cut;
+        let bare = if self.sd > 0.0 { 1.0 - smooth(at(0.3, 0.2), at(0.8, 1.2), self.sd) } else { 0.0 };
         self.marsh.max(self.meadow).max(bare)
     }
 
@@ -400,7 +403,7 @@ fn evaluate(e: f64, n: f64, segs: &[&Seg], discs: &[&Disc], near_h: f64, ground:
         }
     }
     // A loop ends where the ground climbs out of the flood plain.
-    still += 12.0 * (ground - still_h - 1.4).max(0.0);
+    still += 12.0 * (ground - still_h - 1.8).max(0.0);
     still_h = still_h.min(ground - 0.25);
     // Backswamp basins: rare up the valley, half of the ground by the lake.
     let north = step(9_000.0, 24_000.0, n);
