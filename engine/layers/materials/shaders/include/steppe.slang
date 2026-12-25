@@ -562,7 +562,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     // behind, a traced canopy (scout-farfield) 0.5 ahead, 0.6 beside and 0.8 behind.
     float3 vh = v - up * dot(v, up), lh = l - up * dot(l, up);
     float turned = 1.0 - 0.25 * dot(vh, vh) - 0.25 * dot(vh, lh);
-    o.ratio = lerp(soil * 0.8, straw * 0.98, ft) * turned;
+    // Bare soil has no such side: only the grass on it shades it.
+    o.ratio = lerp(soil * (1.0 - 0.15 * grs), straw * (0.98 * turned), ft);
     o.n = normalize(lerp(n0, toward, 0.6 * ft));
     o.plant = ft;
     o.solid = hs.hit * ws;
