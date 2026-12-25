@@ -13,6 +13,14 @@ fn ctx() -> GpuContext {
     }
 }
 
+fn skip() -> bool {
+    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
+    if skip {
+        eprintln!("skipped: STW_SKIP_GPU=1");
+    }
+    skip
+}
+
 fn run(entry: &str, group: u32, pts: &[[f32; 4]]) -> Vec<[f32; 4]> {
     let gpu = ctx();
     let module = gpu.shader_module("rockface_check", stw_geology::ROCKFACE_CHECK_SPIRV);
@@ -65,6 +73,9 @@ fn points() -> Vec<[f32; 4]> {
 /// A quarter of the way to the edge along `dir` brings the edge nearer by about that much.
 #[test]
 fn edge_direction_points_at_the_edge() {
+    if skip() {
+        return;
+    }
     let res = run("rockface_check_main", 64, &points());
     let nearer = res.iter().filter(|r| r[1] < r[0]).count();
     eprintln!("edge nearer after a step along dir: {nearer} of {}", res.len());
@@ -75,6 +86,9 @@ fn edge_direction_points_at_the_edge() {
 /// 5 cm to 30 m a pixel, and shows no contrast that finer pixels average out (ADR 0010).
 #[test]
 fn far_view_is_the_mean_of_the_near_view() {
+    if skip() {
+        return;
+    }
     let stat = |v: &[[f32; 4]], k: usize| {
         let m = v.iter().map(|r| r[k] as f64).sum::<f64>() / v.len() as f64;
         (m, (v.iter().map(|r| (r[k] as f64 - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt())

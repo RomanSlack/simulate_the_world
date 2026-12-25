@@ -214,14 +214,14 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float down = l == 0u || l == 5u ? smoothstep(0.35, 0.8, 1.0 - abs(dot(c.dir, x.fall))) : 1.0;
     open *= 0.10 + 0.90 * down;
     // where a joint runs nearly along the surface its trace is ragged and has no width
-    float cuts = great ? smoothstep(0.25, 0.60, c.square) : smoothstep(0.10, 0.30, c.square);
+    float cuts = great ? smoothstep(0.32, 0.68, c.square) : smoothstep(0.10, 0.30, c.square);
     open *= cuts;
     // a few of them are gullies, most are hairlines
     if (l == 0u || l == 5u) { float g = frac(u.z * 17.3); open *= 0.25 + 3.4 * g * g; }
     // it pinches and swells along its length
     open *= l == 0u || l == 5u ? 0.55 + 0.45 * saturate(0.5 + 1.5 * x.n2 + 1.1 * x.n05)
         : saturate(0.62 + (l == 1u ? 1.5 * x.n2 + 1.1 * x.n05 : 2.2 * x.n05));
-    float wc = L.open * open;
+    float wc = min(L.open * open, 0.10 * S); // where a wide joint grazes the surface it opened a black hole
     float cov = saturate((0.5 * (wc + fp) - c.d) / fp) * min(1.0, wc / fp);
     if (great)
     {
@@ -234,7 +234,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     }
     float ao = min(open, 1.0) * exp(-c.d / (0.05 * S + 0.5 * fp)) * 0.30;
     st_.edge_wet = max(st_.edge_wet, w * min(open, 1.0) * exp(-c.d / (0.12 * S)));
-    st_.tone *= lerp(RF_JOINT_TONE, (1.0 - 0.86 * cov) * (1.0 - ao) , w);
+    st_.tone *= lerp(RF_JOINT_TONE, (1.0 - 0.78 * cov) * (1.0 - ao) , w);
     // the step to the next block: its shadow on this one, and the rounded or riser edge
     float dh = c.dh * L.step * (0.15 + 0.85 * down);
     float run = dot(c.dir, x.st);
