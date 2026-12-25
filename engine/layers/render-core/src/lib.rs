@@ -8,6 +8,7 @@
 //!   reference rasterizer the bench checks it against.
 //! - [`cull`]: GPU frustum and two-pass Hi-Z occlusion culling in front of the
 //!   visibility buffer.
+//! - [`counters`]: work per pass (shader invocations, draws, bytes), on with `STW_COUNTERS`.
 //! - [`taau`]: `render.taau`, temporal anti-aliasing with camera-motion reprojection.
 //!
 //! Spec and contract: `layers/render-core/README.md`.
@@ -16,6 +17,7 @@ mod context;
 mod graph;
 mod timer;
 
+pub mod counters;
 pub mod cull;
 pub mod ladder;
 pub mod scene;

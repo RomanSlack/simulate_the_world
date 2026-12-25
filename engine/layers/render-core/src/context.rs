@@ -57,7 +57,7 @@ pub struct GpuContext {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
-    pub queue: wgpu::Queue,
+    pub queue: crate::counters::Queue,
     pub adapter_info: wgpu::AdapterInfo,
     /// Features actually enabled on `device`.
     pub features: wgpu::Features,
@@ -118,7 +118,10 @@ impl GpuContext {
         if !missing.is_empty() {
             return Err(format!("adapter {:?} lacks required features {missing:?}", adapter.get_info().name));
         }
-        let features = desc.required | (desc.optional & have);
+        let mut features = desc.required | (desc.optional & have);
+        if crate::counters::env_path().is_some() {
+            features |= have & wgpu::Features::PIPELINE_STATISTICS_QUERY;
+        }
         let limits = adapter.limits();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("stw-render-core"),
@@ -133,6 +136,7 @@ impl GpuContext {
             sink.lock().unwrap().push(format!("{e}"));
         }));
         let adapter_info = adapter.get_info();
+        let queue = crate::counters::Queue(queue);
         Ok(Self { instance, adapter, device, queue, adapter_info, features, limits, errors })
     }
 

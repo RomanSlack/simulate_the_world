@@ -231,6 +231,11 @@ impl GpuTimer {
         }
     }
 
+    /// Delivered timings that nobody has taken yet.
+    pub(crate) fn ready(&self) -> impl Iterator<Item = &FrameTimings> {
+        self.ready.iter()
+    }
+
     /// Takes all delivered timings, oldest first.
     pub fn drain(&mut self) -> impl Iterator<Item = FrameTimings> + '_ {
         self.ready.drain(..)

@@ -20,6 +20,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::time::Instant;
 
+use crate::counters::{self, Counters};
 use crate::timer::{FrameTimings, GpuTimer};
 use crate::GpuContext;
 
@@ -212,7 +213,7 @@ impl Resources {
 enum Enc<'a, 'e> {
     Compute(&'a mut wgpu::ComputePass<'e>),
     Raster(&'a mut wgpu::RenderPass<'e>),
-    Copy(&'a mut wgpu::CommandEncoder),
+    Copy(counters::Encoder<'a>),
 }
 
 /// Handed to [`Pass::record`]: resources plus the open pass.
@@ -244,7 +245,7 @@ impl<'a, 'e> PassContext<'a, 'e> {
         }
     }
     /// The command encoder, for copies and clears. Panics if this is not a copy pass.
-    pub fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+    pub fn encoder(&mut self) -> &mut counters::Encoder<'a> {
         match &mut self.enc {
             Enc::Copy(e) => e,
             _ => panic!("encoder() called in a non-copy pass"),
@@ -343,6 +344,7 @@ pub struct FrameGraph {
     res: Resources,
     generation: u64,
     timer: GpuTimer,
+    counters: Option<Counters>,
     in_flight: VecDeque<wgpu::SubmissionIndex>,
     frame_index: u64,
     last_start: Option<Instant>,
@@ -374,6 +376,7 @@ impl FrameGraph {
             res: Resources::default(),
             generation: 0,
             timer: GpuTimer::new(gpu, TIMER_SLOTS, max_passes),
+            counters: counters::env_path().map(|p| Counters::new(gpu, Some(p))),
             in_flight: VecDeque::new(),
             frame_index: 0,
             last_start: None,
@@ -435,7 +438,22 @@ impl FrameGraph {
     /// Timings delivered since the last call, oldest first.
     pub fn drain_timings(&mut self) -> Vec<FrameTimings> {
         self.timer.collect();
-        self.timer.drain().collect()
+        let t: Vec<FrameTimings> = self.timer.drain().collect();
+        if let Some(c) = &mut self.counters {
+            c.times(&t);
+        }
+        t
+    }
+
+    /// Counts the work of every pass from the next frame on, as `STW_COUNTERS` does, without
+    /// writing a file. The device needs `PIPELINE_STATISTICS_QUERY` for the shader counts.
+    pub fn enable_counters(&mut self, gpu: &GpuContext) {
+        self.counters.get_or_insert_with(|| Counters::new(gpu, None));
+    }
+
+    /// The counter table of the last frames (see [`counters`]); call after `finish`.
+    pub fn counters(&mut self) -> Option<serde_json::Value> {
+        self.counters.as_mut().map(Counters::table)
     }
 
     /// Frames whose GPU timings were dropped (all timer slots in flight).
@@ -547,7 +565,11 @@ impl FrameGraph {
         let mut report = FrameReport { frame_index: self.frame_index, ..Default::default() };
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("stw.frame") });
         self.timer.begin_frame(&mut encoder);
-        let Self { entries, order, res, timer, generation, pass_timestamps, guard, timing, groups, .. } = self;
+        if let Some(c) = &mut self.counters {
+            c.begin_frame();
+        }
+        let timing = if self.counters.is_some() { TimingMode::PerPass } else { self.timing };
+        let Self { entries, order, res, timer, generation, pass_timestamps, guard, groups, .. } = self;
         // Timed spans: label of each pass's span, and whether it opens or closes one.
         let label = |i: usize| match timing {
             TimingMode::PerPass => entries[i].desc.name,
@@ -571,6 +593,7 @@ impl FrameGraph {
                 })
             });
             let w = |k: u32| (k != u32::MAX).then_some(k);
+            counters::begin_pass(desc.name);
             let (dispatches, draws) = match desc.kind {
                 PassKind::Compute => {
                     let tw = q.filter(|_| opens || closes).map(|q| wgpu::ComputePassTimestampWrites {
@@ -580,6 +603,7 @@ impl FrameGraph {
                     });
                     let mut pass = encoder
                         .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(desc.name), timestamp_writes: tw });
+                    let query = counters::begin_query(|s, k| pass.begin_pipeline_statistics_query(s, k));
                     let mut ctx = PassContext {
                         gpu,
                         frame_index: report.frame_index,
@@ -591,7 +615,11 @@ impl FrameGraph {
                     };
                     res.looked_up.borrow_mut().clear();
                     entry.pass.record(&mut ctx);
-                    (ctx.dispatches, ctx.draws)
+                    let counts = (ctx.dispatches, ctx.draws);
+                    if query {
+                        pass.end_pipeline_statistics_query();
+                    }
+                    counts
                 }
                 PassKind::Raster(targets) => {
                     let colors: Vec<Option<wgpu::RenderPassColorAttachment>> = targets
@@ -630,6 +658,13 @@ impl FrameGraph {
                         occlusion_query_set: None,
                         multiview_mask: None,
                     });
+                    for c in targets.color {
+                        counters::attachment(res.view(c.id), c.clear.is_none());
+                    }
+                    if let Some(d) = targets.depth {
+                        counters::attachment(res.view(d.id), d.clear.is_none());
+                    }
+                    let query = counters::begin_query(|s, k| pass.begin_pipeline_statistics_query(s, k));
                     let mut ctx = PassContext {
                         gpu,
                         frame_index: report.frame_index,
@@ -641,7 +676,11 @@ impl FrameGraph {
                     };
                     res.looked_up.borrow_mut().clear();
                     entry.pass.record(&mut ctx);
-                    (ctx.dispatches, ctx.draws)
+                    let counts = (ctx.dispatches, ctx.draws);
+                    if query {
+                        pass.end_pipeline_statistics_query();
+                    }
+                    counts
                 }
                 PassKind::Copy => {
                     if let Some(k) = q.and_then(|q| w(q.begin)) {
@@ -652,7 +691,7 @@ impl FrameGraph {
                         frame_index: report.frame_index,
                         generation: *generation,
                         resources: res,
-                        enc: Enc::Copy(&mut encoder),
+                        enc: Enc::Copy(counters::Encoder(&mut encoder)),
                         dispatches: 0,
                         draws: 0,
                     };
@@ -665,6 +704,7 @@ impl FrameGraph {
                     counts
                 }
             };
+            counters::end_pass(dispatches, draws);
             for id in res.looked_up.borrow_mut().drain(..) {
                 if !declares(&desc, id) && !report.undeclared.contains(&(desc.name, id)) {
                     report.undeclared.push((desc.name, id));
@@ -684,7 +724,13 @@ impl FrameGraph {
             }
         }
         self.timer.end_frame(&mut encoder);
+        if let Some(c) = &mut self.counters {
+            c.end_frame(gpu, &mut encoder, report.frame_index);
+        }
         let idx = gpu.queue.submit([encoder.finish()]);
+        if let Some(c) = &mut self.counters {
+            c.after_submit();
+        }
         report.cpu_ms_record = rec.elapsed().as_secs_f64() * 1e3;
         self.timer.after_submit(FrameTimings {
             frame_index: report.frame_index,
@@ -707,6 +753,10 @@ impl FrameGraph {
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         self.in_flight.clear();
         self.timer.collect();
+        if let Some(c) = &mut self.counters {
+            c.times(self.timer.ready());
+            c.write();
+        }
     }
 }
 
