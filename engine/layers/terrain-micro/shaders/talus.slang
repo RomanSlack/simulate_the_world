@@ -14,17 +14,18 @@ struct TalusFrame
 };
 struct TalusBlock
 {
-    float3 p; uint seed;    // centre from its page's origin (m)
+    float3 p;               // centre from its page's (m)
     float4 q;               // axes as a quaternion
     float3 half; uint kind; // half axes (m); archetype | lithology << 8 | age << 16 | tone << 24
 };
+struct PackedBlock { uint w[6]; }; // talus_pass.rs GpuBlock
 struct TalusVertex { float p[3]; float face; float n[3]; float edge; uint bucket; };
 
 [[vk::binding(0, 0)]] ConstantBuffer<TalusFrame> F;
-[[vk::binding(1, 0)]] StructuredBuffer<TalusBlock> blocks;
+[[vk::binding(1, 0)]] StructuredBuffer<PackedBlock> blocks;
 [[vk::binding(2, 0)]] StructuredBuffer<TalusVertex> verts;
 // This frame's pages: xyz centre - camera (m, as float), w: slot | blocks << 15 | mesh level << 22
-// | in view << 24 | shades << 25 (talus_pass.rs)
+// | in view << 24 | shades << 25 | reach << 26 (talus_pass.rs)
 [[vk::binding(3, 0)]] StructuredBuffer<uint4> pages;
 // Blocks to draw (page << 6 | block), sorted into one bucket per mesh level and archetype
 [[vk::binding(4, 0)]] StructuredBuffer<uint> picked;
@@ -45,6 +46,19 @@ struct TalusOut
     nointerpolation uint lith : LITH;
 };
 
+float2 two(uint w) { return float2(float(int(w << 16u) >> 16), float(int(w) >> 16)) / 32767.0; }
+
+TalusBlock block_at(uint page, uint k)
+{
+    PackedBlock r = blocks[(page & 32767u) * PAGE + k];
+    TalusBlock b;
+    b.p = float3(two(r.w[0]), two(r.w[1]).x) * (float(1u << ((page >> 26u) & 15u)) / 128.0);
+    b.half = float3(f16tof32(r.w[1] >> 16u), f16tof32(r.w[2] & 0xffffu), f16tof32(r.w[2] >> 16u));
+    b.q = normalize(float4(two(r.w[3]), two(r.w[4])));
+    b.kind = r.w[5];
+    return b;
+}
+
 float3 spin(float4 q, float3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
 float shrink(TalusBlock b, float3 c)
@@ -59,7 +73,7 @@ float4 place(uint vid, uint iid, out uint kind, out float3 n, out float2 face)
     TalusVertex v = verts[vid];
     uint id = picked[starts[v.bucket] + iid];
     uint4 page = pages[id >> 6u];
-    TalusBlock b = blocks[(page.w & 32767u) * PAGE + (id & 63u)];
+    TalusBlock b = block_at(page.w, id & 63u);
     float3 c = b.p + asfloat(page.xyz);
     kind = b.kind;
     n = normalize(spin(b.q, float3(v.n[0], v.n[1], v.n[2]) / b.half));
@@ -108,7 +122,7 @@ uint bucket(uint ref, uint k)
     uint found = NONE;
     if (k < ((page.w >> 15u) & 127u) && ((page.w >> (24u + F.opt.x)) & 1u) != 0u)
     {
-        TalusBlock b = blocks[(page.w & 32767u) * PAGE + k];
+        TalusBlock b = block_at(page.w, k);
         float3 c = b.p + asfloat(page.xyz);
         float s = shrink(b, c);
         float reach = 1.5 * s * length(b.half);
