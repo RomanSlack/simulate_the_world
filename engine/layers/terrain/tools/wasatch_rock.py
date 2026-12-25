@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numba as nb
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, grey_opening
 
 import height_preview as hp
 import olympus_joints as oj
@@ -317,8 +317,8 @@ def stack(base, rock, fr, J, Ji, sizes, amp, fam):
             ge, gn = dx * inv[0, 0] + dy * inv[1, 0], dx * inv[0, 1] + dy * inv[1, 1]
             L = min(np.sqrt(1 + ge*ge + gn*gn), 4.0)
             q = 5 * smin
-            we = 0.22 * smin * noise3(e / q, nn / q, base[y, x] / q, fam + 50)
-            wn = 0.22 * smin * noise3(e / q, nn / q, base[y, x] / q, fam + 51)
+            we = 0.07 * smin * noise3(e / q, nn / q, base[y, x] / q, fam + 50)
+            wn = 0.07 * smin * noise3(e / q, nn / q, base[y, x] / q, fam + 51)
             z = base[y, x] + 0.8 * smin * L
             floor = base[y, x] - 1.1 * smin * L
             for _ in range(24):
@@ -397,7 +397,7 @@ def generate(h, i, j, o):
     slope = np.hypot(*slopes(broad, fr23))
     # Bedrock: steep, or fairly steep and rough. Smooth hillsides keep their soil.
     rough = np.sqrt(gaussian_filter((h - gaussian_filter(h, 5))**2, 12)) / np.hypot(1, slope)
-    rock = np.maximum(oj.smooth((slope - 1.4) / 0.3), oj.smooth((slope - 0.8) / 0.3) * oj.smooth((rough - 0.5) / 0.25))
+    rock = np.maximum(oj.smooth((slope - 1.4) / 0.3), oj.smooth((slope - 0.95) / 0.3) * oj.smooth((rough - 0.5) / 0.25))
     rock = np.clip(gaussian_filter(rock, 2), 0, 1).astype(np.float32)
     # A quiet face in the survey stays a slab.
     calm = 1 - oj.smooth((gaussian_filter(rough, 8) - o.calm) / 0.4)
@@ -431,6 +431,8 @@ def generate(h, i, j, o):
     l24 = np.repeat(np.repeat(lead, 2, 0), 2, 1)
     for k, (space, width, depth) in enumerate(o.cracks):
         s -= (depth * r24 * broken * cleft_field(h24, fr, l24, np.array([space, 1.7 * space]), width, 300 + 40 * k)).astype(np.float32)
+    # Lone horns fall: nothing stands far above the rock 8 m around it.
+    s -= r24 * np.maximum(s - grey_opening(s, 15) - 7, 0)
     dist, _ = metric(fr)
     s = relax(s.astype(np.float64), np.full(s.shape, 6.0), r24, dist, N8, 3)
     say("cracks")
@@ -449,8 +451,8 @@ def options(p):
     p.add_argument("--steps", type=int, default=3)
     p.add_argument("--lift", type=float, default=60)
     p.add_argument("--shape", type=float, nargs=3, default=[1.0, 0.8, 1.0], help="block edge ratios: along clefts, beds, ledges")
-    p.add_argument("--blocks", type=json.loads, default=[[48, 0.35, 0.35], [20, 0.4, 0.5], [8, 0.45, 0.75]], help="size m, unevenness, share of the relief")
-    p.add_argument("--chips", type=json.loads, default=[[4.5, 0.35], [2, 0.35]], help="size m, share fallen")
+    p.add_argument("--blocks", type=json.loads, default=[[48, 0.25, 0.45], [20, 0.25, 0.85], [8, 0.35, 0.9]], help="size m, unevenness, share of the relief")
+    p.add_argument("--chips", type=json.loads, default=[[4.5, 0.45], [2, 0.4]], help="size m, share fallen")
     p.add_argument("--calm", type=float, default=0.8, help="survey roughness, m, under which a face is a slab")
     p.add_argument("--quiet", type=float, default=0.85, help="how far slabs are left alone")
     p.add_argument("--deepen", type=float, default=2.0, help="extra depth of the survey's clefts")
