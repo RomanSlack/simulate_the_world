@@ -52,15 +52,16 @@ struct ResolveParams
     float4 shower; // wetness, active rain, local seconds, field soil
 };
 
+#include "../../../layers/lighting-gi/shaders/one_light.slang"
+
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
 // (the valley floor's): summits see less air at low sun, so a whiter, stronger beam.
 float3 sun_height_k(float3 p)
 {
     if (rp.sun_h_info.z < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float h = rp.sun_h_info.y + (length(p + rp.camera.xyz) - rp.sun_h_info.w);
-    float x = clamp(h / rp.sun_h_info.x, 0.0, 15.0);
-    uint i = min(uint(x), 14u);
+    float x = sun_height_entry(rp.sun_h_info, rp.camera.xyz, p);
+    uint i = uint(x);
     return lerp(rp.sun_h[i].rgb, rp.sun_h[i + 1u].rgb, x - float(i));
 }
 
@@ -95,7 +96,6 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, b (1 - r) x the canopy's direct share, a canopy coverage
 #include "rock_unmix.slang"
-#include "../../../layers/lighting-gi/shaders/one_light.slang"
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)

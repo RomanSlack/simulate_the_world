@@ -2001,12 +2001,16 @@ impl Engine {
             );
         }
 
+        // Water takes the ground's own sun: colour, height, sunset and rain.
+        let sun_e = rp.sun_h.map(|k| std::array::from_fn(|c| if c < 3 { (e_ref[c] * fade) as f32 * if self.sun_height { k[c] } else { 1. } } else { 0. }));
         if let Some(l) = &self.lakes {
             l.set_frame(
                 gpu,
                 &stw_water_lakes::pass::LakeFrameInput {
                     water_sky,
                     sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
+                    sun_e,
+                    sun_h: rp.sun_h_info,
                     inflow,
                     entrances: &self.entrances,
                     rain: rp.rain,
@@ -2031,6 +2035,8 @@ impl Engine {
                     air_velocity: velocity,
                     water_sky,
                     sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
+                    sun_e,
+                    sun_h: rp.sun_h_info,
                     inlet: self.runoff.as_ref().and_then(|r| r.stream_inlet(rp.runoff[3])),
                     camera_ecef: cam.pos,
                     view_proj: vp,

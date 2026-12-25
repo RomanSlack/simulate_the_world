@@ -27,6 +27,8 @@ struct RiverPassFrame
 {
     float4 sky_ratio;
     float4 water_sky[256];
+    float4 sun_h;           // sun_height_entry's info
+    float4 sun_e[16];       // rgb: the land's direct sun by height, W m^-2
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
     float4 cam;             // xyz: camera ECEF (f32); w: pre_exposure
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
@@ -44,6 +46,7 @@ struct RiverPassFrame
 
 [[vk::binding(0, 0)]] ConstantBuffer<RiverPassFrame> pf;
 #define WATER_FRAME pf
+#include "../../lighting-gi/shaders/one_light.slang"
 #include "water_sky.slang"
 [[vk::binding(1, 0)]] Texture2D<float> depth_tex;
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
@@ -54,7 +57,6 @@ struct RiverPassFrame
 
 [[vk::binding(7, 0)]] StructuredBuffer<float4> river_plumes;
 [[vk::binding(8, 0)]] Texture2D<float4> sky_vis; // light.sky_vis
-#include "../../lighting-gi/shaders/one_light.slang"
 
 static const float G = 9.80665;
 static const float TAU = 6.28318530718;
@@ -688,9 +690,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
 
     // Light.
     float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-    float3 e_sun = sun_radiance(rel) * vis;
+    float3 e_sun = water_sun(rel) * vis;
     float3 open_sky = sky_irradiance(n) * pf.sky_ratio.rgb;
-    float3 sun_open = sun_radiance(rel);
+    float3 sun_open = water_sun(rel);
     float4 seen = sky_vis.Load(int3(px, 0));
     float3 e_sky = open_sky * sky_on_level(seen, sun_open, open_sky, true);
     float n_w = pf.rrs.w;

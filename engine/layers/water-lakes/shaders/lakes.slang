@@ -24,6 +24,8 @@ struct LakeFrame
 {
     float4 sky_ratio;
     float4 water_sky[256];
+    float4 sun_h;           // sun_height_entry's info
+    float4 sun_e[16];       // rgb: the land's direct sun by height, W m^-2
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
     float4x4 view_proj;
     float4 cam;             // xyz: camera ECEF (f32); w: camera ellipsoidal height (m)
@@ -70,6 +72,7 @@ struct LakeGpu
 
 [[vk::binding(0, 0)]] ConstantBuffer<LakeFrame> lf;
 #define WATER_FRAME lf
+#include "../../lighting-gi/shaders/one_light.slang"
 #include "water_sky.slang"
 [[vk::binding(1, 0)]] Texture2D<float> depth_tex;
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
@@ -92,7 +95,6 @@ struct LakeGpu
 [[vk::binding(16, 0)]] Texture2DArray<float4> lake_mirror;
 [[vk::binding(17, 0)]] Texture2D<float> shore_map; // m to the drawn shoreline, north up in v
 [[vk::binding(18, 0)]] Texture2D<float4> sky_vis; // light.sky_vis
-#include "../../lighting-gi/shaders/one_light.slang"
 
 float2 mirror_uv(float3 d)
 {
@@ -230,7 +232,7 @@ float4 fit_mirror_gain()
     depth_tex.GetDimensions(w, h);
     float3 me = lf.mirror_e.xyz, mn = lf.mirror_n.xyz, mu = cross(me, mn);
     float3 up = lf.up_c.xyz;
-    float3 e_sun = sun_radiance(float3(0.0)), e_sky = sky_irradiance(up) * lf.sky_ratio.rgb;
+    float3 e_sun = water_sun(float3(0.0)), e_sky = sky_irradiance(up) * lf.sky_ratio.rgb;
     // A weak prior: forest and small shadows hold about 0.7 of the open surface's light.
     float3 seen = .07 * e_sky, held = .1 * e_sky, white = held;
     [ForceUnroll] for (int y = 0; y < 8; ++y)
@@ -479,10 +481,10 @@ float4 fs_lakes(VsOut i) : SV_Target0
     s2.xy *= bw.w;
     float3 q = lf.anchor_rel.xyz + water_rel;
     float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-    float3 e_sun = sun_radiance(rel) * vis;
+    float3 e_sun = water_sun(rel) * vis;
     float3 e_sky = sky_irradiance(n) * lf.sky_ratio.rgb;
     // What the terrain leaves of it at this point; reflections see that terrain itself.
-    float3 e_sky_here = e_sky * sky_on_level(sky_vis.Load(int3(px, 0)), sun_radiance(rel), e_sky, true);
+    float3 e_sky_here = e_sky * sky_on_level(sky_vis.Load(int3(px, 0)), water_sun(rel), e_sky, true);
     float shore_m = cs.y * 255.0 * lf.region_size.w;
     float shelf = shore_m * b.bed.x;
     if (lf.mirror_rel.w > 0.0)
@@ -758,7 +760,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float2 dv = float2(dot(along, east), dot(along, north));
         float su = sqrt(s2.x * dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z))) + s2.y * (1.0 - dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z)))));
         float3 reflected = float3(0.0);
-        float3 sun_full = sun_radiance(rel);
+        float3 sun_full = water_sun(rel);
         [ForceUnroll] for (int j = -1; j <= 1; ++j)
         {
             // Drawn strokes already carry the spread: one ray is enough there.

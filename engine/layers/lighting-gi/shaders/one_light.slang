@@ -41,3 +41,12 @@ float3 over_the_horizon(float4 sv, float s, float3 clear, float3 sun, float3 sky
     float3 land = float3(0.14, 0.13, 0.09) / 3.14159265 * (sun * sv.w + 0.5 * sky);
     return lerp(land, clear, smoothstep(0.6 * h, 1.4 * h + 1e-3, s));
 }
+
+// Entry of a table of the sun by height (atmosphere-0017) at camera-relative `p`. `info`: x step
+// (m), y height of the camera above entry 0 (m), w |camera| (m); `camera`: ECEF.
+float sun_height_entry(float4 info, float3 camera, float3 p)
+{
+    // |p + camera| - |camera| without cancellation
+    float dh = dot(p, 2.0 * camera + p) / (length(p + camera) + info.w);
+    return clamp((info.y + dh) / info.x, 0.0, 14.999);
+}
