@@ -4,6 +4,7 @@
 # BIN picks another build, WARM the settle frames. Writes OUT_DIR/<name>.jpg.
 set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT/raw"
+[ -e $STW_DATA/derived/terrain/v4 ] || export STW_DATA=/root/vh-data
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}; P=40.701214,-111.858794
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 NOON=2012-06-25T21:00; LOW=2012-06-26T01:45
@@ -19,6 +20,8 @@ for v in $VIEWS; do case $v in
   owner)  par; one owner --stand $P,156,2 --utc $NOON "$@" & ;;
   ground) par; one ground --stand $P,156,-35 --utc $NOON "$@" & ;;
   low)    par; one low --stand $P,120,4 --utc $LOW "$@" & ;;
+  up)     par; one up --stand $P,156,89 --fov 100 --utc $NOON "$@" & ;; # the sky that lights the ground
+  t[0-9]*) par; one $v --stand $P,156,2 --utc 2012-06-25T${v:1:2}:${v:3:2} "$@" & ;; # another minute: t2110
   ring)   for h in 0 60 120 180 240 300; do par; one ring$h --stand $P,$h,2 --utc $NOON "$@" & done ;;
 esac; done
 wait
