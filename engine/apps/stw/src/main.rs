@@ -217,6 +217,20 @@ fn repeated_flag(a: &[String]) -> Option<&str> {
     flags.iter().enumerate().find(|(i, f)| flags[..*i].contains(f)).map(|(_, f)| *f)
 }
 
+/// The first flag nothing reads: a typo, or a flag of another branch. It would change nothing,
+/// so an A/B with it compares two equal images. Known flags are the quoted `--name`s of this
+/// file, the only one that reads the command line, so a new flag needs no second list.
+fn unknown_flag(a: &[String]) -> Option<&str> {
+    let known: Vec<&str> = include_str!("main.rs").split('"').filter(|x| x.starts_with("--") && !x.contains(' ')).collect();
+    a.iter().skip(1).map(String::as_str).find(|x| x.starts_with("--") && !known.contains(x))
+}
+
+/// A flag that only acts together with another one that is missing.
+fn idle_flag(a: &[String]) -> Option<(&'static str, &'static str)> {
+    let has = |f: &str| a.iter().any(|x| x == f);
+    [("--at", "--date"), ("--look-wb", "--look")].into_iter().find(|&(f, needs)| has(f) && !has(needs))
+}
+
 /// The clock rate without `--clock-rate`: real time in a window, so the owner sees water and
 /// clouds move; paused headless, so frames stay a pure function of the path (ADR 0039).
 fn default_clock_rate(headless: bool) -> f64 {
@@ -243,6 +257,14 @@ fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
     if let Some(f) = repeated_flag(&a) {
         eprintln!("stw: {f} is given more than once; each flag may appear only once (remove the duplicate)");
+        std::process::exit(2);
+    }
+    if let Some(f) = unknown_flag(&a) {
+        eprintln!("stw: unknown flag {f}");
+        std::process::exit(2);
+    }
+    if let Some((f, needs)) = idle_flag(&a) {
+        eprintln!("stw: {f} does nothing without {needs}");
         std::process::exit(2);
     }
     let val = |name: &str| a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned();
@@ -427,6 +449,14 @@ fn scene_flag(flags: &[String], flag: &str) -> Option<f64> {
     flags.iter().position(|x| x == flag).and_then(|i| flags.get(i + 1)).and_then(|v| v.parse().ok())
 }
 
+/// Why a headless run must stop: any GPU error means some texture, buffer or pass is missing.
+/// Out of memory is named first, because one failed allocation is followed by hundreds of
+/// validation errors about the resource it left behind.
+fn gpu_failure(errors: &[String]) -> Option<String> {
+    let first = errors.iter().find(|e| e.contains("Out of Memory")).or(errors.first())?;
+    Some(format!("{} GPU errors, first cause: {}", errors.len(), first.lines().next().unwrap_or_default()))
+}
+
 /// Everything a run needs besides the window.
 struct Run {
     args: Args,
@@ -468,6 +498,8 @@ struct Run {
     gpu_name: String,
     /// Pop measurement: the repeated frame keeps exposure still.
     dt_zero: bool,
+    /// Headless: why the run stopped early (a failed frame or a GPU error); exit code 1.
+    failed: Option<String>,
     pose_log: Option<std::io::BufWriter<std::fs::File>>,
     /// Mouse look active (button held).
     look: bool,
@@ -486,6 +518,11 @@ const KEY_HELP: &str = "I GUIDE  M CREATIVE  Z ABOVE CLOUDS  X PLANE  Y WEATHER 
 
 /// Quiet time after the last date key before the season's data is reloaded (s).
 const SEASON_SETTLE_S: f64 = 0.8;
+/// Whether season data is reloaded this long after the last date change. Headless playback has
+/// no keys to wait for and must not depend on wall time (rule 3).
+fn season_settled(quiet_s: f64, live: bool) -> bool {
+    !live || quiet_s > SEASON_SETTLE_S
+}
 /// Where `--at` moments are solved without `--stand`: the Dive's target (Twin Peaks).
 const DIVE_TARGET: (f64, f64) = (40.5958, -111.7311);
 
@@ -856,6 +893,7 @@ impl Run {
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
+            failed: None,
             pose_log: std::env::var("STW_POSE_LOG").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pose log"))),
             look: false,
             captured: false,
@@ -895,8 +933,9 @@ impl Run {
         // clouds drift with the world clock when it runs faster than real time
         self.engine.clock_rate = self.clock.rate;
         self.engine.world_t = self.clock.t;
+        let live = self.args.live();
         if let Some(t) = self.season_pending
-            && t.elapsed().as_secs_f64() > SEASON_SETTLE_S
+            && season_settled(t.elapsed().as_secs_f64(), live)
         {
             self.season_pending = None;
             let key = season_key(&self.args, u);
@@ -906,8 +945,9 @@ impl Run {
                 self.season_job = Some((key, u, Instant::now(), SeasonPreload::load(&self.args, u)));
             }
         }
-        // The worker's data is in: build the engine for it on this thread (the hitch).
-        if self.season_job.as_ref().is_some_and(|j| j.3.is_finished()) {
+        // The worker's data is in: build the engine for it on this thread (the hitch). Playback
+        // waits for it, so the frame that switches does not depend on how fast the disk is.
+        if self.season_job.as_ref().is_some_and(|j| !live || j.3.is_finished()) {
             let (key, at, started, job) = self.season_job.take().unwrap();
             let pre = job.join().expect("season loader");
             if key == season_key(&self.args, self.clock.utc()) {
@@ -1009,6 +1049,9 @@ impl Run {
 
     /// One frame into `target`. Returns false when the run is over.
     fn frame(&mut self, gpu: &GpuContext, target: (wgpu::TextureView, u32, u32)) -> bool {
+        if self.failed.is_some() {
+            return false;
+        }
         let now = Instant::now();
         self.frame_start = now;
         let wall_dt = (now - self.last_frame).as_secs_f64();
@@ -1063,11 +1106,21 @@ impl Run {
             Ok(i) => i,
             Err(e) => {
                 eprintln!("stw: frame failed: {e}");
+                self.failed = Some(format!("frame failed: {e}"));
                 return false;
             }
         };
-        for e in gpu.take_errors() {
+        let errors = gpu.take_errors();
+        for e in &errors {
             eprintln!("stw: wgpu error: {e}");
+        }
+        if self.args.headless && let Some(why) = gpu_failure(&errors) {
+            // Resources are missing from here on: the image would be black or wrong.
+            self.failed = Some(why);
+            return false;
+        }
+        for (pass, id) in &info.report.undeclared {
+            eprintln!("stw: WARNING pass {pass} uses {id:?} without declaring it: its order against the writers is luck");
         }
         let timings = self.engine.drain_timings();
         self.all_terrain_cpu_ms.push(info.terrain_cpu_ms);
@@ -1819,7 +1872,7 @@ impl ApplicationHandler for App {
 /// and the window's present is emulated: Fifo with one frame in flight, so each frame
 /// starts after the previous one's GPU work has finished and at the next vblank of a
 /// `--pace` Hz display (default 60). `--record` writes a screen recording (`record.rs`).
-fn headless_live(args: Args) {
+fn headless_live(args: Args) -> Result<(), String> {
     let gpu = GpuContext::headless().expect("gpu");
     eprintln!("stw: offscreen live replay on {} ({:?}), {} Hz present emulated", gpu.adapter_info.name, gpu.adapter_info.backend, args.pace_hz);
     let (w, h) = args.window.unwrap_or(args.size);
@@ -1849,9 +1902,13 @@ fn headless_live(args: Args) {
     }
     run.finish(&gpu);
     if let Some(r) = rec.as_mut() {
-        r.finish(&gpu);
+        let saved = r.finish(&gpu);
         eprintln!("stw: recording closed ({} captures dropped: ring busy)", r.dropped);
+        if !saved {
+            return Err("recording not saved (ffmpeg)".into());
+        }
     }
+    run.failed.map_or(Ok(()), Err)
 }
 
 /// Renders the path offscreen (no window); with `--record`, pipes frames to ffmpeg.
@@ -1889,7 +1946,7 @@ fn half_to_f32(h: u16) -> f32 {
     if s == 1 { -v } else { v }
 }
 
-fn headless(args: Args) {
+fn headless(args: Args) -> Result<(), String> {
     let gpu = GpuContext::headless().expect("gpu");
     eprintln!("stw: headless on {} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
     // Replay the window's presentation pass for movies. Shot dumps use render dimensions.
@@ -1944,18 +2001,41 @@ fn headless(args: Args) {
         // Stills: hold each listed path frame for `warm` frames (selection, pages and
         // exposure settle), then write the presented image as PPM.
         std::fs::create_dir_all(&run.args.shots_dir).expect("shots dir");
+        if let Some(f) = run.args.shots.iter().find(|&&f| f >= run.ctl.end_frame) {
+            // looping would render the first frame under this frame's name
+            return Err(format!("--shots {f}: the path ends at frame {}", run.ctl.end_frame - 1));
+        }
+        if run.args.warm == 0 {
+            return Err("--warm 0 renders nothing".into());
+        }
         run.ctl.looping = true;
+        let start_t = run.clock.t;
         for f in run.args.shots.clone() {
             run.ctl.path_frame = f;
+            run.clock.t = start_t;
+            // without this the next still keeps the last one's exposure (0.24 s of adaptation in
+            // 24 frames), cloud drift and TAA history, so images depend on the list's order
+            run.engine.restart_scene();
             run.ctl.paused = true;
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
             // vis.depth, light.sky_vis, color.hdr and camera, next to the shot.
             let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse().expect("STW_DUMP_LIGHT frames"));
             let mut sun_acc = vec![0f32; (w * h) as usize];
+            let dump_every: Option<u32> = std::env::var("STW_DUMP_EVERY").ok().map(|v| v.parse().expect("STW_DUMP_EVERY frames"));
             for wi in 0..run.args.warm {
                 let view = target.create_view(&Default::default());
-                run.frame(&gpu, (view, w, h));
+                if !run.frame(&gpu, (view, w, h)) {
+                    return Err(run.failed.unwrap_or_else(|| format!("shot {f}: the run ended before it was rendered")));
+                }
+                // STW_DUMP_EVERY=N (lighting-gi-0016): light.sun_vis of every Nth warm frame
+                // (raw R16Float), to measure how fast shadows fill in.
+                if let Some(n) = dump_every
+                    && (wi + 1) % n == 0
+                {
+                    let raw = dump_texture(&gpu, run.engine.graph.resources().texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
+                    std::fs::write(run.args.shots_dir.join(format!("shot-{f:05}.sunvis.w{:04}.f16", wi + 1)), raw).unwrap();
+                }
                 if dump_k > 0 && wi + dump_k >= run.args.warm {
                     let res = run.engine.graph.resources();
                     let raw = dump_texture(&gpu, res.texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
@@ -2088,12 +2168,39 @@ fn headless(args: Args) {
     run.finish(&gpu);
     if let Some(mut ff) = ff {
         drop(ff.stdin.take());
-        let _ = ff.wait();
+        let status = ff.wait().map_err(|e| format!("ffmpeg: {e}"))?;
+        if !status.success() {
+            return Err(format!("ffmpeg: {status}"));
+        }
     }
+    run.failed.map_or(Ok(()), Err)
+}
+
+/// The command line `given` plus the scene's flags it does not already set.
+fn with_scene_flags(mut given: Vec<String>, utc: &str, stand: Option<&str>, flags: &[String]) -> Vec<String> {
+    let mut scene: Vec<String> = Vec::new();
+    if !given.iter().any(|x| x == "--date") {
+        scene.extend(["--utc".to_string(), utc.to_string()]);
+    }
+    if let Some(st) = stand {
+        scene.extend(["--stand".to_string(), st.to_string()]);
+    }
+    scene.extend(flags.iter().cloned());
+    // each flag with its values (everything up to the next flag)
+    let mut keep = false;
+    for x in scene {
+        if x.starts_with("--") {
+            keep = !given.contains(&x);
+        }
+        if keep {
+            given.push(x);
+        }
+    }
+    given
 }
 
 /// `--scene NAME` (ADR 0039): re-runs stw with the scene's flags from `apps/stw/scenes.toml`
-/// appended. stw takes the first occurrence of a flag, so flags given on the command line win.
+/// appended, except those given on the command line, which win (a repeated flag is an error).
 fn apply_scene() {
     let a: Vec<String> = std::env::args().collect();
     let Some(i) = a.iter().position(|x| x == "--scene") else { return };
@@ -2103,14 +2210,8 @@ fn apply_scene() {
         let names: Vec<&str> = scenes.iter().map(|s| s.name.as_str()).collect();
         panic!("--scene {name}: not in {} (have: {})", clock::scenes_file().display(), names.join(", "));
     };
-    let mut rest: Vec<String> = a[1..].iter().enumerate().filter(|&(k, _)| k + 1 != i && k + 1 != i + 1).map(|(_, x)| x.clone()).collect();
-    if !rest.iter().any(|x| x == "--utc" || x == "--date") {
-        rest.extend(["--utc".to_string(), sc.utc.clone()]);
-    }
-    if let Some(st) = &sc.stand {
-        rest.extend(["--stand".to_string(), st.clone()]);
-    }
-    rest.extend(sc.flags.iter().cloned());
+    let given: Vec<String> = a[1..].iter().enumerate().filter(|&(k, _)| k + 1 != i && k + 1 != i + 1).map(|(_, x)| x.clone()).collect();
+    let rest = with_scene_flags(given, &sc.utc, sc.stand.as_deref(), &sc.flags);
     eprintln!("stw: scene {} ({}): {}", sc.name, sc.note, rest.join(" "));
     use std::os::unix::process::CommandExt;
     let err = std::process::Command::new(std::env::current_exe().expect("exe")).args(&rest).exec();
@@ -2120,12 +2221,12 @@ fn apply_scene() {
 fn main() {
     apply_scene();
     let args = parse_args();
-    if args.headless && args.input_script.is_some() {
-        headless_live(args);
-        return;
-    }
     if args.headless {
-        headless(args);
+        let run = if args.input_script.is_some() { headless_live(args) } else { headless(args) };
+        if let Err(e) = run {
+            eprintln!("stw: FAILED: {e}");
+            std::process::exit(1);
+        }
         return;
     }
     let event_loop = EventLoop::new().expect("event loop");
@@ -2156,6 +2257,41 @@ mod tests {
         assert!((camera.fixed.unwrap().ev100() - (14.8 + normal) * 0.5).abs() < 1e-8);
         camera.meter_orbit(14.8, 1.0e6);
         assert!(camera.fixed.is_none());
+    }
+
+    #[test]
+    fn command_line_flags_win_over_the_scenes() {
+        let scene = v(&["--eye", "500", "--fov", "40", "--snow"]);
+        let run = |a: &[&str]| super::with_scene_flags(v(a), "2026-10-01T00:40", Some("40.6,-111.7,148,-6"), &scene);
+        assert_eq!(run(&["--grass"]), v(&["--grass", "--utc", "2026-10-01T00:40", "--stand", "40.6,-111.7,148,-6", "--eye", "500", "--fov", "40", "--snow"]));
+        let r = run(&["--eye", "3", "--stand", "40,-111,90", "--snow"]);
+        assert_eq!(r, v(&["--eye", "3", "--stand", "40,-111,90", "--snow", "--utc", "2026-10-01T00:40", "--fov", "40"]));
+        assert_eq!(repeated_flag(&[v(&["stw"]), r].concat()), None);
+        assert!(!run(&["--date", "2026-06-21"]).contains(&"--utc".to_string()));
+    }
+
+    #[test]
+    fn flags_that_would_be_ignored_are_errors() {
+        use super::{idle_flag, unknown_flag};
+        assert_eq!(unknown_flag(&v(&["stw", "--stand", "40.7,-111.8,156,2", "--no-lakes", "--clouds-profile", "valley-view"])), None);
+        let typo = format!("--{}", "near-shadow"); // built here: a quoted literal would make it known
+        assert_eq!(unknown_flag(&v(&["stw", "--grass", &typo])), Some(typo.as_str()));
+        assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--utc", "2012-06-25T21:00"])), Some(("--at", "--date")));
+        assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--date", "2012-06-25"])), None);
+    }
+
+    #[test]
+    fn playback_changes_season_on_the_frame_the_date_does() {
+        assert!(super::season_settled(0.0, false));
+        assert!(!super::season_settled(0.0, true) && super::season_settled(1.0, true));
+    }
+
+    #[test]
+    fn a_gpu_error_fails_a_headless_run() {
+        assert_eq!(super::gpu_failure(&[]), None);
+        let e = ["Validation Error\n\nCaused by: x".to_string(), "Out of Memory".to_string()];
+        assert_eq!(super::gpu_failure(&e).unwrap(), "2 GPU errors, first cause: Out of Memory");
+        assert_eq!(super::gpu_failure(&e[..1]).unwrap(), "1 GPU errors, first cause: Validation Error");
     }
 
     #[test]
