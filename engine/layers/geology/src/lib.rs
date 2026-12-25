@@ -343,6 +343,10 @@ struct RockFrame {
     sun: [f32; 4],
     sun_w: [f32; 4],
     sky_w: [f32; 4],
+    /// Camera minus anchor in the joint frame (n_ja, n_jb, vertical), 2^-8 m units (floor), and
+    /// its fraction: the blocks' lattice (rockface.slang).
+    cam_j: [i32; 4],
+    cam_jsub: [f32; 4],
 }
 
 /// ECEF of geodetic (lat, lon in degrees, height in m), WGS84.
@@ -537,8 +541,13 @@ impl Geology {
         f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
         // STW_QZ_OFF: A/B term switches for the quartzite material (QZ_OFF_* bits), 0 normally
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-        let weathered = std::env::var("STW_QZ_WEATHERED").is_ok_and(|v| v == "1");
-        f.mat_on = [self.material as u32, off, weathered as u32, 0];
+        // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
+        let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
+        f.mat_on = [self.material as u32, off, kind, 0];
+        let j = glam::DVec3::new(n_ja.dot(rel), n_jb.dot(rel), up.dot(rel)) * 256.0;
+        let jf = j.floor();
+        f.cam_j = [jf.x as i32, jf.y as i32, jf.z as i32, 0];
+        f.cam_jsub = [(j.x - jf.x) as f32, (j.y - jf.y) as f32, (j.z - jf.z) as f32, 0.0];
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         f.sun = [sun[0], sun[1], sun[2], 0.0];
         f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
