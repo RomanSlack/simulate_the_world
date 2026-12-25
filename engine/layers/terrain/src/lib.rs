@@ -7,6 +7,7 @@
 //! - [`albedo`]: the land albedo pyramid on the same grid (terrain-0011, `tools/build_albedo.py`).
 //! - [`height`]: the height function in f64 (CPU twin of the generation shader),
 //!   `height_at` and the normal construction.
+//! - [`landforms`]: generated relief between 32 m and 2 m, written into height pages (ADR 0350).
 //! - [`select`]: CPU cluster selection over all six faces.
 //! - [`morph`]: CDLOD-style morph factor (terrain-0004), the f64 twin of the vertex shader's.
 //! - [`gpu`]: page and vertex pools, `terrain.generate` and `terrain.draw_forward`
@@ -19,6 +20,7 @@ pub mod coverage;
 pub mod gpu;
 pub mod gpu_select;
 pub mod height;
+pub mod landforms;
 pub mod loader;
 pub mod morph;
 pub mod pages;

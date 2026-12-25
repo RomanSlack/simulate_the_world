@@ -85,6 +85,8 @@ impl PageRef<'_> {
 pub struct PageStore {
     pub root: PathBuf,
     pub levels: BTreeMap<u8, LevelPages>,
+    /// Generated pages (ADR 0350): they win over `levels`, and add places that have none there.
+    pub landforms: BTreeMap<u8, LevelPages>,
     pub index: serde_json::Value,
 }
 
@@ -127,7 +129,38 @@ impl PageStore {
             }
             levels.insert(lp.level, lp);
         }
-        Ok(PageStore { root: root.to_path_buf(), levels, index })
+        let mut store = PageStore { root: root.to_path_buf(), levels, landforms: BTreeMap::new(), index };
+        // STW_LANDFORMS: 1 = the set in $STW_DATA/derived/terrain/landforms, a path = that set, 0 or unset = off.
+        match std::env::var("STW_LANDFORMS").as_deref() {
+            Err(_) | Ok("" | "0") => {}
+            Ok("1") => {
+                let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+                store.add_landforms(&data.join("derived/terrain/landforms"))?;
+            }
+            Ok(dir) => store.add_landforms(Path::new(dir))?,
+        }
+        Ok(store)
+    }
+
+    /// Adds the generated pages in `dir` (written by `terrain-landforms`).
+    pub fn add_landforms(&mut self, dir: &Path) -> Result<(), String> {
+        for level in 19..=23 {
+            let l = read_level(&dir.join(format!("L{level:02}.pages")))?;
+            if l.level != level || !self.levels.contains_key(&level) {
+                return Err(format!("{}: wrong level", dir.display()));
+            }
+            self.landforms.insert(level, l);
+        }
+        eprintln!("stw-terrain: landform pages from {}", dir.display());
+        Ok(())
+    }
+
+    /// The level file that holds `key`, and the page's number in it.
+    fn find(&self, key: PageKey) -> Option<(&LevelPages, usize)> {
+        [&self.landforms, &self.levels].into_iter().find_map(|set| {
+            let l = set.get(&key.level)?;
+            l.index.get(&(key.face, key.pi, key.pj)).map(|&n| (l, n as usize))
+        })
     }
 
     pub fn finest_level(&self) -> u8 {
@@ -135,9 +168,7 @@ impl PageStore {
     }
 
     pub fn get(&self, key: PageKey) -> Option<PageRef<'_>> {
-        let lp = self.levels.get(&key.level)?;
-        let &n = lp.index.get(&(key.face, key.pi, key.pj))?;
-        let n = n as usize;
+        let (lp, n) = self.find(key)?;
         let len = (SIDE * SIDE) as usize;
         let data: &[u16] = bytemuck::cast_slice(&lp.map[lp.start..]);
         Some(PageRef { key, dir: &lp.dir[n], q: &data[n * len..(n + 1) * len] })
@@ -146,10 +177,9 @@ impl PageStore {
     /// The level file's map and the byte range of `key`'s samples in it (terrain-0021:
     /// the page loader copies or touches them on a worker thread).
     pub fn page_range(&self, key: PageKey) -> Option<(Arc<Mmap>, Range<usize>)> {
-        let lp = self.levels.get(&key.level)?;
-        let &n = lp.index.get(&(key.face, key.pi, key.pj))?;
+        let (lp, n) = self.find(key)?;
         let b = (SIDE * SIDE) as usize * 2;
-        let o = lp.start + n as usize * b;
+        let o = lp.start + n * b;
         Some((lp.map.clone(), o..o + b))
     }
 
