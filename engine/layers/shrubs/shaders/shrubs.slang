@@ -21,7 +21,6 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
-#include "stand.slang"
 #include "lobe.slang"
 #include "autumn.slang"
 #include "../../wind/shaders/wind.slang"
@@ -41,8 +40,6 @@ static const float OPEN_Y_MAX = 0.105;               // src/lib.rs OPEN_Y_MAX
 static const float OPEN_STRAW = 0.55;                // src/lib.rs OPEN_STRAW
 static const float3 SAGE_HUE = float3(0.112, 0.112, 0.080); // between whole crowns from above in summer (0.093, 0.078, 0.049, optics lane) and the leaves the near crowns show
 static const float CROWN_LEVEL = 1.10;   // mean direct light of the drawn, lobed crowns over crown_shade_mean's, seen from above at the albedo's sun (Monte Carlo, README log)
-static const uint STAND_LEVEL = 17u;     // src/lib.rs STAND_LEVEL
-static const int STAND_HEIGHT_Q8 = 90;   // src/lib.rs STAND_HEIGHT_Q8
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
 static const float E2 = 0.00669437999014;
@@ -328,17 +325,6 @@ float3 wind_shear(float3 x, float3 n)
     return (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
 }
 
-// Height factor of the same-age patch (about 70 m, scout-succession's `stand`) a crown stands in;
-// q camera-relative. Rust twin: `stand_height`.
-float stand_height(float3 q)
-{
-    float3 a = F.camera.xyz + q;
-    float rxy = length(a.xy);
-    float lat = atan2(a.z, (1.0 - E2) * rxy);
-    uint3 key = cube_key(float3(a.xy * (cos(lat) / rxy), sin(lat)));
-    int z = stand_normal_q8(stand_patch(F.crown_seed.x, key.x, key.y, key.z, STAND_LEVEL).y);
-    return float(stand_exp2_q8((z * STAND_HEIGHT_Q8) / 256)) / 256.0;
-}
 
 // First crown along the ray x + d t, t <= 0 (d points down into the ground plane through x).
 // (P, sub) is the lattice position of p0; the crowns stand on the plane through p0 with normal n.
@@ -417,8 +403,6 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                         if (pa.zt > -9.0)
                             hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
                         float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
-                        if (!sage)
-                            hk *= stand_height(base); // height only: young and old brush close alike
                         if (sage)
                         {
                             hk = SAGE_H_M * (0.55 + 0.9 * float(hs.z >> 8u) * (1.0 / 16777216.0));

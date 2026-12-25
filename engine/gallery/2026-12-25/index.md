@@ -77,6 +77,7 @@
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `shrubs-08-lobed-crowns-vv014.jpg`: the oak and maple brush at vv014's foot. The far crowns now have the near crowns' lobes, so they no longer read as round trees. Live engine stills, RTX 4090; the photo at the top is the evaluation reference.
 - `shrubs-09-pockets-olympus-air.jpg`: Olympus from the air. Soil pockets in rock cells carry the same brush, litter and grass as the slope beside them, so the smooth bare domes are gone. Live engine stills, RTX 4090.
+- `shrubs-10-merged-vv014.jpg`, `shrubs-11-merged-air.jpg`: the whole step on the night's merged branch, before and after: vv014, Olympus from the air and the low flight. Live engine stills, RTX 4090; the photo is the evaluation reference.
 - `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
 - `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
 # 2026-12-25
