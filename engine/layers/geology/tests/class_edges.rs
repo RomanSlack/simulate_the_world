@@ -96,15 +96,10 @@ fn a_class_border_strays_from_the_cell_edge() {
         // metres from the cell edge, by the area the class takes in the row
         let off: Vec<f64> = s.chunks((len * 64) as usize).map(|r| (r.iter().filter(|c| is(c)).count() as f64 / 64.0 - 10.0) * 38.2).collect();
         let rms = (off.iter().map(|v| v * v).sum::<f64>() / off.len() as f64).sqrt();
-        let (mut run, mut longest) = (0, 0);
-        for v in &off {
-            run = if v.abs() < 1.2 { run + 1 } else { 0 };
-            longest = longest.max(run);
-        }
-        let straight = longest as f64 * 60.0 * 38.2 / n as f64;
-        println!("{name}: strays {rms:.1} m rms, longest piece within 1.2 m of the edge {straight:.1} m");
-        assert!(rms > 2.0, "{name}: the border strays by {rms} m only");
-        assert!(straight < 20.0, "{name}: {straight} m of the border run along a cell edge");
+        let on_edge = off.iter().filter(|v| v.abs() < 1.2).count() as f64 / off.len() as f64;
+        println!("{name}: strays {rms:.1} m rms, {:.0} % of it within 1.2 m of the edge", 100.0 * on_edge);
+        assert!(rms > 3.0, "{name}: the border strays by {rms} m only");
+        assert!(on_edge < 0.35, "{name}: {on_edge} of the border runs along the cell edge");
     }
 }
 
