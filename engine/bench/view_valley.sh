@@ -7,7 +7,6 @@
 # renders those kept binaries instead (before and after under one GPU lock). One process per view.
 set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; KEEP=/root/view-valley-bin; mkdir -p "$OUT" "$KEEP"
-export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 if [ "${LOCKED:-0}" = 0 ]; then
   if [ "${BUILD:-1}" = 1 ]; then
     cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)|panicked|Finished" -A8
