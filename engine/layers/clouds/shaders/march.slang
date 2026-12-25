@@ -379,8 +379,10 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
 // of cf.orbit.x (the near field composites exactly as before), 1 from cf.orbit.x on.
 float ica_weight(float fp)
 {
+    // The fine shapes give way to a probability of cloud between 250 and 500 m (cl_layer_sigma):
+    // the split has to be complete by then, or the thin medium fills the gaps.
     float f1 = cf.orbit.x;
-    return f1 > 0.0 ? cl_smoothstep(0.25 * f1, f1, fp) : 0.0;
+    return f1 > 0.0 ? cl_smoothstep(0.25 * f1, cl_pf(27u) > 0.0 ? 0.5 * f1 : f1, fp) : 0.0;
 }
 
 // clouds-0021: a closed run of cloudy samples enters the segment as its cloudy fraction rp

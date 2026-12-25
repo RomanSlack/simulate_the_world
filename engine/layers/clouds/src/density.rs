@@ -185,14 +185,17 @@ pub fn cumulus_sigma(s0: f64, reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f
         push *= smoothstep(-120.0, 200.0, s0);
     }
     let s = (reach + push).min(hz - base);
-    if s <= 0.0 {
-        return 0.0;
-    }
     // The skin also frays where the small puffs draw back.
     let dry = 1.0 - smoothstep(-150.0, 500.0, s0)
         + 0.5 * (1.0 - smoothstep(0.0, 500.0, hz))
         + 0.6 * (1.0 - smoothstep(-50.0, 0.0, puff_m - puff_coarse_m)) * smoothstep(100.0, 700.0, hz);
-    let edge = smoothstep(0.0, (1.5 * fp).max(25.0 + 110.0 * dry), s) * (0.06 + 0.94 * smoothstep(-200.0, 250.0, s0));
+    // A skin wider than its own for the footprint grows to both sides, so the cloud keeps its size.
+    let skin = 25.0 + 110.0 * dry;
+    let wide = 0.5 * (1.5 * fp - skin).max(0.0);
+    if s <= -wide {
+        return 0.0;
+    }
+    let edge = smoothstep(-wide, skin + wide, s) * (0.06 + 0.94 * smoothstep(-200.0, 250.0, s0));
     let sig1 = 1.5 * CU_LWC1_KG_M3 / (RHO_WATER * r_liq);
     sig1 * ((hz - 0.5 * base).max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
 }
@@ -205,6 +208,23 @@ pub fn cumulus_tau(cover: f64, thick_m: f64, r_liq: f64) -> f64 {
     let t = thick_m / (1150.0 + 200.0 * cover);
     let sig1 = 1.5 * CU_LWC1_KG_M3 / (RHO_WATER * r_liq);
     1000.0 * sig1 * (0.36 + 0.1 * cover + 0.45 * cover * cover) * (1.0 - (-t * t).exp())
+}
+
+/// Optical depth at full cover of the unresolved form of layer `l` (`ClLayer::tau` in the shader). With
+/// the fine shapes it holds the mean depth of the form they have up close (rule 4).
+pub fn far_tau(l: usize, c: &crate::snapshot::LayerColumn, land: f64, p: &CloudParams) -> f64 {
+    let tau = layer_tau(c, land, p);
+    if !p.fine_shapes || tau <= 0.0 {
+        return tau;
+    }
+    if l == 2 {
+        let thin = 1.0 - smoothstep(0.5, 0.9, c.cover);
+        let path = tau + (CIRRUS_TAU * (1.0 - (-tau / CIRRUS_TAU).exp()) - tau) * thin;
+        return path * (1.0 + (CIRRUS_MEAN[0] + CIRRUS_MEAN[1] * c.cover.max(0.0).sqrt() - 1.0) * thin);
+    }
+    let domes = cumulus_weight(l, c.cover, land) * (1.0 - smoothstep(0.08, 0.32, c.ice_fraction));
+    let r_liq = (p.r_eff_liquid_um[1] as f64 + (p.r_eff_liquid_um[0] as f64 - p.r_eff_liquid_um[1] as f64) * land) * 1e-6;
+    tau + (cumulus_tau(c.cover, c.top_m - c.base_m, r_liq) - tau) * domes
 }
 
 /// Nominal thickness (m) of the ice sheet at the margin.
@@ -385,15 +405,9 @@ pub fn density_at(
         };
         let mut strat = 0.0;
         // Broken high cloud is thin cirrus (ADR 0098); near-overcast sheets keep the water path.
-        // Far away the same mean depth as near.
         let thin = 1.0 - smoothstep(0.5, 0.9, c.cover);
         let path = tau + (CIRRUS_TAU * (1.0 - (-tau / CIRRUS_TAU).exp()) - tau) * thin;
-        let far = if l == 2 && p.fine_shapes {
-            path * (1.0 + (CIRRUS_MEAN[0] + CIRRUS_MEAN[1] * c.cover.max(0.0).sqrt() - 1.0) * thin)
-        } else {
-            tau
-        };
-        let sigma_l = far / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
+        let sigma_l = far_tau(l, c, col.land, p) / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
         if wcu < 1.0 && cold < 1.0 {
             let cov = noise.coverage(l, (x_cov - shift).to_array(), c.cover_lod0 * prof, c.cover * prof, noise_offset, footprint_m);
             if cov > 0.0 {

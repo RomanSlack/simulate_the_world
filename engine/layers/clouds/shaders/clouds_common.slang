@@ -203,6 +203,13 @@ float cl_profile(float hn)
     return cl_smoothstep(0.0, CL_PROFILE_BASE, hn) * (1.0 - cl_smoothstep(CL_PROFILE_TOP, 1.0, hn));
 }
 
+// Mean depth of the near cumulus per unit of cover (density.rs cumulus_tau).
+float cl_cumulus_tau(float cover, float thick, float sig1)
+{
+    float t = thick / (1150.0 + 200.0 * cover);
+    return 1000.0 * sig1 * (0.36 + 0.1 * cover + 0.45 * cover * cover) * (1.0 - exp(-t * t));
+}
+
 // Layer state from its 10 interpolated fields (cover_lod0, cover, offset1, offset2, base,
 // top, water path, ice, wind_u, wind_v), the droplet radii, local east and north and the
 // time since the snapshot.
@@ -239,6 +246,8 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
         L.sig1 = lerp(tau, CL_CIRRUS_TAU * (1.0 - exp(-tau / CL_CIRRUS_TAU)), thin);
         tau = L.sig1 * lerp(1.0, CL_CIRRUS_MEAN.x + CL_CIRRUS_MEAN.y * sqrt(saturate(L.cc)), thin);
     }
+    // Far away a cumulus keeps the mean depth of its domes (rule 4).
+    if (l < 2u) tau = lerp(tau, cl_cumulus_tau(L.cc, L.z1 - L.z0, L.sig1), L.cu);
     L.sigma_l = tau / ((L.z1 - L.z0) * CL_PROFILE_INTEGRAL);
     L.tau = tau;
     return L;
@@ -384,12 +393,15 @@ float cl_cumulus_sigma(float s0, float reach, float dome, float puff, float coar
     float push = puff * (0.55 + 0.45 * cl_smoothstep(0.0, 400.0, hz));
     if (push > 0.0) push *= cl_smoothstep(-120.0, 200.0, s0);
     float s = min(reach + push, hz - base);
-    if (s <= 0.0) return 0.0;
     // Growing towers have a crisp skin; the thin rim of the base and the scraps beside a cloud
     // are mixing with dry air and fade out over a hundred metres.
     // The skin also frays where the small puffs draw back.
     float dry = cl_smoothstep(500.0, -150.0, s0) + 0.5 * cl_smoothstep(500.0, 0.0, hz) + 0.6 * cl_smoothstep(0.0, -50.0, fine) * cl_smoothstep(100.0, 700.0, hz);
-    float edge = cl_smoothstep(0.0, max(1.5 * fp, 25.0 + 110.0 * dry), s) * (1.0 - 0.94 * cl_smoothstep(250.0, -200.0, s0));
+    // A skin wider than its own for the footprint grows to both sides, so the cloud keeps its size.
+    float skin = 25.0 + 110.0 * dry;
+    float wide = 0.5 * max(1.5 * fp - skin, 0.0);
+    if (s <= -wide) return 0.0;
+    float edge = cl_smoothstep(-wide, skin + wide, s) * (1.0 - 0.94 * cl_smoothstep(250.0, -200.0, s0));
     cl_rise = saturate(hz / clamp(sqrt(max(s0, 0.0) * dome), 350.0, 1000.0));
     // The even light under a base hides its creases.
     cl_openness = lerp(1.0, cl_openness, cl_smoothstep(50.0, 700.0, hz));

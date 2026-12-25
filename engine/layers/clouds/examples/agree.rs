@@ -10,7 +10,7 @@
 //! cloud field seen from 2, 20 and 200 km. step: the same with 1/8 of the step. sky: owner pose, the
 //! sky light under the clouds, to compare the twin with the engine.
 use glam::DVec3;
-use stw_clouds::density::{CloudParams, cloud_column, density_at, east_north, layer_tau, profile};
+use stw_clouds::density::{CloudParams, cloud_column, density_at, east_north, far_tau, profile};
 use stw_clouds::snapshot::{CloudColumn, LayerColumn, Snapshot};
 use stw_clouds::{CloudNoise, NP_WORLD_SEED, layer_seed};
 use stw_planet_shape::WGS84;
@@ -72,7 +72,7 @@ impl Field<'_> {
             if a.cover <= 0.0 || a.top_m <= a.base_m {
                 return Lay::default();
             }
-            let tau = layer_tau(a, c.land, &self.p);
+            let tau = far_tau(i, a, c.land, &self.p);
             let sl = self.slab.unwrap_or(tau / ((a.top_m - a.base_m) * 0.7));
             Lay { z0: a.base_m, z1: a.top_m, sl, tau, cover: a.cover }
         });
@@ -246,7 +246,7 @@ fn march(f: &Field, k: &Cfg, s: &Sun, cam: DVec3, dir: DVec3, ta: f64, tb: f64, 
             c_at = t;
         }
         let fp = t * k.pa;
-        let w0 = if k.ica > 0.0 { smooth(0.25 * k.ica, k.ica, fp) } else { 0.0 };
+        let w0 = if k.ica > 0.0 { smooth(250.0, k.ica, fp) } else { 0.0 };
         let (sig, icef, hn, h) = f.sample(cam + dir * t, &c, fp);
         let mut lit = |t: f64, (sig, icef, hn, h): (f64, f64, f64, f64), len: f64, l: &mut f64, tr: &mut f64| {
             let q = cam + dir * t;
@@ -384,6 +384,7 @@ fn main() {
     let box_m = 48_000.0;
     let xy = |i: usize| (((i % n) as f64 + hash(i as u64)) / n as f64 * box_m, ((i / n) as f64 + hash(i as u64 + 77_777)) / n as f64 * box_m);
     let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    let ica: f64 = val("--ica").map_or(1000.0, |v| v.parse().unwrap());
     let only = val("--scene");
     let scenes: Vec<_> = scenes().into_iter().filter(|s| only.as_ref().is_none_or(|o| s.0.starts_with(o.as_str()))).collect();
     match a.first().map(String::as_str) {
@@ -397,7 +398,7 @@ fn main() {
                         let c = f.column(pl.at(x, y, *z0));
                         let m = 96;
                         let dz = (z1 - z0) / m as f64;
-                        let w = smooth(250.0, 1000.0, fp);
+                        let w = smooth(250.0, ica, fp);
                         let (mut tau, mut ti, mut pm) = (0.0f64, 0.0f64, 0.0f64);
                         let sf: f64 = c.l.iter().map(|l| l.sl).sum();
                         for k in 0..m {
@@ -515,7 +516,7 @@ fn main() {
                             let dir = pl.dir(el, 0.0);
                             for d in dist {
                                 for fine in if m == "step" { vec![None, Some(64.0), Some(1024.0)] } else { vec![None] } {
-                                    let k = Cfg { fine, ..VALLEY };
+                                    let k = Cfg { fine, ica, ..VALLEY };
                                     let r = par(n * n, threads, |i| {
                                         let (x, y) = xy(i);
                                         let q = pl.at(x, y, if el > 0.0 { lo } else { hi });

@@ -33,6 +33,18 @@ fn field(cover: f64, base: f64, thick: f64, land: f64, fp: f64) -> (f64, f64) {
     (depth / (N * N) as f64, lost / (N * N) as f64)
 }
 
+#[test]
+fn optical_depth_does_not_change_with_distance() {
+    for (cover, base, thick, land) in [(0.2, 2700.0, 2500.0, 1.0), (0.35, 2700.0, 2500.0, 1.0), (0.35, 2700.0, 1200.0, 1.0), (0.7, 600.0, 500.0, 0.0)] {
+        let near = field(cover, base, thick, land, 12.0).0;
+        for fp in [250.0, 500.0, 1000.0] {
+            let far = field(cover, base, thick, land, fp).0;
+            println!("cover {cover}, {thick} m deep: optical depth {near:.2} at 12 m, {far:.2} at {fp} m");
+            assert!((far / near - 1.0).abs() < 0.15, "cover {cover}, {thick} m deep: {near:.2} at 12 m, {far:.2} at {fp} m");
+        }
+    }
+}
+
 /// The map keeps no gaps inside a footprint, so its footprint has to stay below the clouds' size.
 #[test]
 fn shadow_is_as_dark_from_high_cameras() {
