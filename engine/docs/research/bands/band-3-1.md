@@ -3,10 +3,11 @@
 2026-12-25, band-3-1. The survey pages end at level 23 (1.0 to 1.2 m cells). Below that the engine
 draws gradient noise. This is the handover.
 
-**Result: there is a gap, not a bump, and it is on every ground.** Between 2 and 4 m the drawn ground has 0.65 to 0.8 of the
-relief of the 0.5 m lidar on slopes and fans. `STW_SURVEY_FILL=1` closes it to 0.95 to 1.0 on steep ground and 0.75 to 0.96
-below that. It is off by default because nobody has looked at it in the engine yet. **Bare rock keeps a gap from 1 to 2.8 m**
-(0.5 to 0.7): it needs steps and blocks, not more noise.
+**Result, corrected at 01:20 after judging point by point with a second survey: leave the handover as it is.**
+`STW_SURVEY_FILL=1` makes the height error worse in every test window and the slope error worse in both groups. **It stays off.**
+A sharper read of the pages gains nothing either: on about 100 mm the spline is 0.6 to 0.7 mm worse than the tip, level 24 pages 0.8 to 1.2 mm. See "Point by point".
+**Whether relief is missing at all is open:** the 2013 survey says today's ground is 15 to 35% short from 2 to 4 m, the 2023 survey, at other places, says it is not
+(1.09 and 1.00). The sections before "Point by point" rest on 2013 alone. **Bare rock** stays open: no pair of surveys here can judge it.
 
 ## What draws here today
 
@@ -70,7 +71,10 @@ pages, then the engine's rule. 92 test windows on natural ground, drawn / lidar:
   overshoots a smooth sheet (1.9 of the 1 m lidar at 2 to 2.8 m, 1.2 at 2.8 to 4 m; that product itself loses about
   30% of the 2 to 4 m octave), and the blocks come on top. Talus needs no filling.
 
-## Why there is a gap
+## Why the 0.5 m lidar shows a gap
+
+(Points 1 and 2 are the smaller part. The spline read and level 24 pages, which do without point 1, lift 0.55 only to 0.64 and 0.71 in the view windows, and the 2023
+survey itself holds 0.72 of the 2013 one there. Most of what 2013 has more is not in the survey the pages were made of.)
 
 1. **The interpolation.** Mesh points lie halfway between page samples. There Catmull-Rom passes
    0.35 of a 2.8 m wave and 0.78 of a 4 m wave (derived: 9/8 cos(w/2) - 1/8 cos(3w/2), 1.2 m cells).
@@ -85,7 +89,7 @@ pages, then the engine's rule. 92 test windows on natural ground, drawn / lidar:
   from 0.45 only to 0.48, 0.52 and 0.50. a = -0.75 and -1 make the error larger on soil (34.5 mm to 43.9 and 64.7 mm)
   and add false waves of 1 to 1.4 m. The spline is a little better everywhere (32.9 mm) but needs prefiltered pages. Not worth it.
 
-## The fix: one more octave where the survey ends
+## The fill: one more octave where the survey ends (rejected, stays off)
 
 `Terrain::fill` (`height.rs`), its twins in `terrain.slang` (`cs_generate`) and `select.slang` (`refine_interval`), and the node
 bounds in `select.rs`. On level 23 pages without finer pages the noise starts one lattice higher, 2.4 m instead of 1.2 m, at gain
@@ -104,6 +108,44 @@ band-30-10 found the same from its side: its `lacks(wave, 3 m)` gives 0.66 for a
 Test: `layers/terrain/tests/band_3_1.rs`. Its first version also asked waves of 4 and 8 m to stay within 25% of the 2013 lidar and failed
 (1.29 and 1.35). The fill hardly touches those waves; the pages themselves are rougher than the 2013 survey there. It now asks that the fill leaves them alone.
 
+## Point by point: tip, fill, sharper read
+
+Tool: `layers/terrain/tools/sharp_read.py` (both tables come from it). Windows of 128 m on slopes over 15 degrees, never judged by the survey the pages were made of.
+
+- **View windows:** in view and unblocked from vv014, olympus-air or vv009, in the test squares, the first 5 per pose of a fixed shuffle, fixed before any number
+  was seen. 15, of which one is shared by two poses, so 14 places. Pages there come from 2023, the judge is 2013. Only 6 can be used: 5 of vv009, 1 of vv014, **none of olympus-air**.
+- **Overlap windows:** added after the first run showed how few view windows are usable, with their own fixed rule. 11, where 2020 pages can be judged by 2023. None is chosen for a view,
+  and 8 of the 11 lie in one strip at the east edge (E 436.7 km), so they are not 11 independent places.
+
+Survey 2013 lies 0.9 m beside 2023 (0.40 m east, 0.83 m north). That shift was found on fit windows and taken out, and so was each window's mean height difference. Height is RMS of detail under
+about 9 m, whole height in brackets. The noise has the engine's statistics, not its hash. Drawn relief is taken on a 0.5 m grid, the surveys' on their 1 m posts.
+
+| | Overlap: 2020 pages, 2023 judge, 11 test windows | | | Views: 2023 pages, 2013 judge, 6 test windows | | |
+|---|---|---|---|---|---|---|
+| | height, mm | slope, deg | relief 2 to 2.8 / 2.8 to 4 m | height, mm | slope, deg | relief |
+| Tip: Catmull-Rom and noise | 100.4 (164.4) | 3.96 | 1.09 / 1.00 | 99.9 (138.1) | 4.09 | 0.82 / 0.85 |
+| `STW_SURVEY_FILL=1` | **106.6** (168.3) | **4.29** | **1.60 / 1.25** | **104.2** (141.2) | **4.34** | 1.14 / 0.99 |
+| Sharper read: spline, and noise | 101.1 (164.8) | 4.00 | 1.15 / 1.06 | 100.5 (138.5) | 4.12 | 0.88 / 0.91 |
+| Sharper read: level 24 pages, and noise | 101.6 (164.9) | 4.02 | 1.21 / 1.08 | 100.7 (138.6) | 4.13 | 0.93 / 0.93 |
+| Catmull-Rom without any noise | 95.2 (161.3) | 3.72 | 0.68 / 0.96 | 96.4 (135.5) | 3.91 | 0.55 / 0.82 |
+| Spline without noise | 96.0 (161.7) | 3.76 | 0.77 / 1.02 | 97.0 (135.9) | 3.94 | 0.64 / 0.88 |
+| **Floor: the pages' own survey against the judge** | 96.7 (161.9) | 3.79 | 0.98 / 1.07 | 97.3 (136.1) | 3.96 | 0.72 / 0.90 |
+
+Slope quantiles (0.1 to 0.99) (means over windows) stay within 0.5 degrees of the judge for tip, fill and spline alike.
+
+- **The 9 other view windows cannot judge anything.** On the cliffs of Olympus (all 5 of olympus-air, 4 of 5 of vv014) the 2013 and 2023 surveys are 0.4 to 2.5 m apart
+  (787 mm in detail under 9 m, 14.7 degrees). The rows of the table lie within 7 mm of each other there. The fill is worse than the tip in each of them too.
+- **Why a sharper read gains nothing.** Catmull-Rom already returns the pages' own survey to within 9 to 10 mm (median), the spline to 7 to 8 mm. Two surveys of the same slope
+  differ by about 97 mm in the same detail. At 3 m waves only an eighth to a fifth of the power is common to both surveys (coherence squared 0.13 to 0.19), at 2.4 m a tenth or
+  less. So detail a sharper read brings back is mostly detail the other survey does not confirm. The cause (instrument, ground classification, real change, leftover shift) was not separated.
+- **Kernels also tried:** Keys a = -0.75 and -1 are worse (98.2 and 104.4 mm without noise). An inverse filter with a noise limit is the best in height
+  (87.8 mm) because it smooths: it keeps 0.30 of the relief at 2 to 2.8 m. Not usable.
+- **All added noise makes the point error worse**, today's too (95.2 to 100.4 mm). That is what noise does. It is there for the look, below what the survey holds.
+
+Routes on paper: (a) a spline prefilter costs nothing per vertex (still 16 reads) but needs rebuilt pages, because the 2 cell border is too short to filter in place without
+seams, and wider node bounds. Keys -0.75 changes only constants (overshoot bound 0.28 to 0.45). (b) Level 24 pages: 4.4 MB per km2, about 0.9 GB for the two
+10 km tiles that hold the slopes of the three views, about 20 GB for all the lidar, four times level 23 (derived from the file sizes). Neither was built: neither wins. No switch was added.
+
 ## For the neighbours
 
 - **Rock, 1 to 2.8 m, still missing** (test windows, lidar less drawn, in quadrature): 4.1 cm at 1 to 1.4 m, 6.0 at 1.4 to 2 m, 7.9 at 2 to 2.8 m, RMS. That is
@@ -113,6 +155,6 @@ Test: `layers/terrain/tests/band_3_1.rs`. Its first version also asked waves of 
 
 ## Tried, continued
 
-- **Reading the picture** (`band-3-1-01.jpg`, computed hillshade, not the engine): with the fill the soil has the lidar's grain size at last, but the lidar's grain
-  runs in bands and small scarps and ours is even. The gap in amount is closed, the gap in form is not.
+- **Reading the picture** (`band-3-1-01.jpg`, computed hillshade, not the engine): with the fill the soil is closer to the lidar's grain size, but the lidar's grain
+  runs in bands and small scarps and ours is even. Noise does not give the form.
 - Windows in the tile `quarry` were first counted as soil and turf. Taken out.

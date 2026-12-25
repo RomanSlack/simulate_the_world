@@ -42,9 +42,9 @@ pub(crate) fn slope_filter(level: u8) -> f32 {
     }
 }
 
-/// Where the lidar pages end, and the gain of the noise octave with a lattice of two of their cells
-/// (2.4 m). Averaging and Catmull-Rom halve relief of 2 to 2.8 m, so the pages alone leave a gap there.
-/// 0.6 fits 0.5 m lidar (docs/research/bands/band-3-1.md). `STW_SURVEY_FILL=1` turns it on.
+/// Where the lidar pages end, and the gain of a trial noise octave with a lattice of two of their cells (2.4 m).
+/// 0.6 fits the relief of the 2013 0.5 m lidar, but judged point by point by a second survey it makes heights and
+/// slopes worse (docs/research/bands/band-3-1.md). Off; `STW_SURVEY_FILL=1` turns it on for comparison.
 pub const SURVEY_LEVEL: u8 = 23;
 pub const SURVEY_FILL: f64 = 0.6;
 
