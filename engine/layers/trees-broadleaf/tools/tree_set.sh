@@ -1,6 +1,6 @@
 #!/bin/bash
 # Review views of the valley trees (pod): tools/remote layers/trees-broadleaf/tools/tree_set.sh OUT "NAMES" [stw flags]
-# NAMES: any of near15 front side foot backlit creek tele, or handoff groves grovesnoon owner olympus vv014 ("" for the first seven). BUILD=1 builds first.
+# NAMES: any of near15 front side foot backlit creek tele, bark bark5, or handoff groves grovesnoon owner olympus vv014 ("" for the first seven). BUILD=1 builds first.
 set -uo pipefail
 OUT=$(realpath -m "$1"); NAMES=${2:-near15 front side foot backlit creek tele}; shift 2; mkdir -p "$OUT"
 if [ "${BUILD:-1}" = 1 ]; then
@@ -28,6 +28,8 @@ for n in $NAMES; do
     side) one $n --stand 40.695543,-111.857900,275,12 --utc $DAY "$@" & ;;
     backlit) one $n --stand 40.695578,-111.858071,262,12 --utc 2012-06-26T01:50 "$@" & ;;
     foot) one $n --stand 40.695543,-111.857900,260,-14 --utc $DAY "$@" & ;;
+    bark) one $n --stand 40.695538,-111.858055,282,2 --utc $DAY "$@" & ;;
+    bark5) one $n --stand 40.695534,-111.857982,262,4 --utc $DAY "$@" & ;;
     owner) one $n --stand 40.701214,-111.858794,156,2 --utc $DAY "$@" & ;;
     olympus) one $n --stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 "$@" & ;;
     vv014) one $n $(python3 -c "
