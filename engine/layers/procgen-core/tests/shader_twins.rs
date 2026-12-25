@@ -377,3 +377,68 @@ fn shared_hashes_give_the_same_bits() {
         assert!(difference(t, &rows, &w).is_some(), "{} would not see a wrong bit", t.name);
     }
 }
+
+/// Lattice hashes by position (columns, rows, layers of cells): word 0 of a row, and how many
+/// low bits of it are used.
+fn lattices() -> Vec<Twin> {
+    let none = || Cpu::Lib(|_, out| out.push(0));
+    let t = |name, file, names, row| Twin { name, shader: (file, names, row), cpu: none(), tol: 0.0 };
+    vec![
+        t("ground", "terrain-micro/shaders/micro.slang", &["lowbias32", "hash4"], "put(hash4(s, int(a), int(b), 1u + c));"),
+        t("rivers", "water-rivers/shaders/rivers.slang", &["hash3"], "put(hash3(int2(int(a), int(b)), s + c));"),
+        t("wetland", "wetland/shaders/wetland.slang", &["hash2"], "put(hash2(int2(int(a), int(b)), s + c));"),
+        t("rock", "geology/shaders/rock.slang", &["hash3"], "put(hash3(4u | (23u << 3u), a, b));"),
+        t("aspen", "trees-broadleaf/shaders/aspen.slang", &["asp_hash"], "put(asp_hash(uint2(a, b), s));"),
+        t("alpine", "ecology/shaders/alpine.slang", &["alp_hash"], "put(alp_hash(int3(int(a), int(b), int(c)), s));"),
+        t("steppe", "materials/shaders/include/steppe.slang", &[], "put(pcg3d(uint3(a, b, s)).x);"),
+        t("crowns", "procgen-core/shaders/procgen.slang", &["pcg3d"], "put(pcg3d(uint3(a ^ s, b ^ 0x51a7u, c ^ 0x77u)).x);"),
+        t("wind", "wind/shaders/wind.slang", &["wind_hash"], "put(wind_hash(uint2(a & 4095u, b & 4095u) + (1u + (c & 1u)) * uint2(8192u, 40960u)).x);"),
+    ]
+}
+
+/// Neighbouring cells look unrelated along every axis and diagonal, near zero and far out on the
+/// negative side, and no two cells of a neighbourhood share a hash more often than chance has it.
+#[test]
+fn lattice_hashes_favour_no_direction() {
+    const N: u32 = 128;
+    let twins = lattices();
+    let bases = [[0u32, 0], [-64i32 as u32, -64i32 as u32], [(-1_147_000_000i32) as u32, 1_057_000_000], [2_863_311_530, 1_431_655_765]];
+    let rows: Vec<[u32; 4]> = bases.iter().flat_map(|b| (0..N * N).map(|k| [b[0].wrapping_add(k % N), b[1].wrapping_add(k / N), b[0] >> 20, 77])).collect();
+    let Some(words) = run(&twins, &rows) else { return };
+    let mut bad = Vec::new();
+    for (t, [w, _]) in twins.iter().zip(&words) {
+        let (mut worst, mut twice) = ((0f64, String::new()), 0);
+        for (q, block) in w.chunks_exact((N * N) as usize).enumerate() {
+            let mut sorted = block.to_vec();
+            sorted.sort_unstable();
+            twice += sorted.windows(2).filter(|p| p[0] == p[1]).count();
+            for (bits, f) in [("high", (|h: u32| (h >> 16) as f64) as fn(u32) -> f64), ("low", |h| (h & 255) as f64)] {
+                let v: Vec<f64> = block.iter().map(|&h| f(h)).collect();
+                let mean = v.iter().sum::<f64>() / v.len() as f64;
+                let var = v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / v.len() as f64;
+                for (dx, dy) in [(1i32, 0i32), (0, 1), (1, 1), (1, -1), (2, 0), (0, 2), (4, 0), (0, 4), (8, 0), (0, 8), (16, 0), (0, 16)] {
+                    let (mut c, mut n) = (0.0, 0);
+                    for y in 0..N as i32 {
+                        for x in 0..N as i32 - dx {
+                            let yy = y + dy;
+                            if (0..N as i32).contains(&yy) {
+                                c += (v[(y * N as i32 + x) as usize] - mean) * (v[(yy * N as i32 + x + dx) as usize] - mean);
+                                n += 1;
+                            }
+                        }
+                    }
+                    let r = (c / n as f64 / var).abs() * (n as f64).sqrt(); // in standard errors
+                    if r > worst.0 {
+                        worst = (r, format!("{bits} bits, step ({dx}, {dy}), block {q}"));
+                    }
+                }
+            }
+        }
+        println!("{:8} worst correlation {:.1} standard errors ({}), {twice} equal hashes in {} cells", t.name, worst.0, worst.1, w.len());
+        // 96 values looked at per hash: 5 is out of reach of chance (6e-7 each).
+        if worst.0 > 5.0 || twice > 2 {
+            bad.push(t.name);
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
