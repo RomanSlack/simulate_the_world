@@ -264,7 +264,12 @@ impl NearPlacement {
             return None;
         }
         let (la, lo) = geodetic_from_normal(normal);
-        let noise = self.noise(geodetic_to_ecef(la, lo, ground as f64));
+        let here = geodetic_to_ecef(la, lo, ground as f64);
+        // Trees on rock stay: the shrubs skip those cells (shrubs.slang, `stand_on_rock`).
+        if !on_rock && self.taken.as_ref().is_some_and(|f| f(here)) {
+            return None;
+        }
+        let noise = self.noise(here);
         let suit = (0.8 * conc(7, 2.5) + 0.7 * conc(24, 9.0) + 0.35 * conc(2, 0.5) + 0.45 * ledge + 0.45 * pocket + 0.4 * shade + 0.75 * noise[0]) / 1.35 - steep;
         let cut = phi_inv(1.0 - (cover / BAND_COVER).min(0.97));
         // Cracks and pockets of the bare face between the bands: single small trees.
@@ -450,6 +455,7 @@ mod tests {
             }),
             albedo: Arc::new(|_| None),
             rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
+            taken: None,
         };
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
             p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()

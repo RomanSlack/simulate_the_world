@@ -15,6 +15,7 @@
 
 mod falls;
 mod obstacles;
+pub mod planform;
 mod surface;
 pub mod pass;
 
@@ -148,6 +149,8 @@ pub struct Rivers {
     pub cell_items: Vec<u32>,
     pub reaches: Vec<Reach>,
     pub mouths: Vec<Mouth>,
+    /// The regenerated valley river and its cut-off loops (empty until [`Rivers::naturalize`]).
+    pub natural: planform::Planform,
 }
 
 fn read_u32(dir: &Path, name: &str) -> Result<Vec<u32>, String> {
@@ -265,6 +268,7 @@ impl Rivers {
             cell_items,
             reaches,
             mouths,
+            natural: Default::default(),
         })
     }
 
@@ -372,7 +376,20 @@ impl Rivers {
                 }
             }
         }
-        if best > max_m { f32::MAX } else { best as f32 }
+        // Marsh pools and cut-off loops count as water too (wetland-0001).
+        if let Some((still, _)) = self.natural.marsh.as_ref().and_then(|m| (m.0)(e, n)) {
+            if f64::from(still) <= max_m {
+                best = best.min(f64::from(still));
+            }
+        }
+        best as f32
+    }
+
+    /// Share of the ground at `p` that belongs to the wetland layer's reeds, sedge and bare
+    /// mud (0 to 1): other ground plants keep out of it.
+    pub fn marsh_cover(&self, p: DVec3) -> f32 {
+        let (e, n) = self.plane(p);
+        self.natural.marsh.as_ref().and_then(|m| (m.0)(e, n)).map_or(0.0, |v| v.1)
     }
 
     /// Water fraction of a square box footprint of side `footprint_m` centred at (e, n): the
