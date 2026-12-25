@@ -18,6 +18,7 @@ mod timer;
 
 pub mod memory;
 pub mod cull;
+pub mod eye_horizon;
 pub mod ladder;
 pub mod scene;
 pub mod taau;

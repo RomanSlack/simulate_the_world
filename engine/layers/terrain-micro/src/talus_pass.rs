@@ -14,6 +14,7 @@ use std::sync::{Arc, mpsc};
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, Vec3};
 use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_to_key};
+use stw_render_core::eye_horizon::EyeHorizon;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
 use crate::block_shape::{ARCHETYPES, LOD_TRIS, mesh};
@@ -354,7 +355,8 @@ impl TalusGpu {
         st.tiles.insert(key, Some(tile));
     }
 
-    pub fn set_frame(&self, gpu: &GpuContext, f: &TalusFrameInput) {
+    /// `eye`: near the ground, blocks behind it and shadows that fall behind it are left out.
+    pub fn set_frame(&self, gpu: &GpuContext, f: &TalusFrameInput, eye: Option<&EyeHorizon>) {
         let mut guard = self.shared.state.borrow_mut();
         let st = &mut *guard;
         st.frame += 1;
@@ -426,6 +428,8 @@ impl TalusGpu {
         let sun_clip = self.sun_projection(f.camera, f.sun_dir, f.height_m);
         st.draws.clear();
         st.sun_draws.clear();
+        let ball = |p: &Page| (p.centre - f.camera, p.radius);
+        let lit: Vec<(DVec3, f64)> = eye.map_or(Vec::new(), |e| st.tiles.values().flatten().flat_map(|t| t.pages.iter().map(ball)).filter(|&(c, r)| planes.iter().all(|q| q.truncate().dot(c) + q.w >= -r) && !e.hides(c, r)).collect());
         let mut used = 0;
         for (k, p) in st.tiles.iter().flat_map(|(k, t)| t.iter().flat_map(move |t| t.pages.iter().map(move |p| (k, p)))) {
             let rel = p.centre - f.camera;
@@ -433,9 +437,9 @@ impl TalusGpu {
             let size = class_size(k.0);
             let px = 1.4 * size / (near * f.px_angle);
             let lod = if px > 240.0 { 0 } else if px > 45.0 { 1 } else if px > 14.0 { 2 } else { 3 };
-            let seen = near * f.px_angle * px_gone(k.0) < 2.0 * size && planes.iter().all(|q| q.truncate().dot(rel) + q.w >= -p.radius);
+            let seen = near * f.px_angle * px_gone(k.0) < 2.0 * size && planes.iter().all(|q| q.truncate().dot(rel) + q.w >= -p.radius) && !eye.is_some_and(|e| e.hides(rel, p.radius));
             let uv = sun_clip * rel.extend(1.0);
-            let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * p.radius / span && size > 1.2 * span / SHADOW_N as f64;
+            let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * p.radius / span && size > 1.2 * span / SHADOW_N as f64 && eye.is_none_or(|e| e.shades(rel, p.radius, f.sun_dir, &lit));
             if seen || shades {
                 st.offsets[p.slot as usize] = rel.as_vec3().extend(0.0).to_array();
                 used = used.max(p.slot as usize + 1);

@@ -17,6 +17,7 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, Vec3};
+use stw_render_core::eye_horizon::EyeHorizon;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
@@ -824,7 +825,8 @@ impl Shoots {
 
     /// Picks chunks and needle counts for the conifers trees-broadleaf lists for this frame
     /// (after its `set_frame`).
-    pub fn set_frame(&self, gpu: &GpuContext, f: &TreeFrameInput, trees: &TreesBroadleaf) {
+    /// `eye`: near the ground, trees behind it and shadows that fall behind it are left out.
+    pub fn set_frame(&self, gpu: &GpuContext, f: &TreeFrameInput, trees: &TreesBroadleaf, eye: Option<&EyeHorizon>) {
         let lib = library();
         let specs = specs();
         let m = f.view_proj;
@@ -840,7 +842,24 @@ impl Shoots {
                     ((enu.transpose() * n / n.length()).as_vec3(), 0.0)
                 })
                 .collect();
+            // Tree spheres, camera-relative ECEF: those the ground hides cannot be seen; the seen
+            // ones can catch a shadow, as the ground can.
+            let ball = |t: &ExtInst| {
+                let h = (lib[t.arch as usize].arch.height_m * t.scale) as f64;
+                (enu * (Vec3::from_array(t.rel).as_dvec3() + DVec3::Z * 0.5 * h), 0.75 * h + 1.0)
+            };
+            let seen: Vec<(DVec3, f64)> = eye.map_or(Vec::new(), |e| list.iter().filter(|t| t.visible).map(ball).filter(|&(c, r)| !e.hides(c, r)).collect());
             for t in list {
+                let mut t = *t;
+                if let Some(e) = eye {
+                    let (c, r) = ball(&t);
+                    t.visible &= !e.hides(c, r);
+                    t.casts &= e.shades(c, r, f.sun_dir, &seen);
+                    if !(t.visible || t.casts) {
+                        continue;
+                    }
+                }
+                let t = &t;
                 let h = lib[t.arch as usize].arch.height_m * t.scale;
                 let d = (Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h).length().max(0.5 * h);
                 let tall = h / (d * f.px_angle as f32);

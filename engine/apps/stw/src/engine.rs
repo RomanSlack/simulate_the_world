@@ -47,6 +47,8 @@ use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
 use stw_lighting_gi::sun::{CloudMapping, SunDebugTerm, SunDesc, SunFrame, key_body};
 use stw_lighting_gi::{self as lighting_gi, LightingDesc, LightingMode};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
+use rayon::prelude::*;
+use stw_render_core::eye_horizon::EyeHorizon;
 use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
 use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::gpu_select::{GpuFrame, SelCounters};
@@ -81,6 +83,8 @@ const SUN_FADE_DEG: (f64, f64) = (-2.0, 0.5);
 /// as tabulated in Wikipedia "Lux"). Added to the sky light on the ground and to the white
 /// balance's reference light; the sky dome itself does not draw it yet.
 const NIGHT_FLOOR: f64 = 0.002 / 683.0;
+/// Height above the ground (m) under which the ground is asked what it hides from the eye.
+const EYE_HORIZON_M: f64 = 1.0;
 
 // Keep solar scattering while the Moon lights the ground. Fade only
 // the final residual sky, well past the end of nautical twilight.
@@ -1902,6 +1906,26 @@ impl Engine {
                 r.set_obstacles(gpu, blocks.obstacles(), &w);
             }
         }
+        // Close above the ground, what stands behind it: the last seconds of the Dive (STW_EYE_HORIZON=0 draws it all).
+        let eye = (cs.d_raw_m < EYE_HORIZON_M && (self.talus.is_some() || self.shoots.is_some()) && std::env::var("STW_EYE_HORIZON").as_deref() != Ok("0")).then(|| {
+            let t0 = Instant::now();
+            let east = DVec3::Z.cross(up).normalize();
+            let north = up.cross(east);
+            let terrain = &self.terrain;
+            let ground: Vec<DVec3> = EyeHorizon::offsets()
+                .into_par_iter()
+                .map(|(e, n)| {
+                    let (la, lo, _) = ecef_to_geodetic(cam.pos + e * east + n * north);
+                    let h = terrain.height_at(la.to_degrees(), lo.to_degrees(), 26).0;
+                    stw_planet_shape::geodetic_to_ecef(la, lo, h) - cam.pos
+                })
+                .collect();
+            let eye = EyeHorizon::new([east, north, up], vp, &ground);
+            if std::env::var_os("STW_NEEDLES_LOG").is_some() {
+                eprintln!("eye horizon: {} of the ground cells seen, {:.2} ms", eye.seen(), t0.elapsed().as_secs_f64() * 1e3);
+            }
+            eye
+        });
         if let Some(t) = &self.talus {
             t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
                 camera: cam.pos,
@@ -1911,7 +1935,7 @@ impl Engine {
                 sun_dir: look.sun,
                 sun_intensity: look.sun_intensity,
                 sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
-            });
+            }, eye.as_ref());
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
@@ -2035,7 +2059,7 @@ impl Engine {
             };
             t.set_frame(gpu, &frame);
             if let Some(s) = &self.shoots {
-                s.set_frame(gpu, &frame, t);
+                s.set_frame(gpu, &frame, t, eye.as_ref());
             }
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
