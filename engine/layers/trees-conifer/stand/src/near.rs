@@ -616,6 +616,9 @@ pub const PLACE_RADIUS_M: f64 = 1_500.0;
 /// Terrain's land albedo (linear rgb) at a unit geodetic normal, if any.
 pub type AlbedoFn = Arc<dyn Fn(DVec3) -> Option<[f32; 3]> + Send + Sync>;
 
+/// Whether another layer owns the canopy at a point (ECEF, m).
+pub type TakenFn = Arc<dyn Fn(DVec3) -> bool + Send + Sync>;
+
 /// The data and seeds the tree map is decided from ([`crate::map`]).
 pub struct NearPlacement {
     pub field: Arc<CommunityField>,
@@ -625,6 +628,9 @@ pub struct NearPlacement {
     pub height_key: HeightKeyFn,
     pub albedo: AlbedoFn,
     pub rock: Option<RockFn>,
+    /// Ground (ECEF) whose canopy another layer draws, e.g. the foothill thickets of `shrubs`
+    /// (ADR 0095): no tree there at any distance.
+    pub taken: Option<TakenFn>,
 }
 
 impl NearPlacement {
