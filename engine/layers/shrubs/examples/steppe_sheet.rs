@@ -114,7 +114,7 @@ fn main() {
     let sun_l = DVec3::new(az.sin() * el.cos(), az.cos() * el.cos(), el.sin());
     let sun = enu(sun_l);
     let (sw, kw) = ([1.0f32, 0.93, 0.82], [0.13f32, 0.17, 0.25]);
-    steppe.set_frame(&gpu, &NearInput { camera_ecef: cam, view_proj: vp, px_angle: fov / h as f64, sun_dir: sun, sun_w: sw, sky_w: kw, sun_proj: None, wind_field: [[0.0; 4]; stw_wind::ROWS] }, Some(day));
+    steppe.set_frame(&gpu, &NearInput { camera_ecef: cam, view_proj: vp, px_angle: fov / h as f64, sun_dir: sun, sun_w: sw, sky_w: kw, sun_proj: None, sun_fine: glam::DMat4::ZERO, doy: day, wind_field: [[0.0; 4]; stw_wind::ROWS] }, Some(day));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     {
         let (s, d) = (graph.resources().view(TREES_SURFACE), graph.resources().view(VIS_DEPTH));

@@ -11,7 +11,7 @@ struct Frame
     float4x4 view_proj; // camera-relative ECEF -> clip
     float4 sun;         // direction (ECEF); w radians per pixel
     float4 sun_w;       // w individuals in the density atlas
-    float4 sky_w;       // w 1: drawing the trees' sun depth map
+    float4 sky_w;       // w 1: drawing the trees' 25 cm sun depth map, 2: their fine one
     float4 wind_field[WIND_ROWS]; // layers/wind
     float4 season[16];  // per leaf type: share present, share turned
 };
@@ -263,7 +263,7 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
         o.trans *= 1.0 - 0.8 * is_dead;
     }
     o.more = float4(UNDER[kind], h.y, W, dev);
-    if (caster)
+    if (F.sky_w.w == 1.0)
         p *= CASTER_SQUASH;
     float3 lean, lean0, still = pos.xyz + to_world(q, p);
     lean_of(pos.xyz, p.z, lean, lean0);
@@ -402,7 +402,7 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
     bool end = corner >= 2u;
     float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
     float3 lp = end ? s.b : s.a;
-    float3 lean, lean0, still = pos.xyz + to_world(q, lp * q.scale * (caster ? CASTER_SQUASH : float3(1.0, 1.0, 1.0)));
+    float3 lean, lean0, still = pos.xyz + to_world(q, lp * q.scale * (F.sky_w.w == 1.0 ? CASTER_SQUASH : float3(1.0, 1.0, 1.0)));
     lean_of(pos.xyz, lp.z * q.scale.z, lean, lean0);
     float3 w = still + lean;
     o.motion = object_motion(F.view_proj, w, still + lean0);
