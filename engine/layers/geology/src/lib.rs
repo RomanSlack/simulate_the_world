@@ -390,7 +390,18 @@ fn attitude() -> [glam::DVec3; 5] {
 /// Face and finest-unit (i, j) of the geodetic normal at ECEF `x`, in f64 (rock.slang's
 /// `cube_key`; S2 quadratic projection, planet-shape cube.rs).
 pub fn cube_key_f64(x: glam::DVec3) -> (u32, f64, f64) {
-    let p = glam::DVec3::new(x.x, x.y, x.z * 1.00673950).normalize();
+    // The latitude's tangent is z / r over 1 - e^2 N / (N + h). Leaving out the height h moved the
+    // lookup 3.3 m north per kilometre of it: 9 m, four mask cells, on Olympus.
+    const E2: f64 = 0.006_694_379_990_14;
+    let r = x.x.hypot(x.y);
+    let mut k = 1.0 / (1.0 - E2);
+    for _ in 0..3 {
+        let lat = (x.z * k).atan2(r);
+        let n = 6_378_137.0 / (1.0 - E2 * lat.sin().powi(2)).sqrt();
+        let h = r / lat.cos() - n;
+        k = 1.0 / (1.0 - E2 * n / (n + h));
+    }
+    let p = glam::DVec3::new(x.x, x.y, x.z * k).normalize();
     let a = p.abs();
     let axis = if a.x > a.y { if a.x > a.z { 0 } else { 2 } } else if a.y > a.z { 1 } else { 2 };
     let face = if p[axis] < 0.0 { axis + 3 } else { axis } as u32;
@@ -691,6 +702,18 @@ mod tests {
         assert_eq!(field.cover(18, 4, ci + 4, cj), None);
         assert_eq!(field.cover(18, 4, ci + PAGE as u32 + 7, 20 * PAGE as u32), None);
         assert_eq!(field.cover(18, 3, ci + 5, cj), None);
+    }
+
+    /// A point and the ground straight below it share a cell, at any height.
+    #[test]
+    fn height_does_not_move_the_key() {
+        let key = |h: f64| cube_key_f64(geodetic_ecef(40.6566, -111.7712, h));
+        let (face, i, j) = key(0.0);
+        for h in [1300.0, 2750.0, 12_000.0] {
+            let (f, a, b) = key(h);
+            let off_m = (a - i).hypot(b - j) * 38.2 / 16384.0;
+            assert!(f == face && off_m < 0.05, "{off_m} m off at height {h}");
+        }
     }
 
     #[test]
