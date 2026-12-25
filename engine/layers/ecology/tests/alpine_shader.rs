@@ -305,7 +305,7 @@ fn the_colour_holds_from_near_to_far() {
 }
 
 #[test]
-#[ignore = "bug: beyond 2 m per pixel the edges are too sharp for the breakup that faded out; swarm/alpine bc0cd652 softens them"]
+#[ignore = "bug: beyond 2 m per pixel the edges are too sharp for the breakup that faded out, shares drift by up to 0.24; swarm/alpine brings that to 0.11, the limit is 0.10"]
 fn the_shares_hold_from_near_to_far() {
     colour_and_shares_from_near_to_far(|_, share, _| share > 0.10);
 }
