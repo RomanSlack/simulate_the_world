@@ -2161,19 +2161,15 @@ float4 canopy_main(FsIn i, out float share)
         float f0 = 1.0 - hit;                       // view hits the ground
         // shadow of shrubs on what is seen (0.6: shadows behind shrubs are partly hidden)
         float S = 0.6 * (1.0 - exp(-lam_s * (PI * rs * rs + 2.0 * rs * hs * sqrt(max(1.0 - mu_s * mu_s, 0.0)) / mu_s)));
-        float3 skyk = fr.sky_w.rgb * 0.8;
-        float3 sunk = fr.sun_w.rgb * mu_s;
-        float ksky = dot(skyk, float3(0.2126, 0.7152, 0.0722)) / max(dot(skyk + sunk, float3(0.2126, 0.7152, 0.0722)), 1e-6);
-        float sh_dark = 1.0 - S * (1.0 - ksky);
-        float3 grass_col = canopy_lit / max(cover, 1e-4);
+        // Shrub shadows (S) hide the sun only.
+        float3 grass_col = (canopy_lit - S * canopy_sun) / max(cover, 1e-4);
         // crown: grey-green (Artemisia tridentata, about 0.07 / 0.11 / 0.10 at 450 / 550 /
         // 650 nm), half its visible crown sunlit on average, self-shaded sky
         float3 shrub_col = SHRUB_REFL * (fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0) + fr.sky_w.rgb * 0.55);
         // Placement samples ecology per tuft. Apply that probability to
         // density before projection. Only uncovered soil mixes by land share.
         opacity = hit + f0 * grass_share;
-        c = ((f0 * grass_share * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col) / max(opacity,1e-5);
-        // Shrub shadows (S) hide the sun only.
+        c = (f0 * grass_share * (ground_lit - S * ground_sun) + fg * grass_col + fs * shrub_col) / max(opacity,1e-5);
         float3 direct = (f0 * grass_share * ground_sun + fg * canopy_sun / max(cover, 1e-4)) * (1.0 - S)
                       + fs * SHRUB_REFL * fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0);
         share = saturate(dot(direct, float3(0.2126, 0.7152, 0.0722)) / max(dot(c, float3(0.2126, 0.7152, 0.0722)) * opacity, 1e-6));
