@@ -13,7 +13,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, DVec4, Vec3};
 use stw_ecology::{CommunityField, field::W_WATER};
-use stw_planet_shape::{ecef_to_geodetic, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
+use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
@@ -28,13 +28,19 @@ pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surfac
 const LEAVES: u32 = 6000;
 const LEVELS: usize = 8;
 /// Leaves drawn per squared pixel of crown height.
-const LEAVES_PER_PX2: f64 = 0.35;
+const LEAVES_PER_PX2: f64 = 0.2;
 const MAX_NEAR: usize = 1 << 15;
+/// Crowns this near the camera also cast into the trees' sun depth map, with this many leaves.
+const CASTER_M: [f32; 2] = [60.0, 45.0];
+const CASTER_LEAVES: [f32; 2] = [230.0, 90.0];
+const MAX_CASTERS: usize = 4096;
+/// The trees' sun depth map (layers/trees-broadleaf `pass::SUN_DEPTH`).
+pub const TREES_SUN: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
+pub const SUN_PASS: &str = "shrubs.near_sun";
 /// The placement re-runs when the camera has moved this far (m).
 const REPLACE_M: f64 = 24.0;
 /// A background placement is applied this many frames after it starts (rule 3).
 const APPLY_AFTER_FRAMES: u64 = 8;
-const RASTER_M: f64 = 2.0;
 
 pub type HeightFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
 
@@ -72,6 +78,8 @@ pub struct NearInput {
     pub sun_dir: DVec3,
     pub sun_w: [f32; 3],
     pub sky_w: [f32; 3],
+    /// The trees' sun projection (`TreesBroadleaf::sun_projection`); None without their map.
+    pub sun_proj: Option<glam::DMat4>,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
 }
@@ -94,48 +102,74 @@ fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
 }
 
+/// Whether the ground may come within `reach` (m) of the camera although the ground straight
+/// below is farther: beside a steep face, where `shrubs.surface` still leaves its near crowns
+/// to this pass. Sixteen samples and a margin; a false yes only costs a placement.
+fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
+    let (lat, lon, _) = ecef_to_geodetic(camera);
+    (0..16).any(|k| {
+        let (r, a) = (reach * if k < 8 { 0.5 } else { 1.0 }, k as f64 * std::f64::consts::FRAC_PI_4);
+        let (la, lo) = (lat + r * a.sin() / 6_371_000.0, lon + r * a.cos() / (6_386_000.0 * lat.cos()));
+        let ground = geodetic_to_ecef(la, lo, height(la.to_degrees(), lo.to_degrees()));
+        (ground - camera).length() < 1.35 * reach
+    })
+}
+
+/// Terrain positions at the nodes of the cube-sphere's level-22 grid (about 2 m) around a point.
+/// The nodes belong to the planet, not to the call, so two placements agree bit for bit where
+/// they overlap and a crown never flips because the camera moved.
 struct Raster {
-    o: DVec3,
-    e: DVec3,
-    n: DVec3,
-    half: f64,
-    k: usize,
+    face: u8,
+    i0: i64,
+    j0: i64,
+    ni: i64,
+    nj: i64,
     pos: Vec<DVec3>,
+}
+
+const RASTER_LEVEL: u8 = 22;
+
+fn up_of(p: DVec3) -> DVec3 {
+    let (lat, lon, _) = ecef_to_geodetic(p);
+    normal_from_geodetic(lat, lon)
 }
 
 impl Raster {
     fn build(height: &HeightFn, c: DVec3, half: f64) -> Self {
-        let (lat, lon, _) = ecef_to_geodetic(c);
-        let up = normal_from_geodetic(lat, lon);
-        let e = DVec3::Z.cross(up).normalize();
-        let n = up.cross(e);
-        let o = geodetic_to_ecef(lat, lon, 0.0);
-        let k = (2.0 * half / RASTER_M).ceil() as usize + 1;
-        let (rm, rn) = (6_371_000.0, 6_386_000.0 * lat.cos());
-        let mut pos = Vec::with_capacity(k * k);
-        for j in 0..k {
-            for i in 0..k {
-                let (x, y) = (-half + i as f64 * RASTER_M, -half + j as f64 * RASTER_M);
-                let (la, lo) = (lat + y / rm, lon + x / rn);
-                pos.push(geodetic_to_ecef(la, lo, height(la.to_degrees(), lo.to_degrees())));
-            }
-        }
-        Raster { o, e, n, half, k, pos }
+        let (key, _) = normal_to_key(up_of(c), RASTER_LEVEL);
+        let (ci, cj) = (key.i as i64, key.j as i64);
+        let last = 1i64 << RASTER_LEVEL;
+        let node = |i: i64, j: i64| {
+            let shift = 32 - RASTER_LEVEL;
+            let (lat, lon) = geodetic_from_normal(finest_to_normal(key.face, (i as u64) << shift, (j as u64) << shift));
+            geodetic_to_ecef(lat, lon, height(lat.to_degrees(), lon.to_degrees()))
+        };
+        // node spacing here (the grid is finest at the face corners), then the reach in cells
+        let surf = |i: i64, j: i64| {
+            let shift = 32 - RASTER_LEVEL;
+            let (lat, lon) = geodetic_from_normal(finest_to_normal(key.face, (i as u64) << shift, (j as u64) << shift));
+            geodetic_to_ecef(lat, lon, 0.0)
+        };
+        let (di, dj) = ((surf(ci + 1, cj) - surf(ci, cj)).length(), (surf(ci, cj + 1) - surf(ci, cj)).length());
+        let (hi, hj) = ((1.3 * half / di).ceil() as i64, (1.3 * half / dj).ceil() as i64);
+        let (i0, j0) = ((ci - hi).max(0), (cj - hj).max(0));
+        let (ni, nj) = ((ci + hi).min(last) - i0 + 1, (cj + hj).min(last) - j0 + 1);
+        let pos = (0..nj).flat_map(|j| (0..ni).map(move |i| (i, j))).map(|(i, j)| node(i0 + i, j0 + j)).collect();
+        Raster { face: key.face, i0, j0, ni, nj, pos }
     }
-    fn at(&self, x: f64, y: f64) -> Option<DVec3> {
-        let (gx, gy) = ((x + self.half) / RASTER_M, (y + self.half) / RASTER_M);
-        if gx < 0.0 || gy < 0.0 || gx >= (self.k - 1) as f64 || gy >= (self.k - 1) as f64 {
+
+    /// Terrain point and normal under `q` (ECEF); None outside or on another cube face.
+    fn at(&self, q: DVec3) -> Option<(DVec3, DVec3)> {
+        let (key, f) = normal_to_key(up_of(q), RASTER_LEVEL);
+        let (i, j) = (key.i as i64 - self.i0, key.j as i64 - self.j0);
+        if key.face != self.face || i < 1 || j < 1 || i + 2 >= self.ni || j + 2 >= self.nj {
             return None;
         }
-        let (i, j) = (gx as usize, gy as usize);
-        let (tx, ty) = (gx - i as f64, gy - j as f64);
-        let p = |i: usize, j: usize| self.pos[j * self.k + i];
-        Some((p(i, j) * (1.0 - tx) + p(i + 1, j) * tx) * (1.0 - ty) + (p(i, j + 1) * (1.0 - tx) + p(i + 1, j + 1) * tx) * ty)
-    }
-    fn normal(&self, x: f64, y: f64) -> Option<DVec3> {
-        let dx = self.at(x + RASTER_M, y)? - self.at(x - RASTER_M, y)?;
-        let dy = self.at(x, y + RASTER_M)? - self.at(x, y - RASTER_M)?;
-        Some(dx.cross(dy).normalize())
+        let p = |i: i64, j: i64| self.pos[(j * self.ni + i) as usize];
+        let bil = |i: i64, j: i64| (p(i, j) * (1.0 - f.x) + p(i + 1, j) * f.x) * (1.0 - f.y) + (p(i, j + 1) * (1.0 - f.x) + p(i + 1, j + 1) * f.x) * f.y;
+        let g = bil(i, j);
+        let n = (bil(i + 1, j) - bil(i - 1, j)).cross(bil(i, j + 1) - bil(i, j - 1)).normalize();
+        Some((g, if n.dot(g) < 0.0 { -n } else { n }))
     }
 }
 
@@ -147,14 +181,15 @@ impl NearPlacement {
     /// Crowns within `radius` of `centre` (ECEF): base (ECEF), up, height, radius, tint, kind,
     /// seed, fade hash, closure. Same lattice and hashes as `crowns_along`.
     pub fn place(&self, centre: DVec3, radius: f64) -> Vec<(DVec3, NearShrub, f32)> {
-        let ras = Raster::build(&self.height, centre, radius + CONCAVITY_SPACING_M as f64 + 3.0 * RASTER_M);
+        let ras = Raster::build(&self.height, centre, radius + CONCAVITY_SPACING_M as f64 + 8.0);
         let (oct, seed) = pass::seeds();
         let var_all: f32 = oct.iter().map(|o| o.1 * o.1).sum();
         let cell = CROWN_CELL_M as f64;
+        let up0 = up_of(centre);
         let mut cells = std::collections::BTreeSet::new();
         for p in &ras.pos {
-            let d = *p - ras.o;
-            if d.dot(ras.e).powi(2) + d.dot(ras.n).powi(2) > radius * radius {
+            let d = *p - centre;
+            if (d - up0 * d.dot(up0)).length_squared() > radius * radius {
                 continue;
             }
             let c = (*p / cell).floor();
@@ -169,9 +204,7 @@ impl NearPlacement {
             let hs = pcg3d([cu[0] ^ seed[0], cu[1] ^ seed[1], cu[2] ^ seed[2]]);
             let h2 = pcg3d([hs[0] ^ seed[2], hs[1] ^ seed[0], hs[2] ^ seed[1]]);
             let q = DVec3::new(c[0] as f64 + u24(h2[0]) as f64, c[1] as f64 + u24(h2[1]) as f64, c[2] as f64 + u24(h2[2]) as f64) * cell;
-            let d = q - ras.o;
-            let (x, y) = (d.dot(ras.e), d.dot(ras.n));
-            let (Some(g), Some(n)) = (ras.at(x, y), ras.normal(x, y)) else { continue };
+            let Some((g, n)) = ras.at(q) else { continue };
             if (q - g).dot(n).abs() >= 0.5 * cell {
                 continue;
             }
@@ -190,10 +223,12 @@ impl NearPlacement {
             let Some(site) = Site::of([f0, f1], w0, cv, hh as f32) else { continue };
             // terrain shift, from the raster (the shader: from vis.depth)
             let sp = CONCAVITY_SPACING_M as f64;
+            let e = DVec3::Z.cross(up).normalize();
+            let no = up.cross(e);
             let ring: Option<Vec<DVec3>> = (0..8)
                 .map(|k| {
                     let a = k as f64 * std::f64::consts::FRAC_PI_4;
-                    ras.at(x + sp * a.cos(), y + sp * a.sin())
+                    ras.at(g + (e * a.cos() + no * a.sin()) * sp).map(|r| r.0)
                 })
                 .collect();
             let Some(ring) = ring else { continue };
@@ -253,11 +288,14 @@ struct NearState {
     centre: DVec3,
     list: Placed,
     draws: Vec<(u32, std::ops::Range<u32>)>,
+    casters: Vec<(u32, std::ops::Range<u32>)>,
 }
 
 struct Shared {
     pipe: wgpu::RenderPipeline,
+    sun_pipe: Option<wgpu::RenderPipeline>,
     frame: wgpu::Buffer,
+    sun_frame: wgpu::Buffer,
     inst: wgpu::Buffer,
     state: RefCell<NearState>,
 }
@@ -268,11 +306,12 @@ pub struct NearShrubs {
 }
 
 impl NearShrubs {
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, place: NearPlacement) -> Self {
+    /// `sun_map`: the trees publish their sun depth map, and near crowns cast into it.
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, place: NearPlacement, sun_map: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs.near", SPIRV);
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32];
-        let pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mk = |sun: bool| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(NEAR_PASS),
             layout: None,
             vertex: wgpu::VertexState {
@@ -294,20 +333,24 @@ impl NearShrubs {
                 module: &module,
                 entry_point: Some("near_fs"),
                 compilation_options: Default::default(),
-                targets: &[
+                targets: if sun { &[] } else { &[
                     Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALL }),
                     Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
-                ],
+                ] },
             }),
             multiview_mask: None,
             cache: None,
         });
         let buf = |label, size, usage| dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         let frame = buf("shrubs.near.frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let inst = buf("shrubs.near.instances", (MAX_NEAR * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
-        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new() });
-        let shared = Rc::new(Shared { pipe, frame, inst, state });
-        graph.add_pass(Box::new(NearPass { shared: shared.clone(), bind: None }));
+        let sun_frame = buf("shrubs.near.sun_frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let inst = buf("shrubs.near.instances", ((MAX_NEAR + MAX_CASTERS) * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
+        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new() });
+        let shared = Rc::new(Shared { pipe: mk(false), sun_pipe: sun_map.then(|| mk(true)), frame, sun_frame, inst, state });
+        if sun_map {
+            graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: true, bind: None }));
+        }
+        graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: false, bind: None }));
         Self { shared, place: Arc::new(place) }
     }
 
@@ -316,7 +359,9 @@ impl NearShrubs {
         let outer = NEAR_FADE_M[0] as f64;
         let (lat, lon, h) = ecef_to_geodetic(f.camera_ecef);
         st.draws.clear();
-        if h - (self.place.height)(lat.to_degrees(), lon.to_degrees()) > outer {
+        st.casters.clear();
+        let below = (self.place.height)(lat.to_degrees(), lon.to_degrees());
+        if h - below > outer && !ground_within(&self.place.height, f.camera_ecef, outer) {
             return;
         }
         // Centres snap to a planet-fixed grid, so the set drawn depends on the pose only.
@@ -346,9 +391,14 @@ impl NearShrubs {
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|p| p / p.truncate().length());
         let mut levels: Vec<Vec<NearShrub>> = vec![Vec::new(); LEVELS];
+        let mut casters: [Vec<NearShrub>; 2] = Default::default();
         for (base, s, u) in &st.list {
             let mut s = *s;
             let rel = *base - f.camera_ecef;
+            if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u {
+                let sage = (s.tint[3] > 0.5) as usize;
+                casters[sage].push(NearShrub { pos_h: [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]], drawn: CASTER_LEAVES[sage].min(s.full), ..s });
+            }
             let h = s.pos_h[3] as f64;
             let up = Vec3::new(s.up_r[0], s.up_r[1], s.up_r[2]).as_dvec3();
             let centre = rel + up * 0.5 * h;
@@ -371,6 +421,16 @@ impl NearShrubs {
                 st.draws.push((6 * ((LEAVES >> l) + 1), n..all.len() as u32));
             }
         }
+        let mut left = MAX_CASTERS;
+        for (k, list) in casters.iter().enumerate() {
+            let list = &list[..list.len().min(left)];
+            left -= list.len();
+            if !list.is_empty() {
+                let n = all.len() as u32;
+                all.extend_from_slice(list);
+                st.casters.push((6 * CASTER_LEAVES[k] as u32, n..all.len() as u32));
+            }
+        }
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }
@@ -383,11 +443,18 @@ impl NearShrubs {
             wind_field: f.wind_field,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
+        if let Some(p) = f.sun_proj {
+            let mut c = NearFrame { view_proj: p.as_mat4().to_cols_array_2d(), ..u };
+            c.sky_w[3] = 1.0;
+            gpu.queue.write_buffer(&self.shared.sun_frame, 0, bytemuck::bytes_of(&c));
+        }
     }
 }
 
 struct NearPass {
     shared: Rc<Shared>,
+    /// Draws the casters into the trees' sun depth map.
+    sun: bool,
     bind: Option<wgpu::BindGroup>,
 }
 
@@ -396,8 +463,12 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None },
 impl Pass for NearPass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: NEAR_PASS,
-            kind: PassKind::Raster(RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
+            name: if self.sun { SUN_PASS } else { NEAR_PASS },
+            kind: PassKind::Raster(if self.sun {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: TREES_SUN, clear: None }) }
+            } else {
+                RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
+            }),
             reads: &[],
             writes: &[],
             max_dispatches: LEVELS as u32,
@@ -406,20 +477,75 @@ impl Pass for NearPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
+        let (pipe, frame) = if self.sun { (sh.sun_pipe.as_ref().unwrap(), &sh.sun_frame) } else { (&sh.pipe, &sh.frame) };
         let bind = self.bind.get_or_insert_with(|| {
             ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(NEAR_PASS),
-                layout: &sh.pipe.get_bind_group_layout(0),
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: sh.frame.as_entire_binding() }],
+                layout: &pipe.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
             })
         });
         let st = sh.state.borrow();
         let mut e = ctx.raster();
-        e.set_pipeline(&sh.pipe);
+        e.set_pipeline(pipe);
         e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, sh.inst.slice(..));
-        for (n, inst) in &st.draws {
+        for (n, inst) in if self.sun { &st.casters } else { &st.draws } {
             e.draw(0..*n, inst.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Flying beside a slope: the ground below is out of reach, the slope is not. The far shader
+    /// drops the crowns within the fade distance of the camera, so the near pass must run.
+    #[test]
+    fn a_steep_face_beside_the_camera_is_in_reach() {
+        let reach = NEAR_FADE_M[0] as f64;
+        let (lat, lon) = (40.6f64, -111.7f64);
+        let camera = |above: f64| geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 2000.0 + above);
+        // Rises 40 degrees toward the direction `az`, through 2000 m under the camera.
+        for az in [0.0f64, 0.4, 2.0, 4.5] {
+            let slope: HeightFn = Arc::new(move |la, lo| {
+                let (x, y) = ((lo - lon).to_radians() * 6_386_000.0 * lat.to_radians().cos(), (la - lat).to_radians() * 6_371_000.0);
+                2000.0 + 40f64.to_radians().tan() * (x * az.cos() + y * az.sin())
+            });
+            // 200 m above the ground below, 153 m from the slope.
+            assert!(ground_within(&slope, camera(200.0), reach), "slope toward {az}");
+        }
+        let flat: HeightFn = Arc::new(|_, _| 2000.0);
+        assert!(!ground_within(&flat, camera(1.4 * reach), reach));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two placements started from different centres see the same ground, bit for bit.
+    #[test]
+    fn overlapping_rasters_agree() {
+        let height: HeightFn = Arc::new(|lat, lon| 1500.0 + 40.0 * (lat * 9000.0).sin() + 25.0 * (lon * 7000.0).cos());
+        let c = geodetic_to_ecef(40.67f64.to_radians(), (-111.79f64).to_radians(), 1500.0);
+        let up = up_of(c);
+        let e = DVec3::Z.cross(up).normalize();
+        let n = up.cross(e);
+        let (a, b) = (Raster::build(&height, c, 80.0), Raster::build(&height, c + e * 31.7 - n * 17.3, 80.0));
+        let mut seen = 0;
+        for k in 0..2000u32 {
+            let h = pcg3d([k, 1, 2]).map(|x| x as f64 / u32::MAX as f64 - 0.5);
+            let q = c + e * h[0] * 100.0 + n * h[1] * 100.0 + up * h[2] * 4.0;
+            if let (Some(x), Some(y)) = (a.at(q), b.at(q)) {
+                assert_eq!(x, y);
+                assert!(x.1.dot(up) > 0.0);
+                let (lat, lon, h) = ecef_to_geodetic(x.0);
+                assert!((h - height(lat.to_degrees(), lon.to_degrees())).abs() < 0.5);
+                seen += 1;
+            }
+        }
+        assert!(seen > 1500, "{seen}");
     }
 }
