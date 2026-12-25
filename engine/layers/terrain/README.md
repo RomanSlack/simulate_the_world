@@ -406,9 +406,9 @@ top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` 
 
 `--preview --window face` writes grey CPU stills in about a minute, for exploring.
 
-The near sun march now plans up to 7 page levels and 40 steps. At vv014 it reads 659 pages up
-to L23 instead of 228 up to L22, for about 0.12 ms more (L40S, shared, indicative). On survey
-terrain alone a blind reviewer called that a tie.
+The near sun march now plans up to 7 page levels and 40 steps, so at vv014 it reaches L23
+instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, shared runs,
+indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
 cracks land on steep soil, and there is no talus at the foot of the walls.
