@@ -539,7 +539,7 @@ impl SteppeShrubs {
             let bound = (s.h.max(2.0 * s.r) * 0.8) as f64;
             let c = rel + s.up.as_dvec3() * 0.5 * s.h as f64;
             if f.sun_proj.is_some() && (dist as f32) < CASTER_M {
-                let k = CASTER_LEAVES[((dist as f32) > 40.0) as usize].min(full);
+                let k = (CASTER_LEAVES[0] + (CASTER_LEAVES[1] - CASTER_LEAVES[0]) * step(30.0, 80.0, dist as f32)).min(full);
                 let mut j = i;
                 j.rot[2] = k;
                 j.rot[3] = (l.radii.partition_point(|r| *r > 0.006) as f32).min(48.0);
