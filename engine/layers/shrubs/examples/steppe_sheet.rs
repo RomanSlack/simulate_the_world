@@ -142,7 +142,7 @@ fn main() {
     for e in gpu.take_errors() {
         eprintln!("wgpu error: {e}");
     }
-    let data = buf.slice(..).get_mapped_range();
+    let data = buf.slice(..).get_mapped_range().expect("mapped");
     let half = |i: usize| {
         let b = u16::from_le_bytes([data[2 * i], data[2 * i + 1]]) as u32;
         let (s, e, m) = (b >> 15, (b >> 10) & 31, b & 1023);

@@ -37,6 +37,7 @@ pub mod leaf {
     pub const SERVICE_FLOWER: u32 = 12;
     pub const SERVICE_BERRY: u32 = 13;
     pub const SHRED: u32 = 14;
+    pub const LITTER: u32 = 15;
 }
 /// Wood types.
 pub mod wood {
@@ -120,6 +121,8 @@ fn pack(v: Vec3) -> u32 {
 }
 
 struct Grower {
+    /// Hash of the last stem; a stalk's heads take it, so they come and go together.
+    last: u32,
     g: Rng,
     leaves: Vec<Leaf>,
     segs: Vec<Seg>,
@@ -157,26 +160,29 @@ impl Grower {
         let ax = (b - a).normalize_or(Vec3::Z);
         let e = ax.any_orthonormal_vector();
         let f = ax.cross(e);
-        let (ph, turns) = (self.g.r(0.0, 6.28), self.g.r(0.6, 1.7) * if self.g.f() < 0.5 { -1.0 } else { 1.0 });
+        let sign = if self.g.f() < 0.5 { -1.0 } else { 1.0 };
+        let (ph, turns) = (self.g.r(0.0, 6.28), self.g.r(0.5, 1.2) * sign);
+        let (ph2, turns2) = (self.g.r(0.0, 6.28), self.g.r(1.7, 2.8) * -sign);
         let mut nodes = Vec::with_capacity(n + 1);
         for i in 0..=n {
             let t = i as f32 / n as f32;
             let (t2, t3) = (t * t, t * t * t);
             let mut p = a * (2.0 * t3 - 3.0 * t2 + 1.0) + da * (t3 - 2.0 * t2 + t) + b * (3.0 * t2 - 2.0 * t3) + db * (t3 - t2);
             if i > 0 && i < n {
-                // a slow twist and a kink at every node
+                // a slow twist with a quicker crook on it
                 let w = wander * len * (t * (1.0 - t) * 4.0).sqrt();
-                let an = ph + turns * 6.28 * t;
-                p += (e * an.cos() + f * an.sin()) * w * 0.7 + self.g.sph() * w * 0.55;
+                let (a1, a2) = (ph + turns * 6.28 * t, ph2 + turns2 * 6.28 * t);
+                p += (e * a1.cos() + f * a1.sin()) * w * 0.75 + (e * a2.cos() + f * a2.sin()) * w * 0.32 + self.g.sph() * w * 0.10;
             }
-            p.z = p.z.max(-0.02);
+            p.z = p.z.max(a.z.min(-0.02) * (1.0 - t));
             nodes.push(p);
         }
         let tan = |i: usize| (nodes[(i + 1).min(n)] - nodes[i.saturating_sub(1)]).normalize_or(ax);
         let hash = (self.g.f() * 65535.0) as u32;
+        self.last = hash;
         let mut along = 0.0;
         for i in 0..n {
-            let r = |i: usize| ra + (rb - ra) * (i as f32 / n as f32).powf(0.8);
+            let r = |i: usize| (ra + (rb - ra) * (i as f32 / n as f32).powf(0.8)) * if a.z < -0.1 { 1.0 + 0.55 * (-7.0 * i as f32 / n as f32).exp() } else { 1.0 };
             self.segs.push(Seg { a: nodes[i].to_array(), ra: r(i), b: nodes[i + 1].to_array(), rb: r(i + 1), ta: pack(tan(i)), tb: pack(tan(i + 1)), along, info: kind | (hash << 16) });
             along += (nodes[i + 1] - nodes[i]).length();
         }
@@ -195,10 +201,10 @@ impl Grower {
                 let s = self.g.sph();
                 let out = (s - ax * s.dot(ax)).normalize_or(Vec3::X);
                 let up = if self.g.f() < 0.7 { -1.0 } else { 1.0 };
-                let lift = self.g.r(0.04, 0.45);
-                let len = self.g.r(0.02, 0.085);
-                let wid = self.g.r(0.0015, 0.005);
-                self.leaf(a + (b - a) * t + out * r * 0.93, ax * up + out * lift, out, len, wid, leaf::SHRED);
+                let lift = 0.03 + 0.30 * self.g.f().powi(3);
+                let len = self.g.r(0.015, 0.060);
+                let wid = self.g.r(0.002, 0.007);
+                self.leaf(a + (b - a) * t + out * r * 0.97, ax * up + out * lift, out, len, wid, leaf::SHRED);
             }
         }
     }
@@ -232,13 +238,15 @@ impl Grower {
         let d = (dir * 0.35 + Vec3::Z + self.g.sph() * 0.16).normalize();
         let q = p + d * len;
         self.stem(p, d, q, 0.0016, 0.0007, 3, 0.02, if dry { wood::STALK_DRY } else { wood::STALK_NEW });
-        for _ in 0..(len * if dry { 190.0 } else { 420.0 }) as u32 {
+        for _ in 0..(len * if dry { 420.0 } else { 520.0 }) as u32 {
             let t = self.g.r(0.3, 1.0);
             let s = self.g.sph();
-            let off = s * 0.022 * (1.15 - t);
+            let off = s * 0.017 * (1.15 - t);
             let l = self.g.r(0.0035, 0.0065);
             let n = self.g.sph();
             self.leaf(p + d * (len * t) + off, s + Vec3::Z * 0.4, n, l, l * 0.7, if dry { leaf::SAGE_DRY } else { leaf::SAGE_SPIKE });
+            let i = self.leaves.len() - 1;
+            self.leaves[i].info = (self.leaves[i].info & 0xffff) | (self.last << 16);
         }
     }
 
@@ -274,6 +282,8 @@ struct Heads {
     shred: f32,
     /// Crown asymmetry.
     lean: f32,
+    /// Low heads round the rim, as a share of the others.
+    skirt: f32,
 }
 
 fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
@@ -293,6 +303,13 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
         let dead = q > 0.3 && g.g.f() < f.dead;
         hs.push((p, hr, dead));
     }
+    let ns = (f.skirt * nh as f32) as u32;
+    for i in 0..ns {
+        let hr = f.head_r * f.r * g.g.r(0.65, 0.95);
+        let a = az0 + (i as f32 + g.g.r(0.1, 0.9)) / ns as f32 * 6.28;
+        let rr = f.r * g.g.r(0.60, 0.86);
+        hs.push((Vec3::new(rr * a.cos(), rr * a.sin(), hr * g.g.r(0.62, 0.95)), hr, g.g.f() < f.dead));
+    }
     // trunks: each takes the heads nearest its azimuth
     let ta0 = g.g.r(0.0, 6.28);
     let mut groups: Vec<Vec<usize>> = vec![Vec::new(); nt as usize];
@@ -303,11 +320,11 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
     for list in groups.iter().filter(|l| !l.is_empty()) {
         let mean = list.iter().map(|&i| hs[i].0).sum::<Vec3>() / list.len() as f32;
         let flat = Vec3::new(mean.x, mean.y, 0.0);
-        let root = flat.normalize_or(Vec3::X) * f.trunk_r * g.g.r(0.5, 1.6) + Vec3::Z * -0.03;
+        let root = flat.normalize_or(Vec3::X) * f.trunk_r * g.g.r(0.5, 1.6) + Vec3::Z * -0.14;
         let fork = Vec3::new(mean.x * 0.5, mean.y * 0.5, mean.z * g.g.r(0.34, 0.50));
         let tr = f.trunk_r * (0.55 + 0.45 * (list.len() as f32 / 3.0).min(1.3)) * g.g.r(0.8, 1.15);
         let d0 = flat.normalize_or(Vec3::Z) * 0.45 + Vec3::Z + g.g.sph() * 0.35;
-        let n0 = g.stem(root, d0, fork, tr, tr * 0.72, 8, f.wander, wood::BARK);
+        let n0 = g.stem(root, d0, fork, tr, tr * 0.72, 16, f.wander, wood::BARK);
         g.shred(&n0, tr, tr * 0.72, f.shred);
         let out_dir = fork - n0[n0.len() - 2];
         for &i in list {
@@ -315,11 +332,11 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
             let foot = c - Vec3::Z * hr * 0.75 - Vec3::new(c.x, c.y, 0.0) * 0.10;
             let foot = Vec3::new(foot.x, foot.y, foot.z.max(0.04));
             // boughs leave the trunk at different heights
-            let at = n0[n0.len() - 1 - (g.g.f() * 3.0) as usize];
+            let at = n0[n0.len() - 1 - (g.g.f() * 6.0) as usize];
             let br = tr * g.g.r(0.42, 0.62);
             let tip = br * 0.42;
             let db = out_dir + (foot - at) * 1.2 + g.g.sph() * 0.1;
-            let nb = g.stem(at, db, foot, br, tip, 6, f.wander * 0.9, if dead { wood::DEAD } else { wood::BARK });
+            let nb = g.stem(at, db, foot, br, tip, 10, f.wander * 0.9, if dead { wood::DEAD } else { wood::BARK });
             g.shred(&nb, br, tip, f.shred * 0.55);
             let count = ((f.branchlets as f32) * (hr / (f.head_r * f.r)).powi(2) * g.g.r(0.85, 1.15)) as u32;
             for b in 0..count {
@@ -330,7 +347,7 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
                 let u = Vec3::new(w * a.cos(), w * a.sin(), v) + g.g.sph() * 0.22;
                 let mut e = c + u * hr * g.g.r(0.55, 0.80);
                 e.z = e.z.max(0.05);
-                let from = nb[nb.len() - 1 - (g.g.f() * 2.2) as usize];
+                let from = nb[nb.len() - 1 - (g.g.f() * 4.5) as usize];
                 let r0 = tip * g.g.r(0.45, 0.7);
                 let bare = dead || g.g.f() < f.dead * 0.45;
                 let k = if bare { wood::DEAD } else { wood::TWIG };
@@ -412,7 +429,7 @@ fn broom(g: &mut Grower, f: &Broom, fo: &Foliage, kind: Kind) {
         let rr = q.sqrt() * f.r * g.g.r(0.82, 1.02);
         let z = f.h * (1.0 - 0.62 * (rr / f.r).powi(2)) * g.g.r(0.78, 1.04);
         let tip = o * rr + Vec3::Z * z;
-        let foot = o * f.base * q.sqrt() * g.g.r(0.4, 1.0) + Vec3::Z * -0.02;
+        let foot = o * f.base * q.sqrt() * g.g.r(0.4, 1.0) + Vec3::Z * -0.10;
         let dead = g.g.f() < f.dead;
         let r0 = f.stem_r * g.g.r(0.65, 1.25);
         let d0 = o * lerp(0.55, 0.5, f.arch) * (rr / f.r) + Vec3::Z * lerp(0.75, 1.5, f.arch);
@@ -452,6 +469,20 @@ fn broom(g: &mut Grower, f: &Broom, fo: &Foliage, kind: Kind) {
     }
 }
 
+/// Fallen leaves, bark and twigs on the ground under a crown.
+fn litter(g: &mut Grower, r: f32, n: u32, size: [f32; 2]) {
+    for _ in 0..n {
+        let d = r * 0.95 * g.g.f().powf(0.6);
+        let a = g.g.r(0.0, 6.28);
+        let l = g.g.r(size[0], size[1]);
+        let dir = g.g.sph() * Vec3::new(1.0, 1.0, 0.15);
+        let n = Vec3::Z + g.g.sph() * 0.35;
+        let w = l * g.g.r(0.14, 0.42);
+        let z = g.g.r(0.002, 0.014);
+        g.leaf(Vec3::new(d * a.cos(), d * a.sin(), z), dir, n, l, w, leaf::LITTER);
+    }
+}
+
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -459,50 +490,52 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 /// Grows individual `variant` of a species.
 pub fn grow(kind: Kind, variant: u32) -> Plant {
     let s = pcg3d([kind as u32 ^ 0x7374_6570, variant, crate::GENERATOR_VERSION]);
-    let mut g = Grower { g: Rng([s[0], s[1]], 0), leaves: Vec::new(), segs: Vec::new() };
+    let mut g = Grower { last: 0, g: Rng([s[0], s[1]], 0), leaves: Vec::new(), segs: Vec::new() };
     let old = (variant as f32 + 0.5) / VARIANTS[kind as usize] as f32; // young and dense to old and open
     let (h, r) = match kind {
         Kind::Sagebrush => {
             let f = Heads {
                 h: 0.90, r: 0.58, trunks: [2, 4], trunk_r: lerp(0.018, 0.034, old), heads: [10, 14], head_r: 0.40,
-                z_lo: lerp(0.10, 0.34, old), dome: lerp(0.72, 0.50, old), branchlets: 11, shoots: 6, shoot: [0.055, 0.125], wander: lerp(0.09, 0.15, old),
+                z_lo: lerp(0.10, 0.34, old), dome: lerp(0.70, 0.50, old), branchlets: 13, shoots: 8, shoot: [0.05, 0.115], wander: lerp(0.10, 0.17, old), skirt: lerp(0.55, 0.12, old),
                 dead: lerp(0.04, 0.24, old), shred: 90.0, lean: lerp(0.05, 0.22, old),
             };
-            let fo = Foliage { kind: 0, len: [0.012, 0.025], wid: 0.27, out: 0.80, flat: 0.12, per_m: 330.0 };
+            let fo = Foliage { kind: 0, len: [0.013, 0.027], wid: 0.26, out: 0.80, flat: 0.12, per_m: 480.0 };
             heads(&mut g, &f, &fo, kind);
             (f.h, f.r)
         }
         Kind::Bitterbrush => {
             let f = Heads {
                 h: 1.05, r: 0.72, trunks: [3, 5], trunk_r: 0.022, heads: [11, 15], head_r: 0.36,
-                z_lo: 0.16, dome: 0.55, branchlets: 9, shoots: 6, shoot: [0.10, 0.24], wander: 0.10, dead: 0.10, shred: 14.0, lean: 0.15,
+                z_lo: 0.16, dome: 0.55, branchlets: 12, shoots: 7, shoot: [0.08, 0.20], wander: 0.11, skirt: 0.35, dead: 0.10, shred: 14.0, lean: 0.15,
             };
-            let fo = Foliage { kind: 2, len: [0.008, 0.017], wid: 0.50, out: 1.0, flat: 0.25, per_m: 260.0 };
+            let fo = Foliage { kind: 2, len: [0.008, 0.017], wid: 0.50, out: 1.0, flat: 0.25, per_m: 420.0 };
             heads(&mut g, &f, &fo, kind);
             (f.h, f.r)
         }
         Kind::Serviceberry => {
             let f = Heads {
-                h: 2.3, r: 1.05, trunks: [6, 9], trunk_r: 0.020, heads: [16, 22], head_r: 0.36,
-                z_lo: 0.24, dome: 0.50, branchlets: 13, shoots: 5, shoot: [0.10, 0.20], wander: 0.045, dead: 0.05, shred: 0.0, lean: 0.10,
+                h: 2.3, r: 1.05, trunks: [6, 9], trunk_r: 0.020, heads: [18, 24], head_r: 0.36,
+                z_lo: 0.16, dome: 0.55, branchlets: 17, shoots: 6, shoot: [0.10, 0.20], wander: 0.055, skirt: 0.40, dead: 0.05, shred: 0.0, lean: 0.10,
             };
-            let fo = Foliage { kind: 4, len: [0.022, 0.036], wid: 0.82, out: 1.15, flat: 0.55, per_m: 75.0 };
+            let fo = Foliage { kind: 4, len: [0.022, 0.036], wid: 0.82, out: 1.15, flat: 0.55, per_m: 110.0 };
             heads(&mut g, &f, &fo, kind);
             (f.h, f.r)
         }
         Kind::Rabbitbrush => {
-            let f = Broom { h: 0.85, r: 0.56, stems: [44, 58], stem_r: 0.0045, arch: 0.0, twigs: 8, twig: [0.09, 0.20], from: 0.36, base: 0.07, bark: wood::GREEN, dead: 0.10 };
-            let fo = Foliage { kind: 1, len: [0.026, 0.052], wid: 0.050, out: 0.50, flat: 0.0, per_m: 230.0 };
+            let f = Broom { h: 0.85, r: 0.56, stems: [62, 80], stem_r: 0.0042, arch: 0.0, twigs: 11, twig: [0.09, 0.20], from: 0.36, base: 0.07, bark: wood::GREEN, dead: 0.10 };
+            let fo = Foliage { kind: 1, len: [0.026, 0.052], wid: 0.050, out: 0.50, flat: 0.0, per_m: 260.0 };
             broom(&mut g, &f, &fo, kind);
             (f.h, f.r)
         }
         Kind::Snowberry => {
-            let f = Broom { h: 0.62, r: 0.62, stems: [50, 66], stem_r: 0.0032, arch: 1.0, twigs: 8, twig: [0.07, 0.17], from: 0.30, base: 0.26, bark: wood::TWIG, dead: 0.07 };
-            let fo = Foliage { kind: 3, len: [0.014, 0.025], wid: 0.68, out: 1.25, flat: 0.65, per_m: 120.0 };
+            let f = Broom { h: 0.62, r: 0.62, stems: [60, 78], stem_r: 0.0030, arch: 1.0, twigs: 10, twig: [0.07, 0.17], from: 0.30, base: 0.26, bark: wood::TWIG, dead: 0.07 };
+            let fo = Foliage { kind: 3, len: [0.014, 0.025], wid: 0.68, out: 1.25, flat: 0.65, per_m: 150.0 };
             broom(&mut g, &f, &fo, kind);
             (f.h, f.r)
         }
     };
+    let fallen = [[0.012, 0.03], [0.02, 0.05], [0.01, 0.03], [0.012, 0.025], [0.02, 0.035]][kind as usize];
+    litter(&mut g, r, (1500.0 * (r / 0.58).powi(2)) as u32, fallen);
     let mut p = Plant { kind, h, r, leaves: g.leaves, segs: g.segs, grid: Vec::new() };
     p.finish(&mut g.g);
     p
@@ -603,7 +636,7 @@ mod tests {
                 println!("{k:?} {v}: {} leaves, {} segments, LAI {lai:.2}, top {top:.2} of {:.2}, radius {wide:.2} of {:.2}", p.leaves.len(), p.segs.len(), p.h, p.r);
                 assert!(lai > 0.4 && lai < 5.0, "{k:?} {v}: LAI {lai}");
                 assert!(top < 1.6 * p.h && wide < 1.5 * p.r, "{k:?} {v}: outgrew its crown");
-                assert!(p.leaves.len() < 60_000 && p.segs.len() < 12_000, "{k:?} {v}: {} {}", p.leaves.len(), p.segs.len());
+                assert!(p.leaves.len() < 90_000 && p.segs.len() < 16_000, "{k:?} {v}: {} {}", p.leaves.len(), p.segs.len());
             }
         }
     }

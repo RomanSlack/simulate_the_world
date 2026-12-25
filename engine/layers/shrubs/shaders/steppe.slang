@@ -46,6 +46,7 @@ static const float GRID = 20.0;      // src/grow.rs GRID
 static const float BOX = 1.15;       // src/grow.rs BOX
 // The sun map has 0.25 m texels and trees read it too: a 1 m plant must not shade its own top.
 static const float3 CASTER_SQUASH = float3(0.85, 0.85, 0.5);
+static const uint LITTER = 15u;      // src/grow.rs leaf::LITTER
 static const uint SHRED = 14u;       // src/grow.rs leaf::SHRED
 
 // Leaf reflectance and transmittance (linear Rec.709), optics lane's measured table
@@ -55,12 +56,12 @@ static const float3 REFL[16] = {
     float3(0.288, 0.307, 0.228), float3(0.170, 0.190, 0.105), float3(0.075, 0.098, 0.044), float3(0.060, 0.092, 0.034),
     float3(0.066, 0.098, 0.038), float3(0.330, 0.300, 0.110), float3(0.290, 0.185, 0.095), float3(0.720, 0.460, 0.020),
     float3(0.460, 0.400, 0.300), float3(0.620, 0.540, 0.180), float3(0.560, 0.380, 0.370), float3(0.720, 0.720, 0.660),
-    float3(0.760, 0.760, 0.700), float3(0.240, 0.045, 0.060), float3(0.215, 0.170, 0.125), float3(0.2, 0.2, 0.2) };
+    float3(0.760, 0.760, 0.700), float3(0.240, 0.045, 0.060), float3(0.215, 0.170, 0.125), float3(0.190, 0.150, 0.110) };
 static const float3 TRANS[16] = {
     float3(0.050, 0.060, 0.026), float3(0.050, 0.070, 0.016), float3(0.040, 0.060, 0.006), float3(0.076, 0.103, 0.004),
     float3(0.070, 0.096, 0.004), float3(0.080, 0.080, 0.010), float3(0.050, 0.030, 0.010), float3(0.180, 0.110, 0.000),
     float3(0.120, 0.100, 0.070), float3(0.160, 0.130, 0.020), float3(0.200, 0.110, 0.100), float3(0.060, 0.060, 0.050),
-    float3(0.180, 0.180, 0.150), float3(0.010, 0.000, 0.000), float3(0.030, 0.022, 0.014), float3(0.0, 0.0, 0.0) };
+    float3(0.180, 0.180, 0.150), float3(0.010, 0.000, 0.000), float3(0.030, 0.022, 0.014), float3(0.010, 0.007, 0.004) };
 // The leaf's lower side over its upper side (bitterbrush and serviceberry are pale below).
 static const float UNDER[16] = { 1.05, 1.0, 1.7, 1.35, 1.4, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.8, 1.0 };
 // Colour a leaf turns to.
@@ -186,7 +187,7 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.52);
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float2 cn = cut ? float2((corner == 1u || corner == 2u) ? 1.0 : -1.0, corner >= 2u ? 1.0 : 0.0) : float2(side, t);
-    float bow = kind == SHRED ? 0.35 : 0.12;
+    float bow = kind == SHRED ? 0.22 : 0.12;
     p += along * (cn.y * L) + across * (cn.x * 0.5 * W) - n * (bow * L * cn.y * cn.y);
     float3 nn = normalize(n - across * (cn.x * 0.30) + along * (2.0 * bow * (cn.y - 0.5)));
     o.uv = cn;
@@ -288,6 +289,8 @@ bool outside(uint kind, float2 uv, float h)
     }
     if (kind == 7u || kind == 8u || kind == 10u || kind == 5u || kind == 6u)
         return ax > 0.35 + 0.65 * sin(3.14159 * min(y * 0.8 + 0.1, 0.9));
+    if (kind == LITTER)
+        return ax > sin(3.14159 * min(0.08 + 0.9 * y, 0.98)) * (0.75 + 0.25 * sin(9.0 * y + 40.0 * h));
     if (kind == SHRED)
         return ax > (0.55 + 0.45 * abs(sin(31.0 * y + 40.0 * h))) * min(1.0, 4.0 * (1.0 - y) + 0.15);
     float2 q = float2(x, 2.0 * y - 1.0);
@@ -357,7 +360,7 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
     // 0.157 0.127 0.100, optics lane); dead wood weathers to silver grey
     uint sp = uint(a.size.w + 0.5);
     float3 bark = sp == 4u ? float3(0.170, 0.155, 0.135) : (sp == 2u ? float3(0.125, 0.105, 0.085) : float3(0.185, 0.150, 0.115));
-    float3 twig = sp == 3u ? float3(0.150, 0.095, 0.062) : (sp == 4u ? float3(0.135, 0.095, 0.075) : (sp == 2u ? float3(0.130, 0.098, 0.070) : float3(0.200, 0.180, 0.140)));
+    float3 twig = sp == 3u ? float3(0.150, 0.095, 0.062) : (sp == 4u ? float3(0.135, 0.095, 0.075) : (sp == 2u ? float3(0.130, 0.098, 0.070) : float3(0.235, 0.200, 0.150)));
     float3 col = kind == 0u ? bark : (kind == 1u ? twig : (kind == 2u ? float3(0.230, 0.210, 0.185) : (kind == 3u ? float3(0.270, 0.190, 0.110) : (kind == 4u ? float3(0.260, 0.265, 0.140) : float3(0.270, 0.290, 0.195)))));
     if (kind == 5u) // rabbitbrush stems: grey bark below, white-felted green above
         col = lerp(float3(0.200, 0.175, 0.145), col, smoothstep(0.10, 0.40, o.light.z));

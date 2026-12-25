@@ -278,7 +278,7 @@ pub fn season(day: f32) -> [[f32; 4]; 16] {
     s[3] = [win(105.0, 135.0, 285.0, 315.0), up(255.0, 290.0), 0.0, 0.0];
     s[4] = [win(110.0, 140.0, 278.0, 300.0), up(250.0, 280.0), 0.0, 0.0];
     s[leaf::SAGE_SPIKE as usize] = [up(205.0, 240.0), up(280.0, 310.0), 0.0, 0.0];
-    s[leaf::SAGE_DRY as usize] = [0.35 + 0.65 * (1.0 - up(90.0, 160.0)), 0.0, 0.0, 0.0];
+    s[leaf::SAGE_DRY as usize] = [0.22 + 0.78 * (1.0 - up(90.0, 160.0)), 0.0, 0.0, 0.0];
     s[leaf::RABBIT_FLOWER as usize] = [win(225.0, 250.0, 285.0, 305.0), up(275.0, 295.0), 0.0, 0.0];
     s[leaf::RABBIT_DRY as usize] = [up(285.0, 305.0) + (1.0 - up(60.0, 190.0)) * 0.8, 0.0, 0.0, 0.0];
     s[leaf::BITTER_FLOWER as usize] = [win(118.0, 135.0, 155.0, 172.0), 0.0, 0.0, 0.0];
@@ -287,6 +287,7 @@ pub fn season(day: f32) -> [[f32; 4]; 16] {
     s[leaf::SERVICE_FLOWER as usize] = [win(108.0, 122.0, 142.0, 155.0), 0.0, 0.0, 0.0];
     s[leaf::SERVICE_BERRY as usize] = [win(165.0, 190.0, 235.0, 250.0), step(180.0, 210.0, day), 0.0, 0.0];
     s[leaf::SHRED as usize] = [1.0, 0.0, 0.0, 0.0];
+    s[leaf::LITTER as usize] = [1.0, 0.0, 0.0, 0.0];
     s
 }
 
@@ -358,6 +359,10 @@ impl SteppeShrubs {
             let leaf = [leaves.len() as u32, p.leaves.len() as u32];
             let seg = [segs.len() as u32, p.segs.len() as u32];
             archs.push(Arch { size: [p.r, p.h, peak, p.kind as u32 as f32], range: [leaf[0], leaf[1], seg[0], seg[1]] });
+            if std::env::var_os("STW_STEPPE_STATS").is_some() {
+                let area: f32 = p.leaves.iter().filter(|l| (l.info & 15) < 5).map(|l| (l.size & 0xffff) as f32 * (l.size >> 16) as f32 / 6.4e7 * 0.62).sum();
+                eprintln!("  {:?}: {} leaves, {} wood pieces, leaf area index {:.2}", p.kind, p.leaves.len(), p.segs.len(), area / (std::f32::consts::PI * p.r * p.r));
+            }
             leaves.extend_from_slice(&p.leaves);
             segs.extend_from_slice(&p.segs);
             texels.extend(p.grid.iter().map(|x| (x / peak * 255.0).round() as u8));
