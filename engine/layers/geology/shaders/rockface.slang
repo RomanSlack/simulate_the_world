@@ -352,6 +352,9 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     }
     float streak = w05 > 0.0 ? w05 * gnoise3(ql, 6u, qz_seed(QZ_SLOT_LICHEN + 1u)).x : 0.0;
     float specks = 0.22 * n2.x + 0.25 * n05.x + 0.55 * streak + 0.30 * n01 + 0.20 * grain;
+    float w003 = wall ? qz_w(0.03, fp) : 0.0;
+    float dots = w003 > 0.0 ? gnoise3(i.q, 3u, qz_seed(QZ_SLOT_LICHEN + 2u)).x : 0.0;
+    specks += 0.30 * w003 * dots; // crumbled borders at arm's length
     float soft = 0.03 + 0.10 * (1.0 - w01);
     // some faces are clean and some grown over
     float grown = 0.56 - 480.0 * n8.y - 0.55 * n32.x - 0.44 * edge_wet + (stone ? 0.35 - 0.80 * smoothstep(0.15, 0.9, past) : 0.0);
@@ -360,8 +363,6 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     if (wall)
     {
         // black lichen as small specks, dense where the crust is, thin elsewhere
-        float w003 = qz_w(0.03, fp);
-        float dots = w003 > 0.0 ? gnoise3(i.q, 3u, qz_seed(QZ_SLOT_LICHEN + 2u)).x : 0.0;
         float spot = lerp(0.12, smoothstep(0.16, 0.30, dots + 0.45 * specks - 0.12), w003);
         col = lerp(col, pal.crust * 0.55, 0.75 * spot * saturate(0.35 + 0.9 * specks + 0.4 * past));
     }

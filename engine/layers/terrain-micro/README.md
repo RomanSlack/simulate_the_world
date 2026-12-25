@@ -56,7 +56,7 @@ Review poses: `tools/boulder_views.sh`. Cover map: `cargo run -p stw-terrain-mic
 
 ## Rock walls as geometry (`terrain_micro.cliff`, ADR 0127)
 
-Steep rock (about 45 degrees and more, by the rock field) is drawn as the blocks between its joints: `src/cliff.rs` walks the joint network of `geology` and keeps every block whose middle lies under the raised terrain, `src/cliff_pass.rs` streams tiles and draws, `shaders/cliff.slang` cuts each box into a rock. On by default with the loose rock; `STW_CLIFFS=0` turns it off for A/B, `STW_CLIFF_LOG=1` prints counts.
+Steep rock (about 45 degrees and more, by the rock field) is drawn as the blocks between its joints: `src/cliff.rs` walks the joint network of `geology` and keeps every block whose middle lies under the raised terrain, `src/cliff_pass.rs` streams tiles and draws, `shaders/cliff.slang` cuts each box into a rock. On by default with the loose rock; `STW_CLIFFS=0` turns it off for A/B, `STW_CLIFF_LOG=1` prints counts and the CPU time of `set_frame`. Without the rock field (`stw-data`) the pass is not made. A tile is drawn whole or not at all; when the pool (16,384 pages of 64 blocks) is full, the farthest tiles give way.
 
 - Review poses: `tools/cliff_views.sh OUT "W1 W2 W3 W4 near mid far"` (one engine start). More wall feet: `cliff-survey LAT LON HALF STEP`.
 - Tuning: `rise` (how far rock stands out), `JUMP` (how much neighbours differ, per level), `face` (how a mass weathers back), `solid` in the shader (broken edges, corners, spalls).

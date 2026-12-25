@@ -310,7 +310,7 @@ CliffPixel fs_cliff(CliffOut i)
     float open = 0.22 + 0.78 * exp(min(i.open + 0.15, 0.0) / 0.75);
     // what this face has been through (rockface.slang past, in sevenths): 0 a fresh break, 2 grey,
     // 3 iron stain, 4 dark varnish, up to 7 lichen crust. Blocks of one mass are alike.
-    static const uint PAST[8] = { 6u, 3u, 2u, 2u, 2u, 2u, 2u, 2u };
+    static const uint PAST[8] = { 5u, 3u, 2u, 2u, 2u, 2u, 2u, 2u };
     uint past = PAST[r.seed & 7u];
     if ((r.seed & 7u) > 2u)
     {
