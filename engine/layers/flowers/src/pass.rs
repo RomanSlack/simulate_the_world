@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 
 use glam::DVec3;
+use rayon::prelude::*;
 use stw_core_coords::CameraState;
 use stw_ecology::CommunityField;
 use stw_planet_shape::{cube::normal_to_key, offset::OffsetAnchor};
@@ -13,8 +14,8 @@ use stw_terrain::{Terrain, gpu::NORMAL};
 use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
-use crate::community::{self, Bake, COMMUNITIES, PATCHES};
-use crate::mesh::{LODS, VARIANTS, Vertex, build_form, projected};
+use crate::community::{self, Bake, COMMUNITIES, Far, PATCHES};
+use crate::mesh::{LODS, Mesh, VARIANTS, Vertex, build_form, projected};
 use crate::place::{EDGE, MEADOW_LAYERS, build_meadow_window, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
 use crate::species::{SLOTS, SPECIES};
 
@@ -84,7 +85,7 @@ struct CommunityGpu {
 
 /// The meadow communities on the GPU (ADR 0195).
 struct MeadowGpu {
-    bake: Bake,
+    far: Far,
     communities: wgpu::Buffer,
     table: wgpu::Buffer,
     /// Sine of the sun's elevation the table was made for.
@@ -175,22 +176,23 @@ impl Flowers {
         let module = gpu.shader_module("stw-flowers", SPIRV);
         let herbs = community::enabled();
         let (mut vtx, mut idx, mut ranges, mut table) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), Vec::new());
+        let meshes: Vec<Vec<Vec<Mesh>>> = (0..SPECIES.len()).into_par_iter().map(|k| (0..VARIANTS).map(|v| (0..LODS).map(|l| build_form(k, v, l, herbs)).collect()).collect()).collect();
         for (k, s) in SPECIES.iter().enumerate() {
             let (mut flower, mut green) = ([0f32; 4], [0f32; 4]);
             for v in 0..VARIANTS {
                 for lod in 0..LODS {
-                    let m = build_form(k, v, lod, herbs);
+                    let m = &meshes[k][v][lod];
                     ranges.push([m.idx.len() as u32, idx.len() as u32, vtx.len() as u32]);
                     if lod == LODS - 1 {
                         for (e, el) in [10f32, 35., 80.].iter().enumerate() {
                             // mean plant scale squared: 0.99 (scale 0.50 to 1.42)
-                            let [f, g] = projected(&m, el.to_radians());
+                            let [f, g] = projected(m, el.to_radians());
                             flower[e] += f / VARIANTS as f32;
                             green[e] += g / VARIANTS as f32;
                         }
                     }
-                    vtx.extend(m.vtx);
-                    idx.extend(m.idx);
+                    vtx.extend_from_slice(&m.vtx);
+                    idx.extend_from_slice(&m.idx);
                 }
             }
             flower[3] = s.stem_m;
@@ -200,8 +202,8 @@ impl Flowers {
         let init = |label: &str, contents: &[u8], usage| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
         let empty = |label: &str, size: u64, usage| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         use wgpu::BufferUsages as U;
-        let meshes = (SPECIES.len() * VARIANTS) as u64;
-        graph.import_buffer(VISIBLE, empty("flowers.visible", meshes * CAP_ALL * 4, U::STORAGE));
+        let groups = (SPECIES.len() * VARIANTS) as u64;
+        graph.import_buffer(VISIBLE, empty("flowers.visible", groups * CAP_ALL * 4, U::STORAGE));
         graph.import_buffer(ARGS, empty("flowers.args", ranges.len() as u64 * 20, U::STORAGE | U::INDIRECT | U::COPY_DST));
         let bloom = d.create_texture(&wgpu::TextureDescriptor {
             label: Some("flowers.bloom"),
@@ -215,7 +217,8 @@ impl Flowers {
             texture_binding_view_dimension: None,
         });
         let meadow = herbs.then(|| {
-            let bake = Bake::new(community::FAR_LOD, community::FAR_STRIDE);
+            let level: Vec<Vec<&Mesh>> = meshes.iter().map(|s| s.iter().map(|v| &v[community::FAR_LOD]).collect()).collect();
+            let bake = Bake::new(&level, community::FAR_STRIDE);
             let table: Vec<CommunityGpu> = COMMUNITIES
                 .iter()
                 .zip(&bake.stand)
@@ -225,7 +228,7 @@ impl Flowers {
                 communities: init("flowers.communities", bytemuck::cast_slice(&table), U::STORAGE),
                 table: empty("flowers.far_table", (COMMUNITIES.len() * community::ELEVATIONS.len() * community::PHASES * community::ROWS * 16) as u64, U::STORAGE | U::COPY_DST),
                 mu: f32::NAN,
-                bake,
+                far: bake.far(),
                 patches: d.create_texture(&wgpu::TextureDescriptor {
                     label: Some("flowers.patches"),
                     size: wgpu::Extent3d { width: PATCHES, height: PATCHES, depth_or_array_layers: 1 },
@@ -333,9 +336,9 @@ impl Flowers {
         // the far form is the near plants under today's sun
         if let Some(m) = &mut s.meadow {
             let mu = cur.off.basis.z_axis.dot(f.sun) as f32;
-            if !((mu - m.mu).abs() < 0.01) {
+            if (mu - m.mu).abs() > 0.002 || m.mu.is_nan() {
                 m.mu = mu;
-                gpu.queue.write_buffer(&m.table, 0, bytemuck::cast_slice(&m.bake.table(mu)));
+                gpu.queue.write_buffer(&m.table, 0, bytemuck::cast_slice(&m.far.at(mu)));
             }
         }
         let (_, i0, j0, _) = cur.key;

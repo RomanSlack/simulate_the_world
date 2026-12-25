@@ -9,7 +9,7 @@
 use rayon::prelude::*;
 use stw_procgen_core::pcg4d;
 
-use crate::mesh::{Mesh, VARIANTS, build_form};
+use crate::mesh::{Mesh, VARIANTS};
 use crate::place::{WINDOW, WINDOW_SHIFT, noise8};
 use crate::species::{ACCENT, CENTRE, Form, LEAF, NUM_HABITATS, PETAL, REF_ELEV_M, DAYS_PER_100M, SPECIES, STEM, bloom, index, smoothstep};
 
@@ -114,7 +114,8 @@ pub fn choose(ci: u32, cj: u32, site: impl Fn(u32, u32) -> Site) -> u8 {
     // three patches in four follow the draw of the 18 m block around them: larger stands
     let (bi, bj) = ((ui.wrapping_add(h[2] & 8191)) >> 13, (uj.wrapping_add(h[2] >> 16 & 8191)) >> 13);
     let draw = if h[3] & 0xff < 190 { pcg4d([bi, bj, 0x626c, 0x6f63])[0] } else { h[3] };
-    let mut left = draw % sum;
+    // a share of the sum, so that neighbours with the same draw and nearly the same site agree
+    let mut left = (draw as u64 * sum as u64 >> 32) as u32;
     for (k, &w) in w.iter().enumerate() {
         if left < w {
             return k as u8 + 1;
@@ -166,7 +167,7 @@ pub const PHASES: usize = 3;
 pub const FAR_LOD: usize = 1;
 pub const FAR_STRIDE: usize = 16;
 /// Rows of the table per community, elevation and phase.
-pub const ROWS: usize = 2 + 2 * MEMBERS;
+pub const ROWS: usize = 4 + 2 * MEMBERS;
 
 /// A visible point of a baked stand.
 #[derive(Clone, Copy)]
@@ -181,10 +182,10 @@ struct Hit {
     kind: u8,
 }
 
-/// What one stand shows from one elevation.
+/// What one stand shows from one elevation: its flowers when every plant blooms, the leaves and
+/// stems beside them, and the leaves when nothing blooms. Of the leaf points one in `stride`.
 struct Seen {
     flowers: Vec<Hit>,
-    /// Leaves and stems with the flowers in place, and with none out; one of `stride` points.
     beside: Vec<Hit>,
     leaves: Vec<Hit>,
     stride: f32,
@@ -192,11 +193,24 @@ struct Seen {
     n: f32,
 }
 
-/// Visible points of every community's stand, with and without flowers, per elevation.
+/// Visible points of every community's stand, per elevation.
 pub struct Bake {
     stands: Vec<[Seen; ELEVATIONS.len()]>,
-    /// Leaf area index, height (m) and grass share of each community.
+    /// Leaf area index and height (m) of each community.
     pub stand: Vec<[f32; 4]>,
+}
+
+/// The far table for every height of the sun: tables at [`SUNS`], blended.
+pub struct Far(Vec<Vec<[f32; 4]>>);
+/// Sines of the sun's elevation with a table of their own.
+const SUNS: [f32; 7] = [0.02, 0.12, 0.25, 0.42, 0.62, 0.82, 1.0];
+
+impl Far {
+    pub fn at(&self, mu: f32) -> Vec<[f32; 4]> {
+        let k = SUNS.iter().rposition(|&s| s <= mu).unwrap_or(0).min(SUNS.len() - 2);
+        let t = ((mu - SUNS[k]) / (SUNS[k + 1] - SUNS[k])).clamp(0.0, 1.0);
+        self.0[k].iter().zip(&self.0[k + 1]).map(|(a, b)| std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)).collect()
+    }
 }
 
 /// The bunchgrass the herbs stand in; shader twins GRASS_LAI, GRASS_TOP.
@@ -251,13 +265,14 @@ struct Item<'a> {
 }
 
 /// Orthographic view of an endless stand (a tile of `side` m repeated) from `el` above the
-/// horizon: what each of `n` x `m` samples sees. Points lie on the tile's own period.
-fn look(items: &[Item], stand: &[f32; 4], side: f32, el: f32, n: usize, flowers: bool) -> (Vec<Hit>, f32) {
+/// horizon: what each of `n` x `m` samples sees, with the flowers and without them. Points lie
+/// on the tile's own period.
+fn look(items: &[Item], stand: &[f32; 4], side: f32, el: f32, n: usize) -> ([Vec<Hit>; 2], f32) {
     let (se, ce) = el.sin_cos();
     let period = side * se;
     let m = ((n as f32 * se * 4.0).ceil() as usize).clamp(24, n);
-    let mut z = vec![f32::MIN; n * m];
-    let mut hit: Vec<Option<Hit>> = vec![None; n * m];
+    let mut z = vec![[f32::MIN; 2]; n * m];
+    let mut hit: Vec<[Option<Hit>; 2]> = vec![[None; 2]; n * m];
     for it in items {
         let (sy, cy) = it.yaw.sin_cos();
         let rot = |v: [f32; 3]| [cy * v[0] - sy * v[1], sy * v[0] + cy * v[1], v[2]];
@@ -265,9 +280,6 @@ fn look(items: &[Item], stand: &[f32; 4], side: f32, el: f32, n: usize, flowers:
             let v = [t[0], t[1], t[2]].map(|q| &it.mesh.vtx[q as usize]);
             let slot = v[0].mat & 255;
             let petal = slot == PETAL || slot == CENTRE || slot == ACCENT;
-            if petal && !flowers {
-                continue;
-            }
             let p = v.map(|q| rot(q.pos.map(|a| a * it.scale)));
             // screen x and y in samples, depth toward the eye (which looks along +y, down)
             let q = p.map(|p| ((p[0] + it.x) / side * n as f32, ((p[1] + it.y) * se + p[2] * ce) / period * m as f32, p[2] * se - (p[1] + it.y) * ce, p[2]));
@@ -289,8 +301,7 @@ fn look(items: &[Item], stand: &[f32; 4], side: f32, el: f32, n: usize, flowers:
                     let k = y.div_euclid(m as i32);
                     let d = w0 * q[0].2 + w1 * q[1].2 + w2 * q[2].2 + k as f32 * side * ce;
                     let at = y.rem_euclid(m as i32) as usize * n + x.rem_euclid(n as i32) as usize;
-                    if d > z[at] {
-                        z[at] = d;
+                    if d > z[at][0] || !petal && d > z[at][1] {
                         let nn = |c: usize| (w0 * v[0].nrm[c] as f32 + w1 * v[1].nrm[c] as f32 + w2 * v[2].nrm[c] as f32) / 127.0;
                         let nv = rot([nn(0), nn(1), nn(2)]);
                         let l = (nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]).sqrt().max(1e-4);
@@ -301,13 +312,19 @@ fn look(items: &[Item], stand: &[f32; 4], side: f32, el: f32, n: usize, flowers:
                         let r0 = ((v[0].mat >> 8) & 255) as f32 / 255.0;
                         let (albedo, trans) = mean_pigment(it.species, slot, r0, it.hp);
                         let h = w0 * q[0].3 + w1 * q[1].3 + w2 * q[2].3;
-                        hit[at] = Some(Hit { n: nv, above: leaf_area_above(stand, h), open: nn(3), albedo, trans, kind: if petal { 1 + it.member as u8 } else { 0 } });
+                        let seen = Hit { n: nv, above: leaf_area_above(stand, h), open: nn(3), albedo, trans, kind: if petal { 1 + it.member as u8 } else { 0 } };
+                        for (which, there) in [true, !petal].into_iter().enumerate() {
+                            if there && d > z[at][which] {
+                                z[at][which] = d;
+                                hit[at][which] = Some(seen);
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    (hit.into_iter().flatten().collect(), (n * m) as f32)
+    ([0, 1].map(|k| hit.iter().filter_map(|h| h[k]).collect()), (n * m) as f32)
 }
 
 /// One-sided leaf area of a mesh (m^2).
@@ -328,17 +345,16 @@ pub fn plant_scale(plant: f32, patch: f32) -> f32 {
 }
 
 impl Bake {
-    /// `lod`: level of the meshes the stands are built of (the coarsest is what meets the far form).
-    /// Of the leaf points one in `stride` is kept.
-    pub fn new(lod: usize, stride: usize) -> Self {
-        let meshes: Vec<Vec<Mesh>> = (0..SPECIES.len()).into_par_iter().map(|k| (0..VARIANTS).map(|v| build_form(k, v, lod, true)).collect()).collect();
+    /// `meshes`: every species' variants at one level.
+    pub fn new(meshes: &[Vec<&Mesh>], stride: usize) -> Self {
         let stand: Vec<[f32; 4]> = COMMUNITIES
             .iter()
             .map(|c| {
                 let s2 = 0.975 * 0.975 + 0.55 * 0.55 / 12.0;
-                let lai: f32 = c.members.iter().map(|&(code, d)| d * s2 * meshes[index(code)].iter().map(leaf_area).sum::<f32>() / VARIANTS as f32).sum();
+                let lai: f32 = c.members.iter().map(|&(code, d)| d * s2 * meshes[index(code)].iter().map(|m| leaf_area(m)).sum::<f32>() / VARIANTS as f32).sum();
                 // the height below which nearly all leaves lie
-                let h: f32 = c.members.iter().map(|&(code, d)| d * SPECIES[index(code)].stem_m * if SPECIES[index(code)].leaves <= 16 { 0.75 } else { 1.0 }).sum::<f32>() / c.members.iter().map(|m| m.1).sum::<f32>();
+                let top = |s: &crate::species::Species| s.stem_m * if s.leaves <= 16 { 0.75 } else { 1.0 };
+                let h = c.members.iter().map(|&(code, d)| d * top(&SPECIES[index(code)])).sum::<f32>() / c.members.iter().map(|m| m.1).sum::<f32>();
                 [lai, h, 0.0, 0.0]
             })
             .collect();
@@ -346,36 +362,36 @@ impl Bake {
             .par_iter()
             .enumerate()
             .map(|(ci, c)| {
-                let side = 4.0;
+                let side = 3.0;
                 let mut items = Vec::new();
                 for (mi, &(code, d)) in c.members.iter().enumerate() {
                     let k = index(code);
-                    let count = (d * side * side).round() as u32;
-                    for q in 0..count {
+                    for q in 0..((d * side * side).round() as u32).max(1) {
                         let h = pcg4d([ci as u32, mi as u32, q, 0x6261]);
                         let g = pcg4d([h[3], h[2], q, 0x6b65]);
                         let r = |v: u32| (v >> 8) as f32 / 16_777_216.0;
-                        items.push(Item { mesh: &meshes[k][h[2] as usize % VARIANTS], x: r(h[0]) * side, y: r(h[1]) * side, scale: plant_scale(r(g[0]), r(g[1])), yaw: r(g[2]) * std::f32::consts::TAU, species: k, member: mi, hp: r(g[3]) });
+                        items.push(Item { mesh: meshes[k][h[2] as usize % VARIANTS], x: r(h[0]) * side, y: r(h[1]) * side, scale: plant_scale(r(g[0]), r(g[1])), yaw: r(g[2]) * std::f32::consts::TAU, species: k, member: mi, hp: r(g[3]) });
                     }
                 }
                 std::array::from_fn(|e| {
-                    let el = ELEVATIONS[e].to_radians();
-                    let (a, n) = look(&items, &stand[ci], side, el, 192, true);
-                    let (b, _) = look(&items, &stand[ci], side, el, 192, false);
-                    let (flowers, beside): (Vec<Hit>, Vec<Hit>) = a.into_iter().partition(|h| h.kind > 0);
+                    let ([all, bare], n) = look(&items, &stand[ci], side, ELEVATIONS[e].to_radians(), 160);
+                    let (flowers, beside): (Vec<Hit>, Vec<Hit>) = all.into_iter().partition(|h| h.kind > 0);
                     let thin = |v: Vec<Hit>| v.into_iter().step_by(stride).collect();
-                    Seen { flowers, beside: thin(beside), leaves: thin(b), stride: stride as f32, n }
+                    Seen { flowers, beside: thin(beside), leaves: thin(bare), stride: stride as f32, n }
                 })
             })
             .collect();
         Self { stands, stand }
     }
 
+    pub fn far(&self) -> Far {
+        Far(SUNS.iter().map(|&mu| self.table(mu)).collect())
+    }
+
     /// The far table under a sun `mu` = sine of its elevation: per community, elevation and phase
-    /// [`ROWS`] rows. Row 0: leaves lit by the sun (rgb, times their share), w their share; row 1:
-    /// by the sky. Then per member the same two rows for its flowers when all of them bloom.
-    pub fn table(&self, mu: f32) -> Vec<[f32; 4]> {
-        let mu = mu.max(0.02);
+    /// [`ROWS`] rows in pairs, lit by the sun (rgb times share, w the share) and by the sky:
+    /// leaves when nothing blooms, leaves when everything does, then each member's flowers.
+    fn table(&self, mu: f32) -> Vec<[f32; 4]> {
         let sun_h = (1.0 - mu * mu).max(0.0).sqrt();
         let jobs: Vec<(usize, usize)> = (0..self.stands.len()).flat_map(|c| (0..ELEVATIONS.len()).map(move |e| (c, e))).collect();
         let rows: Vec<Vec<[f32; 4]>> = jobs
@@ -397,7 +413,8 @@ impl Bake {
                         o[row][3] += w;
                     };
                     st.leaves.iter().for_each(|h| add(0, h, st.stride / st.n));
-                    st.flowers.iter().for_each(|h| add(2 * h.kind as usize, h, 1.0 / st.n));
+                    st.beside.iter().for_each(|h| add(2, h, st.stride / st.n));
+                    st.flowers.iter().for_each(|h| add(2 + 2 * h.kind as usize, h, 1.0 / st.n));
                 }
                 out
             })
@@ -407,7 +424,8 @@ impl Bake {
 
     /// Sun and sky colour, leaf share and flower share of the stand itself with every plant in
     /// flower: what the far form must show (tests).
-    pub fn seen(&self, c: usize, e: usize, sun: [f32; 3]) -> ([f32; 3], [f32; 3], f32, f32) {
+    #[cfg(test)]
+    fn seen(&self, c: usize, e: usize, sun: [f32; 3]) -> ([f32; 3], [f32; 3], f32, f32) {
         let st = &self.stands[c][e];
         let (mut d, mut s, mut share) = ([0f32; 3], [0f32; 3], [0f32; 2]);
         for (list, w, k) in [(&st.beside, st.stride / st.n, 0), (&st.flowers, 1.0 / st.n, 1)] {
@@ -450,15 +468,21 @@ pub fn flowering(species: usize, doy: f32, elev_m: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::build_form;
 
     /// What `meadow_fs` shows of a community in full flower at a table elevation and phase:
     /// sun and sky colour, flower share.
     fn far(table: &[[f32; 4]], c: usize, e: usize, p: usize) -> ([f32; 3], [f32; 3], f32) {
         let r = &table[((c * ELEVATIONS.len() + e) * PHASES + p) * ROWS..][..ROWS];
-        let flowers: f32 = (0..MEMBERS).map(|m| r[2 + 2 * m][3]).sum();
-        let back = (1.0 - flowers / r[0][3].max(flowers)).max(0.0);
-        let mix = |row: usize| std::array::from_fn(|k| r[row][k] * back + (0..MEMBERS).map(|m| r[2 + 2 * m + row][k]).sum::<f32>());
-        (mix(0), mix(1), flowers)
+        let mix = |row: usize| std::array::from_fn(|k| r[2 + row][k] + (0..MEMBERS).map(|m| r[4 + 2 * m + row][k]).sum::<f32>());
+        (mix(0), mix(1), (0..MEMBERS).map(|m| r[4 + 2 * m][3]).sum())
+    }
+
+    fn meshes(lod: usize) -> Vec<Vec<Mesh>> {
+        (0..SPECIES.len()).into_par_iter().map(|k| (0..VARIANTS).map(|v| build_form(k, v, lod, true)).collect()).collect()
+    }
+    fn refs(m: &[Vec<Mesh>]) -> Vec<Vec<&Mesh>> {
+        m.iter().map(|v| v.iter().collect()).collect()
     }
 
     /// Signed colour step per channel of `d + sky s` over that of the near stand.
@@ -472,16 +496,18 @@ mod tests {
     /// stand where the far form takes over, are printed beside it.
     #[test]
     fn near_and_far_agree() {
+        let (fine, rough) = (meshes(1), meshes(crate::mesh::LODS - 1));
+        let thin = meshes(FAR_LOD);
         let t0 = std::time::Instant::now();
-        let bake = Bake::new(FAR_LOD, FAR_STRIDE);
+        let bake = Bake::new(&refs(&thin), FAR_STRIDE);
         let t1 = std::time::Instant::now();
-        let _ = bake.table(0.5);
-        println!("bake {:?}, one table {:?}", t1 - t0, t1.elapsed());
-        let (near, coarse) = (Bake::new(1, 1), Bake::new(crate::mesh::LODS - 1, 1));
+        let far_form = bake.far();
+        println!("bake {:?}, tables {:?}", t1 - t0, t1.elapsed());
+        let (near, coarse) = (Bake::new(&refs(&fine), 1), Bake::new(&refs(&rough), 1));
         let mut bad = Vec::new();
         for sun_el in [25f32, 65.] {
             let (mu, h) = sun_el.to_radians().sin_cos();
-            let table = bake.table(mu);
+            let table = far_form.at(mu);
             for (c, com) in COMMUNITIES.iter().enumerate() {
                 for e in 1..3 {
                     for p in [0, PHASES - 1] {

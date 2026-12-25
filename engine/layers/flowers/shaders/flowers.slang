@@ -586,7 +586,7 @@ static const uint COMMUNITIES = 13u; // community.rs
 static const uint MEMBERS = 4u;
 static const uint ELEVATIONS = 4u;
 static const uint PHASES = 3u;
-static const uint ROWS = 10u;
+static const uint ROWS = 12u;
 static const uint PATCH_SHIFT = 11u;
 static const float WARP = 2.4;
 
@@ -714,22 +714,24 @@ Targets meadow_fs(FsIn i)
             {
                 uint at = ((c * ELEVATIONS + e0 + (q & 1u)) * PHASES + p0 + (q >> 1u)) * ROWS;
                 float ww = w[c] * ((q & 1u) != 0u ? fe : 1.0 - fe) * ((q >> 1u) != 0u ? fp : 1.0 - fp);
-                float4 g = far_table[at];
-                gd += ww * g.rgb;
-                gs += ww * far_table[at + 1u].rgb;
-                vg += ww * g.w;
+                float all_f = 0.0, open_f = 0.0;
                 for (uint m = 0u; m < MEMBERS; m++)
                 {
                     uint s = C.members[m];
                     float b = bl[s >> 2u][s & 3u];
-                    if (b > 0.004)
-                    {
-                        float4 r = far_table[at + 2u + 2u * m];
-                        fd += ww * b * r.rgb;
-                        fs += ww * b * far_table[at + 3u + 2u * m].rgb;
-                        vf += ww * b * r.w;
-                    }
+                    float4 r = far_table[at + 4u + 2u * m];
+                    fd += ww * b * r.rgb;
+                    fs += ww * b * far_table[at + 5u + 2u * m].rgb;
+                    all_f += r.w;
+                    open_f += b * r.w;
                 }
+                // leaves: bare of flowers, or beside those that are out
+                float out_f = open_f / max(all_f, 1e-6);
+                float4 g = lerp(far_table[at], far_table[at + 2u], out_f);
+                gd += ww * g.rgb;
+                gs += ww * lerp(far_table[at + 1u], far_table[at + 3u], out_f).rgb;
+                vg += ww * g.w;
+                vf += ww * open_f;
             }
         }
     }
@@ -739,10 +741,10 @@ Targets meadow_fs(FsIn i)
         float q = fnoise(absu, f - fi, 7u, 0x666cu) / 255.0;
         speck = lerp(1.0, 5.55 * q * q * q, kp); // E[q^3] is 0.18 for this noise
     }
-    float cover = max(vg, vf);
+    float cover = vg + vf;
     float share = saturate(vf / max(cover, 1e-5));
     float3 hue = lerp(float3(0.78, 0.88, 1.04), float3(1.24, 1.12, 0.86), 0.25 + 0.5 * tint) / float3(1.01, 1.0, 0.95);
-    float back = max(1.0 - share * speck, 0.0);
+    float back = max(1.0 - share * (speck - 1.0), 0.0); // a head in the pixel hides its leaves
     float3 direct = gd * back * hue * leafy + fd * speck;
     float3 sky = gs * back * hue * leafy + fs * speck;
     // the ground and low grass under a leafy stand get less light, near and far

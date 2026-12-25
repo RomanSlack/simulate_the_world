@@ -54,7 +54,7 @@ pub fn build(b: &mut B, s: &Species, variant: usize) -> bool {
     let Some(l) = spec(s.code) else { return false };
     // plants of few leaves keep most of them: a leaf widened to stand for four is another plant
     let few = if l.rosette { l.leaves } else { l.leaves * l.stems } <= 24;
-    let keep = b.pick(if few { [1usize, 1, 1, 2] } else { [1, 1, 2, 3] });
+    let keep = b.pick(if few { [1usize, 1, 1, 1] } else { [1, 1, 2, 3] });
     let leaf = |b: &mut B, o: Vec3, az: f32, size: f32, ao: [f32; 2], n: usize| {
         // every leaf draws from its own place in the sequence, so all levels share one plant
         b.r.1.set(0x10000 + n as u32 * 64);
@@ -186,7 +186,7 @@ fn spike(b: &mut B, o: Vec3, axis: Vec3, len: f32, [r, spread, size]: [f32; 3], 
     if b.lod == 3 {
         // lumps of flowers with waists between them
         let r = (r + spread * 0.7 + size * 0.3) * b.gain[0].min(1.8);
-        b.grid(4, 6, PETAL, |_, v| 0.7 + 0.3 * v, |u, v| {
+        b.grid(4, 6, PETAL, |_, v| 0.50 + 0.25 * v, |u, v| {
             let th = -u * PI;
             let row = (v * 6.0).round() as i32;
             let lump = if row % 2 == 0 { 0.30 } else { 1.0 + 0.35 * (th * 2.0 + ph + row as f32).sin() };

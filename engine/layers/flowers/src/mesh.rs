@@ -456,10 +456,14 @@ fn raceme(b: &mut B, s: &Species) {
             let (o, l) = (lerp3(p, v0), s.head_m);
             let side = axis.any_orthonormal_vector();
             let r = s.head_m * 0.08 * b.gain[0];
-            b.grid(5, 2, PETAL, |_, v| 0.7 + 0.3 * v, |u, v| {
-                let th = -u * PI;
-                o + axis * (l * v) + (side * th.cos() + axis.cross(side) * th.sin()) * (r * (1.0 - 0.75 * v))
-            });
+            // lupine: the lower half in the banner's pigment, which is mixed with the wings'
+            let lower = if s.form == Form::Lupine { ACCENT } else { PETAL };
+            for (slot, from) in [(lower, 0.0), (PETAL, 0.5)] {
+                b.grid(5, 1, slot, |_, v| 0.7 + 0.3 * (from + 0.5 * v), |u, v| {
+                    let (th, v) = (-u * PI, from + 0.5 * v);
+                    o + axis * (l * v) + (side * th.cos() + axis.cross(side) * th.sin()) * (r * (1.0 - 0.75 * v))
+                });
+            }
             continue;
         }
         let nf = b.pick([s.parts, s.parts, s.parts / 2, 0]);
