@@ -183,13 +183,13 @@ uint4 hash4(uint a, uint b, uint c, uint d)
 // 2026-12-24: with the new tussock colours the field drifted from linear r/g 1.30, b/g 0.45 at 10 to
 // 30 m to 1.08, 0.37 past 100 m; the 17 wide-native-field photos hold r/g 1.23, b/g 0.39 from the
 // feet to the far edge and get slightly brighter, so the canopy and the far tufts follow the blades.
-static const float3 CANOPY_CAL = float3(1.32, 1.18, 1.24);
+static const float3 CANOPY_CAL = float3(1.10, 1.02, 1.03);
 
 // Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
 // steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
 // crown reflectance (linear Rec.709, sagebrush canopy spectra shape).
 static const float SHRUB_COVER[5] = { 0.15, 0.03, 0.10, 0.20, 0.03 };
-static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
+static const float3 SHRUB_REFL = float3(0.105, 0.092, 0.058);
 
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
 static const float WMIN_PX = 0.75;
@@ -582,6 +582,14 @@ static const float FAR_R1 = 285.0;
 static const int FAR_UNITS = 2048; // finest units per far_ground texel (4.7 m)
 static const int FAR_N = 128;
 
+// Coverage of the far tuft of rank `rank` in [0, 1): all of them to 75 m, then 75 / d of them.
+// A sixth of the ranks fade at once; their band starts past the last rank, so 75 m has no seam.
+float far_keep(float d, float rank)
+{
+    float k = min(1.0, 75.0 / d);
+    return saturate((k + k * k / 6.0 - rank) * 6.0);
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void place_far_cs(uint3 tid : SV_DispatchThreadID)
@@ -616,7 +624,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float d = length(to_local(pos).xy);
     // thin with distance as the rows compress; every survivor fades, none pops
     float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
-    float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * saturate((min(1.0, 75.0 / d) - rank) * 6.0 + step(d, 75.0));
+    float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
     uint slot;
@@ -790,9 +798,9 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float fp = dist / fr.anchor_rel.w;
     // leaf fans gather in one or two tussocks; stalks rise out of them
     float2 spot = (float2(hashf(h.x), hashf(h.y)) - .5) * (stalk ? .16 : .30);
-    float len = stalk ? S.shape.y * hs * (.60 + .55 * hashf(h.z)) : S.shape.x * hs * (.55 + .65 * hashf(h.z));
+    float len = stalk ? S.shape.y * hs * (.38 + .80 * hashf(h.z)) : S.shape.x * hs * (.55 + .65 * hashf(h.z));
     float az = 2.0 * PI * hashf(h.w);
-    float lean = stalk ? .16 : .42;
+    float lean = stalk ? .05 + .50 * hashf(k.z) : .42;
     float speed = length(fr.wind.zw);
     float3 wdir = (ea * fr.wind.z + no * fr.wind.w) / max(speed, .01);
     float3 wave = fr.snow.yzw + (c.pos.xyz - fr.anchor_rel.xyz) * float3(.31,.47,.63);
@@ -815,7 +823,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25), cured);
     if (stalk) rho = lerp(S.head.rgb * 1.12, S.green.rgb * 1.35, .79 * delay);
-    o.refl = rho * float3(1.12, 1.02, 1.20) * (.74 + .52 * hashf(k.y));
+    o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
     o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
     o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
     o.load = 0.0;
@@ -902,11 +910,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         head_type = S.count.w;
         len = S.shape.y * hs * (0.62 + 0.55 * r4);
         w = max(S.shape.z * 0.45, 0.0012) * (.8 + .4 * r6);
-        lean0 = 0.03 + 0.34 * r5 * r5;
+        lean0 = 0.04 + 0.62 * r5 * sqrt(r5);
         // Last year's stalks are grey and mostly snapped. This year's ripen from the top.
         bool old = r9 < .10 + .22 * age;
         kinked = r10 < (old ? .55 : .07);
-        refl = old ? float3(.215, .188, .142) : lerp(head, head * float3(1.10, .90, .74), tone * .8);
+        refl = old ? float3(.215, .188, .142) : lerp(head, head * float3(1.06, .95, .84), tone * .8);
         refl *= 0.75 + 0.5 * r6;
         trans = 0.25;
     }
@@ -931,10 +939,10 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         }
         else
         {
-            float3 straw = S.cured.rgb * lerp(float3(.86, .72, .62), float3(1.08, 1.10, 1.20), r11 * .75 + .25 * tone);
-            float3 live = S.green.rgb * lerp(float3(.70, .86, .72), float3(1.36, 1.18, .95), r11 * .7 + .3 * hashf(ch.z));
+            float3 straw = S.cured.rgb * lerp(float3(.88, .79, .72), float3(1.12, 1.14, 1.20), r11 * .75 + .25 * tone);
+            float3 live = S.green.rgb * lerp(float3(.76, .86, .66), float3(1.36, 1.18, .90), r11 * .7 + .3 * hashf(ch.z));
             refl = cured ? straw : live;
-            trans = cured ? 0.35 : S.green.w * 4.0;
+            trans = cured ? 0.35 : S.green.w; // canopy: the mean in Profile.geom.z
             tip_cure = cured ? 0.0 : (0.15 + 0.75 * r8)*(1.-.74*delay); // green leaves with cured tips
         }
         refl *= 0.72 + 0.56 * r8;
@@ -1009,8 +1017,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
                     // leaves of a stem alternate around it
                     float turn = az + 2.4 * float(blade % 14u) + .7*(r3 - .5);
                     dir = ea * cos(turn) + no * sin(turn);
-                    refl = mat ? lerp(float3(.150,.165,.122), float3(.205,.215,.170), r8)
-                               : lerp(float3(.070,.112,.038), float3(.118,.150,.066), tone) * (.75 + .5*r8);
+                    refl = mat ? lerp(float3(.125,.132,.092), float3(.170,.172,.128), r8)
+                               : lerp(float3(.066,.092,.032), float3(.106,.128,.052), tone) * (.70 + .5*r8);
                     if (r7 < .5*dried*(1.2 - joint)) refl = lerp(refl, float3(.255,.175,.085), .7);
                 }
             }
@@ -1388,7 +1396,7 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
 float tuft_vis_sun(float hf) { return lerp(0.38, 1.0, smoothstep(0.0, 0.62, hf)); } // light's contact rays add the resolved part
-float tuft_vis_sky(float hf) { return lerp(0.32, 1.0, smoothstep(0.0, 0.78, hf)); }
+float tuft_vis_sky(float hf) { return lerp(0.44, 1.0, smoothstep(0.0, 0.78, hf)); }
 
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
@@ -1716,18 +1724,19 @@ float3 tuft_foot(float2 at, float3 sun_l)
             float2 d = root - at;
             float l = length(d);
             thatch = max(thatch, 1.0 - smoothstep(.2, 1.35, l / r));
-            sky *= 1.0 - .55 * exp(-l * l / (.30 * r * r)) * saturate(h * 8.0);
+            sky *= 1.0 - .45 * exp(-l * l / (.30 * r * r)) * saturate(h * 8.0);
             // The crown is a loose fan of blades, not a solid: a soft density about its middle,
             // seen along the sun ray at closest approach, broken into streaks by azimuth.
             float2 to_axis = d - low * clamp(dot(d, low) / max(dot(low, low), 1e-4), .12 * h, .8 * h);
             float q = dot(to_axis, to_axis) / (.40 * r * r);
-            float az = atan2(d.y, d.x) * 5.1 + float(key & 63u);
+            float az = atan2(d.y, d.x) * (32.0 / (2.0 * PI)) + float(key & 63u); // 32 streaks close the circle
             float ia = floor(az), fa = az - ia;
-            float streak = lerp(hashf(hash4(uint(int(ia) + 64), key, 1u, 2u).x), hashf(hash4(uint(int(ia) + 65), key, 1u, 2u).x), fa * fa * (3.0 - 2.0 * fa));
+            uint i0 = uint(int(ia) + 64) & 31u, i1 = (i0 + 1u) & 31u;
+            float streak = lerp(hashf(hash4(i0, key, 1u, 2u).x), hashf(hash4(i1, key, 1u, 2u).x), fa * fa * (3.0 - 2.0 * fa));
             depth += exp(-q) * (.35 + 1.1 * streak) * saturate(h * 6.0);
         }
     }
-    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .30), thatch);
+    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
 float4 canopy_main(FsIn i, out float share)

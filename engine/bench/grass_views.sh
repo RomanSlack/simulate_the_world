@@ -3,7 +3,8 @@
 #   STW_REMOTE_WT=/root/wt tools/remote bench/grass_views.sh OUT_DIR "view view ..." [stw flags]
 set -uo pipefail
 OUT=$(realpath -m "$1"); V=$2; shift 2; mkdir -p "$OUT"
-touch layers/grass/shaders/grass.slang apps/stw/shaders/app.slang layers/ground-litter/shaders/*.slang
+# Not the shaders: tools/remote copies newer files back and would undo edits made meanwhile.
+touch layers/grass/build.rs apps/stw/build.rs
 CARGO_BUILD_JOBS=6 cargo build --release -p stw-app 2>&1 | grep -E "^error|panicked|error\[|\.slang\(" -A8 && exit 1
 BIN=$CARGO_TARGET_DIR/release/stw
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
