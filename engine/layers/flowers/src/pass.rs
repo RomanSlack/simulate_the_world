@@ -292,8 +292,8 @@ impl Flowers {
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
             anchor_rel: col(r, ppr),
             basis: [col(basis.x_axis, 0.0), col(basis.y_axis, 0.0), col(basis.z_axis, 0.0)],
-            // STW_FLOWERS_WHOLE=1: plants change form in one frame, as before ADR 0193
-            sun: col(f.sun, if std::env::var_os("STW_FLOWERS_WHOLE").is_some() { 0.0 } else { 1.0 }),
+            // STW_FLOWERS_GRADUAL=1: plants change form gradually (ADR 0193, not rendered yet)
+            sun: col(f.sun, if std::env::var_os("STW_FLOWERS_GRADUAL").is_some() { 1.0 } else { 0.0 }),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
             l2f: [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32],

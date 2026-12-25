@@ -30,3 +30,11 @@ same camera held for 48 frames: `late` / its p99 (8 x 8 block means, luma levels
 Limits: grass and leaves in wind have no motion vectors, so their sway counts as shimmer; fast close leaves count as `geo`
 (real disocclusion). Headless placement waits for its worker, so late trees in a live flight do not show here. The pod is
 shared: no timing claims. `make_paths.py` and `probe.sh` rebuild the paths when the terrain pages change.
+
+## Rest per layer
+
+`layers.sh OUT [clip:run ...]` plays slow 60 frame flights (`owner`, `olympus`, `meadow`) whole and once without each layer; `rest.py OUT clip` reports what
+changes from frame to frame outside the 3 x 3 range of the frame before (moved with depth and both cameras), per distance and on each layer's own pixels;
+`pairs.py` cuts consecutive frames at 100 % for the critic. Needs an stw patched with `bench/flight/patch.py` of `swarm/flight`. Two runs of one build agree to 0.001.
+Limits: a slow drift inside the 3 x 3 range is not seen; the runs are in calm air, so never compare them pixel by pixel with `windy`. Keep the path clear of
+trees: a first meadow path flew through a conifer and scored 20 times too high.

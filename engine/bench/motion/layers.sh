@@ -16,7 +16,7 @@ one() { # clip run
   local f=" --clouds --clouds-profile valley-view --trees --grass --shrubs --rock --forest --materials analytic --sky-vis --near-shadows --aod 0.05 --wb scene --response dorf --no-vignetting "
   case $run in
     windy) e=() ;;
-    whole) e+=(STW_FLOWERS_WHOLE=1) ;;
+    gradual) e+=(STW_FLOWERS_GRADUAL=1) ;;
     grass|shrubs|trees) f=${f/ --$run / } ;;
     rock|forest) f=${f/ --$run / --no-$run } ;;
     clouds) f=${f/ --clouds --clouds-profile valley-view / } ;;
