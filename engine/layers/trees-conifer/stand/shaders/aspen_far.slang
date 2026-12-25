@@ -22,8 +22,9 @@ AspenFar aspen_far(uint3 key, float share, float foot, float doy)
     float inside = aspen_edge(key.x, key.y, key.z, uint(share * 255.0 + 0.5)) && c.y != 0u ? 1.0 : 0.0;
     a.grove = lerp(share * 0.78, inside, see);
     Season s = leaf_season(c.x, doy, 0u);
-    // A canopy of coloured leaves is darker than one leaf: gaps, shade and bark.
-    float3 leaf = lerp(ASPEN_JUNE * lerp(float3(1.0, 1.0, 1.0), float3(1.15, 1.25, 0.95), s.fresh), s.refl * float3(0.40, 0.40, 0.50), s.turned);
+    // A canopy of coloured leaves is darker than one leaf: gaps, shade and bark. The satellite
+    // sees full gold at about 0.09, 0.05, 0.015 (swarm lane autumn).
+    float3 leaf = lerp(ASPEN_JUNE * lerp(float3(1.0, 1.0, 1.0), float3(1.15, 1.25, 0.95), s.fresh), s.refl * float3(0.19, 0.16, 0.60), s.turned);
     float3 now = lerp(float3(0.150, 0.138, 0.118), leaf, s.keep);
     // Light and dark clones.
     now *= 0.88 + 0.24 * float((c.x >> 24u) & 255u) / 255.0;
