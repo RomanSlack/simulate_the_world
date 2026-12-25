@@ -97,3 +97,7 @@
 - `water-snow-01-blanche-reflection.jpg`: live engine, L40S, Lake Blanche from the shore. After: the lake mirrors the peaks and slopes round it instead of sky alone.
 - `water-snow-02-blanche-shallows.jpg`: live engine, L40S, June 25, Lake Blanche from the bank. After: the stones of the bed show through clear shallows, and the far shore is mirrored.
 - `water-snow-03-creek-foam.jpg`: live engine, L40S, a small creek. After: foam breaks up into flecks instead of chrome-like swirls. An early step: the light on the water changed later that night (08 and 09).
+- `snow-lay-01-valley.jpg`: live engine, RTX 4090 pod, scene fresh-snow. Before: noise decides where snow lies. After: terrain, wind and sun decide, on open flats nothing changes.
+- `snow-lay-02-blanche.jpg`: live engine, RTX 4090 pod, Lake Blanche in December. Before: a white sheet on the steepest wall. After: dark rock with ledge snow over a white apron.
+- `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
+- `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
