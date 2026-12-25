@@ -81,6 +81,7 @@ Public domain and CC photos of Wasatch Front riparian cottonwoods in summer, und
 ### 2026-12-24, aspen groves afar (proposed ADR 0113)
 
 - Far crowns read as flat plates on white stilts because the stems kept beyond 230 m were widened up to 3.3 times. They now have their true size, thinning starts at 450 m, at least 35% of them stay, and a trunk under a pixel hands over to a deep crown.
+- The groves cost CPU time in every frame: the block with the trees took 12.4 to 15.5 ms in aspen country against 1.2 to 1.4 ms with `STW_ASPEN=0` (pod 1, shared, minimum of 33 frames). Sorting the trees on six threads brings it to 5.3 to 6.7 ms with the same picture. Still over budget; next: bounds per block of trees, so that blocks outside the view and the sun map are skipped whole. Not timed on the reference machine.
 - A merged far leaf (`leaves.slang`, mountain species and narrowleaf cottonwood) stands for many tilts and gets little of the sky's reflection. One tilt and an open sky had made pale specks and blue-grey crowns.
 - Mountain species root only in soil and up to 40 degrees (`place::Ground::soil`, `pass::Site`).
 - Stand stems do not depend on the camera's anchor (test `aspen_stems_do_not_depend_on_the_anchor`). Open: single trees still take their density from the cell area at the anchor, and about one in ten thousand changes.

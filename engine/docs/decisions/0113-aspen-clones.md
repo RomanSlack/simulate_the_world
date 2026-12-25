@@ -20,7 +20,7 @@ Every distance has to show the same groves.
    the community field becomes a hard, wandering edge. Integers only.
 2. **Season** (`shaders/season.slang`) is a function of the clone's traits and the day of year:
    share of leaves on the tree, fresh or mature, turned colour (gold, a few orange clones).
-   Leaves turn and fall one by one. Neighbouring clones differ by up to 18 days.
+   Leaves turn and fall one by one. Neighbouring clones differ by up to 18 days in leaf-out and 24 in turning.
 3. **Near** (inside 3 km): instanced stems on the single-leaf crowns of ADR 0094, one straight
    leader, white bark drawn by `shaders/aspen.slang`. A stem's appearance seed carries its
    clone's low 16 trait bits. Stems come from ecology's stand model (`stand`), in patches of one

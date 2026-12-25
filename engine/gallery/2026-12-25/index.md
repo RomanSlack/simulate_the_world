@@ -57,3 +57,4 @@
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `aspen-03-far-groves.jpg`: live engine, before and after. Aspen groves afar at the trees' true size: no flat plates, no white stilts, no trees on bare rock, gold that sits in the ridge's shade.
 - `aspen-04-grove-poses.jpg`: live engine, the grove from inside, from its edge and from 3 km, in June and late September.
+- `aspen-05-close-groves.jpg`: live engine, before and after. Top: groves at 500 to 900 m keep their stems to 450 m and the stand's canopy no longer paints a red floor under them. Bottom: June leaves without the doubled gloss (this "after" frame also held a trial of longer leaves beyond 350 m, since taken out).
