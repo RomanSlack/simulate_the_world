@@ -13,8 +13,8 @@
 [[vk::binding(1, CLOUDS_SET)]] StructuredBuffer<uint> cl_volume;
 [[vk::binding(3, CLOUDS_SET)]] StructuredBuffer<float> cl_window;
 
-// Trilinear sample of channel ch at y (periods, wraps), decoded to zero-mean noise.
-float cl_sample(uint ch, float3 y)
+// Raw trilinear value (0 to 255) of channel ch of volume `vol` (0 noise, 1 puffs) at y.
+float cl_volume_tap(uint vol, uint ch, float3 y)
 {
     float3 s = y * float(CL_VOL_N) - 0.5;
     float3 fl = floor(s);
@@ -30,14 +30,28 @@ float cl_sample(uint ch, float3 y)
         uint x = (k & 1u) != 0u ? i1.x : i0.x;
         uint yy = (k & 2u) != 0u ? i1.y : i0.y;
         uint z = (k & 4u) != 0u ? i1.z : i0.z;
-        t[k] = float((cl_volume[(z * CL_VOL_N + yy) * CL_VOL_N + x] >> sh) & 0xffu);
+        t[k] = float((cl_volume[((vol * CL_VOL_N + z) * CL_VOL_N + yy) * CL_VOL_N + x] >> sh) & 0xffu);
     }
     float c00 = lerp(t[0], t[1], f.x);
     float c10 = lerp(t[2], t[3], f.x);
     float c01 = lerp(t[4], t[5], f.x);
     float c11 = lerp(t[6], t[7], f.x);
-    float q = lerp(lerp(c00, c10, f.y), lerp(c01, c11, f.y), f.z);
-    return (q - cl_pf(23u + ch)) / CL_Q_SCALE;
+    return lerp(lerp(c00, c10, f.y), lerp(c01, c11, f.y), f.z);
+}
+
+// Sample of noise channel ch at y (periods, wraps), decoded to zero-mean noise.
+float cl_sample(uint ch, float3 y)
+{
+    return (cl_volume_tap(0u, ch, y) - cl_pf(23u + ch)) / CL_Q_SCALE;
+}
+
+// The parity kernel has no ridge map (orography.rs).
+float cl_ridge(float3 o) { return 0.0; }
+
+// Three cellular octaves at y (0 to 1 each).
+float3 cl_puff_tap(float3 y)
+{
+    return float3(cl_volume_tap(1u, 0u, y), cl_volume_tap(1u, 1u, y), cl_volume_tap(1u, 2u, y)) / 255.0;
 }
 
 // Snapshot node field (window-relative indices).

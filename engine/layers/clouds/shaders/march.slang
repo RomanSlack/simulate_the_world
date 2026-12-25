@@ -1,8 +1,8 @@
 // clouds.march (clouds-0006): half-resolution ray march of the cloud layer, spike S9's
 // scheme on the clouds-0005 density (texture backend). One thread per march pixel:
 //   * the ray is clipped to the cloud shell (ellipsoids at the snapshot's lowest base and
-//     highest top), the ground ellipsoid and vis.depth (nearest of the 2 x 2 render pixels;
-//     the composite upsamples depth-aware);
+//     highest top), the ground ellipsoid and vis.depth, for one render pixel of its
+//     2 x 2 block per frame (ADR 0098: clouds.reconstruct fills full resolution);
 //   * a near segment [0, D_near] (marched every frame, never reused) and a far segment
 //     (accumulated by clouds.reconstruct); steps about one pixel footprint long, geometric
 //     in distance, at least 4, at most cf.ctl.w (near) and cf.ctl.z (far);
@@ -108,6 +108,7 @@ uint col_layers(CloudCol c, float h)
 // the column says are clear air skip the clipmap (as cheap as the direct density there).
 float sample_sigma(CloudCol c, float3 p, float h, float fp, out float icef, out float hn)
 {
+    cl_openness = 1.0;
     icef = 0.0;
     hn = 0.0;
     cl_clear_m = 0.0;
@@ -255,7 +256,7 @@ float local_slab_path(float tc, float sigma, float full, float face)
 }
 
 float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
-                float slab_w, float slab_tc, float face, inout float sun_od, bool keep_od)
+                float slab_w, float slab_tc, float face, float open, inout float sun_od, bool keep_od)
 {
     float3 sun = atmo_frame.sun.xyz;
     uint nl = uint(cf.light.x);
@@ -307,6 +308,10 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     float no = cf.light.y;
     float3 wa = float3(1.0, cf.ms.x, cf.ms.x * cf.ms.x) * float3(no > 0.5 ? 1.0 : 0.0, no > 1.5 ? 1.0 : 0.0, no > 2.5 ? 1.0 : 0.0);
     float3 wb = float3(1.0, cf.ms.y, cf.ms.y * cf.ms.y);
+    // Deep inside the lower part of a thick cloud (ADR 0098): the ground it sees is in its own
+    // shadow, so its base gets about half the light from below.
+    float deep = (1.0 - icef) * (1.0 - exp(-0.05 * tau));
+    float base_dim = 1.0 - 0.5 * deep * (1.0 - smoothstep(0.1, 0.8, hn));
     float ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau));
     // clouds-0012 (cf.thick.x): diffusion term for optically thick cloud, replacing octaves
     // 1 and 2 (which lose the light diffused through the body beyond tau ~ 10). Two-stream
@@ -335,9 +340,17 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         float vprob = pow(lerp(cf.thick.z, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
         // The lower deck receives the projected solar flux. At grazing
         // incidence the illuminated side of a tower still faces the sun.
-        float projected = lerp(saturate(lc.mu0), 1.0, smoothstep(.25, .8, hgt));
+        // ADR 0098: so does any flank with little cloud between it and the sun, at any height,
+        // and thin scraps there are lit through, not dark as the parcel density alone says.
+        float sunlit = exp(-0.25 * tau) * (1.0 - icef);
+        float projected = lerp(saturate(lc.mu0), 1.0, max(smoothstep(.25, .8, hgt), sunlit));
+        // A low sun meets most of a round cloud at a slant. Its path to a point just inside the
+        // surface grows as 1 / cos of that angle, which stands in for the missing normal.
+        float low_sun = (1.0 - smoothstep(0.22, 0.4, lc.mu0)) * (1.0 - icef);
+        projected *= lerp(1.0, 0.68 * sqrt(saturate(2.0 / (1.0 + tau))), low_sun);
+        float scatter = max(min(dprob, 1.0) * vprob, 0.55 * sunlit);
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 * projected / (1.0 + cf.thick.w * tau) * min(dprob, 1.0) * vprob;
+           + 0.25 * projected / (1.0 + cf.thick.w * tau) * scatter * open * base_dim;
     }
     if (slab_w > 0.0)
     {
@@ -373,12 +386,12 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         float lower = slab_reflectance(deck.tau, m, exp(-deck.tau / m));
         ms += smoothstep(0.5, 0.85, face) * cover * lower * returned * max(0.0, lc.mu0 / CL_PI - ms);
     }
-    float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
+    float3 amb = base_dim * lerp(lc.e_dn + (0.5 - 0.35 * deep) * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
     // The directly exposed edge sees more of the sky hemisphere than
     // the interior. Limit this correction to optically thin sun paths.
     float escapeSky = exp(-tau) * (1. - saturate(hn));
     amb += lc.e_up * (.5 * escapeSky / (4. * CL_PI));
-    return lc.sun_e * ms + amb;
+    return lc.sun_e * ms + amb * open;
 }
 
 // clouds-0021: extinction at full cover of the layers spanning h (the in-cloud extinction of
@@ -439,6 +452,7 @@ float cl_stop(float cos_s)
 
 Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, float3 e_sky_cam)
 {
+    cl_skip = cf.cost.x > 0.5;
     Seg s;
     s.L = float3(0.0, 0.0, 0.0);
     s.T = 1.0;
@@ -467,7 +481,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         steps = min(steps, max(4.0, nmax * ratio));
         base = wider;
     }
-    uint n = uint(ceil(steps));
+    uint n = uint(ceil(steps)) + 1u;
     float k = log(1.0 + len / base);
     float ek = len / base;
     // The column's lighting is evaluated at its first lit sample: most steps of most rays are
@@ -496,7 +510,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     // cloudy fraction rp, depth sums rd and rw, start distance r_t0); h_sig: height of `sig`.
     bool run = false;
     float3 rL = float3(0.0, 0.0, 0.0);
-    float rT = 1.0, rp = 0.0, rd = 0.0, rw = 0.0, r_t0 = 0.0, h_sig = 0.0;
+    float rT = 1.0, rp = 0.0, rd = 0.0, rw = 0.0, r_t0 = 0.0, h_sig = 0.0, op_sig = 1.0;
     uint state = 0u;
     uint i = 0u;
     uint b = 0u;
@@ -520,13 +534,15 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float ts = 0.0;
         if (state == 0u)
         {
-            float t0 = tmap(float(i) / steps, ta, len, k, ek);
+            // The jitter shifts the whole grid, boundaries included: the skin of a cloud ends at the
+            // next boundary, and fixed ones drew lines of equal distance on lit flanks.
+            float t0 = tmap(saturate((float(i) - 1.0 + j) / steps), ta, len, k, ek);
             // A thin cloud needs no finer steps than its optical depth asks for.
             stride = prev_sig > 0.0 && prev_sig * dt < cf.cost.z * float(stride) ? 2u : 1u;
-            t1 = tmap(min(1.0, float(i + stride) / steps), ta, len, k, ek);
+            t1 = tmap(saturate((float(i + stride) - 1.0 + j) / steps), ta, len, k, ek);
             if (t1 > t0)
             {
-                t = lerp(t0, t1, j);
+                t = 0.5 * (t0 + t1);
                 dt = t1 - t0;
                 p = dir * t;
                 s.steps += 1.0;
@@ -558,7 +574,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             if (kk == 0u) ts = lerp(t, ts, refine);
         }
         // 2. the sample
-        float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0;
+        float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0, op = 1.0;
         if (do_sample)
         {
             float tq = ts / CL_WGS84_A;
@@ -566,9 +582,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             if (!(ts < t_clear && (col_layers(c, hs) & ~in_clear) == 0u))
             {
                 sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
+                op = cl_openness;
                 t_clear = -1.0;
                 // Beyond a 125 m footprint the cold decks blend into the unbounded plain cover.
-                if (sg <= 0.0 && fp < 125.0 && cf.cost.x > 0.5)
+                if (sg <= 0.0 && fp < 125.0 && cl_skip)
                 {
                     t_clear = min(ts + cl_clear_m, 125.0 / pa);
                     in_clear = col_layers(c, hs);
@@ -578,7 +595,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         // 3. what it means, and the lit sample if any
         bool do_light = false;
         float3 lp = p;
-        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0, lh = 0.0;
+        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0, lh = 0.0, lop = op;
         bool step_done = false;
         if (state == 0u)
         {
@@ -594,6 +611,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 icef = im;
                 hn = nm;
                 h_sig = hs;
+                op_sig = op;
                 sig_next = sig;
                 // A surface sample can be tens of km wide from orbit. Refine
                 // only when it is actually finer than this primary interval.
@@ -657,6 +675,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             llen = t1 - tt;
             ldep = t;
             lh = h_sig;
+            lop = op_sig;
             sig_next = sig;
             step_done = true;
         }
@@ -687,7 +706,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 float full = col_full_sigma(c, lh, tcn);
                 tcn = local_slab_path(tcn, lsig, full, face);
             }
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face, sun_od, keep_od);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face, lop, sun_od, keep_od);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -717,7 +736,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 r_t0 = ldep;
             }
             // face: the top when the ray goes down at the sample, the base when it goes up
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face, sun_od, keep_od);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face, lop, sun_od, keep_od);
             float tr = exp(-si * llen);
             float w = rT * (1.0 - tr);
             rL += li * w;
@@ -832,20 +851,11 @@ float2 cloud_interval(float3 dir)
 RaySetup ray_setup(uint2 px)
 {
     RaySetup r;
-    uint2 msz = cf.size.xy;
-    r.uv = (float2(px) + 0.5) / float2(msz);
+    // ADR 0098: the ray of one render pixel of the 2 x 2 block, a different one each frame.
+    r.uv = (float2(min(px * 2u + cf_sub(cf), cf.size.zw - 1u)) + 0.5) / float2(cf.size.zw);
     float3 dir = cf_ray_dir(cf, r.uv);
     r.dir = dir;
-    // Ray limit: the nearest surface of the 2 x 2 render pixels (reversed Z: largest depth).
-    uint2 fs = cf.size.zw;
-    uint2 p0 = px * 2u;
-    float dmax = 0.0;
-    for (uint k = 0u; k < 4u; k++)
-    {
-        uint2 q = min(p0 + uint2(k & 1u, k >> 1u), fs - 1u);
-        dmax = max(dmax, cf_vis_depth.Load(int3(int2(q), 0)));
-    }
-    r.t_end = cf_depth_distance(cf, r.uv, dmax);
+    r.t_end = cf_depth_distance(cf, r.uv, cf_vis_depth.Load(int3(cf_raster_px(cf, r.uv), 0)));
 
     float2 iv = cloud_interval(dir);
     float ta = iv.x;

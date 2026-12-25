@@ -29,3 +29,25 @@ fn cover_slope_bound() {
         assert!(slope <= bound[k], "octave {k}: {slope:.4e} > {:.4e}", bound[k]);
     }
 }
+
+/// `CL_RIDGE_SLOPE` bounds the slope of the ridge map, where the map is installed.
+#[test]
+fn ridge_slope_bound() {
+    let Some(map) = stw_clouds::orography::Orography::load() else { return };
+    let n = stw_clouds::orography::N;
+    let t = |x: usize, y: usize| {
+        let k = 2 * (y * n + x);
+        f64::from(stw_clouds::snapshot::f16_to_f32(u16::from_le_bytes([map.0[k], map.0[k + 1]])))
+    };
+    let mut worst = 0f64;
+    for y in 0..n - 1 {
+        for x in 0..n - 1 {
+            let gx = (t(x + 1, y) - t(x, y)).abs().max((t(x + 1, y + 1) - t(x, y + 1)).abs());
+            let gy = (t(x, y + 1) - t(x, y)).abs().max((t(x + 1, y + 1) - t(x + 1, y)).abs());
+            worst = worst.max(gx.hypot(gy));
+        }
+    }
+    let slope = worst / stw_clouds::orography::STEP_M;
+    println!("ridge map: steepest slope {slope:.3e} km per m");
+    assert!(slope <= 1.5e-3, "{slope:.3e}");
+}
