@@ -677,9 +677,37 @@ FsOut fs_main(VsOut i)
 {
     FsOut o;
     float3 n = shading_normal(i);
+    if (i.h_ortho < 0.0)
+        n = normalize(lerp(normalize(i.up), n, land_cover(i))); // the sea surface, not the sea bed
     o.color = fs_color(i, n);
     o.normal = float4(n * 0.5 + 0.5, 1.0);
     return o;
+}
+
+// Measured land coverage of the pixel (albedo alpha); 0 where the pages have none.
+float land_cover(VsOut i)
+{
+    if (i.ahave.x < 0.5)
+        return 0.0;
+    float w, hh;
+    albedo_atlas.GetDimensions(w, hh);
+    float2 inv = float2(1.0 / w, 1.0 / hh);
+    float a = albedo_atlas.SampleLevel(albedo_sampler, i.auv.xy * inv, 0.0).a;
+    return i.ahave.y > 0.5 ? lerp(a, albedo_atlas.SampleLevel(albedo_sampler, i.auv.zw * inv, 0.0).a, saturate(i.morph)) : a;
+}
+
+// ocean-0009: sun glint of a wind-roughened sea, as a factor on the sun term (pi x BRDF x
+// cos): Cox and Munk (1954) isotropic slopes at 6 m/s, Fresnel reflection of sea water.
+float sea_glint(float3 up, float3 sun, float3 v)
+{
+    float cv = dot(up, v);
+    if (cv <= 0.0 || dot(up, sun) <= 0.0)
+        return 0.0;
+    float3 h = normalize(sun + v);
+    float cb2 = max(dot(h, up) * dot(h, up), 1e-4);
+    float s2 = 0.003 + 0.00512 * 6.0;
+    float fr = 0.021 + 0.979 * pow(1.0 - saturate(dot(h, v)), 5.0);
+    return fr * exp(-(1.0 - cb2) / (cb2 * s2)) / (4.0 * s2 * max(cv, 0.1) * cb2 * cb2);
 }
 
 float4 fs_color(VsOut i, float3 n)
@@ -692,7 +720,7 @@ float4 fs_color(VsOut i, float3 n)
     // grey on steep ground, so slope reads but nothing pretends to be vegetation.
     float3 albedo = lerp(float3(0.30, 0.27, 0.20), float3(0.30, 0.30, 0.29), smoothstep(0.12, 0.45, slope));
     if (i.h_ortho < 0.0)
-        albedo = float3(0.015, 0.035, 0.07); // stand-in for the ocean layer: terrain below the geoid
+        albedo = float3(0.006, 0.017, 0.040); // stand-in for the ocean layer: clear open water and 2% of the sky
     // Measured land albedo (terrain-0011): two pyramid levels blended by the morph factor,
     // over the stand-in where the pages have no land (alpha = coverage).
     if (i.ahave.x > 0.5)
@@ -713,6 +741,8 @@ float4 fs_color(VsOut i, float3 n)
     float3 sun = normalize(du.sun.xyz);
     float ndl = max(dot(n, sun), 0.0);
     float3 lit = albedo * (du.sun.w * float3(1.0, 0.96, 0.90) * ndl + du.sky.w * du.sky.rgb * (0.6 + 0.4 * dot(n, up)));
+    if (i.h_ortho < 0.0)
+        lit += du.sun.w * float3(1.0, 0.96, 0.90) * sea_glint(up, sun, normalize(-i.rel)) * (1.0 - land_cover(i));
     // Haze: optical depth of an exponential atmosphere between camera and point.
     float d = length(i.rel);
     float H = du.haze.y;
