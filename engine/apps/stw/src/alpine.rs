@@ -52,7 +52,12 @@ fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
 /// The shared landform field over this terrain and its July albedo.
 pub fn field(t: &Terrain, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
-    Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, a)
+    let t0 = std::time::Instant::now();
+    let f = Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, a);
+    if t0.elapsed().as_secs_f64() > 0.05 {
+        eprintln!("alpine: field at anchor {a:?} ({}) in {:.0} ms", if f.data.is_some() { "in the zone" } else { "none" }, t0.elapsed().as_secs_f64() * 1e3);
+    }
+    f
 }
 
 impl Alpine {

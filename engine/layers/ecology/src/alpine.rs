@@ -245,7 +245,7 @@ impl Mix {
 /// hollows under cliffs in late July, nothing in September, building up again from October to
 /// New Year. Periodic, so no day jumps.
 pub fn snow_threshold(day: f64) -> f32 {
-    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 1.06), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 1.00), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
     let d = (day - 1.0).rem_euclid(365.0) + 1.0;
     let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
     let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
