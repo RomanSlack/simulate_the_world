@@ -14,8 +14,13 @@ struct Frame
     float4 sun_w;
     float4 sky_w;       // w 1: drawing the trees' sun depth map
     float4 wind_field[WIND_ROWS]; // layers/wind
+    float4 shelter[18];           // ADR 0075, as shrubs.slang
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
+
+#define WIND_GRID F.shelter
+#include "../../weather/shaders/shelter.slang"
+#undef WIND_GRID
 
 struct VOut
 {
@@ -214,10 +219,11 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
     float hz = max(p.z, 0.0);
     // The crown bends as one, as in shrubs.slang: the wind is read at its root.
+    float4 felt = wind_pair(F.wind_field, pos_h.xyz, 0.4) * wind_fraction(pos_h.xyz);
     float3 lean[2];
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
-        float2 air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
+        float2 air = f == 0u ? felt.xy : felt.zw;
         lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * hz * hz / (1.0 + 0.05 * length(air)));
     }
     float3 before = w + lean[1];

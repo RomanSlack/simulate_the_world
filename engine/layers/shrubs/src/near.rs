@@ -72,6 +72,7 @@ struct NearFrame {
     sun_w: [f32; 4],
     sky_w: [f32; 4],
     wind_field: stw_wind::FieldRows,
+    shelter: [[f32; 4]; 18],
 }
 
 pub struct NearInput {
@@ -85,6 +86,8 @@ pub struct NearInput {
     pub sun_proj: Option<glam::DMat4>,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
+    /// Terrain shelter near the ground (ADR 0075), as `ShrubsInput`.
+    pub shelter: [[f32; 4]; 18],
 }
 
 pub struct NearPlacement {
@@ -450,6 +453,7 @@ impl NearShrubs {
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
             wind_field: f.wind_field,
+            shelter: f.shelter,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(p) = f.sun_proj {
