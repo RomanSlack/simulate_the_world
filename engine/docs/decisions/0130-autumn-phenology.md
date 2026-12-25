@@ -24,16 +24,17 @@ The common belief that higher aspen turns first is not in this sample: the aspen
 ## Decision
 
 1. **One function** (`layers/ecology/shaders/autumn.slang`, CPU twin `src/phenology.rs`): turn day of a plant group at a place, and one plant's colour and share of leaves for the days since its own turn. Plants turn up to 12 days either side of their place. Averaged over plants it reproduces the satellite curves (rms of the summer reflectance: grass 3%, oak 5%, maple 6%, mountain streams 7%, valley streams 9%, aspen 17%; test `stand_mean_follows_hls`).
-2. **One pass** `season.surface` writes, per pixel, the canopy's colour over its summer colour with the share of leaves kept (`season.canopy`), and the ground's factor with the plant group and days since its turn (`season.ground`). Clones of 76 m and clumps of 9.5 m come from integer hashes and blend to the community mean when they fall under the pixel.
-3. **Layers apply it after their summer solve**, so nothing they calibrated on June or July changes: the stand and shrubs multiply canopy and ground, shrubs give each crown its own days, broadleaf trees decide leaf by leaf (`autumn_leaf.slang`), grass raises its cured share by date, the resolve multiplies bare terrain and lays fallen leaves.
-4. **Days 234 to 335 use the 30 m July albedo with this autumn on it.** Levels past the pass's reach (cells over 2.4 km) keep the fall composite v1. From day 336 the winter path is unchanged.
+2. **One pass** `season.surface` writes, per pixel, what the turned and shed share of the canopy shows with the share still in summer colour (`season.canopy`, applied with `autumn_over`), and the ground's factor with the plant group and days since its turn (`season.ground`). Clones of 76 m and clumps of 9.5 m come from integer hashes and blend to the community mean when they fall under the pixel.
+3. **Layers apply it after their summer solve**, so nothing they calibrated on June or July changes: stand and shrub crowns blend from their solved summer colour to the measured autumn colour at their own brightness, each on its clone's days; broadleaf trees and near shrubs decide leaf by leaf (`autumn_leaf.slang`); aspen's clone traits (ADR 0113, `season.slang`) shift the same days, and its leaf-out stays its own; rabbitbrush flowers by `rabbitbrush_bloom`; grass raises its cured share by date, the resolve multiplies bare terrain and lays fallen leaves.
+4. **Days 234 to 335 use the widest 30 m July albedo present (`v6-july`, else `v5-july`) with this autumn on it.** Levels past the pass's reach (cells over 2.4 km) keep the fall composite (`v6-fall`, else `v1`). From day 336 the winter path is unchanged.
 
 ## Alternatives considered
 
 | Option | Why not (or why later) |
 |---|---|
 | A 30 m autumn albedo set per date | Two dates only, no motion through the season, and the stand and shrub solves have no June community table for it |
-| Each layer its own season (as aspen's `season.slang`) | Colours and days drift apart between near and far; it stays as aspen's crown look, fed by this function's days |
+| Each layer its own season (as aspen's `season.slang` first had) | Colours and days drift apart between near and far |
+| A ratio to the community's mean summer colour | Tried and reverted: crowns greener than the mean went grey-green instead of rust |
 | Fall dates by accumulated cold | Better across years, needs daily temperature fields; the between-year spread here is within the fit's scatter |
 
 ## Consequences
