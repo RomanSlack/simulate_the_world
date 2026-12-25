@@ -117,8 +117,8 @@ pub fn capture(run: &mut Run, gpu: &GpuContext, target: &wgpu::Texture, dir: &st
                 put(&mut depth, &dump_texture(gpu, res.texture(VIS_DEPTH), 4, wgpu::TextureAspect::DepthOnly))?;
                 put(&mut motion, &dump_texture(gpu, res.texture(MOTION), 4, all))?;
                 let (cam, vp_jit, _) = run.engine.last_view;
-                let (vp, _) = run.engine.taa_prev.expect("neural capture needs --taa on");
-                let (vp_prev, cam_prev) = prev.unwrap_or((vp, cam));
+                let (vp, _, _) = run.engine.taa_prev.expect("neural capture needs --taa on");
+                let (vp_prev, cam_prev) = prev.map_or((vp, cam), |p| (p.0, p.1));
                 prev = run.engine.taa_prev;
                 frames.push(serde_json::json!({"vp": vp.to_cols_array(), "vp_jit": vp_jit.to_cols_array(), "vp_prev": vp_prev.to_cols_array(),
                     "delta": (cam - cam_prev).to_array(), "pre": run.last_info.pre_exposure}));
