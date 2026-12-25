@@ -87,7 +87,7 @@ float hash01(uint h) { return float(h >> 8u) / 16777216.0; }
 
 // Extinction per metre at q (m east, north of the leaning axis), z m over the foot. x: foliage,
 // y: 0 at a bough's shaded underside to 1 at its lit upper side.
-float2 crown_density(uint cr, uint seed, uint kind, float H, float R, float2 q, float z, float res)
+float2 crown_density(uint cr, uint seed, uint kind, float H, float R, float2 q, float z, float res, bool soft)
 {
     float r = length(q);
     // direction in eighths of a turn from east (the diamond angle, exact at the eight)
@@ -108,7 +108,13 @@ float2 crown_density(uint cr, uint seed, uint kind, float H, float R, float2 q, 
     o.y *= (top == 1u ? 0.62 : 1.0) * (1.12 - 0.3 * age);
     float zz = clamp(zc, 0.02, 1.0), zm = o.x / (o.x + o.y);
     float env = R * lerp(0.42, 1.0, light) * pow(zz / zm, o.x) * pow((1.0 - zz) / (1.0 - zm), o.y);
-    env = min(env, (top == 1u || rock > 0.5 ? 1.2 : TIP_SLOPE) * max(P * H - z, 0.0));
+    env = min(env, (top == 1u ? 1.2 : (rock > 0.5 ? lerp(0.5, 1.1, hash01(seed * 0x9e3779b9u)) : TIP_SLOPE)) * max(P * H - z, 0.0));
+    float rr = r / max(env, 0.01);
+    float mean = 0.62 * (1.0 - smoothstep(0.6, 1.05, rr)); // where boughs are under a pixel
+    if (zc <= 0.0 || zc >= 1.0 || rr > 1.12)
+        return float2(0.0, 0.5);
+    if (soft || res <= 0.0)
+        return float2(FOLIAGE_PER_M * (0.15 + 0.95 * dense) * mean, 0.55);
     // Boughs: whorls drooping outward, each split into eleven of uneven length, some missing.
     float gap = clamp(0.065 * H, 0.42, 1.15) * (1.0 + 0.35 * age);
     float ph = (z + 0.45 * r) / gap + 0.8 * hash01(h0.x);
@@ -116,10 +122,8 @@ float2 crown_density(uint cr, uint seed, uint kind, float H, float R, float2 q, 
     float fr = frac(ph);
     uint3 hs = pcg3d(uint3(seed, wh, uint(d * 1.375 + 5.0 * hash01(pcg3d(uint3(seed, wh, 3u)).x)) + 16u));
     float len = hash01(hs.y) < 0.08 + 0.30 * (1.0 - dense) ? 0.38 : 0.50 + 0.62 * sqrt(hash01(hs.x));
-    float rr = r / max(env, 0.01);
     float thick = lerp(1.02, 0.55, saturate(rr / len));
     float bough = rr < len ? 1.0 - smoothstep(thick - 0.12, thick + 0.05, fr) : 0.0;
-    float mean = 0.62 * (1.0 - smoothstep(0.6, 1.05, rr)); // where boughs are under a pixel
     float s = lerp(mean, bough, res);
     if (zc <= 0.0 || zc >= 1.0 || (top == 2u && z > H * (1.0 - 0.16 * hash01(hs.z))))
         s = 0.0;
@@ -228,7 +232,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                             {
                                 float res = 1.0 - smoothstep(0.5, 1.4, foot);
                                 float slant = sqrt(1.0 + g * g);
-                                int n = view ? int(clamp((hi - lo) * slant / max(0.30, 0.7 * foot), 3.0, 10.0)) : 4;
+                                int n = view ? int(clamp((hi - lo) * slant / max(0.45, 0.9 * foot), 2.0, 6.0)) : 2;
                                 float ds = (hi - lo) / float(n), tau = 0.0;
                                 uint top = (cr >> 16u) & 3u;
                                 bool found = false;
@@ -237,7 +241,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                                     float s = view ? hi - (float(i) + 0.5) * ds : lo + (float(i) + 0.5) * ds;
                                     float z = h0 + s * g - zb;
                                     float2 off = pe * s - pq;
-                                    float2 y = crown_density(cr, w.y, kind, H, R, off, z, res);
+                                    float2 y = crown_density(cr, w.y, kind, H, R, off, z, res, !view);
                                     tau += y.x * ds * slant;
                                     // the dead leader over a live crown
                                     bool wood = top == 3u && z > H * (1.0 - float((cr >> 18u) & 7u) / 16.0) && length(off) < 0.5 * ds + 0.1 && abs(b + dot(tilt, float2(-e.y, e.x)) * z) < 0.012 * (H - z) + 0.10;
