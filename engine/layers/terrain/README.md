@@ -482,3 +482,20 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, what the draw spends (cost-slope-cover)
+
+Counted on the terrain alone (RTX 3090, shared, two runs within 3 %; the order was made on the CPU):
+
+| view | clusters drawn | with a visible pixel | fragments per terrain pixel, by level / by distance | draw p50 ms, by level / by distance / visible clusters only |
+|---|---|---|---|---|
+| olympus-air 1920x1080 | 14,646 | 35 % | 3.65 / 1.22 | 1.06 / 0.79 / 0.39 |
+| vv014 1920x1285 | 22,551 | 24 % | 2.59 / 1.44 | 1.34 / 1.04 / 0.40 |
+| blanche 1920x1080 | 13,592 | 32 % | 4.16 / 1.32 | 0.95 / 0.74 / 0.33 |
+| owner 1920x1080 | 8,170 | 39 % | 6.71 / 1.60 | 0.62 / 0.44 / 0.21 |
+| vv001 2816x2112 | 89,254 | 26 % | 5.43 / 1.95 | 5.39 / 4.00 / 1.37 |
+
+The selection emits by level, coarse and far first. `cs_order_sum` and `cs_order` now sort the drawn clusters by a
+quarter octave of distance at the end of `terrain.select`; `STW_TERRAIN_ORDER=0` draws them as emitted. Only equal
+depths can come out differently. Next: clusters behind ridges are two thirds to three quarters of the draw. Culling
+them against last frame's depth needs a second phase for what comes into view, as `render-core` does for its own.
