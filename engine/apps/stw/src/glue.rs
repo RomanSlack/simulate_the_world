@@ -424,7 +424,8 @@ const READY: u8 = 3;
 /// histogram. The app needs the sky irradiance on the CPU because terrain's forward
 /// shade takes its sky light as a `Look` constant (contract request 2).
 pub struct Sh9Ring {
-    bufs: Vec<(wgpu::Buffer, Arc<AtomicU8>)>,
+    /// Buffer, state and the frame its copy was recorded in.
+    bufs: Vec<(wgpu::Buffer, Arc<AtomicU8>, Cell<u64>)>,
     pending: Cell<Option<usize>>,
 }
 
@@ -438,7 +439,7 @@ impl Sh9Ring {
                     usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                (b, Arc::new(AtomicU8::new(FREE)))
+                (b, Arc::new(AtomicU8::new(FREE)), Cell::new(0))
             })
             .collect();
         Rc::new(Self { bufs, pending: Cell::new(None) })
@@ -447,7 +448,7 @@ impl Sh9Ring {
     /// Call after `run_frame`: maps the copy recorded this frame.
     pub fn after_frame(&self) {
         if let Some(k) = self.pending.take() {
-            let (buf, state) = &self.bufs[k];
+            let (buf, state, _) = &self.bufs[k];
             state.store(MAPPING, Ordering::SeqCst);
             let st = state.clone();
             buf.slice(..).map_async(wgpu::MapMode::Read, move |r| st.store(if r.is_ok() { READY } else { FREE }, Ordering::SeqCst));
@@ -457,17 +458,24 @@ impl Sh9Ring {
     /// The newest coefficients that have arrived (rgb per coefficient), if any.
     pub fn poll(&self, gpu: &GpuContext) -> Option<[[f32; 3]; 9]> {
         let _ = gpu.device.poll(wgpu::PollType::Poll);
+        let ready: Vec<_> = self.bufs.iter().filter(|b| b.1.load(Ordering::SeqCst) == READY).collect();
+        let newest = newest(ready.iter().map(|b| b.2.get()));
         let mut out = None;
-        for (buf, state) in &self.bufs {
-            if state.load(Ordering::SeqCst) == READY {
+        for (k, (buf, state, _)) in ready.into_iter().enumerate() {
+            if Some(k) == newest {
                 let v: Vec<[f32; 4]> = bytemuck::cast_slice(&buf.slice(..).get_mapped_range().expect("mapped")).to_vec();
                 out = Some(std::array::from_fn(|i| [v[i][0], v[i][1], v[i][2]]));
-                buf.unmap();
-                state.store(FREE, Ordering::SeqCst);
             }
+            buf.unmap();
+            state.store(FREE, Ordering::SeqCst);
         }
         out
     }
+}
+
+/// Index of the latest frame.
+fn newest(frames: impl Iterator<Item = u64>) -> Option<usize> {
+    frames.enumerate().max_by_key(|&(_, f)| f).map(|(k, _)| k)
 }
 
 /// `app.sky_sh9_readback` (copy): `atmosphere.sky_sh9` into a free ring buffer.
@@ -484,8 +492,9 @@ impl Pass for Sh9Readback {
         }
     }
     fn record(&mut self, ctx: &mut PassContext) {
-        let Some(k) = self.0.bufs.iter().position(|(_, s)| s.load(Ordering::SeqCst) == FREE) else { return };
-        let (buf, state) = &self.0.bufs[k];
+        let Some(k) = self.0.bufs.iter().position(|(_, s, _)| s.load(Ordering::SeqCst) == FREE) else { return };
+        let (buf, state, frame) = &self.0.bufs[k];
+        frame.set(ctx.frame_index);
         let src = ctx.resources.buffer(stw_atmosphere::sky_pass::SKY_SH9);
         ctx.encoder().copy_buffer_to_buffer(src, 0, buf, 0, stw_atmosphere::sky_pass::SKY_SH9_BYTES);
         state.store(COPIED, Ordering::SeqCst);
@@ -662,5 +671,15 @@ impl Pass for Present {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, bg, &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_newest_readback_wins_whatever_its_buffer() {
+        // buffers are reused in any order: buffer 0 can hold a later frame than 1 and 2
+        assert_eq!(super::newest([12, 10, 11].into_iter()), Some(0));
+        assert_eq!(super::newest([].into_iter()), None);
     }
 }
