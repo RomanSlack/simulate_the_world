@@ -7,4 +7,4 @@
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `view-ridge-01-no-squares.jpg`: rock no longer ends on the borders of 38 m cells (noisy vote of four cells, soil and brush in the pockets). Live engine, RTX 4090.
-- `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
+- `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black while the tree map catches up after a jump; now conifer green. No change once the map has settled. Live engine, RTX 4090.
