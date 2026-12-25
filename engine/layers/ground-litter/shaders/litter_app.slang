@@ -7,8 +7,9 @@
 [[vk::binding(40, 0)]] ConstantBuffer<LitterView> litter_view;
 [[vk::binding(41, 0)]] Texture2DArray<float4> litter_field;
 
-// Share of the ground under `p` that conifer needles hide. Little grows on such ground, so the
-// resolve takes the shrub field and the stand's painted ground away by it.
+// Share of the ground under `p` that the litter of closed stands hides: conifer needles, oak and
+// maple leaves (aspen lets light through and stands over herbs). Little grows on such ground, so
+// the resolve takes the shrub field and the stand's painted ground away by it.
 float litter_needles(float3 p)
 {
     if (litter_view.anchor.w <= 0.5)
@@ -18,7 +19,10 @@ float litter_needles(float3 p)
     float2 f = float2(dot(litter_view.l2f.xy, l), dot(litter_view.l2f.zw, l));
     float2 uv = (f - float2(litter_view.window.zw)) / (float(1 << litter_view.window.y) * float(litter_view.window.x));
     float2 e = saturate(min(uv, 1.0 - uv) * 16.0);
-    return e.x * e.y * litter_field.SampleLevel(substrate_sampler, float3(uv, 0.0), 0.0).r;
+    float2 cov = litter_field.SampleLevel(substrate_sampler, float3(uv, 0.0), 0.0).rg;
+    int2 t = clamp(int2(uv * float(litter_view.window.x)), int2(0), int2(litter_view.window.x - 1));
+    uint form = uint(litter_field.Load(int4(t, 2, 0)).a * 255.0 + 0.5) >> 5u; // shed.rs Form
+    return e.x * e.y * saturate(cov.x + (form == 2u || form == 3u ? 0.85 : 0.2) * cov.y);
 }
 
 // `terrain`: the lit ground so far, `share`: how much of the pixel is open ground, `shade`: light left
