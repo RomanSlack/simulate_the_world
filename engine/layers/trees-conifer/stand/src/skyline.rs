@@ -8,6 +8,8 @@ use std::rc::Rc;
 use stw_atmosphere::sky_pass::{CONSUMER_READS, consumer_bind_group, consumer_layout};
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, Resources, vis::VIS_DEPTH};
 
+use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
+
 use crate::pass::{GEOLOGY_ROCK, LIGHT_SKY_VIS, LIGHT_SUN_VIS, SNOW_GROUND, SURFACE_LDR, Shared, Stand, tv};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skyline.spv"));
@@ -72,7 +74,7 @@ impl Stand {
         let buffer = |binding, ty| entry(binding, wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None });
         let read = wgpu::BufferBindingType::Storage { read_only: true };
         let mut set0 = vec![buffer(0, wgpu::BufferBindingType::Uniform), buffer(4, read), buffer(7, read), tex(31, wgpu::TextureSampleType::Uint)];
-        set0.extend([1, 2, 3, 6, 8, 9, 32, 33, 34, 36].map(|b| tex(b, wgpu::TextureSampleType::Float { filterable: false })));
+        set0.extend([1, 2, 3, 6, 8, 9, 10, 11, 32, 33, 34, 36].map(|b| tex(b, wgpu::TextureSampleType::Float { filterable: false })));
         set0.push(entry(5, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: F::Rgba16Float, view_dimension: wgpu::TextureViewDimension::D2 }));
         let layout = |entries: &[wgpu::BindGroupLayoutEntry]| dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(PASSES[1]), entries });
         let sets = [layout(&set0), layout(&[buffer(0, read), buffer(1, read), buffer(2, read)]), consumer_layout(dev)];
@@ -99,7 +101,7 @@ impl Stand {
             multiview_mask: None,
             cache: None,
         });
-        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, CRESTS];
+        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, CRESTS];
         reads.extend(self.instances.then_some(TREE_INSTANCES));
         reads.extend(sh.rock.map(|_| GEOLOGY_ROCK));
         reads.extend(sh.snow.then_some(SNOW_GROUND));
@@ -212,6 +214,8 @@ impl Pass for SkylinePass {
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, or_empty(sh.rock.is_some(), GEOLOGY_ROCK)),
                     tv(9, or_empty(sh.snow, SNOW_GROUND)),
+                    tv(10, r.view(SEASON_CANOPY)),
+                    tv(11, r.view(SEASON_GROUND)),
                     tv(31, r.view(CRESTS)),
                     tv(32, or_empty(self.instances, TREE_INSTANCES)),
                     tv(33, or_empty(self.clouds, CLOUD_RADIANCE)),
