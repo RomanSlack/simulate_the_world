@@ -47,8 +47,8 @@ pub const FORWARD_PEAK_DEG: f64 = 10.0;
 /// throws too much of it back to space: with 10 deg the sky light under smoke of optical depth
 /// 0.95 and a high sun is 17 to 34% below libRadtran, with 25 deg 8 to 15% below, with 35 deg
 /// within 1.5% (4% for all sun heights and optical depths tested),
-/// with 45 deg 9 to 20% above (tests/extra_aerosol.rs). Measured before the finer multiple
-/// scattering table of the sky train (S6); the sweep on that table is still to be run.
+/// with 45 deg 9 to 20% above (tests/extra_aerosol.rs). On the finer multiple scattering table
+/// of the sky train (S6) 35 deg gives -3 to +6% over all cases; the other angles were not rerun.
 pub const HAZE_PEAK_DEG: f64 = 35.0;
 
 /// Number of entries of a [`MiePhaseTable`].
