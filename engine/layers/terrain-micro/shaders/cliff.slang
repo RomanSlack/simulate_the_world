@@ -197,7 +197,7 @@ float2 etched(Rock r, float z)
     return depth * float2(lerp(e0, e1, t * t * (3.0 - 2.0 * t)), (e1 - e0) * 6.0 * t * (1.0 - t) * 5.0 / thick);
 }
 
-static const float2 ROUGH = float2(0.035, 0.010); // m, at 0.5 and 0.12 m
+static const float2 ROUGH = float2(0.030, 0.004); // m, at 0.5 and 0.12 m
 
 struct Point { float3 p; float3 loc; float s; bool gone; };
 
@@ -305,7 +305,7 @@ CliffPixel fs_cliff(CliffOut i)
     float open = 0.22 + 0.78 * exp(min(i.open + 0.15, 0.0) / 0.75);
     // what this face has been through (rockface.slang past, in sevenths): 0 a fresh break, 2 grey,
     // 3 iron stain, 4 dark varnish, up to 7 lichen crust. Blocks of one mass are alike.
-    static const uint PAST[8] = { 2u, 3u, 2u, 5u, 6u, 1u, 5u, 2u };
+    static const uint PAST[8] = { 2u, 3u, 3u, 5u, 6u, 1u, 3u, 2u };
     uint past = PAST[r.seed & 7u];
     if (dot(n, F.up.xyz) > 0.7) past = min(past + 2u, 7u) == 4u ? 5u : min(past + 2u, 7u);
     bool fresh = which > 0u && which < CUTS && u01(pcg3d(uint3(r.seed, which, 0x42u)).x) > 0.6;

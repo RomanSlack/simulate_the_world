@@ -13,6 +13,7 @@ use std::sync::{Arc, mpsc};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, IVec3, Vec3, Vec4};
+use rayon::prelude::*;
 use stw_planet_shape::{cell_metrics, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
@@ -25,8 +26,8 @@ pub const CLIFF_PASS: &str = "terrain_micro.cliff";
 pub const CLIFF_SUN_PASS: &str = "terrain_micro.cliff_sun";
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cliff.spv"));
 
-const PAGE: usize = 128;
-const PAGES: usize = 8192;
+const PAGE: usize = 64;
+const PAGES: usize = 16384;
 const PICKS: usize = 400_000;
 /// Blades of a plant and how far plants are drawn (m): cliff.slang.
 const BLADES: u32 = 64;
@@ -39,6 +40,10 @@ const LOD_PX: [f32; 5] = [500.0, 170.0, 64.0, 26.0, 9.0];
 const PX_GONE: f64 = 4.0;
 const FAR_M: f64 = 700.0;
 const BUDGET: usize = 64;
+/// Tile places looked up per frame when flying live.
+const PLACES: usize = 600;
+/// The list of tiles is kept until the eye has moved this far (m).
+const MOVED_M: f64 = 4.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -71,6 +76,8 @@ struct Tile {
     pages: Vec<u32>,
     rocks: Arc<Vec<Rock>>,
     last: u64,
+    /// Distance when last wanted (m).
+    dist: f64,
 }
 
 /// Where a tile is: origin, upward share of the ground's normal, rock share.
@@ -79,6 +86,11 @@ type Place = (DVec3, f64, f64);
 struct State {
     tiles: HashMap<CliffKey, Option<Tile>>,
     places: HashMap<CliffKey, Place>,
+    /// Tiles steep enough to hold a wall, nearest first, for this eye and range.
+    wanted: Arc<Vec<(f64, CliffKey, DVec3)>>,
+    listed: Option<(DVec3, f64)>,
+    /// `set_frame` times since the last log line (ms), only with `STW_CLIFF_LOG`.
+    times: Vec<f64>,
     free: Vec<u32>,
     frame: u64,
     draws: Vec<(usize, Range<u32>)>,
@@ -175,7 +187,7 @@ impl CliffGpu {
                 entries: &[frame, &rocks, &pick].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect::<Vec<_>>(),
             })
         };
-        let state = State { tiles: HashMap::new(), places: HashMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), plants: 0..0 };
+        let state = State { tiles: HashMap::new(), places: HashMap::new(), wanted: Default::default(), listed: None, times: Vec::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), plants: 0..0 };
         let shared = Rc::new(Shared { bind: bind(&pipe, &frame_buf), sun_bind: bind(&sun_pipe, &sun_frame), plant_bind: bind(&plant_pipe, &frame_buf), plant_pipe, pipe, sun_pipe, index, lods, state: RefCell::new(state) });
         graph.add_pass(Box::new(CliffPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(CliffPass { shared: shared.clone(), sun: true }));
@@ -183,48 +195,81 @@ impl CliffGpu {
         CliffGpu { shared, field: Arc::new(Cliffs::new(ground, rock)), frame: frame_buf, sun_frame, rocks, pick, tx, rx, axes: frame().1, deterministic: true }
     }
 
-    /// Tiles steep enough to hold a wall, nearest first.
-    fn wanted(&self, st: &mut State, camera: DVec3, far: f64) -> Vec<(f64, CliffKey, DVec3)> {
+    /// Brings `State::wanted` up to date.
+    fn list(&self, st: &mut State, camera: DVec3, far: f64) {
+        if st.listed.is_some_and(|(at, f)| (at - camera).length() < MOVED_M && (f - far).abs() < MOVED_M) {
+            return;
+        }
         let up = DVec3::new(camera.x, camera.y, camera.z * 1.006_739_50).normalize();
         let (c, _) = normal_to_key(up, TILE_LEVEL as u8);
         let (ds, dt, _) = cell_metrics(c);
         let (ri, rj) = ((far / ds).ceil() as i64, (far / dt).ceil() as i64);
         let max = 1i64 << TILE_LEVEL;
-        let mut out = Vec::new();
         if st.places.len() > 60_000 {
             st.places.clear();
         }
+        let mut keys = Vec::new();
         for a in -ri..=ri {
             for b in -rj..=rj {
                 let (i, j) = (c.i as i64 + a, c.j as i64 + b);
-                if i < 0 || j < 0 || i >= max || j >= max || (a as f64 * ds).hypot(b as f64 * dt) > far {
-                    continue;
-                }
-                let key = (c.face, i as u32, j as u32);
-                let (origin, cos, share) = *st.places.entry(key).or_insert_with(|| self.field.tile_place(key));
-                if cos > 0.90 || (share <= 0.0 && cos > 0.75) {
-                    continue;
-                }
-                let dist = (origin - camera).length();
-                if dist < far {
-                    out.push((dist, key, origin));
+                let d = (a as f64 * ds).hypot(b as f64 * dt);
+                if i >= 0 && j >= 0 && i < max && j < max && d <= far {
+                    keys.push((d, (c.face, i as u32, j as u32)));
                 }
             }
         }
+        // new places: all at once when frames must repeat exactly, else the nearest few per frame
+        let mut new: Vec<_> = keys.iter().filter(|k| !st.places.contains_key(&k.1)).copied().collect();
+        let all = self.deterministic || new.len() <= PLACES;
+        if !all {
+            new.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            new.truncate(PLACES);
+        }
+        let field = &self.field;
+        let found: Vec<_> = new.par_iter().map(|k| (k.1, field.tile_place(k.1))).collect();
+        st.places.extend(found);
+        let mut out = Vec::new();
+        for (_, key) in keys {
+            let Some(&(origin, cos, share)) = st.places.get(&key) else { continue };
+            let dist = (origin - camera).length();
+            if cos <= 0.90 && (share > 0.0 || cos <= 0.75) && dist < far {
+                out.push((dist, key, origin));
+            }
+        }
         out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        out
+        st.wanted = Arc::new(out);
+        st.listed = all.then_some((camera, far));
     }
 
     /// `sun_clip`: camera-relative position to the sun map's clip space (`TalusGpu::sun_projection`).
     pub fn set_frame(&self, gpu: &GpuContext, f: &TalusFrameInput, sun_clip: DMat4) {
+        let log = std::env::var_os("STW_CLIFF_LOG").is_some();
+        let start = std::time::Instant::now();
         let mut guard = self.shared.state.borrow_mut();
         let st = &mut *guard;
         st.frame += 1;
         let far = (2.0 / (PX_GONE * f.px_angle)).min(FAR_M);
-        let wanted = if f.height_m > far { Vec::new() } else { self.wanted(st, f.camera, far) };
+        if f.height_m > far {
+            (st.wanted, st.listed) = (Default::default(), None);
+        } else {
+            self.list(st, f.camera, far);
+        }
+        let wanted = st.wanted.clone();
+        let now = st.frame;
+        for w in wanted.iter() {
+            if let Some(Some(t)) = st.tiles.get_mut(&w.1) {
+                (t.last, t.dist) = (now, w.0);
+            }
+        }
+        // when the pool is nearly full, a tile is only asked for if a farther one can give way
+        let within = if st.free.len() > 8 * BUDGET {
+            f64::MAX
+        } else {
+            st.tiles.values().flatten().map(|t| if t.last == now { t.dist } else { f64::MAX }).fold(0.0, f64::max)
+        };
         let mut asked = 0;
-        for w in &wanted {
-            if asked < BUDGET && !st.tiles.contains_key(&w.1) {
+        for w in wanted.iter() {
+            if asked < BUDGET && w.0 < within && !st.tiles.contains_key(&w.1) {
                 asked += 1;
                 st.tiles.insert(w.1, None);
                 let (field, tx, key) = (self.field.clone(), self.tx.clone(), w.1);
@@ -240,9 +285,24 @@ impl CliffGpu {
         ready.extend(self.rx.try_iter().take(BUDGET));
         ready.sort_by_key(|r| r.0);
         for (key, rocks) in ready {
+            let dist = wanted.iter().find(|w| w.1 == key).map_or(f64::MAX, |w| w.0);
+            let need = rocks.len().div_ceil(PAGE);
+            // a tile is drawn whole or not at all: the farthest ones give way to it
+            while st.free.len() < need {
+                let away = |t: &Tile| if t.last == now { t.dist } else { f64::MAX };
+                let far = st.tiles.iter().filter_map(|(k, t)| t.as_ref().filter(|t| !t.pages.is_empty()).map(|t| (away(t), *k))).max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                let Some((_, k)) = far.filter(|x| x.0 > dist) else { break };
+                if let Some(Some(t)) = st.tiles.remove(&k) {
+                    st.free.extend(&t.pages);
+                }
+            }
+            if st.free.len() < need {
+                st.tiles.remove(&key); // asked for again when there is room
+                continue;
+            }
             let mut pages = Vec::new();
             for chunk in rocks.chunks(PAGE) {
-                let Some(page) = st.free.pop() else { break };
+                let page = st.free.pop().expect("counted above");
                 let data: Vec<GpuRock> = chunk
                     .iter()
                     .map(|r| GpuRock { mid: r.mid.to_array(), seed: r.seed, half: r.half.to_array(), s: r.s, n: r.n.to_array(), rise: r.rise, cut: r.cut.to_array(), cut_at: r.cut_at, skew: r.skew.to_array(), pad: 0 })
@@ -250,14 +310,9 @@ impl CliffGpu {
                 gpu.queue.write_buffer(&self.rocks, (page as usize * PAGE * std::mem::size_of::<GpuRock>()) as u64, bytemuck::cast_slice(&data));
                 pages.push(page);
             }
-            st.tiles.insert(key, Some(Tile { pages, rocks: Arc::new(rocks), last: st.frame }));
+            st.tiles.insert(key, Some(Tile { pages, rocks: Arc::new(rocks), last: now, dist }));
         }
-        let (now, free) = (st.frame, &mut st.free);
-        for w in &wanted {
-            if let Some(Some(t)) = st.tiles.get_mut(&w.1) {
-                t.last = now;
-            }
-        }
+        let free = &mut st.free;
         let patience = if free.len() < PAGES / 8 { 2 } else { 600 };
         st.tiles.retain(|_, t| match t {
             Some(t) if now > t.last + patience => {
@@ -284,7 +339,7 @@ impl CliffGpu {
         let mut lists: [Vec<u32>; 6] = Default::default();
         let mut sun_lists: [Vec<u32>; 6] = Default::default();
         let mut plants: Vec<u32> = Vec::new();
-        for w in &wanted {
+        for w in wanted.iter() {
             let Some(Some(t)) = st.tiles.get(&w.1) else { continue };
             let c = joint(w.2 - f.camera).as_vec3();
             let r = tile_radius(w.1) as f32;
@@ -352,9 +407,15 @@ impl CliffGpu {
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&u));
         u.vp = sm.to_cols_array_2d();
         gpu.queue.write_buffer(&self.sun_frame, 0, bytemuck::bytes_of(&u));
-        if std::env::var_os("STW_CLIFF_LOG").is_some() && (st.frame.is_power_of_two() || st.frame.is_multiple_of(100)) {
+        if log {
+            st.times.push(start.elapsed().as_secs_f64() * 1e3);
+        }
+        if log && (st.frame.is_power_of_two() || st.frame.is_multiple_of(100)) {
             let tris: u64 = lists.iter().zip(LOD_N).map(|(l, n)| l.len() as u64 * (12 * n * n) as u64).sum();
             let held: usize = st.tiles.values().flatten().map(|t| t.rocks.len()).sum();
+            let mut times = std::mem::take(&mut st.times);
+            times.sort_by(f64::total_cmp);
+            eprintln!("cliffs: cpu p50 {:.2} max {:.2} ms over {} frames", times[times.len() / 2], times[times.len() - 1], times.len());
             eprintln!("cliffs: frame {} wanted {} plants {} asked {asked} tiles {} blocks {held} free pages {} drawn {:?} tris {:.2} M sun {:?}", st.frame, wanted.len(), plants.len(), st.tiles.len(), st.free.len(), lists.each_ref().map(Vec::len), tris as f64 / 1e6, sun_lists.each_ref().map(Vec::len));
         }
     }

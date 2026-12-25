@@ -383,6 +383,18 @@ impl Cliffs {
             // half of the calm blocks' share again stays in one piece (joints.rs: 40% are calm)
             let calm = (c.h[2] >> 24) < 128;
             let whole = l == 3 && calm && half.max_element() < 2.2 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
+            // a long block lies on rock along its whole length, or it is a plank in the air
+            let k = if half.x > half.y.max(half.z) { 0 } else if half.y > half.z { 1 } else { 2 };
+            let rooted = half[k] < 1.2 || [-0.85, 0.85].iter().all(|t| {
+                let mut e = DVec3::ZERO;
+                e[k] = t * half[k];
+                let end = p.at(q + e);
+                end.s < 0.6 * (ext - half[k] * here.n[k].abs()) + 0.3 && end.wall > 0.35
+            });
+            if l == 4 && !rooted {
+                return;
+            }
+            let whole = whole && rooted;
             if l == 4 || whole {
                 let inside = here.at.x >= 0.0 && here.at.y >= 0.0 && here.at.x < N as f64 && here.at.y < N as f64;
                 let own = pcg3d([c.h[0], c.h[1], 0x79]).map(u01);
@@ -410,7 +422,9 @@ impl Cliffs {
                         rise: rise as f32,
                         cut: w.as_vec3(),
                         cut_at: at as f32,
-                        skew: Vec3::new(0.7, 0.5, 0.7) * (DVec3::from_array(pcg3d([of, 0, 0x7d]).map(u01)).as_vec3() - 0.5),
+                        // the mass's joints lean, and each block's a little differently
+                        skew: Vec3::new(0.7, 0.5, 0.7) * (DVec3::from_array(pcg3d([of, 0, 0x7d]).map(u01)).as_vec3() - 0.5)
+                            + 0.16 * (DVec3::from_array(pcg3d([c.h[0], c.h[1], 0x7e]).map(u01)).as_vec3() - 0.5),
                         level: l as u8 - 1,
                     });
                 }
@@ -429,9 +443,10 @@ impl Cliffs {
         let cuts = |a: usize, rnd: u32, h: [u32; 3]| {
             let di = (c.hi[a] - c.lo[a]) as u64;
             let s = (SPACING[l][a] * 4096.0) as u64;
-            // within a mass some joints of a set are missing, so blocks differ in length and thickness
-            let one = l == 3 && (c.h[2] >> (5 * a)) & 31 < 12;
-            let m = if whole || one { 1 } else { ((di + (((rnd as u64 & 255) * (s >> 4)) >> 4)) / s).clamp(1, 4) };
+            // within a mass every other joint of a set can be missing, so blocks differ in length and thickness
+            let one = l == 3 && (c.h[2] >> (5 * a)) & 31 < 16;
+            let m = if whole { 1 } else { ((di + (((rnd as u64 & 255) * (s >> 4)) >> 4)) / s).clamp(1, 4) };
+            let m = if one { m.div_ceil(2) } else { m };
             let mut v = vec![(c.lo[a], c.gap[a][0])];
             for k in 1..m {
                 let w = h[k as usize - 1];
