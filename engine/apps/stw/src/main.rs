@@ -829,6 +829,10 @@ impl Run {
             engine.exposure.photo = stw_camera_optics::PhotoCamera::CLEAN;
             engine.exposure.light_meter = false;
         }
+        // The scoring camera is neutral (ADR 0116); the default camera keeps part of the light's colour.
+        if flag("--clean-camera") {
+            engine.exposure.wb_keep = 0.0;
+        }
         if let Some(a) = std::env::args().skip_while(|a| a != "--wb-keep").nth(1) {
             engine.exposure.wb_keep = a.parse().expect("--wb-keep <0..1>");
         }

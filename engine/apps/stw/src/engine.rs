@@ -507,7 +507,9 @@ impl Exposure {
             photo: stw_camera_optics::PhotoCamera::MEASURED,
             awb: false,
             white_balance: [1.0; 3],
-            wb_keep: 0.0,
+            // Low sun stays warm and shade does not turn navy: at 5 deg of sun this takes half of the
+            // correction to neutral, where a blind critic put it (light-07, camera-optics-0018).
+            wb_keep: 0.7,
             fixed: None,
             light_meter: true,
             light: (1.0, 0.0),

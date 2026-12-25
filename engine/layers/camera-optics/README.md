@@ -362,3 +362,8 @@ The sky background also changed in 05. See proposed ADR 0063.
   - So +0.33 stays, now as a measurement. The follow shares 0.4 (bright frames) and 0.8 (dark frames) were wrong for bright frames: 0.4 is what overexposed hazy and pale views. One share, 0.75, both ways (`STEADY_FOLLOW`).
   - Limit: the files do not say what light fell on the scene, so 0.75 contains following the light as well: an upper bound for following the view.
   - `--wb-keep` default 0.5 dropped to 0: the pairs hold balanced raws and no true light colour, so it cannot be derived from them.
+- 2026-12-25: camera-optics-0018 (swarm-camera), automatic white balance keeps part of the light's colour (`apps/stw --wb-keep`, default 0.7). Exposure and tone curve unchanged.
+  - **Why:** the balance neutralised the light completely. At blanche-golden (sun 4.9 deg) it multiplies blue by 1.37, which turns shaded slopes navy and takes the evening gold away (light-07, `live/light-07-navy-shade-cause.jpg`).
+  - **What:** gains = daylight^keep x neutral^(1 - keep), daylight = a level card at clear noon (0.892, 1, 1.092). 0 is the old behaviour, 1 a camera's daylight setting. Noon hardly changes.
+  - **Where 0.7 comes from:** a blind critic of lane light wanted Blanche's shade "about half way" between no correction and the full one; 0.7 gives a blue gain of 1.17, the geometric half of 1.37. One view, one critic. It is not a camera measurement: the 92 raw files of 0016 are stored already balanced, without the true colour of the light.
+  - Photo scores after this commit differ slightly from earlier ones at low sun; `--wb-keep 0` reproduces the old camera.
