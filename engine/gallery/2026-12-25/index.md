@@ -16,8 +16,24 @@
 - `slopes-04-vv014-lower.jpg`: live engine (RTX 4090), lower slopes at the vv014 pose before and after, with the photo.
 - `slopes-05-near.jpg`: live engine (RTX 4090), 120 m above the ground, before and after. The red and yellow blobs are the old shrub gap colour.
 - `slopes-07-orbit.jpg`: live engine (RTX 4090), 6,400 km up: cover wrongly over all land, fixed, and cover off. The rings around the Great Lakes are in the base too.
+- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
+- `optics-02-colour-landing-trial.jpg`: Olympus from the valley (vv014, live engine, RTX 4090): photo, start of the night, and a local trial merge of slopes, conifer-a, conifer-b, shrubs and optics (unreviewed at the time). Mean colour of the crop, Lab: photo 59.1 / -0.1 / 1.1, start 53.5 / -1.1 / -3.2, trial 59.1 / -0.5 / -0.1.
+- `terrain-a-02-vv014-blocks.jpg`: Olympus from vv014 before and after rebuilding the cliffs from joint blocks (live engine).
+- `terrain-a-03-air-blocks.jpg`: the same change from the air, west of Olympus (live engine).
+- `terrain-a-04-twin-peaks.jpg`: the same generator on Twin Peaks, from the west (live engine).
+- `valley-floor-02-vv009.jpg`: live engine, vv009 pose, RTX PRO 4500. The floor from a few metres to 15 km: painted noise that smeared at 1 degree (before) against a canopy of sagebrush and bunchgrass marched along the view ray (after, ADR 0103).
+- `valley-floor-03-vv001.jpg`: the same for vv001. Crowns nearer than about 40 m are still round.
+- `valley-floor-04-ownertele.jpg`: owner's place at 12 degrees field of view; only the strip between the grass and the trees changes.
+- `valley-floor-05-olympus-air.jpg`: check that mountain ground is untouched (0.3 % of pixels differ).
+- `boulders-01-summit-talus.jpg`: live engine, loose rock as geometry (ADR 0112) near the Olympus summit at eye level, June 25 18 UTC. Before: blocks off (`STW_TALUS=0`). After: on.
+- `boulders-02-gully-floor.jpg`: live engine, the floor of an Olympus gully, same time, blocks off and on.
+- `boulders-03-cecret-rubble.jpg`: live engine, foot of the cliff above Cecret Lake, same time, blocks off and on. The rounded boulders here were replaced by angular ones later that night.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `view-lake-01-basin.jpg`: Lake Blanche basin before (swarm base at 22:30) and after (alpine ground on the scoured valley floor, jointed slabs, June snow only high up). Live engine, RTX 4090.
+- `view-lake-03-willows.jpg`: Drummond willow at the water instead of coyote willow. Live engine, RTX 4090.
+- `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
+- `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
@@ -36,3 +52,12 @@
 - `slopes-08-vv009.jpg`, `slopes-09-vv001.jpg`, `slopes-10-vv014.jpg`: live engine (RTX 4090) at full size: base, first slope cover (withdrawn, it shredded the far forest), now, and the photo (evaluation reference). The first version stands on an older base. The right slope of vv009 is browner than the base.
 - `slopes-11-air.jpg`: live engine, Olympus from the air at full size: base, first version, now with the cover off, now.
 - `slopes-12-near.jpg`: live engine, 120 m above the ground, base and now: grass and brush instead of flat tan ground between the rocks.
+- `optics-01-rock-colour.jpg`: Olympus from the valley (vv014, live engine): photo, before, after. The quartzite's mean colour was read from satellite bands as if they were colour; converted (ADR 0117) the lit rock turns from greenish putty to the photo's warm tan. Red : green : blue of lit rock 1.02 : 1 : 0.91 before, 1.04 : 1 : 0.91 after, photo 1.05 : 1 : 0.90 (blind critic picked after).
+- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
+- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
+- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
+- `valley-floor-07-seated-vv001.jpg`: the same for vv001.
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
