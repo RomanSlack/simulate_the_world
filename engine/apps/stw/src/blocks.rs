@@ -137,8 +137,8 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     // The current carries the small ones off: few stay in the main flow,
                     // about a third on the wet margin.
                     let keep = match (level, channel) {
-                        (25.., Some(ch)) => 0.05 + 0.30 * f64::from(ch.across.abs()).powi(2),
-                        (24, Some(_)) => 0.45,
+                        (25.., Some(ch)) => 0.30 * f64::from(ch.across.abs()).powi(2),
+                        (24, Some(_)) => 0.30,
                         (_, Some(_)) => 0.8,
                         (..=24, None) => 0.6,
                         _ => 0.35,
@@ -179,7 +179,18 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 if let (false, Some(ch)) = (wall, channel) {
                     // The hydrographic surface can lie under the terrain sample. A stone in
                     // the main flow reaches below it. At the edges that ground is dry bank.
-                    if ch.across.abs() < 0.7 { sink = sink.max(h - ch.surface_h + 0.35 * radius * thickness); }
+                    if ch.across.abs() < 0.7 {
+                        let half = radius * thickness;
+                        let over = h - ch.surface_h;
+                        sink = sink.max(over + 0.55 * half); // its widest part is under water
+                        // One that needs a small lift to break the surface gets it. Deeper ones are
+                        // left out: seen through the water they read as dry stones under glass.
+                        let lift = sink - (over + 0.75 * half);
+                        if radius > 0.12 && lift > 0.0 {
+                            if lift > 0.12 { continue; }
+                            sink -= lift;
+                        }
+                    }
                 }
                 // Loose stones come to rest near level, not along a steep bank.
                 let outward = if wall { (n + up * (0.70 * shelf)).normalize() } else if river.is_some() { (n + 2.0 * up).normalize() } else { n };
@@ -313,6 +324,7 @@ pub struct Blocks {
 const CREEK_STONES: usize = 24_576;
 /// The working set moves with the camera in steps of this many metres.
 const CREEK_STEP_M: f64 = 4.0;
+const WAKE_REACH_M: f64 = 30.0;
 
 struct Stream {
     terrain: Arc<Terrain>,
@@ -352,7 +364,12 @@ impl Set {
             }).collect()
         } else { Vec::new() };
         let radius = data.iter().map(|b| length(b[0])).fold(0.0, f32::max) as f64;
-        let wakes = river.map(|r| r.wakes(&obstacles));
+        // The map has 1024 texels a side. Over the nearest 30 m that is 7 cm, enough for a
+        // foam collar; over the whole set it was 19 cm, about one texel per boulder.
+        let wakes = river.map(|r| {
+            let near: Vec<_> = obstacles.iter().copied().filter(|o| o.0.distance(origin) < WAKE_REACH_M).collect();
+            r.wakes(&near)
+        });
         Self { origin, data, extents, split_count, obstacles, radius, wakes }
     }
 
@@ -512,12 +529,24 @@ impl Blocks {
             let (tx, rx) = std::sync::mpsc::channel();
             let (terrain, rivers) = (s.terrain.clone(), s.rivers.clone());
             let build = move || { let _ = tx.send(Set::creek(&terrain, &rivers, eye)); };
-            if first { build() } else { std::thread::spawn(build); }
+            if first {
+                let t = std::time::Instant::now();
+                build();
+                eprintln!("stw: first creek stones built in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+            } else {
+                std::thread::spawn(build);
+            }
             s.job = Some(rx);
             s.at = Some(eye);
         }
-        let set = s.job.as_ref()?.try_recv().ok()?;
-        s.job = None;
+        let set = match s.job.as_ref()?.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            r => { s.job = None; r }
+        };
+        let Ok(set) = set else {
+            eprintln!("stw: the creek stone worker died; trying again after the next step");
+            return None;
+        };
         gpu.queue.write_buffer(&self.rocks, 0, bytemuck::cast_slice(&set.data));
         self.origin = set.origin;
         self.extents = set.extents;
@@ -560,8 +589,11 @@ impl Blocks {
         data[8] = [f32::from_bits(INDEX_COUNT), f32::from_bits(count - large), 0., 0.];
         data[10] = [f32::from_bits(4 * INDEX_COUNT), f32::from_bits(large), f32::from_bits(INDEX_COUNT), 0.];
         // Leave the first instance at zero in data[9][0].
-        data[11][1..].copy_from_slice(&(self.origin - self.origin.floor()).as_vec3().to_array());
-        data[9][1..].copy_from_slice(&self.origin.floor().as_vec3().to_array());
+        // The rock pattern counts from a fixed 128 m grid, not from the origin: the origin moves
+        // with the camera, and the grain of every ledge would jump with it.
+        let grid = (self.origin / 128.0).floor() * 128.0;
+        data[11][1..].copy_from_slice(&(self.origin - grid).as_vec3().to_array());
+        data[9][1..].copy_from_slice(&grid.as_vec3().to_array());
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&data));
         data[..4].copy_from_slice(&self.projection(eye, look.sun).to_cols_array_2d());
         gpu.queue.write_buffer(&self.light_frame, 0, bytemuck::cast_slice(&data));
