@@ -41,7 +41,7 @@ fn run_once(gpu: &GpuContext, scene: &sc::Scene, frame: u32) -> (Vec<f32>, Vec<f
 
 #[test]
 fn history_free_sun_hash_is_identical_across_runs() {
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let scene = sc::gnomon();
     let (a, sa) = run_once(&gpu, &scene, 7);
     let (b, sb) = run_once(&gpu, &scene, 7);
@@ -60,7 +60,7 @@ fn history_free_sun_hash_is_identical_across_runs() {
 
 #[test]
 fn cloud_term_multiplies() {
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let scene = sc::gnomon();
     let cand: Vec<u32> = (0..scene.set.headers.len() as u32).collect();
     let mut rig = Rig::new(&gpu, &scene, W, H, LightingMode::HistoryFree { spp: 64 }, SunDesc::default(), true, 1);

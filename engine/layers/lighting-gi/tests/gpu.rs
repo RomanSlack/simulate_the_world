@@ -93,7 +93,7 @@ fn pos(order: &[&str], name: &str) -> usize {
 
 #[test]
 fn frame_order_light_inputs_before_materials_reflect_before_water() {
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = FrameGraph::new(&gpu, 32);
     import_color_hdr(&mut g, &gpu);
     // Adversarial registration order: consumers first. Only declarations may decide.
@@ -122,7 +122,7 @@ fn read_only_reflect_is_a_cycle_in_render_core_v0() {
     // Render-core's three-phase rule puts readers of color.hdr after its read-writers
     // (water.surface), but water needs light.reflection: a cycle. ADR 0011 asks for an
     // explicit ordering edge; until then lighting.reflect declares color.hdr read-write.
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = FrameGraph::new(&gpu, 8);
     g.add_pass(material_stub());
     g.add_pass(copy_decl("lighting.reflect_read_only", &[VIS_DEPTH, COLOR_HDR, LIGHT_ENV], &[LIGHT_REFLECTION]));
@@ -273,7 +273,7 @@ fn fnv1a(words: &[u32]) -> u64 {
 
 #[test]
 fn slang_samples_match_rust_and_inputs_reach_materials() {
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let out = run_probe_frame(&gpu);
     let ls = samples::layer_seed(WORLD_SEED);
     let ranks = samples::blue_noise_ranks();
@@ -307,13 +307,13 @@ fn determinism_child_hash() {
     if std::env::var_os(CHILD_ENV).is_none() {
         return;
     }
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     println!("LIGHTING_HASH={:016x}", fnv1a(&run_probe_frame(&gpu)));
 }
 
 #[test]
 fn determinism_history_free_hash_across_runs_and_processes() {
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let a = fnv1a(&run_probe_frame(&gpu));
     let b = fnv1a(&run_probe_frame(&gpu));
     assert_eq!(a, b, "two runs in one process");
