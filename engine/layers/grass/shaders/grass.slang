@@ -1161,7 +1161,6 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         widen = float(S.count.y) / max(fcn, 1e-3);
         w *= widen;
         partial = saturate(fcn - j) * smoothstep(.0, .12, .30 + 1.1 * flowered - r12);
-        if (partial <= 0.0 && head_type == 1u) return o; // no width: every pixel would be dropped
     }
     else
     {
