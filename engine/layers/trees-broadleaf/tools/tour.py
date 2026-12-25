@@ -8,6 +8,7 @@ import math
 import struct
 import sys
 
+FPS = 100  # stw_flight_camera::FPS
 HOLD = 60
 
 
@@ -39,8 +40,8 @@ for n, s in enumerate(stops):
     name, v = s.split(":")
     lat, lon, head, pitch, eye, fov = map(float, v.split(","))
     h = height(lat, lon) + eye
-    for t in (n * HOLD, n * HOLD + 1):
-        keys.append(f"  {{ t = {t / 60:.6f}, position = [{lat},{lon},{h:.2f}], heading_deg = {head}, pitch_deg = {pitch}, roll_deg = 0.0, fov_y_deg = {fov} }},")
+    for t in (n * HOLD, n * HOLD + 1):  # frames; the path clock runs at FPS
+        keys.append(f"  {{ t = {t / FPS:.6f}, position = [{lat},{lon},{h:.2f}], heading_deg = {head}, pitch_deg = {pitch}, roll_deg = 0.0, fov_y_deg = {fov} }},")
     frames.append(f"{name}={n * HOLD}")
 open(out, "w").write('format = "stw.path/1"\nname = "aspen-tour"\nplanet = "wgs84"\ndescription = "Review stops"\n[[segment]]\nkind = "fly"\nname = "stops"\nkey = [\n' + "\n".join(keys) + "\n]\n")
 print(" ".join(frames))
