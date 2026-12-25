@@ -83,7 +83,7 @@ fn intercepted_snow_sheds_over_days() {
     assert_eq!(intercepted(-1.0), 1.0);
     assert!((intercepted(INTERCEPT_DAYS) - (-1.0f32).exp()).abs() < 1e-6);
     // Still white the day after a storm, bare ten days later.
-    assert!(intercepted(1.0) > 0.5 && intercepted(10.0) < 0.01);
+    assert!(intercepted(1.0) > 0.5 && intercepted(10.0) < 0.02);
     // The shader's twin, for the canopy and the ground.
     let shader = include_str!("../shaders/snow.slang");
     assert_eq!(shader.matches("exp(-max(age, 0.0) / F.relief.w)").count(), 2);

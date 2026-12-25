@@ -13,10 +13,11 @@ came out several times bluer than in photographs, because it was lit by the sky 
 
 ## Decision
 
-1. **One load.** `plant_snow.x` is the share of the last storm still on the plants,
-   `exp(-age / 1.6 days)` (`stw_snow_ice::intercepted`, twin in `snow.slang`). The rate is that of
-   Roesch et al. 2001: `max(0, T - 270.15 K) / 1.87e5 + u / 1.56e5` per second, at -3 C or colder and
-   1.1 m/s in the canopy. Half is gone after a day, 94% after four and a half.
+1. **One load.** `plant_snow.x` is the white share of the plants, `exp(-age / 2.4 days)`
+   (`stw_snow_ice::intercepted`, twin in `snow.slang`). The mass falls as in Roesch et al. 2001,
+   `max(0, T - 270.15 K) / 1.87e5 + u / 1.56e5` per second, which is 1.6 days at -3 C or colder and
+   1.1 m/s in the canopy, and the white share goes as mass^(2/3) (Pomeroy et al. 1998). Two thirds
+   are white after a day, a third after two and a half, nothing visible after ten.
 2. **Shedding is per piece.** Every shoot, bough and pad compares the load with its own integer hash,
    so a tree goes from white to patchy to bare. Nothing fades evenly.
 3. **One leafless date.** `trees_broadleaf::pass::leaf_off` also bares Gambel oak, maple and

@@ -31,7 +31,7 @@ struct VOut
 static const float TAU = 6.2831853;
 static const float TWIG_M = 0.0032;     // last year's shoots of Gambel oak
 static const float TWIG_MIN_PX = 0.55;
-static const float DEAD_LEAVES = 0.035; // oak leaves that hang on through winter (estimate)
+static const float DEAD_LEAVES = 0.02; // oak leaves that hang on through winter (estimate)
 
 float3 rnd3(uint a, uint b) { return float3(pcg3d(uint3(a, b, a ^ 0x5bd1e995u)) >> 8u) / 16777216.0; }
 
@@ -226,8 +226,9 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             }
             else if (kept)
             {
-                o.refl = float3(0.175, 0.100, 0.050) * (0.7 + 0.6 * h2.z);
-                o.trans = float3(0.070, 0.030, 0.008);
+                o.refl = float3(0.210, 0.145, 0.090) * (0.7 + 0.6 * h2.z);
+                o.trans = float3(0.090, 0.055, 0.025);
+                p = seat + (p - seat) * min(1.0, 1.4 / max(scale, 1e-3)); // never a few big ones for many small
             }
         }
         if (leafless && !kept)
@@ -238,7 +239,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             float pxm = max(length(pos_h.xyz), 0.5) * F.sun.w;
             float want = caster ? 0.02 / TWIG_M : max(1.0, TWIG_MIN_PX * pxm / TWIG_M);
             want = clamp(want, 1.0, 40.0);
-            gone = gone || share > 0.30 * min(lod.y / want, 1.0);
+            gone = gone || share > 0.24 * min(lod.y / want, 1.0);
             float3 dir = normalize(0.75 * outw + 0.85 * rv + float3(0.0, 0.0, 0.45));
             float L = lerp(0.14, 0.42, h2.y) * clamp(h / 2.5, 0.5, 1.3);
             float3 foot = seat - dir * (0.6 * L);
@@ -246,7 +247,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             across2 *= across2.z < 0.0 ? -1.0 : 1.0;
             float w0 = TWIG_M * lod.x * max(lod.y, want); // the same total width at any distance
             float held = saturate(1.4 * F.winter.z * (1.0 - 0.85 * F.winter.w) - 0.8 * h1.x * h2.y - 0.25 * h3.z);
-            float ws = 1.8 * w0 * held * saturate(1.0 - 1.1 * dir.z * dir.z);
+            float ws = (caster ? 0.0 : 1.5) * w0 * held * saturate(1.0 - 1.1 * dir.z * dir.z);
             float2 kt = float2((corner == 1u || corner == 2u) ? 1.0 : -1.0, corner >= 2u ? 1.0 : 0.0);
             p = foot + dir * (kt.y * L) + across2 * (kt.x * 0.5 * (w0 + ws) * (kt.y > 0.5 ? 0.45 : 1.0) + 0.5 * ws);
             n = across2;
@@ -266,8 +267,12 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
                 o.refl = float3(0.93, 0.95, 0.96);
                 o.trans = float3(0.0);
                 o.light = float4(max(o.light.x, 0.8 * clear), max(o.light.y, 0.7), 5.0, resolved);
-                n = normalize(float3(0.35 * u.xy, 1.0) + 0.5 * sphere(h2.yz));
-                p += float3(0.0, 0.0, 0.015) + (p - seat) * 0.6;
+                // a flat dab: neighbours merge into one pillow with one shape
+                n = normalize(float3(0.8 * u.xy, 0.9) + 0.2 * sphere(h2.yz));
+                float turn = TAU * h3.x;
+                float2 dab = (cn - float2(0.0, 0.5)) * float2(0.5, 1.0);
+                float3 da = normalize(cross(n, float3(cos(turn), sin(turn), 0.3)));
+                p = seat + (da * dab.x + cross(n, da) * dab.y) * 0.075 * sqrt(lod.y) * lod.x + n * 0.012;
             }
         }
     }

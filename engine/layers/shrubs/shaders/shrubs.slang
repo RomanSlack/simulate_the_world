@@ -886,7 +886,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     {
                         // The lidar crown envelope contains gaps between
                         // bare winter shoots. Snow bridges some of them.
-                        float density = (leafless ? twigs : .28 + .31 * load * (1.0 - .5 * scour))
+                        float density = (leafless ? twigs : sagey ? .9 : .28 + .31 * load * (1.0 - .5 * scour)) // sage keeps its leaves
                             * (.88 + .12 * tanh(pa.zn));
                         float winter = smoothstep(0.0, .03, F.rock.y);
                         float cover = lerp(1.0, share * density, winter);
