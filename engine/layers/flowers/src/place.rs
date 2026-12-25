@@ -123,7 +123,8 @@ pub fn build_meadow_window(t: &Terrain, field: &CommunityField, doy: f32, (face,
             }
             // aspen ground without its trees is an open slope: meadow, not the dark floor of a grove
             if !groves {
-                share[Habitat::Meadow as usize] += std::mem::take(&mut share[Habitat::Aspen as usize]);
+                let grove = std::mem::take(&mut share[Habitat::Aspen as usize]);
+                share[Habitat::Meadow as usize] += grove;
             }
             let h = height[k];
             let cover = share.iter().zip(HERB_COVER).map(|(a, b)| a * b).sum::<f32>().min(1.0);
