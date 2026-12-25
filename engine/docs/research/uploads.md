@@ -29,9 +29,9 @@ wgpu 31 gives every `queue.write_buffer` and `write_texture` a staging buffer of
 
 ## What waits, and for how long
 
-- **Alpine:** the old anchor is drawn until the last byte of the next one is there, then one copy on the card changes over: 43 frames after the bake. A still taken after a jump needs `--warm` above that.
+- **Alpine:** the old anchor is drawn until the last byte of the next one is there, then one copy on the card changes over: 43 frames after the bake. Runs without a window take it in one frame. The bake itself still runs on a thread there too, so a still after a jump needs enough `--warm` for the bake.
 - **Horizon pages:** a page asked for in this frame is never given away; the others go in the order of the last frame they were asked for. What does not fit waits, nearest first, and the light keeps the coarser level until then.
-- **Loose rock:** tiles go in the order of their place in the wanted list. One that leaves the view while it waits is dropped and asked for again. The whole pool passes in 80 frames. Runs without a window take everything at once in key order, so stills do not depend on timing.
+- **Loose rock (branch `swarm/fast-upload-talus`):** tiles go in the order of their place in the wanted list. One that leaves the view while it waits is dropped and asked for again. The whole pool passes in 80 frames. Runs without a window take everything at once in key order, so stills do not depend on timing.
 
 ## Waits of the main thread for the card
 
@@ -40,3 +40,10 @@ wgpu 31 gives every `queue.write_buffer` and `write_texture` a staging buffer of
 ## Switches
 
 `STW_UPLOAD_PACE=0` (alpine, loose rock), `STW_HZ_POOL=0` (horizon pages) and `STW_PAGE_TABLE_GAPS=0` (terrain page table) bring back the old ways.
+
+## Measured
+
+RTX 3090, shared with other work, 1280x720, terrain only, base 40c8a450f.
+
+- **No time saved in normal flight.** `stress-1000mph-100m-glo30`, frames 1300 to 2300, five interleaved pairs: CPU that the 39 frames with horizon uploads cost above the others, median 0.37 ms new and 0.45 ms old; single pairs go both ways. At most 21 pages a frame arrive there and the pool never fills, so the caps are not reached. They bound the worst frame.
+- **The large stalls are not uploads.** East over the Cottonwoods at 1000 mph the main thread stood still for 0.55 to 0.82 s at each new alpine anchor (frames 349, 821, 1294), with the old and the new upload. All of it was in terrain's job setup, 16 to 54 small jobs: they ran in rayon's shared pool, which the bake of the anchor had filled. `frame_pool()` (terrain-0048) is meant to end this. **Rule: nothing on the main thread may use the shared pool**, not even an empty `par_iter`.
