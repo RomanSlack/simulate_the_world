@@ -155,6 +155,6 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 
 RTX 4090 on a pod, shared with other jobs, 5th percentile of 68 frames, so indicative only. Not the reference machine.
 
-- `shrubs.near` inside the oak 2.95 to 1.72 ms: indexed leaves, and leaves that are not drawn or lie outside the picture end before their colour is worked out. The wind is read once per vertex, at the crown's root, for both frames.
-- `shrubs.surface` over the sagebrush flat 1.50 to 1.03 ms, above the oak 3.75 to 3.37 ms, from exact skips: pixels a near tree covers, the thicket shadow noise where every crown is drawn, and sun walks where no sun arrives.
+- `shrubs.near` inside the oak 4.12 to 2.22 ms (with the two-frame wind; 2.95 to 1.72 before it): indexed leaves, and leaves that are not drawn or lie outside the picture end before their colour is worked out. The wind is read once per vertex, at the crown's root, for both frames.
+- `shrubs.surface` inside the oak 2.22 to 1.29 ms, above it 3.64 to 3.40, at olympus-air 2.03 to 1.88, at vv014 1.74 to 1.67, from exact skips: pixels a near tree covers, the thicket shadow noise where every crown is drawn, and sun walks where no sun arrives.
 - Three ideas for the crown walk brought nothing (patch noise per tile, a bound on the share per station, one hash instead of two), so neither the patch noise nor the hashing is what the walk costs. Details in `experiments.jsonl`.
