@@ -315,3 +315,14 @@ axes. This is a display heuristic, not a measured retinal PSF. Camera
 mode keeps its existing sensor and blur. The upper 430 rows of the
 1280 by 720 moonless JPEG peaked at 92 in 03, 149 in 04 and 129 in 05.
 The sky background also changed in 05. See proposed ADR 0063.
+
+### 2026-12-25 | One pass when nothing blurs (fast-post)
+
+`camera_optics.observe` runs the `direct` entry point on frames without blur (camera without lens blur or finite
+aperture, eye above its acuity blur): it meters, exposes, adds noise and encodes in one dispatch. Before, `blur_h`
+copied an unchanged Rgba16Float frame. `.meter` still runs alone when the Moon lights the scene, since its flux must be
+complete before the first pixel is exposed. Camera optics also reads the TAA's history directly instead of the copy in
+`color.hdr`. Counted per pixel from the TAA to the window: 7 full-screen steps to 3, 108 to 60 bytes read and written.
+Tests on llvmpipe: same histogram, at most 1 level of difference on about 1% of bytes (the two half-float
+roundings that are gone); the TAA result is bit-identical over ten moving frames.
+`STW_POST_DIRECT=0` and `STW_TAA_DIRECT=0` give the old passes. A lens that blurs (`--photo-camera`) takes the old path.
