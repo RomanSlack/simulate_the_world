@@ -45,3 +45,5 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `light-03-shadow-fill-in.jpg`: vv014, mountain shadows after 120 frames, before and after, with the photo. Shadows arrive sooner; settled pictures are the same. Live engine, L40S.
+- `light-07-navy-shade-cause.jpg`: Lake Blanche scene, sun 5 degrees up: shaded air off and on, with and without automatic white balance. Shows that white balance makes the navy shade. A test, not the default picture. Live engine with an unmerged goldenhour build, RTX PRO 4500.
