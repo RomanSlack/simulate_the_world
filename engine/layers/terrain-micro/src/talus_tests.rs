@@ -86,39 +86,106 @@ fn around(t: &Talus, key: TileKey, b: &Block) -> Vec<Block> {
     near
 }
 
-/// The lattice cell a block came from.
-fn slot_of(t: &Talus, key: TileKey, seed: u32) -> Slot {
+/// The lattice cells the blocks of a tile came from.
+fn standing(t: &Talus, key: TileKey) -> Vec<Slot> {
+    let there: std::collections::HashSet<u32> = t.tile(key).iter().map(|b| b.seed).collect();
     let n = TILE;
-    (0..n * n).filter_map(|k| t.slot(key.0, FACE, key.2 * n + k % n, key.3 * n + k / n)).find(|s| s.seed == seed).expect("its slot")
+    (0..n * n).filter_map(|k| t.slot(key.0, FACE, key.2 * n + k % n, key.3 * n + k / n)).filter(|s| there.contains(&s.seed)).collect()
 }
 
+/// Some blocks of every layer, down the apron and its toe.
+fn sample(t: &Talus) -> Vec<(TileKey, Block)> {
+    let keys = (0..LAYERS as u8).flat_map(|l| tiles(l, 8.0, 80.0));
+    keys.flat_map(|k| t.tile(k).iter().step_by(7).take(30).map(|b| (k, *b)).collect::<Vec<_>>()).collect()
+}
+
+/// Decision 4: every block lies on the ground or against another block. Measured on 10,539 blocks:
+/// 47 miss both by over 3% of their height, the worst by a quarter of it (4 cm).
 #[test]
-fn measure() {
+fn no_block_floats() {
     let t = cliff(0.0);
-    let (mut lone, mut leant, mut inside, mut n, mut shown) = (0, 0, 0, 0, 0);
-    for layer in 0..LAYERS as u8 {
-        for k in tiles(layer, 8.0, 80.0) {
-            for b in t.tile(k).iter().take(150) {
-                let s = solid(&t, b);
-                let (gap, tall) = clearance(&t, &s);
-                let near = around(&t, k, b);
-                let sep: Vec<f64> = near.iter().map(|o| apart(&s, &solid(&t, o))).collect();
-                n += 1;
-                let hid = near.iter().any(|o| size_class(layer) < CLASSES as u8 && o.half.y > 1.4 * b.half.y && solid(&t, o).faces.iter().all(|(n, d)| (b.centre - o.centre).dot(*n) < *d));
-                inside += hid as u32;
-                let min = sep.iter().copied().fold(f64::MAX, f64::min);
-                if gap.min(min) > 0.03 * tall {
-                    lone += 1;
-                    let alone = t.settle(layer, FACE, &slot_of(&t, k, b.seed), None);
-                    let l = alone.as_ref() != Some(b);
-                    leant += l as u32;
-                    if shown < 40 {
-                        shown += 1;
-                        eprintln!("layer {layer} storey {} tall {tall:.3} m: {:.2} heights over the ground, {:.2} from the nearest block, leaning {l}", storey(layer).0, gap / tall, min / tall);
-                    }
-                }
+    let all = sample(&t);
+    let mut loose = 0;
+    for (k, b) in &all {
+        let s = solid(&t, b);
+        let (ground, tall) = clearance(&t, &s);
+        if ground <= 0.03 * tall {
+            continue;
+        }
+        let gap = around(&t, *k, b).iter().map(|o| apart(&s, &solid(&t, o))).fold(ground, f64::min) / tall;
+        loose += (gap > 0.03) as usize;
+        assert!(gap < 0.35, "layer {}: a block {tall:.2} m high hangs {gap:.2} of its height from everything", k.0);
+    }
+    assert!(all.len() > 1000 && loose * 100 <= all.len(), "{loose} of {} blocks touch nothing", all.len());
+}
+
+/// Decision 4, "buried by a hashed share" (up to 0.46 in the code) of the plane through its ground
+/// samples; against the ground under its centre that is at most 0.64 measured.
+#[test]
+fn no_block_is_buried_deeper_than_two_thirds() {
+    let t = cliff(0.0);
+    for (k, b) in sample(&t) {
+        let (ground, tall) = clearance(&t, &solid(&t, &b));
+        assert!(ground > -0.67 * tall, "layer {}: {:.2} of a block {tall:.2} m high is buried", k.0, -ground / tall);
+    }
+}
+
+/// Decision 4, "dropped if it has no room": two blocks of a layer stand at least 0.24 of the sum
+/// of their b axes apart, also across the border of two tiles.
+#[test]
+fn two_blocks_do_not_share_a_place() {
+    let t = cliff(0.0);
+    let mut pairs = 0;
+    for k in (0..LAYERS as u8).flat_map(|l| tiles(l, 8.0, 80.0)) {
+        let mut all: Vec<(DVec3, f64)> = Vec::new();
+        for key in [k, (k.0, k.1, k.2 + 1, k.3)] {
+            for s in standing(&t, key) {
+                let (la, lo) = geodetic_from_normal(finest_to_normal(FACE, s.i, s.j));
+                all.push((geodetic_to_ecef(la, lo, 0.0), s.d));
+            }
+        }
+        for (n, (p, d)) in all.iter().enumerate() {
+            for (q, e) in &all[..n] {
+                let r = p.distance(*q) / (d + e);
+                pairs += (r < 0.45) as u32;
+                assert!(r > 0.235, "layer {}: two blocks {r:.3} of their size apart", k.0);
             }
         }
     }
-    eprintln!("{n} blocks: {lone} touch nothing ({leant} of them leaning), {inside} have their centre inside a larger one");
+    assert!(pairs > 100, "only {pairs} close pairs looked at");
+}
+
+/// Decision 1 and 3: 80 archetypes, nine octaves of the b axis.
+#[test]
+fn shapes_and_sizes_are_the_stated_ones() {
+    let t = cliff(0.0);
+    assert_eq!((ANGULAR, ROUNDED, ARCHETYPES, CLASSES), (56, 24, 80, 9));
+    assert!((class_size(0) - 0.018).abs() < 1e-12 && (2.0 * class_size(8) - 9.2).abs() < 0.03);
+    for layer in 0..LAYERS as u8 {
+        let d = class_size(layer);
+        for b in tiles(layer, 8.0, 80.0).into_iter().flat_map(|k| t.tile(k).to_vec()) {
+            let m = 2.0 * b.half.y;
+            assert!(m >= d * 0.999 && m <= 2.001 * d, "layer {layer}: b axis {m} m outside {d} to {}", 2.0 * d);
+            assert!(b.half.x >= b.half.y && b.half.y >= b.half.z, "axes out of order {:?}", b.half);
+            assert!((b.kind as usize) < ANGULAR, "a rounded stone below a quartzite cliff");
+        }
+    }
+}
+
+/// Decision 3: which blocks exist comes from integers. Ground heights that differ in the last bits,
+/// as between two machines, leave the same blocks in the same places.
+#[test]
+fn the_last_bits_of_a_height_do_not_change_the_blocks() {
+    let (a, b) = (cliff(0.0), cliff(1e-9));
+    let mut n = 0;
+    for layer in [2, 4, 5, 6, 7, 10, 12, 16] {
+        for k in tiles(layer, 8.0, 80.0) {
+            let (x, y) = (a.tile(k), b.tile(k));
+            let id = |v: &[Block]| v.iter().map(|b| (b.seed, b.kind, b.half.to_array().map(f64::to_bits))).collect::<Vec<_>>();
+            assert_eq!(id(&x), id(&y), "layer {layer}: other blocks");
+            assert!(x.iter().zip(y.iter()).all(|(p, q)| p.centre.distance(q.centre) < 1e-4), "layer {layer}: a block moved");
+            n += x.len();
+        }
+    }
+    assert!(n > 2000, "only {n} blocks");
 }
