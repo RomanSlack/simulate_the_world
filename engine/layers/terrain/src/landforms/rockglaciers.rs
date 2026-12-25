@@ -3,9 +3,10 @@
 //!
 //! The tongue and its steep front are in the survey. Missing there is the skin: the blocky layer on
 //! creeping ice buckles where the flow is squeezed (Loewenherz et al. 1989, Frehner et al. 2015).
-//! The folds are phasor noise: every level-17 cell carries a wave of its own direction and phase, the
+//! The folds are phasor noise: every level-17 cell carries two waves of a drawn direction and phase, the
 //! waves are added as complex numbers, and the height is the cosine of the sum's phase. So ridges run
-//! on, bend, fork and end, and keep one height.
+//! on, bend, fork and end, and keep one height. The fall only decides how loud each wave is: a wave
+//! turned by the fall itself sheared into scratches where the slope turns.
 #[path = "site.rs"]
 mod site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
@@ -13,16 +14,19 @@ use site::{Ground, Relief, Site, hash, unit, zero_mean};
 const STREAM: u32 = 24 * 256;
 /// Which places carry one is a fact of the planet, so `weight` has no layer seed: its hash uses this.
 const PLACE: [u32; 4] = [0x726f_636b, 0x676c_6163, 0x6965_7273, 24];
-/// Share of level-15 cells (about 250 m) that hold a rock glacier, if the ground suits.
-const SHARE: f32 = 0.35;
+/// Share of level-15 cells (about 250 m) that hold a rock glacier, if the ground suits. In the high Wasatch
+/// tile listed rock glaciers are 3.5% of the ground that suits by height, slope, cliff and aspect.
+const SHARE: f32 = 0.04;
 /// Crest to crest, m.
 const SPACING: f32 = 31.0;
 /// Ridge height above the mean, m.
-const RIDGE: f32 = 1.2;
+const RIDGE: f32 = 1.9;
+/// How much quieter a wave straight down the fall is than one across it, except on convex ground.
+const STEER: f32 = 0.65;
 /// Largest height of one lump, m, at levels 19 and 20 (cells of 16 and 8 m).
-const LUMP: [f32; 2] = [1.5, 0.4];
+const LUMP: [f32; 2] = [1.5, 0.45];
 /// Height of the block noise, m, at levels 21 to 23 (cells of 4, 2 and 1 m).
-const NOISE: [f32; 3] = [0.25, 0.1, 0.06];
+const NOISE: [f32; 3] = [0.3, 0.12, 0.07];
 
 fn ramp(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -45,8 +49,8 @@ pub fn weight(s: &Site) -> f32 {
     if !matches!(s.ground, Ground::Till | Ground::Colluvium) { return 0.0; }
     let slope = s.slope();
     let north = s.grad[1] / (slope * slope + 0.01).sqrt();
-    let fits = (1.0 - s.rock.clamp(0.0, 1.0)) * ramp(2550.0, 2850.0, s.elev) * ramp(30.0, 90.0, s.cliff_above)
-        * ramp(0.08, 0.18, slope) * (1.0 - ramp(0.62, 0.8, slope)) * (0.45 + 0.55 * ramp(-0.7, -0.1, -north));
+    let fits = (1.0 - s.rock.clamp(0.0, 1.0)) * ramp(2550.0, 2850.0, s.elev) * ramp(60.0, 140.0, s.cliff_above)
+        * ramp(0.08, 0.18, slope) * (1.0 - ramp(0.62, 0.8, slope)) * (0.25 + 0.75 * ramp(-0.7, 0.4, -north));
     if fits <= 0.0 { return 0.0; }
     // One round stamp per chosen cell, 110 to 190 m in radius, cut off before the 3 x 3 cells end.
     let width = s.width(15);
@@ -71,7 +75,7 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     (RIDGE * ridge + LUMP[0] * a + LUMP[1] * b + NOISE[0] * n0 + NOISE[1] * n1 + NOISE[2] * n2) * calm
 }
 
-/// Ridges, lumps and block noise, each of about unit height: 39 hashes, 11 square roots.
+/// Ridges, lumps and block noise, each of about unit height: 48 hashes, about 10 square roots, 1.6 us on a loaded pod.
 fn parts(s: &Site, seed: [u32; 4]) -> [f32; 6] {
     let m = &s.metric;
     // The fall direction, fading out on level ground, where it has no meaning.
@@ -79,34 +83,35 @@ fn parts(s: &Site, seed: [u32; 4]) -> [f32; 6] {
     let (wx, wy) = (-s.grad[0] * w, -s.grad[1] * w);
     // Behind the front the ground is convex and ridges of every direction occur; elsewhere most run
     // down the fall (lidar: 57% within 30 degrees of it, against 19% within 30 degrees of the contour).
-    let convex = 0.35 + 0.65 * ramp(0.0, 0.006, -s.curv[0].min(s.curv[1]));
+    let convex = ramp(0.0, 0.006, -s.curv[0].min(s.curv[1]));
     let width = s.width(17);
+    let reach = 1.0 / (1.25 * width).powi(2);
     let (mut re, mut im) = (0.0, 0.0);
     for (ci, cj) in s.around(17) {
-        let r = hash(seed, s.face, 17, ci, cj, STREAM + 1);
-        // Jitter 0.2 of a cell, reach 1.25: inside the 3 x 3 cells.
-        let (a, b) = ((unit(r[0]) - 0.5) * 0.8, (unit(r[1]) - 0.5) * 0.8);
         let d = s.from_cell(17, ci, cj);
-        let (x, y) = (d[0] - a * m[0][0] - b * m[1][0], d[1] - a * m[0][1] - b * m[1][1]);
-        let q = 1.0 - (x * x + y * y) / (1.25 * width).powi(2);
-        if q <= 0.0 { continue; }
-        // Angle between the wave and the fall, 0 to 90 degrees to either side.
-        let t = unit(r[2] << 1);
-        let off = t.sqrt() * (1.0 - convex) + t * convex;
-        let [sn, cs] = turn(if r[2] >> 31 == 0 { 0.25 * off } else { -0.25 * off });
-        let along = x * (wx * cs - wy * sn) + y * (wy * cs + wx * sn);
-        let [i, r] = turn(along / (SPACING * (0.75 + 0.5 * unit(r[3] << 8))) + unit(r[3]));
-        re += q * q * q * r;
-        im += q * q * q * i;
+        for n in 0..2 {
+            let r = hash(seed, s.face, 17, ci, cj, STREAM + 1 + n);
+            // Jitter 0.2 of a cell, reach 1.25: inside the 3 x 3 cells.
+            let (a, b) = ((unit(r[0]) - 0.5) * 0.8, (unit(r[1]) - 0.5) * 0.8);
+            let (x, y) = (d[0] - a * m[0][0] - b * m[1][0], d[1] - a * m[0][1] - b * m[1][1]);
+            let q = 1.0 - (x * x + y * y) * reach;
+            if q <= 0.0 { continue; }
+            let [sn, cs] = turn(unit(r[2]));
+            let c = cs * wx + sn * wy;
+            let loud = q * q * (1.0 - (1.0 - convex) * STEER * c * c);
+            let [i, r] = turn((x * cs + y * sn) / (SPACING * (0.75 + 0.5 * unit(r[3] << 8))) + unit(r[3]));
+            re += loud * r;
+            im += loud * i;
+        }
     }
-    let ridge = re / (re * re + im * im + 0.02).sqrt();
+    let ridge = re / (re * re + im * im + 0.6).sqrt();
     let mut out = [ridge, 0.0, 0.0, 0.0, 0.0, 0.0];
     for n in 0..2 {
         let level = 19 + n as u32;
         let cell = 0.5 / (1u32 << n) as f32;
         let reach = 1.0 / (s.width(level)).powi(2);
         for (ci, cj) in s.around(level) {
-            let r = hash(seed, s.face, level, ci, cj, STREAM + 2 + n as u32);
+            let r = hash(seed, s.face, level, ci, cj, STREAM + 3 + n as u32);
             let (a, b) = ((unit(r[0]) - 0.5) * cell, (unit(r[1]) - 0.5) * cell);
             let d = s.from_cell(level, ci, cj);
             let (x, y) = (d[0] - a * m[0][0] - b * m[1][0], d[1] - a * m[0][1] - b * m[1][1]);
@@ -215,7 +220,7 @@ mod tests {
         Site {
             elev: w.elev + h, cliff_above: 200.0,
             curv: [xx * dx * dx + 2.0 * xy * dx * dy + yy * dy * dy, xx * dy * dy - 2.0 * xy * dx * dy + yy * dx * dx],
-            ..Site::flat(f64::from(x) + f64::from(k * 1280), f64::from(y), [gx, gy], Ground::Till)
+            ..Site::flat(f64::from(x) + f64::from((k + w.at[0] % 997) * 1280), f64::from(y), [gx, gy], Ground::Till)
         }
     }
     const N: usize = 128;
@@ -285,6 +290,9 @@ mod tests {
             }
             println!("part {n}: {:.4?}", p.map(f32::sqrt));
         }
+        let (s, t) = (site(&TEST[0], 0, 50.0, 50.0), std::time::Instant::now());
+        let sum: f32 = (0..100_000).map(|k| raw(&s.moved(k * 64, k * 32), SEED)).sum();
+        println!("raw: {:?} per call ({sum:.0})", t.elapsed() / 100_000);
         if let Ok(path) = std::env::var("RG_OUT") {
             let all: Vec<u8> = FIT.iter().chain(TEST).flat_map(|w| made(w).1).flat_map(f32::to_le_bytes).collect();
             std::fs::write(path, all).unwrap();
@@ -318,6 +326,7 @@ mod tests {
         let good = |k: u32| Site { elev: 3050.0, cliff_above: 200.0, ..Site::flat(f64::from(k % 100) * 87.0, f64::from(k / 100) * 87.0, [-0.1, -0.35], Ground::Colluvium) };
         let mean: f32 = (0..10_000).map(|k| weight(&good(k))).sum::<f32>() / 1e4;
         println!("share of suitable ground: {mean:.3}");
+        assert!((0.02..0.06).contains(&mean), "lidar tile: 0.035, here {mean}");
         let s = good((0..10_000).find(|&k| weight(&good(k)) > 0.9).unwrap());
         for bad in [Site { elev: 2500.0, ..s }, Site { ground: Ground::Granite, ..s }, Site { cliff_above: 10.0, ..s },
                     Site { grad: [0.0, -0.9], ..s }, Site { rock: 1.0, ..s }] { assert_eq!(weight(&bad), 0.0); }
