@@ -25,7 +25,7 @@ Within about 50 m the ground between plants was a flat plane with a noise colour
 
 ## Consequences
 
-268 MB of video memory for the tiles. Relief does not write depth, so a blade's foot can sit up to a few centimetres off the drawn soil. Stones bigger than a fist stay with `boulders`, litter under trees with `ground-litter`.
+268 MB of video memory for the tiles. The grass keeps the colour of littered ground (blind review preferred its thatch to a bare soil there): soil only lights and shades it. Wanted from the grass's contract: the foot light and thatch share it already computes, so nobody has to infer them. Relief does not write depth, so a blade's foot can sit up to a few centimetres off the drawn soil. Stones bigger than a fist stay with `boulders`, litter under trees with `ground-litter`.
 
 ## How we would know we were wrong
 

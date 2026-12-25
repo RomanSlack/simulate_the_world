@@ -323,7 +323,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
 
     // ---- fine-earth colour
     // the survey's colours are of crushed, smoothed samples; a natural surface is darker
-    float3 dry = 0.72 * s.dry.rgb;
+    float3 dry = 0.82 * s.dry.rgb;
     float3 rgb = dry * (1.0 + 0.16 * n1m + 0.12 * n25 + 0.10 * n6 + 0.08 * n3);
     rgb *= lerp(0.86, 1.08, sealed) * (1.0 + 0.10 * trail);                    // a sealed skin is paler than crumbs
     // grains of the fine earth itself, a millimetre or two
