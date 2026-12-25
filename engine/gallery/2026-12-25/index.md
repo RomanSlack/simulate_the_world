@@ -18,7 +18,6 @@
 - `gi-01-local-light-mid.jpg`: live engine, crop, before above and after below: sky visibility, one bounce and longer contact shadows between tufts (ADR 0115). Blind critic: after, clearly.
 - `gi-02-local-light-low.jpg`: same, June 26 01:45 UTC, low sun. Blind critic: tie (better depth, straw a little too orange).
 - `gi-03-local-light-owner.jpg`: same, owner pose under a cloud. Blind critic: after, modestly.
-- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
 - `terrain-a-02-vv014-blocks.jpg`: Olympus from vv014 before and after rebuilding the cliffs from joint blocks (live engine).
 - `terrain-a-03-air-blocks.jpg`: the same change from the air, west of Olympus (live engine).
 - `terrain-a-04-twin-peaks.jpg`: the same generator on Twin Peaks, from the west (live engine).
@@ -35,9 +34,6 @@
 - `view-lake-03-willows.jpg`: Drummond willow at the water instead of coyote willow. Live engine, RTX 4090.
 - `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
 - `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
-- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
-- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `water-snow-05-creek-glints.jpg`: live engine, L40S, June 25 17 UTC, poses creek, trib and drop of bench/water_set.sh. Before: handover 2 (trib: an intermediate step). After: foam gathers at the stones, sun glints break into sparkles, crisp bank line.
 - `weather-01-canyon-mist.jpg`: live engine, Olympus canyons, June 26 01:00 UTC. Before without weather, after with mist (first version).
 - `weather-02-rain-shafts.jpg`: live engine, storm afternoon over the valley. Before is the same storm sky without local rain, one build earlier.
@@ -62,21 +58,14 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
-- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
-- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
-- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
-- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
-- `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
-- `valley-floor-07-seated-vv001.jpg`: the same for vv001.
-- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
-- `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `motion-02-cloud-shadow-low-sun.jpg`: live engine, the same flight at low sun (June 26 01:45 UTC), six consecutive frames before and after. Before, a whole ridge lights up between frames 3 and 4.
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
 - `orbit-02-uintas.jpg`: the Uinta Mountains from 1,000, 300 and 60 km, before and after. The eastern half had 3 km heights and 6 km colour. Live engine, RTX 4090, clouds off.
 - `orbit-03-disc-and-land.jpg`: the clear Earth from 9,988 km (daylight exposure, open-water colour, sun glint) and Utah from 574 km, before and after. Live engine, RTX 4090, clouds off.
+- `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
+- `valley-floor-07-seated-vv001.jpg`: the same for vv001.
+- `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
 - `night-07-west-before-after.jpg`: live engine, towards the afterglow at sun -4.6, -8 and -12.8 deg, swarm base against swarm/night.
