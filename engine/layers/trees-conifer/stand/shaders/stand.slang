@@ -408,11 +408,16 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     int3 PT = P + int3(uf);
     int3 c0 = PT >> sh;
     float3 f0 = (float3(PT - (c0 << sh)) + (u - uf)) / 256.0;
-    int ns = min(int(ceil(s_end * gm / cell)) + 3, 13);
-    float rmax = form.x * CONE_R * 1.14;
+    // Slabs of cells across the ray's dominant axis m: three columns beside its ground track, in
+    // each the three cells the terrain plane can cross (along mt, the axis nearest its normal).
+    // The view ray walks from the eye down, so a hit ends it one slab later.
+    int mt = abs(n[m1]) > abs(n[m2]) ? m1 : m2;
+    int mo = mt == m1 ? m2 : m1;
+    float nt = abs(n[mt]) > 1e-3 ? n[mt] : 1e-3;
+    int ns = min(int(ceil(s_end * gm / cell)) + 2, 12);
+    float rmax = form.x * CONE_R * 1.14 * 1.17;
     float3 lat = cross(n, g);
-    float ll = length(lat);
-    lat = ll > 1e-4 ? lat / ll : float3(0.0, 0.0, 0.0);
+    lat = lat / max(length(lat), 1e-4);
     float lat_max = rmax + 0.5 * cell * (abs(lat.x) + abs(lat.y) + abs(lat.z));
     float hn_max = 0.5 * cell * (1.0 + abs(n.x) + abs(n.y) + abs(n.z));
     float best = 0.0;
@@ -420,21 +425,29 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     float dzs = abs(dzv) < 1e-3 ? 1e-3 : dzv;
     float3 dh = d - axis * dzv;
     float dh2 = max(dot(dh, dh), 1e-5);
-    for (int i = 0; i < ns * 25; i++)
+    bool eye = foot > 0.0;
+    foot = abs(foot);
+    int stop = ns * 9;
+    for (int i = 0; i < stop; i++)
     {
-        int k = i / 25 - 1;
-        int ab = i % 25;
+        int k = (eye ? ns - 1 - i / 9 : i / 9) - 1;
+        int ab = i % 9;
         float along = (float(k) + 0.5) * cell - (dir > 0 ? f0[m] : cell - f0[m]);
         float3 Gk = f0 + g * clamp(along / gm, 0.0, s_end);
         int3 dc;
         dc[m] = k * dir;
-        dc[m1] = int(floor(Gk[m1] / cell)) + ab % 5 - 2;
-        dc[m2] = int(floor(Gk[m2] / cell)) + ab / 5 - 2;
+        dc[mo] = int(floor(Gk[mo] / cell)) + ab % 3 - 1;
+        float3 mid = (float3(dc) + 0.5) * cell - f0;
+        dc[mt] = int(floor((f0[mt] - (n[m] * mid[m] + n[mo] * mid[mo]) / nt) / cell)) + ab / 3 - 1;
+        int3 cc = c0 + dc;
         float3 cen = (float3(dc) + 0.5) * cell - f0;
-        if (abs(dot(cen, n)) < hn_max && abs(dot(cen, lat)) < lat_max)
+        bool reach_in = abs(dot(cen, n)) < hn_max && abs(dot(cen, lat)) < lat_max;
+        uint3 h = uint3(0xffffffffu, 0u, 0xffffffffu);
+        if (reach_in)
+            h = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
+        bool tabled = hand > 0.5 && F.hand.w > 0.5;
+        if (reach_in && (tabled || (float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm)))
         {
-            int3 cc = c0 + dc;
-            uint3 h = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
             uint3 h2 = pcg3d(h ^ F.crown_seed.zxy);
             float3 q = (float3(dc) + float3(h2 >> 8u) * (1.0 / 16777216.0)) * cell - f0;
             float hn = dot(q, n);
@@ -448,7 +461,11 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                 float tt = saturate((qd - F.hand.x) / (F.hand.y - F.hand.x));
                 exists = handover_u(h2) >= tt * tt * (3.0 - 2.0 * tt);
             }
-            if (exists)
+            float3 Oq = t0 - G0 - base;
+            float3 Oqh = Oq - axis * dot(Oq, axis);
+            float scq = -dot(Oqh, dh) / dh2;
+            float3 near_q = Oqh + dh * scq;
+            if (exists && dot(near_q, near_q) < rmax * rmax)
             {
                 float sz = sqrt(0.7 + 0.6 * float((h.y >> 8u) & 65535u) / 65536.0);
                 float H = (form.z + form.y) * sz;
@@ -521,7 +538,11 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                     r.zrel = saturate((oz + dzv * sb) / H);
                     r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
                     r.tier = 1.0 + vis_t * (0.7 * float(th.y >> 8u) * (1.0 / 16777216.0) - 0.35);
+                    if (eye)
+                        stop = min(stop, (i / 9 + 2) * 9);
                 }
+                if (!eye && r.len > 4.0)
+                    stop = i;
             }
         }
     }
@@ -1054,16 +1075,16 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         tv.hit = 0.0; tv.s = 0.0; tv.inside = 0.0; tv.zrel = 0.0; tv.tint = 1.0; tv.tier = 1.0; tv.len = 0.0;
                         if (!(hand > 0.5 && dist < F.hand.y - 30.0 && uint(F.dbg.x) < 16u))
                         {
-                            if (vol)
+                            if (vol && (pe * tm > 1e-3 || hand > 0.5))
                                 tv = tree_trace(P, sub, float3(0.0, 0.0, 0.0), v, n, axis, form, dec_c, pe, tm, foot, hand, p);
-                            else
+                            else if (!vol)
                                 hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, hand);
                         }
                         float sun_in = 0.0; // sun path inside crowns
-                        if (vol && cl > 0.02)
+                        if (vol && cl > 0.02 && pe * tm > 1e-3)
                         {
                             float3 o_s = tv.hit > 0.5 ? v * (tv.s - min(1.0 / CROWN_EXT, 0.5 * tv.inside)) : float3(0.0, 0.0, 0.0);
-                            sun_in = tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tv.hit > 0.5 ? tm : 1.0, foot, 0.0, p).len;
+                            sun_in = tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tm, -foot, 0.0, p).len;
                         }
                         float3 lp;
                         crown_px = max(hv.hit, tv.hit);
