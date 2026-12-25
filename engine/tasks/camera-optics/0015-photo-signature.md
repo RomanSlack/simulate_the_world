@@ -2,7 +2,7 @@
 id: camera-optics-0015
 layer: camera-optics
 title: Photo signature (MTF, CA, noise, glare, JPEG) and an opt-in photographer's look
-status: claimed
+status: review
 owner: agent-camera-optics-0015
 branch: camera-optics/0015-photo-signature
 claimed_at: 2026-12-12

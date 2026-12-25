@@ -20,6 +20,12 @@ given=" $* "
 D=()
 add() { case "$given" in *" $1 "*) ;; *) D+=("$@") ;; esac; }
 add --materials analytic; add --trees; add --forest; add --rock; add --warm 400
+# camera-neutral scoring (ADR 0035): the camera's photo signature (camera-optics-0015: lens PSF,
+# lateral CA, glare, sharpening, processed noise, lens falloff) is off unless the caller asks for it
+# (`--photo-camera` keeps it on: renders the camera as the owner sees it)
+A=(); for x in "$@"; do [ "$x" = --photo-camera ] || A+=("$x"); done
+case "$given" in *" --clean-camera "*|*" --photo-camera "*) ;; *) D+=(--clean-camera) ;; esac
+set -- "${A[@]}"
 while read -r f val; do add "$f" "$val"; done <<< "$ARGS"
 ARGS=$(printf '%s\n' "$ARGS" | tr '\n' ' ')
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
