@@ -35,7 +35,8 @@ for v in $VIEWS; do
     for t in 1 2 3; do
       env STW_NOOP=1 "${envs[@]//;/,}" timeout -k 5 600 tools/gpu-lock --shared timeout -k 5 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --stats "$d/stats.jsonl" --warm "${WARM:-120}" $f > "$d/log.txt" 2>&1 \
         && ! grep -q "Out of Memory" "$d/log.txt" && break
-      echo "retry $v $a: $(grep -m1 -iE "memory|panicked|error" "$d/log.txt" | cut -c1-300)"; sleep 8
+      grep -q "rejected\|Validation Error" "$d/log.txt" && { echo "FAIL $v $a"; tail -25 "$d/log.txt" | cut -c1-300; exit 1; }
+      echo "retry $v $a:$(grep -m1 -iE "memory|panicked|error" "$d/log.txt" | cut -c1-300)"; sleep 8
     done
     python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/${v}_$a.jpg', quality=92)" && cp "$d/stats.jsonl" "$OUT/${v}_$a.stats.jsonl"; echo "ok $v $a $(grep -h "shrubs.oak:\|shrubs.near:" "$d/log.txt" | tr '\n' ' ')"
   done
