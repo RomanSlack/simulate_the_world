@@ -347,7 +347,7 @@ struct GroundGrid {
 
 impl GroundGrid {
     /// Fills the nodes that came into range; false when the camera is too high to need them.
-    fn update(&self, gpu: &GpuContext, cover: &stw_ecology::landcover::LandCover, face: u8, c: glam::DVec2, (up, cam_h): (DVec3, f64)) -> bool {
+    fn update(&self, gpu: &GpuContext, cover: &stw_ecology::landcover::LandCover, face: u8, c: glam::DVec2, cam_h: f64) -> bool {
         let max = (1u64 << 32) - 1;
         let unit = |x: f64| x.clamp(0.0, max as f64) as u64;
         if cam_h - (self.height)(face, unit(c.x), unit(c.y), 18).0 > GROUND_CEILING_M {
@@ -377,6 +377,8 @@ impl GroundGrid {
                         let (h, normal) = (self.height)(face, n(x), n(y), 32 - shift as u8);
                         row.push(h as f32);
                         if l == 1 {
+                            // the node's own up: against the camera's, plants would depend on the way here
+                            let up = stw_planet_shape::cube::finest_to_normal(face, n(x), n(y));
                             plants.extend(steppe::densities(cover, n(x) as u32, n(y) as u32, 1.0 - normal.dot(up) as f32));
                         }
                         x += 1;
@@ -739,6 +741,7 @@ struct Shared {
     width: u32,
     height: u32,
     micro: bool,
+    reads: &'static [ResourceId],
     mode: Mode,
     cfg: PvtConfig,
 }
@@ -781,8 +784,17 @@ fn tex(gpu: &GpuContext, label: &str, w: u32, h: u32, usage: wgpu::TextureUsages
 impl Materials {
     /// Imports `materials.albedo` and `materials.normal` (and the atlas in PVT mode) and
     /// registers the passes. `micro`: `terrain_micro.surface` and `.material` exist in
-    /// the graph and are read (detail is then evaluated on the grains).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, micro: bool, mode: Mode, cfg: PvtConfig) -> Self {
+    /// the graph and are read (detail is then evaluated on the grains). `hiders`: which of
+    /// [`TREES_SURFACE`] and [`GRASS_SURFACE`] are in the graph (the pixels they cover are skipped).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, micro: bool, mode: Mode, cfg: PvtConfig, hiders: &[ResourceId]) -> Self {
+        let mut reads = vec![VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR];
+        if micro {
+            reads.extend([ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")]);
+        }
+        reads.extend((mode == Mode::Pvt).then_some(ATLAS));
+        reads.extend(hiders);
+        let reads = &*reads.leak(); // once per engine
         let material = Material::talus_regolith();
         let dev = &gpu.device;
         let module = gpu.shader_module("materials", SPIRV);
@@ -814,7 +826,7 @@ impl Materials {
         }
         let cover = load_cover();
         let ground = ground_texture(gpu, "materials.ground", 2, wgpu::TextureFormat::R32Float);
-        let density = ground_texture(gpu, "materials.density", 1, wgpu::TextureFormat::Rg8Uint);
+        let density = ground_texture(gpu, "materials.density", 1, wgpu::TextureFormat::Rgba8Uint);
         let shared = Rc::new(Shared {
             ground_view: ground.create_view(&Default::default()),
             ground,
@@ -842,6 +854,7 @@ impl Materials {
             width,
             height,
             micro,
+            reads,
             mode,
             cfg,
         });
@@ -880,10 +893,10 @@ impl Materials {
         steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_ref());
         f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
         if let Some(g) = &*self.ground.borrow() {
-            let (lat, lon, h) = ecef_to_geodetic(cam.pos);
+            let h = ecef_to_geodetic(cam.pos).2;
             let face = f.steppe_ij[2] as u8;
             if let Some(cover) = self.cover.as_ref().filter(|c| c.face == face as u32)
-                && g.update(gpu, cover, face, lattice_ij(face, cam.pos), (normal_from_geodetic(lat, lon), h))
+                && g.update(gpu, cover, face, lattice_ij(face, cam.pos), h)
             {
                 f.steppe_ej[3] = h as f32;
             }
@@ -1096,10 +1109,8 @@ const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// Terrain's own shade, and the same with the grass canopy blended over it.
 const TERRAIN_COLOR: ResourceId = ResourceId::Shared("terrain.color");
 const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
-const READS_PLAIN: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR];
-const READS_MICRO: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")];
-const READS_PLAIN_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ATLAS];
-const READS_MICRO_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material"), ATLAS];
+pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
+pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 
 struct DetailPass {
     shared: Rc<Shared>,
@@ -1108,13 +1119,7 @@ struct DetailPass {
 
 impl Pass for DetailPass {
     fn desc(&self) -> PassDesc {
-        let reads = match (self.shared.micro, self.shared.mode) {
-            (false, Mode::Analytic) => READS_PLAIN,
-            (true, Mode::Analytic) => READS_MICRO,
-            (false, Mode::Pvt) => READS_PLAIN_PVT,
-            (true, Mode::Pvt) => READS_MICRO_PVT,
-        };
-        PassDesc { name: DETAIL_PASS, kind: PassKind::Compute, reads, writes: &[ALBEDO, NORMAL], max_dispatches: 1 }
+        PassDesc { name: DETAIL_PASS, kind: PassKind::Compute, reads: self.shared.reads, writes: &[ALBEDO, NORMAL], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -1146,6 +1151,8 @@ impl Pass for DetailPass {
                 tv(18, &sh.density_view),
                 tv(19, r.view(TERRAIN_COLOR)),
                 tv(20, r.view(SURFACE_LDR)),
+                tv(21, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.stand_in }), // zeros: no trees
+                tv(22, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.stand_in }),
             ];
             // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);
