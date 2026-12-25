@@ -1824,6 +1824,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "pollster",
+ "rayon",
  "serde_json",
  "stw-atmosphere",
  "stw-camera-optics",

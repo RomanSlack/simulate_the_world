@@ -606,7 +606,7 @@ impl NewSeason {
     /// With `view` (live runs) it also draws the first frames there, at the camera that `view`
     /// follows: they place trees and grass and wait for the GPU.
     fn build(gpu: GpuContext, args: Args, world: clock::Utc, format: wgpu::TextureFormat, view: Option<SharedView>) -> std::thread::JoinHandle<Result<Self, String>> {
-        std::thread::spawn(move || {
+        let build = move || {
             let (mut engine, terrain) = Run::build_engine(&gpu, &args, world, format)?;
             if let Some(view) = view {
                 let (w, h) = args.size;
@@ -618,6 +618,12 @@ impl NewSeason {
                 }
             }
             Ok(NewSeason { engine, terrain })
+        };
+        // Its own rayon pool: in the global one the frame's parallel loops wait behind the build's
+        // (200 ms behind the crown library).
+        std::thread::spawn(move || {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads((rayon::current_num_threads() / 2).max(1)).build();
+            pool.map_err(|e| e.to_string())?.install(build)
         })
     }
 
