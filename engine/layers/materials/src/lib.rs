@@ -1352,7 +1352,6 @@ mod tests {
         }
     }
 
-
     /// Every texel of the next mip is the rounded mean of its four.
     #[test]
     fn mips_keep_the_mean() {
@@ -1364,4 +1363,5 @@ mod tests {
             let at = |dx, dy| px[((2 * y + dy) * 8 + 2 * x + dx) * 4 + k] as u32;
             assert_eq!(m as u32, (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4);
         }
+    }
 }
