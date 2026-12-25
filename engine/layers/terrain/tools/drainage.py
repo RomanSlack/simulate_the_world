@@ -27,6 +27,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -433,7 +434,7 @@ def forms(a, ws, threads):
     """One row per window, set and way to take the mean out: each generator alone, the blend, the blend without each."""
     work = pathlib.Path(a.work)
     a.names = build(a.names, pathlib.Path(a.src), pathlib.Path(a.site), work)
-    al = list(range(len(a.names)))
+    al, lock = list(range(len(a.names))), threading.Lock()
 
     def run(w):
         co = Coarse(w["m"])
@@ -462,7 +463,8 @@ def forms(a, ws, threads):
                 if len(al) > 1 and wt[..., k].mean() > .01:
                     row(f"-{x}", wr.sum(-1) - wr[..., k], s - wt[..., k], a.mean[:1], fl)
                     res[-1]["share"] = float(wt[..., k].mean())
-        print(f"{w['id']}", end=" ", flush=True)
+        with lock, open(a.out + "l", "a") as f:  # each window is saved the moment it is done
+            f.write(json.dumps(res) + "\n")
         return res
     with ThreadPoolExecutor(threads) as ex:
         return [r for g in ex.map(run, ws) for r in g]
@@ -511,7 +513,8 @@ if __name__ == "__main__":
                 w[k] = {int(r): v for r, v in w[k].items()}
         L["limits"] = limits(L["rows"])
         pick = lambda g: [g[i] for i in np.linspace(0, len(g) - 1, min(a.count, len(g))).astype(int)]  # over all files
-        ws = [w for c in a.classes for w in pick([w for w in ws if w["cls"] == c and w["split"] == a.split])]
+        ws = sorted((q for c in a.classes for q in enumerate(pick([w for w in ws if w["cls"] == c and w["split"] == a.split]))), key=lambda q: q[0])
+        ws = [w for _, w in ws]
         rows = forms(a, ws, a.threads)
         json.dump(rows, open(a.out, "w"))
         print("Added to the coarse surface at 2 m, limit in brackets. OVER: past a limit at 2 or 4 m.")
