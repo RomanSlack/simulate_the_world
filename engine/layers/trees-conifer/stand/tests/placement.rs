@@ -1,8 +1,4 @@
-//! Contract: at each s        let inside = |p: DVec3| {
-            let (f, i, j) = key(p);
-
-        };
-        plants.retain(|p| inside(p.base));ot one layer owns the large plant (`docs/research/plant-ownership.md` has
+//! Contract: at each spot one layer owns the large plant (`docs/research/plant-ownership.md` has
 //! the rules as a table). These tests wire conifers, broadleaf trees, shrubs, lake willows, marsh
 //! and loose blocks as `apps/stw/src/engine.rs` does and look at what stands there, in a made-up
 //! landscape that needs no data and, where the data is present, at five real places.

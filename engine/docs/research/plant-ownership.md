@@ -20,3 +20,18 @@ Read at swarm tip e72d15709 (2026-12-25). "Near" is an instance, "map" the conif
 | sagebrush | `SAGE_ON = false`: shrubs draws none, the materials' steppe does | off | off | yes. swarm/sage turns single plants on and must set `sage_near` |
 | aspen, maple, birch | `STW_ASPEN=1`; off, none are planted | off | off | yes |
 | deadwood | not merged (swarm/deadwood) | - | - | - |
+
+## Measured (CPU, 9 x 9 level 18 cells per place, tip 521029e00)
+
+| Place | Conifers, shrubs | Conifer trunk with a shrub stem in it | Plants in loose blocks (conifer, shrub) | Woody lidar cells: all, bare near, bare far |
+|---|---|---|---|---|
+| Mill Creek draw | 1195, 22144 | 36 | 6, 60 | 73, 0, 13 |
+| Olympus foot, trees-on-rock border | 311, 12896 | 3 | 2, 33 | 40, 0, 8 |
+| Olympus foot, clearing of vv014 | 779, 21252 | 9 | 0, 24 | 80, 0, 0 |
+| Lake Blanche (no lidar cover) | 918, 1529, and 364 willows | 1 | 1, 0 | - |
+
+- "Bare" is a cell with at least 30% woody cover in the lidar where all layers together draw less than a third of it. The bare far cells are bushes on rest class 1 (`shrubs.slang` skips them, `near.rs` plants them).
+- The vv014 clearing is no hole in the placement: brush stands in it. From afar the stand's average cover hides it.
+- In the lidar box (261,408 cells) 1,182 foothill cells off rock have over 30% tall trees in a community that is neither needle forest nor thicket, and under 30% brush: the shrubs step back there and the map plants stragglers only. None of the real places above has such a hole; the made-up landscape does.
+- No oak that trees-broadleaf leaves to the shrubs stands on ground where the shrubs draw nothing (659 oaks at three real places). "Draw" here is the near rule.
+- Not covered: sagebrush and aspen (off), deadwood (not merged), the far shaders themselves (their rules are read, not run).
