@@ -40,6 +40,8 @@ The common belief that higher aspen turns first is not in this sample: the aspen
 ## Consequences
 
 - Any plant layer gets autumn from one texture load or one function call.
+- Aspen, maple and birch groves (ADR 0113, `STW_ASPEN=1`) are off by default. Then the stand's own crowns carry the aspen gold: `autumn_aspen_share` finds the broadleaf share of mixed forest from the July albedo. Rabbitbrush flowers only where the sagebrush of shrubs is drawn (`SAGE_ON`, off by default).
+- A single turned stand crown is drawn purer than the satellite mean (times 1.20, 1.12, 0.55), rated by eye: the mean holds soil, shade and conifers the crown does not. Not yet checked against the far terrain's mean.
 - Red maple and russet oak leaves are estimates between the measured summer leaf, the measured litter and the canopy means; only aspen gold is a measured leaf.
 - The pass adds the community pages up to level 18 to VRAM and one compute pass (cost in the layer README).
 
