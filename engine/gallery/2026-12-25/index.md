@@ -8,6 +8,23 @@
 - `flowers-01-albion-meadow.jpg`: Albion Basin on 19 July without and with the new wildflower layer (flowers-0002), live engine
 - `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot and scarlet paintbrush on the foothill bench on 15 May, `--no-flowers` against the default
 - `flowers-03-blade-zoom.jpg`: one grass blade from 60 cm to a stoma at 0.12 mm in one continuous zoom (micro-plant-0002), live engine; also `flowers-03-blade-zoom.mp4` (local only)
+## clouds (swarm night, ADR 0098)
+
+Live engine stills, L40S, 1920x1080, vegetation off, `layers/clouds/tools/photo/views.sh`. Top is the swarm base, bottom is the new clouds, same pose and time.
+
+- `clouds-01-owner.jpg`: owner view, 2012-06-25 21:00 UTC. Cumulus with round tops and shaded bases, gathered over the Wasatch.
+- `clouds-02-up.jpg`: looking up at 30 degrees.
+- `clouds-03-zoom15deg.jpg`: 15 degree lens. The opaque blocks with vertical steps are thin cirrus now.
+- `clouds-04-lowsun.jpg`: 2012-06-26 01:45 UTC. Cumulus of the last boundary-layer hour instead of the 18 UTC stratiform day.
+- `clouds-05-backlit.jpg`: toward the sun, 01:15 UTC. The blind critic preferred the earlier version of this view (p11, p12).
+- `clouds-06-above-9km.jpg`, `clouds-07-from-60km.jpg`: the same field from 9 and 60 km.
+- `clouds-08-dusk.jpg`, `clouds-09-sunset.jpg`: new clouds only, 02:35 UTC, sun about 3 degrees up, away from and toward the sun.
+- `clouds-10-lowsun-slant.jpg`: 01:45 UTC, sun 12 degrees up behind the camera, new clouds before and after the slant term. Shaded sides and bases; clipped sky pixels 2.06% to 0.35%.
+- `clouds-11-no-fragments-lowsun.jpg`: same view, before and after the puffs' outward push fades to zero outside the cloud outline. The white fragments are gone.
+- `clouds-12-owner-final.jpg`: owner view, start of the night and final.
+
+## grass
+
 - `grass-01-ground.jpg`: live engine, bunchgrass bench at 40.7012, -111.8588, June 25 21 UTC under cloud, pitch -35. Before: swarm base. After: swarm/grass.
 - `grass-02-walk.jpg`: live engine, same place, pitch -14, feet to 285 m.
 - `grass-03-feet.jpg`: live engine, eye at 0.9 m, pitch -50. Before is under cloud, after is in sun without clouds.

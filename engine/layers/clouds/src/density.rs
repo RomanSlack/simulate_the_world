@@ -29,8 +29,9 @@
 //!
 //! ```text
 //! e        = sum_k a_k n_k(x_cov - d) - thr(f)      resolved coverage excess (> 0 in cloudy columns)
-//! s        = e / CU_GRAD + B(x - d)                   ~ distance from the cloud's edge (m), plus billows
-//! cumulus: inside where base(s) < h - z0 < min(sqrt(s S0), z1 - z0); sigma = sigma_1 ((h - z0) / 1 km)^(2/3)
+//! s0       = e / CU_GRAD                              ~ distance from the cloud's edge (m)
+//! cumulus: inside where reach(s0, h - z0) + puffs(x - d) > 0 and h - z0 > base (ADR 0098);
+//!          sigma = sigma_1 ((h - z0) / 1 km)^(2/3)
 //! sheet:   inside where |h - zc| < min(hh, s / 4);   sigma = tau_L / 500 m
 //! ```
 //!
@@ -58,26 +59,19 @@ pub const RHO_WATER: f64 = 1000.0;
 /// by `valley_view noisestats` (mean 3.37e-4, rms 3.78e-4): turns a coverage excess into an
 /// approximate distance from the cloud's edge.
 pub const CU_GRAD: f64 = 3.4e-4;
-/// Dome: top height above the base = CU_ASPECT sqrt(s CU_S0) at distance s from the edge
-/// (vertical sides at the edge, rounded top; 1 km tall at s = 625 m).
-pub const CU_S0_M: f64 = 1600.0;
-pub const CU_ASPECT: f64 = 1.0;
-/// clouds-0015: the dome no longer stops flat at the layer top (big clouds were mesas from
-/// above). It saturates smoothly (power-4 smooth min) toward a per-cloud cap that grows from
-/// CU_TOP_MIN to CU_TOP_MAX of the layer depth as the distance from the edge s0 grows over
-/// CU_TOP_GROW_M (bigger clouds are deeper), and the billow displacement also moves the top
-/// surface vertically (CU_TOP_BILLOW of it, faded in over the upper part of the dome), so
-/// tops are turrets. Headroom above the cap keeps most turrets below the layer top.
+/// Dome (ADR 0098): top height above the base = sqrt(s CU_S0) at distance s from the edge (steep
+/// sides, rounded top; 1 km tall at s = 830 m), saturating smoothly toward a per-cloud cap that
+/// grows from CU_TOP_MIN to CU_TOP_MAX of the layer depth over CU_TOP_GROW_M (clouds-0015).
+pub const CU_S0_M: f64 = 1200.0;
+/// The same where the 8 + 4 km coverage field barely makes a cloud: fair-weather scraps stay low. The
+/// full dome is reached at a coarse excess of CU_BODY.
+pub const CU_S0_SMALL_M: f64 = 250.0;
+pub const CU_BODY: f64 = 0.25;
 pub const CU_TOP_MIN: f64 = 0.6;
 pub const CU_TOP_MAX: f64 = 0.85;
 pub const CU_TOP_GROW_M: f64 = 2000.0;
-pub const CU_TOP_BILLOW: f64 = 0.6;
-/// Share of the fine billow octaves (below 200 m) in the vertical top push.
-pub const CU_TOP_FINE: f64 = 0.3;
-/// The upward push fades in over this distance inside the coverage outline.
-pub const CU_TOP_LIFT_IN_M: f64 = 150.0;
-/// Base edges curl up by half the shortfall of s below this distance.
-pub const CU_BASE_ROUND_M: f64 = 120.0;
+/// Lean of a cumulus tower: metres per metre of height and m/s of wind shear across the layer.
+pub const CU_LEAN_S: f64 = 0.04;
 /// Liquid water content 1 km above the base: adiabatic gradient about 1.2 g/m^3/km near
 /// 550 hPa and -5 C times an adiabatic fraction 0.5 (fair-weather cumulus; Pruppacher and
 /// Klett 1997 range, value UNVERIFIED for this day). Extinction grows as (z - base)^(2/3)
@@ -117,7 +111,7 @@ impl Default for CloudParams {
     fn default() -> Self {
         CloudParams {
             deck_fraction: 1.,
-            version: 6, // Area-normalized ice sheets with shear-aligned streaks.
+            version: 7, // ADR 0098: puffs, thin cirrus, ridges.
             snapshot: String::new(),
             r_eff_liquid_um: [8.5, 11.8],
             r_eff_ice_um: 30.0,
@@ -159,52 +153,66 @@ pub fn cumulus_weight(l: usize, cover: f64, land: f64) -> f64 {
     smoothstep(0.3, 0.6, land) * (1.0 - smoothstep(0.6, 0.9, cover))
 }
 
-/// Cumulus extinction at height `hz` above the layer base, for a column with coverage excess
-/// `e` and billow displacement `billow_m`, layer thickness `thick`, footprint `fp`, droplet
-/// radius `r_liq` (m). Distance from the edge s = e / CU_GRAD + billows (weaker near the base,
-/// limiting lateral flare); inside where base(s) < hz < top(s); soft edge over max(25 m, 1.5 fp).
-pub fn cumulus_sigma(e: f64, billow_m: f64, billow_coarse_m: f64, hz: f64, thick: f64, fp: f64, r_liq: f64) -> f64 {
-    // Inward billow pushes reach at most half the coverage depth plus 60 m (clouds-0012): the
-    // ridged octaves can sum to -1 to -2 km where several troughs coincide, which bored
-    // see-through tunnels into thick towers; now only the outer shell is carved.
-    let s0 = e / CU_GRAD;
-    let s = s0 + billow_m.max(-(0.5 * s0.max(0.0) + 60.0)) * (0.35 + 0.65 * smoothstep(0.0, 400.0, hz));
+/// Distance (m) along the surface normal inside the smooth cumulus dome at height `hz` above the
+/// base, for a point `s0` inside the cloud's edge, layer depth `thick` (ADR 0098): the inverse of the
+/// dome gives the distance from the edge needed at hz, its slope the direction of the normal.
+pub fn cumulus_reach(s0: f64, hz: f64, thick: f64, dome: f64) -> f64 {
+    let cap = thick * (CU_TOP_MIN + (CU_TOP_MAX - CU_TOP_MIN) * smoothstep(0.0, CU_TOP_GROW_M, s0));
+    let hc = hz.clamp(0.0, 0.99 * cap);
+    let x4 = (hc / cap).powi(4);
+    let g = 1.0 / (1.0 - x4).sqrt();
+    let need = hc * hc / dome * g;
+    let slope = 2.0 * hc / dome * g * (1.0 + x4 / (1.0 - x4));
+    let reach = (s0 - need) / (1.0 + slope * slope).sqrt() - (hz - 0.99 * cap).max(0.0);
+    // The dome is convex, so every tangent plane bounds the distance. The one above is nearly
+    // level close to the cap; the one at s0 and the edge itself keep the top from spreading.
+    let t = (s0.max(1.0) * dome).sqrt();
+    let ts = 0.5 * dome / t;
+    let reach = reach.min((t - hz) / (1.0 + ts * ts).sqrt());
+    if s0 < 0.0 { reach.min(s0) } else { reach }
+}
+
+/// Cumulus extinction at height `hz` above the layer base: the dome (`reach`) displaced along its
+/// normal by the puffs, over a flat base lifted a little where lobes part. Crisp skin on growing
+/// towers; the thin rim of the base and scraps outside the outline (`s0` < 0) are mixing with
+/// dry air and fade out over a hundred metres. Droplet radius `r_liq` (m), footprint `fp`.
+#[allow(clippy::too_many_arguments)]
+pub fn cumulus_sigma(s0: f64, reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f64, r_liq: f64) -> f64 {
+    let base = (80.0 - 0.45 * puff_coarse_m - 0.35 * (puff_m - puff_coarse_m)).clamp(0.0, 420.0);
+    // Puffs belong to a parent: outside the outline their push fades out, so none float alone.
+    let mut push = puff_m * (0.55 + 0.45 * smoothstep(0.0, 400.0, hz));
+    if push > 0.0 {
+        push *= smoothstep(-120.0, 200.0, s0);
+    }
+    let s = (reach + push).min(hz - base);
     if s <= 0.0 {
         return 0.0;
     }
-    // sqrt softened at the edge (slope at most 4; see clouds_common.slang).
-    let dome = CU_ASPECT * (((s + 25.0) * CU_S0_M).sqrt() - (25.0 * CU_S0_M).sqrt());
-    let cap = thick * (CU_TOP_MIN + (CU_TOP_MAX - CU_TOP_MIN) * smoothstep(0.0, CU_TOP_GROW_M, s0));
-    let top0 = dome * cap / (dome.powi(4) + cap.powi(4)).sqrt().sqrt();
-    let wv = smoothstep(0.3, 0.9, hz / top0.max(1.0));
-    let bv = billow_coarse_m + CU_TOP_FINE * (billow_m - billow_coarse_m);
-    // Lift only inside the macro outline (s0 from coverage alone): a lift at the edge pinched off
-    // spiky islands beside the big clouds (gallery 1194).
-    let bv = if bv > 0.0 { bv * smoothstep(0.0, CU_TOP_LIFT_IN_M, s0) } else { bv };
-    let top = (top0 + CU_TOP_BILLOW * wv * bv.max(-0.4 * top0)).min(thick);
-    // As in clouds_common.slang, only lift inside the weather layer.
-    let lift = smoothstep(-510.0, 650.0, -billow_coarse_m - 2.6 * (billow_m - billow_coarse_m));
-    let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0) + 460.0_f64.min(0.42 * top0) * lift;
-    let m = (top - hz).min(hz - base);
-    let edge = smoothstep(0.0, (1.5 * fp).max(8.0), m);
-    if edge <= 0.0 {
-        return 0.0;
-    }
+    // The skin also frays where the small puffs draw back.
+    let dry = 1.0 - smoothstep(-150.0, 500.0, s0)
+        + 0.5 * (1.0 - smoothstep(0.0, 500.0, hz))
+        + 0.6 * (1.0 - smoothstep(-50.0, 0.0, puff_m - puff_coarse_m)) * smoothstep(100.0, 700.0, hz);
+    let edge = smoothstep(0.0, (1.5 * fp).max(25.0 + 110.0 * dry), s) * (0.06 + 0.94 * smoothstep(-200.0, 250.0, s0));
     let sig1 = 1.5 * CU_LWC1_KG_M3 / (RHO_WATER * r_liq);
-    sig1 * ((hz - base).max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
+    sig1 * ((hz - 0.5 * base).max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
 }
 
 /// Nominal thickness (m) of the ice sheet at the margin.
 pub const SHEET_T_M: f64 = 500.0;
 
+/// Largest optical depth of broken high cloud (ADR 0098): cirrus stays translucent.
+pub const CIRRUS_TAU: f64 = 0.35;
+
 /// A tapered ice lens inside the lowest 2 km of the high layer. Both
 /// smooth ramps together remove one ramp width from the path integral.
-pub fn sheet_sigma(e: f64, lift_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64) -> f64 {
+#[allow(clippy::too_many_arguments)]
+pub fn sheet_sigma(e: f64, lift_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64, thin: f64) -> f64 {
     let hh = 0.5 * (z1 - z0).min(2000.0);
     if hh <= 0.0 {
         return 0.0;
     }
-    let half = (0.84 * hh).min(0.5 * SHEET_T_M + 0.56 * hh * smoothstep(0.0, 0.8, e));
+    let deep = 0.5 * SHEET_T_M + 0.56 * hh * smoothstep(0.0, 0.8, e);
+    let half = (0.84 * hh).min(deep + (150.0 - deep) * thin);
     let center = z0 + hh + lift_m.clamp(half - hh, hh - half);
     let ramp = (1.5 * fp).max(100.0).min(half);
     let mask = smoothstep(-0.05, 0.05, e);
@@ -324,6 +332,13 @@ pub fn density_at(
         if tau <= 0.0 {
             continue;
         }
+        // ADR 0098: convection favours crests (the threshold drops with the terrain's height).
+        let ridge = if l == 0 {
+            crate::orography::RIDGE_GAIN * cumulus_weight(l, c.cover, col.land) * (1.0 - smoothstep(0.08, 0.32, c.ice_fraction)) * col.ridge_km
+        } else {
+            0.0
+        };
+        let noise_offset = c.noise_offset.map(|o| o - ridge);
         let d = (e * c.wind_u + n * c.wind_v) * dt_s;
         let x_cov = dir * R_COV - d;
         let mixed = if l < 2 && p.fine_shapes { smoothstep(0.08, 0.32, c.ice_fraction) } else { 0.0 };
@@ -336,7 +351,7 @@ pub fn density_at(
             let span = (c.top_m - c.base_m).min(2000.0);
             let z = ((h - c.base_m) / span).clamp(0.0, 1.0) - 0.5;
             let travel = shear * (3000.0 * z);
-            let drift = travel / (1.0 + 24.0 * z * z + travel.length_squared() / (3800.0 * 3800.0)).sqrt();
+            let drift = travel / (1.0 + 24.0 * z * z + travel.length_squared() / (7000.0 * 7000.0)).sqrt();
             if wcu > 0.0 {
                 let oct = noise.billow_octave(l, 0);
                 bend = noise.sample(oct.channel, oct.apply((pos - d).to_array()));
@@ -350,7 +365,7 @@ pub fn density_at(
         let mut strat = 0.0;
         let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
         if wcu < 1.0 && cold < 1.0 {
-            let cov = noise.coverage(l, (x_cov - shift).to_array(), c.cover_lod0 * prof, c.cover * prof, c.noise_offset, footprint_m);
+            let cov = noise.coverage(l, (x_cov - shift).to_array(), c.cover_lod0 * prof, c.cover * prof, noise_offset, footprint_m);
             if cov > 0.0 {
                 strat = sigma_l * cov * noise.erosion(l, (pos - d - shift).to_array(), footprint_m);
             }
@@ -359,7 +374,7 @@ pub fn density_at(
             let shear = deck_shear(col, l, e, n);
             let adv = d + shear * if l == 0 { 0.0 } else { 90.0 * (hn - 0.5) };
             let slip = shear * (0.25 * dt_s);
-            let ex = noise.coverage_excess(l, (dir * R_COV - adv).to_array(), c.cover, c.noise_offset);
+            let ex = noise.coverage_excess(l, (dir * R_COV - adv).to_array(), c.cover, noise_offset);
             let b = noise.erosion(l, (pos - adv + slip).to_array(), footprint_m) - 1.0;
             let mask = smoothstep(-0.12, 0.12, ex + 0.6 * b);
             let (billow, coarse) = noise.billow_split(l, (pos - adv - slip).to_array(), footprint_m);
@@ -374,20 +389,36 @@ pub fn density_at(
         }
         let mut cu = 0.0;
         if wcu > 0.0 {
-            let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, c.noise_offset);
+            // Towers lean downshear as they rise (ADR 0098).
+            let shift = if l < 2 { shift + deck_shear(col, l, e, n) * (CU_LEAN_S * (h - c.base_m)) } else { shift };
             if l == 2 {
-                cu = sheet_sigma(ex, 400.0 * bend, h, c.base_m, c.top_m, footprint_m, tau);
+                let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
+                // Broken high cloud is thin cirrus (ADR 0098); near-overcast sheets keep the path.
+                let thin = 1.0 - smoothstep(0.5, 0.9, c.cover);
+                let path = tau + (CIRRUS_TAU * (1.0 - (-tau / CIRRUS_TAU).exp()) - tau) * thin;
+                cu = path * (1.0 + (smoothstep(-0.08, 0.55, ex) - 1.0) * thin)
+                    * sheet_sigma(ex, 400.0 * bend, h, c.base_m, c.top_m, footprint_m, 1.0, thin);
                 if cu > 0.0 {
                     // Shear advects successive heights across a common pattern.
                     let center = c.base_m + 0.5 * (c.top_m - c.base_m).min(2000.0);
                     let air = pos - d - shift - dir * (h - center);
                     let streak = noise.erosion(l, air.to_array(), footprint_m) - 1.0;
-                    cu *= (1.0 + 5.0 * streak).clamp(0.03, 1.97);
+                    let fibre = (0.42 + 2.6 * streak).clamp(0.0, 1.0);
+                    let sheet = (1.0 + 5.0 * streak).clamp(0.03, 1.97);
+                    cu *= sheet + (3.4 * fibre * fibre - sheet) * thin;
                 }
-            } else if ex > -0.25 {
-                // Below the largest billow push (652 m = 0.222 in e).
-                let (b, bc) = noise.billow_split(l, (pos - d - shift).to_array(), footprint_m);
-                cu = cumulus_sigma(ex, b, bc, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq);
+            } else {
+                let (ex, body) = noise.cumulus_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
+                // Below the largest puff push (0.156 in e).
+                if ex > -0.16 {
+                    let dome = CU_S0_SMALL_M + (CU_S0_M - CU_S0_SMALL_M) * smoothstep(0.0, CU_BODY, body);
+                    let (s0, hz) = (ex / CU_GRAD, h - c.base_m);
+                    let reach = cumulus_reach(s0, hz, c.top_m - c.base_m, dome);
+                    if reach > -crate::noise::PUFF_MAX_M {
+                        let (b, bc) = noise.puff(l, (pos - d - shift).to_array(), footprint_m);
+                        cu = cumulus_sigma(s0, reach, b, bc, hz, footprint_m, r_liq);
+                    }
+                }
             }
         }
         let v_s = strat * (1.0 - wcu);
@@ -429,15 +460,17 @@ pub fn column_cover(
 
 #[cfg(test)]
 mod tests {
-    use super::cumulus_sigma;
+    use super::{CU_S0_M, cumulus_reach, cumulus_sigma};
 
     #[test]
-    fn valleys_between_billow_lobes_lift_the_cloud_base() {
-        let sigma = |billow, height| cumulus_sigma(0.55, billow, billow, height, 2000.0, 2.0, 1e-5);
-        assert_eq!(sigma(350.0, -1.0), 0.0);
-        assert!(sigma(350.0, 70.0) > 0.0);
-        assert_eq!(sigma(-350.0, 70.0), 0.0);
-        assert!(sigma(-350.0, 440.0) > 0.0);
-        assert_eq!(sigma(350.0, 2001.0), 0.0);
+    fn puffs_move_the_cumulus_surface_along_its_normal() {
+        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(s0, cumulus_reach(s0, hz, 2600.0, CU_S0_M), puff, puff, hz, 2.0, 1e-5);
+        assert_eq!(sigma(800.0, 200.0, -1.0), 0.0); // flat base
+        assert!(sigma(800.0, 0.0, 700.0) > 0.0 && sigma(800.0, 0.0, 1100.0) == 0.0); // dome top at 980 m
+        assert!(sigma(800.0, 300.0, 1100.0) > 0.0 && sigma(800.0, -300.0, 800.0) == 0.0); // turret, crease
+        assert!(cumulus_reach(-600.0, 1500.0, 2600.0, CU_S0_M) <= -600.0 && cumulus_reach(50.0, 1500.0, 2600.0, CU_S0_M) < -400.0); // no slab at the cap
+        assert!(sigma(100.0, 300.0, 500.0) > 0.0 && sigma(100.0, 0.0, 500.0) == 0.0); // side bulge
+        assert_eq!(sigma(-130.0, 460.0, 150.0), 0.0); // no fragments outside the outline
+        assert_eq!(sigma(5000.0, 0.0, 2600.0), 0.0); // the cap holds below the layer top
     }
 }
