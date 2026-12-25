@@ -88,6 +88,7 @@ GPU resources (registered with `render-core`, readable by any pass after `atmosp
 | `atmosphere.sky_view_lut` | 192 x 108 x 2 layers `Rgba16Float` (array). Layer 0: Rayleigh single scattering, multiple scattering and sunlit ground; layer 1: aerosol single scattering without its phase function, applied per pixel from `atmosphere.mie_phase_lut` (exact: sunlight's scattering angle is constant along a view ray). Both times solar irradiance and `pre_exposure` (keeps twilight out of f16 subnormals) | (relative azimuth from the sun 0 to 180 deg with cos az = 1 - 2u^2; view zenith non-linear, horizon at v = 0.5), Hillaire 2020 | every frame |
 | `atmosphere.ap_inscatter` | 32 x 32 x 64 `Rgba16Float` (3D), read through `ap_froxel` | froxels: x, y = screen uv (texel centres at (i + 0.5) / 32), slice k at 128 km ((k + 1) / 32)^2; rgb = in-scattered radiance from the camera to the slice x solar irradiance x `pre_exposure`. Slices 0 to 31: all but the sun's aerosol single scattering; 32 to 63: that part without its phase, which `ap_froxel` applies per pixel | every frame |
 | `atmosphere.ap_transmittance` | 32 x 32 x 32 `Rgba16Float` (3D) | same froxels; rgb = transmittance from the camera, per channel (true extinction) | every frame |
+| `atmosphere.air_deficit` (ADR 0305, Proposed) | 160 x 90 x 40 `Rgba16Float` (3D), read through `air_deficit_scaled`; `aerial_inscatter_scaled` already subtracts it | sunlight missing from the in-scatter because clouds or mountains shade the air, up to slice k of the froxel distances (20 slices, 50 km), same unit and same two blocks as `ap_inscatter`. Valid only while `SkyFrame.cam.w` > 0 | frames with a cloud map, or with the sun under 40 deg; else not written and not read |
 | `atmosphere.sky_sh9` | storage buffer, 9 x `vec4<f32>` (w = 0), 144 bytes | SH9 of the sky radiance as the composite draws it (aerosol phase applied, ground below the horizon), W m^-2 sr^-1 without `pre_exposure`, camera-relative world frame. Real basis in lighting-gi's order and constants (Y00, Y1-1, Y10, Y11, Y2-2, Y2-1, Y20, Y21, Y22); irradiance = sum of band factor x c_lm x Y_lm(n), band factors pi, 2 pi / 3, pi / 4 (`sh9::irradiance` on the CPU) | every frame |
 | `atmosphere.params`, `atmosphere.frame` | uniform buffers (`AtmosphereGpu`, `SkyFrame`) | what the shader functions below read | every frame |
 
@@ -255,3 +256,15 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-25, ADR 0305 (Proposed), shaded air
+
+The haze was lit as if no cloud and no mountain stood in the way. Pass
+`atmosphere.air_shadow` now collects the sunlight that is missing and the
+haze loses it. Clouds: `clouds.sun_transmittance` with the placement used on
+the ground. Mountains: a shadow-top map swept on the CPU (`TerrainShade`).
+How strong shafts are, computed: [air-rays.md](../../docs/research/air/air-rays.md).
+A shadow 1 km wide and 10 km away darkens the sky by 1% side on, by over
+20% at 8 degrees from a low sun, and more haze does not make it plainer.
+Only light scattered once is removed: under a closed deck the rest is still
+as blue as under a clear sky. Switch: `STW_AIR_SHADOW=0`.
