@@ -33,8 +33,12 @@ pub struct Frame {
 
 type Baked = Arc<Field>;
 
+/// Water level (ellipsoidal m) of the lake whose padded mask holds (lat, lon) degrees.
+pub type LakeLevelFn = stw_trees_broadleaf::shore::LakeLevelFn;
+
 pub struct Alpine {
     terrain: Arc<Terrain>,
+    lakes: Option<LakeLevelFn>,
     texture: wgpu::Texture,
     /// Anchor in the texture, and whether it holds alpine ground.
     held: Option<((i32, i32), bool)>,
@@ -50,19 +54,19 @@ fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
 }
 
 /// The shared landform field over this terrain and its July albedo.
-pub fn field(t: &Terrain, a: (i32, i32)) -> Baked {
+pub fn field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
-    Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, a)
+    Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a)
 }
 
 impl Alpine {
     /// The field and today's snow threshold for the plant layers.
     pub fn ground_fn(&self) -> stw_grass::AlpineFn {
-        let (t, day) = (self.terrain.clone(), self.day.clone());
-        Arc::new(move |lat, lon| (field(&t, alpine::anchor(lat, lon)), alpine::snow_threshold(day.load(Ordering::Relaxed) as f64)))
+        let (t, lakes, day) = (self.terrain.clone(), self.lakes.clone(), self.day.clone());
+        Arc::new(move |lat, lon| (field(&t, lakes.as_ref(), alpine::anchor(lat, lon)), alpine::snow_threshold(day.load(Ordering::Relaxed) as f64)))
     }
 
-    pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>) -> Self {
+    pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> Self {
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("app.alpine_field"),
             size: wgpu::Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 2 },
@@ -74,7 +78,7 @@ impl Alpine {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        Self { terrain, texture, held: None, work: None, day: Default::default() }
+        Self { terrain, lakes, texture, held: None, work: None, day: Default::default() }
     }
 
     pub fn view(&self) -> wgpu::TextureView {
@@ -106,15 +110,15 @@ impl Alpine {
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam);
         let want = alpine::anchor(lat.to_degrees(), lon.to_degrees());
         if self.held.is_none() {
-            let b = field(&self.terrain, want);
+            let b = field(&self.terrain, self.lakes.as_ref(), want);
             self.upload(gpu, b);
         } else if self.work.as_ref().is_some_and(|w| w.is_finished()) {
             if let Ok(b) = self.work.take().unwrap().join() {
                 self.upload(gpu, b);
             }
         } else if self.work.is_none() && self.held.is_some_and(|h| h.0 != want) {
-            let t = self.terrain.clone();
-            self.work = Some(std::thread::spawn(move || field(&t, want)));
+            let (t, lakes) = (self.terrain.clone(), self.lakes.clone());
+            self.work = Some(std::thread::spawn(move || field(&t, lakes.as_ref(), want)));
         }
         let Some((a, true)) = self.held else { return Frame::default() };
         let (la, lo) = alpine::anchor_deg(a);
@@ -157,7 +161,7 @@ const WILLOW_RADIUS_M: f64 = 420.0;
 
 /// Tree islands added to the near conifers (`ExtraTrees::place`): the same archetypes, always
 /// drawn, because the stand's far layer does not know them.
-pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<(stw_water_lakes::Lakes, u32)>) {
+pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) {
     use stw_trees_conifer_stand::near::{CONIFERS, VARIANTS};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
@@ -169,12 +173,13 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
         let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, alpine::wood_share);
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| [0.0, 0.3].iter().any(|d| l.water_at(la, lo, *m, h - d).is_some()));
+        // the lake and ground within a root's depth of its level; farther below lies the slope under the outlet
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-0.6..0.7).contains(&(h - s)));
         all.retain(|t| {
             let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(t.base);
             !wet(la.to_degrees(), lo.to_degrees(), h)
         });
-        let ground = field(&terrain, alpine::anchor(lat, lon));
+        let ground = field(&terrain, lakes.as_ref(), alpine::anchor(lat, lon));
         let mix = |la: f64, lo: f64, h: f64, nu: f32| {
             ground.mix(la, lo, stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), h).to_array(), nu, 2.0)
         };

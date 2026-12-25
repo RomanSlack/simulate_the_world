@@ -105,7 +105,7 @@ fn grid_deg_m(lat: f64) -> (f64, f64) {
 /// `None` where nothing within the grid reaches the alpine zone. `height(lat, lon)` in degrees
 /// returns ellipsoidal metres; `plants(lat, lon)` the plant cover the 30 m July albedo
 /// shows ([`plant_share`]).
-pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) -> Option<Vec<u8>> {
+pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), water: &(dyn Fn(f64, f64) -> Option<f64> + Sync), a: (i32, i32), n: usize) -> Option<Vec<u8>> {
     let (lat0, lon0) = anchor_deg(a);
     let (north, east) = grid_deg_m(lat0);
     let at = |x: f64, y: f64| (lat0 + y / north, lon0 + x / east);
@@ -188,8 +188,13 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             let wet = (1.0 - smooth(5.0, 17.0, slope)) * smooth(0.8, -1.2, t40);
             let f = grad(&h120, x, y, 8);
             let fl = f.0.hypot(f.1).max(1e-4);
-            let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * (1.0 - smooth(24.0, 34.0, deg(f))) * source(x, y);
-            let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]).max(scoured);
+            // floors, and the scree that cliffs drop on them; other steep ground keeps its forest
+            let open = (1.0 - smooth(24.0, 34.0, deg(f))).max((2.0 * above).min(1.0));
+            let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * open * source(x, y);
+            // lake beds and the wave-washed rim keep their stones
+            let (la, lo) = at((x as f64 + 0.5 - half) * STEP_M, (y as f64 + 0.5 - half) * STEP_M);
+            let dry = water(la, lo).map_or(1.0, |w| smooth(0.0, 0.5, h[k] - w as f32));
+            let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]).max(scoured) * dry;
             [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, sward[k]]
                 .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
         })
@@ -300,13 +305,13 @@ fn blocks(ecef: [f64; 3], bend: f32) -> f32 {
 
 impl Field {
     /// The field of an anchor, baked once per process and shared (the last four are kept).
-    pub fn shared(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32)) -> Arc<Field> {
+    pub fn shared(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), water: &(dyn Fn(f64, f64) -> Option<f64> + Sync), a: (i32, i32)) -> Arc<Field> {
         static KEPT: Mutex<Vec<Arc<Field>>> = Mutex::new(Vec::new());
         let mut kept = KEPT.lock().unwrap();
         if let Some(f) = kept.iter().find(|f| f.anchor == a) {
             return f.clone();
         }
-        let f = Arc::new(Field { anchor: a, data: bake(height, plants, a, N), n: N });
+        let f = Arc::new(Field { anchor: a, data: bake(height, plants, water, a, N), n: N });
         if kept.len() == 4 {
             kept.remove(0);
         }
@@ -542,7 +547,7 @@ mod tests {
 
     #[test]
     fn low_ground_has_no_field() {
-        assert!(bake(&|_, _| 1_300.0, &|_, _| 1.0, anchor(40.7, -111.86), 64).is_none());
+        assert!(bake(&|_, _| 1_300.0, &|_, _| 1.0, &|_, _| None, anchor(40.7, -111.86), 64).is_none());
     }
 
     #[test]
@@ -551,15 +556,17 @@ mod tests {
         let a = anchor(40.6, -111.7);
         let (lat0, _) = anchor_deg(a);
         let basin = |peak: f32| move |lat: f64, _: f64| if (lat - lat0) * M_PER_DEG > 1_000.0 { peak } else { 2_690.0 };
-        let zone = |peak: f32| {
+        let zone = |peak: f32, water: Option<f64>| {
             let n = 640;
-            let b = bake(&basin(peak), &|_, _| 1.0, a, n)?;
+            let b = bake(&basin(peak), &|_, _| 1.0, &|_, _| water, a, n)?;
             let layer: usize = (0..MIPS).map(|m| 4 * (n >> m) * (n >> m)).sum();
             Some(b[layer + (n / 2 * n + n / 2) * 4])
         };
-        assert!(zone(3_130.0).unwrap() > 250);
-        assert!(zone(2_800.0).unwrap() < 5);
-        assert!(zone(2_751.0).is_none());
+        assert!(zone(3_130.0, None).unwrap() > 250);
+        assert_eq!(zone(3_130.0, Some(2_690.5)), Some(0), "a lake bed");
+        assert!(zone(3_130.0, Some(2_689.0)).unwrap() > 250);
+        assert!(zone(2_800.0, None).unwrap() < 5);
+        assert!(zone(2_751.0, None).is_none());
     }
 
     #[test]
@@ -571,7 +578,7 @@ mod tests {
             (3_000.0 + if y < 0.0 { 0.0 } else if y < 80.0 { 0.577 * y } else { 46.2 + 1.73 * (y - 80.0).min(46.0) }) as f32
         };
         let n = 128;
-        let b = bake(&f, &|_, _| 1.0, anchor(40.575, -111.625), n).unwrap();
+        let b = bake(&f, &|_, _| 1.0, &|_, _| None, anchor(40.575, -111.625), n).unwrap();
         let at = |y: f64, c: usize| b[(((y / STEP_M) as usize + n / 2) * n + n / 2) * 4 + c];
         assert!(at(102.0, 0) > 170, "wall rock {}", at(102.0, 0));
         assert!(at(48.0, 1) > 150, "apron talus {}", at(48.0, 1));

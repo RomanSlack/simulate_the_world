@@ -132,6 +132,8 @@ float alp_cut(float3 plane, float3 ns) { return smoothstep(0.16, 0.42, length(cr
 // Adds to the normal offset g; returns the albedo factor.
 float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, float fine_bend, float steep, inout float3 g)
 {
+    // each joint opens and closes along its length: drawn end to end, the sets make tartan
+    float2 along = float2(bend, 1.6 * fine_bend + 0.5 * bend);
     float tone = 0.0, dark = 0.0;
     [unroll] for (int k = 0; k < 3; ++k)
     {
@@ -153,8 +155,10 @@ float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, flo
                 g += A.plane[k].xyz / m * ((alp_unit(h) * 2.0 - 1.0) * amp) + alp_dir(alp_hash(int3(int(h & 0xffffu), 1, 2), 62u)) * (0.35 * amp);
                 tone += (alp_unit(h ^ 0x5bd1u) - 0.5) * 0.22 * keep;
                 float open = 0.05 + 0.10 * alp_unit(h * 31u);
+                float turn = 6.2832 * alp_unit(h * 131u);
+                float runs = smoothstep(-0.15, 0.35, dot(along, float2(cos(turn), sin(turn))));
                 float d = min(t, 1.0 - t), aa = 0.7 * fp / size;
-                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.70, 1.0, steep));
+                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.70, 1.0, steep) * runs);
             }
         }
     }
@@ -261,8 +265,9 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     if (slab > 0.0)
     {
         float body = 1.0 + 0.10 * n13.w + 0.12 * n11.w + 0.10 * n9.w + 0.07 * n7.w + 0.08 * n5.w + 0.12 * n3.w;
-        float iron = smoothstep(0.25, 0.75, n11.w - 0.4 * n13.w + 0.35 * n9.w);
-        rho_s = lerp(float3(0.400, 0.322, 0.278), float3(0.330, 0.200, 0.132), 0.55 * iron) * body;
+        // iron skins the polish in patches of metres, rust red beside bare pink quartzite
+        float iron = smoothstep(0.0, 0.45, n11.w - 0.4 * n13.w + 0.35 * n9.w);
+        rho_s = lerp(float3(0.390, 0.312, 0.268), float3(0.335, 0.182, 0.112), 0.75 * iron) * body;
         // joints: three plane sets, bent a little by the 8 m and 2 m noise
         float crack = 0.0, plate = 0.0;
         [unroll] for (int k = 0; k < 3; ++k)
