@@ -108,7 +108,7 @@ fn phi_inv(p: f32) -> f32 {
 /// Whether the ground may come within `reach` (m) of the camera although the ground straight
 /// below is farther: beside a steep face, where `shrubs.surface` still leaves its near crowns
 /// to this pass. Sixteen samples and a margin; a false yes only costs a placement.
-fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
+pub(crate) fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
     let (lat, lon, _) = ecef_to_geodetic(camera);
     (0..16).any(|k| {
         let (r, a) = (reach * if k < 8 { 0.5 } else { 1.0 }, k as f64 * std::f64::consts::FRAC_PI_4);
@@ -121,24 +121,24 @@ fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
 /// Terrain positions at the nodes of the cube-sphere's level-22 grid (about 2 m) around a point.
 /// The nodes belong to the planet, not to the call, so two placements agree bit for bit where
 /// they overlap and a crown never flips because the camera moved.
-struct Raster {
+pub(crate) struct Raster {
     face: u8,
     i0: i64,
     j0: i64,
     ni: i64,
     nj: i64,
-    pos: Vec<DVec3>,
+    pub(crate) pos: Vec<DVec3>,
 }
 
 const RASTER_LEVEL: u8 = 22;
 
-fn up_of(p: DVec3) -> DVec3 {
+pub(crate) fn up_of(p: DVec3) -> DVec3 {
     let (lat, lon, _) = ecef_to_geodetic(p);
     normal_from_geodetic(lat, lon)
 }
 
 impl Raster {
-    fn build(height: &HeightFn, c: DVec3, half: f64) -> Self {
+    pub(crate) fn build(height: &HeightFn, c: DVec3, half: f64) -> Self {
         let (key, _) = normal_to_key(up_of(c), RASTER_LEVEL);
         let (ci, cj) = (key.i as i64, key.j as i64);
         let last = 1i64 << RASTER_LEVEL;
@@ -162,7 +162,7 @@ impl Raster {
     }
 
     /// Terrain point and normal under `q` (ECEF); None outside or on another cube face.
-    fn at(&self, q: DVec3) -> Option<(DVec3, DVec3)> {
+    pub(crate) fn at(&self, q: DVec3) -> Option<(DVec3, DVec3)> {
         let (key, f) = normal_to_key(up_of(q), RASTER_LEVEL);
         let (i, j) = (key.i as i64 - self.i0, key.j as i64 - self.j0);
         if key.face != self.face || i < 1 || j < 1 || i + 2 >= self.ni || j + 2 >= self.nj {
@@ -256,6 +256,9 @@ impl NearPlacement {
                 return None;
             }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
+            if cr.sage {
+                return None; // grown plants, src/steppe.rs (ADR 0126)
+            }
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
             Some((
