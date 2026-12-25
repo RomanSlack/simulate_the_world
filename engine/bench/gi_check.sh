@@ -5,7 +5,9 @@ export CARGO_BUILD_JOBS=4
 cargo build --release -p stw-app 2>&1 | grep -E "^error|Finished|panicked" -A9 | tail -30
 [ "${PIPESTATUS[0]}" = 0 ] || exit 1
 ( for c in stw-lighting-gi stw-grass stw-trees-broadleaf; do
-    STW_SKIP_GPU=1 cargo test --release -p $c 2>&1 | grep -E "^test result|FAILED|panicked|^error" -A5
+    cargo test --release -p $c --no-run > /dev/null 2>&1
+    # lighting-gi's older GPU tests ignore STW_SKIP_GPU, so hold the shared lock.
+    STW_SKIP_GPU=1 tools/gpu-lock --shared cargo test --release -p $c 2>&1 | grep -E "^test result|FAILED|panicked|^error" -A5
     cargo clippy --release -p $c --all-targets -- -D warnings 2>&1 | grep -E "^error|Finished" -A9 | head -40
   done
   tools/gpu-lock --shared cargo test --release -p stw-lighting-gi --test local_gpu -- --nocapture 2>&1 | grep -E "gully|ball|test |panicked|error" ) > out/test.txt 2>&1 &

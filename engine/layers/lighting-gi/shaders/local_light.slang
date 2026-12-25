@@ -54,6 +54,23 @@ float3 position(int2 px, float depth)
     return p.xyz / p.w;
 }
 
+// Normal of the surface at the pixel, from the nearer neighbour on each axis.
+float3 leaf_normal(int2 px, float3 p, float depth)
+{
+    float3 e[2];
+    [unroll] for (int a = 0; a < 2; ++a)
+    {
+        int2 o = a == 0 ? int2(1, 0) : int2(0, 1);
+        float z0 = vis_depth.Load(int3(max(px - o, int2(0, 0)), 0));
+        float z1 = vis_depth.Load(int3(min(px + o, int2(lu.size.xy) - 1), 0));
+        bool fwd = abs(z1 - depth) < abs(z0 - depth);
+        e[a] = position(fwd ? px + o : px - o, max(fwd ? z1 : z0, 1e-30)) - p;
+    }
+    float3 n = cross(e[0], e[1]);
+    float len = length(n);
+    return len > 0.0 ? n / len : float3(0.0, 0.0, 0.0);
+}
+
 // Integral of cos(t - g) |sin t| from 0 to h (signed), the GTAO arc.
 float arc(float h, float g)
 {
@@ -105,6 +122,8 @@ float4 fs_gather(VsOut i) : SV_Target0
         if (dot(n, v) < 0.0)
             n = normalize(n - v * (dot(n, v) - 0.01));
     }
+    // A leaf is lit from both sides: the rest of the same leaf hides nothing.
+    float3 leaf = plant ? leaf_normal(px, p, depth) : float3(0.0, 0.0, 0.0);
     // Screen axes at the pixel, as directions.
     float3 dx = normalize(position(px + int2(1, 0), depth) - p);
     float3 dy = normalize(position(px + int2(0, 1), depth) - p);
@@ -146,9 +165,10 @@ float4 fs_gather(VsOut i) : SV_Target0
             {
                 float3 e = position(q, z) - p;
                 float len = length(e);
-                if (len < r_m * (0.75 + 0.5 * edge) && len > 1e-5)
+                float4 c = color.Load(int3(q, 0));
+                bool same = plant && c.a > 1.5 && abs(dot(leaf, e)) < lu.thick.y + 0.15 * len;
+                if (len < r_m * (0.75 + 0.5 * edge) && len > 1e-5 && !same)
                 {
-                    float4 c = color.Load(int3(q, 0));
                     float th = (c.a > 1.5 ? lu.thick.y : lu.thick.x) + lu.thick.z * d;
                     float3 b = e - v * th;
                     // Angles from the view direction, signed along the slice.
