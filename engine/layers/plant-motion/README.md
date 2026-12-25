@@ -25,7 +25,7 @@ How grass, stems, branches and leaves move in a given wind. It owns shader funct
 
 ## Outputs (contract)
 
-`shaders/sway.slang`: `tree_sway`, `stand_sway`, `leaf_flutter`, and `object_motion` for `vis.motion`. Offsets are zero at the root and in still air. Use the same call for the camera and the shadow, and call it with `prev = 1` for the last frame.
+`shaders/sway.slang`: `tree_sway`, `stand_sway`, `leaf_flutter`, `honami` (gust brightness of grass), and `object_motion` for `vis.motion`. Offsets are zero at the root and in still air. Use the same call for the camera and the shadow, and call it with `prev = 1` for the last frame.
 
 ## Budgets
 
@@ -35,7 +35,7 @@ Inside the plant passes. Costs in the log.
 
 | Metric | Scene | Target | Current |
 |---|---|---|---|
-| Shimmer against a supersampled reference | `wind/tools/clip.sh` meadow | lower with `vis.motion` than without | see log |
+| Shimmer against a supersampled reference | `wind/tools/clip.sh` meadow | lower with `vis.motion` than without | 9.30 with, 10.36 without (error 11.43, 12.64) |
 | Sway frequency of a 20 m stem | equation | 0.2 to 0.3 Hz | 0.21 to 0.27 |
 | Root displacement | equation | 0 | 0 |
 
@@ -43,6 +43,9 @@ Inside the plant passes. Costs in the log.
 
 - Stiffness and amplitudes are chosen by eye. Frequency uses height alone because the meshes do not publish stem diameter.
 - Shrub crowns do not write `vis.motion`.
+- Grass in wind is still softer than calm grass, with motion vectors too: thin translucent blades cross and one pixel holds one vector.
+- The far wisps ignore the terrain shelter that blades use.
 
 ## Log
 
+- 2026-12-24 (swarm/wind): first version, in grass, shrubs, broadleaf and conifers. Frame-to-frame change in the grove (fov 8, wind 5,-3): 1.24 to 4.86 grey levels; meadow 1.90 to 5.57, calm 0.63. Pixels that reverse in a frame rise too (meadow 0.15 to 2.02%), part of it real blade motion.
