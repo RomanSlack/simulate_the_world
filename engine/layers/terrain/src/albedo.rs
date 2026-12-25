@@ -23,10 +23,13 @@ use rustc_hash::FxHashMap;
 use stw_planet_shape::cube::normal_to_key;
 use stw_planet_shape::normal_from_geodetic;
 
-use crate::pages::{PageKey, PageStore, SIDE};
+use crate::pages::{PageKey, PageStore, SIDE, check_set, warn_once};
 
 /// u16 words per page (68 x 68 samples x rgba).
 const PAGE_U16: usize = (SIDE * SIDE * 4) as usize;
+const MAGIC: &[u8; 8] = b"STWAPG01";
+/// Directory entry (face, pi, pj) and samples of one page in a level file.
+const PAGE_BYTES: u64 = 12 + 2 * PAGE_U16 as u64;
 /// Diffuse albedo of water (ADR 0016: Payne 1972), for the share of a region without land.
 pub const WATER_ALBEDO: f32 = 0.06;
 
@@ -94,11 +97,9 @@ fn day_distance(a: u32, b: u32) -> u32 {
 }
 
 impl AlbedoStore {
-    /// The fall set: `$STW_DATA/derived/terrain/albedo/v6-fall`, else `v1`.
+    /// The set for the fall ([`Self::dir_for_day`] without the override), else v1's path.
     pub fn default_dir() -> PathBuf {
-        let root = Self::data_root();
-        let wide = root.join(SEASONS[0].0);
-        if wide.join("index.json").exists() { wide } else { root.join(SEASONS[1].0) }
+        Self::pick(SEASONS[0].1).map_or_else(|| Self::data_root().join("v1"), |(p, _, _)| p)
     }
 
     fn data_root() -> PathBuf {
@@ -106,20 +107,38 @@ impl AlbedoStore {
         data.join("derived/terrain/albedo")
     }
 
+    /// What is wrong with each set of [`SEASONS`] (`None`: whole), looked up once per process.
+    fn problems() -> &'static [Option<String>] {
+        static P: std::sync::OnceLock<Vec<Option<String>>> = std::sync::OnceLock::new();
+        P.get_or_init(|| SEASONS.iter().map(|(name, _)| check_set(&Self::data_root().join(name), MAGIC, PAGE_BYTES).err()).collect())
+    }
+
+    /// The whole set nearest `doy`; warns when the build would rather have had another.
+    fn pick(doy: u32) -> Option<(PathBuf, &'static str, u32)> {
+        let near = |i: &usize| day_distance(doy, SEASONS[*i].1);
+        let problems = Self::problems();
+        let best = (0..SEASONS.len()).min_by_key(near)?;
+        let got = (0..SEASONS.len()).filter(|&i| problems[i].is_none()).min_by_key(near);
+        if let Some(p) = &problems[best] {
+            let instead = got.map_or("no whole set, land is neutral grey".into(), |i| format!("the older {}", Self::data_root().join(SEASONS[i].0).display()));
+            warn_once(format!("land albedo {p}; using {instead}"));
+        }
+        got.map(|i| (Self::data_root().join(SEASONS[i].0), SEASONS[i].0, near(&i)))
+    }
+
     /// The set for world day of year `doy` (1..=366): the one whose window centre is nearest
-    /// among the sets present on disk (ties go to the earlier entry). Returns (directory, name,
+    /// among the whole sets on disk (ties go to the earlier entry). Returns (directory, name,
     /// days from the window centre); `None` if no set exists.
     /// `STW_ALBEDO_DIR` (an albedo set directory, e.g. terrain-0033's v5-june) overrides the
     /// choice for A/B runs.
     pub fn dir_for_day(doy: u32) -> Option<(PathBuf, &'static str, u32)> {
         if let Some(p) = std::env::var_os("STW_ALBEDO_DIR").map(PathBuf::from) {
-            return Some((p, "STW_ALBEDO_DIR", 0));
+            match check_set(&p, MAGIC, PAGE_BYTES) {
+                Ok(()) => return Some((p, "STW_ALBEDO_DIR", 0)),
+                Err(e) => warn_once(format!("STW_ALBEDO_DIR ignored: {e}")),
+            }
         }
-        SEASONS
-            .iter()
-            .filter(|(name, _)| Self::data_root().join(name).join("index.json").exists())
-            .min_by_key(|(_, c)| day_distance(doy, *c))
-            .map(|&(name, c)| (Self::data_root().join(name), name, day_distance(doy, c)))
+        Self::pick(doy)
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {
@@ -276,7 +295,7 @@ fn read_level(path: &Path) -> Result<AlbedoLevel, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     // SAFETY: a private read-only map of a page file the albedo builder never edits in place.
     let bytes = unsafe { Mmap::map(&file) }.map_err(|e| format!("{}: {e}", path.display()))?;
-    if bytes.len() < 20 || &bytes[..8] != b"STWAPG01" {
+    if bytes.len() < 20 || &bytes[..8] != MAGIC {
         return Err(format!("{}: bad magic", path.display()));
     }
     let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
