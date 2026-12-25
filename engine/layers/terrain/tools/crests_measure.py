@@ -123,7 +123,7 @@ if __name__ == "__main__":
         # Outside the lidar the page is a 30 m radar surface: half the power left at 80 m (band-30-10).
         # The same crests through that blur: how much flatter does the coarse curvature come out?
         a, b, s = [], [], []
-        for x, y, e, n, h in windows(sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), count=60, seed=9):
+        for x, y, e, n, h in windows(sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), count=16, seed=9):
             f = fields(coarse(h))
             q = fields(coarse(ndimage.gaussian_filter(h, 10.6)))
             m = (f["k"] * L > .4) & (f["d"] < 1)
