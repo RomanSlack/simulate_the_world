@@ -310,6 +310,7 @@ fn taau_history_follows_the_exposure() {
     let run = |ratio: f32, clip: f32| -> f32 {
         let mut g = FrameGraph::new(&gpu, 8);
         vis::create_resources(&mut g, &gpu, N, N); // vis.depth stays 0: sky
+        stw_render_core::taau::import_motion(&mut g, &gpu, N, N);
         g.import_texture(
             COLOR,
             gpu.device.create_texture(&wgpu::TextureDescriptor {
