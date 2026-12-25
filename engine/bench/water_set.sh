@@ -11,7 +11,7 @@ one() { # name, flags...
   local n=$1; shift; mkdir -p "$OUT/raw/$n"
   tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-160}" --size "${SIZE:-1600x900}" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
     || { echo "FAIL $n: $(tail -2 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
-  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
+  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && echo "ok $n"
 }
 J=2012-06-25T17:00
 pose() {

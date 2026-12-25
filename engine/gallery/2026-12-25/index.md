@@ -84,3 +84,6 @@
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `water-snow-10-jordan-mirror.jpg`: live engine, L40S, June 25 17 UTC, pose jordan of bench/water_set.sh. Before: the scene copy the river mirrors was taken before the cut bank was drawn, and the depth stepped between river segments. After: bank and trees are mirrored. The bank itself is lane wetland's.
+- `water-snow-01-blanche-reflection.jpg`: live engine, L40S, Lake Blanche from the shore. After: the lake mirrors the peaks and slopes round it instead of sky alone.
+- `water-snow-02-blanche-shallows.jpg`: live engine, L40S, June 25, Lake Blanche from the bank. After: the stones of the bed show through clear shallows, and the far shore is mirrored.
+- `water-snow-03-creek-foam.jpg`: live engine, L40S, a small creek. After: foam breaks up into flecks instead of chrome-like swirls. An early step: the light on the water changed later that night (08 and 09).
