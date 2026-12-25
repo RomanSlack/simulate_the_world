@@ -11,6 +11,8 @@
 //! thread when the camera enters another `ANCHOR_LEVEL` cell.
 
 mod canopy;
+#[cfg(test)]
+mod contracts;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -402,6 +404,37 @@ type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>);
 pub struct TreeStats {
     pub placed: usize,
     pub drawn: [usize; LODS],
+}
+
+/// Share of the extra trees drawn at this distance: 0 at the outer handover distance, 1 at the inner.
+fn handover(distance: f64, fade_m: [f64; 2]) -> f64 {
+    let t = ((distance - fade_m[0]) / (fade_m[1] - fade_m[0])).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Draw level that holds the `want` leaves the shader keeps of `full`, with a margin for
+/// rounding. `n`: leaves of the archetype.
+fn leaf_level(n: f32, full: f32, want: f32) -> usize {
+    let k = (1.02 * want).max(25.0).min(full + 1.0);
+    ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
+}
+
+/// Leaves in a draw of that level.
+fn leaf_draw(n: u32, level: usize) -> u32 {
+    ((n >> level) + 1).min(n)
+}
+
+/// The 16 nearest stems (score, position and radius).
+fn contacts(mut roots: Vec<(f32, glam::Vec4)>) -> [[f32; 4]; 16] {
+    roots.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut near = [[0.0; 4]; 16];
+    // Fade against the first omitted stem so selection changes do not pop.
+    let limit = roots.get(near.len()).map_or(64.0, |r| r.0.min(64.0));
+    for (out, (d, mut root)) in near.iter_mut().zip(roots) {
+        root.w *= ((limit - d) / (0.2 * limit).max(0.1)).clamp(0.0, 1.0);
+        *out = root.to_array();
+    }
+    near
 }
 
 /// Twin of `dead_stem` in shaders/aspen.slang: these stems get no leaves.
@@ -876,8 +909,7 @@ impl TreesBroadleaf {
             let rel = DVec3::from_array(pos) - cam;
             if fade_u >= 0.0 {
                 // The canopy envelope fades by distance even over short trees.
-                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
-                if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
+                if fade_u as f64 >= handover(rel.length(), st.fade_m) {
                     continue;
                 }
             }
@@ -920,11 +952,7 @@ impl TreesBroadleaf {
             if (arch as usize) < own && !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale)) {
                 let n = st.leaves[arch as usize].1 as f32;
                 let full = n * scale.min(1.0).powi(2);
-                // The shader's count, with a margin for rounding.
-                let level = |want: f32| {
-                    let k = (1.02 * want).max(25.0).min(full + 1.0);
-                    ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
-                };
+                let level = |want: f32| leaf_level(n, full, want);
                 let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
                     // An aspen counts leaves by its crown's pixels, as in leaves.slang.
@@ -993,7 +1021,7 @@ impl TreesBroadleaf {
             }
             let (arch, casts, level) = (b / (2 * LEAF_LEVELS), b / LEAF_LEVELS % 2 == 1, b % LEAF_LEVELS);
             let (first, n) = st.leaves[arch];
-            let range = Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 };
+            let range = Range { first: 0, count: 6 * leaf_draw(n, level), base_vertex: 4 * first as i32 };
             let none = Range::default();
             let (range, caster) = if casts { (none, range) } else { (range, none) };
             let instances = all.len() as u32..(all.len() + list.len()) as u32;
@@ -1001,14 +1029,7 @@ impl TreesBroadleaf {
             let kind = if casts || level > 0 { Kind::Leaves } else { Kind::NearLeaves };
             st.draws.push(Draw { kind, range, caster, instances });
         }
-        roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
-        // Fade against the first omitted stem so selection changes do not pop.
-        let limit = roots.get(st.roots.len()).map_or(64.0, |r| r.0.min(64.0));
-        st.roots.fill([0.0; 4]);
-        for (out, (d, mut root)) in st.roots.iter_mut().zip(roots) {
-            root.w *= ((limit - d) / (0.2 * limit).max(0.1)).clamp(0.0, 1.0);
-            *out = root.to_array();
-        }
+        st.roots = contacts(roots);
         for index in 0..st.canopy.len() {
             let patch = &st.canopy[index];
             let pos = patch.center - f.camera_ecef;

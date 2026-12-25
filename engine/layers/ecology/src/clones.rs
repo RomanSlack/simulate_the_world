@@ -119,6 +119,45 @@ mod tests {
         assert!(gpu == cpu, "clones.slang and clones.rs disagree");
     }
 
+    /// The search looks at 3 x 3 cells. A clone that reaches farther would be cut along a straight
+    /// lattice line, so a wider search must find the same clone.
+    #[test]
+    fn no_clone_is_cut_by_the_search_window() {
+        let (mut wrong, mut n) = (0, 0);
+        for y in 0..500u32 {
+            for x in 0..500u32 {
+                let (i, j) = (1_000_000_000 + x * 3301, 2_000_000_000 + y * 3307);
+                let (px, py) = (i >> 4, j >> 4);
+                let warp = |s: u32| (((noise(4, px, py, 9, s) - 512) * 5) >> 3) + ((noise(4, px, py, 7, s + 1) - 512) >> 2);
+                let (wx, wy) = ((px as i32 + warp(1)) as i64, (py as i32 + warp(3)) as i64);
+                let wide = (-3..=3)
+                    .flat_map(|dj| (-3..=3).map(move |di| ((wx >> 11) + di, (wy >> 11) + dj)))
+                    .map(|(a, b)| {
+                        let h = hash(4, a as u32, b as u32, 0);
+                        let (dx, dy) = ((a << 11) + (h[0] & 2047) as i64 - wx, (b << 11) + (h[0] >> 11 & 2047) as i64 - wy);
+                        (dx * dx + dy * dy - ((h[1] & 1023) * 900) as i64, h[2])
+                    })
+                    .min()
+                    .unwrap();
+                n += 1;
+                wrong += (wide.1 != clone_at(4, i, j).traits) as u32;
+            }
+        }
+        assert!(wrong * 1000 <= n, "{wrong} of {n} points belong to a clone outside the window");
+    }
+
+    /// Both sides of the blended ecotone agree with the blend at its ends, and more aspen in the
+    /// blend never takes aspen away.
+    #[test]
+    fn the_edge_follows_the_blend() {
+        for k in 0..20_000u32 {
+            let (i, j) = (1_000_000_000 + k * 7919, 2_000_000_000 + k * 104_729);
+            let first = (0..=255).find(|&s| aspen_edge(4, i, j, s)).expect("full aspen is aspen");
+            assert!((64..=191).contains(&first) && aspen_edge(4, i, j, 255) && !aspen_edge(4, i, j, 0));
+            assert!((first..=255).step_by(9).all(|s| aspen_edge(4, i, j, s)));
+        }
+    }
+
     #[test]
     fn groves_cover_their_share_and_keep_one_trait_word() {
         let (mut groves, mut traits) = (0, std::collections::BTreeSet::new());

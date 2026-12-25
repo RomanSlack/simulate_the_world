@@ -304,6 +304,98 @@ mod tests {
         }
     }
 
+    /// ADR 0102 decision 3: the frame at every point of the leaf is orthonormal and right-handed,
+    /// and the marched side is the upper one.
+    #[test]
+    fn frames_are_orthonormal_and_face_up() {
+        let b = blade();
+        for k in 0..=2800 {
+            let st = b.station(k as f64 * 1e-4);
+            let across = st.t.cross(st.n);
+            let m = DMat3::from_cols(st.t, across, st.n);
+            assert!(m.is_finite() && (m.transpose() * m - DMat3::IDENTITY).to_cols_array().iter().all(|e| e.abs() < 1e-12), "{k}: {m}");
+            assert!(m.determinant() < 0.0 && st.n.dot(b.up) > 0.0, "{k}: the shader's axes are along, across, normal with the normal up");
+        }
+    }
+
+    /// Decision 3: the frame sits at the leaf point nearest the camera, from any side.
+    #[test]
+    fn foot_is_the_nearest_point() {
+        let b = blade();
+        let mid = b.station(0.5 * LEN_M).p;
+        let side = b.out.cross(b.up);
+        for k in 0..2000 {
+            let r = pcg4d([k, 1, 2, 3]).map(|v| v as f64 / 4_294_967_296.0);
+            let (z, a) = (2.0 * r[0] - 1.0, r[1] * std::f64::consts::TAU);
+            let q = (1.0 - z * z).sqrt();
+            let p = mid + (b.out * (q * a.cos()) + side * (q * a.sin()) + b.up * z) * 4.0f64 * (1e-4f64).powf(r[2]);
+            let near = (0..=280).map(|i| b.station(i as f64 * 1e-3).p.distance(p)).fold(f64::MAX, f64::min);
+            let got = b.station(b.foot(p)).p.distance(p);
+            assert!(got <= near + 1e-8, "camera {:.3} m away: foot at {got}, nearest point at {near}", p.distance(mid));
+        }
+    }
+
+    /// Runs functions of the shader as they are written: their text is also C++.
+    fn shader(names: &[&str], main: &str) -> Vec<f64> {
+        let src = include_str!("../shaders/micro_plant.slang");
+        let text: String = names
+            .iter()
+            .map(|n| {
+                let at = src.find(&format!(" {n}(")).unwrap();
+                let start = src[..at].rfind('\n').unwrap() + 1;
+                src[start..start + src[start..].find("\n}\n").unwrap() + 3].replace("out float r", "float& r")
+            })
+            .collect();
+        let head = "#include <cmath>\n#include <cstdio>\nusing namespace std;\nstruct float3 { float x, y, z; float3(float a, float b, float c) : x(a), y(b), z(c) {} };\n\
+            struct { struct { int x; } s0; struct { float x, y; } shape; } F;\n";
+        let base = std::env::temp_dir().join(format!("stw-micro-{}-{}", names[0], std::process::id()));
+        let cpp = base.with_extension("cpp");
+        std::fs::write(&cpp, format!("{head}{text}int main() {{ {main} }}\n")).unwrap();
+        let built = std::process::Command::new("c++").args(["-O2", "-w"]).arg(&cpp).arg("-o").arg(&base).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let out = std::process::Command::new(&base).output().unwrap();
+        let _ = (std::fs::remove_file(&cpp), std::fs::remove_file(&base));
+        String::from_utf8(out.stdout).unwrap().split_whitespace().map(|v| v.parse().unwrap()).collect()
+    }
+
+    /// Decision 2: a cell index is exact and does not depend on where the frame sits. Points of
+    /// the leaf seen from origins up to 3 mm away, against integer arithmetic.
+    #[test]
+    fn cell_indices_do_not_depend_on_the_origin() {
+        let v = shader(
+            &["along"],
+            "int bad = 0, n = 0; float worst = 0; for (int L : {48, 64, 95, 128, 320, 512}) for (int p = 0; p < 280000; p += 37) for (int d : {-3000, -129, -1, 0, 1, 77, 2900}) {
+             if (p - d < 0 || p - d > 280000) continue; F.s0.x = p - d; F.shape.x = .25f; float r; int k = along(float(d) + .25f, L, r); n++; bad += k != p / L; worst = fmaxf(worst, fabsf(r - (float(p % L) + .5f))); }
+             printf(\"%d %d %g\", n, bad, worst);",
+        );
+        assert!(v[0] > 300_000.0 && v[1] == 0.0 && v[2] < 1e-3, "of {} points {} in a wrong cell, offset error {} um", v[0], v[1], v[2]);
+    }
+
+    /// Decision 4: the leaf unrolls without cancellation, so a point's error is a share of its own
+    /// distance from the origin, not of the leaf's length.
+    #[test]
+    fn unrolling_keeps_small_distances() {
+        let k = BEND / (LEN_M * 1e6);
+        let mut points = Vec::new();
+        for e in 0..=50 {
+            let d = 10f64.powf(e as f64 * 0.1);
+            for (a, b) in [(1.0, 0.0), (0.0, 1.0), (0.0, -0.3), (0.8, 0.6), (-0.8, 0.6), (-0.9, -0.05)] {
+                points.push((a * d, f64::max(b * d, -0.3 / k)));
+            }
+        }
+        let list: String = points.iter().map(|&(s, h)| {
+            let (r, a) = (1.0 / k + h, s * k);
+            // The frame point of (s along, h over the surface); 2 sin^2(a / 2) = 1 - cos a.
+            format!("{{{:e}f, {:e}f}},", r * a.sin(), h - 2.0 * r * (0.5 * a).sin().powi(2))
+        }).collect();
+        let v = shader(&["to_blade"], &format!("F.shape.y = {k:e}f; float p[][2] = {{{list}}}; for (auto& q : p) {{ float3 b = to_blade(float3(q[0], 0.f, q[1])); printf(\"%.9g %.9g\\n\", b.x, b.z); }}"));
+        assert_eq!(v.len(), 2 * points.len());
+        for (&(s, h), g) in points.iter().zip(v.chunks(2)) {
+            let e = (g[0] - s).hypot(g[1] - h) / s.hypot(h);
+            assert!(e < 2e-6, "({s} um along, {h} um over) came back as {g:?}: {e:e}");
+        }
+    }
+
     #[test]
     fn zoom_is_continuous_and_reaches_the_cells() {
         let b = blade();

@@ -70,6 +70,8 @@ debug = 1
 # trees) run in `cargo test`, so optimize these crates in dev/test builds.
 [profile.dev.package.stw-trees-conifer]
 opt-level = 3
+[profile.dev.package.stw-trees-broadleaf]
+opt-level = 3
 [profile.dev.package.stw-world-state]
 opt-level = 3
 # ecology tests check the pyramid and CPU vs GPU over 10^6 points on real pages.
