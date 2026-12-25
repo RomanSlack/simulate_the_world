@@ -165,7 +165,7 @@ sky_pass::SkyData::{none(), load(dir, profile), default_dir()}         // star p
 sky_pass::AtmosphereLink { layout, reads, bind_group }                 // the atmosphere's consumer bind group, injected by the app (Cargo cycle)
 sky_pass::add_sky_pass(graph, gpu, &SkyData, AtmosphereLink) -> SharedCelestialState
 sky_pass::CelestialFrame { sky: Option<SkyState>, camera_ecef, view_proj (camera-relative), pre_exposure, width, height }
-sky_pass::moon_irradiance_interim(sky, p)        // Allen 2000 V(alpha) and B-V 0.92 until celestial-0006
+sky_pass::moon_irradiance_interim(sky, p)        // moonlight.rs: phase, opposition surge and colour fitted to LIME; libration waits for celestial-0006
 ```
 
 One pass, `celestial.sky`, three draws into `color.hdr` (additive, alpha untouched): Sun and Moon discs (quads around each disc; Neckel-Labs limb darkening per channel, edge pixels 8 x 8 supersampled; Moon a uniform Lommel-Seeliger disc normalised to the interim irradiance), the Milky Way (full-screen triangle, cube 6 x 512^2 `Rgb9e5Ufloat` built from the HEALPix order 8 map with 2 x 2 subsamples, 6.3 MB), and stars (one 7 x 7 px quad per star, pixel-integrated Gaussian sigma 0.6 px, so the summed energy is exact; 32 B per star, 1.46 MB, rewritten when the epoch moves by a year). Every term is multiplied by the transmittance to space along the apparent direction (the atmosphere's LUT function through its published consumer bind group) and dropped where the ray hits the ground (`ground_hit_h`) or `vis.depth` is not sky. Stars are refracted true to apparent (Saemundsson), discs and the Milky Way apparent to true per pixel (Bennett, then 3 fixed-point steps of Saemundsson: the two agree to 0.005 arcmin), at the standard atmosphere's pressure and temperature at the camera height (scale 0.70 at Twin Peaks, about 0 above 100 km). Skip rules per frame on the CPU: stars when the brightest star's centre pixel would be under 10^-4 of display white (`points_visible`), the Milky Way likewise on its brightest texel (`milky_way_visible`); `Drawn` reports what was drawn. No separate `celestial.update` pass: the uniforms are written with `queue.write_buffer` in `celestial.sky`'s record, as the atmosphere does, which saves an empty pass and its two timestamps.
@@ -343,3 +343,11 @@ and vanishes at 16 km observer altitude. The catalogue probe disables
 the modulation. This is a visual approximation, without a measured
 turbulence profile. See [Principles of Stellar Interferometry](https://ecommons.cornell.edu/bitstream/1813/41240/3/Principles-of-Stellar-Interferometry.pdf)
 for physical context. Replay sky-09 in real time to inspect it.
+
+### 2026-12-25 | Moonlight by phase (lane hour-fullmoon)
+
+The interim law, 0.026 mag per degree with the colour of a B-V 0.92 blackbody, had no opposition surge and
+made moonlight too yellow. `moonlight.rs` now follows LIME, ESA's SI-traceable lunar irradiance model (our own
+fit of its curve, within 1.2% at 555 nm): 0.39 lx at 1.5 deg instead of 0.31, blue over red 0.64 instead of
+0.54, and a waxing half Moon brighter than a waning one. Tables, sources and the full Moons of 29 July 2026
+and 22 January 2027: `docs/research/light/hour-fullmoon.md`. Not included: libration, eclipses, maria.

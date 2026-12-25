@@ -21,8 +21,8 @@ Place: Mount Olympus viewpoint, 40.656 N 111.835 W. Clear air of `natural_presen
 | Catalogue stars that bright, whole sphere | 1,630 (8,894 to mag 6.5) | 578 |
 | Moon radius, so the full width of a shadow edge | 0.250 deg: 8.7 mm per metre | 0.283 deg: 9.9 mm per metre |
 
-Winter gives four times the light of summer on level ground: height (2.8x), distance (1.28x),
-phase and air. Above that comes the snow.
+Winter gives four times the light of summer on level ground: height (2.3x), distance (1.3x),
+clearer air path (1.3x) and phase (1.2x). Above that comes the snow.
 
 ## Against published measurements
 
@@ -33,7 +33,7 @@ phase and air. Above that comes the snow.
 | Facing the Moon, 14 Nov 2016, 55.5 deg up | 0.30 lx [3] | | 0.263 beam alone; with the sky: test queued, not run yet |
 | On the level, same | 0.26 lx [3] | | |
 | Typical summer full Moon, level | 0.05 to 0.10 lx [1][3] | 0.087 | 0.091 |
-| Reflectance 440 over 555 nm, full / half | 0.80 / 0.74 [2] | a blackbody of B-V 0.92 | 0.83 / 0.75 |
+| Reflectance 440 over 555 nm, 1.5 / 90 deg | 0.84 / 0.74 [2] | a blackbody of B-V 0.92 | 0.83 / 0.76 |
 | Moonlight blue over red (Rec.709) | follows from [2] | 0.54 | 0.64 |
 | Zenith sky, clear full Moon | 4.3 to 6.9 mcd/m2, Potsdam, with town light [4] | | 2.8 (24 deg up), 9.2 (60 deg up) |
 | Moonless clear ground | 0.7 to 3 mlx [1] | 2 mlx floor | same |
@@ -46,12 +46,12 @@ are not used.
 
 ## What was wrong
 
-1. **No opposition surge.** The law `0.026 a` in magnitudes is 28% too dark at 1.5 deg, 15% at
+1. **No opposition surge.** The law `0.026 a` in magnitudes misses 28% of light at 1.5 deg, 15% at
    3 deg, 8% at 5 deg, and right within 3% from 10 to 75 deg. Fixed: `celestial/src/moonlight.rs`.
 2. **Moonlight too yellow.** The colour came from a blackbody with the Moon's B-V. The Moon is
    reddened sunlight, not a glowing body: blue over red is 0.64, not 0.54. Fixed in the same law,
    with the reddening growing from full to half Moon.
-3. The waxing half Moon is 10% brighter than the mean, the waning one 10% darker [2]. Now included.
+3. The waxing half Moon is 13% brighter than the waning one [2]. Now included.
 
 ## How it may be shown
 

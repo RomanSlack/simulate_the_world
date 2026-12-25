@@ -2,6 +2,7 @@
 //! `cargo test --release -p stw-celestial --test moonlight -- --nocapture` prints the table.
 
 use glam::DVec3;
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_STEPS};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance};
 use stw_atmosphere::params::AtmosphereParams;
 use stw_celestial::moonlight::{irradiance_mean_distance, moon_irradiance, signed_phase_deg};
@@ -36,7 +37,7 @@ fn phase_curve_follows_the_calibrated_photometer() {
 
 fn luts(p: &AtmosphereParams) -> Luts {
     let transmittance = build_transmittance_lut(p, 256, 64, 400);
-    let (multiscatter, multiscatter_albedo) = build_multiscatter_lut(p, &transmittance, 32, 32, 8, 20);
+    let (multiscatter, multiscatter_albedo) = build_multiscatter_lut(p, &transmittance, 32, 32, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
     Luts { transmittance, multiscatter, multiscatter_albedo }
 }
 

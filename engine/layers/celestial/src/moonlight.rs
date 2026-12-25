@@ -24,7 +24,7 @@ const PHASE_MIN: f64 = 1.5;
 const PHASE_MAX: f64 = 90.0;
 
 /// Disc-equivalent reflectance at 555 nm. `phase`: signed phase angle (deg), positive while
-/// waxing (the waxing Moon shows fewer maria and is up to 17% brighter at the quarter).
+/// waxing (the waxing half Moon is 13% brighter than the waning one in LIME, 17% in this fit).
 /// Past 90 deg it follows Allen's magnitude law (Astrophysical Quantities, 4th ed.).
 pub fn reflectance_555(phase: f64) -> f64 {
     let g = phase.abs().clamp(PHASE_MIN, PHASE_MAX);
