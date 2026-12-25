@@ -121,7 +121,7 @@ pub const SPECIES: &[Species] = &[
     geranium_columbine::AQCO,
     geranium_columbine::GEVI2,
     sp!("HEMU3", "showy goldeneye", Composite, stem 0.65, 11, leaf 44, 0.062, 0.015, head 0.040, 12,
-        drift 5.0, 0.38, elev [1500., 1900., 3000., 3250.], hab [0.25, 0.25, 1.0, 0.45, 0.06, 0.0], bloom [152., 168., 222., 246.],
+        drift 5.0, 0.38, elev [1500., 1900., 3000., 3250.], hab [0.25, 0.25, 1.0, 0.012, 0.06, 0.0], bloom [152., 168., 222., 246.],
         rgbt [GREEN, [0.76, 0.50, 0.014, 0.55], [0.40, 0.22, 0.012, 0.1], STEM_G, STEM_G]),
     // the leafy bulk of a wet basin meadow; its few small heads come with the leaves here
     sp!("SETR", "arrowleaf groundsel", Composite, stem 0.75, 6, leaf 72, 0.105, 0.036, head 0.024, 8,

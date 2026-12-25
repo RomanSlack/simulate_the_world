@@ -22,7 +22,7 @@ pub const PTAQ: Species = Species {
     parts: 9,
     density: 5.0,
     drift_share: 0.03,
-    elev: [1400., 1700., 2450., 2600.],
+    elev: [1500., 1800., 2450., 2600.],
     habitat: [0.0, 0.35, 0.30, 1.0, 0.15, 0.0],
     // days with green fronds, for the engine's rule (later uphill); see `cured_q16` for autumn
     bloom: [122., 148., 252., 274.],
