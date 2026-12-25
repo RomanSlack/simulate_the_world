@@ -392,7 +392,7 @@ float blade_sun(int2 px, float own, float dist)
     }
     // Far tufts are several pixels of one flat strip that shadows itself: only a shadow that
     // covers the whole neighbourhood is real there.
-    return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(30.0, 90.0, dist));
+    return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist));
 }
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
