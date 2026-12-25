@@ -89,3 +89,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `snow-lay-01-valley.jpg`: live engine, RTX 4090 pod, scene fresh-snow. Before: noise decides where snow lies. After: terrain, wind and sun decide, on open flats nothing changes.
+- `snow-lay-02-blanche.jpg`: live engine, RTX 4090 pod, Lake Blanche in December. Before: a white sheet on the steepest wall. After: dark rock with ledge snow over a white apron.
