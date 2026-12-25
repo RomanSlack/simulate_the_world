@@ -343,7 +343,7 @@ mod tests {
         let cherry = f([0.066, 0.093, 0.039]);
         for (k, ratio, se) in [(&SASKATOON, [1.06, 1.004, 0.941], [0.10, 0.055, 0.10]), (&UTAH, [0.936, 0.901, 1.095], [0.06, 0.04, 0.10])] {
             let c = f(k.refl);
-            for (i, q) in q.iter().enumerate() {
+            for i in 0..3 {
                 assert!((c[i] / cherry[i] - ratio[i]).abs() < 2.0 * se[i], "{} {i}: {}", k.name, c[i] / cherry[i]);
             }
         }
