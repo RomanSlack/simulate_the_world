@@ -89,3 +89,5 @@
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `wetland-14-cut-banks.jpg`: live engine, two cut banks of the regenerated Jordan before (left) and after (right): slumps and clods, trees at the edge, the bank mirrored in the river (with water-snow), shadows of trees on the bank.
 - `wetland-15-oxbows-from-500m.jpg`: live engine, old river loops from 500 m before (left: near black, reeds missing) and after (right: reed belts around open water).
+- `wetland-16-marsh-low-sun.jpg`: live engine, bulrush marsh at low sun before (left) and after (right): dead stems fewer and shorter. Fault in the right image: a thin dark blue strip at the horizon, cause not known.
+- `wetland-17-rivers-lose-talus.jpg`: live engine, Mount Olympus without rivers (left) and with them (right, crops below): with rivers the loose rock pass is missing, so rivers stay off by default.
