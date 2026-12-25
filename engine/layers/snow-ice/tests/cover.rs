@@ -2,7 +2,7 @@
 //! cell's ground fraction F at every footprint (the coarse view and the fine view agree).
 
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
-use stw_snow_ice::{GNOISE3_RMS, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, cover_fine};
+use stw_snow_ice::{GNOISE3_RMS, INTERCEPT_DAYS, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, cover_fine, intercepted};
 
 /// Points on a 2 km patch of a horizontal plane near Twin Peaks (ECEF metres).
 fn patch(n: usize, size_m: f64, salt: u64) -> Vec<[f64; 3]> {
@@ -75,4 +75,16 @@ fn steep_ground_mean_is_the_shed_expectation() {
         }
     }
     assert!(worst < 0.02, "{worst}");
+}
+
+#[test]
+fn intercepted_snow_sheds_over_days() {
+    assert_eq!(intercepted(0.0), 1.0);
+    assert_eq!(intercepted(-1.0), 1.0);
+    assert!((intercepted(INTERCEPT_DAYS) - (-1.0f32).exp()).abs() < 1e-6);
+    // Still white the day after a storm, bare ten days later.
+    assert!(intercepted(1.0) > 0.5 && intercepted(10.0) < 0.01);
+    // The shader's twin, for the canopy and the ground.
+    let shader = include_str!("../shaders/snow.slang");
+    assert_eq!(shader.matches("exp(-max(age, 0.0) / F.relief.w)").count(), 2);
 }

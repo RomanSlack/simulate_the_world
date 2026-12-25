@@ -149,7 +149,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             u.z = -u.z; // light comes from above: thin undersides
         float3 q = float3(lb.xy, lb.z) + u * float3(lb.w, lb.w, lb.w * (kind == 0u ? 0.62 : 0.62)) * pow(0.25 + 0.75 * h2.x, 0.4);
         q.z = clamp(q.z, 0.03 + 0.05 * h2.y, 1.02);
-        p = float3(q.xy * r, q.z * h);
+        float3 seat = float3(q.xy * r, q.z * h);
+        p = seat;
         gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens
         float3 outw = normalize(u + float3(0.5 * q.xy, 0.35));
         float2 lod = leaf_lod(float(e), drawn, full);
@@ -240,7 +241,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             gone = gone || share > 0.30 * min(lod.y / want, 1.0);
             float3 dir = normalize(0.75 * outw + 0.85 * rv + float3(0.0, 0.0, 0.45));
             float L = lerp(0.14, 0.42, h2.y) * clamp(h / 2.5, 0.5, 1.3);
-            float3 foot = p - dir * (0.6 * L);
+            float3 foot = seat - dir * (0.6 * L);
             float3 across2 = normalize(cross(dir, normalize(eye - foot)) + 1e-5);
             across2 *= across2.z < 0.0 ? -1.0 : 1.0;
             float w0 = TWIG_M * lod.x * max(lod.y, want); // the same total width at any distance
@@ -266,7 +267,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
                 o.trans = float3(0.0);
                 o.light = float4(max(o.light.x, 0.8 * clear), max(o.light.y, 0.7), 5.0, resolved);
                 n = normalize(float3(0.35 * u.xy, 1.0) + 0.5 * sphere(h2.yz));
-                p += float3(0.0, 0.0, 0.015) + (p - (float3(q.xy * r, q.z * h))) * 0.6;
+                p += float3(0.0, 0.0, 0.015) + (p - seat) * 0.6;
             }
         }
     }

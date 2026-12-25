@@ -364,6 +364,22 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
     return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
 }
 
+// Shaded snow is lit by the white country around it as well as by the blue sky: the terrain it
+// faces is mostly snow too, brighter than the sky wherever the sun reaches it. Same split as
+// `sky_term_factor`, without its cap (red gains most, the sky holds least of it).
+static const float SNOW_COUNTRY = 0.55; // mean reflectance of the land around: snow 0.8, forest and cliffs in it (estimate)
+float3 snow_sky_factor(int2 px, float nu, float up_sun)
+{
+    if (rp.micro.z < 0.5 || rp.micro.w < 0.5)
+        return sky_term_factor(px, nu, float3(0.8, 0.8, 0.8));
+    float4 sv = sky_vis.Load(int3(px, 0));
+    float v0 = max(0.5 * (1.0 + nu), 0.05);
+    float3 k = max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
+    float3 walls = SNOW_COUNTRY * (rp.sun_w.rgb * sv.w + 0.5 * k) / k;
+    float3 field = SNOW_COUNTRY * (rp.sun_w.rgb * max(up_sun, 0.0) + k) / k;
+    return min((sv.z + max(v0 - sv.z, 0.0) * walls) / v0 + saturate(1.0 - v0) * field, 8.0);
+}
+
 #include "../../../layers/ground-litter/shaders/duff.slang"
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -856,7 +872,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
                  * bare * (1.0 - saturate(grass_cov)) * (1.0 - saturate(gb.r));
         c = lerp(c, ground, talus);
         rock_m *= 1.0 - talus;
-        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * skf) / max(den, 1e-6);
+        float3 sks = root_access * snow_sky_factor(px, skyCos, dot(up, rp.sun.xyz));
+        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * sks) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
@@ -890,7 +907,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 den = s + k;
         float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
-        f_snow = f;
+        f_snow = select(den > 1e-6, (s * v + slope_sky(n, up) * root_access * snow_sky_factor(px, dot(n, up), dot(up, rp.sun.xyz))) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
     }
     if (gb.r > 0.0)
     {
