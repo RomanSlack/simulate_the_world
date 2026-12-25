@@ -44,6 +44,7 @@ struct JnOut
     float act;          // how broken the rock is here
     float sigma2;       // slope variance of the facets too small to see
     uint id[6];         // block hash per level (64, 20, 6, 1.6, 0.4, 0.1 m), 0 where unresolved
+    float near[6];      // distance to the nearest joint each level cut (m): what wall blocks (blocks.rs) end at
 };
 
 struct JnLevel
@@ -73,6 +74,7 @@ struct JnState
     float clear;
     float ao;
     float turned;
+    float near;
     JnOut o;
 };
 
@@ -127,6 +129,7 @@ struct JnNear
 void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet, JnIn i)
 {
     float3 g = st.g[a];
+    if (r.joint) st.near = min(st.near, abs(r.x) / max(length(g), 0.1));
     float3 gt = g - i.n * dot(g, i.n);
     float seen = jn_reach(i, gt / max(length(gt), 0.1));
     float fp = seen * clamp(length(gt), 0.1, 1.5);
@@ -299,6 +302,8 @@ float3 jn_signed(uint w, uint3 s) { return float3((uint3(w) >> s) & 255u) / 127.
 void jn_block(inout JnState st, JnLevel lv, uint l, uint3 h, float3 c, JnIn i)
 {
     st.o.id[l] = h.x;
+    st.o.near[l] = st.near;
+    st.near = 1000.0;
     st.key = h.x;
     float3 u = jn_signed(h.y, uint3(0u, 8u, 0u));
     st.o.tone += st.w * lv.tone * st.act * u.x;
@@ -366,10 +371,11 @@ JnOut jn_eval(JnIn i)
     JnLevel L0 = L0_; L0.jump *= i.big; JnLevel L1 = L1_; L1.jump *= i.big; JnLevel L2 = L2_; L2.jump = i.x.x; L2.w *= 1.8; L2.gap *= 1.8; L2.tilt *= i.x.w; JnLevel L3 = L3_; L3.jump = i.x.z; L3.w *= 1.8; L3.gap *= 1.8; L3.tilt *= 0.5 * i.x.w;
     JnState st;
     st.f = 0.0; st.d = 0u; st.g = i.N; st.key = i.seed; st.act = 1.0; st.w = 1.0; st.e = 1.0; st.calm = 0u;
-    st.clear = 1.0; st.ao = 1.0; st.turned = 0.0;
+    st.clear = 1.0; st.ao = 1.0; st.turned = 0.0; st.near = 1000.0;
     st.o.height = 0.0; st.o.grad = 0.0; st.o.gap = 0.0; st.o.ao = 0.0; st.o.tone = 0.0; st.o.stain = 0.0;
     st.o.sun = 1.0; st.o.act = 1.0; st.o.sigma2 = 0.0;
     st.o.id = { 0u, 0u, 0u, 0u, 0u, 0u };
+    st.o.near = { 1000.0, 1000.0, 1000.0, 1000.0, 1000.0, 1000.0 };
     // water opens the joints whose trace runs down the fall line
     float3 c = mul(i.N, i.n);
     float3 along = abs(mul(i.N, i.fall) - c * dot(i.n, i.fall)) / max(sqrt(max(1.0 - c * c, 0.0)), 0.001);

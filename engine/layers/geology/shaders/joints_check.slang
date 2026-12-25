@@ -34,7 +34,7 @@ void joints_check_main(uint3 id : SV_DispatchThreadID)
     A a;
     a.hg = float4(o.height, o.grad);
     a.gats = float4(o.gap, o.ao, o.tone, o.stain);
-    a.as = float4(o.act, o.sigma2, o.sun, 0.0);
+    a.as = float4(o.act, o.sigma2, o.sun, min(min(o.near[0], o.near[1]), min(o.near[2], o.near[3])));
     a.id0 = uint4(o.id[0], o.id[1], o.id[2], o.id[3]);
     a.id1 = uint4(o.id[4], o.id[5], 0u, 0u);
     as_[id.x] = a;

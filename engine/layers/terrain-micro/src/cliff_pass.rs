@@ -18,7 +18,7 @@ use stw_planet_shape::{cell_metrics, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
-use crate::cliff::{CliffKey, Cliffs, Rock, TILE_LEVEL, frame, tile_radius};
+use crate::cliff::{CliffKey, Cliffs, Rock, TILE_LEVEL, tile_radius};
 use crate::talus::{GroundFn, RockFn};
 use crate::talus_pass::{TALUS_SUN, TalusFrameInput};
 
@@ -27,7 +27,7 @@ pub const CLIFF_SUN_PASS: &str = "terrain_micro.cliff_sun";
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cliff.spv"));
 
 const PAGE: usize = 64;
-const PAGES: usize = 16384;
+const PAGES: usize = 8192;
 const PICKS: usize = 400_000;
 /// Blades of a plant and how far plants are drawn (m): cliff.slang.
 const BLADES: u32 = 64;
@@ -58,8 +58,7 @@ struct GpuRock {
     rise: f32,
     cut: [f32; 3],
     cut_at: f32,
-    skew: [f32; 3],
-    pad: u32,
+    grid: [u32; 100],
 }
 
 #[repr(C)]
@@ -78,7 +77,7 @@ struct CliffFrame {
 struct Bound {
     /// Middle from the tile's first block (m).
     at: Vec3,
-    /// Half the longest side, and the radius with bend and raise (m).
+    /// Half the longest side, and the radius with the rough faces (m).
     half: f32,
     radius: f32,
     /// Has a plant in the crack above it.
@@ -209,7 +208,9 @@ impl CliffGpu {
         graph.add_pass(Box::new(CliffPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(CliffPass { shared: shared.clone(), sun: true }));
         let (tx, rx) = mpsc::channel();
-        CliffGpu { shared, field: Arc::new(Cliffs::new(ground, rock)), frame: frame_buf, sun_frame, rocks, pick, tx, rx, axes: frame().1, deterministic: true }
+        let field = Arc::new(Cliffs::new(ground, rock));
+        let axes = field.axes();
+        CliffGpu { shared, field, frame: frame_buf, sun_frame, rocks, pick, tx, rx, axes, deterministic: true }
     }
 
     /// Brings `State::wanted` up to date.
@@ -322,7 +323,7 @@ impl CliffGpu {
                 let page = st.free.pop().expect("counted above");
                 let data: Vec<GpuRock> = chunk
                     .iter()
-                    .map(|r| GpuRock { mid: r.mid.to_array(), seed: r.seed, half: r.half.to_array(), s: r.s, n: r.n.to_array(), rise: r.rise, cut: r.cut.to_array(), cut_at: r.cut_at, skew: r.skew.to_array(), pad: 0 })
+                    .map(|r| GpuRock { mid: r.mid.to_array(), seed: r.seed, half: r.half.to_array(), s: r.s, n: r.n.to_array(), rise: r.rise, cut: r.cut.to_array(), cut_at: r.cut_at, grid: r.packed() })
                     .collect();
                 gpu.queue.write_buffer(&self.rocks, (page as usize * PAGE * std::mem::size_of::<GpuRock>()) as u64, bytemuck::cast_slice(&data));
                 pages.push(page);
@@ -333,7 +334,7 @@ impl CliffGpu {
                 .map(|r| Bound {
                     at: (r.mid - base).as_vec3() / 512.0,
                     half: r.half.max_element(),
-                    radius: r.half.length() + 2.0,
+                    radius: r.node.iter().map(|c| c.length()).fold(0.0, f32::max) + 0.2,
                     // four blocks in ten
                     plant: r.half.max_element() > 0.4 && (pcg3d([r.seed, 0, 0x61])[0] >> 24) < 100,
                 })
@@ -503,4 +504,4 @@ impl Pass for CliffPass {
     }
 }
 
-const _: () = assert!(std::mem::size_of::<GpuRock>() == 80);
+const _: () = assert!(std::mem::size_of::<GpuRock>() == 464);

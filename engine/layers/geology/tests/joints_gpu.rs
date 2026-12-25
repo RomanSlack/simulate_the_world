@@ -132,8 +132,8 @@ fn joints_gpu_matches_twin() {
             names += 1;
             continue;
         }
-        let want = [o.height, o.grad.x, o.grad.y, o.grad.z, o.gap, o.ao, o.tone, o.stain, o.act, o.sigma2, o.sun];
-        let have = [g.hg[0], g.hg[1], g.hg[2], g.hg[3], g.gats[0], g.gats[1], g.gats[2], g.gats[3], g.act[0], g.act[1], g.act[2]];
+        let want = [o.height, o.grad.x, o.grad.y, o.grad.z, o.gap, o.ao, o.tone, o.stain, o.act, o.sigma2, o.sun, o.near[..4].iter().fold(f32::MAX, |a, b| a.min(*b))];
+        let have = [g.hg[0], g.hg[1], g.hg[2], g.hg[3], g.gats[0], g.gats[1], g.gats[2], g.gats[3], g.act[0], g.act[1], g.act[2], g.act[3]];
         let off = want.iter().zip(&have).map(|(a, b)| (a - b).abs() / (1.0 + a.abs())).map(|x| if x.is_nan() { f32::INFINITY } else { x }).fold(0.0, f32::max);
         values += (off > 0.01) as u32;
         worst = worst.max(off);
