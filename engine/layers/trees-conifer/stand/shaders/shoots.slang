@@ -108,6 +108,27 @@ float4 fit_crown(float3 p, uint2 form, uint iarch, float scale)
     p.xy += LEAN[(cr >> 27u) & 3u] * float2(cos(az), sin(az)) * max(p.z, 0.0);
     return float4(p, leaves);
 }
+// The same for a shoot from `base` along `axis`: joined ends stay joined. False where this crown has no
+// such shoot; thin sick crowns have fewer leaves (spires.slang, FOLIAGE_PER_M).
+bool fit_shoot(inout float3 base, inout float3 axis, inout float3 up, inout float slen, uint2 form, uint iarch, float scale, bool leafy, uint id)
+{
+    bool there = true;
+    if (form.y != 0u)
+    {
+        float4 a = fit_crown(base, form, iarch, scale), b = fit_crown(base + axis * slen, form, iarch, scale);
+        float3 along = b.xyz - a.xyz;
+        slen = length(along);
+        there = slen > 1e-4;
+        axis = there ? along / slen : axis;
+        base = a.xyz;
+        up -= axis * dot(up, axis);
+        up = dot(up, up) > 1e-6 ? normalize(up) : normalize(cross(abs(axis.z) < 0.9 ? float3(0, 0, 1) : float3(1, 0, 0), axis));
+        float full = float((form.x >> 21u) & 7u) / 7.0;
+        if (leafy && (a.w < 0.5 || (form.x != 0u && h01(id + 41u) > (0.15 + 0.95 * full) / 0.9)))
+            there = false;
+    }
+    return there;
+}
 float vdc(uint i) { return float(reversebits(i)) * (1.0 / 4294967296.0); }
 
 float3 unoct(uint x, uint y)
@@ -189,19 +210,8 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     float3 base = yaw(lp * scale, irot);
     // Shoots join end to end, so their length follows the tree's scale.
     float slen = len * scale;
-    float4 foot = fit_crown(base, form, iarch, scale), end = fit_crown(base + axis * slen, form, iarch, scale);
-    if (form.y != 0u)
-    {
-        float3 along = end.xyz - foot.xyz;
-        float full = float((form.x >> 21u) & 7u) / 7.0;
-        base = foot.xyz;
-        slen = length(along);
-        axis = slen > 1e-4 ? along / slen : axis;
-        up = normalize(up - axis * dot(up, axis) + 1e-4 * right);
-        right = cross(axis, up);
-        // Leaves where this crown has them; thin sick crowns have fewer (spires.slang, FOLIAGE_PER_M).
-        gone = gone || slen < 1e-4 || (leafy && (foot.w < 0.5 || (form.x != 0u && h01(id + 41u) > (0.15 + 0.95 * full) / 0.9)));
-    }
+    gone = !fit_shoot(base, axis, up, slen, form, iarch, scale, leafy, id) || gone;
+    right = cross(axis, up);
     float3 eye = caster ? fr.sun.xyz : -normalize(ipos.xyz + base + axis * 0.5 * slen);
     float dist = length(ipos.xyz + base);
     float px = dist * fr.sun.w;

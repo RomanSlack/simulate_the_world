@@ -15,9 +15,12 @@ The tree map (ADR 0090) gives every conifer one place, height, species and width
 3. Leaders are lost with a chance that grows with age and exposure: round, broken, or a bare dead spike. Stems lean downslope on steep creeping soil. Trees on bare rock are shorter, wider at the foot, foliage to the ground.
 4. All of it is 32 bits per tree (light 8 x 2, top 2, cut 3, density 3, lean 5, age 2, rock 1), stored behind the map's skip blocks.
 5. The far crown is a volume: the ray adds up foliage through drooping boughs of uneven length, with real gaps between them, and stops at an optical depth of 0.7. The shadow ray meets the same volume. The light model of the hit is unchanged (ADR 0091 owns it).
-6. Near instances take the archetype whose width is nearest to the shaped crown's mean. They do not yet show the one-sided shape.
+6. **Cover stays the data's.** Shaping shares crown area out, it does not make or lose any: every planet-fixed block of 8 x 8 cells (the parent block of ADR 0166) gets back the area its trees were placed with. A crown reaches at most 4 m, lean included. Heights measured by lidar stay, and rock does not shorten a tree a second time.
+7. **One envelope.** `shaders/crown_form.slang` holds the crown's outline, sides, base, top and lean. The far trace reads it, and the near vertex stages move an archetype's boughs onto it, so a tree keeps its crown through the hand-over at 300 to 420 m. Broken tops are cut, foliage under the lifted base and above a dead leader is left out, sick crowns carry fewer shoots.
+8. Contract: `ExtTree::form` and `ExtInst::form` (trees-broadleaf, ADR 0026) carry two words from the placing layer to the layer that draws the foliage. Trees-broadleaf does not read them.
+9. The shape is worked out after placement, whichever placement ran, from the trees that are drawn.
 
-`STW_CROWN_LIGHT=0` keeps the old profiles for comparison.
+`STW_CROWN_NEIGHBOURS=1` turns it on while it is judged; the map's plain crown radius reaches the near trees always.
 
 ## Consequences
 
