@@ -137,3 +137,11 @@ the facet change. The extra 27-cell search needs a valid budget run.
 ### 2026-12-24, no 38 m squares (view-ridge lane)
 
 Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
+
+### 2026-12-25, why steep rock looks like draped cloth (rock-mapping lane)
+
+The material is not stretched. Streak ratio (variation across the slope over variation down it, in surface metres, faces of 45 to 60 degrees seen square on, view-ridge close / west, base 901fce09): round 3D control 1.00 / 1.05, rock colour 0.98 / 0.99, ground cover 1.23 / 1.23, **bare sunlit mesh 2.48 / 2.45**, the same mesh without light 1.71 / 1.67. The survey relief has smooth pleats down the slope and few ledges across; low sun amplifies them. A flank seen edge-on also squeezes any even pattern into streaks. The photo ref-22 measures 1.15 on the slab, ours 1.39.
+
+- **Helps:** rebuilt cliff pages (terrain-a's tool, options --shape 1.2 0.8 0.5 --quiet 0.5 --cleft 70 --notch 17; its defaults beat these narrowly in a direct pair at west) under the joint network (terrain-b, `STW_QZ_WEATHERED=3` at 38f09142): clear blind win at west over the network on survey pages. It loses narrowly at `face`: rows of small black hooks at the ledges.
+- **Did not help:** great joints across the slope, stronger block faces, ledge tilt, slope cover off, equal-sided blocks alone. Numbers and verdicts are in `experiments.jsonl`.
+- **Open:** pieces are colour, not relief. Critics ask for blocks with a lit and a shaded side, and mixed sizes.

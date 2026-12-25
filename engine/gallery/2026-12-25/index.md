@@ -80,3 +80,6 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `rock-mapping-01-west-network-new-pages.jpg`: terrain-b's joint network on the survey terrain (left) and on cliff pages rebuilt with terrain-a's tool, own options (right). Live engine, pod 4, experiment, not merged. Blind review: right wins clearly here, but loses at another view (`face`).
+- `rock-mapping-02-close-equal-blocks-rejected.jpg`: quartzite blocks twice as long down the dip (left) and equal-sided (right). Rejected: the critic saw giraffe skin.
+- `rock-mapping-03-bare-mesh-is-the-cloth.jpg`: diagnostic. Bare grey mesh and terrain normals without any rock material: the cloth look is already in the survey relief.
