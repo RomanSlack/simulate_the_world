@@ -42,7 +42,8 @@ fn nets_here(s: &Site) -> f32 { ramp(3300.0, 3500.0, s.elev) * (1.0 - ramp(0.16,
 /// How much this landform belongs here, 0 to 1.
 pub fn weight(s: &Site) -> f32 {
     let snow = ramp(2450.0, 2750.0, s.elev) * ramp(0.03, 0.35, lasts(s));
-    let ground = (1.0 - ramp(0.6, 0.85, s.slope())) * (1.0 - 0.8 * s.rock);
+    // Steeper than 29 to 37 degrees rubble rolls: that is `scree`.
+    let ground = (1.0 - ramp(0.55, 0.75, s.slope())) * (1.0 - 0.8 * s.rock);
     snow.max(nets_here(s)) * ground
 }
 
@@ -143,15 +144,15 @@ fn patch(s: &Site, seed: [u32; 4]) -> f32 {
     (f(0, 0) * (1.0 - u) + f(1, 0) * u) * (1.0 - v) + (f(0, 1) * (1.0 - u) + f(1, 1) * u) * v
 }
 
-/// Frost-heaved stones and turf hummocks of one level, m: many low, few tall, long in any direction.
+/// Frost-heaved stones and turf hummocks of one level, m: more low than tall, long in any direction.
 fn lumps(s: &Site, seed: [u32; 4], level: u32, tall: f32) -> f32 {
     let c = Cells { down: [0.0, 1.0], ..Cells::new(s, level) };
     let mut h = 0.0;
     c.each(s, seed, 3, |w, u, v| {
-        let (p, q) = (unit(w[2]), 0.45 + 0.5 * unit(w[3]));
+        let (p, q) = (unit(w[2]), 0.6 + 0.4 * unit(w[3]));
         let turn = 2.4 * (unit(w[3] << 12) - 0.5);
-        let (u, v) = ((u - turn * v) / (0.6 * q), (v + turn * u) / q);
-        h += (3.0 * p * p * p - 0.35) * bell((u * u + v * v).sqrt() / (0.8 * c.reach));
+        let (u, v) = ((u - turn * v) / (0.45 * q), (v + turn * u) / q);
+        h += (2.6 * p * p - 0.55) * bell((u * u + v * v).sqrt() / (0.95 * c.reach));
     });
     tall * h
 }
