@@ -217,6 +217,20 @@ fn repeated_flag(a: &[String]) -> Option<&str> {
     flags.iter().enumerate().find(|(i, f)| flags[..*i].contains(f)).map(|(_, f)| *f)
 }
 
+/// The first flag nothing reads: a typo, or a flag of another branch. It would change nothing,
+/// so an A/B with it compares two equal images. Known flags are the quoted `--name`s of this
+/// file, the only one that reads the command line, so a new flag needs no second list.
+fn unknown_flag(a: &[String]) -> Option<&str> {
+    let known: Vec<&str> = include_str!("main.rs").split('"').filter(|x| x.starts_with("--") && !x.contains(' ')).collect();
+    a.iter().skip(1).map(String::as_str).find(|x| x.starts_with("--") && !known.contains(x))
+}
+
+/// A flag that only acts together with another one that is missing.
+fn idle_flag(a: &[String]) -> Option<(&'static str, &'static str)> {
+    let has = |f: &str| a.iter().any(|x| x == f);
+    [("--at", "--date"), ("--look-wb", "--look")].into_iter().find(|&(f, needs)| has(f) && !has(needs))
+}
+
 /// The clock rate without `--clock-rate`: real time in a window, so the owner sees water and
 /// clouds move; paused headless, so frames stay a pure function of the path (ADR 0039).
 fn default_clock_rate(headless: bool) -> f64 {
@@ -243,6 +257,14 @@ fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
     if let Some(f) = repeated_flag(&a) {
         eprintln!("stw: {f} is given more than once; each flag may appear only once (remove the duplicate)");
+        std::process::exit(2);
+    }
+    if let Some(f) = unknown_flag(&a) {
+        eprintln!("stw: unknown flag {f}");
+        std::process::exit(2);
+    }
+    if let Some((f, needs)) = idle_flag(&a) {
+        eprintln!("stw: {f} does nothing without {needs}");
         std::process::exit(2);
     }
     let val = |name: &str| a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned();
@@ -2212,6 +2234,16 @@ mod tests {
         assert_eq!(r, v(&["--eye", "3", "--stand", "40,-111,90", "--snow", "--utc", "2026-10-01T00:40", "--fov", "40"]));
         assert_eq!(repeated_flag(&[v(&["stw"]), r].concat()), None);
         assert!(!run(&["--date", "2026-06-21"]).contains(&"--utc".to_string()));
+    }
+
+    #[test]
+    fn flags_that_would_be_ignored_are_errors() {
+        use super::{idle_flag, unknown_flag};
+        assert_eq!(unknown_flag(&v(&["stw", "--stand", "40.7,-111.8,156,2", "--no-lakes", "--clouds-profile", "valley-view"])), None);
+        let typo = format!("--{}", "near-shadow"); // built here: a quoted literal would make it known
+        assert_eq!(unknown_flag(&v(&["stw", "--grass", &typo])), Some(typo.as_str()));
+        assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--utc", "2012-06-25T21:00"])), Some(("--at", "--date")));
+        assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--date", "2012-06-25"])), None);
     }
 
     #[test]
