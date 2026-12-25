@@ -88,6 +88,8 @@ mod tests {
     #[test]
     fn clumps_are_drawn_far_to_near() {
         if std::env::var_os("STW_SKIP_GPU").is_some() {
+            // Not eprintln: the test harness hides that when a test passes.
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (clumps_are_drawn_far_to_near)\n");
             return;
         }
         let gpu = GpuContext::headless().unwrap();
