@@ -1946,7 +1946,8 @@ float4 canopy_main(FsIn i, out float share)
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + lerp(.22, .54, smoothstep(FAR_R0, FAR_R1, d)) * tuft, .22, 1.78);
     // Blades shade each other in the traced shadows; past them the canopy stands alone and was
     // lit as if every blade saw the sun, a pale strip under a low sun. Same loss, by sun height.
-    shade_sun *= lerp(lerp(.60, .84, smoothstep(.15, .75, dot(fr.sun.xyz, up))), 1.0, explicit_weight(d));
+    shade_sun *= lerp(lerp(.60, .84, smoothstep(.15, .75, dot(fr.sun.xyz, up))), 1.0,
+                      max(explicit_weight(d), smoothstep(300.0, 900.0, d))); // far slopes were balanced without it
     // Passing gusts, as on the blades; gone where a wave spans only a few pixels.
     float calm = fr.wind_field[8].z;
     if (calm > .01)
