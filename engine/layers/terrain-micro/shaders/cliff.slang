@@ -199,6 +199,9 @@ float2 etched(Rock r, float z)
 
 static const float2 ROUGH = float2(0.030, 0.004); // m, at 0.5 and 0.12 m
 
+// Broken-off edges: how much is missing at p (0 to 1), in bites of 0.2 to 0.5 m.
+float chips(int3 c, float3 p) { return smoothstep(0.05, 0.55, vgrad(c, p, 7u, 0x7cu).w + 0.5 * vgrad(c, p, 5u, 0x7du).w); }
+
 struct Point { float3 p; float3 loc; float s; bool gone; };
 
 Point surface(uint vid, uint iid)
@@ -235,6 +238,7 @@ Point surface(uint vid, uint iid)
         float thin = min(1.0, 3.0 * min(r.half.x, min(r.half.y, r.half.z)));
         float up = thin * ROUGH.x * vgrad(r.mid, p, 7u, 0x73u).w * (1.0 - smoothstep(0.18, 0.35, step));
         if (step < 0.08) up += thin * ROUGH.y * vgrad(r.mid, p, 5u, 0x74u).w;
+        if (step < 0.2) up -= thin * 0.09 * chips(r.mid, p) * (1.0 - smoothstep(0.0, 0.14, rim));
         up -= etched(r, p.z).x * smoothstep(0.5, 0.8, length(w.xy)) * (1.0 - smoothstep(0.08, 0.16, step));
         p += w * up;
     }
@@ -291,7 +295,8 @@ CliffPixel fs_cliff(CliffOut i)
     Solid s = solid(r, length(float3(r.mid - F.cam.xyz) / 512.0 - F.cam_sub.xyz), plain);
     uint which;
     float rim;
-    float3 w = face_normal(s, i.loc, max(s.edge, 0.7 * px), which, rim);
+    float chip = px < 0.06 ? chips(r.mid, i.loc) * (1.0 - smoothstep(0.03, 0.06, px)) : 0.0;
+    float3 w = face_normal(s, i.loc, max(s.edge + 0.05 * chip * min(1.0, 3.0 * min(r.half.x, min(r.half.y, r.half.z))), 0.7 * px), which, rim);
     // the relief's slopes, fading out before they get smaller than a pixel
     float3 g = ROUGH.x * vgrad(r.mid, i.loc, 7u, 0x73u).xyz * (1.0 - smoothstep(0.05, 0.12, px));
     if (px < 0.03) g += ROUGH.y * vgrad(r.mid, i.loc, 5u, 0x74u).xyz * (1.0 - smoothstep(0.012, 0.03, px));
@@ -309,6 +314,7 @@ CliffPixel fs_cliff(CliffOut i)
     uint past = PAST[r.seed & 7u];
     if (dot(n, F.up.xyz) > 0.7) past = min(past + 2u, 7u) == 4u ? 5u : min(past + 2u, 7u);
     bool fresh = which > 0u && which < CUTS && u01(pcg3d(uint3(r.seed, which, 0x42u)).x) > 0.6;
+    if (chip > 0.5 && rim < 0.07 * chip && (r.seed & 24u) == 0u) { fresh = true; which = 0u; } // a bite out of the edge
     if (fresh) past = u01(pcg3d(uint3(r.seed, which, 0x43u)).x) > 0.5 ? 0u : 1u;
     // a dark streak where water runs down a steep face
     float3 at = float3(r.mid) / 512.0 + i.loc;
@@ -318,6 +324,7 @@ CliffPixel fs_cliff(CliffOut i)
     // ragged at the hand's scale; the pixel cannot blend two kinds, so the edge is broken up
     float ragged = 0.0;
     if (px < 0.05) ragged = 0.45 * vgrad(r.mid, i.loc, 4u, 0x77u).w + 0.35 * vgrad(r.mid, i.loc, 2u, 0x78u).w;
+    if (px < 0.006) ragged += 0.30 * vgrad(r.mid, i.loc, 1u, 0x7eu).w + 0.25 * vgrad(r.mid, i.loc, 0u, 0x7fu).w; // crumbs of lichen
     float flat = 0.9 * max(dot(n, F.up.xyz) - 0.25, 0.0);
     // iron washes out of the joints and runs down; crust and varnish keep to the damp rims
     float iron = vgrad(run * 2 + int3(7919, 0, 0), 0.0, 7u, 0x7au).w;

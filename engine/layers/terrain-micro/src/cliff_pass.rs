@@ -38,6 +38,8 @@ const LOD_N: [u32; 6] = [40, 16, 7, 3, 2, 1];
 const LOD_PX: [f32; 5] = [500.0, 170.0, 64.0, 26.0, 9.0];
 /// A 2 m block is this many pixels where the blocks have sunk into the terrain.
 const PX_GONE: f64 = 4.0;
+/// Blocks smaller than this on screen (px) are left to the terrain.
+const PX_LEAST: f32 = 1.5;
 const FAR_M: f64 = 700.0;
 const BUDGET: usize = 64;
 /// Tile places looked up per frame when flying live.
@@ -72,13 +74,28 @@ struct CliffFrame {
     up: [f32; 4],
 }
 
+/// What the CPU needs of a block to cull it.
+struct Bound {
+    /// Middle from the tile's first block (m).
+    at: Vec3,
+    /// Half the longest side, and the radius with bend and raise (m).
+    half: f32,
+    radius: f32,
+    /// Has a plant in the crack above it.
+    plant: bool,
+}
+
 struct Tile {
     pages: Vec<u32>,
-    rocks: Arc<Vec<Rock>>,
+    base: IVec3,
+    blocks: Vec<Bound>,
     last: u64,
     /// Distance when last wanted (m).
     dist: f64,
 }
+
+/// Block ids per grid as the eye and as the sun sees them, and those with plants.
+type Lists = ([Vec<u32>; 6], [Vec<u32>; 6], Vec<u32>);
 
 /// Where a tile is: origin, upward share of the ground's normal, rock share.
 type Place = (DVec3, f64, f64);
@@ -310,7 +327,18 @@ impl CliffGpu {
                 gpu.queue.write_buffer(&self.rocks, (page as usize * PAGE * std::mem::size_of::<GpuRock>()) as u64, bytemuck::cast_slice(&data));
                 pages.push(page);
             }
-            st.tiles.insert(key, Some(Tile { pages, rocks: Arc::new(rocks), last: now, dist }));
+            let base = rocks.first().map_or(IVec3::ZERO, |r| r.mid);
+            let blocks = rocks
+                .iter()
+                .map(|r| Bound {
+                    at: (r.mid - base).as_vec3() / 512.0,
+                    half: r.half.max_element(),
+                    radius: r.half.length() + 2.0,
+                    // four blocks in ten
+                    plant: r.half.max_element() > 0.4 && (pcg3d([r.seed, 0, 0x61])[0] >> 24) < 100,
+                })
+                .collect();
+            st.tiles.insert(key, Some(Tile { pages, base, blocks, last: now, dist }));
         }
         let free = &mut st.free;
         let patience = if free.len() < PAGES / 8 { 2 } else { 600 };
@@ -336,43 +364,51 @@ impl CliffGpu {
         let sm = svp.as_mat4();
         let sun_scale = 1.0 / sm.transpose().x_axis.truncate().length(); // metres per clip unit
         let camf: IVec3 = cam9.as_ivec3();
-        let mut lists: [Vec<u32>; 6] = Default::default();
-        let mut sun_lists: [Vec<u32>; 6] = Default::default();
-        let mut plants: Vec<u32> = Vec::new();
-        for w in wanted.iter() {
-            let Some(Some(t)) = st.tiles.get(&w.1) else { continue };
-            let c = joint(w.2 - f.camera).as_vec3();
-            let r = tile_radius(w.1) as f32;
-            let seen = planes.iter().all(|p| p.truncate().dot(c) + p.w >= -r);
-            let uv = sm.transform_point3(c);
-            let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + r / sun_scale;
-            if !seen && !shades {
-                continue;
-            }
-            for (page, chunk) in t.pages.iter().zip(t.rocks.chunks(PAGE)) {
-                for (k, rock) in chunk.iter().enumerate() {
-                    let p: Vec3 = (rock.mid - camf).as_vec3() / 512.0;
-                    let r = rock.half.length() + 2.0;
-                    let dist = (p.length() - rock.half.max_element()).max(0.3);
-                    let px = 2.0 * rock.half.max_element() / (dist * f.px_angle as f32);
+        let (px_angle, tiles) = (f.px_angle as f32, &st.tiles);
+        // the ids to draw per grid, to the eye and to the sun, and the plants
+        let cull = |part: &[(f64, CliffKey, DVec3)]| {
+            let mut out: Lists = Default::default();
+            for w in part {
+                let Some(Some(t)) = tiles.get(&w.1) else { continue };
+                let c = joint(w.2 - f.camera).as_vec3();
+                let r = tile_radius(w.1) as f32;
+                let seen = planes.iter().all(|p| p.truncate().dot(c) + p.w >= -r);
+                let uv = sm.transform_point3(c);
+                let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + r / sun_scale;
+                if !seen && !shades {
+                    continue;
+                }
+                let base = (t.base - camf).as_vec3() / 512.0;
+                for (k, b) in t.blocks.iter().enumerate() {
+                    let p = base + b.at;
+                    let dist = (p.length() - b.half).max(0.3);
+                    let px = 2.0 * b.half / (dist * px_angle);
                     let lod = LOD_PX.iter().position(|&x| px > x).unwrap_or(5);
-                    let id = *page * PAGE as u32 + k as u32;
-                    if seen && planes.iter().all(|q| q.truncate().dot(p) + q.w >= -r) {
-                        lists[lod].push(id);
-                        // four blocks in ten have a plant in the crack above it
-                        let h = pcg3d([rock.seed, 0, 0x61]);
-                        if dist < PLANTS_M && rock.half.max_element() > 0.4 && (h[0] >> 24) < 100 {
-                            plants.push(id);
+                    let id = t.pages[k / PAGE] * PAGE as u32 + (k % PAGE) as u32;
+                    if seen && px > PX_LEAST && planes.iter().all(|q| q.truncate().dot(p) + q.w >= -b.radius) {
+                        out.0[lod].push(id);
+                        if b.plant && dist < PLANTS_M {
+                            out.2.push(id);
                         }
                     }
                     if shades {
                         let uv = sm.transform_point3(p);
-                        if uv.x.abs().max(uv.y.abs()) < 1.0 + r / sun_scale {
-                            sun_lists[(lod + 1).clamp(2, 5)].push(id);
+                        if uv.x.abs().max(uv.y.abs()) < 1.0 + b.radius / sun_scale {
+                            out.1[(lod + 1).clamp(2, 5)].push(id);
                         }
                     }
                 }
             }
+            out
+        };
+        let parts: Vec<Lists> = wanted.par_chunks(128).map(cull).collect();
+        let (mut lists, mut sun_lists, mut plants): Lists = Default::default();
+        for p in parts {
+            for l in 0..6 {
+                lists[l].extend(&p.0[l]);
+                sun_lists[l].extend(&p.1[l]);
+            }
+            plants.extend(&p.2);
         }
         let mut picks: Vec<u32> = Vec::new();
         let mut draws = |lists: &[Vec<u32>; 6]| {
@@ -412,7 +448,7 @@ impl CliffGpu {
         }
         if log && (st.frame.is_power_of_two() || st.frame.is_multiple_of(100)) {
             let tris: u64 = lists.iter().zip(LOD_N).map(|(l, n)| l.len() as u64 * (12 * n * n) as u64).sum();
-            let held: usize = st.tiles.values().flatten().map(|t| t.rocks.len()).sum();
+            let held: usize = st.tiles.values().flatten().map(|t| t.blocks.len()).sum();
             let mut times = std::mem::take(&mut st.times);
             times.sort_by(f64::total_cmp);
             eprintln!("cliffs: cpu p50 {:.2} max {:.2} ms over {} frames", times[times.len() / 2], times[times.len() - 1], times.len());
