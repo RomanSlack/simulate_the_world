@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use stw_render_core::readback;
 use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
@@ -501,10 +502,16 @@ impl Sh9Ring {
         }
     }
 
-    /// The newest coefficients that have arrived (rgb per coefficient), if any.
-    pub fn poll(&self, gpu: &GpuContext) -> Option<[[f32; 3]; 9]> {
+    /// The newest coefficients that have arrived (rgb per coefficient), if any; in a `fixed`
+    /// run those of the stated age before frame `now`.
+    pub fn poll(&self, gpu: &GpuContext, fixed: bool, now: u64) -> Option<[[f32; 3]; 9]> {
         let _ = gpu.device.poll(wgpu::PollType::Poll);
-        let ready: Vec<_> = self.bufs.iter().filter(|b| b.1.load(Ordering::SeqCst) == READY).collect();
+        let is = |b: &Arc<AtomicU8>, s: u8| b.load(Ordering::SeqCst) == s;
+        let due: Vec<_> = self.bufs.iter().filter(|b| !is(&b.1, FREE) && readback::due(fixed, b.2.get(), now, is(&b.1, READY))).collect();
+        for b in &due {
+            readback::wait(gpu, || is(&b.1, MAPPING));
+        }
+        let ready: Vec<_> = due.into_iter().filter(|b| is(&b.1, READY)).collect();
         let newest = newest(ready.iter().map(|b| b.2.get()));
         let mut out = None;
         for (k, (buf, state, _)) in ready.into_iter().enumerate() {
