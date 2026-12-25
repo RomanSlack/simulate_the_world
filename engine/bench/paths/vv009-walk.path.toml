@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "vv009-walk"
+planet = "wgs84"
+description = "Shimmer check of the valley floor (ADR 0103): the vv009 pose walking forward at 1.4 m/s for 2 s. Heights WGS84 ellipsoidal, held level."
+
+[[segment]]
+kind = "fly"
+name = "walk"
+key = [
+  { t = 0.00, position = [40.518969, -111.900714, 1333.7], heading_deg = 60.395, pitch_deg = -5.85, roll_deg = 0.0, fov_y_deg = 24.184 },
+  { t = 2.00, position = [40.518981456, -111.900685230, 1333.7], heading_deg = 60.395, pitch_deg = -5.85, roll_deg = 0.0, fov_y_deg = 24.184 },
+]

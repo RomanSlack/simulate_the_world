@@ -1,16 +1,18 @@
 """Regenerate Wasatch rock from the lidar: drainage cut along joints, then joint-bounded
-blocks with planar faces, at L23. Propagates the change to every coarser page.
+blocks with planar faces, at L24. Propagates the change to every coarser page.
 See docs/research/olympus-joints.md. All fields use planet-fixed metres and integer hashes.
 """
 import argparse
+import hashlib
 import heapq
 import json
+import struct
 import time
 from pathlib import Path
 
 import numba as nb
 import numpy as np
-from scipy.ndimage import gaussian_filter, grey_opening
+from scipy.ndimage import gaussian_filter, grey_opening, map_coordinates
 
 import height_preview as hp
 import olympus_joints as oj
@@ -350,6 +352,27 @@ def stack(base, rock, fr, J, Ji, sizes, amp, fam):
 
 
 @nb.njit(cache=True, parallel=True, fastmath=True)
+def ledges(h, rock, fr, axis, size, amount, fam):
+    """Benches across the face: each bed-square slab weathers into a steep riser with a shelf
+    on top. Spacing varies, and a shelf fades in and out along the face."""
+    out = h.copy()
+    q = 5 * size
+    for y in nb.prange(h.shape[0]):
+        for x in range(h.shape[1]):
+            if rock[y, x] < 0.02:
+                continue
+            e, nn = fr[0, 0]*x + fr[0, 1]*y + fr[0, 2], fr[1, 0]*x + fr[1, 1]*y + fr[1, 2]
+            c = axis[0] * e + axis[1] * nn + axis[2] * (h[y, x] - 2500)
+            k, lo, hi = cell_of(c, size, fam)
+            t = -lo / (hi - lo)
+            riser = min(t / 0.3, 1.0)  # the lower 30% of the old slope climbs the whole riser
+            key = mix(k, fam + 7)
+            live = ramp(0.35 + 1.8 * noise3(e / q + (key & np.uint64(255)), nn / q, 0.5, fam + 8))
+            out[y, x] += rock[y, x] * amount * live * (0.4 + 0.6 * u01(key, 16)) * (riser - t) * (hi - lo) / axis[2]
+    return out
+
+
+@nb.njit(cache=True, parallel=True, fastmath=True)
 def chip(h, rock, fr, J, sizes, share, patch, fam):
     """Drop blocks from the exposed face. What stays keeps the larger block's plane."""
     out = h.copy()
@@ -387,6 +410,28 @@ def load(src, window, level):
     return h, pi * s * P, pj * s * P
 
 
+def exposed(path, i, j, n):
+    """Measured bare-rock share (geology-0001, 38 m cells) at L23. A window starts on a page edge."""
+    with path.open("rb") as f:
+        magic, level, count, side = struct.unpack("<8sIII", f.read(20))
+        if (magic, level, side) != (b"STWRPG01", 18, P):
+            raise ValueError(f"Unexpected rock field in {path}")
+        keys = np.frombuffer(f.read(12 * count), "<u4").reshape(-1, 3)
+        rock = np.frombuffer(f.read(), np.uint8).reshape(count, P, P, 4)[..., 0] / 255
+    at = {tuple(k): q for q, k in enumerate(keys.tolist())}
+    x = (np.arange(n) + 0.5 + np.array([[i], [j]])) / 32 - 0.5
+    lo = np.floor(x).astype(int)
+    a, b = lo[:, 0] - 1
+    m = lo[0, -1] - a + 3
+    f = np.zeros((m, m))
+    for v in range(m):
+        for u in range(m):
+            q = at.get((bp.FACE, (a + u) // P, (b + v) // P))
+            if q is not None:
+                f[v, u] = rock[q, (b + v) % P, (a + u) % P]
+    return map_coordinates(f, np.meshgrid(x[1] - b, x[0] - a, indexing="ij"), order=1)
+
+
 def generate(h, i, j, o):
     """Metres of change at L24 for a window whose first L23 cell is (i, j)."""
     t = time.time()
@@ -398,6 +443,8 @@ def generate(h, i, j, o):
     # Bedrock: steep, or fairly steep and rough. Smooth hillsides keep their soil.
     rough = np.sqrt(gaussian_filter((h - gaussian_filter(h, 5))**2, 12)) / np.hypot(1, slope)
     rock = np.maximum(oj.smooth((slope - 1.4) / 0.3), oj.smooth((slope - 0.95) / 0.3) * oj.smooth((rough - 0.5) / 0.25))
+    if o.rock_field:
+        rock *= oj.smooth(exposed(o.rock_field, i, j, len(h)) / 0.3)
     rock = np.clip(gaussian_filter(rock, 2), 0, 1).astype(np.float32)
     # A quiet face in the survey stays a slab.
     calm = 1 - oj.smooth((gaussian_filter(rough, 8) - o.calm) / 0.4)
@@ -419,6 +466,8 @@ def generate(h, i, j, o):
     g = carve(s22, fr22, lead[::2, ::2], oj.reduce2(rock), o)[0]
     s = s + oj.expand(oj.expand(g - s22)).astype(np.float32)
     say("carve")
+    for k, (size, amount) in enumerate(o.ledges):
+        s = ledges(s, r24 * sound, fr, BLOCK[2], size, amount, 700 + 20 * k)
     for k, (size, amp, part) in enumerate(o.blocks):
         b = gaussian_filter(s, 0.12 * size / 0.55)
         v = stack(b, r24, fr, BLOCK, Ji, size * np.array(o.shape), amp, 500 + 100 * k)
@@ -444,6 +493,7 @@ def generate(h, i, j, o):
 
 def options(p):
     p.add_argument("--window", nargs="+", default=["olympus", "twin", "lone"], choices=WINDOWS)
+    p.add_argument("--rock-field", type=Path, help="geology R18.pages: no cliffs where it measured no bare rock")
     p.add_argument("--cleft", type=float, default=46, help="mean cleft spacing, m")
     p.add_argument("--cleft-width", type=float, default=9)
     p.add_argument("--notch", type=float, default=34)
@@ -452,6 +502,7 @@ def options(p):
     p.add_argument("--lift", type=float, default=60)
     p.add_argument("--shape", type=float, nargs=3, default=[1.0, 0.8, 1.0], help="block edge ratios: along clefts, beds, ledges")
     p.add_argument("--blocks", type=json.loads, default=[[48, 0.25, 0.45], [20, 0.25, 0.85], [8, 0.35, 0.9]], help="size m, unevenness, share of the relief")
+    p.add_argument("--ledges", type=json.loads, default=[], help="mean spacing m, strength, such as [[55, 0.7], [18, 0.6]]")
     p.add_argument("--chips", type=json.loads, default=[[4.5, 0.45], [2, 0.4]], help="size m, share fallen")
     p.add_argument("--calm", type=float, default=0.8, help="survey roughness, m, under which a face is a slab")
     p.add_argument("--quiet", type=float, default=0.85, help="how far slabs are left alone")
@@ -496,7 +547,10 @@ def build(src, out, o):
         overlay(src, out, row, regions)
         regions = [(a // 2, b // 2, coarser(d, a, b, level)) for a, b, d in regions]
     index.pop("checkpoints", None)
-    index["study"] = dict(name="wasatch-rock", measured_source=src.name, **{k: v for k, v in vars(o).items() if k not in ("source", "out", "preview")})
+    for row in index["levels"]:
+        for key in {"L24.pages": ["file"]}.get(row["file"], ["overlay"] if "overlay" in row else []):
+            row["sha256"] = hashlib.sha256((out / row[key]).read_bytes()).hexdigest()
+    index["study"] = dict(name="wasatch-rock", measured_source=src.name, **{k: v for k, v in {**vars(o), "rock_field": str(o.rock_field)}.items() if k not in ("source", "out", "preview")})
     (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
 
 
