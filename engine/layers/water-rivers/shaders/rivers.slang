@@ -447,7 +447,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float h_px = pf.cam_h.x + up_off + hor2 / (2.0 * pf.up_c.w);
     // The regenerated valley river has banks cut to its own level (layers/wetland): its water
     // ends at them instead of climbing 0.6 m up the bank.
-    float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;
+    // Only that river: baked creeks run in flat steps too, on banks nobody cut (CUT_BANK_HW in planform.rs).
+    float exact = pf.misc.w > 1.5 && s.half_width > 7.6 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;
     float tol = lerp(0.3, 0.03, exact) + lerp(1.0, 0.5, exact) * foot;
     // On steep reaches the horizontal survey uncertainty becomes
     // a vertical error proportional to grade. Follow the rock within

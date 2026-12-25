@@ -552,4 +552,24 @@ mod tests {
         }
         assert!(creeks == 2 && links > 0, "{creeks} creeks, {links} links");
     }
+
+    /// Only the regenerated river has banks cut to its level. Baked creeks run in flat steps
+    /// (the bake pools their level), which the tight height test would cut out of the picture.
+    #[test]
+    fn only_the_new_river_has_cut_banks() {
+        let r = small_bake();
+        let course = r.segments.iter().filter(|s| s.half_width() > CUT_BANK_HW).count();
+        assert_eq!(course, r.natural.course.len() - 1);
+        let Ok(bake) = Rivers::open(&crate::default_dir()) else { return };
+        let (mut flat, mut cut) = (0.0, 0.0);
+        for s in bake.segments.iter().filter(|s| s.half_width() <= JORDAN_HW) {
+            let len = (s.a[2] - s.a[0]).hypot(s.a[3] - s.a[1]);
+            if (s.b[0] - s.b[1]) / len < 0.002 {
+                flat += len;
+                cut += if s.half_width() > CUT_BANK_HW { len } else { 0.0 };
+            }
+        }
+        eprintln!("{:.0} km of baked creek in flat steps", flat / 1000.0);
+        assert_eq!(cut, 0.0);
+    }
 }
