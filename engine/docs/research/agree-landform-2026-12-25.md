@@ -40,3 +40,46 @@ ground, mean of eight sun azimuths, seen from above, as a ratio to level 23. Cas
 - Seen from 15 degrees up with the sun in front, the ratio reaches 1.07 at 9.5 m and 1.15 at 19 m cells on Olympus.
   That number leaves out cast shadows and ground hidden behind ground, so it is an upper guess, not a finding.
 - **Borders:** not measured again. audit-terrain checked v4: 0.02 m or less from level 17 up (its note, 22:15).
+
+## Skyline: drawn mesh against the finest surface
+
+Steady state, real selection and morph, 300 azimuths across the picture, rays to 40 km. Finest = level 24 height function
+(1 m pages plus one octave). Negative: the drawn ridge stands lower. Pixels of each photo's own size and lens.
+
+| Pose | px per rad | ridge, median distance | mean | worst 5 % | median | median in metres |
+|---|---|---|---|---|---|---|
+| vv001 | 10,325 | 15.4 km | -0.71 px | -1.93 px | -0.55 px | -0.85 m |
+| vv009 | 3,361 | 16.8 km | -0.78 px | -1.81 px | -0.69 px | -3.8 m |
+| vv014 | 4,514 | 3.4 km | -1.13 px | -2.79 px | -0.89 px | -0.73 m |
+| owner, 60 deg | 935 | 21.3 km | -1.07 px | -2.17 px | -1.04 px | -18 m |
+| valley-trees | 4,102 | 31.5 km | -0.49 px | -1.36 px | -0.40 px | -3.1 m |
+
+- **Every skyline is drawn 0.5 to 1.1 px too low**, always the same way. The offset stays near one pixel at any distance, so by
+  itself it is no jump; it blunts sharp crests. Ground under a fixed-level reader (trees, stones) on a crest is lowered as well.
+- Likely cause, reasoned and not separated by a run: page cells are area means (a crest loses about c^2/24 of its curvature) and
+  flat triangles hang below a crest (another c^2/12 on average), with c the 4 px cell.
+- **Not measured:** olympus-air, and the table of reader height against drawn mesh from 150 m to 40 km. The run ended at its time
+  limit, a second one got no build slot, and builds closed at 01:15. So whether far plants float or sink is still open.
+
+## CPU against GPU heights
+
+`terrain-metrics normal`, RTX 4090 (pod 6), generation kernel read back against f64, one cluster (81 vertices) per level 20 to 32
+at the Twin Peaks summit. Largest height error 0.031 mm at level 20 and 0.014 mm or less from 21 up; morph target 0.47 mm at level
+20, 0.12 mm or less from 22 up; normals 0.058 degrees. Contract: 1 mm + 1e-6 of the height. **Agrees**, at this one place.
+
+## Cube-face edge
+
+`terrain-metrics seam`, CPU, 600 points of the face 4 / face 2 edge, 125 W to 95 W. At level 11 the step is 0.06 m at most. At levels 20 and
+32, 60 points step by more than 1 m, 9 by more than 5 m, the largest **20.3 m** at 110.925 W. All 60 have page level 12 on one side and 11 on
+the other: the finer pages stop at the face edge. That is data coverage about 255 km north of home, not the mapping. Skirts hide the gap, not the step.
+
+## Proposal for the low skyline (untested)
+
+At a cell corner Catmull-Rom weighs the four cells per axis -1/16, 9/16, 9/16, -1/16. The same four samples weighed -1/12, 7/12, 7/12, -1/12
+give the point value of area means; -1/8, 5/8, 5/8, -1/8 would also lift the triangles to the ground's mean. No extra page reads.
+- Only where vertex level = page level and a finer page exists, for the vertex and for its morph target. The finest pages must keep Catmull-Rom,
+  since every near reader stands on it. "A finer page exists" must come from the page store, not from residency, or the ground depends on loading.
+- Node bounds must grow with it: CR_OVERSHOOT 0.28125 becomes 0.389 for 1/12 and 0.625 for 1/8, in select.rs and select.slang.
+- Readers at levels 18 to 22 (`height_at`) keep the old weights unless they are moved too.
+- Test first: `git show 193c11d6b:engine/layers/terrain/tests/landform_agree.rs` compares the three weights on the skyline and on the
+  reader gaps. It has never been compiled.
