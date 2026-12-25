@@ -18,7 +18,7 @@ pub struct Model {
     pub mie_sca: Rgb,
     pub mie_ext: Rgb,
     pub mie_g: f64,
-    pub mie_table: Option<&'static crate::params::MiePhaseTable>,
+    pub mie_table: Option<crate::params::MiePhaseTable>,
     pub oz_abs: Rgb,
     /// Density table ([`AtmosphereParams::density_nodes`]): per node at k km above the
     /// ground, ln Rayleigh density, ln aerosol density, ozone density.
@@ -51,22 +51,23 @@ fn f3(a: [f32; 3]) -> Rgb {
 
 impl Model {
     pub fn new(p: &AtmosphereParams) -> Self {
+        let air = p.aerosol();
         Self {
             bottom: p.bottom_radius_m as f64,
             top: p.top_radius_m(),
             ground_alt: p.ground_altitude_m as f64,
             ray_sca: f3(p.rayleigh_scattering),
-            mie_sca: f3(p.mie_scattering),
-            mie_ext: f3(p.mie_extinction),
-            mie_g: p.mie_g as f64,
-            mie_table: p.mie_phase_table,
+            mie_sca: f3(air.scattering),
+            mie_ext: f3(air.extinction),
+            mie_g: air.g as f64,
+            mie_table: air.phase,
             oz_abs: f3(p.ozone_absorption),
-            profile: p.density_nodes().map(|n| [n[0] as f64, n[1] as f64, n[2] as f64]),
+            profile: air.nodes.map(|n| [n[0] as f64, n[1] as f64, n[2] as f64]),
             albedo: f3(DEFAULT_GROUND_ALBEDO),
             ground_hit: true,
-            fwd: f3(p.mie_forward_fraction()),
+            fwd: f3(air.forward_fraction()),
             ray_band: f3(p.scattering_band[0]),
-            mie_band: f3(p.scattering_band[1]),
+            mie_band: f3(air.band),
         }
     }
 
@@ -576,7 +577,7 @@ pub fn hg_phase(g: f64, c: f64) -> f64 {
 impl Model {
     /// Aerosol phase function (1/sr) per channel at scattering-angle cosine `c`.
     pub fn mie_phase(&self, c: f64) -> Rgb {
-        match self.mie_table {
+        match &self.mie_table {
             Some(t) => t.eval(c),
             None => [hg_phase(self.mie_g, c); 3],
         }

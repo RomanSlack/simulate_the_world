@@ -46,13 +46,28 @@ pub const MIE_PHASE_TABLE_SIZE: usize = 256;
 /// Tabulated aerosol phase function per channel (1/sr). Entry i is at scattering angle
 /// pi (i / (N - 1))^2, so a quarter of the entries lie inside 9 deg, where the
 /// diffraction peak of coarse particles is (atmosphere-0004).
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MiePhaseTable {
     pub source: &'static str,
     pub values: [[f32; 3]; MIE_PHASE_TABLE_SIZE],
 }
 
 impl MiePhaseTable {
+    /// Asymmetry parameter per channel, from the table itself.
+    pub fn asymmetry(&self) -> [f64; 3] {
+        let (mut sum, mut g) = ([0.0; 3], [0.0; 3]);
+        let n = 4000;
+        for i in 0..n {
+            let th = std::f64::consts::PI * (i as f64 + 0.5) / n as f64;
+            let p = self.eval(th.cos());
+            for c in 0..3 {
+                sum[c] += p[c] * th.sin();
+                g[c] += p[c] * th.sin() * th.cos();
+            }
+        }
+        [0, 1, 2].map(|c| g[c] / sum[c])
+    }
+
     /// Linear interpolation in the table's own angle mapping (what the GPU sampler does).
     pub fn eval(&self, cos_theta: f64) -> [f64; 3] {
         let x = (cos_theta.clamp(-1.0, 1.0).acos() / std::f64::consts::PI).sqrt() * (MIE_PHASE_TABLE_SIZE - 1) as f64;
@@ -92,6 +107,53 @@ impl DensityProfile {
         let f = x - i as f64;
         self.nodes[i][c] as f64 * (1.0 - f) + self.nodes[i + 1][c] as f64 * f
     }
+}
+
+/// A second aerosol of the day beside the clear air's own (wildfire smoke, desert dust;
+/// ADR 0302 and 0304 Proposed), well mixed between two heights above the local ground. It is
+/// folded on the CPU into one effective aerosol ([`AtmosphereParams::aerosol`]), so the
+/// shaders and their cost do not change; `None` and an `aod550` of 0 are the clear air.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExtraAerosol {
+    /// Column optical depth at 550 nm.
+    pub aod550: f32,
+    /// Angstrom exponent of its extinction over the visible.
+    pub angstrom: f32,
+    /// Single-scattering albedo at [`WAVELENGTHS_NM`].
+    pub ssa: [f32; 3],
+    pub phase: &'static MiePhaseTable,
+    /// The layer, m above the local ground.
+    pub base_m: f32,
+    pub top_m: f32,
+}
+
+impl ExtraAerosol {
+    /// Column optical depth at [`WAVELENGTHS_NM`].
+    pub fn tau(&self) -> [f64; 3] {
+        WAVELENGTHS_NM.map(|l| self.aod550 as f64 * (550.0 / l).powf(self.angstrom as f64))
+    }
+
+    // Share of the layer within half a node spacing of node `k`, so that a top or base
+    // moving between two nodes changes the profile continuously.
+    fn density(&self, k: usize) -> f64 {
+        let (base, top) = (self.base_m as f64 * 1e-3 / PROFILE_STEP_KM, self.top_m as f64 * 1e-3 / PROFILE_STEP_KM);
+        let (a, b) = ((k as f64 - 0.5).max(0.0), k as f64 + 0.5);
+        ((top.min(b) - base.max(a)) / (b - a)).clamp(0.0, 1.0)
+    }
+}
+
+/// The aerosol the sun, the sky and the aerial view see ([`AtmosphereParams::aerosol`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aerosol {
+    /// Scattering and extinction at density 1, the local ground (1/m).
+    pub scattering: [f32; 3],
+    pub extinction: [f32; 3],
+    pub g: f32,
+    /// `None`: Henyey-Greenstein with `g`.
+    pub phase: Option<MiePhaseTable>,
+    /// Band factor on its scattering ([`AtmosphereParams::scattering_band`]).
+    pub band: [f32; 3],
+    pub nodes: [[f32; 4]; PROFILE_NODES],
 }
 
 /// Clear-air model. Versioned: a change is a world change (determinism hash).
@@ -135,6 +197,9 @@ pub struct AtmosphereParams {
     /// (extinction unchanged): [`SCATTERING_BAND_KURUCZ_REC709`] or [`SCATTERING_BAND_NONE`]
     /// (atmosphere-0014).
     pub scattering_band: [[f32; 3]; 2],
+    /// Smoke or dust of the day; `None` in clear air. The aerosol fields above describe the
+    /// clear air alone: read the sum with [`AtmosphereParams::aerosol`].
+    pub extra: Option<ExtraAerosol>,
 }
 
 impl AtmosphereParams {
@@ -159,6 +224,7 @@ impl AtmosphereParams {
             ozone_half_width_m: 15_000.0,
             density_profile: None,
             scattering_band: SCATTERING_BAND_NONE,
+            extra: None,
         }
     }
 
@@ -191,6 +257,7 @@ impl AtmosphereParams {
             ozone_half_width_m: 15_000.0,
             density_profile: Some(&crate::profile_table::AFGLMS_OPAC_CONTINENTAL_CLEAN),
             scattering_band: SCATTERING_BAND_NONE,
+            extra: None,
         }
     }
 
@@ -241,9 +308,67 @@ impl AtmosphereParams {
         Self { bottom_radius_m: 6_370_000.0, ground_altitude_m: 0.0, ..Self::natural_present_slc() }
     }
 
+    fn active_extra(&self) -> Option<&ExtraAerosol> {
+        self.extra.as_ref().filter(|e| e.aod550 > 0.0)
+    }
+
+    /// Clear air and `extra` as one aerosol. Columns are exact in every channel: extinction
+    /// adds by optical depth, albedo and phase function by scattering optical depth, and the
+    /// density profile is the sum at 550 nm. Only the mix's change with height is lost.
+    pub fn aerosol(&self) -> Aerosol {
+        let nodes = self.clear_nodes();
+        let clear = Aerosol {
+            scattering: self.mie_scattering,
+            extinction: self.mie_extinction,
+            g: self.mie_g,
+            phase: self.mie_phase_table.copied(),
+            band: self.scattering_band[1],
+            nodes,
+        };
+        let Some(e) = self.active_extra() else { return clear };
+        let column = |n: &[[f32; 4]; PROFILE_NODES]| column_nodes(n)[PROFILE_NODES - 1][1] as f64 * 1e3;
+        let clear_m = column(&nodes);
+        let layer_m = ((e.top_m - e.base_m) as f64).max(1.0);
+        let at = |k: usize| self.mie_extinction[1] as f64 * (nodes[k][1] as f64).exp() + e.aod550 as f64 / layer_m * e.density(k);
+        let mut sum = nodes;
+        for (k, n) in sum.iter_mut().enumerate() {
+            n[1] = (at(k) / at(0).max(1e-12)).max(1e-30).ln() as f32;
+        }
+        let m = column(&sum);
+        let tau = e.tau();
+        let ext: [f64; 3] = std::array::from_fn(|c| self.mie_extinction[c] as f64 * clear_m + tau[c]);
+        let sca = |c: usize| [self.mie_scattering[c] as f64 * clear_m, e.ssa[c] as f64 * tau[c]];
+        let mut p = MiePhaseTable { source: "clear air and the aerosol of the day", values: self.clear_phase_values() };
+        for (v, x) in p.values.iter_mut().zip(&e.phase.values) {
+            for c in 0..3 {
+                let [a, b] = sca(c);
+                v[c] = ((a * v[c] as f64 + b * x[c] as f64) / (a + b)) as f32;
+            }
+        }
+        // The band factor grows with the slope of the spectrum, 0 for a grey aerosol.
+        let slope = |x: [f64; 3]| (x[2] / x[0]).ln();
+        let own = slope(self.mie_extinction.map(f64::from));
+        let k = if own.abs() > 1e-6 { slope(ext) / own } else { 1.0 };
+        Aerosol {
+            scattering: std::array::from_fn(|c| (sca(c)[0] + sca(c)[1]) as f32 / m as f32),
+            extinction: ext.map(|t| (t / m) as f32),
+            g: p.asymmetry()[1] as f32,
+            phase: Some(p),
+            band: self.scattering_band[1].map(|b| 1.0 + (b - 1.0) * k as f32),
+            nodes: sum,
+        }
+    }
+
     /// The aerosol phase table the GPU uses: the tabulated function, or Henyey-Greenstein
     /// with `mie_g` sampled at the table's angles.
     pub fn mie_phase_values(&self) -> [[f32; 3]; MIE_PHASE_TABLE_SIZE] {
+        match self.active_extra() {
+            Some(_) => self.aerosol().phase.map_or_else(|| self.clear_phase_values(), |t| t.values),
+            None => self.clear_phase_values(),
+        }
+    }
+
+    fn clear_phase_values(&self) -> [[f32; 3]; MIE_PHASE_TABLE_SIZE] {
         if let Some(t) = self.mie_phase_table {
             return t.values;
         }
@@ -259,15 +384,22 @@ impl AtmosphereParams {
     /// per channel: the part of the phase function the delta-M truncation keeps in the beam
     /// (atmosphere-0009). 0.13 for the OPAC table.
     pub fn mie_forward_fraction(&self) -> [f32; 3] {
+        self.aerosol().forward_fraction()
+    }
+}
+
+impl Aerosol {
+    /// [`AtmosphereParams::mie_forward_fraction`].
+    pub(crate) fn forward_fraction(&self) -> [f32; 3] {
         let th_max = FORWARD_PEAK_DEG.to_radians();
         let n = 2000;
         let mut f = [0.0f64; 3];
         for i in 0..n {
             let th = th_max * (i as f64 + 0.5) / n as f64;
-            let p = match self.mie_phase_table {
+            let p = match &self.phase {
                 Some(t) => t.eval(th.cos()),
                 None => {
-                    let g = self.mie_g as f64;
+                    let g = self.g as f64;
                     let k = 1.0 + g * g - 2.0 * g * th.cos();
                     [(1.0 - g * g) / (4.0 * std::f64::consts::PI * k * k.sqrt()); 3]
                 }
@@ -279,6 +411,9 @@ impl AtmosphereParams {
         f.map(|x| x as f32)
     }
 
+}
+
+impl AtmosphereParams {
     /// The density table both the GPU and the CPU model evaluate: node k at height k km
     /// above the local ground holds [ln Rayleigh density, ln aerosol density, ozone
     /// density, 0], Rayleigh and ozone at altitude k km + `ground_altitude_m`. Linear
@@ -286,6 +421,10 @@ impl AtmosphereParams {
     /// From the `density_profile`, or the analytic profiles sampled at the nodes (exact
     /// for the exponentials; the ozone tent's corners are cut where they fall between nodes).
     pub fn density_nodes(&self) -> [[f32; 4]; PROFILE_NODES] {
+        self.aerosol().nodes
+    }
+
+    fn clear_nodes(&self) -> [[f32; 4]; PROFILE_NODES] {
         let g_km = self.ground_altitude_m as f64 * 1e-3;
         std::array::from_fn(|k| {
             let h = k as f64 * PROFILE_STEP_KM;
@@ -327,6 +466,11 @@ impl AtmosphereParams {
         }
         if let Some(p) = self.density_profile {
             for v in p.nodes.iter().flatten() {
+                eat(v.to_bits());
+            }
+        }
+        if let Some(e) = self.active_extra() {
+            for v in [e.aod550, e.angstrom, e.base_m, e.top_m].iter().chain(&e.ssa).chain(e.phase.values.iter().flatten()) {
                 eat(v.to_bits());
             }
         }
@@ -383,14 +527,15 @@ pub struct AtmosphereGpu {
 
 impl AtmosphereGpu {
     pub fn new(p: &AtmosphereParams, transmittance_steps: u32, multiscatter_steps: u32) -> Self {
+        let air = p.aerosol();
         let km = |a: [f32; 3], w: f32| [a[0] * 1e3, a[1] * 1e3, a[2] * 1e3, w];
         Self {
             rayleigh: km(p.rayleigh_scattering, p.rayleigh_scale_height_m * 1e-3),
-            mie_sca: km(p.mie_scattering, p.mie_scale_height_m * 1e-3),
-            mie_ext: km(p.mie_extinction, p.mie_g),
+            mie_sca: km(air.scattering, p.mie_scale_height_m * 1e-3),
+            mie_ext: km(air.extinction, air.g),
             ozone: km(p.ozone_absorption, p.ozone_peak_m * 1e-3),
             misc: {
-                let f = p.mie_forward_fraction();
+                let f = air.forward_fraction();
                 [f[0], f[1], f[2], p.ozone_half_width_m * 1e-3]
             },
             radii: [
@@ -400,10 +545,10 @@ impl AtmosphereGpu {
                 0.0,
             ],
             steps: [transmittance_steps, multiscatter_steps, 0, 0],
-            profile: p.density_nodes(),
-            column: column_nodes(&p.density_nodes()),
+            profile: air.nodes,
+            column: column_nodes(&air.nodes),
             band_ray: { let b = p.scattering_band[0]; [b[0], b[1], b[2], 0.0] },
-            band_mie: { let b = p.scattering_band[1]; [b[0], b[1], b[2], 0.0] },
+            band_mie: { let b = air.band; [b[0], b[1], b[2], 0.0] },
         }
     }
 }
