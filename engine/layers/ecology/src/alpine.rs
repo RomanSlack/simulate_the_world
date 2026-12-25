@@ -69,22 +69,29 @@ fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
 }
 
 /// Highest ground within [`ICE_REACH_M`] of each block of `b` by `b` cells, and the blocks per side.
-fn highest_near(h: &[f32], n: usize, b: usize, step_m: f64) -> (Vec<f32>, usize) {
-    let m = n / b;
-    let top: Vec<f32> = (0..m * m)
+/// `at` reads the height of a cell; blocks past the edge of the grid count too, so a basin keeps
+/// its ice whichever anchor the camera is near.
+fn highest_near(at: &(dyn Fn(i64, i64) -> f32 + Sync), n: usize, b: usize, step_m: f64) -> (Vec<f32>, usize) {
+    let (m, r) = (n / b, (ICE_REACH_M / (step_m * b as f64)).ceil() as i32);
+    // four by four samples of a block
+    let (w, s) = (m + 2 * r as usize, (b / 4).max(1));
+    let top: Vec<f32> = (0..w * w)
         .into_par_iter()
-        .map(|k| (0..b * b).map(|c| h[(k / m * b + c / b) * n + k % m * b + c % b]).fold(f32::MIN, f32::max))
+        .map(|k| {
+            let c = |i: usize, q: usize| ((i as i64 - r as i64) * b as i64) + (q * s + s / 2) as i64;
+            let q = b / s;
+            (0..q * q).map(|c4| at(c(k % w, c4 % q), c(k / w, c4 / q))).fold(f32::MIN, f32::max)
+        })
         .collect();
-    let r = (ICE_REACH_M / (step_m * b as f64)).ceil() as i32;
     let near = (0..(m * m) as i32)
         .into_par_iter()
         .map(|k| {
-            let (x, y, m) = (k % m as i32, k / m as i32, m as i32);
+            let (x, y) = (k % m as i32, k / m as i32);
             let mut v = f32::MIN;
-            for j in (y - r).max(0)..=(y + r).min(m - 1) {
-                for i in (x - r).max(0)..=(x + r).min(m - 1) {
-                    if (i - x).pow(2) + (j - y).pow(2) <= r * r {
-                        v = v.max(top[(j * m + i) as usize]);
+            for j in 0..=2 * r {
+                for i in 0..=2 * r {
+                    if (i - r).pow(2) + (j - r).pow(2) <= r * r {
+                        v = v.max(top[(y + j) as usize * w + (x + i) as usize]);
                     }
                 }
             }
@@ -149,7 +156,8 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             height(la, lo)
         })
         .collect();
-    let valley = blur(&blur(&h, n, cells(600.0)), n, cells(400.0));
+    let wide = |m: f64| cells(m).min(n / 4);
+    let valley = blur(&blur(&h, n, wide(600.0)), n, wide(400.0));
     let (h12, h40, h120) = (blur(&h, n, cells(12.0)), blur(&blur(&h, n, cells(32.0)), n, cells(20.0)), blur(&blur(&h, n, cells(96.0)), n, cells(64.0)));
     let grad = |f: &[f32], x: usize, y: usize, r: usize| {
         let (x0, x1, y0, y1) = (x.saturating_sub(r), (x + r).min(n - 1), y.saturating_sub(r), (y + r).min(n - 1));
@@ -181,8 +189,16 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
         })
         .collect();
     let rough = blur(&bend, n, 2);
-    let b = cells(64.0);
-    let (near, m) = highest_near(&h, n, b, step_m);
+    let b = cells(64.0).max(8);
+    let inside = |v: i64| (0..n as i64).contains(&v);
+    let cell = |x: i64, y: i64| {
+        if inside(x) && inside(y) {
+            return h[y as usize * n + x as usize];
+        }
+        let (la, lo) = at(x as f64 + 0.5, y as f64 + 0.5);
+        height(la, lo)
+    };
+    let (near, m) = highest_near(&cell, n, b, step_m);
     let source = |x: usize, y: usize| {
         let c = |v: usize| ((v as f32 + 0.5) / b as f32 - 0.5).clamp(0.0, (m - 1) as f32);
         let (u, v) = (c(x), c(y));
@@ -283,14 +299,22 @@ impl Mix {
     }
 }
 
+/// Years with the most July snow of 2016 to 2026 (2019: 3.9 km2 on 15 July; 2023: the largest patches).
+const SNOW_RICH: [i32; 2] = [2019, 2023];
+
 /// Snow score that must be exceeded for snow to lie on a day of the year: broad fields in June,
-/// hollows under cliffs in late July, nothing in September, building up again from October to
-/// New Year. Periodic, so no day jumps.
-pub fn snow_threshold(day: f64) -> f32 {
-    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 1.00), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+/// hollows under cliffs in July, nothing in September, building up again from October to New
+/// Year. The summer knots give the snow area of the median year 2016 to 2026 above 2,900 m
+/// (Sentinel-2, docs/research/snowline-wasatch.md of lane scout-snowline: 8.6 km2
+/// on 15 June, 1.2 on 1 July, 0.04 on 15 July). `SNOW_RICH` years melt later: their knots are set by
+/// eye on photos of 21 July 2023, not fitted. Periodic, so no day jumps within a year.
+pub fn snow_threshold(day: f64, year: i32) -> f32 {
+    const MEDIAN: [(f64, f64); 9] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.70), (182.0, 0.97), (196.0, 1.11), (213.0, 1.14), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    const RICH: [(f64, f64); 9] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.70), (182.0, 0.82), (196.0, 0.95), (213.0, 1.06), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    let year = if SNOW_RICH.contains(&year) { RICH } else { MEDIAN };
     let d = (day - 1.0).rem_euclid(365.0) + 1.0;
-    let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
-    let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
+    let k = year.windows(2).position(|w| d < w[1].0).unwrap();
+    let ((d0, v0), (d1, v1)) = (year[k], year[k + 1]);
     (v0 + (v1 - v0) * (d - d0) / (d1 - d0)) as f32
 }
 
@@ -667,6 +691,20 @@ mod tests {
     }
 
     #[test]
+    fn a_peak_beyond_the_grid_still_feeds_its_basin() {
+        // A 2,700 m basin 550 m north of the anchor, a 3,100 m wall 1.0 km further: 14 m beyond
+        // the edge of the small grid, inside the large one. A 2,800 m bench in the south, too low to
+        // hold ice, keeps both grids in the alpine zone.
+        let a = anchor(40.6, -111.7);
+        let (lat, lon) = anchor_deg(a);
+        let p = lat + 550.0 / M_PER_DEG;
+        let f = move |la: f64, _: f64| if (la - p) * M_PER_DEG > 1_000.0 { 3_100.0 } else if (la - p) * M_PER_DEG < -900.0 { 2_800.0 } else { 2_700.0 };
+        let zone = |n: usize| Field { anchor: a, data: bake(&f, &|_, _| 1.0, &|_, _| None, a, ANCHOR_DEG, n, STEP_M), n }.texel(p, lon).map_or(0.0, |t| t[4]);
+        let (small, large) = (zone(768), zone(1_536));
+        assert!(large > 0.9 && (small - large).abs() < 0.01, "small grid {small}, large grid {large}");
+    }
+
+    #[test]
     fn low_ground_has_no_field() {
         assert!(bake(&|_, _| 1_300.0, &|_, _| 1.0, &|_, _| None, anchor(40.7, -111.86), ANCHOR_DEG, 64, STEP_M).is_none());
     }
@@ -748,10 +786,13 @@ mod tests {
     #[test]
     fn snow_season_has_no_jump() {
         for d in 1..=365 {
-            let step = snow_threshold(d as f64 + 1.0) - snow_threshold(d as f64);
-            assert!(step.abs() < 0.02, "day {d}: {step}");
+            for year in [2020, 2023] {
+                let step = snow_threshold(d as f64 + 1.0, year) - snow_threshold(d as f64, year);
+                assert!(step.abs() < 0.02, "day {d} of {year}: {step}");
+            }
         }
-        assert!(snow_threshold(330.0) < snow_threshold(241.0) && snow_threshold(166.0) < snow_threshold(202.0));
+        let at = |d: f64| snow_threshold(d, 2020);
+        assert!(at(330.0) < at(241.0) && at(166.0) < at(202.0) && snow_threshold(196.0, 2023) < at(196.0));
     }
 
     #[test]
