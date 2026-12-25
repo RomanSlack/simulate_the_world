@@ -30,7 +30,6 @@ pub mod slabs;
 pub mod taluscones;
 pub mod tors;
 pub mod washes;
-#[allow(clippy::precedence)]
 
 use site::{COARSE, Site};
 
@@ -51,15 +50,16 @@ pub struct Generator {
 }
 
 /// Generators whose lane reports a passed test of its own file. Three kinds of evidence, kept apart
-/// (2026-12-25 01:10): `own` = the lane's test against lidar windows, often seen while tuning; `numbers` = the
+/// (2026-12-25 01:15): `own` = the lane's test against lidar windows, often seen while tuning; `numbers` = the
 /// independent judge check-forms; `picture` = the blind sheet of check-looks. Own tests are not a proof.
 ///
 /// | landform | own | numbers | picture | |
 /// |---|---|---|---|---|
 /// | all in `ALL` | passed | none yet | none yet | misses are in docs/research/landforms |
-/// | gullies | contract only | none yet | rejected | combed streaks, gullies on open spurs, pinched ends |
+/// | gullies | passed | none yet | rejected | 00:56, older version: combed streaks, gullies on open spurs, pinched ends |
 /// | ledges | passed | none yet | none yet | its lane: not ready as default, 1.6 times too strong on unseen ground |
-/// | slabs, scree, crests, creep, deltas, dunes, karst, landslides | fails or not reported | none yet | none yet | |
+/// | slabs | fails at 4, 8 and 16 m | none yet | none yet | |
+/// | deltas, karst, landslides | not reported | none yet | none yet | |
 ///
 /// Not run together yet with these weights (built in below): a chute is smooth, so fans give way to it; along the beds ribs give way to flatirons.
 /// Gullies, when they come back, must give way to chutes too.
@@ -67,7 +67,10 @@ pub const ALL: &[Generator] = &[
     Generator { name: "benches", raw: benches::raw, weight: benches::weight },
     Generator { name: "chutes", raw: chutes::raw, weight: chutes::weight },
     Generator { name: "cirques", raw: cirques::raw, weight: cirques::weight },
+    Generator { name: "creep", raw: creep::raw, weight: creep::weight },
+    Generator { name: "crests", raw: crests::raw, weight: crests::weight },
     Generator { name: "debrisflows", raw: debrisflows::raw, weight: debrisflows::weight },
+    Generator { name: "dunes", raw: dunes::raw, weight: dunes::weight },
     Generator { name: "fans", raw: fans::raw, weight: |s| fans::weight(s) * (1.0 - chutes::weight(s)) },
     Generator { name: "flatirons", raw: flatirons::raw, weight: flatirons_on_quartzite },
     Generator { name: "moraines", raw: moraines::raw, weight: moraines::weight },
@@ -76,6 +79,7 @@ pub const ALL: &[Generator] = &[
     Generator { name: "ribs", raw: ribs::raw, weight: |s| ribs::weight(s) * (1.0 - flatirons_on_quartzite(s)) },
     Generator { name: "rivers", raw: rivers::raw, weight: rivers::weight },
     Generator { name: "rockglaciers", raw: rockglaciers::raw, weight: rockglaciers::weight },
+    Generator { name: "scree", raw: scree::raw, weight: scree::weight },
     Generator { name: "taluscones", raw: taluscones::raw, weight: taluscones::weight },
     Generator { name: "tors", raw: tors::raw, weight: tors::weight },
     Generator { name: "washes", raw: washes::raw, weight: washes::weight },
@@ -86,15 +90,11 @@ fn flatirons_on_quartzite(s: &Site) -> f32 { if s.ground == site::Ground::Quartz
 
 /// Compiled, but not fit as a default: only by name. The table above says why.
 pub const WAITING: &[Generator] = &[
-    Generator { name: "creep", raw: creep::raw, weight: creep::weight },
-    Generator { name: "crests", raw: crests::raw, weight: crests::weight },
     Generator { name: "deltas", raw: deltas::raw, weight: deltas::weight },
-    Generator { name: "dunes", raw: dunes::raw, weight: dunes::weight },
     Generator { name: "gullies", raw: gullies::raw, weight: gullies::weight },
     Generator { name: "karst", raw: karst::raw, weight: karst::weight },
     Generator { name: "landslides", raw: landslides::raw, weight: landslides::weight },
     Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
-    Generator { name: "scree", raw: scree::raw, weight: scree::weight },
     Generator { name: "slabs", raw: slabs::raw, weight: slabs::weight },
 ];
 

@@ -47,3 +47,4 @@ Margins (4 degrees, 25%) were set before the first run on test windows: two neig
 - Shallow runnels (0.11 of the spacing): steps ran across the fall like contour lines. 0.24 turns them down the dip.
 - Thin beds (1.6 m) at 0.9: right numbers, but every slab striped. 0.45, with the 4.2 m beds nearly always whole.
 - Smooth steps 0.35 of the ground's rate wide: up to 13 rise over run in places (contract). Straight ramps, sized for runnel sides of 0.7.
+- After the hand-over: rounded ribs and fewer, deeper runnels (section to the power 1.5, depth squared) against the chevrons. Fewer chevrons, but the slope across the fall drops to 0.42 for 0.66 and the 4 to 16 m relief by a quarter against the lidar (one fit window), and the plates look melted. Reverted.

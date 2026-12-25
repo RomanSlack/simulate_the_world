@@ -97,7 +97,8 @@ fn channels(s: &Site, seed: [u32; 4], trunk: f32) -> f32 {
         let low = [k - 8, k - 7, k - 6, k - 1, k + 1, k + 6, k + 7, k + 8].into_iter().min_by_key(|&q| p[q]).unwrap_or(k);
         if p[low] >= p[k] { continue; }
         let (a, b) = (node(k), node(low));
-        let far = |q: usize| (a[q].min(b[q]) as f32) > at[q] + 0.65 * T as f32 || (a[q].max(b[q]) as f32) < at[q] - 0.65 * T as f32;
+        // Branch points used lie within 0.19 of a trunk cell, and look for a trunk within 0.25.
+        let far = |q: usize| (a[q].min(b[q]) as f32) > at[q] + 0.46 * T as f32 || (a[q].max(b[q]) as f32) < at[q] - 0.46 * T as f32;
         if far(0) || far(1) { continue; }
         seg[n] = (a, b);
         n += 1;

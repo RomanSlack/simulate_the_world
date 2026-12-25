@@ -11,7 +11,8 @@ const TOP: u32 = 17;
 const OCTAVES: u32 = 4;
 /// Gully spacing as a share of the cell.
 const WAVE: f32 = 0.6;
-/// Reach of a cell's stamp, in widths. The jitter is +-0.25, so 3 x 3 cells hold every stamp.
+/// Reach of a cell's stamp, in widths. The jitter is +-0.175 east and north, 0.25 at most across any edge, so 3 x 3
+/// cells hold every stamp.
 const REACH: f32 = 1.25;
 /// Half the depth over the spacing on an average gullied hillside of 37 degrees.
 const DEPTH: f32 = 0.14;
@@ -49,7 +50,7 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
         for (ci, cj) in s.around(level) {
             let r = hash(seed, s.face, level, ci, cj, STREAM);
             let d = s.from_cell(level, ci, cj);
-            let d = [d[0] + (unit(r[0]) - 0.5) * 0.5 * size, d[1] + (unit(r[1]) - 0.5) * 0.5 * size];
+            let d = [d[0] + (unit(r[0]) - 0.5) * 0.35 * size, d[1] + (unit(r[1]) - 0.5) * 0.35 * size];
             let t = 1.0 - (d[0] * d[0] + d[1] * d[1]) / (REACH * REACH * size * size);
             if t <= 0.0 { continue; }
             // The fall a quarter of the way to the stamp's middle (half way made more folds), so that its gullies bend with the hill.
@@ -274,8 +275,8 @@ mod tests {
 
     /// Margins: the gully slope within half to one and a half of the lidar's (or 0.03),
     /// because one seed is one draw; no octave above the lidar's, because gullies are only part of it; median
-    /// slope within 2.5 degrees; no more than 0.3% of the ground under water. The factor, the 0.3% and the octave rule were set before the look, the
-    /// 0.03 for quiet ground and the 2.5 degrees after it.
+    /// slope within 2.5 degrees; no more than 0.3% of the ground under water. The factor, the 0.3% and the octave rule
+    /// were set before the look, the 0.03 for quiet ground and the 2.5 degrees after it.
     #[test]
     fn lidar_places() {
         for (p, l) in &PLACES {
