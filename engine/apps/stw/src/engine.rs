@@ -2139,6 +2139,7 @@ impl Engine {
                     sky_bounce: self.sky_bounce,
                     plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
                     wind_field,
+                    prev: self.taa_prev.map(|(v, p, _)| (v.as_mat4(), cam.pos - p)),
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                 },

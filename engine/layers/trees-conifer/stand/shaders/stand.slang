@@ -57,7 +57,7 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 11 explicit crowns: white lit crown, red self-shadowed crown, blue lit gap, green shadowed gap, 12 black: what remains is path radiance, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns; 19 black: the control (white there is sky, not the stand)), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 11 explicit crowns: white lit crown, red self-shadowed crown, blue lit gap, green shadowed gap, 12 black: what remains is path radiance, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns; 19 black: the control (white there is sky, not the stand), 20 white: mapped trees (spires) that move at least w px a frame more than the ground behind them, all else black), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
@@ -78,6 +78,8 @@ struct StandFrame
     float4 map_rho; // needle crowns' reflectance
     float4 map_tau; // and transmittance
     float4 wind_field[WIND_ROWS]; // layers/wind; all zero holds the crowns still
+    float4x4 vp_prev;       // last frame's unjittered view-projection (camera-relative)
+    float4 delta;           // xyz: camera position minus last frame's (m), w: 1 writes vis.motion
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -91,8 +93,16 @@ struct StandFrame
 
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
+[[vk::binding(12, 0)]] [[vk::image_format("rg16f")]] WTexture2D<float2> out_motion; // vis.motion (ADR 0100), written where a spire stands
 
 #include "spires.slang"
+
+// Last frame's NDC of a camera-relative point that stands still.
+float2 ndc_prev(float3 q)
+{
+    float4 h = mul(F.vp_prev, float4(q + F.delta.xyz, 1.0));
+    return h.xy / h.w;
+}
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
 // apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
@@ -531,6 +541,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
     int2 px = int2(id.xy);
     float depth = vis_depth.Load(int3(px, 0));
     float4 outv = float4(0.0, 0.0, 0.0, 0.0);
+    float extra_px = 0.0; // what a spire moves more than the ground behind it since the last frame
     if (depth > 0.0)
     {
         float3 p = rel_at(px, size);
@@ -1120,6 +1131,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 SpireHit c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
                 if (c.hit > 0.5)
                 {
+                    // vis.depth keeps the ground behind the tree, so render.taau moves this pixel's
+                    // history with that ground: add what the nearer crown moves more.
+                    if (F.delta.w > 0.5)
+                    {
+                        float2 extra = ndc_prev(p + v * (c.s / max(length(ve.xy), 0.04))) - ndc_prev(p);
+                        out_motion.Store(id.xy, extra);
+                        extra_px = length(extra * 0.5 * float2(size));
+                    }
                     float2 e = ve.xy / max(length(ve.xy), 1e-4);
                     MapPoint at = mp;
                     at.cell += (mp.je * e.x + mp.jn * e.y) * c.s;
@@ -1181,5 +1200,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             }
         }
     }
+    if (uint(F.dbg.x) == 20u) outv = float4(outv.a < -3.5 && extra_px >= F.dbg.w ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0), -4.0);
     out_stand.Store(id.xy, outv);
 }

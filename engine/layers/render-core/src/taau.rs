@@ -19,7 +19,8 @@ use crate::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 pub const TAAU_PASS: &str = "render.taau";
 
 /// `vis.motion`: NDC offset (this frame to the last) of the drawn surface's own motion.
-/// Cleared to zero before the first pass that draws; written with `vis.depth`.
+/// Cleared to zero before the first pass that draws; written with `vis.depth`. A pass that draws
+/// something nearer than `vis.depth` says writes the extra camera motion of that thing.
 pub const MOTION: ResourceId = ResourceId::Shared("vis.motion");
 pub const MOTION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
@@ -34,7 +35,7 @@ pub fn import_motion(graph: &mut crate::FrameGraph, gpu: &GpuContext, width: u32
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: MOTION_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
         }),

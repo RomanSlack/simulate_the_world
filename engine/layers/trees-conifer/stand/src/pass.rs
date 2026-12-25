@@ -12,7 +12,7 @@ use glam::{DMat3, DVec3, Mat4};
 use stw_ecology::{CommunityField, gpu::GpuField};
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
-use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
+use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, taau::MOTION, vis::VIS_DEPTH};
 
 use crate::map::{BLOCK, GpuMap, MAP_N};
 use crate::near::NearPlacement;
@@ -75,6 +75,8 @@ struct StandFrame {
     map_rho: [f32; 4],
     map_tau: [f32; 4],
     wind_field: stw_wind::FieldRows,
+    vp_prev: [[f32; 4]; 4],
+    delta: [f32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -103,6 +105,9 @@ pub struct StandFrameInput {
     pub plant_snow: Option<[f32; 4]>,
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
+    /// Last frame's unjittered view-projection and this camera position minus last frame's (m),
+    /// as `render.taau` gets them; None writes no `vis.motion`.
+    pub prev: Option<(Mat4, DVec3)>,
 }
 
 struct Shared {
@@ -580,6 +585,11 @@ impl Stand {
             u.wind_field = f.wind_field;
         }
         u.rock[3] = self.shared.snow as u32 as f32;
+        // `STW_SPIRE_MOTION=0`: the mapped trees move with the ground behind them (A/B)
+        if let Some((vp, d)) = f.prev.filter(|_| std::env::var("STW_SPIRE_MOTION").as_deref() != Ok("0")) {
+            u.vp_prev = vp.to_cols_array_2d();
+            u.delta = d.as_vec3().extend(1.0).to_array();
+        }
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
@@ -597,10 +607,11 @@ struct StandPass {
     bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
-const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
-const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
+// MOTION is written only where a spire stands, so the graph has to keep what is there: a read too.
+const READS: &[ResourceId] = &[MOTION, VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
+const READS_ROCK: &[ResourceId] = &[MOTION, VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
+const READS_SNOW: &[ResourceId] = &[MOTION, VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
+const READS_ROCK_SNOW: &[ResourceId] = &[MOTION, VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
@@ -609,7 +620,7 @@ impl Pass for StandPass {
                 (true, false) => READS_ROCK,
                 (false, true) => READS_SNOW,
                 (true, true) => READS_ROCK_SNOW,
-            }, writes: &[FOREST_SURFACE], max_dispatches: 1 }
+            }, writes: &[FOREST_SURFACE, MOTION], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -631,6 +642,7 @@ impl Pass for StandPass {
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
+                    tv(12, r.view(MOTION)),
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

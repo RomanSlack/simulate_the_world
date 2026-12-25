@@ -408,3 +408,9 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-25, far crowns in fast flight (swarm flight-smear)
+
+Branch swarm/flight-smear, not handed over. The mapped trees (spires.slang) write no depth, so `render.taau` moved their history with the ground behind them. Measured with `bench/motion/flypast.sh` (60 m/s sideways past Olympus, 50 frames a second, 16-sample truth): the crowns stood 0.11 px off, against 0.01 to 0.05 px for near plants and ground, and were as sharp as those. The estimate of 0.6 to 0.9 px a frame with doubled crowns was wrong, because the ground behind a crown on a slope is close and TAA's clip holds the rest. On the branch the stand writes the parallax into `vis.motion` (0.02 px off, error on far conifers down 6 to 12%). `STW_SPIRE_MOTION=0` gives the old motion; `STW_STAND_DEBUG=20` paints the mapped trees white, with `STW_STAND_DEBUG_THR=px` only those that move at least so much more than the ground.
+
+Open: ten still views old against new and an exclusive timing were not run. Where a drawn tree or shrub (300 m and more away) stands behind a spire, its motion is overwritten though the resolve shows it; the pixels are not counted. The volume crowns (`tree_trace`) and traced shrubs still move with the ground.

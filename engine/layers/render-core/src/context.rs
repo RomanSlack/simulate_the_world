@@ -20,7 +20,9 @@ pub const REQUIRED_FEATURES: wgpu::Features = wgpu::Features::TIMESTAMP_QUERY
     .union(wgpu::Features::PARTIALLY_BOUND_BINDING_ARRAY)
     .union(wgpu::Features::SUBGROUP)
     .union(wgpu::Features::IMMEDIATES)
-    .union(wgpu::Features::SHADER_F16);
+    .union(wgpu::Features::SHADER_F16)
+    // vis.motion (Rg16Float) as a storage texture: compute passes that trace plants write it.
+    .union(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
 
 /// Which physical adapter to use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
