@@ -3,6 +3,7 @@
 //! Every number comes from docs/research/air/air-dust.md; the optics are in `dust_table`.
 
 pub use crate::dust_table::{ANGSTROM, PHASE, SSA};
+use crate::params::ExtraAerosol;
 
 /// A cold front as the weather sees it. `id` is the integer address of the event (its day
 /// number); it decides whether the playas had loose dust to give.
@@ -36,6 +37,12 @@ impl Dust {
         self.extinction_km * self.top_m * 1e-3
     }
 
+    /// The aerosol slot of `AtmosphereParams` (`extra`); `None` without dust. In steps of 1/512
+    /// of optical depth, so that a steady wind does not rebuild the sky tables every frame.
+    pub fn aerosol(self) -> Option<ExtraAerosol> {
+        (self.extinction_km > 0.).then(|| ExtraAerosol { aod550: (self.aod550() * 512.).ceil() / 512., angstrom: ANGSTROM, ssa: SSA, phase: &PHASE, base_m: 0., top_m: self.top_m })
+    }
+
     /// Distance at which a black object keeps 5% contrast (the airport's definition), km.
     pub fn visibility_km(self) -> f32 {
         3. / self.extinction_km
@@ -47,8 +54,9 @@ impl Dust {
     }
 }
 
-/// Median mixed-layer depth of the 17 h sounding on dust days (tools/dust/mixed_depth.py).
-pub const TOP_M: f32 = 2_900.;
+/// Median mixed-layer depth of the 17 h sounding on 103 dust days (tools/dust/mixed_depth.py;
+/// quartiles 1,200 and 3,700 m).
+pub const TOP_M: f32 = 2_600.;
 /// Hours after the wind shift by which the cold air has replaced the dusty air.
 pub const CLEAR_H: f32 = 8.;
 
