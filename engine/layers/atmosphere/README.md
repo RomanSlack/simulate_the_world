@@ -273,3 +273,7 @@ with both the observer timing and lighting changes.
 - Sky rays split where they leave Earth's shadow, with 4x steps towards the Sun in twilight. With 32 plain steps the sky jumped 1.7x within a degree at 17 deg above the sunset (sun -5.7). Now under 5% per degree against 3,000 steps.
 - `sunset_by_height`: the true sun through sunset at each height. Equal to `sun_by_height` from 0.5 deg up.
 - Still open: the model is brighter than the USNO curve all through twilight (1.5 times at -3 deg), and `scout-skylight` finds the overhead sky about 30% too red at -6 deg against its spectral reference.
+
+### 2026-12-25: GPU tests no longer crash (fu-clouds)
+
+Every GPU test made its own Vulkan instance and device, on parallel test threads, and the test process then died with SIGSEGV in 7 of 16 runs (`sky`, `aerial`, RTX PRO 4500). The tests of one binary now take turns on one device that is never dropped (`tests/common/mod.rs`): 0 crashes in 40 runs over the five GPU test binaries. New GPU tests should use `common::ctx()`.
