@@ -80,11 +80,11 @@ pub struct Groups {
 }
 
 impl Groups {
-    /// Groups steered by the lidar field where there is one; `STW_GROUPS=0` places trees cell by
-    /// cell as before, `STW_GROUPS=2` leaves the lidar field out.
+    /// `STW_GROUPS=1`: groups steered by the lidar field where there is one, `=2` without it. Off by
+    /// default: thin cover comes out too low and dotted (layer README, 2026-12-25).
     pub fn from_env() -> Option<Self> {
         let v = std::env::var("STW_GROUPS").unwrap_or_default();
-        if v == "0" {
+        if v != "1" && v != "2" {
             return None;
         }
         let open = || TreeField::open(&TreeField::default_path()).map_err(|e| eprintln!("trees-conifer: groups without lidar: {e}")).ok();

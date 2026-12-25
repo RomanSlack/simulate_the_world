@@ -1,6 +1,6 @@
 # ADR 0166: Conifers stand in groups placed by a parent and offspring process
 
-**Status:** Proposed
+**Status:** Proposed (code off by default: not ready, see "State on 2026-12-25")
 **Date:** 2026-12-25
 **Affects:** trees-conifer (tree map of ADR 0090: placement and size only), one line in apps/stw
 
@@ -34,7 +34,7 @@ nearly equal. Measured on five 1 km tiles of the 2013 lidar at Mount Olympus (ca
    the lidar misses small trees on steep rock, by how much is not measured. Elsewhere the same process runs without it. Source: USGS
    3DEP Wasatch 2013 (1 m canopy heights of data-pipeline-0012, six 1 km tiles). SHA-256 of the file built
    2026-12-24: 45898a22305387ed343d0c30ad213b7dff727136a0872bd1feba9556d07662d9.
-6. `STW_GROUPS=0` gives the map of ADR 0090 back, `STW_GROUPS=2` leaves the lidar file out.
+6. Until the tests pass it is a switch: `STW_GROUPS=1`, or `=2` without the lidar file. Unset is the map of ADR 0090.
 7. The map, its format and both renderers stay as they are, so every distance shows the same trees.
 
 ## Alternatives considered
@@ -47,7 +47,7 @@ nearly equal. Measured on five 1 km tiles of the 2013 lidar at Mount Olympus (ca
 
 ## Consequences
 
-- A block reads its own cells and a rim of two, so any two windows agree; tests cover it.
+- A block reads its own cells and a rim of two, so any two windows agree (test passes).
 - Yes or no choices compare hashes with integer sums. The inputs (cover, suitability, crown area through
   `powf` and `exp2`) come from CPU
   floats, quantised to integers, as in ADR 0090: not proven bit-equal on other machines. The map is made
@@ -58,3 +58,12 @@ nearly equal. Measured on five 1 km tiles of the 2013 lidar at Mount Olympus (ca
 
 A blind comparison at vv014 prefers the old trees; crown area per hectare departs from the cover asked
 for by more than 12%; or the stand pass costs more than 1.5 times as much.
+
+## State on 2026-12-25
+
+Known: blind reviews preferred groups at vv014 three times (small margins) and the old map from the air
+three times (twice clearly). The cover test fails: asked 0.05, got 0.019, outside the 12% above. The test
+that measured openings stay open fails too. So by this ADR's own measure decision 4 is not met yet.
+Not known: cost of the stand pass, cover at 0.15 and more, the seam beyond the map's edge, and whether the
+old map is word for word the same with the switch off (only tree counts were compared, before the merge
+with the swarm branch).

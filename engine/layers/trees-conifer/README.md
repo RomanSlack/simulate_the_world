@@ -409,20 +409,28 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
 
-### 2026-12-25, conifers in groups (swarm conifer-a-b2)
+### 2026-12-25, conifers in groups (swarm conifer-a-b2): not merged, off by default
 
-[ADR 0166](../../docs/decisions/0166-conifer-groups.md) (Proposed), `stand/src/groups.rs`. The tree map decided each 4.5 m cell alone, so trees were spread evenly. Now 36 m blocks spend the measured crown area on groups at hashed sites: tallest in the middle, young ones at the rim, one leading species. 1 m lidar steers sites and heights on six tiles at Mount Olympus. `STW_GROUPS=0` is the old map.
+[ADR 0166](../../docs/decisions/0166-conifer-groups.md) (Proposed), `stand/src/groups.rs`, `STW_GROUPS=1` (`=2` without the lidar file). The tree map decides each 4.5 m cell alone, so trees are spread evenly. Here 36 m blocks spend the measured crown area on groups at hashed sites: tallest in the middle, young ones at the rim, one leading species. 1 m lidar steers sites and heights on six tiles at Mount Olympus.
 
-Run d1 (commit 9e10340f8) against the lidar, map statistics by `tools/groups.py`, five 1 km tiles:
+Last version (run h1) against the lidar, map statistics by `tools/groups.py`, range over five 1 km tiles:
 
 | | lidar | old map | groups |
 |---|---|---|---|
-| r of cover with the lidar, 9 m squares | 1 | 0.14 to 0.32 | 0.45 to 0.73 |
-| r, 36 m squares | 1 | 0.23 to 0.59 | 0.54 to 0.86 |
-| Share of tops standing alone | 0.16 to 0.37 | 0.68 to 0.87 | 0.37 to 0.76 |
-| Drawn cover over 3 m | 0.25 to 0.47 | 0.06 to 0.17 | 0.04 to 0.26 |
+| r of cover with the lidar, 9 m squares | 1 | 0.14 to 0.32 | 0.43 to 0.72 |
+| r, 36 m squares | 1 | 0.23 to 0.59 | 0.52 to 0.86 |
+| Share of tops standing alone | 0.16 to 0.37 | 0.68 to 0.87 | 0.37 to 0.77 |
+| Drawn cover over 3 m | 0.25 to 0.47 | 0.06 to 0.17 | 0.05 to 0.28 |
 
-- **Too little cover is drawn, with either map** (last row). At vv014 the dark share of the mountain is 0.45 in the photo, 0.47 with the old map and 0.37 with groups (d1 and e1).
-- Blind reviews against the old map: vv014 won twice (b1 small margin, d1 modest: place, shared bases, gaps), the air view lost with b1 (clefts of the left ribs empty, single trees dotted over the central slab).
+Blind reviews against the old map, each time the version of that hour:
+
+| Pose | b1 | d1 | e1 | h1 |
+|---|---|---|---|---|
+| vv014 (with photo) | won, small | won, modest | not submitted | won, small |
+| Olympus from the air | lost, modest | not submitted | lost, clear | lost, clear |
+
+- **Why it is off.** From the air small trees dot every rib at even spacing and the clefts are nearly empty. Two crate tests fail: `groups_carry_the_measured_cover` (asked 0.05, got 0.019; it stops there, higher covers were not reached) and `openings_the_lidar_saw_stay_open` (cause not looked into).
+- **Probable cause, not tested.** A crown pays only for its part above 3 m (`above()`). A 6 m tree then pays about 1.9 m2 while a gathered thin block asks for about 143 m2: some 75 trees for 64 cells. The block fills up evenly and still falls short. Next: let thin blocks take fewer and taller trees or charge the whole crown there, and stop a rock block when its cracks are full, booking the rest as shrubs.
+- **Too little cover is drawn, with either map** (last row of the first table). Dark share of the mountain at vv014: photo 0.45, old 0.48, groups 0.40.
+- The lidar's clefts are not the drawn rock's clefts at tree scale, so a tree set where the lidar saw it can stand on a drawn rib. Taking single trees off convex rock (h1) did not cure the dots.
 - A slope correction of 1.5 m of canopy height per unit of rise thinned the forest too much (c1); 0.6 is used.
-- Charging a crown only for its part above 3 m, as the lidar counts cover, brought trees back (d1). Giving rock blocks the 38 m rock field's cover as a floor changed almost nothing at vv014 (e1), because measured openings refused the trees.

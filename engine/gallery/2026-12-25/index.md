@@ -88,3 +88,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `conifer-a-b2-groups-vs-old.jpg`: conifers in groups (ADR 0166, off by default, not merged) against the old tree map, and the photo. Better at Olympus from the valley, worse from the air (dotted ribs). Live engine, RTX 4090.
