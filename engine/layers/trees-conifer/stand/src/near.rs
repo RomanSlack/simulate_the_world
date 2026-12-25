@@ -677,6 +677,8 @@ pub struct NearPlacement {
     /// Ground (ECEF) whose canopy another layer draws, e.g. the foothill thickets of `shrubs`
     /// (ADR 0095): no tree there at any distance, except on rock.
     pub taken: Option<TakenFn>,
+    /// Trees placed as groups instead of cell by cell (ADR 0166).
+    pub groups: Option<crate::groups::Groups>,
 }
 
 impl NearPlacement {

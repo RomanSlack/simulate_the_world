@@ -6,7 +6,7 @@ BIN=$CARGO_TARGET_DIR/release/stw
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 one() { local n=$1; shift; mkdir -p "$OUT/raw/$n"
-  tools/gpu-lock --shared timeout 240 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm $WARM "$@" > "$OUT/raw/$n/log.txt" 2>&1 || { echo "FAIL $n: $(tail -4 "$OUT/raw/$n/log.txt" | cut -c1-600)"; return; }
+  tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm $WARM "$@" > "$OUT/raw/$n/log.txt" 2>&1 || { echo "FAIL $n: $(tail -4 "$OUT/raw/$n/log.txt" | cut -c1-600)"; return; }
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=93)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"; }
 pose() { case $1 in
  vv014) one vv014 --stand 40.684627,-111.797970,145.63,14.64 --eye 5 --fov 16.2 --size 1920x1285 --utc 2008-06-12T00:52 --aod 0.07 --materials analytic --trees --forest --rock --shrubs;;
@@ -22,4 +22,4 @@ pose() { case $1 in
 import json;v=json.load(open('bench/mountains/views.json'))['vv001'];p=v['pose'];W,H=v['size']
 print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg'],W,H,v['utc'])+(' --aod %s'%v['aod550'] if 'aod550' in v else ''))"); one vv001 $V --materials analytic --trees --forest --rock --shrubs;;
  esac; }
-for n in "$@"; do while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done; pose $n & done; wait
+for n in "$@"; do while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-3}" ]; do wait -n; done; pose $n & done; wait
