@@ -1,9 +1,7 @@
 //! The step at the edge of the lidar: every side of a level-19 page without finer pages that touches some.
 //! The surface is evaluated at the same point from the page on each side, as two clusters that share the
 //! vertex do. `STW_SEAM_PAGES` names a set made by `terrain-seam-pages`; without it the test only prints
-//! today's step (and passes: the fault is known). `STW_SEAM_LIST=FILE` writes one line per side.
-
-use std::fmt::Write;
+//! today's step (and passes: the fault is known). `STW_SEAM_LIST=FILE` writes one line per side and stops.
 
 use glam::{DVec2, DVec3};
 use rayon::prelude::*;
@@ -108,12 +106,23 @@ fn the_lidar_joins_the_ground_beside_it() {
     let new = std::env::var_os("STW_SEAM_PAGES").map(|d| open(std::path::Path::new(&d)).expect("STW_SEAM_PAGES"));
     let all = sides(&old);
     println!("{} sides of level-19 pages touch the lidar", all.len());
-    let mut list = String::from("page,face,pi19,pj19,side,lat,lon,height_ellipsoid_m,bearing_into_lidar_deg,points,step_p95_m,step_max_m,slope_p95,slope_max,after_p95_m,after_max_m,after_slope_p95,after_slope_max\n");
+    if let Some(file) = std::env::var_os("STW_SEAM_LIST") {
+        let mut list = String::from("page,side,lat,lon,height_ellipsoid_m,bearing_into_lidar_deg,points,step_p95_m,step_max_m,slope_p95,slope_max\n");
+        for line in all.par_iter().map(|(d, side)| {
+            let [lat, lon, h, b] = place(&old, d, *side);
+            let mut s = steps(&old, d, *side, FINEST);
+            format!("L19-{}-{}-{},{},{lat:.6},{lon:.6},{h:.1},{b:.0},{},{:.4},{:.4},{:.4},{:.4}\n", d.face, d.pi, d.pj, ["west", "east", "south", "north"][usize::from(*side)], s.h.len(),
+                quantile(&mut s.h, 0.95), quantile(&mut s.h, 1.0), quantile(&mut s.g, 0.95), quantile(&mut s.g, 1.0))
+        }).collect::<Vec<_>>() {
+            list += &line;
+        }
+        std::fs::write(file, list).unwrap();
+        return;
+    }
     let mut bad = vec![];
     println!("level  set     height p95 / max m   limit     slope p95 / max   limit    worst side p95 m");
     for v in BASE..=26u8 {
         let mut limits = [0.0; 2];
-        let mut rows: Vec<Vec<[f64; 4]>> = vec![];
         for (name, t) in [("before", Some(&old)), ("after", new.as_ref())] {
             let Some(t) = t else { continue };
             let mut s: Vec<Steps> = all.par_iter().map(|(d, side)| steps(t, d, *side, v)).collect();
@@ -124,22 +133,11 @@ fn the_lidar_joins_the_ground_beside_it() {
                 let cell = 39.0 / f64::from(1u32 << (v.min(FINEST) - 18));
                 limits = [quantile(&mut join(|s| &s.natural_h), 0.95) + quant, quantile(&mut join(|s| &s.natural_g), 0.95) + 2.0 * quant / cell];
             }
-            rows.push(s.iter_mut().map(|s| [quantile(&mut s.h, 0.95), quantile(&mut s.h, 1.0), quantile(&mut s.g, 0.95), quantile(&mut s.g, 1.0)]).collect());
-            let worst = rows.last().unwrap().iter().map(|r| r[0]).fold(0.0, f64::max);
+            let worst = s.iter_mut().map(|s| quantile(&mut s.h, 0.95)).fold(0.0, f64::max);
             let (ph, pg) = (quantile(&mut h, 0.95), quantile(&mut g, 0.95));
             let ok = ph <= limits[0] && pg <= limits[1];
             println!("{v:5}  {name:7} {ph:8.4} {:8.4} {:8.4}    {pg:8.4} {:8.4} {:8.4}   {worst:8.4}  {}", quantile(&mut h, 1.0), limits[0], quantile(&mut g, 1.0), limits[1], if ok { "ok" } else { "TOO MUCH" });
             if name == "after" && !ok { bad.push(v); }
-        }
-        if v == FINEST {
-            for (k, (d, side)) in all.iter().enumerate() {
-                let [lat, lon, h, b] = place(&old, d, *side);
-                let n = (0..POINTS).filter(|&q| measured(&old, d.face, edge(d, *side, q).0.2)).count();
-                write!(list, "L19-{}-{}-{},{},{},{},{},{lat:.6},{lon:.6},{h:.1},{b:.0},{n}", d.face, d.pi, d.pj, d.face, d.pi, d.pj, ["west", "east", "south", "north"][usize::from(*side)]).unwrap();
-                for r in &rows { for x in r[k] { write!(list, ",{x:.4}").unwrap(); } }
-                list.push('\n');
-            }
-            if let Some(p) = std::env::var_os("STW_SEAM_LIST") { std::fs::write(p, &list).unwrap(); }
         }
     }
     assert!(bad.is_empty(), "too big a step at levels {bad:?}");
