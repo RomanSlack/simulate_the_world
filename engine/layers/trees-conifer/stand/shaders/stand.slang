@@ -337,7 +337,7 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                 float w = np.x * mid.x + np.y * mo, v = lp.x * mid.x + lp.y * mo;
                 float mt0 = (floor((fp.z - w / nt) / cell) - 0.5) * cell - fp.z;
                 float3 tt = float3(mt0, mt0 + cell, mt0 + 2.0 * cell);
-                bool3 in3 = abs(w + np.z * tt) < hn_max && abs(v + lp.z * tt) < lat_max;
+                bool3 in3 = max(abs(w + np.z * tt) - hn_max, abs(v + lp.z * tt) - lat_max) < 0.0; // naga takes no && on bool3
                 cand |= (in3.x ? 1u << uint(q) : 0u) | (in3.y ? 8u << uint(q) : 0u) | (in3.z ? 64u << uint(q) : 0u);
             }
         }
