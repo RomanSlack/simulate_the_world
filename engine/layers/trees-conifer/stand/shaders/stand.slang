@@ -90,6 +90,8 @@ struct StandFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint2> tree_map; // the tree cells and skip blocks (src/map.rs GpuMap)
 
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
+[[vk::binding(10, 0)]] Texture2D<float4> season_canopy; // season.canopy (ADR 0130): colour of the turned share of the broadleaves, share still green (autumn_over)
+[[vk::binding(11, 0)]] Texture2D<float4> season_ground; // season.ground: the ground over its summer albedo
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
 
 #include "spires.slang"
@@ -257,6 +259,7 @@ struct TreeHit
     float inside; // path inside that crown (m)
     float zrel;   // height of that point over the tree's height
     float tint;
+    float kind_u; // 0 to 1, a broadleaf below the deciduous share
     float tier;   // limb tier brightness, mean 1
     float len;    // path inside every crown (m)
     float cov;    // share of the pixel the crowns cover
@@ -267,7 +270,7 @@ float hash01(uint3 h) { return float(pcg3d(h).x >> 8u) * (1.0 / 16777216.0); }
 TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axis, float4 form, float dec, float pe, float tm, float foot)
 {
     TreeHit r;
-    r.hit = 0.0; r.s = 0.0; r.inside = 0.0; r.zrel = 0.0; r.tint = 1.0; r.tier = 1.0; r.len = 0.0; r.cov = 0.0;
+    r.hit = 0.0; r.s = 0.0; r.inside = 0.0; r.zrel = 0.0; r.tint = 1.0; r.kind_u = 1.0; r.tier = 1.0; r.len = 0.0; r.cov = 0.0;
     float cell = F.crowns.x;
     int sh = int(F.crowns.y);
     float an = max(dot(axis, n), 0.2);
@@ -418,6 +421,7 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
                     r.inside = in_m;
                     r.zrel = saturate((oz + dzv * sb) / H);
                     r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
+                    r.kind_u = float(h.y & 255u) * (1.0 / 256.0);
                     r.tier = 1.0 + vis_t * (0.7 * float(th.y >> 8u) * (1.0 / 16777216.0) - 0.35);
                     if (eye && r.cov > 0.9)
                         stop = min(stop, (i / 9 + 2) * 9);
@@ -616,7 +620,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float asp_share = max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0) * w0 + (id1 < ECO_W_WATER ? max(-forms[id1 * FORM_STRIDE + 7u].w, 0.0) * (1.0 - w0) : 0.0);
                 if (asp_share > 0.0 && !on_rock)
                 {
-                    asp = aspen_far(key, asp_share, foot, F.crowns_v.z);
+                    asp = aspen_far(key, asp_share, foot, F.crowns_v.z, hh);
                     alb = lerp(alb, ASPEN_JUNE, 0.8 * asp.grove);
                 }
                 float4 f0 = forms[id0 * FORM_STRIDE];
@@ -924,6 +928,35 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
                     }
                     float dec = lerp(dec0, dec1, t1);
+                    // Autumn (ADR 0130): the deciduous share turns, thins to the leaf-off cover and
+                    // drops its leaves on the solved ground. A grove's clones have turned above.
+                    float4 season = season_canopy.Load(int3(px, 0));
+                    float4 season_g = season_ground.Load(int3(px, 0));
+                    uint aut_kind = AUT_NONE;
+                    float aut_days = 0.0;
+                    float3 aut_summer = rho_c, aut_mean = rho_c;
+                    if (F.refl.y < 0.5 && (season.a < 0.996 || any(abs(season_g.rgb - 1.0) > 0.004)))
+                    {
+                        aut_kind = autumn_unpack(season_g.a, aut_days);
+                        dec += dec > 0.004 ? (1.0 - dec) * autumn_aspen_share(alb, hh) : 0.0;
+                        float keep = autumn_mean(aut_kind, aut_days, 3.0, 0.5, 1.0).keep;
+                        aut_summer = rho_c;
+                        c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER) * (1.0 - keep);
+                        c_s = surface_cover(c_in, dot(n, up));
+                        fr = stand_fractions(c_s, form, v, l, n, up);
+                        float other = dec * (1.0 - asp.grove);
+                        rho_c = lerp(rho_c, autumn_over(rho_c, season.rgb, season.a), other);
+                        tau_c = lerp(tau_c, autumn_over(tau_c, season.rgb, season.a) * keep, other);
+                        aut_mean = rho_c;
+                        // The ground takes the terrain's hue at its own brightness: the per-channel
+                        // solve above can leave a gap far greener than the terrain.
+                        float3 lum = float3(0.2126, 0.7152, 0.0722);
+                        rg = lerp(rg, alb * (dot(rg, lum) / max(dot(alb, lum), 1e-5)), (1.0 - season.a) * (1.0 - asp.grove));
+                        rg = autumn_floor(rg, F.crowns_v.z, hh);
+                        tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
+                        tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
+                        lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                    }
                     if (F.refl.y > 0.5 && dec > 0.0)
                     {
                         c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER);
@@ -1013,7 +1046,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // Volume crowns (ADR 0091): the view ray from the ground to the eye, then the sun
                         // ray from the point one extinction length inside the crown, or from the
                         // ground.
-                        float dec_c = lerp(dec0, dec1, t1);
+                        float dec_c = dec; // the drawn cones and domes match the autumn colours
                         float3 axis = normalize(crownCenter);
                         // equivalent disc of the crown's projection along the view, for drawn_share
                         float Rb = form.x * lerp(CONE_R, 1.0, dec_c);
@@ -1021,7 +1054,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float side_a = Rb * 2.0 * form.y * lerp(1.0, 0.5 * PI, dec_c);
                         float rv = sqrt(sqrt(side_a * side_a * (1.0 - cu * cu) + PI * PI * Rb * Rb * Rb * Rb * cu * cu) / PI);
                         TreeHit tv;
-                        tv.hit = 0.0; tv.s = 0.0; tv.inside = 0.0; tv.zrel = 0.0; tv.tint = 1.0; tv.tier = 1.0; tv.len = 0.0; tv.cov = 0.0;
+                        tv.hit = 0.0; tv.s = 0.0; tv.inside = 0.0; tv.zrel = 0.0; tv.tint = 1.0; tv.kind_u = 1.0; tv.tier = 1.0; tv.len = 0.0; tv.cov = 0.0;
                         float lit = cl > 0.02 ? 1.0 : 0.0; // sun left after the crowns on its way
                         if (pe * tm > 1e-3)
                         {
@@ -1062,6 +1095,23 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             dbg_cls = lit > 0.3 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
                             float up_open = F.crowns_v.y + (1.0 - F.crowns_v.y) * 2.0 * tv.zrel; // sky and fill reach the tops
                             float3 lc = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.x * lit * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            if (aut_kind != AUT_NONE)
+                            {
+                                // Each crown is one tree: an evergreen cone, or a broadleaf with its
+                                // own days and hue. Their mean stays the statistics' colour.
+                                float dark = lerp(1.0, 0.7, 1.0 - season.a);
+                                float3 own = aut_summer * dark;
+                                if (tv.kind_u < dec)
+                                {
+                                    float u = (tv.tint - 0.85) / 0.3;
+                                    AutumnPlant a = autumn_plant(aut_kind, aut_days + (u - 0.5) * 12.0, frac(u * 7.0));
+                                    own = autumn_over(aut_summer, a.rest, a.green) * min((1.0 - (1.0 - dec) * dark) / dec, 1.6);
+                                    // The satellite's canopy colour holds the soil, shade and conifers between
+                                    // the crowns; a crown by itself is purer (an estimate).
+                                    own *= lerp(float3(1.0, 1.0, 1.0), float3(1.20, 1.12, 0.55), a.turned * a.keep);
+                                }
+                                lc *= lerp(own / max(aut_mean, float3(1e-4, 1e-4, 1e-4)), float3(1.0, 1.0, 1.0), asp.grove);
+                            }
                             lp = lerp(lp, lc, edge);
                             lp_rock = lerp(lp_rock, lc, edge); // a_exp already weighs the ground's fill
                             a_exp = lerp(a_exp, 1.0, edge);
