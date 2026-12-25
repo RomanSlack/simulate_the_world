@@ -78,7 +78,7 @@ Written 2026-12-24 (sp-subalpine-fir). Form and tests: `layers/trees-conifer/src
 ## Sources
 
 1. USFS FIA DataMart, Utah: TREE, PLOT, SEEDLING (local copy, `$STW_DATA/raw/ecology/fia`), read 2026-12-24.
-2. Alexander, Shearer and Shepperd, Silvics of North America: [subalpine fir](https://research.fs.usda.gov/silvics/subalpine-fir), read through a page summary with quotes.
+2. Alexander et al., Silvics of North America: [subalpine fir](https://research.fs.usda.gov/silvics/subalpine-fir), read through a page summary with quotes.
 3. Holtmeier and Broll 2017, Trees 31: 953-965, [full text](https://par.nsf.gov/servlets/purl/10047456).
 4. Walters and Smith 2012, ESA abstract PS 80-164, [page](https://eco.confex.com/eco/2012/webprogram/Paper36112.html) (archived copy).
 5. Hunt 1993, *Abies bifolia*, [Flora of North America 2](http://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id=233500003) (archived copy).
