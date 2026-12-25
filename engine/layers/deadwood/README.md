@@ -12,7 +12,7 @@ Snags, fallen trunks in five decay classes, stumps, root plates and their pits, 
 | `src/loads.rs` | dead wood of seven forest types from FIA plots, and the fallen trees that give it back |
 | `src/place.rs` | fallen trees by integer hashing: decay class, open spot, fall direction, pieces, plate, pit, stump; broadleaf snags; branches |
 | `src/mesh.rs` | 13 shapes x 4 variants x 3 levels, all generated |
-| `src/pass.rs` | CPU culling and level of detail, `deadwood.sun`, `deadwood.draw`; a new window is placed in the background every 18 m |
+| `src/pass.rs` | CPU culling and level of detail, `deadwood.sun` and `deadwood.sun_fine` (the trees' two sun maps, ADR 0135), `deadwood.draw`; a new window is placed in the background every 18 m |
 | `shaders/deadwood.slang` | checks, fibres, bark patches, cubical rot, aspen scars, lichen, moss, snow cap |
 | `examples/look.rs` | bench view of the dead wood alone on a bare slope (not the engine): `tools/look.sh NAME [views]` |
 | `tools/set.sh` | engine views with and without, many poses in one start |

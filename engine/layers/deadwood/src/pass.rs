@@ -1,15 +1,16 @@
-//! `deadwood.sun` and `deadwood.draw`: the pieces near the camera, on the trees' sun map, surface
-//! and depth. Culling and level of detail are chosen on the CPU, one short list of numbers a
-//! frame; the pieces themselves stay on the GPU until the camera has moved about 18 m.
+//! `deadwood.sun`, `deadwood.sun_fine` and `deadwood.draw`: the pieces near the camera, on the
+//! trees' two sun maps, surface and depth. Culling and level of detail are chosen on the CPU, one
+//! short list of numbers a frame; the pieces themselves stay on the GPU until the camera has moved
+//! about 18 m.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 
-use glam::{DMat3, DVec3, DVec4, Vec3};
+use glam::{DMat3, DVec3, DVec4, Vec3, Vec4};
 use stw_planet_shape::{cube::normal_to_key, ecef_to_geodetic, normal_from_geodetic, offset::OffsetAnchor};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, vis::VIS_DEPTH};
-use stw_trees_broadleaf::pass::{SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, tree_shadows};
+use stw_trees_broadleaf::pass::{NEAR_HALF_M, SUN_DEPTH, SUN_NEAR, SURFACE, SURFACE_FORMAT, TreeFrameInput, tree_shadows};
 use wgpu::util::DeviceExt;
 
 use crate::mesh::{ALL, LODS, SHAPES, Shape, VARIANTS, Vertex, build};
@@ -18,6 +19,10 @@ use crate::place::{Ground, Item, Kind, Stem, place};
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/deadwood.spv"));
 pub const PASS_NAME: &str = "deadwood.draw";
 pub const PASS_SUN: &str = "deadwood.sun";
+pub const PASS_SUN_FINE: &str = "deadwood.sun_fine";
+
+/// The camera's view, the trees' sun map and their fine sun map (ADR 0135).
+const VIEWS: usize = 3;
 
 const MAX_LYING: usize = 1 << 16;
 const MAX_SNAGS: usize = 1 << 13;
@@ -33,6 +38,11 @@ const FAR_M: f32 = 40.0;
 const LYING_CASTS_M: f32 = 120.0;
 /// Half the side of the trees' sun map (m).
 const SUN_MAP_M: f32 = 256.0;
+/// Half the side of their fine sun map and one of its texels (m).
+const FINE_MAP_M: f32 = NEAR_HALF_M as f32;
+const FINE_TEXEL_M: f32 = FINE_MAP_M / 1024.0;
+/// Least radius (m) of wood in the two maps: about a texel wide in the fine one.
+const LEAST_R: [f32; 2] = [0.10, 0.55 * FINE_TEXEL_M];
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -61,6 +71,8 @@ pub struct DeadwoodFrame<'a> {
     pub trees: &'a TreeFrameInput,
     /// The trees' orthographic sun projection.
     pub sun_proj: glam::DMat4,
+    /// The same for their fine sun map (`TreesBroadleaf::near_projection`), zero without one.
+    pub sun_fine: glam::DMat4,
     /// Standing trees within [`crate::place::REACH_M`] + 60 m, any order, and a number that
     /// changes with them.
     pub stems: &'a Arc<Vec<Stem>>,
@@ -79,7 +91,7 @@ struct Built {
 
 struct Shared {
     ground: Arc<dyn Ground>,
-    frames: [wgpu::Buffer; 2],
+    frames: [wgpu::Buffer; VIEWS],
     items: wgpu::Buffer,
     list: wgpu::Buffer,
     vertices: wgpu::Buffer,
@@ -87,8 +99,8 @@ struct Shared {
     /// First index, index count, base vertex per mesh.
     ranges: Vec<(u32, u32, i32)>,
     pipes: [Option<wgpu::RenderPipeline>; 2],
-    /// Mesh and instance range of each draw: view, sun.
-    draws: [Vec<(usize, std::ops::Range<u32>)>; 2],
+    /// Mesh and instance range of each draw: view, sun map, fine sun map.
+    draws: [Vec<(usize, std::ops::Range<u32>)>; VIEWS],
     current: Option<Built>,
     pending: Option<(u64, mpsc::Receiver<Built>)>,
     frame: u64,
@@ -107,6 +119,26 @@ struct Block {
     reach: f32,
     /// Has standing pieces, which cast over the whole sun map.
     stands: bool,
+}
+
+/// The plane of a sun map of the trees, for culling: map x and y (-1 to 1) of a point relative to
+/// the camera, in the pieces' axes.
+struct SunPlane {
+    rows: [Vec4; 2],
+    half: f32,
+}
+
+impl SunPlane {
+    /// `None` for a projection of zeros (no such map).
+    fn new(proj: &glam::DMat4, to_local: DMat3, half: f32) -> Option<Self> {
+        let row = |i: usize| (to_local * DVec3::new(proj.x_axis[i], proj.y_axis[i], proj.z_axis[i])).extend(proj.w_axis[i]).as_vec4();
+        (proj.w_axis.w != 0.0).then(|| Self { rows: [row(0), row(1)], half })
+    }
+
+    /// Whether a ball can cast into the map.
+    fn holds(&self, mid: Vec3, r: f32) -> bool {
+        self.rows.iter().all(|a| a.dot(mid.extend(1.0)).abs() <= 1.0 + r / self.half)
+    }
 }
 
 fn stands(shape: usize) -> bool {
@@ -207,7 +239,7 @@ impl Deadwood {
         let sun = tree_shadows();
         let shared = Rc::new(RefCell::new(Shared {
             ground,
-            frames: [0, 1].map(|_| empty("deadwood.frame", std::mem::size_of::<FrameU>(), U::UNIFORM)),
+            frames: std::array::from_fn(|_| empty("deadwood.frame", std::mem::size_of::<FrameU>(), U::UNIFORM)),
             items: empty("deadwood.items", (MAX_LYING + MAX_SNAGS) * std::mem::size_of::<Item>(), U::STORAGE),
             list: empty("deadwood.list", MAX_LIST * 4, U::STORAGE),
             vertices: init("deadwood.vertices", bytemuck::cast_slice(&vtx), U::VERTEX),
@@ -221,9 +253,10 @@ impl Deadwood {
             deterministic: true,
         }));
         if sun {
-            graph.add_pass(Box::new(WoodPass { sun: true, shared: shared.clone(), bind: None }));
+            graph.add_pass(Box::new(WoodPass { view: 1, shared: shared.clone(), bind: None }));
+            graph.add_pass(Box::new(WoodPass { view: 2, shared: shared.clone(), bind: None }));
         }
-        graph.add_pass(Box::new(WoodPass { sun: false, shared: shared.clone(), bind: None }));
+        graph.add_pass(Box::new(WoodPass { view: 0, shared: shared.clone(), bind: None }));
         Self { shared }
     }
 
@@ -279,11 +312,12 @@ impl Deadwood {
         let row = |m: &glam::DMat4, i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let m = f.trees.view_proj;
         let planes: [Vec3; 4] = [row(&m, 3) + row(&m, 0), row(&m, 3) - row(&m, 0), row(&m, 3) + row(&m, 1), row(&m, 3) - row(&m, 1)].map(|p| (to_local * p.truncate()).normalize().as_vec3());
-        let sun_xy = [0, 1].map(|i| (to_local * row(&f.sun_proj, i).truncate()).as_vec3());
         let px = f.trees.px_angle as f32;
         let snow = f.trees.snow_depth_m;
-        let mut lists: [Vec<Vec<u32>>; 2] = std::array::from_fn(|_| vec![Vec::new(); MESHES]);
+        let mut lists: [Vec<Vec<u32>>; VIEWS] = std::array::from_fn(|_| vec![Vec::new(); MESHES]);
         let has_sun = s.pipes[1].is_some();
+        let sun_map = SunPlane::new(&f.sun_proj, to_local, SUN_MAP_M).filter(|_| has_sun);
+        let fine_map = SunPlane::new(&f.sun_fine, to_local, FINE_MAP_M).filter(|_| has_sun);
         let mut add = |index: usize, it: &Item| {
             let (start, len) = (Vec3::from_slice(&it.pos), it.pos[3]);
             let axis = Vec3::from_slice(&it.axis);
@@ -308,20 +342,30 @@ impl Deadwood {
                 return;
             }
             let r = radius_of(it);
-            let size = if snag { len / 30.0 } else if flat { thick } else { 2.0 * thick } / (d - 0.5 * len).max(0.25 * d).max(0.3) / px;
-            let lod = if size > 34.0 { 0 } else if size > 6.0 { 1 } else { 2 };
+            let width = if snag { len / 30.0 } else if flat { thick } else { 2.0 * thick };
+            // by pixels or texels across
+            let lod = |size: f32| if size > 34.0 { 0 } else if size > 6.0 { 1 } else { 2 };
             if planes.iter().all(|n| n.dot(mid) >= -r) {
-                lists[0][it.info[0] as usize * LODS + lod].push(index as u32);
+                let size = width / (d - 0.5 * len).max(0.25 * d).max(0.3) / px;
+                lists[0][it.info[0] as usize * LODS + lod(size)].push(index as u32);
+            }
+            if shape == Shape::Pit as usize {
+                return;
+            }
+            // Near the camera the resolve reads the fine map alone: everything that is drawn casts.
+            if fine_map.as_ref().is_some_and(|m| m.holds(mid, r)) {
+                lists[2][it.info[0] as usize * LODS + lod(width / FINE_TEXEL_M)].push(index as u32);
             }
             // the sun map has 25 cm texels: nothing thin
-            if has_sun && shape != Shape::Pit as usize && (snag || thick > 0.09 && d < LYING_CASTS_M * (0.8 + 0.4 * u)) && sun_xy.iter().all(|a| a.dot(mid).abs() <= 1.0 + r / SUN_MAP_M) {
+            if (snag || thick > 0.09 && d < LYING_CASTS_M * (0.8 + 0.4 * u)) && sun_map.as_ref().is_some_and(|m| m.holds(mid, r)) {
                 lists[1][it.info[0] as usize * LODS + if d < 60.0 { 1 } else { 2 }].push(index as u32);
             }
         };
         for b in &cur.blocks {
             let mid = b.mid + anchor;
             let seen = planes.iter().all(|n| n.dot(mid) >= -b.r);
-            let casts = has_sun && (b.stands || mid.length() < 1.2 * LYING_CASTS_M + b.r) && sun_xy.iter().all(|a| a.dot(mid).abs() <= 1.0 + b.r / SUN_MAP_M);
+            let casts = (b.stands || mid.length() < 1.2 * LYING_CASTS_M + b.r) && sun_map.as_ref().is_some_and(|m| m.holds(mid, b.r))
+                || fine_map.as_ref().is_some_and(|m| m.holds(mid, b.r));
             if mid.length() < b.reach + b.r && (seen || casts) {
                 b.items.clone().for_each(|k| add(k, &cur.items[k]));
             }
@@ -352,8 +396,10 @@ impl Deadwood {
             snow: t.plant_snow,
         };
         gpu.queue.write_buffer(&s.frames[0], 0, bytemuck::bytes_of(&u));
-        let u = FrameU { view_proj: f.sun_proj.as_mat4().to_cols_array_2d(), sun_w: [0.0, 0.0, 0.0, 1.0], ..u };
-        gpu.queue.write_buffer(&s.frames[1], 0, bytemuck::bytes_of(&u));
+        for ((proj, least), frame) in [f.sun_proj, f.sun_fine].iter().zip(LEAST_R).zip(&s.frames[1..]) {
+            let u = FrameU { view_proj: proj.as_mat4().to_cols_array_2d(), sun_w: [0.0, 0.0, 0.0, least], ..u };
+            gpu.queue.write_buffer(frame, 0, bytemuck::bytes_of(&u));
+        }
     }
 }
 
@@ -380,7 +426,8 @@ fn snag_item(t: &Snag, turn: glam::Mat3, anchor: Vec3) -> Item {
 }
 
 struct WoodPass {
-    sun: bool,
+    /// Index into `Shared::draws`.
+    view: usize,
     shared: Rc<RefCell<Shared>>,
     bind: Option<wgpu::BindGroup>,
 }
@@ -390,9 +437,9 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }];
 impl Pass for WoodPass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: if self.sun { PASS_SUN } else { PASS_NAME },
-            kind: PassKind::Raster(if self.sun {
-                RasterTargets { color: &[], depth: Some(DepthTarget { id: SUN_DEPTH, clear: None }) }
+            name: [PASS_NAME, PASS_SUN, PASS_SUN_FINE][self.view],
+            kind: PassKind::Raster(if self.view > 0 {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: [SUN_DEPTH, SUN_NEAR][self.view - 1], clear: None }) }
             } else {
                 RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
             }),
@@ -404,9 +451,9 @@ impl Pass for WoodPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
-        let Some(pipe) = &s.pipes[self.sun as usize] else { return };
+        let Some(pipe) = &s.pipes[self.view.min(1)] else { return };
         let bind = self.bind.get_or_insert_with(|| {
-            let e: Vec<_> = [&s.frames[self.sun as usize], &s.items, &s.list].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
+            let e: Vec<_> = [&s.frames[self.view], &s.items, &s.list].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
             ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
         });
         let mut e = ctx.raster();
@@ -414,9 +461,32 @@ impl Pass for WoodPass {
         e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, s.vertices.slice(..));
         e.set_index_buffer(s.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (mesh, inst) in &s.draws[self.sun as usize] {
+        for (mesh, inst) in &s.draws[self.view] {
             let (first, n, base) = s.ranges[*mesh];
             e.draw_indexed(first..first + n, base, inst.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fine map lies ahead of the camera, not around it: what stands in it casts, what stands
+    /// behind it or is asked of a missing map does not.
+    #[test]
+    fn fine_map_culls_around_its_own_centre() {
+        // a map from above, 16.8 m ahead of the camera along x, as TreesBroadleaf::near_projection
+        let half = NEAR_HALF_M;
+        let proj = glam::DMat4::from_cols((DVec3::X / half).extend(-0.6), (DVec3::Y / half).extend(0.0), (DVec3::Z / 1024.0).extend(0.5), DVec4::W).transpose();
+        let map = SunPlane::new(&proj, DMat3::IDENTITY, FINE_MAP_M).unwrap();
+        assert!(map.holds(Vec3::new(40.0, 0.0, 0.0), 0.5));
+        assert!(!map.holds(Vec3::new(-16.0, 0.0, 0.0), 0.5));
+        assert!(map.holds(Vec3::new(-16.0, 0.0, 0.0), 6.0));
+        // the same point in axes turned a quarter about the vertical
+        let turned = SunPlane::new(&proj, DMat3::from_rotation_z(std::f64::consts::FRAC_PI_2), FINE_MAP_M).unwrap();
+        assert!(turned.holds(Vec3::new(0.0, 40.0, 0.0), 0.5));
+        assert!(!turned.holds(Vec3::new(0.0, -16.0, 0.0), 0.5));
+        assert!(SunPlane::new(&glam::DMat4::ZERO, DMat3::IDENTITY, FINE_MAP_M).is_none());
     }
 }

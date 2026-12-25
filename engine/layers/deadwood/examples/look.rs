@@ -13,7 +13,7 @@ use stw_deadwood::{Deadwood, DeadwoodFrame, Kind, Stem, pass::Snag};
 use stw_planet_shape::offset::OffsetAnchor;
 use stw_procgen_core::pcg4d;
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
-use stw_trees_broadleaf::pass::{SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput};
+use stw_trees_broadleaf::pass::{SUN_DEPTH, SUN_NEAR, SURFACE, SURFACE_FORMAT, TreeFrameInput};
 
 const OUT: ResourceId = ResourceId::Shared("bench.out");
 const FACE: u8 = 1;
@@ -95,6 +95,7 @@ fn main() {
     graph.import_texture(SURFACE, surface.clone());
     graph.import_texture(VIS_DEPTH, depth.clone());
     graph.import_texture(SUN_DEPTH, sun_map.clone());
+    graph.import_texture(SUN_NEAR, sun_map.clone()); // no fine map here: nothing is drawn into it
     graph.add_pass(Box::new(Clear(&[], SUN_DEPTH, "bench.clear_sun")));
     graph.add_pass(Box::new(Clear(&[ColorTarget { id: SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }], VIS_DEPTH, "bench.clear")));
     let wood = Deadwood::new(&gpu, &mut graph, Arc::new(ground));
@@ -177,7 +178,7 @@ fn main() {
         let mut cpu = f64::MAX;
         for _ in 0..8 {
             let t = std::time::Instant::now();
-            wood.set_frame(&gpu, &DeadwoodFrame { trees: &input, sun_proj, stems: &stems, stems_gen: n as u64, snag_enu: DMat3::from_cols(b.x_axis, b.y_axis, b.z_axis), snags: &rel });
+            wood.set_frame(&gpu, &DeadwoodFrame { trees: &input, sun_proj, sun_fine: DMat4::ZERO, stems: &stems, stems_gen: n as u64, snag_enu: DMat3::from_cols(b.x_axis, b.y_axis, b.z_axis), snags: &rel });
             cpu = cpu.min(t.elapsed().as_secs_f64() * 1e3);
             graph.run_frame(&gpu).unwrap();
         }

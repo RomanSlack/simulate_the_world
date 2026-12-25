@@ -15,7 +15,7 @@ Wasatch forests are full of dead wood: 924 logs, 2.7 km long together, 89 m3, on
 3. What exists comes from integer hashing over planet-fixed cells, thinned by the crown cover of the living trees around. The butt takes the most open of three spots; the trunk may not cross a living stem.
 4. Trees per hectare and diameters are not in the inventory (it counts pieces). They are set so the generated pieces give back its pieces, metres and cubic metres within 15% (`tests/inventory.rs`). Decay classes are the measured shares.
 5. Dead conifers keep the place, height and break the conifers' own map gives them, so far spires and near snags agree. `deadwood` only draws them near. Dead broadleaves are placed here.
-6. It writes the trees' shared targets (surface, depth, sun map), so shadows and the resolve need no new code. Off with `STW_DEADWOOD=0`.
+6. It writes the trees' shared targets (surface, depth, both sun maps of ADR 0135), so shadows and the resolve need no new code. Off with `STW_DEADWOOD=0`.
 
 ## Alternatives considered
 
