@@ -31,7 +31,7 @@
 
 ## Consequences
 
-- Haze under a closed deck gets darker, since its sunlight is gone.
+- Clouds shade the haze only under broken cloud: the effect fades out from 40 to 60% cover over the camera. Under a closed deck the light left is that of a clear blue sky, and the storm view came out darker and bluer than without it (air-sum, 2026-12-25). Replacing that light by the deck's (58c7c32e) was tried and was not enough.
 - Whoever changes what `ap_inscatter` holds (four bands) must follow in one line of `air_shadow.slang`.
 - `ap_froxel` stays unshaded; a caller that uses it alone (weather's fog march) subtracts `air_deficit_scaled` itself.
 - Not covered: shade of the haze seen from above 10 to 15 km, water reflections of the sky, the timed storm deck (it publishes no shadow map).
