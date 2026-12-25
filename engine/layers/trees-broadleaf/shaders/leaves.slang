@@ -67,6 +67,14 @@ uint hash(uint x)
 float h01(uint x) { return float(hash(x) >> 8) * (1.0 / 16777216.0); }
 float3 yaw(float3 v, float2 r) { return float3(v.x * r.x - v.y * r.y, v.x * r.y + v.y * r.x, v.z); }
 
+// The unit sun direction in the crown's own frame. The length of `r` is the width of a thinned
+// aspen stem (pass.rs), which must not count as a longer way through the leaves.
+float3 sun_in_crown(float3 sun, float2 r)
+{
+    float w = max(length(r), 1e-6);
+    return yaw(sun, float2(r.x / w, -r.y / w));
+}
+
 float3 unoct(uint x, uint y)
 {
     float2 f = float2(float(x), float(y)) / 255.0 * 2.0 - 1.0;
@@ -158,7 +166,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // Optical depth toward the sun and the sky from the six stored axes.
     float3 dp = float3(float((rec.z >> 16u) & 255u), float(rec.w & 255u), float((rec.w >> 16u) & 255u)) / 28.0;
     float3 dn = float3(float(rec.z >> 24u), float((rec.w >> 8u) & 255u), float(rec.w >> 24u)) / 28.0;
-    float3 sl = yaw(fr.sun.xyz, float2(irot.x, -irot.y));
+    float3 sl = sun_in_crown(fr.sun.xyz, irot);
     float3 toward = float3(sl.x >= 0.0 ? dp.x : dn.x, sl.y >= 0.0 ? dp.y : dn.y, sl.z >= 0.0 ? dp.z : dn.z);
     float depth = dot(toward, sl * sl);
     // Within its range the tree sun map already holds the blockers more than half a metre
