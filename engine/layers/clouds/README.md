@@ -607,3 +607,13 @@ Limits: shadows trail the clouds by up to one more build. No double shadow edge 
 - Low sun: the march has no surface normal, so a sun 12 degrees up lit every side fully and the clouds clipped. Shrinking the diffuse term as the sun path grows (`low_sun` in `march.slang`) shades them. Critic: better than before, but the old stratiform deck still wins that view.
 - Six attempts to remove the lone lumps by eroding or capping the outline (p16 to p21) all lost: the caps leave smooth slab sides or lattice scraps. The lumps are small cells of the coverage field, so remove them there, not in the surface distance. The small white fragments were a separate fault: puffs outside the outline still pushed outward at 35%. Fading that push to zero between 200 m inside and 120 m outside removes them and keeps the flanks (p23).
 - Open fault: fine horizontal lines on smooth lit flanks, a few pixels apart, following the surface at constant height. Softer density made them stronger. Cause not found.
+
+### 2026-12-25, the passes around the march (fast-cloud-recon)
+
+State when written: compiled by slangc, read by two reviewers, not run, not rendered, not timed. Each change has a switch; 0 gives the old way.
+
+- **`STW_CLOUD_SKY_JOIN`:** `clouds.sky` costs nothing in three frames of four and 0.32 (owner) to 0.92 ms (vv014) in the fourth (p99, exclusive L40S, base bad4b39b), so it lands on the frame p99 in full. Its 2,048 threads wait on latency. It is now dispatched in the march's compute pass, after the march, and `clouds.sky` only copies the result. The two belong together: if `clouds.march` returns early, the sky ratio stops being updated. The ratio is taken in before the march instead of after it.
+- **`STW_CLOUD_SHARE`:** `clouds.reconstruct` loads the 7 x 7 march texels of an 8 x 8 group once (196 loads instead of 2,304, counted from the source) and leaves early where all nine taps are exactly clear. `clouds.composite` discards exactly clear pixels.
+- **`STW_CLIP_TRIM`:** the clipmap refresh skips the slices no cloud layer reaches. A slice that leaves the range is refreshed for one more full cycle, so that it holds no old cloud when the range grows again. Dive only: the Valley View profile has the clipmap off, though its 33.6 MB are still allocated.
+- **`src/bound.rs`:** a conservative first and last distance with cloud per view ray, for the march to skip empty steps. Nothing uses it yet. Its first version cut cloud for cameras above about 100 km (found by rev-fast-sky).
+- `clouds.depth` has no reader in any branch looked at on 2026-12-24, and costs 8.3 MB and one store per pixel at 1080p.
