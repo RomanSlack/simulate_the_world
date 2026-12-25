@@ -163,6 +163,7 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], [d[0] / l, d[1] / l])
     };
     let length = (axis.len() - 2) as f64 * 10.0;
+    let room = valley_room(&axis, &at, ground);
     // March the direction angle. One half bend at a time draws its own size.
     let (mut x, mut y, mut phase) = (0.0f64, 0.0f64, 0.0f64);
     let mut path: Vec<[f64; 2]> = Vec::new();
@@ -185,7 +186,11 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         y += STEP * theta.sin();
         let (p, t) = at(x.clamp(0.0, length));
         let fade = (x / 300.0).clamp(0.0, 1.0) * ((length - x) / 300.0).clamp(0.0, 1.0);
-        path.push([p[0] - t[1] * y * fade, p[1] + t[0] * y * fade]);
+        let y = y * fade;
+        // A confined river leans on its bluff instead of cutting through it.
+        let (lo, hi) = room[((x / ROOM_M) as usize).min(room.len() - 1)];
+        let y = -soft_max(-soft_max(y, lo), -hi);
+        path.push([p[0] - t[1] * y, p[1] + t[0] * y]);
     }
     let pts: Vec<[f64; 3]> = path.iter().map(|p| [p[0], p[1], 0.0]).collect();
     let mut pts = resample(&blur(&resample(&pts, STEP), 2), STEP);
@@ -244,6 +249,50 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         oxbows.push(Oxbow { pts: l.iter().map(|p| (p[0], p[1], 0.9 * HALF_WIDTH)).collect(), h: c.h, fill: 0.5 * hash01(k as i64, 0, 951) });
     }
     Planform { course, oxbows, marsh: None }
+}
+
+/// Spacing of the stations of [`valley_room`] (m).
+const ROOM_M: f64 = 20.0;
+
+/// The larger of two offsets, rounded over 12 m where they meet.
+fn soft_max(a: f64, b: f64) -> f64 {
+    let d = (a - b) / 12.0;
+    a.max(b) + 12.0 * (-d.abs()).exp().ln_1p()
+}
+
+/// How far the river may swing right (negative) and left of the axis before it meets ground more
+/// than 4 m above it, less its own half width. One pair per [`ROOM_M`] of the axis.
+fn valley_room(axis: &[[f64; 3]], at: &(dyn Fn(f64) -> ([f64; 2], [f64; 2]) + Sync), ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Vec<(f64, f64)> {
+    use rayon::prelude::*;
+    const D: f64 = 14.0;
+    const N: i32 = 30;
+    let count = (axis.len() - 1) as f64 * 10.0 / ROOM_M;
+    let raw: Vec<(f64, f64)> = (0..count as usize + 1)
+        .into_par_iter()
+        .map(|k| {
+            let x = k as f64 * ROOM_M;
+            let (p, t) = at(x.min((axis.len() - 2) as f64 * 10.0));
+            let top = axis[((x / 10.0) as usize).min(axis.len() - 1)][2] + 4.0;
+            let low: Vec<bool> = (-N..=N).map(|i| ground(p[0] - t[1] * f64::from(i) * D, p[1] + t[0] * f64::from(i) * D) < top).collect();
+            // The smoothed axis may itself lie on a bluff: start from the nearest low ground.
+            let Some(from) = (0..=N).flat_map(|i| [N + i, N - i]).find(|&i| low[i as usize]) else { return (0.0, 0.0) };
+            let lo = (0..=from).rev().take_while(|&i| low[i as usize]).last().unwrap();
+            let hi = (from..=2 * N).take_while(|&i| low[i as usize]).last().unwrap();
+            let open = |i: i32, end: i32| if i == end { f64::from(end - N) * 1e3 } else { f64::from(i - N) * D };
+            let (lo, hi) = (open(lo, 0) + 20.0, open(hi, 2 * N) - 20.0);
+            if lo < hi { (lo, hi) } else { (lo.midpoint(hi), lo.midpoint(hi)) }
+        })
+        .collect();
+    // The tightest place within 60 m decides, so a bend does not clip a spur between stations.
+    let near = |k: usize| raw[k.saturating_sub(3)..(k + 4).min(raw.len())].iter();
+    let tight: Vec<[f64; 3]> = (0..raw.len())
+        .map(|k| {
+            let lo = near(k).map(|r| r.0).fold(f64::MIN, f64::max).max(-600.0);
+            let hi = near(k).map(|r| r.1).fold(f64::MAX, f64::min).min(600.0);
+            if lo < hi { [lo, hi, 0.0] } else { [lo.midpoint(hi), lo.midpoint(hi), 0.0] }
+        })
+        .collect();
+    blur(&tight, 2).into_iter().map(|v| (v[0], v[1])).collect()
 }
 
 /// Where two arms of the river nearly touch, it breaks through: the loop between them leaves
