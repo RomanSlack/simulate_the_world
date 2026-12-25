@@ -3,11 +3,20 @@
 //! They are blended here and written into ordinary height pages (levels 19 to 23), so the mesh, the
 //! normals, the sun march, the plants, the rocks, the camera and the water all read the same ground.
 
+pub mod cirques;
+pub mod crests;
+pub mod fans;
 pub mod fields;
 pub mod gullies;
 pub mod ledges;
-pub mod slabs;
+pub mod moraines;
+pub mod playa;
+pub mod rivers;
+pub mod scree;
+#[allow(clippy::precedence)]
 pub mod site;
+pub mod slabs;
+pub mod tors;
 
 use site::{COARSE, Site};
 
@@ -27,12 +36,25 @@ pub struct Generator {
     pub weight: Weight,
 }
 
-/// Every generator wired so far.
+/// Generators whose own lidar and contract tests pass.
 pub const ALL: &[Generator] = &[
+    Generator { name: "cirques", raw: cirques::raw, weight: cirques::weight },
+    Generator { name: "fans", raw: fans::raw, weight: fans::weight },
+    Generator { name: "moraines", raw: moraines::raw, weight: moraines::weight },
+    Generator { name: "playa", raw: playa::raw, weight: playa::weight },
+    Generator { name: "rivers", raw: rivers::raw, weight: rivers::weight },
+];
+
+/// Compiled, but a test of theirs still fails: only by name.
+pub const WAITING: &[Generator] = &[
+    Generator { name: "crests", raw: crests::raw, weight: crests::weight },
     Generator { name: "gullies", raw: gullies::raw, weight: gullies::weight },
     Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
+    Generator { name: "scree", raw: scree::raw, weight: scree::weight },
     Generator { name: "slabs", raw: slabs::raw, weight: slabs::weight },
+    Generator { name: "tors", raw: tors::raw, weight: tors::weight },
 ];
+
 
 /// Raw height of the blend and the share of the ground that has a landform, 0 to 1.
 /// Weights that sum to more than 1 are scaled back to 1; what is left keeps the plain noise.

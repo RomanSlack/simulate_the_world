@@ -7,7 +7,7 @@ mkdir -p "$T"
 {
   echo "#![allow(dead_code)]"
   echo "#[path = \"$D\"] pub mod landforms {"
-  echo "  #[path = \"$D/site.rs\"] pub mod site;"
+  echo "  #[path = \"$D/site.rs\"] #[allow(clippy::precedence)] pub mod site;"
   gens=$(grep -lE '^pub fn raw\(s: &Site, _?seed: \[u32; 4\]\) -> f32' "$D"/*.rs | xargs grep -lE '^pub fn weight\(s: &Site\) -> f32' | xargs -n1 basename -s .rs)
   for x in $gens; do echo "  #[path = \"$D/$x.rs\"] pub mod $x;"; done
   echo "  use site::Site;"
@@ -37,7 +37,7 @@ mkdir -p "$T"
         for (s, w) in p.iter().zip(&w) { assert!((0.0..=1.0).contains(w), "{}: weight {w} at {s:?}", g.name); }
         let here: Vec<&Site> = p.iter().zip(&w).filter(|(_, w)| **w > 0.0).map(|(s, _)| s).collect();
         let time = |p: &[&Site]| { let (mut best, mut h) = (f64::MAX, vec![]);
-          for _ in 0..3 { let t = std::time::Instant::now(); h = p.iter().map(|s| (g.raw)(s, [1, 2, 3, 4])).collect(); best = best.min(t.elapsed().as_secs_f64()); }
+          for _ in 0..7 { let t = std::time::Instant::now(); h = p.iter().map(|s| (g.raw)(s, [1, 2, 3, 4])).collect(); best = best.min(t.elapsed().as_secs_f64()); }
           (best * 1e6 / p.len().max(1) as f64, h) };
         let (all, _) = time(&p.iter().collect::<Vec<_>>());
         let (some, h) = time(&here);

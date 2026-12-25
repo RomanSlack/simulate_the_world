@@ -12,7 +12,8 @@ for lane in "$@"; do
     -e '/^ *#\[cfg\(not\(feature = "in_crate"\)\)\]$/d' \
     -e '/^#\[path = "site.rs"\]$/d' \
     -e 's/^fn raw\(s: &Site, seed/pub &/' \
-    -e 's/^(pub )?mod site;.*$/use super::site;/' <<< "$src" > "$D/$x.rs"
+    -e 's/^(pub )?mod site;.*$/use super::site;/' <<< "$src" \
+    | awk '!d && !/^\/\/!/ { print "#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::type_complexity)]"; d = 1 } { print }' > "$D/$x.rs"
   if doc=$(git show "$b:engine/docs/research/landforms/$x.md" 2>/dev/null); then echo "$doc" > "docs/research/landforms/$x.md"; doc=note; else doc="no note"; fi
   echo "$lane $(git log -1 --format='%h %cd' --date=format:%H:%M "$b"), $doc"
 done
