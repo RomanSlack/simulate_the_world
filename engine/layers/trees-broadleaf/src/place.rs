@@ -112,8 +112,9 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
                 let lambda = -(1.0 - cover).ln() / ea;
                 q24((lambda * cell_area_m2 / (1u32 << TREE_LOG2) as f64).min(1.0))
             };
-            let open = (!clonal).then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]));
-            let cover = if clonal { cover } else { GROVE_COVER };
+            let riparian = c.name.contains("Riparian");
+            let open = riparian.then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]));
+            let cover = if riparian { GROVE_COVER } else { cover };
             let mut acc = 0;
             let cum = mix
                 .iter()
