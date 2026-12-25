@@ -103,7 +103,7 @@ RfPalette rf_palette(uint lith)
     p.iron = float3(0.350, 0.205, 0.150);
     p.varnish = float3(0.084, 0.066, 0.053);
     p.crust = float3(0.100, 0.090, 0.076);
-    p.stretch = uint3(0u, 1u, 0u);
+    p.stretch = uint3(0u, 0u, 0u); // quartzite breaks equal-sided; longer down the dip reads as brush strokes
     p.joints = 1.0;
     p.stain = 1.0;
     if (lith == 5u) // granite: pale, massive, wide joints
