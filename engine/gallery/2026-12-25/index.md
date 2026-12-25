@@ -78,3 +78,7 @@
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `view-home-05-steppe-owner.jpg`: live engine, home view in a cloud's shadow. The field of even straw becomes a steppe: grown sagebrush (sage) in front of the standing steppe (valley-floor). Other lanes' merges are in between.
+- `view-home-06-steppe-vv009.jpg`: live engine, vv009 with the same flags, before and after the same two lanes.
+- `view-home-07-slate-band.jpg`: what got worse on the way: far bushes turn black and blue in cloud shade with valley-floor's newest shade step (not merged).
+- `view-home-08-one-population.jpg`: valley-trees through the long lens, two sagebrush populations against one (port-ground's trial, off by default): the line at 300 m goes, a bare strip appears.
