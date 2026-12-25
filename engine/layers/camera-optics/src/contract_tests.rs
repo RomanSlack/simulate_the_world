@@ -16,7 +16,7 @@ mod slang_cpu;
 
 /// `meter`, `observe`, `blur_h` and `finish` over one image, then `direct` where it replaces them. The meter's groups run as one thread
 /// each, so the clear and the flush of the group's bins move out here.
-const MAIN: &str = r"
+const MAIN: &str = r#"
 void cpu_main() {
     int d[2]; get(d, 2); get(&P, 1);
     int w = d[0], h = d[1];
@@ -54,7 +54,7 @@ void cpu_main() {
     put(lin_out.px.data(), lin_out.px.size());
     for (uint b : hist.v) { float f = b; put(&f, 1); }
 }
-";
+"#;
 
 fn shader() -> Option<&'static PathBuf> {
     static EXE: OnceLock<Option<PathBuf>> = OnceLock::new();
