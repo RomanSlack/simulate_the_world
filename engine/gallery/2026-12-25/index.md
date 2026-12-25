@@ -1,0 +1,3 @@
+- `scout-landform-01-heldout.jpg`: CPU hillshade, not the engine. Olympus at 1.2 m: hidden lidar, 9.6 m average, the same plus noise fitted per octave, and the landform step.
+- `scout-landform-02-engine-close.jpg`: live engine, near rib of Olympus: v4 pages, landform step with fitted defaults, and the bold setting.
+- `scout-landform-03-engine-vv014.jpg`: live engine, photo pose vv014: v4 pages above, bold setting below (rejected as a default).

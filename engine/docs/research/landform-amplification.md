@@ -93,6 +93,21 @@ straight cracks across quiet slabs are not predicted at all. One setting (`soil`
 improved the numbers on Lone and drew parallel scratches along the grid. The picture showed it, the
 numbers did not, so look at hillshades too.
 
+## In the live engine
+
+Olympus window of 10 L21 pages, one new level (L24), `terrain-a`'s binary, same flags, L40S. Pages took
+100 to 120 s on 5 pod threads. Not timed on the GPU, not reviewed blind. My own reading of the pictures
+(`gallery/2026-12-25/scout-landform-02` and `-03`):
+
+- **Fitted defaults:** the near rib gains fine ribs and small ledges in place of smooth folds. Real but modest.
+  From the photo pose (vv014) the change can hardly be seen.
+- **Bold** (`tread` 0.8, `massif` 1, `repair` 0.9, `rough` 0.4): near rock turns into crags and buttresses, but
+  some columns stay smooth curtains, and at vv014 the clean slabs break into short dark bars and the long
+  gullies weaken. **Do not ship it as it is.** Next try: bold on L23 and L24 only, with `massif` at 0.2.
+- **Much of the stretched look at distance is not in the pages.** The down-slope streaks on the rock in the
+  air view look the same with both page sets, which points at the rock material rather than landform. Not isolated yet:
+  a render without `--rock` would settle it.
+
 ## Limits
 
 - Slopes use one metric matrix per level, taken at 40.65 N 111.77 W: under 1.2% off within 24 km. Beyond
