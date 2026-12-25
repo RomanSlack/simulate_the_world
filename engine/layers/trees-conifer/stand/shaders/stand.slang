@@ -58,7 +58,7 @@ struct StandFrame
     float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
-    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on
+    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: dissolve phase
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
     float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z day of year
@@ -68,9 +68,9 @@ struct StandFrame
     float4 map_n;
     float4 map_u;
     float4 map_i0; // cell i: constant, e, n, ee
-    float4 map_i1; // en, nn
+    float4 map_i1; // en, nn; z: the last map's cell minus this one's; w: share changed over since the swap
     float4 map_j0;
-    float4 map_j1;
+    float4 map_j1; // as map_i1, w unused
     float4 map_rho; // needle crowns' reflectance
     float4 map_tau; // and transmittance
     float4 wind_field[WIND_ROWS]; // layers/wind; all zero holds the crowns still
@@ -88,6 +88,7 @@ struct StandFrame
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
 
+#include "../../../render-core/shaders/dissolve.slang"
 #include "spires.slang"
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
@@ -561,6 +562,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float2 edge = min(mp.cell, float(MAP_N) - mp.cell);
             float mh = float(pcg3d(uint3(uint2(int2(floor(mp.cell)) >> 3), 77u)).x >> 8u) / 16777216.0;
             bool mapped = F.map_o.w > 0.5 && min(edge.x, edge.y) > 30.0 + 90.0 * mh && foot < 3.5 + 2.5 * mh;
+            // Ground the last map did not cover changes over pixel by pixel.
+            far_pattern = dissolve_pattern(id.xy, F.hand.w);
+            if (mapped && F.map_i1.w < 1.0 && far_pattern >= F.map_i1.w)
+            {
+                float2 was = mp.cell + float2(F.map_i1.z, F.map_j1.z);
+                float2 was_edge = min(was, float(MAP_N) - was);
+                float was_h = float(pcg3d(uint3(uint2(int2(floor(was)) >> 3), 77u)).x >> 8u) / 16777216.0;
+                mapped = min(was_edge.x, was_edge.y) > 30.0 + 90.0 * was_h;
+            }
             float w0 = float((wd >> 20u) & 255u) / 255.0;
             // Terrain albedo from its shade over its Lambert weights at this normal.
             float3 l = F.sun.xyz;

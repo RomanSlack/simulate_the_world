@@ -211,6 +211,9 @@ pub struct ExtInst {
     pub visible: bool,
     /// Inside the sun map.
     pub casts: bool,
+    /// 1: drawn here alone; below, on its way from or to its layer's far form
+    /// (`stw_render_core::dissolve::progress`).
+    pub near: f32,
 }
 
 /// Extra placement: (lat deg, lon deg, radius m) to the trees within that radius.
@@ -856,10 +859,12 @@ impl TreesBroadleaf {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
+            let mut near = 1.0;
             if fade_u >= 0.0 {
                 // The canopy envelope fades by distance even over short trees.
                 let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
-                if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
+                near = stw_render_core::dissolve::progress(fade_u, (t * t * (3.0 - 2.0 * t)) as f32);
+                if near <= 0.0 {
                     continue;
                 }
             }
@@ -896,7 +901,7 @@ impl TreesBroadleaf {
             }
             if arch >= st.ext_base {
                 let rel = [rel.x as f32, rel.y as f32, rel.z as f32];
-                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r) });
+                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r), near });
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
             if (arch as usize) < own && !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale)) {

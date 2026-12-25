@@ -8,6 +8,7 @@
 //!   reference rasterizer the bench checks it against.
 //! - [`cull`]: GPU frustum and two-pass Hi-Z occlusion culling in front of the
 //!   visibility buffer.
+//! - [`dissolve`]: plants change form over many frames, not in one.
 //! - [`taau`]: `render.taau`, temporal anti-aliasing with camera-motion reprojection.
 //!
 //! Spec and contract: `layers/render-core/README.md`.
@@ -17,6 +18,7 @@ mod graph;
 mod timer;
 
 pub mod cull;
+pub mod dissolve;
 pub mod ladder;
 pub mod scene;
 pub mod taau;

@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, Vec3};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, dissolve, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
@@ -651,7 +651,8 @@ struct InstU {
     arch: u32,
     /// First shoot, shoots in this chunk, quads per shoot, rank of the first shoot in the tree.
     chunk: [u32; 4],
-    /// Needles per shoot, shoots drawn of the tree, shoots it has, least quad edge (m).
+    /// Needles per shoot (single quads and wood: share grown in, ADR 0148), shoots drawn of the
+    /// tree, shoots it has, least quad edge (m).
     lod: [f32; 4],
 }
 
@@ -843,7 +844,7 @@ impl Shoots {
                 let h = lib[t.arch as usize].arch.height_m * t.scale;
                 let d = (Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h).length().max(0.5 * h);
                 let tall = h / (d * f.px_angle as f32);
-                let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
+                let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [dissolve::near(t.near), 0.0, 0.0, 0.0] };
                 if t.visible {
                     wood[0][t.arch as usize * LODS + if tall > 420.0 { 0 } else if tall > 90.0 { 1 } else { 2 }].push(inst);
                 }
@@ -918,7 +919,7 @@ impl Shoots {
             let k = want.clamp(24.0f32.min(full), full);
             let mut r = 0u32;
             while (r as f32) < k {
-                lists.push(InstU { chunk: [first[1] + r, (a.shoots.len() as u32 - r).min(CHUNK as u32), 1, r], lod: [0.0, k, full, edge], ..inst });
+                lists.push(InstU { chunk: [first[1] + r, (a.shoots.len() as u32 - r).min(CHUNK as u32), 1, r], lod: [if edge > 0.0 { 1.0 } else { dissolve::near(t.near) }, k, full, edge], ..inst });
                 r += CHUNK as u32;
             }
         };

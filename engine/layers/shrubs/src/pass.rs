@@ -69,6 +69,8 @@ pub struct ShrubFrameInput {
     pub snow_depth_m: f32,
     /// `shrubs.near` draws the crowns close to the camera.
     pub near_leaves: bool,
+    /// `stw_render_core::dissolve::phase` of the frame.
+    pub dissolve_phase: f32,
     pub camera_ecef: DVec3,
     /// Camera-relative clip to position (the resolve's matrix).
     pub inv_view_proj: Mat4,
@@ -203,7 +205,7 @@ impl Shrubs {
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
         u.grid = self.grid;
         // z: the canopy's directional term on (`STW_SHRUBS_DIR=0` off, A/B)
-        u.grid2 = [self.grid_nj, self.debug, (std::env::var("STW_SHRUBS_DIR").as_deref() != Ok("0")) as u32, f.near_leaves as u32];
+        u.grid2 = [self.grid_nj, self.debug, (std::env::var("STW_SHRUBS_DIR").as_deref() != Ok("0")) as u32, f.near_leaves as u32 * (1 + f.dissolve_phase as u32)];
         let px = std::env::var("STW_SHRUBS_CROWN_PX").ok().and_then(|v| {
             let x: Vec<f32> = v.split(',').filter_map(|t| t.parse().ok()).collect();
             (x.len() == 2).then(|| [x[0], x[1]])

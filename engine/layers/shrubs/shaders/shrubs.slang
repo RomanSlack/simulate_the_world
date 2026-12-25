@@ -22,6 +22,7 @@
 #include "ecology.slang"
 #include "rock_unmix.slang"
 #include "../../wind/shaders/wind.slang"
+#include "../../render-core/shaders/dissolve.slang"
 
 static const uint MAX_OCT = 8u;
 static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
@@ -54,7 +55,7 @@ struct ShrubFrame
     float4 sun_w;           // rgb terrain's direct weight S; w SPAN px
     float4 sky_w;           // rgb terrain's sky weight K; w light.sky_vis 0 off, 1 on, 2 with bounce
     uint4 grid;             // cover grid: face, ci0, cj0, ni
-    uint4 grid2;            // x nj, y debug mode, z 1 canopy directional term
+    uint4 grid2;            // x nj, y debug mode, z 1 canopy directional term, w 0 without near leaves, else 1 + dissolve phase
     float4 crown;           // x cell (m), y log2 cell in 2^-8 m units, z, w crown radius (px) fade-in
     uint4 crown_seed;
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
@@ -296,6 +297,9 @@ float3 wind_shear(float3 x, float3 n)
 // most crowns of a 16 m clone cell (ragged: each crown reads the cell of a jittered point), so
 // clones differ in height and tone; crowns shrink toward the patch edge. Radius r sqrt(h / hbar).
 // The lattice is walked along the ray from the crown tops down (K stations of 27 cells).
+// Threshold of this pixel for crowns that dissolve into leaves (ADR 0148).
+static float far_pattern = 0.0;
+
 Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 shear, float3 n, float r, float3 cum, float hbar, float h0, float hmax, Patch pa0, float foot, bool sage)
 {
     Hit h;
@@ -353,7 +357,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                     float3 base = q - n * hn;
                     float pp = patch_prob(pa, base - (away ? cs : p0));
                     // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
-                    bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
+                    bool leaves = F.grid2.w > 0u && h0 < 0.0 && far_pattern >= dissolve_far(dissolve_progress(float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0, 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)))));
                     if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
                     {
                         uint3 cl = pcg3d(asuint((cc + int3(h2 & 7u)) >> 3) ^ F.crown_seed.yzx);
@@ -510,6 +514,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= size))
         return;
     int2 px = int2(id.xy);
+    far_pattern = dissolve_pattern(id.xy, F.grid2.w > 0u ? float(F.grid2.w - 1u) : 0.0);
     float depth = vis_depth.Load(int3(px, 0));
     float4 outv = float4(0.0, 0.0, 0.0, 0.0);
     if (depth > 0.0 && F.topo.w < 0.5)

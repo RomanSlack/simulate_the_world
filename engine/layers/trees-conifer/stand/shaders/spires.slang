@@ -61,6 +61,9 @@ struct SpireHit
     uint2 w;
 };
 
+// Threshold of this pixel for spires that dissolve into near instances (ADR 0148).
+static float far_pattern = 0.0;
+
 // From point m (raised by lift) along the unit direction d (east, north, up). view 1: the hit
 // nearest the ray's far end (the camera's side); 0: any hit (a shadow), leaving tree `self`.
 SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, uint2 self)
@@ -143,7 +146,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                         {
                             // the near instances draw this tree (ADR 0026 decision 3)
                             float td = saturate((length(m.enu + float3(x, zb - m.h)) - F.hand.x) / (F.hand.y - F.hand.x));
-                            drawn = (float((w.y >> 16u) & 255u) + 0.5) / 256.0 >= td * td * (3.0 - 2.0 * td);
+                            drawn = far_pattern < dissolve_far(dissolve_progress((float((w.y >> 16u) & 255u) + 0.5) / 256.0, td * td * (3.0 - 2.0 * td)));
                         }
                         // Boughs: each narrow above and wide at its drooping tip, uneven in
                         // length, the two sides out of step, some missing.

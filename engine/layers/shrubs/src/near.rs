@@ -17,7 +17,7 @@ use stw_ecology::{CommunityField, field::W_WATER};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, dissolve, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::*;
 
@@ -62,6 +62,8 @@ pub struct NearShrub {
     pub closed: f32,
     /// Rise of the ground per metre east and north.
     pub slope: [f32; 2],
+    /// Share of the elements grown in, on the way from the far crown (ADR 0148).
+    pub show: f32,
 }
 
 #[repr(C)]
@@ -269,6 +271,7 @@ impl NearPlacement {
                     drawn: 0.0,
                     closed: if cr.sage { 0.0 } else { pp * site.c_in },
                     slope: [e, no].map(|a| (-n.dot(a) / n.dot(up).max(0.3)) as f32),
+                    show: 1.0,
                 },
                 near_u(h2),
             ))
@@ -318,7 +321,7 @@ impl NearShrubs {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, place: NearPlacement, sun_map: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs.near", SPIRV);
-        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32, 7 => Float32x2];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32, 7 => Float32x2, 8 => Float32];
         let mk = |sun: bool| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(NEAR_PASS),
             layout: None,
@@ -412,7 +415,8 @@ impl NearShrubs {
             let up = Vec3::new(s.up_r[0], s.up_r[1], s.up_r[2]).as_dvec3();
             let centre = rel + up * 0.5 * h;
             let r = h.max(2.0 * s.up_r[3] as f64);
-            if *u >= near_fade(s.tint[3] > 0.5, rel.length() as f32) || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
+            s.show = dissolve::near(dissolve::progress(*u, near_fade(s.tint[3] > 0.5, rel.length() as f32)));
+            if s.show <= 0.0 || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
                 continue;
             }
             let px = h / centre.length().max(0.5) / f.px_angle;

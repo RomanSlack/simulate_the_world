@@ -179,6 +179,8 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     float2 inner = 1.0; // at its base, at its tip
     if (chunk.z == 1u)
     {
+        // On the way from the traced spire the shoots appear one by one (ADR 0148).
+        gone = gone || h01(id + 91u) >= lod.x;
         // The whole shoot as one quad: its silhouette between the needles.
         if (leafy)
         {
@@ -495,13 +497,15 @@ struct WOut
 
 [shader("vertex")]
 WOut wood_vs([[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
-             [[vk::location(2)]] uint iseed, [[vk::location(3)]] uint iarch,
+             [[vk::location(2)]] uint iseed, [[vk::location(3)]] uint iarch, [[vk::location(5)]] float4 lod,
              [[vk::location(6)]] float3 pos, [[vk::location(7)]] float3 nrm,
              [[vk::location(8)]] float2 uv, [[vk::location(9)]] uint meta)
 {
     WOut o;
     float scale = ipos.w;
-    float3 pw = yaw(pos * scale, irot) + ipos.xyz;
+    // On the way from the traced spire the wood thickens from a line (ADR 0148).
+    float3 core = pos - nrm * (float(meta & 0xffffu) * 0.001 * (1.0 - lod.x));
+    float3 pw = yaw(core * scale, irot) + ipos.xyz;
     float3 was = sway_point(pw, ipos.xyz, archs[iarch].crown.x * scale, iseed);
     float3 e = ecef(pw);
     o.motion = object_motion(fr.view_proj, e, ecef(was));

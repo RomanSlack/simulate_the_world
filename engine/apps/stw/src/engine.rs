@@ -2050,6 +2050,7 @@ impl Engine {
             s.set_frame(
                 gpu,
                 &stw_trees_conifer_stand::StandFrameInput {
+                    dissolve_phase: stw_render_core::dissolve::phase(frame, self.taa.is_some()),
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
                     px_angle: cam.fov_y / self.height as f64,
@@ -2072,6 +2073,7 @@ impl Engine {
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
                     near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
+                    dissolve_phase: stw_render_core::dissolve::phase(frame, self.taa.is_some()),
                     wind_field,
                     shelter,
                     camera_ecef: cam.pos,

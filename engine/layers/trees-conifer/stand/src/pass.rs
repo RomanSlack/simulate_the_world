@@ -80,6 +80,8 @@ struct StandFrame {
 /// Per-frame inputs (the app's existing per-frame state).
 #[derive(Clone, Copy, Debug)]
 pub struct StandFrameInput {
+    /// `stw_render_core::dissolve::phase` of the frame.
+    pub dissolve_phase: f32,
     pub camera_ecef: DVec3,
     /// Camera-relative clip to position (the resolve's matrix).
     pub inv_view_proj: Mat4,
@@ -164,6 +166,8 @@ pub struct Stand {
     building: Option<(u64, std::sync::mpsc::Receiver<GpuMap>)>,
     /// A finished map on its way to the GPU, and the words already there.
     uploading: Option<(GpuMap, usize)>,
+    /// Frame of the last swap, and the last map's cells minus the new one's (far off where there was none).
+    swapped: Option<(u64, [f32; 2])>,
     frame: u64,
     /// The forms table as uploaded ([`Stand::leave_to`] edits it).
     forms_cpu: Vec<[f32; 4]>,
@@ -180,12 +184,26 @@ struct MapFrame {
     cell_j: [f32; 6],
 }
 
+impl MapFrame {
+    /// Window cell of `p` (ECEF); spires.slang `map_point`.
+    fn cell(&self, p: DVec3) -> [f64; 2] {
+        let q = self.enu.transpose() * (p - self.anchor);
+        let (e, n) = (q.x * (1.0 - q.z / 6_371_000.0), q.y * (1.0 - q.z / 6_371_000.0));
+        [self.cell_i, self.cell_j].map(|c| {
+            let c = c.map(f64::from);
+            c[0] + c[1] * e + c[2] * n + c[3] * e * e + c[4] * e * n + c[5] * n * n
+        })
+    }
+}
+
 /// The map is rebuilt around the camera when it has moved this far from the map's middle (m),
 /// taken from its thread this many frames later (a fixed count, so a replay repeats) and
 /// uploaded over [`MAP_UPLOAD_FRAMES`] (53 MB in one frame would be a hitch).
 const MAP_SHIFT_M: f64 = 700.0;
 const MAP_AFTER_FRAMES: u64 = 480;
 const MAP_UPLOAD_FRAMES: usize = 50;
+/// Ground a new map covers and the last one did not changes to the mapped trees over this many frames.
+const MAP_FADE_FRAMES: f32 = 60.0;
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
     let b = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -410,7 +428,7 @@ impl Stand {
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, uploading: None, swapped: None, frame: 0, forms_cpu, needle_rho }
     }
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
@@ -484,7 +502,13 @@ impl Stand {
             if self.map.is_some() {
                 eprintln!("trees-conifer: tree map of {} trees swapped in at frame {}", m.count, self.frame);
             }
-            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
+            let map = MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j };
+            self.swapped = (self.frame > 1).then(|| {
+                let new = map.cell(camera);
+                let shift = self.map.as_ref().map_or([1e6; 2], |old| std::array::from_fn(|k| (old.cell(camera)[k] - new[k]).round() as f32));
+                (self.frame, shift)
+            });
+            self.map = Some(map);
         }
     }
 
@@ -521,7 +545,7 @@ impl Stand {
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         let h = handover_m();
-        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, 0.0];
+        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, f.dissolve_phase];
         self.update_map(gpu, f.camera_ecef);
         if let Some(m) = &self.map {
             let q = m.enu.transpose() * (f.camera_ecef - m.anchor);
@@ -530,6 +554,9 @@ impl Stand {
             u.map_axes[0][3] = m.h0 as f32;
             u.map_i[..6].copy_from_slice(&m.cell_i);
             u.map_j[..6].copy_from_slice(&m.cell_j);
+            let (since, shift) = self.swapped.unwrap_or_default();
+            (u.map_i[6], u.map_j[6]) = (shift[0], shift[1]);
+            u.map_i[7] = self.swapped.map_or(1.0, |_| ((self.frame - since) as f32 / MAP_FADE_FRAMES).min(1.0));
             u.map_rho = [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEEDLE_LIT[2], 0.0];
             let tau = crown_transmittance(&crate::MIXED_CONIFER);
             u.map_tau = [tau[0] * NEEDLE_LIT[0], tau[1] * NEEDLE_LIT[1], tau[2] * NEEDLE_LIT[2], 0.0];

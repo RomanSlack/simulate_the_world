@@ -69,7 +69,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
              [[vk::location(2)]] float4 tint, [[vk::location(3)]] uint seed,
              [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed,
-             [[vk::location(7)]] float2 slope)
+             [[vk::location(7)]] float2 slope, [[vk::location(8)]] float show)
 {
     VOut o;
     uint e = vid / 6u;
@@ -89,7 +89,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float3 p; // crown frame, metres
     float3 n;
     float resolved = saturate(1.8 - 0.4 * sqrt(full / max(drawn, 1.0)));
-    bool gone = float(e) >= drawn;
+    // on the way from the far crown the elements appear one by one (ADR 0148)
+    bool gone = float(e) >= drawn || rnd3(seed + e, 15u).x >= show;
     float3 eye = -float3(dot(pos_h.xyz, ex), dot(pos_h.xyz, ey), dot(pos_h.xyz, up)); // crown frame
     bool caster = F.sky_w.w > 0.5;
     if (caster)
