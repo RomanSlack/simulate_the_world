@@ -42,6 +42,18 @@ The handoffs are not switches. Octaves of the same size form a group; a group is
 6. **Shading inputs**, for A at its level and B at the next (one loop; B reuses A's normal, albedo and shadow when it hit the same grain): on a grain, the normal from central differences of that grain's height at a footprint, its albedo, and sun visibility through the shells of the octaves drawn (the same march toward the sun, binary per octave, skipped on faces turned from the sun); on the matrix between drawn grains, the base normal, the statistics-only octaves' mean albedo `E_F`, and their mean Lambert factors (`K_sky_F`, `K_sun_F(el)`) times the drawn octaves' sun visibility. Each level's albedo, sky and sun factors are normalized by that level's area means (tables). The outputs are `mix(A, B, g)` (normal renormalized).
 7. **Determinism:** grain identity (which grain, octave, slot, lithology) comes only from integer hashes of (region seed, octave, cell, slot); positions and heights are continuous f32 values (CPU twin in f64, parity below).
 
+## Loose rock as geometry (`terrain_micro.talus`, ADR 0112)
+
+On in the live app by default (`STW_TALUS=0` turns it off). Separate from the grain pass above, which stays behind `--micro`.
+
+1. **Shape** (`src/block_shape.rs`): 80 convex archetypes cut by joint planes, random breaks and spalled edges, 56 angular and 24 rounded (granite, plus 1% of the rest), four mesh levels.
+2. **Supply** (`src/talus.rs`, `supply`): every cell steeper than about 46 deg with rock in it releases 3 small and 3 big hashed walks that run downhill on an energy line. Blocks have less friction and keep more speed, so they run further. Where walks stop is the cover of small stones and of blocks; bare rock ground gentler than about 38 deg carries a field of its own (summits, scree).
+3. **Blocks** (`tile`): 9 size classes (b axis 1.8 cm to 9 m), one lattice each, plus a second storey for 7 cm to 4.6 m. Larger classes settle first. A block takes the plane through the ground and the blocks below it, is buried by a hashed share, leans on a neighbour, or is dropped.
+4. **Drawing** (`src/talus_pass.rs`, `shaders/talus.slang`): instanced, pages of up to 64 blocks, culled and given a mesh level per page, into terrain's colour, normal and depth. A block shrinks into the ground between 5 and 2.5 px. `terrain_micro.talus_sun` is the blocks' sun depth map, read by `app.surface_resolve`.
+5. **Material**: normal alpha 2/3 marks a stone, colour alpha says what the face has been through (0 fresh, iron, varnish, 1 lichen). `geology.rock_material` shades it with the cliff's rock.
+
+Review poses: `tools/boulder_views.sh`. Cover map: `cargo run -p stw-terrain-micro --bin talus-survey`.
+
 ## Scale consistency (AGENTS.md rule 4)
 
 The tables in `src/tables.rs` are measured from the same grain function the GPU evaluates (CPU twin `src/ground.rs`: `point_sample`, `grain_normal`, `sun_visibility`, which repeats the GPU's shadow march step for step), on 4,096 shared sample points (common random numbers), one row per level (15 for the talus recipe). Built in about 0.3 s at startup.
