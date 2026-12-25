@@ -5,6 +5,8 @@ use std::path::Path;
 
 const STEPS: usize = 12;
 const CAPACITY: f64 = 3.5;
+/// Time constant of drained ground drying.
+const DAMP_HOURS: f64 = 5.;
 
 #[derive(Clone, Copy, Default, Debug)]
 struct Pack {
@@ -41,9 +43,10 @@ impl Pack {
                 *v += (incoming - *v) * (fresh / (self.ice + fresh));
             }
         }
+        // The clock starts with the first flake, not in the dry hours before it.
+        self.age_h = if self.ice > 0. { (self.age_h + dt) * (-fresh / 3.).exp() } else { 0. };
         self.ice += fresh;
         self.water += drip + rain;
-        self.age_h = (self.age_h + dt) * (-fresh / 3.).exp();
 
         // Temperature-index melt with a prescribed daytime aspect term.
         // Deficit is stored as the equivalent mm of water that could freeze.
@@ -65,7 +68,7 @@ impl Pack {
         let drain = (self.water - self.ice * 0.05).max(0.);
         self.water -= drain;
         self.drained += drain;
-        self.damp = (self.damp * (-dt / 5.).exp() + drain / 2.).min(1.);
+        self.damp = (self.damp * (-dt / DAMP_HOURS).exp() + drain / 2.).min(1.);
         // Settling decreases volume, never mass. Wet snow settles faster.
         let target = self.ice / 420.;
         let k = if self.water > 0. { 0.14 } else { 0.022 };
@@ -230,8 +233,13 @@ impl Storm {
         if i == end {
             // Precipitation ends but the last wind persists. Keep its
             // transport running without advancing the stored snowpack.
+            // Drained ground goes on drying at the pack's rate.
             let elapsed = ((time - self.start) - end as f64 * 3600. / (STEPS as f64 * self.speed)).max(0.);
+            let dry = (-elapsed * self.speed / 3600. / DAMP_HOURS).exp() as f32;
+            let drying = |p: [f32; 4]| [p[0], p[1], p[2], p[3] * dry];
             return Some(Snapshot {
+                shade: drying(a.shade),
+                sunny: drying(a.sunny),
                 travel_m: a.travel_m + elapsed * f64::from(a.plants[1].hypot(a.plants[2])),
                 wind_offset_m: std::array::from_fn(|j| a.wind_offset_m[j] + elapsed * f64::from(a.plants[j + 1])),
                 rate_mm_h: 0.,
@@ -373,6 +381,38 @@ mod tests {
         p.canopy = 0.;
         p.step([0., 0., -4., -8., 2., 0.], 0.);
         assert_eq!(p.loading_wind, [4., 0.]);
+    }
+
+    /// Dry hours before the first flake are not snow age.
+    #[test]
+    fn first_snow_on_bare_ground_is_new() {
+        let mut p = Pack::default();
+        for _ in 0..72 * STEPS {
+            p.step([0., 0., -4., 2., 0., 0.], 0.);
+        }
+        p.step([0., 1., -4., 2., 0., 0.], 0.);
+        assert!(p.ice > 0. && p.age_h < 0.1, "born {} h old", p.age_h);
+        // A pack that is there does age.
+        for _ in 0..10 * STEPS {
+            p.step([0., 0., -4., 2., 0., 0.], 0.);
+        }
+        assert!(p.age_h > 9.9);
+    }
+
+    /// Ground wetted by the last rain dries at the pack's own rate after the event.
+    #[test]
+    fn wet_ground_dries_after_the_last_knot() {
+        let s = Storm::parse(
+            br#"{"start_utc_s":0,"seconds_per_second":3600,
+            "center_deg":[40,-111],"radius_km":10,
+            "hours":[[0,6,8,0,0,0],[2,6,8,0,0,0]]}"#,
+        ).unwrap();
+        let (end, later) = (s.at(2.).unwrap(), s.at(2. + 20.).unwrap());
+        assert!(end.shade[3] > 0.5);
+        for (a, b) in [(end.shade, later.shade), (end.sunny, later.sunny)] {
+            assert!((b[3] - a[3] * (-4f32).exp()).abs() < 1e-3, "{} then {}", a[3], b[3]);
+            assert_eq!(a[..3], b[..3]);
+        }
     }
 
     #[test]
