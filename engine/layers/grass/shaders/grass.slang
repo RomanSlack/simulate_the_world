@@ -581,6 +581,14 @@ static const float FAR_R1 = 285.0;
 static const int FAR_UNITS = 2048; // finest units per far_ground texel (4.7 m)
 static const int FAR_N = 128;
 
+// Coverage of the far tuft of rank `rank` in [0, 1): all of them to 75 m, then 75 / d of them.
+// A sixth of the ranks fade at once; their band starts past the last rank, so 75 m has no seam.
+float far_keep(float d, float rank)
+{
+    float k = min(1.0, 75.0 / d);
+    return saturate((k + k * k / 6.0 - rank) * 6.0);
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void place_far_cs(uint3 tid : SV_DispatchThreadID)
@@ -615,7 +623,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float d = length(to_local(pos).xy);
     // thin with distance as the rows compress; every survivor fades, none pops
     float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
-    float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * saturate((min(1.0, 75.0 / d) - rank) * 6.0 + step(d, 75.0));
+    float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
     uint slot;
