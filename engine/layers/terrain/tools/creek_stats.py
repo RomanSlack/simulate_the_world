@@ -183,6 +183,7 @@ def patch(path, e, n, out, size=140.0, dx=0.5):
     ch = r[np.hypot(r[:, 2] - e, r[:, 3] - n).argmin(), 0]
     k = r[:, 0] == ch
     r, z = r[k], d["sec"][k, 0, len(ACROSS) // 2].astype(float)
+    r[:, 2], r[:, 3] = gaussian_filter1d(r[:, 2], 6, mode="nearest"), gaussian_filter1d(r[:, 3], 6, mode="nearest")
     line = gaussian_filter1d(z, COARSE, mode="nearest")
     S = np.maximum(-np.gradient(line), 0.002)
     with tifffile.TiffFile(LIDAR + TILES[int(ch // 1e5)]) as t:
