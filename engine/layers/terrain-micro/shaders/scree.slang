@@ -128,6 +128,11 @@ Rough scree(float4 pos)
     }
     o.face = o.tilt > 0.0 ? normalize(sum + 1e-4 * n) : n;
     o.tilt = 0.62 * saturate(o.tilt);
+    // the mean light stays that of the smooth ground: less relief where the sun grazes and the 2 x
+    // blend would clip, and what tilted faces lose in full sun given back
+    float ns = dot(n, F.sun.xyz);
+    o.tilt *= 0.4 + 0.6 * smoothstep(0.0, 0.4, ns);
+    o.tone *= 1.0 + 0.23 * o.tilt * smoothstep(0.25, 0.6, ns);
     return o;
 }
 
