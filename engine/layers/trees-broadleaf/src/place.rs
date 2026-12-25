@@ -96,7 +96,7 @@ pub fn clone_rank(seed: u32) -> f32 {
 }
 
 /// Ground lower than this above a canyon creek belongs to its streamside belt.
-const BANK_M: f64 = 4.0;
+pub(crate) const BANK_M: f64 = 4.0;
 
 /// One placed tree.
 #[derive(Clone, Copy, Debug, PartialEq)]

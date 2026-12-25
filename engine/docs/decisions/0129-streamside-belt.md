@@ -27,7 +27,7 @@ its strip is wider than the belt, often beside the creek, and holds every specie
 5. The near ecology window of `grass` takes a new profile, `canyon creek bank` (bluejoint and
    small-winged sedge, leaf area about 3.5, both estimates), within 12 m of the water and 2.5 m
    above it, fading out by 28 m and 6 m. Its ground is the forest floor of ADR 0113.
-6. The channel mask of `grass` marks creek beds, and the canopy pass paints them as gravel and
+6. The channel mask of `grass` marks the beds of canyon creeks, and the canopy pass paints them as gravel and
    cobbles. Before, no layer drew ground there, and the far colour of the surrounding community
    (oak, conifer) showed on the bed and as a black strip along the water.
    The bed ends 0.35 m above the June water (an estimate), because the mapped channel is wider
@@ -36,6 +36,10 @@ its strip is wider than the belt, often beside the creek, and holds every specie
    colour there.
 7. `water.rivers` allows the ground to stand 0.3 m above the water in mid-channel, but only
    0.05 m next to the banks. Before, the water climbed the banks.
+8. Near shrub crowns leave the belt (`Streamside::owns`, less than 4 m above the water beside
+   it), and flowers leave the wetted channel. Not yet: shrub crowns past 70 m, whose cover comes
+   from 38 m cells, still cross the creek.
+9. `STW_CREEK_BELT=0` turns items 1 to 6 and 8 off, for before and after pictures.
 
 ## Alternatives considered
 
