@@ -128,6 +128,12 @@ fn normal(h: u32) -> f32 {
     normal_q8(h) as f32 / 256.0
 }
 
+/// Part of a crown's area that stands above 3 m, where the lidar counts it as cover (crown height
+/// falls by 0.75 d^1.6 at the share d of its radius).
+fn above(height_m: f32) -> f32 {
+    ((1.0 - 3.0 / height_m.max(3.0)) / 0.75).powf(1.25).clamp(0.2, 1.0)
+}
+
 impl NearPlacement {
     pub(crate) fn grouped(&self, face: u8, i0: u32, j0: u32, n: usize) -> Window {
         let lo = |c: u32| (c - REACH) >> BLOCK_BITS;
@@ -149,7 +155,7 @@ impl NearPlacement {
                         // a cliff read as canopy too.
                         // On a slope the canopy of a crown stands higher over the ground below it than the
                         // tree is tall.
-                        let t = t - 1.5 * site.rise.min(1.7);
+                        let t = t - 0.6 * site.rise.min(1.7);
                         site.cover = c * smoothstep(2.0, 4.0, t) * (1.0 - 0.3 * smoothstep(0.5, 1.5, site.steep));
                         top = t.max(0.25);
                     }
@@ -198,8 +204,9 @@ impl NearPlacement {
         let cover = asked as f32 / (256 * SIDE * SIDE) as f32;
         let s = self.crown_seed.map(|v| v ^ 0x6a09_e667);
         let hash = |a: u32, b: u32, k: u32| pcg3d([a ^ s[0], b ^ s[1], (face as u32 | k << 3) ^ s[2]]);
-        // Thin cover gathers in some blocks and leaves the others bare.
-        let cover = if asked < THIN {
+        // Thin cover gathers in some blocks and leaves the others bare (the lidar's already does).
+        let measured = cells.at(bi + SIDE / 2, bj + SIDE / 2).is_some_and(|c| c.top > 0.0);
+        let cover = if asked < THIN && !measured {
             if (hash(bi, bj, 2)[0] >> 16) as i64 * THIN >= asked << 16 {
                 return;
             }
@@ -288,7 +295,7 @@ impl NearPlacement {
                     2
                 };
                 let radius_m = crown_dims(CONIFERS.get(species as usize).unwrap_or(&SNAG), variant, height_m).0;
-                let area = (std::f32::consts::PI * radius_m * radius_m * PACK * 100.0) as i64;
+                let area = (std::f32::consts::PI * radius_m * radius_m * PACK * above(height_m) * 100.0) as i64;
                 if left < area && (h2[2] >> 16) as i64 * area >= left << 16 {
                     return;
                 }
@@ -366,7 +373,7 @@ mod tests {
         for cover in [0.05, 0.15, 0.3, 0.45] {
             let w = placement(cover, None).trees(FACE, O, O, 256);
             let [a, b] = Axes::new(FACE, O, O, 256).at(O + 128, O + 128);
-            let crowns: f32 = w.trees.iter().map(|t| std::f32::consts::PI * t.radius_m * t.radius_m * PACK).sum();
+            let crowns: f32 = w.trees.iter().map(|t| std::f32::consts::PI * t.radius_m * t.radius_m * PACK * above(t.height_m)).sum();
             let got = crowns / (256.0 * 256.0 * a.perp_dot(b).abs());
             assert!((got / cover - 1.0).abs() < 0.12, "asked {cover}, got {got:.3}");
         }
