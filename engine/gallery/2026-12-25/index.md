@@ -65,3 +65,4 @@
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
+- `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
