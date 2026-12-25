@@ -390,3 +390,12 @@ the photo. West Jordan correlation dropped from 0.2356 to 0.1998.
 No default change. Sixteen Python tests passed. Five sampled patches
 across three overlays had at most 4.752 mm shared edge and 3.651 mm
 parent delta error. No budget claim.
+
+### 2026-12-24, slope cover (ADR 0104, Proposed)
+
+The neon greens on the mountains were satellite bands lit as Rec.709: terrain now converts them once, with
+`bands_to_rgb`. Slopes over about 14 degrees get grass, brush, soil and stone chutes from the measured greenness, aspect
+and a drainage window computed from the height pages, in the pass `terrain.slope_cover`. RTX 4090, indicative: 0.23 to
+0.28 ms for the pass, `draw_forward` unchanged within 0.03 ms (inside the forward pass it cost 1.2 to 1.8 ms). Three
+blind same-pose comparisons against the base, all for the new one. Not proven: motion, the mean colour with distance,
+exclusive timing. `STW_SLOPE_COVER=0` turns the cover off, `bench/slope_views.sh` renders the views.

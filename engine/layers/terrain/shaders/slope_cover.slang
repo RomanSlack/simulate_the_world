@@ -121,7 +121,7 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     float3 vg = vein.yzw - n * dot(vein.yzw, n);
     stony *= smoothstep(0.45, 0.20, abs(dot(vg, down)) / max(length(vg), 1e-4)); // it runs down, not across
     float stone = kl * stony * saturate((half_w + soft - abs(vein.x)) / (2.0 * soft)) * min(1.0, 0.09 / soft);
-    c = lerp(c, float3(0.200, 0.180, 0.152) * (1.0 + 0.30 * tuft.x), stone);
+    c = lerp(c, float3(0.150, 0.133, 0.108) * (1.0 + 0.30 * tuft.x), stone);
     brush *= 1.0 - stone;
     // Relief of the plants: clumps and tussocks have a lit and a shaded side.
     float3 g = clump.yzw * (0.25 + 0.75 * brush) * 0.07 + tuft.yzw * 0.10 + rill.yzw * 0.05;

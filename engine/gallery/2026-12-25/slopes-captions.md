@@ -1,2 +1,3 @@
-- `slopes-01-cover.jpg`: live engine (L40S), Olympus from the air before and after the slope cover (ADR 0104, over terrain-b's rock).
-- `slopes-02-vv014-lower.jpg`: live engine (L40S) lower slopes at the vv014 pose before and after, with the photo.
+- `slopes-03-air.jpg`: live engine (RTX 4090), Olympus from the air before and after the slope cover (ADR 0104, over terrain-b's rock).
+- `slopes-04-vv014-lower.jpg`: live engine (RTX 4090), lower slopes at the vv014 pose before and after, with the photo.
+- `slopes-05-near.jpg`: live engine (RTX 4090), 120 m above the ground, before and after. The red and yellow blobs are the old shrub gap colour.
