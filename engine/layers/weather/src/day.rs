@@ -72,6 +72,12 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
     let calm = hash(day, 1);
     now.fog = (night * burn * smooth(0.72 - 0.45 * winter, 1., calm)) as f32;
     now.haze = (night * burn * (0.25 + 0.75 * calm) * (0.35 + 0.65 * winter)) as f32;
+    // Over a cold valley the winter lid outlasts noon and thickens from one
+    // front to the next. Salt Lake City, January 2013: clear for four days
+    // after the storm of the 12th, then hazy every day to the 23rd.
+    let since_front = (day + (hash(day.div_euclid(11), 2) * 4.) as i64).rem_euclid(11) as f64 + hour / 24.;
+    let spell = smooth(0.55, 0.95, winter) * smooth(2., 8., since_front) * (0.8 + 0.2 * ((hour - 7.) / 12. * std::f64::consts::PI).cos());
+    now.haze = now.haze.max(spell as f32);
     now.rain = 1.;
     let mut parts = spec.split(',');
     if spec.starts_with("storm") {
