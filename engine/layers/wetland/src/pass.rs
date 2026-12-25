@@ -24,8 +24,17 @@ const G_ALBEDO: ResourceId = ResourceId::Shared("wetland.albedo");
 const G_NORMAL: ResourceId = ResourceId::Shared("wetland.normal");
 const G_DEPTH: ResourceId = ResourceId::Shared("wetland.depth");
 const ATLAS_COLS: usize = 32;
-/// Vertices per plant: blades x segments x 6 of vs_near, vs_mid and vs_far.
-const VERTS: [u32; 3] = [11 * 7 * 6, 9 * 3 * 6, 5 * 2 * 6];
+/// Blades and segments per plant of vs_near, vs_mid and vs_far.
+const BLADES: [(u32, u32); 3] = [(11, 7), (9, 3), (5, 2)];
+
+/// Two triangles per quad between rows of two vertices, blade by blade: a row is computed
+/// once instead of three times.
+fn strip((blades, seg): (u32, u32)) -> impl Iterator<Item = u16> {
+    (0..blades * seg).flat_map(move |q| {
+        let v = q / seg * (2 * seg + 2) + q % seg * 2;
+        [0, 1, 3, 0, 3, 2].map(|c| (v + c) as u16)
+    })
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -79,6 +88,10 @@ struct Shared {
     atmo_layout: wgpu::BindGroupLayout,
     cut: wgpu::RenderPipeline,
     blades: [wgpu::RenderPipeline; 3],
+    /// Triangles of the three plant meshes, one after the other.
+    strips: wgpu::Buffer,
+    /// `STW_WETLAND_FAST=0`: no shared vertices, and the shaders do work that cannot show.
+    fast: bool,
     ground: wgpu::RenderPipeline,
     plants: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
@@ -200,7 +213,8 @@ impl Wetland {
         };
         use wgpu::CompareFunction::{Always, Greater};
         let cut = make("vs_full", "fs_cut", true, Always);
-        let blades = ["vs_near", "vs_mid", "vs_far"].map(|v| make(v, "fs_blade", true, Greater));
+        let fast = std::env::var("STW_WETLAND_FAST").as_deref() != Ok("0");
+        let blades = if fast { ["vs_near", "vs_mid", "vs_far"] } else { ["vs_near0", "vs_mid0", "vs_far0"] }.map(|v| make(v, "fs_blade", true, Greater));
         let ground = make("vs_full", "fs_ground", false, Always);
         let shade_plants = make("vs_full", "fs_plants", false, Always);
 
@@ -252,6 +266,8 @@ impl Wetland {
             atmo_layout,
             cut,
             blades,
+            strips: dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("wetland.strips"), contents: bytemuck::cast_slice(&BLADES.into_iter().flat_map(strip).collect::<Vec<u16>>()), usage: wgpu::BufferUsages::INDEX }),
+            fast,
             ground,
             plants: shade_plants,
         });
@@ -310,7 +326,7 @@ impl Wetland {
             tile: [tile.0 as i32, tile.1 as i32, self.field.i0, self.field.j0],
             grid: [self.field.cols as i32, self.field.rows as i32, self.grid[0], self.grid[1]],
             wind: [f.wind.dot(east) as f32, f.wind.dot(north) as f32, (origin.0 - tile.0 * TILE_M) as f32, (origin.1 - tile.1 * TILE_M) as f32],
-            sun_q: [(se / sl) as f32, (sn / sl) as f32, (sl / sin_el.max(0.02)) as f32, 0.0],
+            sun_q: [(se / sl) as f32, (sn / sl) as f32, (sl / sin_el.max(0.02)) as f32, self.shared.fast as u32 as f32],
             lake: f.lake.map_or([0.0; 4], |l| [(l[0] - hc) as f32, ((l[1] - l[0]) / 1000.0) as f32, ((l[2] - l[0]) / 1000.0) as f32, 1.0]),
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
@@ -418,11 +434,19 @@ impl Pass for GeometryPass {
         r.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
         r.set_pipeline(&sh.cut);
         r.draw(0..3, 0..1);
-        for ((pipe, draws), verts) in sh.blades.iter().zip(sh.draws.borrow().iter()).zip(VERTS) {
+        r.set_index_buffer(sh.strips.slice(..), wgpu::IndexFormat::Uint16);
+        let mut at = 0;
+        for ((pipe, draws), (blades, seg)) in sh.blades.iter().zip(sh.draws.borrow().iter()).zip(BLADES) {
+            let len = blades * seg * 6;
             r.set_pipeline(pipe);
             for &(first, count) in draws {
-                r.draw(0..verts, first..first + count);
+                if sh.fast {
+                    r.draw_indexed(at..at + len, 0, first..first + count);
+                } else {
+                    r.draw(0..len, first..first + count);
+                }
             }
+            at += len;
         }
     }
 }
@@ -460,5 +484,20 @@ impl Pass for ShadePass {
         r.set_bind_group(0, bg, &[]);
         r.set_bind_group(1, atmo, &[]);
         r.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_use_every_vertex_of_a_plant() {
+        for (blades, seg) in BLADES {
+            let v: Vec<u16> = strip((blades, seg)).collect();
+            assert_eq!(v.len() as u32, blades * seg * 6);
+            let used: std::collections::BTreeSet<u16> = v.into_iter().collect();
+            assert!(used.into_iter().map(u32::from).eq(0..blades * (2 * seg + 2)));
+        }
     }
 }

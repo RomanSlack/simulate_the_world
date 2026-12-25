@@ -955,6 +955,10 @@ float4 fs_ground(FsOut i) : SV_Target0
 float4 fs_plants(FsOut i) : SV_Target0
 {
     Pixel p = load_pixel(i.pos.xy);
+    // fs_ground has shaded the plants. Only water can have been laid over them since, and no
+    // water reaches 1 m up a stem (the height tests of rivers.slang and lakes.slang).
+    if (fast() && p.own && 2.4 * (p.gn.w - C_PLANT) > 1.0 + 2.1 * length(p.rel) * wf.east.w)
+        discard;
     if (p.own && p.gn.w >= C_PLANT)
         return float4(shade_plant(p.rel, p.q, p.ga.rgb, p.gn.xyz, (p.gn.w - C_PLANT) / 0.99, pixel_vis(p)) * wf.cam.w, 1.0);
     float4 c = canopy(p);
