@@ -285,6 +285,54 @@ mod tests {
         assert_eq!(sky[16], [0., 0., 0., 1.]);
     }
 
+    /// ADR 0055: the grid keeps cloud light in a fixed east and north frame, whatever the
+    /// quadrature's rotation, so that water finds it in the right direction. A field that
+    /// varies smoothly over the sky, sampled by `sky_main`'s directions and read back as
+    /// `water_sky_light` (ocean/shaders/water_sky.slang) reads it.
+    #[test]
+    fn water_reads_a_cloud_where_it_stands() {
+        use std::f32::consts::TAU;
+        // Brightest towards east-north-east at 35 degrees up; clear sky through it: 0.25.
+        let field = |d: [f32; 3]| (2.0 * (0.74 * d[0] + 0.34 * d[1] + 0.574 * d[2])).exp();
+        for turn in [0.0f32, 0.3, 0.618, 0.97] {
+            let mut v = vec![[0., 0., 0., 1.]; DIRS as usize * (PARTS + 1)];
+            for i in 0..DIRS as usize {
+                let (u, phi) = (((i / 16) as f32 + 0.5) / 16., TAU * (((i % 16) as f32 + 0.5) / 16. + turn));
+                let dir = [phi.cos() * u.sqrt(), phi.sin() * u.sqrt(), (1. - u).sqrt()];
+                v[i * (PARTS + 1)] = [field(dir), 0., 0., 0.25];
+                v[i * (PARTS + 1) + PARTS] = [1., 1., 1., phi];
+            }
+            let mut grid = None;
+            directions(&v, &mut grid, 1.);
+            let grid = grid.unwrap();
+            let read = |d: [f32; 3]| {
+                let az = d[1].atan2(d[0]) * (16. / TAU);
+                let ring = ((1. - d[2] * d[2]) * 16. - 0.5).clamp(0., 15.);
+                let x = az.floor() as i32 & 15;
+                let (y, next) = (ring as usize * 16, ((x + 1) & 15) as usize);
+                let b = (y + 16).min(240);
+                let mix = |p: f32, q: f32, t: f32| p + (q - p) * t;
+                let f = az - az.floor();
+                let at = |c: usize| mix(mix(grid[y + x as usize][c], grid[y + next][c], f), mix(grid[b + x as usize][c], grid[b + next][c], f), ring.fract());
+                (at(0), at(3))
+            };
+            for el in [8.0f32, 20., 35., 50., 70.] {
+                for k in 0..24 {
+                    let (se, ce) = el.to_radians().sin_cos();
+                    let (sa, ca) = (TAU * k as f32 / 24.).sin_cos();
+                    let d = [ce * ca, ce * sa, se];
+                    let (l, t) = read(d);
+                    assert!((l / field(d) - 1.).abs() < 0.12 && (t - 0.25).abs() < 1e-5, "turn {turn}, {el} up, {k}/24 round: {l} for {}", field(d));
+                }
+            }
+        }
+        // "Smooth over 0.55 seconds": 63% of a change is through after 0.55 s.
+        let bright = vec![[1., 1., 1., 0.]; DIRS as usize * (PARTS + 1)];
+        let mut grid = Some(Box::new([[0.0f32; 4]; 256]));
+        directions(&bright, &mut grid, 0.55);
+        assert!((grid.unwrap()[0][0] - 0.632).abs() < 1e-3);
+    }
+
     #[test]
     fn ratio_of_sums() {
         // direction 1: first piece L 2 (red), T 0.5, the rest clear: 2 + 0.5 x clear
