@@ -791,7 +791,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         // canopy (the solve and the 30 m albedo reach white and lime), and straw in
                         // summer (ADR 0122). Soft ceiling, so the ground's own pattern stays.
                         float yg = max(dot(a_gap, lumw), 1e-4);
-                        float q = yg / ((uint(F.limits.w) & 128u) != 0u ? lerp(OPEN_Y_MAX, 0.17, F.limits.z) : OPEN_Y_MAX);
+                        float q = yg / OPEN_Y_MAX;
                         float yn = yg * pow(1.0 + q * q * q * q, -0.25);
                         float3 straw = float3(0.099, 0.075, 0.043);
                         a_gap = lerp(a_gap * (yn / yg), straw * (yn / dot(straw, lumw)), OPEN_STRAW * F.limits.z);
