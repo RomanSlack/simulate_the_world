@@ -90,3 +90,7 @@
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `air-wet-01-ground.jpg`: live engine, dry day beside half an hour after 15 mm of rain (`--weather auto,rained=13`), RTX PRO 4500. Bare soil keeps 0.38 to 0.52 of its red and 0.29 to 0.42 of its blue. The camera opens by 0.7 stops, so the grass, which has no wet state yet, looks brighter.
 - `air-wet-02-olympus.jpg`: the same at Olympus at 17:00 (`rained=16.5`). Rock facing the sun is dry again, rock in shade is still dark.
+- `air-sum-01-distance.jpg`: live engine, RTX PRO 4500, Oquirrh Mountains at 29 km, June 25 21 UTC. Old clean haze, then haze stirred to 3 km (ADR 0301, Proposed): ridges 1.28 times more contrast.
+- `air-sum-02-lowsun.jpg`: live engine, owner-lowsun pose. All air effects off, then on (haze, shaded air, cloud shadows that move with the wind). Automatic exposure in both.
+- `air-sum-03-smokelow.jpg`: live engine, vv014 pose, August 8 2021 19:00 local. Without and with that day's wildfire smoke (ADR 0304, Proposed). The sky is still grey-blue where grey-brown was expected.
+- `air-sum-04-fogsea.jpg`: live engine, Salt Lake valley, January 23 2013. Left the cold pool filled with fog (cloud=1), right the same pool with haze only (ADR 0303, Proposed).
