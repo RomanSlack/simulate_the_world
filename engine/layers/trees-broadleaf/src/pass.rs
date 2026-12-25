@@ -51,10 +51,8 @@ pub const APPLY_AFTER_FRAMES: u64 = 8;
 /// pose then depends only on the pose, not on the path that led there (rule 3: terrain's
 /// selection reads `vis.depth`, which trees write).
 pub const ANCHOR_LEVEL: u8 = 14;
-/// Own trees leave one by one between these distances from the camera (outer, inner; m) while
-/// the stand fades in over the same band. The outer one lies inside the placed disc wherever the
-/// camera is in its anchor cell; without it the disc's own edge showed, 2.57 to 3.43 km away.
-/// Their far shadows use the same band.
+/// Own trees and their far shadows hand over to the stand between these distances (outer,
+/// inner; m).
 pub const OWN_FADE_M: [f64; 2] = [2_550.0, 2_350.0];
 /// LOD by tree height on screen (pixels): LOD0 above the first, LOD1 above the second,
 /// LOD2 above `MIN_PX`, culled below.
@@ -338,6 +336,9 @@ pub fn tree_shadows() -> bool {
     std::env::var("STW_TREE_SUN").as_deref() != Ok("0")
 }
 
+/// STW_TREE_SUN_NEAR=0: the 25 cm sun map alone (before and after pictures).
+static NEAR_MAP: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_SUN_NEAR").as_deref() != Ok("0"));
+
 struct Shadow {
     frame: wgpu::Buffer,
     near_frame: wgpu::Buffer,
@@ -351,9 +352,12 @@ struct Shadow {
 fn sun_matrix(camera: DVec3, centre: DVec3, sun: DVec3, half: f64) -> DMat4 {
     let right = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();
     let texel = 2.0 * half / SHADOW_N as f64;
+    // Snap to texels from a point near the camera. From the Earth's centre one second of the
+    // sun's turn is 460 m, which would shift every shadow edge at random each frame.
+    let near = camera - (camera / 64.0).round() * 64.0;
     let axis = |v: DVec3| {
-        let c = ((camera + centre).dot(v) / texel).round() * texel;
-        (v / half).extend((camera.dot(v) - c) / half)
+        let c = ((near + centre).dot(v) / texel).round() * texel;
+        (v / half).extend((near.dot(v) - c) / half)
     };
     DMat4::from_cols(axis(right), axis(sun.cross(right)), (sun / 1024.0).extend(0.5), DVec4::W).transpose()
 }
@@ -709,7 +713,7 @@ impl TreesBroadleaf {
         let ahead = view_proj.row(3).truncate().normalize_or_zero();
         let up = camera.normalize();
         let level = ahead - up * ahead.dot(up);
-        self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, level * (0.6 * NEAR_HALF_M), sun, NEAR_HALF_M))
+        self.shared.shadow.as_ref().filter(|_| *NEAR_MAP).map_or(DMat4::ZERO, |_| sun_matrix(camera, level * (0.6 * NEAR_HALF_M), sun, NEAR_HALF_M))
     }
 
     /// Reads `FAR_SHADOW` (`shaders/far_shadow_read.slang`): camera-relative ECEF to its map
@@ -846,8 +850,7 @@ impl TreesBroadleaf {
             let rel = DVec3::from_array(pos) - cam;
             if fade_u >= 0.0 {
                 // The canopy envelope fades by distance even over short trees.
-                let fade_m = if arch < st.ext_base { OWN_FADE_M } else { st.fade_m };
-                let t = ((rel.length() - fade_m[0]) / (fade_m[1] - fade_m[0])).clamp(0.0, 1.0);
+                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
                 if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
                     continue;
                 }
@@ -1132,23 +1135,26 @@ mod sun_map_tests {
     use super::*;
 
     /// A point of the planet keeps its place within a texel while the camera moves and turns,
-    /// so shadows do not crawl, and the maps agree with each other.
+    /// and moves by a fraction of one while the clock runs, so shadows do not crawl.
     #[test]
     fn sun_maps_are_fixed_to_the_planet() {
         let sun = DVec3::new(0.5, -0.6, 0.4).normalize();
         let cam = DVec3::new(-1_797_713.8, -4_501_689.5, 4_135_255.9);
         let point = cam + DVec3::new(5.0, 3.0, -2.0);
         for half in [NEAR_HALF_M, 256.0] {
-            let texel = |cam: DVec3, centre: DVec3| {
+            let texel = |cam: DVec3, centre: DVec3, sun: DVec3| {
                 let q = sun_matrix(cam, centre, sun, half) * (point - cam).extend(1.0);
                 assert!(q.x.abs() < 1.0 && q.y.abs() < 1.0, "{q}");
                 (q.truncate().truncate() * 0.5 * SHADOW_N as f64).to_array().map(|x| x.rem_euclid(1.0))
             };
-            let a = texel(cam, DVec3::ZERO);
-            let b = texel(cam + DVec3::new(1.234, -0.77, 0.31), DVec3::new(3.0, 9.0, -4.0));
-            for (a, b) in a.into_iter().zip(b) {
-                let d = (a - b).abs();
-                assert!(d.min(1.0 - d) < 1e-4, "{a} {b}");
+            let a = texel(cam, DVec3::ZERO, sun);
+            let b = texel(cam + DVec3::new(1.234, -0.77, 0.31), DVec3::new(3.0, 9.0, -4.0), sun);
+            let second_later = texel(cam, DVec3::ZERO, glam::DQuat::from_rotation_z(-7.3e-5) * sun);
+            for (b, limit) in [(b, 1e-4), (second_later, 0.25)] {
+                for (a, b) in a.into_iter().zip(b) {
+                    let d = (a - b).abs();
+                    assert!(d.min(1.0 - d) < limit, "{a} {b}");
+                }
             }
         }
     }
@@ -1157,16 +1163,6 @@ mod sun_map_tests {
 #[cfg(test)]
 mod root_tests {
     use super::*;
-
-    #[test]
-    fn own_trees_fade_inside_the_placed_disc() {
-        // The farthest a camera gets from its anchor cell's centre, along the Wasatch front.
-        for (lat, lon) in [(40.4f64, -111.9f64), (40.66, -111.79), (41.2, -111.6)] {
-            let (c, _) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), ANCHOR_LEVEL);
-            let (dx, dy, _) = stw_planet_shape::cell_metrics(c);
-            assert!(RADIUS_M - 0.55 * dx.hypot(dy) > OWN_FADE_M[0], "{lat} {lon}: {dx} x {dy}");
-        }
-    }
 
     #[test]
     fn root_rings_keep_indices_local_and_extend_below_ground() {

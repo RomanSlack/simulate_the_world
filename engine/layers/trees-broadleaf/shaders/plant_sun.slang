@@ -65,7 +65,7 @@ float plant_sun(float3 p, float4x4 to_sun, float4x4 to_near, bool on_plant, out 
         return 1.0;
     float hidden = 0.0;
     float3 q = mul(to_near, float4(p, 1.0)).xyz;
-    float fine = 1.0 - smoothstep(0.80, 0.97, max(abs(q.x), abs(q.y)));
+    float fine = to_near[3][3] == 0.0 ? 0.0 : 1.0 - smoothstep(0.80, 0.97, max(abs(q.x), abs(q.y)));
     if (fine > 0.0)
         hidden = disc_hidden<true, 4>(q, 56.0 / SUN_MAP_N, on_plant ? float2(0.36, 0.92) : float2(0.008, 0.03), high_cover);
     q = mul(to_sun, float4(p, 1.0)).xyz;

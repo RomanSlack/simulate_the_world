@@ -29,6 +29,7 @@ for n in $NAMES; do
     edgelow) one $n --stand 40.695330,-111.858450,300,-6 --utc $LOW "$@" & ;;
     groves) one $n --stand 40.701214,-111.858794,200,-7 --eye 70 --fov 40 --utc 2012-06-26T00:30 "$@" & ;;
     sage) one $n --stand 40.701214,-111.858794,156,-20 --utc $NOON "$@" & ;;
+    ownerground) one $n --stand 40.701214,-111.858794,156,-35 --utc $NOON "$@" & ;;
     sagelow) one $n --stand 40.701214,-111.858794,120,-12 --utc $LOW "$@" & ;;
     oak) one $n --stand 40.6700,-111.7900,110,-20 --eye 6 --utc 2012-06-26T00:30 "$@" & ;;
     oakair) one $n --stand 40.6700,-111.7900,110,-12 --eye 25 --fov 50 --utc 2012-06-26T00:30 "$@" & ;;
