@@ -2,7 +2,7 @@
 //! a few seconds per picture. An evaluation aid, not engine footage (no real terrain, light or camera).
 //! Usage: steppe_sheet OUT.ppm MODE [day] [sun elevation] [sun azimuth from the view]
 //! MODE: rows (one of each individual), near KIND (1 m away), lod KIND (1 plant at 2 to 200 m,
-//! enlarged to one size), field (random plants to 200 m).
+//! enlarged to one size), field (random plants to 200 m), steppe (the standing steppe's bushes from 1.6 m).
 
 use std::io::Write;
 use std::sync::Arc;
@@ -81,6 +81,18 @@ fn main() {
                 list.push(spot(x, *d, kind, h, r, seed(1, 3)));
             }
             (eye, target, fov) = (DVec3::new(0.0, 0.0, 1.0), DVec3::new(0.0, 5.0, 0.7), 26.0);
+        }
+        // the standing steppe's own bushes (ADR 0194) on level ground, even cover, from 1.6 m, 20 degrees down
+        "steppe" => {
+            let (at, unit) = ([3_000_000_123.25, 1_234_567_890.75], 0.0023);
+            for b in stw_materials::steppe::bushes(at, unit, 150.0, |_, _| [72, 0, 140, 0]) {
+                let (x, y) = ((b.ij[0] - at[0]) * unit, (b.ij[1] - at[1]) * unit);
+                if x.hypot(y) > 1.2 {
+                    let k = if b.seed % 16 == 0 { Kind::Rabbitbrush } else { Kind::Sagebrush };
+                    list.push(spot(x, y, k, b.h, b.r, b.seed));
+                }
+            }
+            (eye, target, fov) = (DVec3::new(0.0, 0.0, 1.6), DVec3::new(0.0, 4.396, 0.0), 45.0);
         }
         "field" => {
             for i in 0..9000u32 {
