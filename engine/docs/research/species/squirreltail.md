@@ -52,9 +52,10 @@ Young heads are closed, the awns nearly parallel to the stalk. They spread when 
 | Seed harvest | Reno, 16 June to 18 August 2009, 29 June to 2 August 2010 [3] | from 22 June | |
 | Ripe seed on wild plants | 25 July 2008, NE Nevada, 1,585 and 1,710 m [3] | 16 July | |
 | Seed ripe, awns spread | | | 4 July (185), D, halfway from 22 June to 16 July |
+| Seed fields ready to harvest | "about mid-July", second season [4] | place not given | |
 | Leaves dry | not found ("remains green for a long period" [6]) | | 12 June to 27 July, E |
 
-Moves: Hopkins, 4 days per 122 m up and per degree north, as in bluebunch.md. Reno 39.5 N, about 1,370 m: 1.2 x 4 + 1 = 6 days later. NE Nevada 41.0 N, 1,650 m: 1 + 8 = 9 days earlier.
+Moves: Hopkins, 4 days per 122 m up and per degree north, as in bluebunch.md. Reno 39.5 N, about 1,370 m (the study does not give the height, E): 1.2 x 4 + 1 = 6 days later. NE Nevada 41.0 N, 1,650 m: 1 + 8 = 9 days earlier.
 On 25 June the heads are out and only the first are ripe. On 20 July most are open and breaking. By the middle of August few heads are left (E).
 
 ## Cover and number
@@ -76,6 +77,39 @@ Elevation in Utah 1,070 to 2,900 m (3,500 to 9,500 feet), desert flats to steep 
 ## Colour
 
 No measured spectrum of the species. Leaves "often covered with a powdery or waxy bloom" [5]: the engine's `GLAUCOUS` green 0.098 / 0.128 / 0.057. Dry leaves: the engine's straw 0.33 / 0.235 / 0.112. Awns "often becoming purple with maturity" [4], and straw later: 0.29 / 0.19 / 0.11 on 25 June (E).
+
+
+## The fourth grass of the steppe: squirreltail, not needle-and-thread
+
+The same 121 native sagebrush plots (introduced cover under 20 %, BpS 10790, 10804, 10810, 11070, 11260) [1]:
+
+| Grass | Share of plots | Mean cover | Engine slot today |
+|---|---|---|---|
+| PSSP6 bluebunch wheatgrass | 0.52 | 7.8 % | 0.40 |
+| POSE Sandberg bluegrass | 0.67 | 6.5 % | 0.35 |
+| PASM western wheatgrass | 0.07 | 1.2 % (17 % where it grows) | none |
+| **ELEL5 squirreltail** | **0.26** | **1.1 %** | **none** |
+| ACHY Indian ricegrass | 0.24 | 0.9 % | 0.15 |
+| HECO26 needle-and-thread | 0.02 | 0.06 % | 0.10 |
+| SPCR sand dropseed | 0.01 | 0.01 % | none |
+| ACTH7 Thurber needlegrass | 0.00 | 0.00 % | none |
+
+So neither sand dropseed nor Thurber needlegrass gets a form: they are almost or wholly missing from the native plots (any plot: 28 and 0 of 523), and USU knows Thurber needlegrass in Utah only from Box Elder and Juab counties (search excerpt, page not opened). Few of these plots lie on the Wasatch benches themselves, so the benches may differ, on sand above all.
+
+Tufts per m2: one mean tuft hides 27 cm2 with its leaves (D, the form), 1.1 % / 0.0027 = 4.2, 4.0 used. Awns also count in the field, so this is the high end.
+
+## Wiring
+
+1. `src/species.rs`: add `SQUIRRELTAIL` (one more entry; look for a fixed species count in the shader).
+2. Steppe profile: `slots: [("PSSP6", 0.34), ("POSE", 0.43), ("ACHY", 0.10), ("ELEL5", 0.13)], density: 29.0`. That is 9.9, 12.5, 2.9 and 3.8 tufts per m2, bluebunch and Sandberg as in bluebunch.md. Needle-and-thread goes to sandy ground, where it can keep a slot. Fit `fill` again.
+3. Head: type 3 (awned, 55 mm wide, top 28 % of the stalk) is right at first sight, too narrow for a ripe head. Better a type 6: spike 5 cm long and 6 mm thick, ten joints, from each eight bristles of 5.5 cm (0.3 mm at the foot, a point at the tip), 8 degrees off the stalk when closed and 47 when ripe. `awn` gives foot, direction and length of each; the flat card needs only the 47 degree fan from the ten joints. Width 80 mm, 88 mm long, that is 39 % of the mean stalk.
+4. Date: `ripe_day` and `heads` give angle and standing share per plant. With one fixed picture for 25 June: closed heads, 12 % open.
+5. Heights: the tuft's own size replaces the shader's plant size (0.75 to 1.25), as in bluebunch.md.
+
+## Tests
+
+7, all pass on pod 7 (std only). Their numbers are typed from the sources, not taken from the constants. Eleven wrong values were put in one at a time, and each made a test fail: stalk 20 % taller, middle of the height table 19 % taller, foot 20 % wider, 34 % more leaves, awns 27 % longer, leaves a third longer or a quarter shorter, ripening, curing and heading 14 days off, head width of today's type 3.
+They cannot check the estimates: stalks per tuft, heading day, drying dates, breaking of the heads, colours.
 
 ## Sources
 
