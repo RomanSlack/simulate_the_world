@@ -237,13 +237,15 @@ pub struct SurfaceResolve {
     rock: bool,
     /// `--shrubs`: `shrubs.surface` comes from the graph (else the stand-in).
     shrubs: bool,
+    /// With flowers: `flowers.tint` comes from the graph (else the stand-in).
+    flowers: bool,
     reads: &'static [ResourceId],
 }
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
-        let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool, flowers: bool) -> Self {
+        let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs || !flowers).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
@@ -291,19 +293,20 @@ impl SurfaceResolve {
             snow,
             micro,
             mat_stand_in,
-            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock, shrubs),
+            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock, shrubs, flowers),
             trees,
             grass,
             forest,
             rock,
             shrubs,
+            flowers,
         }
     }
 }
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
 #[allow(clippy::too_many_arguments)]
-fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> &'static [ResourceId] {
+fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool, flowers: bool) -> &'static [ResourceId] {
     let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
@@ -330,6 +333,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     }
     if shrubs {
         v.push(stw_shrubs::SHRUBS_SURFACE);
+    }
+    if flowers {
+        v.push(stw_flowers::TINT);
     }
     if rock {
         v.extend([stw_geology::ROCK, stw_geology::ROCK_ALBEDO, stw_geology::ROCK_NORMAL]);
@@ -382,6 +388,10 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => v,
                 _ => r.view(stw_shrubs::SHRUBS_SURFACE),
             };
+            let ft = match (self.flowers, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_flowers::TINT),
+            };
             let (rk, ra, rn) = match (self.rock, &self.stand_in) {
                 (false, Some(v)) => (v, v, v),
                 _ => (r.view(stw_geology::ROCK), r.view(stw_geology::ROCK_ALBEDO), r.view(stw_geology::ROCK_NORMAL)),
@@ -401,6 +411,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(mn) },
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(tr) },
                     wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(gr) },
+                    wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(ft) },
                     wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(fo) },
                     wgpu::BindGroupEntry {
                         binding: 20,

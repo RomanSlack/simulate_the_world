@@ -97,6 +97,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
     return true;
 }
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
+[[vk::binding(19, 0)]] Texture2D<float4> flowers_tint; // flowers.tint: far blooms, rgb shade, a cover
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, b (1 - r) x the canopy's direct share, a canopy coverage
 #include "rock_unmix.slang"
 #include "terrain_shade.slang"
@@ -932,7 +933,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         {
             float w = alp.w * (1.0 - saturate(gb.r)); // blades keep their share
             nm = normalize(lerp(nm, alp.n, w));
-            c = lerp(c * ratio, alp.albedo * den * bare, w);
+            float4 ft = flowers_tint.Load(int3(px, 0));
+            c = lerp(c * ratio, lerp(alp.albedo * den * bare, ft.rgb, ft.a * (1.0 - alp.bare)), w);
             ratio = 1.0;
             sunf = lerp(sunf, 1.0, w);
             rough = lerp(rough, alp.rough, w);
