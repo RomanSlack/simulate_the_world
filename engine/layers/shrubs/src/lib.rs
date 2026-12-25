@@ -276,7 +276,7 @@ impl Crown {
         let i = (0..3).find(|&i| uh < site.cum[i]).unwrap_or(3);
         let h = H_CLASS[i] * vary * mix(0.45, 1.0, step(0.3, 0.9, pp)) * mix(0.70, 1.20, step(0.0, 1.6, margin));
         let r = (site.rc * (h / site.hbar.max(0.5)).sqrt()).min(1.4 * CROWN_CELL_M);
-        Crown { h, r, tint: [lum * (0.83 + 0.30 * tone), lum * (0.97 + 0.05 * tone), lum * (1.06 - 0.14 * tone)], sage: false }
+        Crown { h, r, tint: [lum * (0.90 + 0.20 * tone), lum * (0.98 + 0.04 * tone), lum * (1.04 - 0.10 * tone)], sage: false }
     }
 }
 

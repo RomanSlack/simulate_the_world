@@ -30,7 +30,8 @@ static const float SAGE_OCC = 0.62;                  // src/lib.rs SAGE_OCC
 static const float SAGE_H_M = 0.85;                  // src/lib.rs SAGE_H_M
 static const float2 NEAR_FADE_M = float2(160.0, 110.0); // src/lib.rs NEAR_FADE_M
 static const float2 SAGE_FADE_M = float2(90.0, 60.0);   // src/lib.rs SAGE_FADE_M
-static const float3 SAGE_HUE = float3(0.112, 0.127, 0.088); // sagebrush canopy, linear Rec.709
+static const float2 SAGE_END_M = float2(120.0, 150.0);  // the steppe's sagebrush fades in over the same span
+static const float3 SAGE_HUE = float3(0.093, 0.084, 0.055); // whole sagebrush crowns from above (optics lane, 190 crowns), slightly greener for June
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
 static const float E2 = 0.00669437999014;
@@ -408,7 +409,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             h.nrm = normalize(ps + n * (pn * (s - 1.0) - dot(ps, shear)));
                             float tone = float(cl.y >> 8u) * (1.0 / 16777216.0);            // 0 maple .. 1 oak
                             float lum = (0.80 + 0.40 * float(cl.z >> 8u) * (1.0 / 16777216.0)) * (0.86 + 0.28 * float(hs.y >> 22u) / 1023.0);
-                            h.tint = lum * float3(0.83 + 0.30 * tone, 0.97 + 0.05 * tone, 1.06 - 0.14 * tone);
+                            h.tint = lum * float3(0.90 + 0.20 * tone, 0.98 + 0.04 * tone, 1.04 - 0.10 * tone);
                             if (sage) // one in four is rabbitbrush
                                 h.tint = (hs.y >> 30u) == 0u ? lum * float3(0.80, 1.05, 0.62) : float3(lum, lum, lum);
                             h.hk = hk;
@@ -421,22 +422,42 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     return h;
 }
 
-// Linear Rec.709 reflectance of vegetation from its Sentinel-2 B4 / B3 / B2 band means (what
-// terrain's albedo pages and data-pipeline-0013 hold). Least squares over 12,205 vegetated 1 m
-// NEON REDB pixels, 426-band spectra integrated with the CIE 1931 observer under D65
-// (tools/band_to_rgb.py; residual 0.0011 / 0.0004 / 0.0014 on means 0.053 / 0.052 / 0.030).
-// Bands read as rgb are too blue-green: a dense canopy gets red x 1.5, green x 0.86.
+// Linear Rec.709 reflectance from band 1 / 4 / 3 means: the optics lane's shared matrix (ADR 0117,
+// materials/shaders/include/bands.slang; rows sum to 1, so grey stays grey). For the canopy table
+// only: the terrain's albedo is not converted here.
 float3 veg_rgb(float3 b)
 {
-    return float3(dot(b, float3(0.686, 0.504, -0.149)), dot(b, float3(0.020, 0.737, 0.227)), dot(b, float3(-0.257, -0.180, 1.527)));
+    return max(float3(dot(b, float3(0.8376, 0.3125, -0.1501)), dot(b, float3(0.0600, 0.7085, 0.2315)), dot(b, float3(-0.1376, -0.0546, 1.1922))), 0.0);
 }
 
-// Canopy colour: the converted band means less part of the flight's residual path radiance
-// (0.006), then hue and level fitted between two photographs of the same oak: vv014's lower
-// slopes (r/g 0.67 to 0.70, b/g 0.46 through 3 km of air) and refs/olympus/ascent-05 (0.93, 0.43).
+// Canopy colour: converted, then red up and blue down between three measurements of the same
+// oak: vv014's lower slopes (r/g 0.67 to 0.70, b/g 0.46 through 3 km of air), refs/olympus/ascent-05
+// (0.93, 0.43) and whole oak crowns from the air (0.043, 0.041, 0.018; optics lane).
 float3 canopy_hue(float3 b)
 {
-    return max(veg_rgb(b) - 0.006, 0.2 * b) * float3(0.93, 1.0, 1.0) * 0.88;
+    return veg_rgb(b) * float3(0.95, 0.96, 0.72);
+}
+
+// Mounds of a thicket (clones 8 to 32 m wide, domed) where single crowns are under a pixel:
+// xyz gradient per unit wavelength, w value. Filtered by the footprint like every noise here.
+float4 mound_relief(LatticePoint3 lp, float foot)
+{
+    float4 g = float4(0.0, 0.0, 0.0, 0.0);
+    for (uint o = 0u; o < 3u; o++)
+    {
+        uint w = 11u + o;
+        float lam = exp2(float(w) - 8.0);
+        float mk = saturate((lam / foot - 2.0) * 0.5);
+        if (mk > 0.0)
+        {
+            OctaveSeed3 os;
+            os.s = F.oct[0].xyz + (o + 9u) * 0x9e3779b9u;
+            os.off = F.off[0].xyz;
+            float4 gn = gnoise3(lp, w, os);
+            g += mk * (1.0 - 0.2 * float(o)) * float4(gn.yzw * 256.0 * lam, gn.x);
+        }
+    }
+    return g;
 }
 
 // Foliage relief on a crown surface: noise of 1 m to 0.125 m over the footprint. xyz gradient
@@ -689,11 +710,12 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // The canopy keeps its measured hue; the cell sets its brightness only.
                     float3 a_gap, a_can;
                     float3 lumw = float3(0.2126, 0.7152, 0.0722);
-                    for (int ch = 0; ch < 3; ch++)
-                        a_gap[ch] = s < 0.999 ? clamp((alb[ch] - s * A_c[ch]) / ((1.0 - s) * k_ref), F.limits.x * alb[ch], F.limits.y * alb[ch]) : alb[ch];
+                    // solved in luminance: per channel, a small mismatch of A_c became a hue (pink ground)
+                    float y_alb = max(dot(alb, lumw), 1e-4);
+                    a_gap = s < 0.999 ? alb * clamp((y_alb - s * dot(A_c, lumw)) / ((1.0 - s) * k_ref * y_alb), F.limits.x, F.limits.y) : alb;
                     a_gap.g = max(a_gap.g, 0.78 * a_gap.r); // litter and cured grass, not bare red rock
                     float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
-                    a_can = sagey ? hue_c : hue_c * clamp(y_can / dot(A_c, lumw), 0.7, 1.6);
+                    a_can = sagey ? hue_c : hue_c * clamp(y_can / dot(A_c, lumw), 0.7, lerp(1.6, 1.1, zone)); // the albedo reads closed thickets 24 to 39% too bright (NEON, README log)
 
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's
@@ -731,6 +753,18 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float3 can_dir = dir_on ? F.sun_w.rgb * vis * (m_cur.x * COS_REF_SUN / m_ref.x) : direct;
                     float can_sky = dir_on ? m_cur.y / m_ref.y : 1.0;
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
+                    float rc = sagey ? 0.5 : crown_radius_cells(c_in) * F.crown.x;
+                    float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
+                    if (dir_on && !sagey && wc < 1.0)
+                    {
+                        // height past the crowns: mounds with a lit and a shaded side
+                        float4 mr = mound_relief(lp, foot);
+                        float3 gm = mr.xyz - n * dot(mr.xyz, n);
+                        float3 nm = normalize(n - 0.28 * gm);
+                        float side = clamp((dot(nm, l) + 0.12) / (max(dot(n, l), 0.0) + 0.12), 0.2, 2.2);
+                        float3 clone = 1.0 + mr.w * float3(0.45, 0.25, 0.05);
+                        L_can = a_can * clone * (can_dir * side + sky_k * sky_n * can_sky * (1.0 + 0.5 * mr.w));
+                    }
                     float3 L_gap = a_gap * (direct * gsun + sky_k * sky_n * (1.0 - 0.5 * cs));
                     // In snow the ground pass owns gaps. Return canopy
                     // radiance and its projected coverage separately.
@@ -746,9 +780,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float crown_px = -1.0;
 
                     // Explicit crowns where they resolve.
-                    float rc = sagey ? 0.5 : crown_radius_cells(c_in) * F.crown.x;
                     float cover_a = cs_v; // what a sage pixel hides of the ground
-                    float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
                     if (wc > 0.0)
                     {
                         float hmax = 1.25 * (qh.w > 0.12 ? H_CLASS.w : qh.z + qh.w > 0.08 ? H_CLASS.z : qh.y > 0.05 ? H_CLASS.y : H_CLASS.x);
@@ -784,7 +816,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float3 nc = normalize(hv.nrm - 0.42 * gt);
                             float cav = clamp(1.0 + 0.6 * lr.w, 0.45, 1.4);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
-                            float ao = lerp(1.0, lerp(0.5, 1.0, up_h), c_in) * min(cav, 1.15);
+                            float ao = lerp(1.0, lerp(0.62, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
                             shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
@@ -807,7 +839,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             // ground: is the sun ray blocked by a crown?
                             Hit hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey);
                             float lit = 1.0 - 0.92 * hs.hit;
-                            Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.7 * c_in * occ));
+                            // under the crowns: less sky, and the green light that came through the leaves
+                            Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.55 * c_in * occ)) + a_can * F.sun_w.rgb * vis * (0.12 * hs.hit);
                             float run = hmax * sqrt(max(1.0 - cos_v * cos_v, 0.0)) / cos_v;
                             float past = saturate(1.0 - float(WALK_MAX) * WALK_STEP * F.crown.x / max(run, 1.0));
                             Le = lerp(Le, L_can, past * occ_mean * c_in);
@@ -831,6 +864,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         outv = float4(radiance / max(cover, 1e-5), wout * cover);
                     }
                     else
+                        // on flat ground the materials' steppe (ADR 0103) draws the sagebrush from here on
+                        if (sagey)
+                            cover_a *= 1.0 - smoothstep(SAGE_END_M.x, SAGE_END_M.y, dist) * smoothstep(0.985, 0.990, dot(n, up));
                         outv = sagey ? float4(lerp(L_can, L, wc), cover_a) : float4(L, wout > 0.999 ? 1.0 + own : wout);
                     uint dbg = F.grid2.y;
                     if (dbg > 0u)
