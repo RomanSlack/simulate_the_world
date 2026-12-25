@@ -78,6 +78,14 @@ Public domain and CC photos of Wasatch Front riparian cottonwoods in summer, und
 
 - 2026-12-11: layer created (trees-broadleaf-0001). Species table, placement through ecology's field, procedural archetypes (5 species x 4 variants x 3 LODs), live pass behind `--trees`.
 
+### 2026-12-24, aspen groves afar (proposed ADR 0113)
+
+- Far crowns read as flat plates on white stilts because the stems kept beyond 230 m were widened up to 3.3 times. They now have their true size, at least 35% of them stay, and a trunk under a pixel hands over to a deep crown.
+- A merged far leaf (`leaves.slang`, mountain species and narrowleaf cottonwood) stands for many tilts and gets little of the sky's reflection. One tilt and an open sky had made pale specks and blue-grey crowns.
+- Mountain species root only in soil and up to 40 degrees (`place::Ground::soil`, `pass::Site`).
+- Stand stems do not depend on the camera's anchor (test `aspen_stems_do_not_depend_on_the_anchor`). Open: single trees still take their density from the cell area at the anchor, and about one in ten thousand changes.
+- `STW_ASPEN=0` plants no aspens, canyon maples or birches.
+
 ### 2026-12-12, trees-broadleaf-0005, measured canopy pilot
 
 This is a bounded replay. With both `--forest --trees`, `STW_CANOPY_TILES` replaces placement for the whole run. Use only inside the measured study area. Existing defaults are unchanged. Run from the repository root with NumPy, SciPy and pyproj installed.

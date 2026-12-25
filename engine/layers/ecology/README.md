@@ -284,6 +284,34 @@ ARCHITECTURE section 6 has no ecology line; ecology takes slices of two shared l
 9. **Hotspot.** RossThick-LiSparse underestimates the hotspot; a hotspot-modified kernel (Jiao et al. 2016) may be needed when the sun is behind the camera on the Dive.
 10. **Do sub-30 m community edges follow terrain?** In the 90 m to 30 m transfer test no terrain feature beat smoothing (`ecology-0005`). Hypothesis (unverified): BpS Remap boundaries come largely from EVT-based classification, not terrain rules, so 30 m BpS cannot teach terrain-following. Test: score level-21 forest edges against the Meta/WRI 1 m canopy height model (CC BY 4.0, evaluation only) on least-modified slopes; if terrain features predict CHM forest edges, fit tau on that instead.
 
+## Stands: where stems stand and how big they are
+
+`src/stand` (GPU twin `shaders/stand.slang`) turns a cover and a usual tree height per level-21 cell into stems, as an integer function of the cell address. Nothing is simulated or stored, two windows always agree, and the count of any cell from level 17 to 22 is the exact sum of its children.
+
+**What was wrong.** Each cell drew its own tree and its own size. Tree tops from the 1 m lidar canopy raster of Mount Olympus (UTM tile 435_4501, 1.1 km2, tops of 5 m and more), the same search on a raster drawn from each rule, both given the lidar's cover per 35 m block:
+
+| Statistic | Lidar | Before (`map.rs` at 1cb062b3) | `stand` |
+|---|---|---|---|
+| Height correlation of pairs 7 to 10 m apart (0: unrelated) | 0.47 | 0.02 | 0.53 |
+| Same, 25 to 40 m apart | 0.28 | 0.01 | 0.38 |
+| Small trees (under 8 m) 7 to 10 m from tall ones (14 m), against chance | 0.45 | 1.10 | 0.34 |
+| Pairs of tall trees 7 to 10 m apart, against chance | 1.82 | 1.29 | 1.69 |
+| Pairs of small trees 5 to 7 m apart, against chance | 2.87 | 1.48 | 2.69 |
+| Cover over 3 m | 0.470 | 0.369 | 0.481 |
+| Tree tops found | 13,814 | 20,574 | 22,387 |
+
+Utah inventory plots (FIA, since 2000), counts in the four 7.3 m subplots, variance over mean: spruce-fir 2.5 (398 plots), aspen 3.3 (360), pinyon-juniper 1.4, woodland hardwoods 4.9. The old rule gives 1.1 on this tile; `CONIFER` gives 2.5 and `ASPEN` 3.3. A map with room for one tree per 4.4 m cell reached only 1.0 to 1.3 with the new rule (`tallest`), because a subplot is only 8.7 cells.
+
+**Landform matters less inside a block than we assumed.** With the cover of the 36 m block known, hollows at 8, 30 and 100 m, ledges, aspect and slope together explain 1.6% of where trees of 5 m stand (8% in sparse cover; slopes under 48 degrees, `tools/stand_lidar.py terrain`). They matter for how much cover a block has, which the data already says. `Site::prefer_q8` takes them, but keep them within about half a doubling (128). Cracks thinner than a metre are not in this lidar.
+
+**How.** (1) Cohort patches of about 280, 70, 35 and 18 m (nearest jittered centre through a warp) each carry a hashed size and stocking: trees that started together after a fire, slide or beetle outbreak. Small patches hold more stems. (2) A 71 m root cell takes its count from the cover alone, then five splits of 4 share it by weight with systematic rounding, so the parts add up. (3) A stem leaves a neighbour's crown inside its own cell, and one under a taller crown stays shorter.
+
+**Not matched yet.** The search finds 1.6 times the lidar's tops (stems over 6.5 m are 357 per ha against 402 in the median spruce-fir plot, so the lidar search is probably losing trees in rough crowns: not proven). The tallest 1% are 33 m, not 29. Pairs under 4 m apart are too rare. Below 2,300 m (tile 433_4501, oak and maple) small trees keep away from tall ones, and the lidar shows they do not. The constants were tuned on these same four tiles, so this is a fit, not a held-out test. Avalanche paths and fire edges are not traced down the slope; they come only as patches.
+
+Run `cargo test -p stw-ecology --test stand -- --nocapture` (statistics before and after, exact counts) and `tools/stand_lidar.py` with `examples/stand_lidar.rs` (four lidar tiles, maps). One 11 km map (2560 x 2560 site cells, all forested) takes about 18 s on one desktop thread; windows can be split over threads freely.
+
+Sources: Reineke 1933 (J. Agric. Res. 46: self-thinning); Lister and Leites 2018 (hierarchical placement, large trees first, [USFS 57211](https://research.fs.usda.gov/treesearch/57211)); Popescu and Wynne 2004 (tree tops by a height-dependent window); [FIA DataMart](https://research.fs.usda.gov/products/dataandtools/fia-datamart); USGS 3DEP Wasatch 2013 lidar.
+
 ## Log
 
 - 2026-12-10: Spec written, M0 to M1 (claude-agent-ecology). Decisions proposed: one community state per point drives everything downward; fractions in area-weighted pyramids; Boolean cover-density inversion with a measured correction; realized-instance aggregates below `L_real` (N >= 4,500 instances per cell) so the far field matches the actual plants; far-field appearance as linear RossThick-LiSparse kernels baked from the near-field generators, never fitted to satellite data; validation as black-sky nadir BRF against MCD43A4 NBAR and Landsat C2 L2 on natural analog pixels with a stated present-analog bias; ecology places plants by lifeform class with integer-only decisions (needs ADR, `ecology-0002`). Follow-up tasks `ecology-0002` to `0008`.

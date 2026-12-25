@@ -52,3 +52,64 @@ fn genet_share_matches_its_expectation() {
     let want = genet_share(dx * dy);
     assert!((got - want).abs() / want < 0.08, "measured {got:.4} vs expected {want:.4}");
 }
+
+/// Aspen stems gather: counts of an inventory plot's four subplots vary more than chance (1.0).
+/// Utah plots give 3.28 (360 plots, ecology README "Stands"). Plots here also cross glades and
+/// grove edges, which raises the value, so this is a lower bound only.
+#[test]
+fn aspen_stems_gather_like_the_inventory() {
+    if !stw_ecology::clones::groves_on() {
+        return; // STW_ASPEN=0 plants none
+    }
+    use stw_ecology::stand::pattern::{Pt, plot_dispersion};
+    let dir = stw_ecology::CommunityField::default_dir().join("dive");
+    let Ok(field) = stw_ecology::CommunityField::load(&dir) else {
+        eprintln!("skipped: no field at {}", dir.display());
+        return;
+    };
+    // Butler Fork groves; every stem is kept within 460 + 230 m.
+    let (lat, lon) = (40.632404, -111.642418);
+    let trees = place(&field, lat, lon, 650.0, &|_: f64, _: f64| 2500.0);
+    let n = stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians());
+    let east = glam::DVec3::new(-n.y, n.x, 0.0).normalize();
+    let north = n.cross(east);
+    let mid = stw_planet_shape::ellipsoid::WGS84.surface_from_normal(n);
+    let pts: Vec<Pt> = trees
+        .iter()
+        .filter(|t| t.species == stw_trees_broadleaf::species::QUAKING_ASPEN && t.height_m >= 7.0)
+        .map(|t| ((t.base - mid).dot(east) + 650.0, (t.base - mid).dot(north) + 650.0, t.height_m))
+        .map(|(x, y, h)| Pt { x: x as f32, y: y as f32, h })
+        .collect();
+    let d = plot_dispersion(&pts, 1300.0, 1300.0);
+    let mean_h = pts.iter().map(|p| p.h as f64).sum::<f64>() / pts.len() as f64;
+    eprintln!("{} stems over 7 m, mean height {mean_h:.1} m, dispersion {d:.2}", pts.len());
+    assert!(d > 2.5, "dispersion {d:.2}");
+}
+
+/// The camera's anchor cell moves by some 600 m at a time; no aspen of a stand (key index 4)
+/// may move with it. The older single trees still differ, about one in ten thousand (their
+/// density takes the cell area at the anchor).
+#[test]
+fn aspen_stems_do_not_depend_on_the_anchor() {
+    let dir = stw_ecology::CommunityField::default_dir().join("dive");
+    if !stw_ecology::clones::groves_on() {
+        return; // STW_ASPEN=0 plants none
+    }
+    let Ok(field) = stw_ecology::CommunityField::load(&dir) else {
+        eprintln!("skipped: no ecology field at {}", dir.display());
+        return;
+    };
+    let flat = |_: f64, _: f64| 2500.0;
+    let (a, b) = ((40.6290, -111.6420), (40.6335, -111.6405));
+    let at = |(la, lo): (f64, f64)| stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), 2500.0);
+    // Every stem stands within 690 m of the anchor (CLONE_THIN_M + ANCHOR_REACH_M).
+    let shared = |c: (f64, f64)| -> std::collections::BTreeSet<_> {
+        let trees = place(&field, c.0, c.1, 680.0, &flat);
+        trees.iter().filter(|t| t.species == stw_trees_broadleaf::species::QUAKING_ASPEN && t.key.index == 4 && (t.base - at(a)).length() < 660.0 && (t.base - at(b)).length() < 660.0).map(|t| (t.key.words(), t.height_m.to_bits(), t.look)).collect()
+    };
+    let (x, y) = (shared(a), shared(b));
+    eprintln!("{} aspens seen from both anchors", x.len());
+    assert!(x.len() > 1000);
+    let (gone, new): (Vec<_>, Vec<_>) = (x.difference(&y).collect(), y.difference(&x).collect());
+    assert!(gone.is_empty() && new.is_empty(), "{} leave, {} come: {:?} {:?}", gone.len(), new.len(), &gone[..gone.len().min(4)], &new[..new.len().min(4)]);
+}
