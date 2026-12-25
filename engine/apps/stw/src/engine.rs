@@ -1997,35 +1997,31 @@ impl Engine {
         let cloud_shade = self.clouds.as_ref().zip(column.as_ref()).filter(|_| !timed_deck && std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
             let mut st = clouds.lock().unwrap();
             let map = st.sun_map_at(cam.pos, col, cloud_time)?;
-            let mut sums = [0.0; 3];
+            let (mut sums, mut open) = ([0.0; 3], 1.0);
             for l in &col.layers {
                 let opacity = l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp());
+                open *= 1.0 - opacity;
                 for (s, x) in sums.iter_mut().zip([1.0, l.base_m, l.top_m]) {
                     *s += opacity * x;
                 }
             }
             let [base, top] = [sums[1], sums[2]].map(|x| x / sums[0].max(1e-6));
             let plane = cam.pos + up * (0.5 * (base + top) - h);
-            Some((project_cloud_map(map, up, sun, plane), [base, top]))
+            Some((project_cloud_map(map, up, sun, plane), [base, top, open]))
         });
         // ADR 0305: what shades the haze (`STW_AIR_SHADOW=0`: nothing).
         {
             let mut air = sky_pass::AirShade::default();
             if std::env::var("STW_AIR_SHADOW").as_deref() != Ok("0") {
-                // A column without cloud (base and top 0) costs nothing.
-                air.cloud = cloud_shade.filter(|(_, z)| z[1] > z[0]).map(|(m, z)| (sky_pass::MapPlace { centre: m.centre - cam.pos, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }, z.map(|z| z - h + ns.height_m)));
+                // A column without cloud (base and top 0) costs nothing. The light left in the shade is
+                // that of a clear blue sky, wrong under a closed deck: fades out from 40 to 60% cover.
+                air.cloud = cloud_shade.map(|(m, [base, top, open])| (m, base, top, ((open - 0.4) / 0.2).clamp(0.0, 1.0))).filter(|&(_, base, top, strength)| top > base && strength > 0.0).map(|(m, base, top, strength)| {
+                    (sky_pass::MapPlace { centre: m.centre - cam.pos, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }, [base - h + ns.height_m, top - h + ns.height_m, strength])
+                });
                 if let Some((place, upload)) = self.air_shade.update(&self.terrain.store, cam.pos, sun, h, ns.height_m) {
                     air.terrain = Some(place);
                     air.upload = upload;
                 }
-                // Under a closed deck the light left in the shade is the deck's, not a clear sky's.
-                air.deck = self.clouds.as_ref().zip(column.as_ref()).map_or([0.0; 4], |(clouds, col)| {
-                    let st = clouds.lock().unwrap();
-                    let open: f64 = col.layers.iter().map(|l| 1.0 - l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp())).product();
-                    let x = ((0.4 - open) / 0.35).clamp(0.0, 1.0);
-                    let k = |c: usize| (1.2 * e_sky[c] / (std::f64::consts::TAU * e_ref[c].max(1e-9))).min(10.0);
-                    [k(0), k(1), k(2), x * x * (3.0 - 2.0 * x)]
-                });
             }
             self.sky.lock().unwrap().air = air;
         }
