@@ -55,13 +55,13 @@ note = "default Dive date"
 utc = "2012-07-19T18:30"
 stand = "40.5800,-111.6150,200,-8"
 flags = ["--grass", "--trees", "--shrubs", "--forest", "--rock", "--clouds", "--materials", "analytic"]
-note = "Albion Basin wildflowers in mid July, 2,900 m: lupine, penstemon, columbine, sticky geranium, showy goldeneye in drifts (flowers-0002)"
+note = "Albion Basin wildflowers in mid July, 2,900 m: lupine, bluebells, columbine, sticky geranium, showy goldeneye in drifts (flowers-0002)"
 
 [flowers-bench]
 utc = "2012-05-15T21:00"
-stand = "40.7000,-111.7900,90,-4"
+stand = "40.6985,-111.7925,120,-8"
 flags = ["--eye", "2.5", "--grass", "--trees", "--shrubs", "--forest", "--rock", "--clouds", "--materials", "analytic"]
-note = "arrowleaf balsamroot in flower on the foothill bench in mid May (flowers-0002)"
+note = "arrowleaf balsamroot in flower between Gambel oaks on the foothill bench in mid May (flowers-0002)"
 
 [blade-zoom]
 utc = "2012-06-25T21:00"

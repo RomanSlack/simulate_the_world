@@ -121,3 +121,5 @@ Live engine stills, L40S, 1920x1080, vegetation off, `layers/clouds/tools/photo/
 - `night-12-moonrise-white-balance.jpg`: a rising Moon in blue twilight. Automatic white balance now stays near the daylight line and adds no green.
 - `night-13-final-series-lake-snow-dusk.jpg`: live engine, Great Salt Lake and fresh snow just after sunset, and the owner pose from sun +2 to -15 deg.
 - [clouds-13-no-lone-eggs-lowsun.jpg](clouds-13-no-lone-eggs-lowsun.jpg), [owner](clouds-13-no-lone-eggs-owner.jpg): live engine, before the swarm clouds, the version on hold, and now. Small lone cumulus are removed in the coverage field, fine lines on lit flanks are gone.
+- `flowers-04-cloud-shade.jpg`: red and orange forbs on the bench in cloud shade on 25 June, without and with flowers
+- `flowers-05-owner-shade.jpg`: the owner view in cloud shade without and with flowers: the far tint no longer reddens the horizon

@@ -823,11 +823,11 @@ uint forb_kind(uint seed)
 }
 
 // One wisp of a far tuft: a single tapered quad, four leaf fans and two stalk bundles per tuft.
-// Cheatgrass takes the driest patches and cures pinkish rust (measured G/R .68, darker than
-// bunchgrass straw). Blades, far tufts and canopy tint by the same planet-fixed cured patches.
+// No tint: it stood for rust cheatgrass, an introduced plant the baseline does not have (ADR 0004),
+// and drew a red strip where the blades hand over to the canopy. Dry patches keep their cured share.
 float3 drift_tint(float cure_bias)
 {
-    return lerp(float3(1.0), float3(.90, .78, .77), smoothstep(.0, .32, cure_bias));
+    return float3(1.0);
 }
 
 BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
@@ -873,7 +873,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
     float cured = saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * (1.0 - .9 * S.head.w) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25) * drift_tint(cure_bias), cured);
-    if (stalk) rho = lerp(S.head.rgb * 1.12 * drift_tint(cure_bias), S.green.rgb * 1.35, .79 * delay);
+    if (stalk) rho = lerp(S.head.rgb * 1.12 * drift_tint(cure_bias), S.green.rgb * 1.35, S.cured.w < 0.0 ? 0.0 : .79 * delay);
     o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
     o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
     o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
@@ -965,7 +965,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float trans;
     float tip_cure = 0.0;
     float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz,up));
-    float3 head = lerp(S.head.rgb, S.green.rgb*1.35, .79*delay);
+    float3 head = lerp(S.head.rgb, S.green.rgb*1.35, S.cured.w < 0.0 ? 0.0 : .79*delay); // sedge spikes stay dark
     if (culm)
     {
         head_type = S.count.w;

@@ -28,7 +28,10 @@
 
 mod contact;
 mod order;
+pub mod forms;
 pub mod species;
+#[cfg(test)]
+mod silhouette;
 
 use std::cell::RefCell;
 use std::rc::Rc;

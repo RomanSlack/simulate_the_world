@@ -8,10 +8,16 @@ use std::f32::consts::{PI, TAU};
 use glam::{Quat, Vec3, vec3};
 use stw_procgen_core::pcg4d;
 
+use crate::forms::ferns::{Fern, frond, fronds, leaflets};
+use crate::forms::penstemon_paintbrush;
 use crate::species::{ACCENT, CENTRE, Form, LEAF, PETAL, SPECIES, STEM, Species};
 
-pub const VARIANTS: usize = 3;
+/// Variants in flower, and all of them: the last is the first without its flowers.
+pub const FLOWERING: usize = 3;
+pub const VARIANTS: usize = FLOWERING + 1;
 pub const LODS: usize = 4;
+/// Mean height of a bracken canopy (docs/research/species/ferns.md).
+const CANOPY_MM: u32 = 850;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -244,7 +250,9 @@ impl B {
     /// A pea flower (lupine): standing banner, two wings closed over the keel.
     fn pea(&mut self, fr: Frame, s: f32) {
         if self.lod >= 2 {
-            let b = Blade { len: s, hw: s * 0.42, droop: 0.3, cup: 0.5, slot: PETAL, ao: [0.6, 1.0], ..Default::default() };
+            // the pale banner patch is about a fifth of what shows
+            let slot = if self.r.f() < 0.20 { ACCENT } else { PETAL };
+            let b = Blade { len: s, hw: s * 0.42, droop: 0.3, cup: 0.5, slot, ao: [0.6, 1.0], ..Default::default() };
             self.blade(fr, b, 1, 1, |_| 1.0);
             return;
         }
@@ -310,6 +318,12 @@ fn lerp3(p: [Vec3; 3], v: f32) -> Vec3 {
 /// The plant. Coarser levels are sized so their flower and leaf areas seen from 35 degrees
 /// match the finest level's: a hillside keeps its colour through every hand-off (rule 4).
 pub fn build(species: usize, variant: usize, lod: usize) -> Mesh {
+    if variant == FLOWERING {
+        let mut m = build(species, 0, lod);
+        let leafy = |i: u32| !matches!(m.vtx[i as usize].mat & 255, PETAL | CENTRE | ACCENT);
+        m.idx = m.idx.chunks_exact(3).filter(|t| leafy(t[0])).flatten().copied().collect();
+        return m;
+    }
     let mut gain = [1.0; 2];
     if lod > 0 {
         let el = 35f32.to_radians();
@@ -336,6 +350,7 @@ fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2]) -> Mes
         Form::Columbine => columbine(&mut b, s),
         Form::Geranium => geranium(&mut b, s),
         Form::Umbel => umbel(&mut b, s),
+        Form::Fern => fern(&mut b, variant),
     }
     b.m
 }
@@ -460,12 +475,28 @@ fn raceme(b: &mut B, s: &Species) {
             });
             continue;
         }
+        if let Some(kind) = penstemon_paintbrush::kind(s.code) {
+            // measured whorls (docs/research/species/penstemon-paintbrush.md)
+            let keep = b.pick([1usize, 1, 2, 1]);
+            for f in penstemon_paintbrush::flowers(kind, b.r.0, 0, k as u32).into_iter().step_by(keep) {
+                let o = lerp3(p, 1.0 - f.below_tip_m / h);
+                let out = polar(az + f.az, f.el);
+                if b.lod == 0 {
+                    b.tube([o, o + out * (f.stalk_m * 0.5), o + out * f.stalk_m], 0.0006, 0.0006, STEM, [0.6, 0.7]);
+                }
+                penstemon_flower(b, Frame::new(o + out * f.stalk_m, out, UP), f.len_m);
+            }
+            continue;
+        }
         let nf = b.pick([s.parts, s.parts, s.parts / 2, 0]);
         for i in 0..nf {
             b.r.organ(5, k, i as usize);
             let q = (i as f32 + 0.5) / nf as f32;
-            // lupine flowers stand in separate whorls of five, with stem showing between
-            let ring = if s.form == Form::Lupine { ((i / 5) as f32 + 0.5 + b.r.range(-0.08, 0.08)) / nf.div_ceil(5) as f32 } else { q };
+            // lupine and penstemon flowers stand in separate whorls, with stem showing between
+            let ring = match s.form {
+                Form::Lupine | Form::Penstemon => ((i / 5) as f32 + 0.5 + b.r.range(-0.08, 0.08)) / nf.div_ceil(5) as f32,
+                _ => q,
+            };
             let v = v0 + (1.0 - v0) * ring;
             let o = lerp3(p, v);
             // young flowers and buds at the top are smaller
@@ -474,11 +505,11 @@ fn raceme(b: &mut B, s: &Species) {
                 Form::Lupine => {
                     let a = i as f32 * TAU / 5.0 + (i / 5) as f32 * 0.6 + b.r.range(-0.15, 0.15);
                     let out = polar(a, 0.35 + 0.5 * q);
-                    let st = o + out * 0.005;
+                    let st = o + out * (0.009 * size);
                     if b.lod == 0 {
-                        b.tube([o, o + out * 0.003, st], 0.0005, 0.0005, STEM, [0.6, 0.7]);
+                        b.tube([o, o + out * (0.005 * size), st], 0.0006, 0.0006, STEM, [0.6, 0.7]);
                     }
-                    b.pea(Frame::new(st, out, UP), 0.0108 * size * b.pick([1.0, 1.0, 1.3, 1.0]));
+                    b.pea(Frame::new(st, out, UP), 0.0125 * size * b.pick([1.0, 1.0, 1.3, 1.0]));
                 }
                 Form::Penstemon => {
                     let a = az + b.r.range(-1.5, 1.5);
@@ -542,6 +573,41 @@ fn paintbrush(b: &mut B, s: &Species) {
             let (nu, nv) = b.pick([(2, 5), (2, 2), (1, 1), (1, 1)]);
             b.blade(Frame::new(lerp3(p, v), polar(a, 0.85), UP), bl, nu, nv, |v| oval(v, 0.3).max(0.4 * (1.0 - v)));
         }
+        if let Some(kind) = penstemon_paintbrush::kind(s.code) {
+            // measured bracts (docs/research/species/penstemon-paintbrush.md)
+            let all = penstemon_paintbrush::bracts(kind, b.r.0, 0, k as u32);
+            let step = b.pick([1, 1, 2, (all.len() / 6).max(1)]);
+            let (nu, nv) = b.pick([(2, 6), (2, 3), (1, 1), (1, 1)]);
+            let hw = b.pick([1.0, 1.0, 2.2, 3.0]);
+            for x in all.into_iter().step_by(step) {
+                let o = lerp3(p, 1.0 - x.below_tip_m / h);
+                let fr = Frame::new(o, polar(az + x.az, x.el), axis);
+                let bract = Blade { len: x.len_m, hw: x.half_width_m * hw, droop: -0.35, cup: 0.5, slot: PETAL, ao: [0.55, 1.0], ..Default::default() };
+                b.blade(fr, bract, nu, nv, |v| (0.55 + v).min(1.0) * (1.0 - v.powi(5) * 0.9));
+                if b.lod > 1 {
+                    continue;
+                }
+                // side lobes part from the blade: accent colour, as they have no green foot
+                for i in 0..x.side_lobes {
+                    let a = x.lobe_angle * if i < 2 { 1.0 } else { 1.7 } * if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let from = x.lobe_from * if i < 2 { 1.0 } else { 0.7 };
+                    let t = fr.t * a.cos() + fr.s() * a.sin();
+                    let lobe = Blade { len: x.len_m * (1.0 - from), hw: x.half_width_m * 0.45, slot: ACCENT, ..bract };
+                    b.blade(Frame::new(o + fr.t * (x.len_m * from), t, fr.n), lobe, nu, nv, |v| 1.0 - v.powi(4) * 0.9);
+                }
+                if b.lod == 0 {
+                    // the coloured calyx above its bract, and the beak standing out of it
+                    let up = (fr.t + axis * 0.35).normalize();
+                    let calyx = Blade { len: x.calyx_m, hw: 0.0022, cup: 0.9, ..bract };
+                    b.blade(Frame::new(o, up, axis), calyx, nu, nv, |v| 1.0 - v.powi(4) * 0.6);
+                    if x.beak_m > 0.001 {
+                        let (e, tip) = (o + up * (x.calyx_m * 0.8), o + up * (x.calyx_m + x.beak_m));
+                        b.tube([e, (e + tip) * 0.5, tip], 0.0012, 0.0006, CENTRE, [0.6, 1.0]);
+                    }
+                }
+            }
+            continue;
+        }
         let n = b.pick([s.parts, s.parts, s.parts / 2, 6]);
         for i in 0..n {
             b.r.organ(5, k, i as usize);
@@ -603,60 +669,92 @@ fn sego(b: &mut B, s: &Species) {
     }
 }
 
+/// Stem leaves of a columbine, per stem (forms/geranium_columbine.rs).
+const STEM_LEAVES: usize = 2;
+
+/// A columbine leaf, twice in threes: three stalked groups of three lobed leaflets.
+/// `key`: its own number on the plant.
+fn columbine_leaf(b: &mut B, s: &Species, key: usize, base: Vec3, az: f32, el: f32, l: f32, size: f32) {
+    let hub = base + polar(az, el) * l;
+    if b.lod < 2 {
+        b.tube([base, (base + hub) * 0.5 + UP * 0.01, hub], 0.0013, 0.0009, STEM, [0.3, 0.6]);
+    }
+    let side = |m: usize| [0.0f32, 1.0, -1.0][m];
+    let len = s.leaf_m[0] * size;
+    for g in 0..3 {
+        let group = az + side(g) * 0.95;
+        let fork = hub + polar(group, 0.25) * (l * 0.78 * if g == 0 { 0.50 } else { 0.42 });
+        if b.lod < 2 {
+            b.tube([hub, (hub + fork) * 0.5, fork], 0.0008, 0.0006, STEM, [0.5, 0.6]);
+        }
+        for m in 0..b.pick([3, 3, 3, 1]) {
+            b.r.organ(4, key, 3 * g + m);
+            let a = group + side(m) * 1.05;
+            let up = (UP + polar(a, 0.0) * b.r.range(0.0, 0.5)).normalize();
+            let o = fork + polar(a, 0.1) * (len * if m == 0 { 0.45 } else { 0.10 });
+            let (lobes, wide, seg) = b.pick([(3, 0.25, (3, 4)), (3, 0.25, (2, 2)), (1, 0.55, (1, 1)), (1, 1.1, (1, 1))]);
+            for k in 0..lobes {
+                let t = polar(a + (k as f32 - (lobes as f32 - 1.0) * 0.5) * 0.55, 0.05);
+                let bl = Blade { len: len * b.r.range(0.88, 1.06), hw: s.leaf_m[1] * size * wide, droop: 0.4, fold: 0.15, ao: [0.55, 0.75], ..Default::default() };
+                b.blade(Frame::new(o, t, up), bl, seg.0, seg.1, |v| (0.18 + v * 1.15).min(1.0) * (1.0 - v.powi(6) * 0.75));
+            }
+        }
+    }
+}
+
 fn columbine(b: &mut B, s: &Species) {
-    // ternate leaves: three stalked groups of three lobed leaflets
-    for k in 0..s.leaves as usize {
+    // yellow and western columbine hang their flowers, stamens far out of the mouth
+    let nod = matches!(s.code, "AQFL" | "AQFO");
+    for k in 0..(s.leaves as usize).saturating_sub(STEM_LEAVES * s.stems as usize) {
         b.r.organ(1, k, 0);
         let az = k as f32 * 2.399 + b.r.f() * 0.5;
-        let l = b.r.range(0.09, 0.22);
-        let hub = polar(az, b.r.range(0.7, 1.2)) * l;
-        if b.lod < 2 {
-            b.tube([Vec3::ZERO, hub * 0.5 + UP * 0.01, hub], 0.0013, 0.0009, STEM, [0.3, 0.6]);
-        }
-        for i in 0..3 {
-            b.r.organ(4, k, i);
-            let a = az + (i as f32 - 1.0) * 1.1;
-            let o = hub + polar(a, 0.25) * if i == 1 { 0.04 } else { 0.03 };
-            if b.lod < 2 {
-                b.tube([hub, (hub + o) * 0.5, o], 0.0008, 0.0006, STEM, [0.5, 0.6]);
-            }
-            let up = (UP + polar(a, 0.0) * 0.3).normalize();
-            let (n, seg) = b.pick([(3, (4, 5)), (3, (2, 2)), (2, (1, 1)), (1, (1, 1))]);
-            b.palmate(o, up, n, s.leaf_m[0], s.leaf_m[1] * 0.34 * b.pick([1.0, 1.0, 1.4, 2.6]), 2.5, 0.12, seg, 0.7, |v| (0.18 + v * 1.15).min(1.0) * (1.0 - v.powi(6) * 0.75));
-        }
+        let (el, l) = (b.r.range(0.75, 1.35), b.r.range(0.08, 0.19));
+        columbine_leaf(b, s, k, Vec3::ZERO, az, el, l, 1.0);
     }
     for k in 0..s.stems as usize {
         b.r.organ(2, k, 0);
         let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
         let p = b.stem(az, 0.12 + 0.30 * k as f32 / s.stems as f32, s.stem_m * b.r.range(0.72, 1.15), 0.0012);
+        for (j, (v, size)) in [(0.40, 0.75), (0.65, 0.5)].into_iter().enumerate() {
+            let key = 128 + STEM_LEAVES * k + j;
+            b.r.organ(1, key, 0);
+            let (a, l) = (az + v * 9.0, 0.13 * size * b.r.range(0.7, 1.2));
+            columbine_leaf(b, s, key, lerp3(p, v), a, b.r.range(0.4, 0.9), l, size);
+        }
         b.r.organ(3, k, 0);
-        let dir = polar(az + b.r.range(-0.8, 0.8), b.r.range(0.45, 1.15));
-        let d = s.head_m * b.r.range(0.88, 1.1);
-        let fr = Frame::new(p[2], dir, vec3(0.2, 0.5, 0.8));
+        let face = az + b.r.range(-0.8, 0.8);
+        let dir = polar(face, if nod { -b.r.range(0.6, 1.45) } else { b.r.range(0.45, 1.15) });
+        let d = s.head_m * b.r.range(0.88, 1.1); // before the stalk, whose tube draws a number on two levels only
+        // a hanging flower sits on a hooked stalk
+        let c = if nod { p[2] + polar(face, 0.0) * 0.024 - UP * 0.004 } else { p[2] };
+        if nod && b.lod < 2 {
+            b.tube([p[2], p[2] + polar(face, 0.0) * 0.012 + UP * 0.018, c], 0.0008, 0.0007, STEM, [0.8, 0.9]);
+        }
+        let fr = Frame::new(c, dir, vec3(0.2, 0.5, 0.8));
         let ring = |th: f32| fr.n * th.cos() + fr.s() * th.sin();
         for i in 0..5 {
             let th = i as f32 * TAU / 5.0;
-            // the blue sepals spread flat behind the cup
+            // the sepals spread flat behind the cup
             let out = ring(th);
             let (nu, nv) = b.pick([(6, 8), (3, 4), (2, 2), (1, 2)]);
             let bl = Blade { len: d * 0.56, hw: d * 0.165, droop: 0.35, cup: 0.18, fold: 0.1, slot: ACCENT, ao: [0.7, 1.0], wave: 0.05, ..Default::default() };
-            b.blade(Frame::new(p[2], out + fr.t * 0.12, fr.t), bl, nu, nv, |v| oval(v, 0.45).max(0.25 * (1.0 - v)));
-            // white petal blades form the cup between them, each with a spur behind
+            b.blade(Frame::new(c, out + fr.t * 0.12, fr.t), bl, nu, nv, |v| oval(v, 0.45).max(0.25 * (1.0 - v)));
+            // petal blades form the cup between them, each with a spur behind
             let th = th + TAU / 10.0;
             let out = ring(th);
-            let o = p[2] + out * (d * 0.05) + fr.t * (d * 0.02);
+            let o = c + out * (d * 0.05) + fr.t * (d * 0.02);
             let bl = Blade { len: d * 0.27, hw: d * 0.100, droop: 0.5, cup: 0.45, fold: 0.0, slot: PETAL, ao: [0.75, 1.0], ..Default::default() };
             b.blade(Frame::new(o, out * 0.75 + fr.t, fr.t - out * 0.75), bl, nu.min(4), nv.min(6), |v| (0.5 + 0.9 * v).min(1.0) * (1.0 - v.powi(4) * 0.8));
             if b.lod < 3 {
-                let e = p[2] - fr.t * (d * 0.62) + out * (d * 0.26);
-                b.tube([o, p[2] - fr.t * (d * 0.3) + out * (d * 0.10), e], d * 0.035, d * 0.008, ACCENT, [0.8, 0.9]);
+                let e = c - fr.t * (d * 0.62) + out * (d * 0.26);
+                b.tube([o, c - fr.t * (d * 0.3) + out * (d * 0.10), e], d * 0.035, d * 0.008, ACCENT, [0.8, 0.9]);
             }
         }
         if b.lod < 2 {
             for i in 0..b.pick([22, 9, 0, 0]) {
                 let th = i as f32 * 2.399;
-                let q = p[2] + ring(th) * (d * 0.045 * ((i as f32 + 0.5) / 22.0).sqrt());
-                b.anther(q, q + fr.t * (d * b.r.range(0.16, 0.25)), d * 0.010);
+                let q = c + ring(th) * (d * 0.045 * ((i as f32 + 0.5) / 22.0).sqrt());
+                b.anther(q, q + fr.t * (d * (b.r.range(0.16, 0.25) + if nod { 0.28 } else { 0.0 })), d * 0.010);
             }
         }
     }
@@ -680,6 +778,13 @@ fn geranium(b: &mut B, s: &Species) {
         b.r.organ(2, k, 0);
         let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
         let p = b.stem(az, 0.12 + 0.30 * k as f32 / s.stems as f32, s.stem_m * b.r.range(0.7, 1.15), 0.0013);
+        if s.code != "THFE" {
+            let o = p[0] * 0.144 + p[1] * 0.471 + p[2] * 0.385; // 0.62 of the way up
+            for a in [az + 1.2, az + 1.2 + PI] {
+                let (n, seg) = b.pick([(5, (6, 7)), (5, (2, 3)), (3, (1, 1)), (2, (1, 1))]);
+                b.palmate(o + polar(a, 0.6) * 0.02, (UP + polar(a, 0.0) * 0.6).normalize(), n, s.leaf_m[0] * 0.62, s.leaf_m[1] * 0.31 * b.pick([1.0, 1.0, 1.5, 2.4]), 5.0, 0.15, seg, 0.8, |v| (0.10 + v * 1.25).min(1.0) * (1.0 - ((v - 0.6) / 0.4).max(0.0) * 0.8));
+            }
+        }
         for i in 0..2 {
             b.r.organ(5, k, i);
             let a = az + i as f32 * 2.6 + b.r.f();
@@ -750,6 +855,27 @@ fn umbel(b: &mut B, s: &Species) {
             } else {
                 dome(b, o, up, r * 0.18, 5);
             }
+        }
+    }
+}
+
+/// Bracken: the measured fronds of `forms::ferns`, drawn as leaflets near and whole pinnae far.
+fn fern(b: &mut B, variant: usize) {
+    let addr = [variant as u32, 0, 0];
+    let cut = b.pick([2, 2, 1, 1]);
+    let (nu, nv) = b.pick([(2, 3), (1, 1), (2, 4), (1, 1)]);
+    for n in 0..fronds(Fern::Bracken, addr, 0) {
+        let f = frond(Fern::Bracken, addr, n, 0, CANOPY_MM);
+        let foot = vec3(f.foot[0], f.foot[1], 0.0);
+        let top = foot + UP * f.stalk_m;
+        if b.lod < 3 {
+            b.tube([foot, (foot + top) * 0.5, top], 0.0030, 0.0022, STEM, [0.4, 0.8]);
+        }
+        for l in leaflets(&f, cut) {
+            let (along, across) = (Vec3::from(l.along), Vec3::from(l.across));
+            let bl = Blade { len: l.len, hw: l.half_w, droop: 0.2, fold: 0.12, ao: [0.7, 0.95], ..Default::default() };
+            // a leaflet has parallel sides, a whole pinna tapers
+            b.blade(Frame::new(l.base.into(), along, across.cross(along)), bl, nu, nv, |v| if cut == 2 { 1.0 - 0.9 * v * v * v } else { 1.35 * (1.02 - v).powf(0.8) });
         }
     }
 }
@@ -828,7 +954,7 @@ mod tests {
     fn levels_keep_the_flowers_in_place() {
         let mut bad = Vec::new();
         for (i, s) in SPECIES.iter().enumerate() {
-            for v in [i % VARIANTS] {
+            for v in [i % FLOWERING] {
                 let at = |lod| {
                     let m = build(i, v, lod);
                     let f = |x: &&Vertex| [PETAL, CENTRE, ACCENT].contains(&(x.mat & 255));

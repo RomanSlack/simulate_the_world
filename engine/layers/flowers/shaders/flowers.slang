@@ -14,9 +14,9 @@
 #include "../../plant-motion/shaders/sway.slang"
 
 static const uint SLOTS = 5u;
-static const uint MAX_SPECIES = 12u;
+static const uint MAX_SPECIES = 20u;
 static const uint LODS = 4u;
-static const uint VARIANTS = 3u;
+static const uint VARIANTS = 4u; // the last without flowers
 static const float PI = 3.14159265;
 static const uint CAP[4] = { 256u, 2048u, 8192u, 32768u };
 static const uint CAP_AT[4] = { 0u, 256u, 2304u, 10496u };
@@ -37,7 +37,7 @@ struct Frame
     int4 window;       // bloom window: texels, shift, first dI, first dJ
     uint4 cell0;       // anchor finest i, j; plants; species
     float4 lod;        // plants whole inside x, none beyond y (m); drifts fade z to w (m)
-    float4 wind;       // xyz unused, w debug view
+    float4 wind;       // x day of year, yz unused, w debug view
     float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
@@ -47,6 +47,8 @@ struct Species
     float4 drift;    // plants per m^2 in a drift, noise threshold, edge half width, form
     float4 flower;   // projected flower area per plant at 10, 35, 80 deg elevation (m^2), stem height
     float4 green;    // same for leaves and stems, salt
+    float4 bloom;    // days of year at 1,500 m: first flower, peak from, peak to, last
+    float4 leafy;    // the same for the leaves
 };
 
 struct Plant
@@ -422,18 +424,19 @@ Targets drift_fs(FsIn i)
     float3 loc = to_local(p - F.anchor_rel.xyz);
     float3 rl = to_local(p);
     float d = length(p);
-    float far = (1.0 - explicit_weight(length(rl.xy))) * (1.0 - smoothstep(F.lod.z, F.lod.w, d));
-    if (depth <= 0.0 || far <= 0.0 || trees_surface.Load(int3(px, 0)).a > 0.0)
+    float reach = 1.0 - smoothstep(F.lod.z, F.lod.w, d);
+    float far = 1.0 - explicit_weight(length(rl.xy)); // tint where the plants fade out
+    if (depth <= 0.0 || reach <= 0.0 || trees_surface.Load(int3(px, 0)).a > 0.0)
         return o;
     float3 up = F.basis_u.xyz;
     float4 tn = terrain_normal.Load(int3(px, 0));
     float3 gn = tn.w > 0.5 ? normalize(tn.xyz * 2.0 - 1.0) : up;
-    far *= smoothstep(0.62, 0.80, dot(gn, up));
+    reach *= smoothstep(0.62, 0.80, dot(gn, up));
     float2 f = float2(dot(F.l2f.xy, loc.xy), dot(F.l2f.zw, loc.xy));
     float2 uv = (f - float2(F.window.zw)) / float(1 << F.window.y) / float(F.window.x);
     float2 e = saturate(min(uv, 1.0 - uv) * 24.0);
-    far *= e.x * e.y;
-    if (far <= 0.0)
+    reach *= e.x * e.y;
+    if (reach <= 0.0)
         return o;
     float3 v = -p / d;
     float sin_e = max(dot(v, gn), 0.03);
@@ -454,11 +457,14 @@ Targets drift_fs(FsIn i)
     // clumps (place.rs, shift 9) and single plants, while a pixel can hold them
     float kc = saturate((512.0 / foot - 1.0) / 2.0), kp = saturate((192.0 / foot - 1.0) / 2.0);
     float clump = kc > 0.0 ? lerp(1.0, 0.25 + 1.5 * fnoise(absu, f - fi, 9u, 0x636cu) / 255.0, kc) : 1.0;
-    float tf = 0.0, tg = 0.0;
+    float tf = 0.0, tg = 0.0, lai = 0.0;
     float3 cf = float3(0.0, 0.0, 0.0), cg = float3(0.0, 0.0, 0.0);
-    float4 w[3];
-    for (uint k = 0u; k < 3u; k++)
+    float4 w[5];
+    for (uint k = 0u; k < 5u; k++)
         w[k] = bloom_tex.SampleLevel(lin, float3(uv, float(k)), 0.0);
+    // the day this elevation has reached (species.rs `bloom`, place.rs ELEV0_M, ELEV_SPAN_M)
+    float high = 1200.0 + 2550.0 * bloom_tex.SampleLevel(lin, float3(uv, 5.0), 0.0).x;
+    float day = F.wind.x - (high - 1500.0) * 0.033;
     uint n = min(F.cell0.w, MAX_SPECIES);
     for (uint s = 0u; s < n; s++)
     {
@@ -481,17 +487,22 @@ Targets drift_fs(FsIn i)
                 float q = fnoise(absu, f - fi, 7u, uint(S.green.w) + 1u) / 255.0;
                 lam *= lerp(1.0, 5.55 * q * q * q, kp); // E[q^3] is 0.18 for this noise
             }
+            lai += lam * S.green.z;
             float a = el < 0.574 ? lerp(S.flower.x, S.flower.y, saturate((el - 0.174) / 0.4)) : lerp(S.flower.y, S.flower.z, saturate((el - 0.574) / 0.411));
             float g = el < 0.574 ? lerp(S.green.x, S.green.y, saturate((el - 0.174) / 0.4)) : lerp(S.green.y, S.green.z, saturate((el - 0.574) / 0.411));
             float2 below = saturate(1.0 - S.flower.w * float2(1.0, 0.6) / GRASS_TIP); // flowers, leaves
             float2 seen = exp(-GRASS_SIDE * below * sqrt(max(1.0 - sin_e * sin_e, 0.0)) / sin_e);
-            a *= seen.x;
+            float2 out2 = smoothstep(float2(S.bloom.x, S.leafy.x), float2(S.bloom.y, S.leafy.y), float2(day, day))
+                        * (1.0 - smoothstep(float2(S.bloom.z, S.leafy.z), float2(S.bloom.w, S.leafy.w), float2(day, day)));
+            a *= seen.x * saturate(out2.x / max(out2.y, 1e-3)); // the share in flower
             g *= seen.y;
             float3 pet = S.rgbt[1].rgb;
             uint form = uint(S.drift.w);
             if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);
             if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.12);
             if (form == PENSTEMON || form == COLUMBINE) pet = 0.5 * (pet + S.rgbt[4].rgb);
+            // a paintbrush spike: green calyx tips and beaks between the coloured bracts
+            if (form == PAINTBRUSH) pet = lerp(float3(0.10, 0.13, 0.035), lerp(pet, S.rgbt[4].rgb, 0.275), 0.72);
             tf += lam * a;
             cf += lam * a * pet;
             tg += lam * g;
@@ -506,10 +517,14 @@ Targets drift_fs(FsIn i)
     float vf = hit * tf * FLOWER_TOP / all_t;
     float vg = hit * tg / all_t;
     float cover = vf + vg;
-    if (cover < 0.001)
+    // the ground and low grass under a leafy stand get less light, near and far
+    float shade = reach * (1.0 - exp(-0.7 * lai));
+    if (max(cover * far, shade) < 0.001)
         return o;
+    cover = max(cover, 1e-6);
     cf /= max(tf, 1e-7);
-    cg *= float3(1.16, 1.09, 1.02) / max(tg, 1e-7); // sunlit leaves on top: tools/handoff.sh
+    // from above one sees the sunlit top leaves, along the ground their shaded sides: tools/handoff.sh
+    cg *= float3(1.16, 1.09, 1.02) * lerp(0.90, 1.50, sin_e) / max(tg, 1e-7);
     // mean response of the near plants' shading over their facing directions
     float mu = max(dot(up, normalize(F.sun.xyz)), 0.0);
     float back = 0.5 - 0.5 * dot(v, normalize(F.sun.xyz)); // looking into the sun: transmitted
@@ -519,8 +534,9 @@ Targets drift_fs(FsIn i)
     float3 sky = (vf * cf * 0.95 + vg * cg * 0.62) / cover;
     float3 all = F.sun_w.rgb * direct + F.sky_w.rgb * sky;
     float share = sun_part(direct, sky);
-    float a = cover * far;
-    o.ldr = float4(all, a);
+    float a = cover * far * reach;
+    float both = 1.0 - (1.0 - a) * (1.0 - shade); // shade the ground, then lay the tint over it
+    o.ldr = float4(all * a / max(both, 1e-6), both);
     // ground cover, not blades: it joins the grass canopy (b its direct share, a its coverage).
     // As blade coverage the resolve lit crests with the sun on the mountain behind them.
     o.surf = float4(0.0, 0.0, share, a);
