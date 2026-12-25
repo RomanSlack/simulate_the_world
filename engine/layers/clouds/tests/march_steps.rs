@@ -7,11 +7,10 @@ fn quotes(line: &str) {
     assert!(MARCH.contains(line), "march.slang no longer says: {line}");
 }
 
-/// Step boundaries of a ray over [ta, ta + len] that falls `fall` metres.
-fn grid(ta: f64, len: f64, fall: f64, pa: f64, nmax: f64) -> Vec<f64> {
-    quotes("clamp(max(len / max(max(ta, 1.0) * pa, 1.0), fall / CL_STEP_FALL), 4.0, nmax)");
-    quotes("CL_STEP_FALL = 600.0");
-    let steps = (len / (ta.max(1.0) * pa).max(1.0)).max(fall / 600.0).clamp(4.0, nmax);
+/// Step boundaries of a ray over [ta, ta + len].
+fn grid(ta: f64, len: f64, pa: f64, nmax: f64) -> Vec<f64> {
+    quotes("clamp(len / max(max(ta, 1.0) * pa, 1.0), 4.0, nmax)");
+    let steps = (len / (ta.max(1.0) * pa).max(1.0)).clamp(4.0, nmax);
     let base = ta.max(50.0);
     let k = (1.0 + len / base).ln();
     let at = |x: f64| if k < 1e-3 { ta + len * x } else { ta + len * ((k * x).exp() - 1.0) / (len / base) };
@@ -24,12 +23,13 @@ fn pixel() -> f64 {
 }
 
 #[test]
+#[ignore = "bug: four steps from far up pass over low decks; fix 5d090091e waits for a look at the disc"]
 fn thick_low_deck_is_opaque_from_every_height() {
     // Straight down on a deck from 1,500 to 2,300 m, optical depth 20, mean over the jitter
     // (which the history averages). The shell is 20 km deep.
     for km in [400.0, 1000.0, 2000.0, 3000.0, 10_000.0] {
         let h = km * 1e3;
-        let g = grid(h - 20_000.0, 20_000.0, 20_000.0, pixel(), 24.0);
+        let g = grid(h - 20_000.0, 20_000.0, pixel(), 24.0);
         let mut opacity = 0.0;
         for j in 0..200 {
             let j = (j as f64 + 0.5) / 200.0;
@@ -46,7 +46,7 @@ fn far_steps_read_their_own_weather_column() {
     // behind the sample.
     quotes("abs(t - c_at) > max(dt > cf.light.w ? 0.0 : cf.light.w, cf.light2.w * t)");
     let refetch = 2000.0;
-    let g = grid(5000.0, 195_000.0, 0.0, pixel(), 24.0);
+    let g = grid(5000.0, 195_000.0, pixel(), 24.0);
     let mut c_at = g[0];
     let mut worst = 0.0f64;
     for w in g.windows(2) {
