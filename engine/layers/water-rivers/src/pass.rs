@@ -24,6 +24,7 @@ const GROUND_DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
 pub const PASS_NAME: &str = "water.rivers";
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 /// Body row of rivers in the shared body table (`WaterBody.kind` 5): the last row
 /// (water-lakes MAX_BODIES - 1), so lake, pond and marsh ids grow from the bottom.
 pub const RIVER_BODY_ROW: u32 = 31;
@@ -256,6 +257,8 @@ impl RiverBuffers {
 struct PassFrameGpu {
     sky_ratio: [f32; 4],
     water_sky: [[f32; 4]; 256],
+    sun_h: [f32; 4],
+    sun_e: [[f32; 4]; 16],
     inv_view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
     sun: [f32; 4],
@@ -278,6 +281,10 @@ pub struct RiverFrameInput {
     pub air_velocity: DVec3,
     pub water_sky: Option<[[f32; 4]; 256]>,
     pub sky_ratio: [f32; 3],
+    /// The land's direct sun by height (W m^-2) and where the camera is in that table: x step
+    /// (m), y camera height above entry 0 (m), w |camera| (m).
+    pub sun_e: [[f32; 4]; 16],
+    pub sun_h: [f32; 4],
     /// Runoff centroid (ECEF), discharge (L/s), suspended load (g/s).
     pub inlet: Option<(DVec3, f32, f32)>,
     pub camera_ecef: DVec3,
@@ -403,6 +410,7 @@ impl RiversGpu {
                 },
                 tex(5), // optional dry bank radiance
                 tex(8), // terrain.depth: ground and stones without the plants
+                tex(9), // light.sky_vis
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: vis,
@@ -521,7 +529,7 @@ impl RiversGpu {
             stones,
             scene,
         });
-        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
         reads.extend(origin.map(|_| crate::surface::MAP));
         reads.extend(stones);
         reads.extend(stones.map(|_| GROUND_DEPTH));
@@ -579,6 +587,8 @@ impl RiversGpu {
         let u = PassFrameGpu {
             sky_ratio: [f.sky_ratio[0], f.sky_ratio[1], f.sky_ratio[2], f.water_sky.is_some() as u32 as f32],
             water_sky: f.water_sky.unwrap_or([[0.; 4]; 256]),
+            sun_h: f.sun_h,
+            sun_e: f.sun_e,
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             cam: [c.x as f32, c.y as f32, c.z as f32, f.pre_exposure as f32],
             sun: [
@@ -718,6 +728,10 @@ impl Pass for RiversPass {
                         wgpu::BindGroupEntry {
                             binding: 8,
                             resource: tv(&ground),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 9,
+                            resource: tv(res.view(LIGHT_SKY_VIS)),
                         },
                     ],
                 });

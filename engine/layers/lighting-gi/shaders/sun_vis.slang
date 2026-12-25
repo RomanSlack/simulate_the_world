@@ -594,6 +594,14 @@ float3 sky_sector(float h, float2 cs, float3 n, float3 up, float3 north, float3 
     return float3(max(ik, 0.0), dv, dv * max(dot(up - dk, l) * 0.70710678, 0.0));
 }
 
+// The same for a level receiver (1 under a flat horizon): it needs no normal, so it holds where the
+// depth is a leaf, a blade or water.
+float level_sector(float h)
+{
+    float c = cos(max(h, 0.0));
+    return c * c;
+}
+
 // The horizon pages containing p (descriptors finest first): the first, and while it is
 // fading (north.w < 1) or takes its near march from the coarser page (slot.y bit 16) the
 // next one too (lighting-gi-0010). Returns how many (0 to 2).
@@ -703,6 +711,7 @@ struct HorizonOut
     float vnear;    // the near term alone (debug)
     float texel_m;
     float3 sky;     // sky sums over the sectors evaluated: (visible, occluded, occluded x sun cosine)
+    float open;     // sum of cos^2 of the horizons over the sectors evaluated: 16 under a flat horizon
     bool ok;        // a horizon page covers p
 };
 
@@ -720,6 +729,7 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
     o.vnear = 1.0;
     o.texel_m = 0.0;
     o.sky = float3(0.0, 0.0, 0.0);
+    o.open = 0.0;
     o.ok = true;
     float3 l = su.sun.xyz;
     float3 r = p - d.origin.xyz;
@@ -775,6 +785,7 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
             if (sky_near)
                 h = max(h, near_march(ns, dn, north * sector_cs(k).x + east * sector_cs(k).y, su.sky.y, jitter, -0.5 * PI, 0.0, false));
             o.sky += sky_sector(h, sector_cs(k), n_up, up, north, east, l);
+            o.open += level_sector(h);
         }
         return o;
     }
@@ -807,7 +818,10 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
         hs.e = max(hs.e, float4(n1.z, m1.z, n1.w, m1.w));
     }
     [ForceUnroll] for (uint k = 0u; k < 16u; k++)
+    {
         o.sky += sky_sector(hz_get(hs, k), sector_cs(k), n_up, up, north, east, l);
+        o.open += level_sector(hz_get(hs, k));
+    }
     return o;
 }
 
@@ -832,6 +846,7 @@ HorizonOut horizon_terms(float3 p, float3 n_up, float footprint, float jitter, b
         o.vnear = 1.0;
         o.texel_m = 0.0;
         o.sky = float3(0.0, 0.0, 0.0);
+        o.open = 0.0;
         o.ok = false;
         return o;
     }
@@ -921,7 +936,7 @@ FsOut fs_sun(VsOut i)
     {
         o.sun_vis = 1.0;
         o.resolved_scale = 0.0;
-        o.sky_vis = float4(0.5, 1.0, 1.0, 0.0);
+        o.sky_vis = float4(1.0, 1.0, 1.0, 0.0);
         return o;
     }
     float footprint = length(p) * su.view.x;
@@ -945,9 +960,9 @@ FsOut fs_sun(VsOut i)
     // Sun and sky terms from the horizons (sky: lighting-gi-0010, the side facing the camera).
     float3 n_sky = n_cam;
     HorizonOut ho = horizon_terms(p, n_sky, footprint, jitter, true, 4u);
-    o.sky_vis = float4(0.5, 0.5, 1.0, 0.0);
+    o.sky_vis = float4(1.0, 0.5, 1.0, 0.0);
     if (su.sky.x != 0u && ho.ok)
-        o.sky_vis = float4(0.5, 0.5, saturate(ho.sky.x / 8.0), ho.sky.y > 1e-6 ? saturate(ho.sky.z / ho.sky.y) : 0.0);
+        o.sky_vis = float4(saturate(ho.open / 16.0), 0.5, saturate(ho.sky.x / 8.0), ho.sky.y > 1e-6 ? saturate(ho.sky.z / ho.sky.y) : 0.0);
 
     float3 nc = near_normal(int2(px), p, depth, n_cam);
     bool backlit = dot(nc, l) < 0.0;
@@ -1008,6 +1023,7 @@ FsOut fs_sun(VsOut i)
         float2 uv = float2(dot(p, su.cloud_u.xyz) + su.cloud_u.w, dot(p, su.cloud_v.xyz) + su.cloud_v.w);
         vcloud = cloud_map.SampleLevel(cloud_sampler, uv, 0.0);
     }
+    // x: the sky a level receiver sees over the terrain (plants, foam and water take this one).
     // y: how much of the sun reaches the ground around the pixel, for light that comes by way of
     // nearby sunlit surfaces: the cloud's and the terrain's shadow, not this pixel's own
     // occluders. The occluders' sun cosine (w) is scaled by the cloud here.

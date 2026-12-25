@@ -73,3 +73,7 @@
 - `night-10-dusk-grass-bands.jpg`: dusk grass enlarged 3 times. Red and green bands came from an 8-bit shade normalised by a beam with no blue in it.
 - `light-03-shadow-fill-in.jpg`: vv014, mountain shadows after 120 frames, before and after, with the photo. Shadows arrive sooner; settled pictures are the same. Live engine, L40S.
 - `light-07-navy-shade-cause.jpg`: Lake Blanche scene, sun 5 degrees up: shaded air off and on, with and without automatic white balance. Shows that white balance makes the navy shade. A test, not the default picture. Live engine with an unmerged goldenhour build, RTX PRO 4500.
+- `one-light-01-gully-olympus.jpg`: a shaded gully on Olympus (vv014), before and after. The pale trees took the whole open sky; now they take what the mountain leaves them (ADR 0145, Proposed). Live engine, RTX PRO 4500.
+- `one-light-02-canyon-water.jpg`: canyon bottom in the morning and evening, canyon foot in the evening, before and after. Foam and water no longer glow under the cliffs. `--rivers` is off by default; plants drowned in white water are an open fault. Live engine, RTX PRO 4500.
+- `one-light-03-brush-albedo.jpg`: shrubs above Lake Blanche, before and after the stand and shrubs read terrain's own normal: the pale dots are gone. Rendered before the foliage trains. Live engine, RTX PRO 4500.
+- `one-light-04-lake-evening.jpg`: Lake Blanche in the evening with the land's sun on the water: no visible change. Live engine, RTX PRO 4500.
