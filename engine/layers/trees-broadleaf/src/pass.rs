@@ -362,6 +362,8 @@ pub fn tree_shadows() -> bool {
 static NEAR_MAP: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_SUN_NEAR").as_deref() != Ok("0"));
 
 struct Shadow {
+    /// The sun is so far down that no ground sees it: `sun_range` rests.
+    night: Rc<std::cell::Cell<bool>>,
     frame: wgpu::Buffer,
     near_frame: wgpu::Buffer,
     leaves: wgpu::RenderPipeline,
@@ -717,6 +719,7 @@ impl TreesBroadleaf {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
             });
             Shadow {
+                night: Default::default(),
                 frame: uniforms(),
                 near_frame: uniforms(),
                 leaves: pipeline(gpu, &leaves_module, "leaves_fs", None, true),
@@ -728,7 +731,7 @@ impl TreesBroadleaf {
         if shared.shadow.is_some() {
             graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::Sun, bind: None }));
             graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::SunNear, bind: None }));
-            crate::sun_range::add(gpu, graph);
+            crate::sun_range::add(gpu, graph, &shared.shadow.as_ref().unwrap().night);
         }
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::Camera, bind: None }));
         TreesBroadleaf { shared }
@@ -1144,6 +1147,7 @@ impl TreesBroadleaf {
             gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&caster));
             caster.view_proj = near_clip.as_mat4().to_cols_array_2d();
             caster.leaf[1] = NEAR_CASTER_LEAF_M;
+            shadow.night.set(f.camera_ecef.normalize().dot(f.sun_dir) < -0.1);
             gpu.queue.write_buffer(&shadow.near_frame, 0, bytemuck::bytes_of(&caster));
         }
     }

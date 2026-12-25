@@ -26,13 +26,20 @@ float disc_weight(float r, float dist)
     return saturate(r + 0.5 - dist) / (3.14159 * (r * r + 0.0833));
 }
 
+// First and last texel of row y nearer than edge to uv.
+float2 kernel_row(float2 uv, int y, float edge)
+{
+    float dy = float(y) - uv.y, w = sqrt(max(edge * edge - dy * dy, 0.0));
+    return float2(ceil(uv.x - w), floor(uv.x + w));
+}
+
 float disc_hidden<let Fine : bool, let Half : int>(float3 q, float texel, float2 bias, out float high)
 {
     high = 0.0;
     float2 uv = (q.xy * float2(0.5, -0.5) + 0.5) * SUN_MAP_N - 0.5;
-    int2 at = int2(floor(uv));
-    // Highest and lowest blocker over every texel the kernel can touch (sun_range.slang).
-    float2 range = tree_sun_range.Load(int4(at >> 2, Fine ? 1 : 0, 0)).xy;
+        // Highest and lowest blocker over every texel the kernel can touch (sun_range.slang). The 25 cm
+    // map has none: its kernel is small, and few pixels stand where it alone is read.
+    float2 range = Fine ? tree_sun_range.Load(int3(int2(floor(uv)) >> 2, 0)).xy : float2(1.0, 0.0);
     float top = range.x > 0.0 ? (range.x - q.z) * SUN_MAP_DEPTH_M : 0.0;
     if (top <= bias.x)
         return 0.0;
@@ -45,14 +52,16 @@ float disc_hidden<let Fine : bool, let Half : int>(float3 q, float texel, float2
         return 1.0;
     }
     // Texels past the widest disc have weight 0, so the kernel ends there: 4 texels where the
-    // blockers are low, all of them only under tall crowns.
-    int half = int(ceil(reach + 0.5));
-    int2 base = at - (half - 1);
+    // blockers are low, 50 only under tall crowns.
+    float edge = reach + 0.5;
+    int top_y = int(ceil(uv.y - edge)), end_y = int(floor(uv.y + edge));
     float hidden = 0.0, radius = 0.0;
-    for (int y = 0; y < 2 * half; y++)
-        for (int x = 0; x < 2 * half; x++)
+    for (int y = top_y; y <= end_y; y++)
+    {
+        float2 row = kernel_row(uv, y, edge);
+        for (int x = int(row.x); x <= int(row.y); x++)
         {
-            int2 t = base + int2(x, y);
+            int2 t = int2(x, y);
             float z = sun_map<Fine>(t);
             float d = z > 0.0 ? (z - q.z) * SUN_MAP_DEPTH_M : 0.0; // 0: empty, also for ground past the map's depth
             float r = clamp(SUN_RADIUS / texel * d, 0.5, float(Half) - 0.5);
@@ -61,13 +70,17 @@ float disc_hidden<let Fine : bool, let Half : int>(float3 q, float texel, float2
             radius += w * r;
             high += w * smoothstep(1.5, 5.0, d);
         }
+    }
     if (hidden <= 0.0)
         return 0.0;
     // A small disc's weights sum to more or less than one by where the point lies in its texel.
     float sum = 0.0;
-    for (int y = 0; y < 2 * half; y++)
-        for (int x = 0; x < 2 * half; x++)
-            sum += disc_weight(radius / hidden, length(float2(base + int2(x, y)) - uv));
+    for (int y = top_y; y <= end_y; y++)
+    {
+        float2 row = kernel_row(uv, y, edge);
+        for (int x = int(row.x); x <= int(row.y); x++)
+            sum += disc_weight(radius / hidden, length(float2(int2(x, y)) - uv));
+    }
     high = saturate(high / sum);
     return saturate(hidden / sum);
 }

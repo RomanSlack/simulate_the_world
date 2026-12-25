@@ -1,4 +1,4 @@
-// Highest and lowest depth of a sun map around each tile of 4 x 4 texels, so that a reader knows
+// Highest and lowest depth of the fine sun map around each tile of 4 x 4 texels, so that a reader knows
 // from one load whether anything stands over it, and how far the sun's disc can reach
 // (plant_sun.slang). A tile holds the 12 x 12 texels around it: every texel that the reader's
 // largest kernel (8 x 8) can touch from a point of the tile. 0 is empty, reversed Z.

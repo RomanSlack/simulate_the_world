@@ -123,7 +123,7 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 [[vk::binding(36, 0)]] Texture2D<float> tree_near; // the trees' fine sun map (ADR 0135)
-[[vk::binding(45, 0)]] Texture2DArray<float4> tree_sun_range; // highest and lowest depth around 4 x 4 texels of tree_depth, tree_near
+[[vk::binding(45, 0)]] Texture2D<float4> tree_sun_range; // highest and lowest depth around 4 x 4 texels of tree_near (trees-broadleaf sun_range.slang)
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
 #include "../../../layers/trees-broadleaf/shaders/plant_sun.slang"

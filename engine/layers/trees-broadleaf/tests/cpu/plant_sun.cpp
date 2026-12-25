@@ -8,10 +8,10 @@
 typedef Vector<float, 3> V3; typedef Vector<float, 2> V2;
 static const int N = 2048;
 static std::vector<float> maps[2];
-static std::vector<V2> range[2];
+static std::vector<V2> range;
 static bool tiles_on; static long loads[2], tile_loads;
 float map_load(int m, int x, int y) { loads[m]++; return maps[m][(size_t)y * N + x]; }
-float range_load(int m, int x, int y, int low) { tile_loads += !low; return !tiles_on ? 1.f - low : low ? range[m][y * 512 + x].y : range[m][y * 512 + x].x; }
+float range_load(int x, int y, int low) { tile_loads += !low; return !tiles_on ? 1.f - low : low ? range[y * 512 + x].y : range[y * 512 + x].x; }
 
 static V3 add(V3 a, V3 b, float k) { return V3(a.x + b.x * k, a.y + b.y * k, a.z + b.z * k); }
 static float dot3(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -39,12 +39,12 @@ static void leaf(int m, V3 p, float e, float a, float c)
 struct Crown { V3 c; float r, h; }; // middle, radius, half height
 static void build_range()
 {
-    for (int m = 0; m < 2; m++) for (int ty = 0; ty < 512; ty++) for (int tx = 0; tx < 512; tx++)
+    for (int ty = 0; ty < 512; ty++) for (int tx = 0; tx < 512; tx++)
     {
         V2 r(0.f, 1.f);
         for (int y = std::max(0, 4 * ty - 4); y < std::min(N, 4 * ty + 8); y++) for (int x = std::max(0, 4 * tx - 4); x < std::min(N, 4 * tx + 8); x++)
-        { float z = maps[m][(size_t)y * N + x]; r.x = std::max(r.x, z); r.y = std::min(r.y, z); }
-        range[m][ty * 512 + tx] = r;
+        { float z = maps[1][(size_t)y * N + x]; r.x = std::max(r.x, z); r.y = std::min(r.y, z); }
+        range[ty * 512 + tx] = r;
     }
 }
 
@@ -63,7 +63,8 @@ int main(int argc, char** argv) // [scene] alone, else all of them
         float e = el * .0174533f; sun = norm(V3(cosf(e) * .6f, cosf(e) * .8f, sinf(e)));
         rx = norm(cross3(sun, V3(0, 1, 0))); ry = cross3(sun, rx);
         V3 l = to_light(V3(0, 16.8f, 0)); ahead = V2(l.x, l.y);
-        for (int m = 0; m < 2; m++) { maps[m].assign((size_t)N * N, 0.f); range[m].assign(512 * 512, V2(0.f, 0.f)); }
+        for (auto& m : maps) m.assign((size_t)N * N, 0.f);
+        range.assign(512 * 512, V2(0.f, 0.f));
         std::vector<Crown> cs;
         float W = 300;
         if (s.cover > 0)

@@ -360,3 +360,23 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Blind review: new in all seven comparisons (under a crown, tree foot twice, oak leaves, sagebrush, oak hillside twice). [Before and after](../../gallery/2026-12-25/plant-shadows-01-near.jpg).
 - Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
 - Open: the shade is too blue and too dark on soil (ambient light, lane gi).
+
+### 2026-12-25: cheaper sun lookup (swarm block-nearsun)
+
+- There is no separate blocker search to share: one kernel does both. It loaded all 64 texels of the fine map for every pixel within its reach, also where the sun was already hidden or nothing stood overhead, plus 16 of the 25 cm map from 0.80 of the half width out.
+- New pass `trees_broadleaf.sun_range` (`sun_range.slang`): highest and lowest depth around every 4 x 4 texels of the fine map. One read ends the open cases and the evenly covered ones, and bounds the sun's disc for the rest, so only texels that can weigh in are loaded. The resolve reads no plant shadow where `light.sun_vis` and the blocks leave no sun.
+- Loads per pixel, tile read included, from the shader's own text run on the CPU over made-up scenes at 1.7 m eye height (`tests/plant_sun.rs`; receivers within 250 m, sun at 70 / 25 degrees):
+
+| Scene | before | now |
+|---|---|---|
+| open ground | 61.1 / 61.8 | 1.9 / 1.7 |
+| sagebrush, 25% cover (like the owner view) | 62.3 / 62.7 | 2.7 / 3.4 |
+| oak wood, 70% cover, crowns 2 to 6 m up | 63.8 / 63.9 | 6.1 / 17.7 |
+| tall wood, crowns 5 to 24 m up | 55.6 / 58.5 | 35.6 / 29.2 |
+
+- The pass itself loads 6.6 million texels a frame, about 3.2 per pixel at 1080p, whatever is in view. It rests when the sun is more than 6 degrees down.
+- Same light, pixel by pixel against the old text: equal in 11 of 14 scenes, else at most 0.0046 (mean below 3e-6).
+- The saving is bounded by the lookup's whole cost, +0.05 to 0.09 ms in the resolve (RTX 4090, above). The 0.58 ms of `shrubs.near_sun_fine` are drawing and stay as they are.
+- `STW_PLANT_SUN_TILES=0` fills the tiles with bounds that promise nothing, for before and after with one binary. That path skips texels of weight 0 too: about 50 loads, not 64.
+- Not possible yet: gathers. wgpu 31 derives a filterable binding for every texture used with a sampler, and a depth texture is not filterable, so the resolve would need a hand-written bind group layout.
+- Tried and left out: calling every pixel dark whose tile is covered above 5 m. Tall wood falls from 32 to 20 loads, but light changes by up to 0.33 (mean 0.006). There the tiles are right and the full kernel leaks: dividing by the weights of the mean disc is only exact where all discs are alike.

@@ -2,8 +2,8 @@
 // answered by plant_sun.cpp, which counts the loads.
 __target_intrinsic(cpp, "map_load($0, $1, $2)")
 float map_load(int map, int x, int y);
-__target_intrinsic(cpp, "range_load($0, $1, $2, $3)")
-float range_load(int map, int x, int y, int low);
+__target_intrinsic(cpp, "range_load($0, $1, $2)")
+float range_load(int x, int y, int low);
 
 struct SunMap
 {
@@ -12,7 +12,7 @@ struct SunMap
 };
 struct SunRange
 {
-    float2 Load(int4 t) { return float2(range_load(t.z, t.x, t.y, 0), range_load(t.z, t.x, t.y, 1)); }
+    float2 Load(int3 t) { return float2(range_load(t.x, t.y, 0), range_load(t.x, t.y, 1)); }
 };
 static const SunMap tree_depth = { 0 };
 static const SunMap tree_near = { 1 };
