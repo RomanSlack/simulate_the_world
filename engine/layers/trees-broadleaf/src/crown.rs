@@ -154,11 +154,13 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let step = (0.021 * h).clamp(0.09, 0.42);
     let kill = 1.45 * step;
     let stems = sp.stems.0 + rng.u32() % (sp.stems.1 - sp.stems.0 + 1);
-    let fork = (sp.fork * h * rng.range(0.8, 1.35)).max(2.0 * step);
+    // Species without scaffold limbs (aspen) keep one straight leader through the crown.
+    let leader = sp.scaffolds.1 == 0;
+    let fork = (sp.fork * h * if leader { rng.range(0.94, 1.06) } else { rng.range(0.8, 1.35) }).max(2.0 * step);
     let mut nodes: Vec<Node> = Vec::new();
     for s in 0..stems {
         let az = (s as f32 + rng.range(-0.3, 0.3)) * tau / stems as f32;
-        let lean = if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
+        let lean = if leader { rng.range(0.0, 0.05) } else if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
         let side = Vec3::new(az.cos(), az.sin(), 0.0);
         let rs = if stems > 1 { sp.stem_spread * rxy * rng.range(0.2, 1.0).sqrt() + 0.012 * h } else { 0.0 };
         let mut p = side * rs - Vec3::Z * 0.3;
@@ -173,7 +175,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
                 let q = nodes[parent].parent;
                 nodes[q].kids += 1;
             }
-            d = (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize();
+            d = if leader { (d + rng.unit() * 0.035 + Vec3::Z * 0.06).normalize() } else { (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize() };
             p += d * step;
             tip = Some((parent, p, d));
         }
@@ -196,8 +198,8 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             }
         }
     }
-    // A species without scaffold limbs keeps one leader: limbs leave it all through the crown.
-    let low = if sp.scaffolds.1 == 0 { base } else { 0.9 * fork };
+    // Limbs leave a leader all through the crown.
+    let low = if leader { base } else { 0.9 * fork };
     // Nearest live node of every point, kept up to date as nodes appear.
     let mut near: Vec<(usize, f32)> = points
         .iter()

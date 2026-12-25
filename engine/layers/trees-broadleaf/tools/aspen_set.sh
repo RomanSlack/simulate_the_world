@@ -20,10 +20,10 @@ for n in $NAMES; do
   while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
   case $n in *-sep) D=2012-09-27T20:00 ;; *-jan) D=2012-01-20T20:00 ;; *) D=2012-06-25T20:00 ;; esac
   case $n in
-    inside*) one $n --stand ${INSIDE:-40.6468,-111.6179,60,8} --utc $D "$@" & ;;
-    edge*) one $n --stand ${EDGE:-40.6440,-111.6179,10,5} --utc $D "$@" & ;;
-    far*) one $n --stand ${FAR:-40.6250,-111.6250,10,-2} --eye ${FAR_EYE:-250} --fov 30 --utc $D "$@" & ;;
-    top*) one $n --stand ${TOP:-40.6420,-111.6179,0,-35} --eye 700 --fov 50 --utc $D "$@" & ;;
+    inside*) one $n --stand ${INSIDE:-40.632404,-111.642418,20,6} --utc $D "$@" & ;;
+    edge*) one $n --stand ${EDGE:-40.626465,-111.641441,20,8} --utc $D "$@" & ;;
+    far*) one $n --stand ${FAR:-40.6050,-111.6424,0,-3} --eye ${FAR_EYE:-250} --fov 30 --utc $D "$@" & ;;
+    top*) one $n --stand ${TOP:-40.6260,-111.6424,0,-30} --eye 700 --fov 50 --utc $D "$@" & ;;
   esac
 done
 wait

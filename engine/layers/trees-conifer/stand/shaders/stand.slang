@@ -575,6 +575,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float inst = lerp(i0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].x : i0, t1);
                     float hand = F.hand.z > 0.5 && inst > 0.5 ? 1.0 : 0.0;
                     float w = (hand > 0.5 ? 1.0 : near_w) * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
+                    // The canopy closes behind the drawn aspen stems, which thin with distance.
+                    w = max(w, asp.grove * smoothstep(240.0, 700.0, dist));
 
                     // Clumps (step 3).
                     // On rock no clumps: the lidar mask places rock and crowns (specks over the rest).

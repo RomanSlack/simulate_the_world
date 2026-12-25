@@ -26,7 +26,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::grow::{Archetype, LODS, Vertex};
-use crate::place::{Tree, place};
+use crate::place::{Tree, clone_keep, clone_rank, place};
 use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
@@ -61,9 +61,8 @@ const LEAVES_PER_PX2: f32 = 1.0;
 const CASTER_LEAF_M: f32 = 0.42;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
 const LEAF_LEVELS: usize = 14;
-const MAX_INSTANCES: usize = 1 << 18;
-/// Distance (m) within which every aspen stem is drawn (ADR 0113).
-pub const CLONE_THIN_M: f64 = 350.0;
+/// 32 bytes each. A tree takes two (wood, leaves), three when it casts a shadow.
+const MAX_INSTANCES: usize = 1 << 19;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -284,6 +283,9 @@ struct State {
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
     placed: Option<Placed>,
+    /// Largest instance count logged, and whether an overflow was reported.
+    peak: usize,
+    warned: bool,
     pending: Option<mpsc::Receiver<PlacementResult>>,
     /// Extra placement (ADR 0026), its radius, and the first extra archetype in `lib`.
     extra_place: Option<(ExtraPlaceFn, f64)>,
@@ -492,7 +494,7 @@ impl TreesBroadleaf {
                 origin: c.origin.extend(c.extent).to_array(),
                 crown_c: a.crown_c.extend(a.height_m).to_array(),
                 crown_r: a.crown_r.extend(a.species as f32).to_array(),
-                range: [range.0, range.1, c.shoot_m.to_bits(), 0],
+                range: [range.0, range.1, c.shoot_m.to_bits(), a.k_ext.to_bits()],
             });
             leaf_ranges.push(range);
             leaves.extend_from_slice(&c.leaves);
@@ -632,7 +634,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -779,11 +781,10 @@ impl TreesBroadleaf {
                     continue;
                 }
             }
-            // Beyond CLONE_THIN_M a grove shows fewer stems, each wider, at the same cover.
+            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer stems, each wider, at the same cover.
             let mut rot = rot;
             if a.species == QUAKING_ASPEN {
-                let keep = (CLONE_THIN_M / rel.length()).min(1.0) as f32;
-                let u = (seed >> 16) as f32 / 65536.0;
+                let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
                 if u >= keep {
                     continue;
                 }
@@ -832,10 +833,12 @@ impl TreesBroadleaf {
         }
         let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
+        let mut dropped = 0;
         st.draws.clear();
         st.drawn = [0; LODS];
         for (b, list) in buckets.iter().enumerate() {
             if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
+                dropped += list.len();
                 continue;
             }
             let (arch, lod) = (b / BUCKETS, b % BUCKETS);
@@ -873,6 +876,7 @@ impl TreesBroadleaf {
         }
         for (b, list) in leafy.iter().enumerate() {
             if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
+                dropped += list.len();
                 continue;
             }
             let (arch, casts, level) = (b / (2 * LEAF_LEVELS), b / LEAF_LEVELS % 2 == 1, b % LEAF_LEVELS);
@@ -913,6 +917,14 @@ impl TreesBroadleaf {
             st.draws.push(Draw { kind: Kind::Cards, range, caster, instances: start..start+1 });
         }
         st.draws.sort_by_key(|d| d.kind);
+        if all.len() > 2 * st.peak {
+            st.peak = all.len();
+            eprintln!("trees-broadleaf: {} instances, {} draws", all.len(), st.draws.len());
+        }
+        if dropped > 0 && !st.warned {
+            st.warned = true;
+            eprintln!("trees-broadleaf: WARNING {dropped} instances over the limit of {MAX_INSTANCES} are not drawn");
+        }
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }

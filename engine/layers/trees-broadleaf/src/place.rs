@@ -67,8 +67,23 @@ const UNDER: [(u8, u32, (f32, f32)); 4] =
 
 /// Crown cover inside an aspen grove (closed stands: 0.6 to 0.8, Shepperd et al. 2006), and
 /// the range of mean stem height over clones (m). Stems of a clone are about even aged.
-pub const ASPEN_COVER: f64 = 0.72;
+pub const ASPEN_COVER: f64 = 0.78;
 pub const ASPEN_H_M: (f32, f32) = (8.5, 16.5);
+
+/// Distance (m) within which every aspen stem is drawn. Beyond it a grove shows the share
+/// [`clone_keep`] of its stems, each wider (pass.rs). The camera is at most
+/// [`ANCHOR_REACH_M`] from the centre of a placement.
+pub const CLONE_THIN_M: f64 = 350.0;
+pub const ANCHOR_REACH_M: f64 = 460.0;
+
+pub fn clone_keep(distance_m: f64) -> f32 {
+    (CLONE_THIN_M / distance_m.max(CLONE_THIN_M)) as f32
+}
+
+/// Rank of a stem in [0, 1) from its appearance seed: stems under the kept share are drawn.
+pub fn clone_rank(seed: u32) -> f32 {
+    (seed >> 16) as f32 / 65536.0
+}
 
 /// One placed tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,8 +135,9 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
                 q24((lambda * cell_area_m2 / (1u32 << TREE_LOG2) as f64).min(1.0))
             };
             let aspen = mix[0].0 == QUAKING_ASPEN;
-            let open = c.name.contains("Riparian").then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]));
-            let cover = if clonal { cover } else if aspen { ASPEN_COVER } else { GROVE_COVER };
+            let riparian = c.name.contains("Riparian");
+            let open = riparian.then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]));
+            let cover = if riparian { GROVE_COVER } else if aspen { ASPEN_COVER } else { cover };
             let mut acc = 0;
             let cum = mix
                 .iter()
@@ -327,7 +343,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             let age = (traits >> 16 & 255) as f32 / 255.0;
                             let h = ASPEN_H_M.0 + (ASPEN_H_M.1 - ASPEN_H_M.0) * age;
                             // Suppressed stems persist under the canopy.
-                            span = Some(if look[0] >> 28 < 2 { (0.45 * h, 0.75 * h) } else { (0.86 * h, 1.08 * h) });
+                            span = Some(if look[0] >> 27 < 1 { (0.45 * h, 0.75 * h) } else { (0.86 * h, 1.08 * h) });
                         }
                         row.push((c.key, c.i, c.j, species, span, look));
                     }
@@ -341,7 +357,8 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
         .filter_map(|(key, ci, cj, species, young, look)| {
             let nrm = finest_to_normal(face as u8, ci as u64, cj as u64);
             let surf = WGS84.surface_from_normal(nrm);
-            if (surf - p0).length() > radius_m {
+            let away = (surf - p0).length();
+            if away > radius_m || species == QUAKING_ASPEN && clone_rank(look[3]) >= clone_keep(away - ANCHOR_REACH_M) {
                 return None;
             }
             let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);
