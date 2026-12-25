@@ -172,7 +172,7 @@ pub type RockFn = Arc<dyn Fn(f64, f64) -> bool + Send + Sync>;
 /// Returns the test for rock underfoot that the shore willows use: it reads the field of the
 /// placement in progress, never bakes one, so it may be called from rayon workers.
 pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> RockFn {
-    use stw_trees_conifer_stand::near::{CONIFERS, VARIANTS};
+    use stw_trees_conifer_stand::{near::CONIFERS, shoots::archetype_of};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
     // a crown of the pass itself: its library lies before the extra archetypes
@@ -206,8 +206,9 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         all.extend(trees.into_iter().map(|t| stw_trees_broadleaf::pass::ExtTree {
             base: stw_planet_shape::geodetic_to_ecef(t.lat.to_radians(), t.lon.to_radians(), t.h - 0.05 * t.height_m as f64),
             archetype: match t.kind {
-                Kind::Spruce => spruce * VARIANTS + t.seed % VARIANTS,
-                Kind::Fir => fir * VARIANTS + t.seed % VARIANTS,
+                // open-grown forms (1, 2) or a bush (3), never the bare stem of a closed stand (0)
+                Kind::Spruce => archetype_of(spruce, if t.height_m < 5.5 { 3 } else { 1 + t.seed % 2 }, t.height_m),
+                Kind::Fir => archetype_of(fir, if t.height_m < 5.5 { 3 } else { 1 + t.seed % 2 }, t.height_m),
                 Kind::Willow => willow.wrapping_add(t.seed % OWN_VARIANTS),
             },
             height_m: t.height_m,
