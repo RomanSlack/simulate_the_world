@@ -471,7 +471,7 @@ pub struct ViewParams {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct OpticsParams {
+pub(crate) struct OpticsParams {
     dims: [u32; 4],
     misc: [u32; 4],
     scale: [f32; 4],

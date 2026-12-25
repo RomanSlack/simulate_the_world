@@ -113,9 +113,14 @@ fn lit(c: [f64; 3], l: f64) -> [f64; 3] {
     scaled(c, l / KM_PHOTOPIC)
 }
 
+/// Relative luminance of linear Rec.709 (white 1).
+fn rel_y(c: [f64; 3]) -> f64 {
+    luminance(c) / KM_PHOTOPIC
+}
+
 /// Colour `c` with luminance `l`, in the units of `c`.
 fn scaled(c: [f64; 3], l: f64) -> [f64; 3] {
-    let y = luminance(c);
+    let y = rel_y(c);
     c.map(|v| v * l / y)
 }
 
@@ -191,7 +196,7 @@ fn rods_come_from_rgb() {
     for (c, got) in img.iter().zip(&s.linear) {
         let rod: f64 = (0..3).map(|k| SCOTOPIC_FROM_REC709[k] * c[k]).sum();
         for k in 0..3 {
-            let want = (mc * KM_PHOTOPIC * c[k] + rod_share(KM_PHOTOPIC * luminance(*c)) * mr * rod * tint[k]) / e.display.peak_cd_m2;
+            let want = (mc * KM_PHOTOPIC * c[k] + rod_share(luminance(*c)) * mr * rod * tint[k]) / e.display.peak_cd_m2;
             assert!((f64::from(got[k]) / want - 1.0).abs() < 4e-3, "{c:?}: {got:?} for {want}");
         }
     }
@@ -266,7 +271,7 @@ fn shader_histogram_is_the_meter_s() {
     let Some(s) = shoot(&o, &img, 16, 0.0, None, 0) else { return };
     let mut want = vec![0u32; HIST_BINS];
     // A luminance within rounding of a bin's edge may fall on either side.
-    img.iter().for_each(|c| want[hist_bin(KM_PHOTOPIC * luminance(*c))] += 1);
+    img.iter().for_each(|c| want[hist_bin(luminance(*c))] += 1);
     let moved: f32 = want.iter().zip(&s.hist).map(|(&a, &b)| (a as f32 - b).abs()).sum();
     assert!(moved <= 4.0, "{moved} pixels in other bins");
     let got: Vec<u32> = s.hist[..HIST_BINS].iter().map(|&v| v as u32).collect();
@@ -282,7 +287,7 @@ fn shader_histogram_is_the_meter_s() {
 fn falls(r: CameraResponse, c: [f64; 3], shadow_chroma: bool) -> Option<(f32, f64, f64)> {
     let img: Vec<_> = (0..=320).map(|i| lit(c, L * (f64::from(i) / 16.0 - 12.0).exp2())).collect();
     let s = shoot(&Observer::Camera(CameraObserver { shadow_chroma, ..camera(L, r) }), &img, img.len(), 0.0, None, 0)?;
-    let y = |p: &[f32; 4]| luminance([decode(p[0]), decode(p[1]), decode(p[2])]);
+    let y = |p: &[f32; 4]| rel_y([decode(p[0]), decode(p[1]), decode(p[2])]);
     let (mut dip, mut at, mut lum) = (0f32, 0.0, 0f64);
     for (i, w) in s.display.windows(2).enumerate() {
         let d = (0..3).map(|k| 255.0 * (w[0][k] - w[1][k])).fold(0f32, f32::max);
@@ -336,7 +341,7 @@ fn strong_colours_keep_their_hue() {
             let Some(s) = shoot(&Observer::Camera(camera(L, r)), &img, img.len(), 0.0, None, 0) else { return };
             for (i, p) in s.display.iter().enumerate() {
                 let d = [decode(p[0]), decode(p[1]), decode(p[2])];
-                let (got, same) = (lch(d), lch(scaled(c, luminance(d))));
+                let (got, same) = (lch(d), lch(scaled(c, rel_y(d))));
                 let (gap, ratio) = (hue_gap(got[2], same[2]), got[1] / same[1]);
                 assert!(gap < hue && ratio < chroma, "{r:?} {name} at {:+.1} stops: hue off {gap:.0} degrees, chroma {ratio:.2}", i as f64 / 2.0 - 1.0);
             }
@@ -432,6 +437,7 @@ fn shade_chroma(shade: [f64; 3], g: [f64; 3]) -> Option<f64> {
     let p = shoot(&o, &[scaled(shade, 0.25 * L / KM_PHOTOPIC)], 1, 0.0, None, 0)?.display[0];
     let c = lch([decode(p[0]), decode(p[1]), decode(p[2])]);
     eprintln!("gains {g:.3?}: shade {:?}, L* {:.0}, C* {:.1}, hue {:.0}", p.map(|v| (255.0 * v).round()), c[0], c[1], c[2]);
+    assert!((8.0..25.0).contains(&c[0]), "shade at L* {:.0} says nothing", c[0]);
     Some(c[1])
 }
 
@@ -523,7 +529,9 @@ fn disc_glare_follows_the_visible_light() {
         let veil = |l: f64, cover: f64| spread(&o, l, cover).map(|s| s.2[N / 2 - 8]);
         let Some(full) = veil(2500.0, 0.0) else { return };
         let (half, dim, hidden, dark) = (veil(2500.0, 0.5).unwrap(), veil(250.0, 0.0).unwrap(), veil(2500.0, 1.0).unwrap(), veil(0.9, 0.0).unwrap());
-        assert!((half / full - 0.5).abs() < 0.03 && (dim / full - 0.1).abs() < 0.005, "{half} {dim} of {full}");
+        // The eye's rod part is not linear in light, so only its order is fixed.
+        let exact = matches!(o, Observer::Camera(_));
+        assert!(if exact { (half / full - 0.5).abs() < 0.03 && (dim / full - 0.1).abs() < 0.005 } else { dim < half && half < full }, "{half} {dim} of {full}");
         assert!(full > 0.0 && hidden == 0.0 && dark == 0.0, "{hidden} {dark}");
     }
 }

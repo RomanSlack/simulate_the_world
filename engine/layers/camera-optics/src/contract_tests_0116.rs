@@ -47,7 +47,8 @@ fn camera_curve_is_the_fitted_one() {
     assert!(code(&dorf, 3) > 254.9 && code(&s, 3) < 246.0 && code(&s, 4) > 250.0);
 }
 
-/// Point 1: chroma by hue. The shader's gains are `CAMERA_CHROMA`'s, foliage 0.84, blue sky 1.13.
+/// Point 1: chroma by hue. The shader's gains are `CAMERA_CHROMA`'s: 0.84 at pure green (hue 120) and
+/// 1.13 at pure blue (240). Real foliage (about 95) and sky (about 215) get 0.92 and 1.04.
 #[test]
 fn camera_chroma_by_hue_is_the_fitted_one() {
     let k = CAMERA_CHROMA.map(f64::from);
@@ -55,8 +56,8 @@ fn camera_chroma_by_hue_is_the_fitted_one() {
         let h = deg.to_radians();
         k[0] + k[1] * h.cos() + k[2] * h.sin() + k[3] * (2.0 * h).cos() + k[4] * (2.0 * h).sin()
     };
-    eprintln!("green {:.2}, soil {:.2}, sky {:.2}", gain(105.0), gain(25.0), gain(215.0));
-    assert!((gain(105.0) - 0.84).abs() < 0.05 && (gain(215.0) - 1.13).abs() < 0.05);
+    eprintln!("foliage {:.2}, soil {:.2}, sky {:.2}", gain(95.0), gain(25.0), gain(215.0));
+    assert!((gain(120.0) - 0.84).abs() < 0.01 && (gain(240.0) - 1.13).abs() < 0.01);
     // through the shader: saturation of the encoded colour, before (no colour stage: grey-curve) and after
     for (name, c) in COLOURS {
         let c = scaled(c, 0.3 * L);

@@ -352,6 +352,7 @@ axes. This is a display heuristic, not a measured retinal PSF. Camera
 mode keeps its existing sensor and blur. The upper 430 rows of the
 1280 by 720 moonless JPEG peaked at 92 in 03, 149 in 04 and 129 in 05.
 The sky background also changed in 05. See proposed ADR 0063.
+<<<<<<< HEAD
 - 2026-12-12: camera-optics-0015 (agent-camera-optics-0015), "realistic but not like a photo": the camera's photo signature, measured and on by default, plus `--look photo`.
   - **What was on before.** Valley View profile (`--stand`): DoRF response, AWB, deep-shadow chroma, white per-channel shot and read noise (30,000 e- full well at ISO 100, 3 e- read), no lens blur, no vignetting, no CA, no glare. TAA on live, off in headless bench stills.
   - **Measured** (`tools/photo_pairs.py`: vv009, vv001, vv014 against live renders at their poses, `--warm 400`, render exposure matched on the sky band per ADR 0035 amendment 1; sky, ridge and mountain-region pixels only):
@@ -399,3 +400,9 @@ The sky background also changed in 05. See proposed ADR 0063.
   - **What:** gains = daylight^keep x neutral^(1 - keep), daylight = a level card at clear noon (0.892, 1, 1.092). 0 is the old behaviour, 1 a camera's daylight setting. Noon hardly changes.
   - **Where 0.7 comes from:** a blind critic of lane light wanted Blanche's shade "about half way" between no correction and the full one; 0.7 gives a blue gain of 1.17, the geometric half of 1.37. One view, one critic. It is not a camera measurement: the 92 raw files of 0016 are stored already balanced, without the true colour of the light.
   - Photo scores after this commit differ slightly from earlier ones at low sun; `--wb-keep 0` reproduces the old camera.
+=======
+
+### 2026-12-25 | Contract tests on the shader's own text (hold-camera)
+
+See "Contract tests" under Metrics. Found on the way, both waiting as ignored tests: the shadow chroma factor steps from 1 to 0.72 at L* 2, so a channel of a dark strong colour falls 1 to 2.6 codes while the scene gets brighter; `ExposureProgram::handheld()` ends at 16,000 cd/m^2, 0.84 stop short of fresh snow in full sun. Navy shade at Blanche (gains 0.765 and 1.369): grey rock two stops under the meter has C* 4.2 without white balance and 14.0 with it; the limit from the blind review is 9.1.
+>>>>>>> swarm/hold-camera

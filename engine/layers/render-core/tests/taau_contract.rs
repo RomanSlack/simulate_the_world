@@ -66,6 +66,8 @@ impl Cam {
 /// in pixels a frame to the right.
 struct Hit([f64; 4], f64, f64);
 
+type Scene<'a> = &'a dyn Fn(DVec3, DVec3) -> Hit;
+
 /// The pass with the app's weights, its history, and the camera it saw last.
 struct Rig {
     hist: Image,
@@ -239,7 +241,7 @@ fn history_of_a_hidden_pixel_is_dropped() {
 
 #[test]
 fn static_ground_and_sky_keep_their_history() {
-    let truth = |cam: Cam, scene: &dyn Fn(DVec3, DVec3) -> Hit| {
+    let truth = |cam: Cam, scene: Scene| {
         // the still picture this camera would settle on
         let mut r = Rig::new();
         let mut img = Vec::new();
@@ -251,7 +253,7 @@ fn static_ground_and_sky_keep_their_history() {
     let sky = |_: DVec3, d: DVec3| Hit(waves(DVec2::new(d.x, d.y) / -d.z * PPR), f64::INFINITY, 0.0);
     let ground = |p: DVec3, d: DVec3| Hit(waves(at(p, d, 8.0)), 8.0, 0.0);
     // walking 3.3 cm a frame past ground at 8 m (6 px) while turning; 1 km of flight for the sky
-    let scenes: [(&str, &dyn Fn(DVec3, DVec3) -> Hit, f64); 2] = [("ground", &ground, 0.033), ("sky", &sky, 900.0)];
+    let scenes: [(&str, Scene, f64); 2] = [("ground", &ground, 0.033), ("sky", &sky, 900.0)];
     for (name, scene, v) in scenes {
         let cam = |f: u64| Cam { pos: DVec3::X * v * f as f64, rot: DQuat::from_rotation_y(-0.0011 * f as f64) };
         let mut rig = Rig::new();
