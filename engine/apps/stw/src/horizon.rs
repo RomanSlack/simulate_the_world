@@ -69,13 +69,13 @@ const MAX_UPLOADS: usize = 48;
 /// one frame took 45 ms on the L40S and hitched turns, and a ray to the 80 km limit about
 /// 0.4 ms; now a 24 x 15 grid to NEAR_RAY_MAX_M, a full plan in 360 / 4 = 90 frames,
 /// replacing the previous one when complete), and the march's parameters as `lighting.sun`
-/// uses them (`SunParams` defaults: 4 levels below the page level, cell >= 1 footprint,
-/// range 4.4 page texels).
+/// uses them: 7 levels below the page level (terrain-a: with 4, ground 4 km away marched on
+/// 9 m cells and clefts cast no shadow), cell >= 1 footprint, range 4.4 page texels.
 const NEAR_GRID: (u32, u32) = (24, 15);
 const NEAR_RAYS_PER_FRAME: u32 = 4;
 /// Plan rays stop here: farther ground is covered by the horizon pages' own levels.
 const NEAR_RAY_MAX_M: f64 = 40_000.0;
-const NEAR_MAX_LEVELS: u8 = 4;
+const NEAR_MAX_LEVELS: u8 = 7;
 const NEAR_FOOTPRINT: f64 = 1.0;
 const NEAR_RANGE_TEXELS: f64 = 4.4;
 /// Level of the heights the CPU rays are cast against (150 m cells).
@@ -398,8 +398,12 @@ fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted:
         let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(q);
         let (kq, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(la, lo), 32);
         let pk = PageStore::key_at(k.level, kq.face, kq.i as u64, kq.j as u64);
-        if store.get(pk).is_some() {
-            hits.push((t, PageId { level: pk.level, face: pk.face, pi: pk.pi, pj: pk.pj }));
+        // the plan rays are farther apart than the finest pages are wide: take the ring too
+        for (di, dj) in (-1..=1).flat_map(|dj| (-1..=1).map(move |di| (di, dj))) {
+            let (Some(pi), Some(pj)) = (pk.pi.checked_add_signed(di), pk.pj.checked_add_signed(dj)) else { continue };
+            if store.get(PageKey { pi, pj, ..pk }).is_some() {
+                hits.push((t + page_m * (di * di + dj * dj) as f64, PageId { level: pk.level, face: pk.face, pi, pj }));
+            }
         }
     }
 }
