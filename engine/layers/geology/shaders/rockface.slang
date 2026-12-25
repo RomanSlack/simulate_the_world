@@ -137,7 +137,7 @@ RfPalette rf_palette(uint lith)
 // What one level needs of the pixel, and what the levels add up to.
 struct RfView
 {
-    float3 n, st, vt;            // surface normal; sun and eye along the surface
+    float3 n, st, vt, fall;      // surface normal; sun and eye along the surface; the fall line
     float sn, vn, fp;            // sun and eye against the normal; footprint (m)
     float3 warp8, warp2, warp05; // 8, 2 and 0.5 m displacement noises
     float n2, n05;
@@ -156,16 +156,18 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float S = L.size, fp = x.fp;
     float3 n = x.n;
     float w = qz_w(S, fp);
+    float mean_sh = min(0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S); // the steps' mean shadow
     if (w <= 0.0)
     {
         st_.tone *= 0.93;
+        st_.shade *= 1.0 - mean_sh;
         return;
     }
-    uint b = 12u - 2u * l;
+    uint b = l == 5u ? 13u : 12u - 2u * l;
     uint3 cw = uint3(b) + (l < 3u ? pal.stretch : uint3(0u));
-    if (l == 0u) cw.z += 1u;
+    if (l == 0u || l == 5u) cw.z = b + 4u; // tall columns: these joints run down the face
     // breaks run straight and turn at corners: the warp only bends them slightly
-    float3 warp = l == 0u ? x.warp8 * 520.0 + x.warp2 * 70.0
+    float3 warp = l == 0u || l == 5u ? x.warp8 * 620.0 + x.warp2 * 90.0
         : (l == 1u ? x.warp8 * 260.0 + x.warp2 * 60.0
         : (l == 2u ? x.warp2 * 45.0 + x.warp05 * 8.0 : x.warp05 * (l == 3u ? 8.0 : 2.0)));
     RfCell c = rf_cell(qj, warp, cw, l * 0x3c6ef372u, N, n);
@@ -178,16 +180,23 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     // slope the likelier, so neighbouring blocks share lit and shaded directions
     float3 fit = abs(mul(N, n)) + 0.25;
     float3 lot = fit * (0.35 + float3(frac(u.x * 5.7 + u.y), frac(u.y * 6.1 + u.x), frac(u.x * 2.9 + u.y * 8.3)));
-    float3 plane = lot.x > lot.y && lot.x > lot.z ? N[0] : (lot.y > lot.z ? N[1] : normalize(N[2] + 0.35 * N[0]));
-    plane = dot(plane, n) < 0.0 ? -plane : plane;
-    st_.nf = normalize(lerp(st_.nf, plane, w * L.face));
+    // smooth weights, not a choice: the normal changes with terrain's level of detail, and a
+    // block must not flip its lit side on approach
+    lot *= lot;
+    lot *= lot;
+    float3 side = clamp(5.0 * mul(N, n), -1.0, 1.0) * lot / (lot.x + lot.y + lot.z);
+    float3 plane = side.x * N[0] + side.y * N[1] + side.z * (0.944 * N[2] + 0.33 * N[0]);
+    st_.nf = normalize(lerp(st_.nf, normalize(plane + 0.15 * n), w * L.face));
     st_.tone *= 1.0 + w * L.tone * (2.0 * frac(u.x * 7.31 + u.y) - 1.0);
-    st_.iron += w * (l < 3u ? 0.30 : 0.16) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
+    st_.iron += w * (l == 5u ? 0.10 : (l < 2u ? 0.17 : (l == 2u ? 0.28 : 0.16))) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
     if (l == 1u || l == 2u) st_.varnish += w * 0.5 * smoothstep(0.72, 0.80, frac(u.x * 3.3 + u.y * 4.7));
     // the joint between this block and the next
     float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * st_.shatter;
+    // the great joints open where they run down the fall line, and stay shut across it
+    if (l == 0u || l == 5u)
+        open *= 0.15 + 0.85 * smoothstep(0.35, 0.8, 1.0 - abs(dot(c.dir, x.fall)));
     // it pinches and swells along its length
-    open *= saturate(0.62 + (l < 2u ? 1.5 * x.n2 + 1.1 * x.n05 : 2.2 * x.n05));
+    open *= saturate(0.62 + (l < 2u || l == 5u ? 1.5 * x.n2 + 1.1 * x.n05 : 2.2 * x.n05));
     float wc = L.open * open;
     float cov = saturate((0.5 * (wc + fp) - c.d) / fp) * min(1.0, wc / fp);
     float ao = open * exp(-c.d / (0.05 * S + 0.5 * fp)) * 0.30;
@@ -198,7 +207,6 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float run = dot(c.dir, x.st);
     float len = dh > 0.0 && run > 0.0 ? min(dh * run / max(x.sn, 0.05), 0.45 * S) : 0.0;
     float sh = saturate((len - c.d) / fp + 0.5) * saturate(len / fp);
-    float mean_sh = min(0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S);
     st_.shade *= 1.0 - lerp(mean_sh, sh, w);
     if (dh > 0.0)
     {
@@ -212,7 +220,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     if (l == 1u || l == 2u) st_.shatter *= lerp(1.0, 0.25 + 1.1 * smoothstep(0.35, 0.8, frac(u.x * 11.3 + u.y * 2.7)), w);
 }
 
-RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
+// stone: a loose or rooted block drawn as geometry, which has its own faces: no block larger
+// than itself is drawn on it.
+RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
 {
     RfPalette pal = rf_palette(lith);
     float fp = i.fp;
@@ -234,13 +244,16 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
     float vn = max(dot(eye, n), 0.2);
 
     RfView x;
+    float3 fall = i.up - n * dot(i.up, n);
+    x.fall = fall / max(length(fall), 0.05);
     x.n = n; x.st = st; x.vt = vt; x.sn = sn; x.vn = vn; x.fp = fp;
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = 1.0;
-    s.iron = 0.65 * n32.x + 0.50 * n8.x;
-    { RfLevel L = { 16.0, 2.2, 1.15, 0.10, 0.38, 0.12 }; rf_level(0u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; rf_level(1u, L, qj, N, pal, x, s); }
+    s.iron = 0.50 * n32.x + 0.32 * n8.x;
+    { RfLevel L = { 32.0, 4.0, 2.2, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 16.0, 2.2, 1.15, 0.10, 0.38, 0.12 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
     { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.34, 0.16 }; rf_level(2u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.0625, 0.006, 0.002, 0.20, 0.12, 0.12 }; rf_level(4u, L, qj, N, pal, x, s); }
@@ -275,14 +288,16 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
     varnish = near_patch * saturate(varnish * 1.6 * smoothstep(-0.22, 0.10, patch));
     col = lerp(col, pal.varnish, 0.86 * varnish);
     float soft = 0.05 + 0.10 * (1.0 - w05);
-    float crust = smoothstep(0.23 - soft, 0.23 + soft, patch * 0.9 + 0.20 * edge_wet);
+    // some faces are clean and some grown over
+    float grown = 0.25 - 330.0 * n8.y - 0.22 * n32.x;
+    float crust = smoothstep(grown - soft, grown + soft, patch * 0.9 + 0.20 * edge_wet);
     col = lerp(col, pal.crust, 0.80 * lerp(0.12, crust, near_patch * (0.4 + 0.6 * w05)));
     // pale green-grey foliose lichen on what is left
     float foliose = smoothstep(0.24, 0.34, -patch - 0.1 * n8.x) * w05;
     col = lerp(col, float3(0.270, 0.272, 0.215), 0.45 * foliose);
 
     RfOut o;
-    o.refl = col * tone / (pal.mean * 0.76);
+    o.refl = col * tone / (pal.mean * 0.70);
     o.n = normalize(nf + tilt);
     o.sun = shade;
     return o;

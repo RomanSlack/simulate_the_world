@@ -195,7 +195,7 @@ QzOut weathered_quartzite(QzIn i)
 
 // The quartzite material at camera-relative position p (normal n, footprint fp): writes
 // geology.rock_albedo and geology.rock_normal.
-void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith)
+void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone)
 {
     QzIn i;
     float3 u = F.cam_sub.xyz + p * 256.0;
@@ -234,7 +234,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith)
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith);
+        RfOut r = rock_face(i, qj, N, lith, stone);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;
@@ -653,10 +653,12 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // 45 deg is bedrock, whatever the 2.4 m mask says of its map cell.
         float3 nu = n / max(length(n), 1e-6);
         float wall = smoothstep(0.80, 0.56, dot(nu, up));
+        float far = max(c.f, wall);
+        own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {
             float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
-            own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), max(c.f, wall), saturate(l - 1.0));
+            own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), far, saturate(l - 1.0));
         }
         else if (c.mask != NO_SLOT && l < 4.0)
         {
@@ -667,7 +669,13 @@ void rock_main(uint3 id : SV_DispatchThreadID)
             if (l > 1.0) own = mask_cover(c.mask, pos, l, own);
             own = max(own, wall * saturate(l - 1.0));
         }
-        m = lerp(own, c.f, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
+        m = lerp(own, far, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
+    }
+    // a stone of geology.talus (terrain.normal alpha 2/3): rock, whatever it lies on
+    if (tn.w > 0.5 && tn.w < 0.9 && (c.lith & 15u) > 1u)
+    {
+        m = 1.0;
+        c.f = max(c.f, 0.3);
     }
     // w: 1 field without measured cover, (1 + round(253 cover)) / 255 measured (decision 7)
     float cv = cover_sample(lok, key.x, key.yz);
@@ -712,5 +720,5 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     else
         n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
-    rock_material(px, p, n, fp, lith);
+    rock_material(px, p, n, fp, lith, tn.w > 0.5 && tn.w < 0.9);
 }

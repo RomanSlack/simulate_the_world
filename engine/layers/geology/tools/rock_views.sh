@@ -24,6 +24,8 @@ for v in $VIEWS; do
     stand) one stand --stand 40.6563,-111.7722,60,8 --eye 1.7 --fov 55 --utc 2012-06-25T21:30 $FULL "$@" & ;;
     down) one down --stand 40.6563,-111.7722,60,-30 --eye 1.7 --fov 55 --utc 2012-06-25T21:30 $FULL "$@" & ;;
     granite) one granite --stand 40.5700,-111.7560,110,-5 --eye 200 --fov 45 --utc 2012-06-26T00:30 $FULL "$@" & ;;
+    # one low-sun face through several lenses: the same rock either side of the level fades
+    low*) one $v --stand 40.684627,-111.797970,147.5,14.5 --eye 5 --fov ${v#low} --utc 2008-06-12T01:50 --trees --forest --rock --shrubs --materials analytic "$@" & ;;
     owner) one owner --stand 40.701214,-111.858794,156,2 --utc 2012-06-25T21:00 --clouds $FULL "$@" & ;;
   esac
 done
