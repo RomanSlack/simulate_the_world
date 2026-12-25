@@ -140,6 +140,9 @@ fn hue_gap(a: f64, b: f64) -> f64 {
     ((a - b + 540.0).rem_euclid(360.0) - 180.0).abs()
 }
 
+#[path = "contract_tests_0116.rs"]
+mod viewing;
+
 // ---- ADR 0013 ----
 
 /// Point 1: `pre_exposure = 0.0625 x 683 / L_adapt`, for both observers.

@@ -32,6 +32,8 @@
 - `boulders-03-cecret-rubble.jpg`: live engine, foot of the cliff above Cecret Lake, same time, blocks off and on. The rounded boulders here were replaced by angular ones later that night.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `camera-01-home-lowsun.jpg`: live engine, home view and low sun, before (current swarm picture) and after (viewing camera, camera-optics-0016, ADR 0116 Proposed). The two builds differ slightly in scene content.
+- `camera-02-cloud-shade.jpg`: live engine, valley trees in cloud shade, before and after the viewing camera. Shaded flat from median code 34 to 48; the groves stay dark (24 to between 31 and 35).
 - `view-lake-01-basin.jpg`: Lake Blanche basin before (swarm base at 22:30) and after (alpine ground on the scoured valley floor, jointed slabs, June snow only high up). Live engine, RTX 4090.
 - `view-lake-03-willows.jpg`: Drummond willow at the water instead of coyote willow. Live engine, RTX 4090.
 - `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
@@ -68,6 +70,8 @@
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
 - `orbit-02-uintas.jpg`: the Uinta Mountains from 1,000, 300 and 60 km, before and after. The eastern half had 3 km heights and 6 km colour. Live engine, RTX 4090, clouds off.
 - `orbit-03-disc-and-land.jpg`: the clear Earth from 9,988 km (daylight exposure, open-water colour, sun glint) and Utah from 574 km, before and after. Live engine, RTX 4090, clouds off.
+- `camera-04-photos.jpg`: 100% crops at vv001, vv009 and vv014: photo, old camera, new camera (`--photo-camera`), live engine, one build (05907c91). Blind reviews went to the old camera on all three.
+- `camera-05-shade.jpg`: 100% crops of cloud shade, ground, low sun and snow: old camera left, new right, live engine. The new one won valley-trees, owner-lowsun and snow, and lost owner-ground.
 - `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
 - `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
 - `conifer-b-02-sub-pixel-crowns.jpg`: live engine, L40S. Owner telephoto (top) and vv001 (bottom): crowns under a pixel count by the share they cover, gather in 120 m draws and use measured needles. Left top is the same shading with crowns from 0.7 px. The black marks on the far ridge are a fault of the merged swarm branch, there without the forest too.
@@ -76,3 +80,5 @@
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
+- `camera-06-white-balance.jpg`: live engine, white balance alone, old left, new right (`--wb-keep 0.7`): 100% crops of Blanche, low sun at home and vv014, the other seven review views small.
+- `camera-07-wb-dusk-dawn.jpg`: live engine, the same change at sunset, dusk, dawn and late dusk.
