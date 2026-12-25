@@ -14,7 +14,7 @@
 
 use rayon::prelude::*;
 use std::f64::consts::PI;
-use stw_atmosphere::lut_pass::{MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, sky_radiance};
 use stw_atmosphere::{AtmosphereParams, sh9, sun_by_height};
 use stw_camera_optics::exposure::{ExposureProgram, HIST_BINS, METER_K, hist_bin, metered_luminance};
@@ -105,7 +105,7 @@ impl Day {
         let [tw, th] = TRANSMITTANCE_SIZE.map(|x| x as usize);
         let [mw, mh] = MULTISCATTER_SIZE.map(|x| x as usize);
         let t = build_transmittance_lut(&p, tw, th, TRANSMITTANCE_STEPS as usize);
-        let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw, mh, 8, MULTISCATTER_STEPS as usize);
+        let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw, mh, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
         let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
         Self { p, m, luts, toa: at(0.0).sun_irradiance_toa, albedo, track, noon_utc }
     }
