@@ -274,8 +274,8 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     {
         // the block's own share of what those levels give the skin
         float own = (past - 3.5) / 3.5;
-        s.iron += 0.22 * own;
-        s.tone *= 0.90 * (1.0 + 0.07 * (frac(past * 0.618) * 2.0 - 1.0)) * (past < 0.5 ? 1.10 : 1.0);
+        s.iron += 0.10 + 0.22 * own;
+        s.tone *= 0.80 * (1.0 + 0.07 * (frac(past * 0.618) * 2.0 - 1.0)) * (past < 0.5 ? 1.10 : 1.0);
     }
     { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.38, 0.11 }; if (bed) { L.step = 0.04; L.open = 0.012; L.tilt = 0.06; L.face = 0.08; } rf_level(2u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }

@@ -118,16 +118,18 @@ impl Cell {
         self.side.iter().all(|s| p.dot(s[0].n) >= s[0].d && p.dot(s[1].n) < s[1].d)
     }
 
-    /// One size down. The joints inside lean a little and the counts vary, so blocks differ;
+    /// One size down. The joints of a set inside share a skew, so they do not meet the others at
+    /// right angles, and lean a little each; the counts vary, so blocks differ;
     /// beds are split first, then the dip joints within a bed, then the strike joints.
     fn split(&self, size: [f64; 3], lean: f64, gap: f64, salt: u32) -> Vec<Cell> {
+        let skew = [0u32, 1, 2].map(|a| rnd(self.h[0], self.h[2], salt ^ 0x20 ^ a).map(|u| 0.80 * (u - 0.5)));
         let mut out = vec![*self];
         for (step, a) in [2usize, 0, 1].into_iter().enumerate() {
             let mut next = Vec::new();
             for c in &out {
                 let len = c.hi[a] - c.lo[a];
                 let r = rnd(c.h[0], c.h[1], salt ^ step as u32);
-                let m = ((len / size[a] * (0.75 + 0.5 * r[0])).round() as u32).clamp(1, 5);
+                let m = ((len / size[a] * (0.55 + 0.8 * r[0])).round() as u32).clamp(1, 5);
                 let mid = c.mid();
                 let mut last = c.side[a][0];
                 let mut from = c.lo[a];
@@ -141,8 +143,8 @@ impl Cell {
                         let at = c.lo[a] + len * (k as f64 + 0.44 * (u[0] - 0.5)) / m as f64;
                         let mut n = DVec3::ZERO;
                         n[a] = 1.0;
-                        n[(a + 1) % 3] = lean * 2.0 * (u[1] - 0.5);
-                        n[(a + 2) % 3] = lean * 2.0 * (u[2] - 0.5);
+                        n[(a + 1) % 3] = skew[a][0] + lean * 2.0 * (u[1] - 0.5);
+                        n[(a + 2) % 3] = skew[a][1] + lean * 2.0 * (u[2] - 0.5);
                         let n = n.normalize();
                         let mut on = mid;
                         on[a] = at;
@@ -354,7 +356,7 @@ impl Outcrops {
             if here.s.abs() > 1.6 * half || e.x < -pad || e.y < -pad || e.x > n + pad || e.y > n + pad {
                 return;
             }
-            for c in root.split(MID, 0.13, 0.20, 0x100) {
+            for c in root.split(MID, 0.09, 0.20, 0x100) {
                 let m = c.mid();
                 let ext = 0.5 * (c.hi - c.lo).length();
                 if p.at(m).s.abs() > 1.5 * ext + LIFT_MAX {
@@ -426,7 +428,7 @@ impl Outcrops {
                 outer.push((m, q));
             }
         }
-        let broken = detail < 2 && a[2] < 0.10 + 0.45 * busy;
+        let broken = detail < 2 && a[2] < 0.03 + 0.24 * busy;
         let base = foot.dot(n);
         let mut one = |c: &Cell, drop: f64, small: bool| {
             let origin = (c.mid() * 512.0).round() / 512.0;
@@ -460,7 +462,7 @@ impl Outcrops {
         if !broken {
             return one(c, 0.0, false);
         }
-        for s in c.split(SMALL, 0.16, 0.035, 0x200) {
+        for s in c.split(SMALL, 0.10, 0.035, 0x200) {
             let u = rnd(s.h[0], s.h[1], 0x75);
             let drop = 0.22 * u[0] * u[0] + if u[1] < 0.14 { 0.35 + 0.5 * u[2] } else { 0.0 };
             one(&s, drop, true);
@@ -474,7 +476,7 @@ impl Outcrops {
             let side = Vec3::new(u[0] as f32 - 0.5, u[1] as f32 - 0.5, u[2] as f32 - 0.5).normalize_or(n);
             let side = (side - n * side.dot(n)).normalize_or(n);
             let w = (side + n * (0.35 + 1.1 * v[0] as f32)).normalize();
-            let deep = if v[2] < 0.16 { 0.55 } else { 0.05 + 0.28 * (v[1] * v[1]) as f32 };
+            let deep = if v[2] < 0.25 { 0.35 + 0.35 * v[1] as f32 } else { 0.06 + 0.30 * (v[1] * v[1]) as f32 };
             let d = s.support(w) - size * deep;
             // never down to the ground
             if d > ground * w.dot(n) + 0.05 {
@@ -664,8 +666,8 @@ mod tests {
     fn cells_fill_space_once() {
         let mut cells = Vec::new();
         roots(DVec3::splat(-14.0), DVec3::splat(14.0), &mut |r| {
-            for c in r.split(MID, 0.13, 0.20, 0x100) {
-                cells.extend(c.split(SMALL, 0.16, 0.035, 0x200));
+            for c in r.split(MID, 0.09, 0.20, 0x100) {
+                cells.extend(c.split(SMALL, 0.10, 0.035, 0x200));
             }
         });
         let mut wrong = 0;
