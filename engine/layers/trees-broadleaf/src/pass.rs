@@ -24,7 +24,7 @@ use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
-use crate::crown::{Leaf, TWIG, VARIANTS, library};
+use crate::crown::{Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
 use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
@@ -548,19 +548,17 @@ impl TreesBroadleaf {
         for c in library() {
             let a = &c.arch;
             let range = (leaves.len() as u32, c.leaves.len() as u32);
-            // The shoots alone, in the same random order, so a leafless crown pulls only them.
-            let bare = c.leaves.iter().filter(|l| (l.0[2] >> 8) & 255 >= TWIG).copied();
             let first = range.0 + range.1;
             leaf_archs.push(LeafArchU {
                 origin: c.origin.extend(c.extent).to_array(),
                 crown_c: a.crown_c.extend(a.height_m).to_array(),
                 crown_r: a.crown_r.extend(a.species as f32).to_array(),
                 range: [range.0, range.1, c.shoot_m.to_bits(), a.k_ext.to_bits()],
-                twigs: [first, bare.clone().count() as u32, 0, 0],
+                twigs: [first, c.bare.len() as u32, 0, 0],
             });
             leaf_ranges.push(range);
             leaves.extend_from_slice(&c.leaves);
-            leaves.extend(bare);
+            leaves.extend_from_slice(&c.bare);
             twig_counts.push(leaves.len() as u32 - first);
             lib.push(c.arch);
         }

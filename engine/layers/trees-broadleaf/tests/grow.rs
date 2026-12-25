@@ -58,3 +58,16 @@ fn single_leaders_have_a_bare_stem() {
         assert!(sp.scaffolds.1 > 0 || share < 0.02, "{} v{} (h {}): {:.0}% of the leaves on the stem", sp.name, a.variant, a.height_m, 100.0 * share);
     }
 }
+
+#[test]
+fn bare_crowns_keep_whole_shoots_together() {
+    use stw_trees_broadleaf::crown::TWIG;
+    for c in library() {
+        let size = |l: &stw_trees_broadleaf::crown::Leaf| (l.0[2] >> 8) & 255;
+        assert_eq!(c.bare.len(), c.leaves.iter().filter(|l| size(l) >= TWIG).count());
+        // Within a shoot each piece is one class thinner than the last; the tip ends it.
+        for w in c.bare.windows(2) {
+            assert!(size(&w[0]) == TWIG + 3 || size(&w[1]) == size(&w[0]) + 1);
+        }
+    }
+}

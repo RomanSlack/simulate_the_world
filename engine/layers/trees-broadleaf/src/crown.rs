@@ -42,6 +42,9 @@ pub struct Leaf(pub [u32; 4]);
 pub struct Crown {
     pub arch: Archetype,
     pub leaves: Vec<Leaf>,
+    /// The twig pieces alone, shoot by shoot in random order: a prefix is a fair sample of
+    /// whole shoots, so a thinned leafless crown has no loose pieces.
+    pub bare: Vec<Leaf>,
     /// Box of the packed leaf positions: corner and edge (m).
     pub origin: Vec3,
     pub extent: f32,
@@ -521,9 +524,22 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             }
         }
     }
+    // The shoot each record belongs to; a shoot ends with its thinnest piece.
+    let mut shoots = 0;
+    let mut from: Vec<(usize, usize)> = raw
+        .iter()
+        .enumerate()
+        .map(|(o, l)| {
+            let s = shoots;
+            shoots += (l.3 == -4.0) as usize;
+            (s, o)
+        })
+        .collect();
     // Random order: any prefix is a fair sample of the crown.
     for i in (1..raw.len()).rev() {
-        raw.swap(i, rng.u32() as usize % (i + 1));
+        let j = rng.u32() as usize % (i + 1);
+        raw.swap(i, j);
+        from.swap(i, j);
     }
 
     let lo = raw.iter().fold(Vec3::MAX, |a, l| a.min(l.0)) - 0.01;
@@ -549,6 +565,17 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         })
         .collect();
 
+    // Shoots in the random order of their last pieces, each from the wood to the tip.
+    let mut place = vec![0; shoots + 1];
+    for (i, l) in raw.iter().enumerate() {
+        if l.3 == -4.0 {
+            place[from[i].0] = i;
+        }
+    }
+    let mut twigs: Vec<usize> = (0..raw.len()).filter(|&i| raw[i].3 < 0.0).collect();
+    twigs.sort_by_key(|&i| (place[from[i].0], from[i].1));
+    let bare = twigs.iter().map(|&i| leaves[i]).collect();
+
     let volume = 4.0 / 3.0 * std::f32::consts::PI * rxy * rxy * rz;
     let blades = raw.iter().filter(|l| l.3 > 0.0).count();
     let leaf_area = blades as f32 * one;
@@ -570,6 +597,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             bound_r,
         },
         leaves,
+        bare,
         origin: lo,
         extent,
         shoot_m: 1.03 * piece,
