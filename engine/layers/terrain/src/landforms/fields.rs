@@ -296,16 +296,19 @@ fn ground(mapped: Ground, rock: f32, slope: f32, by_river: bool) -> Ground {
     }
 }
 
-/// Cells within 300 m of a river (over 3 km2) and less than 4 m above or below it.
+/// Floodplain: less than 4 m above or below a stream over 3 km2 and near it. The width grows with
+/// the root of the area, 50 m to either side at 3 km2 and 300 m from 100 km2 on (estimate).
 fn riverside(h: &[f32], area: &[f32], n: usize, len: [f32; 2]) -> Vec<bool> {
     let mut out = vec![false; n * n];
-    let (ri, rj) = ((300.0 / len[0]) as i64, (300.0 / len[1]) as i64);
-    for c in (0..n * n).filter(|&c| area[c] * len[0] * len[1] > 3e6) {
+    let m2 = len[0] * len[1];
+    for c in (0..n * n).filter(|&c| area[c] * m2 > 3e6) {
+        let r = 300.0 * (area[c] * m2 / 1e8).min(1.0).sqrt();
+        let (ri, rj) = ((r / len[0]) as i64, (r / len[1]) as i64);
         let (x, y) = ((c % n) as i64, (c / n) as i64);
         for b in (y - rj).max(0)..=(y + rj).min(n as i64 - 1) {
             for a in (x - ri).max(0)..=(x + ri).min(n as i64 - 1) {
                 let (d, k) = (((a - x) as f32 * len[0]).hypot((b - y) as f32 * len[1]), b as usize * n + a as usize);
-                out[k] |= d < 300.0 && (h[k] - h[c]).abs() < 4.0;
+                out[k] |= d < r && (h[k] - h[c]).abs() < 4.0;
             }
         }
     }
