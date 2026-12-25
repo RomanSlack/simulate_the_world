@@ -264,9 +264,6 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
     }
 }
 
-/// Lake raster for the world month: `m{MM}` if built, else the nearest built month
-/// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
-/// nothing is built (`water-build`).
 /// The built lake raster nearest to a world month.
 fn nearest_month(built: impl Iterator<Item = u32>, month: u32) -> Option<u32> {
     built.min_by_key(|&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) })
@@ -278,6 +275,9 @@ pub fn lake_raster(month: u32) -> Option<u32> {
     nearest_month((1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()), month)
 }
 
+/// Lake raster for the world month: `m{MM}` if built, else the nearest built month
+/// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
+/// nothing is built (`water-build`).
 fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
     let root = stw_water_lakes::default_dir();
     let Some(m) = lake_raster(month) else {
@@ -1654,6 +1654,8 @@ impl Engine {
         self.grass_time_s = old.grass_time_s;
         self.wind_epoch = old.wind_epoch;
         self.wind_before = old.wind_before;
+        // else the sky lights nothing until the first readback, one to three black-shadowed frames
+        self.sky_sh = old.sky_sh;
         self.debug_levels = old.debug_levels;
         self.ref_spp = old.ref_spp;
         self.overlay_on.set(old.overlay_on.get());

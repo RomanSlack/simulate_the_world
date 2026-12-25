@@ -1022,7 +1022,7 @@ impl Run {
             // The finest dataset time key is hourly. Avoid filesystem probes
             // for every simulated minute when accelerating through a day.
             if (u.0, u.1, u.2, u.3) != (last.0, last.1, last.2, last.3)
-                && self.season_pending.is_none()
+                && (jump || self.season_pending.is_none()) // keys: wait for the last one
             {
                 let key = season_key(&self.args, u);
                 if key != self.season && self.season_failed.as_ref() != Some(&key) {
