@@ -11,15 +11,22 @@
 #include "grass.slang"
 
 [[vk::binding(100, 0)]] RWStructuredBuffer<float4> probe;
-[[vk::binding(101, 0)]] StructuredBuffer<uint> opt; // [0] 1: blades are indexed strips; [1] bucket; [2] clumps; [3] layer height (mm)
+[[vk::binding(101, 0)]] StructuredBuffer<uint> opt; // [0] vertex layout; [1] bucket; [2] clumps; [3] layer height (mm)
 
-// The far or near end of a segment on one side of the blade.
+// The far or near end of a segment on one side of the blade. Layouts of grass.draw's vertices:
+// opt[0] 0 six per segment, 1 indexed strips, 2 the same in groups of blades (clump_order).
 BladeOut corner(uint bucket, uint blade, uint seg, uint level, uint side, uint inst)
 {
-    uint segs = BUCKET_SEGS[bucket];
+    uint segs = BUCKET_SEGS[bucket], at = inst;
+    if (opt[0] == 2u)
+    {
+        uint group = bucket == 3u ? 6u : 8u;
+        at = inst * 16u + blade / group;
+        blade = blade % group;
+    }
     uint vid = opt[0] != 0u ? blade * 2u * (segs + 1u) + 2u * (seg + level) + side
                             : (blade * segs + seg) * 6u + (level == 0u ? side : side == 0u ? 2u : 5u);
-    return blade_vertex(bucket, vid, inst);
+    return blade_vertex(bucket, vid, at);
 }
 
 // Width (m) the element covers here, thin-line opacity and seed heads included.

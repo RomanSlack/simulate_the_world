@@ -45,7 +45,8 @@ int main() {
     auto tufts = list<uint32_t>(384 * 384);
     Tex tex[8];
     for (auto& t : tex) t.read();
-    std::vector<uint32_t> args(64), emergent(384 * 384);
+    std::vector<uint32_t> args(64), emergent(384 * 384), order(4 * cap);
+    for (size_t k = 0; k < order.size(); k++) order[k] = opts[0] == 2 ? k % cap / 16 | (k % 16) << 18 : k % cap;
     std::vector<Clump_0> placed(4 * cap);
     std::vector<Vector<float, 4>> probe(outs + 1);
     GlobalParams_0 g = {};
@@ -60,6 +61,7 @@ int main() {
     g.ARGS = {args.data(), args.size()};
     g.EMERGENT = {emergent.data(), emergent.size()};
     g.CLUMPS = {placed.data(), placed.size()};
+    g.ORDER = {order.data(), order.size()};
     g.PROBE = {probe.data(), probe.size()};
     ComputeVaryingInput v = {};
     v.endGroupID = {gx, gy, gz};
