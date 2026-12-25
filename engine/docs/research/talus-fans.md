@@ -4,11 +4,11 @@
 
 ## What the engine should change
 
-1. **Cover the top of the fan.** Real fans are over 90 % stones from wall to toe. The rockfall walks leave the top third empty
-   (0 % in a one-line model of `talus.rs` on the real profile). Count stones that pass, not only stones that stop.
-2. **Make the top finer.** Lidar: median b axis 0.13 m or less in the top 40 %, 0.2 to 0.3 m in the middle, 0.3 to 0.4 m at the foot.
-   Blocks over 1 m: under 1 % of the top, about 7 % of the foot. The engine's apron table alone already has 8 %.
-3. **Let blocks stop earlier.** Growth is gradual from 40 % of the way down. In the model blocks appear only in the last fifth.
+1. **Cover the whole fan.** Real fans are over 90 % stones from wall to toe. The engine puts stone on 8 % of the top, 12 % of the middle and
+   13 % of the foot (measured, last section). The cap on mapped soil and the reach of the walks both have to change.
+2. **Cut the coarse tail.** Lidar: median b axis 0.13 m or less in the top 40 %, 0.2 to 0.3 m in the middle, 0.3 to 0.4 m at the foot, 90th
+   percentile 0.3, 0.6 and 0.85 m. The engine's medians are close except at the foot (0.50 m); its 90th percentiles are 0.6, 2.1 and 2.2 m.
+3. **Keep the sorting.** Blocks already start halfway down, as in the lidar.
 4. **Speckle must rise downslope:** dark share 0 % at the top, 2 to 4 % in the middle, 6 % at the foot (sunlit fan, 1 km away).
 5. **Freshness follows the chute:** 14 to 30 % rust-coloured fresh stone in the active strip, 1 to 3 % about 10 m beside it.
    `settle` gives every block the same random age.
@@ -77,22 +77,32 @@ That cone is **not** sorted: its largest blocks lie in the middle. Fall sorting 
 - J. T. Gray, PhD thesis, McGill, 1971: [scan](https://www.collectionscanada.ca/obj/thesescanada/vol2/QMM/TC-QMM-67745.pdf). Read as scanned text.
 - J. Verdian and others 2021, [ESurf 9, 1073](https://doi.org/10.5194/esurf-9-1073-2021).
 
-## Against the engine (`origin/swarm/boulders` 93651781, `layers/terrain-micro/src/talus.rs`)
+## Against the engine: measured with `talus-survey` and the unchanged code
 
-I put the slope row above and a 100 m wall into a one-line copy of the walk (no sideways spread, mapped rock share 1). Not the engine itself.
+Swarm tip 521029e0 (`layers/terrain-micro/src/talus.rs` md5 59057180), terrain pages v4, rock field v21q, processor only, pod 8.
+`talus-survey` over 320 m around E 441760 N 4494800: mean cover small 0.059, blocks 0.014. It reports cover, not sizes, so a small probe
+(not committed) asked the same library for its real blocks at 10,084 points on the 35 lidar fall lines and took the top one seen from above.
+Engine ground against the lidar there: within 0.6 m for 90 % of the points, after the constant 16.45 m between the two height systems.
 
-| Tenth | 1 to 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
-|---|---|---|---|---|---|---|---|---|
-| Stones cover, % (real: over 90) | 0 | 73 | 81 | 86 | 88 | 87 | 91 | 95 |
-| Median b axis, m | none | 0.18 | 0.21 | 0.23 | 0.25 | 0.24 | 0.41 | 0.72 |
-| Over 1 m, % of the ground | 0 | 5 | 6 | 7 | 7 | 7 | 21 | 38 |
+| | Top 40 % | Middle (tenths 5 to 7) | Foot (tenths 8 to 10) |
+|---|---|---|---|
+| Ground under stone, engine | **8 %** | **12 %** | **13 %** |
+| Same, real (Yukon cones; not measurable in this lidar) | over 90 % | over 90 % | over 90 % |
+| Median b axis, engine / lidar, m | 0.14 / 0.13 | 0.20 / 0.21 to 0.26 | 0.50 / 0.31 to 0.37 |
+| 90th percentile, engine / lidar, m | 0.56 / 0.22 to 0.30 | 2.1 / 0.48 to 0.60 | 2.2 / 0.72 to 0.85 |
+| Ground under blocks over 1 m, engine / lidar | 0.3 / 0 % | 2.3 / 0 to 1 % | 3.6 / 4 to 7 % |
+| Blocks over 1 m among the stones placed, engine | 4 % | 20 % | 28 % |
 
-- Line 278: small stones need a slope under 26 to 38 degrees to stop and carry 3 m of energy (line 291), so they cross the 35 degree top.
-- With `S = 1 - exp(-3.2 (stop + 0.2 pass))` the same model covers all ten tenths (small cover 0.93 to 1.00; 0.58 to 0.88 under a 30 m wall).
-- Blocks with `mu = 0.44 + 0.30 u` and a cap of 3 m start at tenth 5, as in the lidar.
-- `TOE` (line 163) gives 38 % over 1 m at the foot against 7 % at the Sundial. At 0.4 of the block cover the model still gives 21 %.
-  Cecret and the igneous Yukon cones are coarser, so scale it per wall instead of cutting it everywhere.
-- `APRON` (line 162) classes 5 and 6 (0.6 to 2.3 m) put 8 % over 1 m on the top. Multiply them by the block cover.
+- **My first finding was wrong.** A one-line model said the top third is empty and the rest is 73 to 95 % covered. In the engine the
+  whole fan is nearly bare, and the first tenth has the most stone (19 %); tenths 3 and 4 have the least (3 %).
+- **Cause 1, line 328:** the mapped rock share is about 0 on the fan, so small cover is capped at 0.10 and blocks at 0.30 (first found by `cause-talus`).
+- **Cause 2, the walk:** divide that cap out and small cover is still only 0.19, 0.27 and 0.15 on average (top, middle, foot), blocks 0.01,
+  0.12 and 0.37. No stone of either kind reaches 31 to 43 % of the points. Lifting the cap alone will not make a bare stone fan.
+  This is arithmetic on the survey's values, not a second run.
+- Sorting works: the medians follow the lidar at the top and in the middle. The upper tail is too coarse by a factor of 2 to 4, and the
+  low share over 1 m comes from the missing cover: filled with the same mix, the foot would have far more than the measured 4 to 7 %.
+- Counting stones that pass (`stop + 0.2 pass`), and `mu = 0.44 + 0.30 u` with a 3 m cap for blocks, helped in the model only.
+  The model was wrong about the engine, so treat both as ideas to test, not as fixes.
 - `scout-landform` lets debris rest at 35 degrees. Right for the top half; the foot should ease to about 20 degrees.
 
 ## Not found, not done
