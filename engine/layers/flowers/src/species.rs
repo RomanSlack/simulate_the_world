@@ -1,7 +1,7 @@
 //! The species table: sizes, habitat, bloom season, colour. Sources: README "Species" and
 //! "Colour". Salvaged from flowers-0002 (`wip/grass/0004-herb-patchiness`) and extended.
 
-use crate::forms::{balsamroot_lupine, geranium_columbine, penstemon_paintbrush};
+use crate::forms::{balsamroot_lupine, ferns, geranium_columbine, penstemon_paintbrush};
 
 /// How a plant is built (`mesh.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,11 +107,11 @@ macro_rules! sp {
 pub const SPECIES: &[Species] = &[
     balsamroot_lupine::BASA3,
     sp!("WYAM", "mule's ears", Composite, stem 0.50, 5, leaf 9, 0.34, 0.105, head 0.095, 15,
-        drift 1.4, 0.22, elev [1500., 1750., 2800., 3000.], hab [0.4, 0.5, 0.9, 0.5, 0.0, 0.0], bloom [136., 148., 172., 188.],
+        drift 1.4, 0.22, elev [1500., 1750., 2450., 2700.], hab [0.4, 0.5, 0.9, 0.5, 0.0, 0.0], bloom [136., 148., 172., 188.],
         rgbt [GREEN, [0.74, 0.43, 0.010, 0.55], [0.46, 0.24, 0.012, 0.1], STEM_G, STEM_G]),
     balsamroot_lupine::LUAR3,
     sp!("CAMI12", "scarlet paintbrush", Paintbrush, stem 0.42, 5, leaf 16, 0.050, 0.008, head 0.075, 26,
-        drift 2.2, 0.26, elev [1700., 2100., 3200., 3400.], hab [0.35, 0.2, 1.0, 0.7, 0.2, 0.5], bloom [148., 162., 192., 214.],
+        drift 2.2, 0.26, elev [1700., 2100., 3200., 3400.], hab [0.0, 0.1, 0.35, 0.7, 0.2, 0.1], bloom [148., 162., 192., 214.],
         rgbt [GREEN, [0.560, 0.035, 0.018, 0.45], [0.42, 0.40, 0.08, 0.3], [0.10, 0.09, 0.045, 0.1], [0.62, 0.12, 0.030, 0.45]]),
     sp!("CANU3", "sego lily", Sego, stem 0.30, 1, leaf 3, 0.16, 0.0035, head 0.060, 3,
         drift 2.2, 0.20, elev [1290., 1350., 2300., 2600.], hab [1.0, 0.45, 0.2, 0.0, 0.0, 0.0], bloom [138., 150., 182., 196.],
@@ -121,7 +121,7 @@ pub const SPECIES: &[Species] = &[
     geranium_columbine::AQCO,
     geranium_columbine::GEVI2,
     sp!("HEMU3", "showy goldeneye", Composite, stem 0.65, 11, leaf 44, 0.062, 0.015, head 0.040, 12,
-        drift 5.0, 0.38, elev [1500., 1900., 3000., 3250.], hab [0.25, 0.25, 1.0, 0.45, 0.06, 0.0], bloom [165., 180., 222., 246.],
+        drift 5.0, 0.38, elev [1500., 1900., 3000., 3250.], hab [0.25, 0.25, 1.0, 0.45, 0.06, 0.0], bloom [152., 168., 222., 246.],
         rgbt [GREEN, [0.76, 0.50, 0.014, 0.55], [0.40, 0.22, 0.012, 0.1], STEM_G, STEM_G]),
     // the leafy bulk of a wet basin meadow; its few small heads come with the leaves here
     sp!("SETR", "arrowleaf groundsel", Composite, stem 0.75, 6, leaf 72, 0.105, 0.036, head 0.024, 8,
@@ -140,11 +140,10 @@ pub const SPECIES: &[Species] = &[
     sp!("MECI3", "mountain bluebells", Penstemon, stem 0.70, 6, leaf 60, 0.095, 0.034, head 0.10, 15,
         drift 1.4, 0.24, elev [1800., 2150., 3250., 3450.], hab [0.0, 0.0, 0.06, 1.0, 0.5, 0.1], bloom [138., 152., 182., 204.],
         rgbt [[0.080, 0.112, 0.056, 0.70], [0.135, 0.175, 0.420, 0.45], [0.55, 0.50, 0.45, 0.3], STEM_G, [0.130, 0.150, 0.380, 0.45]]),
-    // Ferns: leaf = frond blade, head = its bare stalk, parts = pairs of leaflets. No flowers: they
-    // count as in bloom while in leaf.
-    sp!("ATFI", "lady fern", Fern, stem 0.80, 0, leaf 11, 0.66, 0.22, head 0.18, 24,
-        drift 1.6, 0.22, elev [1500., 1900., 3000., 3300.], hab [0.0, 0.0, 0.05, 0.5, 0.45, 0.0], bloom [140., 165., 250., 275.],
-        rgbt [[0.070, 0.112, 0.040, 0.85], [0.07, 0.11, 0.04, 0.8], [0.07, 0.11, 0.04, 0.8], [0.115, 0.120, 0.055, 0.2], [0.07, 0.11, 0.04, 0.8]]),
+    penstemon_paintbrush::CARH4,
+    geranium_columbine::GERI,
+    // no flowers: a fern counts as in bloom while it is in leaf
+    ferns::PTAQ,
 ];
 
 pub fn index(code: &str) -> usize {
@@ -171,6 +170,9 @@ pub fn leafy_days(s: &Species) -> [f32; 4] {
         "PECY3" => penstemon_paintbrush::PECY2_EXTRA.leafy,
         "AQCO" => geranium_columbine::AQCO_EXTRA.leafy,
         "GEVI2" => geranium_columbine::GEVI2_EXTRA.leafy,
+        "GERI" => geranium_columbine::GERI_EXTRA.leafy,
+        "CARH4" => penstemon_paintbrush::CARH4_EXTRA.leafy,
+        "PTAQ" => ferns::PTAQ_EXTRA.leafy,
         _ => {
             let b = s.bloom;
             [b[0] - 35.0, b[0] - 8.0, b[3] + 5.0, b[3] + 40.0]
