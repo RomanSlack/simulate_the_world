@@ -149,7 +149,7 @@ pub fn bake(ground: &Ground, pack: &Pack<'_>, a: (i32, i32), n: usize, cell_m: f
             let ((top, could), d0) = (peak(k), measured[k].0);
             let loss = if d0 > 0.01 { could.min((top - d0).max(0.0)) } else { could };
             *v = (*v - melt * loss * (0.35 + 0.65 * dose[k])).max(0.0);
-        });|(k, v)| *v = (*v - melt * peak(k).1 * (0.35 + 0.65 * dose[k])).max(0.0));
+        });
         let left = blur(&d, n, km);
         d.par_iter_mut().enumerate().for_each(|(k, v)| {
             if measured[k].0 > 0.01 {
