@@ -92,6 +92,9 @@ CloudSample cloud_density(float3 o, float fp)
     float3 nn = float3(-sl * co, -sl * so, cl);
     float3 dcov_geom = cl_dcov(o);
     float land = 0.0;
+    // Every loop over a local array is unrolled, as in cl_column: with plain loops this function
+    // returned 0 for all points on an RTX PRO 4500 (driver 595.112.13), and only there.
+    [ForceUnroll]
     for (uint k = 0u; k < 4u; k++)
         land += wts[k] * cl_node(i0 + (k >> 1u), j0 + (k & 1u), 30u);
     float r_liq = lerp(cl_pf(21u), cl_pf(20u), land);
@@ -99,12 +102,15 @@ CloudSample cloud_density(float3 o, float fp)
     float sigma = 0.0;
     float3 wind_below = 0.0;
     ClLayer layers[3];
+    [ForceUnroll]
     for (uint l = 0u; l < 3u; l++)
     {
         float v[10];
+        [ForceUnroll]
         for (uint fi = 0u; fi < 10u; fi++)
         {
             float acc = 0.0;
+            [ForceUnroll]
             for (uint k = 0u; k < 4u; k++)
                 acc += wts[k] * cl_node(i0 + (k >> 1u), j0 + (k & 1u), l * CL_LAYER_FIELDS + fi);
             v[fi] = acc;
@@ -113,6 +119,7 @@ CloudSample cloud_density(float3 o, float fp)
     }
     cl_deck_shear(layers[0], layers[1]);
     float ice_acc = 0.0;
+    [ForceUnroll]
     for (uint l = 0u; l < 3u; l++)
     {
         ClLayer L = layers[l];
