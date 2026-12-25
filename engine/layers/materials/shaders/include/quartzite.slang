@@ -106,6 +106,8 @@ struct QzIn
     float3 sun;         // sun direction (ECEF, unit)
     float sun_l;        // luminance of the sun and sky weights (the stairs' light compensation)
     float sky_l;
+    float4 tune;        // TUNE
+    uint kind;          // TUNE
     float pkg_on;       // 1 near, 0 far: the 12 m package term's weight (provisional, see quartzite_eval)
     uint off;           // A/B switches, 0 in normal use: each set bit replaces a term by its mean (QZ_OFF_*)
 };

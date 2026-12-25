@@ -237,7 +237,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 // stain, varnish, and lichen crust at 1.
 // wall: the stone is a block of a rock wall drawn as geometry (ADR 0127): its big faces are real, so
 // the drawn ones stay quiet. Nothing else changes with it.
-RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past, bool wall)
+// net: the 64, 20, 6 and 1.6 m blocks and their clefts come from
+// the joint network (joints.slang) instead of the three largest cell levels.
+RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past, bool wall, bool net = false)
 {
     bool loose = stone && !wall;
     RfPalette pal = rf_palette(lith);
@@ -272,9 +274,34 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0; // a loose stone broke along its open joints
     if (wall) s.shatter = 0.12;
     s.iron = 0.40 * n128.x + 0.34 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
-    { RfLevel L = { 32.0, 6.0, 1.7, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.12 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
+    float relief = 0.20;
+    if (net && !stone)
+    {
+        JnIn j;
+        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.x = i.tune; j.step = i.kind >= 4u ? float3(0.55, 0.8, 1.0) : JN_STEP; j.big = i.kind == 5u ? 0.0 : 1.0; j.gr = lerp(1.0, i.tune.y, float3(1.0, 0.3, 0.3)); // TUNE
+        float cosv = clamp(abs(dot(eye, n)), 0.25, 1.0); // as the caller stretched fp
+        j.fp = fp * cosv; j.skew = vt / max(length(vt), 1e-3) * sqrt(1.0 / (cosv * cosv) - 1.0);
+        float4 metres = float4(1.0, 256.0, 256.0, 256.0);
+        j.bend = gnoise3(i.q, 13u, qz_seed(QZ_SLOT_CRMASK)) * metres;
+        j.wiggle = gnoise3(i.q, 9u, qz_seed(QZ_SLOT_JMASK_A)) * metres * qz_smooth(1.0, 2.5, 2.0 / fp); // edges may stray by a pixel
+        j.pinch = n8 * metres;
+        j.seed = 1u; j.levels = 4u;
+        JnOut o = jn_eval(j);
+        s.tilt = n * dot(o.grad, n) - o.grad;
+        s.tone = (1.0 + 0.4 * o.tone) * (1.0 - 0.78 * o.gap) * (1.0 - o.ao) * (0.804 / 0.968); // the mean the three cell levels leave (0.93 each) over its own
+        s.shade = o.sun * (1.0 - o.gap);
+        s.iron += 0.5 * o.stain;
+        s.varnish = 0.5 * 0.115; // the mean of the cells' varnish sheets
+        s.edge_wet = saturate(2.5 * o.ao);
+        relief = 0.16 + 0.24 * o.act;
+        x.busy = lerp(-0.35, 1.0, o.act); // quiet slabs stay quiet inside: from afar their 1 m blocks keep a quarter
+    }
+    else
+    {
+        { RfLevel L = { 32.0, 6.0, 1.7, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.12 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
+    }
     // a loose stone's steps are in its mesh
     { RfLevel L = { 1.0, 0.15, loose ? 0.0 : 0.045, loose ? 0.10 : 0.20, 0.38, loose ? 0.05 : 0.11 }; rf_level(2u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.25, 0.030, loose ? 0.002 : 0.008, loose ? 0.12 : 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
@@ -292,10 +319,23 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         float gw = saturate(x) * saturate(2.0 - x);
         if (lw >= 1.0 && lw <= 11.0)
         {
-            float4 g = gnoise3(i.q, uint(lw), qz_seed(QZ_SLOT_RELIEF));
-            float3 gt = g.yzw * exp2(lw) * (wall ? 0.05 : 0.20) * gw; // quartzite breaks flat: a wall's blocks show grain as tone
-            tilt -= gt - n * dot(gt, n);
-            grain += gw * g.x;
+            if (net && !stone)
+            {
+                // broken faces, not dents: each chip is one flat facet with its own tone
+                uint cb = uint(lw);
+                RfCell c = rf_cell(qj, 0.0, uint3(cb, cb + 1u, cb), 0x61u * 0x3c6ef372u, 0.64, N, n);
+                float3 u = float3(rf_u(c.h.x), rf_u(c.h.y), rf_u(c.h.z));
+                float3 gt = 2.0 * u - 1.0;
+                tilt += (gt - n * dot(gt, n)) * (gw * relief);
+                grain += gw * 0.4 * (2.0 * frac(u.x * 13.7 + u.y) - 1.0);
+            }
+            else
+            {
+                float4 g = gnoise3(i.q, uint(lw), qz_seed(QZ_SLOT_RELIEF));
+                float3 gt = g.yzw * exp2(lw) * (wall ? 0.05 : 0.20) * gw; // quartzite breaks flat: a wall's blocks show grain as tone
+                tilt -= gt - n * dot(gt, n);
+                grain += gw * g.x;
+            }
         }
     }
     tone *= 1.0 + 0.32 * grain;
