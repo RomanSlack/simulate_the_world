@@ -239,6 +239,14 @@ pub fn snow_threshold(day: f64) -> f32 {
     (v0 + (v1 - v0) * (d - d0) / (d1 - d0)) as f32
 }
 
+/// `alp_hash` of the shader.
+fn mix3(a: [u32; 3], seed: u32) -> u32 {
+    let mut h = a[0].wrapping_mul(73_856_093) ^ a[1].wrapping_mul(19_349_663) ^ a[2].wrapping_mul(83_492_791) ^ seed.wrapping_mul(0x9e37_79b9);
+    h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
+    h = (h ^ (h >> 15)).wrapping_mul(0x846c_a68b);
+    h ^ (h >> 16)
+}
+
 /// Value noise of `alp_noise` (shaders/alpine.slang) at an ECEF point in 2^-8 m units.
 fn noise(q: [i32; 3], w: u32, seed: u32) -> f32 {
     let f = q.map(|v| (v & ((1 << w) - 1)) as f32 / (1u32 << w) as f32);
@@ -246,14 +254,35 @@ fn noise(q: [i32; 3], w: u32, seed: u32) -> f32 {
     let c = q.map(|v| v >> w);
     let v = |k: i32| {
         let a = [c[0] + (k & 1), c[1] + (k >> 1 & 1), c[2] + (k >> 2)].map(|x| x as u32);
-        let mut h = a[0].wrapping_mul(73_856_093) ^ a[1].wrapping_mul(19_349_663) ^ a[2].wrapping_mul(83_492_791) ^ seed.wrapping_mul(0x9e37_79b9);
-        h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
-        h = (h ^ (h >> 15)).wrapping_mul(0x846c_a68b);
-        unit(h ^ (h >> 16)) * 2.0 - 1.0
+        unit(mix3(a, seed)) * 2.0 - 1.0
     };
     let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let x = |k: i32| mix(v(k), v(k + 1), u[0]);
     mix(mix(x(0), x(2), u[1]), mix(x(4), x(6), u[1]), u[2])
+}
+
+/// Joint attitudes: unit normal over spacing (1/m), ECEF. Two steep sets and gently dipping
+/// sheeting. Constants of the planet (ENU at 40.58 N, 111.62 W), so their lines never move.
+pub fn joints() -> [[f64; 3]; 3] {
+    let ((sa, ca), (so, co)) = (40.58f64.to_radians().sin_cos(), (-111.62f64).to_radians().sin_cos());
+    let (e, n, u) = ([-so, co, 0.0], [-sa * co, -sa * so, ca], [ca * co, ca * so, sa]);
+    [(68.0f64, 86.0f64, 3.4), (152.0, 82.0, 5.3), (20.0, 17.0, 1.5)].map(|(az, dip, m)| {
+        let ((s, c), (sd, cd)) = (az.to_radians().sin_cos(), dip.to_radians().sin_cos());
+        std::array::from_fn(|k| ((e[k] * s + n[k] * c) * sd + u[k] * cd) / m)
+    })
+}
+
+/// `alp_blocks` of the shader at a footprint under a decimetre.
+fn blocks(ecef: [f64; 3], bend: f32) -> f32 {
+    let x = joints().map(|j| (j[0] * ecef[0] + j[1] * ecef[1] + j[2] * ecef[2]).rem_euclid(1024.0));
+    [(0.25, 256, 0.24), (1.0, 1024, 0.20)]
+        .iter()
+        .enumerate()
+        .map(|(e, &(z, m, amp))| {
+            let id = x.map(|x| ((x * z + 0.2 * bend as f64).floor() as i32).rem_euclid(m) as u32);
+            (unit(mix3(id, 91 + e as u32)) - 0.5) * amp
+        })
+        .sum()
 }
 
 impl Field {
@@ -302,8 +331,10 @@ impl Field {
         let brk = 0.24 * n13 + 0.34 * n11 + 0.40 * n9 + 0.22 * n7 + 0.08 * n5;
         let green = t[7];
         let soft = 0.035;
-        let slab = smooth(-soft, soft, t[0] + 0.26 * brk - 0.30 - 0.44 * green + 0.22 * (1.0 - smooth(0.60, 0.78, nu)));
-        let talus = smooth(-soft, soft, t[1] + 0.24 * brk - 0.28 - 0.40 * green) * (1.0 - slab);
+        let rock = t[0] + 0.14 * brk + blocks(ecef, n13) - 0.30 - 0.44 * green + 0.22 * (1.0 - smooth(0.60, 0.78, nu));
+        let slab = smooth(-soft, soft, rock);
+        let foot = smooth(-0.13, -0.03, rock) * smooth(-0.15, 0.25, n9 + 0.5 * n11);
+        let talus = smooth(-soft, soft, t[1] + 0.24 * brk - 0.28 - 0.40 * green).max(foot) * (1.0 - slab);
         let snow = smooth(-0.03, 0.03, t[2] + 0.045 * n13 + 0.035 * n11 + 0.018 * n9 - snow_at) * smooth(0.55, 0.72, nu);
         let lush = (0.10 + 0.60 * green + 0.45 * t[3] + 0.35 * n11 + 0.25 * n9).clamp(0.0, 1.0);
         Mix { w: t[4], slab, talus, snow, lush }

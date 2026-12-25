@@ -125,7 +125,7 @@ impl Alpine {
         let origin = stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), 3_000.0);
         let units = cam * 256.0;
         let fl = units.floor();
-        // Joint attitudes and flow directions are constants of the planet (ENU at 40.58 N,
+        // Flow directions are constants of the planet (ENU at 40.58 N,
         // 111.62 W), not of the anchor, so their lines never move.
         let u0 = stw_planet_shape::normal_from_geodetic(40.58f64.to_radians(), (-111.62f64).to_radians());
         let e0 = DVec3::Z.cross(u0).normalize();
@@ -135,9 +135,7 @@ impl Alpine {
             ((e0 * s + n0 * c) * dip.to_radians().sin() + u0 * dip.to_radians().cos()).normalize()
         };
         let v = |d: DVec3, w: f64| d.as_vec3().extend(w as f32).to_array();
-        // Two steep joint sets and a gently dipping sheeting set, metres apart.
-        let plane = [(dir(68.0, 86.0), 3.4), (dir(152.0, 82.0), 5.3), (dir(20.0, 17.0), 1.5)]
-            .map(|(d, m): (DVec3, f64)| v(d / m, (cam.dot(d) / m).rem_euclid(1024.0)));
+        let plane = alpine::joints().map(DVec3::from_array).map(|d| v(d, cam.dot(d).rem_euclid(1024.0)));
         let flow = std::array::from_fn(|k| {
             let d = dir(45.0 * k as f64, 90.0);
             v(d, cam.dot(d).rem_euclid(4096.0))
@@ -171,7 +169,7 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
         let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, alpine::wood_share);
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| [0.0, 0.4].iter().any(|d| l.water_at(la, lo, *m, h - d).is_some()));
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| [0.0, 0.3].iter().any(|d| l.water_at(la, lo, *m, h - d).is_some()));
         all.retain(|t| {
             let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(t.base);
             !wet(la.to_degrees(), lo.to_degrees(), h)

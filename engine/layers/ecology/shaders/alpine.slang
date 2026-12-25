@@ -104,6 +104,25 @@ float4 alp_block(int3 q, float3 sub, uint w, uint seed, float3 ns, float fill, o
     return float4(normalize(face), edge);
 }
 
+int alp_wrap(int i, int m) { return ((i % m) + m) % m; }
+
+// Outcrops end on joints: every joint block (two steep sets by the sheeting) stands a little
+// more or less above the soil than its neighbour. About -0.2 to 0.2.
+float alp_blocks(AlpineFrame A, float3 p, float bend, float fp)
+{
+    float sum = 0.0;
+    [unroll] for (int e = 0; e < 2; ++e)
+    {
+        float z = e == 0 ? 0.25 : 1.0;
+        int m = e == 0 ? 256 : 1024;
+        int3 id;
+        [unroll] for (int k = 0; k < 3; ++k)
+            id[k] = alp_wrap(int(floor((A.plane[k].w + dot(A.plane[k].xyz, p)) * z + 0.2 * bend)), m);
+        sum += (alp_unit(alp_hash(id, 91u + uint(e))) - 0.5) * (e == 0 ? 0.24 : 0.20) * alp_keep(e == 0 ? 12.0 : 3.0, fp);
+    }
+    return sum;
+}
+
 // Broken bedrock: the two steep joint sets and the sheeting at four sizes each (x 8, x 2, x 1/2 of
 // the base spacing...), every block resting at its own angle with a dark parting beside it.
 // Adds to the normal offset g; returns the albedo factor.
@@ -123,14 +142,14 @@ float alp_fracture(AlpineFrame A, float3 p, float fp, float bend, float fine_ben
             {
                 float x = x0 * z + (e < 2 ? 0.45 * bend : 0.35 * bend + 0.30 * fine_bend);
                 float id = floor(x);
-                uint h = alp_hash(int3(int(id), k * 7 + e, 0), 61u);
+                uint h = alp_hash(int3(alp_wrap(int(id), e == 0 ? 128 : e == 1 ? 512 : e == 2 ? 2048 : 6144), k * 7 + e, 0), 61u);
                 float t = x - id;
-                float amp = keep * (e == 0 ? 0.55 : e == 1 ? 0.50 : e == 2 ? 0.34 : 0.22) * lerp(0.30, 1.0, steep);
+                float amp = keep * (e == 0 ? 0.55 : e == 1 ? 0.50 : e == 2 ? 0.34 : 0.22) * lerp(k == 2 ? 0.55 : 0.36, 1.0, steep);
                 g += A.plane[k].xyz / m * ((alp_unit(h) * 2.0 - 1.0) * amp) + alp_dir(alp_hash(int3(int(h & 0xffffu), 1, 2), 62u)) * (0.35 * amp);
                 tone += (alp_unit(h ^ 0x5bd1u) - 0.5) * 0.22 * keep;
                 float open = 0.05 + 0.10 * alp_unit(h * 31u);
                 float d = min(t, 1.0 - t), aa = 0.7 * fp / size;
-                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.45, 1.0, steep));
+                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.70, 1.0, steep));
             }
         }
     }
@@ -169,16 +188,19 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float green = zone.w; // plant cover of the 30 m July albedo
     float soft = 0.035 + 0.05 * smoothstep(0.5, 8.0, fp);
 
-    float slab = smoothstep(-soft, soft, land.x + 0.26 * brk - 0.30 - 0.44 * green + 0.22 * (1.0 - smoothstep(0.60, 0.78, nu)));
+    float rock = land.x + 0.14 * brk + alp_blocks(A, p, n13.w, fp) - 0.30 - 0.44 * green + 0.22 * (1.0 - smoothstep(0.60, 0.78, nu));
+    float slab = smoothstep(-soft, soft, rock);
     float steep = 1.0 - smoothstep(0.66, 0.82, nu);
-    float talus = smoothstep(-soft, soft, land.y + 0.24 * brk - 0.28 - 0.40 * green) * (1.0 - slab);
+    float talus = smoothstep(-soft, soft, land.y + 0.24 * brk - 0.28 - 0.40 * green);
+    // blocks shed from an outcrop lie along its foot
+    talus = max(talus, smoothstep(-0.13, -0.03, rock) * smoothstep(-0.15, 0.25, n9.w + 0.5 * n11.w)) * (1.0 - slab);
     float snow = smoothstep(-0.02 - 0.3 * soft, 0.02 + 0.3 * soft, land.z + 0.045 * n13.w + 0.035 * n11.w + 0.018 * n9.w - A.sub.w)
                * smoothstep(0.55, 0.72, nu);
     float turf = saturate(1.0 - slab - talus);
 
     // --- turf: sedges and forbs over dark soil, wetter and greener in the hollows
     float lush = saturate(0.10 + 0.60 * green + 0.45 * land.w + 0.35 * n11.w + 0.25 * n9.w);
-    float3 leaf = lerp(float3(0.128, 0.112, 0.052), float3(0.066, 0.092, 0.031), lush);
+    float3 leaf = lerp(float3(0.128, 0.112, 0.052), float3(0.070, 0.102, 0.033), lush);
     leaf *= 1.0 + 0.22 * n9.w + 0.26 * n7.w + 0.24 * n5.w + 0.20 * n3.w;
     float worn = smoothstep(0.30, 0.55, -brk + 0.25 * n5.w + 0.10 - 0.35 * lush);
     float3 soil = float3(0.125, 0.092, 0.064) * (1.0 + 0.35 * n5.w + 0.35 * n3.w);
@@ -202,6 +224,19 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
                 rho_t *= lerp(1.0, float3(1.22, 1.0, 0.86), keep * (k == 0 ? 0.6 : 0.35) * (frac(tone * 13.0) - 0.5));
                 n_t += (0.55 * keep) * (c.xyz - ns);
             }
+        }
+    }
+    // Low scrub (juniper, dwarf willow, currant) in clumps of a few metres.
+    {
+        float keep = alp_keep(4.0, fp);
+        if (keep > 0.0 && slab + talus < 0.995)
+        {
+            float tone;
+            float4 c = alp_block(q, sub, 10u, 81u, ns, 0.10 + 0.30 * smoothstep(-0.2, 0.4, n13.w + 0.4 * n11.w), tone);
+            float in_ = smoothstep(0.02, 0.12, c.w + 0.10 * n7.w + 0.08 * n5.w) * keep;
+            rho_t = lerp(rho_t, lerp(float3(0.030, 0.040, 0.018), float3(0.052, 0.066, 0.028), tone) * (1.0 + 0.4 * n5.w + 0.4 * n3.w), 0.85 * in_);
+            n_t += in_ * 0.7 * (c.xyz - ns) - in_ * 0.35 * n7.xyz;
+            worn *= 1.0 - in_;
         }
     }
     rho_t = lerp(max(rho_t, 0.006), soil, worn);
@@ -270,6 +305,8 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         float lichen = (1.0 - 0.6 * steep) * smoothstep(0.16, 0.42, 0.45 * n9.w + 0.40 * n7.w + 0.30 * n5.w + 0.25 * n3.w - 0.14);
         rho_s = lerp(rho_s, float3(0.128, 0.107, 0.072) * (1.0 + 0.4 * n3.w), lerp(0.34, 0.50, steep) * lichen);
         n_s -= 0.10 * n9.xyz + 0.07 * n7.xyz + 0.05 * n5.xyz + 0.05 * n3.xyz;
+        // what the joints, lichen and partings take from the mean once they are too small to draw
+        rho_s *= lerp(1.0, 0.74, smoothstep(0.3, 5.0, fp));
         // soil and sedge fill the joints on gentle ground, shadow fills them on steep faces
         rho_s = lerp(rho_s, lerp(rho_s * 0.18, leaf * 0.7, smoothstep(0.75, 0.92, nu)), 0.92 * crack);
         rough_s = lerp(0.5, 0.9, saturate(lichen + crack));
