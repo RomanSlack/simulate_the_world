@@ -57,6 +57,12 @@ fn minutes(t: (i32, u32, u32, u32, u32)) -> i64 {
     days * 1440 + t.3 as i64 * 60 + t.4 as i64
 }
 
+/// Offset and path of the field nearest to `want` (minutes). Midway between two the earlier one
+/// wins: the order in which the disk lists them must not decide.
+fn nearest(fields: impl Iterator<Item = (i64, PathBuf)>, want: i64) -> Option<(i64, PathBuf)> {
+    fields.map(|(t, p)| (t - want, p)).min_by_key(|(off, _)| (off.abs(), *off))
+}
+
 impl SnowField {
     pub const GLOBAL_W: usize = 7200;
     pub const GLOBAL_H: usize = 1800;
@@ -104,15 +110,8 @@ impl SnowField {
     pub fn path_for_instant(utc: (i32, u32, u32, u32, u32), max_minutes: i64) -> Result<(PathBuf, i64), String> {
         let want = minutes(utc);
         let dir = field_dir();
-        let mut best: Option<(i64, PathBuf)> = None;
-        for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
-            if let Some(t) = e.file_name().to_str().and_then(parse_key) {
-                let off = minutes(t) - want;
-                if best.as_ref().is_none_or(|b| off.abs() < b.0.abs()) {
-                    best = Some((off, e.path()));
-                }
-            }
-        }
+        let fields = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten();
+        let best = nearest(fields.filter_map(|e| Some((minutes(e.file_name().to_str().and_then(parse_key)?), e.path()))), want);
         match best {
             Some((off, p)) if off.abs() <= max_minutes => Ok((p, off)),
             Some((off, p)) => Err(format!("no snow field within {max_minutes} min of {}: nearest {} ({off} min); build one with pipeline/snow (snow.snodas, snow.modis, snow.build)", key_of(utc), p.display())),
@@ -185,5 +184,16 @@ mod tests {
         assert_eq!(minutes((2024, 3, 1, 0, 0)) - minutes((2024, 2, 28, 0, 0)), 2880);
         assert_eq!(minutes((2027, 1, 1, 0, 0)) - minutes((2026, 12, 31, 23, 0)), 60);
         assert_eq!(parse_key("20261207T2030"), Some((2026, 12, 7, 20, 30)));
+    }
+
+    /// 2013-02-01T03:00 lies 12 h from two real fields: directory order chose the snow.
+    #[test]
+    fn a_tie_between_two_fields_does_not_depend_on_the_disk() {
+        let day = |d: u32| (minutes((2013, 1, d, 15, 0)), PathBuf::from(d.to_string()));
+        let want = minutes((2013, 1, 31, 3, 0));
+        for order in [[day(30), day(31)], [day(31), day(30)]] {
+            assert_eq!(nearest(order.into_iter(), want), Some((-720, "30".into())));
+        }
+        assert_eq!(nearest([day(30), day(31)].into_iter(), want + 1), Some((719, "31".into())));
     }
 }
