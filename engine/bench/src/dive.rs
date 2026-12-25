@@ -267,9 +267,13 @@ impl DiveScene {
     /// Holds path frame `n` for `hold` frames, then reads the GPU terrain selection back
     /// (blocking). Returns (desired-leaf hash, drawn-cluster hash, leaves, drawn).
     pub fn hold_and_select(&mut self, gpu: &GpuContext, path: &PathFile, n: u64, hold: u32) -> (u64, u64, usize, usize) {
-        for _ in 0..hold.max(1) {
+        // The TAA jitter turns the view by up to half a pixel, 8 frames per cycle, and moves leaves
+        // across the edge of the selection with it: always stop at the same jitter.
+        let mut left = hold.max(1);
+        while left > 0 || self.engine.frame % 8 != 0 {
             self.submit(gpu, path, n, 0.0);
             self.engine.graph.drain_timings();
+            left = left.saturating_sub(1);
         }
         let (leaves, drawn) = self.engine.read_selection(gpu);
         self.engine.graph.drain_timings();

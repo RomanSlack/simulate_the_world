@@ -132,6 +132,12 @@ impl GpuContext {
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
             sink.lock().unwrap().push(format!("{e}"));
         }));
+        let sink = errors.clone();
+        device.set_device_lost_callback(move |why, text| {
+            if why != wgpu::DeviceLostReason::Destroyed {
+                sink.lock().unwrap().push(format!("device lost: {text}"));
+            }
+        });
         let adapter_info = adapter.get_info();
         Ok(Self { instance, adapter, device, queue, adapter_info, features, limits, errors })
     }

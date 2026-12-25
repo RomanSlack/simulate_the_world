@@ -923,6 +923,14 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         all_frames.extend(m.played.frames);
     }
     drop(terrain);
+    // After an error passes draw nothing: fast frames, the same empty picture every time.
+    let errors = gpu.take_errors();
+    for e in errors.iter().take(5) {
+        eprintln!("bench: wgpu error: {e}");
+    }
+    if !errors.is_empty() {
+        invalid.push("gpu_errors".into());
+    }
     let load_end = cond::loadavg_1m();
     let idle_end = desktop_idle_s();
     let (compute1, graphics1) = cond::gpu_processes();
