@@ -38,8 +38,8 @@ drop levees and a lobe below. The cone body itself (100 to 300 m) is in the leve
   place itself, so on a cone they run straight from the apex and meet in the hollow between two.
 - **Swells** 10 to 19 m wide down the fall, and **uneven ground** in six octaves with cells of 32 to 1 m.
 - **Stone size:** ln d50 is linear in rise over run, 35 degrees (top) to 14 (foot). D from the profile above and
-  the zones of Gray 1971, table 6.3 (R, by scout-talusfans). Granite 0.10 to 0.59 m, limestone and shale 0.07 to
-  0.21 m (R). All else 0.13 to 0.35 m: quartzite fan at Lake Blanche, from lidar roughness (R, scout-talusfans).
+  the zones of Gray 1971, table 6.3 (R, by scout-talusfans); constants fitted by bind-sorting. Granite 0.105 to 0.72 m, limestone and shale 0.065 to
+  0.23 m. All else 0.13 to 0.48 m: quartzite fan at Lake Blanche, from lidar roughness (R, scout-talusfans).
 - **Loose:** 1 m at the top, 12 m at mid fall, 1 m at the toe (E). Geophysics gives 15 to 30 m as common largest
   thickness (seen only in a search extract of a review of talus slopes, not opened), so this is on the low side.
 - **Weight:** slope 12 to 21 degrees fading in, 39 to 43 fading out; a cliff above; not in gullies (curvature
@@ -65,6 +65,16 @@ but the test was run after each change, so it is not blind.
 **The miss at 16 m.** The lidar holds outcrops and long swales there. More noise closes the gap (0.75) and
 makes round blotches 30 m apart, because the zero mean per cell folds long waves into bumps. The place for it is
 the coarse surface: a real 30 m page plus a sharper hollow line, not this file.
+
+**What the pictures show** (test windows, `form-taluscones-01.jpg`): furrows read as furrows, but on the quiet test cones
+ours are deeper and more frequent than the real ones (bending, 98 % value, 1.3 to 1.5 times lidar), and where the fall
+line turns a furrow bends with it more than a real one does. The cobbled look at 2 to 4 m is crisper in the lidar: blocks.
+
+**Contract runner of bind-seams** (240 places, real cell metrics, six faces): height, weight, debris, edges, means and
+bits pass. It reports four stone-size jumps. They come from its own cut (`contract.rs:128`, stone size 0 below weight 0.05).
+
+**Each test was seen to fail:** noise doubled, toe stones 0.9 m, mean shifted by 0.1 m, a 0.05 m ramp per cell, no gully
+term. Exception: the test on same bits was not seen to fail on a wrong hash stream.
 
 ## Tried
 
