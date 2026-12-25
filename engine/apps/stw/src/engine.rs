@@ -762,6 +762,8 @@ pub struct Engine {
     /// Alpine ground above the closed forest (ADR 0107); `STW_ALPINE=0` turns it off.
     alpine: crate::alpine::Alpine,
     alpine_on: bool,
+    /// Headless: a frame is a function of the path, so background bakes are waited for.
+    pub deterministic: bool,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
@@ -1259,7 +1261,7 @@ impl Engine {
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
         let alpine = crate::alpine::Alpine::new(gpu, terrain.clone(), level);
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.views(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         if let Some(x) = &wetland {
@@ -1308,6 +1310,9 @@ impl Engine {
         }
         if let (Some(g), true) = (&grass, crate::alpine::enabled()) {
             g.set_alpine(alpine.ground_fn());
+        }
+        if let (Some(f), true) = (&flowers, crate::alpine::enabled()) {
+            f.set_alpine(alpine.ground_fn());
         }
         if let (Some(f), Some(l)) = (&flowers, &lakes) {
             f.set_lakes(l.region.clone());
@@ -1469,6 +1474,7 @@ impl Engine {
             rock_debug: 0,
             alpine,
             alpine_on: crate::alpine::enabled(),
+            deterministic: false,
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
             } else if std::env::var_os("STW_SUNDIAL").is_some() {
@@ -1973,6 +1979,9 @@ impl Engine {
             }
             sky_rest[3] = 1.0;
         }
+        // From higher up the 8 km field is a small part of the view, and the Dive would bake one
+        // (seconds) every other frame.
+        self.alpine.wait = self.deterministic && cs.d_raw_m < 50_000.0;
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),

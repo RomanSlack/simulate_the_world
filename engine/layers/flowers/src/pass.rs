@@ -105,6 +105,7 @@ struct Shared {
     terrain: Arc<Terrain>,
     field: Arc<CommunityField>,
     lakes: Option<Arc<Region>>,
+    alpine: Option<AlpineFn>,
     frame_buf: wgpu::Buffer,
     species: wgpu::Buffer,
     plants: wgpu::Buffer,
@@ -129,7 +130,10 @@ pub struct Flowers {
     shared: Rc<RefCell<Shared>>,
 }
 
-fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
+/// The alpine ground's field round (lat, lon) degrees and today's snow threshold (ADR 0107).
+pub type AlpineFn = Arc<dyn Fn(f64, f64) -> (Arc<stw_ecology::alpine::Field>, f32) + Send + Sync>;
+
+fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, alpine: Option<&AlpineFn>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
     let (face, i0, j0, doy) = key;
     let snap = |x: u64| (x as i64 >> WINDOW_SHIFT).div_euclid(WINDOW_SNAP) * WINDOW_SNAP - WINDOW as i64 / 2 + WINDOW_SNAP / 2;
     let want = (face, snap(i0), snap(j0));
@@ -138,6 +142,21 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
         None => (Arc::new(build_window(t, field, doy as f32, want)), true),
     };
     let (off, mut plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
+    if let Some(alpine) = alpine {
+        // no roots on polished slab, scree or lasting snow
+        let origin = off.origin();
+        let at = |p: DVec3| {
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
+            (lat.to_degrees(), lon.to_degrees())
+        };
+        let (lat, lon) = at(origin);
+        let (ground, snow) = alpine(lat, lon);
+        plants.retain(|q| {
+            let p = origin + off.basis * DVec3::new(q.pos[0] as f64, q.pos[1] as f64, q.pos[2] as f64);
+            let (lat, lon) = at(p);
+            ground.mix(lat, lon, p.to_array(), 1.0, snow).bare() < 0.5
+        });
+    }
     plants.truncate(MAX_PLANTS);
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
     let blooms = window.texels.iter().any(|t| *t != [0; 4]);
@@ -205,6 +224,7 @@ impl Flowers {
             terrain,
             field,
             lakes: None,
+            alpine: None,
             frame_buf: empty("flowers.frame", std::mem::size_of::<FrameGpu>() as u64, U::UNIFORM | U::COPY_DST),
             species: init("flowers.species", bytemuck::cast_slice(&table), U::STORAGE),
             plants: empty("flowers.plants", (MAX_PLANTS * std::mem::size_of::<Plant>()) as u64, U::STORAGE | U::COPY_DST),
@@ -235,6 +255,11 @@ impl Flowers {
         self.shared.borrow_mut().lakes = Some(lakes);
     }
 
+    /// Alpine ground: no flowers root on slab, scree or snow.
+    pub fn set_alpine(&self, alpine: AlpineFn) {
+        self.shared.borrow_mut().alpine = Some(alpine);
+    }
+
     /// As `Grass::set_deterministic`: off applies background builds as soon as they are ready.
     pub fn set_deterministic(&self, on: bool) {
         self.shared.borrow_mut().deterministic = on;
@@ -250,7 +275,7 @@ impl Flowers {
         let snap = |x: u32| (x as u64 / SNAP) * SNAP + SNAP / 2;
         let want: Key = (k.face, snap(k.i), snap(k.j), f.day_of_year);
         if s.current.is_none() {
-            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), want, None, 0);
+            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), s.alpine.as_ref(), want, None, 0);
             s.apply(gpu, b);
         }
         let done = s.pending.as_ref().and_then(|(_, started, rx)| match s.deterministic {
@@ -271,9 +296,9 @@ impl Flowers {
         let cur = s.current.as_ref().unwrap();
         if cur.key != want && s.pending.is_none() {
             let (tx, rx) = mpsc::channel();
-            let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), cur.window.clone(), cur.key.3);
+            let (t, field, lakes, alpine, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), s.alpine.clone(), cur.window.clone(), cur.key.3);
             std::thread::spawn(move || {
-                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), want, Some(old), doy));
+                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), alpine.as_ref(), want, Some(old), doy));
             });
             s.pending = Some((want, s.frame, rx));
         }

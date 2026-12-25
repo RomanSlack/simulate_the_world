@@ -10,11 +10,12 @@ Above about 2,800 m the Wasatch basins are glacier-polished slab, talus, sedge a
 
 ## Decision
 
-1. **One field decides what the ground is.** `stw_ecology::alpine::bake` derives eight weights from the terrain height and the 30 m July albedo on a 4 m grid of 8.2 km around a fixed 1/40 degree lattice point: rock score, talus, snow persistence, wetness, zone, ice flow direction (two) and plant cover. Plant cover comes from the red reflectance of the July composite (0.18 bare to 0.06 covered); height roughness at 4 m tells bedrock from scree. The grid is laid out in ellipsoidal metres, the same as the shader's plane. It is a function of (anchor, terrain, albedo), never of the camera.
+1. **One field decides what the ground is.** `stw_ecology::alpine::bake` derives eight weights from the terrain height and the 30 m July albedo on a 4 m grid of 8.2 km around a fixed 1/40 degree lattice point: rock score, talus, snow persistence, wetness, zone, ice flow direction (two) and plant cover. Plant cover comes from the red reflectance of the July composite (0.18 bare to 0.06 covered); height roughness at 4 m tells bedrock from scree. The grid is laid out in ellipsoidal metres, the same as the shader's plane. The grids of all anchors share one planet lattice (688 cells north and 528 east per anchor step at 40 N), so a tree island never depends on which anchor the camera is near. It is a function of (anchor, terrain, albedo), never of the camera. A distant ring (32 m cells over 33 km, lattice 1/10 degree) carries the same weights from 4 km out to 11 to 16 km, so a peak keeps its ground when the camera leaves it; a test holds the means of the two grids within 0.08.
 2. **The zone fades in from 2,760 to 2,920 m** (ellipsoidal). Mount Olympus (2,751 m) stays outside. Ground from 2,560 to 2,660 m upwards also belongs to the zone where terrain above 2,960 to 3,060 m stands within 1.5 km: valley ice scoured those floors (Lake Blanche, view-lake).
 3. **The shader adds planet-fixed detail** below 4 m (`shaders/alpine.slang`): three joint sets, striations along the ice flow, lichen, three block sizes of talus, turf, sun-cupped snow. Outcrops end on joint blocks, with rubble along their foot. Reflectances are the measured medians in `docs/research/measured-optics.md`.
-4. **`Field::mix` is the CPU twin of the edges.** Grass keeps its roots off slab, talus and snow with it, and takes its sedge profile on the turf. Tree islands use the same field.
-5. **Lasting snow follows a threshold that rises with the day of the year** (`snow_threshold`), periodic over the year. It is separate from snow-ice, which owns fallen snow and storms.
+4. **Crown cover comes from the same albedo, read with the rock score.** A 30 m pixel is a mix of crowns (green 0.055) and what lies between them: turf (0.084) or slab (0.135). Woodland over slab and plain meadow share one colour, so the lidar rock score decides which it is. Tree islands and shore shrubs keep out of water and off slab.
+5. **`Field::mix` is the CPU twin of the edges.** Grass keeps its roots off slab, talus and snow with it, and takes its sedge profile on the turf. Tree islands use the same field.
+6. **Lasting snow follows a threshold that rises with the day of the year** (`snow_threshold`), periodic over the year. It is separate from snow-ice, which owns fallen snow and storms.
 
 ## Alternatives considered
 
@@ -26,7 +27,7 @@ Above about 2,800 m the Wasatch basins are glacier-polished slab, talus, sedge a
 
 ## Consequences
 
-- Costs about 44 MB of GPU memory and one bake of a few seconds per 2.8 km of travel, on a worker. The first bake blocks start-up when the camera begins in the zone.
+- Costs about 44 MB of GPU memory for the near grid and 11 MB for the ring, and one bake per 2.8 km (near) and 11 km (ring) of travel, on a worker. The first bakes block start-up; the log prints their milliseconds.
 - The edges exist twice, in Rust and in Slang. A change to one needs the other.
 - Layers that place things above 2,760 m should read `Field::mix` rather than slope.
 

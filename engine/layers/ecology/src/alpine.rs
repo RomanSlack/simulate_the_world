@@ -17,6 +17,11 @@ pub const STEP_M: f64 = 4.0;
 pub const MIPS: u32 = 6;
 /// Anchor lattice, degrees. The grid reaches 4.1 km from an anchor at most 1.8 km away.
 pub const ANCHOR_DEG: f64 = 1.0 / 40.0;
+/// The distant ring: 32 m cells over 33 km, 11 to 16 km of reach, so a peak keeps its ground when
+/// the camera flies away from it. Drawn only; plants read the 4 m grid.
+pub const FAR_N: usize = 1024;
+pub const FAR_STEP_M: f64 = 32.0;
+pub const FAR_ANCHOR_DEG: f64 = 1.0 / 10.0;
 /// Ellipsoidal height where the alpine ground starts and where it is complete, metres.
 /// Glaciated Wasatch basin floors lie at 2,600 to 3,050 m; Mount Olympus tops out at 2,751 m.
 pub const ZONE_M: (f32, f32) = (2_760.0, 2_920.0);
@@ -64,13 +69,13 @@ fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
 }
 
 /// Highest ground within [`ICE_REACH_M`] of each block of `b` by `b` cells, and the blocks per side.
-fn highest_near(h: &[f32], n: usize, b: usize) -> (Vec<f32>, usize) {
+fn highest_near(h: &[f32], n: usize, b: usize, step_m: f64) -> (Vec<f32>, usize) {
     let m = n / b;
     let top: Vec<f32> = (0..m * m)
         .into_par_iter()
         .map(|k| (0..b * b).map(|c| h[(k / m * b + c / b) * n + k % m * b + c % b]).fold(f32::MIN, f32::max))
         .collect();
-    let r = (ICE_REACH_M / (STEP_M * b as f64)).ceil() as i32;
+    let r = (ICE_REACH_M / (step_m * b as f64)).ceil() as i32;
     let near = (0..(m * m) as i32)
         .into_par_iter()
         .map(|k| {
@@ -99,19 +104,38 @@ fn grid_deg_m(lat: f64) -> (f64, f64) {
     ((a * (1.0 - e2) / w.powf(1.5) + 3_000.0) * k, (a / w.sqrt() + 3_000.0) * c * k)
 }
 
+/// Cells from one anchor to the next, north and east. Whole numbers, so the grids of all anchors
+/// share one planet lattice and a tree does not depend on which anchor the camera is near (rule
+/// 3); multiples of 16, so the 32 m and 64 m blocks line up as well. The count east is fixed for
+/// a band of 5 degrees of latitude (37.5 to 42.5 N here): cells are 4 m within 4 %.
+fn cells_between(a: (i32, i32), lattice_deg: f64, step_m: f64) -> (i64, i64) {
+    let (north, east) = grid_deg_m((a.0 as f64 * lattice_deg / 5.0).round() * 5.0);
+    let c = |deg_m: f64| ((lattice_deg * deg_m / step_m / 16.0).round() as i64).max(1) * 16;
+    (c(north), c(east))
+}
+
+/// True cell size north and east of the grid round anchor `a`, metres.
+pub fn cell_m(a: (i32, i32), lattice_deg: f64, step_m: f64) -> (f64, f64) {
+    let (cn, ce) = cells_between(a, lattice_deg, step_m);
+    let (north, east) = grid_deg_m(a.0 as f64 * lattice_deg);
+    (lattice_deg / cn as f64 * north, lattice_deg / ce as f64 * east)
+}
+
 /// Two RGBA8 layers with [`MIPS`] mips each, layer-major:
 /// layer 0 = rock score, talus, snow persistence, wetness;
 /// layer 1 = zone weight, ice flow direction east and north (0.5 + 0.5 x), plant cover.
 /// `None` where nothing within the grid reaches the alpine zone. `height(lat, lon)` in degrees
 /// returns ellipsoidal metres; `plants(lat, lon)` the plant cover the 30 m July albedo
-/// shows ([`plant_share`]).
-pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), water: &(dyn Fn(f64, f64) -> Option<f64> + Sync), a: (i32, i32), n: usize) -> Option<Vec<u8>> {
-    let (lat0, lon0) = anchor_deg(a);
-    let (north, east) = grid_deg_m(lat0);
-    let at = |x: f64, y: f64| (lat0 + y / north, lon0 + x / east);
-    let half = n as f64 / 2.0;
+/// shows ([`plant_share`]); `water(lat, lon)` the level of a lake there. The grid
+/// lies round point `a` of a lattice of `lattice_deg`; `step_m` is the nominal cell: what is smaller than a cell takes its mean.
+pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), water: &(dyn Fn(f64, f64) -> Option<f64> + Sync), a: (i32, i32), lattice_deg: f64, n: usize, step_m: f64) -> Option<Vec<u8>> {
+    let cells = |metres: f64| (metres / step_m).round() as usize;
+    let ((cn, ce), (north_m, east_m)) = (cells_between(a, lattice_deg, step_m), cell_m(a, lattice_deg, step_m));
+    // cell coordinates from the planet's origin, exact in f64
+    let (x0, y0) = ((a.1 as i64 * ce - n as i64 / 2) as f64, (a.0 as i64 * cn - n as i64 / 2) as f64);
+    let at = |x: f64, y: f64| ((y0 + y) * (lattice_deg / cn as f64), (x0 + x) * (lattice_deg / ce as f64));
     let high = (0..64 * 64).into_par_iter().any(|k| {
-        let c = |i: usize| (i as f64 + 0.5) / 64.0 * 2.0 * half * STEP_M - half * STEP_M;
+        let c = |i: usize| (i as f64 + 0.5) / 64.0 * n as f64;
         let (la, lo) = at(c(k % 64), c(k / 64));
         height(la, lo) > ZONE_M.0
     });
@@ -121,27 +145,32 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
     let h: Vec<f32> = (0..n * n)
         .into_par_iter()
         .map(|k| {
-            let (la, lo) = at((((k % n) as f64) + 0.5 - half) * STEP_M, (((k / n) as f64) + 0.5 - half) * STEP_M);
+            let (la, lo) = at((k % n) as f64 + 0.5, (k / n) as f64 + 0.5);
             height(la, lo)
         })
         .collect();
-    let (h12, h40, h120) = (blur(&h, n, 3), blur(&blur(&h, n, 8), n, 5), blur(&blur(&h, n, 24), n, 16));
+    let valley = blur(&blur(&h, n, cells(600.0)), n, cells(400.0));
+    let (h12, h40, h120) = (blur(&h, n, cells(12.0)), blur(&blur(&h, n, cells(32.0)), n, cells(20.0)), blur(&blur(&h, n, cells(96.0)), n, cells(64.0)));
     let grad = |f: &[f32], x: usize, y: usize, r: usize| {
         let (x0, x1, y0, y1) = (x.saturating_sub(r), (x + r).min(n - 1), y.saturating_sub(r), (y + r).min(n - 1));
-        let s = STEP_M as f32;
-        ((f[y * n + x1] - f[y * n + x0]) / ((x1 - x0) as f32 * s), (f[y1 * n + x] - f[y0 * n + x]) / ((y1 - y0) as f32 * s))
+        ((f[y * n + x1] - f[y * n + x0]) / ((x1 - x0) as f32 * east_m as f32), (f[y1 * n + x] - f[y0 * n + x]) / ((y1 - y0) as f32 * north_m as f32))
     };
     let deg = |g: (f32, f32)| g.0.hypot(g.1).atan().to_degrees();
-    let cliff: Vec<f32> = (0..n * n).into_par_iter().map(|k| smooth(37.0, 50.0, deg(grad(&h, k % n, k / n, 1)))).collect();
+    // a wall loses some of its angle over a 64 m span
+    let coarse_grid = step_m > 8.0;
+    let steep = if coarse_grid { (33.0, 45.0) } else { (37.0, 50.0) };
+    let cliff: Vec<f32> = (0..n * n).into_par_iter().map(|k| smooth(steep.0, steep.1, deg(grad(&h, k % n, k / n, 1)))).collect();
     // 30 m data: one read per 32 m, then smoothed
-    let coarse: Vec<f32> = (0..(n / 8) * (n / 8))
+    let p = cells(32.0);
+    let coarse: Vec<f32> = (0..(n / p) * (n / p))
         .into_par_iter()
         .map(|k| {
-            let (la, lo) = at(((k % (n / 8)) as f64 * 8.0 + 4.0 - half) * STEP_M, ((k / (n / 8)) as f64 * 8.0 + 4.0 - half) * STEP_M);
+            let c = |i: usize| (i as f64 + 0.5) * p as f64;
+            let (la, lo) = at(c(k % (n / p)), c(k / (n / p)));
             plants(la, lo)
         })
         .collect();
-    let sward = blur(&(0..n * n).map(|k| coarse[(k / n / 8) * (n / 8) + k % n / 8]).collect::<Vec<_>>(), n, 5);
+    let sward = blur(&(0..n * n).map(|k| coarse[(k / n / p) * (n / p) + k % n / p]).collect::<Vec<_>>(), n, cells(20.0));
     // Bedrock breaks the surface at the grid's own scale; turf and scree lie smooth.
     let bend: Vec<f32> = (0..n * n)
         .into_par_iter()
@@ -152,10 +181,10 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
         })
         .collect();
     let rough = blur(&bend, n, 2);
-    const B: usize = 16;
-    let (near, m) = highest_near(&h, n, B);
+    let b = cells(64.0);
+    let (near, m) = highest_near(&h, n, b, step_m);
     let source = |x: usize, y: usize| {
-        let c = |v: usize| ((v as f32 + 0.5) / B as f32 - 0.5).clamp(0.0, (m - 1) as f32);
+        let c = |v: usize| ((v as f32 + 0.5) / b as f32 - 0.5).clamp(0.0, (m - 1) as f32);
         let (u, v) = (c(x), c(y));
         let (i, j) = (u as usize, v as usize);
         let (fu, fv) = (u - i as f32, v - j as f32);
@@ -167,35 +196,43 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
         .map(|k| {
             let (x, y) = (k % n, k / n);
             let (t12, t40, t120) = (h[k] - h12[k], h[k] - h40[k], h[k] - h120[k]);
-            let g = grad(&h40, x, y, 2);
+            let g = grad(&h40, x, y, cells(8.0).max(1));
             let slope = deg(g);
             let len = g.0.hypot(g.1).max(1e-4);
             // cliffs uphill feed the talus
             let mut above = 0.0f32;
             for step in [5.0f32, 11.0, 19.0, 30.0, 44.0] {
-                let q = |c: usize, d: f32| (c as f32 + d / len * step).round().clamp(0.0, (n - 1) as f32) as usize;
+                let q = |c: usize, d: f32| (c as f32 + d / len * step * (4.0 / step_m as f32)).round().clamp(0.0, (n - 1) as f32) as usize;
                 above = above.max(cliff[q(y, g.1) * n + q(x, g.0)] * (1.0 - step / 60.0));
             }
             let band = smooth(17.0, 27.0, slope) * (1.0 - smooth(38.0, 46.0, slope));
-            let broken = smooth(0.06, 0.28, rough[k]);
+            // 32 m cells do not see the roughness: bare ground is taken as half bedrock
+            let broken = if coarse_grid { 0.7 * (1.0 - sward[k]) } else { smooth(0.06, 0.28, rough[k]) };
             let rock = 0.32 + 0.24 * t12.clamp(-1.0, 1.0) + 0.16 * (t40 / 2.5).clamp(-1.0, 1.0) + 0.24 * broken + 0.45 * cliff[k] - 0.24 * band * (1.0 - broken);
             let talus = band * (0.42 + 0.58 * above) + 0.30 * above * (1.0 - band);
             let north = (-g.1 / len) * smooth(8.0, 25.0, slope);
             let snow = 0.42 * (-t40 / 3.5).clamp(-0.6, 1.0) + 0.25 * (-t120 / 12.0).clamp(-0.6, 1.0)
                 + 0.18 * north + 0.18 * above + 0.12 * smooth(2_900.0, 3_300.0, h[k])
                 // the melt climbs: basin floors near 2,700 m are clear weeks before the cirques
-                - 0.28 * (1.0 - smooth(2_680.0, 2_980.0, h[k]));
+                - 0.28 * (1.0 - smooth(2_680.0, 2_980.0, h[k]))
+                // it slides off walls, by the slope over some ten metres and not by each ledge
+                - 0.7 * smooth(42.0, 54.0, deg(grad(&h12, x, y, cells(8.0).max(1))));
             let wet = (1.0 - smooth(5.0, 17.0, slope)) * smooth(0.8, -1.2, t40);
-            let f = grad(&h120, x, y, 8);
-            let fl = f.0.hypot(f.1).max(1e-4);
+            let f = grad(&h120, x, y, cells(32.0));
+            // ice followed the valley, not the slope between two bars: on 234 floor points of the
+            // 1 m lidar at Lake Blanche the slope over 100 m is random (axis resultant 0.18), over
+            // 450 m it is one direction (0.70) and the grooves agree (lane rock-till)
+            let i = grad(&valley, x, y, cells(200.0));
+            let il = i.0.hypot(i.1).max(1e-6);
             // floors, and the scree that cliffs drop on them; other steep ground keeps its forest
             let open = (1.0 - smooth(24.0, 34.0, deg(f))).max((2.0 * above).min(1.0));
             let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * open * source(x, y);
             // lake beds and the wave-washed rim keep their stones
-            let (la, lo) = at((x as f64 + 0.5 - half) * STEP_M, (y as f64 + 0.5 - half) * STEP_M);
-            let dry = water(la, lo).map_or(1.0, |w| smooth(0.0, 0.5, h[k] - w as f32));
+            let (la, lo) = at(x as f64 + 0.5, y as f64 + 0.5);
+            // (ground far below the level inside the padded mask is the slope under the outlet)
+            let dry = water(la, lo).map_or(1.0, |w| if h[k] < w as f32 - 1.05 { 1.0 } else { smooth(0.0, 0.5, h[k] - w as f32) });
             let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]).max(scoured) * dry;
-            [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, sward[k]]
+            [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * i.0 / il, 0.5 - 0.5 * i.1 / il, sward[k]]
                 .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
         })
         .collect();
@@ -247,10 +284,12 @@ impl Mix {
 }
 
 /// Snow score that must be exceeded for snow to lie on a day of the year: broad fields in June,
-/// hollows under cliffs in late July, nothing in September, building up again from October to
-/// New Year. Periodic, so no day jumps.
+/// hollows under cliffs in July, nothing in September, building up again from October to New
+/// Year. The summer knots give the snow area of the median year 2016 to 2026 above 2,900 m
+/// (Sentinel-2, docs/research/snowline-wasatch.md of lane scout-snowline: 8.6 km2
+/// on 15 June, 1.2 on 1 July, 0.04 on 15 July). Periodic, so no day jumps.
 pub fn snow_threshold(day: f64) -> f32 {
-    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 1.00), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    const YEAR: [(f64, f64); 9] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.70), (182.0, 0.97), (196.0, 1.11), (213.0, 1.14), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
     let d = (day - 1.0).rem_euclid(365.0) + 1.0;
     let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
     let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
@@ -311,7 +350,7 @@ impl Field {
         if let Some(f) = kept.iter().find(|f| f.anchor == a) {
             return f.clone();
         }
-        let f = Arc::new(Field { anchor: a, data: bake(height, plants, water, a, N), n: N });
+        let f = Arc::new(Field { anchor: a, data: bake(height, plants, water, a, ANCHOR_DEG, N, STEP_M), n: N });
         if kept.len() == 4 {
             kept.remove(0);
         }
@@ -324,9 +363,9 @@ impl Field {
         let d = self.data.as_ref()?;
         let (la, lo) = anchor_deg(self.anchor);
         let n = self.n;
-        let g = |m: f64| m / STEP_M + n as f64 / 2.0 - 0.5;
-        let (north, east) = grid_deg_m(la);
-        let (x, y) = (g((lon - lo) * east), g((lat - la) * north));
+        let (cn, ce) = cells_between(self.anchor, ANCHOR_DEG, STEP_M);
+        let g = |deg: f64, cells: i64| deg / ANCHOR_DEG * cells as f64 + n as f64 / 2.0 - 0.5;
+        let (x, y) = (g(lon - lo, ce), g(lat - la, cn));
         if x < 0.0 || y < 0.0 || x >= (n - 1) as f64 || y >= (n - 1) as f64 {
             return None;
         }
@@ -361,7 +400,7 @@ impl Field {
         let slab = smooth(-soft, soft, rock);
         let foot = smooth(-0.13, -0.03, rock) * smooth(-0.15, 0.25, n9 + 0.5 * n11);
         let talus = smooth(-soft, soft, t[1] + 0.24 * brk - 0.28 - 0.40 * green).max(foot) * (1.0 - slab);
-        let snow = smooth(-0.03, 0.03, t[2] + 0.045 * n13 + 0.035 * n11 + 0.018 * n9 - snow_at) * smooth(0.55, 0.72, nu);
+        let snow = smooth(-0.03, 0.03, t[2] + 0.045 * n13 + 0.022 * n11 + 0.008 * n9 - snow_at) * smooth(0.36, 0.52, nu);
         let lush = (0.10 + 0.60 * green + 0.45 * t[3] + 0.35 * n11 + 0.25 * n9).clamp(0.0, 1.0);
         Mix { w: t[4], slab, talus, snow, lush }
     }
@@ -556,8 +595,59 @@ mod tests {
     }
 
     #[test]
+    fn neighbouring_anchors_read_the_same_ground() {
+        // Rough hills; the grids of three anchors overlap by more than half.
+        let f = |lat: f64, lon: f64| {
+            let (y, x) = ((lat - 40.6) * M_PER_DEG, (lon + 111.7) * 84_400.0);
+            (3_050.0 + 60.0 * (x / 210.0).sin() * (y / 170.0).cos() + 0.4 * (1.9 * x).sin() * (2.3 * y).sin()) as f32
+        };
+        let plants = |lat: f64, lon: f64| ((lat * 9_000.0).sin() * (lon * 7_000.0).cos()) as f32 * 0.5 + 0.5;
+        let field = |a: (i32, i32)| Field { anchor: a, data: bake(&f, &plants, &|_, _| None, a, ANCHOR_DEG, 1_536, STEP_M), n: 1_536 };
+        let a = anchor(40.6, -111.7);
+        let (home, north, east) = (field(a), field((a.0 + 1, a.1)), field((a.0, a.1 + 1)));
+        let mut worst = 0.0f32;
+        for k in 0..2_000 {
+            let (u, v) = (unit(hash(k, 1, 7)) as f64, unit(hash(k, 2, 7)) as f64);
+            // 1.0 to 1.7 km towards the neighbour, off the edges of both grids
+            let (n, e) = ((40.609 + 0.006 * u, -111.705 + 0.01 * v), (40.597 + 0.006 * u, -111.692 + 0.008 * v));
+            for (p, other) in [(n, &north), (e, &east)] {
+                let (s, t) = (home.texel(p.0, p.1).unwrap(), other.texel(p.0, p.1).unwrap());
+                for c in 0..8 {
+                    worst = worst.max((s[c] - t[c]).abs());
+                }
+            }
+        }
+        // one step of the 8 bits, where a sum of another order rounds the other way
+        assert!(worst < 0.0045, "{worst}");
+    }
+
+    #[test]
     fn low_ground_has_no_field() {
-        assert!(bake(&|_, _| 1_300.0, &|_, _| 1.0, &|_, _| None, anchor(40.7, -111.86), 64).is_none());
+        assert!(bake(&|_, _| 1_300.0, &|_, _| 1.0, &|_, _| None, anchor(40.7, -111.86), ANCHOR_DEG, 64, STEP_M).is_none());
+    }
+
+    #[test]
+    fn the_distant_ring_keeps_the_means_of_the_near_grid() {
+        // Ridges 200 m high, 2 km apart, half covered by plants and so with some decimetres of
+        // roughness from cell to cell: both grids over the same 2 km around the anchor.
+        let (lat0, lon0) = (40.6, -111.7);
+        let f = |lat: f64, lon: f64| {
+            let (y, x) = ((lat - lat0) * M_PER_DEG, (lon - lon0) * 84_400.0);
+            (3_050.0 + 100.0 * (x / 320.0).sin() * (y / 390.0).cos() + 0.4 * (1.9 * x).sin() * (2.3 * y).sin()) as f32
+        };
+        let mean = |a: (i32, i32), lattice: f64, n: usize, step: f64, cut: usize| -> [f64; 8] {
+            let b = bake(&f, &|_, _| 0.5, &|_, _| None, a, lattice, n, step).unwrap();
+            let layer: usize = (0..MIPS).map(|m| 4 * (n >> m) * (n >> m)).sum();
+            let (lo, hi) = (n / 2 - cut, n / 2 + cut);
+            std::array::from_fn(|c| {
+                let sum: f64 = (lo..hi).flat_map(|y| (lo..hi).map(move |x| (y, x))).map(|(y, x)| b[c / 4 * layer + (y * n + x) * 4 + c % 4] as f64).sum();
+                sum / (255.0 * ((hi - lo) * (hi - lo)) as f64)
+            })
+        };
+        let (a, b) = (mean((1_624, -4_468), ANCHOR_DEG, 1_024, STEP_M, 256), mean((406, -1_117), FAR_ANCHOR_DEG, 256, FAR_STEP_M, 32));
+        for c in 0..8 {
+            assert!((a[c] - b[c]).abs() < 0.08, "channel {c}: near {:.3} far {:.3}", a[c], b[c]);
+        }
     }
 
     #[test]
@@ -568,7 +658,7 @@ mod tests {
         let basin = |peak: f32| move |lat: f64, _: f64| if (lat - lat0) * M_PER_DEG > 1_000.0 { peak } else { 2_690.0 };
         let zone = |peak: f32, water: Option<f64>| {
             let n = 640;
-            let b = bake(&basin(peak), &|_, _| 1.0, &|_, _| water, a, n)?;
+            let b = bake(&basin(peak), &|_, _| 1.0, &|_, _| water, a, ANCHOR_DEG, n, STEP_M)?;
             let layer: usize = (0..MIPS).map(|m| 4 * (n >> m) * (n >> m)).sum();
             Some(b[layer + (n / 2 * n + n / 2) * 4])
         };
@@ -588,7 +678,7 @@ mod tests {
             (3_000.0 + if y < 0.0 { 0.0 } else if y < 80.0 { 0.577 * y } else { 46.2 + 1.73 * (y - 80.0).min(46.0) }) as f32
         };
         let n = 128;
-        let b = bake(&f, &|_, _| 1.0, &|_, _| None, anchor(40.575, -111.625), n).unwrap();
+        let b = bake(&f, &|_, _| 1.0, &|_, _| None, anchor(40.575, -111.625), ANCHOR_DEG, n, STEP_M).unwrap();
         let at = |y: f64, c: usize| b[(((y / STEP_M) as usize + n / 2) * n + n / 2) * 4 + c];
         assert!(at(102.0, 0) > 170, "wall rock {}", at(102.0, 0));
         assert!(at(48.0, 1) > 150, "apron talus {}", at(48.0, 1));

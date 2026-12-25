@@ -19,6 +19,7 @@ VsOut fs_vs(uint vid : SV_VulkanVertexID)
 // ---- app.surface_resolve: material-resolve placeholder ----
 [[vk::binding(28, 0)]] SamplerState substrate_sampler;
 [[vk::binding(38, 0)]] Texture2DArray<float4> alpine_field; // stw_ecology::alpine (ADR 0107)
+[[vk::binding(39, 0)]] Texture2DArray<float4> alpine_far;   // its distant ring, 32 m cells
 #include "alpine.slang"
 
 struct ResolveParams
@@ -751,7 +752,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
         rock_m *= 1.0 - alp.w;
         grass_cov *= 1.0 - alp.w;
         talus *= 1.0 - alp.w;
-        if (alp.w > 0.5) on_rock1 = false;
     }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
@@ -1031,7 +1031,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (st.a > 0.0 && !on_rock1)
             // ADR 0025: the stand reads geology.rock itself, so st.a is its share of the non-rock
             // part; the rock part (below) is e of the pixel however dense the stand.
-            outc = lerp(outc, st.rgb * mat_over * stand_k, st.a * stand_keep * (1. - saturate(gb.r)));
+            // Trees on alpine slab, scree and snow are the map's and the islands': where they stand
+            // one by one (or will, once the map is built) the stand's mean canopy stays off.
+            outc = lerp(outc, st.rgb * mat_over * stand_k, st.a * stand_keep * (1. - saturate(gb.r)) * (1. - alp.w * alp.bare * (1. - smoothstep(4500., 5600., length(p)))));
     }
     if (rock_m > 0.0 || on_rock1) // geology-0001: the rock part of the pixel
     {

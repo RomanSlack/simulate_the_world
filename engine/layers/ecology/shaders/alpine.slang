@@ -5,20 +5,22 @@
 // Where each kind lies comes from the landform field (src/alpine.rs: 4 m cells, two layers);
 // its edges and everything finer are planet-fixed lattice noise (ADR 0009) on 2^-8 m integer
 // ECEF units, faded per octave before it goes under the footprint (ADR 0010). Reflectances are
-// measured medians: pink quartzite, dark crust lichen, melting snow
+// measured medians: pink quartzite (less the cast of the photos: their old snow has a* 6 to 10,
+// the lower end is taken out, as July snow can carry red algae), dark crust lichen, melting snow
 // (docs/research/measured-optics.md).
 //
 // Included by the app resolve. Needs `substrate_sampler` (trilinear) and AlpineFrame fields.
 
 struct AlpineFrame
 {
-    int4 q;        // xyz: camera ECEF in 2^-8 m units (floor); w: 1 on
+    int4 q;        // xyz: camera ECEF in 2^-8 m units (floor); w: 1 near grid, 2 distant ring, 3 both
     float4 sub;    // xyz: its fraction; w: snow threshold (falls with a bigger snow year)
-    float4 rel;    // xyz: camera minus the grid anchor (m, ECEF axes); w: 1 / grid width
-    float4 east;   // xyz: anchor east
-    float4 north;  // xyz: anchor north
+    float4 rel;    // xyz: camera minus the grid anchor (m, ECEF axes); w: unused
+    float4 east;   // xyz: anchor east; w: 1 / grid width east
+    float4 north;  // xyz: anchor north; w: 1 / grid width north
     float4 plane[3];  // joint set A, joint set B, sheeting: direction / spacing (1/m), w camera phase mod 1024
     float4 flow[4];   // horizontal directions 45 deg apart: xyz, w camera phase (m) mod 4096
+    float4 far[3];    // rel, east and north of the distant ring
 };
 
 struct AlpineGround
@@ -63,13 +65,18 @@ float4 alp_noise(int3 q, float3 sub, uint w, uint seed)
 // Weight of a feature of size `cell` metres under footprint fp.
 float alp_keep(float cell, float fp) { return 1.0 - smoothstep(0.22, 0.65, fp / cell); }
 
-float alp_noise2(float2 x, uint seed)
+// Noise on flow coordinates `m` (metres, across and along), which the CPU wraps at 4096 m. The
+// scales are powers of two and the lattice wraps with them, or the pattern would jump as the
+// camera crosses a wrap.
+float alp_noise2(float2 m, float2 scale, uint seed)
 {
-    int2 c = int2(floor(x));
+    float2 x = m * scale;
+    int2 c = int2(floor(x)), wrap = int2(4096.0 * scale) - 1;
     float2 f = x - float2(c);
     float2 u = f * f * (3.0 - 2.0 * f);
-    float a = alp_unit(alp_hash(int3(c, 7), seed)), b = alp_unit(alp_hash(int3(c + int2(1, 0), 7), seed));
-    float d = alp_unit(alp_hash(int3(c + int2(0, 1), 7), seed)), e = alp_unit(alp_hash(int3(c + 1, 7), seed));
+    int2 c0 = c & wrap, c1 = (c + 1) & wrap;
+    float a = alp_unit(alp_hash(int3(c0, 7), seed)), b = alp_unit(alp_hash(int3(c1.x, c0.y, 7), seed));
+    float d = alp_unit(alp_hash(int3(c0.x, c1.y, 7), seed)), e = alp_unit(alp_hash(int3(c1, 7), seed));
     return lerp(lerp(a, b, u.x), lerp(d, e, u.x), u.y) * 2.0 - 1.0;
 }
 
@@ -127,6 +134,9 @@ float alp_blocks(AlpineFrame A, float3 p, float bend, float fp)
 // a contour line of the ground and draws agate swirls, so it fades out below about 12 degrees.
 float alp_cut(float3 plane, float3 ns) { return smoothstep(0.16, 0.42, length(cross(plane, ns))); }
 
+// Joint i of a set, in mean spacings: real spacings vary.
+float alp_joint(int i, int wrap, int k) { return float(i) + 0.8 * (alp_unit(alp_hash(int3(alp_wrap(i, wrap), k, 0), 130u)) - 0.5); }
+
 // Broken bedrock: the two steep joint sets and the sheeting at four sizes (x 8, x 2, x 1/2, x 1/6 of
 // the base spacing). Every block between the joints rests at its own angle in its own tone, and a
 // joint opens and closes along its length: tone or parting per joint set would rule the wall in plaid.
@@ -150,10 +160,21 @@ float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, flo
         if (keep > 0.0)
         {
             float3 x = x0 * z + (e < 2 ? 0.16 * bend : 0.14 * bend + 0.08 * fine_bend);
-            float3 f = floor(x), t = x - f;
-            // a set that runs along the ground does not divide it (alp_cut)
-            int3 id;
-            [unroll] for (int k = 0; k < 3; ++k) id[k] = cut[k] > 0.4 ? alp_wrap(int(f[k]), wrap) : 0;
+            // Each set is shifted from block to block of the older ones, so its joints end on theirs
+            // (corners are T, not X, as in the field; lane cause-rockpattern measured both). A set
+            // that runs along the ground does not divide it (alp_cut).
+            int3 id = 0, near = 0;
+            float3 d3 = 0.0;
+            [unroll] for (int k = 0; k < 3; ++k)
+            {
+                if (k > 0) x[k] += alp_unit(alp_hash(int3(id[0], k == 1 ? 7 : id[1], e), 130u + uint(k)));
+                int i = int(floor(x[k] + 0.5));
+                int c = x[k] < alp_joint(i, wrap, k) ? i - 1 : i;
+                float lo = x[k] - alp_joint(c, wrap, k), hi = alp_joint(c + 1, wrap, k) - x[k];
+                id[k] = cut[k] > 0.4 ? alp_wrap(c, wrap) : 0;
+                near[k] = alp_wrap(lo < hi ? c : c + 1, wrap);
+                d3[k] = min(lo, hi);
+            }
             uint h = alp_hash(id, 61u + uint(e));
             float amp = keep * (e == 0 ? 0.50 : e == 1 ? 0.50 : e == 2 ? 0.34 : 0.22) * lerp(0.40, 1.0, steep);
             g += alp_dir(h) * amp;
@@ -162,10 +183,10 @@ float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, flo
             {
                 // the nearest joint of this set, and which stretch of it this is (cells of the other two)
                 int3 j = id;
-                j[k] = alp_wrap(int(floor(x[k] + 0.5)), wrap);
+                j[k] = near[k];
                 uint hj = alp_hash(j, 70u + uint(e * 3 + k));
                 float open = (0.03 + 0.11 * alp_unit(hj)) * smoothstep(0.35, 0.65, alp_unit(hj * 31u)) * lerp(0.22, 1.0, steep); // polish keeps them tight
-                float d = min(t[k], 1.0 - t[k]), aa = 0.7 * fp / size[k];
+                float d = d3[k], aa = 0.7 * fp / size[k];
                 dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * cut[k] * lerp(0.70, 1.0, steep));
             }
         }
@@ -178,15 +199,30 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     AlpineGround o;
     o.w = 0.0; o.bare = 0.0; o.albedo = 0.1; o.n = ns; o.rough = 0.9;
     if (A.q.w == 0) return o;
-    float3 r = A.rel.xyz + p;
-    float2 uv = float2(dot(r, A.east.xyz), dot(r, A.north.xyz)) * A.rel.w + 0.5;
+    // the 4 m grid where it reaches, the 32 m ring beyond it
+    float3 r = A.rel.xyz + p, rf = A.far[0].xyz + p;
+    float2 uv = float2(dot(r, A.east.xyz) * A.east.w, dot(r, A.north.xyz) * A.north.w) + 0.5;
+    float2 uf = float2(dot(rf, A.far[1].xyz) * A.far[1].w, dot(rf, A.far[2].xyz) * A.far[2].w) + 0.5;
     float inside = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
-    if (inside <= 0.0) return o;
-    float lod = log2(max(fp / 4.0, 1.0));
-    float4 zone = alpine_field.SampleLevel(substrate_sampler, float3(uv, 1.0), lod);
-    float w = zone.x * smoothstep(0.0, 0.06, inside);
+    float k_near = (A.q.w & 1) != 0 ? smoothstep(0.0, 0.06, inside) : 0.0;
+    float inside_far = min(min(uf.x, uf.y), min(1.0 - uf.x, 1.0 - uf.y));
+    float k_far = (A.q.w & 2) != 0 ? smoothstep(0.0, 0.06, inside_far) : 0.0;
+    float4 zone = 0.0, land = 0.0;
+    if (k_far > 0.0 && k_near < 1.0)
+    {
+        float lod = log2(max(fp / 32.0, 1.0));
+        zone = alpine_far.SampleLevel(substrate_sampler, float3(uf, 1.0), lod);
+        zone.x *= k_far;
+        land = alpine_far.SampleLevel(substrate_sampler, float3(uf, 0.0), lod);
+    }
+    if (k_near > 0.0)
+    {
+        float lod = log2(max(fp / 4.0, 1.0));
+        zone = lerp(zone, alpine_field.SampleLevel(substrate_sampler, float3(uv, 1.0), lod), k_near);
+        land = lerp(land, alpine_field.SampleLevel(substrate_sampler, float3(uv, 0.0), lod), k_near);
+    }
+    float w = zone.x;
     if (w < 0.004) return o;
-    float4 land = alpine_field.SampleLevel(substrate_sampler, float3(uv, 0.0), lod);
 
     float3 qf = A.sub.xyz + p * 256.0;
     float3 fl = floor(qf);
@@ -203,16 +239,23 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float brk = 0.24 * n13.w + 0.34 * n11.w + 0.40 * n9.w + 0.22 * n7.w + 0.08 * n5.w;
     float nu = dot(ns, up);
     float green = zone.w; // plant cover of the 30 m July albedo
-    float soft = 0.035 + 0.05 * smoothstep(0.5, 8.0, fp);
+    // An edge is as wide as the breakup too small to draw: the variance of every faded octave and
+    // of the joint blocks goes into its softness (0.46: standard deviation of a unit smoothstep).
+    float4 gone = 1.0 - pow(float4(alp_keep(32.0, fp), alp_keep(8.0, fp), alp_keep(2.0, fp), alp_keep(0.5, fp)), 2.0);
+    float brk_var = dot(gone, float4(0.0063, 0.0126, 0.0174, 0.0053));
+    float2 blocks_gone = 1.0 - pow(float2(alp_keep(12.0, fp), alp_keep(3.0, fp)), 2.0);
+    float soft = sqrt(0.035 * 0.035 + 4.7 * (0.0196 * brk_var + dot(blocks_gone, float2(0.0048, 0.0033))));
+    float soft_b = sqrt(0.035 * 0.035 + 4.7 * 0.0576 * brk_var);
+    float soft_s = 0.030 + 0.015 * smoothstep(0.5, 8.0, fp);
 
     float rock = land.x + 0.14 * brk + alp_blocks(A, p, n13.w, fp) - 0.30 - 0.44 * green + 0.22 * (1.0 - smoothstep(0.60, 0.78, nu));
     float slab = smoothstep(-soft, soft, rock);
     float steep = 1.0 - smoothstep(0.66, 0.82, nu);
-    float talus = smoothstep(-soft, soft, land.y + 0.24 * brk - 0.28 - 0.40 * green);
+    float talus = smoothstep(-soft_b, soft_b, land.y + 0.24 * brk - 0.28 - 0.40 * green);
     // blocks shed from an outcrop lie along its foot
     talus = max(talus, smoothstep(-0.13, -0.03, rock) * smoothstep(-0.15, 0.25, n9.w + 0.5 * n11.w)) * (1.0 - slab);
-    float snow = smoothstep(-0.02 - 0.3 * soft, 0.02 + 0.3 * soft, land.z + 0.045 * n13.w + 0.035 * n11.w + 0.018 * n9.w - A.sub.w)
-               * smoothstep(0.55, 0.72, nu);
+    float snow = smoothstep(-soft_s, soft_s, land.z + 0.045 * n13.w + 0.022 * n11.w + 0.008 * n9.w - A.sub.w)
+               * smoothstep(0.36, 0.52, nu);
     float turf = saturate(1.0 - slab - talus);
 
     // --- turf: sedges and forbs over dark soil, wetter and greener in the hollows
@@ -260,11 +303,12 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     // forbs in flower: patches of one kind, single heads near, their mean far
     float bloom = smoothstep(0.05, 0.45, n13.w + 0.5 * n11.w) * lush * (1.0 - worn);
     {
-        uint kind = alp_hash(q >> 12, 21u) & 3u;
+        // patches of 16 m with borders as ragged as the ground
+        uint kind = alp_hash((q + int3(2600.0 * n11.xyz + 900.0 * n9.xyz)) >> 12, 21u) & 3u;
         float3 petal = kind == 0u ? float3(0.55, 0.36, 0.02) : kind == 1u ? float3(0.52, 0.50, 0.44) : kind == 2u ? float3(0.13, 0.11, 0.38) : float3(0.50, 0.09, 0.03);
         uint h = alp_hash(q >> 3, 22u);
-        float head = alp_unit(h) < 0.10 ? alp_keep(0.031, fp) : 0.0;
-        rho_t = lerp(rho_t, petal, bloom * lerp(0.06, head, alp_keep(0.031, fp)));
+        float head = alp_unit(h) < 0.05 ? alp_keep(0.031, fp) : 0.0;
+        rho_t = lerp(rho_t, petal, bloom * lerp(0.03, head, alp_keep(0.031, fp)));
     }
 
     // --- polished slab
@@ -275,7 +319,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         float body = 1.0 + 0.10 * n13.w + 0.12 * n11.w + 0.10 * n9.w + 0.07 * n7.w + 0.08 * n5.w + 0.12 * n3.w;
         // iron skins the polish in patches of metres, rust red beside bare pink quartzite
         float iron = smoothstep(0.0, 0.45, n11.w - 0.4 * n13.w + 0.35 * n9.w);
-        rho_s = lerp(float3(0.390, 0.312, 0.268), float3(0.335, 0.182, 0.112), 0.75 * iron) * body;
+        rho_s = lerp(float3(0.362, 0.322, 0.264), float3(0.300, 0.190, 0.114), 0.65 * iron) * body;
         // joints: three plane sets, bent a little by the 8 m and 2 m noise
         float crack = 0.0;
         int3 plate = 0;
@@ -300,8 +344,22 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         n_s += alp_dir(hp) * (0.10 * alp_keep(1.7, fp));
         rho_s *= 1.0 + 0.22 * (alp_unit(hp) - 0.5) * alp_keep(1.7, fp);
         // Walls are not polished: broken, greyer, stained down the face.
-        rho_s = lerp(rho_s, float3(0.128, 0.111, 0.098) * body * (1.0 + 0.25 * n11.w) + 0.35 * iron * float3(0.10, 0.03, 0.0), 0.8 * steep);
+        rho_s = lerp(rho_s, float3(0.120, 0.113, 0.099) * body * (1.0 + 0.25 * n11.w) + 0.35 * iron * float3(0.10, 0.03, 0.0), 0.8 * steep);
         rho_s *= alp_fracture(A, p, ns, fp, n11.w + 0.6 * n13.w, n9.w, steep, n_s);
+        // where the ice plucked instead of polished: angular facets of half a metre and a decimetre
+        float plucked = smoothstep(0.02, 0.32, n11.w + 0.7 * n9.w + 0.3 * n7.w - 0.2 * n13.w) * (1.0 - steep);
+        [unroll] for (int e = 0; e < 2; ++e)
+        {
+            uint tw = e == 0 ? 7u : 5u;
+            float keep = plucked * alp_keep(e == 0 ? 0.5 : 0.125, fp);
+            if (keep > 0.0)
+            {
+                float tone;
+                float4 c = alp_block(q, sub, tw, 95u + uint(e), ns, 1.0, tone);
+                n_s += (0.75 * keep) * (c.xyz - ns);
+                rho_s *= 1.0 + keep * (0.34 * (tone - 0.5) - 0.16 * (1.0 - smoothstep(0.0, 0.10, c.w)));
+            }
+        }
         // striations and grooves along the old ice flow (two nearest of four directions)
         float2 fd = zone.yz * 2.0 - 1.0;
         float3 f3 = A.east.xyz * fd.x + A.north.xyz * fd.y;
@@ -314,14 +372,14 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             {
                 float4 ac = A.flow[(j + 2) & 3];
                 float along = A.flow[j].w + dot(A.flow[j].xyz, p), across = ac.w + dot(ac.xyz, p);
-                float g0 = alp_noise2(float2(across * 3.0, along * 0.12), 41u) * alp_keep(0.33, fp);
-                float g1 = alp_noise2(float2(across * 16.0, along * 0.5), 42u) * alp_keep(0.0625, fp);
-                float g2 = alp_noise2(float2(across * 70.0, along * 1.5), 43u) * alp_keep(0.0143, fp);
+                float g0 = alp_noise2(float2(across, along), float2(4.0, 0.125), 41u) * alp_keep(0.25, fp);
+                float g1 = alp_noise2(float2(across, along), float2(16.0, 0.5), 42u) * alp_keep(0.0625, fp);
+                float g2 = alp_noise2(float2(across, along), float2(64.0, 1.0), 43u) * alp_keep(0.0156, fp);
                 str += share * (0.5 * g0 + 0.35 * g1 + 0.3 * g2);
                 n_s += ac.xyz * (share * (0.10 * g0 + 0.10 * g1 + 0.09 * g2));
             }
         }
-        rho_s *= 1.0 + 0.16 * str;
+        rho_s *= 1.0 + 0.16 * str * (1.0 - plucked);
         // dark crust lichen where water lingers; the polished crowns stay clean
         float lichen = (1.0 - 0.6 * steep) * smoothstep(0.16, 0.42, 0.45 * n9.w + 0.40 * n7.w + 0.30 * n5.w + 0.25 * n3.w - 0.14);
         rho_s = lerp(rho_s, float3(0.128, 0.107, 0.072) * (1.0 + 0.4 * n3.w), lerp(0.34, 0.50, steep) * lichen);
@@ -333,25 +391,39 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         rough_s = lerp(0.5, 0.9, saturate(lichen + crack));
     }
 
-    // --- talus: three size classes, big blocks over small
+    // --- talus: four size classes, big blocks over small, sorted into chutes down the slope
     float3 rho_b = 0.0, n_b = ns;
     if (talus > 0.0)
     {
         float shade = 1.0, got = 0.0, kept = 0.0;
-        float3 col = float3(0.268, 0.212, 0.180);
-        [unroll] for (int k = 0; k < 3; ++k)
+        float3 col = float3(0.252, 0.218, 0.190);
+        // streaks 4 m wide and 64 m long along the two nearest of four fixed directions
+        float3 fall = ns - up * dot(ns, up);
+        float fall_l = length(fall), chute = 0.0;
+        [unroll] for (int f = 0; f < 4; ++f)
         {
-            uint bw = 9u - 2u * uint(k);               // 2 m, 0.5 m, 12 cm
+            float share = smoothstep(0.71, 0.98, abs(dot(fall, A.flow[f].xyz)) / max(fall_l, 1e-3)) * smoothstep(0.25, 0.42, fall_l);
+            if (share > 0.0)
+            {
+                float4 ac = A.flow[(f + 2) & 3];
+                float2 at = float2(ac.w + dot(ac.xyz, p), A.flow[f].w + dot(A.flow[f].xyz, p));
+                chute += share * alp_noise2(at, float2(0.25, 0.015625), 47u) * alp_keep(4.0, fp);
+            }
+        }
+        [unroll] for (int k = 0; k < 4; ++k)
+        {
+            uint bw = 11u - 2u * uint(k);              // 8 m, 2 m, 0.5 m, 12 cm
             float cell = float(1u << bw) / 256.0;
             float keep = alp_keep(cell, fp);
             if (keep > 0.0 && got < 0.99)
             {
                 float tone;
-                float4 b = alp_block(q, sub, bw, 51u + uint(k), ns, k == 0 ? 0.30 + 0.35 * saturate(0.5 + n13.w) : k == 1 ? 0.60 : 0.55, tone);
+                float4 b = alp_block(q, sub, bw, 51u + uint(k), ns,
+                    k == 0 ? 0.22 * saturate(0.35 + n13.w + 0.8 * chute) : k == 1 ? 0.25 + 0.35 * saturate(0.5 + n13.w + chute) : k == 2 ? 0.60 : 0.55, tone);
                 if (b.w > 0.0)
                 {
                     float take = keep * (1.0 - got);
-                    float3 t = lerp(float3(0.200, 0.180, 0.165), float3(0.372, 0.284, 0.238), tone) * (0.80 + 0.45 * frac(tone * 7.0));
+                    float3 t = lerp(float3(0.192, 0.178, 0.166), float3(0.352, 0.288, 0.244), tone) * (0.80 + 0.45 * frac(tone * 7.0));
                     rho_b += take * t * lerp(0.30, 1.0, smoothstep(-0.02, 0.12, b.w)) * lerp(0.80, 1.0, smoothstep(0.0, 0.22, b.w));
                     n_b += take * 1.6 * (b.xyz - ns);
                     got += take;
@@ -359,7 +431,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             }
         }
         rho_b += (1.0 - got) * col * (0.80 + 0.22 * n9.w + 0.22 * n11.w);
-        rho_b *= 1.0 + 0.10 * n7.w + 0.12 * n3.w;
+        rho_b *= 1.0 + 0.10 * n7.w + 0.12 * n3.w - 0.22 * chute; // coarse chutes are the darker ones
         n_b -= 0.10 * (n5.xyz + n3.xyz);
         n_b = normalize(n_b);
     }
