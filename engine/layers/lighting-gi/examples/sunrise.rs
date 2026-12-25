@@ -283,16 +283,10 @@ fn air(t: &Terrain) {
         let (az, _, app, _) = sun_at(&s, lat, lon, h);
         let toa = s.sun_irradiance_toa.map(f64::from);
         let sun = [app.cos() * az.sin(), app.cos() * az.cos(), app.sin()];
-        let far_sun = |_: ()| {
-            // the same air without its direct beam: the single-scatter terms are linear in the
-            // sun transmittance, so a transmittance LUT of "opaque" leaves psi alone
-            let mut dark = Luts { transmittance: luts.transmittance.clone(), multiscatter: luts.multiscatter.clone(), multiscatter_albedo: luts.multiscatter_albedo.clone() };
-            for d in &mut dark.transmittance.data {
-                *d = [9.0; 4];
-            }
-            dark
-        };
-        let dark = far_sun(());
+        // the same air without its direct beam: the single-scatter terms are linear in the
+        // sun transmittance, so a transmittance LUT of "opaque" leaves psi alone
+        let mut dark = Luts { transmittance: luts.transmittance.clone(), multiscatter: luts.multiscatter.clone(), multiscatter_albedo: luts.multiscatter_albedo.clone() };
+        dark.transmittance.data.fill([9.0; 4]);
         for off in [0.0f64, 30.0] {
             for km in [5.0, 15.0] {
                 let a = az + off.to_radians();
