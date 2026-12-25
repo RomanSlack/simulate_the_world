@@ -12,6 +12,7 @@
 //! * [`pass`]: `clouds.march`, `clouds.reconstruct`, `clouds.composite` in render-core's frame graph;
 //! * [`clipmap`] (clouds-0010): the baked density clipmap and `clouds.bake`.
 
+pub mod bound;
 pub mod calibrate;
 pub mod clipmap;
 pub mod density;

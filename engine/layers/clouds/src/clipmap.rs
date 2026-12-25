@@ -157,6 +157,12 @@ impl CellRange {
         CellRange { lo: vec![lo; NLAT * NLON], hi: vec![hi; NLAT * NLON] }
     }
 
+    /// (lowest base, highest top) of one cell; None where it is clear.
+    pub fn cell(&self, i: usize, j: usize) -> Option<(f32, f32)> {
+        let k = i * NLON + j;
+        (self.hi[k] > self.lo[k]).then_some((self.lo[k], self.hi[k]))
+    }
+
     /// (lowest base, highest top) over the cells within `radius_m` (plus one cell) of the
     /// point at geodetic (lat, lon) (rad), with a 20 m margin; None where it is clear.
     pub fn query(&self, lat: f64, lon: f64, radius_m: f64) -> Option<(f64, f64)> {

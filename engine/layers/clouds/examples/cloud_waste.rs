@@ -3,7 +3,8 @@
 //! `clip`: texels the clipmap bakes per frame and how many lie outside every cloud layer.
 //! `rays`: primary march steps of the Valley View profile, by what they find.
 use glam::{DVec3, EulerRot};
-use stw_clouds::clipmap::{CellRange, ClipPlanner, ClipSettings, GROUPS};
+use stw_clouds::bound::{RayBound, elevation_azimuth};
+use stw_clouds::clipmap::{CellRange, ClipPlanner, ClipSettings};
 use stw_clouds::density::{cloud_column, density_at};
 use stw_clouds::pass::REGION_M;
 use stw_clouds::{CloudNoise, CloudParams, NP_WORLD_SEED, Snapshot, calibrate, layer_seed};
@@ -19,32 +20,33 @@ fn load(id: &str, noise: &CloudNoise) -> Snapshot {
 fn clip(s: &Snapshot) {
     let cells = CellRange::from_snapshot(s);
     let shell = stw_clouds::field::shell_heights(s);
-    let set = ClipSettings::default();
-    println!("clipmap, {}: Mtexel per frame over 600 frames at 100 fps after the first full bake", s.id);
-    println!("height_km speed_mps  scroll refresh  empty_refresh  valid enabled");
-    for (h, v) in [(1.5e3, 0.0), (3e3, 0.0), (3e3, 300.0), (10e3, 0.0), (10e3, 1000.0), (50e3, 5000.0), (200e3, 0.0), (1000e3, 0.0)] {
-        let mut p = ClipPlanner::new();
-        let (mut scroll, mut refresh, mut empty) = (0u64, 0u64, 0u64);
-        for f in 0..660 {
-            let lon = -111.8f64.to_radians() + f as f64 * 0.01 * v / 4.8e6;
-            let cam = WGS84.geodetic_to_ecef(40.65f64.to_radians(), lon, h);
-            let (jobs, u) = p.plan(&set, cam, h, 0.0021, shell, &cells);
-            if f < 60 {
-                continue;
+    for trim_refresh in [false, true] {
+        let set = ClipSettings { trim_refresh, ..ClipSettings::default() };
+        println!("trim_refresh {trim_refresh}");
+        println!("clipmap, {}: Mtexel per frame over 600 frames at 100 fps after the first full bake", s.id);
+        println!("height_km speed_mps  baked  of it outside every layer  valid levels, enabled levels");
+        for (h, v) in [(1.5e3, 0.0), (3e3, 0.0), (3e3, 300.0), (10e3, 0.0), (10e3, 1000.0), (50e3, 5000.0), (200e3, 0.0), (1000e3, 0.0)] {
+            let mut p = ClipPlanner::new();
+            let (mut total, mut empty) = (0u64, 0u64);
+            for f in 0..660 {
+                let lon = -111.8f64.to_radians() + f as f64 * 0.01 * v / 4.8e6;
+                let cam = WGS84.geodetic_to_ecef(40.65f64.to_radians(), lon, h);
+                let (jobs, u) = p.plan(&set, cam, h, 0.0021, shell, &cells);
+                if f < 60 {
+                    continue;
+                }
+                for j in jobs {
+                    let lv = &u.levels[j.level];
+                    // a standing camera has only refresh jobs; for a moving one this is all jobs
+                    total += j.texels();
+                    let dz = f64::from(lv.bake[2]);
+                    let out = (j.g0..j.g0 + j.ng).filter(|&g| ((4 * g + 4) as f64) * dz < f64::from(lv.zr[0]) - dz || (4 * g) as f64 * dz > f64::from(lv.zr[1]) + dz).count() as u64;
+                    empty += j.texels() / j.ng as u64 * out;
+                }
             }
-            for j in jobs {
-                let lv = &u.levels[j.level];
-                // refresh jobs span the whole box in y and height, scroll jobs of x do too but
-                // only exist on frames whose box moved
-                let is_refresh = j.ny == 256 && j.ng == GROUPS && v == 0.0 || j.nx >= 1 && j.ny == 256 && j.ng == GROUPS && j.x0 + j.nx < i64::MAX && v > 0.0;
-                if is_refresh { refresh += j.texels() } else { scroll += j.texels() }
-                let dz = f64::from(lv.bake[2]);
-                let out = (j.g0..j.g0 + j.ng).filter(|&g| ((4 * g + 4) as f64) * dz < f64::from(lv.zr[0]) - dz || (4 * g) as f64 * dz > f64::from(lv.zr[1]) + dz).count() as u64;
-                empty += j.texels() / j.ng as u64 * out;
-            }
+            let k = 1.0 / 600.0 / 1e6;
+            println!("{:7.1} {v:8.0}  {:.4}  {:.4}   {:08b} {:08b}", h / 1e3, total as f64 * k, empty as f64 * k, p.stats.valid_mask, p.stats.enabled_mask);
         }
-        let k = 1.0 / 600.0 / 1e6;
-        println!("{:7.1} {v:8.0}  {:.4}  {:.4}  {:.4}   {:08b} {:08b}", h / 1e3, scroll as f64 * k, refresh as f64 * k, empty as f64 * k, p.stats.valid_mask, p.stats.enabled_mask);
     }
 }
 
@@ -102,6 +104,8 @@ fn rays(noise: &CloudNoise) {
         let s = snaps.entry(q.snap).or_insert_with(|| load(q.snap, noise));
         let cells = CellRange::from_snapshot(s);
         let shell = stw_clouds::field::shell_heights(s);
+        let bound = RayBound::new(&cells, q.lat.to_radians(), q.lon.to_radians(), q.h, 1000.0);
+        let (mut b_before, mut b_after, mut b_cut) = (0u64, 0u64, 0u64);
         let par = CloudParams { fine_shapes: true, ..CloudParams::default() };
         let (la, lo) = (q.lat.to_radians(), q.lon.to_radians());
         let cam = WGS84.geodetic_to_ecef(la, lo, q.h);
@@ -148,6 +152,8 @@ fn rays(noise: &CloudNoise) {
                 let k = ek.ln_1p();
                 let map = |x: f64| ta + len * ((k * x).exp() - 1.0) / ek;
                 let j = ((ix * 37 + iy * 17) % 64) as f64 / 64.0;
+                let (sin_el, az) = elevation_azimuth(la, lo, d);
+                let rb = bound.range(sin_el, az).unwrap_or((f64::INFINITY, f64::INFINITY));
                 let mut kinds = Vec::new();
                 let mut trans = 1.0f64;
                 let mut c_at = ta;
@@ -165,6 +171,9 @@ fn rays(noise: &CloudNoise) {
                     let (lat, lon, h) = WGS84.ecef_to_geodetic(pos);
                     let spans = col.layers.iter().any(|l| (l.cover > 0.0 || l.cover_lod0 > 0.0) && l.water_path_g_m2 > 0.0 && h > l.base_m && h < l.top_m);
                     let sig = if spans { f64::from(density_at(pos, lat, lon, h, &col, 60.0, tt * pa, &par, noise).sigma_t_per_m) } else { 0.0 };
+                    b_before += u64::from(t1 < rb.0);
+                    b_after += u64::from(t0 > rb.1);
+                    b_cut += u64::from(spans && (t1 < rb.0 || t0 > rb.1));
                     kinds.push(if sig > 0.0 { 2u8 } else { spans as u8 });
                     trans *= (-sig * (t1 - t0)).exp();
                     if trans < 0.01 {
@@ -191,6 +200,7 @@ fn rays(noise: &CloudNoise) {
             "{:12} {:9.2} {:6.1} {:12.1} {:14.1} {:14.1} {:14.1} {:8.1} | {:10.1} {:14.1} {:14.1}",
             q.name, cloudy as f64 / total_rays as f64, c[0] as f64 / total_rays as f64, pc(c[1]), pc(c[2]), pc(c[3]), pc(c[4]), pc(c[5]), pc(c[6]), pc(c[7]), fetches as f64 / total_rays as f64
         );
+        println!("             ray bound skips {:.1}% of the steps before the first ring with cloud and {:.1}% after the last; steps with a layer it cut: {b_cut}", pc(b_before), pc(b_after));
     }
 }
 
