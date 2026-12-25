@@ -80,7 +80,7 @@
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `rocks-01-vv014-foot.jpg`: foot of Mount Olympus: photo vv014, before, and with the rock formations of the 1:24,000 maps (ADR 0253). Live engine, RTX PRO 4500. The strip the coarse map called limestone is Tintic Quartzite, and its ledges now stand where the photo has them; they are still too round and too pale. Blind review picked the new one.
-- `rocks-02-granite.jpg`: granite walls of Little Cottonwood Canyon before, with the measured granite colour, and with colours for shale and gneiss (none in this view). Live engine, RTX PRO 4500.
+- `rocks-02-granite.jpg`: granite walls of Little Cottonwood Canyon before, with the measured granite colour (now an option, off by default), and with colours for shale and gneiss (none in this view). Live engine, RTX PRO 4500.
 - `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
 - `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
 # 2026-12-25
@@ -91,3 +91,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `rocks-03-vv014-foot-t9.jpg`: the same slope on terrain train T9 (scrub over the lower ribs): photo, without and with the rock formations, from one binary (fe554bc2c, 400 frames). Live engine, RTX PRO 4500.
