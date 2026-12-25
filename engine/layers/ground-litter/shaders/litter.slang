@@ -211,7 +211,7 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
         if (mat == WOOD) bare = 1.0;
         float3 bark = p.rgb.rgb * (0.45 + 1.1 * furrow) * (0.85 + 0.3 * fine);
         float crack = smoothstep(0.62, 0.80, noise3(o * float3(3.0, 120.0, 120.0), salt + 3u, foot * 120.0));
-        float3 grey = GREY_WOOD * (1.0 + 0.5 * hashf(salt * 2891336453u) * (1.0 - decay));
+        float3 grey = GREY_WOOD * (0.8 + 0.4 * hashf(salt * 2891336453u) * (1.0 - decay));
         float3 wood = lerp(grey, lerp(grey, ROT, 0.8), smoothstep(0.55, 0.85, decay + 0.35 * (big - 0.5)));
         if (mat == WOOD) wood = lerp(wood, float3(0.26, 0.17, 0.09), 0.6 * (1.0 - decay)); // broken ends show fresher wood
         wood *= (0.70 + 0.6 * furrow) * (0.88 + 0.24 * fine) * (1.0 - 0.6 * crack);

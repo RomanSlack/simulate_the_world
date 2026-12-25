@@ -22,7 +22,8 @@ float litter_needles(float3 p)
     float2 cov = litter_field.SampleLevel(substrate_sampler, float3(uv, 0.0), 0.0).rg;
     int2 t = clamp(int2(uv * float(litter_view.window.x)), int2(0), int2(litter_view.window.x - 1));
     uint form = uint(litter_field.Load(int4(t, 2, 0)).a * 255.0 + 0.5) >> 5u; // shed.rs Form
-    return e.x * e.y * saturate(cov.x + (form == 2u || form == 3u ? 0.85 : 0.2) * cov.y);
+    // Where half the ground is needles the brush is gone altogether.
+    return e.x * e.y * smoothstep(0.03, 0.50, cov.x + (form == 2u || form == 3u ? 0.6 : 0.1) * cov.y);
 }
 
 // `terrain`: the lit ground so far, `share`: how much of the pixel is open ground, `shade`: light left
