@@ -2139,6 +2139,7 @@ dependencies = [
  "stw-celestial",
  "stw-core-coords",
  "stw-flight-camera",
+ "stw-geology",
  "stw-planet-shape",
  "stw-render-core",
  "stw-terrain",
