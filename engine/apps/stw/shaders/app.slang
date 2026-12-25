@@ -28,7 +28,7 @@ struct ResolveParams
     float4 sun;             // xyz: unit direction to the sun terrain shades with
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint); w: day of year + the camera's elevation (m) / 10000
     float4 sky_w;           // rgb: terrain's sky weight K
-    float4 camera;          // xyz: camera ECEF (f32)
+    float4 camera;          // xyz: camera ECEF (f32); w: 1 keeps the ribs bare (STW_RIB_SCRUB=0)
     float4 substrate;       // local camera ECEF, study strength
     float4 micro;           // x: 2 coarse talus, 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
@@ -42,6 +42,7 @@ struct ResolveParams
     float4x4 block_sun;
     float4x4 tree_sun;
     float4x4 tree_far;
+    float4x4 tree_near;
     float4 sky_lobe[9];
     float4 sky_rest;
     float4 roots[16];
@@ -122,8 +123,10 @@ float3 shading_normal(int2 px, float3 n_face)
 
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
+[[vk::binding(36, 0)]] Texture2D<float> tree_near; // the trees' fine sun map (ADR 0135)
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
+#include "../../../layers/trees-broadleaf/shaders/plant_sun.slang"
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
@@ -308,6 +311,16 @@ float3 mineral_sun(float3 n, float3 eye, float rough, float3 diffuse)
     return nl * F * (a2 * vis / (q * q) - diffuse);
 }
 
+// How far scrub closes over the rock at camera-relative p (ADR 0120): the height line of
+// geology.rock's rib_scrub without its ragged edge.
+float scrub_line(float3 p)
+{
+    float3 x = rp.camera.xyz + p;
+    float3 up = normalize(float3(x.xy, x.z * 1.00673950)); // geodetic
+    float h = length(x.xy) * length(up.xy) + x.z * up.z - 6378137.0 * sqrt(1.0 - 0.00669437999 * up.z * up.z);
+    return rp.camera.w > 0.5 ? 0.0 : 1.0 - smoothstep(2170.0, 2380.0, h);
+}
+
 // The terrain bridge denominator must keep its original lighting. Only
 // replace incident sky in the final shading, after recovering reflectance.
 float3 slope_sky(float3 n, float3 up)
@@ -446,13 +459,18 @@ float4 resolve_surface(VsOut i)
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
     // A pixel beside a blade shares its depth quad, so every normal and ray there is the blade's.
     bool by_blade = gb.r > 0.0;
-    if (!by_blade && gb.a > 0.0)
+    if (!by_blade && (gb.a > 0.0 || (rp.trees.y > 0.5 && rp.snow.x > 0.5))) // the snow buries the canopy, not the blades
         by_blade = max(max(grass_surface.Load(int3(px + int2(1, 0), 0)).r, grass_surface.Load(int3(px - int2(1, 0), 0)).r),
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
-    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    float4x4 to_sun = rp.tree_sun;
+    float up_sun = dot(rp.sun.xyz, normalize(rp.camera.xyz));
+    float far_sun = far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
+    float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover) * far_sun;
     resolved_sun = sunlight;
+    // What only taller plants shade: shrubs.surface holds its own crowns' shadows and sun_vis.
+    float over_shrubs = (1.0 - high_cover) * far_sun;
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -476,12 +494,6 @@ float4 resolve_surface(VsOut i)
     // 4% umbra term as the leaf shader. Keep local occluders opaque.
     if (rp.substrate.w < 0.0)
         sunlight += incident * (.04 * high_cover);
-    // Past the sun map the ground takes the broadleaves' shadow from their coarser rings.
-    if (rp.tree_far[3][3] != 0.0)
-    {
-        float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
-        sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - smoothstep(.84, .998, max(m.x, m.y)));
-    }
     float litter;
     float root_access = root_sky(p, litter);
     if (rp.woodland_offset.w > .0)
@@ -506,7 +518,6 @@ float4 resolve_surface(VsOut i)
         if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))
         {
             float3 ns = normalize(terrain_normal.Load(int3(px, 0)).xyz * 2.0 - 1.0);
-            if (dot(ns,p) > 0.0) ns = -ns;
             float3 up = normalize(rp.camera.xyz + p);
             float3 direct = stone.rgb * saturate(dot(ns, rp.sun.xyz));
             if (rp.sun.w > .5)
@@ -629,9 +640,25 @@ float4 resolve_surface(VsOut i)
             // the pockets between the rocks hold duff and dry grass.
             // Weighted by the bilinear rock share: the rest class is per 38 m cell and showed as squares.
             mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
+            // Below the scrub line (ADR 0120) it is brush, not duff: the texel's paleness and tan are the
+            // rock's, so greener with the rock share, and as dark as brush where a bush is a few pixels.
+            float low = scrub_line(p);
+            float weathered = 1.0;
+            if (low > 0.0)
+            {
+                float3 yw = float3(.2126, .7152, .0722);
+                float near_rock = smoothstep(.02, .20, rk.y);
+                float3 brush = lerp(rho, float3(.80, 1.06, .37) * dot(rho, yw), .60 * near_rock);
+                float cap = min(1.0, .072 / max(dot(brush, yw), 1e-4));
+                brush *= lerp(1.0, cap, near_rock * lerp(.5, 1.0, smoothstep(.25, .55, footprint)));
+                mix.a_rest = lerp(mix.a_rest, brush, low);
+                // Class 0 rock is the unpinned p95 end member, 1.23x the photo (rock_unmix.slang).
+                weathered = mix.stand_on_rock ? 1.0 : lerp(1.0, .81, low);
+            }
             float f = mix.f;
             uint lith = mix.lith;
-            c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            // den * a_rock, not c * min(a_rock / rho, 8): over dark plants the cap cut blue first, lime rock.
+            c_rock = mean_cover ? ground : den * mix.a_rock * weathered;
             // Diagnostic for residual slope darkening in the measured reflectance.
             // Only lift the exposed fraction, retaining within-face variation.
             if (rp.rock.w > 0.0 && mean_cover && lith == 2u && rp.micro.x > 1.5)
@@ -720,6 +747,22 @@ float4 resolve_surface(VsOut i)
     if (rp.snow.x > 0.5)
     {
         float4 sn = snow_surface.Load(int3(px, 0));
+        // Behind a thin blade or an open seed head the snow is the ground's, not what lies under
+        // the blade's own position (white cones over bare ground): the nearest pixel beside it.
+        if (gb.r > 0.0 && gb.r < .8)
+        {
+            bool found = false;
+            [loop] for (int j = 1; j < 12; ++j)
+            {
+                float a = float(j) * 2.399963;
+                int2 q = clamp(px + int2(round(float2(cos(a), sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
+                if (!found && grass_surface.Load(int3(q, 0)).r <= 0.0)
+                {
+                    sn = snow_surface.Load(int3(q, 0));
+                    found = true;
+                }
+            }
+        }
         // Class 1 (crowns over rock, ADR 0025 amendment): the stand's crowns hide the snow
         // themselves, so the rock takes the cover before canopy hiding (ADR 0038 point 3);
         // snow_ice.surface's cover is after it and would hide twice.
@@ -990,7 +1033,8 @@ float4 resolve_surface(VsOut i)
                  * bare * (1.0 - saturate(grass_cov)) * (1.0 - saturate(gb.r));
         c = lerp(c, ground, talus);
         rock_m *= 1.0 - talus;
-        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * skf) / max(den, 1e-6);
+        // as gsky below: the sky beside a blade was traced from the blade's depth quad
+        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * (by_blade ? float3(root_access) : skf)) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
@@ -1030,7 +1074,7 @@ float4 resolve_surface(VsOut i)
         float3 den = s + k;
         float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
-        f_snow = f;
+        f_snow = by_blade ? (s * v + slope_sky(n, up) * root_access) / max(den, 1e-6) : f;
     }
     if (gb.r > 0.0)
     {
@@ -1055,6 +1099,8 @@ float4 resolve_surface(VsOut i)
         shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
         if (shrubCover > 0.)
         {
+            float3 direct = rp.sun_w.rgb * (max(up_sun, 0.0) * own_sun);
+            sb.rgb *= (direct * over_shrubs + rp.sky_w.rgb) / max(direct + rp.sky_w.rgb, 1e-6);
             float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
             outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
         }
@@ -1126,7 +1172,6 @@ float4 resolve_surface(VsOut i)
     if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
-        if (dot(ns,p) > 0.0) ns = -ns;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
         exposed *= 1.0 - shrubCover;
@@ -1219,7 +1264,6 @@ float4 resolve_surface(VsOut i)
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
-        if (dot(ns,p) > 0.0) ns = -ns;
         if (rock_nm.w > .5) ns = normalize(lerp(ns,rock_nm.xyz,saturate(rock_m)));
         float exposed = bare * (1.0 - saturate(gb.r));
         if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);

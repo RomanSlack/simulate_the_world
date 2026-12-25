@@ -129,9 +129,11 @@ impl AlbedoStore {
                 Err(e) => warn_once(format!("STW_ALBEDO_DIR ignored: {e}")),
             }
         }
-        let july = AUTUMN_SETS.iter().find(|(set, _)| AUTUMN.contains(&doy) && check_set(&Self::data_root().join(set), MAGIC, PAGE_BYTES).is_ok());
-        if let Some((set, name)) = july {
-            return Some((Self::data_root().join(set), name, 0));
+        if AUTUMN.contains(&doy) {
+            let whole = |set: &str| check_set(&Self::data_root().join(set), MAGIC, PAGE_BYTES).is_ok();
+            if let Some((set, name)) = AUTUMN_SETS.iter().find(|(set, _)| whole(set)) {
+                return Some((Self::data_root().join(set), name, 0));
+            }
         }
         Self::pick(doy)
     }

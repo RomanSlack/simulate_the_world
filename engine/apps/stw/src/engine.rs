@@ -1075,6 +1075,7 @@ impl Engine {
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
                 let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
+                graph.set_timing_group(stw_shrubs::near::SUN_FINE_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
                 n
             }),
@@ -1195,12 +1196,14 @@ impl Engine {
             }
             None => None,
         };
+        // What the resolve shows without reading materials, the shrubs or the stand.
+        let hiders: Vec<_> = [trees.as_ref().map(|_| stw_trees_broadleaf::pass::SURFACE), grass.as_ref().map(|_| stw_grass::GRASS_SURFACE)].into_iter().flatten().collect();
         // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
-            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt);
+            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt, &hiders);
             if grass.is_some() {
-                m.steppe_near.set((30.0, 60.0));
+                m.steppe_near.set((15.0, 32.0)); // the blades thin out from about 30 m
             }
             let t = terrain.clone();
             m.set_ground(Arc::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
@@ -2025,7 +2028,7 @@ impl Engine {
             sun: sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array(),
             sun_w: [sw[0], sw[1], sw[2], day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32 + (h as f32).clamp(0.0, 9000.0) * 1e-4],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], self.talus.is_some() as u32 as f32],
-            camera: v4(cam.pos),
+            camera: { let mut c = v4(cam.pos); c[3] = stw_geology::ribs_bare() as u32 as f32; c },
             // UTM 12N anchors (442000,4495000) at Blanche and (435000,4501000) at Olympus.
             substrate: (cam.pos - if self.substrate < 0.0 {
                 DVec3::new(-1792705.4163, -4508175.0420, 4130999.5820)
@@ -2052,6 +2055,7 @@ impl Engine {
             },
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             tree_far: [[0.0; 4]; 4],
+            tree_near: [[0.0; 4]; 4],
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
         if let Some(m) = &self.micro {
@@ -2082,6 +2086,7 @@ impl Engine {
             }
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
+            rp.tree_near = t.near_projection(cam.pos, &vp, sun).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
             }
@@ -2095,6 +2100,7 @@ impl Engine {
                 sun_w: sw,
                 sky_w: light.sky,
                 sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
+                sun_fine: self.trees.as_ref().map_or(glam::DMat4::ZERO, |t| t.near_projection(cam.pos, &vp, sun)),
                 wind_field,
                 doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
             });
