@@ -31,6 +31,12 @@ const SH: u32 = 32 - TREE_LEVEL;
 /// Cells per side of the map (about 11 km) and of its skip blocks.
 pub const MAP_N: usize = 2560;
 pub const BLOCK: usize = 4;
+/// Cells per side of the skip tiles over the blocks.
+pub const SKIP_TILE: usize = 16;
+/// Words of a map of `n` cells a side: cells, blocks, tiles.
+pub const fn map_len(n: usize) -> usize {
+    n * n + (n / BLOCK) * (n / BLOCK) + (n / SKIP_TILE) * (n / SKIP_TILE)
+}
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
 /// Tree cover inside a fully stocked band.
@@ -363,7 +369,8 @@ pub struct GpuMap {
     pub origin: Origin,
     /// [`MAP_N`]^2 cells block by block (`cell_index`), then the ([`MAP_N`] / [`BLOCK`])^2 skip
     /// blocks: top (m, float bits), then a bit per cell that holds a tree, 0 to 15 at
-    /// (y & 3) * 4 + (x & 3), 16 to 31 the same with x and y swapped.
+    /// (y & 3) * 4 + (x & 3), 16 to 31 the same with x and y swapped; then the skip tiles of 4 x 4
+    /// blocks: top.
     pub words: Vec<[u32; 2]>,
     /// ECEF of the frame's origin, its east, north, up axes.
     pub anchor: DVec3,
@@ -409,7 +416,7 @@ impl NearPlacement {
     /// Words and tree count of a map of `n` cells a side. `last`: origin and words of an earlier map
     /// of the same size; the cells both hold are taken from it (a tree does not depend on its window).
     fn map_words(&self, (face, [i0, j0]): Origin, n: usize, last: Option<(Origin, &[[u32; 2]])>) -> (Vec<[u32; 2]>, usize) {
-        let mut words = vec![[0u32; 2]; n * n + (n / BLOCK).pow(2)];
+        let mut words = vec![[0u32; 2]; map_len(n)];
         let side = n as i64;
         let mut fresh = vec![[0, 0, side, side]]; // x, y, width, height
         if let Some(((f, [li, lj]), old)) = last {
@@ -431,9 +438,12 @@ impl NearPlacement {
                 words[cell_index(n, x as usize + t.ci as usize, y as usize + t.cj as usize)] = pack(t);
             }
         }
-        let (cells, blocks) = words.split_at_mut(n * n);
+        let (cells, rest) = words.split_at_mut(n * n);
+        let (nb, nt) = (n / BLOCK, n / SKIP_TILE);
+        let (blocks, tiles) = rest.split_at_mut(nb * nb);
+        let mut tops = vec![f32::MIN; nt * nt];
         let mut count = 0;
-        for (c, out) in cells.chunks_exact(BLOCK * BLOCK).zip(blocks) {
+        for (b, (c, out)) in cells.chunks_exact(BLOCK * BLOCK).zip(blocks).enumerate() {
             let (mut top, mut mask) = (f32::MIN, 0u32);
             for (q, w) in c.iter().enumerate().filter(|(_, w)| w[0] != 0) {
                 top = top.max(packed_top(*w) + 0.2);
@@ -441,6 +451,11 @@ impl NearPlacement {
                 count += 1;
             }
             *out = [top.to_bits(), mask];
+            let t = &mut tops[b / nb * BLOCK / SKIP_TILE * nt + b % nb * BLOCK / SKIP_TILE];
+            *t = t.max(top);
+        }
+        for (out, top) in tiles.iter_mut().zip(tops) {
+            *out = [top.to_bits(), 0];
         }
         (words, count)
     }
@@ -531,12 +546,13 @@ mod tests {
             assert!(scratch.1 > 500, "{} trees", scratch.1);
             assert!(p.map_words(new, 128, Some(((FACE, [O + 200, O + 200]), &old.0))) == scratch, "shift to {i}, {j}");
         }
-        // The masks name the cells that hold a tree.
+        // The masks name the cells that hold a tree, and no top stands over its tile's.
         let (w, _) = p.map_words((FACE, [O, O]), 128, None);
         for y in 0..128 {
             for x in 0..128 {
                 let m = w[128 * 128 + y / 4 * 32 + x / 4][1];
                 let tree = w[cell_index(128, x, y)][0] != 0;
+                assert!(f32::from_bits(w[128 * 128 + 32 * 32 + y / 16 * 8 + x / 16][0]) >= f32::from_bits(w[128 * 128 + y / 4 * 32 + x / 4][0]));
                 assert_eq!([m >> (y % 4 * 4 + x % 4) & 1, m >> (16 + x % 4 * 4 + y % 4) & 1], [tree as u32; 2]);
             }
         }

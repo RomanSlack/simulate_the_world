@@ -39,14 +39,14 @@ MapPoint map_point(float3 p)
     return o;
 }
 
-// A block: its highest top (float bits), then which of its cells hold a tree, one bit each:
+// A block (level 2) or a tile of 4 x 4 blocks (level 4, the top alone): its highest top (float bits), then which of its cells hold a tree, one bit each:
 // bits 0 to 15 at (y & 3) * 4 + (x & 3), bits 16 to 31 the same with x and y swapped.
-uint2 block_word(int2 b)
+uint2 block_word(int2 b, int level)
 {
-    int nb = MAP_N / MAP_BLOCK;
+    int nb = MAP_N >> level;
     if (any(b < int2(0, 0)) || any(b >= int2(nb, nb)))
         return uint2(asuint(-1e9), 0u);
-    return tree_map[uint(MAP_N * MAP_N + b.y * nb + b.x)];
+    return tree_map[uint(MAP_N * MAP_N + (level == 2 ? 0 : (MAP_N >> 2) * (MAP_N >> 2)) + b.y * nb + b.x)];
 }
 
 uint2 tree_word(int2 c)
@@ -97,18 +97,21 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
     int left = abs(kend - k) + 1;
     int first = k;    // first column of the block column in hand
     uint cand = 0u;   // its cells still to test, three per column in the ray's order
+    int tile = -1000000; // tile column known to hold tops above the ray
     bool done = false;
-    for (int it = 0; it < 112 && !done; it++)
+    for (int it = 0; it < 128 && !done; it++)
     {
         if (cand == 0u && left > 0)
         {
-            // The next block column: cells under the ray that hold a tree, where a top reaches it.
-            int kb = k >> 2;
-            int last = st > 0 ? min(kb * 4 + 3, kend) : max(kb * 4, kend);
+            // The next tile column, skipped whole where its tops stay under the ray, else block by
+            // block: the cells under the ray that hold a tree, where a top reaches it.
+            int level = (k >> 4) == tile ? 2 : 4;
+            int kb = k >> level;
+            int last = st > 0 ? min((kb << level) + (1 << level) - 1, kend) : max(kb << level, kend);
             int nk = abs(last - k) + 1;
             float sa = (float(k) + 0.5 - L.x) / D.x, sb = (float(last) + 0.5 - L.x) / D.x;
             float ma = L.y + D.y * sa, mb = L.y + D.y * sb;
-            int r0 = int(floor(min(ma, mb) - 1.0)) >> 2, r1 = int(floor(max(ma, mb) + 1.0)) >> 2;
+            int r0 = int(floor(min(ma, mb) - 1.0)) >> level, r1 = int(floor(max(ma, mb) + 1.0)) >> level;
             float low = h0 + min(g * sa, g * sb) - 4.0 * abs(g);
             uint3 cells = uint3(0u, 0u, 0u);
             [ForceUnroll]
@@ -116,13 +119,14 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
             {
                 if (r0 + q <= r1)
                 {
-                    uint2 bw = block_word(swap ? int2(r0 + q, kb) : int2(kb, r0 + q));
+                    uint2 bw = block_word(swap ? int2(r0 + q, kb) : int2(kb, r0 + q), level);
                     // the transposed half where the ray's columns are x
-                    cells[q] = asfloat(bw.x) < low ? 0u : (swap ? bw.y & 0xffffu : bw.y >> 16u);
+                    cells[q] = asfloat(bw.x) < low ? 0u : level == 4 ? 1u : (swap ? bw.y & 0xffffu : bw.y >> 16u);
                 }
             }
+            bool reached = any(cells != uint3(0u, 0u, 0u));
             first = k;
-            if (any(cells != uint3(0u, 0u, 0u)))
+            if (reached && level == 2)
             {
                 [ForceUnroll]
                 for (int j = 0; j < 4; j++)
@@ -136,8 +140,13 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     }
                 }
             }
-            left -= nk;
-            k = last + st;
+            if (reached && level == 4)
+                tile = kb;
+            else
+            {
+                left -= nk;
+                k = last + st;
+            }
         }
         if (cand != 0u)
         {
