@@ -24,7 +24,7 @@ use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
-use crate::cover::{Cover, leaf_share, leaf_step};
+use crate::cover::{ASPEN_FEWEST, Cover, leaf_share, leaf_step};
 use crate::crown::{ASPEN_OPEN, Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
@@ -1081,14 +1081,14 @@ impl TreesBroadleaf {
             let n = st.leaves[arch].1 as f32;
             let full = n * scale.min(1.0).powi(2);
             // The shader's count, with a margin for rounding.
-            let level = |want: f32| leaf_level(n, (1.02 * want).max(25.0).min(full + 1.0));
+            let level = |want: f32, fewest: f32| leaf_level(n, (1.02 * want).max(fewest + 1.0).min(full + 1.0));
             let first = 2 * arch * LEAF_LEVELS;
             if casts {
                 let blade = SPECIES[a.species as usize].blade_m;
-                leafy[first + LEAF_LEVELS + level(full * (blade / caster_leaf(away)).powi(2))].push(inst);
+                leafy[first + LEAF_LEVELS + level(full * (blade / caster_leaf(away)).powi(2), 24.0)].push(inst);
             }
             if visible {
-                let mut want = LEAVES_PER_PX2 * px * px;
+                let (mut want, mut fewest) = (LEAVES_PER_PX2 * px * px, 24.0);
                 let wide = glam::Vec2::from_array(inst.rot).length();
                 let centre = glam::Vec3::new(inst.pos[0], inst.pos[1], inst.pos[2] + a.crown_c.z * scale);
                 let open = st.cover.add(centre, a.crown_r.x * scale * wide, a.crown_r.z * scale, a.k_ext / scale);
@@ -1098,10 +1098,12 @@ impl TreesBroadleaf {
                     if *CUTS & 64 != 0 {
                         let step = leaf_step(open);
                         want *= leaf_share(step);
-                        inst.arch |= step << 24;
+                        // The top bit tells the shader of the lower limit.
+                        inst.arch |= (step | 0x80) << 24;
+                        fewest = ASPEN_FEWEST;
                     }
                 }
-                leafy[first + level(want)].push(inst);
+                leafy[first + level(want, fewest)].push(inst);
             }
         }
         let mut roots = Vec::new();
@@ -1226,7 +1228,7 @@ impl TreesBroadleaf {
                             if (arch as usize) < own && (kind == Kind::Leaves || kind == Kind::NearLeaves) {
                                 let full = st.leaves[arch as usize].1 as f32 * i.pos[3].min(1.0).powi(2);
                                 let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / caster_leaf(glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length())).powi(2) } else { share * px * px * leaf_share(i.arch >> 24) };
+                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / caster_leaf(glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length())).powi(2) } else { share * px * px * leaf_share(i.arch >> 24 & 0x7f) };
                                 need += want.clamp(24.0f32.min(full), full) as f64;
                             }
                         }

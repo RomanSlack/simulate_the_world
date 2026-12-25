@@ -12,8 +12,10 @@ type Stem = (DVec3, u8, f32, [u32; 4]);
 
 #[derive(Clone, Copy, Default)]
 struct Trial {
-    /// Fewer, larger leaves on crowns behind others.
-    cover: bool,
+    /// Fewer, larger leaves on crowns behind others: gain of `leaf_step` (0: off).
+    gain: f32,
+    /// Fewest leaves of an aspen are 24, not `ASPEN_FEWEST`.
+    many: bool,
     /// Trees from near to far.
     sorted: bool,
     /// Draw the leaves from the other end of the list: an equally good sample, for the noise.
@@ -101,7 +103,8 @@ struct Shown {
     leafy: bool,
     visible: bool,
     casts: bool,
-    step: u32,
+    /// Share of the crown that the crowns in front leave open.
+    open: f32,
 }
 
 /// Leaves a tree asks for in the camera's image or in the sun map.
@@ -109,13 +112,14 @@ fn asked(c: &Crown, t: &Shown, sun: bool, trial: Trial) -> f32 {
     let full = c.leaves.len() as f32 * t.scale.min(1.0).powi(2);
     let a = &c.arch;
     let want = if sun {
-        let grow = if trial.caster { caster_grow(t.step) } else { 1.0 };
+        let grow = if trial.caster { caster_grow(leaf_step(t.open)) } else { 1.0 };
         full * (SPECIES[a.species as usize].blade_m / (caster_leaf(t.dist) * grow)).powi(2)
     } else {
         let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-        LEAVES_PER_PX2 * share * t.px * t.px * if trial.cover { leaf_share(t.step) } else { 1.0 }
+        LEAVES_PER_PX2 * share * t.px * t.px * if trial.gain > 0.0 { leaf_share(leaf_step(t.open * trial.gain / crate::cover::GAIN)) } else { 1.0 }
     };
-    want.clamp(24.0f32.min(full), full)
+    let fewest = if sun || trial.many || a.species != QUAKING_ASPEN { 24.0f32 } else { ASPEN_FEWEST };
+    want.clamp(fewest.min(full), full)
 }
 
 /// Growth of the sun map leaves of a crown the eye hardly sees.
@@ -291,7 +295,7 @@ fn scene(v: &View, stems: &[Stem]) -> Scene {
             continue;
         }
         let lod = if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
-        trees.push(Shown { pos: rel.as_vec3(), scale, rot, arch, px: px as f32, dist: p.length() as f32, lod, bole, leafy, visible, casts, step: 0 });
+        trees.push(Shown { pos: rel.as_vec3(), scale, rot, arch, px: px as f32, dist: p.length() as f32, lod, bole, leafy, visible, casts, open: 1.0 });
     }
     // Near to far for the cover, then back.
     let mut order: Vec<usize> = (0..trees.len()).collect();
@@ -305,7 +309,7 @@ fn scene(v: &View, stems: &[Stem]) -> Scene {
         let a = &lib[t.arch].arch;
         let wide = t.rot.length();
         let open = cover.add(t.pos + Vec3::Z * a.crown_c.z * t.scale, a.crown_r.x * t.scale * wide, a.crown_r.z * t.scale, a.k_ext / t.scale);
-        trees[i].step = leaf_step(open);
+        trees[i].open = open;
     }
     let view = Mat3::from_cols(right.as_vec3(), up.as_vec3(), fw.as_vec3()).transpose();
     Scene { lib, trees, planes_px: (view, 1.0 / px_angle as f32), sun: sun.as_vec3(), px_angle: px_angle as f32, eye: eye.as_vec3(), slope: v.slope as f32, size: v.size }
@@ -326,7 +330,7 @@ fn draw(s: &Scene, sun: bool, trial: Trial) -> Counts {
         .map(|t| {
             let c = &s.lib[t.arch];
             let k = asked(c, t, sun, trial);
-            (t, k, leaf_level(c.leaves.len() as f32, (1.02 * k).max(25.0).min(c.leaves.len() as f32 * t.scale.min(1.0).powi(2) + 1.0)))
+            (t, k, leaf_level(c.leaves.len() as f32, (1.02 * k).max(9.0).min(c.leaves.len() as f32 * t.scale.min(1.0).powi(2) + 1.0)))
         })
         .collect();
     if trial.sorted {
@@ -456,7 +460,8 @@ fn count() {
         let s = scene(v, &all);
         let n = |f: &dyn Fn(&&Shown) -> bool| s.trees.iter().filter(f).count();
         let bark = |sun: bool| s.trees.iter().filter(|t| t.bole && if sun { t.casts } else { t.visible }).map(|t| s.lib[t.arch].arch.bark[if sun { 2 } else { t.lod }].triangles()).sum::<usize>();
-        let runs = [Trial::default(), Trial { other: true, ..Trial::default() }, Trial { sorted: true, ..Trial::default() }, Trial { sorted: true, cover: true, caster: true, ..Trial::default() }];
+        let now = Trial { many: true, ..Trial::default() };
+        let runs = [now, Trial { other: true, ..now }, Trial { sorted: true, many: false, ..now }, Trial { sorted: true, gain: 2.0, caster: true, many: false, ..now }, Trial { sorted: true, gain: 4.0, many: false, ..now }];
         let cam: Vec<Counts> = runs.par_iter().map(|t| draw(&s, false, *t)).collect();
         let sun: Vec<Counts> = [runs[0], runs[1], runs[3]].par_iter().map(|t| draw(&s, true, *t)).collect();
         // How much of the leaves belongs to crowns that end up with few pixels.
@@ -464,7 +469,7 @@ fn count() {
         let list: Vec<&Shown> = s.trees.iter().filter(|t| t.leafy && t.visible).collect();
         let mut hid = [0.0f64; 9];
         for t in &list {
-            hid[(t.step / 12).min(8) as usize] += asked(&s.lib[t.arch], t, false, runs[0]) as f64;
+            hid[(leaf_step(t.open) / 12).min(8) as usize] += asked(&s.lib[t.arch], t, false, runs[0]) as f64;
         }
         let ring = |lo: f32, hi: f32| {
             let l: Vec<&&Shown> = list.iter().filter(|t| t.dist >= lo && t.dist < hi).collect();
@@ -474,12 +479,15 @@ fn count() {
         println!("  crowns and thousand leaves by distance <30 <60 <120 <230 <550 <3000 m: {:?}", [ring(0.0, 30.0), ring(30.0, 60.0), ring(60.0, 120.0), ring(120.0, 230.0), ring(230.0, 550.0), ring(550.0, 9e9)]);
         println!("  thousand leaves by share kept (steps of 12): {:.0?}", hid.map(|x| x / 1e3));
         report("camera, now", base);
-        report("camera, near to far", &cam[2]);
-        report("camera, cover", &cam[3]);
+        report("camera, 8 leaves at least", &cam[2]);
+        report("camera, and gain 4", &cam[4]);
+        report("camera, and gain 2", &cam[3]);
         report("sun map, now", &sun[0]);
         report("sun map, cover", &sun[2]);
         compare("noise (other leaves)", &base.raster, &cam[1].raster);
-        compare("cover", &base.raster, &cam[3].raster);
+        compare("8 leaves at least", &base.raster, &cam[2].raster);
+        compare("and gain 4", &base.raster, &cam[4].raster);
+        compare("and gain 2", &base.raster, &cam[3].raster);
         // The same open ground in all three, so that only the map differs.
         let lit = [0, 1, 2].map(|i| ground_light(&s, &base.raster, &sun[i].raster));
         compare_ground("noise", s.size.0, &lit[0], &lit[1]);
@@ -505,18 +513,21 @@ fn hidden_crowns_keep_leaf_area_cover_and_colour() {
         let c = &s.lib[t.arch];
         let full = c.leaves.len() as f32 * t.scale.min(1.0).powi(2);
         for step in [0, 20, 50, 96] {
-            let k = (asked(c, t, false, Trial::default()) * leaf_share(step)).clamp(24.0f32.min(full), full);
+            let k = (asked(c, t, false, Trial::default()) * leaf_share(step)).clamp(ASPEN_FEWEST.min(full), full);
             let band = (0.2 * k).min(full - k);
             let held: f32 = (0..k.ceil() as u32).map(|r| ((k - r as f32) / band.max(1e-3)).clamp(0.0, 1.0).powi(2)).sum::<f32>() * full / (k - band * 2.0 / 3.0);
             assert!((held / full - 1.0).abs() < 0.04, "{held} of {full} at {k}");
         }
     }
-    let now = draw(&s, false, Trial { sorted: true, ..Trial::default() });
-    let cut = draw(&s, false, Trial { sorted: true, cover: true, ..Trial::default() });
+    let old = Trial { sorted: true, many: true, ..Trial::default() };
+    let new = Trial { many: false, gain: crate::cover::GAIN, ..old };
+    let (now, cut) = (draw(&s, false, old), draw(&s, false, new));
     report("all leaves", &now);
     report("fewer on hidden crowns", &cut);
     compare("cover", &now.raster, &cut.raster);
-    assert!(cut.asked < 0.6 * now.asked, "{} of {}", cut.asked, now.asked);
+    // Past 40 m most crowns stand behind others.
+    let far = |trial: Trial| s.trees.iter().filter(|t| t.leafy && t.visible && t.dist > 40.0).map(|t| asked(&s.lib[t.arch], t, false, trial)).sum::<f32>();
+    assert!(far(new) < 0.6 * far(old), "{} of {}", far(new), far(old));
     assert!((cut.raster.covered() as f32 / now.raster.covered() as f32 - 1.0).abs() < 0.01);
     let mean = |r: &Raster| r.light.iter().zip(&r.layers).filter(|(_, l)| **l > 0).map(|(v, _)| *v).sum::<Vec3>() / r.covered() as f32;
     let (a, b) = (mean(&now.raster), mean(&cut.raster));

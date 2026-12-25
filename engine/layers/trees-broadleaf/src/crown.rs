@@ -533,6 +533,9 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     for i in (1..raw.len()).rev() {
         raw.swap(i, rng.u32() as usize % (i + 1));
     }
+    if species == QUAKING_ASPEN {
+        fair_start(&mut raw);
+    }
 
     let lo = raw.iter().fold(Vec3::MAX, |a, l| a.min(l.0)) - 0.01;
     let hi = raw.iter().fold(Vec3::MIN, |a, l| a.max(l.0)) + 0.01;
@@ -591,6 +594,24 @@ pub fn unoct(x: u32, y: u32) -> Vec3 {
     n.x += if n.x >= 0.0 { -t } else { t };
     n.y += if n.y >= 0.0 { -t } else { t };
     n.normalize()
+}
+
+/// Leaves whose first ones a far crown is drawn with.
+const FAIR: usize = 64;
+
+/// Afar a crown is a handful of its first leaves: each short prefix must hold the crown's share
+/// of twigs, and leaves of about the mean area. Swaps later ones forward.
+fn fair_start(raw: &mut [(Vec3, Vec3, Vec3, f32)]) {
+    let blades = raw.iter().filter(|l| l.3 > 0.0).count() as f32;
+    let mean = raw.iter().map(|l| l.3.max(0.0).powi(2)).sum::<f32>() / blades;
+    let twigs = 1.0 - blades / raw.len() as f32;
+    for i in 0..FAIR.min(raw.len()) {
+        let twig = ((i + 1) as f32 * twigs + 0.5).floor() > (i as f32 * twigs + 0.5).floor();
+        let fits = |l: &(Vec3, Vec3, Vec3, f32)| if twig { l.3 < 0.0 } else { l.3 > 0.0 && (l.3 * l.3 / mean - 1.0).abs() < 0.06 };
+        if let Some(k) = (i..raw.len()).find(|&k| fits(&raw[k])) {
+            raw.swap(i, k);
+        }
+    }
 }
 
 /// Leaf optical depth (G = 0.5) of the foliage near each cell along the six axes.

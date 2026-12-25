@@ -10,7 +10,7 @@ use glam::Vec3;
 const AZ: usize = 360;
 const EL: usize = 180;
 /// A crown open to more than one part in `GAIN` keeps all its leaves.
-const GAIN: f32 = 4.0;
+pub(crate) const GAIN: f32 = 2.0;
 /// `leaf_share` in steps of 2^(-1/STEPS): 2.2% of the leaves.
 const STEPS: f32 = 32.0;
 /// Fewest leaves of a hidden crown: one in eight, each 2.8 times as long.
@@ -64,6 +64,10 @@ impl Cover {
         if whole > 0.0 { seen / whole } else { 1.0 }
     }
 }
+
+/// Fewest leaves of an aspen in the camera's image (other species: 24). Past a kilometre a crown
+/// covers under a dozen pixels.
+pub const ASPEN_FEWEST: f32 = 8.0;
 
 /// Step of the leaf share for a crown open to `open`: 0 draws all its leaves.
 pub fn leaf_step(open: f32) -> u32 {
