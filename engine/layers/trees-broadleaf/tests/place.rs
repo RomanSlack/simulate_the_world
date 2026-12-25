@@ -93,3 +93,29 @@ fn trees_do_not_depend_on_the_centre_of_the_placement() {
     assert!(a.len() > 5000);
     assert_eq!(odd, 0);
 }
+
+/// The window of cells must hold the whole disc also where cells are sheared or not square.
+#[test]
+fn trees_fill_the_disc_in_every_direction() {
+    use stw_planet_shape::cube::finest_to_normal;
+    use stw_planet_shape::ellipsoid::{WGS84, geodetic_from_normal, normal_from_geodetic};
+    let cell = |s: f64, t: f64| finest_to_normal(4, (s * 4294967296.0) as u64, (t * 4294967296.0) as u64);
+    for n0 in [normal_from_geodetic(40.70f64.to_radians(), (-111.86f64).to_radians()), cell(0.11, 0.51), cell(0.05, 0.05)] {
+        let (lat, lon) = geodetic_from_normal(n0);
+        let r = 1500.0;
+        let field = even_field(n0, 2.0 * r, ["Inter-Mountain Basins Montane Riparian"; 2]);
+        let trees = place(&field, lat.to_degrees(), lon.to_degrees(), r, &|_: f64, _: f64| 0.0);
+        let p0 = WGS84.surface_from_normal(n0);
+        let east = glam::DVec3::Z.cross(n0).normalize();
+        let north = n0.cross(east);
+        let mut far = [0.0f64; 24];
+        for t in &trees {
+            let d = t.base - p0;
+            let k = (d.dot(north).atan2(d.dot(east)) / std::f64::consts::TAU * 24.0).rem_euclid(24.0) as usize % 24;
+            far[k] = far[k].max(d.length());
+        }
+        let least = far.iter().copied().fold(f64::MAX, f64::min);
+        eprintln!("{:.2} {:.2}: farthest tree of the poorest direction at {least:.0} of {r} m", lat.to_degrees(), lon.to_degrees());
+        assert!(least > r - 80.0);
+    }
+}

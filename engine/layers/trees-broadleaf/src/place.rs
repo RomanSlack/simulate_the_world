@@ -248,13 +248,14 @@ type Picked = (ObjectKey, u32, u32, u8, Option<(f32, f32)>, [u32; 4]);
 pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &dyn Ground) -> Vec<Tree> {
     let n0 = normal_from_geodetic(lat_deg.to_radians(), lon_deg.to_radians());
     let (c21, _) = normal_to_key(n0, 21);
-    let (dx, _, _) = cell_metrics(CellKey::new(c21.face, 22, c21.i << 1, c21.j << 1));
+    let (dx, dy, angle) = cell_metrics(CellKey::new(c21.face, 22, c21.i << 1, c21.j << 1));
     let eco = layer_id("ecology").unwrap();
     let spec = PlacementSpec { layer: eco, level: TREE_LEVEL, log2_count: TREE_LOG2, stream: TREE_STREAM };
     let pls = LayerSeed::placement(WORLD_SEED, eco, PLACEMENT_VERSION);
     let look_seed = LayerSeed::new(WORLD_SEED, crate::LAYER_ID, crate::GENERATOR_VERSION, 5);
     let face = c21.face as u32;
-    let r21 = (radius_m / (2.0 * dx)).ceil() as i64 + 3;
+    // The window holds the whole disc: cells are oblong and sheared.
+    let r21 = (radius_m / (2.0 * dx.min(dy) * angle.sin())).ceil() as i64 + 3;
     let p0 = WGS84.surface_from_normal(n0);
     let n_cells = 1i64 << 21;
     let side = (2 * r21 + 1) as usize;
