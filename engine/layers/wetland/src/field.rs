@@ -335,7 +335,7 @@ fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform:
     // has silted up is covered all over, with a few pools left.
     let width = 3.5 + 11.0 * gap + 60.0 * step(0.45, 0.8, fill);
     let fringe = step(2.2, -0.6, still) * step(-width - 3.0, -width + 2.0, still);
-    let pools = 1.0 - step(0.54, 0.72, (0.6 * noise(e / 21.0, n / 21.0, 975) + 0.4 * noise(e / 9.0, n / 9.0, 976))) * step(0.0, -7.0, still);
+    let pools = 1.0 - step(0.54, 0.72, 0.6 * noise(e / 21.0, n / 21.0, 975) + 0.4 * noise(e / 9.0, n / 9.0, 976)) * step(0.0, -7.0, still);
     let mut marsh = fringe * step(-0.5, 2.0, sd) * pools * step(0.22, 0.42, patch);
     // Quiet water on the inside of bends carries a narrow broken fringe.
     let slack = step(0.03, 0.12, -bend) * step(0.50, 0.62, noise(e / 38.0, n / 38.0, 977));

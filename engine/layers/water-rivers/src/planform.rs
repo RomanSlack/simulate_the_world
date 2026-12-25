@@ -51,6 +51,7 @@ pub struct Planform {
 /// At a plane point: distance to still water (m, negative inside) and the share of ground
 /// taken by reeds, sedge and bare margins (0 to 1). `None` outside the mapped corridor.
 #[derive(Clone)]
+#[allow(clippy::type_complexity)]
 pub struct MarshMap(pub std::sync::Arc<dyn Fn(f64, f64) -> Option<(f32, f32)> + Send + Sync>);
 
 impl std::fmt::Debug for MarshMap {
