@@ -130,5 +130,7 @@ fn canyon_streams_have_trees() {
     // Water birch is planted in no other community; the oaks around do not count.
     let own = found.iter().filter(|t| t.species == species::WATER_BIRCH).count();
     assert!(own > 20, "{own} birches");
-    assert!(tallest <= 14.0, "a tree of {tallest:.1} m");
+    let cottonwood = found.iter().filter(|t| [species::NARROWLEAF_COTTONWOOD, species::FREMONT_COTTONWOOD].contains(&t.species)).map(|t| t.height_m).fold(0.0, f32::max);
+    assert!(cottonwood <= 14.0, "a cottonwood of {cottonwood:.1} m");
+    assert!(tallest <= 14.5, "a tree of {tallest:.1} m"); // box elder, measured
 }

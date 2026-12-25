@@ -114,7 +114,7 @@ struct Habit {
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.45, lift: 0.55, spacing: 0.062, hang: [0.40, 0.40], live_m: 2.0, between: 3, rise: 1.3 },
+        0 => Habit { sag: 0.45, lift: 0.55, spacing: 0.052, hang: [0.40, 0.40], live_m: 2.0, between: 3, rise: 1.3 },
         1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.070, hang: [0.10, 0.10], live_m: 1.9, between: 0, rise: 3.0 },
         2 => Habit { sag: 0.25, lift: 0.40, spacing: 0.060, hang: [0.15, 0.15], live_m: 1.7, between: 3, rise: 0.8 },
         3 => Habit { sag: 0.55, lift: 1.25, spacing: 0.054, hang: [0.35, 0.95], live_m: 1.8, between: 3, rise: 1.6 },
