@@ -147,7 +147,7 @@ pub fn height_m(key: Key, exposure: u8) -> f32 {
 }
 
 /// Width over height of a whole open clump, one stem and several (photographed Wasatch trees).
-pub const OPEN_WIDTH: [f32; 2] = [0.73, 0.95];
+pub const OPEN_WIDTH: [f32; 2] = [0.73, 1.0];
 /// Largest crown radius known (m): the champion south of Snowbird, 14.6 m across.
 pub const MAX_RADIUS_M: f32 = 7.3;
 /// Crown radius (m) of a whole clump of `n` stems, `h` m tall; of a flag, to the lee.
