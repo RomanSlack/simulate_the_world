@@ -49,3 +49,8 @@ lapse() {
 }
 lapse lapse-all 2012-05-24T20:27 2012-05-25T02:27
 lapse lapse-onset 2012-05-24T21:24 2012-05-24T22:24
+# Check that a dry June noon at the same place does not change.
+one noon-ground --stand $P,156,-35 --utc 2012-06-25T21:00 "${X[@]}"
+wait
+# One rain cell reaching the viewer: 8 minutes in 1.2 s steps.
+lapse lapse-cell 2012-05-24T23:03 2012-05-24T23:11
