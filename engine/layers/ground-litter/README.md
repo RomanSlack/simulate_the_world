@@ -69,7 +69,7 @@ Not measured: GPU cost in an exclusive run, and the reference machine. Shared ru
 - Far grass that the canopy pass paints without blades is covered by litter; near blades are not.
 - Shrubs are placed on the GPU and feed nothing, so sagebrush and near oak have no litter.
 - Beyond 286 m the floor fades to the terrain's colour.
-- Nothing keeps wood out of lakes yet. Objects cast no sun shadow, only a dark strip under lying wood.
+- Nothing lies in lakes, or in creeks when they are drawn (`--rivers`): `Ground::wet`. Objects cast no sun shadow, only a dark strip under lying wood.
 - The needle floor looks paler and sandier in sun than real duff. Its colour is the reasoned one above; it needs a measured spectrum of rotting needles.
 
 ## The study of 2026-12-13 (ADR 0052)

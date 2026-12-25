@@ -1332,6 +1332,9 @@ impl Engine {
         if let (Some(g), Some(r)) = (&grass, &rivers) {
             g.set_rivers(Some(r.rivers.clone()));
         }
+        if let (Some(l), Some(r)) = (&litter, &rivers) {
+            l.set_rivers(r.rivers.clone());
+        }
 
         // Atmosphere: LUTs (rebuilt only when params change), sky-view LUT, sky pixels.
         let params = AtmosphereParams::natural_present_slc();
