@@ -222,3 +222,29 @@ The 1080p tuft walk on L40S measured 0.0273 ms p99 for the new pass in
 ### 2026-12-13, shared surface wind (weather-0006, review)
 
 Storm snapshots integrate signed horizontal displacement separately from scalar travel and the mobile snow budget. The final wind continues advancing transport after precipitation ends. The settled pack remains unchanged. A one-second linear reversal from +4 to -4 m/s should give zero net displacement and 2 m of travel. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-25, who reads the snow, and tests that hold it together (swarm lane hold-snow)
+
+`tests/contract.rs` takes the snow formulas from the shipped text of every reader and evaluates them on the CPU. A reworded line fails with "no statement": then change the test together with the formula. Tests marked `ignore = "bug: ..."` fail today and name the owner. Lines as of 6d547165.
+
+| Reader | Where | Depth or cover from | Agrees |
+|---|---|---|---|
+| Ground, per pixel | `snow.slang` 260 to 440 | field at the pixel; storm depth by aspect, wind and pockets; `share = 1 - exp(-h / 0.028)` | the reference |
+| Rock and resolve | `app.slang` 692 to 717, 1066 to 1072 | `snow_ice.surface`; under crowns on rock `snow_ice.ground` r | yes |
+| Conifer stand, far | `stand.slang` 939 to 965, 1145 | `snow_ice.ground` r, g, a | yes |
+| Terrain, stems, bed | `terrain.slang` 604 to 613, `grass.slang` 1166 to 1181, `bed.slang` | one bed texture, fades 4 to 6 m | yes |
+| Grass, logs | `grass.slang` 454, 462, 787, 1226 | depth at the camera (accepted in ADR 0038 point 5) | on level ground |
+| Far shrubs | `shrubs.slang` 816, 903 | depth at the camera | on level ground |
+| Near shrubs | `engine.rs` 2074 | not drawn at all from the first millimetre | **no**, swarm/winter sinks them instead |
+| Flowers | `flowers/src/pass.rs` 44, 246 | depth at the camera, all gone at 5 cm | **no**: a jump, forbs are up to 1.15 m tall |
+| Light from below on trees | `trees-broadleaf/src/pass.rs` 1063, `stand/src/shoots.rs` 897 | own cover `1 - exp(-depth / 0.028)` of the whole depth | storm yes, measured snow **no** |
+| Trunks | `broadleaf.slang`, `shoots.slang` | no depth: trees stand on the snow, not in it | **no** |
+| Load on near trees | `engine.rs` 1843 to 1859, `shoots.slang` 466 | the default breeze of 4.1 m/s takes 17% | **no**, the far stand has no wind |
+| Alpine ground | `alpine.slang` 214, `ecology/src/alpine.rs` 252, 364 | own snow by day of year, own slope rule | **no** |
+| Sky | `engine.rs` 1600, 2324 to 2337 | field: mean of the disc; storm: same 0.028 m | yes |
+| Lakes | `engine.rs` 2278 | field only, 3 km mean | **no** in a storm: the mirrored land stays bare |
+| Grass close to the eye | `app.slang` 531, 813 | the `--snow` flag alone changes its cover and gaps, whatever the depth | **no** |
+
+Measured on the eight fields (cells with more than 5 mm): the light under trees assumes 0.25 more cover than the ground shows on 2026-12-07 (the default `--snow` scene; off by more than 0.1 in 78% of cells) and 0.15 more on 2012-05-10; in January and February 2013 the two agree within 0.03 on average. Averaging snow age in the mips instead of albedo costs 0.005 at most on average and 0.038 at worst (blocks of 16 x 16 cells): not worth a change.
+
+Promises without a CPU test: stand against snow-ice in the fade band within 0.02 (0038 point 3), MODIS albedo from 10 km, no repeated streaks (needs pictures); frame costs (needs the GPU); shadows blended over 24 frames and the next level requested before the walking split (0059: lighting-gi and terrain). Two texts are out of date: `grass.emergent` is a buffer of 384 x 384 packed values, not 200 x 200 Rgba16Float; interception ignores the snow temperature limit of 271 K.
