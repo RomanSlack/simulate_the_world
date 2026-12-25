@@ -336,9 +336,15 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
     out
 }
 
-/// [`forms_table`] as the far stand uploads it, before [`Stand::leave_to`].
+/// [`forms_table`] as the far stand uploads it. Row 7 y is the instance group in the tree map's
+/// copy, but "another layer draws this canopy" in the shader ([`Stand::leave_to`]): with the
+/// group left in, spruce-fir (group 1) had no canopy past the tree map.
 pub fn stand_forms(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool) -> Vec<[f32; 4]> {
-    forms_table(near_drawn, june, centre_doy, instances)
+    let mut forms = forms_table(near_drawn, june, centre_doy, instances);
+    for r in forms.iter_mut().skip(3 + COVER_TABLE_N / 4).step_by(FORM_STRIDE) {
+        r[1] = 0.0;
+    }
+    forms
 }
 
 impl Stand {

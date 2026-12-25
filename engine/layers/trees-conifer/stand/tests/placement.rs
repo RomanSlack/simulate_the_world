@@ -520,9 +520,136 @@ fn all() -> &'static [(&'static str, bool, Stand, Report)] {
     })
 }
 
+/// Places that break a rule, for the message.
+fn faults(f: impl Fn(&World, &Stand, &Report) -> Option<String>) -> Vec<String> {
+    all().iter().filter_map(|(name, is_real, st, r)| f(if *is_real { real().unwrap() } else { made_up() }, st, r).map(|t| format!("{name}: {t}"))).collect()
+}
+
+fn none(list: Vec<String>, rule: &str) {
+    assert!(list.is_empty(), "{rule}\n{}", list.join("\n"));
+}
+
+fn n<K: Ord>(m: &std::collections::BTreeMap<K, usize>, k: K) -> usize {
+    m.get(&k).copied().unwrap_or(0)
+}
+
+/// The landscape must hold what the rules are about, or the tests below prove nothing.
 #[test]
-fn report_all() {
-    all();
+fn the_places_hold_every_kind_of_plant() {
+    let r = |name: &str| all().iter().find(|p| p.0 == name).map(|p| &p.3);
+    let m = r("made up").unwrap();
+    assert!(n(&m.count, Kind::Conifer) > 500 && n(&m.count, Kind::Broadleaf) > 100 && n(&m.count, Kind::Shrub) > 5_000 && m.rock1 > 9 && m.shrubs_in_groves > 0 && m.oaks_left > 20, "{m:?}");
+    if real().is_some() {
+        assert!(n(&r("Lake Blanche").unwrap().count, Kind::Willow) > 50);
+        assert!(r("Mill Creek draw").unwrap().rock1 > 5 && r("Mill Creek draw").unwrap().blocks > 100);
+    }
+}
+
+/// Trees (not bushes): at most one in 200 shares its trunk with another tree. Each layer places
+/// blind to the others, so a few do.
+#[test]
+fn hardly_any_tree_stands_in_another() {
+    none(
+        faults(|_, _, r| {
+            let trees: usize = [Kind::Conifer, Kind::Broadleaf, Kind::Willow].iter().map(|&k| n(&r.count, k)).sum();
+            let pairs: usize = r.pairs.iter().filter(|(k, _)| k.1 != Kind::Shrub).map(|p| p.1).sum();
+            (pairs * 200 > trees.max(200)).then(|| format!("{pairs} pairs in {trees} trees"))
+        }),
+        "trunks inside each other",
+    );
+}
+
+#[test]
+#[ignore = "bug: near.rs does not ask the tree map, so 1 to 3 % of the conifers have an oak stem in the trunk (noted to shrubs)"]
+fn no_trunk_inside_another() {
+    none(faults(|_, _, r| (!r.pairs.is_empty()).then(|| format!("{:?}", r.pairs))), "trunks inside each other");
+}
+
+#[test]
+#[ignore = "bug: no plant layer asks for the loose blocks (talus.rs), noted to conifer-a and boulders"]
+fn no_trunk_in_a_block() {
+    none(faults(|_, _, r| (!r.in_block.is_empty()).then(|| format!("{:?} of {:?}, {} blocks", r.in_block, r.count, r.blocks))), "trunks inside blocks of 0.6 m and more");
+}
+
+/// Conifers leave the shrubs' ground, except on rock. The rule is asked at the cell's centre, up
+/// to 3 m from the trunk, so a few stand just over the border.
+#[test]
+fn conifers_leave_the_shrubs_ground() {
+    none(
+        faults(|_, _, r| (r.conifers_on_shrubs * 10 > n(&r.count, Kind::Conifer).max(50)).then(|| format!("{} of {}", r.conifers_on_shrubs, n(&r.count, Kind::Conifer)))),
+        "conifers in the thickets",
+    );
+}
+
+/// Where the lidar saw at least 30 % woody cover, the layers together draw a third of it.
+#[test]
+fn no_real_hole_near() {
+    none(faults(|w, _, r| (!std::ptr::eq(w, made_up()) && !r.bare_near.is_empty()).then(|| format!("{} of {} cells: {:?}", r.bare_near.len(), r.woody, r.bare_near))), "nobody plants here");
+}
+
+#[test]
+#[ignore = "bug: tall trees outside needle and thicket communities: the shrubs step back for a grove that the tree map fills with stragglers only (noted to conifer-a)"]
+fn no_hole_near_in_any_community() {
+    none(faults(|_, _, r| (!r.bare_near.is_empty()).then(|| format!("{} of {} cells: {:?}", r.bare_near.len(), r.woody, r.bare_near))), "nobody plants here");
+}
+
+/// The far shader's rule is read from shrubs.slang, so this passes once rock_scrub.slang (or
+/// another far form of the bushes on rest class 1) is in.
+#[test]
+#[ignore = "bug: shrubs.slang skips rest class 1, near.rs plants there: bushes vanish past 160 m (conifer-a's rock_scrub.slang, cause-domes' fix)"]
+fn no_hole_far() {
+    none(faults(|_, _, r| (r.bare_far.len() > r.bare_near.len()).then(|| format!("{} of {} cells: {:?}", r.bare_far.len(), r.woody, r.bare_far))), "planted near, bare from afar");
+}
+
+/// Every oak trees-broadleaf leaves out must be ground where the shrubs draw.
+#[test]
+fn oaks_left_to_the_shrubs_are_drawn() {
+    none(faults(|_, _, r| (r.oaks_lost > 0).then(|| format!("{} of {} oaks", r.oaks_lost, r.oaks_left))), "oaks nobody draws");
+}
+
+/// The same plants, whichever window, centre or order they are asked in, and in the tree map as
+/// near the camera. (Broadleaf trees: trees-broadleaf/tests/place.rs on swarm/audit-broadleaf.)
+#[test]
+fn placement_does_not_depend_on_where_it_starts() {
+    let bits = |p: DVec3| p.to_array().map(f64::to_bits);
+    for w in [Some(made_up()), real()].into_iter().flatten() {
+        for &(name, lat, lon) in &w.places {
+            let at = |lat: f64, lon: f64| geodetic_to_ecef(lat.to_radians(), lon.to_radians(), (w.shrubs.height)(lat, lon));
+            let c = at(lat, lon);
+            let (lat2, lon2) = (lat + 0.0006, lon - 0.0007); // 90 m away
+            let c2 = at(lat2, lon2);
+            // shrubs, the second centre first
+            let b = w.shrubs.place(c2, 170.0);
+            let a = w.shrubs.place(c, 60.0);
+            let all: HashMap<_, _> = b.iter().map(|(p, s, u)| (bits(*p), (bytemuck::bytes_of(s).to_vec(), u.to_bits()))).collect();
+            for (p, s, u) in &a {
+                assert_eq!(all.get(&bits(*p)), Some(&(bytemuck::bytes_of(s).to_vec(), u.to_bits())), "{name}: a shrub changed with the centre");
+            }
+            let inner = b.iter().filter(|(p, _, _)| apart(c, *p) < 55.0).count();
+            assert!(a.iter().filter(|(p, _, _)| apart(c, *p) < 55.0).count() == inner, "{name}: a shrub is missing from one centre");
+            // conifers: as instances, and in a window of the map that starts elsewhere
+            let near = w.conifers.trees_around(lat, lon, 60.0);
+            let (k, _) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), 21);
+            let map = w.conifers.trees(k.face, k.i - 37, k.j - 51, 96);
+            let cells: HashMap<(u32, u32), _> = map.trees.iter().map(|t| ((map.i0 + t.ci, map.j0 + t.cj), (t.species, t.variant, t.height_m.to_bits(), t.jit, t.hash))).collect();
+            for (p, t) in &near {
+                let (_, i, j) = key(*p);
+                assert_eq!(cells.get(&(i >> 11, j >> 11)), Some(&(t.species, t.variant, t.height_m.to_bits(), t.jit, t.hash)), "{name}: a conifer differs between instance and map");
+            }
+            // lake willows
+            if let Some(level) = &w.lakes {
+                let (a, b) = (willows(lat, lon, 60.0, &*w.ground, level), willows(lat2, lon2, 170.0, &*w.ground, level));
+                assert!(a.iter().all(|t| b.contains(t)), "{name}: a willow changed with the centre");
+            }
+        }
+    }
+}
+
+/// The app wires the layers as this file does.
+#[test]
+fn the_app_wires_these_rules() {
+    assert!(ENGINE_RS.contains("leave(stw_trees_broadleaf::species::GAMBEL_OAK)"), "shrubs own the oak");
+    assert!(ENGINE_RS.contains(".owns(p)"), "conifers ask the shrubs");
 }
 
 /// Oak ground for the count above, and how much of the lidar box is grove ground of a community
@@ -533,7 +660,7 @@ fn census() {
     let c = &w.shrubs.cover;
     let forms = &w.conifers.forms;
     let (mut zone, mut tall, mut holes) = (0, 0, 0);
-    let mut oak = 0;
+    let (mut oak, mut fir) = (0, 0);
     for k in 0..c.ni * c.nj {
         let (i, j) = (c.ci0 + k % c.ni, c.cj0 + k / c.ni);
         let Some([a, b, t, _]) = c.cell(c.face, i, j) else { continue };
@@ -541,6 +668,7 @@ fn census() {
         let (la, lo) = geodetic_from_normal(finest_to_normal(c.face as u8, mid(i) as u64, mid(j) as u64));
         let h = (w.shrubs.height)(la.to_degrees(), lo.to_degrees());
         let id = w.shrubs.field.state_word(c.face, mid(i), mid(j), 20) & 1023;
+        fir += (id < W_WATER && communities()[id as usize].name.contains("Spruce-Fir")) as usize;
         if id >= W_WATER || !(1_650.0..2_300.0).contains(&h) {
             continue;
         }
@@ -555,20 +683,21 @@ fn census() {
         let needle = forms[id as usize * stw_trees_conifer_stand::pass::FORM_STRIDE + 7][3] > 0.5;
         holes += (!needle && !stw_shrubs::draws_canopy(name) && a + b < 0.3) as usize;
     }
-    eprintln!("census: {zone} foothill cells, {oak} oak, {tall} with over 30% tall trees off rock, {holes} of those neither needle nor thicket and under 30% brush");
+    eprintln!("census: {fir} spruce-fir cells of {} at any height; {zone} foothill cells, {oak} oak, {tall} with over 30% tall trees off rock, {holes} of those neither needle nor thicket and under 30% brush", c.ni * c.nj);
+}
+
+/// Needle communities whose far canopy stand.slang multiplies by 1 - row 7 y = 0.
+fn without_far_canopy(forms: &[[f32; 4]]) -> Vec<&'static str> {
+    let row = |id: u16| forms[id as usize * stw_trees_conifer_stand::pass::FORM_STRIDE + 7];
+    communities().iter().filter(|c| !c.nonvegetated && row(c.id)[3] > 0.5 && row(c.id)[1] > 0.0).map(|c| c.name.as_str()).collect()
 }
 
 #[test]
 fn far_stand_draws_every_needle_community() {
-    let forms = stand_forms(&|n| community_species(n).is_some(), &[], 173.0, true);
-    let left: Vec<_> = communities()
-        .iter()
-        .filter(|c| !c.nonvegetated)
-        .filter(|c| {
-            let row = forms[c.id as usize * stw_trees_conifer_stand::pass::FORM_STRIDE + 7];
-            row[3] > 0.5 && row[1] > 0.0
-        })
-        .map(|c| c.name.as_str())
-        .collect();
-    assert!(left.is_empty(), "past the tree map stand.slang gives these no canopy (cover x (1 - row 7 y)): {left:?}");
+    let near = |n: &str| community_species(n).is_some();
+    // The tree map's copy carries the instance group in that column: uploaded as it is, spruce-fir
+    // forest had no canopy past the map.
+    assert!(!without_far_canopy(&forms_table(&near, &[], 173.0, true)).is_empty());
+    let left = without_far_canopy(&stand_forms(&near, &[], 173.0, true));
+    assert!(left.is_empty(), "no canopy past the tree map: {left:?}");
 }
