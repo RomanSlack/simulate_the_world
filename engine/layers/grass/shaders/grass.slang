@@ -602,7 +602,7 @@ static const float FAR_R0 = 180.0; // wisps start to fade
 static const float FAR_R1 = 285.0;
 static const int FAR_UNITS = 2048; // finest units per far_ground texel (4.7 m)
 static const int FAR_N = 128;
-static const float SWARD_WISPS = 0.25; // share of the far tufts still drawn over the standing layer
+static const float SWARD_WISPS = 0.80; // share of the far tufts still drawn over the standing layer
 
 // Coverage of the far tuft of rank `rank` in [0, 1): all of them to 75 m, then 75 / d of them.
 // A sixth of the ranks fade at once; their band starts past the last rank, so 75 m has no seam.
@@ -648,7 +648,9 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
     float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
-    if (fr.cam_local.w > 0.5) fade *= saturate((SWARD_WISPS - rank) * 8.0) * smoothstep(110.0, 160.0, d); // the standing layer carries the rest
+    // The standing layer fills the field behind the far tufts, so a fifth of them can go, and the
+    // rest differ in height by stands of a few metres: an even brush at the far edge drew a line.
+    if (fr.cam_local.w > 0.5) fade *= saturate((SWARD_WISPS - rank) * 6.0);
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
     uint slot;
     InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
@@ -657,7 +659,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     uint pc = uint(clamp(int(patch8(absu, 0x3c5eu)) - 3 * growth / 4, 0, 255));
     Clump o;
     o.pos = float4(pos, fade);
-    o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint(1.0 + float(growth) * (.72 / 128.)));
+    o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint((1.0 + float(growth) * (.72 / 128.)) * (fr.cam_local.w > 0.5 ? .62 + .76 * hashf(h.z ^ 0x9e3779b9u) : 1.0)));
     clumps[3u * CAPACITY + slot] = o;
 }
 

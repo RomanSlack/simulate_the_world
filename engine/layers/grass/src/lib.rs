@@ -373,9 +373,7 @@ impl Grass {
                 texture_binding_view_dimension: None,
             }),
         );
-        // Try a shader without a rebuild while exploring: STW_GRASS_SPV=file.spv
-        let file = std::env::var_os("STW_GRASS_SPV").map(|p| std::fs::read(p).expect("STW_GRASS_SPV"));
-        let module = gpu.shader_module("stw-grass", file.as_deref().unwrap_or(SPIRV));
+        let module = gpu.shader_module("stw-grass", SPIRV);
         let frame_buf = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("grass.frame"),
             size: std::mem::size_of::<FrameGpu>() as u64,

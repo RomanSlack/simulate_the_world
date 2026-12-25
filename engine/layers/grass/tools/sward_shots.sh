@@ -4,7 +4,7 @@
 # Variant 0: canopy and wisps, 1: standing layer, 7: 10 m distance bands for tools/bands.py.
 set -uo pipefail
 OUT=$1; VIEWS=$2; VARS=$3; shift 3; raw=/root/sward-raw; mkdir -p "$OUT" "$raw" # one image, overwritten
-BIN=$CARGO_TARGET_DIR/release/stw
+BIN=${STW_BIN:-$CARGO_TARGET_DIR/release/stw}
 P=40.701214,-111.858794
 for v in $VIEWS; do
   case $v in

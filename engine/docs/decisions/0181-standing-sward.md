@@ -10,9 +10,9 @@ Explicit tussocks thin out from 22 to 54 m. Past them the canopy pass colours th
 
 ## Decision
 
-1. `sward_over` (`layers/grass/shaders/include/sward.slang`) follows the view ray through the last 0.75 m above the ground, from 22 to 285 m. It starts where the ray comes under the tallest culms, also over a rise with other ground behind it.
+1. `sward_over` (`layers/grass/shaders/include/sward.slang`) follows the view ray through the grass from 1.9 leaf heights down to the ground, from 22 to 285 m. It starts where the ray comes under that height, also over a rise with other ground behind it.
 2. The layer's plants are the far tufts of `grass.place`: one per level-24 cell, with the same integer hash, so the same place, and the same growth field. No second placement.
-3. 32 lattice rows, three cells each, constant trip count, no `break` or `continue`. Past 70 m one tuft stands for its group of 2 x 2, past 140 m for 4 x 4. The others shrink away before the change, so nothing pops.
+3. 48 lattice rows, three cells each, constant trip count, no `break` or `continue`. From 46 m on one tuft stands for its group of 2 x 2, from 92 m on for 4 x 4. The others shrink away before the change, so nothing pops.
 4. A tuft is a fan of strands with their own height and tone. Strands fade to their mean before they go under a pixel (ADR 0010).
 5. Colour is the canopy pass's own mean, sun and sky parts apart. The layer only moves light within it: down the sun ray by depth under the top, over the flanks by the sun's side, and up in the tips against the sun.
 6. Coverage goes into `grass.surface` r and g like that of blades, so the resolve treats both alike.
@@ -27,4 +27,10 @@ Explicit tussocks thin out from 22 to 54 m. Past them the canopy pass colours th
 
 ## Consequences
 
-Tufts over the skyline against the sky are not drawn by the layer (it writes no depth); the tallest quarter of the wisps stays for that. The ground under the layer comes from the 4.7 m grid of the far tufts, corrected at the pixel's own ground point; on a rise in front of far ground there is no such point and tufts can float or sink by the grid's error.
+Tufts over the skyline against the sky are not drawn by the layer (it writes no depth); 80 % of the far tufts stay for that, and because the layer alone lost every review. The ground under the layer comes from the 4.7 m grid of the far tufts, corrected at the pixel's own ground point; on a rise in front of far ground there is no such point and tufts can float or sink by the grid's error.
+
+## What is known and what is not (2026-12-25)
+
+Known: as a replacement for the far tufts the layer lost 5 of 5 blind reviews. Under 80 % of them, with tuft heights varied by .62 to 1.38, it won 2 of 2 by a hair (owner-lowsun, owner). Steps between 10 m bands are still 4 to 19 % from 30 to 80 m in low sun.
+
+Not known: time per pass, flicker on a walk, views from the air, valley-trees, and whether the varied heights alone would win without the layer. That last test comes first: it adds no pass. The layer stays off (`STW_SWARD=1` turns it on) until these are answered.

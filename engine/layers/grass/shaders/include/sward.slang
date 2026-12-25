@@ -61,7 +61,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
 
     // Where the ray first comes under the tallest culms, and where it is lowest: over a rise the
     // ground behind can be far away.
-    float top = m.height > 0.0 ? 1.55 * m.height : .5; // rows are few: none are spent on lone culms
+    float top = m.height > 0.0 ? 1.9 * m.height : .6; // rows are few: none are spent on lone culms
     float first = -1.0, low_t = reach, low = 1e9, last_t = fr.lod.x, last_c = 1e9;
     float t = fr.lod.x, grow = pow(reach / fr.lod.x, 1.0 / 13.0);
     [loop] for (uint k = 0u; k < 14u; ++k)
@@ -145,7 +145,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
             float4 r = float4(hashf(h.z), hashf(h.w), float(h.x >> 24u) / 255.0, float(h.y >> 24u) / 255.0);
             float foot = tc / fr.anchor_rel.w;
             float wide = m.radius * (1.0 + .9 * g1 + 1.1 * g2) * (1.0 + .5 * growth) * (.95 + .75 * r.y);
-            float H = max(m.height * 1.25 * (.70 + .60 * r.x) * (1.0 + growth) * keep, .02);
+            float H = max(m.height * 1.25 * (.67 + r.x * r.x) * (1.0 + growth) * keep, .02);
             float y = under + D.z * (tc - tm);
             float u = max(y / H, 0.0);
             float hw = wide * (.55 + .60 * min(u, 1.0)) + .5 * foot;
@@ -156,10 +156,10 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
             float lg = log2(want), lf = floor(lg);
             float2 strand = lerp(sward_strands(s, exp2(lf), h.z), sward_strands(s, exp2(lf + 1.0), h.z), lg - lf);
             strand = lerp(float2(.5), strand, smoothstep(1.0, 2.5, want));
-            float tip = .42 + .92 * strand.x;
+            float tip = .30 + 1.15 * strand.x;
             float soft = foot / H;
             float body = (1.0 - smoothstep(tip - .22, tip + .06 + soft, u)) * (.42 + .80 * strand.y);
-            float culm = .55 * strand.y * strand.y * (1.0 - smoothstep(1.0, 1.25 + .75 * strand.x, u));
+            float culm = .80 * strand.y * strand.y * (1.0 - smoothstep(1.0, 1.25 + .75 * strand.x, u));
             float a = max(body, culm) * saturate((1.0 - s * s) * 1.8);
             a *= level * edge * keep * sward_weight(tc) * smoothstep(-.15, .15, occupied - r.w * .9) * saturate((d - tc) * 4.0 + 1.0);
             a = saturate(a) * (tc > fr.lod.x ? 1.0 : 0.0);
@@ -167,8 +167,8 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
             float up1 = min(u, 1.15);
             float sv = exp(-thick * (1.0 - up1)) * exp(thick * .42) * (1.0 + .45 * across_sun * clamp(s, -1.0, 1.0))
                      * (1.0 + ahead * .55 * (up1 - .6));
-            float kv = lerp(.66, 1.24, up1);
-            float3 tone = lerp(float3(.80, .98, .84), float3(1.17, 1.05, 1.06), r.w * .55 + .45 * strand.y) * (.80 + .40 * strand.x);
+            float kv = lerp(.52, 1.34, up1);
+            float3 tone = lerp(float3(.80, .98, .84), float3(1.17, 1.05, 1.06), r.w * .55 + .45 * strand.y) * (.66 + .68 * strand.x);
             float3 dc = m.sun * tone * max(sv, 0.0);
             lit += clear * a * (dc + sky_lit * tone * kv);
             direct += clear * a * dc;
