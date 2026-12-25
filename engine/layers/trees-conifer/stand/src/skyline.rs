@@ -65,7 +65,7 @@ impl Stand {
         let buffer = |binding, ty| entry(binding, wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None });
         let read = wgpu::BufferBindingType::Storage { read_only: true };
         let mut set0 = vec![buffer(0, wgpu::BufferBindingType::Uniform), buffer(4, read), buffer(7, read), tex(11, wgpu::TextureSampleType::Uint)];
-        set0.extend([1, 2, 3, 6, 8, 9, 13, 14].map(|b| tex(b, wgpu::TextureSampleType::Float { filterable: false })));
+        set0.extend([1, 2, 3, 6, 8, 9, 12, 13, 14].map(|b| tex(b, wgpu::TextureSampleType::Float { filterable: false })));
         set0.push(entry(5, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: F::Rgba16Float, view_dimension: wgpu::TextureViewDimension::D2 }));
         let layout = |entries: &[wgpu::BindGroupLayoutEntry]| dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(PASSES[1]), entries });
         let sets = [layout(&set0), layout(&[buffer(0, read), buffer(1, read), buffer(2, read)]), consumer_layout(dev)];
@@ -93,12 +93,13 @@ impl Stand {
             cache: None,
         });
         let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, CRESTS];
+        reads.extend(self.instances.then_some(TREE_INSTANCES));
         reads.extend(sh.rock.map(|_| GEOLOGY_ROCK));
         reads.extend(sh.snow.then_some(SNOW_GROUND));
         reads.extend(clouds.then_some([CLOUD_RADIANCE, CLOUD_AUX]).into_iter().flatten());
         reads.extend(CONSUMER_READS);
         let crests = CrestPass { shared: sh.clone(), pipeline: compute("crest_main", None), trees: self.instances, bind: None };
-        let trees = SkylinePass { shared: sh.clone(), pipeline: compute("skyline_main", Some(&pl)), sets, reads: Box::leak(reads.into_boxed_slice()), clouds, bind: None };
+        let trees = SkylinePass { shared: sh.clone(), pipeline: compute("skyline_main", Some(&pl)), sets, instances: self.instances, reads: Box::leak(reads.into_boxed_slice()), clouds, bind: None };
         graph.add_pass(Box::new(crests));
         graph.add_pass(Box::new(trees));
         graph.add_pass(Box::new(OverPass { pipeline: draw, bind: None }));
@@ -156,6 +157,7 @@ struct SkylinePass {
     sets: [wgpu::BindGroupLayout; 3],
     reads: &'static [ResourceId],
     clouds: bool,
+    instances: bool,
     /// Set 0 per tree map buffer, then sets 1 and 2.
     bind: Option<(u64, [wgpu::BindGroup; 4])>,
 }
@@ -187,6 +189,7 @@ impl Pass for SkylinePass {
                     tv(8, or_empty(sh.rock.is_some(), GEOLOGY_ROCK)),
                     tv(9, or_empty(sh.snow, SNOW_GROUND)),
                     tv(11, r.view(CRESTS)),
+                    tv(12, or_empty(self.instances, TREE_INSTANCES)),
                     tv(13, or_empty(self.clouds, CLOUD_RADIANCE)),
                     tv(14, or_empty(self.clouds, CLOUD_AUX)),
                 ],

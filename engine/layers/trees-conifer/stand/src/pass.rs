@@ -455,6 +455,7 @@ impl Stand {
     /// Drops the tree map: the next frame builds one around the camera in place, as at startup.
     pub fn restart_map(&mut self) {
         (self.map, self.building, self.uploading) = (None, None, None);
+        self.frame = 0;
     }
 
     /// Keeps a tree map around the camera: the first in place, later ones on a thread.

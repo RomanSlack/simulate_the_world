@@ -86,8 +86,8 @@ void crest_main(uint3 id : SV_DispatchThreadID)
     }
 }
 
-static const float BAND_M = 26.0;      // crowns stand this far before and behind the crest line
-static const float BEND_M = 150.0;     // radius of the crest's fall to either side
+static const float BAND_M = 18.0;      // crowns stand this far before and behind the crest line
+static const float BEND_M = 40.0;      // radius of the crest: the ground falls away from the ray that grazes it
 
 // Crowns the map does not hold (broadleaf trees, oak, conifers past it) on the crest of pixel
 // (px.x, row). Trees stand on the planet-fixed cells of the tree map's lattice, one at most in
@@ -155,7 +155,7 @@ float4 crest_crowns(int2 px, uint2 size, float3 pe, float3 off, float3 dir, floa
             float3 f = mul(enu, foot_p - pe);
             float dist = a - dot(f.xy, e); // the tree behind (+) or before the crest line
             w *= (1.0 - smoothstep(0.75 * BAND_M, BAND_M, abs(dist))) * (a < back ? 1.0 : 0.0);
-            float z = q.z + (a - dot(q.xy, e)) * g - f.z + dist * dist / (2.0 * BEND_M);
+            float z = q.z - f.z + dot(f.xy - q.xy, e) * g + dist * dist / (2.0 * BEND_M);
             float H = (st.form.z + st.form.y) * sz;
             bool cone = float(h.z & 255u) >= st.dec * 256.0;
             float hb = max(st.form.z - st.form.y, 0.0) * sz * (cone ? 0.45 : 1.0);
@@ -183,6 +183,15 @@ float4 crest_trees(int2 px, uint2 size, int row, float behind)
 {
     int2 e = int2(px.x, row);
     float3 pe = rel_at(e, size);
+    // The stand is read three rows lower where that is the same slope: at the very edge the normal,
+    // and the reflectance worked out with it, are unreliable.
+    int2 es = int2(px.x, min(row + 3, int(size.y) - 1));
+    float3 ps = rel_at(es, size);
+    if (length(ps) < 0.8 * length(pe) || length(ps) > length(pe) + 5.0 || tree_instances.Load(int3(es, 0)).a >= 1.0)
+    {
+        es = e;
+        ps = pe;
+    }
     float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
     float4 w0 = mul(F.inv_view_proj, float4(ndc, 1.0, 1.0));
     float4 wx = mul(F.inv_view_proj, float4(ndc + float2(2.0 / float(size.x), 0.0), 1.0, 1.0));
@@ -191,12 +200,13 @@ float4 crest_trees(int2 px, uint2 size, int row, float behind)
     float t = dot(pe, dir);
     Rim rim;
     rim.on = true;
-    rim.off = dir * t - pe;
+    float3 off = dir * t - pe;
+    rim.off = dir * t - ps;
     rim.v = -dir;
     rim.back = max(behind - t - 2.0, 0.0);
     rim.dx = (normalize(wx.xyz / wx.w) - dir) * t;
     rim.dy = (normalize(wy.xyz / wy.w) - dir) * t;
-    float4 c = stand_pixel(e, size, rim);
+    float4 c = stand_pixel(es, size, rim);
     RimStand st = rim_stand;
     if (st.cover * st.weight > 1e-3 && c.a < 0.99)
     {
@@ -204,11 +214,11 @@ float4 crest_trees(int2 px, uint2 size, int row, float behind)
         float wc = F.map_o.w > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, st.form.x / foot) : 0.0;
         float4 b = float4(0.0, 0.0, 0.0, 0.0);
         if (wc > 0.0)
-            b = crest_crowns(px, size, pe, rim.off, dir, t, foot, rim.back, st) * wc;
+            b = crest_crowns(px, size, pe, off, dir, t, foot, rim.back, st) * wc;
         if (wc < 1.0)
         {
             // Crowns below a pixel: their mean opacity over the pixel's height.
-            float z = dot(rim.off, normalize(F.camera.xyz + pe)), top = st.form.z + st.form.y;
+            float z = dot(off, normalize(F.camera.xyz + pe)), top = st.form.z + st.form.y;
             float a = 0.0;
             for (int q = 0; q < 3; q++)
             {
