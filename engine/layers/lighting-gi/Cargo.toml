@@ -31,6 +31,8 @@ pollster.workspace = true
 stw-terrain = { path = "../terrain" }
 stw-flight-camera = { path = "../flight-camera" }
 stw-core-coords = { path = "../core-coords" }
+# Sunrise table only (examples/sunrise.rs): beam, skylight and haze.
+stw-atmosphere = { path = "../atmosphere" }
 rayon.workspace = true
 serde_json.workspace = true
 
