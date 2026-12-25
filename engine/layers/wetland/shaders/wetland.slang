@@ -23,7 +23,7 @@ struct WetFrame
     float4 cam_q;   // camera plane position in its tile, camera height, plant base height offset
     int4 tile;      // camera tile, grid origin
     int4 grid;      // columns, rows, atlas columns, atlas rows
-    float4 wind;    // plane m/s, 0, 0
+    float4 wind;    // plane m/s, plant origin from the camera's tile
     float4 sun_q;   // horizontal unit direction to the sun (plane), cot of its elevation, 0
     float4 lake;    // Great Salt Lake level at the camera, its slope in the plane, 1 if known
 };
@@ -162,6 +162,30 @@ float carve(Wet w, float2 q, float ground, float foot)
     return min(ground, z);
 }
 
+// Height of a ray point above the cut ground (or the still water in it). `reach`: steepest
+// ground expected ahead.
+float clearance(float3 at, float off, float foot, out float reach)
+{
+    Wet s;
+    reach = 0.5;
+    if (!field_at(at.xy, s))
+        return 0.0;
+    reach = s.sd < 4.0 && s.sd > -1.5 ? lerp(0.5, 2.8, cut_side(s)) : 0.5;
+    float floor_z = carve(s, at.xy, s.ground + off, foot);
+    if (s.still < 0.0 && s.sd > 0.5)
+        floor_z = max(floor_z, s.still_h);
+    return at.z - floor_z;
+}
+
+// Over the channel no bank is closer than the waterline, as long as the ray is above water.
+float bank_free(float3 at)
+{
+    Wet s;
+    if (!field_at(at.xy, s) || at.z < s.river)
+        return 0.0;
+    return max(-s.sd - 0.6, 0.0);
+}
+
 struct FsOut
 {
     float4 pos : SV_Position;
@@ -209,7 +233,7 @@ bool shore(float3 q, float foot, inout GOut o)
     float3 alb = lerp(float3(0.265, 0.212, 0.152), float3(0.105, 0.082, 0.054), wet);
     // Crust grows where brine dries out, in rafts with bare mud between.
     float crust = smoothstep(0.18, 0.60, x) * (1.0 - smoothstep(1.2, 2.1, x)) * smoothstep(-0.25, 0.35, 0.8 * b.x + 0.5 * c.x + 0.35 * e.x + 0.25 * f.x);
-    alb = lerp(alb, float3(0.520, 0.480, 0.415), 0.85 * crust);
+    alb = lerp(alb, float3(0.440, 0.402, 0.340), 0.85 * crust);
     // Old strand lines: each stand of the lake left a thin ridge of oolite and wrack.
     float line_x = x * 7.0 + 0.5 * e.x;
     float ridge = smoothstep(0.86, 0.99, sin(6.2831853 * line_x) * 0.5 + 0.5) * saturate(0.5 + c.x);
@@ -222,7 +246,8 @@ bool shore(float3 q, float foot, inout GOut o)
     float crack = min(abs(wave_f(q.xy, 10, 97u, foot).x), abs(wave_f(q.xy, 10, 98u, foot).x));
     alb *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.05, crack)) * (1.0 - wet) * saturate(1.0 - foot / 0.03);
     float2 s = 0.010 * f.yz + 0.0015 * g.yz + 0.03 * e.yz;
-    float weight = (1.0 - smoothstep(2.0, 3.3, x + 0.6 * c.x)) * smoothstep(-0.6, -0.4, h);
+    float weight = (1.0 - smoothstep(2.0, 3.3, x + 0.6 * c.x)) * smoothstep(-0.6, -0.4, h)
+        * (1.0 - smoothstep(20000.0, 28000.0, length(q.xy - wf.cam_q.xy)));
     o.albedo = float4(alb, weight);
     o.normal = float4(normalize(wf.axis.xyz - s.x * wf.east.xyz - s.y * wf.north.xyz), C_GROUND + 0.99 * wet);
     return weight > 0.004;
@@ -252,14 +277,15 @@ GOut fs_cut(FsOut i)
             discard;
         return o;
     }
-    float off = clamp(q.z - w.ground, -1.5, 1.5);
-    float hard = abs(q.z - w.ground) > 4.0 ? 0.0 : 1.0; // field and terrain disagree: a bluff
+    float off = q.z - w.ground;
+    float hard = abs(off) > 2.2 && w.sd > 2.0 ? 0.0 : 1.0; // field and terrain disagree: a bluff or a dyke
     float z = carve(w, q.xy, w.ground + off, foot);
     bool wet_here = w.still < 0.0 && w.sd > 0.5;
     if (hard == 0.0 || (z > q.z - 0.015 && w.still > 6.0 && w.sd > 22.0))
     {
         // Untouched terrain: only marked, so the distant stand is laid on it and not on trees.
         o.depth = o.depth_copy = d;
+        shore(q, foot, o);
         return o;
     }
     // Follow the ray below the plain to the cut ground or the still water in it.
@@ -267,34 +293,40 @@ GOut fs_cut(FsOut i)
     float down = -dot(dir, wf.up.xyz);
     float3 dq = float3(dot(dir, wf.east.xyz), dot(dir, wf.north.xyz), -down);
     float t = 0.0;
-    if (foot < 0.35 && down > 0.002)
+    if (foot < 0.35 && down > -0.25)
     {
         float slope = length(dq.xy);
         bool go = true;
         float last = 0.0;
         [loop]
-        for (int k = 0; k < 48; k++)
+        for (int k = 0; k < 40; k++)
         {
             if (go)
             {
                 float3 at = q + dq * t;
-                Wet s;
-                bool in_field = field_at(at.xy, s);
-                float g = s.ground + off;
-                float floor_z = in_field ? carve(s, at.xy, g, foot) : at.z;
-                if (s.still < 0.0 && s.sd > 0.5)
-                    floor_z = max(floor_z, s.still_h);
-                float c = at.z - floor_z;
-                if (c < 0.004 + 0.0006 * dist)
+                float reach;
+                float c = clearance(at, off, foot, reach);
+                if (c < 0.004 + 0.0004 * dist)
                     go = false;
                 else
                 {
                     last = t;
-                    // Banks fall at most about 2.2 : 1.
-                    t += clamp(c / (down + 1.7 * slope), 0.02, 9.0);
+                    t += max(clamp(c / max(down + reach * slope, 0.15), 0.02, 9.0), min(bank_free(at) / max(slope, 0.05), 30.0));
                 }
             }
         }
+        // The last step may have gone into the bank: close in on its face.
+        float hi = t;
+        [ForceUnroll]
+        for (int b = 0; b < 6; b++)
+        {
+            float mid = 0.5 * (last + hi), reach;
+            if (clearance(q + dq * mid, off, foot, reach) < 0.0)
+                hi = mid;
+            else
+                last = mid;
+        }
+        t = hi;
     }
     float3 at = q + dq * t;
     Wet s;
@@ -304,7 +336,6 @@ GOut fs_cut(FsOut i)
     float e = max(0.03, 1.2 * foot);
     z = carve(s, at.xy, g, foot);
     bool water = s.still < 0.0 && s.sd > 0.5 && s.still_h > z;
-    float river_wet = s.river - z;
     float above = min(s.sd < 25.0 ? z - s.river : 9.0, s.still < 25.0 ? z - s.still_h : 9.0);
     if (foot >= 0.35)
     {
@@ -331,8 +362,8 @@ GOut fs_cut(FsOut i)
     if (steep > 0.0)
     {
         float below = g - at.z;
-        float bed = wave_f(float2(at.z * 5.1 + 0.6 * n1.x + wf.cam_q.z * 0.0, s.sd * 0.2), 8, 47u, foot).x;
-        float3 face = lerp(float3(0.150, 0.116, 0.080), float3(0.106, 0.086, 0.064), 0.5 + 0.5 * bed);
+        float bed = wave_f(float2(at.z * 5.1 + 0.6 * n1.x, s.sd * 0.2), 8, 47u, foot).x;
+        float3 face = lerp(float3(0.196, 0.150, 0.103), float3(0.140, 0.112, 0.081), 0.5 + 0.5 * bed);
         face = lerp(float3(0.070, 0.050, 0.032), face, smoothstep(0.08, 0.42, below + 0.10 * n2.x));
         alb = lerp(alb, face * tone * lerp(0.62, 1.0, dry), steep);
     }
@@ -344,8 +375,7 @@ GOut fs_cut(FsOut i)
     float cover = saturate(max(s.marsh, 0.8 * s.meadow) * 1.5);
     alb = lerp(alb, LITTER * (0.75 + 0.5 * dry) * tone * (1.0 + 0.35 * n4.x), 0.75 * cover);
 
-    float micro = (1.0 - 0.6 * saturate(-river_wet * 0.0));
-    float2 rough = micro * (0.020 * n2.yz + 0.0045 * n3.yz + 0.0013 * n4.yz + 0.05 * n1.yz);
+    float2 rough = (0.020 * n2.yz + 0.0045 * n3.yz + 0.0013 * n4.yz + 0.05 * n1.yz);
     float3 n = normalize(wf.axis.xyz - (grad.x + rough.x) * wf.east.xyz - (grad.y + rough.y) * wf.north.xyz);
 
     // The terrain keeps its own colour outside the banks and margins.
@@ -400,13 +430,14 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     uint kind = pl.id.y & 15u;
     bool dead = pl.id.y >= 16u;
     float H = pl.pos.w;
-    float3 base = from_plane(float3(pl.pos.xy, pl.pos.z + wf.cam_q.w));
+    float2 at = pl.pos.xy + wf.wind.zw;
+    float3 base = from_plane(float3(at, pl.pos.z + wf.cam_q.w));
     float dist = length(base);
     float full = kind == 2u ? 8.0 : 11.0;
     float keep = min(1.0, pow(full / max(dist, 0.01), 1.5));
     float show = 1.0 - smoothstep(0.80, 1.0, asfloat(pl.id.z) / keep);
     // A walker parts the reeds right in front.
-    show *= smoothstep(0.45, 0.95, length(pl.pos.xy - wf.cam_q.xy));
+    show *= smoothstep(0.45, 0.95, length(at - wf.cam_q.xy));
     if (show <= 0.0)
         return o; // zero position: degenerate
     float r0 = h01(seed, 1u + leaf * 8u), r1 = h01(seed, 2u + leaf * 8u), r2 = h01(seed, 3u + leaf * 8u), r3 = h01(seed, 4u + leaf * 8u);
@@ -635,9 +666,11 @@ float3 shade_ground(float3 rel, float3 q, float3 alb, float3 n, float wet, float
     float3 e_sun = sun_radiance(rel) * open;
     float3 v = normalize(-rel);
     float3 e = e_sun * saturate(dot(n, wf.sun.xyz)) + sky_irradiance(n) * exp(-1.5 * dens);
+    // Light thrown back by the sunlit water and bars in front of a bank.
+    e += sun_radiance(rel) * saturate(wf.axis.w) * 0.09 * saturate(1.0 - dot(n, wf.up.xyz));
     float3 l = alb / 3.14159265 * e;
     // A water film on fresh mud mirrors the sky.
-    float film = smoothstep(0.55, 0.95, wet);
+    float film = smoothstep(0.84, 1.0, wet) * smoothstep(-0.35, 0.45, wave_f(q.xy, 7, 41u, length(rel) * wf.east.w).x + 0.5 * wave_f(q.xy, 4, 45u, length(rel) * wf.east.w).x);
     if (film > 0.0)
     {
         float3 m = normalize(n + 1.5 * wf.up.xyz);
@@ -645,7 +678,7 @@ float3 shade_ground(float3 rel, float3 q, float3 alb, float3 n, float wet, float
         float3 r = reflect(-v, m);
         r = normalize(r + wf.up.xyz * max(0.03 - dot(r, wf.up.xyz), 0.0));
         float3 hv = normalize(v + wf.sun.xyz);
-        l += film * exp(-2.0 * dens) * (f * 0.6 * sky_radiance(r) + e_sun * 0.02 * 3.9 * pow(saturate(dot(m, hv)), 90.0));
+        l += film * exp(-2.0 * dens) * (f * 0.35 * sky_radiance(r) + e_sun * 0.02 * 3.9 * pow(saturate(dot(m, hv)), 90.0));
     }
     return l;
 }
@@ -656,7 +689,6 @@ float3 mirror(float3 rel, float3 r, float3 sky, float2 size)
     float t = 0.15;
     float3 result = sky;
     bool go = true;
-    float jitter = 0.0;
     [loop]
     for (int k = 0; k < 40; k++)
     {
@@ -716,7 +748,7 @@ float3 shade_water(float3 rel, float3 q, float3 bed, float part, float vis, floa
     // Peat-stained marsh water over dark mud, green with algae.
     float3 k = float3(1.0, 1.2, 2.6);
     float3 tr = exp(-k * depth * (1.0 + 1.0 / max(sqrt(1.0 - (1.0 - c * c) / 1.777), 0.3)));
-    float3 body = float3(0.0225, 0.0255, 0.0090) * (1.0 - tr) + 0.52 * bed * 0.6 / 3.14159265 * tr;
+    float3 body = float3(0.0150, 0.0165, 0.0065) * (1.0 - tr) + 0.52 * bed * 0.6 / 3.14159265 * tr;
     float3 l = f * sky + (1.0 - f) * body * e;
     // Floating duckweed and algae collect along sheltered edges.
     float n1 = wave_f(q.xy, 5, 65u, foot).x, n2 = wave_f(q.xy, 8, 66u, foot).x, n3 = wave_f(q.xy, 11, 67u, foot).x, n4 = wave_f(q.xy, 14, 68u, foot).x;
@@ -736,7 +768,7 @@ float4 canopy(float3 rel, float3 q, float vis, bool ground)
     if (low <= 0.0)
         return 0.0;
     Wet s;
-    if (!field_at(q.xy, s) || s.ground - q.z > 4.0 || (q.z - s.ground > 0.7 && !ground))
+    if (!field_at(q.xy, s) || s.ground - q.z > 1.0 || (q.z - s.ground > 0.7 && !ground))
         return 0.0;
     float foot = dist * wf.east.w;
     float3 v = normalize(-rel);
@@ -765,6 +797,40 @@ float4 canopy(float3 rel, float3 q, float vis, bool ground)
 
 struct Pixel { float3 rel; float3 q; float4 ga; float4 gn; float vis; bool own; bool same; float2 size; };
 
+// Sun on ground cut below the terrain. The shadow maps hold the uncut plain, which would
+// shade all of it: take the light on the plain around it (clouds, ridges) instead, and the
+// bank's own shadow from the field.
+float cut_vis(int2 px, float3 rel, float3 q, float2 size)
+{
+    float scale = 1.0 / (max(length(rel), 1.0) * wf.east.w);
+    float sum = 0.0, n = 0.0;
+    [ForceUnroll]
+    for (int k = 0; k < 16; k++)
+    {
+        float a = 2.39996 * float(k);
+        float m = 5.0 + 3.5 * float(k);
+        int2 t = px + int2(float2(cos(a), sin(a) * 0.5) * m * scale);
+        bool plain = all(t >= 0) && all(t < int2(size)) && g_normal.Load(int3(t, 0)).w < 0.5
+            && g_depth.Load(int3(t, 0)) == depth_in.Load(int3(t, 0));
+        sum += plain ? sun_vis.Load(int3(t, 0)) : 0.0;
+        n += plain ? 1.0 : 0.0;
+    }
+    float open = n > 0.0 ? sum / n : 1.0;
+    float lit = 1.0;
+    // Heights in the field's own terms: the terrain differs from it by up to a metre or two.
+    Wet o;
+    float z0 = field_at(q.xy, o) ? max(carve(o, q.xy, o.ground, 0.5), min(q.z, max(o.river, o.still < 0.0 ? o.still_h : o.river))) : q.z;
+    [ForceUnroll]
+    for (int j = 1; j <= 5; j++)
+    {
+        float run = 0.5 * float(j * j) * 0.4;
+        Wet s;
+        if (field_at(q.xy + wf.sun_q.xy * run, s))
+            lit = min(lit, smoothstep(-0.15, 0.10, z0 + run / max(wf.sun_q.z, 0.02) - carve(s, q.xy + wf.sun_q.xy * run, s.ground, 0.5)));
+    }
+    return open * lit;
+}
+
 Pixel load_pixel(float2 at)
 {
     Pixel o = (Pixel)0;
@@ -788,6 +854,9 @@ Pixel load_pixel(float2 at)
     if (!mapped && !o.own)
         discard;
     o.vis = wf.sun.w > 0.5 ? saturate(sun_vis.Load(px)) : 1.0;
+    float drop = mapped ? s.ground - o.q.z : 0.0;
+    if (o.own && drop > 0.04 && wf.sun.w > 0.5)
+        o.vis = lerp(o.vis, cut_vis(px.xy, o.rel, o.q, o.size), smoothstep(0.04, 0.16, drop));
     return o;
 }
 
