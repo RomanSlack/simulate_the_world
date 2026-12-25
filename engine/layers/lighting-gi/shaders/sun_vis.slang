@@ -978,9 +978,10 @@ FsOut fs_sun(VsOut i)
     // Ground: the field replaces the pages' far horizon, whose texels showed as steps in a
     // shadow's edge; the near march stays. Under about 6 degrees a range past the field's
     // 32 km can still hide the sun, and the pages hold it.
+    far.y = lerp(1.0, far.y, far.z);
     float up_sun = lu.sun.z / max(length(lu.sun.xy), 1e-4);
-    if (far.z > 0.5)
-        vh = min(lerp(vh, vnear, smoothstep(0.08, 0.12, up_sun)), far.x);
+    if (far.z > 0.0)
+        vh = lerp(vh, min(lerp(vh, vnear, smoothstep(0.08, 0.12, up_sun)), far.x), far.z);
     float v = min(vc, min(vm, vh)) * vcloud * far.y;
     switch (su.flags.w)
     {

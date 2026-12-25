@@ -7,11 +7,12 @@ struct LongUniform
     float4 e;   // camera-relative ECEF to the field's frame (east, north, up); w: the camera's place
     float4 n;
     float4 u;
-    float4 sun; // xyz: unit, in the frame; w: 1 where the field is on
+    float4 sun; // xyz: unit, in the frame; w: the field's strength (0: off)
     float4 window[4]; // xy: corner of cell (0, 0), m; z: cell, m; w: cells a side
     uint4 at[4];      // x: first word of the heights, y: of the crowns, z: 1 when it holds crowns
     float4 map_x; // camera-relative ECEF to the trees' sun map; zero without one
     float4 map_y;
+    float4 misc;  // x: share of the summer foliage; y: the highest top of the field (m, frame)
 };
 
 [[vk::binding(15, 0)]] ConstantBuffer<LongUniform> lu;
@@ -46,7 +47,7 @@ bool field_inside(float4 w, float2 c)
 }
 
 // p: camera-relative ECEF. Returns the share of the disc over the ground's horizon (x), the
-// crowns' transmission (y) and 1 where the field holds the pixel (z).
+// crowns' transmission (y) and how far the field counts here (z: 0 past it, high up and at sunset).
 float3 long_march(float3 p, float footprint)
 {
     float3 d = lu.sun.xyz;
@@ -54,7 +55,7 @@ float3 long_march(float3 p, float footprint)
     float dh = max(length(d.xy), 1e-4);
     float2 e = d.xy / dh;
     float g = d.z / dh;
-    if (lu.sun.w < 0.5 || g < 0.005)
+    if (lu.sun.w <= 0.0 || g < 0.005)
         return float3(1.0, 1.0, 0.0);
     float3 q0 = float3(dot(p, lu.e.xyz) + lu.e.w, dot(p, lu.n.xyz) + lu.n.w, dot(p, lu.u.xyz) + lu.u.w);
     int l = 4;
@@ -130,9 +131,9 @@ float3 long_march(float3 p, float footprint)
                 s += ds;
                 m = 1;
             }
-            if (tau > 6.0)
+            if (tau * lu.misc.x > 6.0 || h0 + (g - radius) * s - bend * s * s > lu.misc.y)
                 l = 4;
         }
     }
-    return float3(disc_fraction((atan(g) - atan(horizon)) / radius), exp(-tau), 1.0);
+    return float3(disc_fraction((atan(g) - atan(horizon)) / radius), exp(-tau * lu.misc.x), lu.sun.w * smoothstep(0.005, 0.015, g));
 }

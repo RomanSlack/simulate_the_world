@@ -39,6 +39,9 @@ const TOP_Q: f32 = 8.0;
 const EXT_Q: f32 = 64.0;
 /// A started window is shown this many frames later.
 const APPLY_AFTER: u64 = 30;
+/// The field fades out between these camera heights over the ground (m): from higher up the
+/// horizon pages hold the ranges and no tree shadow is a pixel wide.
+const HEIGHT_M: [f64; 2] = [3_000.0, 4_000.0];
 /// The frame's origin moves when the camera is this far from it (m).
 const ANCHOR_M: f64 = 30_000.0;
 
@@ -128,11 +131,17 @@ pub fn mip_offset(n: usize, k: usize) -> usize {
 }
 
 impl Window {
-    /// `crowns` lie in the frame already (centre as local coordinates).
-    pub fn build(frame: &Frame, ground: &GroundFn, level: usize, origin: [i64; 2], crowns: &[(Vec3, Crown)]) -> Self {
+    /// `crowns` lie in the frame already (centre as local coordinates). `old`: a window of the
+    /// same level and frame, whose ground is taken over where the two overlap.
+    pub fn build(frame: &Frame, ground: &GroundFn, level: usize, origin: [i64; 2], crowns: &[(Vec3, Crown)], old: Option<&Window>) -> Self {
         let (cell, n, planted) = LEVELS[level];
         let at = |x: usize, y: usize| DVec2::new((origin[0] + x as i64) as f64 + 0.5, (origin[1] + y as i64) as f64 + 0.5) * cell;
-        let z = rows(n, |y| (0..n).map(|x| frame.ground(ground, at(x, y), cell) as f32).collect());
+        let kept = |x: usize, y: usize| {
+            let w = old?;
+            let (i, j) = (origin[0] + x as i64 - w.origin[0], origin[1] + y as i64 - w.origin[1]);
+            (i >= 0 && j >= 0 && i < n as i64 && j < n as i64).then(|| w.z[j as usize * n + i as usize])
+        };
+        let z = rows(n, |y| (0..n).map(|x| kept(x, y).unwrap_or_else(|| frame.ground(ground, at(x, y), cell) as f32)).collect());
         let mut w = Self { cell, n, origin, z, plants: Vec::new() };
         if planted {
             w.plant(crowns);
@@ -189,6 +198,11 @@ impl Window {
                 low | top << 8 | q(a[2] / span, EXT_Q) << 16
             })
             .collect();
+    }
+
+    /// Highest top in the window (m, frame).
+    pub fn highest(&self) -> f32 {
+        self.z[mip_offset(self.n, MIPS)..].iter().fold(f32::MIN, |a, b| a.max(*b))
     }
 
     fn top(&self, k: usize) -> f32 {
@@ -336,21 +350,34 @@ pub(crate) struct LongUniform {
     /// the crowns' shadows inside it; zero without one.
     pub map_x: [f32; 4],
     pub map_y: [f32; 4],
+    /// x: share of the summer foliage, y: the highest top of the field (m, frame).
+    pub misc: [f32; 4],
 }
 
-type Job = (usize, [i64; 2], u64, mpsc::Receiver<Window>);
+/// What a thread builds: windows of one frame, shown together.
+struct Built {
+    frame: Frame,
+    crowns_id: u64,
+    windows: Vec<(usize, Arc<Window>)>,
+}
 
 /// The field as `lighting.sun` reads it.
 pub struct LongShadows {
     ground: GroundFn,
     frame: Option<Frame>,
-    origins: [[i64; 2]; 4],
+    /// The windows on the GPU. One that lags behind the camera is still true where it lies.
+    windows: [Option<Arc<Window>>; 4],
     crowns: Arc<Vec<Crown>>,
     crowns_id: u64,
     /// Which set of crowns each window holds.
     planted: [u64; 4],
-    job: Option<Job>,
+    job: Option<(u64, mpsc::Receiver<Built>)>,
     ticks: u64,
+    /// Wait for a started window so that a replay repeats exactly; a live flight shows it when
+    /// it is ready.
+    pub deterministic: bool,
+    strength: f32,
+    leaf: f32,
     pub(crate) heights: wgpu::Buffer,
     pub(crate) plants: wgpu::Buffer,
 }
@@ -366,6 +393,15 @@ fn starts() -> ([u32; 4], [u32; 4], u64, u64) {
     (zs, ps, 4 * z as u64, 4 * p as u64)
 }
 
+/// Windows `(level, origin)` of `frame`; `old`: windows of the same frame to take ground from.
+fn build(frame: Frame, ground: &GroundFn, crowns: &[Crown], crowns_id: u64, want: &[(usize, [i64; 2])], old: &[Option<Arc<Window>>; 4]) -> Built {
+    let t = std::time::Instant::now();
+    let local: Vec<(Vec3, Crown)> = crowns.iter().map(|c| (frame.local(c.centre).as_vec3(), *c)).collect();
+    let windows = want.iter().map(|&(k, origin)| (k, Arc::new(Window::build(&frame, ground, k, origin, &local, old[k].as_deref())))).collect();
+    eprintln!("lighting.long_shadow: windows {:?} with {} crowns in {:.0} ms", want.iter().map(|w| w.0).collect::<Vec<_>>(), crowns.len(), t.elapsed().as_secs_f64() * 1e3);
+    Built { frame, crowns_id, windows }
+}
+
 impl LongShadows {
     pub fn new(gpu: &GpuContext, ground: GroundFn) -> Self {
         let (_, _, z, p) = starts();
@@ -375,12 +411,15 @@ impl LongShadows {
         Self {
             ground,
             frame: None,
-            origins: [[0; 2]; 4],
+            windows: Default::default(),
             crowns: Default::default(),
             crowns_id: 0,
             planted: [0; 4],
             job: None,
             ticks: 0,
+            deterministic: true,
+            strength: 0.0,
+            leaf: 1.0,
             heights: buf("lighting.long_shadow.heights", z),
             plants: buf("lighting.long_shadow.crowns", p),
         }
@@ -392,65 +431,68 @@ impl LongShadows {
         self.crowns_id += 1;
     }
 
-    fn upload(&self, gpu: &GpuContext, k: usize, w: &Window) {
+    fn show(&mut self, gpu: &GpuContext, b: Built) {
         let (zs, ps, ..) = starts();
-        gpu.queue.write_buffer(&self.heights, 4 * zs[k] as u64, bytemuck::cast_slice(&w.z));
-        if !w.plants.is_empty() {
-            gpu.queue.write_buffer(&self.plants, 4 * ps[k] as u64, bytemuck::cast_slice(&w.plants));
+        if self.frame.is_none_or(|f| f.anchor != b.frame.anchor) {
+            self.windows = Default::default();
+        }
+        self.frame = Some(b.frame);
+        for (k, w) in b.windows {
+            gpu.queue.write_buffer(&self.heights, 4 * zs[k] as u64, bytemuck::cast_slice(&w.z));
+            if !w.plants.is_empty() {
+                gpu.queue.write_buffer(&self.plants, 4 * ps[k] as u64, bytemuck::cast_slice(&w.plants));
+            }
+            self.planted[k] = b.crowns_id;
+            self.windows[k] = Some(w);
         }
     }
 
-    /// Moves the windows after the camera: all at once on the first frame and after a jump, one at
-    /// a time on a thread later.
-    pub fn update(&mut self, gpu: &GpuContext, camera: DVec3) {
+    /// Moves the windows after the camera, one at a time on a thread; only the first field is
+    /// built in the frame. `height`: the camera over the ground (m); `leaf`: share of the summer
+    /// foliage left.
+    pub fn update(&mut self, gpu: &GpuContext, camera: DVec3, height: f64, leaf: f32) {
+        self.leaf = leaf;
+        self.strength = (1.0 - (height - HEIGHT_M[0]) / (HEIGHT_M[1] - HEIGHT_M[0])).clamp(0.0, 1.0) as f32;
         self.ticks += 1;
-        let fresh = self.frame.is_none_or(|f| f.local(camera).truncate().length() > ANCHOR_M);
-        let frame = if fresh { Frame::at(camera) } else { self.frame.unwrap() };
-        self.frame = Some(frame);
+        if let Some((_, rx)) = self.job.as_ref().filter(|j| self.ticks >= j.0 + APPLY_AFTER) {
+            let built = if self.deterministic { rx.recv().ok() } else { rx.try_recv().ok() };
+            if let Some(b) = built {
+                self.job = None;
+                self.show(gpu, b);
+            }
+        }
+        if self.strength <= 0.0 || self.job.is_some() {
+            return;
+        }
+        let same = self.frame.filter(|f| f.local(camera).truncate().length() < ANCHOR_M);
+        let frame = same.unwrap_or_else(|| Frame::at(camera));
         let c = frame.local(camera);
-        let want: [[i64; 2]; 4] = std::array::from_fn(|k| {
+        let origin = |k: usize| {
             let (cell, n, _) = LEVELS[k];
             let step = n as i64 / 8;
             [c.x, c.y].map(|v| (v / cell / step as f64).round() as i64 * step - n as i64 / 2)
-        });
-        let jumped: [bool; 4] = std::array::from_fn(|k| fresh || (0..2).any(|a| (want[k][a] - self.origins[k][a]).abs() > LEVELS[k].1 as i64 / 4));
-        let build = {
-            let (ground, crowns) = (self.ground.clone(), self.crowns.clone());
-            move |k: usize, origin: [i64; 2]| {
-                let local: Vec<(Vec3, Crown)> = if LEVELS[k].2 { crowns.iter().map(|c| (frame.local(c.centre).as_vec3(), *c)).collect() } else { Vec::new() };
-                Window::build(&frame, &ground, k, origin, &local)
-            }
         };
-        if jumped.contains(&true) {
-            let t = std::time::Instant::now();
-            self.job = None;
-            for k in 0..4 {
-                if jumped[k] {
-                    self.upload(gpu, k, &build(k, want[k]));
-                    self.origins[k] = want[k];
-                    self.planted[k] = self.crowns_id;
-                }
-            }
-            eprintln!("lighting.long_shadow: {} crowns, field built in {:.0} ms", self.crowns.len(), t.elapsed().as_secs_f64() * 1e3);
+        let want: Vec<(usize, [i64; 2])> = if same.is_none() {
+            (0..4).map(|k| (k, origin(k))).collect()
+        } else {
+            let stale = |k: &usize| self.windows[*k].as_ref().is_none_or(|w| w.origin != origin(*k)) || (LEVELS[*k].2 && self.planted[*k] != self.crowns_id);
+            (0..4).find(stale).map(|k| (k, origin(k))).into_iter().collect()
+        };
+        if want.is_empty() {
             return;
         }
-        if let Some((k, origin, id, rx)) = self.job.take_if(|_| self.ticks.is_multiple_of(APPLY_AFTER)) {
-            let w = rx.recv().expect("long shadow window");
-            self.upload(gpu, k, &w);
-            self.origins[k] = origin;
-            self.planted[k] = id;
+        let (ground, crowns, id) = (self.ground.clone(), self.crowns.clone(), self.crowns_id);
+        let old = if same.is_some() { self.windows.clone() } else { Default::default() };
+        if self.frame.is_none() {
+            let b = build(frame, &ground, &crowns, id, &want, &old);
+            self.show(gpu, b);
+            return;
         }
-        if self.job.is_none()
-            && self.ticks % APPLY_AFTER == 1
-            && let Some(k) = (0..4).find(|&k| want[k] != self.origins[k] || (LEVELS[k].2 && self.planted[k] != self.crowns_id))
-        {
-            let (tx, rx) = mpsc::channel();
-            let origin = want[k];
-            std::thread::spawn(move || {
-                let _ = tx.send(build(k, origin));
-            });
-            self.job = Some((k, origin, self.crowns_id, rx));
-        }
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(build(frame, &ground, &crowns, id, &want, &old));
+        });
+        self.job = Some((self.ticks, rx));
     }
 
     /// `map`: the trees' sun map (camera-relative ECEF to clip).
@@ -461,18 +503,20 @@ impl LongShadows {
         let (zs, ps, ..) = starts();
         let l = f.enu.transpose() * sun;
         let m = map.unwrap_or(glam::DMat4::ZERO).transpose();
+        let highest = self.windows.iter().flatten().fold(f32::MIN, |t, w| t.max(w.highest()));
         LongUniform {
             e: row(f.enu.x_axis, c.x),
             n: row(f.enu.y_axis, c.y),
             u: row(f.enu.z_axis, c.z),
-            sun: row(l, 1.0),
+            sun: row(l, self.strength as f64),
             window: std::array::from_fn(|k| {
-                let (cell, n, _) = LEVELS[k];
-                [(self.origins[k][0] as f64 * cell) as f32, (self.origins[k][1] as f64 * cell) as f32, cell as f32, n as f32]
+                // no cells: the march passes on to the next window
+                self.windows[k].as_ref().map_or([0.0, 0.0, LEVELS[k].0 as f32, 0.0], |w| [(w.origin[0] as f64 * w.cell) as f32, (w.origin[1] as f64 * w.cell) as f32, w.cell as f32, w.n as f32])
             }),
             at: std::array::from_fn(|k| [zs[k], ps[k], LEVELS[k].2 as u32, 0]),
             map_x: m.x_axis.as_vec4().to_array(),
             map_y: m.y_axis.as_vec4().to_array(),
+            misc: [self.leaf, highest, 0.0, 0.0],
         }
     }
 }
@@ -503,7 +547,7 @@ mod tests {
     fn field(g: GroundFn, crowns: &[Crown]) -> Field {
         let fr = frame();
         let local: Vec<_> = crowns.iter().map(|c| (fr.local(c.centre).as_vec3(), *c)).collect();
-        let windows = (0..3).map(|k| { let n = LEVELS[k].1 as i64 / 2; Window::build(&fr, &g, k, [-n, -n], &local) }).collect();
+        let windows = (0..3).map(|k| { let n = LEVELS[k].1 as i64 / 2; Window::build(&fr, &g, k, [-n, -n], &local, None) }).collect();
         Field { frame: fr, windows }
     }
 

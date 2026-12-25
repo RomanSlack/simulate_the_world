@@ -353,6 +353,15 @@ impl Lighting {
         s.pool_gen += 1;
     }
 
+    /// Live flights show a moved window when it is ready, replays after a fixed wait.
+    pub fn set_deterministic(&self, on: bool) {
+        if let Some(s) = &self.sun
+            && let Some(f) = s.borrow_mut().long.as_mut()
+        {
+            f.deterministic = on;
+        }
+    }
+
     /// The long shadow field (ADR 0170); `lighting.sun` marches it from the next frame on.
     pub fn set_long_shadows(&self, field: long_shadow::LongShadows) {
         let mut s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut();
@@ -360,15 +369,16 @@ impl Lighting {
         s.pool_gen += 1;
     }
 
-    /// Moves the long shadow field after the camera; `crowns` when the trees changed.
-    pub fn update_long_shadows(&self, gpu: &GpuContext, camera: glam::DVec3, crowns: Option<Vec<long_shadow::Crown>>) {
+    /// Moves the long shadow field after the camera ([`long_shadow::LongShadows::update`]);
+    /// `crowns` when the trees changed.
+    pub fn update_long_shadows(&self, gpu: &GpuContext, camera: glam::DVec3, height: f64, leaf: f32, crowns: Option<Vec<long_shadow::Crown>>) {
         if let Some(s) = &self.sun
             && let Some(f) = s.borrow_mut().long.as_mut()
         {
             if let Some(c) = crowns {
                 f.set_crowns(c);
             }
-            f.update(gpu, camera);
+            f.update(gpu, camera, height, leaf);
         }
     }
 

@@ -696,7 +696,7 @@ pub struct Engine {
     pub overlay_on: Rc<Cell<bool>>,
     celestial: SkyState,
     celestial_pass: SharedCelestialState,
-    lighting: lighting_gi::Lighting,
+    pub lighting: lighting_gi::Lighting,
     horizon: SharedHorizon,
     /// Apply `light.sun_vis` to terrain's direct sun (`--no-sun-vis` turns it off).
     pub sun_vis: bool,
@@ -1888,9 +1888,9 @@ impl Engine {
         if self.long_shadows {
             let leaf = if stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)) { 0.15 } else { 1.0 };
             let crowns = self.trees.as_ref().and_then(|t| t.crowns(&mut self.long_seen)).map(|v| {
-                v.into_iter().map(|(centre, radius, half_height, ext)| lighting_gi::long_shadow::Crown { centre, radius, half_height, ext: ext * leaf }).collect()
+                v.into_iter().map(|(centre, radius, half_height, ext)| lighting_gi::long_shadow::Crown { centre, radius, half_height, ext }).collect()
             });
-            self.lighting.update_long_shadows(gpu, cam.pos, crowns);
+            self.lighting.update_long_shadows(gpu, cam.pos, cs.d_raw_m.max(0.0), leaf, crowns);
         }
         self.lighting.write_sun(
             gpu,
