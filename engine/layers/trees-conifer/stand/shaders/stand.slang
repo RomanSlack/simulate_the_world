@@ -52,17 +52,28 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 11 explicit crowns: white lit crown, red self-shadowed crown, blue lit gap, green shadowed gap, 12 black: what remains is path radiance, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns, 16 to 18 white: in the handover band, the nearest crown by geometry exists for the near placement (16), the stand (17), or at all (18); 19 black: the control (white there is sky, not the stand)), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 11 explicit crowns: white lit crown, red self-shadowed crown, blue lit gap, green shadowed gap, 12 black: what remains is path radiance, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns; 19 black: the control (white there is sky, not the stand)), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
-    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
+    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
     float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
     float4 crown_gust[2];
-    float4 crowns_v;      // trees-conifer-0091: x 1 = volume crowns, y direct gain, z share of the sky and fill at the crown foot
+    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot
+    // The tree map (ADR 0090, spires.slang)
+    float4 map_o;  // xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up
+    float4 map_e;  // east axis; w: the anchor's height
+    float4 map_n;
+    float4 map_u;
+    float4 map_i0; // cell i: constant, e, n, ee
+    float4 map_i1; // en, nn
+    float4 map_j0;
+    float4 map_j1;
+    float4 map_rho; // needle crowns' reflectance
+    float4 map_tau; // and transmittance
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -72,26 +83,12 @@ struct StandFrame
 [[vk::binding(4, 0)]] StructuredBuffer<float4> forms;  // FORM_STRIDE per community id (src/pass.rs forms_table)
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_stand;
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
-[[vk::binding(7, 0)]] StructuredBuffer<uint4> debug_cells; // debug 16 to 18: the near placement's crown cells (src/pass.rs debug_cell_table)
+[[vk::binding(7, 0)]] StructuredBuffer<uint2> tree_map; // the tree cells and skip blocks (src/map.rs GpuMap)
 
-// CPU twin: `hand_cell_table` in src/pass.rs. The near conifers trees-broadleaf draws now.
-bool hand_has_cell(int3 c)
-{
-    uint mask = uint(F.hand.w);
-    uint k = pcg3d(asuint(c)).x & mask;
-    for (uint i = 0u; i < 64u; i++)
-    {
-        uint4 e = debug_cells[k];
-        if (e.w == 0xffffffffu)
-            return false;
-        if (all(e.xyz == asuint(c)))
-            return true;
-        k = (k + 1u) & mask;
-    }
-    return false;
-}
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
+
+#include "spires.slang"
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
 // apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
@@ -261,25 +258,6 @@ float lattice_m(float target, float pe)
     return a < 1e-4 ? target : (-1.0 + sqrt(1.0 + 4.0 * a * target)) / (2.0 * a);
 }
 
-struct CrownHit
-{
-    float hit;
-    float3 o;
-    float tint;
-    // Debug 16 to 18: the nearest crown by geometry alone (existence ignored), its cell, and
-    // whether the stand keeps it.
-    float geo;
-    int3 gcell;
-    float gkeep;
-};
-
-// Handover hash u of a crown cell (CPU twin: `handover_u` in src/near.rs): the low bytes of
-// the jitter hash, which the jitter (high 24 bits) does not use.
-float handover_u(uint3 h2)
-{
-    return float(((h2.x & 255u) << 16u) | ((h2.y & 255u) << 8u) | (h2.z & 255u)) * (1.0 / 16777216.0);
-}
-
 // Per-crown membership (CPU twin: `member_threshold` in src/lib.rs): a crown in a clump's soft
 // edge is drawn whole or not at all; the thinned crowns keep the blend's mean cover occ x c_in.
 float member_threshold(float occ, float c_in, float r)
@@ -295,71 +273,6 @@ float drawn_share(float pe, float rv, float cosv, float tm)
 {
     float m = pe * tm * PI * rv * rv / (max(cosv, 0.05) * F.crowns.x * F.crowns.x);
     return 1.0 - exp(-(m + 0.4 * pe * tm * m * m));
-}
-
-// pt: the test point, camera-relative (m); hand > 0.5 leaves the crowns the near instances draw
-// (handover_u under f(distance), ADR 0026 decision 3) to them.
-CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm, float3 pt, float hand)
-{
-    CrownHit r;
-    r.hit = 0.0;
-    r.o = float3(0.0, 0.0, 0.0);
-    r.tint = 1.0;
-    r.geo = 0.0;
-    r.gcell = int3(0, 0, 0);
-    r.gkeep = 0.0;
-    float gbest = 1.0;
-    int sh = int(F.crowns.y);
-    float cell = F.crowns.x;
-    float3 u = sub + t * 256.0;
-    float3 uf = floor(u);
-    int3 PT = P + int3(uf);
-    int3 c = PT >> sh;
-    float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0;
-    float best = 1.0;
-    for (int k = 0; k < 27; k++)
-    {
-        int3 d = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
-        int3 cc = c + d;
-        uint3 h = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
-        uint3 h2 = pcg3d(h ^ F.crown_seed.zxy);
-        float3 j = float3(h2 >> 8u) * (1.0 / 16777216.0);
-        float3 q = (float3(d) + j) * cell - in_cell;
-        float hn = dot(q, n);
-        float3 o = -(q - n * hn);
-        float oa = dot(o, a);
-        float3 ob = o - a * oa;
-        float e = ((oa * cosa) * (oa * cosa) + dot(ob, ob)) / max(rho * rho, 1e-6);
-        bool exists = abs(hn) < 0.5 * cell && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm;
-        // Inside the handover's outer distance the near placement decides (rule 3: from data
-        // at the crown, once, on the CPU), so the stand keeps exactly the crowns the instances
-        // hand over. F.hand.w: table mask, 0 while it does not cover the outer distance.
-        bool tabled = hand > 0.5 && F.hand.w > 0.5 && length(pt + q) <= F.shape.z;
-        if (tabled)
-            exists = hand_has_cell(cc);
-        if (abs(hn) < 0.5 * cell && e < gbest)
-        {
-            gbest = e;
-            r.geo = 1.0;
-            r.gcell = cc;
-            r.gkeep = exists ? 1.0 : 0.0;
-        }
-        // Debug 16 to 18 measure existence, so without the handover split.
-        if (exists && hand > 0.5 && uint(F.dbg.x) < 16u)
-        {
-            float tt = saturate((length(pt + q) - F.hand.x) / (F.hand.y - F.hand.x));
-            exists = handover_u(h2) >= tt * tt * (3.0 - 2.0 * tt);
-        }
-        bool keep = exists && e < best;
-        if (keep)
-        {
-            best = e;
-            r.hit = 1.0;
-            r.o = o;
-            r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
-        }
-    }
-    return r;
 }
 
 // Crowns as volumes (trees-conifer-0091): a ray over the local terrain plane walked through the
@@ -385,7 +298,7 @@ struct TreeHit
 
 float hash01(uint3 h) { return float(pcg3d(h).x >> 8u) * (1.0 / 16777216.0); }
 
-TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axis, float4 form, float dec, float pe, float tm, float foot, float hand, float3 pt)
+TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axis, float4 form, float dec, float pe, float tm, float foot)
 {
     TreeHit r;
     r.hit = 0.0; r.s = 0.0; r.inside = 0.0; r.zrel = 0.0; r.tint = 1.0; r.tier = 1.0; r.len = 0.0;
@@ -445,22 +358,13 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
         uint3 h = uint3(0xffffffffu, 0u, 0xffffffffu);
         if (reach_in)
             h = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
-        bool tabled = hand > 0.5 && F.hand.w > 0.5;
-        if (reach_in && (tabled || (float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm)))
+        if (reach_in && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm)
         {
             uint3 h2 = pcg3d(h ^ F.crown_seed.zxy);
             float3 q = (float3(dc) + float3(h2 >> 8u) * (1.0 / 16777216.0)) * cell - f0;
             float hn = dot(q, n);
             float3 base = q - n * hn; // from G0
-            bool exists = abs(hn) < 0.5 * cell && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm;
-            float qd = length(pt + G0 + q);
-            if (hand > 0.5 && F.hand.w > 0.5 && qd <= F.shape.z)
-                exists = hand_has_cell(cc);
-            if (exists && hand > 0.5)
-            {
-                float tt = saturate((qd - F.hand.x) / (F.hand.y - F.hand.x));
-                exists = handover_u(h2) >= tt * tt * (3.0 - 2.0 * tt);
-            }
+            bool exists = abs(hn) < 0.5 * cell;
             float3 Oq = t0 - G0 - base;
             float3 Oqh = Oq - axis * dot(Oq, axis);
             float scq = -dot(Oqh, dh) / dh2;
@@ -651,6 +555,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             int lev = clamp(21 - int(ceil(log2(max(foot / 4.2, 1.0)))), 12, 20);
             uint wd = state_filtered(key.x, key.y, key.z, uint(lev));
             uint id0 = wd & 1023u, id1 = (wd >> 10u) & 1023u;
+            // Conifers come from the tree map where it reaches and a tree still spans a pixel's
+            // height; block by block, so the change is ragged (ADR 0090).
+            MapPoint mp = map_point(p);
+            float2 edge = min(mp.cell, float(MAP_N) - mp.cell);
+            float mh = float(pcg3d(uint3(uint2(int2(floor(mp.cell)) >> 3), 77u)).x >> 8u) / 16777216.0;
+            bool mapped = F.map_o.w > 0.5 && min(edge.x, edge.y) > 30.0 + 90.0 * mh && foot < 3.5 + 2.5 * mh;
             float w0 = float((wd >> 20u) & 255u) / 255.0;
             // Terrain albedo from its shade over its Lambert weights at this normal.
             float3 l = F.sun.xyz;
@@ -727,8 +637,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                 }
                 // Communities another layer draws in full (forms row 7 y, shrubs-0002) keep no stand cover.
-                float m0 = w0 * cv0 * (1.0 - forms[id0 * FORM_STRIDE + 7u].y);
-                float m1 = id1 < ECO_W_WATER ? (1.0 - w0) * cv1 * (1.0 - forms[id1 * FORM_STRIDE + 7u].y) : (1.0 - w0) * cv1;
+                float map0 = mapped && (on_rock || forms[id0 * FORM_STRIDE + 7u].w > 0.5) ? 0.0 : 1.0;
+                float map1 = mapped && (on_rock || (id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 7u].w > 0.5)) ? 0.0 : 1.0;
+                float m0 = map0 * w0 * cv0 * (1.0 - forms[id0 * FORM_STRIDE + 7u].y);
+                float m1 = map1 * (id1 < ECO_W_WATER ? (1.0 - w0) * cv1 * (1.0 - forms[id1 * FORM_STRIDE + 7u].y) : (1.0 - w0) * cv1);
                 // deciduous shares (leaf-off below, after the June solve)
                 float dec0 = forms[id0 * FORM_STRIDE + 7u].z;
                 float dec1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].z : dec0;
@@ -746,12 +658,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
                     float near_flag = lerp(c0.w, c1.w, t1);
-                    // Communities the near conifer instances draw keep their ground at every
-                    // distance (ADR 0026 decision 4); their crowns hand over below.
-                    float i0 = forms[id0 * FORM_STRIDE + 7u].x;
-                    float inst = lerp(i0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].x : i0, t1);
-                    float hand = F.hand.z > 0.5 && inst > 0.5 ? 1.0 : 0.0;
-                    float w = (hand > 0.5 ? 1.0 : near_w) * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
+                    float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
 
                     // Clumps (step 3).
                     // On rock no clumps: the lidar mask places rock and crowns (specks over the rest).
@@ -1005,7 +912,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
                     float3 lgap = rg * tgap;
                     float3 L = occ * lin + (1.0 - occ) * lgap;
-                    float dgeo = 0.0, dcpu = 0.0, dkeep = 0.0; // debug 16 to 18
                     float gk = -1.0; // debug 13: the member ground's luminance factor before its clamp
                     float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
                     float3 lp_rock = float3(0.0, 0.0, 0.0); // class 1: the explicit pixel's crown radiance x alpha
@@ -1025,103 +931,54 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
                     // Shrub thickets (oak, maple) are one continuous low-relief canopy: no crowns.
                     wc *= 1.0 - lerp(thicket0, thicket1, t1);
-                    // Closed stands (cover inside the clump 0.85 and up; trees-conifer-0019): the
-                    // gaps a closed canopy shows are lower crowns, not shadowed ground holes, so
-                    // the statistics carry it (mean kept; the clumps keep the texture).
-                    wc *= on_rock || F.crowns_v.x > 0.5 ? 1.0 : 1.0 - smoothstep(0.80, 0.90, c_in); // around CLOSED_COVER (src/lib.rs); on rock the gaps are rock and show
                     float3 lin_stat = lin; // class 1 output: the statistics before the explicit crowns
-                    if (wc > 0.0 && (occ > 0.0 || uint(F.dbg.x) >= 16u))
+                    if (wc > 0.0 && occ > 0.0)
                     {
                         float cv = dot(v, n), cl = dot(l, n);
-                        // Project the same bent crown centre into both rays.
-                        // The search point moves, the hashed base cells stay put.
+                        // The wind leans the stems; the hashed base cells stay put.
                         float3 crownCenter = form.z * (up + F.crown_sway.xyz * crown_pressure(p, F.crown_gust) * (form.z / (3. + form.z)));
-                        float centerHeight = dot(crownCenter, n);
                         float lam = min(-log(1.0 - min(c_s, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
                         float pe = lam * F.crowns.x * F.crowns.x;
                         float tm = member_threshold(occ, c_s, form.x);
-                        float3 av = normalize(v - n * cv + up * 1e-4);
                         float cva = max(cv, 0.05);
-                        float rv = min(sqrt(lattice_m(-log(max(fr.gv, 1e-4)), pe) * cva / (PI * lam)), F.crowns.x * cva);
-                        float3 tvv = v * (centerHeight / cva) - crownCenter;
                         float3 uu = p * 256.0 + F.cam_frac.xyz;
                         float3 ufl = floor(uu);
                         int3 P = F.cam_units.xyz + int3(ufl);
                         float3 sub = uu - ufl;
-                        // Volume crowns (0091): the view ray from the ground to the eye, then the sun
+                        // Volume crowns (ADR 0091): the view ray from the ground to the eye, then the sun
                         // ray from the point one extinction length inside the crown, or from the
-                        // ground. Debug 16 to 18 keep the disc test (existence measurements).
-                        bool vol = F.crowns_v.x > 0.5 && uint(F.dbg.x) < 16u;
+                        // ground.
                         float dec_c = lerp(dec0, dec1, t1);
                         float3 axis = normalize(crownCenter);
+                        // equivalent disc of the crown's projection along the view, for drawn_share
                         float Rb = form.x * lerp(CONE_R, 1.0, dec_c);
-                        if (vol)
-                        {
-                            // equivalent disc of the volume crown's projection, for drawn_share
-                            float cu = abs(dot(v, axis));
-                            float side_a = Rb * 2.0 * form.y * lerp(1.0, 0.5 * PI, dec_c);
-                            rv = sqrt(sqrt(side_a * side_a * (1.0 - cu * cu) + PI * PI * Rb * Rb * Rb * Rb * cu * cu) / PI);
-                        }
-                        // Inside the inner handover distance (less a crown's reach) the instances
-                        // draw every crown: no view test.
-                        CrownHit hv;
-                        hv.hit = 0.0;
-                        hv.geo = 0.0;
-                        hv.gkeep = 0.0;
-                        hv.gcell = int3(0, 0, 0);
-                        hv.o = float3(0.0, 0.0, 0.0);
-                        hv.tint = 1.0;
+                        float cu = abs(dot(v, axis));
+                        float side_a = Rb * 2.0 * form.y * lerp(1.0, 0.5 * PI, dec_c);
+                        float rv = sqrt(sqrt(side_a * side_a * (1.0 - cu * cu) + PI * PI * Rb * Rb * Rb * Rb * cu * cu) / PI);
                         TreeHit tv;
                         tv.hit = 0.0; tv.s = 0.0; tv.inside = 0.0; tv.zrel = 0.0; tv.tint = 1.0; tv.tier = 1.0; tv.len = 0.0;
-                        if (!(hand > 0.5 && dist < F.hand.y - 30.0 && uint(F.dbg.x) < 16u))
+                        float lit = cl > 0.02 ? 1.0 : 0.0; // sun left after the crowns on its way
+                        if (pe * tm > 1e-3)
                         {
-                            if (vol && (pe * tm > 1e-3 || hand > 0.5))
-                                tv = tree_trace(P, sub, float3(0.0, 0.0, 0.0), v, n, axis, form, dec_c, pe, tm, foot, hand, p);
-                            else if (!vol)
-                                hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, hand);
-                        }
-                        float sun_in = 0.0; // sun path inside crowns
-                        if (vol && cl > 0.02 && pe * tm > 1e-3)
-                        {
-                            float3 o_s = tv.hit > 0.5 ? v * (tv.s - min(1.0 / CROWN_EXT, 0.5 * tv.inside)) : float3(0.0, 0.0, 0.0);
-                            sun_in = tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tm, -foot, 0.0, p).len;
+                            tv = tree_trace(P, sub, float3(0.0, 0.0, 0.0), v, n, axis, form, dec_c, pe, tm, foot);
+                            if (cl > 0.02)
+                            {
+                                float3 o_s = v * (tv.hit * (tv.s - min(1.0 / CROWN_EXT, 0.5 * tv.inside)));
+                                lit = exp(-CROWN_EXT * tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tm, -foot).len);
+                            }
                         }
                         float3 lp;
-                        crown_px = max(hv.hit, tv.hit);
-                        dgeo = hv.geo;
-                        dcpu = hv.geo > 0.5 && F.hand.w > 0.5 && hand_has_cell(hv.gcell) ? 1.0 : 0.0;
-                        dkeep = hv.gkeep;
+                        crown_px = tv.hit;
                         if (tv.hit > 0.5)
                         {
-                            float ts = cl > 0.02 ? exp(-CROWN_EXT * sun_in) : 0.0;
-                            dbg_cls = ts > 0.3 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
-                            float up_open = F.crowns_v.z + (1.0 - F.crowns_v.z) * 2.0 * tv.zrel; // sky and fill reach the tops
-                            lp = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.y * ts * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
-                            lp_rock = lp;
-                            a_exp = 1.0;
-                        }
-                        else if (hv.hit > 0.5)
-                        {
-                            float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
-                            float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
-                            dbg_cls = dot(ns, l) > 0.0 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
-                            lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            dbg_cls = lit > 0.3 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
+                            float up_open = F.crowns_v.y + (1.0 - F.crowns_v.y) * 2.0 * tv.zrel; // sky and fill reach the tops
+                            lp = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.x * lit * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
                             lp_rock = lp;
                             a_exp = 1.0;
                         }
                         else
                         {
-                            float lit = 0.0;
-                            if (vol)
-                                lit = cl > 0.02 ? exp(-CROWN_EXT * sun_in) : 0.0;
-                            else if (cl > 0.05 && fr.kg > 1e-4)
-                            {
-                                float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
-                                float3 al = normalize(l - n * cl + up * 1e-4);
-                                float3 tl = l * (centerHeight / cl) - crownCenter;
-                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0, p + tl, 0.0);
-                                lit = 1.0 - hl.hit;
-                            }
                             // The stand's ground keeps the shadows of the whole statistical canopy.
                             float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
                             // Thinning is not linear in the drawn cover (Boolean model): the ground
@@ -1138,15 +995,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
                             float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
                             gk = target / max(dot(base, Y), 1e-6);
-                            // Where the near instances draw the crowns (share f of the handover)
-                            // the ground is the plain clump-blend ground: their crowns, not the
-                            // stand's members, make up the pixel mean there.
-                            if (hand > 0.5)
-                            {
-                                float tf = saturate((dist - F.hand.x) / (F.hand.y - F.hand.x));
-                                gk = lerp(gk, 1.0, tf * tf * (3.0 - 2.0 * tf));
-                            }
-                            lp = base * clamp(gk, 0.25, vol ? 1.2 : 4.0);
+                            lp = base * clamp(gk, 0.25, 1.2);
                             // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
                             a_exp = 1.0 - (lit * ds + fr.dg * (1.0 - ds));
                             lp_rock = fill_g;
@@ -1166,28 +1015,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     else if (mode == 12u) L = float3(0.0, 0.0, 0.0);
                     else if (mode == 13u) L = (gk >= 0.0 && wc > 0.5 && gk > F.dbg.w) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
                     else if (mode == 14u) L = (crown_px > 0.5 && wc > 0.5) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
-                    else if (mode == 19u) L = float3(0.0, 0.0, 0.0); // control for 13, 14, 16 to 18: what stays white is not the stand (sky)
-                    else if (mode >= 20u && mode <= 23u)
-                    {
-                        // Handover-band diagnostics, 6-bit values as bit planes (bits 3 dbg.w to
-                        // 3 dbg.w + 2 in r, g, b): 20 cover, 21 occ, 22 albedo index y over 2
-                        // (pixel_cover's), 23 the band itself (white). CPU side: STW_NEAR_DUMP.
-                        bool band = hand > 0.5 && wc > 0.5 && dist >= F.hand.y && dist <= F.hand.x && rock > 0.5;
-                        float yv = 0.5 * (alb.r * F.unmix.x + alb.g * F.unmix.y);
-                        float q = mode == 20u ? cover : (mode == 21u ? occ : 0.5 * yv);
-                        uint qi = uint(saturate(q) * 63.0 + 0.5);
-                        uint b = uint(F.dbg.w) * 3u;
-                        float3 bits = float3(float((qi >> b) & 1u), float((qi >> (b + 1u)) & 1u), float((qi >> (b + 2u)) & 1u));
-                        L = band ? (mode == 23u ? float3(1e3, 1e3, 1e3) : bits * 1e3) : float3(0.0, 0.0, 0.0);
-                    }
-                    else if (mode >= 16u && mode <= 18u)
-                    {
-                        // Existence of the nearest crown by geometry, in the handover band of the
-                        // instanced communities: 16 the near placement's, 17 the stand's, 18 any.
-                        bool band = hand > 0.5 && wc > 0.5 && dist >= F.hand.y && dist <= F.hand.x && dgeo > 0.5;
-                        float on = mode == 16u ? dcpu : (mode == 17u ? dkeep * step(0.5, rock) : 1.0);
-                        L = band && on > 0.5 ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
-                    }
+                    else if (mode == 19u) L = float3(0.0, 0.0, 0.0); // control for 13 and 14: what stays white is not the stand (sky)
                     else if (mode == 6u) L = crown_px > 0.5 ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 7u) L = (crown_px > -0.5 && crown_px < 0.5) ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 5u) L = float3(saturate(0.5 + 0.5 * conc), saturate(0.5 - 0.5 * F.topo.x * ins), rock) * up_flat;
@@ -1211,6 +1039,73 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // keeps the near fade and the cliff fade as they were).
                         outv = float4(sa / max(a, 1e-6), -1.0 - a);
                     }
+                }
+            }
+            if (mapped)
+            {
+                // The mapped trees (ADR 0090): the spire the view ray meets first, lit where the
+                // sun ray from it is clear, else the ground under the trees' shadows.
+                float3 v = -p / dist;
+                float3x3 enu = float3x3(F.map_e.xyz, F.map_n.xyz, F.map_u.xyz);
+                float3 ve = mul(enu, v), le = mul(enu, l);
+                float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+                float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
+                bool sunlit = vis > 0.01 && le.z > 0.02;
+                SpireHit c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
+                if (c.hit > 0.5)
+                {
+                    float2 e = ve.xy / max(length(ve.xy), 1e-4);
+                    MapPoint at = mp;
+                    at.cell += (mp.je * e.x + mp.jn * e.y) * c.s;
+                    at.h += c.s * ve.z / max(length(ve.xy), 0.04);
+                    float lit = 1.0;
+                    if (sunlit)
+                        lit = 1.0 - spire_trace(at, 0.0, le, false, foot, c.w).hit;
+                    // Boughs: lit tips over shaded undersides, uneven from tier to tier.
+                    uint3 hs = pcg3d(uint3(c.w.y, uint(c.t * 24.0), 5u));
+                    float3 jt = float3(hs >> 8u) / 16777216.0 - 0.5;
+                    float3 nc = normalize(c.n + 0.4 * jt + float3(0.0, 0.0, 0.9 * c.inside - 0.35));
+                    float ndc = dot(nc, le);
+                    uint kind = c.w.y >> 29u;
+                    float value = 0.72 + 0.08 * float((c.w.y >> 26u) & 7u);
+                    float3 hue = kind == 0u ? float3(1.0, 1.0, 0.9) : (kind == 1u ? float3(1.02, 1.0, 1.25) : (kind == 2u ? float3(0.85, 0.92, 1.0) : float3(0.88, 0.95, 1.12)));
+                    float3 rho = F.map_rho.rgb * hue * value;
+                    float3 tau = F.map_tau.rgb * value;
+                    if (kind == 4u)
+                    {
+                        rho = float3(0.19, 0.175, 0.155) * value;
+                        tau = float3(0.0, 0.0, 0.0);
+                    }
+                    if (F.rock.w > 0.5 || F.plant_snow.x >= 0.0)
+                    {
+                        float4 sg = snow_ground.Load(int3(px, 0));
+                        float load = 0.5 * saturate(sg.a);
+                        if (F.plant_snow.x >= 0.0)
+                            load = 0.5 * F.plant_snow.x * (1.0 - 0.57 * smoothstep(1.0, 10.0, length(F.plant_snow.yz))) * (1.0 - 0.67 * F.plant_snow.w);
+                        rho = lerp(rho, sg.ggg, load * smoothstep(-0.2, 0.6, nc.z));
+                        tau *= 1.0 - load;
+                    }
+                    // Light sinks into the crown at its tips and thins toward the stem's foot.
+                    float depth = lerp(0.45, 1.0, c.inside) * lerp(0.45, 1.0, smoothstep(0.05, 0.75, c.t));
+                    float3 sun = F.sun_w.rgb * vis * lit;
+                    float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
+                              + rho * depth * (sky_k * (0.42 + 0.25 * nc.z) + fill * 0.35);
+                    outv = float4(lc, -4.0);
+                }
+                else
+                {
+                    float lit = 1.0;
+                    if (sunlit)
+                        lit = 1.0 - spire_trace(mp, 0.2, le, false, foot, uint2(0u, 0u)).hit;
+                    float3 Yw = float3(0.2126, 0.7152, 0.0722);
+                    float3 sdir = F.sun_w.rgb * ndl * vis;
+                    float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
+                    // Close by, the instances' own shadow map draws their shadows.
+                    float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + ground_open(mp) * (1.0 - ds)));
+                    if (outv.a > 0.0)
+                        outv.rgb *= 1.0 - dark;
+                    else
+                        outv = float4(0.0, 0.0, 0.0, -1.0 - clamp(dark, on_rock ? 0.001 : 0.0, 0.98));
                 }
             }
         }
