@@ -427,6 +427,8 @@ The data was right (rock field against raw lidar: r 0.97). Placement lost the fo
 - Blind against the photo: new at vv014 (moderate) and olympus-air (clear). vv001 and the owner telephoto do not change: they lie beyond the 5.5 km tree map.
 - The step before (3af2b338, share of a pixel a crown covers), repeated with old and new on one base: a tie at vv014.
 
+Known limit: on rock the band value (0.24) counts on ground above 50 degrees losing trees. The cover of a whole slope comes out right, but gentle rock gets too many of them (a 35 degree test slope draws 0.39 for 0.25) and steep rock too few.
+
 Open, from the critics: large stands low down look like a plantation (equal, very dark spires, sharp edge against brush); no gaps in closed forest; a few small trees too many on the left shoulder's open rock. Rock above 2,600 m draws only half of its cover. Outside the lidar the June colour cannot tell a green meadow from forest (place-meadow, alpine).
 
 Two traps: `--rock off` and `--forest off` do not exist and switch the layer ON (use `--no-rock`, `--no-forest`); after rsync, touch the shaders before a build, or the old ones stay in the binary.
