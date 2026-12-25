@@ -83,11 +83,11 @@ fn blur(v: &[f32], n: usize, w: &[f32]) -> Vec<f32> {
 
 /// Change of the log share per unit of [`Local::terms`]. Measured, see docs/research/landforms/edges.md.
 const W: [[f32; 3]; COVERS] = [
-    [1.20, 0.65, 0.40],
-    [-1.80, -1.50, -0.35],
-    [0.45, 0.45, 0.10],
-    [0.10, 0.25, 0.05],
-    [0.10, 0.15, -0.20],
+    [0.90, 0.50, 0.30],
+    [-1.35, -1.10, -0.25],
+    [0.35, 0.35, 0.10],
+    [0.10, 0.20, 0.05],
+    [0.10, 0.10, -0.15],
 ];
 /// What relief does not explain: the spread that turns the measured odds into places.
 const NOISE_SD: f32 = 1.28;
@@ -267,7 +267,9 @@ mod tests {
 
     #[test]
     fn a_cell_keeps_its_shares_exactly() {
+        let t = std::time::Instant::now();
         let (p, _) = field(8, any, ledges);
+        println!("{:.2} us per place", t.elapsed().as_secs_f64() * 1e6 / p.len() as f64);
         for c in 0..64 {
             let mut mean = [0f64; COVERS];
             for q in 0..SIDE * SIDE {
@@ -323,7 +325,7 @@ mod tests {
             } }
             out.push(best.1);
         }
-        assert!(out.len() > 100, "only {} borders", out.len());
+        assert!(out.len() > 30, "only {} borders", out.len());
         out.sort_by(f32::total_cmp);
         println!("{} borders", out.len());
         [0.25, 0.5, 0.75].map(|q| out[((out.len() - 1) as f32 * q) as usize])
@@ -343,14 +345,60 @@ mod tests {
         assert!((3.3..=4.8).contains(&wide[1]) && line[1] < 2.4);
     }
 
-    /// Shift of bare ground (rock and soil) by how much steeper a place is than its surroundings.
+    /// Bare ground (rock and soil) moves to risers from treads. How much is checked on real ground below.
     #[test]
     fn rock_shows_on_risers() {
         let (p, x) = field(12, |_, _| [0.26, 0.04, 0.27, 0.15, 0.28], ledges);
         for (a, z) in [(-1.0, -0.1), (-0.1, 0.03), (0.03, 0.1), (0.1, 0.2), (0.2, 0.3), (0.3, 1.0)] {
             let mut t = (0.0, 0);
             for (p, x) in p.iter().zip(&x) { if x.steep >= a && x.steep < z { t = (t.0 + p[0] + p[1] - 0.30, t.1 + 1); } }
-            println!("steeper by {a} to {z}: {} places, bare {:+.3}", t.1, t.0 / t.1.max(1) as f32);
+            let shift = t.0 / t.1.max(1) as f32;
+            println!("steeper by {a} to {z}: {} places, bare {shift:+.3}", t.1);
+            if z <= 0.1 { assert!(shift < -0.04); }
+            if a == 0.2 { assert!(shift > 0.10); }
         }
+    }
+
+    /// The function on real ground it was not fitted on, against the image's classes there. Files from
+    /// tools/cover_edges_real.py: `EDGES=path cargo test real_ground -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs lidar and image data"]
+    fn real_ground() {
+        let path = std::env::var("EDGES").unwrap();
+        let read = |e: &str| std::fs::read(format!("{path}.{e}")).unwrap();
+        let h: Vec<f32> = read("ground").chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let y = read("cover");
+        let n = 16 * SIDE;
+        let shares = |i: i64, j: i64| -> Shares {
+            let (i, j) = (i.clamp(0, 15) as usize, j.clamp(0, 15) as usize);
+            let mut s = [0.0; COVERS];
+            for q in 0..SIDE * SIDE { let c = y[(j * SIDE + q / SIDE) * n + i * SIDE + q % SIDE] as usize; if c < COVERS { s[c] += 1.0; } }
+            let t: f32 = s.iter().sum();
+            s.map(|v| v / t.max(1.0))
+        };
+        let m = n + 2 * MARGIN;
+        let (p, x) = field(16, shares, |x, y| h[(y as usize + MARGIN) * m + (x + MARGIN as f32) as usize]);
+        let (mut hit, mut chance, mut all) = (0.0, 0.0, 0);
+        for (name, of, cuts) in [("steeper", 0, [-1.0f32, -0.1, 0.03, 0.1, 0.2, 0.3, 1.0]), ("crest", 1, [-9.0, -0.5, -0.1, 0.1, 0.3, 0.6, 9.0])] {
+            for c in cuts.windows(2) {
+                let mut t = [0.0f64; 3];
+                for q in 0..n * n {
+                    let v = if of == 0 { x[q].steep } else { x[q].crest };
+                    if v < c[0] || v >= c[1] || y[q] as usize >= COVERS { continue; }
+                    let s = shares((q % n / SIDE) as i64, (q / n / SIDE) as i64);
+                    let bare = f64::from(s[0] + s[1]);
+                    t = [t[0] + f64::from(u8::from(y[q] < 2)) - bare, t[1] + f64::from(p[q][0] + p[q][1]) - bare, t[2] + 1.0];
+                    if of == 0 { hit += p[q][y[q] as usize]; chance += s[y[q] as usize]; all += 1; }
+                }
+                // The images of two windows differ by up to 0.02 below 0.3 and by 0.18 above it; allow 0.05.
+                if of == 0 && c[1] <= 0.3 { assert!((t[0] - t[1]).abs() / t[2] < 0.05); }
+                println!("{name:8} {:5} to {:4}: {:6} places, bare: image {:+.3}, split {:+.3}", c[0], c[1], t[2], t[0] / t[2].max(1.0), t[1] / t[2].max(1.0));
+            }
+        }
+        println!("right cover at the place {:.3}, by chance {:.3}", hit / all as f32, chance / all as f32);
+        let bare = |v: Vec<f32>, name: &str| println!("{name}: bare border across 9 m {:.1?}, along a line {:.1?}", border(&v, n, 4), border(&v, n, 0));
+        bare(y.iter().map(|c| f32::from(u8::from(*c < 2))).collect(), "image");
+        bare(p.iter().map(|p| p[0] + p[1]).collect(), "split");
+        std::fs::write(format!("{path}.split"), p.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
     }
 }

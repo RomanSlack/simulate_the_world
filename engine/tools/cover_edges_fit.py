@@ -30,8 +30,9 @@ def area(d):  # m2 draining through each 1 m cell, steepest fall, inside the win
         best[m] = s[m]; to[m] = np.roll(idx, (-dy, -dx), (0, 1))[m]
     return np.log2(gather(np.argsort(-h, axis=None), to.ravel()).reshape(H, W))
 
+CROP = (slice(300, 1836), slice(300, 1836))  # rows, columns of the pack
 def load(p):
-    z = np.load(p); z = {k: z[k][..., 300:1836, 300:1836] if z[k].shape[0] < 9 else z[k][300:1836, 300:1836] for k in "cdh"}; c = np.maximum(z["c"] / 20.0, 0); d = z["d"].astype("f4") / 50; ok = (d > 0) & (z["c"] >= 0)
+    z = np.load(p); z = {k: z[k][(..., *CROP)] for k in "cdh"}; c = np.maximum(z["c"] / 20.0, 0); d = z["d"].astype("f4") / 50; ok = (d > 0) & (z["c"] >= 0)
     i = N.distance_transform_edt(~(d > 0), return_distances=False, return_indices=True); d = d[tuple(i)]
     r, g, b, n = z["h"].astype("f4"); nd = (n - r) / (n + r + 1); lum = (r + g + b) / 3
     h, e = np.histogram(nd[::3, ::3], 256); q = h / h.sum(); m = (e[1:] + e[:-1]) / 2; w = np.cumsum(q); mu = np.cumsum(q * m)
