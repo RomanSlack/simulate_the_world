@@ -430,7 +430,13 @@ SteppeHit shrub_on(Lattice la, Lattice lb, float3 a, float3 v, float tmax, float
         float3 b = a + v * from;
         float len = tmax - from;
         h = march(la, b, v, len, up, false, true, fm, 10u, 30u);
-        h = nearest(h, march(lb, b, v, reach(h, len), up, true, true, fm, 12u, 36u));
+        // Where one lattice runs out of steps the other one's bushes further on do not count yet:
+        // a nearer one of the first may stand between. The next round starts there.
+        SteppeHit k = march(lb, b, v, h.t < 0.0 ? -h.t : reach(h, len), up, true, true, fm, 12u, 36u);
+        if (h.hit > 0.5 && k.hit < 0.5 && k.t < 0.0 && i < 7u)
+            h = k;
+        else
+            h = nearest(h, k);
     }
     h.t += h.t < 0.0 ? 0.0 : from;
     return h;

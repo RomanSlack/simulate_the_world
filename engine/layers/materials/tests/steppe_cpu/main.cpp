@@ -108,5 +108,13 @@ int main() {
     printf("largest changes at footprints %.3f and %.3f m\n", flip_at, leaf_at);
     expect("share of a bush's outline that changes in one step", flip, -1, 0.10);
     expect("change of its leaf pattern over the pattern's rms", leaf, -1, 0.45);
+
+    // 6. A ray that skims the flat meets the nearest bush of either lattice, however often it runs out of steps.
+    s.camera(0, 1.7); s.in.clear();
+    for (int i = 0; i < 20000; i++) { double az = M_PI * u(r), d = 300 + 200 * u(r), g = 1.7 / d, len = 1.0 / g, c = sqrt(1 - g * g); // from 1 m over the ground to the ground
+        s.in.push_back(F4((d - len) * cos(az), (d - len) * sin(az), -0.7, 0.98 * len)); s.in.push_back(F4(c * cos(az), c * sin(az), -g, PIX)); }
+    s.run(4); int met = 0, wrong = 0; for (auto& o : s.out) if (o.z > 0.5) { met++; wrong += o.x < 0.5 || fabs(o.y - o.w) > 0.05; }
+    expect("grazing rays that meet a bush", double(met) / s.out.size(), 0.3, 1);
+    expect("of those, share that shows another one than the nearest", double(wrong) / met, -1, 0.0005);
     return bad != 0;
 }
