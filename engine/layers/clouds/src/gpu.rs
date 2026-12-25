@@ -37,7 +37,7 @@ pub const PARAM_PUFF_MEAN: usize =
     PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES + N_BILLOW_OCTAVES + N_PUFF_OCTAVES) * OCTAVE_WORDS;
 /// ADR 0169: per plume size, the anchor's cell (i32 x 3) and place in it (f32 x 3).
 pub const PARAM_THERMAL: usize = PARAM_PUFF_MEAN + 3;
-pub const PARAM_WORDS: usize = PARAM_THERMAL + 12;
+pub const PARAM_WORDS: usize = PARAM_THERMAL + 20;
 /// Whole uint4 of the uniform parameter block of the texture backend (`CL_PARAM_VEC4` in
 /// clouds_common.slang, clouds-0011).
 pub const PARAM_VEC4: usize = PARAM_WORDS.div_ceil(4);
@@ -143,6 +143,9 @@ pub fn param_words(
             params[PARAM_THERMAL + 6 * k + i] = y[i].floor() as i64 as u32;
             params[PARAM_THERMAL + 6 * k + 3 + i] = f(y[i] - y[i].floor());
         }
+    }
+    for (k, t) in crate::thermals::tune().iter().enumerate() {
+        params[PARAM_THERMAL + 12 + k] = f(*t);
     }
     params
 }

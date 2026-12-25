@@ -30,6 +30,18 @@ pub const SIZES: [Size; 2] = [
     Size { cell_m: 1900.0, radius_m: [330.0, 750.0], seed: 11 },
     Size { cell_m: 820.0, radius_m: [120.0, 323.0], seed: 12 },
 ];
+/// Shape numbers under test (STW_TH=a,b,...): size exponent, group tallness, plume gain, base layer
+/// (m), its extra depth (m), threshold in a group (m), lobe bias, crease depth.
+pub fn tune() -> &'static [f64; 8] {
+    static T: std::sync::OnceLock<[f64; 8]> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let mut t = [1.0, 1.3, 1.6, 280.0, 1500.0, 80.0, 0.95, 0.9];
+        for (a, b) in t.iter_mut().zip(std::env::var("STW_TH").unwrap_or_default().split(',')) {
+            *a = b.parse().unwrap_or(*a);
+        }
+        t
+    })
+}
 /// Groups cover 1 - (1 - cover)^GROUP of the sky; the plumes fill the snapshot's cover inside them.
 pub const GROUP: f64 = 2.4;
 
@@ -60,7 +72,7 @@ fn plumes(noise: &CloudNoise, k: usize, l: usize, p: &Point, t: f64, moist: f64)
         let u = h.map(|x| f64::from(x & 0xffff) / 65536.0);
         let v = h.map(|x| f64::from(x >> 16) / 65536.0);
         let age = (t / (1100.0 + 1500.0 * u[3]) + v[3]).rem_euclid(1.0);
-        let r = size.radius_m[0] * (growth * v[0] * v[0].sqrt()).exp2() * smoothstep(0.0, 0.3, age) * (1.0 - smoothstep(0.72, 1.0, age));
+        let r = size.radius_m[0] * (growth * v[0].powf(tune()[0])).exp2() * smoothstep(0.0, 0.3, age) * (1.0 - smoothstep(0.72, 1.0, age));
         if r < 20.0 {
             continue;
         }
@@ -93,13 +105,13 @@ pub fn thermal_sigma(l: usize, p: &Point, fc: f64, off: [f64; 2], t: f64, fp: f6
     if m < -0.25 {
         return 0.0;
     }
-    let moist = 1.0 + 0.7 * smoothstep(0.1, 0.8, m);
+    let moist = 1.0 + tune()[1] * smoothstep(0.1, 0.8, m);
     let (big, small) = (plumes(noise, 0, l, p, t, moist), plumes(noise, 1, l, p, t, moist));
     let acc: [f64; 3] = std::array::from_fn(|i| big[i] + small[i]);
-    let old = acc[1] / acc[0].max(1.0);
+    let old = acc[1] / (acc[0] + 60.0);
     let g = smoothstep(-0.12, 0.3, m);
-    let mut s = acc[0] * (1.0 + 0.4 * g) + 260.0 * g * (1.0 - smoothstep(0.0, 1100.0, z))
-        - (620.0 - 560.0 * g - 260.0 * smoothstep(0.25, 1.1, m) + 0.07 * z);
+    let mut s = acc[0] * tune()[2] * (0.7 + 0.3 * g) + tune()[3] * g * (1.0 - smoothstep(0.0, 700.0 + tune()[4] * smoothstep(0.1, 1.0, m), z))
+        - (620.0 + (tune()[5] - 620.0) * g - 260.0 * smoothstep(0.25, 1.1, m) + 0.07 * z);
     if s <= -60.0 {
         return 0.0;
     }
@@ -113,14 +125,15 @@ pub fn thermal_sigma(l: usize, p: &Point, fc: f64, off: [f64; 2], t: f64, fp: f6
         let y = noise.billow_octave(l, j).apply(std::array::from_fn(|a| p.air[a] + warp[a]));
         let c = noise.sample(0, y).abs() / 0.3;
         let amp = lam * if j == 1 { 0.17 } else if j < 4 { 0.25 } else { 0.22 };
-        let (young, torn) = (c.min(2.2) - 1.15, 0.9 * (0.35 - c));
+        let (young, torn) = (c.min(2.2) - tune()[6], 0.9 * (0.35 - c));
         n += w * amp * (young + (torn - young) * if j > 1 { old } else { 0.0 });
         for (a, x) in warp.iter_mut().enumerate() {
-            *x += 0.55 * lam * w * noise.sample(a + 1, y);
+            *x += 0.28 * lam * w * noise.sample(a + 1, y);
         }
     }
     n *= 0.45 + 0.55 * smoothstep(0.0, 350.0, z);
-    s += if n > 0.0 { n * smoothstep(-60.0, 200.0, s) } else { n };
+    // Creases cut the skin, never through a body: no loose crumbs.
+    s += if n > 0.0 { n * smoothstep(-60.0, 200.0, s) } else { n.max(-tune()[7] * s.max(0.0) - 150.0) };
     if s <= 0.0 {
         return 0.0;
     }

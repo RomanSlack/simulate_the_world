@@ -18,10 +18,10 @@ declare -A V=(
   [high]="--stand $P,120,-50 --eye 60000 --utc 2012-06-25T21:00"
 )
 one() {
-  local n=$1 d="$OUT/raw/$1"; mkdir -p "$d"
+  local n=$1 d="${RAW:-/root/clouds-raw}/$(basename "$(dirname "$OUT")")-$(basename "$OUT")-$1"; mkdir -p "$d"
   tools/gpu-lock --shared timeout 280 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --warm "${WARM:-120}" ${V[$n]} --clouds --materials analytic ${STW_FLAGS:-} > "$d/log.txt" 2>&1 \
     || { echo "FAIL $n: $(tail -3 "$d/log.txt" | tr '\n' ' ' | cut -c1-400)"; return; }
-  python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$d"/*.ppm && echo "ok $n $(grep -i -E 'clouds' "$d/log.txt" | grep -i p50 | head -1 | cut -c1-200)"
+  python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && echo "ok $n $(grep -i -E 'clouds' "$d/log.txt" | grep -i p50 | head -1 | cut -c1-200)"
 }
 [ $# -gt 0 ] || set -- owner zoom up lowsun backlit above high
 for n in "$@"; do
