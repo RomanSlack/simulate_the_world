@@ -154,7 +154,7 @@ impl SnowField {
         if lat < 0.0 {
             return 0.0;
         }
-        let i = (((lon + 180.0) / 0.05) as usize).min(Self::GLOBAL_W - 1);
+        let i = (((lon + 180.0).rem_euclid(360.0) / 0.05) as usize).min(Self::GLOBAL_W - 1);
         let j = (((90.0 - lat) / 0.05) as usize).min(Self::GLOBAL_H - 1);
         self.global[j * Self::GLOBAL_W + i] as f32 / 255.0
     }
@@ -248,5 +248,16 @@ mod tests {
         let (out, edge, mid, inside) = (f.sample(41.0, -112.001), f.sample(41.0, -111.999), f.sample(41.0, -111.95), f.sample(41.0, -111.5));
         assert!((edge.f_ground - out.f_ground).abs() < 0.02 && edge.depth_m < 0.02, "{edge:?}");
         assert!((mid.depth_m / inside.depth_m - 0.5).abs() < 1e-3 && (inside.f_ground - 128.0 / 255.0).abs() < 1e-5);
+    }
+
+    /// The disc for the sky's ground light reaches across 180 degrees.
+    #[test]
+    fn regional_cover_is_the_same_on_both_sides_of_the_date_line() {
+        let mut f = field(|_| [0; 4]);
+        for (k, v) in f.global.iter_mut().enumerate() {
+            *v = if k % SnowField::GLOBAL_W < SnowField::GLOBAL_W / 2 { 255 } else { 0 };
+        }
+        let (west, east) = (f.regional(66.0, 179.999, 1e6).0, f.regional(66.0, -179.999, 1e6).0);
+        assert!((west - east).abs() < 0.02 && (west - 0.5).abs() < 0.05, "{west} against {east}");
     }
 }
