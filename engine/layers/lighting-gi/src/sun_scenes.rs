@@ -567,6 +567,7 @@ impl Rig {
                 cloud: f.cloud,
                 frame_index: f.frame,
                 debug: f.debug,
+                key_height: None,
             },
         );
         self.graph.run_frame(gpu).expect("frame");

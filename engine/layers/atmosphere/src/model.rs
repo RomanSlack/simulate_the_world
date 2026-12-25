@@ -180,7 +180,11 @@ pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
 
 fn irradiance(m: &Model, pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams) -> [f32; 3] {
     let (r, mu) = r_mu(pos, sun_dir);
-    if r <= m.top && m.distance_to_ground(r, mu).is_some() {
+    // the ground test on the refracted (apparent) path, as the transmittance (ADR 0040: the
+    // sun sets for a point when its apparent path meets the planet)
+    let el = mu.clamp(-1.0, 1.0).asin();
+    let mu_app = (el + refraction_deg(el.to_degrees(), r - m.bottom + p.ground_altitude_m as f64).to_radians()).sin();
+    if r <= m.top && m.distance_to_ground(r, mu_app).is_some() {
         return [0.0; 3];
     }
     // STW_SUN_MONO=1: the monochromatic transmittance (A/B for atmosphere-0016)
