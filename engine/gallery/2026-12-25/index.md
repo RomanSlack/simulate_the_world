@@ -89,3 +89,4 @@
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `wetland-14-cut-banks.jpg`: live engine, two cut banks of the regenerated Jordan before (left) and after (right): slumps and clods, trees at the edge, the bank mirrored in the river (with water-snow), shadows of trees on the bank.
 - `wetland-15-oxbows-from-500m.jpg`: live engine, old river loops from 500 m before (left: near black, reeds missing) and after (right: reed belts around open water).
+- `cost-wetland-01-marsh-same-picture.jpg`: live engine, marsh at low sun with the wetland passes doing all work (left) and only the work that shows (right, 1.60 to 1.14 ms on a shared RTX 4090): the same picture.
