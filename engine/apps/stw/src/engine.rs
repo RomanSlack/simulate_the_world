@@ -922,6 +922,11 @@ impl Engine {
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                // ADR 0095: no conifers inside the foothill thickets `shrubs` draws.
+                if let Some(cover) = d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten() {
+                    let place = x.place.clone();
+                    x.place = Arc::new(move |lat, lon, r| place(lat, lon, r).into_iter().filter(|t| !cover.owns(t.base)).collect());
+                }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);

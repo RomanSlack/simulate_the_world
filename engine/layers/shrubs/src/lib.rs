@@ -62,6 +62,11 @@ pub const TOPO_ASPECT: f32 = 2.0;
 pub const CONCAVITY_SPACING_M: f32 = 12.0;
 /// Crowns are drawn one by one from this radius in pixels (statistics below, blended).
 pub const CROWN_RESOLVE_PX: [f32; 2] = [0.8, 1.6];
+/// Foothill zone (ADR 0095): full below the first height (ellipsoidal m), none above the second.
+/// There the 3 to 6 m class is shrub canopy in every community and the canopy closes further
+/// than the lidar measured, 1 - (1 - s)^(1 + ZONE_CLOSE).
+pub const ZONE_M: [f32; 2] = [2150.0, 2450.0];
+pub const ZONE_CLOSE: f32 = 0.8;
 /// Ground reflectance bounds of the solved gap, relative to terrain's albedo.
 pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
 /// Canopy reflectance bounds relative to the measured canopy when the gap clamps.
@@ -184,6 +189,22 @@ pub fn lattice_m(target: f32, pe: f32) -> f32 {
     if a < 1e-4 { target } else { (-1.0 + (1.0 + 4.0 * a * target).sqrt()) / (2.0 * a) }
 }
 
+/// Share of the ground whose canopy is this layer's in the foothill zone; twin of the shader's.
+pub fn shrub_owns(ecef: glam::DVec3, tall_share: f32) -> f32 {
+    use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
+    let (oct, _) = pass::seeds();
+    let sd = oct[1].2;
+    let p = LatticePoint3::from_metres(ecef.to_array());
+    let z: f32 = (0..3u32)
+        .map(|o| gnoise3(&p, 13 + o, &OctaveSeed3 { s: sd.s.map(|x| x.wrapping_add((o + 1).wrapping_mul(0x9e37_79b9))), off: sd.off }).v)
+        .sum::<f32>()
+        / GNOISE3_RMS
+        / 3f32.sqrt();
+    let p = 1.0 - (1.3 * tall_share).clamp(0.02, 0.98);
+    let zt = (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851;
+    1.0 - 0.5 * ((0.851 * (z - zt) / 0.1).tanh() + 1.0)
+}
+
 /// Crown radius (in cells) that covers `c_in` of the plane with one crown per cell.
 pub fn crown_radius_cells(c_in: f32) -> f32 {
     let m = lattice_m(-(1.0 - c_in.min(0.995)).ln(), 1.0);
@@ -245,6 +266,18 @@ impl ShrubCover {
         }
         let texels = bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         Ok(Self { face, ci0, cj0, ni, nj, texels })
+    }
+
+    /// Whether a point of the foothill zone is this layer's woody canopy rather than a conifer
+    /// grove (ADR 0095; the app drops near conifers there). CPU twin of `zone * shrub_owns` in
+    /// the shader at full resolution, with the cover of the point's own cell.
+    pub fn owns(&self, ecef: glam::DVec3) -> bool {
+        let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(ecef);
+        let (key, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 18);
+        let Some([r, g, b, _]) = self.cell(key.face as u32, key.i, key.j) else { return false };
+        let t = ((h as f32 - ZONE_M[0]) / (ZONE_M[1] - ZONE_M[0])).clamp(0.0, 1.0);
+        let zone = 1.0 - t * t * (3.0 - 2.0 * t);
+        zone * shrub_owns(ecef, b / (r + g + b).max(0.02)) > 0.5
     }
 
     /// Texel of level-18 cell (ci, cj) on `face` as shares (0.5-3 m, 3-6 m, over 6 m, 2-3 m);

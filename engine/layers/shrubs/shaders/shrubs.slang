@@ -23,6 +23,8 @@
 #include "rock_unmix.slang"
 
 static const uint MAX_OCT = 8u;
+static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
+static const float ZONE_CLOSE = 0.8;                 // src/lib.rs ZONE_CLOSE
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
 static const float E2 = 0.00669437999014;
@@ -257,6 +259,30 @@ float4 patch_noise(LatticePoint3 lp, float foot, out float keep2)
     return float4(z, gz * 256.0) * norm;
 }
 
+// Share of the ground whose woody canopy is this layer's in the foothill zone (the resolve
+// keeps the conifer stand off it): conifer groves are the high tail of 32 to 128 m noise, as
+// large as the lidar's over-6 m share of the woody canopy. CPU twin: `shrub_owns` in src/lib.rs.
+float shrub_owns(LatticePoint3 lp, float foot, float tall_share)
+{
+    float z = 0.0, kept = 0.0;
+    for (uint o = 0u; o < 3u; o++)
+    {
+        uint w = 13u + o;
+        float mk = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
+        if (mk > 0.0)
+        {
+            OctaveSeed3 os;
+            os.s = F.oct[1].xyz + (o + 1u) * 0x9e3779b9u;
+            os.off = F.off[1].xyz;
+            z += mk * gnoise3(lp, w, os).x;
+            kept += mk * mk;
+        }
+    }
+    z *= F.clump.y * 0.57735;
+    float sd = sqrt(max(1.0 - kept / 3.0, 0.0) + 0.01);
+    return 1.0 - noise_cdf((z - phi_inv(1.0 - clamp(1.3 * tall_share, 0.02, 0.98))) / sd);
+}
+
 LatticePoint3 lattice_at(float3 prel)
 {
     float3 u3 = prel * 256.0 + F.cam_frac.xyz;
@@ -342,6 +368,9 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                         float uh = float(((h2.y >> 3u) & 255u) < 170u ? cl.x >> 8u : hs.z >> 8u) * (1.0 / 16777216.0);
                         float hk = uh < cum.x ? H_CLASS.x : uh < cum.y ? H_CLASS.y : uh < cum.z ? H_CLASS.z : H_CLASS.w;
                         hk *= (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0) * lerp(0.45, 1.0, smoothstep(0.3, 0.9, pp));
+                        // the thicket domes: tallest in the middle of a clone, low at its rim
+                        if (pa.zt > -9.0)
+                            hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (dot(cs - p0, cs - p0) > 4.0 ? cs : p0)) - pa.zt));
                         float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
                         float b = 0.5 * hk;
                         float s = rk / b;
@@ -364,7 +393,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             h.nrm = normalize(ps + n * (pn * (s - 1.0) - dot(ps, shear)));
                             float tone = float(cl.y >> 8u) * (1.0 / 16777216.0);            // 0 maple .. 1 oak
                             float lum = (0.80 + 0.40 * float(cl.z >> 8u) * (1.0 / 16777216.0)) * (0.86 + 0.28 * float(hs.y >> 22u) / 1023.0);
-                            h.tint = lum * float3(0.84 + 0.32 * tone, 0.97 + 0.06 * tone, 1.08 - 0.16 * tone);
+                            h.tint = lum * float3(0.83 + 0.30 * tone, 0.97 + 0.05 * tone, 1.06 - 0.14 * tone);
                             h.hk = hk;
                         }
                     }
@@ -390,17 +419,17 @@ float3 veg_rgb(float3 b)
 // measure r/g 0.77 in the photograph, the colorimetric value under D65 is 0.88).
 float3 canopy_hue(float3 b)
 {
-    return max(veg_rgb(b) - 0.010, 0.2 * b) * float3(0.86, 1.06, 0.98) * 1.1;
+    return max(veg_rgb(b) - 0.010, 0.2 * b) * float3(0.92, 1.07, 0.98) * 1.12;
 }
 
-// Foliage relief on a crown surface: noise of 0.5 m to 0.125 m over the footprint. xyz gradient
+// Foliage relief on a crown surface: noise of 1 m to 0.125 m over the footprint. xyz gradient
 // (per unit wavelength), w value.
 float4 leaf_relief(LatticePoint3 lp, float foot)
 {
     float4 g = float4(0.0, 0.0, 0.0, 0.0);
-    for (uint o = 0u; o < 3u; o++)
+    for (uint o = 0u; o < 4u; o++)
     {
-        uint w = 7u - o;
+        uint w = 8u - o;
         float lam = exp2(float(w) - 8.0);
         float mk = saturate((lam / foot - 2.0) * 0.5);
         if (mk > 0.0)
@@ -498,7 +527,13 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // Thicket communities: this layer draws all their woody canopy (the stand leaves
             // them), tall maple and box elder over 6 m included; elsewhere 0.5 to 3 m only.
             float thk = thicket / max(wsum, 1e-3);
-            float s_lidar = min(cv.r + (cv.g + cv.b) * thk, 1.0);
+            // Foothill zone (ADR 0095): below about 2,300 m the 0.5 to 6 m canopy is oak, maple and
+            // chokecherry in every community (vv014, whose BpS there is mixed conifer), and it
+            // closes further than the 2013 flight measured.
+            float zone = (1.0 - smoothstep(ZONE_M.x, ZONE_M.y, hh)) * saturate(cov.w);
+            float tall = max(thk, zone);
+            float s_lidar = min(cv.r + cv.g * tall + cv.b * thk, 1.0);
+            s_lidar = 1.0 - pow(1.0 - min(s_lidar, 0.98), 1.0 + ZONE_CLOSE * zone);
             // Outside the lidar box only the thicket communities draw from ecology's strata: its
             // sagebrush classes are potential vegetation, and on the valley floor that is the
             // city (trees-conifer-0023's lesson); sage there waits for measured cover (shrubs-0007).
@@ -512,13 +547,14 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 A_c = float3(0.025, 0.050, 0.024); // shrubs measured by lidar outside a shrub community: thicket tone
             // height classes: shares of the drawn canopy, cumulative, the mean and the
             // shadow-weighted height (crown area grows with height: E[h^2] / E[h])
-            float4 qh = cv.w > 0.0 ? float4(max(cv.r - cov.v.w, 0.0), cov.v.w, cv.g * thk, cv.b * thk)
+            float4 qh = cv.w > 0.0 ? float4(max(cv.r - cov.v.w, 0.0), cov.v.w, cv.g * tall, cv.b * thk)
                                    : float4(1.0 - thicket, 0.0, thicket, 0.0);
             qh /= max(qh.x + qh.y + qh.z + qh.w, 1e-4);
             float3 cum = float3(qh.x, qh.x + qh.y, qh.x + qh.y + qh.z);
             float hbar = dot(qh, H_CLASS);
             float hshadow = dot(qh, H_CLASS * H_CLASS) / max(hbar, 0.1);
             float bmax = 0.5 * (qh.w > 0.01 ? H_CLASS.w : qh.z > 0.01 ? H_CLASS.z : qh.y > 0.01 ? H_CLASS.y : H_CLASS.x);
+            A_c = lerp(A_c, float3(0.025, 0.050, 0.024), 0.9 * zone);
             float3 hue_c = canopy_hue(A_c);
             if (s > 0.005 && present > 0.01)
             {
@@ -553,7 +589,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Patch share and canopy cover inside a patch: thickets dense patches
                     // (c_in), other shrubland scattered (sqrt s, as the stand's clumps).
                     float c_th = F.clump.z;
-                    float occ_mean = clamp(lerp(sqrt(s), s / c_th, saturate(thicket / max(wsum, 1e-3))), s, 1.0);
+                    float occ_mean = clamp(lerp(sqrt(s), s / c_th, max(saturate(thicket / max(wsum, 1e-3)), zone)), s, 1.0);
                     float c_in = min(s / occ_mean, 0.995);
 
                     // Terrain shift (noise standard deviations): concavity at the spacing, and
@@ -611,6 +647,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         pa.spread = sqrt(max(1.0 - keep2, 0.0) + fw * fw + F.clump.x * F.clump.x * keep2);
                     }
                     float occ = patch_prob(pa, float3(0.0, 0.0, 0.0));
+                    float thp = saturate(thicket / max(wsum, 1e-3));
+                    float own = max(thp, zone * shrub_owns(lp, foot, cv.b / max(cv.r + cv.g + cv.b, 0.02)));
                     float cs = occ * c_in; // canopy share of the pixel (statistics)
 
                     // Rule 4: gap ground from terrain's albedo at the reference geometry.
@@ -621,6 +659,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float3 lumw = float3(0.2126, 0.7152, 0.0722);
                     for (int ch = 0; ch < 3; ch++)
                         a_gap[ch] = s < 0.999 ? clamp((alb[ch] - s * A_c[ch]) / ((1.0 - s) * k_ref), F.limits.x * alb[ch], F.limits.y * alb[ch]) : alb[ch];
+                    a_gap.g = max(a_gap.g, 0.78 * a_gap.r); // litter and cured grass, not bare red rock
                     float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
                     a_can = hue_c * clamp(y_can / dot(A_c, lumw), 0.7, 1.6);
 
@@ -699,8 +738,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
-                            float3 nc = normalize(hv.nrm - 0.30 * gt);
-                            float cav = clamp(1.0 + 0.5 * lr.w, 0.5, 1.4);
+                            float3 nc = normalize(hv.nrm - 0.42 * gt);
+                            float cav = clamp(1.0 + 0.6 * lr.w, 0.45, 1.4);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
                             float ao = lerp(1.0, lerp(0.35, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
@@ -748,7 +787,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         outv = float4(radiance / max(cover, 1e-5), wout * cover);
                     }
                     else
-                        outv = float4(L, wout);
+                        outv = float4(L, wout > 0.999 ? 1.0 + own : wout);
                     uint dbg = F.grid2.y;
                     if (dbg > 0u)
                     {
