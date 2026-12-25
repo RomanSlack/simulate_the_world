@@ -14,7 +14,8 @@ pub const FORMATION: Formation = Formation {
     name: "Mineral Fork Formation (tillite)",
     class: 2, // the state map calls the unit arenite; a dark class does not exist yet
     beds: Some(range(1.0, 3.0, 7.0)),
-    bed_dip: BED_DIP,
+    // not exposed near Mount Olympus; its contacts elsewhere dip 14 to 33 degrees, every way
+    bed_dip: None,
     joints: [
         Some(JointSet { spacing: range(0.6, 1.5, 4.0), dip_az: 198.0, dip: 85.0, open: range(0.001, 0.004, 0.02) }),
         Some(JointSet { spacing: range(0.8, 2.0, 5.0), dip_az: 108.0, dip: 85.0, open: range(0.001, 0.004, 0.02) }),
@@ -27,10 +28,9 @@ pub const FORMATION: Formation = Formation {
     stained: [0.120, 0.066, 0.036],
     share: Shares { fresh: 0.03, stained: 0.15, varnish: 0.0, lichen_dark: 0.12, lichen_green: 0.03 },
     // the pale stones only (quartzite, granite, carbonate): the dark ones read as matrix
-    clasts: Some(Clasts { cover: 0.289, size: range(0.007, 0.080, 0.42), round: 0.7, rgb: [0.2290, 0.1914, 0.1357] }),
+    clasts: Some(Clasts { cover: 0.289, size: range(0.008, 0.092, 0.50), round: 0.7, rgb: [0.2290, 0.1914, 0.1357] }),
     rough: range(0.010, 0.022, 0.045),
 };
-const BED_DIP: Option<(f32, f32)> = None;
 
 /// The weathered matrix: reddish brown over black sandstone.
 pub const MATRIX: [f32; 3] = [0.085, 0.060, 0.042];
@@ -323,6 +323,19 @@ mod tests {
         for i in 0..3 {
             let all: f64 = (0..CLASSES).map(|k| (0..3).map(|j| KINDS[k][j] as f64 / 256.0 * SHARE_PC[k] / 100.0 * KIND_RGB[j][i] as f64).sum::<f64>()).sum();
             close("clast colour", c.rgb[i] as f64, all / cover, 0.01);
+        }
+        // sizes by area, from the smallest class up, even in the logarithm inside a class
+        let size = |share: f64| {
+            let (mut left, mut k) = (share * cover, CLASSES - 1);
+            while left > pale(k) {
+                left -= pale(k);
+                k -= 1;
+            }
+            class_min(k) * 2f64.powf(left / pale(k))
+        };
+        println!("pale stones p10, p50, p90: {:.4} {:.4} {:.4} m", size(0.1), size(0.5), size(0.9));
+        for (row, p) in [(c.size.lo, 0.1), (c.size.mid, 0.5), (c.size.hi, 0.9)] {
+            close("clast size", row as f64, size(p), 0.05);
         }
         // June satellite rock fit inside the mapped outcrop: red and green; blue is lifted on purpose
         let m = FORMATION.mean_rgb();
