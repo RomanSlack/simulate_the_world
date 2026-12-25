@@ -484,10 +484,12 @@ struct SnowPass {
 }
 
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+/// Lighting's sun visibility: no glints in shadow.
+const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 
 impl Pass for SnowPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL, BED], writes: &[SURFACE, GROUND], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL, LIGHT_SUN_VIS, BED], writes: &[SURFACE, GROUND], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -508,6 +510,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(r.view(BED)) },
                     wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
                 ],
             });

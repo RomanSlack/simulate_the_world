@@ -140,57 +140,74 @@ float3 mirror_land(float3 pos, float3 ray, float3 sky, float3 e_sun, float3 e_sk
     return lerp(sky, rad, cover);
 }
 
-// Iterate the reflected ray against the dry scene. For distant relief the
-// projected direction is already close. Correct parallax using depth and
-// converge towards the far shore. Outside the view retain the sky integral.
-float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float3 land, float2 size)
+// 1 where the surface is smooth enough to mirror single clouds, 0 where waves blur them.
+static float cloud_detail = 1.0;
+
+// What the screen shows along the mirrored ray, and how far to trust it. Correct parallax
+// using depth and converge towards the far shore.
+// Flags instead of returns inside the loop: naga rejects what the early exits compile to.
+float4 screen_reflection(float3 pos, float3 ray, float3 sky, float2 size)
 {
     float4 start = mul(lf.view_proj, float4(pos, 1.0));
     float4 step = mul(lf.view_proj, float4(ray, 0.0));
-    if (dot(ray, up) <= 0.0) return sky;
-    if (step.w <= .01) return land;
-    // The last higher view keeps trees and rock detail the mirror lacks, for directions it held.
+    float t = 4000.0;
+    float2 uv = 0.0;
+    float error = 0.0;
+    bool open = step.w > .01, lost = !open;
+    [unroll] for (int j = 0; j < 3; ++j)
+    {
+        float4 clip = start + t * step;
+        float2 at = clip.xy / max(clip.w, 1e-3) * float2(.5, -.5) + .5;
+        bool inside = all(at > 0.0) && all(at < 1.0);
+        float z = depth_tex.Load(int3(int2(clamp(at * size, 0.0, size - 1.0)), 0));
+        float4 hit = mul(lf.inv_view_proj, float4(clip.xy / max(clip.w, 1e-3), max(z, 1e-12), 1.0));
+        float t_next = dot(hit.xyz / hit.w - pos, ray);
+        bool land = open && inside && z > 0.0 && t_next >= .2;
+        lost = lost || (open && (!inside || (z > 0.0 && t_next < .2)));
+        open = land;
+        uv = land ? at : uv;
+        error = land ? abs(t_next - t) / t_next : error;
+        t = land ? t_next : t;
+    }
+    if (lost) return float4(0.0);
+    if (!open)
+    {
+        // The last step saw sky. Only use the hemisphere image if the mirror direction
+        // actually sees sky. Fade to the directional field off screen.
+        float2 sky_uv = step.xy / step.w * float2(.5,-.5) + .5;
+        float2 rim = min(sky_uv, 1.0 - sky_uv);
+        float w_sky = smoothstep(.0, .05, min(rim.x, rim.y));
+        float3 view = sky;
+        if (lf.sky_ratio.w != 0.0 && cloud_detail > 0.0)
+        {
+            w_sky = depth_tex.Load(int3(int2(clamp(sky_uv * size, 0.0, size - 1.0)), 0)) > 0.0 ? 0.0 : w_sky;
+            float4 c = sky_cloud.SampleLevel(lin, saturate(sky_uv), 0);
+            view = lerp(sky, c.rgb / max(lf.anchor_e.w, 1e-8) + c.a * sky_radiance(ray), cloud_detail);
+        }
+        return float4(view, w_sky);
+    }
+    float2 edge = min(uv, 1.0 - uv);
+    float weight = smoothstep(.0, .2, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
+    return float4(lake_scene.SampleLevel(lin, saturate(uv), 0).rgb / max(1e-8, lf.anchor_e.w), weight);
+}
+
+// The screen first; then the last higher view, which keeps trees and rock detail for the
+// directions it held; then the mirrored terrain.
+float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float3 e_sun, float3 e_sky, float2 size)
+{
+    float4 near = screen_reflection(pos, ray, sky, size);
     float4 prior = mul(lf.ridge_proj, float4(ray, 0.0));
     float2 prev = prior.xy / max(prior.w, .001) * float2(.5, -.5) + .5;
     float2 border = min(prev, 1.0 - prev);
     float valid = prior.w > .01 ? smoothstep(.0, .12, min(border.x, border.y)) * lf.ridge.y : 0.0;
-    float3 fallback = land;
-    if (valid > 0.0)
-        fallback = lerp(land, lake_ridge.SampleLevel(lin, saturate(prev), 0).rgb / max(lf.ridge.x, 1e-8), valid);
-    float t = 4000.0;
-    float2 uv = 0.0;
-    float error = 0.0;
-    [unroll] for (int j = 0; j < 3; ++j)
+    float3 back = sky;
+    if (near.a < 1.0)
     {
-        float4 clip = start + t * step;
-        uv = clip.xy / clip.w * float2(.5, -.5) + .5;
-        // Keep visible edge samples. Beyond the frame, let the nearest
-        // valid radiance taper to the atmosphere over a small guard band.
-        if (any(uv <= 0.0) || any(uv >= 1.0)) return fallback;
-        float z = depth_tex.Load(int3(int2(clamp(uv * size, 0.0, size - 1.0)), 0));
-        if (z <= 0.0)
-        {
-            // Only use the current hemisphere image if the mirror direction
-            // actually sees sky. Fade to the directional field off screen.
-            float2 sky_uv = step.xy / step.w * float2(.5,-.5) + .5;
-            float2 edge = min(sky_uv, 1.0 - sky_uv);
-            float weight = smoothstep(.0, .05, min(edge.x, edge.y));
-            if (lf.sky_ratio.w == 0.0) return lerp(fallback, sky, weight);
-            if (weight == 0.0 || depth_tex.Load(int3(int2(sky_uv * size), 0)) > 0.0) return fallback;
-            float4 c = sky_cloud.SampleLevel(lin, sky_uv, 0);
-            float3 view = c.rgb / max(lf.anchor_e.w, 1e-8) + c.a * sky_radiance(ray);
-            return lerp(fallback, view, weight);
-        }
-        float4 hit = mul(lf.inv_view_proj, float4(clip.xy / clip.w, z, 1.0));
-        float t_next = dot(hit.xyz / hit.w - pos, ray);
-        if (t_next < 0.2) return fallback;
-        error = abs(t_next - t) / t_next;
-        t = t_next;
+        if (valid < 1.0)
+            back = mirror_land(pos, ray, sky, e_sun, e_sky);
+        back = lerp(back, lake_ridge.SampleLevel(lin, saturate(prev), 0).rgb / max(lf.ridge.x, 1e-8), valid);
     }
-    float2 edge = min(uv, 1.0 - uv);
-    float weight = smoothstep(.0, .2, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
-    float3 reflected = lake_scene.SampleLevel(lin, saturate(uv), 0).rgb / max(1e-8, lf.anchor_e.w);
-    return lerp(fallback, reflected, weight);
+    return lerp(back, near.rgb, near.a);
 }
 
 static const float DEG = 0.0174532925199433;
@@ -417,8 +434,8 @@ float4 fs_lakes(VsOut i) : SV_Target0
     {
         float3 qa = lf.anchor_rel.xyz + rel;
         float2 en = float2(dot(qa, lf.anchor_e.xyz), dot(qa, lf.anchor_n.xyz));
-        float top = .07 + .05 * value_noise(en / .9, 73u) * (1.0 - smoothstep(.2, .45, foot));
-        return float4(0.0, 0.0, 0.0, .45 * (1.0 - smoothstep(.6, 1.0, -still_depth / top)));
+        float top = .11 + .07 * value_noise(en / .9, 73u) * (1.0 - smoothstep(.2, .45, foot));
+        return float4(0.0, 0.0, 0.0, .52 * (1.0 - smoothstep(.6, 1.0, -still_depth / top)));
     }
     if (a <= 0.002 && !(waves_here && still_depth > -.5 && t_fine < 1.0))
         discard;
@@ -481,6 +498,8 @@ float4 fs_lakes(VsOut i) : SV_Target0
             return float4(frozen.rgb * lf.anchor_e.w, a);
         }
     }
+    float3 q_bed = lf.anchor_rel.xyz + rel;
+    float2 xy_fixed_bed = float2(dot(q_bed, lf.anchor_e.xyz), dot(q_bed, lf.anchor_n.xyz));
     float2 xy_fixed = float2(dot(q, lf.anchor_e.xyz), dot(q, lf.anchor_n.xyz));
     float2 xy = xy_fixed - bw.xy * lf.anchor_rel.w;
     float g = 0.0;
@@ -707,7 +726,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
         // Unresolved ripples smear the image along the view: 3-node Gauss rule over their slope.
         // Part of them is drawn as strokes: planet-fixed noise at twice the pixel's footprint
         // along the view, so each is one or two pixels tall and stretched across it.
-        float fl = max(foot / max(v.z, .02), .02) * 2.5;
+        float fl = max(foot / max(v.z, .02), .02) * 1.6;
         float lv = log2(fl), l0 = floor(lv);
         float2 rip = xy_fixed - bw.xy * .12 * lf.anchor_rel.w;
         float2 stroke = float2(0.0);
@@ -719,7 +738,10 @@ float4 fs_lakes(VsOut i) : SV_Target0
             stroke += keep * float2(value_noise(rip / wl, sd), value_noise(rip / wl, sd + 1u));
         }
         float2 sig = sqrt(float2(max(s2.x, 0.0), max(s2.y, 0.0)));
-        facet = normalize(facet - 1.6 * (stroke.x * sig.x * east + stroke.y * sig.y * north));
+        // No stroke is longer than the waves themselves (a few metres).
+        float drawn = 1.0 - smoothstep(1.0, 4.0, fl);
+        facet = normalize(facet - 1.6 * drawn * (stroke.x * sig.x * east + stroke.y * sig.y * north));
+        cloud_detail = lerp(1.0 - smoothstep(.01, .04, sqrt(s2.x + s2.y)), 1.0, drawn);
         float3 along = normalize(vw - dot(vw, n) * n);
         float2 dv = float2(dot(along, east), dot(along, north));
         float su = sqrt(s2.x * dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z))) + s2.y * (1.0 - dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z)))));
@@ -727,11 +749,15 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float3 sun_full = sun_radiance(rel);
         [ForceUnroll] for (int j = -1; j <= 1; ++j)
         {
-            float3 nf = normalize(facet - (float(j) * .45 * su) * along);
+            // Drawn strokes already carry the spread: one ray is enough there.
+            float share = j == 0 ? lerp(1.0 / 3.0, 1.0, drawn) : (1.0 - drawn) / 3.0;
+            if (share > 0.0)
+            {
+            float3 nf = normalize(facet - (float(j) * 1.2 * su) * along);
             float3 ray = reflect(-vw, nf);
             ray = normalize(ray + max(.01 - dot(ray, n), 0.0) * n);
-            float3 land = mirror_land(water_rel, ray, l_sky, sun_full, e_sky);
-            reflected += (1.0 / 3.0) * lake_reflection(water_rel, ray, n, l_sky, land, float2(w, h));
+            reflected += share * lake_reflection(water_rel, ray, n, l_sky, sun_full, e_sky, float2(w, h));
+            }
         }
         l_sky = lerp(reflected, l_sky, smoothstep(6000.0, 9000.0, dist));
     }
@@ -763,7 +789,15 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float3 dry = lake_scene.SampleLevel(lin, bed_uv, 0).rgb / max(lf.anchor_e.w, 1e-8);
         float3 local = min(3.141593 * dry / max(e_d, 1e-5), .65);
         // Wet stone darkens; below the splash zone a golden brown film of algae coats it.
-        local *= lerp(float3(1.0), float3(.98, .80, .50), smoothstep(.0, .2, depth));
+        local *= lerp(float3(1.0), float3(1.0, .76, .40), smoothstep(.0, .06, depth));
+        // Still water drops silt between the stones, deeper with depth, and weed roots in it.
+        float2 en = xy_fixed_bed;
+        float coarse = value_noise(en / 2.3, 81u), mid = value_noise(en / .71, 82u);
+        float grain = value_noise(en / .13, 83u) * (1.0 - smoothstep(.03, .06, foot));
+        float silt = smoothstep(-.25, .3, coarse + .55 * mid + .25 * grain) * smoothstep(.04, .4, depth);
+        local = lerp(local, local * float3(.72, .62, .50) * (1.0 + .3 * grain + .2 * mid), .8 * silt);
+        float weed = smoothstep(.45, .8, .6 * value_noise(en / 1.3, 84u) + .5 * mid + .6 * grain) * smoothstep(.1, .3, depth) * (1.0 - smoothstep(1.4, 2.4, depth));
+        local = lerp(local, local * float3(.34, .36, .22), .85 * weed);
         bottom = lerp(local, bottom, smoothstep(.8, 3.2, depth));
     }
     float3 rrs = water_upwelling_rrs(us, max(depth, .01), bottom, max(cs_w, .05), max(cv_w, .05));
