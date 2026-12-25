@@ -99,6 +99,8 @@ struct Cell {
     site: Site,
     /// Cover in 1/256.
     cover: i64,
+    /// The rock field's lidar cover of trees on rock, in 1/256 (38 m cells).
+    coarse: i64,
     /// Suitability in 1/256.
     suit: i32,
     /// The lidar's canopy top (m), 0 where not measured.
@@ -149,7 +151,7 @@ impl NearPlacement {
             (0..w)
                 .map(|x| {
                     let mut site = self.site(&ground, &axes, face, origin, [x as u32, y as u32])?;
-                    let mut top = 0.0;
+                    let (mut top, coarse) = (0.0, if site.on_rock { site.cover } else { 0.0 });
                     if let Some((c, t)) = field.and_then(|f| f.at(face, origin[0] + x as u32, origin[1] + y as u32)) {
                         // Canopy lower than about 4 m is mostly mahogany, oak and maple; steps of
                         // a cliff read as canopy too.
@@ -159,7 +161,7 @@ impl NearPlacement {
                         site.cover = c * smoothstep(2.0, 4.0, t) * (1.0 - 0.3 * smoothstep(0.5, 1.5, site.steep));
                         top = t.max(0.25);
                     }
-                    Some(Cell { cover: (site.cover * 256.0) as i64, suit: (site.suit.clamp(-8.0, 8.0) * 256.0) as i32, site, top })
+                    Some(Cell { cover: (site.cover * 256.0) as i64, coarse: (coarse * 256.0) as i64, suit: (site.suit.clamp(-8.0, 8.0) * 256.0) as i32, site, top })
                 })
                 .collect::<Vec<_>>()
         })
@@ -196,7 +198,9 @@ impl NearPlacement {
         let cell_m2 = ai.perp_dot(aj).abs();
         let cell_m = cell_m2.sqrt();
         // Crown area to spend (dm2).
-        let asked: i64 = (0..SIDE * SIDE).filter_map(|k| cells.at(bi + k % SIDE, bj + k / SIDE)).map(|c| c.cover).sum();
+        // On rock never less than the rock field's cover: the finer lidar here only says where.
+        let sum = |f: &dyn Fn(&Cell) -> i64| -> i64 { (0..SIDE * SIDE).filter_map(|k| cells.at(bi + k % SIDE, bj + k / SIDE)).map(f).sum() };
+        let asked = sum(&|c| c.cover).max(sum(&|c| c.coarse));
         let mut left = (asked * (cell_m2 * 100.0) as i64) >> 8;
         if left <= 0 {
             return;
@@ -242,7 +246,7 @@ impl NearPlacement {
             let g = pcg3d([h[2], h[0] ^ s[1], h[1] ^ s[0]]);
             let ring = |r: usize, turn: u32| (0..RINGS[r].len()).map(move |k| RINGS[r][(k + turn as usize) % RINGS[r].len()]);
             let abs = |(x, y): (i32, i32)| (a.wrapping_add_signed(x), b.wrapping_add_signed(y));
-            let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| v.site.steep <= if v.site.hold > 0.2 { 2.4 } else { 1.2 } && !used.contains(&c)).copied();
+            let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| v.site.steep <= if v.site.hold > 0.2 { 3.0 } else { 1.8 } && !used.contains(&c)).copied();
             // The first tree of the four: the lidar's tallest, else by hash.
             let mut core: Vec<(i32, i32)> = ring(0, g[0] >> 30).filter(|&c| free(abs(c), &used).is_some()).collect();
             core.sort_by_key(|&c| -(free(abs(c), &used).map_or(0.0, |v| v.top) * 4.0) as i32);
@@ -268,7 +272,7 @@ impl NearPlacement {
                 let (ci, cj) = abs(c);
                 let Some(cell) = free((ci, cj), &used) else { continue };
                 // An opening the lidar saw stays open.
-                if cell.top > 0.0 && cell.cover < 40 {
+                if cell.top > 0.0 && cell.cover < 24 {
                     continue;
                 }
                 let h = hash(ci, cj, 1);

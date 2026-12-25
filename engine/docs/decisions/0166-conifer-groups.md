@@ -29,7 +29,9 @@ nearly equal. Measured on five 1 km tiles of the 2013 lidar at Mount Olympus (ca
    hash. Tighter groups therefore leave wider gaps, and cover per hectare is the data's (rule 4).
 5. **Lidar steers where it resolves groups.** `tree_field/v1/front.bin` holds canopy share and top height
    per map cell (1 MB, `layers/trees-conifer/tools/tree_field.py`). It ranks the sites, sets the leader's
-   height and keeps measured openings open. Elsewhere the same process runs without it.
+   height and keeps measured openings open. Elsewhere the same process runs without it. Source: USGS
+   3DEP Wasatch 2013 (1 m canopy heights of data-pipeline-0012, six 1 km tiles). SHA-256 of the file built
+   2026-12-24: 45898a22305387ed343d0c30ad213b7dff727136a0872bd1feba9556d07662d9.
 6. The map, its format and both renderers stay as they are, so every distance shows the same trees.
 
 ## Alternatives considered
@@ -43,8 +45,10 @@ nearly equal. Measured on five 1 km tiles of the 2013 lidar at Mount Olympus (ca
 ## Consequences
 
 - A block reads its own cells and a rim of two, so any two windows agree; tests cover it.
-- Yes or no choices compare hashes with integer sums. The inputs (cover, suitability) come from CPU
-  floats, quantised to 1/256, as in ADR 0090: not proven bit-equal on other machines.
+- Yes or no choices compare hashes with integer sums. The inputs (cover, suitability, crown area through
+  `powf` and `exp2`) come from CPU
+  floats, quantised to integers, as in ADR 0090: not proven bit-equal on other machines. The map is made
+  on the CPU only, so near and far cannot disagree.
 - `STW_DATA` needs the new file for the measured groups; without it the engine says so and goes on.
 
 ## How we would know we were wrong
