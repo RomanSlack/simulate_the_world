@@ -14,6 +14,7 @@ use std::sync::{Arc, mpsc};
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, IVec3, Vec3, Vec4};
 use stw_planet_shape::{cell_metrics, normal_to_key};
+use stw_procgen_core::noise::pcg3d;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
 use crate::cliff::{CliffKey, Cliffs, Rock, TILE_LEVEL, frame, tile_radius};
@@ -27,6 +28,9 @@ const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cliff.spv"));
 const PAGE: usize = 128;
 const PAGES: usize = 8192;
 const PICKS: usize = 400_000;
+/// Blades of a plant and how far plants are drawn (m): cliff.slang.
+const BLADES: u32 = 40;
+const PLANTS_M: f32 = 45.0;
 /// Quads per face edge (cliff.slang `LOD_N`).
 const LOD_N: [u32; 6] = [48, 20, 10, 4, 2, 1];
 /// Smallest size on screen (px) for each grid.
@@ -47,6 +51,8 @@ struct GpuRock {
     rise: f32,
     cut: [f32; 3],
     cut_at: f32,
+    skew: [f32; 3],
+    pad: u32,
 }
 
 #[repr(C)]
@@ -77,11 +83,14 @@ struct State {
     frame: u64,
     draws: Vec<(usize, Range<u32>)>,
     sun_draws: Vec<(usize, Range<u32>)>,
+    plants: Range<u32>,
 }
 
 struct Shared {
     pipe: wgpu::RenderPipeline,
     sun_pipe: wgpu::RenderPipeline,
+    plant_pipe: wgpu::RenderPipeline,
+    plant_bind: wgpu::BindGroup,
     bind: wgpu::BindGroup,
     sun_bind: wgpu::BindGroup,
     index: wgpu::Buffer,
@@ -131,12 +140,12 @@ impl CliffGpu {
         let buffer = |label: &str, size: usize, usage: B| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size as u64, usage: usage | B::COPY_DST, mapped_at_creation: false });
         let module = gpu.shader_module(CLIFF_PASS, SPIRV);
         let t = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
-        let make = |sun: bool| {
+        let make = |sun: bool, vs: &str, fs: &str| {
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(if sun { CLIFF_SUN_PASS } else { CLIFF_PASS }),
                 layout: None,
-                vertex: wgpu::VertexState { module: &module, entry_point: Some(if sun { "vs_cliff_sun" } else { "vs_cliff" }), compilation_options: Default::default(), buffers: &[] },
-                primitive: wgpu::PrimitiveState { cull_mode: (!sun).then_some(wgpu::Face::Back), ..Default::default() },
+                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState { cull_mode: (vs == "vs_cliff").then_some(wgpu::Face::Back), ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(true),
@@ -146,12 +155,12 @@ impl CliffGpu {
                     bias: wgpu::DepthBiasState { constant: 0, slope_scale: if sun { -2.0 } else { 0.0 }, clamp: 0.0 },
                 }),
                 multisample: Default::default(),
-                fragment: (!sun).then_some(wgpu::FragmentState { module: &module, entry_point: Some("fs_cliff"), compilation_options: Default::default(), targets: &[t(color), t(normal)] }),
+                fragment: (!sun).then_some(wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &[t(color), t(normal)] }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let (pipe, sun_pipe) = (make(false), make(true));
+        let (pipe, sun_pipe, plant_pipe) = (make(false, "vs_cliff", "fs_cliff"), make(true, "vs_cliff_sun", ""), make(false, "vs_plant", "fs_plant"));
         let (idx, lods) = grids();
         let index = buffer("terrain_micro.cliff_index", idx.len() * 4, B::INDEX);
         gpu.queue.write_buffer(&index, 0, bytemuck::cast_slice(&idx));
@@ -166,8 +175,8 @@ impl CliffGpu {
                 entries: &[frame, &rocks, &pick].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect::<Vec<_>>(),
             })
         };
-        let state = State { tiles: HashMap::new(), places: HashMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new() };
-        let shared = Rc::new(Shared { bind: bind(&pipe, &frame_buf), sun_bind: bind(&sun_pipe, &sun_frame), pipe, sun_pipe, index, lods, state: RefCell::new(state) });
+        let state = State { tiles: HashMap::new(), places: HashMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), plants: 0..0 };
+        let shared = Rc::new(Shared { bind: bind(&pipe, &frame_buf), sun_bind: bind(&sun_pipe, &sun_frame), plant_bind: bind(&plant_pipe, &frame_buf), plant_pipe, pipe, sun_pipe, index, lods, state: RefCell::new(state) });
         graph.add_pass(Box::new(CliffPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(CliffPass { shared: shared.clone(), sun: true }));
         let (tx, rx) = mpsc::channel();
@@ -236,7 +245,7 @@ impl CliffGpu {
                 let Some(page) = st.free.pop() else { break };
                 let data: Vec<GpuRock> = chunk
                     .iter()
-                    .map(|r| GpuRock { mid: r.mid.to_array(), seed: r.seed, half: r.half.to_array(), s: r.s, n: r.n.to_array(), rise: r.rise, cut: r.cut.to_array(), cut_at: r.cut_at })
+                    .map(|r| GpuRock { mid: r.mid.to_array(), seed: r.seed, half: r.half.to_array(), s: r.s, n: r.n.to_array(), rise: r.rise, cut: r.cut.to_array(), cut_at: r.cut_at, skew: r.skew.to_array(), pad: 0 })
                     .collect();
                 gpu.queue.write_buffer(&self.rocks, (page as usize * PAGE * std::mem::size_of::<GpuRock>()) as u64, bytemuck::cast_slice(&data));
                 pages.push(page);
@@ -274,6 +283,7 @@ impl CliffGpu {
         let camf: IVec3 = cam9.as_ivec3();
         let mut lists: [Vec<u32>; 6] = Default::default();
         let mut sun_lists: [Vec<u32>; 6] = Default::default();
+        let mut plants: Vec<u32> = Vec::new();
         for w in &wanted {
             let Some(Some(t)) = st.tiles.get(&w.1) else { continue };
             let c = joint(w.2 - f.camera).as_vec3();
@@ -294,6 +304,11 @@ impl CliffGpu {
                     let id = *page * PAGE as u32 + k as u32;
                     if seen && planes.iter().all(|q| q.truncate().dot(p) + q.w >= -r) {
                         lists[lod].push(id);
+                        // four blocks in ten have a plant in the crack above it
+                        let h = pcg3d([rock.seed, 0, 0x61]);
+                        if dist < PLANTS_M && rock.half.max_element() > 0.4 && (h[0] >> 24) < 100 {
+                            plants.push(id);
+                        }
                     }
                     if shades {
                         let uv = sm.transform_point3(p);
@@ -318,6 +333,9 @@ impl CliffGpu {
         };
         st.draws = draws(&lists);
         st.sun_draws = draws(&sun_lists);
+        plants.truncate(PICKS - picks.len());
+        st.plants = picks.len() as u32..(picks.len() + plants.len()) as u32;
+        picks.extend(&plants);
         gpu.queue.write_buffer(&self.pick, 0, bytemuck::cast_slice(&picks));
         let sub = (cam - cam9 / 512.0).as_vec3();
         let up = joint(f.camera.normalize()).as_vec3();
@@ -337,7 +355,7 @@ impl CliffGpu {
         if std::env::var_os("STW_CLIFF_LOG").is_some() && (st.frame.is_power_of_two() || st.frame.is_multiple_of(100)) {
             let tris: u64 = lists.iter().zip(LOD_N).map(|(l, n)| l.len() as u64 * (12 * n * n) as u64).sum();
             let held: usize = st.tiles.values().flatten().map(|t| t.rocks.len()).sum();
-            eprintln!("cliffs: frame {} wanted {} asked {asked} tiles {} blocks {held} free pages {} drawn {:?} tris {:.2} M sun {:?}", st.frame, wanted.len(), st.tiles.len(), st.free.len(), lists.each_ref().map(Vec::len), tris as f64 / 1e6, sun_lists.each_ref().map(Vec::len));
+            eprintln!("cliffs: frame {} wanted {} plants {} asked {asked} tiles {} blocks {held} free pages {} drawn {:?} tris {:.2} M sun {:?}", st.frame, wanted.len(), plants.len(), st.tiles.len(), st.free.len(), lists.each_ref().map(Vec::len), tris as f64 / 1e6, sun_lists.each_ref().map(Vec::len));
         }
     }
 }
@@ -379,7 +397,12 @@ impl Pass for CliffPass {
             let (idx, base) = &s.lods[*lod];
             r.draw_indexed(idx.clone(), *base, inst.clone());
         }
+        if !self.sun && !st.plants.is_empty() {
+            r.set_pipeline(&s.plant_pipe);
+            r.set_bind_group(0, &s.plant_bind, &[]);
+            r.draw(0..15 * BLADES, st.plants.clone());
+        }
     }
 }
 
-const _: () = assert!(std::mem::size_of::<GpuRock>() == 64);
+const _: () = assert!(std::mem::size_of::<GpuRock>() == 80);

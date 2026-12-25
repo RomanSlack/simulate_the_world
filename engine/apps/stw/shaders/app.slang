@@ -109,7 +109,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 float3 shading_normal(int2 px, float3 n_face)
 {
     float4 t = terrain_normal.Load(int3(px, 0));
-    if (t.w < 0.5)
+    if (t.w < 0.2) // 1/3: a plant on a wall
         return n_face;
     return normalize(t.xyz * 2.0 - 1.0);
 }

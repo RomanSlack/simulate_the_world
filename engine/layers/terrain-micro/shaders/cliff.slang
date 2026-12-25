@@ -24,6 +24,7 @@ struct Rock
     float3 half; float s;    // m; middle's height over the terrain
     float3 n; float rise;    // surface normal; height of the outer face
     float3 cut; float at;    // the weathered face: normal, distance from the middle
+    float3 skew; uint pad;   // how far its joints stand off square
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<CliffFrame> F;
@@ -64,6 +65,12 @@ float3 vnoise3(int3 c, float3 f, uint w, uint salt)
     return o - 1.0;
 }
 
+// The joint planes are not flat (cliff.rs bend).
+float3 bend(int3 c, float3 f)
+{
+    return 1.7 * vnoise3(c, f, 13u, 0x71u) + 0.60 * vnoise3(c, f, 11u, 0x72u) + 0.07 * vnoise3(c, f, 9u, 0x79u);
+}
+
 // Scalar value noise in [-1, 1] on the same lattice (w), and its gradient per metre (xyz).
 float4 vgrad(int3 c, float3 f, uint w, uint salt)
 {
@@ -93,6 +100,8 @@ static const uint CUTS = 9u; // the weathered face, then broken edges, corners a
 struct Solid
 {
     float3 h;
+    float3 wx, wy;   // normals of its joints; the beds stay across z
+    float3 d;        // their distances
     float3 c;        // a point inside
     float4 cut[CUTS];
     float edge;      // rounding of the edges (m)
@@ -102,13 +111,20 @@ struct Solid
 Solid solid(Rock r, float dist, bool plain)
 {
     Solid s;
-    s.h = r.half;
+    // joints of a mass share their skew, so its blocks still fit together
+    float a = r.skew.x * min(1.0, 1.1 * r.half.x / r.half.y), b = r.skew.y * min(1.0, 1.1 * r.half.x / r.half.z);
+    float c = r.skew.z * min(1.0, 1.1 * r.half.y / r.half.x);
+    s.wx = normalize(float3(1.0, a, b));
+    s.wy = normalize(float3(c, 1.0, 0.5 * r.skew.y));
+    s.d = r.half * float3(s.wx.x, s.wy.y, 1.0);
+    // the box that holds the skewed one
+    s.h = r.half + 1.4 * float3(abs(a) * r.half.y + abs(b) * r.half.z, abs(c) * r.half.x + abs(0.5 * r.skew.y) * r.half.z, 0.0);
     float small = min(r.half.x, min(r.half.y, r.half.z));
-    s.edge = min(0.006 + 0.03 * u01(r.seed * 0x85ebca6bu), 0.15 * small);
+    s.edge = min(0.008 + 0.05 * u01(r.seed * 0x85ebca6bu), 0.15 * small);
     // the weathered face; with distance the blocks that keep their corners end there too
     float at = min(r.at, lerp(1e3, max(r.rise - r.s, 0.0), smoothstep(150.0, 400.0, dist)));
     float3 aw = abs(r.cut);
-    float3 deep = -0.8 * r.half * r.cut / max(aw.x, max(aw.y, aw.z));
+    float3 deep = -0.6 * r.half * r.cut / max(aw.x, max(aw.y, aw.z));
     float reach = -dot(deep, r.cut);
     s.c = at > 0.35 * reach ? 0.0 : deep;
     s.none = at < 0.03 - reach;
@@ -131,22 +147,41 @@ Solid solid(Rock r, float dist, bool plain)
     return s;
 }
 
-// The solid's normal at p, round over `k` metres at the edges; which: the cut it lies on, or CUTS.
-float3 face_normal(Solid s, float3 p, float k, out uint which)
+// The solid's normal at p, round over `k` metres at the edges; which: the cut it lies on, or CUTS;
+// rim: how far the next face's plane is behind p (m).
+float3 face_normal(Solid s, float3 p, float k, out uint which, out float rim)
 {
-    float3 e = abs(p) - s.h;
+    float3 l = float3(dot(p, s.wx), dot(p, s.wy), p.z), e = abs(l) - s.d;
     float m = max(e.x, max(e.y, e.z));
     which = CUTS;
+    float next = max(min(e.x, e.y), min(max(e.x, e.y), e.z));
     float o[CUTS];
     [unroll] for (uint i = 0u; i < CUTS; ++i)
     {
         o[i] = dot(p, s.cut[i].xyz) - s.cut[i].w;
-        if (o[i] > m) { m = o[i]; which = i; }
+        if (o[i] > m) { next = m; m = o[i]; which = i; }
+        else next = max(next, o[i]);
     }
-    float3 n = sign(p) * exp((e - m) / k);
+    rim = m - next;
+    float3 g = sign(l) * exp((e - m) / k);
+    float3 n = g.x * s.wx + g.y * s.wy + float3(0.0, 0.0, g.z);
     [unroll] for (uint i = 0u; i < CUTS; ++i)
         n += s.cut[i].xyz * exp((o[i] - m) / k);
     return normalize(n);
+}
+
+// Where the ray from `at` (inside) leaves the solid.
+float hit(Solid s, float3 at, float3 ray)
+{
+    float3 v = float3(dot(ray, s.wx), dot(ray, s.wy), ray.z), o = float3(dot(at, s.wx), dot(at, s.wy), at.z);
+    float3 t3 = (s.d - sign(v) * o) / max(abs(v), 1e-6);
+    float t = min(t3.x, min(t3.y, t3.z));
+    [unroll] for (uint i = 0u; i < CUTS; ++i)
+    {
+        float over = dot(ray, s.cut[i].xyz);
+        if (over > 1e-6) t = min(t, (s.cut[i].w - dot(at, s.cut[i].xyz)) / over);
+    }
+    return max(t, 0.0);
 }
 
 // Etched beds: depth (m, x) and its slope along the bed normal (y).
@@ -185,31 +220,25 @@ Point surface(uint vid, uint iid)
     bool plain = n == 1u;
     Solid s = solid(r, dist, plain);
     float3 q;
-    q[a] = ((face & 1u) == 0u ? 1.0 : -1.0) * r.half[a];
-    q[b] = r.half[b] * (2.0 * float(x) / float(n) - 1.0);
-    q[c] = r.half[c] * (2.0 * float(y) / float(n) - 1.0);
-    float3 ray = q - s.c;
-    float t = 1.0;
-    [unroll] for (uint i = 0u; i < CUTS; ++i)
-    {
-        float over = dot(ray, s.cut[i].xyz);
-        if (over > 1e-5) t = min(t, (s.cut[i].w - dot(s.c, s.cut[i].xyz)) / over);
-    }
-    float3 p = s.c + ray * max(t, 0.0);
+    q[a] = ((face & 1u) == 0u ? 1.0 : -1.0) * s.h[a];
+    q[b] = s.h[b] * (2.0 * float(x) / float(n) - 1.0);
+    q[c] = s.h[c] * (2.0 * float(y) / float(n) - 1.0);
+    float3 p = s.c + (q - s.c) * hit(s, s.c, q - s.c);
     o.loc = p;
-    float3 bend = 1.7 * vnoise3(r.mid, p, 13u, 0x71u) + 0.32 * vnoise3(r.mid, p, 11u, 0x72u);
+    float3 bent = bend(r.mid, p);
     if (!plain)
     {
         float step = 2.0 * max(r.half.x, max(r.half.y, r.half.z)) / float(n);
         uint which;
-        float3 w = face_normal(s, p, max(s.edge, 0.5 * step), which);
+        float rim;
+        float3 w = face_normal(s, p, max(s.edge, 0.5 * step), which, rim);
         float thin = min(1.0, 3.0 * min(r.half.x, min(r.half.y, r.half.z)));
-        float up = thin * ROUGH.x * vgrad(r.mid, p, 7u, 0x73u).w * smoothstep(0.35, 0.18, step);
+        float up = thin * ROUGH.x * vgrad(r.mid, p, 7u, 0x73u).w * (1.0 - smoothstep(0.18, 0.35, step));
         if (step < 0.08) up += thin * ROUGH.y * vgrad(r.mid, p, 5u, 0x74u).w;
-        up -= etched(r, p.z).x * smoothstep(0.5, 0.8, length(w.xy)) * smoothstep(0.16, 0.08, step);
+        up -= etched(r, p.z).x * smoothstep(0.5, 0.8, length(w.xy)) * (1.0 - smoothstep(0.08, 0.16, step));
         p += w * up;
     }
-    p += bend;
+    p += bent;
     // with distance the blocks sink back into the terrain, which carries the same rock from there
     float ext = dot(abs(r.n), r.half);
     float sink = smoothstep(0.55 * F.up.w, 0.95 * F.up.w, dist);
@@ -259,11 +288,12 @@ CliffPixel fs_cliff(CliffOut i)
     float dist = length(i.view), px = dist * F.cam_sub.w;
     Solid s = solid(r, length(float3(r.mid - F.cam.xyz) / 512.0 - F.cam_sub.xyz), false);
     uint which;
-    float3 w = face_normal(s, i.loc, max(s.edge, 0.7 * px), which);
+    float rim;
+    float3 w = face_normal(s, i.loc, max(s.edge, 0.7 * px), which, rim);
     // the relief's slopes, fading out before they get smaller than a pixel
-    float3 g = ROUGH.x * vgrad(r.mid, i.loc, 7u, 0x73u).xyz * smoothstep(0.12, 0.05, px);
-    if (px < 0.03) g += ROUGH.y * vgrad(r.mid, i.loc, 5u, 0x74u).xyz * smoothstep(0.03, 0.012, px);
-    g.z -= etched(r, i.loc.z).y * smoothstep(0.5, 0.8, length(w.xy)) * smoothstep(0.05, 0.02, px);
+    float3 g = ROUGH.x * vgrad(r.mid, i.loc, 7u, 0x73u).xyz * (1.0 - smoothstep(0.05, 0.12, px));
+    if (px < 0.03) g += ROUGH.y * vgrad(r.mid, i.loc, 5u, 0x74u).xyz * (1.0 - smoothstep(0.012, 0.03, px));
+    g.z -= etched(r, i.loc.z).y * smoothstep(0.5, 0.8, length(w.xy)) * (1.0 - smoothstep(0.02, 0.05, px));
     float3 n = normalize(w - (g - w * dot(g, w)));
     // towards the eye: past the silhouette it would be lit from behind
     float3 v = i.view / dist;
@@ -284,11 +314,85 @@ CliffPixel fs_cliff(CliffOut i)
     int3 run = int3(float3(dot(at, e1), dot(at, e2), dot(at, F.up.xyz) * 0.03) * 512.0);
     float streak = vgrad(run, 0.0, 7u, 0x75u).w + 0.8 * vgrad(run * 4, 0.0, 7u, 0x76u).w;
     // ragged at the hand's scale; the pixel cannot blend two kinds, so the edge is broken up
-    if (px < 0.05) streak += 0.45 * vgrad(r.mid, i.loc, 4u, 0x77u).w + 0.35 * vgrad(r.mid, i.loc, 2u, 0x78u).w;
-    if (streak > 0.62 + 0.9 * max(dot(n, F.up.xyz) - 0.25, 0.0) && !fresh) past = 4u;
+    float ragged = 0.0;
+    if (px < 0.05) ragged = 0.45 * vgrad(r.mid, i.loc, 4u, 0x77u).w + 0.35 * vgrad(r.mid, i.loc, 2u, 0x78u).w;
+    float flat = 0.9 * max(dot(n, F.up.xyz) - 0.25, 0.0);
+    // iron washes out of the joints and runs down; crust and varnish keep to the damp rims
+    float iron = vgrad(run * 2 + int3(7919, 0, 0), 0.0, 7u, 0x7au).w;
+    if (iron + 0.7 * ragged > 0.34 + flat && !fresh) past = 3u;
+    float damp = 0.55 * (1.0 - smoothstep(0.02, 0.16, rim)) * saturate(0.5 + 2.0 * vgrad(r.mid, i.loc, 8u, 0x7bu).w);
+    if (streak + ragged + damp > 0.60 + flat && !fresh) past = 4u;
     CliffPixel o;
     float code = 128.0 + floor(saturate(open) * 15.0 + 0.5) * 8.0 + float(past);
     o.color = float4(saturate(float3(0.30, 0.26, 0.21) * light), code / 255.0);
     o.normal = float4((n.x * F.axis[0].xyz + n.y * F.axis[1].xyz + n.z * F.axis[2].xyz) * 0.5 + 0.5, 2.0 / 3.0);
+    return o;
+}
+
+// ---- plants rooted in the cracks: grass tufts and flowering cushions at the upper edge of a block ----
+
+static const uint BLADES = 40u; // cliff_pass.rs
+static const float PLANT_GONE = 45.0; // m
+
+struct PlantOut
+{
+    float4 pos : SV_Position;
+    float3 n : NORMAL;
+    float3 color : COLOR;
+};
+
+[shader("vertex")]
+PlantOut vs_plant(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
+{
+    static const uint CORNER[15] = { 0u, 1u, 2u, 2u, 1u, 3u, 2u, 3u, 4u, 4u, 3u, 5u, 4u, 5u, 6u };
+    Rock r = rocks[pick[iid]];
+    uint blade = vid / 15u, corner = CORNER[vid % 15u];
+    uint3 kind = pcg3d(uint3(r.seed, 1u, 0x61u));
+    uint3 a = pcg3d(uint3(r.seed, blade, 0x62u)), b = pcg3d(uint3(r.seed, blade, 0x63u));
+    float3 mid = float3(r.mid - F.cam.xyz) / 512.0 - F.cam_sub.xyz;
+    float dist = length(mid);
+    Solid s = solid(r, dist, false);
+    float3 up = F.up.xyz, along = normalize(cross(up, r.n));
+    // out to the weathered face, then up it to the block's edge, where the crack holds soil
+    float3 p = s.c + 0.98 * r.n * hit(s, s.c, r.n);
+    float3 rise = normalize(up - r.n * dot(up, r.n) + along * 0.8 * (u01(kind.y) - 0.5));
+    p += rise * hit(s, p, rise) + 0.02 * r.n;
+    p += bend(r.mid, p);
+    bool cushion = u01(kind.x) < 0.45;
+    float size = (0.6 + 0.8 * u01(kind.z)) * (1.0 - smoothstep(0.75 * PLANT_GONE, PLANT_GONE, dist));
+    float spread = (cushion ? 0.16 : 0.07) * size, turn = 6.2831853 * u01(a.x);
+    float3 side = cross(up, along), dir = cos(turn) * along + sin(turn) * side;
+    float ring = sqrt(u01(a.y));
+    float3 root = mid + p - 0.03 * up + dir * ring * spread * 0.5 + 0.3 * r.n * spread + along * (u01(a.z) - 0.5) * 3.0 * spread;
+    bool flower = cushion && blade % 5u == 0u;
+    float tall = (cushion ? 0.05 + 0.05 * u01(b.x) + (flower ? 0.05 : 0.0) : 0.12 + 0.24 * u01(b.x)) * size;
+    float lean = (cushion ? 0.9 : 0.35) * ring + 0.35 * u01(b.y);
+    uint row = corner / 2u;
+    float h = float(row) / 3.0, w = corner == 6u ? 0.0 : (corner & 1u) == 0u ? -1.0 : 1.0;
+    float wide = cushion ? (row == 1u ? 0.009 : row == 2u ? 0.007 : 0.003) : 0.0022 * (1.0 - 0.6 * h);
+    if (flower) wide = row == 2u ? 0.009 : 0.0015;
+    wide = max(wide * size, 0.45 * dist * F.cam_sub.w * (1.0 - 0.7 * h));
+    float3 at = root + tall * (h * up * (1.0 - 0.35 * lean * h) + dir * lean * h * h * 1.3);
+    float3 across = normalize(cross(dir, at) + 1e-5);
+    at += across * (w * wide);
+    PlantOut o;
+    o.pos = s.none || size <= 0.0 ? float4(0.0, 0.0, -1.0, 1.0) : mul(F.vp, float4(at, 1.0));
+    o.n = normalize(up + 0.8 * dir * ring + 0.3 * r.n);
+    float dry = cushion ? 0.12 * u01(b.z) : smoothstep(0.35, 0.8, u01(b.z) * 0.6 + 0.5 * u01(kind.y));
+    float3 c = lerp(cushion ? float3(0.055, 0.095, 0.035) : float3(0.075, 0.115, 0.040), float3(0.31, 0.25, 0.14), dry);
+    if (flower && row >= 2u) c = float3(0.46, 0.14, 0.30);
+    o.color = c * lerp(0.4, 1.0, h);
+    return o;
+}
+
+[shader("fragment")]
+CliffPixel fs_plant(PlantOut i)
+{
+    float3 n = normalize(i.n);
+    float3 light = F.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, F.sun.xyz), 0.0) + F.sky.w * F.sky.rgb * (0.6 + 0.4 * dot(n, F.up.xyz));
+    CliffPixel o;
+    o.color = float4(saturate(i.color * light), 1.0);
+    // alpha 1/3: neither ground nor stone, so geology.rock leaves it alone
+    o.normal = float4((n.x * F.axis[0].xyz + n.y * F.axis[1].xyz + n.z * F.axis[2].xyz) * 0.5 + 0.5, 1.0 / 3.0);
     return o;
 }

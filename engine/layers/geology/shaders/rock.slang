@@ -630,6 +630,11 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     // the normal only sets the footprint's grazing stretch: terrain's shading normal (ADR 0028)
     // where drawn, the depth normal (four more depth reads) elsewhere
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
+    if (tn.w > 0.2 && tn.w < 0.5) // a plant on a wall (terrain-micro cliff.slang, ADR 0127)
+    {
+        out_rock.Store(px, float4(0.0));
+        return;
+    }
     float3 n = tn.w > 0.5 ? tn.xyz * 2.0 - 1.0 : depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))) / max(length(n), 1e-6), 0.25);
 

@@ -319,7 +319,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         if (lw >= 1.0 && lw <= 11.0)
         {
             float4 g = gnoise3(i.q, uint(lw), qz_seed(QZ_SLOT_RELIEF));
-            float3 gt = g.yzw * exp2(lw) * 0.20 * gw;
+            float3 gt = g.yzw * exp2(lw) * (wall ? 0.12 : 0.20) * gw;
             tilt -= gt - n * dot(gt, n);
             grain += gw * g.x;
         }

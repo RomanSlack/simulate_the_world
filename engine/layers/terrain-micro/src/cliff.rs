@@ -33,8 +33,9 @@ pub const RISE_MAX: f64 = 2.6;
 /// (face, i, j) at [`TILE_LEVEL`].
 pub type CliffKey = (u8, u32, u32);
 
-/// Nominal spacing (m) per level and joint set, and widest opening (m): joints.rs `TABLE`.
-const SPACING: [[f64; 3]; 5] = [[64.0, 128.0, 32.0], [20.0, 40.0, 8.0], [6.0, 9.0, 2.5], [1.6, 2.4, 0.7], [0.42, 0.6, 0.2]];
+/// Nominal spacing (m) per level and joint set, and widest opening (m): joints.rs `TABLE`, but the
+/// last level is coarser: it only breaks up the shattered masses.
+const SPACING: [[f64; 3]; 5] = [[64.0, 128.0, 32.0], [20.0, 40.0, 8.0], [6.0, 9.0, 2.5], [1.6, 2.4, 0.7], [0.8, 1.1, 0.33]];
 const WIDTH: [[f64; 3]; 5] = [[1.2, 0.8, 0.4], [0.60, 0.40, 0.20], [0.22, 0.16, 0.08], [0.06, 0.05, 0.03], [0.014, 0.010, 0.008]];
 /// How far a block of each level may stand proud of, or behind, its neighbours (m).
 const JUMP: [f64; 5] = [0.0, 1.5, 1.2, 0.35, 0.16];
@@ -73,6 +74,9 @@ pub struct Rock {
     /// The weathered face the block ends at: unit normal and distance from the middle (m).
     pub cut: Vec3,
     pub cut_at: f32,
+    /// How far the joints of its mass stand off square: dip joints along the strike joints' normal
+    /// and along the beds' normal, strike joints along the dip joints' normal.
+    pub skew: Vec3,
     pub level: u8,
 }
 
@@ -105,7 +109,7 @@ fn vnoise3(p: DVec3, w: u32, salt: u32) -> DVec3 {
 
 /// The planes are not flat: how far a point at `p` (m, joint frame) is bent (cliff.slang `bend`).
 pub fn bend(p: DVec3) -> DVec3 {
-    vnoise3(p, 13, 0x71) * 1.7 + vnoise3(p, 11, 0x72) * 0.32
+    vnoise3(p, 13, 0x71) * 1.7 + vnoise3(p, 11, 0x72) * 0.60 + vnoise3(p, 9, 0x79) * 0.07
 }
 
 /// Opening of a joint as a share of the widest: joints.rs `opening` without the pinch.
@@ -313,7 +317,7 @@ impl Cliffs {
             let q = p.origin + fwd * DVec3::new(c(1, -1.0, N as f64 + 1.0), c(2, -1.0, N as f64 + 1.0), c(4, p.lo - 5.0, p.hi + 5.0));
             (lo, hi) = (lo.min(q), hi.max(q));
         }
-        (lo, hi) = (lo - 2.2, hi + 2.2); // the bend
+        (lo, hi) = (lo - 2.5, hi + 2.5); // the bend
         let mut out = Vec::new();
         self.roots(lo, hi, &mut |c| self.walk(&p, c, 1, lo, hi, &mut out));
         out.sort_by_key(|r| (r.mid.z, r.mid.y, r.mid.x, r.seed));
@@ -362,7 +366,7 @@ impl Cliffs {
             let q = mid + bend(mid);
             let mut here = p.at(q);
             // over a crest or beside a rib the ground is farther than its slope says
-            here.s += p.at(q - here.n * here.s).s.max(0.0);
+            here.s += 2.5 * p.at(q - here.n * here.s).s.max(0.0);
             let ext = half.dot(here.n.abs());
             // slack: the ground is not flat across a big block
             let slack = if l == 3 { 3.5 } else { 0.0 };
@@ -379,19 +383,20 @@ impl Cliffs {
             }
             // half of the calm blocks' share again stays in one piece (joints.rs: 40% are calm)
             let calm = (c.h[2] >> 24) < 128;
-            let whole = l == 3 && calm && half.max_element() < 3.2 && ext < 2.0 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
-            if l == 4 || whole {
+            let whole = l == 3 && calm && half.max_element() < 2.7 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
+            let shattered = l == 4 && c.face.2 >> 24 < 10;
+            if l == 5 || (l == 4 && !shattered) || whole {
                 let inside = here.at.x >= 0.0 && here.at.y >= 0.0 && here.at.x < N as f64 && here.at.y < N as f64;
                 let own = pcg3d([c.h[0], c.h[1], 0x79]).map(u01);
                 // most blocks end at the face they share, some a little behind it, and a few keep
                 // the corner between their joints
                 let (on, w, of) = c.face;
                 let mut at = (on - q).dot(w).min(rise - here.s + 0.7) - if own[0] < 0.30 { 0.45 * own[1] } else { 0.03 * own[1] };
-                if l == 4 && own[0] > 0.86 && here.s + 0.2 * ext < rise {
+                if l >= 4 && own[0] > 0.86 && here.s + 0.2 * ext < rise {
                     at = 1e3;
                 }
                 // what is left of it, along the face's normal
-                let reach = 0.8 * (half * w).dot(w) / w.abs().max_element();
+                let reach = 0.6 * (half * w).dot(w) / w.abs().max_element();
                 if inside && at > 0.06 - reach && here.s + ext > -0.1 {
                     let g: [f64; 3] = std::array::from_fn(|a| (c.gap[a][0] + c.gap[a][1]).min(0.5 * half[a]));
                     let off: [f64; 3] = std::array::from_fn(|a| 0.5 * (c.gap[a][0] - c.gap[a][1]).clamp(-0.5 * half[a], 0.5 * half[a]));
@@ -407,13 +412,10 @@ impl Cliffs {
                         rise: rise as f32,
                         cut: w.as_vec3(),
                         cut_at: at as f32,
+                        skew: Vec3::new(0.7, 0.5, 0.7) * (DVec3::from_array(pcg3d([of, 0, 0x7d]).map(u01)).as_vec3() - 0.5),
                         level: l as u8 - 1,
                     });
                 }
-                return;
-            }
-            // nothing of this block was here
-            if l == 4 {
                 return;
             }
         }
@@ -429,7 +431,9 @@ impl Cliffs {
         let cuts = |a: usize, rnd: u32, h: [u32; 3]| {
             let di = (c.hi[a] - c.lo[a]) as u64;
             let s = (SPACING[l][a] * 4096.0) as u64;
-            let m = if whole { 1 } else { ((di + (((rnd as u64 & 255) * (s >> 4)) >> 4)) / s).clamp(1, 4) };
+            // within a mass some joints of a set are missing, so blocks differ in length and thickness
+            let one = l == 3 && (c.h[2] >> (5 * a)) & 31 < 12;
+            let m = if whole || one { 1 } else { ((di + (((rnd as u64 & 255) * (s >> 4)) >> 4)) / s).clamp(1, 4) };
             let mut v = vec![(c.lo[a], c.gap[a][0])];
             for k in 1..m {
                 let w = h[k as usize - 1];
