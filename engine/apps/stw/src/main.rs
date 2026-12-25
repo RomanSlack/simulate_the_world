@@ -1460,6 +1460,7 @@ impl Run {
             "terrain_cpu_ms": {"p50": pct(&mut tc, 0.5), "p99": pct(&mut tc, 0.99), "max": pct(&mut tc, 1.0)},
             "gpu": self.gpu_name, "size": [self.engine.width, self.engine.height],
             "path": self.ctl.path.name, "step": self.ctl.step,
+            "terrain_pages": self.engine.terrain.store.root, // machines can hold different mountains
         })
     }
 
