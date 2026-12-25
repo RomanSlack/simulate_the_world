@@ -24,8 +24,9 @@ CFG=$LOCAL_DATA/runpod/ssh_config
 SSH="ssh -F $CFG -o ConnectTimeout=15"
 ROOT=$(git rev-parse --show-toplevel)/engine
 NAME=$(basename "$(dirname "$ROOT")")
-RDIR=/workspace/wt/$NAME
-EXCL=(--exclude=/target --exclude=.git --exclude=/.claude)
+# STW_REMOTE_WT moves the synced copy off the pod's small persistent volume (disposable).
+RDIR=${STW_REMOTE_WT:-/workspace/wt}/$NAME
+EXCL=(--exclude=/target --exclude=.git --exclude=/.claude --exclude=/gallery)
 
 $SSH stw-pod "mkdir -p $RDIR /workspace/stw"
 rsync -az --delete "${EXCL[@]}" -e "$SSH" "$ROOT/" "stw-pod:$RDIR/"

@@ -121,3 +121,11 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
 ### 2026-12-12, geology-0012, Olympus candidate
 
 Breaking both scales of quartzite steps removed the long stripes on shot 4700. Big Cottonwood repeat peak fell from 0.372 to 0.013 (geology/tools/bed_stripes.py), but crop display luma rose from 118 to 144. Unverified mean reflectance, shimmer, bed distribution and performance. See journal before adoption.
+### 2026-12-19, Olympus close weathering trial
+
+[Proposed ADR 0084](../../docs/decisions/0084-olympus-weathered-rock.md).
+With the new L26 pages the opt-in weathering, slope filter and chip tilt
+changed the horizontal to vertical gradient ratio at 1.5 m from 2.88 to
+1.60 at 01:40 UTC. This measures streak direction only. [Gallery 48](../../gallery/2026-12-19/index.md)
+still shows visible chip outlines. Six geology unit tests passed after
+the facet change. The extra 27-cell search needs a valid budget run.

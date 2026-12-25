@@ -701,7 +701,7 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
     let mut job = GenJob {
         anchor,
         page_base: [base(i0, pk.pi, sv), base(j0, pk.pj, sv), sv as i32, pslot as i32],
-        page_q: [(page.dir.offset as f64 - s.h_ref) as f32, page.dir.scale, page_finest_m(pk) as f32, 0.0],
+        page_q: [(page.dir.offset as f64 - s.h_ref) as f32, page.dir.scale, page_finest_m(pk) as f32, crate::height::slope_filter(pk.level)],
         lattice: [face as u32, i0 as u32, j0 as u32, v],
         info: [out_slot, pk.level as u32, 0, 0],
         misc: [(3.0 * s.cell_m).max(0.05) as f32, s.h_ref as f32, gn as f32, 0.0],

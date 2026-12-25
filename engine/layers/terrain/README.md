@@ -312,3 +312,79 @@ Selected alpine views use separate Sentinel green and SWIR data in colour
 gaps. See [methods and caveats](../../docs/research/world-flight.md).
 L40S 1080p wall p99 was 9.987 ms at Khumbu and 11.002 ms in the Alps.
 The reference gate remains open.
+### 2026-12-19, terrain-0047, opt-in Olympus joint study
+
+[Study, reproduction and metrics](../../docs/research/olympus-joints.md) ·
+[Landscape goal](../../docs/goals/landscape-continuity.md).
+The page tools add generated L24 and L25 to a separate v4-based directory.
+L25 changes 3.75 cm RMS against smooth subdivision. Worst area-weighted
+parent error across both levels is 1.002 mm. The rim fit reduced maximum
+data-term mismatch from 599 mm to 0.655 mm. Local CPU shadow changes at
+5° cover 1.061% of L25 samples. Test the procedural term across the rim
+and compare live motion before promotion. No default or maturity change.
+
+### 2026-12-19, terrain-0047, Earth-inspired regeneration
+
+[Live comparisons](../../gallery/2026-12-19/index.md) and
+[replay](../../docs/research/olympus-joints.md#regenerating-the-mountain).
+Regenerate steep terrain on the west face with tilted beds, fracture
+retreat and local thermal erosion. PageStore accepts an optional per-level
+overlay of complete existing pages in a private mapping. The experiment
+uses L17 to L23 overlays and two finer levels. No default or maturity change.
+
+| Study metric | Joint control | With rockfall |
+|---|---:|---:|
+| Max L25 rim error, mm | 0.535 | 0.886 |
+| L25 local shadow at 5° | 38.83% | 41.06% |
+
+Nine Python and 16 Rust terrain tests passed. L40S live captures confirm
+L25 selection. Gaps in motion and streaks on cliffs remain. Both generic
+quick timings were invalid. The reference budget and realism are open.
+
+### 2026-12-19, terrain-0047 close approach
+
+[Last metres](../../docs/research/olympus-joints.md#last-metres-l26-and-moving-gaps).
+The optional Olympus study now cuts interrupted joints at L26 and rebuilds
+coarser levels. On the v4n patch the L26 decoded parent error peaked at
+0.777 mm. Ten Python tests passed. No change to default selection.
+
+| L40S wall flight, 1,801 moving frames at 01:40 UTC | Off | Preload near splits at 90% |
+|---|---:|---:|
+| Frames with nearby fallback | 197 | 0 |
+| Mean generated clusters per frame | 55.54 | 58.12 |
+| Frames with evictions | 0 | 0 |
+
+The 00:55 UTC [close flight](../../gallery/2026-12-19/index.md) still had
+18 of 1,201 frames with stale nearby draws. A speculative refresh stalled
+during startup and was removed. Quick timing was invalid on the L40S.
+
+[Block placement](../../docs/research/olympus-joints.md#shelf-placement).
+At bdbc94bb the count of L26 samples over 40 cm above all four samples
+four cells away fell from 28 to zero. The L26 parent mismatch stayed
+at 0.777 mm. Eleven Python tests passed. Cold loading still failed on
+18 of 401 frames in the shelf flight, all within the first 0.52 s.
+
+### 2026-12-19, terrain-0047 Valley View
+
+[Millcreek comparison](../../docs/research/olympus-joints.md#return-to-millcreek).
+The separate valley generator tests L21 ribs and cuts, preserving the
+finer measured relief and rebuilding coarse offsets. On Olympus at
+strength 0.64, the ratio of direct-light contrast to original direct
+light was 1.205 at vv014 and 1.150 at vv001. The corresponding ratios
+in the photos versus archived captures were 1.206 and 1.150. Both
+views informed the fit. Adding the finer band exposed excessive contrast
+on the west face. Filtering the added relief at 0.90 reduced the two-band
+fit error from 0.0830 to 0.0514. No current render or timing claim. Fifteen
+Python tests passed. Defaults and maturity unchanged.
+
+### 2026-12-19, terrain-0047 live valley test
+
+[Live frames](../../gallery/2026-12-19/index.md) and
+[scorecard](../../docs/research/olympus-joints.md#live-valley-comparisons-on-the-rtx-4070-super).
+The opt-in `--front` squares include 66.85% of sampled high terrain in
+the owner's Millcreek view (29.98% before). At 1.30 with cuts, Olympus
+16 to 64 px contrast went from 0.2528 to 0.2898 against 0.2981 in
+the photo. West Jordan correlation dropped from 0.2356 to 0.1998.
+No default change. Sixteen Python tests passed. Five sampled patches
+across three overlays had at most 4.752 mm shared edge and 3.651 mm
+parent delta error. No budget claim.

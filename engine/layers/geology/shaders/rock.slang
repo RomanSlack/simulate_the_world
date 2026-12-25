@@ -93,6 +93,103 @@ OctaveSeed3 qz_seed(uint slot)
 
 #include "quartzite.slang"
 
+// A chipped edge between neighbouring cores in the rock volume. The gap in
+// squared distance divided by twice their separation is distance to the
+// bisector. Project its gradient into the actual cliff below.
+void rock_chips(QzIn i, float crust, float body, float3 warp, inout float tone, inout float3 grad)
+{
+    float weight = qz_w(0.125, i.fp);
+    if (weight == 0.0) return;
+    OctaveSeed3 seed = qz_seed(QZ_SLOT_WIGGLE);
+    // Carry the displacement into the integer cell before the search.
+    float3 shift = i.q.sub + 64.0 * warp;
+    uint3 c = asuint(i.q.p + int3(floor(shift))) + seed.off;
+    uint3 cell = c >> 6u;
+    float3 f = (float3(c & 63u) + frac(shift)) / 64.0;
+    float3 first = 0.0, second = 0.0;
+    float a = 10.0, b = 10.0;
+    float3 facet = 0.0;
+    for (int k = 0; k < 27; ++k)
+    {
+        int3 offset = int3(k % 3, k / 3 % 3, k / 9) - 1;
+        uint3 id = (cell + asuint(offset)) & 0x03ffffffu;
+        uint3 h = pcg3d(id ^ seed.s);
+        float3 d = f - float3(offset) - (0.15 + 0.7 * float3(h >> 8u) / 16777216.0);
+        float r = dot(d, d);
+        if (r < a)
+        {
+            b = a;
+            second = first;
+            a = r;
+            first = d;
+            facet = float3(h & 255u) / 127.5 - 1.0;
+        }
+        else if (r < b)
+        {
+            b = r;
+            second = d;
+        }
+    }
+    float inv = rsqrt(dot(second - first, second - first));
+    float edge = 0.5 * (b - a) * inv;
+    float fracture = smoothstep(-0.28, 0.36, body + crust + 0.6 * warp.x);
+    float bevel = 1.0 - smoothstep(0.0, 0.14, edge);
+    float resolved = qz_w(0.045, i.fp);
+    grad += (second - first) * inv * (0.78 * bevel * fracture * resolved);
+    // Keep a face almost planar between adjacent breaks. Fade the tilt
+    // with the edge so it cannot leave a line as the footprint grows.
+    grad += 0.28 * resolved * fracture * facet;
+    tone *= 1.0 + weight * (0.18 * facet.x + 0.66 * resolved * fracture * (0.335 - bevel));
+}
+
+// Experimental near quartzite for the regenerated surface. The mesh supplies
+// the large ledges. Here every field is volumetric, including on steep walls.
+QzOut weathered_quartzite(QzIn i)
+{
+    QzOut o;
+    o.n_macro = i.n_geo;
+    o.stair_comp = 1.0;
+    o.grad = 0.0;
+    o.sigma2 = 0.0;
+    // Symmetric patch coverage preserves the measured 50/50 end member.
+    float mineral_body = qz_octave(i.q, 8u, QZ_SLOT_LICHEN + 1u, i.fp).x;
+    float crust = qz_octave(i.q, 6u, QZ_SLOT_LICHEN, i.fp).x;
+    float cover = 0.27 + 0.46 * smoothstep(-0.28, 0.28, 0.5 * mineral_body + crust);
+    float3 mineral = lerp(QZ_BARE, QZ_LICHEN, cover);
+    // Narrow partings left by granular loss. Use the derivative of the same
+    // field for normal relief. The narrowest features fade before the grain.
+    float tone = 1.0;
+    float3 warp = float3(crust, -crust, 0.0) * 0.28;
+    // Two extra fine octaves from the same layer seed. No new buffer slots.
+    OctaveSeed3 root = qz_seed(QZ_SLOT_RELIEF);
+    for (uint w = 1u; w <= 8u; w++)
+    {
+        float cell = float(1u << w) / 256.0;
+        float weight = qz_w(cell, i.fp);
+        if (weight > 0.0)
+        {
+            OctaveSeed3 seed;
+            if (w < 3u) seed = noise3_octave_seed(uint4(root.s, root.off.x), w, QZ_S_RELIEF);
+            else seed = qz_seed(QZ_SLOT_RELIEF + w - 3u);
+            float4 r = gnoise3(i.q, w, seed);
+            // Fold bands at different orientations into the parting.
+            float3 dir = w % 3u == 0u ? float3(1, -1, 0) : (w % 3u == 1u ? float3(0, 1, 1) : float3(1, 0, -1));
+            warp += dir * r.x * weight * min(0.4, 1.3 * cell);
+            float2 shape = float2(r.x, 1.0);
+            float sharp = qz_w(0.3 * cell, i.fp);
+            shape = lerp(shape, noise3_transform(T_BILLOW, r.x), 0.55 * sharp);
+            float slope = weight * (w <= 3u ? 0.095 : 0.027);
+            o.grad += slope * cell * 256.0 * shape.y * r.yzw;
+            o.sigma2 += slope * slope;
+            tone += weight * (w >= 6u ? 0.11 : 0.31) * shape.x;
+        }
+    }
+    rock_chips(i, crust, mineral_body, warp, tone, o.grad);
+    float iron = clamp(mineral_body + crust * 0.5, -1.0, 1.0);
+    o.ratio = mineral * tone * (1.0 + float3(0.23, -0.02, -0.37) * iron);
+    return o;
+}
+
 // The quartzite material at camera-relative position p (normal n, footprint fp): writes
 // geology.rock_albedo and geology.rock_normal.
 void rock_material(uint2 px, float3 p, float3 n, float fp)
@@ -125,7 +222,22 @@ void rock_material(uint2 px, float3 p, float3 n, float fp)
     i.sky_l = F.sky_w.w;
     i.off = F.mat_on.y;
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
-    QzOut o = quartzite_eval(i);
+    float near_rock = F.mat_on.z != 0u ? 1.0 - smoothstep(0.10, 0.35, fp) : 0.0;
+    QzOut o;
+    if (near_rock < 1.0) o = quartzite_eval(i);
+    if (near_rock > 0.0)
+    {
+        QzOut close = weathered_quartzite(i);
+        if (near_rock >= 1.0) o = close;
+        else
+        {
+            o.n_macro = normalize(lerp(o.n_macro, close.n_macro, near_rock));
+            o.grad = lerp(o.grad, close.grad, near_rock);
+            o.sigma2 = lerp(o.sigma2, close.sigma2, near_rock);
+            o.stair_comp = lerp(o.stair_comp, close.stair_comp, near_rock);
+            o.ratio = lerp(o.ratio, close.ratio, near_rock);
+        }
+    }
     float3 nb = o.n_macro;                   // bed steps and joint blocks
     float3 g = o.grad - dot(o.grad, nb) * nb; // micro-relief gradient in that surface
     float3 nm = normalize(nb - g);

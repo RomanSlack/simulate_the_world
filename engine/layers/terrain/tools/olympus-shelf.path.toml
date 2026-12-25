@@ -1,0 +1,14 @@
+format = "stw.path/1"
+name = "olympus-shelf"
+planet = "wgs84"
+description = "A ledge near Olympus, looking down on the block field."
+[[segment]]
+kind = "fly"
+name = "shelf"
+key = [
+  { t = 0.0, position = [40.6586311257, -111.7728305522, 2682.6987], heading_deg = 42.0, pitch_deg = -78.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 2.0, position = [40.6586311257, -111.7728305522, 2677.6987], heading_deg = 42.0, pitch_deg = -78.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 4.0, position = [40.6586311257, -111.7728305522, 2674.6987], heading_deg = 42.0, pitch_deg = -78.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 6.0, position = [40.6586311257, -111.7728305522, 2677.6987], heading_deg = 42.0, pitch_deg = -78.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 8.0, position = [40.6586311257, -111.7728305522, 2682.6987], heading_deg = 42.0, pitch_deg = -78.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+]

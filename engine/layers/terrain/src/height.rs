@@ -30,6 +30,18 @@ pub const LAMBDA_CAP: f64 = 256.0;
 pub const GNOISE_RMS: f64 = 0.305;
 pub const SLOPE_REF: f64 = 0.7;
 
+// Optional study filter for the 2D octaves below the finest rock grid.
+// A horizontal displacement pattern stretches down a cliff. Hand the
+// steepest faces to the volumetric material as their area ratio grows.
+pub(crate) fn slope_filter(level: u8) -> f32 {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if level == 26 && *ENABLED.get_or_init(|| std::env::var("STW_TERRAIN_SLOPE_FILTER").is_ok_and(|v| v == "1")) {
+        4.0
+    } else {
+        0.0
+    }
+}
+
 /// procgen layer id of `terrain`, from procgen-core's layer id table (ADR 0015): 9.
 pub const LAYER_ID: u16 = stw_procgen_core::layer_id("terrain").unwrap();
 pub const GENERATOR_VERSION: u32 = 1;
@@ -155,7 +167,7 @@ impl Terrain {
         if (v as u32) > p {
             let cell_p = finest_m * cell_units;
             let slope = (dqx * dqx + dqy * dqy).sqrt() * scale / cell_p;
-            let f = (slope / SLOPE_REF).clamp(0.1, 1.0);
+            let f = (slope / SLOPE_REF).clamp(0.1, 1.0) / (1.0 + slope_filter(page.key.level) as f64 * slope * slope);
             let (iu, ju) = (i.min(u32::MAX as u64) as u32, j.min(u32::MAX as u64) as u32);
             for w in (33 - v as u32)..=(32 - p) {
                 let amp = octave_amp(w, finest_m, f);

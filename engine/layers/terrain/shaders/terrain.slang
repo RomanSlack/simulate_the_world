@@ -44,7 +44,7 @@ struct GenJob
 {
     AnchorGpu anchor; // face-local basis (m = identity), h_ref
     int4 page_base;   // (vertex 0 column, row in level-V units from the page sample origin, s = V - P, page slot)
-    float4 page_q;    // (offset - h_ref, scale, finest-unit length m, 0)
+    float4 page_q;    // (offset - h_ref, scale, finest-unit length m, slope filter)
     uint4 lattice;    // (face, I of vertex 0, J of vertex 0, V)
     uint4 info;       // (output slot, P, normal tile (terrain-0026; NO_TILE: none), shading levels baked 0..2)
     float4 misc;      // slot record: (skirt depth m, h_ref, geoid N at the anchor, 0)
@@ -361,7 +361,7 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
             float finest_m = job.page_q.z;
             float cell_p = finest_m * asfloat((127u + 32u - P) << 23u); // metres per data cell
             float slope = length(d.yz) * asfloat((127u + s) << 23u) / cell_p;
-            float f = clamp(slope / SLOPE_REF, 0.1, 1.0);
+            float f = clamp(slope / SLOPE_REF, 0.1, 1.0) / (1.0 + job.page_q.w * slope * slope);
             uint I = job.lattice.y + uint(a) * step;
             uint J = job.lattice.z + uint(b) * step;
             if (a > 0 && I < job.lattice.y) I = 0xffffffffu; // far face edge (2^32): one unit in

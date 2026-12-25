@@ -11,6 +11,8 @@ Visual log of the work, newest first. Every agent that produces something visual
 
 ## Days
 
+- [2026-12-19](2026-12-19/index.md) · Mount Olympus, measured and regenerated rock at low sun
+
 - [2026-12-15](2026-12-15/index.md) · Lake Blanche through the seasons, Alpine flight and Himalayan ridges
 - [2026-12-14](2026-12-14/index.md) Millcreek native grass, Wasatch snow and clouds
 - [2026-12-13](2026-12-13/index.md) Wasatch clouds, blowing snow and Lake Blanche
