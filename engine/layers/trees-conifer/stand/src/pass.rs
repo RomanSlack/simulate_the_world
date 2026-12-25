@@ -435,9 +435,13 @@ impl Stand {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
-        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-        reads.extend(rock_ends.map(|_| GEOLOGY_ROCK));
-        reads.extend(snow.then_some(SNOW_GROUND));
+        let mut reads = match (rock_ends.is_some(), snow) {
+            (false, false) => READS,
+            (true, false) => READS_ROCK,
+            (false, true) => READS_SNOW,
+            (true, true) => READS_ROCK_SNOW,
+        }
+        .to_vec();
         reads.extend(instances.then_some(TREES_SURFACE));
         let reads = &*reads.leak(); // once per engine
         let shared = Rc::new(Shared { pipeline, uniforms, forms, trees, front: std::cell::Cell::new(0), eco, rock: rock_ends, rock_stand_in, snow, reads, width, height });
@@ -607,6 +611,11 @@ struct StandPass {
     bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
+const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
+const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
+
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
         PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: self.shared.reads, writes: &[FOREST_SURFACE], max_dispatches: 1 }
@@ -629,9 +638,9 @@ impl Pass for StandPass {
                     tv(5, r.view(FOREST_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
+                    tv(14, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
-                    tv(14, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

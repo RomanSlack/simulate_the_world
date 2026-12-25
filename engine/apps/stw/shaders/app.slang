@@ -459,18 +459,19 @@ float4 resolve_fs(VsOut i) : SV_Target0
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
             // Past the sun map the mapped conifers' shadows come from the stand's trace, with
-            // their share of the sky (alpha -8).
+            // their share of the sky (alpha -8): sky x g, sun x r.
             float4 st = rp.trees.z > 0.5 ? stand_surface.Load(int3(px, 0)) : float4(0.0);
-            if (st.a < -6.0 && rp.scale.w > 0.5)
-                v *= st.r;
+            if (st.a < -6.0)
+            {
+                tr.rgb *= st.g;
+                v *= (rp.scale.w > 0.5 ? st.r : 1.0) / max(st.g, 1e-3);
+            }
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
             // broadleaf.slang, albedo 0.25): mean normal level, that part goes with the cloud.
             float3 up = normalize(p + rp.camera.xyz);
             float3 bounce = 0.125 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
             float cloud = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
             float3 ambient = 1.0 - (1.0 - cloud) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
-            if (st.a < -6.0)
-                ambient *= st.g;
             return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
         }
     }
