@@ -1431,6 +1431,9 @@ impl Engine {
         } else {
             add_slot(&mut graph, "clouds.march");
         }
+        if grass.is_some() {
+            crate::thin_blades::register(gpu, &mut graph, &module, &resolve_params, w, h);
+        }
         if let Some(l) = &lakes { l.register_environment(&mut graph); }
         let local_air = clouds.as_ref().map(|c| stw_weather::air::LocalAir::register(gpu, &mut graph, c.clone(), terrain.clone(), w, h));
         let taa = if d.taa {

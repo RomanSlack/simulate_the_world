@@ -19,3 +19,4 @@ mod runoff;
 pub mod snowfall;
 pub mod script;
 pub mod surface;
+mod thin_blades;
