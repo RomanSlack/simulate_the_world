@@ -409,13 +409,17 @@ const GLOW_KEY: f64 = 0.28;
 /// White-balance gains (green 1) for a horizontal light `g`. Cameras balance automatically only
 /// down to a limit on the blue side (Canon states 3000 to 7000 K for its ambience-priority AWB):
 /// past it the gains stay at those of 7000 K daylight (linear Rec.709 0.958, 1, 1.071), so the
-/// blue hour stays blue instead of being pulled to grey with yellow ground.
+/// blue hour stays blue instead of being pulled to grey with yellow ground. They also stay near
+/// the daylight line, where red x blue is 0.97 or more: a low red sun or moon under a blue sky is
+/// off it on the magenta side, and full correction turned the haze green.
 pub fn awb_gains(g: [f64; 3]) -> [f64; 3] {
     let full = [g[1] / g[0], 1.0, g[1] / g[2]];
     let t = ((g[2] / g[1] - 1.071) / 0.25).clamp(0.0, 1.0);
     let w = t * t * (3.0 - 2.0 * t);
     let limit = [1.0 / 0.958, 1.0, 1.0 / 1.071];
-    std::array::from_fn(|c| full[c] * (limit[c] / full[c]).powf(w))
+    let k: [f64; 3] = std::array::from_fn(|c| full[c] * (limit[c] / full[c]).powf(w));
+    let tint = (0.97 / (k[0] * k[2])).sqrt().max(1.0);
+    [k[0] * tint, 1.0, k[2] * tint]
 }
 
 pub struct Exposure {
@@ -474,6 +478,16 @@ pub struct Exposure {
     pub light: (f64, f64),
     /// Stops over the meter at any light (`--ev-comp`); `dusk_compensation` comes on top.
     pub ev_comp: f64,
+}
+
+/// Weight of the daylight exposure from height: 1 while the highest sun over the ground in view
+/// is up. From `distance_m` the horizon lies acos(R / (R + d)) round the globe, so a sunlit
+/// crescent stays in view long after the point below the camera went dark.
+pub fn visible_day(sin_el: f64, distance_m: f64) -> f64 {
+    let round = (6.371e6 / (6.371e6 + distance_m.max(0.0))).acos();
+    let highest = (sin_el.clamp(-1.0, 1.0).asin() + round).min(std::f64::consts::FRAC_PI_2);
+    let day = ((highest.sin() + 0.05) / 0.25).clamp(0.0, 1.0);
+    day * day * (3.0 - 2.0 * day)
 }
 
 impl Exposure {
@@ -540,7 +554,9 @@ impl Exposure {
             // At sunset and later the glow is 100 times brighter than the ground. Expose for it, as
             // a photographer does: its brightest tenth stays at white after `dusk_compensation`.
             if self.glow > 0.0 && let Some(hi) = metered_luminance(h, 0.90, 0.99) {
-                self.metered = self.metered.max(self.glow * GLOW_KEY * hi * self.program.compensation_ev.exp2());
+                // Blended in stops, so the exposure has no corner where the glow takes over.
+                let g = GLOW_KEY * hi * self.program.compensation_ev.exp2();
+                self.metered *= (g / self.metered).max(1.0).powf(self.glow);
             }
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
@@ -778,6 +794,8 @@ pub struct Engine {
     /// Preset parameters, and this frame's copy on the nadir sphere (atmosphere-0006:
     /// `bottom_radius_m` is the Gaussian radius under the camera, whole km).
     params: AtmosphereParams,
+    /// The aerosol amount follows the world date (`set_clean_sky`; `--aod` ends it).
+    seasonal_aerosol: bool,
     frame_params: AtmosphereParams,
     lut: SharedLutState,
     optics: CameraOptics,
@@ -981,12 +999,20 @@ impl Engine {
     pub fn set_aod550(&mut self, aod550: f32) {
         let scattering_band = self.params.scattering_band;
         self.params = AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod550) };
+        self.seasonal_aerosol = false;
     }
 
     /// The clean-summer Natural Present aerosol (AOD 0.050; ADR 0021 Proposed), the
-    /// Valley View profile's default.
-    pub fn set_clean_summer_sky(&mut self) {
+    /// Valley View profile's default, with the measured amount of the world date's month
+    /// (`stw_atmosphere::season`; 0.050 from mid-May to mid-July).
+    pub fn set_clean_sky(&mut self) {
         self.params = AtmosphereParams::natural_present_slc_clean_summer();
+        self.set_aod550(self.season_aod550());
+        self.seasonal_aerosol = true;
+    }
+
+    fn season_aod550(&self) -> f32 {
+        stw_atmosphere::season::clear_day_aod550(day_of_year(self.utc.0, self.utc.1, self.utc.2))
     }
 
     pub fn new(gpu: &GpuContext, d: &EngineDesc, terrain: Arc<Terrain>) -> Result<Self, String> {
@@ -1518,6 +1544,7 @@ impl Engine {
             sel: SelCounters::default(),
             sky,
             params,
+            seasonal_aerosol: false,
             frame_params: params,
             lut,
             optics,
@@ -1628,6 +1655,10 @@ impl Engine {
         self.utc = utc;
         self.world_t = crate::clock::to_seconds(utc);
         self.sun_cache = None;
+        if self.seasonal_aerosol {
+            self.set_aod550(self.season_aod550());
+            self.seasonal_aerosol = true;
+        }
         Ok(())
     }
 
@@ -1726,8 +1757,7 @@ impl Engine {
     /// The orbital exposure at `pos` (`ev`, default [`ORBIT_EV100`]), on the day side only.
     pub fn meter_orbit(&mut self, ev: Option<f64>, pos: DVec3, distance_m: f64) {
         let sin_el = self.celestial.sun_dir_from(pos).dot(pos.normalize());
-        let day = ((sin_el + 0.05) / 0.25).clamp(0.0, 1.0);
-        self.exposure.meter_orbit(ev.unwrap_or(ORBIT_EV100), distance_m, day * day * (3.0 - 2.0 * day));
+        self.exposure.meter_orbit(ev.unwrap_or(ORBIT_EV100), distance_m, visible_day(sin_el, distance_m));
     }
 
     /// Reject delayed meter samples from before a time jump.
@@ -1793,7 +1823,9 @@ impl Engine {
         // Below civil twilight the Moon can light the slopes while
         // residual sunlight still dominates the diffuse sky.
         let moon = self.celestial.moon_dir_from(cam.pos);
-        self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < -6. && h < 80_000.;
+        // From 3 deg below the horizon on: the crests see it first, and the sunset table brings its
+        // beam in from zero (at 0 deg it is already 3 to 14 times starlight).
+        self.moon_key = self.moonlight && moon.dot(up) > (-3f64).to_radians().sin() && el.to_degrees() < -6. && h < 80_000.;
         let weight = twilight_weight(el.to_degrees());
         let twilight = (self.moon_key && weight > 0.).then(|| {
             (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))
@@ -1916,7 +1948,11 @@ impl Engine {
             let path = (900. / sun.dot(up).max(0.15)).min(4000.);
             fade * (-0.000086 * f64::from(rain).powf(0.84) * path).exp()
         } else { fade };
-        let light = Lighting::new(e_ref, fade, e_sky);
+        // The shade is 8 bits a channel, and the low sun it is normalised by has almost no blue: blue
+        // sky light then took the range and left red 1 to 3 codes. Once the ground has lost the Sun,
+        // normalise by the sky; the colour by height below puts the crests' beam back.
+        let e_norm: [f64; 3] = std::array::from_fn(|c| if fade <= 0.0 { e_sky[c] } else if ground_beam <= 0.0 { e_ref[c].max(0.5 * e_sky[c]) } else { e_ref[c] });
+        let light = Lighting::new(e_norm, fade, e_sky);
         // What is left of it at the ground under the camera (weather included).
         let ground_fade = if beam.fade > 0.0 { fade * ground_beam / beam.fade } else { 0.0 };
         info.e_sun_g = e_ref[1] * ground_fade;
@@ -2175,7 +2211,7 @@ impl Engine {
             },
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             tree_far: [[0.0; 4]; 4],
-            sun_h: beam.colour,
+            sun_h: beam.colour.map(|k| std::array::from_fn(|c| if c < 3 { k[c] * (e_ref[c] / e_norm[c].max(1e-12)) as f32 } else { k[c] })),
         };
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
@@ -2528,6 +2564,7 @@ impl Engine {
                 velocity_mps: cs.velocity,
                 frame_dt_s: dt_s,
                 reset,
+                column: column.unwrap_or_default(),
                 sun_dir: key.dir,
             };
             // time-slider-0001: per-frame clipmap state (last plan) for the cloud hand-off audit
@@ -2563,7 +2600,7 @@ impl Engine {
             fov_y_deg: cam.fov_y.to_degrees(),
         };
         // The HDR meter sees the refracted disc through clouds, terrain and foliage.
-        self.optics.moon = (self.moon_key && std::env::var_os("STW_NO_DISC_GLARE").is_none())
+        self.optics.moon = (self.moon_key && moon.dot(up) > 0. && std::env::var_os("STW_NO_DISC_GLARE").is_none())
             .then_some((key.dir.to_array(), key.angular_radius));
         // Focus on the centre ray's intersection with the local ground
         // plane. Looking across the horizon takes the lens to infinity.
@@ -2871,6 +2908,15 @@ mod tests {
         d[hist_bin(300.0)] = 500;
         d[hist_bin(3_000.0)] = 500;
         assert_eq!(meter(&d, true), metered_luminance(&d, 0.05, 0.95));
+    }
+
+    #[test]
+    fn white_balance_leaves_noon_alone_and_adds_no_green() {
+        let noon = awb_gains([1.0 / 0.891, 1.0, 1.0 / 1.0935]);
+        assert!((noon[0] - 0.891).abs() < 1e-9 && (noon[2] - 1.0935).abs() < 1e-9, "{noon:?}");
+        // A rising orange moon in blue twilight.
+        let k = awb_gains([1.0 / 0.9, 1.0, 1.0 / 0.9]);
+        assert!((k[0] * k[2] - 0.97).abs() < 1e-9 && (k[0] / k[2] - 1.0).abs() < 0.2, "{k:?}");
     }
 
     #[test]

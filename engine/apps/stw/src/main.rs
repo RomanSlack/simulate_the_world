@@ -22,7 +22,7 @@
 //!     a photographer's grade for shots to post, never scored)
 //! `--photo-camera` (ADR 0116; default if `VIEWING_CAMERA`) is the signature, `--response camera`,
 //! `--meter light` and `--ev-comp 0.33`; `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
-//! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to AOD 0.050 and no
+//! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to the clean AOD of the month (0.050 in June) and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
 //! `--no-forest` turns them off). `--exif` alone also turns auto white balance on.
@@ -749,9 +749,9 @@ impl Run {
         let flag = |f: &str| std::env::args().any(|a| a == f);
         let clean = flag("--clean-camera") || !(VIEWING_CAMERA || flag("--photo-camera"));
         if args.stand.is_some() {
-            // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
+            // Valley View profile (atmosphere-0013): the month's clean aerosol, measured camera
             // response, lens shading corrected like a phone JPEG. Flags below override.
-            engine.set_clean_summer_sky();
+            engine.set_clean_sky();
             engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
             engine.exposure.vignetting = false;
             engine.exposure.awb = true;
@@ -2162,6 +2162,18 @@ fn headless(args: Args) -> Result<(), String> {
             // without this the next still keeps the last one's exposure (0.24 s of adaptation in
             // 24 frames), cloud drift and TAA history, so images depend on the list's order
             run.engine.restart_scene();
+            // STW_RUN_UP=N (lighting-gi-0016): fly the N path frames before the shot first, to
+            // see what a moving camera has not finished yet.
+            let run_up: u64 = std::env::var("STW_RUN_UP").map_or(0, |v| v.parse().expect("STW_RUN_UP frames"));
+            run.ctl.path_frame = f.saturating_sub(run_up * run.args.step.max(1));
+            run.ctl.paused = false;
+            while run.ctl.path_frame < f {
+                let view = target.create_view(&Default::default());
+                if !run.frame(&gpu, (view, w, h)) {
+                    return Err(format!("shot {f}: the run-up ended early"));
+                }
+            }
+            run.ctl.path_frame = f;
             run.ctl.paused = true;
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
@@ -2189,7 +2201,7 @@ fn headless(args: Args) -> Result<(), String> {
                 // STW_DUMP_EVERY=N (lighting-gi-0016): light.sun_vis of every Nth warm frame
                 // (raw R16Float), to measure how fast shadows fill in.
                 if let Some(n) = dump_every
-                    && (wi + 1) % n == 0
+                    && (wi == 0 || (wi + 1) % n == 0)
                 {
                     let raw = dump_texture(&gpu, run.engine.graph.resources().texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
                     std::fs::write(run.args.shots_dir.join(format!("shot-{f:05}.sunvis.w{:04}.f16", wi + 1)), raw).unwrap();
@@ -2429,6 +2441,17 @@ mod tests {
         assert!((0..2400).all(|i| lapse.instant(i) < lapse.instant(i + 1)));
         assert_eq!(lapse.instant(2400), 58500.0);
         assert_eq!(lapse.instant(5400), 58500.0);
+    }
+
+    #[test]
+    fn a_crescent_from_orbit_keeps_the_daylight_exposure() {
+        let day = |el: f64, d| super::engine::visible_day(el.to_radians().sin(), d);
+        // 10,000 km up the horizon is 67 deg away: half the globe in view is still sunlit.
+        assert_eq!(day(-40.0, 1e7), 1.0);
+        assert_eq!(day(-80.0, 1e7), 0.0); // nothing sunlit in view
+        assert_eq!(day(30.0, 1e7), 1.0);
+        // Low down only the sun overhead counts.
+        assert_eq!(day(-10.0, 1e3), 0.0);
     }
 
     #[test]

@@ -12,12 +12,12 @@ The sun set for the whole frame at the camera's nadir, so grass stayed orange af
 ## Decision
 
 1. **The sun sets by height.** `stw_atmosphere::sunset_by_height` gives the sun at 16 heights: refraction, the horizon dip and the visible share of the disc. `light.sun_vis` carries the share, the resolve the colour. From 0.5 deg up it equals the daytime table.
-2. **The key body is the one that lights the frame.** Shadow maps follow the Sun until the Moon takes over at -6 deg.
+2. **The key body is the one that lights the frame.** Shadow maps follow the Sun until the Moon takes over at sun -6 deg. The Moon counts from 3 deg below its own horizon, so the sunset table brings its beam in from zero.
 3. **Finished shades are relit per channel.** Grass and leaves hand over a colour and the sun's share of it. The resolve now splits that share by channel, so blades in shadow lose the beam's orange and not only its brightness.
 4. **The twilight sky is computed, not fitted.** The scattering table samples 16 x 16 directions crowded at the horizon (swarm `scout-skylight`); 8 x 8 uniform ones missed the bright band there and left deep twilight up to 4 times too dark. The table is stored 8192 times larger, because at sun -11 deg its values were 2 to 4 steps of a half float and the sky turned violet.
 5. **Sky rays are split where they leave Earth's shadow**, with four times the steps towards the Sun, in twilight only. A step across that edge drew a hard arc over the sunset.
 6. **One exposure program from day to starlight.** The shutter may stay open 15 s, dark pixels are dropped from the meter only where black space can be in view, and the target grey eases down by 1.5 EV between 100 and 0.1 cd/m^2. Once the Sun has set the exposure also keeps the brightest tenth of the frame at white or below, so the afterglow keeps its colour.
-7. **Automatic white balance stops at 7000 K on the blue side**, as cameras do, so the blue hour stays blue.
+7. **Automatic white balance stops at 7000 K on the blue side**, as cameras do, so the blue hour stays blue. It also stays near the daylight line (red gain times blue gain 0.97 or more), because a red sun or moon low in a blue sky otherwise turned the haze green.
 8. **Sensor noise is that of a 24 megapixel photo shown at the frame's size.**
 
 ## Alternatives considered
