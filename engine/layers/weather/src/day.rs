@@ -41,6 +41,27 @@ pub fn local_hour(unix_s: f64, lon_deg: f64) -> (f64, i64) {
     (t.rem_euclid(86_400.) / 3600., t.div_euclid(86_400.) as i64)
 }
 
+/// Clock of a prescribed storm's clouds, seconds. Same instant, same sky, and
+/// no jump at midnight: it wraps once in 32 days.
+pub fn storm_clock(unix_s: f64, lon_deg: f64) -> f64 {
+    let (hour, day) = local_hour(unix_s, lon_deg);
+    (day.rem_euclid(32) as f64 * 24. + hour - 12.) * 3600.
+}
+
+/// Share of a storm's fall that is snow at an altitude. Monthly means of Salt
+/// Lake City (about -2 C in January, 26 C in July, 1,290 m), 6.5 C per km, and
+/// 6 C of storm cooling. An estimate for mid latitudes, not a forecast.
+pub fn snow_share(unix_s: f64, lat_deg: f64, altitude_m: f64) -> f32 {
+    let t = 12. - 14. * (2. * winter(unix_s, lat_deg) - 1.) - 6.5e-3 * (altitude_m - 1290.) - 6.;
+    (1. - smooth(-0.5, 2., t)) as f32
+}
+
+/// Season, 1 in midwinter.
+fn winter(unix_s: f64, lat_deg: f64) -> f64 {
+    let year = (unix_s / 31_556_952.).rem_euclid(1.);
+    0.5 + 0.5 * ((year - 0.02) * std::f64::consts::TAU).cos() * lat_deg.signum()
+}
+
 /// Drying exposed ground after rain, hours to fall by 1/e.
 const DRY_H: f64 = 1.6;
 
@@ -63,9 +84,8 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
         return now;
     }
     let (hour, day) = local_hour(unix_s, lon_deg);
-    // Season, 1 in midwinter. Long nights cool the valley further.
-    let year = (unix_s / 31_556_952.).rem_euclid(1.);
-    let winter = 0.5 + 0.5 * ((year - 0.02) * std::f64::consts::TAU).cos() * lat_deg.signum();
+    // Long nights cool the valley further.
+    let winter = winter(unix_s, lat_deg);
     // Radiation fog deepens until sunrise and burns off as the sun climbs.
     let night = smooth(1., 5.5, hour) * (1. - smooth(10., 12., hour));
     let burn = 1. - smooth(6., 26., sun_elevation_deg);
@@ -132,6 +152,15 @@ mod tests {
             last = q;
         }
         assert!((s(16.999).wet - s(17.).wet).abs() < 0.01);
+    }
+
+    #[test]
+    fn storm_clouds_cross_midnight_and_december_snows() {
+        let q = |h| storm_clock(clock(h), LON);
+        assert!((q(24.001) - q(23.999) - 7.2).abs() < 0.01);
+        let december = DAY + 170. * 86_400.;
+        assert_eq!(snow_share(december, 40.7, 1300.), 1.);
+        assert_eq!(snow_share(DAY, 40.7, 1300.), 0.);
     }
 
     #[test]

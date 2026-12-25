@@ -28,6 +28,10 @@ const NOISE_N: usize = 64;
 const PERIOD_M: [f64; 3] = [9600., 2700., 760.];
 /// Drift of each noise period, east and north, m/s. Constant, so the pattern is
 /// a function of the world clock alone.
+/// It runs along fixed Earth axes (east and north at the Wasatch front): axes
+/// that turned with the anchor would, times 1e9 s, give every anchor its own
+/// pattern. Far from there the drift is not quite level, which only makes the
+/// pattern change shape slowly.
 const DRIFT_MS: [[f64; 2]; 3] = [[1.1, 0.5], [1.5, 0.6], [1.9, 0.9]];
 
 #[repr(C)]
@@ -142,8 +146,15 @@ fn local_axes(lat: f64, lon: f64) -> (DVec3, DVec3, DVec3) {
     (east, up.cross(east), up)
 }
 
-// Square erosion then a square mean, both separable, `r` texels each way.
-fn floor_of(h: &[f32], r: usize) -> Vec<f32> {
+// Where in noise period `k` a point of the Earth lies at an instant.
+fn phase(p: DVec3, k: usize, world_s: f64) -> DVec3 {
+    let (east, north, _) = local_axes(40.65, -111.75);
+    let carried = (east * DRIFT_MS[k][0] + north * DRIFT_MS[k][1]) * world_s;
+    ((p - carried) / PERIOD_M[k]).map(|x| x.rem_euclid(1.))
+}
+
+// Square erosions (false) and means (true), separable, `r` texels each way.
+fn filtered(h: &[f32], r: usize, steps: &[bool]) -> Vec<f32> {
     let pass = |src: &[f32], stride: usize, step: usize, mean: bool| -> Vec<f32> {
         let mut out = vec![0f32; N * N];
         for line in 0..N {
@@ -156,7 +167,7 @@ fn floor_of(h: &[f32], r: usize) -> Vec<f32> {
         out
     };
     let mut v = h.to_vec();
-    for mean in [false, true] {
+    for &mean in steps {
         v = pass(&v, 1, N, mean);
         v = pass(&v, N, 1, mean);
     }
@@ -175,11 +186,13 @@ fn survey(terrain: &Terrain, lat: f64, lon: f64) -> Ground {
             h[j * N + i] = terrain.height_at(a.to_degrees(), b.to_degrees(), 15).0 as f32;
         }
     }
-    let basin = floor_of(&h, 15);
-    let hollow = floor_of(&h, 4);
+    let basin = filtered(&h, 15, &[false, true]);
+    let hollow = filtered(&h, 4, &[false, true]);
+    // Mean height above the basin floor: large among mountains, small on plains.
+    let around = filtered(&h, 8, &[true]);
     // Lowest ground near the anchor sets the inversion lid.
     let lowest = basin.iter().skip(N / 4 * N).take(N / 2 * N).copied().fold(f32::MAX, f32::min);
-    let texels = (0..N * N).map(|k| [h[k], basin[k], hollow[k], 0.]).collect();
+    let texels = (0..N * N).map(|k| [h[k], basin[k], hollow[k], around[k] - basin[k]]).collect();
     let mean = h.iter().sum::<f32>() / h.len() as f32;
     let relief = ((mean - lowest - 60.) / 240.).clamp(0., 1.);
     eprintln!("stw: weather ground {lat} {lon} surveyed in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
@@ -390,7 +403,13 @@ impl LocalAir {
             std::thread::spawn(move || tx.send(survey(&terrain, want.0, want.1)));
             self.pending = Some((want, rx));
         }
-        let ready = self.pending.as_ref().and_then(|(_, rx)| if self.ground.is_none() { rx.recv().ok() } else { rx.try_recv().ok() });
+        let ready = match self.pending.as_ref().map(|(_, rx)| if self.ground.is_none() { rx.recv().map_err(|_| mpsc::TryRecvError::Disconnected) } else { rx.try_recv() }) {
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.pending = None;
+                None
+            }
+            r => r.and_then(Result::ok),
+        };
         if let Some(g) = ready {
             self.pending = None;
             let half: Vec<[u16; 4]> = g.texels.iter().map(|t| t.map(stw_clouds::field::f16_bits)).collect();
@@ -405,11 +424,7 @@ impl LocalAir {
         let (e, m) = (rel.dot(east), rel.dot(north));
         // The tangent plane drops away from the ellipsoid by d^2 / 2R.
         let altitude = rel.dot(up) + (e * e + m * m) / (2. * 6_371_000.);
-        let mut phase = [[0f32; 4]; 3];
-        for ((out, p), d) in phase.iter_mut().zip(PERIOD_M).zip(DRIFT_MS) {
-            let carried = (east * d[0] + north * d[1]) * f.world_s;
-            *out = v(((origin - carried) / p).map(|x| x.rem_euclid(1.)), p);
-        }
+        let phase = std::array::from_fn(|k| v(phase(origin, k, f.world_s), PERIOD_M[k]));
         let pool = n.fog * g.relief;
         let u = AirGpu {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
@@ -558,6 +573,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn neighbouring_anchors_see_one_pattern() {
+        let t = 1.3e9;
+        let at = |lon: f64| geodetic_to_ecef(40.625f64.to_radians(), lon.to_radians(), 1400.);
+        let (a, b) = (at(-111.875), at(-111.75));
+        for k in 0..3 {
+            // The step between anchors must equal their true offset, modulo the period.
+            let miss = phase(b, k, t) - phase(a, k, t) - (b - a) / PERIOD_M[k];
+            let miss = miss.map(|x| x - x.round()) * PERIOD_M[k];
+            assert!(miss.length() < 1., "{k}: {miss}");
+        }
+    }
+
+    #[test]
     fn noise_is_centred_and_tiles() {
         let v = noise_volume();
         let mean = v.iter().map(|x| f64::from(x[0])).sum::<f64>() / v.len() as f64;
@@ -572,7 +600,7 @@ mod tests {
     fn floors_stay_below_the_ground_they_describe() {
         // A V-shaped valley: the floor follows its bottom.
         let h: Vec<f32> = (0..N * N).map(|k| (k % N).abs_diff(N / 2) as f32 * 40.).collect();
-        let f = floor_of(&h, 4);
+        let f = filtered(&h, 4, &[false, true]);
         assert!(f[N / 2 * N + N / 2] < 60.);
         assert!(f[N / 2 * N + N / 2 + 40] < h[N / 2 * N + N / 2 + 40]);
     }

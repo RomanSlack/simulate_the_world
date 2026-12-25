@@ -1510,7 +1510,7 @@ impl Engine {
         let region = if front { stw_clouds::snapshot::front_weight(up) as f32 } else { 1. };
         // A prescribed storm has the same sky at every visit to an instant.
         let cloud_time = if local.deck.is_some() {
-            (stw_weather::day::local_hour(self.world_t, lon.to_degrees()).0 - 12.) * 3600.
+            stw_weather::day::storm_clock(self.world_t, lon.to_degrees())
         } else {
             self.cloud_time_s + dt_s * self.clock_rate.max(1.)
         };
@@ -1521,7 +1521,9 @@ impl Engine {
         let shower = self.cloud_columns.as_ref().zip(self.clouds.as_ref()).filter(|_| local.deck.is_some() && local.rain > 0.).map_or(0., |(s, c)| {
             stw_weather::air::rain_mm_h(cam.pos, cloud_time, &local, s, &c.lock().unwrap().params, &cloud_noise())
         });
-        let (rain, snow) = ((rain * region * rain_edge).max(shower), snow * region);
+        // Snow falls at a third of the water rate of the same cloud's rain.
+        let frozen = stw_weather::day::snow_share(self.world_t, lat.to_degrees(), h);
+        let (rain, snow) = ((rain * region * rain_edge).max(shower * (1. - frozen)), (snow * region).max(shower * frozen / 3.));
         if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
             if timed_deck || adjusting {
                 let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
@@ -1737,7 +1739,7 @@ impl Engine {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
-            shower: [(self.weather.wet_ground(dt_s, rain) * region * rain_edge).max(local.wet), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
+            shower: [(self.weather.wet_ground(dt_s, rain) * region * rain_edge).max(local.wet * (1. - frozen)), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,

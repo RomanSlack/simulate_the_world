@@ -5,7 +5,7 @@
 #include "atmosphere_frame.slang"
 
 [[vk::binding(0, 0)]] ConstantBuffer<AirFrame> af;
-[[vk::binding(1, 0)]] Texture2D<float4> ground;   // height, 6 km basin floor, 1.4 km hollow floor
+[[vk::binding(1, 0)]] Texture2D<float4> ground;   // height, 6 km basin floor, 1.4 km hollow floor, mean rise above the basin floor
 [[vk::binding(2, 0)]] SamplerState lin;
 [[vk::binding(3, 0)]] Texture2D<float4> sky_map;  // cloud tau, base, rain, terrain shade line
 [[vk::binding(4, 0)]] Texture3D<float2> air_noise;
@@ -84,7 +84,7 @@ float still_air(float3 l, float4 g)
         float2 broad = field(0u, l, 1.0);
         float2 body = field(1u, l, 2.4);
         float2 wisp = field(2u, l, 1.3);
-        float hollow = smoothstep(25.0, 200.0, g.x - g.y + 60.0);
+        float hollow = smoothstep(120.0, 340.0, g.w);
         float lid = g.z + 170.0 + 190.0 * broad.y + 60.0 * wisp.x;
         float level = smoothstep(-15.0, 85.0, lid - l.z);
         float scrap = 0.55 * smoothstep(0.0, 260.0, 620.0 - (l.z - g.z)) * exp(-max(above, 0.0) / 55.0);
