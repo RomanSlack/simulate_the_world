@@ -1974,6 +1974,12 @@ fn headless(args: Args) {
                     let rid = stw_render_core::ResourceId::Shared(id);
                     std::fs::write(stem.with_extension(ext), dump_texture(&gpu, res.texture(rid), px, wgpu::TextureAspect::All)).unwrap();
                 }
+                // STW_DUMP_EXTRA=name:bytes,...: any other shared graph texture
+                for e in std::env::var("STW_DUMP_EXTRA").iter().flat_map(|v| v.split(',')) {
+                    let (id, px) = e.split_once(':').expect("STW_DUMP_EXTRA name:bytes");
+                    let rid = stw_render_core::ResourceId::Shared(String::leak(id.to_string()));
+                    std::fs::write(stem.with_extension(id), dump_texture(&gpu, res.texture(rid), px.parse().unwrap(), wgpu::TextureAspect::All)).unwrap();
+                }
                 let (cam, vp, sun) = run.engine.last_view;
                 let j = serde_json::json!({"w": w, "h": h, "camera_ecef": cam.to_array(), "view_proj_rte_cols": vp.to_cols_array(), "sun_dir": sun.to_array(), "frames_averaged": dump_k});
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
