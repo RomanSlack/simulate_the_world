@@ -31,7 +31,9 @@ result into `light.sun_vis`, which every receiver already reads.
   the limb-darkened disc above it. Crowns absorb by the length of path in them. Crowns are read
   from the window whose cells are as wide as the sun's blur at that distance.
 - **Who owns which shadow**: closer than two cells the near march and the contact march of
-  `lighting.sun`; ground takes the lower of the two answers, so nothing darkens twice. Inside
+  `lighting.sun`; ground takes the lower of the two answers, so nothing darkens twice. Where the
+  field reaches, it replaces the horizon pages (above about 6 degrees of sun; below, a range past
+  its 32 km can still hide the sun and the pages stay in). Inside
   the trees' sun map the map owns the crowns' shadows and the field fades in over the map's last
   sixth. A receiver inside a crown leaves that crown to the trees' own shading.
 - **`light.far_crowns`** (new, `R8Unorm`): the crowns' part of `light.sun_vis`. The resolve takes
@@ -39,7 +41,11 @@ result into `light.sun_vis`, which every receiver already reads.
   shadow, one or two pixels high on flat ground.
 - The broadleaf rings (`far_shadow.rs`) are no longer read by the resolve.
 
-Windows move by an eighth of their width, built on a thread and shown a fixed number of frames
+The field fades out between 3 and 4 km over the ground and between 0.9 and 0.3 degrees of sun.
+Nothing is built above that height.
+
+Windows move by an eighth of their width and keep the ground they had, built on a thread. A
+live flight shows one when it is ready, a replay a fixed number of frames
 later (hard rule 3).
 
 ## Alternatives considered

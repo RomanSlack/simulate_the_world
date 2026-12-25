@@ -13,7 +13,8 @@
 //! are about as wide as that blur, so a tree's shadow softens as it lengthens.
 //!
 //! Windows move in steps of an eighth of their width, on a thread, and a moved window is shown a
-//! fixed number of frames later: what is drawn depends on the flight, never on the machine.
+//! fixed number of frames later in a replay (what is drawn depends on the flight, never on the
+//! machine) and when it is ready in a live flight. A window that lags is still true where it lies.
 
 use std::sync::{Arc, mpsc};
 
@@ -340,7 +341,7 @@ pub(crate) struct LongUniform {
     pub e: [f32; 4],
     pub n: [f32; 4],
     pub u: [f32; 4],
-    /// Unit sun in the frame; w: 1 where the field is on.
+    /// Unit sun in the frame; w: the field's strength (0: off).
     pub sun: [f32; 4],
     /// Per window: corner of cell (0, 0) (m, frame), cell (m), cells a side.
     pub window: [[f32; 4]; 4],
@@ -447,7 +448,7 @@ impl LongShadows {
         }
     }
 
-    /// Moves the windows after the camera, one at a time on a thread; only the first field is
+    /// Moves the windows after the camera, one at a time on a thread; only a field at start-up is
     /// built in the frame. `height`: the camera over the ground (m); `leaf`: share of the summer
     /// foliage left.
     pub fn update(&mut self, gpu: &GpuContext, camera: DVec3, height: f64, leaf: f32) {
@@ -483,7 +484,7 @@ impl LongShadows {
         }
         let (ground, crowns, id) = (self.ground.clone(), self.crowns.clone(), self.crowns_id);
         let old = if same.is_some() { self.windows.clone() } else { Default::default() };
-        if self.frame.is_none() {
+        if self.frame.is_none() && (self.deterministic || self.ticks < APPLY_AFTER) {
             let b = build(frame, &ground, &crowns, id, &want, &old);
             self.show(gpu, b);
             return;
