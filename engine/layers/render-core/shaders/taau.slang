@@ -37,7 +37,7 @@ struct TaaParams
     float4x4 vp_prev;     // last frame's unjittered view-projection
     float4 delta;         // xyz: camera position this frame minus last frame (m), w: weight at speed
     float4 params;        // x: blend weight of the current frame, y: 1 resets the history, zw: size
-    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight
+    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight, w: exposure now / last frame
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<TaaParams> tp;
@@ -145,6 +145,7 @@ float4 taa_fs(VsOut i) : SV_Target0
 
     // 3. clip and blend
     float4 hist = history_catmull_rom(uv, size);
+    hist.rgb *= tp.tune.w; // the history holds radiance x last frame's pre_exposure
     float3 mean = m1 / 9.0;
     float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, float3(0.0, 0.0, 0.0)));
     float3 hy = rgb_to_ycocg(hist.rgb / (1.0 + dot(hist.rgb, float3(0.2126, 0.7152, 0.0722))));
