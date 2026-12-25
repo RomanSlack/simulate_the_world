@@ -27,7 +27,9 @@ one() {
 pose() { python3 -c "
 import json;v=json.load(open('bench/mountains/views.json'))['$1'];p=v['pose'];W,H=v['size']
 print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg'],W,H,v['utc'])+(' --aod %s'%v['aod550'] if 'aod550' in v else ''))"; }
-# VIEWS=FILE: every still of the list from one start (STW_VIEWS, apps/stw), all at vv009's sun
+# VIEWS=FILE: every still of the list from one start (STW_VIEWS, apps/stw), all at vv009's sun.
+# Keep a list within 700 m of its first view: the conifer tree map stays at the first standpoint
+# after a longer jump, without an error (seen 2026-12-24).
 if [ -n "${VIEWS:-}" ]; then
   export STW_VIEWS=$(realpath "$VIEWS") STW_KNOBS=$OUT/knobs.txt
   tools/gpu-lock --shared timeout 280 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT" --warm "${WARM:-60}" --size 1600x900 \

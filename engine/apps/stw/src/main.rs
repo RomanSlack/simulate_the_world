@@ -2012,7 +2012,8 @@ fn headless(args: Args) -> Result<(), String> {
         // STW_VIEWS=FILE: many stills from one start (loading costs far more than a view). One
         // line per still: NAME LAT,LON,HEADING,PITCH EYE_M FOV_DEG [KNOB=VALUE ...]. It is written
         // to NAME.ppm at --size and --utc; the knobs go to the file STW_KNOBS names, for layers
-        // that read it while a constant is being tuned.
+        // that read it while a constant is being tuned. Keep a list within 700 m of its
+        // first view: the conifer tree map does not follow a longer jump in time.
         let views: Vec<Vec<String>> = std::env::var("STW_VIEWS").map_or(Vec::new(), |p| {
             let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("STW_VIEWS {p}: {e}"));
             text.lines().map(|l| l.split_whitespace().map(String::from).collect()).filter(|v: &Vec<String>| v.len() >= 4).collect()
