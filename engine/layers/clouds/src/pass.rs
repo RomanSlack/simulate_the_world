@@ -277,6 +277,13 @@ fn jitter_phase(index: f64) -> f32 {
     (index * 0.618_033_988_749_894_9).fract() as f32
 }
 
+/// Whether the baked clipmap keeps up with the wind. Its rows are up to `refresh_frames` x 2^L
+/// frames old, a fraction of a voxel in real time. When the clock runs fast (time lapse) they
+/// trail by many voxels, each row by another amount, so every sample is taken directly.
+fn clip_follows(cloud_step_s: f64, frame_dt_s: f64) -> bool {
+    cloud_step_s.abs() <= (4.0 * frame_dt_s).max(0.1)
+}
+
 fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -286,6 +293,7 @@ struct Prev {
     camera_ecef: DVec3,
     view_proj: DMat4,
     pre_exposure: f64,
+    seconds: f64,
 }
 
 /// Per-frame state shared by the three passes.
@@ -301,6 +309,8 @@ pub struct CloudState {
     pub clipmap: Option<Clipmap>,
     /// This frame's uniform (written by `clouds.bake`, the first pass of the frame).
     gpu_frame: Option<CloudFrameGpu>,
+    /// `clip_follows` of this frame.
+    clip_follows: bool,
     /// Frames since the last history reset (jitter index, history ping-pong).
     pub frames: u64,
     /// D_near of the last frame (m).
@@ -402,6 +412,7 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         prev: None,
         clipmap: None,
         gpu_frame: None,
+        clip_follows: true,
         frames: 0,
         d_near_m: 0.0,
         region_m: [None; 2],
@@ -507,7 +518,8 @@ impl CloudState {
             thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, st.base_vprob, st.diff_k],
             orbit: [st.ica_fp_m, if st.slab_near { 1.0 } else { 0.0 }, 0.0, 0.0],
         };
-        self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
+        self.clip_follows = self.prev.as_ref().is_none_or(|p| clip_follows(f.seconds_since_snapshot - p.seconds, f.frame_dt_s));
+        self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure, seconds: f.seconds_since_snapshot });
         self.frames += 1;
         g
     }
@@ -580,7 +592,8 @@ impl Pass for BakePass {
         }
         st.gpu_frame = Some(g);
         let (_, _, h) = WGS84.ecef_to_geodetic(f.camera_ecef);
-        let clip_settings = st.settings.clip;
+        let mut clip_settings = st.settings.clip;
+        clip_settings.enabled &= st.clip_follows;
         let field_gen = st.field_gen;
         let CloudState { clipmap, field, .. } = st;
         if let Some(c) = clipmap.as_mut() {
@@ -923,6 +936,22 @@ mod tests {
     #[test]
     fn uniform_layout_is_std140_sized() {
         assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 25 * 16);
+    }
+
+    #[test]
+    fn baked_clouds_do_not_trail_the_clock() {
+        // Rows of clipmap level L are up to refresh_frames x 2^L frames old. How far a 30 m/s
+        // wind has moved the clouds since, in voxels of that level (the same for every level).
+        let s = ClipSettings::default();
+        for (rate, fps) in [(1.0, 100.0), (1.0, 20.0), (1.0, 4.0), (4.0, 60.0), (60.0, 60.0), (1200.0, 50.0)] {
+            let (step, dt) = (rate / fps, 1.0 / fps);
+            if clip_follows(step, dt) {
+                let trail = 30.0 * step * s.refresh_frames as f64 / s.v0_m;
+                assert!(rate == 1.0 || trail < 4.0, "clock x{rate}: baked clouds trail by {trail:.0} voxels");
+            } else {
+                assert!(rate > 1.0, "real time at {fps} fps must keep the clipmap");
+            }
+        }
     }
 
     #[test]
