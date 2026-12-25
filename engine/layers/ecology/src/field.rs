@@ -214,7 +214,21 @@ impl CommunityField {
         let mut places: Vec<PathBuf> = std::fs::read_dir(regions).into_iter().flatten().flatten().map(|e| e.path()).collect();
         places.sort();
         for p in places {
-            f.merge(Self::load(&p)?);
+            let place = Self::load(&p)?;
+            // A coarse page can span both places: its cells without data take the other's.
+            for (level, theirs) in &place.state {
+                let Some(mine) = f.state.get_mut(level) else { continue };
+                let n = theirs.page_words();
+                for (k, &(face, pi, pj)) in theirs.keys.iter().enumerate() {
+                    let Some(m) = mine.page_index(face, pi, pj) else { continue };
+                    for (a, b) in mine.data[m * n..(m + 1) * n].iter_mut().zip(&theirs.data[k * n..]) {
+                        if *a == NODATA_WORD {
+                            *a = *b;
+                        }
+                    }
+                }
+            }
+            f.merge(place);
         }
         Ok(f)
     }
