@@ -126,3 +126,5 @@
 - `one-light-02-canyon-water.jpg`: canyon bottom in the morning and evening, canyon foot in the evening, before and after. Foam and water no longer glow under the cliffs. `--rivers` is off by default; plants drowned in white water are an open fault. Live engine, RTX PRO 4500.
 - `one-light-03-brush-albedo.jpg`: shrubs above Lake Blanche, before and after the stand and shrubs read terrain's own normal: the pale dots are gone. Rendered before the foliage trains. Live engine, RTX PRO 4500.
 - `one-light-04-lake-evening.jpg`: Lake Blanche in the evening with the land's sun on the water: no visible change. Live engine, RTX PRO 4500.
+- `wetland-16-marsh-low-sun.jpg`: live engine, bulrush marsh at low sun before (left) and after (right): dead stems fewer and shorter. Fault in the right image: a thin dark blue strip at the horizon, cause not known.
+- `wetland-17-rivers-lose-talus.jpg`: live engine, Mount Olympus without rivers (left) and with them (right, crops below): with rivers the loose rock pass is missing, so rivers stay off by default.

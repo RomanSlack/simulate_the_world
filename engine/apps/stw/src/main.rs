@@ -793,8 +793,9 @@ impl Run {
             // water-lakes-0003: on unless --no-lakes; the world month picks the raster
             // (default world date 2026-10-01, engine.rs).
             lakes: (!std::env::args().any(|a| a == "--no-lakes")).then_some(world.1),
-            // water-rivers-0004: off unless --rivers until it is measured on the Dive.
-            rivers: std::env::args().any(|a| a == "--rivers"),
+            // Creeks and the regenerated Jordan with its marsh: off unless --rivers until loose rock
+            // and creek stones draw together (engine.rs: no talus while `blocks` is there; wetland-0002).
+            rivers: std::env::args().any(|a| a == "--rivers") && !std::env::args().any(|a| a == "--no-rivers"),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).map_err(|e| format!("engine: {e}"))?;
         if let Some(t) = &engine.trees {

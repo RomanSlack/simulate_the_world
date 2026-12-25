@@ -631,7 +631,8 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
         alb = lerp(alb, float3(0.140, 0.085, 0.045), smoothstep(0.93, 0.97, t));
         wide *= 1.0 + 1.2 * smoothstep(0.90, 0.96, t);
         if (dead) { alb = straw * 0.9; lean += 0.4 * r3 * r3; }
-        else if (r3 > 0.76) alb = straw; // measured stands have more dead stems (FEIS: 59 %), but read as October
+        // Last year's stems, broken off below this year's. Measured stands hold more (FEIS: 59 %), but read as October.
+        else if (r3 > 0.86) { alb = straw; len *= 0.45 + 0.4 * r2; }
     }
     else
     {
@@ -923,7 +924,7 @@ float4 canopy(float3 rel, float3 q, float vis, bool ground)
         return 0.0;
     float tall = cov_m / max(cov_m + cov_s, 1e-4);
     // Last year's straw stands in patches between this year's green.
-    float old = saturate(0.30 + 0.55 * a.x + 0.35 * wave_f(q.xy, 3, 85u, foot).x);
+    float old = saturate(0.20 + 0.55 * a.x + 0.35 * wave_f(q.xy, 3, 85u, foot).x);
     float3 alb = lerp(float3(0.072, 0.089, 0.039), float3(0.132, 0.106, 0.060), old);
     alb = lerp(float3(0.092, 0.098, 0.047) * (1.0 + 0.2 * a.x), alb, tall);
     alb *= 1.2 * (1.0 + 0.55 * lump);
