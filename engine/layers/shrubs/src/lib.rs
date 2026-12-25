@@ -47,9 +47,11 @@ pub const THICKET_COVER_IN: f32 = 0.92;
 /// Clump octaves w: wavelength 2^(w - 8) m, 2 to 64 m (clones 7 to 18 m across, 28 to 107 m
 /// apart, Chalmers et al. 2015).
 pub const OCT_W: std::ops::RangeInclusive<u32> = 9..=14;
-/// Amplitude grows as wavelength^OCT_EXPONENT (UNVERIFIED, to be fitted to the 1 m CHM's
-/// patch spectrum). 0.35 (the stand uses 0.5) puts more energy in 2 to 8 m: ragged edges.
-pub const OCT_EXPONENT: f32 = 0.35;
+/// Amplitude grows as wavelength^OCT_EXPONENT. Four 1 km NEON REDB canopy height tiles (1 m,
+/// 2026-07, canopy over 0.5 m) fit 0.35 when the noise carries the whole pattern (squared log
+/// error over 4 to 64 m bands 1.0, against 1.7 at 0 and 7.4 at -0.35). Here the terrain shift
+/// below adds coarse clumping of its own, so the noise is flat (ADR 0122, UNVERIFIED as a sum).
+pub const OCT_EXPONENT: f32 = 0.0;
 /// RMS of procgen-core's gnoise3 (the stand's measured value).
 pub const GNOISE3_RMS: f32 = 0.3046;
 /// Patch edge half-width in units of the normalized noise.
@@ -80,8 +82,26 @@ pub const ZONE_M: [f32; 2] = [2150.0, 2450.0];
 /// measured canopy is the city's street trees.
 pub const FLOOR_M: f32 = 1480.0;
 pub const ZONE_CLOSE: f32 = 0.8;
+/// Steppe sagebrush as single plants, near and far. Off (train F3): torn black band where the near
+/// crowns end, leaves too broad, pale at low sun. While off, the valley floor keeps bare grass.
+pub const SAGE_ON: bool = false;
 /// Ground reflectance bounds of the solved gap, relative to terrain's albedo.
 pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
+/// Soft ceiling of an opening's luminance on oak slopes, and how far its hue turns to cured
+/// grass (ADR 0122). Whole cured steppe from above is 0.099 / 0.075 / 0.043 (optics lane).
+pub const OPEN_Y_MAX: f32 = 0.105;
+pub const OPEN_STRAW: f32 = 0.55;
+
+/// Share of the foothill grass that is cured on a day of the year: green-up in March and April,
+/// curing from late May to early July (cheatgrass and bunchgrass, UNVERIFIED dates).
+pub fn grass_cured(day: u32) -> f32 {
+    let s = |a: f32, b: f32| {
+        let t = ((day as f32 - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    if day < 120 { 1.0 - s(75.0, 110.0) } else { s(148.0, 188.0) }
+}
+
 /// Canopy reflectance bounds relative to the measured canopy when the gap clamps.
 pub const CANOPY_RATIO: [f32; 2] = [0.5, 2.0];
 
@@ -232,7 +252,11 @@ impl Site {
         let tall = thk.max(zone);
         let sl = 1.0 - (1.0 - (r + g * tall + b * thk).min(0.98)).powf(1.0 + ZONE_CLOSE * zone);
         let s = if cv.is_some() { sl } else { 1.0 - (1.0 - sum(&|r| r[1] * r[0]).min(0.98)).powf(1.0 + ZONE_CLOSE * zone) };
-        if s < SAGE_COVER * sage || (sage > 0.5 && h_m < FLOOR_M) {
+        let floor = sage > 0.5 && h_m < FLOOR_M;
+        if !SAGE_ON && floor {
+            return None;
+        }
+        if SAGE_ON && (s < SAGE_COVER * sage || floor) {
             // open sagebrush steppe: measured cover below the community's
             return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5 });
         }
@@ -283,8 +307,7 @@ impl Crown {
     }
 }
 
-/// Share of the foothill zone's ground without conifer groves, for the near conifers. The far
-/// pass draws brush in the groves too: the stand painted them as flat lawns (experiments n17).
+/// Share of the ground whose canopy is this layer's in the foothill zone; twin of the shader's.
 pub fn shrub_owns(ecef: glam::DVec3, tall_share: f32) -> f32 {
     use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
     let (oct, _) = pass::seeds();
@@ -364,8 +387,8 @@ impl ShrubCover {
     }
 
     /// Whether a point of the foothill zone is this layer's woody canopy rather than a conifer
-    /// grove (ADR 0095; the app drops near conifers there). At full resolution, with
-    /// the cover of the point's own cell.
+    /// grove (ADR 0095; the app drops near conifers there). CPU twin of `zone * shrub_owns` in
+    /// the shader at full resolution, with the cover of the point's own cell.
     pub fn owns(&self, ecef: glam::DVec3) -> bool {
         let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(ecef);
         let (key, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 18);
@@ -465,6 +488,7 @@ mod tests {
             let v = line.split_once('=').unwrap().1.split(';').next().unwrap();
             v.replace("float2(", "").replace("float4(", "").replace(')', "").split(',').map(|x| x.trim().parse().unwrap()).collect()
         };
+        assert!(src.contains(&format!("static const bool SAGE_ON = {SAGE_ON};")));
         assert_eq!(get("SAGE_COVER"), [SAGE_COVER]);
         assert_eq!(get("SAGE_OCC"), [SAGE_OCC]);
         assert_eq!(get("SAGE_H_M"), [SAGE_H_M]);
@@ -474,13 +498,22 @@ mod tests {
         assert_eq!(get("ZONE_CLOSE"), [ZONE_CLOSE]);
         assert_eq!(get("FLOOR_M"), [FLOOR_M]);
         assert_eq!(get("H_CLASS"), H_CLASS);
+        assert_eq!(get("OPEN_Y_MAX"), [OPEN_Y_MAX]);
+        assert_eq!(get("OPEN_STRAW"), [OPEN_STRAW]);
+    }
+
+    #[test]
+    fn grass_cures_once_a_year() {
+        assert_eq!((grass_cured(20), grass_cured(115), grass_cured(140), grass_cured(200), grass_cured(360)), (1.0, 0.0, 0.0, 1.0, 1.0));
+        assert!((0.1..0.4).contains(&grass_cured(163)) && (0.6..0.95).contains(&grass_cured(177)));
     }
 
     #[test]
     fn site_rules() {
         let sage = [1.0, 0.2, 3.0, 0.0];
-        let s = Site::of([[0.0, 0.2, 3.0, 0.0], sage], 1.0, None, 1300.0).expect("sage steppe outside the lidar box");
-        assert!(s.sage && (s.occ_mean * s.c_in - SAGE_COVER).abs() < 1e-6);
+        let s = Site::of([[0.0, 0.2, 3.0, 0.0], sage], 1.0, None, 1300.0);
+        assert_eq!(s.is_some(), SAGE_ON, "sage steppe outside the lidar box");
+        assert!(s.is_none_or(|s| s.sage && (s.occ_mean * s.c_in - SAGE_COVER).abs() < 1e-6));
         // foothill zone: a conifer community's 3 to 6 m canopy is thicket; above it, it is not
         let conifer = [[0.0; 4]; 2];
         let cell = Some([0.2, 0.26, 0.1, 0.1]);

@@ -35,6 +35,7 @@ for v in $VIEWS; do
     oakair) one $v --stand $O,110,-15 --eye 120 --fov 45 --utc 2012-06-26T00:30 $FULL "$@" & ;;
     oak30) one $v --stand $O,110,-12 --eye 25 --fov 50 --utc 2012-06-26T00:30 $FULL "$@" & ;;
     sagenear) one $v --stand $P,156,-8 --eye 1.7 --fov 45 --utc 2012-06-25T21:00 $FULL "$@" & ;;
+    conifer) one $v --stand 40.6319,-111.7228,180,-4 --utc 2012-06-25T21:00 $FULL "$@" & ;;
     snow) WARM=400 one $v --scene fresh-snow $FULL "$@" & ;;
     oakeye) one $v --stand $O,110,2 --utc 2012-06-26T00:30 $FULL "$@" & ;;
   esac

@@ -15,7 +15,7 @@ use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 use crate::{
-    CONCAVITY_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, GAP_RATIO, CANOPY_RATIO, LAYER_ID, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, ShrubCover,
+    CONCAVITY_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, GAP_RATIO, LAYER_ID, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, ShrubCover,
     THICKET_COVER_IN, TOPO_ASPECT, TOPO_CONCAVITY, crown_radius_cells, forms_table,
 };
 
@@ -55,6 +55,7 @@ struct ShrubFrame {
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
     shelter: [[f32; 4]; 18],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// Per-frame inputs (the app's per-frame state, as the stand's).
@@ -62,11 +63,13 @@ struct ShrubFrame {
 pub struct ShrubFrameInput {
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
-    /// Filtered wind response (east and north m/s, proposed ADR 0074).
-    pub wind_response: [f32; 2],
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
     /// Local terrain speed grid (ADR 0075).
     pub shelter: [[f32; 4]; 18],
     pub snow_depth_m: f32,
+    /// Cured share of the grass in the openings (`grass_cured`).
+    pub grass_cured: f32,
     /// `shrubs.near` draws the crowns close to the camera.
     pub near_leaves: bool,
     pub camera_ecef: DVec3,
@@ -191,7 +194,7 @@ impl Shrubs {
         let mut u = ShrubFrame::zeroed();
         u.plant_snow = f.plant_snow;
         u.shelter = f.shelter;
-        u.rock[2..4].copy_from_slice(&f.wind_response);
+        u.wind_field = f.wind_field;
         u.rock[1] = f.snow_depth_m;
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
@@ -217,7 +220,7 @@ impl Shrubs {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
         u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];
-        u.limits = [GAP_RATIO[0], GAP_RATIO[1], CANOPY_RATIO[0], CANOPY_RATIO[1]];
+        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, 0.0];
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;
             u.rock[0] = 1.0;

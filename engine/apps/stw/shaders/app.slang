@@ -426,8 +426,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    // A pixel beside a blade shares its depth quad, so every normal and ray there is the blade's.
+    bool by_blade = gb.r > 0.0;
+    if (!by_blade && gb.a > 0.0)
+        by_blade = max(max(grass_surface.Load(int3(px + int2(1, 0), 0)).r, grass_surface.Load(int3(px - int2(1, 0), 0)).r),
+                       max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
-    float incident = (gb.r > 0.0 || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
+    float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 0.5)
     {
@@ -922,9 +927,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // grass.surface b is the direct share the canopy pass actually shaded with: its tuft
             // shade must not darken the sky's part a second time.
             float gs = saturate(gb.b / max(1.0 - gb.r, 1e-3));
-            // Under a blade's edge the depth is the blade's, so sky_vis there was traced from a
-            // normal without meaning and the ground beside every stem went black.
-            float3 gsky = gb.r > 0.0 ? float3(root_access) : skf;
+            // sky_vis there was traced from a normal without meaning: the ground beside every
+            // stem went black in dashes.
+            float3 gsky = by_blade ? float3(root_access) : skf;
             float3 g = lerp(slope_sky(ns, up) * gsky / max(k, 1e-6), v, sun_share(gs));
             f = lerp(f, g, grass_cov);
         }
