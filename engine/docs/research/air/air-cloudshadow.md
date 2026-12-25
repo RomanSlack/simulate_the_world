@@ -34,7 +34,9 @@ Checked on the GPU (run, pod 5, RTX 3090, `clouds_bench shadow --fps`, clouds of
 | 64 deg, 60 frames/s | 1.2 s | 0.077 / 0.350 | 0.065 / 0.308 |
 | 13 deg, 24 frames/s | 13 s | 0.561 / 0.826 | 0.351 / 0.621 |
 
-What remains at low sun is the softness of the map (measured before the finer footprint below) and clouds of other layers: over the valley at 21 UTC the cumulus moves at 10 m/s and the cirrus at 23 m/s, and one placement can follow only one of them. It follows the optical depth, so the cumulus.
+With the finer footprint (below), on the merged code: 0.079 / 0.348 against 0.067 / 0.309 at 64 deg, 0.556 / 0.825 against 0.348 / 0.623 at 13 deg (map left still against map carried by the wind).
+
+The rest at low sun is not explained. It does not shrink with the footprint, so it is not the softness of the map. One candidate: over the valley at 21 UTC the cumulus moves at 10 m/s and the cirrus at 23 m/s, and one placement can follow only one of them. It follows the optical depth, so the cumulus. To test: the same run without drift (`--fps 100000`), which shows the error a fresh map has.
 
 ## Width of the edges
 
