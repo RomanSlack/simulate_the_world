@@ -218,18 +218,37 @@ pub struct Form {
     pub leaf_t: [f32; 3],
 }
 
-// Leaf optics: PROSPECT-D (Feret et al. 2017, Remote Sens. Environ. 193: 204-215; `prosail`
-// 2.0.5), averaged over terrain's albedo bands; script `tools/leaf_optics.py`. Modelled, not
-// measured for these species (no open Douglas fir, white fir, Gambel oak or bigtooth maple
-// spectra with transmittance found; ECOSTRESS holds reflectance only).
-// Needles: N 2.3, chlorophyll 45 ug/cm2, carotenoids 11, water 0.035 cm, dry matter 0.025 g/cm2
-// (conifer needle ranges: Malenovsky et al. 2006, Norway spruce; LMA 200-300 g/m2).
-const NEEDLE_R: [f32; 3] = [0.0631, 0.1652, 0.0437];
-const NEEDLE_T: [f32; 3] = [0.0109, 0.0605, 0.0007];
-// Broadleaves: N 1.6, chlorophyll 40, carotenoids 9, water 0.012, dry matter 0.006 (LOPEX93 and
-// ANGERS medians for deciduous leaves, Feret et al. 2017).
-const LEAF_R: [f32; 3] = [0.0523, 0.1391, 0.0419];
-const LEAF_T: [f32; 3] = [0.0284, 0.1197, 0.0034];
+// Leaf optics: measured leaves and needles (CABO 2018-19, docs/research/measured-optics.md: fir and
+// spruce, pine, aspen, white oaks), linear Rec.709, brought into the band space of the solves here
+// with the inverse of [`BAND_TO_RGB`]. Rec.709 R / T: needle 0.068 0.089 0.033 / 0.021 0.029 0.001,
+// pine 0.084 0.106 0.042 / 0.032 0.041 0.009, aspen 0.050 0.074 0.033 / 0.053 0.076 0.004,
+// oak 0.068 0.097 0.040 / 0.059 0.084 0.002.
+const NEEDLE_R: [f32; 3] = [0.0465, 0.1094, 0.0376];
+const NEEDLE_T: [f32; 3] = [0.0106, 0.0389, 0.0034];
+const PINE_R: [f32; 3] = [0.0609, 0.1287, 0.0482];
+const PINE_T: [f32; 3] = [0.021, 0.0521, 0.0124];
+const ASPEN_R: [f32; 3] = [0.0325, 0.0901, 0.0356];
+const ASPEN_T: [f32; 3] = [0.0275, 0.1013, 0.0112];
+const LEAF_R: [f32; 3] = [0.0448, 0.1187, 0.0442];
+const LEAF_T: [f32; 3] = [0.0303, 0.1126, 0.0103];
+
+/// Satellite band reflectance (red, green, blue) to linear Rec.709, lane optics' fit (ADR 0117;
+/// twin of `bands_to_rgb` in layers/materials/shaders/include/bands.slang). The solves here run in
+/// band space like the June table; `pass::forms_table` converts what the shader draws.
+pub const BAND_TO_RGB: [[f32; 3]; 3] = [[0.8376, 0.3125, -0.1501], [0.0600, 0.7085, 0.2315], [-0.1376, -0.0546, 1.1922]];
+
+pub fn band_rgb(b: [f32; 3]) -> [f32; 3] {
+    BAND_TO_RGB.map(|r| (r[0] * b[0] + r[1] * b[1] + r[2] * b[2]).max(0.001))
+}
+
+/// Crown reflectance the shader draws: the level the satellite gives (`rho`, bands), the hue of the
+/// form's own leaves. A forest seen from above is near neutral (red = green) because bark, twigs and
+/// litter show between the leaves; those belong to the gaps, which take the rest of the pixel's mean.
+pub fn crown_colour(rho: [f32; 3], f: &Form) -> [f32; 3] {
+    let y = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let leaf = band_rgb(f.leaf_r);
+    leaf.map(|c| c * y(band_rgb(rho)) / y(leaf))
+}
 
 /// Spruce-fir: AF and ES, 14 to 30 m, crown 50 to 70% of height, crown diameter 4 m stand-grown
 /// (trees-conifer README, Silvics, Bechtold 2004).
@@ -237,11 +256,11 @@ pub const SPRUCE_FIR: Form = Form { name: "spruce-fir", r: 2.0, b: 6.0, hc: 10.0
 /// Douglas fir and white fir: 20 to 37 m, crown width / height 0.29 to 0.31 at DBH 30 cm (Bechtold 2004 with FVS).
 pub const MIXED_CONIFER: Form = Form { name: "mixed conifer", r: 2.8, b: 7.0, hc: 13.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
 /// Limber, ponderosa, lodgepole pine.
-pub const PINE: Form = Form { name: "pine", r: 2.5, b: 4.0, hc: 11.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
+pub const PINE: Form = Form { name: "pine", r: 2.5, b: 4.0, hc: 11.0, leaf_r: PINE_R, leaf_t: PINE_T };
 /// Aspen with conifers (seral mix): between the two.
-pub const ASPEN_CONIFER: Form = Form { name: "aspen-conifer", r: 2.3, b: 5.0, hc: 10.0, leaf_r: [0.05, 0.10, 0.04], leaf_t: [0.03, 0.075, 0.015] };
+pub const ASPEN_CONIFER: Form = Form { name: "aspen-conifer", r: 2.3, b: 5.0, hc: 10.0, leaf_r: [0.0395, 0.0997, 0.0366], leaf_t: [0.019, 0.0701, 0.0073] };
 /// Quaking aspen: 12 to 15 m, narrow rounded crowns.
-pub const ASPEN: Form = Form { name: "aspen", r: 2.2, b: 4.0, hc: 9.0, leaf_r: LEAF_R, leaf_t: LEAF_T };
+pub const ASPEN: Form = Form { name: "aspen", r: 2.2, b: 4.0, hc: 9.0, leaf_r: ASPEN_R, leaf_t: ASPEN_T };
 /// Bigtooth maple ravine woodland: 5 to 10 m, clonal.
 pub const MAPLE: Form = Form { name: "maple", r: 2.5, b: 2.5, hc: 4.5, leaf_r: LEAF_R, leaf_t: LEAF_T };
 /// Gambel oak mottes, 2 to 5 m (trees-broadleaf README).
@@ -595,7 +614,7 @@ pub const CLOSED_COVER: f32 = 0.85;
 
 /// Whether a form is needle-leaf (its crowns anchor on conifer, [`anchored_crowns`]).
 pub fn is_needle(f: &Form) -> bool {
-    f.leaf_r == NEEDLE_R
+    f.leaf_r == NEEDLE_R || f.leaf_r == PINE_R
 }
 
 /// Whether a gap reflectance lies in [`GAP_RANGE`].

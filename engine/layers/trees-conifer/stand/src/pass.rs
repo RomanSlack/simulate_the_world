@@ -16,7 +16,7 @@ use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassK
 
 use crate::map::{BLOCK, GpuMap, MAP_N};
 use crate::near::NearPlacement;
-use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, anchored_crowns, cover_from_ndvi, CLOSED_COVER, is_needle, unmix_cover, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
+use crate::{band_rgb, crown_colour, CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, anchored_crowns, cover_from_ndvi, CLOSED_COVER, is_needle, unmix_cover, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
 pub const PASS_NAME: &str = "trees_conifer.stand";
@@ -37,7 +37,7 @@ pub const MAX_OCT: usize = 8;
 pub const NORMAL_SPAN_PX: f32 = 2.0;
 /// Volume crowns (ADR 0091): direct gain (matches the statistical crown mean), share of the sky
 /// and fill light left at the crown foot.
-pub const CROWN_VOLUME: [f32; 4] = [0.6, 0.35, 0.0, 0.0];
+pub const CROWN_VOLUME: [f32; 4] = [0.6, 0.35, 0.5, 0.0];
 /// Fade-in distance of the stand for every community (m): no per-tree conifer level exists
 /// yet inside it; ADR 0010 Amendment 1 puts the tree-by-tree handoff at about 1 km.
 pub const NEAR_FADE_M: [f32; 2] = [600.0, 1000.0];
@@ -210,8 +210,8 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
-/// the June mean holds the maple and oak among them).
-const NEEDLE_LIT: [f32; 3] = [0.54, 0.49, 0.22];
+/// the June mean holds the maple and oak among them). Level only: the hue is the needles' own.
+const NEEDLE_LIT: f32 = 0.49;
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -313,8 +313,9 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
             _ => (crown_reflectance(&f), table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)), 0.0),
         };
         out[i] = [f.r, f.b, f.hc, cov];
+        let rho = if std::env::var("TMP_BAND").is_ok() { rho } else { crown_colour(rho, &f) };
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
-        let tau = crown_transmittance(&f);
+        let tau = if std::env::var("TMP_BAND").is_ok() { crown_transmittance(&f) } else { band_rgb(crown_transmittance(&f)) };
         // w: 1 per-pixel June cover, + 2 a shrub thicket (oak, maple, mahogany): one continuous,
         // low-relief canopy, the statistics only, no explicit crowns (trees-conifer-0019).
         out[i + 2] = [tau[0], tau[1], tau[2], per_pixel + 2.0 * thicket as u32 as f32];
@@ -359,7 +360,7 @@ impl Stand {
         });
         let forms_cpu = forms_table(near_drawn, june, centre_doy, instances);
         let needle_rho = stw_ecology::table::communities().iter().find(|c| !c.nonvegetated && form_of(&c.name).0.name == crate::MIXED_CONIFER.name)
-            .map_or(crown_reflectance(&crate::MIXED_CONIFER), |c| { let r = forms_cpu[c.id as usize * FORM_STRIDE + 1]; [r[0], r[1], r[2]] });
+            .map_or(crown_colour(crown_reflectance(&crate::MIXED_CONIFER), &crate::MIXED_CONIFER), |c| { let r = forms_cpu[c.id as usize * FORM_STRIDE + 1]; [r[0], r[1], r[2]] });
         let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_cpu));
         let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
         let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
@@ -505,9 +506,11 @@ impl Stand {
             u.map_axes[0][3] = m.h0 as f32;
             u.map_i[..6].copy_from_slice(&m.cell_i);
             u.map_j[..6].copy_from_slice(&m.cell_j);
-            u.map_rho = [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEEDLE_LIT[2], 0.0];
-            let tau = crown_transmittance(&crate::MIXED_CONIFER);
-            u.map_tau = [tau[0] * NEEDLE_LIT[0], tau[1] * NEEDLE_LIT[1], tau[2] * NEEDLE_LIT[2], 0.0];
+            let k = if std::env::var("TMP_BAND").is_ok() { [0.54, 0.49, 0.22] } else { [NEEDLE_LIT; 3] };
+            u.map_rho = [self.needle_rho[0] * k[0], self.needle_rho[1] * k[1], self.needle_rho[2] * k[2], 0.0];
+            eprintln!("map_rho {:?}", u.map_rho);
+            let tau = band_rgb(crown_transmittance(&crate::MIXED_CONIFER));
+            u.map_tau = [tau[0] * NEEDLE_LIT, tau[1] * NEEDLE_LIT, tau[2] * NEEDLE_LIT, 0.0];
         }
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;

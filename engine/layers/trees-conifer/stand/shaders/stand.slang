@@ -666,7 +666,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Clumps (step 3).
                     // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the
                     // trees root in the hollows and draws, not evenly over the slabs.
-                    float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    float occ_mean = min(max(pow(max(cover, 1e-6), F.crowns_v.z), cover / F.shape.y), 1.0);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -738,6 +738,24 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 r7 = 0.25 * (rel_at(px + int2(s7, 0), size) + rel_at(px - int2(s7, 0), size) + rel_at(px + int2(0, s7), size) + rel_at(px - int2(0, s7), size));
                         if (length(r7 - p) < 20.0)
                             tshift += clamp(dot(n, r7 - p) / 0.7, -2.0, 2.0) * (1.0 - smoothstep(2.0, 3.5, foot));
+                    }
+                    if (F.crowns_v.w > 0.0 && foot > 1.0)
+                    {
+                        // Draws: forest fills the gullies and leaves the ribs between them bare. Ring of 8
+                        // taps at 120 m against the pixel; 12 m of depth is one noise standard deviation.
+                        int sd = int(clamp(120.0 / foot, 2.0, 120.0));
+                        float3 rd = float3(0.0, 0.0, 0.0);
+                        float rr = 0.0, okd = 1.0;
+                        for (int kd = 0; kd < 8; kd++)
+                        {
+                            float ad = float(kd) * 0.7853982;
+                            float3 qd = rel_at(px + int2(round(float(sd) * float2(cos(ad), sin(ad)))), size);
+                            float dd = length(qd);
+                            okd *= dd > 0.9 * dist && dd < 1.12 * dist ? 1.0 : 0.0;
+                            rd += 0.125 * qd;
+                            rr += 0.125 * dot(qd - p, qd - p);
+                        }
+                        tshift += okd * F.crowns_v.w * clamp(dot(up, rd - p) * (14400.0 / max(rr, 1.0)) / 12.0, -2.5, 2.5);
                     }
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
                     // the slope fade only where geology.rock has no data (outside its box)
