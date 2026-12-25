@@ -73,6 +73,9 @@ float3 to_ecef(float3 l) { return F.basis_e.xyz * l.x + F.basis_n.xyz * l.y + F.
 float3 to_local(float3 v) { return float3(dot(v, F.basis_e.xyz), dot(v, F.basis_n.xyz), dot(v, F.basis_u.xyz)); }
 float explicit_weight(float d) { return 1.0 - smoothstep(F.lod.x, F.lod.y, d); }
 
+// A petal gives back at most 95% of the light it gets (reflected plus transmitted).
+float3 spare_light(float3 all) { return min(0.95 / max(all, 0.95), 1.0); }
+
 // grass.surface g: the sun's part of a shade as the app's resolve expects it (sun_share in
 // app.slang), for a grey surface under this sun and sky. A luminance share of the coloured shade
 // left too much red in shadow. `direct` and `sky` are the shade's two parts before the light's
@@ -102,9 +105,10 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     float4 c = mul(F.view_proj, float4(rel, 1.0));
     float d = length(rel);
     float px = 0.5 * F.anchor_rel.w / max(d, 0.05); // height of a half-metre plant
-    // margin of one plant radius around the frustum
-    float mx = c.w * 1.02 + 1.6;
-    if (c.w < -0.6 || abs(c.x) > mx || abs(c.y) > mx + 1.0)
+    // a sphere around the plant against the frustum, in clip units at this field of view
+    float r = 1.2 * p.pos.w;
+    float2 mx = c.w * 1.02 + r * (1.0 + float2(length(F.view_proj[0].xyz), length(F.view_proj[1].xyz)));
+    if (c.w < -r || abs(c.x) > mx.x || abs(c.y) > mx.y)
         return;
     float j = 0.86 + 0.28 * hashf(p.info.z * 2654435769u);
     uint lod = px * j > 280.0 ? 0u : px * j > 95.0 ? 1u : px * j > 36.0 ? 2u : 3u;
@@ -346,6 +350,9 @@ PlantTargets plant_fs(VOut i)
     // light through a petal keeps its colour and saturates: it passes the pigment twice
     float3 Tc = T * R * lerp(R / max(max(R.r, max(R.g, R.b)), 1e-3), float3(1.0, 1.0, 1.0), 0.35);
     if (slot == 0u) Tc = T * R * float3(1.25, 1.25, 0.12); // measured: red and green alike, almost no blue
+    float3 spare = spare_light(R + Tc);
+    R *= spare;
+    Tc *= spare;
     // the stand's own leaves shade its lower part: Beer-Lambert over the leaf area above
     float lai = S.drift.x * S.green.z * (1.0 - saturate(i.uva.w / S.flower.w)) 
               + GRASS_LAI * (1.0 - saturate(i.uva.w / GRASS_TOP));
@@ -489,6 +496,8 @@ Targets drift_fs(FsIn i)
             a *= seen.x;
             g *= seen.y;
             float3 pet = S.rgbt[1].rgb;
+            float3 through = S.rgbt[1].a * pet * lerp(pet / max(max(pet.r, max(pet.g, pet.b)), 1e-3), float3(1.0, 1.0, 1.0), 0.35);
+            pet *= spare_light(pet + through); // as plant_fs
             uint form = uint(S.drift.w);
             if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);
             if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.12);
@@ -513,7 +522,8 @@ Targets drift_fs(FsIn i)
         return o;
     cover = max(cover, 1e-6);
     cf /= max(tf, 1e-7);
-    cg *= float3(1.16, 1.09, 1.02) / max(tg, 1e-7); // sunlit leaves on top: tools/handoff.sh
+    // from above one sees the sunlit top leaves, along the ground their shaded sides: tools/handoff.sh
+    cg *= float3(1.16, 1.09, 1.02) * lerp(0.90, 1.50, sin_e) / max(tg, 1e-7);
     // mean response of the near plants' shading over their facing directions
     float mu = max(dot(up, normalize(F.sun.xyz)), 0.0);
     float back = 0.5 - 0.5 * dot(v, normalize(F.sun.xyz)); // looking into the sun: transmitted
