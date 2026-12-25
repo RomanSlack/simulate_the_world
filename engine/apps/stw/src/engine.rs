@@ -273,6 +273,12 @@ fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
     stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
 }
 
+/// Lake level by place for the layers that only ask where the water stands.
+fn lake_level(month: u32) -> Option<crate::alpine::LakeLevelFn> {
+    let r = open_region(month)?;
+    Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, month))))
+}
+
 fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
     match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
         Ok(l) => {
@@ -954,6 +960,7 @@ impl Engine {
             }
             _ => None,
         };
+        let level = d.lakes.and_then(lake_level);
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let trees = if d.trees {
@@ -965,14 +972,14 @@ impl Engine {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
                 if crate::alpine::enabled() {
-                    crate::alpine::add_islands(&mut x, terrain.clone(), d.lakes.and_then(|m| Some((stw_water_lakes::Lakes { region: open_region(m)? }, m))));
+                    crate::alpine::add_islands(&mut x, terrain.clone(), level.clone());
                 }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
-            if let Some((m, r)) = d.lakes.and_then(|m| Some((m, open_region(m)?))) {
-                tb.set_lakes(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, m))));
+            if let Some(l) = &level {
+                tb.set_lakes(l.clone());
             }
             Some(tb)
         } else {
@@ -1147,7 +1154,7 @@ impl Engine {
             None
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
-        let alpine = crate::alpine::Alpine::new(gpu, terrain.clone());
+        let alpine = crate::alpine::Alpine::new(gpu, terrain.clone(), level);
         let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
