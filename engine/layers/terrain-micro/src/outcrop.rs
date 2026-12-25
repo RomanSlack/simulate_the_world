@@ -391,7 +391,9 @@ impl Outcrops {
 
     /// Where the rock stays a smooth wall, 0 to 1: about a third of it, in bands that run along the beds.
     fn quiet(p: DVec3) -> f64 {
-        ramp(0.08, 0.26, noise(DVec3::new(0.25 * p.x, 0.25 * p.y, p.z), 26.0, 0x93))
+        let q = DVec3::new(0.25 * p.x, 0.25 * p.y, p.z);
+        // rows of ledges cross the walls every 10 m or so
+        ramp(0.12, 0.28, 0.75 * noise(q, 26.0, 0x93) + 0.55 * noise(q, 8.0, 0x94))
     }
 
     /// Cuts one 3 m cell with the ground, and into its 0.8 m parts where the rock is broken.
@@ -471,7 +473,7 @@ impl Outcrops {
             let corners = || s.faces.iter().flat_map(|f| &f.2).map(|v| p.at(origin + v.as_dvec3()).s);
             // and so is its middle, or nearly: no planks, no plates lying on the face
             let middle = corners().sum::<f64>() / corners().count() as f64;
-            if !small && (!corners().any(|h| h < -0.05) || middle > 0.35 * size as f64) || corners().any(|h| h > LIFT_MAX + 0.8) {
+            if !small && (!corners().any(|h| h < -0.05) || middle > 0.2 * size as f64) || corners().any(|h| h > lift.max(0.0) + 1.0) {
                 return;
             }
             s.cut(-nf, 1.6 - ground, UNDER);
