@@ -81,9 +81,9 @@ fn caster_leaf(d: f32) -> f32 {
 /// the leaves of a draw past a tree's count run through the vertex stage for nothing.
 const LEAF_STEPS: usize = 4;
 const LEAF_LEVELS: usize = 14 * LEAF_STEPS;
-/// `STW_TREE_CUTS`: bits of the cost cuts in use (1 leaf steps, 2 near to far, 4 position-only
-/// sun map, 8 far shadow cells, 16 far stems, 32 larger far
-/// caster leaves, 64 trees by cell). All by default; 0 for before and after timings.
+/// `STW_TREE_CUTS`: bits of the cost cuts in use, all by default; 0 for before and after timings.
+/// 1 finer leaf levels, 2 near to far, 4 position-only sun map, 8 far shadow by cells, 16 far
+/// stems, 32 larger leaves on far casters, 64 trees by cell.
 pub(crate) static CUTS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_CUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(!0));
 
 /// Leaves in a draw of this level, of `n`.
@@ -811,7 +811,7 @@ impl TreesBroadleaf {
                 size: wgpu::Extent3d { width: SHADOW_N, height: SHADOW_N, depth_or_array_layers: 1 },
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Depth32Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[], texture_binding_view_dimension: None,
             }));
             Shadow {
@@ -999,7 +999,6 @@ impl TreesBroadleaf {
                 && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
                 && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
-        let loop_started = std::time::Instant::now();
         // Whole cells of trees that are neither in view nor cast into it.
         let widest = if st.canopy.is_empty() { 1.0 } else { canopy::WIDEST as f64 };
         let cells = p.cells.iter().filter(|(_, mid, spread, r)| {
@@ -1083,7 +1082,6 @@ impl TreesBroadleaf {
                 buckets[arch as usize * BUCKETS + lod].push(inst);
             }
         }
-        let loop_ms = loop_started.elapsed().as_secs_f64() * 1e3;
         let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
         let mut dropped = 0;
@@ -1185,39 +1183,6 @@ impl TreesBroadleaf {
             st.draws.sort_by_key(|d| d.kind);
         } else {
             st.draws.sort_by_key(|d| (d.band, d.kind == Kind::Bark, d.kind));
-        }
-        if st.frame % 64 == 60 && std::env::var_os("STW_TREE_COUNT").is_some() {
-            // COUNT-BEGIN
-            for (name, sun) in [("camera", false), ("sun", true)] {
-                for kind in [Kind::Bark, Kind::Leaves, Kind::NearLeaves, Kind::Cards] {
-                    let (mut inst, mut idx, mut draws, mut need, mut tiny, mut tiny_idx) = (0usize, 0usize, 0, 0.0f64, 0usize, 0usize);
-                    for d in st.draws.iter().filter(|d| d.kind == kind) {
-                        let r = if sun { d.caster } else { d.range };
-                        if r.count == 0 { continue; }
-                        draws += 1;
-                        inst += d.instances.len();
-                        idx += d.instances.len() * r.count as usize;
-                        for i in &all[d.instances.start as usize..d.instances.end as usize] {
-                            let Some(a) = st.lib.get(i.arch as usize) else { continue };
-                            let h = a.height_m * i.pos[3];
-                            let px = h / (glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length().max(0.5) * f.px_angle as f32);
-                            if px < 12.0 { tiny += 1; tiny_idx += r.count as usize; }
-                            if (i.arch as usize) < own && (kind == Kind::Leaves || kind == Kind::NearLeaves) {
-                                let full = st.leaves[i.arch as usize].1 as f32 * i.pos[3].min(1.0).powi(2);
-                                let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / caster_leaf(glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length())).powi(2) } else { share * px * px };
-                                need += want.clamp(24.0f32.min(full), full) as f64;
-                            }
-                        }
-                    }
-                    eprintln!("COUNT {name} {kind:?}: draws {draws} inst {inst} tris {} needed {:.0} | under 12 px: inst {tiny} tris {}", idx / 3, 2.0 * need, tiny_idx / 3);
-                }
-            }
-            eprintln!("COUNT loop {loop_ms:.2} ms, placed {} own {}", p.trees.len(), p.trees.iter().filter(|t| (t.4 as usize) < own).count());
-            for (k, a) in st.lib.iter().enumerate().take(own) {
-                if a.variant == 0 { eprintln!("COUNT arch {k} species {} h {:.1} leaves {} bark tris {:?}", a.species, a.height_m, st.leaves[k].1, st.ranges[k].map(|r| r[0].count / 3)); }
-            }
-            // COUNT-END
         }
         if all.len() > 2 * st.peak {
             st.peak = all.len();

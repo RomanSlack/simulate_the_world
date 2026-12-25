@@ -1,4 +1,5 @@
-//! Temporary cost counts (cost-broadleaf).
+//! What the broadleaf passes send, by view: `STW_ASPEN=1 cargo test --release -p stw-trees-broadleaf
+//! --test cb_count -- --ignored --nocapture`. A twin of the choices in `set_frame` on flat ground.
 use glam::DVec3;
 use stw_trees_broadleaf::{crown::{VARIANTS, library}, place::*, species::{QUAKING_ASPEN, SPECIES}};
 
