@@ -17,7 +17,7 @@
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field|photo]
 //!     [--photo-camera|--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
-//!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame] [--wb-keep 0..1] [--ev-comp STOPS]  (camera-optics-0015: the camera's photo signature, on with `--photo-camera`;
+//!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame|highlight] [--wb-keep 0..1] [--ev-comp STOPS]  (camera-optics-0015: the camera's photo signature, on with `--photo-camera`;
 //!     `--clean-camera` is the camera for camera-neutral photo scoring, ADR 0035. `--look photo`:
 //!     a photographer's grade for shots to post, never scored)
 //! `--photo-camera` (ADR 0116; default if `VIEWING_CAMERA`) is the signature, `--response camera`,
@@ -832,7 +832,11 @@ impl Run {
             None => {}
             Some("light") => engine.exposure.light_meter = true,
             Some("frame") => engine.exposure.light_meter = false,
-            Some(x) => panic!("--meter light|frame, not {x}"),
+            Some("highlight") => {
+                engine.exposure.light_meter = false;
+                engine.exposure.highlight_meter = true;
+            }
+            Some(x) => panic!("--meter light|frame|highlight, not {x}"),
         }
         let num = |flag: &str| -> Option<Vec<f64>> {
             let a = std::env::args().skip_while(|a| a != flag).nth(1)?;

@@ -35,7 +35,7 @@ use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
-use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, incident_luminance, metered_luminance, steady_metered};
+use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, highlight_metered, hist_bin, incident_luminance, metered_luminance, steady_metered};
 use stw_camera_optics::eye::EyeState;
 use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
@@ -427,6 +427,9 @@ pub struct Exposure {
     /// Meter the light on the scene instead of the frame alone, so the exposure holds still
     /// while looking around (`--meter light|frame`; scoring meters the frame).
     pub light_meter: bool,
+    /// Weigh the frame's highlights as real cameras do (`--meter highlight`, camera-optics-0018).
+    pub highlight_meter: bool,
+    highlight_l: f64,
     /// Last frame's incident-light reading (cd/m^2 equivalent) and its share, 0 at night and in space.
     pub light: (f64, f64),
 }
@@ -460,6 +463,8 @@ impl Exposure {
             wb_keep: 0.0,
             fixed: None,
             light_meter: true,
+            highlight_meter: false,
+            highlight_l: start_luminance,
             light: (1.0, 0.0),
         }
     }
@@ -484,10 +489,12 @@ impl Exposure {
                 // field fills with shade. Discount small specular glints.
                 m.max(0.25 * metered_luminance(h, 0.88, 0.98).unwrap_or(m))
             } else { m };
+            self.highlight_l = highlight_metered(h, m, self.light.1);
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
+        let frame = if self.highlight_meter { self.highlight_l } else { self.metered };
         let share = if self.light_meter { self.light.1 } else { 0.0 };
-        self.log_l += (steady_metered(self.light.0, self.metered.max(1e-9), share).ln() - self.log_l) * a;
+        self.log_l += (steady_metered(self.light.0, frame.max(1e-9), share).ln() - self.log_l) * a;
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
         if self.eye_reset && hist.is_some() {
             self.eye = EyeState::steady(self.metered);

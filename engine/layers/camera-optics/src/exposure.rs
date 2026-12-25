@@ -104,6 +104,21 @@ pub fn steady_metered(light: f64, frame: f64, light_share: f64) -> f64 {
     frame * (-light_share * (1.0 - STEADY_FOLLOW) * inside).exp2()
 }
 
+/// How far a camera develops a scene from its frame average, by the scene's highlights: stops of
+/// brightness = [`HIGHLIGHT_OFFSET_EV`] - [`HIGHLIGHT_WEIGHT`] x (98th percentile over the average).
+/// Fitted on 92 daylight raw files against their own cameras' JPEGs (`tools/scene_contrast.py`
+/// meters): 90% intervals 0.39 to 0.56 and 0.82 to 1.26 over 78 camera groups; the residual falls
+/// from 0.72 to 0.53 stop. Metering the lower part of the frame (the land) explains nothing (0.73).
+pub const HIGHLIGHT_WEIGHT: f64 = 0.47;
+pub const HIGHLIGHT_OFFSET_EV: f64 = 1.05;
+
+/// Metered luminance of a camera that weighs highlights: `average` (its frame average) moved by the
+/// highlights of the same histogram. `share` 0 leaves the average alone (night, space).
+pub fn highlight_metered(hist: &[u32], average: f64, share: f64) -> f64 {
+    let Some(p98) = metered_luminance(hist, 0.97, 0.99) else { return average };
+    average * (share * (HIGHLIGHT_WEIGHT * (p98 / average).log2() - HIGHLIGHT_OFFSET_EV)).exp2()
+}
+
 /// Number of log2-luminance bins of the GPU meter histogram.
 pub const HIST_BINS: usize = 128;
 /// log2(cd/m^2) of the lower edge of bin 0 (1e-6 cd/m^2, below the absolute threshold).
@@ -156,6 +171,22 @@ mod tests {
         let set = p.settings_for(l);
         let frac = l / set.saturation_luminance();
         assert!((frac - LENS_Q * METER_K / ISO_SATURATION).abs() < 1e-9, "{frac}");
+    }
+
+    #[test]
+    fn highlights_hold_the_exposure_down() {
+        let scene = |bright: f64| {
+            let mut h = vec![0u32; HIST_BINS];
+            h[hist_bin(1000.0)] = 900;
+            h[hist_bin(bright)] = 100;
+            let m = metered_luminance(&h, 0.05, 0.95).unwrap();
+            (m, highlight_metered(&h, m, 1.0), highlight_metered(&h, m, 0.0))
+        };
+        let (flat, cloud) = (scene(1000.0), scene(16_000.0));
+        // A flat scene is developed a stop over its average, one with cloud four stops up is not.
+        assert!(((flat.0 / flat.1).log2() - HIGHLIGHT_OFFSET_EV).abs() < 0.1);
+        assert!((cloud.0 / cloud.1).log2() < -0.5);
+        assert_eq!(cloud.2, cloud.0);
     }
 
     #[test]
