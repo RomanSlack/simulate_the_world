@@ -67,7 +67,7 @@ struct Frame {
     season: [[f32; 4]; 16],
 }
 
-/// GPU row per individual: radius, height, grid slice, kind; first leaf, leaves, first wood, pieces.
+/// GPU row per individual: radius, height, density at texel 1, kind; first leaf, leaves, first wood, pieces.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct Arch {
@@ -349,14 +349,15 @@ impl SteppeShrubs {
         });
         let (mut leaves, mut segs, mut archs, mut lib) = (Vec::<Leaf>::new(), Vec::<Seg>::new(), Vec::new(), Vec::new());
         let slices = plants.len();
-        let mut texels: Vec<half::f16> = Vec::with_capacity(slices * GRID.pow(3));
-        for (i, p) in plants.iter().enumerate() {
+        let mut texels: Vec<u8> = Vec::with_capacity(slices * GRID.pow(3));
+        for p in &plants {
+            let peak = p.grid.iter().fold(1e-3f32, |a, b| a.max(*b));
             let leaf = [leaves.len() as u32, p.leaves.len() as u32];
             let seg = [segs.len() as u32, p.segs.len() as u32];
-            archs.push(Arch { size: [p.r, p.h, i as f32, p.kind as u32 as f32], range: [leaf[0], leaf[1], seg[0], seg[1]] });
+            archs.push(Arch { size: [p.r, p.h, peak, p.kind as u32 as f32], range: [leaf[0], leaf[1], seg[0], seg[1]] });
             leaves.extend_from_slice(&p.leaves);
             segs.extend_from_slice(&p.segs);
-            texels.extend(p.grid.iter().map(|x| half::f16::from_f32(*x)));
+            texels.extend(p.grid.iter().map(|x| (x / peak * 255.0).round() as u8));
             let own: Vec<f32> = p.leaves.iter().filter(|l| (l.info & 15) < 5).map(|l| (l.size & 0xffff) as f32 / 8000.0).collect();
             lib.push(Lib { kind: p.kind, h: p.h, r: p.r, leaf, seg, radii: p.segs.iter().map(|s| s.ra).collect(), leaf_len: own.iter().sum::<f32>() / own.len() as f32 });
         }
@@ -373,15 +374,15 @@ impl SteppeShrubs {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
-            format: wgpu::TextureFormat::R16Float,
+            format: wgpu::TextureFormat::R8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
         gpu.queue.write_texture(
             tex.as_image_copy(),
-            bytemuck::cast_slice(&texels),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(2 * GRID as u32), rows_per_image: Some(GRID as u32) },
+            &texels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(GRID as u32), rows_per_image: Some(GRID as u32) },
             size,
         );
         let sampler = dev.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });

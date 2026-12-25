@@ -23,7 +23,7 @@ fn main() {
         data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
     });
     assert!(slangc.is_file(), "stw-shrubs: slangc not found at {} (see render-core build.rs)", slangc.display());
-    for name in ["shrubs", "near"] {
+    for name in ["shrubs", "near", "steppe"] {
         let result = Command::new(&slangc)
             .arg(root.join(format!("shaders/{name}.slang")))
             .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name"])

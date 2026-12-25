@@ -116,17 +116,17 @@ fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
     })
 }
 
-struct Raster {
-    o: DVec3,
-    e: DVec3,
-    n: DVec3,
+pub(crate) struct Raster {
+    pub(crate) o: DVec3,
+    pub(crate) e: DVec3,
+    pub(crate) n: DVec3,
     half: f64,
     k: usize,
-    pos: Vec<DVec3>,
+    pub(crate) pos: Vec<DVec3>,
 }
 
 impl Raster {
-    fn build(height: &HeightFn, c: DVec3, half: f64) -> Self {
+    pub(crate) fn build(height: &HeightFn, c: DVec3, half: f64) -> Self {
         let (lat, lon, _) = ecef_to_geodetic(c);
         let up = normal_from_geodetic(lat, lon);
         let e = DVec3::Z.cross(up).normalize();
@@ -144,7 +144,7 @@ impl Raster {
         }
         Raster { o, e, n, half, k, pos }
     }
-    fn at(&self, x: f64, y: f64) -> Option<DVec3> {
+    pub(crate) fn at(&self, x: f64, y: f64) -> Option<DVec3> {
         let (gx, gy) = ((x + self.half) / RASTER_M, (y + self.half) / RASTER_M);
         if gx < 0.0 || gy < 0.0 || gx >= (self.k - 1) as f64 || gy >= (self.k - 1) as f64 {
             return None;
@@ -154,7 +154,7 @@ impl Raster {
         let p = |i: usize, j: usize| self.pos[j * self.k + i];
         Some((p(i, j) * (1.0 - tx) + p(i + 1, j) * tx) * (1.0 - ty) + (p(i, j + 1) * (1.0 - tx) + p(i + 1, j + 1) * tx) * ty)
     }
-    fn normal(&self, x: f64, y: f64) -> Option<DVec3> {
+    pub(crate) fn normal(&self, x: f64, y: f64) -> Option<DVec3> {
         let dx = self.at(x + RASTER_M, y)? - self.at(x - RASTER_M, y)?;
         let dy = self.at(x, y + RASTER_M)? - self.at(x, y - RASTER_M)?;
         Some(dx.cross(dy).normalize())
@@ -236,6 +236,9 @@ impl NearPlacement {
                 continue;
             }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
+            if cr.sage {
+                continue; // grown plants, src/steppe.rs (ADR 0126)
+            }
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
             out.push((
