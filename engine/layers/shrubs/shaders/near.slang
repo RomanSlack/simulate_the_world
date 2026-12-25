@@ -48,7 +48,8 @@ float4 lobe(uint seed, uint k, uint n, uint kind)
     float a = 2.399963 * float(k) + TAU * rnd3(seed, 3u).x + 0.8 * (h.x - 0.5);
     float top = sqrt(max(1.0 - r * r * 0.95, 0.05));
     float R = kind == 0u ? 0.34 + 0.12 * h.y : 0.26 + 0.12 * h.y;
-    float z = kind == 0u ? lerp(0.45, 0.80, top) * (0.80 + 0.35 * h.z) - 0.05 : lerp(0.28, 0.72, top) * (0.80 + 0.35 * h.z);
+    // foliage reaches the ground at the rim (thicket mantle, sagebrush mounds)
+    float z = kind == 0u ? lerp(0.16, 0.80, top) * (0.75 + 0.45 * h.z) : lerp(0.06, 0.70, top) * (0.75 + 0.45 * h.z);
     return float4(r * cos(a), r * sin(a), min(z, 0.86), R);
 }
 
@@ -78,6 +79,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     bool gone = float(e) >= drawn;
     o.light = float4(1.0, 1.0, 1.0, resolved);
     if (e < stems)
+        o.light.xy = float2(0.35, 0.45) * lerp(1.0, 0.45, closed); // under the leaves
+    if (e < stems)
     {
         // stems: root, bend, lobe centre; strips that face the camera
         uint k = e / 2u;
@@ -89,7 +92,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float3 hk = rnd3(seed + k, 21u);
         float3 mid = lerp(root, tip, 0.5) + float3((hk.xy - 0.5) * 0.2 * r, 0.06 * h) - float3(tip.xy * 0.14, 0.0);
         float3 a = upper ? mid : root, b = upper ? tip : mid;
-        float w0 = (kind == 0u ? 0.011 : 0.012) * h * (0.6 + 0.8 * hk.z);
+        float w0 = (kind == 0u ? 0.0055 : 0.0060) * h * (0.6 + 0.8 * hk.z);
         float wa = upper ? 0.7 * w0 : w0, wb = upper ? 0.35 * w0 : 0.7 * w0;
         bool end = corner >= 2u;
         float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
@@ -100,7 +103,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         n = normalize(cross(across, ax) + 0.0001);
         n = dot(n, cam - a) < 0.0 ? -n : n;
         n = normalize(n + across * sd * 0.8);
-        o.refl = (kind == 0u ? float3(0.150, 0.135, 0.115) : float3(0.130, 0.105, 0.080)) * (0.7 + 0.5 * hk.x);
+        o.refl = (kind == 0u ? float3(0.085, 0.077, 0.066) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
         o.trans = float3(0.0, 0.0, 0.0);
         o.uv = float2(sd, end ? 1.0 : 0.0);
         o.light.z = 1.0;
@@ -169,8 +172,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
         // canopy means are the shader shrubs.slang's hue; a leaf reflects about twice its canopy
-        if (kind == 0u) { o.refl = float3(0.060, 0.086, 0.025) * t3; o.trans = float3(0.050, 0.080, 0.012) * t3; }
-        else if (kind == 1u) { o.refl = float3(0.215, 0.235, 0.170) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
+        if (kind == 0u) { o.refl = float3(0.074, 0.096, 0.028) * t3; o.trans = float3(0.064, 0.092, 0.014) * t3; }
+        else if (kind == 1u) { o.refl = float3(0.250, 0.272, 0.200) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
         else { o.refl = float3(0.150, 0.195, 0.080) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
         if (h2.z < 0.02)
             o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
@@ -178,6 +181,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
     float hz = max(p.z, 0.0);
     w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
+    gone = gone || dot(w, w) < 0.36; // nothing against the lens
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
     o.wp = w;
     o.n = ex * n.x + ey * n.y + up * n.z;

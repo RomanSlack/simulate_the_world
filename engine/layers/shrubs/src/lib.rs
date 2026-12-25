@@ -70,7 +70,8 @@ pub const SAGE_COVER: f32 = 0.16;
 pub const SAGE_OCC: f32 = 0.62;
 pub const SAGE_H_M: f32 = 0.85;
 /// Distance over which crowns pass from leaves (`shrubs.near`) to `shrubs.surface` (m).
-pub const NEAR_FADE_M: [f32; 2] = [70.0, 45.0];
+pub const NEAR_FADE_M: [f32; 2] = [160.0, 110.0];
+pub const SAGE_FADE_M: [f32; 2] = [90.0, 60.0];
 /// Foothill zone (ADR 0095): full below the first height (ellipsoidal m), none above the second.
 /// There the 3 to 6 m class is shrub canopy in every community and the canopy closes further
 /// than the lidar measured, 1 - (1 - s)^(1 + ZONE_CLOSE).

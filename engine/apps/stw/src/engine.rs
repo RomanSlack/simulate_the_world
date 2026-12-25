@@ -933,6 +933,9 @@ impl Engine {
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
+            if d.shrubs {
+                tb.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
+            }
             Some(tb)
         } else {
             None

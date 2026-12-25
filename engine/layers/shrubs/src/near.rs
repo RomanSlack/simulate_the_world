@@ -28,10 +28,12 @@ pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surfac
 const LEAVES: u32 = 6000;
 const LEVELS: usize = 8;
 /// Leaves drawn per squared pixel of crown height.
-const LEAVES_PER_PX2: f64 = 0.5;
+const LEAVES_PER_PX2: f64 = 0.35;
 const MAX_NEAR: usize = 1 << 15;
 /// The placement re-runs when the camera has moved this far (m).
-const REPLACE_M: f64 = 12.0;
+const REPLACE_M: f64 = 24.0;
+/// A background placement is applied this many frames after it starts (rule 3).
+const APPLY_AFTER_FRAMES: u64 = 8;
 const RASTER_M: f64 = 2.0;
 
 pub type HeightFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
@@ -237,9 +239,19 @@ pub fn near_u(h2: [u32; 3]) -> f32 {
     (((h2[0] & 0xff) << 8) | (h2[1] & 0xff)) as f32 / 65_536.0
 }
 
+/// Share of the crowns drawn as leaves at a distance (m).
+pub fn near_fade(sage: bool, d: f32) -> f32 {
+    let f = if sage { SAGE_FADE_M } else { NEAR_FADE_M };
+    1.0 - smoothstep(f[1], f[0], d)
+}
+
+type Placed = Vec<(DVec3, NearShrub, f32)>;
+
 struct NearState {
+    frame: u64,
+    pending: Option<(u64, DVec3, std::sync::mpsc::Receiver<Placed>)>,
     centre: DVec3,
-    list: Vec<(DVec3, NearShrub, f32)>,
+    list: Placed,
     draws: Vec<(u32, std::ops::Range<u32>)>,
 }
 
@@ -252,7 +264,7 @@ struct Shared {
 
 pub struct NearShrubs {
     shared: Rc<Shared>,
-    place: NearPlacement,
+    place: Arc<NearPlacement>,
 }
 
 impl NearShrubs {
@@ -290,10 +302,10 @@ impl NearShrubs {
         let buf = |label, size, usage| dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         let frame = buf("shrubs.near.frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let inst = buf("shrubs.near.instances", (MAX_NEAR * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
-        let state = RefCell::new(NearState { centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new() });
+        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new() });
         let shared = Rc::new(Shared { pipe, frame, inst, state });
         graph.add_pass(Box::new(NearPass { shared: shared.clone(), bind: None }));
-        Self { shared, place }
+        Self { shared, place: Arc::new(place) }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &NearInput) {
@@ -306,11 +318,26 @@ impl NearShrubs {
         }
         // Centres snap to a planet-fixed grid, so the set drawn depends on the pose only.
         let centre = (f.camera_ecef / REPLACE_M).round() * REPLACE_M;
-        if centre != st.centre {
-            let t = std::time::Instant::now();
-            st.list = self.place.place(centre, outer + REPLACE_M);
+        st.frame += 1;
+        let r = outer + REPLACE_M;
+        let now = st.frame;
+        if let Some((_, c, rx)) = st.pending.take_if(|p| now >= p.0 + APPLY_AFTER_FRAMES) {
+            st.list = rx.recv().expect("shrubs.near placement");
+            st.centre = c;
+        }
+        if (centre - st.centre).length() > 4.0 * REPLACE_M {
+            // first frame or a cut: block
+            st.pending = None;
+            st.list = self.place.place(centre, r);
             st.centre = centre;
-            eprintln!("shrubs.near: {} crowns placed in {:.0} ms", st.list.len(), t.elapsed().as_secs_f64() * 1e3);
+            eprintln!("shrubs.near: {} crowns placed", st.list.len());
+        } else if centre != st.centre && st.pending.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let p = self.place.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(p.place(centre, r));
+            });
+            st.pending = Some((st.frame, centre, rx));
         }
         let m = f.view_proj;
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
@@ -323,11 +350,11 @@ impl NearShrubs {
             let up = Vec3::new(s.up_r[0], s.up_r[1], s.up_r[2]).as_dvec3();
             let centre = rel + up * 0.5 * h;
             let r = h.max(2.0 * s.up_r[3] as f64);
-            if *u >= smoothstep(NEAR_FADE_M[0], NEAR_FADE_M[1], rel.length() as f32) || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
+            if *u >= near_fade(s.tint[3] > 0.5, rel.length() as f32) || planes.iter().any(|p| p.truncate().dot(centre) + p.w < -r) {
                 continue;
             }
             let px = h / centre.length().max(0.5) / f.px_angle;
-            s.drawn = ((px * px * LEAVES_PER_PX2) as f32).clamp(150.0, s.full);
+            s.drawn = ((px * px * LEAVES_PER_PX2) as f32).clamp(60.0, s.full);
             s.pos_h = [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]];
             let level = ((LEAVES as f32 / s.drawn).log2().floor().max(0.0) as usize).min(LEVELS - 1);
             levels[level].push(s);
