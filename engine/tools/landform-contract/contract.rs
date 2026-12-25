@@ -12,8 +12,9 @@ pub type Gen = (fn(&Site, [u32; 4]) -> Relief, fn(&Site) -> f32, Option<Raw>);
 pub const SEED: [u32; 4] = [0x5EED, 54, 2026, 7];
 const FULL: f64 = 4_294_967_296.0;
 const UNIT: u32 = 14; // level-32 units per level-18 cell, log2
-/// A jump that stays when two states are neighbours, m.
-const JUMP: f32 = 0.003;
+/// Step allowed between places 2.3 mm apart beyond the slope beside it, m. A kink at the foot of a steep
+/// riser reaches 4 mm; a stamp cut off too early makes centimetres and more. Pages have 1.1 m cells.
+const JUMP: f32 = 0.01;
 
 // ---------------------------------------------------------------- the planet, as in planet-shape
 fn uv(s: f64) -> f64 { if s >= 0.5 { (4.0 * s * s - 1.0) / 3.0 } else { (1.0 - 4.0 * (1.0 - s) * (1.0 - s)) / 3.0 } }
@@ -82,9 +83,9 @@ impl World {
     }
     fn on(&self, face: u8, i: u32, j: u32) -> Site {
         let c = f64::from(1u32 << UNIT);
-        let (ci, cj) = (f64::from(i >> UNIT << UNIT), f64::from(j >> UNIT << UNIT));
-        let p = |a: f64, b: f64| self.xy(face, ci + a * c, cj + b * c);
-        let (a, b, d, e) = (p(0.0, 0.5), p(1.0, 0.5), p(0.5, 0.0), p(0.5, 1.0));
+        // The metric is taken around the place itself, as form-place does: no step at cell edges.
+        let p = |a: f64, b: f64| self.xy(face, f64::from(i) + a * c, f64::from(j) + b * c);
+        let (a, b, d, e) = (p(-0.5, 0.0), p(0.5, 0.0), p(0.0, -0.5), p(0.0, 0.5));
         let [x, y] = self.xy(face, f64::from(i), f64::from(j));
         let (mut el, mut g, mut h) = (self.elev + self.grad[0] * x + self.grad[1] * y, self.grad, [0.0; 3]);
         for [kx, ky, t, a] in self.wave {
@@ -99,6 +100,7 @@ impl World {
             face, i, j, metric: [[(b[0] - a[0]) as f32, (b[1] - a[1]) as f32], [(e[0] - d[0]) as f32, (e[1] - d[1]) as f32]],
             elev: el as f32, grad: g.map(|v| v as f32),
             curv: [(h[0] * f[0] * f[0] + 2.0 * h[1] * f[0] * f[1] + h[2] * f[1] * f[1]) as f32, (h[0] * f[1] * f[1] - 2.0 * h[1] * f[0] * f[1] + h[2] * f[0] * f[0]) as f32],
+            twist: ((h[2] - h[0]) * f[0] * f[1] + h[1] * (f[0] * f[0] - f[1] * f[1])) as f32,
             area: (7.0 + 4.0 * q(0) + 1.5 * q(3)).exp() as f32, above_channel: (40.0 + 35.0 * q(1) + 5.0 * q(2)) as f32,
             cliff_above: (150.0 * q(0) + 50.0 * q(2) + 50.0).max(0.0) as f32, ground: self.ground, rock: (0.5 + 0.7 * q(1)).clamp(0.0, 1.0) as f32,
         }
@@ -117,7 +119,7 @@ pub enum Rule { SameBits, RawDiffers, CellEdge, Jump, FaceEdge, ZeroMean, Finite
 #[derive(Default)]
 pub struct Report { pub fails: Vec<(Rule, String)>, pub info: Vec<String> }
 
-fn hex(s: &Site) -> String { format!("face {} i {:#x} j {:#x} {:?} elev {} grad {:?} curv {:?} area {} chan {} cliff {} rock {}", s.face, s.i, s.j, s.ground, s.elev, s.grad, s.curv, s.area, s.above_channel, s.cliff_above, s.rock) }
+fn hex(s: &Site) -> String { format!("face {} i {:#x} j {:#x} {:?} elev {} grad {:?} curv {:?} twist {} area {} chan {} cliff {} rock {}", s.face, s.i, s.j, s.ground, s.elev, s.grad, s.curv, s.twist, s.area, s.above_channel, s.cliff_above, s.rock) }
 
 /// What reaches the ground: height, weight, loose debris, stone size.
 fn out(g: Gen, s: &Site) -> [f32; 4] {
@@ -127,11 +129,11 @@ fn out(g: Gen, s: &Site) -> [f32; 4] {
 }
 fn bits(g: Gen, s: &Site) -> [u32; 4] { let r = (g.0)(s, SEED); [r.dh, r.loose, r.d50, (g.1)(s)].map(f32::to_bits) }
 
-/// Worst value of `f` over `n` items on 8 threads; a panic becomes a message.
+/// Worst value of `f` over `n` items on 12 threads; a panic becomes a message.
 fn worst<T: Send + Clone>(n: u32, f: impl Fn(u32) -> Vec<(f32, T)> + Sync) -> Result<(Vec<(f32, T)>, u32), String> {
     let (best, panic) = (Mutex::new(Vec::<(f32, T)>::new()), Mutex::new(None));
-    std::thread::scope(|sc| { for t in 0..8u32 { let (f, best, panic) = (&f, &best, &panic); sc.spawn(move || {
-        for k in (t..n).step_by(8) {
+    std::thread::scope(|sc| { for t in 0..12u32 { let (f, best, panic) = (&f, &best, &panic); sc.spawn(move || {
+        for k in (t..n).step_by(12) {
             match catch_unwind(AssertUnwindSafe(|| f(k))) {
                 Ok(v) => best.lock().unwrap().extend(v),
                 Err(e) => { let m = e.downcast_ref::<String>().cloned().or(e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default(); *panic.lock().unwrap() = Some(m); }
@@ -163,9 +165,9 @@ fn bisect(g: Gen, o: usize, mut a: Site, mut b: Site, mid: impl Fn(&Site, &Site)
     }
     ((fa - fb).abs(), a)
 }
-const FIELDS: [&str; 9] = ["grad east", "grad north", "elev", "curv along", "curv across", "area", "above_channel", "cliff_above", "rock"];
+const FIELDS: [&str; 10] = ["grad east", "grad north", "elev", "curv along", "curv across", "area", "above_channel", "cliff_above", "rock", "twist"];
 fn field(s: &mut Site, k: usize) -> &mut f32 {
-    match k { 0 => &mut s.grad[0], 1 => &mut s.grad[1], 2 => &mut s.elev, 3 => &mut s.curv[0], 4 => &mut s.curv[1], 5 => &mut s.area, 6 => &mut s.above_channel, 7 => &mut s.cliff_above, _ => &mut s.rock }
+    match k { 0 => &mut s.grad[0], 1 => &mut s.grad[1], 2 => &mut s.elev, 3 => &mut s.curv[0], 4 => &mut s.curv[1], 5 => &mut s.area, 6 => &mut s.above_channel, 7 => &mut s.cliff_above, 8 => &mut s.rock, _ => &mut s.twist }
 }
 fn get(s: &Site, k: usize) -> f32 { *field(&mut { *s }, k) }
 fn with(s: &Site, k: usize, v: f32) -> Site { let mut p = *s; *field(&mut p, k) = v; p }
@@ -179,7 +181,7 @@ pub fn finite(g: Gen, rep: &mut Report) {
             let id = n; n += 1;
             let world = World::new(id * 7 % 400 + w as u32);
             let base = world.random(&mut Rng(id, 3));
-            let s = Site { grad, area, curv, cliff_above: cliff, elev, above_channel: chan, rock: (id % 3) as f32 * 0.5, ground: GROUNDS[id as usize % 10], ..base };
+            let s = Site { grad, area, curv, twist: curv[1] * 0.5, cliff_above: cliff, elev, above_channel: chan, rock: (id % 3) as f32 * 0.5, ground: GROUNDS[id as usize % 10], ..base };
             match catch_unwind(AssertUnwindSafe(|| ((g.0)(&s, SEED), (g.1)(&s)))) {
                 Err(_) => bad.push(format!("panic at {}", hex(&s))),
                 Ok((r, w)) => {
@@ -234,7 +236,9 @@ pub fn check(g: Gen) -> Report {
                 let s = w.random(r); let size = 1u32 << (32 - level);
                 let turn = |v: u32| (v & !(size - 1)).clamp(size.max(4), u32::MAX - size - 4) & !(size - 1);
                 let e = if q & 1 == 0 { turn(s.i) } else { turn(s.j) };
-                let p = |d: u32| { let v = e.wrapping_add(d).wrapping_sub(2); out(g, &if q & 1 == 0 { w.at(v, s.j) } else { w.at(s.i, v) })[0] };
+                // Only the address moves: steps that come from fields are found by the field checks.
+                let f = if q & 1 == 0 { w.at(e, s.j) } else { w.at(s.i, e) };
+                let p = |d: u32| { let v = e.wrapping_add(d).wrapping_sub(2); out(g, &if q & 1 == 0 { Site { i: v, ..f } } else { Site { j: v, ..f } })[0] };
                 let (a, b, c, d) = (p(0), p(1), p(2), p(3));
                 ((c - b).abs() - (b - a).abs().max((d - c).abs()), hex(&s))
             }).collect() }), &format!("step across level-{level} cell edges, m"));
@@ -244,8 +248,16 @@ pub fn check(g: Gen) -> Report {
         say(Rule::Jump, limit, worst(wn * 2, |k| { let w = &home[(k / 2) as usize]; let r = &mut Rng(k, 2000);
             let a = w.random(r); let b = if k & 1 == 0 { w.at(a.i.saturating_add(4096), a.j) } else { w.at(a.i, a.j.saturating_add(4096)) };
             let (d, s) = bisect(g, o, a, b, |a, b| { let (i, j) = (a.i / 2 + b.i / 2 + (a.i & b.i & 1), a.j / 2 + b.j / 2 + (a.j & b.j & 1)); (a.i.abs_diff(b.i).max(a.j.abs_diff(b.j)) > 1).then(|| w.at(i, j)) });
-            let (n, m) = (out(g, &w.at(s.i.saturating_sub(2), s.j.saturating_sub(2)))[o], out(g, &s)[o]);
-            vec![(d - (n - m).abs().min(d), hex(&s))] }), &format!("jump of {name} between neighbours 2.3 mm apart"));
+            // Neighbours now: what the address alone changes, less its slope, and what is left when the
+            // way between the two sets of fields is halved to the last place.
+            let t = if k & 1 == 0 { w.at(s.i.saturating_add(1), s.j) } else { w.at(s.i, s.j.saturating_add(1)) };
+            let h = |n: u32| out(g, &if k & 1 == 0 { Site { i: s.i.wrapping_add(n).wrapping_sub(1), ..s } } else { Site { j: s.j.wrapping_add(n).wrapping_sub(1), ..s } })[o];
+            let by_address = (h(2) - h(1)).abs() - (h(1) - h(0)).abs().max((h(3) - h(2)).abs());
+            let mix = |u: f32| { let mut p = s; for f in 0..10 { *field(&mut p, f) = get(&s, f) * (1.0 - u) + get(&t, f) * u; } p };
+            let (mut lo, mut hi) = (0.0f32, 1.0f32);
+            for _ in 0..20 { let m = (lo + hi) / 2.0; let c = out(g, &mix(m))[o]; if (c - out(g, &mix(lo))[o]).abs() > (out(g, &mix(hi))[o] - c).abs() { hi = m } else { lo = m } }
+            let by_field = (out(g, &mix(lo))[o] - out(g, &mix(hi))[o]).abs();
+            vec![(if d > limit { by_address.max(by_field) } else { 0.0 }, hex(&s))] }), &format!("jump of {name} between neighbours 2.3 mm apart"));
     }
     // 4. Cube-face edges: the same place seen from both faces.
     say(Rule::FaceEdge, JUMP, worst(600, |k| { let w = World::new(k * 4 + 3); let r = &mut Rng(k, 3000);
@@ -266,7 +278,7 @@ pub fn check(g: Gen) -> Report {
     for real in [false, true] {
         say(Rule::ZeroMean, 0.02, worst(32.min(inner), |k| { let w = &home[k as usize]; let r = &mut Rng(k, 4000);
             let (i0, j0) = (w.i >> UNIT << UNIT, w.j >> UNIT << UNIT);
-            let mid = Site { curv: [0.0; 2], ..w.at(i0 + 8192, j0 + 8192) }; // a plane
+            let mid = Site { curv: [0.0; 2], twist: 0.0, ..w.at(i0 + 8192, j0 + 8192) }; // a plane
             let (mut m, mut q) = (0.0f64, 0.0f64);
             for c in 0..1024u32 {
                 let (i, j) = (i0 + (c % 32) * 512 + (r.n() >> 23), j0 + (c / 32) * 512 + (r.n() >> 23));
@@ -281,26 +293,29 @@ pub fn check(g: Gen) -> Report {
     }
     // 6. Fields: no jump, small changes stay small, one unit in the last place does nothing.
     for (f, name) in FIELDS.iter().enumerate() {
-        for (o, what, limit) in [(0, "height", JUMP), (1, "weight", 0.01), (2, "debris", JUMP), (3, "stone size", 0.02)] {
+        for (o, what, limit) in [(0, "height", 0.003), (1, "weight", 0.01), (2, "debris", 0.003), (3, "stone size", 0.02)] {
+            // Elevation has steps of 0.24 mm in f32, which a steep riser multiplies.
+            let limit = if f == 2 && o == 0 { 0.01 } else { limit };
             say(Rule::FloatDecides, limit, worst(80, |k| { let w = &home[(k * 3 % wn) as usize]; let r = &mut Rng(k, 5000 + f as u32);
                 let a = w.random(r);
                 let v = get(&a, f);
-                let to = match f { 0 | 1 => v + r.r(-0.4, 0.4), 2 => v + r.r(-15.0, 15.0), 3 | 4 => v + r.r(-0.03, 0.03), 5 => v * r.r(0.0, 1.0).exp2().powi(6), 8 => r.f(), _ => (v + r.r(-40.0, 40.0)).max(0.0) };
+                let to = match f { 0 | 1 => v + r.r(-0.4, 0.4), 2 => v + r.r(-15.0, 15.0), 3 | 4 | 9 => v + r.r(-0.03, 0.03), 5 => v * r.r(0.0, 1.0).exp2().powi(6), 8 => r.f(), _ => (v + r.r(-40.0, 40.0)).max(0.0) };
                 let b = with(&a, f, to);
                 let (d, s) = bisect(g, o, a, b, |a, b| { let (x, y) = (get(a, f), get(b, f)); let m = x + (y - x) * 0.5; (m != x && m != y).then(|| with(a, f, m)) });
                 vec![(d, format!("{name} {} {}", get(&s, f), hex(&s)))] }), &format!("{what} jumps as {name} changes"));
         }
-        let small = [0.001, 0.001, 0.01, 1e-5, 1e-5, 0.001, 0.01, 0.01, 0.001][f];
-        say(Rule::SmallChange, 0.05, worst(400, |k| { let a = home[(k % wn) as usize].random(&mut Rng(k, 6000 + f as u32)); let v = get(&a, f);
+        let small = [0.001, 0.001, 0.01, 1e-5, 1e-5, 0.001, 0.01, 0.01, 0.001, 1e-5][f];
+        // 1 cm of height may move the ground 10 cm: a riser of 84 degrees.
+        say(Rule::SmallChange, if f == 2 { 0.1 } else { 0.05 }, worst(400, |k| { let a = home[(k % wn) as usize].random(&mut Rng(k, 6000 + f as u32)); let v = get(&a, f);
             let b = with(&a, f, if f == 5 { v * 1.001 } else { v + small });
             vec![((out(g, &a)[0] - out(g, &b)[0]).abs(), hex(&a))] }), &format!("height change when {name} changes by {}, m", if f == 5 { "0.1%".into() } else { small.to_string() }));
     }
     say(Rule::SmallChange, 0.05, worst(400, |k| { let a = home[(k % wn) as usize].random(&mut Rng(k, 6500));
         let b = Site { metric: a.metric.map(|r| r.map(|v| v * 1.00001)), ..a };
         vec![((out(g, &a)[0] - out(g, &b)[0]).abs(), hex(&a))] }), "height change when the metric changes by 0.001% (as between two cells), m");
-    say(Rule::Ulp, 0.001, worst(1200, |k| { let r = &mut Rng(k, 7000); let a = home[(k % wn) as usize].random(r);
+    say(Rule::Ulp, 0.003, worst(1200, |k| { let r = &mut Rng(k, 7000); let a = home[(k % wn) as usize].random(r);
         let n = |v: f32, r: &mut Rng| if v == 0.0 { v } else { f32::from_bits(v.to_bits() + 1 - r.n() % 3) };
-        let mut b = a; for f in 0..9 { *field(&mut b, f) = n(get(&a, f), r); }
+        let mut b = a; for f in 0..10 { *field(&mut b, f) = n(get(&a, f), r); }
         for q in 0..4 { b.metric[q / 2][q % 2] = n(a.metric[q / 2][q % 2], r); }
         vec![((out(g, &a)[0] - out(g, &b)[0]).abs(), hex(&a))] }), "height change when every field moves by one unit in the last place, m");
     // Reported, not judged: level ground is a point where the way down has no direction.

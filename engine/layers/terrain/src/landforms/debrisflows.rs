@@ -43,6 +43,14 @@ fn squeeze(s: &Site, along: f32) -> f32 {
     smooth(0.15, 0.6, g) / g.max(1.0)
 }
 
+/// Metres along the fall `f` and across it from a stamp whose place in its cell is drawn by `at`;
+/// `c`: from the middle of that cell, `k`: its side in level-18 cells.
+fn offset(s: &Site, c: [f32; 2], k: f32, f: [f32; 2], at: u32) -> [f32; 2] {
+    let (p, q) = (((at & 0xffff) as f32 / 65536.0 - 0.5) * k, ((at >> 16) as f32 / 65536.0 - 0.5) * k);
+    let e = [c[0] - p * s.metric[0][0] - q * s.metric[1][0], c[1] - p * s.metric[0][1] - q * s.metric[1][1]];
+    [e[0] * f[0] + e[1] * f[1], e[1] * f[0] - e[0] * f[1]]
+}
+
 /// One size of tracks: cells of `level`, `per` cell, half crest distance from `w[0]` to `w[1]` m.
 struct Size { level: u32, per: u32, w: [f32; 2], stream: u32 }
 const SIZES: [Size; 2] = [Size { level: 16, per: 4, w: [3.0, 8.0], stream: 0 }, Size { level: 17, per: 2, w: [2.0, 3.5], stream: 16 }];
@@ -58,15 +66,15 @@ fn tracks(s: &Site, seed: [u32; 4], z: &Size, rough: [f32; 2]) -> (f32, f32) {
     let (mut h, mut b) = (0.0, 0.0);
     for (ci, cj) in s.around(z.level) {
         let c = s.from_cell(z.level, ci, cj);
+        let at = hash(seed, s.face, z.level, ci, cj, S + z.stream);
         for n in 0..z.per {
-            let r = hash(seed, s.face, z.level, ci, cj, S + z.stream + n);
-            let (p, q) = ((unit(r[0]) - 0.5) * k, (unit(r[1]) - 0.5) * k);
-            let e = [c[0] - p * s.metric[0][0] - q * s.metric[1][0], c[1] - p * s.metric[0][1] - q * s.metric[1][1]];
             // Along the fall from -1 at the head to 1 at the snout, and metres across it.
-            let along = e[0] * f[0] + e[1] * f[1];
+            let [along, over] = offset(s, c, k, f, at[n as usize]);
+            if along.abs() >= 0.8 * cell || over.abs() > 3.6 * z.w[1] + 6.0 { continue; }
+            let r = hash(seed, s.face, z.level, ci, cj, S + z.stream + 1 + n);
             let l = along / (cell * (0.45 + 0.35 * byte(r[2], 0)));
             if l.abs() >= 1.0 { continue; }
-            let x = e[1] * f[0] - e[0] * f[1] + rough[0];
+            let x = over + rough[0];
             let big = byte(r[2], 1);
             let w = z.w[0] + (z.w[1] - z.w[0]) * big * big;
             if x.abs() > 3.6 * w { continue; }
@@ -98,17 +106,17 @@ fn lobes(s: &Site, seed: [u32; 4], push: f32) -> f32 {
     let mut h = 0.0;
     for (ci, cj) in s.around(LOBE.0) {
         let c = s.from_cell(LOBE.0, ci, cj);
+        let at = [0, 1].map(|n| hash(seed, s.face, LOBE.0, ci, cj, S + 48 + n));
         for n in 0..LOBE.1 {
-            let r = hash(seed, s.face, LOBE.0, ci, cj, S + 48 + n);
-            let (p, q) = ((unit(r[0]) - 0.5) * k, (unit(r[1]) - 0.5) * k);
-            let e = [c[0] - p * s.metric[0][0] - q * s.metric[1][0], c[1] - p * s.metric[0][1] - q * s.metric[1][1]];
-            let along = e[0] * f[0] + e[1] * f[1];
+            let [along, over] = offset(s, c, k, f, at[n as usize / 4][n as usize % 4]);
+            if along.abs() >= 0.85 * cell || (over + push).abs() >= 22.0 { continue; }
+            let r = hash(seed, s.face, LOBE.0, ci, cj, S + 50 + n);
             let l = along / (cell * (0.5 + 0.35 * byte(r[2], 0)));
             // Blunt below, drawn out above.
             if l.abs() >= 1.0 { continue; }
             let l = l + 0.35 * (l * l - 1.0);
             let w = 9.0 + 13.0 * byte(r[2], 1);
-            let u = (e[1] * f[0] - e[0] * f[1] + push) / w;
+            let u = (over + push) / w;
             // A swale on both sides, as deep as the tongue is high, keeps the mean.
             if u.abs() < 1.0 { h += LOBE.2 * squeeze(s, along) * (0.3 + byte(r[3], 0)) * bump(l) * bump(u) * (1.0 - 7.0 * u * u); }
         }
@@ -134,7 +142,7 @@ fn lumps(s: &Site, seed: [u32; 4], level: u32) -> f32 {
     h
 }
 /// Metres of [`lumps`] per level (cells of 16, 8, 4, 2 m).
-const LUMPS: [(u32, f32); 4] = [(19, 0.34), (20, 0.30), (21, 0.21), (22, 0.13)];
+const LUMPS: [(u32, f32); 4] = [(19, 0.52), (20, 0.42), (21, 0.27), (22, 0.14)];
 
 fn all(s: &Site, seed: [u32; 4]) -> (f32, f32) {
     // Without a fall there is no direction to lay a track along.
@@ -143,9 +151,9 @@ fn all(s: &Site, seed: [u32; 4]) -> (f32, f32) {
     let (mut h, mut b) = (0.0, 0.0);
     for (n, (_, a)) in n.iter().zip(LUMPS) { h += a * n; }
     if run > 0.0 {
-        h += run * lobes(s, seed, 5.0 * n[0]);
+        h += run * lobes(s, seed, 6.0 * n[0] + 2.0 * n[1]);
         for z in &SIZES {
-            let t = tracks(s, seed, z, [4.0 * n[0] + 1.6 * n[1] + 0.5 * n[2], 2.0 * n[1] + 1.5 * n[2]]);
+            let t = tracks(s, seed, z, [4.5 * n[0] + 2.4 * n[1] + 0.8 * n[2], 2.0 * n[1] + 1.5 * n[2]]);
             h += run * t.0;
             b += run * t.1;
         }
