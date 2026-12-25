@@ -74,35 +74,51 @@ fn clearance(t: &Talus, s: &Solid) -> (f64, f64) {
     (c.0, c.1 - c.0)
 }
 
+/// Everything a block of `tile` can touch: all blocks around it that settle before it, and its own layer.
+fn around(t: &Talus, key: TileKey, b: &Block) -> Vec<Block> {
+    let (lat, lon, _) = ecef_to_geodetic(b.centre);
+    let (c, _) = normal_to_key(normal_from_geodetic(lat, lon), 30);
+    let mut near = t.below(key.0, FACE, (c.i as u64) << 2, (c.j as u64) << 2, b.centre, 2.0 * b.half.x);
+    for q in 0..9 {
+        let same = t.tile((key.0, key.1, key.2 + q % 3 - 1, key.3 + q / 3 - 1));
+        near.extend(same.iter().filter(|o| o.seed != b.seed && o.centre.distance(b.centre) < 1.5 * (o.half.x + b.half.x)));
+    }
+    near
+}
+
+/// The lattice cell a block came from.
+fn slot_of(t: &Talus, key: TileKey, seed: u32) -> Slot {
+    let n = TILE;
+    (0..n * n).filter_map(|k| t.slot(key.0, FACE, key.2 * n + k % n, key.3 * n + k / n)).find(|s| s.seed == seed).expect("its slot")
+}
+
 #[test]
 fn measure() {
     let t = cliff(0.0);
+    let (mut lone, mut leant, mut inside, mut n, mut shown) = (0, 0, 0, 0, 0);
     for layer in 0..LAYERS as u8 {
-        let ks = tiles(layer, 8.0, 80.0);
-        let (mut free, mut n, mut hi, mut lo, mut deep) = (0, 0, 0.0f64, 0.0f64, Vec::new());
-        for k in ks {
-            let tile = t.tile(k);
-            for b in tile.iter().take(200) {
+        for k in tiles(layer, 8.0, 80.0) {
+            for b in t.tile(k).iter().take(150) {
                 let s = solid(&t, b);
                 let (gap, tall) = clearance(&t, &s);
-                let (lat, lon, _) = ecef_to_geodetic(b.centre);
-                let (c, _) = normal_to_key(normal_from_geodetic(lat, lon), 30);
-                let mut near = t.below(layer, FACE, (c.i as u64) << 2, (c.j as u64) << 2, b.centre, 2.0 * b.half.x);
-                near.extend(tile.iter().filter(|o| o.seed != b.seed && o.centre.distance(b.centre) < 1.5 * (o.half.x + b.half.x)));
+                let near = around(&t, k, b);
                 let sep: Vec<f64> = near.iter().map(|o| apart(&s, &solid(&t, o))).collect();
                 n += 1;
-                let touch = sep.iter().any(|&d| d < 0.03 * tall);
-                if gap > 0.03 * tall && !touch {
-                    free += 1;
-                    hi = hi.max(gap / tall);
+                let hid = near.iter().any(|o| size_class(layer) < CLASSES as u8 && o.half.y > 1.4 * b.half.y && solid(&t, o).faces.iter().all(|(n, d)| (b.centre - o.centre).dot(*n) < *d));
+                inside += hid as u32;
+                let min = sep.iter().copied().fold(f64::MAX, f64::min);
+                if gap.min(min) > 0.03 * tall {
+                    lone += 1;
+                    let alone = t.settle(layer, FACE, &slot_of(&t, k, b.seed), None);
+                    let l = alone.as_ref() != Some(b);
+                    leant += l as u32;
+                    if shown < 40 {
+                        shown += 1;
+                        eprintln!("layer {layer} storey {} tall {tall:.3} m: {:.2} heights over the ground, {:.2} from the nearest block, leaning {l}", storey(layer).0, gap / tall, min / tall);
+                    }
                 }
-                if gap > 0.0 && !touch { hi = hi.max(gap / tall); }
-                lo = lo.min(gap / tall);
-                deep.push(-sep.iter().copied().fold(0.0, f64::min) / (2.0 * b.half.z));
             }
         }
-        deep.sort_by(f64::total_cmp);
-        let q = |p: f64| deep.get(((deep.len() as f64 - 1.0) * p) as usize).copied().unwrap_or(0.0);
-        eprintln!("layer {layer:2} class {} n {n:5}: floating {free:3} by up to {hi:.2} heights; buried up to {:.2}; overlap p50 {:.2} p90 {:.2} p99 {:.2} max {:.2} of thickness", size_class(layer), -lo, q(0.5), q(0.9), q(0.99), q(1.0));
     }
+    eprintln!("{n} blocks: {lone} touch nothing ({leant} of them leaning), {inside} have their centre inside a larger one");
 }
