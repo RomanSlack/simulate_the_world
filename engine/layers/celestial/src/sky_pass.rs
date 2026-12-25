@@ -33,7 +33,7 @@ use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, Resources};
 
 use crate::stars::{CatalogStar, healpix_nest, star_irradiance_rec709};
-use crate::{SkyState, refraction, solar};
+use crate::{SkyState, planets, refraction, solar};
 
 /// Pass name; equals its line in `bench/budgets.toml`.
 pub const SKY_PASS: &str = "celestial.sky";
@@ -71,6 +71,10 @@ pub const OUTPUT_CLAMP: f32 = 65_000.0;
 /// Re-propagate stars when the time moves by more than a year (proper motion of the
 /// fastest star, Barnard's, is 10.4 arcsec per year).
 pub const STAR_EPOCH_TOLERANCE_DAYS: f64 = 365.25;
+
+/// The planets' place and brightness are renewed when the time moves by more than this
+/// (Mercury and Venus move up to 5 arcsec per minute).
+const PLANET_TOLERANCE_DAYS: f64 = 1.0 / 1440.0;
 
 /// Moon B-V (Allen's Astrophysical Quantities, 4th ed., 2000).
 pub const MOON_BV: f64 = 0.92;
@@ -303,7 +307,16 @@ impl CelestialGpu {
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct StarGpu {
     pub dir: [f32; 4],
+    /// Irradiance; w = 1 for a planet, whose disc is too wide to twinkle.
     pub rgb: [f32; 4],
+}
+
+/// The planets at `t`, for the end of `celestial.stars`.
+fn planet_records(t: crate::Tt) -> [StarGpu; planets::COUNT] {
+    planets::planets(t).map(|p| {
+        let [r, g, b] = p.irradiance.map(|x| x as f32);
+        StarGpu { dir: p.dir.as_vec3().extend(0.0).to_array(), rgb: [r, g, b, 1.0] }
+    })
 }
 
 /// Stars propagated to `epoch_jd` (TT) for `celestial.stars`.
@@ -399,7 +412,7 @@ pub fn add_sky_pass(graph: &mut FrameGraph, gpu: &GpuContext, data: &SkyData, at
         STARS,
         dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some(STARS.name()),
-            size: (data.stars.len().max(1) * std::mem::size_of::<StarGpu>()) as u64,
+            size: ((data.stars.len() + planets::COUNT) * std::mem::size_of::<StarGpu>()) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }),
@@ -434,6 +447,9 @@ struct SkyPass {
     state: SharedCelestialState,
     stars: Vec<CatalogStar>,
     star_epoch_jd: Option<f64>,
+    planet_epoch_jd: Option<f64>,
+    /// Brightest planet at that epoch, as `star_max`.
+    planet_max: f64,
     /// Brightest star (max channel irradiance, W m^-2) and Milky Way texel (W m^-2 sr^-1).
     star_max: f64,
     milky_way_max: f64,
@@ -523,6 +539,8 @@ impl SkyPass {
             state,
             stars: data.stars.clone(),
             star_epoch_jd: None,
+            planet_epoch_jd: None,
+            planet_max: 0.0,
             star_max,
             milky_way_max,
             reads: Box::leak(reads.into_boxed_slice()),
@@ -559,9 +577,17 @@ impl Pass for SkyPass {
             ctx.gpu.queue.write_buffer(res.buffer(STARS), 0, bytemuck::cast_slice(&star_records(&self.stars, jd)));
             self.star_epoch_jd = Some(jd);
         }
+        if self.planet_epoch_jd.is_none_or(|e| (e - jd).abs() > PLANET_TOLERANCE_DAYS) {
+            let p = planet_records(sky.t);
+            self.planet_max = p.iter().flat_map(|p| &p.rgb[..3]).fold(0f32, |a, &b| a.max(b)).into();
+            ctx.gpu.queue.write_buffer(res.buffer(STARS), (self.stars.len() * std::mem::size_of::<StarGpu>()) as u64, bytemuck::cast_slice(&p));
+            self.planet_epoch_jd = Some(jd);
+        }
         let u = CelestialGpu::new(&frame, &sky, self.stars.len() as u32);
         ctx.gpu.queue.write_buffer(res.buffer(UNIFORMS), 0, bytemuck::bytes_of(&u));
         let omega = (u.pix[0] * u.pix[1]) as f64;
+        // Venus shows long before the first star: the planets are drawn on their own rule.
+        let planets_drawn = points_visible(self.planet_max, frame.pre_exposure, omega);
         let drawn = Drawn {
             discs: true,
             milky_way: milky_way_visible(self.milky_way_max.max(6.0 * AIRGLOW), frame.pre_exposure),
@@ -597,9 +623,10 @@ impl Pass for SkyPass {
             r.set_pipeline(&self.milky_way);
             r.draw(0..3, 0..1);
         }
-        if drawn.stars {
+        let n = self.stars.len() as u32;
+        if drawn.stars || planets_drawn {
             r.set_pipeline(&self.points);
-            r.draw(0..6, 0..self.stars.len() as u32);
+            r.draw(0..6, if drawn.stars { 0 } else { n }..if planets_drawn { n + planets::COUNT as u32 } else { n });
         }
     }
 }

@@ -178,7 +178,6 @@ One pass, `celestial.sky`, three draws into `color.hdr` (additive, alpha untouch
 pub moon_irradiance_toa: [f32; 3],            // disc-integrated, phase and libration dependent (ROLO-checked)
 pub moon_orientation: DQuat,                  // selenographic frame to ECEF (IAU WGCCRE)
 pub earthshine_irradiance: [f32; 3],          // at the Moon, from Earth's phase and albedo 0.297
-pub planets: [BodyState; 5],                  // Mercury to Saturn (needs a cleared ephemeris: DE440 refit, celestial-0009 method)
 ```
 
 GPU resources (imported into the `render-core` graph by `add_sky_pass`, written by `celestial.sky`; no separate `celestial.update` pass):
@@ -343,3 +342,5 @@ and vanishes at 16 km observer altitude. The catalogue probe disables
 the modulation. This is a visual approximation, without a measured
 turbulence profile. See [Principles of Stellar Interferometry](https://ecommons.cornell.edu/bitstream/1813/41240/3/Principles-of-Stellar-Interferometry.pdf)
 for physical context. Replay sky-09 in real time to inspect it.
+
+- 2026-12-25: planets (swarm hour-2130). `planets.rs` gives Mercury to Saturn from JPL's approximate elements (Standish) and the magnitudes of Mallama and Hilton 2018; the star pass draws them as five more points after the catalogue, without twinkling and by their own visibility rule, so Venus shows in dusk before the first star. Against JPL Horizons on three dates (1950, 2012, 2026): see the test. Not done: planet discs, reflection in water. `examples/dusk_table` prints light, colour and first stars from sunset to sun -12.

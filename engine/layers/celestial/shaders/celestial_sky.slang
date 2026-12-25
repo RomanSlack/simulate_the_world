@@ -347,7 +347,7 @@ StarOut star_vs(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     o.box = float4(x0, c);
     // Intensity only. The same scalar applies to all six vertices.
     float gain = 1.;
-    if (cel.amplitude.x > .0001)
+    if (cel.amplitude.x > .0001 && s.rgb.w == 0.) // planets do not twinkle
     {
         uint h = iid * 747796405u + 2891336453u;
         h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;

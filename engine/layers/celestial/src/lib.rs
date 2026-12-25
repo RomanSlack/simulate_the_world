@@ -17,6 +17,7 @@ pub mod earth;
 mod de440_series;
 mod fastmath;
 pub mod moon;
+pub mod planets;
 pub mod refraction;
 pub mod sky_pass;
 pub mod solar;
