@@ -36,22 +36,26 @@ fn streaks(s: &Site, seed: [u32; 4], stream: u32, level: u32, len: f32, wide: f3
     let mut o = Streaks { v: 0.0, slope: 0.0, bend: 0.0, w: 0.0 };
     for (x, y) in s.around(level) {
         let c = turn(s.from_cell(level, x, y));
-        for w in hash(seed, s.face, level, x, y, STREAM + stream) {
-            let u = |n: u32| ((w >> n & 255) as f32 + 0.5) / 256.0 - 0.5;
+        // Four at once and without a branch (it was a coin toss): a streak that does not reach here adds exactly 0.
+        let words = hash(seed, s.face, level, x, y, STREAM + stream);
+        let mut f = [[0.0f32; 4]; 4];
+        for i in 0..4 {
+            let u = |n: u32| ((words[i] >> n & 255) as i32 as f32 + 0.5) / 256.0 - 0.5;
             let (p, q) = (u(0), u(8));
             let (l, r) = (c[0] - p * di[0] - q * dj[0], c[1] - p * di[1] - q * dj[1]);
             let l = if l > 0.0 { l * ahead } else { l };
             let (a, q) = (1.0 - l * l, r * r);
+            let a = if a > 0.0 { a } else { 0.0 };
             let t = 1.0 - q;
-            if a > 0.0 && t > 0.0 {
-                let (h, g) = (2.0 * u(16) * a * a, 2.0 * u(24) * a * a);
-                let bar = t * t * t * (1.0 - 9.0 * q);
-                o.v += h * bar;
-                o.w += g * t * t * t;
-                o.slope -= h * 24.0 * r * t * t * (1.0 - 3.0 * q);
-                o.bend -= h * 24.0 * t * (1.0 - 14.0 * q + 21.0 * q * q);
-            }
+            let t = if t > 0.0 { t } else { 0.0 };
+            let (h, g) = (2.0 * u(16) * a * a, 2.0 * u(24) * a * a);
+            let bar = t * t * t * (1.0 - 9.0 * q);
+            f[0][i] = h * bar;
+            f[1][i] = g * t * t * t;
+            f[2][i] = h * 24.0 * r * t * t * (1.0 - 3.0 * q);
+            f[3][i] = h * 24.0 * t * (1.0 - 14.0 * q + 21.0 * q * q);
         }
+        for i in 0..4 { o.v += f[0][i]; o.w += f[1][i]; o.slope -= f[2][i]; o.bend -= f[3][i]; }
     }
     // Mean square: streaks per m2 (4 / cell) x mean of h^2 (1/3) x integral of the shape squared.
     let cell = (m[0][0] * m[1][1] - m[0][1] * m[1][0]).abs() * k * k;

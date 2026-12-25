@@ -51,7 +51,9 @@ Debris flows build lobes with levees, water cuts channels into them, the active 
 3. A slow field with blunt lower ends lays young lobes: twice the fine relief (D, table 1 of the paper) and a levee of 0.11 m on the rim (E: soft old forms, fresh ones reach 0.9 m).
 4. Bars of 16 m and lumps of 5 m, plus lumps of 1.4 m that only `relief` has, not `raw`.
 
-Cost of `raw`: 36 hash calls, 144 streaks, 8 square roots, 5 to 8 exponentials; 2.8 us on a crowded pod core.
+In a hollow of the coarser surface (curvature across over 0.003 per m) the lidar's swales are 0.79 m deep at the median against 0.41 m elsewhere (281 swales, fit windows, M): there channels count as fresh.
+
+Cost of `raw`: 36 hash calls, 144 streaks without a branch (`port-soil`), 8 square roots, 6 exponentials; 2.3 to 2.9 us (3.1 to 4.1 before that change, same run) on a crowded pod core.
 
 ## Tests
 
