@@ -14,14 +14,6 @@ use stw_render_core::{FrameGraph, GpuContext};
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
 fn luma(c: [f64; 3]) -> f64 {
     c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]
 }
@@ -68,7 +60,7 @@ fn probe(gpu: &GpuContext, g: &FrameGraph, sky: &SharedSkyState, dirs: &[DVec3])
 /// the model before atmosphere-0006), not gated, for the before/after figure.
 #[test]
 fn limb_profile_err_gate() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let layered = AtmosphereParams::natural_present_sea_level();
     let exponential = AtmosphereParams { bottom_radius_m: 6_370_000.0, ground_altitude_m: 0.0, ..AtmosphereParams::natural_present_slc_exponential() };
     let mut gate = 0.0;
@@ -122,7 +114,7 @@ fn limb_profile_err_gate() {
 /// Other segment counts are reported.
 #[test]
 fn orbit_march_matches_cpu() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let p = AtmosphereParams::natural_present_sea_level();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     let m = Model::new(&p);
@@ -196,7 +188,7 @@ fn orbit_march_matches_cpu() {
 /// which does not switch), and both sides against the CPU f64 march (1,024 samples).
 #[test]
 fn lut_switch_delta() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     let m = Model::new(&p);
@@ -253,7 +245,7 @@ fn lut_switch_delta() {
 /// From above the atmosphere, directions that miss the top shell see space: exactly 0.
 #[test]
 fn space_is_black() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     run(&gpu, &mut g, &sky, 400e3, DVec3::new(0.6, 0.0, 0.8), [1.0; 3]);

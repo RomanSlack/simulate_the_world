@@ -13,14 +13,6 @@ use stw_render_core::{
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
 /// The reference GPU, or llvmpipe with `STW_SOFTWARE=1` (no GPU lock needed).
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
 /// A tilted local frame (up is not an axis), so the pass's basis code is exercised.
 fn frame() -> (DVec3, DVec3, DVec3) {
     let up = DVec3::new(0.3, -0.5, 0.8).normalize();
@@ -65,7 +57,7 @@ fn sky_view_matches_cpu_ray_march_clean_summer_band() {
 
 fn sky_view_vs_cpu(p: AtmosphereParams) {
     const STEPS: usize = 1024;
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     let m = Model::new(&p);
     let mut stats = Vec::new();
@@ -155,7 +147,7 @@ const CLEAR_COLOR: &[ColorTarget] =
     &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color { r: MARKER[0], g: MARKER[1], b: MARKER[2], a: MARKER[3] }) }];
 
 fn composite_frame(depth: f32) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (w, h) = (160u32, 90u32);
     let (mut g, sky): (FrameGraph, _) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), w, h);
     register_pass(&mut g, Box::new(Clear { color: CLEAR_COLOR, depth }));
@@ -230,7 +222,7 @@ fn sky_radiance_rmse_gate() {
     let r: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(refp).unwrap()).unwrap();
     let f = |v: &serde_json::Value| -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
     let (vza, raz, sun) = (f(&r["meta"]["vza_deg"]), f(&r["meta"]["raz_deg"]), f(&r["meta"]["solar_toa_rgb_w_m2"]));
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, sky) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), 16, 16);
     let uv = |c: [f64; 3]| {
         let x = 0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2];

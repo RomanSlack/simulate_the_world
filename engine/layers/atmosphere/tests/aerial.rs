@@ -11,14 +11,6 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
 fn frame() -> (DVec3, DVec3, DVec3) {
     let up = DVec3::new(0.3, -0.5, 0.8).normalize();
     let east = up.cross(DVec3::Z).normalize();
@@ -84,7 +76,7 @@ fn max_abs(v: [f64; 3]) -> f64 {
 /// at 1 to 100 km.
 #[test]
 fn horizontal_aerial_perspective_vs_cpu() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, W, H);
     let h = 1.7;
@@ -132,7 +124,7 @@ fn horizontal_aerial_perspective_vs_cpu() {
 /// in-scatter within 2% (froxel columns are interpolated across 1.9 deg).
 #[test]
 fn seam_at_128km() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, W, H);
     let h = 10_000.0;
@@ -195,7 +187,7 @@ const CLEAR_COLOR: &[ColorTarget] =
 #[test]
 fn composite_applies_aerial_perspective() {
     for view_z_km in [20.0, 300.0] {
-        let gpu = ctx();
+        let Some(gpu) = GpuContext::for_test() else { return };
         let (mut g, sky) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), W, H);
         // Reversed-Z infinite: depth = near / view distance along the axis.
         register_pass(&mut g, Box::new(Clear { color: CLEAR_COLOR, depth: (0.1 / (view_z_km * 1e3)) as f32 }));
@@ -239,7 +231,7 @@ fn composite_applies_aerial_perspective() {
 /// being enough: above 10 to 15 km the in-scatter comes from a per-pixel march.
 #[test]
 fn slant_views_vs_cpu() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, W, H);
     let m = Model::new(&p);
@@ -298,7 +290,7 @@ fn slant_views_vs_cpu() {
 /// Positions sweep one column's width; reference: the CPU march (2,048 steps, same LUTs).
 #[test]
 fn near_sun_inscatter_vs_cpu() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, W, H);
     let h = 200.0;

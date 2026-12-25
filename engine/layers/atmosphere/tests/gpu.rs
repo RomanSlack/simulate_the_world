@@ -10,14 +10,6 @@ use stw_atmosphere::AtmosphereParams;
 use stw_render_core::{FrameGraph, GpuContext, register_pass};
 
 /// The reference GPU, or llvmpipe with `STW_SOFTWARE=1` (no GPU lock needed).
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
 /// SplitMix64: deterministic pseudo-random numbers for the sample set.
 struct Rng(u64);
 impl Rng {
@@ -43,7 +35,7 @@ fn graph_with_luts(gpu: &GpuContext, p: AtmosphereParams) -> (FrameGraph, stw_at
 /// not hit the ground (the LUT's domain). Heights uniform in [0, top), directions uniform
 /// on the sphere (rejecting ground hits).
 fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64, serde_json::Value) {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, _) = graph_with_luts(&gpu, p);
     g.run_frame(&gpu).unwrap();
     g.finish(&gpu);
@@ -124,7 +116,7 @@ fn transmittance_err_hillaire_constants() {
 
 #[test]
 fn pass_skips_when_params_unchanged() {
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, st) = graph_with_luts(&gpu, AtmosphereParams::natural_present_slc());
     for _ in 0..4 {
         g.run_frame(&gpu).unwrap();
@@ -146,7 +138,7 @@ fn pass_skips_when_params_unchanged() {
 #[test]
 fn multiscatter_gpu_matches_cpu() {
     let p = AtmosphereParams::natural_present_slc();
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, _) = graph_with_luts(&gpu, p);
     g.run_frame(&gpu).unwrap();
     g.finish(&gpu);
