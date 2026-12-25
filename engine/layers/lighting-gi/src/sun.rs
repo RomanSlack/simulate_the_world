@@ -464,12 +464,14 @@ pub struct CascadePlanner {
     front: [Option<(u32, CascadeState)>; 2],
     spare: u32,
     redraw: Option<Redraw>,
+    /// Cascade that may start the next redraw first: they take turns.
+    turn: usize,
 }
 
 impl CascadePlanner {
     pub fn new(desc: CascadeDesc) -> Self {
         assert!(desc.resolution.is_power_of_two(), "cascade resolution must be a power of two");
-        Self { desc, front: [None, None], spare: 2, redraw: None }
+        Self { desc, front: [None, None], spare: 2, redraw: None, turn: 0 }
     }
 
     /// Forgets every cached cascade (camera cut, mode change).
@@ -477,6 +479,7 @@ impl CascadePlanner {
         self.front = [None, None];
         self.spare = 2;
         self.redraw = None;
+        self.turn = 0;
     }
 
     fn wanted_half_width(&self, k: usize, d: f64) -> f64 {
@@ -526,7 +529,7 @@ impl CascadePlanner {
             return plan;
         }
         let threshold = self.sun_threshold();
-        for k in 0..2 {
+        for k in [self.turn, 1 - self.turn] {
             let Some((layer, mut st)) = self.front[k] else {
                 // First frame: draw at once into this cascade's own layer.
                 let s = CascadeState::new(self.level(k, d, None), sun, camera, n);
@@ -566,8 +569,9 @@ impl CascadePlanner {
                         self.redraw = Some(Redraw { cascade: k, state: wanted, done: 0, slices });
                         plan.redraws.push((k, c));
                     }
-                    Some(r) if r.cascade == k && (r.state.level != level || r.state.lz.dot(sun).acos() > threshold) => {
-                        // The target moved on before the redraw finished: restart.
+                    Some(r) if r.cascade == k && r.state.level != level => {
+                        // Wrong extent: restart. A sun that moved on does not restart it, or a
+                        // sped-up clock would never finish one.
                         self.redraw = Some(Redraw { cascade: k, state: wanted, done: 0, slices });
                         plan.redraws.push((k, c));
                     }
@@ -588,6 +592,7 @@ impl CascadePlanner {
                 let (old_layer, _) = self.front[r.cascade].expect("redraw of a cascade without a front");
                 self.front[r.cascade] = Some((self.spare, r.state));
                 self.spare = old_layer;
+                self.turn = 1 - r.cascade;
                 self.redraw = None;
             } else {
                 self.redraw = Some(r);
