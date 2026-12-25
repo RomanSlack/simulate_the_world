@@ -20,7 +20,7 @@ use site::{Ground, Site};
 use super::site::{Ground, Site};
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 
 /// Level of the cells the fields are made on (about 17 m).
 pub const LEVEL: u32 = 19;
@@ -52,8 +52,8 @@ pub trait Source {
     }
 }
 
-const F: usize = 13;
-/// elev, grad e n, curv along across, log2 area, above channel, cliff above, rock, metric.
+const F: usize = 14;
+/// elev, grad e n, curv along across, log2 area, above channel, cliff above, rock, metric, twist.
 type Cell = ([f32; F], u8);
 
 /// The fields of n x n level-19 cells, and one cell around them.
@@ -109,8 +109,9 @@ fn metric(face: u8, ci: i64, cj: i64) -> [[f64; 2]; 2] {
 
 /// Gradient (east, north) and curvature along and across the fall, from a 3 x 3 grid of heights
 /// (rows along j) by Evans' least-squares quadratic. On level ground the fall has no direction:
-/// there both curvatures go to their mean, without a step.
-fn shape(z: [[f32; 3]; 3], m: [[f64; 2]; 2]) -> ([f32; 2], [f32; 2]) {
+/// there both curvatures go to their mean, without a step. Third: the mixed derivative (twist),
+/// down the fall and along (-down.y, down.x).
+fn shape(z: [[f32; 3]; 3], m: [[f64; 2]; 2]) -> ([f32; 2], [f32; 2], f32) {
     let z = z.map(|r| r.map(|v| f64::from(v - z[1][1])));
     let col = |x: usize| z[0][x] + z[1][x] + z[2][x];
     let row = |y: usize| z[y][0] + z[y][1] + z[y][2];
@@ -129,7 +130,8 @@ fn shape(z: [[f32; 3]; 3], m: [[f64; 2]; 2]) -> ([f32; 2], [f32; 2]) {
     let mean = 0.5 * (ee + nn) * k;
     let along = (g[0] * g[0] * ee + 2.0 * g[0] * g[1] * en + g[1] * g[1] * nn + mean) / (s2 + k);
     let across = (g[1] * g[1] * ee - 2.0 * g[0] * g[1] * en + g[0] * g[0] * nn + mean) / (s2 + k);
-    (g.map(|v| v as f32), [along as f32, across as f32])
+    let twist = ((g[0] * g[0] - g[1] * g[1]) * en + g[0] * g[1] * (nn - ee)) / (s2 + k);
+    (g.map(|v| v as f32), [along as f32, across as f32], twist as f32)
 }
 
 /// Contributing area (cells) and height above the channel the water reaches (m), on an n x n
@@ -314,7 +316,7 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
             let (wx, wy) = (x + (MARGIN - BAND) as usize, y + (MARGIN - BAND) as usize);
             let k = wy * WORK + wx;
             let m = metric(face, i0 + wx as i64, j0 + wy as i64);
-            let (g, c) = form(wx, wy, m);
+            let (g, c, twist) = form(wx, wy, m);
             let slope = g[0].hypot(g[1]);
             // Level-18 values at this level-19 cell's middle: 3/4 and 1/4 of the nearest two.
             let near = |v: usize| (v / 2, if v % 2 == 0 { v / 2 - 1 } else { v / 2 + 1 });
@@ -332,7 +334,7 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
             let kind = ground(lith, rock, slope, elev, a, above[k]);
             let m = m.map(|v| v.map(|x| 2.0 * x as f32));
             out.push((
-                [elev, g[0], g[1], c[0], c[1], a.log2(), above[k], cliff, rock, m[0][0], m[0][1], m[1][0], m[1][1]],
+                [elev, g[0], g[1], c[0], c[1], a.log2(), above[k], cliff, rock, m[0][0], m[0][1], m[1][0], m[1][1], twist],
                 KINDS.iter().position(|v| *v == kind).unwrap_or(5) as u8,
             ));
         }
@@ -352,25 +354,40 @@ fn owners(c: i64) -> (i64, i64, f32) {
     }
 }
 
-impl Fields {
-    /// The fields of n x n level-19 cells from (i0, j0). Work goes by whole tiles: about a second
-    /// each on one core, so make one window for many pages, best aligned to [`TILE`].
-    pub fn new(src: &(impl Source + Sync), face: u8, i0: i64, j0: i64, n: usize) -> Fields {
-        let side = n + 2;
-        let (a, b) = (i0 - 1, j0 - 1);
-        let span = |o: i64| (owners(o).0, owners(o + side as i64 - 1).1);
-        let ((ti0, ti1), (tj0, tj1)) = (span(a), span(b));
-        let nt = (ti1 - ti0 + 1) as usize;
-        let keys: Vec<(i64, i64)> = (tj0..=tj1).flat_map(|j| (ti0..=ti1).map(move |i| (i, j))).collect();
-        let mut tiles: Vec<Vec<Cell>> = Vec::with_capacity(keys.len());
-        for four in keys.chunks(4) {
+/// Finished tiles, for making many windows. 24 MB each.
+#[derive(Default)]
+pub struct Tiles(HashMap<(u8, i64, i64), Vec<Cell>>);
+
+impl Tiles {
+    /// The fields of a window; makes the tiles that are still missing, four at a time.
+    pub fn window(&mut self, src: &(impl Source + Sync), face: u8, i0: i64, j0: i64, n: usize) -> Fields {
+        let span = |o: i64| owners(o - 1).0..=owners(o + n as i64).1;
+        let todo: Vec<(i64, i64)> = span(j0).flat_map(|j| span(i0).map(move |i| (i, j)))
+            .filter(|&(i, j)| !self.0.contains_key(&(face, i, j))).collect();
+        for four in todo.chunks(4) {
             std::thread::scope(|s| {
-                let work: Vec<_> = four.iter().map(|&(i, j)| s.spawn(move || tile(src, face, i, j))).collect();
-                tiles.extend(work.into_iter().map(|w| w.join().expect("tile")));
+                let work: Vec<_> = four.iter().map(|&(i, j)| ((face, i, j), s.spawn(move || tile(src, face, i, j)))).collect();
+                self.0.extend(work.into_iter().map(|(k, w)| (k, w.join().expect("tile"))));
             });
         }
+        Fields::cut(self, face, i0, j0, n)
+    }
+}
+
+impl Fields {
+    /// The fields of n x n level-19 cells from (i0, j0). Work goes by whole tiles, about a second
+    /// each on one core: make one window for many pages, or keep the tiles ([`Tiles`]).
+    pub fn new(src: &(impl Source + Sync), face: u8, i0: i64, j0: i64, n: usize) -> Fields {
+        let mut t = Tiles::default();
+        t.window(src, face, i0, j0, n)
+    }
+
+    /// From tiles that are all there.
+    fn cut(tiles: &Tiles, face: u8, i0: i64, j0: i64, n: usize) -> Fields {
+        let side = n + 2;
+        let (a, b) = (i0 - 1, j0 - 1);
         let get = |ti: i64, tj: i64, ci: i64, cj: i64| {
-            let t = &tiles[(tj - tj0) as usize * nt + (ti - ti0) as usize];
+            let t = &tiles.0[&(face, ti, tj)];
             t[(cj - tj * TILE + BAND) as usize * OUT + (ci - ti * TILE + BAND) as usize]
         };
         let cells = (0..side * side)
@@ -488,7 +505,6 @@ impl<R: Fn(u8, u32, u32) -> Option<(f32, u8)>> Source for Pages<'_, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     /// Hills 300 m high and 1.6 km apart on a plane, from integer cells only.
     struct Hills;
@@ -585,8 +601,10 @@ mod tests {
         }));
         let near = |a: f32, b: f32| assert!((a - b).abs() < 2e-4, "{a} {b}");
         // rises east at 0.5, a hollow across the fall (1/250 m), rounded along it (1/500 m)
-        let (g, c) = shape(grid(&|x, y| 0.5 * x + y * y / 500.0 - x * x / 1000.0), m);
+        let (g, c, t) = shape(grid(&|x, y| 0.5 * x + y * y / 500.0 - x * x / 1000.0 + x * y / 800.0), m);
         near(g[0], 0.5); near(g[1], 0.0); near(c[0], -0.002); near(c[1], 0.004);
+        // down is west, so across is south: d2z/dx dy keeps its sign
+        near(t, 0.00125);
         // the metric at 40.6 N 111.8 W: level-18 cells there are 30 to 40 m
         let t = metric(4, 91 << 9, 300 << 9);
         let area = (t[0][0] * t[1][1] - t[0][1] * t[1][0]).abs() * 4.0;
@@ -623,12 +641,12 @@ mod tests {
         let env = |k: &str| std::env::var(k).unwrap();
         let src = Files::open(&env("HEIGHTS"), &env("ROCK"));
         let text = std::fs::read_to_string(env("POINTS")).unwrap();
-        let mut done: HashMap<(i64, i64), Fields> = HashMap::new();
+        let mut done = Tiles::default();
         for l in text.lines() {
             let w: Vec<&str> = l.split_whitespace().collect();
             let (i, j): (u32, u32) = (w[1].parse().unwrap(), w[2].parse().unwrap());
             let key = (i64::from(i >> SHIFT) / 64, i64::from(j >> SHIFT) / 64);
-            let f = done.entry(key).or_insert_with(|| Fields::new(&src, 4, key.0 * 64, key.1 * 64, 64));
+            let f = done.window(&src, 4, key.0 * 64, key.1 * 64, 64);
             let (s, (g, n)) = (f.site(i, j), f.grounds(i, j));
             println!("ROW {} {:.1} {:.3} {:.0} {:.5} {:.5} {:.0} {:.1} {:.1} {:?} {:.3} {:?}", w[0], s.elev, s.slope(), s.aspect().to_degrees().rem_euclid(360.0),
                 s.curv[0], s.curv[1], s.area, s.above_channel, s.cliff_above, s.ground, s.rock, &g[..n]);
