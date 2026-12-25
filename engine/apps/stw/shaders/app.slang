@@ -419,8 +419,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    // A pixel beside a blade shares its depth quad, so every normal and ray there is the blade's.
+    bool by_blade = gb.r > 0.0;
+    if (!by_blade && gb.a > 0.0)
+        by_blade = max(max(grass_surface.Load(int3(px + int2(1, 0), 0)).r, grass_surface.Load(int3(px - int2(1, 0), 0)).r),
+                       max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
-    float incident = (gb.r > 0.0 || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
+    float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 0.5)
     {
@@ -475,7 +480,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
-    if (rp.block_sun[3][3] != 0.0 && rp.scale.w < 1.5)
+    // (sky_w.w: the blocks are terrain-micro's talus, shaded by the rock material below)
+    if (rp.block_sun[3][3] != 0.0 && rp.sky_w.w < 0.5 && rp.scale.w < 1.5)
     {
         float4 stone = stone_material.Load(int3(px, 0));
         if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))
@@ -530,6 +536,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
     float4 rock_nm = float4(0.0, 0.0, 0.0, 0.0); // the rock's material normal, w 1 where evaluated
+    float rock_sun = 1.0;                      // direct sun past the rock's own block steps (geology.rock_normal.w)
     if (rp.rock.x > 0.5)
     {
         float4 rk = geology_rock.Load(int3(px, 0));
@@ -600,10 +607,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
-            // Its pockets are ground, not canopy: the measured colour, until slopes' cover (ADR 0104)
-            // brings its own soil and brush here.
-            if (on_rock1)
-                mix.a_rest = rho;
+            // Where the stand hands over to real trees, the canopy end member is no ground:
+            // the pockets between the rocks hold duff and dry grass.
+            // Weighted by the bilinear rock share: the rest class is per 38 m cell and showed as squares.
+            mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
@@ -623,7 +630,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (ra.w > 0.5)
             {
                 c_rock *= lerp(ra.rgb, 1.0, .86 * slab);
-                rock_nm = float4(rock_normal.Load(int3(px, 0)).xyz, 1.0);
+                rock_nm = rock_normal.Load(int3(px, 0));
+                rock_sun = rock_nm.w;
+                rock_nm.w = 1.0;
             }
             if (!mean_cover)
                 c *= lerp(clamp(mix.a_rest / rho, 0.0, 4.0), float3(1.0), saturate(gb.r));
@@ -918,9 +927,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // grass.surface b is the direct share the canopy pass actually shaded with: its tuft
             // shade must not darken the sky's part a second time.
             float gs = saturate(gb.b / max(1.0 - gb.r, 1e-3));
-            // Under a blade's edge the depth is the blade's, so sky_vis there was traced from a
-            // normal without meaning and the ground beside every stem went black.
-            float3 gsky = gb.r > 0.0 ? float3(root_access) : skf;
+            // sky_vis there was traced from a normal without meaning: the ground beside every
+            // stem went black in dashes.
+            float3 gsky = by_blade ? float3(root_access) : skf;
             float3 g = lerp(slope_sky(ns, up) * gsky / max(k, 1e-6), v, sun_share(gs));
             f = lerp(f, g, grass_cov);
         }
@@ -999,8 +1008,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;
             if (mineral)
-                rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * bare;
-            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + slope_sky(nr, up) * skf) / max(den, 1e-6);
+                rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * rock_sun * bare;
+            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v * rock_sun + slope_sky(nr, up) * skf) / max(den, 1e-6);
         }
         if (on_rock1)
         {
@@ -1012,6 +1021,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
+    }
+    if (rp.trees.z > 0.5)
+    {
+        // The mapped conifers (ADR 0090): a tree covers rock and ground alike (alpha -4); off
+        // class 1 their shadows darken whatever stands there (alpha -1 - share).
+        float4 st = stand_surface.Load(int3(px, 0));
+        if (st.a < -3.5)
+            outc = lerp(outc, st.rgb, 1.0 - saturate(gb.r));
+        else if (st.a < -1.0 && !on_rock1)
+            outc *= 1.0 - saturate(-1.0 - st.a) * (1.0 - saturate(gb.r));
     }
     if (rp.substrate.w > 0.0)
     {
