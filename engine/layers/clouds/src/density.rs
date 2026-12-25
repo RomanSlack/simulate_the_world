@@ -63,6 +63,10 @@ pub const CU_GRAD: f64 = 3.4e-4;
 /// sides, rounded top; 1 km tall at s = 830 m), saturating smoothly toward a per-cloud cap that
 /// grows from CU_TOP_MIN to CU_TOP_MAX of the layer depth over CU_TOP_GROW_M (clouds-0015).
 pub const CU_S0_M: f64 = 1200.0;
+/// The same where the 8 + 4 km coverage field barely makes a cloud: fair-weather scraps stay low. The
+/// full dome is reached at a coarse excess of CU_BODY.
+pub const CU_S0_SMALL_M: f64 = 250.0;
+pub const CU_BODY: f64 = 0.25;
 pub const CU_TOP_MIN: f64 = 0.6;
 pub const CU_TOP_MAX: f64 = 0.85;
 pub const CU_TOP_GROW_M: f64 = 2000.0;
@@ -152,18 +156,18 @@ pub fn cumulus_weight(l: usize, cover: f64, land: f64) -> f64 {
 /// Distance (m) along the surface normal inside the smooth cumulus dome at height `hz` above the
 /// base, for a point `s0` inside the cloud's edge, layer depth `thick` (ADR 0098): the inverse of the
 /// dome gives the distance from the edge needed at hz, its slope the direction of the normal.
-pub fn cumulus_reach(s0: f64, hz: f64, thick: f64) -> f64 {
+pub fn cumulus_reach(s0: f64, hz: f64, thick: f64, dome: f64) -> f64 {
     let cap = thick * (CU_TOP_MIN + (CU_TOP_MAX - CU_TOP_MIN) * smoothstep(0.0, CU_TOP_GROW_M, s0));
     let hc = hz.clamp(0.0, 0.99 * cap);
     let x4 = (hc / cap).powi(4);
     let g = 1.0 / (1.0 - x4).sqrt();
-    let need = hc * hc / CU_S0_M * g;
-    let slope = 2.0 * hc / CU_S0_M * g * (1.0 + x4 / (1.0 - x4));
+    let need = hc * hc / dome * g;
+    let slope = 2.0 * hc / dome * g * (1.0 + x4 / (1.0 - x4));
     let reach = (s0 - need) / (1.0 + slope * slope).sqrt() - (hz - 0.99 * cap).max(0.0);
     // The dome is convex, so every tangent plane bounds the distance. The one above is nearly
     // level close to the cap; the one at s0 and the edge itself keep the top from spreading.
-    let t = (s0.max(1.0) * CU_S0_M).sqrt();
-    let ts = 0.5 * CU_S0_M / t;
+    let t = (s0.max(1.0) * dome).sqrt();
+    let ts = 0.5 * dome / t;
     let reach = reach.min((t - hz) / (1.0 + ts * ts).sqrt());
     if s0 < 0.0 { reach.min(s0) } else { reach }
 }
@@ -387,8 +391,8 @@ pub fn density_at(
         if wcu > 0.0 {
             // Towers lean downshear as they rise (ADR 0098).
             let shift = if l < 2 { shift + deck_shear(col, l, e, n) * (CU_LEAN_S * (h - c.base_m)) } else { shift };
-            let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
             if l == 2 {
+                let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
                 // Broken high cloud is thin cirrus (ADR 0098); near-overcast sheets keep the path.
                 let thin = 1.0 - smoothstep(0.5, 0.9, c.cover);
                 let path = tau + (CIRRUS_TAU * (1.0 - (-tau / CIRRUS_TAU).exp()) - tau) * thin;
@@ -403,13 +407,17 @@ pub fn density_at(
                     let sheet = (1.0 + 5.0 * streak).clamp(0.03, 1.97);
                     cu *= sheet + (3.4 * fibre * fibre - sheet) * thin;
                 }
-            } else if ex > -0.16 {
+            } else {
+                let (ex, body) = noise.cumulus_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
                 // Below the largest puff push (0.156 in e).
-                let (s0, hz) = (ex / CU_GRAD, h - c.base_m);
-                let reach = cumulus_reach(s0, hz, c.top_m - c.base_m);
-                if reach > -crate::noise::PUFF_MAX_M {
-                    let (b, bc) = noise.puff(l, (pos - d - shift).to_array(), footprint_m);
-                    cu = cumulus_sigma(s0, reach, b, bc, hz, footprint_m, r_liq);
+                if ex > -0.16 {
+                    let dome = CU_S0_SMALL_M + (CU_S0_M - CU_S0_SMALL_M) * smoothstep(0.0, CU_BODY, body);
+                    let (s0, hz) = (ex / CU_GRAD, h - c.base_m);
+                    let reach = cumulus_reach(s0, hz, c.top_m - c.base_m, dome);
+                    if reach > -crate::noise::PUFF_MAX_M {
+                        let (b, bc) = noise.puff(l, (pos - d - shift).to_array(), footprint_m);
+                        cu = cumulus_sigma(s0, reach, b, bc, hz, footprint_m, r_liq);
+                    }
                 }
             }
         }
@@ -452,15 +460,15 @@ pub fn column_cover(
 
 #[cfg(test)]
 mod tests {
-    use super::{cumulus_reach, cumulus_sigma};
+    use super::{CU_S0_M, cumulus_reach, cumulus_sigma};
 
     #[test]
     fn puffs_move_the_cumulus_surface_along_its_normal() {
-        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(s0, cumulus_reach(s0, hz, 2600.0), puff, puff, hz, 2.0, 1e-5);
+        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(s0, cumulus_reach(s0, hz, 2600.0, CU_S0_M), puff, puff, hz, 2.0, 1e-5);
         assert_eq!(sigma(800.0, 200.0, -1.0), 0.0); // flat base
         assert!(sigma(800.0, 0.0, 700.0) > 0.0 && sigma(800.0, 0.0, 1100.0) == 0.0); // dome top at 980 m
         assert!(sigma(800.0, 300.0, 1100.0) > 0.0 && sigma(800.0, -300.0, 800.0) == 0.0); // turret, crease
-        assert!(cumulus_reach(-600.0, 1500.0, 2600.0) <= -600.0 && cumulus_reach(50.0, 1500.0, 2600.0) < -400.0); // no slab at the cap
+        assert!(cumulus_reach(-600.0, 1500.0, 2600.0, CU_S0_M) <= -600.0 && cumulus_reach(50.0, 1500.0, 2600.0, CU_S0_M) < -400.0); // no slab at the cap
         assert!(sigma(100.0, 300.0, 500.0) > 0.0 && sigma(100.0, 0.0, 500.0) == 0.0); // side bulge
         assert_eq!(sigma(-130.0, 460.0, 150.0), 0.0); // no fragments outside the outline
         assert_eq!(sigma(5000.0, 0.0, 2600.0), 0.0); // the cap holds below the layer top

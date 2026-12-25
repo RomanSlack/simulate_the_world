@@ -12,7 +12,8 @@
 //! Buffers:
 //! * `params` (u32 words, floats as bits): see `PARAM_*` offsets below;
 //! * `volume`: 128^3 u32, RGBA8 texels (channel c in byte c), then the 128^3 puff texels;
-//! * `tables` (f32): cdf ranges r[0..5] at 0, the 5 CDF tables at 8, inv CDF of D_0 after;
+//! * `tables` (f32): cdf ranges r[0..5] at 0, the 5 CDF tables at 8, inv CDF of D_0 after,
+//!   then the cumulus thresholds (`inv_cdf_cu`);
 //! * `window` (f32): a rectangle of snapshot nodes, 31 floats per node:
 //!   per layer (cover_lod0, cover, offset1, offset2, base, top, wp, ice, wind_u, wind_v) x 3,
 //!   then land.
@@ -41,6 +42,7 @@ pub const PARAM_VEC4: usize = PARAM_WORDS.div_ceil(4);
 pub const NODE_FLOATS: usize = 31;
 pub const TABLE_CDF: usize = 8;
 pub const TABLE_INV: usize = TABLE_CDF + 5 * CDF_N;
+pub const TABLE_INV_CU: usize = TABLE_INV + CDF_N;
 
 pub struct GpuInputs {
     pub params: Vec<u32>,
@@ -134,9 +136,9 @@ pub fn param_words(
     params
 }
 
-/// The `tables` buffer: CDF ranges, the 5 CDF tables and the inverse CDF of D_0.
+/// The `tables` buffer: CDF ranges, the 5 CDF tables, the inverse CDF of D_0 and the cumulus thresholds.
 pub fn table_floats(noise: &CloudNoise) -> Vec<f32> {
-    let mut tables = vec![0f32; TABLE_INV + CDF_N];
+    let mut tables = vec![0f32; TABLE_INV_CU + CDF_N];
     for s_ in 0..5 {
         tables[s_] = noise.cdf[s_].r as f32;
         for j in 0..CDF_N {
@@ -145,6 +147,7 @@ pub fn table_floats(noise: &CloudNoise) -> Vec<f32> {
     }
     for j in 0..CDF_N {
         tables[TABLE_INV + j] = noise.inv_cdf0[j] as f32;
+        tables[TABLE_INV_CU + j] = noise.inv_cdf_cu[j] as f32;
     }
     tables
 }
