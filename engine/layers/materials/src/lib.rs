@@ -29,7 +29,11 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3, octave_seed3, split_metres};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
+pub mod veg_aggregate;
+
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/materials.spv"));
+/// `shaders/veg_probe.slang`: the shader twin of [`veg_aggregate`] on a buffer of stands, for tests.
+pub const VEG_PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/veg_probe.spv"));
 
 pub mod foliage;
 /// `shaders/foliage_probe.slang`: [`foliage`]'s functions on test input (`tests/foliage.rs`).
