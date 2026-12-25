@@ -352,3 +352,14 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+
+### 2026-12-25, aspen groves as one canopy (proposed [ADR 0189](../../docs/decisions/0189-aspen-grove-canopy.md))
+
+Off by default, `STW_GROVE=1` turns it on. Past 140 to 210 m an aspen is no longer an instance: `src/groves.rs` puts the tallest stem of each level 21 cell into the conifers' tree map and the stand shader traces it (`trees-conifer/stand/shaders/grove.slang`). Views on the pod: `tools/grove_set.sh NAME "above front edge air vv014" "none 0 1"`. `STW_STAND_SPV=file.spv` loads another stand shader without a build: a new look takes about 100 s.
+
+- Blind, final shader: 700 m above new, 250 m above old (narrowly). An earlier look won in September and at olympus-air. [June](../../gallery/2026-12-25/aspen-b2-01-grove-canopy-june.jpg), [September and air](../../gallery/2026-12-25/aspen-b2-02-grove-canopy-september-air.jpg).
+- Tree draw 4.94 to 0.66 ms in front of groves and 7.35 to 0.52 ms above them (p50, RTX PRO 4500, shared). The stand pass takes on that work, and its cost is **not known**.
+- `tests/groves.rs` **fails**: the canopy covers 0.278 of the ground, the near stems 0.362. The cause is the cap on widening the one crown of a cell. Fix in the ADR.
+- One tree per cell leaves the floor in the sun and the grove looks like an orchard. Shading the floor by the mapped aspens around it (`aspen_floor`) closed it.
+- Clones must differ in lightness and hue (0.68 to 1.24, blue-green to yellow-green). With 0.88 to 1.12 they read as one sticker.
+- Next: handover at 400 to 550 m, so the airy near crowns stay on near hills.

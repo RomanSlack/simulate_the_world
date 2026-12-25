@@ -13,12 +13,14 @@ float unit24(uint h) { return float(h >> 8u) / 16777216.0; }
 
 float aspen_base(uint2 w)
 {
-    return (w.y >> 29u) == 7u ? 0.38 : 0.55 + 0.045 * float((w.y >> 24u) & 3u);
+    return (w.y >> 29u) == 7u ? 0.36 : 0.50 + 0.055 * float((w.y >> 24u) & 3u);
 }
 
 // a, b: the stem along and beside the ray (m); e: the ray's ground direction; x: the stem (east, north).
 void aspen_hit(inout SpireHit r, uint2 w, int2 c, float zb, float H, float R, float a, float b, float2 e, float g, float h0, MapPoint m, float2 x, bool view, float foot)
 {
+    // Neighbours take a crown's room unevenly: no two of one width.
+    R *= 0.70 + 0.42 * unit24(pcg3d(uint3(w.y, 7u, 3u)).x);
     float hs = h0 + a * g; // the ray's height beside the stem
     if (abs(b) < 1.35 * R + foot && hs > zb - 1.4 * R * abs(g) - 1.0 && hs < zb + H + 1.4 * R * abs(g) + 1.0)
     {
@@ -135,12 +137,13 @@ AspenLeaf aspen_leaf(uint face, SpireHit c, float doy)
     float each = float((c.w.y >> 26u) & 7u) / 7.0 - 0.5;
     Season s = leaf_season(cl.x, doy + 12.0 * each, 0u);
     // Mature leaf, both faces (species.rs), in a crown seen from outside.
-    float3 rho = float3(0.060, 0.086, 0.034), tau = float3(0.036, 0.052, 0.003);
+    float3 rho = float3(0.050, 0.070, 0.029), tau = float3(0.030, 0.042, 0.003);
     float3 young = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);
     rho = lerp(rho * young, 0.45 * s.refl, s.turned);
     tau = lerp(tau * young, 0.45 * s.trans, s.turned);
     // Light and dark clones, light and dark stems.
-    float tone = (0.80 + 0.40 * float((cl.x >> 24u) & 255u) / 255.0) * (1.0 + 0.22 * each);
+    float light = float((cl.x >> 24u) & 255u) / 255.0;
+    float3 tone = (0.68 + 0.56 * light) * (1.0 + 0.36 * each) * lerp(float3(0.92, 1.0, 1.12), float3(1.10, 1.0, 0.85), float((cl.x >> 16u) & 255u) / 255.0);
     // Bare crowns: grey twigs.
     o.rho = lerp(float3(0.20, 0.185, 0.15), rho * tone, smoothstep(0.0, 0.25, s.keep));
     o.tau = tau * tone * s.keep;

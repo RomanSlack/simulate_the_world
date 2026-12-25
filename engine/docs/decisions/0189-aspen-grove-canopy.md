@@ -20,10 +20,10 @@ All three come from drawing a closed canopy as separate leafy trees.
    over at its own hashed distance.
 3. **Far:** the tallest stem of each level 21 cell (about 4.4 m) goes into the conifers' tree map
    (ADR 0090). The stand shader already walks that map once per pixel. An aspen there is a cluster
-   of eight leaf masses over a bare trunk. The trunk covers its own width of the pixel, so a
+   of eleven leaf masses (one ball where a mass is under a pixel) over a bare trunk. The trunk covers its own width of the pixel, so a
    grove's edge shows pale stems before a shaded interior. The other stems of a cell widen the
-   crown by at most a quarter.
-4. **Light:** the same sun ray as for the conifers. One crown passes 14% of the sun.
+   crown by at most a quarter. That is not enough yet, see Results.
+4. **Light:** the same sun ray as for the conifers. One crown passes 26% of the sun. The floor between stems is shaded by up to 72% where the map is full of aspens.
 5. **Clone:** colour, leaf-out and autumn come from the same trait word and season function, at the
    stem. Stems within 9 m of open ground are lower (0.74), so a clone is tallest in its middle.
 6. **Conifers:** one tree per cell. A conifer keeps its cell where it reaches 0.7 of the canopy.
@@ -56,8 +56,39 @@ All three come from drawing a closed canopy as separate leafy trees.
 - The map looks 130 m along a ray from the ground, so tops seen against ground much farther behind,
   or against the sky, are missing past 210 m. The skyline lane's crest crowns address the sky.
 
+- Conifer-a-b2's grouped map path returns before groves are added. A merge has to add them there too.
+
 ## How we will know it worked
 
 Blind reviews against ADR 0113's far form at one pose above and one in front of a grove, no loss at
 vv014 and olympus-air, and tree draw, tree sun map and stand time together under 1 ms more than
-without aspens. Results are in `layers/trees-broadleaf/experiments.jsonl`.
+without aspens.
+
+## Results, 2026-12-25
+
+| Check | Result |
+|---|---|
+| 700 m above (`above`) | look 4 lost (too bright, equal crowns), look 5 won |
+| 250 m above, hill at 200 to 500 m, slopes to 4 km (`front`) | look 4 won, look 5 lost narrowly: far slopes better, near hill worse |
+| `front`, 27 September | look 4 won: colour changes grove by grove. Near hill about even |
+| olympus-air | look 4 won, no loss named |
+| vv014 | 0.25% of pixels differ by more than 16 of 255. No blind review |
+| Tree draw, `front` / `above` | 4.94 to 0.66 ms / 7.35 to 0.52 ms (p50, RTX PRO 4500, shared) |
+| Tree sun map, `front` / `above` | 0.53 to 0.01 ms / 0.30 to 0.01 ms (the same) |
+| Stand pass | not known: other lanes' load swings it between 5 and 45 ms. The 1 ms target is open |
+| Crown cover, near stems against canopy | 0.362 against 0.278: **fails** `tests/groves.rs` (limit 0.06) |
+
+Look 5 is the committed shader. It also varies each crown's width by 0.70 to 1.12, which the test
+does not see and which lowers the cover by about another 16%.
+
+Before this can be accepted:
+
+1. **Cover.** Raise the 1.25 limit and the 0.6 share in `groves::cells`, leave dead stems out of the
+   near side of the test (they carry no crown), and move the shader's width variation into `cells`.
+2. **Handover.** Move `HAND_M` from 140 to 210 m out to about 400 to 550 m. The critics prefer the
+   first lane's airy crowns on the near hill and this canopy behind it. It costs instances: time it.
+3. **Colour.** At 140 to 210 m the near aspens are paler and greyer than the canopy.
+4. **Rim.** Edges are cut too sharply: young stems of falling height, single conifers inside.
+5. **Season.** Bare and half-bare groves in late September. The canopy thins only with the mean date.
+6. **Cost** of the stand pass on a quiet card, and a picture of a grove beside class 1 rock and one
+   with snow on the ground.
