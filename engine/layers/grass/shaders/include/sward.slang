@@ -9,7 +9,7 @@
 //
 // Constant trip counts, no `break` or `continue` (they hung the L40S).
 
-static const uint SWARD_ROWS = 24u;
+static const uint SWARD_ROWS = 32u;
 static const float SWARD_TOP = 1.9;  // tallest culm over the mean leaf height
 static const uint SWARD_PICK = 0x5be0cd19u;
 
@@ -131,7 +131,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
             if (shift <= 9u && any(sward_pick(g10, 10u) != (g9 & 1u))) keep *= 1.0 - g2;
             float4 r = float4(hashf(h.z), hashf(h.w), float(h.x >> 24u) / 255.0, float(h.y >> 24u) / 255.0);
             float foot = tc / fr.anchor_rel.w;
-            float wide = m.radius * (1.0 + .5 * g1 + .7 * g2) * (1.0 + .5 * growth) * (.95 + .75 * r.y);
+            float wide = m.radius * (1.0 + .9 * g1 + .9 * g2) * (1.0 + .5 * growth) * (.95 + .75 * r.y);
             float H = max(m.height * 1.25 * (.70 + .60 * r.x) * (1.0 + growth) * keep, .02);
             float y = under + D.z * (tc - tm);
             float u = max(y / H, 0.0);
@@ -171,7 +171,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
     const float3 Y = float3(0.2126, 0.7152, 0.0722);
     float a0 = o.ldr.a, share0 = o.surf.b;
     // what shows between tufts lies in their shade
-    float gap = 1.0 - .30 * sward_weight(min(d, FAR_R1)) * (d < FAR_R1 ? 1.0 : 0.0);
+    float gap = 1.0 - .30 * cover * (d < FAR_R1 ? 1.0 : 0.0);
     float a1 = cover + clear * a0;
     o.ldr = float4((lit + clear * a0 * gap * o.ldr.rgb) / max(a1, 1e-4), a1);
     o.surf = float4(cover, saturate(dot(direct, Y) / max(dot(lit, Y), 1e-6)) * cover, clear * share0, a1);
