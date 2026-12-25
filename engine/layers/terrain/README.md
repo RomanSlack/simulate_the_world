@@ -426,7 +426,29 @@ where a page had neither coverage nor height above the geoid it drew the ocean s
 - **No built world**: WorldCover's cropland and built-up cells take the colour of flat, dry, natural
   ground around them. The first build printed Provo's blocks and the Bear River farms from 50 km.
   Reservoirs are still in the measured albedo (open).
-- `tools/wide_fetch.py dem|cover|modis|s2` downloads the sources (about 1 GB, public).
+- The new pages are scaled to the kept level 17 pages' broad colour where they meet, over about 5 km.
+- Sources: Copernicus DEM GLO-30 (free licence, credit DLR and Airbus, provided under Copernicus by the
+  EU and ESA), Sentinel-2 L2A (Copernicus open data), MODIS MCD43A4 v6.1 (NASA LP DAAC, public domain),
+  ESA WorldCover 2021 v200 (CC BY 4.0).
+- Rebuild, from `layers/terrain/tools` with numpy, scipy, rasterio, pyproj, requests, h5py and pillow, the
+  EGM2008 2.5 minute grid (`us_nga_egm08_25.tif`) in `$STW_DATA/proj`, `D=/dev/shm/orbit` and
+  `T=$STW_DATA/derived/terrain`: `wide_fetch.py dem`, `cover`, then `modis` and `s2` each with
+  `--season fall` and `--season june` (about 1 GB, 10 minutes); `wide_build.py heights --base $T/v4 --out
+  $D/v6raw`; `reborder_pages.py $D/v6raw $D/v6 --levels 6-16`; `wide_build.py albedo --season fall --base
+  $T/albedo/v1 --out $D/v6-fall`; the same with `--season june` for `v5-june` to `v6-june` and `v5-july`
+  to `v6-july` (5 to 10 minutes each).
+- Install on a machine (tested on pod 3 in a separate folder, 9 s; it checks `tools/v6.sha256` and never
+  touches a folder that exists):
+  `layers/terrain/tools/install_v6.sh SRC $STW_DATA/derived/terrain`, where SRC holds `v6`, `v6-fall`,
+  `v6-june` and `v6-july`. The desktop copy is `/home/roman/stw-swarm-keep/orbit`; copy it to a pod
+  with `rsync -a --no-links --include='/v6/***' --include='/v6-*/***' --exclude='*'`.
+  In the installed `v6`, levels 17 to 23 and `checkpoints.bin` are links to `../v4`.
+- With terrain-a's cliffs: give the folder of the build named in `tools/rock1.sha256` as a third argument.
+  That adds `v6-rock1`, which the engine takes only through `STW_TERRAIN_PAGES` while ADR 0092 is Proposed.
+  Do not run `wide_build.py heights --base ROCK1` for this: it ignores the overlays that hold rock1's
+  changes and writes an index naming files it does not make.
+- When a set that the build prefers is missing or cut short, the engine prints one line,
+  `stw: WARNING: terrain pages PATH: ...; using the older PATH`, and `bench/swarm_set.sh` repeats it.
 - Forcing each 500 m cell to MODIS was tried first and dropped: MODIS's gridding blurs over 1 to 2 km
   and that blur replaced the detail.
 - The sea stand-in has open-water colour and a Cox-Munk sun glint with a planet-fixed wind field
