@@ -28,6 +28,11 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/materials.spv"));
 
+pub mod foliage;
+/// `shaders/foliage_probe.slang`: [`foliage`]'s functions on test input (`tests/foliage.rs`).
+#[doc(hidden)]
+pub const FOLIAGE_PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/foliage_probe.spv"));
+
 pub const LAYER_ID: u16 = stw_procgen_core::layer_id("materials").unwrap();
 /// Generator version: changing the material function re-rolls its look.
 pub const GENERATOR_VERSION: u32 = 1;
