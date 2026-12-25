@@ -23,6 +23,9 @@ struct ShoreFrameU
     float4 ej;
     int4 cell;       // window-0 origin in level-24 cells (mod 2^20)
     float4 item;     // build origin minus camera
+    float4 sun_w;    // rgb: exposed weight of the direct sun, as in the surface resolve
+    float4 sky_w;    // rgb: of the sky, clouds included
+    float4 sky_ratio; // rgb: cloudy over clear sky
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ShoreFrameU> sf;
@@ -308,9 +311,9 @@ GOut fs_stone(StoneOut i)
     float2 q = an.z > 0.6 ? lay : float2(an.x > an.y ? dot(i.rel - s.centre, s.y) : dot(i.rel - s.centre, s.x), 0.0) * 1.67 + float2(lay.x * 0.05, zc);
     float3 w3 = wave_f(q, 3, 21u + (seed & 7u), foot), w5 = wave_f(q, 5, 22u, foot), w7 = wave_f(q, 7, 23u, foot);
     float bed = wave_f(float2(zc * 1.0 + 0.10 * w3.x, 0.3), 5, seed & 1023u, foot).x;
-    n = normalize(n - (0.020 * w3.y + 0.010 * w5.y + 0.0030 * w7.y) * s.x - (0.020 * w3.z + 0.010 * w5.z + 0.0030 * w7.z) * s.y);
+    n = normalize(n - (0.0060 * w3.y + 0.0026 * w5.y + 0.0011 * w7.y) * s.x - (0.0060 * w3.z + 0.0026 * w5.z + 0.0011 * w7.z) * s.y);
     float3 alb = stone_colour(h01(seed, 31u), h01(seed, 32u));
-    alb *= 1.0 + 0.16 * w3.x + 0.16 * w5.x + 0.16 * w7.x + 0.13 * bed;
+    alb *= 1.0 + 0.10 * w3.x + 0.12 * w5.x + 0.22 * w7.x + 0.10 * bed;
     // Rust along cracks, and lichen only well above the wash.
     alb = lerp(alb, float3(0.235, 0.120, 0.065), 0.40 * smoothstep(0.15, 0.6, w3.x + 0.5 * w5.x) * step(0.45, h01(seed, 33u)));
     o.albedo = float4(max(alb, 0.01), 1.0);
@@ -575,7 +578,8 @@ float4 fs_ground(FsOut i) : SV_Target0
     float2 con = contact(rel, n, i.pos.xy, size);
     // Wet pores: about half the dry reflectance (Lekner and Dorf 1988), more in blue than red.
     float wet_alb = code >= C_BLADE ? 0.0 : damp;
-    float3 e_sun = sun_radiance(rel) * vis * con.x;
+    float3 sun_l = sf.sun_w.rgb * vis * con.x;
+    float hemi = 0.6 + 0.4 * dot(n, sf.up.xyz);
     float ndl = dot(n, sf.sun.xyz);
     float3 a_wet = lerp(alb, alb * float3(0.50, 0.47, 0.43), wet_alb);
     float3 l;
@@ -583,10 +587,10 @@ float4 fs_ground(FsOut i) : SV_Target0
     {
         float part = frac(gn.w) / 0.99;
         float3 through = alb * float3(0.30, 0.34, 0.06) * smoothstep(0.08, 0.2, part);
-        l = (e_sun * (alb * saturate(ndl) + through * saturate(-ndl)) + alb * sky_irradiance(normalize(n + sf.up.xyz)) * con.y * lerp(0.45, 1.0, part)) / 3.14159265;
+        l = sun_l * (alb * saturate(ndl) + through * saturate(-ndl)) + alb * sf.sky_w.rgb * (con.y * lerp(0.45, 1.0, part));
     }
     else
-        l = a_wet / 3.14159265 * (e_sun * saturate(ndl) + sky_irradiance(n) * con.y);
+        l = a_wet * (sun_l * saturate(ndl) + sf.sky_w.rgb * (hemi * con.y));
 
     // A thin moving film where the wash comes and goes: it mirrors the sky.
     float swash = 0.012 + 0.010 * sin(0.9 * sf.ei.w + 5.0 * n1.x + 3.0 * broad);
@@ -594,19 +598,20 @@ float4 fs_ground(FsOut i) : SV_Target0
     if (film > 0.0)
     {
         float3 m = normalize(n + rough_film * 1.2 * sf.up.xyz);
-        float fr = 0.02 + 0.98 * pow(1.0 - saturate(dot(m, v)), 5.0);
+        float fr = min(0.02 + 0.98 * pow(1.0 - saturate(dot(m, v)), 5.0), 0.30);
         float3 r = reflect(-v, m);
         r = normalize(r + sf.up.xyz * max(0.03 - dot(r, sf.up.xyz), 0.0));
         float3 hv = normalize(v + sf.sun.xyz);
-        l += film * con.y * (0.75 * fr * sky_radiance(r) + e_sun * 0.02 * 7.0 * pow(saturate(dot(m, hv)), 160.0));
+        float3 sky = sky_radiance(r) * sf.sky_ratio.rgb * sf.cam.w;
+        l += film * con.y * (0.75 * fr * sky + sun_l * 0.02 * 20.0 * pow(saturate(dot(m, hv)), 160.0));
         // The water climbs a few millimetres up whatever it touches: a bright thread.
         float men = (1.0 - smoothstep(0.0, max(0.004, 0.7 * foot), h)) * saturate(1.0 - foot / 0.012);
-        l += men * 0.10 * sky_radiance(normalize(sf.up.xyz + 0.6 * v));
+        l += men * 0.10 * sky;
     }
     // The terrain's own colour stays where the bank is not bare; there water only darkens it.
     float dark = code < C_STONE ? damp * smoothstep(-0.01, 0.0, h) * 0.50 : 0.0;
     float alpha = cover + (1.0 - cover) * dark;
     if (alpha < 0.003)
         discard;
-    return float4(l * sf.cam.w * cover, alpha);
+    return float4(l * cover, alpha);
 }

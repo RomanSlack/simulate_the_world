@@ -14,7 +14,7 @@ FULL="--clouds --trees --grass --shrubs --rock --forest --micro --materials anal
 J=2012-06-25T17:00
 pose() { # lat,lon,heading,pitch,eye,fov
   case $1 in
-    along)  echo "${ALONG:-40.60618,-111.69275,60,-9,1.5,55}";;
+    along)  echo "${ALONG:-40.60614,-111.69260,112,-13,1.5,55}";;
     line)   echo "${LINE:-40.60614,-111.69260,140,-32,1.5,50}";;
     across) echo 40.60617,-111.69317,150,2,1.7,14;;
     p03)    echo 40.60617,-111.69317,145,3,1.7,43;;

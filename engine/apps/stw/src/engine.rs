@@ -2257,6 +2257,9 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     pre_exposure: pre,
                     time_s: self.world_t,
+                    sun_w: std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32),
+                    sky_w: std::array::from_fn(|c| light.sky[c]),
+                    sky_ratio,
                 },
             );
         }

@@ -1840,6 +1840,7 @@ dependencies = [
  "stw-micro-plant",
  "stw-planet-shape",
  "stw-render-core",
+ "stw-shore",
  "stw-shrubs",
  "stw-snow-ice",
  "stw-terrain",
@@ -2116,6 +2117,22 @@ dependencies = [
  "stw-core-coords",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "stw-shore"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "rayon",
+ "stw-atmosphere",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
+ "stw-terrain",
+ "stw-water-lakes",
+ "wgpu",
 ]
 
 [[package]]

@@ -46,6 +46,9 @@ struct FrameU {
     ej: [f32; 4],
     cell: [i32; 4],
     item: [f32; 4],
+    sun_w: [f32; 4],
+    sky_w: [f32; 4],
+    sky_ratio: [f32; 4],
 }
 
 /// Per-frame inputs.
@@ -59,6 +62,10 @@ pub struct ShoreFrame {
     pub sun_vis: bool,
     pub pre_exposure: f64,
     pub time_s: f64,
+    /// Exposed weights of sun and sky in the surface resolve, and the cloudy over the clear sky.
+    pub sun_w: [f32; 3],
+    pub sky_w: [f32; 3],
+    pub sky_ratio: [f32; 3],
 }
 
 /// First page of each window.
@@ -309,6 +316,7 @@ impl Shore {
         });
         let v = |a: DVec3, w: f64| [a.x as f32, a.y as f32, a.z as f32, w as f32];
         let rn = 6_378_137.0 / (1.0 - 0.006_694_379_990_14 * lat.sin().powi(2)).sqrt();
+        let pad = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
@@ -322,6 +330,9 @@ impl Shore {
             ej: v(ej, 0.0),
             cell: [((st.win.1[0].0 as u64 * PAGE as u64) % (1 << 20)) as i32, ((st.win.1[0].1 as u64 * PAGE as u64) % (1 << 20)) as i32, 0, 0],
             item: v(st.eye - c, 0.0),
+            sun_w: pad(f.sun_w),
+            sky_w: pad(f.sky_w),
+            sky_ratio: pad(f.sky_ratio),
         };
         gpu.queue.write_buffer(&sh.frame, 0, bytemuck::bytes_of(&u));
     }
