@@ -429,8 +429,9 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
-    /// Black space may be in view: by day at any height, at night only above 80 km.
-    pub space: bool,
+    /// Weight of leaving black space out of the meter: 1 by day at any height, at night 0 on the
+    /// ground and 1 from 120 km up.
+    pub space: f64,
     /// Weight of exposing for the brightest part of the sky: 0 by day, 1 once the Sun has set.
     pub glow: f64,
     /// Sensor pixels averaged into one image pixel (a 24 megapixel camera): a photo shown at
@@ -477,7 +478,7 @@ impl Exposure {
             settings,
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
-            space: false,
+            space: 0.0,
             glow: 0.0,
             binning: 1.0,
             protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
@@ -504,7 +505,9 @@ impl Exposure {
     }
 
     pub fn update(&mut self, hist: Option<&[u32]>, dt_s: f64) {
-        if let Some(h) = hist && let Some(m) = meter(h, self.space) {
+        if let Some(h) = hist && let Some(whole) = meter(h, false) {
+            // Blended in stops, so neither dusk nor a climb steps the exposure.
+            let m = whole * (meter(h, true).unwrap_or(whole) / whole).powf(self.space);
             self.metered = if self.protect_highlights {
                 // Keep sunlit ground within two stops of the meter as the
                 // field fills with shade. Discount small specular glints.
@@ -1741,9 +1744,10 @@ impl Engine {
             }
         }
         self.exposure.binning = (24e6 / (f64::from(self.width) * f64::from(self.height))).max(1.0);
-        let set = ((1.5 - el.to_degrees()) / 2.0).clamp(0.0, 1.0);
-        self.exposure.glow = if h < 80_000.0 { set * set * (3.0 - 2.0 * set) } else { 0.0 };
-        self.exposure.space = el.to_degrees() > -3.0 || h > 80_000.0;
+        let ramp = |x: f64, a: f64, b: f64| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+        let up_there = ramp(h, 40_000.0, 120_000.0);
+        self.exposure.glow = ramp(el.to_degrees(), 1.5, -0.5) * (1.0 - up_there);
+        self.exposure.space = 1.0 - (1.0 - ramp(el.to_degrees(), -4.0, -2.0)) * (1.0 - up_there);
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;
