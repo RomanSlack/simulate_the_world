@@ -152,8 +152,8 @@ pub fn patch(x_cm: i64, y_cm: i64, water_mm: i32, elev_m: i32, seed: u32) -> Opt
     for j in cj - 1..=cj + 1 {
         for i in ci - 1..=ci + 1 {
             let h = pcg4d([i as u32, j as u32, seed, 0xc10e_5eed]);
-            let px = i * PATCH_CM + (h[0] as i64 * PATCH_CM >> 32);
-            let py = j * PATCH_CM + (h[1] as i64 * PATCH_CM >> 32);
+            let px = i * PATCH_CM + ((h[0] as i64 * PATCH_CM) >> 32);
+            let py = j * PATCH_CM + ((h[1] as i64 * PATCH_CM) >> 32);
             let d = (px - x_cm).pow(2) + (py - y_cm).pow(2);
             if d < best {
                 (best, key) = (d, h[2]);
@@ -248,6 +248,7 @@ pub fn cover(k: usize, per_m2: f32) -> f32 {
 }
 
 #[cfg(test)]
+#[allow(clippy::needless_range_loop, clippy::assertions_on_constants)]
 mod tests {
     use super::*;
 

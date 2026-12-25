@@ -674,6 +674,7 @@ const STEM_LEAVES: usize = 2;
 
 /// A columbine leaf, twice in threes: three stalked groups of three lobed leaflets.
 /// `key`: its own number on the plant.
+#[allow(clippy::too_many_arguments)]
 fn columbine_leaf(b: &mut B, s: &Species, key: usize, base: Vec3, az: f32, el: f32, l: f32, size: f32) {
     let hub = base + polar(az, el) * l;
     if b.lod < 2 {

@@ -354,6 +354,7 @@ pub fn outline_cover(s: &Species, n: f32) -> f32 {
 }
 
 #[cfg(test)]
+#[allow(clippy::needless_range_loop, clippy::assertions_on_constants)]
 mod tests {
     use super::*;
 
