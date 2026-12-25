@@ -12,7 +12,7 @@ The valley floor had no sagebrush: the lidar box measured a city there in 2013, 
 
 ## Decision
 
-1. **Foothill zone.** Below 2,150 m, fading out by 2,450 m, the 0.5 to 6 m canopy is shrub in every community, and its cover s closes to 1 - (1 - s)^1.8. Outside the lidar box the same closure applies to the thicket communities' own cover. Patches of 32 to 128 m keep their conifers, by a planet-fixed hash field (`shrub_owns`, with a CPU twin).
+1. **Foothill zone.** Below 2,150 m, fading out by 2,450 m, the 0.5 to 6 m canopy is shrub in every community, and its cover s closes to 1 - (1 - s)^1.8. Outside the lidar box the same closure applies to the thicket communities' own cover. Patches of 32 to 128 m keep their conifers, by a planet-fixed hash field (`shrub_owns`, with a CPU twin). This needs a stand that draws those trees (ADR 0090, 0091): the older one painted the patches as flat green.
 2. **Contract.** `shrubs.surface` alpha above 1 means "alpha - 1 of the stand's weight here is shrub". The resolve scales the stand by 1 - saturate(alpha - 1). Alpha of 1 or less keeps its old meaning.
 3. **Conifer instances** near the camera are not placed where `ShrubCover::owns` is true.
 4. **Gambel oak** is drawn by `shrubs` at every distance. `trees-broadleaf` skips a species another layer claims (`leave`).

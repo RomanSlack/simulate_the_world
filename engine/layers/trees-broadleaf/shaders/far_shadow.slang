@@ -1,13 +1,15 @@
 // Shadow of the placed broadleaves past the tree sun map (src/far_shadow.rs): each tree
 // splats a prefix of its own leaves, as soft discs of leaf optical depth, onto the plane
-// across the sun. r: optical depth, g: r x height of the leaves (km, anchor frame).
+// across the sun. r: optical depth, g: r x height of the leaves over
+// a plane through the trees' feet (km).
 
 struct Frame
 {
     float4 u;    // map plane axes in the anchor's ENU frame; w: minus the map centre (m)
     float4 v;
     float4 cam;  // camera in that frame; w: half extent of this ring (m)
-    float4 leaf; // leaves per tree, smallest splat radius (m), foliage share, -
+    float4 leaf; // leaves per tree, smallest splat radius (m), foliage share, trunk width over height
+    float4 rise; // height over that plane (m) = dot(xyz, position) + w
     float4 fade; // outer and inner distance of the own trees' hand-over to the stand (m)
 };
 
@@ -52,6 +54,16 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
     float sigma = max(0.5 * r.x * ipos.w * pow(fr.leaf.x, -1.0 / 3.0), fr.leaf.y);
     float tau = mass / (fr.leaf.x * 6.2831853 * sigma * sigma);
 
+    // The last three splats are the trunk, up into the crown.
+    if (rank >= uint(fr.leaf.x))
+    {
+        float top = max(a.crown_c.z - 0.5 * r.z, 0.3 * a.crown_c.w) * ipos.w;
+        w = ipos.xyz + float3(0.0, 0.0, top * (float(rank) - fr.leaf.x + 0.5) / 3.0);
+        sigma = max(top / 7.0, fr.leaf.y);
+        // Opaque wood (optical depth 3) as wide as the trunk.
+        tau = fr.leaf.w * a.crown_c.w * ipos.w * top / 3.0 * 3.0 / (6.2831853 * sigma * sigma);
+    }
+
     // The same one by one hand-over as the drawn trees.
     float f = asfloat(ifade);
     float t = saturate((length(ipos.xyz - fr.cam.xyz) - fr.fade.x) / (fr.fade.y - fr.fade.x));
@@ -60,7 +72,7 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
     float2 m = float2(dot(w, fr.u.xyz) + fr.u.w, dot(w, fr.v.xyz) + fr.v.w) + corner * (2.6 * sigma);
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : float4(m / fr.cam.w, 0.5, 1.0);
     o.q = corner * 2.6;
-    o.tau = float2(tau, tau * w.z * 0.001);
+    o.tau = float2(tau, tau * (dot(fr.rise.xyz, w) + fr.rise.w) * 0.001);
     return o;
 }
 

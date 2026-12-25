@@ -313,14 +313,45 @@ Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and
 
 `src/crown.rs` replaces the card generator for this layer's species, `shaders/leaves.slang` draws the leaves. Six review poses: `tools/tree_set.sh OUT ""` on the pod. Near trees read well only in sun, so all poses but `tele` run without clouds. Earlier poses under a cloud hid the sunlit response.
 
+### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
+
+Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark and leaf season: `shaders/aspen.slang`; clones and season: `layers/ecology` (`clones.rs`, `clones.slang`, `season.slang`). Review views on the pod: `tools/aspen_set.sh OUT "inside edge top far" "jun sep jan"`, one engine start per date.
+
+- Cost is the open problem: 6 to 12 ms for the tree draw plus 3 to 6 ms for the tree sun map in and above groves (L40S, shared runs, indicative), about 0.1 ms before. Not timed on the reference machine.
+- A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
+- Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
+- Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+
 ### 2026-12-24, ground shadow past the sun map
 
 `src/far_shadow.rs` adds `trees_broadleaf.far_shadow` (Rg16Float, 2048 square, two layers): leaf optical depth on the plane across the sun, and that times the leaves' height. Rings of plus or minus 922 m (0.9 m texels) and 2,765 m (2.7 m texels) around the camera. Every placed broadleaf splats 48 or 12 of its own leaves, so the shadow has the drawn crown's shape. The app reads it through `shaders/far_shadow_read.slang` and `far_projection`, for ground past the 512 m sun map. The rings are drawn again only after 40 m of camera travel, 0.002 rad of sun or a new placement.
 
 - Blind review at 0.6 to 2 km, low sun: new, clearly. [Before and after](../../gallery/2026-12-25/valley-trees-02-far-shadows.jpg).
-- Lookup: `app.surface_resolve` 0.10 to 0.11 ms (L40S, shared, indicative). The redraw is submitted outside the frame graph and has not been timed.
+- Lookup: `app.surface_resolve` 0.10 to 0.11 ms (L40S, shared, indicative). The redraw is submitted outside the frame graph: +0.26 ms in the valley (25,109 trees) and +0.65 ms at Olympus (91,898), wall time on the shared L40S (`far_shadow_redraw_time`).
 - No correction for shadow already in the satellite colour. Measured on v5-june at 30 m cells, green albedo under half tree cover is 7% (valley) and 8% (Olympus) below bare cells, crown colour included. If the colour held these trees' shadow at the overpass (sun 23 deg off the zenith) it would be about 45% lower.
-- Open: trunks cast none, so at low sun the crown's shadow starts away from the foot. Trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.
+- Three more splats per tree stand for the trunk. Open: trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.
+
+### 2026-12-24, crowns from separate masses
+
+`grow_crown` places 5 to 10 leafy masses of different heights (one or two leaders), each a cluster of 4 to 7 lobes, and a skirt of smaller ones low on the outside. One side is thinned. Cottonwood and box elder fork lower into 3 to 5 heavy limbs. Leaf reflectance and transmittance are the measured medians of [measured-optics](../../docs/research/measured-optics.md), the reflectance less 0.02 of gloss that the shader adds itself. A leaf now stores only the foliage within 1.4 m. The tree sun map, or the crown's mean density past it, holds the rest.
+
+- Blind reviews against the merged crowns: near side view new (moderately), creek row new (clearly), Olympus oaks new (small margin, colour). [Before and after](../../gallery/2026-12-25/valley-trees-03-crowns.jpg).
+- Without the skirt the near tree lost: long bare limbs under a flat top.
+- Forks: wood narrows by at most a fifth of its length, and a limb starts with a collar, so the trunk no longer ends in a shoulder. Blind: new. [Before and after](../../gallery/2026-12-25/valley-trees-04-forks-leaves.jpg).
+- Near leaves (every leaf drawn, 5 to 12 pixels long and up) get a curved outline with a stalk, cut in `leaves_near_fs`. Blind: new, side and backlit. A fan shape 1.3 times larger split the reviews, a sharp deltoid lost both. Draw cost +0.03 to 0.09 ms (L40S, shared, minimum of 60 frames).
+- Aspen, maple, birch and chokecherry keep the closed layout (`shell`). As separate masses, 1 aspen shape in 5 had 48% of its leaves on the bare stem (`single_leaders_have_a_bare_stem`).
+- Far shadow heights are now over a plane fitted through the trees' feet. Half floats summed at 500 m above zero gave up to 1.9 m of error (p99, simulated); near zero it is 0.04 m.
+- Twigs end where their sagging leaves end and turn to the camera. The worst gap from a leaf to its nearest twig went from 0.31 to 0.13 m (cottonwood v0), but only the turn made twigs visible: flat ribbons vanished edge on. Blind: new, side (clearly at full size) and backlit (modestly). [Before and after](../../gallery/2026-12-25/valley-trees-05-twigs.jpg). No measurable draw cost.
+- Open, from the critic: twigs are straight and some run parallel. Leaves sit singly, not in bunches. Bark furrows are shallow. Long side limbs are bare and even in width.
+
+### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
+
+Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark and leaf season: `shaders/aspen.slang`; clones and season: `layers/ecology` (`clones.rs`, `clones.slang`, `season.slang`). Review views on the pod: `tools/aspen_set.sh OUT "inside edge top far" "jun sep jan"`, one engine start per date.
+
+- Cost is the open problem: 6 to 12 ms for the tree draw plus 3 to 6 ms for the tree sun map in and above groves (L40S, shared runs, indicative), about 0.1 ms before. Not timed on the reference machine.
+- A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
+- Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
+- Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
 ### 2026-12-24, bare crowns (swarm lane winter, ADR 0131 Proposed)
 

@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface units, rgb shade, a = 1 + direct share.
 
 #include "../../procgen-core/shaders/procgen.slang"
+#include "../../plant-motion/shaders/sway.slang"
 
 struct Frame
 {
@@ -12,8 +13,8 @@ struct Frame
     float4 sun;         // direction (ECEF); w radians per pixel
     float4 sun_w;
     float4 sky_w;       // w 1: drawing the trees' sun depth map
-    float4 wind;        // filtered wind (ECEF m/s)
     float4 winter;      // x 1 leaf-off, y snow depth on the ground (m), z snow load on plants, w thaw
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
 
@@ -26,6 +27,7 @@ struct VOut
     nointerpolation float3 refl : REFL;
     nointerpolation float3 trans : TRANS;
     nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain, 2 scaly bark, 4 round twig, 5 snow pad), resolved
+    float2 motion : MOTION;                // NDC, this frame to the last (vis.motion)
 };
 
 static const float TAU = 6.2831853;
@@ -281,8 +283,17 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * (p.z - F.winter.y);
     float hz = max(p.z, 0.0);
-    w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
+    // The crown bends as one, as in shrubs.slang: the wind is read at its root.
+    float3 lean[2];
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float2 air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
+        lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * hz * hz / (1.0 + 0.05 * length(air)));
+    }
+    float3 before = w + lean[1];
+    w += lean[0];
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
+    o.motion = object_motion(F.view_proj, w, before);
     o.wp = w;
     o.n = ex * n.x + ey * n.y + up * n.z;
     return o;
@@ -299,8 +310,14 @@ float bark_noise(float2 q)
     return lerp(a, b, f.y);
 }
 
+struct FsOut
+{
+    float4 shade : SV_Target0;
+    float2 motion : SV_Target1;
+};
+
 [shader("fragment")]
-float4 near_fs(VOut i) : SV_Target0
+FsOut near_fs(VOut i)
 {
     if (i.light.z < 0.5)
     {
@@ -327,32 +344,43 @@ float4 near_fs(VOut i) : SV_Target0
         float3 dl = F.sun_w.rgb * i.light.x * rho * (white ? 0.8 * saturate(nt) + 0.15 : saturate(nt));
         float3 round_sky = (F.sky_w.rgb + (F.winter.y > 0.0 ? 0.35 : 0.08) * F.sun_w.rgb * 0.5) * i.light.y * rho * 0.8;
         float3 s2 = dl + round_sky;
-        return float4(s2, 1.0 + saturate(dot(dl, float3(0.25, 0.6, 0.15)) / max(dot(s2, float3(0.25, 0.6, 0.15)), 1e-8)));
+        FsOut bare;
+        bare.shade = float4(s2, 1.0 + saturate(dot(dl, float3(0.25, 0.6, 0.15)) / max(dot(s2, float3(0.25, 0.6, 0.15)), 1e-8)));
+        bare.motion = i.motion;
+        return bare;
     }
     n = dot(n, v) < 0.0 ? -n : n;
     float nl = dot(n, l);
     float rib = i.light.z < 0.5 ? i.light.w * (1.0 - smoothstep(0.03, 0.12, abs(i.uv.x))) : 0.0;
     float3 refl = i.refl * (1.0 + 0.35 * rib);
     float3 trans = i.trans * (1.0 - 0.5 * rib);
+    float sun_in = i.light.x;
     if (i.light.z > 1.5)
     {
         // long uneven ridges with dark furrows between them, prefiltered to their mean
-        float2 q = float2(i.uv.x * 3.2, i.uv.y * 9.0);
+        float2 q = float2(i.uv.x * 4.6, i.uv.y * 12.0);
         q.x += 0.9 * bark_noise(q * float2(0.4, 1.7) + 31.0);
         float ridge = 0.65 * bark_noise(q) + 0.35 * bark_noise(q * float2(2.3, 3.1) + 11.0);
         float near_k = saturate(1.5 - 1.2 * fwidth(q.x));
-        refl *= lerp(0.80, 0.35 + 0.95 * smoothstep(0.25, 0.7, ridge), near_k);
+        refl *= lerp(0.80, 0.48 + 0.72 * smoothstep(0.2, 0.75, ridge), near_k);
+        // the sun reaches a stem through the leaves as flecks a hand wide, not as a glow
+        float2 fq = float2(i.uv.x * 0.8, i.uv.y * 8.0);
+        float fleck = 0.6 * bark_noise(fq + 57.0) + 0.4 * bark_noise(fq * 2.1 + 83.0);
+        sun_in = lerp(sun_in, smoothstep(-0.10, 0.10, sun_in - (0.15 + 0.75 * fleck)), saturate(1.5 - 1.2 * fwidth(fq.y)));
     }
     float3 hv = normalize(l + v);
     float nh = saturate(dot(n, hv));
     float spec = 0.045 * pow(nh, 18.0) * saturate(nl) * (i.light.z < 0.5 ? 1.0 : 0.35);
-    float3 direct = F.sun_w.rgb * i.light.x * (refl * saturate(nl) + trans * saturate(-nl) + spec);
+    float3 direct = F.sun_w.rgb * sun_in * (refl * saturate(nl) + trans * saturate(-nl) + spec);
     // light that already met leaves: greener, reaches into the shade
     float3 rt = refl + trans;
-    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * i.light.x) * i.light.y * rt * rt * 0.9;
+    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * sun_in) * i.light.y * rt * rt * 0.9;
     float3 sky = F.sky_w.rgb * i.light.y * (rt * (abs(i.light.z - 1.0) < 0.5 ? 1.15 : 0.75) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
     direct += inner;
     float3 sum = direct + sky;
     float3 yy = float3(0.25, 0.6, 0.15);
-    return float4(sum, 1.0 + saturate(dot(direct, yy) / max(dot(sum, yy), 1e-8)));
+    FsOut o;
+    o.shade = float4(sum, 1.0 + saturate(dot(direct, yy) / max(dot(sum, yy), 1e-8)));
+    o.motion = i.motion;
+    return o;
 }

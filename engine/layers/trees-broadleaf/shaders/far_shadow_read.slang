@@ -1,5 +1,5 @@
-// Reads the far shadow rings (src/far_shadow.rs). q: map metres (xy) and height in the
-// anchor's frame (km, z).
+// Reads the far shadow rings (src/far_shadow.rs). q: map metres (xy) and height over the
+// plane through the trees' feet (km, z).
 
 float far_ring(Texture2DArray<float4> map, SamplerState smp, float3 q, float half_m, float layer)
 {
