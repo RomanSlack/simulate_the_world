@@ -30,7 +30,7 @@ The coarse surface is a spline that keeps every 32 m cell mean. A crest is where
    erosion makes side slopes planar and the convex zone "exceedingly narrow"
    ([Struble and Roering 2021](https://esurf.copernicus.org/articles/9/1279/2021/), read as a web page, not to the end).
 2. **Notches are not more common than knobs.** Skewness along the crest is -0.3 to +0.4 in the fit windows. Relief grows 1.6 to 1.8 times per octave
-   up to 16 m, so the skyline is smooth-stepped, not a saw.
+   up to 8 m, so the skyline is smooth-stepped, not a saw.
 3. **Saddles are hardly smoother.** Relief shorter than 17 m: 0.204 m in saddles against 0.219 m overall (soft), 0.635 against 0.690 m (36 to 45
    degrees). No separate saddle rule is built in.
 4. **No lee side in the ground.** Drop at 12 m, east-north-east side over the other: 1.11, 1.18, 1.08 in the fit windows; 1.02, 0.74, 1.38 in the
@@ -53,7 +53,7 @@ There is no rock map in these numbers: flank slope stands in for rock and soil.
 ## Test
 
 In the file, a straight ridge against the crests of the test windows (112, 33 and 19 crests). Margins were set before the first run: 30% on the section, 40% on the
-skyline octaves. It failed eight times before it passed. The rounding law was last changed after I had seen
+skyline octaves. It failed about ten times before it passed. The rounding law was last changed after I had seen
 it miss on soft test crests; the fit crests have the same section (0.25 and 0.27 m at 2 m), but it is not a blind pass.
 
 | Flank slope | drop at 2, 4, 8, 12 m: made | lidar, test | along 1, 2, 4, 8 m octaves: made | lidar, test |
@@ -65,8 +65,24 @@ it miss on soft test crests; the fit crests have the same section (0.25 and 0.27
 Laid on the coarse surface of 40 real test crests (`crests_check.sh test`): height gained 0.88 m against 0.89 m on soft crests; 1.53 / 1.54, 1.89 / 2.32 and
 3.27 / 5.34 m with rising curvature. The landform contract of bind-seams passes.
 
+**On radar pages** (where form-sum uses the landforms). Stand-in: the coarse surface blurred until half the power is left at 80 m (band-30-10's
+measurement of the real pages; the Gaussian form is an estimate). Crest curvature falls to 0.76 of the lidar means, so the flank slope is read with `SEEN` = 58 m instead
+of 47 (fitted on fit windows). `RADAR=1 crests_check.sh test`, 40 test crests:
+
+| Curvature x 32 m | drop at 1, 2, 4, 8, 12 m: made | lidar | crest above the radar surface: made | lidar |
+|---|---|---|---|---|
+| 0.5 to 0.7 | 0.05, 0.16, 0.53, 1.47, 2.36 | 0.06, 0.20, 0.55, 1.44, 2.54 | 0.8 | 1.8 |
+| 0.7 to 0.9 | 0.08, 0.28, 0.92, 2.69, 4.45 | 0.08, 0.30, 0.90, 2.31, 4.03 | 1.9 | 3.0 |
+| 0.9 to 1.2 | 0.12, 0.40, 1.22, 3.17, 5.03 | 0.14, 0.49, 1.40, 3.39, 5.63 | 1.9 | 4.4 |
+
+**The missing 1 to 2.5 m cannot come from any landform with zero mean:** the radar page is that much too low over whole cells at a crest (and, by the same
+blur, too high in valleys). The cure belongs to the page: subtract s^2 / 2 times its Laplacian, s about 10.6 m, so 56 m2 x curvature, 1.8 m at
+0.031 per m (derived, not tried; it also sharpens the radar's noise, so it needs a limit).
+
+The table above this one, on lidar means, was made with `SEEN` = 47.
+
 **Misses.** The sharpest crests (6 test crests) gain 39% too little and their section is 36% too flat at 2 m. Octaves of 2 to 8 m on real crests of middle curvature are up to 50%
-too rough. The 32 m octave along the crest is about 40 to 60% low: a zero mean per cell forbids most of it. Slope quantiles of whole windows were
+(on radar surfaces up to 85%) too rough. The 32 m octave along the crest is about 40 to 60% low: a zero mean per cell forbids most of it. Slope quantiles of whole windows were
 not compared: the flanks belong to other lanes.
 
 ## Tried

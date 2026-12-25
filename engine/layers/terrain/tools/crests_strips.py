@@ -59,12 +59,16 @@ def coarse_from_means(m):
 
 
 W1 = None
+RADAR = "RADAR" in os.environ
 
 
 def strip(means, Y, X, o):
     """Records of the strip, records of the lattice points of the cells it meets, and (cell, bump)."""
     x, y = o
-    F = fields(coarse_from_means(means), x, y)
+    c = coarse_from_means(means)
+    if RADAR:                                                         # a 30 m radar page: half the power left at 80 m
+        c = coarse_from_means(ndimage.gaussian_filter(c, 10.6).reshape(16, 32, 16, 32).mean((1, 3)))
+    F = fields(c, x, y)
     ids = np.floor((Y + .5) / 32).astype(int) * 64 + np.floor((X + .5) / 32).astype(int)
     names = np.unique(ids)
     m = np.stack([records(F, (i // 64 + LAT[:, 1]) * 32 - .5, (i % 64 + LAT[:, 0]) * 32 - .5, x, y) for i in names])
@@ -94,7 +98,7 @@ else:
     a = {k: np.concatenate([q[k][m] for q, m in zip(z, pick)]) for k in "PQENTZYXMO"}
     order = np.random.default_rng(3).permutation(len(a["P"]))[:40]                    # 40 crests are enough
     a = {k: v[order] for k, v in a.items()}
-    recs = f"{D}/recs40_{sys.argv[3]}.npz"                                              # once: takes a second a strip
+    recs = f"{D}/recs40{'r' * RADAR}_{sys.argv[3]}.npz"                                              # once: takes a second a strip
     if not os.path.exists(recs):
         from multiprocessing import Pool
         with Pool(2) as pool:
@@ -111,6 +115,8 @@ else:
     idx = a["C"][:, 0].astype(int)
     dh = raw - np.take_along_axis(mean, idx.reshape(n, -1), 1).reshape(idx.shape) * a["C"][:, 1]
     keep = {k: a[k] for k in "ENTZ"}
+    if RADAR:
+        a["Q"] = a["R"][..., 7]
     np.savez(f"{D}/real_{sys.argv[3]}.npz", P=a["P"], Q=a["Q"], **keep)
     np.savez(f"{D}/made_{sys.argv[3]}.npz", P=a["Q"] + dh, Q=a["Q"], **keep)
     print("strips", n, "cell means taken out: median", np.median(np.abs(mean[mean != 0])).round(2), "p95", np.quantile(np.abs(mean[mean != 0]), .95).round(2),

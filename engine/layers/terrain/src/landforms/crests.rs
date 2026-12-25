@@ -11,8 +11,9 @@ use site::*;
 const STREAM: u32 = 11 * 256;
 /// How far from the line the coarse surface is bent, m.
 const WIDE: f32 = 34.0;
-/// The same for the curvature in `Site`, which form-place takes over 16 m cells with a (1 2 1) filter.
-const SEEN: f32 = 47.0;
+/// The same for the curvature in `Site`, which form-place takes over 16 m cells with a (1 2 1) filter, on
+/// the 30 m radar pages where the landforms are used. On pages made from lidar means it would be 47.
+const SEEN: f32 = 58.0;
 /// Bedding strike on the Wasatch front, azimuth 70.1 degrees (scout-fracture): blocks lie along it and,
 /// every other level, square to it. (east, north).
 const STRIKE: [f32; 2] = [0.940_3, 0.340_4];
