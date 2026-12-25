@@ -34,7 +34,7 @@ pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
 /// Tree cover inside a fully stocked band.
-const BAND_COVER: f32 = 0.48;
+const BAND_COVER: f32 = 0.44;
 /// Share of the cells of a fully stocked band that hold a tree.
 const BAND_FILL: f32 = 0.97;
 /// Tallest tree the map stores (m).
@@ -278,8 +278,8 @@ impl NearPlacement {
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
         // mixed ages everywhere, a few old trees standing over the rest.
         let vigour = if banded { smoothstep(-0.2, 1.5, suit - cut) } else { 0.0 };
-        let site = if on_rock { 0.92 } else { 1.0 };
-        let tall = (if group > 0.5 { 16.0 } else { 18.0 }) * site * (0.92 + 0.22 * noise[1]).clamp(0.6, 1.25) * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
+        let site = if on_rock { 0.8 } else { 1.0 };
+        let tall = (if group > 0.5 { 17.5 } else { 20.0 }) * site * (0.92 + 0.22 * noise[1]).clamp(0.6, 1.25) * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
         let u = unit(h2[2]);
         let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
