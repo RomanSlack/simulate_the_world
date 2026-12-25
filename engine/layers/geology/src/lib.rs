@@ -529,12 +529,17 @@ impl Geology {
 
     /// Writes this frame's inputs. Call before `run_frame`.
     pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, sun: [f32; 3], sun_w: [f32; 3], sky_w: [f32; 3]) {
+        let f = Self::frame([self.shared.width, self.shared.height], self.flat, self.material, cam, sun, sun_w, sky_w);
+        gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&f));
+    }
+
+    fn frame(dims: [u32; 2], flat: bool, material: bool, cam: &CameraState, sun: [f32; 3], sun_w: [f32; 3], sky_w: [f32; 3]) -> RockFrame {
         let vp = view_proj_rte_f64(cam);
         let pix = 2.0 * (cam.fov_y * 0.5).tan() / cam.viewport.y as f64;
         let mut f = RockFrame::zeroed();
         f.inv_view_proj = vp.inverse().as_mat4().to_cols_array_2d();
         f.cam_ecef = [cam.pos.x as f32, cam.pos.y as f32, cam.pos.z as f32, pix as f32];
-        f.dims = [self.shared.width, self.shared.height, self.flat as u32, 0];
+        f.dims = [dims[0], dims[1], flat as u32, 0];
         // Near pixels take their key from the camera's f64 key plus the Jacobian times their
         // camera-relative position: the f32 ECEF sum in the shader quantises to about 0.5 m,
         // which drew the rock edges as pixel blocks at 100 to 300 m (2026-12-12).
@@ -571,7 +576,7 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        f.mat_on = [self.material as u32, off, kind, 0];
+        f.mat_on = [material as u32, off, kind, 0];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
@@ -582,7 +587,7 @@ impl Geology {
         f.sun = [sun[0], sun[1], sun[2], 0.0];
         f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
         f.sky_w = [sky_w[0], sky_w[1], sky_w[2], lum(sky_w)];
-        gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&f));
+        f
     }
 }
 
@@ -668,6 +673,9 @@ impl Pass for MaterialPass {
         c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
     }
 }
+
+#[cfg(test)]
+mod cpu_tests;
 
 #[cfg(test)]
 mod tests {
