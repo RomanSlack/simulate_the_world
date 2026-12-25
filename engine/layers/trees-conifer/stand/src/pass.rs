@@ -184,7 +184,7 @@ struct MapFrame {
 /// taken from its thread this many frames later (a fixed count, so a replay repeats) and
 /// uploaded over [`MAP_UPLOAD_FRAMES`] (53 MB in one frame would be a hitch).
 const MAP_SHIFT_M: f64 = 700.0;
-const MAP_AFTER_FRAMES: u64 = 480;
+const MAP_AFTER_FRAMES: u64 = 200;
 const MAP_UPLOAD_FRAMES: usize = 50;
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {

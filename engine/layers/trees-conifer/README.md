@@ -375,6 +375,10 @@ Open: limber pine needs a species id in the map. The card generator `grow_conife
 - More tall trees lost blind (they shrink the mountain); 7% more trees at the old sizes was kept (new at draw, ties at vv014 and air). In vv014's main band 29% of pixels are dark against the photo's 49%: next try wider crowns that touch in clumps, not more stems.
 - Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
 
+### 2026-12-25, the tree map comes in time for the Dive (swarm conifer-a)
+
+Conifers appeared full size inside 311 to 385 m of the Dive (flight). The map is swapped in a fixed number of frames after it is asked for, 480 + 50 of upload, and until then only the near instances (420 to 300 m) draw conifers. Now 200 + 50. Letting the statistical stand fill the hole was tried and reverted: it paints olive blobs of mean canopy over rock.
+
 ### 2026-12-24, volume crowns in the stand (lane conifer-b)
 
 [ADR 0091](../../docs/decisions/0091-volume-crowns.md) (Proposed). Crowns the tree map (ADR 0090) does not draw are cones and domes traced through the 4 m lattice along the view ray and then the sun ray, instead of ellipses on the ground with a sphere's shading. They are drawn from 0.35 pixels radius (was 0.7). Trees on rock gather in 30 m hollows and 7 m cracks (0029's measurement) and vary 0.45 to 1.25 in size. Three blind verdicts picked the new image (vv014, vv001, owner telephoto). Cost, shared L40S p50 and so indicative: vv014 0.76 to 2.39 ms before the tree map was merged; the pass is more than 1.5 times dearer in forested telephoto views.

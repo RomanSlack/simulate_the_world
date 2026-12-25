@@ -45,3 +45,4 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `conifer-a-06-dive-before.jpg`, `conifer-a-06-dive-after.jpg`: live engine (apps/stw stills on the Dive path, frames 1000, 2940, 2970, 3000, 3030, 100 warm frames each, no tree map at the start). Before, the conifer map was still missing at the last still; after, it is in place at the fourth and the forest stands.
