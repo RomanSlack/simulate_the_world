@@ -119,7 +119,7 @@ pub const SPECIES: [Species; 6] = [
         name: "Fremont cottonwood",
         symbol: "POFR2",
         height_m: (15.0, 25.0),
-        crown_w_over_h: 0.80,
+        crown_w_over_h: 0.95,
         crown_base: 0.17,
         crown_top_exp: 3.0,
         fork: 0.17,
