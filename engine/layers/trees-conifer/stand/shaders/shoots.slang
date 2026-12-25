@@ -85,6 +85,24 @@ float cell_hash(float3 p, uint seed)
     return h01(uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u ^ seed);
 }
 
+// Length factor of one shoot (x) and area factor of all (y) when `k` of `full` shoots are drawn.
+// The last fifth of the drawn shoots grow in, so nothing pops. The band closes toward the full
+// count, where every shoot has its own size (twin: trees-broadleaf leaves.slang).
+float2 shoot_lod(float rank, float k, float full)
+{
+    float band = min(0.2 * k, full - k);
+    return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
+}
+
+// Length and width of a whole shoot's quad, `len` by `fan` when all are drawn: its area is
+// len * fan * area * grow^2. It widens to a square first, then grows as one.
+float2 spray_size(float len, float fan, float area, float grow)
+{
+    float all = len * fan * area * grow * grow;
+    float l = max(max(len * grow, sqrt(all)), 1e-5);
+    return float2(l, all / l);
+}
+
 [shader("vertex")]
 VOut shoots_vs(uint vid : SV_VulkanVertexID,
                [[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
@@ -106,10 +124,8 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
 
     float rank = float(chunk.w + index);
     gone = gone || rank >= lod.y;
-    // The last fifth of the drawn shoots grow in; the others widen to keep the area.
-    float thin = lod.y < lod.z ? 1.0 : 0.0;
-    float grow = thin > 0.5 ? saturate((lod.y - rank) / (0.2 * lod.y)) : 1.0;
-    float area = thin > 0.5 ? lod.z / (lod.y * 0.9) : 1.0;
+    float2 thinned = shoot_lod(rank, lod.y, lod.z);
+    float grow = thinned.x, area = thinned.y;
 
     float3 lp = a.corner.xyz + a.corner.w * float3(float(rec.x & 65535u), float(rec.x >> 16u), float(rec.y & 65535u)) / 65535.0;
     float3 axis = unoct((rec.y >> 16u) & 255u, rec.y >> 24u);
@@ -150,13 +166,9 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
             float nl = s.refl.w;
             float fan = 1.1 * nl + 0.002;
             el = slen + 0.55 * nl;
-            float g = sqrt(area) * grow;
-            float grown = caster ? max(1.0, lod.w / max(el, 1e-3)) : g;
-            // Grow evenly to a square, then as one.
-            ew = fan * area / max(g, 1e-3) * grow;
-            float want = sqrt(max(el * fan * area, 1e-8)) * grow;
-            el = max(el * min(g, 1.0), want);
-            ew = el * fan * area > 0.0 ? min(want, max(fan, want)) : fan;
+            float2 size = spray_size(el, fan, area, grow);
+            el = size.x;
+            ew = size.y;
             e0 = base + axis * (0.5 * slen) - axis * 0.5 * el;
             float tilt = (h01(id + 2u) - 0.5) * 1.5;
             n = normalize(up + right * tilt);
