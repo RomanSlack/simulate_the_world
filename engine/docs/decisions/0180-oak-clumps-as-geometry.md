@@ -1,0 +1,33 @@
+# ADR 0180: Oak and maple brush near the camera as grown multi-stem clumps
+
+**Status:** Proposed
+**Date:** 2026-12-25
+**Affects:** shrubs (near and middle distance); reads the trees' sun depth map contract
+
+## Context
+
+Between about 110 and 400 m the Gambel oak thickets are spheroids found by a ray walk in `shrubs.surface`, and within 110 to 160 m they are leaves scattered on lobes (ADR 0095). Neither has an inside: from the low flight the slope reads as a smooth green mound or a print on the ground. The photographs (`refs/olympus/ascent-05`, `ascent-13`) show separate tufted masses, dark between and below, with an uneven top.
+
+## Decision
+
+- **Plants.** Eight forms are grown once at start from integer hashes (`src/oak_grow.rs`): 5 to 9 ramets from one root patch, crooked, leaning out, 3 to 12 cm across at the foot; boughs to 62 tufts on the skin of the canopy; 512 shoots; eight leaves at each shoot tip. Three forms for tall thicket (bare below), two for middle height, one low, two for a clone's rim (leafy to the ground).
+- **Placement.** Unchanged: the crowns of `NearPlacement::place`, so the lattice, hashes, cover, patches, clone heights and tints are those of `shrubs.surface`. In the foothill zone a crown on a conifer grove's ground (`shrub_owns` under 0.5) is not drawn.
+- **Drawing.** One compute pass culls up to 65,536 placed clumps and picks a level; one indirect draw per level pulls records by vertex index. Leaves as bent cards, shoot rosettes as cut cards, tufts as low domes that together close the shell. Within a level the first k records are drawn, grown to keep the leaf area.
+- **Light.** Each record carries its optical depth by direction and its sky share, marched through its own form's leaf area once at start. Leaves use `materials/foliage.slang` resolved, cards and domes its random cluster. Clumps cast into the trees' sun depth map.
+- **Handover.** Each crown passes to `shrubs.surface` at its own hash between 250 and 400 m.
+
+## Alternatives considered
+
+| Option | Why not (or why later) |
+|---|---|
+| Better spheroids in the ray walk (`shrubs`) | No stems, no gaps and no outline against the sky; stays the far model |
+| Clone height field (`shrubs-b2`, ADR 0167) | A second method for the same fault; could replace the far model here |
+| Clone-sized meshes | Fewer instances, but the lattice crowns of the far pass would not be the same plants |
+
+## Consequences
+
+The far pass skips its view walk inside 250 m. New memory: 1.2 MB of forms, 4 MB of lists, 4 MB of placements. The placed disc has a radius of 472 m, and placing it takes much longer than the 160 m one did.
+
+## How we would know we were wrong
+
+A ring at 250 to 400 m in a flight over oak; a blind review that prefers the leaf crowns; `shrubs_near` above its share of the frame on the reference machine.

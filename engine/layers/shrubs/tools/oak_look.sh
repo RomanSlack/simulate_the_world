@@ -1,10 +1,11 @@
 #!/bin/bash
 # Oak clumps against the leaf crowns they replace (ADR 0180), on the pod via tools/remote.
 # Usage: layers/shrubs/tools/oak_look.sh OUT "o40 o120 o300 vv014" "arm=ENV:K=V,ENV:K=V -- arm2=..."
-#   one image per view and arm: OUT/<view>_<arm>.jpg; pass times (shared GPU) in OUT/raw/.../stats.jsonl
+#   one image per view and arm: OUT/<view>_<arm>.jpg; pass times (shared GPU) in OUT/<view>_<arm>.stats.jsonl
 # BUILD=0 skips the build. WARM=120.
 set -uo pipefail
-OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT/raw"
+OUT=$(realpath -m "$1"); VIEWS=$2; shift 2
+RAW=${OAK_RAW:-/root/oak_raw}/$(date +%m%d-%H%M%S); mkdir -p "$OUT" "$RAW" # frames stay on the pod, a new folder each time
 if [ "${BUILD:-1}" = 1 ]; then
   touch layers/shrubs/shaders/*.slang layers/shrubs/src/*.rs
   cargo build --release -p stw-app > "$OUT/build.log" 2>&1 || { grep -E "^ *(error|thread)" -A14 "$OUT/build.log" | head -90; exit 1; }
@@ -30,12 +31,12 @@ for v in $VIEWS; do
   esac
   for arm in "$@"; do
     a=${arm%%=*}; envs=(); [ "$arm" != "$a" ] && IFS=, read -ra envs <<< "${arm#*=}"
-    d=$OUT/raw/${v}_$a; mkdir -p "$d"
+    d=$RAW/${v}_$a; mkdir -p "$d"
     for t in 1 2 3; do
       env STW_NOOP=1 "${envs[@]//;/,}" timeout -k 5 600 tools/gpu-lock --shared timeout -k 5 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --stats "$d/stats.jsonl" --warm "${WARM:-120}" $f > "$d/log.txt" 2>&1 \
         && ! grep -q "Out of Memory" "$d/log.txt" && break
-      echo "retry $v $a: $(grep -m1 -iE "memory|panicked|error" "$d/log.txt" | cut -c1-300)"; rm -f "$d"/*.ppm; sleep 8
+      echo "retry $v $a: $(grep -m1 -iE "memory|panicked|error" "$d/log.txt" | cut -c1-300)"; sleep 8
     done
-    python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/${v}_$a.jpg', quality=92)" && rm -f "$d"/*.ppm && echo "ok $v $a $(grep -h "shrubs.oak:\|shrubs.near:" "$d/log.txt" | tr '\n' ' ')"
+    python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/${v}_$a.jpg', quality=92)" && cp "$d/stats.jsonl" "$OUT/${v}_$a.stats.jsonl"; echo "ok $v $a $(grep -h "shrubs.oak:\|shrubs.near:" "$d/log.txt" | tr '\n' ' ')"
   done
 done
