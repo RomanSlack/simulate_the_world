@@ -50,6 +50,6 @@ def test_strong_beds_hold_steeper_than_partings():
     o = er.Options()
     e, m = er.coordinates(4 * I, 4 * J, 1 << 23, 256)
     kay, lim = er.rock(mountain(256, 4 * I, 4 * J, 23), np.ones((256, 256)), e, m, 1.2, *[np.array(v) for v in (o.beds, o.joints, o.ledges)],
-                       o.ledge, o.stand, o.weak)
+                       o.bedding, o.ledge, o.stand, o.weak)
     assert lim.min() >= o.weak - 1e-6 and lim.max() > 4
     assert np.corrcoef(kay.ravel(), lim.ravel())[0, 1] < -0.4

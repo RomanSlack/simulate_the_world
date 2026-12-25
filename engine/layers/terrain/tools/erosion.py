@@ -41,12 +41,14 @@ class Options:
     beds = (38.0, 11.0, 3.4)     # thickness, m
     joints = (44.0, 15.0, 5.0)   # spacing, m
     ledges = (31.0, 9.5, 3.1)    # spacing of the joint that dips gently out of the face, m
+    bedding = 0.45   # how much of a block's strength the weak foot of a bed may take
     ledge = 0.95     # how much of a block's strength its weak foot may take
     repose = 0.67    # loose quartzite, 34 degrees
     settle = 0.35    # share of the room for debris that fills per step
     soil = 0.12      # activity where the survey shows soil
     quiet = 0.10     # and on slabs that are smooth in the survey
     calm = (0.6, 0.8)  # survey roughness, m, where a slab ends, and the width of the change
+    crack = 5.0      # m that frost opens the weakest joints at the end
     even = 0.30      # smoothing along the contour per step, cells^2: walls hold together sideways
     rough = 0.12     # hashed start roughness, share of a cell
 
@@ -74,7 +76,7 @@ def parting(t, key):
 
 
 @nb.njit(parallel=True, cache=True)
-def rock(h, active, east, north, cell, beds, joints, ledges, ledge, stand, weak):
+def rock(h, active, east, north, cell, beds, joints, ledges, bedding, ledge, stand, weak):
     """Erodibility (about 0.05 to 3) and the slope each point can hold, at height h."""
     kay, lim = np.empty(h.shape, np.float32), np.empty(h.shape, np.float32)
     for y in nb.prange(h.shape[0]):
@@ -93,7 +95,9 @@ def rock(h, active, east, north, cell, beds, joints, ledges, ledge, stand, weak)
                 own = mix(k, FAM + 10 + a)
                 w = (0.45, 0.33, 0.22)[a]
                 s, total = s + w * u01(own, 20), total + w
-                seam = max(seam, parting(lo / (lo + hi), own))
+                q = 1 / (3 * beds[a])
+                run = min(max(0.3 + 1.6 * noise3(e * q, m * q, z * q + 64 * u01(own, 8), FAM + 80 + a), 0.0), 1.0)
+                seam = max(seam, bedding * run * parting(lo / (lo + hi), own))
                 if a == 1:
                     key = own
             s /= total
@@ -116,7 +120,7 @@ def rock(h, active, east, north, cell, beds, joints, ledges, ledge, stand, weak)
                     if gap < 5 * cell:
                         break
                     q = 1 / (2.5 * gap)
-                    c2 = c + 0.35 * gap * noise3(e * q, m * q, z * q, FAM + 20 + 3 * f + a)
+                    c2 = c + 0.12 * gap * noise3(e * q, m * q, z * q, FAM + 20 + 3 * f + a)
                     # Smaller joints stop at the bed they meet.
                     c2 += gap * u01(key, 24 + 8 * f) if a else 0.0
                     k, lo, hi = slab(c2 / gap, FAM + 30 + 3 * f + a)
@@ -301,7 +305,7 @@ def simulate(z, d, target, level, i, j, o, steps, say=lambda s: None):
     for t in range(steps):
         if t % 5 == 0:
             kay, lim = rock(z, live, east, north, cell, np.array(o.beds), np.array(o.joints),
-                            np.array(o.ledges), o.ledge, o.stand, o.weak)
+                            np.array(o.ledges), o.bedding, o.ledge, o.stand, o.weak)
         z, d = snap(z), snap(d)
         to, _ = lf.receivers(z + d, dist, 0.55, i + 7919 * t, j)
         erode(z, d, to, order_of(to), kay, lim, live, dist, cell2, o.water, o.toll, o.fail, o.repose, o.settle)
@@ -310,7 +314,7 @@ def simulate(z, d, target, level, i, j, o, steps, say=lambda s: None):
         # Uplift: the broad mountain stays the survey's.
         z += low(target - z - d, sigma)
     say(f"L{level}: {steps} steps, loose rock on {100 * float((d > 0.3).mean()):.0f}%")
-    return z, d
+    return z, d, kay, live
 
 
 @nb.njit(parallel=True, cache=True)
@@ -338,11 +342,13 @@ def grow(h, level, i, j, o, levels, say=lambda s: None):
             z = s + oj.expand(before - survey[k - 1]) - d
         cell = np.sqrt(abs(np.linalg.det(lf.jacobian(lev))))
         z = z + o.rough * cell * dither(i, j, len(z), FAM + lev)
-        z, d = simulate(z, d, s, lev, i, j, o, o.steps[k], say)
-    # Lone horns fall: nothing stands more than 6 m higher over its surroundings than it did.
+        z, d, kay, live = simulate(z, d, s, lev, i, j, o, o.steps[k], say)
+    # Frost opens the joints last, so they stay thin and dark: erodibility above 0.4 is a joint.
+    z -= o.crack * np.clip((kay - 0.4) / 1.4, 0, 1) * live
+    # Lone horns fall: nothing stands more than 3 m higher over its surroundings than it did.
     h, size = z + d, int(8 / cell) * 2 + 1
     proud = [a - grey_opening(a, size) for a in (h, survey[-1])]
-    h -= np.maximum(proud[0] - maximum_filter(proud[1], size) - 6, 0)
+    h -= np.maximum(proud[0] - maximum_filter(proud[1], size) - 3, 0)
     return h, survey[-1], d
 
 
