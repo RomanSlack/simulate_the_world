@@ -48,6 +48,7 @@ float4 thicket_field(LatticePoint3 lp, float foot, float zt)
     float reach = THICKET_REACH * THICKET_EDGE_M;
     float a = 1e9, d = 1e9; // to the nearest thicket and to the nearest opening
     float3 ga = float3(0.0, 0.0, 0.0), gd = float3(0.0, 0.0, 0.0);
+    // a clone beyond these cells is 12 m away or more: it moves only points deep inside or outside (test)
     for (int k = 0; k < 27; k++)
     {
         int3 o = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
@@ -68,6 +69,8 @@ float4 thicket_field(LatticePoint3 lp, float foot, float zt)
             gd = e / max(l, 1e-3);
         }
     }
-    float s = 0.5 / sqrt(THICKET_EDGE_M * THICKET_EDGE_M + 0.0625 * foot * foot);
+    // what the footprint blurs of a border goes to the expected share, so the mean stays
+    far *= THICKET_EDGE_M / sqrt(THICKET_EDGE_M * THICKET_EDGE_M + 0.0625 * foot * foot);
+    float s = 0.5 / THICKET_EDGE_M;
     return float4(lerp(z, (d - a) * s, far), (gd - ga) * (s * far));
 }

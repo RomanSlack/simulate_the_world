@@ -94,12 +94,13 @@ struct Rule {
             double v = std::clamp(REACH * edge * 12.0 * (hold - g.v[0]), -REACH * edge, REACH * edge);
             A = std::min(A, d - v), D = std::min(D, d + v);
         }
-        double far = sat((L / foot - 1) * 0.5);
+        double far = sat(((kind == 1 ? 1 : 2) * L / foot - 1) * 0.5);
         if (kind == 1) {
             double m = 0.5 * (d2 - d1) - sh, w = 1.8 + 0.5 * foot;
             return foot < 0.1 ? m > 0 : hold + (step(-w, w, m) - hold) * far;
         }
-        double x = 0.5 * (D - A) / std::sqrt(edge * edge + 0.25 * foot * foot);
+        far *= edge / std::sqrt(edge * edge + 0.0625 * foot * foot);
+        double x = 0.5 * (D - A) / edge;
         return cdf(inv(hold) + (x - inv(hold)) * far);
     }
     static constexpr double REACH = 2.5;
@@ -131,7 +132,7 @@ static std::vector<double> sizes(const std::vector<char>& b, char want)
 int main(int n, char** a)
 {
     std::vector<Rule> rules = {{"noise, now (0, 0.35)", 0, 0.0, 0.35, 0, 0}, {"noise, grain (0.2, 0.15)", 0, 0.2, 0.15, 0, 0}, {"b2: 24 m clones", 1, 0, 0, 24, 0}};
-    for (double L : {12.0, 16.0}) for (double a : {0.0, 0.35, 0.6}) for (double e : {1.0, 1.6}) {
+    for (double L : {12.0, 16.0}) for (double a : {0.0, 0.35, 0.6}) for (double e : {1.6}) {
         static char nm[64][40]; static int k = 0;
         snprintf(nm[k], 40, "clones %.0f m a2 %.2f e %.1f", L, a, e);
         rules.push_back({nm[k++], 2, 0, e, L, a});

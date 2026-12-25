@@ -55,8 +55,8 @@ pub fn field(lp: &LatticePoint3, oct: &[(u32, f32, OctaveSeed3)], seed: [u32; 3]
         a = a.min(w - v);
         d = d.min(w + v);
     }
-    let s = 0.5 / (EDGE_M * EDGE_M + 0.0625 * foot * foot).sqrt();
-    z + ((d - a) * s - z) * far
+    let far = far * EDGE_M / (EDGE_M * EDGE_M + 0.0625 * foot * foot).sqrt();
+    z + ((d - a) * 0.5 / EDGE_M - z) * far
 }
 
 #[cfg(test)]
@@ -94,23 +94,24 @@ mod tests {
             };
             let m = [0.0f32, 1.0, 4.0, 10.0, 20.0].map(mean);
             eprintln!("share {share}: {m:.3?} at 0, 1, 4, 10, 20 m a pixel");
-            assert!(m.iter().all(|x| (x - share).abs() < 0.05), "{share}: {m:?}");
+            assert!(m.iter().all(|x| (x - share).abs() < 0.03), "{share}: {m:?}");
         }
     }
 
-    /// No seams: neighbouring points and neighbouring thresholds give neighbouring depths.
+    /// No seams: neighbouring points and neighbouring thresholds give neighbouring memberships. Steps of a
+    /// few percent stay where a clone enters the 27 cells.
     #[test]
     fn the_field_is_continuous() {
         let (oct, seed) = seeds();
         let mut worst = [0f32; 2];
-        for k in 0..60_000 {
+        for k in 0..120_000 {
             let (e, n, zt) = ((k % 300) as f64 * 3.7, (k / 300) as f64 * 5.3, (k % 17) as f32 * 0.2 - 1.6);
-            let f = |de: f64, dz: f32| field(&ground(e + de, n), &oct, seed, 0.0, zt + dz);
+            let f = |de: f64, dz: f32| noise_cdf(field(&ground(e + de, n), &oct, seed, 0.0, zt + dz));
             let x = f(0.0, 0.0);
             worst[0] = worst[0].max((f(0.05, 0.0) - x).abs());
             worst[1] = worst[1].max((f(0.0, 0.002) - x).abs());
         }
         eprintln!("largest step over 5 cm {:.4}, over 0.002 of the threshold {:.4}", worst[0], worst[1]);
-        assert!(worst[0] < 0.08 && worst[1] < 0.08, "{worst:?}");
+        assert!(worst[0] < 0.05 && worst[1] < 0.05, "{worst:?}");
     }
 }
