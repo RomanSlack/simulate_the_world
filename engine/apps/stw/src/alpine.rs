@@ -164,8 +164,8 @@ impl Alpine {
         let ((sd, cd), (sa, ca)) = (alpine::BEDS_DIP.0.to_radians().sin_cos(), alpine::BEDS_DIP.1.to_radians().sin_cos());
         let bed_n = up * cd + (east_ * sa + up.cross(east_) * ca) * sd;
         let bed_rel = cam - stw_planet_shape::geodetic_to_ecef(la, lo, 3_000.0);
-        // out of its reach the rel would only lose precision
-        let bed_on = if bed_rel.length() < 80_000.0 { radius } else { 0.0 };
+        // out of its reach the rel would only lose precision; STW_BEDS=0 draws the rock without them (A/B)
+        let bed_on = if bed_rel.length() < 80_000.0 && std::env::var("STW_BEDS").as_deref() != Ok("0") { radius } else { 0.0 };
         Frame {
             q: [fl.x as i32, fl.y as i32, fl.z as i32, on[0] as i32 + 2 * on[1] as i32 + 4 * self.floor as i32],
             sub: v(units - fl, snow as f64),
