@@ -362,7 +362,7 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 - Not yet: spires on the skyline, scrub under the trees on rock, broken tops, trees beyond the 5.5 km window.
 ### 2026-12-24, single needles on twigs (ADR 0106, conifer-near)
 
-[ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. In a dense stand (40.6319, -111.7228) one view draws about 20,700 chunks of 128 shoots, 5.7 million quads, plus 2.9 million caster quads in the sun map. Pass times from shared runs only (L40S, other renders on the card): `trees_conifer.shoots_sun` p50 0.93 ms. They need an exclusive timing.
+[ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. Pass times from shared runs only (RTX 4090, p50, view plus sun map, old cards against shoots): 2.64 to 4.30 ms in a dense stand (40.6319, -111.7228), 2.39 to 2.11 ms on a slope at 80 to 500 m. They need an exclusive timing. Blind critic: new over the cards in all four views asked.
 
 What did not work: bark built from Voronoi plates looked like giraffe skin at every size. Furrows from the zero lines of a stretched noise fork and rejoin like real ones. A cell count taken from the local radius cut the bark into rings, so it now comes from the radius at the foot of each tube.
 
