@@ -439,12 +439,12 @@ pub struct Far {
 }
 pub fn far(p: Pine, shape: Shape) -> Far {
     match (p, shape) {
-        (Pine::Lodgepole, Shape::Stand) => Far { cover: 0.5, share: [0.9, 0.1, 0.0] },
-        (Pine::Lodgepole, Shape::Open) => Far { cover: 0.5, share: [0.9, 0.1, 0.0] },
-        (Pine::Lodgepole, Shape::Snag) => Far { cover: 0.1, share: [0.0, 0.0, 1.0] },
-        (Pine::Ponderosa, Shape::Stand) => Far { cover: 0.5, share: [0.9, 0.1, 0.0] },
-        (Pine::Ponderosa, Shape::Open) => Far { cover: 0.5, share: [0.9, 0.1, 0.0] },
-        (Pine::Ponderosa, Shape::Snag) => Far { cover: 0.1, share: [0.0, 0.0, 1.0] },
+        (Pine::Lodgepole, Shape::Stand) => Far { cover: 0.829, share: [0.909, 0.084, 0.007] },
+        (Pine::Lodgepole, Shape::Open) => Far { cover: 0.835, share: [0.884, 0.108, 0.008] },
+        (Pine::Lodgepole, Shape::Snag) => Far { cover: 0.187, share: [0.0, 0.0, 1.0] },
+        (Pine::Ponderosa, Shape::Stand) => Far { cover: 0.635, share: [0.867, 0.125, 0.008] },
+        (Pine::Ponderosa, Shape::Open) => Far { cover: 0.667, share: [0.850, 0.141, 0.009] },
+        (Pine::Ponderosa, Shape::Snag) => Far { cover: 0.139, share: [0.0, 0.0, 1.0] },
     }
 }
 fn mean_colour(p: Pine, share: [f32; 3]) -> [f32; 3] {

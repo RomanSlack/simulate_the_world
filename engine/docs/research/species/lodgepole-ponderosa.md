@@ -36,7 +36,7 @@ Written 2026-12-25 by `sp-lodgepole-ponderosa`. Form in code: `layers/trees-coni
 | crown width over height, lone tree | .36 (.20 to .58, 8 trees) | .52 (.33 to 1.15, 10 trees) | | measured, PHOTO, by eye |
 | outline z^a (1 - z)^b, z from crown base to top | a .20, b .75 | a .182, b .463 | | lodgepole derived: fit of PHOTO medians below, worst miss .05; ponderosa measured, LIDAR (Montana) |
 | lodgepole width over its largest at z .9 / .8 / .6 / .4 / .2 | .24 / .45 / .73 / .93 / 1.0 | | | measured, PHOTO, medians of 3 to 5 trees |
-| height over which a crown closes | conical, pointed | rounded to flat with age | | GDB, FEIS, PHOTO |
+| shape of the top | conical, pointed | rounded to flat with age | | GDB, FEIS, PHOTO |
 | largest | | 44 m high, 16 m wide (Colorado) | m | measured, GDB |
 
 ## Stands
@@ -103,3 +103,24 @@ Slope and aspect, lodgepole: under 10% slope .65, else north .38, east .31, sout
 ## Not found
 
 Silhouettes measured by instrument for lodgepole, bark spectrum of lodgepole, needles per length of twig and length of needled shoot for either species (Schoettle 1994 has them for lodgepole), limb angles of grown trees, the share of closed-cone lodgepoles in Utah, any ponderosa in an inventory plot of the Wasatch front.
+
+## What the tests show
+
+`rustc --test` on the pod, 7 tests pass (2026-12-25), 1,000 to 20,000 seeds each. They hold to this page: height percentiles and the spread within a stand (.158 and .213 for .15 and .23), stems per hectare, small and dead stems, crown length against density, width of lone trees over height (.38 and .53 for .36 and .52), widths at five heights (worst miss .10 for lodgepole, near the pointed top, and .12 for ponderosa, low in the crown; the test allows .12), tuft widths, `share()` within .04 of the elevation table on average ground, 0 on the Wasatch front, and far cover and colour within 3% of the near form. Limits: lodgepole's outline was fitted to the photographs it is tested on. The far cover is that of the crown's circle and rests on needle counts that are estimates (a tuft hides 73% of its outline for lodgepole, 63% for ponderosa).
+
+| crown circle seen from above | cover | needles / bark / silver wood |
+|---|---|---|
+| lodgepole in a stand, alone, dead | .83, .84, .19 | .91 .08 .01; .88 .11 .01; 0 0 1 |
+| ponderosa in a stand, alone, dead | .64, .67, .14 | .87 .12 .01; .85 .14 .01; 0 0 1 |
+
+## Wiring
+
+For `col-trees`, after limber pine or without it. Names are those of `forms/lodgepole_ponderosa.rs`; `forms/kind.rs` is the same file as on the other species branches.
+
+1. `near.rs`: append `LODGEPOLE` and `PONDEROSA` to `CONIFERS`. `CONIFERS.len()` is the snag today, so `map.rs` (`species = if dead ..`), `shoots.rs` `grow` and `library`, and the shaders' tables move with it.
+2. `spires.slang`: `OUTLINE` is (a, b, M), M = 1 / max of z^a (1 - z)^b: lodgepole `float3(0.20, 0.75, 1.631)`, ponderosa `float3(0.182, 0.463, 1.468)`. `CROWN_BASE`: `float4(0.75, 0.65, 0.15, 0.05)`, `float4(0.55, 0.35, 0.20, 0.05)`.
+3. `TIP_SLOPE` per kind (limber pine asks for the same): .9 and 2.0. With .4 both tops become spires.
+4. `map.rs`, before the choice between fir and spruce: `let u = hash % 1000; if u < share(Pine::Lodgepole, ..) { lodgepole } else if u < share(Lodgepole, ..) + share(Ponderosa, ..) { ponderosa }`, with longitude from the planet-fixed address. The sum never passes 1,000 (tested). Shares count trees over 12.7 cm in conifer ground; do not multiply them by a community's conifer share again.
+5. `form_of` in `lib.rs`: the choice above must also reach the mean colour of the far canopy, or the Uinta forest turns from yellow-green to fir green where the far form begins: use `far_colour()` weighted by the shares.
+6. Stands: call `stand()` with the address of a cell of 100 to 300 m (estimate: burn patches are larger and irregular, so blend the borders), and `crown` from it. A dense stand without the lifted crowns looks like a fir wood.
+7. `shoots.rs` `bough`: needles on the last `live_m` of every twig, as limber pine's Wiring 4 says.
