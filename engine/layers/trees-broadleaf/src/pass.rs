@@ -24,7 +24,7 @@ use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
-use crate::crown::{Leaf, VARIANTS, library};
+use crate::crown::{Leaf, VARIANTS};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
 use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
@@ -1154,6 +1154,7 @@ impl Pass for TreePass {
 #[cfg(test)]
 mod root_tests {
     use super::*;
+    use crate::crown::library;
 
     #[test]
     fn root_rings_keep_indices_local_and_extend_below_ground() {
