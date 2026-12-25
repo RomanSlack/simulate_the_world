@@ -1,3 +1,5 @@
+Not for the Natural Present (ADR 0004); kept as reference only.
+
 # Street trees of the Salt Lake Valley: honeylocust, Norway maple, green ash, London plane
 
 Written 2026-12-25 (sp-street-broadleaf). Form in code: `layers/trees-broadleaf/src/forms/street_broadleaf.rs`. **Measured**: the source gives it, or it is counted from the source's records. **Derived**: computed as shown. **Estimate**: judgement.
