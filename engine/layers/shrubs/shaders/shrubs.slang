@@ -23,6 +23,8 @@
 #include "rock_unmix.slang"
 
 static const uint MAX_OCT = 8u;
+static const int WALK_MAX = 8;       // stations of the crown walk along a ray
+static const float WALK_STEP = 2.4;  // their spacing in crown cells
 static const float E2 = 0.00669437999014;
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
@@ -207,7 +209,8 @@ struct Hit
     float hit;
     float t;
     float3 nrm;  // outward normal at the hit
-    float tint;
+    float3 tint; // rgb factor: clone tone (oak to maple) and crown brightness
+    float hk;    // crown height (m)
 };
 
 struct Patch
@@ -226,73 +229,190 @@ float patch_prob(Patch pa, float3 q)
     return noise_cdf((pa.zn + dot(pa.gzn, q) - pa.zt) / pa.spread);
 }
 
-// Per crown: height class by hash against the cumulative class shares `cum` (xyz), height
-// H_CLASS, radius r sqrt(h / hbar) (so E[r^2] stays r^2 and the cover c_in), half height h / 2.
-Hit crowns_along(int3 P, float3 sub, float3 x, float3 d, float3 n, float r, float3 cum, float hbar, float bmax, Patch pa, float search)
+// Resolved part of the patch noise at lp: (z, dz) normalised by the total SD; w: resolved
+// variance share.
+float4 patch_noise(LatticePoint3 lp, float foot, out float keep2)
+{
+    uint no = uint(F.cam_frac.w);
+    float var_all = 0.0, var_kept = 0.0, z = 0.0;
+    float3 gz = float3(0.0, 0.0, 0.0);
+    for (uint o = 0u; o < no; o++)
+    {
+        float amp = asfloat(F.off[o].w);
+        float mk = saturate((exp2(float(F.oct[o].w) - 8.0) / foot - 2.0) * 0.5);
+        var_all += amp * amp;
+        var_kept += amp * amp * mk * mk;
+        if (mk > 0.0)
+        {
+            OctaveSeed3 os;
+            os.s = F.oct[o].xyz;
+            os.off = F.off[o].xyz;
+            float4 gn = gnoise3(lp, F.oct[o].w, os);
+            z += amp * mk * gn.x;
+            gz += amp * mk * gn.yzw;
+        }
+    }
+    keep2 = var_kept / max(var_all, 1e-12);
+    float norm = F.clump.y / sqrt(max(var_all, 1e-12));
+    return float4(z, gz * 256.0) * norm;
+}
+
+LatticePoint3 lattice_at(float3 prel)
+{
+    float3 u3 = prel * 256.0 + F.cam_frac.xyz;
+    float3 ui = floor(u3);
+    LatticePoint3 lp;
+    lp.p = F.cam_units.xyz + int3(ui);
+    lp.sub = u3 - ui;
+    return lp;
+}
+
+// Shear of the crowns by the wind (the ground plane stays fixed), per unit height.
+float3 wind_shear(float3 x, float3 n)
+{
+    float3 east = normalize(float3(-F.camera.y, F.camera.x, 0.) + float3(1e-8,0.,0.));
+    float3 air = F.rock.z * east + F.rock.w * cross(normalize(F.camera.xyz), east);
+    air *= wind_fraction(x);
+    return (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
+}
+
+// First crown along the ray x + d t, t <= 0 (d points down into the ground plane through x).
+// (P, sub) is the lattice position of p0; the crowns stand on the plane through p0 with normal n.
+// Per crown: height class by hash against the cumulative class shares `cum` (xyz), shared by
+// most crowns of a 16 m clone cell (ragged: each crown reads the cell of a jittered point), so
+// clones differ in height and tone; crowns shrink toward the patch edge. Radius r sqrt(h / hbar).
+// The lattice is walked along the ray from the crown tops down (K stations of 27 cells).
+Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 shear, float3 n, float r, float3 cum, float hbar, float h0, float hmax, Patch pa0, float foot)
 {
     Hit h;
     h.hit = 0.0;
     h.t = -1e9;
     h.nrm = n;
-    h.tint = 1.0;
-    // search centre: where the ray is at the crowns' centre height
-    float dn = dot(d, n);
-    // Inverse shear of the camera or sun ray. The affine transform
-    // fixes the ground plane and keeps each crown on its original cell.
-    float3 east = normalize(float3(-F.camera.y, F.camera.x, 0.) + float3(1e-8,0.,0.));
-    float3 air = F.rock.z * east + F.rock.w * cross(normalize(F.camera.xyz), east);
-    air *= wind_fraction(x);
-    float3 shear = (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
-    float3 ray = d - shear * dn;
-    float3 dt = ray - n * dn;
-    float3 cs = x - dt * clamp(0.6 * bmax / max(abs(dn), 0.05), 0.0, search);
+    h.tint = float3(1.0, 1.0, 1.0);
+    h.hk = hbar;
+    float dn = min(dot(ray, n), -0.03);
+    float3 dt = (ray - n * dot(ray, n)) / -dn; // lateral run per metre of height
     int sh = int(F.crown.y);
     float cell = F.crown.x;
-    float3 u = sub + cs * 256.0;
-    float3 uf = floor(u);
-    int3 PT = P + int3(uf);
-    int3 c = PT >> sh;
-    float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0; // m, from the cell origin
-    float3 off = cs - in_cell; // cell origin relative to the camera (m)
+    // stations 2.4 cells apart cover the ray (each sees 3 cells); a longer run is cut at the
+    // bottom for the view ray (h0 < 0: it meets the canopy from above) and at the top for a sun ray
+    float lo = max(h0, 0.0);
+    float slope = length(dt);
+    int K = int(clamp(ceil((hmax - lo) * slope / (WALK_STEP * cell)), 1.0, float(WALK_MAX)));
+    float span = min(hmax - lo, WALK_STEP * cell * float(K) / max(slope, 1e-3));
+    float dh = span / float(K); // height per station
+    float hb = h0 < 0.0 ? hmax - span : lo;
     float best = 1e9;
-    for (int k = 0; k < 27; k++)
+    for (int st = 0; st < K; st++)
     {
-        int3 dd = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
-        int3 cc = c + dd;
-        uint3 hs = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
-        uint3 h2 = pcg3d(hs ^ F.crown_seed.zxy);
-        float3 j = float3(h2 >> 8u) * (1.0 / 16777216.0);
-        float3 q = off + (float3(dd) + j) * cell; // lattice point, camera-relative
-        float hn = dot(q - x, n);
-        float3 base = q - n * hn;
-        float uh = float(hs.z >> 8u) * (1.0 / 16777216.0);
-        float hk = uh < cum.x ? H_CLASS.x : uh < cum.y ? H_CLASS.y : uh < cum.z ? H_CLASS.z : H_CLASS.w;
-        float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.5 * cell);
-        float b = 0.5 * hk;
-        float s = rk / b;
-        bool exists = abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < patch_prob(pa, base - x);
-        // ray against the spheroid in the space where it is a sphere of radius r
-        float3 rel = x - (base + n * b);
-        float rn = dot(rel, n);
-        float3 rs = rel + n * (rn * (s - 1.0));
-        float3 ds = ray + n * (dn * (s - 1.0));
-        float aa = dot(ds, ds);
-        float bq = dot(rs, ds);
-        float cq = dot(rs, rs) - rk * rk;
-        float disc = bq * bq - aa * cq;
-        float t = (-bq - sqrt(max(disc, 0.0))) / aa;
-        if (exists && disc > 0.0 && t < best && t < 0.05)
+        if (best > 1e8)
         {
-            best = t;
-            float3 ps = (rs + ds * t) / rk; // unit sphere point
-            float pn = dot(ps, n);
-            h.hit = 1.0;
-            h.t = t;
-            h.nrm = normalize(ps + n * (pn * (s - 1.0) - dot(ps, shear)));
-            h.tint = 0.85 + 0.3 * float(hs.y >> 8u) * (1.0 / 16777216.0);
+            float3 cs = x - dt * (hb + dh * (float(K - st) - 0.5));
+            float3 u = sub + (cs - p0) * 256.0;
+            float3 uf = floor(u);
+            int3 PT = P + int3(uf);
+            int3 c = PT >> sh;
+            float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0; // m, from the cell origin
+            float3 off = cs - in_cell; // cell origin relative to the camera (m)
+            Patch pa = pa0; // membership around this station
+            if (pa.zt > -9.0 && dot(cs - p0, cs - p0) > 4.0)
+            {
+                float keep2;
+                float4 zz = patch_noise(lattice_at(cs), foot, keep2);
+                pa.zn = zz.x;
+                pa.gzn = zz.yzw;
+            }
+            for (int k = 0; k < 27; k++)
+            {
+                int3 dd = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
+                int3 cc = c + dd;
+                float hc = dot(off + (float3(dd) + 0.5) * cell - p0, n);
+                if (abs(hc) < 1.37 * cell)
+                {
+                    uint3 hs = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
+                    uint3 h2 = pcg3d(hs ^ F.crown_seed.zxy);
+                    float3 j = float3(h2 >> 8u) * (1.0 / 16777216.0);
+                    float3 q = off + (float3(dd) + j) * cell; // lattice point, camera-relative
+                    float hn = dot(q - p0, n);
+                    float3 base = q - n * hn;
+                    float pp = patch_prob(pa, base - (dot(cs - p0, cs - p0) > 4.0 ? cs : p0));
+                    if (abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
+                    {
+                        uint3 cl = pcg3d(asuint((cc + int3(h2 & 7u)) >> 3) ^ F.crown_seed.yzx);
+                        float uh = float(((h2.y >> 3u) & 255u) < 170u ? cl.x >> 8u : hs.z >> 8u) * (1.0 / 16777216.0);
+                        float hk = uh < cum.x ? H_CLASS.x : uh < cum.y ? H_CLASS.y : uh < cum.z ? H_CLASS.z : H_CLASS.w;
+                        hk *= (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0) * lerp(0.45, 1.0, smoothstep(0.3, 0.9, pp));
+                        float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
+                        float b = 0.5 * hk;
+                        float s = rk / b;
+                        // ray against the spheroid in the space where it is a sphere of radius rk
+                        float3 rel = x - (base + n * b);
+                        float3 rs = rel + n * (dot(rel, n) * (s - 1.0));
+                        float3 ds = ray + n * (dot(ray, n) * (s - 1.0));
+                        float aa = dot(ds, ds);
+                        float bq = dot(rs, ds);
+                        float cq = dot(rs, rs) - rk * rk;
+                        float disc = bq * bq - aa * cq;
+                        float t = (-bq - sqrt(max(disc, 0.0))) / aa;
+                        if (disc > 0.0 && t < best && t < 0.05)
+                        {
+                            best = t;
+                            float3 ps = (rs + ds * t) / rk; // unit sphere point
+                            float pn = dot(ps, n);
+                            h.hit = 1.0;
+                            h.t = t;
+                            h.nrm = normalize(ps + n * (pn * (s - 1.0) - dot(ps, shear)));
+                            float tone = float(cl.y >> 8u) * (1.0 / 16777216.0);            // 0 maple .. 1 oak
+                            float lum = (0.80 + 0.40 * float(cl.z >> 8u) * (1.0 / 16777216.0)) * (0.86 + 0.28 * float(hs.y >> 22u) / 1023.0);
+                            h.tint = lum * float3(0.84 + 0.32 * tone, 0.97 + 0.06 * tone, 1.08 - 0.16 * tone);
+                            h.hk = hk;
+                        }
+                    }
+                }
+            }
         }
     }
     return h;
+}
+
+// Linear Rec.709 reflectance of vegetation from its Sentinel-2 B4 / B3 / B2 band means (what
+// terrain's albedo pages and data-pipeline-0013 hold). Least squares over 12,205 vegetated 1 m
+// NEON REDB pixels, 426-band spectra integrated with the CIE 1931 observer under D65
+// (tools/band_to_rgb.py; residual 0.0011 / 0.0004 / 0.0014 on means 0.053 / 0.052 / 0.030).
+// Bands read as rgb are too blue-green: a dense canopy gets red x 1.5, green x 0.86.
+float3 veg_rgb(float3 b)
+{
+    return float3(dot(b, float3(0.686, 0.504, -0.149)), dot(b, float3(0.020, 0.737, 0.227)), dot(b, float3(-0.257, -0.180, 1.527)));
+}
+
+// Canopy colour: the converted band means less the flight's residual path radiance (0.010,
+// NEON's 400 nm reads above its 440 nm), then green by 12% (fitted: vv014's lit oak slopes
+// measure r/g 0.77 in the photograph, the colorimetric value under D65 is 0.88).
+float3 canopy_hue(float3 b)
+{
+    return max(veg_rgb(b) - 0.010, 0.2 * b) * float3(0.86, 1.06, 0.98) * 1.1;
+}
+
+// Foliage relief on a crown surface: noise of 0.5 m to 0.125 m over the footprint. xyz gradient
+// (per unit wavelength), w value.
+float4 leaf_relief(LatticePoint3 lp, float foot)
+{
+    float4 g = float4(0.0, 0.0, 0.0, 0.0);
+    for (uint o = 0u; o < 3u; o++)
+    {
+        uint w = 7u - o;
+        float lam = exp2(float(w) - 8.0);
+        float mk = saturate((lam / foot - 2.0) * 0.5);
+        if (mk > 0.0)
+        {
+            OctaveSeed3 os;
+            os.s = F.oct[0].xyz + (o + 1u) * 0x9e3779b9u;
+            os.off = F.off[0].xyz;
+            float4 gn = gnoise3(lp, w, os);
+            g += mk * (1.0 - 0.12 * float(o)) * float4(gn.yzw * 256.0 * lam, gn.x);
+        }
+    }
+    return g;
 }
 
 // Crown shading relative to its mean over the visible disc (mean-1 texture): direct and sky.
@@ -332,44 +452,6 @@ float2 crown_shade_mean(float3 v, float3 n, float3 l, float c_in)
         ws += wk;
     }
     return max(m / max(ws, 1e-3), float2(1e-3, 1e-3));
-}
-
-// Resolved part of the patch noise at lp: (z, dz) normalised by the total SD; w: resolved
-// variance share.
-float4 patch_noise(LatticePoint3 lp, float foot, out float keep2)
-{
-    uint no = uint(F.cam_frac.w);
-    float var_all = 0.0, var_kept = 0.0, z = 0.0;
-    float3 gz = float3(0.0, 0.0, 0.0);
-    for (uint o = 0u; o < no; o++)
-    {
-        float amp = asfloat(F.off[o].w);
-        float mk = saturate((exp2(float(F.oct[o].w) - 8.0) / foot - 2.0) * 0.5);
-        var_all += amp * amp;
-        var_kept += amp * amp * mk * mk;
-        if (mk > 0.0)
-        {
-            OctaveSeed3 os;
-            os.s = F.oct[o].xyz;
-            os.off = F.off[o].xyz;
-            float4 gn = gnoise3(lp, F.oct[o].w, os);
-            z += amp * mk * gn.x;
-            gz += amp * mk * gn.yzw;
-        }
-    }
-    keep2 = var_kept / max(var_all, 1e-12);
-    float norm = F.clump.y / sqrt(max(var_all, 1e-12));
-    return float4(z, gz * 256.0) * norm;
-}
-
-LatticePoint3 lattice_at(float3 prel)
-{
-    float3 u3 = prel * 256.0 + F.cam_frac.xyz;
-    float3 ui = floor(u3);
-    LatticePoint3 lp;
-    lp.p = F.cam_units.xyz + int3(ui);
-    lp.sub = u3 - ui;
-    return lp;
 }
 
 [numthreads(8, 8, 1)]
@@ -437,6 +519,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             float hbar = dot(qh, H_CLASS);
             float hshadow = dot(qh, H_CLASS * H_CLASS) / max(hbar, 0.1);
             float bmax = 0.5 * (qh.w > 0.01 ? H_CLASS.w : qh.z > 0.01 ? H_CLASS.z : qh.y > 0.01 ? H_CLASS.y : H_CLASS.x);
+            float3 hue_c = canopy_hue(A_c);
             if (s > 0.005 && present > 0.01)
             {
                 int k = int(F.sun_w.w);
@@ -533,14 +616,13 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Rule 4: gap ground from terrain's albedo at the reference geometry.
                     float gs_ref = pow(1.0 - min(s, 0.995), max(1.0 / COS_REF_SUN - 1.0, 0.0));
                     float k_ref = REF_DIRECT * gs_ref + (1.0 - REF_DIRECT) * (1.0 - 0.5 * s);
+                    // The canopy keeps its measured hue; the cell sets its brightness only.
                     float3 a_gap, a_can;
+                    float3 lumw = float3(0.2126, 0.7152, 0.0722);
                     for (int ch = 0; ch < 3; ch++)
-                    {
-                        float aa = alb[ch];
-                        float gap = s < 0.999 ? clamp((aa - s * A_c[ch]) / ((1.0 - s) * k_ref), F.limits.x * aa, F.limits.y * aa) : aa;
-                        a_gap[ch] = gap;
-                        a_can[ch] = clamp((aa - (1.0 - s) * k_ref * gap) / max(s, 1e-3), F.limits.z * A_c[ch], F.limits.w * A_c[ch]);
-                    }
+                        a_gap[ch] = s < 0.999 ? clamp((alb[ch] - s * A_c[ch]) / ((1.0 - s) * k_ref), F.limits.x * alb[ch], F.limits.y * alb[ch]) : alb[ch];
+                    float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
+                    a_can = hue_c * clamp(y_can / dot(A_c, lumw), 0.7, 1.6);
 
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's
@@ -595,18 +677,36 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Explicit crowns where they resolve.
                     float rc = crown_radius_cells(c_in) * F.crown.x;
                     float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
-                    if (wc > 0.0 && occ > 1e-3)
+                    if (wc > 0.0)
                     {
-                        Hit hv = crowns_along(lp.p, lp.sub, p, v, n, rc, cum, hbar, bmax, pa, 12.0);
+                        float hmax = 1.25 * (qh.w > 0.12 ? H_CLASS.w : qh.z + qh.w > 0.08 ? H_CLASS.z : qh.y > 0.05 ? H_CLASS.y : H_CLASS.x);
+                        float3 shear = wind_shear(p, n);
+                        Hit hv = crowns_along(lp.p, lp.sub, p, p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot);
+                        float3 dsun = -l + shear * ndl;
                         float3 Le;
                         if (hv.hit > 0.5)
                         {
-                            // shading of the hit point; its mean over the visible disc is the
-                            // statistics' canopy term (same normalisation, so no step at the handoff)
-                            float2 shp = crown_shade(hv.nrm, n, l, c_in);
-                            float2 sh = shp / m_cur;
-                            Le = a_can * hv.tint * (dir_on ? F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y)
-                                                           : direct * sh.x + sky_k * sky_n * sh.y);
+                            // hit point and its height; the sun ray through it, followed down to the
+                            // plane so the same walk finds the canopy above it. Beer's law over the
+                            // depth inside the canopy: foliage passes and scatters light.
+                            float3 X = p + (v - shear * dot(v, n)) * hv.t;
+                            float hh = max(dot(X - p, n), 0.0);
+                            float lit = 0.0;
+                            if (ndl > 0.04)
+                            {
+                                Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot);
+                                lit = hs.hit > 0.5 ? exp(-1.6 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
+                            }
+                            float4 lr = leaf_relief(lattice_at(X), foot);
+                            float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
+                            float3 nc = normalize(hv.nrm - 0.30 * gt);
+                            float cav = clamp(1.0 + 0.5 * lr.w, 0.5, 1.4);
+                            float up_h = saturate(hh / max(hv.hk, 0.3));
+                            float ao = lerp(1.0, lerp(0.35, 1.0, up_h), c_in) * min(cav, 1.15);
+                            float2 shp;
+                            shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
+                            shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
+                            Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y));
                             if (load > .0)
                             {
                                 float3 east = normalize(float3(-up.y, up.x, 0.0));
@@ -623,9 +723,12 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         else
                         {
                             // ground: is the sun ray blocked by a crown?
-                            Hit hs = crowns_along(lp.p, lp.sub, p, -l, n, rc, cum, hbar, bmax, pa, 12.0);
-                            float lit = 1.0 - hs.hit;
-                            Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.5 * c_in * occ));
+                            Hit hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot);
+                            float lit = 1.0 - 0.92 * hs.hit;
+                            Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.7 * c_in * occ));
+                            float run = hmax * sqrt(max(1.0 - cos_v * cos_v, 0.0)) / cos_v;
+                            float past = saturate(1.0 - float(WALK_MAX) * WALK_STEP * F.crown.x / max(run, 1.0));
+                            Le = lerp(Le, L_can, past * occ_mean * c_in);
                             crown_px = lit > 0.5 ? 0.0 : 0.5;
                         }
                         L = lerp(L, Le, wc);
