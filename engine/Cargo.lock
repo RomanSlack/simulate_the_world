@@ -2195,6 +2195,7 @@ dependencies = [
  "pollster",
  "rayon",
  "stw-ecology",
+ "stw-materials",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
