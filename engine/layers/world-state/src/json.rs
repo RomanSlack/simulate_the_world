@@ -203,8 +203,10 @@ impl Parser<'_> {
         if self.i + 4 > self.b.len() {
             return Err(self.err("short \\u escape"));
         }
-        let s = std::str::from_utf8(&self.b[self.i..self.i + 4]).map_err(|_| self.err("bad \\u escape"))?;
-        let v = u32::from_str_radix(s, 16).map_err(|_| self.err("bad \\u escape"))?;
+        let mut v = 0;
+        for &c in &self.b[self.i..self.i + 4] {
+            v = v * 16 + (c as char).to_digit(16).ok_or_else(|| self.err("bad \\u escape"))?;
+        }
         self.i += 4;
         Ok(v)
     }
