@@ -6,7 +6,7 @@ Scope: `trees-conifer` (with `stand`), `trees-broadleaf`, `shrubs`, `grass`, `fl
 ## Result
 
 - **Landed merges: no lost plant text found.** 180 merges, `13189f18..6d547165`.
-- **Waiting foliage train F9: one loss.** Three files of audit-continuity (67a85173) are gone in `d9c05282a`, `872f65832` and `02f81ca40`:
+- **Waiting foliage train F9: one loss.** Three files of audit-continuity (67a85173) are gone in `217f56070` (00:37), `d9c05282a`, `872f65832` and `02f81ca40`:
 
 | File | Lines | Deleted in |
 |---|---|---|
@@ -56,11 +56,10 @@ Newer on the swarm branch (terrain train T8, tip 521029e00), all automatic: 5210
 
 ## Waiting merges read
 
-- Foliage train F9: 012992436, cf8f723c7, 917b5240f (took the grass files whole; 872f65832 puts autumn's lines back, none missing), d6f63bf90, 01e352a0c, b08207203, 17c36d422, d9c05282a (keeps `resolved_sun`, `tuft_h`, `tuft_near` and the light gain on both parts). Automatic: 45501e65f, 8d0c06348, ab230091b, 3d1500766, ee16fc747, 45d095976, 62e4a6b70, b870d3c3e. Right, except the three files above.
-- Inside the lanes: plant-shadows 7e14536d9, de3ad3870, fed44060f, a97b8d21c, 3b49e1038 (the loss), 0c9b04fdb, 3913a276e, 718ea963f, 373129004; autumn 5f6802ce5, 9561b13a0, 0e00dc748, 5353ac374, 31a776ac6; aspen a7aa6195f, 9d9d53ac0. a97b8d21c drops audit-continuity's `canopy_plants` from `app.slang`; the train has it again, at both uses.
+- Foliage train F9: 012992436, cf8f723c7, 917b5240f (took the grass files whole; 872f65832 puts autumn's lines back, none missing), d6f63bf90, 01e352a0c, b08207203, 17c36d422, d9c05282a (keeps `resolved_sun`, `tuft_h`, `tuft_near` and the light gain on both parts), 217f56070 (T8 in; takes the swarm branch's tree islands in `alpine.rs`). Automatic: 45501e65f, 8d0c06348, ab230091b, 3d1500766, ee16fc747, 45d095976, 62e4a6b70, b870d3c3e. Right, except the three files above.
+- Inside the lanes: plant-shadows 7e14536d9, de3ad3870, fed44060f, a97b8d21c, 3b49e1038 (the loss), 0c9b04fdb, 3913a276e, 718ea963f, 373129004; autumn 5f6802ce5, 9561b13a0, 0e00dc748, 5353ac374, 31a776ac6; aspen a7aa6195f, 9d9d53ac0. a97b8d21c drops audit-continuity's `canopy_plants` from `app.slang`; the train has it at both uses, plant-shadows and plant-shadows-b2 still lack it.
 - Lead 4's bundles (bundle-plants, bundle-green, bundle-green-2): a021c38b4, 874fc1082, a9af3d1bc, 2560e98e5 right. Automatic: 91fd7df1d, 3f8c16988, 0b12f7c36, 314cc718b, a55718235, be0a1a196, 339e4d261, 92a5787c8, c17c07c3b, e9d87719b, 788068eb8, 0e24b5903, eec20a080, f3015e926, aa692049e.
 
 ## Still ahead
 
 - Bundles without gi's `tuft_h` and `tuft_near` in `grass.slang` (bundle-green-2, bundle-plants) need them in `blade_fs()` when they meet the swarm branch, as d9c05282a has them. No conflict will show this.
-- F9 does not have T8 yet: barren-rock crowns (test `forms_and_reference_shares_go_together`) are on the swarm branch only, and the tree island species in `alpine.rs` are fixed on both sides in different text (one of the two, not both). Check them after that merge.
