@@ -163,7 +163,7 @@ mod tests {
     use super::*;
     use crate::params::AtmosphereParams;
 
-    fn aerosol(p: &AtmosphereParams) -> (f64, impl Fn(f64) -> f64) {
+    fn aerosol(p: &AtmosphereParams) -> (f64, impl Fn(f64) -> f64 + use<>) {
         let n = p.density_nodes();
         let column = column_nodes(&n)[PROFILE_NODES - 1][1] as f64;
         (column, move |km: f64| (n[(km * 16.0).round() as usize][1] as f64).exp())
