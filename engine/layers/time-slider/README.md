@@ -15,4 +15,4 @@
 ## Log
 
 - 2026-12-12: time-slider-0001 audit (claude-agent-tod1). Gallery 1430 to 1437, journal 2026-12-12. Twilight sun fade changed from (-6, 2) to (-2, 0.5) deg in `apps/stw` (ground illuminance at sun -3.6 deg: 1,420 to 70 lx).
-- 2026-12-24: time-slider-0006, sunset to starlight (swarm night), ADR 0108 (Proposed). The sun sets by height, one exposure program from day to starlight, blue hour stays blue, twilight calibrated to measured zenith brightness. Reference numbers: `cargo run --release -p stw-atmosphere --example twilight_table`.
+- 2026-12-24: time-slider-0006, sunset to starlight (swarm night), ADR 0108 (Proposed). The sun sets by height, one exposure program from day to starlight, blue hour stays blue, sky rays split at the edge of Earth's shadow, scattering table free of half-float steps. Reference numbers: `cargo run --release -p stw-atmosphere --example twilight_table`.

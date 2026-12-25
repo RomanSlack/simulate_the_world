@@ -5,7 +5,7 @@
 //! `cargo run --release -p stw-atmosphere --example twilight_table`
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::model::*;
-use stw_atmosphere::lut_pass::MULTISCATTER_SIZE;
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS};
 
 fn usno_lux(alt: f64) -> f64 {
     let x = alt / 90.0;
@@ -26,7 +26,7 @@ fn main() {
     let t = build_transmittance_lut(&p, 512, 128, 500);
     let [mw, mh] = MULTISCATTER_SIZE;
     let k: usize = std::env::args().nth(1).map_or(1, |s| s.parse().unwrap());
-    let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw as usize * k, mh as usize * k, 8, 20);
+    let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw as usize * k, mh as usize * k, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
     let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
     let obs = [0.0, 0.0, m.bottom + 1.0];
     let y = |c: [f64; 3]| 683.0 * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
