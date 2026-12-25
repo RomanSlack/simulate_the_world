@@ -332,7 +332,9 @@ impl SteppePlacement {
         let unit = 0.5 * (inv.x_axis.length() + inv.y_axis.length());
         let density = |i: u32, j: u32| stw_materials::steppe::densities(&st.cover, i, j, (st.tilt)(face, i as u64, j as u64));
         let u24 = |x: u32| (x >> 8) as f32 / 16_777_216.0;
-        for b in stw_materials::steppe::bushes(ij(centre).to_array(), unit, GROWN_M[1] as f64 + REPLACE_M, density) {
+        // `bushes` measures in units, and a cell is not quite square: look a little farther
+        let r = GROWN_M[1] as f64 + REPLACE_M;
+        for b in stw_materials::steppe::bushes(ij(centre).to_array(), unit, 1.15 * r, density) {
             let (lat, lon) = geodetic_from_normal(cube::st_to_normal(face, b.ij[0] / 4_294_967_296.0, b.ij[1] / 4_294_967_296.0));
             let Some((base, _)) = ras.at(geodetic_to_ecef(lat, lon, 0.0)) else { continue };
             let (_, _, hh) = ecef_to_geodetic(base);
@@ -775,30 +777,28 @@ mod tests {
     /// With `Standing` set the sagebrush here is the materials' own, plant for plant, from any centre.
     #[test]
     fn grown_bushes_are_the_marched_ones() {
-        let (Ok(cover), Ok(field)) = (ShrubCover::open(&ShrubCover::default_dir()), CommunityField::load(&CommunityField::default_dir().join("wasatch"))) else {
-            eprintln!("skipped: no cover or community data");
-            return;
-        };
+        let cover = ShrubCover { face: 9, ci0: 0, cj0: 0, ni: 0, nj: 0, texels: Vec::new() }; // no crown lattice here
         let c = geodetic_to_ecef(40.701214f64.to_radians(), (-111.858794f64).to_radians(), 1312.0);
         let face = stw_planet_shape::cube::face_of(up_of(c));
         let at = stw_materials::lattice_ij(face, c);
         let origin = [at.x, at.y].map(|v| (v / 16384.0) as u32 - 32);
         let land = Arc::new(stw_ecology::landcover::LandCover { face: face as u32, origin, size: [64, 64], rgba: [115, 40, 13, 255].repeat(64 * 64) });
-        let p = SteppePlacement::new(cover, Arc::new(field), Arc::new(|_, _| 1312.0));
+        let p = SteppePlacement::new(cover, Arc::new(CommunityField::default()), Arc::new(|_, _| 1312.0));
         assert!(p.standing.set(Standing { cover: land.clone(), tilt: Box::new(|_, _, _| 0.0) }).is_ok());
         let e = DVec3::Z.cross(up_of(c)).normalize();
         let bushes = |l: Vec<Spot>| l.into_iter().filter(|s| s.fade == GROWN_M).collect::<Vec<_>>();
         let (a, b) = (bushes(p.place(c, 60.0)), bushes(p.place(c + e * 32.0, 60.0)));
         let unit = 60.0 / (stw_materials::lattice_ij(face, c + e * 60.0) - at).length();
-        let want = stw_materials::steppe::bushes([at.x, at.y], unit, 25.0, |i, j| stw_materials::steppe::densities(&land, i, j, 0.0));
+        let marched = |r: f64| stw_materials::steppe::bushes([at.x, at.y], unit, r, |i, j| stw_materials::steppe::densities(&land, i, j, 0.0));
         let near: Vec<_> = a.iter().filter(|s| (s.base - c).length() < 25.0).collect();
-        assert!(want.len() > 100 && near.len().abs_diff(want.len()) * 50 < want.len(), "{} grown, {} marched", near.len(), want.len());
+        assert!(near.len() > 20, "{} grown", near.len());
+        let want = marched(40.0);
         for s in near {
-            let w = want.iter().filter(|w| w.h == s.h && w.u == s.u).count();
             let t = b.iter().find(|t| t.seed == s.seed && t.u == s.u).expect("same plant from both centres");
-            assert!(w > 0 || (s.base - c).length() > 24.9, "no marched plant for {s:?}");
+            assert!(want.iter().any(|w| w.h == s.h && w.u == s.u), "no marched plant for {s:?}");
             assert!((t.base - s.base).length() < 0.01 && t.kind == s.kind && t.h == s.h && (t.r - s.r).abs() < 1e-3);
         }
+        assert!(marched(15.0).iter().all(|w| a.iter().any(|s| s.h == w.h && s.u == w.u)), "a marched plant is not grown");
     }
 
     /// Near ones all grown, far ones all marched.

@@ -36,7 +36,7 @@ Why 160 to 220 m for sagebrush and not 240 to 300 m:
 
 ## 3. Drawn twice today
 
-1. **Sagebrush, two populations.** sage plants stand on the 3D crown lattice of `shrubs`, the steppe's on two lattices of the cube-sphere. Without `sage_near` both draw from 60 to 300 m. With it one field of bushes fades out while another fades in at other places. Section 4 removes it.
+1. **Sagebrush, two populations.** sage plants stand on the 3D crown lattice of `shrubs`, the steppe's on two lattices of the cube-sphere. Without `sage_near` both draw from 15 to 32 m out to 300 m. With it one field of bushes fades out while another fades in at other places. Section 4 removes it.
 2. **Grass, two populations from 15 m to about 285 m.** The far tufts (one per level-24 cell, hash 0x8f1bbcdc) and the steppe's tussocks (one per level-24 cell and one per turned cell, hash 7) are different plants. It costs little: `materials` skips pixels that a blade fills, and by cause-midband the grass fills all of them from 54 to 240 m. It shows as a change of plants at 180 to 285 m: 2.2 to 2.7 px in the owner lens, about 5 px in the long lens.
    Not done here. Path: the steppe's unturned tussock lattice has the same cells as the far tufts, so it can take their hash and foot; its turned lattice has no partner and must fade in as the density that the far tufts lack.
 3. **valley-floor-b2 beside grass-b3.** Drawn tussocks reach to 0.16 to 0.30 m of footprint (237 to 445 m), b3's layer covers 22 to 285 m. Both on at once is the same grass twice for its full price. If both win: b3 to 180 to 285 m, b2's tussocks only from there on (`steppe_near` for tussocks at 180, 285), its shrubs from `sage_near`.
@@ -61,7 +61,7 @@ Lost: sage's seedlings in empty cells.
 
 ## 5. For the rivals
 
-- valley-floor-b2: use the same hand-over number, `half01(pcg3d(pl.r).y) < smooth01(steppe_sage.x, steppe_sage.y, dist)`, as a yes or no per plant. Now the sage fade is part of `keep`, so in the band the staying plants grow larger while `shrubs` still draws its share: cover too high, and not the same plants. Your thinning rank uses `.x` of that hash, so the two do not clash.
+- valley-floor-b2: use the same hand-over number, `half01(pcg3d(pl.r).y) < smooth01(steppe_sage.x, steppe_sage.y, dist)`, as a yes or no per plant. Now the sage fade is part of `keep`, tested against another number (`.x` of the same hash). The mean cover is right, but some bushes in the band are drawn by both forms and as many by neither. Keep `.x` for thinning.
 - sage-b2: `fan.rs` fits on top without change to the placement: it only picks the individual by height.
 - Whoever changes `march` or `densities`: the test `bushes_repeat_the_shader` in materials names the line.
 

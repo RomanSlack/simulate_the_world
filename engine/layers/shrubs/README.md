@@ -163,3 +163,9 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - Leaves that stand for many take the light of a smooth dome instead of one point's shadow: at vv009 each was a 3 px flake, white or black.
 - Shade: crowns in cloud shadow were 26 to 34 sRGB against 63 in a photo. Sky light passed on by leaves and light off shaded ground were missing. The sunlit crown rose with it to 0.094 0.097 0.070 (measured 0.094 0.078 0.049).
 - Hand-over with valley-floor (agreed 23:29): these plants thin out by hash from 240 to 300 m; `Materials::sage_near` starts theirs at (240, 300).
+
+### 2026-12-25, one sagebrush population near and far (swarm lane port-ground)
+
+- `STW_SAGE_PLACE=1`: sagebrush and its companions on the open steppe stand where `materials` marches them (`stw_materials::steppe::bushes`, from sage-b2, ADR 0194), and the march takes over plant by plant from 160 to 220 m. Off: the crown lattice, and a hand-over at 240 to 300 m between two unrelated sets of plants.
+- `Materials::sage_near` is set each frame by the app: with snow on the ground no plant is grown, so the march starts at the camera.
+- Which form draws what from 0 m to the horizon: `docs/research/rivals-ground-2026-12-25.md`. No picture and no timing yet.
