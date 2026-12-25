@@ -26,6 +26,7 @@ Most of it comes from land 100 m to several km away, which a screen-space pass (
 4. **Use.** `lighting.sun` writes `light.bounce` (rgb: bounce over open-sky irradiance at the pixel's normal; w: on). The resolve, `shrubs` and `trees-conifer` stands add it to the visible sky in place of the old estimate. The sun part is scaled by the cloud map's mean over rings of 300 m and 1.2 km.
 5. **No double count with ADR 0115.** A ray starts 0.8 of a cell out (15 m at the finest level). `lighting.local` works inside a few metres.
 6. The work runs on a worker thread. Headless runs wait for it, so stills do not depend on its speed.
+7. New probes go to a second texture, one level (1.8 MB) a frame, and are swapped in when complete. The finest level changes only a quarter of a step late, so a camera at a border does not flip.
 
 ## Alternatives considered
 
@@ -39,7 +40,10 @@ Most of it comes from land 100 m to several km away, which a screen-space pass (
 
 - Colour comes from the land that is there: snow lights forest from the side, a sunlit wall warms the shaded one.
 - 12 MB of GPU memory, about 70 MB of CPU memory for the stored hits.
-- Not covered yet: near trees and grass (own ambient code), the snow added live by a storm, moving cloud shadow slope by slope, a fade when a new clipmap arrives.
+- Not covered yet: near trees and grass (own ambient code), the snow added live by a storm, moving cloud shadow slope by slope, a fade between one clipmap and the next (only the first one fades in, over 60 frames).
+
+- **Double light with ADR 0300 (hour-sum):** its lit plain in `slope_sky` and these probes hold the same light. Whoever merges second must let the plain fade out as the probes come in (`light_around` in `light_shares.slang`, swarm/port-light).
+- **State on 2026-12-25:** off by default (`STW_LAND_BOUNCE=1`). No picture, frame time or blind verdict exists yet; do not accept this ADR or change the default before they do.
 
 ## How we would know we were wrong
 
