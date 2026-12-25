@@ -8,8 +8,8 @@
 
 A conifer is a traced spire far away and drawn shoots near by (420 to 300 m); a shrub is a traced crown far away and drawn
 leaves near by (160 to 110 m, sagebrush 90 to 60 m). Which plants exist, and where, no longer changes with the camera: both
-come from planet-fixed cells. But each plant changed its form in one frame, at the distance its hash picks. In the ridge
-clip of `bench/motion` those switches are the depth steps at 400 to 443 m.
+come from planet-fixed cells. But each plant changed its form in one frame, at the distance its hash picks. In the `brush`
+clip of `bench/motion` (oak, 80 frames) that is 67 one-frame depth events, now 0. Flying in on a conifer slope (300 to 420 m): 33, now 0.
 
 ## Decision
 
@@ -36,5 +36,5 @@ skyline trees above ridges) has to use the same progress, or it leaves a gap or 
 
 ## How we would know we were wrong
 
-The depth and brightness steps of the `ridge` and `brush` clips do not fall, the pattern shows as grain in stills, or the
+The depth and brightness steps of the `brush` clip and of a conifer hand-over clip do not fall, the pattern shows as grain in stills, or the
 near plant passes cost more than their slice of the budget.

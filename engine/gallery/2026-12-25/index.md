@@ -49,3 +49,5 @@
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
+- `motion-05-oak-dissolve.jpg`, `motion-06-conifer-dissolve.jpg`: eight and seven frames of a flight, before (top) and after (bottom, ADR 0148, Proposed): an oak and a conifer that swapped their far form for their near form in one frame now change over many. Live engine, headless, RTX 4090.
+- `motion-03-dots-variants.jpg`, `motion-04-dots-near-steps.jpg`: the grid of dots under clouds in the Dive with one switch changed per row. More steps in the near part of the cloud march remove it (weave left), so the haze was lost, not clearing. Live engine, luma only.
