@@ -66,6 +66,8 @@ Replaces the walks (`supply`) and the scree pass by one field with a cause (`src
 - **Too small for solids.** `shaders/deposit.slang` rebuilds the stones of four octaves per pixel from the solids' own addresses, sizes and turns, with their shadows. It samples `terrain.depth` without declaring it: a declared read would order the pass after the solids.
 - **Alpha of `terrain.color`** on a stone, only with the switch on: 3 bits weathering, 3 bits shadow, 2 bits rock type (`shaders/include/loose.slang` `pack`, read in geology's `rock.slang`).
 
+- **State.** Off by default and never judged blind. The code after e6df8efa (repaired shade, first lane's colours with the switch off) has not been compiled. First step for the next person: `tools/deposit_test.sh`, then the pairs.
+
 Review: `tools/deposit_check.sh` (both methods from one binary).
 
 ## Scale consistency (AGENTS.md rule 4)
