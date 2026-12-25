@@ -1032,6 +1032,7 @@ impl Engine {
                 }
             }
             let t = terrain.clone();
+            let mut rock: Option<crate::alpine::RockFn> = None;
             let ground: stw_trees_broadleaf::pass::GroundFn = {
                 let wet = wet_field.clone();
                 Arc::new(move |lat, lon| {
@@ -1048,14 +1049,15 @@ impl Engine {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
                 if crate::alpine::enabled() {
-                    crate::alpine::add_islands(&mut x, terrain.clone(), level.clone());
+                    rock = Some(crate::alpine::add_islands(&mut x, terrain.clone(), level.clone()));
                 }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
-            if let Some(l) = &level {
-                tb.set_lakes(l.clone());
+            if let Some(l) = level.clone() {
+                // no shrub roots on polished slab or boulders
+                tb.set_lakes(Arc::new(move |la, lo| l(la, lo).filter(|_| !rock.as_ref().is_some_and(|f| f(la, lo)))));
             }
             if d.shrubs {
                 tb.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
@@ -1200,7 +1202,7 @@ impl Engine {
                 m.steppe_near.set((30.0, 60.0));
             }
             let t = terrain.clone();
-            m.set_ground(Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
+            m.set_ground(Arc::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
             graph.set_timing_group(stw_materials::DETAIL_PASS, "materials");
             if mode == stw_materials::Mode::Pvt {
                 graph.set_timing_group(stw_materials::FEEDBACK_PASS, "materials");
@@ -1652,6 +1654,9 @@ impl Engine {
         self.wind_before = None;
         self.grass_time_s = 0.0;
         (self.cloud_time_s, self.weather) = self.scene_start;
+        if let Some(f) = &mut self.forest {
+            f.restart_map();
+        }
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).
@@ -2144,11 +2149,13 @@ impl Engine {
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
-        // STW_LOCAL_LIGHT for A/B: 0 off, else the strength of the bounce, reach (per m), plant and ground thickness (m), steps.
+        // Off by default: it takes 38% of the light off the ground of the owner meadow (display linear,
+        // 2026-12-24), probably because thin blade edges stand in depth as walls. Under repair in lighting-gi.
+        // STW_LOCAL_LIGHT turns it on: 0 off, else the strength of the bounce, reach (per m), plant and ground thickness (m), steps.
         let mut lu = stw_lighting_gi::local::LocalUniform::new(self.width, self.height, frame as u32);
         static KNOB: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
         let knob = KNOB.get_or_init(|| std::env::var("STW_LOCAL_LIGHT").map_or(Vec::new(), |v| v.split(',').map(|x| x.parse().expect("STW_LOCAL_LIGHT")).collect()));
-        let on = knob.first() != Some(&0.0) && rp.scale[3] < 1.5;
+        let on = knob.first().is_some_and(|&x| x != 0.0) && rp.scale[3] < 1.5;
         for (i, x) in knob.iter().enumerate() {
             match i {
                 0 => lu.thick[3] = *x,
@@ -2268,6 +2275,7 @@ impl Engine {
                     time_s: self.world_t,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                     wind_field,
+                    snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
                 },
             );
         }
