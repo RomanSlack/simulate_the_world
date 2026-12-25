@@ -45,9 +45,9 @@ bool field_inside(float4 w, float2 c)
     return all(c >= 0.0) && all(c < w.w - 1.0);
 }
 
-// p: camera-relative ECEF. Returns the share of the disc over the ground's horizon (x) and the
-// crowns' transmission (y).
-float2 long_march(float3 p, float footprint)
+// p: camera-relative ECEF. Returns the share of the disc over the ground's horizon (x), the
+// crowns' transmission (y) and 1 where the field holds the pixel (z).
+float3 long_march(float3 p, float footprint)
 {
     float3 d = lu.sun.xyz;
     float radius = su.sun.w;
@@ -55,7 +55,7 @@ float2 long_march(float3 p, float footprint)
     float2 e = d.xy / dh;
     float g = d.z / dh;
     if (lu.sun.w < 0.5 || g < 0.005)
-        return float2(1.0, 1.0);
+        return float3(1.0, 1.0, 0.0);
     float3 q0 = float3(dot(p, lu.e.xyz) + lu.e.w, dot(p, lu.n.xyz) + lu.n.w, dot(p, lu.u.xyz) + lu.u.w);
     int l = 4;
     [unroll] for (int k = 3; k >= 0; k--)
@@ -65,7 +65,7 @@ float2 long_march(float3 p, float footprint)
             l = k;
     }
     if (l > 3)
-        return float2(1.0, 1.0);
+        return float3(1.0, 1.0, 0.0);
     float4 w = lu.window[l];
     uint4 at = lu.at[l];
     float z0 = field_height(at.x, uint(w.w), field_coord(w, q0.xy));
@@ -134,5 +134,5 @@ float2 long_march(float3 p, float footprint)
                 l = 4;
         }
     }
-    return float2(disc_fraction((atan(g) - atan(horizon)) / radius), exp(-tau));
+    return float3(disc_fraction((atan(g) - atan(horizon)) / radius), exp(-tau), 1.0);
 }

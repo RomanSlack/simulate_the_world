@@ -413,7 +413,7 @@ impl LongShadows {
             let step = n as i64 / 8;
             [c.x, c.y].map(|v| (v / cell / step as f64).round() as i64 * step - n as i64 / 2)
         });
-        let far = |k: usize| (0..2).any(|a| (want[k][a] - self.origins[k][a]).abs() > LEVELS[k].1 as i64 / 4);
+        let jumped: [bool; 4] = std::array::from_fn(|k| fresh || (0..2).any(|a| (want[k][a] - self.origins[k][a]).abs() > LEVELS[k].1 as i64 / 4));
         let build = {
             let (ground, crowns) = (self.ground.clone(), self.crowns.clone());
             move |k: usize, origin: [i64; 2]| {
@@ -421,11 +421,11 @@ impl LongShadows {
                 Window::build(&frame, &ground, k, origin, &local)
             }
         };
-        if fresh || (0..4).any(far) {
+        if jumped.contains(&true) {
             let t = std::time::Instant::now();
             self.job = None;
             for k in 0..4 {
-                if fresh || far(k) {
+                if jumped[k] {
                     self.upload(gpu, k, &build(k, want[k]));
                     self.origins[k] = want[k];
                     self.planted[k] = self.crowns_id;
