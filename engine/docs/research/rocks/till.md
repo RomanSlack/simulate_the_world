@@ -49,7 +49,9 @@ The ridges are already in the terrain (1 m lidar), so the form adds only what li
 | exposed height over exposed diameter | 0.5 to 1.0 m on 1.5 to 3.0 m; 0.4 to 2.0 m on 1.0 to 5.0 m: about 0.35 | M | [7], Colorado |
 | size law | N(>d) = 1.3 (d / 0.224 m)^-3.6 per m2 | D | 0.7 m high is 1.9 m wide at that ratio. The lidar count alone gives an exponent of 3.8 to 4.1; lowered to 3.6 for the blocks the filter removes |
 | nearest neighbour of a boulder over 22.4 cm | 0.44 m on average | D | 0.5 / sqrt(1.3), random placing |
-| ground covered by boulders over 22.4 cm | 11.5% (old till 5%) | D | pi/4 x 1.3 x 3.6/1.6 x 0.224^2 |
+| ground covered by boulders over 22.4 cm | 18% (old till 8%) | D | size law, times the mean outline 0.93 of its box, times long over middle axis 1.30 |
+| the same for all stones over 14.4 cm | 36% (old till 16%) | E | the size law carried below what was counted. For comparison, a stony mountain soil of eastern Utah has 32% boulders, stones and cobbles on its surface [12] |
+| long axis of boulders over 22.4 cm | 0.29, 0.35, 0.55 m (p10, median, p90) | D | size law |
 | largest | 3 m (Bells, old ridge), over 6 m (Hogum Fork), up to 9 m long (Little Cottonwood wall) | M | [1] |
 | shape | subangular to subround, "soled or faceted", some striated; "differentiates them from talus" | M | [1], [4] |
 | the same up canyon (Hogum Fork, Maybird, young cirque moraines) | large angular blocks, little fine material between | M | [1] |
@@ -100,7 +102,7 @@ The ridges are already in the terrain (1 m lidar), so the form adds only what li
 4. Archetypes: `block_shape::worn` draws exponents 2.3 to 3.9, a roundness of 0.80 to 0.41 (`till::roundness`). Till needs 0.17 to 0.49, exponents 3.4 to 8.6, with one flat sole.
 5. Striations: `till::ice_axis` for the direction (notes to alpine and view-lake carry the two-line fix), `till::polish` for the fine relief.
 
-## Sources, all opened tonight
+## Sources, all opened tonight ([7], [10], [11] only the passages used)
 
 [1] Richmond 1964, [USGS PP 454-D](https://pubs.usgs.gov/pp/0454d/report.pdf).
 [2] Eldredge 2010, [Utah Geological Survey, GeoSights](https://geology.utah.gov/map-pub/survey-notes/geosights/glacial-landforms-in-big-and-little-cottonwood-canyons/).
@@ -113,3 +115,4 @@ The ridges are already in the terrain (1 m lidar), so the form adds only what li
 [9] McCalla, [Utah Geological Survey, Glad You Asked](https://geology.utah.gov/map-pub/survey-notes/glad-you-asked/glacial-striations-vs-slickensides/).
 [10] ["Striations" at Mjolkedalsbreen, J. Glaciology](https://resolve.cambridge.org/core/product/E31D7AA357F3D33BAE2CE60AD1F74FBF/core-reader).
 [11] [Crescentic fractures and gouges, J. Glaciology](https://www.cambridge.org/core/product/AA00B917E4A8D3A9E87F40B230BED72D/core-reader).
+[12] NRCS, [Longabaugh series](https://soilseries.sc.egov.usda.gov/OSD_Docs/L/LONGABAUGH.html), a colluvium, not till.
