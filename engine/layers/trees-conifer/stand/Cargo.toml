@@ -22,3 +22,11 @@ workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+# tests/placement.rs: every layer that plants something large, wired as the app wires them
+stw-shrubs = { path = "../../shrubs" }
+stw-terrain = { path = "../../terrain" }
+stw-terrain-micro = { path = "../../terrain-micro" }
+stw-geology = { path = "../../geology" }
+stw-water-lakes = { path = "../../water-lakes" }
+stw-water-rivers = { path = "../../water-rivers" }
+stw-wetland = { path = "../../wetland" }
