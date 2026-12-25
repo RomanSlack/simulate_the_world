@@ -108,7 +108,7 @@ float2 crown_density(uint cr, uint seed, uint kind, float H, float R, float2 q, 
     o.y *= (top == 1u ? 0.62 : 1.0) * (1.12 - 0.3 * age);
     float zz = clamp(zc, 0.02, 1.0), zm = o.x / (o.x + o.y);
     float env = R * lerp(0.42, 1.0, light) * pow(zz / zm, o.x) * pow((1.0 - zz) / (1.0 - zm), o.y);
-    env = min(env, (top == 1u ? 1.3 : TIP_SLOPE) * max(P * H - z, 0.0));
+    env = min(env, (top == 1u || rock > 0.5 ? 1.2 : TIP_SLOPE) * max(P * H - z, 0.0));
     // Boughs: whorls drooping outward, each split into eleven of uneven length, some missing.
     float gap = clamp(0.065 * H, 0.42, 1.15) * (1.0 + 0.35 * age);
     float ph = (z + 0.45 * r) / gap + 0.8 * hash01(h0.x);
