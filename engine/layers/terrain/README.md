@@ -114,7 +114,9 @@ Guarantees:
 4. Consistency contract: for every node and its four children, the mean height over the node's footprint differs by at most 1% of the node's cell size, and the mean normal by at most 1 degree.
 5. No holes: every visible part of the surface is covered every frame (ancestor fallback).
 
-Not provided: flow accumulation, wetness index, insolation (those come from `data-pipeline`'s derive step at data levels).
+`terrain.drainage` Rgba8Unorm, 1024 x 1024 cells of level 19 around the camera (ADR 0104, Proposed): r = log2(contributing area in cells) / 16, g = 0.5 + relief / 80 m, ba = 0.5 + 0.5 x the downhill direction (east, north). `terrain.color` is lit with linear Rec.709 since ADR 0104 (the pages hold bands), and slopes over about 14 degrees carry the slope cover.
+
+Not provided: wetness index, insolation (those come from `data-pipeline`'s derive step at data levels).
 
 ## Budgets
 
@@ -406,6 +408,30 @@ the photo. West Jordan correlation dropped from 0.2356 to 0.1998.
 No default change. Sixteen Python tests passed. Five sampled patches
 across three overlays had at most 4.752 mm shared edge and 3.651 mm
 parent delta error. No budget claim.
+
+### 2026-12-24, slope cover (ADR 0104, Proposed)
+
+Slopes over about 14 degrees get grass, brush, soil and stone chutes from the measured greenness, aspect
+and a drainage window computed from the height pages, in the pass `terrain.slope_cover`. RTX 4090, indicative: 0.23 to
+0.28 ms for the pass, `draw_forward` unchanged within 0.03 ms (inside the forward pass it cost 1.2 to 1.8 ms). Three
+blind same-pose comparisons against the base went to the new one, but with the drainage window 21 km off (geodetic against
+geocentric latitude), so without drainage near the camera. With the fix: one of one at vv014, "modestly", with the middle
+slopes named as worse: too pale and bare. That was rock drawn over brush: over geology 61c59db3 the four slope boxes are 16.2 levels
+off the photo on average (base 18.2, before that commit 27.7). Not proven: motion, the mean colour with distance,
+exclusive timing. `STW_SLOPE_COVER=0` turns the cover off, `bench/slope_views.sh` renders the views.
+**The first version (9b568c3a) was pulled out of the terrain train.** At vv009 it broke closed forest into orange shreds.
+Same build, box (1530 to 1680, 60 to 190): warm pixels 3 % with the cover off, 15 % on, photo 0. The far stand reads its
+tree cover from the pixel's terrain colour, so every bright streak of straw or soil deleted trees. Now the cover is a
+ratio around the measured colour, closed where the measurement is dark, and fades between 0.9 and 3 m per pixel: 3 % warm,
+the same as with the cover off (on the base of 0b4e29da: fine contrast 10.7 both, photo 6.2). Lesson: a layer that changes the terrain colour changes the
+far forest, so check vv009 and vv001 with every colour change. After changing thresholds in `slope_cover.slang`, refit
+its mean with `tools/slope_cover_mean.py`. Against that base the gains are near (ground between rocks, `olympus-air` and 120 m up);
+at vv014 the four boxes are even (15.1 against 15.3 levels off the photo).
+**vv009's right slope was brown because of the colour conversion** (2026-12-25). One build with a switch, cover off, box
+(1300,60) to (1780,270), pixels redder than green: photo 0.1 %, base 1.5 %, everything on 8.6 %, conversion off 1.0 %, the
+base's `rock_unmix` alone 7.6 %. `bands_to_rgb` is right for spectra; the likely reason is that the far stand pins crowns plus ground to the hue of
+the 30 m cell from above, and a slope from the side shows mostly crowns. The pages are drawn in bands again (ADR 0104
+says when the conversion can return). `rock_unmix` keeps the measured mean in every channel now.
 
 ### 2026-12-24, terrain-0038, measured land around the Dive (orbit lane)
 
