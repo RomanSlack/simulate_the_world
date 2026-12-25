@@ -5,7 +5,7 @@ use glam::{DMat4, DVec3, DVec4};
 use std::sync::Arc;
 use stw_planet_shape::{ellipsoid::{enu_basis, normal_from_geodetic}, geodetic_to_ecef};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
-use stw_trees_broadleaf::{SURFACE, TreeFrameInput, TreesBroadleaf, pass::SUN_DEPTH};
+use stw_trees_broadleaf::{SURFACE, TreeFrameInput, TreesBroadleaf, pass::{SUN_DEPTH, Site}};
 
 const W: u32 = 1920;
 const H: u32 = 1080;
@@ -32,7 +32,7 @@ fn read(gpu: &GpuContext, tex: &wgpu::Texture, bytes: u32, aspect: wgpu::Texture
     gpu.queue.submit([enc.finish()]);
     buf.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
     let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-    let data = buf.get_mapped_range(..);
+    let data = buf.get_mapped_range(..).expect("mapped");
     data.chunks(row as usize).flat_map(|r| &r[..(w * bytes) as usize]).copied().collect()
 }
 
@@ -72,7 +72,7 @@ fn passes_alone() {
             }));
         }
         graph.add_pass(Box::new(Clear));
-        let trees = TreesBroadleaf::new(&gpu, &mut graph, W, H, field.clone(), Arc::new(|_, _| 0.0), None);
+        let trees = TreesBroadleaf::new(&gpu, &mut graph, W, H, field.clone(), Site { height: Arc::new(|_, _| 0.0), soil: None }, None);
         trees.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
         let up = normal_from_geodetic(lat.to_radians(), lon.to_radians());
         let enu = enu_basis(up);

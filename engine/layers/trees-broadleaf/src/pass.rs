@@ -1122,6 +1122,8 @@ impl TreesBroadleaf {
         st.cover.clear();
         // While every clone holds all its leaves (season.slang): bare crowns hide nothing.
         let cut = *CUTS & 128 != 0 && FULL_LEAF_DOY.contains(&(f.doy as u32));
+        // The table serves aspens alone.
+        let table = cut && seen.iter().any(|s| s.inst.arch / VARIANTS == QUAKING_ASPEN as u32);
         for Seen { mut inst, away, px, visible, casts } in seen.into_iter().chain(far) {
             let a = &st.lib[inst.arch as usize];
             let (arch, scale) = (inst.arch as usize, inst.pos[3]);
@@ -1138,7 +1140,7 @@ impl TreesBroadleaf {
                 let (mut want, mut fewest) = (LEAVES_PER_PX2 * px * px, 24.0);
                 let wide = glam::Vec2::from_array(inst.rot).length();
                 let centre = glam::Vec3::new(inst.pos[0], inst.pos[1], inst.pos[2] + a.crown_c.z * scale);
-                let open = if cut && away < COVER_M { st.cover.add(centre, a.crown_r.x * scale * wide, a.crown_r.z * scale, a.k_ext / scale) } else { 1.0 };
+                let open = if table && away < COVER_M { st.cover.add(centre, a.crown_r.x * scale * wide, a.crown_r.z * scale, a.k_ext / scale) } else { 1.0 };
                 if a.species == QUAKING_ASPEN {
                     // An aspen counts leaves by its crown's pixels, as in leaves.slang.
                     want *= (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0);

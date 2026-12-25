@@ -381,3 +381,20 @@ Counted on the CPU (flat ground, 1920x1080, perf's swept caster test, leaves and
 - The sun map ran the bark's fragment shader for nothing (opaque, no colour target) and computed light, colour and last frame's motion for every leaf. `leaves_sun_vs` and `tree_sun_vs` return the position alone (SPIR-V instructions 2,256 to 1,577 and 1,659 to 1,357).
 - The far shadow drew every placed tree into both rings, though 13 to 61% stand in the inner one. It now draws by cells that reach the ring, and the outer ring leaves out the middle that nobody reads.
 - The conifer archetypes' meshes were uploaded here and never drawn (their own layer draws them).
+
+### 2026-12-25, what an aspen grove spends (block-aspen)
+
+Counted on the CPU by `src/pass/aspen_cost.rs`: real stands at Butler Fork (40.6324, -111.6424), the choices of `set_frame`, a raster at 1920x1080 and 2048x2048 for the sun map, sun 68 degrees high, still air, a plane for ground. `STW_TREE_CUTS` bit 128 off, then on:
+
+| view | stems in view (past 550 m) | leaves sent, camera | triangles without a pixel | layers of leaves per covered pixel | casters | leaves, sun map |
+|---|---|---|---|---|---|---|
+| inside | 100,322 (83,256) | 11.2 M to 6.1 M | 69% to 65% | 8.1 to 7.8 | 9,998 | 1.29 M |
+| inside, uphill | 102,081 (84,353) | 10.9 M to 5.9 M | 69% to 65% | 9.4 to 9.0 | 8,001 | 0.96 M |
+| from 200 m | 98,919 (74,920) | 5.8 M to 4.6 M | 73% to 66% | 3.4 to 3.4 | 10,548 | 0.66 M |
+| from the air | 93,437 (82,759) | 2.8 M to 1.9 M | 85% to 77% | 2.8 to 2.8 | 3,274 | 0.27 M |
+
+- `cover.rs`: a table of directions holds how open the way is through the crowns in front, near to far, within 600 m. An aspen open to less than half draws fewer, larger leaves of the same total area, down to one in eight. Only while every clone is in full leaf (day 170 to 256).
+- Far aspens drew at least 24 leaves on a crown of a few pixels: 2.2 M leaves past 550 m. Now 8, and the first 64 leaves of an aspen are a fair sample (twig share, mean leaf area).
+- Same picture, against the noise of an equally good other choice of leaves: cover within 0.25% (noise 0.28%), mean colour within 1.1% per channel, RMS of 8 pixel blocks 0.8 to 1.7% of the mean (noise 3.6 to 11.8%).
+- Near to far order alone saves 2% of the shaded pixels: within a draw the order was already good enough.
+- Not taken: larger leaves for the casters of hidden crowns would cut the sun map's leaves by a quarter inside a grove (sunlit ground 50.2 to 50.3%, 1.2% of its pixels change side), but a caster's step would jump when it enters the view.

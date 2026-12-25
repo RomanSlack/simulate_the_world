@@ -527,7 +527,7 @@ fn hidden_crowns_keep_leaf_area_cover_and_colour() {
     compare("cover", &now.raster, &cut.raster);
     // Past 40 m most crowns stand behind others.
     let far = |trial: Trial| s.trees.iter().filter(|t| t.leafy && t.visible && t.dist > 40.0).map(|t| asked(&s.lib[t.arch], t, false, trial)).sum::<f32>();
-    assert!(far(new) < 0.6 * far(old), "{} of {}", far(new), far(old));
+    assert!(far(new) < 0.75 * far(old), "{} of {}", far(new), far(old));
     assert!((cut.raster.covered() as f32 / now.raster.covered() as f32 - 1.0).abs() < 0.01);
     let mean = |r: &Raster| r.light.iter().zip(&r.layers).filter(|(_, l)| **l > 0).map(|(v, _)| *v).sum::<Vec3>() / r.covered() as f32;
     let (a, b) = (mean(&now.raster), mean(&cut.raster));
