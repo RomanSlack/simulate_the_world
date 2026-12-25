@@ -20,7 +20,20 @@ struct SteppeHit
     float3 nrm;
     float rise; // height on the plant, 0 base to 1 top
     float tone; // per plant, [0, 1)
+    LatticePoint3 leaf; // where its leaves' noise is read
 };
+
+// The point of a plant's own noise, `x` metres from its foot; r: the hash of its cell. Drawn-out
+// noise has to count from the foot: from the camera it slid over the plant with every step.
+LatticePoint3 on_plant(float3 x, uint3 r)
+{
+    float3 u = x * 256.0;
+    float3 fl = floor(u);
+    LatticePoint3 q;
+    q.p = int3(r >> 8u) + int3(fl);
+    q.sub = u - fl;
+    return q;
+}
 
 struct SteppeOut
 {
@@ -82,8 +95,8 @@ float headcount(float2 du, uint seed, float along, float per_m2)
     float o = clamp(log2(max(along, 1e-3) * 1.6 / F.steppe_ei.w), 9.0, 17.0);
     uint s = uint(floor(o));
     float w0 = F.steppe_ei.w * float(1u << s);
-    float a = min(1.0 / (w0 * sqrt(per_m2)), 0.8);
-    return a * lerp(field_at(du, s, seed), 0.5 * field_at(du, s + 1u, seed), o - floor(o));
+    float a = 1.0 / (w0 * sqrt(per_m2)); // capped per octave, or the pattern jumps at each doubling
+    return lerp(min(a, 0.8) * field_at(du, s, seed), min(0.5 * a, 0.8) * field_at(du, s + 1u, seed), o - floor(o));
 }
 
 // One plant per cell leaves the cell edges bare, and rows of edges read as planted lanes. Each
@@ -224,26 +237,49 @@ float3 ground_normal(float3 x, float r)
     return normalize(up * (2.0 * r) - e * de - n * dn);
 }
 
-// Leaves and twigs: value and gradient noise of the two finest octaves the pixel resolves, and
-// clumps eight times larger.
-float4 leaf_noise(float3 x, float f)
+// The finest noise octave (log2 of 2^-8 m) that footprint f resolves, at least `lo`, and how far the
+// next coarser one has come in. Whole octaves, switched at once, redrew every plant at one distance:
+// a ring that moved with the camera.
+uint octave_of(float f, float lo, out float next)
 {
-    uint w = uint(clamp(ceil(log2(max(f * 256.0 * 2.5, 1.0))), 1.0, 8.0));
-    LatticePoint3 q = lattice_at(x);
+    float x = clamp(log2(max(f * 256.0 * 2.5, 1e-6)), lo - 1.0, 8.0);
+    float w = max(ceil(x), lo);
+    next = w < 8.0 ? smooth01(0.85, 1.0, x - w + 1.0) : 0.0; // short: two octaves cost twice
+    return uint(w);
+}
+
+float4 leaves(LatticePoint3 q, uint w)
+{
     float4 g = gnoise3(q, w, oseed(octs[2].sr, octs[2].orl));
     float4 h = 0.7 * gnoise3(q, w + 1u, oseed(octs[3].sr, octs[3].orl));
     float4 c = 0.7 * gnoise3(q, w + 3u, oseed(octs[4].sr, octs[4].orl));
     return float4(g.x + h.x + c.x, g.yzw * float(1u << w) + h.yzw * float(2u << w) + c.yzw * float(8u << w));
 }
 
-// One octave of it, for outlines: twigs of about 1.5 cm, or the finest the pixel resolves.
-float twig(float3 x, float f)
+// Leaves and twigs: value and gradient noise of the two finest octaves the pixel resolves, and
+// clumps eight times larger.
+float4 leaf_noise(LatticePoint3 q, float f)
 {
-    uint w = uint(clamp(ceil(log2(max(f * 256.0 * 2.5, 1.0))), 2.0, 8.0));
-    return gnoise3(lattice_at(x), w, oseed(octs[3].sr, octs[3].orl)).x;
+    float k;
+    uint w = octave_of(f, 1.0, k);
+    float4 a = leaves(q, w);
+    if (k > 0.0)
+        a = lerp(a, leaves(q, w + 1u), k) / sqrt(1.0 - 2.0 * k * (1.0 - k)); // the same contrast all the way
+    return a;
 }
 
-// A sheaf of upright leaves: the same noise squeezed sideways and drawn out along `up`.
+// One octave of it, for outlines: twigs of about 1.5 cm, or the finest the pixel resolves.
+float twig(LatticePoint3 q, float f)
+{
+    float k;
+    uint w = octave_of(f, 2.0, k);
+    float a = gnoise3(q, w, oseed(octs[3].sr, octs[3].orl)).x;
+    if (k > 0.0)
+        a = lerp(a, gnoise3(q, w + 1u, oseed(octs[3].sr, octs[3].orl)).x, k) / sqrt(1.0 - 2.0 * k * (1.0 - k));
+    return a;
+}
+
+// A sheaf of upright leaves: the same noise squeezed sideways and drawn out along `up`. x: from the foot.
 float3 upright(float3 x, float3 up)
 {
     float z = dot(x, up);
@@ -266,6 +302,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
     h.nrm = up;
     h.rise = 0.0;
     h.tone = 0.5;
+    h.leaf = on_plant(float3(0.0), uint3(0u));
     float cs = float(1u << shift);
     float cell_m = cs * l.unit;
     float2 base = float2(l.cam & ((1u << shift) - 1u)) + l.frac;
@@ -299,12 +336,13 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
         float2 off = cu * cs - base; // units from the camera
         float3 foot = l.ei * off.x + l.ej * off.y;
         // near by, `shrubs` draws the sagebrush: this one takes over plant by plant
-        if (shrub && fm > 0.0)
-            grows = grows && half01(r.z >> 16u) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));
+        if (shrub)
+            grows = grows && (float(r.x & 255u) + 0.5) / 256.0 < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));
         if (grows && abs(dot(foot - a, side)) < rad)
         {
-            // one head for shadows and for crowns of about 8 pixels and less
-            uint lobes = shrub && fm > 0.0 && fm * length(foot) < 0.09 + 0.06 * tone ? 4u : 1u;
+            // One head for shadows and for crowns of about 8 pixels and less: the side heads shrink into it.
+            float one = shrub && fm > 0.0 ? smooth01(0.06, 0.09, fm * length(foot) - 0.06 * tone) : 1.0;
+            uint lobes = one < 1.0 ? 4u : 1u;
             foot += up * (ground_up(foot) - dot(foot, up));
             // a ray that passes over the plant needs no more work
             float3 by = a + d * dot(foot + up * (0.5 * hm) - a, d);
@@ -312,7 +350,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                 lobes = 0u;
             // ragged outline of twigs, or of upright leaves: once for the plant
             float f = fm * length(by);
-            float rag = lobes > 0u && f > 0.0 ? twig(shrub ? sprig(by, up) : upright(by, up), f) : 0.0;
+            float rag = lobes > 0u && f > 0.0 ? twig(on_plant(shrub ? sprig(by - foot, up) : upright(by - foot, up), r), f) : 0.0;
             // A sagebrush is a few leafy heads on a spreading base, a tussock one sheaf;
             // both reach below the ground so they never float.
             float turn = tone * 6.2832;
@@ -321,7 +359,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                 float v = frac(wide * 7.31 + float(b) * 0.618);
                 float an = turn + 2.0944 * float(b);
                 float out_r = shrub ? (b == 0u ? 0.0 : 0.46 * rad) : 0.0;
-                float br = shrub ? rad * (b == 0u ? (lobes > 1u ? 0.62 : 0.86) : lerp(0.40, 0.54, v)) : rad;
+                float br = shrub ? rad * (b == 0u ? lerp(0.62, 0.86, one) : lerp(0.40, 0.54, v) * (1.0 - one)) : rad;
                 float top = shrub ? hm * (b == 0u ? 1.0 : lerp(0.60, 0.95, v)) : hm;
                 float bv = shrub ? 0.62 * top : 0.70 * top; // widest a third of the way up, seated in the ground
                 float3 rel = a - (foot + (e0 * cos(an) + e1 * sin(an)) * out_r + up * (top - bv));
@@ -337,8 +375,9 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                 {
                     float edge = 0.70 + (shrub ? 0.81 : 0.59) * rag;
                     // the foot frays into the grass around it
-                    float low = dot(a + d * th - foot, up) / hm;
-                    bool frayed = shrub && f > 0.0 && low < 0.26 && low < 0.12 + 0.34 * twig(upright(a + d * th, up), f);
+                    float3 y = a + d * th - foot;
+                    float low = dot(y, up) / hm;
+                    bool frayed = shrub && f > 0.0 && low < 0.26 && low < 0.12 + 0.34 * twig(on_plant(upright(y, up), r), f);
                     if (m2 < edge && !frayed)
                     {
                         float3 ps = (rs + ds * th) / br;
@@ -347,6 +386,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                         h.nrm = normalize(ps + up * (dot(ps, up) * (s - 1.0)));
                         h.rise = saturate(low);
                         h.tone = tone;
+                        h.leaf = on_plant(shrub ? sprig(y, up) : upright(y, up), r);
                     }
                 }
             }
@@ -508,7 +548,12 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 
     // bunchgrass over soil (straw hue: seven measured cured grasses, measured-optics.md)
     SteppeOut o;
-    o.ratio = lerp(soil * 0.8, straw * 0.98, ft);
+    // Past the plants drawn one by one, the mean has to darken towards the sun as they do. Between
+    // two measurements: the drawn plants (audit-terrain) gave 0.6 of it with the sun ahead and 1.2
+    // behind, a traced canopy (scout-farfield) 0.5 ahead, 0.6 beside and 0.8 behind.
+    float3 vh = v - up * dot(v, up), lh = l - up * dot(l, up);
+    float turned = 1.0 - 0.25 * dot(vh, vh) - 0.25 * dot(vh, lh);
+    o.ratio = lerp(soil * 0.8, straw * 0.98, ft) * turned;
     o.n = normalize(lerp(n0, toward, 0.6 * ft));
     o.plant = ft;
     o.solid = hs.hit * ws;
@@ -524,7 +569,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         if (h.hit > 0.5)
         {
             seen = a + v * h.t;
-            float4 q = leaf_noise(upright(seen, up), fm * length(seen)); // upright leaves
+            float4 q = leaf_noise(h.leaf, fm * length(seen));
             // cured, weathered grey-brown and still green tussocks side by side
             float3 kind = lerp(float3(0.62, 0.70, 0.80), float3(1.08, 1.06, 1.0), smoothstep(0.10, 0.45, h.tone));
             kind = lerp(kind, float3(0.70, 0.98, 0.72), smoothstep(0.80, 0.95, h.tone) * (0.5 + 0.5 * green));
@@ -545,13 +590,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         o.solid = max(o.solid, h.hit * wt);
     }
 
-    float3 mean_r = lerp(o.ratio, sage * 1.02, fs);
+    float3 mean_r = lerp(o.ratio, sage * (1.02 * turned), fs);
     float3 mean_n = normalize(lerp(o.n, toward, 0.7 * fs));
-    // Past the plants drawn one by one, the mean has to darken towards the sun as they do. Between
-    // two measurements: the drawn plants (audit-terrain) gave 0.6 of it with the sun ahead and 1.2
-    // behind, a traced canopy (scout-farfield) 0.5 ahead, 0.6 beside and 0.8 behind.
-    float3 vh = v - up * dot(v, up), lh = l - up * dot(l, up);
-    mean_r *= 1.0 - 0.25 * dot(vh, vh) - 0.25 * dot(vh, lh);
     if (ws > 0.0)
     {
         float3 r = o.ratio;
@@ -560,7 +600,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         if (hs.hit > 0.5)
         {
             float3 x = p - v * (sm - hs.t);
-            float4 q = leaf_noise(sprig(x, up), fm * length(x));
+            float4 q = leaf_noise(hs.leaf, fm * length(x));
             float lit = smoothstep(-0.35, 0.75, dot(hs.nrm, l)); // the far side shades itself through its leaves
             float3 kind = lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), hs.tone);
             r = sage * kind * lerp(0.56, 1.28, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.66, 1.18, lit) * max(1.0 + 0.62 * q.x, 0.25);

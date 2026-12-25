@@ -91,4 +91,31 @@ mod tests {
         let (all, half) = (mean(&flat([128, 40, 12, 255])), mean(&flat([64, 20, 6, 128])));
         assert!((0..2).all(|k| (all[k] * 128.0 / 255.0 - half[k]).abs() < 0.02), "{all:?} {half:?}");
     }
+
+    /// The shader works out the mean of plants too small to draw from its own copy of these formulas:
+    /// brought to one spelling, both copies are the same text.
+    #[test]
+    fn the_shader_has_the_same_formulas() {
+        let plain = |s: &str, names: &[(&str, &str)]| {
+            let s = s.split_whitespace().collect::<String>();
+            names.iter().fold(s, |s, (a, b)| s.replace(a, b))
+        };
+        let gpu = plain(
+            include_str!("../shaders/include/steppe.slang"),
+            &[("lc.x", "lc[0]"), ("lc.y", "lc[1]"), ("lc.z", "lc[2]"), ("octave(du,", "field("), (",along)", ")"), ("seed", "s"), ("u,", ","), ("u)", ")")],
+        );
+        let cpu = plain(include_str!("steppe.rs").split("#[cfg(test)]").next().unwrap(), &[("x.abs()", "abs(x)"), ("field(i,j,", "field(")]);
+        for f in [
+            "field(16,s)+0.65*field(15,s+1)+0.45*field(14,s+2)+0.32*field(13,s+3)", // stands
+            "x*1.25/(0.30+abs(x))",
+            "smoothstep(0.70,1.00,lc[2]-0.35*stand)", // pan_share
+            "(0.62*lc[0]+0.03)*(1.0+0.95*stand)",     // shrub_share
+            "0.62+0.35*lc[1]-0.25*lc[2]-0.12*stand",  // tuft_share
+        ] {
+            assert!(gpu.contains(f), "steppe.slang no longer says {f}");
+            assert!(cpu.contains(f), "steppe.rs no longer says {f}");
+        }
+        assert!(gpu.contains("stands(du,0x51a7,along)") || gpu.contains("stands(du,0x51a7)"));
+        assert!(cpu.contains("lets=0x51a7;"));
+    }
 }

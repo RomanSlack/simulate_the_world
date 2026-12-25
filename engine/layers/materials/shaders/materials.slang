@@ -373,8 +373,11 @@ void detail_main(uint3 id : SV_DispatchThreadID)
         // switched the plants off row by row.
         float2 du = lattice_uv(p);
         float near = ground_known(du);
+        // A mound narrower than the 8.8 m nodes stands above the grid, and its plants are buried in it:
+        // such ground keeps its painted detail instead of going smooth.
+        float over = near > 0.0 ? smooth01(0.4, 1.0, dot(p, F.steppe_up.xyz) - ground_up(p)) : 0.0;
         float tilt = 1.0 - dot(near > 0.0 ? ground_normal(p, 4.0) : n, F.steppe_up.xyz);
-        stand = start * cover_at(du, 0.0).w * lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.080, 0.120, tilt), near);
+        stand = start * (1.0 - over) * cover_at(du, 0.0).w * lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.080, 0.120, tilt), near);
         float fp = length(pl) * F.cam_sub.w;
         if (stand > 0.0 || (near > 0.0 && fp < PLANT_F))
         {
