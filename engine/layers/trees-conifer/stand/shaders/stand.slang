@@ -523,16 +523,19 @@ float pixel_cover(uint id, float3 alb)
 }
 
 // What a near tree's pixel gets past the mapped trees around it, for the resolve: r of the sun
-// (what trees_broadleaf's sun map does not hold, so most of it past about 250 m). Alpha -8 marks it.
+// (what trees_broadleaf's sun map does not hold, so most of it past about 250 m), g of the sky
+// (the far spires' sky_open, coming in up to the distance where they take over). Alpha -8 marks it.
 float4 near_tree_light(float3 p, float dist)
 {
     float3 l = F.sun.xyz;
     float3 le = float3(dot(F.map_e.xyz, l), dot(F.map_n.xyz, l), dot(F.map_u.xyz, l));
     MapPoint m = map_point(p);
+    uint2 self = tree_at(m);
     float lit = 1.0;
     if (le.z > 0.02)
-        lit = 1.0 - spire_trace(m, 0.0, le, false, max(dist * F.camera.w, 1e-3), tree_at(m), sun_map_share(p, l)).hit;
-    return float4(lit, 0.0, 0.0, -8.0);
+        lit = 1.0 - spire_trace(m, 0.0, le, false, max(dist * F.camera.w, 1e-3), self, sun_map_share(p, l)).hit;
+    float open = lerp(1.0, sky_open(m, self), smoothstep(100.0, F.hand.y, dist));
+    return float4(lit, open, 0.0, -8.0);
 }
 
 [numthreads(8, 8, 1)]
