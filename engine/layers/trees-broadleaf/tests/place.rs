@@ -52,3 +52,20 @@ fn genet_share_matches_its_expectation() {
     let want = genet_share(dx * dy);
     assert!((got - want).abs() / want < 0.08, "measured {got:.4} vs expected {want:.4}");
 }
+
+/// The stand shader draws these communities beyond 2.8 to 3 km of the camera, so trees must
+/// stand all the way there from any camera in the anchor cell, not only from its centre.
+#[test]
+fn placement_reaches_the_far_fade_from_every_camera() {
+    use stw_planet_shape::cube::{CellKey, cell_metrics, normal_to_key};
+    use stw_planet_shape::ellipsoid::normal_from_geodetic;
+    use stw_trees_broadleaf::pass::{ANCHOR_LEVEL, FAR_FADE_M, RADIUS_M};
+    let mut worst = 0f64;
+    for (lat, lon) in [(40.70f64, -111.86f64), (40.55, -111.65), (41.2, -112.0), (39.9, -111.3)] {
+        let (k, _) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), ANCHOR_LEVEL);
+        let (dx, dy, angle) = cell_metrics(CellKey::new(k.face, ANCHOR_LEVEL, k.i, k.j));
+        // Half the longer diagonal of the cell.
+        worst = worst.max(0.5 * (dx * dx + dy * dy + 2.0 * dx * dy * angle.cos().abs()).sqrt());
+    }
+    assert!(RADIUS_M >= FAR_FADE_M[1] + worst, "trees to {RADIUS_M} m of a centre up to {worst:.0} m away");
+}

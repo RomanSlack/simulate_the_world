@@ -36,8 +36,12 @@ pub const PASS_NAME: &str = "trees_broadleaf.draw";
 pub const SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// Trees are placed within this radius of the anchor.
-pub const RADIUS_M: f64 = 3_000.0;
+/// Over these distances from the camera (m) this layer's trees leave one by one and the stand
+/// shader draws their communities (its `near_drawn_fade`).
+pub const FAR_FADE_M: [f64; 2] = [2_800.0, 3_000.0];
+/// Trees are placed within this radius of the anchor: the far fade plus the farthest a camera
+/// gets from its anchor cell's centre.
+pub const RADIUS_M: f64 = 3_450.0;
 /// The first placement (blocking, first frame) covers this radius; the full radius
 /// follows on a thread.
 pub const FIRST_RADIUS_M: f64 = 800.0;
@@ -238,7 +242,7 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
         let scale = t.height_m / lib[arch as usize].height_m;
         let a = stw_procgen_core::rand01(t.look[2]) * std::f32::consts::TAU;
-        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, -1.0)
+        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, stw_procgen_core::rand01(t.look[3].wrapping_mul(0x9e37_79b1)))
     });
     let extra = ext.iter().map(|t| {
         let p = et * (t.base - anchor);
@@ -772,12 +776,11 @@ impl TreesBroadleaf {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
-            if fade_u >= 0.0 {
-                // The canopy envelope fades by distance even over short trees.
-                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
-                if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
-                    continue;
-                }
+            // The canopy envelope fades by distance even over short trees.
+            let [none, all] = if (arch as usize) < own { [FAR_FADE_M[1], FAR_FADE_M[0]] } else { st.fade_m };
+            let t = ((rel.length() - none) / (all - none)).clamp(0.0, 1.0);
+            if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
+                continue;
             }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
