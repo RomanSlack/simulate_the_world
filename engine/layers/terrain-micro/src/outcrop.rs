@@ -389,6 +389,11 @@ impl Outcrops {
         ramp(-0.25, 0.35, noise(p, 40.0, 0x92) + 0.5 * (own - 0.5))
     }
 
+    /// Where the rock stays a smooth wall, 0 to 1: about a third of it, in bands that run along the beds.
+    fn quiet(p: DVec3) -> f64 {
+        ramp(0.08, 0.26, noise(DVec3::new(0.25 * p.x, 0.25 * p.y, p.z), 26.0, 0x93))
+    }
+
     /// Cuts one 3 m cell with the ground, and into its 0.8 m parts where the rock is broken.
     fn block(p: &Patch, detail: u8, root: &Cell, c: &Cell, foot: DVec3, here: &Here, out: &mut Vec<Block>) {
         let n = here.n;
@@ -402,15 +407,18 @@ impl Outcrops {
         if a[1] < 0.05 + 0.10 * busy {
             lift -= 0.7 + 0.6 * a[2];
         }
-        let bare = ramp(-0.5, 0.6, here.bare + 0.55 * (b[0] - 0.5));
+        let t0 = n.cross(if n.z.abs() < 0.8 { DVec3::Z } else { DVec3::X }).normalize();
+        let t1 = n.cross(t0);
+        // gullies stay open: over 7 m the ground rises on both sides
+        let hollow = -[t0, -t0, t1, -t1].iter().map(|t| p.at(foot + *t * 7.0).s).sum::<f64>() / 4.0;
+        let still = Self::quiet(foot).max(ramp(0.7, 1.8, hollow));
+        let bare = ramp(-0.5, 0.6, here.bare - 3.0 * still + 0.55 * (b[0] - 0.5));
         let mut lift = (BURIED + (lift - BURIED) * bare).min(LIFT_MAX - 0.6);
         if lift < -0.6 {
             return;
         }
         // the ground on four sides
         let ext = 0.5 * (c.hi - c.lo);
-        let t0 = n.cross(if n.z.abs() < 0.8 { DVec3::Z } else { DVec3::X }).normalize();
-        let t1 = n.cross(t0);
         let around = [t0, -t0, t1, -t1].map(|t| {
             let (f, h) = p.foot(foot + t * 0.62 * ext.dot(t.abs()));
             (f, h.n)
@@ -461,7 +469,9 @@ impl Outcrops {
             }
             // the back of a block stays in the rock: some corner of it is under the ground
             let corners = || s.faces.iter().flat_map(|f| &f.2).map(|v| p.at(origin + v.as_dvec3()).s);
-            if !small && !corners().any(|h| h < -0.05) || corners().any(|h| h > LIFT_MAX + 0.8) {
+            // and so is its middle, or nearly: no planks, no plates lying on the face
+            let middle = corners().sum::<f64>() / corners().count() as f64;
+            if !small && (!corners().any(|h| h < -0.05) || middle > 0.35 * size as f64) || corners().any(|h| h > LIFT_MAX + 0.8) {
                 return;
             }
             s.cut(-nf, 1.6 - ground, UNDER);
@@ -724,7 +734,7 @@ mod tests {
         let k = key(2);
         let p = o.patch(k).unwrap();
         let blocks = o.tile(k);
-        let (mut rock, mut hit, mut all, mut stray, mut far) = (0, 0, 0, 0, 0.0f32);
+        let (mut rock, mut hit, mut all, mut stray, mut quiet, mut far) = (0, 0, 0, 0, 0, 0.0f32);
         for b in &blocks {
             far = far.max(b.solid.support(b.n) - b.foot);
         }
@@ -733,6 +743,10 @@ mod tests {
                 let (gx, gy) = (4.0 + x as f64 * 2.0, 4.0 + y as f64 * 2.0);
                 let q = p.origin + p.fwd * DVec3::new(gx, gy, p.h[((gy as i64 + B) * p.w + gx as i64 + B) as usize]);
                 let here = p.at(q);
+                if Outcrops::quiet(q) > 0.02 {
+                    quiet += 1;
+                    continue;
+                }
                 let covered = blocks.iter().any(|b| {
                     let l = (q + here.n * 0.05 - b.origin).as_vec3();
                     l.length() < 9.0 && b.solid.faces.iter().all(|f| l.dot(f.0) <= f.2[0].dot(f.0) + 0.25)
@@ -746,7 +760,7 @@ mod tests {
                 stray += (!on && covered && x > 1717 && x < 16384 - 1717) as u32;
             }
         }
-        println!("rock {rock} of 3600 points, covered {all}, {hit} of them on rock, {stray} farther than 4 m outside, highest {far:.2} m");
+        println!("{quiet} of 3600 points in quiet bands; rock {rock} of the others, covered {all}, {hit} of them on rock, {stray} farther than 4 m outside, highest {far:.2} m");
         // whole blocks end an outcrop, so its edge moves by part of a block; open joints and notches show the ground
         assert!((0.80..1.10).contains(&(all as f64 / rock as f64)));
         assert!(hit as f64 > 0.80 * rock as f64 && stray * 100 <= rock);
