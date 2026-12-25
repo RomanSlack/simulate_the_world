@@ -120,7 +120,7 @@ GPU resources:
 |---|---|---|---|
 | `light.key` | uniform | key body (Sun or Moon), camera-relative direction, angular radius, secondary body direction and irradiance | `lighting.sun` |
 | `light.sun_vis` | `R16Float` | visibility of the key body's disc from the pixel's surface point: min(contact, cascade, horizon) x cloud transmittance. Two-sided (no n.l) | `lighting.sun` |
-| `light.sky_vis` | `Rgba8Unorm` | xy: bent normal (octahedral), z: cosine-weighted sky visibility, w: specular occlusion cone (cos of half angle) | `lighting.sky` |
+| `light.sky_vis` | `Rgba8Unorm` | x: sky a level receiver sees over the terrain (no normal enters it: for plants, foam and water; 1 without a horizon page), y: sun reaching the ground around the pixel (cloud and terrain shadow), z: cosine-weighted sky visibility for the pixel's normal, w: mean sun cosine of the terrain that hides the sky, times cloud, for bounce. Read it through `shaders/one_light.slang` (ADR 0145) | `lighting.sun` |
 | `light.resolved_scale` | `R16Float` | metres: occluders larger than this are shadowed by this layer; smaller ones belong to the material's statistical term (Decision 4) | `lighting.sun` |
 | `light.env` | cube 6 x 64^2 `Rgba16Float`, 7 mips | GGX-prefiltered sky and cloud radiance at the camera | `lighting.env` |
 | `light.reflection` | `Rgba16Float`, water pixels only | radiance reflected by water: screen-space reflection of the opaque frame, falling back to the horizon panorama, then `light.env` | `lighting.reflect` |
@@ -171,6 +171,7 @@ ARCHITECTURE.md section 6 gives "Lighting / GI / shadows" **2.0 ms**. Kept, spli
 | **Total** | | **2.00** (M2 spend 1.50) |
 
 - Above 10 km camera distance (B0, B1) cascades and contact shadows are off: about 0.4 ms total, which leaves room in the frame where `clouds` takes its full 1.5 ms.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `lighting.sun`: olympus-air 0.79 / 0.80, vv001 0.72 / 0.73, vv014 0.64 / 0.64, owner 0.37 / 0.38, Dive at 88 m 0.19 / 0.19. Horizon pages ran no job (still camera). Before sky train S6, so without `lighting.local` and the longer contact rays. The RTX 4070 SUPER has not been timed on this build.
 - **The 0.80 ms sun line is the risk.** Two cascades re-rasterize every caster in them. Raster cost on this GPU: 0.33 ms for 2.45 M triangles (render-core metrics). B4 content will have several times that, and wind animation defeats page caching (UE docs: World Position Offset "always invalidates cached pages every frame"). S11 measured: two uncached cascades 2.5 to 3.2 ms p99; the cached scrolling proxy 0.36 to 0.50 ms p99 on segments without a full redraw and about 3 ms on redraw frames. Time-slicing the redraw is estimated at 0.8 to 1.2 ms on redraw frames, not yet measured; if it measures over 0.80, S11's fallback request is about 1.2 ms (sun 0.80 plus 0.40 from other lighting slices). Cached cascades with swaying trees are not measured.
 - **CPU:** at most 0.15 ms per frame (cascade fits, horizon page bookkeeping, at most 12 dispatches and draws). The RT path must also fit this, including TLAS upload.
 - **VRAM:** 128 MB on the raster path: cascades 2 x 16.8 MB (D32), horizon cache 64 MB (512 pages of 64^2 texels x 32 B), light buffers about 20 MB, history about 8 MB, panorama 2 MB. The RT path may add up to 256 MB of acceleration structures (S11 must measure).
@@ -423,6 +424,11 @@ seconds from a single observer. Reset and long flight tests remain.
 ### 2026-12-24. Local light (swarm lane gi, ADR 0115)
 
 See "Local light". Same-pod before and after (RTX 4090, base f1fabe8b, lane f468bd66), blind critic: `mid` new clearly, `owner` new modestly, `low` tie. The first version blackened broad leaves (0.13 to 0.31 of their former light). The contact ray was suspected first and was innocent; the plant branch of `lighting.local` let a leaf hide its own sky. Attempts in `experiments.jsonl`.
+
+### 2026-12-24, sunset by height (time-slider-0006, ADR 0108, swarm night)
+
+`light.sun_vis`, `light.sky_vis.y` and `.w` carry the visible share of the setting sun at the pixel's height (`Lighting::set_sunset`, 16 heights). It is 1 while the sun is above 0.5 deg. `body_view` gives the shadow maps the body that lights the frame: between sun -0.83 and -6 deg they used the Moon while the Sun was the light.
+- 2026-12-25: one-light (swarm one-light, ADR 0145 Proposed). `shaders/one_light.slang` holds the light all surfaces at a point share; `light.sky_vis.x` is the sky a level receiver sees over the terrain. Plants and water in gorges no longer take the open sky (canyon creek view: 83% of pixels changed by over 8 codes, foam no longer glows). Measured and small: water's sun colour, plants' sun by height, and contact shadow times tree map (0.3% of pixels at most, so the product stays). Numbers in `experiments.jsonl`.
 
 ### 2026-12-25. Shade in a stand counted once (swarm lane gi)
 

@@ -27,10 +27,13 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 /// lighting-gi's sky visibility (z: cosine-weighted, w: occluders' sun cosine; lighting-gi-0010).
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+/// The normal terrain shaded `app.surface_ldr` with (terrain).
+pub const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// `geology.rock` (ADR 0025): rock cover, cell fraction, lithology and k, valid.
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 /// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
 /// albedo, b depth / 4 m, a interception share of the crowns.
+use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
@@ -289,6 +292,15 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
     let anchors = [anchor("Mesic Montane Mixed Conifer"), anchor("Bigtooth Maple")];
     for c in comms {
         if c.nonvegetated {
+            // Barren rock: no cover of its own, but the lidar measures single trees on such cells
+            // (rest class 1), and a row of zeros drew them black.
+            let f = form_of("").0;
+            let rho = anchors[0].map_or_else(|| crown_reflectance(&f), |(rgb, cov)| anchored_crowns(rgb, cov, &f, centre_doy));
+            let tau = crown_transmittance(&f);
+            let i = c.id as usize * FORM_STRIDE;
+            out[i] = [f.r, f.b, f.hc, 0.0];
+            out[i + 1] = [rho[0], rho[1], rho[2], 0.0];
+            out[i + 2] = [tau[0], tau[1], tau[2], 0.0];
             continue;
         }
         let (f, thicket) = form_of(&c.name);
@@ -335,7 +347,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         }
     }
     for c in 0..n {
-        let f = comms.iter().find(|q| q.id as usize == c && !q.nonvegetated).map(|q| form_of(&q.name).0);
+        // Barren rock has the form its row above has: with zeros here the solve drew black patches.
+        let f = comms.iter().find(|q| q.id as usize == c).map(|q| form_of(if q.nonvegetated { "" } else { &q.name }).0);
         out.extend(reference_rows(f.as_ref()));
     }
     out
@@ -597,10 +610,10 @@ struct StandPass {
     bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
-const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
-const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL, GEOLOGY_ROCK];
+const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL, SNOW_GROUND];
+const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL, GEOLOGY_ROCK, SNOW_GROUND];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
@@ -630,7 +643,10 @@ impl Pass for StandPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(10, r.view(SEASON_CANOPY)),
+                    tv(11, r.view(SEASON_GROUND)),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
+                    tv(12, r.view(TERRAIN_NORMAL)),
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
