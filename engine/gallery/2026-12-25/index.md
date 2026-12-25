@@ -65,3 +65,4 @@
 - `winter-03-forest.jpg`: live engine, same time, a shaded slope at 40.6330, -111.7220. Leafless oak appears, shaded snow is less blue. It is still too cyan.
 - `winter-04-ten-days.jpg`: live engine, both panels after the change: 13 January and 23 January 2013. Snow has left the plants.
 - `winter-05-bent-twigs.jpg`: live engine, 13 January 2013 20:30 UTC, foothills, 2x crop. Bare trees from bent twig pieces instead of straight shoots; the two builds also differ by a merge of the swarm branch. Blind review: new, narrow to clear.
+- `winter-06-limb-snow.jpg`: live engine, valley trees at 40.6957, -111.8613, 20:30 UTC. Top: before. Middle: 13 January 2013, snow on limbs and in forks, whole twigs. Bottom: 23 January 2013, the snow has left the trees. Blind review of the first two: new, narrowly.

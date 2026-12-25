@@ -833,8 +833,9 @@ FsOut bark_fs(VOut i)
         float mantle = retention(normalize(i.n)) * smoothstep(.2,.75,i.n.z + .16 * weather);
         // On bare limbs the load goes piece by piece, about 0.7 m long, not by fading.
         if (fr.misc.w > 0.5)
-            mantle = smoothstep(.1,.45,i.n.z + .1 * weather) * smoothstep(0.0, 0.3, 1.3 * retention(normalize(i.n)) - .5 - .5 * wood_noise(p * 1.4, i.seed + 41u));
-        alb = lerp(alb, float3(.84,.89,.94) * (.94 + .10 * grain), mantle);
+            mantle = smoothstep(.0,.35,i.n.z + .1 * weather) * smoothstep(0.0, 0.3, 1.3 * retention(normalize(i.n)) - .5 - .5 * wood_noise(p * 1.4, i.seed + 41u));
+        // The snow's own albedo (snow-ice): the blue is in the light, not in the snow.
+        alb = lerp(alb, (fr.misc.w > 0.5 ? float3(.93,.95,.96) : float3(.84,.89,.94)) * (.94 + .10 * grain), mantle);
     }
     float2 inv = float2(i.rot.x, -i.rot.y);
     // Transform a unit light ray into the unstretched crown. Keep its
