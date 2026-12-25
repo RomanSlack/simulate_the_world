@@ -17,6 +17,20 @@ pub mod place;
 pub mod shore;
 pub mod species;
 
+/// The species agents' forms (docs/research/species/): their own tests run here, and `forms_match`
+/// holds the engine's entries to them.
+#[cfg(test)]
+#[allow(dead_code, clippy::all)]
+mod forms {
+    pub mod bigtooth_maple;
+    pub mod birch_alder;
+    pub mod box_elder;
+    pub mod chokecherry;
+    pub mod fremont_cottonwood;
+    pub mod narrowleaf_cottonwood;
+    pub mod peachleaf_willow;
+}
+
 pub use pass::{ExtTree, ExtraPlaceFn, ExtraTrees, PASS_NAME, SURFACE, SpeciesOptics, TreeFrameInput, TreesBroadleaf};
 
 /// ADR 0015 layer id (`procgen-core` layer table).

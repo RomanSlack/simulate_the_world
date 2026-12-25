@@ -97,7 +97,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         stubs: 0.35,
         dbh_over_h: 0.018,
         card_m: 0.60,
-        needle_m: 0.025,
+        needle_m: 0.022,
         bark: [0.15, 0.11, 0.08],
         furrow: 0.9,
         tint: [1.0, 1.0, 1.0],
@@ -704,6 +704,21 @@ mod tests {
     use super::*;
     use crate::CROWN_CELL_M;
     use stw_procgen_core::noise::pcg3d;
+
+    /// The engine's conifers carry the measured numbers of the species' forms
+    /// (docs/research/species/). Spruce keeps its older width until a blind pair decides.
+    #[test]
+    fn forms_match() {
+        use crate::forms::*;
+        let forms = [douglas_fir::KIND, white_fir::KIND, subalpine_fir::KIND, engelmann_spruce::KIND];
+        for (e, f) in CONIFERS.iter().zip(&forms) {
+            assert_eq!(e.symbol, f.symbol);
+            assert_eq!((e.profile, e.base, e.whorl_m, e.per_whorl), (f.profile, f.base, f.whorl_m, f.per_whorl), "{}", e.name);
+            assert_eq!((e.angle_top, e.angle_base, e.missing, e.needle_m), (f.angle_top, f.angle_base, f.missing, f.needle_m), "{}", e.name);
+            assert!((e.dbh_over_h - f.dbh_over_h).abs() < 0.0005, "{}", e.name);
+            assert!(e.symbol == "PIEN" || e.width == f.width, "{}", e.name);
+        }
+    }
 
     #[test]
     fn crown_cell_comes_back_from_the_base() {
