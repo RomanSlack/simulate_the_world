@@ -719,6 +719,7 @@ float4 resolve_surface(VsOut i)
         c *= lerp(season.rgb, float3(1.0, 1.0, 1.0), saturate(gb.r));
     float leaf_days;
     uint leaf_kind = autumn_unpack(season.a, leaf_days);
+    float leaf_cover = 0.0;
     if (leaf_kind != AUT_NONE && footprint < 0.08)
     {
         float fallen = 1.0 - autumn_mean(leaf_kind, leaf_days, 4.0, 0.5, 1.0).keep;
@@ -737,6 +738,7 @@ float4 resolve_surface(VsOut i)
             float3 nl = normalize(ns + tilt);
             float3 lit = fl.rgb * (rp.sun_w.rgb * max(dot(nl, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nl, up)));
             c = lerp(c, lit, fl.w * (1.0 - saturate(gb.r)));
+            leaf_cover = saturate(fl.w);
         }
     }
     // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its
@@ -1167,7 +1169,8 @@ float4 resolve_surface(VsOut i)
     {
         float exposed = (1.0 - shrubCover) * (1.0 - saturate(rock_m)) * (1.0 - saturate(litter));
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
-        exposed *= 1.0 - mat_stand; // plants that materials draws where the grass does not
+        // plants that materials draws where the grass does not, and leaves fallen on the ground
+        exposed *= (1.0 - mat_stand) * (1.0 - leaf_cover);
         // gb.a is the grass's share of the land, its ground included: past 24 m a meadow is all grass's
         exposed *= 1.0 - saturate(gb.a) * smoothstep(5.0, 24.0, length(p));
         outc = soil_ground(px, p, outc, saturate(gb.r), exposed, root_access, sunlight, bare, snow_out);
