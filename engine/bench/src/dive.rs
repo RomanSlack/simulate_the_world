@@ -92,6 +92,21 @@ pub fn parse_utc(s: &str) -> Result<(i32, u32, u32, u32, u32, f64), String> {
     ))
 }
 
+/// Day of year of `utc`, for the season's land albedo.
+pub fn day_of_year(utc: &str) -> Result<u32, String> {
+    const CUM: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let (y, m, d, ..) = parse_utc(utc)?;
+    let cum = CUM.get((m as usize).wrapping_sub(1)).ok_or_else(|| format!("utc {utc:?}: no month {m}"))?;
+    Ok(cum + d + u32::from(m > 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)))
+}
+
+/// The Valley View cumulus snapshot of the world hour, if built (the app's rule, clouds-0012).
+fn valley_clouds(utc: &str) -> Option<String> {
+    let id = format!("era5-{}-blcu", utc.get(..13)?);
+    let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+    data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists().then_some(id)
+}
+
 pub fn load_manifest() -> EngineManifest {
     let p = bench_dir().join("paths/engine.toml");
     let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
@@ -106,19 +121,58 @@ impl EnginePath {
     }
 }
 
-/// Engine options the bench passes through (the app's `--clouds`, `--micro`).
+/// Engine options the bench passes through: the app's switches of the same names.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Flags {
     pub clouds: bool,
     pub micro: bool,
     pub trees: bool,
+    /// As in the app, wildflowers come with the grass.
     pub grass: bool,
+    pub shrubs: bool,
+    pub rock: bool,
+    pub forest: bool,
+    pub materials: Option<stw_materials::Mode>,
+    pub taa: bool,
+    /// What `stw --stand` turns on besides layers (ADR 0019): clean-summer air, measured camera
+    /// response and white balance, sky visibility from the horizons, near-terrain shadows,
+    /// the Valley View cloud march, the date's albedo and cumulus snapshot.
+    pub valley_view: bool,
+    /// Background work applied when it is ready, as in the live window, instead of the
+    /// waiting that keeps headless stills repeatable (its waits would count as CPU time).
+    pub live: bool,
 }
 
 impl Flags {
+    /// The picture we really draw: every layer of `bench/swarm_set.sh` (`FULL`), and on a
+    /// Valley View path also what `stw --stand` turns on.
+    pub fn full_picture(valley_view: bool) -> Flags {
+        Flags {
+            clouds: true, micro: false, trees: true, grass: true, shrubs: true, rock: true, forest: true,
+            materials: Some(stw_materials::Mode::Analytic), taa: valley_view, valley_view, live: true,
+        }
+    }
+
+    /// The layers switched on, as command line switches.
+    pub fn names(&self) -> String {
+        let mut v = Vec::new();
+        for (on, n) in [(self.clouds, "--clouds"), (self.micro, "--micro"), (self.trees, "--trees"), (self.grass, "--grass"), (self.shrubs, "--shrubs"),
+            (self.rock, "--rock"), (self.forest, "--forest"), (self.taa, "--taa"), (self.valley_view, "(valley-view profile)")] {
+            if on {
+                v.push(n.to_string());
+            }
+        }
+        if let Some(m) = self.materials {
+            v.push(format!("--materials {}", format!("{m:?}").to_lowercase()));
+        }
+        v.join(" ")
+    }
+
     pub fn json(&self) -> Value {
         json!({"clouds": self.clouds, "micro": self.micro, "trees": self.trees, "grass": self.grass, "albedo": true, "placeholders": true, "hud": false,
-               "target_px": 4.0, "page_uploads": 256, "sun_vis": true, "timing": "groups"})
+               "target_px": 4.0, "page_uploads": 256, "sun_vis": true, "timing": "groups",
+               "shrubs": self.shrubs, "rock": self.rock, "forest": self.forest, "flowers": self.grass, "taa": self.taa,
+               "materials": self.materials.map(|m| format!("{m:?}").to_lowercase()), "valley_view_profile": self.valley_view, "live": self.live})
     }
 }
 
@@ -145,20 +199,22 @@ impl DiveScene {
             timing: TimingMode::Groups,
             page_uploads: 256,
             clouds: flags.clouds,
-            clouds_snapshot: None,
+            clouds_snapshot: if flags.valley_view { utc.and_then(valley_clouds) } else { None },
             clouds_preloaded: None,
             albedo: true,
             micro: flags.micro,
             snow: None,
-            materials: None,
+            materials: flags.materials,
             pvt: Default::default(),
             trees: flags.trees,
             grass: flags.grass,
-            taa: false,
-            rock: false,
-            forest: false,
-            shrubs: false,
-            sky_horizon: false,
+            flowers: flags.grass,
+            micro_plant: None,
+            taa: flags.taa,
+            rock: flags.rock,
+            forest: flags.forest,
+            shrubs: flags.shrubs,
+            sky_horizon: flags.valley_view,
             // water-lakes-0003: on, month of the bench's world date (default October).
             lakes: Some(utc.and_then(|u| u.get(5..7)).and_then(|m| m.parse().ok()).unwrap_or(10)),
             rivers: false,
@@ -167,6 +223,37 @@ impl DiveScene {
         engine.overlay_on.set(false);
         if let Some(u) = utc {
             engine.set_utc(parse_utc(u)?)?;
+        }
+        if flags.valley_view {
+            // As `stw --stand` (apps/stw/src/main.rs, build_engine).
+            engine.set_clean_summer_sky();
+            engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
+            engine.exposure.vignetting = false;
+            engine.exposure.awb = true;
+            engine.near_terrain = true;
+            engine.sky_vis = true;
+            engine.clouds_valley_view_profile();
+        }
+        if flags.live {
+            // As the app's live window (`!args.live()` there).
+            if let Some(t) = &engine.trees {
+                t.set_deterministic(false);
+            }
+            if let Some(g) = &engine.grass {
+                g.set_deterministic(false);
+            }
+            if let Some(m) = &engine.materials {
+                m.set_deterministic(false);
+            }
+            if let Some(t) = &mut engine.talus {
+                t.deterministic = false;
+            }
+            if let Some(f) = &mut engine.forest {
+                f.deterministic = false;
+            }
+            if let Some(f) = &engine.flowers {
+                f.set_deterministic(false);
+            }
         }
         engine.graph.max_frames_in_flight = frames_in_flight;
         add_ballast(&mut engine.graph, gpu, ballast_ms);

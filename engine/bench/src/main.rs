@@ -36,6 +36,7 @@ use stw_bench::compare::{self as cmp, Series, Verdict};
 use stw_bench::cond::{self, MAX_LOAD, Sampler};
 use stw_bench::det;
 use stw_bench::dive::{self, DiveScene};
+use stw_bench::gate;
 use stw_bench::manifest::{self, ImagePins, PathEntry, hash_hex, pose_hash_of, segment_frames};
 use stw_bench::play::{self, Block, FrameRec, FramesWriter, Played, Scene, group_stats, pass_stats};
 use stw_bench::standin::SOURCE as TERRAIN_SOURCE;
@@ -74,18 +75,37 @@ struct Opts {
     /// `quick`/`full` on the stand-in scene instead of the Dive engine (bench-0012).
     standin: bool,
     flags: dive::Flags,
+    /// `dive::Flags::full_picture` of the path instead of `flags` (needs `--path`).
+    full_picture: bool,
+    /// (k, n): only the k-th of n equal stretches of the scored frames (needs `--path`), so
+    /// that a long path fits several short lock holds.
+    part: Option<(usize, usize)>,
+    /// Measure also without the exclusive lock; such a run stays invalid.
+    indicative: bool,
+    /// Also write the scorecard here (complete or not at all).
+    card_out: Option<String>,
+    gate: gate::Opts,
     pos: Vec<String>,
 }
 
 /// Options without a value, and options that take one.
-const SWITCHES: [&str; 8] = ["--no-lock", "--software", "--no-fresh", "--standin", "--clouds", "--micro", "--trees", "--grass"];
-const VALUED: [&str; 13] = [
+const SWITCHES: [&str; 17] = [
+    "--no-lock", "--software", "--no-fresh", "--standin", "--clouds", "--micro", "--trees", "--grass", "--shrubs", "--rock", "--forest", "--taa",
+    "--full-picture", "--indicative", "--quick", "--shared", "--list",
+];
+const VALUED: [&str; 18] = [
     "--layer", "--task", "--ballast-ms", "--fif", "--runs", "--starve-ms", "--inject-ms", "--pairs", "--frames", "--lead", "--threshold-pct",
-    "--frames-out", "--path",
+    "--frames-out", "--path", "--materials", "--part", "--card-out", "--out", "--cap-s",
 ];
 
 fn number<T: std::str::FromStr>(name: &str, value: Option<String>, default: T) -> Result<T, String> {
     value.map_or(Ok(default), |s| s.parse().map_err(|_| format!("{name} {s:?} is not a number")))
+}
+
+/// `k/n`, 1 <= k <= n.
+fn parse_part(s: &str) -> Result<(usize, usize), String> {
+    let (k, n) = s.split_once('/').and_then(|(k, n)| Some((k.parse().ok()?, n.parse().ok()?))).ok_or_else(|| format!("--part {s:?}: want K/N"))?;
+    if k >= 1 && k <= n { Ok((k, n)) } else { Err(format!("--part {s:?}: want 1 <= K <= N")) }
 }
 
 /// `a`: the program, the mode, then options and positional arguments. A misspelt option or
@@ -131,7 +151,28 @@ fn parse_args(a: &[String]) -> Result<Opts, String> {
         fresh: !on("--no-fresh"),
         path: val("--path"),
         standin: on("--standin"),
-        flags: dive::Flags { clouds: on("--clouds"), micro: on("--micro"), trees: on("--trees"), grass: on("--grass") },
+        flags: dive::Flags {
+            clouds: on("--clouds"),
+            micro: on("--micro"),
+            trees: on("--trees"),
+            grass: on("--grass"),
+            shrubs: on("--shrubs"),
+            rock: on("--rock"),
+            forest: on("--forest"),
+            materials: match val("--materials").as_deref() {
+                None => None,
+                Some("analytic") => Some(stw_materials::Mode::Analytic),
+                Some("pvt") => Some(stw_materials::Mode::Pvt),
+                Some(x) => return Err(format!("--materials analytic|pvt, not {x}")),
+            },
+            taa: on("--taa"),
+            ..Default::default()
+        },
+        full_picture: on("--full-picture"),
+        part: val("--part").map(|s| parse_part(&s)).transpose()?,
+        indicative: on("--indicative"),
+        card_out: val("--card-out"),
+        gate: gate::Opts { quick: on("--quick"), shared: on("--shared"), list: on("--list"), out: val("--out").map(PathBuf::from), cap_s: number("--cap-s", val("--cap-s"), gate::CAP_S)? },
         pos,
     })
 }
@@ -591,12 +632,12 @@ fn cmd_bench(o: &Opts) -> i32 {
     });
     let wall_s = run.t_start.elapsed().as_secs_f64();
     let valid = invalid.is_empty();
-    let perf = if lock.held() && !perf_paths.is_empty() {
+    let perf = if !perf_paths.is_empty() {
         json!({
             "resolution": [w, h], "render_scale": 1.0,
             "paths": perf_paths,
             "gpu_ms_p99": round4(gpu_p99), "cpu_ms_p99": round4(cpu_p99), "frame_ms_p99": round4(frame_p99),
-            "p99_indicative": quick,
+            "p99_indicative": quick || !lock.held(),
         })
     } else {
         Value::Null
@@ -604,10 +645,10 @@ fn cmd_bench(o: &Opts) -> i32 {
     let card = json!({
         "schema": "stw.scorecard/1",
         "run_id": run.run_id,
-        "valid_for_gate": valid && !quick,
+        "valid_for_gate": valid && !quick && o.part.is_none(),
         "invalid_reasons": invalid,
         "warnings": warnings,
-        "git": cond::git_info(),
+        "git": git,
         "task": {"id": o.task, "layer": layer},
         "bench": {"version": VERSION, "mode": o.mode, "paths_version": man.paths_version, "wall_s": round4(wall_s)},
         "machine": cond::machine_info(&gpu.adapter_info),
@@ -713,11 +754,31 @@ fn group_table(recs: &[&FrameRec]) -> Value {
     Value::Object(out)
 }
 
+/// Frames the camera rests at the start of a later part: more than the 480 frames the conifer
+/// map keeps showing the earlier place after a jump of more than 700 m.
+const PART_REST_FRAMES: usize = 500;
+
+/// Every `STW_*` variable of this run: many are switches of the engine.
+fn engine_env() -> Value {
+    json!(std::env::vars().filter(|(k, _)| k.starts_with("STW_")).collect::<std::collections::BTreeMap<_, _>>())
+}
+
 /// `bench quick|full` on the Dive engine (bench-0012): `apps/stw`'s frame graph on the
 /// paths in `bench/paths/engine.toml`, with the measurement rules of the stand-in runs.
 fn cmd_bench_engine(o: &Opts) -> i32 {
     let quick = o.mode == "quick";
     let layer = o.layer.clone().unwrap_or_else(|| "none".into());
+    let man = dive::load_manifest();
+    let selected: Vec<&dive::EnginePath> = man.path.iter().filter(|e| o.path.as_ref().is_none_or(|p| *p == e.name)).collect();
+    if selected.is_empty() {
+        eprintln!("bench: no engine path named {:?} in bench/paths/engine.toml", o.path);
+        return 2;
+    }
+    if (o.full_picture || o.part.is_some()) && o.path.is_none() {
+        eprintln!("bench: --full-picture and --part need --path (they mean another thing on each path)");
+        return 2;
+    }
+    let flags = if o.full_picture { dive::Flags::full_picture(selected[0].profile == "valley-view") } else { o.flags };
     let lock = cond::acquire_lock(o.no_lock, &format!("{} --engine --layer {layer}", o.mode));
     let run = new_run(&format!("{}-engine", o.mode));
     let load_start = cond::loadavg_1m();
@@ -725,7 +786,6 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     let (compute0, graphics0) = cond::gpu_processes();
     let sampler = Sampler::start(&run.dir.join("gpu_samples.jsonl"));
     let gpu = GpuContext::headless().expect("reference GPU");
-    let man = dive::load_manifest();
     let (w, h) = FULL_RES;
     let mut frames_out = FramesWriter::create(&run.dir.join("frames.jsonl"));
     let mut invalid: Vec<String> = Vec::new();
@@ -734,7 +794,10 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         invalid.push("no_gpu_lock".into());
     }
     let t_terrain = Instant::now();
-    let terrain = Arc::new(stw_terrain::Terrain::open_default().expect("terrain pages ($STW_DATA/derived/terrain/v1)"));
+    let terrain = Arc::new(match selected[0].utc.as_deref().filter(|_| flags.valley_view) {
+        Some(u) => stw_terrain::Terrain::open_for_day(dive::day_of_year(u).ok()),
+        None => stw_terrain::Terrain::open_default(),
+    }.expect("terrain pages ($STW_DATA/derived/terrain/v1)"));
     let terrain_load_s = t_terrain.elapsed().as_secs_f64();
 
     // Physics and data-accuracy metrics for the layer (as in the stand-in runs).
@@ -759,16 +822,11 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     let mut clock_json = Value::Null;
     let mut windows_s = 0.0;
     let mut setup_s = serde_json::Map::new();
-    let selected: Vec<&dive::EnginePath> = man.path.iter().filter(|e| o.path.as_ref().is_none_or(|p| *p == e.name)).collect();
-    if selected.is_empty() {
-        eprintln!("bench: no engine path named {:?} in bench/paths/engine.toml", o.path);
-        return 2;
-    }
     let mut gates = serde_json::Map::new();
     for e in selected {
         let p = e.load_path();
         let t_setup = Instant::now();
-        let mut sc = match DiveScene::new(&gpu, terrain.clone(), o.flags, e.utc.as_deref(), w, h, o.ballast_ms, o.fif) {
+        let mut sc = match DiveScene::new(&gpu, terrain.clone(), flags, e.utc.as_deref(), w, h, o.ballast_ms, o.fif) {
             Ok(s) => s,
             Err(err) => {
                 eprintln!("bench: engine for {}: {err}", e.name);
@@ -780,13 +838,15 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
 
         // Determinism: pose hash (CPU, every machine) and the GPU terrain selection at each
         // determinism pose after holding it, twice (pass 2 after visiting the others).
+        // Later parts of a split path hold no poses: part 1 has done it.
+        let det_frames: &[u64] = if o.part.is_none_or(|(k, _)| k == 1) { &e.determinism_frames } else { &[] };
         let t_det = Instant::now();
         let pose = hash_hex(pose_hash_of(&p, &e.determinism_frames));
         let pose_ok = e.pose_hash_det.as_ref().is_none_or(|x| *x == pose);
         let mut rows = Vec::new();
         let mut a = Vec::new();
         for pass in 0..2 {
-            for &n in &e.determinism_frames {
+            for &n in det_frames {
                 let r = sc.hold_and_select(&gpu, &p, n, e.hold_frames);
                 if pass == 0 {
                     a.push(r);
@@ -804,7 +864,7 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         let pass = pose_ok && leaves_repeat;
         det_pass &= pass;
         det_paths.insert(e.name.clone(), json!({
-            "frames": e.determinism_frames, "hold_frames": e.hold_frames,
+            "frames": det_frames, "hold_frames": e.hold_frames,
             "pose_hash": pose, "pose_expected": e.pose_hash_det,
             "leaf_hash": fold(0), "drawn_hash": fold(1),
             "leaves_repeat": leaves_repeat, "drawn_repeat": drawn_repeat, "per_frame": rows,
@@ -812,13 +872,13 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
             "pass": pass, "wall_s": round4(t_det.elapsed().as_secs_f64()),
         }));
 
-        // Perf (rules 3 to 9), only with the exclusive lock.
+        // Perf (rules 3 to 9), only with the exclusive lock (or --indicative).
         // Quick measures the paths with a quick segment, or the one named by --path.
-        if !lock.held() || (quick && e.quick_segment.is_none() && o.path.is_none()) {
+        if !(lock.held() || o.indicative) || (quick && e.quick_segment.is_none() && o.path.is_none()) {
             continue;
         }
         let mut warm = segment_frames(&p, &e.warm_segment);
-        let blocks: Vec<Block> = if quick {
+        let mut blocks: Vec<Block> = if quick {
             for l in &e.lead_segments {
                 warm.extend(segment_frames(&p, l));
             }
@@ -832,6 +892,15 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         } else {
             p.segments.iter().filter(|s| s.name != e.warm_segment).map(|s| Block { name: s.name.clone(), frames: segment_frames(&p, &s.name) }).collect()
         };
+        if let Some((k, n)) = o.part {
+            let all: Vec<u64> = blocks.into_iter().flat_map(|b| b.frames).collect();
+            let frames = all[(k - 1) * all.len() / n..k * all.len() / n].to_vec();
+            if k > 1 {
+                // The camera rests at the start of the stretch until pages, plants and clocks are there.
+                warm = vec![frames[0]; PART_REST_FRAMES];
+            }
+            blocks = vec![Block { name: format!("part {k}/{n}"), frames }];
+        }
         let m = measure(&mut sc, &gpu, &p, &warm, &sampler, &blocks, 0.0, &mut frames_out);
         for r in &m.invalid {
             if !invalid.contains(r) {
@@ -845,6 +914,9 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         pp["profile"] = json!(e.profile);
         pp["gate_ms"] = json!(e.gate_ms);
         pp["utc"] = json!(e.utc);
+        if let Some(v) = stw_render_core::memory::MemoryReport::new(&gpu.device) {
+            pp["vram_mb"] = json!({"allocated": v.allocated >> 20, "reserved": v.reserved >> 20});
+        }
         gates.insert(e.name.clone(), json!(e.gate_ms));
         pp["groups"] = group_table(&m.played.frames.iter().collect::<Vec<_>>());
         perf_paths.insert(e.name.clone(), pp);
@@ -882,29 +954,37 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     });
     let wall_s = run.t_start.elapsed().as_secs_f64();
     let valid = invalid.is_empty();
-    let perf = if lock.held() && !perf_paths.is_empty() {
+    let perf = if !perf_paths.is_empty() {
         json!({
             "resolution": [w, h], "render_scale": 1.0,
             "paths": perf_paths,
             "groups": group_table(&all),
             "gpu_ms_p99": round4(gpu_p99), "cpu_ms_p99": round4(cpu_p99), "frame_ms_p99": round4(frame_p99),
-            "p99_indicative": quick,
+            "p99_indicative": quick || !lock.held(),
         })
     } else {
         Value::Null
     };
     let in_use = idle_start.zip(idle_end).map(|(a, b)| a.min(b) < 60.0 + wall_s);
+    // The pod has no .git: whoever starts the run there names the commit.
+    let mut git = cond::git_info();
+    if git["commit"].is_null() {
+        git["commit"] = json!(std::env::var("STW_COMMIT").ok());
+    }
     let card = json!({
         "schema": "stw.scorecard/1",
         "run_id": run.run_id,
-        "valid_for_gate": valid && !quick,
+        "valid_for_gate": valid && !quick && o.part.is_none(),
         "invalid_reasons": invalid,
         "warnings": warnings,
-        "git": cond::git_info(),
+        "git": git,
         "task": {"id": o.task, "layer": layer},
         "bench": {"version": VERSION, "mode": o.mode, "scene": "engine", "paths_version": man.paths_version, "wall_s": round4(wall_s),
                   "terrain_load_s": round4(terrain_load_s), "engine_setup_s": setup_s},
-        "engine": o.flags.json(),
+        "engine": flags.json(),
+        "full_picture": o.full_picture,
+        "part": o.part.map(|(k, n)| format!("{k}/{n}")),
+        "env": engine_env(),
         "gates_ms": gates,
         "machine": cond::machine_info(&gpu.adapter_info),
         "conditions": {
@@ -927,9 +1007,12 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     });
     append_line(&repo_root().join("out/scorecards.jsonl"), &card);
     std::fs::write(run.dir.join("scorecard.json"), serde_json::to_string_pretty(&card).unwrap()).expect("scorecard.json");
+    if let Some(f) = &o.card_out {
+        gate::write_whole(Path::new(f), &serde_json::to_string_pretty(&card).unwrap()).expect("--card-out");
+    }
 
     // Terminal summary: at most about 20 lines.
-    println!("bench {} (engine{}{}) --layer {layer}  run {}", o.mode, if o.flags.clouds { " --clouds" } else { "" }, if o.flags.micro { " --micro" } else { "" }, run.run_id);
+    println!("bench {} (engine {}) --layer {layer}  run {}", o.mode, flags.names(), run.run_id);
     println!(
         "conditions: lock {}  clock_ok {}  busy {:?}  load {:.1}->{:.1}{}  desktop in use {:?}",
         lock.describe(),
@@ -1579,6 +1662,7 @@ fn main() {
         eprintln!("bench: {e}");
         std::process::exit(2);
     });
+    gate::stop_with_parent();
     let code = match o.mode.as_str() {
         "quick" | "full" if o.standin => cmd_bench(&o),
         "quick" | "full" => cmd_bench_engine(&o),
@@ -1588,9 +1672,10 @@ fn main() {
         "det" => cmd_det(&o),
         "serve" => cmd_serve(&o),
         "compare" => cmd_compare(&o),
+        "gate" => gate::cmd(&o.gate),
         _ => {
             eprintln!(
-                "usage: bench quick|full [--layer <id>] [--clouds] [--micro] [--trees] [--grass] [--standin] [--no-lock] [--task ID] | bench idle-detect [--runs N] | bench poses | bench det [--software] [--path P] | bench compare A B [--pairs N] [--frames F] [--threshold-pct T]"
+                "usage: bench quick|full [--layer <id>] [--path P [--full-picture] [--part K/N]] [--clouds] [--micro] [--trees] [--grass] [--shrubs] [--rock] [--forest] [--materials analytic|pvt] [--taa] [--standin] [--no-lock] [--task ID] | bench idle-detect [--runs N] | bench gate [--list] [--shared --quick] [--out DIR] [--cap-s S] | bench poses | bench det [--software] [--path P] | bench compare A B [--pairs N] [--frames F] [--threshold-pct T]"
             );
             2
         }

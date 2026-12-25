@@ -305,7 +305,8 @@ pub fn play(
     let t_warm = Instant::now();
     let mut warm_ok = false;
     let mut i = 0usize;
-    while t_warm.elapsed() < Duration::from_secs_f64(WARM_TIMEOUT_S) {
+    // The time limit is for the clocks only: every warm frame is drawn, however slow the scene.
+    while i < warm.len() || t_warm.elapsed() < Duration::from_secs_f64(WARM_TIMEOUT_S) {
         let n = warm[i % warm.len()];
         let (_, r, _) = scene.submit(gpu, path, n, 0.0);
         pending.push_back(Pending { graph_frame: r.frame_index, meta: None });
