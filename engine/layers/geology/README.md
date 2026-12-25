@@ -140,3 +140,10 @@ Straight cut edges between rock and plants came from two values stored per 38 m 
 ### 2026-12-24, swarm lane view-olympus: scrub over the lower ribs
 
 [ADR 0120](../../docs/decisions/0120-scrub-over-the-lower-ribs.md) (Proposed). Below a ragged line at 2,170 to 2,380 m, bedrock cells on slopes under about 50 deg keep only the hard beds; brush and slope cover fill the rest. Five tries, blind against the photo each time: strong versions lost ("zebra strips", white slivers), whole walls and noise that only buries rock are what works. Two colour faults fixed on the way: rock over dark plants went lime, because `min(a_rock / rho, 8)` cut its blue first, and class 0 rock used the p95 end member unscaled (now 0.81 of it). `STW_RIB_SCRUB=0` turns the cover part off. Not solved: outcrop edges are one hard cut (a real margin is 2 to 10 m of grass, rubble and single bushes), and slabs below the line lost their small conifers.
+### 2026-12-25, swarm lane col-rocks: rock formations
+
+[ADR 0253](../../docs/decisions/0253-rock-formations.md). Bits 4 to 6 of `geology.rock`'s code name the formation within the lithology class. They come from the side file `$STW_DATA/derived/geology/formation/v1/F18.form` (UGS 1:24,000 sheets, Bryant 1990 beyond them), laid over the unchanged field when it is loaded; without the file nothing changes. Mount Olympus is Tintic (slabs), Mutual (most of the steepest faces) and Big Cottonwood quartzite with argillite bands (summit). Formations differ in brightness so far, by the June albedo of their rocky cells.
+
+Eleven agents measured one formation each: tables in `docs/research/rocks/`, rows and forms in `src/forms/` (beds, packages, dikes, stones, boulders, pebbles, sheets). **Drawn: only the brightness.** The forms are tested references without a shader version.
+
+Rebuild (about 5 minutes; numpy, scipy, rasterio, pyproj): `tools/build_formation.py fetch SCRATCH`, `tools/build_formation.py build SCRATCH OUT_DIR`, then `tools/formation_colour.py OUT_DIR` for the brightness column of `src/formation_table.rs` and `STW_WRITE_FORMATION=1 cargo test -p stw-geology formation_table` for the Slang copy.
