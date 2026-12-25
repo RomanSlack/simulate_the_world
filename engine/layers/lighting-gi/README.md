@@ -416,7 +416,7 @@ seconds from a single observer. Reset and long flight tests remain.
 - The resolve (`app.slang`: `own_sun`, `blade_sun`) for terrain, rock, stones, blocks, litter, runoff and snow, and for the surfaces that hand it their sun share: grass, flowers, micro-plant, broadleaves, near shrubs, conifer shoots.
 - Their own read: stand (2), shrubs, lakes, rivers, falls (2), wetland (2), snow's crystal glints.
 
-A new shader that uses the sun's strength fails the test until it is listed with the way it takes the shadow. Known gaps, by reading: falling water clear of its cliff ignores the cloud, snow glints take the shadow twice (both are ignored tests), mountains in a lake's mirror map and the haze have no cloud shadow, and water does not read the tree or block sun maps.
+A new shader that uses the sun's strength fails the test until it is listed with the way it takes the shadow. Known gaps, by reading: falling water clear of its cliff ignores the cloud, snow glints take the shadow twice (both are ignored tests), mountains in a lake's mirror map and the haze have no cloud shadow, valley fog and rain shafts (`weather/shaders/air_map.slang`) shade themselves with a coarse cloud depth of their own, and water does not read the tree or block sun maps.
 
 ### 2026-12-24. Local light (swarm lane gi, ADR 0115)
 

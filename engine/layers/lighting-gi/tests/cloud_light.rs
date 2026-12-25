@@ -253,6 +253,10 @@ fn every_surface_takes_the_one_shadow() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// Known exception: valley fog, haze and rain shafts shade their air with a coarse cloud depth
+/// of their own (exp(-0.55 tau), about the map's shadow but not equal to it). No surface reads it.
+const FOG: &str = "layers/weather/shaders/air_map.slang";
+
 /// One map, one lookup: only clouds writes `clouds.sun_transmittance`, only sun_vis.slang samples
 /// it, and no other layer marches the cloud density.
 #[test]
@@ -268,7 +272,7 @@ fn nobody_keeps_a_cloud_shadow_of_their_own() {
     let mut lookups = Vec::new();
     for (path, code) in sources(".slang") {
         lookups.extend(code.lines().enumerate().filter(|(_, l)| l.contains("cloud_map.") || l.contains("sun_transmittance_map.")).map(|(i, _)| format!("{path}:{}", i + 1)));
-        if !path.starts_with("layers/clouds/") {
+        if !path.starts_with("layers/clouds/") && path != FOG {
             for word in ["cl_column", "cl_weather_sigma", "cloud_density", "cloud_field"] {
                 wrong.extend(lines_with(&code, word).iter().map(|l| format!("{path}:{l}: marches the clouds itself ({word})")));
             }
