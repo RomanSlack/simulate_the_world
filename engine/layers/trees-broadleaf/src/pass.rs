@@ -352,8 +352,7 @@ fn tree_cells(trees: &mut [PlacedTree], lib: &[Archetype]) -> Vec<(std::ops::Ran
         }
         let mid = 0.5 * (low + high);
         let (spread, r) = list.iter().map(ball).fold((0.0f64, 0.0f64), |m, (c, r)| (m.0.max(c.distance(mid)), m.1.max(r)));
-        out.push((at..at + list.len(), mid, spread, r));|(c, r)| c.distance(mid) + r).fold(0.0, f64::max);
-        out.push((at..at + list.len(), mid, r));
+        out.push((at..at + list.len(), mid, spread, r));
         at += list.len();
     }
     out
