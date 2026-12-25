@@ -1,0 +1,16 @@
+--- layers/clouds/shaders/clouds_common.slang
++++ layers/clouds/shaders/clouds_common.slang
+@@ -457,9 +448,11 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
+         if (l == 2u)
+         {
+             float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
+-            // ADR 0098: the path of thin cirrus rises slowly from the margin (cl_layer_from_fields).
++            // ADR 0098: broken high cloud is thin cirrus. Its path rises slowly from the margin
++            // and stays translucent; near-overcast sheets keep the full water path.
+             float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
+-            cu = L.sig1 * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
++            float path = lerp(L.tau, CL_CIRRUS_TAU * (1.0 - exp(-L.tau / CL_CIRRUS_TAU)), thin);
++            cu = path * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
+                * cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, 1.0, thin);
+             if (cu > 0.0)
+             {
