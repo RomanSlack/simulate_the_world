@@ -660,7 +660,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
             float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
             own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), far, saturate(l - 1.0));
         }
-        else if (c.mask != NO_SLOT && l < 4.0)
+        else if (c.mask != NO_SLOT && l < 5.0)
         {
             uint sh = 32u - LEVEL_FINE;
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
