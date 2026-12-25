@@ -244,4 +244,4 @@ Culling numbers: `rc-bench cull --tag cull-full-1`, `tools/gpu-lock`, P0 2,775 t
   - **Image.** The owner view is bit-identical. vv014 is within its own run-to-run noise.
   - **Lesson.** The arrays cost time only where they sit in a long, register-heavy kernel. Terrain's 8 arrays cost nothing measurable. Measure before rewriting.
   - `tools/timing.sh` and `tools/passes.py` time pass groups at a `--stand` view.
-
+- 2026-12-24 (scout-streaming): `memory::MemoryReport` groups the allocator's live allocations by layer (the label up to the first dot). The app writes `gpu_mem_mb` into its summary, warns above the 10 GB budget, and `STW_GPU_MEM=40` prints the table with the 40 largest. Measured on an RTX 4090 pod at 1920x1080 with clouds, trees, grass, shrubs, rock, forest and rivers: 1,569 MB allocated, 1,888 MB reserved on the swarm branch at 9aa6c7e2. Largest layers: terrain 483, trees-broadleaf 187, clouds 154, geology 116, trees-conifer 106, shrubs 103 MB.
