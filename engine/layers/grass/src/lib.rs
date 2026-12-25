@@ -704,7 +704,7 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
         planes
     });
     let mut wet: Vec<_> = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0)
-        .into_iter().zip(cliff).map(|(water, rock)| [water.max(rock), 0, water, 0]).collect();
+        .into_iter().zip(cliff).map(|([water, bed], rock)| [water.max(rock), 0, bed, 0]).collect();
     if let Some(region) = lakes {
         // The body raster is padded. Test root height against the same water
         // level as the renderer so dry banks in padded texels stay vegetated.
@@ -767,19 +767,19 @@ fn creek_bank(r: &Rivers, t: &Terrain, face: u8, i: u64, j: u64) -> f32 {
     let at = |h: f64| { let p = r.plane(stw_planet_shape::geodetic_to_ecef(lat, lon, h)); r.near_channel_plane(p.0, p.1) };
     // The ground is only asked for where a creek is near.
     let Some(c) = at(stw_water_rivers::CANYON_H_M) else { return 0.0 };
-    if c.surface_h < stw_water_rivers::CANYON_H_M { return 0.0 }
+    if c.surface_h < stw_water_rivers::canyon_h_m() { return 0.0 }
     let h = t.height_at_key(face, i, j, DVec2::ZERO, 26).0;
     let Some(c) = at(h) else { return 0.0 };
     let fall = |x: f64, full: f64, none: f64| ((none - x) / (none - full)).clamp(0.0, 1.0);
     (fall(c.distance_m, 12.0, 28.0) * fall(h - c.surface_h, 2.5, 6.0)) as f32
 }
 
-/// Wetted-channel mask on the height grid: 255 where `distance_to_water_m` < 0 at the
+/// Wetted-channel mask on the height grid, and the bed of canyon creeks: 255 where `distance_to_water_m` < 0 at the
 /// texel centre (the ground point), else 0. All zero without rivers or with no channel
 /// within reach of the window (one query first).
-fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64, u64), h_ref: f64, grid0: i64) -> Vec<u8> {
+fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64, u64), h_ref: f64, grid0: i64) -> Vec<[u8; 2]> {
     let n = (GRID * GRID) as usize;
-    let Some(r) = rivers else { return vec![0; n] };
+    let Some(r) = rivers else { return vec![[0; 2]; n] };
     let off = OffsetAnchor::enu(face, i0, j0, h_ref);
     let origin = off.origin();
     let at = |x: i64, y: i64, h: f64| origin + stw_planet_shape::offset::rel_offset_f64_ecef(&off, grid0 + x * GRID_UNITS as i64, grid0 + y * GRID_UNITS as i64, DVec2::ZERO, h);
@@ -787,20 +787,23 @@ fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64,
     let half = (GRID / 2) as i64;
     let reach = at(0, 0, 0.0).distance(at(half, half, 0.0));
     if r.distance_to_water_m(at(half, half, 0.0), reach + 1.0) > reach as f32 {
-        return vec![0; n];
+        return vec![[0; 2]; n];
     }
     (0..n)
         .into_par_iter()
         .map(|k| {
             let (x, y) = ((k as u32 % GRID) as i64, (k as u32 / GRID) as i64);
             let p = at(x, y, heights[k] as f64);
-            if r.marsh_cover(p) > 0.45 { return 255 }
-            if r.distance_to_water_m(p, 1.0) >= 0.0 { return 0 }
+            if r.marsh_cover(p) > 0.45 { return [255, 0] }
+            if r.distance_to_water_m(p, 1.0) >= 0.0 { return [0; 2] }
             // The surveyed channel is wider than a canyon creek in June: ground above the flood
             // line stays a planted bank (ADR 0129).
             let (e, n) = r.plane(p);
-            let bank = r.near_channel_plane(e, n).is_some_and(|c| c.surface_h > stw_water_rivers::CANYON_H_M && h_ref + heights[k] as f64 > c.surface_h + FLOOD_M);
-            if bank { 0 } else { 255 }
+            match r.near_channel_plane(e, n).filter(|c| c.surface_h > stw_water_rivers::canyon_h_m()) {
+                Some(c) if h_ref + heights[k] as f64 > c.surface_h + FLOOD_M => [0; 2],
+                Some(_) => [255; 2],
+                None => [255, 0],
+            }
         })
         .collect()
 }

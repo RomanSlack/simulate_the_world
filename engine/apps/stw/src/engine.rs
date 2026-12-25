@@ -1031,11 +1031,15 @@ impl Engine {
             None
         };
         // Shrub crowns near the camera as leaves, into the trees' surface (ADR 0095).
+        let creek_belt: Arc<std::sync::OnceLock<stw_trees_broadleaf::streamside::Streamside>> = Arc::default();
         let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
+                let mut place = stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground);
+                let belt = creek_belt.clone();
+                place.taken = Some(Arc::new(move |p| belt.get().is_some_and(|b| b.owns(p))));
+                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
                 n
@@ -1276,7 +1280,15 @@ impl Engine {
         }
         // The plant belt of canyon creeks stands with or without the water drawn (ADR 0129).
         if let Some(t) = &trees {
-            t.set_creeks(rivers.as_ref().map(|r| r.rivers.clone()).or_else(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()).ok().map(Arc::new)));
+            let creeks = rivers.as_ref().map(|r| r.rivers.clone()).or_else(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()).ok().map(Arc::new));
+            if let Some(rivers) = &creeks {
+                let _ = creek_belt.set(stw_trees_broadleaf::streamside::Streamside { rivers: rivers.clone() });
+            }
+            t.set_creeks(creeks);
+        }
+        if let (Some(f), Some(r)) = (&flowers, &rivers) {
+            let r = r.rivers.clone();
+            f.set_water(Arc::new(move |p| r.distance_to_water_m(p, 1.0) < 0.1));
         }
 
         // Atmosphere: LUTs (rebuilt only when params change), sky-view LUT, sky pixels.

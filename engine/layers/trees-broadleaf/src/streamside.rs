@@ -21,7 +21,7 @@ use rayon::prelude::*;
 use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{WGS84, geodetic_from_normal, normal_from_geodetic};
 use stw_procgen_core::{LayerSeed, PlacementSpec, candidates, layer_id, rand01, survives_q};
-use stw_water_rivers::{CANYON_H_M, Rivers};
+use stw_water_rivers::{Rivers, canyon_h_m};
 
 use crate::place::{Ground, PLACEMENT_VERSION, Tree, WORLD_SEED, in_disc};
 use crate::species::*;
@@ -94,7 +94,13 @@ impl Streamside {
     /// Distance to the water's edge and the water's height, inside the belt of a canyon creek.
     pub fn at(&self, p: DVec3) -> Option<(f64, f64)> {
         let (e, n) = self.rivers.plane(p);
-        self.rivers.near_channel_plane(e, n).filter(|c| c.distance_m < BELT_M && c.surface_h > CANYON_H_M).map(|c| (c.distance_m, c.surface_h))
+        self.rivers.near_channel_plane(e, n).filter(|c| c.distance_m < BELT_M && c.surface_h > canyon_h_m()).map(|c| (c.distance_m, c.surface_h))
+    }
+
+    /// Whether the belt holds this ground point: upland woody plants leave it (as in `place.rs`).
+    pub fn owns(&self, p: DVec3) -> bool {
+        let h = stw_planet_shape::ecef_to_geodetic(p).2;
+        self.at(p).is_some_and(|(d, water)| d < 1.5 || h - water < crate::place::BANK_M)
     }
 
     /// Level-21 cells touched by the belt within `radius_m` of a point, sorted.
@@ -106,7 +112,7 @@ impl Streamside {
             .rivers
             .segments
             .par_iter()
-            .filter(|s| s.b[0] as f64 > CANYON_H_M && (s.a[0] as f64 - e0).hypot(s.a[1] as f64 - n0) < radius_m + 100.0)
+            .filter(|s| s.b[0] as f64 > canyon_h_m() && (s.a[0] as f64 - e0).hypot(s.a[1] as f64 - n0) < radius_m + 100.0)
             .flat_map_iter(|s| {
                 let [ea, na, eb, nb] = s.a.map(|v| v as f64);
                 let len = (eb - ea).hypot(nb - na).max(1e-6);

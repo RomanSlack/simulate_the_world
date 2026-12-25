@@ -124,6 +124,12 @@ pub struct ChannelSample {
 /// belt (ADR 0129). The valley floor below keeps the ecology field's groves and meadows.
 pub const CANYON_H_M: f64 = 1450.0;
 
+/// [`CANYON_H_M`], or no creek at all with `STW_CREEK_BELT=0` (before and after pictures).
+pub fn canyon_h_m() -> f64 {
+    static H: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *H.get_or_init(|| if std::env::var("STW_CREEK_BELT").as_deref() == Ok("0") { f64::INFINITY } else { CANYON_H_M })
+}
+
 /// The nearest channel of a point on land or in water ([`Rivers::near_channel_plane`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NearChannel {
