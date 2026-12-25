@@ -1718,8 +1718,12 @@ impl Engine {
         }
         info.cpu_parts[0] = tq.elapsed().as_secs_f64() * 1e3;
         let (e_ref, fade) = self.ground_irradiance(up, sun, light_toa);
+        // STW_SLOPE_SKY=0: the light on slopes before ADR 0300, for A/B.
+        let old_slopes = std::env::var("STW_SLOPE_SKY").as_deref() == Ok("0");
         // The level irradiance itself: SH9 gives 1.2 to 1.4 times it in twilight (ADR 0300).
-        let e_sky_clear = self.sky_sh.map_or([0.0; 3], |(_, level)| level.map(f64::from));
+        let e_sky_clear = self.sky_sh.map_or([0.0; 3], |(sh, level)| {
+            if old_slopes { stw_atmosphere::sh9::irradiance(&sh, up.to_array()) } else { level.map(f64::from) }
+        });
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
         let event = self.storm.as_ref().and_then(|storm| storm.at(self.world_t).map(|q| (q, storm.domain)));
@@ -1951,11 +1955,11 @@ impl Engine {
         // atmospheric SH component has a known directional distribution.
         // 0.6 + 0.4 n.up has neither the bright side of the sky nor the sunlit ground below the
         // horizon: 0.47 of the light on a face turned from a high sun (ADR 0300). Clouds hide the
-        // clear lobe by the share of the beam they stop. STW_SLOPE_SKY=0: the old curve, for A/B.
+        // clear lobe by the share of the beam they stop.
         let cloud_beam = self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(state, col)| {
             f64::from(crate::snowfall::sun_beam(col, &state.lock().unwrap().params, info.ground_m, sun.dot(up)))
         });
-        let directional = if std::env::var("STW_SLOPE_SKY").as_deref() == Ok("0") {
+        let directional = if old_slopes {
             let x = ((3. - el.to_degrees()) / 6.).clamp(0., 1.);
             x * x * (3. - 2. * x)
         } else {
@@ -1976,6 +1980,7 @@ impl Engine {
                     sky_lobe[i][c] = (gain * fit * directional * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
                 }
                 // Reflectance of the sunlit plain inside the lobe: as the lobe holds it, and as it is.
+                if old_slopes { continue; }
                 sky_lobe[c][3] = directional as f32 * sky_ratio[c] * ground[c];
                 sky_lobe[3 + c][3] = directional as f32 * ground[c];
             }
