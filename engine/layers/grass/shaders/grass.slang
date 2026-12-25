@@ -64,7 +64,7 @@ struct Species
     float4 head;      // rgb: seed head / culm reflectance; w: culm share of blades
     float4 shape;     // (leaf length m, culm length m, blade width m, basal radius m)
     float4 lean;      // (lean min rad, lean max rad, tip droop factor, crown radius m)
-    uint4 count;      // (leaves per clump, culms per clump, 0, 0)
+    uint4 count;      // (leaves per clump, culms per clump, involute, seed head type)
 };
 
 struct Profile
@@ -106,6 +106,8 @@ struct Clump
 // | offset y. Zero: none. Written under snow only (src/lib.rs EMERGENT_N, EMERGENT_CELL_M).
 [[vk::binding(14, 0)]] Texture2D<float4> snow_bed;
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
+[[vk::binding(15, 0)]] StructuredBuffer<uint> tufts_ro; // grass.emergent, read by the ground between tufts
+[[vk::binding(16, 0)]] Texture2D<float2> far_ground; // 600 m window: height above the anchor, root exclusion
 static const uint EMERGENT_N = 384u;
 static const float EMERGENT_CELL_M = 0.25;
 
@@ -177,13 +179,16 @@ uint4 hash4(uint a, uint b, uint c, uint d)
 // and bluer than the explicit blades at the 60-90 m handoff (south and stand views:
 // blades (112,103,53) and (101,93,53) vs canopy (101,94,55) and (93,85,57)); the visible
 // mix at grazing views has more seed heads and sunlit tops than the area-weighted mean.
-static const float3 CANOPY_CAL = float3(1.10, 1.095, 0.945);
+// 2026-12-24: with the new tussock colours the field drifted from linear r/g 1.30, b/g 0.45 at 10 to
+// 30 m to 1.08, 0.37 past 100 m; the 17 wide-native-field photos hold r/g 1.23, b/g 0.39 from the
+// feet to the far edge and get slightly brighter, so the canopy and the far tufts follow the blades.
+static const float3 CANOPY_CAL = float3(1.10, 1.02, 1.03);
 
 // Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
 // steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
 // crown reflectance (linear Rec.709, sagebrush canopy spectra shape).
 static const float SHRUB_COVER[5] = { 0.15, 0.03, 0.10, 0.20, 0.03 };
-static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
+static const float3 SHRUB_REFL = float3(0.105, 0.092, 0.058);
 
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
 static const float WMIN_PX = 0.75;
@@ -362,7 +367,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         if (!alive && idx == 0u && (prof == 0u || prof == 3u) && water.x < .5 && length(dc) < 43.)
         {
             uint ps = patch8(absu, 0x5b77u);
-            uint chance = (ps * ps * (prof == 0u ? 14u : 18u)) >> 10u;
+            uint chance = (ps * ps * (prof == 0u ? 72u : 80u)) >> 10u;
             sage = (s.x >> 16u) < chance;
         }
         if (alive || forest || sage)
@@ -424,7 +429,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             uint sp = P.ids[slot];
             Species S = species[sp];
             float hs = (0.75 + 0.5 * hashf(a.z)) * (1.0 - 0.69 * water.y); // plant size
-            if (sage) hs = 1.10 + hashf(a.z) * 1.57;
+            if (sage) hs = .65 + hashf(a.z) * .70;
             else if (forest) hs *= wood * (.42 + .79 * hashf(a.y));
             else
             {
@@ -437,13 +442,15 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             // Under snow whole clumps emerge or not (ADR 0038): a tuft whose leaves reach past
             // SNOW_EMERGE depths stands out with all its parts above the surface; smaller
             // ones are buried whole, so the field is clumps and open snow, not even stubble.
-            alive = alive && !(fr.snow.x > 0.0 && (sage ? .47 : S.shape.x) * hs < SNOW_EMERGE * fr.snow.x);
+            alive = alive && !(fr.snow.x > 0.0 && (sage ? .2 : S.shape.x) * hs < SNOW_EMERGE * fr.snow.x);
             // The tallest emergent tuft per grid cell, for snow-ice's mounds and drift tails
             // (atomic max of a packed key: deterministic whatever the thread order).
             // The grid holds every emergent tuft near the anchor whatever the camera distance, so
             // it depends on the anchor only (snow-ice bakes its drift map once per anchor) and
             // snow-ice fades the drifts with the same distance weight as the drawn tufts.
-            if (rooted && fr.snow.x > 0.0 && S.shape.x * hs >= SNOW_EMERGE * fr.snow.x)
+            // Without snow it holds the tallest tuft per cell for the canopy pass: the thatch,
+            // shade and shadow round its foot.
+            if (rooted && S.shape.x * hs >= SNOW_EMERGE * fr.snow.x)
             {
                 float h_e = S.shape.x * hs * 0.8 - fr.snow.x; // leaves stand about 0.8 of their length
                 float2 g = loc.xy / EMERGENT_CELL_M + float(EMERGENT_N / 2u);
@@ -456,7 +463,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     InterlockedMax(emergent[gc.y * EMERGENT_N + gc.x], key, old);
                 }
             }
-            float reach = sage ? .78 * hs : fallen ? length(span) + .4 : forest ? .74 * hs : (max(S.shape.x, S.shape.y) * hs + S.lean.w);
+            float reach = sage ? .40 * hs : fallen ? length(span) + .4 : forest ? .74 * hs : (max(S.shape.x, S.shape.y) * hs + S.lean.w);
             float3 c = to_ecef(loc + float3(0.0, 0.0, 0.5 * reach) - fr.cam_local.xyz);
             // frustum: sphere of radius `reach` against the clip planes
             float4 cp = mul(fr.view_proj, float4(c, 1.0));
@@ -564,6 +571,72 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
     }
 }
 
+// ------------------------------------------------------------------ grass.place, far tufts
+// Past the explicit blades the canopy pass alone turned the field into smooth colour with no
+// silhouette. One tuft group per level-24 cell (0.6 m) carries it on to FAR_R1: six wisps (leaf
+// fans and stalk bundles) about a pixel wide, alpha-blended over the residual canopy whose mean
+// they share.
+static const float FAR_R0 = 180.0; // wisps start to fade
+static const float FAR_R1 = 285.0;
+static const int FAR_UNITS = 2048; // finest units per far_ground texel (4.7 m)
+static const int FAR_N = 128;
+
+// Coverage of the far tuft of rank `rank` in [0, 1): all of them to 75 m, then 75 / d of them.
+// A sixth of the ranks fade at once; their band starts past the last rank, so 75 m has no seam.
+float far_keep(float d, float rank)
+{
+    float k = min(1.0, 75.0 / d);
+    return saturate((k + k * k / 6.0 - rank) * 6.0);
+}
+
+[shader("compute")]
+[numthreads(16, 16, 1)]
+void place_far_cs(uint3 tid : SV_DispatchThreadID)
+{
+    float cell_m = fr.lod.z * 4.0;
+    int half = int(FAR_R1 / cell_m) + 1;
+    int2 cam = int2(fr.window.x >> 2, fr.window.y >> 2);
+    int2 c = cam - half + int2(tid.xy);
+    float2 dc = float2(c - cam) * cell_m;
+    if (int(tid.x) > 2 * half || int(tid.y) > 2 * half || length(dc) > FAR_R1 || length(dc) < fr.lod.x - 2.0 || fr.snow.x > 0.0)
+        return;
+    uint2 cell = uint2(int2(fr.cell0.yz >> 2u) + c);
+    uint4 h = hash4(cell.x, cell.y, fr.cell0.x, 0x8f1bbcdcu);
+    int2 u = c * 256 + int2(h.xy & 255u);
+    uint2 absu = uint2(int2(fr.cell0.yz) * 64 + u);
+    // community at the nearest ecology texel by integer pick
+    int2 t = clamp((u + int2(h.zw & 8191u) - 4096 - fr.eco.zw) >> fr.eco.y, int2(0), int2(fr.eco.x - 1));
+    uint4 sh = uint4(round(eco_near.Load(int3(t, 0)) * 255.0));
+    uint pick = (h.z >> 16u) & 255u;
+    uint q = pick < sh.x ? 0u : pick < sh.x + sh.y ? 1u : pick < sh.x + sh.y + sh.z ? 2u : pick < sh.x + sh.y + sh.z + sh.w ? 3u : 99u;
+    if (q == 99u && pick < sh.x + sh.y + sh.z + sh.w + uint(round(eco_near.Load(int3(t + int2(0, fr.eco.x), 0)).x * 255.0))) q = 4u;
+    if (q == 99u || (h.w >> 16u) > 200u * patch_density256(patch8(absu, 0x7a11u))) return;
+    // bilinear ground (height above the anchor, exclusion)
+    float2 g = float2(u) / float(FAR_UNITS) + float(FAR_N / 2);
+    if (any(g < 0.0) || any(g > float(FAR_N) - 1.01)) return;
+    int2 gi = int2(floor(g));
+    float2 gf = g - float2(gi);
+    float2 e = lerp(lerp(far_ground.Load(int3(gi, 0)), far_ground.Load(int3(gi + int2(1, 0), 0)), gf.x),
+                    lerp(far_ground.Load(int3(gi + int2(0, 1), 0)), far_ground.Load(int3(gi + int2(1, 1), 0)), gf.x), gf.y);
+    if (e.y > .35) return;
+    float3 pos = fr.anchor_rel.xyz + to_ecef(rel_offset(fr.anchor, u.x, u.y, float2(0.0), e.x));
+    float d = length(to_local(pos).xy);
+    // thin with distance as the rows compress; every survivor fades, none pops
+    float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
+    float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
+    float4 cp = mul(fr.view_proj, float4(pos, 1.0));
+    if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
+    uint slot;
+    InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
+    if (slot >= CAPACITY) return;
+    int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
+    uint pc = uint(clamp(int(patch8(absu, 0x3c5eu)) - 3 * growth / 4, 0, 255));
+    Clump o;
+    o.pos = float4(pos, fade);
+    o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint(1.0 + float(growth) * (.72 / 128.)));
+    clumps[3u * CAPACITY + slot] = o;
+}
+
 [shader("compute")]
 [numthreads(4, 1, 1)]
 void reset_cs(uint3 tid : SV_DispatchThreadID)
@@ -611,6 +684,7 @@ struct BladeOut
     float load : LOAD;
     float4 leaf : LEAF; // t, seed, normalized strip width, forest blade type
     float hab : HAB; // height above the clump's base (m), for burial in snow
+    float4 ext : EXT; // x: signed distance across the strip (m), y: half width (m), z: seed head type or forb kind, w: distance along (m)
 };
 
 // Quadratic Bezier.
@@ -689,7 +763,72 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
     o.refl = lerp(float3(.042,.021,.013),float3(.096,.066,.041),decay);
     o.leaf = float4(cap ? float2(cos(angle),sin(angle))*(1.0-t) : float2(angle,t), seed, cap ? 5.0 : 4.0);
     o.load = .0;
+    o.ext = float4(0.0);
     o.aa = r > .003 ? 2.0 : .0;
+    return o;
+}
+
+// Seed heads (Species.count.w): 1 spike (wheatgrass, wildrye), 2 open panicle (ricegrass,
+// sacaton), 3 awned (needle-and-thread). Envelope width: spikes scale with the stalk.
+static const float HEAD_WIDTH[4] = { 0.0, 0.0075, 0.10, 0.055 };
+// Dead leaves of earlier years after bleaching (standing litter is grey-tan, low chroma).
+static const float3 WEATHERED = float3(0.195, 0.155, 0.112);
+float tussock_cure(float tone) { return .85 * (smoothstep(.15, .85, tone) - .5); }
+float weathered_share(float age) { return .06 + .42 * age * age; } // mean 0.20
+// 0 rosette, 1 leafy herb, 2 low silver mat
+uint forb_kind(uint seed)
+{
+    uint k = hash4(seed, 0x510e527fu, 11u, 130u).x & 255u;
+    return k < 14u ? 0u : k < 140u ? 1u : 2u;
+}
+
+// One wisp of a far tuft: a single tapered quad, four leaf fans and two stalk bundles per tuft.
+BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
+{
+    BladeOut o;
+    Profile P = profiles[(c.info.x >> 8u) & 7u];
+    Species S = species[P.ids[(c.info.y & 3u) == 3u ? 2u : 0u]];
+    uint4 h = hash4(c.info.y, c.info.z, strip, 0x6a09e667u);
+    uint4 k = hash4(h.x, h.y, strip, 0xbb67ae85u);
+    float hs = asfloat(c.info.w);
+    bool stalk = strip >= 4u;
+    float3 up = fr.basis_u.xyz, ea = fr.basis_e.xyz, no = fr.basis_n.xyz;
+    float dist = length(c.pos.xyz);
+    float fp = dist / fr.anchor_rel.w;
+    // leaf fans gather in one or two tussocks; stalks rise out of them
+    float2 spot = (float2(hashf(h.x), hashf(h.y)) - .5) * (stalk ? .16 : .30);
+    float len = stalk ? S.shape.y * hs * (.38 + .80 * hashf(h.z)) : S.shape.x * hs * (.55 + .65 * hashf(h.z));
+    float az = 2.0 * PI * hashf(h.w);
+    float lean = stalk ? .05 + .50 * hashf(k.z) : .42;
+    float speed = length(fr.wind.zw);
+    float3 wdir = (ea * fr.wind.z + no * fr.wind.w) / max(speed, .01);
+    float3 wave = fr.snow.yzw + (c.pos.xyz - fr.anchor_rel.xyz) * float3(.31,.47,.63);
+    float gust = speed / (7. + speed) * (.69 + dot(sin(wave), float3(.15,.12,.09)));
+    float3 axis = normalize(up + lean * (ea * cos(az) + no * sin(az)) + .22 * (ea * fr.wind.x + no * fr.wind.y) + wdir * gust * .4);
+    float t = float(cs.y);
+    float3 pc = c.pos.xyz + ea * spot.x + no * spot.y - up * .05 + axis * (len * t);
+    float real = (stalk ? .030 : .13 * (.6 + .8 * hashf(k.x))) * hs;
+    float w = max(real, 1.15 * fp) * (stalk ? 1.0 : lerp(1.0, .55, t));
+    float wd = w + fp;
+    float sgn = float(cs.x) * 2.0 - 1.0;
+    float3 across = normalize(cross(axis, c.pos.xyz));
+    o.pos = mul(fr.view_proj, float4(pc + across * (.5 * wd * sgn), 1.0));
+    o.rel = pc;
+    o.n = normalize(cross(axis, across));
+    o.t = axis;
+    float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2;
+    float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz, up));
+    float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
+    float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
+    float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25), cured);
+    if (stalk) rho = lerp(S.head.rgb * 1.12, S.green.rgb * 1.35, .79 * delay);
+    o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
+    o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
+    o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
+    o.load = 0.0;
+    o.leaf = float4(0.0);
+    o.ext = float4(0.0);
+    o.hab = len * t;
     return o;
 }
 
@@ -710,6 +849,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     uint nl = (c.info.x >> 8u) & 0xffu;
     uint nc = (c.info.x >> 16u) & 0xffu;
     if (sp == 129u) return fallen_vertex(c,blade,seg,cs);
+    if (sp == 131u) return wisp_vertex(c, blade, cs);
     bool sage = sp == 130u;
     bool forest = sp == 128u || sage;
     Species S = species[forest ? 0u : sp];
@@ -725,6 +865,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.load = 0.0;
     o.hab = 0.0;
     o.leaf = float4(0.0);
+    o.ext = float4(0.0);
     if (blade >= nl + nc)
         return o;
     bool culm = blade >= nl;
@@ -744,9 +885,19 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 outw = ea * cos(ang) + no * sin(ang);
     float3 base = c.pos.xyz + outw * rad - up * 0.02;
     float phi = ang + (r3 - 0.5) * 1.2;
+    // What the whole tussock shares: age (dead material held from past years), tone, the side it
+    // has been pushed to, and how many of its stalks flowered this year.
+    uint4 ch = hash4(c.info.y, c.info.z, 0x9b05688cu, 0x1f83d9abu);
+    float age = hashf(ch.x), tone = hashf(ch.y), flowered = hashf(ch.w);
+    float slump = 2.0 * PI * hashf(ch.z);
+    uint4 h3 = hash4(h.z, h2.w, lane, 0x5be0cd19u);
+    float r9 = hashf(h3.x), r10 = hashf(h3.y), r11 = hashf(h3.z), r12 = hashf(h3.w);
+    uint head_type = 0u;
+    float widen = 1.0;
+    bool kinked = false;
     // prevailing lean: leaves and culms set toward the prevailing wind (the field 'combs' one way)
     float3 wdir0 = ea * fr.wind.x + no * fr.wind.y;
-    float3 dir = normalize(ea * cos(phi) + no * sin(phi) + wdir0 * 0.7);
+    float3 dir = normalize(ea * cos(phi) + no * sin(phi) + wdir0 * 0.45 + (ea * cos(slump) + no * sin(slump)) * (.25 + .5 * age) + ea * 1e-4);
     float len, w, lean0;
     float3 refl;
     float trans;
@@ -755,28 +906,53 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 head = lerp(S.head.rgb, S.green.rgb*1.35, .79*delay);
     if (culm)
     {
-        len = S.shape.y * hs * (0.8 + 0.4 * r4);
-        w = max(S.shape.z * 0.45, 0.0012);
-        lean0 = 0.12 + 0.2 * r5;
-        refl = head * (0.85 + 0.3 * r6);
+        head_type = S.count.w;
+        len = S.shape.y * hs * (0.62 + 0.55 * r4);
+        w = max(S.shape.z * 0.45, 0.0012) * (.8 + .4 * r6);
+        lean0 = 0.04 + 0.62 * r5 * sqrt(r5);
+        // Last year's stalks are grey and mostly snapped. This year's ripen from the top.
+        bool old = r9 < .10 + .22 * age;
+        kinked = r10 < (old ? .55 : .07);
+        refl = old ? float3(.215, .188, .142) : lerp(head, head * float3(1.06, .95, .84), tone * .8);
+        refl *= 0.75 + 0.5 * r6;
         trans = 0.25;
     }
     else
     {
-        len = S.shape.x * hs * (0.5 + 0.7 * r4);
-        w = S.shape.z * (0.75 + 0.5 * r6);
+        len = S.shape.x * hs * (0.38 + 0.84 * r4);
+        w = S.shape.z * (0.6 + 0.7 * r6);
         lean0 = lerp(S.lean.x, S.lean.y, r5);
         float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2; // cured vs green patches
-        bool cured = r7 < saturate(S.cured.w + cure_bias - .55*delay);
-        refl = cured ? S.cured.rgb : S.green.rgb;
-        refl *= 0.8 + 0.4 * r8;
-        trans = cured ? 0.35 : S.green.w;
-        tip_cure = cured ? 0.0 : (0.25 + 0.5 * r8)*(1.-.74*delay); // green leaves with cured tips
+        // Whole tussocks differ: some fully alive, some cured, some mixed (mean shift about 0).
+        bool cured = r7 < saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55*delay);
+        // Dead leaves of earlier years stay in the crown, bleached grey, and lie outward as a
+        // skirt of thatch over the bare ground (reference photos c25124556, c67168535).
+        bool dead = r9 < weathered_share(age);
+        kinked = r10 < (dead ? .30 : .06);
+        if (dead)
+        {
+            refl = lerp(WEATHERED, WEATHERED * float3(1.22, 1.12, .92), r11);
+            lean0 = lerp(.70, 1.45, sqrt(r5));
+            len *= .95;
+            trans = .22;
+        }
+        else
+        {
+            float3 straw = S.cured.rgb * lerp(float3(.88, .79, .72), float3(1.12, 1.14, 1.20), r11 * .75 + .25 * tone);
+            float3 live = S.green.rgb * lerp(float3(.76, .86, .66), float3(1.36, 1.18, .90), r11 * .7 + .3 * hashf(ch.z));
+            refl = cured ? straw : live;
+            trans = cured ? 0.35 : S.green.w; // canopy: the mean in Profile.geom.z
+            tip_cure = cured ? 0.0 : (0.15 + 0.75 * r8)*(1.-.74*delay); // green leaves with cured tips
+        }
+        refl *= 0.72 + 0.56 * r8;
     }
     // Young multi-stem shrubs, basal rosettes and fine sedge clumps.
     // A branch and its leaves use exactly the same bent stem centreline.
     bool shrub = forest && (sage || nl == 42u);
     bool twig = shrub && blade % 14u == 0u;
+    uint forb = forb_kind(c.info.y);
+    float stem_up = 0.0;
+    float3 stem_out = float3(0.0);
     bool broad = forest && (shrub || nl == 14u);
     if (forest)
     {
@@ -790,26 +966,75 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         if (r7 < .046) refl = lerp(refl, float3(.13,.078,.032), .56 + .4*r8);
         trans = .39;
         tip_cure = 0.0;
-        if (shrub)
+        kinked = false;
+        if (sage)
+        {
+            // Small forbs and seedlings of the bunchgrass bench, in centimetres.
+            uint stem_id = blade / 14u;
+            uint4 h0 = hash4(c.info.y, c.info.z, stem_id, 0x3c6ef372u);
+            float az = hashf(h0.x) * 2.0 * PI;
+            float3 axis = ea * cos(az) + no * sin(az);
+            float spread = sqrt(hashf(h0.z));
+            float dried = hashf(ch.w);
+            if (forb == 0u)
+            {
+                // Balsamroot type: a rosette of large soft leaves on long petioles, half dry by
+                // late June. Leaves 12 to 26 cm (USDA Plant Guide BASA3: blades to 30 cm).
+                twig = false;
+                if (blade >= 9u + (ch.x & 7u)) return o;
+                len = (.12 + .14*r4) * hs;
+                w = len * (.24 + .10*r6);
+                lean0 = .25 + .75*r5;
+                dir = normalize(outw + (ea * cos(slump) + no * sin(slump)) * .3);
+                base = c.pos.xyz + outw * (.018 * r2) - up * .01;
+                refl = lerp(float3(.056,.086,.036), float3(.082,.108,.055), r8);
+                if (r7 < .25 + .6*dried) refl = lerp(refl, float3(.175,.115,.058), .55 + .45*r9);
+            }
+            else
+            {
+                // Branched stems: 1 a leafy herb (penstemon, phlox, buckwheat stature),
+                // 2 a low silver mat of fringed sage or a sagebrush seedling.
+                bool mat = forb == 2u;
+                float tall = (mat ? .05 + .09*hashf(h0.y) : .13 + .20*hashf(h0.y)) * hs;
+                stem_up = tall;
+                stem_out = (mat ? .13 : .11) * spread * hs * axis;
+                float joint = mat ? .10 + .068*float(blade % 14u) : .16 + .064*float(blade % 14u);
+                if (twig)
+                {
+                    len = length(up * stem_up + stem_out);
+                    dir = axis;
+                    w = (mat ? .0024 : .0021) * hs;
+                    refl = (mat ? float3(.145,.115,.080) : lerp(float3(.115,.120,.052), float3(.165,.105,.060), dried)) * (.8 + .4*r8);
+                    trans = 0.0;
+                }
+                else
+                {
+                    base = c.pos.xyz - up*.012 + up * (stem_up * joint) + stem_out * (joint * joint);
+                    len = (mat ? .010 + .014*r4 : (.020 + .026*r4) * (1.25 - .7*joint)) * hs;
+                    w = len * (mat ? .26 : .20 + .12*tone);
+                    lean0 = mat ? .25 + .8*r5 : .55 + .75*r5;
+                    // leaves of a stem alternate around it
+                    float turn = az + 2.4 * float(blade % 14u) + .7*(r3 - .5);
+                    dir = ea * cos(turn) + no * sin(turn);
+                    refl = mat ? lerp(float3(.125,.132,.092), float3(.170,.172,.128), r8)
+                               : lerp(float3(.066,.092,.032), float3(.106,.128,.052), tone) * (.70 + .5*r8);
+                    if (r7 < .5*dried*(1.2 - joint)) refl = lerp(refl, float3(.255,.175,.085), .7);
+                }
+            }
+        }
+        else if (shrub)
         {
             uint4 h0 = hash4(c.info.y, c.info.z, blade / 14u, 0x3c6ef372u);
             float az = hashf(h0.x) * 2.0 * PI;
             float3 axis = ea * cos(az) + no * sin(az);
             float3 stem = (up * (.18 + .24*hashf(h0.y)) + axis * (.09 + .20*hashf(h0.z))) * hs;
             float joint = .29 + .052 * float(blade % 14u);
-            if (sage)
-            {
-                // A common woody base fans out into upright silver sprays.
-                float radius = sqrt(hashf(h0.z));
-                stem = (up * (.34 - .19*radius*radius + .14*hashf(h0.y)) + axis * (.38*radius)) * hs;
-                joint = .09 + .070 * float(blade % 14u);
-            }
             if (twig)
             {
                 len = length(stem);
                 dir = axis;
                 lean0 = acos(saturate(dot(up,stem)/len));
-                w = (sage ? .012 : .009) * hs;
+                w = .009 * hs;
                 refl = (.45 + .49*r8) * float3(.115,.073,.035);
                 trans = 0.0;
             }
@@ -819,14 +1044,6 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
                 lean0 = .78 + .72 * r5;
                 len *= .37;
                 w *= .74;
-                if (sage)
-                {
-                    refl = SHRUB_REFL * (1.12 + 1.57*r8) * lerp(float3(.86,.98,1.14),float3(1.23,1.14,.90),age);
-                    len = (.10 + .13*r4) * hs;
-                    w = (.025 + .029*r6) * hs;
-                    lean0 = .07 + .68*r5;
-                    dir = normalize(outw + .54*axis);
-                }
             }
         }
     }
@@ -843,8 +1060,9 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (culm)
     {
         float j = float(blade - nl);
-        w *= float(S.count.y) / max(fcn, 1e-3);
-        partial = saturate(fcn - j);
+        widen = float(S.count.y) / max(fcn, 1e-3);
+        w *= widen;
+        partial = saturate(fcn - j) * smoothstep(.0, .12, .30 + 1.1 * flowered - r12);
     }
     else
     {
@@ -881,11 +1099,19 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // control points: base, mid, tip (droop: tip leans 1 + droop times the base lean)
     float sl0 = sin(lean0), cl0 = cos(lean0);
     float lean1 = lean0 * (1.0 + S.lean.z) + 0.1;
-    if (forest) lean1 = twig ? lean0 : lean0 + .55 + .56*r8;
+    if (forest) lean1 = twig ? lean0 : lean0 + (sage ? .25 + .7*r8 : .55 + .56*r8);
     float sl1 = sin(min(lean1, 2.2)), cl1 = cos(min(lean1, 2.2));
     float3 p0 = base;
     float3 p1 = p0 + (up * cl0 + dir * sl0) * len * 0.5;
     float3 p2 = p1 + (up * cl1 + dir * sl1) * len * 0.5;
+    if (!forest) p2 += cross(up, dir) * (len * .30 * (r11 - .5) * (.4 + r12)); // no blade lies in one plane
+    if (sage && twig)
+    {
+        // The curved stem its leaves are attached to: up * H t + out * t^2.
+        p0 = c.pos.xyz - up*.012;
+        p1 = p0 + up * (.5 * stem_up);
+        p2 = p0 + up * stem_up + stem_out;
+    }
     // Solve the unbent quadratic height for its first snow crossing. Start
     // the strip there even at one segment, so clipping cannot move its foot.
     float2 relief = 0.;
@@ -904,11 +1130,36 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
 
     float t = float(seg + cs.y) / float(segs);
+    float head0 = head_type == 0u ? 1.0 : head_type == 2u ? .64 : head_type == 3u ? .72 : .84;
+    if (head_type != 0u && segs > 1u)
+    {
+        // Spend the last segments on the seed head.
+        uint knot = seg + cs.y;
+        uint top = segs > 4u ? 2u : segs > 2u ? 1u : 1u;
+        uint below = segs - top;
+        t = knot <= below ? head0 * float(knot) / float(below) : lerp(head0, 1.0, float(knot - below) / float(top));
+    }
     t = lerp(buried, 1., t);
     float span = t - buried;
     float3 drift = wdir * bend * len;
     float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
+    if (kinked)
+    {
+        // Snapped or folded over: beyond the break the blade hangs or lies out along the ground.
+        float tk = .28 + .42 * r12;
+        if (t > tk)
+        {
+            float3 pk = bez(p0, p1, p2, tk) + drift * (tk * (.3 + .2*tk));
+            float fold = 1.35 + .75 * r11; // from vertical
+            float turn = 1.6 * (r9 - .5);
+            float3 out2 = dir * cos(turn) + cross(up, dir) * sin(turn);
+            float3 dk = up * cos(fold) + out2 * sin(fold);
+            pc = pk + dk * ((t - tk) * len * .9);
+            pc += up * max(0., .006 + .01 * r8 - dot(pc - base, up));
+            tg = normalize(lerp(tg, dk, saturate((t - tk) * 12.)));
+        }
+    }
     if (shrub)
     {
         // Attached leaves and twigs share one shear, independent of blade
@@ -974,16 +1225,19 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (culm)
     {
         // seed head: the top 18% is a spike or panicle, wider
-        width = t > 0.82 ? w * 3.2 * (1.0 - smoothstep(0.92, 1.0, t) * 0.7) : w;
+        // seed head: the strip widens to its envelope, the fragment shader cuts the head out
+        width = t >= head0 - 1e-4 ? max(w, HEAD_WIDTH[min(head_type, 3u)] * (head_type == 1u ? w * 280. : hs * sqrt(widen))) : w;
     }
     else
     {
         // taper 1 - t^3, kept wider than zero at the tip so 1-segment strips are trapezoids
         width = w * max(1.0 - t * t * t, 0.08);
     }
-    if (broad) width = w * (twig ? 1.0 - .77*t : .08 + 1.16*sin(PI*t)*(.48+.96*t));
+    if (sage) width = twig ? w : w * smoothstep(0.,.02,t+.01);
+    else if (broad) width = w * (twig ? 1.0 - .77*t : .08 + 1.16*sin(PI*t)*(.48+.96*t));
     if (forest) o.leaf = float4(t, r4, width / max(.00001,w), twig ? 3.0 : sage ? 2.5 : broad ? 2.0 : 1.0);
     else o.leaf = float4(t, r4, culm ? 1.0 : 0.0, 0.0);
+    o.ext = float4(0.0, .5 * w, sage ? (twig ? 3.0 : float(forb)) : float(head_type), t * len);
     float cap = 0.0;
     if (held > 0.0)
     {
@@ -1012,7 +1266,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         }
     }
     float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
-    o.aa = legacy ? 2.0 : width / wg;
+    o.aa = legacy ? 2.0 : (culm || sage) ? 1.0 : width / wg;
     if (sage)
     {
         float d = length(to_local(c.pos.xyz).xy);
@@ -1024,18 +1278,23 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float wd = legacy ? wg : wg + fp;
     float3 p = pc + rasterSide * (0.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
+    o.ext.x = 0.5 * wd * sgn;
     o.n = normalize(cross(tg, side));
     o.rel = p;
     o.hab = dot(p - c.pos.xyz, up) + sink - relief.x - dz;
-    float height = forest ? (shrub ? .56 : .24) : S.shape.x;
+    float height = sage ? (forb == 1u ? .22 : .08) : forest ? (shrub ? .56 : .24) : S.shape.x;
     float hfrac = saturate(o.hab / max(height * hs, 0.05));
     // Keep pigmentation independent of canopy occlusion. The fragment
     // shader already applies separate sun and sky visibility by height.
     if (forest) refl *= .86 + .24*t;
     if (!culm && tip_cure > 0.0)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
-    if (culm && t > 0.82)
-        refl = head * lerp(float3(1.34,1.32,1.48),float3(1.1),delay);
+    if (culm)
+        refl = lerp(refl * lerp(float3(.80,.62,.48), float3(.72,.88,.62), tone * r9), refl, smoothstep(.0, .55, t)); // sheathed, redder or greener foot
+    else if (!forest)
+        refl *= lerp(float3(.86,.74,.62), float3(1.), smoothstep(.0, .22, t));
+    if (culm && t >= head0 - 1e-4)
+        refl *= lerp(float3(1.22,1.18,1.20),float3(1.1),delay);
     if (!forest && fr.snow.x > .0)
     {
         // Winter straw varies between weathered grey and intact seed heads.
@@ -1135,15 +1394,15 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
-float tuft_vis_sun(float hf) { return lerp(0.23, 1.0, smoothstep(0.0, 0.72, hf)); }
-float tuft_vis_sky(float hf) { return lerp(0.32, 1.0, smoothstep(0.0, 0.78, hf)); }
+float tuft_vis_sun(float hf) { return lerp(0.38, 1.0, smoothstep(0.0, 0.62, hf)); } // light's contact rays add the resolved part
+float tuft_vis_sky(float hf) { return lerp(0.44, 1.0, smoothstep(0.0, 0.78, hf)); }
 
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
 // coverage of the pixel, g = blade coverage times the direct sun's share of the blade shade
-// (light.sun_vis scales that share), b = the same share for the canopy's own shade (weighted
-// by the pixel share blades leave, 1 - r), a = canopy coverage of the ground under the blades (the
-// canopy writes it; ground detail is held back by it). rgb of app.surface_ldr is the shade.
+// (light.sun_vis scales that share), a = canopy coverage of the ground under the blades (the
+// canopy writes it; ground detail is held back by it), b = the direct sun's share of the canopy
+// and ground shade under the blades (divide by 1 - r). rgb of app.surface_ldr is the shade.
 struct GrassTargets
 {
     float4 ldr : SV_Target0;
@@ -1162,6 +1421,56 @@ float weather(float2 q)
     float d = hashf(hash4(c.x,c.y+1u,7u,131u).x);
     float e = hashf(hash4(c.x+1u,c.y+1u,7u,131u).x);
     return (lerp(lerp(a,b,f.x),lerp(d,e,f.x),f.y)-.5)*(1.0-smoothstep(.27,.68,width));
+}
+
+// Exact box-filtered coverage of the strip |x| < half by a pixel f wide.
+float strip_cover(float x, float hw, float f)
+{
+    return saturate((min(x + .5*f, hw) - max(x - .5*f, -hw)) / max(f, 1e-7));
+}
+
+// Stalk and seed head cut from a widened strip, in metres. Detail under about two pixels fades
+// to the head's mean cover, so heads keep their weight with distance and do not flicker.
+float stalk_cover(BladeOut i, float f)
+{
+    float x = i.ext.x, hw = i.ext.y;
+    float stem = strip_cover(x, hw * (1.15 - .4*i.leaf.x), f);
+    uint type = uint(i.ext.z + .5);
+    float head0 = type == 2u ? .64 : type == 3u ? .72 : .84;
+    float t = (i.leaf.x - head0) / (1.0 - head0);
+    if (t < 0.0) return stem;
+    float s = i.ext.w, ax = abs(x);
+    float f2 = max(f, length(float2(ddx(s), ddy(s))));
+    bool right = x > 0.0;
+    if (type == 1u)
+    {
+        // Two ranks of overlapping spikelets, alternate, each about 11 mm.
+        float pitch = .011;
+        float k = frac(s / pitch + (right ? .5 : .0));
+        float body = hw * 2.9 * (smoothstep(.0,.22,k) * (1.0 - .72*k) + .12) * (1.0 - .55*t*t);
+        float mean = hw * 1.75 * (1.0 - .55*t*t);
+        float keep = 1.0 - smoothstep(.25, .6, f2 / pitch);
+        return max(stem, strip_cover(x, lerp(mean, body, keep), f));
+    }
+    // Branches leave the axis at a pitch, alternating sides.
+    float pitch = type == 2u ? .021 : .017;
+    float rise = type == 2u ? 1.25 : 4.2;
+    float q = (s - ax * rise) / pitch + (right ? .5 : .0);
+    float id = floor(q), k = q - id;
+    uint4 hb = hash4(uint(int(id) + 4096), right ? 7u : 3u, asuint(i.leaf.y), 0x3c5eu);
+    float reach = (type == 2u ? .046 : .026) * (.35 + .65*hashf(hb.x)) * (1.0 - .78*t) * smoothstep(.0,.06,t);
+    float on = 1.0 - smoothstep(reach - f, reach + 1e-4, ax);
+    float slope = rcp(sqrt(1.0 + rise*rise));
+    float d = abs(k - .5) * pitch * slope;
+    float hair = strip_cover(d, .00022, f2) * on;
+    float cover = hair;
+    if (type == 2u)
+    {
+        float2 e = float2(d, (ax - reach * (.55 + .45*hashf(hb.y))) / slope * .5);
+        cover = max(cover, saturate((.0017 - length(e)) / f2 + .5) * min(1.0, .0034 / f2) * on);
+    }
+    float mean = (type == 2u ? .16 : .06) * on;
+    return max(stem, lerp(cover, mean, smoothstep(.12, .45, f2 / pitch)));
 }
 
 [shader("fragment")]
@@ -1225,6 +1534,7 @@ GrassTargets blade_fs(BladeOut i)
         float fade = 1.0 - smoothstep(.13,.65,fwidth(rib));
         float fold = sin(2.0 * PI * rib);
         float across = 1.0 - smoothstep(.17,.84,fwidth(z));
+        bool forb = i.leaf.w > 2.25;
         float ridge = across * (1.0 - smoothstep(.015,.081+fwidth(z),abs(z)));
         float vein = fade * pow(saturate(.5 + .5*fold), 8.0) * (1.0-abs(z));
         float2 uv = float2(z*5.0,t*19.0)+seed*64.0;
@@ -1232,20 +1542,10 @@ GrassTargets blade_fs(BladeOut i)
         float grain = weather(uv*4.8);
         float tint = .84 + .14*sin(3.0*t + seed*6.28 + .5*z) + .26*fleck + .16*grain;
         refl = lerp(refl,float3(.14,.085,.036), smoothstep(.35,.55,fleck+.27*grain)*seed);
-        if (i.leaf.w > 1.5)
+        if (i.leaf.w > 1.5 && !forb)
         {
             float edge = .97 + fade*.033*fold + .13*fleck;
             float shape = (.018 + sin(PI*t) * (.48+.96*t)) * edge / max(.05,i.leaf.z);
-            if (i.leaf.w > 2.25)
-            {
-                // Uneven clusters along a narrow twig. Use the filtered
-                // leaf fields so fine gaps close as the spray recedes.
-                float tuft = 1.42*fleck + .91*grain;
-                shape *= clamp(.80 + tuft + .32*z, .10, 1.42);
-                tint *= 1.0 + .53*tuft;
-                vein = 0.;
-                ridge *= .38;
-            }
             margin = saturate((shape - abs(z))/max(.001,fwidth(z)) + .5);
             z /= max(.15, shape);
         }
@@ -1253,6 +1553,26 @@ GrassTargets blade_fs(BladeOut i)
         float3 side = normalize(cross(n,i.t));
         float slope = .24*grain + .30*fleck + .32*clamp(z*6.0,-1.0,1.0) + .16*sin(t*9.0+seed*8.0) + .10*fade*fold;
         n = normalize(n + side * (across*slope));
+        if (forb)
+        {
+            // Smooth outline from its own width in metres; a keel along the midrib, a slightly
+            // wavy blade and paired veins only where a pixel resolves them.
+            float x = i.ext.x / max(i.ext.y, 1e-5);
+            float px = fwidth(x);
+            bool rosette = i.ext.z < .5;
+            float outline = rosette
+                ? max(.055, smoothstep(.24,.40,t) * pow(saturate((1.0-t)/.62), .52) * (1.0 + .05*sin(t*31.+seed*30.) + .03*sin(t*83.)))
+                : pow(saturate(sin(PI*pow(t,.82))), .75);
+            margin = strip_cover(x, outline, px);
+            float fineness = 1.0 - smoothstep(.2, .8, px);
+            float rel = x / max(outline, .05);
+            float mid = fineness * (1.0 - smoothstep(.05, .11 + px, abs(x)));
+            float veins = rosette ? fineness * (sin(2.0*PI*(9.0*t - 2.2*abs(x))) * .5) * (1.0 - mid) : 0.0;
+            n = normalize(normalize(i.n) + side * (fineness * (.34*clamp(rel*3.0,-1.,1.) + .16*sin(9.0*t+seed*17.0))) + normalize(i.t) * (.10*veins + .12*sin(5.0*t + 3.0*rel + seed*9.0)));
+            refl = lerp(refl, float3(.27,.19,.095), .75 * smoothstep(.55, 1.0, max(t, abs(rel)*.92) + .35*seed - .25) * seed);
+            tint = 1.0 + .10*sin(3.0*t + seed*6.28) + .05*veins;
+            ridge = mid; vein = 0.0; z = rel;
+        }
         if (dot(n,v)<.0) n = -n;
         refl *= tint * (1.0 + .42*ridge + .28*vein - .18*across*saturate(z*z));
         float nl = dot(n,fr.sun.xyz);
@@ -1286,7 +1606,7 @@ GrassTargets blade_fs(BladeOut i)
             // longitudinal ribs and irregular nodes fade with resolution.
             float phase = i.leaf.x * (4.0 + i.leaf.y * 2.0) + i.leaf.y;
             float node = (1.-smoothstep(.015,.048,abs(frac(phase)-.5)))
-                       * (1.-smoothstep(.01,.05,fwidth(phase))) * i.leaf.z;
+                       * (1.-smoothstep(.01,.05,fwidth(phase))) * i.leaf.z * step(i.leaf.x, .6);
             float fibre = weather(float2(z * 3.5, i.leaf.x * 18.) + i.leaf.y * 47.);
             float pale = weather(float2(z * .8, i.leaf.x * 12.) - i.leaf.y * 83.);
             base *= 1. + .45 * fibre + .36 * pale - .28 * node;
@@ -1335,8 +1655,13 @@ GrassTargets blade_fs(BladeOut i)
     float z = i.misc.z;
     float dpx = (1.0 - abs(z)) / max(fwidth(z), 1e-5);
     float alpha = i.aa > 1.5 ? 1.0 : saturate(dpx + 0.5) * saturate(i.aa);
+    float across_px = max(fwidth(i.ext.x), 1e-6);
+    if (i.aa <= 1.5 && i.leaf.w == 0. && i.leaf.z > .5)
+        alpha = saturate(i.aa) * stalk_cover(i, across_px);
+    else if (i.leaf.w > 2.25 && i.leaf.w < 3.5)
+        alpha = saturate(i.aa) * (i.leaf.w > 2.75 ? strip_cover(i.ext.x, i.ext.y * (1. - .55*i.leaf.x), across_px) : 1.0);
     alpha *= margin;
-    if (alpha < 1.0 / 255.0)
+    if (alpha < (i.leaf.w == 0. && i.leaf.z > .5 ? .08 : 1.0 / 255.0))
         discard;
     GrassTargets o;
     o.ldr = float4(lit, alpha);
@@ -1373,6 +1698,44 @@ float vnoise(float2 x, uint2 origin)
     float c = hashf(hash4(uint(ii.x), uint(ii.y + 1), 17u, 1u).x);
     float d = hashf(hash4(uint(ii.x + 1), uint(ii.y + 1), 17u, 1u).x);
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y) * 2.0 - 1.0;
+}
+
+#include "../../ground-litter/shaders/steppe_floor.slang"
+
+// Tufts standing round a ground point (anchor-local metres): x sun reaching it through their
+// crowns, y open sky, z dead leaves and litter held round their feet.
+float3 tuft_foot(float2 at, float3 sun_l)
+{
+    float2 g = at / EMERGENT_CELL_M + float(EMERGENT_N / 2u);
+    if (any(g < 3.0) || any(g > float(EMERGENT_N) - 3.0)) return float3(.80, .86, .32);
+    int2 c0 = int2(floor(g));
+    float2 low = sun_l.xy / max(sun_l.z, .35); // long shadows end inside the searched cells
+    float depth = 0.0, sky = 1.0, thatch = 0.0;
+    [unroll] for (int k = 0; k < 25; ++k)
+    {
+        int2 c = c0 + int2(k % 5 - 2, k / 5 - 2);
+        uint key = tufts_ro[uint(c.y) * EMERGENT_N + uint(c.x)];
+        if (key != 0u)
+        {
+            float h = float(key >> 22u) * .002;
+            float r = max(float((key >> 16u) & 63u) * .01, .02);
+            float2 root = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - float(EMERGENT_N / 2u)) * EMERGENT_CELL_M;
+            float2 d = root - at;
+            float l = length(d);
+            thatch = max(thatch, 1.0 - smoothstep(.2, 1.35, l / r));
+            sky *= 1.0 - .45 * exp(-l * l / (.30 * r * r)) * saturate(h * 8.0);
+            // The crown is a loose fan of blades, not a solid: a soft density about its middle,
+            // seen along the sun ray at closest approach, broken into streaks by azimuth.
+            float2 to_axis = d - low * clamp(dot(d, low) / max(dot(low, low), 1e-4), .12 * h, .8 * h);
+            float q = dot(to_axis, to_axis) / (.40 * r * r);
+            float az = atan2(d.y, d.x) * (32.0 / (2.0 * PI)) + float(key & 63u); // 32 streaks close the circle
+            float ia = floor(az), fa = az - ia;
+            uint i0 = uint(int(ia) + 64) & 31u, i1 = (i0 + 1u) & 31u;
+            float streak = lerp(hashf(hash4(i0, key, 1u, 2u).x), hashf(hash4(i1, key, 1u, 2u).x), fa * fa * (3.0 - 2.0 * fa));
+            depth += exp(-q) * (.35 + 1.1 * streak) * saturate(h * 6.0);
+        }
+    }
+    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
 float4 canopy_main(FsIn i, out float share)
@@ -1535,11 +1898,12 @@ float4 canopy_main(FsIn i, out float share)
         tuft += vnoise(x,origin >> shift) * (1.0 - smoothstep(.25,.50,footprint/span));
     }
     float delay = green_delay(fr.debug.w + loc.z);
-    float shade_sun = exp(-0.35 * patch) * clamp(1.0 + .54 * tuft, .22, 1.78);
+    float shade_sun = exp(-0.35 * patch) * clamp(1.0 + lerp(.22, .54, smoothstep(FAR_R0, FAR_R1, d)) * tuft, .22, 1.78);
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
+    float tau = 0.0; // optical depth of the grass along the view ray
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
-    float3 canopy_sun = float3(0.0, 0.0, 0.0); // the direct sun's part of canopy_lit
+    float3 canopy_sun = float3(0.0, 0.0, 0.0); // the direct part of canopy_lit
     for (uint q = 0u; q < NUM_PROFILES; q++)
     {
         float wq = (q == 4u ? montane : sh[min(q,3u)]) / grass_share;
@@ -1555,7 +1919,6 @@ float4 canopy_main(FsIn i, out float share)
             float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
             float cq = 1.0 - exp(-lam * A);
             float3 m = float3(0.0, 0.0, 0.0);
-            float3 md = float3(0.0, 0.0, 0.0);
             // Include the greener culms in the residual mean. Retain a
             // pigment floor in wet profiles that were already green.
             float3 rho = max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.);
@@ -1566,6 +1929,7 @@ float4 canopy_main(FsIn i, out float share)
             // out continuously. v1-v9 flipped flat leaves to face the eye at equal weight: with
             // 8 azimuths the front/back switch drew straight seams on the ground (100 m view).
             float wsum = 0.0;
+            float3 ms = float3(0.0);
             for (uint k = 0u; k < 16u; k++)
             {
                 float phi = (float(k) + 0.5) * (2.0 * PI / 16.0);
@@ -1576,14 +1940,15 @@ float4 canopy_main(FsIn i, out float share)
                 bool round = (k & 1u) == 1u && P.t24.y != 0u;
                 float tv = dot(tg, v);
                 float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
-                float3 dk;
-                m += wk * leaf_shade2(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round, dk);
-                md += wk * dk;
+                float3 mdp;
+                m += wk * leaf_shade2(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round, mdp);
+                ms += wk * mdp;
                 wsum += wk;
             }
             canopy_lit += wq * cq * m / max(wsum, 1e-4);
-            canopy_sun += wq * cq * md / max(wsum, 1e-4);
+            canopy_sun += wq * cq * ms / max(wsum, 1e-4);
             cover += wq * cq;
+            tau += wq * lam * A;
             ground += wq * P.ground.rgb;
         }
     }
@@ -1592,41 +1957,31 @@ float4 canopy_main(FsIn i, out float share)
     // Octaves under 2 px fade to their mean (ADR 0010), so the far ground keeps the near
     // ground's mean: crust and litter enter as (fraction - mean) times the fade, plus the mean.
     float nv = 0.0;
-    float crust = 0.0;
-    float litter = 0.0;
-    float2 grad = float2(0.0, 0.0);
     float amp = 0.5;
-
-    for (uint o = 0u; o < 11u; o++)
+    for (uint o = 0u; o < 6u; o++) // 19 m down to 0.6 m; finer relief is steppe_floor's
     {
         uint shift = 13u - o;
-        uint2 cell = origin >> shift;
         float span = float(1u << shift);
-        float wl = span / length(fr.l2f.xy);
-        float keep = saturate((wl / foot - 2.0) / 2.0);
+        float keep = saturate((span / length(fr.l2f.xy) / foot - 2.0) / 2.0);
         float2 x = (gp + float2(origin & ((1u << shift) - 1u))) / span + float2(float(o) * 17.3, float(o) * 9.1);
-        float nz = vnoise(x,cell);
-        nv += amp * keep * nz;
-        if (o >= 2u && o <= 5u) // biological crust patches, 0.3 to 3 m
-            crust += 0.25 * (keep * (smoothstep(0.15, 0.55, nz) - 0.26) + 0.26);
-        if (o >= 6u && o <= 9u) // straw litter, 3 to 30 cm
-            litter += 0.25 * (keep * (smoothstep(-0.1, 0.4, nz) - 0.38) + 0.38);
-        if (o >= 5u && keep > 0.0)
-        {
-            // micro-relief: a height field of amplitude 0.12 x wavelength per octave
-            float e = 0.05;
-            float gx = (vnoise(x + float2(e, 0.0),cell) - nz) / e;
-            float gy = (vnoise(x + float2(0.0, e),cell) - nz) / e;
-            grad += keep * 0.12 * float2(gx, gy);
-        }
-
+        nv += amp * keep * vnoise(x, origin >> shift);
         amp *= 0.8;
     }
-    float3 straw = float3(0.30, 0.235, 0.09); // litter: cured grass, a little darker
-    float3 gcol = lerp(ground, straw, saturate(litter) * 0.5) * (1.0 + 0.22 * nv) * (1.0 - 0.5 * saturate(crust));
-    gn = normalize(gn - (fr.basis_e.xyz * grad.x + fr.basis_n.xyz * grad.y));
-    // ground under residual clumps sits in their shade near the bases: Boolean sun gap
-    float3 ground_lit = gcol * (fr.sun_w.rgb * max(dot(gn, L), 0.0) + fr.sky_w.rgb * (0.6 + 0.4 * dot(gn, up)));
+    const float3 foot_mean = float3(.80, .86, .32);
+    float3 foot_light = foot_mean;
+    float3 sun_l = to_local(L);
+    if (d < 40.0 && fr.snow.x <= 0.0)
+        foot_light = lerp(tuft_foot(loc.xy, sun_l), foot_mean, smoothstep(9.0, 26.0, d));
+    float per_m = length(fr.l2f.xy);
+    float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
+    // Average across and along the footprint: thin things vanish at grazing views first.
+    SteppeFloor fl0 = steppe_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05), ground, foot_light.z, low2);
+    float3 gcol = fl0.rho * (1.0 + 0.16 * nv);
+    // slope is per finest-unit axis; the lattice axes are not east and north
+    float2 sl = float2(dot(float2(fr.l2f.x, fr.l2f.z), fl0.slope), dot(float2(fr.l2f.y, fr.l2f.w), fl0.slope)) / per_m;
+    gn = normalize(gn - (ea * sl.x + no * sl.y));
+    float3 ground_sun = gcol * fr.sun_w.rgb * (max(dot(gn, L), 0.0) * foot_light.x * fl0.open);
+    float3 ground_lit = ground_sun + gcol * (fr.sky_w.rgb * ((0.6 + 0.4 * dot(gn, up)) * foot_light.y * lerp(1.0, fl0.open, .55)));
     // Shrubs (v13, sagebrush and other steppe shrubs; the shrubs layer will draw them as
     // geometry): a second Boolean layer with its own cover per profile, beyond the blade
     // range only (residual weight 1 - b), competing with the grass for the view ray by
@@ -1645,7 +2000,7 @@ float4 canopy_main(FsIn i, out float share)
         float lam_s = -log(1.0 - cs) / (PI * rs * rs);
         float mu_s = max(dot(gn, L), 0.05);
         float As = lam_s * (PI * rs * rs + 2.0 * rs * hs * tan_v);
-        float Ag = -log(max(1.0 - cover, 1e-4));
+        float Ag = tau; // not -log(1 - cover): its clamp gave shrubs half of every grazing ray
         float hit = 1.0 - exp(-(As + Ag));
         float fs = As / max(As + Ag, 1e-6) * hit;  // view hits a shrub
         float fg = Ag / max(As + Ag, 1e-6) * hit;  // view hits grass
@@ -1664,16 +2019,10 @@ float4 canopy_main(FsIn i, out float share)
         // density before projection. Only uncovered soil mixes by land share.
         opacity = hit + f0 * grass_share;
         c = ((f0 * grass_share * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col) / max(opacity,1e-5);
-        // The sun's share of that shade, as the blades export theirs: upright leaves under a
-        // high sun take a larger part of their light from the sky than level ground does, so a
-        // shadow scaled by the ground's split went black where the blades hand over (light-01).
         // Shrub shadows (S) hide the sun only.
-        float3 yw = float3(0.2126, 0.7152, 0.0722);
-        float sun = dot((f0 * grass_share * gcol * fr.sun_w.rgb * max(dot(gn, L), 0.0) + fg * canopy_sun / max(cover, 1e-4)) * (1.0 - S)
-                        + fs * SHRUB_REFL * fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0), yw);
-        float sky = dot(f0 * grass_share * gcol * fr.sky_w.rgb * (0.6 + 0.4 * dot(gn, up)) + fg * (canopy_lit - canopy_sun) / max(cover, 1e-4)
-                        + fs * SHRUB_REFL * fr.sky_w.rgb * 0.55, yw);
-        share = saturate(sun / max(sun + sky, 1e-6));
+        float3 direct = (f0 * grass_share * ground_sun + fg * canopy_sun / max(cover, 1e-4)) * (1.0 - S)
+                      + fs * SHRUB_REFL * fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0);
+        share = saturate(dot(direct, float3(0.2126, 0.7152, 0.0722)) / max(dot(c, float3(0.2126, 0.7152, 0.0722)) * opacity, 1e-6));
     }
     // debug views (STW_GRASS_DEBUG=N): 1 profiles, 2 grass share, 3 cover, 4 normal (ENU),
     // 5 interspace ground only, 6 canopy only
