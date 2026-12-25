@@ -47,7 +47,7 @@ use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
 use stw_lighting_gi::sun::{CloudMapping, SunDebugTerm, SunDesc, SunFrame, key_body};
 use stw_lighting_gi::{self as lighting_gi, LightingDesc, LightingMode};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
-use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
+use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, spikes, vis};
 use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::gpu_select::{GpuFrame, SelCounters};
 use stw_terrain::{AlbedoStore, SelectParams, Terrain};
@@ -1608,6 +1608,8 @@ impl Engine {
     /// `dt_s` is the simulated time since the previous frame (exposure adaptation).
     pub fn render(&mut self, gpu: &GpuContext, cs: &CameraState, dt_s: f64, hud: &TextGrid, target: (wgpu::TextureView, u32, u32)) -> Result<FrameInfo, String> {
         let t0 = Instant::now();
+        spikes::frame(self.frame);
+        let _frame = spikes::section("engine.render");
         let mut cam = to_core(cs, self.width, self.height);
         // TAA (ADR 0024): every layer draws with the camera turned by a sub-pixel Halton
         // offset; `app.taa` resolves it back to the unjittered frame.
@@ -1645,7 +1647,7 @@ impl Engine {
         info.height_m = h;
         info.ground_m = h - cs.d_raw_m;
         let tq = Instant::now();
-        let hist = self.optics.poll_histogram(gpu)
+        let hist = spikes::time("optics.poll_histogram", || self.optics.poll_histogram(gpu))
             .filter(|(frame, _)| self.meter_after.is_none_or(|first| *frame >= first))
             .map(|(_, v)| v);
         // The atmosphere and pre-exposed HDR buffers need several frames to
@@ -1665,7 +1667,7 @@ impl Engine {
         // (CPU twin of `sun_radiance`) and `atmosphere.sky_sh9` (read back, evaluated as
         // `sky_irradiance(up)`). Haze is off in terrain: `atmosphere.composite` applies
         // the aerial perspective to every geometry pixel.
-        if let Some(sh) = self.sh9.poll(gpu) {
+        if let Some(sh) = spikes::time("sh9.poll", || self.sh9.poll(gpu)) {
             self.sky_sh = Some(sh);
         }
         // Atmosphere on the nadir sphere (atmosphere-0006 integration note): the LUT pass
@@ -1679,7 +1681,7 @@ impl Engine {
             info.lut_recomputes = l.recomputes;
         }
         info.cpu_parts[0] = tq.elapsed().as_secs_f64() * 1e3;
-        let (e_ref, fade) = self.ground_irradiance(up, sun, light_toa);
+        let (e_ref, fade) = spikes::time("ground_irradiance", || self.ground_irradiance(up, sun, light_toa));
         let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
@@ -1808,7 +1810,7 @@ impl Engine {
         };
         let wind_east = DVec3::Z.cross(wind_up).try_normalize().unwrap_or(DVec3::Y);
         let shelter = if cs.d_raw_m < 250. && (self.grass.is_some() || self.shrubs.is_some() || self.snowfall.is_some()) {
-            self.wind_heights.field(up, wind, |a, b| self.terrain.height_at(a, b, 21).0)
+            spikes::time("wind.shelter", || self.wind_heights.field(up, wind, |a, b| self.terrain.height_at(a, b, 21).0))
         } else {
             stw_wind::OPEN
         };
@@ -1821,14 +1823,15 @@ impl Engine {
                 _ => wind.map(|v| f64::from(v) * self.world_t),
             };
             let now = stw_wind::Instant { time_s: self.world_t, travel_m };
-            let exposure = if cs.d_raw_m < 3_000. { self.wind_ridges.exposure(up, |a, b| self.terrain.height_at(a, b, 21).0) } else { stw_wind::OPEN };
+            let exposure = if cs.d_raw_m < 3_000. { spikes::time("wind.ridges", || self.wind_ridges.exposure(up, |a, b| self.terrain.height_at(a, b, 21).0)) } else { stw_wind::OPEN };
             stw_wind::field_rows(cam.pos, up, wind, &exposure, now, self.wind_before.replace(now).unwrap_or(now))
         };
         if let Some(s) = &mut self.snow {
             let facing = cs.orientation * -DVec3::Z;
+            let _s = spikes::section("snow.prepare_bed");
             self.tg.bed = s.prepare_bed(cam.pos, up, facing, self.walk_contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
         }
-        info.terrain = self.tg.prepare_gpu(gpu, &self.graph, &self.terrain, &cam, &look, self.budget, &self.sel_params);
+        info.terrain = spikes::time("terrain.prepare_gpu", || self.tg.prepare_gpu(gpu, &self.graph, &self.terrain, &cam, &look, self.budget, &self.sel_params));
         info.terrain_cpu_ms = tp.elapsed().as_secs_f64() * 1e3;
         self.stats.terrain_cpu_ms.push(info.terrain_cpu_ms);
         if let Some(c) = info.terrain.counters.last() {
@@ -1851,15 +1854,17 @@ impl Engine {
             sun: key_body(&self.celestial, cam.pos).key.dir,
         };
         let th = Instant::now();
-        let descs = self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m, self.near_terrain.then_some(&near_view));
+        let descs = spikes::time("horizon.update", || self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m, self.near_terrain.then_some(&near_view)));
         info.cpu_parts[1] = th.elapsed().as_secs_f64() * 1e3;
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
         if let Some(blocks) = &self.blocks {
+            let _s = spikes::section("blocks.set_frame");
             blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
         }
         if let Some(t) = &self.talus {
+            let _s = spikes::section("talus.set_frame");
             t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
                 camera: cam.pos,
                 view_proj: vp,
@@ -1933,7 +1938,7 @@ impl Engine {
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
-            alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2)) } else { Default::default() },
+            alpine: if self.alpine_on { spikes::time("alpine.frame", || self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2))) } else { Default::default() },
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,
@@ -1972,6 +1977,7 @@ impl Engine {
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
         if let Some(m) = &self.micro {
+            let _s = spikes::section("micro.set_frame");
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
         let tt = Instant::now();
@@ -1990,17 +1996,18 @@ impl Engine {
                 wind_field,
                 snow_depth_m,
             };
-            t.set_frame(gpu, &frame);
+            spikes::time("trees.set_frame", || t.set_frame(gpu, &frame));
             if let Some(s) = &self.shoots {
-                s.set_frame(gpu, &frame, t);
+                spikes::time("shoots.set_frame", || s.set_frame(gpu, &frame, t));
             }
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
-                rp.woodland = floor.update(cam.pos);
+                rp.woodland = spikes::time("duff.update", || floor.update(cam.pos));
             }
         }
         if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
+            let _s = spikes::section("shrubs.near.set_frame");
             n.set_frame(gpu, &stw_shrubs::near::NearInput {
                 camera_ecef: cam.pos,
                 view_proj: vp,
@@ -2013,6 +2020,7 @@ impl Engine {
             });
         }
         if let Some(snowfall) = &mut self.snowfall {
+            let _s = spikes::section("snowfall.set_frame");
             let mut weather = match event {
                 Some((q, _)) => crate::snowfall::Weather {
                     rate_mm_h: q.rate_mm_h * storm_weight,
@@ -2076,9 +2084,10 @@ impl Engine {
             };
             snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sun, direct, sources);
         }
-        let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
+        let inflow = spikes::time("runoff.update", || self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp)));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(s) = &mut self.forest {
+            let _s = spikes::section("forest.set_frame");
             s.set_frame(
                 gpu,
                 &stw_trees_conifer_stand::StandFrameInput {
@@ -2099,6 +2108,7 @@ impl Engine {
             );
         }
         if let Some(s) = &mut self.shrubs {
+            let _s = spikes::section("shrubs.surface.set_frame");
             s.set_frame(
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
@@ -2122,15 +2132,18 @@ impl Engine {
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         let tm = Instant::now();
         if let Some(m) = &self.materials {
+            let _s = spikes::section("materials.set_frame");
             info.pvt = m.set_frame(gpu, &cam, sun, self.materials_lod.take());
         }
         if let Some(g) = &self.geology {
+            let _s = spikes::section("geology.set_frame");
             let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
             g.set_frame(gpu, &cam, [sun.x as f32, sun.y as f32, sun.z as f32], sw, light.sky);
         }
         info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
         let tg = Instant::now();
         if let Some(g) = &self.grass {
+            let _s = spikes::section("grass.set_frame");
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
@@ -2140,14 +2153,17 @@ impl Engine {
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
         if let Some(f) = &self.flowers {
+            let _s = spikes::section("flowers.set_frame");
             f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
                 day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field, snow_depth_m });
         }
         if let Some(m) = &self.micro_plant {
+            let _s = spikes::section("micro_plant.set_frame");
             m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {
+            let _s = spikes::section("snow.set_frame");
             s.set_frame(
                 gpu,
                 &SnowFrameInput {
@@ -2165,6 +2181,7 @@ impl Engine {
         }
 
         if let Some(l) = &self.lakes {
+            let _s = spikes::section("lakes.set_frame");
             l.set_frame(
                 gpu,
                 &stw_water_lakes::pass::LakeFrameInput {
@@ -2189,6 +2206,7 @@ impl Engine {
         }
 
         if let Some(x) = &self.wetland {
+            let _s = spikes::section("wetland.set_frame");
             x.set_frame(
                 gpu,
                 &stw_wetland::WetlandFrame {
@@ -2211,6 +2229,7 @@ impl Engine {
             );
         }
         if let Some(r) = &self.rivers {
+            let _s = spikes::section("rivers.set_frame");
             r.set_frame(
                 gpu,
                 &stw_water_rivers::pass::RiverFrameInput {
@@ -2232,7 +2251,7 @@ impl Engine {
         info.cpu_parts[3] = tg.elapsed().as_secs_f64() * 1e3;
         // Atmosphere sky input.
         let ts = Instant::now();
-        let mut ground_albedo = self.ground_albedo(up, cs.d_raw_m);
+        let mut ground_albedo = spikes::time("ground_albedo", || self.ground_albedo(up, cs.d_raw_m));
         if let (Some(albedo), Some((q, domain))) = (&mut ground_albedo, event) {
             // The cache contains only measured background. Limit storm
             // bounce to the fraction of the lighting disc it can occupy.
@@ -2351,7 +2370,7 @@ impl Engine {
         *self.present_target.borrow_mut() = Some(target);
         info.cpu_parts[5] = ts.elapsed().as_secs_f64() * 1e3;
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
-        info.report = self.graph.run_frame(gpu)?;
+        info.report = spikes::time("graph.run_frame", || self.graph.run_frame(gpu))?;
         self.tg.end_frame();
         self.sh9.after_frame();
         if let Some(m) = &self.materials {

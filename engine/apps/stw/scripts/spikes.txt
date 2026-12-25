@@ -1,0 +1,17 @@
+# spikes: a live flight for STW_SPIKES=1 (bench/spikes.sh). From 1600 m over the valley down to
+# the ground at 270 m/s, low over the foothills, slow through the plants, a fast turn, a climb.
+0.0  button right down
+2.0  key M down
+2.1  key M up
+2.2  wheel 7
+3.0  key W down
+3.0  key Shift down
+10.0 key Shift up
+10.0 look 0 6
+11.5 look 0 0
+20.0 wheel -4
+28.0 look 180 0
+29.5 look 0 0
+31.0 wheel 4
+31.0 key Space down
+35.0 quit

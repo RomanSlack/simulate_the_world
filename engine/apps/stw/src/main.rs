@@ -55,7 +55,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use stw_flight_camera::{CameraMode, CameraState, PathFile};
-use stw_render_core::{ContextDesc, FrameTimings, GpuContext, TimingMode, WindowSurface};
+use stw_render_core::{ContextDesc, FrameTimings, GpuContext, TimingMode, WindowSurface, spikes};
 use stw_terrain::Terrain;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -1102,7 +1102,7 @@ impl Run {
         if self.ctl.body.creative && self.ctl.scroll != 0 {
             self.creative_hint_until = self.t_last + 1.5;
         }
-        let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
+        let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { spikes::time("camera.next", || self.ctl.next(wall_dt, &self.surface)) };
         let Some((mut cs, sim_dt)) = next else { return false };
         if let (Some(z), Some(m)) = (self.args.blade_zoom, &self.engine.micro_plant) {
             use stw_flight_camera::SurfaceQuery;
@@ -1128,7 +1128,7 @@ impl Run {
             if let Some(lapse) = self.args.time_lapse {
                 self.clock.t = lapse.instant(cs.frame_index);
             }
-            self.tick_clock(gpu, sim_dt);
+            spikes::time("clock.tick", || self.tick_clock(gpu, sim_dt));
             // Scripted time lapses set instants directly, bypassing clock.rate.
             if self.args.time_lapse.is_some() && sim_dt > 0. {
                 self.engine.clock_rate = (self.clock.t - previous) / sim_dt;
@@ -1137,7 +1137,7 @@ impl Run {
         if let Some(ev) = self.args.orbit_ev {
             self.engine.exposure.meter_orbit(ev, cs.d_raw_m);
         }
-        self.build_hud(&cs);
+        spikes::time("hud", || self.build_hud(&cs));
         self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
         let hud = self.engine.overlay_on.get();
         self.engine.overlay_on.set(hud || self.flight_guide || self.creative_hint());
@@ -1163,7 +1163,7 @@ impl Run {
         for (pass, id) in &info.report.undeclared {
             eprintln!("stw: WARNING pass {pass} uses {id:?} without declaring it: its order against the writers is luck");
         }
-        let timings = self.engine.drain_timings();
+        let timings = spikes::time("timings", || self.engine.drain_timings());
         self.all_terrain_cpu_ms.push(info.terrain_cpu_ms);
         self.write_stats(&cs, &info, wall_dt, &timings);
         self.all_gpu.extend(timings);

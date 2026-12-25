@@ -536,12 +536,14 @@ impl FrameGraph {
         self.last_start = Some(start);
         self.compile(gpu)?;
 
+        let wait = crate::spikes::section("graph.wait_gpu");
         let _ = gpu.device.poll(wgpu::PollType::Poll);
         while self.in_flight.len() >= self.max_frames_in_flight.max(1) {
             let idx = self.in_flight.pop_front().unwrap();
             let _ = gpu.device.poll(wgpu::PollType::Wait { submission_index: Some(idx), timeout: None });
         }
         self.timer.collect();
+        drop(wait);
 
         let rec = Instant::now();
         let mut report = FrameReport { frame_index: self.frame_index, ..Default::default() };
@@ -558,6 +560,7 @@ impl FrameGraph {
         for (pos, &i) in order.iter().enumerate() {
             let entry = &mut entries[i];
             let desc = entry.desc;
+            let _s = crate::spikes::section(desc.name);
             let opens = pos == 0 || labels[pos - 1] != labels[pos];
             let closes = pos + 1 == labels.len() || labels[pos + 1] != labels[pos];
             if opens {
@@ -684,7 +687,7 @@ impl FrameGraph {
             }
         }
         self.timer.end_frame(&mut encoder);
-        let idx = gpu.queue.submit([encoder.finish()]);
+        let idx = crate::spikes::time("graph.submit", || gpu.queue.submit([encoder.finish()]));
         report.cpu_ms_record = rec.elapsed().as_secs_f64() * 1e3;
         self.timer.after_submit(FrameTimings {
             frame_index: report.frame_index,
