@@ -16,6 +16,7 @@
 pub mod bedform;
 mod falls;
 mod obstacles;
+pub use obstacles::Wakes;
 mod surface;
 pub mod pass;
 

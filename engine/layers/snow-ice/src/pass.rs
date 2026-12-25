@@ -168,6 +168,13 @@ pub struct SnowIce {
     lay: std::cell::RefCell<LayField>,
 }
 
+/// Source texels of texel `i` of `n` in a level below one of `pn`.
+fn span(i: usize, n: usize, pn: usize) -> std::ops::Range<usize> {
+    let lo = (2 * i).min(pn - 1);
+    let hi = if i + 1 == n { pn } else { (2 * i + 2).min(pn) };
+    lo..hi
+}
+
 /// Area-mean mip chain of an image with `ch` u8 channels, wgpu sizes (max(1, w >> k));
 /// on odd sizes the last texel of a row or column also averages the third child, so every
 /// source texel is counted once.
@@ -177,11 +184,6 @@ fn mips(w: usize, h: usize, ch: usize, base: &[u8]) -> Vec<(usize, usize, Vec<u8
         let (pw, ph, p) = out.last().unwrap();
         let (pw, ph) = (*pw, *ph);
         let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
-        let span = |i: usize, n: usize, pn: usize| {
-            let lo = (2 * i).min(pn - 1);
-            let hi = if i + 1 == n { pn } else { (2 * i + 2).min(pn) };
-            lo..hi
-        };
         let mut v = vec![0u8; nw * nh * ch];
         for j in 0..nh {
             for i in 0..nw {
@@ -198,6 +200,53 @@ fn mips(w: usize, h: usize, ch: usize, base: &[u8]) -> Vec<(usize, usize, Vec<u8
             }
         }
         out.push((nw, nh, v));
+    }
+    out
+}
+
+/// Mip chain of the region field. Snow age is averaged over the snow only: 255 ("no snow")
+/// is not an age, and as a number it made day-old snow beside bare ground read a month old.
+/// Texels without snow take the age of the nearest snow above them in the chain, so the
+/// bilinear filter never meets the sentinel. Snow of unknown age counts as 12 days (as the
+/// shader has it outside the region). Depth is averaged as depth, not as the stored sqrt,
+/// which lost half the snow of a half-covered cell.
+fn region_mips(w: usize, h: usize, region: &[[u8; 4]]) -> Vec<(usize, usize, Vec<u8>)> {
+    const UNKNOWN: f32 = 48.0;
+    let mut out = mips(w, h, 4, region.as_flattened());
+    // Per level and texel: snow share, share x age and squared B (depth), area means.
+    let first = region.iter().map(|t| {
+        let f = t[0] as f32;
+        [f, f * if t[3] == 255 { UNKNOWN } else { t[3] as f32 }, (t[2] as f32).powi(2)]
+    });
+    let mut snow = vec![first.collect::<Vec<_>>()];
+    for k in 1..out.len() {
+        let ((pw, ph, _), (nw, nh, _)) = (&out[k - 1], &out[k]);
+        let mut v = vec![[0f32; 3]; nw * nh];
+        for (j, i) in (0..nh * nw).map(|n| (n / nw, n % nw)) {
+            let (ys, xs) = (span(j, *nh, *ph), span(i, *nw, *pw));
+            let n = (ys.len() * xs.len()) as f32;
+            for t in ys.flat_map(|y| xs.clone().map(move |x| y * pw + x)) {
+                for c in 0..3 {
+                    v[j * nw + i][c] += snow[k - 1][t][c] / n;
+                }
+            }
+        }
+        snow.push(v);
+    }
+    for k in (0..out.len()).rev() {
+        let (nw, nh) = (out[k].0, out[k].1);
+        for n in 0..nw * nh {
+            let [f, fa, b2] = snow[k][n];
+            let age = if f > 0.0 {
+                (fa / f).round() as u8
+            } else if let Some((cw, ch, up)) = out.get(k + 1) {
+                up[((n / nw / 2).min(ch - 1) * cw + (n % nw / 2).min(cw - 1)) * 4 + 3]
+            } else {
+                UNKNOWN as u8
+            };
+            out[k].2[n * 4 + 2] = b2.sqrt().round() as u8;
+            out[k].2[n * 4 + 3] = age;
+        }
     }
     out
 }
@@ -293,8 +342,7 @@ impl SnowIce {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let flat: Vec<u8> = field.region.iter().flatten().copied().collect();
-        let region = upload(gpu, "snow_ice.region", wgpu::TextureFormat::Rgba8Unorm, 4, &mips(field.width, field.height, 4, &flat));
+        let region = upload(gpu, "snow_ice.region", wgpu::TextureFormat::Rgba8Unorm, 4, &region_mips(field.width, field.height, &field.region));
         let global = upload(gpu, "snow_ice.global", wgpu::TextureFormat::R8Unorm, 1, &mips(SnowField::GLOBAL_W, SnowField::GLOBAL_H, 1, &field.global));
         let sampler = dev.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("snow_ice.linear"),
@@ -394,6 +442,7 @@ impl SnowIce {
 
     /// Snap the sampling grid to a regional tangent frame. The
     /// fractional camera offset is computed before reducing to f32.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare_bed(&mut self, cam: DVec3, up: DVec3, facing: DVec3, contact: bool, altitude: f64, depth: f32, event: Option<crate::storm::Snapshot>) -> [[f32;4];2] {
         let wet = event.map_or(0., |q| q.shade[1]);
         let travel = event.map_or(0., |q| q.transport[2]);
@@ -590,10 +639,12 @@ struct SnowPass {
 }
 
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+/// Lighting's sun visibility: no glints in shadow.
+const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 
 impl Pass for SnowPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL, BED], writes: &[SURFACE, GROUND], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL, LIGHT_SUN_VIS, BED], writes: &[SURFACE, GROUND], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -614,6 +665,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(r.view(BED)) },
                     wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
                     wgpu::BindGroupEntry { binding: 20, resource: wgpu::BindingResource::TextureView(&sh.lay_view) },
                 ],
@@ -656,5 +708,37 @@ mod tests {
         }
         assert_eq!(mips(540, 480, 4, &vec![0; 540 * 480 * 4]).len(), 10);
         assert_eq!(mips(7200, 1800, 1, &vec![0; 7200 * 1800]).len(), 13);
+    }
+
+    /// Age 255 means "no snow here". Averaged as a number it made one-day-old snow beside bare
+    /// ground read a month old, in the mips and in the bilinear filter of level 0.
+    #[test]
+    fn bare_ground_does_not_age_the_snow_beside_it() {
+        let day_old = [255u8, 255, 100, 4];
+        let bare = [0u8, 255, 0, 255];
+        let base: Vec<[u8; 4]> = (0..64).map(|i| if i % 8 < 5 { day_old } else { bare }).collect();
+        for (w, h, v) in region_mips(8, 8, &base) {
+            for (i, t) in v.chunks_exact(4).enumerate() {
+                assert_eq!(t[3], 4, "{w}x{h} texel {i}");
+            }
+        }
+        // Snow of unknown age keeps the 12 days the shader gives it.
+        for (_, _, v) in region_mips(2, 1, &[[255, 255, 0, 255], bare]) {
+            assert!(v.chunks_exact(4).all(|t| t[3] == 48));
+        }
+    }
+
+    /// B stores sqrt(depth / 4 m), so its plain mean lost half the snow of a half-covered cell.
+    #[test]
+    fn region_mips_keep_the_snow_volume() {
+        let deep = [255u8, 255, 180, 4]; // 1.99 m
+        let base: Vec<[u8; 4]> = (0..64).map(|i| if (i + i / 8) % 2 == 0 { deep } else { [0, 255, 0, 255] }).collect();
+        let depth = |b: u8| (b as f32 / 255.0).powi(2) * 4.0;
+        let want = depth(180) / 2.0;
+        for (w, h, v) in region_mips(8, 8, &base) {
+            let n = (w * h) as f32;
+            let mean = v.chunks_exact(4).map(|t| depth(t[2])).sum::<f32>() / n;
+            assert!((mean - want).abs() < 0.02, "{w}x{h}: {mean} m, field {want} m");
+        }
     }
 }
