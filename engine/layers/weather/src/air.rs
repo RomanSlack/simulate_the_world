@@ -577,10 +577,10 @@ mod tests {
         let t = 1.3e9;
         let at = |lon: f64| geodetic_to_ecef(40.625f64.to_radians(), lon.to_radians(), 1400.);
         let (a, b) = (at(-111.875), at(-111.75));
-        for k in 0..3 {
+        for (k, period) in PERIOD_M.into_iter().enumerate() {
             // The step between anchors must equal their true offset, modulo the period.
-            let miss = phase(b, k, t) - phase(a, k, t) - (b - a) / PERIOD_M[k];
-            let miss = miss.map(|x| x - x.round()) * PERIOD_M[k];
+            let miss = phase(b, k, t) - phase(a, k, t) - (b - a) / period;
+            let miss = miss.map(|x| x - x.round()) * period;
             assert!(miss.length() < 1., "{k}: {miss}");
         }
     }

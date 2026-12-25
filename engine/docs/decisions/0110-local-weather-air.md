@@ -16,7 +16,7 @@ A `stw-weather` crate adds three passes after the cloud composite and before tem
 2. `weather.air` marches 48 steps at half resolution through fog, haze, mist and rain. Fog and mist are placed by a 512 by 512 survey of the generated terrain (height, basin floor, hollow floor), so they settle where this mountain holds cold air. Each step uses the shared atmosphere froxels, the terrain shade line and the cloud above.
 3. `weather.air_composite` lays the result over `color.hdr` with depth-matched upsampling.
 
-`day::at` gives the strengths as a pure function of the world clock, longitude and an integer day hash. A storm day also sets the cloud amount and ground wetness. No history is stored, so jumping the clock is safe.
+`day::at` gives the strengths as a pure function of the world clock, longitude and an integer day hash. A storm day also sets the cloud amount and ground wetness. No history is stored, so jumping the clock is safe. The storm's cloud clock runs from 03:00 to 03:00 local time and the sky is clear at the wrap. A longer clock was tried and stretched the clouds into streaks through wind shear.
 
 ## Alternatives considered
 
@@ -28,7 +28,7 @@ A `stw-weather` crate adds three passes after the cloud composite and before tem
 
 ## Consequences
 
-The passes need `--clouds`. Rain falls only where the cloud above can feed it, so shafts follow the clouds without extra state. Fog does not yet dim the sunlight that reaches the ground below it. Ground wetness is one value for the view, not a record of where each shaft passed.
+The passes need `--clouds`. Rain falls only where the cloud above can feed it, so shafts follow the clouds without extra state. Fog does not yet dim the sunlight that reaches the ground below it. The snow or rain choice uses monthly Salt Lake City means and a lapse rate, so it is only meant for mid latitudes. The pattern drifts along fixed Earth axes, level only near the Wasatch. Ground wetness is one value for the view, not a record of where each shaft passed.
 
 ## How we would know we were wrong
 

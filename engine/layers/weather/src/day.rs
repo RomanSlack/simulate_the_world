@@ -41,11 +41,12 @@ pub fn local_hour(unix_s: f64, lon_deg: f64) -> (f64, i64) {
     (t.rem_euclid(86_400.) / 3600., t.div_euclid(86_400.) as i64)
 }
 
-/// Clock of a prescribed storm's clouds, seconds. Same instant, same sky, and
-/// no jump at midnight: it wraps once in 32 days.
+/// Clock of a prescribed storm's clouds, seconds from noon. Same instant, same
+/// sky. It has to stay small: wind shear times the clock tilts the clouds, and
+/// after days they are streaks. It wraps at 03:00, when `storm` has no cloud.
 pub fn storm_clock(unix_s: f64, lon_deg: f64) -> f64 {
-    let (hour, day) = local_hour(unix_s, lon_deg);
-    (day.rem_euclid(32) as f64 * 24. + hour - 12.) * 3600.
+    let hour = local_hour(unix_s, lon_deg).0;
+    (hour - 12. + if hour < 3. { 24. } else { 0. }) * 3600.
 }
 
 /// Share of a storm's fall that is snow at an altitude. Monthly means of Salt
@@ -69,6 +70,7 @@ const DRY_H: f64 = 1.6;
 /// It builds from noon, rains from 14:20 to 17:10 and is gone by 19:00.
 fn storm(hour: f64) -> (f32, f32, f32, f32) {
     let deck = 0.34 + 0.56 * smooth(11.5, 15., hour) - 0.56 * smooth(16.6, 19.2, hour);
+    let deck = deck * smooth(0., 1.5, (hour - 3.).abs());
     let rain = smooth(14.1, 15.2, hour) * (1. - smooth(16.6, 17.6, hour));
     // Wetness follows the rain up and then dries exponentially.
     let wet = if hour < 17. { smooth(14.4, 15.4, hour) } else { (-(hour - 17.) / DRY_H).exp() };
@@ -103,6 +105,7 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
     if spec.starts_with("storm") {
         parts.next();
         let (deck, rain, wet, mist) = storm(hour);
+        now.threshold = 45.;
         now.deck = Some(deck);
         now.rain = rain;
         now.wet = wet;
@@ -158,6 +161,7 @@ mod tests {
     fn storm_clouds_cross_midnight_and_december_snows() {
         let q = |h| storm_clock(clock(h), LON);
         assert!((q(24.001) - q(23.999) - 7.2).abs() < 0.01);
+        assert!(at(clock(3.), 40.7, LON, -20., "storm").deck < Some(0.001));
         let december = DAY + 170. * 86_400.;
         assert_eq!(snow_share(december, 40.7, 1300.), 1.);
         assert_eq!(snow_share(DAY, 40.7, 1300.), 0.);

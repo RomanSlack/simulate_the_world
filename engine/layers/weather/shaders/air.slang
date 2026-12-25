@@ -94,7 +94,8 @@ float still_air(float3 l, float4 g)
     return k;
 }
 
-float rain_at(float3 l, float4 g, out float under)
+// `along` is the march step on the map. Detail finer than it is averaged out.
+float rain_at(float3 l, float4 g, float2 along, out float under)
 {
     float4 here = sky_map.SampleLevel(lin, map_uv(l.xy), 0.0);
     float fallen = here.y - l.z;
@@ -103,7 +104,9 @@ float rain_at(float3 l, float4 g, out float under)
     fallen = max(fallen, 0.0);
     // Where this drop left the cloud: the shaft trails back with the shear.
     float2 q = l.xy - af.wind.zw * fallen * (0.45 + 0.55 * saturate(fallen / 2000.0));
-    float src = sky_map.SampleLevel(lin, map_uv(q), 0.0).z;
+    float src = (sky_map.SampleLevel(lin, map_uv(q - along / 3.0), 0.0).z + sky_map.SampleLevel(lin, map_uv(q), 0.0).z
+               + sky_map.SampleLevel(lin, map_uv(q + along / 3.0), 0.0).z) / 3.0;
+    float gap = length(along);
     under = src;
     if (src <= 0.0) return 0.0;
     // Streaks belong to the source, so a filament keeps its identity all the
@@ -112,13 +115,13 @@ float rain_at(float3 l, float4 g, out float under)
     float cells = field(0u, s, 0.0).y;
     float streak = field(1u, s, 0.0).x;
     float thread = field(2u, s, 0.0).y;
-    float core = saturate(src * (0.75 + 1.6 * cells + 1.1 * streak + 0.35 * thread));
+    float core = saturate(src * (0.75 + 1.6 * cells + 1.1 * streak * saturate(1.5 - gap / 900.0) + 0.35 * thread * saturate(1.5 - gap / 250.0)));
     // Light rain evaporates before it lands. Heavy cores reach the ground.
     float drop = max(here.y - g.x, 200.0);
     float reach = lerp(0.30, 1.7, smoothstep(0.08, 0.55, core));
     float left = 1.0 - smoothstep(0.55 * reach, reach, fallen / drop);
     float start = smoothstep(-150.0, 250.0, here.y - l.z);
-    return af.haze.z * core * core * left * start * 0.0012;
+    return af.haze.z * core * core * left * start * 0.0006;
 }
 
 [shader("compute")]
@@ -170,7 +173,7 @@ void air_main(uint3 id : SV_DispatchThreadID)
         {
             float4 g = ground.SampleLevel(lin, map_uv(l.xy), 0.0);
             float under;
-            float wet = rain_at(l, g, under) * edge;
+            float wet = rain_at(l, g, float2(dot(ray, af.east.xyz), dot(ray, af.north.xyz)) * dt, under) * edge;
             float still = still_air(l, g) * edge;
             float k = wet + still;
             if (k > 1e-8)
