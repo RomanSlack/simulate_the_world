@@ -22,7 +22,7 @@ use std::sync::Arc;
 use glam::DVec3;
 use stw_flight_camera::interactive::{FrameInput, InteractiveCamera};
 use stw_flight_camera::speed::SpeedModel;
-use stw_flight_camera::{CameraState, DT, PathFile, PlanetShape, SurfaceQuery, Wgs84, evaluate_path_with};
+use stw_flight_camera::{CameraState, DT, PathFile, PlanetShape, SurfaceQuery, Wgs84, evaluate_path_with, near_plane};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -657,6 +657,7 @@ impl Controller {
                     let lift = (FLY_MIN_D - d).max(0.0);
                     cs.position += cam.planet.enu_basis(cs.position).z_axis * lift;
                     cs.d_raw_m = d + lift;
+                    cs.near_m = cs.near_m.min(near_plane(cs.d_raw_m));
                 }
                 // Look straight from this frame's heading and pitch: mouse motion shows on
                 // the next frame, not up to a step later through the interpolation. Only the
