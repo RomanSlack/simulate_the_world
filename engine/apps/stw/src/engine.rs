@@ -1087,6 +1087,11 @@ impl Engine {
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
             let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt);
+            if grass.is_some() {
+                m.steppe_near.set((30.0, 60.0));
+            }
+            let t = terrain.clone();
+            m.set_ground(Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
             graph.set_timing_group(stw_materials::DETAIL_PASS, "materials");
             if mode == stw_materials::Mode::Pvt {
                 graph.set_timing_group(stw_materials::FEEDBACK_PASS, "materials");
@@ -1979,7 +1984,7 @@ impl Engine {
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         let tm = Instant::now();
         if let Some(m) = &self.materials {
-            info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
+            info.pvt = m.set_frame(gpu, &cam, sun, self.materials_lod.take());
         }
         if let Some(g) = &self.geology {
             let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
