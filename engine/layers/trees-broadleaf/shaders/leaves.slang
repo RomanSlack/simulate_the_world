@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface, as in broadleaf.slang.
 
 #include "../../weather/shaders/crown.slang"
+#include "../../ecology/shaders/autumn_leaf.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
 {
@@ -18,7 +19,7 @@ struct Frame // broadleaf.slang Frame, then this file's fields
     float4 misc;
     float4 plant_snow;
     float4 crown_gust[2];
-    float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound
+    float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound; w autumn: day of year + the camera's elevation (m) / 10000 (0: summer)
 };
 
 struct LeafArch
@@ -52,7 +53,12 @@ struct VOut
     nointerpolation float3 tint : TINT;
     nointerpolation uint species : SPECIES;
     nointerpolation uint twig : TWIG;
+    nointerpolation float4 fall_refl : FALLR; // autumn leaf (ADR 0130): reflectance; w share turned
+    nointerpolation float3 fall_trans : FALLT;
 };
+
+// Autumn group of a species (src/species.rs order): cottonwoods, box elder and willows, Gambel oak.
+uint autumn_kind(uint species) { return species == 4u ? AUT_OAK : species < 6u ? AUT_VALLEY : AUT_NONE; }
 
 uint hash(uint x)
 {
@@ -187,6 +193,16 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     if (h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
+    // The tree's own days, then the bough's (sunny outer boughs lead), then the leaf's.
+    float elevation = frac(fr.leaf.w) * 10000.0 + ipos.z;
+    AutumnLeaf fall = autumn_leaf(autumn_kind(o.species), floor(fr.leaf.w), elevation, h01(iseed ^ 0x77c1u), h01(iseed ^ 0x1b56u),
+                                  hb + 0.35 * clear - 0.15, float3(h01(id + 29u), h01(id + 31u), h01(id + 37u)));
+    if (twig)
+        fall.turned = 0.0;
+    else if (!fall.on)
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
+    o.fall_refl = float4(fall.refl, fall.turned);
+    o.fall_trans = fall.trans;
     return o;
 }
 
@@ -212,6 +228,9 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
 
     float3 refl = (top ? s.refl.rgb : s.under.rgb) * i.tint;
     float3 trans = s.trans.rgb * i.tint;
+    float shade = dot(i.tint, float3(0.3333, 0.3333, 0.3333));
+    refl = lerp(refl, i.fall_refl.rgb * (top ? 1.0 : 1.12) * shade, i.fall_refl.w);
+    trans = lerp(trans, i.fall_trans * shade, i.fall_refl.w);
     if (i.twig != 0u)
     {
         refl = (s.bark.rgb + 0.04) * i.tint;
@@ -241,7 +260,7 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 direct = fr.sun_w.rgb * i.light.x * (refl * nls + trans * saturate(-nl) + min(spec, 1.5));
     float3 around = refl * (0.62 + 0.38 * n.z) + trans * (0.62 - 0.38 * n.z);
     float3 sky = fr.sky_w.rgb * i.light.y * (around + 1.35 * sheen * (0.6 + 0.4 * n.z));
-    float3 r = s.refl.rgb + s.trans.rgb;
+    float3 r = lerp(s.refl.rgb + s.trans.rgb, i.fall_refl.rgb + i.fall_trans, i.fall_refl.w);
     float3 inner = fr.sun_w.rgb * saturate(fr.sun.z + 0.25) * i.light.z * r * r * 0.5;
     sky += ground_bounce(n) * refl * (0.25 + 0.75 * i.light.y) * 0.7;
     direct += inner;

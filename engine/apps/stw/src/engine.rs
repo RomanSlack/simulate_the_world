@@ -1783,7 +1783,11 @@ impl Engine {
                     sun_dir: sun,
                     sun_w: sw,
                     sky_w: light.sky,
-                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    leaf_off: {
+                        let day = day_of_year(self.utc.0, self.utc.1, self.utc.2);
+                        stw_trees_broadleaf::pass::leaf_off(day) && !stw_ecology::phenology::AUTUMN.contains(&day)
+                    },
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2),
                     plant_snow,
                     wind_response: tree_wind,
                     crown_gust,
@@ -1934,6 +1938,7 @@ impl Engine {
             g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
                 wind_response: crate::wind::response(wind, self.world_t, 0.12),
                 wind_time_s, wind_offset, shelter,
+                cured: stw_ecology::phenology::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }

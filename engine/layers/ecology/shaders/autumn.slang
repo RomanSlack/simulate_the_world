@@ -21,24 +21,24 @@ static const float AUT_SPREAD = 12.0; // days a plant may turn before or after i
 // Day of year at 2,100 m on level ground, days per km of elevation, days per unit of the normal's
 // south and east parts.
 static const float4 AUT_DAY[7] = {
-    float4(0.0, 0.0, 0.0, 0.0), float4(268.8, 2.4, 1.1, -1.7), float4(268.7, -8.7, 3.8, -3.7), float4(272.2, -7.8, 0.8, -1.7),
-    float4(270.4, -5.5, 2.0, -4.0), float4(273.9, -12.9, 9.4, -0.9), float4(273.3, -9.8, 2.2, -1.4) };
+    float4(0.0, 0.0, 0.0, 0.0), float4(268.5, 3.7, 1.3, -1.7), float4(268.6, -9.0, 4.2, -4.0), float4(272.3, -8.1, 1.0, -1.9),
+    float4(270.5, -5.1, 2.2, -4.1), float4(273.9, -14.0, 9.5, -2.1), float4(273.6, -10.0, 3.4, -1.6) };
 // Canopy from above, linear Rec.709: summer; turned (two ends of the hue range); bare with its litter.
 static const float3 AUT_GREEN[7] = {
     float3(1.0, 1.0, 1.0), float3(0.0424, 0.0433, 0.0218), float3(0.0417, 0.0440, 0.0236), float3(0.0571, 0.0554, 0.0302),
     float3(0.0384, 0.0403, 0.0197), float3(0.0509, 0.0505, 0.0303), float3(0.0773, 0.0653, 0.0384) };
 static const float3 AUT_HUE0[7] = {
-    float3(1.0, 1.0, 1.0), float3(0.0840, 0.0415, 0.0110), float3(0.0780, 0.0220, 0.0090), float3(0.1150, 0.0550, 0.0240),
+    float3(1.0, 1.0, 1.0), float3(0.0870, 0.0420, 0.0130), float3(0.0780, 0.0220, 0.0090), float3(0.1150, 0.0550, 0.0240),
     float3(0.0620, 0.0330, 0.0080), float3(0.0500, 0.0370, 0.0060), float3(0.1013, 0.0690, 0.0338) };
 static const float3 AUT_HUE1[7] = {
-    float3(1.0, 1.0, 1.0), float3(0.0735, 0.0520, 0.0130), float3(0.0590, 0.0550, 0.0102), float3(0.0870, 0.0770, 0.0316),
+    float3(1.0, 1.0, 1.0), float3(0.0745, 0.0525, 0.0165), float3(0.0590, 0.0550, 0.0102), float3(0.0870, 0.0770, 0.0316),
     float3(0.0510, 0.0428, 0.0080), float3(0.0470, 0.0430, 0.0060), float3(0.1013, 0.0690, 0.0338) };
 static const float3 AUT_BARE[7] = {
-    float3(1.0, 1.0, 1.0), float3(0.0933, 0.0629, 0.0394), float3(0.0614, 0.0416, 0.0261), float3(0.1327, 0.0883, 0.0555),
+    float3(1.0, 1.0, 1.0), float3(0.0985, 0.0665, 0.0418), float3(0.0614, 0.0416, 0.0261), float3(0.1327, 0.0883, 0.0555),
     float3(0.0588, 0.0408, 0.0240), float3(0.0690, 0.0530, 0.0340), float3(0.1164, 0.0793, 0.0506) };
 // Days after its own turn a plant starts and ends dropping its leaves.
 static const float2 AUT_FALL[7] = {
-    float2(1e6, 2e6), float2(0.0, 42.0), float2(0.0, 34.0), float2(8.0, 42.0), float2(0.0, 34.0), float2(2.0, 26.0), float2(4.0, 42.0) };
+    float2(1e6, 2e6), float2(8.0, 42.0), float2(0.0, 38.0), float2(8.0, 42.0), float2(0.0, 34.0), float2(2.0, 26.0), float2(4.0, 42.0) };
 // One leaf: reflectance and transmittance at full colour, at the two ends of the hue range. Aspen
 // is measured (docs/research/measured-optics.md); the red and russet leaves are estimates.
 static const float3 AUT_LEAF0[7] = {

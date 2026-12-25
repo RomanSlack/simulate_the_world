@@ -366,6 +366,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
+#include "../../../layers/ground-litter/shaders/fallen_leaves.slang"
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -609,9 +610,30 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
     }
     // Autumn on terrain's summer albedo (ADR 0130); blades cure in their own layer.
-    float3 season = season_ground.Load(int3(px, 0)).rgb;
+    float4 season = season_ground.Load(int3(px, 0));
     if (season.g > 0.0)
-        c *= lerp(season, float3(1.0, 1.0, 1.0), saturate(gb.r));
+        c *= lerp(season.rgb, float3(1.0, 1.0, 1.0), saturate(gb.r));
+    float leaf_days;
+    uint leaf_kind = autumn_unpack(season.a, leaf_days);
+    if (leaf_kind != AUT_NONE && footprint < 0.08)
+    {
+        float fallen = 1.0 - autumn_mean(leaf_kind, leaf_days, 4.0, 0.5, 1.0).keep;
+        // Drifted: thick under crowns, thin and patchy in the open.
+        int3 origin = int3(floor(rp.camera.xyz));
+        float3 q = rp.duff.xyz + p;
+        float drift = 0.5 + 0.5 * chip_plane(q * 2.0, origin * 2).w;
+        float share = fallen * (0.05 + 0.10 * drift + 0.75 * saturate(litter)) * (1.0 - smoothstep(0.03, 0.08, footprint));
+        if (share > 0.004)
+        {
+            float3 up = normalize(p + rp.camera.xyz);
+            float3 ns = shading_normal(px, up);
+            float3 tilt;
+            float4 fl = fallen_leaves(q, origin, up, footprint, leaf_kind, share, tilt);
+            float3 nl = normalize(ns + tilt);
+            float3 lit = fl.rgb * (rp.sun_w.rgb * max(dot(nl, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nl, up)));
+            c = lerp(c, lit, fl.w * (1.0 - saturate(gb.r)));
+        }
+    }
     // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its
     // own micro-relief (shaded in snow_ice.cover), so materials' soil albedo ratio and normal
     // and the rock material never apply to it; only light.sun_vis and sky_vis do (f_snow).

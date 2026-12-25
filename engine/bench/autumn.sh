@@ -17,16 +17,21 @@ place() {
     sat)      echo "--stand 40.6400,-111.7000,0,-89 --eye 60000 --fov 40" ;;
   esac
 }
+# one PLACE DATES [flags]: the dates of a place one after the other in one short lock hold
 one() {
-  local n=$1-$2 d=$OUT/raw/$1-$2 p=$1 t=$2; shift 2; mkdir -p "$d"
-  [[ $t == *T* ]] || t=${t}T19:00
-  tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --warm "${WARM:-120}" --size "${SIZE:-1600x900}" \
-    $(place "$p") --utc "$t" --trees --grass --shrubs --rock --forest --materials analytic "$@" > "$d/log.txt" 2>&1 \
-    || { echo "FAIL $n: $(tail -2 "$d/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
-  python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$d/"*.ppm && echo "ok $n"
+  local p=$1 ts=$2 t; shift 2
+  for t in $ts; do
+    local n=$p-$t d=$OUT/raw/$p-$t u=$t; mkdir -p "$d"
+    [[ $t == *T* ]] || u=${t}T19:00
+    timeout 150 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --warm "${WARM:-120}" --size "${SIZE:-1600x900}" \
+      $(place "$p") --utc "$u" --trees --grass --shrubs --rock --forest --materials analytic $([[ $t == *-10-* ]] && echo --snow) "$@" > "$d/log.txt" 2>&1 \
+      || { echo "FAIL $n: $(tail -n 2 "$d/log.txt" | tr '\n' ' ' | cut -c1-300)"; continue; }
+    python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$d/"*.ppm && echo "ok $n"
+  done
 }
-for p in $PLACES; do for t in $DATES; do
+export -f one place; export OUT BIN WARM SIZE
+for p in $PLACES; do
   while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
-  one "$p" "$t" "$@" &
-done; done
+  tools/gpu-lock --shared bash -c 'one "$@"' _ "$p" "$DATES" "$@" &
+done
 wait

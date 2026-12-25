@@ -124,12 +124,13 @@ pub fn species_index(code: &str) -> usize {
     SPECIES.iter().position(|s| s.code == code).unwrap_or_else(|| panic!("unknown species {code}"))
 }
 
-pub fn species_gpu() -> Vec<SpeciesGpu> {
+/// `cured`: share of the leaves still green in late June that have cured since (0 to 1).
+pub fn species_gpu(cured: f32) -> Vec<SpeciesGpu> {
     SPECIES
         .iter()
         .map(|s| SpeciesGpu {
             green: [s.green[0], s.green[1], s.green[2], s.green_t],
-            cured: [s.cured[0], s.cured[1], s.cured[2], s.cured_share],
+            cured: [s.cured[0], s.cured[1], s.cured[2], s.cured_share + (1.0 - s.cured_share) * cured],
             head: [s.head[0], s.head[1], s.head[2], 0.0],
             shape: [s.leaf_m, s.culm_m, s.width_m, s.base_r_m],
             lean: [s.lean[0], s.lean[1], s.droop, s.crown_r_m],
@@ -156,7 +157,7 @@ pub fn clump_reflectance(s: &Species) -> [f32; 3] {
 }
 
 /// GPU profiles; `cell_area_m2` is the level-26 placement cell area near the camera.
-pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
+pub fn profiles_gpu(cell_area_m2: f64, cured: f32) -> Vec<ProfileGpu> {
     PROFILES
         .iter()
         .map(|p| {
@@ -185,7 +186,7 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
                 let cr = clump_reflectance(s);
                 let cs = clump_cure_slope(s);
                 for c in 0..3 {
-                    refl[c] += wk * a * cr[c];
+                    refl[c] += wk * a * (cr[c] + cs[c] * (1.0 - s.cured_share) * cured);
                     cure[c] += wk * a * cs[c];
                 }
                 wsum += wk * a;
@@ -209,7 +210,7 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
 fn riparian_mix_depends_on_community() {
     for name in ["Rocky Mountain Montane Riparian Systems", "Rocky Mountain Subalpine/Upper Montane Riparian Systems"] {
         let (i, _) = community_profile(name).unwrap();
-        let mix = profiles_gpu(0.02)[i];
+        let mix = profiles_gpu(0.02, 0.0)[i];
         assert!(mix.ids.iter().all(|&id| SPECIES[id as usize].culm_m < 0.8));
         assert_eq!(SPECIES[mix.ids[0] as usize].code, "CAGE2");
     }

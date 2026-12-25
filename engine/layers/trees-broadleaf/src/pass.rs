@@ -137,6 +137,8 @@ pub struct TreeFrameInput {
     /// Deciduous species bare (the world date in [`leaf_off`]'s window; ADR 0039): their leaf
     /// draws are skipped, the extra (evergreen) archetypes keep theirs.
     pub leaf_off: bool,
+    /// Day of year of the world date: autumn colour and leaf fall (proposed ADR 0130).
+    pub doy: u32,
     /// Intercepted load, east and north wind (m/s), thaw fraction.
     pub plant_snow: [f32; 4],
     /// Filtered wind response (east and north m/s, proposed ADR 0074).
@@ -917,6 +919,12 @@ impl TreesBroadleaf {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }
         let v4 = |v: DVec3, w| [v.x as f32, v.y as f32, v.z as f32, w];
+        let autumn = if stw_ecology::phenology::AUTUMN.contains(&f.doy) {
+            let (_, _, h) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+            f.doy as f32 + (h as f32).clamp(0.0, 9000.0) * 1e-4
+        } else {
+            0.0
+        };
         let sun = p.enu.transpose() * f.sun_dir;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
@@ -934,7 +942,7 @@ impl TreesBroadleaf {
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
             plant_snow: f.plant_snow,
             crown_gust: f.crown_gust,
-            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, 0.0],
+            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, autumn],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {

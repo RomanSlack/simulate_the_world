@@ -78,7 +78,7 @@ uint3 patch_at(uint3 key, uint shift)
         int2 d = int2(k % 3, k / 3) - int2(1, 1);
         uint3 h = pcg3d(uint3(uint2(c + d), key.x | (shift << 8u)) ^ F.seed.xyz);
         int2 q = d * 256 + int2(h.xy & 255u) - f;
-        int r = dot(q, q);
+        int r = q.x * q.x + q.y * q.y;
         if (r < best)
         {
             best = r;

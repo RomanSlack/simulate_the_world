@@ -14,6 +14,8 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../../layers/ground-litter/shaders/stand_density.slang");
     println!("cargo:rerun-if-changed=../../layers/ground-litter/shaders/duff.slang");
+    println!("cargo:rerun-if-changed=../../layers/ground-litter/shaders/fallen_leaves.slang");
+    println!("cargo:rerun-if-changed=../../layers/ecology/shaders/autumn.slang");
     println!("cargo:rerun-if-changed=../../layers/water-lakes/shaders/rain_impacts.slang");
     println!("cargo:rerun-if-changed=../../layers/geology/shaders/rock_unmix.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
