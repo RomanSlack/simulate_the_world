@@ -113,6 +113,8 @@ fn ice_sheet_preserves_path_through_layer_depth_and_lift() {
         }
     }
 }
+
+/// Ice layers in the analysis are often 4 to 8 km deep. Close up they hold sheets at most 2 km
 /// deep; the unresolved form must not fill the whole layer (walls of cloud on the horizon) and
 /// must keep the layer's mean optical depth.
 #[test]

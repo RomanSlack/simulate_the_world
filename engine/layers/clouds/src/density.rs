@@ -328,6 +328,12 @@ pub fn density_at(
         if (c.cover <= 0.0 && c.cover_lod0 <= 0.0) || c.top_m <= c.base_m {
             continue;
         }
+        let mut c = *c;
+        if l == 2 && p.fine_shapes {
+            // Same depth bound as the sheets up close (cl_layer_sigma).
+            c.top_m = c.top_m.min(c.base_m + (2.0 * footprint_m).max(2000.0));
+        }
+        let c = &c;
         let hn = (h - c.base_m) / (c.top_m - c.base_m);
         let prof = profile(hn);
         if prof <= 0.0 {
