@@ -49,7 +49,7 @@ impl Pass for Draw {
                     wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth) },
                     wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(r.view(stw_grass::GRASS_SURFACE)) },
-                    wgpu::BindGroupEntry { binding: 40, resource: wgpu::BindingResource::TextureView(r.view(FINISHED)) },
+                    wgpu::BindGroupEntry { binding: 50, resource: wgpu::BindingResource::TextureView(r.view(FINISHED)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

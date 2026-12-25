@@ -457,7 +457,7 @@ bool blade_over_far(int2 px, uint2 size, float z, float cover, out int2 q)
     return zq <= 0.0 || (zq * 4.0 < z && view_distance(q, size, zq) > 300.0);
 }
 
-[[vk::binding(40, 0)]] Texture2D<float4> finished; // color.hdr with haze, sky and clouds
+[[vk::binding(50, 0)]] Texture2D<float4> finished; // color.hdr with haze, sky and clouds
 [shader("fragment")]
 float4 thin_blades_fs(VsOut i) : SV_Target0
 {
