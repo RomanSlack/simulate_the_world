@@ -69,6 +69,11 @@ impl MemoryReport {
     }
 }
 
+/// `STW_VRAM_CUTS=0`: the memory use of before cost-vram, for before and after runs of one binary.
+pub fn cuts() -> bool {
+    std::env::var("STW_VRAM_CUTS").as_deref() != Ok("0")
+}
+
 /// `STW_GPU_MEM_PEAK=N`: a thread that reads the report every 20 ms and prints the table with
 /// the N largest allocations each time the reserved memory passes its last printed peak by 5%.
 /// Shows what start-up and streaming need on top of the settled frame.

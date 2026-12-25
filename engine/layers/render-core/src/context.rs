@@ -124,6 +124,9 @@ impl GpuContext {
             label: Some("stw-render-core"),
             required_features: features,
             required_limits: limits.clone(),
+            // Blocks of 8 to 64 MB instead of 128 to 256: the free ends of large blocks are lost
+            // to the card, and everything above 64 MB gets its own allocation either way.
+            memory_hints: if crate::memory::cuts() { wgpu::MemoryHints::MemoryUsage } else { wgpu::MemoryHints::Performance },
             ..Default::default()
         }))
         .map_err(|e| format!("request_device: {e}"))?;

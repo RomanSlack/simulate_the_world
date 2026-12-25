@@ -894,7 +894,10 @@ impl Engine {
         let (w, h) = (d.width, d.height);
         let mut graph = FrameGraph::new(gpu, 64);
         graph.timing = d.timing;
-        vis::create_resources(&mut graph, gpu, w, h);
+        // No layer draws through `vis.buffer` yet, and `import_resources` brings its own `vis.depth`.
+        if !stw_render_core::memory::cuts() {
+            vis::create_resources(&mut graph, gpu, w, h);
+        }
         glue::import_resources(&mut graph, gpu, w, h);
         let module = gpu.shader_module("stw-app", glue::SPIRV);
 
