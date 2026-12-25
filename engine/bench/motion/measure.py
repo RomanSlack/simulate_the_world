@@ -7,6 +7,8 @@ Each pixel of frame t (every second one) is moved into frame t-1 with its depth 
   pop      share (%) of those pixels more than 12 levels outside the 3x3 range of the previous frame
   geo      share (%) whose depth is not in the previous 7x7 neighbourhood: parallax edges, and geometry that
            appears, vanishes or moves; its floor is the real disocclusion of the path
+  step     40 px tiles whose mean luma, after the move, shifts over 4 levels more than in the frames around it:
+           broad light changes in one frame (cloud shadows, exposure) that stay under the pop threshold
 Events are 40 px tiles whose pop or geo in one frame stands far above the same tile a few frames around it.
 Settled: the moving frame against the same camera held for 48 frames (luma matched in the median):
   late = mean |difference| of 8x8 block means (missing shadow, tree, terrain), sharp = gradient ratio (1 = as sharp)."""
@@ -70,7 +72,7 @@ def pair(a):
     with np.errstate(all="ignore"):
         dt = np.where(d1 > 0, dist, 0)
     med = np.median(dt[:th * TILE, :tw * TILE].reshape(th, TILE, tw, TILE).transpose(0, 2, 1, 3).reshape(th, tw, -1), axis=2)
-    return r, tile(pop.astype(np.float32)).astype(np.float32), tile(geo.astype(np.float32)).astype(np.float32), med.astype(np.float32)
+    return r, tile(pop.astype(np.float32)).astype(np.float32), tile(geo.astype(np.float32)).astype(np.float32), med.astype(np.float32), np.abs(tile(np.where(match, L1 - B, 0).astype(np.float32))).astype(np.float32)
 
 
 def ppm(p):
@@ -105,11 +107,13 @@ def main(pre, out):
     for k in ("near_fallback", "fallback", "missing", "near_missing", "stale"):
         v = np.array([m[k] for m in s.meta]); J[k] = {"frames": int((v > 0).sum()), "max": int(v.max())}
     # events: temporal spikes per tile
-    P, G, Z = (np.stack([r[i] for r in R]) for i in (1, 2, 3)); ev = []
-    for name, V in (("pop", P), ("geo", G)):
+    P, G, Z, S = (np.stack([r[i] for r in R]) for i in (1, 2, 3, 4)); ev = []
+    def excess(V):
         pad = np.pad(V, ((6, 6), (0, 0), (0, 0)), mode="reflect")
-        ref = np.sort(np.stack([pad[6 + o:6 + o + len(V)] for o in (-6, -5, -4, -3, -2, 2, 3, 4, 5, 6)]), axis=0)[6]
-        E = V - ref; J[name + "_spike_tiles"] = int((E > .15).sum()); J[name + "_spike_frames"] = [[R[t][0]["t"], int(c)] for t, c in enumerate((E > .15).sum((1, 2))) if c >= 6][:60]
+        return V - np.sort(np.stack([pad[6 + o:6 + o + len(V)] for o in (-6, -5, -4, -3, -2, 2, 3, 4, 5, 6)]), axis=0)[6]
+    E = excess(S) > 4; J["step_tiles"] = int(E.sum()); J["step_frames"] = sorted(([R[t][0]["t"], int(c)] for t, c in enumerate(E.sum((1, 2))) if c >= 12), key=lambda x: -x[1])[:12]
+    for name, V in (("pop", P), ("geo", G)):
+        E = excess(V); J[name + "_spike_tiles"] = int((E > .15).sum()); J[name + "_spike_frames"] = [[R[t][0]["t"], int(c)] for t, c in enumerate((E > .15).sum((1, 2))) if c >= 6][:60]
         E = E.copy()
         for _ in range(6):
             t, y, x = np.unravel_index(np.argmax(E), E.shape)
@@ -141,7 +145,7 @@ def table(d, b=None):
         for n, v in J["bands"].items():
             o = K["bands"].get(n) if K else None
             print(f"{p.stem:9} {n:8} {v['share']:5.2f}  " + "  ".join(f"{v[k]:7.3f}" + (f" ({o[k]:.3f})" if o else "") for k in ("shimmer", "pop", "geo")))
-        c = lambda J: " ".join(f"{k} {J[k]['frames']}f/{J[k]['max']}" for k in ("near_fallback", "fallback", "missing", "near_missing", "stale")) + f" | spikes pop {J['pop_spike_tiles']} geo {J['geo_spike_tiles']} | settled " + " ".join(f"{x['path_frame']}:{x['late']}/{x['late_p99']}/{x['sharp']}" for x in J["settled"])
+        c = lambda J: " ".join(f"{k} {J[k]['frames']}f/{J[k]['max']}" for k in ("near_fallback", "fallback", "missing", "near_missing", "stale")) + f" | spikes pop {J['pop_spike_tiles']} geo {J['geo_spike_tiles']} step {J.get('step_tiles')} {J.get('step_frames', [])[:4]} | settled " + " ".join(f"{x['path_frame']}:{x['late']}/{x['late_p99']}/{x['sharp']}" for x in J["settled"])
         print("   ", c(J));
         if K: print("  was", c(K))
 

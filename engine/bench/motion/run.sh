@@ -39,7 +39,7 @@ for c in "${CLIPS[@]}"; do
     walk)     one walk $D/walk.path.toml 0:700 2 200,330,376,420,560,690 "$@" & ;;
     strafe)   one strafe $D/strafe.path.toml 0:600 2 200,400,590 "$@" & ;;
     # short cuts for A/B loops on one fault
-    cshadow)  one cshadow olympus 3330:3620 2 3600 "$@" & ;;
+    cshadow)  one cshadow olympus 3084:3500 2 3400 "$@" & ;;
     *) echo "unknown clip $c" ;;
   esac
 done

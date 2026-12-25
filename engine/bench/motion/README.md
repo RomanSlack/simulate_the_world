@@ -16,13 +16,14 @@ python3 bench/motion/measure.py --table OUT_DIR [OUT_DIR_BEFORE]
 | `ridge` | over the Olympus crest at 60 m/s, about 45 m above the ground |
 | `walk` | owner pose: jog, turn 180 degrees in 0.75 s, twice |
 | `strafe` | owner pose: sideways at 2 m/s past grass, shrubs and cottonwoods |
-| `cshadow` | 3 s of `approach` that holds two cloud shadow map publishes (A/B loops) |
+| `cshadow` | `olympus` 30.8 to 35 s: its third cloud shadow map publish lands on frame 3468, the worst one measured (A/B loops) |
 
 The camera is a pure function of the frame, so two builds see the same views. `STW_MOTION_DUMP=PREFIX` makes stw write each
 frame's luma, half-resolution depth and camera. `measure.py` moves every pixel of a frame into the frame before with its own
 depth and both cameras, then reports per distance band: `shimmer` (mean luma change that motion does not explain), `pop`
 (share of pixels more than 12 levels outside what the previous frame showed around that point), `geo` (share whose depth
-the previous frame did not have). Events are 40 px tiles that change far more in one frame than in the frames around it;
+the previous frame did not have). `step` counts tiles whose mean brightness jumps in one frame, which `pop` misses when the
+jump is broad and small. Events are 40 px tiles that change far more in one frame than in the frames around it;
 `<clip>-events.jpg` shows each one two frames before to two frames after. `settled` compares the moving frame with the
 same camera held for 48 frames: `late` / its p99 (8 x 8 block means, luma levels) / `sharp` (gradient ratio, 1 = as sharp).
 
