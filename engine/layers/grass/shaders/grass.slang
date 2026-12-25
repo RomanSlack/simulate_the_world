@@ -176,6 +176,9 @@ uint4 hash4(uint a, uint b, uint c, uint d)
     return pcg4d(uint4(a, b, c, d));
 }
 
+// Cured share gained or lost between the driest and the greenest patch, blades and canopy alike.
+static const float PATCH_CURE = 1.8;
+
 // Explicit weight b(d): 1 inside R0, 0 beyond R1.
 // Canopy reflectance calibration (v13, rule 4): the residual canopy rendered 9 to 11% darker
 // and bluer than the explicit blades at the 60-90 m handoff (south and stand views:
@@ -789,6 +792,13 @@ uint forb_kind(uint seed)
 }
 
 // One wisp of a far tuft: a single tapered quad, four leaf fans and two stalk bundles per tuft.
+// Cheatgrass takes the driest patches and cures pinkish rust (measured G/R .68, darker than
+// bunchgrass straw). Blades, far tufts and canopy tint by the same planet-fixed cured patches.
+float3 drift_tint(float cure_bias)
+{
+    return lerp(float3(1.0), float3(.90, .78, .77), smoothstep(.0, .32, cure_bias));
+}
+
 BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
 {
     BladeOut o;
@@ -826,12 +836,12 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     o.rel = pc;
     o.n = normalize(cross(axis, across));
     o.t = axis;
-    float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2;
+    float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * PATCH_CURE;
     float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz, up));
     float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
     float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
-    float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25), cured);
-    if (stalk) rho = lerp(S.head.rgb * 1.12, S.green.rgb * 1.35, .79 * delay);
+    float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25) * drift_tint(cure_bias), cured);
+    if (stalk) rho = lerp(S.head.rgb * 1.12 * drift_tint(cure_bias), S.green.rgb * 1.35, .79 * delay);
     o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
     o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
     o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
@@ -920,12 +930,12 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     {
         head_type = S.count.w;
         len = S.shape.y * hs * (0.62 + 0.55 * r4);
-        w = max(S.shape.z * 0.45, 0.0012) * (.8 + .4 * r6);
+        w = clamp(S.shape.z * 0.45, 0.0011, 0.0028) * (.8 + .4 * r6);
         lean0 = 0.04 + 0.62 * r5 * sqrt(r5);
         // Last year's stalks are grey and mostly snapped. This year's ripen from the top.
         bool old = r9 < .10 + .22 * age;
         kinked = r10 < (old ? .55 : .07);
-        refl = old ? float3(.215, .188, .142) : lerp(head, head * float3(1.06, .95, .84), tone * .8);
+        refl = old ? float3(.215, .188, .142) : lerp(head, head * float3(1.06, .95, .84), tone * .8) * drift_tint((float(c.info.x >> 24u) / 255.0 - 0.5) * PATCH_CURE);
         refl *= 0.75 + 0.5 * r6;
         trans = 0.25;
     }
@@ -934,7 +944,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         len = S.shape.x * hs * (0.38 + 0.84 * r4);
         w = S.shape.z * (0.6 + 0.7 * r6);
         lean0 = lerp(S.lean.x, S.lean.y, r5);
-        float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2; // cured vs green patches
+        float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * PATCH_CURE; // cured vs green patches
         // Whole tussocks differ: some fully alive, some cured, some mixed (mean shift about 0).
         bool cured = r7 < saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55*delay);
         // Dead leaves of earlier years stay in the crown, bleached grey, and lie outward as a
@@ -950,7 +960,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         }
         else
         {
-            float3 straw = S.cured.rgb * lerp(float3(.88, .79, .72), float3(1.12, 1.14, 1.20), r11 * .75 + .25 * tone);
+            float3 straw = S.cured.rgb * lerp(float3(.88, .79, .72), float3(1.12, 1.14, 1.20), r11 * .75 + .25 * tone) * drift_tint(cure_bias);
             float3 live = S.green.rgb * lerp(float3(.76, .86, .66), float3(1.36, 1.18, .90), r11 * .7 + .3 * hashf(ch.z));
             refl = cured ? straw : live;
             trans = cured ? 0.35 : S.green.w; // canopy: the mean in Profile.geom.z
@@ -1262,7 +1272,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         float head = culm ? smoothstep(.61,.90,t) : .18 + .78 * sin(PI*t);
         cap = smoothstep(.1,.78,held * head * (.92 + .25 * r4));
     }
-    width *= 1.0 + cap * 1.25;
+    width *= 1.0 + cap * (culm ? .25 : 1.25); // a whole snow-loaded head read as a white cone
     // Analytic coverage (v12): tapered tips no narrower than WMIN_TIP_PX geometrically, with
     // opacity times true / geometric width (thin-line prefilter), and the strip drawn half a
     // pixel wider on each side so the fragment shader can fade both edges by distance.
@@ -1311,7 +1321,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (culm)
         refl = lerp(refl * lerp(float3(.80,.62,.48), float3(.72,.88,.62), tone * r9), refl, smoothstep(.0, .55, t)); // sheathed, redder or greener foot
     else if (!forest)
+    {
+        // Old tussocks stand in their own dead: sheaths and stubs turn the lower third grey.
+        refl = lerp(refl, WEATHERED * (.70 + .35 * r11), .75 * age * (1.0 - smoothstep(.12, .42, t)));
         refl *= lerp(float3(.86,.74,.62), float3(1.), smoothstep(.0, .22, t));
+    }
     if (culm && t >= head0 - 1e-4)
         refl *= lerp(float3(1.22,1.18,1.20),float3(1.1),delay);
     if (!forest && fr.snow.x > .0)
@@ -1636,7 +1650,7 @@ BladeTargets blade_fs(BladeOut i)
                        * (1.-smoothstep(.01,.05,fwidth(phase))) * i.leaf.z * step(i.leaf.x, .6);
             float fibre = weather(float2(z * 3.5, i.leaf.x * 18.) + i.leaf.y * 47.);
             float pale = weather(float2(z * .8, i.leaf.x * 12.) - i.leaf.y * 83.);
-            base *= 1. + .45 * fibre + .36 * pale - .28 * node;
+            base *= 1. + .45 * fibre + .36 * pale - .12 * node;
         }
         lit = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), round, dp);
         if (round && resolved > .0 && i.leaf.w == 0.)
@@ -1766,7 +1780,7 @@ float3 tuft_foot(float2 at, float3 sun_l)
             depth += exp(-q) * (.35 + 1.1 * streak) * saturate(h * 6.0);
         }
     }
-    return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
+    return float3(lerp(.24, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
 float4 canopy_main(FsIn i, out float share)
@@ -1905,7 +1919,7 @@ float4 canopy_main(FsIn i, out float share)
         float local = 1. - smoothstep(.30, .43, extent / float(fr.grid.x));
         support = 1. - smoothstep(.08, .64, mask.x) * local;
         bank = mask.y * (1.0 - smoothstep(38.0, 58.0, d));
-        cure_bias = (max(pc - 125.0 * bank, 0.0) / 255.0 - 0.5) * 1.2;
+        cure_bias = (max(pc - 125.0 * bank, 0.0) / 255.0 - 0.5) * PATCH_CURE;
         // swales: greener and denser (canopy only; see README)
         cure_bias -= 0.45 * wet;
         patch += 0.3 * wet;
@@ -1930,6 +1944,9 @@ float4 canopy_main(FsIn i, out float share)
     }
     float delay = green_delay(fr.debug.w + loc.z);
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + lerp(.22, .54, smoothstep(FAR_R0, FAR_R1, d)) * tuft, .22, 1.78);
+    // Blades shade each other in the traced shadows; past them the canopy stands alone and was
+    // lit as if every blade saw the sun, a pale strip under a low sun. Same loss, by sun height.
+    shade_sun *= lerp(lerp(.60, .84, smoothstep(.15, .75, dot(fr.sun.xyz, up))), 1.0, explicit_weight(d));
     // Passing gusts, as on the blades; gone where a wave spans only a few pixels.
     float calm = fr.wind_field[8].z;
     if (calm > .01)
@@ -1955,12 +1972,18 @@ float4 canopy_main(FsIn i, out float share)
             float lam = grass_share * P.ground.w * (1.0 - b) * (1.0 + patch) * max(.08, 1.0 + .64 * tuft);
             float size_scale = (1.0 - 0.69 * bank) * (1.0 + growth * (.72 / 128.));
             float r = P.geom.x * size_scale, hh = P.geom.y * size_scale;
-            float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
+            // Fill matches the blades at the handoff. Far slopes keep the old closed cover: with the
+            // sparse fill the reddish terrain albedo showed through on Olympus (b7, 2026-12-24).
+            float A = (PI * r * r + 2.0 * r * hh * tan_v) * lerp(P.canopy.w, 0.5, smoothstep(150.0, 600.0, d));
             float cq = 1.0 - exp(-lam * A);
             float3 m = float3(0.0, 0.0, 0.0);
             // Include the greener culms in the residual mean. Retain a
             // pigment floor in wet profiles that were already green.
-            float3 rho = max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.);
+            // Strong drifts belong to the bench. Far mountain slopes keep the calmer patches: at
+            // full strength they turned rust red on Olympus (b10, 2026-12-24).
+            float calm = q == 0u ? smoothstep(300.0, 900.0, d) : q == 4u ? 1.0 : smoothstep(150.0, 600.0, d);
+            float cb = cure_bias * lerp(1.0, .67, calm);
+            float3 rho = max(P.canopy.rgb + P.cure.rgb * cb, 0.) * lerp(drift_tint(cb), float3(1.0), calm);
             rho = lerp(rho, max(rho - .65*P.cure.rgb, float3(.071,.111,.052)),delay);
             float lean = P.geom.w;
             // Weighted by each element's projected area toward the eye (|n.v| for flat leaves,
@@ -2010,7 +2033,13 @@ float4 canopy_main(FsIn i, out float share)
     float3 foot_light = foot_mean;
     float3 sun_l = to_local(L);
     if (d < 40.0 && fr.snow.x <= 0.0)
-        foot_light = lerp(tuft_foot(loc.xy, sun_l), foot_mean, smoothstep(9.0, 26.0, d));
+    {
+        // Seen flat, each round shade shrinks to a level dark dash like a ripple on water, while
+        // real tufts hide their own feet: keep less of it at grazing views.
+        float seen = (1.0 - smoothstep(7.0, 20.0, d)) * lerp(.3, 1.0, smoothstep(.10, .45, mu_v));
+        float3 near_foot = tuft_foot(loc.xy, sun_l);
+        foot_light = lerp(foot_mean, near_foot, float3(seen, seen, 1.0 - smoothstep(9.0, 26.0, d)));
+    }
     float per_m = length(fr.l2f.xy);
     float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
     // Average across and along the footprint: thin things vanish at grazing views first.
