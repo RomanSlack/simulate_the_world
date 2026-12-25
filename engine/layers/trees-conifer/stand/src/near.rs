@@ -629,7 +629,7 @@ impl NearPlacement {
                 .into_iter()
                 .map(|(base, t)| ExtTree {
                     base,
-                    archetype: t.species as u32 * VARIANTS + t.variant as u32,
+                    archetype: crate::shoots::archetype_of(t.species as u32, t.variant as u32, t.height_m),
                     height_m: t.height_m,
                     yaw: (t.hash & 0xff) as f32 / 256.0 * std::f32::consts::TAU,
                     seed: t.hash,
@@ -637,7 +637,7 @@ impl NearPlacement {
                 })
                 .collect()
         });
-        ExtraTrees { archetypes: library(), optics: CONIFERS.iter().chain([&SNAG]).map(optics).collect(), place, radius_m, fade_m, applied: None }
+        ExtraTrees { archetypes: crate::shoots::library().iter().map(|t| t.arch.clone()).collect(), optics: CONIFERS.iter().chain([&SNAG]).map(optics).collect(), place, radius_m, fade_m, applied: None }
     }
 }
 
