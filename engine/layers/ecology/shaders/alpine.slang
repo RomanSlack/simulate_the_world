@@ -14,9 +14,9 @@ struct AlpineFrame
 {
     int4 q;        // xyz: camera ECEF in 2^-8 m units (floor); w: 1 near grid, 2 distant ring, 3 both
     float4 sub;    // xyz: its fraction; w: snow threshold (falls with a bigger snow year)
-    float4 rel;    // xyz: camera minus the grid anchor (m, ECEF axes); w: 1 / grid width
-    float4 east;   // xyz: anchor east
-    float4 north;  // xyz: anchor north
+    float4 rel;    // xyz: camera minus the grid anchor (m, ECEF axes); w: unused
+    float4 east;   // xyz: anchor east; w: 1 / grid width east
+    float4 north;  // xyz: anchor north; w: 1 / grid width north
     float4 plane[3];  // joint set A, joint set B, sheeting: direction / spacing (1/m), w camera phase mod 1024
     float4 flow[4];   // horizontal directions 45 deg apart: xyz, w camera phase (m) mod 4096
     float4 far[3];    // rel, east and north of the distant ring
@@ -181,8 +181,8 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     if (A.q.w == 0) return o;
     // the 4 m grid where it reaches, the 32 m ring beyond it
     float3 r = A.rel.xyz + p, rf = A.far[0].xyz + p;
-    float2 uv = float2(dot(r, A.east.xyz), dot(r, A.north.xyz)) * A.rel.w + 0.5;
-    float2 uf = float2(dot(rf, A.far[1].xyz), dot(rf, A.far[2].xyz)) * A.far[0].w + 0.5;
+    float2 uv = float2(dot(r, A.east.xyz) * A.east.w, dot(r, A.north.xyz) * A.north.w) + 0.5;
+    float2 uf = float2(dot(rf, A.far[1].xyz) * A.far[1].w, dot(rf, A.far[2].xyz) * A.far[2].w) + 0.5;
     float inside = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
     float k_near = (A.q.w & 1) != 0 ? smoothstep(0.0, 0.06, inside) : 0.0;
     float inside_far = min(min(uf.x, uf.y), min(1.0 - uf.x, 1.0 - uf.y));
@@ -297,8 +297,9 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     if (slab > 0.0)
     {
         float body = 1.0 + 0.10 * n13.w + 0.12 * n11.w + 0.10 * n9.w + 0.07 * n7.w + 0.08 * n5.w + 0.12 * n3.w;
-        float iron = smoothstep(0.05, 0.70, n11.w - 0.4 * n13.w + 0.35 * n9.w);
-        rho_s = lerp(float3(0.402, 0.312, 0.262), float3(0.330, 0.200, 0.132), 0.55 * iron) * body;
+        // iron skins the polish in patches of metres, rust red beside bare pink quartzite
+        float iron = smoothstep(0.0, 0.45, n11.w - 0.4 * n13.w + 0.35 * n9.w);
+        rho_s = lerp(float3(0.390, 0.312, 0.268), float3(0.335, 0.182, 0.112), 0.75 * iron) * body;
         // joints: three plane sets, bent a little by the 8 m and 2 m noise
         float crack = 0.0;
         int3 plate = 0;

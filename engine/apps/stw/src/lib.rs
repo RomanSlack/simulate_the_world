@@ -12,7 +12,6 @@ pub mod glue;
 pub mod horizon;
 pub mod overlay;
 mod plant_snow;
-mod wind;
 pub mod record;
 mod runoff;
 pub mod snowfall;

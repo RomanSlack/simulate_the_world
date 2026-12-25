@@ -36,12 +36,17 @@ pub struct Frame {
 
 type Baked = Arc<Field>;
 
+/// Water level (ellipsoidal m) of the lake whose padded mask holds (lat, lon) degrees.
+pub type LakeLevelFn = stw_trees_broadleaf::shore::LakeLevelFn;
+
+type BakeFn = fn(&Terrain, Option<&LakeLevelFn>, (i32, i32)) -> Baked;
+
 /// One square grid round the lattice point nearest the camera: its texture and the bake under way.
 struct Ring {
     label: &'static str,
     n: usize,
     lattice_deg: f64,
-    bake: fn(&Terrain, (i32, i32)) -> Baked,
+    bake: BakeFn,
     texture: wgpu::Texture,
     /// Anchor in the texture, and whether it holds alpine ground.
     held: Option<((i32, i32), bool)>,
@@ -50,6 +55,7 @@ struct Ring {
 
 pub struct Alpine {
     terrain: Arc<Terrain>,
+    lakes: Option<LakeLevelFn>,
     near: Ring,
     far: Ring,
     /// Day of year of the last frame.
@@ -63,10 +69,10 @@ fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
 }
 
 /// The shared landform field over this terrain and its July albedo.
-pub fn field(t: &Terrain, a: (i32, i32)) -> Baked {
+pub fn field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
     let t0 = std::time::Instant::now();
-    let f = Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, a);
+    let f = Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a);
     if t0.elapsed().as_secs_f64() > 0.05 {
         eprintln!("alpine: field at anchor {a:?} ({}) in {:.0} ms", if f.data.is_some() { "in the zone" } else { "none" }, t0.elapsed().as_secs_f64() * 1e3);
     }
@@ -74,11 +80,11 @@ pub fn field(t: &Terrain, a: (i32, i32)) -> Baked {
 }
 
 /// The distant ring round lattice point `a` of `FAR_ANCHOR_DEG`.
-fn far_field(t: &Terrain, a: (i32, i32)) -> Baked {
+fn far_field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
     let t0 = std::time::Instant::now();
     let at = (a.0 as f64 * FAR_ANCHOR_DEG, a.1 as f64 * FAR_ANCHOR_DEG);
-    let data = alpine::bake(&|la, lo| t.height_at(la, lo, FAR_LEVEL).0 as f32, &plants, at, FAR_N, FAR_STEP_M);
+    let data = alpine::bake(&|la, lo| t.height_at(la, lo, FAR_LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a, FAR_ANCHOR_DEG, FAR_N, FAR_STEP_M);
     eprintln!("alpine: distant ring at {at:?} ({}) in {:.0} ms", if data.is_some() { "in the zone" } else { "none" }, t0.elapsed().as_secs_f64() * 1e3);
     Arc::new(Field { anchor: a, data, n: FAR_N })
 }
@@ -86,14 +92,14 @@ fn far_field(t: &Terrain, a: (i32, i32)) -> Baked {
 impl Alpine {
     /// The field and today's snow threshold for the plant layers.
     pub fn ground_fn(&self) -> stw_grass::AlpineFn {
-        let (t, day) = (self.terrain.clone(), self.day.clone());
-        Arc::new(move |lat, lon| (field(&t, alpine::anchor(lat, lon)), alpine::snow_threshold(day.load(Ordering::Relaxed) as f64)))
+        let (t, lakes, day) = (self.terrain.clone(), self.lakes.clone(), self.day.clone());
+        Arc::new(move |lat, lon| (field(&t, lakes.as_ref(), alpine::anchor(lat, lon)), alpine::snow_threshold(day.load(Ordering::Relaxed) as f64)))
     }
 
-    pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>) -> Self {
+    pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> Self {
         let near = Ring::new(gpu, "app.alpine_field", N, alpine::ANCHOR_DEG, field);
         let far = Ring::new(gpu, "app.alpine_far", FAR_N, FAR_ANCHOR_DEG, far_field);
-        Self { terrain, near, far, day: Default::default() }
+        Self { terrain, lakes, near, far, day: Default::default() }
     }
 
     /// The near and the distant field.
@@ -105,7 +111,7 @@ impl Alpine {
         self.day.store(day, Ordering::Relaxed);
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam);
         let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
-        let on = [&mut self.near, &mut self.far].map(|r| r.update(gpu, &self.terrain, lat, lon));
+        let on = [&mut self.near, &mut self.far].map(|r| r.update(gpu, &self.terrain, self.lakes.as_ref(), lat, lon));
         if on == [false; 2] {
             return Frame::default();
         }
@@ -113,11 +119,14 @@ impl Alpine {
         // Plane of a grid: camera from its origin and its axes. Any origin height does, only the
         // horizontal parts are read.
         let plane_of = |r: &Ring, step_m: f64| {
-            let (la, lo) = r.held.map_or((lat, lon), |h| (h.0.0 as f64 * r.lattice_deg, h.0.1 as f64 * r.lattice_deg));
+            let a = r.held.map_or((0, 0), |h| h.0);
+            let (la, lo) = (a.0 as f64 * r.lattice_deg, a.1 as f64 * r.lattice_deg);
+            let (cn, ce) = alpine::cell_m(a, r.lattice_deg, step_m);
+            let scale = |cell: f64| 1.0 / (r.n as f64 * cell);
             let up = stw_planet_shape::normal_from_geodetic(la.to_radians(), lo.to_radians());
             let east = DVec3::Z.cross(up).normalize();
             let origin = stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), 3_000.0);
-            [v(cam - origin, 1.0 / (r.n as f64 * step_m)), v(east, 0.0), v(up.cross(east), 0.0)]
+            [v(cam - origin, 0.0), v(east, scale(ce)), v(up.cross(east), scale(cn))]
         };
         let [rel, east, north] = plane_of(&self.near, STEP_M);
         let far = plane_of(&self.far, FAR_STEP_M);
@@ -148,7 +157,7 @@ impl Alpine {
 }
 
 impl Ring {
-    fn new(gpu: &GpuContext, label: &'static str, n: usize, lattice_deg: f64, bake: fn(&Terrain, (i32, i32)) -> Baked) -> Self {
+    fn new(gpu: &GpuContext, label: &'static str, n: usize, lattice_deg: f64, bake: BakeFn) -> Self {
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 2 },
@@ -164,18 +173,18 @@ impl Ring {
     }
 
     /// Follows the camera; whether the texture holds alpine ground.
-    fn update(&mut self, gpu: &GpuContext, terrain: &Arc<Terrain>, lat: f64, lon: f64) -> bool {
+    fn update(&mut self, gpu: &GpuContext, terrain: &Arc<Terrain>, lakes: Option<&LakeLevelFn>, lat: f64, lon: f64) -> bool {
         let want = ((lat / self.lattice_deg).round() as i32, (lon / self.lattice_deg).round() as i32);
         if self.held.is_none() {
-            let b = (self.bake)(terrain, want);
+            let b = (self.bake)(terrain, lakes, want);
             self.upload(gpu, b);
         } else if self.work.as_ref().is_some_and(|w| w.is_finished()) {
             if let Ok(b) = self.work.take().unwrap().join() {
                 self.upload(gpu, b);
             }
         } else if self.work.is_none() && self.held.is_some_and(|h| h.0 != want) {
-            let (t, bake) = (terrain.clone(), self.bake);
-            self.work = Some(std::thread::spawn(move || bake(&t, want)));
+            let (t, lakes, bake) = (terrain.clone(), lakes.cloned(), self.bake);
+            self.work = Some(std::thread::spawn(move || bake(&t, lakes.as_ref(), want)));
         }
         self.held.is_some_and(|h| h.1)
     }
@@ -202,6 +211,10 @@ impl Ring {
     }
 }
 
+/// Islands ask the near grid what they stand on: it reaches 4.1 km from an anchor that lies up to
+/// 1.4 km from the camera, and its broadest means need 160 m more.
+const ISLAND_RADIUS_M: f64 = 2_500.0;
+
 /// Willow scrub is under 3 px high beyond this at 1080p and 45 degrees.
 const WILLOW_RADIUS_M: f64 = 420.0;
 
@@ -212,7 +225,7 @@ pub type RockFn = Arc<dyn Fn(f64, f64) -> bool + Send + Sync>;
 /// drawn, because the stand's far layer does not know them.
 /// Returns the test for rock underfoot that the shore willows use: it reads the field of the
 /// placement in progress, never bakes one, so it may be called from rayon workers.
-pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<(stw_water_lakes::Lakes, u32)>) -> RockFn {
+pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> RockFn {
     use stw_trees_conifer_stand::near::{CONIFERS, VARIANTS};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
@@ -225,20 +238,21 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
     x.place = Arc::new(move |lat, lon, r| {
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| [0.0, 0.3].iter().any(|d| l.water_at(la, lo, *m, h - d).is_some()));
+        // the lake and ground within a root's depth of its level; farther below lies the slope under the outlet
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-0.6..0.7).contains(&(h - s)));
         all.retain(|t| {
-            // the ground's height: a base is sunk by a share of the tree's, which reads as a spill
+            // the ground's height: a base is sunk by a share of the tree's height
             let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(t.base);
             let (la, lo) = (la.to_degrees(), lo.to_degrees());
             !wet(la, lo, height(la, lo))
         });
-        let ground = field(&terrain, alpine::anchor(lat, lon));
+        let ground = field(&terrain, lakes.as_ref(), alpine::anchor(lat, lon));
         *held.lock().unwrap() = Some(ground.clone());
         let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, |c| alpine::wood_share(c, ground.stone(la, lo)));
         let mix = |la: f64, lo: f64, h: f64, nu: f32| {
             ground.mix(la, lo, stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), h).to_array(), nu, 2.0)
         };
-        let mut trees = alpine::islands(&height, &wood, &wet, lat, lon, r);
+        let mut trees = alpine::islands(&height, &wood, &wet, lat, lon, r.min(ISLAND_RADIUS_M));
         if ground.data.is_some() {
             trees.extend(alpine::willows(&height, &mix, &wet, lat, lon, r.min(WILLOW_RADIUS_M)));
         }
