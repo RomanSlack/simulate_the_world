@@ -660,6 +660,11 @@ impl SeasonKey {
         (&self.albedo, self.lakes) != (&old.albedo, old.lakes)
     }
 
+    /// A new engine needs all of its parts, so without a snow field for the date it is not started.
+    fn cannot_be_built(&self, old: &Self) -> bool {
+        self.needs_new_engine(old) && self.snow == "missing"
+    }
+
     /// The key of the data in the engine after a swap from `old` to this one, where a part that
     /// could not be loaded keeps its old data (and so is asked for again on the way back).
     fn loaded(self, old: &Self, clouds: bool, snow: bool) -> Self {
@@ -1030,7 +1035,10 @@ impl Run {
         {
             self.season_pending = None;
             let key = season_key(&self.args, u);
-            if key != self.season && self.season_job.as_ref().is_none_or(|j| j.0 != key) {
+            if key.cannot_be_built(&self.season) {
+                eprintln!("stw: no snow field within {} min of {}-{:02}-{:02}: keeping the old season data", engine::SNOW_FIELD_MAX_MINUTES, u.0, u.1, u.2);
+                self.season_failed = Some(key);
+            } else if key != self.season && self.season_job.as_ref().is_none_or(|j| j.0 != key) {
                 eprintln!("stw: season data {} -> {} for {}-{:02}-{:02}: loading", self.season, key, u.0, u.1, u.2);
                 // a job for an older key finishes on its own and is dropped
                 self.season_job = Some((key.clone(), u, Instant::now(), SeasonLoad::start(gpu, &self.args, &self.season, &key, u)));
@@ -2485,6 +2493,9 @@ mod tests {
         let new = SeasonKey { snow: "missing".into(), clouds: "y".into(), ..old.clone() };
         assert_eq!(new.clone().loaded(&old, true, false), SeasonKey { clouds: "y".into(), ..old.clone() });
         assert_eq!(new.clone().loaded(&old, false, false), old);
+        // no snow field: a new engine for that date would fail after building for seconds
+        assert!(SeasonKey { lakes: 1, ..new.clone() }.cannot_be_built(&old));
+        assert!(!new.cannot_be_built(&old), "the clouds of that date can still be swapped in");
     }
 
     #[test]
