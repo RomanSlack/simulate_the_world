@@ -895,7 +895,7 @@ float4 stand_pixel(int2 px, uint2 size, Rim rim)
                     float s0 = (1.0 - d) / mu0;
                     float rt0 = s0 * mu0 + d;
 
-                    float vis = stand_sun(px, ndl, rim.on);
+                    float vis = stand_sun(px, ndl, false);
 
                     // Canopy fill (CPU twin: canopy_fill): one bounce off the surrounding stand,
                     // at the reference (horizontal irradiance 1) and now.

@@ -150,7 +150,19 @@ void crest_stand(uint3 id : SV_DispatchThreadID)
         rim.back = 0.0;
         rim.dx = rim.off;
         rim.dy = rim.off;
-        stand_pixel(es, size, rim);
+        // The row on the crest is the wood of the slope below it: where that is rock or meadow a
+        // dozen rows down, a strip along the very edge is left out.
+        int2 low = int2(e.x, min(e.y + 12, int(size.y) - 1));
+        float dl = length(rel_at(low, size));
+        bool below = dl > 0.8 * length(pe) && dl < length(pe) + 5.0;
+        float least = 1.0;
+        for (int k = 0; k < 2; k++)
+        {
+            stand_pixel(k == 0 && below ? low : es, size, rim);
+            float share = rim_stand.cover * rim_stand.weight;
+            least = min(least, share);
+        }
+        rim_stand.cover = rim_stand.weight > 1e-3 ? least / rim_stand.weight : 0.0;
         a = float4(rim_stand.cover, rim_stand.form);
         b = float4(rim_stand.dec, rim_stand.weight, length(pe), 0.0);
         l = float4(rim_stand.light, 0.0);
@@ -246,8 +258,8 @@ float4 crest_crowns(int2 px, uint2 size, float3 pe, float3 off, float3 dir, floa
             float2 dome = float2(2.0 * zn - 1.0, 0.0);
             float Rz = R * lump * (cone ? 1.25 * (1.0 - zn) : sqrt(max(1.0 - dome.x * dome.x, 0.0)));
             float cov = saturate(0.5 + (Rz - abs(b)) / foot) * saturate(0.5 + (H - z) / foot) * saturate(0.5 + (z - hb) / foot) * w;
-            // Lit tops over shaded skirts, mean 1 over the crown.
-            float shade = lerp(0.62, 1.3, zn) * (0.8 + 0.4 * float((h.x ^ h.z) & 255u) / 255.0);
+            // Lit tops over shaded skirts; edge-on one sees more of the shaded side than from above.
+            float shade = lerp(0.4, 1.0, zn) * (0.8 + 0.4 * float((h.x ^ h.z) & 255u) / 255.0);
             // Boughs in light and in shade, about 1 m wide, where a pixel still shows them.
             uint3 hb3 = pcg3d(uint3(h.y, uint(int(floor(b / 1.1)) + 64), uint(int(floor(z / 0.9)) + 64)));
             shade *= lerp(1.0, 0.45 + 1.1 * float(hb3.x >> 8u) / 16777216.0, saturate(1.5 - foot));
@@ -269,7 +281,7 @@ float canopy_top(float2 cell, float foot)
         int2 c = (int2(floor(cell)) + F.map_cell.xy) >> sh;
         h[k] = float(pcg3d(uint3(asuint(c), uint(sh) + 91u)).x >> 8u) / 16777216.0;
     }
-    return 0.25 + 0.8 * lerp(h[0], h[1], frac(lv));
+    return 0.15 + 0.65 * lerp(h[0], h[1], frac(lv));
 }
 
 // Trees of the crest pixel (px.x, row) as pixel px sees them: hazed light times opacity, opacity.
