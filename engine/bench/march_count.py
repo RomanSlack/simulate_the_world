@@ -61,3 +61,14 @@ for front, back in ((mapped_tree, "shrubs"), (mapped_tree, "steppe"), (hit["shru
     nm = "mapped tree" if front is mapped_tree else "near tree/blade" if front is near else "solid shrub"
     c = view[back] + sun[back]
     print(f"  {back} behind a {nm}: {pc(front & full[back], full[back]):.1f}% of its full px, {100 * float(c[front].sum()) / max(float(c.sum()), 1):.1f}% of its cells")
+# After the skips other lanes already have on the way: near trees and full blades hide all three
+# (cost-stand 594d815e, cost-steppe efc79a56, shrubs only by a full blade), a mapped tree hides
+# shrubs (cost-shrubs-surface 519ef9ba). What a link from the stand and shrubs to the steppe adds.
+cells = {k: view[k] + sun[k] for k in P}
+gone = {"stand": near, "shrubs": (blade >= 1) | (mapped_tree & (blade <= 0)), "steppe": near}
+left = {k: march[k] & ~gone[k] for k in P}
+l3 = sum(m.astype(int) for m in left.values())
+rest = sum(float(cells[k][left[k]].sum()) for k in P)
+print(f"after the skips on the way: {100 * rest / total:.1f}% of the cells left; marched by two or more {pc(l3 > 1, l3 > 0):.1f}% of the pixels still marched")
+for name, k, m in (("shrubs behind a near tree", "shrubs", near), ("steppe behind a mapped tree", "steppe", mapped_tree & (blade <= 0)), ("steppe where shrubs cover all", "steppe", (w_shrub >= 0.999) & ~mapped_tree)):
+    print(f"  still to win, {name}: {100 * float(cells[k][left[k] & m].sum()) / total:.2f}% of all cells, {pc(left[k] & m):.2f}% of the screen")
