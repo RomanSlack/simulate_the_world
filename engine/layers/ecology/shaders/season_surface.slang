@@ -17,6 +17,7 @@ static const uint TOP_LEVEL = 18u; // finest community level uploaded (src/seaso
 static const float2 FADE_M = float2(700.0, 2200.0);
 static const uint PATCH_SHIFT = 12u; // 9.5 m: a thicket clump, a tree
 static const uint CLONE_SHIFT = 15u; // 76 m: an aspen clone, an oak clone
+static const uint STAND_SHIFT = 17u; // 305 m: a thicket that is mostly maple or mostly oak (an estimate)
 
 struct Frame
 {
@@ -179,6 +180,10 @@ void season_main(uint3 id : SV_DispatchThreadID)
             float damp = clamp(9.0 * hollow - 1.3 * ns, -0.80, 0.90);
             float maple = w[2] / mixed;
             maple = damp > 0.0 ? lerp(maple, 1.0, damp) : maple * (1.0 + damp);
+            // One of them rules a stand. The stand's even draw against the share keeps the mean of many.
+            float edge = clamp(min(maple, 1.0 - maple), 1e-3, 1.0 / 6.0);
+            float ruled = saturate((maple - unit(patch_at(key, STAND_SHIFT).x)) / (2.0 * edge) + 0.5);
+            maple = lerp(ruled, maple, smoothstep(60.0, 150.0, foot));
             w[2] = mixed * maple;
             w[3] = mixed - w[2];
         }
