@@ -8,7 +8,7 @@ def ld(d, e, t, c): return np.fromfile(next(d.glob("*" + e)), t).reshape(H, W, c
 def p50(d, k):
     v = [json.loads(x)["passes"].get(k, 0) for x in open(d / "stats.jsonl") if '"gpu"' in x][-80:-1]
     return st.median(v) if v else 0
-for v in sorted(x for x in Path(sys.argv[1]).iterdir() if x.is_dir()):
+for v in sorted(x for x in Path(sys.argv[1]).iterdir() if x.is_dir() and not x.name.startswith("tab-")):
     print("==", v.name)
     runs = {d.name: d for d in sorted(v.iterdir()) if list(d.glob("*.sunvis.f32"))}
     for n, d in runs.items():
@@ -29,3 +29,6 @@ for v in sorted(x for x in Path(sys.argv[1]).iterdir() if x.is_dir()):
             if c == 4 and ty == "<f2": z = z / np.maximum(np.nan_to_num(np.abs(y)).mean(), 1e-9)
             o.append("%s mean %.6f max %.4f changed %.5f" % (e.split(".")[1], z.mean(), z.max(), (z.max(-1) > (1e-3 if ty != "u1" else 0)).mean()))
         print("%-9s p50 ms: %s | %s" % (n, t, " | ".join(o)))
+    for n, d in runs.items():
+        h = [json.loads(x)["passes"].get("app.horizon_pages", 0) for x in open(d / "stats.jsonl") if '"gpu"' in x]
+        if h: print("%-9s horizon pages ms: p50 %.3f p99 %.3f max %.3f, frames over 0.02 ms %d of %d" % (n, st.median(h), sorted(h)[int(len(h) * .99)], max(h), sum(x > 0.02 for x in h), len(h)))
