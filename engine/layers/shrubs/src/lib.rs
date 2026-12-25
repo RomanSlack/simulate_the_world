@@ -371,16 +371,17 @@ impl ShrubCover {
     }
 
     pub fn open(dir: &Path) -> Result<Self, String> {
-        let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json")).map_err(|e| format!("{}: {e}", dir.display()))?)
-            .map_err(|e| e.to_string())?;
+        let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json")).map_err(|e| format!("{}: {e}", dir.join("index.json").display()))?)
+            .map_err(|e| format!("{}: {e}", dir.join("index.json").display()))?;
         if idx["format"].as_str() != Some("stw-shrubs-cover/2") || idx["level"].as_u64() != Some(18) {
             return Err(format!("{}: not stw-shrubs-cover/2 at level 18", dir.display()));
         }
         let g = |k: &str| idx[k].as_u64().map(|v| v as u32).ok_or(format!("index.json: no {k}"));
         let (face, ci0, cj0, ni, nj) = (g("face")?, g("ci0")?, g("cj0")?, g("ni")?, g("nj")?);
-        let bytes = std::fs::read(dir.join("cover.bin")).map_err(|e| format!("cover.bin: {e}"))?;
+        let path = dir.join("cover.bin");
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         if bytes.len() != (ni * nj * 4) as usize {
-            return Err(format!("cover.bin: {} bytes, expected {}", bytes.len(), ni * nj * 4));
+            return Err(format!("{}: cut short or damaged, {} bytes, expected {}", path.display(), bytes.len(), ni * nj * 4));
         }
         let texels = bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         Ok(Self { face, ci0, cj0, ni, nj, texels })
@@ -412,6 +413,21 @@ impl ShrubCover {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cover_grid_that_was_cut_short_names_the_file() {
+        let dir = std::env::temp_dir().join(format!("stw-shrubs-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.json"), r#"{"format":"stw-shrubs-cover/2","level":18,"face":4,"ci0":0,"cj0":0,"ni":2,"nj":3}"#).unwrap();
+        std::fs::write(dir.join("cover.bin"), [1; 24]).unwrap();
+        assert_eq!(ShrubCover::open(&dir).err(), None);
+        for name in ["cover.bin", "index.json"] {
+            std::fs::write(dir.join(name), [b'{'; 20]).unwrap();
+            let e = ShrubCover::open(&dir).err().unwrap_or_default();
+            assert!(e.contains(dir.join(name).to_str().unwrap()), "{name}: {e}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn forms_by_name() {
