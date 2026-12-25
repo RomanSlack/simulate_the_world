@@ -110,6 +110,17 @@ pub fn rain_mm_h(camera: DVec3, cloud_s: f64, now: &Now, snapshot: &stw_clouds::
     12. * now.rain * t * t * (3. - 2. * t)
 }
 
+/// `weather.map` is drawn in this many shares, one per frame.
+const MAP_SHARES: u32 = 8;
+
+/// First row and number of rows of `weather.map` to draw: everything after a jump, for new
+/// ground or with a fast clock (more than half a world second per frame), else one share. A
+/// texel is 400 m wide; in 8 frames at that limit a 20 m/s cloud moves 80 m, in real time 3 m.
+fn map_rows(frame: u32, whole: bool) -> (u32, u32) {
+    let rows = SKY_N / MAP_SHARES;
+    if whole { (0, SKY_N) } else { (frame % MAP_SHARES * rows, rows) }
+}
+
 struct Ground {
     lat: f64,
     lon: f64,
@@ -131,6 +142,10 @@ struct Shared {
     size: (u32, u32),
     active: bool,
     frame: u32,
+    /// World second of the last frame that drew `weather.map`, if the frame before this one did.
+    mapped: Option<f64>,
+    /// First row and number of rows of `weather.map` to draw in this frame.
+    rows: (u32, u32),
 }
 
 pub struct LocalAir {
@@ -302,6 +317,8 @@ impl LocalAir {
             size: (w, h),
             active: false,
             frame: 0,
+            mapped: None,
+            rows: (0, SKY_N),
         };
         graph.import_texture(AIR, shared.air.clone());
         let s = Rc::new(RefCell::new(shared));
@@ -385,6 +402,7 @@ impl LocalAir {
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &Frame) {
         let mut s = self.s.borrow_mut();
         s.frame = s.frame.wrapping_add(1);
+        let mapped = s.mapped.take().filter(|t| (f.world_s - t).abs() < 0.5);
         let (lat, lon, h) = ecef_to_geodetic(f.camera);
         let snap = |x: f64| (x.to_degrees() / ANCHOR_DEG).round() * ANCHOR_DEG;
         let want = (snap(lat), snap(lon));
@@ -410,6 +428,7 @@ impl LocalAir {
             }
             r => r.and_then(Result::ok),
         };
+        let new_ground = ready.is_some();
         if let Some(g) = ready {
             self.pending = None;
             let half: Vec<[u16; 4]> = g.texels.iter().map(|t| t.map(stw_clouds::field::f16_bits)).collect();
@@ -426,6 +445,8 @@ impl LocalAir {
         let altitude = rel.dot(up) + (e * e + m * m) / (2. * 6_371_000.);
         let phase = std::array::from_fn(|k| v(phase(origin, k, f.world_s), PERIOD_M[k]));
         let pool = n.fog * g.relief;
+        s.rows = map_rows(s.frame, mapped.is_none() || new_ground);
+        s.mapped = Some(f.world_s);
         let u = AirGpu {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             east: v(east, e),
@@ -440,7 +461,7 @@ impl LocalAir {
             haze: [0.00011 * n.haze * g.relief, 330., rain, n.threshold],
             wind: [0., 0., (0.05 * f.wind[0]) as f32, (0.05 * f.wind[1]) as f32],
             phase,
-            band: [g.lowest, 0., 0., 0.],
+            band: [g.lowest, 0., s.rows.0 as f32, 0.],
         };
         gpu.queue.write_buffer(&s.uniform, 0, bytemuck::bytes_of(&u));
     }
@@ -488,7 +509,7 @@ impl Pass for MapPass {
         c.set_pipeline(&self.pipeline);
         c.set_bind_group(0, &own, &[]);
         c.set_bind_group(1, &clouds, &[]);
-        c.dispatch_workgroups(SKY_N / 8, SKY_N / 8, 1);
+        c.dispatch_workgroups(SKY_N / 8, s.rows.1 / 8, 1);
     }
 }
 
@@ -582,6 +603,20 @@ mod tests {
             let miss = phase(b, k, t) - phase(a, k, t) - (b - a) / period;
             let miss = miss.map(|x| x - x.round()) * period;
             assert!(miss.length() < 1., "{k}: {miss}");
+        }
+    }
+
+    #[test]
+    fn shares_cover_the_map() {
+        assert_eq!(map_rows(5, true), (0, SKY_N));
+        for start in [0, 3, 4090] {
+            let mut drawn = [0; SKY_N as usize];
+            for f in start..start + MAP_SHARES {
+                let (first, n) = map_rows(f, false);
+                assert!(first % 8 == 0 && n % 8 == 0);
+                (first..first + n).for_each(|r| drawn[r as usize] += 1);
+            }
+            assert!(drawn.iter().all(|&n| n == 1));
         }
     }
 

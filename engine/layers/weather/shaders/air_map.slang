@@ -13,11 +13,13 @@
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void map_main(uint3 id : SV_DispatchThreadID)
+void map_main(uint3 thread : SV_DispatchThreadID)
 {
+    // The pass draws a share of the rows per frame (air.rs `map_rows`).
+    uint2 id = thread.xy + uint2(0, uint(af.band.z));
     uint n = uint(2.0 * af.grid.x / af.grid.z + 0.5);
-    if (any(id.xy >= n)) return;
-    float2 q = ((float2(id.xy) + 0.5) / float(n) * 2.0 - 1.0) * af.grid.x;
+    if (any(id >= n)) return;
+    float2 q = ((float2(id) + 0.5) / float(n) * 2.0 - 1.0) * af.grid.x;
     float h0 = ground.SampleLevel(lin, q / (2.0 * af.grid.x) + 0.5, 0.0).x;
 
     // Highest line of sight to the sun over the terrain on the way there.
@@ -71,5 +73,5 @@ void map_main(uint3 id : SV_DispatchThreadID)
         weight += w;
     }
     float rain = smoothstep(af.haze.w, 2.6 * af.haze.w, source);
-    sky_map.Store(id.xy, float4(min(tau, 1000.0), base, rain, max(shade, h0 - 200.0)));
+    sky_map.Store(id, float4(min(tau, 1000.0), base, rain, max(shade, h0 - 200.0)));
 }
