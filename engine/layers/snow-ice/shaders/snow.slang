@@ -230,6 +230,40 @@ float glint_ratio(int3 lp, uint lvl, int3 hb, float pdir)
     return poisson_inv(lam, (float(h.x >> 8u) + .5) / 16777216.0) / lam;
 }
 
+// Snow surface micro-relief (snow-ice-0002): drift undulations, wind ripples and
+// sastrugi as a height field h = sum a(lambda) gnoise3, wavelengths RELIEF_W (0.25 to
+// 16 m), a = RELIEF_A lambda^RELIEF_H m; the shading normal tilts by its tangential
+// gradient. Octaves fade out from 4 to 2 footprints per wavelength (ADR 0010), so the
+// relief never aliases; the lattice is offset from the cover noise's (decorrelated).
+float3 snow_relief(LatticePoint3 lp, float foot, float3 n, float3 up, inout float pockets)
+{
+    if (F.cam_frac.w <= 0.5 || F.relief.x <= 0.0)
+        return n;
+    LatticePoint3 lr = lp;
+    lr.p += int3(F.relief_off.xyz);
+    float3 grad = float3(0.0, 0.0, 0.0);
+    uint no = uint(F.misc.w);
+    for (uint o = 0u; o < no; o++)
+    {
+        uint w = F.oct[o].w;
+        float lambda = exp2(float(w) - 8.0);
+        float m = saturate((lambda / foot - 2.0) * 0.5);
+        if (w <= uint(F.relief.z) && m > 0.0)
+        {
+            OctaveSeed3 os;
+            os.s = F.oct[o].xyz;
+            os.off = F.off[o].xyz;
+            float4 g = gnoise3(lr, w, os);
+            if (lambda >= 0.5 && lambda <= 4.0) pockets += 0.48 * m * g.x;
+            // gnoise3 includes the reciprocal octave size. Its gradient
+            // is per lattice unit, and the lattice has 256 units per metre.
+            grad += (F.relief.x * pow(lambda, F.relief.y) * m * 256.0) * g.yzw;
+        }
+    }
+    grad -= dot(grad, up) * up;
+    return normalize(n - grad);
+}
+
 [numthreads(8, 8, 1)]
 void snow_main(uint3 id : SV_DispatchThreadID)
 {
@@ -350,40 +384,11 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     lp.p = F.cam_units.xyz + int3(ui);
     lp.sub = u - ui;
 
-    // Snow surface micro-relief (snow-ice-0002): drift undulations, wind ripples and
-    // sastrugi as a height field h = sum a(lambda) gnoise3, wavelengths RELIEF_W (0.25 to
-    // 16 m), a = RELIEF_A lambda^RELIEF_H m; the shading normal tilts by its tangential
-    // gradient. Octaves fade out from 4 to 2 footprints per wavelength (ADR 0010), so the
-    // relief never aliases; the lattice is offset from the cover noise's (decorrelated).
+    // Without a storm only the shading of the snow reads the relief, and it waits for the cover.
+    bool early = F.domain.w > 0.0 || F.cam_units.w == 0;
     float3 n_snow = n;
-    // Bare ground has no snow surface to tilt; only a storm still reads the pockets.
-    bool wanted = f_ground > 0.0 || F.domain.w > 0.0 || F.cam_units.w == 0;
-    if (F.cam_frac.w > 0.5 && F.relief.x > 0.0 && wanted)
-    {
-        LatticePoint3 lr = lp;
-        lr.p += int3(F.relief_off.xyz);
-        float3 grad = float3(0.0, 0.0, 0.0);
-        uint no = uint(F.misc.w);
-        for (uint o = 0u; o < no; o++)
-        {
-            uint w = F.oct[o].w;
-            float lambda = exp2(float(w) - 8.0);
-            float m = saturate((lambda / foot - 2.0) * 0.5);
-            if (w <= uint(F.relief.z) && m > 0.0)
-            {
-                OctaveSeed3 os;
-                os.s = F.oct[o].xyz;
-                os.off = F.off[o].xyz;
-                float4 g = gnoise3(lr, w, os);
-                if (lambda >= 0.5 && lambda <= 4.0) pockets += 0.48 * m * g.x;
-                // gnoise3 includes the reciprocal octave size. Its gradient
-                // is per lattice unit, and the lattice has 256 units per metre.
-                grad += (F.relief.x * pow(lambda, F.relief.y) * m * 256.0) * g.yzw;
-            }
-        }
-        grad -= dot(grad, up) * up;
-        n_snow = normalize(n - grad);
-    }
+    if (early)
+        n_snow = snow_relief(lp, foot, n, up, pockets);
     float eventWet = 0.0;
     float caught = 0.0;
     if (F.domain.w > 0.0)
@@ -408,6 +413,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     }
 
     float skyAccess = 1.0, sunAccess = 1.0;
+    float3 tilt = 0.0;
     // Mounds and drift tails behind emergent grass tufts (ADR 0038 amendment 1): the baked
     // height map, central differences one cell apart, faded with distance like the drawn tufts.
     if (F.egrid.x > 0.5 && f_ground > 0.0)
@@ -424,7 +430,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             float gn = (drift_map.SampleLevel(lin, uv + du.yx, 0.0).r - drift_map.SampleLevel(lin, uv - du.yx, 0.0).r) / (2.0 * dc);
             float3 g3 = (ge * F.e_basis_e.xyz + gn * F.e_basis_n.xyz) * fade;
             g3 -= dot(g3, up) * up;
-            n_snow = normalize(n_snow - g3*smoothstep(4.,6.,dist));
+            tilt = g3*smoothstep(4.,6.,dist);
             // Short contact shadow only. Longer shadows belong to lighting.
             float contact = fade * (1.0 - smoothstep(10., 18., dist));
             if (contact > 0.0)
@@ -498,6 +504,10 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             s = lerp(f_eff, fine, keep);
         }
     }
+    if (!early && s > 0.0)
+        n_snow = snow_relief(lp, foot, n, up, pockets);
+    if (any(tilt != 0.0))
+        n_snow = normalize(n_snow - tilt);
     float s_ground = s;
     s *= vis;
 
