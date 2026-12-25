@@ -46,9 +46,10 @@ float4 thicket_field(LatticePoint3 lp, float foot, float zt)
     int3 c = (lp.p - r) / THICKET_CELL;
     float3 q = (float3(r) + lp.sub) / 256.0;
     float reach = THICKET_REACH * THICKET_EDGE_M;
-    float a = 1e9, d = 1e9; // to the nearest thicket and to the nearest opening
+    // to the nearest thicket and to the nearest opening; a clone beyond the 27 cells is never nearer than
+    // this bound, so leaving it out makes no seam
+    float a = lam - THICKET_WEIGHT_M - reach, d = a;
     float3 ga = float3(0.0, 0.0, 0.0), gd = float3(0.0, 0.0, 0.0);
-    // a clone beyond these cells is 12 m away or more: it moves only points deep inside or outside (test)
     for (int k = 0; k < 27; k++)
     {
         int3 o = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);

@@ -44,7 +44,8 @@ pub fn field(lp: &LatticePoint3, oct: &[(u32, f32, OctaveSeed3)], seed: [u32; 3]
     let q: [f32; 3] = std::array::from_fn(|i| ((lp.p[i] - c[i] * CELL) as f32 + lp.sub[i]) / 256.0);
     let u = |x: u32| (x >> 8) as f32 / 16_777_216.0;
     let reach = REACH * EDGE_M;
-    let (mut a, mut d) = (1e9f32, 1e9f32);
+    let mut a = lam - WEIGHT_M - reach; // no clone beyond the 27 cells is nearer
+    let mut d = a;
     for k in 0..27 {
         let o = [k % 3 - 1, (k / 3) % 3 - 1, k / 9 - 1];
         let h = pcg3d(std::array::from_fn(|i| (c[i] + o[i]) as u32 ^ [seed[1], seed[0], seed[2]][i]));
@@ -98,8 +99,7 @@ mod tests {
         }
     }
 
-    /// No seams: neighbouring points and neighbouring thresholds give neighbouring memberships. Steps of a
-    /// few percent stay where a clone enters the 27 cells.
+    /// No seams: neighbouring points and neighbouring thresholds give neighbouring memberships.
     #[test]
     fn the_field_is_continuous() {
         let (oct, seed) = seeds();
