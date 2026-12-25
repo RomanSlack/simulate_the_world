@@ -33,7 +33,7 @@ struct Frame
     float4 basis_e;       // anchor ENU basis columns in ECEF (w unused)
     float4 basis_n;
     float4 basis_u;
-    float4 cam_local;     // camera in the anchor basis (m); w unused
+    float4 cam_local;     // camera in the anchor basis (m); w: lift, height above the ground past LIFT0_M (m), 0 for a walker
     int4 window;          // (camera cell i - anchor cell i, same j, half window in cells, cell units log2)
     float4 sun;           // xyz: unit sun (ECEF); w: 1 if blades get the sun
     float4 sun_w;         // rgb: terrain's direct weight S (sun_intensity x tint)
@@ -222,6 +222,15 @@ float green_delay(float altitude)
     return smoothstep(1750., 2700., altitude);
 }
 
+// Distance (m) that fades blades and hands over to the canopy: along the ground for a walker, with
+// the height added for a camera in the air (cam_local.w is 0 up to LIFT0_M). By ground distance
+// alone every tuft under a camera 100 km up was still placed and drawn.
+float tuft_distance(float along)
+{
+    float lift = fr.cam_local.w;
+    return lift > 0.0 ? length(float2(along, lift)) : along;
+}
+
 float explicit_weight(float d)
 {
     float b = 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
@@ -384,7 +393,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             float h_rel = grid_height(float(dI), float(dJ));
             float3 loc = rel_offset(fr.anchor, dI, dJ, float2(0.0, 0.0), h_rel);
             float3 dl = loc - fr.cam_local.xyz;
-            float d = length(dl.xy);
+            float d = tuft_distance(length(dl.xy));
             // explicit fade by an appearance hash (ADR 0010 rule 6): kept iff rank < b(d)
             uint4 a = hash4(s.x, s.y, s.z ^ 0x9e3779b9u, s.w);
             float b = explicit_weight(d);
@@ -632,7 +641,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
                     lerp(far_ground.Load(int3(gi + int2(0, 1), 0)), far_ground.Load(int3(gi + int2(1, 1), 0)), gf.x), gf.y);
     if (e.y > .35) return;
     float3 pos = fr.anchor_rel.xyz + to_ecef(rel_offset(fr.anchor, u.x, u.y, float2(0.0), e.x));
-    float d = length(to_local(pos).xy);
+    float d = tuft_distance(length(to_local(pos).xy));
     // thin with distance as the rows compress; every survivor fades, none pops
     float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
     float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
@@ -1324,11 +1333,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.aa = legacy ? 2.0 : (culm || sage) ? 1.0 : width / wg;
     if (sage)
     {
-        float d = length(to_local(c.pos.xyz).xy);
+        float d = tuft_distance(length(to_local(c.pos.xyz).xy));
         o.aa *= 1.0 - (blade < 56u ? smoothstep(15.,36.,d) : smoothstep(7.,14.,d));
     }
     if (!legacy && !forest)
-        o.aa *= explicit_weight(length(to_local(c.pos.xyz).xy));
+        o.aa *= explicit_weight(tuft_distance(length(to_local(c.pos.xyz).xy)));
     float sgn = float(cs.x) * 2.0 - 1.0;
     float wd = legacy ? wg : wg + fp;
     float3 p = pc + rasterSide * (0.5 * wd * sgn);
@@ -1869,7 +1878,7 @@ float4 canopy_main(FsIn i, out float share)
     float3 loc = to_local(p - fr.anchor_rel.xyz); // anchor basis
     float3 rel_l = loc - fr.cam_local.xyz;
     float d = length(rel_l);
-    float dh = length(rel_l.xy);
+    float dh = tuft_distance(length(rel_l.xy));
     if (d >= 8500.0) // fully faded below: same output, none of the work (ADR 0111)
         return float4(0.0, 0.0, 0.0, 0.0);
 

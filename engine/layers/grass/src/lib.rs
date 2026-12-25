@@ -116,6 +116,16 @@ const NORM_LEVEL: u8 = 20;
 const FAR: u32 = 128;
 const FAR_UNITS: i64 = 2048;
 const FAR_R1_M: f32 = 285.0;
+/// Up to this height above the ground (m) blades fade by the distance along the ground.
+const LIFT0_M: f64 = 8.0;
+/// Nothing on Earth stands higher (m above the ellipsoid, Everest), and the canopy ends at 8.5 km.
+const NO_CANOPY_ALT_M: f64 = 8_900.0 + 8_500.0;
+
+/// The shader's `cam_local.w`: what a camera in the air adds to the fade distance (m). 0 in snow,
+/// whose drifts fade with the tufts by ground distance (snow-ice).
+fn lift(above_ground_m: f64, snow_m: f32) -> f64 {
+    if snow_m > 0.0 { 0.0 } else { (above_ground_m - LIFT0_M).max(0.0) }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -180,6 +190,8 @@ pub struct GrassFrame<'a> {
     pub sky_w: [f32; 3],
     /// Seconds for walker contact recovery.
     pub time_s: f64,
+    /// Height of the camera above the ground under it (m).
+    pub above_ground_m: f64,
     /// Snow depth at the camera (m; 0 without snow). Blade parts below it are not drawn
     /// (ADR 0038; the field is 1 km, the grass domain 50 m).
     pub snow_depth_m: f32,
@@ -248,6 +260,11 @@ struct Shared {
     legacy_aa: bool,
     forest_floor: bool,
     ppr_scale: f32,
+    /// STW_GRASS_LIFT=0: blades fade by ground distance alone, and every pass runs at any height.
+    use_lift: bool,
+    /// This frame's [`lift`] and the camera's altitude (m).
+    lift: f64,
+    alt_m: f64,
     sampler: wgpu::Sampler,
     species: wgpu::Buffer,
     profiles: wgpu::Buffer,
@@ -437,6 +454,9 @@ impl Grass {
             forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
             legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
+            use_lift: std::env::var("STW_GRASS_LIFT").map_or(true, |v| v != "0"),
+            lift: 0.0,
+            alt_m: 0.0,
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -513,7 +533,8 @@ impl Grass {
         let t0 = std::time::Instant::now();
         let cam = f.cam;
         let trail = s.trail.update(cam.pos, f.foot, f.time_s);
-        let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.pos);
+        let (lat, lon, alt_m) = stw_planet_shape::ecef_to_geodetic(cam.pos);
+        (s.lift, s.alt_m) = if s.use_lift { (lift(f.above_ground_m, f.snow_depth_m), alt_m) } else { (0.0, 0.0) };
         let n = stw_planet_shape::normal_from_geodetic(lat, lon);
         let (k, _) = normal_to_key(n, 32);
         let snap = |x: u32| (x as u64 / ANCHOR_SNAP) * ANCHOR_SNAP + ANCHOR_SNAP / 2;
@@ -606,7 +627,7 @@ impl Grass {
             basis_e: col(basis.x_axis),
             basis_n: col(basis.y_axis),
             basis_u: col(basis.z_axis),
-            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, 0.0],
+            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, s.lift as f32],
             window: [cam_cell_i as i32, cam_cell_j as i32, half, 6],
             sun: col(f.sun),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0],
@@ -990,18 +1011,24 @@ impl Pass for PlacePass {
         e.set_pipeline(&self.clear);
         e.set_bind_group(0, &b[3], &[]);
         e.dispatch_workgroups((EMERGENT_N * EMERGENT_N).div_ceil(256), 1, 1);
-        e.set_pipeline(&self.place);
-        e.set_bind_group(0, &b[1], &[]);
-        e.dispatch_workgroups(n.div_ceil(16), n.div_ceil(16), 1);
+        if s.lift < s.opts.r1 as f64 {
+            e.set_pipeline(&self.place);
+            e.set_bind_group(0, &b[1], &[]);
+            e.dispatch_workgroups(n.div_ceil(16), n.div_ceil(16), 1);
+        }
         // the shader stops at the real level-24 edge (at least 4 x 0.10 m here)
         let nf = 2 * (FAR_R1_M / 0.40) as u32 + 4;
-        e.set_pipeline(&self.place_far);
-        e.set_bind_group(0, &b[4], &[]);
-        e.dispatch_workgroups(nf.div_ceil(16), nf.div_ceil(16), 1);
+        if s.lift < FAR_R1_M as f64 {
+            e.set_pipeline(&self.place_far);
+            e.set_bind_group(0, &b[4], &[]);
+            e.dispatch_workgroups(nf.div_ceil(16), nf.div_ceil(16), 1);
+        }
         e.set_pipeline(&self.clamp);
         e.set_bind_group(0, &b[2], &[]);
         e.dispatch_workgroups(1, 1, 1);
-        s.order.record(&mut e, &self.bind.as_ref().unwrap().2);
+        if s.lift < FAR_R1_M as f64 {
+            s.order.record(&mut e, &self.bind.as_ref().unwrap().2);
+        }
     }
 }
 
@@ -1073,6 +1100,9 @@ impl Pass for CanopyPass {
             self.bind = Some((ctx.generation, bg));
         }
         let mut e = ctx.raster();
+        if s.alt_m > NO_CANOPY_ALT_M {
+            return; // the target is cleared, no ground is near enough
+        }
         e.set_pipeline(&self.pipeline);
         e.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
         e.draw(0..3, 0..1);
@@ -1177,6 +1207,9 @@ impl Pass for DrawPass {
         }
         let args = ctx.resources.buffer(ARGS).clone();
         let mut e = ctx.raster();
+        if s.lift >= FAR_R1_M as f64 {
+            return;
+        }
         // far buckets first, as the clumps inside each (order.rs)
         e.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         for (b, p) in self.pipelines.iter().enumerate().rev() {
@@ -1198,4 +1231,53 @@ pub fn load_field() -> Result<CommunityField, String> {
         f.state.insert(l, stw_ecology::PageSet::read(&p).map_err(|e| format!("{}: {e}", p.display()))?);
     }
     Ok(f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// Tufts `place_far_cs` hands to the draw on level ground of full grass share, before the
+    /// frustum: its fade over the level-24 cells, ranks spread evenly.
+    fn far_tufts(lift: f64) -> usize {
+        let (r0, r1, far) = (GrassOpts::default().r0 as f64, GrassOpts::default().r1 as f64, FAR_R1_M as f64);
+        let cell = 0.6;
+        let half = (far / cell) as i64 + 1;
+        let mut n = 0;
+        for a in -half..=half {
+            for b in -half..=half {
+                let along = (a as f64 * cell).hypot(b as f64 * cell);
+                if along > far || along < r0 - 2.0 {
+                    continue;
+                }
+                let d = if lift > 0.0 { along.hypot(lift) } else { along };
+                let rank = ((a * 7919 + b * 104_729).rem_euclid(1024)) as f64 / 1024.0;
+                let k = (75.0 / d).min(1.0);
+                let keep = ((k + k * k / 6.0 - rank) * 6.0).clamp(0.0, 1.0);
+                n += (smoothstep(r0, r1, d) * (1.0 - smoothstep(180.0, far, d)) * keep >= 0.02) as usize;
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn a_walker_keeps_every_tuft_and_the_air_has_none() {
+        assert_eq!(lift(1.7, 0.0), 0.0);
+        assert_eq!(lift(LIFT0_M, 0.0), 0.0);
+        assert_eq!(lift(1e5, 0.3), 0.0, "drifts fade with the tufts by ground distance");
+        let walker = far_tufts(lift(1.7, 0.0));
+        for h in [1.7, 30.0, 88.0, 200.0, 285.0, 300.0, 1_700.0, 10_000.0, 31_000.0, 148_000.0] {
+            println!("height {h:>8} m: by ground distance {walker:>6}, with lift {:>6}", far_tufts(lift(h, 0.0)));
+        }
+        assert!(walker > 100_000);
+        assert!(far_tufts(lift(88.0, 0.0)) <= walker);
+        // where the passes are skipped nothing would have been placed
+        assert_eq!(far_tufts(FAR_R1_M as f64), 0);
+        assert_eq!(far_tufts(lift(31_000.0, 0.0)), 0);
+    }
 }
