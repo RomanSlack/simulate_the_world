@@ -1832,6 +1832,7 @@ dependencies = [
  "stw-core-coords",
  "stw-ecology",
  "stw-flight-camera",
+ "stw-flowers",
  "stw-geology",
  "stw-grass",
  "stw-lighting-gi",
@@ -1962,6 +1963,23 @@ dependencies = [
  "serde_json",
  "stw-planet-shape",
  "toml",
+]
+
+[[package]]
+name = "stw-flowers"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "rayon",
+ "stw-core-coords",
+ "stw-ecology",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
+ "stw-terrain",
+ "stw-water-lakes",
+ "wgpu",
 ]
 
 [[package]]

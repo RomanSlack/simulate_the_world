@@ -226,6 +226,8 @@ pub struct EngineDesc {
     /// Shrub thickets and sagebrush (shrubs-0002, `--shrubs`): `shrubs.surface` from the lidar
     /// cover grid (`$STW_SHRUBS_COVER`) and ecology's field (as `--forest`'s).
     pub shrubs: bool,
+    /// Wildflowers (flowers-0002), on with `--grass` (`--no-flowers` for A/B).
+    pub flowers: bool,
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
@@ -307,6 +309,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "trees_conifer_stand" => (1.0, "trees-conifer README (proposed: Valley View profile, ADR 0019)"),
         "shrubs" => (3.13, "shrubs README: ADR 0017 shrubs T 0.75 ms at B2 x 4.17 (Valley View profile, ADR 0019)"),
         "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
+        "flowers" => (1.0, "flowers README (proposed: Valley View profile, ADR 0019)"),
         "grass" => (2.75, "ADR 0017: grass cap when it fills the view (x 4.17 in the Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
@@ -745,6 +748,8 @@ pub struct Engine {
     pub shrubs: Option<stw_shrubs::Shrubs>,
     /// Their crowns near the camera as leaves (ADR 0095), with `--trees`.
     near_shrubs: Option<stw_shrubs::near::NearShrubs>,
+    /// flowers-0002, after grass in the near-vegetation surface (ADR 0101).
+    pub flowers: Option<stw_flowers::Flowers>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -977,6 +982,14 @@ impl Engine {
         } else {
             None
         };
+        // Wildflowers (flowers-0002): after grass, whose surface contract they share (ADR 0101).
+        let flowers = if d.flowers && grass.is_some() {
+            forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new))
+                .map_err(|e| eprintln!("stw: WARNING flowers disabled: ecology field {}: {e}", forest_dir.display())).ok()
+                .map(|field| stw_flowers::Flowers::new(gpu, &mut graph, terrain.clone(), field))
+        } else {
+            None
+        };
         if trees.is_none() && grass.is_none() {
             add_slot(&mut graph, "vegetation.envelope");
         }
@@ -1175,6 +1188,9 @@ impl Engine {
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
         }
+        if let (Some(f), Some(l)) = (&flowers, &lakes) {
+            f.set_lakes(l.region.clone());
+        }
         // grass-0003 (ADR 0033 point 2, draft for the grass owner): no grass roots in the
         // wetted channel, only with --rivers
         if let (Some(g), Some(r)) = (&grass, &rivers) {
@@ -1338,6 +1354,7 @@ impl Engine {
             forest,
             shrubs,
             near_shrubs,
+            flowers,
             star_profile,
             utc,
             world_t: crate::clock::to_seconds(utc),
@@ -1964,6 +1981,10 @@ impl Engine {
                 wind_time_s, wind_offset, shelter,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
+        }
+        if let Some(f) = &self.flowers {
+            f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
+                day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind: crate::wind::response(wind, self.world_t, 0.12), wind_time_s });
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {

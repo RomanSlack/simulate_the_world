@@ -631,6 +631,7 @@ impl Run {
             trees: args.trees,
             grass: args.grass,
             shrubs: args.shrubs,
+            flowers: args.grass && !std::env::args().any(|a| a == "--no-flowers"),
             forest: args.forest.unwrap_or(args.stand.is_some()),
             sky_horizon: args.sky_vis,
             // ADR 0024: on in the Valley View profile, live and headless alike, so stills match
@@ -652,6 +653,9 @@ impl Run {
         }
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
+        }
+        if let Some(f) = &engine.flowers {
+            f.set_deterministic(!args.live());
         }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
