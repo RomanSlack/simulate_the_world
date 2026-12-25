@@ -1,0 +1,165 @@
+//! Ribs and gullies of 130 m to 38 m where the land has only a 30 m satellite surface (GLO-30 on
+//! level-19 cells, no lidar). GLO-30 holds 15 to 50% of the relief of 38 to 76 m; the rest is
+//! added here, on the level-19 grid, before any finer level is made from it. The `form-*`
+//! generators start below 38 m, so nothing is counted twice.
+//!
+//! Water does it: hashed bumps decide where it starts, then a few rounds of flow and cutting
+//! (stream power, area^0.5 x slope) join it into branching hollows that end in the valleys the
+//! satellite did see, with ribs left between them. Drainage is followed at most
+//! [`ROUNDS`] x ([`FLOW`] + 2) cells, so a window with a [`GUARD`] gives the same answer as any other
+//! that overlaps it. Amounts are fitted to lidar (docs/research/bands/band-100-30.md).
+//! Pure function of (address, seed, heights within the guard).
+//!
+//! Needs only `std`: `rustc --edition 2024 -O --test fill_100_30.rs`.
+#![allow(dead_code)]
+
+#[path = "site.rs"]
+mod site;
+use site::{hash, unit};
+
+pub const LEVEL: u32 = 19;
+/// Hash stream of lane band-100-30 (32 x 256).
+pub const STREAM: u32 = 32 * 256;
+/// Cells at the rim of a window that are read but not written.
+pub const GUARD: usize = 128;
+const ROUNDS: usize = 8;
+const FLOW: usize = 11;
+
+/// A square window of level-19 cells, row by row along j.
+#[derive(Clone, Copy, Debug)]
+pub struct Window {
+    pub n: usize,
+    pub face: u8,
+    /// Address of sample (0, 0) at level 19.
+    pub i0: u32,
+    pub j0: u32,
+    /// Metres (east, north) per cell along i and along j.
+    pub metric: [[f32; 2]; 2],
+}
+
+/// Cutting per round, m, at four cells of upstream area and a rise over run of 0.45. Steeper ground
+/// is cut a little more than in proportion.
+const CUT: f32 = 0.72;
+/// Cutting stops growing here: larger valleys are in the survey already.
+const FULL: f32 = 5.0;
+/// How much of a cell's cutting is spread over its neighbours.
+const WIDE: f32 = 0.4;
+/// Share of the difference to the neighbours' mean that creeps away per round.
+const CREEP: f32 = 0.05;
+/// Height of the hashed bumps, m, per rise over run.
+const BUMPS: f32 = 6.0;
+
+/// Nothing under 5 degrees: there GLO-30 has roofs and trees, so too much relief already.
+fn share(t: f32) -> f32 {
+    let g = ((t - 0.0875) / (0.176 - 0.0875)).clamp(0.0, 1.0);
+    g * g * (3.0 - 2.0 * g)
+}
+
+/// Gaussian of 3 cells (50 m), cut at 9 cells, rows then columns. The outer 9 cells are not valid.
+fn smooth(h: &[f32], n: usize) -> Vec<f32> {
+    let mut k = [0.0f64; 19];
+    let mut s = 0.0;
+    for (c, w) in k.iter_mut().enumerate() { let d = c as f64 - 9.0; *w = (-d * d / 18.0).exp(); s += *w; }
+    let k = k.map(|w| w / s);
+    // Summed in f64: a height of 3,000 m in f32 would lose millimetres.
+    let mut a = vec![0.0f64; n * n];
+    let mut b = vec![0.0f32; n * n];
+    for y in 0..n { for x in 9..n - 9 { a[y * n + x] = (0..19).map(|c| k[c] * f64::from(h[y * n + x + c - 9])).sum(); } }
+    for y in 9..n - 9 { for x in 9..n - 9 { b[y * n + x] = (0..19).map(|c| k[c] * a[(y + c - 9) * n + x]).sum::<f64>() as f32; } }
+    b
+}
+
+/// Gradient (east, north), rise over run, by central differences.
+fn grad(w: &Window, h: &[f32], x: usize, y: usize) -> [f32; 2] {
+    let n = w.n;
+    let di = (h[y * n + x + 1] - h[y * n + x - 1]) / 2.0;
+    let dj = (h[(y + 1) * n + x] - h[(y - 1) * n + x]) / 2.0;
+    let [[a, b], [c, d]] = w.metric;
+    let det = a * d - b * c;
+    [(di * d - dj * b) / det, (dj * a - di * c) / det]
+}
+
+/// Smooth hashed bumps, -1 to 1, on the corners of `lattice` cells.
+fn bumps(w: &Window, lattice: u32, x: usize, y: usize, seed: [u32; 4]) -> f32 {
+    let sh = LEVEL - lattice;
+    let (i, j) = (w.i0.wrapping_add(x as u32), w.j0.wrapping_add(y as u32));
+    let f = |v: u32| { let t = ((v & ((1 << sh) - 1)) as f32 + 0.5) / (1u32 << sh) as f32; t * t * (3.0 - 2.0 * t) };
+    let c = |a, b| unit(hash(seed, w.face, lattice, (i >> sh) + a, (j >> sh) + b, STREAM)[0]) * 2.0 - 1.0;
+    let (u, v) = (f(i), f(j));
+    (c(0, 0) * (1.0 - u) + c(1, 0) * u) * (1.0 - v) + (c(0, 1) * (1.0 - u) + c(1, 1) * u) * v
+}
+
+const N8: [(isize, isize); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)];
+
+/// Lets water run over `h` and cut it.
+fn erode(w: &Window, h: &mut [f32]) {
+    let n = w.n;
+    let near: [f32; 8] = N8.map(|(a, b)| {
+        let (a, b) = (a as f32, b as f32);
+        1.0 / (a * w.metric[0][0] + b * w.metric[1][0]).hypot(a * w.metric[0][1] + b * w.metric[1][1])
+    });
+    let at = |c: usize, k: usize| (c as isize + N8[k].1 * n as isize + N8[k].0) as usize;
+    let mut area = vec![1.0f32; n * n];
+    let mut give = vec![[0.0f32; 8]; n * n];
+    let mut fall = vec![0.0f32; n * n];
+    let mut cut = vec![0.0f32; n * n];
+    for _ in 0..ROUNDS {
+        // Shares of a cell's water to each lower neighbour, by the fourth power of the slope.
+        for y in 1..n - 1 { for x in 1..n - 1 {
+            let c = y * n + x;
+            let mut sum = 0.0;
+            let mut best = 0.0f32;
+            for k in 0..8 {
+                let s = ((h[c] - h[at(c, k)]) * near[k]).max(0.0);
+                best = best.max(s);
+                give[c][k] = s * s * s * s;
+                sum += give[c][k];
+            }
+            if sum > 0.0 { for g in &mut give[c] { *g /= sum; } }
+            fall[c] = best;
+        } }
+        for _ in 0..FLOW {
+            let mut next = vec![1.0f32; n * n];
+            for y in 1..n - 1 { for x in 1..n - 1 {
+                let c = y * n + x;
+                // k ^ 1 is the opposite direction of k.
+                next[c] += (0..8).map(|k| { let d = at(c, k); area[d] * give[d][k ^ 1] }).sum::<f32>();
+            } }
+            area = next;
+        }
+        for (d, (a, s)) in cut.iter_mut().zip(area.iter().zip(&fall)) { *d = CUT * (a.sqrt() - 1.0).min(FULL) * s * (0.8 + s * s).min(2.0); }
+        let old = h.to_vec();
+        for y in 1..n - 1 { for x in 1..n - 1 {
+            let c = y * n + x;
+            let mean = (0..8).map(|k| old[at(c, k)]).sum::<f32>() / 8.0;
+            // A bed is wider than one cell: 1 2 1 across and along, half and half with the cell's own.
+            let wide = (4.0 * cut[c] + 2.0 * (0..4).map(|k| cut[at(c, k)]).sum::<f32>() + (4..8).map(|k| cut[at(c, k)]).sum::<f32>()) / 16.0;
+            let bed = cut[c] + WIDE * (wide - cut[c]);
+            h[c] = old[c] - bed + CREEP * (mean - old[c]);
+        } }
+    }
+}
+
+/// Relief to add, m, at every cell of the window. Zero within [`GUARD`] cells of its rim. `keep`
+/// (1 where the heights are measured finely, 0 where this may write) must already fall off
+/// smoothly; the relief is multiplied by `1 - keep`.
+pub fn fill(w: &Window, h: &[f32], keep: impl Fn(usize, usize) -> f32, seed: [u32; 4]) -> Vec<f32> {
+    let n = w.n;
+    let base = smooth(h, n);
+    let mut t = vec![0.0f32; n * n];
+    for y in 10..n - 10 { for x in 10..n - 10 { let g = grad(w, &base, x, y); t[y * n + x] = g[0].hypot(g[1]); } }
+    let mut cur = h.to_vec();
+    for y in 0..n { for x in 0..n {
+        cur[y * n + x] += BUMPS * t[y * n + x] * (bumps(w, 17, x, y, seed) + 0.5 * bumps(w, 18, x, y, seed));
+    } }
+    erode(w, &mut cur);
+    for (c, h) in cur.iter_mut().zip(h) { *c -= h; }
+    // Leave the 150 m and longer waves of the survey alone.
+    let low = smooth(&cur, n);
+    let mut out = vec![0.0f32; n * n];
+    for y in GUARD..n - GUARD { for x in GUARD..n - GUARD {
+        let c = y * n + x;
+        out[c] = (cur[c] - low[c]) * share(t[c]) * (1.0 - keep(x, y));
+    } }
+    out
+}
