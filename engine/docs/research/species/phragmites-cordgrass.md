@@ -1,26 +1,23 @@
-# Common reed and alkali cordgrass in the Great Salt Lake marshes
+# Native common reed and alkali cordgrass in the Great Salt Lake marshes
 
-Subjects: common reed (*Phragmites australis*), as the native subspecies *americanus* and as the introduced lineage that covers the shore today, and alkali cordgrass (*Spartina gracilis*, SPGR, now also *Sporobolus hookerianus*), native. Form in code: `layers/wetland/src/forms/phragmites_cordgrass.rs`.
+Subjects: the native common reed (*Phragmites australis* subsp. *americanus*, PHAUA7) and alkali cordgrass (*Spartina gracilis*, SPGR, now also *Sporobolus hookerianus*). Form in code: `layers/wetland/src/forms/phragmites_cordgrass.rs`.
 
 **M** measured (the source gives it), **D** derived (sum shown), **E** estimate (judgement, no source). Lettered sources were opened, except where the row says "extract": then only a search engine's extract was read.
 
-## Which reed: a project rule decides the picture
+## Which reed: not the one in today's photos
 
-The binding rule is a world without introduced species: `docs/research/03-earth-data-salt-lake-valley.md` says "No invasive Phragmites haplotype", and `ecology/introduced_species_count` = 0 is a test. So **the default here is the native reed at 1 % of the marsh**, not the reed wall a visitor sees today. The introduced lineage is in the table and the code as data, because every modern photo of the shore shows it (`refs/wetland/PXL_20250914_*`, Farmington Bay). Showing it needs the owner's decision (ADR). Judge the marsh against those photos with this in mind: the tall brown-plumed wall in their foreground is the introduced reed.
+The first world is the Natural Present: native plants of about 1800 to 1840 (ADR 0004; `docs/research/03-earth-data-salt-lake-valley.md`: "No invasive Phragmites haplotype"). The reed that fills the Great Salt Lake marshes today is the introduced lineage, over 90 % of all reed in the watershed (M, [d], [e]). It is not in the code, and **today's cover is no target**. It stands here only so that nobody takes it as evidence: the tall wall with brown plumes in the foreground of `refs/wetland/PXL_20250914_214323506_3`, `_215112073_3` and `_215630362_4` (Farmington Bay, 14 September 2025) is most likely introduced reed (E: by date and place, the photos do not show the stem).
 
 ## Cover share
 
 | Quantity | Value | Basis |
 |---|---|---|
-| Reed, share of the marsh area, Bear River refuge, 1937 | **1 %** | M, [a] (Williams and Marshall 1938), an estimate by its authors; before the invasion was known. **Code, native: 1 %** |
-| Introduced reed, dense stands, share of the lower Bear River refuge, July 2023 | **7 to 8 %** (2,000 to 2,300 of 30,125 acres; the area holds open water and mud too) | M, [b]. **Code, today: 7.5 %** |
-| Share of all land in 38 properties, 2012 survey of managers | mean 8 %, median 4 %, 0.03 to 46 %; duck clubs at the lake 14 % | M, [c], reported by managers, not mapped |
-| Area around the lake | at least 23,000 acres by 2011 (93 km^2) | M, [d]; about 30,000 acres is an assumption in [e] |
-| Introduced share of all reed in the watershed | over 90 % | M, [d], [e] |
-| Share of the vegetated marsh alone, today | not found; higher than the shares above, which include water and mud | the thesis with the map (Long 2014, USU) refused automated reading |
+| Native reed, share of the marsh before about 1840 | **not found** | |
+| Reed, share of the marsh area, Bear River refuge, 1937 | about **1 %**; lineage not stated | M, [a] (Williams and Marshall 1938), their estimate. The oldest value found, a century too late. **Code: 1 %** (E for 1840) |
 | Cordgrass, share of the wet saline meadow | not found; code 5 % | E |
+| *For comparison only, introduced reed:* | 7 to 8 % of the lower Bear River refuge in 2023, water and mud included (M, [b]); mean 8 %, median 4 % of the land of 38 managers in 2012 (M, [c]); at least 23,000 acres around the lake by 2011 (M, [d]) | not a target |
 
-Reed grows in patches, not as a thin mix. Patches at the lake grow by 0.09 to 0.35 of their size per year, mostly by runners (M, [f]). The native lineage has the larger clones on average (M, [g], no sizes given). Patch size: not found. Code: round clones with ragged edges, native 4 to 16 m in radius, introduced 10 to 40 m, cordgrass 3 to 12 m (E).
+The native reed forms patches, not a thin mix through the marsh. Its clones are larger on average than those of the introduced one (M, Utah and Idaho, [g], no sizes given). Patch size: not found. Code: round clones with ragged edges, reed 4 to 16 m in radius, cordgrass 3 to 12 m (E), at most one per 100 m and 40 m cell.
 
 ## Where
 
