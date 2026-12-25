@@ -783,7 +783,7 @@ pub struct Engine {
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
     /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
     taa_tune: [f32; 4],
-    /// Clip near rest (`taau::REST`); `STW_TAA_REST=gamma,px` overrides, `0,1` is off.
+    /// Clip near rest (`taau::REST`); `STW_TAA_REST=gamma,px` overrides.
     taa_rest: [f32; 2],
     /// Reference renders (`STW_REF_SPP`): jitter over this many Halton samples without the
     /// TAA pass (0: off).

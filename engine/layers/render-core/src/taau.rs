@@ -43,8 +43,9 @@ pub struct TaauParams {
     pub rest: [f32; 4],
 }
 
-/// `rest` as measured in `tests/taau.rs`: thin things keep their light and sharpness when still.
-pub const REST: [f32; 2] = [3.0, 0.5];
+/// `rest`: off. `[3.0, 0.5]` (`tests/taau.rs`) keeps the light and sharpness of thin still things,
+/// but also single sparks on far skylines, as white dots.
+pub const REST: [f32; 2] = [0.0, 1.0];
 
 /// Halton(2, 3) point `i` (from 1) as a sub-pixel offset (pixels, -0.5..0.5).
 pub fn halton_jitter(i: u64) -> (f64, f64) {

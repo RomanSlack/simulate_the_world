@@ -7,7 +7,7 @@
 //! is about 0.3, `PRE_EXPOSURE_TARGET` 0.0625).
 
 use glam::{DMat4, DQuat, DVec2, DVec3, DVec4};
-use stw_render_core::taau::{REST, Taau, TaauParams, taa_jitter};
+use stw_render_core::taau::{Taau, TaauParams, taa_jitter};
 use stw_render_core::{FrameGraph, GpuContext, ResourceId, vis};
 
 const COLOR: ResourceId = ResourceId::Shared("color.hdr");
@@ -319,8 +319,9 @@ fn run(scene: &Scene, v_m: f64, tune: [f32; 6], frames: u64, n: u64) -> Score {
 }
 
 const GRASS: Scene = Scene { near_m: 5.0, far_m: 8.0, blade: 0.3, sway: 0.0, sun: 1.0 };
-const DEFAULT: [f32; 6] = [0.1, 0.4, 1.0, 24.0, REST[0], REST[1]];
-/// The pass before the rest rule.
+/// With the rest rule (`STW_TAA_REST=3,0.5`; off by default, see `taau::REST`).
+const RESTED: [f32; 6] = [0.1, 0.4, 1.0, 24.0, 3.0, 0.5];
+/// The app's default: without the rest rule.
 const PLAIN: [f32; 6] = [0.1, 0.4, 1.0, 24.0, 0.0, 0.5];
 
 /// Error (levels) against the truth 1, 4, 8, 16 and 32 frames after the light on a still scene
@@ -348,7 +349,7 @@ fn sweep() {
     let sets = std::env::var("STW_TAA").unwrap_or_else(|_| "0.1,0.4,1,24".into());
     for t in sets.split(';') {
         let v: Vec<f32> = t.split(',').map(|x| x.trim().parse().unwrap()).collect();
-        let tune = std::array::from_fn(|i| v.get(i).copied().unwrap_or(DEFAULT[i]));
+        let tune = std::array::from_fn(|i| v.get(i).copied().unwrap_or(RESTED[i]));
         for (name, v_m) in [("still", 0.0), ("drift", 0.0003), ("creep", 0.0012), ("strafe", 0.033)] {
             eprintln!("{t:22} {name:7} {:.3?}", run(&GRASS, v_m, tune, 72, 16));
         }
@@ -365,14 +366,14 @@ fn still_thin_blades_survive_the_clip() {
     if std::env::var_os("STW_SKIP_GPU").is_some() {
         return;
     }
-    let (old, new) = (run(&GRASS, 0.0, PLAIN, 72, 16), run(&GRASS, 0.0, DEFAULT, 72, 16));
+    let (old, new) = (run(&GRASS, 0.0, PLAIN, 72, 16), run(&GRASS, 0.0, RESTED, 72, 16));
     eprintln!("still: before {old:.3?}\n       now    {new:.3?}");
     assert!(new.energy > 0.94 && new.sharp > 0.6 && new.tflick < 0.7 * old.tflick && new.mae < 0.7 * old.mae);
     // moving, nothing changes
-    let (old, new) = (run(&GRASS, 0.033, PLAIN, 40, 8), run(&GRASS, 0.033, DEFAULT, 40, 8));
+    let (old, new) = (run(&GRASS, 0.033, PLAIN, 40, 8), run(&GRASS, 0.033, RESTED, 40, 8));
     assert!((new.tflick - old.tflick).abs() < 0.05 && (new.mae - old.mae).abs() < 0.05, "{old:?} {new:?}");
     // and a stale picture is still gone after half a second
-    let (old, new) = (settle(PLAIN), settle(DEFAULT));
+    let (old, new) = (settle(PLAIN), settle(RESTED));
     eprintln!("settle: before {old:.1?}\n        now    {new:.1?}");
     assert!(new[4] <= old[4] && new[9] <= old[9]);
 }
@@ -391,7 +392,7 @@ fn history_follows_the_exposure() {
         let mut last = Vec::new();
         for f in 0..40u64 {
             let pre = if falling { 0.92f64.powi(f.saturating_sub(24) as i32) } else { 1.0 };
-            last = rig.frame(&GRASS, &cam, f, pre, DEFAULT);
+            last = rig.frame(&GRASS, &cam, f, pre, RESTED);
         }
         last.iter().map(|&v| f64::from(v)).sum::<f64>() / last.len() as f64
     };
