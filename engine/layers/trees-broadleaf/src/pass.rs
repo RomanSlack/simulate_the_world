@@ -673,7 +673,9 @@ impl TreesBroadleaf {
         let n_arch = st.lib.len();
         // Casters outside the frustum use the same fixed sun geometry.
         // Do not also submit their camera LOD to the visible pass.
-        const BUCKETS: usize = LODS + 1;
+        // Visible trees outside the sun map (nearly all of them from the air) go in their own
+        // buckets, so the sun pass does not transform and clip them (ADR 0111).
+        const BUCKETS: usize = 2 * LODS + 1;
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
         let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
@@ -703,7 +705,8 @@ impl TreesBroadleaf {
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
             let visible = in_view(ecef, r);
-            if !visible && !in_shadow(ecef, r) {
+            let casts = in_shadow(ecef, r + 2.0); // 2 m: wind sway
+            if !visible && !casts {
                 continue;
             }
             let d = centre.length().max(1e-3);
@@ -711,7 +714,7 @@ impl TreesBroadleaf {
             if px < MIN_PX {
                 continue;
             }
-            let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
+            let lod = if !visible { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
             buckets[arch as usize * BUCKETS + lod].push(Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch });
         }
         let mut roots = Vec::new();
@@ -724,7 +727,7 @@ impl TreesBroadleaf {
             }
             let (arch, lod) = (b / BUCKETS, b % BUCKETS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            if lod < LODS { st.drawn[lod] += list.len(); }
+            if lod < 2 * LODS { st.drawn[lod % LODS] += list.len(); }
             for i in list {
                 let [x, y, z, scale] = i.pos;
                 let base = DVec3::new(x as f64, y as f64, z as f64);
@@ -746,10 +749,10 @@ impl TreesBroadleaf {
                 }
             }
             all.extend_from_slice(list);
-            let r = if lod < LODS { st.ranges[arch][lod] } else { [Range::default(); 2] };
+            let r = if lod < 2 * LODS { st.ranges[arch][lod % LODS] } else { [Range::default(); 2] };
             // The sun map covers a fixed 25 cm per texel. A camera zoom must
             // not swap out all the branches and holes casting each shadow.
-            let caster = st.ranges[arch][1];
+            let caster = if lod >= LODS { st.ranges[arch][1] } else { [Range::default(); 2] };
             st.draws.push(Draw { bark: true, range: r[0], caster: caster[0], instances: inst.clone() });
             if !(f.leaf_off && (arch as u32) < st.ext_base) {
                 st.draws.push(Draw { bark: false, range: r[1], caster: caster[1], instances: inst });
