@@ -40,3 +40,5 @@
 
 - `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
 - `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
+- `grass-b2-01-ground.jpg`: live engine, RTX 4090, 1 to 6 m. Single blades, then the tussock library (rival, off by default). Lost the blind review: finer leaves and denser feet, but ghostly seed heads.
+- `grass-b2-02-walk.jpg`: live engine, RTX 4090, 2 to 50 m, same pair. Lost the blind review: the middle distance smears and loses cover.

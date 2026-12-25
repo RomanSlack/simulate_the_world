@@ -47,3 +47,10 @@ blades and need their own check.
 
 A blind review prefers the blades at the walk or owner pose, a visible line at 22 to 54 m, or
 `grass.draw` above 1.5 times its old cost on the reference machine without a clear gain.
+
+## State on 2026-12-25
+
+Off by default (`STW_TUSSOCK=1`). By the test above it was wrong in this form: blind reviews preferred the blades at 1 to 6 m
+and at 2 to 50 m. Known: leaves and feet were judged better than the blades', heads and everything from 6 to 30 m worse.
+Not known: whether drawing levels by distance alone cures the smear, exclusive cost, snow, walker contact.
+Recommended: take leaf shape and thatch into the blade path first, keep its heads, and reopen the library only if that is not enough.
