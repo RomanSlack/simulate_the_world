@@ -61,11 +61,26 @@ fn srgb_decode(b: u8) -> f64 {
     if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
 }
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
+    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 /// Physics: the camera puts a metered neutral at q K / 78 = 10.4% of saturation, which
 /// the standard response maps to 18% display. Metered luminance comes back from the GPU
 /// histogram in absolute units. Metric `optics.exposure_err`.
 #[test]
 fn camera_exposure_is_absolute() {
+    if skip_gpu() {
+        return;
+    }
     let l = 2000.0; // cd/m^2, a sunlit meadow
     let settings = CameraSettings { f_number: 8.0, shutter_s: 8.0 * 8.0 * METER_K / (l * 100.0), iso: 100.0 };
     let mut cam = CameraObserver::new(settings);
@@ -93,6 +108,9 @@ fn camera_exposure_is_absolute() {
 /// dithered bytes are still a pure function of (pixel, frame, seed).
 #[test]
 fn camera_look_matches_cpu_agx() {
+    if skip_gpu() {
+        return;
+    }
     let l = 2000.0;
     let settings = CameraSettings { f_number: 8.0, shutter_s: 8.0 * 8.0 * METER_K / (l * 100.0), iso: 100.0 };
     for look in [Look::AGX, Look::CINEMATIC] {
@@ -116,6 +134,9 @@ fn camera_look_matches_cpu_agx() {
 /// Determinism: noise is a pure function of (pixel, frame index, seed).
 #[test]
 fn camera_noise_is_deterministic() {
+    if skip_gpu() {
+        return;
+    }
     let l = 0.5; // dim: ISO 12,800 noise is visible
     let settings = CameraSettings { f_number: 4.0, shutter_s: 1.0 / 30.0, iso: 12_800.0 };
     let obs = Observer::Camera(CameraObserver::new(settings));
@@ -132,6 +153,9 @@ fn camera_noise_is_deterministic() {
 /// scotopic (bluish) tint and stays visible on the display.
 #[test]
 fn eye_loses_colour_at_night() {
+    if skip_gpu() {
+        return;
+    }
     let l = 2e-3;
     let obs = Observer::Eye(EyeObserver::new(EyeState::steady(l)));
     let pre = obs.pre_exposure();
@@ -148,6 +172,9 @@ fn eye_loses_colour_at_night() {
 /// glare, and the extra counters must never leak into the histogram.
 #[test]
 fn lunar_veil_tracks_visible_flux() {
+    if skip_gpu() {
+        return;
+    }
     let pre = 64.0;
     // One frame index throughout: the display dither is then the same in every render.
     let (gpu, mut graph, mut optics) = uniform_scene(0.02, pre);
@@ -184,6 +211,9 @@ fn lunar_veil_tracks_visible_flux() {
 /// code must still give different means.
 #[test]
 fn eye_display_is_dithered() {
+    if skip_gpu() {
+        return;
+    }
     let obs = Observer::Eye(EyeObserver::new(EyeState::steady(0.01)));
     let pre = obs.pre_exposure();
     let means: Vec<f64> = (0..5)
