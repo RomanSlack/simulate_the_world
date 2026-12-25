@@ -762,10 +762,8 @@ impl TreesBroadleaf {
                 st.full = !near_only;
             } else {
                 let (tx, rx) = mpsc::channel();
-                // A deterministic run waits for the result, so it gets the whole global pool.
-                let live = !st.deterministic;
                 std::thread::spawn(move || {
-                    let _ = tx.send(if live { stw_render_core::background::background().install(run) } else { run() });
+                    let _ = tx.send(run());
                 });
                 st.pending = Some(rx);
                 st.pending_frame = st.frame;
