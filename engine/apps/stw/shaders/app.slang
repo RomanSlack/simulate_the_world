@@ -382,13 +382,13 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
         return float3(1.0, 1.0, 1.0);
     float4 sv = sky_vis.Load(int3(px, 0));
     float v = sv.z;
-    float land = snow_country(px); // a dark cliff faces white slopes, not more of itself
-    rho = lerp(rho, float3(SNOW_COUNTRY), land);
+    // A dark cliff faces white slopes, not more of itself.
+    rho = lerp(rho, float3(SNOW_COUNTRY), snow_country(px));
     float v0 = max(0.5 * (1.0 + nu), 0.05);
     float3 b = float3(0.0, 0.0, 0.0);
     if (rp.micro.w > 0.5)
         b = clamp(rho, 0.02, 0.8) * (rp.sun_w.rgb * sv.w + 0.5 * rp.sky_w.rgb) / max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
-    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, lerp(1.25, 4.0, land));
+    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
