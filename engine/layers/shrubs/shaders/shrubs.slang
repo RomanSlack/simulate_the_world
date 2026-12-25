@@ -500,6 +500,8 @@ float2 crown_shade_mean(float3 v, float3 n, float3 l, float c_in)
     return max(m / max(ws, 1e-3), float2(1e-3, 1e-3));
 }
 
+#include "rock_scrub.slang"
+
 [numthreads(8, 8, 1)]
 void shrubs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -609,6 +611,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 // Where the steppe's weight in the resolve is exactly 0: past its end on flat ground, and
                 // under the grass canopy.
                 bool skip = sagey && F.grid2.y == 0u && ((F.rock.y <= 0.0 && dist >= SAGE_END_M.y && dot(n, up) >= 0.990) || (gb.a >= 0.25 && dist <= 15.0));
+                bool on_rock = false; // rest class 1: scrub rooted in the rock (rock_scrub.slang)
                 if (!skip && F.rock.x > 0.5)
                 {
                     RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
@@ -616,7 +619,17 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     {
                         alb = rm.a_rest;
                         skip = rm.stand_on_rock; // rest class 1: conifer crowns over rock (the stand's)
+                        on_rock = skip && F.rock.y <= 0.0;
                     }
+                }
+                if (on_rock)
+                {
+                    // how far the ground lies under its surroundings 9 to 16 m away, and 4 px far off
+                    float ring_m = max(10.0, 4.0 * foot);
+                    int sp = int(clamp(ring_m / foot, 2.0, 48.0));
+                    float3 m4 = 0.25 * (rel_at(px + int2(sp, 0), size) + rel_at(px - int2(sp, 0), size) + rel_at(px + int2(0, sp), size) + rel_at(px - int2(0, sp), size));
+                    float hollow = length(m4 - p) < 3.0 * ring_m ? clamp(8.0 * dot(n, m4 - p) / ring_m, -1.6, 1.6) : 0.0;
+                    outv = rock_scrub(px, p, dist, foot, up, n, cv.r, hollow);
                 }
                 if (!skip)
                 {

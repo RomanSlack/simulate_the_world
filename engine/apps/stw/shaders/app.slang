@@ -955,12 +955,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out + spec;
     float shrubCover = 0.;
+    float4 rock_bush = float4(0.0, 0.0, 0.0, 0.0); // bushes rooted in class 1 rock and their shade (shrubs.surface), over the rock part
     float stand_keep = 1.; // ADR 0095: shrubs.surface.a over 1 is the share the shrubs own; the stand keeps the rest
     if (rp.trees.w > 0.5)
     {
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
         // In snow the shrub pass supplies exposed crowns only.
         float4 sb = shrubs_surface.Load(int3(px, 0));
+        if (on_rock1)
+            rock_bush = float4(sb.rgb, saturate(sb.a) * (1.0 - saturate(gb.r)));
         // The thicket estimate includes the soil between crowns. Transfer
         // it to the local ground only where the grass layer has coverage.
         // Match the explicit woody sprays disappearing over 15 to 36 m.
@@ -1014,10 +1017,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
             // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            float3 ground1 = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), rock_bush.rgb, rock_bush.a);
+            outc = lerp(ground1, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
+        shrubCover = max(shrubCover, rock_bush.a);
     }
     if (rp.trees.z > 0.5)
     {
