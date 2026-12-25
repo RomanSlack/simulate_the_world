@@ -119,6 +119,8 @@ impl Scree {
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, field: &Arc<Talus>, f: &TalusFrameInput, wait: bool) {
+        // the map reaches 2.1 km: from higher up nothing of it can be drawn, so nothing is asked for
+        let high = f.height_m > 2500.0;
         let cell = |x: DVec3| {
             let (lat, lon, _) = ecef_to_geodetic(x);
             let (k, frac) = normal_to_key(normal_from_geodetic(lat, lon), GRID as u8);
@@ -141,7 +143,7 @@ impl Scree {
         for (a, b) in near {
             let (i, j) = (ti + a, tj + b);
             let inside = |v: i64| (0..1i64 << SUPPLY).contains(&v);
-            if asked == BUDGET || !inside(i) || !inside(j) {
+            if high || asked == BUDGET || !inside(i) || !inside(j) {
                 continue;
             }
             let key = (face, i as u32, j as u32);
@@ -177,7 +179,7 @@ impl Scree {
             jac_i: jac[0],
             jac_j: jac[1],
             cam_q: [lo.x as i32, lo.y as i32, lo.z as i32, 0],
-            cam_sub: sub.extend(if one_face { (REACH as usize * N) as f32 } else { 1e-6 }).to_array(),
+            cam_sub: sub.extend(if one_face && !high { (REACH as usize * N) as f32 } else { 1e-6 }).to_array(),
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
     }
