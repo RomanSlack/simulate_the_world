@@ -273,3 +273,9 @@ with both the observer timing and lighting changes.
 - Sky rays split where they leave Earth's shadow, with 4x steps towards the Sun in twilight. With 32 plain steps the sky jumped 1.7x within a degree at 17 deg above the sunset (sun -5.7). Now under 5% per degree against 3,000 steps.
 - `sunset_by_height`: the true sun through sunset at each height. Equal to `sun_by_height` from 0.5 deg up.
 - Still open: the model is brighter than the USNO curve all through twilight (1.5 times at -3 deg), and `scout-skylight` finds the overhead sky about 30% too red at -6 deg against its spectral reference.
+
+### 2026-12-25, tables rebuilt when the air or the time changes (swarm block-skytables)
+
+- `sun_by_height` and `sunset_by_height`: 4,001 Simpson samples per path became four Gauss-Legendre points between two nodes of the density table, about 400. Within 2e-4 of 200,000 samples from below the horizon to the zenith (`direct_sun_is_converged`). They run on the calling thread, so a frame does not wait for the pool that also places plants. **A density table with other nodes must change `path_columns` with it.**
+- `LutState::spread` (on in the app, `STW_LUT_SPREAD=0` off): new air rebuilds the multiple-scattering table one pass per frame. 63 million samples in one frame become 21 million in each of three. The first build and `force` stay whole.
+- Not worth having: earlier passes on fewer samples. Half the directions per side and half the steps in the first two passes moves the factor by 1.2% by day and 2.2% at sun -5 to -2 deg (mean), half the steps alone by 0.09% and 0.48% for a third fewer samples.

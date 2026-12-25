@@ -295,6 +295,7 @@ At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,81
 - Outputs: passes `weather.map`, `weather.air`, `weather.air_composite`, all in the timing group `weather.air`.
 - `--weather auto` is the default: dawn valley fog on calm days, haze, and multi-day winter inversions. `off` disables it.
 - `--weather storm` builds a deck from 11:30 local solar time, rains from about 14:10 to 17:30, clears by 19:10 and leaves mist in the canyons and drying ground. Above the freezing level it snows. Overrides follow a comma: `storm,mist=0`, `fog=1,haze=0.5`. Keys: fog, haze, mist, rain, tau, wet, deck.
+- `weather.map` is drawn in eight shares, one per frame. It is whole after a jump, for new ground and when the clock runs faster than half a world second per frame (`map_rows`).
 - Review views: `layers/weather/tools/set.sh OUT all`.
 
 Limits: fog does not dim the sun on the ground under it. Wetness is one value for the view, not a record of where a shaft passed. The deck amount is prescribed, not a forecast.
