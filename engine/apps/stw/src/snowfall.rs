@@ -103,7 +103,7 @@ pub fn sun_beam(
     beam as f32
 }
 
-const NAME: &str = "weather.snowfall";
+pub const NAME: &str = "weather.snowfall";
 const CUBES: [f64; 3] = [6., 18., 54.];
 const COUNT: u32 = 65536;
 
@@ -404,6 +404,11 @@ impl Snowfall {
             params,
             count,
         }))
+    }
+
+    /// Whether this frame has anything to draw (after [`Snowfall::set_frame`]).
+    pub fn draws(&self) -> bool {
+        self.count.get() > 0
     }
 
     #[allow(clippy::too_many_arguments)]

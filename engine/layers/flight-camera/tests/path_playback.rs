@@ -152,6 +152,27 @@ fn with_line_replaced(text: &str, from: &str, to: &str) -> String {
     text.replacen(from, to, 1)
 }
 
+/// The end pose is a frame whatever the duration: 0.29 s x 100 is 28.999999999999996 in f64,
+/// which used to cut the last pose off a recorded path of 30 poses.
+#[test]
+fn the_last_key_is_the_last_frame() {
+    for n in 1..2000u64 {
+        let key = |t: String, lat: f64| {
+            format!(
+                "[[segment.key]]\nt = {t}\nposition = [{lat}, 0.0, 10.0]\nheading_deg = 0.0\n\
+                 pitch_deg = 0.0\nroll_deg = 0.0\nfov_y_deg = 60.0\n"
+            )
+        };
+        let text = format!(
+            "format = \"stw.path/1\"\nname = \"n\"\n[[segment]]\nkind = \"fly\"\n{}{}",
+            key("0.0".into(), 0.0),
+            key(format!("{:.2}", n as f64 * 0.01), 0.001)
+        );
+        let p = PathFile::parse(&text).unwrap();
+        assert_eq!(p.frame_count(), n + 1, "duration {}", p.duration());
+    }
+}
+
 #[test]
 fn rejects_position_gap() {
     // Move the warm segment's last target 1.1 km (tolerance at 10^7 m is 10 m).

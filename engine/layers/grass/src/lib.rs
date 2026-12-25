@@ -1195,7 +1195,7 @@ pub fn load_field() -> Result<CommunityField, String> {
     for shift in [ECO_NEAR_SHIFT, ECO_FAR_SHIFT] {
         let l = (32 - shift) as u8;
         let p = dir.join(format!("S{l:02}.pages"));
-        f.state.insert(l, stw_ecology::PageSet::read(&p).map_err(|e| format!("{}: {e}", p.display()))?);
+        f.state.insert(l, stw_ecology::PageSet::read(&p).map_err(|e| e.to_string())?);
     }
     Ok(f)
 }

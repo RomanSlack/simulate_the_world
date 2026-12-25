@@ -162,7 +162,7 @@ impl Snapshot {
         let rlen = u64::from_le_bytes(rd(b, 80)) as usize;
         let alen = u16_at(88) as usize;
         if header_len != HEADER_LEN + alen || b.len() < header_len + clen {
-            return Err(bad("lengths"));
+            return Err(bad(&format!("cut short or damaged, {} bytes, the header asks for {}", b.len(), header_len + clen)));
         }
         let attribution = String::from_utf8_lossy(&b[HEADER_LEN..header_len]).to_string();
         let mut src_bytes = &b[header_len..header_len + clen];

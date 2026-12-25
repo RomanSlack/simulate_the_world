@@ -54,3 +54,18 @@ fn real_snapshot_decodes_with_plausible_fields() {
     println!("land fraction {land:.3}");
     assert!((0.25..0.35).contains(&land));
 }
+
+/// A copy that stopped early says so, with both lengths.
+#[test]
+fn a_snapshot_that_was_cut_short_says_so() {
+    let mut b = vec![0u8; 90];
+    b[..4].copy_from_slice(b"STWC");
+    for (at, v) in [(4, 1u16), (6, 90), (8, NLON as u16), (10, NLAT as u16)] {
+        b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+    b[12..15].copy_from_slice(&[stw_clouds::snapshot::N_LAYERS as u8, 1, 1]);
+    b[72..80].copy_from_slice(&100u64.to_le_bytes());
+    b.extend([0; 60]);
+    let e = stw_clouds::Snapshot::from_bytes(&b).err().unwrap().to_string();
+    assert!(e.contains("cut short") && e.contains("150 bytes") && e.contains("190"), "{e}");
+}

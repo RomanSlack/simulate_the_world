@@ -91,9 +91,11 @@ impl EarthOrientation {
     /// 0.9 s (13.5 arcsec in hour angle) from 1972 on; for arcsecond work pass
     /// the measured UT1-UTC to [`EarthOrientation::from_utc_offsets`].
     pub fn assume_ut1_eq_utc(t: Tt) -> Self {
-        // TAI-UTC only changes at leap seconds; evaluating it at TT instead of
-        // UTC is wrong only in the 69 s after a leap second.
-        Self::from_utc_offsets(tai_minus_utc(t.jd_tt()), 0.0)
+        // The table is by UTC and TT runs 42 to 69 s ahead of it: looked up at TT, a leap
+        // second would come that much early and turn the sky back 15 arcsec. Integer ticks,
+        // so that 0h UTC of the day a leap second takes effect is exact.
+        let tt_minus_utc_us = ((32.184 + tai_minus_utc(t.jd_tt())) * 1e6).round() as i64;
+        Self::from_utc_offsets(tai_minus_utc(Tt(t.0 - tt_minus_utc_us).jd_tt()), 0.0)
     }
 }
 

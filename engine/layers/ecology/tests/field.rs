@@ -214,3 +214,35 @@ fn area_weights_match_wgs84_cell_areas_between_siblings() {
     // 1e-5 of a weight moves a Q16 cover mean by at most 0.66 units of 65,536
     assert!(worst < 1e-5, "{worst}");
 }
+
+/// Files still being copied, or cut short, must not load as a field: the trees read level 21
+/// and a missing level counts as "no data", so the picture had no trees and nothing said why.
+#[test]
+fn an_incomplete_page_folder_does_not_load() {
+    let dir = std::env::temp_dir().join(format!("stw-ecology-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |l: u8| dir.join(format!("S{l:02}.pages"));
+    for l in 12..=21 {
+        PageSet { level: l, words: 1, keys: vec![(4, 0, 0)], data: vec![7; 4096] }.write(&file(l)).unwrap();
+    }
+    let load = || stw_ecology::CommunityField::load(&dir).map(|_| ()).map_err(|e| e.to_string());
+    assert_eq!(load(), Ok(()));
+    let whole = std::fs::read(file(21)).unwrap();
+    for bad in [&whole[..whole.len() - 1], &whole[..10], &[&whole[..], &[0; 4]].concat()] {
+        std::fs::write(file(21), bad).unwrap();
+        assert!(load().unwrap_err().contains("S21.pages"), "{:?}", load());
+    }
+    std::fs::write(file(21), &whole).unwrap();
+    std::fs::rename(file(21), dir.join("later")).unwrap();
+    assert_eq!(load(), Ok(()));
+    let e = stw_ecology::CommunityField::load_to(&dir, 21).unwrap_err().to_string();
+    assert!(e.contains("S21.pages"), "{e}");
+    assert!(stw_ecology::CommunityField::load_to(&dir, 20).is_ok());
+    std::fs::rename(dir.join("later"), file(21)).unwrap();
+    std::fs::rename(file(15), dir.join("later")).unwrap();
+    assert!(load().unwrap_err().contains("S15.pages"), "{:?}", load());
+    std::fs::rename(dir.join("later"), file(15)).unwrap();
+    std::fs::write(dir.join("index.json"), r#"{"files":[{"file":"S12.pages"},{"file":"C12.pages"}]}"#).unwrap();
+    assert!(load().unwrap_err().contains("C12.pages"), "{:?}", load());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -144,3 +144,25 @@ fn wind_climatology_and_fetch_factor() {
     let (f1, f10, f100) = (fetch_factor(2.6, 1e3), fetch_factor(2.6, 1e4), fetch_factor(2.6, 1e5));
     assert!((f1 - 0.642).abs() < 0.01 && (f10 - 0.841).abs() < 0.01 && f100 > 0.97, "{f1} {f10} {f100}");
 }
+
+/// A raster that was cut short is an error that names the file (it needs no built data).
+#[test]
+fn a_region_that_was_cut_short_names_the_file() {
+    let dir = std::env::temp_dir().join(format!("stw-lakes-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let json = r#"{"format":"stw.water-lakes.region/1","north":42.0,"west":-113.0,"step_deg":0.001,"month":6,
+        "rows":2,"cols":2,"fetch_rows":1,"fetch_cols":1,"bodies":[]}"#;
+    let files = [("region.json", json.len()), ("body.u8", 4), ("coverage.u8", 4), ("shore.i16", 8), ("fetch.u16", 2 * stw_water_lakes::FETCH_DIRS)];
+    for (name, len) in files {
+        std::fs::write(dir.join(name), if name == "region.json" { json.as_bytes().to_vec() } else { vec![0; len] }).unwrap();
+    }
+    assert_eq!(Region::open(&dir).err(), None);
+    for (name, len) in files {
+        let whole = std::fs::read(dir.join(name)).unwrap();
+        std::fs::write(dir.join(name), &whole[..len - 1]).unwrap();
+        let e = Region::open(&dir).err().unwrap_or_default();
+        assert!(e.contains(dir.join(name).to_str().unwrap()), "{name}: {e}");
+        std::fs::write(dir.join(name), whole).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
