@@ -1,16 +1,23 @@
 #!/bin/bash
 # Sun map against sun rays (ADR 0163), one binary (pod): tools/remote layers/trees-broadleaf/tools/rays_set.sh OUT "NAMES" [stw flags]
-# Writes OUT/NAME-map.jpg and OUT/NAME-rays.jpg, and prints both runs' passes. WARM=400 for final stills.
+# Writes OUT/NAME-map.jpg and OUT/NAME-rays.jpg with their logs. WARM=400 for final stills.
+# WAIT_BUILD=N waits up to N times 20 s for the app first. Raw images stay on the pod, in a new folder.
 set -uo pipefail
 OUT=$(realpath -m "$1"); NAMES=$2; shift 2
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
+RAW=/root/raytrace-raw/$(date +%H%M%S); mkdir -p "$OUT" "$RAW"
+n=0; until [ -x "$BIN" ] || [ $n -ge "${WAIT_BUILD:-0}" ]; do sleep 20; n=$((n+1)); done
+[ -x "$BIN" ] || { echo "no $BIN"; exit 1; }
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"
 one() { # name, rays 0 or 1, flags
   local n=$1-$([ "$2" = 1 ] && echo rays || echo map) on=$2; shift 2
-  mkdir -p "$OUT/raw/$n"
-  STW_SUN_RAYS=$on STW_SUN_RAYS_STATS=${STATS-1} tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $FULL --per-pass --stats "$OUT/raw/$n/stats.json" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
-    || { echo "FAIL $n"; tail -12 "$OUT/raw/$n/log.txt" | cut -c1-600; return; }
-  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=93)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
+  mkdir -p "$RAW/$n"
+  local env=(STW_SUN_RAYS=$on); [ "${STATS:-1}" = 1 ] && env+=(STW_SUN_RAYS_STATS=1)
+  env "${env[@]}" tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$RAW/$n" --warm "${WARM:-120}" $FULL --per-pass --stats "$RAW/$n/stats.json" "$@" > "$OUT/$n.log" 2>&1 \
+    || { echo "FAIL $n"; tail -12 "$OUT/$n.log" | cut -c1-600; return; }
+  python3 -c "from PIL import Image; Image.open('$RAW/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=93)" && echo "ok $n"
+  grep -E "sun rays|panicked|error|WARNING" "$OUT/$n.log" | tail -8 | cut -c1-300
+  tail -1 "$RAW/$n/stats.json" | cut -c1-6000 > "$OUT/$n.stats"
 }
 P=40.701214,-111.858794
 NOON=2012-06-25T21:00
@@ -29,3 +36,4 @@ for n in $NAMES; do
   done
 done
 wait
+echo "raw: $RAW"
