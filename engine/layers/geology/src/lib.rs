@@ -28,6 +28,8 @@ pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 pub const NICHE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/niche_check.spv"));
 /// The joint network's test kernel (`shaders/joints_check.slang`, entry `joints_check_main`).
 pub const JOINTS_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/joints_check.spv"));
+/// Test kernel of the rock face blocks (`tests/rockface_gpu.rs`).
+pub const ROCKFACE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rockface_check.spv"));
 
 pub const ROCK_PASS: &str = "geology.rock";
 /// The quartzite material on rock pixels (writes `ROCK_ALBEDO`, `ROCK_NORMAL`).
