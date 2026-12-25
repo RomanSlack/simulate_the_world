@@ -25,7 +25,7 @@ const MEAN_LOST: f32 = 0.77;
 const SPAN: [f32; 2] = [27.0, 46.0];
 const LAP: f32 = 4.2;
 const TILT: f32 = 1.4;
-const FINE: f32 = 0.22;
+const FINE: f32 = 0.24;
 const SMALL: [f32; 2] = [4.0, 13.0];
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -67,8 +67,9 @@ fn cut(key: [u32; 4], stream: u32, line: u32, x: f32, span: f32) -> Cut {
 }
 
 /// A stack of sheets cut by two joint sets, at `x` = distances (m) across both. `down`: how fast
-/// those distances grow down the fall. Returns relief along the normal (m) and how broken the plate is.
-fn stack(key: [u32; 4], stream: u32, x: [f32; 2], down: [f32; 2], span: [f32; 2]) -> [f32; 2] {
+/// those distances grow down the fall. `over`: how much a sheet laps, m. `bend`: curvature
+/// of the survey's surface across the joints. Returns relief along the normal (m) and how broken the plate is.
+fn stack(key: [u32; 4], stream: u32, x: [f32; 2], down: [f32; 2], span: [f32; 2], over: f32, bend: [f32; 2]) -> [f32; 2] {
     let a = cut(key, stream, 0, x[0], span[0]);
     let mut out = [0.0; 2];
     for (i, lo, hi, w) in [(a.own, a.lo, a.hi, 1.0 - a.mix), (a.next, a.next_lo, a.next_hi, a.mix)] {
@@ -83,8 +84,12 @@ fn stack(key: [u32; 4], stream: u32, x: [f32; 2], down: [f32; 2], span: [f32; 2]
             let (p, q) = ((x[0] - 0.5 * (lo + hi)) / span[0], (x[1] - 0.5 * (jlo + jhi)) / span[1]);
             let t = pair(h[2]);
             // a sheet thickens down the fall and ends there in a step over the next one
-            let lap = LAP * (0.2 + 2.4 * unit(h[0]).powi(2)) * (down[0] * p + 0.4 * down[1] * q);
-            out[0] += w * (MEAN_LOST - PARTING[lost] + lap + TILT * (t[0] * p + t[1] * q));
+            let lap = over * (0.2 + 2.4 * unit(h[0]).powi(2)) * (down[0] * p + 0.4 * down[1] * q);
+            // the plate is a plane where the survey's smooth surface bends under it, until a sheet parts
+            // (about 2 m off, estimate)
+            let flat = |x: f32, lo: f32, hi: f32| (x - 0.5 * (lo + hi)).powi(2) - (hi - lo).powi(2) / 12.0;
+            let plane = -0.5 * (bend[0] * flat(x[0], lo, hi) + bend[1] * flat(x[1], jlo, jhi));
+            out[0] += w * (MEAN_LOST - PARTING[lost] + lap + TILT * (t[0] * p + t[1] * q) + plane / (1.0 + plane.abs() / 2.0));
             out[1] += w * f32::from(u8::from(h[3] & 255 < 84));
         }
     }
@@ -117,18 +122,26 @@ fn plates(s: &Site, seed: [u32; 4], half: f32) -> f32 {
     let fall = s.down();
     let cos = 1.0 / (1.0 + s.slope() * s.slope()).sqrt();
     for (far, c, h) in near {
-        let w = ((-4.0 * (far - least)).exp() - 0.01).max(0.0);
+        let w = ((-2.5 * (far - least)).exp() - 0.01).max(0.0);
         if w == 0.0 { continue; }
         let (m, n) = [(0, 1), (0, 1), (0, 1), (2, 1), (1, 0)][(h[1] % 5) as usize];
         let along = |k: usize| JOINTS[k][0] * c[0] + JOINTS[k][1] * c[1] + JOINTS[k][2] * s.elev;
         let down = [m, n].map(|k: usize| (2.0 * cos * off(s, JOINTS[k], fall)).clamp(-1.0, 1.0));
+        // bend of the survey's surface square to each joint, per metre across it
+        let bend = [m, n].map(|k: usize| {
+            let g = [JOINTS[k][0] + JOINTS[k][2] * s.grad[0], JOINTS[k][1] + JOINTS[k][2] * s.grad[1]];
+            let l2 = (g[0] * g[0] + g[1] * g[1]).max(0.16);
+            let (u, v) = (g[0] * fall[0] + g[1] * fall[1], g[1] * fall[0] - g[0] * fall[1]);
+            let c = s.curv.map(|c| c.clamp(-0.05, 0.05));
+            cos * (c[0] * u * u + c[1] * v * v) / (l2 * l2)
+        });
         let (a, b) = (along(m), along(n));
         // edges are not ruled lines
         let ph = pair(h[2]).map(|v| 3.14 * v);
         let a = a + 0.9 * (b * 0.16 + ph[0]).sin() + 0.3 * (b * 0.55 + ph[1]).sin();
-        let big = stack(h, STREAM + 8, [a, b], down, SPAN);
+        let big = stack(h, STREAM + 8, [a, b], down, SPAN, LAP, bend);
         let fine = FINE * lacks(2.0 * SMALL[0], half);
-        let small = if big[1] > 0.0 { big[1] * fine * stack(h, STREAM + 16, [a, b], down, SMALL)[0] } else { 0.0 };
+        let small = if big[1] > 0.0 { big[1] * fine * stack(h, STREAM + 16, [a, b], down, SMALL, 0.35 * LAP, [0.0; 2])[0] } else { 0.0 };
         sum += w;
         z += w * (big[0] * lacks(2.0 * SPAN[0], half) + small);
     }
