@@ -29,6 +29,9 @@ const DEPTH_M: [[f32; 12]; 12] = [
     [180., 140., 90., 120., 240., 850., 1260., 1310., 730., 400., 280., 220.],
     [60., 60., 60., 60., 60., 250., 480., 600., 190., 80., 70., 60.],
 ];
+/// The reanalysis cell's ground (1,745 m) above the valley floor (m): the day's layer reaches
+/// one height over valley and slopes, so over the floor it is deeper by this.
+const CELL_ABOVE_FLOOR_M: f64 = 445.0;
 /// Relative humidity at 2 m (%), same axes.
 const RH_PCT: [[f32; 12]; 12] = [
     [85., 87., 87., 88., 85., 78., 72., 70., 78., 81., 84., 84.],
@@ -94,11 +97,12 @@ impl MixedLayer {
         let month = |t: &[[f32; 12]; 12], h: usize| lerp(t[m0][h] as f64, t[m1][h] as f64, fm);
         let now = |t| lerp(month(t, h0), month(t, h1), fh);
         let top = (0..12).map(|h| month(&DEPTH_M, h)).fold(0.0, f64::max);
+        let deeper = 1.0 + CELL_ABOVE_FLOOR_M / top;
         let round = |x: f64, step: f64| ((x / step).round() * step) as f32;
         Self {
             // 120 m at least: the table's grid cell has no valley in which cold air pools.
-            depth_m: round(now(&DEPTH_M).max(120.0), 20.0),
-            top_m: round(top.max(120.0), 20.0),
+            depth_m: round((now(&DEPTH_M) * deeper).max(120.0), 20.0),
+            top_m: round(top * deeper, 20.0),
             rh_pct: round(now(&RH_PCT), 1.0),
             rh_day_pct: round(month(&RH_PCT, 7), 1.0),
             t_day_c: round(lerp(T_AFTERNOON_C[m0] as f64, T_AFTERNOON_C[m1] as f64, fm), 0.5),
@@ -193,6 +197,22 @@ mod tests {
         // The humid top of the stirred air is its densest part.
         assert!(afternoon(2.25) > 1.1 * afternoon(1.0));
         assert!(afternoon(4.0) < 0.25 * afternoon(1.0));
+    }
+
+    /// Haze at the ground against IMPROVE stations in the dry interior West on days with this
+    /// column at NEON_ONAQ (AERONET): June and July, AOD 0.050, site medians 9 to 13 per Mm.
+    /// (air-distance's measurement; 24 h means, so night and day are averaged here.)
+    #[test]
+    fn ground_haze_as_measured() {
+        let base = AtmosphereParams::natural_present_slc_clean_summer();
+        let at = |day, hour| aerosol(&AtmosphereParams { mixed_layer: Some(MixedLayer::at(day, hour)), ..base }).1(0.0) * base.mie_extinction[1] as f64 * 1e6;
+        for day in [15.0, 182.0] {
+            println!("day {day}: {:?}", [0.0, 5.0, 8.0, 10.0, 12.0, 15.0, 19.0, 22.0].map(|h| (at(day, h) * 10.0).round() / 10.0));
+        }
+        let afternoon = at(182.0, 15.0);
+        assert!((9.0..13.0).contains(&afternoon), "{afternoon} per Mm at the ground");
+        let mean = (0..24).map(|h| at(182.0, h as f64)).sum::<f64>() / 24.0;
+        assert!((9.0..16.5).contains(&mean), "{mean} per Mm over the day");
     }
 
     #[test]

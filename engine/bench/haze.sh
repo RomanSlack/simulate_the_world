@@ -11,7 +11,7 @@ FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 P=40.701214,-111.858794
 case $V in
   lowsun) A="--stand $P,120,4 --utc 2012-06-26T01:45 $FULL" ;;
-  dawn) A="--stand 40.6560,-111.7900,300,-4 --eye 900 --fov 45 --utc 2012-06-25T12:50 $FULL" ;;
+  dawn) A="--stand 40.6560,-111.7900,300,-4 --eye 900 --fov 45 --utc 2012-06-25T13:30 $FULL" ;;
   dawnvalley) A="--stand $P,120,4 --utc 2012-06-25T14:00 --trees --grass --shrubs --rock --forest --materials analytic" ;;
   winter) A="--stand 40.6560,-111.7900,300,-4 --eye 900 --fov 45 --utc 2012-01-15T17:00 --trees --grass --shrubs --rock --forest --materials analytic" ;;
   orbit) A="--stand 40.70,-111.86,0,-89 --eye 400000 --fov 45 --utc 2012-06-25T21:00 --materials analytic" ;;
@@ -21,13 +21,13 @@ print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%
      A="$A --materials analytic --trees --forest --rock --shrubs" ;;
 esac
 one() { # name, VAR=value, flags...
-  local n=$V-$1 e=$2; shift 2; mkdir -p "$OUT/raw/$n"
-  env $e tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $A "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
-    || { echo "FAIL $n: $(tail -2 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
-  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.${EXT:-jpg}', quality=92)" && rm -f "$OUT/raw/$n/"*.ppm
-  echo "ok $n $(grep -o 'ev100 [0-9.-]*' "$OUT/raw/$n/log.txt" | tail -1)"
+  local n=$V-$1 e=$2; shift 2; mkdir -p "$RAW/$n"
+  env $e tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$RAW/$n" --warm "${WARM:-120}" $A "$@" > "$RAW/$n/log.txt" 2>&1 \
+    || { echo "FAIL $n: $(tail -2 "$RAW/$n/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
+  python3 -c "from PIL import Image; Image.open('$RAW/$n/shot-00000.ppm').save('$OUT/$n.${EXT:-jpg}', quality=92)"
+  echo "ok $n $(grep -o 'ev100 [0-9.-]*' "$RAW/$n/log.txt" | tail -1)"
 }
-mkdir -p "$OUT"
+RAW=${HAZE_RAW:-/root/haze-raw}/$(basename "$OUT"); mkdir -p "$OUT" "$RAW"  # PPMs stay on the pod
 if [ "$mode" = split ]; then
   F=$(python3 -c "print('%.3f,0.004,100' % (2 ** $1 * 0.004) ** 0.5)"); shift
   EXT=png; X="--exif $F --no-shadow-chroma"

@@ -8,13 +8,11 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "mountains"))
-from score import region  # noqa: E402
 
-DATA = Path("/data/stw")
+DATA = Path(__import__("os").environ.get("STW_DATA", "/data/stw"))
 REC709 = np.array([0.2126, 0.7152, 0.0722])
 # x0, y0, x1, y1 in full-size pixels
 BOXES = {
@@ -44,7 +42,11 @@ for v in sys.argv[2:]:
     photo = linear(DATA / view["photo"])
     im = {k: linear(out / f"{v}-{k}.png") for k in ("full", "surface", "air", "noaer", "layer") if (out / f"{v}-{k}.png").exists()}
     dist = np.load(DATA / f"derived/bench/mountains/{v}_dist.npy")
-    M, sky, _ = region(view, photo8.astype(np.float64))
+    mask = Image.new("L", photo8.shape[1::-1], 0)  # the scorecard's mountain polygon, foreground objects out
+    ImageDraw.Draw(mask).polygon([tuple(p) for p in view["region"]], fill=255)
+    for poly in view.get("exclude", []):
+        ImageDraw.Draw(mask).polygon([tuple(p) for p in poly], fill=0)
+    M = np.asarray(mask) > 0
     if "neutral" in view:  # the photo camera's cast, as score.py
         g = np.mean([photo[b[1]:b[3], b[0]:b[2]].reshape(-1, 3).mean(0) for b in (n["box"] for n in view["neutral"])], 0)
         photo = photo * (g[1] / g)
