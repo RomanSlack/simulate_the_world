@@ -42,6 +42,27 @@ Ground receives from 2 cm up the ray on. A crown receives from 0.4 to 0.9 m on,
 and from the far rings only leaves 8 to 16 m up the vertical, because its own
 leaves already shade it.
 
+`shrubs.surface` holds its own crowns' shadows and `light.sun_vis`, and took no
+shadow of taller plants. The resolve now takes its direct share times the sun
+that blockers more than 1.5 to 5 m up the ray, and the far rings, leave.
+
+## Who casts on what
+
+Read from the code on 2026-12-24, after this change. F: fine map, C: 25 cm map,
+R: rings, T: traced in the stand, S: statistics of the drawn canopy, none: a gap.
+
+| Caster | Receiver | 10 m | 100 m | 500 m | 3 km |
+|---|---|---|---|---|---|
+| Broadleaves | ground, grass, shrubs | F | C | R | S |
+| Broadleaves | broadleaf crowns | F | C | R, neighbours only | S |
+| Broadleaves | mapped conifers | F | C | none | none |
+| Conifers | ground | F | C | T | T, S |
+| Conifers | conifer crowns | F | C | T | T |
+| Conifers | broadleaf crowns | F | C | none | none |
+| Oak, maple, sage | ground, themselves, trees | F | C, oak only | S | S |
+| Grass, forbs | ground | contact march and the tuft's own shade | S | S | S |
+| Any plant | rock and water | F | C | R, T | T |
+
 ## Alternatives considered
 
 | Option | Why not |

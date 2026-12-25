@@ -1,5 +1,6 @@
 #!/bin/bash
 # Views of plant shadows on the ground (pod): tools/remote layers/trees-broadleaf/tools/shadow_set.sh OUT "NAMES" [stw flags]
+# PAR=1 inside one tools/gpu-lock --shared call waits for the card once for the whole set.
 # BUILD=1 builds first; BIN_TAG=x uses (and with BUILD=1 stores) the binary copy stw-x, for before and after.
 set -uo pipefail
 OUT=$(realpath -m "$1"); NAMES=$2; shift 2; mkdir -p "$OUT"
@@ -21,12 +22,13 @@ NOON=2012-06-25T21:00
 LOW=2012-06-26T01:45
 T=40.695500,-111.858420
 for n in $NAMES; do
-  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge "${PAR:-3}" ]; do wait -n; done
   case $n in
     under) one $n --stand $T,0,-35 --utc $NOON "$@" & ;;
     foot) one $n --stand 40.695543,-111.857900,260,-14 --utc $NOON "$@" & ;;
     edge) one $n --stand 40.695330,-111.858450,8,-8 --utc $NOON "$@" & ;;
     edgelow) one $n --stand 40.695330,-111.858450,300,-6 --utc $LOW "$@" & ;;
+    steppe) one $n --stand 40.6945,-111.8584,10,-8 --eye 15 --utc $LOW "$@" & ;;
     groves) one $n --stand 40.701214,-111.858794,200,-7 --eye 70 --fov 40 --utc 2012-06-26T00:30 "$@" & ;;
     sage) one $n --stand 40.701214,-111.858794,156,-20 --utc $NOON "$@" & ;;
     ownerground) one $n --stand 40.701214,-111.858794,156,-35 --utc $NOON "$@" & ;;
