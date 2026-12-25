@@ -9,6 +9,7 @@ use glam::{DMat3, DMat4, DVec2, DVec3, DVec4};
 use stw_render_core::{FrameGraph, GpuContext, ResourceId};
 
 use crate::pass::Inst;
+use crate::species::SPECIES;
 
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/far_shadow.spv"));
 
@@ -22,8 +23,8 @@ const N: u32 = 2048;
 const HALF_M: [f64; 2] = [921.6, 2764.8];
 /// Leaves splatted per tree, by ring.
 const SPLATS: [u32; 2] = [48, 12];
-/// Trunk width over tree height, a middle value of the species.
-const TRUNK: f32 = 0.05;
+/// Rows of four species in the table of trunk widths (the same number in the shader).
+const TRUNK_ROWS: usize = 8;
 /// Redraw after the camera moved this far (m) or the sun turned this much (radians).
 const MOVE_M: f64 = 40.0;
 const TURN: f64 = 0.002;
@@ -37,6 +38,7 @@ struct FrameU {
     leaf: [f32; 4],
     rise: [f32; 4],
     fade: [f32; 4],
+    trunk: [[f32; 4]; TRUNK_ROWS],
 }
 
 /// What the rings on the GPU were drawn for.
@@ -164,8 +166,9 @@ impl FarShadow {
                 u: v4(axes[0], -centre[0]),
                 v: v4(axes[1], -centre[1]),
                 cam: v4(cam, HALF_M[ring]),
-                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), TRUNK],
+                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), 0.0],
                 fade: [fade_m[0] as f32, fade_m[1] as f32, 0.0, 0.0],
+                trunk: trunks(),
             };
             gpu.queue.write_buffer(&self.frames[ring], 0, bytemuck::bytes_of(&f));
         }
@@ -227,6 +230,17 @@ fn rise((mean, slope): (DVec3, DVec2), sun: DVec3) -> DVec4 {
 fn plane(axes: [DVec3; 2], centre: [f64; 2], rise: DVec4, enu: DMat3, cam: DVec3) -> DMat4 {
     let row = |a: DVec3, c: f64| (enu * a).extend(cam.dot(a) - c);
     DMat4::from_cols(row(axes[0], centre[0]), row(axes[1], centre[1]), (enu * rise.truncate() / 1000.0).extend((cam.dot(rise.truncate()) + rise.w) / 1000.0), DVec4::W).transpose()
+}
+
+/// Width of all stems of a tree side by side over its height, by species. The stems of a clump
+/// share the basal area of one (crown.rs), so together they are wider.
+fn trunks() -> [[f32; 4]; TRUNK_ROWS] {
+    const { assert!(SPECIES.len() <= 4 * TRUNK_ROWS) };
+    let mut t = [[0.0; 4]; TRUNK_ROWS];
+    for (i, s) in SPECIES.iter().enumerate() {
+        t[i / 4][i % 4] = s.dbh_over_h * (0.5 * (s.stems.0 + s.stems.1) as f32).sqrt();
+    }
+    t
 }
 
 /// Share of the summer optical depth left: bare twigs in winter.
