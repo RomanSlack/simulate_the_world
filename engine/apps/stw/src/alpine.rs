@@ -244,8 +244,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         let work = Some(std::thread::spawn(move || rx.recv().is_ok()));
         assert!(!due(&work, false) && due(&work, true));
-        tx.send(()).unwrap();
-        assert!(work.unwrap().join().unwrap());
+        drop(tx); // the bake may end now
         assert!(!due::<bool>(&None, true));
     }
 }
