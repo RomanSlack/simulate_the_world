@@ -52,7 +52,54 @@ fn outcrop_exposure(up_dot: f64, bank_m: f64) -> f64 {
     ((0.90 - up_dot) / 0.15).clamp(0., 1.) * ((10. - bank_m) / 4.).clamp(0., 1.)
 }
 
+/// Side of a block of lattice cells tested against the channels at once.
+const BLOCK: u32 = 8;
+/// Farthest a loose stone and an outcrop lie from the water (m).
+const LOOSE_M: f64 = 1.25;
+const WALL_M: f64 = 10.0;
+
+/// Which blocks of the lattice square from cell (i0, j0) can hold loose stones (bit 0) and
+/// outcrops (bit 1). Most of the square is dry hillside, and its height samples were the cost
+/// of a set. Never drops a block with a stone: the distance changes by at most 1 m per metre,
+/// and `slack` covers the plane shift of 300 m of height, more than the square can rise.
+fn near_water(r: &Rivers, face: u8, level: u8, (i0, j0): (u32, u32), n: u32, height: f64) -> Vec<u8> {
+    let step = 1u64 << (32 - level);
+    let (_, east, north) = r.plane_frame();
+    let normal = |i: u64, j: u64| {
+        let top = 1u64 << 32;
+        finest_to_normal(face, (i * step).min(top - 1), (j * step).min(top - 1))
+    };
+    let at = |i: u64, j: u64| {
+        let (lat, lon) = geodetic_from_normal(normal(i, j));
+        geodetic_to_ecef(lat, lon, height)
+    };
+    let mut out = Vec::with_capacity((n * n) as usize);
+    for bi in 0..n {
+        for bj in 0..n {
+            let (i, j) = (u64::from(i0 + bi * BLOCK), u64::from(j0 + bj * BLOCK));
+            let b = u64::from(BLOCK);
+            let c = at(i + b / 2, j + b / 2);
+            let corners = [at(i, j), at(i + b, j), at(i, j + b), at(i + b, j + b)];
+            let radius = corners.iter().map(|p| p.distance(c)).fold(0.0, f64::max);
+            let up = normal(i + b / 2, j + b / 2);
+            let slack = 300.0 * up.dot(east).hypot(up.dot(north)) + 0.5;
+            let d = f64::from(r.distance_to_water_m(c, WALL_M + radius + slack));
+            // Marsh pools come from a map with an edge: test every cell on it.
+            let marsh = r.natural.marsh.as_ref().is_some_and(|m| {
+                corners.iter().chain([&c]).any(|&p| { let (e, n) = r.plane(p); (m.0)(e, n).is_some() })
+            });
+            out.push((marsh || d <= LOOSE_M + radius + slack) as u8 | ((marsh || d <= WALL_M + radius + slack) as u8) << 1);
+        }
+    }
+    out
+}
+
 fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 6]> {
+    place(terrain, origin, center, bank, river, true)
+}
+
+/// `cull`: skip lattice blocks away from the channels. The stones are the same without it.
+fn place(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>, cull: bool) -> Vec<[[f32; 4]; 6]> {
     let mut rocks = Vec::new();
     let scales: &[(u8, u32, f64)] = if river.is_some() {
         &[(22, 35, 2.0), (23, 52, 1.05), (24, 68, 0.50), (25, 88, 0.24), (26, 94, 0.115)]
@@ -64,13 +111,20 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
     for &(level, half, diameter) in scales {
         let (key, _) = normal_to_key(center, level);
         let step = 1u64 << (32 - level);
-        for i in key.i.saturating_sub(half)..(key.i + half).min(1 << level) {
-            for j in key.j.saturating_sub(half)..(key.j + half).min(1 << level) {
+        let (i0, j0) = (key.i.saturating_sub(half), key.j.saturating_sub(half));
+        let side = (2 * half).div_ceil(BLOCK);
+        let near = river.filter(|_| cull).map(|r| near_water(r, key.face, level, (i0, j0), side, ecef_to_geodetic(origin).2));
+        for i in i0..(key.i + half).min(1 << level) {
+            for j in j0..(key.j + half).min(1 << level) {
                 let seed = hash(hash(i) ^ hash(j).rotate_left(13) ^ hash(level as u32) ^ 0x734621b9);
                 // Use a disjoint portion of the same planet lattice,
                 // preserving all previously sampled clast locations.
                 let wall = river.is_some() && level <= 24 && seed & 255 > 124;
                 if !wall && seed & 255 > 124 {
+                    continue;
+                }
+                let bit = if wall { 2 } else { 1 };
+                if near.as_ref().is_some_and(|m| (m[((i - i0) / BLOCK * side + (j - j0) / BLOCK) as usize] & bit) == 0) {
                     continue;
                 }
                 let u = |k| hash(seed ^ k) as f64 / 4294967296.0;
@@ -86,12 +140,12 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     let pt = p + origin;
                     if wall {
                         if n.dot(up) >= 0.90 { continue; }
-                        bank_m = r.distance_to_water_m(pt, 10.) as f64;
+                        bank_m = r.distance_to_water_m(pt, WALL_M) as f64;
                         face = outcrop_exposure(n.dot(up), bank_m);
                         if face <= 0. { continue; }
                     }
                     let at = r.channel_at(pt);
-                    if !wall && at.is_none() && r.distance_to_water_m(pt, 1.25) > 1.25 { continue; }
+                    if !wall && at.is_none() && f64::from(r.distance_to_water_m(pt, LOOSE_M)) > LOOSE_M { continue; }
                     at
                 } else { None };
                 let steep = ((0.80 - n.dot(up)) * 4.2).clamp(0.0, 1.0);
@@ -654,6 +708,32 @@ mod tests {
         assert_eq!(super::channel_grade(&s), 0.);
         s.a[2] = 0.;
         assert_eq!(super::channel_grade(&s), f64::from(s.c[3]));
+    }
+
+    /// Skipping the blocks away from the water changes no stone, bit for bit. Prints the times.
+    #[test]
+    fn stones_near_water_are_all_kept() {
+        use super::*;
+        let Ok(terrain) = Terrain::open_default() else { return };
+        let Ok(rivers) = Rivers::open(&stw_water_rivers::default_dir()) else { return };
+        // bench/water_set.sh: creek, trib, drop; the Jordan; a hillside without a creek.
+        for (lat, lon) in [(40.622856, -111.755110), (40.617388, -111.682352), (40.603872, -111.700038), (40.7265, -111.9250), (40.6500, -111.7800)] {
+            let (la, lo) = (f64::to_radians(lat), f64::to_radians(lon));
+            let origin = geodetic_to_ecef(la, lo, terrain.height_at(lat, lon, 20).0);
+            let run = |cull| {
+                let t = std::time::Instant::now();
+                let v = place(&terrain, origin, normal_from_geodetic(la, lo), true, Some(&rivers), cull);
+                (v, t.elapsed().as_secs_f64() * 1e3)
+            };
+            let _ = run(true); // pages into memory
+            let ((all, slow), (kept, fast)) = (run(false), run(true));
+            let bits = |v: &[[[f32; 4]; 6]]| bytemuck::cast_slice::<_, u32>(v).to_vec();
+            println!("{lat} {lon}: {} stones, {slow:.1} ms, with blocks skipped {fast:.1} ms", all.len());
+            assert_eq!(bits(&all), bits(&kept));
+            let t = std::time::Instant::now();
+            let set = Set::new(origin, kept, Some(&rivers));
+            println!("  sorting and flow map: {:.1} ms for {} obstacles", t.elapsed().as_secs_f64() * 1e3, set.obstacles.len());
+        }
     }
 
     #[test]
