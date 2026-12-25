@@ -48,13 +48,16 @@ A size shows until it is about 2.75 pixels (terrain-b's own fade). At 3e-4 rad a
 
 | Distance | Wins | Evidence | Loses there |
 |---|---|---|---|
-| over 3 km (vv014) | `terrain-a` pages for form | new page set wins 981827001 and 981827003, modest to moderate | `terrain-a-b2` erosion: old wins clearly, 981833877 and 981833881 (combed). `terrain-b`'s new surface: 981792417 lost clearly, T6 pair lost modestly (grey-green, long cracks gone) |
+| over 3 km (vv014) | `terrain-a` pages for form, `terrain-b-b2`'s march for grain | new page set wins 981827001 and 981827003, modest to moderate, and loses 981827007 modestly (combed). `terrain-b-b2` wins 981847602 modestly and 981847607 | `terrain-a-b2` erosion: old wins clearly, 981833877 and 981833881 (combed). `terrain-b`'s new surface: 981792417 lost clearly, T6 pair lost modestly (grey-green, long cracks gone). `terrain-b-b2`'s critics: big buttresses flattened, boxes like a village on flat ground |
 | about 1 km | open | `cliffs` a tie (981804872) | `cliffs-b2` is built for this (tiles to 3 km), no verdict yet |
-| 50 to 700 m | real blocks: `terrain-b-b3` | wins all three of its reviews: 981840475 modestly, 981840479, 981840483 moderately. `cliffs` wins 981827428 (mid) and 981827434 (300 to 700 m, clearly) | drawn relief alone: "one bulging skin", "candle wax" in the same reviews |
-| foot of a wall | undecided | `cliffs` won 981804860, then lost 981827421 with a later version (glued slabs, one colour each). Drawn surface of `terrain-b` won near, modestly (T6 pair) | |
+| 50 to 700 m | real blocks: `terrain-b-b3` | wins all three of its reviews: 981840475 modestly, 981840479, 981840483 moderately. `cliffs` wins 981827428 (mid), 981827434 (300 to 700 m, clearly), then 981838833 modestly and 981838836 moderately | drawn relief alone: "one bulging skin", "candle wax" in the same reviews |
+| foot of a wall | undecided | `cliffs` won 981804860, then lost 981827421 (glued slabs, one colour each) and 981838830 narrowly. Drawn surface of `terrain-b` won near, modestly (T6 pair) | |
 | talus | `boulders` | new won 981794515 and 981794518, narrowly and modestly | `boulders-b2` (cause, age) has no verdict yet |
 
-`terrain-b-b2` has no verdict in `review/out` yet.
+The pose of each pair is as its lane or critic names it; `terrain-b-b2`'s two are placed here by the critics' words.
+
+The critic of 981838830 asks for what this note is about: "line them up with the wall's own cracks". The one of
+981838833 wants blocks "fitting into each other, separated by cracks instead of standing out".
 
 ## 4. Which part solves which half
 
@@ -81,7 +84,7 @@ two blocks in five are quiet and split less, and every small joint ends on a lar
 - `Net::planes(cell)`: six sides as normal and distance, what a plane cutter needs. `Cell::side` has the joint's
   hash word for its opening, `Cell::h[0]` is the drawing's `id[level]`.
 
-Measured (rustc on the L40S pod, its CPU):
+Measured in a small crate with this file and the lanes' own functions, on the L40S pod's CPU:
 - Block names equal `joints.rs` at 100,000 of 100,000 points for all six sizes, 64 m to 0.1 m.
 - Way back from the walk: 0.002 mm median, 0.24 mm at 99 %.
 - `planes()` takes about 38 us a block on one core.
