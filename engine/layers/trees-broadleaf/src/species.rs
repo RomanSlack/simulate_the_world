@@ -535,3 +535,11 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
         None
     }
 }
+
+/// Whether the forest stand leaves a community near the camera to this layer (the stand knows one
+/// answer per community, for the whole mountain field). Canyon streams stay with the stand too: trees
+/// are placed only from the loaded level 21 fields and most of these streams lie outside them. Where
+/// both have the ground, both draw it from 600 m (the stand's near fade) to 3 km.
+pub fn stand_steps_back(name: &str) -> bool {
+    community_species(name).is_some() && !name.contains("Rocky Mountain Montane Riparian")
+}
