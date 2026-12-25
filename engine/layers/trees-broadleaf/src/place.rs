@@ -95,7 +95,7 @@ fn aspen_variant(word: u32, open: bool) -> u32 {
     (word - word % VARIANTS).min(u32::MAX - 2 * VARIANTS) + if open { v } else { ASPEN_OPEN + v }
 }
 
-/// Site cells (level 21) per side of a block of stands worked out at once.
+/// Site cells (level 21) per side of a block of stands worked out at once: a level 16 cell.
 const STAND_BLOCK: usize = 32;
 
 /// Single maples over the thicket that `shrubs` draws in the same community (ADR 0031): a
@@ -289,8 +289,10 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
     let unit_m = dx / 1024.0;
     let p0 = WGS84.surface_from_normal(n0);
     let n_cells = 1i64 << 21;
-    let side = (2 * r21 + 1) as usize;
-    let (i0, j0) = (c21.i as i64 - r21, c21.j as i64 - r21);
+    // Whole blocks of the planet's lattice (level 16 cells), the same wherever the camera is.
+    let block = STAND_BLOCK as i64;
+    let side = (2 * r21 as usize + 1 + STAND_BLOCK - 1).next_multiple_of(STAND_BLOCK);
+    let (i0, j0) = ((c21.i as i64 - r21).div_euclid(block) * block, (c21.j as i64 - r21).div_euclid(block) * block);
     let broadleaf = |w: u32| {
         let st = stw_ecology::CommunityState::from_word(w);
         st.ids.iter().any(|&id| id != NO_DATA && id != WATER && table.get(id as usize).is_some_and(|d| d.is_some()))
@@ -342,23 +344,36 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             // A stem blends the leaves next to it, so a block looks one leaf past its border.
             let any = (y0.saturating_sub(1)..(y1 + 1).min(side)).any(|y| (x0.saturating_sub(1)..(x1 + 1).min(side)).any(|x| flags[y * side + x] && holds(x, y)));
             let inside = i0 + x0 as i64 >= 0 && j0 + y0 as i64 >= 0 && i0 + x1 as i64 <= n_cells && j0 + y1 as i64 <= n_cells;
+            // Edge of a stem cell (m), from the block itself.
+            let edge_m = if inside { cell_metrics(CellKey::new(face as u8, 16, (i0 + x0 as i64) as u32 >> 5, (j0 + y0 as i64) as u32 >> 5)).0 / 64.0 } else { dx };
             let stems = if any && inside {
+                // Area of a site cell from its level 17 root, never from the camera's cell: the
+                // stem count of a clone must not change as the camera moves.
+                let root = std::cell::Cell::new((u32::MAX, u32::MAX, 0.0f32));
+                let area = |si: u32, sj: u32| {
+                    let (ri, rj) = (si >> 4, sj >> 4);
+                    if (root.get().0, root.get().1) != (ri, rj) {
+                        let (rx, ry, _) = cell_metrics(CellKey::new(face as u8, 17, ri, rj));
+                        root.set((ri, rj, (rx * ry / 256.0) as f32));
+                    }
+                    root.get().2
+                };
                 let site = |si: u32, sj: u32| match grove_at((si << 11) + 1024, (sj << 11) + 1024) {
                     Some(traits) => {
                         let height_m = ASPEN_H_M.0 + (ASPEN_H_M.1 - ASPEN_H_M.0) * (traits >> 16 & 255) as f32 / 255.0;
-                        Site { stems_q8: stand::stems_for_cover(ASPEN_COVER as f32, height_m, (4.0 * dx * dy) as f32), prefer_q8: 0, height_m }
+                        Site { stems_q8: stand::stems_for_cover(ASPEN_COVER as f32, height_m, area(si, sj)), prefer_q8: 0, height_m }
                     }
                     None => Site::default(),
                 };
                 let corner = [(i0 + x0 as i64) as u32 * 2, (j0 + y0 as i64) as u32 * 2];
-                stand::stems(&stand::ASPEN, stand_seed, face, corner, [2 * (x1 - x0), 2 * (y1 - y0)], dx as f32, &site)
+                stand::stems(&stand::ASPEN, stand_seed, face, corner, [2 * (x1 - x0), 2 * (y1 - y0)], edge_m as f32, &site)
             } else {
                 Vec::new()
             };
-            stems.into_iter().filter_map(|s| {
+            let reach = (EDGE_M / edge_m * 1024.0) as u32;
+            stems.into_iter().filter_map(move |s| {
                 let (i, j) = (s.ci << 10 | (s.jit[0] as u32) << 2, s.cj << 10 | (s.jit[1] as u32) << 2);
                 let traits = grove_at(i, j)?;
-                let reach = (EDGE_M / unit_m) as u32;
                 let open = s.height_m < YOUNG_M
                     || [(reach, 0), (0, reach)].iter().any(|&(a, b)| grove_at(i.saturating_add(a), j.saturating_add(b)).is_none() || grove_at(i.saturating_sub(a), j.saturating_sub(b)).is_none());
                 // Index 4: the candidates of this cell are 0 to 3.

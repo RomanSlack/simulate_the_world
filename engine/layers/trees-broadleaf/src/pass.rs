@@ -828,10 +828,9 @@ impl TreesBroadleaf {
                 trees.retain(|t| Some(t.species) != left);
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
-                let mut trees = trees;
                 if let Some(level) = lakes {
                     let t1 = std::time::Instant::now();
-                    let w = crate::shore::willows(lat, lon, radius, &g, &level);
+                    let w = crate::shore::willows(lat, lon, radius, &|a: f64, b: f64| (g.height)(a, b), &level);
                     eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
                     trees.extend(w);
                 }
