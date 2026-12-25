@@ -209,6 +209,13 @@ pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &A
         .collect()
 }
 
+/// Sine of the sun's elevation at entry `i` of [`SKY_BY_SUN`]: x |x| with x from -0.6 to 1,
+/// finest at the horizon.
+pub fn sky_by_sun_mu(i: usize) -> f64 {
+    let x = -0.6 + 1.6 * i as f64 / 31.0;
+    x * x.abs()
+}
+
 /// Smallest channel of the sun as a share of its luminance (see [`gamut_floor`]).
 pub const SUN_GAMUT_FLOOR: f32 = 0.02;
 

@@ -38,6 +38,8 @@ struct ResolveParams
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
+    float4 far_sun[32];     // terrain-0038: S and K by the sun's height at the pixel, entry x = -0.6 + 1.6 i / 31
+    float4 far_sky[32];     // with sine of elevation x |x|
     float4 block_local;
     float4x4 block_sun;
     float4x4 tree_sun;
@@ -69,6 +71,25 @@ float3 sun_height_k(float3 p)
 }
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
+
+// terrain-0038: terrain is shaded with the light under the camera. From orbit the ground in view
+// has its own time of day, so turn that light into the pixel's: daylight sky lit the night side
+// and the sun stayed white at the terminator. Nothing nearer than 100 km changes.
+float3 far_light(float3 p, float3 n, float vis)
+{
+    float w = smoothstep(1e5, 4e5, length(p));
+    if (w <= 0.0)
+        return 1.0;
+    float3 up = normalize(p + rp.camera.xyz);
+    float mu = dot(up, rp.sun.xyz);
+    float x = clamp((sign(mu) * sqrt(abs(mu)) + 0.6) * (31.0 / 1.6), 0.0, 31.0);
+    uint i = min(uint(x), 30u);
+    float nl = max(dot(n, rp.sun.xyz), 0.0) * vis;
+    float hemi = 0.6 + 0.4 * dot(n, up);
+    float3 here = lerp(rp.far_sun[i].rgb, rp.far_sun[i + 1u].rgb, x - float(i)) * nl
+                + lerp(rp.far_sky[i].rgb, rp.far_sky[i + 1u].rgb, x - float(i)) * hemi;
+    return lerp(1.0, here / max(rp.sun_w.rgb * nl + rp.sky_w.rgb * hemi, 1e-9), w);
+}
 #define DUFF_FRAME rp
 #include "../../../layers/ground-litter/shaders/stand_density.slang"
 #undef DUFF_FRAME
@@ -1170,6 +1191,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float relief = mm.w >= 0.0 ? -micro_surface.Load(int3(px,0)).w * saturate(dot(ns, normalize(-p))) : 0.0;
         outc = surface_runoff(outc, p, ns, footprint, saturate(rock_m), sunlight, exposed, relief);
     }
+    if (rp.scale.w < 1.5)
+        outc *= far_light(p, shading_normal(px, normalize(p + rp.camera.xyz)), rp.scale.w > 0.5 ? sunlight : 1.0);
     return float4(outc * rp.scale.rgb, 1.0);
 }
 

@@ -1968,7 +1968,30 @@ impl Engine {
             }
             sky_rest[3] = 1.0;
         }
+        // terrain-0038: the same light for ground whose sun stands elsewhere, in terrain's units.
+        let mut far_sun = [[0.0f32; 4]; stw_atmosphere::SKY_BY_SUN.len()];
+        let mut far_sky = far_sun;
+        if h > 5e4 {
+            let r = self.frame_params.bottom_radius_m as f64 + 1.0;
+            for (i, sky) in stw_atmosphere::SKY_BY_SUN.iter().enumerate() {
+                let mu = stw_atmosphere::sky_by_sun_mu(i);
+                let t = ((mu.asin().to_degrees() - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
+                let lifted = mu.max(SUN_FADE_DEG.1.to_radians().sin());
+                let beam = if t > 0.0 {
+                    stw_atmosphere::sun_irradiance_at([0.0, 0.0, r], [(1.0 - lifted * lifted).sqrt(), 0.0, lifted], light_toa, &self.frame_params)
+                } else {
+                    [0.0; 3]
+                };
+                for c in 0..3 {
+                    let unit = std::f64::consts::PI * light.scale[c];
+                    far_sun[i][c] = (beam[c] as f64 * t * t * (3.0 - 2.0 * t) / unit) as f32;
+                    far_sky[i][c] = ((sky[c] as f64 * light_toa[c] as f64 + NIGHT_FLOOR) / unit) as f32;
+                }
+            }
+        }
         let mut rp = glue::ResolveParams {
+            far_sun,
+            far_sky,
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),

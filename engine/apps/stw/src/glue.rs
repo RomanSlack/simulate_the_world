@@ -171,6 +171,10 @@ pub struct ResolveParams {
     /// Direct sun at heights 0, step, 2 step, ... above the ground over the sun at the
     /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).
     pub sun_h: [[f32; 4]; SUN_H_N],
+    /// terrain-0038: `sun_w` and `sky_w` for ground whose sun stands at entry i of
+    /// `stw_atmosphere::SKY_BY_SUN` (far ground has its own time of day).
+    pub far_sun: [[f32; 4]; stw_atmosphere::SKY_BY_SUN.len()],
+    pub far_sky: [[f32; 4]; stw_atmosphere::SKY_BY_SUN.len()],
     pub block_local: [f32; 4],
     pub block_sun: [[f32; 4]; 4],
     pub tree_sun: [[f32; 4]; 4],
