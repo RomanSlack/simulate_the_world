@@ -123,6 +123,8 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
 
+[[vk::binding(47, 0)]] Texture2D<float4> soil_surface;  // soil.surface: normal (ECEF) x sky visibility, weight (0: none)
+[[vk::binding(48, 0)]] Texture2D<float4> soil_material; // soil.material: reflectance, sun visibility + litter share
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
 
@@ -379,6 +381,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
+#include "../../../layers/terrain-micro/shaders/include/soil_shade.slang"
 
 // grass.surface publishes the direct share of a shade as one luminance number. Shade is bluer than
 // sunlight, so recover the share per channel from the two sources' own colours.
@@ -1080,6 +1083,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
         gain *= lerp(float3(1.0), float3(.30, .32, .33), cover.z);
         gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w * (1.0 - saturate(cover.y + cover.z + rock_m)));
         outc += max(outc - snow_out, 0.0) * (gain - 1.0) * rp.substrate.w;
+    }
+    if (rp.scale.w < 1.5) // ADR 0128: bare ground near the eye
+    {
+        float exposed = (1.0 - shrubCover) * (1.0 - saturate(rock_m)) * (1.0 - saturate(litter));
+        exposed *= 1.0 - saturate(alp.w); // slab, talus and turf above the forest are alpine's (ADR 0107)
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * saturate(stand_surface.Load(int3(px,0)).a);
+        // gb.a is the grass's share of the land, its ground included: past 24 m a meadow is all grass's
+        exposed *= 1.0 - saturate(gb.a) * smoothstep(5.0, 24.0, length(p));
+        outc = soil_ground(px, p, outc, saturate(gb.r), exposed, root_access, sunlight, bare, snow_out);
     }
     if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
     {

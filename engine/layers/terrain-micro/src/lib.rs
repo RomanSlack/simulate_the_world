@@ -10,6 +10,7 @@ pub mod block_shape;
 pub mod ground;
 pub mod pass;
 pub mod recipe;
+pub mod soil;
 pub mod tables;
 pub mod talus;
 pub mod talus_pass;
