@@ -14,7 +14,7 @@ At vv009 (17 km) and from 300 m, the oak slopes read as green camouflage on whit
 
 ## Decision
 
-1. Canopy hue: the converted band means times 1.08 / 0.96 / 0.76, about 0.036 / 0.041 / 0.017 (r/g 0.87). It stays short of the measured 1.05: at 1.05 the slope reads brown.
+1. Canopy hue: the converted band means times 1.08 / 0.96 / 0.76, about 0.036 / 0.041 / 0.017 (r/g 0.87). It stays short of the measured 1.05: at 1.05 the slope reads brown. **Not adopted on swarm/shrubs:** blind review found the low flight khaki in June and vv014 r/g rose to 0.79 (photo 0.67 to 0.70), so the hue stays at 0.95 / 0.96 / 0.72 there (experiments n22, n23).
 2. Openings on oak slopes have a soft luminance ceiling of 0.105, about 2.5 times the canopy, and turn 55% towards the hue of cured steppe (0.099 / 0.075 / 0.043) with the cured share of the day (`grass_cured`).
 3. More light inside the canopy: extinction 0.65 per metre (was 1.0), shade floor 0.82 (was 0.62). Clone mounds past the crowns are 1.5 times steeper.
 4. Patch noise has equal amplitude from 2 to 64 m (exponent 0, was 0.35).
