@@ -43,27 +43,14 @@ const FAR_M: f64 = 3500.0;
 /// New tiles requested per frame.
 const BUDGET: usize = 96;
 
-/// 24 bytes (`TalusBlock` in talus.slang).
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GpuBlock {
-    /// Centre from the page's, in 1/32767 of the page's `reach`.
-    p: [i16; 3],
-    /// Half axes (m), 16-bit floats.
-    half: [u16; 3],
-    q: [i16; 4],
+    p: [f32; 3],
+    seed: u32,
+    q: [f32; 4],
+    half: [f32; 3],
     kind: u32,
-}
-
-/// 16-bit float of a size between 0.1 mm and 60 km.
-fn half_float(v: f64) -> u16 {
-    ((((v as f32).to_bits() + 0x1000) >> 13) - (112 << 10)) as u16
-}
-
-/// The power of two, 2^(e - 7) m, that holds every centre of a page.
-fn reach(blocks: &[Block], centre: DVec3) -> u32 {
-    let most = blocks.iter().map(|b| (b.centre - centre).abs().max_element()).fold(0.0, f64::max);
-    (most.log2().ceil() + 7.0).clamp(0.0, 15.0) as u32
 }
 
 #[repr(C)]
@@ -88,7 +75,6 @@ struct GpuVertex {
 struct Page {
     slot: u32,
     count: u32,
-    reach: u32,
     centre: DVec3,
     radius: f64,
 }
@@ -102,7 +88,6 @@ struct Tile {
 struct NewPage {
     centre: DVec3,
     radius: f64,
-    reach: u32,
     blocks: Vec<GpuBlock>,
 }
 
@@ -479,7 +464,7 @@ impl TalusGpu {
                             let px = 1.4 * size / (near * f.px_angle);
                             let lod: u32 = if px > 240.0 { 0 } else if px > 45.0 { 1 } else if px > 14.0 { 2 } else { 3 };
                             let r = rel.as_vec3();
-                            st.refs.push([r.x.to_bits(), r.y.to_bits(), r.z.to_bits(), p.slot | p.count << 15 | lod << 22 | (seen as u32) << 24 | (shades as u32) << 25 | p.reach << 26]);
+                            st.refs.push([r.x.to_bits(), r.y.to_bits(), r.z.to_bits(), p.slot | p.count << 15 | lod << 22 | (seen as u32) << 24 | (shades as u32) << 25]);
                         }
                     }
                 }
@@ -506,18 +491,17 @@ impl TalusGpu {
             }
             let centre = 0.5 * (lo + hi);
             let radius = part.iter().map(|b| b.centre.distance(centre) + 1.45 * b.half.length()).fold(0.0, f64::max);
-            let reach = reach(&part, centre);
-            let scale = 32767.0 / 2f64.powi(reach as i32 - 7);
             let blocks = part
                 .iter()
                 .map(|b| GpuBlock {
-                    p: ((b.centre - centre) * scale).round().to_array().map(|v| v as i16),
-                    q: (glam::DQuat::from_mat3(&b.axes).normalize() * 32767.0).to_array().map(|v| v.round() as i16),
-                    half: b.half.to_array().map(half_float),
+                    p: (b.centre - centre).as_vec3().to_array(),
+                    seed: b.seed,
+                    q: glam::DQuat::from_mat3(&b.axes).as_quat().to_array(),
+                    half: b.half.as_vec3().to_array(),
                     kind: b.kind as u32 | (b.lith as u32) << 8 | ((b.age * 255.0) as u32) << 16 | (crate::block_shape::hash(b.seed ^ 0xa5) & 255) << 24,
                 })
                 .collect();
-            done.push(NewPage { centre, radius, reach, blocks });
+            done.push(NewPage { centre, radius, blocks });
         }
         done
     }
@@ -584,7 +568,7 @@ impl TalusGpu {
                 .map(|p| {
                     let slot = st.free.pop().unwrap();
                     gpu.queue.write_buffer(&self.blocks, slot as u64 * (PAGE * std::mem::size_of::<GpuBlock>()) as u64, bytemuck::cast_slice(&p.blocks));
-                    Page { slot, count: p.blocks.len() as u32, reach: p.reach, centre: p.centre, radius: p.radius }
+                    Page { slot, count: p.blocks.len() as u32, centre: p.centre, radius: p.radius }
                 })
                 .collect();
             st.tiles.insert(key, Some(Tile { pages, last: st.frame }));
@@ -717,4 +701,4 @@ impl Pass for TalusPass {
     }
 }
 
-const _: () = assert!(BUCKETS == 320 && PAGES < 1 << 15 && std::mem::size_of::<GpuBlock>() == 24 && std::mem::size_of::<GpuVertex>() == 36 && std::mem::size_of::<Vec3>() == 12);
+const _: () = assert!(BUCKETS == 320 && PAGES < 1 << 15 && std::mem::size_of::<GpuBlock>() == 48 && std::mem::size_of::<GpuVertex>() == 36 && std::mem::size_of::<Vec3>() == 12);
