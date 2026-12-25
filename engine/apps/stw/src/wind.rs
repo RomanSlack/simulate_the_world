@@ -1,4 +1,5 @@
 //! Surface forcing for explicit vegetation and particle transport (ADR 0074).
+#[cfg(test)]
 use std::f64::consts::TAU;
 
 pub(crate) fn parse(spec: &str) -> Result<[f32; 2], String> {
@@ -16,7 +17,8 @@ pub(crate) fn parse(spec: &str) -> Result<[f32; 2], String> {
 
 /// Steady-state response to snowfall.slang's advected gust, sampled once per
 /// class. For each harmonic solve tau * velocity' + velocity = wind exactly.
-/// No integration state to lose when a plant crosses a detail boundary.
+/// Plants now read `field_rows`; the airborne-particle test still checks against this.
+#[cfg(test)]
 pub(crate) fn response([east, north]: [f32; 2], time_s: f64, tau_s: f64) -> [f32; 2] {
     let omega = TAU * 431. / 4096.;
     let phase = time_s.rem_euclid(4096.) * omega;
@@ -36,19 +38,55 @@ use stw_planet_shape::{
     CellKey, geodetic_from_normal, geodetic_to_ecef, key_center_normal, normal_to_key,
 };
 
-/// Same wave fronts as the grass, filtered by the crown's response time.
-/// For phase k*(x-v*t), the lag adds atan(k*v*tau). Reduce in f64 so
-/// a change of camera origin cannot reset the gust.
-pub(crate) fn crown_gust(camera: DVec3, offset: DVec3, velocity: DVec3) -> [[f32; 4]; 2] {
-    let k = DVec3::new(0.31, 0.47, 0.63);
-    let phase = (camera - 0.65 * offset) * k;
-    let lag = velocity * k * (0.65 * 1.15);
-    let mut waves = [[0.; 4]; 2];
-    for i in 0..3 {
-        waves[0][i] = (phase[i] + lag[i].atan()).rem_euclid(TAU) as f32;
-        waves[1][i] = ([0.21, 0.17, 0.13][i] / lag[i].hypot(1.)) as f32;
+/// Rows of the shared field's uniform (layers/wind/shaders/wind.slang, ADR 0100).
+pub(crate) type FieldRows = [[f32; 4]; 9];
+
+/// The field at one instant: mean wind and its integral since the clock's zero (m, east and
+/// north), so the pattern depends on the world clock alone.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Instant {
+    pub time_s: f64,
+    pub travel_m: [f64; 2],
+}
+
+/// Uniform rows of the field seen from `camera` now, and the same field at `before` (last
+/// frame) for motion vectors. Lattice cells are reduced in f64: a map (equirectangular, true
+/// to scale at the camera) fixes them to the planet, the wind's integral carries them.
+pub(crate) fn field_rows(camera: DVec3, up: DVec3, wind: [f32; 2], now: Instant, before: Instant) -> FieldRows {
+    const A: f64 = 6_378_137.;
+    const E2: f64 = 0.006_694_379_990_14;
+    const CELL: [f64; 3] = [74., 27., 9.];
+    const CARRY: [f64; 3] = [1., 0.85, 0.7];
+    let (lat, lon) = geodetic_from_normal(up);
+    let n = A / (1. - E2 * lat.sin().powi(2)).sqrt();
+    let (a, b) = polar_radius_and_height(camera, lat, n);
+    let m = n * (1. - E2) / (1. - E2 * lat.sin().powi(2));
+    let band = lat.to_degrees().floor().to_radians().cos();
+    let map = [lon * A * band, lat * A];
+    let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
+    let scale = [A * band / a.max(1.), A / (m + b)];
+    let speed = wind[0].hypot(wind[1]);
+    let mut rows = [[0.; 4]; 9];
+    rows[0] = (east * scale[0]).as_vec3().extend(wind[0]).to_array();
+    rows[1] = (up.cross(east) * scale[1]).as_vec3().extend(wind[1]).to_array();
+    for (f, at) in [now, before].iter().enumerate() {
+        for k in 0..3 {
+            for c in 0..2 {
+                let x = (map[c] - at.travel_m[c] * CARRY[k]) / CELL[k];
+                rows[2 + 3 * f + k][c] = x.rem_euclid(1.) as f32;
+                rows[2 + 3 * f + k][2 + c] = x.floor().rem_euclid(4096.) as f32;
+            }
+        }
+        rows[8][f] = at.time_s.rem_euclid(512.) as f32;
     }
-    waves
+    rows[8][2] = speed;
+    rows
+}
+
+/// Distance from the polar axis and height above the ellipsoid (m).
+fn polar_radius_and_height(p: DVec3, lat: f64, n: f64) -> (f64, f64) {
+    let r = p.x.hypot(p.y);
+    (r, if lat.cos() > 0.1 { r / lat.cos() - n } else { 0. })
 }
 
 /// Rows 0 and 1 project relative ECEF metres onto the terrain grid.
@@ -168,21 +206,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn crown_pressure_tracks_travel_across_camera_origins() {
-        let root = DVec3::new(-1_780_000., -4_520_000., 4_140_000.);
-        let velocity = DVec3::new(12., -5., 3.);
-        let pressure = |cam, pos: DVec3, travel: DVec3| {
-            let [phase, gain] = crown_gust(cam, travel, velocity);
-            let rel = (pos - cam).as_vec3();
-            1. + (0..3).map(|i| gain[i] * (phase[i] + rel[i] * [0.31, 0.47, 0.63][i]).sin()).sum::<f32>()
+    fn field_is_fixed_to_the_planet_and_the_clock() {
+        let (lat, lon) = (0.71_f64, -1.952_f64);
+        let at = |lat, lon| (geodetic_to_ecef(lat, lon, 1400.), stw_planet_shape::normal_from_geodetic(lat, lon));
+        let now = Instant { time_s: 1.4e9, travel_m: [7.0e9, -4.2e9] };
+        // Lattice coordinate of one plant, from two cameras 90 m apart.
+        let plant = at(lat + 4e-6, lon - 6e-6).0;
+        let coord = |cam: (DVec3, DVec3), t: Instant, k: usize| -> [f64; 2] {
+            let r = field_rows(cam.0, cam.1, [5., -3.], t, t);
+            let d = (plant - cam.0).as_vec3();
+            std::array::from_fn(|c| {
+                let along = Vec3::from_slice(&r[c][..3]).dot(d) / [74., 27., 9.][k];
+                f64::from(r[2 + k][2 + c]) + f64::from(r[2 + k][c] + along)
+            })
         };
-        let travel = velocity * 7600.;
-        let a = pressure(root, root, travel);
-        let b = pressure(root + DVec3::splat(87.), root + velocity * 0.65, travel + velocity);
-        assert!((a - b).abs() < 1e-5);
-        let c = pressure(root, root + DVec3::splat(10.), travel);
-        assert!((a - c).abs() > 0.01);
-        assert!((0.49..=1.51).contains(&a));
+        for k in 0..3 {
+            let a = coord(at(lat, lon), now, k);
+            let b = coord(at(lat + 1e-5, lon + 1e-5), now, k);
+            for c in 0..2 {
+                assert!((a[c] - b[c]).abs() < 2e-3, "octave {k}: {a:?} vs {b:?}");
+            }
+        }
+        // A paused clock moves nothing; a running one carries the pattern downwind.
+        let (cam, up) = at(lat, lon);
+        let r = field_rows(cam, up, [5., -3.], now, now);
+        assert_eq!(r[2..5], r[5..8]);
+        assert_eq!(r[8][0], r[8][1]);
+        let later = Instant { time_s: now.time_s + 1., travel_m: [now.travel_m[0] + 5., now.travel_m[1] - 3.] };
+        let shift = coord((cam, up), later, 0)[0] - coord((cam, up), now, 0)[0];
+        assert!((shift + 5. / 74.).abs() < 1e-3, "{shift}");
     }
 
     #[test]
