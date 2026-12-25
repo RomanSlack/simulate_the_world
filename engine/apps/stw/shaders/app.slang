@@ -592,15 +592,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
-            // Where the stand hands over to real trees, the canopy end member is no ground: the
-            // slope's own cover (ADR 0104, with its texture) runs on between the rocks and turns to
-            // dry fines and scree with the bilinear rock share. The rest class is per 38 m cell and
-            // showed as squares.
-            if (!on_rock1)
+            // The rest of a rock cell is ground, not the canopy end member, both where the stand hands
+            // over to real trees and in the pockets of tree-on-rock cells: the slope's own cover (ADR
+            // 0104, with its texture) runs on between the rocks. The texel's brightness and tan are
+            // partly the rock's own: plants between the ledges come darker and greener with the
+            // bilinear rock share, and only the foot of real cliffs is bare scree. The rest class is
+            // per 38 m cell and showed as squares.
             {
-                // The texel's brightness and tan are partly the rock's own: take the plants between
-                // the ledges darker and greener with the rock share, and only the foot of real
-                // cliffs as bare scree.
                 float y = dot(rho, float3(.2126, .7152, .0722));
                 float near_rock = smoothstep(.05, .50, rk.y);
                 float3 olive = float3(.80, 1.06, .37) * y;
@@ -1012,11 +1010,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         if (on_rock1)
         {
-            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over rock
-            // filling the pixel (the stand solved them for the whole pixel's albedo):
-            // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
+            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over the ground,
+            // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
+            // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(c_rock * f_rock + snow_out + rock_spec, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
