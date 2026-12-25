@@ -25,8 +25,10 @@ Four passes after the clouds and before the temporal filter (`stand/src/skyline.
    planet-fixed lattice, within 18 m of the crest line. Each takes its size, light and foot from the
    crest in its own column, so a tree is one shape. Where a crown is below a pixel, `veg_skyline`
    (ADR 0118) gives the mean opacity. Haze and the clouds in front are those of the crest's distance.
-   Bare rock and ground above tree line have no cover, so they stay bare.
-4. `skyline_over`: blends over `color.hdr` by opacity and writes `trees_conifer.front_depth`
+   The canopy there is uneven in height over about two pixels. Bare rock and ground above tree line
+   have no cover, so they stay bare.
+4. `skyline_over`: blends over `color.hdr` by opacity, draws the trees' feet over the top three rows
+   of their own ground (the clouds' rebuild leaves light of the sky there), and writes `trees_conifer.front_depth`
    (`vis.depth` with these trees in it), which the temporal filter now reprojects with.
 
 `STW_SKYLINE=0` turns the passes off.
@@ -46,7 +48,12 @@ Four passes after the clouds and before the temporal filter (`stand/src/skyline.
   the same individual trees as there. Mapped conifers are the same trees.
 - The screen column stands for the vertical: with strong roll the crest is searched along the wrong line.
 - At most two crests per pixel. Trees rooted more than 90 m behind a crest are not found.
-- Water does not mirror these trees, and they cast no shadow of their own.
+- Water does not mirror these trees, they cast no shadow of their own, and passes other than the
+  temporal filter (depth of field, snowfall, sky visibility) still see what lies behind them.
+- The pass reads the stand shader, so a new binding of `stand.slang` must also go into the layout in
+  `skyline.rs`. Bindings 30 to 36 of set 0 belong to `skyline.slang`.
+- Cost on a busy shared RTX PRO 4500: about half of the stand pass (vv014 p50 6.8 against 12.7 ms, vv009
+  10.2 against 20.9 ms). The card was full, so only the ratio means anything; an exclusive timing is due.
 
 ## How we would know we were wrong
 

@@ -80,3 +80,7 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `skyline-01-vv014-ridge.jpg`: live engine, vv014 beside its photo, before and after trees stand above the ridge line (ADR 0141).
+- `skyline-02-forest-ridge.jpg`: live engine, a forested ridge against cloud, before and after.
+- `skyline-03-ridge-over-ridge.jpg`: live engine, wooded ridges against farther land, before and after.
+- `skyline-04-blanche.jpg`: live engine, blanche-golden, front ridge before and after.
