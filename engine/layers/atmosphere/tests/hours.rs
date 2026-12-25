@@ -70,7 +70,7 @@ struct Row {
     /// The sky's part of `wall_phys` alone.
     wall_sky: Rgb,
     /// Luminance over truth per slope: the app's old day formula, plain SH9, and SH9 as
-    /// the app takes it now: scaled to the level integral, less the face's own shadow on the plain.
+    /// the app takes it now: corrected by the level integral, less the face's own shadow on the plain.
     slopes: Vec<[f64; 3]>,
     ev_level: f64,
     ev_frame: f64,
@@ -191,7 +191,9 @@ impl Day {
         let wall_eng = std::array::from_fn(|c| directional * away[c] + 0.6 * (sky_sh[c] - directional * (sky_sh[c] - NIGHT_FLOOR)));
         let wall_phys = add(wall, level, 0.5 * self.albedo);
 
-        let fit = luminance(sky) / luminance(sky_sh);
+        // The band SH9 lacks, zonal term only, from the level irradiance: P4(n.up) (ADR 0300).
+        let lack = luminance(sky) - luminance(sky_sh);
+        let p4 = |u: f64| (35.0 * u.powi(4) - 30.0 * u * u + 3.0) / 8.0;
         let slopes = open.iter().zip(normals).map(|(o, n)| {
             // A face turned from the sun looks at its own shadow first: crossed strings over a long
             // face, shadow s face lengths wide (app.slang `slope_sky`).
@@ -201,7 +203,7 @@ impl Day {
             let own_shadow = self.albedo * mu * luminance(sun) * (0.5 * (1.0 - n[2]) - seen);
             let truth = luminance(add(*o, level, 0.5 * (1.0 - n[2]) * self.albedo)) - own_shadow + 0.5 * (1.0 + n[2]) * luminance([NIGHT_FLOOR; 3]);
             let lobe = luminance(sh9::irradiance(&sh, n)) + (0.6 + 0.4 * n[2]) * luminance([NIGHT_FLOOR; 3]);
-            [luminance(sky_sh) * (0.6 + 0.4 * n[2]) / truth, lobe / truth, (lobe * fit - own_shadow) / truth]
+            [luminance(sky_sh) * (0.6 + 0.4 * n[2]) / truth, lobe / truth, (lobe + lack * p4(n[2]) - own_shadow) / truth]
         }).collect();
 
         // EV100 of a meter held at a level 18% card, and of the app's camera program for a
