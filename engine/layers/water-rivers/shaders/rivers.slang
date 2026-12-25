@@ -514,6 +514,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float ds = (1.0-hit) * min(max(clearance, 0.0), s.d_mean) / max(0.2, incidence);
     float2 delta = -float2(dot(rel, river_frame.east.xyz), dot(rel, river_frame.north.xyz))
         * (min(ds, 0.48) / dist) * smoothstep(0.03, 0.2, incidence);
+    float2 surface_q = q + delta; // where the ray enters the water: waves and bubbles live here
     float along = dot(delta, fdir);
     s.transit_s += along / max(0.05, s.u_mean);
     s.across_m += dot(delta, fcross);
@@ -526,6 +527,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // near shoreline at actual protrusions and a wet gravel fringe,
     // staying within the surveyed envelope and fading to it at distance.
     float margin = min(0.53, 0.27 * s.half_width);
+    float wet = 0.0; // damp ground just outside the line
     if (s.inset < 1.6 * margin && fp.major < margin)
     {
         float bank = 0.46 + 0.87 * gnoise(q * 1.3, 302u).x;
@@ -533,7 +535,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
         bank += 0.24 * detail * gnoise(q * 6.9, 304u).x;
         float line = saturate(bank) * margin - clamp(clearance, -0.26, 0.18) * 0.35;
         float immersion = smoothstep(0.0, max(0.03, 1.5 * fp.major), s.inset - line);
-        s.coverage *= lerp(immersion, 1.0, smoothstep(0.3, 1.0, fp.major / margin));
+        float resolvedBank = 1.0 - smoothstep(0.3, 1.0, fp.major / margin);
+        if (!stone)
+            wet = s.coverage * resolvedBank * (1.0 - immersion) * smoothstep(-0.24, -0.03, s.inset - line);
+        s.coverage *= lerp(1.0, immersion, resolvedBank);
     }
 
     // Slope budget: total from river_at (placeholder until fitted), resolved parts subtracted.
@@ -561,20 +566,20 @@ float4 fs_rivers(VsOut i) : SV_Target0
         slope += keep * amp * env * cos(ph) * fdir;
         resolved += keep * 0.5 * amp * amp * env * env;
     }
-    // 2. Short waves and boils advected with the flow, three octaves (0.6, 0.18 and 0.054 m)
-    // sharing the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.5 / 0.25 / 0.25.
-    // Without the last one each sun glint is a hand-sized white blob instead of a sparkle.
+    // 2. Short waves and boils advected with the flow, four octaves (0.6, 0.18, 0.054 and 0.016 m)
+    // sharing the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.45 / 0.2 / 0.2 / 0.15.
+    // Without the last two each sun glint is a hand-sized white blob instead of a sparkle.
     float2 eddy = 0.0;
     float boil = 0.0;
     float smallPacket = 0.;
     float lam_t = 0.6;
     [ForceUnroll]
-    for (uint o = 0; o < 3; o++)
+    for (uint o = 0; o < 4; o++)
     {
         float keep = saturate((lam_t / max(foot, 1e-3) - 2.0) * 0.5);
-        float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.5 : 0.25)) * saturate(speed / 0.5);
+        float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.45 : o == 3u ? 0.15 : 0.2)) * saturate(speed / 0.5);
         // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
-        float3 packet = keep > 0.0 ? keep * flow_wave(q, vel, lam_t, t, 11u + 2u * o) : 0.0;
+        float3 packet = keep > 0.0 ? keep * flow_wave(surface_q, vel, lam_t, t, 11u + 2u * o) : 0.0;
         if (o == 1u) smallPacket = packet.x;
         float2 wave = packet.yz;
         if (o < 2u)
@@ -665,10 +670,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
     {
         // Foam ends in clusters of bubbles, not in an edge: strongest at half cover, mean kept.
         float fine = 1.0 - smoothstep(.004,.011,face_foot);
-        float dots = flow_wave(q,vel,.061,t,343u).x + (fine > 0.0 ? .8 * fine * flow_wave(q,vel,.022,t,345u).x : 0.0);
+        float dots = flow_wave(surface_q,vel,.061,t,343u).x + (fine > 0.0 ? .8 * fine * flow_wave(surface_q,vel,.022,t,345u).x : 0.0);
         aer = lerp(aer, saturate(aer + 5.0 * aer * (1.0 - aer) * dots), grains);
         grains *= max(hit, impactZone);
-        float3 bubbles = flow_wave(q,vel,.059,t,341u);
+        float3 bubbles = flow_wave(surface_q,vel,.059,t,341u);
         float holes = smoothstep(-.35,.24,.65 * boil + bubbles.x + .17*froth.y);
         float coverage = saturate(aer + 2.3 * aer * (1.0-aer) * bubbles.x);
         aer = lerp(aer,coverage * (.12 + .88*holes),grains);
@@ -809,6 +814,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
         bed_w *= 1.0 - blend;
     }
     float a = s.coverage * (1.0 - bed_w);
+    // Wet mineral ground is about 0.6 of its dry albedo (Twomey et al. 1986, above).
+    a += (1.0 - a) * 0.4 * wet;
     // premultiplied: dst = src.rgb + dst x (1 - a)
     return float4(rad * pf.cam.w * s.coverage, a);
 }
