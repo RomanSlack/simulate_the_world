@@ -769,7 +769,8 @@ fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64,
         .into_par_iter()
         .map(|k| {
             let (x, y) = ((k as u32 % GRID) as i64, (k as u32 / GRID) as i64);
-            if r.distance_to_water_m(at(x, y, heights[k] as f64), 1.0) < 0.0 { 255 } else { 0 }
+            let p = at(x, y, heights[k] as f64);
+            if r.distance_to_water_m(p, 1.0) < 0.0 || r.marsh_cover(p) > 0.45 { 255 } else { 0 }
         })
         .collect()
 }

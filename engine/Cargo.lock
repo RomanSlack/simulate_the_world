@@ -1848,6 +1848,7 @@ dependencies = [
  "stw-trees-conifer-stand",
  "stw-water-lakes",
  "stw-water-rivers",
+ "stw-wetland",
  "stw-wind",
  "toml",
  "wgpu",
@@ -2249,10 +2250,27 @@ dependencies = [
  "bytemuck",
  "glam",
  "pollster",
+ "rayon",
  "serde_json",
  "stw-atmosphere",
  "stw-planet-shape",
  "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-wetland"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "half",
+ "rayon",
+ "stw-atmosphere",
+ "stw-planet-shape",
+ "stw-render-core",
+ "stw-terrain",
+ "stw-water-rivers",
  "wgpu",
 ]
 
