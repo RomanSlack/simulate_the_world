@@ -103,17 +103,40 @@ struct Habit {
     sag: f32,
     lift: f32,
     spacing: f32,
-    hang: f32,
+    /// At the crown's top and at its base.
+    hang: [f32; 2],
     live_m: f32,
+    /// Single boughs between two whorls.
+    between: u32,
+    /// How the bough's angle goes from the base (0) to the top (1) of the crown: exponent.
+    rise: f32,
 }
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: 0.35, live_m: 2.0 },
-        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: 0.0, live_m: 1.9 },
-        2 => Habit { sag: 0.60, lift: 0.40, spacing: 0.043, hang: 0.05, live_m: 1.7 },
-        3 => Habit { sag: 0.55, lift: 0.95, spacing: 0.043, hang: 0.60, live_m: 1.8 },
-        _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: 0.2, live_m: 0.0 },
+        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: [0.35, 0.35], live_m: 2.0, between: 3, rise: 0.8 },
+        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: [0.0, 0.0], live_m: 1.9, between: 0, rise: 0.8 },
+        2 => Habit { sag: 0.25, lift: 0.40, spacing: 0.043, hang: [0.05, 0.05], live_m: 1.7, between: 3, rise: 0.8 },
+        3 => Habit { sag: 0.55, lift: 1.25, spacing: 0.043, hang: [0.30, 0.90], live_m: 1.8, between: 3, rise: 1.6 },
+        _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: [0.2, 0.2], live_m: 0.0, between: 3, rise: 0.8 },
+    }
+}
+
+/// Cones: least and greatest length and radius (m), lowest height over the tree's, and whether
+/// they stand on the bough (firs) or hang. Sources: docs/research/species/.
+struct Cones {
+    len: [f32; 2],
+    r: f32,
+    above: f32,
+    up: bool,
+}
+
+fn cones(species: u8) -> Cones {
+    match species {
+        1 => Cones { len: [0.08, 0.12], r: 0.019, above: 0.72, up: true },
+        2 => Cones { len: [0.0625, 0.094], r: 0.0163, above: 0.80, up: true },
+        3 => Cones { len: [0.030, 0.064], r: 0.012, above: 0.82, up: false },
+        _ => Cones { len: [0.05, 0.075], r: 0.012, above: 0.72, up: false },
     }
 }
 
@@ -273,7 +296,7 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         }
         let l = (0.62 * (len - x)).min(reach) * rng.range(0.6, 1.12) * if inner || dead { 0.7 } else { 1.0 };
         let l = l.max(0.045);
-        let hang = if rng.f() < hb.hang { rng.range(0.5, 1.4) } else { rng.range(-0.15, 0.2) };
+        let hang = if rng.f() < hb.hang[0] + (hb.hang[1] - hb.hang[0]) * low { rng.range(0.5, 1.4) } else { rng.range(-0.15, 0.2) };
         let ang = rng.range(0.80, 1.08);
         let across = horizontal(d) * side;
         let dir = (d * ang.cos() + across * ang.sin() - Vec3::Z * hang * 0.6).normalize();
@@ -353,12 +376,12 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         let t = ((z - base) / (h - base)).max(0.0);
         let n = sp.per_whorl.0 + rng.u32() % (sp.per_whorl.1 - sp.per_whorl.0 + 1);
         az0 += 137.5f32.to_radians();
-        let ang = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(0.8)).to_radians();
+        let ang = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(hb.rise)).to_radians();
         let miss = sp.missing.0 + (sp.missing.1 - sp.missing.0) * t;
         let gap = 0.82 * sp.whorl_m * small * rng.range(0.8, 1.2) * (1.0 - 0.35 * t);
         // Vigour of the year: some whorls reach out, others stay short.
         let year = rng.range(0.84, 1.08);
-        for k in 0..n + 3 {
+        for k in 0..n + hb.between {
             if rng.f() < miss.max(1.0 - (z / base).powi(2)) {
                 continue;
             }
@@ -385,13 +408,13 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
 
     // Cones in the upper crown: fir cones stand on the boughs, the others hang.
     if !snag && h > 9.0 {
-        let live: Vec<usize> = (0..segs.len()).filter(|&k| segs[k].kind == Kind::Live && segs[k].p.z > h * 0.72 && segs[k].r > 0.0016).collect();
+        let cones = cones(species);
+        let live: Vec<usize> = (0..segs.len()).filter(|&k| segs[k].kind == Kind::Live && segs[k].p.z > h * cones.above && segs[k].r > 0.0016).collect();
         let n = (live.len() / 60).min(70);
         for _ in 0..n {
             let s = segs[live[rng.u32() as usize % live.len()]];
-            let fir = species == 1 || species == 2;
-            let dir = if fir { Vec3::Z } else { (Vec3::NEG_Z + rng.unit() * 0.3).normalize() };
-            segs.push(Seg { p: s.p + s.dir * s.len * 0.5, dir, up: s.dir, len: rng.range(0.05, 0.075) * if fir { 1.25 } else { 1.0 }, r: 0.012, kind: Kind::Cone });
+            let dir = if cones.up { Vec3::Z } else { (Vec3::NEG_Z + rng.unit() * 0.3).normalize() };
+            segs.push(Seg { p: s.p + s.dir * s.len * 0.5, dir, up: s.dir, len: rng.range(cones.len[0], cones.len[1]), r: cones.r, kind: Kind::Cone });
         }
     }
 
@@ -675,9 +698,9 @@ fn specs() -> Vec<SpecU> {
     };
     vec![
         s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
-        s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
-        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
-        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
+        s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.052, 0.0025, 850.0, 1.10, 0.80, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
+        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.017, 0.025, 0.000], 0.018, 0.0014, 2020.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
+        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.022, 0.031, 0.001], 0.024, 0.0013, 2160.0, 0.80, 0.40, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
         s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.170, 0.150, 0.130], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
     ]
 }
