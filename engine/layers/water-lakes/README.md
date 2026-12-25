@@ -488,3 +488,8 @@ L40S 1080p runs 309 and 310 began at 880 m. Water GPU p99 increased from 0.103 t
 - naga rejects a Slang function that returns from inside an unrolled loop once it is inlined several times ("can't be introduced, it's already in scope"). Use flags.
 - The zero-fetch NaN was already fixed by `set_budget`. `slope_variance_is_finite_from_zero_fetch_up` now sweeps wind, fetch and depth.
 - Known gaps: no trees in the off-screen mirror, terrain reflects without snow in winter, one mirror for all lakes in view, bottom stones have no shaded sides.
+
+### 2026-12-25, cheaper lookups (swarm cost-water), not proven yet
+
+- `STW_LAKES_LEAN` (default on, 0 = old lookups): the mirror's skyline comes from a table (`mirror::skyline`, binding 21), two facets whose mirrored rays lie within 3.4 degrees share one sky lookup, and noise that would be multiplied by zero is left out. Counted by reading: 22 to 2 skyline fetches per far pixel, 14 to 7 sky lookups at most. No picture and no timing exist yet; run `bench/water_lean_all.sh OUT_DIR` on a pod.
+- A frustum test for lakes is not worth having: at four places 0 to 2 of 72 views hold no lake.
