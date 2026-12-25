@@ -750,7 +750,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float rc = sagey ? 0.5 : crown_radius_cells(c_in) * F.crown.x;
                     float3 form = float3(max(rc, 0.2), max(0.5 * hbar, 0.1), max(0.5 * hbar, 0.1));
                     VegView at_ref = veg_view(clamp(s, 1e-3, 0.995), form, n, l_ref, n, n);
-                    bool walk = F.rock.z > 0.5 && !sagey; // ADR 0185: 1 the walk under the old leaf shading, 2 with the terms matched to the far mean, 3 darker (trial)
+                    bool walk = F.rock.z > 0.5 && !sagey; // ADR 0185: 1 the walk under the old leaf shading, 2 with darker shade, its mean fitted to the far one
                     bool matched = walk && F.rock.z > 1.5;
                     float opaque_ = walk ? crown_opacity() : 1.0;
                     float k_ref = REF_DIRECT * pow(max(at_ref.kg / at_ref.gv, 1e-6), opaque_) + (1.0 - REF_DIRECT) * at_ref.dg;
@@ -906,8 +906,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
-                            float3 nc = normalize(hv.nrm - (F.rock.z == 2.0 ? 0.30 : 0.55) * gt); // the crown's own round must read through its leaves
-                            float cav = clamp(1.0 + (F.rock.z == 2.0 ? 0.45 : 0.75) * lr.w, 0.4, 1.55);
+                            float3 nc = normalize(hv.nrm - 0.55 * gt); // the crown's own round must read through its leaves
+                            float cav = clamp(1.0 + 0.75 * lr.w, 0.4, 1.55);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
                             float ao = lerp(1.0, lerp(0.82, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
@@ -921,14 +921,11 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                                 float facing = dot(nc, l);
                                 float open = crown_open(clamp(hh / max(form.y, 0.1) - 1.0, -1.0, 1.0), c_in, form.x / form.y);
                                 shp.x = crown_point(lit, facing, open) * cav;
-                                if (F.rock.z == 3.0)
-                                    shp.x = (lit * lerp(0.12, 1.0, saturate(facing)) + 0.04 * (1.0 - lit) * open) * cav;
                                 shp.y = 0.5 * (1.0 + dot(nc, n)) * open * min(cav, 1.15);
-                                if (F.rock.z == 3.0)
-                                    shp.y *= 0.6;
-                                Le = a_own * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / max(ref_dir, 1e-3)) + sky_k * sky_n * (shp.y / max(crown_sky(at_ref, s), 1e-3)));
-                                if (F.rock.z == 5.0)
-                                    Le = 0.1 * lit * (F.sun_w.rgb + F.sky_w.rgb);
+                                // where neighbours hide the sky their leaves light this one: green, not blue; even over the crowns seen
+                                float3 leaf = a_own / max(dot(a_own, lumw), 1e-4);
+                                float3 fill = lerp(leaf, float3(1.0, 1.0, 1.0), open) / lerp(leaf, float3(1.0, 1.0, 1.0), saturate(crown_sky(at_ref, s) / 0.8));
+                                Le = a_own * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / max(ref_dir, 1e-3)) + sky_k * sky_n * fill * (shp.y / max(crown_sky(at_ref, s), 1e-3)));
                             }
                             // light that already met leaves reaches the shaded ones: a thicket's darks are 0.3 of its mean
                             else

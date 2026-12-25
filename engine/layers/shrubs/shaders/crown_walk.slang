@@ -5,8 +5,8 @@
 
 static const float SUN_DISC = 0.00465;  // radius of the sun's disc (radians)
 static const float CROWN_TAU = 3.0;     // optical depth down a crown's axis: leaf area index 4 to 6 inside a crown, half of it facing the ray
-static const float SIDE = 0.35;          // direct light on leaves of a crown face turned from the sun, over one turned to it
-static const float SCATTER = 0.10;       // direct light a shaded leaf gets from sunlit neighbours, share of the sun's
+static const float SIDE = 0.12;          // direct light on leaves of a crown face turned from the sun, over one turned to it
+static const float SCATTER = 0.04;       // direct light a shaded leaf gets from sunlit neighbours, share of the sun's
 static const int SUN_SLABS = 12;        // cells followed along the sun's ground track (24 m)
 
 struct Crown
@@ -187,8 +187,8 @@ float crown_direct(VegView w, float c, float3 v, float3 l, float3 n)
     float far = (w.kc_dir + SCATTER * max(1.0 - w.crown_lit / seen, 0.0) * w.kc_sky) / seen;
     c = clamp(c, 0.3, 0.92);
     float s = clamp(dot(l, n), 0.1, 1.0), e = clamp(dot(v, n), 0.1, 1.0), p = dot(l, v);
-    float k = 1.035 + s * (-0.512 + 0.382 * s - 0.055 * p - 0.928 * c + 0.447 * e) + e * (0.321 + 0.158 * p - 0.454 * e) + p * (-0.92 + 0.134 * p + 0.943 * c) + c * (-0.917 + 0.371 * c);
-    return far * exp(clamp(k, -0.8, 0.9));
+    float k = 1.193 + s * (-1.028 + 0.290 * s + 0.410 * p - 0.268 * c + 0.136 * e) + e * (0.197 + 0.336 * p - 0.384 * e) + p * (-1.077 + 0.082 * p + 1.135 * c) + c * (-1.407 + 0.423 * c);
+    return far * exp(clamp(k, -1.2, 0.9));
 }
 // The same for the sky on crowns.
 float crown_sky(VegView w, float c)

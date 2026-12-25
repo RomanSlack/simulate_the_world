@@ -201,7 +201,7 @@ impl Shrubs {
         u.shelter = f.shelter;
         u.wind_field = f.wind_field;
         u.rock[1] = f.snow_depth_m;
-        // shadows walked crown by crown (ADR 0185): off unless `STW_PLANT_SUN` is 1 (2, 3: trials)
+        // shadows walked crown by crown (ADR 0185): off unless `STW_PLANT_SUN` is 1 or 2
         u.rock[2] = std::env::var("STW_PLANT_SUN").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
