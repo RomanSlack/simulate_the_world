@@ -7,3 +7,5 @@
 - `gi-01-local-light-mid.jpg`: live engine, crop, before above and after below: sky visibility, one bounce and longer contact shadows between tufts (ADR 0115). Blind critic: after, clearly.
 - `gi-02-local-light-low.jpg`: same, June 26 01:45 UTC, low sun. Blind critic: tie (better depth, straw a little too orange).
 - `gi-03-local-light-owner.jpg`: same, owner pose under a cloud. Blind critic: after, modestly.
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
