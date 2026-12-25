@@ -209,14 +209,17 @@ fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
     let (d, t) = s.split_once('T').expect("utc as YYYY-MM-DDTHH:MM");
     let d: Vec<&str> = d.split('-').collect();
     let t: Vec<&str> = t.split(':').collect();
-    (
+    assert!(d.len() == 3 && (2..=3).contains(&t.len()), "utc as YYYY-MM-DDTHH:MM[:SS], not {s}");
+    let u = (
         d[0].parse().unwrap(),
         d[1].parse().unwrap(),
         d[2].parse().unwrap(),
         t[0].parse().unwrap(),
         t[1].parse().unwrap(),
         t.get(2).map_or(0.0, |x| x.parse().unwrap()),
-    )
+    );
+    assert!(clock::exists(u), "no such date and time: {s}");
+    u
 }
 
 /// The first `--flag` given more than once. Every flag is read once, at its first
@@ -264,6 +267,13 @@ impl TimeLapse {
     }
 }
 
+/// The value after flag `name`, if the flag is there.
+fn flag_value(a: &[String], name: &str) -> Option<String> {
+    let i = a.iter().position(|x| x == name)?;
+    let value = a.get(i + 1).filter(|x| !x.starts_with("--")).unwrap_or_else(|| panic!("{name} needs a value"));
+    Some(value.clone())
+}
+
 fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
     if let Some(f) = repeated_flag(&a) {
@@ -278,7 +288,7 @@ fn parse_args() -> Args {
         eprintln!("stw: {f} does nothing without {needs}");
         std::process::exit(2);
     }
-    let val = |name: &str| a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned();
+    let val = |name: &str| flag_value(&a, name);
     let has = |name: &str| a.iter().any(|x| x == name);
     let headless = has("--headless");
     Args {
@@ -303,6 +313,7 @@ fn parse_args() -> Args {
         utc: val("--utc").map(|s| parse_utc(&s)),
         date: val("--date").map(|s| {
             let v: Vec<u32> = s.split('-').map(|x| x.parse().expect("--date YYYY-MM-DD")).collect();
+            assert!(v.len() == 3 && clock::exists((v[0] as i32, v[1], v[2], 0, 0, 0.0)), "--date {s}: no such date");
             (v[0] as i32, v[1], v[2])
         }),
         at: val("--at"),
@@ -467,14 +478,23 @@ fn stops_path(stops: &str, surface: &TerrainSurface) -> PathFile {
     PathFile::parse_with_planet(&text, planet).expect("stops path")
 }
 
+/// One `--poses` entry `NAME:LAT,LON,HEAD,PITCH:EYE:FOV`: name, standpoint, eye, fov.
+fn parse_pose(p: &str) -> (&str, (f64, f64, f64, f64), f64, f64) {
+    let v: Vec<&str> = p.split(':').collect();
+    let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
+    let &[name, at, eye, fov] = v.as_slice() else { panic!("--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;..., not {p}") };
+    let (&[lat, lon, heading, pitch], &[eye], &[fov]) = (&n(at)[..], &n(eye)[..], &n(fov)[..]) else { panic!("--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;..., not {p}") };
+    (name, (lat, lon, heading, pitch), eye, fov)
+}
+
 /// Live start at a standpoint: from the still path into the interactive camera, on foot
 /// at eye height `walk_eye` (or flying, for an aerial standpoint more than 10 m up).
 fn enter_stand(ctl: &mut Controller, walk_eye: Option<f64>, fov_deg: Option<f64>, surface: &TerrainSurface) {
     ctl.next(0.0, surface);
     ctl.toggle_mode();
     ctl.walk = walk_eye.filter(|&e| e <= 10.0);
-    if let (Some(f), Some(cam)) = (fov_deg, ctl.fly.as_mut()) {
-        cam.fov_y_rad = f.to_radians();
+    if let Some(cam) = ctl.fly.as_mut() && (fov_deg.is_some() || walk_eye.is_some()) {
+        cam.fov_y_rad = fov_deg.unwrap_or(60.0).to_radians(); // live standpoints start at 60
     }
 }
 
@@ -920,7 +940,7 @@ impl Run {
         let season = season_key(&args, world);
         let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
-        let stops = std::env::args().skip_while(|a| a != "--stops").nth(1);
+        let stops = flag_value(&std::env::args().collect::<Vec<_>>(), "--stops");
         let path = match args.stand {
             Some(_) if stops.is_some() => stops_path(&stops.unwrap(), &surface),
             Some(mut st) => {
@@ -1577,11 +1597,10 @@ impl Run {
     fn replay(&mut self) -> bool {
         let now = Instant::now();
         let t = (now - *self.t0.get_or_insert(now)).as_secs_f64();
-        let dt = t - self.t_last;
         self.t_last = t;
         let Some(sc) = self.script.as_mut() else { return true };
         let due = sc.due(t);
-        let (dx, dy) = sc.mouse(dt, self.ctl.sens);
+        let (dx, dy) = sc.mouse(self.ctl.sens);
         for a in due {
             let go = match a {
                 script::Action::Key(k, d) => self.key(k, d),
@@ -2138,7 +2157,7 @@ fn headless(args: Args) -> Result<(), String> {
         run.ctl.looping = true;
         // `--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;...` (with --stand, which sets the profile):
         // the same shots at each pose, NAME-shot-FFFFF.ppm, for one start-up and one GPU slot.
-        let poses = std::env::args().skip_while(|a| a != "--poses").nth(1).unwrap_or_default();
+        let poses = flag_value(&std::env::args().collect::<Vec<_>>(), "--poses").unwrap_or_default();
         let poses: Vec<&str> = poses.split(';').filter(|p| !p.is_empty()).collect();
         let stills: Vec<(Option<&str>, u64)> = if poses.is_empty() {
             run.args.shots.iter().map(|&f| (None, f)).collect()
@@ -2149,13 +2168,11 @@ fn headless(args: Args) -> Result<(), String> {
         for (pose, f) in stills {
             let mut name = String::new();
             if let Some(p) = pose {
-                let v: Vec<&str> = p.split(':').collect();
-                let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
-                let (at, eye, fov) = (n(v[1]), n(v[2])[0], n(v[3])[0]);
-                let path = stand_path((at[0], at[1], at[2], at[3]), eye, fov, &run.surface);
+                let (label, at, eye, fov) = parse_pose(p);
+                let path = stand_path(at, eye, fov, &run.surface);
                 let end = path.frame_count();
                 run.ctl = Controller::new(path, 0, end, run.args.step, true);
-                name = format!("{}-", v[0]);
+                name = format!("{label}-");
             }
             run.ctl.looping = true;
             run.ctl.path_frame = f;
@@ -2509,6 +2526,39 @@ mod tests {
     fn live_clock_runs_in_real_time() {
         assert_eq!(default_clock_rate(false), 1.0);
         assert_eq!(default_clock_rate(true), 0.0);
+    }
+
+    fn rejects<T>(f: impl FnOnce() -> T + std::panic::UnwindSafe) -> bool {
+        std::panic::catch_unwind(f).is_err()
+    }
+
+    /// A date or time that does not exist used to roll over in silence (February 31 rendered
+    /// March 3), so the picture showed another day than the one asked for.
+    #[test]
+    fn impossible_dates_are_rejected() {
+        assert_eq!(super::parse_utc("2028-02-29T23:59:30"), (2028, 2, 29, 23, 59, 30.0));
+        for bad in ["2026-02-31T10:00", "2026-13-01T10:00", "2026-06-21T24:30", "2026-06-21T10:75", "2026-06-21T10:00:61", "2026-06-21T10:00:00:9", "2026-06-21-3T10:00"] {
+            assert!(rejects(|| super::parse_utc(bad)), "{bad} accepted");
+        }
+    }
+
+    /// `--stand ... --fov` with the number lost rendered the default 40 degrees, and
+    /// `--record --headless` recorded to a file called `--headless`.
+    #[test]
+    fn a_flag_without_its_value_is_rejected() {
+        let a = v(&["stw", "--stand", "40.6,-111.7,148", "--eye", "-1", "--record", "--headless", "--fov"]);
+        assert_eq!(super::flag_value(&a, "--eye").as_deref(), Some("-1"));
+        assert_eq!(super::flag_value(&a, "--utc"), None);
+        assert!(rejects(|| super::flag_value(&a, "--record")));
+        assert!(rejects(|| super::flag_value(&a, "--fov")));
+    }
+
+    #[test]
+    fn poses_need_exactly_their_fields() {
+        assert_eq!(super::parse_pose("a:40.6,-111.7,148,-6:1.7:40"), ("a", (40.6, -111.7, 148.0, -6.0), 1.7, 40.0));
+        for bad in ["a:40.6,-111.7,148:1.7:40", "a:40.6,-111.7,148,-6,9:1.7:40", "a:40.6,-111.7,148,-6:1.7,2:40", "a:40.6,-111.7,148,-6:1.7:40:24", "a:40.6,-111.7,148,-6:1.7"] {
+            assert!(rejects(|| super::parse_pose(bad)), "{bad} accepted");
+        }
     }
 
     fn v(a: &[&str]) -> Vec<String> {
