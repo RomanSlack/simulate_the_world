@@ -293,6 +293,29 @@ fn shore_stones(terrain: Arc<Terrain>, level: crate::alpine::LakeLevelFn) -> stw
     })
 }
 
+/// shore-0001 (ADR 0186): the field of the water's edge, from the drawn terrain and the drawn lake
+/// levels. `STW_SHORE=0` turns the layer off.
+fn shore_field(terrain: Arc<Terrain>, month: u32) -> Option<Arc<stw_shore::ShoreField>> {
+    if std::env::var("STW_SHORE").as_deref() == Ok("0") {
+        return None;
+    }
+    let r = open_region(month)?;
+    let t = terrain.clone();
+    Some(Arc::new(stw_shore::ShoreField::new(stw_shore::Sources {
+        ground: Arc::new(move |face, i, j| t.height_at_key(face, i, j, glam::DVec2::ZERO, 24).0),
+        // Valley lakes have marsh and salt flats of their own (`wetland`).
+        lake: Arc::new(move |la, lo, h| {
+            let b = r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x]))?;
+            let level = b.surface_h(la, lo, month);
+            let now = b.monthly_anomaly_m[month as usize - 1];
+            let top = b.monthly_anomaly_m.iter().copied().fold(now, f64::max);
+            (level > 2_000.0 && !b.is_spill(level - h, month)).then_some(stw_shore::Lake { level, high: level + top - now })
+        }),
+        creek: None,
+        rock: None,
+    })))
+}
+
 fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
     match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
         Ok(l) => {
@@ -779,6 +802,8 @@ pub struct Engine {
     rivers: Option<stw_water_rivers::pass::RiversGpu>,
     /// wetland-0001: marsh and carved banks, with `--rivers` (`STW_WETLAND=0` turns it off).
     wetland: Option<stw_wetland::Wetland>,
+    /// shore-0001: stones, wet band and gravel at the water's edge.
+    shore: Option<stw_shore::Shore>,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
@@ -942,13 +967,14 @@ impl Engine {
         let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         let level = d.lakes.and_then(lake_level);
+        let shore_field = d.lakes.and_then(|m| shore_field(terrain.clone(), m));
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
         let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
         let talus = match &rock_field {
             Some(Ok(f)) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
                 let (t, f) = (terrain.clone(), f.clone());
                 Some(stw_terrain_micro::TalusGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
-                    Arc::new(move |face, i, j| f.share_at(face, i, j)), level.clone().map(|l| shore_stones(terrain.clone(), l)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
+                    Arc::new(move |face, i, j| f.share_at(face, i, j)), level.clone().filter(|_| shore_field.is_none()).map(|l| shore_stones(terrain.clone(), l)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
             }
             _ => None,
         };
@@ -957,6 +983,7 @@ impl Engine {
         }
         graph.add_pass(Box::new(TerrainBridge));
         let wetland = wet_field.clone().map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
+        let shore = shore_field.clone().map(|f| stw_shore::Shore::new(gpu, &mut graph, w, h, f, stw_terrain::gpu::DEPTH));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
         let add_slot = |graph: &mut FrameGraph, name: &str| {
@@ -1031,6 +1058,7 @@ impl Engine {
             let mut rock: Option<crate::alpine::RockFn> = None;
             let ground: stw_trees_broadleaf::pass::GroundFn = {
                 let wet = wet_field.clone();
+                let shore = shore_field.clone();
                 Arc::new(move |lat, lon| {
                     let h = t.height_at(lat, lon, 22).0;
                     // No tree stands in the river or in a marsh pool.
@@ -1038,6 +1066,7 @@ impl Engine {
                         let (e, n) = plane.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h));
                         f.at(e, n).is_some_and(|w| w.sd < 1.5 || w.still < 0.5)
                     });
+                    let water = water || shore.as_ref().is_some_and(|f| f.drowned(lat, lon, h));
                     if water { f64::NAN } else { h }
                 })
             };
@@ -1265,6 +1294,12 @@ impl Engine {
         if let Some(x) = &wetland {
             x.add_ground(&mut graph);
         }
+        if let Some(x) = &shore {
+            x.add_ground(&mut graph);
+            for p in [stw_shore::pass::GEOMETRY, stw_shore::pass::GROUND] {
+                graph.set_timing_group(p, "shore");
+            }
+        }
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
         let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
@@ -1305,6 +1340,9 @@ impl Engine {
         }
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
+            if let Some(f) = shore_field.clone() {
+                g.set_bare(Arc::new(move |face, i, j| f.at(face, i, j).is_some_and(|n| n.bare())));
+            }
         }
         if let (Some(g), true) = (&grass, crate::alpine::enabled()) {
             g.set_alpine(alpine.ground_fn());
@@ -1484,6 +1522,7 @@ impl Engine {
             lakes,
             rivers,
             wetland,
+            shore,
             forest,
             shrubs,
             near_shrubs,
@@ -2202,10 +2241,25 @@ impl Engine {
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                     wind_field,
                     snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
+                    shore: self.shore.is_some(),
                 },
             );
         }
 
+        if let Some(x) = &self.shore {
+            x.set_frame(
+                gpu,
+                &stw_shore::ShoreFrame {
+                    camera_ecef: cam.pos,
+                    view_proj: vp,
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_vis: self.sun_vis,
+                    pre_exposure: pre,
+                    time_s: self.world_t,
+                },
+            );
+        }
         if let Some(x) = &self.wetland {
             x.set_frame(
                 gpu,

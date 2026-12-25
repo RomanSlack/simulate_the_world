@@ -235,6 +235,7 @@ struct Shared {
     rivers: Option<Arc<Rivers>>,
     lakes: Option<Arc<Region>>,
     alpine: Option<AlpineFn>,
+    bare: Option<BareFn>,
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
@@ -301,6 +302,8 @@ const APPLY_AFTER_FRAMES: u64 = 2;
 
 /// Alpine ground (ecology, ADR 0107): the landform field for a window at (lat, lon) degrees and
 /// today's snow threshold. Called outside rayon (it may bake).
+/// Whether water keeps the ground at (face, i, j) bare.
+pub type BareFn = Arc<dyn Fn(u8, u64, u64) -> bool + Send + Sync>;
 pub type AlpineFn = Arc<dyn Fn(f64, f64) -> (Arc<stw_ecology::alpine::Field>, f32) + Send + Sync>;
 
 /// CPU products of an anchor move (built off the render thread).
@@ -427,6 +430,7 @@ impl Grass {
             wet: tex(gpu, "grass.wet", GRID, GRID, wgpu::TextureFormat::Rg8Unorm),
             rivers: None,
             lakes: None,
+            bare: None,
             alpine: None,
             norm: tex(gpu, "grass.norm", NORM, NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
@@ -479,6 +483,11 @@ impl Grass {
         self.shared.borrow_mut().lakes = Some(lakes);
     }
 
+    /// Ground the water keeps bare (ADR 0186), at (face, i, j): no roots there.
+    pub fn set_bare(&self, bare: BareFn) {
+        self.shared.borrow_mut().bare = Some(bare);
+    }
+
     /// Alpine ground: no roots on slab, talus or snow, sedge and forb turf between.
     pub fn set_alpine(&self, alpine: AlpineFn) {
         self.shared.borrow_mut().alpine = Some(alpine);
@@ -525,6 +534,9 @@ impl Grass {
             if let Some(f) = &s.alpine {
                 alpine_cover(&s.terrain, f, &mut d);
             }
+            if let Some(f) = &s.bare {
+                bare_cover(f, &mut d);
+            }
             s.apply_anchor(gpu, d);
             let px = build_norm(&s.terrain, want_norm);
             s.apply_norm(gpu, want_norm, &px);
@@ -544,12 +556,15 @@ impl Grass {
         let cur = s.anchor.as_ref().map(|a| (a.face, a.i0, a.j0));
         if cur != Some(want) && s.pending_anchor.is_none() {
             let (tx, rx) = mpsc::channel();
-            let (lakes, alpine) = (s.lakes.clone(), s.alpine.clone());
+            let (lakes, alpine, bare) = (s.lakes.clone(), s.alpine.clone(), s.bare.clone());
             let (t, fd, cp, rv) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone(), s.rivers.clone());
             s.worker.send(Box::new(move || {
                 let mut d = build_anchor(&t, &fd, &cp, &rv, lakes.as_deref(), want);
                 if let Some(f) = &alpine {
                     alpine_cover(&t, f, &mut d);
+                }
+                if let Some(f) = &bare {
+                    bare_cover(f, &mut d);
                 }
                 let _ = tx.send(d);
             }));
@@ -766,6 +781,26 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
         })
         .collect();
     AnchorData { face, i0, j0, h_ref, heights, eco, wet, far }
+}
+
+/// Takes the roots out of the washed bank, in the near windows.
+fn bare_cover(bare: &BareFn, d: &mut AnchorData) {
+    let grid0 = -((GRID / 2 * GRID_UNITS) as i64);
+    let (face, i0, j0) = (d.face, d.i0 as i64, d.j0 as i64);
+    d.wet.par_iter_mut().enumerate().for_each(|(k, mask)| {
+        let i = i0 + grid0 + (k as u32 % GRID * GRID_UNITS) as i64;
+        let j = j0 + grid0 + (k as u32 / GRID * GRID_UNITS) as i64;
+        if bare(face, i as u64, j as u64) {
+            mask[0] = 255;
+        }
+    });
+    d.far.par_iter_mut().enumerate().for_each(|(n, cell)| {
+        let i = i0 + ((n as u32 % FAR) as i64 - (FAR / 2) as i64) * FAR_UNITS;
+        let j = j0 + ((n as u32 / FAR) as i64 - (FAR / 2) as i64) * FAR_UNITS;
+        if bare(face, i as u64, j as u64) {
+            cell[1] = 1.0;
+        }
+    });
 }
 
 /// Puts the alpine ground into an anchor's windows: roots stay off stone and snow, and the

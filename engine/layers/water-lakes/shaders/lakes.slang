@@ -49,7 +49,7 @@ struct LakeFrame
     float4 wave_var1;       // xy: of cascade 2; z: per-term dump width in px (0: off); w: dump frame tag
     float4 long_var; // cumulative slope variance at radial cutoffs 20 and 8
     float4x4 ridge_proj;
-    float4 ridge; // pre-exposure, confidence
+    float4 ridge; // pre-exposure, confidence; z: 1 when stw-shore draws the damp bank
     float4 inlet[5]; // relative ECEF, body id
     float4 inlet_flow[5]; // discharge m^3/s, downstream EN, width m
     float4 rain;
@@ -486,7 +486,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     bool waves_here = lf.waves.x > 0.5 && uint(lf.waves.x) == id;
     // Dry ground just above the water is wet: capillary rise and lapping, 2 to 12 cm, broken
     // up by the same hummocks. Wet stone reflects about 0.55 of dry (blend toward black).
-    if (a <= .002 && t_fine <= 0.0 && still_depth > -.14 && lf.fine.z == 0.0)
+    if (a <= .002 && t_fine <= 0.0 && still_depth > -.14 && lf.fine.z == 0.0 && lf.ridge.z == 0.0)
     {
         float3 qa = lf.anchor_rel.xyz + rel;
         float2 en = float2(dot(qa, lf.anchor_e.xyz), dot(qa, lf.anchor_n.xyz));

@@ -23,6 +23,7 @@ members = [
     "layers/render-core",
     "layers/shrubs",
     "layers/wetland",
+    "layers/shore",
     "layers/snow-ice",
     "layers/terrain",
     "layers/terrain-micro",
