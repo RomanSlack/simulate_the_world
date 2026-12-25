@@ -453,6 +453,13 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
             nn = normalize(hs.nrm + 0.45 * up + 0.26 * q.yzw);
             pl = 1.0;
         }
+        else if (hs.t < 0.0)
+        {
+            // more bushes than steps: the mean of what stands there
+            r = mean_r;
+            nn = mean_n;
+            pl = lerp(pl, 1.0, fs);
+        }
         else
         {
             float shade = max(march(la, seen, l, 5.0, up, false, true, 0.0, 10u, 4u).hit, march(lb, seen, l, 5.0, up, true, true, 0.0, 12u, 5u).hit);
