@@ -35,7 +35,7 @@ Inside the plant passes. Costs in the log.
 
 | Metric | Scene | Target | Current |
 |---|---|---|---|
-| Shimmer against a reference of six averaged runs | `wind/tools/clip.sh` cottonwood, fov 8, wind 5,-3, 1 s | lower with `vis.motion` than without | 12.5 with, 13.3 without (error 14.4, 15.4) |
+| Shimmer against a reference of six averaged runs | `wind/tools/clip.sh` cottonwood, fov 8, wind 5,-3, 1 s | lower with `vis.motion` than without | 12.5 with, 13.3 without (error 14.4, 15.4). Meadow: 4.5, 4.8 (error 6.9, 7.0) |
 | Sway frequency of a 20 m stem | equation | 0.2 to 0.3 Hz | 0.21 to 0.27 |
 | Root displacement | equation | 0 | 0 |
 
