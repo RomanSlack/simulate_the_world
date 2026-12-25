@@ -173,9 +173,15 @@ impl Mix {
 }
 
 /// Snow score that must be exceeded for snow to last to a day of the year: broad fields in mid
-/// June, hollows under cliffs in late July, nothing in September.
+/// June, hollows under cliffs in late July, nothing in September. New snow brings the spring
+/// value back through October and November, so the year closes without a step.
 pub fn snow_threshold(day: f64) -> f32 {
-    (0.68 + 0.38 * ((day - 166.0) / 75.0).clamp(-0.6, 1.5)) as f32
+    let d = (day - 166.0).rem_euclid(365.0); // days since mid June
+    let since = if d > 300.0 { d - 365.0 } else { d };
+    let melt = (since / 75.0).clamp(-0.6, 1.5);
+    let t = ((since - 105.0) / 60.0).clamp(0.0, 1.0);
+    let fresh = t * t * (3.0 - 2.0 * t);
+    (0.68 + 0.38 * (melt + (-0.6 - melt) * fresh)) as f32
 }
 
 /// Value noise of `alp_noise` (shaders/alpine.slang) at an ECEF point in 2^-8 m units.
@@ -464,5 +470,15 @@ mod tests {
         assert!(grow(0.0, 1.0) > 300, "{}", grow(0.0, 1.0));
         assert_eq!(grow(1.0, 1.0), 0);
         assert_eq!(grow(0.0, 0.3), 0);
+    }
+
+    #[test]
+    fn snow_line_has_no_step_in_the_year() {
+        for d in 1..=365 {
+            let (a, b) = (snow_threshold(f64::from(d)), snow_threshold(f64::from(d % 365 + 1)));
+            assert!((a - b).abs() < 0.021, "day {d}: {a} then {b}");
+        }
+        assert!(snow_threshold(345.0) < snow_threshold(166.0), "more snow in December than in June");
+        assert!(snow_threshold(255.0) > 1.0, "none left in September");
     }
 }
