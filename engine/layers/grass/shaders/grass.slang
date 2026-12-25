@@ -2004,6 +2004,9 @@ float4 canopy_main(FsIn i, out float share)
     // Clump-scale patchiness of the residual canopy: the placement's own patch field (same
     // integer hashes, float bilinear), prefiltered by footprint so far pixels keep the mean.
     float patch;
+    float per_unit = length(fr.l2f.xy);
+    // Half a 0.4 m stand over the slope of the view ray, for grass that is drawn as canopy alone.
+    float sink_m = min(.2 * tan_v, 60.0) * (1.0 - explicit_weight(d));
     float cure_bias;
     float shrub_f;
     float bank = 0.0;
@@ -2019,7 +2022,10 @@ float4 canopy_main(FsIn i, out float share)
         float ul = length(fr.l2f.xy);                     // finest units per metre
         float foot_m = d / fr.anchor_rel.w;               // across, metres per px
         float sin_e = max(abs(dot(v, gn)), 0.02);
-        float along_m = foot_m / sin_e;
+        // What a level ray meets is tuft tops anywhere along the stretch it needs to sink through
+        // the stand, not the one ground point behind them: without this the patches foreshorten
+        // into brush strokes past 60 m.
+        float along_m = foot_m / sin_e + sink_m;
         float2 vd = normalize(rel_l.xy + float2(1e-6, 0.0));
         float2 vdu = float2(dot(fr.l2f.xy, vd), dot(fr.l2f.zw, vd)); // view direction, units per metre
         float foot_u = max(max(foot_m, along_m * 0.25) * ul, 1e-3);
@@ -2073,7 +2079,7 @@ float4 canopy_main(FsIn i, out float share)
         uint shift = 9u - 2u * j;
         float span = float(1u << shift);
         float2 x = (gp + float2(origin & ((1u << shift) - 1u))) / span;
-        tuft += vnoise(x,origin >> shift) * (1.0 - smoothstep(.25,.50,footprint/span));
+        tuft += vnoise(x,origin >> shift) * (1.0 - smoothstep(.25,.50,footprint/span)) * rsqrt(1.0 + sink_m * per_unit / span);
     }
     float delay = green_delay(fr.debug.w + loc.z);
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + lerp(.22, .54, smoothstep(FAR_R0, FAR_R1, d)) * tuft, .22, 1.78);
