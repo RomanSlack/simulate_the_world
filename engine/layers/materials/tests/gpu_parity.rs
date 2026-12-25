@@ -20,18 +20,20 @@ fn gpu_matches_cpu_twin() {
         pts.push([u(h[0]) as f32, u(h[1]) as f32, u(h[2]) as f32, f as f32]);
     }
     let gpu_out = Materials::probe(&gpu, &m, &cam, &pts);
-    let (mut max_ratio, mut max_slope) = (0.0f32, 0.0f32);
+    let (mut max_ratio, mut max_slope, mut max_rough) = (0.0f32, 0.0f32, 0.0f32);
     for (p, g) in pts.iter().zip(&gpu_out) {
         // the shader's lattice point: camera units + floor(sub + offset x 256)
         let u: [f32; 3] = std::array::from_fn(|k| cam.sub[k] + p[k] * 256.0);
         let q = LatticePoint3 { p: std::array::from_fn(|k| cam.p[k] + u[k].floor() as i32), sub: std::array::from_fn(|k| u[k] - u[k].floor()) };
         let c = m.eval(&q, p[3]);
+        max_rough = max_rough.max((c.rough - g[0][3]).abs());
         for ((cr, cs), (gr, gs)) in c.ratio.iter().zip(&c.slope).zip(g[0].iter().zip(&g[1])) {
             max_ratio = max_ratio.max((cr - gr).abs());
             max_slope = max_slope.max((cs - gs).abs());
         }
     }
-    eprintln!("max |ratio| diff {max_ratio:e}, max |slope| diff {max_slope:e}");
+    eprintln!("max |ratio| diff {max_ratio:e}, max |slope| diff {max_slope:e}, max roughness diff {max_rough:e}");
     assert!(max_ratio < 1e-4, "{max_ratio}");
+    assert!(max_rough < 1e-4, "{max_rough}");
     assert!(max_slope < 1e-3, "{max_slope}");
 }
