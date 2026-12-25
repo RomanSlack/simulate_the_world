@@ -33,3 +33,9 @@ The far pass skips its view walk inside 250 m. New memory: 1.2 MB of forms, 17 M
 It is off by default (`STW_OAK=1`): its first version won a blind review at 25 m above the brush and lost one at 120 m.
 
 A ring at 250 to 400 m in a flight over oak; a blind review that prefers the leaf crowns; `shrubs_near` above its share of the frame on the reference machine.
+
+## Known and not known (2026-12-25)
+
+- Known, for the state at cfe5b2f1d (RTX PRO 4500, shared card, indicative): `shrubs_near` p50 2.19 ms at 120 m (0.14 without the clumps) and 5.07 ms at 25 m (8.46 without). Blind reviews were of the first version only: won at 25 m, lost at 120 m.
+- Not known: whether the handover shows, snow, flight, noon light, triangle counts, time on the reference machine. The last shading step (one body per clump) and the off switch as default were written after the last build and have never been compiled. No crate tests or clippy ran.
+- A narrower decision may be the right one: clumps only to about 60 m, where they won, and the ray walk beyond.

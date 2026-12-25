@@ -43,3 +43,5 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `shrubs-b3-01-oak-25m.jpg`: live engine, low flight 40.6700, -111.7900, eye about 25 m above oak brush. Leaf crowns, then grown multi-stem clumps (ADR 0180, `STW_OAK=1`, round 1), which won the blind review here. Too lime, and one even carpet.
+- `shrubs-b3-02-oak-120m-lost.jpg`: live engine, the same slope from about 120 m. Old crowns, clumps round 1 (lost the blind review: confetti, no single bush), clumps round 2 (not reviewed). The clumps are off by default.
