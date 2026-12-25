@@ -593,10 +593,14 @@ float3 sky_sector(float h, float2 cs, float3 n, float3 up, float3 north, float3 
     float nu = dot(n, up);
     float3 dk = north * cs.x + east * cs.y;
     float nd = dot(n, dk);
-    float ht = clamp(atan2(-nd, max(nu, 1e-4)), -0.5 * PI, 0.5 * PI); // tangent plane
+    float nc = max(nu, 1e-4);
+    float ht = atan2(-nd, nc); // tangent plane
+    float inv = 1.0 / sqrt(nd * nd + nc * nc);
+    float st = -nd * inv, ct = nc * inv; // its sine and cosine
     float a = max(h, ht);
     float a0 = max(0.0, ht);
-    float sa = sin(a), ca = cos(a), sa0 = sin(a0), ca0 = cos(a0);
+    float sa = h > ht ? sin(h) : st, ca = h > ht ? cos(h) : ct;
+    float sa0 = ht > 0.0 ? st : 0.0, ca0 = ht > 0.0 ? ct : 1.0;
     float ik = nd * (0.25 * PI - 0.5 * a - 0.5 * sa * ca) + nu * 0.5 * ca * ca;
     float i0 = nd * (0.25 * PI - 0.5 * a0 - 0.5 * sa0 * ca0) + nu * 0.5 * ca0 * ca0;
     float dv = max(i0 - ik, 0.0);
@@ -741,16 +745,31 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
     if (su.march.w != 0u)
         ns = near_setup(dn, tcn, footprint, false);
     bool near_on = su.march.w != 0u && ns.ok;
+    // All 16 far horizons at once: the sun's sector is among them.
+    bool all16 = su.sky.x != 0u && sky_lane == 4u;
+    Horizon16 hs, hsc;
+    hs.a = float4(0.0, 0.0, 0.0, 0.0);
+    hs.b = hs.a;
+    hs.c = hs.a;
+    hs.e = hs.a;
+    if (all16)
+        hs = far_all(d, tc);
+    hsc = hs;
+    if (all16 && wf < 1.0)
+        hsc = far_all(dc, tcc);
     if (do_sun)
     {
         float el = asin(clamp(dot(l, up), -1.0, 1.0));
         float az = atan2(dot(l, east), dot(l, north));
         float sx = (az < 0.0 ? az + 2.0 * PI : az) / (2.0 * PI) * 16.0;
         uint k = min(uint(sx), 15u);
-        float h = far_sector(d, tc, k, sx - float(k));
+        float fx = sx - float(k);
+        float h = all16 ? lerp(hz_get(hs, k), hz_get(hs, (k + 1u) & 15u), fx) : far_sector(d, tc, k, fx);
         // fading: the coarser page's far horizon, blended as visibility (linear in wf, so a
         // shadow edge fades instead of sweeping across the ground at grazing sun)
-        float hc = wf < 1.0 ? far_sector(dc, tcc, k, sx - float(k)) : h;
+        float hc = h;
+        if (wf < 1.0)
+            hc = all16 ? lerp(hz_get(hsc, k), hz_get(hsc, (k + 1u) & 15u), fx) : far_sector(dc, tcc, k, fx);
         float3 lh = l - up * dot(l, up);
         float lhl = length(lh);
         float far = disc_fraction((el - h) / su.sun.w);
@@ -789,14 +808,12 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
         }
         return o;
     }
-    Horizon16 hs = far_all(d, tc);
     if (wf < 1.0)
     {
-        Horizon16 hc = far_all(dc, tcc);
-        hs.a = lerp(hc.a, hs.a, wf);
-        hs.b = lerp(hc.b, hs.b, wf);
-        hs.c = lerp(hc.c, hs.c, wf);
-        hs.e = lerp(hc.e, hs.e, wf);
+        hs.a = lerp(hsc.a, hs.a, wf);
+        hs.b = lerp(hsc.b, hs.b, wf);
+        hs.c = lerp(hsc.c, hs.c, wf);
+        hs.e = lerp(hsc.e, hs.e, wf);
     }
     if (sky_near)
     {
