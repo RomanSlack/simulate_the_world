@@ -1,6 +1,6 @@
 # Valley floor, sagebrush, grass, soil, flowers: which form draws what, and where they hand over
 
-Lane port-ground, 2026-12-25, first version 00:30 MST. Read, not rendered. Branch states: valley-floor 3c5e9150, valley-floor-b2 b2d3d132 (WIP), sage f9dd858b, sage-b2 59af8348 (WIP), grass 119ce349, grass-b2 c9e737f7, grass-b3 ef7ff13d, soil ed76b52a (WIP), ground-cover-b2 721b0489, scout-understory ca396f90, flowers e7fcb29d, flowers-b2 ecb5a156. Colour and cover per band: cause-midband (`live/NOTE-cause-midband-to-grass-...txt`), not repeated here.
+Lane port-ground, 2026-12-25, first version 00:30 MST, second 01:05. Read, not rendered by this lane; one pair by view-home. Branch states: valley-floor 3c5e9150, valley-floor-b2 b2d3d132 (WIP), sage f9dd858b, sage-b2 59af8348 (WIP), grass 119ce349, grass-b2 c9e737f7, grass-b3 ef7ff13d, soil ed76b52a (WIP), ground-cover-b2 721b0489, scout-understory ca396f90, flowers e7fcb29d, flowers-b2 ecb5a156. Colour and cover per band: cause-midband (`live/NOTE-cause-midband-to-grass-...txt`), not repeated here.
 
 "px" is for the owner lens (1,484 px per radian), eye 1.7 m, flat ground, unless a long lens (vv009, 3,467 px per radian) is named.
 
@@ -22,17 +22,16 @@ Lane port-ground, 2026-12-25, first version 00:30 MST. Read, not rendered. Branc
 |---|---|---|---|
 | 0 to 36 m | grown plants (sage, later sage-b2's wood) | blades, or b2's tussocks: one of them | soil relief, placed by b2's history; the grass keeps thatch and litter colour |
 | 36 to 56 m | grown | blades fade 22 to 54 m, far tufts take over with 1 - w | soil fades 26 to 56 m |
-| 54 to 160 m | grown | far tufts, with b3's layer in place of most wisps | canopy colour |
-| **160 to 220 m** | **hand-over by plant** | as above | |
-| 220 to 285 m | marched or, if it wins, b2's drawn plants | far tufts fade **180 to 285 m**, steppe tussocks lie under them | terrain colour times steppe soil ratio |
+| 54 to 240 m | grown | far tufts, with b3's layer in place of most wisps | canopy colour |
+| **240 to 300 m** | **hand-over by plant** to the march or, if it wins, to b2's drawn plants | far tufts fade **180 to 285 m**, steppe tussocks lie under them | terrain colour times steppe soil ratio |
 | to 0.10 to 0.22 m footprint (148 to 326 m; long lens 347 to 763 m) | as above | steppe tussocks fade to their mean | |
 | to 0.28 to 0.65 m footprint (415 to 965 m; long lens to 2.2 km, where the ground grid ends) | bushes fade to their mean | mean | |
 | to the horizon | mean, stands and head count noise | mean | terrain colour |
 
-Why 160 to 220 m for sagebrush and not 240 to 300 m:
-- Plants to place, test and upload every frame grow with the square of the distance: at about 0.16 per m2, 24,000 to 220 m against 45,000 to 300 m.
-- The march gains almost no pixels: the ground from 160 to 240 m is 5 of 1,080 rows (12 rows in the long lens). Inside 160 m it does not run for shrubs at all.
-- This is only allowed if both draw the same plants. With two lattices the line shows at any distance, and cause-midband rightly wanted it far away (240, 300) and the cover equal (SAGE_H_M 0.69).
+Why 240 to 300 m for sagebrush and not nearer:
+- The march paints the ground. The far grass wisps are geometry and cover it until 180 to 285 m, so a marched bush in front of that line is there and hidden (cause-midband's table says so: "hidden" from 54 to 240 m).
+- The first version of this table and of the switch had 160 to 220 m, because the plants to place and test grow with the square of the distance (24,000 to 220 m against 45,000 to 300 m at 0.16 per m2). view-home rendered it: a bare rusty strip at 220 to 285 m, r/g 1.07 to 1.10 against .92 to .94 (`live/view-home-08-one-population.jpg`). The saving is not to be had this way.
+- It can be had once the far form stands above the wisps: b2's drawn plants write depth, so with them the line can move in to 160 to 220 m. That is the strongest cost argument for valley-floor-b2, and it still needs its own number.
 
 ## 3. Drawn twice today
 
@@ -48,10 +47,10 @@ Why 160 to 220 m for sagebrush and not 240 to 300 m:
 `STW_SAGE_PLACE=1` on swarm/port-ground, taken from sage-b2 and put into sage's own form. sage's 19 individuals, leaves, light and seasons stay. Only the place changes.
 
 - `stw_materials::steppe::bushes` (from sage-b2): the CPU twin of `march`. It gives cell, existence, height, radius, tone. The grown plant stands there, and the march starts where the grown one stops.
-- Sizes, because a shared place alone would have made the near field as thin as the marched one (cover .05, xc-shrubs): with the switch both forms take cause-midband's sizes, height 0.38 to 1.0 m linear in the hash, radius 0.74 to 0.86 of it. Mean height 0.69 m and cover .14 at a map share of .50. Utah DWR medians are 0.60 m (benches) and 0.80 m (floor), stands have 10 to 25% cover. The mean for bushes too small to draw is scaled with them (3.05 in plan, 2.32 from the side). So the switch also changes the picture past 220 m: more brush, taller.
+- Sizes, because a shared place alone would have made the near field as thin as the marched one (cover .05, xc-shrubs): with the switch both forms take cause-midband's sizes, height 0.38 to 1.0 m linear in the hash, radius 0.74 to 0.86 of it. Mean height 0.69 m and cover .14 at a map share of .50. Utah DWR medians are 0.60 m (benches) and 0.80 m (floor), stands have 10 to 25% cover. The mean for bushes too small to draw is scaled with them (3.05 in plan, 2.32 from the side). So the switch also changes the picture past 240 m: more brush, taller.
 - It also answers four of the five steps xc-shrubs found at this line (00:26): density by community (greasewood, salt desert, semi-desert grassland, riparian, foothill shrubland), and the thinning on slopes of 18 to 26 degrees. Both forms now read one map and one slope rule, so they cannot differ.
 - Species still follow height and drift as in sage; sage-b2 has two species only. Hollows and aspect are not used, and serviceberry gets the marched size.
-- Hand-over 160 to 220 m, one draw per plant: exactly one of the two forms draws it.
+- Hand-over 240 to 300 m, one draw per plant: exactly one of the two forms draws it.
 - The hand-over number now has its own hash. Before, it was also the plant's place in its cell, so one side of every cell changed first (valley-floor follow-up 11).
 - Bushes that `shrubs` draws no longer throw a second, marched shade in the hand-over band (follow-up 10).
 - Bare ground inside the line no longer gets the darkening meant for the far mean, which would have drawn a circle at the line (follow-up 9). Beyond the line nothing changes.
@@ -68,7 +67,8 @@ Lost: sage's seedlings in empty cells, and the difference between bench and floo
 
 ## 6. Open
 
-- No picture and no timing of any combination. First pair to look at: vv009 and owner-ground, `STW_SAGE_PLACE` 0 and 1, one binary, one pod.
+- Pictures: one pair at valley-trees with the 160 to 220 m line (view-home). It shows equal bush cover on both sides, without the jump from closed sage to thin dots, and the bare strip described above. The 240 to 300 m line is being rendered by view-home. No blind verdict, no timing.
+- `MAX_PLANTS` (65,536) counts casters and drawn plants together. At .139 plants per m2 a view straight down needs about 57,000; dense brush would pass the cap and lose the farthest. sage-b2 7d328dc1 counts them apart: take that.
 - Cost known only for single parts: march +1.20 ms at vv009, +0.61 ms at vv001 (L40S, exclusive, before the early exits); grass 2.00 ms (owner, L40S shared); soil 0.28 to 0.32 ms (RTX 4090 shared, 720p). sage: 1.25 ms at the owner view (fastest frames, RTX 4090 shared, its README). sage-b2, grass-b2, grass-b3, valley-floor-b2, ground-cover-b2 and flowers-b2 have no number yet.
 - Community sizes and cover in cause-midband and xc-shrubs hold for the switch at 0 only.
 - Placement of a full circle runs in the frame after a jump of over 128 m (sage, same here).

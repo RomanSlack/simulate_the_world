@@ -89,8 +89,8 @@ pub struct Spot {
     pub tint: [f32; 3],
     pub seed: u32,
     pub u: f32,
-    /// Distances over which it hands over to the far form (m).
-    pub fade: [f32; 2],
+    /// Farther out the march of `materials` draws it (over GROWN_M), not `shrubs.surface`.
+    pub marched: bool,
 }
 
 fn step(a: f32, b: f32, x: f32) -> f32 {
@@ -146,10 +146,10 @@ fn size_of(kind: Kind, h: f32, r: f32, h_m: f32) -> (f32, f32) {
 }
 
 /// Distances (m) over which the sagebrush of the standing steppe hands over from these plants to
-/// the march of `materials`, plant by plant. Both draw the same plants, so the line may lie where it
-/// costs least: a 0.6 m bush is still 13 px at 160 m in the long lens of photo vv009, and 300 m in
-/// place of 220 m would be 86% more plants.
-pub const GROWN_M: [f32; 2] = [160.0, 220.0];
+/// the march of `materials`, plant by plant. Not nearer: the march only paints the ground, and the far
+/// grass wisps are drawn over it until 180 to 285 m (grass.slang FAR_R0, FAR_R1). With 160 to 220 m a
+/// bare rusty strip stood there (view-home, 2026-12-25).
+pub const GROWN_M: [f32; 2] = [240.0, 300.0];
 /// Rabbitbrush among them, as on the crown lattice.
 const RABBIT_SHARE: f32 = 1.0 / 16.0;
 
@@ -328,7 +328,7 @@ impl SteppePlacement {
                 let (h, r) = size_of(kind, h, h * 0.66, hh as f32);
                 (kind, h, r)
             };
-            Some(Spot { base, up: up.as_vec3(), kind, h, r, tint, seed: hs[1] ^ h2[2] ^ h3[0], u: near_u(h2), fade: [SAGE_FADE_M[1], SAGE_FADE_M[0]] })
+            Some(Spot { base, up: up.as_vec3(), kind, h, r, tint, seed: hs[1] ^ h2[2] ^ h3[0], u: near_u(h2), marched: false })
         };
         let mut out: Vec<Spot> = cells.into_par_iter().filter_map(plant).collect();
         if let Some(st) = self.standing.get() {
@@ -367,7 +367,7 @@ impl SteppePlacement {
             let kind = species(u24(h3[0]) < RABBIT_SHARE, drawn(u24(h3[2]), drift_at(base, oct)), hh as f32, 0.0);
             let t = b.tone - 0.5; // the tone of the marched plant, about its mean
             let tint = [1.0 + 0.29 * t, 1.0 + 0.23 * t, 1.0 + 0.19 * t];
-            out.push(Spot { base, up: up_of(base).as_vec3(), kind, h: b.h, r: b.r, tint, seed: h3[1], u: b.u, fade: GROWN_M });
+            out.push(Spot { base, up: up_of(base).as_vec3(), kind, h: b.h, r: b.r, tint, seed: h3[1], u: b.u, marched: true });
         }
     }
 }
@@ -670,11 +670,11 @@ impl SteppeShrubs {
                 }
                 count += 1;
             }
-            let gone = if s.fade == GROWN_M {
+            let gone = if s.marched {
                 // the march measures along the ground, and so must this
                 far_form_draws(s.u, (rel - cam_up * rel.dot(cam_up)).length() as f32)
             } else {
-                s.u >= 1.0 - step(s.fade[0], s.fade[1], dist as f32)
+                s.u >= 1.0 - step(SAGE_FADE_M[1], SAGE_FADE_M[0], dist as f32)
             };
             if gone || planes.iter().any(|p| p.truncate().dot(c) + p.w < -bound) || count >= MAX_PLANTS {
                 continue;
@@ -819,7 +819,7 @@ mod tests {
         let p = SteppePlacement::new(cover, Arc::new(CommunityField::default()), Arc::new(|_, _| 1312.0));
         assert!(p.standing.set(Standing { cover: land.clone(), tilt: Box::new(|_, _, _| 0.0) }).is_ok());
         let e = DVec3::Z.cross(up_of(c)).normalize();
-        let bushes = |l: Vec<Spot>| l.into_iter().filter(|s| s.fade == GROWN_M).collect::<Vec<_>>();
+        let bushes = |l: Vec<Spot>| l.into_iter().filter(|s| s.marched).collect::<Vec<_>>();
         let (a, b) = (bushes(p.place(c, 60.0)), bushes(p.place(c + e * 32.0, 60.0)));
         let unit = 60.0 / (stw_materials::lattice_ij(face, c + e * 60.0) - at).length();
         let marched = |r: f64| stw_materials::steppe::bushes([at.x, at.y], unit, r, |i, j| stw_materials::steppe::densities(&land, i, j, 0.0));
