@@ -370,6 +370,9 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 Fremont and narrowleaf cottonwood, box elder and peachleaf willow (`src/light.rs`), 7 shapes each. The other species keep the crowns of ADR 0094. `STW_LIGHT_TREES=0` brings the old ones back.
 
 - Points of light are split into nested clusters five times, and every cluster gets one branch from the branch of the cluster around it. One cloud of points colonised at one step length (ADR 0094) gave limb, wire, leaf cloud. More points would not have added the middle orders.
-- With the measured trunk diameter the pipe exponent solves to 2.05 to 2.07 for Fremont cottonwood and 2.40 to 2.45 for the other three.
+- With the measured trunk diameter the pipe exponent solves to 2.04 to 2.06 for Fremont cottonwood and 2.42 to 2.48 for the other three. Leaf area index equals the old crowns (4.00, 3.60, 4.20, 3.60).
 - `tests/light.rs`: every sampled leaf stalk ends on a twig, every shoot starts on wood, each branch order has more branches than the one before, and no doubling of the wood's radius is empty.
 - Review pairs on the pod: `tools/light_ab.sh OUT "side near15 backlit tele bare creek"` (a: ADR 0094, b: this).
+- Blind review against ADR 0094 crowns with the same bark and leaves: new in 6 of 6 poses (side, near15, backlit, tele with the first version; bare in December and creek with the second). Second version against the first: near15 new, backlit old (slight: straight dead twigs, denser middle).
+- Cost: mesh library 1.68 to 3.90 million triangles, 62.9 to 152.4 MB. Draw time +0.02 to +0.23 ms by pose (RTX PRO 4500, shared, fastest of 117 frames, indicative).
+- Open: bark turns from furrowed to smooth within a hand's width on big limbs, some limbs meet the trunk without a collar, neighbouring limbs can run side by side, leaves do not glow against a low sun.

@@ -4,6 +4,7 @@
 //! - [`species`]: growth form and optics per species, with sources.
 //! - [`place`]: where trees stand, from ecology's community field (ADR 0012).
 //! - [`crown`]: broadleaf crowns: limbs by space colonisation and one record per leaf.
+//! - [`light`]: crowns of cottonwood, box elder and peachleaf willow, grown from the light (ADR 0179).
 //! - [`grow`]: procedural tree archetypes (branch skeleton, bark tubes, leaf cards) and
 //!   their level-of-detail meshes.
 //! - [`pass`]: `trees_broadleaf.draw`, the live raster pass (writes `vis.depth` and

@@ -88,3 +88,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `valley-trees-b2-01-from-the-light.jpg`: cottonwood crowns grown from points of light (ADR 0179), before and after, summer from 15 m and leafless in December from 12 m. Every branch order from trunk to twig is there now. Live engine, RTX PRO 4500. The pictures are from the version before the last small change (fewer twigs on dead boughs).
