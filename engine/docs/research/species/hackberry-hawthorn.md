@@ -122,12 +122,50 @@ The two are drawn as one plant: river hawthorn (the usual one in Utah: 167 speci
 | What a visitor sees | Real | |
 |---|---|---|
 | Canyon mouths and bench outcrops without any tree | low, wide, crooked grey trees of 3 to 6 m standing in the rock | hackberry missing |
-| Broadleaf foothills all turned by the end of September | hackberry still green in mid October, yellow in early November | five weeks |
+| Broadleaf trees turn around 25 September (day 268.5, clones up to 24 days either side) | hackberry still green in mid October, yellow in early November | five weeks |
 | Creeks with birch, box elder, cottonwood, chokecherry only | thorny thickets of 2 to 5 m, white in late May, red then black fruit | hawthorn missing |
 
 ## Wiring
 
-Follows with the form file.
+1. `lib.rs`: `pub mod forms { pub mod hackberry_hawthorn; }` (merge with other species' lines).
+2. `species.rs`: two entries **before** Drummond willow, because `DRUMMOND_WILLOW` is `SPECIES.len() - 1`; array length + 2.
+   ```rust
+   use crate::forms::hackberry_hawthorn::{hackberry as hb, hawthorn as hw};
+   Species {
+       name: "netleaf hackberry", symbol: "CERE2",
+       height_m: hb::HEIGHT_M, crown_w_over_h: hb::CROWN_W_OVER_H, crown_base: hb::CROWN_BASE, crown_top_exp: 2.6,
+       fork: 0.18, stems: hb::STEMS, stem_spread: 0.0, scaffolds: (3, 5), scaffold_deg: 48.0, child_deg: 50.0,
+       children: 4, levels: 3, droop: 0.02, dbh_over_h: hb::DBH_OVER_H, crown_lai: hb::CROWN_LAI,
+       leaf: LeafShape::Leaflet, leaf_len: 0.13, leaf_refl: hb::LEAF_REFL, leaf_trans: hb::LEAF_T, leaf_under: hb::LEAF_UNDER,
+       blade_m: hb::BLADE_M, blade_w: hb::BLADE_W, blade_at: hb::BLADE_AT, bark: hb::BARK, furrow: 0.6,
+   },
+   Species {
+       name: "river hawthorn", symbol: "CRRI",
+       height_m: hw::HEIGHT_M, crown_w_over_h: hw::CROWN_W_OVER_H, crown_base: hw::CROWN_BASE, crown_top_exp: 2.4,
+       fork: 0.2, stems: hw::STEMS, stem_spread: 0.0, scaffolds: (2, 3), scaffold_deg: 34.0, child_deg: 48.0,
+       children: 4, levels: 3, droop: 0.0, dbh_over_h: hw::DBH_OVER_H, crown_lai: hw::CROWN_LAI,
+       leaf: LeafShape::Leaflet, leaf_len: 0.13, leaf_refl: hw::LEAF_REFL, leaf_trans: hw::LEAF_T, leaf_under: hw::LEAF_UNDER,
+       blade_m: hw::BLADE_M, blade_w: hw::BLADE_W, blade_at: hw::BLADE_AT, bark: hw::BARK_OLD, furrow: 0.3,
+   },
+   ```
+   Branch angles, forks, top exponents, `leaf_len` and `furrow` are estimates and need a look at a picture.
+3. Hawthorn, `community_species`, `CANYON`: `(RIVER_HAWTHORN, 50)`, taken from water birch (340 to 320), box elder (130 to 120) and chokecherry (150 to 130). The 5% is an estimate. Creek banks only, times `hw::elevation_weight`.
+4. Hackberry: no community of `communities.csv` carries it. It needs a choice by place: rock outcrops, talus and rocky draws, times `hb::elevation_weight(elevation)`. Suggested 3 plants per hectare of such ground (estimate; 0.5% cover at 15.9 m^2 each). `hb::plant(address, seed, site)` gives height and stems; cover to density with `hb::mean_crown_area_m2(site)`.
+5. `ecology/shaders/season.slang`: kind 2 (birch and cherry) would turn hackberry at day 268.5. Add a kind with `turn = doy - early * 28.0 - 305.0` and full colour `hb::AUTUMN`. Hawthorn: kind 2 with day 291; 55, 35, 10% of plants yellow, orange, red.
+6. Later: `hb::crown_radius` (lopsided crown), `hb::cork_mm` (bark), `hb::twig`; `hw::thorns`, `hw::cluster`, `hw::in_flower`, `hw::fruit_refl` need small geometry in the near pass. `hw::Plant::bare_below_m` is the dead grey skirt.
+
+## The form against the table
+
+Means of 200,000 plants per site: all sites 4.86 m and 18.3 cm (table 5 m and 18 cm). Draw 6.7 m high and 40.9 m^2 of crown, toe slope 5.0 and 23.1, rocky draw 4.8 and 21.9, lower slope 4.7 and 22.2, mid-slope 4.0 and 15.9, upper slope 3.9 and 15.5, talus 3.6 and 11.9. Hawthorn 12.45 m^2. The site weights for the mean over all sites are the stand counts of [DeBolt] table 3; two of the counts are unreadable in the scan and were set by us.
+
+## Tests
+
+Twelve tests in the file, all pass (`rustc --edition 2024 -O --test`, 20,000 addresses for most). Six wrong values were tried and each failed its test: growth intercept, stem shares, turning day, hawthorn stem thickness, one site index, elevation belt. Not run: a crate build, clippy, any render.
+
+## Found on the way
+
+`species.rs` says that `leaf_refl` is the measured value less 0.02 of gloss. Aspen (0.050, 0.074, 0.033) and bigtooth maple (0.068, 0.098, 0.035) hold the measured values without that step (`leaf_aspen`, `leaf_maple`), so with the shader's gloss they come out 0.02 too bright; oak, cottonwoods and the others follow the rule. Read, not rendered.
+
 
 ## Sources
 
