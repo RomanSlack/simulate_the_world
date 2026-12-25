@@ -91,7 +91,7 @@ const COYOTE_WILLOW: ShrubKind = ShrubKind {
     crook: 0.05,
     bark: [0.190, 0.145, 0.095],
     leaf: Leaf::Narrow,
-    leaf_m: [0.085, 0.008],
+    leaf_m: [0.085, 0.0061],
     leaf_up: 0.6,
     lai: 2.5,
     refl: [0.084, 0.109, 0.051],
@@ -109,7 +109,7 @@ const COYOTE_WILLOW: ShrubKind = ShrubKind {
 const REDOSIER_DOGWOOD: ShrubKind = ShrubKind {
     name: "redosier dogwood",
     height_m: [1.0, 1.9, 3.0],
-    width: 1.1,
+    width: 1.45,
     foot: 0.10,
     stems: 9,
     spread: 0.6,

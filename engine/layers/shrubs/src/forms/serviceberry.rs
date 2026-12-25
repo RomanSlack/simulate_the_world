@@ -4,9 +4,7 @@
 //! address (vase of stems, crown width that does not grow with height) and the calendar by
 //! elevation. What exists comes from integer hashing only (hard rule 3).
 
-#[path = "../kinds.rs"]
-mod kinds;
-use kinds::*;
+use crate::kinds::*;
 
 pub const SASKATOON: ShrubKind = ShrubKind {
     name: "Saskatoon serviceberry",
