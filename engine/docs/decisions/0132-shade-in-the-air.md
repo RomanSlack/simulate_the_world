@@ -31,4 +31,4 @@ Multiple scattering stays unshadowed, so wide shade is slightly too bright. Tree
 
 ## How we would know we were wrong
 
-Negative or black pixels next to the sun, a beam that does not end at its cloud gap, a visible edge at 48 km, or a cost above 0.5 ms on the reference machine. Cost is not yet measured.
+Negative or black pixels next to the sun, a beam that does not end at its cloud gap, a visible edge at 48 km, or a cost above 0.5 ms on the reference machine. Cost is not yet timed: a still on a shared RTX 4090 logged a median of 0.19 ms and a p99 of 2.97 ms, with other renders on the same GPU.

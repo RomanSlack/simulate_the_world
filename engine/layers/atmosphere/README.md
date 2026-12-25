@@ -255,3 +255,7 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-24, goldenhour-01, shaded air does not glow (ADR 0132 proposed)
+
+`atmosphere.shafts` marches the direct scattering whose air is shaded by cloud (ADR 0037 map) or terrain (512 by 512 shadow-line map over 102 km) and subtracts it from the haze. It replaces the four-sample screen-space estimate in `atmosphere.composite`. Into a 6 degree sun the burnt-out area shrinks, cloud bodies next to the sun stay visible and gaps throw soft beams; the blind critic picked it over `STW_SHAFTS=0`. Not covered: trees and grass do not shade the air, and water reflections still see unshaded haze. GPU cost is not yet timed.
