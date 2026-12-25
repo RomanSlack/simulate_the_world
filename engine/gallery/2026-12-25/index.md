@@ -62,3 +62,4 @@
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `conifer-a-07-scrub-vv014.jpg`: evaluation sheet, live engine crops at twice their size: photo, before, with low scrub rooted in the rock. `conifer-a-07-scrub-air.jpg`: the same change from the air, before and after.
+- `conifer-a-08-scrub-air-fade.jpg`: the same view with the version handed over: the scrub grows in from 450 to 900 m, so the near outcrops stay as they were.

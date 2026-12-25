@@ -4,14 +4,17 @@
 //
 // One bush per cell of a planet-fixed 4 m lattice, rounded, 0.3 to 2.6 m in radius, gathered by the
 // patch noise and the hollows of the ground, so they touch in clumps and leave slabs clean.
-// Valid from SCRUB_NEAR_M on: nearer, shrubs.near draws the bushes of these cells leaf by leaf.
+// Valid from SCRUB_NEAR_M on. shrubs.near plants the same cells leaf by leaf within 160 m, on its own
+// lattice; between the two the rock is bare.
 // Included by shrubs.slang after its helpers (canopy_hue, leaf_relief, lattice_at, patch_noise).
 
 static const int SCRUB_SHIFT = 10;         // log2 cell in 2^-8 m units
 static const float SCRUB_CELL = 4.0;       // m
 static const float SCRUB_FILL = 0.36;      // ground a fully stocked patch covers (mean of pi r^2 / cell, overlaps off)
 static const float SCRUB_TOP = 2.8;        // tallest bush (m)
-static const float2 SCRUB_NEAR_M = float2(110.0, 160.0);
+// Bushes grow in over this distance: nearer they read as moss pads (lost blind at 300 to 600 m, won
+// from the air and at vv014). Until they are real plants there, the rock stays bare as before.
+static const float2 SCRUB_NEAR_M = float2(450.0, 900.0);
 static const float3 SCRUB_OLIVE = float3(1.0, 0.85, 0.78); // mahogany and juniper are greyer and more olive than oak
 static const float3 SCRUB_BAND = float3(0.025, 0.050, 0.024); // shrubs' thicket tone
 
@@ -58,10 +61,11 @@ Bush scrub_along(LatticePoint3 lp, float3 p, float3 x, float3 d, float t0, float
                 float hn = dot(q - p, n) - lift;
                 float3 base = q - n * hn;
                 float pp = patch_prob(pa, base - p);
-                if (abs(hn) < 0.5 * SCRUB_CELL && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp && float(h2.x & 255u) >= 256.0 * near_u)
+                if (abs(hn) < 0.5 * SCRUB_CELL && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
                 {
                     float size = float(hs.y >> 8u) * (1.0 / 16777216.0);
-                    float r = lerp(0.5, 2.6, size * size) * lerp(0.6, 1.0, pp); // the outer bushes of a clump are the small ones
+                    float grow = saturate(1.0 + 8.0 * (float(h2.x & 255u) / 256.0 - 1.125 * near_u)); // one bush after the other
+                    float r = max(grow, 1e-3) * lerp(0.5, 2.6, size * size) * lerp(0.6, 1.0, pp); // the outer bushes of a clump are the small ones
                     float hb = min(r * lerp(0.7, 1.0, float(hs.z & 255u) / 255.0), SCRUB_TOP / 1.8); // half height, a fifth of it in the ground
                     float s = r / hb;
                     float3 rel = x - (base + n * (0.8 * hb));

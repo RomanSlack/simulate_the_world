@@ -141,6 +141,15 @@ Resolved crowns inverse-shear the camera and sun rays above the ground plane wit
 
 ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camera and sunlight rays use the same local shear evaluated at the ground sample. Shadow alignment is approximate across a crown because each ground sample has a slightly different wind. See [ADR 0075](../../docs/decisions/0075-terrain-wind.md).
 
+### 2026-12-25, scrub rooted in rock (lane conifer-a)
+
+`shaders/rock_scrub.slang`, included by `shrubs.slang`. On geology's rest class 1 ("trees on rock"), where the pixel is rock (`geology_rock.x >= 0.5`), the pass was skipped and the lidar's 0.5 to 3 m share of the cell was drawn nowhere past 160 m. Now it is one bush per cell of its own 4 m lattice, 0.3 to 2.6 m in radius, at most 2.8 m tall, gathered by the patch noise and by hollows, kept off steep slabs. The pass returns radiance and cover (0 to 1); the resolve lays it over the rock, under the conifers.
+
+- Measured over 721 cells of vv014's face: the photo's dark share follows the lidar's 0.5 to 3 m share (r 0.51) more than its tree share (0.28).
+- **Decide a bush on the smooth ground, never on the pixel.** Normal and hollow taken at the pixel differ inside one bush and cut it into shards. They now come from taps 10 m around, with the height of that ground over the pixel.
+- Bushes grow in from 450 to 900 m. Nearer they lost blind (moss pads without height), beyond that they won: vv014 twice, from the air once, narrow to fair.
+- Not yet: real low shrubs on rock inside 900 m (between 160 and 450 m it is as bare as before), rows along ledges and joints (the rock has none to ask for), fewer single bushes on smooth faces, bright brush below the firs. Cost not measured (the pod was shared).
+
 ### 2026-12-24, foothill thickets and near shrubs (swarm lane, ADR 0095 proposed)
 
 - **Lattice bug.** Crowns used the pixel's position twice (`sub + cs * 256` with `cs` already absolute), so they were half size and slid with the camera. Fixed; the view and sun rays now walk the lattice (8 and 4 stations of 27 cells).
