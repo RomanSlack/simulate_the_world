@@ -1,3 +1,5 @@
+**Not for the Natural Present (ADR 0004); kept as reference only.**
+
 # Mown bluegrass lawn and irrigated alfalfa: measured table
 
 Agent `sp-lawn-alfalfa`, 2026-12-25. Form in code: `layers/grass/src/forms/lawn_alfalfa.rs`.
@@ -91,7 +93,7 @@ So red falls by half in five weeks and green by a quarter: a cut field is tan, t
 - **Does not agree:** the form hides 0.17, 0.60 and 0.82 of the ground at leaf area index 0.3, 1.9 and 3.7; Davis measured 0.12, 0.50 and near 1. The cover curve is fitted to the form's own leaves, so it holds far to near and does not prove either.
 - The first version failed three tests (lawn leaf area 15 % too high, tufts leaving holes, cover curve too low) and was changed.
 
-## Wiring (for col-herbs, only behind a present-day mode with an accepted ADR)
+## If a present-day mode is ever accepted (withdrawn for col-herbs, wire nothing)
 
 `layers/grass/src/forms/spec.rs` is the unchanged copy from col-herbs. Nothing in the engine changes as long as no profile names these plants.
 
