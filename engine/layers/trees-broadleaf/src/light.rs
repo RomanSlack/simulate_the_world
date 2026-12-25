@@ -119,6 +119,7 @@ impl Tree {
         let u = d0.cross(rng.unit()).normalize_or(Vec3::X);
         let v = to.cross(u);
         let (f1, f2) = (rng.range(1.2, 3.2), rng.range(1.2, 3.2));
+        #[allow(clippy::approx_constant)] // the crowns that were judged grew with this value
         let (p1, p2) = (rng.range(0.0, 6.28), rng.range(0.0, 6.28));
         let mut ids = vec![from];
         for i in 1..=n {
