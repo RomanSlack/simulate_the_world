@@ -249,7 +249,8 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         if (stone) // 0 rusty joint face, 1 dark grey, 2 to 7 from grey brown to the cliff's tone
         {
             uint t = code & 7u;
-            r.refl *= t == 0u ? float3(0.84, 0.64, 0.51) : t == 1u ? float3(0.50, 0.50, 0.51) : float3(lerp(0.70, 1.08, float(t - 2u) / 5.0));
+            float3 rust = lith == 5u ? float3(0.90, 0.81, 0.74) : float3(0.84, 0.66, 0.53); // granite takes little stain
+            r.refl *= t == 0u ? rust : t == 1u ? float3(0.50, 0.50, 0.51) : float3(lerp(0.70, 1.08, float(t - 2u) / 5.0));
         }
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
