@@ -594,11 +594,14 @@ Measured on a CPU port of the density with the 2012-06-25 21 UTC `-blcu` snapsho
 
 Changes:
 
-- `cells.rs`: a planet-fixed population of lobed balls with power-law radii, stored as a distance in the free alpha channel of the puff volume and fetched at 24 km and 4.5 km periods. It takes the place of two of the four coverage fetches. The threshold is the quantile at the local cover, so cover is kept in expectation. `valley_view sizes` on the Rust code with the ridge term, 40 x 40 km centred 30 km to the southeast: 383 clouds before, 1,220 after; cloudy area in clouds over 1.6 km from 91% to 39%; cover 0.117 before, 0.113 after (snapshot 0.090, the rest is the ridge term). (The prototype gave 1,092 clouds and cover 0.090 for 0.094 around the standpoint, without ridges.)
+- `cells.rs`: a planet-fixed population of lobed balls with power-law radii, stored as a distance in the free alpha channel of the puff volume and fetched at 24 km and 4.5 km periods, in place of two of the four coverage fetches. The threshold is the quantile at the local cover (test `population_keeps_the_cover`: 0.0504, 0.1006, 0.2996, 0.5978 for 0.05, 0.1, 0.3, 0.6).
+- Small clouds away from a large one (`near`) are 90 m narrower, thinner, softer, and puffs push them less. The first version without this filled the low sun view with hard crumbs. Fading by the distance from the cloud's own edge instead also removed the crumbs but smoothed the heads of large clouds.
+- `valley_view sizes`, 40 x 40 km centred 30 km to the southeast, ridge term on: 383 clouds before, 897 after; cloudy area in clouds over 1.6 km 91% before, 54% after; cover 0.117 before, 0.112 after (snapshot 0.090, the ridge term adds the rest).
 - `dome`: height from a distance in metres, so no assumed noise gradient.
 - `march.slang`: for liquid cumulus, `0.78 HG(0.4) exp(-tau/4) + (0.011 + 0.16 z_km) / (1 + 0.03 tau)` beside single scattering. Correlation 0.70, bias 0.89 to 1.09 per view. No new fetches.
 
-Limits: count slopes per size doubling from 100 m are -1.1, -1.9, -3.2 and -2.1 in that area, but -2.7, -2.6, -2.5 around the standpoint without ridges, so the match to -1.70 below the break depends on where it is measured. `MESO` 0.45 weakens the 8 and 4 km contrast that coarser views show, so the change from the coarse field (footprints 250 to 500 m) needs a look on descent. The fit has one density profile and two sun heights behind it.
+Limits: log-log count slopes from 100 m up, per doubling, are -1.2, -1.8, -3.0, -1.6 in that area against -1.70 below the break in Neggers et al.; one area of one snapshot. `MESO` 0.45 weakens the 8 and 4 km contrast that coarser views show, so the change from the coarse field (footprints 250 to 500 m) needs a look on descent. The light fit has one density profile and two sun heights behind it, and predates the rule for lone small clouds.
+
 ### 2026-12-24, swarm night, cellular cumulus (ADR 0098, proposed)
 
 [ADR 0098](../../docs/decisions/0098-cumulus-puffs.md) holds the decision; every attempt is in `experiments.jsonl` (task `swarm-clouds`). What the next agent should know:
