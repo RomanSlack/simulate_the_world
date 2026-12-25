@@ -39,6 +39,8 @@ Six NEON REDB canopy height tiles were read (1 m, provisional, CC0), four used i
 - The curing dates are not measured.
 - Winter views use the same openings colour under the snow pass, unchanged otherwise.
 
+- vv009 is no reference for the contrast or the blue of brush: its photo has a lens or window veil (valley-haze.md on swarm/scout-haze). With that veil computed in front of our picture, std / mean on the hill boxes is 0.111 / 0.140 / 0.161, the photo has 0.103 / 0.157 / 0.157, without it 0.248 / 0.314 / 0.359 (run vf-12).
+
 ## How we would know we were wrong
 
 The same octave test on the rendered cover (`--shrubs` debug view 2, from above) against the tiles, with the terrain shift on.
