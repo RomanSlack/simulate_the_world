@@ -26,6 +26,8 @@ struct WetFrame
     float4 wind;    // plane m/s, plant origin from the camera's tile
     float4 sun_q;   // horizontal unit direction to the sun (plane), cot of its elevation, 0
     float4 lake;    // Great Salt Lake level at the camera, its slope in the plane, 1 if known
+    float4x4 tree_sun;  // camera-relative ECEF to the trees' sun depth maps (ADR 0135), or zero
+    float4x4 tree_near;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<WetFrame> wf;
@@ -41,6 +43,13 @@ struct Plant { float4 pos; uint4 id; };
 [[vk::binding(9, 0)]] Texture2D<float4> g_normal; // xyz normal, w: code + part
 [[vk::binding(10, 0)]] Texture2D<float> g_depth;
 [[vk::binding(11, 0)]] Texture2D<float> sun_vis;
+[[vk::binding(12, 0)]] Texture2D<float> tree_depth;
+[[vk::binding(13, 0)]] Texture2D<float> tree_near;
+// Only declared: the far rings are not read here.
+[[vk::binding(14, 0)]] Texture2DArray<float4> tree_far;
+#define substrate_sampler field_lin
+#include "far_shadow_read.slang"
+#include "plant_sun.slang"
 
 static const float C_GROUND = 1.0; // part: wetness
 static const float C_WATER = 2.0;
@@ -990,6 +999,10 @@ Pixel load_pixel(float2 at)
     o.gn.xyz = normalize(o.gn.xyz + float3(0.0, 0.0, 1e-6));
     if (o.own && drop > 0.0 && wf.sun.w > 0.5)
         o.vis = lerp(o.vis, cut_vis(px.xy, o.rel, o.q, o.size), saturate(drop));
+    // Trees and shrubs on the bank shade it, the reeds and the still water.
+    float high_cover;
+    if (o.own || (mapped && o.same))
+        o.vis *= plant_sun(o.rel, wf.tree_sun, wf.tree_near, o.gn.w >= C_PLANT, high_cover);
     return o;
 }
 

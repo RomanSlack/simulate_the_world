@@ -13,6 +13,7 @@ fn main() {
     let layers = root.parent().unwrap();
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../atmosphere/shaders/atmosphere_frame.slang");
+    println!("cargo:rerun-if-changed=../trees-broadleaf/shaders/plant_sun.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
     let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {
@@ -33,6 +34,8 @@ fn main() {
             .arg(layers.join("water-lakes/shaders"))
             .arg("-I")
             .arg(layers.join("ocean/shaders"))
+            .arg("-I")
+            .arg(layers.join("trees-broadleaf/shaders"))
             .arg("-o")
             .arg(out.join(format!("{name}.spv")))
             .output()
