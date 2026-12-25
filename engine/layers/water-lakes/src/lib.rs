@@ -173,6 +173,31 @@ pub fn default_dir() -> PathBuf {
     data.join("derived/water-lakes/v3")
 }
 
+/// Which of the `built` raster months to draw in `month`: the one whose lake stood nearest this
+/// month's level (`anomaly`, m per month). The shore near the camera follows the level, the shore
+/// far away the raster. By calendar, August took June's raster, 0.31 m too high: 128 km^2 of
+/// water that vanished on approach.
+pub fn raster_month(month: u32, built: &[u32], anomaly: &[f64; 12]) -> Option<u32> {
+    let level = |m: u32| anomaly[(m.clamp(1, 12) - 1) as usize];
+    let off = |m: u32| (level(m) - level(month)).abs();
+    built.iter().copied().min_by(|&a, &b| off(a).total_cmp(&off(b)))
+}
+
+/// Level by month of the lake that moves most (the Great Salt Lake), from a region's body table.
+pub fn level_by_month(dir: &Path) -> Result<[f64; 12], String> {
+    let text = std::fs::read_to_string(dir.join("region.json")).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut best = [0.0; 12];
+    let range = |a: &[f64; 12]| a.iter().fold(f64::MIN, |m, &x| m.max(x)) - a.iter().fold(f64::MAX, |m, &x| m.min(x));
+    for b in j["bodies"].as_array().ok_or("region.json: no bodies")? {
+        let row: [f64; 12] = std::array::from_fn(|i| b["monthly_anomaly_m"][i].as_f64().unwrap_or(0.0));
+        if range(&row) > range(&best) {
+            best = row;
+        }
+    }
+    Ok(best)
+}
+
 fn read_bytes(dir: &Path, name: &str, len: usize) -> Result<Vec<u8>, String> {
     let v = std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))?;
     if v.len() != len {
