@@ -13,7 +13,7 @@ use stw_terrain::{Terrain, gpu::NORMAL};
 use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
-use crate::mesh::{LODS, VARIANTS, Vertex, build, projected};
+use crate::mesh::{LODS, VARIANTS, Vertex, meshes, projected};
 use crate::place::{EDGE, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
 use crate::species::{SLOTS, SPECIES};
 
@@ -149,23 +149,24 @@ impl Flowers {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Arc<CommunityField>, trees: bool) -> Self {
         let d = &gpu.device;
         let module = gpu.shader_module("stw-flowers", SPIRV);
+        let mut made = meshes().iter();
         let (mut vtx, mut idx, mut ranges, mut table) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), Vec::new());
         for (k, s) in SPECIES.iter().enumerate() {
             let (mut flower, mut green) = ([0f32; 4], [0f32; 4]);
-            for v in 0..VARIANTS {
+            for _ in 0..VARIANTS {
                 for lod in 0..LODS {
-                    let m = build(k, v, lod);
+                    let m = made.next().expect("one mesh per species, variant and level");
                     ranges.push([m.idx.len() as u32, idx.len() as u32, vtx.len() as u32]);
                     if lod == LODS - 1 {
                         for (e, el) in [10f32, 35., 80.].iter().enumerate() {
                             // mean plant scale squared: 0.99 (scale 0.50 to 1.42)
-                            let [f, g] = projected(&m, el.to_radians());
+                            let [f, g] = projected(m, el.to_radians());
                             flower[e] += f / VARIANTS as f32;
                             green[e] += g / VARIANTS as f32;
                         }
                     }
-                    vtx.extend(m.vtx);
-                    idx.extend(m.idx);
+                    vtx.extend_from_slice(&m.vtx);
+                    idx.extend_from_slice(&m.idx);
                 }
             }
             flower[3] = s.stem_m;

@@ -318,6 +318,14 @@ pub fn build(species: usize, variant: usize, lod: usize) -> Mesh {
     build_with(species, variant, lod, gain)
 }
 
+/// Every mesh, by species, variant and level. Made once per process: pure functions, seconds on
+/// one thread because [`build`] fits the coarse levels to the finest one.
+pub fn meshes() -> &'static [Mesh] {
+    use rayon::prelude::*;
+    static ALL: std::sync::OnceLock<Vec<Mesh>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| (0..SPECIES.len() * VARIANTS * LODS).into_par_iter().map(|n| build(n / (VARIANTS * LODS), n / LODS % VARIANTS, n % LODS)).collect())
+}
+
 fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2]) -> Mesh {
     let s = &SPECIES[species];
     let mut b = B { m: Mesh::default(), r: Rng([species as u32, variant as u32, 0x666c_6f77], Cell::new(0)), lod, gain };
