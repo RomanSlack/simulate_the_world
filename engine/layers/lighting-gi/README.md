@@ -288,7 +288,7 @@ Code: `src/sun.rs` (key body, cascade planner, passes), `shaders/sun_cascade.sla
 
 Three parts tie plants, stones and ground together at the scale of a tuft:
 
-1. **`lighting.local`** (`src/local.rs`, `shaders/local_light.slang`), after the surface resolve. Per pixel 2 slices x 2 sides x 6 depth samples mark a 32-bit visibility mask (thin blades let light pass behind them), and the lit colour of each newly covered sector is one bounce. A 4 x 4 depth-aware mean follows, then the factor multiplies the ambient share of `color.hdr`. Reach 0.12 of the distance, 0.25 to 6 m, at most 160 px.
+1. **`lighting.local`** (`src/local.rs`, `shaders/local_light.slang`), after the surface resolve. Per pixel 2 slices x 2 sides x 6 depth samples mark a 32-bit visibility mask (thin blades let light pass behind them), and the lit colour of each newly covered sector is one bounce. A 4 x 4 depth-aware mean follows, then the factor multiplies the ambient share of `color.hdr`. Reach 0.12 of the distance, 0.25 to 6 m, at most 160 px. Any pixel a blade touches counts as a plant, because the blade writes the depth there. Until 2026-12-25 only pixels more than half covered did, and every blade edge stood in the depth as a wall 25 cm thick (0.44 of the sky at the soil instead of 0.73).
 2. **Contact rays** in `lighting.sun`: up to 240 px or 3 m, one step per 5 px, at most 48 steps. One ray per pixel over the sun's disc, so the penumbra widens with distance. A receiver lit from behind (a leaf with the sun on its far side) ignores hits near its own plane. In `lighting.local` a plant pixel ignores samples near its own leaf's plane too (a leaf is lit from both sides).
 3. **`foliage_light.slang`** (include only): `foliage_sun(h, mu)`, `foliage_sky(h)` and `foliage_gain(omega, soil, h)`, the mean light at height h of a stand and the light scattered more than once. Fitted to `examples/canopy-ref.rs`.
 
@@ -303,7 +303,16 @@ Three parts tie plants, stones and ground together at the scale of a tuft:
 
 The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 before leaves ignored their own plane).
 
-**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. Part 1 is off by default until thin blades stop casting as walls (owner foreground 1.6 times too dark); `STW_LOCAL_LIGHT=1` turns it on.
+**Who shades what in a stand** (`resolved_share_by_distance` and `tuft_foot_sky` in the same file, traced stands of 8 to 28 tufts per m2, 1080p at 60 degrees):
+
+| Part of the shade | Drawn by | Why |
+|---|---|---|
+| Sun on blades and soil, near | contact rays, share `contact_share` = 1 up to 4.3 mm per pixel, 0.5 at 7.5, 0.3 at 13, 0.15 at 27 | the rest stays with the mean, `foliage_sun` and `tuft_foot` |
+| Sky on blades | `foliage_sky(h)` at every distance | the pass sees only the front blades and finds about a tenth of what the stand hides |
+| Sky on the soil among tufts | `tuft_foot`: product over tufts of 1 - 0.20 exp(-l^2 / 1.2 r^2) | fitted, rms 0.08; mean sky 0.80, 0.65, 0.48 against 0.82, 0.69, 0.43 traced. Before: 0.89, 0.79, 0.67 |
+| Sky at a trunk's foot | `root_sky` alone, the pass fades out there | both together were 10 to 17 % too dark |
+
+**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. `STW_LOCAL_LIGHT=0` turns part 1 off for A/B.
 
 **Cost.** Indicative only: p50 over 150 frames at 1920x1080 on an RTX 4090 shared with other jobs, not the reference machine and not an exclusive run.
 
@@ -315,7 +324,7 @@ The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 b
 | air | 0.629 | 0.630 | 0.365 |
 | ground (pitch -35, close) | none | 0.566 | 0.906 |
 
-**Known gaps.** The deepest tuft shade is about a fifth too heavy and low sun straw a little too orange (blind critic, 2026-12-24). Conifers, shrubs and snow use the terrain normal's light split in `ambient_share`. The older per-layer shade (duff, `root_sky`, the near sky march) was not A/B tested against this pass. Shimmer in motion was not checked.
+**Known gaps.** Conifers, shrubs and snow use the terrain normal's light split in `ambient_share`. Soil under blades that contact rays do not resolve keeps the mean.
 
 ## Spike S11 (the riskiest choice)
 

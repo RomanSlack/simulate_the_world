@@ -11,8 +11,8 @@ Each plant layer darkened its own leaves with its own guess, and nothing drawn b
 ## Decision
 
 1. **`lighting.local`** runs on `color.hdr` after the surface resolve and before water and air. It gathers sky visibility and one bounce from the depth buffer with a visibility bitmask (Therrien et al. 2023), so thin blades let light pass behind them, and multiplies only the ambient part of each pixel. The bounce is this frame's own shaded colour, so it already knows the sun, cloud shadow and material.
-2. **`color.hdr`.a between the resolve and `lighting.local`** is the ambient share of the pixel's luminance times how much of the near field is still missing from the layer's own shading, + 2 on plants. `lighting.local` sets it back to 1.
-3. **`foliage_light.slang`** holds the mean sun, mean sky and all-orders gain at a height in a stand, fitted to the path tracer. Plant shaders use it where single blades are not resolved and hand over to the contact rays and `lighting.local` where they are.
+2. **`color.hdr`.a between the resolve and `lighting.local`** is the ambient share of the pixel's luminance times how much of the near field is still missing from the layer's own shading, + 2 where a plant wrote the depth, however little of the pixel it covers. `lighting.local` sets it back to 1.
+3. **`foliage_light.slang`** holds the mean sun, mean sky and all-orders gain at a height in a stand, fitted to the path tracer. Plant shaders use it where single blades are not resolved and hand the sun's part over to the contact rays where those resolve blades (`contact_share`). The sky's part stays with the fit at every distance: `lighting.local` sees only the front blades.
 4. **Contact rays** in `lighting.sun` reach 240 px (3 m) instead of 40 px (2 m), one step per 5 px.
 
 ## Consequences
