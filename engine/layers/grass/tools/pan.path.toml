@@ -1,0 +1,15 @@
+format = "stw.path/1"
+name = "pan"
+planet = "wgs84"
+description = "Owner view: half a second still, then half a turn in half a second (nothing may come late)"
+
+[[segment]]
+kind = "fly"
+name = "pan"
+key = [
+  { t = 0.00, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 0.50, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 0.75, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 246.000, pitch_deg = 0.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 1.00, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 336.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 1.50, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 336.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+]
