@@ -5,8 +5,8 @@
 //! (level `finest` and coarser). Each probe marches [`RAYS`] fixed directions over the height
 //! grids once ([`Clip::trace`]) and keeps only which cell each ray met, so a new sun, season or
 //! snow cover needs [`Clip::solve`] alone. The result per probe is irradiance as a function of
-//! the receiver's normal, `E(n) = c0 + c1 . n` (first-order spherical harmonics, exact for a
-//! half sphere of uniform ground), per unit of beam (sun part) and of open-sky irradiance (sky
+//! the receiver's normal, `E(n) = c0 + c1 . n` (first-order spherical harmonics, corrected to be
+//! exact on the ground's own normal), per unit of beam (sun part) and of open-sky irradiance (sky
 //! part): the shader scales both by the frame's own sun, cloud and sky.
 //!
 //! Everything is a function of the cell addresses, the data and the sun direction (rule 3).
@@ -259,7 +259,9 @@ impl Clip {
         let mut out = vec![Probe::default(); count];
         rows(&mut out, N, threads, |r, line| {
             for (i, v) in line.iter_mut().enumerate() {
+                let n = self.nrm[r * N + i];
                 let mut acc = [[0f32; 4]; 6];
+                let mut exact = [0f32; 6];
                 for (h, d) in self.rays(r * N + i).filter(|(h, _)| *h != MISS) {
                     for (q, a) in acc.iter_mut().enumerate() {
                         let x = b[h as usize][q / 3][q % 3];
@@ -267,11 +269,17 @@ impl Clip {
                         a[1] += x * d.x;
                         a[2] += x * d.y;
                         a[3] += x * d.z;
+                        exact[q] += x * d.dot(n).max(0.0) * 4.0 / RAYS as f32;
                     }
                 }
-                *v = acc.map(|a| {
-                    let d = axes * Vec3::new(a[1], a[2], a[3]) * (2.0 / RAYS as f32);
-                    [a[0] / RAYS as f32, d.x, d.y, d.z]
+                // First order alone gives a valley floor a third too much. Most receivers face
+                // about as the ground does: make that normal exact, its opposite unchanged.
+                *v = std::array::from_fn(|q| {
+                    let a = acc[q];
+                    let (c0, c1) = (a[0] / RAYS as f32, Vec3::new(a[1], a[2], a[3]) * (2.0 / RAYS as f32));
+                    let fix = 0.5 * (exact[q] - c0 - c1.dot(n));
+                    let d = axes * (c1 + n * fix);
+                    [c0 + fix, d.x, d.y, d.z]
                 });
             }
         });
