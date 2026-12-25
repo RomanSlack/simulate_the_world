@@ -42,6 +42,11 @@ pub(crate) fn slope_filter(level: u8) -> f32 {
     }
 }
 
+/// The level to ask for the ground something stands on: cells of 15 cm, finer than every page
+/// level, so it reads the page terrain draws near the camera whatever a page set adds. What is
+/// still finer is noise of a centimetre or two (tests/ground_contract.rs).
+pub const STAND_LEVEL: u8 = 26;
+
 /// procgen layer id of `terrain`, from procgen-core's layer id table (ADR 0015): 9.
 pub const LAYER_ID: u16 = stw_procgen_core::layer_id("terrain").unwrap();
 pub const GENERATOR_VERSION: u32 = 1;
