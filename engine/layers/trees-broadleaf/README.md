@@ -363,3 +363,4 @@ Off by default, `STW_GROVE=1` turns it on. Past 140 to 210 m an aspen is no long
 - One tree per cell leaves the floor in the sun and the grove looks like an orchard. Shading the floor by the mapped aspens around it (`aspen_floor`) closed it.
 - Clones must differ in lightness and hue (0.68 to 1.24, blue-green to yellow-green). With 0.88 to 1.12 they read as one sticker.
 - Next: handover at 400 to 550 m, so the airy near crowns stay on near hills.
+- Only on pod 4 (nothing there is the sole copy of source): raw frames `/root/aspen-b2-raw`, stills `/root/aspen-b2-jpg`, programs `/root/aspen-b2-bin` (`stw-base` is the old form, `stw-g2` has the switch). To make them again: `cargo build --release -p stw-app`, then `tools/grove_set.sh NAME "above front edge air vv014" "none 0 1"`; September with `UTC=2012-09-27T20:00`. `tools/grove_pair.py` makes the pairs.
