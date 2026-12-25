@@ -89,7 +89,7 @@ pub fn bed(z: i64, seed: u32) -> Bed {
     let (mut lo, mut size) = (k * PACK, PACK);
     let root = pcg3d([k as u32, (k >> 32) as u32, seed ^ 0x7131]);
     // one package in three is thin-bedded, the others are massive
-    let keep = if root[0] % 3 == 0 { 110 } else { 180 };
+    let keep = if root[0].is_multiple_of(3) { 110 } else { 180 };
     let mut id = root[1];
     for _ in 0..SPLITS {
         let h = pcg3d([id, seed, 0x51ab]);

@@ -219,7 +219,7 @@ impl Fan {
         t.crest = 0.62 * (t.channel + t.levee);
         t.lobe = t.channel + t.levee;
         t.lane = lane as f32 + if fresh { 0.35 + 0.3 * unit(g) } else { unit(g) };
-        t.wander = [0.12 * (g & 255) as f32 / 255.0, 0.012 + 0.022 * unit(mix32(g)), 6.283_185 * unit(mix32(g ^ 0xA5A5))];
+        t.wander = [0.12 * (g & 255) as f32 / 255.0, 0.012 + 0.022 * unit(mix32(g)), std::f32::consts::TAU * unit(mix32(g ^ 0xA5A5))];
         Some(t)
     }
 

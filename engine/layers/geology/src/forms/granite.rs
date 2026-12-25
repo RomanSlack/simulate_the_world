@@ -173,7 +173,7 @@ struct Cut {
 fn cut(u: i64, set: usize, key: u32, shift: i64) -> Cut {
     let span = MASTER[set];
     let word = |i: i64| pcg3d([i as u32, key, 0x6a01])[0];
-    let at = |i: i64| i * span + shift + ((word(i) >> 16) as i64 * span * 6 / 10 >> 16) - span * 3 / 10;
+    let at = |i: i64| i * span + shift + (((word(i) >> 16) as i64 * span * 6 / 10) >> 16) - span * 3 / 10;
     let mut i = (u - shift).div_euclid(span);
     if u < at(i) {
         i -= 1;

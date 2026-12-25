@@ -166,7 +166,7 @@ pub fn bed_at(ribs: &[Rib; RIBS], z: i32, seed: u32) -> Option<Bed> {
         if size < least || (size <= most && h[0] & 255 < 150) {
             break;
         }
-        let cut = lo + (size as i64 * (77 + (h[1] % 103) as i64) >> 8) as i32;
+        let cut = lo + ((size as i64 * (77 + (h[1] % 103) as i64)) >> 8) as i32;
         if z < cut {
             hi = cut;
             id = h[2];
@@ -182,7 +182,7 @@ pub fn bed_at(ribs: &[Rib; RIBS], z: i32, seed: u32) -> Option<Bed> {
         let rock = if h[0] & 255 < maroon { Rock::MaroonQuartzite } else { Rock::PinkQuartzite };
         (rock, h[1] & 255 < 20, if hi - lo >= 150 && h[1] >> 8 & 255 < 128 { 12 + h[2] % 14 } else { 0 })
     } else {
-        (if h[0] % 3 == 0 { Rock::GreenArgillite } else { Rock::RedArgillite }, false, 0)
+        (if h[0].is_multiple_of(3) { Rock::GreenArgillite } else { Rock::RedArgillite }, false, 0)
     };
     Some(Bed { base: lo, top: hi, rock, pebbly, foreset, id })
 }
