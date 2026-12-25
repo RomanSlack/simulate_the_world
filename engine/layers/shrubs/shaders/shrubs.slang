@@ -415,7 +415,7 @@ float3 veg_rgb(float3 b)
 // (0.93, 0.43) and whole oak crowns from the air (0.043, 0.041, 0.018; optics lane).
 float3 canopy_hue(float3 b)
 {
-    return veg_rgb(b) * float3(1.08, 0.96, 0.76);
+    return veg_rgb(b) * float3(0.95, 0.96, 0.72);
 }
 
 // Mounds of a thicket (clones 8 to 32 m wide, domed) where single crowns are under a pixel:
