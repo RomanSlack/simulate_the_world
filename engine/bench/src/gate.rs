@@ -451,8 +451,8 @@ mod tests {
         // 100 frames of 5 ms and 100 of 9: the pooled p99 is 9, the mean of the parts' would be 7.
         let runs = |b: f64, cpu: f64, ok: bool| [Ok((card(ok), vec![(5.0, 1.0); 100])), Ok((card(ok), vec![(b, cpu); 100]))];
         let l = table_line(&row(), &runs(9.0, 1.0, true));
-        assert!(l.contains("        assert_eq!(l.matches('|').count(), TABLE_HEAD.lines().next().unwrap().matches('|').count());
-| 200 | 5.00 / 9.00 | 1.00 / 1.00 | 9.00 | 7000 | 10 | pass |"), "{l}");
+        assert!(l.contains("| 200 | 5.00 / 9.00 | 1.00 / 1.00 | 9.00 | 7000 | 10 | pass |"), "{l}");
+        assert_eq!(l.matches('|').count(), TABLE_HEAD.lines().next().unwrap().matches('|').count());
         assert!(table_line(&row(), &runs(11.0, 1.0, true)).contains("**OVER** (GPU)"));
         assert!(table_line(&row(), &runs(9.0, 12.0, true)).contains("**OVER** (CPU)"));
         assert!(table_line(&row(), &runs(9.0, 12.0, false)).contains("CPU not judged"));
