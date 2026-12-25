@@ -165,6 +165,8 @@ Guarantees: `evaluate_path` is bit-identical for the same file and frame on any 
 
 A jump is a camera that moves without flying: F1 to F8, the cloud key, landing, `--poses`, a list of stills. Who takes notice, read in the merged code of 2026-12-25:
 
+(The two tests named here had not run when this was written.)
+
 | Follower of the camera | Notices a jump by |
 |---|---|
 | `Controller` (drawn pose, speed) | `steps = None` in every jump; test `a_jump_leaves_nothing_of_the_old_place` |

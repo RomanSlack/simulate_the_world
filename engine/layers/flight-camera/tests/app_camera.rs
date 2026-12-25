@@ -331,14 +331,15 @@ fn speed_and_turn_stay_within_their_limits() {
         assert!((speed / end - 1.0).abs() < 0.01, "ends at {speed} m/s, not {end}");
     }
     // Flying by the wheel: 1 to 3,000 m/s, times 5 with Shift; creative 0.5 to 100,000, times 2.
-    for (way, notches, fast, want) in [
+    let wheel: [(Way, i32, bool, f64); 6] = [
         (Way::Fly, 99, false, 3_000.0),
         (Way::Fly, 99, true, 15_000.0),
         (Way::Fly, -99, false, 1.0),
         (Way::Creative, 99, false, 100_000.0),
         (Way::Creative, 99, true, 200_000.0),
         (Way::Creative, -99, false, 0.5),
-    ] {
+    ];
+    for (way, notches, fast, want) in wheel {
         let mut c = flight(way, at(40.6, -111.7, 400_000.0), 0.0, 10.0, &ground);
         c.scroll = notches;
         if way == Way::Fly { c.held.run = fast } else { c.held.slow = fast }
