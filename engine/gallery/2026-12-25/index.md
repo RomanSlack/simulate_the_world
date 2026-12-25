@@ -83,3 +83,7 @@
 - `grass-13-thin-blades.jpg`: live engine, vv001 photo pose with clouds and `--grass`, crop enlarged 1.8 times. Before and after `app.thin_blades` puts the finished background behind blades that cover part of a pixel.
 - `grass-14-far-tufts.jpg`: live engine, owner telephoto (valley-trees). Far tufts of the tall species only, against far tufts with the species shares of the blades in front of them.
 - `grass-15-shift-ground-snow.jpg`: live engine, owner-ground and snow, swarm head 6d547165 against swarm/grass before the far tuft step: seed heads, and snow seen behind thin blades.
+- `view-ridge-01-no-squares.jpg`: rock no longer ends on the borders of 38 m cells (noisy vote of four cells, soil and brush in the pockets). Live engine, RTX 4090.
+- `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
+- `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
+- `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
