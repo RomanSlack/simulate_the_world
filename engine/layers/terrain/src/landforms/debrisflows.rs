@@ -170,12 +170,14 @@ pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
     Relief { dh: zero_mean(s, |p| raw(p, seed)), loose: 1.0 + b, d50: 0.12 + 0.48 * b }
 }
 
-/// How much tracks belong here: below steep ground, on planar or bulging slopes of 8 to 22 degrees.
-/// Gentler ground is `fans`, steeper `taluscones`, a trunk channel on gentle ground `washes`.
+/// How much tracks belong here: below steep ground, on planar or bulging slopes of about 10 to 22 degrees.
+/// Gentler ground is `fans` (which fades out by the same two slopes), steeper `taluscones`, a trunk
+/// channel on gentle ground `washes`.
 pub fn weight(s: &Site) -> f32 {
     let g = s.slope();
     let ground = match s.ground { Ground::Playa | Ground::Sand | Ground::LakeBeds => 0.0, _ => 1.0 };
-    let slope = smooth(0.12, 0.22, g) * (1.0 - smooth(0.36, 0.52, g));
+    let (a, b) = match s.ground { Ground::Alluvium | Ground::Colluvium => (0.18, 0.30), _ => (0.12, 0.22) };
+    let slope = smooth(a, b, g) * (1.0 - smooth(0.34, 0.46, g));
     let trunk = smooth(5e4, 2e5, s.area) * (1.0 - smooth(0.14, 0.30, g));
     ground * slope * (1.0 - trunk) * smooth(50.0, 300.0, s.cliff_above)
         * (1.0 - smooth(0.002, 0.010, s.curv[1])) * (1.0 - s.rock.clamp(0.0, 1.0))

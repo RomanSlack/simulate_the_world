@@ -36,8 +36,13 @@ Stamps along the local fall, 3 x 3 cells: 4 tracks per level-16 cell (half dista
 90 to 205 m or half that long; under them 6 broad old tongues per level-16 cell (9 to 22 m half width); gradient noise at levels 19 to 22,
 which also pushes the edges about so nothing looks drawn with a ruler. Where the fall turns, a stamp is lowered by how much it is squeezed
 and is gone before it folds. `track(u, bed, levees)` is the shared cross-section; `BALANCED` levees keep the mean.
-Cost: 1.9 us a call on a busy EPYC pod core; 35 hashes, plus 1 per stamp that is near.
+Cost: 1.9 us a call on a busy pod core; 52 hashes, plus 1 per stamp that is near.
 E: `d50` 0.12 m on old ground to 0.6 m on fresh levees and snouts, `loose` 1 to 2 m, lengths, share of fresh tracks.
+
+`weight` checked on the test squares of the census (234,714 places, taken as colluvium with no bare rock): pairs / control in 100 places
+1.28 / 1.33 where the weight is 0, 1.6 to 1.9 / 1.0 to 1.1 between, 2.74 / 1.15 where it is over 0.8.
+Neighbours by slope below 200 m and more of steep ground (mine, taluscones, fans on alluvium): 0.2 to 0.3: .53 .16 .41; 0.3 to 0.4: .84 .76 0;
+0.4 to 0.5: .10 .87 0. The overlap with taluscones at 0.3 to 0.4 is open: two unrelated reliefs at half weight each are about 0.7 as rough.
 
 ## Held-out windows (five in test squares, margins set before the first run; list in the test)
 | mean of five | lidar | generator |
