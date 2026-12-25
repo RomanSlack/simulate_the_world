@@ -1168,6 +1168,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float exposed = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
         if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        if (rp.runoff.w <= 0.0) exposed *= 1.0 - rp.shower.x; // rain has already darkened wet ground
         outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * exposed);
     }
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
