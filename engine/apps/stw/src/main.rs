@@ -258,7 +258,9 @@ impl TimeLapse {
 
 /// The value after flag `name`, if the flag is there.
 fn flag_value(a: &[String], name: &str) -> Option<String> {
-    a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned()
+    let i = a.iter().position(|x| x == name)?;
+    let value = a.get(i + 1).filter(|x| !x.starts_with("--")).unwrap_or_else(|| panic!("{name} needs a value"));
+    Some(value.clone())
 }
 
 fn parse_args() -> Args {
@@ -466,8 +468,9 @@ fn stops_path(stops: &str, surface: &TerrainSurface) -> PathFile {
 fn parse_pose(p: &str) -> (&str, (f64, f64, f64, f64), f64, f64) {
     let v: Vec<&str> = p.split(':').collect();
     let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
-    let (at, eye, fov) = (n(v[1]), n(v[2])[0], n(v[3])[0]);
-    (v[0], (at[0], at[1], at[2], at[3]), eye, fov)
+    let &[name, at, eye, fov] = v.as_slice() else { panic!("--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;..., not {p}") };
+    let (&[lat, lon, heading, pitch], &[eye], &[fov]) = (&n(at)[..], &n(eye)[..], &n(fov)[..]) else { panic!("--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;..., not {p}") };
+    (name, (lat, lon, heading, pitch), eye, fov)
 }
 
 /// Live start at a standpoint: from the still path into the interactive camera, on foot
@@ -856,7 +859,7 @@ impl Run {
         let season = season_key(&args, world);
         let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
-        let stops = std::env::args().skip_while(|a| a != "--stops").nth(1);
+        let stops = flag_value(&std::env::args().collect::<Vec<_>>(), "--stops");
         let path = match args.stand {
             Some(_) if stops.is_some() => stops_path(&stops.unwrap(), &surface),
             Some(mut st) => {
@@ -2064,7 +2067,7 @@ fn headless(args: Args) -> Result<(), String> {
         run.ctl.looping = true;
         // `--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;...` (with --stand, which sets the profile):
         // the same shots at each pose, NAME-shot-FFFFF.ppm, for one start-up and one GPU slot.
-        let poses = std::env::args().skip_while(|a| a != "--poses").nth(1).unwrap_or_default();
+        let poses = flag_value(&std::env::args().collect::<Vec<_>>(), "--poses").unwrap_or_default();
         let poses: Vec<&str> = poses.split(';').filter(|p| !p.is_empty()).collect();
         let stills: Vec<(Option<&str>, u64)> = if poses.is_empty() {
             run.args.shots.iter().map(|&f| (None, f)).collect()
