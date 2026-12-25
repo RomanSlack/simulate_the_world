@@ -287,6 +287,8 @@ struct State {
     pending: Option<mpsc::Receiver<PlacementResult>>,
     /// Extra placement (ADR 0026), its radius, and the first extra archetype in `lib`.
     extra_place: Option<(ExtraPlaceFn, f64)>,
+    /// Lake levels for the willow belts ([`crate::shore`]).
+    lakes: Option<crate::shore::LakeLevelFn>,
     extra_applied: Option<ExtAppliedFn>,
     fade_m: [f64; 2],
     ext_base: u32,
@@ -632,7 +634,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -668,6 +670,11 @@ impl TreesBroadleaf {
 
     pub fn sun_projection(&self, camera: DVec3, sun: DVec3) -> DMat4 {
         self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, sun))
+    }
+
+    /// Willow belts along these lakes, from the next placement on.
+    pub fn set_lakes(&self, level: crate::shore::LakeLevelFn) {
+        self.shared.state.borrow_mut().lakes = Some(level);
     }
 
     pub fn stats(&self) -> TreeStats {
@@ -719,12 +726,20 @@ impl TreesBroadleaf {
             // the independent ecology sample over the same flight.
             let measured = !st.canopy.is_empty();
             let extra = st.extra_place.clone();
+            let lakes = st.lakes.clone();
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
                 let trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
+                let mut trees = trees;
+                if let Some(level) = lakes {
+                    let t1 = std::time::Instant::now();
+                    let w = crate::shore::willows(lat, lon, radius, &g, &level);
+                    eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
+                    trees.extend(w);
+                }
                 (lat.to_radians(), lon.to_radians(), trees, ext)
             };
             if first {

@@ -936,6 +936,9 @@ impl Engine {
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
+            if let Some((m, r)) = d.lakes.and_then(|m| Some((m, open_region(m)?))) {
+                tb.set_lakes(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, m))));
+            }
             Some(tb)
         } else {
             None
