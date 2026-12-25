@@ -646,10 +646,20 @@ float4 resolve_surface(VsOut i)
             }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
-            // Where the stand hands over to real trees, the canopy end member is no ground:
-            // the pockets between the rocks hold duff and dry grass.
-            // Weighted by the bilinear rock share: the rest class is per 38 m cell and showed as squares.
-            mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
+            // The rest of a rock cell is ground, not the canopy end member, both where the stand hands
+            // over to real trees and in the pockets of tree-on-rock cells: the slope's own cover (ADR
+            // 0104, with its texture) runs on between the rocks. The texel's brightness and tan are
+            // partly the rock's own: plants between the ledges come darker and greener with the
+            // bilinear rock share, and only the foot of real cliffs is bare scree. The rest class is
+            // per 38 m cell and showed as squares.
+            {
+                float y = dot(rho, float3(.2126, .7152, .0722));
+                float near_rock = smoothstep(.05, .50, rk.y);
+                float3 olive = float3(.80, 1.06, .37) * y;
+                float3 rest = lerp(rho, olive, .60 * near_rock) * lerp(1.0, .58, near_rock * smoothstep(.04, .12, y));
+                float3 scree = float3(1.17, .97, .61) * clamp(y, .05, .17);
+                mix.a_rest = lerp(rest, scree, .75 * smoothstep(.45, .95, rk.y));
+            }
             // Below the scrub line (ADR 0120) it is brush, not duff: the texel's paleness and tan are the
             // rock's, so greener with the rock share, and as dark as brush where a bush is a few pixels.
             float low = scrub_line(p);
@@ -765,7 +775,7 @@ float4 resolve_surface(VsOut i)
             [loop] for (int j = 1; j < 12; ++j)
             {
                 float a = float(j) * 2.399963;
-                int2 q = clamp(px + int2(round(float2(cos(a), sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
+                int2 q = clamp(px + int2(round(float2(cos(a), .25 * sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
                 if (!found && grass_surface.Load(int3(q, 0)).r <= 0.0)
                 {
                     sn = snow_surface.Load(int3(q, 0));
@@ -922,7 +932,8 @@ float4 resolve_surface(VsOut i)
         float skyCos = dot(ns, up);
         if (snow_c.g > 0. && skyCos > .85 && dot(n, up) < .65)
             skyCos = dot(n, up);
-        float3 skf = root_access * sky_term_factor(px, skyCos, c / max(den, 1e-6));
+        // In snow the soil beside a blade must not take the sky traced at the blade.
+        float3 skf = root_access * (by_blade && rp.snow.x > .5 ? float3(1.0) : sky_term_factor(px, skyCos, c / max(den, 1e-6)));
         // The valley has no local stone grid. Keep both grain bands anchored
         // to integer ECEF metres and fade each before it becomes subpixel.
         if (gaps && footprint < .009 && gb.r < 1.0)
@@ -1077,7 +1088,7 @@ float4 resolve_surface(VsOut i)
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
         float3 v = sunlight * sun_height_k(p);
         float3 den = s + k;
-        float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        float3 skf = root_access * (by_blade && rp.snow.x > .5 ? float3(1.0) : sky_term_factor(px, dot(n, up), c / max(den, 1e-6)));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
         f_snow = by_blade ? (s * v + slope_sky(n, up) * root_access) / max(den, 1e-6) : f;
     }
