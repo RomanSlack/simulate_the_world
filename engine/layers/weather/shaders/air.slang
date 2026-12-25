@@ -106,7 +106,8 @@ float threads(float2 q, float gap)
     if (w.x > 0.0) e += 1.5 * w.x * field(1u, float3(q, 0.0), 0.0).x;
     if (w.y > 0.0) e += 1.7 * w.y * field(2u, float3(q, 0.0), 0.0).y;
     if (w.z > 0.0) e += 1.4 * w.z * field(2u, float3(q * 4.7, 0.0), 0.0).x;
-    return exp(e);
+    // One broad curtain, streaked, not a row of separate beams.
+    return 0.4 + 0.6 * exp(e);
 }
 
 // Rain extinction averaged over one march step. `along` is the step on the map,
@@ -137,7 +138,7 @@ float rain_at(float3 l, float4 g, float4 here, float2 along, float sink, float n
     float left = exp(-2.0 * drop * drop);
     // Melting snow makes the shaft densest where it hangs from the cloud. It
     // starts inside the cloud, whose visible base is ragged.
-    float top = smoothstep(-350.0, 100.0, fallen) * (1.0 + 1.2 * exp(-max(fallen, 0.0) / 350.0));
+    float top = smoothstep(-350.0, 100.0, fallen) * (1.0 + 2.0 * exp(-max(fallen, 0.0) / 500.0));
     return af.haze.z * core * left * top * 0.0006;
 }
 
