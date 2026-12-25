@@ -236,7 +236,7 @@ float3 upright(float3 x, float3 up)
 
 // Nearest plant of one stratum and lattice on the ray a + d t, t in [0, tmax]. `t` is negative
 // when the steps ran out before the ray did (h.rise then has no meaning).
-SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turned, bool shrub, float f, uint shift, uint steps)
+SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turned, bool shrub, float fm, uint shift, uint steps)
 {
     SteppeHit h;
     h.hit = 0.0;
@@ -300,6 +300,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                     {
                         // ragged outline of twigs, or of upright leaves
                         float3 x = a + d * tc;
+                        float f = fm * length(x);
                         if (!shrub)
                             x = upright(x, up);
                         float edge = 0.70 + (shrub ? 0.58 : 0.42) * (f > 0.0 ? leaf_noise(x, f).x : 0.0);
@@ -353,21 +354,25 @@ float3 broad_normal(int2 px, float3 n)
     return normalize(s);
 }
 
-// Distance at which the view ray first dips among the shrubs standing on a rise nearer than `far`,
-// 0 if it never does. Without it, crowns are cut off where the ground behind them drops away.
-float rise_at(float3 v, float far)
+// Where the view ray dips among the shrubs standing on a rise nearer than `far`, and where it
+// leaves them again (x is 0 if it never does). Without it, crowns are cut off where the ground
+// behind them drops away.
+float2 rise_at(float3 v, float far)
 {
-    float from = 0.0;
+    float from = 0.0, to = far;
     float t = 3.0, last = 3.0;
     float k = pow(max(far / 3.0, 1.0), 1.0 / 15.0);
     for (uint i = 0u; i < 16u; i++)
     {
-        if (from == 0.0 && dot(v * t, F.steppe_up.xyz) - ground_up(v * t) < SHRUB_H)
+        bool among = dot(v * t, F.steppe_up.xyz) - ground_up(v * t) < SHRUB_H;
+        if (from == 0.0 && among)
             from = last;
+        if (from > 0.0 && !among && to == far)
+            to = t;
         last = t;
         t *= k;
     }
-    return from;
+    return float2(from, to);
 }
 
 SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
@@ -381,6 +386,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float3 n = known > 0.0 ? ground_normal(p, clamp(0.05 * dist, 4.0, 40.0)) : broad_normal(px, n0);
     float g = max(-dot(v, n), 0.004);
     float along = f / g; // the pixel's length on the ground
+    float fm = f / dist; // footprint per metre: a plant's detail follows its own distance
 
     // What a pixel sees of the patches at range: octaves shorter than its length drop out.
     float4 lc = cover_at(du, along);
@@ -413,22 +419,21 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float wt = known * (1.0 - smooth01(0.10, 0.22, f));
     SteppeHit hs;
     hs.hit = 0.0;
-    // the margin: ground that bulges between here and there must not start the ray inside a crown
-    float sm = min((SHRUB_H + 0.6) / g, 0.96 * dist);
+    float sm = min(SHRUB_H / g, 0.96 * dist);
     if (ws > 0.0)
     {
         float3 a = p - v * sm;
-        float rise = dist - sm > 4.0 ? rise_at(v, dist - sm) : 0.0;
-        if (rise > 0.0)
+        float2 rise = dist - sm > 4.0 ? rise_at(v, dist - sm) : float2(0.0);
+        if (rise.x > 0.0)
         {
-            float3 b = v * rise;
-            float fr = f * rise / dist;
-            hs = nearest(march(la, b, v, dist - sm - rise, up, false, true, fr, 10u, 30u), march(lb, b, v, dist - sm - rise, up, true, true, fr, 12u, 36u));
+            float3 b = v * rise.x;
+            float len = rise.y - rise.x;
+            hs = nearest(march(la, b, v, len, up, false, true, fm, 10u, 30u), march(lb, b, v, len, up, true, true, fm, 12u, 36u));
             if (hs.hit > 0.5)
-                sm = dist - rise; // the hit counts from the rise
+                sm = dist - rise.x; // the hit counts from the rise
         }
         if (hs.hit < 0.5)
-            hs = nearest(march(la, a, v, sm, up, false, true, f, 10u, 30u), march(lb, a, v, sm, up, true, true, f, 12u, 36u));
+            hs = nearest(march(la, a, v, sm, up, false, true, fm, 10u, 30u), march(lb, a, v, sm, up, true, true, fm, 12u, 36u));
     }
 
     // bunchgrass over soil (straw hue: seven measured cured grasses, measured-optics.md)
@@ -440,15 +445,15 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float3 seen = p + up * 0.02; // the point the sun has to reach
     if (wt > 0.0 && !(hs.hit > 0.5 && ws >= 1.0)) // not where a shrub hides it
     {
-        float st = min((TUFT_H + 0.2) / g, 0.96 * dist);
+        float st = min(TUFT_H / g, 0.96 * dist);
         float3 a = p - v * st;
-        SteppeHit h = nearest(march(la, a, v, st, up, false, false, f, 8u, 16u), march(lb, a, v, st, up, true, false, f, 10u, 20u));
+        SteppeHit h = nearest(march(la, a, v, st, up, false, false, fm, 8u, 16u), march(lb, a, v, st, up, true, false, fm, 10u, 20u));
         float3 r = soil;
         float3 nn = n0;
         if (h.hit > 0.5)
         {
             seen = a + v * h.t;
-            float4 q = leaf_noise(upright(seen, up), f); // upright leaves
+            float4 q = leaf_noise(upright(seen, up), fm * length(seen)); // upright leaves
             // cured, weathered grey-brown and still green tussocks side by side
             float3 kind = lerp(float3(0.62, 0.70, 0.80), float3(1.08, 1.06, 1.0), smoothstep(0.10, 0.45, h.tone));
             kind = lerp(kind, float3(0.70, 0.98, 0.72), smoothstep(0.80, 0.95, h.tone) * (0.5 + 0.5 * green));
@@ -482,7 +487,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         float pl = o.plant;
         if (hs.hit > 0.5)
         {
-            float4 q = leaf_noise(p - v * (sm - hs.t), f);
+            float3 x = p - v * (sm - hs.t);
+            float4 q = leaf_noise(x, fm * length(x));
             float lit = smoothstep(-0.35, 0.75, dot(hs.nrm, l)); // the far side shades itself through its leaves
             float3 kind = lerp(float3(0.80, 0.84, 0.82), float3(1.18, 1.14, 1.06), hs.tone);
             r = sage * kind * lerp(0.50, 1.25, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.62, 1.22, lit) * max(1.0 + 0.62 * q.x, 0.25);

@@ -17,11 +17,11 @@ one() {
   local try
   for try in 1 2 3; do
     tools/gpu-lock --shared bash -c "$ROOM" _ timeout 220 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" ${FLAGS:-} > "$OUT/raw/$n/log.txt" 2>&1 \
-      || { echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"; return; }
-    # a full GPU gives a black frame and exit code 0
-    grep -q "wgpu error" "$OUT/raw/$n/log.txt" || break
+      || grep -q "Out of Memory\|wgpu error" "$OUT/raw/$n/log.txt" || { echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"; return; }
+    # a full GPU gives a black frame or an error: try again
+    grep -q "Out of Memory\|wgpu error" "$OUT/raw/$n/log.txt" || break
     cp "$OUT/raw/$n/log.txt" "$OUT/raw/$n/fail$try.txt"
-    [ "$try" = 3 ] && { echo "FAIL $n: $(grep -m1 'wgpu error' "$OUT/raw/$n/log.txt")"; rm -f "$OUT/raw/$n/"*.ppm; return; }
+    [ "$try" = 3 ] && { echo "FAIL $n: $(grep -m1 'Out of Memory\|wgpu error' "$OUT/raw/$n/log.txt")"; rm -f "$OUT/raw/$n/"*.ppm; return; }
     sleep 8
   done
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
