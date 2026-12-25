@@ -60,6 +60,7 @@ pub(super) fn load(dir: &Path, verts: &mut Vec<Vertex>, indices: &mut Vec<u32>, 
                 archetype: h[0] % variants,
                 yaw: stw_procgen_core::rand01(h[1]) * std::f32::consts::TAU,
                 fade_u: stw_procgen_core::rand01(h[2]),
+                form: [0; 2],
             });
         }
     }
@@ -124,6 +125,7 @@ fn recruit(stems: &mut Vec<ExtTree>, variants: u32) {
                 archetype: h[0] % variants,
                 yaw: rand01(h[1]) * std::f32::consts::TAU,
                 fade_u: rand01(h[2]),
+                form: [0; 2],
             });
         }
     }
@@ -175,7 +177,7 @@ mod tests {
     fn regeneration_is_local_and_repeatable() {
         let tree = ExtTree {
             base: DVec3::new(6_400_000.0, 1.0, 1.0),
-            archetype: 0, height_m: 18.0, yaw: 0.0, seed: 1, fade_u: 0.0,
+            archetype: 0, height_m: 18.0, yaw: 0.0, seed: 1, fade_u: 0.0, form: [0; 2],
         };
         let mut stems = vec![tree];
         recruit(&mut stems, 4);
