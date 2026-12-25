@@ -1,0 +1,15 @@
+# Owner pose and Olympus air pose, 60 frames at 33 a second each (layers.sh).
+format = "stw.path/1"
+name = "motion-slow-olympus"
+planet = "wgs84"
+description = "olympus-air pose, 40 m/s to the south past 40.6560 at 0.9 s"
+
+[[segment]]
+kind = "fly"
+name = "motion-slow-olympus"
+key = [
+  { t = 0.000, position = [40.6563200000, -111.7900000000, 2411.6700], heading_deg = 95.0000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 1.000, position = [40.6559600000, -111.7900000000, 2411.6700], heading_deg = 95.0000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 2.000, position = [40.6556000000, -111.7900000000, 2411.6700], heading_deg = 95.0000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 3.000, position = [40.6552400000, -111.7900000000, 2411.6700], heading_deg = 95.0000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 45.0 },
+]
