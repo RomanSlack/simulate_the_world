@@ -20,6 +20,7 @@ pub mod field;
 pub mod gpu;
 pub mod pages;
 pub mod pyramid;
+pub mod stand;
 pub mod table;
 
 pub use field::{
