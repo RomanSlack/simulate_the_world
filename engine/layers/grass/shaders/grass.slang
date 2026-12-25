@@ -1696,7 +1696,10 @@ BladeTargets straw(BladeOut i)
         float pale = weather(float2(z * .8, i.leaf.x * 12.) - i.leaf.y * 83., length_px(dz * .8, dt * 12.));
         base *= 1. + .45 * fibre + .36 * pale - .12 * node;
     }
-    lit = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), round, dp);
+    // Far tufts stand past the traced shadows: a low sun reaches them through their neighbours, as it
+    // does the canopy under them (canopy_main); near tufts have those shadows, and a high sun gets in.
+    float stand = wisp ? lerp(.60, 1.0, max(smoothstep(.15, .75, dot(fr.sun.xyz, fr.basis_u.xyz)), explicit_weight(length(i.rel)))) : 1.0;
+    lit = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf) * stand, tuft_vis_sky(hf), round, dp);
     if (round && resolved > .0)
     {
         // The unresolved cylinder model is an average over the strip.
