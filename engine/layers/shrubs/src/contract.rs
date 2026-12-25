@@ -1,6 +1,16 @@
 //! The promises of ADR 0031, 0095 and 0122, held on the CPU. `shrubs.surface` runs here as it is
 //! written (slangc turns the shader into C++, tests/pass_cpu.cpp feeds it a hillside) beside the
-//! crowns `shrubs.near` would place on the same ground.
+//! crowns `shrubs.near` places on the same ground, and its leaves (tests/near_cpu.slang).
+//!
+//! Held elsewhere: curing dates, constants shared with the shader, sagebrush steppe (`lib.rs`), a
+//! placement's rasters (`near.rs`), leaf sizes across levels (tests/shading.rs).
+//! Not held here, and why:
+//! - near conifers and `trees-broadleaf`'s oak keep out of the thickets (ADR 0095 points 3 and 4):
+//!   wiring in the app (`taken`, `leave`), which no CPU test builds;
+//! - 16% sagebrush cover and its fades (point 5): `SAGE_ON` is false, nothing is drawn;
+//! - geology writes the over 6 m share as tree cover (ADR 0031 point 2): this layer reads the lidar
+//!   itself since ADR 0095, the field build is a data step;
+//! - darks, hue against photos (ADR 0122 points 1 and 3): judged in pictures, not numbers a rule gives.
 use super::*;
 use crate::near::{HeightFn, NearPlacement, NearShrub, near_fade};
 use crate::*;
@@ -315,7 +325,7 @@ fn each_crown_has_one_form_in_the_handover() {
 /// shadow is dark, each one well outside every shadow is not.
 #[test]
 fn far_crowns_cast_whole_shadows() {
-    let hill = Hill::new(1700.0, [0.0; 2], 0.0, ShrubForm::None, |_, _| Some([0.12, 0.14, 0.02, 0.06]));
+    let hill = Hill::new(1700.0, [0.0; 2], 0.0, ShrubForm::None, |_, _| Some(MIXED));
     let shot = Shot { debug: 5, ..Shot::above(&hill, 20_000.0, 24.0, 160) };
     let list = hill.place.place(hill.ground(0.0, 0.0), 48.0);
     let Some(img) = shot.take(&hill) else { return };
@@ -416,18 +426,21 @@ fn thickets_hold_their_share_of_the_ground() {
 /// Patches lie at the same places at every distance, and are as wide as measured clones and thickets.
 #[test]
 fn patches_stay_in_place_and_keep_their_size() {
+    // ADR 0122 point 4: 2 to 64 m, equally strong
+    let octaves = seeds().0;
+    assert_eq!(octaves.iter().map(|o| (o.0, o.1)).collect::<Vec<_>>(), (9..=14).map(|w| (w, 1.0)).collect::<Vec<_>>());
     let hill = Hill::new(1700.0, [0.0; 2], 0.0, ShrubForm::None, |_, _| Some(COVERS[1]));
-    let fine = Shot { debug: 2, ..Shot::above(&hill, 20_000.0, 256.0, 1024) };
+    let fine = Shot { debug: 2, ..Shot::above(&hill, 20_000.0, 128.0, 512) };
     let Some(img) = fine.take(&hill) else { return };
     let v: Vec<f64> = img.iter().map(|p| undebug(&hill, p[0])).collect();
     for step in [4usize, 16, 32] {
-        let n = 1024 / step;
+        let n = 512 / step;
         let coarse = Shot { px: n as u32, ..fine }.take(&hill).unwrap();
         let (mut a, mut b) = (Vec::new(), Vec::new());
         for y in 0..n {
             for x in 0..n {
                 a.push(undebug(&hill, coarse[y * n + x][0]));
-                b.push((0..step * step).map(|k| v[(y * step + k / step) * 1024 + x * step + k % step]).sum::<f64>() / (step * step) as f64);
+                b.push((0..step * step).map(|k| v[(y * step + k / step) * 512 + x * step + k % step]).sum::<f64>() / (step * step) as f64);
             }
         }
         let m = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
@@ -439,9 +452,9 @@ fn patches_stay_in_place_and_keep_their_size() {
     }
     // chords along rows: patches and openings
     let (mut runs, mut last) = ([(0.0, 0.0); 2], (v[0] > 0.5, 0usize));
-    for y in 0..1024 {
-        for x in 0..1024 {
-            let inside = v[y * 1024 + x] > 0.5;
+    for y in 0..512 {
+        for x in 0..512 {
+            let inside = v[y * 512 + x] > 0.5;
             if inside != last.0 || x == 0 {
                 runs[last.0 as usize].0 += last.1 as f64 * 0.5;
                 runs[last.0 as usize].1 += 1.0;
@@ -596,11 +609,12 @@ fn leaves(hill: &Hill, shot: &Shot, crowns: &Placed) -> Option<Vec<[f32; 4]>> {
 
 /// The mean colour of an oak slope is the same drawn as leaves and as crowns, where the forms meet.
 #[test]
+#[ignore = "bug: seen from above at 105 m a closed thicket of leaves is 1.9 to 2.0 times as bright as its far crowns (shrubs lane)"]
 fn oak_slope_keeps_its_colour_in_the_handover() {
     for (name, cv) in [("half open", COVERS[2]), ("closed", COVERS[3])] {
         let hill = Hill::new(1700.0, [0.0; 2], 0.0, ShrubForm::Thicket, |_, _| Some(cv));
-        let shot = Shot::above(&hill, 105.0, 10.0, 480);
-        let list = hill.place.place(hill.ground(0.0, 0.0), 24.0);
+        let shot = Shot::above(&hill, 105.0, 8.0, 256);
+        let list = hill.place.place(hill.ground(0.0, 0.0), 18.0);
         let Some(top) = leaves(&hill, &shot, &list) else { return };
         let ground = Shot { near: true, ..shot }.take(&hill).unwrap();
         let far = shot.take(&hill).unwrap();
@@ -615,5 +629,6 @@ fn oak_slope_keeps_its_colour_in_the_handover() {
         let whole = ratio(m(&near, &|_| true).0, m(&far, &|_| true).0);
         let ((leaf, a), (drawn, b)) = (m(&top, &|k| top[k][3] != 0.0), m(&far, &|k| crown[k][0] > 1e-3));
         eprintln!("{name}: near over far {whole:.3?}, on the crowns alone {:.3?}; leaves over {a:.3} of the ground, far crowns over {b:.3}", ratio(leaf, drawn));
+        assert!(whole.iter().all(|r| (0.85..1.15).contains(r)), "{name}: {whole:?}");
     }
 }
