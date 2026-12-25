@@ -746,6 +746,8 @@ pub struct Engine {
     pub geology: Option<stw_geology::Geology>,
     /// Loose rock as geometry (ADR 0112) with `--rock`; `STW_TALUS=0` for A/B.
     pub talus: Option<stw_terrain_micro::TalusGpu>,
+    /// Bare rock as the blocks between its joints (ADR 0177), with the loose rock; `STW_OUTCROP=1`.
+    pub outcrop: Option<stw_terrain_micro::OutcropGpu>,
     /// Debug: 1 the resolve shows the rock cover (`--rock-debug`), 2 dithered cover and
     /// fraction for counting (`--rock-coverage`).
     pub rock_debug: u32,
@@ -942,6 +944,17 @@ impl Engine {
         };
         for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
+        }
+        let outcrop = match &rock_field {
+            Some(Ok(f)) if talus.is_some() && std::env::var("STW_OUTCROP").as_deref() == Ok("1") => {
+                let (t, f) = (terrain.clone(), f.clone());
+                Some(stw_terrain_micro::OutcropGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
+                    Arc::new(move |face, i, j| f.margin_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
+            }
+            _ => None,
+        };
+        for p in [stw_terrain_micro::OUTCROP_CULL_PASS, stw_terrain_micro::OUTCROP_PASS, stw_terrain_micro::OUTCROP_SUN_PASS] {
+            if outcrop.is_some() { graph.set_timing_group(p, "outcrop"); }
         }
         graph.add_pass(Box::new(TerrainBridge));
         let wetland = wet_field.clone().map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
@@ -1452,6 +1465,7 @@ impl Engine {
             materials,
             geology,
             talus,
+            outcrop,
             rock_debug: 0,
             alpine,
             alpine_on: crate::alpine::enabled(),
@@ -1860,7 +1874,7 @@ impl Engine {
             blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
         }
         if let Some(t) = &self.talus {
-            t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
+            let input = stw_terrain_micro::TalusFrameInput {
                 camera: cam.pos,
                 view_proj: vp,
                 px_angle: near_view.px_angle,
@@ -1868,7 +1882,11 @@ impl Engine {
                 sun_dir: look.sun,
                 sun_intensity: look.sun_intensity,
                 sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
-            });
+            };
+            t.set_frame(gpu, &input);
+            if let Some(o) = &self.outcrop {
+                o.set_frame(gpu, &input, t.sun_projection(cam.pos, look.sun, input.height_m));
+            }
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(

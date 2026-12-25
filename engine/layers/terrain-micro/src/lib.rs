@@ -8,12 +8,15 @@
 
 pub mod block_shape;
 pub mod ground;
+pub mod outcrop;
+pub mod outcrop_pass;
 pub mod pass;
 pub mod recipe;
 pub mod tables;
 pub mod talus;
 pub mod talus_pass;
 
+pub use outcrop_pass::{OUTCROP_CULL_PASS, OUTCROP_PASS, OUTCROP_SUN_PASS, OutcropGpu};
 pub use pass::{FrameOpts, MATERIAL, MicroFrame, PASS_NAME, Region, SURFACE, TerrainMicro};
 pub use recipe::GroundRecipe;
 pub use tables::Tables;

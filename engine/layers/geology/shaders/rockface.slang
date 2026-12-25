@@ -233,7 +233,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 // stone: a loose or rooted block drawn as geometry, which has its own faces: no block larger
 // than itself is drawn on it. past: what the face has been through, 0 fresh break, then iron
 // stain, varnish, and lichen crust at 1.
-RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past)
+// bed: a block of the bedrock itself drawn as geometry (ADR 0177): the skin's own colour, but its
+// joints and faces of 1 m and more are the mesh's. past is then its tone, 0 fresh to 7.
+RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past, bool bed)
 {
     RfPalette pal = rf_palette(lith);
     float fp = i.fp;
@@ -265,10 +267,17 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0; // a loose stone broke along its open joints
     s.iron = 0.40 * n128.x + 0.34 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
-    { RfLevel L = { 32.0, 6.0, 1.7, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.12 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.38, 0.11 }; rf_level(2u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 32.0, 6.0, 1.7, 0.05, 0.22, 0.05 }; if (!stone && !bed) rf_level(5u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.12 }; if (!stone && !bed) rf_level(0u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone && !bed) rf_level(1u, L, qj, N, pal, x, s); }
+    if (bed)
+    {
+        // the block's own share of what those levels give the skin
+        float own = (past - 3.5) / 3.5;
+        s.iron += 0.22 * own;
+        s.tone *= 0.90 * (1.0 + 0.07 * (frac(past * 0.618) * 2.0 - 1.0)) * (past < 0.5 ? 1.10 : 1.0);
+    }
+    { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.38, 0.11 }; if (bed) { L.step = 0.04; L.open = 0.012; L.tilt = 0.06; L.face = 0.08; } rf_level(2u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.0625, 0.006, 0.002, 0.20, 0.12, 0.12 }; rf_level(4u, L, qj, N, pal, x, s); }
     float3 tilt = s.tilt, nf = s.nf;

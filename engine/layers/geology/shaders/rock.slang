@@ -243,7 +243,11 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0);
+        // terrain.color's alpha on a stone: loose blocks (ADR 0112) write past * 127 / 255, bedrock
+        // blocks (ADR 0177) 128 + 8 * sky seen (0..15) + tone (0..7)
+        uint code = stone ? uint(surface_ldr.Load(int3(int2(px), 0)).a * 255.0 + 0.5) : 0u;
+        bool bed = code > 127u;
+        RfOut r = rock_face(i, qj, N, lith, stone && !bed, bed ? float(code & 7u) : float(code) / 127.0, bed);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;

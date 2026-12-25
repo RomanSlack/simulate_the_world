@@ -61,12 +61,12 @@ impl Rng {
 /// A convex solid as polygons (counter-clockwise from outside), each with its plane's normal and
 /// a flag for spalls.
 #[derive(Clone)]
-struct Solid {
-    faces: Vec<(Vec3, f32, Vec<Vec3>)>,
+pub(crate) struct Solid {
+    pub(crate) faces: Vec<(Vec3, f32, Vec<Vec3>)>,
 }
 
 impl Solid {
-    fn cube(r: f32) -> Self {
+    pub(crate) fn cube(r: f32) -> Self {
         let mut faces = Vec::new();
         for a in 0..3 {
             for s in [-1.0f32, 1.0] {
@@ -80,12 +80,12 @@ impl Solid {
         Solid { faces }
     }
 
-    fn support(&self, n: Vec3) -> f32 {
+    pub(crate) fn support(&self, n: Vec3) -> f32 {
         self.faces.iter().flat_map(|f| &f.2).map(|p| p.dot(n)).fold(f32::MIN, f32::max)
     }
 
     /// Cuts away `n . x > d`. The new face carries `spall`.
-    fn cut(&mut self, n: Vec3, d: f32, spall: f32) {
+    pub(crate) fn cut(&mut self, n: Vec3, d: f32, spall: f32) {
         const EPS: f32 = 1e-5;
         if self.support(n) <= d + 1e-4 {
             return;
@@ -127,7 +127,7 @@ impl Solid {
     }
 
     /// Edges as (a, b, normals of the two faces).
-    fn edges(&self) -> Vec<(Vec3, Vec3, Vec3, Vec3)> {
+    pub(crate) fn edges(&self) -> Vec<(Vec3, Vec3, Vec3, Vec3)> {
         let mut out = Vec::new();
         for (i, f) in self.faces.iter().enumerate() {
             for (k, &a) in f.2.iter().enumerate() {

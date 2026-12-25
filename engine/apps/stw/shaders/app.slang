@@ -1049,6 +1049,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 v *= mm.w;
             if (mineral)
                 rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * rock_sun * bare;
+            // bedrock blocks carry the sky they see between their neighbours (ADR 0177, outcrop.slang)
+            float stone_a = terrain_normal.Load(int3(px, 0)).w;
+            uint code = uint(surface_ldr.Load(int3(px, 0)).a * 255.0 + 0.5);
+            if (stone_a > 0.5 && stone_a < 0.9 && code > 127u)
+                skf *= float((code >> 3u) & 15u) / 15.0;
             f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v * rock_sun + slope_sky(nr, up) * skf) / max(den, 1e-6);
         }
         if (on_rock1)

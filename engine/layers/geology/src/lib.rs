@@ -309,6 +309,37 @@ impl RockField {
         (f, cell((i >> 14) as i64, (j >> 14) as i64).1)
     }
 
+    /// How far a finest-lattice point is inside bare rock (degrees of slope over the outcrop
+    /// threshold, bilinear between the 2.4 m sub-cells) and its lithology: rock.slang `mask_margin`,
+    /// and its rule for cells without a mask. Negative is soil.
+    pub fn margin_at(&self, face: u8, i: u64, j: u64) -> (f64, u8) {
+        let sub = |x: i64, y: i64| -> f64 {
+            let Some(w) = (x >= 0 && y >= 0).then(|| self.word(18, face as u32, (x >> 4) as u32, (y >> 4) as u32)).flatten() else { return -18.0 };
+            let c = decode(w);
+            if c.lith < 2 {
+                return -18.0;
+            }
+            let base = self.levels[18].as_ref().and_then(|l| {
+                let (pi, pj) = ((x >> 10) as u32 - l.pi0, (y >> 10) as u32 - l.pj0);
+                self.mask_base.get(l.slots[(pj * l.npi + pi) as usize] as usize).copied().filter(|&b| b != u32::MAX)
+            });
+            match (c.mask, base) {
+                (Some(m), Some(b)) => {
+                    let m = &self.masks[b as usize + m as usize * MASK_WORDS..][..MASK_WORDS];
+                    let k = ((y & 15) * 16 + (x & 15)) as usize;
+                    (((m[k >> 3] >> (4 * (k & 7))) & 15) as f64 - 7.5) * 2.0 + f32::from_bits(m[32]) as f64
+                }
+                _ if c.f > 0.0 => 34.0 * (c.f as f64 - 0.5),
+                _ => -18.0,
+            }
+        };
+        let (x, y) = (i as f64 / 1024.0 - 0.5, j as f64 / 1024.0 - 0.5);
+        let (a, b) = (x.floor() as i64, y.floor() as i64);
+        let (tx, ty) = (x - x.floor(), y - y.floor());
+        let v = (sub(a, b) * (1.0 - tx) + sub(a + 1, b) * tx) * (1.0 - ty) + (sub(a, b + 1) * (1.0 - tx) + sub(a + 1, b + 1) * tx) * ty;
+        (v, self.word(18, face as u32, (i >> 14) as u32, (j >> 14) as u32).map_or(0, |w| decode(w).lith))
+    }
+
     /// GPU tables: per level 0..=32 (face, pi0, pj0, npi, npj, slot_base) and the slots.
     pub fn gpu_tables(&self) -> (Vec<u32>, Vec<u32>) {
         let mut t = vec![0u32; (MAX_LEVEL + 1) * 6];
