@@ -17,7 +17,7 @@ Not solved: a full app build takes 1 to 2 GB per lane, so about 100 lanes fill a
 
 ## Learned later that night
 
-- **Never move build folders to `/dev/shm`.** It is mounted `noexec`: build scripts and programs do not start, and lane scripts that ignored the failed build rendered with an old program. This happened to 28 folders on pod 3 and 7 on pod 1 (between 00:45 and 01:07).
+- **Never move build folders to `/dev/shm`.** It is mounted `noexec`: build scripts and programs do not start, and lane scripts that ignored the failed build rendered with an old program. I moved 29 folders on pod 3 and those of 7 lanes on pod 1 (00:45 to 01:06) before it was noticed; how many pictures came from an old program was not counted.
 - **`/dev/shm` is lost at a restart.** Pod 6 was restarted by mistake at 01:18 (a lane killed process 1). Its terrain pages were in `/dev/shm`, so no render worked there afterwards. Keep one copy on disk, and never kill a parent process without reading its command line.
 - **Share the shader cache between pods from the start.** On pod 6 nine compiles of `march.slang` crawled for up to 39 minutes while the result lay on three other pods. The cache is content addressed: copy new files only, `.spv` before `.json`.
 - **Limit compiles, but let the long ones end.** With the limiter at its smallest share many shader compiles got about 2 s of processor time a minute each. Fewer builds at once is better than a smaller share for all.
