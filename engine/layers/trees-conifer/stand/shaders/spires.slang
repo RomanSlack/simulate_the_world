@@ -54,6 +54,25 @@ uint2 tree_word(int2 c)
     return tree_map[uint(c.y * MAP_N + c.x)];
 }
 
+// Share of the trees' shadows at p (camera-relative ECEF) that trees_broadleaf's sun map holds:
+// the weight app.slang's direct_visibility reads it with. The map is a square across the sun ray,
+// so toward the sun and away from it, it reaches 256 m / sin(sun height). Twin: src/shade.rs.
+float sun_map_share(float3 p, float3 l)
+{
+    if (F.hand.w < 0.5 || abs(dot(p, l)) > 512.0)
+        return 0.0;
+    float3 r = normalize(cross(l, abs(l.z) < 0.95 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0)));
+    return 1.0 - smoothstep(0.84, 0.998, max(abs(dot(p, r)), abs(dot(p, cross(l, r)))) / 256.0);
+}
+
+// Whether the near instances draw this tree, its foot d metres from the camera (ADR 0026
+// decision 3; trees-broadleaf's `fade_u`).
+bool near_draws(uint2 w, float d)
+{
+    float t = saturate((d - F.hand.x) / (F.hand.y - F.hand.x));
+    return F.hand.z > 0.5 && (float((w.y >> 16u) & 255u) + 0.5) / 256.0 < t * t * (3.0 - 2.0 * t);
+}
+
 struct SpireHit
 {
     float hit;
@@ -65,8 +84,9 @@ struct SpireHit
 };
 
 // From point m (raised by lift) along the unit direction d (east, north, up). view 1: the hit
-// nearest the ray's far end (the camera's side); 0: any hit (a shadow), leaving tree `self`.
-SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, uint2 self)
+// nearest the ray's far end (the camera's side); 0: any hit (a shadow), leaving tree `self` and
+// `in_map` (0 to 1) of the trees that near instances draw: their shadows are in the sun map.
+SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, uint2 self, float in_map = 0.0)
 {
     SpireHit r;
     r.hit = 0.0;
@@ -145,12 +165,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     if (Z > 0.0 && abs(b) < ra && Z < H * 1.6 + abs(g) * R)
                     {
                         bool drawn = true;
-                        if (view && F.hand.z > 0.5)
-                        {
-                            // the near instances draw this tree (ADR 0026 decision 3)
-                            float td = saturate((length(m.enu + float3(x, zb - m.h)) - F.hand.x) / (F.hand.y - F.hand.x));
-                            drawn = (float((w.y >> 16u) & 255u) + 0.5) / 256.0 >= td * td * (3.0 - 2.0 * td);
-                        }
+                        if (view || (float(w.y & 255u) + 0.5) / 256.0 < in_map)
+                            drawn = !near_draws(w, length(m.enu + float3(x, zb - m.h)));
                         // Boughs: each narrow above and wide at its drooping tip, uneven in
                         // length, the two sides out of step, some missing.
                         float res = 1.0 - smoothstep(0.35, 1.1, foot);

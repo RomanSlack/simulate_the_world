@@ -62,7 +62,7 @@ struct StandFrame
     float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
-    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on
+    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: 1 they cast into trees_broadleaf's sun map
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
     float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z day of year
@@ -1167,12 +1167,13 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 {
                     float lit = 1.0;
                     if (sunlit)
-                        lit = 1.0 - spire_trace(mp, 0.2, le, false, foot, uint2(0u, 0u)).hit;
+                        lit = 1.0 - spire_trace(mp, 0.2, le, false, foot, uint2(0u, 0u), sun_map_share(p, l)).hit;
                     float3 Yw = float3(0.2126, 0.7152, 0.0722);
                     float3 sdir = F.sun_w.rgb * ndl * vis;
                     float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
-                    // Close by, the instances' own shadow map draws their shadows.
-                    float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + sky_open(mp, uint2(0u, 0u)) * (1.0 - ds)));
+                    // The instances' own sun map draws their shadows (the trace leaves those out).
+                    float open = lerp(1.0, sky_open(mp, uint2(0u, 0u)), smoothstep(180.0, 250.0, dist));
+                    float dark = 1.0 - (lit * ds + open * (1.0 - ds));
                     if (outv.a > 0.0)
                         outv.rgb *= 1.0 - dark;
                     else
