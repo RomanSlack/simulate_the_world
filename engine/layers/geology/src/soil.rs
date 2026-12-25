@@ -3,7 +3,8 @@
 //!
 //! Steady state (Heimsath 1997, Roering 1999): rock turns to soil at `P0 exp(-h / H0)`, soil
 //! creeps downhill at `K S / (1 - (S / SC)^2)`, so a cell that must shed `E` metres of ground a
-//! year holds `H0 ln(P0 / E)` of soil: ribs and steep ground are bare, hollows are deep.
+//! year holds `H0 ln(P0 / E)` of soil: ribs and steep ground are bare, hollows are deep. Wash and
+//! slides thin it on steep ground, and past 35 degrees only what roots hold stays.
 //! Wetness is the area that drains through the cell and rubble what rolls down from bare ground
 //! above, both within [`REACH`] cells, along the steepest way.
 //!
@@ -30,8 +31,14 @@ const REACH: usize = 48;
 /// soil: the lidar's soil slopes here have their 75th percentile at 36 degrees.
 const P0: f32 = 2.0e-4;
 const H0: f32 = 0.5;
-const K: f32 = 6.0e-3;
+const K: f32 = 2.1e-3;
 const SC: f32 = 0.90;
+/// Wash and slides take `WASH * P0 * (S / REPOSE)^4` from even ground too, and above the angle of
+/// repose of loose rubble (35 degrees) only what roots can hold stays: an infinite slope with a
+/// cohesion of `ROOTS` metres of soil.
+const WASH: f32 = 0.6;
+const REPOSE: f32 = 0.70;
+const ROOTS: f32 = 0.06;
 
 pub type Texels = Vec<[u8; 4]>;
 
@@ -112,7 +119,16 @@ pub fn depth(h: &[f32], c: f32) -> Vec<f32> {
             e[k] += qy / c;
         }
     }
-    e.iter().map(|e| (H0 * (P0 / e.max(1e-6)).ln()).clamp(0.0, 2.0)).collect()
+    (0..N * N).map(|k| {
+        let (x, y) = (k % N, k / N);
+        if x == 0 || y == 0 || x == N - 1 || y == N - 1 {
+            return 0.0;
+        }
+        let s = g(k, 1).hypot(g(k, N));
+        let shed = e[k] + WASH * P0 * (s / REPOSE).powi(4);
+        let held = ROOTS * (1.0 + s * s) / (s - REPOSE).max(0.03);
+        (H0 * (P0 / shed.max(0.02 * P0)).ln()).clamp(0.0, 2.0).min(held)
+    }).collect()
 }
 
 /// Steepest lower neighbour of every cell (itself in a pit) and the slope to it.
@@ -244,11 +260,11 @@ mod tests {
 
     #[test]
     fn ribs_are_bare_and_hollows_deep() {
-        // a 30 degree slope along y with a rib and a hollow of 8 m across x, 120 m apart
-        let h: Vec<f32> = (0..N * N).map(|k| 0.55 * 9.5 * (k / N) as f32 + 8.0 * ((k % N) as f32 * std::f32::consts::TAU / 25.0).cos()).collect();
+        // a 30 degree slope along y with ribs and hollows of 8 m across x, 57 m apart
+        let h: Vec<f32> = (0..N * N).map(|k| 0.55 * 9.5 * (k / N) as f32 + 8.0 * ((k % N) as f32 * std::f32::consts::TAU / 6.0).cos()).collect();
         let d = depth(&h, 9.5);
         let row = 1000 * N;
-        let (rib, hollow) = (d[row + 1000], d[row + 1012]);
+        let (rib, hollow) = (d[row + 1002], d[row + 1005]);
         assert!(rib < 0.05 && hollow > 1.0, "rib {rib}, hollow {hollow}");
         // an even slope keeps a mantle, thinner where it steepens downhill
         let even = depth(&(0..N * N).map(|k| 0.55 * 9.5 * (k / N) as f32).collect::<Vec<_>>(), 9.5);
