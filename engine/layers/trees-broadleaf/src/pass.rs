@@ -638,7 +638,7 @@ impl TreesBroadleaf {
             .iter()
             .map(|s| {
                 let v = |c: [f32; 3], w| [c[0], c[1], c[2], w];
-                LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, 0.0) }
+                LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, s.leaf.petiole()) }
             })
             .collect();
         let quads = leaf_ranges.iter().map(|r| r.1).max().unwrap_or(0);
