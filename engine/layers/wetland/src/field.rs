@@ -167,6 +167,19 @@ impl WetField {
                 }
             }
         }
+        // An old loop holds level water close under the ground around it, whatever the river has
+        // cut down to since. Loops that would climb a bluff or a dyke are left out.
+        let loops: Vec<_> = r
+            .natural
+            .oxbows
+            .par_iter()
+            .filter_map(|o| {
+                let (lo, hi) = o.pts.iter().step_by(4).map(|p| ground(p.0, p.1)).fold((f64::MAX, f64::MIN), |m, g| (m.0.min(g), m.1.max(g)));
+                let mut o = o.clone();
+                o.h = o.h.max(lo - 0.7);
+                (hi - o.h < 2.5).then_some(o)
+            })
+            .collect();
         let built: Vec<_> = tiles
             .par_iter()
             .zip(near)
@@ -181,7 +194,7 @@ impl WetField {
                     })
                     .collect();
                 let mid = [e0 + 128.0, n0 + 128.0];
-                let oxbows: Vec<_> = r.natural.oxbows.iter().filter(|o| {
+                let oxbows: Vec<_> = loops.iter().filter(|o| {
                     let c = o.pts[o.pts.len() / 2];
                     (c.0 - mid[0]).abs().max((c.1 - mid[1]).abs()) < 480.0
                 }).collect();
@@ -292,8 +305,7 @@ fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform:
     let fbm = |l: f64, s: u32| 0.62 * noise(e / l, n / l, s) + 0.38 * noise(e / l * 2.3 + 7.1, n / l * 2.3 - 3.7, s + 1);
     // Cut-off loops.
     let (mut still, mut still_h, mut fill) = (300.0f64, ground - 0.35, 0.0f64);
-    // A loop that would lie deep under a bluff is left out.
-    for o in oxbows.iter().filter(|o| ground - o.h < 2.5) {
+    for o in oxbows {
         for &(x, y, w) in &o.pts {
             let v = (x - e).hypot(y - n) - w;
             if v < still {

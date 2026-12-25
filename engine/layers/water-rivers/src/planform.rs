@@ -457,13 +457,14 @@ mod tests {
 
     #[test]
     fn a_narrow_neck_is_cut_and_its_loop_kept() {
-        // A straight run with one omega loop whose feet are 30 m apart.
-        let mut p: Vec<[f64; 3]> = (0..100).map(|i| [6.0 * i as f64, 0.0, 0.0]).collect();
+        // One omega loop on a stem of two arms 27 m apart, which spread out below it.
+        let arm = |k: i32| (13.6 + 4.2 * (k - 10).max(0) as f64, -6.0 * k as f64);
+        let mut p: Vec<[f64; 3]> = (1..100).rev().map(|k| [-arm(k).0, arm(k).1, 0.0]).collect();
         p.extend((0..=60).map(|i| {
             let a = -1.4 + i as f64 / 60.0 * (std::f64::consts::PI + 2.8);
-            [609.0 + 80.0 * a.cos().mul_add(-1.0, 0.0), 79.0 + 80.0 * a.sin(), 0.0]
+            [-80.0 * a.cos(), 79.0 + 80.0 * a.sin(), 0.0]
         }));
-        p.extend((0..100).map(|i| [625.0 + 6.0 * i as f64, 0.0, 0.0]));
+        p.extend((1..100).map(|k| [arm(k).0, arm(k).1, 0.0]));
         let loops = neck_cutoffs(&mut p);
         assert_eq!(loops.len(), 1);
         for i in 0..p.len() {
