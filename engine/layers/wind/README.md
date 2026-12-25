@@ -26,7 +26,7 @@ The wind near the ground: its mean, its gusts and how the terrain shapes both, a
 
 ## Inputs
 
-Mean wind (m/s east, north) resolved by the app: `STW_WIND`, else the weather event, else precipitation, else the default breeze (3.2, -2.6). Its integral since the clock's zero. Terrain heights.
+Mean wind (m/s east, north), meant as the usual 10 m wind and used at every height (plant amplitudes are tuned against that), resolved by the app: `STW_WIND`, else the weather event, else precipitation, else the default breeze (3.2, -2.6). Its integral since the clock's zero. Terrain heights.
 
 ## Outputs (contract)
 
@@ -56,7 +56,9 @@ Papers above. No measured gust series from the valley yet.
 
 - The mean is uniform beyond 350 m, and gust size does not follow the vegetation height.
 - The field jumps in the first second of a storm event: the mean wind steps from the breeze to the storm's and its integral changes source. After the storm its last wind persists, so there is no second jump. Easing the mean in is up to `weather`. A mean that drifts must be integrated, never multiplied by the clock.
-- The map also has a seam at 180 degrees longitude.
+- The map has a seam at 180 degrees longitude: up to 2.0 m/s jump in the default breeze (contract test, ignored).
+- Exposure fades 225 to 375 m from the camera, so the mean wind at a plant changes as one comes closer: up to 3.1 m/s on steep test hills (contract test, ignored). That breaks the rule that the field depends on place only. A second, coarser ring would move the fade to where sway is below a pixel.
+- No height profile: grass at 0.1 m and a crown at 20 m read the same speed. A log profile needs a retune of every plant.
 - Snow and rain in the air should read these gusts too. Lakes take the gusts but keep their own mean wind from the climatology, so the two directions can differ.
 
 ## Log
