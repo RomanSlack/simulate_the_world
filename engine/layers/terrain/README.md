@@ -402,6 +402,14 @@ geocentric latitude), so without drainage near the camera. With the fix: one of 
 slopes named as worse: too pale and bare. That was rock drawn over brush: over geology 61c59db3 the four slope boxes are 16.2 levels
 off the photo on average (base 18.2, before that commit 27.7). Not proven: motion, the mean colour with distance,
 exclusive timing. `STW_SLOPE_COVER=0` turns the cover off, `bench/slope_views.sh` renders the views.
+**The first version (9b568c3a) was pulled out of the terrain train.** At vv009 it broke closed forest into orange shreds.
+Same build, box (1530 to 1680, 60 to 190): warm pixels 3 % with the cover off, 15 % on, photo 0. The far stand reads its
+tree cover from the pixel's terrain colour, so every bright streak of straw or soil deleted trees. Now the cover is a
+ratio around the measured colour, closed where the measurement is dark, and fades between 0.9 and 3 m per pixel: 3 % warm,
+fine contrast 10.7 (off 9.4, first version 12.4, photo 6.2). Lesson: a layer that changes the terrain colour changes the
+far forest, so check vv009 and vv001 with every colour change. After changing thresholds in `slope_cover.slang`, refit
+its mean with `tools/slope_cover_mean.py`.
+
 ### 2026-12-24, terrain-0038, measured land around the Dive (orbit lane)
 
 Cause of the smear and of the flat blue square over Colorado: missing data, not shading. Outside
@@ -432,7 +440,9 @@ where a page had neither coverage nor height above the geoid it drew the ocean s
 rebuilds the bedrock of Olympus, Twin Peaks and Lone Peak as stacks of joint blocks, down to
 L24 (0.5 m cells). Blind reviewers preferred it to the survey terrain at vv014 (narrowly),
 olympus-air (moderately) and Twin Peaks from the west (by a hair). At L21 to L23, shared edges
-agree within 12.1 mm and parents within 5.7 mm. The page set had no measurable pass cost at
+agree within 12.1 mm and parents within 5.7 mm. A second build added ledges
+(`--ledges`) and limited cliffs to measured bare rock (`--rock-field`). It won by a hair at Twin
+Peaks (fewer cracks on soil) but lost narrowly at vv014 (shallower clefts), so both stay options. The page set had no measurable pass cost at
 olympus-air (L40S, shared runs, indicative).
 
 Pages are data, so they are not in git. Build them from the v4 survey pages, about 360 MB on
@@ -441,19 +451,12 @@ top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` 
     NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
         $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
 
-`--preview --window face` writes grey CPU stills in about a minute, for exploring.
+Check with `sha256sum -c` against `tools/rock1.sha256` in the page directory. A build on another
+machine may differ, because joints pass through floating-point noise. `--preview --window face` writes grey CPU stills in about a minute, for exploring.
 
 The near sun march now plans up to 7 page levels and 40 steps, so at vv014 it reaches L23
 instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, shared runs,
 indicative). On survey terrain alone a blind reviewer called that change a tie.
 
-Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
-cracks land on steep soil, and there is no talus at the foot of the walls.
-
-**The first version (9b568c3a) was pulled out of the terrain train.** At vv009 it broke closed forest into orange shreds.
-Same build, box (1530 to 1680, 60 to 190): warm pixels 3 % with the cover off, 15 % on, photo 0. The far stand reads its
-tree cover from the pixel's terrain colour, so every bright streak of straw or soil deleted trees. Now the cover is a
-ratio around the measured colour, closed where the measurement is dark, and fades between 0.9 and 3 m per pixel: 3 % warm,
-fine contrast 10.7 (off 9.4, first version 12.4, photo 6.2). Lesson: a layer that changes the terrain colour changes the
-far forest, so check vv009 and vv001 with every colour change. After changing thresholds in `slope_cover.slang`, refit
-its mean with `tools/slope_cover_mean.py`.
+Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
+cracks still land on steep soil, and there is no talus at the foot of the walls.
