@@ -429,3 +429,29 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
 - 2026-12-25, col-trees: measured numbers for the four mapped conifers ([docs/research/species/](../../docs/research/species/); `forms_match` in `stand/src/near.rs` holds the engine to `src/forms/*.rs`). Douglas fir's boughs leave the stem level and rise to 42 degrees at the top (were 12 down, 35 up), scatter by 13 degrees, and its holes come in patches 0.9 m high. White fir: whorls every 0.23 m, no boughs between them, 45 degrees at the top, needles 5.2 cm. Subalpine fir: needles 1.8 cm (were 2.5), less sag. Spruce: boughs 30 degrees down at the base, 42 up at the top, hanging twigs only low in the crown. Outlines of white fir and spruce from photos and lidar. Left for later: spruce's narrower crown (needs its own blind pair), white fir's bluer needles (partly an estimate), old Douglas firs with thick trunks and flat tops, heights above 2,750 m (conifer-a's map).
+
+### 2026-12-25, measured cover in the tree map (lane conifer-b)
+
+The upper gullies of Mount Olympus had scattered trees where the photo (vv014) has closed forest. Cause, measured against the 2013 lidar on 5,956 cells of 38 m (six 1 km tiles, 1,500 to 2,900 m):
+
+| | lidar > 3 m | asked, drawn before | asked, drawn now |
+|---|---|---|---|
+| all | 0.34 | 0.23, 0.17 | 0.23, 0.21 |
+| rest class 1 (rock) | 0.24 | 0.24, 0.12 | 0.25, 0.22 |
+| soil, 2,300 to 2,600 m, north side | 0.55 | not kept | 0.45, 0.47 |
+
+The data was right (rock field against raw lidar: r 0.97). Placement lost the forest in three places: measured cover was read on class 1 only; mixed aspen and conifer communities asked for 0.05; and closed stands were made of many slim 9 m trees, while real ones have fewer tops of 13 m, so drawn cover stopped near 0.26.
+
+- `cover` (`map.rs`): the lidar cover rules on soil too, else 0.8 of the June cover. Conifers take all of it in needle communities, 0.6 in aspen-mixed conifer (`MIXED_CONIFER_SHARE`, forms row 7 w; the stand draws the rest), up to 0.2 elsewhere, less low on the mountain.
+- `BAND_COVER` per ground, and trees up to 1.4 times taller and broader where the cover passes 0.3 to 0.7. On rock the broad crowns.
+- Nearly bare rock stays nearly bare (0.04 drawn, 0.03 measured) and trees thin out with slope: 0.69 per cell at 40 to 50 degrees, 0.11 above 64.
+- Blind against the photo: new at vv014 (moderate) and olympus-air (clear). vv001 and the owner telephoto do not change: they lie beyond the 5.5 km tree map.
+- The step before (3af2b338, share of a pixel a crown covers), repeated with old and new on one base: a tie at vv014.
+
+Known limit: on rock the band value (0.24) counts on ground above 50 degrees losing trees. The cover of a whole slope comes out right, but gentle rock gets too many of them (a 35 degree test slope draws 0.39 for 0.25) and steep rock too few.
+
+Open, from the critics: large stands low down look like a plantation (equal, very dark spires, sharp edge against brush); no gaps in closed forest; a few small trees too many on the left shoulder's open rock. Rock above 2,600 m draws only half of its cover. Outside the lidar the June colour cannot tell a green meadow from forest (place-meadow, alpine).
+
+Second step, on soil only: closed stands were equally tall because `vigour` saturates where the cut is low. They now have openings of 20 to 60 m, a wider spread of vigour and size, and extra height only above 2,200 to 2,400 m (below, lidar tops stay at 14 to 16 m). Blind: new at vv014 (modest) and olympus-air (small margin). The same on rock, with the band value by slope, cured the gentle rock (0.26 for 0.25) but opened the gully bands and lost at vv014, so rock keeps the first step. Worse now: the groves on the right cone of vv014 are fainter, and the photo has many scattered conifers there.
+
+Two traps: `--rock off` and `--forest off` do not exist and switch the layer ON (use `--no-rock`, `--no-forest`); after rsync, touch the shaders before a build, or the old ones stay in the binary.
