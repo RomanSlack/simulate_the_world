@@ -1835,6 +1835,7 @@ dependencies = [
  "stw-flowers",
  "stw-geology",
  "stw-grass",
+ "stw-ground-litter",
  "stw-lighting-gi",
  "stw-materials",
  "stw-micro-plant",
@@ -2016,6 +2017,21 @@ dependencies = [
  "stw-water-lakes",
  "stw-water-rivers",
  "stw-wind",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-ground-litter"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "libm",
+ "rayon",
+ "stw-core-coords",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
  "wgpu",
 ]
 

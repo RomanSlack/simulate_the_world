@@ -4,6 +4,7 @@
 
 mod blocks;
 mod duff;
+mod litter;
 pub mod camera;
 pub mod clock;
 pub mod engine;

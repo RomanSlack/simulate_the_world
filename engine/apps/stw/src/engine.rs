@@ -663,6 +663,7 @@ pub struct Engine {
     ground_grain: bool,
     forest_floor: bool,
     floor: Option<crate::duff::Floor>,
+    litter: Option<crate::litter::GroundLitter>,
     pub width: u32,
     pub height: u32,
     pub graph: FrameGraph,
@@ -1059,6 +1060,10 @@ impl Engine {
             None
         };
         let micro_plant = d.micro_plant.filter(|_| grass.is_some()).map(|p| stw_micro_plant::MicroPlant::new(gpu, &mut graph, stw_micro_plant::Blade::at(&terrain, p)));
+        // ground-litter (STW_LITTER=1): logs, twigs, seedlings after grass, on its surface; the
+        // field they come from feeds the resolve.
+        let litter = (trees.is_some() && grass.is_some() && std::env::var("STW_LITTER").as_deref() == Ok("1"))
+            .then(|| crate::litter::GroundLitter::new(gpu, &mut graph, terrain.clone()));
         if trees.is_none() && grass.is_none() {
             add_slot(&mut graph, "vegetation.envelope");
         }
@@ -1220,7 +1225,7 @@ impl Engine {
             None
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some(), litter.as_ref().map(|l| l.bindings()));
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         if let Some(x) = &wetland {
@@ -1373,6 +1378,7 @@ impl Engine {
             ground_grain: std::env::var("STW_GROUND_GRAIN").as_deref() == Ok("1"),
             forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
             floor: (std::env::var("STW_FLOOR_DENSITY").as_deref() == Ok("1")).then(|| crate::duff::Floor::new(hand_slot)),
+            litter,
             terrain,
             tg,
             sel_params,
@@ -1966,6 +1972,9 @@ impl Engine {
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
+            }
+            if let Some(l) = &mut self.litter {
+                l.set_frame(gpu, t, &cam, sun, sw, light.sky, day_of_year(self.utc.0, self.utc.1, self.utc.2), snow_depth_m);
             }
         }
         if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
