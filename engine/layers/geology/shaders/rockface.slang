@@ -270,10 +270,12 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     if (planes)
     {
         float busy = saturate(0.55 + 1.3 * n128.x + 0.8 * n32.x);
-        float3 bend = 3.0 * float3(n32.x, n32.y * 2800.0, n32.z * 2800.0);
-        RbOut r = rock_blocks(qj, bend, mul(N, n), mul(N, eye), mul(N, i.sun), fp, busy, stone);
+        float3 slow = float3(n128.x, n128.y * 11200.0, n128.z * 11200.0), mid = float3(n32.x, n32.y * 2800.0, n32.z * 2800.0);
+        float3 bend = 14.0 * slow + 3.0 * mid;
+        float steep = 1.0 - smoothstep(0.78, 0.91, dot(n, i.up));
+        RbOut r = rock_blocks(qj, bend, 0.35 * slow + 0.15 * mid, mul(N, n), mul(N, eye), mul(N, i.sun), fp, busy, steep, stone);
         s.nf = mul(r.n, N);
-        s.tone = 0.70 * RB_SELF_SHADE * r.tone / RB_TONE_MEAN;
+        s.tone = 0.70 / 0.836 * RB_SELF_SHADE * r.tone / RB_TONE_MEAN; // 0.836: mean of the three fine levels below
         s.shade = r.sun;
         s.iron += r.iron; s.varnish = r.varnish; s.edge_wet = r.edge;
         i.q.sub += mul(r.move, N) * 256.0; // stains and grain lie on the face, not on the smooth surface
@@ -281,6 +283,18 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         i.q.p += int3(fl);
         i.q.sub -= fl;
         n = s.nf;
+        // the cells under a metre lie on the face that was hit
+        float3 qm = qj.sub + r.move * 256.0, qf = floor(qm);
+        qj.p += int3(qf);
+        qj.sub = qm - qf;
+        x.n = n;
+        x.sn = dot(i.sun, n);
+        x.st = i.sun - x.sn * n;
+        x.vt = eye - dot(eye, n) * n;
+        x.vn = max(dot(eye, n), 0.2);
+        { RfLevel L = { 1.0, 0.10, 0.030, 0.12, 0.10, 0.11 }; rf_level(2u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 0.0625, 0.006, 0.002, 0.20, 0.12, 0.12 }; rf_level(4u, L, qj, N, pal, x, s); }
     }
     else
     {

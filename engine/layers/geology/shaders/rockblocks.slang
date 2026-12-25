@@ -18,9 +18,9 @@ static const float RB_AMP = 0.30;                      // spread of the blocks' 
 static const float RB_ROOF = 1.7;                      // no block reaches further out, over the amplitude (rb_offset is under 1.67)
 static const float RB_TURN = 0.22;                     // turn of a block's own joints against its parent's
 static const float RB_LEVEL_TONE = 0.982;              // mean darkening of one level's joints
-static const float RB_TONE_MEAN = 0.913;               // of all five
+static const float RB_TONE_MEAN = 0.947;               // of all levels
 static const float RB_SELF_SHADE = 1.08;               // the measured albedo is of rough rock from above: its own shade is in it already
-static const uint RB_LEVELS = 5u;
+static const uint RB_LEVELS = 3u;                      // 11, 3.7 and 1.2 m; finer cells are rf_level (ADR 0093) on the faces found here
 static const uint RB_EYE_STEPS = 10u;
 static const uint RB_SUN_STEPS = 6u;
 
@@ -124,14 +124,15 @@ struct RbOut
 };
 
 // q: joint-frame lattice point; bend: slow displacement (m); n surface normal, e to the eye, s to the sun, all joint frame
-RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, float fp, float busy, bool stone)
+// steep: 0 on gentle ground, where rock breaks to slabs in the slope and not to boxes; turn: tilt of the faces from place to place
+RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 turn, float3 n, float3 e, float3 s, float fp, float busy, float steep, bool stone)
 {
     int3 at = q.p + (1 << 20); // the anchor (the summit) lies in the middle of a tile
     int3 tile = at >> 21;
     float3 x = (float3(at - (tile << 21) - (1 << 20)) + q.sub) / 256.0 + bend;
     uint seed = rb_hash(uint(tile.x), uint(tile.y), uint(tile.z), 0x1f3d5b79u);
-    // the cleft set leans, the cross joints cut obliquely
-    float3x3 M = float3x3(normalize(float3(1.0, -0.20, -0.10)), normalize(float3(0.16, 1.0, 0.22)), float3(0.0, 0.0, 1.0));
+    // the cleft set leans, the cross joints stand near vertical, so ledges end in lit risers and not in black undersides
+    float3x3 M = float3x3(normalize(float3(1.0, -0.20, -0.10)), normalize(float3(0.16, 1.0, 0.90)), float3(0.0, 0.0, 1.0));
     RbOut o;
     o.n = n; o.move = 0.0; o.sun = 1.0; o.tone = 1.0; o.iron = 0.0; o.varnish = 0.0; o.edge = 0.0;
     float3 nf = n;
@@ -171,7 +172,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
             RbHit r = rb_walk(v, dv, top / dot(d, nf), eps, slope, h0, amp, seed, RB_EYE_STEPS);
             if (r.hit)
             {
-                float ww = w * (0.55 + 0.45 * busy);
+                float ww = w * (0.52 + 0.38 * busy) * (l < 3u ? 0.2 + 0.8 * steep : 1.0); // the large form stays in the light
                 float sg = dv[r.axis] > 0.0 ? -1.0 : 1.0;
                 float3 fn = M[r.axis] * sg;
                 float3 xh = x + d * r.t;
@@ -192,7 +193,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
                 float tone = (1.0 + 0.16 * (2.0 * rb_u(h2) - 1.0)) * (1.0 - 0.8 * crack);
                 o.tone *= lerp(RB_LEVEL_TONE, tone, ww);
                 o.sun *= lerp(far, lit, ww);
-                o.n = normalize(lerp(o.n, fn, ww));
+                o.n = normalize(lerp(o.n, normalize(fn + turn), ww));
                 o.move += ww * (xh - x);
                 o.edge = max(o.edge, w * saturate(2.2 * rb_u(h1) - 1.0) * exp(-max(de, 0.0) / (0.12 * S)));
                 o.iron += w * 0.22 * (2.0 * frac(rb_u(h1) * 7.3 + 0.31) - 1.0);
@@ -211,7 +212,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
             uint3 r0 = pcg3d(uint3(seed, seed + 1u, seed + 2u)), r1 = pcg3d(uint3(seed + 3u, seed + 7u, seed + 5u)), r2 = pcg3d(uint3(seed + 13u, seed + 17u, seed + 15u));
             float k = 2.0 * RB_TURN;
             M[0] = normalize(float3(1.0, 0.0, 0.0) + k * (float3(r0 >> 8u) / 16777216.0 - 0.5));
-            M[1] = normalize(float3(0.0, 1.0, 0.0) + k * (float3(r1 >> 8u) / 16777216.0 - 0.5));
+            M[1] = normalize(float3(0.0, 1.0, 0.7) + k * (float3(r1 >> 8u) / 16777216.0 - 0.5));
             M[2] = normalize(float3(0.0, 0.0, 1.0) + k * (float3(r2 >> 8u) / 16777216.0 - 0.5));
         }
         else
