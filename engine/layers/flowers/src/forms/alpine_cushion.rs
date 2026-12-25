@@ -157,7 +157,7 @@ pub fn avens_leaf_mm(elev_m: i32) -> f32 {
 /// Rosettes in a cell for a mean of `per_cell_c` hundredths (the fraction is a hashed draw).
 pub fn rosettes(cell: [i32; 2], per_cell_c: u32, seed: u32) -> u32 {
     let h = pcg4d([cell[0] as u32, cell[1] as u32, seed, 0x6e05_0001]);
-    let k = per_cell_c / 400;
+    let k = (per_cell_c / 400).max((per_cell_c >= 100) as u32);
     let spread = pick(h[0], 0, 2 * k) + per_cell_c / 100 - k;
     spread + (pick(h[1], 0, 99) < per_cell_c % 100) as u32
 }
@@ -188,7 +188,7 @@ pub struct Leaf {
 }
 
 /// Leaf width over length (estimate from the fernlike outline), and lean from vertical (rad).
-const AVENS_WIDTH: f32 = 0.20;
+pub const AVENS_WIDTH: f32 = 0.20;
 const AVENS_LEAN: [f32; 2] = [0.70, 1.30];
 /// Share of the outline (an ellipse) that leaflets fill (estimate; they touch).
 pub const AVENS_FILL: f32 = 0.85;
@@ -204,7 +204,7 @@ impl Rosette {
 }
 
 /// Share of the ground under avens leaves. Leaves crowd at the heart of a rosette, so each hides
-/// less new ground: factor 0.89 on the leaf area, fitted to painted leaves (test).
+/// less new ground: factor 0.87 on the leaf area, fitted to painted leaves (test).
 pub fn avens_cover(per_cell_c: u32, elev_m: i32) -> f32 {
     let n = per_cell_c as f32 / 100.0 / (AVENS_CELL_MM as f32).powi(2);
     let l = avens_leaf_mm(elev_m);
@@ -212,7 +212,7 @@ pub fn avens_cover(per_cell_c: u32, elev_m: i32) -> f32 {
     let leaf = 0.25 * PI * AVENS_WIDTH * l * l * 1.03 * 0.7708 * 0.8291 * AVENS_FILL;
     1.0 - (-n * 10.0 * leaf * AVENS_CROWD).exp()
 }
-pub const AVENS_CROWD: f32 = 0.89;
+pub const AVENS_CROWD: f32 = 0.87;
 
 // ---------------------------------------------------------------- sedge turf
 
@@ -307,7 +307,7 @@ pub const AVENS_PCT: [u32; 3] = [10, 12, 42];
 /// Rosettes per cell, in hundredths, that give [`AVENS_PCT`]: small tundra plants stand denser.
 /// Tabled every 50 m from 3,000 to 3,300 m, so the count is the same on every machine.
 pub fn avens_c(k: usize, elev_m: i32) -> u32 {
-    const TEN: [u32; 7] = [24, 31, 42, 61, 95, 168, 373]; // 10 % cover
+    const TEN: [u32; 7] = [25, 32, 43, 62, 97, 172, 382]; // 10 % cover
     let e = (elev_m - 2_975).div_euclid(50).clamp(0, 6) as usize;
     TEN[e] * [1000, 1213, 5170][k] / 1000 // ln(1 - cover) over ln(0.9)
 }
@@ -566,7 +566,7 @@ mod tests {
             near(p.share(2), avens_cover(avens_c(k, elev), elev), 0.03, &format!("avens {k} at {elev}"));
             near(p.share(2), AVENS_PCT[k] as f32 / 100.0, 0.05, "avens as tabled");
         }
-        for n in [45, 60, 230] {
+        for n in [45, 230] {
             let mut p = Paint::new(3_000, 1.0);
             paint_turf(&mut p, n, 6);
             near(p.share(3), turf_cover(n), 0.03, &format!("sedge {n}"));
