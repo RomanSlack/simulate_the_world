@@ -700,6 +700,7 @@ pub struct Engine {
     runoff: Option<crate::runoff::Runoff>,
     entrances: Vec<stw_water_lakes::pass::Inflow>,
     resolve_params: wgpu::Buffer,
+    local_params: wgpu::Buffer,
     pub present_target: PresentTarget,
     pub overlay_on: Rc<Cell<bool>>,
     celestial: SkyState,
@@ -1266,6 +1267,10 @@ impl Engine {
         if let Some(x) = &wetland {
             x.add_ground(&mut graph);
         }
+        // ADR 0115: near-field sky visibility and bounce, on the shaded surface before water and air.
+        let local = stw_lighting_gi::local::LocalLight::new(gpu, stw_terrain::gpu::NORMAL, w, h);
+        let local_params = local.params.clone();
+        graph.add_pass(Box::new(local));
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
         let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
@@ -1431,6 +1436,7 @@ impl Engine {
             runoff,
             entrances,
             resolve_params,
+            local_params,
             present_target,
             overlay_on,
             celestial,
@@ -2138,6 +2144,24 @@ impl Engine {
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
+        // STW_LOCAL_LIGHT for A/B: 0 off, else the strength of the bounce, reach (per m), plant and ground thickness (m), steps.
+        let mut lu = stw_lighting_gi::local::LocalUniform::new(self.width, self.height, frame as u32);
+        static KNOB: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+        let knob = KNOB.get_or_init(|| std::env::var("STW_LOCAL_LIGHT").map_or(Vec::new(), |v| v.split(',').map(|x| x.parse().expect("STW_LOCAL_LIGHT")).collect()));
+        let on = knob.first() != Some(&0.0) && rp.scale[3] < 1.5;
+        for (i, x) in knob.iter().enumerate() {
+            match i {
+                0 => lu.thick[3] = *x,
+                1 => lu.radius[0] = *x,
+                2 => lu.thick[1] = *x,
+                3 => lu.thick[0] = *x,
+                _ => lu.size[3] = *x as u32,
+            }
+        }
+        lu.inv_view_proj = rp.inv_view_proj;
+        lu.sky = [k[0] * light.sky[0], k[1] * light.sky[1], k[2] * light.sky[2], on as u32 as f32];
+        lu.camera = [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as f32];
+        gpu.queue.write_buffer(&self.local_params, 0, bytemuck::bytes_of(&lu));
         if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,
