@@ -360,6 +360,14 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 - Overlapping windows first disagreed on 36 to 42 of about 200,000 to 250,000 trees, because the ground gradient used axes taken at the window's middle. With planet-fixed tiles and integer height sums they disagree on none.
 - Compare stills at `--warm 200`: at 120 the terrain's shadow edges still stream in and swamp the difference.
 - Not yet: spires on the skyline, scrub under the trees on rock, broken tops, trees beyond the 5.5 km window.
+### 2026-12-25, floor, bark and crowns near the eye (conifer-near, second shift)
+
+- **Duff.** The needle litter existed but the shrub height field and the stand's painted ground lay over it. `litter_needles()` (ground-litter, `litter_app.slang`) gives the share of the ground that needles and oak or maple leaves hide, and the resolve takes both away by it. scout-understory's litter is on by default (`STW_LITTER=0` turns it off). Blind: new, "by far". Scraps of 1 to 5 cm in the mat carry the grain on past 4 m, where single needles are too thin to draw. Blind: new.
+- **Bark.** Cell plates always looked like dried mud. Two families of furrow lines that wander round the stem and cross, with ragged flakes laid over each other on the ridges, read as Douglas fir. Spruce uses the flakes alone, firs a smooth skin with blisters. Blind: new, "clearly on bark".
+- **Crowns.** At the hand-over a solid spire turned into a see-through pole (seen with `STW_CONIFER_HANDOVER=20,10` against the default at one pose). The grown crowns had plenty of foliage (shoot area 7 to 16 times the crown's area seen from above, about 4 expected) but in flat tiers: seen from the side a 17 m tree hid 54 to 72% of its outline. More whorls, sparser side twigs and boughs of more varied slope hide 68 to 76% with 7% fewer shoots. Test: `crowns_hide_their_outline`.
+- **Still open.** Traced spires are smoother, solid and more olive than the grown trees; long bare stems under slim trees; saplings and limber pine.
+- Views: `tools/near_views.sh` (needs the pod), `bench/paths/conifer-near.path.toml`, `bench/paths/conifer-handover.path.toml`. The tree map moves with placement: after foliage train F4 a maple stood in the camera of the old stand pose.
+
 ### 2026-12-24, single needles on twigs (ADR 0106, conifer-near)
 
 [ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. Pass times from shared runs only (RTX 4090, p50, view plus sun map, old cards against shoots): 2.64 to 4.30 ms in a dense stand (40.6319, -111.7228), 2.39 to 2.11 ms on a slope at 80 to 500 m. They need an exclusive timing. Blind critic: new over the cards in all four views asked.

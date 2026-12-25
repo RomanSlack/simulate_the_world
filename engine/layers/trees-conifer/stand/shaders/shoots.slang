@@ -576,7 +576,7 @@ struct Bark
     float red;   // inner bark laid open where a flake or chip has gone
 };
 
-static const float3 BARK_SKIN[5] = { float3(0.158, 0.138, 0.117), float3(0.160, 0.150, 0.132), float3(0.172, 0.165, 0.148), float3(0.132, 0.107, 0.094), float3(0.170, 0.150, 0.130) };
+static const float3 BARK_SKIN[5] = { float3(0.142, 0.119, 0.096), float3(0.138, 0.122, 0.101), float3(0.143, 0.128, 0.107), float3(0.126, 0.100, 0.082), float3(0.170, 0.150, 0.130) };
 static const float3 BARK_RED[5] = { float3(0.120, 0.073, 0.049), float3(0.130, 0.095, 0.068), float3(0.115, 0.095, 0.075), float3(0.165, 0.092, 0.062), float3(0.150, 0.125, 0.100) };
 static const float3 BARK_DEEP[5] = { float3(0.046, 0.030, 0.021), float3(0.062, 0.047, 0.036), float3(0.070, 0.051, 0.038), float3(0.056, 0.036, 0.029), float3(0.050, 0.043, 0.036) };
 // Means of the patterns below, for bark too far away to draw.
