@@ -47,6 +47,8 @@ pub struct Alpine {
     /// The next anchor on its way to the GPU: 44.7 MB, so it goes through a buffer in pieces
     /// and into the texture with one copy on the card. The held anchor is drawn until then.
     arriving: Option<(Baked, wgpu::Buffer, Paced)>,
+    /// Runs without a window take an arrived anchor whole: a still may follow a few frames later.
+    pub deterministic: bool,
     /// Day of year of the last frame.
     day: Arc<AtomicU32>,
 }
@@ -94,7 +96,7 @@ impl Alpine {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        Self { terrain, lakes, texture, held: None, work: None, arriving: None, day: Default::default() }
+        Self { terrain, lakes, texture, held: None, work: None, arriving: None, deterministic: true, day: Default::default() }
     }
 
     pub fn view(&self) -> wgpu::TextureView {
@@ -147,7 +149,7 @@ impl Alpine {
             self.receive(gpu, b);
             self.upload(gpu, usize::MAX);
         } else if self.arriving.is_some() {
-            self.upload(gpu, frame_bytes());
+            self.upload(gpu, if self.deterministic { usize::MAX } else { frame_bytes() });
         } else if self.work.as_ref().is_some_and(|w| w.is_finished()) {
             if let Ok(b) = self.work.take().unwrap().join() {
                 self.receive(gpu, b);

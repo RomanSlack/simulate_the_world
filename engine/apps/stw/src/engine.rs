@@ -760,7 +760,7 @@ pub struct Engine {
     rock_lift: f32,
     substrate: f32,
     /// Alpine ground above the closed forest (ADR 0107); `STW_ALPINE=0` turns it off.
-    alpine: crate::alpine::Alpine,
+    pub alpine: crate::alpine::Alpine,
     alpine_on: bool,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
