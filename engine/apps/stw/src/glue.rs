@@ -43,7 +43,8 @@ fn depth_view(t: &wgpu::Texture) -> wgpu::TextureView {
     t.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
 }
 
-fn fullscreen_pipeline(gpu: &GpuContext, m: &wgpu::ShaderModule, label: &str, fs: &str, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+fn fullscreen_pipeline(gpu: &GpuContext, m: &wgpu::ShaderModule, label: &str, fs: &str, formats: &[wgpu::TextureFormat]) -> wgpu::RenderPipeline {
+    let targets: Vec<_> = formats.iter().map(|&format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })).collect();
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: None,
@@ -55,7 +56,7 @@ fn fullscreen_pipeline(gpu: &GpuContext, m: &wgpu::ShaderModule, label: &str, fs
             module: m,
             entry_point: Some(fs),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &targets,
         }),
         multiview_mask: None,
         cache: None,
@@ -82,6 +83,7 @@ pub fn import_resources(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32
     graph.import_texture(COLOR_HDR, texture(gpu, "color.hdr", w, h, wgpu::TextureFormat::Rgba16Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST));
     // RENDER_ATTACHMENT: grass (grass-0002) draws over it after the bridge.
     graph.import_texture(SURFACE_LDR, texture(gpu, "app.surface_ldr", w, h, stw_terrain::gpu::COLOR_FORMAT, U::TEXTURE_BINDING | U::COPY_DST | U::RENDER_ATTACHMENT));
+    graph.import_texture(LOCAL_SUN, texture(gpu, "light.local_sun", w, h, wgpu::TextureFormat::R8Unorm, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING));
     let buf = |label: &str, size: u64, usage| gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
     graph.import_buffer(OVERLAY_TEXT, buf("app.overlay_text", (COLS * ROWS * 4) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST));
 }
@@ -175,6 +177,8 @@ pub struct ResolveParams {
     pub block_sun: [[f32; 4]; 4],
     pub tree_sun: [[f32; 4]; 4],
     pub tree_far: [[f32; 4]; 4],
+    /// The trees' fine sun map (ADR 0135).
+    pub tree_near: [[f32; 4]; 4],
     pub sky_lobe: [[f32; 4]; 9],
     pub sky_rest: [f32; 4],
     pub roots: [[f32; 4]; 16],
@@ -185,6 +189,7 @@ pub struct ResolveParams {
     pub runoff_n: [f32; 4],
     pub rain: [f32; 4],
     pub shower: [f32; 4],
+    pub alpine: crate::alpine::Frame,
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
@@ -210,6 +215,7 @@ pub const SUN_H_STEP_M: f64 = 250.0;
 /// depth-derivative normal), and ground detail applies only to the ground the canopy leaves
 /// uncovered.
 pub struct SurfaceResolve {
+    alpine: wgpu::TextureView,
     runoff: wgpu::TextureView,
     substrate: wgpu::TextureView,
     substrate_sampler: wgpu::Sampler,
@@ -240,7 +246,7 @@ pub struct SurfaceResolve {
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
         let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
@@ -272,6 +278,7 @@ impl SurfaceResolve {
             &data,
         );
         Self {
+            alpine,
             runoff: runoff.unwrap_or(&substrate).create_view(&Default::default()),
             substrate: substrate.create_view(&Default::default()),
             no_far: substrate.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
@@ -281,7 +288,7 @@ impl SurfaceResolve {
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 ..Default::default()
             }),
-            pipeline: fullscreen_pipeline(gpu, m, "app.surface_resolve", "resolve_fs", wgpu::TextureFormat::Rgba16Float),
+            pipeline: fullscreen_pipeline(gpu, m, "app.surface_resolve", "resolve_fs", &[wgpu::TextureFormat::Rgba16Float, wgpu::TextureFormat::R8Unorm]),
             params: uniform(gpu, "app.surface_resolve.params", std::mem::size_of::<ResolveParams>() as u64),
             bind: None,
             stand_in,
@@ -316,6 +323,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
         v.push(stw_trees_broadleaf::SURFACE);
         if stw_trees_broadleaf::pass::tree_shadows() {
             v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
+            v.push(stw_trees_broadleaf::pass::SUN_NEAR);
             v.push(stw_trees_broadleaf::far_shadow::FAR_SHADOW);
         }
     }
@@ -335,7 +343,10 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     Box::leak(v.into_boxed_slice())
 }
 
-const RESOLVE_TARGET: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color::BLACK) }];
+/// Sun left by creek stones and plants at the drawn pixel (1: none hides it). Water reads it: its
+/// own `light.sun_vis` knows terrain and clouds only.
+const LOCAL_SUN: ResourceId = ResourceId::Shared("light.local_sun");
+const RESOLVE_TARGET: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color::BLACK) }, ColorTarget { id: LOCAL_SUN, clear: Some(wgpu::Color::WHITE) }];
 
 impl Pass for SurfaceResolve {
     fn desc(&self) -> PassDesc {
@@ -409,6 +420,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
+                    wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.alpine) },
                     wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },
                     wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
                     wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(
@@ -420,6 +432,9 @@ impl Pass for SurfaceResolve {
                     ) },
                     wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 36, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_trees_broadleaf::pass::SUN_NEAR) { r.view(stw_trees_broadleaf::pass::SUN_NEAR) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
@@ -644,7 +659,7 @@ impl Present {
             usage: wgpu::BufferUsages::STORAGE,
         });
         Self {
-            pipeline: fullscreen_pipeline(gpu, m, "app.present", "present_fs", format),
+            pipeline: fullscreen_pipeline(gpu, m, "app.present", "present_fs", &[format]),
             params: uniform(gpu, "app.present.params", std::mem::size_of::<PresentParams>() as u64),
             font,
             target: Rc::new(RefCell::new(None)),

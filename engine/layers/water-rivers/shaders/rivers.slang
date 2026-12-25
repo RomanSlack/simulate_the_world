@@ -51,6 +51,8 @@ struct RiverPassFrame
 [[vk::binding(4, 0)]] Texture2D<float4> wake_map;
 [[vk::binding(6, 0)]] Texture2D<float4> free_map;
 [[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
+[[vk::binding(10, 0)]] Texture2D<float> local_sun; // sun left by stones and plants
+[[vk::binding(8, 0)]] Texture2D<float> ground_depth; // terrain and stones, no plants
 
 [[vk::binding(7, 0)]] StructuredBuffer<float4> river_plumes;
 
@@ -111,187 +113,89 @@ float3 gnoise(float2 x, uint s, int wrap_x = -1)
     return float3(val, grad);
 }
 
-// Whitewater aeration a in [0, 1] (water-rivers-0010): the lerp weight from water toward dense
-// whitewater, so partial aeration lets the water and bed show through. Sources and calibration
-// in docs/research/creek-surface-optics.md section 5:
-//   - sources at steps (step-pool, cascade: spacing L = H / (1.6 S) within 1 to 2 widths) or
-//     riffles (other beds, 6 widths), placed along the baked step coordinate with a hashed
-//     jitter of the toe (spacing between regular and random, Erikson and Turowski 2026);
-//   - a dense roller below each toe, Gaussian over Lr = 4.7 H (roller length 4.7 (y2 - y1),
-//     Hassanpour et al. 2017), plus a lip rising over the last 0.4 m above it; a partial tail
-//     decaying over 6 (depth + H) / 1.65. The 0012 trial caps H by depth and
-//     advects packets by integrated travel time. Patchy bands weaken at banks.
-//   - intensity from the energy dissipation rate g S U: 1 - exp(-(eD - onset) / 0.4); riffles
-//     at half strength (UNVERIFIED), dune-ripple beds none;
-//   - prefiltered (ADR 0010): streaks fade to their mean below 2 px per streak width, the
-//     profile to its period mean below 2 px per roller length.
-// Original 0010 baseline (tools/aeration_calib.py) on Dufficy, Eaton and Moore 2024's
-// fully aerated reach fractions 0.07 to 0.43 (reach means 0.13 to 0.33) and the reference photo
-// bench/references/heldout/creek/bcc_hurley_2008-07.jpg (dense white 20 to 25%): Big Cottonwood
-// at the canyon mouth (eD 0.79) is 0.25 white (a > 0.7), mean a 0.27, reach albedo 0.17; a
-// low-flow step-pool (eD 0.3) 0.14 white; the far field is within 0.012 of the near mean. Foam is drawn bimodal (foam or clear water, soft
-// edges) with a local fraction, as it looks, never as a uniform grey; the far field is the mean.
-static const float WW_TAIL = 0.5;      // tuned in tools/aeration_calib.py
-static const float WW_CORE_LO = 0.25;  // core strength where the patch noise is 0 (patch adds 0 to 1)
-static const float WW_RIFFLE = 0.5;
-static const float WW_WARP = 0.3;      // step coordinate warp across the channel (cycles)
-static const float WW_CORE_MEAN = 0.6267; // sqrt(pi / 8): Gaussian core period integral / Lr (x mean multiplier)
-static const float WW_FAR_C = 2.0;
+#include "bedform.slang"
 
-float ww_hash01(float k)
-{
-    return float(hash3(int2(int(k), 0), 53u) & 0xffffu) / 65536.0;
-}
+// Foam on the water (water-rivers-0034): x cover, y weight w of the foam albedo 0.5 (0.5 + 0.5 w).
+// The expected share comes from the jump at the last toe (bedform.slang). The pattern is patches
+// of 0.5 s of travel by 45 cm, and eddies of 18, 5 and 2 cm that move with the water (in metres:
+// travel time stretches 2.6 times over a lip and reads as strands), cut by a soft threshold that keeps that share whatever the footprint has averaged away.
+// The x axis is travel time, an integer number of periods in the 2048 s clock.
+static const float GNOISE_SD = 0.216;
 
-// E[a^2] / E[a] of the soft foam as a function of its mean (tools/aeration_calib.py fit, max
-// error 0.012): the foam albedo rises with a, so a prefiltered texel shades with this instead of
-// its mean to keep the near-field brightness (ADR 0010, rule 4).
-float ww_albedo_weight(float mean_a)
-{
-    return saturate(0.505 + 0.555 * sqrt(mean_a));
-}
+float foam_weight(float mean_a) { return saturate(0.30 + 0.68 * sqrt(mean_a)); }
 
-// x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
-// pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
-float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, float rapid, float smallPacket, out float2 froth)
+float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, float churn, float gate, float eddy18, float3 grain, float3 grain_keep, out float2 froth)
 {
     froth = 0.0;
-    if (s.bed == 5u)
-        return float2(0.0, 0.0);
-    // A small catchment can have a steep mean reach but a shallow
-    // local glide. Weight the local grade and cap roller height by
-    // the available flow depth to prevent overlapping white bands.
-    float local_grade = lerp(s.slope, clamp(s.grade, 0.0, 0.8), 0.68);
-    float e_diss = G * local_grade * speed;
-    float I = 1.0 - exp(-max(e_diss - onset, 0.0) / 0.4);
-    if (s.bed != 1u && s.bed != 2u)
-        I *= WW_RIFFLE;
-    if (I < 1e-4)
-        return float2(0.0, 0.0);
-    float L = s.step_len;
-    float H = min(RIVER_STEP_H, s.d_mean * 0.93);
-    I *= lerp(smoothstep(0.15, 0.95, s.u_mean), 1.0, smoothstep(0.1, 0.42, s.grade));
-    float Lr = 4.7 * H;
-    float Lt = 6.0 * (s.d_mean + H);
-    float lat = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
-    // period mean of the near field (tools/aeration_calib.py fit, within WW_FAR_ERR)
-    float tail_len = Lt / 1.65;
-    float pbar = (WW_CORE_MEAN * (WW_CORE_LO + 0.5) * Lr + WW_TAIL * tail_len * (1.0 - exp(-L / tail_len))) / L;
-    float far_a = saturate(WW_FAR_C * (1.0 - exp(-I * pbar * lat / WW_FAR_C)));
-    float keep = saturate((Lr / max(foot, 1e-3) - 2.0) * 0.5);
-    float2 far = float2(far_a, ww_albedo_weight(far_a));
-    if (keep <= 0.0)
-        return far;
-    // step coordinate warped across the channel (+-0.1 step), so the bands wobble and break
-    float3 g = gnoise(float2(s.across_m / 2.0, s.step_cyc / 0.7), 71u);
-    float kc = s.step_cyc + WW_WARP * g.x;
-    float k = floor(kc);
-    float u = kc - k;
-    float jk = 0.1 + 0.8 * ww_hash01(k);
-    float jp = 0.1 + 0.8 * ww_hash01(k - 1.0);
-    float jn = 0.1 + 0.8 * ww_hash01(k + 1.0);
-    float x = u >= jk ? (u - jk) * L : (u + 1.0 - jp) * L;  // downstream of the last toe (m)
-    float xn = u >= jk ? (u - 1.0 - jn) * L : (u - jk) * L; // to the next toe (m, negative)
-    // local foam fraction: dense roller cores (patchy across the channel: boulders, chutes;
-    // continuous along it) and the partial tail decaying over the jump length
-    float patch = saturate(0.5 + 2.0 * gnoise(float2(s.across_m / 1.5, kc / 0.7), 73u).x);
-    float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn)) * (WW_CORE_LO + patch);
-    float p_core = saturate(I * core * lat);
-    // Aerated tails decay into sparse bubbles, leaving transparent gaps.
-    float p_tail = saturate(I * WW_TAIL * exp(-x / tail_len) * lat);
-    float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
-    p += (1.0 - p) * agitation;
-    // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
-    // soft foam over three octaves (0.5 x 0.45, 0.125 x 0.14 and 0.0625 x 0.045,
-    // seconds x metres), faded below 2 px across and normalized. Transfer keeps the
-    // mean at p (ww_soft_th), and past the coarse octave's footprint the result is p itself.
-    // The x axis is travel time. Each octave fits an integer number
-    // of periods in the 2048 s clock, including both noise endpoints.
-    float k_C = saturate((0.45 / max(foot, 1e-3) - 2.0) * 0.5);
-    float k_c = saturate((0.14 / max(foot, 1e-3) - 2.0) * 0.5);
-    float k_f = saturate((0.045 / max(foot, 1e-3) - 2.0) * 0.5);
-    float2 streak = float2(p, ww_albedo_weight(p));
-    if (k_C > 0.0)
+    float edge = 1.0 - 0.9 * smoothstep(0.45, 0.95, abs(s.across_m) / max(s.half_width, 0.1));
+    float far = bedform_foam_mean(b) * edge;
+    float near = far;
+    float keep = saturate((b.roller / max(foot, 1e-3) - 2.0) * 0.5);
+    if (keep > 0.0)
     {
-        float2 sc = float2(s.transit_s - t, s.across_m);
-        // Foam is stretched by the current and folded by local eddies.
-        // Deflect fine structure more at the edge of the large packets.
-        sc += drift;
-        float3 coarse = gnoise(sc / float2(0.5, 0.45), 61u, 4095);
-        sc += 0.020 * float2(-coarse.z, coarse.y);
-        float3 mid = k_c > 0.0 ? k_c * gnoise(sc / float2(0.125, 0.14), 63u, 16383) : 0.0;
-        sc += 0.006 * float2(-mid.z, mid.y);
-        float3 fine = k_f > 0.0 ? k_f * gnoise(sc / float2(0.0625, 0.045), 65u, 32767) : 0.0;
-        float n_C = coarse.x;
-        float n_c = mid.x;
-        float n_f = fine.x;
-        froth = k_C * (0.16 * coarse.yz + 0.20 * mid.yz + 0.23 * fine.yz);
-        // Soft, translucent foam: aer = 1 - exp(-(v - th) / WW_EDGE) past a threshold th that
-        // keeps the mean at p (tables below). Dense cores: patches with holes on the full
-        // three-octave sum. Thin foam in the tails: lace lines on the middle octave, broken by
-        // the fine one, with a density that the coarse octave modulates; where the middle
-        // octave is unresolved the lace is replaced by that density (its mean), not drawn on a
-        // coarser octave (which reads as contour lines: run 5 to 7).
-        float pc = min(p, WW_P_CAP);
-        float w_body = smoothstep(0.015, 0.20, p);
-        float a_soft = 0.0;
-        if (w_body < 1.0)
-        {
-            float p_mod = clamp(p * (1.0 + 2.8 * n_C), 0.0, WW_P_CAP);
-            float a_lace = p_mod;
-            if (k_c > 0.0)
-            {
-                float th = lerp(ww_soft_th(p_mod, 0), ww_soft_th(p_mod, 1), pow(k_f, 1.6));
-                float v = -abs(n_c / max(k_c, 1e-3)) + 0.5 * n_f;
-                a_lace = lerp(p_mod, 1.0 - exp(-max(v - th, 0.0) / WW_EDGE), k_c);
-            }
-            a_soft = a_lace;
-        }
-        if (w_body > 0.0)
-        {
-            float n = (n_C + n_c + n_f) * rsqrt(1.0 + k_c * k_c + k_f * k_f);
-            float a_body = 1.0 - exp(-max(n - ww_soft_th(pc, 2), 0.0) / WW_EDGE);
-            a_soft = lerp(a_soft, a_body, w_body);
-        }
-        a_soft = lerp(a_soft, 1.0, saturate((p - WW_P_CAP) / (1.0 - WW_P_CAP)));
-        // Break the foam up by eddies in metres. Structure in transit time stretches
-        // with speed and reads as marbled strands (swarm water-snow, 2026-12-24).
-        float blend18 = lerp(.7, .85, rapid) * w_body;
-        float packet = p + min(p, 1. - p) * clamp(4.4 * smallPacket, -1., 1.);
-        float cover = lerp(a_soft, packet, blend18);
-        float energy = lerp(a_soft * a_soft, packet * ww_albedo_weight(p), blend18);
-        streak = lerp(streak, float2(cover, energy / max(cover, 1e-5)), k_C);
+        // Boulders and chutes make some lanes break harder than others.
+        float lane = 1.0 + 3.0 * gnoise(float2(s.across_m / clamp(0.35 * s.half_width, 0.25, 1.3), s.step_cyc / 0.7), 73u).x;
+        float2 f = bedform_foam(b, b.x) * edge * max(lane, 0.0);
+        near = 1.0 - (1.0 - min(f.x, 0.92)) * (1.0 - min(f.y, 0.92));
     }
-    return lerp(far, streak, keep);
+    // 0.75: a third to half of a rapid stays clear water (photos of Wasatch creeks, by eye).
+    float p = saturate(0.75 * lerp(far, near, keep) * gate);
+    // Even the densest roller shows dark gaps between its strands.
+    p = min(p + (1.0 - p) * churn, 0.8);
+    if (p < 0.002)
+        return 0.0;
+    // Strands along the flow (0.5 s x 22 cm and 0.0625 s x 5 cm), torn by the 18, 5 and 2 cm eddies.
+    float3 k = saturate((float3(0.22, 0.05, 0.18) / max(foot, 1e-3) - 2.0) * 0.5);
+    float2 sc = float2(s.transit_s - t, s.across_m) + drift;
+    float3 c = k.x > 0.0 ? k.x * gnoise(sc / float2(0.5, 0.22), 61u, 4095) : 0.0;
+    float strand = k.y > 0.0 ? k.y * gnoise((sc + 0.02 * float2(-c.z, c.y)) / float2(0.0625, 0.05), 62u, 32767).x : 0.0;
+    froth = 0.13 * c.yz;
+    const float3 a = float3(0.55, 0.45, 0.22); // with b: squares sum to 1
+    const float3 b2 = float3(0.42, 0.37, 0.37);
+    float n = (dot(a, float3(c.x, strand, eddy18)) + dot(b2, grain)) / GNOISE_SD;
+    float lost = dot(a * a, 1.0 - k * k) + dot(b2 * b2, 1.0 - grain_keep * grain_keep);
+    float cover = probit_cover(n, p, 0.12, lost);
+    return float2(cover, lerp(cover, foam_weight(p), lost));
 }
 
-// Thresholds for the soft foam transfer 1 - exp(-max(v - th, 0) / WW_EDGE) whose mean over
-// the plane is p, on a grid uniform in sqrt(p) (node i: p = (i / 16)^2): body v = n, the
-// normalised three-octave sum (sd 0.216); lace v = -|middle| + 0.5 fine, with the fine octave
-// at full weight (LACE1) and faded out (LACE0), blended by k_f^1.6 (fit; mean within 9% of p
-// through the fade, 1% at its ends). Measured on 1e6 to 2e6 samples of the numpy twin
-// (tools/aeration_calib.py); the lookup keeps the mean within 0.007 of p up to
-// WW_P_CAP = (15 / 16)^2, above which the result ramps linearly to 1 (exact in the mean).
-static const float WW_EDGE = 0.08;
-static const float WW_P_CAP = 0.87890625;
-static const float WW_TH_BODY[16] = { 0.8312, 0.5038, 0.4017, 0.3295, 0.2702, 0.2177, 0.1692, 0.1231,
-                                      0.0781, 0.0331, -0.0129, -0.0613, -0.1138, -0.1736, -0.2465, -0.3507 };
-static const float WW_TH_LACE1[16] = { 0.3117, 0.1472, 0.0888, 0.0442, 0.0066, -0.0279, -0.0608, -0.0931,
-                                       -0.1254, -0.1585, -0.1935, -0.2312, -0.2733, -0.3225, -0.3848, -0.4765 };
-static const float WW_TH_LACE0[16] = { 0.0, -0.0142, -0.0292, -0.0451, -0.0622, -0.0803, -0.0998, -0.1205,
-                                       -0.1427, -0.1666, -0.1930, -0.2231, -0.2587, -0.3023, -0.3591, -0.4416 };
-
-// table: 0 lace with the fine octave faded, 1 lace at full weight, 2 body
-float ww_soft_th(float p, int table)
+// Ground just above the waterline is wet: splash and capillary rise, 6 to 20 cm, broken up by
+// the bank. Wet mineral ground keeps about 0.6 of its dry radiance (Twomey et al. 1986).
+float wet_bank(float rise, float2 q, float foot)
 {
-    float x = sqrt(saturate(p)) * 16.0;
-    int i = min(int(x), 14);
-    float f = x - float(i);
-    if (table == 0)
-        return lerp(WW_TH_LACE0[i], WW_TH_LACE0[i + 1], f);
-    if (table == 1)
-        return lerp(WW_TH_LACE1[i], WW_TH_LACE1[i + 1], f);
-    return lerp(WW_TH_BODY[i], WW_TH_BODY[i + 1], f);
+    float top = 0.13 + 0.16 * gnoise(q * 1.7, 306u).x + 0.05 * gnoise(q * 7.3, 307u).x;
+    return 0.42 * (1.0 - smoothstep(0.45, 1.0, rise / max(top, 0.03))) * (1.0 - smoothstep(0.1, 0.4, foot));
+}
+
+// Share of the sky the crowns leave open: the mean sun that reaches ground and stones within
+// 2 m, which is the gap fraction of the leaves along the sun's ray.
+float canopy_gap(int2 px, int2 size, float foot, float tilt)
+{
+    float reach = clamp(2.0 / max(foot, 1e-4), 4.0, 0.12 * float(size.y));
+    float sum = local_sun.Load(int3(px, 0)), n = 1.0;
+    [unroll] for (int i = 0; i < 16; i++)
+    {
+        float a = 2.399963 * float(i);
+        int2 q = px + int2(float2(cos(a), sin(a) * max(tilt, 0.15)) * reach * sqrt((float(i) + 0.5) / 16.0));
+        q = clamp(q, int2(0), size - 1);
+        float w = depth_tex.Load(int3(q, 0)) > ground_depth.Load(int3(q, 0)) ? 0.0 : 1.0;
+        sum += w * local_sun.Load(int3(q, 0));
+        n += w;
+    }
+    // Crowns close the view overhead first: light still comes in from the sides (by eye).
+    return lerp(0.4, 1.0, sum / n);
+}
+
+// Share of a ring of 5 to 14 cm round a water pixel that is creek stone: the water breaks there.
+float stone_ring(int2 px, int2 size, float foot, float tilt)
+{
+    float c = 0.0;
+    [unroll] for (int i = 0; i < 8; i++)
+    {
+        float a = 0.785398 * float(i) + 0.3;
+        float2 o = float2(cos(a), sin(a) * max(tilt, 0.15)) * ((i & 1) != 0 ? 0.14 : 0.05) / max(foot, 1e-4);
+        c += stone_material.Load(int3(clamp(px + int2(round(o)), int2(0), size - 1), 0)).a > 0.0 ? 0.25 : 0.0;
+    }
+    return saturate(c);
 }
 
 // Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit). The fit
@@ -308,9 +212,11 @@ float mean_fresnel(float cos_v, float sigma2)
 // Turbulence slopes (plane axes) advected with velocity vel through a two-phase flow map:
 // two copies of the noise displaced by vel x t_k, offset by half a period and cross-faded,
 // so the pattern moves with the water and never stretches. lam: wavelength (m).
+// A velocity gradient shears a pattern by gradient times period, so callers pass the reach's
+// velocity, and small eddies live half as long (powers of 2: the 2048 s clock stays seamless).
 float3 flow_wave(float2 p, float2 vel, float lam, float t, uint seed)
 {
-    const float PERIOD = 2.0; // s
+    float PERIOD = lam > 0.1 ? 2.0 : 1.0; // s
     float3 s = 0.0;
     [ForceUnroll]
     for (uint k = 0; k < 2; k++)
@@ -367,40 +273,48 @@ float3 cobble_light(float2 p, float3 sun, float3 sky, float3 lw, float cl, float
     return albedo * (sun * diffuse + sky * (0.56 + 0.44 * height)) / 3.14159265;
 }
 
-// Project the mirror ray against visible bank relief. Reject hits under
-// the projected water plane, poorly converged depths and missing pixels.
-// The lake pass supplies the pre-water copy. No second scene render.
-float3 bank_light(float3 surface, float3 ray, float3 up, float3 sky, float2 size)
+// What the water mirrors: the ray meets the first thing it passes behind on the screen (stones,
+// trunks, bushes, banks), in nine steps from 12 cm to 250 m and five halvings of the last one.
+// Past the picture's edge its last pixels stand in, except for rays that point up into the sky.
+// The lake pass supplies the picture before any water. No second scene render.
+bool behind_scene(float4 clip, float2 size, out int2 q, out float out_by)
 {
-    float4 start = mul(pf.view_proj, float4(surface,1.0));
-    float4 step = mul(pf.view_proj, float4(ray,0.0));
-    if (step.w <= .05) return sky;
-    float t = 500.0;
-    float error = 1.0;
-    float height = 0.0;
-    float2 uv = 0.0;
-    [ForceUnroll]
-    for (int k = 0; k < 4; k++)
+    float2 ndc = clip.xy / max(clip.w, 1e-3);
+    float2 inside = clamp(ndc, -0.995, 0.995);
+    out_by = max(abs(ndc.x - inside.x), abs(ndc.y - inside.y));
+    q = int2((inside * float2(.5, -.5) + .5) * size);
+    return clip.w > 0.05 && depth_tex.Load(int3(q, 0)) > clip.z / clip.w;
+}
+
+float3 scene_light(float3 surface, float3 ray, float up, float3 sky, float2 size)
+{
+    float4 start = mul(pf.view_proj, float4(surface, 1.0));
+    float4 step = mul(pf.view_proj, float4(ray, 0.0));
+    float t0 = 0.0, t1 = 0.12;
+    bool found = false;
+    int2 q;
+    float out_by;
+    [unroll] for (int k = 0; k < 9; k++)
     {
-        float4 clip = start + step * t;
-        float2 ndc = clip.xy / clip.w;
-        uv = ndc * float2(.5,-.5) + .5;
-        if (any(uv <= 0.0) || any(uv >= 1.0)) return sky;
-        float z = depth_tex.Load(int3(int2(uv * size),0));
-        if (z <= 0.0) return sky;
-        float4 hit = mul(pf.inv_view_proj,float4(ndc,z,1.0));
-        float3 point = hit.xyz / hit.w - surface;
-        height = dot(point,up);
-        float next = dot(point,ray);
-        if (next <= .2) return sky;
-        error = abs(next - t) / next;
-        t = next;
+        if (!found)
+        {
+            found = behind_scene(start + step * t1, size, q, out_by);
+            if (!found)
+            {
+                t0 = t1;
+                t1 *= 2.6;
+            }
+        }
     }
-    float2 edge = min(uv,1.0-uv);
-    float confidence = smoothstep(0.0,.04,min(edge.x,edge.y))
-        * (1.0-smoothstep(.05,.35,error)) * smoothstep(.03,.28,height);
-    float3 bank = bank_scene.Load(int3(int2(uv * size),0)).rgb / max(1e-8,pf.cam.w);
-    return lerp(sky,bank,confidence);
+    if (!found)
+        return sky;
+    [unroll] for (int j = 0; j < 5; j++)
+    {
+        float t = 0.5 * (t0 + t1);
+        if (behind_scene(start + step * t, size, q, out_by)) t1 = t; else t0 = t;
+    }
+    behind_scene(start + step * t1, size, q, out_by);
+    return lerp(bank_scene.Load(int3(q, 0)).rgb / max(1e-8, pf.cam.w), sky, saturate(4.0 * out_by) * smoothstep(0.35, 0.8, up));
 }
 
 #include "sheet.slang"
@@ -434,7 +348,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     if (pf.misc.w < 0.5)
         fp = river_footprint_iso(foot);
     RiverSample s = river_at_fp(rel, fp, pf.misc.z == 0.0);
-    if (s.coverage <= 0.002)
+    if (s.coverage <= 0.002 && (s.half_width <= 0.0 || s.inset < -0.6 || foot > 0.4 || pf.misc.z > 0.5))
         discard;
     // Height test: only the ground of the channel takes water, not grass, trees or a bridge
     // standing in it. The pixel's ellipsoidal height from the camera's (lakes do the same):
@@ -443,6 +357,14 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float up_off = dot(rel, pf.up_c.xyz);
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
     float h_px = pf.cam_h.x + up_off + hor2 / (2.0 * pf.up_c.w);
+    float2 q = river_plane(rel); // plane position (m), planet-fixed
+    float wet = wet_bank(h_px - s.surface_h, q, foot) * (1.0 - smoothstep(0.2, 0.6, -s.inset));
+    if (s.coverage <= 0.002)
+    {
+        if (wet < 0.004)
+            discard;
+        return float4(0.0, 0.0, 0.0, wet);
+    }
     // The regenerated valley river has banks cut to its own level (layers/wetland): its water
     // ends at them instead of climbing 0.6 m up the bank.
     float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;
@@ -454,21 +376,36 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float coreWidth = 1. - smoothstep(.54, .97, abs(s.across_m) / max(.1, s.half_width));
     tol += cascade * coreWidth * min(1.35, .72 * s.half_width * s.grade);
     bool stone = pf.cam_h.y > 0.5 && stone_material.Load(int3(px, 0)).a > 0.0;
-    float2 q = river_plane(rel); // plane position (m), planet-fixed
+    // Leaves, stems and trunks stand in the water like stones: no film above the waterline.
+    // The tolerance above is for ground only (reversed z: nearer is larger).
+    stone = stone || depth_tex.Load(int3(px, 0)) > ground_depth.Load(int3(px, 0));
     float4 wake = 0.0;
+    float stones = 0.0;
     float2 uj = (q - pf.obstacles.xy) * pf.obstacles.z;
     if (pf.obstacles.z > 0.0 && all(uj > 0.0) && all(uj < 1.0))
     {
         wake = wake_map.SampleLevel(atmo_sampler, uj, 0.0);
         wake.w = (wake.w * 255.0 - 128.0) / 127.0;
-        wake *= 1.0 - smoothstep(0.85, 3.0, fp.major * pf.obstacles.w);
+        float near = 1.0 - smoothstep(0.85, 3.0, fp.major * pf.obstacles.w);
+        wake *= near;
+        stones = near * smoothstep(.0, .08, min(min(uj.x, uj.y), min(1.0 - uj.x, 1.0 - uj.y)));
     }
     float clearance = s.surface_h - h_px;
     // Stagnation at the upstream face converts some velocity head to rise.
-    clearance += wake.x * min(0.62 * dot(s.velocity, s.velocity) / (2.0 * G), 0.4 * s.d_mean);
+    // It climbs the face of the stone, not its top.
+    clearance += (stone ? 0.25 : 1.0) * wake.x * min(0.62 * dot(s.velocity, s.velocity) / (2.0 * G), 0.4 * s.d_mean);
     if (pf.misc.z == 4.0)
         return float4(float3(hit,geom.w-hit,1.0-geom.w)*pf.cam.w*800.0,1.0);
+    // Its bed is cut too, so the depth is the real one and has no steps between segments.
+    if (!stone)
+        s.depth_m = lerp(s.depth_m, max(clearance, 0.0), exact);
     float originalCoverage = s.coverage;
+    if (stone && clearance < 0.0)
+    {
+        // Splash keeps a collar wet, higher round fast water (by eye, UNVERIFIED).
+        float top = 0.07 + 0.22 * saturate(length(s.velocity) / 1.5) + 0.12 * gnoise(q * 5.1, 308u).x;
+        wet = max(wet, 0.55 * (1.0 - smoothstep(0.35, 1.0, -clearance / max(top, 0.03))) * (1.0 - smoothstep(0.03, 0.12, foot)));
+    }
     if (stone)
     {
         // Unlike the DEM, explicit boulders are visible above this waterline.
@@ -485,7 +422,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     if (stone)
         s.depth_m = lerp(s.depth_m,min(s.d_mean,max(bedDist-dist,0.0)),hit);
     if (s.coverage <= 0.002)
-        discard;
+    {
+        if (wet < 0.004 || pf.misc.z > 0.5)
+            discard;
+        return float4(0.0, 0.0, 0.0, wet);
+    }
     if (pf.misc.z > 0.5 && pf.misc.z < 1.5)
         return float4(float3(0.0, 1.0, 1.0) * 1e3 * pf.cam.w * s.coverage, s.coverage); // STW_RIVERS_DEBUG=1
 
@@ -511,12 +452,28 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float ds = (1.0-hit) * min(max(clearance, 0.0), s.d_mean) / max(0.2, incidence);
     float2 delta = -float2(dot(rel, river_frame.east.xyz), dot(rel, river_frame.north.xyz))
         * (min(ds, 0.48) / dist) * smoothstep(0.03, 0.2, incidence);
+    // Waves are carried at the reach's speed. The local speed of lips and pools varies 2.6 times
+    // within metres and would shear them into swirls like a fingerprint.
+    float2 surface_q = q + delta; // where the ray enters the water: waves and bubbles live here
     float along = dot(delta, fdir);
     s.transit_s += along / max(0.05, s.u_mean);
     s.across_m += dot(delta, fcross);
     s.chain_s += along;
     s.wave_cyc += along / max(0.05, s.wave_len);
     s.step_cyc += along / s.step_len;
+    // Pools and lips inside the reach. The toe line is ragged across the channel. Where the
+    // footprint spans a good part of a unit, depth and speed return to the reach mean.
+    float block = clamp(0.45 * s.half_width, 0.3, 1.9); // the stones that make a lip
+    float ragged = 0.55 * gnoise(float2(s.across_m / block, s.step_cyc / 0.7), 71u).x + 0.22 * gnoise(float2(s.across_m / (0.3 * block), s.step_cyc / 0.4), 72u).x;
+    Bedform bf = bedform_at(s.step_cyc + ragged, s.step_len, s.bed, s.slope, s.u_mean, s.d_mean);
+    float seen = 1.0 - smoothstep(0.1, 0.4, fp.major / s.step_len);
+    float2 section = lerp(float2(1.0, 1.0), bedform_section(bf, s.across_m / max(s.half_width, 0.1)), seen);
+    if (!stone)
+        s.depth_m *= section.x;
+    s.transit_s += bf.lag_s;
+    vel *= section.y;
+    speed *= section.y;
+    float rough = smoothstep(0.6, 1.7, section.y); // glassy pools, ruffled lips
     float t = pf.misc.y;
     float agitation = smoothstep(0.02, 0.9, G * s.slope * speed);
     // Hydrographic widths are smoothed over whole reaches. Break the
@@ -529,12 +486,15 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float detail = 1.0 - smoothstep(0.025, 0.08, fp.major);
         bank += 0.24 * detail * gnoise(q * 6.9, 304u).x;
         float line = saturate(bank) * margin - clamp(clearance, -0.26, 0.18) * 0.35;
-        float immersion = smoothstep(0.0, margin * 0.45, s.inset - line);
-        s.coverage *= lerp(immersion, 1.0, smoothstep(0.3, 1.0, fp.major / margin));
+        float immersion = smoothstep(0.0, max(0.03, 1.5 * fp.major), s.inset - line);
+        float resolvedBank = 1.0 - smoothstep(0.3, 1.0, fp.major / margin);
+        if (!stone)
+            wet = max(wet, 0.4 * s.coverage * resolvedBank * (1.0 - immersion) * smoothstep(-0.24, -0.03, s.inset - line));
+        s.coverage *= lerp(1.0, immersion, resolvedBank);
     }
 
     // Slope budget: total from river_at (placeholder until fitted), resolved parts subtracted.
-    float sv_total = s.s_up + s.s_cross;
+    float sv_total = (s.s_up + s.s_cross) * lerp(1.0, lerp(0.75, 1.6, rough), seen);
     float2 slope = 0.0; // resolved slopes in plane axes
     float resolved = 0.0;
     // 1. Standing waves, locked to the bed: l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al.
@@ -555,26 +515,35 @@ float4 fs_rivers(VsOut i) : SV_Target0
         // Section means describe a wave train, not coherent parallel
         // crests spanning an entire wide, nearly flat channel.
         float env = saturate(0.48 + 1.6 * mod.x) * (0.28 + 0.72 * agitation);
+        env *= lerp(1.0, lerp(0.3, 1.1, rough) + 0.8 * bf.brk * exp(-0.5 * bf.x / bf.roller), seen);
         slope += keep * amp * env * cos(ph) * fdir;
         resolved += keep * 0.5 * amp * amp * env * env;
     }
-    // 2. Short waves and boils advected with the flow, two octaves (0.6 m and 0.18 m) sharing
-    // the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.7 / 0.3.
+    // 2. Short waves and boils advected with the flow, three octaves (0.6, 0.18 and 0.054 m)
+    // sharing the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.5 / 0.25 / 0.25; 2.2 cm bubbles below ruffle it further.
+    // Without the last two each sun glint is a hand-sized white blob instead of a sparkle.
     float2 eddy = 0.0;
     float boil = 0.0;
     float smallPacket = 0.;
+    float2 smallWave = 0.;
+    float3 fineWave = 0.;
+    float fineKeep = 0.;
     float lam_t = 0.6;
     [ForceUnroll]
-    for (uint o = 0; o < 2; o++)
+    for (uint o = 0; o < 3; o++)
     {
         float keep = saturate((lam_t / max(foot, 1e-3) - 2.0) * 0.5);
-        float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.7 : 0.3)) * saturate(speed / 0.5);
+        float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.5 : 0.25)) * saturate(speed / 0.5);
         // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
-        float3 packet = keep > 0.0 ? keep * flow_wave(q, vel, lam_t, t, 11u + 2u * o) : 0.0;
-        if (o == 1u) smallPacket = packet.x;
+        float3 packet = keep > 0.0 ? keep * flow_wave(surface_q, s.velocity, lam_t, t, 11u + 2u * o) : 0.0;
+        if (o == 1u) { smallPacket = packet.x; smallWave = packet.yz; }
+        if (o == 2u) { fineWave = packet; fineKeep = keep; }
         float2 wave = packet.yz;
-        boil += packet.x * (o == 0u ? 1.0 : 0.48);
-        eddy += (o == 0u ? 0.073 : 0.019) * wave;
+        if (o < 2u)
+        {
+            boil += packet.x * (o == 0u ? 1.0 : 0.48);
+            eddy += (o == 0u ? 0.073 : 0.019) * wave;
+        }
         slope += amp * wave * (1.0 + 1.25 * agitation);
         resolved += keep * 0.25 * amp * amp;
         lam_t *= 0.3;
@@ -583,8 +552,12 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // Steep downstream faces and converging wakes break locally.
     // Retain darker, unbroken tongues between rollers.
     float breaker = smoothstep(0.09,0.36,-dot(geom.yz,fdir)) * hit;
-    float churn = agitation * saturate(0.37*wake.x + 0.16*wake.z + 0.49*breaker);
+    float churn = agitation * saturate(0.75*wake.x + 0.60*wake.z*wake.z + 0.49*breaker);
     churn *= saturate(0.74 + 1.4 * boil);
+    float contact = 0.0;
+    if (pf.cam_h.y > 0.5 && !stone && foot < 0.05)
+        contact = stone_ring(px, int2(w, h), foot, abs(incidence)) * (1.0 - smoothstep(0.02, 0.05, foot));
+    churn = saturate(churn + contact * smoothstep(0.1, 0.7, speed) * saturate(0.6 + 1.6 * boil));
     drift.y -= wake.w * (0.16 + 0.25 * wake.z);
     drift.x += wake.x * 0.12;
     slope = slope * (1.0 - 0.37 * hit) + hit * geom.yz;
@@ -600,7 +573,23 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // The core of an upwelling carries bubbles. The gaps expose
     // the bed through the smoother water between these cores.
     rapid *= smoothstep(-.18, .24, boil);
-    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, rapid, smallPacket, froth);
+    // Fine grain: the 5 cm waves above and 2 cm bubbles, which also ruffle clear water.
+    float grain_fade = saturate((0.054 / max(face_foot, 1e-3) - 2.0) * 0.5);
+    float fizz_keep = saturate((0.022 / max(face_foot, 1e-3) - 2.0) * 0.5);
+    float3 fizz = fizz_keep > 0.0 ? fizz_keep * flow_wave(surface_q, s.velocity, 0.022, t, 345u) : 0.0;
+    float3 bubbles = grain_fade * fineWave.xyz;
+    float spray_keep = saturate((0.008 / max(face_foot, 1e-3) - 2.0) * 0.5);
+    float3 spray = spray_keep > 0.0 ? spray_keep * flow_wave(surface_q, s.velocity, 0.008, t, 346u) : 0.0;
+    float ripple = saturate(speed / 0.5);
+    slope += 0.05 * ripple * fizz.yz;
+    resolved += 0.0020 * ripple * ripple * fizz_keep * fizz_keep;
+    // Two causes of foam: the jump at the toe of a lip (bedform.slang), and the placed stones,
+    // whose bows and wakes gather it and leave clearer tongues between (by eye, UNVERIFIED).
+    float gate = lerp(1.0, .25 + 1.6 * saturate(wake.x + wake.z), stones);
+    float2 ww = river_foam(bf, s, t, min(fp.major, face_foot), drift, churn, gate, smallPacket, float3(bubbles.x, fizz.x, spray.x), float3(grain_fade * fineKeep, fizz_keep, spray_keep), froth);
+    // Lumpy relief: 18 cm heaps, 5 cm and 2 cm bubble clusters.
+    float2 lumps = 0.42 * smallWave + 0.40 * bubbles.yz + 0.30 * fizz.yz + 0.25 * spray.yz;
+    froth += float2(dot(lumps, fdir), dot(lumps, fcross));
     // A steep sheet separates from the surveyed slope. Keep a thinner
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
@@ -649,15 +638,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // bubbles. In particular the falling sheet loses mesh coverage on
     // steep breaks, right where the roller is most active.
     float impactZone = saturate(2. * plume + smoothstep(.15, .65, s.grade));
-    float grains = 1.0 - smoothstep(.009,.028,face_foot);
+    float grains = max(hit, impactZone) * (1.0 - smoothstep(.009,.028,face_foot));
     if (grains > .001 && aer > .001)
     {
-        // Foam ends in clusters of bubbles, not in an edge: strongest at half cover, mean kept.
-        float fine = 1.0 - smoothstep(.004,.011,face_foot);
-        float dots = flow_wave(q,vel,.061,t,343u).x + (fine > 0.0 ? .8 * fine * flow_wave(q,vel,.022,t,345u).x : 0.0);
-        aer = lerp(aer, saturate(aer + 5.0 * aer * (1.0 - aer) * dots), grains);
-        grains *= max(hit, impactZone);
-        float3 bubbles = flow_wave(q,vel,.059,t,341u);
         float holes = smoothstep(-.35,.24,.65 * boil + bubbles.x + .17*froth.y);
         float coverage = saturate(aer + 2.3 * aer * (1.0-aer) * bubbles.x);
         aer = lerp(aer,coverage * (.12 + .88*holes),grains);
@@ -665,16 +648,18 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     // At the foot of a jet, overlapping aerated layers still scatter
     // beneath gaps in the surface bubbles. Let that layer thin downstream.
-    float cloud = submerged * saturate(.72 + 1.1 * boil + .82 * smallPacket);
+    float cloud = .5 * submerged * saturate(.72 + 1.1 * boil + .82 * smallPacket);
     aer += (1. - aer) * cloud;
     // A wet dark chute behind the jet should not show through as
     // dry vegetation. Thin, incompletely aerated areas retain the
     // underlying rock texture at reduced brightness.
     s.coverage *= 1.0 - 0.09 * chute;
+    // A thin sheet over a stone is clear and dark. Foam lies in the water round it.
+    if (stone) aer *= smoothstep(.02, .22, clearance);
     // Tilt the local plane toward the bed on chutes.
     slope -= fdir * clamp(s.grade, 0.0, 2.5);
     slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
-    float sv = max(sv_total - resolved, 1e-3) + 0.004 * agitation;
+    float sv = max(sv_total - resolved, 1e-3) + (0.004 + 0.012 * rough * seen) * agitation;
     float3 s2 = float3(0.5 * sv, 0.5 * sv, 0.0);
 
     // Normal from the resolved slopes (plane axes -> local east/north).
@@ -689,21 +674,28 @@ float4 fs_rivers(VsOut i) : SV_Target0
 
     // Light.
     float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+    float open = 1.0;
+    if (pf.cam_h.y > 0.5)
+    {
+        vis *= local_sun.Load(int3(px, 0));
+        open = canopy_gap(px, int2(w, h), foot, abs(dot(vw, n)));
+    }
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n) * pf.sky_ratio.rgb;
+    // Under crowns the water sees leaves from below instead of sky: they pass and
+    // scatter about 5, 6 and 3.5 percent of the light on them, trunks and litter included (by
+    // eye, UNVERIFIED).
+    float3 roof = float3(.05, .06, .035) / 3.14159265 * (sun_radiance(rel) * max(dot(lw, n), 0.0) + e_sky);
+    e_sky = lerp(3.14159265 * roof, e_sky, open);
     float n_w = pf.rrs.w;
     float glint = l.z > 0.0 ? water_brdf_glint(n_w, s2, l, v) * l.z : 0.0;
     float3 rw = reflect(-vw, m);
     rw = normalize(rw + n * max(0.02 - dot(rw, n), 0.0)); // keep the mirror ray above the horizon
     float f = mean_fresnel(v.z, sv);
-    float3 l_sky = water_sky_light(rw, sky_radiance(rw));
-    float reflectivity = smoothstep(1.5,4.0,s.half_width) * (1.0 - smoothstep(.2,.6,agitation));
-    if (pf.cam_h.z > .5 && reflectivity > 0.0 && dot(rw,n) < .55)
-    {
-        float3 surface = rel + vw * min(ds,dist * .9);
-        float3 reflected = bank_light(surface, rw, n, l_sky, float2(w,h));
-        l_sky = lerp(l_sky,reflected,reflectivity * (1.0 - smoothstep(.35,.55,dot(rw,n))));
-    }
+    float3 l_sky = lerp(roof, water_sky_light(rw, sky_radiance(rw)), open);
+    if (pf.cam_h.z > .5)
+        // From where the view ray meets the water, not from the bed below it.
+        l_sky = scene_light(rel + vw * min(max(clearance, 0.0) / max(0.02, incidence), dist * .98), rw, dot(rw, n), l_sky, float2(w, h));
     float cl = max(dot(lw, n), 0.0);
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
     float cv_w = sqrt(max(1.0 - (1.0 - v.z * v.z) / (n_w * n_w), 0.0));
@@ -743,11 +735,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float tail = wake_map.SampleLevel(atmo_sampler, origin - upflow, 0).z;
         entrained += (.38 * lee + .14 * tail) * (1.0 - smoothstep(.85, 3.0, fp.major * pf.obstacles.w));
     }
-    float air = agitation * (1.0 - chute) * smoothstep(.14, 1.05, entrained + .26 * ww.x);
+    float air = 0.5 * agitation * (1.0 - chute) * smoothstep(.14, 1.05, entrained + .26 * ww.x);
     air += (1. - air) * max(plume * .58, submerged);
     // Fast, steep flow carries air beneath gaps in the surface foam
     // even where no obstacle wake or plunging jet was resolved.
-    air += (1. - air) * .44 * rapid * smoothstep(.035, .26, depth) * (1. - headwall);
+    air += (1. - air) * .18 * rapid * smoothstep(.035, .26, depth) * (1. - headwall);
     float extinction = 3.4 * air * clamp(.88 + 1.7 * boil, .16, 1.75);
     // Mix scattering sources by optical depth, limiting the bubble layer
     // to the top of the flow. The bed and the gravel share the same loss.
@@ -758,15 +750,15 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float3 e_d = e_sun * cl + e_sky;
     float3 up_deep = rrs * e_d * (1.0 - tr); // water column only; the bed comes from color.hdr
 
-    // Whitewater as a prefiltered aeration field (water-rivers-0010; see river_aeration).
+    // Whitewater as a prefiltered aeration field (water-rivers-0010; river_foam).
     float2 foam_sl = froth.x * fdir + froth.y * fcross;
     float3 foam_n = normalize(m - foam_sl.x * river_frame.east.xyz - foam_sl.y * river_frame.north.xyz);
     float3 foam_light = e_sun * saturate(dot(lw, foam_n)) + e_sky * (0.6 + 0.4 * dot(n, foam_n));
-    // Dense whitewater albedo 0.5 (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
+    // Dense whitewater albedo 0.43, inside the measured range (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
     // little lower, UNVERIFIED); partial aeration is a lerp toward it, so water and bed show through.
     // Thin foam (soft edges, lace) is darker than a dense mat: thin foam about 0.18 (Dierssen
     // 2019), so the albedo rises from 0.25 at trace cover to 0.5 at full (linear: UNVERIFIED).
-    float3 foam_rad = float3(0.47, 0.5, 0.5) * (0.5 + 0.5 * ww.y) / 3.14159265 * foam_light;
+    float3 foam_rad = float3(0.40, 0.43, 0.43) * (0.5 + 0.5 * ww.y) / 3.14159265 * foam_light;
 
     float3 water = glint * e_sun + f * l_sky + (1.0 - f) * up_deep;
     // Bed radiance is already in color.hdr (dry terrain shading): attenuated by the surface
@@ -790,12 +782,13 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float2 warp = gnoise(bed * 1.84, 211u).yz;
         float2 uv_bed = bed / 0.137 + 0.235 * float2(-warp.y, warp.x);
         float3 sun_dir = float3(dot(lw, river_frame.east.xyz), dot(lw, river_frame.north.xyz), cl);
-        float3 gravel = cobble_light(uv_bed, e_sun, e_sky, sun_dir, cl, fp.major / 0.137);
-        float blend = 0.53 * show;
+        // Diatoms and algae coat stones that stay under water golden brown.
+        float3 gravel = cobble_light(uv_bed, e_sun, e_sky, sun_dir, cl, fp.major / 0.137) * float3(1.08, 0.88, 0.50);
+        float blend = 0.7 * show;
         rad += blend * (1.0 - f) * (1.0 - aer) * ao * tr * gravel;
         bed_w *= 1.0 - blend;
     }
-    float a = s.coverage * (1.0 - bed_w);
+    float a = s.coverage * (1.0 - bed_w) + (1.0 - s.coverage) * wet;
     // premultiplied: dst = src.rgb + dst x (1 - a)
     return float4(rad * pf.cam.w * s.coverage, a);
 }
