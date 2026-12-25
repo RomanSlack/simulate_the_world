@@ -93,6 +93,7 @@ May not change alone: shader and Rust twin together (`tests/veg_aggregate.rs`, `
 ## Budgets
 
 - **GPU time:** ADR 0017's frame plan gives "terrain, soil and rock materials" **0.3 ms** of the 1.5 ms material resolve below 1 km. ADR 0018 proposes 0.8 ms (0.5 lookup plus 0.3 bake) for a page cache; that needs an ADR 0017 amendment naming where the 0.5 comes from. The spike (materials-0002) measures both the cache and per-pixel evaluation; the budget line is set from its numbers, 0.3 ms if it fits.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at e08097b9; (a) at 1e2b7bcb, (b) at 40c8a450), `materials.detail`: valley-trees 2.04 / 2.08 (a), vv009 1.71 / 1.73 (a), vv001 1.16 / 1.18, olympus-air 1.13 / 1.14, owner 0.55 / 0.56, Dive at 88 m 1.02 / 1.04, summit 0.42 / 0.42 (b). The RTX 4070 SUPER has not been timed on this build.
 - **VRAM:** two Rgba16Float screen targets, 33 MB at 1080p; a page cache would add 128 to 256 MB (ADR 0018).
 - **Disk:** none.
 

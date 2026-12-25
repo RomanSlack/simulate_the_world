@@ -65,6 +65,7 @@ LOD switches keep the crown's leaf area (cards x area constant), so a crown's me
 ## Budgets
 
 - GPU: proposed 2.0 ms in the Valley View profile (ADR 0019: 41.7 ms frame, aim 33 ms) at 1920 x 1080 on the RTX 4070 SUPER. The Dive budget (ADR 0017: vegetation 3.0 ms shared by all plant layers) is not claimed yet.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450): `trees_broadleaf.draw` valley-trees 0.34 / 0.34, owner-lowsun 0.16 / 0.16, owner 0.12 / 0.12, olympus-air 0.11 / 0.11; `trees_broadleaf.sun` owner-lowsun 0.49 / 0.49, olympus-air 0.19 / 0.20. No view stands in a grove. The RTX 4070 SUPER has not been timed on this build.
 - CPU: cull and bucket per frame (about 37,000 placed trees); placement on a thread when the camera moves 1 km.
 - VRAM: archetype library about (see log) MB, instance buffer 4 MB.
 
