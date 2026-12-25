@@ -142,13 +142,19 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     if (fr.leaf.y > 0.0)
         want = full * s.refl.w * s.refl.w / (fr.leaf.y * fr.leaf.y);
     float k = clamp(want, min(24.0, full), full);
+    // Instances share a draw with trees that need up to 1.4 times as many leaves (pass.rs).
+    if (float(rank) >= k)
+    {
+        o = (VOut)0;
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
+        return o;
+    }
     float2 lod = leaf_lod(float(rank), k, full);
     float grow = lod.x, area = lod.y;
     float size = float((rec.z >> 8u) & 255u) / 128.0;
     uint code = (rec.z >> 8u) & 255u;
     bool twig = code >= 252u;
     float len = s.refl.w * size * sqrt(area) * grow * max(1.0, scale);
-    bool gone = float(rank) >= k;
 
     float3 lp = a.box.xyz + a.box.w * float3(float(rec.x & 65535u), float(rec.x >> 16u), float(rec.y & 65535u)) / 65535.0;
     float3 n = unoct((rec.y >> 16u) & 255u, rec.y >> 24u);
@@ -219,7 +225,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 w = off + yaw(q * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, false);
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
     float3 was = b.x * fr.enu_e.xyz + b.y * fr.enu_n.xyz + b.z * fr.enu_u.xyz;
-    o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));
+    o.pos = mul(fr.view_proj, float4(e, 1.0));
     o.motion = object_motion(fr.view_proj, e, was);
     o.wp = w;
     o.n = yaw(nv, irot);
