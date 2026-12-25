@@ -189,3 +189,44 @@ fn far_tufts_follow_the_blades_water() {
     assert!((v[4] - 0.31).abs() < 1e-3 && v[5] == 75.0, "lake bank: size {} cured {}, the blades have .31 and 75", v[4], v[5]);
     assert_eq!(v[6..], [1.0, 200.0], "outside the blades' window its edge texels must not count");
 }
+
+/// Wind bends a blade, it does not stretch it. The push used to be added to the rest shape: a
+/// leaning stalk grew by 28 % at 20 m/s, one leaning into the wind shrank by 18 %.
+#[test]
+fn wind_keeps_the_length_of_a_blade() {
+    if !compiler() {
+        return;
+    }
+    let text = between(GRASS, "float3 drift = gusts[0] * give * len;", "if (kinked)");
+    let turned = if GRASS.contains("float3 turned(") { function(GRASS, "turned") } else { "" };
+    let code = format!(
+        "struct float3 {{ float x, y, z; }};
+        static float3 operator+(float3 a, float3 b) {{ return {{a.x + b.x, a.y + b.y, a.z + b.z}}; }}
+        static float3 operator-(float3 a, float3 b) {{ return {{a.x - b.x, a.y - b.y, a.z - b.z}}; }}
+        static float3 operator*(float3 a, float s) {{ return {{a.x * s, a.y * s, a.z * s}}; }}
+        static float3 operator*(float s, float3 a) {{ return a * s; }}
+        static float length(float3 a) {{ return sqrtf(a.x * a.x + a.y * a.y + a.z * a.z); }}
+        static float3 normalize(float3 a) {{ return a * (1 / length(a)); }}
+        {} {} {turned}\n",
+        function(GRASS, "bez"),
+        function(GRASS, "bez_d"),
+    );
+    // stalks (give 1.3) and leaves (.8), upright to well bent, at 10 and 20 m/s either way
+    let body = format!(
+        "float3 up = {{0, 0, 1}}; float len = .5f, buried = 0;
+        for (float give : {{1.3f, .8f}}) for (float lean : {{.05f, .45f, .9f}}) for (float wind : {{-20.f, -10.f, 10.f, 20.f}}) {{
+            float push = .69f * wind / (7 + fabsf(wind)) * 1.17f, l1 = lean * 1.6f + .1f;
+            float3 gusts[2] = {{{{push, 0, 0}}, {{0, 0, 0}}}}, p0 = {{0, 0, 0}};
+            float3 p1 = p0 + float3{{sinf(lean), 0, cosf(lean)}} * (len * .5f), p2 = p1 + float3{{sinf(l1), 0, cosf(l1)}} * (len * .5f);
+            float bent = 0, still = 0, off = 1; float3 a = p0, b = p0;
+            for (int k = 1; k <= 200; k++) {{
+                float t = k / 200.f, span = t; {text}
+                bent += length(pc - a); still += length(pc + before - b);
+                float3 d = normalize(pc - a); off = min(off, d.x * tg.x + d.z * tg.z); a = pc; b = pc + before; }}
+            printf(\"%g\\n%g\\n%g\\n\", bent / still, still / len, off); }}"
+    );
+    let v = run("length", &code, &body);
+    let ratio: Vec<f32> = v.chunks(3).map(|c| c[0]).collect();
+    println!("tangent, least cosine {:.3}", v.chunks(3).map(|c| c[2]).fold(1.0, f32::min));
+    assert!(ratio.iter().all(|r| (r - 1.0).abs() < 0.01), "length in the wind over length at rest: {ratio:.2?}");
+}

@@ -753,6 +753,13 @@ float3 bez(float3 p0, float3 p1, float3 p2, float t)
     return u * u * p0 + 2.0 * u * t * p1 + t * t * p2;
 }
 
+// A gust turns a blade about its foot, it does not stretch it: `rest` pushed, at its own length.
+float3 turned(float3 rest, float3 push)
+{
+    float3 to = rest + push;
+    return to * (length(rest) / max(length(to), 1e-6));
+}
+
 float3 bez_d(float3 p0, float3 p1, float3 p2, float t)
 {
     return 2.0 * (1.0 - t) * (p1 - p0) + 2.0 * t * (p2 - p1);
@@ -1251,8 +1258,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     t = lerp(buried, 1., t);
     float span = t - buried;
     float3 drift = gusts[0] * give * len;
-    float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
-    float3 before = (gusts[1] - gusts[0]) * (give * len * span * (.3*(1.-buried) + .2*span));
+    float push = span * (.3*(1.-buried) + .2*span);
+    float3 foot = bez(p0, p1, p2, buried);
+    float3 rest = bez(p0, p1, p2, t) - foot;
+    float3 pc = foot + turned(rest, drift * push);
+    float3 before = turned(rest, gusts[1] * (give * len * push)) - turned(rest, drift * push);
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
     if (kinked)
     {
@@ -1260,14 +1270,15 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         float tk = .28 + .42 * r12;
         if (t > tk)
         {
-            float3 pk = bez(p0, p1, p2, tk) + drift * (tk * (.3 + .2*tk));
+            float3 stub = bez(p0, p1, p2, tk) - foot;
+            float3 pk = foot + turned(stub, drift * (tk * (.3 + .2*tk)));
             float fold = 1.35 + .75 * r11; // from vertical
             float turn = 1.6 * (r9 - .5);
             float3 out2 = dir * cos(turn) + cross(up, dir) * sin(turn);
             float3 dk = up * cos(fold) + out2 * sin(fold);
             pc = pk + dk * ((t - tk) * len * .9);
             pc += up * max(0., .006 + .01 * r8 - dot(pc - base, up));
-            before = (gusts[1] - gusts[0]) * (give * len * tk * (.3 + .2*tk));
+            before = turned(stub, gusts[1] * (give * len * tk * (.3 + .2*tk))) - (pk - foot);
             tg = normalize(lerp(tg, dk, saturate((t - tk) * 12.)));
         }
     }
