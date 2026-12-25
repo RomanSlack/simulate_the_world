@@ -27,6 +27,10 @@
 //! the channel.
 
 mod contact;
+#[cfg(test)]
+mod contracts;
+#[cfg(test)]
+mod handover;
 mod order;
 pub mod species;
 
