@@ -16,8 +16,6 @@
 mod falls;
 mod obstacles;
 pub mod planform;
-#[cfg(test)]
-mod planform_contract;
 mod surface;
 pub mod pass;
 

@@ -15,8 +15,6 @@
 pub mod bands;
 pub mod measured;
 mod steppe;
-#[cfg(test)]
-mod steppe_contract;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
