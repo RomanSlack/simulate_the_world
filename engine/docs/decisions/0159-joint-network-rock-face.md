@@ -33,7 +33,7 @@ Who draws which scale: terrain-a's pages 16 m and up, this material 6 m and less
 
 ## Consequences
 
-- Cost of `geology.material`, p50 on a busy, shared RTX 4090, one run each: vv014 0.20 to 0.33 ms, 20 m 0.57 to 0.77 ms. Not timed on the reference machine.
+- Cost of `geology.material`, p50 on a busy, shared RTX 4090: vv014 0.20 to 0.33 ms (one run), 20 m 0.57 to 0.77 ms (two runs), 300 m 0.39 to 0.63 ms (the quieter of two runs, the other read 1.88). Not timed on the reference machine.
 - From 20 m the wide joints of one set read as parallel black stripes. The blind review prefers the old cells there, by a small margin.
 - Silhouettes do not move: this is shading. Real edges need `cliffs`, the pages, or ADR 0165 and 0177.
 - Changing a spacing, width or activity needs new `GAP_MEAN` and `RATE` tables (the test `far_means_are_measured` prints them).
