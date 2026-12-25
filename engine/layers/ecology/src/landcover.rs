@@ -98,8 +98,8 @@ pub fn land_cover(state: &PageSet, water: &[Wet]) -> Option<LandCover> {
         }
     }
     for (t, &s) in v.iter_mut().zip(&wet) {
-        t[0] += (0.80 - t[0]).max(0.0) * s * s; // willow and rose along the bank
-        t[1] += (0.95 - t[1]).max(0.0) * s;
+        t[0] += (0.80 * t[3] - t[0]).max(0.0) * s * s; // willow and rose along the bank
+        t[1] += (0.95 * t[3] - t[1]).max(0.0) * s;
         t[2] *= 1.0 - 0.9 * s;
     }
     let rgba = v.iter().flat_map(|t| t.map(|x| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();

@@ -128,7 +128,8 @@ float4 cover_at(float2 du, float along)
 {
     float2 uv = (F.steppe_cover.xy + du / 16384.0) * F.steppe_cover.zw;
     bool on = F.steppe_cover.z > 0.0 && all(uv > 0.0) && all(uv < 1.0);
-    return on ? land_cover.SampleLevel(land_sampler, uv, max(log2(max(along, 1.0) / 70.0), 0.0)) : float4(0.0, 0.0, 0.0, 0.0);
+    float4 c = on ? land_cover.SampleLevel(land_sampler, uv, max(log2(max(along, 1.0) / 70.0), 0.0)) : float4(0.0, 0.0, 0.0, 0.0);
+    return float4(c.xyz / max(c.w, 1.0 / 255.0), c.w); // the map's shares are of the whole cell
 }
 
 // Salt keeps pans bare.
@@ -352,6 +353,23 @@ float3 broad_normal(int2 px, float3 n)
     return normalize(s);
 }
 
+// Distance at which the view ray first dips among the shrubs standing on a rise nearer than `far`,
+// 0 if it never does. Without it, crowns are cut off where the ground behind them drops away.
+float rise_at(float3 v, float far)
+{
+    float from = 0.0;
+    float t = 3.0, last = 3.0;
+    float k = pow(max(far / 3.0, 1.0), 1.0 / 15.0);
+    for (uint i = 0u; i < 16u; i++)
+    {
+        if (from == 0.0 && dot(v * t, F.steppe_up.xyz) - ground_up(v * t) < SHRUB_H)
+            from = last;
+        last = t;
+        t *= k;
+    }
+    return from;
+}
+
 SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 {
     float dist = length(p);
@@ -400,7 +418,17 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     if (ws > 0.0)
     {
         float3 a = p - v * sm;
-        hs = nearest(march(la, a, v, sm, up, false, true, f, 10u, 30u), march(lb, a, v, sm, up, true, true, f, 12u, 36u));
+        float rise = dist - sm > 4.0 ? rise_at(v, dist - sm) : 0.0;
+        if (rise > 0.0)
+        {
+            float3 b = v * rise;
+            float fr = f * rise / dist;
+            hs = nearest(march(la, b, v, dist - sm - rise, up, false, true, fr, 10u, 30u), march(lb, b, v, dist - sm - rise, up, true, true, fr, 12u, 36u));
+            if (hs.hit > 0.5)
+                sm = dist - rise; // the hit counts from the rise
+        }
+        if (hs.hit < 0.5)
+            hs = nearest(march(la, a, v, sm, up, false, true, f, 10u, 30u), march(lb, a, v, sm, up, true, true, f, 12u, 36u));
     }
 
     // bunchgrass over soil (straw hue: seven measured cured grasses, measured-optics.md)
@@ -443,6 +471,10 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 
     float3 mean_r = lerp(o.ratio, sage * 1.02, fs);
     float3 mean_n = normalize(lerp(o.n, toward, 0.7 * fs));
+    // Past the plants drawn one by one, the mean has to darken towards the sun as they do: drawn
+    // plants measured 0.6 of it with the sun ahead and 1.2 with the sun behind (audit-terrain).
+    float3 vh = v - up * dot(v, up), lh = l - up * dot(l, up);
+    mean_r *= 1.0 - 0.12 * dot(vh, vh) - 0.30 * dot(vh, lh);
     if (ws > 0.0)
     {
         float3 r = o.ratio;

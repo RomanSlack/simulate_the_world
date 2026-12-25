@@ -35,12 +35,15 @@ fn cover_at(c: &LandCover, i: u32, j: u32) -> [f32; 4] {
     };
     let ((x0, x1, u), (y0, y1, v)) = (at(i, c.origin[0], c.size[0]), at(j, c.origin[1], c.size[1]));
     let px = |x: usize, y: usize, k: usize| c.rgba[(y * c.size[0] as usize + x) * 4 + k] as f32 / 255.0;
-    std::array::from_fn(|k| {
+    let c: [f32; 4] = std::array::from_fn(|k| {
         (px(x0, y0, k) * (1.0 - u) + px(x1, y0, k) * u) * (1.0 - v) + (px(x0, y1, k) * (1.0 - u) + px(x1, y1, k) * u) * v
-    })
+    });
+    let part = c[3].max(1.0 / 255.0); // the map's shares are of the whole cell
+    [c[0] / part, c[1] / part, c[2] / part, c[3]]
 }
 
-/// Shares of cells holding a sagebrush and a tussock at (i, j), in 1/256. `tilt`: 1 - cos of the
+/// Shares of cells holding a sagebrush and a tussock at (i, j), in 1/256, over the whole cell: the
+/// shader draws every plant it hits whole, whatever part of the cell is steppe. `tilt`: 1 - cos of the
 /// ground's slope; plants thin out from 18 to 26 degrees, so none is cut where the steppe ends.
 pub fn densities(cover: &LandCover, i: u32, j: u32, tilt: f32) -> [u8; 2] {
     let gentle = 1.0 - smoothstep(0.05, 0.10, tilt);
@@ -76,5 +79,13 @@ mod tests {
         assert!(brush[0] > 1.4 * steppe[0], "{brush:?} {steppe:?}");
         assert_eq!(densities(&flat([115, 40, 13, 255]), 16384 * 40, 16384 * 40, 0.12), [0, 0]);
         assert!((0.15..0.5).contains(&steppe[0]), "{steppe:?}");
+    }
+
+    /// A cell half steppe, half forest grows half the plants of a whole one.
+    #[test]
+    fn mixed_cells_grow_the_steppe_of_their_part() {
+        let flat = |v: [u8; 4]| LandCover { face: 4, origin: [0, 0], size: [256, 256], rgba: v.repeat(256 * 256) };
+        let (all, half) = (mean(&flat([128, 40, 12, 255])), mean(&flat([64, 20, 6, 128])));
+        assert!((0..2).all(|k| (all[k] * 128.0 / 255.0 - half[k]).abs() < 0.02), "{all:?} {half:?}");
     }
 }
