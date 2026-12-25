@@ -20,6 +20,7 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "autumn.slang"
 
 static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
@@ -90,7 +91,7 @@ bool hand_has_cell(int3 c)
     return false;
 }
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
-[[vk::binding(10, 0)]] Texture2D<float4> season_canopy; // season.canopy (ADR 0130): broadleaf canopy over its summer colour, leaves kept
+[[vk::binding(10, 0)]] Texture2D<float4> season_canopy; // season.canopy (ADR 0130): colour of the turned share of the broadleaves, share still green (autumn_over)
 [[vk::binding(11, 0)]] Texture2D<float4> season_ground; // season.ground: the ground over its summer albedo
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
 
@@ -770,15 +771,18 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Autumn (ADR 0130): the deciduous share turns, thins to the leaf-off cover and
                     // drops its leaves on the solved ground.
                     float4 season = season_canopy.Load(int3(px, 0));
-                    float3 season_g = season_ground.Load(int3(px, 0)).rgb;
-                    if (F.refl.y < 0.5 && any(abs(float4(season_g, 1.0) * season - 1.0) > 0.004))
+                    float4 season_g = season_ground.Load(int3(px, 0));
+                    if (F.refl.y < 0.5 && (season.a < 0.996 || any(abs(season_g.rgb - 1.0) > 0.004)))
                     {
-                        c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER) * (1.0 - season.a);
+                        float days;
+                        uint kind = autumn_unpack(season_g.a, days);
+                        float keep = autumn_mean(kind, days, 3.0, 0.5, 1.0).keep;
+                        c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER) * (1.0 - keep);
                         c_s = surface_cover(c_in, dot(n, up));
                         fr = stand_fractions(c_s, form, v, l, n, up);
-                        rho_c *= lerp(float3(1.0, 1.0, 1.0), season.rgb, dec);
-                        tau_c *= lerp(float3(1.0, 1.0, 1.0), season.rgb * season.a, dec);
-                        rg *= season_g;
+                        rho_c = lerp(rho_c, autumn_over(rho_c, season.rgb, season.a), dec);
+                        tau_c = lerp(tau_c, autumn_over(tau_c, season.rgb, season.a) * keep, dec);
+                        rg *= season_g.rgb;
                         tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
                         tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
                         lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);

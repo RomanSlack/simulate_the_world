@@ -43,17 +43,26 @@ static const float2 AUT_FALL[7] = {
 // is measured (docs/research/measured-optics.md); the red and russet leaves are estimates.
 static const float3 AUT_LEAF0[7] = {
     float3(0.30, 0.20, 0.10), float3(0.44, 0.190, 0.020), float3(0.30, 0.045, 0.028), float3(0.25, 0.095, 0.040),
-    float3(0.34, 0.150, 0.025), float3(0.42, 0.260, 0.020), float3(0.295, 0.201, 0.100) };
+    float3(0.34, 0.150, 0.025), float3(0.44, 0.310, 0.022), float3(0.295, 0.201, 0.100) };
 static const float3 AUT_LEAF1[7] = {
     float3(0.30, 0.20, 0.10), float3(0.51, 0.327, 0.013), float3(0.40, 0.230, 0.030), float3(0.28, 0.190, 0.070),
-    float3(0.45, 0.320, 0.030), float3(0.46, 0.350, 0.025), float3(0.295, 0.201, 0.100) };
+    float3(0.45, 0.320, 0.030), float3(0.47, 0.385, 0.030), float3(0.295, 0.201, 0.100) };
 
 struct AutumnPlant
 {
     float turned; // 0 green, 1 full colour
     float keep;   // share of the leaves on the plant
-    float3 canopy; // canopy colour from above over its summer colour
+    float green;  // share of the canopy that still shows its summer colour
+    float3 rest;  // what the other share shows (turned leaves, twigs, litter), times that share,
+                  // per unit of the canopy's summer luminance
 };
+
+// A canopy or ground of reflectance `summer` now. The satellite's autumn colour at the brightness
+// this plant had: a ratio to the mean summer canopy would keep a deep green plant green.
+float3 autumn_over(float3 summer, float3 rest, float green)
+{
+    return summer * green + rest * dot(summer, float3(0.2126, 0.7152, 0.0722));
+}
 
 // Day of year the plants of `kind` turn at a place. `south` and `east`: parts of the slope's unit normal.
 float autumn_turn_day(uint kind, float elevation_m, float south, float east)
@@ -71,8 +80,9 @@ AutumnPlant autumn_plant(uint kind, float days, float u)
     AutumnPlant a;
     a.turned = kind == AUT_NONE ? 0.0 : smoothstep(-8.0, 8.0, days);
     a.keep = 1.0 - smoothstep(AUT_FALL[kind].x, AUT_FALL[kind].y, days);
-    float3 leaf = lerp(AUT_GREEN[kind], lerp(AUT_HUE0[kind], AUT_HUE1[kind], autumn_hue(kind, u)), a.turned);
-    a.canopy = lerp(AUT_BARE[kind], leaf, a.keep) / AUT_GREEN[kind];
+    a.green = a.keep * (1.0 - a.turned);
+    a.rest = (lerp(AUT_HUE0[kind], AUT_HUE1[kind], autumn_hue(kind, u)) * (a.keep * a.turned) + AUT_BARE[kind] * (1.0 - a.keep))
+        / dot(AUT_GREEN[kind], float3(0.2126, 0.7152, 0.0722));
     return a;
 }
 
@@ -87,8 +97,22 @@ AutumnPlant autumn_mean(uint kind, float days, float spread, float u, float w)
     AutumnPlant e = autumn_plant(kind, days + 0.8 * spread, lerp(u, 0.7, w));
     a.turned = 0.2 * (a.turned + b.turned + c.turned + d.turned + e.turned);
     a.keep = 0.2 * (a.keep + b.keep + c.keep + d.keep + e.keep);
-    a.canopy = 0.2 * (a.canopy + b.canopy + c.canopy + d.canopy + e.canopy);
+    a.green = 0.2 * (a.green + b.green + c.green + d.green + e.green);
+    a.rest = 0.2 * (a.rest + b.rest + c.rest + d.rest + e.rest);
     return a;
+}
+
+// Rubber rabbitbrush flowers late: share of its shoot tips in gold flower. It opens in the last days
+// of August and is in full gold through September and early October, a week earlier per 500 m up
+// (USDA Fire Effects Information System: August to October); then the heads stand on as grey-tan
+// seed. The flower's colour and the seed heads' are estimates.
+static const float3 RABBITBRUSH_GOLD = float3(0.52, 0.36, 0.035);
+static const float3 RABBITBRUSH_SEED = float3(0.34, 0.27, 0.165);
+float2 rabbitbrush_bloom(float doy, float elevation_m, float u) // x in flower, y gone to seed
+{
+    float d = doy + (elevation_m - 1400.0) * 0.014 + (u - 0.5) * 16.0;
+    float over = smoothstep(288.0, 304.0, d);
+    return float2(smoothstep(238.0, 254.0, d) * (1.0 - over), over);
 }
 
 // season.ground alpha: kind and days since the turn in one half float (0: no autumn here).

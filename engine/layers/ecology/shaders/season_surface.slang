@@ -1,9 +1,10 @@
 // season.surface (src/season.rs, proposed ADR 0130): what autumn does to the plants and the ground
 // of each pixel, once, so that near plants, thickets, stands and bare terrain all change together.
-//   season.canopy: rgb broadleaf canopy colour now over its summer colour, a share of leaves on the plants
+//   season.canopy: rgb what the turned and shed share of the broadleaf canopy shows (AutumnPlant.rest),
+//                  a share still in summer colour; use with autumn_over()
 //   season.ground: rgb what terrain's summer albedo is multiplied by, a kind and days since the turn
 //                  of the plant group here (autumn_pack; 0: no autumn)
-// Written neutral (1) off land, off the community field and past FADE_M of footprint, where
+// Written neutral (0, 0, 0, 1 and 1, 1, 1, 0) off land, off the community field and past FADE_M of footprint, where
 // terrain's albedo is a fall composite already. No `continue` or `break` in loops.
 #include "procgen.slang"
 #define ECO_SET 1
@@ -98,7 +99,7 @@ void season_main(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= size))
         return;
     int2 px = int2(id.xy);
-    float4 canopy = float4(1.0, 1.0, 1.0, 1.0);
+    float4 canopy = float4(0.0, 0.0, 0.0, 1.0);
     float4 ground = float4(1.0, 1.0, 1.0, 0.0);
     if (vis_depth.Load(int3(px, 0)) > 0.0)
     {
@@ -156,10 +157,9 @@ void season_main(uint3 id : SV_DispatchThreadID)
             uint3 hp = patch_at(key, PATCH_SHIFT);
             float off = (unit(hc.x) * 2.0 - 1.0) * 7.0 * see_clone;
             float spread = AUT_SPREAD - 7.0 * see_clone;
-            float3 col = float3(0.0, 0.0, 0.0);
+            float4 col = float4(0.0, 0.0, 0.0, 0.0);
             float keep = 0.0;
-            float herb = 0.0;
-            float3 herb_col = float3(1.0, 1.0, 1.0);
+            float4 herb = float4(0.0, 0.0, 0.0, 1.0);
             // which group the pixel's own patch belongs to
             float pick = unit(hp.x) * wood;
             uint own = AUT_NONE;
@@ -172,7 +172,7 @@ void season_main(uint3 id : SV_DispatchThreadID)
                 if (k < AUT_HERB)
                 {
                     AutumnPlant m = autumn_mean(k, days + off, spread, unit(hc.y), 1.0 - 0.6 * see_clone);
-                    col += w[k] * m.canopy;
+                    col += w[k] * float4(m.rest, m.green);
                     keep += w[k] * m.keep;
                     if (pick >= acc && pick < acc + w[k])
                     {
@@ -184,12 +184,10 @@ void season_main(uint3 id : SV_DispatchThreadID)
                 else
                 {
                     AutumnPlant m = autumn_mean(k, days, AUT_SPREAD, 0.5, 1.0);
-                    herb_col = m.canopy;
                     // Below the foothills green ground is watered lawn and field, green into November.
-                    herb = smoothstep(1420.0, 1640.0, hh);
+                    herb = lerp(herb, float4(m.rest, m.green), smoothstep(1420.0, 1640.0, hh));
                 }
             }
-            herb_col = lerp(float3(1.0, 1.0, 1.0), herb_col, herb);
             float fallen = 0.0;
             if (wood > 0.004)
             {
@@ -197,23 +195,24 @@ void season_main(uint3 id : SV_DispatchThreadID)
                 keep /= wood;
                 float days = own_day + off + (unit(hp.y) * 2.0 - 1.0) * 4.0;
                 AutumnPlant q = autumn_mean(own, days, 3.0, lerp(unit(hp.z), unit(hc.y), own == AUT_ASPEN ? 1.0 : 0.4), 0.15);
-                canopy = float4(lerp(col, q.canopy, see_patch), lerp(keep, q.keep, see_patch));
+                canopy = lerp(col, float4(q.rest, q.green), see_patch);
                 ground.a = own == AUT_NONE ? 0.0 : autumn_pack(own, days);
-                fallen = 1.0 - canopy.a;
+                fallen = 1.0 - lerp(keep, q.keep, see_patch);
             }
             // Ground between and under the plants: cured herbs, then this year's leaves.
-            float3 floor_col = herb_col * lerp(float3(1.0, 1.0, 1.0), float3(1.30, 1.12, 0.95), fallen * saturate(wood * 1.5));
             // Terrain by itself, where no plant layer draws: the whole community from above.
             float total = max(w[0] + wood + w[6], 1e-3);
-            float3 whole = (w[0] + wood * canopy.rgb + w[6] * herb_col) / total;
-            float3 now = lerp(floor_col, whole, smoothstep(2.0, 9.0, foot));
+            float4 whole = (float4(0.0, 0.0, 0.0, w[0]) + wood * canopy + w[6] * herb) / total;
             // Only what was green in July turns: brown slopes, rock and roofs keep their colour.
             float3 den = F.sun_w.rgb * max(dot(n, F.sun.xyz), 0.05) + F.sky_w.rgb;
             float3 july = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
             float green = 1.0 - smoothstep(1.12, 1.42, july.r / max(july.g, 1e-5));
             float far = 1.0 - smoothstep(FADE_M.x, FADE_M.y, foot);
-            ground.rgb = lerp(float3(1.0, 1.0, 1.0), now, green * far);
-            canopy = lerp(float4(1.0, 1.0, 1.0, 1.0), canopy, far);
+            july = max(july, float3(1e-4, 1e-4, 1e-4));
+            float3 floor_col = autumn_over(july, herb.rgb, herb.a) * lerp(float3(1.0, 1.0, 1.0), float3(1.30, 1.12, 0.95), fallen * saturate(wood * 1.5));
+            float3 now = lerp(floor_col, autumn_over(july, whole.rgb, whole.a), smoothstep(2.0, 9.0, foot)) / july;
+            ground.rgb = lerp(float3(1.0, 1.0, 1.0), clamp(now, 0.1, 6.0), green * far);
+            canopy = lerp(float4(0.0, 0.0, 0.0, 1.0), canopy, far);
         }
     }
     out_canopy.Store(id.xy, canopy);

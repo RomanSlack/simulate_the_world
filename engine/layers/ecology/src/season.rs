@@ -1,7 +1,7 @@
 //! `season.surface` (proposed ADR 0130): autumn per pixel, once, for every plant layer and the
 //! terrain under them (`shaders/season_surface.slang`). Runs after geology and before shrubs.
 //! Outputs, both Rgba16Float at render size:
-//! - [`SEASON_CANOPY`]: rgb broadleaf canopy colour over its summer colour, a leaves kept.
+//! - [`SEASON_CANOPY`]: rgb colour of the turned share of the broadleaf canopy, a share still green.
 //! - [`SEASON_GROUND`]: rgb factor on terrain's summer albedo, a plant group and days since its
 //!   turn (`autumn_pack` in `shaders/autumn.slang`).
 //!

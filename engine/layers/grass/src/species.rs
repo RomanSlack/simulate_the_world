@@ -131,7 +131,7 @@ pub fn species_gpu(cured: f32) -> Vec<SpeciesGpu> {
         .map(|s| SpeciesGpu {
             green: [s.green[0], s.green[1], s.green[2], s.green_t],
             cured: [s.cured[0], s.cured[1], s.cured[2], s.cured_share + (1.0 - s.cured_share) * cured],
-            head: [s.head[0], s.head[1], s.head[2], 0.0],
+            head: [s.head[0], s.head[1], s.head[2], cured],
             shape: [s.leaf_m, s.culm_m, s.width_m, s.base_r_m],
             lean: [s.lean[0], s.lean[1], s.droop, s.crown_r_m],
             count: [s.leaves, s.culms, s.involute as u32, 0],

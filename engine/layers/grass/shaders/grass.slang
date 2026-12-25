@@ -61,7 +61,7 @@ struct Species
 {
     float4 green;     // rgb: green leaf reflectance; w: green leaf transmittance (green channel scale)
     float4 cured;     // rgb: cured leaf reflectance; w: cured share of leaves (late June)
-    float4 head;      // rgb: seed head / culm reflectance; w: culm share of blades
+    float4 head;      // rgb: seed head / culm reflectance; w: share of the late June green dried since
     float4 shape;     // (leaf length m, culm length m, blade width m, basal radius m)
     float4 lean;      // (lean min rad, lean max rad, tip droop factor, crown radius m)
     uint4 count;      // (leaves per clump, culms per clump, 0, 0)
@@ -829,6 +829,21 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
                 }
             }
         }
+    }
+    // Autumn (proposed ADR 0130): forbs dry brown and curl, young shrubs turn and shed.
+    // Each plant and leaf has its own day.
+    float dried = S.head.w;
+    if (forest && !twig && dried > 0.0)
+    {
+        float turn = smoothstep(0.0, 0.42, dried * 1.5 - 0.72 * hashf(c.info.y ^ 0x51f15eedu) - 0.30 * r7);
+        float3 dry = shrub ? lerp(float3(.235,.128,.030), float3(.150,.058,.026), hashf(c.info.y ^ 0x2545f491u))
+                           : lerp(float3(.205,.142,.074), float3(.118,.070,.036), r8);
+        refl = lerp(refl, dry * (.72 + .56*r2), turn);
+        if (r6 < (shrub ? .72 : .38) * smoothstep(.55, 1.0, dried) * turn) return o;
+        len *= 1.0 - .22*turn;
+        w *= 1.0 - .48*turn;
+        lean0 += .42 * turn * r5;
+        trans *= 1.0 - .30*turn;
     }
     // Flexible leaves bow more than hollow stalks. The remaining
     // seed head catches more snow than the narrow stem beneath it.

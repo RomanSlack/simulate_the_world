@@ -10,7 +10,7 @@ place() {
     valley)   echo "--stand 40.701214,-111.858794,156,2" ;;                 # owner pose
     trees)    echo "--stand 40.701214,-111.858794,200,1 --fov 15" ;;        # cottonwoods along the water
     foothill) echo "--stand 40.701214,-111.858794,95,4 --fov 14" ;;         # oak and maple on the front
-    grandeur) echo "--stand 40.7250,-111.6920,252,-4 --eye 60 --fov 38" ;;  # Commons photo, 2019-10-11
+    grandeur) echo "--stand 40.7235,-111.7010,250,-6 --eye 220 --fov 38" ;;  # Commons photo, 2019-10-11
     olympus)  echo "--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45" ;;
     aspen)    echo "--stand 40.6420,-111.6050,170,-14 --eye 250 --fov 45" ;; # Big Cottonwood
     high)     echo "--stand 40.6600,-111.8300,110,-28 --eye 9000 --fov 45" ;;
