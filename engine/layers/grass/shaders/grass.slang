@@ -84,6 +84,7 @@ struct Clump
 {
     float4 pos;  // xyz: root, camera-relative ECEF; w: blade widen factor
     uint4 info;  // x: species | (blades drawn << 8) | (culms drawn << 16); y, z: seeds; w: f32 bits of height scale
+    float4 air;  // wind felt by the whole clump: xy: m/s (east, north), z: half2 bits, last frame minus this; w: honami
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> fr;
@@ -227,6 +228,20 @@ float explicit_weight(float d)
     if (fr.snow.x > 0.0)
         b *= 1.0 - smoothstep(SNOW_R0_M, SNOW_R1_M, d);
     return b;
+}
+
+// The wind at a clump, sampled once here and shared by all its vertices (`share`: ADR 0075 lee).
+float4 clump_air(float3 p, float share)
+{
+    float4 felt = wind_pair(fr.wind_field, p, .12) * share;
+    float2 back = felt.zw - felt.xy;
+    return float4(felt.xy, asfloat(f32tof16(back.x) | (f32tof16(back.y) << 16u)), honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, p) * share));
+}
+// xy: this frame, zw: the last.
+float4 clump_felt(Clump c)
+{
+    uint back = asuint(c.air.z);
+    return float4(c.air.xy, c.air.xy + float2(f16tof32(back & 0xffffu), f16tof32(back >> 16u)));
 }
 
 // ------------------------------------------------------------------ patch field
@@ -546,10 +561,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     Clump o;
                     // camera-relative root: anchor_rel + basis * loc; w: kept leaves (float)
                     o.pos = float4(fr.anchor_rel.xyz + to_ecef(loc), fl);
-                    // Share one wind sample per clump. The bottom byte of
-                    // the floating leaf count costs at most 0.003 leaves.
-                    uint flow = uint(255. * wind_fraction(o.pos.xyz) + .5);
-                    o.pos.w = asfloat((asuint(fl) & 0xffffff00u) | flow);
+                    o.air = float4(0.0);
+                    if (!fallen) o.air = clump_air(o.pos.xyz, wind_fraction(o.pos.xyz));
                     // Shorten only drawn tufts in the footprint of nearby
                     // wood. Keep the placement hash and snow field intact.
                     if (!forest && dist < 27.0 && fr.roots[0].w > 0.0)
@@ -644,6 +657,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     uint pc = uint(clamp(int(patch8(absu, 0x3c5eu)) - 3 * growth / 4, 0, 255));
     Clump o;
     o.pos = float4(pos, fade);
+    o.air = clump_air(pos, 1.0);
     o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint(1.0 + float(growth) * (.72 / 128.)));
     clumps[3u * CAPACITY + slot] = o;
 }
@@ -823,7 +837,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float az = 2.0 * PI * hashf(h.w);
     float lean = stalk ? .05 + .50 * hashf(k.z) : .42;
     // The same wind as the blades it stands for, as a tilt of the whole wisp.
-    float4 felt = wind_pair(fr.wind_field, c.pos.xyz, .12);
+    float4 felt = clump_felt(c);
     float4 push = felt * float4((.28 / (7. + length(felt.xy))).xx, (.28 / (7. + length(felt.zw))).xx);
     float3 stand = up + lean * (ea * cos(az) + no * sin(az)) + .22 * (ea * fr.wind.x + no * fr.wind.y);
     float3 axis = normalize(stand + ea * push.x + no * push.y);
@@ -838,7 +852,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float3 p = pc + across * (.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.motion = object_motion(fr.view_proj, p, p + (was - axis) * (len * t));
-    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz));
+    o.shine = c.air.w;
     o.rel = pc;
     o.n = normalize(cross(axis, across));
     o.t = axis;
@@ -1119,9 +1133,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
     // wind: the shared field at the clump (layers/wind), this frame and the last. Keep the
     // growing lean fixed; only the exposed span follows the gust, with a springy tremble.
-    float shelter = float(asuint(c.pos.w) & 255u) / 255.;
-    float4 felt = wind_pair(fr.wind_field, c.pos.xyz, .12) * shelter;
-    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
+    float4 felt = clump_felt(c);
+    o.shine = c.air.w;
     float2x3 gusts;
     [unroll] for (uint f = 0u; f < 2u; f++)
     {

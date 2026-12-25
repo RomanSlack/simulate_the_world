@@ -93,7 +93,7 @@ pub const WORLD_SEED: u64 = stw_terrain::height::WORLD_SEED;
 
 const BUCKETS: u64 = 4;
 const CAPACITY: u64 = 262_144;
-const CLUMP_BYTES: u64 = 32;
+const CLUMP_BYTES: u64 = 48;
 const GRID: u32 = 256;
 /// Finest units per height texel (level 24, about 0.55 m).
 const GRID_UNITS: u32 = 256;
