@@ -129,7 +129,11 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
                [[vk::location(2)]] uint iseed, [[vk::location(3)]] uint iarch,
                [[vk::location(4)]] uint4 chunk, [[vk::location(5)]] float4 lod)
 {
-    VOut o;
+    VOut o = (VOut)0;
+    o.pos = float4(2.0, 2.0, 0.5, 1.0);
+    uint quad = vid >> 2u;
+    if (float(chunk.w + quad / chunk.z) >= lod.y || quad / chunk.z >= chunk.y)
+        return o; // past this instance's shoots
     Arch a = archs[iarch];
     uint species = uint(a.crown.w);
     Spec s = specs[species];
@@ -304,6 +308,15 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     float w = max(ew, minw);
     float t = corner >= 2u ? 1.0 : 0.0;
     float x = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
+    if (chunk.z == 1u)
+    {
+        // Elements of a few pixels are one triangle (corners 0 to 2) with the quad's area and
+        // centre: a quarter fewer vertices, half the triangles.
+        e0 += ed * ((0.5 - (1.0 - taper) / (6.0 * (1.0 + taper)) - 0.4) * el);
+        el *= 1.2;
+        w *= (1.0 + taper) / 1.2;
+        x = corner == 2u ? 0.0 : x;
+    }
     float3 local = e0 + ed * (t * el) + side * (0.5 * w * x * (t > 0.5 ? taper : 1.0));
     // Needles bend a little toward the light.
     float3 pw = local + ipos.xyz;
@@ -312,6 +325,8 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     float3 e = ecef(pw);
     o.motion = object_motion(fr.view_proj, e, ecef(was));
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));
+    if (caster)
+        return o;
     o.wp = pw;
     o.uv = float2(x, t);
     o.side = side;

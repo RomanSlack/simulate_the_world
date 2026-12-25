@@ -676,6 +676,15 @@ struct InstU {
     lod: [f32; 4],
 }
 
+/// How far down the sun's ray a tree's shadow may matter (m): past the sun map's far side.
+const SHADOW_REACH_M: f32 = 600.0;
+
+/// Can the shadow of a tree (bounding sphere at `c`) reach the view? It fills the sphere swept
+/// along `away`, down the sun's ray; outside one of the view's planes at both ends, it cannot.
+fn shadow_in_view(c: Vec3, r: f32, away: Vec3, planes: &[(Vec3, f32)]) -> bool {
+    planes.iter().all(|(n, _)| n.dot(c).max(n.dot(c + away)) > -r)
+}
+
 /// Quads per shoot of each draw (one is the twig): the shader draws a continuous number below.
 const QUADS: [u32; 9] = [1, 4, 7, 11, 17, 27, 43, 69, 111];
 const MAX_INST: usize = 1 << 18;
@@ -723,6 +732,8 @@ struct Shared {
     specs: wgpu::Buffer,
     shoots: wgpu::Buffer,
     index: wgpu::Buffer,
+    /// One triangle a shoot, for shoots drawn as one element.
+    tri_index: wgpu::Buffer,
     inst: wgpu::Buffer,
     draws: RefCell<[Vec<Draw>; 2]>,
     wood_pipe: wgpu::RenderPipeline,
@@ -816,6 +827,7 @@ impl Shoots {
         let empty = |label: &str, size: usize, usage| dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let quads = CHUNK as u32 * QUADS[QUADS.len() - 1];
         let index: Vec<u32> = (0..quads).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k)).collect();
+        let tri_index: Vec<u32> = (0..CHUNK as u32).flat_map(|q| [4 * q, 4 * q + 1, 4 * q + 2]).collect();
         let sun = stw_trees_broadleaf::pass::tree_shadows();
         let shared = Rc::new(Shared {
             pipe: pipeline(gpu, &module, false, false),
@@ -831,6 +843,7 @@ impl Shoots {
             specs: buf("trees_conifer.shoots.species", bytemuck::cast_slice(&specs()), wgpu::BufferUsages::STORAGE),
             shoots: buf("trees_conifer.shoots.shoots", bytemuck::cast_slice(&all), wgpu::BufferUsages::STORAGE),
             index: buf("trees_conifer.shoots.index", bytemuck::cast_slice(&index), wgpu::BufferUsages::INDEX),
+            tri_index: buf("trees_conifer.shoots.tri_index", bytemuck::cast_slice(&tri_index), wgpu::BufferUsages::INDEX),
             inst: empty("trees_conifer.shoots.instances", MAX_INST * std::mem::size_of::<InstU>(), wgpu::BufferUsages::VERTEX),
             draws: Default::default(),
         });
@@ -860,8 +873,12 @@ impl Shoots {
                     ((enu.transpose() * n / n.length()).as_vec3(), 0.0)
                 })
                 .collect();
+            let away = -(enu.transpose() * f.sun_dir).as_vec3() * SHADOW_REACH_M;
             for t in list {
                 let h = lib[t.arch as usize].arch.height_m * t.scale;
+                let mut t = *t;
+                t.casts &= shadow_in_view(Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h, 0.7 * h, away, &planes);
+                let t = &t;
                 let d = (Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h).length().max(0.5 * h);
                 let tall = h / (d * f.px_angle as f32);
                 let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
@@ -1027,9 +1044,10 @@ impl Pass for ShootPass {
         }
         e.set_pipeline(pipe);
         e.set_bind_group(0, &bind[1], &[]);
-        e.set_index_buffer(sh.index.slice(..), wgpu::IndexFormat::Uint32);
         for d in &sh.draws.borrow()[self.sun as usize] {
-            e.draw_indexed(0..6 * d.quads * d.shoots, 0, d.inst.clone());
+            let (index, n) = if d.quads == 1 { (&sh.tri_index, 3) } else { (&sh.index, 6 * d.quads) };
+            e.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
+            e.draw_indexed(0..n * d.shoots, 0, d.inst.clone());
         }
     }
 }
@@ -1074,6 +1092,17 @@ mod tests {
             assert!(foot < 0.06 * t.arch.height_m, "{} m tree: foot {foot} m", t.arch.height_m);
         }
         assert_eq!(lib.len(), (CONIFERS.len() + 1) * PER_SPECIES as usize);
+    }
+
+    #[test]
+    fn casters_outside_the_view_still_count_when_their_shadow_enters_it() {
+        // Looking east with 45 degrees to each side; the planes pass through the eye.
+        let planes = [(Vec3::new(1.0, 1.0, 0.0).normalize(), 0.0), (Vec3::new(1.0, -1.0, 0.0).normalize(), 0.0)];
+        let west_sun = Vec3::new(1.0, 0.0, -0.4).normalize() * SHADOW_REACH_M; // shadows run east
+        let behind = Vec3::new(-60.0, 0.0, 8.0);
+        assert!(shadow_in_view(behind, 5.0, west_sun, &planes));
+        assert!(!shadow_in_view(behind, 5.0, Vec3::new(-1.0, 0.0, -0.4).normalize() * SHADOW_REACH_M, &planes));
+        assert!(shadow_in_view(Vec3::new(60.0, 0.0, 8.0), 5.0, -west_sun, &planes));
     }
 
     #[test]
