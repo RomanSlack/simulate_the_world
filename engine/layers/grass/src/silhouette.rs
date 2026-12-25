@@ -204,8 +204,8 @@ pub fn profile_seen(p: &Profile, el: f32) -> Seen {
 }
 
 /// `Profile::fill` as the canopy uses it (C = 1 - exp(-density (pi r^2 + 2 r h tan) fill)), the mean
-/// of the views 10 and 30 degrees above the horizon.
-pub fn fill(p: &Profile) -> f32 {
+/// of the views 10 and 30 degrees above the horizon, and the pigment seen at 30.
+pub fn fill(p: &Profile) -> (f32, [f32; 3]) {
     let total: f32 = p.slots.iter().map(|s| s.1).sum();
     let (mut r, mut h, mut a) = (0.0, 0.0, 0.0);
     for &(code, share) in &p.slots {
@@ -216,10 +216,11 @@ pub fn fill(p: &Profile) -> f32 {
         a += w * c;
     }
     let h = h / a;
-    [10f32, 30.0].iter().map(|d| {
-        let el = d.to_radians();
-        profile_seen(p, el).ground_m2 / (PI * r * r + 2.0 * r * h / el.tan())
-    }).sum::<f32>() * 0.5
+    let [low, high] = [10f32, 30.0].map(|d| {
+        let s = profile_seen(p, d.to_radians());
+        (s.ground_m2 / (PI * r * r + 2.0 * r * h / d.to_radians().tan()), s.refl)
+    });
+    (0.5 * (low.0 + high.0), high.1)
 }
 
 #[cfg(test)]
@@ -233,17 +234,12 @@ mod tests {
     fn canopy_mean_is_that_of_the_blades() {
         let mut off = vec![];
         for (p, g) in PROFILES.iter().zip(profiles_gpu(0.02)) {
-            let f = fill(p);
-            let s = profile_seen(p, 30f32.to_radians());
-            eprintln!("{}: fill {:.3} table {:.3}; pigment {:.3?} table {:.3?}", p.name, f, p.fill, s.refl, &g.canopy[..3]);
-            let worst = s.refl.iter().zip(&g.canopy).map(|(b, c)| (b / c - 1.0).abs()).fold(0.0, f32::max);
+            let (f, refl) = fill(p);
+            eprintln!("{}: fill {:.3} table {:.3}; pigment {:.3?} table {:.3?}", p.name, f, p.fill, refl, &g.canopy[..3]);
+            let worst = refl.iter().zip(&g.canopy).map(|(b, c)| (b / c - 1.0).abs()).fold(0.0, f32::max);
             if (f / p.fill - 1.0).abs() > 0.03 || worst > 0.12 {
-                off.push(format!("{}: fill {f:.3}, colour {:.3?} against {:.3?}", p.name, s.refl, &g.canopy[..3]));
+                off.push(format!("{}: fill {f:.3}, colour {:.3?} against {:.3?}", p.name, refl, &g.canopy[..3]));
             }
-        }
-        for s in SPECIES {
-            let v = [10f32, 30., 90.].map(|d| seen(s, d.to_radians(), 0.0));
-            eprintln!("{}: hides {:.4} {:.4} {:.4} m2 at 10, 30, 90 deg; pigment {:.3?}", s.code, v[0].ground_m2, v[1].ground_m2, v[2].ground_m2, v[1].refl);
         }
         assert!(off.is_empty(), "{off:#?}");
     }
