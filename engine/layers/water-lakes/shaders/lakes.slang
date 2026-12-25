@@ -53,6 +53,9 @@ struct LakeFrame
     float4 inlet_flow[5]; // discharge m^3/s, downstream EN, width m
     float4 rain;
     float4 rain_origin;
+    float4 mirror_rel; // off-screen mirror: camera minus its anchor (m, ECEF axes); w: 1 when built
+    float4 mirror_e;
+    float4 mirror_n;
 };
 
 struct LakeGpu
@@ -84,34 +87,75 @@ struct LakeGpu
 [[vk::binding(15, 0)]] Texture2D<float4> sky_cloud;
 [[vk::binding(14, 0)]] Texture2D<float4> lake_ridge;
 
+// Off-screen mirror (src/mirror.rs, ADR 0099): layer 0 (albedo, 1 / distance), layer 1 (normal
+// east, north, sun visibility, cover), per azimuth and elevation at one water point.
+[[vk::binding(16, 0)]] Texture2DArray<float4> lake_mirror;
+
+float2 mirror_uv(float3 d)
+{
+    float el = atan2(d.z, max(length(d.xy), 1e-4));
+    return float2(frac(atan2(d.x, d.y) / 6.2831853), sqrt(saturate(el / 1.25)));
+}
+
+// Terrain radiance along a mirrored ray, relit from the stored surface; `sky` where the ray
+// clears the skyline. Three steps move the direction from the anchor to this water point.
+// `mirror_gain` matches the stored surfaces to the drawn ones (cloud shadow, forest).
+static float3 mirror_gain = float3(1.0);
+
+float3 mirror_shade(float2 uv, float3 e_sun, float3 e_sky, out float cover, out float inv)
+{
+    float4 a = lake_mirror.SampleLevel(lin, float3(uv, 0), 0);
+    float4 g = lake_mirror.SampleLevel(lin, float3(uv, 1), 0);
+    cover = g.w;
+    inv = a.a;
+    float2 nh = g.xy / max(g.w, .004);
+    float3 n = float3(nh, sqrt(saturate(1.0 - dot(nh, nh))));
+    float3 l = float3(dot(lf.sun.xyz, lf.mirror_e.xyz), dot(lf.sun.xyz, lf.mirror_n.xyz), dot(lf.sun.xyz, cross(lf.mirror_e.xyz, lf.mirror_n.xyz)));
+    return a.rgb / max(g.w, .004) / 3.14159265 * (e_sun * (max(dot(n, l), 0.0) * g.z / max(g.w, .004)) + e_sky * (.5 + .5 * n.z));
+}
+
+float3 mirror_land(float3 pos, float3 ray, float3 sky, float3 e_sun, float3 e_sky)
+{
+    if (lf.mirror_rel.w == 0.0) return sky;
+    float3 me = lf.mirror_e.xyz, mn = lf.mirror_n.xyz, mu = cross(me, mn);
+    float3 q = lf.mirror_rel.xyz + pos;
+    float3 o = float3(dot(q, me), dot(q, mn), 0.0);
+    float3 r = float3(dot(ray, me), dot(ray, mn), dot(ray, mu));
+    float2 uv = mirror_uv(r);
+    [unroll] for (int j = 0; j < 4; ++j)
+    {
+        float cover = lake_mirror.SampleLevel(lin, float3(uv, 1), 0).w;
+        float flat = cover / max(lake_mirror.SampleLevel(lin, float3(uv, 0), 0).a, 1e-6);
+        // Stored distance is horizontal from the anchor: the ray's point nearest that hit.
+        float az = uv.x * 6.2831853;
+        float3 hit = float3(sin(az), cos(az), tan(1.25 * uv.y * uv.y)) * flat;
+        if (cover > .02) uv = mirror_uv(o + r * max(dot(hit - o, r), 2.0));
+    }
+    float cover, inv;
+    float3 rad = mirror_gain * mirror_shade(uv, e_sun, e_sky, cover, inv);
+    if (cover < .004) return sky;
+    // Air in front of it: clear mountain air, about 60 km to 1 / e.
+    rad = lerp(rad, sky, 1.0 - exp(-cover / max(inv, 1e-6) / 60000.0));
+    return lerp(sky, rad, cover);
+}
+
 // Iterate the reflected ray against the dry scene. For distant relief the
 // projected direction is already close. Correct parallax using depth and
 // converge towards the far shore. Outside the view retain the sky integral.
-float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 size)
+float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float3 land, float2 size)
 {
     float4 start = mul(lf.view_proj, float4(pos, 1.0));
     float4 step = mul(lf.view_proj, float4(ray, 0.0));
-    if (step.w <= .01 || dot(ray, up) <= 0.0) return sky;
+    if (dot(ray, up) <= 0.0) return sky;
+    if (step.w <= .01) return land;
+    // The last higher view keeps trees and rock detail the mirror lacks, for directions it held.
     float4 prior = mul(lf.ridge_proj, float4(ray, 0.0));
     float2 prev = prior.xy / max(prior.w, .001) * float2(.5, -.5) + .5;
     float2 border = min(prev, 1.0 - prev);
-    float valid = smoothstep(.0, .12, border.y) * smoothstep(-.18, .0, border.x) * lf.ridge.y;
-    float3 fallback = sky;
-    if (valid > 0.0 && prior.w > .01)
-    {
-        float2 uv0 = saturate(prev);
-        float3 radiance = lake_ridge.SampleLevel(lin, uv0, 0).rgb;
-        // Beyond the captured azimuth estimate diffuse surroundings from
-        // nearby directions at this elevation. Broaden as support drops.
-        if (border.x < 0.0)
-        {
-            float span = min(-border.x, .15) * (prev.x < .5 ? 1.0 : -1.0);
-            [unroll] for (int k = 1; k <= 5; ++k)
-                radiance += lake_ridge.SampleLevel(lin, uv0 + float2(span * (k * .2), 0), 0).rgb;
-            radiance *= 1.0 / 6.0;
-        }
-        fallback = lerp(sky, radiance / max(lf.ridge.x, 1e-8), valid);
-    }
+    float valid = prior.w > .01 ? smoothstep(.0, .12, min(border.x, border.y)) * lf.ridge.y : 0.0;
+    float3 fallback = land;
+    if (valid > 0.0)
+        fallback = lerp(land, lake_ridge.SampleLevel(lin, saturate(prev), 0).rgb / max(lf.ridge.x, 1e-8), valid);
     float t = 4000.0;
     float2 uv = 0.0;
     float error = 0.0;
@@ -121,7 +165,7 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
         uv = clip.xy / clip.w * float2(.5, -.5) + .5;
         // Keep visible edge samples. Beyond the frame, let the nearest
         // valid radiance taper to the atmosphere over a small guard band.
-        if (any(uv <= -.035) || any(uv >= 1.035)) return fallback;
+        if (any(uv <= 0.0) || any(uv >= 1.0)) return fallback;
         float z = depth_tex.Load(int3(int2(clamp(uv * size, 0.0, size - 1.0)), 0));
         if (z <= 0.0)
         {
@@ -138,12 +182,12 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
         }
         float4 hit = mul(lf.inv_view_proj, float4(clip.xy / clip.w, z, 1.0));
         float t_next = dot(hit.xyz / hit.w - pos, ray);
-        if (t_next < 0.2) return sky;
+        if (t_next < 0.2) return fallback;
         error = abs(t_next - t) / t_next;
         t = t_next;
     }
     float2 edge = min(uv, 1.0 - uv);
-    float weight = smoothstep(-.035, .0, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
+    float weight = smoothstep(.0, .08, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
     float3 reflected = lake_scene.SampleLevel(lin, saturate(uv), 0).rgb / max(1e-8, lf.anchor_e.w);
     return lerp(fallback, reflected, weight);
 }
@@ -153,7 +197,38 @@ static const float DEG = 0.0174532925199433;
 struct VsOut
 {
     float4 pos : SV_Position;
+    nointerpolation float3 gain : GAIN;
 };
+
+// Ratio of drawn to mirrored radiance over the land on screen that the mirror also holds.
+float3 fit_mirror_gain()
+{
+    if (lf.mirror_rel.w == 0.0 || lf.fine.w < .5) return float3(1.0);
+    uint w, h;
+    depth_tex.GetDimensions(w, h);
+    float3 me = lf.mirror_e.xyz, mn = lf.mirror_n.xyz, mu = cross(me, mn);
+    float3 up = lf.up_c.xyz;
+    float3 e_sun = sun_radiance(float3(0.0)), e_sky = sky_irradiance(up) * lf.sky_ratio.rgb;
+    // A weak prior: forest and small shadows hold about 0.7 of the open surface's light.
+    float3 seen = .07 * e_sky, held = .1 * e_sky;
+    [ForceUnroll] for (int y = 0; y < 8; ++y)
+        [ForceUnroll] for (int x = 0; x < 12; ++x)
+        {
+            float2 uv = (float2(x, y) + .5) / float2(12.0, 8.0);
+            float z = depth_tex.Load(int3(int2(uv * float2(w, h)), 0));
+            float4 c = mul(lf.inv_view_proj, float4(uv * float2(2, -2) + float2(-1, 1), max(z, 1e-9), 1.0));
+            float3 q = lf.mirror_rel.xyz + c.xyz / c.w;
+            float3 d = float3(dot(q, me), dot(q, mn), dot(q, mu));
+            float flat = length(d.xy);
+            float cover, inv;
+            float3 m = mirror_shade(mirror_uv(d), e_sun, e_sky, cover, inv);
+            bool same = z > 0.0 && d.z > 1.0 && cover > .9 && abs(inv * flat - 1.0) < .25;
+            float3 v = lake_scene.SampleLevel(lin, uv, 0).rgb / max(lf.anchor_e.w, 1e-8);
+            seen += same ? v : float3(0.0);
+            held += same ? m : float3(0.0);
+        }
+    return clamp(seen / max(held, 1e-6), .15, 1.6);
+}
 
 [shader("vertex")]
 VsOut vs_full(uint vid : SV_VulkanVertexID)
@@ -161,6 +236,7 @@ VsOut vs_full(uint vid : SV_VulkanVertexID)
     VsOut o;
     float2 uv = float2((vid << 1) & 2, vid & 2);
     o.pos = float4(uv * 2.0 - 1.0, 0.0, 1.0);
+    o.gain = fit_mirror_gain();
     return o;
 }
 
@@ -284,6 +360,7 @@ float vis_mean(float3 v, float3 s)
 float4 fs_lakes(VsOut i) : SV_Target0
 {
     int2 px = int2(i.pos.xy);
+    mirror_gain = i.gain;
     float d = depth_tex.Load(int3(px, 0));
     if (d <= 0.0)
         discard; // sky (reversed Z)
@@ -471,7 +548,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // residual-only version left off-specular glint 15 to 37% dark).
     slope *= sqrt(m);
     res *= m;
-    s2.xy = max(s2.xy * m - res, float2(1e-3, 1e-3));
+    s2.xy = max(s2.xy * m - res, float2(2e-4, 2e-4));
 
     if (lf.rain.x > 0.0)
     {
@@ -601,11 +678,23 @@ float4 fs_lakes(VsOut i) : SV_Target0
     }
     float3 facet = normalize(n - slope.x * east - slope.y * north);
     l_sky = water_sky_light(reflect(-vw, facet), l_sky);
-    if (lf.fine.w > .5 && dist < 3000.0)
+    if (lf.fine.w > .5 && dist < 9000.0)
     {
-        float3 ray = reflect(-vw, facet);
-        float3 reflected = lake_reflection(water_rel, ray, n, l_sky, float2(w, h));
-        l_sky = lerp(reflected, l_sky, smoothstep(1500.0, 3000.0, dist));
+        // Unresolved ripples smear the image along the view: 3-node Gauss rule over their slope.
+        float3 along = normalize(vw - dot(vw, n) * n);
+        float2 dv = float2(dot(along, east), dot(along, north));
+        float su = sqrt(s2.x * dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z))) + s2.y * (1.0 - dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z)))));
+        float3 reflected = float3(0.0);
+        float3 sun_full = sun_radiance(rel);
+        [ForceUnroll] for (int j = -1; j <= 1; ++j)
+        {
+            float3 nf = normalize(facet - (float(j) * 1.7320508 * su) * along);
+            float3 ray = reflect(-vw, nf);
+            ray = normalize(ray + max(.01 - dot(ray, n), 0.0) * n);
+            float3 land = mirror_land(water_rel, ray, l_sky, sun_full, e_sky);
+            reflected += (j == 0 ? 2.0 / 3.0 : 1.0 / 6.0) * lake_reflection(water_rel, ray, n, l_sky, land, float2(w, h));
+        }
+        l_sky = lerp(reflected, l_sky, smoothstep(6000.0, 9000.0, dist));
     }
     // Upwelling: Rrs x downwelling irradiance (Rrs = Lw / Ed); in-water cosines by Snell.
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
