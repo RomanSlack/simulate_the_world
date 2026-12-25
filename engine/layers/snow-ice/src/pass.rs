@@ -200,24 +200,25 @@ fn mips(w: usize, h: usize, ch: usize, base: &[u8]) -> Vec<(usize, usize, Vec<u8
 /// is not an age, and as a number it made day-old snow beside bare ground read a month old.
 /// Texels without snow take the age of the nearest snow above them in the chain, so the
 /// bilinear filter never meets the sentinel. Snow of unknown age counts as 12 days (as the
-/// shader has it outside the region).
+/// shader has it outside the region). Depth is averaged as depth, not as the stored sqrt,
+/// which lost half the snow of a half-covered cell.
 fn region_mips(w: usize, h: usize, region: &[[u8; 4]]) -> Vec<(usize, usize, Vec<u8>)> {
     const UNKNOWN: f32 = 48.0;
     let mut out = mips(w, h, 4, region.as_flattened());
-    // Per level and texel: snow share and share x age, area means like the rest.
+    // Per level and texel: snow share, share x age and squared B (depth), area means.
     let first = region.iter().map(|t| {
         let f = t[0] as f32;
-        [f, f * if t[3] == 255 { UNKNOWN } else { t[3] as f32 }]
+        [f, f * if t[3] == 255 { UNKNOWN } else { t[3] as f32 }, (t[2] as f32).powi(2)]
     });
     let mut snow = vec![first.collect::<Vec<_>>()];
     for k in 1..out.len() {
         let ((pw, ph, _), (nw, nh, _)) = (&out[k - 1], &out[k]);
-        let mut v = vec![[0f32; 2]; nw * nh];
+        let mut v = vec![[0f32; 3]; nw * nh];
         for (j, i) in (0..nh * nw).map(|n| (n / nw, n % nw)) {
             let (ys, xs) = (span(j, *nh, *ph), span(i, *nw, *pw));
             let n = (ys.len() * xs.len()) as f32;
             for t in ys.flat_map(|y| xs.clone().map(move |x| y * pw + x)) {
-                for c in 0..2 {
+                for c in 0..3 {
                     v[j * nw + i][c] += snow[k - 1][t][c] / n;
                 }
             }
@@ -227,7 +228,7 @@ fn region_mips(w: usize, h: usize, region: &[[u8; 4]]) -> Vec<(usize, usize, Vec
     for k in (0..out.len()).rev() {
         let (nw, nh) = (out[k].0, out[k].1);
         for n in 0..nw * nh {
-            let [f, fa] = snow[k][n];
+            let [f, fa, b2] = snow[k][n];
             let age = if f > 0.0 {
                 (fa / f).round() as u8
             } else if let Some((cw, ch, up)) = out.get(k + 1) {
@@ -235,6 +236,7 @@ fn region_mips(w: usize, h: usize, region: &[[u8; 4]]) -> Vec<(usize, usize, Vec
             } else {
                 UNKNOWN as u8
             };
+            out[k].2[n * 4 + 2] = b2.sqrt().round() as u8;
             out[k].2[n * 4 + 3] = age;
         }
     }
@@ -612,6 +614,20 @@ mod tests {
         // Snow of unknown age keeps the 12 days the shader gives it.
         for (_, _, v) in region_mips(2, 1, &[[255, 255, 0, 255], bare]) {
             assert!(v.chunks_exact(4).all(|t| t[3] == 48));
+        }
+    }
+
+    /// B stores sqrt(depth / 4 m), so its plain mean lost half the snow of a half-covered cell.
+    #[test]
+    fn region_mips_keep_the_snow_volume() {
+        let deep = [255u8, 255, 180, 4]; // 1.99 m
+        let base: Vec<[u8; 4]> = (0..64).map(|i| if (i + i / 8) % 2 == 0 { deep } else { [0, 255, 0, 255] }).collect();
+        let depth = |b: u8| (b as f32 / 255.0).powi(2) * 4.0;
+        let want = depth(180) / 2.0;
+        for (w, h, v) in region_mips(8, 8, &base) {
+            let n = (w * h) as f32;
+            let mean = v.chunks_exact(4).map(|t| depth(t[2])).sum::<f32>() / n;
+            assert!((mean - want).abs() < 0.02, "{w}x{h}: {mean} m, field {want} m");
         }
     }
 }
