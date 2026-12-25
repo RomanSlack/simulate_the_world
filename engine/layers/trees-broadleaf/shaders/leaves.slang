@@ -272,8 +272,12 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
         tint *= float3(2.3, 1.25, 0.8);
     LeafSeason season = season_leaf(o.species, iseed, h01(id + 29u), fr.leaf.w);
     tint *= lerp(season.fresh, float3(1.0, 1.0, 1.0), season.turned);
-    o.fall_refl = float4(season.refl, season.turned);
-    o.fall_trans = season.trans;
+    // Afar a leaf stands for a piece of canopy, whose gold the satellite sees at 0.09 red, about
+    // half of what these crowns give with the pigment of one leaf (aspen_far.slang). At 0.45 they
+    // match it in shade but lose their yellow in the sun: between the two, by eye.
+    float canopy = o.species < SP_ASPEN ? 1.0 : lerp(1.0, 0.62, smoothstep(230.0, 900.0, length(ipos.xyz)));
+    o.fall_refl = float4(season.refl * canopy, season.turned);
+    o.fall_trans = season.trans * canopy;
     if (!season.on && !twig)
         o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
