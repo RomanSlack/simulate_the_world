@@ -166,6 +166,16 @@ float ground_height(float2 du)
     return lerp(lerp(h.x, h.y, w.x), lerp(h.z, h.w, w.x), w.y);
 }
 
+// The same at the nearest node: one load instead of four, for finding where to look.
+float ground_near(float2 du)
+{
+    float2 q = abs(du);
+    uint l = max(q.x, q.y) < 250.0 * 1024.0 ? 0u : 1u;
+    uint shift = 10u + 2u * l;
+    int2 i = int2(F.steppe_ij.xy >> shift) + int2(floor((float2(F.steppe_ij.xy & ((1u << shift) - 1u)) + du) / float(1u << shift) + 0.5));
+    return ground.Load(int4(i & 511, int(l), 0));
+}
+
 // 1 where the grids reach, falling to 0 at their edge.
 float ground_known(float2 du)
 {
@@ -178,9 +188,9 @@ int2 floor_div(int2 a, int b)
     return a / b - int2((a % b) < 0);
 }
 
-// Does the cell hold a plant? Integers only: a hash byte against the density byte lib.rs baked at
-// a node near the cell (8.8 m apart, dithered by the hash so the nodes do not show as squares).
-bool planted(int2 rel, bool turned, bool shrub, uint shift, uint3 r)
+// The bytes lib.rs baked (steppe.rs) at a node near the cell: 8.8 m apart, dithered by the hash so
+// the nodes do not show as squares.
+uint4 node_at(int2 rel, bool turned, uint shift, uint3 r)
 {
     uint2 cam = F.steppe_ij.xy;
     int2 o = turned ? int2(uint2(4u * cam.x + 3u * cam.y, 4u * cam.y - 3u * cam.x) & ((1u << shift) - 1u)) : int2(cam & ((1u << shift) - 1u));
@@ -188,8 +198,7 @@ bool planted(int2 rel, bool turned, bool shrub, uint shift, uint3 r)
     if (turned)
         x = floor_div(int2(4 * x.x - 3 * x.y, 3 * x.x + 4 * x.y), 25);
     int2 at = int2(cam) + x + int2(r.yz & 4095u);
-    uint2 d = density.Load(int3((at >> 12) & 511, 0));
-    return (r.x >> 24u) < (shrub ? d.x : d.y);
+    return density.Load(int3((at >> 12) & 511, 0));
 }
 
 float half01(uint x)
@@ -241,6 +250,12 @@ float3 upright(float3 x, float3 up)
     return (x - up * z) * 1.7 + up * (0.22 * z);
 }
 
+// Sagebrush twigs lean upwards: the noise drawn out along `up`, less than grass.
+float3 sprig(float3 x, float3 up)
+{
+    return x * 1.25 - up * (0.75 * dot(x, up));
+}
+
 // Nearest plant of one stratum and lattice on the ray a + d t, t in [0, tmax]. When the
 // steps run out before the ray does, `t` is minus the distance reached (h.rise has no meaning).
 SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turned, bool shrub, float fm, uint shift, uint steps)
@@ -266,7 +281,6 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
     float dup = dot(d, up);
     float3 side = normalize(cross(d, up));
     float3 e0 = normalize(l.ei), e1 = normalize(l.ej);
-    uint lobes = shrub ? 4u : 1u;
     [loop]
     for (uint k = 0u; k < steps; k++)
     {
@@ -274,15 +288,22 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
         {
             int2 id = cam_cell + int2(c);
             uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));
+            uint4 node = node_at(int2(c), turned, shift, r);
+            // does the cell hold a plant? Integers only
+            bool grows = (r.x >> 24u) < (shrub ? node.x : node.y);
             float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);
+            if (shrub)
+                tall = saturate(0.55 * tall + float(node.z) / 255.0 - 0.275);
             float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
             float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide) : lerp(0.30, 0.52, wide)), 0.47 * cell_m);
             float room = 0.5 - rad / cell_m;
             float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
             float2 off = cu * cs - base; // units from the camera
             float3 foot = l.ei * off.x + l.ej * off.y;
-            if (abs(dot(foot - a, side)) < rad && planted(int2(c), turned, shrub, shift, r))
+            if (grows && abs(dot(foot - a, side)) < rad)
             {
+                // one head for shadows and for crowns of about 8 pixels and less
+                uint lobes = shrub && fm > 0.0 && fm * length(foot) < 0.09 + 0.06 * tone ? 4u : 1u;
                 foot += up * (ground_up(foot) - dot(foot, up));
                 // A sagebrush is a few leafy heads on a spreading base, a tussock one sheaf;
                 // both reach below the ground so they never float.
@@ -292,9 +313,9 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                     float v = frac(wide * 7.31 + float(b) * 0.618);
                     float an = turn + 2.0944 * float(b);
                     float out_r = shrub ? (b == 0u ? 0.0 : 0.46 * rad) : 0.0;
-                    float br = shrub ? rad * (b == 0u ? 0.62 : lerp(0.40, 0.54, v)) : rad;
+                    float br = shrub ? rad * (b == 0u ? (lobes > 1u ? 0.62 : 0.86) : lerp(0.40, 0.54, v)) : rad;
                     float top = shrub ? hm * (b == 0u ? 1.0 : lerp(0.60, 0.95, v)) : hm;
-                    float bv = shrub ? 0.46 * top : 0.70 * top;
+                    float bv = shrub ? 0.62 * top : 0.70 * top; // widest a third of the way up, seated in the ground
                     float3 rel = a - (foot + (e0 * cos(an) + e1 * sin(an)) * out_r + up * (top - bv));
                     float s = br / bv;
                     float3 rs = rel + up * (dot(rel, up) * (s - 1.0));
@@ -308,17 +329,19 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                         // ragged outline of twigs, or of upright leaves
                         float3 x = a + d * tc;
                         float f = fm * length(x);
-                        if (!shrub)
-                            x = upright(x, up);
+                        x = shrub ? sprig(x, up) : upright(x, up);
                         float edge = 0.70 + (shrub ? 0.58 : 0.42) * (f > 0.0 ? 1.4 * twig(x, f) : 0.0);
                         float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
-                        if (m2 < edge && th < h.t)
+                        // the foot frays into the grass around it
+                        float low = dot(a + d * th - foot, up) / hm;
+                        bool frayed = shrub && f > 0.0 && low < 0.26 && low < 0.12 + 0.34 * twig(upright(a + d * th, up), f);
+                        if (m2 < edge && th < h.t && !frayed)
                         {
                             float3 ps = (rs + ds * th) / br;
                             h.hit = 1.0;
                             h.t = th;
                             h.nrm = normalize(ps + up * (dot(ps, up) * (s - 1.0)));
-                            h.rise = saturate(dot(a + d * th - foot, up) / hm);
+                            h.rise = saturate(low);
                             h.tone = tone;
                         }
                     }
@@ -392,7 +415,9 @@ float2 rise_at(float3 v, float far)
     float k = pow(max(far / 3.0, 1.0), 1.0 / 15.0);
     for (uint i = 0u; i < 16u; i++)
     {
-        bool among = dot(v * t, F.steppe_up.xyz) - ground_up(v * t) < SHRUB_H;
+        float3 x = v * t;
+        float3 fl = x - F.steppe_up.xyz * dot(x, F.steppe_up.xyz);
+        bool among = dot(x, F.steppe_up.xyz) - (ground_near(lattice_uv(x)) - F.steppe_ej.w - dot(fl, fl) / 12742000.0) < SHRUB_H + 0.1;
         if (from == 0.0 && among)
             from = last;
         if (from > 0.0 && !among && to == far)
@@ -519,7 +544,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         if (hs.hit > 0.5)
         {
             float3 x = p - v * (sm - hs.t);
-            float4 q = leaf_noise(x, fm * length(x));
+            float4 q = leaf_noise(sprig(x, up), fm * length(x));
             float lit = smoothstep(-0.35, 0.75, dot(hs.nrm, l)); // the far side shades itself through its leaves
             float3 kind = lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), hs.tone);
             r = sage * kind * lerp(0.60, 1.20, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.72, 1.12, lit) * max(1.0 + 0.62 * q.x, 0.25);
