@@ -6,3 +6,5 @@
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
 - `view-valley-01-long-lens-grass.jpg`: live engine, steppe on vv001's line of sight, 11.7 degree lens. Far tufts are blades instead of thick sticks.
 - `view-valley-02-black-stems.jpg`: live engine, 2x crop of the same view. Stems in front of the far plain and mountain are no longer black, and the gaps carry the distance haze.
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
