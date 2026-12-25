@@ -19,8 +19,8 @@ shadow is counted twice:
 
 | Distance | Caster | Method |
 |---|---|---|
-| to about 45 m | trees, near shrubs | fine sun map: 56 m wide, 2.7 cm texels, leaves of at most 6 cm |
-| to 215 to 255 m | trees, near shrubs | the 25 cm sun map |
+| to about 45 m | trees, near shrubs, conifer twigs | fine sun map: 56 m wide, 2.7 cm texels, leaves of at most 6 cm |
+| to 215 to 255 m | trees; oak and maple to 110 to 160 m, sage to 60 to 90 m | the 25 cm sun map |
 | to 2.55 km | broadleaves | two rings of leaf optical depth (valley-trees, `far_shadow.rs`) |
 | from 180 to 250 m on | mapped conifers | traced in the stand (conifer-b, ADR 0091) |
 | beyond | far stands | the stand's own ground and gap terms |
@@ -33,7 +33,14 @@ each get their own edge. Every texel within reach counts, and the map is
 snapped to whole texels, so nothing crawls when the camera moves.
 
 Another layer casts by drawing into both maps with the two projections
-(`sun_projection`, `near_projection`). `shrubs.near` does.
+(`sun_projection`, `near_projection`). `shrubs.near` and the conifers' twigs
+(ADR 0106) do. Both maps are snapped to whole texels from a point within 32 m
+of the camera; snapping from the Earth's centre moves every edge at random as
+the sun turns.
+
+Ground receives from 2 cm up the ray on. A crown receives from 0.4 to 0.9 m on,
+and from the far rings only leaves 8 to 16 m up the vertical, because its own
+leaves already shade it.
 
 ## Alternatives considered
 

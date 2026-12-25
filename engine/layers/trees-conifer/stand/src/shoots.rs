@@ -965,8 +965,8 @@ impl Shoots {
             far(&mut lists[1][0], want, edge);
         }
         if t.casts[1] {
-            // Quads of three to five texels of the fine map (2.7 cm).
-            let edge = if d < 20.0 { 0.08 } else { 0.13 };
+            // Quads of four to six texels of the fine map (2.7 cm).
+            let edge = if d < 20.0 { 0.10 } else { 0.16 };
             far(&mut lists[2][0], full * (0.058 * 0.030) / (edge * edge * 0.5), edge);
         }
     }

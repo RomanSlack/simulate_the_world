@@ -35,7 +35,7 @@ for n in $NAMES; do
     oakair) one $n --stand 40.6700,-111.7900,110,-12 --eye 25 --fov 50 --utc 2012-06-26T00:30 "$@" & ;;
     olympus) one $n --stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 "$@" & ;;
     blanche) one $n --scene blanche-golden "$@" & ;;
-    conifer) one $n --stand ${CONIFER:-40.6330,-111.7200},100,-12 --eye 4 --utc $NOON "$@" & ;;
+    conifer) one $n --stand ${CONIFER:-40.6319,-111.7228},100,-12 --utc $NOON "$@" & ;;
     coniferlow) one $n --stand ${CONIFER:-40.6330,-111.7200},100,-10 --eye 30 --utc 2012-06-26T00:30 "$@" & ;;
   esac
 done
