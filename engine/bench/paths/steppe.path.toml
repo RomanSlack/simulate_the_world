@@ -1,0 +1,22 @@
+format = "stw.path/1"
+name = "steppe"
+planet = "wgs84"
+description = "Steppe shrub stills at the keys (frame = 100 t), layers/shrubs/tools/steppe_look.sh. Ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "views"
+key = [
+  # s0: half a metre to two, valley floor (ground 1312.05 m)
+  { t = 0.0, position = [40.701214, -111.858794, 1313.15], heading_deg = 156, pitch_deg = -30, roll_deg = 0.0, fov_y_deg = 18 },
+  # s1: 2 to 10 m
+  { t = 2.0, position = [40.701214, -111.858794, 1313.65], heading_deg = 156, pitch_deg = -22, roll_deg = 0.0, fov_y_deg = 45 },
+  # s2: the plain
+  { t = 4.0, position = [40.701214, -111.858794, 1313.75], heading_deg = 156, pitch_deg = -5, roll_deg = 0.0, fov_y_deg = 45 },
+  # s3: 50 to 500 m
+  { t = 6.0, position = [40.701214, -111.858794, 1314.55], heading_deg = 120, pitch_deg = -1, roll_deg = 0.0, fov_y_deg = 12 },
+  # s4: from 30 m up, over the 240 to 340 m handover
+  { t = 8.0, position = [40.701214, -111.858794, 1342.05], heading_deg = 156, pitch_deg = -8, roll_deg = 0.0, fov_y_deg = 45 },
+  # vv009: the photo's solved pose (bench/mountains/views.json)
+  { t = 10.0, position = [40.518969, -111.900714, 1333.7], heading_deg = 60.395, pitch_deg = -5.85, roll_deg = 0.0, fov_y_deg = 24.184 },
+]

@@ -257,7 +257,7 @@ impl NearPlacement {
             }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
             if cr.sage {
-                continue; // grown plants, src/steppe.rs (ADR 0126)
+                return None; // grown plants, src/steppe.rs (ADR 0126)
             }
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };

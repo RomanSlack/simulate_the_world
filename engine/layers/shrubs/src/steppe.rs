@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, DVec4, Vec3};
+use rayon::prelude::*;
 use stw_ecology::{CommunityField, field::W_WATER};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
@@ -164,18 +165,17 @@ impl SteppePlacement {
                 cells.extend((0..27).map(|k| [c.x as i32 + k % 3 - 1, c.y as i32 + (k / 3) % 3 - 1, c.z as i32 + k / 9 - 1]));
             }
         }
-        cells.sort_unstable();
+        cells.par_sort_unstable();
         cells.dedup();
         let u24 = |x: u32| (x >> 8) as f32 / 16_777_216.0;
-        let mut out = Vec::new();
-        for c in cells {
+        let plant = |c: [i32; 3]| -> Option<Spot> {
             let cu = c.map(|v| v as u32);
             let hs = pcg3d([cu[0] ^ seed[0], cu[1] ^ seed[1], cu[2] ^ seed[2]]);
             let h2 = pcg3d([hs[0] ^ seed[2], hs[1] ^ seed[0], hs[2] ^ seed[1]]);
             let q = DVec3::new(c[0] as f64 + u24(h2[0]) as f64, c[1] as f64 + u24(h2[1]) as f64, c[2] as f64 + u24(h2[2]) as f64) * cell;
-            let Some((g, n)) = ras.at(q) else { continue };
+            let (g, n) = ras.at(q)?;
             if (q - g).dot(n).abs() >= 0.5 * cell {
-                continue;
+                return None;
             }
             let (lat, lon, hh) = ecef_to_geodetic(g);
             let up = normal_from_geodetic(lat, lon);
@@ -183,13 +183,13 @@ impl SteppePlacement {
             let wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
             let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
             if id0 >= W_WATER {
-                continue;
+                return None;
             }
             let w0 = ((wd >> 20) & 255) as f32 / 255.0;
             let f0 = self.forms[id0 as usize * FORM_STRIDE];
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
             let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
-            let Some(site) = Site::of([f0, f1], w0, cv, hh as f32) else { continue };
+            let site = Site::of([f0, f1], w0, cv, hh as f32)?;
             let e = DVec3::Z.cross(up).normalize();
             let no = up.cross(e);
             let ring: Option<Vec<DVec3>> = (0..8)
@@ -198,7 +198,7 @@ impl SteppePlacement {
                     ras.at(g + (e * a.cos() + no * a.sin()) * sp).map(|r| r.0)
                 })
                 .collect();
-            let Some(ring) = ring else { continue };
+            let ring = ring?;
             let mean = ring.iter().fold(DVec3::ZERO, |a, b| a + *b) / 8.0;
             let r2 = ring.iter().map(|p| (*p - g).length_squared()).sum::<f64>() / 8.0;
             let conc = n.dot(mean - g) * sp * sp / r2.max(1.0);
@@ -215,7 +215,7 @@ impl SteppePlacement {
             let pp = noise_cdf((z - zt) / EDGE_HALF_WIDTH);
             let here = u24(hs[0]) < pp * site.keep;
             if here && !site.sage {
-                continue; // oak, maple, mahogany: shrubs.near and shrubs.surface
+                return None; // oak, maple, mahogany: shrubs.near and shrubs.surface
             }
             let h3 = pcg3d([h2[0] ^ 0x5361_6765, h2[1], hs[2]]);
             // species come in drifts of 8 to 30 m
@@ -234,7 +234,7 @@ impl SteppePlacement {
             } else if site.sage {
                 // seedlings and young plants
                 if u24(h3[0]) > 0.38 {
-                    continue;
+                    return None;
                 }
                 let k = 0.16 + 0.30 * u24(h3[1]).powi(2);
                 (if hs[1] >> 30 == 0 { Kind::Rabbitbrush } else { Kind::Sagebrush }, k, k * (0.55 + 0.3 * u24(h3[2])))
@@ -242,7 +242,7 @@ impl SteppePlacement {
                 // openings of the oak belt: snowberry at the edge of the mottes, sage beyond
                 let edge = step(0.03, 0.45, pp);
                 if u24(h3[0]) > 0.30 + 0.35 * edge {
-                    continue;
+                    return None;
                 }
                 let u = u24(h3[1]);
                 let kind = if u < 0.55 * edge + 0.08 {
@@ -258,8 +258,9 @@ impl SteppePlacement {
                 let (h, r) = size_of(kind, h, h * 0.66);
                 (kind, h, r)
             };
-            out.push(Spot { base, up: up.as_vec3(), kind, h, r, tint, seed: hs[1] ^ h2[2] ^ h3[0], u: near_u(h2) });
-        }
+            Some(Spot { base, up: up.as_vec3(), kind, h, r, tint, seed: hs[1] ^ h2[2] ^ h3[0], u: near_u(h2) })
+        };
+        let mut out: Vec<Spot> = cells.into_par_iter().filter_map(plant).collect();
         // nearest first: whatever a full instance buffer drops is the farthest
         out.sort_by(|a, b| (a.base - centre).length_squared().total_cmp(&(b.base - centre).length_squared()));
         out
