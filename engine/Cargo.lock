@@ -2261,6 +2261,7 @@ dependencies = [
  "stw-atmosphere",
  "stw-planet-shape",
  "stw-render-core",
+ "stw-terrain",
  "wgpu",
 ]
 

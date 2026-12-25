@@ -338,3 +338,6 @@ sections of the 10 m network, but does nothing for the lidar creeks and turns 14
 falls. Narrowing the width to the wet part as well left 0.47 to 0.58 of the hydraulic width: dropped.
 The dry sections need better centrelines (water-rivers-0003), not another level.
 Not rendered: the picture of the slack line is still to be looked at.
+The Rust test (`tests/seat.rs`, pod 2) agrees on a mix of both kinds: over 3 m half width the climb is
+0.08, 0.42 m before, 0.02, 0.20 m with the slack line, 0.07, 0.33 m seated; falls 841 to 987; seating
+takes 607 ms on 6 threads.
