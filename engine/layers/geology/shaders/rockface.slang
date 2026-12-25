@@ -143,16 +143,23 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
     float3 warp2 = float3(n2.x, n2.y * 180.0, n2.z * 180.0);
     float3 warp05 = float3(n05.x, n05.y * 45.0, n05.z * 45.0);
 
+    float3 eye = -normalize(i.p);
+    float3 vt = eye - dot(eye, n) * n;
+    float vn = max(dot(eye, n), 0.2);
+    float shatter = 1.0;  // how broken the parent block is: slabs stay whole beside rubble
+    float3 nf = n;        // the facet, turned towards a joint plane level by level
+
     static const float SIZE[5] = { 16.0, 4.0, 1.0, 0.25, 0.0625 };
     static const float STEP[5] = { 2.2, 0.62, 0.15, 0.030, 0.006 };   // height range out of the face (m)
-    static const float OPEN[5] = { 1.1, 0.24, 0.045, 0.008, 0.002 };  // widest joint opening (m)
-    static const float TILT[5] = { 0.16, 0.34, 0.34, 0.26, 0.20 };
+    static const float OPEN[5] = { 0.75, 0.24, 0.045, 0.008, 0.002 };  // widest joint opening (m)
+    static const float TILT[5] = { 0.10, 0.16, 0.20, 0.22, 0.20 };
+    static const float FACE[5] = { 0.38, 0.42, 0.34, 0.24, 0.12 };    // turn towards the joint plane
     static const float TONE[5] = { 0.12, 0.16, 0.16, 0.14, 0.12 };
 
     float3 tilt = 0.0;
     float tone = 1.0;
     float shade = 1.0;
-    float iron = 0.9 * n32.x + 0.55 * n8.x;
+    float iron = 0.65 * n32.x + 0.50 * n8.x;
     float varnish = 0.0;
     float edge_wet = 0.0; // closeness to an open joint: crusts grow there
     [loop] for (uint l = 0u; l < 5u; ++l)
@@ -174,11 +181,20 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
             float3 t = float3(u.x - 0.5, u.y - 0.5, frac(u.x * 13.7 + u.y * 5.3) - 0.5) * (2.0 * TILT[l]);
             t -= n * dot(t, n);
             tilt += w * t;
+            // the face it broke along: one of the three joint planes, the better it lies in the
+            // slope the likelier, so neighbouring blocks share lit and shaded directions
+            float3 fit = abs(mul(N, n)) + 0.25;
+            float3 lot = fit * (0.35 + float3(frac(u.x * 5.7 + u.y), frac(u.y * 6.1 + u.x), frac(u.x * 2.9 + u.y * 8.3)));
+            float3 plane = lot.x > lot.y && lot.x > lot.z ? N[0] : (lot.y > lot.z ? N[1] : normalize(N[2] + 0.35 * N[0]));
+            plane = dot(plane, n) < 0.0 ? -plane : plane;
+            nf = normalize(lerp(nf, plane, w * FACE[l]));
             tone *= 1.0 + w * TONE[l] * (2.0 * frac(u.x * 7.31 + u.y) - 1.0);
             iron += w * (l < 3u ? 0.30 : 0.16) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
             if (l == 1u || l == 2u) varnish += w * 0.5 * smoothstep(0.72, 0.80, frac(u.x * 3.3 + u.y * 4.7));
             // the joint between this block and the next
-            float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z);
+            float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * shatter;
+            // it pinches and swells along its length
+            open *= saturate(0.62 + (l < 2u ? 1.5 * n2.x + 1.1 * n05.x : 2.2 * n05.x));
             float wc = OPEN[l] * open;
             float cov = saturate((0.5 * (wc + fp) - c.d) / fp) * min(1.0, wc / fp);
             float ao = open * exp(-c.d / (0.05 * S + 0.5 * fp)) * 0.30;
@@ -191,8 +207,16 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
             float sh = saturate((len - c.d) / fp + 0.5) * saturate(len / fp);
             float mean_sh = min(0.30, 0.16 * STEP[l] * length(st) / max(sn, 0.05) / S);
             shade *= 1.0 - lerp(mean_sh, sh, w);
-            float rim = 1.0 - smoothstep(0.0, 0.05 * S + fp, c.d);
-            tilt += w * rim * c.dir * (dh < 0.0 ? 0.55 : -0.75) * saturate(abs(c.dh) * 2.5);
+            if (dh > 0.0)
+            {
+                // the riser up to the next block, as wide as this view shows it
+                float wide = min(dh * (0.18 + max(-dot(c.dir, vt), 0.0) / vn), 0.35 * S);
+                float riser = saturate((wide - c.d) / fp + 0.5) * saturate(wide / fp);
+                tilt -= w * riser * 1.6 * c.dir;
+            }
+            else
+                tilt += w * (1.0 - smoothstep(0.0, 0.035 * S + fp, c.d)) * 0.5 * saturate(-c.dh * 2.5) * c.dir;
+            if (l == 1u || l == 2u) shatter *= lerp(1.0, 0.25 + 1.1 * smoothstep(0.35, 0.8, frac(u.x * 11.3 + u.y * 2.7)), w);
         }
         else tone *= 0.93;
     }
@@ -227,12 +251,11 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith)
     col = lerp(col, pal.crust, 0.80 * crust);
     // pale green-grey foliose lichen on what is left
     float foliose = smoothstep(0.24, 0.34, -patch - 0.1 * n8.x) * w05;
-    col = lerp(col, float3(0.29, 0.31, 0.235), 0.55 * foliose);
+    col = lerp(col, float3(0.270, 0.272, 0.215), 0.45 * foliose);
 
     RfOut o;
     o.refl = col * tone / (pal.mean * 0.76);
-    o.n = normalize(n + tilt);
-    // never face away from the light the plane itself receives by more than the relief can hide
+    o.n = normalize(nf + tilt);
     o.sun = shade;
     return o;
 }

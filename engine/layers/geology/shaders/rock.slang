@@ -218,6 +218,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith)
     i.n_ja = F.n_ja.xyz;
     i.n_jb = F.n_jb.xyz;
     i.fp = fp;
+    i.p = p;
     i.n_geo = n;
     i.up = F.up0.xyz;
     i.sun = F.sun.xyz;
