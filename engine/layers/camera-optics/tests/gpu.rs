@@ -151,12 +151,13 @@ fn eye_loses_colour_at_night() {
 #[test]
 fn lunar_veil_tracks_visible_flux() {
     let pre = 64.0;
+    // One frame index throughout: the display dither is then the same in every render.
     let (gpu, mut graph, mut optics) = uniform_scene(0.02, pre);
     let obs = Observer::Eye(EyeObserver::new(EyeState::steady(0.02)));
     let base = render(&gpu, &mut graph, &mut optics, &obs, pre, 0);
     let moon = Some((view().forward, 0.27_f64.to_radians()));
     optics.moon = moon;
-    let blocked = render(&gpu, &mut graph, &mut optics, &obs, pre, 1);
+    let blocked = render(&gpu, &mut graph, &mut optics, &obs, pre, 0);
     assert_eq!(base, blocked);
 
     // Two by two central pixels, ~0.14 lx in total at 45 degrees vertical FOV.
@@ -169,11 +170,11 @@ fn lunar_veil_tracks_visible_flux() {
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(16), rows_per_image: Some(2) },
         wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 },
     );
-    let visible = render(&gpu, &mut graph, &mut optics, &obs, pre, 2);
+    let visible = render(&gpu, &mut graph, &mut optics, &obs, pre, 0);
     let (_, hist) = optics.read_histogram_blocking(&gpu).expect("histogram");
     assert_eq!(hist.iter().sum::<u32>(), W * H);
     optics.moon = None;
-    let direct = render(&gpu, &mut graph, &mut optics, &obs, pre, 3);
+    let direct = render(&gpu, &mut graph, &mut optics, &obs, pre, 0);
     let uplift = |dx: u32| {
         let i = (((H / 2) * W + W / 2 + dx) * 4 + 1) as usize;
         i32::from(visible[i]) - i32::from(direct[i])
@@ -288,7 +289,8 @@ fn resolved_frame_equals_the_copy_back() {
                     vp_prev: vp,
                     delta: [1.7 * 2.0 * 5.0 / W as f32, 0.0, 0.0, 0.4],
                     params: [0.1, if f == 0 { 1.0 } else { 0.0 }, W as f32, H as f32],
-                    tune: [1.0, 24.0, 1.0, 0.0],
+                    tune: [1.0, 24.0, 1.0, 1.0],
+                    rest: [0.0, 1.0, 0.0, 0.0],
                 };
                 gpu.queue.write_buffer(&params, 0, bytemuck::bytes_of(&p));
                 output.set_copy_back(copy(f));
@@ -300,4 +302,22 @@ fn resolved_frame_equals_the_copy_back() {
     assert_ne!(copied[1], copied[4], "the wall moves");
     assert!(copied == run(|_| false), "never copied");
     assert!(copied == run(|f| f % 4 > 1), "copied on some frames");
+}
+
+/// The eye adds no noise, so 8-bit rounding would band a smooth night sky: levels closer than one
+/// code must still give different means.
+#[test]
+fn eye_display_is_dithered() {
+    let obs = Observer::Eye(EyeObserver::new(EyeState::steady(0.01)));
+    let pre = obs.pre_exposure();
+    let means: Vec<f64> = (0..5)
+        .map(|i| {
+            let (gpu, mut graph, mut optics) = uniform_scene(0.003 * (1.0 + 0.004 * i as f64), pre);
+            let px = render(&gpu, &mut graph, &mut optics, &obs, pre, 0);
+            px.chunks(4).map(|p| p[1] as f64).sum::<f64>() / (W * H) as f64
+        })
+        .collect();
+    println!("mean green byte: {means:.3?}");
+    assert!(means[4] - means[0] < 1.0, "the ramp spans less than one code: {means:?}");
+    assert!(means.windows(2).all(|w| w[1] > w[0] + 0.02), "{means:?}");
 }

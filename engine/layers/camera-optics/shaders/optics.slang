@@ -407,6 +407,17 @@ void blur_h(uint3 id : SV_DispatchThreadID)
     blur_dst.Store(id.xy, float4(blur_line(int2(id.xy), int2(1, 0)), blur_src.Load(int3(id.xy, 0)).a));
 }
 
+// TPDF display dither, +-1 LSB of 8 bits (difference of two uniforms), one draw per channel
+// from (pixel, frame, seed): breaks sky banding.
+float3 display_dither(uint2 px)
+{
+    uint h = pcg(px.x ^ pcg(px.y ^ pcg(P.dims.w ^ pcg(P.misc.x ^ 0x2545f491u))));
+    float3 u1 = float3(float(h & 1023u), float((h >> 10) & 1023u), float((h >> 20) & 1023u));
+    uint g = pcg(h ^ 0x9e3779b9u);
+    float3 u2 = float3(float(g & 1023u), float((g >> 10) & 1023u), float((g >> 20) & 1023u));
+    return (u1 - u2) * (1.0 / (1023.0 * 255.0));
+}
+
 // Observer signal to display bytes. core: the eye's unblurred highlight share (eye_core).
 void finish_pixel(uint3 id, float3 c, float3 core)
 {
@@ -430,13 +441,7 @@ void finish_pixel(uint3 id, float3 c, float3 core)
             float3 s = float3(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b));
             if (P.look.z > 0.5)
             {
-                // TPDF display dither, +-1 LSB of 8 bits (difference of two uniforms), one
-                // draw per channel from (pixel, frame, seed): breaks sky banding.
-                uint h = pcg(id.x ^ pcg(id.y ^ pcg(P.dims.w ^ pcg(P.misc.x ^ 0x2545f491u))));
-                float3 u1 = float3(float(h & 1023u), float((h >> 10) & 1023u), float((h >> 20) & 1023u));
-                uint g = pcg(h ^ 0x9e3779b9u);
-                float3 u2 = float3(float(g & 1023u), float((g >> 10) & 1023u), float((g >> 20) & 1023u));
-                s += (u1 - u2) * (1.0 / (1023.0 * 255.0));
+                s += display_dither(id.xy);
             }
             display_out.Store(id.xy, float4(saturate(s), 1.0));
             return;
@@ -494,6 +499,10 @@ void finish_pixel(uint3 id, float3 c, float3 core)
             float yc = knee + k * (1.0 - exp(-(y - knee) / k));
             c *= yc / y;
         }
+        // The eye has no sensor noise: without dither its dark, smooth night sky bands.
+        float3 s = float3(srgb_encode(c.r), srgb_encode(c.g), srgb_encode(c.b)) + display_dither(id.xy);
+        display_out.Store(id.xy, float4(saturate(s), 1.0));
+        return;
     }
     display_out.Store(id.xy, float4(srgb_encode(c.r), srgb_encode(c.g), srgb_encode(c.b), 1.0));
 }
