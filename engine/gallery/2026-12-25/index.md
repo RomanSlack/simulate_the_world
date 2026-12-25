@@ -81,3 +81,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `season-spring-03-october-merged.jpg`: the October pair again on the merged tree (four-band sky, ADR 0301), RTX PRO 4500 pod: AOD 0.050 above, 0.024 below. Live engine.
+- `season-spring-04-may-crest-snow.jpg`: Valley View stand, 10 May 2012, 15:00, `--snow`: crest snow and green slopes under one exposure. The straw foreground is wrong for May. Live engine, RTX PRO 4500 pod.

@@ -61,8 +61,10 @@ Sun and level sky are right for spring. These ran before the four-band sky (ADR 
 
 1. The valley floor is straw: `grass` holds the cured share of 25 June on every date. Bounce from the meadow is straw-coloured too.
 2. Oak is in full leaf up to the rock: `LEAF_OUT_DOY` 110 for every broadleaf at every height.
-3. No spring snow: SNODAS and the snow field exist for 2012-05-10, not for May 2026.
+3. No spring snow in 2026: the data exist for 2012-05-10, not for May 2026. On 2012-05-10 at 15:00 MDT (`--snow`, EV100 14.8) crest and slopes share one exposure well: snow at code 236, none of it white in all channels, 3.5% clipped in one, green slopes at 65 to 89 (one picture).
 4. Faces turned from the sun are too dark (hour-0800, hour-1300: x 0.47, light from the valley floor missing).
+
+On the merged tree (ADR 0144 and 0301) October goes from 14.8 to 11.8 W m^-2 of sky light (green) and from 151 to 157 of sun between AOD 0.050 and 0.024.
 
 Not examined: light through young leaves (the engine has no spring leaf).
 
