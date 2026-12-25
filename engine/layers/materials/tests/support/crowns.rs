@@ -1,6 +1,7 @@
 //! Brute-force reference for `tests/veg_aggregate.rs`: random spheroid crowns on a slope, every
 //! view, sun and sky ray tested against every crown near it. No closed forms.
-#![allow(dead_code, clippy::too_many_arguments, clippy::many_single_char_names)]
+// Written densely on purpose (test support only), so the style lints on loops and branches are off.
+#![allow(dead_code, clippy::too_many_arguments, clippy::many_single_char_names, clippy::needless_range_loop, clippy::possible_missing_else, clippy::unnecessary_map_or, clippy::if_same_then_else)]
 pub type V=[f64;3];
 pub fn dot(a:V,b:V)->f64{a[0]*b[0]+a[1]*b[1]+a[2]*b[2]}
 pub fn add(a:V,b:V)->V{[a[0]+b[0],a[1]+b[1],a[2]+b[2]]}
