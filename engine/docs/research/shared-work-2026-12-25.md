@@ -38,6 +38,12 @@ at 1920x1080 (indices; leaves run 4 vertices per 6 indices, wood at least 1 per 
 
 Pass times on an RTX 3090 with a shared lock (indicative, p50 ms, off then on): olympus-air `trees_broadleaf.draw`
 0.19 to 0.12 and `.sun` 0.21 to 0.13; owner `.draw` 0.20 to 0.13; `trees_broadleaf.air` itself 0.006. Mean picture
-difference on against off, in brackets off against off, of 255: olympus-air 0.015 (0.011), owner 0.050 (0.971).
-Pixels off by more than 8: 3 (8) and 124 (376).
+difference on against off, in brackets off against off, of 255: olympus-air 0.015 (0.011), owner 0.050 (void: the third still ended in the engine's other light state, e_sky 30.23 instead of 28.95).
+Pixels off by more than 8: 3 (8) at olympus-air, 124 at owner.
+
+**Shelter for near shrubs** (`wind_fraction` in `shrubs.near`; changes the picture, no switch). In open ground the
+stills are equal: 0.033 (0.052) inside the oak at 40.6700, -111.7900 and 0.053 (0.052) in the sagebrush. In a lee
+(factor 0.28 of the wind): 24.4 (0.061) inside the oak at 40.6300, -111.7700 and 5.9 (0.031) at 40.6350, -111.7600.
+There the oaks stand more upright and every leaf moves by some pixels, hence the large number. The two lean formulas
+(near 0.004 h^2, far 0.012 h) still differ, so the hand-over is closer, not equal. The flowers still lack the factor.
 
