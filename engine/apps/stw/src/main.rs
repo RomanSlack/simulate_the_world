@@ -1988,6 +1988,13 @@ fn headless(args: Args) -> Result<(), String> {
         // Stills: hold each listed path frame for `warm` frames (selection, pages and
         // exposure settle), then write the presented image as PPM.
         std::fs::create_dir_all(&run.args.shots_dir).expect("shots dir");
+        if let Some(f) = run.args.shots.iter().find(|&&f| f >= run.ctl.end_frame) {
+            // looping would render the first frame under this frame's name
+            return Err(format!("--shots {f}: the path ends at frame {}", run.ctl.end_frame - 1));
+        }
+        if run.args.warm == 0 {
+            return Err("--warm 0 renders nothing".into());
+        }
         run.ctl.looping = true;
         let start_t = run.clock.t;
         for f in run.args.shots.clone() {
