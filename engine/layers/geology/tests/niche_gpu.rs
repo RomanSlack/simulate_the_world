@@ -7,14 +7,6 @@ use glam::DVec3;
 use stw_render_core::GpuContext;
 use wgpu::util::DeviceExt;
 
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
 #[test]
 fn niche_gpu_matches_twin() {
     // Olympus west face near the anchor: 40.6566 N, 111.7712 W, 2800 m
@@ -52,7 +44,7 @@ fn niche_gpu_matches_twin() {
         want.push(stw_geology::qz_niche(pg, DVec3::new(n.x as f32 as f64, n.y as f32 as f64, n.z as f32 as f64)));
     }
 
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let module = gpu.shader_module("niche_check", stw_geology::NICHE_CHECK_SPIRV);
     let pipe = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("niche_check"),
