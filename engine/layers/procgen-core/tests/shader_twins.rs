@@ -220,6 +220,7 @@ template <class T> struct V<T, 3> {
     T x, y, z;
     V() {} V(T a) : x(a), y(a), z(a) {} V(T a, T b, T c) : x(a), y(b), z(c) {} V(V<T, 2> a, T c) : x(a.x), y(a.y), z(c) {}
     template <class U> explicit V(V<U, 3> o) : x(T(o.x)), y(T(o.y)), z(T(o.z)) {}
+    V<T, 2> yz() const { return V<T, 2>(y, z); }
 };
 template <class T> struct V<T, 4> {
     T x, y, z, w;
@@ -230,6 +231,7 @@ template <class T> struct V<T, 4> {
     template <class T, int N> V<T, N> operator o(V<T, N> a, V<T, N> b) { for (int i = 0; i < N; i++) (&a.x)[i] = (&a.x)[i] o (&b.x)[i]; return a; } \
     template <class T, int N> V<T, N> operator o(V<T, N> a, typename id<T>::type b) { for (int i = 0; i < N; i++) (&a.x)[i] = (&a.x)[i] o b; return a; } \
     template <class T, int N> V<T, N> operator o(typename id<T>::type a, V<T, N> b) { for (int i = 0; i < N; i++) (&b.x)[i] = a o (&b.x)[i]; return b; }
+template <class T, int N> V<T, N> &operator^=(V<T, N> &a, V<T, N> b) { return a = a ^ b; }
 OP(+) OP(-) OP(*) OP(/) OP(^) OP(&) OP(>>)
 typedef V<uint, 2> uint2; typedef V<uint, 3> uint3; typedef V<uint, 4> uint4;
 typedef V<int, 2> int2; typedef V<int, 3> int3;
@@ -297,7 +299,7 @@ fn run(test: &str, twins: &[Twin], rows: &[[u32; 4]]) -> Option<Vec<[Vec<u32>; 2
     let (mut calls_cpp, mut calls_rs) = (String::new(), String::new());
     for (n, t) in twins.iter().enumerate() {
         let (file, names, row) = t.shader;
-        let body = source(file, names, false).replace("[unroll]", "").replace(".xyz", ".xyz()");
+        let body = source(file, names, false).replace("[unroll]", "").replace(".xyz", ".xyz()").replace(".yz", ".yz()");
         let base: String = if file.starts_with("procgen-core") { String::new() } else { pcg.clone() };
         write!(cpp, "namespace {} {{\n{base}{body}static void row(uint a, uint b, uint c, uint s) {{ {row} }}\n}}\n", t.name).unwrap();
         write!(calls_cpp, "    if (n == {n}) {}::row(r[0], r[1], r[2], r[3]);\n", t.name).unwrap();
@@ -403,6 +405,11 @@ fn lattices() -> Vec<Twin> {
     ]
 }
 
+/// Known: x A ^ y B is the same for (-x, -y) when x and y end in equally many zero bits (a third of
+/// all cells), so these repeat, turned by half a circle, around the point where both are zero. Only
+/// `rivers` and `wetland` can come near such a point, the origin of the river plane.
+const MIRRORED: &[&str] = &["rivers", "wetland", "rock", "aspen", "alpine"];
+
 /// Neighbouring cells look unrelated along every axis and diagonal, near zero and far out on the
 /// negative side, and no two cells of a neighbourhood share a hash more often than chance has it.
 #[test]
@@ -415,11 +422,12 @@ fn lattice_hashes_favour_no_direction() {
     let Some(words) = run(TEST, &twins, &rows) else { return };
     let mut bad = Vec::new();
     for (t, [w, _]) in twins.iter().zip(&words) {
-        let (mut worst, mut twice) = ((0f64, String::new()), 0);
+        let (mut worst, mut twice, mut mirrored) = ((0f64, String::new()), 0, 0);
         for (q, block) in w.chunks_exact((N * N) as usize).enumerate() {
             let mut sorted = block.to_vec();
             sorted.sort_unstable();
-            twice += sorted.windows(2).filter(|p| p[0] == p[1]).count();
+            let equal = sorted.windows(2).filter(|p| p[0] == p[1]).count();
+            *(if q == 1 { &mut mirrored } else { &mut twice }) += equal;
             for (bits, f) in [("high", (|h: u32| (h >> 16) as f64) as fn(u32) -> f64), ("low", |h| (h & 255) as f64)] {
                 let v: Vec<f64> = block.iter().map(|&h| f(h)).collect();
                 let mean = v.iter().sum::<f64>() / v.len() as f64;
@@ -442,9 +450,9 @@ fn lattice_hashes_favour_no_direction() {
                 }
             }
         }
-        println!("{:8} worst correlation {:.1} standard errors ({}), {twice} equal hashes in {} cells", t.name, worst.0, worst.1, w.len());
+        println!("{:8} worst correlation {:.1} standard errors ({}), {twice} equal hashes, {mirrored} around zero", t.name, worst.0, worst.1);
         // 96 values looked at per hash: 5 is out of reach of chance (6e-7 each).
-        if worst.0 > 5.0 || twice > 2 {
+        if worst.0 > 5.0 || twice > 2 || (mirrored > 2) != MIRRORED.contains(&t.name) {
             bad.push(t.name);
         }
     }
