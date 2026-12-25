@@ -19,8 +19,12 @@
 - `valley-floor-03-vv001.jpg`: the same for vv001. Crowns nearer than about 40 m are still round.
 - `valley-floor-04-ownertele.jpg`: owner's place at 12 degrees field of view; only the strip between the grass and the trees changes.
 - `valley-floor-05-olympus-air.jpg`: check that mountain ground is untouched (0.3 % of pixels differ).
+- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
+- `optics-02-colour-landing-trial.jpg`: Olympus from the valley (vv014, live engine, RTX 4090): photo, start of the night, and a local trial merge of slopes, conifer-a, conifer-b, shrubs and optics (unreviewed at the time). Mean colour of the crop, Lab: photo 59.1 / -0.1 / 1.1, start 53.5 / -1.1 / -3.2, trial 59.1 / -0.5 / -0.1.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
+- `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
