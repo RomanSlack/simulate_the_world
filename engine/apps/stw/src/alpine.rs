@@ -32,6 +32,8 @@ pub struct Frame {
     pub plane: [[f32; 4]; 3],
     pub flow: [[f32; 4]; 4],
     pub far: [[f32; 4]; 3],
+    pub bed_rel: [f32; 4],
+    pub bed_n: [f32; 4],
 }
 
 type Baked = Arc<Field>;
@@ -151,6 +153,15 @@ impl Alpine {
             let d = (e0 * s + n0 * c).normalize();
             v(d, cam.dot(d).rem_euclid(4096.0))
         });
+        let (la, lo, radius) = alpine::BEDS;
+        let (la, lo) = (la.to_radians(), lo.to_radians());
+        let up = stw_planet_shape::normal_from_geodetic(la, lo);
+        let east_ = DVec3::Z.cross(up).normalize();
+        let ((sd, cd), (sa, ca)) = (alpine::BEDS_DIP.0.to_radians().sin_cos(), alpine::BEDS_DIP.1.to_radians().sin_cos());
+        let bed_n = up * cd + (east_ * sa + up.cross(east_) * ca) * sd;
+        let bed_rel = cam - stw_planet_shape::geodetic_to_ecef(la, lo, 3_000.0);
+        // out of its reach the rel would only lose precision
+        let bed_on = if bed_rel.length() < 80_000.0 { radius } else { 0.0 };
         Frame {
             q: [fl.x as i32, fl.y as i32, fl.z as i32, on[0] as i32 + 2 * on[1] as i32],
             sub: v(units - fl, alpine::snow_threshold(day as f64) as f64),
@@ -160,6 +171,8 @@ impl Alpine {
             plane,
             flow,
             far,
+            bed_rel: v(bed_rel, bed_on),
+            bed_n: v(bed_n, 0.0),
         }
     }
 }

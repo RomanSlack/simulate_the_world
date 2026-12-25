@@ -20,6 +20,8 @@ struct AlpineFrame
     float4 plane[3];  // joint set A, joint set B, sheeting: direction / spacing (1/m), w camera phase mod 1024
     float4 flow[4];   // horizontal directions 45 deg apart: xyz, w camera phase (m) mod 4096
     float4 far[3];    // rel, east and north of the distant ring
+    float4 bed_rel;   // xyz: camera minus the centre of the bedded area (m, ECEF axes); w: its radius (m), 0 none
+    float4 bed_n;     // xyz: normal of the beds
 };
 
 struct AlpineGround
@@ -128,6 +130,8 @@ float alp_blocks(AlpineFrame A, float3 p, float bend, float fp)
 // a contour line of the ground and draws agate swirls, so it fades out below about 12 degrees.
 float alp_cut(float3 plane, float3 ns) { return smoothstep(0.16, 0.42, length(cross(plane, ns))); }
 
+#include "alpine_beds.slang"
+
 // Broken bedrock: the two steep joint sets and the sheeting at four sizes (x 8, x 2, x 1/2, x 1/6 of
 // the base spacing). Every block between the joints rests at its own angle in its own tone, and a
 // joint opens and closes along its length: tone or parting per joint set would rule the wall in plaid.
@@ -233,7 +237,11 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float steep = 1.0 - smoothstep(0.66, 0.82, nu);
     float talus = smoothstep(-soft_b, soft_b, land.y + 0.24 * brk - 0.28 - 0.40 * green);
     // blocks shed from an outcrop lie along its foot
+    float beds = bed_share(A, p);
+    float rubble = slab * bed_cover(beds, nu);
+    slab -= rubble;
     talus = max(talus, smoothstep(-0.13, -0.03, rock) * smoothstep(-0.15, 0.25, n9.w + 0.5 * n11.w)) * (1.0 - slab);
+    talus = max(talus, rubble * (1.0 - smoothstep(0.30, 0.55, green)));
     float snow = smoothstep(-soft_s, soft_s, land.z + 0.045 * n13.w + 0.022 * n11.w + 0.008 * n9.w - A.sub.w)
                * smoothstep(0.36, 0.52, nu);
     float turf = saturate(1.0 - slab - talus);
@@ -369,6 +377,14 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         // soil and sedge fill the joints on gentle ground, shadow fills them on steep faces
         rho_s = lerp(rho_s, lerp(rho_s * 0.18, leaf * 0.7, smoothstep(0.75, 0.92, nu) * smoothstep(0.0, 0.35, n9.w + 0.6 * n5.w)), 0.92 * crack);
         rough_s = lerp(0.5, 0.9, saturate(lichen + crack));
+        if (beds > 0.0)
+        {
+            AlpineBeds b = alpine_beds(A, p, ns, up, fp, n13.w, n11.w, n9.w, n7.w, green, leaf);
+            float3 fine = -(0.10 * n7.xyz + 0.08 * n5.xyz + 0.06 * n3.xyz);
+            rho_s = lerp(rho_s, b.rho * (1.0 + 0.14 * n5.w + 0.14 * n3.w), beds);
+            n_s = lerp(n_s, b.g + fine, beds);
+            rough_s = lerp(rough_s, 0.92, beds);
+        }
     }
 
     // --- talus: three size classes, big blocks over small
@@ -398,6 +414,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         }
         rho_b += (1.0 - got) * col * (0.80 + 0.22 * n9.w + 0.22 * n11.w);
         rho_b *= 1.0 + 0.10 * n7.w + 0.12 * n3.w;
+        rho_b *= lerp(1.0, float3(0.79, 0.88, 0.90), beds); // limestone scree: grey, not pink
         n_b -= 0.10 * (n5.xyz + n3.xyz);
         n_b = normalize(n_b);
     }

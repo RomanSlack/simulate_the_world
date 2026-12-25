@@ -327,6 +327,21 @@ pub fn joints() -> [[f64; 3]; 3] {
     })
 }
 
+/// Mapped area of thin, nearly level beds: centre (lat, lon degrees) and radius (m). The Oquirrh
+/// Formation of Mount Timpanogos and Provo Peak, "gray to tan sandstone with interbedded gray to
+/// black, thin- to thick-bedded limestone" (Macrostrat units at 40.391 N, 111.646 W and 40.33 N,
+/// 111.58 W; at 40.45 N another formation is mapped, so the circle ends at 40.437 N).
+pub const BEDS: (f64, f64, f64) = (40.32, -111.60, 13_000.0);
+/// Dip of those beds (degrees) and its azimuth: level within 2 degrees on photos toward the south
+/// and the west (ADR 0205), so an estimate.
+pub const BEDS_DIP: (f64, f64) = (1.5, 90.0);
+
+/// `bed_share` of the shader.
+pub fn bed_share(lat: f64, lon: f64) -> f32 {
+    let (north, east) = grid_deg_m(BEDS.0);
+    1.0 - smooth(0.92, 1.0, (((lat - BEDS.0) * north).hypot((lon - BEDS.1) * east) / BEDS.2) as f32)
+}
+
 /// `alp_blocks` of the shader at a footprint under a decimetre.
 fn blocks(ecef: [f64; 3], bend: f32) -> f32 {
     let x = joints().map(|j| (j[0] * ecef[0] + j[1] * ecef[1] + j[2] * ecef[2]).rem_euclid(1024.0));
@@ -395,9 +410,11 @@ impl Field {
         let green = t[7];
         let soft = 0.035;
         let rock = t[0] + 0.14 * brk + blocks(ecef, n13) - 0.30 - 0.44 * green + 0.22 * (1.0 - smooth(0.60, 0.78, nu));
-        let slab = smooth(-soft, soft, rock);
+        let whole = smooth(-soft, soft, rock);
+        let rubble = whole * bed_share(lat, lon) * smooth(0.76, 0.84, nu);
+        let slab = whole - rubble;
         let foot = smooth(-0.13, -0.03, rock) * smooth(-0.15, 0.25, n9 + 0.5 * n11);
-        let talus = smooth(-soft, soft, t[1] + 0.24 * brk - 0.28 - 0.40 * green).max(foot) * (1.0 - slab);
+        let talus = (smooth(-soft, soft, t[1] + 0.24 * brk - 0.28 - 0.40 * green).max(foot) * (1.0 - slab)).max(rubble * (1.0 - smooth(0.30, 0.55, green)));
         let snow = smooth(-0.03, 0.03, t[2] + 0.045 * n13 + 0.022 * n11 + 0.008 * n9 - snow_at) * smooth(0.36, 0.52, nu);
         let lush = (0.10 + 0.60 * green + 0.45 * t[3] + 0.35 * n11 + 0.25 * n9).clamp(0.0, 1.0);
         Mix { w: t[4], slab, talus, snow, lush }
