@@ -104,8 +104,8 @@ AlpineBeds alpine_beds(AlpineFrame A, float3 p, float3 ns, float3 up, float fp, 
     }
     float stain = wall * smoothstep(0.05, 0.75, 0.45 * f32 + 0.55 * f8 + 0.45 * f2 + 0.25 * n9);
 
-    float3 grey = float3(0.196, 0.196, 0.192), buff = float3(0.290, 0.232, 0.168);
-    float3 rho = lerp(grey, buff, smoothstep(-0.22, 0.30, tan_ + 0.10 * n13 - 0.04));
+    float3 grey = float3(0.170, 0.172, 0.172), buff = float3(0.290, 0.232, 0.168);
+    float3 rho = lerp(grey, buff, smoothstep(-0.12, 0.16, tan_ + 0.10 * n13 - 0.02));
     rho *= max(0.35, 1.0 + tone + 0.10 * n9 + 0.10 * n7);
     rho = lerp(rho, float3(0.088, 0.088, 0.086), 0.62 * stain);
     // every bench holds its own scree, or turf where the 30 m cover shows green
