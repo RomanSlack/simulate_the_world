@@ -88,10 +88,10 @@ Stems bend under snow, so the real share is lower (E). No measurement found.
 
 ## What the engine draws today (read in the code of `swarm/col-shrubs` 32fdb6856, not rendered)
 
-1. **No crown is green in the snow.** As soon as there is snow, `shrubs.slang` thins every shrub to 28 to 59% density ("bare winter shoots"), whatever its kind. Curl-leaf mahogany is hit by the same line. A visitor in January sees brown twigs where a dark green thicket should stand.
+1. **No crown is green in the snow.** As soon as there is snow, `shrubs.slang` thins every shrub to 25 to 59% density ("bare winter shoots"), whatever its kind. Curl-leaf mahogany is hit by the same line. A visitor in January sees brown twigs where a dark green thicket should stand.
 2. **None of the three has a drawer.** `ecology` lists them in `species.csv` and mountain lover widely in `composition.csv`; the mix of 17 kinds holds none.
 3. **Nothing low and green under fir and mahogany.** Mountain lover is a third of the shrub cover under 0.6 m on the mahogany plots and a tenth under white fir and oak (FIA). `shrubs` draws no low shrub under a canopy.
-4. In the open a low crown is an oak or one of the summer-green kinds, with a wavy lattice of single crowns; snowbrush is one closed thicket.
+4. In the open a low crown is an oak or one of the summer-green kinds, a crown at a time; snowbrush is one closed thicket.
 
 ## Wiring (for `col-shrubs`)
 
@@ -112,7 +112,7 @@ Test: `src/kinds.rs` of `swarm/col-shrubs` must lie beside `forms/` (it is not o
 
 ## Not found
 
-Crown width of a single snowbrush, stems per plant, leaf area index and leaf spectrum of all three, leaf posture and stem bend in winter, evidence for a side of the slope snowbrush prefers here. The Flora of North America text for manzanita and the northern Utah habitat type tables (INT-GTR-170) would not open. Slope and aspect are applied as independent factors (D); at most every 64 m cell holds the species, so cover on the steepest north slopes under white fir is capped.
+Crown width of a single snowbrush, stems per plant, leaf area index and leaf spectrum of all three, leaf posture and stem bend in winter, evidence for a side of the slope snowbrush prefers here. The Flora of North America text for manzanita and the northern Utah habitat type tables (INT-GTR-170) would not open. Slope and aspect are applied as independent factors (D). Mountain lover on steep north slopes under white fir reaches the cap (every 64 m cell has it).
 
 ## Sources (all opened 2026-12-25)
 
