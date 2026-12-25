@@ -966,7 +966,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // shade must not darken the sky's part a second time.
             float gs = saturate(gb.b / max(1.0 - gb.r, 1e-3));
             // sky_vis there was traced from a normal without meaning: the ground beside every
-            // stem went black in dashes.
+            // stem went black in dashes, and so did the plants seen between the blades.
             float3 gsky = by_blade ? float3(root_access) : skf;
             float3 g = lerp(slope_sky(ns, up) * gsky / max(k, 1e-6), v, sun_share(gs));
             // Beyond the blades the standing steppe (materials) carries the canopy's plants. The
@@ -974,7 +974,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (mat_stand > 0.0)
             {
                 float turn = max(dot(mat_n, rp.sun.xyz), 0.0) / max(dot(ns, rp.sun.xyz), 0.1);
-                g = lerp(g, mat_ratio * lerp(slope_sky(mat_n, up) * skf / max(k, 1e-6), v * turn, sun_share(gs)), mat_stand);
+                g = lerp(g, mat_ratio * lerp(slope_sky(mat_n, up) * gsky / max(k, 1e-6), v * turn, sun_share(gs)), mat_stand);
             }
             f = lerp(f, g, grass_cov);
         }
