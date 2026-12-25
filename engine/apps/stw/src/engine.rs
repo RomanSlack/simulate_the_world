@@ -1217,10 +1217,6 @@ impl Engine {
             if grass.is_some() {
                 m.steppe_near.set((15.0, 32.0)); // the blades thin out from about 30 m
             }
-            if steppe_shrubs.is_some() {
-                let [a, b] = if stw_shrubs::fan::on() { stw_shrubs::steppe::GROWN_M } else { [240.0, 300.0] };
-                m.sage_near.set((a, b));
-            }
             let t = terrain.clone();
             m.set_ground(Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
             graph.set_timing_group(stw_materials::DETAIL_PASS, "materials");
@@ -2084,6 +2080,11 @@ impl Engine {
             }
             if let Some(n) = &self.steppe_shrubs {
                 n.set_frame(gpu, &input, (snow_depth_m <= 0.0).then(|| day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32));
+                // under snow nothing is grown, and the marched bushes stand from the camera on
+                if let Some(m) = &self.materials {
+                    let [a, b] = if snow_depth_m > 0.0 { [0.0, 1.0] } else if stw_shrubs::fan::on() { stw_shrubs::steppe::GROWN_M } else { [240.0, 300.0] };
+                    m.sage_near.set((a, b));
+                }
             }
         }
         if let Some(snowfall) = &mut self.snowfall {

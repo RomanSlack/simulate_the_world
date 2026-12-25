@@ -513,7 +513,7 @@ impl SteppeShrubs {
             segs: store("shrubs.steppe.wood", bytemuck::cast_slice(&segs)),
             grid: tex.create_view(&Default::default()),
             sampler,
-            inst: buf("shrubs.steppe.instances", (2 * MAX_PLANTS * std::mem::size_of::<Inst>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
+            inst: buf("shrubs.steppe.instances", (3 * MAX_PLANTS * std::mem::size_of::<Inst>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
             lib,
             state: RefCell::new(State { pinned: false, frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new() }),
         });
@@ -578,7 +578,7 @@ impl SteppeShrubs {
         let mut lists: Vec<Vec<Inst>> = vec![Vec::new(); 5 * na * LEVELS];
         let first: Vec<usize> = KINDS.iter().map(|k| sh.lib.iter().position(|l| l.kind == *k).unwrap()).collect();
         let level = |n: f32, k: f32| ((n / (k + 1.0).min(n)).log2().floor().max(0.0) as usize).min(LEVELS - 1);
-        let mut count = 0;
+        let (mut count, mut casters) = (0, 0);
         for s in &st.list {
             let rel = s.base - f.camera_ecef;
             let dist = rel.length();
@@ -599,7 +599,7 @@ impl SteppeShrubs {
             };
             let bound = (s.h.max(2.0 * s.r) * 0.8) as f64;
             let c = rel + s.up.as_dvec3() * 0.5 * s.h as f64;
-            if f.sun_proj.is_some() && (dist as f32) < CASTER_M {
+            if f.sun_proj.is_some() && (dist as f32) < CASTER_M && casters < MAX_PLANTS / 2 {
                 let k = CASTER_LEAVES[((dist as f32) > 40.0) as usize].min(full);
                 let mut j = i;
                 j.rot[2] = k;
@@ -608,7 +608,7 @@ impl SteppeShrubs {
                 if (dist as f32) < 40.0 {
                     lists[slot(arch, 4, level(l.seg[1] as f32, j.rot[3]))].push(j);
                 }
-                count += 1;
+                casters += 1;
             }
             // the far form measures along the ground, and so does this
             let flat = if s.fade == GROWN_M { (rel - s.up.as_dvec3() * rel.dot(s.up.as_dvec3())).length() } else { dist };
@@ -629,7 +629,7 @@ impl SteppeShrubs {
         }
         let mut all: Vec<Inst> = Vec::new();
         for (b, list) in lists.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
-            let list = &list[..list.len().min(2 * MAX_PLANTS - all.len())];
+            let list = &list[..list.len().min(3 * MAX_PLANTS - all.len())];
             let (pass, arch, lv) = (b / (na * LEVELS), b / LEVELS % na, b % LEVELS);
             let l = &sh.lib[arch];
             let wood = pass == 2 || pass == 4;
