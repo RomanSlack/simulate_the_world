@@ -33,12 +33,16 @@ Mean reflectance over the measured end member of the rock (1.00 is right), sun a
 | | 1 cm a pixel | 10 cm | 1 m | 3 m |
 |---|---|---|---|---|
 | Quartzite block, before | 0.91 | 0.81 | 0.74 | 0.74 |
-| Quartzite block, after | 1.02 | 1.01 | 0.99 | 0.99 |
+| Quartzite block, after | 1.02 | 1.01 | 0.98 | 0.98 |
 | Cliff, before | 1.31 | 1.20 | 1.15 | 1.10 |
 | Cliff, after agree-rock 0357bed7 | 1.00 | 1.02 | 0.99 | 1.00 |
 
-Limestone and granite behave alike. After the fix, block over cliff is 0.99 to 1.03 in luminance and 0.98 to 1.00 in red
-over green for all three. **So the block's own material was never brighter than the cliff's.** The chalk white comes from
+Limestone and granite behave alike. After the fix, block over cliff is 0.99 to 1.03 in luminance and 0.99 to 1.01 in red
+over green. The shares of fresh rock, stain, varnish and lichen in `rf_stone_mean` are fitted by the script, and they belong to the
+lichen rule in `talus.slang`: when boulders thinned the lichen (0.36 to 0.12 on faces turned to the sky), blocks came out 7 to 11 %
+too bright until the fit was repeated. Whoever changes `past` runs the script again.
+
+**So the block's own material was never brighter than the cliff's.** The chalk white comes from
 `rock_unmix`, which brightened a stone by up to 1.25 (found by cause-talus, being fixed by boulders), and from tops that face the sun.
 
 ### 2. The same block on ground without mapped rock
@@ -72,7 +76,9 @@ By hand from the constants, dry stones:
 | Alpine talus, far mean | 0.214 | 0.170 | 0.144 | 0.177 | 1.26 |
 | Creek stones | 0.21 | 0.19 | 0.16 | 0.19 | 1.10 |
 
-Alpine talus is about 16 % darker and 11 % redder than ADR 0112's blocks. Its colour is the measured pink quartzite; the rock
+Alpine talus is about 16 % darker and 11 % redder than ADR 0112's blocks. boulders ba2e8375 gives blocks on alpine ground a colour of
+their own there (0.310, 0.245, 0.205, chosen while a stone's detail still darkened it); with a detail of mean 1 it is alpine's own talus
+colour before gaps, 0.268, 0.212, 0.180, so block and painted talus agree. Its colour is the measured pink quartzite; the rock
 field's end member is still in satellite bands, and optics' conversion (184f93b5) moves it to 1.22, which closes most of the hue step.
 
 ## Repeat
