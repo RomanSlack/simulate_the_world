@@ -755,7 +755,7 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             let cliff = ((0.79 - normal.dot(up)) / 0.22).clamp(0., 1.) as f32;
             let river = rivers.as_ref().is_some_and(|r| {
                 let at = off.origin() + stw_planet_shape::offset::rel_offset_f64_ecef(&off, di, dj, DVec2::ZERO, height - h_ref);
-                r.distance_to_water_m(at, 4.0) < 1.0
+                r.distance_to_water_m(at, 4.0) < 1.0 || r.marsh_cover(at) > 0.45 // as build_wet
             });
             let lake = lakes.is_some_and(|region| {
                 let (lat, lon) = stw_planet_shape::geodetic_from_normal(up);
@@ -792,6 +792,17 @@ fn alpine_cover(t: &Terrain, alpine: &AlpineFn, d: &mut AnchorData) {
             let (_, normal) = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 24);
             let nu = normal.dot(stw_planet_shape::finest_to_normal(face, i as u64, j as u64)) as f32;
             wet[0] = wet[0].max((255.0 * at(i, j, h_ref + heights[k as usize] as f64, nu).bare()).round() as u8);
+        });
+    }
+    if field.data.is_some() {
+        // the same ground under the far tufts
+        let (half, h_ref) = ((FAR / 2) as i64, d.h_ref);
+        d.far.par_iter_mut().enumerate().for_each(|(k, far)| {
+            let k = k as i64;
+            let (i, j) = (i0 + (k % FAR as i64 - half) * FAR_UNITS, j0 + (k / FAR as i64 - half) * FAR_UNITS);
+            let (_, normal) = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 24);
+            let nu = normal.dot(stw_planet_shape::finest_to_normal(face, i as u64, j as u64)) as f32;
+            far[1] = far[1].max(at(i, j, h_ref + far[0] as f64, nu).bare());
         });
     }
     let shift = ECO_NEAR_SHIFT;
@@ -1198,4 +1209,51 @@ pub fn load_field() -> Result<CommunityField, String> {
         f.state.insert(l, stw_ecology::PageSet::read(&p).map_err(|e| format!("{}: {e}", p.display()))?);
     }
     Ok(f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The finest address at (lat, lon) degrees, and terrain if its pages are here.
+    fn ground(lat: f64, lon: f64) -> Option<(Terrain, (u8, u64, u64))> {
+        let t = Terrain::open_default().ok();
+        if t.is_none() {
+            eprintln!("skipped: no terrain pages");
+        }
+        let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(lat.to_radians(), lon.to_radians()), 32);
+        t.map(|t| (t, (k.face, k.i as u64, k.j as u64)))
+    }
+
+    /// Marsh belongs to the wetland layer. The near mask kept grass out of it, the far tufts' did
+    /// not: dry tussocks stood in the reeds from 22 m on and vanished on approach.
+    #[test]
+    fn far_tufts_keep_out_of_the_marsh() {
+        let Some((t, at)) = ground(40.7036, -111.8910) else { return };
+        let Ok(mut r) = Rivers::open(&stw_water_rivers::default_dir()) else {
+            eprintln!("skipped: no river product");
+            return;
+        };
+        // reeds everywhere, still water 2 m away
+        r.natural.marsh = Some(stw_water_rivers::planform::MarshMap(Arc::new(|_, _| Some((2.0, 1.0)))));
+        let d = build_anchor(&t, &None, &[], &Some(Arc::new(r)), None, at);
+        assert!(d.wet.iter().all(|w| w[0] == 255), "near mask");
+        let open = d.far.iter().filter(|e| e[1] < 0.35).count();
+        assert_eq!(open, 0, "far tufts may root in {open} of {} marsh texels", d.far.len());
+    }
+
+    /// Bare alpine rock carries no far tufts either.
+    #[test]
+    fn far_tufts_keep_off_alpine_rock() {
+        let Some((t, at)) = ground(40.7, -111.9) else { return };
+        let n = 256;
+        // slab and zone weight full, everything else zero
+        let data = (0..2 * n * n * 4).map(|k| if k % 4 == 0 { 255 } else { 0 }).collect();
+        let field = Arc::new(stw_ecology::alpine::Field { anchor: (1628, -4476), data: Some(data), n });
+        let mut d = build_anchor(&t, &None, &[], &None, None, at);
+        alpine_cover(&t, &(Arc::new(move |_, _| (field.clone(), 1f32)) as AlpineFn), &mut d);
+        assert!(d.wet.iter().all(|w| w[0] > 128), "near mask");
+        let open = d.far.iter().filter(|e| e[1] < 0.35).count();
+        assert_eq!(open, 0, "far tufts may root in {open} of {} rock texels", d.far.len());
+    }
 }
