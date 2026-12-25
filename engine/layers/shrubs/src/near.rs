@@ -377,9 +377,10 @@ impl NearShrubs {
         if (centre - st.centre).length() > 4.0 * REPLACE_M {
             // first frame or a cut: block
             st.pending = None;
+            let t = std::time::Instant::now();
             st.list = self.place.place(centre, r);
             st.centre = centre;
-            eprintln!("shrubs.near: {} crowns placed", st.list.len());
+            eprintln!("shrubs.near: {} crowns placed in {:.0} ms", st.list.len(), t.elapsed().as_secs_f64() * 1e3);
         } else if centre != st.centre && st.pending.is_none() {
             let (tx, rx) = std::sync::mpsc::channel();
             let p = self.place.clone();
