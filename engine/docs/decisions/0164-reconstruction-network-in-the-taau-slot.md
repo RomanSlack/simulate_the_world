@@ -15,7 +15,7 @@ Direction 1 of `docs/research/08-ai-and-hardware-acceleration-direction.md` prop
 1. **What it does.** A 17,484 parameter convolutional network (70 KB as f32) predicts 11 weights per pixel. The output pixel is the softmax-weighted mean of the nine jittered samples around it, the reprojected history, and the same history clipped as `render.taau` does. It starts training from `render.taau`'s own weights. It cannot produce a colour that is not a mix of what the engine drew: reconstruction, not generation.
 2. **Inputs** are the ones `render.taau` already reads: `color.hdr`, `vis.depth`, `vis.motion`, the cameras and the history, plus a per-pixel count of samples held by the history. Normals and albedo are not used: no single pass publishes them for terrain, plants and water together.
 3. **Training data comes only from the engine.** Inputs are jittered frames of short camera moves (rest, cut, walk, strafe, pan, turn, stop). The target is the last camera of each move, 32 frames to settle and the mean of 64 jittered frames in linear light. No photo and no pretrained weight is involved.
-4. **Off by default**, behind `STW_NEURAL=weights.bin`. Without the variable nothing is created. It needs a size that is a multiple of 4.
+4. **Off by default**, behind `STW_NEURAL=weights.bin`. Without the variable nothing is created. It needs a size that is a multiple of 4. The branch was built on the swarm branch of 00:05; since then `render.taau` also publishes its output texture, so `Recon` must do the same before this can merge.
 5. **Weights** are data, not source. They are rebuilt with the commands below (seed 164) and are not in git until a human accepts this ADR.
 
 ```sh
