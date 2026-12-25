@@ -215,6 +215,17 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     return o;
 }
 
+// Value noise in [0, 1] over the bark's plane (x across, y along).
+float bark_noise(float2 q)
+{
+    float2 c = floor(q), f = q - c;
+    f = f * f * (3.0 - 2.0 * f);
+    uint2 u = uint2(int2(c) + 4096);
+    float a = lerp(rnd3(u.x, u.y).x, rnd3(u.x + 1u, u.y).x, f.x);
+    float b = lerp(rnd3(u.x, u.y + 1u).x, rnd3(u.x + 1u, u.y + 1u).x, f.x);
+    return lerp(a, b, f.y);
+}
+
 [shader("fragment")]
 float4 near_fs(VOut i) : SV_Target0
 {
@@ -237,16 +248,12 @@ float4 near_fs(VOut i) : SV_Target0
     float3 trans = i.trans * (1.0 - 0.5 * rib);
     if (i.light.z > 1.5)
     {
-        // grey plates about 2 x 5 cm between dark furrows, prefiltered to their mean
-        float rows = i.uv.y * 20.0;
-        float shift = rnd3(uint(int(floor(rows)) + 512), 5u).x;
-        float cols = (i.uv.x + 1.0) * 2.5 + shift;
-        float2 fr = float2(frac(cols), frac(rows));
-        float plate = rnd3(uint(int(floor(rows)) + 512), uint(int(floor(cols)) + 64)).y;
-        float2 ed = min(fr, 1.0 - fr);
-        float furrow = smoothstep(0.02, 0.2, min(ed.x, 1.6 * ed.y));
-        float near_k = saturate(1.6 - fwidth(rows) * 2.0);
-        refl *= lerp(0.86, (0.45 + 0.55 * furrow) * (0.8 + 0.5 * plate), near_k);
+        // long uneven ridges with dark furrows between them, prefiltered to their mean
+        float2 q = float2(i.uv.x * 3.2, i.uv.y * 9.0);
+        q.x += 0.9 * bark_noise(q * float2(0.4, 1.7) + 31.0);
+        float ridge = 0.65 * bark_noise(q) + 0.35 * bark_noise(q * float2(2.3, 3.1) + 11.0);
+        float near_k = saturate(1.5 - 1.2 * fwidth(q.x));
+        refl *= lerp(0.80, 0.35 + 0.95 * smoothstep(0.25, 0.7, ridge), near_k);
     }
     float3 hv = normalize(l + v);
     float nh = saturate(dot(n, hv));

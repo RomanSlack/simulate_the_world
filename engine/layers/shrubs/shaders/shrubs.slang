@@ -24,6 +24,7 @@
 
 static const uint MAX_OCT = 8u;
 static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
+static const float FLOOR_M = 1480.0;                 // src/lib.rs FLOOR_M
 static const float ZONE_CLOSE = 0.8;                 // src/lib.rs ZONE_CLOSE
 static const float SAGE_COVER = 0.16;                // src/lib.rs SAGE_COVER
 static const float SAGE_OCC = 0.62;                  // src/lib.rs SAGE_OCC
@@ -568,7 +569,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // Foothill zone (ADR 0095): below about 2,300 m the 0.5 to 6 m canopy is oak, maple and
             // chokecherry in every community (vv014, whose BpS there is mixed conifer), and it
             // closes further than the 2013 flight measured.
-            float zone = (1.0 - smoothstep(ZONE_M.x, ZONE_M.y, hh)) * saturate(cov.w);
+            float zone = (1.0 - smoothstep(ZONE_M.x, ZONE_M.y, hh)) * lerp(thicket, 1.0, saturate(cov.w)); // without lidar: the thicket communities
             float tall = max(thk, zone);
             float s_lidar = min(cv.r + cv.g * tall + cv.b * thk, 1.0);
             s_lidar = 1.0 - pow(1.0 - min(s_lidar, 0.98), 1.0 + ZONE_CLOSE * zone);
@@ -576,6 +577,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // sagebrush classes are potential vegetation, and on the valley floor that is the
             // city (trees-conifer-0023's lesson); sage there waits for measured cover (shrubs-0007).
             float s_eco = w0 * f0.y * f0.x + (1.0 - w0) * f1.y * f1.x;
+            s_eco = 1.0 - pow(1.0 - min(s_eco, 0.98), 1.0 + ZONE_CLOSE * zone);
             float vw = saturate(cv.w);
             // the lidar measures every shrub; ecology only the shrub communities
             float s = lerp(s_eco, s_lidar, vw);
@@ -597,7 +599,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // Open sagebrush and rabbitbrush where the community holds it and the lidar box (a
             // city in 2013) has less: scattered single plants, the ground between them untouched.
             float sg = w0 * step(2.5, f0.z) + (1.0 - w0) * step(2.5, f1.z);
-            bool sagey = s < SAGE_COVER * sg;
+            bool sagey = s < SAGE_COVER * sg || (sg > 0.5 && hh < FLOOR_M); // the floor's lidar canopy is street trees
             if (sagey)
             {
                 s = SAGE_COVER;
@@ -712,7 +714,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float3 lumw = float3(0.2126, 0.7152, 0.0722);
                     // solved in luminance: per channel, a small mismatch of A_c became a hue (pink ground)
                     float y_alb = max(dot(alb, lumw), 1e-4);
-                    a_gap = s < 0.999 ? alb * clamp((y_alb - s * dot(A_c, lumw)) / ((1.0 - s) * k_ref * y_alb), F.limits.x, F.limits.y) : alb;
+                    a_gap = s < 0.999 ? alb * clamp((y_alb - s * dot(A_c, lumw)) / ((1.0 - s) * k_ref * y_alb), F.limits.x, lerp(F.limits.y, 1.1, zone)) : alb;
                     a_gap.g = max(a_gap.g, 0.78 * a_gap.r); // litter and cured grass, not bare red rock
                     float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
                     a_can = sagey ? hue_c : hue_c * clamp(y_can / dot(A_c, lumw), 0.7, lerp(1.6, 1.1, zone)); // the albedo reads closed thickets 24 to 39% too bright (NEON, README log)
