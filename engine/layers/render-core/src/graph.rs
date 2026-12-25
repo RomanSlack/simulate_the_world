@@ -432,6 +432,38 @@ impl FrameGraph {
         Ok(self.order.iter().map(|&i| self.entries[i].desc.name).collect())
     }
 
+    /// The compiled frame as text, one line per pass in execution order: kind, name, reads,
+    /// writes, then the attachments with format, load operation and size. Transients show the
+    /// pool entry they live in (equal numbers share memory). For `STW_GRAPH_DUMP`.
+    pub fn describe(&mut self, gpu: &GpuContext) -> Result<String, String> {
+        use std::fmt::Write;
+        self.compile(gpu)?;
+        let name = |id: &ResourceId| match self.res.pool_slot(*id) {
+            Some(k) => format!("{}@{k}", id.name()),
+            None => id.name().to_string(),
+        };
+        let list = |ids: &[ResourceId]| ids.iter().map(name).collect::<Vec<_>>().join(" ");
+        let target = |id: &ResourceId, clear: bool| {
+            let t = self.res.texture(*id);
+            format!("{}[{:?} {}x{} {}]", name(id), t.format(), t.width(), t.height(), if clear { "clear" } else { "load" })
+        };
+        let mut out = String::new();
+        for (k, &i) in self.order.iter().enumerate() {
+            let d = &self.entries[i].desc;
+            let (kind, targets) = match d.kind {
+                PassKind::Compute => ("compute", String::new()),
+                PassKind::Copy => ("encoder", String::new()),
+                PassKind::Raster(t) => {
+                    let mut v: Vec<String> = t.color.iter().map(|c| target(&c.id, c.clear.is_some())).collect();
+                    v.extend(t.depth.map(|z| target(&z.id, z.clear.is_some())));
+                    ("raster", v.join(" "))
+                }
+            };
+            let _ = writeln!(out, "{:2} {kind:7} {}\n     reads  {}\n     writes {}\n     targets {targets}", k + 1, d.name, list(d.reads), list(d.writes));
+        }
+        Ok(out)
+    }
+
     /// Timings delivered since the last call, oldest first.
     pub fn drain_timings(&mut self) -> Vec<FrameTimings> {
         self.timer.collect();

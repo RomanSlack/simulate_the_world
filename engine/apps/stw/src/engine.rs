@@ -1392,6 +1392,9 @@ impl Engine {
         let overlay_on = present.overlay.clone();
         graph.add_pass(Box::new(present));
         graph.compile(gpu)?;
+        if let Some(path) = std::env::var_os("STW_GRAPH_DUMP") {
+            std::fs::write(&path, graph.describe(gpu)?).map_err(|e| format!("STW_GRAPH_DUMP {}: {e}", path.display()))?;
+        }
 
         let sel_params = SelectParams { target_px: d.target_px, ..Default::default() };
         let utc = (2026, 10, 1, 22, 30, 0.0);
