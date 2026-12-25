@@ -170,6 +170,9 @@ fn kernel_args(args: &[String]) -> KernelParams {
         fine_step: f("--fine-step", d.fine_step),
         deconv: f("--deconv", d.deconv),
         gc_from_m: f("--gc-from", d.gc_from_m),
+        near_cells: f("--near", d.near_cells),
+        sweep_min_level: f("--sweep-min-level", d.sweep_min_level as f64) as u8,
+        line_spacing: f("--spacing", d.line_spacing),
     }
 }
 
@@ -178,31 +181,61 @@ fn cpu_err(t: &Terrain, args: &[String]) -> serde_json::Value {
     let n: usize = arg(args, "--points").map(|s| s.parse().unwrap()).unwrap_or(200);
     let kp = kernel_args(args);
     let rel_step: f64 = arg(args, "--rel-step").map(|s| s.parse().unwrap()).unwrap_or(2.5e-4);
+    // `--near-list 0,8,16`: several near distances (0 = per-texel march) against one
+    // reference computation.
+    let nears: Vec<f64> = arg(args, "--near-list").map(|s| s.split(',').map(|x| x.parse().unwrap()).collect()).unwrap_or_else(|| vec![kp.near_cells]);
     let mut out = serde_json::Map::new();
     for level in levels_arg(args, &[23, 21, 19, 17, 15, 13, 11]) {
         let texels = random_texels(&t.store, level, n, seed());
         let t0 = Instant::now();
-        let rows: Vec<([f64; SECTORS], [f64; SECTORS])> = texels
-            .par_iter()
-            .map(|x| {
-                let f = page_frame(&pages, x.id);
-                (ref_texel(t, &pages, x, rel_step), twin_texel(&pages, &f, x.tx, x.ty, &kp))
-            })
-            .collect();
+        let refs: Vec<[f64; SECTORS]> = texels.par_iter().map(|x| ref_texel(t, &pages, x, rel_step)).collect();
         let secs = t0.elapsed().as_secs_f64();
-        let nsamp = march_samples(level, page_frame(&pages, texels[0].id).cell_m, &kp).len();
-        let mut err: Vec<f64> = rows.iter().flat_map(|(r, w)| (0..SECTORS).map(move |k| (w[k] - r[k]).to_degrees())).collect();
-        let mut abs: Vec<f64> = err.iter().map(|e| e.abs()).collect();
-        let bias = err.iter().sum::<f64>() / err.len() as f64;
-        let (p50, p99, max) = (pct(&mut abs, 0.5), pct(&mut abs, 0.99), pct(&mut abs, 1.0));
-        let low = pct(&mut err, 0.01);
-        println!(
-            "level {level:2}: twin vs ref |err| p50 {p50:.4} p99 {p99:.4} max {max:.3} deg, bias {bias:+.4}, p1 {low:+.3} ({} texels, {nsamp} samples per ray, {secs:.1} s)",
-            texels.len()
-        );
-        out.insert(level.to_string(), serde_json::json!({"p50": p50, "p99": p99, "max": max, "bias": bias, "n": err.len(), "samples_per_ray": nsamp}));
+        let mut per = serde_json::Map::new();
+        for &near in &nears {
+            let kp = KernelParams { near_cells: near, ..kp };
+            let t1 = Instant::now();
+            let twins: Vec<[f64; SECTORS]> = texels.par_iter().map(|x| twin_texel(&pages, &page_frame(&pages, x.id), x.tx, x.ty, &kp)).collect();
+            let tsecs = t1.elapsed().as_secs_f64();
+            let mut err: Vec<f64> = refs.iter().zip(&twins).flat_map(|(r, w)| (0..SECTORS).map(move |k| (w[k] - r[k]).to_degrees())).collect();
+            let mut abs: Vec<f64> = err.iter().map(|e| e.abs()).collect();
+            let bias = err.iter().sum::<f64>() / err.len() as f64;
+            let (p50, p99, max) = (pct(&mut abs, 0.5), pct(&mut abs, 0.99), pct(&mut abs, 1.0));
+            let low = pct(&mut err, 0.01);
+            println!(
+                "level {level:2} near {near:>4}: twin vs ref |err| p50 {p50:.4} p99 {p99:.4} max {max:.3} deg, bias {bias:+.4}, p1 {low:+.3} ({} texels, ref {secs:.1} s, twin {tsecs:.1} s)",
+                texels.len()
+            );
+            per.insert(format!("{near}"), serde_json::json!({"p50": p50, "p99": p99, "max": max, "bias": bias, "n": err.len()}));
+        }
+        out.insert(level.to_string(), serde_json::Value::Object(per));
     }
-    serde_json::json!({"cmd": "cpu-err", "kernel": format!("{kp:?}"), "rel_step": rel_step, "points": n, "levels": out})
+    serde_json::json!({"cmd": "cpu-err", "kernel": format!("{kp:?}"), "near_list": nears, "rel_step": rel_step, "points": n, "levels": out})
+}
+
+/// `far-diag --levels L`: the sweep's f32 horizons as `cs_sweep` writes them (before
+/// packing) against the f64 twin's `sweep_texel`, one texel per dispatch.
+fn far_diag(t: &Terrain, args: &[String]) -> serde_json::Value {
+    let pages = Pages(&t.store);
+    let n: usize = arg(args, "--points").map(|s| s.parse().unwrap()).unwrap_or(20);
+    let kp = kernel_args(args);
+    let level = levels_arg(args, &[23])[0];
+    let texels = random_texels(&t.store, level, n, seed());
+    let gpu = GpuContext::headless().expect("gpu");
+    let mut hz = HorizonGpu::new(&gpu, 60_000, 8, 64, 0);
+    let mut all = Vec::new();
+    for x in &texels {
+        gpu_texels(&gpu, &mut hz, t, std::slice::from_ref(x), &kp);
+        let g = hz.read_far(&gpu, ((x.ty * 64 + x.tx) * 16) as u64, 16);
+        let f = page_frame(&pages, x.id);
+        let w = sweep_texel(&pages, &f, x.tx, x.ty, &kp);
+        let d: Vec<f64> = (0..SECTORS).map(|k| (g[k] as f64 - w[k]).to_degrees()).collect();
+        println!("{x:?}: gpu - twin far (deg) {:?}", d.iter().map(|v| (v * 1000.0).round() / 1000.0).collect::<Vec<_>>());
+        all.extend(d);
+    }
+    let mut a: Vec<f64> = all.iter().map(|v| v.abs()).collect();
+    let bias = all.iter().sum::<f64>() / all.len() as f64;
+    println!("far: |gpu - twin| p50 {:.4} p99 {:.4} max {:.4} bias {bias:+.4} deg", pct(&mut a, 0.5), pct(&mut a, 0.99), pct(&mut a, 1.0));
+    serde_json::json!({"cmd": "far-diag"})
 }
 
 /// Convergence of the reference: default step against half of it.
@@ -243,14 +276,19 @@ fn gpu_texels(gpu: &GpuContext, hz: &mut HorizonGpu, t: &Terrain, texels: &[Texe
     while start < order.len() {
         // Grow the chunk while the union of needed pages fits the pool.
         let mut set: std::collections::HashSet<PageId> = Default::default();
+        let mut ids_in: std::collections::HashSet<PageId> = Default::default();
         let mut end = start;
         while end < order.len() && end - start < hz.max_items as usize {
             let id = texels[order[end]].id;
+            if !ids_in.contains(&id) && ids_in.len() >= hz.max_jobs as usize {
+                break;
+            }
             let need = need_cache.entry(id).or_insert_with(|| needed_pages(id, page_frame(&pages, id).cell_m, kp, &exists));
             let extra = need.iter().filter(|p| !set.contains(p)).count();
             if set.len() + extra > hz.page_slots as usize && end > start {
                 break;
             }
+            ids_in.insert(id);
             set.extend(need.iter().copied());
             end += 1;
         }
@@ -296,7 +334,7 @@ fn err_cmd(t: &Terrain, args: &[String]) -> serde_json::Value {
     let mut res = serde_json::Map::new();
     if stage == "gpu" {
         let gpu = GpuContext::headless().expect("gpu");
-        let mut hz = HorizonGpu::new(&gpu, 60_000, 10_000, 10_000, 0);
+        let mut hz = HorizonGpu::new(&gpu, 60_000, 512, 10_000, 0);
         for &level in &levels {
             let texels = random_texels(&t.store, level, n, seed());
             let t0 = Instant::now();
@@ -465,7 +503,7 @@ fn sunvis_cmd(t: &Terrain, args: &[String]) -> serde_json::Value {
     let r = sun_radius();
     let mut res = serde_json::Map::new();
     let gpu = if stage == "gpu" { Some(GpuContext::headless().expect("gpu")) } else { None };
-    let mut hz = gpu.as_ref().map(|g| HorizonGpu::new(g, 60_000, 10_000, 10_000, 0));
+    let mut hz = gpu.as_ref().map(|g| HorizonGpu::new(g, 60_000, 512, 10_000, 0));
     for &level in &levels {
         let pts = random_points(&t.store, level, n, seed());
         let texels: Vec<Texel> = pts.iter().flat_map(|p| corners(p).map(|c| c.0)).collect();
@@ -629,7 +667,11 @@ fn smi_stop(smi: Option<std::process::Child>, s: &std::sync::Mutex<Vec<String>>)
 /// `timing`: exclusive-lock run. (1) Per-page cost by level: batches of 32 pages of one
 /// level, timed with GPU timestamps, after a warm-up. (2) Replay of the arrival
 /// pattern (`arrivals` output): each frame's arrivals in one dispatch, preceded by an
-/// untimed 32-page warm dispatch so the GPU never idles.
+/// untimed 32-page warm dispatch so the GPU never idles. Part (1) also times one page
+/// alone in slices of 1, 2, 4 and 8 sector pairs (latency, not throughput). (3) Amortized
+/// replay (lighting-gi-0009): arrivals join a queue; each frame generates one slice of
+/// the head page, as many pairs as part (1) says fit `--budget-ms` (at least one);
+/// reports frame time and latency in frames from arrival to the page's last pair.
 fn timing_cmd(t: &Terrain, args: &[String]) -> serde_json::Value {
     let kp = kernel_args(args);
     let reps: usize = arg(args, "--reps").map(|s| s.parse().unwrap()).unwrap_or(5);
@@ -674,6 +716,8 @@ fn timing_cmd(t: &Terrain, args: &[String]) -> serde_json::Value {
     // (1) per-page cost by level.
     let mut per_level = serde_json::Map::new();
     let mut page_ms = [f64::NAN; 33];
+    // One page alone, median ms for slices of 1, 2, 4 and 8 sector pairs.
+    let mut slice_ms = [[f64::NAN; 4]; 33];
     for l in MIN_HORIZON_LEVEL..=23 {
         let ids: Vec<PageId> = all.iter().copied().filter(|p| p.level == l).take(32).collect();
         if ids.is_empty() {
@@ -688,7 +732,20 @@ fn timing_cmd(t: &Terrain, args: &[String]) -> serde_json::Value {
         let med = pct(&mut ms, 0.5);
         page_ms[l as usize] = med / ids.len() as f64;
         println!("level {l:2}: {:.3} ms per page (median of {reps} x {} pages: {med:.3} ms)", page_ms[l as usize], ids.len());
-        per_level.insert(l.to_string(), serde_json::json!({"ms_per_page": page_ms[l as usize], "batch": ids.len(), "batch_ms_median": med}));
+        // One page alone, as the app generates it: slices of 1, 2, 4 and 8 sector pairs.
+        let one = job(frame_of[&ids[0]], 0);
+        let mut slice = serde_json::Map::new();
+        for p in [1u32, 2, 4, 8] {
+            for r in 0..reps as u32 {
+                submit(&warm, None);
+                submit(&[one.slice(0, p)], ts(r));
+            }
+            let mut ms = read_timestamps(&gpu, &qs, 2 * reps as u32);
+            slice_ms[l as usize][p.trailing_zeros() as usize] = pct(&mut ms, 0.5);
+            slice.insert(p.to_string(), serde_json::json!(slice_ms[l as usize][p.trailing_zeros() as usize]));
+        }
+        println!("level {l:2}: one page, 1/2/4/8 pairs: {slice:?} ms");
+        per_level.insert(l.to_string(), serde_json::json!({"ms_per_page": page_ms[l as usize], "batch": ids.len(), "batch_ms_median": med, "one_page_slice_ms": slice}));
     }
     // (2) replay: frames with arrivals in chunks of 2048 query pairs.
     let busy: Vec<usize> = (0..arrivals.len()).filter(|&f| !arrivals[f].is_empty()).collect();
@@ -706,22 +763,70 @@ fn timing_cmd(t: &Terrain, args: &[String]) -> serde_json::Value {
             frame_ms[f] = ms[q];
         }
     }
+    // (3) amortized replay, as the app generates pages: arrivals queue up; each frame
+    // generates one slice of the queue head, the most sector pairs (8, 4, 2, else 1)
+    // whose one-page latency from part (1) fits `--budget-ms`.
+    let budget: f64 = arg(args, "--budget-ms").map(|s| s.parse().unwrap()).unwrap_or(0.08);
+    let pairs_for = |level: u8| -> u32 { [8u32, 4, 2].into_iter().find(|&p| slice_ms[level as usize][p.trailing_zeros() as usize] <= budget).unwrap_or(1) };
+    let pairs_per_level: serde_json::Map<String, serde_json::Value> =
+        (MIN_HORIZON_LEVEL..=23).filter(|&l| slice_ms[l as usize][0].is_finite()).map(|l| (l.to_string(), serde_json::json!(pairs_for(l)))).collect();
+    let mut queue: std::collections::VecDeque<(PageId, u32, usize)> = Default::default();
+    let mut plan: Vec<Vec<HzJob>> = Vec::with_capacity(arrivals.len());
+    let mut latency: Vec<f64> = Vec::new();
+    for (f, arr) in arrivals.iter().enumerate() {
+        queue.extend(arr.iter().map(|&p| (p, 0u32, f)));
+        let mut jobs: Vec<HzJob> = Vec::new();
+        if let Some(front) = queue.front_mut() {
+            let take = pairs_for(front.0.level).min(TEXEL_WORDS as u32 - front.1);
+            jobs.push(job(frame_of[&front.0], 0).slice(front.1, take));
+            front.1 += take;
+            if front.1 == TEXEL_WORDS as u32 {
+                latency.push((f - front.2 + 1) as f64);
+                queue.pop_front();
+            }
+        }
+        plan.push(jobs);
+    }
+    let am_busy: Vec<usize> = (0..plan.len()).filter(|&f| !plan[f].is_empty()).collect();
+    let mut am_ms = vec![0.0; arrivals.len()];
+    for chunk in am_busy.chunks(2048) {
+        for (q, &f) in chunk.iter().enumerate() {
+            submit(&warm, None);
+            submit(&plan[f], ts(q as u32));
+        }
+        let ms = read_timestamps(&gpu, &qs, 2 * chunk.len() as u32);
+        for (q, &f) in chunk.iter().enumerate() {
+            am_ms[f] = ms[q];
+        }
+    }
     let clocks = smi_stop(smi, &samples);
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "wgpu errors: {errs:?}");
     let mut fm = frame_ms.clone();
     let mut bz: Vec<f64> = busy.iter().map(|&f| frame_ms[f]).collect();
     let total: f64 = frame_ms.iter().sum();
+    let mut am = am_ms.clone();
+    let am_total: f64 = am_ms.iter().sum();
+    let mut lat = latency.clone();
     let summary = serde_json::json!({
         "cmd": "timing", "kernel": format!("{kp:?}"), "frames": arrivals.len(), "frames_with_arrivals": busy.len(),
         "pages": all.len(), "data_pages_resident": need.len(),
         "frame_ms_p50": pct(&mut fm, 0.5), "frame_ms_p99": pct(&mut fm, 0.99), "frame_ms_max": pct(&mut fm, 1.0),
         "busy_frame_ms_p50": pct(&mut bz, 0.5), "busy_frame_ms_p99": pct(&mut bz, 0.99),
         "total_ms": total, "mean_ms_per_frame": total / arrivals.len() as f64,
+        "amortized": {
+            "budget_ms": budget, "pairs_per_frame": pairs_per_level, "frames_working": am_busy.len(), "pages_done": latency.len(), "pages_left": queue.len(),
+            "frame_ms_p50": pct(&mut am, 0.5), "frame_ms_p99": pct(&mut am, 0.99), "frame_ms_max": pct(&mut am, 1.0),
+            "mean_ms_per_frame": am_total / arrivals.len() as f64,
+            "latency_frames_p50": pct(&mut lat, 0.5), "latency_frames_p99": pct(&mut lat, 0.99), "latency_frames_max": pct(&mut lat, 1.0),
+        },
         "per_level": per_level, "clocks": clocks,
     });
     println!("{}", serde_json::to_string_pretty(&summary).unwrap());
     std::fs::write(out_dir().join("timing_frames.json"), serde_json::to_string(&frame_ms).unwrap()).unwrap();
+    // Amortized frames: (frame, ms, level, sector pairs).
+    let am_rows: Vec<(usize, f64, u32, u32)> = am_busy.iter().map(|&f| (f, am_ms[f], plan[f][0].page[0], plan[f][0].out[2])).collect();
+    std::fs::write(out_dir().join("timing_amortized.json"), serde_json::to_string(&am_rows).unwrap()).unwrap();
     summary
 }
 
@@ -762,7 +867,7 @@ fn render_cmd(t: &Terrain, args: &[String]) -> serde_json::Value {
             let mut need: Vec<PageId> = ids.par_iter().zip(&frames).flat_map(|(&id, f)| needed_pages(id, f.cell_m, &kp, &exists)).collect();
             need.sort();
             need.dedup();
-            let mut hz = HorizonGpu::new(&gpu, need.len() as u32 + 16, ids.len() as u32, 1, ids.len() as u32);
+            let mut hz = HorizonGpu::new(&gpu, need.len() as u32 + 16, 64, 1, ids.len() as u32);
             hz.upload(&gpu, &pages, &need).unwrap();
             let jobs: Vec<HzJob> = frames.iter().enumerate().map(|(i, f)| job(f, i as u32)).collect();
             let t0 = Instant::now();
@@ -944,6 +1049,7 @@ fn main() {
     check_surface(&t);
     let result = match cmd {
         "cpu-err" => cpu_err(&t, &args),
+        "far-diag" => far_diag(&t, &args),
         "ref-conv" => ref_conv(&t, &args),
         "err" => err_cmd(&t, &args),
         "arrivals" => arrivals_cmd(&t, &args),
