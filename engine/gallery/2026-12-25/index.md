@@ -34,13 +34,11 @@
 - `autumn-02-big-cottonwood.jpg`: live engine, 250 m above 40.6420, -111.6050 looking 170, 20 October 2026, 23 UTC.
 - `autumn-03-grandeur-peak.jpg`: live engine, 220 m above 40.7235, -111.7010 looking 250, 19 UTC, with a public-domain USDA Forest Service photo of the same ridge (11 October 2019, other viewpoint, evaluation only).
 - `autumn-04-front.jpg`: live engine, the mountain front from the valley floor, heading 95, 14 degrees tall, 20 October 2026, 23 UTC.
-- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `water-snow-05-creek-glints.jpg`: live engine, L40S, June 25 17 UTC, poses creek, trib and drop of bench/water_set.sh. Before: handover 2 (trib: an intermediate step). After: foam gathers at the stones, sun glints break into sparkles, crisp bank line.
 - `view-lake-01-basin.jpg`: Lake Blanche basin before (swarm base at 22:30) and after (alpine ground on the scoured valley floor, jointed slabs, June snow only high up). Live engine, RTX 4090.
 - `view-lake-03-willows.jpg`: Drummond willow at the water instead of coyote willow. Live engine, RTX 4090.
 - `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
 - `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
-- `water-snow-05-creek-glints.jpg`: live engine, L40S, June 25 17 UTC, poses creek, trib and drop of bench/water_set.sh. Before: handover 2 (trib: an intermediate step). After: foam gathers at the stones, sun glints break into sparkles, crisp bank line.
 - `weather-01-canyon-mist.jpg`: live engine, Olympus canyons, June 26 01:00 UTC. Before without weather, after with mist (first version).
 - `weather-02-rain-shafts.jpg`: live engine, storm afternoon over the valley. Before is the same storm sky without local rain, one build earlier.
 - `weather-03-valley-fog.jpg`: live engine, October valley fog and haze at 15:00 UTC. No before image.
@@ -62,6 +60,9 @@
 - `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
+- `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
+- `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
 - `motion-02-cloud-shadow-low-sun.jpg`: live engine, the same flight at low sun (June 26 01:45 UTC), six consecutive frames before and after. Before, a whole ridge lights up between frames 3 and 4.
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
 - `orbit-02-uintas.jpg`: the Uinta Mountains from 1,000, 300 and 60 km, before and after. The eastern half had 3 km heights and 6 km colour. Live engine, RTX 4090, clouds off.
@@ -73,7 +74,8 @@
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
-- `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
+- `water-snow-08-creek-in-the-trees.jpg`: live engine, L40S, June 25 17 UTC, pose creek of bench/water_set.sh. Before: handover 4. After: the creek takes the shade of trees and stones and mirrors them instead of open sky, so its bed shows. Trees and flowers still stand in the channel (lane canyon).
+- `water-snow-09-clear-water.jpg`: live engine, L40S, June 25 17 UTC, pose drop of bench/water_set.sh. Same change beside a grassy bank.
 - `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
 # 2026-12-25
 
@@ -91,5 +93,7 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
-- `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
-- `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `water-snow-10-jordan-mirror.jpg`: live engine, L40S, June 25 17 UTC, pose jordan of bench/water_set.sh. Before: the scene copy the river mirrors was taken before the cut bank was drawn, and the depth stepped between river segments. After: bank and trees are mirrored. The bank itself is lane wetland's.
+- `water-snow-01-blanche-reflection.jpg`: live engine, L40S, Lake Blanche from the shore. After: the lake mirrors the peaks and slopes round it instead of sky alone.
+- `water-snow-02-blanche-shallows.jpg`: live engine, L40S, June 25, Lake Blanche from the bank. After: the stones of the bed show through clear shallows, and the far shore is mirrored.
+- `water-snow-03-creek-foam.jpg`: live engine, L40S, a small creek. After: foam breaks up into flecks instead of chrome-like swirls. An early step: the light on the water changed later that night (08 and 09).

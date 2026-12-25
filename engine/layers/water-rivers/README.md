@@ -322,3 +322,14 @@ keeps dark gaps (by eye, UNVERIFIED). Not done: shadows of trees and stones on t
 reads `light.sun_vis` only and glitters in full sun under a closed canopy.
 
 Motion tests need `--time-lapse`: a headless stand has a time step of 0, whatever `--clock-rate` says.
+
+### 2026-12-25. Creeks mirror their surroundings (swarm water-snow)
+
+- The white film over every creek was mostly mirrored open sky, not foam (debug views of the single terms). `scene_light` follows the mirror ray in nine steps from 12 cm to 250 m, halves the last one five times, and takes the colour of the first thing it passes behind. Past the picture's edge the last pixels stand in, except for rays that point steeply up.
+- `light.local_sun` (the app's surface resolve, second target): sun left by creek stones and plants. Lakes read it too.
+- `canopy_gap`: the mean of that shade within 2 m stands for the open share of the sky. The rest is leaves seen from below (transmission by eye, UNVERIFIED).
+- Wet collar and broken foam round creek stones; clearer water and an 8 mm bubble scale between the foam strands; foam thins toward the banks (scout-snowwater).
+- The lowland river did not mirror its bank because `water_lakes.scene` ran before `wetland.ground` (the graph holds that pass back until the sky tables exist). The copy now waits for them too. `lighting.local` still runs before the bank is drawn. The regenerated river takes its depth from the cut bed, so segment joints no longer show.
+- Blind review: new in all five comparisons. [Creek](../../gallery/2026-12-25/water-snow-08-creek-in-the-trees.jpg), [bank](../../gallery/2026-12-25/water-snow-09-clear-water.jpg).
+- Cost (L40S, 1600x900, shared, indicative p50, creek filling the view): 0.331 ms, 0.210 before (0.303 with six steps and no halving). The lowland river filling half the view: 0.269 ms.
+- Open: sun flecks lie on the surface as hard white speckles, foam has no torn edge, stones have no bow wave, no reflections of things off the screen.

@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "creek-walk"
+planet = "wgs84"
+description = "Creek under oaks (pose creek of bench/water_set.sh): 2 m forward in 2 s with a slow turn, for pops in the screen-space reflections."
+
+[[segment]]
+kind = "fly"
+name = "creek"
+key = [
+  { t = 0.0, position = [40.6228560, -111.7551100, 1633.22], heading_deg = 102.0, pitch_deg = -14.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 2.0, position = [40.6228523, -111.7550868, 1633.22], heading_deg = 108.0, pitch_deg = -14.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+]
