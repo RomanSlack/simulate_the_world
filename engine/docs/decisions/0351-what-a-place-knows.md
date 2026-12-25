@@ -37,6 +37,9 @@ A tile costs about 1.3 s of one core and 24 MB, once. Areas beyond 9 km of catch
 `shares.rs` is a judgement and must be extended for each new landform; one that is not in it is added on top in full.
 Utah only.
 
+Still to add, specified in `docs/research/landforms/fields.md` and prototyped in `landforms/lines.rs`: the nearest channel line and the fall
+at a chosen width. Both change `Site`, so they come after the first landforms are wired.
+
 ## How we would know we were wrong
 
 The table of 30 known places in `docs/research/landforms/fields.md` changes kind; more than 2 % of a window has no landform

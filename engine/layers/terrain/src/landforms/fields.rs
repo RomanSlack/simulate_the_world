@@ -186,7 +186,7 @@ fn turned(g: [f32; 2], [ee, en, nn]: [f32; 3]) -> ([f32; 2], f32) {
 }
 
 /// The neighbours of a cell of an n x n grid and their distances, m.
-pub(super) fn around(c: usize, n: usize, len: [f32; 2]) -> impl Iterator<Item = (usize, f32)> {
+pub(crate) fn around(c: usize, n: usize, len: [f32; 2]) -> impl Iterator<Item = (usize, f32)> {
     let (x, y, m, diag) = ((c % n) as i64, (c / n) as i64, n as i64, len[0].hypot(len[1]));
     let nb = [(1i64, 0i64, len[0]), (-1, 0, len[0]), (0, 1, len[1]), (0, -1, len[1]), (1, 1, diag), (1, -1, diag), (-1, 1, diag), (-1, -1, diag)];
     nb.into_iter().filter_map(move |(dx, dy, l)| {
@@ -196,7 +196,7 @@ pub(super) fn around(c: usize, n: usize, len: [f32; 2]) -> impl Iterator<Item = 
 }
 
 /// Heights with every hollow filled to its lip, in 0.1 mm, and the cells from the lowest up.
-pub(super) fn flood(h: &[f32], n: usize) -> (Vec<i64>, Vec<usize>) {
+pub(crate) fn flood(h: &[f32], n: usize) -> (Vec<i64>, Vec<usize>) {
     // Heights as integer 0.1 mm keep the heap's order exact.
     let q = |v: f32| (f64::from(v) * 1e4) as i64;
     let mut z = vec![i64::MAX; n * n];
