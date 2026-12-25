@@ -15,7 +15,7 @@ pub const ROUNDED: usize = 24;
 pub const ARCHETYPES: usize = ANGULAR + ROUNDED;
 /// Triangles per detail level. Meshes are padded to these with empty triangles, so any run of
 /// instances is one non-indexed draw whatever its mix of archetypes.
-pub const LOD_TRIS: [usize; 4] = [2400, 280, 84, 44];
+pub const LOD_TRIS: [usize; 4] = [3200, 420, 84, 44];
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -151,19 +151,19 @@ fn joints(kind: usize) -> Solid {
     let skew = [Vec3::new(1.0, 0.24 * r.s(), 0.16 * r.s()), Vec3::new(0.0, 1.0, 0.20 * r.s()), Vec3::Z];
     for f in skew {
         for side in [-1.0f32, 1.0] {
-            let n = (f.normalize() * side + 0.13 * r.dir()).normalize();
+            let n = (f.normalize() * side + 0.20 * r.dir()).normalize();
             s.cut(n, 0.80 + 0.20 * r.u(), 0.0);
         }
     }
     // breaks across corners and along edges; every third block lost a big wedge
-    let cuts = 2 + (r.u() * 5.0) as usize;
+    let cuts = 3 + (r.u() * 6.0) as usize;
     for k in 0..cuts {
         let mut n = r.dir();
         if k % 2 == 0 {
             n.z *= 0.35; // steep breaks between the bedding faces
         }
         let n = n.normalize();
-        let keep = if k == 0 && kind.is_multiple_of(3) { 0.42 + 0.2 * r.u() } else { 0.64 + 0.28 * r.u() };
+        let keep = if k == 0 && kind.is_multiple_of(3) { 0.42 + 0.2 * r.u() } else { 0.60 + 0.28 * r.u() };
         s.cut(n, s.support(n) * keep, 0.0);
     }
     s
