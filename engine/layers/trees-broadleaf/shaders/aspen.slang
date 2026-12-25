@@ -24,9 +24,9 @@ LeafSeason season_leaf(uint species, uint seed, float u, float doy)
     o.on = true;
     if (species < SP_ASPEN || doy <= 0.0)
         return o;
-    // Stems of one clone turn within a week or so of each other (spread: an estimate).
+    // Stems of one clone turn within days of each other (spread: an estimate).
     float stem = float((seed >> 16u) * 40503u & 0xffffu) / 65535.0 - 0.5;
-    Season s = leaf_season(seed, doy + 12.0 * stem, species - SP_ASPEN);
+    Season s = leaf_season(seed, doy + 6.0 * stem, species - SP_ASPEN);
     // Leaves turn one by one, so a crown is mottled for a week.
     o.turned = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
     o.fresh = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);

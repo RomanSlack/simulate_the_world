@@ -834,7 +834,10 @@ impl TreesBroadleaf {
                 // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full width.
                 let near = (CLONE_THIN_M / rel.length().max(1.0)) as f32;
                 let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
-                rot = rot.map(|v| v * wide);
+                // Small aspens are broad, tall ones narrow: crown radius 0.349 h^0.69 (FVS Utah on
+                // 8,746 Wasatch trees, scout-crowns' crown-allometry.md) over the mesh's 0.145 h.
+                let broad = (2.407 * (h as f32).powf(-0.31)).clamp(0.9, 1.4);
+                rot = rot.map(|v| v * wide * broad);
             }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
