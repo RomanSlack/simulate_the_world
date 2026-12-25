@@ -4,8 +4,8 @@
 
 #include "litter_field.slang"
 
-[[vk::binding(40, 0)]] ConstantBuffer<LitterView> litter_view;
-[[vk::binding(41, 0)]] Texture2DArray<float4> litter_field;
+[[vk::binding(45, 0)]] ConstantBuffer<LitterView> litter_view;
+[[vk::binding(46, 0)]] Texture2DArray<float4> litter_field;
 
 // Share of the ground under `p` that the litter of closed stands hides: conifer needles, oak and
 // maple leaves (aspen lets light through and stands over herbs). Little grows on such ground, so

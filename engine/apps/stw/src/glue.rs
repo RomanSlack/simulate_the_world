@@ -451,8 +451,8 @@ impl Pass for SurfaceResolve {
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_NEAR) { r.view(stw_trees_broadleaf::pass::SUN_NEAR) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
-                    wgpu::BindGroupEntry { binding: 40, resource: self.litter.1.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 41, resource: wgpu::BindingResource::TextureView(&self.litter.0) },
+                    wgpu::BindGroupEntry { binding: 45, resource: self.litter.1.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 46, resource: wgpu::BindingResource::TextureView(&self.litter.0) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::far_shadow::FAR_SHADOW) { r.view(stw_trees_broadleaf::far_shadow::FAR_SHADOW) } else { &self.no_far }
                     ) },
