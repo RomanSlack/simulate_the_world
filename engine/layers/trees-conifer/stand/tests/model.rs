@@ -490,3 +490,20 @@ fn aspen_flag_is_apart_from_the_conifer_flag() {
     assert_eq!(groves > 0, stw_ecology::clones::groves_on());
     assert!(include_str!("../shaders/stand.slang").contains("max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0)"));
 }
+
+/// A far aspen grove replaces 80% of the ground map's colour with `ASPEN_JUNE`. The map is where
+/// the ground around it, and the grove itself beyond the clones, take their colour, so both must
+/// say the same: the June medians of the two aspen forest communities (ids 4 and 19 of the table
+/// `JUNE_ROWS` comes from). An airborne spectrum (0.039, 0.042, 0.022) stood here and took 31% of the green.
+#[test]
+fn far_aspen_groves_keep_the_colour_of_the_ground_map() {
+    let src = include_str!("../shaders/aspen_far.slang");
+    let at = src.find("ASPEN_JUNE = float3(").unwrap() + "ASPEN_JUNE = float3(".len();
+    let far: Vec<f32> = src[at..].split(')').next().unwrap().split(',').map(|x| x.trim().parse().unwrap()).collect();
+    for map in [[0.0410f32, 0.0605, 0.0253], [0.0434, 0.0640, 0.0277]] {
+        let y = |a: &[f32]| 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+        let (light, hue, blue) = (y(&far) / y(&map), far[1] / far[0] / (map[1] / map[0]), far[2] / far[1] / (map[2] / map[1]));
+        eprintln!("far grove over the map: brightness {light:.3}, green over red {hue:.3}, blue over green {blue:.3}");
+        assert!((light - 1.0).abs() < 0.05 && (hue - 1.0).abs() < 0.03 && (blue - 1.0).abs() < 0.03, "{far:?} against {map:?}");
+    }
+}

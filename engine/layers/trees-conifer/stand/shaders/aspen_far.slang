@@ -10,9 +10,10 @@ struct AspenFar
     float3 season;   // colour of the canopy now over its June colour
 };
 
-// Aspen forest from above, linear Rec.709: `canopy_aspen`, one airborne spectrum (USGS splib07,
-// docs/research/measured-optics.md).
-static const float3 ASPEN_JUNE = float3(0.039, 0.042, 0.022);
+// Aspen forest from above: the mean of the June medians of the two aspen communities in terrain's
+// albedo set, which also colours the ground around a grove (tests/model.rs; an airborne spectrum
+// from another source, `canopy_aspen`, made the groves 31% less green than their surroundings).
+static const float3 ASPEN_JUNE = float3(0.0422, 0.0622, 0.0265);
 
 AspenFar aspen_far(uint3 key, float share, float foot, float doy)
 {
