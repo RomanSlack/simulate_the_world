@@ -30,14 +30,14 @@
 // clouds.sky: per direction, the sky as it is (clouds included) and the clear sky
 [[vk::binding(28, 0)]] RWStructuredBuffer<float4> sky_out;
 
-// Multiple scattering in cumulus, fitted to a path-traced reference of this density field
-// (5,700 pixels, 4 views, sun at 64 and 18 deg):
+// Multiple scattering in cumulus, fitted to a path-traced reference of this density field (g 0.85,
+// conservative, 5,762 pixels in 4 views, sun at 64 and 18 deg):
 //   CU_MS_LOW HG(0.4) exp(-tau / 4) + (CU_MS_BASE + CU_MS_RISE z) / (1 + 0.03 tau),
 // tau the optical depth of the sun samples, z the height above the cloud base in km. Relative RMS
-// error 0.36 to 0.46 per view with bias 0.93 to 1.04.
-static const float CU_MS_LOW = 0.45;
-static const float CU_MS_BASE = 0.012;
-static const float CU_MS_RISE = 0.132;
+// error 0.35 to 0.56 per view, bias 0.89 to 1.09.
+static const float CU_MS_LOW = 0.78;
+static const float CU_MS_BASE = 0.011;
+static const float CU_MS_RISE = 0.16;
 
 struct Seg
 {
