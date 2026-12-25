@@ -8,7 +8,7 @@
 
 By day the resolve lit a slope with the level sky light times 0.6 + 0.4 n.up. That has no bright side of the sky and almost none of the light a sunlit plain throws up. Open faces of 70 degrees towards the sun's side got 0.39 of their sky and ground light at sun 10 and 0.52 at 70, a vertical face turned from the sun 0.57 at 70 (`layers/atmosphere/tests/hours.rs`, reflectance of the plain 0.15, a face's own shadow on the plain counted); 20 to 35 degree slopes turned from a low sun got up to 1.26, too much. `atmosphere.sky_sh9` already covers the whole sphere, sunlit ground included, but was used only below sun 3 degrees or with `STW_SLOPE_SKY=1`.
 
-SH9 has a fault of its own: on level ground in twilight it gives 1.15, 1.16 and 1.07 times the integral of the same sky at sun -6, -9 and -12 degrees, because the light then sits in a narrow band at the horizon.
+SH9 has a fault of its own: on level ground in twilight it gives 1.15, 1.17 and 1.09 times the integral of the same sky at sun -6, -9 and -12 degrees, because the light then sits in a narrow band at the horizon.
 
 ## Decision
 

@@ -121,3 +121,5 @@
 - `one-light-04-lake-evening.jpg`: Lake Blanche in the evening with the land's sun on the water: no visible change. Live engine, RTX PRO 4500.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `hour-sum-03-vv014.jpg`: live engine, RTX PRO 4500, 200 warm frames, STW_SLOPE_SKY=0 above, ADR 0300 below. Small change: steep shaded rock a little lighter, level sky light 5% lower.
+- `hour-sum-03-cloud-shade.jpg`: same, 25 June 21 UTC, view valley-trees. The dark cloud shade is NOT fixed: the grass gets 3% less light than before.

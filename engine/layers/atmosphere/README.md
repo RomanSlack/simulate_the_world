@@ -271,7 +271,7 @@ with both the observer timing and lighting changes.
 
 `tests/hours.rs` prints the light of one clear day at sun -18 to 70 degrees (CPU, 9 s) and holds it to 12 summers of NOAA SOLRAD in Salt Lake City (lane hour-1300):
 `cargo test --release -p stw-atmosphere --test hours -- --nocapture`. Judge every change of sun, sky or haze there at all heights, never at one hour.
-`atmosphere.sky_sh9` has a tenth entry, the level irradiance of the same sky: SH9 alone is 1.15, 1.16 and 1.07 times it at sun -6, -9 and -12 degrees.
+`atmosphere.sky_sh9` has a tenth entry, the level irradiance of the same sky: SH9 alone is 1.15, 1.17 and 1.09 times it at sun -6, -9 and -12 degrees.
 
 ### 2026-12-24, twilight against measurements (time-slider-0006, ADR 0108, swarm night)
 
@@ -280,3 +280,4 @@ with both the observer timing and lighting changes.
 - Sky rays split where they leave Earth's shadow, with 4x steps towards the Sun in twilight. With 32 plain steps the sky jumped 1.7x within a degree at 17 deg above the sunset (sun -5.7). Now under 5% per degree against 3,000 steps.
 - `sunset_by_height`: the true sun through sunset at each height. Equal to `sun_by_height` from 0.5 deg up.
 - Still open: the model is brighter than the USNO curve all through twilight (1.5 times at -3 deg), and `scout-skylight` finds the overhead sky about 30% too red at -6 deg against its spectral reference.
+Open: at dusk single slopes are worse than with plain SH9 (20 deg from the sun at -9: 1.03 to 0.93 of the integral; vertical from the sun at -12: 1.00 to 0.93), all within 11%. Slopes are held to the integral, not to a measurement. Cloud shade on level ground is not lifted; it gets 3% darker.
