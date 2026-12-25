@@ -11,6 +11,7 @@
 //! thread when the camera enters another `ANCHOR_LEVEL` cell.
 
 mod canopy;
+mod walk;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -269,11 +270,13 @@ struct Placed {
     enu: DMat3,
     /// ENU base position, scale, yaw (cos, sin), seed, archetype.
     trees: Vec<PlacedTree>,
+    /// The same trees for the walk of every frame.
+    blocks: walk::Blocks,
 }
 
 /// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
 /// `ext_base` in `lib`.
-fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype]) -> Placed {
+fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype], leaves: &[(u32, u32)], measured: bool) -> Placed {
     let anchor = stw_planet_shape::geodetic_to_ecef(lat, lon, 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon));
     let et = enu.transpose();
@@ -290,7 +293,9 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let scale = t.height_m / lib[arch as usize].height_m;
         (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
     });
-    Placed { anchor, enu, trees: own.chain(extra).collect() }
+    let trees: Vec<PlacedTree> = own.chain(extra).collect();
+    let blocks = walk::Blocks::new(&trees, lib, leaves, measured);
+    Placed { anchor, enu, trees, blocks }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -325,7 +330,7 @@ struct State {
     canopy: Vec<canopy::Patch>,
     /// First leaf and leaf count of this layer's own archetypes.
     leaves: Vec<(u32, u32)>,
-    lib: Vec<Archetype>,
+    lib: Arc<Vec<Archetype>>,
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
     placed: Option<Placed>,
@@ -360,8 +365,10 @@ struct State {
     draws: Vec<Draw>,
     /// Casters of the fine sun map (their `caster` ranges).
     near_draws: Vec<Draw>,
-    /// The extra trees of this frame.
-    extra: Vec<ExtInst>,
+    /// The trees of this frame by draw, the extra trees among them.
+    lists: walk::Lists,
+    /// The instances of this frame, in the order of the buffer.
+    all: Vec<Inst>,
     pub drawn: [usize; LODS],
     pub placed_count: usize,
     /// The placed set covers `RADIUS_M` (not only `FIRST_RADIUS_M`).
@@ -428,8 +435,8 @@ pub struct TreesBroadleaf {
     shared: Rc<Shared>,
 }
 
-/// Anchor (radians), own trees, extra trees.
-type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>);
+/// Anchor (radians), all trees as placed, extra trees.
+type PlacementResult = (f64, f64, Placed, Vec<ExtTree>);
 
 /// What the last frame drew (for the HUD and the stats file).
 #[derive(Clone, Copy, Debug, Default)]
@@ -720,7 +727,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { near_draws: Vec::new(), left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { near_draws: Vec::new(), left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib: Arc::new(lib), ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), lists: Default::default(), all: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             for id in [SUN_DEPTH, SUN_NEAR] {
             graph.import_texture(id, dev.create_texture(&wgpu::TextureDescriptor {
@@ -799,7 +806,7 @@ impl TreesBroadleaf {
     /// Calls `f` with the anchor's ENU axes and the extra trees of the frame just set.
     pub fn with_extra<T>(&self, f: impl FnOnce(DMat3, &[ExtInst]) -> T) -> Option<T> {
         let s = self.shared.state.borrow();
-        s.placed.as_ref().map(|p| f(p.enu, &s.extra))
+        s.placed.as_ref().map(|p| f(p.enu, &s.lists.extra))
     }
 
     /// The placed trees within `radius_m` of a point: base (ECEF), species (index into
@@ -834,12 +841,12 @@ impl TreesBroadleaf {
             Some(rx) if st.deterministic => (st.frame >= st.pending_frame + APPLY_AFTER_FRAMES).then(|| rx.recv().expect("placement thread")),
             Some(rx) => rx.try_recv().ok(),
         };
-        if let Some((lat, lon, trees, ext)) = ready {
+        if let Some((lat, lon, placed, ext)) = ready {
             if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
                 f(lat.to_degrees(), lon.to_degrees(), r.min(if st.pending_full { RADIUS_M } else { FIRST_RADIUS_M }), &ext);
             }
-            st.placed_count = trees.len() + ext.len();
-            st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib));
+            st.placed_count = placed.trees.len();
+            st.placed = Some(placed);
             st.replaced = true;
             st.pending = None;
             st.placed_cell = st.pending_cell;
@@ -867,6 +874,7 @@ impl TreesBroadleaf {
             let extra = st.extra_place.clone();
             let lakes = st.lakes.clone();
             let left = st.left;
+            let (lib, leaves, ext_base) = (st.lib.clone(), st.leaves.clone(), st.ext_base);
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let mut trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
@@ -879,15 +887,16 @@ impl TreesBroadleaf {
                     eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
                     trees.extend(w);
                 }
-                (lat.to_radians(), lon.to_radians(), trees, ext)
+                let (lat, lon) = (lat.to_radians(), lon.to_radians());
+                (lat, lon, to_placed(lat, lon, &trees, &ext, ext_base, &lib, &leaves, measured), ext)
             };
             if first {
-                let (la, lo, trees, ext) = run();
+                let (la, lo, placed, ext) = run();
                 if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
                     f(la.to_degrees(), lo.to_degrees(), r.min(radius), &ext);
                 }
-                st.placed_count = trees.len() + ext.len();
-                st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
+                st.placed_count = placed.trees.len();
+                st.placed = Some(placed);
                 st.replaced = true;
                 st.placed_cell = cell;
                 st.full = !near_only;
@@ -903,219 +912,53 @@ impl TreesBroadleaf {
             }
         }
         let Some(p) = &st.placed else { return };
-        st.extra.clear();
 
         // Frustum side planes from the camera-relative view-projection (Gribb-Hartmann).
         let m = f.view_proj;
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
-        let planes: Vec<DVec4> = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].iter().map(|pl| *pl / pl.truncate().length()).collect();
+        let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|pl| pl / pl.truncate().length());
         let cam = p.enu.transpose() * (f.camera_ecef - p.anchor);
-        let n_arch = st.lib.len();
+        let own = st.leaves.len();
         if let Some(far) = &mut st.far {
             if st.replaced {
-                let own = st.leaves.len();
                 let trees: Vec<Inst> = p.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, fade_u)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
                 far.set_trees(gpu, &trees);
                 st.replaced = false;
             }
             far.update(gpu, cam, p.enu.transpose() * f.sun_dir, OWN_FADE_M, f.leaf_off);
         }
-        // Casters outside the frustum use the same fixed sun geometry.
-        // Do not also submit their camera LOD to the visible pass.
-        // Visible trees outside the sun map (nearly all of them from the air) go in their own
-        // buckets, so the sun pass does not transform and clip them (ADR 0111).
-        const BUCKETS: usize = 2 * LODS + 1;
-        let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
-        // This layer's leaves: camera, sun map and fine sun map draws, by leaf count.
-        const LEAF_USES: usize = 3;
-        let own = st.leaves.len();
-        let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); LEAF_USES * own * LEAF_LEVELS];
-        let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
-        let in_shadow = |pos: DVec3, r: f64| {
-            let uv = sun_clip * pos.extend(1.0);
-            // The map is read at visible points only (app.slang direct_visibility): a caster
-            // counts if its sphere, swept down the sun ray through the map's 1024 m of depth,
-            // can reach the frustum (ADR 0111).
-            self.shared.shadow.is_some()
-                && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
-                && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
-        };
         let near_clip = self.near_projection(f.camera_ecef, &f.view_proj, f.sun_dir);
-        let in_near = |pos: DVec3, r: f64| {
-            let uv = near_clip * pos.extend(1.0);
-            self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / NEAR_HALF_M && uv.z.abs() < 1.0
-        };
-        let mut near: Vec<Vec<Inst>> = vec![Vec::new(); n_arch];
-        for &(pos, mut scale, rot, seed, mut arch, fade_u) in &p.trees {
-            let mut a = &st.lib[arch as usize];
-            let h = a.height_m as f64 * scale as f64;
-            let rel = DVec3::from_array(pos) - cam;
-            if fade_u >= 0.0 {
-                // The canopy envelope fades by distance even over short trees.
-                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
-                if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
-                    continue;
-                }
-            }
-            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer of its stems.
-            let mut rot = rot;
-            let mut bole = true;
-            let dead = a.species == QUAKING_ASPEN && dead_stem(seed, scale);
-            if a.species == QUAKING_ASPEN {
-                let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
-                if u >= keep {
-                    continue;
-                }
-                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full
-                // width. The ones left out are not made up for by wider crowns (flat plates from
-                // afar): the stand's canopy closes between those that stay.
-                let wide = if u < CLONE_KEEP_MIN as f32 { 1.0 } else { (6.0 * (1.0 - u / keep)).clamp(0.05, 1.0) };
-                // Small aspens are broad, tall ones narrow: crown radius 0.349 h^0.69 (FVS Utah on
-                // 8,746 Wasatch trees, scout-crowns' crown-allometry.md) over the mesh's 0.145 h.
-                let broad = (2.407 * (h as f32).powf(-0.31)).clamp(0.9, 1.4);
-                rot = rot.map(|v| v * wide * broad);
-                // Where stems are thinned nothing hides the trunks a closed grove hides. A trunk
-                // under a pixel leaves the picture, and its crown reaches down in its place.
-                bole = rel.length() < BOLE_M[0] + (BOLE_M[1] - BOLE_M[0]) * f64::from((u * 97.0).fract());
-                if !bole {
-                    arch = QUAKING_ASPEN as u32 * VARIANTS + arch % ASPEN_OPEN;
-                    a = &st.lib[arch as usize];
-                    scale = h as f32 / a.height_m;
-                }
-            }
-            let centre = rel + DVec3::Z * 0.5 * h;
-            let ecef = p.enu * centre;
-            // Horizontal scale of measured crowns. Their bases, height
-            // and azimuth stay fixed. Carry the scale in the yaw vector.
-            let width = if !st.canopy.is_empty() && arch >= st.ext_base {
-                canopy::width(h as f32, a.crown_r.x * scale, seed)
-            } else {
-                1.0
-            };
-            let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
-            let visible = in_view(ecef, r);
-            let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
-            if !visible && !casts {
-                continue;
-            }
-            let d = centre.length().max(1e-3);
-            let px = h / d / f.px_angle;
-            if px < MIN_PX {
-                continue;
-            }
-            if arch >= st.ext_base {
-                let rel = [rel.x as f32, rel.y as f32, rel.z as f32];
-                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: [in_shadow(ecef, r), in_near(ecef, r)] });
-            }
-            let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
-            let near_caster = arch < st.ext_base && in_near(ecef, r);
-            if near_caster {
-                near[arch as usize].push(inst);
-            }
-            if (arch as usize) < own && !f.leaf_off && !dead {
-                let n = st.leaves[arch as usize].1 as f32;
-                let full = n * scale.min(1.0).powi(2);
-                // The shader's count, with a margin for rounding.
-                let level = |want: f32| {
-                    let k = (1.02 * want).max(25.0).min(full + 1.0);
-                    ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
-                };
-                let first = LEAF_USES * arch as usize * LEAF_LEVELS;
-                if visible {
-                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
-                    let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-                    leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
-                }
-                if casts {
-                    let blade = SPECIES[a.species as usize].blade_m;
-                    leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
-                    if near_caster {
-                        leafy[first + 2 * LEAF_LEVELS + level(full * (blade / NEAR_CASTER_LEAF_M).powi(2))].push(inst);
-                    }
-                }
-            }
-            let lod = if !visible || !bole { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
-            buckets[arch as usize * BUCKETS + lod].push(inst);
-        }
-        let mut roots = Vec::new();
-        let mut all: Vec<Inst> = Vec::new();
-        let mut dropped = 0;
+        // Visible trees outside the sun map (nearly all of them from the air) go in their own
+        // lists, so the sun pass does not transform and clip them (ADR 0111).
+        let lens = walk::Lens { cam, enu: p.enu, planes, maps: self.shared.shadow.as_ref().map(|_| [sun_clip, near_clip]), sun_dir: f.sun_dir, px_angle: f.px_angle, leaf_off: f.leaf_off, fade_m: st.fade_m, measured: !st.canopy.is_empty() };
+        st.lists.fill(&p.blocks, &lens, own);
+        let mut all = std::mem::take(&mut st.all);
+        all.clear();
         st.draws.clear();
-        st.drawn = [0; LODS];
-        for (b, list) in buckets.iter().enumerate() {
-            if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
-                dropped += list.len();
-                continue;
-            }
-            let (arch, lod) = (b / BUCKETS, b % BUCKETS);
-            let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            if lod < 2 * LODS { st.drawn[lod % LODS] += list.len(); }
-            for i in list {
-                let [x, y, z, scale] = i.pos;
-                let base = DVec3::new(x as f64, y as f64, z as f64);
-                if base.length_squared() < 70.0 * 70.0 {
-                    let [cos, sin] = glam::Vec2::from_array(i.rot).normalize().to_array();
-                    for &[u, v, r] in &st.collars[arch] {
-                        let stem = base + DVec3::new((u * cos - v * sin) as f64, (u * sin + v * cos) as f64, 0.0) * scale as f64;
-                        if stem.length_squared() < 64.0 * 64.0 {
-                            // Nearby trunks behind the eye should not crowd visible
-                            // contacts out of the fixed list. Keep the score continuous.
-                            let pos = p.enu * stem;
-                            let outside = planes.iter().map(|pl| -pl.truncate().dot(pos)).fold(0.0, f64::max);
-                            let score = stem.length() + 4.0 * (outside - 5.0 * (r * scale) as f64).max(0.0);
-                            // Avoid displacing mature contacts with distant seedlings.
-                            let weight = ((r * scale) / 0.15).clamp(0.33, 1.0);
-                            roots.push((score as f32 / weight, pos.as_vec3().extend(r * scale)));
-                        }
+        st.near_draws.clear();
+        let dropped = st.lists.draws(&st.ranges, &st.leaves, &mut all, &mut st.draws, &mut st.near_draws);
+        st.drawn = st.lists.drawn();
+        let mut roots = Vec::new();
+        for i in &st.lists.close {
+            let [x, y, z, scale] = i.pos;
+            let base = DVec3::new(x as f64, y as f64, z as f64);
+            if base.length_squared() < 70.0 * 70.0 {
+                let [cos, sin] = glam::Vec2::from_array(i.rot).normalize().to_array();
+                for &[u, v, r] in &st.collars[i.arch as usize] {
+                    let stem = base + DVec3::new((u * cos - v * sin) as f64, (u * sin + v * cos) as f64, 0.0) * scale as f64;
+                    if stem.length_squared() < 64.0 * 64.0 {
+                        // Nearby trunks behind the eye should not crowd visible
+                        // contacts out of the fixed list. Keep the score continuous.
+                        let pos = p.enu * stem;
+                        let outside = planes.iter().map(|pl| -pl.truncate().dot(pos)).fold(0.0, f64::max);
+                        let score = stem.length() + 4.0 * (outside - 5.0 * (r * scale) as f64).max(0.0);
+                        // Avoid displacing mature contacts with distant seedlings.
+                        let weight = ((r * scale) / 0.15).clamp(0.33, 1.0);
+                        roots.push((score as f32 / weight, pos.as_vec3().extend(r * scale)));
                     }
                 }
             }
-            // The extra trees' own layer draws them from [`TreesBroadleaf::with_extra`].
-            if arch as u32 >= st.ext_base {
-                continue;
-            }
-            all.extend_from_slice(list);
-            let r = if lod < 2 * LODS { st.ranges[arch][lod % LODS] } else { [Range::default(); 2] };
-            // The sun map covers a fixed 25 cm per texel. A camera zoom must
-            // not swap out all the branches and holes casting each shadow.
-            let caster = if lod >= LODS { st.ranges[arch][if arch < own { 2 } else { 1 }] } else { [Range::default(); 2] };
-            st.draws.push(Draw { kind: Kind::Bark, range: r[0], caster: caster[0], instances: inst.clone() });
-            if arch >= own {
-                st.draws.push(Draw { kind: Kind::Cards, range: r[1], caster: caster[1], instances: inst });
-            }
-        }
-        // Fine sun map: the finest wood and sprays, whatever the camera shows.
-        st.near_draws.clear();
-        for (arch, list) in near.iter().enumerate() {
-            if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
-                dropped += list.len();
-                continue;
-            }
-            let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            all.extend_from_slice(list);
-            let [bark, cards] = st.ranges[arch][0];
-            let none = Range::default();
-            st.near_draws.push(Draw { kind: Kind::Bark, range: none, caster: bark, instances: inst.clone() });
-            if arch >= own {
-                st.near_draws.push(Draw { kind: Kind::Cards, range: none, caster: cards, instances: inst });
-            }
-        }
-        for (b, list) in leafy.iter().enumerate() {
-            if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
-                dropped += list.len();
-                continue;
-            }
-            let (arch, used, level) = (b / (LEAF_USES * LEAF_LEVELS), b / LEAF_LEVELS % LEAF_USES, b % LEAF_LEVELS);
-            let (first, n) = st.leaves[arch];
-            let range = Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 };
-            let none = Range::default();
-            let (range, caster) = if used > 0 { (none, range) } else { (range, none) };
-            let instances = all.len() as u32..(all.len() + list.len()) as u32;
-            all.extend_from_slice(list);
-            let kind = if used > 0 || level > 0 { Kind::Leaves } else { Kind::NearLeaves };
-            let to = if used == 2 { &mut st.near_draws } else { &mut st.draws };
-            to.push(Draw { kind, range, caster, instances });
         }
         roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
         // Fade against the first omitted stem so selection changes do not pop.
@@ -1128,8 +971,8 @@ impl TreesBroadleaf {
         for index in 0..st.canopy.len() {
             let patch = &st.canopy[index];
             let pos = patch.center - f.camera_ecef;
-            let visible = in_view(pos, patch.radius);
-            let casts = in_shadow(pos, patch.radius + 3.0);
+            let visible = lens.in_view(pos, patch.radius);
+            let casts = lens.in_shadow(pos, patch.radius + 3.0);
             if pos.length() > 3200.0 + patch.radius || !(visible || casts) {
                 continue;
             }
@@ -1158,6 +1001,7 @@ impl TreesBroadleaf {
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }
+        st.all = all;
         let v4 = |v: DVec3, w| [v.x as f32, v.y as f32, v.z as f32, w];
         let (_, _, height) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
         let season = f.doy + (height as f32).clamp(0.0, 9000.0) * 1e-4;

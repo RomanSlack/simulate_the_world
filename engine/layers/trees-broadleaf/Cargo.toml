@@ -21,4 +21,5 @@ stw-ecology = { path = "../ecology" }
 workspace = true
 
 [dev-dependencies]
+stw-terrain = { path = "../terrain" }
 pollster.workspace = true

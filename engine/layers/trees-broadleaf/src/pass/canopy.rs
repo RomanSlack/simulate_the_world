@@ -129,11 +129,14 @@ fn recruit(stems: &mut Vec<ExtTree>, variants: u32) {
     }
 }
 
+/// The most [`width`] returns.
+pub(super) const WIDEST: f32 = 3.1;
+
 /// Approximate the effective radius of canopy per local maximum on
 /// Wasatch tiles 434_4500, 434_4501 and 435_4500. Includes unresolved stems.
 pub(super) fn width(height: f32, radius: f32, seed: u32) -> f32 {
     let aspect = 0.69 + 0.45 * stw_procgen_core::rand01(seed.rotate_left(9));
-    (aspect * height.sqrt().min(0.31 * height) / radius).clamp(1.0, 3.1)
+    (aspect * height.sqrt().min(0.31 * height) / radius).clamp(1.0, WIDEST)
 }
 
 /// Split each close spray into a pair of smaller shoots from the same
