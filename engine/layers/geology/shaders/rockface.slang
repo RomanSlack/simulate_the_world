@@ -61,8 +61,8 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float3x3 N, flo
         ha = first ? h : ha;
         a = first ? d : a;
     }
-    // e = (b - a) / 2 is 0 on the bisector and grows into this block; its gradient is
-    // (fa - fb) / size in the joint frame
+    // e = (b - a) / 2 is 0 on the bisector and grows into this block; it falls fastest along
+    // (fa - fb) / size in the joint frame, towards the neighbour
     float e = 0.5 * (b - a);
     float3 g = mul((fa - fb) * (256.0 / size), N);
     g -= n * dot(g, n);
@@ -74,7 +74,7 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float3x3 N, flo
     r.pair = (ha.x ^ hb.x) * 0x9e3779b1u;
     r.pair ^= r.pair >> 15u;
     r.d = e / gl;
-    r.dir = -g / gl;
+    r.dir = g / gl;
     r.dh = rf_u(hn.z) - rf_u(r.h.z);
     r.round = saturate(e * 3.0);
     return r;
