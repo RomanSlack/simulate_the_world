@@ -118,7 +118,9 @@ void cull_cs(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID)
         return;
 
     float px = hm / max(f, 1e-5);
-    float n = shrub ? clamp(0.55 * px * px, 16.0, 8192.0) : clamp(0.40 * px * px, 8.0, 4096.0);
+    // Elements stay a few pixels large until a plant fills about 100: finer ones shimmer in motion.
+    float fine = smooth01(30.0, 130.0, px);
+    float n = shrub ? clamp(lerp(0.20, 0.55, fine) * px * px, 16.0, 8192.0) : clamp(lerp(0.12, 0.40, fine) * px * px, 8.0, 4096.0);
     uint b = shrub ? uint(clamp(ceil(log2(n / 16.0)), 0.0, float(SHRUB_BUCKETS - 1u)))
                    : SHRUB_BUCKETS + uint(clamp(ceil(log2(n / 8.0)), 0.0, float(TUFT_BUCKETS - 1u)));
 
@@ -247,7 +249,7 @@ VOut plant_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] float4 foot_h, [
         float clear = exp(-1.9 * path / hm * 1.0);
         float3 fk = floor(p / hm * 7.0);
         float fleck = 0.6 * rnd3(uint(int(fk.x) * 73856093 ^ int(fk.y) * 19349663 ^ int(fk.z) * 83492791), seed).x + 0.4 * h3.x;
-        lit = lerp(clear, smooth01(-0.2, 0.2, clear - 0.10 - 0.75 * fleck), 0.6 * smooth01(8.0, 100.0, n));
+        lit = lerp(clear, smooth01(-0.2, 0.2, clear - 0.10 - 0.75 * fleck), 0.6 * smooth01(60.0, 1500.0, n));
         float rise = saturate(p.z / hm), inside = saturate(dot(a, a));
         float deep = c == 0u ? 0.55 : 1.0;
         lit *= deep;

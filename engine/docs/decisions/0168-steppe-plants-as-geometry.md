@@ -16,7 +16,8 @@ ADR 0103 put sagebrush and bunchgrass on integer lattices and finds them by marc
 4. From 0.30 m of footprint per pixel (sagebrush) and 0.06 m or 450 m (tussocks) plants are thinned by a hashed rank. The ones that stay grow by the inverse square root of their share, so projected cover is kept from any view direction.
 5. Drawn plants fade out by rank between 0.45 and 0.80 m of footprint, or 1,450 and 1,950 m (sagebrush), and between 0.16 and 0.30 m, or 650 and 1,100 m (tussocks). The ground below takes over the same share as four parts for this sun and view: lit and shaded crown (a Lambert sphere at the phase angle), lit soil, and soil in shadow. The parts use the drawn plants' own light constants.
 6. Plants write `trees_broadleaf.surface` and `vis.depth`, so cloud shadow, terrain shadow, fog and anti-aliasing treat them as they treat trees, and they stand in front of what is behind them.
-7. Their colour is terrain's measured albedo at the plant (35 m nodes) times the ratios of ADR 0103, with sagebrush 7 percent redder and 9 percent less blue, and the green of wet ground at 60 percent. Tussocks stand at 62 percent of ADR 0103's height: at full height they hid the sagebrush.
+7. Their colour is terrain's measured albedo at the plant (35 m nodes) times the ratios of ADR 0103, from one function (`sage_ratio`, `straw_ratio`) that the march, the drawn plants and the far mean share. Tussocks stand at 62 percent of ADR 0103's height: at full height they hid the sagebrush.
+8. Set by eye or estimated, not measured: green of wet ground at 60 percent of ADR 0103, soil under the drawn plants at 0.88 (open) to 0.70 (salt pan) of it, light off sunlit neighbours at 0.045 of the full sun, and four fifths of the direct light going with a cloud. With `STW_STEPPE=1` the soil keeps its old brightness, so switching shows a step in the ground too.
 
 ## Alternatives considered
 
@@ -28,7 +29,8 @@ ADR 0103 put sagebrush and bunchgrass on integer lattices and finds them by marc
 
 ## Consequences
 
-- Needs `--trees` (its surface). Without it the march of ADR 0103 stays.
+- It is the default (`STW_STEPPE=2`). It needs `--trees` (its surface); without trees, or with `STW_STEPPE=1`, the march of ADR 0103 draws the steppe.
+- The far mean is fitted (`bench/tools/steppe_mean.py`) to the plants' size and element count. Who changes `TUFT_LEAVES` or the crowns' form fits it again.
 - 43 MB of video memory for instances.
 - The order in which plants land in a bucket differs from run to run. It decides nothing visible, except when a bucket is full: then the plants left out differ.
 - No wind yet, and no shadow into the trees' sun map; shadows on the ground come from the ground's own short march.
