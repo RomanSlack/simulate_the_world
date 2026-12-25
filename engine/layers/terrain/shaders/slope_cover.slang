@@ -1,22 +1,16 @@
 // Land colour on mountain slopes (ADR 0104): everything that is neither bare rock nor trees.
 //
-// 1. band_rgb: the albedo pages hold satellite band reflectances (red 650, green 555, blue 470 nm).
-//    Read as linear Rec.709 they make vegetation emerald: the bands sample the narrow green peak
-//    and the red trough of chlorophyll, the eye integrates over them. The matrix is the shrubs
-//    lane's least squares over 12,205 NEON REDB canopy spectra (layers/shrubs/tools/band_to_rgb.py,
-//    CIE 1931, D65). Smooth soil and rock spectra come out nearly unchanged (rows sum to about 1).
+// 1. The albedo pages hold satellite band reflectances (red 645, green 555, blue 469 nm). Read as
+//    linear Rec.709 they make vegetation emerald: the bands sample the green peak and the red trough
+//    of chlorophyll, the eye integrates over them. bands_to_rgb (materials, ADR 0117) converts them,
+//    here and nowhere else.
 // 2. slope_cover: the 30 m colour becomes living ground: green forbs, curing grass, low brush and
 //    bare soil, chosen by measured greenness, aspect, and noise averaged along the fall line, so
 //    chutes, rills and scars run downhill. Its mean luminance stays the measured one.
 // Planet-fixed: noise on the ECEF lattice (2^-8 m units), each octave gone before 2 px (ADR 0010).
 
 #include "procgen.slang"
-
-float3 band_rgb(float3 b)
-{
-    return max(float3(dot(b, float3(0.686, 0.504, -0.149)), dot(b, float3(0.020, 0.737, 0.227)), dot(b, float3(-0.257, -0.180, 1.527))),
-               float3(0.004, 0.004, 0.003));
-}
+#include "bands.slang"
 
 // 0 on the flats (valley-floor's ground), 1 on slopes steeper than about 14 degrees.
 float slope_weight(float nu)
@@ -54,17 +48,21 @@ float4 fall_noise(float3 rel, int3 cu, float3 cs, float3 down, uint w, int taps,
     return s;
 }
 
-// rho: the measured colour (band_rgb of the page). n: shading normal, up: ellipsoid up, sun: to the
+// rho: the measured colour (bands_to_rgb of the page). n: shading normal, up: ellipsoid up, sun: to the
 // sun, h: height (m), foot: metres per pixel along the ground's worse axis.
-float3 slope_cover(float3 rho, float3 band, float3 rel, int3 cu, float3 cs, float3 n, float3 up, float3 sun, float h, float foot)
+// dr: drainage window texel (log2 area / 16, relief 0.5 + m / 80, downhill east and north), dw: its weight.
+float3 slope_cover(float3 rho, float3 band, float4 dr, float dw, float3 rel, int3 cu, float3 cs, float3 n, float3 up, float3 sun, float h, float foot)
 {
     float nu = dot(n, up);
     float w = slope_weight(nu);
     if (w <= 0.0)
         return rho;
-    float3 down = -normalize(up - n * nu + n * 1e-5);
     float3 east = normalize(cross(float3(0.0, 0.0, 1.0), up));
     float3 north = cross(up, east);
+    // The fall line of the 100 m surface where the window has it: the same at every level of
+    // detail, so streaks neither turn nor pop as the mesh refines.
+    float3 fall = lerp(-(up - n * nu) / max(sqrt(saturate(1.0 - nu * nu)), 0.02), east * dr.z + north * dr.w, dw);
+    float3 down = normalize(fall - n * dot(fall, n) + n * 1e-5);
     float sn = sqrt(saturate(1.0 - nu * nu));
 
     float kp, kc, kr, kb, kt;
@@ -78,20 +76,25 @@ float3 slope_cover(float3 rho, float3 band, float3 rel, int3 cu, float3 cs, floa
     float green = (band.g - band.r) / max(band.g + band.r, 1e-3);
     float aspect = dot(n, -0.80 * north - 0.60 * east) / max(sn, 0.2) * smoothstep(0.1, 0.45, sn);
     float line_ = 0.55 * chute.x + 0.45 * rill.x;
-    float moist = 0.50 + 1.7 * (green - 0.10) - 0.20 * aspect + 0.10 * patch.x + 0.13 * line_ + 0.05 * tuft.x;
+    float m0 = 0.64 + 1.5 * (green - 0.06) - 0.16 * aspect;
+    // Water: valleys gather it (area in cells of 19 m, 4 to 256 cells: swale to creek), ribs shed it.
+    float area = dr.x * 16.0;
+    float wet = dw * smoothstep(3.0, 7.5, area + 0.7 * rill.x);
+    float rib = dw * clamp((dr.y - 0.5) * 80.0 / 14.0, -1.0, 1.0);
+    float moist = m0 + 0.16 * wet - 0.13 * rib + 0.10 * patch.x + 0.13 * line_ + 0.05 * tuft.x;
 
     // Threshold widths take the unresolved octaves' spread, so far pixels keep the mean cover.
     float lost = sqrt(0.08 + 0.35 * (1.0 - kc) + 0.35 * (1.0 - kr) + 0.5 * (1.0 - kb));
     float cured = 1.0 - smoothstep(0.30 - 0.16 * lost, 0.62 + 0.16 * lost, moist);
-    float bz = 0.62 * clump.x + 0.45 * rill.x + 0.30 * chute.x + 0.22 * tuft.x + 3.2 * (moist - 0.62);
+    float bz = 0.62 * clump.x + 0.45 * rill.x + 0.30 * chute.x + 0.22 * tuft.x + 3.2 * (moist - 0.66);
     float brush = smoothstep(-0.55 * lost, 0.35 + 0.75 * lost, bz - 0.15);
-    float sz = -0.60 * rill.x - 0.35 * chute.x + 0.45 * tuft.x + 0.30 * clump.x + 2.6 * (0.36 - moist) + 1.1 * (sn - 0.55);
+    float sz = -0.60 * rill.x - 0.35 * chute.x + 0.45 * tuft.x + 0.30 * clump.x + 2.6 * (0.36 - moist) + 0.8 * (sn - 0.62);
     float soil = smoothstep(0.15 - 0.4 * lost, 1.0 + 0.8 * lost, sz);
 
-    float3 forb = float3(0.088, 0.104, 0.036);
-    float3 straw = float3(0.225, 0.190, 0.095);
+    float3 forb = float3(0.080, 0.100, 0.036);
+    float3 straw = float3(0.240, 0.182, 0.092);
     float3 shrub = float3(0.042, 0.053, 0.020);
-    float3 earth = float3(0.205, 0.160, 0.108);
+    float3 earth = float3(0.170, 0.127, 0.084);
     float3 c = lerp(forb, straw, cured);
     c *= 1.0 + 0.16 * tuft.x + 0.07 * clump.x;
     c = lerp(c, earth * (1.0 + 0.14 * tuft.x), soil);
@@ -102,10 +105,9 @@ float3 slope_cover(float3 rho, float3 band, float3 rel, int3 cu, float3 cs, floa
 
     // The measured luminance holds the mean: scale by it over the model's own mean cover.
     float3 Yw = float3(0.2126, 0.7152, 0.0722);
-    float m0 = 0.50 + 1.7 * (green - 0.10) - 0.20 * aspect;
     float cu0 = 1.0 - smoothstep(0.22, 0.70, m0);
-    float so0 = 0.45 * smoothstep(-0.4, 1.4, 2.6 * (0.36 - m0) + 1.1 * (sn - 0.55));
-    float br0 = smoothstep(-0.9, 1.2, 3.2 * (m0 - 0.62) - 0.15);
+    float so0 = 0.45 * smoothstep(-0.4, 1.4, 2.6 * (0.36 - m0) + 0.8 * (sn - 0.62));
+    float br0 = smoothstep(-0.9, 1.2, 3.2 * (m0 - 0.66) - 0.15);
     float mean = dot(lerp(lerp(lerp(forb, straw, cu0), earth, so0), shrub, br0), Yw);
     c *= clamp(pow(dot(rho, Yw) / mean, 0.75), 0.55, 1.7);
     return lerp(rho, c, w);

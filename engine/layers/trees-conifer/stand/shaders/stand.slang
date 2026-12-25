@@ -408,8 +408,8 @@ float aspect_within(float3 n, float3 n30, float3 south, float lat)
 float pixel_cover(uint id, float3 alb)
 {
     // ADR 0104: terrain's shade carries linear Rec.709 now; the thresholds are band reflectances
-    // (inverse of band_rgb, layers/terrain/shaders/slope_cover.slang).
-    alb = max(float3(dot(alb, float3(1.6029, -1.0209, 0.3082)), dot(alb, float3(-0.1222, 1.3871, -0.2181)), alb.b), 1e-4);
+    // (rgb_to_bands, layers/materials/shaders/include/bands.slang).
+    alb = max(float3(dot(alb, float3(1.2765, -0.5426, 0.2661)), dot(alb, float3(-0.1539, 1.4559, -0.3020)), alb.b), 1e-4);
     float y = 0.5 * (alb.r * F.unmix.x + alb.g * F.unmix.y);
     float prev = forms[id * FORM_STRIDE + 3u].x;
     if (y >= prev)

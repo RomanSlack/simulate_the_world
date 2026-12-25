@@ -551,11 +551,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
-            // Where the stand hands over to real trees, the canopy end member is no ground:
-            // the pockets between the rocks hold duff and dry grass.
-            // Weighted by the bilinear rock share: the rest class is per 38 m cell and showed as squares.
+            // Where the stand hands over to real trees, the canopy end member is no ground: the
+            // slope's own cover (ADR 0104, with its texture) runs on between the rocks and turns to
+            // dry fines and scree with the bilinear rock share. The rest class is per 38 m cell and
+            // showed as squares.
             if (!on_rock1)
-                mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
+            {
+                float y = dot(rho, float3(.2126, .7152, .0722));
+                float3 scree = float3(1.17, .97, .61) * clamp(y, .05, .20);
+                mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, lerp(rho, scree, .7), smoothstep(.12, .6, rk.y));
+            }
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
