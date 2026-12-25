@@ -154,8 +154,8 @@ pub fn build(t: &Terrain, a: &Anchor, sun: [f64; 3]) -> Vec<u16> {
     let mut out = vec![0u16; COLS * ROWS * 8];
     let (l0, l1) = out.split_at_mut(COLS * ROWS * 4);
     for y in 0..ROWS {
-        for x in 0..COLS {
-            let h = cols[x][y];
+        for (x, col) in cols.iter().enumerate() {
+            let h = &col[y];
             if h.d > 0.0 {
                 let o = (y * COLS + x) * 4;
                 for c in 0..3 {
