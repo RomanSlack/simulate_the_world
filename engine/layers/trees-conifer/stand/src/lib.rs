@@ -41,6 +41,7 @@
 //! community field through ecology's published Slang module and writes one shared texture,
 //! `trees_conifer.stand`, which the app's material resolve mixes over terrain's shade.
 
+pub mod map;
 pub mod near;
 pub mod pass;
 
@@ -87,9 +88,10 @@ pub const OCT_EXPONENT: f32 = 0.5;
 /// Crown lattice cell (m, a power of two): crowns are jittered points of a planet-fixed 3D
 /// lattice, at most one per cell area on the terrain plane; crowns of 1.8 to 4 m radius.
 pub const CROWN_CELL_M: f32 = 4.0;
-/// Crown radius in pixels over which the explicit crown term fades in (below: statistics only;
-/// a crown under a pixel cannot be drawn without aliasing, ADR 0010).
-pub const CROWN_RESOLVE_PX: [f32; 2] = [0.7, 2.0];
+/// Crown radius in pixels over which the explicit crown term fades in (below: statistics only).
+/// Crowns are 3 to 5 times taller than their radius, so at 0.35 px a tree still spans one to two
+/// pixels of height (ADR 0091; 0.7 and 2.0 left bare smooth slopes past about 8 km).
+pub const CROWN_RESOLVE_PX: [f32; 2] = [0.35, 0.9];
 
 /// Radii of the explicit crown term (CPU twin of the shader's crown block): the stand's
 /// fractions drawn as crowns. Crowns are kept with probability `pe` per lattice cell, the areal
