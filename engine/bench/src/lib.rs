@@ -8,6 +8,7 @@ pub mod compare;
 pub mod cond;
 pub mod det;
 pub mod dive;
+pub mod gate;
 pub mod manifest;
 pub mod play;
 pub mod standin;
