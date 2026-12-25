@@ -340,6 +340,7 @@ fn taau_history_follows_the_exposure() {
                 delta: [0.0; 4],
                 params: [0.1, reset, N as f32, N as f32],
                 tune: [clip, 8.0, 0.0, ratio],
+                rest: [0.0; 4],
             };
             gpu.queue.write_buffer(&params, 0, bytemuck::bytes_of(&tp));
             let px: Vec<[u16; 4]> = (0..N * N).map(|i| if i.wrapping_mul(2_654_435_761) >> 31 == 0 { [lo; 4] } else { [hi; 4] }).collect();
