@@ -154,6 +154,7 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 ### 2026-12-25, shadows walked crown by crown (swarm lane plant-shadows-b2, ADR 0185 proposed, off by default)
 
 - **What it is.** `crown_walk.slang`: a point walks the lattice cells toward the sun and takes light through each crown (`STW_PLANT_SUN=1` or `2`). `crown_of` is now the one place that decides where a crown stands and how large it is, for the view and for the sun.
-- **Checked on the CPU** with the shader's own text (`tests/crown_walk.rs`, `tools/fit_far.sh`): against every crown one by one the walk is off by at most 0.0065 in the mean (99 cases). Drawn crowns against the far mean: bias -0.4 %, rms 8.8 %, so the 3 % aim is missed.
+- **Checked on the CPU** with the shader's own text (`tests/crown_walk.rs`, `tools/fit_far.sh`): against every crown one by one the walk is off by at most 0.0065 in the mean (99 cases); 1 of 19,800 points is off by more than 0.1 (cover 0.3, sun 30 degrees), not explained yet. Drawn crowns against the far mean: bias -0.4 %, rms 8.8 %, so the 3 % aim is missed.
 - **Blind reviews against the old search.** `1`: vv014 won, modestly. `2`: low flight won, vv014 lost narrowly (shade b/g 0.86, old 0.81, photo about 0.7).
+- **Cost: not settled.** Single p50 readings of `shrubs.surface` on a loaded pod (RTX PRO 4500, shared) put `1` between 0.4 and 2.1 times the old search and `2` at 1.7 times; the same arm swings as much between runs. Alternating repeats at 01:10 did not get through the GPU queue. vv014 read 1.9 and 2.1 times for `1`, above the 1.5 the ADR allows.
 - **Next.** Take blue out of the light in the shade; then crowns of unequal size with openings, which the reviewer names as the largest gap.
