@@ -180,6 +180,16 @@ void march_main(uint3 id : SV_DispatchThreadID)
         float mu_s = clamp((r * atmo_frame.sun.w + t_km * nu) / (atmo.radii.x + hs), -1.0, 1.0);
         float3 direct = sun_transmittance_dm_h(hs, mu_s) * (med.sca_ray * ph_r + med.sca_mie * ph_m);
         float3 many = multiscatter_h(hs, mu_s) * (med.sca_ray + (1.0 - fwd) * med.sca_mie);
+        if (atmo_frame.twilightLight.w > 0.0)
+        {
+            // The haze also holds the dusk while the Moon is the key (ap_integrate_parts). The
+            // Moon's shade takes none of it.
+            float nu2 = dot(dir, atmo_frame.twilightDir.xyz);
+            float mu2 = clamp((r * atmo_frame.twilightDir.w + t_km * nu2) / (atmo.radii.x + hs), -1.0, 1.0);
+            float3 phase = med.sca_ray * rayleigh_phase(nu2) + med.sca_mie * mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, nu2);
+            float3 ratio = atmo_frame.twilightLight.rgb / max(atmo_frame.solar.rgb, 1e-15);
+            many += ratio * (sun_transmittance_dm_h(hs, mu2) * phase + multiscatter_h(hs, mu2) * (med.sca_ray + (1.0 - fwd) * med.sca_mie));
+        }
         float3 weight = exp(-depth) * (1.0 - exp(-ext * dt_km)) / ext;
         uint part = t > cd ? 1u : 0u;
         lost[part] += weight * direct * dark;
