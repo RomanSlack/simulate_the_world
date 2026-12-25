@@ -467,7 +467,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     float clearance = s.surface_h - h_px;
     // Stagnation at the upstream face converts some velocity head to rise.
-    clearance += wake.x * min(0.62 * dot(s.velocity, s.velocity) / (2.0 * G), 0.4 * s.d_mean);
+    // It climbs the face of the stone, not its top.
+    clearance += (stone ? 0.25 : 1.0) * wake.x * min(0.62 * dot(s.velocity, s.velocity) / (2.0 * G), 0.4 * s.d_mean);
     if (pf.misc.z == 4.0)
         return float4(float3(hit,geom.w-hit,1.0-geom.w)*pf.cam.w*800.0,1.0);
     float originalCoverage = s.coverage;
@@ -531,7 +532,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float detail = 1.0 - smoothstep(0.025, 0.08, fp.major);
         bank += 0.24 * detail * gnoise(q * 6.9, 304u).x;
         float line = saturate(bank) * margin - clamp(clearance, -0.26, 0.18) * 0.35;
-        float immersion = smoothstep(0.0, margin * 0.45, s.inset - line);
+        float immersion = smoothstep(0.0, max(0.03, 1.5 * fp.major), s.inset - line);
         s.coverage *= lerp(immersion, 1.0, smoothstep(0.3, 1.0, fp.major / margin));
     }
 
