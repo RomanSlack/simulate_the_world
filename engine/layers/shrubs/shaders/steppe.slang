@@ -233,6 +233,8 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     // the leaves it stands for are spread over its patch of the crown, most of them outside:
     // they take the light of a smooth dome, not of one point between two shoots
     float3 dome = normalize(float3(l.p.xy / a.size.x, 1.6 * (zr - 0.40)));
+    if (l.pad != 0u) // src/fan.rs: a tuft is lit by its own shape, not as part of one ball
+        dome = normalize(snorm(l.pad));
     float side = 0.5 + 0.5 * dot(dome, sun);
     float smooth_sun = lerp(0.06, 0.80, side * side) * lerp(0.55, 1.0, zr);
     float open = pow(sky, thick > 0.0 ? clamp(thick, 0.6, 1.8) : 1.0);

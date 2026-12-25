@@ -1079,7 +1079,13 @@ impl Engine {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-                let place = stw_shrubs::steppe::SteppePlacement::new(cover, field.clone(), ground);
+                let mut place = stw_shrubs::steppe::SteppePlacement::new(cover, field.clone(), ground);
+                // the sagebrush of the materials' standing steppe, grown near the camera (ADR 0194)
+                if stw_shrubs::fan::on() && d.materials.is_some() {
+                    let t = terrain.clone();
+                    let tilt = Arc::new(move |f, i, j| 1.0 - t.height_at_key(f, i, j, glam::DVec2::ZERO, 20).1.dot(stw_planet_shape::cube::finest_to_normal(f, i, j)) as f32);
+                    place.standing = stw_materials::load_cover().map(|c| stw_shrubs::steppe::Standing { cover: Arc::new(c), tilt });
+                }
                 let n = stw_shrubs::steppe::SteppeShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::steppe::SUN_PASS, "shrubs_steppe");
                 graph.set_timing_group(stw_shrubs::steppe::STEPPE_PASS, "shrubs_steppe");
@@ -1210,6 +1216,10 @@ impl Engine {
             let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt, &hiders);
             if grass.is_some() {
                 m.steppe_near.set((15.0, 32.0)); // the blades thin out from about 30 m
+            }
+            if steppe_shrubs.is_some() {
+                let [a, b] = if stw_shrubs::fan::on() { stw_shrubs::steppe::GROWN_M } else { [240.0, 300.0] };
+                m.sage_near.set((a, b));
             }
             let t = terrain.clone();
             m.set_ground(Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));

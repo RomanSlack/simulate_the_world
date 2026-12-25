@@ -14,7 +14,7 @@
 
 pub mod bands;
 pub mod measured;
-mod steppe;
+pub mod steppe;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
@@ -285,7 +285,7 @@ pub struct MatFrame {
 }
 
 /// Finest-unit coordinates (I, J) of the ground under `x` on `face`.
-fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
+pub fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
     use stw_planet_shape::cube::{face_xyz_to_uv, quadratic_uv_to_st};
     let (lat, lon, _) = ecef_to_geodetic(x);
     let uv = face_xyz_to_uv(face, normal_from_geodetic(lat, lon));
@@ -294,7 +294,7 @@ fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
 
 /// Ecology's ground cover with the river network's wet ground, or `None` without the data (no
 /// steppe is drawn then).
-fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
+pub fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
     use stw_ecology::{CommunityField, PageSet, landcover};
     let page = CommunityField::default_dir().join("S18.pages");
     let state = PageSet::read(&page).map_err(|e| eprintln!("stw: steppe without land cover: {}: {e}", page.display())).ok()?;

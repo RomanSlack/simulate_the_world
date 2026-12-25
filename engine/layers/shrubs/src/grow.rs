@@ -14,6 +14,8 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
 use stw_procgen_core::noise::pcg3d;
 
+use crate::fan;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Kind {
@@ -26,6 +28,15 @@ pub enum Kind {
 pub const KINDS: [Kind; 5] = [Kind::Sagebrush, Kind::Rabbitbrush, Kind::Bitterbrush, Kind::Snowberry, Kind::Serviceberry];
 /// Grown individuals per species.
 pub const VARIANTS: [u32; 5] = [6, 4, 3, 3, 3];
+
+/// Individuals grown of a species: `VARIANTS`, or those of `fan` where it is on.
+pub fn variants(kind: Kind) -> u32 {
+    match kind {
+        Kind::Sagebrush if fan::on() => fan::SAGES,
+        Kind::Rabbitbrush if fan::on() => fan::RABBITS,
+        k => VARIANTS[k as usize],
+    }
+}
 
 /// Leaf element types (the shader's tables follow this order).
 pub mod leaf {
@@ -62,6 +73,7 @@ pub struct Leaf {
     pub size: u32,
     /// Bits 0-3 type, 8-15 sky access, 16-31 hash.
     pub info: u32,
+    /// Way out of its tuft (packed as `n`), 0: out of the whole crown.
     pub pad: u32,
 }
 
@@ -97,19 +109,19 @@ pub struct Plant {
 /// Box of the density grid relative to the crown's radius and height.
 pub const BOX: f32 = 1.15;
 
-struct Rng([u32; 2], u32);
+pub(crate) struct Rng([u32; 2], u32);
 impl Rng {
-    fn f(&mut self) -> f32 {
+    pub(crate) fn f(&mut self) -> f32 {
         self.1 += 1;
         (pcg3d([self.0[0], self.0[1], self.1])[0] >> 8) as f32 / 16_777_216.0
     }
-    fn r(&mut self, a: f32, b: f32) -> f32 {
+    pub(crate) fn r(&mut self, a: f32, b: f32) -> f32 {
         a + (b - a) * self.f()
     }
-    fn n(&mut self, a: u32, b: u32) -> u32 {
+    pub(crate) fn n(&mut self, a: u32, b: u32) -> u32 {
         a + ((self.f() * (b - a + 1) as f32) as u32).min(b - a)
     }
-    fn sph(&mut self) -> Vec3 {
+    pub(crate) fn sph(&mut self) -> Vec3 {
         let z = self.r(-1.0, 1.0);
         let a = self.r(0.0, TAU);
         let r = (1.0 - z * z).max(0.0).sqrt();
@@ -117,35 +129,35 @@ impl Rng {
     }
 }
 
-fn pack(v: Vec3) -> u32 {
+pub(crate) fn pack(v: Vec3) -> u32 {
     let q = |x: f32| ((x.clamp(-1.0, 1.0) * 511.0).round() as i32 & 1023) as u32;
     q(v.x) | (q(v.y) << 10) | (q(v.z) << 20)
 }
 
-struct Grower {
+pub(crate) struct Grower {
     /// Hash of the last stem; a stalk's heads take it, so they come and go together.
-    last: u32,
-    g: Rng,
-    leaves: Vec<Leaf>,
-    segs: Vec<Seg>,
+    pub(crate) last: u32,
+    pub(crate) g: Rng,
+    pub(crate) leaves: Vec<Leaf>,
+    pub(crate) segs: Vec<Seg>,
 }
 
 /// How a species carries its leaves on a shoot.
 #[derive(Clone, Copy)]
-struct Foliage {
-    kind: u32,
-    len: [f32; 2],
+pub(crate) struct Foliage {
+    pub(crate) kind: u32,
+    pub(crate) len: [f32; 2],
     /// Width over length.
-    wid: f32,
+    pub(crate) wid: f32,
     /// Angle from the shoot (rad), and how far the blades turn to the sky (0 to 1).
-    out: f32,
-    flat: f32,
+    pub(crate) out: f32,
+    pub(crate) flat: f32,
     /// Leaves per metre of shoot.
-    per_m: f32,
+    pub(crate) per_m: f32,
 }
 
 impl Grower {
-    fn leaf(&mut self, p: Vec3, dir: Vec3, n: Vec3, len: f32, wid: f32, kind: u32) {
+    pub(crate) fn leaf(&mut self, p: Vec3, dir: Vec3, n: Vec3, len: f32, wid: f32, kind: u32) {
         let d = dir.normalize_or(Vec3::Z);
         let n = (n - d * n.dot(d)).normalize_or(d.any_orthonormal_vector());
         let q = |x: f32| ((x * 8000.0).round() as u32).clamp(1, 65535);
@@ -155,7 +167,7 @@ impl Grower {
 
     /// Curved, wandering stem from `a` (leaving along `da`) to `b`; returns its nodes.
     #[allow(clippy::too_many_arguments)]
-    fn stem(&mut self, a: Vec3, da: Vec3, b: Vec3, ra: f32, rb: f32, n: usize, wander: f32, kind: u32) -> Vec<Vec3> {
+    pub(crate) fn stem(&mut self, a: Vec3, da: Vec3, b: Vec3, ra: f32, rb: f32, n: usize, wander: f32, kind: u32) -> Vec<Vec3> {
         let len = (b - a).length();
         let da = da.normalize_or(Vec3::Z) * len;
         let db = (b - a) * 1.2 - da * 0.35;
@@ -192,7 +204,7 @@ impl Grower {
     }
 
     /// Bark hanging off an old stem in fibrous strips.
-    fn shred(&mut self, nodes: &[Vec3], ra: f32, rb: f32, per_m: f32) {
+    pub(crate) fn shred(&mut self, nodes: &[Vec3], ra: f32, rb: f32, per_m: f32) {
         for w in 0..nodes.len() - 1 {
             let (a, b) = (nodes[w], nodes[w + 1]);
             let n = ((b - a).length() * per_m + self.g.f()) as u32;
@@ -212,7 +224,7 @@ impl Grower {
     }
 
     /// Leafy shoot: a thin twig and leaves in a spiral, denser toward its tip.
-    fn shoot(&mut self, p: Vec3, dir: Vec3, len: f32, r: f32, f: &Foliage, twig: u32) -> Vec3 {
+    pub(crate) fn shoot(&mut self, p: Vec3, dir: Vec3, len: f32, r: f32, f: &Foliage, twig: u32) -> Vec3 {
         let d = dir.normalize_or(Vec3::Z);
         let bend = (Vec3::Z - d * d.z) * 0.25 + self.g.sph() * 0.12;
         let q = p + (d + bend) * len;
@@ -253,7 +265,7 @@ impl Grower {
     }
 
     /// Flat-topped or round cluster of florets at a tip.
-    fn cluster(&mut self, p: Vec3, radius: f32, n: u32, size: [f32; 2], wid: f32, kind: u32) {
+    pub(crate) fn cluster(&mut self, p: Vec3, radius: f32, n: u32, size: [f32; 2], wid: f32, kind: u32) {
         for _ in 0..n {
             let s = self.g.sph();
             let q = p + s * Vec3::new(1.0, 1.0, 0.55) * radius * self.g.r(0.3, 1.0);
@@ -485,7 +497,7 @@ fn litter(g: &mut Grower, r: f32, n: u32, size: [f32; 2]) {
     }
 }
 
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
@@ -495,6 +507,7 @@ pub fn grow(kind: Kind, variant: u32) -> Plant {
     let mut g = Grower { last: 0, g: Rng([s[0], s[1]], 0), leaves: Vec::new(), segs: Vec::new() };
     let old = (variant as f32 + 0.5) / VARIANTS[kind as usize] as f32; // young and dense to old and open
     let (h, r) = match kind {
+        Kind::Sagebrush | Kind::Rabbitbrush if fan::on() => fan::grow_fan(&mut g, kind, variant),
         Kind::Sagebrush => {
             let f = Heads {
                 h: 0.90, r: 0.58, trunks: [2, 4], trunk_r: lerp(0.018, 0.034, old), heads: [14, 18], head_r: 0.37,
@@ -630,7 +643,7 @@ mod tests {
     #[test]
     fn plants_are_dense_and_bounded() {
         for k in KINDS {
-            for v in 0..VARIANTS[k as usize] {
+            for v in 0..variants(k) {
                 let p = grow(k, v);
                 let area: f32 = p.leaves.iter().filter(|l| (l.info & 15) < 5).map(|l| (l.size & 0xffff) as f32 * (l.size >> 16) as f32 / 6.4e7 * 0.62).sum();
                 let lai = area / (std::f32::consts::PI * p.r * p.r);

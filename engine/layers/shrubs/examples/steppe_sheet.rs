@@ -53,8 +53,10 @@ fn main() {
     let up = normal_from_geodetic(lat, lon);
     let e = DVec3::Z.cross(up).normalize();
     let n = up.cross(e);
-    let spot = |x: f64, y: f64, kind: Kind, h: f32, r: f32, seed: u32| Spot { base: o + e * x + n * y, up: up.as_vec3(), kind, h, r, tint: [1.0; 3], seed, u: 0.0 };
+    let spot = |x: f64, y: f64, kind: Kind, h: f32, r: f32, seed: u32| Spot { base: o + e * x + n * y, up: up.as_vec3(), kind, h, r, tint: [1.0; 3], seed, u: 0.0, fade: [1e6, 2e6] };
     let dims = |k: Kind| match k {
+        Kind::Sagebrush if stw_shrubs::fan::on() => (0.80, 0.56),
+        Kind::Rabbitbrush if stw_shrubs::fan::on() => (0.74, 0.52),
         Kind::Sagebrush => (0.90, 0.58),
         Kind::Rabbitbrush => (0.85, 0.56),
         Kind::Bitterbrush => (1.05, 0.72),
@@ -95,10 +97,12 @@ fn main() {
             let mut row = 0.0;
             for k in KINDS {
                 let (h, r) = dims(k);
-                let nv = stw_shrubs::grow::VARIANTS[k as usize];
+                let nv = stw_shrubs::grow::variants(k);
                 row += if k == Kind::Serviceberry { 3.2 } else { 1.7 };
                 for v in 0..nv {
-                    list.push(spot((v as f64 - (nv - 1) as f64 * 0.5) * 2.5 * r as f64, 6.0 + row, k, h, r, seed(v, 3)));
+                    // sizes pick the ages where the individuals have one
+                    let (h, r) = if stw_shrubs::fan::on() && (k as u32) < 2 { let h = 0.30 + 0.80 * v as f32 / (nv - 1) as f32; (h, 0.70 * h) } else { (h, r) };
+                    list.push(spot((v as f64 - (nv - 1) as f64 * 0.5) * if nv > 6 { 1.05 } else { 2.5 * r as f64 }, 6.0 + row, k, h, r, seed(v, 3)));
                 }
             }
             (eye, target, fov) = (DVec3::new(0.0, 0.0, 5.2), DVec3::new(0.0, 10.0, 0.4), 38.0);
