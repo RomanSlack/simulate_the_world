@@ -325,7 +325,7 @@ fn taau_history_follows_the_exposure() {
                 texture_binding_view_dimension: None,
             }),
         );
-        let taau = Taau::new(&gpu, COLOR, N, N);
+        let taau = Taau::new(&gpu, COLOR, VIS_DEPTH, N, N);
         let params = taau.params.clone();
         register_pass(&mut g, Box::new(taau));
         let vp = glam::DMat4::perspective_infinite_reverse_rh(1.0, 1.0, 0.1);

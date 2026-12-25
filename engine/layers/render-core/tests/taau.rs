@@ -147,7 +147,7 @@ impl Rig {
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&depth_src.create_view(&Default::default())) }],
         });
         stw_render_core::taau::import_motion(&mut graph, &gpu, W, H);
-        let taau = Taau::new(&gpu, COLOR, W, H);
+        let taau = Taau::new(&gpu, COLOR, VIS_DEPTH, W, H);
         let params = taau.params.clone();
         graph.add_pass(Box::new(taau));
         let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
