@@ -19,8 +19,10 @@
 - `valley-floor-03-vv001.jpg`: the same for vv001. Crowns nearer than about 40 m are still round.
 - `valley-floor-04-ownertele.jpg`: owner's place at 12 degrees field of view; only the strip between the grass and the trees changes.
 - `valley-floor-05-olympus-air.jpg`: check that mountain ground is untouched (0.3 % of pixels differ).
+- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `water-snow-05-creek-glints.jpg`: live engine, L40S, June 25 17 UTC, poses creek, trib and drop of bench/water_set.sh. Before: handover 2 (trib: an intermediate step). After: foam gathers at the stones, sun glints break into sparkles, crisp bank line.
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.

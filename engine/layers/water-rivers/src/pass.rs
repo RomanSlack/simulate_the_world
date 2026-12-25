@@ -19,6 +19,8 @@ use crate::Rivers;
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rivers.spv"));
 pub const PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/river_probe.spv"));
+/// Ground and creek stones as drawn, before any plant.
+const GROUND_DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
 pub const PASS_NAME: &str = "water.rivers";
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
@@ -400,6 +402,7 @@ impl RiversGpu {
                     count: None,
                 },
                 tex(5), // optional dry bank radiance
+                tex(8), // terrain.depth: ground and stones without the plants
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: vis,
@@ -521,6 +524,7 @@ impl RiversGpu {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend(origin.map(|_| crate::surface::MAP));
         reads.extend(stones);
+        reads.extend(stones.map(|_| GROUND_DEPTH));
         reads.extend(scene);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(RiversPass {
@@ -533,20 +537,21 @@ impl RiversGpu {
 
     /// Refresh when the channel stone working set changes. Inputs are
     /// absolute ECEF centres and long-axis radii in metres.
-    pub fn set_obstacles(&self, gpu: &GpuContext, stones: &[(DVec3, f32)]) {
+    /// `wakes` is `Rivers::wakes` of the same stones (slow: build it on a worker).
+    pub fn set_obstacles(&self, gpu: &GpuContext, stones: &[(DVec3, f32)], wakes: &crate::Wakes) {
         if self.shared.stones.is_none() {
             return;
         }
         for fall in self.shared.falls.borrow_mut().iter_mut() {
             fall.contacts(stones);
         }
-        let (map, transform) = crate::obstacles::map(&self.rivers, stones);
-        self.shared.wake_transform.set(transform);
+        let (map, transform) = wakes;
+        self.shared.wake_transform.set(*transform);
         if !map.is_empty() {
             let wake = &self.shared.wake;
             gpu.queue.write_texture(
                 wake.as_image_copy(),
-                bytemuck::cast_slice(&map),
+                bytemuck::cast_slice(map),
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(wake.width() * 4),
@@ -662,6 +667,14 @@ impl Pass for RiversPass {
                     aspect: wgpu::TextureAspect::DepthOnly,
                     ..Default::default()
                 });
+            // The stones are drawn into the terrain's depth, so the two come together. Without
+            // them every pixel counts as ground.
+            let ground = res
+                .texture(if sh.stones.is_some() { GROUND_DEPTH } else { VIS_DEPTH })
+                .create_view(&wgpu::TextureViewDescriptor {
+                    aspect: wgpu::TextureAspect::DepthOnly,
+                    ..Default::default()
+                });
             let wake = sh.wake.create_view(&Default::default());
             let own = ctx
                 .gpu
@@ -701,6 +714,10 @@ impl Pass for RiversPass {
                         wgpu::BindGroupEntry {
                             binding: 4,
                             resource: tv(&wake),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 8,
+                            resource: tv(&ground),
                         },
                     ],
                 });
