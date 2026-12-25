@@ -57,7 +57,7 @@ fn undeclared_resources_are_reported() {
             let _ = (ctx.resources.buffer(A), ctx.resources.buffer(B), ctx.resources.buffer(B));
         }
     }
-    let gpu = GpuContext::new(&ContextDesc::software()).expect("software adapter (llvmpipe)");
+    let gpu = GpuContext::headless().unwrap();
     let mut g = FrameGraph::new(&gpu, 8);
     BusyPass::import_buffer(&mut g, &gpu, A, 64);
     BusyPass::import_buffer(&mut g, &gpu, B, 64);
@@ -310,6 +310,7 @@ fn taau_history_follows_the_exposure() {
     let run = |ratio: f32, clip: f32| -> f32 {
         let mut g = FrameGraph::new(&gpu, 8);
         vis::create_resources(&mut g, &gpu, N, N); // vis.depth stays 0: sky
+        stw_render_core::taau::import_motion(&mut g, &gpu, N, N);
         g.import_texture(
             COLOR,
             gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -340,6 +341,7 @@ fn taau_history_follows_the_exposure() {
                 delta: [0.0; 4],
                 params: [0.1, reset, N as f32, N as f32],
                 tune: [clip, 8.0, 0.0, ratio],
+                rest: [0.0; 4],
             };
             gpu.queue.write_buffer(&params, 0, bytemuck::bytes_of(&tp));
             let px: Vec<[u16; 4]> = (0..N * N).map(|i| if i.wrapping_mul(2_654_435_761) >> 31 == 0 { [lo; 4] } else { [hi; 4] }).collect();
