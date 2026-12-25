@@ -126,7 +126,7 @@ mod tests {
         for _ in 0..N {
             for x in 0..N {
                 let e = (x as f32 - 0.5) * 4.0;
-                a.push([e - 8.0, 0.0, 0.0, if e > 128.0 { -2.0 } else { 100.0 }].map(f16::from_f32));
+                a.push([e - 8.0, 0.0, 1.8, if e > 128.0 { -2.0 } else { 100.0 }].map(f16::from_f32));
                 b.push([0.2, 0.5, if e > 128.0 { 1.0 } else { 0.0 }, 0.0].map(f16::from_f32));
             }
         }

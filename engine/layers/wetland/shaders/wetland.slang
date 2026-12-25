@@ -67,7 +67,7 @@ float3 from_plane(float3 q)
 
 struct Wet
 {
-    float sd, river, bend, still;
+    float sd, river, run, still;
     float still_h, ground, marsh, meadow;
 };
 
@@ -87,7 +87,7 @@ bool field_at(float2 q, out Wet w)
     float4 a = field_a.SampleLevel(field_lin, uv, 0.0);
     float4 b = field_b.SampleLevel(field_lin, uv, 0.0);
     float base = bases[s] - wf.cam_q.z;
-    w.sd = a.x; w.river = a.y + base; w.bend = a.z; w.still = a.w;
+    w.sd = a.x; w.river = a.y + base; w.run = a.z; w.still = a.w;
     w.still_h = b.x + base; w.ground = b.y + base; w.marsh = b.z; w.meadow = b.w;
     return true;
 }
@@ -131,49 +131,127 @@ float3 wave_f(float2 q, int k, uint s, float foot)
 
 // ------------------------------------------------------------------ carved ground
 
-float cut_side(Wet w) { return smoothstep(-0.14, 0.03, w.bend); }
-float bank_run(Wet w) { return lerp(9.0 + 95.0 * clamp(-w.bend, 0.0, 0.3), 1.3, cut_side(w)); }
+float bank_width(Wet w) { return max(w.run, 1.2 * (w.ground - w.river - 2.2)); }
+float cut_side(Wet w) { return 1.0 - smoothstep(5.0, 14.0, w.run); }
+
+// Twin of Wet::bank in src/field.rs.
+float bank(float run, float width, float rise, float cut, float x)
+{
+    float soft = x * (0.55 + 0.45 * x);
+    float toe = max(0.46 * smoothstep(0.8, 2.4, run), 1.0 - 2.2 / max(rise, 2.2));
+    float back = max(1.0 - 0.75 / width, 0.1);
+    return lerp(soft, toe * pow(min(x / back, 1.0), 0.7) + (1.0 - toe) * smoothstep(back, 1.0, x), cut);
+}
+
+// Clods and turf blocks at the foot of a cut bank: height above the ground they lie on (m).
+float fallen(float2 q, float sd, float cut, float run, float foot, out float3 id)
+{
+    id = 0.0;
+    float share = cut * smoothstep(-2.6, -0.6, sd) * (1.0 - smoothstep(run - 1.0, run - 0.2, sd)) * lerp(0.30, 0.85, smoothstep(0.9, 2.4, run));
+    if (share <= 0.0 || foot > 0.25)
+        return 0.0;
+    float top = 0.0;
+    [ForceUnroll]
+    for (int s = 0; s < 2; s++)
+    {
+        // Two sizes: turf blocks up to a metre, and clods.
+        float cell = s == 0 ? 1.28 : 0.5;
+        int per = s == 0 ? 200 : 512; // cells per 256 m tile
+        float2 g = q / cell;
+        int2 base = int2(floor(g - 0.5));
+        [ForceUnroll]
+        for (int k = 0; k < 4; k++)
+        {
+            int2 c = base + int2(k & 1, k >> 1);
+            uint h = hash2(c + wf.tile.xy * per, s == 0 ? 101u : 102u);
+            bool here = float(h & 255u) / 255.0 <= share;
+            float2 mid = float2(c) + 0.5 + 0.35 * (float2(h >> 8 & 255u, h >> 16 & 255u) / 127.5 - 1.0);
+            uint h2 = hash2(c + wf.tile.xy * per, s == 0 ? 103u : 104u);
+            float a = float(h2 & 255u) * (6.2831853 / 255.0);
+            float2 d = (g - mid) * cell;
+            d = float2(cos(a) * d.x + sin(a) * d.y, cos(a) * d.y - sin(a) * d.x);
+            float2 half_ = cell * lerp(float2(0.16, 0.14), float2(0.44, 0.32), float(h2 >> 8 & 255u) / 255.0);
+            float edge = max(abs(d.x) / half_.x, abs(d.y) / half_.y);
+            float round = length(d / half_);
+            float body = 1.0 - smoothstep(0.72, 1.05, lerp(edge, round, 0.45));
+            float tall = half_.y * lerp(0.7, 1.5, float(h2 >> 16 & 255u) / 255.0) * (1.0 + 0.35 * d.x / half_.x);
+            if (here && body * tall > top)
+            {
+                top = body * tall;
+                id = float3(float(h2 >> 24) / 255.0, s == 0 ? 1.0 : 0.0, body);
+            }
+        }
+    }
+    return top;
+}
+
+// How far a cut face stands forward or back: buttresses, slump scars, root wads (m).
+float face_lump(float2 q, float foot)
+{
+    return 0.80 * wave_f(q, 6, 20u, foot).x + 0.42 * wave_f(q, 7, 21u, foot).x + 0.20 * wave_f(q, 9, 22u, foot).x;
+}
 
 // Twin of Wet::bed in src/field.rs with lumps along the banks. `ground`: plain height here.
 float carve(Wet w, float2 q, float ground, float foot)
 {
     float cut = cut_side(w);
-    float run = bank_run(w);
+    float run = bank_width(w);
     float rise = ground - w.river;
     float river;
     // Slumps, root wads and small gullies.
-    float lump = (0.55 * wave_f(q, 7, 21u, foot).x + 0.24 * wave_f(q, 9, 22u, foot).x) * cut
+    float lump = face_lump(q, foot) * cut
         + 0.9 * wave_f(q, 5, 23u, foot).x * (1.0 - cut);
     float sd = w.sd + lump * smoothstep(-1.0, 0.5, w.sd);
     if (sd > 0.0)
     {
-        float x = min(sd / run, 1.0);
-        float soft = x * (0.55 + 0.45 * x);
-        float steep = 1.0 - (1.0 - x) * (1.0 - x);
-        river = w.river + rise * lerp(soft, steep, cut);
+        river = w.river + rise * bank(w.run, run, w.ground - w.river, cut, min(sd / run, 1.0));
     }
     else
         river = w.river - min(-sd * (0.16 + 0.34 * cut), 1.9);
     float still = w.still > 0.0 ? lerp(w.still_h, ground, smoothstep(0.0, 5.0, w.still))
                                 : w.still_h - min(-w.still * 0.09, 0.8);
+    float3 id;
+    if (cut > 0.0 && w.sd < run && w.sd > -2.6)
+        river += fallen(q, w.sd, cut, run, foot, id);
     float z = min(river, still);
     float near = 1.0 - smoothstep(ground - 0.2, ground, z);
     z += near * (0.035 * wave_f(q, 9, 31u, foot).x + 0.014 * wave_f(q, 11, 32u, foot).x);
     return min(ground, z);
 }
 
+// The root mat of the plain hangs over a cut bank as a ragged lip. Distance to it (m, negative
+// inside); `under`: the point is under the mat or in front of it, not on top.
+static const float TURF_M = 0.15;
+float turf(Wet w, float3 at, float ground, float foot, out bool under)
+{
+    under = false;
+    float cut = cut_side(w);
+    if (cut < 0.9 || w.sd > bank_width(w) + 1.3 || w.sd < bank_width(w) - 2.4 || foot > 0.12)
+        return 1e3;
+    float lump = face_lump(at.xy, foot);
+    float out_ = 0.42 + 0.30 * wave_f(at.xy, 8, 25u, foot).x + 0.07 * wave_f(at.xy, 11, 26u, foot).x + 0.03 * wave_f(at.xy, 13, 27u, foot).x;
+    float ahead = bank_width(w) - max(out_, 0.0) - (w.sd + lump * smoothstep(-1.0, 0.5, w.sd));
+    float mid = ground - 0.5 * TURF_M + 0.05 * wave_f(at.xy, 10, 28u, foot).x;
+    float side = abs(at.z - mid) - 0.5 * TURF_M;
+    under = ahead > side - 0.02 || at.z < mid - 0.3 * TURF_M;
+    return max(ahead, side);
+}
+
 // Height of a ray point above the cut ground (or the still water in it). `reach`: steepest
 // ground expected ahead.
-float clearance(float3 at, float off, float foot, out float reach)
+float clearance(float3 at, float off, float foot, out float reach, out float mat)
 {
     Wet s;
     reach = 0.5;
+    mat = 1e3;
     if (!field_at(at.xy, s))
         return 0.0;
     reach = s.sd < 4.0 && s.sd > -1.5 ? lerp(0.5, 2.8, cut_side(s)) : 0.5;
     float floor_z = carve(s, at.xy, s.ground + off, foot);
     if (s.still < 0.0 && s.sd > 0.5)
         floor_z = max(floor_z, s.still_h);
+    bool under;
+    mat = turf(s, at, s.ground + off, foot, under);
     return at.z - floor_z;
 }
 
@@ -304,14 +382,14 @@ GOut fs_cut(FsOut i)
             if (go)
             {
                 float3 at = q + dq * t;
-                float reach;
-                float c = clearance(at, off, foot, reach);
-                if (c < 0.004 + 0.0004 * dist)
+                float reach, mat;
+                float c = clearance(at, off, foot, reach, mat);
+                if (min(c, mat) < 0.004 + 0.0004 * dist)
                     go = false;
                 else
                 {
                     last = t;
-                    t += max(clamp(c / max(down + reach * slope, 0.15), 0.02, 9.0), min(bank_free(at) / max(slope, 0.05), 30.0));
+                    t += min(max(clamp(c / max(down + reach * slope, 0.15), 0.02, 9.0), min(bank_free(at) / max(slope, 0.05), 30.0)), max(mat, 0.02));
                 }
             }
         }
@@ -320,8 +398,9 @@ GOut fs_cut(FsOut i)
         [ForceUnroll]
         for (int b = 0; b < 6; b++)
         {
-            float mid = 0.5 * (last + hi), reach;
-            if (clearance(q + dq * mid, off, foot, reach) < 0.0)
+            float mid = 0.5 * (last + hi), reach, mat;
+            float c = clearance(q + dq * mid, off, foot, reach, mat);
+            if (min(c, mat) < 0.0)
                 hi = mid;
             else
                 last = mid;
@@ -350,6 +429,8 @@ GOut fs_cut(FsOut i)
     float zx = carve(sx, at.xy + float2(e, 0.0), sx.ground + off, foot);
     float zy = carve(sy, at.xy + float2(0.0, e), sy.ground + off, foot);
     float2 grad = float2(zx - z, zy - z) / e;
+    bool under;
+    bool sod = turf(s, at, g, foot, under) < 0.03 + 2.0 * foot && at.z > z + 0.02;
 
     // Material: wet mud at the waterline, silt above it, strata in the cut bank.
     float3 n1 = wave_f(at.xy, 7, 41u, foot), n2 = wave_f(at.xy, 10, 42u, foot), n3 = wave_f(at.xy, 12, 43u, foot);
@@ -373,8 +454,17 @@ GOut fs_cut(FsOut i)
         tone = lerp(tone, 1.0 + 0.26 * c1 + 0.24 * c2 + 0.20 * c3, steep);
         float3 face = lerp(float3(0.196, 0.150, 0.103), float3(0.140, 0.112, 0.081), 0.5 + 0.5 * bed);
         face = lerp(float3(0.070, 0.050, 0.032), face, smoothstep(0.08, 0.42, below + 0.10 * n2.x));
+        // Roots hang out of the face under the turf, longest where the mat is thick.
+        float hang = 0.35 + 0.45 * wave_f(at.xy, 7, 57u, foot).x + 0.25 * wave_f(at.xy, 10, 58u, foot).x;
+        float strand = smoothstep(0.30, 0.62, wave_f(at.xy, 12, 59u, foot).x + 0.7 * wave_f(at.xy, 14, 60u, foot).x) * saturate(1.0 - foot / 0.03);
+        float reach_down = 1.0 - smoothstep(hang * 0.6, max(hang, 0.05), below);
+        face = lerp(face, float3(0.150, 0.108, 0.068), 0.8 * strand * reach_down);
         alb = lerp(alb, face * tone * lerp(0.62, 1.0, dry), steep);
     }
+    // Fallen turf keeps its grass on top for a season; clods are bare earth.
+    float3 piece;
+    if (cut_side(s) > 0.0 && fallen(at.xy, s.sd, cut_side(s), bank_width(s), foot, piece) > 0.05 && piece.y > 0.5 && piece.x < 0.6)
+        alb = lerp(alb, lerp(float3(0.120, 0.112, 0.050), LITTER, saturate(0.5 + n3.x + piece.x)) * (1.0 + 0.5 * n4.x), 0.9 * (1.0 - smoothstep(0.5, 1.2, length(grad))) * piece.z);
     // Drift lines of straw and a thin salt bloom where the margin dries out.
     float drift = smoothstep(0.35, 0.75, n1.x + 0.5 * n3.x) * smoothstep(0.10, 0.25, above) * (1.0 - smoothstep(0.35, 0.75, above));
     alb = lerp(alb, LITTER * 1.35, 0.55 * drift);
@@ -387,14 +477,24 @@ GOut fs_cut(FsOut i)
     float3 n = normalize(wf.axis.xyz - (grad.x + rough.x) * wf.east.xyz - (grad.y + rough.y) * wf.north.xyz);
 
     // The terrain keeps its own colour outside the banks and margins.
-    float run = bank_run(s);
+    float run = bank_width(s);
     float ragged = 1.0 + 0.22 * n1.x + 0.12 * n2.x;
     // Grass comes down the bar in tongues.
     float tongue = 0.5 + 0.5 * wave_f(at.xy, 5, 48u, foot).x;
     float w_river = 1.0 - smoothstep(lerp(0.25 + 0.4 * tongue, 0.8, cut_side(s)), lerp(0.55 + 0.6 * tongue, 1.2, cut_side(s)), s.sd / run * ragged);
     float w_still = 1.0 - smoothstep(0.6, 3.6, s.still * ragged);
-    float weight = max(max(w_river, w_still), 0.85 * smoothstep(0.1, 0.6, cover));
-    if (water)
+    // A bare face never takes the colour of the turf above it.
+    float weight = max(max(w_river, w_still), max(0.85 * smoothstep(0.1, 0.6, cover), smoothstep(0.05, 0.4, steep)));
+    if (sod)
+    {
+        // Edge of the root mat: matted dead roots and stems, blades hanging over the rim.
+        float strands = wave_f(at.xy, 12, 61u, foot).x + 0.6 * wave_f(at.xy, 14, 62u, foot).x;
+        o.albedo = float4(lerp(float3(0.085, 0.064, 0.040), float3(0.155, 0.128, 0.064), smoothstep(-0.4, 0.8, strands)) * (1.0 + 0.3 * n4.x), under ? 1.0 : 0.0);
+        float2 face = float2(sx.sd - s.sd, sy.sd - s.sd);
+        face = -face / max(length(face), 1e-4) + 0.35 * float2(n3.x, n4.x);
+        o.normal = float4(normalize(0.4 * wf.axis.xyz + face.x * wf.east.xyz + face.y * wf.north.xyz), C_GROUND);
+    }
+    else if (water)
     {
         o.albedo = float4(0.0, 0.0, 0.0, smoothstep(-0.02, 0.05, s.still_h - z));
         o.normal = float4(wf.axis.xyz, C_WATER + 0.99 * saturate((s.still_h - z) / 0.8));
@@ -474,7 +574,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
         droop = 0.06 + 0.45 * r3 * r3 + 0.03 * order;
         wide = lerp(0.0055, 0.0095, h01(seed, 1005u));
         foot_xy = 0.014 * order * float2(cos(az), sin(az));
-        alb = float3(0.071, 0.113, 0.046) * (0.82 + 0.36 * r2);
+        alb = float3(0.086, 0.117, 0.061) * (0.82 + 0.36 * r2);
         // Older outer leaves yellow from the tip.
         float old = saturate(0.07 * order - 0.38 + 0.8 * (r1 - 0.4));
         alb = lerp(alb, float3(0.20, 0.165, 0.075), old * smoothstep(0.35, 1.0, t));
@@ -487,7 +587,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
             fold_t = 0.28 + 0.5 * r0;
             lean = 0.06 + 0.5 * r2 * r2;
         }
-        bool flower = h01(seed, 1006u) < (dead ? 0.45 : 0.30);
+        bool flower = h01(seed, 1006u) < (dead ? 0.12 : 0.08);
         if (leaf + 1u == BLADES)
         {
             // Stalk with its brown spike and the thin male tip above it.
@@ -502,8 +602,8 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
             if (!flower) return o;
             az = a0; len = H * (dead ? 1.12 : 0.98); lean = 0.03; droop = 0.02; fold = 0.0; fold_t = 1.0;
             foot_xy = 0.0; round = 1.0;
-            start = 0.80;
-            wide = dead ? 0.0135 : 0.0088;
+            start = 0.83;
+            wide = dead ? 0.0135 : 0.0128;
             alb = dead ? float3(0.36, 0.27, 0.165) : float3(0.095, 0.050, 0.025);
         }
     }
@@ -522,7 +622,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
         alb = lerp(alb, float3(0.140, 0.085, 0.045), smoothstep(0.93, 0.97, t));
         wide *= 1.0 + 1.2 * smoothstep(0.90, 0.96, t);
         if (dead) { alb = straw * 0.9; lean += 0.4 * r3 * r3; }
-        else if (r3 > 0.86) alb = straw;
+        else if (r3 > 0.54) alb = straw; // 57 to 61 % of the stems stand dead (FEIS)
     }
     else
     {
@@ -550,7 +650,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     float t0 = start;
     float3 tang = U;
     uint steps = seg + c.y;
-    float range = start > 0.0 ? 0.115 : 1.0;
+    float range = start > 0.0 ? 0.075 : 1.0;
     if (start > 0.0)
     {
         float ang = lean + droop * start * start * 0.4;
@@ -570,7 +670,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     float along = start + range * t;
     float3 side = normalize(cross(out_dir, U));
     // Strap leaves twist slowly on their way up.
-    float tw = kind == 0u ? (r2 - 0.5) * 2.6 * t : 0.0;
+    float tw = kind == 0u ? (SEG >= 7u ? 4.45 * (0.76 + 0.48 * r2) * len * t : (r2 - 0.5) * 2.6 * t) : 0.0;
     float3 face_dir = normalize(cross(side, tang));
     side = normalize(cos(tw) * side + sin(tw) * face_dir);
     float3 eye = normalize(-pos);
@@ -578,7 +678,10 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
         side = normalize(cross(tang, eye));
     float taper = round > 0.0 ? (kind == 1u ? 1.0 - 0.45 * min(t, 0.9) : 1.0) * saturate((1.0 - t) * 14.0) : saturate(kind == 2u ? 1.03 - t * t : 1.03 - t * t * t * t * t);
     if (start > 0.0)
-        taper = sqrt(saturate(1.0 - pow(abs(2.0 * t - 1.0), 6.0)));
+        taper = sqrt(saturate(1.0 - pow(abs(2.0 * t - 1.0), 16.0)));
+    // Coarser meshes draw fewer leaves: wider ones keep the stand as dense.
+    if (kind == 1u || (kind == 0u && round == 0.0))
+        wide *= kind == 1u ? 11.0 / float(BLADES) : 9.0 / float(BLADES > 5u ? BLADES - 2u : BLADES - 1u);
     float hw = wide * taper * show * min(1.0 / keep, 30.0);
     float px = dist * wf.east.w;
     // Keep the drawn blade between half a pixel and one and a half.

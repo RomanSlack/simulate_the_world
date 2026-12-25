@@ -17,8 +17,9 @@ pub struct Wet {
     /// Distance outside the river's waterline (negative in the channel), m.
     pub sd: f32,
     pub river_h: f32,
-    /// Curvature x half width toward this side: positive on the cut bank, negative on the bar.
-    pub bend: f32,
+    /// Width of the bank from the waterline to the plain (m): under 5 m a cut bank, narrow where
+    /// it stands and wide where it has slumped; above 9 m the gentle bar inside a bend.
+    pub run: f32,
     /// Distance outside still water (negative inside), m.
     pub still: f32,
     pub still_h: f32,
@@ -35,30 +36,44 @@ pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
 }
 
 impl Wet {
-    /// Width of the bank from the waterline to the plain (m): a step on the cut side, a wide
-    /// gentle bar inside a bend.
-    fn run(&self) -> f32 {
-        let bar = 9.0 + 95.0 * (-self.bend).clamp(0.0, 0.3);
-        bar + (1.3 - bar) * smooth(-0.14, 0.03, self.bend)
+    /// 1 on a cut bank, 0 on a bar.
+    pub fn cut(&self) -> f32 {
+        1.0 - smooth(5.0, 14.0, self.run)
+    }
+
+    /// Width of the bank here: a high one needs more room.
+    pub fn width(&self) -> f32 {
+        self.run.max(1.2 * (self.ground - self.river_h - 2.2))
+    }
+
+    /// Height of the bank at `x` of its width, as a share of the rise to the plain. A standing
+    /// bank is one steep scarp; a slumped one has a bench of fallen earth at its foot and the
+    /// scarp behind it. Twin of `bank` in shaders/wetland.slang.
+    fn bank(&self, x: f32) -> f32 {
+        let soft = x * (0.55 + 0.45 * x);
+        let run = self.width();
+        // Under a bluff only the top 2 m stand; below them the slope lies at its angle of rest.
+        let toe = (0.46 * smooth(0.8, 2.4, self.run)).max(1.0 - 2.2 / (self.ground - self.river_h).max(2.2));
+        let back = (1.0 - 0.75 / run).max(0.1);
+        let steep = toe * (x / back).min(1.0).powf(0.7) + (1.0 - toe) * smooth(back, 1.0, x);
+        soft + (steep - soft) * self.cut()
     }
 
     /// Share of the ground this layer covers with its own plants or keeps bare.
     pub fn cover(&self) -> f32 {
-        let bare = if self.sd > 0.0 { 1.0 - smooth(0.3, 0.8, self.sd / self.run()) } else { 0.0 };
+        let cut = self.cut();
+        // Turf grows to the lip of a cut bank and comes down a bar.
+        let bare = if self.sd > 0.0 { 1.0 - smooth(0.3 + 0.62 * cut, 0.8 + 0.3 * cut, self.sd / self.width()) } else { 0.0 };
         self.marsh.max(self.meadow).max(bare)
     }
 
     /// Ground after the river, its banks and the basins are cut into the plain, without the
     /// fine lumps the shader adds. Twin of `carve` in shaders/wetland.slang.
     pub fn bed(&self) -> f32 {
-        let cut = smooth(-0.14, 0.03, self.bend);
-        let run = self.run();
+        let cut = self.cut();
         let rise = self.ground - self.river_h;
         let river = if self.sd > 0.0 {
-            let x = (self.sd / run).min(1.0);
-            let soft = x * (0.55 + 0.45 * x);
-            let steep = 1.0 - (1.0 - x) * (1.0 - x);
-            self.river_h + rise * (soft + (steep - soft) * cut)
+            self.river_h + rise * self.bank((self.sd / self.width()).min(1.0))
         } else {
             self.river_h - (-self.sd * (0.16 + 0.34 * cut)).min(1.9)
         };
@@ -75,7 +90,7 @@ impl Wet {
         Wet {
             sd: l(a.sd, b.sd),
             river_h: l(a.river_h, b.river_h),
-            bend: l(a.bend, b.bend),
+            run: l(a.run, b.run),
             still: l(a.still, b.still),
             still_h: l(a.still_h, b.still_h),
             ground: l(a.ground, b.ground),
@@ -313,7 +328,7 @@ impl WetField {
                         peak = peak.max(w.marsh).max(w.meadow);
                         let f = f16::from_f32;
                         let rel = |h: f32| f((f64::from(h) - base) as f32);
-                        a.push([f(w.sd), rel(w.river_h), f(w.bend), f(w.still)]);
+                        a.push([f(w.sd), rel(w.river_h), f(w.run), f(w.still)]);
                         b.push([rel(w.still_h), rel(w.ground), f(w.marsh), f(w.meadow)]);
                     }
                 }
@@ -352,7 +367,7 @@ impl WetField {
             let k = s * N * N + j * N + i;
             let (a, b, h) = (self.a[k], self.b[k], self.base[s]);
             let v = |f: f16| f.to_f32();
-            Wet { sd: v(a[0]), river_h: v(a[1]) + h, bend: v(a[2]), still: v(a[3]), still_h: v(b[0]) + h, ground: v(b[1]) + h, marsh: v(b[2]), meadow: v(b[3]) }
+            Wet { sd: v(a[0]), river_h: v(a[1]) + h, run: v(a[2]), still: v(a[3]), still_h: v(b[0]) + h, ground: v(b[1]) + h, marsh: v(b[2]), meadow: v(b[3]) }
         };
         let (f, g) = ((x - i as f64) as f32, (y - j as f64) as f32);
         Some(Wet::lerp(&Wet::lerp(&get(i, j), &get(i + 1, j), f), &Wet::lerp(&get(i, j + 1), &get(i + 1, j + 1), f), g))
@@ -370,6 +385,11 @@ fn evaluate(e: f64, n: f64, segs: &[&Seg], discs: &[&Disc], near_h: f64, ground:
             bend = if left { -s.bend } else { s.bend };
         }
     }
+    // A cut bank fails in bites: long stretches stand, others have slid back over their own foot.
+    let bite = 0.62 * noise(e / 17.0, n / 17.0, 955) + 0.38 * noise(e / 8.5, n / 8.5, 957);
+    let stand = 0.7 + 3.6 * step(0.44, 0.66, bite);
+    let bar = 9.0 + 95.0 * (-bend).clamp(0.0, 0.3);
+    let run = bar + (stand - bar) * step(-0.14, 0.03, bend);
     let fbm = |l: f64, s: u32| 0.62 * noise(e / l, n / l, s) + 0.38 * noise(e / l * 2.3 + 7.1, n / l * 2.3 - 3.7, s + 1);
     // Cut-off loops.
     let (mut still, mut still_h, mut fill) = (300.0f64, ground - 0.35, 0.0f64);
@@ -410,7 +430,7 @@ fn evaluate(e: f64, n: f64, segs: &[&Seg], discs: &[&Disc], near_h: f64, ground:
     Wet {
         sd: sd as f32,
         river_h: river_h as f32,
-        bend: bend.clamp(-1.0, 1.0) as f32,
+        run: run as f32,
         still: still.clamp(-300.0, 300.0) as f32,
         still_h: still_h as f32,
         ground: ground as f32,
