@@ -113,3 +113,39 @@ fn ice_sheet_preserves_path_through_layer_depth_and_lift() {
         }
     }
 }
+
+/// Ice layers in the analysis are often 4 to 8 km deep. Close up they hold sheets at most 2 km
+/// deep; the unresolved form must not fill the whole layer (walls of cloud on the horizon) and
+/// must keep the layer's mean optical depth.
+#[test]
+fn deep_ice_layers_keep_sheet_depth_far_away() {
+    let noise = common::noise();
+    let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
+    let mut col = CloudColumn::default();
+    col.layers[2] = LayerColumn {
+        cover: 0.35, cover_lod0: 0.35, base_m: 9000.0, top_m: 15000.0,
+        water_path_g_m2: 25.0, ice_fraction: 1.0,
+        ..Default::default()
+    };
+    let mut path = Vec::new();
+    for (footprint, deepest) in [(60.0, 2000.0), (400.0, 2000.0), (800.0, 2000.0), (1500.0, 3000.0), (4000.0, 6000.0)] {
+        let (mut top, mut tau) = (0f64, 0.0);
+        for y in 0..64 {
+            for x in 0..64 {
+                let (lat, lon) = (0.35 + y as f64 * 0.0002, 1.0 + x as f64 * 0.0002);
+                for z in 0..60 {
+                    let h = 9000.0 + (z as f64 + 0.5) * 100.0;
+                    let s = density_at(geodetic_to_ecef(lat, lon, h), lat, lon, h, &col, 0.0, footprint, &p, noise);
+                    if s.sigma_t_per_m > 0.0 { top = top.max(h - 9000.0); }
+                    tau += f64::from(s.sigma_t_per_m) * 100.0 / 4096.0;
+                }
+            }
+        }
+        println!("footprint {footprint} m: cloud up to {top} m above the base, mean optical depth {tau:.4}");
+        assert!(top > 0.0 && top <= deepest, "footprint {footprint} m: cloud {top} m above the base");
+        path.push(tau);
+    }
+    for t in &path {
+        assert!((t / path[0] - 1.0).abs() < 0.12, "optical depth by footprint {path:?}");
+    }
+}

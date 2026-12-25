@@ -809,12 +809,14 @@ pub struct Engine {
     /// `app.taa` parameters (None: no TAA), last frame's unjittered view-projection and
     /// camera position, and a pending history reset.
     taa: Option<wgpu::Buffer>,
-    taa_prev: Option<(glam::DMat4, DVec3)>,
+    pub taa_prev: Option<(glam::DMat4, DVec3, f64)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
     /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
     taa_tune: [f32; 4],
+    /// Clip near rest (`taau::REST`); `STW_TAA_REST=gamma,px` overrides.
+    taa_rest: [f32; 2],
     /// Reference renders (`STW_REF_SPP`): jitter over this many Halton samples without the
     /// TAA pass (0: off).
     pub ref_spp: u64,
@@ -936,7 +938,8 @@ impl Engine {
             }
             _ => None,
         };
-        let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
+        crate::blocks::set_creek(d.rivers);
+        let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
         let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
@@ -1294,8 +1297,9 @@ impl Engine {
         };
         let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_deref(), lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
-        if let (Some(r), Some(b)) = (&rivers, &blocks) {
-            r.set_obstacles(gpu, b.obstacles());
+        if let (Some(r), Some(b)) = (&rivers, &mut blocks) {
+            b.follow(terrain.clone(), r.rivers.clone());
+            r.set_obstacles(gpu, b.obstacles(), &r.rivers.wakes(b.obstacles()));
         }
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
@@ -1506,6 +1510,10 @@ impl Engine {
                 let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
                 [v[0], v[1], v[2], v[3]]
             }),
+            taa_rest: std::env::var("STW_TAA_REST").map_or(stw_render_core::taau::REST, |s| {
+                let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA_REST gamma,px")).collect();
+                [v[0], v[1]]
+            }),
         })
     }
 
@@ -1607,6 +1615,20 @@ impl Engine {
         self.taa_reset = true;
     }
 
+    /// Takes over what runs on from `old`, the engine this one replaces (season reload): the
+    /// clouds stay where they drifted and the exposure stays adapted.
+    pub fn carry_on(&mut self, old: &mut Engine) {
+        std::mem::swap(&mut self.exposure, &mut old.exposure);
+        self.weather = old.weather;
+        self.cloud_time_s = old.cloud_time_s;
+        self.grass_time_s = old.grass_time_s;
+        self.wind_epoch = old.wind_epoch;
+        self.wind_before = old.wind_before;
+        self.debug_levels = old.debug_levels;
+        self.ref_spp = old.ref_spp;
+        self.overlay_on.set(old.overlay_on.get());
+    }
+
     /// Everything that carries over from earlier frames back to its state at startup, so each
     /// still of a list (`--shots A,B`) is the image it would be on its own.
     pub fn restart_scene(&mut self) {
@@ -1615,6 +1637,7 @@ impl Engine {
         self.sun_cache = None;
         self.albedo_cache = None;
         self.wind_epoch = None;
+        self.wind_before = None;
         self.grass_time_s = 0.0;
         (self.cloud_time_s, self.weather) = self.scene_start;
     }
@@ -1871,8 +1894,11 @@ impl Engine {
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
-        if let Some(blocks) = &self.blocks {
-            blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+        if let Some(blocks) = &mut self.blocks {
+            let wakes = blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+            if let (Some(w), Some(r)) = (wakes, &self.rivers) {
+                r.set_obstacles(gpu, blocks.obstacles(), &w);
+            }
         }
         if let Some(t) = &self.talus {
             t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
@@ -2341,10 +2367,10 @@ impl Engine {
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
         if let Some(buf) = &self.taa {
-            let (vp_prev, delta, reset) = match self.taa_prev {
+            let (vp_prev, delta, reset, pre_prev) = match self.taa_prev {
                 // teleports (more than 1 km in a frame) drop the history
-                Some((v, p)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0),
-                _ => (vp_unjit, DVec3::ZERO, 1.0),
+                Some((v, p, e)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0, e),
+                _ => (vp_unjit, DVec3::ZERO, 1.0, pre),
             };
             let m = |x: glam::DMat4| x.as_mat4().to_cols_array_2d();
             let tp = stw_render_core::taau::TaauParams {
@@ -2355,10 +2381,16 @@ impl Engine {
                 vp_prev: m(vp_prev),
                 delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
                 params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
-                tune: [self.taa_tune[2], self.taa_tune[3], if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 0.0],
+                tune: [
+                    self.taa_tune[2],
+                    self.taa_tune[3],
+                    if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0 } else { 1.0 },
+                    (pre / pre_prev) as f32,
+                ],
+                rest: [self.taa_rest[0], self.taa_rest[1], 0.0, 0.0],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
-            self.taa_prev = Some((vp_unjit, cam.pos));
+            self.taa_prev = Some((vp_unjit, cam.pos, pre));
         }
         // Clouds also consume this flag, even when temporal AA is off.
         self.taa_reset = false;
