@@ -113,3 +113,24 @@ fn aspen_stems_do_not_depend_on_the_anchor() {
     let (gone, new): (Vec<_>, Vec<_>) = (x.difference(&y).collect(), y.difference(&x).collect());
     assert!(gone.is_empty() && new.is_empty(), "{} leave, {} come: {:?} {:?}", gone.len(), new.len(), &gone[..gone.len().min(4)], &new[..new.len().min(4)]);
 }
+
+/// Canyon streams of the valley field carry the canyon mix, with the groves on or off: no
+/// Fremont cottonwoods, which are valley trees.
+#[test]
+fn canyon_streams_carry_the_canyon_mix() {
+    use stw_trees_broadleaf::species::{FREMONT_COTTONWOOD, WATER_BIRCH, community_species};
+    let mix = community_species("Rocky Mountain Montane Riparian Systems").unwrap();
+    assert!(mix.iter().any(|m| m.0 == WATER_BIRCH) && !mix.iter().any(|m| m.0 == FREMONT_COTTONWOOD));
+    let dir = stw_ecology::CommunityField::default_dir().join("valley");
+    let Ok(field) = stw_ecology::CommunityField::load(&dir) else {
+        eprintln!("skipped: no field at {}", dir.display());
+        return;
+    };
+    // A foothill stream, and Emigration Canyon, where the mountain field has no page
+    for (lat, lon) in [(40.6766, -111.7748), (40.7600, -111.7850)] {
+        let trees = place(&field, lat, lon, 300.0, &|_: f64, _: f64| 1500.0);
+        let birches = trees.iter().filter(|t| t.species == WATER_BIRCH).count();
+        eprintln!("{lat}, {lon}: {} trees, {birches} birches", trees.len());
+        assert!(birches > 0, "{lat}, {lon}");
+    }
+}

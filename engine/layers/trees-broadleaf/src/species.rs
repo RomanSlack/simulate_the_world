@@ -521,8 +521,8 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
     if groves && name.contains("Bigtooth Maple") {
         return Some(MAPLE);
     }
-    // Canyon streams: water birch joins the narrowleaf cottonwood (Padgett et al. 1989).
-    // Fremont cottonwood stays in the valley: at 25 m it stood on the slopes as a pale giant.
+    // Canyon streams: water birch joins the narrowleaf cottonwood (Padgett et al. 1989), groves on or
+    // off. The valley mix put Fremont cottonwoods 14 to 25 m high into dry gullies.
     const CANYON: &[(u8, u32)] = &[(NARROWLEAF_COTTONWOOD, 380), (WATER_BIRCH, 340), (BOX_ELDER, 130), (CHOKECHERRY, 150)];
     if name.contains("Rocky Mountain Montane Riparian") {
         return Some(CANYON);
