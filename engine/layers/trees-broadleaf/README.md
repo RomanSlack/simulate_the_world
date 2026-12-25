@@ -46,6 +46,7 @@ LOD switches keep the crown's leaf area (cards x area constant), so a crown's me
 
 - `trees_broadleaf.draw` writes `vis.depth` (loaded, depth test Greater, reversed Z) where trees are, so every later pass sees them.
 - `trees_broadleaf.surface` (Rgba16Float, render size): rgb = shade in the material resolve's units (albedo x (S direct + K sky)), a = 1 + the share of the shade that is direct sun (0 where no tree). The resolve multiplies the direct share by `light.sun_vis`. This stands in for `vis.buffer` plus a material id until the material system (ADR 0018) resolves vegetation.
+- `trees_broadleaf.sun_rays` (R16Float, render size, only with `STW_SUN_RAYS=1` and hardware ray queries, [ADR 0163](../../docs/decisions/0163-ray-traced-near-tree-sun.md)): the share of the sun's disc seen past the broadleaves within 100 m, which then leave the sun map. The resolve multiplies it into the direct light.
 - Placement CPU reference `place::place` (ecology owns the contract; this is its tree class restricted to broadleaf communities, PLACEHOLDER constants listed in `place.rs`).
 
 ## Budgets

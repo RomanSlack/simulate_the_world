@@ -54,3 +54,39 @@ ray queries, nothing is created and the sun map works as before.
 | All trees | S11's costs return with the instance count |
 | Compute BVH over leaf clusters | only needed where the hardware or wgpu cannot; not tried |
 | Raw Vulkan through wgpu-hal | gives refit, at the price of a second path with its own synchronisation |
+| ADR 0135's fine map | not an alternative yet: it is the comparison still to make |
+
+## Measured (RTX 4090, shared, 1920 x 1080, first version before the merge of e08097b99)
+
+| Under a cottonwood, noon | Sun map | Rays |
+|---|---|---|
+| `trees_broadleaf.sun` p50 | 0.307 ms | 0.271 ms |
+| `trees_broadleaf.sun_rays` p50 | none | 1.276 ms |
+| 26 structures for 36 trees (3.9 million triangles) | none | 280 MB built, 168 MB after compaction |
+| First build | none | 260 to 620 ms on the CPU with the pod under load, 160 to 530 ms from submit to done |
+
+So rays add about 1.24 ms here. That is not free: the vegetation slice of the Dive budget is
+3.0 ms, and the reference card (RTX 4070 SUPER) has not been measured.
+
+Blind reviews against the 25 cm map, same pose, same binary: rays won 3 of 3 (under the crown,
+its crop, and the crown's edge from outside). They were not compared with ADR 0135's fine map.
+At the owner view and the valley-trees view no broadleaf stands within 100 m, so rays do
+nothing there.
+
+## Consequences
+
+- Shadows follow single leaves, with the sun's own softness, and cost grows with pixels, not trees.
+- The first tree of each shape costs a hitch when it comes near. Building ahead on a thread, or
+  at load, must come before this is a default.
+- Wind moves the drawn crown but not its shadow. Next: tilt each instance with its stem's sway,
+  which only rebuilds the top level.
+- A tree changes method where it crosses 100 m. The jump is not faded.
+- `shrubs.surface`, the conifer stand, water and snow glints read `light.sun_vis` alone and do
+  not see these shadows, as they do not see the sun map's (agree-shadows, 2026-12-25).
+- Conifers and shrubs come next only if their needles fit in memory.
+
+## How we would know we were wrong
+
+Reject if the fine map of ADR 0135 looks the same in a blind review at a third of the cost, if
+the pass costs more than 1.0 ms p99 on the reference machine after tuning the ray count, or if
+the soft edges crawl when the camera moves.
