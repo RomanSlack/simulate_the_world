@@ -144,10 +144,10 @@ float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, f
     float2 sc = float2(s.transit_s - t, s.across_m) + drift;
     float3 c = k.x > 0.0 ? k.x * gnoise(sc / float2(0.5, 0.45), 61u, 4095) : 0.0;
     froth = 0.13 * c.yz;
-    const float4 a = float4(0.62, 0.50, 0.46, 0.38); // squares sum to 1
+    const float4 a = float4(0.55, 0.42, 0.52, 0.50); // squares sum to 1; bubbles carry the edges
     float n = dot(a, float4(c.x, eddy18, grain)) / GNOISE_SD;
     float lost = dot(a * a, 1.0 - k * k);
-    float cover = probit_cover(n, p, 0.3, lost);
+    float cover = probit_cover(n, p, 0.12, lost);
     return float2(cover, lerp(cover, foam_weight(p), lost));
 }
 
@@ -173,12 +173,11 @@ float mean_fresnel(float cos_v, float sigma2)
 // Turbulence slopes (plane axes) advected with velocity vel through a two-phase flow map:
 // two copies of the noise displaced by vel x t_k, offset by half a period and cross-faded,
 // so the pattern moves with the water and never stretches. lam: wavelength (m).
-// Velocity now varies within a few metres (bedform.slang), which shears a pattern by its
-// gradient times the period, so small eddies live as short as they do in water: 1 s at 0.6 m,
-// 0.5 s at 0.18 m, 0.25 s below 0.1 m (powers of 2: the 2048 s clock stays seamless).
+// A velocity gradient shears a pattern by gradient times period, so callers pass the reach's
+// velocity, and small eddies live half as long (powers of 2: the 2048 s clock stays seamless).
 float3 flow_wave(float2 p, float2 vel, float lam, float t, uint seed)
 {
-    const float PERIOD = 2.0; // s
+    float PERIOD = lam > 0.1 ? 2.0 : 1.0; // s
     float3 s = 0.0;
     [ForceUnroll]
     for (uint k = 0; k < 2; k++)
@@ -297,7 +296,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float foot = dist * pf.misc.x;
     // At grazing views a pixel covers 1 / sin(elevation) more ground along the view than
     // across it; an isotropic footprint point-samples thin creeks along the view and they
-    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic.
+    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic, 2 also exact banks.
     RiverFootprint fp = river_pixel_footprint(rel, pf.misc.x, pf.up_c.xyz);
     if (pf.misc.w < 0.5)
         fp = river_footprint_iso(foot);
@@ -319,7 +318,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
             discard;
         return float4(0.0, 0.0, 0.0, wet);
     }
-    float tol = 0.3 + 1.0 * foot;
+    // The regenerated valley river has banks cut to its own level (layers/wetland): its water
+    // ends at them instead of climbing 0.6 m up the bank.
+    float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;
+    float tol = lerp(0.3, 0.03, exact) + lerp(1.0, 0.5, exact) * foot;
     // On steep reaches the horizontal survey uncertainty becomes
     // a vertical error proportional to grade. Follow the rock within
     // the channel core, while retaining the hard test for boulders.
@@ -433,7 +435,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
 
     // Slope budget: total from river_at (placeholder until fitted), resolved parts subtracted.
-    float sv_total = (s.s_up + s.s_cross) * lerp(1.0, lerp(0.35, 1.6, rough), seen);
+    float sv_total = (s.s_up + s.s_cross) * lerp(1.0, lerp(0.75, 1.6, rough), seen);
     float2 slope = 0.0; // resolved slopes in plane axes
     float resolved = 0.0;
     // 1. Standing waves, locked to the bed: l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al.
