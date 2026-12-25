@@ -21,6 +21,7 @@
 //! Output rgb is radiance in terrain shade units with `light.sun_vis` applied, a the weight
 //! the resolve mixes it with over the rest (before the conifer stand).
 
+pub mod near;
 pub mod pass;
 
 pub use pass::{PASS_NAME, SHRUBS_SURFACE, ShrubFrameInput, Shrubs};
@@ -62,6 +63,20 @@ pub const TOPO_ASPECT: f32 = 2.0;
 pub const CONCAVITY_SPACING_M: f32 = 12.0;
 /// Crowns are drawn one by one from this radius in pixels (statistics below, blended).
 pub const CROWN_RESOLVE_PX: [f32; 2] = [0.8, 1.6];
+/// Sagebrush and rabbitbrush steppe: canopy cover of a sagebrush community where the lidar box
+/// has less (the 2013 survey saw a city there), its clump share and the mean crown height (m).
+/// Wyoming and basin big sagebrush stands hold 10 to 25% shrub cover (LANDFIRE BpS 11250).
+pub const SAGE_COVER: f32 = 0.16;
+pub const SAGE_OCC: f32 = 0.62;
+pub const SAGE_H_M: f32 = 0.85;
+/// Distance over which crowns pass from leaves (`shrubs.near`) to `shrubs.surface` (m).
+pub const NEAR_FADE_M: [f32; 2] = [160.0, 110.0];
+pub const SAGE_FADE_M: [f32; 2] = [90.0, 60.0];
+/// Foothill zone (ADR 0095): full below the first height (ellipsoidal m), none above the second.
+/// There the 3 to 6 m class is shrub canopy in every community and the canopy closes further
+/// than the lidar measured, 1 - (1 - s)^(1 + ZONE_CLOSE).
+pub const ZONE_M: [f32; 2] = [2150.0, 2450.0];
+pub const ZONE_CLOSE: f32 = 0.8;
 /// Ground reflectance bounds of the solved gap, relative to terrain's albedo.
 pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
 /// Canopy reflectance bounds relative to the measured canopy when the gap clamps.
@@ -102,7 +117,7 @@ pub fn form_of(name: &str) -> ShrubForm {
         ShrubForm::Thicket
     } else if has("Mahogany") {
         ShrubForm::Mahogany
-    } else if has("Sagebrush") || has("Shrubland") || has("Shrub Steppe") {
+    } else if has("Sagebrush") || has("Shrubland") || has("Shrub Steppe") || has("Greasewood") || has("Salt Desert") || has("Semi-Desert") {
         ShrubForm::Sage
     } else {
         ShrubForm::None
@@ -184,6 +199,103 @@ pub fn lattice_m(target: f32, pe: f32) -> f32 {
     if a < 1e-4 { target } else { (-1.0 + (1.0 + 4.0 * a * target).sqrt()) / (2.0 * a) }
 }
 
+/// What the cell and community give a point: the shader's cover block, CPU twin for `near`.
+pub struct Site {
+    pub sage: bool,
+    pub occ_mean: f32,
+    pub c_in: f32,
+    /// Existence factor of a crown inside a patch.
+    pub keep: f32,
+    /// Cumulative height class shares and the mean crown height (m).
+    pub cum: [f32; 3],
+    pub hbar: f32,
+    /// Mean crown radius (m).
+    pub rc: f32,
+}
+
+impl Site {
+    /// Forms rows 0 of the two communities, the first one's weight, the lidar cell, the height.
+    pub fn of(f: [[f32; 4]; 2], w0: f32, cv: Option<[f32; 4]>, h_m: f32) -> Option<Site> {
+        let w = [w0, 1.0 - w0];
+        let sum = |g: &dyn Fn(&[f32; 4]) -> f32| w[0] * g(&f[0]) + w[1] * g(&f[1]);
+        let any = sum(&|r| (r[2] > 0.5) as u32 as f32);
+        let thicket = sum(&|r| r[0]);
+        let sage = sum(&|r| (r[2] > 2.5) as u32 as f32);
+        let t = ((h_m - ZONE_M[0]) / (ZONE_M[1] - ZONE_M[0])).clamp(0.0, 1.0);
+        let vw = cv.is_some() as u32 as f32;
+        let [r, g, b, h23] = cv.unwrap_or_default();
+        let zone = (1.0 - t * t * (3.0 - 2.0 * t)) * vw;
+        let thk = thicket / any.max(1e-3);
+        let tall = thk.max(zone);
+        let sl = 1.0 - (1.0 - (r + g * tall + b * thk).min(0.98)).powf(1.0 + ZONE_CLOSE * zone);
+        let s = if cv.is_some() { sl } else { sum(&|r| r[1] * r[0]) };
+        if s < SAGE_COVER * sage {
+            // open sagebrush steppe: measured cover below the community's
+            return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5 });
+        }
+        if s <= 0.005 {
+            return None;
+        }
+        let dense = thk.max(zone);
+        let occ_mean = (s.sqrt() + (s / THICKET_COVER_IN - s.sqrt()) * dense).clamp(s, 1.0);
+        let c_in = (s / occ_mean).min(0.995);
+        let q = if cv.is_some() { [(r - h23).max(0.0), h23, g * tall, b * thk] } else { [1.0 - thicket, 0.0, thicket, 0.0] };
+        let tq = q.iter().sum::<f32>().max(1e-4);
+        let q = q.map(|x| x / tq);
+        Some(Site { sage: false, occ_mean, c_in, keep: 1.0, cum: [q[0], q[0] + q[1], q[0] + q[1] + q[2]], hbar: (0..4).map(|k| q[k] * H_CLASS[k]).sum(), rc: crown_radius_cells(c_in) * CROWN_CELL_M })
+    }
+}
+
+/// One lattice crown: height, radius and colour factor; twin of the shader's `crowns_along`.
+pub struct Crown {
+    pub h: f32,
+    pub r: f32,
+    pub tint: [f32; 3],
+    pub sage: bool,
+}
+
+impl Crown {
+    /// Cell, its two hashes, the lattice seed, the site, the patch probability and margin z - zt.
+    pub fn of(c: [i32; 3], hs: [u32; 3], h2: [u32; 3], seed: [u32; 3], site: &Site, pp: f32, margin: f32) -> Crown {
+        let u24 = |x: u32| (x >> 8) as f32 / 16_777_216.0;
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let step = |a: f32, b: f32, x: f32| {
+            let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let k: [u32; 3] = std::array::from_fn(|i| ((c[i] + (h2[i] & 7) as i32) >> 3) as u32 ^ [seed[1], seed[2], seed[0]][i]);
+        let cl = stw_procgen_core::noise::pcg3d(k);
+        let vary = 0.75 + 0.5 * (hs[1] & 1023) as f32 / 1023.0;
+        let tone = u24(cl[1]);
+        let lum = (0.80 + 0.40 * u24(cl[2])) * (0.86 + 0.28 * ((hs[1] >> 10) & 1023) as f32 / 1023.0);
+        if site.sage {
+            let h = SAGE_H_M * (0.55 + 0.9 * u24(hs[2]));
+            return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true };
+        }
+        let uh = if ((h2[1] >> 3) & 255) < 170 { u24(cl[0]) } else { u24(hs[2]) };
+        let i = (0..3).find(|&i| uh < site.cum[i]).unwrap_or(3);
+        let h = H_CLASS[i] * vary * mix(0.45, 1.0, step(0.3, 0.9, pp)) * mix(0.70, 1.20, step(0.0, 1.6, margin));
+        let r = (site.rc * (h / site.hbar.max(0.5)).sqrt()).min(1.4 * CROWN_CELL_M);
+        Crown { h, r, tint: [lum * (0.90 + 0.20 * tone), lum * (0.98 + 0.04 * tone), lum * (1.04 - 0.10 * tone)], sage: false }
+    }
+}
+
+/// Share of the ground whose canopy is this layer's in the foothill zone; twin of the shader's.
+pub fn shrub_owns(ecef: glam::DVec3, tall_share: f32) -> f32 {
+    use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
+    let (oct, _) = pass::seeds();
+    let sd = oct[1].2;
+    let p = LatticePoint3::from_metres(ecef.to_array());
+    let z: f32 = (0..3u32)
+        .map(|o| gnoise3(&p, 13 + o, &OctaveSeed3 { s: sd.s.map(|x| x.wrapping_add((o + 1).wrapping_mul(0x9e37_79b9))), off: sd.off }).v)
+        .sum::<f32>()
+        / GNOISE3_RMS
+        / 3f32.sqrt();
+    let p = 1.0 - (1.3 * tall_share).clamp(0.02, 0.98);
+    let zt = (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851;
+    1.0 - 0.5 * ((0.851 * (z - zt) / 0.1).tanh() + 1.0)
+}
+
 /// Crown radius (in cells) that covers `c_in` of the plane with one crown per cell.
 pub fn crown_radius_cells(c_in: f32) -> f32 {
     let m = lattice_m(-(1.0 - c_in.min(0.995)).ln(), 1.0);
@@ -247,6 +359,18 @@ impl ShrubCover {
         Ok(Self { face, ci0, cj0, ni, nj, texels })
     }
 
+    /// Whether a point of the foothill zone is this layer's woody canopy rather than a conifer
+    /// grove (ADR 0095; the app drops near conifers there). CPU twin of `zone * shrub_owns` in
+    /// the shader at full resolution, with the cover of the point's own cell.
+    pub fn owns(&self, ecef: glam::DVec3) -> bool {
+        let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(ecef);
+        let (key, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 18);
+        let Some([r, g, b, _]) = self.cell(key.face as u32, key.i, key.j) else { return false };
+        let t = ((h as f32 - ZONE_M[0]) / (ZONE_M[1] - ZONE_M[0])).clamp(0.0, 1.0);
+        let zone = 1.0 - t * t * (3.0 - 2.0 * t);
+        zone * shrub_owns(ecef, b / (r + g + b).max(0.02)) > 0.5
+    }
+
     /// Texel of level-18 cell (ci, cj) on `face` as shares (0.5-3 m, 3-6 m, over 6 m, 2-3 m);
     /// None outside the grid or without data.
     pub fn cell(&self, face: u32, ci: u32, cj: u32) -> Option<[f32; 4]> {
@@ -302,9 +426,74 @@ mod tests {
         assert!((canopy_share(0.2, 0.26, 0.1, 0.0) - 0.2).abs() < 1e-6);
     }
 
+    /// One sage crown in four is a rabbitbrush (`hs.y >> 30`). Its brightness must not follow
+    /// from that choice: with shared bits every rabbitbrush was in the darkest quarter.
+    #[test]
+    fn rabbitbrush_is_not_darker_than_sagebrush() {
+        let site = Site { sage: true, occ_mean: 1.0, c_in: 0.2, keep: 1.0, rc: 1.0, hbar: 1.0, cum: [1.0; 3] };
+        let (mut sum, mut n) = ([0f64; 2], [0u32; 2]);
+        for i in 0..40_000 {
+            let hs = stw_procgen_core::noise::pcg3d([i, 7, 11]);
+            let h2 = stw_procgen_core::noise::pcg3d(hs);
+            let rabbit = (hs[1] >> 30 == 0) as usize;
+            sum[rabbit] += Crown::of([i as i32, 0, 0], hs, h2, [1, 2, 3], &site, 1.0, 1.0).tint[0] as f64;
+            n[rabbit] += 1;
+        }
+        let ratio = (sum[1] / n[1] as f64) / (sum[0] / n[0] as f64);
+        assert!((ratio - 1.0).abs() < 0.01, "rabbitbrush {ratio:.3} times as bright as sagebrush");
+        // The shader's twin reads the same bits.
+        let src = include_str!("../shaders/shrubs.slang");
+        assert!(src.contains("float((hs.y >> 10u) & 1023u) / 1023.0") && src.contains("(hs.y >> 30u) == 0u"));
+    }
+
     #[test]
     fn gap_sunlit_limits() {
         assert!((gap_sunlit(0.5, 1.0) - 1.0).abs() < 1e-6);
         assert!(gap_sunlit(0.92, 0.5) < 0.1);
+    }
+
+    /// The shader repeats these constants: near and far crowns must agree on them.
+    #[test]
+    fn shader_constants_match() {
+        let src = include_str!("../shaders/shrubs.slang");
+        let get = |name: &str| -> Vec<f32> {
+            let line = src.lines().find(|l| l.starts_with("static const") && l.contains(&format!(" {name} = "))).unwrap_or_else(|| panic!("{name} not in shrubs.slang"));
+            let v = line.split_once('=').unwrap().1.split(';').next().unwrap();
+            v.replace("float2(", "").replace("float4(", "").replace(')', "").split(',').map(|x| x.trim().parse().unwrap()).collect()
+        };
+        assert_eq!(get("SAGE_COVER"), [SAGE_COVER]);
+        assert_eq!(get("SAGE_OCC"), [SAGE_OCC]);
+        assert_eq!(get("SAGE_H_M"), [SAGE_H_M]);
+        assert_eq!(get("NEAR_FADE_M"), NEAR_FADE_M);
+        assert_eq!(get("SAGE_FADE_M"), SAGE_FADE_M);
+        assert_eq!(get("ZONE_M"), ZONE_M);
+        assert_eq!(get("ZONE_CLOSE"), [ZONE_CLOSE]);
+        assert_eq!(get("H_CLASS"), H_CLASS);
+    }
+
+    #[test]
+    fn site_rules() {
+        let sage = [1.0, 0.2, 3.0, 0.0];
+        let s = Site::of([[0.0, 0.2, 3.0, 0.0], sage], 1.0, None, 1300.0).expect("sage steppe outside the lidar box");
+        assert!(s.sage && (s.occ_mean * s.c_in - SAGE_COVER).abs() < 1e-6);
+        // foothill zone: a conifer community's 3 to 6 m canopy is thicket; above it, it is not
+        let conifer = [[0.0; 4]; 2];
+        let cell = Some([0.2, 0.26, 0.1, 0.1]);
+        let low = Site::of(conifer, 1.0, cell, 1600.0).expect("thicket");
+        let high = Site::of(conifer, 1.0, cell, 2600.0).expect("low shrubs");
+        assert!(!low.sage && low.hbar > high.hbar && low.occ_mean * low.c_in > high.occ_mean * high.c_in);
+        assert!(Site::of(conifer, 1.0, None, 1600.0).is_none());
+    }
+
+    #[test]
+    fn near_handover_covers_every_crown_once() {
+        for sage in [false, true] {
+            assert_eq!(near::near_fade(sage, 1.0), 1.0);
+            assert_eq!(near::near_fade(sage, 500.0), 0.0);
+        }
+        for i in 0..1000u32 {
+            let u = near::near_u(stw_procgen_core::noise::pcg3d([i, 7, 9]));
+            assert!((0.0..1.0).contains(&u));
+        }
     }
 }
