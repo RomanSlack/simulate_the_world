@@ -1,11 +1,11 @@
 #!/bin/bash
-# Lane hour-fullmoon: a low summer full Moon and a high winter Moon over snow, long exposure
+# Clear sky. Lane hour-fullmoon: a low summer full Moon and a high winter Moon over snow, long exposure
 # and eye. Runs on the pod: tools/remote layers/time-slider/tools/fullmoon.sh OUT_DIR [BIN]
 # January 2027 has no snow field, so the winter view uses the measured 2013-01-23 snow at the
 # most moonlit instant inside its 12 hours (2013-01-24 06:00 UTC).
 set -uo pipefail
 OUT=$(realpath -m "$1"); BIN=${2:-$CARGO_TARGET_DIR/release/stw}; mkdir -p "$OUT"
-P=(--headless --no-hud --shots 0 --warm "${WARM:-120}" --clouds --trees --grass --shrubs --rock --forest --materials analytic --size 1280x720)
+P=(--headless --no-hud --shots 0 --warm "${WARM:-120}" --trees --grass --shrubs --rock --forest --materials analytic --size 1280x720)
 one() { # name, flags...
   local n=$1; shift; [[ -n "${ONLY:-}" && " $ONLY " != *" $n "* ]] && return
   mkdir -p "$OUT/$n"
@@ -16,10 +16,9 @@ from PIL import Image
 o, n = sys.argv[1:]
 im = Image.open(f"{o}/{n}/shot-00000.ppm").convert("RGB"); im.save(f"{o}/{n}.jpg", quality=92)
 px = sorted(0.2126*r + 0.7152*g + 0.0722*b for r, g, b in im.resize((160, 90)).getdata())
-r = json.loads(open(f"{o}/{n}.jsonl").read().strip().splitlines()[-1])
+r = [x for x in map(json.loads, open(f"{o}/{n}.jsonl")) if "ev100" in x][-1]
 print(n, "luma p1 %.0f p50 %.0f p99 %.0f" % (px[144], px[7200], px[14256]), {k: r.get(k) for k in ("ev100", "e_sun_g", "e_sky_g", "moon_key", "wb")})
 PY
-  rm -f "$OUT/$n/"*.ppm
 }
 S=2026-07-29T06:00; W=2013-01-24T06:00; O=40.701214,-111.858794
 one summer --stand 40.656,-111.835,92,11 --eye 10 --fov 30 --utc $S --shutter-max 15
