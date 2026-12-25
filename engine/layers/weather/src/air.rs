@@ -1,13 +1,14 @@
 //! `weather.map`, `weather.air` and `weather.air_composite` (ADR 0110).
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 
 use glam::{DMat4, DVec3};
 use stw_atmosphere::sky_pass;
 use stw_clouds::field::CloudField;
 use stw_clouds::pass::SharedCloudState;
 use stw_planet_shape::{ecef_to_geodetic, geodetic_to_ecef, normal_from_geodetic};
+use stw_render_core::later::Later;
 use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 use stw_terrain::Terrain;
@@ -115,7 +116,8 @@ pub fn rain_mm_h(camera: DVec3, cloud_s: f64, now: &Now, snapshot: &stw_clouds::
 struct Ground {
     lat: f64,
     lon: f64,
-    texels: Vec<[f32; 4]>,
+    /// Height, basin floor, hollow floor and height above the basin (m), as half floats.
+    texels: Vec<[u16; 4]>,
     lowest: f32,
     /// Highest basin floor and hollow floor of the map, m.
     highest: [f32; 2],
@@ -139,9 +141,56 @@ struct Shared {
 
 pub struct LocalAir {
     s: Rc<RefCell<Shared>>,
-    terrain: Arc<Terrain>,
-    ground: Option<Ground>,
-    pending: Option<((f64, f64), mpsc::Receiver<Ground>)>,
+    map: GroundMap,
+    /// Live runs take a map when it is ready and never wait for one after the first frame.
+    pub live: bool,
+}
+
+/// Ground height (m) at a latitude and longitude in degrees.
+type Height = Arc<dyn Fn(f64, f64) -> f32 + Send + Sync>;
+/// A fixed run changes to a new map this many frames after it left the old one.
+const FIXED_FRAMES: u32 = 64;
+/// Live runs survey from this height down, twice as high as any weather is drawn.
+const ASK_M: f64 = 60_000.;
+
+/// The ground map in use, and the next one while a worker surveys it.
+struct GroundMap {
+    height: Height,
+    now: Option<Ground>,
+    next: Option<Later<Ground>>,
+}
+
+impl GroundMap {
+    fn new(height: Height) -> Self {
+        GroundMap { height, now: None, next: None }
+    }
+
+    /// Keeps the map round `lat`, `lon` (degrees); true in the frame a new one takes over.
+    /// Until then the old one stays. `fixed`: take it at a fixed frame and wait if it is late
+    /// (at once if there is no old one), so the pictures do not depend on the worker's speed.
+    fn follow(&mut self, lat: f64, lon: f64, fixed: bool) -> bool {
+        // Keep the old anchor until the camera is well past the halfway line.
+        let left = |g: &Ground| (g.lat - lat).abs().max((g.lon - lon).abs()) > 0.65 * ANCHOR_DEG;
+        if self.next.is_none() && self.now.as_ref().is_none_or(left) {
+            let [a, b] = [lat, lon].map(|x| (x / ANCHOR_DEG).round() * ANCHOR_DEG);
+            let first = self.now.is_none();
+            // More threads only while the frame waits: in flight they would take cores from it.
+            let threads = if fixed && first { 4 } else { 1 };
+            let height = self.height.clone();
+            self.next = Some(Later::start(if first { 0 } else { FIXED_FRAMES }, move || survey(&*height, a, b, threads)));
+        }
+        match self.next.as_mut().map(|n| n.take(!fixed)) {
+            None | Some(Ok(None)) => false,
+            Some(Ok(map)) => {
+                (self.now, self.next) = (map, None);
+                true
+            }
+            Some(Err(_)) => {
+                self.next = None; // the worker died: ask again
+                false
+            }
+        }
+    }
 }
 
 fn local_axes(lat: f64, lon: f64) -> (DVec3, DVec3, DVec3) {
@@ -178,25 +227,32 @@ fn filtered(h: &[f32], r: usize, steps: &[bool]) -> Vec<f32> {
     v
 }
 
-fn survey(terrain: &Terrain, lat: f64, lon: f64) -> Ground {
+// A pure function of the anchor: `threads` changes only the time it takes.
+fn survey(height: &(dyn Fn(f64, f64) -> f32 + Send + Sync), lat: f64, lon: f64, threads: usize) -> Ground {
     let t0 = std::time::Instant::now();
     let (east, north, _) = local_axes(lat, lon);
     let origin = geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.);
     let mut h = vec![0f32; N * N];
-    for j in 0..N {
-        for i in 0..N {
-            let q = |k: usize| (k as f64 + 0.5 - 0.5 * N as f64) * TEXEL_M;
-            let (a, b, _) = ecef_to_geodetic(origin + east * q(i) + north * q(j));
-            h[j * N + i] = terrain.height_at(a.to_degrees(), b.to_degrees(), 15).0 as f32;
+    let rows = N.div_ceil(threads);
+    std::thread::scope(|s| {
+        for (k, part) in h.chunks_mut(rows * N).enumerate() {
+            s.spawn(move || {
+                for (n, h) in part.iter_mut().enumerate() {
+                    let (i, j) = (n % N, k * rows + n / N);
+                    let q = |k: usize| (k as f64 + 0.5 - 0.5 * N as f64) * TEXEL_M;
+                    let (a, b, _) = ecef_to_geodetic(origin + east * q(i) + north * q(j));
+                    *h = height(a.to_degrees(), b.to_degrees());
+                }
+            });
         }
-    }
+    });
     let basin = filtered(&h, 15, &[false, true]);
     let hollow = filtered(&h, 4, &[false, true]);
     // Mean height above the basin floor: large among mountains, small on plains.
     let around = filtered(&h, 8, &[true]);
     // Lowest ground near the anchor sets the inversion lid.
     let lowest = basin.iter().skip(N / 4 * N).take(N / 2 * N).copied().fold(f32::MAX, f32::min);
-    let texels = (0..N * N).map(|k| [h[k], basin[k], hollow[k], around[k] - basin[k]]).collect();
+    let texels = (0..N * N).map(|k| [h[k], basin[k], hollow[k], around[k] - basin[k]].map(stw_clouds::field::f16_bits)).collect();
     let mean = h.iter().sum::<f32>() / h.len() as f32;
     let relief = ((mean - lowest - 60.) / 240.).clamp(0., 1.);
     let top = |v: &[f32]| v.iter().copied().fold(f32::MIN, f32::max);
@@ -385,44 +441,36 @@ impl LocalAir {
         for p in ["weather.map", "weather.air", "weather.air_composite"] {
             graph.set_timing_group(p, "weather.air");
         }
-        LocalAir { s, terrain, ground: None, pending: None }
+        let height = move |lat, lon| terrain.height_at(lat, lon, 15).0 as f32;
+        LocalAir { s, map: GroundMap::new(Arc::new(height)), live: false }
+    }
+
+    /// Takes the ground map of the engine this one replaces (a new season has the same heights).
+    pub fn carry_on(&mut self, old: &mut Self) {
+        if let Some(g) = old.map.now.take() {
+            self.map.next = Some(Later::ready(g));
+        }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &Frame) {
         let mut s = self.s.borrow_mut();
         s.frame = s.frame.wrapping_add(1);
         let (lat, lon, h) = ecef_to_geodetic(f.camera);
-        let snap = |x: f64| (x.to_degrees() / ANCHOR_DEG).round() * ANCHOR_DEG;
-        let want = (snap(lat), snap(lon));
         let n = f.now;
         let rain = if f.cloud_tau > n.threshold { n.rain } else { 0. };
         s.active = h < 30_000. && (n.fog > 0. || n.haze > 0. || n.mist > 0. || rain > 0.);
+        // The first picture waits for its ground. Later a live run asks early, weather or not,
+        // so a descent finds the map in place.
+        let fixed = !self.live || s.frame == 1;
+        if (s.active || (!fixed && h < ASK_M)) && self.map.follow(lat.to_degrees(), lon.to_degrees(), fixed)
+            && let Some(g) = &self.map.now
+        {
+            upload(gpu, &s.ground, &g.texels);
+        }
         if !s.active {
             return;
         }
-        // Survey on a worker. Only the first view waits for its ground.
-        // Keep the old anchor until the camera is well past the halfway line.
-        let left = |g: &Ground| (g.lat - lat.to_degrees()).abs().max((g.lon - lon.to_degrees()).abs()) > 0.65 * ANCHOR_DEG;
-        if self.ground.as_ref().is_none_or(left) && self.pending.is_none() {
-            let (tx, rx) = mpsc::channel();
-            let terrain = self.terrain.clone();
-            std::thread::spawn(move || tx.send(survey(&terrain, want.0, want.1)));
-            self.pending = Some((want, rx));
-        }
-        let ready = match self.pending.as_ref().map(|(_, rx)| if self.ground.is_none() { rx.recv().map_err(|_| mpsc::TryRecvError::Disconnected) } else { rx.try_recv() }) {
-            Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                self.pending = None;
-                None
-            }
-            r => r.and_then(Result::ok),
-        };
-        if let Some(g) = ready {
-            self.pending = None;
-            let half: Vec<[u16; 4]> = g.texels.iter().map(|t| t.map(stw_clouds::field::f16_bits)).collect();
-            upload(gpu, &s.ground, &half);
-            self.ground = Some(g);
-        }
-        let Some(g) = &self.ground else {
+        let Some(g) = &self.map.now else {
             s.active = false;
             return;
         };
@@ -603,6 +651,86 @@ mod tests {
             let miss = phase(b, k, t) - phase(a, k, t) - (b - a) / period;
             let miss = miss.map(|x| x - x.round()) * period;
             assert!(miss.length() < 1., "{k}: {miss}");
+        }
+    }
+
+    fn hills(lat: f64, lon: f64) -> f32 {
+        (1500. + 900. * (lat * 40.).sin() * (lon * 31.).cos()) as f32
+    }
+
+    fn same(a: &Ground, b: &Ground) -> bool {
+        let all = |g: &Ground| [g.lat, g.lon, f64::from(g.lowest), f64::from(g.highest[0]), f64::from(g.highest[1]), f64::from(g.relief)].map(f64::to_bits);
+        all(a) == all(b) && a.texels == b.texels
+    }
+
+    #[test]
+    fn a_live_frame_never_waits_and_gets_the_direct_survey() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        // No survey can end before the gate opens: a frame that waited for one would hang here.
+        let gate = Arc::new(AtomicBool::new(true));
+        let g = gate.clone();
+        let mut map = GroundMap::new(Arc::new(move |a, b| {
+            while !g.load(SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            hills(a, b)
+        }));
+        let (lat, lon) = (40.625, -111.75);
+        let mut ms = Vec::new();
+        let mut frame = |map: &mut GroundMap, lon: f64, fixed: bool| {
+            let t = std::time::Instant::now();
+            let new = map.follow(lat, lon, fixed);
+            ms.push(t.elapsed().as_secs_f64() * 1e3);
+            new
+        };
+        for (at, had) in [(lon, None), (lon + ANCHOR_DEG, Some(lon))] {
+            gate.store(false, SeqCst);
+            for _ in 0..500 {
+                assert!(!frame(&mut map, at, false));
+                assert_eq!(map.now.as_ref().map(|g| g.lon), had, "the old map stays until the new one is there");
+            }
+            gate.store(true, SeqCst);
+            while !frame(&mut map, at, false) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert!(same(map.now.as_ref().unwrap(), &survey(&hills, lat, at, 1)));
+        }
+        ms.sort_by(f64::total_cmp);
+        eprintln!("live frame: median {:.4} ms, p99 {:.4} ms, longest {:.4} ms", ms[ms.len() / 2], ms[ms.len() * 99 / 100], ms[ms.len() - 1]);
+        assert!(ms[ms.len() * 99 / 100] < 1.);
+    }
+
+    #[test]
+    fn the_number_of_threads_does_not_change_a_map() {
+        let one = survey(&hills, 40.625, -111.75, 1);
+        for threads in [2, 3, 4, 7] {
+            assert!(same(&one, &survey(&hills, 40.625, -111.75, threads)), "{threads}");
+        }
+    }
+
+    /// The real ground: `STW_DATA` pages, same bits, and what the first picture waits for.
+    #[test]
+    #[ignore = "needs the terrain pages; prints times"]
+    fn real_ground_is_the_same_on_four_threads() {
+        let terrain = Terrain::open_default().expect("terrain pages");
+        let height = |a: f64, b: f64| terrain.height_at(a, b, 15).0 as f32;
+        let maps = [1, 4, 1, 4].map(|threads| survey(&height, 40.625, -111.75, threads));
+        assert!(maps.iter().all(|m| same(m, &maps[0])));
+    }
+
+    #[test]
+    fn a_fixed_run_changes_maps_at_a_fixed_frame() {
+        // Two speeds of the worker, one picture sequence.
+        for pause in [0, 300] {
+            let mut map = GroundMap::new(Arc::new(move |a, b| {
+                if pause > 0 && a.to_bits() % 65_521 == 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(pause));
+                }
+                hills(a, b)
+            }));
+            assert!(map.follow(40.625, -111.75, true), "the first frame has its map");
+            let turned: Vec<u32> = (0..200).filter(|_| map.follow(40.625, -111.75 + ANCHOR_DEG, true)).collect();
+            assert_eq!(turned, [FIXED_FRAMES]);
         }
     }
 

@@ -1641,6 +1641,16 @@ impl Engine {
         self.debug_levels = old.debug_levels;
         self.ref_spp = old.ref_spp;
         self.overlay_on.set(old.overlay_on.get());
+        if let (Some(a), Some(b)) = (&mut self.local_air, &mut old.local_air) {
+            a.carry_on(b);
+        }
+    }
+
+    /// Live runs take the weather's ground maps when they are ready; others at a fixed frame.
+    pub fn local_air_live(&mut self, live: bool) {
+        if let Some(a) = &mut self.local_air {
+            a.live = live;
+        }
     }
 
     /// Everything that carries over from earlier frames back to its state at startup, so each
