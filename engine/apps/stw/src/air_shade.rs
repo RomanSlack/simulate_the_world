@@ -15,12 +15,13 @@ use crate::horizon::Pages;
 const N: usize = TERRAIN_SHADE_SIZE as usize;
 /// 102 km across; the sun's half shadow behind a crest 20 km away is as wide.
 const TEXEL_M: f64 = 200.0;
-/// Data level read (150 m cells).
-const LEVEL: u8 = 16;
+/// Data level read (38 m cells). A coarse mean cuts sharp crests down, and air next to them then
+/// counts as sunlit right beside the sun, where haze is brightest.
+const LEVEL: u8 = 18;
 /// A new grid starts when the camera is this far from the centre of the last.
 const MOVE_M: f64 = 6_000.0;
-/// Rows of a new grid read per frame (2,048 heights); the last grid serves until it is full.
-const ROWS_PER_FRAME: usize = 4;
+/// Rows of a new grid read per frame (2,048 heights: four per texel, the highest counts); the last grid serves until it is full.
+const ROWS_PER_FRAME: usize = 1;
 /// The map is swept again when the sun has moved this far (a shadow 10 km long moves 9 m).
 const SUN_STEP_RAD: f64 = 0.000_9;
 /// But not more often than this many frames (fast clock).
@@ -53,7 +54,9 @@ impl Grid {
             let n = (j as f64 + 0.5 - 0.5 * N as f64) * TEXEL_M;
             for i in 0..N {
                 let e = (i as f64 + 0.5 - 0.5 * N as f64) * TEXEL_M;
-                self.g.h[j * N + i] = (height(src, (self.up + (self.east * e + self.north * n) / r).normalize()) - self.h0) as f32;
+                let q = 0.25 * TEXEL_M;
+                let top = [(-q, -q), (q, -q), (-q, q), (q, q)].map(|(x, y)| height(src, (self.up + (self.east * (e + x) + self.north * (n + y)) / r).normalize()));
+                self.g.h[j * N + i] = (top.into_iter().fold(f64::NEG_INFINITY, f64::max) - self.h0) as f32;
             }
             self.rows = j + 1;
         }
@@ -68,9 +71,9 @@ fn height(src: &Pages, n: DVec3) -> f64 {
 }
 
 /// Share of the shade in use at a sun elevation (deg): full to 30, none from 40 up, where a
-/// 35 deg slope casts none.
+/// 35 deg slope casts none. Fades out from 1 to 2 deg below the horizon.
 pub fn strength(el_deg: f64) -> f64 {
-    if el_deg < -2.0 { 0.0 } else { ((40.0 - el_deg) / 10.0).clamp(0.0, 1.0) }
+    ((40.0 - el_deg) / 10.0).clamp(0.0, 1.0) * (el_deg + 2.0).clamp(0.0, 1.0)
 }
 
 #[derive(Default)]
@@ -87,7 +90,7 @@ impl AirShadeFeed {
     /// ellipsoid, `h_atmo` above the atmosphere's ground (m).
     pub fn update(&mut self, store: &PageStore, camera: DVec3, sun: DVec3, h: f64, h_atmo: f64) -> Option<(TerrainPlace, Option<Vec<[u16; 2]>>)> {
         self.frame += 1;
-        let el = sun.dot(camera.normalize()).asin();
+        let el = sun.dot(camera.normalize()).clamp(-1.0, 1.0).asin();
         let strength = strength(el.to_degrees());
         if strength <= 0.0 || h_atmo > 15_000.0 {
             return None;
@@ -101,7 +104,11 @@ impl AirShadeFeed {
             self.next = Some(Grid::new(&src, camera));
         }
         if let Some(g) = &mut self.next {
+            let t = std::time::Instant::now();
             g.read_rows(&src, if self.ready.is_none() { N } else { ROWS_PER_FRAME });
+            if self.ready.is_none() {
+                eprintln!("stw: terrain shade of the air: first grid read in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+            }
         }
         if self.next.as_ref().is_some_and(|g| g.rows == N) {
             self.ready = self.next.take();
@@ -111,7 +118,7 @@ impl AirShadeFeed {
         let axes = |sun: DVec3| {
             let (e, n) = (sun.dot(g.east), sun.dot(g.north));
             let l = e.hypot(n).max(1e-9);
-            ([e / l, n / l], sun.dot(g.up).asin())
+            ([e / l, n / l], sun.dot(g.up).clamp(-1.0, 1.0).asin())
         };
         let mut upload = None;
         if self.swept.is_none_or(|(s, f)| s.angle_between(sun) > SUN_STEP_RAD && self.frame >= f + SWEEP_FRAMES) {
@@ -135,5 +142,6 @@ mod tests {
         assert_eq!(super::strength(72.0), 0.0);
         assert_eq!(super::strength(5.0), 1.0);
         assert_eq!(super::strength(-5.0), 0.0);
+        assert!((super::strength(-1.5) - 0.5).abs() < 1e-9);
     }
 }

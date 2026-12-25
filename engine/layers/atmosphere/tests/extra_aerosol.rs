@@ -1,5 +1,4 @@
-//! Th        assert!(e.iter().all(|e| e.abs() < 0.08), "{sza} {aod} {e:?}");
- aerosol of the day (smoke, dust) folded into the clear air: ADR 0302 and 0304.
+//! The aerosol of the day (smoke, dust) folded into the clear air: ADR 0302 and 0304.
 
 use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_STEPS};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance, sun_irradiance_mono_at};

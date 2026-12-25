@@ -814,7 +814,11 @@ fn multiscatter_quadrature_is_converged() {
 #[test]
 fn sky_and_haze_match_the_spectral_reference() {
     use crate::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS};
-    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    // The reference holds the OPAC layer: the clean summer haze before it is stirred (ADR 0301).
+    let p = AtmosphereParams {
+        scattering_band: crate::params::SCATTERING_BAND_KURUCZ_REC709,
+        ..AtmosphereParams::natural_present_slc().with_aod550(crate::params::CLEAN_SUMMER_AOD550)
+    };
     let t = build_transmittance_lut(&p, 512, 128, 200);
     let [w, h] = MULTISCATTER_SIZE;
     let (ms, ms_a) = build_multiscatter_lut(&p, &t, w as usize, h as usize, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);

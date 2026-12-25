@@ -58,6 +58,7 @@ const READS: &[ResourceId] = &[
     stw_atmosphere::sky_pass::SKY_SH9,
     stw_atmosphere::sky_pass::AP_INSCATTER,
     stw_atmosphere::sky_pass::AP_TRANSMITTANCE,
+    stw_atmosphere::sky_pass::AIR_DEFICIT,
 ];
 
 pub struct SkyPass {

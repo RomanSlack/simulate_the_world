@@ -37,10 +37,10 @@ fn no_shadow_is_the_clear_air_and_full_shadow_leaves_scattered_light() {
     let p = pieces(&m, &l, pos, v, s, &b, 1);
     let (clear, _) = aerial_perspective(&m, &l, pos, v, s, 40_000.0, 400);
     let all = deficit(&p, ph, 1, |_| 0.0);
-    for c in 0..3 {
+    for (c, clear) in clear.iter().enumerate() {
         let ms: f64 = p.iter().map(|p| p.ms[c]).sum();
         let sum = all.last().unwrap()[c] + ms;
-        assert!((sum / clear[c] - 1.0).abs() < 1e-9, "channel {c}: {sum} vs {}", clear[c]);
+        assert!((sum / clear - 1.0).abs() < 1e-9, "channel {c}: {sum} vs {clear}");
         assert_eq!(deficit(&p, ph, 1, |_| 1.0).last().unwrap()[c], 0.0);
     }
 }
@@ -142,7 +142,7 @@ fn gpu_pass_vs_cpu() {
         terrain: Some(TerrainPlace { map, strength: 1.0, zero_m: 0.0, edge_m: 5.0 }),
         upload: Some(vec![[top, 0]; (TERRAIN_SHADE_SIZE * TERRAIN_SHADE_SIZE) as usize]),
     };
-    let cloud = AirShade { cloud: Some((map, [20_000.0, 21_000.0])), ..Default::default() };
+    let cloud = AirShade { cloud: Some((map, [20_000.0, 21_000.0, 1.0])), ..Default::default() };
     for (name, air, ceiling) in [("none", AirShade::default(), -1.0), ("terrain to 500 m", shade, 500.0), ("cloud over all", cloud, 20_000.0)] {
         {
             let mut st = sky.lock().unwrap();

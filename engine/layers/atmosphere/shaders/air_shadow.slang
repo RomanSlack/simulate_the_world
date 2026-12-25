@@ -17,7 +17,7 @@ struct AirShadowFrame
 {
     float4 cloud_u;  // cloud map: u = dot(p, xyz) + w, p camera-relative (m)
     float4 cloud_v;
-    float4 cloud;    // x: 1 = on; y, z: base and top of the clouds (m above the atmosphere's ground)
+    float4 cloud;    // x: strength (0 = off); y, z: base and top of the clouds (m above the atmosphere's ground)
     float4 shade_u;  // terrain shade map, as the cloud map
     float4 shade_v;
     float4 shade;    // x: strength (0 = off); y: map height 0 (m above the atmosphere's ground); z: smallest half width of the edge (m)
@@ -37,7 +37,7 @@ float cloud_visibility(float3 p, float z)
         return 1.0;
     float2 uv = float2(dot(p, asf.cloud_u.xyz) + asf.cloud_u.w, dot(p, asf.cloud_v.xyz) + asf.cloud_v.w);
     // The map holds the whole cloud layer: right below it, fading out through it.
-    return lerp(cloud_map.SampleLevel(atmo_sampler, uv, 0.0), 1.0, smoothstep(asf.cloud.y, asf.cloud.z, z));
+    return lerp(1.0, lerp(cloud_map.SampleLevel(atmo_sampler, uv, 0.0), 1.0, smoothstep(asf.cloud.y, asf.cloud.z, z)), asf.cloud.x);
 }
 
 float terrain_visibility(float3 p, float z)

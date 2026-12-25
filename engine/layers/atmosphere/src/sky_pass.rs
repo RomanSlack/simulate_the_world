@@ -153,8 +153,8 @@ pub struct MapPlace {
 /// composite reads nothing.
 #[derive(Clone, Debug, Default)]
 pub struct AirShade {
-    /// `clouds.sun_transmittance`, and base and top of the clouds (m above the atmosphere's ground).
-    pub cloud: Option<(MapPlace, [f64; 2])>,
+    /// `clouds.sun_transmittance`, base and top of the clouds (m above the atmosphere's ground), strength 0 to 1.
+    pub cloud: Option<(MapPlace, [f64; 3])>,
     /// Terrain shade map ([`crate::air_shadow::TerrainShade`]).
     pub terrain: Option<TerrainPlace>,
     /// New texels for the terrain map (f16 bits: shadow top in m, distance in km), taken by the pass.
@@ -595,8 +595,8 @@ impl Pass for AirShadowPass {
             [k.x as f32, k.y as f32, k.z as f32, (0.5 - m.centre.dot(k)) as f32]
         };
         let mut f = AirShadowGpu { cloud: [[0.0; 4]; 3], shade: [[0.0; 4]; 3] };
-        if let Some((m, [base, top])) = &st.air.cloud {
-            f.cloud = [axis(m, m.axis_u), axis(m, m.axis_v), [1.0, *base as f32, top.max(base + 1.0) as f32, 0.0]];
+        if let Some((m, [base, top, strength])) = &st.air.cloud {
+            f.cloud = [axis(m, m.axis_u), axis(m, m.axis_v), [*strength as f32, *base as f32, top.max(base + 1.0) as f32, 0.0]];
         }
         if let Some(t) = &st.air.terrain {
             f.shade = [axis(&t.map, t.map.axis_u), axis(&t.map, t.map.axis_v), [t.strength as f32, t.zero_m as f32, t.edge_m as f32, 0.0]];

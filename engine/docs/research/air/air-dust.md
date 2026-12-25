@@ -72,6 +72,10 @@ and clean air kept apart at every height (visibility 2 to 60 km, sun 10 to 60 de
 So the slot is good inside the dust and for the ground seen from above, and wrong for the sun's surroundings from an
 aircraft above it. The slot keeps the column; its 1 km nodes make the air at the ground 8% denser than asked.
 
+**First picture (vv014, sun 21 deg up, 8 km visibility, RTX PRO 4500): not good yet.** Contrast and ridges fade without bands,
+but the haze looks grey-blue instead of tan, and light on the ground falls from 131 to 57 W/m2 in green (43%). A rough
+two-stream estimate gives about 60% (E). A libRadtran run with this dust is the next check.
+
 ## Near: what lights up in low sun
 
 Estimates from size and optics. No measurement of fluff in air is behind them: two literature searches on fall speeds ended
@@ -86,7 +90,8 @@ in an error of the search tool and were not repeated.
 
 **Grass pollen is not worth drawing:** one grain shows within 1 m and only before deep shade, and 200 grains
 per m3 take less than 0.001% of the light over 10 m.
-Fluff is worth it, and only against the sun and before something dark. About 0.015 tufts per m3 beside a tree: 25 million
+Fluff could show against the sun and before something dark. In the first pictures it did not: 6 pixels change by more
+than 16 levels in tall grass, 191 looking down from 8 m, and the eye does not find them. About 0.015 tufts per m3 beside a tree: 25 million
 seeds (E, order of magnitude) over 30 days of 12 h make 19 a second, through 600 m2 of air at 2 m/s. Season late May to
 mid July, full in mid June (E; plant guides that search results quote give June to July, none could be opened).
 

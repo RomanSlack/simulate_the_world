@@ -39,8 +39,12 @@ seed fluff that lights up against a low sun. Numbers and sources: [air-dust.md](
 
 Direct sun, sky, distance and ground light change together on a dust day. The dust wall of a front has no edge: the whole
 view fills at once. The fold has one phase function for all heights, so above the dust the sky around the sun is too
-bright (numbers in air-dust.md). Fluff ignores shade: a tuft in the shadow of a tree is lit. It also has no habitat yet:
+bright (numbers in air-dust.md). Fluff ignores shade: a tuft in the shadow of a tree is lit. In the first
+pictures it cannot be seen by eye. It also has no habitat yet:
 trees-broadleaf should give the distance to seeding cottonwoods before it can be on by default.
+
+The first dust picture failed its own test: grey-blue haze, and probably too little light on the ground (43% of clear
+air against a rough estimate of 60%). `STW_DUST` stays a test switch until a libRadtran comparison settles it.
 
 ## How we would know we were wrong
 

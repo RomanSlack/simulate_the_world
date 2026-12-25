@@ -139,7 +139,8 @@ mod tests {
         println!("fluff {:.0} m, front lit {:.1} m, pollen {pollen:.2} m", reach(FLUFF, near_sun, SHADE), reach(FLUFF, -near_sun, SHADE));
         assert!(pollen < 1.);
         // And 200 grains per m^3 dim 10 m of air by less than a millionth of a visible step.
-        assert!(200. * 2. * GRASS_POLLEN.area_m2 * 10. < 1e-5);
+        let area_m2 = std::hint::black_box(GRASS_POLLEN).area_m2;
+        assert!(200. * 2. * area_m2 * 10. < 1e-5);
     }
 
     #[test]
