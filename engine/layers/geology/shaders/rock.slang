@@ -578,7 +578,9 @@ float mask_margin(uint m, uint face, int2 ci, float2 pos)
 // joints between them, and loose stones lie on the soil below, thinning out with the margin.
 float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
 {
-    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * edge_noise(key);
+    // Most soil lies within 15 degrees of the threshold, so a wide spread between blocks bares far
+    // more soil than it buries rock: these constants keep the masks' mean share (cover_share.py).
+    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * edge_noise(key) - 2.0;
     if (abs(v) > 26.0)
         return v > 0.0 ? 1.0 : 0.0;
     float3x3 N = block_frame();
@@ -588,20 +590,20 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     q.p = F.cam_j.xyz + int3(fl);
     q.sub = u - fl;
     float w2 = qz_w(2.0, fp), w05 = qz_w(0.5, fp);
-    float soft = 9.0 * (1.0 - w2) + 4.0 * (1.0 - w05) + 1.0; // what the unresolved blocks blur
+    float soft = 5.4 * (1.0 - w2) + 2.4 * (1.0 - w05) + 1.0; // what the unresolved blocks blur
     if (w2 > 0.0)
     {
         RfCell c = rf_cell(q, 0.0, uint3(9u), 0x51u, 0.64, N, n);
-        v += w2 * (16.0 * rf_u(c.h.x) - 8.0 - 5.0 * exp(-c.d * 5.0));
+        v += w2 * (9.6 * rf_u(c.h.x) - 4.8 - 3.0 * exp(-c.d * 5.0));
     }
     if (w05 > 0.0)
     {
         RfCell c = rf_cell(q, 0.0, uint3(7u), 0x52u, 0.64, N, n);
-        v += w05 * (9.0 * rf_u(c.h.x) - 4.5 - 4.0 * exp(-c.d * 18.0));
+        v += w05 * (5.4 * rf_u(c.h.x) - 2.7 - 2.4 * exp(-c.d * 18.0));
     }
     float cover = smoothstep(-soft, soft, v);
     // loose stones, 0.1 to 0.25 m
-    float share = 0.42 * smoothstep(-20.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
+    float share = 0.42 * smoothstep(-9.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
     float w02 = qz_w(0.25, fp);
     float stones = share * 0.7;
     if (w02 > 0.0 && share > 0.0)
