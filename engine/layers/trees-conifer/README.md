@@ -408,3 +408,19 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-25, what the stand pass spends (lane cost-stand)
+
+Counted per pixel at 1920x1080 on an RTX PRO 4500 with the old and the new code side by side in one shader (`experiments.jsonl` has all numbers).
+
+| | olympus-air | blanche | vv014 |
+|---|---|---|---|
+| pixels in the tree map | 1.67 M | 0.79 M | 1.27 M |
+| view rays that hit a mapped tree | 14% | 27% | 22% |
+| sun rays that hit one | 4% | 17% | 11% |
+| map words read per view ray, trees among them | 11.5, 5.5 | 16.3, 9.9 | 15.9, 9.3 |
+| volume crown view rays, lattice cells each, crowns tested each | 178 k, 65, 9.7 | 286 k, 76, 16.4 | 40 k, 86, 5.8 |
+
+- The tree words now lie block by block with a mask of the occupied cells, and rays jump over tiles of 16 x 16 cells. No ray found another tree. The mask gave no gain worth the name (2.56 to 2.53 ms at olympus-air, shared card); the tile level takes 17 to 21% fewer steps there and is not timed.
+- A map rebuilt after a 700 m move takes the trees that both windows hold from the last one: 6 to 12% of the cells are new, by calculation. A test compares it with a map built from nothing.
+- Without rays, statistics and `sky_open` the pass takes 0.35 of 2.53 ms. Most rays hit nothing, so fewer rays is the next step, not cheaper ones.
