@@ -1136,7 +1136,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float3x3 enu = float3x3(F.map_e.xyz, F.map_n.xyz, F.map_u.xyz);
                 float3 ve = mul(enu, v), le = mul(enu, l);
                 float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-                float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
+                // Light off the ground around the tree, which may lie under snow.
+                float3 ground = alb;
+                if (F.rock.w > 0.5)
+                {
+                    float4 sg = snow_ground.Load(int3(px, 0));
+                    ground = lerp(alb, sg.ggg, saturate(sg.r));
+                }
+                float3 fill = ground * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
                 bool sunlit = vis > 0.01 && le.z > 0.02;
                 SpireHit c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
                 if (c.hit > 0.5)
