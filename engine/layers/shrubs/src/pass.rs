@@ -15,8 +15,8 @@ use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 use crate::{
-    CONCAVITY_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, GAP_RATIO, LAYER_ID, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, ShrubCover,
-    THICKET_COVER_IN, TOPO_ASPECT, TOPO_CONCAVITY, crown_radius_cells, forms_table,
+    CONCAVITY_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, GENERATOR_VERSION, GNOISE3_RMS, GAP_RATIO, LAYER_ID, NP_WORLD_SEED, OCT_W, ShrubCover,
+    crown_radius_cells, forms_table, grain,
 };
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shrubs.spv"));
@@ -124,7 +124,7 @@ fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
 /// Octave seeds and crown lattice seed (shared with CPU twins).
 pub fn seeds() -> (Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>, [u32; 3]) {
     let ls = LayerSeed::new(NP_WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
-    let octaves = OCT_W.map(|w| (w, 2f32.powf((w as f32 - 8.0) * OCT_EXPONENT), octave_seed3(&ls, w, 0))).collect();
+    let octaves = OCT_W.map(|w| (w, 2f32.powf((w as f32 - 8.0) * grain().oct_exponent), octave_seed3(&ls, w, 0))).collect();
     (octaves, octave_seed3(&ls, CROWN_CELL_M.log2() as u32 + 8, 1).s)
 }
 
@@ -218,8 +218,9 @@ impl Shrubs {
         u.crown = [CROWN_CELL_M, (CROWN_CELL_M * 256.0).log2().floor(), px[0], px[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
-        u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
-        u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];
+        let g = grain();
+        u.clump = [g.edge, 1.0 / GNOISE3_RMS, g.cover_in, crown_radius_cells(g.cover_in)];
+        u.topo = [g.concavity, g.aspect, CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];
         u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, 0.0];
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;

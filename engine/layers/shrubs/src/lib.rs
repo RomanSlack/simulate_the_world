@@ -63,6 +63,33 @@ pub const EDGE_HALF_WIDTH: f32 = 0.35;
 pub const TOPO_CONCAVITY: f32 = 1.2;
 pub const TOPO_ASPECT: f32 = 2.0;
 pub const CONCAVITY_SPACING_M: f32 = 12.0;
+
+/// How the brush of a cell breaks into thickets. Near crowns (`near`) and `shrubs.surface` both
+/// read [`grain`]: a crown must stand in both or in neither.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grain {
+    pub concavity: f32,
+    pub aspect: f32,
+    pub oct_exponent: f32,
+    pub edge: f32,
+    pub cover_in: f32,
+}
+
+impl Grain {
+    pub const DEFAULT: Grain = Grain { concavity: TOPO_CONCAVITY, aspect: TOPO_ASPECT, oct_exponent: OCT_EXPONENT, edge: EDGE_HALF_WIDTH, cover_in: THICKET_COVER_IN };
+
+    /// The constants with the A/B overrides `STW_SHRUBS_CONC` and `STW_SHRUBS_ASPECT`.
+    pub fn read(var: impl Fn(&str) -> Option<f32>) -> Grain {
+        let g = Grain::DEFAULT;
+        Grain { concavity: var("STW_SHRUBS_CONC").unwrap_or(g.concavity), aspect: var("STW_SHRUBS_ASPECT").unwrap_or(g.aspect), ..g }
+    }
+}
+
+/// This run's [`Grain`], read once.
+pub fn grain() -> &'static Grain {
+    static GRAIN: std::sync::OnceLock<Grain> = std::sync::OnceLock::new();
+    GRAIN.get_or_init(|| Grain::read(|k| std::env::var(k).ok().and_then(|v| v.parse().ok())))
+}
 /// Crowns are drawn one by one from this radius in pixels (statistics below, blended).
 pub const CROWN_RESOLVE_PX: [f32; 2] = [0.8, 1.6];
 /// Sagebrush and rabbitbrush steppe: canopy cover of a sagebrush community where the lidar box
@@ -264,7 +291,7 @@ impl Site {
             return None;
         }
         let dense = thk.max(zone);
-        let occ_mean = (s.sqrt() + (s / THICKET_COVER_IN - s.sqrt()) * dense).clamp(s, 1.0);
+        let occ_mean = (s.sqrt() + (s / grain().cover_in - s.sqrt()) * dense).clamp(s, 1.0);
         let c_in = (s / occ_mean).min(0.995);
         let q = if cv.is_some() { [(r - h23).max(0.0), h23, g * tall, b * thk] } else { [1.0 - thicket, 0.0, thicket, 0.0] };
         let tq = q.iter().sum::<f32>().max(1e-4);
@@ -422,6 +449,20 @@ mod tests {
         assert_eq!(form_of("Rocky Mountain Subalpine Mesic-Wet Spruce-Fir Forest and Woodland"), ShrubForm::None);
         let t = forms_table();
         assert!(t.chunks(FORM_STRIDE).filter(|r| r[0][2] == 1.0).count() >= 2, "oak and maple thickets in the table");
+    }
+
+    /// An A/B override must reach near and far crowns alike; it once reached only the shader.
+    #[test]
+    fn overrides_change_one_grain() {
+        assert_eq!(Grain::read(|_| None), Grain::DEFAULT);
+        let g = Grain::read(|k| (k == "STW_SHRUBS_CONC").then_some(0.3));
+        assert_eq!(g, Grain { concavity: 0.3, ..Grain::DEFAULT });
+        // Neither form reads the constants or the variables past `grain`.
+        for src in [include_str!("near.rs"), include_str!("pass.rs")] {
+            for name in ["TOPO_CONCAVITY", "TOPO_ASPECT", "OCT_EXPONENT", "EDGE_HALF_WIDTH", "THICKET_COVER_IN", "STW_SHRUBS_CONC", "STW_SHRUBS_ASPECT"] {
+                assert!(!src.contains(name), "{name} outside Grain");
+            }
+        }
     }
 
     #[test]

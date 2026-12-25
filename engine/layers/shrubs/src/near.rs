@@ -185,6 +185,7 @@ impl NearPlacement {
     /// seed, fade hash, closure. Same lattice and hashes as `crowns_along`.
     pub fn place(&self, centre: DVec3, radius: f64) -> Vec<(DVec3, NearShrub, f32)> {
         let ras = Raster::build(&self.height, centre, radius + CONCAVITY_SPACING_M as f64 + 8.0);
+        let gr = grain();
         let (oct, seed) = pass::seeds();
         let var_all: f32 = oct.iter().map(|o| o.1 * o.1).sum();
         let cell = CROWN_CELL_M as f64;
@@ -245,13 +246,13 @@ impl NearPlacement {
             let nr = if nr.dot(n) < 0.0 { -nr } else { nr };
             let south = -(DVec3::Z - up * up.z).normalize();
             let ins = lat.tan() * (n - nr).dot(south);
-            let tshift = (TOPO_CONCAVITY as f64 * conc).clamp(-2.0, 2.0) as f32 - TOPO_ASPECT * ins as f32;
+            let tshift = (gr.concavity as f64 * conc).clamp(-2.0, 2.0) as f32 - gr.aspect * ins as f32;
             let tshift = if site.sage { 0.0 } else { tshift };
             let base = q - (q - g).dot(n) * n;
             let lp = LatticePoint3::from_metres(base.to_array());
             let z: f32 = oct.iter().map(|(w, a, sd)| a * gnoise3(&lp, *w, sd).v).sum::<f32>() / GNOISE3_RMS / var_all.sqrt();
             let zt = if site.occ_mean < 0.999 { phi_inv(1.0 - site.occ_mean) - tshift } else { -10.0 };
-            let pp = noise_cdf((z - zt) / EDGE_HALF_WIDTH);
+            let pp = noise_cdf((z - zt) / gr.edge);
             if u24(hs[0]) >= pp * site.keep {
                 return None;
             }
