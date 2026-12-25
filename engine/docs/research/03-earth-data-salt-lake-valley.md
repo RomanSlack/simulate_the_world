@@ -217,7 +217,7 @@ The README already says "present-day Earth with humans removed" and "pre-settlem
 2. **Vertical convention.** Ellipsoidal heights in tiles with a geoid layer (recommended), or orthometric throughout? Needs an ADR with `core-coords` and `planet-shape`.
 3. **Tiling ADR.** Adopt S2 cells as the addressing scheme or a custom cube mapping? Tile size 256 vs 512?
 4. **Lake level default.** 4,200, 4,204, or 4,207 ft? Static or climate-driven from day one?
-5. **Bingham reconstruction fidelity.** Is a historically grounded reconstruction required, or is a plausible procedural ridge acceptable for M2? Historical map availability before 1906 is UNVERIFIED.
+5. **Bingham reconstruction fidelity.** Is a historically grounded reconstruction required, or is a plausible procedural ridge acceptable for M2? Historical map availability before 1906 is confirmed (2026-12-25): USGS PP 38 plate 1, surveyed 1899 to 1900, 50 ft contours; see [unhumaning-mines.md](unhumaning-mines.md).
 6. **Fire and Indigenous presence.** Keep LANDFIRE fire regimes (which include Indigenous burning) or adjust toward lightning-only? This changes how much aspen, oak, and open grassland appear.
 7. **Status of UGRC 2023 county DEM and statewide 1 m mosaic downloads**, and exact license text for UGRC products: check raster.utah.gov.
 8. **Global bare earth quality in forests and mountains:** benchmark GEDTM30 vs FABDEM vs Copernicus minus canopy height against 3DEP lidar in the Wasatch (a good first `terrain` measurement task).

@@ -16,7 +16,7 @@ A versioned raster plus vector mask of human landforms over the lidar area: epoc
 
 ## Context
 
-Spec: pipeline/README.md, Un-humaning track. Quarry spike (`data-pipeline-0009`): epoch change catches recent digging only; the geometric detector alone over-flags natural ground (see that task's results for numbers). OpenStreetMap is ODbL and stays out of the `open` profile (research 03 section 5).
+Spec: pipeline/README.md, Un-humaning track. Quarry spike (`data-pipeline-0009`): epoch change catches recent digging only; the geometric detector alone over-flags natural ground (see that task's results for numbers). OpenStreetMap is ODbL and stays out of the `open` profile (research 03 section 5). Mine polygons (USMIN mine waste, Utah Geological Survey), with the command that fetches them: `docs/research/unhumaning-mines.md`; the mines themselves are `data-pipeline-0016`.
 
 ## Acceptance criteria
 
