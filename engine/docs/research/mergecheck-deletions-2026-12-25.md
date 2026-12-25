@@ -67,6 +67,10 @@ Pictures were deleted only by the lane that made them, by a branch that leaves a
 | 5d9e9faa3, 09622c4a8 | terrain train T11 (bundle-fixes, F9, slopes 8122324c2) | clean; slopes' ground between rocks taken whole in `app.slang` |
 | 733383bee | bundle-snow | clean, `lay.rs` is there |
 | acd9501cc | bundle-sky-f | takes only `terrain_shade.slang`, on purpose |
+| 9593b6c34 | swarm branch at 01:24 (T11 with sky train S8) | clean, no approved line missing, handover files there |
+| 8a17a9bef | next foliage train on 9593b6c34 | clean |
+| 5c771d3df | bundle-snow with the sky train | clean, `lay.rs` is there |
+| b5bfdd451 | cliffs into mx-build-2 | wall blocks taken whole in `rockface.slang`, `g / gl` stays |
 
 ## Method and limits
 
@@ -75,3 +79,7 @@ Pictures were deleted only by the lane that made them, by a branch that leaves a
 3. The owner was judged from the commit that made the file and the title of the one that deleted it.
 
 Not covered: functions deleted inside files (mergecheck-plants), renamed files whose content changed, and anything pushed later than the commits named here.
+
+## Last scan, 01:24
+
+All branches again, against 9593b6c34: only sky-four-bands still takes a file away (`scattering_band.py`, see above). Files deleted since 01:07 were deleted by their own lanes. The undo commits for agree-rock (5224e7812), the snow lay field (cebe5e875) and the old flowers commit (e08097b99) are now needed on the swarm branch itself, because all three take-outs are in it. The clouds take-out is not.
