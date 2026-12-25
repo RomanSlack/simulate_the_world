@@ -56,13 +56,14 @@ Review poses: `tools/boulder_views.sh`. Cover map: `cargo run -p stw-terrain-mic
 
 ## Rock walls as geometry (`terrain_micro.cliff`, ADR 0127)
 
-Steep rock (about 45 degrees and more, by the rock field) is drawn as the blocks between its joints: `src/cliff.rs` walks the joint network of `geology` and keeps every block whose middle lies under the raised terrain, `src/cliff_pass.rs` streams tiles and draws, `shaders/cliff.slang` cuts each box into a rock. On by default with the loose rock; `STW_CLIFFS=0` turns it off for A/B, `STW_CLIFF_LOG=1` prints counts and the CPU time of `set_frame`. Without the rock field (`stw-data`) the pass is not made. A tile is drawn whole or not at all; when the pool (16,384 pages of 64 blocks) is full, the farthest tiles give way.
+Steep rock (about 45 degrees and more, by the rock field) is drawn as the blocks between its joints: `src/cliff.rs` walks the joint network of `geology` and keeps every block whose middle lies under the raised terrain, `src/cliff_pass.rs` streams tiles and draws, `shaders/cliff.slang` cuts each box into a rock. On by default with the loose rock; `STW_CLIFFS=0` turns it off for A/B, `STW_CLIFF_LOG=1` prints counts and the CPU time of `set_frame`. Without the rock field (`stw-data`) the pass is not made. A tile is drawn whole or not at all; when the pool (8,192 pages of 64 blocks, 243 MB) is full, the farthest tiles give way.
 
 - Review poses: `tools/cliff_views.sh OUT "W1 W2 W3 W4 near mid far"` (one engine start). More wall feet: `cliff-survey LAT LON HALF STEP`.
 - Tuning: `rise` (how far rock stands out), `JUMP` (how much neighbours differ, per level), `face` (how a mass weathers back), `solid` in the shader (broken edges, corners, spalls).
 - Small plants root in the cracks at a block's upper edge, up to 45 m away (`vs_plant`).
-- Blind reviews (2026-12-25): blocks win at 50 to 700 m, the plain wall still wins at 1 to 30 m. Next: cut the blocks from the drawn joints (ADR 0127, "Open").
-- Not yet: loose rock and shrubs on the ledges, walking on blocks, block shadows past the loose rock's sun map, the lean of level 1 to 5 joints that `joints.slang` draws.
+- Blind reviews (2026-12-25): blocks win at 50 to 700 m, the plain wall still wins at 1 to 30 m.
+- Not yet: loose rock and shrubs on the ledges, walking on blocks, block shadows past the loose rock's sun map.
+- One network with the surface: `geology::blocks::Network` hands out the blocks and places each point of one in the ground. `tools/joint_checks.sh` runs the CPU checks, `../geology/tools/joint_pairs.sh` renders the arms with and without network and blocks.
 
 ## Scale consistency (AGENTS.md rule 4)
 
@@ -178,3 +179,12 @@ forest-17-walk.jpg at x372..381 y627..637, 1920x1080. Pixels below
 mean RGB 65 dropped from 108/110 to 0/110 in the dark rectangle. The
 wood-only 16 and 17 micro diagnostic dropped from 99 to 18 with a small
 rock visible next to the stem. Test steep unoccluded slopes for bias.
+
+### 2026-12-25, swarm lane joint-union: wall blocks and drawn joints are one network
+
+`cliff.rs` lost its own tree, lean and bend and walks `geology::blocks::Network`. The two trees had used the same sizes but another seed at the root, so they shared no block.
+
+- The surface maps ground to block, geometry needs block to ground. That map has no closed form with the noises; `Network::place` solves it by damped steps. Undamped, 22 of 2,768 points swung for ever and faces lay up to 21 cm off.
+- Eight corners cannot carry a block: 62 % of the edges were over 5 cm off. A grid of up to 66 points brought 26 %, pieces of at most 3.2 m 4.8 %, of 2.4 m 3.8 %.
+- The blocks of the network are larger than the old ones. As single boxes they covered 14 % of a wall, because one flat face cannot follow 9 m of ground. Drawn in seamless pieces that each follow the ground: 99 %.
+- Blind reviews in `experiments.jsonl`. Slow to cut, see ADR 0127, "Open".

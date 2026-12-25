@@ -161,6 +161,10 @@ Straight cut edges between rock and plants came from two values stored per 38 m 
 - Tone or stain that changes from block to block reads as a patched wall. One rock colour, with iron in zones that ignore the joints, is nearer to the photos.
 - Not solved: silhouettes do not move, the pleats of the survey mesh still show from the air, and the photo has far more dark cracks of 1 to 3 m.
 
+### 2026-12-25, swarm lane joint-union: one network for surface and geometry
+
+`src/blocks.rs` is the interface for layers that build rock as geometry: `Network::roots` and `Block::split` walk the blocks of the drawn network, `place` says where a point of a block lies in the ground, `at` asks what the surface draws at a point (block ids, sizes, distance to the nearest joint per level). `joints.slang` gives the same distances as `near`. Terrain pages of a `rock1` set already hold the 64 and 20 m blocks: then neither the material (`JnIn::big` = 0) nor the wall blocks add height at those levels (compiled only, neither tested nor rendered: no such page set was on the pod).
+
 ### 2026-12-24, swarm lane view-olympus: scrub over the lower ribs
 
 [ADR 0120](../../docs/decisions/0120-scrub-over-the-lower-ribs.md) (Proposed). Below a ragged line at 2,170 to 2,380 m, bedrock cells on slopes under about 50 deg keep only the hard beds; brush and slope cover fill the rest. Five tries, blind against the photo each time: strong versions lost ("zebra strips", white slivers), whole walls and noise that only buries rock are what works. Two colour faults fixed on the way: rock over dark plants went lime, because `min(a_rock / rho, 8)` cut its blue first, and class 0 rock used the p95 end member unscaled (now 0.81 of it). `STW_RIB_SCRUB=0` turns the cover part off. Not solved: outcrop edges are one hard cut (a real margin is 2 to 10 m of grass, rubble and single bushes), and slabs below the line lost their small conifers.

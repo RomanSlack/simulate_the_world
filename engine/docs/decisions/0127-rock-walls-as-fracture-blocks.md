@@ -42,6 +42,8 @@ Terrain is a height field: one surface per point. On a wall its 1 m samples are 
 ## Open (2026-12-25)
 
 - The first test above fails today: blind reviewers prefer the blocks at 50 to 700 m, and the plain wall at 1 to 30 m. Close up, a few boxes several metres wide stand on the wall instead of growing out of it.
-- Block edges and drawn cracks are two different nets. Lane port-rock measured a median distance of 2.86 m between a mass's side and the nearest drawn joint, as good as random (2.84 m), and wrote the exact planes in `layers/geology/src/joint_net.rs` (branch swarm/port-rock, e762fd250). Blocks should be cut from those planes.
+- Block edges and drawn cracks are one net since `geology/src/blocks.rs` (before: a median of 2.86 m apart, as good as random, measured by lane port-rock). The goal of 5 cm at 1,000 random edges on real slopes is not met everywhere: 39 of 1,000 edges are farther off, 23 of them more than 10 cm (`terrain-micro/tests/joint_union.rs`). Probably the 66 grid points of a block are too few where the joints bend most.
+- Cutting blocks to the network is slow: 82 to 91 ms a tile on a loaded pod, and a view from 20 m wants 4,134 tiles, more than the pool of 8,192 pages (243 MB) holds.
+- Blocks repeat one bed thickness over a whole peak and stand as straight planks with black slots at 20 m (blind critic).
 - Below about 2,280 m ADR 0120 covers slopes up to 32 degrees with brush. `Cliff::wall` does not know that line, so rows of blocks lie in the brush of the lower ribs. Seen and measured by mh-3 (bundle-cliffs ac84e0964, poses lowrib and canyon): blocks replace 1.2 to 1.3% of the picture's green pixels, about half of them green even without ADR 0120, so the rock share ramp (full wall from a share of 0.12) is a second suspect. This holds up the merge.
 - Sides of near blocks show a dotted pattern, probably the sun map shadowing its own caster (not investigated).
