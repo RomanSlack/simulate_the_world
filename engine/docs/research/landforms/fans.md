@@ -49,7 +49,7 @@ Debris flows build lobes with levees, water cuts channels into them, the active 
 1. Streaks, 4 per cell and laid along the local fall, sum to a smooth field. Across the fall each is a bar between two swales with no net volume, so cell means stay small.
 2. A channel is the floor of a swale (slope across nil, ground bending up on both sides), swayed by the next finer field. It is 0.15 to 0.85 m deep (D) and 9 to 6 m wide; fresh ones are deeper and narrower. What it cuts builds its levees.
 3. A slow field with blunt lower ends lays young lobes: twice the fine relief (D, table 1 of the paper) and a levee of 0.11 m on the rim (E: soft old forms, fresh ones reach 0.9 m).
-4. Bars of 16 m and lumps of 5 m, plus lumps of 1.4 m that only `relief` has, not `raw`.
+4. Bars of 16 m and lumps of 5 m, plus lumps of 1.4 m in `small`, which pages with 1.1 m cells cannot hold.
 
 In a hollow of the coarser surface (curvature across over 0.003 per m) the lidar's swales are 0.79 m deep at the median against 0.41 m elsewhere (281 swales, fit windows, M): there channels count as fresh.
 
@@ -57,14 +57,14 @@ Cost of `raw`: 36 hash calls, 144 streaks without a branch (`port-soil`), 8 squa
 
 ## Tests
 
-Margins were set before the first run: 25 % in relief, 1 degree in slope, 2.5 at p99. The first run failed at p90 (+2.5 against +3.7). The fix was chosen on the fit windows (more relief along the fall); then all passed. Pools deeper than 5 cm: 0 % of six patches at 3, 5 and 8 degrees, lidar 0.09 %. Each test was seen to fail on a wrong value (swales 1.7 times too high, channels 9 times too deep, mean left in, weight doubled).
+Margins were set before the first run: 25 % in relief, 1 degree in slope, 2.5 at p99. The first run failed at p90 (+2.5 against +3.7). The fix was chosen on the fit windows (more relief along the fall); then all passed. Pools deeper than 5 cm: 0 % of six patches at 3, 5 and 8 degrees, lidar 0.09 %. The shared contract run (`tools/landform-contract`) finds no steps, jumps, face-edge or mean faults on 240 real places; its one complaint, that `relief` was not the mean-free `raw`, is mended. Each test was seen to fail on a wrong value (swales 1.7 times too high, channels 9 times too deep, mean left in, weight doubled).
 
 ## What misses
 
 - Relief in 16 m blocks is 32 % low: the zero mean per 32 m cell takes it. The coarser level has to bring it.
 - Channels are pieces of 60 to 200 m, not one line from the apex: a local rule does not know the apex. The trunk channel is the coarser level's.
 - Streaks follow the gradient they are given. Where the 32 m surface has a knoll they swirl. A gradient smoothed over 40 m gives clean sheaves (seen on a 384 m window).
-- `loose` and `d50` are not given: take them from `rock-alluvial-fan`.
+- `loose` and `d50` are not given: stone size is `sorting::fan(slope)` of `bind-sorting`.
 
 ## Tried
 

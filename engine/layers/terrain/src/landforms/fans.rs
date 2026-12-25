@@ -91,25 +91,24 @@ fn channels(s: &Site, seed: [u32; 4], live: f32, sway: f32) -> f32 {
     0.21 * f.v + levee * (bell((t - out) / wide) + bell((t + out) / wide)) - depth * bell(t / half)
 }
 
-fn height(s: &Site, seed: [u32; 4], pebbles: bool) -> f32 {
+/// Relief before the mean is taken out, m, for height pages: waves of 5 to 50 m.
+pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     let (young, live, rim) = lobes(s, seed);
     let bars = streaks(s, seed, 2, 18, 28.0, 15.0, 1.0);
     let lumps = streaks(s, seed, 3, 20, 6.0, 5.0, 1.0);
-    let mut h = rim + channels(s, seed, live, 3.0 * bars.w) + (0.05 + 0.045 * young) * (bars.v + bars.w)
-        + (0.009 + 0.010 * young) * (lumps.v + 2.2 * lumps.w);
-    if pebbles {
-        let f = streaks(s, seed, 4, 22, 1.5, 1.3, 1.0);
-        h += (0.009 + 0.007 * young) * (f.v + f.w);
-    }
-    h * strength(s)
+    strength(s) * (rim + channels(s, seed, live, 3.0 * bars.w) + (0.05 + 0.045 * young) * (bars.v + bars.w)
+        + (0.009 + 0.010 * young) * (lumps.v + 2.2 * lumps.w))
 }
 
-/// Relief before the mean is taken out, m, for height pages: waves of 5 to 50 m.
-pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { height(s, seed, false) }
+/// Lumps of 1 to 2 m, m, for a level finer than the pages (their 1.1 m cells cannot hold them).
+pub fn small(s: &Site, seed: [u32; 4]) -> f32 {
+    let f = streaks(s, seed, 4, 22, 1.5, 1.3, 1.0);
+    strength(s) * (0.009 + 0.007 * lobes(s, seed).0) * (f.v + f.w)
+}
 
-/// Relief of an alluvial fan, 32 m to 1 m.
+/// Relief of an alluvial fan with the mean of the level-18 cell taken out.
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
-    Relief { dh: zero_mean(s, |p| height(p, seed, true)), loose: 0.0, d50: 0.0 }
+    Relief { dh: zero_mean(s, |p| raw(p, seed)), loose: 0.0, d50: 0.0 }
 }
 
 /// How much a place belongs to a fan: loose ground that falls 3 to 10 degrees, up to 17 on debris
@@ -134,7 +133,7 @@ mod tests {
     const OCTAVES: [f32; 6] = [0.0208, 0.0318, 0.0540, 0.0929, 0.1448, 0.2157];
     const SLOPES: [f32; 6] = [-1.75, -0.79, 0.61, 2.12, 3.72, 7.91];
 
-    /// `relief` at `n` x `n` places, `dx` m apart from the corner of a cell, with the mean of each cell
+    /// `relief` and `small` at `n` x `n` places, `dx` m apart from the corner of a cell, with the mean of each cell
     /// worked out once (exact on a plane, where all places of a cell share it).
     fn sheet(n: usize, dx: f64, site: impl Fn(usize, usize) -> Site) -> Vec<f32> {
         let side = (32.0 / dx) as usize;
@@ -143,11 +142,11 @@ mod tests {
         let m: Vec<f32> = (0..n.div_ceil(side).pow(2)).map(|c| {
             let w = n.div_ceil(side);
             let s = site((c % w * side + side / 2).min(n - 1), (c / w * side + side / 2).min(n - 1));
-            (height(&s, SEED, true) - relief(&s, SEED).dh) / lift(&s)
+            (raw(&s, SEED) - relief(&s, SEED).dh) / lift(&s)
         }).collect();
         (0..n * n).map(|c| {
             let s = site(c % n, c / n);
-            height(&s, SEED, true) - m[c / n / side * n.div_ceil(side) + c % n / side] * lift(&s)
+            raw(&s, SEED) + small(&s, SEED) - m[c / n / side * n.div_ceil(side) + c % n / side] * lift(&s)
         }).collect()
     }
     /// dh on a square of `n` points, `dx` m apart, and the same laid on a plane of slope `g`.
@@ -228,7 +227,7 @@ mod tests {
             let h = patch(x, y, g, 64, 0.5).0;
             let mean = h.iter().sum::<f32>() / 4096.0;
             let at = |x: f64, y: f64| relief(&Site::flat(x, y, g, Ground::Alluvium), SEED).dh;
-            assert!((h[64 * 7 + 9] - at(x + 4.75, y + 3.75)).abs() < 1e-5, "the quick sheet differs from relief");
+            assert!((h[64 * 7 + 9] - at(x + 4.75, y + 3.75) - small(&Site::flat(x + 4.75, y + 3.75, g, Ground::Alluvium), SEED)).abs() < 1e-5, "the quick sheet differs from relief");
             let step = (0..32).map(|i| { let v = f64::from(i) + 0.4;
                 (at(x - 1e-3, y + v) - at(x + 1e-3, y + v)).abs().max((at(x + v, y - 1e-3) - at(x + v, y + 1e-3)).abs()) }).fold(0.0, f32::max);
             (mean, step)
