@@ -69,7 +69,8 @@ So nearly all of the visible gain is ADR 0301's. In the dawn valley the layer ad
 
 ## Open
 
-- **Not run** after the last change (rule 2, finer rounding, merge with ADR 0301's final state): the tests of the crate, clippy, any picture. `ROUND=N bench/haze_check.sh` runs all of it. In the run before, 8 of 10 library tests passed; the two that failed were wrong tests (a free air limit for the old profile, the spectral reference on the new one) and were corrected. The integration tests have not run on this branch.
+- **Not run, not compiled** after the last change (rule 2, finer rounding, merge with ADR 0301's final state): tests, clippy, any picture. `ROUND=N bench/haze_check.sh` runs all of it. One commit earlier `cpu`, `distance`, `gpu`, `orbit` and `sky` passed; the skyline test read 2.30% (limit 2.5% since ADR 0301); `irradiance` crashed once without the GPU lock and passed twice with it.
+- The finer table is on for every picture and has not been compared picture against picture with the old one.
 - Orbit view and winter with the layer have not been looked at.
 - Climate and solar hour are Salt Lake's wherever the camera is. Wrong month in the southern hemisphere. Needs a fade to the preset with distance before it can be a default.
 - `weather` has a winter haze of its own. Only one of them may own January.

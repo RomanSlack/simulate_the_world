@@ -1,7 +1,7 @@
 #!/bin/bash
 # All tests of stw-atmosphere on the pod, one result line each; logs in out/haze-ROUND (ADR 0184).
 #   tools/remote env ROUND=N bench/haze_test.sh
-export CARGO_BUILD_JOBS=3; L=out/haze-${ROUND:?}; mkdir -p "$L"
+export CARGO_BUILD_JOBS=2; L=out/haze-${ROUND:?}; mkdir -p "$L"
 /root/l2/l2slot cargo test -p stw-atmosphere --no-run > "$L/test-build.txt" 2>&1; r=$?; echo "test build exit $r $(date +%T)"
 [ $r = 0 ] || { grep -A8 '^error' "$L/test-build.txt" | head -30; exit 1; }
 for t in "--lib" "--test distance" "--test cpu" "--test orbit" "--test sky" "--test irradiance" "--test aerial" "--test gpu"; do
