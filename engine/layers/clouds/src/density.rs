@@ -175,10 +175,10 @@ pub fn cumulus_reach(s0: f64, hz: f64, thick: f64) -> f64 {
 #[allow(clippy::too_many_arguments)]
 pub fn cumulus_sigma(s0: f64, reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f64, r_liq: f64) -> f64 {
     let base = (80.0 - 0.45 * puff_coarse_m - 0.35 * (puff_m - puff_coarse_m)).clamp(0.0, 420.0);
-    // Puffs belong to a parent: outside the outline they push less, so few float alone.
+    // Puffs belong to a parent: outside the outline their push fades out, so none float alone.
     let mut push = puff_m * (0.55 + 0.45 * smoothstep(0.0, 400.0, hz));
     if push > 0.0 {
-        push *= 0.35 + 0.65 * smoothstep(-150.0, 250.0, s0);
+        push *= smoothstep(-120.0, 200.0, s0);
     }
     let s = (reach + push).min(hz - base);
     if s <= 0.0 {
@@ -461,7 +461,8 @@ mod tests {
         assert!(sigma(800.0, 0.0, 700.0) > 0.0 && sigma(800.0, 0.0, 1100.0) == 0.0); // dome top at 980 m
         assert!(sigma(800.0, 300.0, 1100.0) > 0.0 && sigma(800.0, -300.0, 800.0) == 0.0); // turret, crease
         assert!(cumulus_reach(-600.0, 1500.0, 2600.0) <= -600.0 && cumulus_reach(50.0, 1500.0, 2600.0) < -400.0); // no slab at the cap
-        assert!(sigma(-60.0, 400.0, 150.0) > 0.0 && sigma(-100.0, 0.0, 300.0) == 0.0); // side bulge
+        assert!(sigma(100.0, 300.0, 500.0) > 0.0 && sigma(100.0, 0.0, 500.0) == 0.0); // side bulge
+        assert_eq!(sigma(-130.0, 460.0, 150.0), 0.0); // no fragments outside the outline
         assert_eq!(sigma(5000.0, 0.0, 2600.0), 0.0); // the cap holds below the layer top
     }
 }

@@ -341,9 +341,9 @@ float cl_cumulus_sigma(float s0, float reach, float puff, float coarse, float hz
     // Condensation level: flat, lifted a little where the lobes part.
     float fine = puff - coarse;
     float base = clamp(80.0 - 0.45 * coarse - 0.35 * fine, 0.0, 420.0);
-    // Puffs belong to a parent: outside the outline they push less, so few float alone.
+    // Puffs belong to a parent: outside the outline their push fades out, so none float alone.
     float push = puff * (0.55 + 0.45 * cl_smoothstep(0.0, 400.0, hz));
-    if (push > 0.0) push *= 0.35 + 0.65 * cl_smoothstep(-150.0, 250.0, s0);
+    if (push > 0.0) push *= cl_smoothstep(-120.0, 200.0, s0);
     float s = min(reach + push, hz - base);
     if (s <= 0.0) return 0.0;
     // Growing towers have a crisp skin; the thin rim of the base and the scraps beside a cloud
