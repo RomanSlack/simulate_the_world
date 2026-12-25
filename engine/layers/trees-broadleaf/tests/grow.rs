@@ -58,3 +58,34 @@ fn single_leaders_have_a_bare_stem() {
         assert!(sp.scaffolds.1 > 0 || share < 0.02, "{} v{} (h {}): {:.0}% of the leaves on the stem", sp.name, a.variant, a.height_m, 100.0 * share);
     }
 }
+
+/// Leaves hang on drawn wood. The thinnest drawn wood was one size for a 20 m cottonwood and a
+/// 3 m willow, so the outer half of a small crown had leaves and no branches, and past the first
+/// level of detail (from 9 m away) no wood at all.
+#[test]
+fn small_crowns_keep_the_wood_their_leaves_hang_on() {
+    let mut bad = Vec::new();
+    for c in library().iter().filter(|c| c.arch.variant < 2) {
+        let (a, sp) = (&c.arch, &SPECIES[c.arch.species as usize]);
+        let wood: Vec<glam::Vec3> = a.bark[0].vertices.iter().map(|v| v.pos.into()).collect();
+        let mut gap: Vec<f32> = c.leaves[..200]
+            .iter()
+            .map(|l| {
+                let q = glam::Vec3::new((l.0[0] & 0xffff) as f32, (l.0[0] >> 16) as f32, (l.0[1] & 0xffff) as f32);
+                let p = c.origin + q * (c.extent / 65535.0);
+                wood.iter().map(|w| w.distance_squared(p)).fold(f32::MAX, f32::min).sqrt()
+            })
+            .collect();
+        gap.sort_by(f32::total_cmp);
+        // Longest way along a shoot from the wood, plus the distance between two rings.
+        let step = (0.021 * a.height_m).clamp(0.09, 0.42);
+        let reach = 1.3 * (1.1 * step + 0.2).min(0.75) + step;
+        let tris = a.bark.each_ref().map(|m| m.triangles());
+        eprintln!("{:22} v{} h {:4.1}: leaf to wood p50 {:.2} p95 {:.2} of {reach:.2} m, wood {tris:?}", sp.name, a.variant, a.height_m, gap[100], gap[190]);
+        // Not level 2: under 70 px thin wood is not worth its triangles.
+        if gap[190] > reach || tris[1] == 0 {
+            bad.push(sp.name);
+        }
+    }
+    assert!(bad.is_empty(), "leaves without wood: {bad:?}");
+}

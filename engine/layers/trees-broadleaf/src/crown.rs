@@ -17,7 +17,7 @@ use glam::{Vec2, Vec3};
 use crate::grow::{Archetype, Branch, LODS, Mesh, Rng, tube};
 use crate::species::{SPECIES, Species};
 
-/// Thinnest drawn wood per LOD (m).
+/// Thinnest drawn wood per LOD (m). The two near ones are for a tree 20 m tall, less in proportion below.
 const WOOD_MIN_R: [f32; LODS] = [0.0045, 0.02, 0.07];
 /// Radius of a limb per metre to its farthest twig (m^-1.15, by eye from cottonwood photos).
 const LIMB_R_PER_M: f32 = 0.0095;
@@ -432,10 +432,12 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     }
     let mut bark: [Mesh; LODS] = Default::default();
     for (l, m) in bark.iter_mut().enumerate() {
+        // Levels change with the height in pixels. The far one stays: under 70 px leaves hide thin wood.
+        let min_r = WOOD_MIN_R[l] * if l < 2 { (h / 20.0).min(1.0) } else { 1.0 };
         for b in &chains {
-            let keep = b.radii.iter().take_while(|&&r| r >= WOOD_MIN_R[l]).count();
+            let keep = b.radii.iter().take_while(|&&r| r >= min_r).count();
             if keep > 1 {
-                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec() }, WOOD_MIN_R[l], l);
+                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec() }, min_r, l);
             }
         }
     }
