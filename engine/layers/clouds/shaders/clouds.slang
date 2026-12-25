@@ -45,6 +45,9 @@ float cl_sample(uint ch, float3 y)
     return (cl_volume_tap(0u, ch, y) - cl_pf(23u + ch)) / CL_Q_SCALE;
 }
 
+// The parity kernel has no ridge map (orography.rs).
+float cl_ridge(float3 o) { return 0.0; }
+
 // Three cellular octaves at y (0 to 1 each).
 float3 cl_puff_tap(float3 y)
 {

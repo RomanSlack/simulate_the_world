@@ -317,9 +317,13 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         float vprob = pow(lerp(cf.thick.z, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
         // The lower deck receives the projected solar flux. At grazing
         // incidence the illuminated side of a tower still faces the sun.
-        float projected = lerp(saturate(lc.mu0), 1.0, smoothstep(.25, .8, hgt));
+        // ADR 0098: so does any flank with little cloud between it and the sun, at any height,
+        // and thin scraps there are lit through, not dark as the parcel density alone says.
+        float sunlit = exp(-0.25 * tau) * (1.0 - icef);
+        float projected = lerp(saturate(lc.mu0), 1.0, max(smoothstep(.25, .8, hgt), sunlit));
+        float scatter = max(min(dprob, 1.0) * vprob, 0.55 * sunlit);
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 * projected / (1.0 + cf.thick.w * tau) * min(dprob, 1.0) * vprob * open;
+           + 0.25 * projected / (1.0 + cf.thick.w * tau) * scatter * open;
     }
     if (slab_w > 0.0)
     {

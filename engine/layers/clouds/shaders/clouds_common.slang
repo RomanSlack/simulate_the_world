@@ -56,23 +56,20 @@ static const float CL_EP2 = 0.00673949674228;
 // clouds-0012 cumulus shape (density.rs CU_*, noise.rs CU_BILLOW_*).
 static const float CL_CU_GRAD = 3.4e-4;
 static const float CL_CU_S0 = 1200.0;
-static const float CL_CU_ASPECT = 1.0;
-// clouds-0015 (density.rs CU_TOP_*): soft per-cloud cap plus vertical billows on the top.
+// clouds-0015 (density.rs CU_TOP_*): soft per-cloud cap.
 static const float CL_CU_TOP_MIN = 0.6;
 static const float CL_CU_TOP_MAX = 0.85;
 static const float CL_CU_TOP_GROW = 2000.0;
-static const float CL_CU_TOP_BILLOW = 0.6;
-static const float CL_CU_TOP_FINE = 0.3;
-static const float CL_CU_TOP_LIFT_IN = 150.0;
-static const float CL_CU_BASE_ROUND = 120.0;
+static const float CL_CU_LEAN = 0.04; // m per m of height and m/s of shear
+static const float CL_RIDGE_GAIN = 0.4;
 static const float CL_CU_LWC1 = 0.6e-3;
 static const float CL_CU_BILLOW_AMP = 0.2;
 // ADR 0098: puff displacement (m) of the octaves at 1600, 800, 400 / 200, 100, 50 / 25, 12.5 m
 // (about 0.2 to 0.4 of the wavelength, more for the small ones), and a bound on the push.
-static const float3 CL_PUFF_AMP0 = float3(320.0, 260.0, 150.0);
+static const float3 CL_PUFF_AMP0 = float3(420.0, 330.0, 170.0);
 static const float3 CL_PUFF_AMP1 = float3(80.0, 42.0, 22.0);
 static const float3 CL_PUFF_AMP2 = float3(12.0, 6.5, 0.0);
-static const float CL_PUFF_MAX = 600.0;
+static const float CL_PUFF_MAX = 720.0;
 static const float CL_CIRRUS_TAU = 0.7;
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
@@ -97,6 +94,7 @@ struct ClLayer
     float3 d;      // advection displacement (m, ECEF), wind x time since the snapshot
     float cu;      // clouds-0012: cumulus weight before the footprint fade (0: stratiform)
     float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m)
+    float ridge;   // ADR 0098: coverage excess per km of terrain height over its surroundings
     float tau;     // clouds-0012: column optical depth (high-layer sheets)
 };
 
@@ -209,6 +207,7 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     // The baked path also reads L.cu when estimating ice fraction.
     float convective = cl_smoothstep(0.3, 0.6, land) * (1.0 - cl_smoothstep(0.6, 0.9, v[1]));
     L.cu = cl_pf(27u) * (l >= 2u ? 1.0 : convective * (1.0 - cl_smoothstep(0.08, 0.32, v[7])));
+    L.ridge = l == 0u ? CL_RIDGE_GAIN * convective * (1.0 - cl_smoothstep(0.08, 0.32, v[7])) : 0.0;
     L.sig1 = 1.5 * CL_CU_LWC1 / (1000.0 * r_liq);
     L.c0 = v[0];
     L.cc = v[1];
@@ -285,6 +284,9 @@ float cl_billow(uint l, float3 d, float fp, out float coarse)
 // How open the last evaluated cumulus sample is to its surroundings (ADR 0098): below 1 in the
 // creases between puffs, above on their crowns. Only the marcher's lighting reads it.
 static float cl_openness;
+// Height of that sample over the cloud's own depth (at most 1 km of it), -1 for other clouds:
+// the shaded underside is the lowest part of each cloud, not of the weather layer.
+static float cl_rise;
 
 // Puff displacement in metres (noise.rs puff, ADR 0098): round bulges with sharp creases, three
 // octaves per fetch. `coarse`: the part of the 1600 to 400 m octaves.
@@ -305,11 +307,11 @@ float cl_puff(uint l, float3 d, float fp, out float coarse)
             float3 y = cl_pf3(b + 10u) + float3(dot(cl_pf3(b), d), dot(cl_pf3(b + 3u), d), dot(cl_pf3(b + 6u), d)) * cl_pf(b + 9u);
             float3 p = w * (cl_puff_tap(y) - mean);
             acc += dot(p, k == 0u ? CL_PUFF_AMP0 : (k == 1u ? CL_PUFF_AMP1 : CL_PUFF_AMP2));
-            open += dot(p, k == 0u ? float3(0.35, 0.55, 0.55) : (k == 1u ? float3(0.4, 0.25, 0.15) : float3(0.1, 0.0, 0.0)));
+            open += dot(p, k == 0u ? float3(0.5, 0.8, 0.8) : (k == 1u ? float3(0.45, 0.2, 0.1) : float3(0.0, 0.0, 0.0)));
         }
         if (k == 0u) coarse = acc;
     }
-    cl_openness = clamp(open, 0.35, 1.3);
+    cl_openness = clamp(open, 0.3, 1.25);
     return acc;
 }
 
@@ -332,15 +334,16 @@ float cl_cumulus_sigma(float s0, float reach, float puff, float coarse, float hz
 {
     // Condensation level: flat, lifted a little where the lobes part.
     float fine = puff - coarse;
-    float base = clamp(60.0 - 0.3 * coarse - 0.9 * fine, 0.0, 320.0);
+    float base = clamp(80.0 - 0.45 * coarse - 0.35 * fine, 0.0, 420.0);
     float s = min(reach + puff * (0.55 + 0.45 * cl_smoothstep(0.0, 400.0, hz)), hz - base);
     if (s <= 0.0) return 0.0;
     // Growing towers have a crisp skin; the thin rim of the base and the scraps beside a cloud
     // are mixing with dry air and fade out over a hundred metres.
     float dry = cl_smoothstep(250.0, -150.0, s0) + 0.5 * cl_smoothstep(500.0, 0.0, hz);
-    float edge = cl_smoothstep(0.0, max(1.5 * fp, 25.0 + 110.0 * dry), s) * (1.0 - 0.7 * cl_smoothstep(100.0, -250.0, s0));
+    float edge = cl_smoothstep(0.0, max(1.5 * fp, 25.0 + 110.0 * dry), s) * (1.0 - 0.85 * cl_smoothstep(100.0, -250.0, s0));
+    cl_rise = saturate(hz / clamp(sqrt(max(s0, 0.0) * CL_CU_S0), 350.0, 1000.0));
     // The even light under a base hides its creases.
-    cl_openness = lerp(1.0, cl_openness, 0.2 + 0.8 * cl_smoothstep(100.0, 800.0, hz));
+    cl_openness = lerp(1.0, cl_openness, cl_smoothstep(50.0, 700.0, hz));
     return sig1 * pow(max(hz - 0.5 * base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
 }
 
@@ -364,6 +367,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
 {
     icef_l = 0.0;
     if (L.sigma_l <= 0.0) return 0.0;
+    if (L.ridge > 0.0) L.off -= L.ridge * cl_ridge(o);
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
@@ -421,6 +425,8 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float cu = 0.0;
     if (wcu > 0.0)
     {
+        // Towers lean downshear as they rise (ADR 0098).
+        if (l < 2u) shift += L.shear * (CL_CU_LEAN * (h - L.z0));
         float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
         if (l == 2u)
         {
