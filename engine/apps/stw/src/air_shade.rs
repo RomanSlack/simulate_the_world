@@ -15,12 +15,13 @@ use crate::horizon::Pages;
 const N: usize = TERRAIN_SHADE_SIZE as usize;
 /// 102 km across; the sun's half shadow behind a crest 20 km away is as wide.
 const TEXEL_M: f64 = 200.0;
-/// Data level read (150 m cells).
-const LEVEL: u8 = 16;
+/// Data level read (38 m cells). A coarse mean cuts sharp crests down, and air next to them then
+/// counts as sunlit right beside the sun, where haze is brightest.
+const LEVEL: u8 = 18;
 /// A new grid starts when the camera is this far from the centre of the last.
 const MOVE_M: f64 = 6_000.0;
-/// Rows of a new grid read per frame (2,048 heights); the last grid serves until it is full.
-const ROWS_PER_FRAME: usize = 4;
+/// Rows of a new grid read per frame (2,048 heights: four per texel, the highest counts); the last grid serves until it is full.
+const ROWS_PER_FRAME: usize = 1;
 /// The map is swept again when the sun has moved this far (a shadow 10 km long moves 9 m).
 const SUN_STEP_RAD: f64 = 0.000_9;
 /// But not more often than this many frames (fast clock).
@@ -53,7 +54,9 @@ impl Grid {
             let n = (j as f64 + 0.5 - 0.5 * N as f64) * TEXEL_M;
             for i in 0..N {
                 let e = (i as f64 + 0.5 - 0.5 * N as f64) * TEXEL_M;
-                self.g.h[j * N + i] = (height(src, (self.up + (self.east * e + self.north * n) / r).normalize()) - self.h0) as f32;
+                let q = 0.25 * TEXEL_M;
+                let top = [(-q, -q), (q, -q), (-q, q), (q, q)].map(|(x, y)| height(src, (self.up + (self.east * (e + x) + self.north * (n + y)) / r).normalize()));
+                self.g.h[j * N + i] = (top.into_iter().fold(f64::NEG_INFINITY, f64::max) - self.h0) as f32;
             }
             self.rows = j + 1;
         }
