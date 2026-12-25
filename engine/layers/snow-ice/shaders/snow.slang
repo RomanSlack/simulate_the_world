@@ -151,7 +151,7 @@ void drift_bake_cs(uint3 id : SV_DispatchThreadID)
 
 // Where snow lies (src/lay.rs): r rank, g rank deviation lost in the texel, b steep share,
 // a sun dose / 2; one layer per grid, 4 m, 12 m and 36 m cells.
-[[vk::binding(14, 0)]] Texture2DArray<float4> lay_map;
+[[vk::binding(20, 0)]] Texture2DArray<float4> lay_map;
 
 struct Lay
 {

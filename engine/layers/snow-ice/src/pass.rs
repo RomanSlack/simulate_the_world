@@ -615,7 +615,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(r.view(BED)) },
                     wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
-                    wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&sh.lay_view) },
+                    wgpu::BindGroupEntry { binding: 20, resource: wgpu::BindingResource::TextureView(&sh.lay_view) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
