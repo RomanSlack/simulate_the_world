@@ -20,7 +20,7 @@
 use glam::DVec3;
 use stw_planet_shape::ellipsoid::WGS84;
 
-use crate::density::{CloudParams, R_COV, east_north};
+use crate::density::{CloudParams, R_COV, drift, east_north, turn};
 use crate::noise::{CDF_N, CloudNoise, OctaveXf, VOL_N};
 use crate::snapshot::{N_LAYERS, NLAT, NLON, Snapshot};
 
@@ -49,14 +49,15 @@ fn f(x: f64) -> u32 {
     (x as f32).to_bits()
 }
 
-fn octave_words(o: &OctaveXf, x_anchor: DVec3) -> [u32; OCTAVE_WORDS] {
-    let y = o.apply(x_anchor.to_array());
+/// `angle`: how far the pattern has turned about Earth's axis (`density::drift`).
+fn octave_words(o: &OctaveXf, x_anchor: DVec3, angle: f64) -> [u32; OCTAVE_WORDS] {
+    let y = o.apply(turn(x_anchor, -angle).to_array());
+    let (s, c) = angle.sin_cos();
     let red = y.map(|v| v - v.floor());
     let mut w = [0u32; OCTAVE_WORDS];
     for i in 0..3 {
-        for j in 0..3 {
-            w[i * 3 + j] = f(o.rot[i][j]);
-        }
+        let r = o.rot[i];
+        w[3 * i..3 * i + 3].copy_from_slice(&[f(c * r[0] - s * r[1]), f(s * r[0] + c * r[1]), f(r[2])]);
     }
     w[9] = f(o.inv_period_m);
     w[10] = f(red[0]);
@@ -86,8 +87,10 @@ pub fn param_words(
     params[3..6].copy_from_slice(&[f(up.x), f(up.y), f(up.z)]);
     params[6..9].copy_from_slice(&[f(e.x), f(e.y), f(e.z)]);
     params[9..12].copy_from_slice(&[f(n.x), f(n.y), f(n.z)]);
-    // Q of the anchor for cl_height (clouds_common.slang); words 13 and 14 are free.
+    // Q of the anchor for cl_height (clouds_common.slang); word 14 is free.
     params[12] = f((anchor.x * anchor.x + anchor.y * anchor.y) / (WGS84.a * WGS84.a) + (anchor.z * anchor.z) / (WGS84.b * WGS84.b) - 1.0);
+    let (own_s, angle) = drift(dt_s);
+    params[13] = f(own_s);
     params[15] = f(dt_s);
     let (i0, j0, nh, nw) = window;
     assert!(i0 + nh <= NLAT && j0 + nw <= NLON);
@@ -104,19 +107,19 @@ pub fn param_words(
     let mut at = PARAM_OCTAVES;
     for l in 0..N_LAYERS {
         for o in &noise.cover[l] {
-            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, x_cov_a));
+            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, x_cov_a, angle));
             at += OCTAVE_WORDS;
         }
     }
     for l in 0..N_LAYERS {
         for o in &noise.erosion[l] {
-            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, anchor));
+            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, anchor, angle));
             at += OCTAVE_WORDS;
         }
     }
     for l in 0..N_LAYERS {
         for j in 0..crate::noise::CU_BILLOW_LAMBDA_M.len() {
-            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(&noise.billow_octave(l, j), anchor));
+            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(&noise.billow_octave(l, j), anchor, angle));
             at += OCTAVE_WORDS;
         }
     }

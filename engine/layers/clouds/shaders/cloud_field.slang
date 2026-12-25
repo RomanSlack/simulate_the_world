@@ -57,7 +57,7 @@ CloudCol cl_column(float3 o)
     float sl = sin(lat), cl = cos(lat), so = sin(lon), co = cos(lon);
     float3 e = float3(-so, co, 0.0);
     float3 nn = float3(-sl * co, -sl * so, cl);
-    float dt = cl_pf(15u);
+    float dt = cl_pf(13u); // seconds of the columns' own wind (density.rs drift)
     CloudCol c;
     c.land = s[7].z;
     bool regional = cl_pf(29u) != 0.0 && cl_pf(31u) == 0.0;
@@ -103,7 +103,7 @@ float cl_upslope(ClLayer low, float3 o, float h, float fp, out float hn)
     float margin = min(min(tile.x, tile.y), min(1.0 - tile.x, 1.0 - tile.y));
     if (margin <= 0.0) return 0.0;
     float2 metres = float2(111320.0 * cos(radians(ll.x)), -111320.0);
-    float2 wind = float2(dot(low.d, cl_pf3(6u)), dot(low.d, cl_pf3(9u))) / max(cl_pf(15u), 0.01);
+    float2 wind = float2(dot(low.d, cl_pf3(6u)), dot(low.d, cl_pf3(9u))) / max(cl_pf(13u), 0.01);
     float2 uv = 720.0 / float2(CL_NLON, CL_NLAT);
     float ground = cl_columns.SampleLevel(cl_column_sampler, float3(tile * uv, 7.0), 0.0).w;
     float2 upstream = clamp(tile - wind * 480.0 / metres, 0.001, 0.999);
