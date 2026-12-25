@@ -433,6 +433,26 @@ fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &Terrai
     PathFile::parse_with_planet(&text, planet).expect("stand path")
 }
 
+/// `--stops "lat,lon,heading,pitch,eye,fov;..."` (with `--stand`, which sets the world and the
+/// profile): several still poses in one run, so a review set loads the world once. Stop k is
+/// held around path frame 1000 k + 500 (`--shots 500,1500,...`).
+fn stops_path(stops: &str, surface: &TerrainSurface) -> PathFile {
+    use stw_flight_camera::SurfaceQuery;
+    let mut text = "format = \"stw.path/1\"\nname = \"stops\"\nplanet = \"wgs84\"\ndescription = \"still poses\"\n\n[[segment]]\nkind = \"fly\"\nname = \"stops\"\n\n".to_string();
+    for (k, s) in stops.split(';').enumerate() {
+        let v: Vec<f64> = s.split(',').map(|x| x.trim().parse().expect("--stops numbers")).collect();
+        let &[lat, lon, heading, pitch, eye, fov] = v.as_slice() else { panic!("--stops lat,lon,heading,pitch,eye,fov;...") };
+        let h = eye - surface.distance(stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0)).expect("terrain height").0;
+        eprintln!("stw: stop {k} at {lat:.5}, {lon:.5}: eye {h:.2} m");
+        // four equal keys: the camera is at rest between the middle two
+        for t in [0, 3, 6, 9] {
+            text += &format!("[[segment.key]]\nt = {}.0\nposition = [{lat}, {lon}, {h}]\nheading_deg = {heading}\npitch_deg = {pitch}\nroll_deg = 0.0\nfov_y_deg = {fov}\n\n", 10 * k + t);
+        }
+    }
+    let planet = stw_flight_camera::planet::by_name("wgs84").expect("wgs84");
+    PathFile::parse_with_planet(&text, planet).expect("stops path")
+}
+
 /// Live start at a standpoint: from the still path into the interactive camera, on foot
 /// at eye height `walk_eye` (or flying, for an aerial standpoint more than 10 m up).
 fn enter_stand(ctl: &mut Controller, walk_eye: Option<f64>, fov_deg: Option<f64>, surface: &TerrainSurface) {
@@ -814,7 +834,9 @@ impl Run {
         let season = season_key(&args, world);
         let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
+        let stops = std::env::args().skip_while(|a| a != "--stops").nth(1);
         let path = match args.stand {
+            Some(_) if stops.is_some() => stops_path(&stops.unwrap(), &surface),
             Some(mut st) => {
                 let mut eye = args.eye_m;
                 if args.plane {
