@@ -601,7 +601,10 @@ pub fn pack(blocks: Vec<Block>) -> Vec<Page> {
             let e = hi - lo;
             let k = if e.x > e.y.max(e.z) { 0 } else if e.y > e.z { 1 } else { 2 };
             part.sort_by(|a, b| a.0.origin[k].total_cmp(&b.0.origin[k]).then(a.0.seed.cmp(&b.0.seed)));
-            let rest = part.split_off(part.len() / 2);
+            // as many pages as it needs, each nearly full
+            let need = (verts as f64 / PAGE_VERTS as f64).max(idx as f64 / PAGE_IDX as f64);
+            let pages = ((1.06 * need).ceil() as usize).max(2);
+            let rest = part.split_off((part.len() * (pages / 2) / pages).max(1));
             parts.push(rest);
             parts.push(part);
             continue;

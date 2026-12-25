@@ -32,7 +32,7 @@ static const uint PAGE_IDX = 4096u;
 // How far a page has sunk back into the terrain (m), which carries the same rock from there.
 float sunk(Page g, float dist)
 {
-    return smoothstep(0.70 * F.cam_sub.w, F.cam_sub.w, dist) * 3.2;
+    return smoothstep(0.85 * F.cam_sub.w, F.cam_sub.w, dist) * 3.2;
 }
 float3 from_camera(int3 origin) { return float3(origin - F.cam.xyz) / 512.0 - F.cam_sub.xyz; }
 

@@ -331,7 +331,8 @@ impl OutcropGpu {
         }
         if st.full {
             st.scale = (st.scale * 1.04).min(8.0);
-        } else if st.free.len() > PAGES / 2 {
+        } else if st.free.len() > PAGES / 8 {
+            // grows back until an eighth is left, and rests there
             st.scale = (st.scale / 1.01).max(1.0);
         }
         let patience = if st.full || st.free.len() < PAGES / 8 { 2 } else { 600 };
