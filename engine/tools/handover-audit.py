@@ -293,15 +293,19 @@ def wetness(ref):
     a = src(ref, "apps/stw/shaders/app.slang")
     i = a.find("outc -= substrate * saturation")
     blk = a[a.rfind("if (rp.shower.x", 0, i):i]
-    helper = "stand_hides(" in blk
-    canopy_term = "blades_hide" in blk
-    print("\n## Rain: share of the light kept in full rain (saturation 0.91)")
-    k = lambda e, rock=0.0: 1 - 0.91 * (0.48 - 0.13 * rock) * e
-    rows = [("bare soil", 1.0), ("grass blade pixel", 0.0), ("grass canopy, cover 1", 0.0 if canopy_term else 1.0),
-            ("placed tree (early return)", 0.0), ("stand canopy, a = 1", 0.0), ("shrub canopy", 0.0),
-            ("mapped conifer, a = -4", 0.0 if helper else 1.0), ("stand crown on class 1 rock, a = -2", 0.0 if helper else 1.0)]
-    for n, e in rows:
-        print(f"  {n:38} {k(e):.2f}")
+    j = a.find("if (rp.snow.z > 0.0)")
+    melt = a[j:a.find("if (rp.runoff.w > 0.0", j)]
+    marked, plants = "stand_hides(" in blk, "canopy_plants(" in blk
+    marked_m, stand_m = "stand_hides(" in melt, "stand_surface" in melt
+    tau = lambda e: 1 - math.exp(-(0.36 + 0.24 / math.tan(math.radians(e))))
+    grass = lambda e: 1 - tau(e) * plants
+    print("\n## Share of the light kept: full rain (saturation 0.91), full thaw")
+    rows = [("bare soil", 1, 1), ("grass field at 15 m, view 10 deg", 1 - tau(10), 1 - tau(10)), ("grass field at 60 m, view 10 deg", grass(10), 1 - tau(10) * ("canopy_plants(" in melt)),
+            ("grass field at 15 m, view 30 deg", 1 - tau(30), 1 - tau(30)), ("grass field at 60 m, view 30 deg", grass(30), 1 - tau(30) * ("canopy_plants(" in melt)),
+            ("placed tree (early return)", 0, 0), ("stand canopy, a = 1", 0, 1 - stand_m), ("shrub canopy", 0, 1 - stand_m),
+            ("mapped conifer, a = -4", 1 - marked, 1 - marked_m), ("stand crown on class 1 rock, a = -2", 1 - marked, 1 - marked_m)]
+    for n, e, m in rows:
+        print(f"  {n:36} {1 - 0.91 * 0.48 * e:.2f} {1 - 0.32 * m:.2f}")
 
 
 # ---------------------------------------------------------------- snow kept by plants
