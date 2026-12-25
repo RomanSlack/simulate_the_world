@@ -392,7 +392,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
         // scales its direct share.
-        if (tr.a >= 1.0)
+        // A grass blade drawn over the tree owns the pixel (grass tests vis.depth, trees
+        // included), so trunks stand in the grass.
+        bool blade_over = rp.trees.y > 0.5 && grass_surface.Load(int3(px, 0)).r >= 0.5;
+        if (tr.a >= 1.0 && !blade_over)
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
             // The tree's ambient part includes light off sunlit ground (ground_bounce in

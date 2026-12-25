@@ -726,15 +726,18 @@ FsOut bark_fs(VOut i)
         weather = wood_noise(p * float3(4.8,4.8,2.5), i.seed) * (1.0 - smoothstep(.16,.55,fp));
     float2 uv = float2(i.uv.x, i.uv.y * i.scale);
     float2 filter = fwidth(uv);
-    float span = max(filter.x * 24.0, filter.y * 4.7);
+    // Old cottonwood and willow bark splits into long interlacing ridges.
+    int around = uint(s.refl.w) == 4u ? 24 : 38;
+    float2 plates = float2(float(around), uint(s.refl.w) == 4u ? 4.7 : 1.9);
+    float span = max(filter.x * plates.x, filter.y * plates.y);
     if (span < 1.2)
     {
         float fibre = wood_noise(p * float3(61,61,17), i.seed + 3u);
         float fleck = wood_noise(p * float3(182,182,60), i.seed + 17u);
-        float2 q = uv * float2(24.0, 4.7) + float2(weather*.53 + .10*fibre, .13*fibre) + .046*fleck;
-        plate = bark_flake(q, 24, i.seed, span) * (1.0 - smoothstep(.35,1.2,span));
+        float2 q = uv * plates + float2(weather*.53 + .10*fibre, .13*fibre) + .046*fleck;
+        plate = bark_flake(q, around, i.seed, span) * (1.0 - smoothstep(.35,1.2,span));
         if (span < .38)
-            chip = bark_flake(q*3.0 + .14*fibre, 72, i.seed + 73u, span*3.0) * (1.0 - smoothstep(.11,.38,span));
+            chip = bark_flake(q*3.0 + .14*fibre, 3 * around, i.seed + 73u, span*3.0) * (1.0 - smoothstep(.11,.38,span));
         grain = fibre * (1.0 - smoothstep(.006,.021,fp)) + fleck * (1.0 - smoothstep(.002,.009,fp));
         if (fp < .004)
             grain += .75 * wood_noise(p * float3(670,670,230), i.seed + 29u) * (1.0 - smoothstep(.001,.004,fp));
