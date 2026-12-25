@@ -30,9 +30,9 @@ one() {
     --clouds --trees --grass --shrubs --rock --forest --rivers --materials analytic "$@" > "$out/$n.txt" 2>&1 || { echo "FAIL $out $n"; tail -4 "$out/$n.txt" | cut -c1-300; }
   grep -m3 "wgpu error" "$out/$n.txt"
   local f="$out/raw/$n-shot-00000.ppm"
-  [ -f "$f" ] && python3 -c "from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2], quality=95)" "$f" "$out/$n.jpg" && rm "$f" && echo "ok $out $n"
+  [ -f "$f" ] && python3 -c "from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2], quality=95)" "$f" "$out/$n.jpg" && echo "ok $out $n"
 }
-for o in $OUTS; do rm -rf "${o%%=*}"; mkdir -p "${o%%=*}/raw"; done
+for o in $OUTS; do [ -e "${o%%=*}" ] && { echo "${o%%=*} exists, use a new name"; exit 1; }; mkdir -p "${o%%=*}/raw"; done
 IFS=';' read -ra all <<< "$list"
 for q in "${all[@]}"; do for o in $OUTS; do
   while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
