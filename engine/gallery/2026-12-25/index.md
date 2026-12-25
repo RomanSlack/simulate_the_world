@@ -77,3 +77,7 @@
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `sage-01-vv001.jpg`, `sage-02-vv009.jpg`, `sage-03-eye-height.jpg`, `sage-04-owner-lowsun.jpg`, `sage-05-owner-ground.jpg`, `sage-06-owner.jpg`, `sage-07-from-30m.jpg`: live engine, home valley steppe without (top) and with (bottom) the grown sagebrush, rabbitbrush and bitterbrush of ADR 0126, one binary, `STW_STEPPE_SHRUBS=0` and default. In 07 the change to the far steppe shows at 300 m.
+- `view-ridge-01-no-squares.jpg`: rock no longer ends on the borders of 38 m cells (noisy vote of four cells, soil and brush in the pockets). Live engine, RTX 4090.
+- `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
+- `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
+- `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
