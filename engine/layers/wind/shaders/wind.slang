@@ -10,13 +10,14 @@
 //     9..26 terrain exposure around the camera, laid out as shelter.slang's grid: two rows
 //           projecting relative ECEF onto 8 by 8 cells of about 150 m, then the cells
 //     27    beyond that parallel: xyz lattice shift per eddy size (cells), w east scale
+//     28    x: 1 = plants answer as damped oscillators (ADR 0191), 0 = ADR 0100's sway
 //
 // Three sizes of eddy travel downwind, each at its own share of the mean speed, so a gust front
 // crosses the meadow while its detail changes. Cells come from integer hashing only.
 #ifndef STW_WIND
 #define STW_WIND
 
-static const uint WIND_ROWS = 28u;
+static const uint WIND_ROWS = 29u;
 static const float WIND_CLOCK = 512.0;
 static const float WIND_TAU = 6.2831853;
 static const float3 WIND_INV_CELL = float3(1.0 / 74.0, 1.0 / 27.0, 1.0 / 9.0); // cells (m)
@@ -123,9 +124,10 @@ float2 wind_velocity(float4 w[WIND_ROWS], float3 p, uint prev, float lag)
     return mean * gust + float2(-mean.y, mean.x) * (0.6 * n.y);
 }
 
-// `wind_velocity` of this frame (xy) and the last (zw) at about the price of one. The air moves
-// a small part of a cell per frame; after a jump of the clock both are this frame's.
-float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
+// Wind of this frame (xy) and the last (zw) at about the price of one, with each eddy size at its
+// own strength `amp` and read `ago` seconds in the past. The air moves a small part of a cell per
+// frame; after a jump of the clock both are this frame's.
+float4 wind_pair_past(float4 w[WIND_ROWS], float3 p, float3 amp, float3 ago)
 {
     float2 mean = float2(w[0].w, w[1].w);
     float speed = w[8].z;
@@ -134,8 +136,6 @@ float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
     float4 at = wind_map(w, p);
     float2 d = at.xy;
     float2 dir = mean / speed;
-    float3 slow = WIND_TAU * speed * WIND_CARRY * WIND_INV_CELL * lag * 0.5;
-    float3 amp = WIND_AMP / sqrt(1.0 + slow * slow);
     float2 e[3];
     [unroll] for (uint k = 0u; k < 3u; k++)
     {
@@ -145,15 +145,25 @@ float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
     // The steps of wind_velocity, for both frames.
     float2 side = float2(-dir.y, dir.x) * 30.0;
     float4 l0 = wind_lattice(w, 0u, 0u, at.z);
+    // What stood here `ago` seconds back has moved on downwind.
+    float3 past = speed * WIND_CARRY * ago;
+    d += dir * past.x;
     float4 a = wind_eddy2(l0, d + side, e[0], 0u);
     float2 drift = dir * (a.x - a.z);
     float4 n = (a + wind_eddy2(l0, d - side - dir * (67.0 * a.x), e[0] + drift * (67.0 * WIND_INV_CELL.x), 0u)) * (0.8 * amp.x);
-    n += wind_eddy2(wind_lattice(w, 0u, 1u, at.z), d - dir * (37.0 * a.x), e[1] + drift * (37.0 * WIND_INV_CELL.y), 1u) * amp.y;
-    n += wind_eddy2(wind_lattice(w, 0u, 2u, at.z), d, e[2], 2u) * amp.z;
+    n += wind_eddy2(wind_lattice(w, 0u, 1u, at.z), d + dir * (past.y - past.x - 37.0 * a.x), e[1] + drift * (37.0 * WIND_INV_CELL.y), 1u) * amp.y;
+    n += wind_eddy2(wind_lattice(w, 0u, 2u, at.z), d + dir * (past.z - past.x), e[2], 2u) * amp.z;
     n *= at.w;
     float2 gust = 0.95 * exp(1.35 * n.xz) * wind_exposure(w, p);
     float2 across = float2(-mean.y, mean.x) * 0.6;
     return float4(mean * gust.x + across * n.y, mean * gust.y + across * n.w);
+}
+
+// `wind_velocity` of this frame (xy) and the last (zw).
+float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
+{
+    float3 slow = WIND_TAU * w[8].z * WIND_CARRY * WIND_INV_CELL * lag * 0.5;
+    return wind_pair_past(w, p, WIND_AMP / sqrt(1.0 + slow * slow), float3(0.0, 0.0, 0.0));
 }
 
 // Unit oscillation (sin, cos) at about `hz`, snapped so that the clock's wrap is seamless.

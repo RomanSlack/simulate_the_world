@@ -39,7 +39,7 @@ use stw_planet_shape::{
 };
 
 /// `WIND_ROWS` in `shaders/wind.slang`.
-pub const ROWS: usize = 28;
+pub const ROWS: usize = 29;
 /// Rows of the shared field's uniform (`shaders/wind.slang`, ADR 0100): nine for the gusts,
 /// then a [`Shelter`]-shaped grid of terrain exposure and the map of the next latitude band.
 pub type FieldRows = [[f32; 4]; ROWS];
@@ -93,6 +93,7 @@ pub fn field_rows(camera: DVec3, up: DVec3, wind: [f32; 2], exposure: &Shelter, 
         rows[8][f] = at.time_s.rem_euclid(512.) as f32;
     }
     rows[8][2] = speed;
+    rows[28][0] = f32::from(u8::from(std::env::var("STW_PLANT_OSC").is_ok_and(|v| v == "1")));
     rows
 }
 

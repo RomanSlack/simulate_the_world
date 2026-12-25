@@ -215,9 +215,19 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float hz = max(p.z, 0.0);
     // The crown bends as one, as in shrubs.slang: the wind is read at its root.
     float3 lean[2];
+    const float SHRUB_HZ = 1.2;
+    float4 felt = plant_osc(F.wind_field) ? osc_air(F.wind_field, pos_h.xyz, SHRUB_HZ) : float4(0.0, 0.0, 0.0, 0.0);
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
-        float2 air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
+        float2 air;
+        if (plant_osc(F.wind_field))
+        {
+            air = f == 0u ? felt.xy : felt.zw;
+            float2 r = ring(F.wind_field, f, SHRUB_HZ, 0.12, h3.x) * ring_size(F.wind_field, SHRUB_HZ, 0.12);
+            air += r.x * air + r.y * float2(-air.y, air.x);
+        }
+        else
+            air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
         lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * hz * hz / (1.0 + 0.05 * length(air)));
     }
     float3 before = w + lean[1];

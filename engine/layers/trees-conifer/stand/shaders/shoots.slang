@@ -81,10 +81,10 @@ float3 ecef(float3 v) { return v.x * fr.enu_e.xyz + v.y * fr.enu_n.xyz + v.z * f
 float3 sway_point(inout float3 pw, float3 foot, float tall, uint seed)
 {
     float4 rnd = float4(h01(seed), h01(seed + 1u), h01(seed + 2u), h01(seed + 3u));
-    float4 air = wind_pair(fr.wind_field, ecef(foot), 0.9);
-    float3 p = pw - foot;
-    float3 was = pw + tree_sway_in(fr.wind_field, 1u, air.zw, p, tall, rnd, true);
-    pw += tree_sway_in(fr.wind_field, 0u, air.xy, p, tall, rnd, true);
+    float3 now, was;
+    tree_sway_pair(fr.wind_field, ecef(foot), pw - foot, tall, rnd, true, now, was);
+    was += pw;
+    pw += now;
     return was;
 }
 float vdc(uint i) { return float(reversebits(i)) * (1.0 / 4294967296.0); }

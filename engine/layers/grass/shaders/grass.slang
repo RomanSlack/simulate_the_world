@@ -797,6 +797,11 @@ uint forb_kind(uint seed)
     return k < 14u ? 0u : k < 140u ? 1u : 2u;
 }
 
+// A grass tiller as an oscillator (layers/plant-motion): cereal stems average 1.4 Hz with a
+// heavy ear; bunchgrass is shorter and lighter.
+static const float GRASS_HZ = 1.8;
+static const float GRASS_DAMP = .13;
+
 // One wisp of a far tuft: a single tapered quad, four leaf fans and two stalk bundles per tuft.
 // Cheatgrass takes the driest patches and cures pinkish rust (measured G/R .68, darker than
 // bunchgrass straw). Blades, far tufts and canopy tint by the same planet-fixed cured patches.
@@ -823,7 +828,15 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float az = 2.0 * PI * hashf(h.w);
     float lean = stalk ? .05 + .50 * hashf(k.z) : .42;
     // The same wind as the blades it stands for, as a tilt of the whole wisp.
-    float4 felt = wind_pair(fr.wind_field, c.pos.xyz, .12);
+    bool osc = plant_osc(fr.wind_field);
+    float4 felt = osc ? osc_air(fr.wind_field, c.pos.xyz, GRASS_HZ) : wind_pair(fr.wind_field, c.pos.xyz, .12);
+    if (osc)
+    {
+        float size = ring_size(fr.wind_field, GRASS_HZ, GRASS_DAMP);
+        float phase = hashf(hash4(c.info.y, c.info.z, 77u, 5u).x) + .2 * hashf(k.w);
+        float2 now = ring(fr.wind_field, 0u, GRASS_HZ, GRASS_DAMP, phase) * size, was = ring(fr.wind_field, 1u, GRASS_HZ, GRASS_DAMP, phase) * size;
+        felt = felt * float4(1. + now.xx, 1. + was.xx) + float4(now.y * float2(-felt.y, felt.x), was.y * float2(-felt.w, felt.z));
+    }
     float4 push = felt * float4((.28 / (7. + length(felt.xy))).xx, (.28 / (7. + length(felt.zw))).xx);
     float3 stand = up + lean * (ea * cos(az) + no * sin(az)) + .22 * (ea * fr.wind.x + no * fr.wind.y);
     float3 axis = normalize(stand + ea * push.x + no * push.y);
@@ -838,7 +851,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float3 p = pc + across * (.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.motion = object_motion(fr.view_proj, p, p + (was - axis) * (len * t));
-    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz));
+    o.shine = osc ? 1. : honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz));
     o.rel = pc;
     o.n = normalize(cross(axis, across));
     o.t = axis;
@@ -1120,15 +1133,26 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // wind: the shared field at the clump (layers/wind), this frame and the last. Keep the
     // growing lean fixed; only the exposed span follows the gust, with a springy tremble.
     float shelter = float(asuint(c.pos.w) & 255u) / 255.;
-    float4 felt = wind_pair(fr.wind_field, c.pos.xyz, .12) * shelter;
-    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
+    bool osc = plant_osc(fr.wind_field);
+    float4 felt = (osc ? osc_air(fr.wind_field, c.pos.xyz, GRASS_HZ) : wind_pair(fr.wind_field, c.pos.xyz, .12)) * shelter;
+    o.shine = osc ? 1. : honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
     float2x3 gusts;
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
         float2 air = f == 0u ? felt.xy : felt.zw;
         float speed = length(air);
-        float beat = wind_beat(fr.wind_field, f, 1.6 + 1.5*r5, r3).x;
-        gusts[f] = (ea * air.x + no * air.y) * (.69 / (7. + speed) * (1. + .17*beat));
+        if (osc)
+        {
+            // Tillers of one tuft ring nearly together, each at its own rate.
+            float hz = GRASS_HZ * (.8 + .5 * r5);
+            float2 r = ring(fr.wind_field, f, hz, GRASS_DAMP, hashf(hash4(c.info.y, c.info.z, 77u, 5u).x) + .3 * r3) * ring_size(fr.wind_field, hz, GRASS_DAMP);
+            gusts[f] = (ea * (air.x * (1. + r.x) - air.y * r.y) + no * (air.y * (1. + r.x) + air.x * r.y)) * (.95 / (8. + speed));
+        }
+        else
+        {
+            float beat = wind_beat(fr.wind_field, f, 1.6 + 1.5*r5, r3).x;
+            gusts[f] = (ea * air.x + no * air.y) * (.69 / (7. + speed) * (1. + .17*beat));
+        }
     }
     float give = (culm ? 1.3 : 0.8) * (1.0 - .7 * held);
     if (forest) give *= twig ? .0 : .43;
@@ -2005,12 +2029,23 @@ float4 canopy_main(FsIn i, out float share)
     shade_sun *= lerp(lerp(.60, .84, smoothstep(.15, .75, dot(fr.sun.xyz, up))), 1.0,
                       max(explicit_weight(d), smoothstep(300.0, 900.0, d))); // far slopes were balanced without it
     // Passing gusts, as on the blades; gone where a wave spans only a few pixels.
+    float3 laid = float3(0., 0., 0.);
     float calm = fr.wind_field[8].z;
     if (calm > .01)
     {
         float span = d / fr.anchor_rel.w / max(.02, mu_v);
-        float wave = honami(wind_velocity(fr.wind_field, p, 0u, .12), calm * wind_exposure(fr.wind_field, p));
-        shade_sun *= lerp(wave, 1., smoothstep(6., 25., span));
+        float keep = 1. - smoothstep(6., 25., span);
+        if (plant_osc(fr.wind_field))
+        {
+            // The blades below are lit as they lie in this gust: the wave is their tilt, so it
+            // is paler or darker by where the sun and the eye stand.
+            float2 felt = osc_air(fr.wind_field, p, GRASS_HZ).xy;
+            float2 rest = float2(fr.wind_field[0].w, fr.wind_field[1].w);
+            felt = lerp(rest, felt, keep);
+            laid = (ea * felt.x + no * felt.y) * (.95 * .8 / (8. + length(felt)));
+        }
+        else
+            shade_sun *= lerp(1., honami(wind_velocity(fr.wind_field, p, 0u, .12), calm * wind_exposure(fr.wind_field, p)), keep);
     }
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
@@ -2053,7 +2088,7 @@ float4 canopy_main(FsIn i, out float share)
             {
                 float phi = (float(k) + 0.5) * (2.0 * PI / 16.0);
                 float3 dir = ea * cos(phi) + no * sin(phi);
-                float3 tg = gn * cos(lean) + dir * sin(lean);
+                float3 tg = normalize(gn * cos(lean) + dir * sin(lean) + laid);
                 float3 side = normalize(cross(up, dir));
                 float3 nn = normalize(cross(tg, side));
                 bool round = (k & 1u) == 1u && P.t24.y != 0u;

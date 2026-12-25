@@ -146,9 +146,8 @@ VOut tree_vs(VIn i)
         conifer = uint(specs[uint(a.crown_r.w)].refl.w) == 4u;
         rnd = float4(h01(i.iseed), h01(i.iseed + 1u), h01(i.iseed + 2u), h01(i.iseed + 3u));
     }
-    float4 air = wind_pair(fr.wind_field, root, conifer ? 0.9 : 1.2);
-    float3 sway = tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, conifer);
-    float3 swayed = tree_sway_in(fr.wind_field, 1u, air.zw, off, tall, rnd, conifer);
+    float3 sway, swayed;
+    tree_sway_pair(fr.wind_field, root, off, tall, rnd, conifer, sway, swayed);
     float3 e, was;
     if (patchVertex)
     {
