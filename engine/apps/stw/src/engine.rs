@@ -795,6 +795,24 @@ pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
     }
 }
 
+/// The rock field at a point (finest cube units), for the conifers' tree map (ADR 0090).
+fn rock_at(f: &stw_geology::RockField, face: u32, i: u32, j: u32) -> Option<stw_trees_conifer_stand::map::RockAt> {
+    let level = (12..=18usize).rev().find(|&l| f.word(l, face, i >> (32 - l), j >> (32 - l)).is_some())?;
+    let sh = 32 - level;
+    let c = stw_geology::decode(f.word(level, face, i >> sh, j >> sh)?);
+    // 4-bit margin of the 2.4 m sub-cell, 2 degrees a step (geology MASK_WORDS)
+    let margin = c.mask.and_then(|m| {
+        let l = f.levels[level].as_ref()?;
+        let slot = l.slots[(((j >> sh) / 64 - l.pj0) * l.npi + ((i >> sh) / 64 - l.pi0)) as usize];
+        let base = f.mask_base[slot as usize];
+        let (x, y) = ((i >> (sh - 4)) & 15, (j >> (sh - 4)) & 15);
+        let k = y * 16 + x;
+        let word = f.masks.get(base as usize + m as usize * stw_geology::MASK_WORDS + (k >> 3) as usize).filter(|_| base != u32::MAX)?;
+        Some((((word >> ((k & 7) * 4)) & 15) as f32 - 7.5) * 2.0)
+    });
+    Some(stw_trees_conifer_stand::map::RockAt { f: c.f, on_rock: c.stand_on_rock, cover: f.cover(level, face, i >> sh, j >> sh), margin })
+}
+
 fn forest_calibration(store: Option<&AlbedoStore>) -> (Vec<stw_trees_conifer_stand::JuneCommunity>, f32) {
     let idx = store.map(|a| &a.index);
     let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
@@ -893,20 +911,20 @@ impl Engine {
         let near_conifers = match (&forest_field, d.trees) {
             (Some(field), true) => {
                 let (octaves, crown_seed) = stw_trees_conifer_stand::pass::seeds();
-                let (topo, edge) = stw_trees_conifer_stand::pass::topo_edge();
                 let th = terrain.clone();
                 let ta = terrain.clone();
                 let reference = AlbedoStore::dir_for_day(173).map(|(path, _, _)| path);
                 let pages = placement_pages(ta.albedo.as_ref(), reference.as_deref())?;
                 let (cover, cover_day) = forest_calibration(pages.as_ref().or(ta.albedo.as_ref()));
+                // The rock field's word at a tree (ADR 0090): the finest cell that has one.
+                let rock_field = if d.rock { stw_geology::RockField::open(&stw_geology::RockField::default_dir()).ok() } else { None };
                 Some(Arc::new(stw_trees_conifer_stand::near::NearPlacement {
                     field: field.clone(),
                     forms: stw_trees_conifer_stand::pass::forms_table(&near, &cover, cover_day, true),
                     octaves,
                     crown_seed,
-                    topo,
-                    edge,
-                    height: Arc::new(move |lat, lon| th.height_at(lat, lon, 22).0),
+                    height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
+                    rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
                         (land > 0.0).then_some(rgb)
@@ -1091,7 +1109,7 @@ impl Engine {
         let forest = if let Some(field) = forest_field {
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
             if near_conifers.is_some() {
-                s.handover = Some(hand_slot.clone());
+                s.placement = near_conifers.clone();
             }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             if shrubs.is_some() {
