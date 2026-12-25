@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use glam::{DMat3, DVec2, DVec3, IVec3, Vec3};
-use stw_geology::blocks::{Block, Network};
+use stw_geology::blocks::{Block, Network, pages_hold_blocks};
 use stw_geology::joints::opening;
 use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, CellKey};
 use stw_procgen_core::noise::pcg3d;
@@ -168,11 +168,13 @@ pub struct Cliffs {
     ground: GroundFn,
     rock: RockFn,
     net: Network,
+    /// How far blocks of each level stand out ([`JUMP`]).
+    jump: [f64; 4],
 }
 
 impl Cliffs {
     pub fn new(ground: GroundFn, rock: RockFn) -> Self {
-        Cliffs { ground, rock, net: Network::new() }
+        Cliffs { ground, rock, net: Network::new(), jump: if pages_hold_blocks() { [0.0, 0.0, JUMP[2], JUMP[3]] } else { JUMP } }
     }
 
     pub fn anchor(&self) -> DVec3 {
@@ -470,7 +472,7 @@ impl Cliffs {
         }
         c.b.split(&mut |b| {
             let share = Self::jump_share(u01(pcg3d([b.h[0], b.h[1], 0x77])[0]));
-            self.walk(p, Cell { b, jump: c.jump + JUMP[b.level] * share, face: c.face }, lo, hi, out);
+            self.walk(p, Cell { b, jump: c.jump + self.jump[b.level] * share, face: c.face }, lo, hi, out);
         });
     }
 }

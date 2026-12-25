@@ -627,6 +627,8 @@ impl Geology {
         let (kind, tune) = list[(calls / every) as usize % list.len()].split_once(':').unwrap();
         let kind = kind.parse::<u32>().unwrap();
         let tune = tune.split(',').enumerate().fold(0u32, |a, (k, v)| a | ((v.parse::<f32>().unwrap() * 50.0).round().min(255.0) as u32) << (8 * k));
+        // bit 31: no height from the network's two great levels, the terrain pages have it
+        let off = off | (blocks::pages_hold_blocks() as u32) << 31;
         f.mat_on = [self.material as u32, off, kind, tune];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();

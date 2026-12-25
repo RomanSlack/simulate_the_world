@@ -21,6 +21,13 @@ pub const ROOT_SALT: [u32; 3] = [0x2545_f491, 0x9e37_79b9, 0x6c8e_9cf5];
 /// How far the 32 m and the 2 m noise bend each set's planes (m).
 pub const BEND: [[f64; 2]; 3] = [[2.2, 0.05], [2.6, 0.06], [0.9, 0.03]];
 
+/// Whether the terrain pages already hold the relief of the 64 and 20 m blocks (terrain ADR 0092's
+/// `rock1` page sets, chosen with `STW_TERRAIN_PAGES`). Then neither the surface material nor the
+/// wall blocks add a height at those levels; their joints stay.
+pub fn pages_hold_blocks() -> bool {
+    std::env::var("STW_TERRAIN_PAGES").is_ok_and(|p| p.contains("rock1"))
+}
+
 /// One split along `a`, whose joints lean along `b`: ranges before the split (m).
 #[derive(Clone, Copy, Debug, Default)]
 struct Lean {
