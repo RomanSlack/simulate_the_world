@@ -364,4 +364,5 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 - Live path checked headless with `--input-script` (1.4 km flight at 50 m/s): the second map swapped in at 883 m, engine CPU at most 45 ms in the upload window. `--eye` above the ground starts in flight; pressing F drops to the ground.
 - Shared-pod timing of the same binary at owner: 0.19 ms p50 with the GPU idle, 6.0 to 6.7 ms beside another job. Repeat before believing a jump.
 - Tried and reverted: a juniper as fifth species (at one plant per 4.5 m cell too sparse to read as scrub), finer uneven boughs (stripes up close, invisible at vv014 where a crown is 5 to 8 px wide).
+- More tall trees lost blind (they shrink the mountain); 7% more trees at the old sizes was kept (new at draw, ties at vv014 and air). In vv014's main band 29% of pixels are dark against the photo's 49%: next try wider crowns that touch in clumps, not more stems.
 - Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
