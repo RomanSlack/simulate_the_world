@@ -54,6 +54,7 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 ## Budgets
 
 - GPU: 1.0 ms proposed (Valley View profile, ADR 0019). Indicative only (L40S, shared GPU, 1080p): p50 0.40 ms in the July meadow (81,000 plants), but p99 4.4 ms, which other lanes' work inflates. Needs a run under the exclusive lock, and on the reference machine, before the 1.0 ms can be called met.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450): olympus-air 0.25 / 0.26, vv014 0.14 / 0.14, valley-trees 0.06 / 0.06, Dive at 88 m 0.10 / 0.10. The July meadow was not in this run. The RTX 4070 SUPER has not been timed on this build.
 - VRAM: meshes and the bloom window (256 x 256 x 3 RGBA8, 0.8 MB). Total not measured.
 - Disk: none.
 
