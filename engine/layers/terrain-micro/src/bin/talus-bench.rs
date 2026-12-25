@@ -215,9 +215,8 @@ fn main() {
         let r = g.run_frame(&gpu).expect("frame");
         tg.end_frame();
         std::thread::sleep(pace);
-        for e in gpu.take_errors() {
-            panic!("wgpu error: {e}");
-        }
+        let errors = gpu.take_errors();
+        assert!(errors.is_empty(), "wgpu errors: {errors:?}");
         (ms, r.cpu_ms_record)
     };
     for _ in 0..80 {
