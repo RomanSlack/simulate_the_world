@@ -403,7 +403,7 @@ fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &Terrai
         format!("[[segment.key]]\nt = {t}\nposition = [{lat}, {lon}, {h}]\nheading_deg = {heading}\npitch_deg = {pitch}\nroll_deg = 0.0\nfov_y_deg = {fov_deg}\n\n")
     };
     // More stills from one start (headless): STW_STANDS="LAT,LON,HEADING,PITCH,EYE,FOV;..." puts
-    // view i (from 1) at path time 10 (i + 1) s, `--shots 0,1200,1800,...`.
+    // view i (from 1) at path time 10 (i + 1) s, `--shots 0,2000,3000,...`.
     let more: String = std::env::var("STW_STANDS").unwrap_or_default().split(';').filter(|v| !v.is_empty()).enumerate().map(|(i, v)| {
         let v: Vec<f64> = v.split(',').map(|x| x.trim().parse().expect("STW_STANDS number")).collect();
         let [lat, lon, heading, pitch, eye, fov] = v[..] else { panic!("STW_STANDS LAT,LON,HEADING,PITCH,EYE,FOV;...") };

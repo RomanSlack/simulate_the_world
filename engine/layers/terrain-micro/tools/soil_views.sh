@@ -25,12 +25,12 @@ esac
 names=($(echo "$V" | cut -d' ' -f1)); poses=($(echo "$V" | cut -d' ' -f2))
 IFS=, read -r la lo he pi eye fov <<< "${poses[0]}"
 more=$(IFS=';'; echo "${poses[*]:1}"); shots=0
-for ((i = 1; i < ${#poses[@]}; i++)); do shots+=",$((600 * (i + 1)))"; done
+for ((i = 1; i < ${#poses[@]}; i++)); do shots+=",$((1000 * (i + 1)))"; done
 STW_STANDS="$more" tools/gpu-lock --shared timeout 200 "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --shots "$shots" --shots-dir "$R" --size 1280x720 \
   --warm "${WARM:-60}" $FULL --stand "$la,$lo,$he,$pi" --eye "$eye" --fov "$fov" --utc "$UTC" "$@" > "$R/log.txt" 2>&1
 grep -m1 -A6 "wgpu error\|panicked" "$R/log.txt" | cut -c1-900
 for ((i = 0; i < ${#poses[@]}; i++)); do
-  f=$(printf "%s/shot-%05d.ppm" "$R" $((i ? 600 * (i + 1) : 0)))
+  f=$(printf "%s/shot-%05d.ppm" "$R" $((i ? 1000 * (i + 1) : 0)))
   [ -f "$f" ] && python3 -c "from PIL import Image; Image.open('$f').save('$OUT/${names[$i]}.jpg', quality=92)" && echo "ok ${names[$i]}"
 done
 grep -o '"soil.detail": {[^}]*}' "$R/log.txt"; python3 - "$R/log.txt" <<'P'
