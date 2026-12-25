@@ -26,6 +26,8 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 /// The qz_niche test kernel (`shaders/niche_check.slang`, entry `niche_check_main`).
 pub const NICHE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/niche_check.spv"));
+/// Test kernel of the rock face blocks (`tests/rockface_gpu.rs`).
+pub const ROCKFACE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rockface_check.spv"));
 
 pub const ROCK_PASS: &str = "geology.rock";
 /// The quartzite material on rock pixels (writes `ROCK_ALBEDO`, `ROCK_NORMAL`).
