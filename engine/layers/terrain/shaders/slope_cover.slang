@@ -87,10 +87,11 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     if (stony > 0.0)
         vein = fall_noise(rel, cu, cs, down, 15u, 3, 128.0, foot, kl);
 
-    // Moisture: measured greenness, less on south and west faces, more in the wet lines.
+    // Moisture: measured greenness, less on south faces, more in the wet lines. Green cover on
+    // Olympus and at Red Butte is least at azimuth 173 and 188 deg (docs/research/cover-pattern.md).
     float3 band = rgb_to_bands(rho);
     float green = (band.g - band.r) / max(band.g + band.r, 1e-3);
-    float aspect = dot(n, -0.80 * north - 0.60 * east) / max(sn, 0.2) * smoothstep(0.1, 0.45, sn);
+    float aspect = dot(n, -north) / max(sn, 0.2) * smoothstep(0.1, 0.45, sn);
     float line_ = 0.55 * chute.x + 0.45 * rill.x;
     float m0 = 0.64 + 1.5 * (green - 0.06) - 0.16 * aspect;
     // Water: valleys gather it (area in cells of 19 m, 4 to 256 cells: swale to creek), ribs shed it.
