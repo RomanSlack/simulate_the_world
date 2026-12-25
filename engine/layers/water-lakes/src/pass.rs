@@ -241,6 +241,8 @@ struct Shared {
     vis_rule: wgpu::Buffer,
     mirror: wgpu::Texture,
     mirror_view: wgpu::TextureView,
+    shore: wgpu::Texture,
+    shore_view: wgpu::TextureView,
 }
 
 const SCENE: ResourceId = ResourceId::Transient("water_lakes.before_surface");
@@ -294,7 +296,7 @@ type FetchPending = ((u32, i64), std::sync::mpsc::Receiver<Vec<(usize, usize, Ve
 type PendingField = ((u32, u32, i64), std::sync::mpsc::Receiver<BuiltField>);
 
 /// Anchor and sun of a mirror being built and the channel its texels arrive on.
-type MirrorPending = ((Anchor, DVec3), std::sync::mpsc::Receiver<Vec<u16>>);
+type MirrorPending = ((Anchor, DVec3), std::sync::mpsc::Receiver<(Vec<u16>, Vec<f32>)>);
 
 /// The handle the app keeps (per-frame inputs).
 pub struct Lakes {
@@ -785,6 +787,7 @@ impl Lakes {
                 },
                 wgpu::BindGroupLayoutEntry { binding: 9, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(10, T::Float { filterable: true }),
+                tex(17, T::Float { filterable: true }),
                 wgpu::BindGroupLayoutEntry {
                     binding: 12,
                     visibility: vis,
@@ -926,6 +929,18 @@ impl Lakes {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
+        let shore = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water_lakes.shore"),
+            size: wgpu::Extent3d { width: mirror::SHORE_N as u32, height: mirror::SHORE_N as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let shore_view = shore.create_view(&Default::default());
         let mirror_view = mirror.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let ridge = scene.then(|| {
             let hdr = graph.resources().texture(COLOR_HDR);
@@ -935,7 +950,7 @@ impl Lakes {
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, view_formats: &[], texture_binding_view_dimension: None,
             })
         });
-        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule, mirror, mirror_view });
+        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule, mirror, mirror_view, shore, shore_view });
         if scene {
             let hdr = graph.resources().texture(COLOR_HDR);
             let desc = stw_render_core::TransientDesc::Texture {
@@ -1140,7 +1155,7 @@ impl Lakes {
         let Some(t) = self.terrain.as_ref().filter(|_| self.shared.scene) else { return };
         let mut pending = self.mirror_pending.borrow_mut();
         if let Some((key, rx)) = pending.as_ref()
-            && let Ok(texels) = rx.try_recv()
+            && let Ok((texels, shore)) = rx.try_recv()
         {
             let bpr = mirror::COLS as u32 * 8;
             gpu.queue.write_texture(
@@ -1148,6 +1163,13 @@ impl Lakes {
                 bytemuck::cast_slice(&texels),
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(mirror::ROWS as u32) },
                 self.shared.mirror.size(),
+            );
+            let half: Vec<u16> = shore.iter().map(|&x| mirror::half(x)).collect();
+            gpu.queue.write_texture(
+                self.shared.shore.as_image_copy(),
+                bytemuck::cast_slice(&half),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(mirror::SHORE_N as u32 * 2), rows_per_image: Some(mirror::SHORE_N as u32) },
+                self.shared.shore.size(),
             );
             self.mirror.set(Some(*key));
             *pending = None;
@@ -1161,7 +1183,7 @@ impl Lakes {
             std::thread::spawn(move || {
                 let up = stw_planet_shape::normal_from_geodetic(a.lat, a.lon);
                 let east = DVec3::new(-a.lon.sin(), a.lon.cos(), 0.0);
-                let _ = tx.send(mirror::build(&t, &a, [sun.dot(east), sun.dot(up.cross(east)), sun.dot(up)]));
+                let _ = tx.send((mirror::build(&t, &a, [sun.dot(east), sun.dot(up.cross(east)), sun.dot(up)]), mirror::shore(&t, &a)));
             });
             *pending = Some(((a, sun), rx));
         }
@@ -1170,7 +1192,7 @@ impl Lakes {
             let e = DVec3::new(-a.lon.sin(), a.lon.cos(), 0.0);
             let d = f.camera_ecef - stw_planet_shape::geodetic_to_ecef(a.lat, a.lon, a.level);
             u.mirror_rel = d.as_vec3().extend(1.0).to_array();
-            u.mirror_e = e.as_vec3().extend(0.0).to_array();
+            u.mirror_e = e.as_vec3().extend((1.0 / (mirror::SHORE_N as f64 * mirror::SHORE_CELL_M)) as f32).to_array();
             u.mirror_n = up.cross(e).as_vec3().extend(0.0).to_array();
         }
     }
@@ -1206,7 +1228,7 @@ impl Lakes {
         let vector = wind_vector(body, f.utc_hour);
         let [e, n] = vector.map(|v| v as f32 as f64);
         let sp = e.hypot(n);
-        if !on || dist > WAVES_RANGE_M || sp < 1.0 {
+        if !on || dist > WAVES_RANGE_M || sp < 0.5 {
             wg.active.set(0);
             return;
         }
@@ -1325,6 +1347,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 14, resource: tv(ridge.as_ref().unwrap_or(&sh.cov_tex)) },
                     wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 16, resource: tv(&sh.mirror_view) },
+                    wgpu::BindGroupEntry { binding: 17, resource: tv(&sh.shore_view) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
             });

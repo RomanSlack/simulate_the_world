@@ -54,7 +54,7 @@ struct LakeFrame
     float4 rain;
     float4 rain_origin;
     float4 mirror_rel; // off-screen mirror: camera minus its anchor (m, ECEF axes); w: 1 when built
-    float4 mirror_e;
+    float4 mirror_e;   // w: 1 / shore map width (1/m)
     float4 mirror_n;
 };
 
@@ -90,6 +90,7 @@ struct LakeGpu
 // Off-screen mirror (src/mirror.rs, ADR 0099): layer 0 (albedo, 1 / distance), layer 1 (normal
 // east, north, sun visibility, cover), per azimuth and elevation at one water point.
 [[vk::binding(16, 0)]] Texture2DArray<float4> lake_mirror;
+[[vk::binding(17, 0)]] Texture2D<float> shore_map; // m to the drawn shoreline, north up in v
 
 float2 mirror_uv(float3 d)
 {
@@ -187,7 +188,7 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float3 lan
         t = t_next;
     }
     float2 edge = min(uv, 1.0 - uv);
-    float weight = smoothstep(.0, .08, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
+    float weight = smoothstep(.0, .2, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
     float3 reflected = lake_scene.SampleLevel(lin, saturate(uv), 0).rgb / max(1e-8, lf.anchor_e.w);
     return lerp(fallback, reflected, weight);
 }
@@ -410,6 +411,15 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float2 cs = cov_tex.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, lod);
     float a = lerp(wet_px, cs.x, t_fine);
     bool waves_here = lf.waves.x > 0.5 && uint(lf.waves.x) == id;
+    // Dry ground just above the water is wet: capillary rise and lapping, 2 to 12 cm, broken
+    // up by the same hummocks. Wet stone reflects about 0.55 of dry (blend toward black).
+    if (a <= .002 && t_fine <= 0.0 && still_depth > -.14 && lf.fine.z == 0.0)
+    {
+        float3 qa = lf.anchor_rel.xyz + rel;
+        float2 en = float2(dot(qa, lf.anchor_e.xyz), dot(qa, lf.anchor_n.xyz));
+        float top = .07 + .05 * value_noise(en / .9, 73u) * (1.0 - smoothstep(.2, .45, foot));
+        return float4(0.0, 0.0, 0.0, .45 * (1.0 - smoothstep(.6, 1.0, -still_depth / top)));
+    }
     if (a <= 0.002 && !(waves_here && still_depth > -.5 && t_fine < 1.0))
         discard;
 
@@ -445,7 +455,20 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n) * lf.sky_ratio.rgb;
     float shore_m = cs.y * 255.0 * lf.region_size.w;
-    float depth = max(level - bed_h, min(shore_m * b.bed.x, b.k.w));
+    float shelf = shore_m * b.bed.x;
+    if (lf.mirror_rel.w > 0.0)
+    {
+        // The drawn shoreline, metres away, near the camera: a shelf that starts flat, with
+        // hummocks, before it reaches the body's bed slope.
+        float3 q0 = lf.mirror_rel.xyz + rel;
+        float2 en = float2(dot(q0, lf.mirror_e.xyz), dot(q0, lf.mirror_n.xyz));
+        float2 at = en * lf.mirror_e.w;
+        float inside = 1.0 - smoothstep(.42, .49, max(abs(at.x), abs(at.y)));
+        float d = shore_map.SampleLevel(lin, at + .5, 0);
+        float bump = .55 * value_noise(en / 4.3, 71u) + .3 * value_noise(en / 1.7, 72u);
+        shelf = lerp(shelf, b.bed.x * d * d / (d + 7.0) * (1.0 + .5 * bump), inside);
+    }
+    float depth = max(level - bed_h, min(shelf, b.k.w));
     // Keep rigid ice at the still shoreline. Do not advance waves
     // or integrate the open-water BRDF under an opaque sheet.
     float4 frozen = 0.0;
@@ -458,7 +481,8 @@ float4 fs_lakes(VsOut i) : SV_Target0
             return float4(frozen.rgb * lf.anchor_e.w, a);
         }
     }
-    float2 xy = float2(dot(q, lf.anchor_e.xyz), dot(q, lf.anchor_n.xyz)) - bw.xy * lf.anchor_rel.w;
+    float2 xy_fixed = float2(dot(q, lf.anchor_e.xyz), dot(q, lf.anchor_n.xyz));
+    float2 xy = xy_fixed - bw.xy * lf.anchor_rel.w;
     float g = 0.0;
     float lam = 240.0;
     [ForceUnroll]
@@ -681,6 +705,21 @@ float4 fs_lakes(VsOut i) : SV_Target0
     if (lf.fine.w > .5 && dist < 9000.0)
     {
         // Unresolved ripples smear the image along the view: 3-node Gauss rule over their slope.
+        // Part of them is drawn as strokes: planet-fixed noise at twice the pixel's footprint
+        // along the view, so each is one or two pixels tall and stretched across it.
+        float fl = max(foot / max(v.z, .02), .02) * 2.5;
+        float lv = log2(fl), l0 = floor(lv);
+        float2 rip = xy_fixed - bw.xy * .12 * lf.anchor_rel.w;
+        float2 stroke = float2(0.0);
+        [ForceUnroll] for (int o = 0; o < 2; ++o)
+        {
+            float wl = exp2(l0 + float(o));
+            float keep = o == 0 ? 1.0 - (lv - l0) : lv - l0;
+            uint sd = uint(int(l0) + o + 40) * 2u;
+            stroke += keep * float2(value_noise(rip / wl, sd), value_noise(rip / wl, sd + 1u));
+        }
+        float2 sig = sqrt(float2(max(s2.x, 0.0), max(s2.y, 0.0)));
+        facet = normalize(facet - 1.6 * (stroke.x * sig.x * east + stroke.y * sig.y * north));
         float3 along = normalize(vw - dot(vw, n) * n);
         float2 dv = float2(dot(along, east), dot(along, north));
         float su = sqrt(s2.x * dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z))) + s2.y * (1.0 - dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z)))));
@@ -688,11 +727,11 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float3 sun_full = sun_radiance(rel);
         [ForceUnroll] for (int j = -1; j <= 1; ++j)
         {
-            float3 nf = normalize(facet - (float(j) * 1.7320508 * su) * along);
+            float3 nf = normalize(facet - (float(j) * .45 * su) * along);
             float3 ray = reflect(-vw, nf);
             ray = normalize(ray + max(.01 - dot(ray, n), 0.0) * n);
             float3 land = mirror_land(water_rel, ray, l_sky, sun_full, e_sky);
-            reflected += (j == 0 ? 2.0 / 3.0 : 1.0 / 6.0) * lake_reflection(water_rel, ray, n, l_sky, land, float2(w, h));
+            reflected += (1.0 / 3.0) * lake_reflection(water_rel, ray, n, l_sky, land, float2(w, h));
         }
         l_sky = lerp(reflected, l_sky, smoothstep(6000.0, 9000.0, dist));
     }
@@ -706,7 +745,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // In the shallows recover local sediment contrast from the dry
     // radiance buffer. Keep the body average for synthetic deep beds.
     float3 bottom = b.bed.yzw;
-    if (lf.fine.w > .5 && depth < 1.4)
+    if (lf.fine.w > .5 && depth < 3.2)
     {
         // Differential refraction relative to the flat interface. The
         // background already anchors the mean ray at the visible bed.
@@ -723,7 +762,9 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float2 bed_uv = lerp(uv, hit, smoothstep(0.0, .03, below));
         float3 dry = lake_scene.SampleLevel(lin, bed_uv, 0).rgb / max(lf.anchor_e.w, 1e-8);
         float3 local = min(3.141593 * dry / max(e_d, 1e-5), .65);
-        bottom = lerp(local, bottom, .16 + .84 * smoothstep(.03, .96, depth));
+        // Wet stone darkens; below the splash zone a golden brown film of algae coats it.
+        local *= lerp(float3(1.0), float3(.98, .80, .50), smoothstep(.0, .2, depth));
+        bottom = lerp(local, bottom, smoothstep(.8, 3.2, depth));
     }
     float3 rrs = water_upwelling_rrs(us, max(depth, .01), bottom, max(cs_w, .05), max(cv_w, .05));
     if (plume > 0.0)

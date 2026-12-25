@@ -113,7 +113,7 @@ fn sun_at(t: &Terrain, a: &Anchor, az: f64, d: f64, el: f64, sun: [f64; 3]) -> f
 }
 
 /// IEEE half from f32 (values here are normal and well inside the range).
-fn half(x: f32) -> u16 {
+pub fn half(x: f32) -> u16 {
     let b = x.to_bits();
     let sign = ((b >> 16) & 0x8000) as u16;
     let e = ((b >> 23) & 0xff) as i32 - 112;
@@ -162,6 +162,43 @@ pub fn build(t: &Terrain, a: &Anchor, sun: [f64; 3]) -> Vec<u16> {
     out
 }
 
+/// Shore map: `SHORE_N`^2 cells of `SHORE_CELL_M` centred on the anchor.
+pub const SHORE_N: usize = 512;
+pub const SHORE_CELL_M: f64 = 1.25;
+
+/// Distance (m) from each water cell to the drawn shoreline, 0 on land, row 0 south. The
+/// regional raster's cells are 93 m, wider than a tarn's whole shallow shelf.
+pub fn shore(t: &Terrain, a: &Anchor) -> Vec<f32> {
+    let n = SHORE_N;
+    let at = |i: usize| (i as f64 + 0.5 - n as f64 / 2.0) * SHORE_CELL_M;
+    let wet: Vec<bool> = (0..n * n)
+        .into_par_iter()
+        .map(|k| {
+            let (la, lo) = a.at(at(k % n), at(k / n));
+            t.height_at(la, lo, 23).0 < a.level
+        })
+        .collect();
+    distance(&wet, n)
+}
+
+/// Chamfer distance (within 2%) from wet cells to the nearest dry one, metres.
+fn distance(wet: &[bool], n: usize) -> Vec<f32> {
+    let mut d: Vec<f32> = wet.iter().map(|&w| if w { 1e6 } else { 0.0 }).collect();
+    let near: [(i32, i32, f32); 8] = [(-1, 0, 1.0), (0, -1, 1.0), (-1, -1, 1.414), (1, -1, 1.414), (-2, -1, 2.236), (-1, -2, 2.236), (1, -2, 2.236), (2, -1, 2.236)];
+    let mut pass = |k: usize, sign: i32| {
+        let (x, y) = ((k % n) as i32, (k / n) as i32);
+        for (dx, dy, w) in near {
+            let (u, v) = (x + sign * dx, y + sign * dy);
+            if u >= 0 && v >= 0 && u < n as i32 && v < n as i32 {
+                d[k] = d[k].min(d[v as usize * n + u as usize] + w);
+            }
+        }
+    };
+    (0..n * n).for_each(|k| pass(k, 1));
+    (0..n * n).rev().for_each(|k| pass(k, -1));
+    d.iter().map(|&x| (x - 0.5).max(0.0) * SHORE_CELL_M as f32).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,6 +208,16 @@ mod tests {
         for (x, h) in [(1.0f32, 0x3c00u16), (0.5, 0x3800), (-0.25, 0xb400), (0.0, 0)] {
             assert_eq!(half(x), h);
         }
+    }
+
+    #[test]
+    fn shore_distance_of_a_disc() {
+        let n = 101;
+        let wet: Vec<bool> = (0..n * n).map(|k| ((k % n) as f32 - 50.0).hypot((k / n) as f32 - 50.0) < 40.0).collect();
+        let d = distance(&wet, n);
+        let c = d[50 * n + 50] / SHORE_CELL_M as f32;
+        assert!((c - 39.5).abs() < 1.2, "{c}");
+        assert_eq!(d[0], 0.0);
     }
 
     #[test]
