@@ -179,7 +179,7 @@ fn flowers(b: &mut B, s: &Species, variant: usize, k: usize, p: [Vec3; 3], h: f3
 fn spike(b: &mut B, o: Vec3, axis: Vec3, len: f32, r: f32, n: usize, size: f32) {
     let side = axis.any_orthonormal_vector();
     let cross = axis.cross(side);
-    let ph = b.r.f() * 6.28;
+    let ph = b.r.f() * TAU;
     // the core: calyces, darker than the open flowers
     if b.lod == 3 {
         let r = (r + size * 0.4) * b.gain[0];

@@ -12,7 +12,7 @@ use stw_water_lakes::Region;
 
 use crate::community::{self, COMMUNITIES, PATCH_SHIFT, PATCHES, Site};
 use crate::mesh::VARIANTS;
-use crate::species::{NUM_HABITATS, SPECIES, bloom, elevation, habitat};
+use crate::species::{Habitat, NUM_HABITATS, SPECIES, bloom, elevation, habitat};
 
 /// Bloom window: texels per side and finest-unit shift (35 m texels, about 9 km across).
 pub const WINDOW: u32 = 256;
@@ -108,6 +108,7 @@ pub fn build_meadow_window(t: &Terrain, field: &CommunityField, doy: f32, (face,
     // which lattice step goes east and north here
     let east = |v: DVec2| if v.x.abs() > v.y.abs() { (0, v.x.signum() as i64) } else { (1, v.y.signum() as i64) };
     let (ai, aj) = (east(u2l.x_axis), east(u2l.y_axis));
+    let groves = stw_ecology::clones::groves_on();
     let sites: Vec<(Site, [f32; 2])> = (0..w * w)
         .into_par_iter()
         .map(|k| {
@@ -119,6 +120,10 @@ pub fn build_meadow_window(t: &Terrain, field: &CommunityField, doy: f32, (face,
                 if let Some(Some(h)) = hab.get(id as usize) {
                     share[*h] += w;
                 }
+            }
+            // aspen ground without its trees is an open slope: meadow, not the dark floor of a grove
+            if !groves {
+                share[Habitat::Meadow as usize] += std::mem::take(&mut share[Habitat::Aspen as usize]);
             }
             let h = height[k];
             let cover = share.iter().zip(HERB_COVER).map(|(a, b)| a * b).sum::<f32>().min(1.0);
