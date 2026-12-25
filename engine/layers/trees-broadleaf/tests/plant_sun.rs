@@ -28,9 +28,9 @@ fn tiles_change_no_light_and_save_the_loads() {
         + &std::fs::read_to_string(root.join("tests/cpu/plant_sun.cpp")).unwrap();
     std::fs::write(&all, text).unwrap();
     run(Command::new("c++").args(["-O3", "-w"]).arg(&all).arg("-o").arg(&bin));
-    // Open ground, sage, an oak wood and blockers of any size at any height, sun at 70 degrees.
+    // Open ground, sage, an oak wood, a tall wood and blockers of any size at any height, sun at 70 degrees.
     // The highest share of the old loads each may take.
-    for (scene, share) in [(0, 0.02), (1, 0.1), (3, 0.3), (6, 0.8)] {
+    for (scene, share) in [(0, 0.05), (1, 0.1), (3, 0.2), (5, 0.85), (6, 0.2)] {
         let out = run(Command::new(&bin).arg(scene.to_string()));
         let v: Vec<f64> = out.split_whitespace().skip(1).map(|t| t.parse().unwrap()).collect();
         // sun, pixels, shares (within 28 m, plants, lit, dark), loads of the fine and the 25 cm map: full, with

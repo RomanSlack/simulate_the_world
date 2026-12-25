@@ -443,7 +443,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 36, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_NEAR) { r.view(stw_trees_broadleaf::pass::SUN_NEAR) } else { &dv }
                     ) },
-                    wgpu::BindGroupEntry { binding: 45, resource: wgpu::BindingResource::TextureView(
+                    wgpu::BindGroupEntry { binding: 51, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::sun_range::SUN_RANGE) { r.view(stw_trees_broadleaf::sun_range::SUN_RANGE) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
