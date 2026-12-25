@@ -88,3 +88,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `plant-shadows-b2-01-low-three-arms.jpg`: live engine, oak slope at 40.6700,-111.7900, sun 27 degrees. Top left today, top right the crown walk under the old leaf shading, bottom left the walk with darker shade. Trial, off by default (ADR 0185).
