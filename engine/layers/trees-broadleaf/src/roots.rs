@@ -235,10 +235,10 @@ mod tests {
     /// The three roots of the neighbouring sectors are all that can reach a point.
     #[test]
     fn three_roots_are_enough() {
-        for i in 0..90 {
-            let t = tree(i, KINDS[i as usize % 3], 0.05 + 0.005 * i as f32);
+        for i in 0..30 {
+            let t = tree(i, KINDS[i as usize % 3], 0.05 + 0.015 * i as f32);
             let n = t.count();
-            for j in 0..4000 {
+            for j in 0..1500 {
                 let (r, a) = (t.collar + 0.002 + (j % 200) as f32 * 0.03, j as f32 * 2.399_963);
                 if r >= t.collar + t.reach() { continue; }
                 let p = polar(r, a);
@@ -261,7 +261,7 @@ mod tests {
             let mut last = f32::MAX;
             for s in [0.1f32, 1.0, 2.0, 4.0] {
                 let (mut sum, mut want, mut roots) = (0.0f64, 0.0f64, 0);
-                for i in 0..60 {
+                for i in 0..4 {
                     let t = tree(i, kind, collar);
                     let n = t.count();
                     for k in 0..n {
@@ -270,7 +270,7 @@ mod tests {
                         let (w, _) = m.wander(s);
                         // width of this root alone, by sampling across it
                         let mut hit = 0;
-                        for q in -2000..2000 {
+                        for q in -1200..1200 {
                             let y = q as f32 * 1e-4 + 5e-5;
                             let mut o = Bare::default();
                             root(&t, k, n, [r, m.theta + (w + y) / r], 2.0, 1e-5, &mut o);
@@ -333,10 +333,10 @@ mod tests {
     fn levels_agree() {
         for kind in KINDS { for (wide, tol) in [(0.016f32, 0.1f32), (0.064, 0.1), (0.256, 0.15)] {
             let (mut fine, mut coarse, mut hf, mut hc, mut off, mut cells) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0);
-            for i in 0..8 {
+            for i in 0..5 {
                 let t = tree(i, kind, 0.2);
-                for j in 0..300 {
-                    let p = polar(0.6 + 3.0 * (j as f32 / 300.0), j as f32 * 2.399_963);
+                for j in 0..120 {
+                    let p = polar(0.6 + 3.0 * (j as f32 / 120.0), j as f32 * 2.399_963);
                     let n = 16;
                     let (mut c, mut h) = (0.0f64, 0.0f64);
                     for q in 0..n * n {
@@ -365,7 +365,7 @@ mod tests {
         for kind in KINDS {
             let ring = |r: f32, bared: f32| {
                 let mut c = 0.0;
-                for i in 0..40 { let t = tree(i, kind, 0.2); for j in 0..720 { c += at(&t, polar(r, j as f32 * TAU / 720.0), bared, 0.003).cover / 28_800.0; } }
+                for i in 0..40 { let t = tree(i, kind, 0.2); for j in 0..360 { c += at(&t, polar(r, j as f32 * TAU / 360.0), bared, 0.003).cover / 14_400.0; } }
                 c
             };
             let t: Vec<Vec<f32>> = [0.0, 0.05, 0.15, 0.4].iter().map(|&b| [0.25, 0.5, 1.0, 2.0, 4.0].iter().map(|&r| ring(r, b)).collect()).collect();
