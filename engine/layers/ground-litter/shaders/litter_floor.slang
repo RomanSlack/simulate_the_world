@@ -202,8 +202,8 @@ LitterOut litter_floor(LitterIn i)
     float lm = min(lall / (cell * cell * 1.24), // 1.24: the roomiest of the turned lattices
          1.0 - pow(budget, (1.0 - share) / 5.0));
     // with the shaded rim round it, 2 units wide (tools/leaf_area.py)
-    float rim = 1.0 + (form == 3u ? 4.8 : 4.0) * 2.08 / (R * LEAF_AREA[form]);
-    float veins = 1.4 / (R * LEAF_AREA[form]) + 0.92 / R; // their mean share of a leaf
+    float rim = 1.0 + (form == 3u ? 5.35 : 4.0) * 2.08 / (R * LEAF_AREA[form]);
+    float veins = (form == 3u ? 0.84 : 1.0) * (1.4 / (R * LEAF_AREA[form]) + 0.92 / R); // their mean share of a leaf
     // needles: layers of combs of parallel needles
     uint ns = i.needle_len > 12.0 ? 5u : 4u;
     float ncell = float(1u << ns);
@@ -238,7 +238,7 @@ LitterOut litter_floor(LitterIn i)
     s.tilt = -(n1.yz * k1 * 0.16 + n2.yz * k2 * 0.22 + n3.yz * k3 * 0.20);
 
     // a strand is cut off at its slot; what it loses, and its shadow, from tools/needle_area.py
-    float nk = lf_keep(2.6, i.foot), narrow = 1.0 - 0.055 * min(i.foot * i.foot, 5.0);
+    float nk = lf_keep(2.6, i.foot), narrow = 1.0 - (ns == 5u ? 0.054 : 0.078) * min(i.foot * i.foot, 5.0);
     if (nm > 1e-4)
         [unroll] for (uint k = 0u; k < 6u; k++)
         {
@@ -268,7 +268,7 @@ LitterOut litter_floor(LitterIn i)
             lf_lay(s, drawn, max(dark, drawn), nm, nm * 1.75, rho, i.needle_rgb, lf_back(c, tilt), nk);
         }
 
-    float lk = lf_keep((form == 4u ? 0.6 : 0.85) * R, i.foot);
+    float lk = lf_keep((form > 2u ? 0.6 : 0.85) * R, i.foot);
     if (lm > 1e-4)
         [unroll] for (uint k = 0u; k < 5u; k++)
         {
@@ -293,7 +293,7 @@ LitterOut litter_floor(LitterIn i)
             float age = lf_byte(h.y, 2u);
             static const float3 FADE = float3(0.10, 0.28, 0.20);
             float blot = lf_noise(uint2(int2(e * 6.0 + 64.0)), frac(e * 6.0 + 64.0), 1u, h.y).x;
-            float tone = (0.30 + 1.40 * age) * (1.0 + 0.35 * (vein - veins)) * (1.0 + 0.5 * (blot - 0.5) * saturate(1.5 - 6.0 * i.foot / r));
+            float tone = (0.30 + 1.40 * age) * (1.0 + 0.35 * (vein - veins) * saturate(1.4 - 0.3 * i.foot)) * (1.0 + 0.5 * (blot - 0.5) * saturate(1.5 - 6.0 * i.foot / r));
             float3 rho = i.leaf_rgb * tone * lerp(1.0 - FADE, 1.0 + FADE, age) / (1.0 + 0.2333 * FADE);
             float2 tilt = float2(-d.y, d.x) * (e.y * curl * 1.1) + d * (e.x * curl * 0.6) + (float2(lf_byte(h.z, 0u), lf_byte(h.z, 1u)) - 0.5) * 0.45;
             lf_lay(s, drawn, max(dark, drawn), lm, lm * rim, rho, i.leaf_rgb, lf_back(c, tilt), lk);
@@ -323,9 +323,9 @@ LitterOut litter_floor(LitterIn i)
         float dark = lf_band(e.y + 0.5 * wide, 2.0 * wide, i.foot) * p;
         float bark = 0.62 + 0.76 * lf_byte(h.y, 1u) + 0.5 * (lf_noise(uint2(int2(e * float2(1.0, 4.0)) + 4096), frac(e * float2(1.0, 4.0)), 2u, 77u).x - 0.5) * k3;
         float round = clamp(e.y / wide, -1.0, 1.0);
-        bark *= 1.3 - 0.9 * round * round; // darker to the sides, mean 1
+        bark *= 1.0 + (0.3 - 0.9 * round * round) * saturate(2.0 - 2.0 * i.foot / wide); // darker to the sides, mean 1
         float2 tilt = float2(-d.y, d.x) * round * 0.9;
-        lf_lay(s, drawn, max(dark, drawn), m, m * 1.55, LITTER_TWIG * bark, LITTER_TWIG, lf_back(c, tilt), lf_keep(4.0 * hw, i.foot));
+        lf_lay(s, drawn, max(dark, drawn), m, m * 2.0, LITTER_TWIG * bark, LITTER_TWIG, lf_back(c, tilt), lf_keep(4.0 * hw, i.foot));
     }
 
     // colour returns to the target mean

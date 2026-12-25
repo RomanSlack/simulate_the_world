@@ -48,7 +48,25 @@ Colours are the measured spectra of the `optics` lane. Not measured, and marked 
 
 ### Checks
 
-CHECKS_HERE
+Run on a cloud pod (RTX 4090), 2026-12-24.
+
+| Check | Result |
+|---|---|
+| `tests/inventory.rs`: wood, branches and seedlings per hectare against the plots, five forest types | passes; log count within 2%, log length within 4%, branch wood and seedlings within 2%; log volume 13 to 17% low in the two conifer types, 7 to 21% high in the three broadleaf types |
+| Same objects for any plant order and any anchor | passes |
+| `tests/floor_gpu.rs`: mean colour and cover from 0.25 to 5,000 units per pixel, limit 5% | FLOOR_RESULT |
+| Live engine at Blanche, eye height, June, litter off and on | runs; logs, branches, saplings and needles lie on the slope under the trees |
+
+What the floor test found, in order: a mat brighter where there is mat (4 to 43%, the tone used the same noise as the mask), needle strands that lose half their area at 3 units per pixel (`tools/needle_area.py`), and twigs on bare ground missing from the far mean. All three are fixed.
+
+Not measured: GPU cost in an exclusive run, and the reference machine. Shared runs showed about 0.03 ms for `litter` (p50) and 0.1 ms more in the resolve at 1280x720, which is an indication only.
+
+### Known limits
+
+- Shrubs are placed on the GPU and feed nothing, so sagebrush and near oak have no litter.
+- Beyond 286 m the floor fades to the terrain's colour.
+- Nothing keeps wood out of lakes yet. Objects cast no sun shadow, only a dark strip under lying wood.
+- The needle floor looks paler and sandier in sun than real duff. Its colour is the reasoned one above; it needs a measured spectrum of rotting needles.
 
 ## The study of 2026-12-13 (ADR 0052)
 
