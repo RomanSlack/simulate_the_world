@@ -63,6 +63,8 @@ pub const MIN_PX: f64 = 1.0;
 const LEAVES_PER_PX2: f32 = 1.0;
 /// Aspen trunks leave the picture one by one between these distances (m).
 const BOLE_M: [f64; 2] = [550.0, 850.0];
+/// Threads that sort the placed trees into draw lists each frame.
+const SORT_THREADS: usize = 6;
 /// Edge of the leaves in the sun map (m), a little over its 25 cm texel.
 const CASTER_LEAF_M: f32 = 0.42;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
@@ -883,104 +885,128 @@ impl TreesBroadleaf {
         // Visible trees outside the sun map (nearly all of them from the air) go in their own
         // buckets, so the sun pass does not transform and clip them (ADR 0111).
         const BUCKETS: usize = 2 * LODS + 1;
-        let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
-        // This layer's leaves: camera draws and sun map draws, by leaf count.
         let own = st.leaves.len();
-        let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); 2 * own * LEAF_LEVELS];
         let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
+        let (shadow, sun_dir) = (self.shared.shadow.is_some(), f.sun_dir);
         let in_shadow = |pos: DVec3, r: f64| {
             let uv = sun_clip * pos.extend(1.0);
             // The map is read at visible points only (app.slang direct_visibility): a caster
             // counts if its sphere, swept down the sun ray through the map's 1024 m of depth,
             // can reach the frustum (ADR 0111).
-            self.shared.shadow.is_some()
+            shadow
                 && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
-                && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
+                && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(sun_dir)).max(0.0) >= -r)
         };
-        for &(pos, mut scale, rot, seed, mut arch, fade_u) in &p.trees {
-            let mut a = &st.lib[arch as usize];
-            let h = a.height_m as f64 * scale as f64;
-            let rel = DVec3::from_array(pos) - cam;
-            if fade_u >= 0.0 {
-                // The canopy envelope fades by distance even over short trees.
-                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
-                if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
-                    continue;
+        let (lib, fade_m, ext_base, leaves, no_canopy) = (&st.lib, st.fade_m, st.ext_base, &st.leaves, st.canopy.is_empty());
+        let (px_angle, leaf_off) = (f.px_angle, f.leaf_off);
+        let sort = |trees: &[PlacedTree]| {
+            let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
+            // This layer's leaves: camera draws and sun map draws, by leaf count.
+            let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); 2 * own * LEAF_LEVELS];
+            let mut extra = Vec::new();
+            for &(pos, mut scale, rot, seed, mut arch, fade_u) in trees {
+                let mut a = &lib[arch as usize];
+                let h = a.height_m as f64 * scale as f64;
+                let rel = DVec3::from_array(pos) - cam;
+                if fade_u >= 0.0 {
+                    // The canopy envelope fades by distance even over short trees.
+                    let t = ((rel.length() - fade_m[0]) / (fade_m[1] - fade_m[0])).clamp(0.0, 1.0);
+                    if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
+                        continue;
+                    }
                 }
-            }
-            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer of its stems.
-            let mut rot = rot;
-            let mut bole = true;
-            let dead = a.species == QUAKING_ASPEN && dead_stem(seed, scale);
-            if a.species == QUAKING_ASPEN {
-                let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
-                if u >= keep {
-                    continue;
+                // Beyond CLONE_THIN_M (place.rs) a grove shows fewer of its stems.
+                let mut rot = rot;
+                let mut bole = true;
+                let dead = a.species == QUAKING_ASPEN && dead_stem(seed, scale);
+                if a.species == QUAKING_ASPEN {
+                    let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
+                    if u >= keep {
+                        continue;
+                    }
+                    // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full
+                    // width. The ones left out are not made up for by wider crowns (flat plates from
+                    // afar): the stand's canopy closes between those that stay.
+                    let wide = if u < CLONE_KEEP_MIN as f32 { 1.0 } else { (6.0 * (1.0 - u / keep)).clamp(0.05, 1.0) };
+                    // Small aspens are broad, tall ones narrow: crown radius 0.349 h^0.69 (FVS Utah on
+                    // 8,746 Wasatch trees, scout-crowns' crown-allometry.md) over the mesh's 0.145 h.
+                    let broad = (2.407 * (h as f32).powf(-0.31)).clamp(0.9, 1.4);
+                    rot = rot.map(|v| v * wide * broad);
+                    // Where stems are thinned nothing hides the trunks a closed grove hides. A trunk
+                    // under a pixel leaves the picture, and its crown reaches down in its place.
+                    bole = rel.length() < BOLE_M[0] + (BOLE_M[1] - BOLE_M[0]) * f64::from((u * 97.0).fract());
+                    if !bole {
+                        arch = QUAKING_ASPEN as u32 * VARIANTS + arch % ASPEN_OPEN;
+                        a = &lib[arch as usize];
+                        scale = h as f32 / a.height_m;
+                    }
                 }
-                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full
-                // width. The ones left out are not made up for by wider crowns (flat plates from
-                // afar): the stand's canopy closes between those that stay.
-                let wide = if u < CLONE_KEEP_MIN as f32 { 1.0 } else { (6.0 * (1.0 - u / keep)).clamp(0.05, 1.0) };
-                // Small aspens are broad, tall ones narrow: crown radius 0.349 h^0.69 (FVS Utah on
-                // 8,746 Wasatch trees, scout-crowns' crown-allometry.md) over the mesh's 0.145 h.
-                let broad = (2.407 * (h as f32).powf(-0.31)).clamp(0.9, 1.4);
-                rot = rot.map(|v| v * wide * broad);
-                // Where stems are thinned nothing hides the trunks a closed grove hides. A trunk
-                // under a pixel leaves the picture, and its crown reaches down in its place.
-                bole = rel.length() < BOLE_M[0] + (BOLE_M[1] - BOLE_M[0]) * f64::from((u * 97.0).fract());
-                if !bole {
-                    arch = QUAKING_ASPEN as u32 * VARIANTS + arch % ASPEN_OPEN;
-                    a = &st.lib[arch as usize];
-                    scale = h as f32 / a.height_m;
-                }
-            }
-            let centre = rel + DVec3::Z * 0.5 * h;
-            let ecef = p.enu * centre;
-            // Horizontal scale of measured crowns. Their bases, height
-            // and azimuth stay fixed. Carry the scale in the yaw vector.
-            let width = if !st.canopy.is_empty() && arch >= st.ext_base {
-                canopy::width(h as f32, a.crown_r.x * scale, seed)
-            } else {
-                1.0
-            };
-            let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
-            let visible = in_view(ecef, r);
-            let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
-            if !visible && !casts {
-                continue;
-            }
-            let d = centre.length().max(1e-3);
-            let px = h / d / f.px_angle;
-            if px < MIN_PX {
-                continue;
-            }
-            if arch >= st.ext_base {
-                let rel = [rel.x as f32, rel.y as f32, rel.z as f32];
-                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r) });
-            }
-            let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
-            if (arch as usize) < own && !f.leaf_off && !dead {
-                let n = st.leaves[arch as usize].1 as f32;
-                let full = n * scale.min(1.0).powi(2);
-                // The shader's count, with a margin for rounding.
-                let level = |want: f32| {
-                    let k = (1.02 * want).max(25.0).min(full + 1.0);
-                    ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
+                let centre = rel + DVec3::Z * 0.5 * h;
+                let ecef = p.enu * centre;
+                // Horizontal scale of measured crowns. Their bases, height
+                // and azimuth stay fixed. Carry the scale in the yaw vector.
+                let width = if !no_canopy && arch >= ext_base {
+                    canopy::width(h as f32, a.crown_r.x * scale, seed)
+                } else {
+                    1.0
                 };
-                let first = 2 * arch as usize * LEAF_LEVELS;
-                if visible {
-                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
-                    let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-                    leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
+                let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
+                let visible = in_view(ecef, r);
+                let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
+                if !visible && !casts {
+                    continue;
                 }
-                if casts {
-                    let blade = SPECIES[a.species as usize].blade_m;
-                    leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
+                let d = centre.length().max(1e-3);
+                let px = h / d / px_angle;
+                if px < MIN_PX {
+                    continue;
                 }
+                if arch >= ext_base {
+                    let rel = [rel.x as f32, rel.y as f32, rel.z as f32];
+                    extra.push(ExtInst { rel, scale, rot, seed, arch: arch - ext_base, visible, casts: in_shadow(ecef, r) });
+                }
+                let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
+                if (arch as usize) < own && !leaf_off && !dead {
+                    let n = leaves[arch as usize].1 as f32;
+                    let full = n * scale.min(1.0).powi(2);
+                    // The shader's count, with a margin for rounding.
+                    let level = |want: f32| {
+                        let k = (1.02 * want).max(25.0).min(full + 1.0);
+                        ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
+                    };
+                    let first = 2 * arch as usize * LEAF_LEVELS;
+                    if visible {
+                        // An aspen counts leaves by its crown's pixels, as in leaves.slang.
+                        let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
+                        leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
+                    }
+                    if casts {
+                        let blade = SPECIES[a.species as usize].blade_m;
+                        leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
+                    }
+                }
+                let lod = if !visible || !bole { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
+                buckets[arch as usize * BUCKETS + lod].push(inst);
             }
-            let lod = if !visible || !bole { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
-            buckets[arch as usize * BUCKETS + lod].push(inst);
+            (buckets, leafy, extra)
+        };
+        // 360,000 trees in aspen country take 11 ms on one thread (pod 1). Own threads, not
+        // rayon's: its workers may be busy for a second with the next placement. Slices are
+        // joined in order, so the draw lists do not depend on the number of threads.
+        let slice = p.trees.len().div_ceil(SORT_THREADS).max(16_384);
+        let parts: Vec<_> = std::thread::scope(|s| {
+            let (sort, mut slices) = (&sort, p.trees.chunks(slice));
+            let first = slices.next().unwrap_or(&[]);
+            let others: Vec<_> = slices.map(|t| s.spawn(move || sort(t))).collect();
+            std::iter::once(sort(first)).chain(others.into_iter().map(|h| h.join().expect("tree sort"))).collect()
+        });
+        let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
+        let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); 2 * own * LEAF_LEVELS];
+        for (b, l, e) in parts {
+            buckets.iter_mut().zip(b).for_each(|(to, from)| to.extend(from));
+            leafy.iter_mut().zip(l).for_each(|(to, from)| to.extend(from));
+            st.extra.extend(e);
         }
         let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
