@@ -61,15 +61,18 @@ RMS height, mm, on a foothill slope of 0.40 with average colluvium (stoniness 0.
 
 | Wavelength | target | terrain noise | + soil branch and cobbles of band-30-10cm | + field stones | miss |
 |---|---|---|---|---|---|
-| 0.25 to 0.5 m | 5.9 | 4.1 | 6.3 | 7.6 | +2.2 dB |
-| 0.5 to 1 m | 10.4 | 8.7 | 9.5 | 13.4 | +2.2 dB |
-| 1 to 2 m | 18.2 (M) | 18.0 | 18.6 | 22.0 | +1.6 dB |
+| 0.25 to 0.5 m | 5.9 | 4.1 | 6.3 | 8.1 | +2.8 dB |
+| 0.5 to 1 m | 10.4 | 8.7 | 9.5 | 13.8 | +2.5 dB |
+| 1 to 2 m | 18.2 (M) | 18.0 | 18.6 | 22.5 | +1.8 dB |
 
-- On **stony** colluvium (0.62) it is 8.7, 14.9 and 24.2 mm: +3.4, +3.1 and +2.5 dB. **That misses the margin**, though the target is for average ground, so stonier ground should lie above it.
-- Stones, cobbles and the soil's own noise alone, without terrain's, give 6.4, 10.3 and 12.4 mm: exactly the target below 1 m. **Terrain's 0.6 and 0.3 m lattices
+- On **stony** colluvium (0.62) it is 9.2, 15.4 and 24.7 mm: +3.9, +3.4 and +2.7 dB. **That misses the margin**, though the target is for average ground, so stonier ground should lie above it.
+- Stones, cobbles and the soil's own noise alone, without terrain's, give 7.0, 10.9 and 13.2 mm: +1.5 and +0.4 dB of the target below 1 m. **Terrain's 0.6 and 0.3 m lattices
   were standing in for stones.** Where stones and soil relief are drawn, those two could go; the 1.2 m lattice must stay. Terrain does not know the ground, so this is not done.
 - Mean height rises by 3 to 4 mm (margin 5). Mean colour: quartzite stones on stony colluvium make the ground 3.2% brighter, over the 3% margin; `between()` takes it back to 0.
 - Not double: joint blocks on rock (painted) and the noise (14 mm) under them; talus blocks (100 to 300 mm RMS below 1.5 m, scout-talusfans) and the noise.
+
+Picture (14 x 14 m, model: noise, soil and cobbles, then with field stones): `/home/roman/stw-swarm-scratch/live6/band-1-03-01.jpg`. The picture caught an error the numbers
+hid: a first mix filled every hollow of the soil up to 0. Fixed before these figures. The model's stones are smooth ovals; `talus.rs` draws angular ones.
 
 ## 4. Shared numbers with the neighbours
 
