@@ -100,8 +100,9 @@ float ray_end(float2 px, out float3 dir)
     return z > 0.0 ? min(d, SKY_END) : SKY_END;
 }
 
-// Share of the light reaching the air at camera-relative p, z m above the ellipsoid.
-float air_lit(float3 p, float2 q, float z)
+// Light reaching the air at camera-relative p, z m above the ellipsoid. x: share the terrain lets by,
+// y: cloud transmittance of the unscattered sun.
+float2 air_lit(float3 p, float2 q, float z)
 {
     float v = 1.0;
     float edge = max(abs(q.x), abs(q.y)) / sf.grid.x;
@@ -111,15 +112,16 @@ float air_lit(float3 p, float2 q, float z)
         float lit = smoothstep(-s.y, s.y, z - s.x);
         v = lerp(lit, 1.0, smoothstep(0.85, 1.0, edge));
     }
+    float cloud = 1.0;
     if (sf.grid.w > 0.0)
     {
         float below = 0.0;
         [unroll] for (int i = 0; i < 3; i++)
             below += sf.layers[i].z * (1.0 - smoothstep(sf.layers[i].x, max(sf.layers[i].y, sf.layers[i].x + 1.0), z));
         float2 uv = float2(dot(p, sf.cloud_u.xyz) + sf.cloud_u.w, dot(p, sf.cloud_v.xyz) + sf.cloud_v.w);
-        v *= lerp(1.0, cloud_map.SampleLevel(lin, uv, 0.0), saturate(below));
+        cloud = lerp(1.0, cloud_map.SampleLevel(lin, uv, 0.0), saturate(below));
     }
-    return v;
+    return float2(v, cloud);
 }
 
 [shader("compute")]
@@ -176,9 +178,17 @@ void march_main(uint3 id : SV_DispatchThreadID)
         Medium med = sample_medium(atmo, hs);
         float3 ext = max(med.extinction - fwd * med.sca_mie, 1e-9);
         float dt_km = dt * 1e-3;
-        float dark = 1.0 - air_lit(p, q, z);
+        float2 lit = air_lit(p, q, z);
         float mu_s = clamp((r * atmo_frame.sun.w + t_km * nu) / (atmo.radii.x + hs), -1.0, 1.0);
-        float3 direct = sun_transmittance_dm_h(hs, mu_s) * (med.sca_ray * ph_r + med.sca_mie * ph_m);
+        float3 beam = sun_transmittance_dm_h(hs, mu_s);
+        float3 direct = beam * (med.sca_ray * ph_r + med.sca_mie * ph_m);
+        // The cloud map holds exp(-tau), the light no droplet touched. Droplets scatter forward
+        // (g = 0.85): the share g^2 stays in the beam (delta scaling), and of the rest the cloud
+        // passes 1 / (1 + 0.75 (1 - g) tau) in all, spread over every direction (two streams).
+        float tau = -log(max(lit.y, 6e-8));
+        float ahead = exp(-(1.0 - 0.7225) * tau);
+        float spread = max(1.0 / (1.0 + 0.1125 * tau) - ahead, 0.0);
+        float3 kept = lit.x * (ahead * direct + spread * beam * (med.sca_ray + (1.0 - fwd) * med.sca_mie) / (4.0 * PI));
         float3 many = multiscatter_h(hs, mu_s) * (med.sca_ray + (1.0 - fwd) * med.sca_mie);
         if (atmo_frame.twilightLight.w > 0.0)
         {
@@ -192,7 +202,7 @@ void march_main(uint3 id : SV_DispatchThreadID)
         }
         float3 weight = exp(-depth) * (1.0 - exp(-ext * dt_km)) / ext;
         uint part = t > cd ? 1u : 0u;
-        lost[part] += weight * direct * dark;
+        lost[part] += weight * max(direct - kept, 0.0);
         all[part] += weight * (direct + many);
         depth += ext * dt_km;
     }
