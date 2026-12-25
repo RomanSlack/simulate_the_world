@@ -163,9 +163,13 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - Leaves that stand for many take the light of a smooth dome instead of one point's shadow: at vv009 each was a 3 px flake, white or black.
 - Shade: crowns in cloud shadow were 26 to 34 sRGB against 63 in a photo. Sky light passed on by leaves and light off shaded ground were missing. The sunlit crown rose with it to 0.094 0.097 0.070 (measured 0.094 0.078 0.049).
 - Hand-over with valley-floor (agreed 23:29): these plants thin out by hash from 240 to 300 m; `Materials::sage_near` starts theirs at (240, 300).
+- Sizes and mix are measured (Utah DWR range trend, 86 sites, from lane sp-rabbitbrush-bitterbrush): sagebrush 0.60 m tall on the benches, 0.80 m on the deep valley floor; rabbitbrush 1 plant in 16 (was 1 in 4); bitterbrush lower and wider than sagebrush.
+- **Two sources of cover left a hole.** The materials' steppe reads the whole community map, `shrubs` only its "wasatch" crop: at vv001 (West Jordan) no plant stood within 300 m while theirs were faded out. `SteppePlacement` now falls back to the same level-18 pages and the same shares.
+- Four indexed vertices per leaf instead of six, and dropped leaves leave before the light march: same image, owner view 1.89 to 1.25 ms (fastest frames, RTX 4090, shared pod). Medians on that pod are noise (1.2 to 36 ms for one build).
+- `STW_STEPPE_SHRUBS=0` turns these plants off; the standing steppe then draws all sagebrush.
 
 ### 2026-12-25, one sagebrush population near and far (swarm lane port-ground)
 
 - `STW_SAGE_PLACE=1`: sagebrush and its companions on the open steppe stand where `materials` marches them (`stw_materials::steppe::bushes`, from sage-b2, ADR 0194), and the march takes over plant by plant from 160 to 220 m. Off: the crown lattice, and a hand-over at 240 to 300 m between two unrelated sets of plants.
-- `Materials::sage_near` is set each frame by the app: with snow on the ground no plant is grown, so the march starts at the camera.
+- With it the plants have the size, slope limit and density of the march, not `size_of` and the crown lattice's: the measured sizes above belong into the march (`steppe.slang` and its twin) next.
 - Which form draws what from 0 m to the horizon: `docs/research/rivals-ground-2026-12-25.md`. No picture and no timing yet.

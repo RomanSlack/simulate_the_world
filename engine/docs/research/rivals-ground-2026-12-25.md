@@ -1,6 +1,6 @@
 # Valley floor, sagebrush, grass, soil, flowers: which form draws what, and where they hand over
 
-Lane port-ground, 2026-12-25, first version 00:30 MST. Read, not rendered. Branch states: valley-floor eadbef6f, valley-floor-b2 b2d3d132 (WIP), sage b20395e0, sage-b2 59af8348 (WIP), grass 119ce349, grass-b2 c9e737f7, grass-b3 ef7ff13d, soil ed76b52a (WIP), ground-cover-b2 721b0489, scout-understory ca396f90, flowers e7fcb29d, flowers-b2 ecb5a156. Colour and cover per band: cause-midband (`live/NOTE-cause-midband-to-grass-...txt`), not repeated here.
+Lane port-ground, 2026-12-25, first version 00:30 MST. Read, not rendered. Branch states: valley-floor 3c5e9150, valley-floor-b2 b2d3d132 (WIP), sage f9dd858b, sage-b2 59af8348 (WIP), grass 119ce349, grass-b2 c9e737f7, grass-b3 ef7ff13d, soil ed76b52a (WIP), ground-cover-b2 721b0489, scout-understory ca396f90, flowers e7fcb29d, flowers-b2 ecb5a156. Colour and cover per band: cause-midband (`live/NOTE-cause-midband-to-grass-...txt`), not repeated here.
 
 "px" is for the owner lens (1,484 px per radian), eye 1.7 m, flat ground, unless a long lens (vv009, 3,467 px per radian) is named.
 
@@ -48,16 +48,16 @@ Why 160 to 220 m for sagebrush and not 240 to 300 m:
 `STW_SAGE_PLACE=1` on swarm/port-ground, taken from sage-b2 and put into sage's own form. sage's 19 individuals, leaves, light and seasons stay. Only the place changes.
 
 - `stw_materials::steppe::bushes` (from sage-b2): the CPU twin of `march`. It gives cell, existence, height, radius, tone. The grown plant stands there, and the march starts where the grown one stops.
+- It also answers four of the five steps xc-shrubs found at this line (00:26): density by community (greasewood, salt desert, semi-desert grassland, riparian, foothill shrubland), and the thinning on slopes of 18 to 26 degrees. Both forms now read one map and one slope rule, so they cannot differ.
 - Species still follow height and drift as in sage; sage-b2 has two species only. Hollows and aspect are not used, and serviceberry gets the marched size.
 - Hand-over 160 to 220 m, one draw per plant: exactly one of the two forms draws it.
 - The hand-over number now has its own hash. Before, it was also the plant's place in its cell, so one side of every cell changed first (valley-floor follow-up 11).
 - Bushes that `shrubs` draws no longer throw a second, marched shade in the hand-over band (follow-up 10).
 - Bare ground inside the line no longer gets the darkening meant for the far mean, which would have drawn a circle at the line (follow-up 9). Beyond the line nothing changes.
-- With snow on the ground the grown plants are not drawn, so the march starts at the camera again (reviewer 3, sage-b2 point 1).
 
 Without the switch the grown plants stay where sage has them and hand over at 240 to 300 m, as sage, valley-floor and cause-midband agreed.
 
-Lost: sage's seedlings in empty cells.
+Lost: sage's seedlings in empty cells, and its measured sizes (4f920000: 0.60 m on the benches, 0.80 m on the floor). The march has 0.30 to 1.0 m, mean 0.53 m by xc-shrubs. The sizes must go into `march`, its twin and `densities` in one step, then both forms have them. That is the best next change.
 
 ## 5. For the rivals
 
@@ -68,5 +68,6 @@ Lost: sage's seedlings in empty cells.
 ## 6. Open
 
 - No picture and no timing of any combination. First pair to look at: vv009 and owner-ground, `STW_SAGE_PLACE` 0 and 1, one binary, one pod.
-- Cost known only for single parts: march +1.20 ms at vv009, +0.61 ms at vv001 (L40S, exclusive, before the early exits); grass 2.00 ms (owner, L40S shared); soil 0.28 to 0.32 ms (RTX 4090 shared, 720p). sage, sage-b2, grass-b2, grass-b3, valley-floor-b2, ground-cover-b2 and flowers-b2 have no number yet.
+- Cost known only for single parts: march +1.20 ms at vv009, +0.61 ms at vv001 (L40S, exclusive, before the early exits); grass 2.00 ms (owner, L40S shared); soil 0.28 to 0.32 ms (RTX 4090 shared, 720p). sage: 1.25 ms at the owner view (fastest frames, RTX 4090 shared, its README). sage-b2, grass-b2, grass-b3, valley-floor-b2, ground-cover-b2 and flowers-b2 have no number yet.
+- Community sizes and cover in cause-midband and xc-shrubs hold for the switch at 0 only.
 - Placement of a full circle runs in the frame after a jump of over 128 m (sage, same here).
