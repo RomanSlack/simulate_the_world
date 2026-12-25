@@ -18,7 +18,7 @@ const STREAM: u32 = 12 * 256;
 /// Where bodies lie does not follow the layer seed, because `weight` is not told the seed.
 const PLACE: [u32; 4] = [0x6c61_6e64, 0x736c_6964, 0x6573, 12];
 /// Cell level, and the share of the susceptible ranks that hold a body.
-const SIZES: [(u32, f32); 3] = [(14, 1.0), (16, 0.35), (18, 1.0)];
+const SIZES: [(u32, f32); 3] = [(14, 1.0), (16, 0.35), (18, 0.3)];
 const DIRS: [[f32; 2]; 8] = {
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
     [[1.0, 0.0], [D, D], [0.0, 1.0], [-D, D], [-1.0, 0.0], [-D, -D], [0.0, -1.0], [D, -D]]
@@ -95,7 +95,8 @@ fn bodies(s: &Site, mut each: impl FnMut(Body)) {
             let f = (1u32 << (18 - level)) as f32;
             let d = [c[0] - (u * m[0][0] + t * m[1][0]) * f, c[1] - (u * m[0][1] + t * m[1][1]) * f];
             let a = cell * (0.28 + 0.42 * unit(v[2]) * unit(v[2]));
-            let b = a / (1.24 + 1.6 * unit(v[3]));
+            // Slumps are about as wide as long.
+            let b = a / if k == 2 { 1.0 + 0.5 * unit(v[3]) } else { 1.24 + 1.6 * unit(v[3]) };
             let (x, y) = (d[0] * dir[0] + d[1] * dir[1], d[1] * dir[0] - d[0] * dir[1]);
             if (x / a).powi(2) + (y / b).powi(2) > 2.0 { continue; }
             let age = unit(w[2]);
@@ -165,8 +166,8 @@ fn raw_at(s: &Site, seed: [u32; 4], half: f32) -> f32 {
 
         // Head scarp: ground outside stands above ground inside. Toe front: the other way round.
         let mut z = high * own * (head * riser(edge, soft, reach) - 0.55 * toe * riser(edge + 0.02 * c.a, 1.6 * soft, reach));
-        // Side levees.
-        let side = (1.0 - head) * (1.0 - step(0.5, 0.9, x / c.a));
+        // Side levees, on slides only.
+        let side = if small { 0.0 } else { 1.0 } * (1.0 - head) * (1.0 - step(0.5, 0.9, x / c.a));
         let wide = (0.05 * c.b).clamp(1.2, 5.0) + 0.5 * soft;
         z += 0.3 * high * side * lacks(4.0 * wide, half) * (-((edge + wide) / wide).powi(2)).exp();
         // Blocks behind the scarp, their edges parallel to it, broken along their length.
