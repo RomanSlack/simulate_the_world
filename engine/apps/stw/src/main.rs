@@ -981,6 +981,11 @@ impl Run {
         };
         let Some(sc) = scenes.get(k) else { return };
         eprintln!("stw: scene {} ({})", sc.name, sc.note);
+        self.go_scene(sc);
+    }
+
+    /// Moves the clock and the camera to a scene's instant and standpoint.
+    fn go_scene(&mut self, sc: &clock::Scene) {
         self.clock.t = clock::to_seconds(parse_utc(&sc.utc));
         self.engine.exposure.eye_reset = true;
         let Some(st) = &sc.stand else { return };
@@ -1942,7 +1947,23 @@ fn headless(args: Args) {
         // exposure settle), then write the presented image as PPM.
         std::fs::create_dir_all(&run.args.shots_dir).expect("shots dir");
         run.ctl.looping = true;
-        for f in run.args.shots.clone() {
+        // STW_VIEWS="name;LAT,LON,HEADING,PITCH;UTC;FOV;EYE|...": one still per view as
+        // <name>.ppm, after the first one, without loading the engine again.
+        let views: Vec<clock::Scene> = std::env::var("STW_VIEWS").map_or(Vec::new(), |v| {
+            v.split('|')
+                .map(|one| {
+                    let f: Vec<&str> = one.split(';').collect();
+                    assert!(f.len() == 5, "STW_VIEWS: name;stand;utc;fov;eye, not {one}");
+                    let flags = vec!["--fov".into(), f[3].into(), "--eye".into(), f[4].into()];
+                    clock::Scene { name: f[0].into(), utc: f[2].into(), stand: Some(f[1].into()), flags, note: String::new() }
+                })
+                .collect()
+        });
+        let stills: Vec<(u64, Option<&clock::Scene>)> = run.args.shots.iter().map(|&f| (f, None)).chain(views.iter().map(|s| (0, Some(s)))).collect();
+        for (f, scene) in stills {
+            if let Some(sc) = scene {
+                run.go_scene(sc);
+            }
             run.ctl.path_frame = f;
             run.ctl.paused = true;
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
@@ -1979,7 +2000,7 @@ fn headless(args: Args) {
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
             }
             read(&mut pixels);
-            let p = run.args.shots_dir.join(format!("shot-{f:05}.ppm"));
+            let p = run.args.shots_dir.join(scene.map_or_else(|| format!("shot-{f:05}.ppm"), |s| format!("{}.ppm", s.name)));
             let mut out = std::io::BufWriter::new(std::fs::File::create(&p).expect("ppm"));
             write!(out, "P6\n{w} {h}\n255\n").unwrap();
             for px in pixels.chunks(4) {
