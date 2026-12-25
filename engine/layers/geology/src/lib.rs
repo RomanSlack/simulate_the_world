@@ -292,6 +292,20 @@ impl RockField {
         (code > 0).then(|| (code - 1) as f32 / 254.0)
     }
 
+    /// Rock share (bilinear between level-18 cell centres, bedrock only) and lithology of the cell
+    /// at finest-lattice point (i, j): what loose rock is made of and how much of it shows.
+    pub fn share_at(&self, face: u8, i: u64, j: u64) -> (f64, u8) {
+        let cell = |ci: i64, cj: i64| {
+            let c = if ci < 0 || cj < 0 { None } else { self.word(18, face as u32, ci as u32, cj as u32) };
+            c.map(decode).filter(|c| c.lith >= 2).map_or((0.0, 0), |c| (c.f as f64, c.lith))
+        };
+        let (x, y) = (i as f64 / 16384.0 - 0.5, j as f64 / 16384.0 - 0.5);
+        let (tx, ty) = (x - x.floor(), y - y.floor());
+        let (a, b) = (x.floor() as i64, y.floor() as i64);
+        let f = (cell(a, b).0 * (1.0 - tx) + cell(a + 1, b).0 * tx) * (1.0 - ty) + (cell(a, b + 1).0 * (1.0 - tx) + cell(a + 1, b + 1).0 * tx) * ty;
+        (f, cell((i >> 14) as i64, (j >> 14) as i64).1)
+    }
+
     /// GPU tables: per level 0..=32 (face, pi0, pj0, npi, npj, slot_base) and the slots.
     pub fn gpu_tables(&self) -> (Vec<u32>, Vec<u32>) {
         let mut t = vec![0u32; (MAX_LEVEL + 1) * 6];
@@ -343,6 +357,10 @@ struct RockFrame {
     sun: [f32; 4],
     sun_w: [f32; 4],
     sky_w: [f32; 4],
+    /// Camera minus anchor in the joint frame (n_ja, n_jb, vertical), 2^-8 m units (floor), and
+    /// its fraction: the blocks' lattice (rockface.slang).
+    cam_j: [i32; 4],
+    cam_jsub: [f32; 4],
 }
 
 /// ECEF of geodetic (lat, lon in degrees, height in m), WGS84.
@@ -537,8 +555,13 @@ impl Geology {
         f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
         // STW_QZ_OFF: A/B term switches for the quartzite material (QZ_OFF_* bits), 0 normally
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-        let weathered = std::env::var("STW_QZ_WEATHERED").is_ok_and(|v| v == "1");
-        f.mat_on = [self.material as u32, off, weathered as u32, 0];
+        // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
+        let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
+        f.mat_on = [self.material as u32, off, kind, 0];
+        let j = glam::DVec3::new(n_ja.dot(rel), n_jb.dot(rel), up.dot(rel)) * 256.0;
+        let jf = j.floor();
+        f.cam_j = [jf.x as i32, jf.y as i32, jf.z as i32, 0];
+        f.cam_jsub = [(j.x - jf.x) as f32, (j.y - jf.y) as f32, (j.z - jf.z) as f32, 0.0];
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         f.sun = [sun[0], sun[1], sun[2], 0.0];
         f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
