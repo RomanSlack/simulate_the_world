@@ -29,8 +29,16 @@ Switch while it is proposed: `STW_GROUND_HISTORY=1`.
 
 ## Consequences
 
-About 75 MB more video memory for the field and 35 MB for the running cells. The bake reads the soil's cost only when new ground comes into range. The tuft grid keeps the tallest tuft of each 0.25 m cell of a grid that moves with the camera in 9 m steps, so where two tufts share a cell a revisit can, rarely, see the other one: until the grass publishes tufts by planet address, the field is a pure function of place only up to that choice.
+By arithmetic 75 MB more video memory for the field and 35 MB for the running cells (two buffers of 18 MB), on top of 268 MB for the tiles of ADR 0128. Cells are computed only when new ground comes into range. The tuft grid keeps the tallest tuft of each 0.25 m cell of a grid that moves with the camera in 9 m steps, so where two tufts share a cell a revisit can, rarely, see the other one: until the grass publishes tufts by planet address, the field is a pure function of place only up to that choice.
 
 ## How we would know we were wrong
 
 A blind reviewer prefers the noise patches, the mean colour moves by more than 3 % (`history::tests::the_mean_colour_stays`), or a border between cells shows.
+
+## Known and not known (2026-12-25, 01:15)
+
+- Seen only in the soil lab: a level plane, no plants drawn, made-up tufts, the fallback loam. Blind review there preferred the history 3 of 3. No picture from the engine, no timing, no slope and no real tuft grid has been looked at.
+- The mean reflectance moved by -2.7 % to +5.8 % over four lab views (green), so the goal of 3 % is not met in two of them.
+- `history::tests` are written but had not run when this was committed.
+- "The same bits everywhere" holds for the steps. The start does not have it yet: stem bases and shelter come from float distances in the tuft grid's own moving frame, so neighbours started from different anchors can differ by 1 in 255 at a border (reviewer 3). Tuft roots in integer region units would cure it.
+- Before it may become the default (reviewer 3): share the terrain normals between neighbouring cells (768 a frame now while cells load) and measure the CPU time; clear the cells when snow depth or season changes; drop the turning of the terrain normal in `soil.slang` and `soil_shade.slang` as the swarm tip did; land `swarm/soil` first, which this branch contains.
