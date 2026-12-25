@@ -1,0 +1,30 @@
+# ADR 0181: Grass past the blades is a layer with depth, followed along the view ray
+
+**Status:** Proposed
+**Date:** 2026-12-25
+**Affects:** grass (`grass.canopy`, `grass.place`), and the reading of `grass.surface` in `apps/stw` (contract unchanged)
+
+## Context
+
+Explicit tussocks thin out from 22 to 54 m. Past them the canopy pass colours the ground with a Boolean gap fraction, and one far tuft of six wisps per 0.6 m cell stands on it to 285 m. The canopy has the right mean colour and no height. Seen from a standing eye the field therefore turns from upright plants into a painted sheet with single marks on it (TOP-FAULTS 9). In the wide field photos (East Butte series) the same distance shows rows of soft overlapping tufts, light on top and dark at the foot.
+
+## Decision
+
+1. `sward_over` (`layers/grass/shaders/include/sward.slang`) follows the view ray through the last 0.75 m above the ground, from 22 to 285 m. It starts where the ray comes under the tallest culms, also over a rise with other ground behind it.
+2. The layer's plants are the far tufts of `grass.place`: one per level-24 cell, with the same integer hash, so the same place, and the same growth field. No second placement.
+3. 32 lattice rows, three cells each, constant trip count, no `break` or `continue`. Past 70 m one tuft stands for its group of 2 x 2, past 140 m for 4 x 4. The others shrink away before the change, so nothing pops.
+4. A tuft is a fan of strands with their own height and tone. Strands fade to their mean before they go under a pixel (ADR 0010).
+5. Colour is the canopy pass's own mean, sun and sky parts apart. The layer only moves light within it: down the sun ray by depth under the top, over the flanks by the sun's side, and up in the tips against the sun.
+6. Coverage goes into `grass.surface` r and g like that of blades, so the resolve treats both alike.
+
+## Alternatives considered
+
+| Option | Why not (or why later) |
+|---|---|
+| More wisps as geometry | Overdraw grows with the square of the distance; blending order; each is one mark, not a tuft |
+| The standing steppe's march (ADR 0103) for grass too | One hit per ray with a hard edge; right for bushes, grass is mostly partly covered pixels |
+| Shell textures or fins | Layers show from the side, which is the only view that matters here |
+
+## Consequences
+
+Tufts over the skyline against the sky are not drawn by the layer (it writes no depth); the tallest quarter of the wisps stays for that. The ground under the layer comes from the 4.7 m grid of the far tufts, corrected at the pixel's own ground point; on a rise in front of far ground there is no such point and tufts can float or sink by the grid's error.
