@@ -119,6 +119,68 @@ pub fn highlight_metered(hist: &[u32], average: f64, share: f64) -> f64 {
     average * (share * (HIGHLIGHT_WEIGHT * (p98 / average).log2() - HIGHLIGHT_OFFSET_EV)).exp2()
 }
 
+/// Where a raw converter sets black and white (camera-optics-0018): the scene's 1st and 99th
+/// percentile are moved outwards towards where they sit in photographs, never further than the
+/// steepest rendering among 92 real cameras. A scene that has the range already is left alone.
+/// Cameras' own JPEGs do not do this (`tools/scene_contrast.py raws`: slope against scene contrast
+/// has exponent -0.02, 90% -0.09 to 0.04): it is the photographer's step, not the camera's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DevelopPoints {
+    /// Stops from the metered level down to the 1st and up to the 99th percentile.
+    pub black_at: f64,
+    pub white_at: f64,
+    /// Slope at those points, 1 = unchanged.
+    pub black: f64,
+    pub white: f64,
+}
+
+/// Median 1st and 99th percentile of 17 daylight landscapes, stops from the frame meter.
+pub const PHOTO_BLACK_STOPS: f64 = 2.70;
+pub const PHOTO_WHITE_STOPS: f64 = 2.28;
+/// Largest slope any of those 92 cameras gives its picture over the median curve.
+pub const DEVELOP_SLOPE_MAX: f64 = 1.4;
+
+impl DevelopPoints {
+    pub const NONE: Self = Self { black_at: 1.0, white_at: 1.0, black: 1.0, white: 1.0 };
+
+    /// From a frame's histogram and its metered luminance; `share` 0 = none (night, space).
+    pub fn from_histogram(hist: &[u32], metered: f64, share: f64) -> Self {
+        let Some((lo, hi)) = histogram_percentile(hist, 0.01).zip(histogram_percentile(hist, 0.99)) else { return Self::NONE };
+        let (black_at, white_at) = ((metered / lo).log2().max(0.1), (hi / metered).log2().max(0.1));
+        let slope = |at: f64, photo: f64| 1.0 + share * ((photo / at).clamp(1.0, DEVELOP_SLOPE_MAX) - 1.0);
+        Self { black_at, white_at, black: slope(black_at, PHOTO_BLACK_STOPS), white: slope(white_at, PHOTO_WHITE_STOPS) }
+    }
+
+    /// One step of `a` (0 to 1) towards `to`.
+    pub fn ease(self, to: Self, a: f64) -> Self {
+        let e = |x: f64, y: f64| x + (y - x) * a;
+        Self { black_at: e(self.black_at, to.black_at), white_at: e(self.white_at, to.white_at), black: e(self.black, to.black), white: e(self.white, to.white) }
+    }
+
+    /// Stops over the metered level after the development (CPU twin of `optics.slang` `develop`).
+    pub fn develop_stops(&self, u: f64) -> f64 {
+        let [x, y, z, w] = self.params().map(f64::from);
+        if u < 0.0 { u * (1.0 + y * (-u * x).min(1.0)) } else { u * (1.0 + w * (u * z).min(1.0)) }
+    }
+
+    pub(crate) fn params(&self) -> [f32; 4] {
+        [1.0 / self.black_at, self.black - 1.0, 1.0 / self.white_at, self.white - 1.0].map(|v| v as f32)
+    }
+}
+
+/// Luminance (cd/m^2) below which the share `q` of the pixels lies, linear in log2 inside a bin.
+pub fn histogram_percentile(hist: &[u32], q: f64) -> Option<f64> {
+    let total: u64 = hist.iter().map(|&c| c as u64).sum();
+    let (want, mut seen) = (q * total as f64, 0.0);
+    for (i, &c) in hist.iter().enumerate().filter(|&(_, &c)| c > 0) {
+        if seen + c as f64 >= want {
+            return Some((HIST_LOG2_MIN + (i as f64 + (want - seen) / c as f64) * HIST_LOG2_STEP).exp2());
+        }
+        seen += c as f64;
+    }
+    None
+}
+
 /// Number of log2-luminance bins of the GPU meter histogram.
 pub const HIST_BINS: usize = 128;
 /// log2(cd/m^2) of the lower edge of bin 0 (1e-6 cd/m^2, below the absolute threshold).
@@ -171,6 +233,26 @@ mod tests {
         let set = p.settings_for(l);
         let frac = l / set.saturation_luminance();
         assert!((frac - LENS_Q * METER_K / ISO_SATURATION).abs() < 1e-9, "{frac}");
+    }
+
+    #[test]
+    fn development_leaves_a_full_range_alone() {
+        let hist = |lo: f64, hi: f64| {
+            let mut h = vec![0u32; HIST_BINS];
+            h[hist_bin(1000.0 * (-lo).exp2())] = 30;
+            h[hist_bin(1000.0)] = 940;
+            h[hist_bin(1000.0 * hi.exp2())] = 30;
+            h
+        };
+        let full = DevelopPoints::from_histogram(&hist(3.5, 3.0), 1000.0, 1.0);
+        assert_eq!((full.black, full.white), (1.0, 1.0));
+        let flat = DevelopPoints::from_histogram(&hist(1.0, 1.0), 1000.0, 1.0);
+        assert_eq!((flat.black, flat.white), (DEVELOP_SLOPE_MAX, DEVELOP_SLOPE_MAX));
+        // Dark, middle and light keep their order, and the metered level does not move.
+        let s: Vec<f64> = (-60..=60).map(|i| flat.develop_stops(f64::from(i) * 0.1)).collect();
+        assert!(s.windows(2).all(|w| w[1] > w[0]));
+        assert_eq!(flat.develop_stops(0.0), 0.0);
+        assert_eq!(DevelopPoints::from_histogram(&hist(1.0, 1.0), 1000.0, 0.0).black, 1.0);
     }
 
     #[test]

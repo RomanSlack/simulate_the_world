@@ -17,7 +17,7 @@
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field|photo]
 //!     [--photo-camera|--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
-//!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame|highlight] [--wb-keep 0..1] [--ev-comp STOPS]  (camera-optics-0015: the camera's photo signature, on with `--photo-camera`;
+//!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame|highlight] [--wb-keep 0..1] [--ev-comp STOPS] [--develop points|off]  (camera-optics-0015: the camera's photo signature, on with `--photo-camera`;
 //!     `--clean-camera` is the camera for camera-neutral photo scoring, ADR 0035. `--look photo`:
 //!     a photographer's grade for shots to post, never scored)
 //! `--photo-camera` (ADR 0116; default if `VIEWING_CAMERA`) is the signature, `--response camera`,
@@ -827,6 +827,11 @@ impl Run {
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--wb-keep").nth(1) {
             engine.exposure.wb_keep = a.parse().expect("--wb-keep <0..1>");
+        }
+        match std::env::args().skip_while(|a| a != "--develop").nth(1).as_deref() {
+            None | Some("off") => {}
+            Some("points") => engine.exposure.develop = true,
+            Some(x) => panic!("--develop points|off, not {x}"),
         }
         match std::env::args().skip_while(|a| a != "--meter").nth(1).as_deref() {
             None => {}

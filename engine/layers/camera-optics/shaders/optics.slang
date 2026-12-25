@@ -27,6 +27,7 @@ struct OpticsParams
     float4 engine;   // x in-camera sharpening amount (per axis, 3-tap), y camera-processed noise: chroma share kept (0 = white per-channel noise), z glare kernel normalisation, w glare core radius (low-res texels)
     float4 grade;    // x, y look grade choices (misc.w = 1): split-tone strength, saturation after the curve; z camera chroma PSF sigma px (0 = chroma as luma), w unused
     uint4 glare_dims; // xy low-res glare grid size, z downsample factor, w unused
+    float4 points;   // raw development (exposure.rs DevelopPoints): x, z 1 / stops of the scene's 1st and 99th percentile from the meter, y, w extra slope there (0 = off)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<OpticsParams> P;
@@ -611,6 +612,19 @@ float3 display_dither(uint2 px)
     return (u1 - u2) * (1.0 / (1023.0 * 255.0));
 }
 
+// Black and white point of the raw development (camera-optics-0018, exposure.rs `develop_stops`):
+// signal over the metered level, bent in stops, fully at the scene's 1st and 99th percentile,
+// not at all at the metered level.
+// Bent per channel, colour gains chroma with contrast; bent in luminance alone, none. Geometric mean of both.
+float3 develop(float3 x)
+{
+    float l = max(dot(x, REC709_Y), 1e-9);
+    float4 u = log2(max(float4(x, l), 1e-9));
+    float4 up = max(u, 0.0), down = max(-u, 0.0);
+    float4 v = up * (1.0 + P.points.w * min(up * P.points.z, 1.0)) - down * (1.0 + P.points.y * min(down * P.points.x, 1.0));
+    return exp2(0.5 * (v.rgb + u.rgb + v.a - u.a));
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void finish(uint3 id : SV_DispatchThreadID)
@@ -628,6 +642,8 @@ void finish(uint3 id : SV_DispatchThreadID)
         float3 e = max(c, 0.0) * fwc;
         float3x3 nz = sensor_noise(int2(id.xy));
         e += sqrt(e) * nz[0] + P.sensor.y * nz[1];
+        if (P.points.y > 0.0 || P.points.w > 0.0)
+            e = develop(max(e, 0.0) / (fwc * ISO_METER_FRACTION)) * (fwc * ISO_METER_FRACTION);
         if (P.misc.w != 0u)
         {
             // Cinematic look: replaces the response curve and the shadow chroma; no sensor

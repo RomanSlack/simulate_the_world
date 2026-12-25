@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, TransientDesc};
 
-use crate::exposure::{CameraSettings, HIST_BINS, PRE_EXPOSURE_TARGET};
+use crate::exposure::{CameraSettings, DevelopPoints, HIST_BINS, PRE_EXPOSURE_TARGET};
 use crate::eye::{Display, EyeState, acuity_sigma_deg, ferwerda_scales};
 use crate::photometry::{KM_PHOTOPIC, SCOTOPIC_FROM_REC709, SP_RATIO_D65, XYZ_TO_REC709};
 
@@ -84,6 +84,8 @@ pub struct CameraObserver {
     /// For shots to post only; never used in a score against photographs. `None` = the
     /// photo-matched camera, byte-identical to the output before the look existed.
     pub look: Option<Look>,
+    /// Black and white point of the raw development (camera-optics-0018). `NONE` = the bare curve.
+    pub points: DevelopPoints,
 }
 
 /// A display look for the camera (camera-optics-0014, `--look`): AgX tone mapping of the
@@ -317,6 +319,7 @@ impl CameraObserver {
             sharpen: 0.0,
             noise_chroma: 0.0,
             look: None,
+            points: DevelopPoints::NONE,
         }
     }
 
@@ -493,6 +496,7 @@ struct OpticsParams {
     engine: [f32; 4],
     grade: [f32; 4],
     glare_dims: [u32; 4],
+    points: [f32; 4],
 }
 
 fn v4(v: [f64; 3], w: f64) -> [f32; 4] {
@@ -553,6 +557,7 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
             p.engine = [sharpen as f32, c.noise_chroma as f32, norm, GLARE_CORE_TEXELS];
             let (gw, gh) = glare_dims(w, h);
             p.glare_dims = [gw, gh, GLARE_DOWNSAMPLE, 0];
+            p.points = c.points.params();
             let fwc = c.full_well_iso100 * 100.0 / c.settings.iso;
             let resp = match c.response {
                 CameraResponse::StandIn => 0.0,
