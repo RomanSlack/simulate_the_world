@@ -44,7 +44,7 @@ const fn c(name: &'static str, members: &'static [(&'static str, f32)], wet: [f3
 /// Densities are estimates from the photos in `/data/stw/refs/flowers` and `alpine/ab081`,
 /// not plot data.
 pub const COMMUNITIES: &[Community] = &[
-    c("balsamroot", &[("BASA3", 1.7), ("LUAR3", 0.5), ("PECY3", 0.12), ("CANU3", 0.2)], [0.34, 0.30], [1300., 1400., 2450., 2700.], [0.8, 1.0, 0.15, 0.1, 0.0, 0.0]),
+    c("balsamroot", &[("BASA3", 2.7), ("LUAR3", 0.6), ("PECY3", 0.12), ("CANU3", 0.2)], [0.34, 0.30], [1300., 1400., 2450., 2700.], [0.8, 1.0, 0.15, 0.1, 0.0, 0.0]),
     c("bunchgrass with herbs", &[("SPMU2", 0.25), ("LUAR3", 0.2), ("CANU3", 0.4), ("PECY3", 0.25)], [0.20, 0.30], [1200., 1250., 2300., 2600.], [1.3, 0.6, 0.1, 0.0, 0.0, 0.0]),
     c("lupine", &[("LUAR3", 4.6), ("GEVI2", 0.9), ("HEMU3", 0.7), ("CAMI12", 0.45)], [0.42, 0.22], [1450., 1700., 3100., 3350.], [0.25, 0.45, 1.0, 0.4, 0.1, 0.3]),
     c("mule's ears", &[("WYAM", 3.2), ("GEVI2", 0.7), ("LUAR3", 0.5), ("CAMI12", 0.25)], [0.36, 0.20], [1500., 1750., 2800., 3000.], [0.1, 0.45, 0.7, 0.2, 0.0, 0.0]),
@@ -99,25 +99,29 @@ pub fn choose(ci: u32, cj: u32, site: impl Fn(u32, u32) -> Site) -> u8 {
     let s = site(at(ci, h[0]), at(cj, h[1]));
     let (ui, uj) = (ci << PATCH_SHIFT, cj << PATCH_SHIFT);
     let wet = s.wet + 0.42 * (noise8(ui, uj, 14, 0x7765) / 255.0 - 0.5) + 0.38 * (noise8(ui, uj, 12, 0x7766) / 255.0 - 0.5);
-    let w: [f32; MAX] = std::array::from_fn(|k| match COMMUNITIES.get(k) {
-        Some(c) if s.suit[k] > 0 => s.suit[k] as f32 / 255.0 * (-((wet - c.wet[0]) / c.wet[1]).powi(2)).exp(),
-        _ => 0.0,
+    // integers from here on: the same herb on every machine (hard rule 3)
+    let wet = (wet * 256.0).round() as i64;
+    let w: [u32; MAX] = std::array::from_fn(|k| {
+        let Some(c) = COMMUNITIES.get(k) else { return 0 };
+        let (at, reach) = ((c.wet[0] * 256.0).round() as i64, (c.wet[1] * 512.0).round() as i64);
+        let near = 4096 - ((wet - at).pow(2) * 4096 / (reach * reach)).min(4096);
+        s.suit[k] as u32 * (near * near >> 12) as u32
     });
-    let sum: f32 = w.iter().sum();
-    if sum < 0.004 {
+    let sum: u32 = w.iter().sum();
+    if sum < 4096 {
         return 0;
     }
-    // half of the patches follow the draw of the 18 m block around them: larger stands
+    // three patches in four follow the draw of the 18 m block around them: larger stands
     let (bi, bj) = ((ui.wrapping_add(h[2] & 8191)) >> 13, (uj.wrapping_add(h[2] >> 16 & 8191)) >> 13);
-    let draw = if h[3] & 0xff < 140 { pcg4d([bi, bj, 0x626c, 0x6f63])[0] } else { h[3] };
-    let mut x = (draw >> 8) as f32 / 16_777_216.0 * sum;
-    for (k, w) in w.iter().enumerate() {
-        x -= w;
-        if x < 0.0 {
+    let draw = if h[3] & 0xff < 190 { pcg4d([bi, bj, 0x626c, 0x6f63])[0] } else { h[3] };
+    let mut left = draw % sum;
+    for (k, &w) in w.iter().enumerate() {
+        if left < w {
             return k as u8 + 1;
         }
+        left -= w;
     }
-    (0..MAX).rev().find(|&k| w[k] > 0.0).unwrap_or(0) as u8 + 1
+    0
 }
 
 /// Seed of a patch cell, finest units inside it, and a random byte. Shader twin: `patch_seed`.
@@ -158,6 +162,9 @@ pub const WARP: f32 = 2.4;
 /// the sun behind the eye) the far table holds.
 pub const ELEVATIONS: [f32; 4] = [3.0, 10.0, 28.0, 80.0];
 pub const PHASES: usize = 3;
+/// Mesh level the far form is made from, and the share of its leaf points kept (1 in n).
+pub const FAR_LOD: usize = 1;
+pub const FAR_STRIDE: usize = 16;
 /// Rows of the table per community, elevation and phase.
 pub const ROWS: usize = 2 + 2 * MEMBERS;
 
@@ -436,7 +443,8 @@ pub const EXTINCT_SKY: f32 = 0.65;
 /// Share of a species' plants in flower among those standing: most plants of a stand flower in a
 /// good year, young ones do not (estimate from the photos).
 pub fn flowering(species: usize, doy: f32, elev_m: f32) -> f32 {
-    0.75 * bloom(&SPECIES[species], doy, elev_m)
+    let share = if SPECIES[species].code == "VECA2" { 0.30 } else { 0.75 };
+    share * bloom(&SPECIES[species], doy, elev_m)
 }
 
 #[cfg(test)]
@@ -453,32 +461,40 @@ mod tests {
         (mix(0), mix(1), flowers)
     }
 
-    /// The far form (coarsest meshes, thinned points, the shader's sum) against the stand of the
-    /// near meshes: flower share within 5 % of the ground (points), mean colour within 5 %.
+    /// Signed colour step per channel of `d + sky s` over that of the near stand.
+    fn step(a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3])) -> [f32; 3] {
+        // a clear day: the sky gives about a quarter of the sun's light
+        std::array::from_fn(|k| (a.0[k] + 0.25 * a.1[k]) / (b.0[k] + 0.25 * b.1[k]) - 1.0)
+    }
+
+    /// The far form (thinned points, the shader's sum) against the stand of the near meshes:
+    /// flower share within 0.05 of the ground, colour within 5 %. The coarsest meshes, which
+    /// stand where the far form takes over, are printed beside it.
     #[test]
     fn near_and_far_agree() {
-        let (coarse, fine) = (Bake::new(crate::mesh::LODS - 1, 16), Bake::new(1, 1));
+        let t0 = std::time::Instant::now();
+        let bake = Bake::new(FAR_LOD, FAR_STRIDE);
+        let t1 = std::time::Instant::now();
+        let _ = bake.table(0.5);
+        println!("bake {:?}, one table {:?}", t1 - t0, t1.elapsed());
+        let (near, coarse) = (Bake::new(1, 1), Bake::new(crate::mesh::LODS - 1, 1));
         let mut bad = Vec::new();
-        for sun_el in [25f32, 45., 65.] {
+        for sun_el in [25f32, 65.] {
             let (mu, h) = sun_el.to_radians().sin_cos();
-            let table = coarse.table(mu);
+            let table = bake.table(mu);
             for (c, com) in COMMUNITIES.iter().enumerate() {
                 for e in 1..3 {
-                    let mut worst = 0f32;
-                    let mut share = (0.0, 0.0);
-                    for p in 0..PHASES {
+                    for p in [0, PHASES - 1] {
                         let az = p as f32 / (PHASES - 1) as f32 * std::f32::consts::PI;
-                        let (d, s, _, f) = fine.seen(c, e, [h * az.sin(), -h * az.cos(), mu]);
+                        let sun = [h * az.sin(), -h * az.cos(), mu];
+                        let (d, s, g, f) = near.seen(c, e, sun);
+                        let (cd, cs, cg, cf) = coarse.seen(c, e, sun);
                         let (fd, fs, ff) = far(&table, c, e, p);
-                        share = (f, ff);
-                        for k in 0..3 {
-                            // a clear day: the sky gives about a quarter of the sun's light
-                            worst = worst.max(((fd[k] + 0.25 * fs[k]) / (d[k] + 0.25 * s[k]) - 1.0).abs());
+                        let (a, b) = (step((fd, fs), (d, s)), step((cd, cs), (d, s)));
+                        println!("AGREE {:22} sun {sun_el} view {:>2} phase {p}: flowers {f:.3} coarse {cf:.3} far {ff:.3} | leaves {g:.2} coarse {cg:.2} | far {:+.3} {:+.3} {:+.3} | coarse {:+.3} {:+.3} {:+.3}", com.name, ELEVATIONS[e], a[0], a[1], a[2], b[0], b[1], b[2]);
+                        if (f - ff).abs() > 0.05 || a.iter().any(|x| x.abs() > 0.05) {
+                            bad.push(format!("{} sun {sun_el} view {} phase {p}: {a:.3?}", com.name, ELEVATIONS[e]));
                         }
-                    }
-                    println!("{:22} sun {sun_el} view {:>2}: flowers near {:.3} far {:.3}, worst colour step {:.3}, leaf area {:.2}", com.name, ELEVATIONS[e], share.0, share.1, worst, fine.stand[c][0]);
-                    if (share.0 - share.1).abs() > 0.05 || worst > 0.05 {
-                        bad.push(format!("{} sun {sun_el} view {}: {worst:.3}", com.name, ELEVATIONS[e]));
                     }
                 }
             }

@@ -158,8 +158,11 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
         Some(w) => (w, false),
         None => (Arc::new(if meadow { build_meadow_window } else { build_window }(t, field, doy as f32, want)), true),
     };
-    let (off, plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
-    assert!(plants.len() <= MAX_PLANTS);
+    let (off, mut plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
+    if plants.len() > MAX_PLANTS {
+        eprintln!("stw: WARNING flowers: {} plants, room for {MAX_PLANTS}", plants.len());
+        plants.truncate(MAX_PLANTS);
+    }
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
     let blooms = window.texels.iter().any(|t| *t != [0; 4]);
     Built { key, off, plants, here, blooms, window, new_window }
@@ -212,7 +215,7 @@ impl Flowers {
             texture_binding_view_dimension: None,
         });
         let meadow = herbs.then(|| {
-            let bake = Bake::new(LODS - 1, 16);
+            let bake = Bake::new(community::FAR_LOD, community::FAR_STRIDE);
             let table: Vec<CommunityGpu> = COMMUNITIES
                 .iter()
                 .zip(&bake.stand)

@@ -52,7 +52,9 @@ fn spec(code: &str) -> Option<Leafy> {
 /// Builds the plant; false when the species has no leafy form.
 pub fn build(b: &mut B, s: &Species, variant: usize) -> bool {
     let Some(l) = spec(s.code) else { return false };
-    let keep = b.pick([1usize, 1, 2, 4]);
+    // plants of few leaves keep most of them: a leaf widened to stand for four is another plant
+    let few = if l.rosette { l.leaves } else { l.leaves * l.stems } <= 24;
+    let keep = b.pick(if few { [1usize, 1, 1, 2] } else { [1, 1, 2, 3] });
     let leaf = |b: &mut B, o: Vec3, az: f32, size: f32, ao: [f32; 2], n: usize| {
         // every leaf draws from its own place in the sequence, so all levels share one plant
         b.r.1.set(0x10000 + n as u32 * 64);
@@ -127,11 +129,11 @@ pub fn build(b: &mut B, s: &Species, variant: usize) -> bool {
 fn flowers(b: &mut B, s: &Species, variant: usize, k: usize, p: [Vec3; 3], h: f32) {
     let axis = (p[2] - p[1]).normalize_or(UP);
     match s.code {
-        "AGUR" => spike(b, p[2] - axis * (s.head_m * 0.2), axis, s.head_m * b.r.range(0.7, 1.35), 0.013, s.parts as usize, 0.010),
+        "AGUR" => spike(b, p[2] - axis * (s.head_m * 0.2), axis, s.head_m * b.r.range(0.7, 1.35), [0.011, 0.010, 0.010], s.parts as usize),
         "VECA2" => {
             // most hellebores of a stand never flower: one form in three does
             if variant == 0 {
-                spike(b, p[2] - axis * 0.10, axis, s.head_m * b.r.range(0.85, 1.15), 0.045, s.parts as usize, 0.017);
+                spike(b, p[2] - axis * 0.10, axis, s.head_m * b.r.range(0.85, 1.15), [0.008, 0.045, 0.015], s.parts as usize);
             }
         }
         "MECI3" => {
@@ -175,35 +177,39 @@ fn flowers(b: &mut B, s: &Species, variant: usize, k: usize, p: [Vec3; 3], h: f3
     }
 }
 
-/// A dense spike of small flowers around an axis: `n` flowers `size` long on a core `r` thick.
-fn spike(b: &mut B, o: Vec3, axis: Vec3, len: f32, r: f32, n: usize, size: f32) {
+/// A spike of `n` small flowers around an axis. `size`: core radius, how far out the flowers of
+/// the lower whorls stand, flower length (m). Whorls leave gaps, so it never reads as a cone.
+fn spike(b: &mut B, o: Vec3, axis: Vec3, len: f32, [r, spread, size]: [f32; 3], n: usize) {
     let side = axis.any_orthonormal_vector();
     let cross = axis.cross(side);
     let ph = b.r.f() * TAU;
-    // the core: calyces, darker than the open flowers
     if b.lod == 3 {
-        let r = (r + size * 0.4) * b.gain[0];
-        b.grid(5, 2, PETAL, |_, v| 0.75 + 0.25 * v, |u, v| {
+        // lumps of flowers with waists between them
+        let r = (r + spread * 0.7 + size * 0.3) * b.gain[0].min(1.8);
+        b.grid(4, 6, PETAL, |_, v| 0.7 + 0.3 * v, |u, v| {
             let th = -u * PI;
-            o + axis * (len * v) + (side * th.cos() + cross * th.sin()) * (r * (1.0 - 0.7 * v * v))
+            let row = (v * 6.0).round() as i32;
+            let lump = if row % 2 == 0 { 0.30 } else { 1.0 + 0.35 * (th * 2.0 + ph + row as f32).sin() };
+            o + axis * (len * v) + (side * th.cos() + cross * th.sin()) * (r * lump * (1.0 - 0.72 * v * v))
         });
         return;
     }
-    let (nu, nv) = b.pick([(9, 14), (6, 7), (4, 3), (4, 2)]);
+    let (nu, nv) = b.pick([(8, 14), (5, 7), (3, 3), (4, 2)]);
     b.grid(nu, nv, ACCENT, |_, v| 0.6 + 0.3 * v, |u, v| {
         let th = -u * PI;
-        let whorl = 1.0 + 0.14 * (v * 5.0 * TAU + ph).sin();
-        o + axis * (len * v) + (side * th.cos() + cross * th.sin()) * (r * 0.8 * whorl * (1.0 - 0.75 * v * v))
+        o + axis * (len * v) + (side * th.cos() + cross * th.sin()) * (r * (1.0 - 0.75 * v * v))
     });
-    let n = b.pick([n, n, n / 3, 0]);
+    let n = b.pick([n, n, n / 2, 0]);
     for i in 0..n {
         let q = (i as f32 + b.r.f()) / n as f32;
+        let whorl = ((q * 7.0).floor() + 0.5 + b.r.range(-0.28, 0.28)) / 7.0;
         let a = i as f32 * 2.399 + b.r.range(-0.2, 0.2);
         let out = side * a.cos() + cross * a.sin();
-        let e = o + axis * (len * q) + out * (r * 0.75 * (1.0 - 0.75 * q * q));
+        let taper = 1.0 - 0.75 * q * q;
+        let e = o + axis * (len * whorl) + out * ((r + spread * b.r.range(0.0, 1.0)) * taper);
         let l = size * b.r.range(0.7, 1.25) * (1.0 - 0.35 * q);
         let t = (out + axis * b.r.range(0.1, 0.9)).normalize();
-        let bl = Blade { len: l, hw: l * 0.26 * b.pick([1.0, 1.0, 1.7, 1.0]), droop: 0.5, cup: 0.4, slot: if b.r.f() < 0.72 { PETAL } else { ACCENT }, ao: [0.6, 1.0], ..Default::default() };
+        let bl = Blade { len: l, hw: l * 0.28 * b.pick([1.0, 1.0, 1.4, 1.0]), droop: 0.5, cup: 0.4, slot: if b.r.f() < 0.72 { PETAL } else { ACCENT }, ao: [0.6, 1.0], ..Default::default() };
         let (nu, nv) = b.pick([(2, 3), (1, 2), (1, 1), (1, 1)]);
         b.blade(Frame::new(e, t, axis), bl, nu, nv, |v| (0.45 + v).min(1.0) * (1.0 - v.powi(4) * 0.7));
     }
