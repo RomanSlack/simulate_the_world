@@ -39,7 +39,9 @@ float3 over_the_horizon(float4 sv, float s, float3 clear, float3 sun, float3 sky
 {
     float h = sqrt(saturate(1.0 - sv.x));
     float3 land = float3(0.14, 0.13, 0.09) / 3.14159265 * (sun * sv.w + 0.5 * sky);
-    return lerp(land, clear, smoothstep(0.6 * h, 1.4 * h + 1e-3, s));
+    // One step of sv.x's 8 bits below open is already a horizon of 3.6 degrees: fade the ring in.
+    float ring = smoothstep(0.0, 0.03, 1.0 - sv.x);
+    return lerp(clear, land, ring * (1.0 - smoothstep(0.6 * h, 1.4 * h + 1e-3, s)));
 }
 
 // Entry of a table of the sun by height (atmosphere-0017) at camera-relative `p`. `info`: x step
