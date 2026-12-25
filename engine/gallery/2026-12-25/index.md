@@ -135,3 +135,17 @@
 - `winter-05-bent-twigs.jpg`: live engine, 13 January 2013 20:30 UTC, foothills, 2x crop. Bare trees from bent twig pieces instead of straight shoots; the two builds also differ by a merge of the swarm branch. Blind review: new, narrow to clear.
 - `winter-06-limb-snow.jpg`: live engine, valley trees at 40.6957, -111.8613, 20:30 UTC. Top: before. Middle: 13 January 2013, snow on limbs and in forks, whole twigs. Bottom: 23 January 2013, the snow has left the trees. Blind review of the first two: new, narrowly.
 - `next-water-01-cut-bank.jpg` to `next-water-04-creek.jpg`: first pictures of the joined water and snow branch (7d5174cb, not on the swarm branch), live engine with `--rivers`, RTX PRO 4500: cut bank of the Jordan, marsh, Lake Blanche under Sundial on 7 December, creek. Seen by the lane that merged it only, not judged. Faults visible are listed in `docs/research/next-water-2026-12-25.md`.
+
+**The night in twelve pictures** (lane night-report). Live engine stills, start of the night (20:48, 4ebb9db2) on the left, end of the night (01:22, 8a17a9be) on the right, both rendered on one pod (RTX PRO 4500). Photos are evaluation references only. Verdicts: `docs/research/night-2026-12-25.md`.
+- `report-01-vv014.jpg`: Olympus from the valley, with the photo.
+- `report-02-vv001.jpg`: Mount Olympus and Mount Raymond from the valley floor, with the photo. Compare only the mountains, the photo's foreground is a railway.
+- `report-03-vv009.jpg`: Twin Peaks from Draper, with the photo. Compare only the mountains.
+- `report-04-owner.jpg`: the home field at 15:00 in June.
+- `report-05-owner-ground.jpg`: the ground at the owner's feet.
+- `report-06-owner-lowsun.jpg`: the home field at low sun.
+- `report-07-valley-trees.jpg`: valley trees and steppe through a long lens.
+- `report-08-olympus-air.jpg`: Olympus from 300 m above the ground.
+- `report-09-blanche.jpg`: looking southeast from above Mount Olympus, last evening of September, Twin Peaks in the middle. The start had no autumn colours.
+- `report-10-snow.jpg`: the home field after fresh snow.
+- `report-11-olympus-rock-full-size.jpg`: part of vv014 at full size, with the photo.
+- `report-12-what-got-worse.jpg`: crops at double size of the places that looked better at the start.
