@@ -62,7 +62,7 @@ struct StandFrame
     float4 plant_snow;
     float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
     float4 crown_gust[2];
-    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot
+    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z edge softness (pixels)
     // The tree map (ADR 0090, spires.slang)
     float4 map_o;  // xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up
     float4 map_e;  // east axis; w: the anchor's height
@@ -974,39 +974,41 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 lit = exp(-CROWN_EXT * tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tm, -foot).len);
                             }
                         }
-                        float3 lp;
+                        // A pixel wider than the way in from the crown's edge sees the ground beside
+                        // it too: the edge is a chord c = 2 sqrt(2 R e) deep at e metres in.
+                        float edge = tv.hit * saturate(tv.inside * tv.inside / (8.0 * Rb) / (F.crowns_v.z * foot));
                         crown_px = tv.hit;
+                        // The stand's ground keeps the shadows of the whole statistical canopy. Beside a
+                        // crown (not traced) half of it is taken as shaded.
+                        float lit_g = lit * (1.0 - 0.5 * tv.hit);
+                        float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit_g + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                        // Thinning is not linear in the drawn cover (Boolean model): the ground
+                        // takes up the difference so the pixel mean stays the clump blend's
+                        // occ [s1 crown + (1 - s1) ground] + (1 - occ) gap (CPU twins:
+                        // drawn_share, member_ground).
+                        float s1 = drawn_share(pe, rv, cva, 1.0);
+                        float sm = drawn_share(pe, rv, cva, tm);
+                        float3 cs = max(lin - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
+                        // Luminance only: the ground keeps its colour (per channel, sparse ground
+                        // turned magenta).
+                        float3 Y = float3(0.2126, 0.7152, 0.0722);
+                        float wg = occ * (1.0 - s1);
+                        float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
+                        float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
+                        gk = target / max(dot(base, Y), 1e-6);
+                        float3 lp = base * clamp(gk, 0.25, 1.2);
+                        // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
+                        a_exp = 1.0 - (lit_g * ds + lerp(1.0, fr.dg, occ) * (1.0 - ds));
+                        lp_rock = occ * fill_g;
+                        dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         if (tv.hit > 0.5)
                         {
                             dbg_cls = lit > 0.3 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
                             float up_open = F.crowns_v.y + (1.0 - F.crowns_v.y) * 2.0 * tv.zrel; // sky and fill reach the tops
-                            lp = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.x * lit * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
-                            lp_rock = lp;
-                            a_exp = 1.0;
-                        }
-                        else
-                        {
-                            // The stand's ground keeps the shadows of the whole statistical canopy.
-                            float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
-                            // Thinning is not linear in the drawn cover (Boolean model): the ground
-                            // takes up the difference so the pixel mean stays the clump blend's
-                            // occ [s1 crown + (1 - s1) ground] + (1 - occ) gap (CPU twins:
-                            // drawn_share, member_ground).
-                            float s1 = drawn_share(pe, rv, cva, 1.0);
-                            float sm = drawn_share(pe, rv, cva, tm);
-                            float3 cs = max(lin - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
-                            // Luminance only: the ground keeps its colour (per channel, sparse ground
-                            // turned magenta).
-                            float3 Y = float3(0.2126, 0.7152, 0.0722);
-                            float wg = occ * (1.0 - s1);
-                            float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
-                            float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
-                            gk = target / max(dot(base, Y), 1e-6);
-                            lp = base * clamp(gk, 0.25, 1.2);
-                            // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
-                            a_exp = 1.0 - (lit * ds + lerp(1.0, fr.dg, occ) * (1.0 - ds));
-                            lp_rock = occ * fill_g;
-                            dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+                            float3 lc = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.x * lit * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            lp = lerp(lp, lc, edge);
+                            lp_rock = lerp(lp_rock, lc, edge); // a_exp already weighs the ground's fill
+                            a_exp = lerp(a_exp, 1.0, edge);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
                         L = lerp(L, lp, wc);

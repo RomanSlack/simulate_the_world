@@ -37,7 +37,7 @@ pub const MAX_OCT: usize = 8;
 pub const NORMAL_SPAN_PX: f32 = 2.0;
 /// Volume crowns (ADR 0091): direct gain (matches the statistical crown mean), share of the sky
 /// and fill light left at the crown foot.
-pub const CROWN_VOLUME: [f32; 4] = [0.6, 0.35, 0.0, 0.0];
+pub const CROWN_VOLUME: [f32; 4] = [0.6, 0.35, 1.0, 0.0];
 /// Fade-in distance of the stand for every community (m): no per-tree conifer level exists
 /// yet inside it; ADR 0010 Amendment 1 puts the tree-by-tree handoff at about 1 km.
 pub const NEAR_FADE_M: [f32; 2] = [600.0, 1000.0];
