@@ -137,7 +137,8 @@ pub fn leaves_on(k: &ShrubKind, day: f32, h_m: f32) -> (f32, f32) {
 
 /// Share of the crown in flower or fruit colour on a day.
 pub fn accent_on(k: &ShrubKind, day: f32, h_m: f32) -> f32 {
-    let d = day - (h_m - 1700.0) * 0.015;
+    // spring flowers move up the slope with the leaves; summer plumes and fruit keep their days
+    let d = day - (h_m - 1700.0) * if k.accent_days[0] < 190.0 { 0.038 } else { 0.0 };
     // a last day past 365 runs into the next year
     let shown = |d: f32| {
         let edge = |a: f32| ((d - a) / 6.0 + 0.5).clamp(0.0, 1.0);

@@ -60,7 +60,7 @@ const CHOKECHERRY: ShrubKind = ShrubKind {
     stem_r: 0.0070,
     spread: 0.60,
     crook: 0.4,
-    bark: [0.150, 0.105, 0.085],
+    bark: [0.110, 0.068, 0.052],
     leaf: Leaf::Oval,
     leaf_m: [0.076, 0.043],
     leaf_up: -0.1,
@@ -70,7 +70,7 @@ const CHOKECHERRY: ShrubKind = ShrubKind {
     days: [112.0, 142.0, 277.0, 296.0],
     autumn: [0.36, 0.19, 0.045],
     accent: [0.62, 0.62, 0.54],
-    accent_share: 0.20,
+    accent_share: 0.06,
     accent_days: [124.0, 146.0],
     clonal: true,
     share: [0.05, 0.08, 0.01, 0.02, 0.12, 0.08],
@@ -139,7 +139,7 @@ pub const KINDS: &[ShrubKind] = &[
     mahogany::CURL_LEAF,
     mahogany::ALDERLEAF,
     serviceberry::SASKATOON,
-    serviceberry::UTAH,
+    UTAH_SERVICEBERRY,
     CHOKECHERRY,
     snowberry_ninebark::SNOWBERRY,
     snowberry_ninebark::MALLOW_NINEBARK,
@@ -155,4 +155,8 @@ pub const KINDS: &[ShrubKind] = &[
 
 /// Its measured days are those at 2,700 m; here as at 1,700 m, by the shifts of `mix::leaves_on` and
 /// `mix::accent_on`, which bring them back.
-const RED_ELDERBERRY: ShrubKind = ShrubKind { days: [97.0, 122.0, 272.0, 290.0], accent_days: [140.0, 181.0], ..elderberry_sumac::RED_ELDERBERRY };
+const RED_ELDERBERRY: ShrubKind = ShrubKind { days: [97.0, 122.0, 272.0, 290.0], accent_days: [117.0, 158.0], ..elderberry_sumac::RED_ELDERBERRY };
+
+/// Taller than its form's table: PLANTS gives 2 to 4 m and USU a mean near 4.6 m for Utah, against
+/// 1 to 2 m farther north and west (second check of the tables; the sources disagree).
+const UTAH_SERVICEBERRY: ShrubKind = ShrubKind { height_m: [1.2, 2.4, 3.4], ..serviceberry::UTAH };
