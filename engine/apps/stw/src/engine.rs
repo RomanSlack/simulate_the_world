@@ -2264,6 +2264,7 @@ impl Engine {
                 velocity_mps: cs.velocity,
                 frame_dt_s: dt_s,
                 reset,
+                column: column.unwrap_or_default(),
                 sun_dir: kb.key.dir,
             };
             // time-slider-0001: per-frame clipmap state (last plan) for the cloud hand-off audit
