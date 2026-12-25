@@ -19,7 +19,7 @@ from olympus_joints import P, bp
 
 # L21 page centre and full width (even), inside the survey.
 WINDOWS = {"face": (936, 8475, 10),  # a quick trial piece of Olympus
-           "olympus": (938, 8476, 24), "twin": (968, 8494, 16), "lone": (996, 8482, 10)}
+           "olympus": (938, 8476, 24), "twin": (964, 8487, 24), "lone": (996, 8482, 10)}
 SEED = np.uint64(oj.SEED)
 
 # Unit normals (east, north, up): two steep joint families and the beds. Read from the lidar
@@ -397,7 +397,7 @@ def generate(h, i, j, o):
     slope = np.hypot(*slopes(broad, fr23))
     # Bedrock: steep, or fairly steep and rough. Smooth hillsides keep their soil.
     rough = np.sqrt(gaussian_filter((h - gaussian_filter(h, 5))**2, 12)) / np.hypot(1, slope)
-    rock = np.maximum(oj.smooth((slope - 1.05) / 0.3), oj.smooth((slope - 0.75) / 0.3) * oj.smooth((rough - 0.45) / 0.25))
+    rock = np.maximum(oj.smooth((slope - 1.4) / 0.3), oj.smooth((slope - 0.8) / 0.3) * oj.smooth((rough - 0.5) / 0.25))
     rock = np.clip(gaussian_filter(rock, 2), 0, 1).astype(np.float32)
     # A quiet face in the survey stays a slab.
     calm = 1 - oj.smooth((gaussian_filter(rough, 8) - o.calm) / 0.4)
@@ -411,7 +411,14 @@ def generate(h, i, j, o):
     Ji = np.linalg.inv(BLOCK)
     sound = 1 - o.quiet * c24
     broken = sound * (0.25 + 0.75 * zones(h24, fr, o.zone, 400))
-    s = h24
+    # The survey's own clefts are the great ones: the lidar smoothed them, so cut them deeper.
+    low = h - gaussian_filter(h, 14)
+    s = h24 + (o.deepen * r24 * oj.expand(np.minimum(low + 2.5, 0))).astype(np.float32)
+    s22 = oj.reduce2(oj.reduce2(s)).astype(np.float64)
+    fr22 = hp.frame(22, i // 2, j // 2, len(s22))
+    g = carve(s22, fr22, lead[::2, ::2], oj.reduce2(rock), o)[0]
+    s = s + oj.expand(oj.expand(g - s22)).astype(np.float32)
+    say("carve")
     for k, (size, amp, part) in enumerate(o.blocks):
         b = gaussian_filter(s, 0.12 * size / 0.55)
         v = stack(b, r24, fr, BLOCK, Ji, size * np.array(o.shape), amp, 500 + 100 * k)
@@ -421,14 +428,6 @@ def generate(h, i, j, o):
     for k, (size, share) in enumerate(o.chips):
         s = s + r24 * broken * (chip(s, r24, fr, BLOCK, size * np.array(o.shape), share, 9 * size, 900 + 100 * k) - s)
         say(f"chips {size} m")
-    # The survey's own clefts are the great ones: the lidar smoothed them, so cut them deeper.
-    low = h - gaussian_filter(h, 14)
-    s = s + (o.deepen * r24 * oj.expand(np.minimum(low + 1.5, 0))).astype(np.float32)
-    s22 = oj.reduce2(oj.reduce2(s)).astype(np.float64)
-    fr22 = hp.frame(22, i // 2, j // 2, len(s22))
-    g = carve(s22, fr22, lead[::2, ::2], oj.reduce2(rock), o)[0]
-    s = s + oj.expand(oj.expand(g - s22)).astype(np.float32)
-    say("carve")
     l24 = np.repeat(np.repeat(lead, 2, 0), 2, 1)
     for k, (space, width, depth) in enumerate(o.cracks):
         s -= (depth * r24 * broken * cleft_field(h24, fr, l24, np.array([space, 1.7 * space]), width, 300 + 40 * k)).astype(np.float32)
@@ -450,13 +449,13 @@ def options(p):
     p.add_argument("--steps", type=int, default=3)
     p.add_argument("--lift", type=float, default=60)
     p.add_argument("--shape", type=float, nargs=3, default=[1.0, 0.8, 1.0], help="block edge ratios: along clefts, beds, ledges")
-    p.add_argument("--blocks", type=json.loads, default=[[48, 0.35, 0.35], [20, 0.4, 0.5], [8, 0.45, 0.6]], help="size m, unevenness, share of the relief")
+    p.add_argument("--blocks", type=json.loads, default=[[48, 0.35, 0.35], [20, 0.4, 0.5], [8, 0.45, 0.75]], help="size m, unevenness, share of the relief")
     p.add_argument("--chips", type=json.loads, default=[[4.5, 0.35], [2, 0.35]], help="size m, share fallen")
     p.add_argument("--calm", type=float, default=0.8, help="survey roughness, m, under which a face is a slab")
     p.add_argument("--quiet", type=float, default=0.85, help="how far slabs are left alone")
     p.add_argument("--deepen", type=float, default=2.0, help="extra depth of the survey's clefts")
     p.add_argument("--zone", type=float, default=220, help="size of shattered and sound zones, m")
-    p.add_argument("--cracks", type=json.loads, default=[[17, 2.6, 6]])
+    p.add_argument("--cracks", type=json.loads, default=[[17, 2.6, 4]])
 
 
 def finest(h, changed, i, j):
