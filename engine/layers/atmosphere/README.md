@@ -294,7 +294,8 @@ shift, wetness, snow); `dust::here` asks for it with what the app knows. It ente
 airport reports from 1997 to 2025, the optics AERONET NEON_ONAQ dust days
 ([table](../../docs/research/air/air-dust.md)). `STW_DUST=<visibility km>` forces a dust day.
 
-Known limit: one phase function serves all heights. Inside the dust the error of single scattering is at most 5.3%; from
+Known limit: one phase function serves all heights. Inside the dust the error of single scattering was at most 5.3%, and is
+7.2% in the first case measured after the merge with air-sum (the test limit of 7% fails, cause open); from
 above it, toward a low sun, the sky is 2.7 to 2.9 times too bright. Diffuse light under dust was not checked
 against a reference. The first picture (vv014, 8 km) has grey-blue haze and 43% of the clear light on the ground, where a
 rough estimate gives 60%: compare with libRadtran before showing it.

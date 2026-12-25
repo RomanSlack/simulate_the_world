@@ -59,8 +59,9 @@ In the engine (CPU, sun 45 deg, visibility 8 km), blue over red falls from about
 ## One aerosol for two
 
 The shared slot (ADR 0304, lane air-smoke) folds dust and clean air into one aerosol. Single scattering against the two kept
-apart at every height (visibility 2 to 60 km, sun 10 to 60 deg up; tests/dust_air.rs) differs by at most 5.3% for an eye at 2 m
-or 1,000 m and 2.8% looking down from 6,000 m. **Looking from 6,000 m toward a low sun it is 170 to 186% too bright**, because
+apart at every height (visibility 2 to 60 km, sun 10 to 60 deg up; tests/dust_air.rs) differed by at most 5.3% for an eye at 2 m
+or 1,000 m and 2.8% looking down from 6,000 m. After the merge with the new clean air (air-sum) the first case, 2 km and 2 m, is
+7.2% instead of 5.2%, over the test limit of 7%; cause not found, the other cases not measured again. **Looking from 6,000 m toward a low sun it is 170 to 186% too bright**, because
 the clean air above the dust borrows its forward peak. The slot's 1 km nodes make the air at the ground 8% too dense.
 
 **First picture (vv014, sun 21 deg up, 8 km visibility, RTX PRO 4500): not good yet.** Contrast and ridges fade without bands,
