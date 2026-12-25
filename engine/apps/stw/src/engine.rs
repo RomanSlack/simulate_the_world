@@ -699,6 +699,9 @@ pub struct Engine {
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
+    /// Fog, mist and rain shafts (stw-weather), and the `--weather` value.
+    local_air: Option<stw_weather::air::LocalAir>,
+    weather_spec: String,
     wind_override: Option<[f32; 2]>,
     wind_heights: crate::wind::Heights,
     wind_epoch: Option<(f64, DVec3)>,
@@ -1181,6 +1184,7 @@ impl Engine {
             add_slot(&mut graph, "clouds.march");
         }
         if let Some(l) = &lakes { l.register_environment(&mut graph); }
+        let local_air = clouds.as_ref().map(|c| stw_weather::air::LocalAir::register(gpu, &mut graph, c.clone(), terrain.clone(), w, h));
         let taa = if d.taa {
             let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
             let params = t.params.clone();
@@ -1260,6 +1264,8 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             snowfall,
+            local_air,
+            weather_spec: std::env::args().skip_while(|a| a != "--weather").nth(1).unwrap_or_else(|| "auto".into()),
             wind_override: std::env::var("STW_WIND").ok().as_deref().map(crate::wind::parse).transpose()?,
             wind_epoch: None,
             wind_heights: Default::default(),
@@ -1496,8 +1502,10 @@ impl Engine {
         let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
         let mut column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
         let timed_deck = self.storm.as_ref().is_some_and(|s| s.modulate_clouds);
-        let adjusting = self.weather.preset != 0 || self.weather.mix.is_some();
+        let local = stw_weather::day::at(self.world_t, lon.to_degrees(), info.sun_el_deg, &self.weather_spec);
+        let adjusting = self.weather.preset != 0 || self.weather.mix.is_some() || local.deck.is_some();
         let [forecast, coverage, snow, rain] = self.weather.advance(dt_s);
+        let forecast = forecast * local.deck.unwrap_or(1.);
         let front = self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
         let region = if front { stw_clouds::snapshot::front_weight(up) as f32 } else { 1. };
         let cloud_time = self.cloud_time_s + dt_s * self.clock_rate.max(1.);
@@ -1720,7 +1728,7 @@ impl Engine {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
-            shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
+            shower: [(self.weather.wet_ground(dt_s, rain) * region * rain_edge).max(local.wet), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
@@ -2047,6 +2055,21 @@ impl Engine {
                 let s = cm.planner.stats;
                 eprintln!("stw: cloudstats {} {} {} {} {}", cs.frame_index, s.valid_mask, s.enabled_mask, s.reanchored as u8, s.texels);
             }
+        }
+
+        if let Some(air) = &mut self.local_air {
+            let to = |e: [f64; 3], f: f64| e.map(|x| (x * f * pre) as f32);
+            let low = column.as_ref().map_or([0.; 2], |c| [c.layers[0].wind_u, c.layers[0].wind_v]);
+            air.set_frame(gpu, &stw_weather::air::Frame {
+                now: local,
+                camera: cam.pos,
+                view_proj: vp,
+                sun,
+                beam: to(e_ref, fade),
+                sky: to(e_sky, 1.),
+                wind: low,
+                time_s: self.cloud_time_s,
+            });
         }
 
         // Observer.

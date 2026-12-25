@@ -1846,6 +1846,7 @@ dependencies = [
  "stw-trees-conifer-stand",
  "stw-water-lakes",
  "stw-water-rivers",
+ "stw-weather",
  "toml",
  "wgpu",
  "winit",
@@ -2212,6 +2213,20 @@ dependencies = [
  "stw-atmosphere",
  "stw-planet-shape",
  "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-weather"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "stw-atmosphere",
+ "stw-clouds",
+ "stw-planet-shape",
+ "stw-render-core",
+ "stw-terrain",
  "wgpu",
 ]
 
