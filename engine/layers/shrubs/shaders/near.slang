@@ -28,12 +28,16 @@ struct VOut
     nointerpolation float3 trans : TRANS;
     nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain), resolved
     float2 motion : MOTION;                // NDC, this frame to the last (vis.motion)
+    nointerpolation float sun_slope : SUNS; // sun on the slope over full sun
 };
 
 static const float TAU = 6.2831853;
-// Oak canopy around a crown, as optical depth over its whole height; light that met leaves before.
-static const float CANOPY_DEPTH = 0.6;
-static const float LEAF_FILL = 0.9;
+// Oak canopy around a crown: optical depth over its height, and what stands above its top; light that
+// met leaves before, per unit of sun on the slope; share of the sky a leaf in the canopy sees.
+static const float CANOPY_DEPTH = 0.15;
+static const float CANOPY_ABOVE = 0.9;
+static const float LEAF_FILL = 0.5;
+static const float LEAF_SKY = 0.25;
 
 float3 rnd3(uint a, uint b) { return float3(pcg3d(uint3(a, b, a ^ 0x5bd1e995u)) >> 8u) / 16777216.0; }
 
@@ -86,6 +90,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     if (caster)
         eye = sun * 1e4; // stems face the light
     o.light = float4(1.0, 1.0, 1.0, resolved);
+    o.sun_slope = 1.0;
     if (e < stems)
         o.light.xy = float2(lerp(0.9, 0.35 * lerp(1.0, 0.45, closed), smoothstep(45.0, 60.0, length(pos_h.xyz))), 0.45 * lerp(1.0, 0.45, closed)); // under the leaves
     if (e < stems)
@@ -181,7 +186,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float zr = saturate(p.z / h);
         // the canopy above this leaf toward the sun: deeper the lower the sun stands over the slope
         float over = max(dot(sun, normalize(float3(-slope, 1.0))), 0.08);
-        float clear = exp(-path * (kind == 0u ? 1.1 : 2.6)) * (kind == 0u ? exp(-CANOPY_DEPTH * closed * (1.0 - zr) / over) : lerp(1.0, smoothstep(0.25, 0.95, zr + 0.25 * sun.z), closed));
+        float clear = exp(-path * (kind == 0u ? 1.1 : 2.6)) * (kind == 0u ? exp(-CANOPY_DEPTH * closed * (1.0 + CANOPY_ABOVE - zr) / over) : lerp(1.0, smoothstep(0.25, 0.95, zr + 0.25 * sun.z), closed));
         // near, the sun depth map holds the crowns' real shadows (src/near.rs CASTER_M)
         clear = lerp(sqrt(clear) * 0.4 + 0.6, clear, smoothstep(45.0, 60.0, length(pos_h.xyz)));
         float3 fk = floor(p * (kind == 0u ? 5.0 : 11.0));
@@ -192,6 +197,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         // steppe shrubs stand open to the sky, oak leaves shade each other
         o.light.y = (kind == 0u ? (0.25 + 0.75 * inside) * lerp(0.35, 1.0, zr) : (0.45 + 0.55 * inside) * lerp(0.55, 1.0, zr)) * lerp(1.0, lerp(0.35, 1.0, zr), closed);
         o.light.z = kind == 0u ? 0.0 : 1.0;
+        o.sun_slope = over;
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
         // leaf reflectance and transmittance measured per species (optics lane, docs/research/measured-optics.md)
@@ -279,8 +285,8 @@ FsOut near_fs(VOut i)
     float3 direct = F.sun_w.rgb * sun_in * (refl * saturate(nl) + trans * saturate(-nl) + spec);
     // light that already met leaves: greener, reaches into the shade
     float3 rt = refl + trans;
-    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * sun_in) * i.light.y * rt * rt * (i.light.z > 0.5 && i.light.z < 1.5 ? 0.9 : LEAF_FILL);
-    float3 sky = F.sky_w.rgb * i.light.y * (rt * (abs(i.light.z - 1.0) < 0.5 ? 1.15 : 0.75) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
+    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * sun_in) * i.light.y * rt * rt * (i.light.z < 0.5 ? LEAF_FILL * i.sun_slope : 0.9);
+    float3 sky = F.sky_w.rgb * i.light.y * (rt * (i.light.z < 0.5 ? LEAF_SKY : i.light.z < 1.5 ? 1.15 : 0.75) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
     direct += inner;
     float3 sum = direct + sky;
     float3 yy = float3(0.25, 0.6, 0.15);

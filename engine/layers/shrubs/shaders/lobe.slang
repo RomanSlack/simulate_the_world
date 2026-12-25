@@ -16,5 +16,5 @@ float4 crown_lobe(float3 h0, uint k, uint n, uint kind)
     float R = kind == 0u ? 0.34 + 0.12 * h.y : 0.26 + 0.12 * h.y;
     // foliage reaches the ground at the rim (thicket mantle, sagebrush mounds)
     float z = kind == 0u ? lerp(0.16, 0.80, top) * (0.75 + 0.45 * h.z) : lerp(0.06, 0.70, top) * (0.75 + 0.45 * h.z);
-    return float4(r * cos(a), r * sin(a), min(z, 0.86), R);
+    return float4(r * cos(a), r * sin(a), min(z, 1.0 - LOBE_FLAT * R), R); // the top lobe ends at the crown height
 }

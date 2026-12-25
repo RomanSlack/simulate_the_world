@@ -44,10 +44,12 @@ static const uint STAND_LEVEL = 17u;     // src/lib.rs STAND_LEVEL
 static const int STAND_HEIGHT_Q8 = 90;   // src/lib.rs STAND_HEIGHT_Q8
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
-// Sun light that reaches shaded foliage through and off other leaves, share of the canopy level.
-static const float SHADE_SCATTER = 0.16;
+// Sun light scattered from leaf to leaf, which reaches the shaded ones: per unit of sun on the slope,
+// for a drawn crown and (as a share of all direct light) for the canopy mean. Set against spike S14.
+static const float SHADE_SCATTER = 0.55;
+static const float MEAN_SCATTER = 0.2;
 // Mean run of an opening between thickets (m), and the share of the patch mixture used under a pixel.
-static const float OPENING_M = 10.0;
+static const float OPENING_M = 40.0;
 static const float E2 = 0.00669437999014;
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
@@ -854,7 +856,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // reflectance, measured oak), over the same at the albedo's geometry.
                     float seen_dir = (seen.kc_dir + 0.35 * seen.kc_tr) / max(1.0 - seen.gv, 1e-4);
                     float ref_dir = (at_ref.kc_dir + 0.35 * at_ref.kc_tr) / max(1.0 - at_ref.gv, 1e-4);
-                    float3 can_dir = dir_on ? F.sun_w.rgb * vis * (seen_dir * COS_REF_SUN / max(ref_dir, 1e-3)) : direct;
+                    float3 can_dir = dir_on ? F.sun_w.rgb * vis * lerp(seen_dir * COS_REF_SUN / max(ref_dir, 1e-3), cos_s, sagey ? 0.0 : MEAN_SCATTER) : direct;
                     float can_sky = dir_on ? (seen.kc_sky * (1.0 - at_ref.gv)) / max(at_ref.kc_sky * (1.0 - seen.gv), 1e-5) : 1.0;
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
                     if (dir_on && !sagey && wc < 1.0)
@@ -927,7 +929,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
                             Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y));
                             // light that already met leaves reaches the shaded ones: a thicket's darks are 0.3 of its mean
-                            Le += a_can * hv.tint * F.sun_w.rgb * vis * (SHADE_SCATTER * (1.0 - lit) * ao);
+                            Le += a_can * hv.tint * F.sun_w.rgb * vis * (SHADE_SCATTER * cos_s * (1.0 - saturate(shp.x)) * ao);
                             if (load > .0)
                             {
                                 float3 east = normalize(float3(-up.y, up.x, 0.0));
