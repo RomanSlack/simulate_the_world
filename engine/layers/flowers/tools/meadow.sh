@@ -6,13 +6,14 @@ set -uo pipefail
 TAG=$1; VIEWS=$2; MODES=${3:-0 1}
 RAW=/root/fb2-raw/$TAG-$(date +%H%M%S); mkdir -p "$RAW" "out/$TAG"
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
-A=40.5800,-111.6150; B=40.7000,-111.7900
+A=40.5800,-111.6150
 pose() { case $1 in
   albion) echo "--stand $A,200,-8 --utc 2012-07-19T18:30";;
   albion-down) echo "--stand $A,200,-38 --fov 40 --utc 2012-07-19T18:30";;
   albion-air) echo "--stand $A,200,-20 --eye 60 --utc 2012-07-19T18:30";;
-  bench) echo "--stand $B,90,-4 --eye 2.5 --utc 2012-05-15T21:00";;
-  bench-close) echo "--stand $B,90,-35 --eye 1.2 --fov 40 --utc 2012-05-15T21:00";;
+  slope) echo "--stand 40.7420,-111.8060,90,-8 --utc 2012-05-15T19:00";;
+  olympus-air) echo "--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30";;
+  slope-close) echo "--stand 40.7420,-111.8060,90,-35 --eye 1.2 --fov 40 --utc 2012-05-15T19:00";;
   esac; }
 for v in $VIEWS; do for m in $MODES; do
   d=$RAW/$v-$m; mkdir -p "$d"
