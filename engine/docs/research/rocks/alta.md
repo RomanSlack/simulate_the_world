@@ -140,6 +140,12 @@ None of these samples is from the Wasatch. Weathered and stained versions in the
 First look at 500 m: brown broken crags with a dark belt at the canyon mouth, a white and blue-grey banded wall at Alta, thin straight
 stripes climbing to the north-east. At 5 m: wavy light and dark layers a hand wide; salt-and-pepper grain with rusty joint faces.
 
+## Tests
+
+Ten tests, plain `rustc` on pod 3, 1,000 seeds: dike count, lengths, strikes, widths, bends, cover near against far (within 1 %), layer and
+belt shares, attitude. Nine wrong values were put in on purpose: six were caught at once, three only after the tests were made tighter.
+Not built into the app, not rendered.
+
 ## Wiring (for `col-rocks`)
 
 - `lib.rs` end members when `index.json` has none: class 7 = `LITTLE_WILLOW.mean_rgb()`, class 6 = `dike_rgb(Kind::Intermediate)`.
@@ -147,4 +153,6 @@ stripes climbing to the north-east. At 5 m: wavy light and dark layers a hand wi
   code yet: they need the distance to the `alta` cells, then `bleach(distance)`.
 - Dikes: `district(seed)` returns every dike once. Put it in one storage buffer with a coarse grid index; `Dike::hit` is the per-pixel test.
   `mean_cover(host)` is the far value. Frame: metres east, north, up from the rock anchor (40.6566, -111.7712), 1/256 m integers.
+- Draw these dikes only on bedrock, and not on `alta` or `clayton-peak` cells: they were counted in the wall rock. Inside the Alta stock
+  B1977 reports vertical aplite and pegmatite dikes; I have no count for them, so they are not built.
 - Foliation: `foliation(p)` gives the height across the layers, `layer_at` the layer, `belt_at` the gneiss, schist or amphibolite.

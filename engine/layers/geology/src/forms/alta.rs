@@ -552,6 +552,11 @@ mod tests {
             assert!((1.0..=widest).contains(&x.width) && (60.0..=1700.0).contains(&x.len), "{x:?}");
             assert!(x.lean.abs() <= 1.0 / DIP_MIN.to_radians().tan() + 1e-4);
         }
+        // published: altered diorite dike 180 ft, most porphyry dikes 10 to 12 ft
+        let widest = d.iter().map(|x| x.width).fold(0.0, f32::max);
+        near(widest, 180.0 * 0.3048, 0.01, "widest dike");
+        let porphyry = d.iter().filter(|x| x.kind == Kind::Intermediate).map(|x| x.width).collect();
+        assert!((3.0..=4.2).contains(&quantile(porphyry, 0.5)));
         let grey = d.iter().filter(|x| x.kind == Kind::Intermediate).count() as f32 / d.len() as f32;
         assert!((0.70..0.85).contains(&grey), "share of grey dikes {grey}");
     }
@@ -593,7 +598,9 @@ mod tests {
 
     #[test]
     fn hit_finds_the_sheet_at_every_height_and_footprint() {
-        let d = district(1).into_iter().max_by(|a, b| a.width.total_cmp(&b.width)).unwrap();
+        // the most tilted of the wide ones: at 700 m up its trace lies some 150 m to the side
+        let d = district(1).into_iter().filter(|d| d.width > 12.0).max_by(|a, b| a.lean.abs().total_cmp(&b.lean.abs())).unwrap();
+        assert!(d.lean.abs() > 0.2);
         for up in [-400, 0, 700] {
             // a grid over the dike's box, moved with the lean
             let (mut inside, mut soft, step) = (0u32, 0.0f32, 1.0f32);
@@ -679,7 +686,7 @@ mod tests {
         }
         let (lo, mid, hi, top) = (quantile(t.clone(), 0.1), quantile(t.clone(), 0.5), quantile(t.clone(), 0.9), quantile(t.clone(), 1.0));
         println!("{} layers: {lo:.3} {mid:.3} {hi:.3} max {top:.2} m", t.len());
-        assert!(lo >= 0.01 && (0.02..=0.10).contains(&mid) && hi <= 0.15 && (0.4..=1.0).contains(&top));
+        assert!(lo >= 0.01 && (0.02..=0.10).contains(&mid) && hi <= 0.10 && (0.4..=1.0).contains(&top));
         near(dark as f32 / at as f32, 0.4, 0.05, "dark share");
     }
 
