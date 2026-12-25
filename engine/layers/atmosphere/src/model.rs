@@ -926,6 +926,36 @@ fn multiscatter_quadrature_is_converged() {
     }
 }
 
+/// The multiple-scattering table built at the far end of its radius step (4 km off) against the
+/// one for the radius itself: far below the quadrature error above at every sun height.
+#[test]
+fn multiscatter_bears_a_rounded_radius() {
+    use crate::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_RADIUS_STEP_M, MULTISCATTER_STEPS, multiscatter_params};
+    let p = AtmosphereParams { bottom_radius_m: 6_371_990.0, ..AtmosphereParams::natural_present_slc_clean_summer() };
+    let q = multiscatter_params(&p);
+    assert!((p.bottom_radius_m - q.bottom_radius_m).abs() > 0.49 * MULTISCATTER_RADIUS_STEP_M);
+    let t = build_transmittance_lut(&p, 256, 64, 200);
+    let (w, h) = (28, 17);
+    let table = |p| build_multiscatter_lut(p, &t, w, h, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
+    let (a, b) = (table(&q), table(&p));
+    for (lo, hi, limit) in [(-9.0, -5.0, 0.01), (-5.0, -2.0, 0.005), (-2.0, 90.0, 0.002)] {
+        let mut worst = 0.0f64;
+        for x in 0..w {
+            let el = ms_mu_from_unit(unit_from_texel((x as f64 + 0.5) / w as f64, w as f64)).asin().to_degrees();
+            for y in 0..5 {
+                for c in 0..3 {
+                    let psi = |l: &(Lut2, Lut2)| l.0.data[y * w + x][c] as f64 + 0.15 * l.1.data[y * w + x][c] as f64;
+                    if el >= lo && el < hi {
+                        worst = worst.max((psi(&a) / psi(&b) - 1.0).abs());
+                    }
+                }
+            }
+        }
+        println!("sun {lo} to {hi} deg: largest change {:.3}%", 100.0 * worst);
+        assert!(worst < limit, "sun {lo} to {hi}: {worst} over {limit}");
+    }
+}
+
 /// Sky and haze luminance against the spectral Monte Carlo reference (tools/reference/sky_mc.py:
 /// 41 wavelengths, all orders; standard error 0.5%, 2% at -6 deg), AOD 0.05, ground albedo 0.15.
 /// The limits are the accuracy measured on 2026-12-24 (day sky 1 to 7% bright, haze 3 to 5% dark,

@@ -143,6 +143,21 @@ fn pass_skips_when_params_unchanged() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
+/// Flying north or south changes the radius under the camera by 1 km every 100 to 200 km: that
+/// frame rebuilds the transmittance table only.
+#[test]
+fn a_new_radius_leaves_the_multiple_scattering_table() {
+    let gpu = ctx();
+    let (mut g, st) = graph_with_luts(&gpu, AtmosphereParams::natural_present_slc());
+    for r in [6_371_300.0, 6_370_300.0, 6_369_300.0, 6_380_300.0] {
+        st.lock().unwrap().params.bottom_radius_m = r;
+        g.run_frame(&gpu).unwrap();
+    }
+    g.finish(&gpu);
+    let dispatches: Vec<u32> = g.drain_timings().iter().map(|f| f.dispatches).collect();
+    assert_eq!(dispatches, vec![4, 1, 1, 4]);
+}
+
 #[test]
 fn multiscatter_gpu_matches_cpu() {
     let p = AtmosphereParams::natural_present_slc();
