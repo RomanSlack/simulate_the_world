@@ -629,7 +629,7 @@ pub struct NearPlacement {
     pub albedo: AlbedoFn,
     pub rock: Option<RockFn>,
     /// Ground (ECEF) whose canopy another layer draws, e.g. the foothill thickets of `shrubs`
-    /// (ADR 0095): no tree there at any distance.
+    /// (ADR 0095): no tree there at any distance, except on rock.
     pub taken: Option<TakenFn>,
 }
 

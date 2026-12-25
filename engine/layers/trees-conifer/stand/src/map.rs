@@ -265,7 +265,8 @@ impl NearPlacement {
         }
         let (la, lo) = geodetic_from_normal(normal);
         let here = geodetic_to_ecef(la, lo, ground as f64);
-        if self.taken.as_ref().is_some_and(|f| f(here)) {
+        // Trees on rock stay: the shrubs skip those cells (shrubs.slang, `stand_on_rock`).
+        if !on_rock && self.taken.as_ref().is_some_and(|f| f(here)) {
             return None;
         }
         let noise = self.noise(here);
