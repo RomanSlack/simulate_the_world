@@ -182,13 +182,13 @@ uint4 hash4(uint a, uint b, uint c, uint d)
 // 2026-12-24: with the new tussock colours the field drifted from linear r/g 1.30, b/g 0.45 at 10 to
 // 30 m to 1.08, 0.37 past 100 m; the 17 wide-native-field photos hold r/g 1.23, b/g 0.39 from the
 // feet to the far edge and get slightly brighter, so the canopy and the far tufts follow the blades.
-static const float3 CANOPY_CAL = float3(1.25, 1.16, 1.17);
+static const float3 CANOPY_CAL = float3(1.10, 1.02, 1.03);
 
 // Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
 // steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
 // crown reflectance (linear Rec.709, sagebrush canopy spectra shape).
 static const float SHRUB_COVER[5] = { 0.15, 0.03, 0.10, 0.20, 0.03 };
-static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
+static const float3 SHRUB_REFL = float3(0.105, 0.092, 0.058);
 
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
 static const float WMIN_PX = 0.75;
@@ -939,9 +939,9 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         else
         {
             float3 straw = S.cured.rgb * lerp(float3(.88, .79, .72), float3(1.12, 1.14, 1.20), r11 * .75 + .25 * tone);
-            float3 live = S.green.rgb * lerp(float3(.70, .86, .72), float3(1.36, 1.18, .95), r11 * .7 + .3 * hashf(ch.z));
+            float3 live = S.green.rgb * lerp(float3(.76, .86, .66), float3(1.36, 1.18, .90), r11 * .7 + .3 * hashf(ch.z));
             refl = cured ? straw : live;
-            trans = cured ? 0.35 : S.green.w * 4.0;
+            trans = cured ? 0.35 : S.green.w; // canopy: the mean in Profile.geom.z
             tip_cure = cured ? 0.0 : (0.15 + 0.75 * r8)*(1.-.74*delay); // green leaves with cured tips
         }
         refl *= 0.72 + 0.56 * r8;
@@ -1016,8 +1016,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
                     // leaves of a stem alternate around it
                     float turn = az + 2.4 * float(blade % 14u) + .7*(r3 - .5);
                     dir = ea * cos(turn) + no * sin(turn);
-                    refl = mat ? lerp(float3(.150,.165,.122), float3(.205,.215,.170), r8)
-                               : lerp(float3(.070,.112,.038), float3(.118,.150,.066), tone) * (.75 + .5*r8);
+                    refl = mat ? lerp(float3(.125,.132,.092), float3(.170,.172,.128), r8)
+                               : lerp(float3(.066,.092,.032), float3(.106,.128,.052), tone) * (.70 + .5*r8);
                     if (r7 < .5*dried*(1.2 - joint)) refl = lerp(refl, float3(.255,.175,.085), .7);
                 }
             }
@@ -1728,9 +1728,10 @@ float3 tuft_foot(float2 at, float3 sun_l)
             // seen along the sun ray at closest approach, broken into streaks by azimuth.
             float2 to_axis = d - low * clamp(dot(d, low) / max(dot(low, low), 1e-4), .12 * h, .8 * h);
             float q = dot(to_axis, to_axis) / (.40 * r * r);
-            float az = atan2(d.y, d.x) * 5.1 + float(key & 63u);
+            float az = atan2(d.y, d.x) * (32.0 / (2.0 * PI)) + float(key & 63u); // 32 streaks close the circle
             float ia = floor(az), fa = az - ia;
-            float streak = lerp(hashf(hash4(uint(int(ia) + 64), key, 1u, 2u).x), hashf(hash4(uint(int(ia) + 65), key, 1u, 2u).x), fa * fa * (3.0 - 2.0 * fa));
+            uint i0 = uint(int(ia) + 64) & 31u, i1 = (i0 + 1u) & 31u;
+            float streak = lerp(hashf(hash4(i0, key, 1u, 2u).x), hashf(hash4(i1, key, 1u, 2u).x), fa * fa * (3.0 - 2.0 * fa));
             depth += exp(-q) * (.35 + 1.1 * streak) * saturate(h * 6.0);
         }
     }

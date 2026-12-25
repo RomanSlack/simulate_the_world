@@ -72,17 +72,26 @@ float sf_plates(float2 u, uint2 origin, uint shift, out float2 toward, out float
     return edge;
 }
 
+// How stony the ground is at a stone's own cell: a stone is there or not as a whole.
+float sf_stony(uint2 c, uint shift)
+{
+    uint2 at = (c << shift) + (1u << shift) / 2u;
+    float2 g;
+    float patch = sf_noise(float2(0.0), at, 7u, 12u, g), wide = sf_noise(float2(0.0), at, 9u, 11u, g);
+    return saturate(.55 + .8 * patch - .4 * wide);
+}
+
 // One angular stone per cell at most, wholly inside the cell with its shadow.
-void sf_stone(float2 u, uint2 origin, uint shift, uint salt, float share, float fu, float2 sun,
+void sf_stone(float2 u, uint2 origin, uint shift, uint salt, float share, float thatch, float fu, float2 sun,
               inout SteppeFloor s, inout float covered)
 {
     float span = float(1u << shift);
-    float keep = 1.0 - smoothstep(.10, .30, fu / span);
+    float keep = (1.0 - smoothstep(.10, .30, fu / span)) * (1.0 - .8 * thatch); // thatch buries stones
     if (keep <= 0.0) return;
     float2 f;
     uint2 c = sf_cell(u, origin, shift, f);
     uint4 h = hash4(c.x, c.y, salt, 0xc2b2u);
-    if (hashf(h.x) > share) return;
+    if (hashf(h.x) > share || hashf(h.x) > share * sf_stony(c, shift)) return;
     uint4 g = hash4(h.x, h.y, salt, 0x27d4u);
     float r = .10 + .17 * hashf(h.y) * hashf(h.z);
     float2 x = f - .5 - (.42 - 1.3 * r) * (2.0 * float2(hashf(g.x), hashf(g.y)) - 1.0);
@@ -119,8 +128,9 @@ void sf_stone(float2 u, uint2 origin, uint shift, uint salt, float share, float 
     covered = max(covered, m);
 }
 
-// One straw, leaf fragment or seed husk per cell, thin and slightly bowed.
-void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float fu, float grey,
+// One straw, leaf fragment or seed husk per cell, thin and slightly bowed. share varies along the
+// ground, so it fades a straw in (partly buried) instead of cutting it; near fades all of them.
+void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float near, float fu, float grey,
               float2 sun, inout SteppeFloor s)
 {
     float span = float(1u << shift);
@@ -128,7 +138,8 @@ void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float 
     float2 f;
     uint2 c = sf_cell(u, origin + uint2(off), shift, f);
     uint4 h = hash4(c.x, c.y, salt, 0x85ebu);
-    if (hashf(h.x) > share) return;
+    float bare = saturate((share - hashf(h.x)) * 7.0) * near;
+    if (bare <= 0.0) return;
     uint4 g = hash4(h.y, h.z, salt, 0x165bu);
     float az = 3.1415927 * hashf(h.y);
     float2 a = float2(cos(az), sin(az)), b = float2(-a.y, a.x);
@@ -138,10 +149,10 @@ void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float 
     if (abs(along) > 1.0) return;
     float y = (dot(x, b) - (pow(hashf(g.z), 3.0) * .20 - .04) * (1.0 - along * along)) * span;       // units
     float w = lerp(.16, .80, pow(hashf(g.w), 4.0)) * saturate(6.0 * (1.0 - abs(along)));  // half width, units
-    float m = saturate((min(y + .5 * fu, w) - max(y - .5 * fu, -w)) / fu);
+    float m = bare * saturate((min(y + .5 * fu, w) - max(y - .5 * fu, -w)) / fu);
     float ys = y + dot(sun, b) * 1.1;
     float shade = saturate((min(ys + .5 * fu + .3, w) - max(ys - .5 * fu - .3, -w)) / (fu + .6));
-    s.open *= 1.0 - .55 * shade * (1.0 - m);
+    s.open *= 1.0 - .55 * bare * shade * (1.0 - m);
     float3 dry = lerp(float3(.33, .250, .138), float3(.215, .185, .142), saturate(grey + .8 * (hashf(h.w) - .5)));
     dry *= (.62 + .62 * hashf(g.x)) * (1.0 - .18 * abs(y) / max(w, .05));
     s.rho = lerp(s.rho, dry, m);
@@ -181,17 +192,16 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
         float wcrack = 1.5 * smoothstep(.35, 1.0, pair) * crust;
         float keep = crust * (1.0 - smoothstep(4.0, 9.0, fu)) * step(.01, wcrack);
         float gap = saturate((min(e + .5 * fu, wcrack) - min(e - .5 * fu, wcrack)) / fu);
-        s.rho *= 1.0 - .55 * keep * gap;
-        s.open *= 1.0 - .6 * keep * gap;
+        s.rho *= 1.0 - .38 * keep * gap;
+        s.open *= 1.0 - .45 * keep * gap;
         s.slope += keep * to * (.55 * exp(-e * .55) - .06); // plate rims curl up, then fall in
         s.rho *= 1.0 + keep * .16 * (id - .5);
     }
     float covered = 0.0;
-    float stony = saturate(.55 + .8 * patch - .4 * wide) * (1.0 - .8 * thatch);
-    sf_stone(u, origin, 5u, 21u, .16 * stony, fu, sun, s, covered);
-    sf_stone(u, origin, 4u, 22u, .30 * stony, fu, sun, s, covered);
-    sf_stone(u, origin, 3u, 23u, .34 * stony, fu, sun, s, covered);
-    sf_stone(u, origin, 2u, 24u, .22 * stony, fu, sun, s, covered);
+    sf_stone(u, origin, 5u, 21u, .16, thatch, fu, sun, s, covered);
+    sf_stone(u, origin, 4u, 22u, .30, thatch, fu, sun, s, covered);
+    sf_stone(u, origin, 3u, 23u, .34, thatch, fu, sun, s, covered);
+    sf_stone(u, origin, 2u, 24u, .22, thatch, fu, sun, s, covered);
     // Litter: resolved straws near the eye, their mean cover beyond.
     float near = 1.0 - smoothstep(1.6, 4.5, fu);
     float mean_cover = saturate(.62 * litter);
@@ -202,11 +212,11 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
         float grey = .35 + .5 * thatch;
         float drift = smoothstep(-.75, .45, lump + .6 * patch + .8 * thatch); // straw gathers in hollows and lees
         [unroll] for (uint k = 0u; k < 4u; ++k)
-            sf_straw(u, origin, 4u, 31u + k, near * litter * drift, fu, grey, sun, s);
+            sf_straw(u, origin, 4u, 31u + k, 1.1 * litter * drift, near, fu, grey, sun, s);
         [unroll] for (uint k = 0u; k < 6u; ++k)
-            sf_straw(u, origin, 5u, 41u + k, near * litter * drift, fu, grey, sun, s);
+            sf_straw(u, origin, 5u, 41u + k, 1.1 * litter * drift, near, fu, grey, sun, s);
         [unroll] for (uint k = 0u; k < 4u; ++k)
-            sf_straw(u, origin, 6u, 51u + k, near * litter * (.6 + .4 * thatch), fu, grey, sun, s);
+            sf_straw(u, origin, 6u, 51u + k, litter * (.7 + .4 * thatch), near, fu, grey, sun, s);
     }
     return s;
 }
