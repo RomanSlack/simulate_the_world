@@ -35,7 +35,7 @@ In the foothills and the high mountains the noise is already as close as another
 
 ## Suspected cause, NOT proven
 
-Today's rule is `sum(w raw) / max(1, sum w)`. The sum of the printed weights is 1.7 to 4.1 in the 12 windows, so relief is divided by that much, while the share of ground with a landform is 0.98 to 1.00, which removes the noise. Forms that are nearly silent (benches: weight 0.92, 0.05 m) take part in the division.
+Today's rule is `sum(w raw) / max(1, sum w)`. The sum of the printed weights is 2.1 to 4.1 in the 12 windows, so relief is divided by that much, while the share of ground with a landform is 0.98 to 1.00, which removes the noise. Forms that are nearly silent (benches: weight 0.92, 0.05 m) take part in the division.
 
 ### The one test
 
