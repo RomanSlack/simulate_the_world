@@ -74,7 +74,10 @@ pub fn look(s: &Scene, groups: &[Vec<Clump>; 4], eye: f32, at: [f32; 2], half: [
                 out.load += p[0][3];
                 let w = *t * p[0][3];
                 *t -= w;
-                for k in 0..3 { out.refl[k] += w * p[4][k]; out.lit[k] += w * p[5][k]; }
+                for (k, (r, l)) in p[4].iter().zip(&p[5]).take(3).enumerate() {
+                    out.refl[k] += w * r;
+                    out.lit[k] += w * l;
+                }
                 out.sun += w * p[3][3];
                 out.high += w * p[1][3];
                 hist[((p[1][3].max(0.0) * 100.0) as usize).min(399)] += w;
@@ -223,7 +226,9 @@ fn by_day_of_year() {
                     for k in 0..3 { add[k] += a * c[k] * (1.0 - t.cured_share) * f; }
                     sum += a;
                 }
-                for k in 0..3 { s.profiles[q].canopy[k] += add[k] / sum; }
+                for (c, a) in s.profiles[q].canopy.iter_mut().zip(add) {
+                    *c += a / sum;
+                }
                 s.profiles[q].cure[3] = f;
                 println!("profile {q} alt {alt} day {doy}");
                 let mut b = s.clone();
