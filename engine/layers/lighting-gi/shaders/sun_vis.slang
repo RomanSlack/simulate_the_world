@@ -138,12 +138,14 @@ float contact_ray(float3 start, float3 l, float rc, uint steps, float jitter, fl
     float dt = rc / float(steps);
     float hit = 0.0;
     bool alive = true;
+    // The clip position is linear along the ray.
+    float4 c0 = mul(su.view_proj, float4(start, 1.0));
+    float4 c1 = mul(su.view_proj, float4(l, 0.0));
     for (uint i = 0u; i < steps && alive && hit == 0.0; i++)
     {
         {
             float t = dt * (float(i) + jitter);
-            float3 q = start + l * t;
-            float4 c = mul(su.view_proj, float4(q, 1.0));
+            float4 c = c0 + c1 * t;
             float2 ndc = c.xy / c.w;
             float2 pxf = float2((ndc.x * 0.5 + 0.5) * float(su.size.x), (0.5 - ndc.y * 0.5) * float(su.size.y));
             if (c.w <= 0.0 || any(pxf < 0.0) || pxf.x >= float(su.size.x) || pxf.y >= float(su.size.y))
@@ -161,10 +163,12 @@ float contact_ray(float3 start, float3 l, float rc, uint steps, float jitter, fl
                     float eps = su.contact.w * fp;
                     float thick = su.contact.x + su.contact.y * t + su.contact2.x * fp;
                     float behind = c.w - ws;
-                    float off = abs(dot(own.xyz, q * (ws / c.w)) + own.w);
-                    bool self = any(own.xyz != 0.0) && off < 2.0 * fp + 0.02 + 0.1 * t; // a leaf curls by about 2 cm
-                    if (behind > eps && behind < thick && !self)
-                        hit = 1.0;
+                    if (behind > eps && behind < thick)
+                    {
+                        float off = abs(dot(own.xyz, (start + l * t) * (ws / c.w)) + own.w);
+                        bool self = any(own.xyz != 0.0) && off < 2.0 * fp + 0.02 + 0.1 * t; // a leaf curls by about 2 cm
+                        hit = self ? 0.0 : 1.0;
+                    }
                 }
             }
         }
@@ -471,6 +475,8 @@ NearSetup near_setup(HorizonDesc d, float2 tc, float footprint, bool settled)
 // where nothing rises above it. Geometric steps (jittered by `jitter`); a step whose ray,
 // at the current best angle (at least `skip_el`), is above its data page's maximum jumps
 // to that page's exit (a two-level max pyramid: exact skip, never a missed occluder).
+// A sun ray ends once the whole disc is hidden (`best` at `full_el`), and takes the arc
+// tangent only of terrain above its best angle and the disc's lower edge.
 float near_march(NearSetup ns, HorizonDesc d, float3 dh, uint steps, float jitter, float floor_el, float skip_el, bool sunRay)
 {
     float2 dcell = float2(dot(dh, d.axis_u.xyz), dot(dh, d.axis_v.xyz)) * d.origin.w * ns.s2; // cells per metre
@@ -478,9 +484,11 @@ float near_march(NearSetup ns, HorizonDesc d, float3 dh, uint steps, float jitte
     float ratio = pow(ns.s_max / ns.s_start, 1.0 / float(steps - 1u));
     float s = ns.s_start * pow(ratio, jitter);
     float best = floor_el;
+    float full_el = sunRay ? skip_el + 3.0 * su.sun.w : PI;
+    float t_best = tan(max(best, skip_el));
     int2 cpg = ns.pg;
     uint cslot = ns.slot;
-    for (uint k = 0u; k < 4u * steps && s <= ns.s_max; k++)
+    for (uint k = 0u; k < 4u * steps && s <= ns.s_max && best < full_el; k++)
     {
         float2 local = ns.f0 + dcell * s;
         float2 fl = floor(local);
@@ -495,7 +503,7 @@ float near_march(NearSetup ns, HorizonDesc d, float3 dh, uint steps, float jitte
         if (cslot != HP_EMPTY)
         {
             float4 dd = hp_dir[cslot];
-            if (ns.h0 + s * tan(max(best, skip_el)) > dd.z)
+            if (ns.h0 + s * t_best > dd.z)
             {
                 // above everything in this page: jump to where the ray leaves it
                 float2 pos = float2(ci - spg * 64) + (local - fl);
@@ -504,13 +512,17 @@ float near_march(NearSetup ns, HorizonDesc d, float3 dh, uint steps, float jitte
             }
             else
             {
-                float hh = hp_height(cslot, spg * 64, ci, local - fl);
-                float angle = atan2(hh - ns.h0, s);
-                // Fade arriving blockers in disc space. Sky marches pass
-                // zero skip elevation and retain the geometric angle.
-                if (sunRay && cslot != ns.slot && page_weight(dd.w) < 1.0)
-                    angle = min(angle, skip_el + su.sun.w * (1.0 + 2.0 * page_weight(dd.w)));
-                best = max(best, angle);
+                float rise = hp_height(cslot, spg * 64, ci, local - fl) - ns.h0;
+                if (!sunRay || rise > s * t_best)
+                {
+                    float angle = atan2(rise, s);
+                    // Fade arriving blockers in disc space. Sky marches pass
+                    // zero skip elevation and retain the geometric angle.
+                    if (sunRay && cslot != ns.slot && page_weight(dd.w) < 1.0)
+                        angle = min(angle, skip_el + su.sun.w * (1.0 + 2.0 * page_weight(dd.w)));
+                    best = max(best, angle);
+                    t_best = tan(max(best, skip_el));
+                }
             }
         }
         s = next;
@@ -581,10 +593,14 @@ float3 sky_sector(float h, float2 cs, float3 n, float3 up, float3 north, float3 
     float nu = dot(n, up);
     float3 dk = north * cs.x + east * cs.y;
     float nd = dot(n, dk);
-    float ht = clamp(atan2(-nd, max(nu, 1e-4)), -0.5 * PI, 0.5 * PI); // tangent plane
+    float nc = max(nu, 1e-4);
+    float ht = atan2(-nd, nc); // tangent plane
+    float inv = 1.0 / sqrt(nd * nd + nc * nc);
+    float st = -nd * inv, ct = nc * inv; // its sine and cosine
     float a = max(h, ht);
     float a0 = max(0.0, ht);
-    float sa = sin(a), ca = cos(a), sa0 = sin(a0), ca0 = cos(a0);
+    float sa = h > ht ? sin(h) : st, ca = h > ht ? cos(h) : ct;
+    float sa0 = ht > 0.0 ? st : 0.0, ca0 = ht > 0.0 ? ct : 1.0;
     float ik = nd * (0.25 * PI - 0.5 * a - 0.5 * sa * ca) + nu * 0.5 * ca * ca;
     float i0 = nd * (0.25 * PI - 0.5 * a0 - 0.5 * sa0 * ca0) + nu * 0.5 * ca0 * ca0;
     float dv = max(i0 - ik, 0.0);
@@ -729,33 +745,50 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
     if (su.march.w != 0u)
         ns = near_setup(dn, tcn, footprint, false);
     bool near_on = su.march.w != 0u && ns.ok;
+    // All 16 far horizons at once: the sun's sector is among them.
+    bool all16 = su.sky.x != 0u && sky_lane == 4u;
+    Horizon16 hs, hsc;
+    hs.a = float4(0.0, 0.0, 0.0, 0.0);
+    hs.b = hs.a;
+    hs.c = hs.a;
+    hs.e = hs.a;
+    if (all16)
+        hs = far_all(d, tc);
+    hsc = hs;
+    if (all16 && wf < 1.0)
+        hsc = far_all(dc, tcc);
     if (do_sun)
     {
         float el = asin(clamp(dot(l, up), -1.0, 1.0));
         float az = atan2(dot(l, east), dot(l, north));
         float sx = (az < 0.0 ? az + 2.0 * PI : az) / (2.0 * PI) * 16.0;
         uint k = min(uint(sx), 15u);
-        float h = far_sector(d, tc, k, sx - float(k));
+        float fx = sx - float(k);
+        float h = all16 ? lerp(hz_get(hs, k), hz_get(hs, (k + 1u) & 15u), fx) : far_sector(d, tc, k, fx);
         // fading: the coarser page's far horizon, blended as visibility (linear in wf, so a
         // shadow edge fades instead of sweeping across the ground at grazing sun)
-        float hc = wf < 1.0 ? far_sector(dc, tcc, k, sx - float(k)) : h;
+        float hc = h;
+        if (wf < 1.0)
+            hc = all16 ? lerp(hz_get(hsc, k), hz_get(hsc, (k + 1u) & 15u), fx) : far_sector(dc, tcc, k, fx);
         float3 lh = l - up * dot(l, up);
         float lhl = length(lh);
-        if (near_on && lhl > 1e-4)
+        float far = disc_fraction((el - h) / su.sun.w);
+        float farc = disc_fraction((el - hc) / su.sun.w);
+        if (near_on && lhl > 1e-4 && (far > 0.0 || su.flags.w == 5u))
             o.vnear = local_sun(ns, dn, tcn, footprint, lh/lhl, jitter, el);
-        o.vis = min(o.vnear, disc_fraction((el - h) / su.sun.w));
+        o.vis = min(o.vnear, far);
         if (wf < 1.0)
         {
             // Preserve the outgoing shadow while the finer grid fades in.
             float oldNear = o.vnear;
-            if (su.march.w != 0u && dn.slot.x != dc.slot.x && lhl > 1e-4)
+            if (su.march.w != 0u && dn.slot.x != dc.slot.x && lhl > 1e-4 && farc > 0.0)
             {
                 NearSetup coarse = near_setup(dc, tcc, footprint, false);
                 oldNear = 1.0;
                 if (coarse.ok)
                     oldNear = local_sun(coarse, dc, tcc, footprint, lh/lhl, jitter, el);
             }
-            o.vis = lerp(min(oldNear, disc_fraction((el - hc) / su.sun.w)), o.vis, wf);
+            o.vis = lerp(min(oldNear, farc), o.vis, wf);
         }
     }
     if (su.sky.x == 0u || sky_lane > 4u)
@@ -775,14 +808,12 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
         }
         return o;
     }
-    Horizon16 hs = far_all(d, tc);
     if (wf < 1.0)
     {
-        Horizon16 hc = far_all(dc, tcc);
-        hs.a = lerp(hc.a, hs.a, wf);
-        hs.b = lerp(hc.b, hs.b, wf);
-        hs.c = lerp(hc.c, hs.c, wf);
-        hs.e = lerp(hc.e, hs.e, wf);
+        hs.a = lerp(hsc.a, hs.a, wf);
+        hs.b = lerp(hsc.b, hs.b, wf);
+        hs.c = lerp(hsc.c, hs.c, wf);
+        hs.e = lerp(hsc.e, hs.e, wf);
     }
     if (sky_near)
     {
@@ -931,10 +962,6 @@ FsOut fs_sun(VsOut i)
     if (su.sky.x != 0u && ho.ok)
         o.sky_vis = float4(0.5, 0.5, saturate(ho.sky.x / 8.0), ho.sky.y > 1e-6 ? saturate(ho.sky.z / ho.sky.y) : 0.0);
 
-    float3 nc = near_normal(int2(px), p, depth, n_cam);
-    bool backlit = dot(nc, l) < 0.0;
-    float vc = contact_vis(p, backlit ? -nc : nc, footprint, jitter, jitter2, rot, backlit);
-
     float vm = 1.0;
     float scale = footprint;
     bool in_cascade = false;
@@ -996,7 +1023,16 @@ FsOut fs_sun(VsOut i)
     o.sky_vis.y = vcloud * vh;
     o.sky_vis.w *= vcloud;
 
-    float v = min(vc, min(vm, vh)) * vcloud;
+    // The contact ray last: it cannot change a pixel the terms above already leave dark.
+    float v = min(vm, vh) * vcloud;
+    float vc = 1.0;
+    if (v > 0.0 || su.flags.w == 1u)
+    {
+        float3 nc = near_normal(int2(px), p, depth, n_cam);
+        bool backlit = dot(nc, l) < 0.0;
+        vc = contact_vis(p, backlit ? -nc : nc, footprint, jitter, jitter2, rot, backlit);
+        v = min(vc, min(vm, vh)) * vcloud;
+    }
     switch (su.flags.w)
     {
     case 1u: v = vc; break;
