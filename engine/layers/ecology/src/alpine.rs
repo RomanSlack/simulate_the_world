@@ -69,22 +69,29 @@ fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
 }
 
 /// Highest ground within [`ICE_REACH_M`] of each block of `b` by `b` cells, and the blocks per side.
-fn highest_near(h: &[f32], n: usize, b: usize, step_m: f64) -> (Vec<f32>, usize) {
-    let m = n / b;
-    let top: Vec<f32> = (0..m * m)
+/// `at` reads the height of a cell; blocks past the edge of the grid count too, so a basin keeps
+/// its ice whichever anchor the camera is near.
+fn highest_near(at: &(dyn Fn(i64, i64) -> f32 + Sync), n: usize, b: usize, step_m: f64) -> (Vec<f32>, usize) {
+    let (m, r) = (n / b, (ICE_REACH_M / (step_m * b as f64)).ceil() as i32);
+    // four by four samples of a block
+    let (w, s) = (m + 2 * r as usize, (b / 4).max(1));
+    let top: Vec<f32> = (0..w * w)
         .into_par_iter()
-        .map(|k| (0..b * b).map(|c| h[(k / m * b + c / b) * n + k % m * b + c % b]).fold(f32::MIN, f32::max))
+        .map(|k| {
+            let c = |i: usize, q: usize| ((i as i64 - r as i64) * b as i64) + (q * s + s / 2) as i64;
+            let q = b / s;
+            (0..q * q).map(|c4| at(c(k % w, c4 % q), c(k / w, c4 / q))).fold(f32::MIN, f32::max)
+        })
         .collect();
-    let r = (ICE_REACH_M / (step_m * b as f64)).ceil() as i32;
     let near = (0..(m * m) as i32)
         .into_par_iter()
         .map(|k| {
-            let (x, y, m) = (k % m as i32, k / m as i32, m as i32);
+            let (x, y) = (k % m as i32, k / m as i32);
             let mut v = f32::MIN;
-            for j in (y - r).max(0)..=(y + r).min(m - 1) {
-                for i in (x - r).max(0)..=(x + r).min(m - 1) {
-                    if (i - x).pow(2) + (j - y).pow(2) <= r * r {
-                        v = v.max(top[(j * m + i) as usize]);
+            for j in 0..=2 * r {
+                for i in 0..=2 * r {
+                    if (i - r).pow(2) + (j - r).pow(2) <= r * r {
+                        v = v.max(top[(y + j) as usize * w + (x + i) as usize]);
                     }
                 }
             }
@@ -182,8 +189,16 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
         })
         .collect();
     let rough = blur(&bend, n, 2);
-    let b = cells(64.0);
-    let (near, m) = highest_near(&h, n, b, step_m);
+    let b = cells(64.0).max(8);
+    let inside = |v: i64| (0..n as i64).contains(&v);
+    let cell = |x: i64, y: i64| {
+        if inside(x) && inside(y) {
+            return h[y as usize * n + x as usize];
+        }
+        let (la, lo) = at(x as f64 + 0.5, y as f64 + 0.5);
+        height(la, lo)
+    };
+    let (near, m) = highest_near(&cell, n, b, step_m);
     let source = |x: usize, y: usize| {
         let c = |v: usize| ((v as f32 + 0.5) / b as f32 - 0.5).clamp(0.0, (m - 1) as f32);
         let (u, v) = (c(x), c(y));
@@ -626,6 +641,20 @@ mod tests {
         }
         // one step of the 8 bits, where a sum of another order rounds the other way
         assert!(worst < 0.0045, "{worst}");
+    }
+
+    #[test]
+    fn a_peak_beyond_the_grid_still_feeds_its_basin() {
+        // A 2,700 m basin 550 m north of the anchor, a 3,100 m wall 1.0 km further: 14 m beyond
+        // the edge of the small grid, inside the large one. A 2,800 m bench in the south, too low to
+        // hold ice, keeps both grids in the alpine zone.
+        let a = anchor(40.6, -111.7);
+        let (lat, lon) = anchor_deg(a);
+        let p = lat + 550.0 / M_PER_DEG;
+        let f = move |la: f64, _: f64| if (la - p) * M_PER_DEG > 1_000.0 { 3_100.0 } else if (la - p) * M_PER_DEG < -900.0 { 2_800.0 } else { 2_700.0 };
+        let zone = |n: usize| Field { anchor: a, data: bake(&f, &|_, _| 1.0, &|_, _| None, a, ANCHOR_DEG, n, STEP_M), n }.texel(p, lon).map_or(0.0, |t| t[4]);
+        let (small, large) = (zone(768), zone(1_536));
+        assert!(large > 0.9 && (small - large).abs() < 0.01, "small grid {small}, large grid {large}");
     }
 
     #[test]
