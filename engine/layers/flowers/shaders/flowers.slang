@@ -434,7 +434,7 @@ Targets drift_fs(FsIn i)
             if (kp > 0.0)
             {
                 float q = fnoise(absu, f - fi, 7u, uint(S.green.w) + 1u) / 255.0;
-                lam *= lerp(1.0, 2.75 * q * q * q / 0.55, kp); // E[q^3] is about 0.2 for a bilinear octave of bytes
+                lam *= lerp(1.0, 5.55 * q * q * q, kp); // E[q^3] is 0.18 for this noise
             }
             float a = el < 0.574 ? lerp(S.flower.x, S.flower.y, saturate((el - 0.174) / 0.4)) : lerp(S.flower.y, S.flower.z, saturate((el - 0.574) / 0.411));
             float g = el < 0.574 ? lerp(S.green.x, S.green.y, saturate((el - 0.174) / 0.4)) : lerp(S.green.y, S.green.z, saturate((el - 0.574) / 0.411));

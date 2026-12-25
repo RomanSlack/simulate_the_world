@@ -135,7 +135,8 @@ impl B {
             b.len *= self.gain[0];
             b.hw *= self.gain[0];
         } else if b.slot == LEAF {
-            b.hw *= self.gain[1];
+            b.hw *= self.gain[1].powf(0.6);
+            b.len *= self.gain[1].powf(0.4);
         }
         self.grid(nu, nv, b.slot, |_, v| b.ao[0] + (b.ao[1] - b.ao[0]) * v, |u, v| {
             // centreline: constant curvature
@@ -308,10 +309,10 @@ pub fn build(species: usize, variant: usize, lod: usize) -> Mesh {
     if lod > 0 {
         let el = 35f32.to_radians();
         let want = projected(&build_with(species, variant, 0, [1.0; 2]), el);
-        for _ in 0..5 {
+        for _ in 0..8 {
             let have = projected(&build_with(species, variant, lod, gain), el);
             gain[0] = (gain[0] * (want[0] / have[0].max(1e-7)).sqrt()).clamp(0.3, 4.0);
-            gain[1] = (gain[1] * (want[1] / have[1].max(1e-7)).powf(0.8)).clamp(0.3, 6.0);
+            gain[1] = (gain[1] * (want[1] / have[1].max(1e-7)).powf(0.8)).clamp(0.3, 10.0);
         }
     }
     build_with(species, variant, lod, gain)
@@ -446,7 +447,9 @@ fn raceme(b: &mut B, s: &Species) {
         let nf = b.pick([s.parts, s.parts, s.parts / 2, 0]);
         for i in 0..nf {
             let q = (i as f32 + 0.5) / nf as f32;
-            let v = v0 + (1.0 - v0) * q;
+            // lupine flowers stand in separate whorls of five, with stem showing between
+            let ring = if s.form == Form::Lupine { ((i / 5) as f32 + 0.5 + b.r.range(-0.08, 0.08)) / nf.div_ceil(5) as f32 } else { q };
+            let v = v0 + (1.0 - v0) * ring;
             let o = lerp3(p, v);
             // young flowers and buds at the top are smaller
             let size = 1.0 - 0.72 * (q - 0.45).max(0.0) / 0.55;

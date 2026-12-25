@@ -11,7 +11,7 @@ Wasatch wildflowers with their stems, leaves and flowers: which species grow whe
 
 ## What reality looks like
 
-Ten species (`src/species.rs`), sizes in metres in the table there:
+Eleven species (`src/species.rs`), sizes in metres in the table there:
 
 | Code | Species | Where | Bloom at 1,500 m |
 |---|---|---|---|
@@ -24,6 +24,7 @@ Ten species (`src/species.rs`), sizes in metres in the table there:
 | AQCO | Colorado blue columbine | aspen and basin, 1,900 to 3,500 m | June |
 | GEVI2 | sticky geranium | meadow and aspen, 1,600 to 3,250 m | June, July |
 | HEMU3 | showy goldeneye | meadow, 1,500 to 3,250 m | July, August |
+| SETR | arrowleaf groundsel | wet meadow and aspen, 1,900 to 3,500 m | July, August (leafy from June) |
 | SPMU2 | Munro's globemallow | valley steppe to 2,200 m | May to July |
 
 - **Season:** bloom moves uphill about 4 days per 400 ft (Hopkins 1918, USDA), 3.3 days per 100 m here. The same date shows different species at different heights.

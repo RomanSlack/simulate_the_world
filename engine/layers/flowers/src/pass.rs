@@ -256,7 +256,9 @@ impl Flowers {
             l2f: [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32],
             window: [WINDOW as i32, WINDOW_SHIFT as i32, at(cur.window.ci, i0), at(cur.window.cj, j0)],
             cell0: [i0 as u32, j0 as u32, cur.plants.len() as u32, SPECIES.len() as u32],
-            lod: [R0_M, R1_M, FAR_M[0], FAR_M[1]],
+            // STW_FLOWERS_FAR=1: the far tint right up to the camera, to compare it with the plants
+            // (tools/handoff.sh)
+            lod: if std::env::var_os("STW_FLOWERS_FAR").is_some() { [0.0, 0.01, FAR_M[0], FAR_M[1]] } else { [R0_M, R1_M, FAR_M[0], FAR_M[1]] },
             wind: [f.wind[0], f.wind[1], (f.wind_time_s * 5.0).rem_euclid(std::f64::consts::TAU * 20.0) as f32, 0.0],
         };
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));

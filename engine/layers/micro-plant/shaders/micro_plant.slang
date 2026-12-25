@@ -278,7 +278,7 @@ float surface_h(float ds, float y, float foot)
     return h;
 }
 
-// Hairs along the ribs: tapering, bent toward the tip. Returns distance; id for shading.
+// Hairs along the ribs, none on the midrib: tapering, bent toward the tip. Returns distance; id for shading.
 float hairs(float3 q, float foot)
 {
     float d = 1e9;
@@ -289,9 +289,9 @@ float hairs(float3 q, float foot)
         float yv = floor(q.y / VEIN + 0.5);
         uint4 h = cellhash(k, int(yv), 41u);
         // hairs thinner than a pixel leave one by one instead of sparkling
-        if (h01(h.x) < 0.52 * (1.0 - smoothstep(6.0, 24.0, foot)))
+        if (yv != 0.0 && h01(h.x) < 0.52 * (1.0 - smoothstep(6.0, 24.0, foot)))
         {
-            float3 c = float3(at - float(i) * 512.0 - 40.0 - 400.0 * h01(h.y), q.y - yv * VEIN - 60.0 * (h01(h.z) - 0.5), q.z - 40.0);
+            float3 c = float3(at - float(i) * 512.0 - 40.0 - 400.0 * h01(h.y), q.y - yv * VEIN - 60.0 * (h01(h.z) - 0.5), q.z - 12.0); // rooted inside the rib
             // c.x here is measured from the hair's root lattice cell
             float len = 170.0 + 210.0 * h01(h.w);
             float t = saturate((c.x * 0.80 + c.z * 0.60) / len);
@@ -396,8 +396,8 @@ Targets blade_fs(FsIn i)
     float vk = 1.0 - smoothstep(60.0, 160.0, foot);
     // mesophyll green between the veins, pale fibre over them, a pale midrib; mean near
     // the grass layer's leaf green (0.065 0.105 0.055)
-    float3 R = lerp(float3(0.052, 0.098, 0.036), float3(0.100, 0.134, 0.084), lerp(0.25, costal, vk));
-    R = lerp(R, float3(0.135, 0.165, 0.105), 0.7 * exp(-q.y * q.y / (130.0 * 130.0)));
+    float3 R = lerp(float3(0.044, 0.084, 0.032), float3(0.084, 0.114, 0.072), lerp(0.25, costal, vk));
+    R = lerp(R, float3(0.110, 0.138, 0.088), 0.7 * exp(-q.y * q.y / (130.0 * 130.0)));
     R *= 0.82 + 0.36 * snoise(q.x, q.y, 1024, 51u) * (1.0 - smoothstep(300.0, 900.0, foot)) + 0.18 * smoothstep(300.0, 900.0, foot);
     R *= 1.0 + 0.30 * (snoise(q.x, q.y, 128, 52u) - 0.5) * (1.0 - smoothstep(30.0, 90.0, foot));
     float q01 = s_total(q.x) / F.shape.z;
@@ -419,7 +419,7 @@ Targets blade_fs(FsIn i)
         // light scattered in the wall and sap blurs what lies 20 um down
         float body = 1.0 - smoothstep(0.30, 0.72, cm.x);
         float plast = lerp(0.45, 1.0 - smoothstep(0.18, 0.55, cc.x), kp) * (0.7 + 0.6 * cc.y);
-        float3 deep = R * lerp(float3(1.45, 1.30, 1.55), float3(0.62, 0.82, 0.50), body * (0.45 + 0.75 * plast));
+        float3 deep = R * lerp(float3(1.28, 1.20, 1.32), float3(0.70, 0.86, 0.60), body * (0.45 + 0.75 * plast));
         float3 cell = deep * (0.86 + 0.28 * h01(e.id * 2654435769u));
         cell = lerp(cell, R * float3(1.75, 1.60, 2.05), 0.75 * e.wall);       // walls scatter: pale lines
         cell = lerp(cell, R * float3(0.50, 0.95, 0.40) * (0.8 + 0.6 * plast), 0.75 * e.guard * (1.0 - e.wall)); // guard cells hold chloroplasts
@@ -451,16 +451,18 @@ Targets blade_fs(FsIn i)
     float3 Tc = T * R * float3(1.05, 1.45, 0.45);
     float3 direct = max(ndl, 0.0) * R * lerp(0.35, 1.0, shade) + max(-ndl, 0.0) * Tc;
     float3 h = normalize(v + L);
-    float nl = max(dot(n, L), 0.0), nv = max(dot(n, v), 0.05);
+    float nl = max(dot(n, L), 0.0), nv = clamp(dot(n, v), 0.05, 1.0);
     float fr_ = 0.034 + 0.966 * pow(1.0 - saturate(dot(v, h)), 5.0);
     float spec = PI * ggx(saturate(dot(n, h)), rough) * fr_ / (4.0 * max(nv, 0.2)) * step(0.001, nl);
-    direct += min(spec, 1.6) * shade * gleam * 0.8;
+    direct += min(spec, 1.6) * shade * gleam * 0.45;
     float nu = dot(nd, U);
     float cav = saturate(0.72 + 0.28 * (surface_h(q.x, q.y, foot) - relief(q.x, q.y)) / 4.0);
     float fz = 0.034 + 0.966 * pow(1.0 - nv, 5.0);
     float3 sky = (R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu)) * lerp(1.0, cav, kc) + min(fz, 0.35) * 0.30 * gleam;
     float3 ds = F.sun_w.rgb * direct;
+    // one NaN here would blacken the whole picture through TAA and exposure
     float3 all = ds + F.sky_w.rgb * sky;
+    if (!(dot(all, float3(1.0)) < 1e4)) { all = F.sky_w.rgb * R; ds = float3(0.0); }
     Targets r;
     r.ldr = float4(all, 1.0);
     float share = dot(ds, float3(0.2126, 0.7152, 0.0722)) / max(dot(all, float3(0.2126, 0.7152, 0.0722)), 1e-6);
