@@ -17,6 +17,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../wind/shaders/wind.slang");
     println!("cargo:rerun-if-changed=../plant-motion/shaders/sway.slang");
     println!("cargo:rerun-if-changed=../ground-litter/shaders/stand_density.slang");
+    println!("cargo:rerun-if-changed=../ground-litter/shaders/steppe_floor.slang");
     println!("cargo:rerun-if-changed=../planet-shape/shaders/planet_shape.slang");
     println!("cargo:rerun-if-changed=../procgen-core/shaders/procgen.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
