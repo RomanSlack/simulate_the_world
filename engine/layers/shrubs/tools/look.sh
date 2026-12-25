@@ -3,9 +3,11 @@
 # Usage: layers/shrubs/tools/look.sh OUT "vv014 owner ..." [extra stw flags]. WARM=120 by default.
 set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT"
-touch layers/shrubs/shaders/*.slang
-CARGO_BUILD_JOBS=6 cargo build --release -p stw-app > /tmp/shrubs_build.log 2>&1 || { grep -E "^ *(error|thread)" -A14 /tmp/shrubs_build.log | head -90; exit 1; }
-BIN=$CARGO_TARGET_DIR/release/stw
+if [ -z "${BIN:-}" ]; then # BIN=path renders with a binary kept from an earlier build
+  touch layers/shrubs/shaders/*.slang
+  CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} cargo build --release -p stw-app > /tmp/shrubs_build.log 2>&1 || { grep -E "^ *(error|thread)" -A14 /tmp/shrubs_build.log | head -90; exit 1; }
+  mkdir -p /root/shrubs-bin; BIN=/root/shrubs-bin/$(basename "$OUT"); cp "$CARGO_TARGET_DIR/release/stw" "$BIN" # a later build must not swap it under a queued render
+fi
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 PH="--trees --forest --rock --shrubs --materials analytic"
 one() { local n=$1; shift; mkdir -p "$OUT/raw/$n"
@@ -24,7 +26,7 @@ print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%
 P=40.701214,-111.858794
 O=${OAK:-40.6700,-111.7900}
 for v in $VIEWS; do
-  while [ "$(jobs -rp | wc -l)" -ge 2 ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-2}" ]; do wait -n; done
   case $v in
     vv*) one $v $(pose $v) $PH "$@" & ;;
     owner) one $v --stand $P,156,2 --utc 2012-06-25T21:00 $FULL "$@" & ;;
@@ -37,6 +39,8 @@ for v in $VIEWS; do
     sagenear) one $v --stand $P,156,-8 --eye 1.7 --fov 45 --utc 2012-06-25T21:00 $FULL "$@" & ;;
     conifer) one $v --stand 40.6319,-111.7228,180,-4 --utc 2012-06-25T21:00 $FULL "$@" & ;;
     snow) WARM=400 one $v --scene fresh-snow $FULL "$@" & ;;
+    valley-trees) one $v --stand $P,200,1 --fov 15 --utc 2012-06-25T21:00 $FULL "$@" & ;;
+    blanche) one $v --scene blanche-golden $FULL "$@" & ;;
     oakeye) one $v --stand $O,110,2 --utc 2012-06-26T00:30 $FULL "$@" & ;;
   esac
 done
