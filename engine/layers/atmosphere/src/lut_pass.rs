@@ -36,6 +36,12 @@ pub const TRANSMITTANCE_STEPS: u32 = 200;
 /// Midpoint samples per multiple-scattering ray (Hillaire 2020 uses 20).
 pub const MULTISCATTER_STEPS: u32 = 20;
 
+/// The multiple-scattering LUT is rebuilt for a new planet radius only after steps of this many
+/// metres; the radius follows the latitude in whole km, 43 steps from equator to pole
+/// (`STW_MS_KEEP=0`: at every step). Its axes are height and sun elevation, so the radius enters
+/// only through the curvature of the paths.
+pub const MULTISCATTER_RADIUS_STEP_M: f32 = 8_000.0;
+
 const WRITES: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT, MIE_PHASE_LUT];
 
 /// SPIR-V compiled from shaders/*.slang by build.rs.
@@ -52,12 +58,16 @@ pub struct LutState {
     pub force: bool,
     /// Number of frames on which the LUTs were recomputed.
     pub recomputes: u64,
+    /// Number of those that also rebuilt the multiple-scattering LUT.
+    pub multiscatter_recomputes: u64,
+    pub multiscatter_radius_step_m: f32,
 }
 
 pub type SharedLutState = Arc<Mutex<LutState>>;
 
 pub fn shared_state(params: AtmosphereParams) -> SharedLutState {
-    Arc::new(Mutex::new(LutState { params, force: false, recomputes: 0 }))
+    let step = if std::env::var("STW_MS_KEEP").as_deref() == Ok("0") { 0.0 } else { MULTISCATTER_RADIUS_STEP_M };
+    Arc::new(Mutex::new(LutState { params, force: false, recomputes: 0, multiscatter_recomputes: 0, multiscatter_radius_step_m: step }))
 }
 
 /// Creates the LUT textures (transmittance, multiple scattering, aerosol phase) and
@@ -130,6 +140,8 @@ pub struct LutPass {
     sampler: wgpu::Sampler,
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
     built: Option<(u64, u64)>, // (params hash, graph generation)
+    /// The same for the multiple-scattering LUT, its radius in `MULTISCATTER_RADIUS_STEP_M` steps.
+    built_ms: Option<(u64, u64)>,
 }
 
 impl LutPass {
@@ -148,6 +160,7 @@ impl LutPass {
             sampler: lut_sampler(gpu),
             bind: None,
             built: None,
+            built_ms: None,
         }
     }
 }
@@ -163,8 +176,15 @@ impl Pass for LutPass {
         if self.built == Some(key) && !st.force {
             return;
         }
+        let mut coarse = st.params;
+        if st.multiscatter_radius_step_m > 0.0 {
+            coarse.bottom_radius_m = (coarse.bottom_radius_m / st.multiscatter_radius_step_m).round() * st.multiscatter_radius_step_m;
+        }
+        let key_ms = (coarse.hash(), ctx.generation);
+        let multiscatter = st.force || self.built_ms != Some(key_ms);
         st.force = false;
         st.recomputes += 1;
+        st.multiscatter_recomputes += u64::from(multiscatter);
         let gpu_params = AtmosphereGpu::new(&st.params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS);
         let phase_values = st.params.mie_phase_values();
         drop(st);
@@ -217,9 +237,12 @@ impl Pass for LutPass {
         c.set_pipeline(&self.transmittance);
         c.set_bind_group(0, bt, &[]);
         c.dispatch_workgroups(TRANSMITTANCE_SIZE[0].div_ceil(8), TRANSMITTANCE_SIZE[1].div_ceil(8), 1);
-        c.set_pipeline(&self.multiscatter);
-        c.set_bind_group(0, bm, &[]);
-        c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
+        if multiscatter {
+            c.set_pipeline(&self.multiscatter);
+            c.set_bind_group(0, bm, &[]);
+            c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
+            self.built_ms = Some(key_ms);
+        }
         self.built = Some(key);
     }
 }
