@@ -344,3 +344,7 @@ axes. This is a display heuristic, not a measured retinal PSF. Camera
 mode keeps its existing sensor and blur. The upper 430 rows of the
 1280 by 720 moonless JPEG peaked at 92 in 03, 149 in 04 and 129 in 05.
 The sky background also changed in 05. See proposed ADR 0063.
+
+### 2026-12-25 | Contract tests on the shader's own text (hold-camera)
+
+See "Contract tests" under Metrics. Found on the way, both waiting as ignored tests: the shadow chroma factor steps from 1 to 0.72 at L* 2, so a channel of a dark strong colour falls 1 to 2.6 codes while the scene gets brighter; `ExposureProgram::handheld()` ends at 16,000 cd/m^2, 0.84 stop short of fresh snow in full sun. Navy shade at Blanche (gains 0.765 and 1.369): grey rock two stops under the meter has C* 4.2 without white balance and 14.0 with it; the limit from the blind review is 9.1.
