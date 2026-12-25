@@ -425,7 +425,7 @@ void finish(uint3 id : SV_DispatchThreadID)
         // Sensor: photon shot noise (Poisson, Gaussian approximation) plus read noise,
         // in electrons, seeded by (pixel, frame, seed) only.
         float fwc = P.sensor.x;
-        float3 e = max(c, 0.0) * fwc;
+        float3 e = min(max(c, 0.0), 1024.0) * fwc; // finite: the Sun's disc may overflow color.hdr
         float2 n0 = gauss2(id.xy, P.dims.w, P.misc.x);
         float2 n1 = gauss2(id.xy, P.dims.w, P.misc.x ^ 0x68e31da4u);
         float2 n2 = gauss2(id.xy, P.dims.w, P.misc.x ^ 0x1b873593u);
