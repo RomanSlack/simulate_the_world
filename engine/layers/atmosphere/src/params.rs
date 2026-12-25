@@ -40,6 +40,14 @@ pub const SCATTERING_BAND_NONE: [[f32; 3]; 2] = [[1.0; 3]; 2];
 /// scatters into itself is close to its own radiance, so that scattering changes nothing.
 pub const FORWARD_PEAK_DEG: f64 = 10.0;
 
+/// The same angle for a thick extra aerosol, approached by its share of the scattering. In deep
+/// haze the light is smooth over a wider angle, and taking every later scattering as isotropic
+/// throws too much of it back to space: with 10 deg the sky light under smoke of optical depth
+/// 0.95 and a high sun is 17 to 34% below libRadtran, with 25 deg 8 to 15% below, with 35 deg
+/// within 1.5% (4% for all sun heights and optical depths tested),
+/// with 45 deg 9 to 20% above (tests/extra_aerosol.rs).
+pub const HAZE_PEAK_DEG: f64 = 35.0;
+
 /// Number of entries of a [`MiePhaseTable`].
 pub const MIE_PHASE_TABLE_SIZE: usize = 256;
 
@@ -154,6 +162,9 @@ pub struct Aerosol {
     /// Band factor on its scattering ([`AtmosphereParams::scattering_band`]).
     pub band: [f32; 3],
     pub nodes: [[f32; 4]; PROFILE_NODES],
+    /// Half angle (deg) of the forward scattering left in the beam for light that scatters
+    /// again: [`FORWARD_PEAK_DEG`] in clear air.
+    pub peak_deg: f64,
 }
 
 /// Clear-air model. Versioned: a change is a world change (determinism hash).
@@ -324,6 +335,7 @@ impl AtmosphereParams {
             phase: self.mie_phase_table.copied(),
             band: self.scattering_band[1],
             nodes,
+            peak_deg: FORWARD_PEAK_DEG,
         };
         let Some(e) = self.active_extra() else { return clear };
         let column = |n: &[[f32; 4]; PROFILE_NODES]| column_nodes(n)[PROFILE_NODES - 1][1] as f64 * 1e3;
@@ -356,6 +368,7 @@ impl AtmosphereParams {
             phase: Some(p),
             band: self.scattering_band[1].map(|b| 1.0 + (b - 1.0) * k as f32),
             nodes: sum,
+            peak_deg: FORWARD_PEAK_DEG + (HAZE_PEAK_DEG - FORWARD_PEAK_DEG) * sca(1)[1] / (sca(1)[0] + sca(1)[1]),
         }
     }
 
@@ -391,7 +404,7 @@ impl AtmosphereParams {
 impl Aerosol {
     /// [`AtmosphereParams::mie_forward_fraction`].
     pub(crate) fn forward_fraction(&self) -> [f32; 3] {
-        let th_max = FORWARD_PEAK_DEG.to_radians();
+        let th_max = self.peak_deg.to_radians();
         let n = 2000;
         let mut f = [0.0f64; 3];
         for i in 0..n {
@@ -520,7 +533,7 @@ pub struct AtmosphereGpu {
     /// transmittance march.
     pub column: [[f32; 4]; PROFILE_NODES],
     /// xyz: band factors on Rayleigh and aerosol scattering
-    /// ([`AtmosphereParams::scattering_band`]); w unused.
+    /// ([`AtmosphereParams::scattering_band`]); band_mie.w: cosine of [`Aerosol::peak_deg`].
     pub band_ray: [f32; 4],
     pub band_mie: [f32; 4],
 }
@@ -548,7 +561,7 @@ impl AtmosphereGpu {
             profile: air.nodes,
             column: column_nodes(&air.nodes),
             band_ray: { let b = p.scattering_band[0]; [b[0], b[1], b[2], 0.0] },
-            band_mie: { let b = air.band; [b[0], b[1], b[2], 0.0] },
+            band_mie: { let b = air.band; [b[0], b[1], b[2], air.peak_deg.to_radians().cos() as f32] },
         }
     }
 }
