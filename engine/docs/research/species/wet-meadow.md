@@ -89,6 +89,14 @@ No spectrum of any of the five was found. Greens are measured stand-ins from `me
 | EQAR fertile shoot | 0.420 / 0.280 / 0.180 | estimate |
 | Withered | 0.227 / 0.157 / 0.096 | measured, broadleaf litter |
 
+## Far means and tests
+
+Ground one plant hides from above, derived from the ribbons over 1,000 plants (m2, green and open flowers): iris 0.0056 and 0.0020, Lewis 0.0507 and 0.0057, seep 0.0346 and 0.0020, field horsetail 0.0027, scouringrush 0.0003. Share of best ground inside a clump: 8.1, 9.6, 7.2, 12.3, 4.6%. Both feed `cover` and `mean_reflectance`.
+
+The expected values in the tests are typed from this table, not taken from the constants. 11 of 11 pass (rustc 1.92, 2026-12-25). Then 20 wrong values were put in one at a time (iris 10 cm too tall, bloom 10 to 21 days off, flowers, leaves and branches too large, a clump too wide, a wrong elevation, density, season, lapse rate, cover, hanging branches): each made at least one test fail. Petal colours are only checked for their hue.
+
+To run without cargo: put the self-contained `spec.rs` of `swarm/sp-geranium-columbine` beside `wet_meadow.rs` and a `t.rs` with `mod spec; mod wet_meadow;`, then `rustc --edition 2024 -O --test t.rs`.
+
 ## Wiring (for the collector; read against `swarm/col-herbs`, not built)
 
 1. `src/forms/mod.rs`: `pub mod wet_meadow;`. `spec.rs` stays as it is on `col-herbs`.
