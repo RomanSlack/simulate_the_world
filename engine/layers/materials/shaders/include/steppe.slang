@@ -331,14 +331,14 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                     float tc = -dot(rs, ds) / aa;
                     float3 m = (rs + ds * tc) / br; // closest approach, unit crown
                     float m2 = dot(m, m);
-                    if (m2 < 1.0 && tc > 0.0)
+                    float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
+                    if (m2 < 1.0 && tc > 0.0 && th < h.t)
                     {
                         float edge = 0.70 + (shrub ? 0.81 : 0.59) * rag;
-                        float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
                         // the foot frays into the grass around it
                         float low = dot(a + d * th - foot, up) / hm;
                         bool frayed = shrub && f > 0.0 && low < 0.26 && low < 0.12 + 0.34 * twig(upright(a + d * th, up), f);
-                        if (m2 < edge && th < h.t && !frayed)
+                        if (m2 < edge && !frayed)
                         {
                             float3 ps = (rs + ds * th) / br;
                             h.hit = 1.0;
@@ -370,6 +370,12 @@ SteppeHit nearest(SteppeHit a, SteppeHit b)
     return a;
 }
 
+// How far the second lattice has to look: a plant behind the first one's hit never counts.
+float reach(SteppeHit a, float tmax)
+{
+    return a.hit > 0.5 ? a.t : tmax;
+}
+
 // The nearest sagebrush on the ray, both lattices. A ray that runs out of steps goes on: skimming
 // a flat it crosses 250 m, and the mean there is a flat olive strip where bushes stand far apart.
 SteppeHit shrub_on(Lattice la, Lattice lb, float3 a, float3 v, float tmax, float3 up, float fm)
@@ -385,7 +391,8 @@ SteppeHit shrub_on(Lattice la, Lattice lb, float3 a, float3 v, float tmax, float
             from -= h.t;
             float3 b = a + v * from;
             float len = tmax - from;
-            h = nearest(march(la, b, v, len, up, false, true, fm, 10u, 30u), march(lb, b, v, len, up, true, true, fm, 12u, 36u));
+            h = march(la, b, v, len, up, false, true, fm, 10u, 30u);
+            h = nearest(h, march(lb, b, v, reach(h, len), up, true, true, fm, 12u, 36u));
         }
     }
     h.t += h.t < 0.0 ? 0.0 : from;
@@ -506,7 +513,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     {
         float st = min(TUFT_H / g, 0.96 * dist);
         float3 a = p - v * st;
-        SteppeHit h = nearest(march(la, a, v, st, up, false, false, fm, 8u, 16u), march(lb, a, v, st, up, true, false, fm, 10u, 20u));
+        SteppeHit h = march(la, a, v, st, up, false, false, fm, 8u, 16u);
+        h = nearest(h, march(lb, a, v, reach(h, st), up, true, false, fm, 10u, 20u));
         float3 r = soil;
         float3 nn = n0;
         if (h.hit > 0.5)
@@ -565,7 +573,9 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         }
         else
         {
-            float shade = max(march(la, seen, l, 5.0, up, false, true, 0.0, 10u, 4u).hit, march(lb, seen, l, 5.0, up, true, true, 0.0, 12u, 5u).hit);
+            float shade = march(la, seen, l, 5.0, up, false, true, 0.0, 10u, 4u).hit;
+            if (shade < 0.5)
+                shade = march(lb, seen, l, 5.0, up, true, true, 0.0, 12u, 5u).hit;
             r *= 1.0 - 0.50 * shade;
         }
         mean_r = lerp(mean_r, r, ws);
