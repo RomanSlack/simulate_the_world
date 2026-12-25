@@ -35,6 +35,8 @@ type Baked = Arc<Field>;
 
 /// Water level (ellipsoidal m) of the lake whose padded mask holds (lat, lon) degrees.
 pub type LakeLevelFn = stw_trees_broadleaf::shore::LakeLevelFn;
+/// Whether a point (ECEF) lies in a creek, the river or a marsh pool, or within so many metres of one.
+pub type CreekFn = Arc<dyn Fn(glam::DVec3, f32) -> bool + Send + Sync>;
 
 pub struct Alpine {
     terrain: Arc<Terrain>,
@@ -171,7 +173,7 @@ pub type RockFn = Arc<dyn Fn(f64, f64) -> bool + Send + Sync>;
 /// drawn, because the stand's far layer does not know them.
 /// Returns the test for rock underfoot that the shore willows use: it reads the field of the
 /// placement in progress, never bakes one, so it may be called from rayon workers.
-pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> RockFn {
+pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>, creek: Option<CreekFn>) -> RockFn {
     use stw_trees_conifer_stand::{near::CONIFERS, shoots::archetype_of};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
@@ -186,7 +188,8 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
         // The lake and ground within a root's depth of its level. The lidar surface of a tarn is up to
         // 0.7 m (June high stand) under it; 0.35 m deeper lies the slope under the outlet (`is_spill`).
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-1.05..0.7).contains(&(h - s)));
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-1.05..0.7).contains(&(h - s)))
+            || creek.as_ref().is_some_and(|w| w(stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), h), stw_water_rivers::roots::CONIFER_M));
         all.retain(|t| {
             // the ground's height: a base is sunk by a share of the tree's, which reads as a spill
             let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(t.base);

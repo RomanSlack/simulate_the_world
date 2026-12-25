@@ -60,9 +60,9 @@ fn sites(w: &World) -> Vec<(f64, f64)> {
 type Rule = Arc<dyn Fn(DVec3) -> bool + Send + Sync>;
 
 /// Roots of one placement around the sites: (all, those in water).
-fn count(w: &World, name: &str, rule: &str, place: impl Fn(f64, f64) -> Vec<DVec3>) -> (usize, usize) {
+fn count(w: &World, at: &[(f64, f64)], name: &str, rule: &str, place: impl Fn(f64, f64) -> Vec<DVec3>) -> (usize, usize) {
     let (mut all, mut wet) = (0, 0);
-    for (lat, lon) in sites(w) {
+    for &(lat, lon) in at {
         let p = place(lat, lon);
         all += p.len();
         wet += p.iter().filter(|p| w.rivers.distance_to_water_m(**p, 1.0) < 0.0).count();
@@ -72,11 +72,11 @@ fn count(w: &World, name: &str, rule: &str, place: impl Fn(f64, f64) -> Vec<DVec
 }
 
 /// Without the rule plants stand in the water (or the test proves nothing), with it none does.
-fn none_in_water(w: &World, name: &str, margin: f32, place: impl Fn(Option<Rule>, f64, f64) -> Vec<DVec3>) {
-    let (_, before) = count(w, name, "no rule", |a, b| place(None, a, b));
+fn none_in_water(w: &World, at: &[(f64, f64)], name: &str, margin: f32, place: impl Fn(Option<Rule>, f64, f64) -> Vec<DVec3>) {
+    let (_, before) = count(w, at, name, "no rule", |a, b| place(None, a, b));
     let r = w.rivers.clone();
     let rule: Rule = Arc::new(move |p| r.in_water(p, margin));
-    let (all, wet) = count(w, name, "rule", |a, b| place(Some(rule.clone()), a, b));
+    let (all, wet) = count(w, at, name, "rule", |a, b| place(Some(rule.clone()), a, b));
     assert!(before > 0, "{name}: no plant near the water at any site");
     assert!(all > 0 && wet == 0, "{name}: {wet} of {all} in water");
 }
@@ -111,15 +111,15 @@ fn no_conifer_stands_in_water() {
         // The rule as it was first merged (wetland 27ff44d9): asked at the cell centre, not on rock.
         let r = w.rivers.clone();
         let centre: Rule = Arc::new(move |p| r.in_water(p, roots::CONIFER_M));
-        count(w, name, "centre", |a, b| trees(Some(centre.clone()), None, a, b));
-        none_in_water(w, name, roots::CONIFER_M, |rule, a, b| trees(None, rule, a, b));
+        count(w, &sites(w), name, "centre", |a, b| trees(Some(centre.clone()), None, a, b));
+        none_in_water(w, &sites(w), name, roots::CONIFER_M, |rule, a, b| trees(None, rule, a, b));
     }
 }
 
 #[test]
 fn no_broadleaf_tree_stands_in_water() {
     let (Some(w), Some(field)) = (world(), communities()) else { return };
-    none_in_water(w, "broadleaf trees", roots::BROADLEAF_M, |rule, lat, lon| {
+    none_in_water(w, &sites(w), "broadleaf trees", roots::BROADLEAF_M, |rule, lat, lon| {
         let ground = |la: f64, lo: f64| {
             let h = w.terrain.height_at(la, lo, 22).0;
             let p = geodetic_to_ecef(la.to_radians(), lo.to_radians(), h);
@@ -127,6 +127,25 @@ fn no_broadleaf_tree_stands_in_water() {
         };
         stw_trees_broadleaf::place::place(&field, lat, lon, 900.0, &ground).into_iter().map(|t| t.base).collect()
     });
+}
+
+/// The tree islands and willow scrub above the closed forest (`add_islands` in apps/stw asks the same rule).
+#[test]
+fn no_alpine_tree_stands_in_a_creek() {
+    use stw_ecology::alpine::{Mix, ZONE_M, islands, willows};
+    let Some(w) = world() else { return };
+    let creeks: Vec<_> = w.rivers.segments.iter().filter(|s| (ZONE_M.0..2_950.0).contains(&s.b[0])).collect();
+    let at: Vec<_> = (0..20).filter_map(|k| creeks.get(k * creeks.len() / 20)).map(|s| w.plane.geodetic(s.a[0].into(), s.a[1].into())).collect();
+    let height = |la: f64, lo: f64| w.terrain.height_at(la, lo, 22).0;
+    let ecef = |la: f64, lo: f64, h: f64| geodetic_to_ecef(la.to_radians(), lo.to_radians(), h);
+    let lush = |_: f64, _: f64, _: f64, _: f32| Mix { w: 1.0, slab: 0.0, talus: 0.0, snow: 0.0, lush: 1.0 };
+    for name in ["tree islands", "mountain willows"] {
+        none_in_water(w, &at, name, roots::CONIFER_M, |rule, lat, lon| {
+            let wet = |la: f64, lo: f64, h: f64| rule.as_ref().is_some_and(|f| f(ecef(la, lo, h)));
+            let trees = if name == "tree islands" { islands(&height, &|_, _| 1.0, &wet, lat, lon, 90.0) } else { willows(&height, &lush, &wet, lat, lon, 90.0) };
+            trees.iter().map(|t| ecef(t.lat, t.lon, t.h)).collect()
+        });
+    }
 }
 
 #[test]
@@ -137,7 +156,7 @@ fn no_near_shrub_stands_in_water() {
         eprintln!("skipped: no shrub cover");
         return;
     }
-    none_in_water(w, "near shrubs", roots::SHRUB_M, |rule, lat, lon| {
+    none_in_water(w, &sites(w), "near shrubs", roots::SHRUB_M, |rule, lat, lon| {
         let t = w.terrain.clone();
         let mut p = NearPlacement::new(ShrubCover::open(&ShrubCover::default_dir()).unwrap(), field.clone(), Arc::new(move |la, lo| t.height_at(la, lo, 22).0));
         p.keep_out = rule;
@@ -150,7 +169,7 @@ fn no_near_shrub_stands_in_water() {
 fn no_flower_stands_in_water() {
     use stw_flowers::place::{KeepOut, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, place};
     let Some(w) = world() else { return };
-    none_in_water(w, "flowers", roots::FLOWER_M, |rule, lat, lon| {
+    none_in_water(w, &sites(w), "flowers", roots::FLOWER_M, |rule, lat, lon| {
         let (k, _) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), 32);
         // Every kind in full bloom everywhere: the water rule alone decides.
         let c = |x: u32| (x as i64 >> WINDOW_SHIFT) - WINDOW as i64 / 2;
