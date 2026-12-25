@@ -77,7 +77,7 @@ impl GeoidGrid {
         }
         let body = &bytes[pos..];
         if body.len() != width * height * 2 {
-            return Err(bad("data size does not match dimensions"));
+            return Err(bad(&format!("cut short or damaged, {} bytes of heights, the header asks for {}", body.len(), width * height * 2)));
         }
         let data = body
             .chunks_exact(2)
@@ -184,12 +184,27 @@ pub fn catmull_rom(t: f64) -> [f64; 4] {
     ]
 }
 
-/// The 2.5' grid from [`default_grid_path`], loaded once. `None` if the file
-/// is missing (fetch it with `tools/fetch_egm2008.sh`).
+/// The 2.5' grid from [`default_grid_path`], loaded once. `None`, with a warning, if the file
+/// is missing (fetch it with `tools/fetch_egm2008.sh`). Panics if it is there but damaged.
 pub fn global_grid() -> Option<&'static GeoidGrid> {
     static GRID: OnceLock<Option<GeoidGrid>> = OnceLock::new();
-    GRID.get_or_init(|| GeoidGrid::load_pgm(&default_grid_path()).ok())
-        .as_ref()
+    GRID.get_or_init(|| open_grid(&default_grid_path())).as_ref()
+}
+
+const FETCH: &str = "layers/planet-shape/tools/fetch_egm2008.sh";
+
+fn open_grid(path: &Path) -> Option<GeoidGrid> {
+    match GeoidGrid::load_pgm(path) {
+        Ok(g) => Some(g),
+        Err(e) if path.exists() => panic!("geoid {}: {e}: fetch it again with {FETCH}", path.display()),
+        Err(e) => {
+            eprintln!(
+                "stw: WARNING: geoid {}: {e}; heights count from the ellipsoid, so sea level is up to 107 m off and coasts are wrong ({FETCH})",
+                path.display()
+            );
+            None
+        }
+    }
 }
 
 /// EGM2008 geoid undulation N at geodetic latitude and longitude (radians),
@@ -221,6 +236,20 @@ mod tests {
                 .flat_map(|y| (0..w).map(move |x| (10 * y + x) as u16))
                 .collect(),
         }
+    }
+
+    /// Missing goes on without a geoid (and says so); cut short stops.
+    #[test]
+    fn a_grid_that_was_cut_short_is_not_missing() {
+        let path = std::env::temp_dir().join(format!("stw-geoid-{}.pgm", std::process::id()));
+        assert!(open_grid(&path).is_none());
+        let whole = [&b"P5\n# Offset -108\n# Scale 0.003\n2 2\n65535\n"[..], &[0u8; 8]].concat();
+        std::fs::write(&path, &whole).unwrap();
+        assert!(open_grid(&path).is_some());
+        std::fs::write(&path, &whole[..whole.len() - 1]).unwrap();
+        let p = path.clone();
+        assert!(std::panic::catch_unwind(move || open_grid(&p).is_some()).is_err());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
