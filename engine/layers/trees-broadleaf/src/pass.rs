@@ -281,6 +281,8 @@ struct Range {
 enum Kind {
     Bark,
     Leaves,
+    /// Every leaf of a near tree, with cut outlines (alpha test).
+    NearLeaves,
     Cards,
 }
 
@@ -368,6 +370,7 @@ struct Shared {
     bark_pipe: wgpu::RenderPipeline,
     leaf_pipe: wgpu::RenderPipeline,
     leaves_pipe: wgpu::RenderPipeline,
+    near_pipe: wgpu::RenderPipeline,
     leaves: wgpu::Buffer,
     leaf_archs: wgpu::Buffer,
     leaf_specs: wgpu::Buffer,
@@ -410,7 +413,7 @@ fn dead_stem(seed: u32, scale: f32) -> bool {
 }
 
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>, shadow: bool) -> wgpu::RenderPipeline {
-    let pulled = fs == "leaves_fs";
+    let pulled = fs.starts_with("leaves");
     let vattrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
     let iattrs = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x2, 6 => Uint32, 7 => Uint32];
     let mesh = Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &vattrs });
@@ -644,6 +647,7 @@ impl TreesBroadleaf {
         let leaf_idx = buf("trees_broadleaf.leaf_indices", bytemuck::cast_slice(&leaf_idx), wgpu::BufferUsages::INDEX);
         let leaves_module = gpu.shader_module("trees_broadleaf.leaves", LEAVES_SPIRV);
         let leaves_pipe = pipeline(gpu, &leaves_module, "leaves_fs", None, false);
+        let near_pipe = pipeline(gpu, &leaves_module, "leaves_near_fs", None, false);
         let frame = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("trees_broadleaf.frame"),
             size: std::mem::size_of::<FrameU>() as u64,
@@ -697,7 +701,7 @@ impl TreesBroadleaf {
                 leaf: pipeline(gpu, &module, "leaf_fs", None, true),
             }
         });
-        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, leaves, leaf_archs, leaf_specs, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, state });
+        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, near_pipe, leaves, leaf_archs, leaf_specs, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, state });
         if shared.shadow.is_some() {
             graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: true, bind: None }));
         }
@@ -976,7 +980,8 @@ impl TreesBroadleaf {
             let (range, caster) = if casts { (none, range) } else { (range, none) };
             let instances = all.len() as u32..(all.len() + list.len()) as u32;
             all.extend_from_slice(list);
-            st.draws.push(Draw { kind: Kind::Leaves, range, caster, instances });
+            let kind = if casts || level > 0 { Kind::Leaves } else { Kind::NearLeaves };
+            st.draws.push(Draw { kind, range, caster, instances });
         }
         roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
         // Fade against the first omitted stem so selection changes do not pop.
@@ -1055,7 +1060,7 @@ impl TreesBroadleaf {
 struct TreePass {
     shadow: bool,
     shared: Rc<Shared>,
-    bind: Option<[wgpu::BindGroup; 3]>,
+    bind: Option<[wgpu::BindGroup; 4]>,
 }
 
 const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }, ColorTarget { id: MOTION, clear: None }];
@@ -1077,18 +1082,18 @@ impl Pass for TreePass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        let (bark, leaves, cards, frame) = if self.shadow {
+        let (bark, leaves, near, cards, frame) = if self.shadow {
             let sun = sh.shadow.as_ref().unwrap();
-            (&sun.bark, &sun.leaves, &sun.leaf, &sun.frame)
+            (&sun.bark, &sun.leaves, &sun.leaves, &sun.leaf, &sun.frame)
         } else {
-            (&sh.bark_pipe, &sh.leaves_pipe, &sh.leaf_pipe, &sh.frame)
+            (&sh.bark_pipe, &sh.leaves_pipe, &sh.near_pipe, &sh.leaf_pipe, &sh.frame)
         };
         if self.bind.is_none() {
             let mk = |p: &wgpu::RenderPipeline, buffers: &[&wgpu::Buffer]| {
                 let entries: Vec<_> = buffers.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &p.get_bind_group_layout(0), entries: &entries })
             };
-            self.bind = Some([mk(bark, &[frame, &sh.archs, &sh.specs]), mk(leaves, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves]), mk(cards, &[frame, &sh.archs, &sh.specs])]);
+            self.bind = Some([mk(bark, &[frame, &sh.archs, &sh.specs]), mk(leaves, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves]), mk(near, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves]), mk(cards, &[frame, &sh.archs, &sh.specs])]);
         }
         let st = sh.state.borrow();
         let binds = self.bind.as_ref().unwrap();
@@ -1105,6 +1110,7 @@ impl Pass for TreePass {
                 let (pipe, idx) = match d.kind {
                     Kind::Bark => (bark, &sh.ibuf),
                     Kind::Leaves => (leaves, &sh.leaf_idx),
+                    Kind::NearLeaves => (near, &sh.leaf_idx),
                     Kind::Cards => (cards, &sh.ibuf),
                 };
                 e.set_pipeline(pipe);

@@ -27,7 +27,7 @@ struct LeafArch
     float4 box;     // xyz corner of the leaf box, w edge (archetype m)
     float4 crown_c; // xyz crown centre, w archetype height (m)
     float4 crown_r; // xyz crown radii, w species
-    uint4 range;    // x first leaf, y leaves, z twig length (m, float bits)
+    uint4 range;    // x first leaf, y leaves, z twig length (m), w extinction per m (float bits)
 };
 
 struct Spec
@@ -49,6 +49,7 @@ struct VOut
     float3 n : NRM;                          // upper side normal (ENU)
     float3 wp : WP;                          // camera-relative ENU
     float2 blade : BLADE;                    // x across (-1 to 1), y along
+    nointerpolation float2 cut : CUT;        // outline of a near leaf: 0 kite to 1 blade with a stalk; widest point
     nointerpolation float4 light : LIGHT;    // sun transmission, sky access, scattered, resolved
     nointerpolation float3 tint : TINT;
     nointerpolation float4 fall_refl : FALL_REFL; // autumn reflectance; w: share turned
@@ -93,6 +94,18 @@ float cell_hash(float3 p, uint seed)
     int3 q = int3(floor(p));
     return h01(uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u ^ seed);
 }
+
+// Path (m, archetype) from p along d to the edge of the crown ellipsoid.
+float crown_path(LeafArch a, float3 p, float3 d)
+{
+    float3 q = (p - a.crown_c.xyz) / a.crown_r.xyz;
+    float3 e = d / a.crown_r.xyz;
+    float A = dot(e, e), B = dot(q, e), C = dot(q, q) - 1.0;
+    return C >= 0.0 ? 0.0 : (sqrt(B * B - A * C) - B) / A;
+}
+
+// Width of the kite that holds a cut outline, over the width of the blade.
+static const float CUT_W = 1.34;
 
 // Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
 // The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
@@ -144,10 +157,16 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 along = ta * cos(ang) + bi * sin(ang);
     float3 across = cross(n, along);
 
+    // From about 5 to 12 pixels long, a leaf changes from the kite to a cut outline
+    // (leaves_near_fs) on a wider kite that holds its rounded shoulders.
+    float span = len / (max(length(yaw(lp * scale, irot) + ipos.xyz), 0.3) * fr.sun.w);
+    float cut = twig || fr.leaf.y > 0.0 ? 0.0 : smoothstep(5.0, 12.0, span);
+    o.cut = float2(cut, s.trans.w);
+
     // Kite with a raised rim: corner 0 stalk, 1 right, 2 tip, 3 left.
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : s.trans.w);
-    float half_w = 0.5 * s.under.w;
+    float half_w = 0.5 * s.under.w * lerp(1.0, CUT_W, cut);
     float fold = 0.25;
     // Wind (layers/plant-motion): the crown moves as its wood does, and each blade twists and
     // swings on its flat stalk, faster than any branch. Merged far leaves keep still.
@@ -172,9 +191,11 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 q = qs[0];
     if (twig)
     {
-        // A bare shoot, 5 mm across. Fewer twigs are drawn wider, never longer.
+        // A bare shoot, 5 mm across. Fewer twigs are drawn wider, never longer, and a near
+        // one stays at least 0.7 pixels wide (up to 2 cm) so that it does not break up.
         len = asfloat(a.range.z);
-        q = along * (t - 0.5) + across * (side * min(0.0028 * area * grow, 0.06) / len);
+        float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 0.010);
+        q = along * (t - 0.5) + across * (side * grow * max(min(0.0028 * area, 0.06), hair) / len);
         qs[1] = q;
     }
     float3 across_now = across * cos(twist.x) + n * sin(twist.x);
@@ -200,21 +221,25 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 sl = sun_in_crown(fr.sun.xyz, irot);
     float3 toward = float3(sl.x >= 0.0 ? dp.x : dn.x, sl.y >= 0.0 ? dp.y : dn.y, sl.z >= 0.0 ? dp.z : dn.z);
     float depth = dot(toward, sl * sl);
-    // Within its range the tree sun map already holds the blockers more than half a metre
-    // away; the stored depth then adds only the neighbouring twigs.
+    // The rest of the crown: the tree sun map where it reaches, else the mean density.
     float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
     float mapped = fr.leaf.z * (1.0 - smoothstep(205.0, 250.0, away));
-    float clear = exp(-depth * lerp(1.0, 0.15, mapped));
+    float ext = asfloat(a.range.w);
+    float far = ext * max(crown_path(a, lp, sl) - 1.0, 0.0);
+    float clear = exp(-0.55 * depth - far * (1.0 - mapped));
     // Sun flecks: twig-sized patches are lit or shaded, single leaves vary within them.
     float fleck = 0.65 * cell_hash(lp * scale * 3.1, iseed) + 0.35 * h01(id + 3u);
     float resolved = saturate(1.6 - sqrt(area) * 0.22);
     float lit = smoothstep(-0.16, 0.16, clear - (0.08 + 0.84 * fleck));
     float sun = lerp(clear, lit, 0.35 + 0.55 * resolved);
+    float3 outward = normalize((lp - a.crown_c.xyz) / a.crown_r.xyz + float3(0.0, 0.0, 0.3));
+    float deep = exp(-0.55 * ext * max(min(crown_path(a, lp, float3(0.0, 0.0, 1.0)), crown_path(a, lp, outward)) - 1.0, 0.0));
     float sky = 0.44 * exp(-0.8 * dp.z)
               + 0.12 * (exp(-0.8 * dp.x) + exp(-0.8 * dn.x) + exp(-0.8 * dp.y) + exp(-0.8 * dn.y))
               + 0.08 * exp(-0.8 * dn.z);
+    sky *= deep;
     // Light that already met one or more leaves reaches further in, and is greener.
-    float soft = exp(-0.35 * depth) * (1.0 - 0.7 * sun);
+    float soft = exp(-0.35 * (depth + far)) * (1.0 - 0.7 * sun);
     o.light = float4(sun, sky, soft, resolved);
 
     // Colour of the tree, the bough and the leaf. Hue moves between blue-green and
@@ -311,4 +336,21 @@ FsOut leaves_fs(VOut i, bool front : SV_IsFrontFace)
     o.shade = float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
     o.motion = i.motion;
     return o;
+}
+
+// Near trees, where every leaf is drawn: the blade's outline, cut out of the kite.
+[shader("fragment")]
+FsOut leaves_near_fs(VOut i, bool front : SV_IsFrontFace)
+{
+    // Half width of the kite at t, and of a blade with a rounded base, full shoulders and a
+    // short tip above its stalk.
+    float t = i.blade.y, x = abs(i.blade.x);
+    float kite = t < i.cut.y ? t / i.cut.y : (1.0 - t) / (1.0 - i.cut.y);
+    float b = saturate((t - 0.15) / 0.85);
+    float w = (i.cut.y - 0.15) / 0.85;
+    float blade = b < w ? sqrt(saturate(b * (2.0 * w - b))) / w : 1.0 - pow((b - w) / (1.0 - w), 1.6);
+    float outline = max(blade, t < 0.2 ? 0.035 : 0.0) / CUT_W;
+    if (i.cut.x > 0.0 && x > lerp(kite + 0.02, outline, i.cut.x))
+        discard;
+    return leaves_fs(i, front);
 }
