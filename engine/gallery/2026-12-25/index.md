@@ -80,7 +80,10 @@
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `sage-01-vv001.jpg`, `sage-02-vv009.jpg`, `sage-03-eye-height.jpg`, `sage-04-owner-lowsun.jpg`, `sage-05-owner-ground.jpg`, `sage-06-owner.jpg`, `sage-07-from-30m.jpg`: live engine, home valley steppe without (top) and with (bottom) the grown sagebrush, rabbitbrush and bitterbrush of ADR 0126, one binary, `STW_STEPPE_SHRUBS=0` and default. In 07 the change to the far steppe shows at 300 m.
+- `sage-08-fine-shadow-lowsun.jpg`, `sage-09-fine-shadow-ground.jpg`: live engine, the same steppe without clouds, plants also casting into the 2.7 cm sun map near the camera (ADR 0135). After only, no before.
 - `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
+- `plant-shadows-02-dapple.jpg`: before and after on the merged swarm (live engine, 100% crops, RTX PRO 4500): leaf shadows and sun flecks under a cottonwood, dapple inside scrub oak, and the valley trees as a check that nothing far changed (ADR 0135).
 - `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
 # 2026-12-25
 
