@@ -9,7 +9,7 @@ use stw_planet_shape::{cube::normal_to_key, ecef_to_geodetic, normal_from_geodet
 use stw_render_core::{FrameGraph, GpuContext};
 use stw_terrain::Terrain;
 use stw_trees_broadleaf::{TreesBroadleaf, pass::TreeFrameInput};
-use stw_trees_conifer_stand::{near::CONIFERS, shoots::Shoots};
+use stw_trees_conifer_stand::{near, shoots::Shoots};
 
 /// Trees are gathered again when the camera has moved this many finest units (36 m).
 const GATHER: u32 = 14;
@@ -44,7 +44,7 @@ impl DeadWood {
             self.generation += 1;
             let broad = &stw_trees_broadleaf::species::SPECIES;
             let near = trees.near_plants(frame.camera_ecef, REACH_M + 100.0).into_iter().filter_map(|(p, species, crown, stem)| {
-                let symbol = broad.get(species).map_or_else(|| CONIFERS.get(species - broad.len()).map_or("SNAG", |s| s.symbol), |s| s.symbol);
+                let symbol = broad.get(species).map_or_else(|| near::kind((species - broad.len()) as u8).symbol, |s| s.symbol);
                 let k = key(p);
                 let units = |m: f32| (m * 458.0).round() as u32;
                 Some(Stem { i: k.i, j: k.j, crown_r: units(crown), stem_r: units(stem), kind: Kind::of(symbol)? }).filter(|_| k.face == c.face)

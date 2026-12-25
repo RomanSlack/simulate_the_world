@@ -21,14 +21,21 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SUN_NEAR, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
-use crate::near::{CONIFERS, ConiferSpecies, SNAG, SNAG_TOP, VARIANTS, crown_dims, crown_radius};
+use crate::near::{ConiferSpecies, KINDS, LIMBER_PINE, ROCKY_JUNIPER, SNAG_KIND, SNAG_TOP, UTAH_JUNIPER, VARIANTS, crown_dims, crown_radius};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
 pub const PASS_NAME: &str = "trees_conifer.shoots";
 
 /// Reference heights (m) of a tree's archetypes: variants 0 to 2, then the bushy variant 3.
 /// Instances scale the nearest one, so twigs and needles keep their size within a third.
-const HEIGHTS: [&[f32]; 2] = [&[6.0, 10.0, 17.0], &[2.6, 5.0]];
+fn heights(species: u8) -> [&'static [f32]; 2] {
+    match species {
+        LIMBER_PINE => [&[5.0, 9.0, 14.0], &[1.5, 3.0]],
+        ROCKY_JUNIPER => [&[3.0, 6.0, 9.0], &[1.2, 2.0]],
+        UTAH_JUNIPER => [&[2.5, 4.0, 6.5], &[1.2, 2.0]],
+        _ => [&[6.0, 10.0, 17.0], &[2.6, 5.0]],
+    }
+}
 /// Archetypes per species.
 pub const PER_SPECIES: u32 = 11;
 /// Shoots per draw chunk.
@@ -39,7 +46,7 @@ const TUBE_RADIUS: [f32; LODS] = [0.007, 0.03, 0.12];
 /// Archetype index of a tree of the map.
 pub fn archetype_of(species: u32, variant: u32, h: f32) -> u32 {
     let bush = (variant % VARIANTS == 3) as usize;
-    let hs = HEIGHTS[bush];
+    let hs = heights(species as u8)[bush];
     let best = (0..hs.len()).min_by(|&a, &b| (h / hs[a]).ln().abs().total_cmp(&(h / hs[b]).ln().abs())).unwrap_or(0);
     species * PER_SPECIES + if bush == 1 { 9 + best as u32 } else { (variant % VARIANTS) * 3 + best as u32 }
 }
@@ -103,18 +110,49 @@ struct Habit {
     sag: f32,
     lift: f32,
     spacing: f32,
-    hang: f32,
+    /// At the crown's top and at its base.
+    hang: [f32; 2],
     live_m: f32,
+    /// Needles stay only on this much of every twig's end (m).
+    tuft: f32,
+    /// Single boughs between two whorls.
+    between: u32,
+    /// How the bough's angle goes from the base (0) to the top (1) of the crown: exponent.
+    rise: f32,
 }
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: 0.35, live_m: 2.0 },
-        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: 0.0, live_m: 1.9 },
-        2 => Habit { sag: 0.60, lift: 0.40, spacing: 0.043, hang: 0.05, live_m: 1.7 },
-        3 => Habit { sag: 0.55, lift: 0.95, spacing: 0.043, hang: 0.60, live_m: 1.8 },
-        _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: 0.2, live_m: 0.0 },
+        0 => Habit { sag: 0.45, lift: 0.55, spacing: 0.052, hang: [0.35, 0.35], live_m: 2.0, between: 3, rise: 0.8, tuft: 9.0 },
+        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: [0.0, 0.0], live_m: 1.9, between: 0, rise: 0.8, tuft: 9.0 },
+        2 => Habit { sag: 0.25, lift: 0.40, spacing: 0.043, hang: [0.05, 0.05], live_m: 1.7, between: 3, rise: 0.8, tuft: 9.0 },
+        3 => Habit { sag: 0.55, lift: 1.25, spacing: 0.043, hang: [0.30, 0.90], live_m: 1.8, between: 3, rise: 1.6, tuft: 9.0 },
+        5 => Habit { sag: 0.30, lift: 1.00, spacing: 0.10, hang: [0.0, 0.0], live_m: 9.0, between: 0, rise: 0.8, tuft: 0.144 },
+        6 => Habit { sag: 0.35, lift: 0.10, spacing: 0.035, hang: [0.45, 0.45], live_m: 0.9, between: 0, rise: 0.8, tuft: 9.0 },
+        7 => Habit { sag: 0.10, lift: 0.35, spacing: 0.030, hang: [0.0, 0.0], live_m: 0.45, between: 0, rise: 0.8, tuft: 9.0 },
+        _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: [0.2, 0.2], live_m: 0.0, between: 3, rise: 0.8, tuft: 9.0 },
     }
+}
+
+/// Cones: least and greatest length and radius (m), lowest height over the tree's, and whether
+/// they stand on the bough (firs) or hang. Sources: docs/research/species/.
+struct Cones {
+    len: [f32; 2],
+    r: f32,
+    above: f32,
+    up: bool,
+}
+
+/// None for the snag and the junipers (their berries are under a pixel from 5 m).
+fn cones(species: u8) -> Option<Cones> {
+    Some(match species {
+        1 => Cones { len: [0.08, 0.12], r: 0.019, above: 0.72, up: true },
+        2 => Cones { len: [0.0625, 0.094], r: 0.0163, above: 0.80, up: true },
+        3 => Cones { len: [0.030, 0.064], r: 0.012, above: 0.82, up: false },
+        LIMBER_PINE => Cones { len: [0.09, 0.13], r: 0.022, above: 0.72, up: false },
+        s if s >= SNAG_KIND => return None,
+        _ => Cones { len: [0.04, 0.07], r: 0.012, above: 0.72, up: false },
+    })
 }
 
 struct Axis {
@@ -273,14 +311,14 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         }
         let l = (0.62 * (len - x)).min(reach) * rng.range(0.6, 1.12) * if inner || dead { 0.7 } else { 1.0 };
         let l = l.max(0.045);
-        let hang = if rng.f() < hb.hang { rng.range(0.5, 1.4) } else { rng.range(-0.15, 0.2) };
+        let hang = if rng.f() < hb.hang[0] + (hb.hang[1] - hb.hang[0]) * low { rng.range(0.5, 1.4) } else { rng.range(-0.15, 0.2) };
         let ang = rng.range(0.80, 1.08);
         let across = horizontal(d) * side;
         let dir = (d * ang.cos() + across * ang.sin() - Vec3::Z * hang * 0.6).normalize();
         let bend = d * 1.1 - Vec3::Z * (hang.max(0.0) * 2.2) + Vec3::Z * 0.25;
         let tw = twig(q, dir, l, bend, rng);
         let bare = dead || (inner && rng.f() < 0.35);
-        let kind = |_: f32| if bare { Kind::Dead } else { Kind::Live };
+        let kind = |x: f32| if bare { Kind::Dead } else if l - x < hb.tuft { Kind::Live } else { Kind::Bare };
         let r2 = 0.0011 + 0.0045 * l;
         cut(segs, &tw, 0.0, [r2, 0.0009], Vec3::Z, kind, 0.058);
         // Second order.
@@ -298,15 +336,82 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
             let ax = d2.cross(up).normalize_or_zero() * s2;
             let a2 = rng.range(0.75, 1.0);
             let t2 = twig(q2, (d2 * a2.cos() + ax * a2.sin()).normalize(), l2, d2 * 1.5, rng);
-            cut(segs, &t2, 0.0, [0.0011, 0.0008], up, kind, 0.058);
+            cut(segs, &t2, 0.0, [0.0011, 0.0008], up, |x| kind(x + l - l2), 0.058);
         }
     }
 }
 
-/// Grows conifer `species` (index into [`CONIFERS`], the last is the snag), `variant`, `h` m tall.
+
+/// Grows a many-stemmed conifer (the junipers): stems that lean out from one foot and share one
+/// round crown, boughs from near the ground that end on the crown's outline.
+fn grow_clump(species: u8, sp: &ConiferSpecies, variant: u32, h: f32) -> Tree {
+    let hb = habit(species as usize);
+    let mut rng = Rng::new([crate::LAYER_ID as u32, 0x434c_554d ^ species as u32, variant ^ (h * 16.0) as u32, 1]);
+    let (r_max, base) = crown_dims(sp, variant, h);
+    let n_stems = sp.stems.0 + rng.u32() % (sp.stems.1 - sp.stems.0 + 1);
+    let r_dbh = 0.5 * sp.dbh_over_h * h / (n_stems as f32).sqrt();
+    let az_stem = rng.range(0.0, TAU);
+    let (mut segs, mut stems, mut limbs) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..n_stems {
+        let az = az_stem + (i as f32 + rng.range(-0.25, 0.25)) * TAU / n_stems as f32;
+        let out = Vec3::new(az.cos(), az.sin(), 0.0);
+        let hi = h * if i == 0 { 1.0 } else { rng.range(0.72, 0.95) };
+        let reach = r_max * if n_stems == 1 { rng.range(0.0, 0.12) } else { rng.range(0.25, 0.48) };
+        let (bend, turn) = (rng.range(0.02, 0.05) * h, rng.range(0.0, TAU));
+        let foot = out * if n_stems == 1 { 0.0 } else { 0.9 * r_dbh };
+        let stem_at = |z: f32| {
+            let t = (z / hi).max(0.0);
+            foot + out * reach * t.powf(0.7) + Vec3::new((5.0 * t + turn).cos() - turn.cos(), (4.0 * t + turn).sin() - turn.sin(), 0.0) * bend * t + Vec3::Z * z
+        };
+        let stem_r = |z: f32| r_dbh * (1.15 * (1.0 - z / hi)).max(0.015).powf(0.9) + r_dbh * 0.38 * (-z.max(-0.5 * r_dbh) / (1.8 * r_dbh)).exp();
+        let mut zs = vec![-0.9, -0.55, -0.3, -0.14];
+        zs.extend((0..=16).map(|k| hi * (k as f32 / 16.0).powf(1.3)));
+        stems.push(Bark { pts: zs.iter().map(|&z| stem_at(z)).collect(), radii: zs.iter().map(|&z| stem_r(z)).collect() });
+        let mut z = (0.6 * base).max(0.12);
+        while z < hi - 0.12 {
+            let t = ((z - base) / (h - base)).clamp(0.0, 1.0);
+            let n = sp.per_whorl.0 + rng.u32() % (sp.per_whorl.1 - sp.per_whorl.0 + 1);
+            let gap = sp.whorl_m * (h / 5.0).clamp(0.5, 1.0) * rng.range(0.7, 1.3);
+            for _ in 0..n {
+                if rng.f() < sp.missing.0 + (sp.missing.1 - sp.missing.0) * t {
+                    continue;
+                }
+                let az = rng.range(0.0, TAU);
+                let d = Vec3::new(az.cos(), az.sin(), 0.0);
+                let zb = (z + gap * rng.range(0.0, 1.0)).min(hi - 0.1);
+                let a = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(0.8)).to_radians() + rng.range(-0.25, 0.25);
+                let p = stem_at(zb);
+                // From the stem out to the crown's outline at the height where the bough ends.
+                let along = |z: f32| {
+                    let r = crown_radius(sp, r_max, h - base, ((z - base) / (h - base)).clamp(0.0, 1.0));
+                    let b = p.dot(d);
+                    let q = b * b - p.truncate().length_squared() + r * r;
+                    if q > 0.0 { (q.sqrt() - b).max(0.0) } else { 0.0 }
+                };
+                let flat = along(zb + along(zb) * a.tan().clamp(-0.5, 1.2) * 0.7);
+                let len = (flat * rng.range(0.72, 1.06) / a.cos().max(0.45)).max(0.12);
+                let r0 = (0.004 + 0.010 * len).min(0.6 * stem_r(zb));
+                let old = t < 0.4 && rng.f() < 0.12;
+                bough(&mut segs, &mut limbs, &hb, p + d * stem_r(zb) * 0.9, az, a, len, 1.0 - t, r0, old, &mut rng);
+            }
+            z += gap;
+        }
+        let top = Axis { pts: vec![stem_at(hi - 0.3), stem_at(hi - 0.12), stem_at(hi)], len: 0.3 };
+        cut(&mut segs, &top, 0.0, [0.005, 0.002], Vec3::X, |_| Kind::Live, 0.06);
+    }
+    shade_core(&mut segs, &mut rng, sp);
+    let n = stems.len();
+    stems.extend(limbs);
+    pack(sp, species, variant, h, (r_max, base), Vec3::Z * 0.5 * (base + h), segs, stems, n, &mut rng)
+}
+
+/// Grows conifer `species` ([`crate::near::kind`]), `variant`, `h` m tall.
 pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
-    let sp: &ConiferSpecies = CONIFERS.get(species as usize).unwrap_or(&SNAG);
-    let snag = species as usize >= CONIFERS.len();
+    let sp: &ConiferSpecies = crate::near::kind(species);
+    if sp.stems.1 > 1 {
+        return grow_clump(species, sp, variant, h);
+    }
+    let snag = species == SNAG_KIND;
     let hb = habit(species as usize);
     let mut rng = Rng::new([crate::LAYER_ID as u32, 0x5348_4f54 ^ species as u32, variant ^ (h * 16.0) as u32, 2]);
     let (r_max, base) = crown_dims(sp, variant, h);
@@ -353,13 +458,14 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         let t = ((z - base) / (h - base)).max(0.0);
         let n = sp.per_whorl.0 + rng.u32() % (sp.per_whorl.1 - sp.per_whorl.0 + 1);
         az0 += 137.5f32.to_radians();
-        let ang = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(0.8)).to_radians();
+        let ang = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(hb.rise)).to_radians();
         let miss = sp.missing.0 + (sp.missing.1 - sp.missing.0) * t;
         let gap = 0.82 * sp.whorl_m * small * rng.range(0.8, 1.2) * (1.0 - 0.35 * t);
         // Vigour of the year: some whorls reach out, others stay short.
         let year = rng.range(0.84, 1.08);
-        for k in 0..n + 3 {
-            if rng.f() < miss.max(1.0 - (z / base).powi(2)) {
+        for k in 0..n + hb.between {
+            let below = 1.0 - (z / base).powi(2);
+            if rng.f() < if species == 0 { below } else { miss.max(below) } {
                 continue;
             }
             let between = k >= n;
@@ -368,7 +474,13 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             if zb > top_z - 0.12 {
                 continue;
             }
-            let a = ang + rng.range(-0.24, 0.22);
+            // Douglas fir loses its boughs in patches, about 0.9 m high and a fifth of the way round
+            // (docs/research/species/douglas-fir.md).
+            let patch = [variant ^ (h * 16.0) as u32, (zb.max(0.0) / 0.9) as u32, (az.rem_euclid(TAU) * 5.0 / TAU) as u32, 0x484f_4c45];
+            if species == 0 && Rng::new(patch).f() < miss {
+                continue;
+            }
+            let a = ang + if species == 0 { rng.range(-0.39, 0.39) } else { rng.range(-0.24, 0.22) };
             let r_stem = stem_r(zb);
             let len = (radius_at(((zb - base) / (h - base)).max(0.0)) * year * rng.range(0.78, 1.08) * if between { 0.72 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
@@ -384,19 +496,18 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     }
 
     // Cones in the upper crown: fir cones stand on the boughs, the others hang.
-    if !snag && h > 9.0 {
-        let live: Vec<usize> = (0..segs.len()).filter(|&k| segs[k].kind == Kind::Live && segs[k].p.z > h * 0.72 && segs[k].r > 0.0016).collect();
+    if let Some(cones) = cones(species).filter(|_| h > 9.0 || species == LIMBER_PINE && h > 4.0) {
+        let live: Vec<usize> = (0..segs.len()).filter(|&k| segs[k].kind == Kind::Live && segs[k].p.z > h * cones.above && segs[k].r > 0.0016).collect();
         let n = (live.len() / 60).min(70);
         for _ in 0..n {
             let s = segs[live[rng.u32() as usize % live.len()]];
-            let fir = species == 1 || species == 2;
-            let dir = if fir { Vec3::Z } else { (Vec3::NEG_Z + rng.unit() * 0.3).normalize() };
-            segs.push(Seg { p: s.p + s.dir * s.len * 0.5, dir, up: s.dir, len: rng.range(0.05, 0.075) * if fir { 1.25 } else { 1.0 }, r: 0.012, kind: Kind::Cone });
+            let dir = if cones.up { Vec3::Z } else { (Vec3::NEG_Z + rng.unit() * 0.3).normalize() };
+            segs.push(Seg { p: s.p + s.dir * s.len * 0.5, dir, up: s.dir, len: rng.range(cones.len[0], cones.len[1]), r: cones.r, kind: Kind::Cone });
         }
     }
 
     shade_core(&mut segs, &mut rng, sp);
-    pack(sp, species, variant, h, (r_max, base), stem_at(0.5 * (base + h)), segs, bark, &mut rng)
+    pack(sp, species, variant, h, (r_max, base), stem_at(0.5 * (base + h)), segs, bark, 1, &mut rng)
 }
 
 /// Silhouette area of a live shoot (m^2).
@@ -489,7 +600,7 @@ fn unoct(o: [u32; 2]) -> Vec3 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (f32, f32), crown_c: Vec3, segs: Vec<Seg>, wood: Vec<Bark>, rng: &mut Rng) -> Tree {
+fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (f32, f32), crown_c: Vec3, segs: Vec<Seg>, wood: Vec<Bark>, stems: usize, rng: &mut Rng) -> Tree {
     let depth = Depths::new(&segs, sp.needle_m);
     let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
     for s in &segs {
@@ -530,13 +641,13 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
     let mut bark: [Mesh; LODS] = Default::default();
     for (l, m) in bark.iter_mut().enumerate() {
         for (k, b) in wood.iter().enumerate() {
-            if k > 0 && b.radii[0] < TUBE_RADIUS[l] {
+            if k >= stems && b.radii[0] < TUBE_RADIUS[l] {
                 continue;
             }
-            let sides = if k == 0 { [28, 12, 5][l] } else { [6, 4, 3][l] };
+            let sides = if k < stems { [28, 12, 5][l] } else { [6, 4, 3][l] };
             let from = m.vertices.len();
             tube(m, b, sides);
-            if k == 0 {
+            if k < stems {
                 roots(&mut m.vertices[from..], rng_phase);
             }
         }
@@ -573,9 +684,9 @@ pub fn library() -> &'static [Tree] {
     LIB.get_or_init(|| {
         let t0 = std::time::Instant::now();
         let mut jobs = Vec::new();
-        for s in 0..=CONIFERS.len() as u8 {
+        for s in 0..KINDS {
             for v in 0..VARIANTS {
-                jobs.extend(HEIGHTS[(v == 3) as usize].iter().map(|&h| (s, v, h)));
+                jobs.extend(heights(s)[(v == 3) as usize].iter().map(|&h| (s, v, h)));
             }
         }
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -674,11 +785,15 @@ fn specs() -> Vec<SpecU> {
         cone: v(cone, round),
     };
     vec![
-        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
-        s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
-        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
-        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
+        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.022, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
+        s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.052, 0.0025, 850.0, 1.10, 0.80, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
+        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.017, 0.025, 0.000], 0.018, 0.0014, 2020.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
+        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.022, 0.031, 0.001], 0.024, 0.0013, 2160.0, 0.80, 0.40, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
         s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.170, 0.150, 0.130], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
+        // Limber pine and the junipers (scale leaves as short round sprays): docs/research/species/.
+        s([0.082, 0.107, 0.042], [0.095, 0.120, 0.065], [0.032, 0.042, 0.010], 0.040, 0.00125, 6250.0, 0.70, 0.10, [0.120, 0.110, 0.090], [0.240, 0.220, 0.190], [0.250, 0.160, 0.080], 1.0),
+        s([0.087, 0.099, 0.060], [0.087, 0.099, 0.060], [0.010, 0.015, 0.000], 0.018, 0.0011, 300.0, 0.70, 0.30, [0.150, 0.110, 0.085], [0.130, 0.080, 0.055], [0.140, 0.170, 0.250], 1.0),
+        s([0.116, 0.114, 0.049], [0.116, 0.114, 0.049], [0.010, 0.015, 0.000], 0.020, 0.0018, 250.0, 0.70, 0.00, [0.200, 0.170, 0.140], [0.130, 0.090, 0.060], [0.200, 0.210, 0.240], 1.0),
     ]
 }
 
@@ -833,7 +948,7 @@ impl Shoots {
     /// Variant and full height (m) of a dead tree, `None` for a living one.
     pub fn snag(t: &ExtInst) -> Option<(u32, f32)> {
         let a = &library()[t.arch as usize].arch;
-        (a.species as usize >= CONIFERS.len()).then_some((a.variant, a.height_m * t.scale))
+        (a.species == SNAG_KIND).then_some((a.variant, a.height_m * t.scale))
     }
 
     /// Picks chunks and needle counts for the conifers trees-broadleaf lists for this frame
@@ -1042,13 +1157,14 @@ impl Pass for ShootPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::near::kind;
 
     /// The buried foot of a sapling must not spread into a plate that a steep slope lays bare.
     #[test]
     fn stems_stay_stem_wide_below_ground() {
         for t in library() {
             let a = &t.arch;
-            let r_dbh = 0.5 * CONIFERS.get(a.species as usize).unwrap_or(&SNAG).dbh_over_h * a.height_m;
+            let r_dbh = 0.5 * kind(a.species).dbh_over_h * a.height_m;
             // meta: radius of the wood in mm
             let foot = a.bark[0].vertices.iter().filter(|v| v.pos[2] < 0.0).map(|v| v.meta as f32 * 0.001).fold(0.0, f32::max);
             assert!(foot > r_dbh && foot < 2.5 * r_dbh, "species {} {} m: foot {foot} m, stem {r_dbh} m", a.species, a.height_m);
@@ -1057,10 +1173,10 @@ mod tests {
 
     #[test]
     fn trees_are_deterministic_and_fill_the_outline() {
-        for s in 0..CONIFERS.len() as u8 {
+        for s in (0..KINDS).filter(|&s| s != SNAG_KIND) {
             let (a, b) = (grow(s, 1, 10.0), grow(s, 1, 10.0));
             assert_eq!(a.shoots, b.shoots);
-            let (r, _) = crown_dims(&CONIFERS[s as usize], 1, 10.0);
+            let (r, _) = crown_dims(kind(s), 1, 10.0);
             let mut reach: Vec<f32> = a.shoots.iter().map(|s| (Vec3::new((s.a & 65_535) as f32, (s.a >> 16) as f32, 0.0) / 65_535.0 * a.edge + a.corner).truncate().length()).collect();
             reach.sort_by(f32::total_cmp);
             let outer = reach[reach.len() * 995 / 1000];
@@ -1073,7 +1189,7 @@ mod tests {
     #[test]
     fn archetypes_match_the_heights() {
         let lib = library();
-        for s in 0..=CONIFERS.len() as u32 {
+        for s in 0..KINDS as u32 {
             for v in 0..VARIANTS {
                 for h in [2.0f32, 4.9, 6.1, 9.0, 16.0, 27.0] {
                     let a = &lib[archetype_of(s, v, h) as usize].arch;
@@ -1090,7 +1206,7 @@ mod tests {
             let foot = v[..end].iter().filter(|v| v.pos[2] < 0.0).map(|v| v.pos[0].hypot(v.pos[1])).fold(0.0, f32::max);
             assert!(foot < 0.06 * t.arch.height_m, "{} m tree: foot {foot} m", t.arch.height_m);
         }
-        assert_eq!(lib.len(), (CONIFERS.len() + 1) * PER_SPECIES as usize);
+        assert_eq!(lib.len(), KINDS as usize * PER_SPECIES as usize);
     }
 
     #[test]
