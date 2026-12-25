@@ -362,3 +362,5 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+- 2026-12-25 near against far forms (agree-broadleaf). `tests/agree.rs` runs the leaf and bark shaders as C++ and measures a grove's mean colour. Past the tree sun map (256 m beside the sun ray, 512 m along it) neighbours stop shading each other: +17 to +22% at sun 45, +36 to +56% at sun 20, open. Under a cloud near crowns go 18 to 37% darker than the far form. Table, limits and repairs not yet tried: [agree-broadleaf-2026-12-25](../../docs/research/agree-broadleaf-2026-12-25.md).
