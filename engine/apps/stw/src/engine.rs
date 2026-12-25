@@ -765,7 +765,7 @@ pub struct Engine {
     /// `app.taa` parameters (None: no TAA), last frame's unjittered view-projection and
     /// camera position, and a pending history reset.
     taa: Option<wgpu::Buffer>,
-    taa_prev: Option<(glam::DMat4, DVec3)>,
+    pub taa_prev: Option<(glam::DMat4, DVec3)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
