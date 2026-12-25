@@ -12,6 +12,7 @@
 //!   planet-fixed edge noise; then box means of the margin signs; the cell fraction past one
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
+pub mod joint_net;
 pub mod niche;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 
