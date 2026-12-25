@@ -189,15 +189,15 @@ fn crown_m(h: f32) -> f32 {
     pattern::crown_radius(h)
 }
 
-/// The stems of the cells `[i0, i0 + n) x [j0, j0 + n)` of a face, row by row. Any two windows
+/// The stems of the cells `[i0, i0 + w) x [j0, j0 + h)` of a face, row by row. Any two windows
 /// agree exactly where they overlap, and `Root::counts` of the roots inside agree with them.
 /// `cell_m` is the edge of a stem cell (m), `site` the data at a site cell (level 21).
-pub fn stems(habit: &Habit, seed: u32, face: u32, [i0, j0]: [u32; 2], n: usize, cell_m: f32, site: &impl Fn(u32, u32) -> Site) -> Vec<Stem> {
+pub fn stems(habit: &Habit, seed: u32, face: u32, [i0, j0]: [u32; 2], [cols, rows]: [usize; 2], cell_m: f32, site: &impl Fn(u32, u32) -> Site) -> Vec<Stem> {
     let edge = 1i64 << STEM_LEVEL;
     let lo = |c: u32| (c as i64 - REACH).max(0) as u32 >> DEPTH;
-    let hi = |c: u32| (c as i64 + n as i64 - 1 + REACH).min(edge - 1) as u32 >> DEPTH;
+    let hi = |c: u32, n: usize| (c as i64 + n as i64 - 1 + REACH).min(edge - 1) as u32 >> DEPTH;
     let (ri, rj) = (lo(i0), lo(j0));
-    let (nx, ny) = ((hi(i0) - ri + 1) as usize, (hi(j0) - rj + 1) as usize);
+    let (nx, ny) = ((hi(i0, cols) - ri + 1) as usize, (hi(j0, rows) - rj + 1) as usize);
     // First draft of every stem: a point in its cell and the height its cohort gives it.
     #[derive(Clone, Copy)]
     struct Draft {
@@ -232,8 +232,8 @@ pub fn stems(habit: &Habit, seed: u32, face: u32, [i0, j0]: [u32; 2], n: usize, 
     }
     let at = |x: i64, y: i64| if x < 0 || y < 0 || x >= w as i64 || y >= (ny * SIDE) as i64 { None } else { draft[y as usize * w + x as usize] };
     let mut out = Vec::new();
-    for y in 0..n {
-        for x in 0..n {
+    for y in 0..rows {
+        for x in 0..cols {
             let (gx, gy) = ((i0 - (ri << DEPTH)) as i64 + x as i64, (j0 - (rj << DEPTH)) as i64 + y as i64);
             let Some(d) = at(gx, gy) else { continue };
             let (mut px, mut py, mut cover) = (0.0f32, 0.0f32, 0.0f32);
@@ -274,10 +274,10 @@ pub fn stems(habit: &Habit, seed: u32, face: u32, [i0, j0]: [u32; 2], n: usize, 
 
 /// The tallest stem of each site cell (level 21, 2 x 2 stem cells), for a map with room for one
 /// tree per cell. The stems left out are shorter and stand within 6 m of the one kept.
-/// `stems` as [`stems`] returns them for an even `i0`, `j0` and `n`.
-pub fn tallest(stems: &[Stem], [i0, j0]: [u32; 2], n: usize) -> Vec<Stem> {
-    let m = n / 2;
-    let mut best: Vec<Option<Stem>> = vec![None; m * m];
+/// `stems` as [`stems`] returns them for an even corner and size.
+pub fn tallest(stems: &[Stem], [i0, j0]: [u32; 2], [cols, rows]: [usize; 2]) -> Vec<Stem> {
+    let m = cols / 2;
+    let mut best: Vec<Option<Stem>> = vec![None; m * (rows / 2)];
     for s in stems {
         let b = &mut best[((s.cj - j0) / 2) as usize * m + ((s.ci - i0) / 2) as usize];
         if b.is_none_or(|o| s.height_m > o.height_m) {
