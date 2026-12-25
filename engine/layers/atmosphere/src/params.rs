@@ -201,11 +201,14 @@ impl AtmosphereParams {
     /// Angstrom 440-870 median 1.22, inside OPAC continental clean's 1.1 to 1.4). The
     /// lower quartile excludes the smoke and dust episodes of today's summers; it is a
     /// measured clean-continental state, not a pre-industrial model value. Version 5
-    /// (atmosphere-0014): band-averaged scattering, [`SCATTERING_BAND_KURUCZ_REC709`].
+    /// (atmosphere-0014): band-averaged scattering, [`SCATTERING_BAND_KURUCZ_REC709`]. Version 6
+    /// (hour-1000): the phase function measured at the same station on such days, in place of
+    /// OPAC's (tests/measured_ring.rs, docs/research/light/hour-1000.md).
     pub fn natural_present_slc_clean_summer() -> Self {
         Self {
-            version: 5,
+            version: 6,
             scattering_band: SCATTERING_BAND_KURUCZ_REC709,
+            mie_phase_table: Some(&crate::phase_onaq::ONAQ_CLEAN_SUMMER),
             ..Self::natural_present_slc().with_aod550(CLEAN_SUMMER_AOD550)
         }
     }
