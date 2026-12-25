@@ -315,7 +315,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let (lean, lean_az, sweep) = (rng.range(0.0, 0.04), rng.range(0.0, TAU), rng.range(-0.02, 0.02));
     let r_dbh = 0.5 * sp.dbh_over_h * h;
     let stem_at = |z: f32| Vec3::new(lean_az.cos(), lean_az.sin(), 0.0) * (lean * z + sweep * z * z / h) + Vec3::Z * z;
-    let stem_r = |z: f32| r_dbh * (1.12 * (1.0 - z / h)).max(0.012).powf(0.9) + r_dbh * 0.38 * (-z.max(-0.3) / (1.8 * r_dbh)).exp();
+    let stem_r = |z: f32| r_dbh * (1.12 * (1.0 - z / h)).max(0.012).powf(0.9) + r_dbh * 0.38 * (-z.max(-0.5 * r_dbh) / (1.8 * r_dbh)).exp();
     // A snag's top has snapped off, at the same share of its height as in the far spires.
     let top_z = if snag { SNAG_TOP[(variant % VARIANTS) as usize] * h } else { h };
     let zs: Vec<f32> = {
@@ -677,7 +677,7 @@ fn specs() -> Vec<SpecU> {
         s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
         s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
         s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
-        s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.235, 0.22, 0.20], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
+        s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.170, 0.150, 0.130], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
     ]
 }
 
@@ -1042,6 +1042,15 @@ mod tests {
                     assert_eq!((a.species as u32, a.variant), (s, v));
                 }
             }
+        }
+        for t in lib {
+            // The flare once grew without bound below ground on thin stems.
+            // The stem is the first tube; the next one starts at uv.y = 0 again.
+            let v = &t.arch.bark[0].vertices;
+            let ring = v.iter().take_while(|v| v.uv[1] == 0.0).count();
+            let end = v[ring..].iter().position(|v| v.uv[1] == 0.0).map_or(v.len(), |k| ring + k);
+            let foot = v[..end].iter().filter(|v| v.pos[2] < 0.0).map(|v| v.pos[0].hypot(v.pos[1])).fold(0.0, f32::max);
+            assert!(foot < 0.06 * t.arch.height_m, "{} m tree: foot {foot} m", t.arch.height_m);
         }
         assert_eq!(lib.len(), (CONIFERS.len() + 1) * PER_SPECIES as usize);
     }
