@@ -479,6 +479,29 @@ mod tests {
         assert!(gap_sunlit(0.92, 0.5) < 0.1);
     }
 
+    /// shrubs.slang skips pixels whose sagebrush gets no weight in the end. Its limits must lie inside
+    /// the fades that take that weight to 0: its own at the steppe's border and the resolve's under grass.
+    #[test]
+    fn skipped_pixels_have_no_weight() {
+        let src = include_str!("../shaders/shrubs.slang");
+        let app = include_str!("../../../apps/stw/shaders/app.slang");
+        let line = |s: &'static str, key: &str| s.lines().find(|l| l.contains(key)).unwrap_or_else(|| panic!("{key} is gone")).to_string();
+        // The numbers after `key` up to the closing bracket.
+        let nums = |l: &str, key: &str| -> Vec<f32> {
+            let rest = l.split_once(key).unwrap_or_else(|| panic!("{key} not in {l}")).1;
+            let end = rest.find(|c: char| !c.is_ascii_digit() && !" .,".contains(c)).unwrap_or(rest.len());
+            rest[..end].split(',').filter_map(|x| x.trim().parse().ok()).collect()
+        };
+        let skip = line(src, "bool skip = sagey");
+        let fade = line(src, "cover_a *= 1.0 - smoothstep(SAGE_END_M.x, SAGE_END_M.y, dist)");
+        assert!(skip.contains("dist >= SAGE_END_M.y"));
+        assert!(nums(&skip, "dot(n, up) >= ")[0] >= nums(&fade, "* smoothstep(")[1]);
+        let local = line(app, "float local = smoothstep(");
+        assert!(app.contains("shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);"));
+        assert!(nums(&skip, "gb.a >= ")[0] >= nums(&local, "local = smoothstep(")[1]);
+        assert!(nums(&skip, "dist <= ")[0] <= nums(&local, "(1. - smoothstep(")[0]);
+    }
+
     /// The shader repeats these constants: near and far crowns must agree on them.
     #[test]
     fn shader_constants_match() {
