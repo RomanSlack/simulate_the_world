@@ -39,6 +39,18 @@ impl PageSet {
         self.keys.binary_search(&(face, pi, pj)).ok()
     }
 
+    /// Adds the pages of `other` (same level and layout) that this set lacks.
+    pub fn merge(&mut self, other: &PageSet) {
+        assert_eq!((self.level, self.words), (other.level, other.words));
+        let n = self.page_words();
+        let mut all: Vec<_> = self.keys.iter().enumerate().map(|(k, &key)| (key, &self.data[k * n..(k + 1) * n])).collect();
+        all.extend(other.keys.iter().enumerate().filter(|(_, key)| self.keys.binary_search(key).is_err()).map(|(k, &key)| (key, &other.data[k * n..(k + 1) * n])));
+        all.sort_unstable_by_key(|p| p.0);
+        let keys = all.iter().map(|p| p.0).collect();
+        let data = all.iter().flat_map(|p| p.1.iter().copied()).collect();
+        (self.keys, self.data) = (keys, data);
+    }
+
     pub fn read(path: &Path) -> io::Result<PageSet> {
         let mut f = io::BufReader::new(std::fs::File::open(path)?);
         let mut magic = [0u8; 8];
