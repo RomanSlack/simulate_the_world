@@ -139,7 +139,7 @@ float pan_share(float4 lc, float stand)
 
 float shrub_share(float4 lc, float stand)
 {
-    return saturate((0.62 * lc.x + 0.03) * (1.0 + 0.95 * stand)) * (1.0 - pan_share(lc, stand));
+    return saturate((0.85 * lc.x + 0.03) * (1.0 + 0.95 * stand)) * (1.0 - pan_share(lc, stand));
 }
 
 float tuft_share(float4 lc, float stand, float fine)

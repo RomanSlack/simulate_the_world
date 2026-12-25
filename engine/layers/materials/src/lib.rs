@@ -41,7 +41,7 @@ pub const BAKE_PASS: &str = "materials.bake";
 pub const FEEDBACK_PASS: &str = "materials.feedback";
 /// Rgba16Float: rgb albedo ratio (mean 1), a roughness.
 pub const ALBEDO: ResourceId = ResourceId::Shared("materials.albedo");
-/// Rgba16Float: xyz shading normal (ECEF, unit), w 1 where detail was evaluated.
+/// Rgba16Float: xyz shading normal (ECEF, unit), w 1 where detail was evaluated, plus the share of the pixel that is steppe (ADR 0103).
 pub const NORMAL: ResourceId = ResourceId::Shared("materials.normal");
 /// The page cache (PVT mode only).
 pub const ATLAS: ResourceId = ResourceId::Shared("materials.atlas");
@@ -1086,10 +1086,13 @@ fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
 
 /// terrain.normal (terrain-0025): the normal terrain shaded with, the base under the detail.
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
-const READS_PLAIN: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL];
-const READS_MICRO: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")];
-const READS_PLAIN_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, ATLAS];
-const READS_MICRO_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material"), ATLAS];
+/// Terrain's own shade, and the same with the grass canopy blended over it.
+const TERRAIN_COLOR: ResourceId = ResourceId::Shared("terrain.color");
+const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
+const READS_PLAIN: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR];
+const READS_MICRO: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")];
+const READS_PLAIN_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ATLAS];
+const READS_MICRO_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material"), ATLAS];
 
 struct DetailPass {
     shared: Rc<Shared>,
@@ -1134,6 +1137,8 @@ impl Pass for DetailPass {
                 wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&sh.linear) },
                 tv(17, &sh.ground_view),
                 tv(18, &sh.density_view),
+                tv(19, r.view(TERRAIN_COLOR)),
+                tv(20, r.view(SURFACE_LDR)),
             ];
             // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);

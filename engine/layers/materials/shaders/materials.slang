@@ -74,6 +74,8 @@ struct Oct
 [[vk::binding(16, 0)]] SamplerState land_sampler;
 [[vk::binding(17, 0)]] Texture2DArray<float> ground;          // heights around the camera (m), wrapped 512 x 512
 [[vk::binding(18, 0)]] Texture2D<uint2> density;             // plants per cell / 256 on the 8.8 m nodes: shrubs, tussocks
+[[vk::binding(19, 0)]] Texture2D<float4> ground_color;       // terrain's own shade
+[[vk::binding(20, 0)]] Texture2D<float4> surface_color;      // the same under the grass canopy
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
 
@@ -375,7 +377,10 @@ void detail_main(uint3 id : SV_DispatchThreadID)
             stand = max(stand, start * st.solid); // a plant in front of other ground is whole
             // the painted detail stays on the open soil only
             float3 bare = lerp(float3(1.0, 1.0, 1.0), ratio, 0.6 * (1.0 - st.plant));
-            ratio = lerp(ratio, clamp(st.ratio * bare, 0.12, 2.0), stand);
+            // The resolve multiplies the surface's colour, where the grass canopy covers the ground:
+            // divide the canopy out, so its smeared shade does not show through the plants.
+            float3 under = (ground_color.Load(int3(px, 0)).rgb + 0.002) / (surface_color.Load(int3(px, 0)).rgb + 0.002);
+            ratio = lerp(ratio, clamp(st.ratio * bare, 0.12, 2.0) * clamp(under, 0.25, 4.0), stand);
             nn = normalize(lerp(nn, st.n, stand));
             m.rough = lerp(m.rough, 1.0, stand);
         }
