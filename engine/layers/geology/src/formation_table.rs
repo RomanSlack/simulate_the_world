@@ -2,7 +2,8 @@
 //! Slang copy `shaders/formation.slang`. After a change of a row:
 //! `STW_WRITE_FORMATION=1 cargo test -p stw-geology formation_table`.
 
-use crate::formation::Formation;
+use crate::formation::{Formation, Shares};
+use crate::forms::{big_cottonwood, limestones, tintic};
 
 pub const CLASSES: usize = 9;
 pub const FORMS: usize = 8;
@@ -17,7 +18,29 @@ pub fn row(class: usize, form: usize) -> Option<&'static Row> {
 }
 
 /// (class, formation, row). The codes are those of `tools/build_formation.py`.
-pub static ROWS: &[(usize, usize, Row)] = &[];
+pub static ROWS: &[(usize, usize, Row)] = &[
+    (2, 1, (tintic::FORMATION, 1465.1)),
+    (2, 2, (MUTUAL_INTERIM, 1112.8)),
+    (2, 3, (big_cottonwood::FORMATION, 6925.7)),
+    // class 4 has no rock colour in the field, so the argillite of a quartzite formation stays in class 2
+    (2, 4, (big_cottonwood::FORMATION_ARGILLITE, 3085.3)),
+    (3, 1, (limestones::FORMATIONS[2], 291.5)), // Maxfield
+    (3, 2, (limestones::FORMATIONS[0], 2414.5)), // Deseret for all Mississippian limestones
+];
+
+/// ESTIMATE until rock-mutual delivers: the map's words ("grayish-red to red-purple quartzite and
+/// argillite; the quartzite forms cliffs", UGS M-285DM) with library colours: weathered is pink to
+/// purple quartzite at its 10th percentile mixed 2 to 1 with its median, stained iron-red
+/// quartzite (`docs/research/measured-optics.md`). Everything but colour is copied from the Tintic.
+const MUTUAL_INTERIM: Formation = Formation {
+    name: "Mutual Formation (interim)",
+    bed_dip: Some((49.1, 341.9)),
+    fresh: [0.356, 0.280, 0.244],
+    weathered: [0.251, 0.199, 0.179],
+    stained: [0.306, 0.133, 0.085],
+    share: Shares { fresh: 0.05, stained: 0.20, varnish: 0.10, lichen_dark: 0.12, lichen_green: 0.05 },
+    ..tintic::FORMATION
+};
 
 /// Colour of a formation over the mean of its class, so that the class keeps the mean the
 /// satellite measured: 1 where there is no row.

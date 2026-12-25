@@ -1,5 +1,4 @@
-#[path = "../formation.rs"] mod formation;
-use formation::*;
+use crate::formation::*;
 
 // Tintic Quartzite (Cambrian): the pale slabs of Mount Olympus. Sources and what is measured,
 // derived or estimated: docs/research/rocks/tintic.md.

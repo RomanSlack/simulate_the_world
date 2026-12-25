@@ -15,6 +15,7 @@
 pub mod formation;
 pub mod formation_map;
 pub mod formation_table;
+pub mod forms;
 pub mod niche;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 

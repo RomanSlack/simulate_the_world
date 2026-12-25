@@ -1,6 +1,4 @@
-#[path = "../formation.rs"]
-mod formation;
-use formation::*;
+use crate::formation::*;
 
 // Big Cottonwood Formation: ribs of quartzite and recesses of argillite along strike.
 // Numbers, sources and what is only an estimate: docs/research/rocks/big-cottonwood.md.

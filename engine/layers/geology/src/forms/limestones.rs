@@ -1,5 +1,4 @@
-#[path = "../formation.rs"] mod formation;
-use formation::*;
+use crate::formation::*;
 // The three limestones of the central Wasatch: Deseret, Gardison (the "Madison" of older reports)
 // and Maxfield, as a function of height along the bed normal. Sources and the status of every
 // number: docs/research/rocks/limestones.md.

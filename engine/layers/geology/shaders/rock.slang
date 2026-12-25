@@ -15,8 +15,8 @@
 // from one sub-cell on (rule 4); the contour's mean is checked against it by
 // tools/check_margins.py. Cells without a mask use the bilinear f.
 //
-// Output geology.rock (Rgba8Unorm): x rock cover, y cell fraction f, z (lithology | topographic
-// albedo code << 4 | rest class << 7) / 255, w 1 where the field has data.
+// Output geology.rock (Rgba8Unorm): x rock cover, y cell fraction f, z (lithology | formation
+// in it << 4 | rest class << 7) / 255, w 1 where the field has data (ADR 0253).
 //
 // Rock pixels (cover > 0) also get the quartzite material (materials' quartzite.slang, ADR
 // 0018): geology.rock_albedo (Rgba16Float: albedo ratio of the rock, area mean 1, w 1 where
@@ -68,7 +68,7 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(1, 0)]] Texture2D<float> vis_depth;           // reversed Z, 0 = nothing drawn
 [[vk::binding(2, 0)]] StructuredBuffer<uint> rock_tables;   // per level 0..32: face, pi0, pj0, npi, npj, slot_base
 [[vk::binding(3, 0)]] StructuredBuffer<uint> rock_slots;    // page slot or NO_SLOT
-[[vk::binding(4, 0)]] StructuredBuffer<uint> rock_cells;    // 4096 words per page: f | mask index << 8 (0xFFFF none) | (lith | k code << 4 | rest class << 7) << 24
+[[vk::binding(4, 0)]] StructuredBuffer<uint> rock_cells;    // 4096 words per page: f | mask index << 8 (0xFFFF none) | (lith | formation << 4 | rest class << 7) << 24
 [[vk::binding(6, 0)]] StructuredBuffer<uint> rock_mask_base; // per page slot: first word of its masks, or NO_SLOT
 [[vk::binding(7, 0)]] StructuredBuffer<uint> rock_masks;     // MASK_WORDS per mask: 4-bit margin of sub-cell y * 16 + x, edge offset
 [[vk::binding(5, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_rock;
@@ -439,7 +439,7 @@ Cell sample_level(uint level, uint face, uint2 ij)
         {
             acc += w * float(wd & 255u) / 255.0;
             wsum += w;
-            lith[k] = (wd >> 24u) & 15u;
+            lith[k] = (wd >> 24u) & 127u; // class and formation in it (ADR 0253)
             share[k] = w;
             on_rock += (wd >> 31u) != 0u ? w : 0.0;
         }
@@ -447,20 +447,20 @@ Cell sample_level(uint level, uint face, uint2 ij)
     c.f = acc / max(wsum, 1e-6);
     float ragged = 0.30 * value_noise(uint3(face, ij), level) + 0.14 * value_noise(uint3(face, ij), level + 2u);
     float best = 0.0;
-    uint id = c.lith & 15u;
+    uint id = c.lith & 127u;
     [unroll] for (uint a = 0u; a < 4u; a++)
     {
         float v = 0.0;
         [unroll] for (uint e = 0u; e < 4u; e++)
             v += lith[e] == lith[a] ? share[e] : 0.0;
-        v += (lith[a] & 1u) != 0u ? ragged : 0.0; // tips the balance between two rocks
+        v += ((lith[a] ^ (lith[a] >> 4u)) & 1u) != 0u ? ragged : 0.0; // tips the balance between two rocks, or two formations that touch
         if (share[a] > 0.0 && v > best)
         {
             best = v;
             id = lith[a];
         }
     }
-    c.lith = id | (c.lith & 0x70u) | (on_rock + ragged * wsum > 0.5 * wsum ? 128u : 0u);
+    c.lith = id | (on_rock + ragged * wsum > 0.5 * wsum ? 128u : 0u);
     return c;
 }
 
