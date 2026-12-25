@@ -267,3 +267,10 @@ changes, not the profile, so it combines with ADR 0301. In mid-October the
 sky over the stand and the veil on the far range lose about a tenth of their
 code value. Ozone stays: 336 DU is right for spring and 24% high in October.
 Tables and sources: `docs/research/light/season-spring.md`.
+
+### 2026-12-25, air-distance: haze by distance held to measurements (ADR 0301 proposed)
+
+The clean summer preset had the right haze column and 1.8 times too much haze at the valley floor (19.6 against 8.8 to 12.6 1/Mm at
+seven IMPROVE sites on days with that column). `with_stirred_haze` spreads it through 3 km: floor 10.7 1/Mm, visual range 189 km instead
+of 132, column unchanged. `tests/distance.rs` checks ground, height, contrast at 1 to 80 km and the limit at the horizon.
+`STW_HAZE_STIRRED=0` gives the old picture. Tables: `docs/research/air/air-distance.md`.

@@ -1,5 +1,7 @@
 //! `AtmosphereParams`: the whole clear-air model in a few numbers (spec, Outputs).
 
+use std::sync::LazyLock;
+
 /// Representative wavelengths of the three channels, nm. Hillaire 2020 and Bruneton 2017
 /// use 680/550/440; the direct-beam transmittance of the Rec.709 red and blue channels
 /// (CIE-weighted over the solar spectrum) matches monochromatic 630 and 445 nm, so the
@@ -93,6 +95,41 @@ impl DensityProfile {
         self.nodes[i][c] as f64 * (1.0 - f) + self.nodes[i + 1][c] as f64 * f
     }
 }
+
+/// Depth of the stirred layer that [`AtmosphereParams::with_stirred_haze`] fills with haze (km
+/// above the valley floor): the whole kilometre whose ground extinction meets the IMPROVE sites
+/// (10.7 against a measured 10.5 Mm^-1 at AOD 0.050; 2 km gives 13.4, 4 km 9.1).
+const STIRRED_KM: usize = 3;
+
+/// The Natural Present profile with its boundary-layer haze stirred up to [`STIRRED_KM`]
+/// instead of 1 km, and the factor on the ground extinction that keeps the haze column. The
+/// free air above keeps its haze; one node lies between the two, as in the source profile.
+static STIRRED_HAZE: LazyLock<(DensityProfile, f32)> = LazyLock::new(|| {
+    let base = &crate::profile_table::AFGLMS_OPAC_CONTINENTAL_CLEAN.nodes;
+    let column = |n: &[[f32; 3]; PROFILE_SOURCE_NODES]| -> f64 {
+        n.windows(2)
+            .map(|w| {
+                let (a, b) = (w[0][1] as f64, w[1][1] as f64);
+                if a == b { a.exp() } else { (b.exp() - a.exp()) / (b - a) }
+            })
+            .sum()
+    };
+    let mut nodes = *base;
+    let mut factor = 1.0f64;
+    for _ in 0..40 {
+        for (k, n) in nodes.iter_mut().enumerate() {
+            let free = |k: usize| base[k][1] - factor.ln() as f32;
+            n[1] = match k {
+                0..=STIRRED_KM => base[1][1] * k as f32,
+                k if k == STIRRED_KM + 1 => 0.5 * (base[1][1] * STIRRED_KM as f32 + free(k + 1)),
+                k => free(k),
+            };
+        }
+        factor = column(base) / column(&nodes);
+    }
+    let source = "afglms + OPAC continental clean, haze stirred to 3 km (ADR 0301)";
+    (DensityProfile { source, nodes }, factor as f32)
+});
 
 /// Clear-air model. Versioned: a change is a world change (determinism hash).
 ///
@@ -202,11 +239,31 @@ impl AtmosphereParams {
     /// lower quartile excludes the smoke and dust episodes of today's summers; it is a
     /// measured clean-continental state, not a pre-industrial model value. Version 5
     /// (atmosphere-0014): band-averaged scattering, [`SCATTERING_BAND_KURUCZ_REC709`].
+    /// Version 6: the same column [stirred to 3 km](Self::with_stirred_haze).
     pub fn natural_present_slc_clean_summer() -> Self {
         Self {
-            version: 5,
+            version: 6,
             scattering_band: SCATTERING_BAND_KURUCZ_REC709,
-            ..Self::natural_present_slc().with_aod550(CLEAN_SUMMER_AOD550)
+            ..Self::natural_present_slc().with_aod550(CLEAN_SUMMER_AOD550).with_stirred_haze()
+        }
+    }
+
+    /// The Natural Present's haze column stirred through the lowest 3 km (ADR 0301 Proposed).
+    /// OPAC keeps it in the lowest 1 to 2 km, which makes the valley floor 1.8 times hazier
+    /// than the IMPROVE sites of the Great Basin and the Colorado Plateau on days with the
+    /// same column (docs/research/air/air-distance.md). Only for presets with the Natural
+    /// Present's `density_profile`.
+    pub fn with_stirred_haze(self) -> Self {
+        // STW_HAZE_STIRRED=0: the OPAC layer (A/B for ADR 0301)
+        if std::env::var("STW_HAZE_STIRRED").is_ok_and(|v| v == "0") {
+            return self;
+        }
+        let (profile, k) = &*STIRRED_HAZE;
+        Self {
+            mie_scattering: self.mie_scattering.map(|x| x * k),
+            mie_extinction: self.mie_extinction.map(|x| x * k),
+            density_profile: Some(profile),
+            ..self
         }
     }
 

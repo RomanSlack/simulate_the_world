@@ -890,10 +890,13 @@ fn placement_pages(active: Option<&AlbedoStore>, reference: Option<&std::path::P
 
 impl Engine {
     /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). Keeps the
-    /// current scattering band factors (atmosphere-0014). The LUTs rebuild on the next frame.
+    /// current scattering band factors (atmosphere-0014) and depth of the haze (ADR 0301). The
+    /// LUTs rebuild on the next frame.
     pub fn set_aod550(&mut self, aod550: f32) {
-        let scattering_band = self.params.scattering_band;
-        self.params = AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod550) };
+        let base = AtmosphereParams::natural_present_slc();
+        let stirred = self.params.density_profile != base.density_profile;
+        let p = AtmosphereParams { scattering_band: self.params.scattering_band, ..base.with_aod550(aod550) };
+        self.params = if stirred { p.with_stirred_haze() } else { p };
         self.seasonal_aerosol = false;
     }
 
