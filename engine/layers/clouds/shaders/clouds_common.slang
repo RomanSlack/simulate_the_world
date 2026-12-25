@@ -380,19 +380,24 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         {
             float b = cl_erosion(l, o - adv + slip, fp) - 1.0;
             float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
-            // A local, wind-sheared cloud top inside the sounding's upper bound.
-            // Compress the profile and compensate the shorter optical path.
-            float coarse;
-            float billow = cl_billow(l, o - adv - slip, fp, coarse);
-            float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
-            float depth = cl_smoothstep(0.08, 1.18, ex);
-            float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
-            // Thick cores condense lower. Filtered 3D billows leave ragged shreds
-            // below the main deck. Bound the base so the two ramps cannot overlap.
-            float base = clamp(0.16 * (1.0 - depth) - 0.55 * relief - 0.20 * b, 0.0, min(0.22, cap - 0.235));
-            float rim = cl_smoothstep(base, base + 0.15, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
-            float gain = CL_PROFILE_INTEGRAL / (cap - base - 0.1175);
-            strat = lerp(strat, L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b), cold);
+            float deck = 0.0;
+            if (mask > 0.0) // no cloud: skip the eight billow fetches (ADR 0111)
+            {
+                // A local, wind-sheared cloud top inside the sounding's upper bound.
+                // Compress the profile and compensate the shorter optical path.
+                float coarse;
+                float billow = cl_billow(l, o - adv - slip, fp, coarse);
+                float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
+                float depth = cl_smoothstep(0.08, 1.18, ex);
+                float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
+                // Thick cores condense lower. Filtered 3D billows leave ragged shreds
+                // below the main deck. Bound the base so the two ramps cannot overlap.
+                float base = clamp(0.16 * (1.0 - depth) - 0.55 * relief - 0.20 * b, 0.0, min(0.22, cap - 0.235));
+                float rim = cl_smoothstep(base, base + 0.15, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
+                float gain = CL_PROFILE_INTEGRAL / (cap - base - 0.1175);
+                deck = L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b);
+            }
+            strat = lerp(strat, deck, cold);
         }
     }
     float cu = 0.0;
