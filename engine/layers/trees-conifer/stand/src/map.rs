@@ -261,8 +261,10 @@ impl NearPlacement {
         let cut = phi_inv(1.0 - (cover / BAND_COVER).min(0.97));
         // Cracks and pockets of the bare face between the bands: single small trees.
         let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.45;
+        // Young trees seed the band's fringe and fill its gaps.
+        let fringe = suit > cut - 0.9 && steep < 0.5 && unit(h2[0].rotate_left(5)) < 0.45;
         let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
-        if !(banded || rooted && unit(h[2]) < 0.45) {
+        if !(banded || fringe || rooted && unit(h[2]) < 0.45) {
             return None;
         }
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
@@ -271,13 +273,13 @@ impl NearPlacement {
         let site = if on_rock { 0.75 } else { 1.0 };
         let tall = (if group > 0.5 { 18.0 } else { 20.0 }) * site * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
         let u = unit(h2[2]);
-        let age = 0.22 + 0.70 * u.powf(1.4) + if u > 0.93 { 0.40 } else { 0.0 };
+        let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
         // Species: spruce-fir high up, Douglas fir and white fir below, in patches.
         let high = if needle { group > 0.5 } else { ground > 2_700.0 };
         let second = 0.5 + 0.22 * noise[1] > unit(h[1]);
         // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly.
-        let dead = unit(h2[1].rotate_left(13)) < 0.035 + 0.22 * smoothstep(1.1, 1.9, noise[1]);
+        let dead = unit(h2[1].rotate_left(13)) < 0.015 + 0.2 * smoothstep(1.1, 1.9, noise[1]);
         let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
         // bushy while short, broad at the bands' edges, slim inside
         let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;

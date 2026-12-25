@@ -939,7 +939,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 tau = F.map_tau.rgb * value;
                     if (kind == 4u)
                     {
-                        rho = float3(0.19, 0.175, 0.155) * value;
+                        rho = float3(0.14, 0.125, 0.11) * value;
                         tau = float3(0.0, 0.0, 0.0);
                     }
                     if (F.rock.w > 0.5 || F.plant_snow.x >= 0.0)

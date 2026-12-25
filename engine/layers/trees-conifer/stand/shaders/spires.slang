@@ -7,6 +7,7 @@
 static const int MAP_N = 2560;    // src/map.rs MAP_N, BLOCK
 static const int MAP_BLOCK = 4;
 static const float MAX_REACH_M = 130.0; // farthest a tree is looked for along a ray (m)
+static const float PROFILE[5] = { 0.72, 0.80, 1.0, 0.9, 1.0 }; // outline power by species: rounder firs, narrow subalpine spires
 static const float CROWN_BASE[4] = { 0.26, 0.17, 0.11, 0.05 }; // near.rs crown_dims
 
 struct MapPoint
@@ -129,8 +130,10 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     // crown R wide at its base, a point at the top
                     uint form = (w.y >> 24u) & 3u;
                     float cb = CROWN_BASE[form];
-                    float kk = R / (H * (1.0 - cb));
                     float Z = zb + H - h0 - a * g; // top over the ray at the axis
+                    float down1 = saturate(Z / (H * (1.0 - cb)));
+                    // the cone that has the crown's outline at this height
+                    float kk = R / (H * (1.0 - cb)) * pow(max(down1, 0.02), PROFILE[min(w.y >> 29u, 4u)] - 1.0);
                     float ra = kk * Z;             // crown radius where the ray passes the axis
                     if (Z > 0.0 && abs(b) < ra && Z < H * 1.6 + abs(g) * R)
                     {
