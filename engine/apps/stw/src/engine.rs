@@ -573,8 +573,6 @@ pub struct FrameInfo {
     pub terrain: GpuFrame,
     /// Latest GPU selection counters (they arrive 1 to 3 frames late).
     pub sel: SelCounters,
-    /// A fixed run (stills, benches): see `set_fixed`.
-    fixed: bool,
     /// Terrain CPU this frame (`prepare_gpu` wall time).
     pub terrain_cpu_ms: f64,
     /// Grass CPU this frame (`Grass::set_frame` wall time; window builds run on workers).
