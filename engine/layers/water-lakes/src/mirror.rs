@@ -169,6 +169,20 @@ pub fn build(t: &Terrain, a: &Anchor, sun: [f64; 3]) -> Vec<u16> {
     out
 }
 
+/// Per column of `build`'s texels: (v of the skyline, 1 / distance there, 0, 0), zeros where the
+/// column is open to the sea. Every row below the highest hit is covered, so that row is enough.
+pub fn skyline(texels: &[u16]) -> Vec<u16> {
+    let n = COLS * ROWS * 4;
+    let mut out = vec![0u16; COLS * 4];
+    for (x, o) in out.chunks_exact_mut(4).enumerate() {
+        if let Some(r) = (0..ROWS).rev().find(|r| texels[n + (r * COLS + x) * 4 + 3] != 0) {
+            o[0] = half((r + 1) as f32 / ROWS as f32);
+            o[1] = texels[(r * COLS + x) * 4 + 3];
+        }
+    }
+    out
+}
+
 /// Shore map: `SHORE_N`^2 cells of `SHORE_CELL_M` centred on the anchor.
 pub const SHORE_N: usize = 512;
 pub const SHORE_CELL_M: f64 = 1.25;
@@ -236,6 +250,34 @@ mod tests {
         let c = d[50 * n + 50] / SHORE_CELL_M as f32;
         assert!((c - 39.5).abs() < 1.2, "{c}");
         assert_eq!(d[0], 0.0);
+    }
+
+    /// The table against the search the shader used to run: nine halvings of v on the filtered
+    /// cover, which ends within 1 / 512 below the true edge.
+    #[test]
+    fn skyline_is_the_edge_of_the_cover() {
+        let top = |x: usize| if x % 97 < 9 { 0 } else { (x * 37) % ROWS + 1 }; // rows covered
+        let mut m = vec![0u16; COLS * ROWS * 8];
+        for x in 0..COLS {
+            for r in 0..top(x) {
+                m[(r * COLS + x) * 4 + 3] = half(1.0 / (100.0 + r as f32));
+                m[(COLS * ROWS + r * COLS + x) * 4 + 3] = half(1.0);
+            }
+        }
+        let sky = skyline(&m);
+        let value = |h: u16| if h == 0 { 0.0 } else { (1.0 + f32::from(h & 0x3ff) / 1024.0) * 2f32.powi(i32::from(h >> 10) - 15) };
+        for x in 0..COLS {
+            let cover = |v: f32| {
+                let y = (v * ROWS as f32 - 0.5).clamp(0.0, ROWS as f32 - 1.0);
+                let at = |r: usize| f32::from(u8::from(r < top(x)));
+                let r = y.floor() as usize;
+                at(r) + (at((r + 1).min(ROWS - 1)) - at(r)) * y.fract()
+            };
+            let v = (1..=9).fold(0.0f32, |v, i| if cover(v + 0.5f32.powi(i)) > 0.5 { v + 0.5f32.powi(i) } else { v });
+            let got = value(sky[4 * x]);
+            assert!((-0.0005..0.0025).contains(&(got - v)), "column {x}: {got}, search {v}");
+            assert_eq!(sky[4 * x + 1], if top(x) == 0 { 0 } else { half(1.0 / (99.0 + top(x) as f32)) });
+        }
     }
 
     #[test]

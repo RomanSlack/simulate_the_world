@@ -49,7 +49,7 @@ struct LakeFrame
     float4 wave_var1;       // xy: of cascade 2; z: per-term dump width in px (0: off); w: dump frame tag
     float4 long_var; // cumulative slope variance at radial cutoffs 20 and 8
     float4x4 ridge_proj;
-    float4 ridge; // pre-exposure, confidence
+    float4 ridge; // pre-exposure, confidence, z: 1 takes the cheaper lookups (STW_LAKES_LEAN)
     float4 inlet[5]; // relative ECEF, body id
     float4 inlet_flow[5]; // discharge m^3/s, downstream EN, width m
     float4 rain;
@@ -94,6 +94,7 @@ struct LakeGpu
 [[vk::binding(16, 0)]] Texture2DArray<float4> lake_mirror;
 [[vk::binding(20, 0)]] Texture2D<float> local_sun; // stones' and plants' shade
 [[vk::binding(17, 0)]] Texture2D<float> shore_map; // m to the drawn shoreline, north up in v
+[[vk::binding(18, 0)]] Texture2D<float4> lake_skyline; // per mirror column: v of the skyline, 1 / distance there
 
 float2 mirror_uv(float3 d)
 {
@@ -157,13 +158,26 @@ float mirror_skyline(float3 pos, float3 ray)
     float es = 0.0;
     [unroll] for (int k = 0; k < 2; ++k)
     {
-        float u = mirror_uv(float3(at, 0.0)).x, v = 0.0;
-        [unroll] for (int i = 1; i <= 9; ++i)
+        float u = mirror_uv(float3(at, 0.0)).x, v = 0.0, inv = 0.0;
+        if (lf.ridge.z > .5)
         {
-            float up = v + exp2(-float(i));
-            v = lake_mirror.SampleLevel(lin, float3(u, up, 1), 0).w > .5 ? up : v;
+            // The same skyline, found once per column on the CPU (mirror::skyline): one fetch
+            // instead of a chain of eleven.
+            uint cols, rows;
+            lake_skyline.GetDimensions(cols, rows);
+            float2 top = lake_skyline.Load(int3(min(int(u * float(cols)), int(cols) - 1), 0, 0)).xy;
+            v = top.x;
+            inv = top.y;
         }
-        float inv = lake_mirror.SampleLevel(lin, float3(u, v, 0), 0).a / max(lake_mirror.SampleLevel(lin, float3(u, v, 1), 0).w, .004);
+        else
+        {
+            [unroll] for (int i = 1; i <= 9; ++i)
+            {
+                float up = v + exp2(-float(i));
+                v = lake_mirror.SampleLevel(lin, float3(u, up, 1), 0).w > .5 ? up : v;
+            }
+            inv = lake_mirror.SampleLevel(lin, float3(u, v, 0), 0).a / max(lake_mirror.SampleLevel(lin, float3(u, v, 1), 0).w, .004);
+        }
         float2 hit = float2(sin(6.2831853 * u), cos(6.2831853 * u)) / max(inv, 1e-6);
         float ahead = max(dot(hit - o, r), 2.0);
         es = v > 0.0 ? atan2(tan(1.25 * v * v) * length(hit), ahead) : 0.0;
@@ -540,7 +554,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float2 at = en * lf.mirror_e.w;
         float inside = 1.0 - smoothstep(.42, .49, max(abs(at.x), abs(at.y)));
         float d = shore_map.SampleLevel(lin, at + .5, 0);
-        float bump = .55 * value_noise(en / 4.3, 71u) + .3 * value_noise(en / 1.7, 72u);
+        float bump = inside > 0.0 || lf.ridge.z < .5 ? .55 * value_noise(en / 4.3, 71u) + .3 * value_noise(en / 1.7, 72u) : 0.0;
         shelf = lerp(shelf, b.bed.x * d * d / (d + 7.0) * (1.0 + .5 * bump), inside);
     }
     float depth = max(level - bed_h, min(shelf, b.k.w));
@@ -766,19 +780,27 @@ float4 fs_lakes(VsOut i) : SV_Target0
         [ForceUnroll]
         for (int j = 0; j < 7; j++)
         {
+            float u = zl[j] * su;
+            float3 rwq[2];
+            float fq[2];
             [ForceUnroll]
-            for (int ic = -1; ic <= 1; ic += 2)
+            for (int ic = 0; ic < 2; ic++)
             {
-                float u = zl[j] * su;
-                float2 sl = slope + u * dv + (beta * u + float(ic) * sc) * dp;
+                float2 sl = slope + u * dv + (beta * u + (ic == 0 ? -sc : sc)) * dp;
                 float3 nf = normalize(float3(-sl, 1.0));
                 float3 rl = reflect(-v, nf);
                 rl.z = max(rl.z, 0.02);
-                float3 rwq = normalize(rl.x * east + rl.y * north + rl.z * n);
-                float fq = water_fresnel(max(dot(v, nf), 0.0), n_w) * wl[j] * 0.5;
-                f += fq;
-                l_sky += fq * sky_radiance(rwq);
+                rwq[ic] = normalize(rl.x * east + rl.y * north + rl.z * n);
+                fq[ic] = water_fresnel(max(dot(v, nf), 0.0), n_w) * wl[j] * 0.5;
             }
+            f += fq[0] + fq[1];
+            // The two facets across the view mirror nearly the same sky at low view angles.
+            // Within 3.4 degrees of each other one lookup between them serves both.
+            float3 apart = rwq[1] - rwq[0];
+            if (lf.ridge.z > .5 && dot(apart, apart) < .0036)
+                l_sky += (fq[0] + fq[1]) * sky_radiance(normalize(rwq[0] + rwq[1]));
+            else
+                l_sky += fq[0] * sky_radiance(rwq[0]) + fq[1] * sky_radiance(rwq[1]);
         }
         l_sky = f > 0.0 ? l_sky / f : l_sky;
         f = min(f / max(e_r, 1e-6), 1.0);
@@ -794,6 +816,9 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float lv = log2(fl), l0 = floor(lv);
         float2 rip = xy_fixed - bw.xy * .12 * lf.anchor_rel.w;
         float2 stroke = float2(0.0);
+        // No stroke is longer than the waves themselves (a few metres).
+        float drawn = 1.0 - smoothstep(1.0, 4.0, fl);
+        if (drawn > 0.0 || lf.ridge.z < .5)
         [ForceUnroll] for (int o = 0; o < 2; ++o)
         {
             float wl = exp2(l0 + float(o));
@@ -802,8 +827,6 @@ float4 fs_lakes(VsOut i) : SV_Target0
             stroke += keep * float2(value_noise(rip / wl, sd), value_noise(rip / wl, sd + 1u));
         }
         float2 sig = sqrt(float2(max(s2.x, 0.0), max(s2.y, 0.0)));
-        // No stroke is longer than the waves themselves (a few metres).
-        float drawn = 1.0 - smoothstep(1.0, 4.0, fl);
         facet = normalize(facet - 1.6 * drawn * (stroke.x * sig.x * east + stroke.y * sig.y * north));
         cloud_detail = lerp(1.0 - smoothstep(.01, .04, sqrt(s2.x + s2.y)), 1.0, drawn);
         float3 along = normalize(vw - dot(vw, n) * n);

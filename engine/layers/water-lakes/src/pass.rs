@@ -248,6 +248,9 @@ struct Shared {
     vis_rule: wgpu::Buffer,
     mirror: wgpu::Texture,
     mirror_view: wgpu::TextureView,
+    skyline: wgpu::Texture,
+    skyline_view: wgpu::TextureView,
+    lean: bool,
     shore: wgpu::Texture,
     shore_view: wgpu::TextureView,
 }
@@ -796,6 +799,7 @@ impl Lakes {
                 wgpu::BindGroupLayoutEntry { binding: 9, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(10, T::Float { filterable: true }),
                 tex(17, T::Float { filterable: true }),
+                tex(18, T::Float { filterable: true }),
                 tex(20, T::Float { filterable: false }), // light.local_sun, with the dry scene
                 wgpu::BindGroupLayoutEntry {
                     binding: 12,
@@ -950,6 +954,20 @@ impl Lakes {
             texture_binding_view_dimension: None,
         });
         let shore_view = shore.create_view(&Default::default());
+        let skyline = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water_lakes.skyline"),
+            size: wgpu::Extent3d { width: mirror::COLS as u32, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let skyline_view = skyline.create_view(&Default::default());
+        // STW_LAKES_LEAN=0 draws the older, longer lookups of the same reflection (A/B).
+        let lean = std::env::var("STW_LAKES_LEAN").as_deref() != Ok("0");
         let mirror_view = mirror.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let ridge = scene.then(|| {
             let hdr = graph.resources().texture(COLOR_HDR);
@@ -959,7 +977,7 @@ impl Lakes {
                 mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, view_formats: &[], texture_binding_view_dimension: None,
             })
         });
-        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule, mirror, mirror_view, shore, shore_view });
+        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule, mirror, mirror_view, skyline, skyline_view, lean, shore, shore_view });
         if scene {
             let hdr = graph.resources().texture(COLOR_HDR);
             let desc = stw_render_core::TransientDesc::Texture {
@@ -1046,7 +1064,7 @@ impl Lakes {
             }
             u.ridge_proj = old.proj.as_mat4().to_cols_array_2d();
             let confidence = if prior.is_some() { (quality * 2.0).clamp(0.0, 1.0) } else { 0.0 };
-            u.ridge = [old.exposure as f32, confidence as f32, 0., 0.];
+            u.ridge = [old.exposure as f32, confidence as f32, self.shared.lean as u32 as f32, 0.];
         }
         // Radius of curvature: prime vertical N at the camera's latitude (WGS84).
         let e2 = 0.006_694_379_990_14;
@@ -1175,6 +1193,12 @@ impl Lakes {
                 bytemuck::cast_slice(&texels),
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(mirror::ROWS as u32) },
                 self.shared.mirror.size(),
+            );
+            gpu.queue.write_texture(
+                self.shared.skyline.as_image_copy(),
+                bytemuck::cast_slice(&mirror::skyline(&texels)),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(1) },
+                self.shared.skyline.size(),
             );
             let half: Vec<u16> = shore.iter().map(|&x| mirror::half(x)).collect();
             gpu.queue.write_texture(
@@ -1362,6 +1386,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 16, resource: tv(&sh.mirror_view) },
                     wgpu::BindGroupEntry { binding: 17, resource: tv(&sh.shore_view) },
+                    wgpu::BindGroupEntry { binding: 18, resource: tv(&sh.skyline_view) },
                     wgpu::BindGroupEntry { binding: 20, resource: tv(res.view(if sh.scene { LOCAL_SUN } else { LIGHT_SUN_VIS })) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
