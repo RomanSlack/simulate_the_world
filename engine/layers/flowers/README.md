@@ -59,6 +59,30 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 - VRAM: meshes and the bloom window (256 x 256 x 3 RGBA8, 0.8 MB). Total not measured.
 - Disk: none.
 
+## What the passes work on
+
+Counted on the CPU with twins of `cull_cs` and `drift_fs` (`src/count.rs`, `cargo test --release -p stw-flowers count -- --ignored --nocapture`), 1920 x 1080, 25 December 2026. Counts, not times; the picture comparison and the times are in the log below. "Before" is 43c07f4f. The hashes after do not include the texture reads that replace them.
+
+| View | plants placed | drawn | triangles | vertices | tint hashes, before | after |
+|---|---|---|---|---|---|---|
+| flowers-meadow | 118,102 | 10,458 | 5.18 M | 6.81 M | 300 M | 47 M |
+| the same, 35 degrees down | 118,102 | 1,118 | 3.08 M | 2.88 M | 340 M | 44 M |
+| flowers-bench | 15,991 | 955 | 0.59 M | 0.65 M | 80 M | 17 M |
+| owner, 25 June | 2,935 | 0 | 0 | 0 | 33 M | 3.9 M |
+| olympus-air | 25,680 | 0 | 0 | 0 | 214 M | 52 M |
+| Albion, 400 m, straight down | 118,102 | 0 (57,786 before) | 0 (10.9 M) | 0 (19.0 M) | 307 M | 31 M |
+| owner in January | 0 | 0 | 0 | 0 | 3.6 M | 0 |
+
+Drawn plants are never under a pixel tall from the ground (20 px at 34 to 58 m); in the meadow the coarsest level has about 2.5 triangles per pixel it covers, so its vertices are the largest cost left.
+
+Savings, each with a switch that is on unless set to 0:
+
+- `STW_FLOWERS_LEAN`: the wind at a plant's root is worked out once per drawn plant in the cull, not twice per vertex.
+- `STW_FLOWERS_FIELD`: the drift octaves are bilinear on nested lattices, so their sum is exactly bilinear on the finest one summed. Two fields of 256 x 256 nodes around the camera (4.4 m nodes with all three octaves, 18 m nodes with the two coarse ones; 4.2 MB, half floats, within 0.1 of 255 of the noise in the test) replace the hashes wherever the footprint keeps those octaves whole.
+- `STW_FLOWERS_SKIP`: the tint leaves a species as soon as the octaves left cannot reach its threshold, leaves a pixel where nothing blooms, and works out colour only where the tint shows.
+- `STW_FLOWERS_HIGH`: from the height where a half-metre plant is 5 px (150 m at 40 degrees) the plants thin out and at 3 px (250 m) only the tint is left; nothing is placed there either.
+- `STW_FLOWERS_VIEW`: a sphere per species against the frustum, and no cull or draw at all while the plants' ground is out of the frame. The old fixed margin also lost tall plants at the lower edge under long lenses.
+
 ## Metrics
 
 | Metric | Bench scene / camera path | Target | Current |
