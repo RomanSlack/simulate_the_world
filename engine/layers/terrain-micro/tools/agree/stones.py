@@ -105,8 +105,8 @@ def palettes():
     get = lambda t: {n: np.array([float(x) for x in v.split(",")]) for n, v in re.findall(r"p\.(\w+) = float3\(([^)]*)\)", t)}
     base = get(parts[0])
     out = {2: base} | {int(k): base | get(t) for k, t in zip(parts[1::2], parts[2::2])}
-    w = [float(x) for x in re.search(r"float3 rf_stone_mean.*?return ([\d.]+) \* \(([\d.]+) \* p.pale \+ ([\d.]+) \* p.body \+ ([\d.]+) \* p.iron \+ ([\d.]+) \* p.varnish \+ ([\d.]+)", src0, re.S).groups()]
-    return {k: np.stack([v[n] for n in names]) for k, v in out.items()}, w[0] * np.array(w[1:])
+    w = [float(x) for x in re.search(r"float3 rf_stone_mean.*?return ([\d.]+) \* p.pale \+ ([\d.]+) \* p.body \+ ([\d.]+) \* p.iron \+ ([\d.]+) \* p.varnish \+ ([\d.]+)", src0, re.S).groups()]
+    return {k: np.stack([v[n] for n in names]) for k, v in out.items()}, np.array(w)
 
 
 def fit(tint, d, s):

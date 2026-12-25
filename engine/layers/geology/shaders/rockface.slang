@@ -143,7 +143,7 @@ RfPalette rf_palette(uint lith)
 // once it is too small to draw.
 float3 rf_stone_mean(RfPalette p)
 {
-    return 0.93 * (0.10 * p.pale + 0.40 * p.body + 0.26 * p.iron + 0.14 * p.varnish + 0.10 * p.crust);
+    return 0.028 * p.pale + 0.278 * p.body + 0.288 * p.iron + 0.354 * p.varnish + 0.180 * p.crust;
 }
 
 // What one level needs of the pixel, and what the levels add up to.
