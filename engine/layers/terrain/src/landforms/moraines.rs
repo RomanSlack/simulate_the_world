@@ -5,17 +5,16 @@
 //! 1. every octave has nearly the same slope (about 3 to 6 parts in 100), growing by 1.4 from the
 //!    sandy moraines at the canyon mouths (1,700 m) to the blocky ones at 2,600 m (weak: see the note);
 //! 2. it grows where the coarse ground is curved, by 1.6 at 16 m and by 1.2 at 4 m;
-//! 3. ridges run with the coarse form: along the contour where that bends along the fall, down the fall
-//!    where it bends across.
+//! 3. ridges run with the coarse form, along the axis in which it bends least.
 //!
-//! Cost of `raw`: 48 hashes and 10 square roots (7 of them the same for a whole page).
+//! Cost of `raw`: 48 hashes and 12 square roots (7 of them the same for a whole page).
 #[path = "site.rs"]
 mod site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
 
 const STREAM: u32 = 8 * 256;
 /// Largest height of one bump, m, at levels 18, 19 and 20 (cells of 32, 16 and 8 m).
-const BUMP: [f32; 3] = [2.55, 1.4, 0.5];
+const BUMP: [f32; 3] = [2.6, 1.3, 0.45];
 /// Height of a half-buried stone or frost mound, m: one per cell of level 21 (4 m).
 const MOUND: f32 = 0.27;
 /// Height of the ground noise, m, at levels 22 to 24 (cells of 2, 1 and 0.5 m).
@@ -45,37 +44,35 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_beside(s, seed, 80.0) }
 
 /// The same beside what the finest page holds: `half` as in [`lacks`].
 pub fn raw_beside(s: &Site, seed: [u32; 4], half: f32) -> f32 {
-    let slope = s.slope();
-    let bend2 = s.curv[0] * s.curv[0] + s.curv[1] * s.curv[1];
+    // The second derivative of the coarse ground, in the frame along and across the fall.
+    let (down, [c0, c1], c2) = (s.down(), s.curv, s.twist);
+    let bend2 = c0 * c0 + c1 * c1 + 2.0 * c2 * c2;
     let bent = ramp(0.0, 0.03, bend2.sqrt());
     let size = 0.68 + 0.27 * ((s.elev - 1700.0) / 900.0).clamp(0.0, 1.0);
-    // The fall direction, fading out where it has no meaning: on level ground, and where it turns within 16 m.
-    let g2 = slope * slope;
-    let w = 1.0 / (g2 + 0.0025 + 256.0 * bend2).sqrt();
-    let (wx, wy, flat) = (s.grad[0] * w, s.grad[1] * w, 1.0 - g2 * w * w);
-    // 1: the coarse ground bends along the fall, so ridges follow the contour. -1: they run down the fall.
-    let t = (s.curv[0] * s.curv[0] - s.curv[1] * s.curv[1]) / (bend2 + 1e-4);
-    let m = &s.metric;
-    let len2 = |v: [f32; 2]| v[0] * v[0] + v[1] * v[1];
-    let width2 = (m[0][0] * m[1][1] - m[0][1] * m[1][0]).powi(2) / len2(m[0]).max(len2(m[1]));
+    // 1 where the coarse ground is bent enough to give ridges a direction, 0 where it is plain.
+    let w = 1.0 / (bend2 + 1.6e-5);
+    let sure = bend2 * w;
+    let (m, width) = (&s.metric, s.width(18));
 
     let mut h = 0.0;
     let mut patch = 1.0;
     for (n, top) in BUMP.into_iter().enumerate() {
         let level = 18 + n as u32;
         let cell = 1.0 / (1u32 << n) as f32;
-        let t = if n == 2 { 0.4 * t } else { t };
-        // Inverse squares of the half widths along and across the fall, in cells: 0.38 and 1 for a ridge.
-        let k = |t: f32| 2.8 + 3.0 * t + 1.2 * t * t;
-        let (ku, kv) = (k(t), k(-t));
+        // Half widths in cells: 0.6 all round on plain ground. Where the coarse ground bends one way, level 18
+        // draws out to 0.9 along the ridge and 0.38 across; the finer levels less, as in the lidar.
+        let drawn = [0.9, 0.35, 0.1][n];
+        let (round, across) = (2.8 - 1.7 * drawn * sure, 6.0 * drawn * w);
+        let reach2 = 1.0 / (width * width * cell * cell);
         let mut sum = 0.0;
         for (ci, cj) in s.around(level) {
             let r = hash(seed, s.face, level, ci, cj, STREAM + n as u32);
             let (a, b) = ((unit(r[0]) - 0.5) * cell, (unit(r[1]) - 0.5) * cell);
             let d = s.from_cell(level, ci, cj);
             let (x, y) = (d[0] - a * m[0][0] - b * m[1][0], d[1] - a * m[0][1] - b * m[1][1]);
-            let (u, v) = (x * wx + y * wy, y * wx - x * wy);
-            let q = 1.0 - (2.8 * flat * (x * x + y * y) + ku * u * u + kv * v * v) / (width2 * cell * cell);
+            let (u, v) = (x * down[0] + y * down[1], y * down[0] - x * down[1]);
+            let (p, o) = (c0 * u + c2 * v, c2 * u + c1 * v);
+            let q = 1.0 - (round * (x * x + y * y) + across * (p * p + o * o)) * reach2;
             if q > 0.0 {
                 // Half are hummocks, half kettles; few are high.
                 let z = 0.08 + unit(r[2]) * unit(r[2]);
@@ -94,7 +91,7 @@ pub fn raw_beside(s: &Site, seed: [u32; 4], half: f32) -> f32 {
         let (x, y) = (d[0] - a * m[0][0] - b * m[1][0], d[1] - a * m[0][1] - b * m[1][1]);
         // Half width 0.4 to 1 cell; the wide ones are the high ones.
         let z = unit(r[2]);
-        let q = 1.0 - (x * x + y * y) * (6.0 - 5.0 * z) * 64.0 / width2;
+        let q = 1.0 - (x * x + y * y) * (6.0 - 5.0 * z) * 64.0 / (width * width);
         if q > 0.0 { h += mound * q * q * (0.12 + 1.1 * z * z * z) * if r[3] >> 30 == 0 { -0.7 } else { 1.0 }; }
     }
     for (n, top) in NOISE.into_iter().enumerate() {
@@ -228,6 +225,7 @@ mod tests {
         let (u, v) = (gx / g, gy / g);
         Site {
             elev: w.1 + sum(&bx.0, &by.0),
+            twist: (yy - xx) * u * v + xy * (u * u - v * v),
             curv: [xx * u * u + 2.0 * xy * u * v + yy * v * v, xx * v * v - 2.0 * xy * u * v + yy * u * u],
             ..Site::flat(x.into(), y.into(), [gx, gy], Ground::Till)
         }
@@ -287,10 +285,10 @@ mod tests {
         println!("all windows: {:.2?}", all.map(f32::exp));
         for (k, a) in all.iter().enumerate() { if a.abs() > 1.25f32.ln() { bad.push(format!("all, wave {k}: {:.2}", a.exp())); } }
         assert_eq!(bad, [
-            "neffs arcs, 436290 4502050 wave 0: 1.56",
-            "neffs arcs, 436290 4502050 slope quantile 3: 26.4 not 31.4",
+            "neffs arcs, 436290 4502050 wave 0: 1.52",
+            "neffs arcs, 436290 4502050 slope quantile 3: 26.3 not 31.4",
             "neffs arcs, 436290 4502050 slope quantile 4: 41.6 not 36.6",
-            "blanche mouth, 438440 4497400 slope quantile 4: 34.0 not 28.3",
+            "blanche mouth, 438440 4497400 slope quantile 4: 34.2 not 28.3",
         ]);
     }
 }
