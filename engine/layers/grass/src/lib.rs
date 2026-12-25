@@ -27,6 +27,7 @@
 //! the channel.
 
 mod contact;
+mod order;
 pub mod species;
 
 use std::cell::RefCell;
@@ -41,7 +42,7 @@ use stw_planet_shape::cube::normal_to_key;
 use stw_planet_shape::offset::{AnchorGpu, OffsetAnchor};
 use stw_procgen_core::noise::LatticePoint;
 use stw_procgen_core::seed::LayerSeed;
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}};
 use stw_terrain::Terrain;
 use stw_water_lakes::Region;
 use stw_water_rivers::Rivers;
@@ -150,6 +151,7 @@ struct FrameGpu {
     roots: [[f32; 4]; 16],
     woodland: Woodland,
     shelter: [[f32; 4]; 18],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// A 16 m ECEF crown density lattice, camera position in lattice units
@@ -183,12 +185,8 @@ pub struct GrassFrame<'a> {
     pub snow_depth_m: f32,
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
-    /// Filtered wind response (east and north m/s, proposed ADR 0074).
-    pub wind_response: [f32; 2],
-    /// Elapsed simulation seconds, independent of the walker's trail.
-    pub wind_time_s: f64,
-    /// Signed wind displacement in a fixed ECEF frame, metres.
-    pub wind_offset: DVec3,
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
     /// Grounded walker position in ECEF metres. None in flight.
     pub foot: Option<DVec3>,
     /// Relative ECEF to local snow UV, zero when inactive.
@@ -228,6 +226,7 @@ struct Shared {
     field: Arc<Option<CommunityField>>,
     opts: GrassOpts,
     frame_buf: wgpu::Buffer,
+    order: order::ClumpOrder,
     heights: wgpu::Texture,
     eco_near: wgpu::Texture,
     eco_far: wgpu::Texture,
@@ -237,6 +236,7 @@ struct Shared {
     far: wgpu::Texture,
     rivers: Option<Arc<Rivers>>,
     lakes: Option<Arc<Region>>,
+    alpine: Option<AlpineFn>,
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
@@ -300,6 +300,10 @@ type NormData = Vec<[i8; 4]>;
 
 /// Frames after which a background build is applied in deterministic mode.
 const APPLY_AFTER_FRAMES: u64 = 2;
+
+/// Alpine ground (ecology, ADR 0107): the landform field for a window at (lat, lon) degrees and
+/// today's snow threshold. Called outside rayon (it may bake).
+pub type AlpineFn = Arc<dyn Fn(f64, f64) -> (Arc<stw_ecology::alpine::Field>, f32) + Send + Sync>;
 
 /// CPU products of an anchor move (built off the render thread).
 struct AnchorData {
@@ -407,7 +411,7 @@ impl Grass {
             ARGS,
             d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("grass.args"),
-                size: BUCKETS * 16,
+                size: BUCKETS * (16 + 20), // counters, then DrawIndexedIndirectArgs (clamp_cs)
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
@@ -418,6 +422,7 @@ impl Grass {
             field: Arc::new(field),
             opts,
             frame_buf,
+            order: order::ClumpOrder::new(gpu, std::env::var("STW_GRASS_ORDER").ok().and_then(|v| v.parse().ok()).unwrap_or(1)),
             heights: tex(gpu, "grass.heights", GRID, GRID, wgpu::TextureFormat::R32Float),
             eco_near: tex(gpu, "grass.eco_near", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
             eco_far: tex(gpu, "grass.eco_far", ECO, 2 * ECO, wgpu::TextureFormat::Rgba8Unorm),
@@ -425,6 +430,7 @@ impl Grass {
             wet: tex(gpu, "grass.wet", GRID, GRID, wgpu::TextureFormat::Rg8Unorm),
             rivers: None,
             lakes: None,
+            alpine: None,
             norm: tex(gpu, "grass.norm", NORM, NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
@@ -476,6 +482,11 @@ impl Grass {
         self.shared.borrow_mut().lakes = Some(lakes);
     }
 
+    /// Alpine ground: no roots on slab, talus or snow, sedge and forb turf between.
+    pub fn set_alpine(&self, alpine: AlpineFn) {
+        self.shared.borrow_mut().alpine = Some(alpine);
+    }
+
     /// Rivers (grass-0003, ADR 0033 point 2, behind the app's `--rivers`): clumps whose root
     /// is in a wetted channel are not placed. Takes effect at the next anchor build.
     pub fn set_rivers(&self, rivers: Option<Arc<Rivers>>) {
@@ -513,7 +524,10 @@ impl Grass {
         let want_norm = (k.face, nci, ncj);
         if s.anchor.is_none() {
             // first frame: synchronous
-            let d = build_anchor(&s.terrain, &s.field, &s.comm_profile, &s.rivers, s.lakes.as_deref(), want);
+            let mut d = build_anchor(&s.terrain, &s.field, &s.comm_profile, &s.rivers, s.lakes.as_deref(), want);
+            if let Some(f) = &s.alpine {
+                alpine_cover(&s.terrain, f, &mut d);
+            }
             s.apply_anchor(gpu, d);
             let px = build_norm(&s.terrain, want_norm);
             s.apply_norm(gpu, want_norm, &px);
@@ -533,10 +547,14 @@ impl Grass {
         let cur = s.anchor.as_ref().map(|a| (a.face, a.i0, a.j0));
         if cur != Some(want) && s.pending_anchor.is_none() {
             let (tx, rx) = mpsc::channel();
-            let lakes = s.lakes.clone();
+            let (lakes, alpine) = (s.lakes.clone(), s.alpine.clone());
             let (t, fd, cp, rv) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone(), s.rivers.clone());
             s.worker.send(Box::new(move || {
-                let _ = tx.send(build_anchor(&t, &fd, &cp, &rv, lakes.as_deref(), want));
+                let mut d = build_anchor(&t, &fd, &cp, &rv, lakes.as_deref(), want);
+                if let Some(f) = &alpine {
+                    alpine_cover(&t, f, &mut d);
+                }
+                let _ = tx.send(d);
             }));
             s.pending_anchor = Some((want, frame, rx));
         }
@@ -557,9 +575,6 @@ impl Grass {
         let a = s.anchor.as_ref().unwrap();
         let origin = a.off.origin();
         let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)
-        // Reduce the advected ECEF wave phases before casting to shader precision.
-        let wave = (origin - f.wind_offset * 0.65) * DVec3::new(0.31, 0.47, 0.63);
-        let phase = |r: f64| r.rem_euclid(std::f64::consts::TAU) as f32;
         let cam_local = basis.transpose() * (cam.pos - origin);
         let vp = stw_core_coords::view_proj_rte_f64(cam);
         let col = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
@@ -591,7 +606,7 @@ impl Grass {
             basis_e: col(basis.x_axis),
             basis_n: col(basis.y_axis),
             basis_u: col(basis.z_axis),
-            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, phase(f.wind_time_s * 8.)],
+            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, 0.0],
             window: [cam_cell_i as i32, cam_cell_j as i32, half, 6],
             sun: col(f.sun),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0],
@@ -602,8 +617,7 @@ impl Grass {
             eco: [ECO as i32, ECO_NEAR_SHIFT as i32, eco_origin(ECO_NEAR_SHIFT, a.i0), eco_origin(ECO_NEAR_SHIFT, a.j0)],
             eco_far: [ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)],
             cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
-            // Fixed growth lean and the current filtered pressure response.
-            wind: [0.6, -0.8, f.wind_response[0], f.wind_response[1]],
+            wind: [0.6, -0.8, 0.0, 0.0], // fixed growth lean
             debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
@@ -615,13 +629,14 @@ impl Grass {
                 let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
                 [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
             },
-            snow: [f.snow_depth_m.max(0.0), phase(wave.x), phase(wave.y), phase(wave.z)],
+            snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
             plant_snow: f.plant_snow,
             bed: f.bed,
             trail,
             roots: f.roots,
             woodland: f.woodland,
             shelter: f.shelter,
+            wind_field: f.wind_field,
         };
         let r = origin - cam.pos;
         let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];
@@ -659,6 +674,8 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             ((height - h_ref) as f32, (bare * 255.).round() as u8)
         })
         .unzip();
+    let aspen: Vec<bool> = stw_ecology::communities().iter().map(|c| stw_ecology::clones::groves_on() && c.name.contains("Aspen Forest")).collect();
+    let aspen = |id: u16| aspen.get(id as usize).copied().unwrap_or(false);
     let eco = [ECO_NEAR_SHIFT, ECO_FAR_SHIFT].map(|shift| {
         let level = (32 - shift) as u8;
         let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
@@ -676,7 +693,19 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
                 let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
                 let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
                 let mut out = [0f32; NUM_PROFILES];
-                let w0 = c.w0_q8 as f32 / 255.0;
+                let mut w0 = c.w0_q8 as f32 / 255.0;
+                // Aspens end at a crisp edge (ADR 0113): the floor follows the trees, not the blend.
+                if shift == ECO_NEAR_SHIFT && aspen(c.ids[0]) != aspen(c.ids[1]) {
+                    let first = aspen(c.ids[0]);
+                    let share = if first { c.w0_q8 as u32 } else { 255 - c.w0_q8 as u32 };
+                    let q = 1u32 << (shift - 2);
+                    let inside = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                        .iter()
+                        .filter(|(a, b)| stw_ecology::clones::aspen_edge(face as u32, i - q + 2 * q * a, j - q + 2 * q * b, share))
+                        .count() as f32
+                        / 4.0;
+                    w0 = if first { inside } else { 1.0 - inside };
+                }
                 for (id, w) in [(c.ids[0], w0), (c.ids[1], 1.0 - w0)] {
                     if let Some(Some((p, s))) = cp.get(id as usize) {
                         out[*p] += w * *s as f32 / 255.0;
@@ -742,6 +771,41 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
     AnchorData { face, i0, j0, h_ref, heights, eco, wet, far }
 }
 
+/// Puts the alpine ground into an anchor's windows: roots stay off stone and snow, and the
+/// zone's turf takes the sedge profile (index 4) in place of the valley communities' shares.
+fn alpine_cover(t: &Terrain, alpine: &AlpineFn, d: &mut AnchorData) {
+    let (face, i0, j0) = (d.face, d.i0 as i64, d.j0 as i64);
+    let (lat0, lon0) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, d.i0, d.j0));
+    let (field, snow) = alpine(lat0.to_degrees(), lon0.to_degrees());
+    let at = |i: i64, j: i64, h: f64, nu: f32| {
+        let n = stw_planet_shape::finest_to_normal(face, i as u64, j as u64);
+        let (lat, lon) = stw_planet_shape::geodetic_from_normal(n);
+        field.mix(lat.to_degrees(), lon.to_degrees(), stw_planet_shape::geodetic_to_ecef(lat, lon, h).to_array(), nu, snow)
+    };
+    let mid = at(i0, j0, d.h_ref, 1.0);
+    if mid.w > 0.0 {
+        let half = (GRID / 2 * GRID_UNITS) as i64;
+        let (heights, h_ref) = (&d.heights, d.h_ref);
+        d.wet.par_iter_mut().enumerate().for_each(|(k, wet)| {
+            let k = k as u32;
+            let (i, j) = (i0 - half + (k % GRID * GRID_UNITS) as i64, j0 - half + (k / GRID * GRID_UNITS) as i64);
+            let (_, normal) = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 24);
+            let nu = normal.dot(stw_planet_shape::finest_to_normal(face, i as u64, j as u64)) as f32;
+            wet[0] = wet[0].max((255.0 * at(i, j, h_ref + heights[k as usize] as f64, nu).bare()).round() as u8);
+        });
+    }
+    let shift = ECO_NEAR_SHIFT;
+    let (low, high) = d.eco[0].split_at_mut((ECO * ECO) as usize);
+    low.par_iter_mut().zip(high.par_iter_mut()).enumerate().for_each(|(n, (lo, hi))| {
+        let c = |v: i64, k: u32| (((v >> shift) - (ECO / 2) as i64 + k as i64) << shift) + (1 << (shift - 1));
+        let m = at(c(i0, n as u32 % ECO), c(j0, n as u32 / ECO), d.h_ref, 1.0);
+        if m.w > 0.0 {
+            *lo = lo.map(|v| (v as f32 * (1.0 - m.w)).round() as u8);
+            hi[0] = (hi[0] as f32 * (1.0 - m.w) + 255.0 * m.w * (0.55 + 0.45 * m.lush)).round() as u8;
+        }
+    });
+}
+
 /// Wetted-channel mask on the height grid: 255 where `distance_to_water_m` < 0 at the
 /// texel centre (the ground point), else 0. All zero without rivers or with no channel
 /// within reach of the window (one query first).
@@ -761,7 +825,8 @@ fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64,
         .into_par_iter()
         .map(|k| {
             let (x, y) = ((k as u32 % GRID) as i64, (k as u32 / GRID) as i64);
-            if r.distance_to_water_m(at(x, y, heights[k] as f64), 1.0) < 0.0 { 255 } else { 0 }
+            let p = at(x, y, heights[k] as f64);
+            if r.distance_to_water_m(p, 1.0) < 0.0 || r.marsh_cover(p) > 0.45 { 255 } else { 0 }
         })
         .collect()
 }
@@ -831,7 +896,7 @@ struct PlacePass {
     place_far: wgpu::ComputePipeline,
     clamp: wgpu::ComputePipeline,
     clear: wgpu::ComputePipeline,
-    bind: Option<(u64, [wgpu::BindGroup; 5])>,
+    bind: Option<(u64, [wgpu::BindGroup; 5], [wgpu::BindGroup; 4])>,
 }
 
 fn compute(gpu: &GpuContext, m: &wgpu::ShaderModule, entry: &str) -> wgpu::ComputePipeline {
@@ -880,6 +945,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             13 | 15 => r.binding(EMERGENT),
             14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
             16 => wgpu::BindingResource::TextureView(&views[6]),
+            17 => s.order.order.as_entire_binding(),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -894,7 +960,7 @@ fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 7] {
 
 impl Pass for PlacePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[], writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 5 }
+        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[], writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 5 + order::DISPATCHES }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
@@ -907,7 +973,8 @@ impl Pass for PlacePass {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
             };
             let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13]), mk(&self.clamp, &[6]), mk(&self.clear, &[13]), mk(&self.place_far, &[0, 2, 5, 6, 16])];
-            self.bind = Some((ctx.generation, b));
+            let o = s.order.bind(ctx.gpu, ctx.resources.buffer(CLUMPS), ctx.resources.buffer(ARGS));
+            self.bind = Some((ctx.generation, b, o));
         }
         let half = {
             // same as the uniform's window.z
@@ -934,12 +1001,13 @@ impl Pass for PlacePass {
         e.set_pipeline(&self.clamp);
         e.set_bind_group(0, &b[2], &[]);
         e.dispatch_workgroups(1, 1, 1);
+        s.order.record(&mut e, &self.bind.as_ref().unwrap().2);
     }
 }
 
 // The canopy runs first and clears grass.surface; the blades load it.
 const CANOPY_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: GRASS_SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }];
-const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: GRASS_SURFACE, clear: None }];
+const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: GRASS_SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 struct CanopyPass {
     shared: Rc<RefCell<Shared>>,
@@ -1014,7 +1082,27 @@ impl Pass for CanopyPass {
 struct DrawPass {
     shared: Rc<RefCell<Shared>>,
     pipelines: Vec<wgpu::RenderPipeline>,
+    indices: wgpu::Buffer,
     bind: Option<(u64, Vec<wgpu::BindGroup>)>,
+}
+
+/// (blades, segments) per clump instance and bucket (shader BUCKET_BLADES, BUCKET_SEGS).
+const BUCKET_SHAPE: [(u16, u16); BUCKETS as usize] = [(128, 6), (64, 4), (16, 2), (6, 1)];
+
+/// Two triangles per blade segment over shared vertices: 2 (side) x (segments + 1) per blade,
+/// buckets one after the other (ADR 0111). The triangles and their order are those of the
+/// unindexed draw this replaces, which ran the vertex shader 6 times per segment.
+fn blade_indices() -> Vec<u16> {
+    let mut v = Vec::new();
+    for (blades, segs) in BUCKET_SHAPE {
+        for blade in 0..blades {
+            for seg in 0..segs {
+                let a = blade * 2 * (segs + 1) + 2 * seg;
+                v.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+            }
+        }
+    }
+    v
 }
 
 impl DrawPass {
@@ -1045,6 +1133,7 @@ impl DrawPass {
                         targets: &[
                             Some(wgpu::ColorTargetState { format: stw_terrain::gpu::COLOR_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR }),
                             Some(wgpu::ColorTargetState { format: GRASS_SURFACE_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR }),
+                            Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
                         ],
                     }),
                     multiview_mask: None,
@@ -1052,7 +1141,13 @@ impl DrawPass {
                 })
             })
             .collect();
-        Self { shared: g.shared.clone(), pipelines, bind: None }
+        use wgpu::util::DeviceExt;
+        let indices = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("grass.indices"),
+            contents: bytemuck::cast_slice(&blade_indices()),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        Self { shared: g.shared.clone(), pipelines, indices, bind: None }
     }
 }
 
@@ -1076,16 +1171,18 @@ impl Pass for DrawPass {
             let bgs = self
                 .pipelines
                 .iter()
-                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 1, 4, 7, 8, 9, 14]) }))
+                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 1, 4, 7, 8, 9, 14, 17]) }))
                 .collect();
             self.bind = Some((ctx.generation, bgs));
         }
         let args = ctx.resources.buffer(ARGS).clone();
         let mut e = ctx.raster();
-        for (b, p) in self.pipelines.iter().enumerate() {
+        // far buckets first, as the clumps inside each (order.rs)
+        e.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        for (b, p) in self.pipelines.iter().enumerate().rev() {
             e.set_pipeline(p);
             e.set_bind_group(0, &self.bind.as_ref().unwrap().1[b], &[]);
-            e.draw_indirect(&args, b as u64 * 16);
+            e.draw_indexed_indirect(&args, BUCKETS * 16 + b as u64 * 20);
         }
     }
 }
