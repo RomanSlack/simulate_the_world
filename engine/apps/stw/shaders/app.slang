@@ -446,7 +446,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (quad_split) // the quad's extent is the gap between the surfaces: take the ground's own
         footprint = length(p) * ray_step / max(abs(dot(shading_normal(px, ray), ray)), .1);
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
-    float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
+    // Fades out over distance and cover: a switch at 30 m drew a ring where tuft shadows set in.
+    float tufts = by_blade ? 1.0 : smoothstep(.35, .65, gb.a) * (1.0 - smoothstep(20.0, 30.0, length(p)));
+    float incident = (tufts > 0.0 ? lerp(own_sun, blade_sun(px, own_sun, length(p)), tufts) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 0.5)
     {
