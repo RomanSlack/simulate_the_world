@@ -222,6 +222,38 @@ impl Storm {
         t * t * (3. - 2. * t)
     }
 
+    /// The mean wind (east, north, m/s) of the gust field, and its integral since the clock's zero
+    /// (m), for a place that has the wind `calm` before the storm: `None` before its start. The
+    /// storm's first wind comes in over a minute (faster in time lapse), and the integral carries
+    /// on from the calm's, so neither the wind nor the pattern of gusts jumps. Depends on `time`
+    /// alone, however the clock got there.
+    pub fn wind_after(&self, calm: [f32; 2], time: f64) -> Option<([f32; 2], [f64; 2])> {
+        let q = self.at(time)?;
+        let ease_s = (3600. / self.speed).clamp(2., 60.);
+        let calm = calm.map(f64::from);
+        let s = time - self.start;
+        let share = |s: f64| (s / ease_s).min(1.).powi(2) * (3. - 2. * (s / ease_s).min(1.));
+        // travel in excess of the calm's
+        let excess = |s: f64| self.at(self.start + s).map_or([0.; 2], |q| std::array::from_fn(|j| q.wind_offset_m[j] - calm[j] * s));
+        // integral of share * d(excess) over the ease, by parts and Simpson's rule
+        let end = s.min(ease_s);
+        const N: usize = 32;
+        let mut lost = [0.; 2];
+        for k in 0..=N {
+            let x = end * k as f64 / N as f64;
+            let weight = if k == 0 || k == N { 1. } else { 2. + 2. * (k % 2) as f64 };
+            let slope = 6. * (x / ease_s) * (1. - x / ease_s) / ease_s;
+            let e = excess(x);
+            for j in 0..2 {
+                lost[j] += weight * end / (3. * N as f64) * slope * e[j];
+            }
+        }
+        let (now, at_end) = (excess(s), excess(end));
+        let wind = std::array::from_fn(|j| (calm[j] + share(s) * (f64::from(q.plants[j + 1]) - calm[j])) as f32);
+        let travel = std::array::from_fn(|j| calm[j] * time + share(end) * at_end[j] - lost[j] + now[j] - at_end[j]);
+        Some((wind, travel))
+    }
+
     pub fn at(&self, time: f64) -> Option<Snapshot> {
         if time < self.start {
             return None;
@@ -354,6 +386,35 @@ mod tests {
         assert_eq!(after.rate_mm_h, 0.);
         assert_eq!(after.shade, end.shade);
         assert_eq!(event.at(0.5).unwrap(), mid);
+    }
+
+    /// Neither the mean wind nor its integral jumps when a storm begins, and the integral is the
+    /// wind's, at real time and in time lapse.
+    #[test]
+    fn wind_eases_into_a_storm() {
+        for speed in [1., 60., 3600.] {
+            let start = 1.8e9;
+            let event = Storm::parse(
+                format!(r#"{{"start_utc_s":{start},"seconds_per_second":{speed},
+                "center_deg":[40,-111],"radius_km":10,"hours":[[0,1,-5,9,4,0],[1,1,-5,14,-2,0],[6,1,-5,-6,1,0]]}}"#).as_bytes(),
+            )
+            .unwrap();
+            let calm = [3.2f32, -2.6];
+            let at = |t: f64| event.wind_after(calm, t).unwrap_or((calm, calm.map(|v| f64::from(v) * t)));
+            assert!(event.wind_after(calm, start - 0.02).is_none());
+            let dt = 0.02;
+            for k in -50..5000 {
+                let t = start + f64::from(k) * dt;
+                let ((a, x), (b, y)) = (at(t), at(t + dt));
+                for j in 0..2 {
+                    assert!((b[j] - a[j]).abs() < 0.5, "speed {speed}: the wind steps from {} to {} at {t}", a[j], b[j]);
+                    let mean = 0.5 * f64::from(a[j] + b[j]);
+                    assert!((y[j] - x[j] - mean * dt).abs() < 2e-3, "speed {speed}: the gusts move {} m, the wind {} m", y[j] - x[j], mean * dt);
+                }
+            }
+            let (late, q) = (start + 70., event.at(start + 70.).unwrap());
+            assert_eq!(at(late).0, [q.plants[1], q.plants[2]]);
+        }
     }
 
     #[test]

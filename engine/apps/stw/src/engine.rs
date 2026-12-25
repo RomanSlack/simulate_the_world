@@ -1777,10 +1777,8 @@ impl Engine {
         // A front can blow ahead of the precipitation footprint. Match the
         // event's integrated transport even when the viewer crosses its edge.
         let load_spec = self.snow.as_ref().and_then(|_| std::env::var("STW_PLANT_SNOW").ok());
-        let wind = self.wind_override.unwrap_or_else(|| {
-            if let Some((q, _)) = event {
-                [q.plants[1], q.plants[2]]
-            } else if let Some(s) = &self.snowfall {
+        let calm = self.wind_override.unwrap_or_else(|| {
+            if let Some(s) = &self.snowfall {
                 [s.standalone.wind_east_ms, s.standalone.wind_north_ms]
             } else if load_spec.is_some() {
                 [plant_snow[1], plant_snow[2]]
@@ -1788,6 +1786,9 @@ impl Engine {
                 [3.2, -2.6] // afternoon valley breeze from the northwest (the lake), about 4 m/s
             }
         });
+        // a storm's wind eases in from the calm's, and the gusts travel on from where they were
+        let stormy = self.storm.as_ref().filter(|_| self.wind_override.is_none()).and_then(|s| s.wind_after(calm, self.world_t));
+        let wind = stormy.map_or(calm, |s| s.0);
         plant_snow[1..3].copy_from_slice(&wind);
         // The launcher selects its UTC after constructing the engine.
         let (epoch, initial_up) = *self.wind_epoch.get_or_insert((self.world_t, up));
@@ -1815,8 +1816,8 @@ impl Engine {
         let wind_field = {
             // Displacement since the clock's zero, not since this run began: the same second
             // always shows the same gust.
-            let travel_m = match event {
-                Some((q, _)) if self.wind_override.is_none() => q.wind_offset_m,
+            let travel_m = match stormy {
+                Some((_, travel)) => travel,
                 _ if self.wind_override.is_none() && self.snowfall.is_none() && load_spec.as_deref() == Some("cycle") => crate::plant_snow::cycle_offset(0., self.world_t),
                 _ => wind.map(|v| f64::from(v) * self.world_t),
             };

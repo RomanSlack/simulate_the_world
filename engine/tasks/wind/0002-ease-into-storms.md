@@ -2,10 +2,10 @@
 id: wind-0002
 layer: wind
 title: No jump when a storm event starts
-status: open
-owner:
-branch:
-claimed_at:
+status: review
+owner: fu-grass
+branch: swarm/fu-grass-3
+claimed_at: 2026-12-25
 depends: [wind-0001]
 metric: wind/field_step_at_event
 ---
