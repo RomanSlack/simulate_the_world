@@ -431,4 +431,49 @@ mod tests {
         assert!((gap_sunlit(0.5, 1.0) - 1.0).abs() < 1e-6);
         assert!(gap_sunlit(0.92, 0.5) < 0.1);
     }
+
+    /// The shader repeats these constants: near and far crowns must agree on them.
+    #[test]
+    fn shader_constants_match() {
+        let src = include_str!("../shaders/shrubs.slang");
+        let get = |name: &str| -> Vec<f32> {
+            let line = src.lines().find(|l| l.starts_with("static const") && l.contains(&format!(" {name} = "))).unwrap_or_else(|| panic!("{name} not in shrubs.slang"));
+            let v = line.split_once('=').unwrap().1.split(';').next().unwrap();
+            v.replace("float2(", "").replace("float4(", "").replace(')', "").split(',').map(|x| x.trim().parse().unwrap()).collect()
+        };
+        assert_eq!(get("SAGE_COVER"), [SAGE_COVER]);
+        assert_eq!(get("SAGE_OCC"), [SAGE_OCC]);
+        assert_eq!(get("SAGE_H_M"), [SAGE_H_M]);
+        assert_eq!(get("NEAR_FADE_M"), NEAR_FADE_M);
+        assert_eq!(get("SAGE_FADE_M"), SAGE_FADE_M);
+        assert_eq!(get("ZONE_M"), ZONE_M);
+        assert_eq!(get("ZONE_CLOSE"), [ZONE_CLOSE]);
+        assert_eq!(get("H_CLASS"), H_CLASS);
+    }
+
+    #[test]
+    fn site_rules() {
+        let sage = [1.0, 0.2, 3.0, 0.0];
+        let s = Site::of([[0.0, 0.2, 3.0, 0.0], sage], 1.0, None, 1300.0).expect("sage steppe outside the lidar box");
+        assert!(s.sage && (s.occ_mean * s.c_in - SAGE_COVER).abs() < 1e-6);
+        // foothill zone: a conifer community's 3 to 6 m canopy is thicket; above it, it is not
+        let conifer = [[0.0; 4]; 2];
+        let cell = Some([0.2, 0.26, 0.1, 0.1]);
+        let low = Site::of(conifer, 1.0, cell, 1600.0).expect("thicket");
+        let high = Site::of(conifer, 1.0, cell, 2600.0).expect("low shrubs");
+        assert!(!low.sage && low.hbar > high.hbar && low.occ_mean * low.c_in > high.occ_mean * high.c_in);
+        assert!(Site::of(conifer, 1.0, None, 1600.0).is_none());
+    }
+
+    #[test]
+    fn near_handover_covers_every_crown_once() {
+        for sage in [false, true] {
+            assert_eq!(near::near_fade(sage, 1.0), 1.0);
+            assert_eq!(near::near_fade(sage, 500.0), 0.0);
+        }
+        for i in 0..1000u32 {
+            let u = near::near_u(stw_procgen_core::noise::pcg3d([i, 7, 9]));
+            assert!((0.0..1.0).contains(&u));
+        }
+    }
 }

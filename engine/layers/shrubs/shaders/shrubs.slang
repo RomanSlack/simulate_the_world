@@ -330,7 +330,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     // bottom for the view ray (h0 < 0: it meets the canopy from above) and at the top for a sun ray
     float lo = max(h0, 0.0);
     float slope = length(dt);
-    int K = int(clamp(ceil((hmax - lo) * slope / (WALK_STEP * cell)), 1.0, float(WALK_MAX)));
+    int K = int(clamp(ceil((hmax - lo) * slope / (WALK_STEP * cell)), 1.0, h0 < 0.0 ? float(WALK_MAX) : 4.0)); // a sun ray 4 stations up has met what shades it
     float span = min(hmax - lo, WALK_STEP * cell * float(K) / max(slope, 1e-3));
     float dh = span / float(K); // height per station
     float hb = h0 < 0.0 ? hmax - span : lo;
@@ -347,7 +347,9 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
             float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0; // m, from the cell origin
             float3 off = cs - in_cell; // cell origin relative to the camera (m)
             Patch pa = pa0; // membership around this station
-            if (pa.zt > -9.0 && dot(cs - p0, cs - p0) > 4.0)
+            // the pixel's own noise and gradient serve within 6 m, less than the smallest strong octave's half wave
+            bool away = pa.zt > -9.0 && dot(cs - p0, cs - p0) > 36.0;
+            if (away)
             {
                 float keep2;
                 float4 zz = patch_noise(lattice_at(cs), foot, keep2);
@@ -367,7 +369,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                     float3 q = off + (float3(dd) + j) * cell; // lattice point, camera-relative
                     float hn = dot(q - p0, n);
                     float3 base = q - n * hn;
-                    float pp = patch_prob(pa, base - (dot(cs - p0, cs - p0) > 4.0 ? cs : p0));
+                    float pp = patch_prob(pa, base - (away ? cs : p0));
                     // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
                     bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
                     if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
@@ -378,7 +380,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                         hk *= (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0) * lerp(0.45, 1.0, smoothstep(0.3, 0.9, pp));
                         // the thicket domes: tallest in the middle of a clone, low at its rim
                         if (pa.zt > -9.0)
-                            hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (dot(cs - p0, cs - p0) > 4.0 ? cs : p0)) - pa.zt));
+                            hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
                         float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
                         if (sage)
                         {
@@ -429,12 +431,12 @@ float3 veg_rgb(float3 b)
     return float3(dot(b, float3(0.686, 0.504, -0.149)), dot(b, float3(0.020, 0.737, 0.227)), dot(b, float3(-0.257, -0.180, 1.527)));
 }
 
-// Canopy colour: the converted band means less the flight's residual path radiance (0.010,
-// NEON's 400 nm reads above its 440 nm), then green by 12% (fitted: vv014's lit oak slopes
-// measure r/g 0.77 in the photograph, the colorimetric value under D65 is 0.88).
+// Canopy colour: the converted band means less part of the flight's residual path radiance
+// (0.006), then hue and level fitted between two photographs of the same oak: vv014's lower
+// slopes (r/g 0.67 to 0.70, b/g 0.46 through 3 km of air) and refs/olympus/ascent-05 (0.93, 0.43).
 float3 canopy_hue(float3 b)
 {
-    return max(veg_rgb(b) - 0.010, 0.2 * b) * float3(0.92, 1.07, 0.98) * 1.12;
+    return max(veg_rgb(b) - 0.006, 0.2 * b) * float3(0.93, 1.0, 1.0) * 0.88;
 }
 
 // Foliage relief on a crown surface: noise of 1 m to 0.125 m over the footprint. xyz gradient
@@ -753,7 +755,15 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         if (sagey)
                             hmax = 1.45 * SAGE_H_M;
                         float3 shear = wind_shear(p, n);
-                        Hit hv = crowns_along(lp.p, lp.sub, p, p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
+                        // where every crown on the ray is drawn as leaves, only the shadow is left to find
+                        Hit hv;
+                        hv.hit = 0.0;
+                        hv.t = -1e9;
+                        hv.nrm = n;
+                        hv.tint = float3(1.0, 1.0, 1.0);
+                        hv.hk = hbar;
+                        if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : NEAR_FADE_M.y) - 3.0)
+                            hv = crowns_along(lp.p, lp.sub, p, p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
                         float3 dsun = -l + shear * ndl;
                         float3 Le;
                         if (hv.hit > 0.5)
@@ -767,14 +777,14 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             if (ndl > 0.04)
                             {
                                 Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
-                                lit = hs.hit > 0.5 ? exp(-1.6 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
+                                lit = hs.hit > 0.5 ? exp(-1.0 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
                             float3 nc = normalize(hv.nrm - 0.42 * gt);
                             float cav = clamp(1.0 + 0.6 * lr.w, 0.45, 1.4);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
-                            float ao = lerp(1.0, lerp(0.35, 1.0, up_h), c_in) * min(cav, 1.15);
+                            float ao = lerp(1.0, lerp(0.5, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
                             shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;

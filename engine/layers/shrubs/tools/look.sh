@@ -9,8 +9,14 @@ BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 PH="--trees --forest --rock --shrubs --materials analytic"
 one() { local n=$1; shift; mkdir -p "$OUT/raw/$n"
-  tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
-    || { echo "FAIL $n"; tail -4 "$OUT/raw/$n/log.txt"; return; }
+  # the pod's GPU is shared: an allocation failure still writes a (broken) frame, so check and retry
+  local t; for t in 1 2 3 4; do
+    timeout -k 5 280 tools/gpu-lock --shared timeout -k 5 150 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
+      && ! grep -q "Out of Memory" "$OUT/raw/$n/log.txt" && break
+    rm -f "$OUT/raw/$n/"*.ppm
+    [ $t = 4 ] && { echo "FAIL $n"; tail -4 "$OUT/raw/$n/log.txt"; return; }
+    echo "retry $n: $(grep -m1 -iE "memory|panicked|error" "$OUT/raw/$n/log.txt" | cut -c1-120)"; sleep $((8 * t))
+  done
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=93)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"; }
 pose() { python3 -c "
 import json;v=json.load(open('bench/mountains/views.json'))['$1'];p=v['pose'];W,H=v['size']
@@ -18,7 +24,7 @@ print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%
 P=40.701214,-111.858794
 O=${OAK:-40.6700,-111.7900}
 for v in $VIEWS; do
-  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge 2 ]; do wait -n; done
   case $v in
     vv*) one $v $(pose $v) $PH "$@" & ;;
     owner) one $v --stand $P,156,2 --utc 2012-06-25T21:00 $FULL "$@" & ;;
