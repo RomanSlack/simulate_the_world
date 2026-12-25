@@ -137,6 +137,7 @@ impl Shrubs {
     /// `geology.rock` is in the graph (shrubs then cover the non-rock part only). `hiders`:
     /// which of [`TREES_SURFACE`] and [`GRASS_SURFACE`] are in the graph (the pixels they cover
     /// are skipped).
+    #[allow(clippy::too_many_arguments)]
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, cover: &ShrubCover, rock_ends: Option<[[f32; 4]; 9]>, hiders: &[ResourceId]) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs", SPIRV);
