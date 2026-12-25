@@ -111,10 +111,12 @@ pub fn drift_offsets(winds: &[(f32, f32)]) -> Vec<[i32; 2]> {
 }
 pub const MAX_OFFSETS: usize = 1024;
 
+type BakeKey = ((u8, u64, u64), i32);
+
 /// What the drift map depends on: grass's anchor, and to a centimetre the snow depth, since
 /// `grass.emergent` holds what stands out of the snow. By the anchor alone, an observer standing
 /// in a storm kept the drifts behind tufts long buried.
-fn bake_key(anchor: (u8, u64, u64), depth_m: f32) -> ((u8, u64, u64), i32) {
+fn bake_key(anchor: (u8, u64, u64), depth_m: f32) -> BakeKey {
     (anchor, (depth_m * 100.0).round() as i32)
 }
 
@@ -151,7 +153,7 @@ struct Shared {
     drift_view: wgpu::TextureView,
     offsets: wgpu::Buffer,
     /// [`bake_key`] the drift map was baked for; set_frame asks for a bake when it changes.
-    baked: std::cell::RefCell<Option<((u8, u64, u64), i32)>>,
+    baked: std::cell::RefCell<Option<BakeKey>>,
     bake_now: std::cell::Cell<bool>,
     width: u32,
     height: u32,
