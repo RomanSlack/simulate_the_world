@@ -78,7 +78,8 @@ const CHOKECHERRY: ShrubKind = ShrubKind {
     north: 0.3,
 };
 
-/// Sizes and leaves of `trees-broadleaf`'s forms/coyote_willow_dogwood.rs; shares are estimates.
+/// Sizes of `trees-broadleaf`'s forms/coyote_willow_dogwood.rs, the leaves as measured (that form takes
+/// the 0.02 of gloss off that its shader adds), dogwood with its red winter bark; shares are estimates.
 const COYOTE_WILLOW: ShrubKind = ShrubKind {
     name: "coyote willow",
     height_m: [1.6, 2.6, 4.0],
@@ -87,7 +88,7 @@ const COYOTE_WILLOW: ShrubKind = ShrubKind {
     lobes: 12,
     lobe_r: 0.32,
     lobe_flat: 1.3,
-    stems: 11,
+    stems: 7,
     stem_r: 0.0043,
     spread: 0.85,
     crook: 0.05,
@@ -96,7 +97,7 @@ const COYOTE_WILLOW: ShrubKind = ShrubKind {
     leaf_m: [0.085, 0.0061],
     leaf_up: 0.6,
     lai: 2.5,
-    refl: [0.084, 0.109, 0.051],
+    refl: [0.104, 0.129, 0.071],
     trans: [0.062, 0.087, 0.0],
     days: [105.0, 138.0, 285.0, 308.0],
     autumn: [0.34, 0.27, 0.06],
@@ -113,15 +114,19 @@ const REDOSIER_DOGWOOD: ShrubKind = ShrubKind {
     height_m: [1.0, 1.9, 3.0],
     width: 1.45,
     foot: 0.10,
-    stems: 9,
+    lobes: 10,
+    lobe_r: 0.38,
+    lobe_flat: 0.7,
+    stems: 11,
+    stem_r: 0.0026,
     spread: 0.6,
     crook: 0.15,
-    bark: [0.130, 0.085, 0.045],
+    bark: [0.190, 0.057, 0.060],
     leaf: Leaf::Oval,
     leaf_m: [0.080, 0.045],
     leaf_up: 0.0,
     lai: 3.0,
-    refl: [0.071, 0.106, 0.019],
+    refl: [0.091, 0.126, 0.039],
     trans: [0.079, 0.107, 0.0],
     days: [110.0, 140.0, 270.0, 295.0],
     autumn: [0.26, 0.075, 0.045],
@@ -137,7 +142,7 @@ pub const KINDS: &[ShrubKind] = &[
     OAK,
     MAPLE,
     mahogany::CURL_LEAF,
-    mahogany::ALDERLEAF,
+    ALDERLEAF_MAHOGANY,
     serviceberry::SASKATOON,
     UTAH_SERVICEBERRY,
     CHOKECHERRY,
@@ -160,3 +165,6 @@ const RED_ELDERBERRY: ShrubKind = ShrubKind { days: [97.0, 122.0, 272.0, 290.0],
 /// Taller than its form's table: PLANTS gives 2 to 4 m and USU a mean near 4.6 m for Utah, against
 /// 1 to 2 m farther north and west (second check of the tables; the sources disagree).
 const UTAH_SERVICEBERRY: ShrubKind = ShrubKind { height_m: [1.2, 2.4, 3.4], ..serviceberry::UTAH };
+
+/// Days and plumes as the second check of the tables read them (the turn on day 268 is an estimate).
+const ALDERLEAF_MAHOGANY: ShrubKind = ShrubKind { days: [97.0, 128.0, 268.0, 286.0], accent_days: [200.0, 225.0], ..mahogany::ALDERLEAF };
