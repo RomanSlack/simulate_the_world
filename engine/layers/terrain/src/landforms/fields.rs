@@ -566,12 +566,14 @@ mod tests {
             let sum: f32 = a.grounds(m as u32, j as u32).0.iter().map(|g| g.1).sum();
             assert!((sum - 1.0).abs() < 1e-5);
         }
-        // and across the tile edge no jump from one cell to the next beyond what the hills do elsewhere
-        let step = |o: i64| (-40..40).map(|c| {
-            let at = |c: i64| a.site((((I + c) << SHIFT) + half) as u32, (((J + o) << SHIFT) + half) as u32).area.log2();
-            (at(c + 1) - at(c)).abs()
-        }).fold(0.0f32, f32::max);
-        assert!(step(10) < 4.0, "{}", step(10));
+        // the edge between two tiles is no rougher than any other column
+        let rough = |c: i64| (-50..50).map(|o: i64| {
+            let at = |c: i64| a.site((((I + c) << SHIFT) + half) as u32, (((J + o) << SHIFT) + half) as u32);
+            let (p, q) = (at(c), at(c + 1));
+            (p.area / q.area).log2().abs() + (p.above_channel - q.above_channel).abs() / 10.0
+        }).sum::<f32>();
+        let all = (-50..50).map(rough).sum::<f32>() / 100.0;
+        assert!(rough(-1) < 1.5 * all, "{} {all}", rough(-1));
     }
 
     #[test]
