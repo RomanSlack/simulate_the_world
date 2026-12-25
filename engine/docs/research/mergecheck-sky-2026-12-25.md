@@ -4,7 +4,7 @@ Lane `mergecheck-sky`. Scope: atmosphere, clouds, weather, lighting-gi, celestia
 
 ## Result
 
-The swarm branch (first checked at 521029e00, then at each push up to 5d9e9faa3) holds the approved text in this scope. Three faults were found in round 1. The deleted hand-over files did reach the branch with foliage F8 and are back since 7069f21e1. The garbled test file in air-smoke and air-sum is still open. Round 2 is below.
+The swarm branch (first checked at 521029e00, then at each push up to 5d9e9faa3) holds the approved text in this scope. Three faults were found in round 1. The deleted hand-over files did reach the branch with foliage F8 and are back since 7069f21e1. The garbled test file in air-smoke and air-sum was repaired by its lane at 01:13 (72d1eff6c). Round 2 is below.
 
 | Where | Finding | Repair |
 |---|---|---|
@@ -39,7 +39,7 @@ The swarm branch (first checked at 521029e00, then at each push up to 5d9e9faa3)
 
 Not covered: README and log text, merges made after 00:46, and whether a clean merge of two approved changes looks right. A clean merge can still be wrong in meaning; only a build and pictures show that.
 
-## Round 2: before and after each push (00:56 to 01:40)
+## Round 2: before and after each push (00:56 to 01:36)
 
 Each branch was read for passes, flags and default switches in `apps/stw`, conflict marks, deleted files and unread hand merges. "Joined" means a trial merge with `git merge-tree`, then a comparison line by line: did a line that either side added vanish, did a line it removed come back. Nothing was compiled.
 
@@ -66,7 +66,17 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | sky train S8, on the fixes train | dce250f47 | clean; `camera-optics` letter for letter as in mx-build, `wb_keep: 0.7` |
 | bundle-green-4, newer | 692efbbf5 | clean; joins the tip 5d9e9faa3 without a code conflict |
 | mx-build, newer | a6294b6e5 | clean; one bench commit |
-| air-sum, newer | 80f69dfe1 | FAULT still there; repair ready as `/data/stw/swarm/merge/changes/extra_aerosol.patch` |
+| air-sum, newer | 80f69dfe1 | FAULT still there at that time, see the last row |
+| swarm tip, sky train S8 | dce250f47 | pushed 01:17, clean before and after |
+| foliage F11 | ee98bd822 | clean; near blades keep `plant_sky` and `sun_height_k` when joined with S8. Commit 8a0b23519 had no picture of its own when it was merged |
+| bundle-green-4, newest | 52345e060, 2a48e27a1, aafd6d8fa | clean, tip inside |
+| terrain T11 | a8ae6bd81, 9389673f2 | clean; hand merge 09622c4a8 keeps the slopes ground first and the scrub line after it |
+| swarm tip, terrain T11 | 9593b6c34 | clean; stands on a8ae6bd81, so without the small-stones commit 9389673f2 |
+| sky train S9 | fe1f8cb4d | clean; audit-lighting only, which F12 holds too |
+| bundle-snow-2 | 5c56598b3 | clean; joins the tip and F12, only the gallery index needs both sides |
+| swarm tip, foliage F12 | b3ce2b37b, 8a17a9bef | clean |
+| terrain T12 | 20bc0de61 | clean; test code only |
+| air-sum, air-smoke, repaired | 2a6268008, fed11ed96 | the garbled test file is right again (72d1eff6c). Shaded air is off by default since 5e33ab25a, and still off after merge 32e241b08 |
 
 ### Joins tried
 
@@ -669,3 +679,17 @@ Each branch was read for passes, flags and default switches in `apps/stw`, confl
 | 5d9e9faa3 | 25 01:02 | Merge foliage train F9 (4361d187b) into the terrain train | clean |
 | 03078e602 | 25 01:01 | Merge swarm/mh-4-fixes-f9 (2b1dcf9b, bundle-fixes without agree-rock) into the terrain train | clean |
 | 1f18fea65 | 25 01:07 | Merge swarm/bundle into the sky train (acd9501cc) | clean |
+| 09622c4a8 | 25 01:04 | Merge swarm/slopes (8122324c) into terrain train T11: hillsides with their own cover, no tan s | by hand, kept: app.slang |
+| 1337b82b8 | 24 22:43 | Merge origin/swarm/2026-12-25 into swarm/slopes | by hand, kept: app.slang |
+| 52345e060 | 25 01:12 | Merge the swarm tip 5d9e9faa3 (terrain T9, fixes, foliage F9) into bundle-green | clean |
+| ee98bd822 | 25 01:14 | Merge swarm/bundle-green-4 (2a48e27a) into the foliage train | clean |
+| 804f6f680 | 25 01:12 | Merge origin/swarm/2026-12-25 (5d9e9faa) into the foliage train | clean |
+| 758fd1a9d | 25 01:06 | Merge swarm/audit-lighting (3c5da84b) into the foliage train | clean |
+| 9593b6c34 | 25 01:17 | Merge swarm/train-sky-s8 (dce250f47) into terrain train T11 | clean |
+| b3ce2b37b | 25 01:18 | Merge origin/swarm/2026-12-25 (dce250f4, sky S8) into the foliage train | clean |
+| fe1f8cb4d | 25 01:17 | Merge commit '3c5da84b' into train-sky-s9 | clean |
+| aafd6d8fa | 25 01:21 | Merge the swarm tip dce250f4 (sky bundle) into bundle-green | clean |
+| 5c56598b3 | 25 01:08 | Merge origin/swarm/2026-12-25 (5d9e9faa, fixes train) into bundle-snow | clean |
+| 733383bee | 25 01:04 | Merge swarm/scout-snowwater-snow (b9d4b5eb) into bundle-snow: snow lies by terrain, wind and s | clean |
+| 8a17a9bef | 25 01:22 | Merge origin/swarm/2026-12-25 (9593b6c3, terrain T11) into the foliage train | clean |
+| 2a6268008 | 25 01:16 | Merge remote-tracking branch 'origin/swarm/air-sum' into swarm/air-inversion | clean |
