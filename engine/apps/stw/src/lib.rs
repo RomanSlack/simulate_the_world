@@ -2,6 +2,7 @@
 //! shows (bench-0012). The `stw` binary (`src/main.rs`) is the window and headless
 //! front end over these modules.
 
+mod air_shade;
 pub mod alpine;
 mod blocks;
 mod duff;
