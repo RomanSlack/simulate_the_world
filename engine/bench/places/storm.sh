@@ -39,3 +39,13 @@ one west-1530 --stand $P,280,3 --utc 2012-05-24T22:57 $S "${X[@]}"      # bright
 one east-1830 --stand $P,100,8 --fov 70 --utc 2012-05-25T01:57 $S "${X[@]}"  # antisolar side
 one wide-1530 --stand 40.6560,-111.7900,300,-5 --eye 600 --fov 60 --utc 2012-05-24T22:57 $S "${X[@]}"
 wait
+# The whole storm as one clip (400 frames, 13:00 to 19:00 solar), for jumps between stages:
+#   lapse NAME START END: writes OUT/NAME.mp4 and per frame statistics to NAME.jsonl.
+lapse() {
+  [[ ,$WANT, == *,$1,* ]] || return 0
+  tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --stand $P,156,2 --size 960x540 --utc "$2" --time-lapse "$3,4" --step 1 --once \
+    --record "$OUT/$1.mp4" --record-width 960 --record-fps 100 --stats "$OUT/$1.jsonl" $FULL $S "${X[@]}" > "$RAW/$1.txt" 2>&1 < /dev/null \
+    && echo "ok $1" || { echo "FAIL $1"; tail -3 "$RAW/$1.txt" | cut -c1-300; }
+}
+lapse lapse-all 2012-05-24T20:27 2012-05-25T02:27
+lapse lapse-onset 2012-05-24T21:24 2012-05-24T22:24
