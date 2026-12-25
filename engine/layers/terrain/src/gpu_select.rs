@@ -885,6 +885,18 @@ impl GpuSelect {
     }
 }
 
+/// Threads for the frame's own parallel loop. Tree placement, grass windows and the lake
+/// mirror run on rayon's global pool, in pieces of up to tenths of a second, and a worker
+/// takes a job from outside the pool only when it has none of its own left: on the global
+/// pool the frame waited for such a piece to end (terrain-0048).
+fn frame_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let n = (rayon::current_num_threads() / 2).clamp(1, 4);
+        rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("terrain-frame-{i}")).build().expect("frame threads")
+    })
+}
+
 impl TerrainGpu {
     fn gsel(&mut self) -> &mut GpuSelect {
         self.gsel.as_mut().expect("TerrainGpu::new_gpu_driven")
@@ -1207,7 +1219,7 @@ impl TerrainGpu {
         // (the order, and so the job list, is unchanged)
         {
             use rayon::prelude::*;
-            let built: Vec<_> = pending
+            let built: Vec<_> = frame_pool().install(|| pending
                 .par_iter()
                 .map(|&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from)| {
                     let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
@@ -1218,7 +1230,7 @@ impl TerrainGpu {
                     job.fine[0][3] = from.map_or(0, |o| o as i32 + 1);
                     job
                 })
-                .collect();
+                .collect());
             self.jobs.extend(built);
         }
         out.generated = self.jobs.len() as u32;
@@ -1712,6 +1724,33 @@ mod tests {
                 assert_eq!(t.get(&gone), m.get(&gone).copied());
             }
         }
+    }
+
+    /// The frame's loop finishes while background work holds every worker of the global pool
+    /// (on the global pool it would never return here).
+    #[test]
+    fn frame_loop_runs_while_the_global_pool_is_full() {
+        use rayon::prelude::*;
+        use std::sync::mpsc::channel;
+        let wait = std::time::Duration::from_secs(30);
+        let (started, on) = channel();
+        let (off, hold) = channel::<()>();
+        let hold = std::sync::Arc::new(std::sync::Mutex::new(hold));
+        let n = rayon::current_num_threads();
+        for _ in 0..n {
+            let (started, hold) = (started.clone(), hold.clone());
+            rayon::spawn(move || {
+                started.send(()).unwrap();
+                let _ = hold.lock().unwrap().recv(); // until the test drops `off`
+            });
+        }
+        for _ in 0..n {
+            on.recv_timeout(wait).expect("global pool busy");
+        }
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(frame_pool().install(|| (0..10_000u64).into_par_iter().sum::<u64>())));
+        assert_eq!(rx.recv_timeout(wait).expect("the frame waited for background work"), 49_995_000);
+        drop(off);
     }
 
     /// The GPU page walk relies on nesting: every page has its parent page (level
