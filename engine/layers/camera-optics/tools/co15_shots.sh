@@ -17,7 +17,7 @@ for v in ${VIEWS:-vv009 vv001 vv014}; do
   [ "$v" = vv009 ] && { bench/mountains/render.sh vv009 "$d.taa" --warm 400 --taa on "$@" >/dev/null && png "$d.taa/shot-00000.ppm" "$OUT/${TAG}_vv009taa.png" && echo "${TAG}_vv009taa ok"; rm -rf "$d.taa"; }
   rm -rf "$d"
 done
-O=(); for x in "$@"; do [ "$x" = --photo-camera ] || O+=("$x"); done  # stw has no --photo-camera (render.sh's)
+O=("$@")
 OWNER=(--clouds --trees --grass --materials analytic --stand 40.701214,-111.858794,156,2 --warm 400 --taa on)
 for t in ${OWNER_TIMES:-1500 2030}; do
   case $t in 1500) u=2012-06-25T21:00 ;; 2030) u=2012-06-26T02:30 ;; esac

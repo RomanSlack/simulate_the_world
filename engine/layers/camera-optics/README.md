@@ -357,3 +357,8 @@ The sky background also changed in 05. See proposed ADR 0063.
 ### 2026-12-24, sign of the exposure compensation (time-slider-0006, swarm night)
 
 `ExposureProgram::compensation_ev` did the reverse of its doc. Positive is now brighter. Spikes s15 and s16 pass it, so their sense flips.
+- 2026-12-24: camera-optics-0017 (swarm-camera, second shift), exposure constants from the raw files instead of from taste.
+  - **Measured** (`tools/exposure_follow.py`, 92 daylight raws with EXIF against their own JPEGs): the reading a camera develops at moves with the frame's average by **0.75** (Theil-Sen, bootstrap 90% 0.68 to 0.80; 0.76 for frames over EV100 13, 0.66 under it). Where the frame reads EV100 14.4, this engine's clear noon light, the JPEGs sit **+0.33 stop** over the median curve (44 sunlit scenes, 0.21 to 0.48; all 92: +0.38, 0.24 to 0.52).
+  - So +0.33 stays, now as a measurement. The follow shares 0.4 (bright frames) and 0.8 (dark frames) were wrong for bright frames: 0.4 is what overexposed hazy and pale views. One share, 0.75, both ways (`STEADY_FOLLOW`).
+  - Limit: the files do not say what light fell on the scene, so 0.75 contains following the light as well: an upper bound for following the view.
+  - `--wb-keep` default 0.5 dropped to 0: the pairs hold balanced raws and no true light colour, so it cannot be derived from them.

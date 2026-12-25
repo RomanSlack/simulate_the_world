@@ -16,12 +16,12 @@
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field|photo]
-//!     [--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
-//!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame] [--wb-keep 0..1] [--ev-comp STOPS]  (camera-optics-0015: the camera's photo signature, on by default;
-//!     `--clean-camera` turns it off for camera-neutral photo scoring, ADR 0035. `--look photo`:
+//!     [--photo-camera|--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
+//!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame] [--wb-keep 0..1] [--ev-comp STOPS]  (camera-optics-0015: the camera's photo signature, on with `--photo-camera`;
+//!     `--clean-camera` is the camera for camera-neutral photo scoring, ADR 0035. `--look photo`:
 //!     a photographer's grade for shots to post, never scored)
-//! Pictures default to `--response camera`, `--meter light`, `--wb-keep 0.5`, `--ev-comp 0.33`
-//! (ADR 0116); `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
+//! `--photo-camera` (ADR 0116; default if `VIEWING_CAMERA`) is the signature, `--response camera`,
+//! `--meter light` and `--ev-comp 0.33`; `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
 //! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to AOD 0.050 and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
@@ -650,6 +650,10 @@ fn season_key(args: &Args, w: clock::Utc) -> String {
     format!("albedo {albedo}  lakes m{lakes:02}  snow {snow}  clouds {clouds}")
 }
 
+/// Whether pictures default to the viewing camera of ADR 0116 (`--photo-camera`) or to the scoring
+/// camera (`--clean-camera`).
+const VIEWING_CAMERA: bool = false;
+
 impl Run {
     /// Builds the engine for world instant `world` (startup, and again when the date moves
     /// into another season's data, ADR 0039 decision 3).
@@ -738,7 +742,9 @@ impl Run {
         engine.set_utc(world).expect("utc");
         // Scoring keeps the neutral camera below; every other view is developed as the median of 92
         // real cameras develops its own raw files (camera-optics-0016).
-        let clean = std::env::args().any(|a| a == "--clean-camera");
+        // `VIEWING_CAMERA` false: that camera needs `--photo-camera` (ADR 0116 is Proposed).
+        let flag = |f: &str| std::env::args().any(|a| a == f);
+        let clean = flag("--clean-camera") || !(VIEWING_CAMERA || flag("--photo-camera"));
         if args.stand.is_some() {
             // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
             // response, lens shading corrected like a phone JPEG. Flags below override.
@@ -749,11 +755,8 @@ impl Run {
         }
         if !clean {
             engine.exposure.response = stw_camera_optics::CameraResponse::CameraMedian;
-            // A third of a stop over the meter: at 0 blind critics found shaded ground, valley trees
-            // and vv014 too dark; cumulus stays inside the range of 36 real photos (ADR 0116).
-            engine.exposure.ev_comp = 0.33;
-            // Low sun stays warm: half of the way from daylight to neutral.
-            engine.exposure.wb_keep = 0.5;
+            // Where those cameras put sunlit scenes over their own meter (measured, ADR 0116).
+            engine.exposure.ev_comp = stw_camera_optics::exposure::SUNLIT_COMPENSATION_EV;
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--ev-comp").nth(1) {
             engine.exposure.ev_comp = a.parse().expect("--ev-comp <stops, positive = brighter>");
@@ -817,7 +820,7 @@ impl Run {
             Some("photo") => engine.exposure.look = Some(stw_camera_optics::Look::PHOTO),
             Some(x) => panic!("--look off|agx|cinematic|wide|balanced|field|photo, not {x}"),
         }
-        // camera-optics-0015: the camera's photo signature, on by default; each part has its own
+        // camera-optics-0015: the camera's photo signature, part of `--photo-camera`; each part has its own
         // flag, `--clean-camera` turns all of them off (photo-matched scoring, ADR 0035).
         if clean {
             engine.exposure.photo = stw_camera_optics::PhotoCamera::CLEAN;
