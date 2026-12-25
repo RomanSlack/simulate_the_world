@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn flat_ground_hides_nothing_that_stands_on_it() {
-        let h = EyeHorizon::new(AXES, wide(), &ground(|e, n| -0.1));
+        let h = EyeHorizon::new(AXES, wide(), &ground(|_, _| -0.1));
         assert!(!h.hides(DVec3::new(40.0, 5.0, 2.0), 2.0));
         assert!(h.shades(DVec3::new(40.0, 5.0, 2.0), 2.0, DVec3::new(0.0, 0.6, 0.8), &[]));
     }
