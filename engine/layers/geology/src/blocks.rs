@@ -6,7 +6,7 @@ use glam::{IVec3, Mat3, Vec3};
 
 /// Block edges over the level's size `s`: strike, down dip, across the beds.
 fn shape(s: f32) -> Vec3 {
-    Vec3::new(1.0, 1.2 + s / TOP, 0.62)
+    Vec3::new(1.0, 1.2 + 1.4 * s / TOP, 0.62)
 }
 const JITTER: f32 = 0.72;
 pub const TOP: f32 = 11.0;
@@ -56,7 +56,7 @@ fn offset(k: IVec3, seed: u32) -> f32 {
     let own = unit(hash(k.x as u32, k.y as u32, k.z as u32, seed ^ 0x1b87_3593));
     let rib = unit(hash(k.x as u32, k.y.div_euclid(3) as u32, 9, seed.wrapping_add(5)));
     let col = unit(hash(k.x as u32, 3, 7, seed.wrapping_add(11)));
-    0.9 * (own - 0.5) + 1.1 * (rib - 0.5) + 0.9 * (col - 0.5) - 1.6 * ((col - 0.86) * 20.0).clamp(0.0, 1.0) + 0.22
+    0.5 * (own - 0.5) + 0.8 * (rib - 0.5) + 1.5 * (col - 0.5) - 1.6 * ((col - 0.86) * 20.0).clamp(0.0, 1.0) + 0.17
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(same, 2000);
         // pinned: a change here moves every block on the planet
         let c = locate(Vec3::new(3.3, -7.1, 12.8), 0x1f3d_5b79);
-        eprintln!("pin {:?} {:#010x}", c.k, l.child(&c).0);
+        assert_eq!((c.k, l.child(&c).0), (IVec3::new(3, -8, 12), 0x2d16_95a5));
     }
 
     #[test]
@@ -245,7 +245,7 @@ mod tests {
                 differ += (h.hit && !l2.solid(&h.cell)) as u32;
             }
             eprintln!("radius {r} m: {differ} of {count} blocks exist for one of two pixels 0.2 m apart only");
-            assert!(differ * 50 < count);
+            assert!(differ * 100 < count);
         }
     }
 }

@@ -11,7 +11,7 @@
 // CPU twin: src/blocks.rs, same constants. Levels finer than the footprint return the mean of
 // their light instead (ADR 0010, rb_mean_light).
 
-static const float3 RB_SHAPE = float3(1.0, 1.2, 0.62); // block edges over the level's size: strike, down dip (plus S / 11 m: the great blocks are long), across beds
+static const float3 RB_SHAPE = float3(1.0, 1.2, 0.62); // block edges over the level's size: strike, down dip (plus 1.4 S / 11 m: the great blocks are long), across beds
 static const float RB_JITTER = 0.72;                   // spread of a joint's position, in cells
 static const float RB_TOP = 11.0;                      // size of the largest blocks (m), each level a third of the last
 static const float RB_AMP = 0.30;                      // spread of the blocks' offsets over the level's size
@@ -19,6 +19,7 @@ static const float RB_ROOF = 1.7;                      // no block reaches furth
 static const float RB_TURN = 0.22;                     // turn of a block's own joints against its parent's
 static const float RB_LEVEL_TONE = 0.982;              // mean darkening of one level's joints
 static const float RB_TONE_MEAN = 0.913;               // of all five
+static const float RB_SELF_SHADE = 1.08;               // the measured albedo is of rough rock from above: its own shade is in it already
 static const uint RB_LEVELS = 5u;
 static const uint RB_EYE_STEPS = 10u;
 static const uint RB_SUN_STEPS = 6u;
@@ -72,7 +73,7 @@ float rb_offset(int3 k, uint seed)
     float own = rb_u(rb_hash(uint(k.x), uint(k.y), uint(k.z), seed ^ 0x1b873593u));
     float rib = rb_u(rb_hash(uint(k.x), uint(int(floor(float(k.y) / 3.0))), 9u, seed + 5u));
     float col = rb_u(rb_hash(uint(k.x), 3u, 7u, seed + 11u));
-    return 0.9 * (own - 0.5) + 1.1 * (rib - 0.5) + 0.9 * (col - 0.5) - 1.6 * saturate((col - 0.86) * 20.0) + 0.22;
+    return 0.5 * (own - 0.5) + 0.8 * (rib - 0.5) + 1.5 * (col - 0.5) - 1.6 * saturate((col - 0.86) * 20.0) + 0.17;
 }
 
 struct RbHit { bool hit; float t; uint axis; RbCell c; };
@@ -139,7 +140,9 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
     for (uint l = 0u; l < RB_LEVELS; ++l)
     {
         float w = saturate((S / fp - 1.2) / 1.8);
-        bool draw = w > 0.0 && !(stone && l < 2u);
+        // some faces stay whole at this size: large clean faces lie beside broken ones
+        bool whole = l > 0u && rb_u(rb_hash(seed, 21u, l, 23u)) < 0.60 - 0.35 * busy;
+        bool draw = w > 0.0 && !whole && !(stone && l < 2u);
         float3 m0 = M[0], m1 = M[1], m2 = M[2];
         float3 c0 = cross(m1, m2), c1 = cross(m2, m0), c2 = cross(m0, m1);
         float id = 1.0 / dot(m0, c0);
@@ -155,8 +158,8 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
         if (draw)
         {
             float quiet = 0.3 + 0.7 * busy;
-            float amp = RB_AMP * S * quiet;
-            float3 size = S * (RB_SHAPE + float3(0.0, S / RB_TOP, 0.0)), inv = 1.0 / size;
+            float amp = RB_AMP * S * quiet * (l < 2u ? 1.0 : 0.7);
+            float3 size = S * (RB_SHAPE + float3(0.0, 1.4 * S / RB_TOP, 0.0)), inv = 1.0 / size;
             float3 slope = a * size;
             float3 v = mul(M, x) * inv;
             float h0 = -dot(slope, v);
@@ -191,7 +194,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
                 o.sun *= lerp(far, lit, ww);
                 o.n = normalize(lerp(o.n, fn, ww));
                 o.move += ww * (xh - x);
-                o.edge = max(o.edge, w * exp(-max(de, 0.0) / (0.12 * S)));
+                o.edge = max(o.edge, w * saturate(2.2 * rb_u(h1) - 1.0) * exp(-max(de, 0.0) / (0.12 * S)));
                 o.iron += w * 0.22 * (2.0 * frac(rb_u(h1) * 7.3 + 0.31) - 1.0);
                 if (l == 1u || l == 2u) o.varnish += w * 0.5 * smoothstep(0.88, 0.92, rb_u(h2));
                 // descend: the smaller blocks are cut from this face, addressed from its block's corner

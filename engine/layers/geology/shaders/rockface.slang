@@ -273,7 +273,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         float3 bend = 3.0 * float3(n32.x, n32.y * 2800.0, n32.z * 2800.0);
         RbOut r = rock_blocks(qj, bend, mul(N, n), mul(N, eye), mul(N, i.sun), fp, busy, stone);
         s.nf = mul(r.n, N);
-        s.tone = 0.70 * r.tone / RB_TONE_MEAN;
+        s.tone = 0.70 * RB_SELF_SHADE * r.tone / RB_TONE_MEAN;
         s.shade = r.sun;
         s.iron += r.iron; s.varnish = r.varnish; s.edge_wet = r.edge;
         i.q.sub += mul(r.move, N) * 256.0; // stains and grain lie on the face, not on the smooth surface
