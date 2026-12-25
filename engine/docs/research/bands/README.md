@@ -5,14 +5,14 @@ changes brightness when things get too small to draw. It is worst within 60 m of
 the ground between grass and under trees, which gets a third to a half brighter a few metres away. Fix first what is already tested and only waits for a picture and a
 merge: the two ground floors, the height of small scree stones, and the light on distant rock.
 
-State of 2026-12-25, 01:25. Collected by lane band-30-10cm from the nine band notes in this folder's branches and `/data/stw/swarm/live/NOTE-band-*`; nothing was measured again.
+State of 2026-12-25, 01:37. Collected by lane band-30-10cm from the nine band notes in this folder's branches and `/data/stw/swarm/live/NOTE-band-*`; nothing was measured again.
 
 **How to read it.** Distances are for 1080 lines and 60 degrees, about 1 mm per pixel at 1 m. *Light step*: brightness after the handover over brightness before it, 1.00 is perfect.
 *Against measured*: contrast or roughness drawn, over what lidar, soil survey or the shader's own fine samples say. **ran** = a CPU test or script, **read** = from the code,
 **estimate** = judgement. **fixed** = the fix is on the named branch and **not merged** unless it says so; **open** = known, not solved; **clean** = looked at, nothing wrong.
 "Not checked" means nobody looked. "None" in the sunk column means looked at and none found; "-" means the question does not apply.
 Buried and floating stones are for a 33 degree slope; on flat ground the error is about a tenth. For relief and rock the light is against the near view.
-**Only the soil stones have been seen in the engine and won a blind pair. Every other fix here is judged by numbers alone.** Rock light needs three pieces together: agree-rock `0357bed7`, `5e9d695f`, and one more line for faces turned from the sun (they send back 1.13 to 1.16 of the right light without it, 0.99 to 1.01 with it; measured by xc-rock).
+**Only the soil stones won a blind pair in the engine. The rock grain has one engine picture (`band-10-1mm-03.jpg`: flat panes before, broken stone after, one reader, not blind). Every other fix here is judged by numbers alone.** Rock light needs three pieces together: agree-rock `0357bed7`, `5e9d695f`, and one more line for faces turned from the sun (they send back 1.13 to 1.16 of the right light without it, 0.99 to 1.01 with it; measured by xc-rock).
 
 | Band | Thing | Handover | Sunk or floating | Light step | Against measured | Known | State | Branch, commit | Next step |
 |---|---|---|---|---|---|---|---|---|---|
@@ -54,13 +54,13 @@ Buried and floating stones are for a 33 degree slope; on flat ground the error i
 | | Soil tile, relief smaller than its texel | to 56 m | none | 1.09 to 1.20; with one line 0.94 to 1.05 | on one line with its neighbours | ran, the line worked out | open, fix sent | band-10-3cm `46ca83e04` | soil: check it is not counted twice |
 | | Talus, 3.6 to 14 cm | 7 to 59 m | 3.6 to 7 cm: 4 % buried, 24 % floating; 7 to 14 cm: 0 and 10. Fixed: 0 | merged 0.68 to 0.75; boulders 0.67 to 0.71 | 7 to 14 cm: 15 % of full scree, measured sizes give 20 | ran, light an estimate | fixed (height), open (light) | boulders-fix-height `0447122b` | in terrain train T10, picture |
 | | Rock blocks of 6 cm (painted) | 14 to 28 m | - | 0.95 at 30 m, 0.93 at 115 m; fixed 0.99 to 1.03 at 300 m | not checked alone | ran | fixed for lit faces | agree-rock `5e9d695f` | add the line above, picture |
-| 3 to 1 cm | Rock faces, noise on approach | within 8 m | - | 1.00 | slope 0.07 kneeling; fixed 0.12, measured 0.135 | ran | fixed | band-3-1cm `63315ff47` | one kneeling picture |
+| 3 to 1 cm | Rock faces, noise on approach | within 8 m | - | 1.00 | slope 0.07 kneeling; fixed 0.12, measured 0.135 | ran, seen in the engine together with the grain | fixed | band-3-1cm `63315ff47` | blind pair, GPU time |
 | | Talus, 1.8 to 3.6 cm | 4 to 15 m | **16 % buried, 36 % floating**; fixed 0 and 1.4 | 1.00 | not checked | ran | fixed | boulders-fix-height `0447122b` | in terrain train T10, picture |
 | | Pebbles in soil, 8 to 31 mm | 7 to 28 m (estimate) | fixed with the larger stones | in the soil row above | 1.7 times too many at 8 to 16 mm before; now within a fifth | ran | fixed | soil `ecefb74d3` | none |
 | | Crumbs in soil, 8 to 31 mm | same | same rule as the stones had: likely, not measured | not checked | share right within a third (asked, not seen) | read | not checked | band-3-1cm `63315ff47` | run the twin on crumbs |
 | | Stones in the steppe floor | 4 to 16 m | not checked | in the floor row above | 2.5 % on every soil, survey 9.6 % by volume | estimate | open | band-3-1cm `63315ff47` | share from the soil map |
-| 1 cm to 1 mm | Rock grain | within 1.8 m | - | 1.00 to 1.03, granite 1.03 at 0.25 m | before: nothing; now +8, -9, -22 % by octave | ran | fixed | band-10-1mm `f56e0ca44` | live pictures (due 01:35), GPU time |
-| | Shine of rock, grains to one lobe | 1.8 m | - | 0.91 to 1.08 | not checked on quartzite | ran | clean | band-10-1mm `f56e0ca44` | none |
+| 1 cm to 1 mm | Rock grain | within 1.8 m | - | 1.00 to 1.03, granite 1.03 at 0.25 m | before: nothing; now +8, -9, -22 % by octave | ran, seen in the engine | fixed | band-10-1mm `b8d8db87c` | blind pair, GPU time |
+| | Shine of rock, grains to one lobe | 1.8 m | - | 0.91 to 1.08 | not checked on quartzite | ran | clean | band-10-1mm `b8d8db87c` | none |
 | | Crumbs in soil, 1 to 8 mm | 1 to 7 m (estimate) | not checked | not checked | 1 to 2 mm: half of the survey's share | read | open, fix sent | band-3-1cm `63315ff47` | soil: new crumb shares |
 | | Sand grains, pores and crust in soil | 0.5 to 1 m (estimate) | not checked | in the soil tile row | not checked | read | not checked | soil `ecefb74d3` | run the twin at 0.5 mm |
 | | Grass blades | 54 m near grass | not checked | in the tuft rows | not checked | read | not checked | grass `c5081b4e2` | width against measured leaves |
