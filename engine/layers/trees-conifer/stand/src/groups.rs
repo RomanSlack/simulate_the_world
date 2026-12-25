@@ -100,6 +100,8 @@ struct Cell {
     site: Site,
     /// Cover in 1/256.
     cover: i64,
+    /// The rock field's lidar cover of trees on rock, in 1/256 (38 m cells).
+    coarse: i64,
     /// Suitability in 1/256.
     suit: i32,
     /// The lidar's canopy top (m), 0 where not measured.
@@ -129,6 +131,12 @@ fn normal(h: u32) -> f32 {
     normal_q8(h) as f32 / 256.0
 }
 
+/// Part of a crown's area that stands above 3 m, where the lidar counts it as cover (crown height
+/// falls by 0.75 d^1.6 at the share d of its radius).
+pub(crate) fn above(height_m: f32) -> f32 {
+    ((1.0 - 3.0 / height_m.max(3.0)) / 0.75).powf(1.25).clamp(0.2, 1.0)
+}
+
 impl NearPlacement {
     pub(crate) fn grouped(&self, face: u8, i0: u32, j0: u32, n: usize) -> Window {
         let lo = |c: u32| (c - REACH) >> BLOCK_BITS;
@@ -144,17 +152,17 @@ impl NearPlacement {
             (0..w)
                 .map(|x| {
                     let mut site = self.site(&ground, &axes, face, origin, [x as u32, y as u32])?;
-                    let mut top = 0.0;
+                    let (mut top, coarse) = (0.0, if site.on_rock { site.cover } else { 0.0 });
                     if let Some((c, t)) = field.and_then(|f| f.at(face, origin[0] + x as u32, origin[1] + y as u32)) {
                         // Canopy lower than about 4 m is mostly mahogany, oak and maple; steps of
                         // a cliff read as canopy too.
                         // On a slope the canopy of a crown stands higher over the ground below it than the
                         // tree is tall.
-                        let t = t - 1.5 * site.rise.min(1.7);
+                        let t = t - 0.6 * site.rise.min(1.7);
                         site.cover = c * smoothstep(2.0, 4.0, t) * (1.0 - 0.3 * smoothstep(0.5, 1.5, site.steep));
                         top = t.max(0.25);
                     }
-                    Some(Cell { cover: (site.cover * 256.0) as i64, suit: (site.suit.clamp(-8.0, 8.0) * 256.0) as i32, site, top })
+                    Some(Cell { cover: (site.cover * 256.0) as i64, coarse: (coarse * 256.0) as i64, suit: (site.suit.clamp(-8.0, 8.0) * 256.0) as i32, site, top })
                 })
                 .collect::<Vec<_>>()
         })
@@ -191,7 +199,9 @@ impl NearPlacement {
         let cell_m2 = ai.perp_dot(aj).abs();
         let cell_m = cell_m2.sqrt();
         // Crown area to spend (dm2).
-        let asked: i64 = (0..SIDE * SIDE).filter_map(|k| cells.at(bi + k % SIDE, bj + k / SIDE)).map(|c| c.cover).sum();
+        // On rock never less than the rock field's cover: the finer lidar here only says where.
+        let sum = |f: &dyn Fn(&Cell) -> i64| -> i64 { (0..SIDE * SIDE).filter_map(|k| cells.at(bi + k % SIDE, bj + k / SIDE)).map(f).sum() };
+        let asked = sum(&|c| c.cover).max(sum(&|c| c.coarse));
         let mut left = (asked * (cell_m2 * 100.0) as i64) >> 8;
         if left <= 0 {
             return;
@@ -199,8 +209,9 @@ impl NearPlacement {
         let cover = asked as f32 / (256 * SIDE * SIDE) as f32;
         let s = self.crown_seed.map(|v| v ^ 0x6a09_e667);
         let hash = |a: u32, b: u32, k: u32| pcg3d([a ^ s[0], b ^ s[1], (face as u32 | k << 3) ^ s[2]]);
-        // Thin cover gathers in some blocks and leaves the others bare.
-        let cover = if asked < THIN {
+        // Thin cover gathers in some blocks and leaves the others bare (the lidar's already does).
+        let measured = cells.at(bi + SIDE / 2, bj + SIDE / 2).is_some_and(|c| c.top > 0.0);
+        let cover = if asked < THIN && !measured {
             if (hash(bi, bj, 2)[0] >> 16) as i64 * THIN >= asked << 16 {
                 return;
             }
@@ -236,7 +247,7 @@ impl NearPlacement {
             let g = pcg3d([h[2], h[0] ^ s[1], h[1] ^ s[0]]);
             let ring = |r: usize, turn: u32| (0..RINGS[r].len()).map(move |k| RINGS[r][(k + turn as usize) % RINGS[r].len()]);
             let abs = |(x, y): (i32, i32)| (a.wrapping_add_signed(x), b.wrapping_add_signed(y));
-            let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| v.site.steep <= if v.site.hold > 0.2 { 2.4 } else { 1.2 } && !used.contains(&c)).copied();
+            let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| v.site.steep <= if v.site.hold > 0.2 { 3.0 } else { 1.8 } && !used.contains(&c)).copied();
             // The first tree of the four: the lidar's tallest, else by hash.
             let mut core: Vec<(i32, i32)> = ring(0, g[0] >> 30).filter(|&c| free(abs(c), &used).is_some()).collect();
             core.sort_by_key(|&c| -(free(abs(c), &used).map_or(0.0, |v| v.top) * 4.0) as i32);
@@ -262,7 +273,7 @@ impl NearPlacement {
                 let (ci, cj) = abs(c);
                 let Some(cell) = free((ci, cj), &used) else { continue };
                 // An opening the lidar saw stays open.
-                if cell.top > 0.0 && cell.cover < 40 {
+                if cell.top > 0.0 && cell.cover < 24 {
                     continue;
                 }
                 let h = hash(ci, cj, 1);
@@ -280,17 +291,18 @@ impl NearPlacement {
                 // One kind leads a group.
                 let pick = if unit(h2[2]) < 0.8 { g[2] } else { h[1] };
                 let (species, stands_m, broken) = species(&cell.site, self.shaped, pick, h2, height);
-                // Skirts to the ground around the outside, slimmer trees within.
+                // Skirts to the ground around the outside, slimmer trees within; closed forest is made of
+                // broad crowns that touch (one tree a cell has to close it).
                 let variant: u8 = if stands_m < 4.0 + 3.0 * unit(h[1].rotate_left(9)) {
                     3
-                } else if h[1] >> 3 & 3 < if lone || (1..4).contains(&k) { 3 } else { 1 } {
+                } else if h[1] >> 3 & 3 < if lone || (1..4).contains(&k) && cover < 0.4 { 3 } else { 1 } {
                     1
                 } else {
                     2
                 };
                 let height_m = given_height(stands_m, broken, variant);
                 let radius_m = crown_dims(CONIFERS.get(species as usize).unwrap_or(&SNAG), variant as u32, height_m).0;
-                let area = (std::f32::consts::PI * radius_m * radius_m * PACK * 100.0) as i64;
+                let area = (std::f32::consts::PI * radius_m * radius_m * PACK * above(height_m) * 100.0) as i64;
                 if left < area && (h2[2] >> 16) as i64 * area >= left << 16 {
                     return;
                 }
@@ -371,7 +383,7 @@ mod tests {
         for cover in [0.05, 0.15, 0.3, 0.45] {
             let w = placement(cover, None).trees(FACE, O, O, 256);
             let [a, b] = Axes::new(FACE, O, O, 256).at(O + 128, O + 128);
-            let crowns: f32 = w.trees.iter().map(|t| std::f32::consts::PI * t.radius_m * t.radius_m * PACK).sum();
+            let crowns: f32 = w.trees.iter().map(|t| std::f32::consts::PI * t.radius_m * t.radius_m * PACK * above(t.height_m)).sum();
             let got = crowns / (256.0 * 256.0 * a.perp_dot(b).abs());
             assert!((got / cover - 1.0).abs() < 0.12, "asked {cover}, got {got:.3}");
         }
@@ -386,7 +398,7 @@ mod tests {
             let [a, b] = Axes::new(FACE, O, O, 256).at(O + 128, O + 128);
             let crowns: f32 = w.trees.iter().map(|t| {
                 let round = if (t.species as usize) < CONIFERS.len() { crate::crowns::reach2(&t.crown.light) } else { 1.0 };
-                std::f32::consts::PI * t.radius_m * t.radius_m * round * PACK
+                std::f32::consts::PI * t.radius_m * t.radius_m * round * PACK * above(t.height_m)
             }).sum();
             let got = crowns / (256.0 * 256.0 * a.perp_dot(b).abs());
             assert!((got / cover - 1.0).abs() < 0.12, "asked {cover}, got {got:.3}");

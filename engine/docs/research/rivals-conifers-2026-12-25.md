@@ -8,7 +8,7 @@ critics' (`review/out`, decoded with `review/key`); this lane judged no picture 
 | Lane (commit) | Its half of the fault | Method | Blind verdict | Cost known |
 |---|---|---|---|---|
 | conifer-a (landed) | the same trees at every distance | tree map: one tree per 4.5 m cell, decided on the CPU | landed; critics still name equal spikes at even spacing | stand 1.31 ms at vv014, L40S, shared |
-| conifer-a-b2 (a7f27c69c) | **where** trees stand | 36 m blocks spend the measured crown area on groups; lidar ranks the sites | 1 of 2 new, both at about 2946a7b99: groups and gaps win by a small margin but its trees are too big; the other pair is lost modestly, the clefts of the left ribs are empty. Two repairs since, not judged | CPU only, not logged |
+| conifer-a-b2 (cf3b13ac7) | **where** trees stand | 36 m blocks spend the measured crown area on groups; lidar ranks the sites | 1 of 2 new, both at about 2946a7b99: groups and gaps win by a small margin but its trees are too big; the other pair is lost modestly, the clefts of the left ribs are empty. Five repairs since (thin cover gathers, cover counted above 3 m as the lidar does), not judged | CPU only, not logged |
 | conifer-a-b3 (09eaf0066) | **what** each tree looks like | light left in 8 directions after neighbours and slope, 32 bits per tree, crown marched as a volume | won 2 of 2 (vv014 modestly, air narrowly) at fe2a285fa | stand 7.3 to 21.4 ms at vv014, RTX PRO 4500, loaded and shared; a cheaper march since, not timed |
 | conifer-b (landed) | far crowns under a few pixels | box coverage of a crown in the pixel, reference shares from a table | landed; 5 of its last 8 pairs new | in the 1.31 ms above |
 | conifer-near (landed, d624f416d open) | twigs and needles to 420 m | grown shoots, quads per needle, then per shoot | crowns new by a wide margin; bark still open | shoots 4.3 ms in a dense stand, RTX 4090, shared |
@@ -40,7 +40,8 @@ Not in b3, and not quite in what landed either.
 - b3 only chose one of three near archetypes by mean width. One-sided crowns, lifted bases, lost
   tops and leans were in the far form alone and would have changed at 300 to 420 m.
 - Landed: an archetype is scaled by height only, so its width grows with h where the map's grows
-  with h^0.49 to h^0.59. NUMBERS_WIDTH
+  with h^0.49 to h^0.59. Near crowns are 0.83 to 1.28 times as wide as the map's same tree (all
+  species and variants, measured in `archetypes_alone_miss_the_maps_width`).
 
 On this branch both forms read one envelope (`shaders/crown_form.slang`), and the near vertex stages
 move the archetype's boughs onto it. The crown's word and radius travel in a new field of the

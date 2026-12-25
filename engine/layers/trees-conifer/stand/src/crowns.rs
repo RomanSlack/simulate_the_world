@@ -8,6 +8,7 @@
 use glam::Vec2;
 use stw_procgen_core::noise::pcg3d;
 
+use crate::groups::above;
 use crate::map::MapTree;
 use crate::near::CONIFERS;
 
@@ -179,7 +180,7 @@ fn settle(trees: &mut [MapTree], asked: &[f32], origin: [u32; 2]) {
     for (t, a) in trees.iter().zip(asked).filter(|(t, _)| live(t)) {
         let s = sums.entry(key(t)).or_default();
         s[0] += a;
-        s[1] += t.radius_m * t.radius_m * reach2(&t.crown.light);
+        s[1] += t.radius_m * t.radius_m * reach2(&t.crown.light) * above(t.height_m);
     }
     for t in trees.iter_mut().filter(|t| live(t)) {
         let [a, s] = sums[&key(t)];
@@ -199,7 +200,7 @@ pub fn grow(trees: &mut [MapTree], n: usize, origin: [u32; 2], axes: impl Fn(u32
         at[t.cj as usize * n + t.ci as usize] = k as u32;
     }
     // Every tree reads its neighbours as they were placed, so the order does not matter.
-    let asked: Vec<f32> = trees.iter().map(|t| t.radius_m * t.radius_m).collect();
+    let asked: Vec<f32> = trees.iter().map(|t| t.radius_m * t.radius_m * above(t.height_m)).collect();
     let placed: Vec<(MapTree, f32)> = trees.iter().map(|t| (*t, t.ground + t.height_m)).collect();
     let threads = std::env::var("RAYON_NUM_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(6usize).clamp(1, 16);
     let chunk = trees.len().div_ceil(threads).max(1);
@@ -279,9 +280,9 @@ mod tests {
             }
             let mut area = [[0.0f32; 2]; 36];
             let block = |t: &MapTree| (t.ci / SIDE + t.cj / SIDE * 6) as usize;
-            t.iter().for_each(|t| area[block(t)][0] += t.radius_m * t.radius_m);
+            t.iter().for_each(|t| area[block(t)][0] += t.radius_m * t.radius_m * above(t.height_m));
             grow(&mut t, 48, [0, 0], |_, _| AXES);
-            t.iter().for_each(|t| area[block(t)][1] += t.radius_m * t.radius_m * reach2(&t.crown.light));
+            t.iter().for_each(|t| area[block(t)][1] += t.radius_m * t.radius_m * reach2(&t.crown.light) * above(t.height_m));
             for [asked, got] in area {
                 assert!((got / asked - 1.0).abs() < 0.05, "step {step}: asked {asked}, got {got}");
             }
